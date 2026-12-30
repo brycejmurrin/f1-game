@@ -443,7 +443,7 @@ function trackFrom(px, pz, sPredicted) {
   for (let i = 0; i < 6; i++) {
     Tracks.sample(track, s, _trk);
     let tx = _trk.t[0], tz = _trk.t[2];
-    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const tl = Math.sqrt(tx * tx + tz * tz) || 1; tx /= tl; tz /= tl;
     const along = (px - _trk.p[0]) * tx + (pz - _trk.p[2]) * tz;
     if (Math.abs(along) < (i < 2 ? 1e-3 : 0.05)) { fresh = true; break; }
     // Cap the step so one bad sample can't fling the reading down the track.
@@ -451,7 +451,7 @@ function trackFrom(px, pz, sPredicted) {
   }
   if (!fresh) Tracks.sample(track, s, _trk);
   let rx = _trk.r[0], rz = _trk.r[2];
-  const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+  const rl = Math.sqrt(rx * rx + rz * rz) || 1; rx /= rl; rz /= rl;
   _tf.s = s;
   _tf.x = (px - _trk.p[0]) * rx + (pz - _trk.p[2]) * rz;
   m.track = track; m.s = s; m.x = _tf.x; m.px = px; m.pz = pz; m.sp = sPredicted;
@@ -485,7 +485,7 @@ const _wf = { x: 0, z: 0 };   // world X/Z out-param (no per-frame allocation)
 function worldFromTrack(s, x, out) {
   Tracks.sample(track, s, out);
   let rx = out.r[0], rz = out.r[2];
-  const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+  const rl = Math.sqrt(rx * rx + rz * rz) || 1; rx /= rl; rz /= rl;
   _wf.x = out.p[0] + rx * x;
   _wf.z = out.p[2] + rz * x;
   return _wf;
@@ -495,9 +495,9 @@ function frenetH(s, x) {
   TrackSpline.sampleXZ(track, wrapS(s + H_D), _hB);
   const cx = _hB.p[0] - _hA.p[0], cz = _hB.p[2] - _hA.p[2];
   const ox = cx + (_hB.r[0] - _hA.r[0]) * x, oz = cz + (_hB.r[2] - _hA.r[2]) * x;
-  const cLen = Math.hypot(cx, cz);
+  const cLen = Math.sqrt(cx * cx + cz * cz);   // sqrt, not Math.hypot, in the substep: hypot allocates on V8 (#15214)
   if (!(cLen > 1e-4)) return 1;
-  return clamp(Math.hypot(ox, oz) / cLen, 0.45, 1.8);
+  return clamp(Math.sqrt(ox * ox + oz * oz) / cLen, 0.45, 1.8);
 }
 // isErsDeploying / drainFor / regenFor / otTimeFor / deployTaper / regenSpeedK: js/race/pace-math.js
 
@@ -2826,11 +2826,11 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio(),
   lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
-function endTrial(why) { setupTrialSession?.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.endSession(why); }   // the trial setup leaves the car with its session (#14808)
+function endTrial(why, restarting) { setupTrialSession?.cancel(restarting); if (typeof SetupTrials !== "undefined") SetupTrials.endSession(why); }   // the trial setup leaves the car with its session (#14808)
 function startRace() {
   const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice(), held: arguments[0].held } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
-  if (setupTrialSession && !setupTrialSession.pending()) endTrial("Session restarted");   // cold RACE! tap: no sheet, no trial (#13894)
+  if (setupTrialSession && !setupTrialSession.pending()) endTrial("Session restarted", true);   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
   // so #loading is not trapped under :modal for the rest of this long task.
   const rs = $("race-settings");
@@ -3528,7 +3528,7 @@ var jumpStartPenalty = JumpStartPenalty.create(G, {
 });   // LAZY_RACE_SESSION — recreated in onRaceSessionReady
 titleMenu = TitleMenu.create(G, openDataHub, null,   // returning-player, Daily and Learn (js/ui/title-menu.js); its LEARN drill launches through G.drills()
   show => showTouchControls(show, false, show));   // the race dock previewed under LEARN's thumb trainer
-const onboard = Onboard.create(G),
+const onboard = Onboard.create(G, () => drivingLineApi(track)),
   director = Director.create(G, () => !realRace.isWatch() && !replayBuf.isScrubbing(), lazyBundles.ensureReplayBroadcast, photoState),
   replayBuf = ReplayBuf.create(G, () => !realRace.isWatch(), photoState), // coach + live TV (solo only) + replay ring
   resultsCam = ResultsCam.create(G, () => !realRace.isWatch()); resultsCam.attachReplay(replayBuf);
@@ -4856,8 +4856,8 @@ function driveAudio() {   // the player's car and the field around it: the race 
     _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.otOn = player.otT > 0; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
     _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
-    _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
-    GameAudio.setEngine(revFrac, _engArg.deploy, player.offroad, clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
+    _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual(); _engArg.vTop = vTop();
+    GameAudio.setEngine(revFrac, _engArg.deploy, player.offroad, clamp(player.speed / _engArg.vTop, 0, 1), player.gear, _engArg);
     // Squeal from the CAR's slip, via the same skidIntensity the marks and smoke
     // use, never the road's curvature (|k| * speed): that squeals every corner
     // whether or not the car is sliding and leaves a genuine slide down a
@@ -5061,7 +5061,7 @@ function updateCar(c, dt, ranked) {
 
   // --- speed targets ---
   // The AI-only stages are AiPace's (js/physics/ai-pace.js: base, pre, stint, post); the shared ones stay here.
-  let vmax = VMAX * driveTune.PACE * (c.human ? mods.speed : (drive?.speed ?? 1) * AiPace.base(c.tierV, c.skill, dd.ai, TIER_V[c.tier], BAND_CEIL));   // #5330 scripted trim
+  let vmax = VMAX * driveTune.PACE * (c.human ? mods.speed : (drive?.speed ?? 1) * Math.min(BAND_CEIL, AiPace.base(c.tierV, c.skill, dd.ai, TIER_V[c.tier], BAND_CEIL) * AiDrive.wingDrag(c.aeroLoad)));   // #5330 scripted trim #15215
   // WIND (js/race/wind.js) off the car's OWN heading (an AI's: tangent less its aiHead): head/tail wind moves top speed.
   vmax *= Wind.carInto(_windStep.st || (_windStep.st = Wind.sync(simSeed(), raceWeather, track.def && track.def.id, raceT)), c.human ? (c.head || 0) : Math.atan2(smp.t[0], smp.t[2]) - (c.aiHead || 0), speedStd).vmaxMul;
   // Standing water, then the catch-up band (AiBand; scripted pace by default): AiPace.pre.
@@ -5250,11 +5250,13 @@ function updateCar(c, dt, ranked) {
   // limiter holds the car (pits.held: entry line to exit) — a queue in the lane
   // is inside OT_GAP (docs/research/PIT-NEXT-STEPS-2026-09.md §4e).
   const otRace = !drive && otEnabled() && !c.finished;
-  const otGate = otRace && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
+  // A VSC holds the USE of it (Bryce, 2026-12-29: as BOOST is held): capped, a push only burns the allowance. The race-wide gate stays
+  // open (B7.2.2), so arm() is not told: earning and a held grant's release go on, and what is left arms again the tick the VSC ends.
+  const otCar = otRace && !pitHeld, otGate = otCar && raceCtl.level < FLAG.VSC, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled(), otRace);   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
-  OvertakeMode.arm(c, otGate, otFast);
+  OvertakeMode.arm(c, otCar, otFast); if (!otGate) c.otArmed = false;
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; otGate holds the human too)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5335,7 +5337,7 @@ function updateCar(c, dt, ranked) {
   }
   // Low drag is worth top speed. This is the ONLY thrust-side effect — no
   // engine power is added, so X-mode out of a slow corner does nothing at all.
-  vmax *= 1 + xVmaxGain(c) * c.aeroX; if (!c.human) vmax = Math.min(vmax, S.trafCap);   // a traffic cap is a limit, not pace: low drag must not lift it (#14966)
+  vmax = Math.min(vmax * (1 + xVmaxGain(c) * c.aeroX), S.trafCap);   // a traffic cap (AI only: Infinity for a human) is a limit, not pace: low drag must not lift it (#14966)
   // Stashed for physState(): the two halves of the active-aero trade are
   // computed deep inside the per-car update and were otherwise unobservable, so
   // "does the wing actually do anything?" could only be answered by reading this
@@ -5348,7 +5350,7 @@ function updateCar(c, dt, ranked) {
   // accelCeil: the speed a car ABOVE it is bled toward (never a teleport) and
   // the one below it accelerates up to — vmax plus the ERS overspeed margin, a
   // speed, so it rides the pace scale.
-  let gearMult = 1, accelCeil = vmax + 14 * pace.k;
+  let gearMult = 1, accelCeil = Math.min(vmax + 14 * pace.k, unstuckActive ? Infinity : S.trafCap);   // ERS and overtake stop at an AI car's traffic cap too (#15105; Infinity for a human); one digging out beside a stopped car still creeps
   S.revLimited = false;
   if (!c.human && aq.safeV < Infinity) accelCeil = Math.min(accelCeil, aq.safeV * vT / VMAX);   // …past tow and ERS too: it lifts
   if (drive && c.gear > 6) c.gear = 6;
@@ -6350,7 +6352,7 @@ function updateCarBicycle(c, dt, S) {
     // Predict s from the distance covered along the road (÷ h, the Frenet stretch
     // — see frenetH), then let trackFrom() pin it to the true perpendicular foot.
     // The predictor only has to be close; it exists so the refinement stays local.
-    let tX = smp.t[0], tZ = smp.t[2]; const tL = Math.hypot(tX, tZ) || 1; tX /= tL; tZ /= tL;
+    let tX = smp.t[0], tZ = smp.t[2]; const tL = Math.sqrt(tX * tX + tZ * tZ) || 1; tX /= tL; tZ /= tL;
     S.bicycleStartS = c.s;
     const tf = trackFrom(c.px, c.pz, c.s + (vWx * tX + vWz * tZ) * dt / hFrenet);
     c.s = tf.s;
@@ -9359,11 +9361,11 @@ $("mb-garage").onclick = () => { if (isChampionship()) setFlow("gp"); session = 
 // world costs nothing while you are in there.
 let pitWorkSpec = null;
 /** What the car IS, as one comparable string: the parts sheet and the set-up.
- *  A visit that changes neither is free — the stop is only charged for work
- *  that happened. */
+ *  A visit that changes neither is free: only work that happened is charged. The tyres
+ *  row is left out, as the crew fits the PIT STRATEGY call, never the garage's (#15387). */
 function carSpecKey() {
   const team = player ? player.team : Teams.LIST[teamIdx];
-  try { return JSON.stringify([getTeamParts(team.id), SetupTune.get(team.id)]); } catch (e) { return null; }
+  try { return JSON.stringify([{ ...getTeamParts(team.id), tyres: 0 }, SetupTune.get(team.id)]); } catch (e) { return null; }
 }
 function openPitWork() {
   if (state !== "race" || paused || netPlay.active() || !pits.canWork(player) || !garageWarm()) return;
@@ -9380,7 +9382,7 @@ function closePitWork() {
   const changed = pitWorkSpec != null && carSpecKey() !== pitWorkSpec;
   pitWorkSpec = null;
   const added = changed ? pits.addWork(player) : 0;
-  if (added > 0 && typeof announce === "function") announce("WORK DONE — +" + added + "s", 1.8, "race");
+  if (added > 0) announce("WORK DONE — +" + added + "s", 1.8, "race");
   paused = false;
   if (!netPlay.active()) holdRaceWake();   // a hidden tab under the garage may have released the screen lock; RETURN TO RACE holds it again
   lastFrame = performance.now();       // or the frozen minutes arrive as one dt
@@ -9487,7 +9489,11 @@ const resultsNav = {
     // After a SPRINT the round has not advanced, so this re-selects the circuit
     // the weekend is already at — the Grand Prix is its second half.
     trackIdx = SeasonCal.trackIndex(season.round);
-    raceLaps = SeasonCal.roundLaps(raceLaps, season, Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps);
+    // The round's own default weather, time of day and MIXED, through RACE SETTINGS' reset (#15212, was 14949-R10); the weather
+    // session ends FIRST, or again()'s endSession puts the last round's starting weather back over it.
+    const laps = raceLaps;
+    wxArc.endSession(); raceSettings.stageDraft();
+    raceLaps = SeasonCal.roundLaps(laps, season, Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps);
     resultsNav.again();
   },
   again() {
@@ -9616,7 +9622,7 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
-$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); startRace().then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
+$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); let p = setupTrialSession?.rerun(); if (!p) p = startRace(); p.then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });
 

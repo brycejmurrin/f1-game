@@ -60,16 +60,31 @@ test("Codex shell decisions normalize ask and delegated failures to deny", () =>
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, ".codex/hooks.json"), "utf8"));
   assert.equal(cfg.hooks.PreToolUse[0].hooks[0].command, 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/shell-guard.sh"',
     "Codex runs hooks from the session cwd: resolve the guard from the git root");
+  const refusal = `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"BLOCKED: example refusal with REST routes"}}'; exit 2`;
   for (const script of ["exit 1", "exit 2", "printf 'not json'", "printf '[]'",
-    `printf '%s' '{"hookSpecificOutput":{"permissionDecision":"ask","permissionDecisionReason":"Confirm this action"}}'`]) {
+    `printf '%s' '{"hookSpecificOutput":{"permissionDecision":"ask","permissionDecisionReason":"Confirm this action"}}'`,
+    refusal]) {
     const r = adapterFixture(".codex/hooks/shell-guard.sh", ".cursor/hooks/shell-guard.sh", script);
-    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny", script);
+    const out = JSON.parse(r.stdout).hookSpecificOutput;
+    assert.equal(out.permissionDecision, "deny", script);
+    if (script === refusal) assert.match(out.permissionDecisionReason, /BLOCKED: example refusal with REST routes/);
   }
   for (const script of ["exit 0", `printf '%s' '{"hookSpecificOutput":{"additionalContext":"advice"}}'`]) {
     const r = adapterFixture(".codex/hooks/shell-guard.sh", ".cursor/hooks/shell-guard.sh", script);
     assert.equal(r.status, 0, r.stderr);
     if (r.stdout.trim()) assert.equal(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, "advice");
   }
+});
+
+test("Codex shell adapter passes bash-guard refusal reason text through on exit 2", () => {
+  const r = spawnSync("bash", [path.join(ROOT, ".codex/hooks/shell-guard.sh")], {
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "gh pr list" } }),
+    encoding: "utf8", cwd: ROOT, env: { ...HOOK_ENV, CLAUDE_PROJECT_DIR: ROOT },
+  });
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, "deny");
+  assert.match(out.permissionDecisionReason, /reads through GraphQL.*Read with REST instead/);
+  assert.doesNotMatch(out.permissionDecisionReason, /did not complete/);
 });
 
 test("each host's hook config points at an executable guard that exists", () => {

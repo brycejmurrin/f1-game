@@ -759,9 +759,11 @@ come last.
    Rounding is symmetric (#5047): ±1 decays to 0 on an on-target season, and a climb
    tops out at ±`TDEV_REACH` (3) both ways — `Math.round` gave +4 but −3, and kept +1 forever.
 4. **Driver market.** 0–2 swaps a year (`rnd(year, "mkt", "n")`), each trading a top
-   (tier ≤ 1) team's weakest driver for the best in the midfield (tiers 2–3), ranked by
-   `DriverRatings.overall()`, and stopping early when nobody
-   has earned the move. Only deltas are stored, in `career.seats`; `career.dev` entries
+   (tier ≤ 1) team's weakest driver for the best available in the midfield (tiers 2–3), ranked by
+   `DriverRatings.overall()`. A team's top-rated driver is never traded, on either side: only a
+   seat out-rated by its team-mate is in the market (level team-mates both stay). The climber
+   must also be at least `SWAP_MARGIN` (2) points clear of the driver replaced, else the market
+   stops for the year. Only deltas are stored, in `career.seats`; `career.dev` entries
    are swapped with them, because development follows the **driver** and `dev` is keyed
    by seat.
 5. **Offers.** `marketValue = 0.5 * rep + 0.5 * (championship percentile * 100)`. A team

@@ -69,6 +69,7 @@ import { createRequire } from "node:module";
 import * as espree from "espree";
 import * as eslintScope from "eslint-scope";
 import { isMain } from "../lib/is-main.mjs";
+import { cachedResult, linterVersion } from "../lib/lint-cache.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -140,17 +141,30 @@ const WINDOW_ALIASES = new Set(["window", "globalThis", "self"]);
 // ---------------------------------------------------------------------------
 // AST helpers.
 
-/** Annotate child->parent so scope references can be classified by position. */
-function annotateParents(node, parent = null) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const n of node) annotateParents(n, parent); return; }
-  if (typeof node.type !== "string") return;
-  node.parent = parent;
-  for (const k of Object.keys(node)) {
-    if (k === "parent" || k === "loc" || k === "range") continue;
-    annotateParents(node[k], node);
-  }
+const VISITOR_KEYS = espree.VisitorKeys;
+
+/** Annotate child->parent so scope references can be classified by position, and
+ *  return every member access on a window alias, in visit order. One pass over the
+ *  parser's own child keys: walking Object.keys() of every node, twice, was over a
+ *  quarter of the scan (#15430). An unknown node type falls back to its own keys. */
+function annotateParents(ast) {
+  const windowMembers = [];
+  (function visit(node, parent) {
+    node.parent = parent;
+    if (node.type === "MemberExpression" && node.object.type === "Identifier" && WINDOW_ALIASES.has(node.object.name))
+      windowMembers.push(node);
+    for (const k of VISITOR_KEYS[node.type] || Object.keys(node)) {
+      if (k === "parent") continue;
+      const child = node[k];
+      if (Array.isArray(child)) { for (const n of child) if (n && typeof n.type === "string") visit(n, node); }
+      else if (child && typeof child.type === "string") visit(child, node);
+    }
+  })(ast, null);
+  return windowMembers;
 }
+
+/** 1-based line of a source offset, counting the line terminators the parser counts. */
+const lineAt = (src, offset) => src.slice(0, offset).split(/\r\n|[\n\r\u2028\u2029]/).length;
 
 const FN_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
@@ -223,10 +237,25 @@ function isBehindTypeofTest(idNode) {
 // ---------------------------------------------------------------------------
 // Per-file scan.
 
-/** @returns per-file record; `reads` are raw name sets, filtered later. */
+const SET_FIELDS = ["assigns", "assignsCall", "evalReads", "callReads", "typeofReads"];
+const SCAN_VERSION = `${linterVersion(import.meta.url)}-${eslintScope.version}`;
+
+/** scanSourceUncached through the shared result cache (tools/lib/lint-cache.mjs): same record, one parse per
+ *  (scanner, file, source) across processes. Several guard files and CLI children scan the same tree (#15430).
+ *  @returns per-file record; `reads` are raw name sets, filtered later. */
 export function scanSource(src, file) {
-  const ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "script", loc: true, range: true });
-  annotateParents(ast);
+  const plain = cachedResult({ namespace: "scan-globals", version: SCAN_VERSION, file, src }, () => {
+    const rec = scanSourceUncached(src, file);
+    for (const k of SET_FIELDS) rec[k] = [...rec[k]];
+    return rec;
+  });
+  for (const k of SET_FIELDS) plain[k] = new Set(plain[k]);
+  return plain;
+}
+
+export function scanSourceUncached(src, file) {
+  const ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "script", range: true });
+  const windowMembers = annotateParents(ast);
   const sm = eslintScope.analyze(ast, { ecmaVersion: 2023, sourceType: "script" });
   const globalScope = sm.globalScope;
 
@@ -266,41 +295,31 @@ export function scanSource(src, file) {
 
   // (c) window/globalThis property access: the other assignment idiom, plus
   // the unscannable bracket-access class.
-  (function walk(node) {
-    if (!node || typeof node !== "object") return;
-    if (Array.isArray(node)) { for (const n of node) walk(n); return; }
-    if (typeof node.type !== "string") return;
-    if (node.type === "MemberExpression" &&
-        node.object.type === "Identifier" && WINDOW_ALIASES.has(node.object.name) &&
-        // the object must actually be the HOST object: an unresolved reference,
-        // not a local `self`/`window` shadow (transport.js's `const self = {…}`
-        // endpoints were the measured false positive)
-        unresolvedIds.has(node.object)) {
-      let nm = null;
-      if (!node.computed && node.property.type === "Identifier") {
-        nm = node.property.name;
-      } else if (node.computed && node.property.type === "Literal" && typeof node.property.value === "string") {
-        nm = node.property.value;
-        bracketLiteral.push({ line: node.loc.start.line, name: nm });
-      } else {
-        unscannable.push({
-          line: node.loc.start.line,
-          site: src.slice(node.range[0], Math.min(node.range[1], node.range[0] + 80)).replace(/\s+/g, " "),
-        });
-      }
-      if (nm !== null && !ENV.has(nm)) {
-        const evalT = isEvalTime(node);
-        const isWrite = node.parent && node.parent.type === "AssignmentExpression" && node.parent.left === node;
-        if (isWrite) (evalT ? assigns : assignsCall).add(nm);
-        else if (node.parent && node.parent.type === "UnaryExpression" && node.parent.operator === "typeof") typeofReads.add(nm);
-        else (evalT ? evalReads : callReads).add(nm);
-      }
+  for (const node of windowMembers) {
+    // the object must actually be the HOST object: an unresolved reference,
+    // not a local `self`/`window` shadow (transport.js's `const self = {…}`
+    // endpoints were the measured false positive)
+    if (!unresolvedIds.has(node.object)) continue;
+    let nm = null;
+    if (!node.computed && node.property.type === "Identifier") {
+      nm = node.property.name;
+    } else if (node.computed && node.property.type === "Literal" && typeof node.property.value === "string") {
+      nm = node.property.value;
+      bracketLiteral.push({ line: lineAt(src, node.range[0]), name: nm });
+    } else {
+      unscannable.push({
+        line: lineAt(src, node.range[0]),
+        site: src.slice(node.range[0], Math.min(node.range[1], node.range[0] + 80)).replace(/\s+/g, " "),
+      });
     }
-    for (const k of Object.keys(node)) {
-      if (k === "parent" || k === "loc" || k === "range") continue;
-      walk(node[k]);
+    if (nm !== null && !ENV.has(nm)) {
+      const evalT = isEvalTime(node);
+      const isWrite = node.parent && node.parent.type === "AssignmentExpression" && node.parent.left === node;
+      if (isWrite) (evalT ? assigns : assignsCall).add(nm);
+      else if (node.parent && node.parent.type === "UnaryExpression" && node.parent.operator === "typeof") typeofReads.add(nm);
+      else (evalT ? evalReads : callReads).add(nm);
     }
-  })(ast);
+  }
 
   return { file, assigns, assignsCall, evalReads, callReads, typeofReads, unscannable, bracketLiteral };
 }

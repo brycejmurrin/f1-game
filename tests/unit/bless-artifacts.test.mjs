@@ -63,6 +63,26 @@ test("run 46814361366 end to end: 4 shard checkouts, one writer, one artifact ho
   assert.equal(spawnSync(process.execPath, [CLI, "--merge", "--in", shardsDir, "--out", merged]).status, 1);
 });
 
+test("merge: one shard's artifact arrives flat in --in, without its own folder (#15516)", () => {
+  const tmp = mkTmpDir("bless-15516-");
+  const run = (name, manifest) => {
+    const [inDir, out] = [path.join(tmp, name), path.join(tmp, `${name}-merged`)];
+    for (const p of manifest.files) { fs.mkdirSync(path.dirname(path.join(inDir, p)), { recursive: true }); fs.writeFileSync(path.join(inDir, p), doc("why")); }
+    fs.mkdirSync(inDir, { recursive: true });
+    fs.writeFileSync(path.join(inDir, MANIFEST), JSON.stringify(manifest));
+    return { out, r: spawnSync(process.execPath, [CLI, "--merge", "--in", inDir, "--out", out], { encoding: "utf8" }) };
+  };
+  for (const [name, manifest, shard] of [["unnamed", { files: [PHYS] }, "1"], ["named", { shard: "blessed-shard-physics-core-1", files: [PHYS] }, "blessed-shard-physics-core-1"]]) {
+    const { out, r } = run(name, manifest);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, MANIFEST), "utf8")).from, { [PHYS]: shard });
+    assert.equal(fs.readFileSync(path.join(out, PHYS), "utf8"), doc("why"));
+  }
+  const empty = run("empty", { files: [] });
+  assert.equal(empty.r.status, 1, "a lone shard that wrote nothing is still no bless");
+  assert.match(empty.r.stderr, /1 shard manifest\(s\) read/);
+});
+
 test("browser-group.yml: shards upload staged files only; one bless job publishes one artifact", () => {
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/browser-group.yml"), "utf8");
   const lines = (src, re) => src.split("\n").map((l) => l.trim()).filter((l) => !l.startsWith("#") && re.test(l));

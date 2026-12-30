@@ -18,8 +18,8 @@ Prose-only change (`docs/`, `*.md`): skip 1 and 3, run `node --test tests/unit/d
 tests/unit/agent-config.test.mjs`.
 
 ## Verification — scale it to the change
-GitHub writes: `gh api` REST (D-063). What to run per change: `docs/VERIFICATION.md` §By change. Ready PRs run the needed
-browser tests (rule 5); drafts get the fast tier. A whole group (`remote-group.mjs`) is Bryce's opt-in.
+GitHub writes: `gh api` REST (D-063). What to run per change: `docs/VERIFICATION.md` §By change. Ready defers browser
+legs to the train after pre-board (§3); drafts: fast tier. A whole group (`remote-group.mjs`) is Bryce's opt-in.
 
 Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to do).
 1. `.claude/hooks/session-start.sh` sets up a fresh container; in a total-red run, read the FIRST failure first.

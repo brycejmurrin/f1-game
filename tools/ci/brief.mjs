@@ -18,7 +18,7 @@
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--sessions <list_sessions page>] [--json] [--verbose]   (resolve at send time;
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--priority now|next|later] [--backup] [--blocks <comments.json|txt>] [--account <key>] [--sessions <list_sessions page>] [--json] [--verbose]   (resolve at send time;
 //     a block 24 h old or a Board `DEAD <session>` line warns; --sessions refuses an archived target; an unknown --flag is usage, #15015;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
@@ -39,7 +39,9 @@
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
-//   a red, so admit 0 does not refuse it), admitOverride: { words, at }, split (CONTINUE PR: one line naming how this
+//   a red, so admit 0 does not refuse it), finisher (CONTINUE PR: it only finishes an open PR whose owner is gone, so it
+//   frees a slot and admit 0 does not refuse it, #15511) with finishLine (one line: what is left to do),
+//   admitOverride: { words, at }, split (CONTINUE PR: one line naming how this
 //   launch splits a twice-relaunched PR: a smaller OWNED, a decided needs-decision; printed as SPLIT:) }.
 // Relaunch cap (#13184 D2: #12672 took 5 serial CONTINUE workers, ≈15 h, each re-capping at ~100k): with --sessions,
 // `render` counts the saved sessions (any status, archived too) tagged `apex:pr-<n>` or titled `CONTINUE PR <n>`;
@@ -48,7 +50,8 @@
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
-// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
+// PR that is neither a redFix nor a finisher with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never
+// waits. A hunt,
 // survey or planner TASK reads the open `batch` count on every render and fails closed (D-#13312, #13312): exit 2 on an
 // unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
 // other TASKs never wait.
@@ -141,7 +144,8 @@
 // (lib/brief-from-issue.mjs specFromIssue): kind/number, task (title + the member row or the Done-when rows), owned
 // (the body's `Files (OWNED):` line or the member's `Files:` list, plus the tests the unit names), skills (`Skill`
 // lines), stopAndTell (`Collides:` / STOP lines, else a default), the live tip, ask/askAt from --ask. A body with no
-// OWNED line is refused (exit 1): the orchestrator writes that spec by hand. `launch` runs spec + render's checks and
+// OWNED line is refused (exit 1): the orchestrator writes that spec by hand; so is one whose Done-when names a path that
+// is neither owned nor marked read-only (#15301 doneWhenGaps). `launch` runs spec + render's checks and
 // prints the brief, then `CREATE_SESSION: {…}` (title, tags apex:issue-<n>, prompt = the sent text, env, model).
 // `spec --planner` (#10219) reads a hunt staging issue (open, `tracking` + `source:hunt`, else refused) as a read-only
 // TASK `plan-<area>-<n>` (role and env `planner`, owned []): lib/brief-from-issue.mjs plannerTask is the one task text,
@@ -159,12 +163,14 @@ import { api as ghApi, urlFor } from "./github-api.mjs";
 import { batchGet, loadStore, saveStore } from "../lib/pr-snapshot.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
-import { boardHold, BOARD } from "./prepush-live-run.mjs";
+import { boardHoldRead, BOARD } from "./prepush-live-run.mjs";
+import { sessionRows } from "./orch-launch.mjs";
+import { sessionOwner } from "./lib/write-guard.mjs";
 import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel, readerAccount } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed, isArchived, STALE_BLOCK_HOURS, blockAgeHours } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, reapStop, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed, isArchived, STALE_BLOCK_HOURS, blockAgeHours } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -174,7 +180,7 @@ import { dependsOnIn } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
 import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
-import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, openBatchCount as countOpenBatches } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, intakeStamp, OPEN_BATCH_SEARCH, openBatchCount as countOpenBatches } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | launch --spec <spec.json> --admit <n> [render's flags] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--sessions <file>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -605,7 +611,8 @@ export function overrideCount(o) {
 /** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
 export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
- *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
+ *  Only an ISSUE, or a CONTINUE PR that is neither a redFix nor a finisher (#15511), waits at admit 0.
+ *  An intake TASK (hunt, survey, planner)
  *  fails closed (D-#13312): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
  *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
@@ -615,9 +622,9 @@ export function admitRefusal(spec, admit, { openBatches = null } = {}) {
     if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
       return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
   }
-  if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
+  if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && (spec.redFix === true || spec.finisher === true))) return null;
   if (overridden(spec.admitOverride)) return null;
-  return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
+  return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), finisher CONTINUE PRs (finisher: true and finishLine: what is left to do), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
 }
 /** The quota states that gate a launch (the rate-limit status the caller passes; opt-in). */
 export const QUOTA_GATED = Object.freeze(["allowed_warning", "rejected"]);
@@ -905,6 +912,9 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
   if (s.split != null && (typeof s.split !== "string" || !s.split.trim() || /\n/.test(s.split) || s.kind !== "CONTINUE PR")) p.push("split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)");
   if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
+  if (s.finisher != null && (typeof s.finisher !== "boolean" || (s.finisher && s.kind !== "CONTINUE PR"))) p.push("finisher must be true or false, and true only on a CONTINUE PR that finishes an open PR whose owner is gone");
+  if (s.finisher === true && s.finishLine == null) p.push("finisher: true needs finishLine: one line naming what is left to do on the PR (a sync, a re-record, the ready flip)");
+  if (s.finishLine != null && (typeof s.finishLine !== "string" || !s.finishLine.trim() || /\n/.test(s.finishLine) || s.finisher !== true)) p.push("finishLine must be one line of text naming what is left to do, and only with finisher: true");
   if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
@@ -1083,6 +1093,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(String(s.modelWhy || "").trim() ? [`  model why: ${String(s.modelWhy).trim()}`] : []),
     `  source_url: ${s.sourceUrl || REPO_URL}${sourceRevision(s) ? ` · source_revision ${sourceRevision(s)}` : s.kind === "CONTINUE PR" && s.branch ? " · deploy tip (no source_revision; STATE names the branch)" : ""}`,
     `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
+    ...(s.finisher ? [`  finisher (frees a slot, passes admit 0): ${s.finishLine.trim()}`] : []),
     ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
     ...(s.admitOverride ? [`  admit override (Bryce's words, ${s.admitOverride.at}): "${s.admitOverride.words}"`] : []),
   );
@@ -1290,7 +1301,7 @@ export function fetchMerged(number, { api = ghApi } = {}) {
     pulls.push(...(r.json || []));
     if ((r.json || []).length < 100) break;
   }
-  return { createdAt: issue.json?.created_at || "", labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
+  return { createdAt: issue.json?.created_at || "", pullRequest: !!issue.json?.pull_request, labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
 }
 /** The batch member a rendered ISSUE spec is for (`m2 of batch #n …`, specFromIssue), else null. Pure. */
 export const specMember = (s) => /^(m\d+) of batch #\d+/.exec(String(s?.task || ""))?.[1] ?? null;
@@ -1306,14 +1317,15 @@ export function claimRefusal({ number, labels = [], comments = [], merged = new 
   return null;
 }
 
-/** A saved list_sessions result: an array, or { data | sessions: [...] }. */
+/** A saved list_sessions result, in any shape orch-launch `sessionRows` reads (a bare array, `{data}` / `{sessions}`,
+ *  the raw `{ccr:{data}}` page, a content-block array or its envelope); an unknown shape throws, which every caller
+ *  prints as cannot-judge, exit 3 (#15019 R10: a raw page read as zero sessions let a live duplicate pass). */
 export function readSessions(file) {
   return readSessionsText(fs.readFileSync(file, "utf8"));
 }
 /** The same from its text. Pure. */
 export function readSessionsText(text) {
-  const j = JSON.parse(text);
-  return Array.isArray(j) ? j : j.data || j.sessions || [];
+  return sessionRows(text);
 }
 
 const BOARD_PAGE_SIZE = 100;
@@ -1494,6 +1506,8 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   if (kind === "ISSUE") {
     const m = fetchMerged(number, { api });
     if (m.error) { log(`= brief cannot-judge — merged pulls: ${m.error}`); return 3; }
+    // #15019 R42: issues/<n> answers for a pull request too; an ISSUE address on one is a usage error, never clear.
+    if (m.pullRequest) { log(`= brief not-an-issue — #${number} is a pull request: \`dup --pr ${number}\` checks a CONTINUE PR launch`); return 2; }
     let comments;
     try { comments = getAll(api, `issues/${number}/comments`); } catch (e) { log(`= brief cannot-judge — claims on #${number}: ${e.message}`); return 3; }
     const claimed = claimRefusal({ number, labels: m.labels, comments, member, merged: new Set(m.pulls.filter((p) => p?.merged_at).map((p) => p.number)) });
@@ -1506,6 +1520,8 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
+/** `send --priority` values: send_message's own queue hints (now interrupts the running turn). */
+export const SEND_PRIORITIES = ["now", "next", "later"];
 const BUS_ISSUE = 8679;
 /** How to reach a Codex orchestrator (D-083): GitHub only, never send_message. Pure. */
 export const codexReach = (id) => `${id} is a Codex orchestrator (D-083): no send_message; post on GitHub (an \`orchestrator:\` comment on your PR, or a \`TO: codex\` block on bus #${BUS_ISSUE})`;
@@ -1562,7 +1578,7 @@ export function sendWarnings(session, blocks, texts, now = Date.now()) {
 }
 /** The flags `send` takes; any other `--word` token is usage, not message text (#15015 m2: `--sessions f.json` was
  *  appended to the message body). */
-const SEND_VALUED = Object.freeze(["--blocks", "--account", "--sessions"]);
+const SEND_VALUED = Object.freeze(["--blocks", "--account", "--sessions", "--priority"]);
 const SEND_BOOLS = Object.freeze(["--json", "--backup", "--verbose"]);
 
 /** Retro R10 A4 (#13426): 6 of 6 workers at 18–19Z on 2026-12-17 got `no-orchestrator` ("not a complete orchestrator
@@ -1594,7 +1610,7 @@ export function lintBlockText(text, roles = null) {
   return [...problems, ...blocks.flatMap((b, i) => blockLint(b, fences[i]).map((x) => `block ${i}: ${x}`))];
 }
 
-export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body), prefetch = undefined } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => { const r = boardHoldRead({ get: api }); if (r.unread) throw new Error(r.unread); return r.hold; }, readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body), prefetch = undefined } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -1709,6 +1725,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (!sf) log("warning: no --sessions file: archived sessions NOT detected (save list_sessions and pass it)");
     else if (sf === REAP_SESSIONS && !flag(rest, "--sessions")) log(`note: sessions from ${REAP_SESSIONS} (archived rows are dropped there: pass a fresh list_sessions page for the archived rule)`);
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
+    // #15019 R5: a seat whose block is not the newest would be told to disable its own routines; it reaps nothing.
+    const self = String(sessionOwner(env) || "").replace(/^cloud:/, "");
+    const stopped = reapStop({ blocks, triggers, sessions, self });
+    if (stopped) { log(`= brief reap-stopped — ${stopped}`); return 1; }
     const { acts, kept } = fleetKept(reapActs({ blocks, triggers, sessions }), blocks, sessions);
     // #12833 T4: the sentinel's / shepherd's backstop routine is bound to that fleet session, not the orchestrator.
     kept.forEach((a) => log(a.via === "block" ? `keep ${a.trigger} — bound to the newest block's ${a.fleet}: ${a.session}`
@@ -1732,6 +1752,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
+    // #15019 R7: a STOP, cap or hold steer is sent with priority "now" (other-hosts.md §Claude); the flag carries it to the call.
+    const priority = rest.includes("--priority") ? flag(rest, "--priority") || "" : null;
+    if (priority != null && !SEND_PRIORITIES.includes(priority)) { log(`send: --priority takes ${SEND_PRIORITIES.join(" | ")}\n${USAGE}`); return 2; }
+    const prio = priority ? `, priority: "${priority}"` : "";
     const board = boardFor(bf, { read, api, prefetch });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
@@ -1754,15 +1778,15 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       }
     }
     const warns = sendWarnings(res.session, blocks, board.texts, now());
-    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); warns.forEach((w) => log(w)); return 0; }
+    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message, ...(priority ? { priority } : {}) })); warns.forEach((w) => log(w)); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"${prio}} with the message below`);
     log(message);
     if (accountNote(scope)) log(accountNote(scope));
     warns.forEach((w) => log(w));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
-    log(`NEXT: send_message {session_id: "${res.session}"}`);
+    log(`NEXT: send_message {session_id: "${res.session}"${prio}}`);
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
@@ -2101,6 +2125,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     }
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }
+    // #15019 R6: the count the gate just read goes into the brief, with its time and the re-read command.
+    if (isIntakeTask(spec) && Number.isInteger(openBatches)) spec = { ...spec, task: `${String(spec.task || "").trim().replace(/([^.!?])$/, "$1.")} ${intakeStamp(openBatches, now(), { reread: !String(spec.task || "").includes(OPEN_BATCH_SEARCH) })}` };
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
@@ -2116,7 +2142,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     let boardRead = false;
     if (!rest.includes("--no-hold")) {
       let hold = null;
-      try { hold = readHold(); boardRead = true; } catch { /* unreadable: the spec's tip stands */ }
+      // #15019 R11: an unread Board is said out loud; the spec's tip stands, and the caller reads the Board before sending.
+      try { hold = readHold(); boardRead = true; } catch (e) { log(`warning: the Board #${BOARD} HOLD ALL read FAILED (${e?.message || "unread"}): a hold may stand and this brief does not say so; read the Board before sending, or re-run`); }
       if (hold && spec.tip?.state !== "paused") log(`warning: HOLD ALL stands on Board #${BOARD}: TIP printed as paused`);
       spec = withHold(spec, hold);
     }

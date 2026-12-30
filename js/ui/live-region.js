@@ -40,9 +40,10 @@ const LiveRegion = (function () {
     return top;
   }
   // An open modal makes #announce-live inert: speak through a polite twin inside the topmost one (UI hunt 3).
+  // A fullscreen <html> matches :modal too but makes nothing inert: it is not a dialog (#15497).
   function modalRegion() {
     let top = null;
-    try { top = topModal(Array.from(document.querySelectorAll(":modal"))); } catch (_) { return null; }
+    try { top = topModal(Array.from(document.querySelectorAll(":modal")).filter((n) => n !== document.documentElement)); } catch (_) { return null; }
     if (!top) return null;
     let r = top.querySelector(":scope > [data-announce-modal]");
     if (!r) {

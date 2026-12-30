@@ -373,6 +373,39 @@ test("the background install pool fetches race-entry bundles before circuits + s
   assert.deepEqual([...new Set(background.map((c) => c.priority))], ["low"], "optional install fetches ask for low priority");
 });
 
+// #15363 R2: a plain address (a Learn script, manifest.json, an icon) keeps its name when its bytes change, so an
+// install that reads the HTTP cache can file the previous deploy's copy in the new generation.
+test("an optional file at a plain address is revalidated at install; a hashed or path-pinned one is not", async () => {
+  const ordinary = installFetch(), modes = new Map();
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    if (init && init.priority === "low") modes.set(u.pathname.slice(1) + u.search, init.cache);
+    return ordinary(request);
+  } });
+  await h.lifecycleEvent("install").done();
+  for (const f of ["learn/replay.js", "learn/aero/lab.js", "learn/aero/index.html", "locales/manifest.json", "icons/icon-180.png", "assets/icon.png"]) {
+    assert.equal(modes.get(f), "no-cache", `${f} is revalidated`);
+  }
+  const pinned = [...modes].filter(([u]) => /\?v=|^vendor\/three-\d|\.woff2$/.test(u));
+  assert.deepEqual([...new Set(pinned.map(([u]) => u.split("/")[0]))].sort(), ["assets", "js", "vendor"], "hashed scripts, fonts and three.js were all fetched");
+  assert.deepEqual(pinned.filter(([, mode]) => mode !== undefined), [], "a pinned URL reads through the HTTP cache");
+  const plain = [...modes].filter(([u]) => !u.includes("?") && !pinned.some(([p]) => p === u));
+  assert.deepEqual(plain.filter(([, mode]) => mode !== "no-cache"), [], "every other plain address is revalidated");
+});
+
+// #15363 R3: a file added to LAZY_CAM_EDITOR is excluded from install, or named here with its reason.
+test("every LAZY_CAM_EDITOR file is excluded from install or named as allowed", async () => {
+  const { LAZY_CAM_EDITOR } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const allowed = ["js/camera/cockpit-class.js"];   // the garage and a class car's cockpit load it
+  const ordinary = installFetch(), fetched = new Set();
+  const h = createHarness({ fetchImpl: async (request) => {
+    fetched.add(new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`).pathname.slice(1));
+    return ordinary(request);
+  } });
+  await h.lifecycleEvent("install").done();
+  assert.deepEqual(LAZY_CAM_EDITOR.filter((f) => fetched.has(f)), allowed);
+});
+
 test("default-off vendors are omitted from the optional precache seed", () => {
   // Rapier (debris opt-in), jsQR (QR scan), trystero (room code) used to ride
   // the install pool (~2.5 MB). They stay reachable via fetch-miss cache.put.
@@ -794,6 +827,22 @@ test("an online cache-first miss with a dead network returns an error response",
   assert.equal((await ev.responsePromise).status, 0);
 });
 
+test("a 404 or 500 for a plain asset reaches the page but is never cached (#15229)", async () => {
+  const url = `${ORIGIN}/js/game.js?v=1`;
+  for (const status of [404, 500, 200]) {
+    const harness = createHarness({ fetchImpl: async (request) => requestKey(request).includes("version.json")
+      ? new Response('{"build":321}', { status: 200 })
+      : new Response(`answer ${status}`, { status }) });
+    const ev = harness.fetchEvent(new Request(url));
+    const res = await ev.responsePromise;
+    assert.equal(res.status, status);
+    assert.equal(await res.text(), `answer ${status}`);
+    await Promise.all(ev.lifetimes);
+    const filed = [...harness.stores.values()].some((store) => store.has(url));
+    assert.equal(filed, status === 200, `${status}: only a good answer is filed`);
+  }
+});
+
 test("a cache-bust navigation answered non-ok hops to ./, never the generic cached shell (#6627)", async () => {
   for (const status of [500, 503, 404]) {
     const harness = createHarness({ navigator: { onLine: true }, fetchImpl: async () => new Response("server error", { status }) });
@@ -1071,6 +1120,32 @@ test("install writes SETTLED before it calls skipWaiting, so activation always m
   assert.ok(src.indexOf("await self.skipWaiting()") > src.indexOf("cache.put(INSTALL_SETTLED_URL"),
     "skipWaiting is install's last step");
   assert.equal((src.match(/self\.skipWaiting\(\)/g) || []).length, 1, "and the only one");
+});
+
+// #15229: the test above reads the cache only after skipWaiting, so a SETTLED written before the optional
+// files passed it. An install killed there would count as finished and let the sweep take the last good copy.
+test("SETTLED is absent while an optional file is still downloading, and present once it lands", async () => {
+  const held = deferred(), asked = deferred();
+  const ordinary = installFetch();
+  const harness = createHarness({ fetchImpl: async (request, init) => {
+    if (requestKey(request) === `${ORIGIN}/assets/icon.png`) { asked.resolve(); await held.promise; }
+    return ordinary(request, init);
+  } });
+  const has = (path) => harness.stores.get("apex26-321").has(`${ORIGIN}/${path}`);
+  const install = harness.lifecycleEvent("install");
+  await Promise.race([asked.promise, install.done().then(() => assert.fail("the install never asked for the held file"))]);
+  await settle();
+  assert.equal(has("__apex_install_complete__"), true, "the required files are in");
+  assert.ok([...harness.stores.get("apex26-321").keys()].some((k) => k.includes("/js/render/three/")),
+    "the install-critical pool lands before the background pool that holds this file");
+  assert.equal(has("__apex_install_settled__"), false, "an install with a file still pending is not finished");
+  assert.equal(harness.skipped, 0);
+
+  held.resolve();
+  await install.done();
+  assert.equal(has("assets/icon.png"), true);
+  assert.equal(has("__apex_install_settled__"), true);
+  assert.equal(harness.skipped, 1);
 });
 
 test("activation removes prior caches after a settled successful install", async () => {
@@ -1526,19 +1601,28 @@ test("no fetch-path sweep between the essential marker and the optional pool (SE
   assert.deepEqual(harness.deleted, [], "an old active worker must not delete its own cache while the new install is still seeding lazy assets");
 });
 
+// #15229: every generation holds its own shell, so the answer names the one the launch opened.
+async function offlineLaunchShell(generations) {
+  const h = createHarness({ fetchImpl: generationFetch({ offline: true }) });
+  for (const [build, marker] of generations) {
+    h.stores.set(`apex26-${build}`, new Map([
+      [`${ORIGIN}/index.html`, new Response(`shell ${build}`)],
+      ...(marker ? [[`${ORIGIN}/__apex_install_${marker}__`, new Response(marker)]] : []),
+    ]));
+  }
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` });
+  const text = await (await nav.responsePromise).text();
+  await Promise.all(nav.lifetimes);
+  return text;
+}
+
 test("offline, a FINISHED install outranks a newer half-written generation", async () => {
-  const src = await readFile(new URL("../../sw.js", import.meta.url), "utf8");
-  const fn = src.match(/async function computeCacheOrder\(current\) \{[\s\S]*?\n\}/)[0];
-  assert.match(fn, /INSTALL_SETTLED_URL/);
-  assert.match(fn, /\(done\.get\(b\) - done\.get\(a\)\) \|\| \(rank\(b\) - rank\(a\)\)/, "completeness first, then current/newest");
-  // The install-critical pool downloads first, the BACKGROUND pool (scenery /
-  // WGX / data / net) second, SETTLED after both, skipWaiting last — the flag is
-  // only read once install settles (w3c.github.io/ServiceWorker), so an earlier
-  // call bought nothing. See "install writes SETTLED before it calls skipWaiting".
-  assert.ok(src.indexOf("await self.skipWaiting()") > src.indexOf("cache.put(INSTALL_SETTLED_URL"),
-    "skipWaiting after SETTLED");
-  assert.match(src, /isInstallCriticalOptional/, "chosen backend (TLX+three) is the install-critical optional set");
-  assert.match(src, /isBackgroundOptional/, "scenery / WGX / data / net download after it");
+  assert.equal(await offlineLaunchShell([[320, "settled"], [322, null]]), "shell 320");
+});
+
+test("offline, a COMPLETE generation ranks below a SETTLED one and above one with no marker", async () => {
+  assert.equal(await offlineLaunchShell([[320, "settled"], [322, "complete"]]), "shell 320");
+  assert.equal(await offlineLaunchShell([[320, "complete"], [322, null]]), "shell 320");
 });
 
 test("no fetch-path sweep while the current generation is incomplete", async () => {
@@ -1771,6 +1855,34 @@ test("offline, the pack falls back to the cached copy; with no copy it errors cl
   assert.equal((await miss.responsePromise).status, 0, "Response.error(), not a hang");
 });
 
+// #15229: the good copy sits in THIS build's cache, where a stored error page would replace it.
+function packErrorHarness() {
+  const url = `${ORIGIN}/assets/pack/manifest.json`;
+  const h = packHarness({ net: async () => new Response("unavailable", { status: 503 }) });
+  h.stores.set("apex26-321", new Map([
+    [url, new Response('{"good":true}', { status: 200 })],
+    [`${ORIGIN}/__apex_install_settled__`, new Response("settled")],
+  ]));
+  return { h, url, ev: h.fetchEvent(new Request(url)) };
+}
+
+test("a 503 for the pack manifest is answered from the good cached copy (#15229)", async () => {
+  const { ev } = packErrorHarness();
+  const res = await ev.responsePromise;
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), '{"good":true}');
+  await Promise.all(ev.lifetimes);
+});
+
+test("a 503 for the pack manifest leaves the good cached copy in place (#15229)", async () => {
+  const { h, url, ev } = packErrorHarness();
+  await ev.responsePromise;
+  await Promise.all(ev.lifetimes);
+  const kept = h.stores.get("apex26-321").get(url);
+  assert.equal(kept.status, 200);
+  assert.equal(await kept.clone().text(), '{"good":true}');
+});
+
 test("a slow pack fetch loses the race to a cached copy, and its late answer is still cached", async () => {
   let release;
   const late = new Promise((r) => { release = r; });
@@ -1868,6 +1980,43 @@ test("an ordinary ?v= asset stays cache-first (only the unversioned pack changed
   const ev = h.fetchEvent(new Request(`${ORIGIN}/js/game.js?v=abc`));
   assert.equal(await (await ev.responsePromise).text(), "cached");
   assert.equal(fetched, 0);
+});
+
+// #15473: the browser's HTTP cache may answer a bare fetch for 10 minutes after a deploy. A plain address missed at
+// install must not be filed in the new generation from that old copy.
+test("a cache miss on a plain address is revalidated before it is stored; a pinned one is not", async () => {
+  const modes = [];
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    if (u.pathname.endsWith("/version.json")) return new Response('{"build":321}', { status: 200 });
+    const mode = (init && init.cache) || request.cache;
+    modes.push([u.pathname.slice(1) + u.search, mode]);
+    // The HTTP cache still holds the previous deploy's copy; only a revalidating fetch gets past it.
+    return new Response(mode === "default" ? "old" : "new", { status: 200 });
+  }, source: withAssetHash(STILL, hash12("old")) });
+  h.stores.set("apex26-321", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+  const get = async (path, init) => {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/${path}`, init));
+    const text = await (await ev.responsePromise).text();
+    await Promise.all(ev.lifetimes);
+    return text;
+  };
+  const store = h.stores.get("apex26-321");
+  const plain = ["learn/replay.js", "learn/aero/index.html", "learn/aero/lab.js?car=a", "manifest.json", "icons/icon-180.png"];
+  for (const f of plain) {
+    assert.equal(await get(f), "new", `${f} is this deploy's copy`);
+    assert.equal(await store.get(`${ORIGIN}/${f}`)?.clone().text(), "new", `${f} is filed from the network`);
+  }
+  assert.deepEqual(modes, plain.map((f) => [f, "no-cache"]));
+
+  modes.length = 0;
+  const pinned = [`js/game.js?v=${hash12("old")}`, "js/game.js?v=321", "vendor/three-0.187.0/three.core.min.js", "assets/fonts/a-b.woff2", STILL];
+  for (const f of pinned) await get(f);
+  assert.deepEqual(modes, pinned.map((f) => [f, "default"]), "a pinned address keeps the plain fetch");
+
+  modes.length = 0;
+  await get("learn/again.js", { cache: "reload" });
+  assert.deepEqual(modes, [["learn/again.js", "reload"]], "a caller's cache:reload is not weakened");
 });
 
 // L8-c: assets/voice/ URLs carry no ?v= (voice-pack.js fetches bare .json + .bin

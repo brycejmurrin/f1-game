@@ -51,10 +51,13 @@ const InputHaptics = (function () {
     // in its help text, but a control that cannot do anything is better hidden
     // than explained, so steer-tuning.js gates the row on this. Re-read on
     // gamepadconnected and apexhapticschange: a pad or phone can arrive later.
-    function hapticsSupported() {
+    // polled: take Input.poll()'s last word on a pad instead of a look of our own, for the HUD's
+    // per-frame shift cues (#15258). A connect or disconnect event updates padConnected at once.
+    function hapticsSupported(polled) {
       // A paired phone can advertise its vibrator. A local vibrator only
       // counts on a touch device, since desktop Chrome has nothing to buzz.
       if (remoteHaptics() || navCanVibrate()) return true;
+      if (polled && !padConnected()) return false;
       const pad = activePad();
       return !!(pad?.vibrationActuator || pad?.hapticActuators?.length);   // the Firefox fallback rumble() uses too
     }

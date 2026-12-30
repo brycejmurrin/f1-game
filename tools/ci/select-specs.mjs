@@ -1520,6 +1520,11 @@ export const SOURCE_AFFECTED = [
   // THE SAVE ROUND TRIP (#7505 R1, #7507): persistence-dom (group `hooks`) waits on `__apex.career()?.obj`, but these
   // sources route only modes / state-unit / ui, so #7485 turned the tip red with the one spec that reads them unrun.
   [/^js\/(career\/(career|save-migrate|career-planning)|ui\/(save-health|select-screen))\.js$/, "tests/specs/persistence-dom.spec.js"],
+  // THE CIRCUIT OUTLINE (#15330): SELECT's goldens are the only pixels that show the map preview; TITLE and GARAGE draw
+  // none. #15278 changed the map points in tracks.js, its train ran no menu-baseline, and Pages 52559597223 went red.
+  // The files on that path, by apex-lsp callers: the picker (paintTrackPreviewMaps), TrackMaps.draw, the worker's
+  // preview centreline, buildCenterline + buildMap, and the control points and spline those read. No other js/track/ file.
+  [/^js\/(ui\/(select-screen|track-maps)|track\/(tracks|build-client|build-worker|core\/(def|spline)))\.js$/, "tests/specs/menu-baseline.spec.js"],
 ];
 
 /** Specs that prove nothing about a particular module: they boot the page or

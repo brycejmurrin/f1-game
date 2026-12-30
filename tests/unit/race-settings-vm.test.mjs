@@ -576,6 +576,42 @@ test("NEXT ROUND clamps the format distance to the next circuit's FULL, and rest
   } finally { g2.close(); }
 });
 
+test("NEXT ROUND resets weather, time of day and MIXED as RACE SETTINGS does; a sprint weekend's Grand Prix keeps them (#15212)", async () => {
+  const g2 = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const a = g2.apex, G = g2.G, S = vm.runInContext("SeasonCal", g2.ctx);
+    a.headless(true);
+    const conditions = () => ({ weather: G.raceWeather, tod: G.raceTimeOfDay, mixed: G.raceChangeable });
+    const picked = { weather: "wet", tod: "night", mixed: true }, defaults = { weather: "dry", tod: "default", mixed: false };
+    const season = (sprint) => {
+      G.flow = "season"; G.session = "race";
+      G.season = S.applyConfig(Object.assign(S.fresh(), { quali: false, sprint, laps: 5, trackIds: ["monza", "monaco", "spa"] })).season;
+      G.trackIdx = S.trackIndex(0);
+      G.openRaceSettings("select");   // round 1 through the sheet: it stages the defaults, then the player picks
+      assert.deepEqual(conditions(), defaults, "the sheet stages the round's defaults");
+      G.raceWeather = "wet"; G.raceTimeOfDay = "night"; G.raceChangeable = true;
+    };
+    const run = async (start) => {
+      const before = G.cars;
+      start();
+      await settle(() => G.cars !== before && (G.state === "count" || G.state === "race"), 4000);
+      const out = { id: G.track.def.id, ...conditions() };
+      a.go(); g2.step(10); a.finishRace();
+      return out;
+    };
+    const next = () => G.els.resNext.onclick();
+    season(false);
+    assert.deepEqual(await run(() => G.startRace()), { id: "monza", ...picked }, "round 1 runs the player's picks");
+    assert.deepEqual(await run(next), { id: "monaco", ...defaults }, "round 2 is back on the defaults");
+    G.openRaceSettings("select");
+    season(true);
+    assert.deepEqual(await run(() => G.startRace()), { id: "monza", ...picked }, "the sprint runs the picks");
+    assert.equal(S.midWeekend(G.season), true, "precondition: the weekend has its Grand Prix left");
+    assert.deepEqual(await run(next), { id: "monza", ...picked }, "the Grand Prix is the same round: the picks stay");
+    assert.deepEqual(await run(next), { id: "monaco", ...defaults }, "the next round resets");
+  } finally { g2.close(); }
+});
+
 // ── the GRID RULE ─────────────────────────────────────────────────────────────
 
 // gridOrderFor() is pure over its closure: lift its source (and gridRule(),

@@ -252,14 +252,7 @@
       // half would turn a stray Infinity into a different wrong number.
       if (halfOk && finite && THREE.Float16BufferAttribute && (kind === "unorm" || kind === "id")) {
         packStats.half++;
-        const h = new Uint16Array(len);
-        for (let i = 0; i < len; i++) { if ((i & 8191) === 0) yield; h[i] = _toHalf(src[i]); }
-        packStats.savedMB += (len * 2) / 1048576;
-        if (pad) return (yield* halfAttrSteps(THREE, h, itemSize, kind));
-        // Constructor, NOT a post-hoc `.array =`: BufferAttribute derives
-        // `count` from the array it is GIVEN, so assigning afterwards leaves
-        // count 0 and the mesh draws nothing.
-        return new THREE.Float16BufferAttribute(h, itemSize);
+        return yield* halfAttrSteps(THREE, src, itemSize, kind, pad);
       }
       packStats.wide++;
       const f = src instanceof Float32Array ? src : (yield* f32Steps(src));
@@ -302,16 +295,21 @@
         return new THREE.BufferAttribute(yield* f32Steps(src), itemSize);
       }
       packStats.half++;
-      const h = new Uint16Array(len);
-      for (let i = 0; i < len; i++) { if ((i & 8191) === 0) yield; h[i] = _toHalf(src[i]); }
-      packStats.savedMB += (len * 2) / 1048576;
-      if (pad) return (yield* halfAttrSteps(THREE, h, itemSize, kind));   // W2: mat Float16x1 -> Float32 of the decoded half
-      return new THREE.Float16BufferAttribute(h, itemSize);
+      return yield* halfAttrSteps(THREE, src, itemSize, kind, pad);
     }
-    const a = new Uint8Array(len);
-    for (let i = 0; i < len; i++) { if ((i & 8191) === 0) yield; a[i] = Math.round(src[i] * 255); }
+    // Padded colour goes straight into its final storage, like the normal above.
+    const wide = pad && itemSize === 3;
+    const a = new Uint8Array(wide ? (len / 3) * 4 : len);
+    for (let i = 0, j = 0; i < len; i++) {
+      if ((i & 8191) === 0) yield;
+      a[j++] = Math.round(src[i] * 255);
+      if (wide && (j & 3) === 3) a[j++] = 255;
+    }
     packStats.savedMB += (len * 3) / 1048576;
-    if (pad && itemSize === 3) return new THREE.BufferAttribute((yield* widen4Steps(a, 255)), 4, true);   // W2: unorm8x4, alpha 1.0
+    if (wide) {
+      packStats.pad4++; packStats.pad4MB += (len / 3) / 1048576;
+      return new THREE.BufferAttribute(a, 4, true);   // W2: unorm8x4, alpha 1.0
+    }
     return new THREE.BufferAttribute(a, itemSize, true);              // unorm: normalized = a float input
   }
   // Uint16 indices wherever the vertex count allows — three picks the GL type
@@ -357,18 +355,38 @@
     for (let i = 0; i < len / 3; i++) { if ((i & 8191) === 0) yield; out[i*4] = src[i*3]; out[i*4+1] = src[i*3+1]; out[i*4+2] = src[i*3+2]; }
     return out;
   }
-  function* widen4Steps(a, w) {
-    const n = a.length / 3, out = new a.constructor(n * 4);
-    for (let i = 0; i < n; i++) { if ((i & 8191) === 0) yield; out[i*4] = a[i*3]; out[i*4+1] = a[i*3+1]; out[i*4+2] = a[i*3+2]; out[i*4+3] = w; }
-    packStats.pad4++; packStats.pad4MB += n * a.BYTES_PER_ELEMENT / 1048576;
+  // Encode 3-wide values into their final 4-wide half storage in one pass.
+  function* widen4Steps(src, w) {
+    const len = src.length, out = new Uint16Array((len / 3) * 4);
+    for (let i = 0, j = 0; i < len; i++) {
+      if ((i & 8191) === 0) yield;
+      out[j++] = _toHalf(src[i]);
+      if ((j & 3) === 3) out[j++] = w;
+    }
+    packStats.savedMB += (len * 2) / 1048576;
+    packStats.pad4++; packStats.pad4MB += ((len / 3) * 2) / 1048576;
     return out;
   }
-  function* halfAttrSteps(THREE, h, itemSize, kind) {
-    if (itemSize === 3) return new THREE.Float16BufferAttribute(yield* widen4Steps(h, kind === "unorm" ? 0x3c00 : 0), 4);
-    const f = new Float32Array(h.length);
-    for (let i = 0; i < h.length; i++) { if ((i & 8191) === 0) yield; f[i] = _fromHalf(h[i]); }
-    packStats.pad4++; packStats.pad4MB += h.length * 2 / 1048576;
-    return new THREE.BufferAttribute(f, itemSize);
+  // Each branch allocates only the array the attribute keeps.
+  function* halfAttrSteps(THREE, src, itemSize, kind, pad) {
+    const len = src.length;
+    if (pad && itemSize === 3) return new THREE.Float16BufferAttribute(yield* widen4Steps(src, kind === "unorm" ? 0x3c00 : 0), 4);
+    // W2: a padded mat is Float32 holding the DECODED half, so it keeps half precision.
+    const a = pad ? new Float32Array(len) : new Uint16Array(len);
+    for (let i = 0; i < len; i++) {
+      if ((i & 8191) === 0) yield;
+      const h = _toHalf(src[i]);
+      a[i] = pad ? _fromHalf(h) : h;
+    }
+    packStats.savedMB += (len * 2) / 1048576;
+    if (pad) {
+      packStats.pad4++; packStats.pad4MB += (len * 2) / 1048576;
+      return new THREE.BufferAttribute(a, itemSize);
+    }
+    // Constructor, NOT a post-hoc `.array =`: BufferAttribute derives
+    // `count` from the array it is GIVEN, so assigning afterwards leaves
+    // count 0 and the mesh draws nothing.
+    return new THREE.Float16BufferAttribute(a, itemSize);
   }
   // Drop the raw source arrays a built mesh no longer reads, honouring the record's keep flags.
   function releaseSourceArrays(data) {

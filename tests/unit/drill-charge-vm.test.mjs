@@ -115,6 +115,11 @@ test("REWIND mid-lap: the rest of the lap earns no medal and saves nothing; a fu
 test("a plan chip on the live card cycles the sector's policy: MANUAL -> DEPLOY -> SAVE -> MANUAL", () => {
   const doc = run.g.sandbox.document, chip = doc.getElementById("learn-charge-s2");
   assert.ok(chip, "the card's S2 chip");
+  // #15477: an F1 car keeps the energy task, its chart and live chips.
+  run.host.guide().draw();
+  const [scope, copy] = doc.getElementById("learn-charge-guide").children;
+  assert.deepEqual([!!scope.hidden, !!chip.disabled], [false, false]);
+  assert.equal(copy.children[0].textContent.startsWith("End the lap with at least "), true, copy.children[0].textContent);
   run.EnergyPlan.setPlan(["manual", "manual", "manual"]);
   for (const want of ["deploy", "save", "manual"]) {
     chip.click();

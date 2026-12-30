@@ -39,6 +39,7 @@ const CareerRestorePoints = (function () {
       }
       return failed;
     }
+    const priorTo = new WeakMap();   // capture() result -> the stored rows before it, unread until uncapture()
     const captureHealth = new Map(), captureOwners = new Map();
     function health() {
       return [...captureHealth].map(([key, value]) => Object.assign({ flavour: key.split(".")[0], slot: +key.split(".")[1] }, value));
@@ -158,7 +159,29 @@ const CareerRestorePoints = (function () {
       const setups = json && captureSheets(flavour, i);
       // An import or restore that replaces sheets must be reversible even when one exceeds the snapshot budget.
       if (!json || (options.requireSheets && setups === undefined)) return finish(refused("invalid-or-too-large"));
-      return finish(await withDb((db, resolve) => {
+      return finish(await change(key, (stored) => {
+        const items = validItems(stored, LIMIT - 1);
+        if (items[0] && items[0].json === json && items[0].setups === setups) return { result: { ok: true, durable: true, id: items[0].id, duplicate: true } };
+        const at = now(), id = at.toString(36) + "-" + (++sequence).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+        const result = { ok: true, durable: true, id };
+        priorTo.set(result, stored);
+        items.unshift(setups === undefined ? { id, at, reason, json } : { id, at, reason, json, setups });
+        return { result, items };
+      }));
+    }
+    // Take back a capture whose restore wrote nothing: the points before it return, under any taken since (#15494).
+    // Best effort: if this write fails too, the history stays as the capture left it.
+    async function uncapture(key, saved) {
+      if (!saved || !priorTo.has(saved)) return;   // nothing captured, or a duplicate that added no point
+      await change(key, (stored) => {
+        const items = validItems(stored), at = items.findIndex((x) => x.id === saved.id);
+        // Newer points may have pushed ours out already: leave that history alone.
+        return { result: { ok: true, durable: true }, items: at < 0 ? null : items.slice(0, at).concat(validItems(priorTo.get(saved))).slice(0, LIMIT) };
+      });
+    }
+    // One transaction over a slot's stored points: edit(stored) returns { result, items? }; no items writes nothing.
+    function change(key, edit) {
+      return withDb((db, resolve) => {
         let result = null, settled = false;
         const done = (value) => {
           if (settled) return;
@@ -168,15 +191,13 @@ const CareerRestorePoints = (function () {
         let timer = setTimeout(() => done(refused("history-write-failed")), TX_MS);
         const tx = db.transaction("slots", "readwrite"), os = tx.objectStore("slots"), req = os.get(key);
         req.onsuccess = () => {
-          const items = validItems(req.result?.items, LIMIT - 1);
-          if (items[0] && items[0].json === json && items[0].setups === setups) { result = { ok: true, durable: true, id: items[0].id, duplicate: true }; return; }
-          const at = now(), id = at.toString(36) + "-" + (++sequence).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-          items.unshift(setups === undefined ? { id, at, reason, json } : { id, at, reason, json, setups });
-          os.put({ k: key, items }); result = { ok: true, durable: true, id };
+          const out = edit(req.result?.items);
+          if (out.items) os.put({ k: key, items: out.items });
+          result = out.result;
         };
         tx.oncomplete = () => done(result || refused("history-write-failed"));
         tx.onerror = tx.onabort = (ev) => done(ended(tx, ev) ? LOST : refused("history-write-failed"));
-      }, refused("history-unavailable"), refused("history-write-failed")));
+      }, refused("history-unavailable"), refused("history-write-failed"));
     }
     // Structural only: a point this build cannot read (a newer v after a downgrade) stays
     // stored, so capture() keeps it; preview/restore refuse it through clean().
@@ -240,23 +261,26 @@ const CareerRestorePoints = (function () {
         const unchanged = () => store.keyRevision(p.key) === p.revision && disk.getItem("apex26." + p.key) === p.raw &&
           JSON.stringify(store.get(p.key, null)) === p.session && sheetRevs(token.flavour, token.slot) === p.sheets;
         if (!unchanged()) return refused("slot-changed");
-        // Keep the value being replaced when possible; failure to retain it is
-        // explicit and prevents an undo operation from silently losing its undo.
-        // A damaged slot can't be kept: skip its snapshot and say so (#6604).
-        const current = parse(p.session), snapshot = damaged(current, token.flavour) ? "skipped-damaged" : null;
-        if (current && !snapshot) {
-          const saved = await capture(token.flavour, token.slot, current, { reason: "before-restore", requireSheets: p.setups !== undefined });
-          if (!saved.ok) return saved;
-        }
-        if (engaged()) return refused("leave-career-first");
-        if (!unchanged()) return refused("slot-changed");
+        // Validate first: capturing the current slot can evict the selected point from a full history (#15449).
         const value = parse(p.json), checked = clean(value, token.flavour);
         if (!checked) return refused("invalid-point");
         const sheets = p.setups === undefined ? null : parseSheets(p.setups);
         if (p.setups !== undefined && !sheets) return refused("invalid-point");
+        // Keep the value being replaced when possible; failure to retain it is
+        // explicit and prevents an undo operation from silently losing its undo.
+        // A damaged slot can't be kept: skip its snapshot and say so (#6604).
+        const current = parse(p.session), snapshot = damaged(current, token.flavour) ? "skipped-damaged" : null;
+        let saved = null;
+        const undone = async (result) => { await uncapture(slotKey(token.flavour, token.slot), saved); return result; };
+        if (current && !snapshot) {
+          saved = await capture(token.flavour, token.slot, current, { reason: "before-restore", requireSheets: p.setups !== undefined });
+          if (!saved.ok) return saved;
+        }
+        if (engaged()) return undone(refused("leave-career-first"));
+        if (!unchanged()) return refused("slot-changed");   // something replaced the slot: the copy is its undo
         const result = store.write(p.key, JSON.parse(checked), { requireDurable: true });
         // Otherwise a small sheet write or deletion can outlive a failed slot write.
-        if (!result.durable) return Object.assign({}, result, { ok: false, reloadRequired: false });
+        if (!result.durable) return undone(Object.assign({}, result, { ok: false, reloadRequired: false }));
         // The point's sheets follow the slot: each written back, every other one of the slot removed.
         if (result.ok && sheets) {
           const prefix = pre(token.flavour, token.slot);

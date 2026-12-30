@@ -278,7 +278,7 @@ async function mirrorRig(t, ls = {}) {
     const _mirRectScratch = [0, 0, 0, 0];
     const _mirCapW = 1024, _mirCapH = 512;   // mirrorBegin's clamp below mirrorHi (ULTRA+ raises it to 2048 x 1024)
     ${MIR_CULL}
-    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
+    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      let _envOptOut = true;")}
     const backend = { ${tslice("        mirrorBegin(frame, w, h, rearView) {", "        // THE COCKPIT'S LIVE GLASS (gfx.js; GLX post.js")} };
     return { backend, prepareMirrorTarget, rt: () => mirRT, cam: () => mirCam, rect(r) { _mirRect = r; }, release: backend.releaseMirror,
       busy(active, warm) { _mirActive = active; _warmPending = warm; }, blit(rt) { if (rt !== undefined) _blitRT = rt; return _blitRT; }, rendered() { _mirRenders++; }, renders: () => _mirRenders,
@@ -409,6 +409,56 @@ test("#11341 R2: releaseMirror disposes and nulls the garage capture target, mir
   h.M.blit(blit); h.hooks.soft = true;
   assert.equal(h.M.release(), true);
   assert.equal(h.M.blit(), blit, "a soft GPU keeps it: re-made next frame, a readback may hold it");
+});
+
+test("#15222: the garage capture target is shed after 8 presents past the hold, never while captures continue or on a soft GPU", () => {
+  const POST = read("js/render/three/tlx-post.js");
+  const SHED = Number(/const SHED_FRAMES = (\d+)/.exec(POST)[1]), HOLD = Number(/const CAP_HOLD_MS = (\d+)/.exec(POST)[1]);
+  const clock = { now: 0 }, hooks = { soft: false, post: 0 };
+  class RenderTarget {
+    constructor(w, h) { Object.assign(this, { width: w, height: h, texture: {}, disposed: 0 }); }
+    setSize(w, h) { this.width = w; this.height = h; }
+    dispose() { this.disposed++; }
+  }
+  const M = new Function("THREE", "TLXUtil", "performance", "softGpu", "post", `"use strict";
+    let _blitRT = null, _blitIdle = 0, _blitT = 0, _captureSource = "canvas";
+    ${["function _captureRT() {", "function _blitAsked() {", "function _shedCaptures() {", "function _ensureBlitRT(w, h) {"].map((f) => fnSource(TLX, f)).join("\n")}
+    return { rt: () => _blitRT, present(src) { _captureSource = src; _shedCaptures(); }, read: _captureRT,
+      shoot() { const rt = _ensureBlitRT(3840, 2160); _captureSource = "blit"; _shedCaptures(); return rt; } };`)(
+    { RenderTarget }, { safeDispose: (rt) => rt.dispose() }, { now: () => clock.now }, () => hooks.soft, { shedCaptures() { hooks.post++; } });
+  const present = (n, src = "canvas") => { for (let i = 0; i < n; i++) { clock.now += 16; M.present(src); } };
+
+  const rt = M.shoot();
+  present(3 * SHED);
+  assert.equal(M.rt(), rt, "inside the hold a pending read may still name it");
+  clock.now = HOLD;
+  present(1);
+  assert.equal(rt.disposed, 1); assert.equal(M.rt(), null);
+  present(3 * SHED);
+  assert.equal(rt.disposed, 1, "disposed once");
+
+  const idle = M.shoot();
+  clock.now += 10 * HOLD;
+  present(SHED - 2);
+  assert.equal(M.rt(), idle, "the hold alone is not enough: 8 presents too");
+  present(1);
+  assert.equal(M.rt(), null);
+
+  const kept = M.shoot();
+  for (let i = 0; i < 3 * SHED; i++) { clock.now += HOLD; assert.equal(M.shoot(), kept); }
+  for (let i = 0; i < 3 * SHED; i++) { clock.now += HOLD; assert.equal(M.read(), kept, "a repeated read is a request too"); M.present("blit"); }
+  assert.equal(kept.disposed, 0, "kept while captures continue");
+
+  hooks.soft = true;
+  for (let i = 0; i < 3 * SHED; i++) { clock.now += HOLD; present(1); }
+  assert.equal(M.rt(), kept, "a soft GPU keeps it");
+
+  hooks.soft = false; hooks.post = 0;
+  present(2, "post");
+  assert.equal(hooks.post, 0, "post.present() ran its own check");
+  present(2, "canvas");
+  assert.equal(hooks.post, 2, "a direct garage frame runs the post chain's check");
+  assert.match(TLX, /_presentN\+\+;\n\s*_shedCaptures\(\);/, "present() runs it once a frame");
 });
 
 test("a mirror pass started after warm-up supersedes a deferred quit release", async (t) => {
@@ -547,7 +597,7 @@ test("a WebGPU garage photo draws once into a readable target after a race", asy
       ownGL: null, renderer: { backend: {}, setRenderTarget(rt) { target = rt; }, readRenderTargetPixelsAsync() {} },
       _xr: { paint: () => false },   // no eyes latched: the flat path (tlx-xr.js, #7875 PR B3)
       _readLdr: async rt => { assert.equal(rt, garage); return {w: 1, h: 1, data: [41, 52, 63, 255]}; },
-      isWebGPU: () => true, pinSkyMaterial() {}, _gpuLastOperation: "", _ensureBlitRT: () => garage,
+      isWebGPU: () => true, pinSkyMaterial() {}, _gpuLastOperation: "", _ensureBlitRT: () => garage, _blitAsked() {},
       _queueSoftBlit() { blits++; }, _renderTimed() { draws.push(target); }, scene: {}, camera: {}, W: 1, H: 1,
     };
     const api = vm.runInNewContext(paint + fnSource(src, "function _captureRT() {")
@@ -885,7 +935,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     const _warmStages = { at: 0, scene: null, fx: null, post: null, shadow: null, draw: null, drawn: null, garageScene: null, total: null, attempts: 0, failed: 0 };
     let _warmAt = 0, _warmAttempts = 0, _warmPending = null, _warmRequested = false, _warmDone = false, _gpuLastOperation = "";
     let _mirReady = false;
-    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
+    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      let _envOptOut = true;")}
     ${tslice("      function _mirWarmSwap() {", "      function _showInstanced(rec, order) {")}
     ${tslice("      let _ssrMrt = null, _ssrMrtV = null;", "      let _poolNow = ")}
     ${tslice("      // A-W1 (perf hunt 4): THE DRAW WARM.", "      const ENV_PROBE_TRIES")}
@@ -983,6 +1033,13 @@ function skyUniformHarness() {
     "\n;globalThis.api = { U, D, derive, update };", context, { filename: absSrc("js/render/three/tsl-sky.js") });
   return context.api;
 }
+
+test("sky update copies the frame's inverse view-projection matrix in order", () => {
+  const { U, update } = skyUniformHarness();
+  const invViewProj = Array.from({ length: 16 }, (_, i) => i + 2);
+  update({ invViewProj });
+  assert.deepEqual(U.invViewProj.value.elements, invViewProj);
+});
 
 function skyDeriveHarness() {
   const { U, D, derive } = skyUniformHarness();
@@ -1130,6 +1187,39 @@ test("garage warm: noEnv runs post warm then a garage-scene compile on softOutRT
   await noPost.warm();
   assert.equal(noPost.W1.stages.failed, 0);
   assert.deepEqual(noPost.W1.coWarms, [{ front: true, tg: null, mrt: null }], "post off: the one pass already targets the garage's canvas");
+});
+
+test("sky samples each new cloud texture only after all 16 bands have rendered", (t) => {
+  vm.runInThisContext(read("js/render/three/tsl-sky.js"), { filename: absSrc("js/render/three/tsl-sky.js") });
+  const shaders = globalThis.TLXShaders;
+  // Keep the real sampler node. cacheState exposes only scalars, so it cannot identify the front texture.
+  let sampler;
+  const tsl = { ...TSL, texture(...args) { return sampler = TSL.texture(...args); } };
+  const sky = shaders.sky(THREE, tsl, { chunks: shaders.chunks(THREE, TSL), cache: true, cacheSize: 64 });
+  t.after(() => sky.dispose());
+  const draws = [];
+  const renderer = {
+    target: null, autoClear: true,
+    getRenderTarget() { return this.target; },
+    setRenderTarget(target) { this.target = target; },
+    render() { draws.push(this.target.texture); },
+  };
+
+  for (let fill = 1; fill <= 2; fill++) {
+    // Advance the cloud drift far enough to trigger a second bake.
+    sky.update({ cloud: 0.5, time: (fill - 1) * 30 });
+    const front = sampler.value;
+    draws.length = 0;
+    for (let band = 1; band <= 16; band++) {
+      sky.cacheStep(renderer);
+      assert.equal(draws.length, band);
+      assert.equal(draws[band - 1], draws[0]);
+      assert.notEqual(draws[0], front);
+      assert.equal(sky.cacheState().fills, band === 16 ? fill : fill - 1);
+      assert.equal(sampler.value, band === 16 ? draws[0] : front, `fill ${fill}, band ${band}`);
+    }
+    assert.equal(sky.cacheState().on, 1);
+  }
 });
 
 function cloudCacheHarness() {

@@ -283,6 +283,40 @@ function readPresentedCanvas() {
   };
 }
 
+// The run's verdict on what the page reported; throws on the first failure. Every backend must report exactly 0 GPU
+// errors (#15401): software WebGPU's normal count is 0 too, and null means nothing counted them, which is not a pass.
+function assertProbePayload(payload, opts) {
+  const expectBackend = opts.backend;
+  const boundOk = payload.backend === expectBackend ||
+    (payload.backend && String(payload.backend).startsWith(expectBackend));
+  if (!boundOk) {
+    throw new Error(`backend mismatch: expected ${expectBackend}, got ${payload.backend}` +
+      (payload.bound ? ` (gfxBound=${payload.bound})` : "") +
+      (payload.fail ? ` (gfxWgxFail=${payload.fail})` : ""));
+  }
+  if (payload.gpuErrors !== 0) {
+    const error = new Error(`${expectBackend} gpuErrors=${String(payload.gpuErrors)}` +
+      (payload.gpuFirstError ? ` (first: ${String(payload.gpuFirstError).slice(0, 200)})` : ""));
+    error.final = true;   // a clean second attempt would hide the first one's errors
+    throw error;
+  }
+  if (opts.hardware) {
+    const state = payload.backendState || {};
+    const problems = [];
+    if (state.api !== "webgpu") problems.push(`renderer API=${state.api || "unknown"}`);
+    if (opts.backend === "three") {
+      if (state.softAdapter !== false) problems.push(`softAdapter=${String(state.softAdapter)}`);
+      if (state.liteGpu !== false) problems.push(`liteGpu=${String(state.liteGpu)}`);
+    } else {
+      if (state.lite !== false) problems.push(`lite=${String(state.lite)}`);
+      if (state.minimal !== false) problems.push(`minimal=${String(state.minimal)}`);
+    }
+    if (problems.length) throw new Error(`hardware WebGPU did not stay on the full adapter path: ${problems.join(", ")}`);
+  }
+}
+
+function mayRetry(error, attempt, retries) { return attempt < retries && !error.final; }
+
 async function runProbeAttempt(attemptNum) {
   // Brightness of the presented frame, filled in by whichever soft-present
   // branch runs; null when the backend never took one.
@@ -748,29 +782,7 @@ async function runProbeAttempt(attemptNum) {
       };
     });
 
-    const expectBackend = opts.backend;
-    const boundOk = payload.backend === expectBackend ||
-      (payload.backend && String(payload.backend).startsWith(expectBackend));
-    if (!boundOk) {
-      throw new Error(`backend mismatch: expected ${expectBackend}, got ${payload.backend}` +
-        (payload.bound ? ` (gfxBound=${payload.bound})` : "") +
-        (payload.fail ? ` (gfxWgxFail=${payload.fail})` : ""));
-    }
-    if (glx && payload.gpuErrors !== 0) throw new Error("GLX gpuErrors=" + payload.gpuErrors);
-    if (opts.hardware) {
-      const state = payload.backendState || {};
-      const problems = [];
-      if (state.api !== "webgpu") problems.push(`renderer API=${state.api || "unknown"}`);
-      if (opts.backend === "three") {
-        if (state.softAdapter !== false) problems.push(`softAdapter=${String(state.softAdapter)}`);
-        if (state.liteGpu !== false) problems.push(`liteGpu=${String(state.liteGpu)}`);
-      } else {
-        if (state.lite !== false) problems.push(`lite=${String(state.lite)}`);
-        if (state.minimal !== false) problems.push(`minimal=${String(state.minimal)}`);
-      }
-      if (payload.gpuErrors !== 0) problems.push(`gpuErrors=${String(payload.gpuErrors)}`);
-      if (problems.length) throw new Error(`hardware WebGPU did not stay on the full adapter path: ${problems.join(", ")}`);
-    }
+    assertProbePayload(payload, opts);
 
     if (consoleLines.length) {
       writeFileSync(join(opts.outDir, "console.txt"), consoleLines.join("\n") + "\n", "utf8");
@@ -842,7 +854,7 @@ for (let attempt = 1; attempt <= opts.retries; attempt++) {
   } catch (e) {
     lastError = e;
     log("attempt", `FAIL ${attempt}/${opts.retries}`, { error: String(e.message || e).slice(0, 300) });
-    if (attempt < opts.retries) {
+    if (mayRetry(e, attempt, opts.retries)) {
       log("attempt", `waiting ${opts.retryDelayMs}ms before retry`);
       await sleep(opts.retryDelayMs);
       await shutdown();
@@ -868,6 +880,7 @@ for (let attempt = 1; attempt <= opts.retries; attempt++) {
     };
     writeFileSync(join(opts.outDir, "state.json"), JSON.stringify(result, null, 2));
     log("done", "FAIL", { error: result.error });
+    break;
   }
 }
 

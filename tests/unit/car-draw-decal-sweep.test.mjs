@@ -116,3 +116,23 @@ test("the player's own superseded fit still goes: a SAVE & FIT frees the old ids
   assert.deepEqual(r.freed, ["a#1"]);
   assert.equal(r.carDraw.decalBytes().live, 1);
 });
+
+test("a career that puts another driver code on the same team, livery and number gets its own atlas (#15230)", () => {
+  const r = rig(), t = team("a"), C = r.ctx.Career;
+  let live = null, asked = 0;
+  r.ctx.LiveryTex.driverCode = () => { asked++; return live ? live.code : "AAA"; };
+  C.inCareer = () => !!live; C.data = () => live;
+  const draw = () => r.carDraw.getCarDecalTexture(t, 1, true);
+  const free = draw();
+  assert.equal(draw(), free);
+  assert.equal(asked, 1, "a memo hit does not resolve the code again");
+  live = { code: "TST" };                       // enter a career: no store write, store.rev stays
+  const first = draw();
+  assert.notEqual(first, free);
+  live = { code: "OTH" };                       // another save
+  assert.notEqual(draw(), first);
+  assert.equal(r.builds(), 3);
+  live = null;                                  // leave: the free-play atlas, still cached
+  assert.equal(draw(), free);
+  assert.equal(r.builds(), 3);
+});

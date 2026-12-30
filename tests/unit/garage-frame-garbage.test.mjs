@@ -205,7 +205,7 @@ async function boxedSize(post) {
   for (const s of (await sampled(post, () => { for (let i = 0; i < 2e5; i++) slots[i & 1023] = i * 0.1 + 0.3; })).samples) h.set(s.size, (h.get(s.size) || 0) + 1);
   return [...h].sort((a, b) => b[1] - a[1])[0][0];
 }
-function census(profile, box) {
+function census(profile, box, mine = (fn, url) => OWNED.some((f) => url.endsWith(f))) {
   const node = new Map(), parent = new Map();
   (function walk(n) { node.set(n.id, n); for (const c of n.children) { parent.set(c.id, n); walk(c); } })(profile.head);
   const out = { owned: 0, ownedBytes: 0, boxed: 0, other: 0, end: 0, sites: new Map() };
@@ -215,7 +215,7 @@ function census(profile, box) {
     while (n && !n.callFrame.url) n = parent.get(n.id);
     const url = n ? n.callFrame.url : "";
     if (n && n.callFrame.functionName === "finish" && url.endsWith("js/garage/arrival.js")) out.end += s.size;   // once a playback: the end's focus options
-    else if (OWNED.some((f) => url.endsWith(f))) {
+    else if (n && mine(n.callFrame.functionName, url)) {
       out.owned++; out.ownedBytes += s.size;
       const k = `${n.callFrame.functionName} ${path.relative(ROOT, url.startsWith("file:") ? fileURLToPath(url) : url)}:${n.callFrame.lineNumber + 1} (${s.size} B)`;
       out.sites.set(k, (out.sites.get(k) || 0) + 1);
@@ -224,6 +224,20 @@ function census(profile, box) {
   return out;
 }
 const report = (c) => [...c.sites].map(([k, n]) => `${n} x ${k}`).join("; ");
+
+/* #15231: the room's lit-lamp list and its key stamp, both asked every garage frame. */
+const ROOM_OWNED = ["litRig", "roomStamp", "rkColour", "rkPut"];
+function loadScene() {
+  const ctx = vm.createContext({ console, Math, Object, Array, Number, String, JSON, Float32Array, Uint16Array, Uint32Array, isFinite, parseFloat, parseInt, Date, Map, Set,
+    Log: { info() {}, warn() {}, error() {}, debug() {}, enabled: () => false } });
+  for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/scene-equipment.js", "js/garage/scene-live.js",
+    "js/garage/scene-dress.js", "js/garage/experience.js", "js/garage/scene.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const Scene = vm.runInContext("GarageScene", ctx), id = () => ({});
+  Scene.init({ createMesh: id, createTexMesh: id, freeMesh() {}, freeTexture() {}, createTexture: id, draw() {}, drawDecal() {}, drawGlow() {} });
+  return { Scene, team: { id: "mclaren", name: "Team", short: "TMA", drivers: [{ name: "A", code: "AAA", num: 4 }, { name: "B", code: "BBB", num: 81 }] },
+    liv: { c1: [0.95, 0.45, 0.05], c2: [0.05, 0.05, 0.06], accent: [0.1, 0.7, 0.9] },   // no logo colours: rkColour's empty branch
+    ctx: { night: true, tod: "night", weather: "dry", ambient: true } };
+}
 
 /* The census runs in a child on the interpreter alone (--no-opt --no-maglev --no-sparkplug):
  * no optimiser can escape-analyse a temporary away (JavaScriptCore's baseline tiers would
@@ -253,6 +267,17 @@ async function childCensus() {
     res.crew[make.name] = { frames: poses.length, owned: c.owned, ownedBytes: c.ownedBytes, boxedPerFrame: Math.round(c.boxed / poses.length),
       sceneCrewPerFrame: Math.round(c.other / poses.length), sites: report(c) };
   }
+  {
+    const { Scene, team, liv, ctx } = loadScene(), spare = new Array(15).fill(1);
+    Scene.draw(team, liv, [0, 1.6, 0], null, 0, ctx);
+    let ready = 0;
+    const frame = (i) => { const rig = Scene.live(liv, 1000 + i * 16, ctx); for (let k = 0; k < 15; k++) rig.push(spare[k]); if (Scene.prepared(team, liv, null, 0, ctx)) ready++; };
+    for (let i = 0; i < 60; i++) frame(i);
+    ready = 0;
+    const c = census(await sampled(post, () => { for (let i = 0; i < 600; i++) frame(i); }), box,
+      (fn, url) => url.endsWith("js/garage/scene.js") && ROOM_OWNED.includes(fn));
+    res.room = { frames: 600, ready, owned: c.owned, ownedBytes: c.ownedBytes, sites: report(c) };
+  }
   process.stdout.write(JSON.stringify(res) + "\n");
 }
 if (CHILD) await childCensus();
@@ -276,6 +301,53 @@ it("a playing arrival allocates no object a frame (only V8's boxed doubles, whic
 it("the parked SERVICE crew and a Blender crew allocate no object a frame in the crew rig", () => {
   const { crew } = runCensus();
   for (const [name, c] of Object.entries(crew)) assert.equal(c.owned, 0, `${name}: ${c.ownedBytes} B over ${c.frames} frames — ${c.sites}`);
+});
+
+it("a warm garage frame's lit-lamp list and room stamp allocate nothing (#15231)", () => {
+  const { room } = runCensus();
+  assert.equal(room.ready, room.frames, "every frame asked for the room's keys and matched them");
+  assert.equal(room.owned, 0, `${room.ownedBytes} B over ${room.frames} frames — ${room.sites}`);
+});
+it("the reused lit-lamp list drops last frame's appended lamps, and a frame with fewer lamps is shorter (#15231)", () => {
+  const { Scene, liv, ctx } = loadScene(), day = { ...ctx, night: false, tod: "day" };
+  const fresh = (c, now) => [...loadScene().Scene.live(liv, now, c)];
+  const night = fresh(ctx, 1000), noon = fresh(day, 1016);
+  assert.ok(noon.length > 0 && noon.length < night.length && noon.length % 15 === 0, `${night.length} then ${noon.length}`);
+  const rig = Scene.live(liv, 1000, ctx);
+  assert.deepEqual([...rig], night);
+  rig.push(...new Array(30).fill(7));   // exterior.appendLights
+  assert.equal(Scene.live(liv, 1000, ctx), rig, "one list");
+  assert.deepEqual([...rig], night);
+  rig.push(...new Array(30).fill(7));
+  assert.deepEqual([...Scene.live(liv, 1016, day)], noon);
+  // Against the list pushed from empty, on rigs with every kind of dark record.
+  const c = vm.createContext({});
+  sliceRun("js/garage/scene.js", "const _lit = [];", "// ── lighting MOODS", c);
+  const litRig = vm.runInContext("litRig", c);
+  for (let r = 0; r < 40; r++) {
+    const src = [], want = [];
+    for (let i = 0; i < (r * 7) % 20; i++) {
+      const rec = Array.from({ length: 15 }, (_, k) => Math.sin(r * 31 + i * 17 + k) + 1.5);
+      if ((r + i) % 3 === 0) rec[3] = rec[4] = rec[5] = 0;
+      if ((r + i) % 6 === 0) rec[14] = 0;
+      src.push(...rec);
+      if (rec[3] + rec[4] + rec[5] > 1e-4 || rec[14] > 1e-4) want.push(...rec);
+    }
+    assert.deepEqual([...litRig(src)], want, `rig ${r}`);
+  }
+});
+it("the reused room stamp holds exactly this call's values, with a career context and then without (#15231)", () => {
+  const c = vm.createContext({ rgb: (v, d) => (v && v.length === 3 ? v : d), seatDriverAt: (t, i) => t && t.drivers[i], logoGen: 3, GaragePrims: { lookKey: () => "flood" }, hourNight: (x) => !!x.night });
+  sliceRun("js/garage/scene.js", "const _rkNow = []", "function roomKeys(", c);
+  const stamp = vm.runInContext("roomStamp", c), info = {}, team = { id: "haas", name: "Haas", short: "HAA", drivers: [{ num: 4, code: "OCO" }, { num: 81, code: "BEA" }] };
+  const liv = { c1: [0.1, 0.2, 0.3], c2: [0.4, 0.5, 0.6], accent: [0.7, 0.8, 0.9], logo: "#fff", logo2: null };
+  const head = ["haas", "", info, 4, 81, 3, "Haas", "HAA", "OCO", "BEA", "flood", 0.1, 0.2, 0.3, 1, 0.7, 0.8, 0.9, 1, 0.4, 0.5, 0.6, 1, 0, 0, 0, 1, null, null, null, 0, null, null, null, 0, "-"];
+  const ctx = { track: { id: "monza" }, weather: "wet", tod: "dusk", wins: 2, licenceTrophies: 1, night: true, career: {}, round: 5,
+    last: { dnf: false, p: 3, pts: 15 }, sponsor: { label: "ACME" }, studio: false, achievements: { active: true, facility: 2, wins: 4, podiums: 6, titles: 1 } };
+  const full = [...head, true, "monza", 0, "wet", "dusk", 2, 1, true, true, true, 5, true, false, 3, 15, "ACME", false, true, 2, 4, 6, 1];
+  assert.deepEqual([...stamp(team, liv, info, ctx)], full);
+  assert.deepEqual([...stamp(team, liv, info, null)], [...head, false], "no tail of the longer stamp");
+  assert.deepEqual([...stamp(team, liv, info, ctx)], full);
 });
 
 /* #13028: the setup preview's pose, the home framing rig and the exterior's height queries. */

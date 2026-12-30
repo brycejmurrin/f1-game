@@ -918,3 +918,73 @@ test("a chunked record keeps the draw distance and the lamp grid, and drops the 
   for (const g of [...h.mesh.chunks, ...h.mesh._tlxMv].map((c) => c.geo)) assert.equal("trk" in g.attributes, false);
   assert.deepEqual(h.disposed, [trk]);
 });
+
+test("a WebGL2 rebuild writes padded colour and material straight into their final arrays (#15270)", () => {
+  const n = 60000, sizes = [];
+  const counted = Type => class extends Type {
+    constructor(...args) { super(...args); sizes.push([Type.name, this.byteLength]); }
+  };
+  const h = preparationHarness({}, false, {
+    Float32Array: counted(Float32Array), Uint16Array: counted(Uint16Array), Uint8Array: counted(Uint8Array),
+  });
+  const idx = ["Uint16Array", 6], mat = ["Float32Array", 4 * n];
+  const cases = [
+    { col: 0.5, id: 7, want: [["Uint8Array", 4 * n], mat, idx], rgba: [128, 128, 128, 255], half: 7 },
+    { col: 2.5, id: 15.4, want: [["Uint16Array", 8 * n], mat, idx], rgba: [0x4100, 0x4100, 0x4100, 0x3c00], half: 15.3984375 },
+  ];
+  for (const c of cases) {
+    // Host-realm sources and shared zero normals: the counted sizes are the packer's own arrays.
+    const pos = new h.ctx.Float32Array(n * 3), nrm = new Float32Array(n * 3);
+    const col = new Float32Array(n * 3).fill(c.col), ids = new Float32Array(n).fill(c.id);
+    sizes.length = 0;
+    const { attributes: a } = finish(h.S.prepareChunksSteps({ pos, nrm, col, mat: ids, idx: [0, 1, 2] }, 72, h.config)).value;
+    assert.deepEqual(sizes, c.want, "only the arrays the attributes keep, and the index");
+    assert.deepEqual(Array.from(a.color.array.slice(-4)), c.rgba);
+    assert.equal(a.mat.array[n - 1], c.half);
+  }
+});
+
+function finish(steps) {
+  let yields = 0, next = steps.next();
+  while (!next.done) { yields++; next = steps.next(); }
+  return { value: next.value, yields };
+}
+
+test("padded colour and material keep the two-step packer's bytes, formats and counters, and yield every 8192 values (#15270)", () => {
+  const n = 9001, scan = len => Math.ceil(len / 8192);
+  // The unpadded result (its bytes are pinned by tlx-hunt4b) widened here, as the removed second pass did.
+  const widen = (a, w) => Array.from({ length: a.length / 3 * 4 }, (_, i) => i % 4 === 3 ? w : a[(i >> 2) * 3 + i % 4]);
+  const fromHalf = b => (b >> 10 ? (1 + (b & 1023) / 1024) * 2 ** ((b >> 10) - 15) : (b & 1023) * 2 ** -24);
+  for (const [colMax, matStep] of [[1, 1], [3.4, 1], [1, 0.37], [3.4, 0.37]]) {
+    const data = () => ({
+      pos: new Float32Array(n * 3), nrm: new Float32Array(n * 3), idx: [0, 1, 2],
+      col: Float32Array.from({ length: n * 3 }, (_, i) => (i * 37 % 1000) / 999 * colMax),
+      mat: Float32Array.from({ length: n }, (_, i) => i % 23 * matStep),
+    });
+    const run = pad => {
+      const h = preparationHarness({ "apex26.tlxPad4": pad }, false), before = { ...h.S.packStats };
+      const out = finish(h.S.prepareChunksSteps(data(), 72, h.config)), after = h.S.packStats;
+      const stats = Object.fromEntries(["small", "wide", "zero", "savedMB", "half", "pad4", "pad4MB"].map(k => [k, after[k] - before[k]]));
+      return { ...out, a: out.value.attributes, stats };
+    };
+    const narrow = run("0"), wide = run("1"), hdr = colMax > 1;
+    assert.equal(narrow.a.color.itemSize, 3);
+    assert.equal(wide.a.color.itemSize, 4);
+    assert.equal(wide.a.color.array.constructor.name, hdr ? "Uint16Array" : "Uint8Array");
+    for (const v of [narrow, wide]) { assert.equal(!!v.a.color.half, hdr); assert.equal(v.a.color.normalized, !hdr); }
+    assert.deepEqual(Array.from(wide.a.color.array), widen(narrow.a.color.array, hdr ? 0x3c00 : 255));
+    assert.equal(narrow.a.mat.half, true);
+    assert.equal(wide.a.mat.half, undefined);
+    assert.equal(wide.a.mat.itemSize, 1);
+    assert.equal(wide.a.mat.array.constructor.name, "Float32Array");
+    assert.deepEqual(Array.from(wide.a.mat.array), Array.from(narrow.a.mat.array, fromHalf));
+    // Normal, colour, material: 2, 1 (or 2 as half) and 2 bytes of padding a vertex.
+    const padMB = n * (hdr ? 6 : 5) / 1048576;
+    assert.ok(Math.abs(wide.stats.pad4MB - padMB) < 1e-12);
+    assert.deepEqual({ ...wide.stats, pad4MB: 0 }, { ...narrow.stats, pad4: 3, pad4MB: 0 });
+    assert.equal(wide.yields, narrow.yields, "padding adds no pass of its own, so no yields of its own");
+    // A channel is a scan and a write; a refused range stops its scan at once and adds a measuring pass. Plus the index.
+    const channel = (len, refused) => refused ? 1 + 2 * scan(len) : 2 * scan(len);
+    assert.equal(wide.yields, channel(n * 3) + channel(n * 3, hdr) + channel(n, matStep !== 1) + 1);
+  }
+});

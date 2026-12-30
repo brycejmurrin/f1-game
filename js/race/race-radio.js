@@ -423,7 +423,7 @@ var RaceRadio = (function () {
           // nets to zero instead of reading as a pass.
           if (!(e.pos > 0) || !(e.ppos > 0) || e.pos >= e.ppos) break;
           m.toldPos = pos;
-          offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10 });
+          offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10, still: samePos(pos) });
           break;
         }
         case "pitIn": {

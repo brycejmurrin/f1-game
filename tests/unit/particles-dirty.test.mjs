@@ -15,7 +15,7 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 function make(uploads, wind, opts = {}) {
   const rng = makeRng(0xd117);
-  const seededMath = Object.assign(Object.create(Math), { random: () => rng.unit() });
+  const seededMath = Object.assign(Object.create(Math), { random: opts.random ?? (() => rng.unit()) });
   const lt = opts.lt || { rainCount: opts.count || 8, drizzleCount: opts.drizzleCount ?? 0.3, rainStreak: 1, rainWind: wind ? 0.18 : 0, windDir: 0, rainSpeed: 1, rainOpacity: 1 };
   const ctx = vm.createContext({
     Float32Array, Uint8Array, Array, Math: seededMath, Object,
@@ -574,6 +574,24 @@ test("a flare beside an unchanged curtain keeps the rain in the alpha batch", ()
   uploads.length = 0;
   P.rainUpdate(0.001, parked, true); curtain(); P.draw();
   assert.equal(uploads.filter((u) => !u.additive).at(-1).floats, full, "the frame that clears the flare keeps the rain");
+});
+
+test("tyre smoke drag shrinks each horizontal step exponentially on both axes", () => {
+  // Midpoint draws remove the random offsets from position and velocity.
+  const uploads = [], P = make(uploads, null, { random: () => 0.5 });
+  const vx = 6, vz = -4, dt = 0.05, drag = 1.7;
+  P.tyreSmoke(0, 0, 0, vx, vz, 1, 1);
+  assert.equal(P.count(), 1);
+  let x = 0, z = 0;
+  for (let step = 1; step <= 5; step++) {
+    P.update(dt); P.draw();
+    const data = uploads.at(-1).data;
+    const decay = Math.exp(-drag * dt * step);
+    // The uploaded centre and the integrated velocity use Float32 storage.
+    assert.ok(Math.abs((data[2] - x) - vx * dt * decay) < 1e-6, `x step ${step}`);
+    assert.ok(Math.abs((data[4] - z) - vz * dt * decay) < 1e-6, `z step ${step}`);
+    x = data[2]; z = data[4];
+  }
 });
 
 test("gravel stones rebound, expire, and give way to reduced effects and primary particles", () => {

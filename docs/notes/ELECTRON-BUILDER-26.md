@@ -17,5 +17,5 @@ these URLs were fetched this session.
 - Electron Range/`net.fetch` gap the protocol handler works around:
   https://github.com/electron/electron/issues/38749
 
-Pinned in-tree: `electron-builder@26.15.3` (already in the PR #422 spike;
-`^26`, not 27). Electron runtime stays **44.4.5**.
+Pinned in-tree: `desktop/package.json` `devDependencies` holds the current
+`electron` and `electron-builder` versions (builder stays on 26, not 27).

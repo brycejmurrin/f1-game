@@ -194,6 +194,7 @@ function decalRig(opts = {}) {
   const make = new Function("G", "LiveryTex", "deps", "Log", "requestIdleCallback", "setTimeout", "idle", `
     const { photoState } = deps;
     const V = G;   // car-draw's read-only render view (#9284 m3)
+    const Career = { inCareer: () => false };   // the atlas key's memo reads it (#15230)
     const DECAL_TEX_CACHE_MAX = 36;
     const _decalTeams = [], _decalNums = [], _decalMats = [], _decalSetup = [];
     let _decalCount = 0;

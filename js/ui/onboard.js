@@ -2,7 +2,7 @@
    energy harvest clip) shown through the existing #announce channel the first time each
    situation actually arises, worded for the control the player is really using.
    Ahead of them: HOLD GAS, until the throttle is first used.
-   Onboard.create(G). Read-only — it never touches the car. */
+   Onboard.create(G, lineApi). Read-only — it never touches the car. */
 "use strict";
 
 const Onboard = (function () {
@@ -27,6 +27,8 @@ const Onboard = (function () {
   const GAP = 8;                // s between marks — never two at once
   const RETRY = 1;              // s before a mark the banner refused is offered again
   const RACES_MAX = 2;          // after two races the player has seen enough
+  const URGENT = 0.35;          // 0..1: how late the braking is when the brake mark speaks
+  const LEAD_S = 1;             // s ahead the brake mark reads the driving line, so the words land before the zone
   const TAIL = {
     brake: "into the corner",
     ot: "you are close enough to use it",
@@ -104,14 +106,27 @@ const Onboard = (function () {
     return true;
   }
 
-  function create(G) {
+  /** BRAKE CUE off (it ships off): the brake mark's own urgency, for the ONE-TIME mark only (#15213). The driving
+   * line's braking profile LEAD_S ahead, and only where that profile is falling: a car quicker than the line out
+   * of a corner is not braking late. A prompt: no sound, no vibration, nothing on the car (docs/PHYSICS.md
+   * §Curvature channels, the brake-cue row). */
+  function lineUrgency(p, lineApi) {
+    if (!lineApi || !p.human) return 0;
+    DrivingLine.prepare(lineApi());
+    const v = Math.abs(p.speed || 0), at = p.s + v * LEAD_S;
+    return DrivingLine.speedAt(at) < DrivingLine.speedAt(p.s) ? DrivingLine.cue(v, at) || 0 : 0;
+  }
+
+  /** lineApi(): what DrivingLine builds from for the circuit being raced (js/game.js drivingLineApi). */
+  function create(G, lineApi) {
     Log.info("ui", "Onboard.create");
     const { store } = G;
     let shown = 0;          // bitmask, loaded lazily so a fresh store is not read at eval
     let loaded = false;
     let races = 0;
     let raceBase = 0;       // races at the last REPEAT CONTROL REMINDERS
-    let cool = 0;           // s until the next mark may show
+    let cool = 0;           // s until the next mark may show (the brake mark waits only for a line still up)
+    let retry = 0;          // s until a refused line is offered again
     let lastState = "";
     let gasSaid = false;    // said aloud this session: from then on the card is only kept up, silently
 
@@ -138,7 +153,7 @@ const Onboard = (function () {
       // be saved first, so a first race watched on a TV camera spent the marks
       // unseen, for good. A refusal leaves the mark armed and retries after a
       // beat, not per frame.
-      if (G.announce(`${verb(key)} — ${TAIL[key]}`, 2.5, "coach") === false) { cool = RETRY; return false; }
+      if (G.announce(`${verb(key)} — ${TAIL[key]}`, 2.5, "coach") === false) { retry = RETRY; return false; }
       shown = store.get(KEY, shown) | BIT[key];   // re-read: another tab may have set a bit
       store.set(KEY, shown);
       cool = GAP;
@@ -163,7 +178,7 @@ const Onboard = (function () {
     };
 
     // One call per frame from the game loop, before the pause gate. Everything
-    // it reads is a REPORT (brake-cue urgency, the overtake arm flag the HUD
+    // it reads is a REPORT (brake-cue or driving-line urgency, the overtake arm flag the HUD
     // draws, the car's active-aero arm state), so nothing here can reach the
     // car (docs/PHYSICS.md: broadcast-only).
     function tick(dt) {
@@ -181,20 +196,23 @@ const Onboard = (function () {
       // Spend the gap and keep going in the SAME tick when it runs out — a
       // frame with a 9 s dt (a resumed tab) must not eat the mark as well.
       if (cool > 0) cool = Math.max(0, cool - (dt || 0));
-      if (cool > 0) return false;
+      if (retry > 0) retry = Math.max(0, retry - (dt || 0));
+      if (retry > 0) return false;
       const p = G.player;
       if (!p || p.finished || p.retired || G.announceBusy) return false;
       // HOLD GAS holds every other mark back: none of them helps a car that is only coasting. While the AI drives
       // the run-up the demand is its own, so nothing is said until the hand-over.
       if (!found && !(p.human && p.throttleDemand > 0) && needsGas()) {
-        if (!p.human) return false;
-        if (G.announce(verb("gas"), 2.5, "coach", () => !gasFound(), gasSaid) === false) { cool = RETRY; return false; }
+        if (!p.human || cool > 0) return false;
+        if (G.announce(verb("gas"), 2.5, "coach", () => !gasFound(), gasSaid) === false) { retry = RETRY; return false; }
         return (gasSaid = true);
       }
       if (!(shown & BIT.brake)) {
         const bc = typeof BrakeCue !== "undefined" && BrakeCue.debug ? BrakeCue.debug() : null;
-        if (bc && bc.on && bc.urgency > 0.35) return fire("brake");
+        if ((bc && bc.on ? bc.urgency : lineUrgency(p, lineApi)) > URGENT) return fire("brake");
       }
+      // Below the brake mark: active aero arms on the run to Turn 1, and its gap would talk over the first zone.
+      if (cool > 0) return false;
       if (!(shown & BIT.ot) && p.otArmed && !(p.otT > 0)) return fire("ot");
       // Wait for the ARM, not the distance: up to 250 m before the zone xArmed
       // is still false and game.js discards the toggle in the same frame (`if
@@ -214,7 +232,7 @@ const Onboard = (function () {
       const keep = store.get(KEY, 0);
       shown = Number.isInteger(keep) ? keep & FIRST_LAP : 0;
       races = 0;
-      cool = 0;
+      cool = retry = 0;
       raceBase = 0;
       loaded = true;
       store.set(KEY, shown);
@@ -227,7 +245,7 @@ const Onboard = (function () {
       const cur = store.get(KEY, shown);   // re-read: FirstLap may have set its bit since load()
       shown = (Number.isInteger(cur) ? cur : shown) & ~CONTROLS;
       raceBase = races;
-      cool = 0;
+      cool = retry = 0;
       store.set(KEY, shown);
       store.set(RACES_BASE_KEY, raceBase);
     }

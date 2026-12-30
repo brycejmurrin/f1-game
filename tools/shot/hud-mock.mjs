@@ -149,7 +149,8 @@ function mockWidgets(opt) {
   const m = a && a.mirror ? a.mirror() : null;
   if (mir && m) {
     const onboard = { cockpit: 1, hood: 1, tcam: 1, helmet: 1 }[m.cam];
-    const want = m.mode === "on" || (m.mode === "auto" && !!onboard);
+    const aft = { rear: 1, reverse: 1 }[m.cam];   // never drawn there, in any mode (mirror-pass.js AFT)
+    const want = !aft && (m.mode === "on" || (m.mode === "auto" && !!onboard));
     mir.hidden = !want;
     document.body.classList.toggle("hud-mirror-on", want);
   }

@@ -209,7 +209,7 @@ test("--host codex codexActions: GitHub-only actions, the launch tool named, a q
   ]), [head,
     "1. ACK 1 bus request(s) on #8679: one ```bus block each (FROM: codex:<this thread>, KIND: ACK, an `ACK-ID: <id>` line), after acting on it",
     "2. 1 PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an `orchestrator:` PR comment or the Hand-off `next:`), adopt only by steward lease.md",
-    "3. 2 launchable issue(s): at most `admit N` (status-board), each claimed first (`claims #<n> — codex:<task>`), then `node tools/ci/codex-launch.mjs` for it; record the task URL in the claim",
+    "3. 2 launchable issue(s): unattended launches off. For an authorized attended launch use `node tools/ci/codex-launch.mjs reserve`, park, bind and deliver once. Verify before edits and pushes",
     "4. 1 Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact `decision:` line), else `needs-decision` + one comment",
     tick]);
   assert.equal(codexActions([{ name: "sweep", text: "= ready-sweep: hold — 40 queued\nLAUNCHABLE #1 — x\n" }])[3], "3. launch nothing: ready-sweep reads a queue hold");

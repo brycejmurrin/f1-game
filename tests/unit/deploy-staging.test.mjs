@@ -72,10 +72,10 @@ function referenced() {
 
   // Runtime URLs built in JS — `new URL("../../vendor/…", src)` is how the
   // debris world reaches rapier, and no tag or importmap mentions it. assets/ and
-  // worker/ literals are fetched the same way, so they are swept too.
+  // worker/ literals are fetched the same way, so they are swept too, as is car-studio/.
   for (const file of walk("js")) {
     const src = fs.readFileSync(path.join(ROOT, file), "utf8");
-    for (const m of src.matchAll(/["'`]((?:\.\.\/)*(?:vendor|assets|worker)\/[^"'`\s]+)["'`]/g)) {
+    for (const m of src.matchAll(/["'`]((?:\.\.\/)*(?:(?:vendor|assets|worker)\/[^"'`\s]+|car-studio\/[^"'`\s]*))["'`]/g)) {
       add(m[1].replace(/^(\.\.\/)+/, ""), file);
     }
   }
@@ -383,6 +383,81 @@ test("All Learn lesson frames and local dependencies stage with bare offline URL
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+/* What the real worker answers for one bare same-origin URL: `caches` is { name: { path: body } }, `net` a body or
+ * null (offline). Resolves to the body text, or null when the worker has only an error. */
+async function workerAnswer(rel, caches, net) {
+  const base = "https://apex.test/";
+  const stores = new Map(Object.entries(caches).map(([name, files]) =>
+    [name, new Map(Object.entries(files).map(([file, body]) => [new URL(file, base).href, body]))]));
+  const keyOf = (req) => new URL(typeof req === "string" ? req : req.url, base).href;
+  const listeners = {};
+  const self = {
+    location: { origin: "https://apex.test", hostname: "apex.test", href: base + "sw.js?v=321" },
+    addEventListener(type, fn) { listeners[type] = fn; },
+  };
+  const get = (store, req) => (store?.has(keyOf(req)) ? new Response(store.get(keyOf(req))) : undefined);
+  const context = vm.createContext({
+    URL, Request, Response, AbortController, setTimeout, clearTimeout, self,
+    caches: {
+      keys: async () => [...stores.keys()],
+      match: async (req, opts) => get(stores.get(opts?.cacheName), req),
+      open: async (name) => ({ match: async (req) => get(stores.get(name), req), put: async () => {} }),
+    },
+    fetch: async (req) => {
+      if (net === null) throw new TypeError("offline");
+      return keyOf(req).includes("version.json") ? Response.json({ build: 321 }) : new Response(net);
+    },
+  });
+  vm.runInContext(sw, context, { filename: path.join(ROOT, "sw.js") });
+  let answer;
+  const waits = [];
+  listeners.fetch({ request: new Request(base + rel), respondWith(p) { answer = p; }, waitUntil(p) { waits.push(p); } });
+  const res = await answer;
+  await Promise.all(waits);
+  return res.ok ? res.text() : null;
+}
+
+// #15227: a bare URL has no `?v=` to tell builds apart, so the worker needs a rule for it: a seed, the learn-script
+// lookup, or car-studio's own-generation-first order. Both sweeps ask the real worker, not its source text.
+test("every car-studio module js/ can import by bare URL is never an older build's copy while online", async () => {
+  const modules = new Set();
+  for (const file of walk("js")) {
+    for (const [, lit] of read(file).matchAll(/["'`](?:\.\.\/)*(car-studio\/[^"'`\s]*)["'`]/g)) {
+      if (!lit.endsWith("/")) modules.add(lit);
+      else for (const name of fs.readdirSync(path.join(ROOT, lit))) if (name.endsWith(".mjs")) modules.add(lit + name);
+    }
+  }
+  assert.ok(modules.has("car-studio/garage.mjs") && modules.has("car-studio/race.mjs"), "the sweep sees both importers");
+  const settled = { __apex_install_settled__: "settled" };
+  for (const rel of modules) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), rel + " exists");
+    const old = { "apex26-320": { ...settled, [rel]: "OLD" }, "apex26-321": settled };
+    assert.equal(await workerAnswer(rel, old, "NEW"), "NEW", rel + " while online");
+    assert.equal(await workerAnswer(rel, old, null), "OLD", rel + " while offline");
+  }
+});
+
+test("every script a lesson injects by bare URL is answered offline from the shell's cache", async () => {
+  const seeds = new Set(Array.from(sw.matchAll(/^\s*"([^"\n]+)",$/gm), ([, url]) => url));
+  const injected = new Set();
+  for (const file of walk("learn")) {
+    for (const [, rel] of read(file).matchAll(/\.src\s*=\s*["'`]([^"'`:]+\.m?js)["'`]/g)) {
+      injected.add(path.posix.join(path.posix.dirname(file), rel));
+    }
+  }
+  assert.ok(injected.has("js/physics/consts.js"), "the sweep sees the Aero lab's injected script");
+  const unanswered = [];
+  for (const rel of injected) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), rel + " exists");
+    if (rel.startsWith("learn/") && seeds.has(rel)) continue;   // js/ seeds are filed under ?v=, so a bare js/ URL misses them
+    const tag = html.match(new RegExp(`<script[^>]* src="${rel.replaceAll(".", "\\.")}\\?v=[^"]+"`))?.[0];
+    const cache = { "index.html": html, __apex_install_settled__: "settled" };
+    if (tag) cache[tag.match(/src="([^"]+)"/)[1]] = "PINNED";
+    if (await workerAnswer(rel, { "apex26-321": cache }, null) !== "PINNED") unanswered.push(rel);
+  }
+  assert.deepEqual(unanswered, [], "offline the worker has no copy for these: add them to matchLearnScript in sw.js");
 });
 
 test("stampStaged re-stamps a staged tree with a new sha in place (#10916 G207)", (t) => {

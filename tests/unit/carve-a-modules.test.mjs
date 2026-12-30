@@ -93,6 +93,20 @@ test("GradeTint wet paint is never less lacquered than dry (#4751 row 14, decisi
   assert.deepEqual(bases.map((k) => GradeTint.carPaint(GradeTint[k], LT).clearcoat), [0.86, 0.86, 0.86, 0.9 * 0.86]);
 });
 
+test("GradeTint divides roughness by gloss and scales the other paint channels independently", () => {
+  const GradeTint = load("../../js/fx/grade-tint.js", "GradeTint", {
+    M4: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)) },
+  });
+  const paint = GradeTint.carPaint(GradeTint.PAINT_WET_NIGHT, {
+    carGloss: 2, carMetal: 3, carSpecular: 0.5, carClearcoat: 0.75, carGlow: 0.25,
+  });
+  assert.equal(paint.roughness, 0.08);
+  assert.equal(paint.metalness, 0.36);
+  assert.equal(paint.specular, 0.425);
+  assert.equal(paint.clearcoat, 0.75);
+  assert.equal(paint.emissive, 0.05);
+});
+
 test("GradeTint keeps a neutral tint neutral and LightTuneEdit clears the chunk latch on a rising edge", () => {
   const GradeTint = load("../../js/fx/grade-tint.js", "GradeTint", {
     M4: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)) },

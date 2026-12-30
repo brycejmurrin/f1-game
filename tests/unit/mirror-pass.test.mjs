@@ -20,7 +20,7 @@
  * No browser (~0.1 s). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boot } from "../helpers/mirror-pass-rig.mjs";
+import { boot, read } from "../helpers/mirror-pass-rig.mjs";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 
 test("AUTO shows the mirror in an onboard view on a hardware renderer, and not in chase", () => {
@@ -63,6 +63,76 @@ test("AUTO sheds a software renderer; ON keeps it; OFF and the countdown never d
   phone.render();
   assert.equal(phone.mp.state().shown, true, "AUTO in the cockpit on a phone");
   assert.equal(phone.mp.state().quality, "lite");
+});
+
+// The real camera list, so a renamed or new view cannot slip past the rig's short one.
+function bootAllCams(opts) {
+  const h = boot(opts);
+  const ids = Array.from(read("js/camera/mode-switch.js").matchAll(/\{ id: "(\w+)",\s+label: "[^"]+",\s+cut:/g), (m) => m[1]);
+  h.ctx.CamModes = { CAM_MODES: ids.map((id) => ({ id })) };
+  h.cam = (id) => { h.G.camMode = ids.indexOf(id); assert.ok(h.G.camMode >= 0, id); };
+  return { h, ids };
+}
+
+test("#15253: ON draws no mirror in REAR CAM or REVERSE, keeps every other view, and comes back on a switch away", () => {
+  const { h, ids } = bootAllCams({ mode: "on" });
+  const begins = () => h.calls.filter((c) => c[0] === "begin").length;
+  assert.ok(ids.length > 10, "the real list was read");
+  for (const id of ids.filter((x) => x !== "rear" && x !== "reverse")) {
+    h.cam(id); h.render();
+    assert.equal(h.mp.state().shown, true, id + " keeps the mirror");
+  }
+  for (const id of ["rear", "reverse"]) {
+    h.cam("chase"); h.render();
+    h.calls.length = 0;
+    h.cam(id); h.render(); h.render();
+    assert.equal(h.mp.state().shown, false, id);
+    assert.equal(h.frameEl.hidden, true, id + ": no mirror frame");
+    assert.equal(h.classes.has("hud-mirror-on"), false, id);
+    assert.equal(begins(), 0, id + ": no second world pass");
+    assert.ok(h.calls.length > 0 && h.calls.every((c) => c[0] === "rect" && c[1] === null), id + ": no composite");
+    assert.equal(h.mp.mode(), "on", "the setting is untouched");
+    h.cam("chase"); h.render();
+    assert.equal(h.mp.state().shown, true, "back from " + id);
+    assert.equal(h.frameEl.hidden, false);
+    assert.equal(begins(), 1, "with a fresh pass on its first frame");
+  }
+});
+
+test("#15253: the countdown prepares no mirror in REAR CAM or REVERSE, and a switch to one drops a pending preparation", async () => {
+  for (const id of ["rear", "reverse"]) {
+    const { h } = bootAllCams({ mode: "on", state: "count" });
+    h.cam(id);
+    const refused = h.mp.prepareRace();
+    assert.equal(h.mp.preparing(), false, id);   // before the await: a preparation nobody drives never settles
+    assert.equal(await refused, false, id);
+    h.cam("chase");
+    const ready = h.mp.prepareRace();
+    assert.equal(h.mp.preparing(), true, "chase still prepares");
+    h.cam(id); h.render();
+    assert.equal(h.mp.preparing(), false, id + " mid-preparation");
+    assert.equal(await ready, false);
+    assert.equal(h.calls.filter((c) => c[0] === "begin").length, 0);
+  }
+});
+
+test("#15253: in REAR CAM and REVERSE the MIRROR key still turns ON off, and a frame MOVE & SIZE revealed comes down", () => {
+  for (const id of ["rear", "reverse"]) {
+    const { h } = bootAllCams({ mode: "on" });
+    let arranging = true;
+    h.ctx.document.body.hasAttribute = (a) => a === "data-hud-arrange" && arranging;
+    h.cam(id); h.render();
+    h.press(); h.render();
+    assert.equal(h.mp.mode(), "off", id);
+    h.press(); h.render();
+    assert.equal(h.mp.mode(), "on", id);
+    h.frameEl.hidden = false; h.classes.add("hud-mirror-on");   // what HudLayout.revealMirror() does
+    h.render();
+    assert.equal(h.frameEl.hidden, false, "ARRANGE HUD keeps its sample frame");
+    arranging = false; h.render();
+    assert.equal(h.frameEl.hidden, true, id + ": no empty frame over the race");
+    assert.equal(h.classes.has("hud-mirror-on"), false);
+  }
 });
 
 test("the MIRROR key turns off what shows, and on what does not, and persists it", () => {

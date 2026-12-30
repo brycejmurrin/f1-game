@@ -275,8 +275,9 @@ function param(v) {
 
 function fakeContext() {
   const made = { gain: 0, convolver: 0, delay: 0, biquad: 0, source: 0 };
+  const nodes = [];
   const node = (extra) => { const n = Object.assign({ edges: [], connect(to) { n.edges.push(to); return to; },
-    disconnect(to) { n.edges = to ? n.edges.filter((e) => e !== to) : []; } }, extra); return n; };
+    disconnect(to) { n.edges = to ? n.edges.filter((e) => e !== to) : []; } }, extra); nodes.push(n); return n; };
   const ctx = {
     sampleRate: 8000, currentTime: 0, made,
     createGain() { made.gain++; return node({ gain: param(1) }); },
@@ -286,7 +287,7 @@ function fakeContext() {
     createBufferSource() { made.source++; return node({ buffer: null, start() {}, stop() {} }); },
     createBuffer(ch, len) { const d = []; for (let i = 0; i < ch; i++) d.push(new Float32Array(len)); return { getChannelData: (i) => d[i] }; },
   };
-  ctx.made = made; ctx.node = node;
+  ctx.made = made; ctx.node = node; ctx.nodes = nodes;
   return ctx;
 }
 
@@ -294,14 +295,19 @@ function load(opts = {}) {
   const ctx = fakeContext();
   const layers = {};
   const ga = { registerLayer(name, hooks) { layers[name] = hooks; return true; } };
-  const sandbox = { GameAudioSignal: { audio: () => ga }, Math, Number, WeakMap, Object };
+  const timers = new Map(); let tid = 0;
+  const sandbox = { GameAudioSignal: { audio: () => ga }, Math, Number, WeakMap, Object,
+    setTimeout: (fn, ms) => { timers.set(++tid, { fn, ms }); return tid; }, clearTimeout: (id) => { timers.delete(id); } };
+  /** Run every timer due within `ms`. */
+  const fade = (ms = 600) => { ctx.currentTime += ms / 1000; for (const [id, t] of [...timers]) if (t.ms <= ms) { timers.delete(id); t.fn(); } };
   vm.createContext(sandbox);
   vm.runInContext(TUNNEL_SRC + "\nthis.GameAudioTunnel = GameAudioTunnel;", sandbox, { filename: absSrc("js/audio/tunnel-send.js") });
   const T = sandbox.GameAudioTunnel;
   const buses = { sfx: ctx.node({}), master: ctx.node({}) };
-  const host = { context: () => ctx, sfxBus: () => buses.sfx, master: () => buses.master, now: () => ctx.currentTime, lowTier: () => !!opts.phone };
+  const live = { ctx };
+  const host = { context: () => live.ctx, sfxBus: () => buses.sfx, master: () => buses.master, now: () => live.ctx.currentTime, lowTier: () => !!opts.phone };
   layers.tunnel.bindHost(host);
-  return { T, ctx, hooks: layers.tunnel, buses };
+  return { T, ctx, hooks: layers.tunnel, buses, timers, fade, live };
 }
 
 function circuitDefs() {
@@ -461,6 +467,91 @@ test("phones build the filtered delay pair with a stable feedback loop", () => {
   assert.equal(T.inspect().phone, true);
   assert.ok(T.inspect().wet > 0, "the delay pair is fed (SFX bus tap, no venue send needed)");
   assert.ok(2 * T.FB < 1, "both taps sum into one feedback gain: loop gain stays under 1");
+});
+
+// #15228: the graph used to stay wired between the SFX bus and master on every later circuit and in the menus.
+const NO_TUNNEL = { id: "elsewhere" };
+const into = (ctx, to) => ctx.nodes.filter((n) => n.edges.includes(to)).length;
+for (const phone of [false, true]) {
+  const kind = phone ? "phone" : "desktop";
+  const race = () => {
+    const r = load({ phone });
+    r.T.setDef(MONACO); r.T.bind(raceG(480)); frames(r.hooks, r.ctx, 30);
+    assert.ok(r.T.inspect().wet > 0, "precondition: the tunnel sounds");
+    assert.equal(r.buses.sfx.edges.length, 1, "precondition: tapped");
+    assert.equal(into(r.ctx, r.buses.master), 1, "precondition: returned to master");
+    return r;
+  };
+
+  test(`#15228 ${kind}: a circuit without a tunnel drops the whole graph once the fade is over`, () => {
+    const { T, ctx, hooks, buses, fade } = race();
+    T.setDef(NO_TUNNEL);
+    assert.equal(T.inspect().wet, 0, "fading");
+    assert.equal(into(ctx, buses.master), 1, "not cut before the fade");
+    fade();
+    assert.equal(buses.sfx.edges.length, 0, "no edge from the SFX bus");
+    assert.equal(into(ctx, buses.master), 0, "no edge to master");
+    assert.equal(ctx.nodes.reduce((n, x) => n + x.edges.length, 0), 0, "no edge left inside either (the phone delay loop)");
+    assert.equal(T.inspect().attached, false);
+    T.setDef(MONACO); frames(hooks, ctx, 30);
+    assert.ok(T.inspect().wet > 0, "a second Monaco race sounds again");
+    assert.equal(buses.sfx.edges.length, 1);
+  });
+
+  test(`#15228 ${kind}: stop + idle unplugs the kept graph, waking plugs the same one back`, () => {
+    const { T, ctx, hooks, buses } = race();
+    const convolvers = ctx.made.convolver, delays = ctx.made.delay;
+    hooks.after.stop(); hooks.idle(true);
+    assert.equal(buses.sfx.edges.length, 0, "no edge from the SFX bus");
+    assert.equal(into(ctx, buses.master), 0, "no edge to master");
+    assert.equal(into(ctx, buses.sfx), 0, "nor the whoosh to the bus");
+    frames(hooks, ctx, 5);
+    assert.equal(buses.sfx.edges.length, 0, "an update while the engine is off does not plug it back");
+    hooks.idle(false); frames(hooks, ctx, 30);
+    assert.ok(T.inspect().wet > 0, "a second Monaco race sounds again");
+    assert.equal(buses.sfx.edges.length, 1);
+    assert.equal(into(ctx, buses.master), 1);
+    assert.deepEqual([ctx.made.convolver, ctx.made.delay], [convolvers, delays], "no rebuild");
+  });
+}
+
+test("#15228: back to Monaco inside the fade keeps the graph; waking on another circuit leaves it unplugged", () => {
+  const { T, ctx, hooks, buses, timers, fade } = load();
+  T.setDef(MONACO); T.bind(raceG(480)); frames(hooks, ctx, 30);
+  T.setDef(NO_TUNNEL); T.setDef(MONACO);
+  assert.equal(timers.size, 0, "the pending drop is cancelled");
+  frames(hooks, ctx, 30);
+  assert.ok(T.inspect().wet > 0);
+  assert.equal(ctx.made.convolver, 1, "same graph");
+  hooks.idle(true); T.setDef(NO_TUNNEL); hooks.idle(false);
+  assert.equal(buses.sfx.edges.length, 0, "not plugged back for a circuit without a tunnel");
+  fade();
+  assert.equal(T.inspect().attached, false);
+});
+
+test("#15228: a context rebuild while idled wakes one graph on the new context, none on the old", () => {
+  const { T, ctx, hooks, buses, live } = load();
+  T.setDef(MONACO); T.bind(raceG(480)); frames(hooks, ctx, 30);
+  const old = { ...buses }, next = fakeContext();
+  live.ctx = next; buses.sfx = next.node({}); buses.master = next.node({});
+  hooks.idle(true); hooks.idle(false); frames(hooks, next, 30);
+  assert.equal(old.sfx.edges.length, 0, "the old bus feeds nothing");
+  assert.equal(into(ctx, old.master), 0, "nothing returns to the old master");
+  assert.equal(next.made.convolver, 1, "one graph on the new context");
+  assert.equal(into(next, buses.master), 1);
+  assert.ok(T.inspect().wet > 0);
+});
+
+test("#15228: the engine idles the tunnel layer with the others", async () => {
+  const { A } = boot();
+  const seen = [];
+  A.registerLayer("tunnel", { idle: (on) => seen.push(on) });
+  A.init(); await flush();
+  A.startEngine();
+  assert.deepEqual(seen, [true, false], "idle at context creation (engine off), awake at race entry");
+  A.stopEngine();
+  await new Promise((r) => setTimeout(r, 600));
+  assert.deepEqual(seen, [true, false, true], "idle once the stop fades are over");
 });
 
 test("venue.js hands the tunnel its def and the camera kind", () => {

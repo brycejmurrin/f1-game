@@ -156,3 +156,50 @@ test("single-quoted lookups are checked like double-quoted ones (#10918 G210)", 
     assert.equal(r.dynamic.length, 0, "a quoted literal is not a dynamic read");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+/** The missing ids, as "id:line", of scan() over one index.html and one js file. */
+function scanFixture(html, js) {
+  const tmp = mkTmpDir("apex-shell-ids-helper-");
+  try {
+    fs.mkdirSync(path.join(tmp, "js"));
+    fs.writeFileSync(path.join(tmp, "index.html"), html);
+    fs.writeFileSync(path.join(tmp, "js", "a.js"), js);
+    return scan(tmp).missing.map((m) => m.id + ":" + m.site.split(":")[1]);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+test("a lookup through the façade's G.$ is checked (#15408 m2)", () => {
+  assert.deepEqual(scanFixture('<div id="kept"></div>', 'G.$("kept");\nG.$("gone").hidden = true;\n'),
+    ["gone:2"]);
+});
+
+test("a file-local lookup helper is checked, whatever its name and form (#15408 m2)", () => {
+  for (const def of [
+    "function el(id) { return document.getElementById(id); }",
+    "const el = (id) => document.getElementById(id);",
+    "const el = (id) => (doc() ? doc().getElementById(id) : null);",
+  ]) {
+    // The call comes first: a function declaration is hoisted (js/audio/spotify.js).
+    assert.deepEqual(scanFixture('<div id="kept"></div>', `const use = () => { el("kept"); el("gone"); };\n${def}\n`),
+      ["gone:1"], def);
+  }
+});
+
+test("el(\"div\") as an element creator is not a lookup, even beside a lookup el (#15408 m2)", () => {
+  assert.deepEqual(scanFixture("", [
+    "const el = (id) => document.getElementById(id);",
+    "function a() { const el = (tag) => document.createElement(tag); return el('div'); }",
+    "function b() { const el = Dom.el; return el('span'); }",
+    "function c(el) { return el('p'); }",
+    "function e(G) { const { el } = G; return el('b'); }",
+    "function d() { return el('gone'); }",
+  ].join("\n")), ["gone:6"]);
+});
+
+test("ids only a helper looks up are seen on the live tree (#15408 m2)", () => {
+  const { read, declared } = scan();
+  for (const id of ["sp-vol", "pm-menuaccent-custom"]) {
+    assert.ok(read.has(id), `#${id} must be seen as looked up`);
+    assert.ok(declared.has(id), `#${id} must be declared by the shell`);
+  }
+});

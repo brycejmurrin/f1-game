@@ -16,6 +16,7 @@ import { ROOT } from "../helpers/root.mjs";
 const FILE = "js/ui/a11y-opts.js";
 const SRC = fs.readFileSync(path.join(ROOT, FILE), "utf8").replace(/^const\b/gm, "var");
 const TITLE = fs.readFileSync(path.join(ROOT, "js/ui/title-fx.js"), "utf8").replace(/^const\b/gm, "var");
+const APPEARANCE = fs.readFileSync(path.join(ROOT, "js/ui/appearance-opts.js"), "utf8").replace(/^const\b/gm, "var");
 const ROW = "js/ui/setting-row.js";
 const SHELL = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const EXPORT = fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8");
@@ -48,7 +49,7 @@ function el(id) {
   return e;
 }
 
-function load({ stored = {}, osReduce = false, readyState = "complete", withInput = false, realRows = false } = {}) {
+function load({ stored = {}, osReduce = false, readyState = "complete", withInput = false, realRows = false, appearance = false } = {}) {
   const written = {};
   const holds = [];   // withInput: every Input.setHoldMode the module makes
   const wired = [];
@@ -122,10 +123,18 @@ function load({ stored = {}, osReduce = false, readyState = "complete", withInpu
   if (withInput) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/input/bindings.js"), "utf8"), ctx, { filename: absSrc("js/input/bindings.js") });
   vm.runInContext(TITLE, ctx, { filename: absSrc("js/ui/title-fx.js") });
   vm.runInContext(SRC, ctx, { filename: absSrc(FILE) });
+  if (appearance) {
+    Object.assign(html, { style: { setProperty() {}, removeProperty() {} },
+      getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
+    const CVD = "js/ui/cvd-palette.js";
+    vm.runInContext(fs.readFileSync(path.join(ROOT, CVD), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(CVD) });
+    vm.runInContext(APPEARANCE, ctx, { filename: absSrc("js/ui/appearance-opts.js") });
+  }
   return {
     // The public surface plus the panel internals behind the _test seam (#12511).
     A: ((a) => Object.assign({}, a, a._test))(vm.runInContext("A11yOpts", ctx)),
     T: vm.runInContext("TitleFx", ctx),
+    Ap: appearance ? vm.runInContext("AppearanceOpts", ctx) : null,
     html, written, wired, ids, panel, document, stored, holds, dom,
   };
 }
@@ -294,4 +303,19 @@ test("#6907 AUTO cues follow COLOUR VISION; explicit ON/OFF wins", () => {
   assert.equal(off.html.dataset.cbCues, undefined);
   const on = load({ stored: { cvdMode: "off", cbCues: "on" }, readyState: "loading" });
   assert.equal(on.A.cuesOn(), true, "explicit ON with CVD off");
+});
+
+// appearance-opts is the only caller that repaints the cues mid-session.
+test("picking or restoring COLOUR VISION updates data-cb-cues at once", () => {
+  const { html, Ap, stored } = load({ appearance: true, readyState: "loading" });
+  assert.equal(html.dataset.cbCues, undefined);
+  Ap.setCvdMode("deutan");
+  assert.equal(html.dataset.cbCues, "on", "setCvdMode deutan");
+  Ap.setCvdMode("off");
+  assert.equal(html.dataset.cbCues, undefined, "setCvdMode off");
+  for (const [mode, cues] of [["deutan", "on"], ["off", undefined]]) {
+    stored.cvdMode = mode; // restore() leaves persistence to its caller
+    Ap.restore({ cvdMode: mode });
+    assert.equal(html.dataset.cbCues, cues, "restore " + mode);
+  }
 });

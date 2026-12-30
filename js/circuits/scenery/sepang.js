@@ -388,17 +388,17 @@
 
       groundPatch(K(0.060), 1, 12, [40, 0.18, 56], GRAVEL,
         { id: "sepang-t1-gravel", samples: 8 });
-      tyreWall(0.045, 0.080, 1, 10, [0.86, 0.20, 0.18]);
+      tyreWall(0.045, 0.080, 1, 10, [0.02, 0.50, 0.46]);
       marshalPost(K(0.065), -1, 12);
 
       groundPatch(K(0.580), 1, 10, [30, 0.18, 40], GRAVEL,
         { id: "sepang-t9-gravel", samples: 7 });
-      tyreWall(0.565, 0.598, 1, 9, [0.20, 0.40, 0.85]);
+      tyreWall(0.565, 0.598, 1, 9, [0.02, 0.50, 0.46]);
       marshalPost(K(0.572), -1, 11);
 
       groundPatch(K(0.885), -1, 10, [34, 0.18, 44], GRAVEL,
         { id: "sepang-t15-gravel", samples: 7 });
-      tyreWall(0.868, 0.902, -1, 9, [0.85, 0.78, 0.20]);
+      tyreWall(0.868, 0.902, -1, 9, [0.97, 0.80, 0.08]);
       marshalPost(K(0.880), 1, 11);
 
       waterBand(0.18, 0.28, -1, 30, 34, 3, [0.24, 0.32, 0.26], { id: "sepang-drain-north" });
@@ -489,12 +489,24 @@
 
       sponsorHoarding(0.955, 0.075, -1, 8, {
         h: 1.3, step: 11,
-        palette: [[0.10, 0.52, 0.32], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]],
+        palette: [[0.02, 0.50, 0.46], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]].flatMap((c) => [c, c, c]),
       });
       sponsorHoarding(0.748, 0.858, -1, 8, {
         h: 1.35, step: 12, style: "led",
-        palette: [[0.10, 0.52, 0.32], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]],
+        palette: [[0.02, 0.50, 0.46], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]].flatMap((c) => [c, c, c]),
       });
+      // Sponsor boards in 36 m one-colour blocks (#15316): teal, yellow, white and red.
+      {
+        const TEA = [0.02, 0.50, 0.46], YEL = [0.97, 0.80, 0.08], WHT = [0.94, 0.94, 0.92], RED = [0.82, 0.11, 0.13];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.232, 0.258, -1, 7.4, TEA, WHT],   // T4, outside
+          [0.35, 0.376, -1, 10.3, RED, YEL],   // T6, outside
+          [0.516, 0.542, 1, 7.4, TEA, WHT],   // T9, outside
+          [0.584, 0.608, -1, 10.4, YEL, TEA],   // T11, outside
+          [0.708, 0.732, -1, 10.4, RED, WHT],   // T14, outside
+          [0.862, 0.898, 1, 10.4, TEA, YEL],   // T15, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       cameraTower(K(0.055), -1, 12, { h: 16 });
       cameraTower(K(0.575), -1, 12, { h: 14 });
       cameraTower(K(0.878), 1, 12, { h: 15 });

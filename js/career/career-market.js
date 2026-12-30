@@ -6,6 +6,7 @@ const clamp = M4.clamp;
 
 const TOP_TIER = 1;      // tier 0-1: the seats worth taking
 const MID_TIER = 3;      // tier 2-3: where the climbers are
+const SWAP_MARGIN = 2;   // overall() points a climber must be clear by before a top team trades
 const TALK_LOYAL_REP = 2;
 const TALK_DECLINE_REP = 2;
 
@@ -39,15 +40,16 @@ function create(ctx) {
     career.moves = [];
     const swaps = Math.floor(ctx.rnd(career.year, "mkt", "n") * 3);   // 0, 1 or 2
     for (let i = 0; i < swaps; i++) {
-      const seats = ctx.gridSeats().filter((s) => Teams.isReal(s.team) && !ctx.isPlayerSeat(s));
-      const rate = (s) => DriverRatings.overall(ctx.ratingOf(s));
-      const top = seats.filter((s) => s.team.tier <= TOP_TIER)
-        .sort((a, b) => rate(a) - rate(b))[0];
-      const mid = seats.filter((s) => s.team.tier > TOP_TIER && s.team.tier <= MID_TIER)
-        .sort((a, b) => rate(b) - rate(a))[0];
-      // Nobody has earned the move — a swap that downgrades the top team is a bug,
-      // not a story, and this is also the natural stop after the first trade.
-      if (!top || !mid || rate(mid) <= rate(top)) break;
+      const all = ctx.gridSeats(), rate = (s) => DriverRatings.overall(ctx.ratingOf(s));
+      // A team never trades its best driver, nor buys another team's: only a seat out-rated by its
+      // team-mate (the player's included) is in the market. Level team-mates are both the best.
+      const seats = all.filter((s) => Teams.isReal(s.team) && !ctx.isPlayerSeat(s)
+        && all.some((m) => m.team.id === s.team.id && rate(m) > rate(s))).sort((a, b) => rate(a) - rate(b));
+      const top = seats.find((s) => s.team.tier <= TOP_TIER);
+      const mid = seats.reverse().find((s) => s.team.tier > TOP_TIER && s.team.tier <= MID_TIER);
+      // Nobody has clearly earned the move: near-equal ratings are no reason to trade seats, and
+      // this is also the natural stop after the first trade.
+      if (!top || !mid || rate(mid) - rate(top) < SWAP_MARGIN) break;
       career.moves.push({
         code: mid.driver.code, name: mid.driver.name,
         from: mid.team.id, fromName: mid.team.name,
@@ -58,13 +60,11 @@ function create(ctx) {
     }
   }
   function swapSeats(a, b) {
-    const career = C();
-    career.seats[a.id] = ctx.driverRec(b.driver);
-    career.seats[b.id] = ctx.driverRec(a.driver);
-    const da = career.dev[a.id];
-    const db = career.dev[b.id];
-    if (db) career.dev[a.id] = db; else delete career.dev[a.id];
-    if (da) career.dev[b.id] = da; else delete career.dev[b.id];
+    const { seats, dev } = C(), da = dev[a.id], db = dev[b.id];
+    seats[a.id] = ctx.driverRec(b.driver);
+    seats[b.id] = ctx.driverRec(a.driver);
+    if (db) dev[a.id] = db; else delete dev[a.id];
+    if (da) dev[b.id] = da; else delete dev[b.id];
   }
 
   function marketValue(dStand) {
@@ -85,6 +85,8 @@ function create(ctx) {
       goal: ctx.goalFor(team, ctx.ambition(), career.year),
     };
   }
+  // The other teams a market value of `mv` opens.
+  const affordable = (mv) => Teams.LIST.filter((t) => Teams.isReal(t) && t.id !== C().team && mv >= offerBar(t.tier));
   function makeOffers(mv) {
     const career = C();
     if (career.flavour === "myteam") return [];
@@ -92,8 +94,7 @@ function create(ctx) {
     const mine = ctx.teamOf(career.team);
     const out = [];
     if (mine) out.push(offerFrom(mine, years));
-    const willing = Teams.LIST
-      .filter((t) => Teams.isReal(t) && t.id !== career.team && mv >= offerBar(t.tier))
+    const willing = affordable(mv)
       .sort((a, b) => a.tier - b.tier
         || ctx.rnd(career.year, "offer", a.id) - ctx.rnd(career.year, "offer", b.id));
     const extra = Math.floor(ctx.rnd(career.year, "offer", "n") * 3);   // 0-2 beyond the renewal
@@ -110,8 +111,7 @@ function create(ctx) {
 
   function willingTeams(mv) {
     const career = C();
-    return Teams.LIST
-      .filter((t) => Teams.isReal(t) && t.id !== career.team && mv >= offerBar(t.tier))
+    return affordable(mv)
       .sort((a, b) => ctx.rnd(career.year, "silly", a.id) - ctx.rnd(career.year, "silly", b.id));
   }
 
@@ -134,7 +134,7 @@ function create(ctx) {
     const team = ctx.teamOf(career.team);
     const stand = ctx.driverStandings();
     const row = stand.find((r) => r.id === ctx.seasonDriverId(career.team, 1));
-    const pos = row ? row.pos : stand.length;
+    const pos = row?.pos ?? stand.length;
     const watched = pos < (team ? ctx.tierFinish(team) : 12) - 4;
     const poach = ctx.rnd(career.year, "hire", "poach") < 0.35;
     const name = hire.name;
@@ -161,7 +161,7 @@ function create(ctx) {
     const rumours = drawRumours();
     const era = ctx.era();
     const talks = career.talks && typeof career.talks === "object" ? career.talks : null;
-    const expiring = !career.deal || !(career.deal.left > 1);   // OPEN TALKS only in the contract's last winter
+    const expiring = !(career.deal?.left > 1);   // OPEN TALKS only in the contract's last winter
     return { rumours, moves: career.moves || [], sponsor: lastSponsor(), talks,
       era: era ? { name: era.name, left: ctx.eraSeasonsLeft(), cats: era.cats || [] } : null,
       canChoose: career.flavour !== "myteam" && !talks,
@@ -177,34 +177,34 @@ function create(ctx) {
     }
     if (choice !== "open" || typeof teamId !== "string" || !teamId) return false;
     const news = paddock();
-    if (!news || !news.interested.some((t) => t.teamId === teamId)) return false;
+    if (!news?.interested.some((t) => t.teamId === teamId)) return false;
     career.talks = { year: career.year, choice: "open", teamId };
     return true;
   }
 
   function settleTalks() {
     const career = C();
-    const t = career && career.talks;
-    if (!t || t.choice !== "loyal") return;
+    const t = career?.talks;
+    if (t?.choice !== "loyal") return;
     career.rep = clamp(career.rep + TALK_LOYAL_REP, 0, 100);
     career.talks = null;
   }
 
   function lockTalksOffer() {
     const career = C();
-    const t = career && career.talks;
-    if (!t || t.choice !== "open" || !t.teamId) return;
-    if (!career.offers || !career.offers.length) { career.talks = null; return; }   // no market: the talk lapses
+    const t = career?.talks;
+    if (t?.choice !== "open" || !t.teamId) return;
+    if (!career.offers?.length) { career.talks = null; return; }   // no market: the talk lapses
     if (career.offers.some((o) => o.teamId === t.teamId)) return;
     const team = ctx.teamOf(t.teamId);
     if (!team || !Teams.isReal(team)) { career.talks = null; return; }
-    const years = career.offers[0] && career.offers[0].years ? career.offers[0].years : 1;
+    const years = career.offers[0]?.years || 1;
     career.offers.push(offerFrom(team, years));
   }
 
   function settleTalksAccept(teamId) {
     const career = C();
-    const t = career && career.talks;
+    const t = career?.talks;
     if (!t) return;
     if (t.choice === "open" && t.teamId && t.teamId !== teamId)
       career.rep = clamp(career.rep - TALK_DECLINE_REP, 0, 100);

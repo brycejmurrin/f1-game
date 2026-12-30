@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["vegas"] =
   function (api) {
       const { K, lapBounds, out, MAT, seat, pyMin, place, backdrop, addBox, addCyl,
-        addFrustum, groundPatch, along, anchor, vadd, onTrack, building, tower, billboard, grandstandEx, marshalPost, gantry, palm, wall, guardrail, tyreWall, hash,
+        addFrustum, groundPatch, along, anchor, vadd, onTrack, building, tower, billboard, grandstandEx, marshalPost, gantry, palm, wall, tyreWall, hash,
         cityFront, modelGroup, overheadSpan, waterSurface, circuitKit, landmarkKit, broadcastCompound, cameraTower,
         bakedModel, groundAt, foundation } = api;
 
@@ -160,8 +160,6 @@
       const sl = (f) => (((f + CircuitKit.startFrac(api.def)) % 1) + 1) % 1;
 
       // The debris fence is the engine's (def.barrier.fence, #8183); no scenery fence runs here.
-      guardrail(sl(0.080), sl(0.112), 1, 1.0, [0.80, 0.80, 0.84]);  // T3-T5 (racing 0.087-0.109): bare 0.16-0.21 landed on T1
-      guardrail(sl(0.295), sl(0.335), -1, 1.0, [0.80, 0.80, 0.84]); // T8-T9 approach (racing 0.33-0.34); same span the bare 0.45-0.49 reached
       // Tyre walls use sceneryRange (authored + _sceneryShift). Pass sl() so
       // the Sphere chicane stack sits at racing T7/T8, not mid-Koval.
       tyreWall(sl(0.305), sl(0.345), -1, 1.2, MAGENTA);             // Sphere chicane apex

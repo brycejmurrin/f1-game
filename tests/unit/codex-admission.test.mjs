@@ -286,3 +286,12 @@ test("arguments: each state's proof is required, UUIDs are lower-case, a flag of
     [["prune"], "unknown command prune"],
   ]) says(w.do(...argv), 1, `codex-admission: ${why}`, argv.join(" "));
 });
+
+test("a changed admission snapshot refuses a new reservation even with room", () => {
+  const w = world(), repo = ledgerRepo({ cwd: w.home }), expectedTip = repo.tip();
+  assert.equal(w.reserve(5, A).code, 0);
+  const res = transact(repo, { cmd: "reserve", by: "codex:test", issue: 6, launch: B, admit: 4, expectedTip });
+  assert.equal(res.status, "refused");
+  assert.equal(res.why, "ledger changed since admission read");
+  assert.equal(w.read().open, 1);
+});

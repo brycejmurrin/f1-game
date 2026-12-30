@@ -70,6 +70,7 @@
     sectors: [0.394, 0.679],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0611, 0.1435, 0.1906, 0.2775, 0.3200, 0.3460, 0.5757, 0.6588, 0.7109, 0.7660, 0.8420, 0.9105],
     furniture: { tree: "palm",  fol: [0.18, 0.44, 0.20], lamp: "post",  lc: [1.0, 0.88, 0.62] },  // Rio coconut palm over restinga
+    barrier: { a: [0.10, 0.44, 0.24], b: [0.94, 0.80, 0.18], c: [0.10, 0.22, 0.52], night: [0.18, 0.18, 0.22], tyre: [0.10, 0.44, 0.24] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "cabin",     rail: "cable",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "banner" },
     standSet: ["concrete", "alu", "sandstone"],  // sun-bleached coastal concrete
     // Rio: saturated render over the Barra flats, nothing corporate anywhere.

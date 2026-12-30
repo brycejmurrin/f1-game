@@ -241,6 +241,7 @@ const Input = (function () {
   // Drive ownership survives a missing Gamepad API snapshot. The selected
   // pad and its button history can also belong to an idle or menu-only pad.
   let drivingPadKey = null;
+  let drivingPadLostAt = null;
   let onPhoneTiltChange = null;
 
   // SIM TIME vs WALL TIME. The steering RAMPS (keyboard, and the tilt slew) are
@@ -2442,19 +2443,23 @@ const Input = (function () {
     _wasInRace = inRace;
     if (pollGamepad()) _navLatch = window.UiLayers?.anyOpen()?1:0;
     if ((wasMenu || menu) && !_navLatch) clearReleasedSteering();
-    // An empty snapshot can be transient. Use the existing fast re-probe
-    // window before relaying polling-only loss to the UI. The grace ending is
-    // the same interruption as gamepaddisconnected: the driving pad's key is
-    // cleared and the race is told, which a snapshot hole never fires itself (#10865).
     if (physicalPadAvailable && !padConnected && nowMs() - _padLostAt >= PAD_PROBE_FAST_MS) {
-      const lostDrivingPad = drivingPadKey !== null;
-      if (lostDrivingPad) drivingPadKey = null;
-      // ...and, as that handler does, the consumed menu presses go (#11286 H8): a one-frame hole
-      // keeps them (no witnessed release), but past the grace no pad is left to release them.
+      // Preserve consumed presses through short gaps. After the grace no pad can release them (#11286 H8).
       menuHeld.clear();
       setPhysicalPadAvailable(false);
       padMenu.reset();   // the grace is over: the controller's focus ring goes with it
-      if (lostDrivingPad) reportControllerLoss("physical");
+    }
+    // An idle spare keeps the hardware available even when the driving pad
+    // vanishes. Give the driver its own snapshot grace, cancelled by return or takeover.
+    if (drivingPadKey === null || (padConnected && padUseLive.has(drivingPadKey))) drivingPadLostAt = null;
+    else {
+      const now = nowMs();
+      drivingPadLostAt ??= now;
+      if (now - drivingPadLostAt >= PAD_PROBE_FAST_MS) {
+        menuHeld.delete(drivingPadKey);
+        drivingPadKey = drivingPadLostAt = null;
+        reportControllerLoss("physical");
+      }
     }
     if (photoCamera?.isActive()) {
       const remote = remoteCamera();

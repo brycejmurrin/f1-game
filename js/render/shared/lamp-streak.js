@@ -102,7 +102,7 @@ const LampStreak = (function () {
   }
 
   // ── per-frame pick + pack ────────────────────────────────────────────────
-  const _pick = [];          // [score, offset, ahead] triples, reused
+  const _pick = [];          // [score, offset, ahead] triples, reused; never shrunk (length = 0 drops the storage)
   const _view = new Float64Array(4);   // unit view direction and its eye offset
   /** An env-probe face? It swaps frame.eye, not invViewProj, whose eye (the point it
    *  maps clip (0, 0, 1, 0) to) then disagrees. Not viewProj: in VR that is the union
@@ -122,16 +122,19 @@ const LampStreak = (function () {
     _view[0] = x / l; _view[1] = y / l; _view[2] = z / l; _view[3] = _view[0] * ex + _view[1] * ey + _view[2] * ez;
     return true;
   }
-  /** Is a light at (x, y, z) already on one of st's slots s0..s1? */
-  function _onSlot(st, s0, s1, tol, x, y, z) {
+  /** Is the light record at L[o] already on one of st's slots s0..s1? Takes the offset and
+   *  compares squares: doubles as arguments and Math.hypot box per lit lamp per frame (#15221). */
+  function _onSlot(st, s0, s1, tol, L, o) {
+    const B = st.slot, tol2 = tol * tol;
     for (let i = s0; i < s1; i++) {
-      const b = i * 8, B = st.slot;
-      if (st.lv[i] > 0 && Math.hypot(B[b] - x, B[b + 1] - y, B[b + 2] - z) < tol) return true;
+      if (!(st.lv[i] > 0)) continue;
+      const b = i * 8, x = B[b] - L[o], y = B[b + 1] - L[o + 1], z = B[b + 2] - L[o + 2];
+      if (x * x + y * y + z * z < tol2) return true;
     }
     return false;
   }
   function _best(L, o0, nRec, ex, ey, ez, n, out, want, near, view, st) {
-    _pick.length = 0;
+    let np = 0;              // used entries of _pick; anything past it is an older frame's
     for (let i = 0; i < nRec; i++) {
       const o = o0 + i * STRIDE;
       const lum = Math.max(L[o + 3], L[o + 4], L[o + 5]);
@@ -140,12 +143,13 @@ const LampStreak = (function () {
       // A lamp beside or behind the camera is behind every road fragment on screen.
       const ahead = view ? smooth((_view[0] * L[o] + _view[1] * L[o + 1] + _view[2] * L[o + 2] - _view[3]) / (near ? K.AHEAD_TAIL : K.AHEAD)) : 1;
       if (!(ahead > 0)) continue;
-      const keep = st && _onSlot(st, near ? K.LAMPS : 0, near ? K.MAX : K.LAMPS, near ? st.tol : 0.5, L[o], L[o + 1], L[o + 2]) ? K.KEEP : 1;
-      _pick.push((near ? 1 : lum) * keep * ahead / (1 + K.DIST * (dx * dx + dy * dy + dz * dz)), o, ahead);
+      const keep = st && _onSlot(st, near ? K.LAMPS : 0, near ? K.MAX : K.LAMPS, near ? st.tol : 0.5, L, o) ? K.KEEP : 1;
+      _pick[np++] = (near ? 1 : lum) * keep * ahead / (1 + K.DIST * (dx * dx + dy * dy + dz * dz));
+      _pick[np++] = o; _pick[np++] = ahead;
     }
     for (let k = 0; k < want && n < K.MAX; k++) {
       let best = -1, bs = 0;
-      for (let j = 0; j < _pick.length; j += 3) if (_pick[j] > bs) { bs = _pick[j]; best = j; }
+      for (let j = 0; j < np; j += 3) if (_pick[j] > bs) { bs = _pick[j]; best = j; }
       if (best < 0) break;
       const o = _pick[best + 1], b = n * 8, lum = Math.max(L[o + 3], L[o + 4], L[o + 5]);
       const w = (near ? 1 : lampLevel(lum) / lum) * _pick[best + 2];
@@ -167,9 +171,10 @@ const LampStreak = (function () {
     for (let i = s0; i < s1; i++) {
       if (!(lv[i] > 0)) continue;
       const b = i * 8;
-      let best = -1, bd = tol;
+      let best = -1, bd = tol * tol;
       for (let t = t0; t < t1; t++) {
-        const o = t * 8, d = _used[t] ? Infinity : Math.hypot(_tgt[o] - B[b], _tgt[o + 1] - B[b + 1], _tgt[o + 2] - B[b + 2]);
+        if (_used[t]) continue;
+        const o = t * 8, x = _tgt[o] - B[b], y = _tgt[o + 1] - B[b + 1], z = _tgt[o + 2] - B[b + 2], d = x * x + y * y + z * z;
         if (d < bd) { bd = d; best = t; }
       }
       if (best >= 0) { _take(B, i, best); lv[i] = Math.min(1, lv[i] + dt / K.IN_S); }

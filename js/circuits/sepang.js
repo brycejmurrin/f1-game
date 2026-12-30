@@ -95,6 +95,7 @@
     sectors: [0.382, 0.636],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0712, 0.0997, 0.1199, 0.2457, 0.2995, 0.3632, 0.4257, 0.4437, 0.5312, 0.5537, 0.5967, 0.6552, 0.7027, 0.7207, 0.8852],
     furniture: { tree: "palm",  fol: [0.16, 0.40, 0.18], lamp: "arm",   lc: [1.0, 0.94, 0.72] },  // ordered oil-palm plantation
+    barrier: { tyre: [0.97, 0.80, 0.08] },   // yellow belts on the corner tyre stacks (#15316)
     kit: { marshal: "kiosk",     rail: "armco",       fence: "mesh",  tyre: "stack",   board: "monopole",  gantry: "portal",     camera: "monopole",  hoarding: "panel" },
     standSet: ["alu", "teal", "concrete"],  // aluminium under the fabric canopies
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

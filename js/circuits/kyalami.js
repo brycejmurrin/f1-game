@@ -102,6 +102,7 @@
     sectors: [0.325, 0.719],
     turns: [0.0576, 0.1473, 0.1821, 0.2018, 0.2268, 0.3429, 0.4366, 0.4973, 0.5196, 0.6330, 0.6536, 0.7393, 0.8187, 0.8473, 0.8804, 0.9402],
     furniture: { tree: "acacia", fol: [0.33, 0.38, 0.21], lamp: "none", sparse: true },  // grey-green thorn; sparse keeps the veld open
+    barrier: { tyre: [0.80, 0.10, 0.12] },   // red belts on the corner tyre stacks (#15316)
     kit: { marshal: "cabin",     rail: "cable",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["sandstone", "orange", "concrete"],  // bleached masonry, red-oxide iron, raw terracing
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

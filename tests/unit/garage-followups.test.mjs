@@ -1167,3 +1167,53 @@ test('garage: EXTRA FUNDS UNLIMITED quotes RESEARCH · FREE and BALANCE UNLIMITE
   assert.deepEqual(labels(false), ['RESEARCH · 105 cr', 'BALANCE 1,234 cr · FITTED 300 / 900 cr']);
   assert.deepEqual(labels(true), ['RESEARCH · FREE', 'BALANCE UNLIMITED · FITTED 300 / 900 cr']);
 });
+test('game.js: after the RACE picker drafted a storm, a pre-season test starts dry, survives pause RESTART, and the quit returns the draft (#14961, #15386)', async () => {
+  const g = await createGame({ track: 'monza', carMeshes: false });
+  try {
+    const { G } = g, { S, Teams } = vm.runInContext('({ S: SetupTune, Teams })', g.ctx), teamId = Teams.LIST[G.teamIdx].id;
+    g.apex.headless(true); G.quitToMenu();
+    G.openRaceSettings('select'); G.raceWeather = 'storm'; G.raceChangeable = true; G.duel = true;
+    const draft = () => ({ weather: G.raceWeather, tod: G.raceTimeOfDay, mixed: G.raceChangeable, duel: G.duel }), mine = draft();
+    const trial = G.setupTrialSession, laps = [], parts = { ...G.getTeamParts(teamId), marker: 'era' };
+    const res = await trial.restart({ mode: 'launch', teamId, tune: S.get(teamId), isCurrent: () => true, parts, onEnd: lap => laps.push(lap) });
+    assert.equal(res.ok, true, res.reason);
+    assert.deepEqual([G.raceWeather, G.raceTimeOfDay, G.raceChangeable], ['dry', 'default', false]);
+    const first = G.player;
+    g.sandbox.document.getElementById('pm-restart').onclick();
+    for (let i = 0; i < 2000 && (trial.pending() || !trial.active() || G.player === first); i++) await new Promise(r => setImmediate(r));
+    assert.notEqual(G.player, first, 'RESTART built a fresh session');
+    assert.equal(trial.active(), true, 'still the pre-season test'); assert.equal(G.practice, true);
+    assert.equal(G.getTeamParts(teamId).marker, 'era', 'with the same parts');
+    G.player.best = 81.5;
+    G.quitToMenu();
+    assert.deepEqual(laps, [81.5], 'a lap after the restart reaches the career');
+    assert.deepEqual(draft(), mine);
+  } finally { g.close?.(); }
+});
+
+test('the garage wall repaints when only the team name, short code or a driver code changes (#15389)', () => {
+  const painted = [];
+  const pen = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'fillText' ? s => painted.push(s) : () => ({ addColorStop() {}, width: 0 }),
+    set: (t, k, v) => { t[k] = v; return true; } });
+  const c = vm.createContext({ Log: { info() {}, warn() {}, error() {}, debug() {}, enabled: () => false }, LiveryTex: {},
+    document: { createElement: () => ({ getContext: () => pen }) } });
+  for (const f of ['js/core/mat4.js', 'js/track/core/geom.js', 'js/track/core/pit.js', 'js/garage/scene-prims.js', 'js/garage/scene-equipment.js',
+    'js/garage/scene-live.js', 'js/garage/scene-dress.js', 'js/garage/experience.js', 'js/garage/scene.js'])
+    vm.runInContext(read(f), c, { filename: absSrc(f) });
+  const scene = vm.runInContext('GarageScene', c);
+  scene.init({ createMesh: () => ({}), createTexMesh: () => ({}), createTexture: () => ({}), freeMesh() {}, freeTexture() {},
+    draw() {}, drawDecal() {}, drawGlow() {} });
+  const team = { id: 'myteam', name: 'Old Name', short: 'OLD', drivers: [{ code: 'AAA', num: 4 }, { code: 'BBB', num: 81 }] };
+  const liv = { c1: [0.9, 0.4, 0.1], c2: [0.1, 0.1, 0.1] };
+  const draw = () => { painted.length = 0; scene.draw(team, liv, [0, 1.6, 0], null, 0); return painted; };
+  assert.ok(draw().includes('OLD NAME'), 'the first frame painted the wall');
+  for (const [rename, text] of [
+    [() => { team.name = 'New Name'; }, 'NEW NAME'],
+    [() => { team.short = 'NEW'; }, 'NEW'],
+    [() => { team.drivers[0] = { code: 'CCC', num: 4 }; }, 'CCC'],
+    [() => { team.drivers[1] = { code: 'DDD', num: 81 }; }, 'DDD'],
+  ]) {
+    rename();
+    assert.ok(draw().includes(text), `the wall kept the old text, expected ${text}`);
+  }
+});

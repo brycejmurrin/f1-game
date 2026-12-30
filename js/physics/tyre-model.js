@@ -164,6 +164,10 @@ const TyreModel = (function () {
   const MIN_LIFE_LAPS = 5;
   // Circuits without an authored tyreSeverity (create's severityAt) use this.
   const SEVERITY_DEFAULT = 1.0;
+  // TYRE LIFE PER CIRCUIT (#15255): how much longer a set lasts there than its severity alone gives, for every car
+  // alike, so a full-distance dry AI field plans the stop count the 2025 race had. Only circuits with a clean 2025
+  // pattern the planner missed are listed; the rest are 1. Sources and method: docs/PHYSICS.md "Tyre lives".
+  const LIFE_SCALE = Object.freeze({ singapore: 1.7, cota: 1.3, mexico: 1.3, miami: 1.55, abudhabi: 1.2, interlagos: 0.75 });
 
   // ── LOAD ──────────────────────────────────────────────────────────────────
   // How hard this car is working its tyres THIS TICK, normalised so that a
@@ -563,8 +567,8 @@ const TyreModel = (function () {
   // staircase, not a linear drain: lap 1 runs at a full tank throughout and
   // the mean load over an n-lap race is (n+1)/(2n), not 1/2. LOAD_REF and
   // LOAD_AI_REF were measured on that staircase; smoothing it would move them.
-  // 2026 cars start on ~70 kg, worth ~2.1-2.8 s of lap time across a
-  // race, so this is deliberately a small number that matters only cumulatively.
+  // A DESIGN SHORTCUT, kept by Bryce (#15213): a real 2026 car starts on ~70 kg, worth ~2.1-2.8 s a lap;
+  // here a full tank costs ~0.3-0.7 s a lap at the start (docs/PHYSICS.md, "Fuel is a small effect").
   const FUEL_ACCEL = 0.060;
   const FUEL_VMAX = 0.012;
   // `c.lap` counts LINE CROSSINGS: the start crossing makes it 1 and the
@@ -843,15 +847,14 @@ const TyreModel = (function () {
     // race is gone in 3.8 and the plan says NO STOP.
     // …AND THE FLOOR COMES AFTER THE CIRCUIT. Dividing a floored life by
     // severity took Austria's (1.97) sets in a 5-lap race to ~2 laps — the very
-    // race MIN_LIFE_LAPS exists to cover. effLifeLaps is the one number both the
+    // race MIN_LIFE_LAPS exists to cover. effLifeLapsAt is the one number both the
     // wear and the plan read, so they cannot disagree.
-    function effLifeLaps(life, lapsTarget) { return effLifeLapsAt(life, lapsTarget, severity()); }
     function effLifeLapsAt(life, lapsTarget, sev) {
       return Math.max(MIN_LIFE_LAPS, (life || LIFE_MID) * Math.max(1, lapsTarget || 1) / sev);
     }
     function planLaps(life, lapsTarget) {
       const k = LEVELS[level];
-      return k > 0 ? effLifeLaps(life, lapsTarget) / k : Math.max(1, lapsTarget || 1);
+      return k > 0 ? effLifeLapsAt(life, lapsTarget, severity()) / k : Math.max(1, lapsTarget || 1);
     }
 
     // Put a fresh set on a car. The ONLY place c.tyreWear is cleared, so a stop
@@ -927,13 +930,12 @@ const TyreModel = (function () {
     // The *At forms take env values as arguments: update() reads each getter once per car (PERF-HUNT-2 S4/S7).
     function ambient() { return ambientAt(env.weatherArc, env.raceWeather); }
     /** Asphalt temperature (°C): ambient plus a weather-keyed surface delta. */
-    function trackTemp() { const arc = env.weatherArc, weather = env.raceWeather; return trackTempAt(arc, weather, ambientAt(arc, weather)); }
+    function trackTemp() { return trackTempAt(env.weatherArc, env.raceWeather, ambient()); }
 
     function severity() { return severityAt(env.track); }
     function severityAt(track) {
-      const def = track && track.def;
-      const v = def && def.tyreSeverity;
-      return v != null && isFinite(v) ? clamp(+v, 0.4, 2.0) : SEVERITY_DEFAULT;
+      const def = track?.def;
+      return clamp(fin(def?.tyreSeverity, SEVERITY_DEFAULT), 0.4, 2.0) / (LIFE_SCALE[def?.id] ?? 1);
     }
 
     // Wear from load × slip speed (oxiphysics TireWearModel): rolling load still
@@ -1199,7 +1201,7 @@ const TyreModel = (function () {
     _t: Object.freeze({
       LEVELS, CURVE_FLOOR, CURVE_FALL_W, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
       warmRate, coolFor, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
-      T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
+      T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT, LIFE_SCALE,
       GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,
       aquaplane, aquaplaneSafeV, AQUA_WET, AQUA_ONSET, AQUA_RAMP, asRain, GRIP_FLOOR, LIFE_MIN, LIFE_MAX,
     }),

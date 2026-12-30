@@ -37,7 +37,9 @@ const VOICE_CACHE = CACHE_PREFIX + "voice";
 // put-then-prune threw QuotaExceededError and the eviction never ran) and
 // again after, so a write stays at VOICE_KEEP_IDS. Never on the read path.
 const VOICE_KEEP_IDS = 6;
-// A navigation / version.json fetch races this before the cache answers.
+// How long a navigation or version.json fetch may take, and the pack and voice network-first fetches. A navigation
+// past it falls back to the cache (a plain shell page sooner: SHELL_RACE_MS; a ?b= bust with no new enough shell
+// later: BUST_WAIT_MS). version.json past it is an error while online; only offline reads its cached copy.
 const NAV_RACE_MS = 3000;
 // A plain shell navigation that HAS a cached shell stops waiting for the network here: on a link that does not
 // answer, an installed app opened to 3 s of nothing. The shell's own version guard still reloads onto a newer build
@@ -355,14 +357,17 @@ function isInstallCriticalOptional(u) {
 }
 // Default-off / explicit opt-in: still seeded in `optional` when gen-shell
 // requires lockstep, but never install-precached. WGX + LAZY_EDITOR / LAZY_XR /
-// LAZY_CAM_EDITOR (~510 KB raw) are title doors a race session never opens.
+// LAZY_CAM_EDITOR (camera, flyby and lighting panels) are doors a race session
+// never opens. The one exception is js/camera/cockpit-class.js: the garage (class
+// picker) and a class car's cockpit in a race load it, so it stays install-precached.
 // Hand-authored vendors (Rapier, jsQR, trystero) are omitted from the Set
 // entirely — same outcome.
 function isRuntimeOnlyOptional(u) {
   return /^js\/render\/webgpu\//.test(u)
     || /^js\/editor\//.test(u)
     || /^js\/xr\//.test(u)
-    || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u);
+    || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u)
+    || u === "js/lighting/tuner-panel.js";
 }
 // assets/hd/ (#7919 C0): a relative URL or a path. Pure.
 function isHdAsset(u) { return /(?:^|\/)assets\/hd\//.test(String(u)); }
@@ -476,21 +481,20 @@ function parseLazyVersions(html) {
   return lazyV;
 }
 
-// The standalone Telemetry Detective lesson loads these scripts through stable URLs.
+// Standalone lessons (Telemetry Detective, the Aero lab) load these scripts through stable URLs.
 // Reuse the active shell's pinned bytes instead of precaching another copy.
+const LEARN_SCRIPTS = ["js/core/mat4.js", "js/physics/consts.js", "js/data/telemetry-model.js"];
 async function matchLearnScript(url) {
-  if (url.search || !/\/(?:core\/mat4|data\/telemetry-model)\.js$/.test(url.pathname)) return undefined;
-  const mat4 = new URL("js/core/mat4.js", self.location.href);
-  const telemetry = new URL("js/data/telemetry-model.js", self.location.href);
-  if (url.href !== mat4.href && url.href !== telemetry.href) return undefined;
+  if (url.search) return undefined;
+  const path = LEARN_SCRIPTS.find((p) => url.href === new URL(p, self.location.href).href);
+  if (!path) return undefined;
   const shell = await matchPreferCurrent("index.html");
   if (!shell) return undefined;
   const html = await shell.text();
-  const version = url.href === mat4.href
-    // A bundled deploy (#11105) tags js/bundle/shell-<n>.js, not mat4.js: its key is in the lazy map then.
-    ? /<script\b[^>]*\bsrc="js\/core\/mat4\.js\?v=([^"]+)"/.exec(html)?.[1] || parseLazyVersions(html).get("js/core/mat4.js")
-    : parseLazyVersions(html).get("js/data/telemetry-model.js") ||
-      /<meta name="apex-build" content="(\d+)"/.exec(html)?.[1];
+  // A bundled deploy (#11105) tags js/bundle/shell-<n>.js, not the eager file: its key is in the lazy map then,
+  // or, for a file the map does not name, the build (precacheAssetLists seeds consts.js that way).
+  const version = html.split('src="' + path + "?v=")[1]?.split('"')[0] || parseLazyVersions(html).get(path) ||
+    /<meta name="apex-build" content="(\d+)"/.exec(html)?.[1];
   if (!version) return undefined;
   const pinned = new URL(url.href);
   pinned.searchParams.set("v", version);
@@ -1008,6 +1012,7 @@ async function precacheAssetLists() {
     "js/track/scenery/festive-lights.js",
     "js/track/scenery/water.js",
     "js/track/scenery/baked-models.js",
+    "js/track/scenery/ad-graphics.js",
     "js/track/scenery/build-props.js",
     "js/camera/flyby-shots-data.js",
     "js/camera/flyby-marks.js",
@@ -1436,7 +1441,12 @@ async function precacheAssetLists() {
   // /@gen-shell:sw-lazy-agent
   // A bundled deploy (#11105) tags js/bundle/shell-<n>.js; the eager files the track worker still imports by path
   // are keyed in the lazy map, so seed them like the lazy optionals (a no-op for a path already listed).
-  if (/\bsrc="js\/bundle\//.test(html)) for (const k of lazyV.keys()) if (!LAZY_AGENT.includes(k)) optional.add(k);
+  const shellBuild = (/<meta name="apex-build" content="(\d+)"/.exec(html) || [])[1];
+  if (/\bsrc="js\/bundle\//.test(html)) {
+    for (const k of lazyV.keys()) if (!LAZY_AGENT.includes(k)) optional.add(k);
+    // The Aero lab asks for consts.js by path, and the map does not name it: seed the key matchLearnScript reads (#15227).
+    if (!lazyV.has("js/physics/consts.js") && shellBuild) optional.add("js/physics/consts.js?v=" + shellBuild);
+  }
   for (const u of [...essential]) {
     if (LAZY_AGENT.some((p) => u.includes(p))) essential.delete(u);
   }
@@ -1446,7 +1456,7 @@ async function precacheAssetLists() {
   // APEX HD content (#7919 C0) is never precached: a phone must not download it, and a desktop asks for it only
   // through GfxQuality.hdUrl() (js/perf/quality-preset.js).
   for (const list of [essential, optional]) for (const u of list) if (isHdAsset(u)) list.delete(u);
-  return { essential: Array.from(essential), optional: Array.from(optional), shellResponse, lazyV, shellBuild: (/<meta name="apex-build" content="(\d+)"/.exec(html) || [])[1] };
+  return { essential: Array.from(essential), optional: Array.from(optional), shellResponse, lazyV, shellBuild };
 }
 
 // A stamped URL is an integrity promise, including fresh network responses.
@@ -1473,11 +1483,15 @@ function stampVerified(url, res) {
   return copy;
 }
 
-// Precache reads THROUGH the HTTP cache, deliberately. Both lists hold only
-// immutable URLs — executable essentials carry a content-derived `?v=` token,
-// and the optionals are version-pinned by PATH (the content-named woff2s) — which is the exact condition the fetch handler below
-// already relies on when it says a cache hit is always correct without
-// revalidation. `cache: "no-store"` here contradicted that and made a cold
+// Precache reads THROUGH the HTTP cache, deliberately, for every URL whose name
+// pins its bytes: a `?v=` token, or a PATH_PINNED path (vendor/<name>-<version>/,
+// the woff2s). That is the exact condition the fetch handler below already relies
+// on when it says a cache hit is always correct without revalidation. The optional
+// list also holds PLAIN addresses (learn/**, manifest.json, icons, the pad pages)
+// whose bytes change under one name: cacheOptionalAsset revalidates those with
+// `no-cache`, or a copy the browser still holds (Pages allows 10 minutes) would be
+// filed in the new generation and served beside a newer lesson page (#15363).
+// A blanket `cache: "no-store"` here once contradicted that and made a cold
 // first visit download the whole app TWICE: the page's own ~310 script tags
 // (~3.3 MB raw on a measured live shell) then the same bytes again for the
 // install, in parallel, on one connection. Nothing in the history justifies
@@ -1549,6 +1563,12 @@ async function reuseFirstGood(cache, url, skip, accept) {
 // the path, so the copy any apex26-* cache keeps is this deploy's file. Before
 // this, the three.js island (~1.2 MB raw) re-downloaded at every deploy.
 const PATH_PINNED = /^(?:vendor\/[a-z0-9_-]+-\d+\.\d+\.\d+\/|assets\/fonts\/[^/?]+\.woff2$)/;
+// A same-origin URL no version pins: no `?v=` token, not PATH_PINNED. Its bytes change under one name, so a copy
+// about to be filed in a generation is revalidated first (#15473).
+function isPlainAddress(url) {
+  const rel = (url.origin + url.pathname).slice(new URL("./", self.location.href).href.length);
+  return !url.searchParams.has("v") && !PATH_PINNED.test(rel);
+}
 async function reusePinned(cache, url, skip) {
   if (!PATH_PINNED.test(url) || url.includes("?")) return false;
   return reuseFirstGood(cache, url, skip, (old) => old);
@@ -1806,6 +1826,8 @@ async function cacheOptionalAsset(cache, url, verifyGeneration = false) {
     // (https://developer.mozilla.org/en-US/docs/Web/API/RequestInit#priority).
     const init = { priority: "low" };
     if (url.startsWith(PACK_MANIFEST_KEY_PREFIX)) init.cache = "no-store";
+    // A plain address names no version: revalidate it (a 304 costs no body).
+    else if (!url.includes("?") && !PATH_PINNED.test(url)) init.cache = "no-cache";
     if (idle.signal) init.signal = idle.signal;
     let res = await Promise.race([fetch(url, init), idle.expired]);
     if (res && res.ok) {
@@ -2034,8 +2056,9 @@ function maybeRepair(force) {
 // The wait is bounded like servedGeneration()'s; the timeout rejects into the same
 // localGeneration() fallback as an offline read. A swKill answer that arrives inside the
 // bound still fails activation: the timer covers only the wait, it never swallows a kill.
-// A kill that lands after the bound is delayed, not lost: currentCacheName() never
-// memoises a rejection, so the next read (the fetch path's) sees it and retires.
+// A kill that lands after the bound is delayed, not lost: the fetch handler's isVersion
+// branch retires the worker on the page's next version.json request that succeeds. A later
+// currentCacheName() read does not, so that branch must stay.
 const ACTIVATE_NET_MS = 1500;
 function activateCacheName() {
   let timer = null;
@@ -2424,6 +2447,38 @@ function packCacheFirst(event, req, hash) {
   event.respondWith(response);
 }
 
+// CAR-STUDIO CODE IS NEVER ANSWERED BY ANOTHER BUILD WHILE THE NETWORK IS UP (#15227). The garage and the class
+// cockpit import car-studio/*.mjs by bare URL (and the modules import each other the same way), so cache-first
+// handed a new build the previous generation's copy for as long as that cache stayed on disk. Order: this
+// worker's OWN generation (its registration's build, not the last version.json read), the network with HTTP
+// revalidation (filed in that generation), and any other generation only when the network rejects.
+function isCarStudioCode(url) {
+  return /^car-studio\/[^?]+\.(?:mjs|js|css)$/.test(url.href.slice(new URL("./", self.location.href).href.length));
+}
+function carStudioOwnFirst(event, req) {
+  const build = ownBuild();
+  const own = build > 0 ? CACHE_PREFIX + build : null;
+  let cacheWrite = Promise.resolve();
+  const response = (async () => {
+    const hit = own && await caches.match(req, { cacheName: own }).catch(() => undefined);
+    if (hit) return hit;
+    let res;
+    try { res = await fetch(req, { cache: "no-cache" }); } catch (_) {
+      return (await matchPreferCurrent(req)) || Response.error();
+    }
+    if (res && res.ok) {
+      const copy = res.clone();
+      cacheWrite = (async () => {
+        const cache = own ? await openCache(own) : await runtimeCache();
+        if (cache) await cache.put(req, copy);
+      })().catch(noteCacheWriteFail);
+    }
+    return res;
+  })();
+  event.waitUntil(response.then(() => cacheWrite, () => undefined));
+  event.respondWith(response);
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -2457,15 +2512,17 @@ self.addEventListener("fetch", (event) => {
   // Network-first for the HTML shell + version.json: the existing "SHELL
   // VERSION GUARD" in index.html depends on version.json always reflecting the
   // true latest deploy when online, so this SW must never let a cached
-  // version.json mask a newer build. It only serves the cache when the
-  // network is actually unavailable — that's the offline win.
+  // version.json mask a newer build. It serves that cached copy only when the
+  // browser is offline; online, a timeout or failure is an error (failFast below).
   //
   // Racing the fetch against a short timeout (rather than only reacting to a
   // rejected promise) matters because "no network" doesn't always fail fast —
   // a dead/very slow connection can leave fetch() pending far longer than a
   // user will wait, and offline emulation in some embedding contexts (e.g. a
-  // browser automation harness) can behave the same way. Either way the cache
-  // fallback should win once it's clearly not going to resolve promptly; the
+  // browser automation harness) can behave the same way. A navigation then takes
+  // the cache fallback once the fetch is clearly not going to resolve promptly
+  // (a plain shell page after SHELL_RACE_MS, any other after NAV_RACE_MS, a bust
+  // with no new enough cached shell after BUST_WAIT_MS); the
   // real network response, if it does eventually land, still gets cached.
   const isVersion = url.pathname.endsWith("version.json");
   // Shell bust navigations (?b= from index.html's version guard) must never
@@ -2488,8 +2545,9 @@ self.addEventListener("fetch", (event) => {
     // The shell REVALIDATES ("no-cache": a conditional request, a 304 reuses
     // the HTTP-cached bytes) — never served unvalidated, so the version guard
     // sees exactly what "no-store" did, minus re-downloading an unchanged
-    // shell every launch. version.json and the ?b= bust keep "no-store": they
-    // are the fail-fast answers below, where the cheaper path buys nothing.
+    // shell every launch. version.json and the ?b= bust keep "no-store": each
+    // asks for the newest deploy. Only version.json fails fast below; a bust the
+    // network cannot answer gets a cached shell at or above b, else bustFallback().
     // https://developer.mozilla.org/en-US/docs/Web/API/Request/cache
     let cacheWrite = Promise.resolve();
     const network = fetch(req, { cache: isVersion || isShellBust ? "no-store" : "no-cache" }).then((res) => {
@@ -2642,9 +2700,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (isCarStudioCode(url) && !DEV_HOST) { carStudioOwnFirst(event, req); return; }
+
   // Cache-first for everything else. Every DEPLOYED ?v= URL carries a content
   // hash (pages.yml stamps it while staging), and stills/sfx are filed under
   // their content hash (ASSET_HASH), so a cache hit is always correct — no revalidation needed.
+  // A plain address is revalidated on the miss that files it (isPlainAddress).
   //
   // EXCEPT on a dev host. The committed shell reads `?v=dev` for every asset
   // (tools/gen/gen-shell.mjs; hashes exist only in the deploy's staged copy), so a
@@ -2691,8 +2752,12 @@ self.addEventListener("fetch", (event) => {
     // On a miss there is nothing to fall back to, so a timeout race could only
     // FAIL a slow-but-alive request (and drop its late response uncached) — a
     // no-SW page would have loaded it. Ride the network; error only on reject.
+    // A plain address is revalidated (a 304 costs no body), or the browser's own HTTP copy (Pages allows 10
+    // minutes) could be filed here as this generation's file until the next update (#15473). A still or sfx keeps
+    // the plain fetch: its digest decides what is filed. A caller's stronger mode (the repair's "reload") stands.
+    const revalidate = !assetKey && isPlainAddress(url) && req.cache !== "reload" && req.cache !== "no-store";
     let res;
-    try { res = await fetch(req); } catch (_) { return Response.error(); }   // the network rejected
+    try { res = await (revalidate ? fetch(req, { cache: "no-cache" }) : fetch(req)); } catch (_) { return Response.error(); }   // the network rejected
     if (res && res.ok) {
       // A still or sfx is shown whatever its digest (a CDN edge can lag the deploy's
       // sw.js); remember() verifies it and files only the bytes the key names.

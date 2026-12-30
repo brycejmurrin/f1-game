@@ -42,6 +42,7 @@ green check, a queued or running run, a subscription confirmation, or a `land.ym
 |---|---|
 | red or cancelled run on a head (after HOW 2b) | `RED #<n> <sha8> <job>[,<job>…] <file:line> <cause> base=<red\|green\|?> flake=<y\|n>` (`base=` maps ci-red-triage's `already-red-on-base` → red, `new-on-this-push` → green, `unknown` → ?; `flake=y` only for a test named in `tests/data/flaky-quarantine.json` or green on another attempt of the same head) |
 | a failed or errored commit status on a watched head (the `gate` status REFUSED; `pending` is none), printed by `sentinel-reconcile`, once per head | `RED #<n> · gate · <description>` (the context is the status's own; #13550: ci-watch reads check-runs only, so a refused `gate` read green) |
+| the deploy tip's newest Pages run has a failed job (HOW 3b), once per run | `RED deploy <sha8> <first failed job> <job url>` (→ [routines.md](../../dispatcher/references/routines.md) §Both cycles start step 4) |
 | merged or closed | `SENTINEL #<n> merged\|closed — <PR URL>` (+ `merged_at`, any `after-merge:` task) |
 | a PR carrying `needs-orchestrator` (HOW 4b `FORWARD`), once per PR | `SENTINEL #<n> <sha8>: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)` |
 | a `needs-decision` label open over 30 min on any issue or PR (HOW 4b step 4), once per label | `RED #<n> needs-decision open <m>m — <ask comment url>` (retro R9 A3/B4, #13401: asks sat 54–720 min) |
@@ -63,6 +64,7 @@ The orchestrator acts on a `RED` line without re-reading the run: a `CONTINUE PR
 2. On each event, read the PR's state with `node tools/ci/sentinel-reconcile.mjs <n>` (one line: head, draft, labels, CI verdict, merged; land.yml runs only for a gate question) and send the §Report lines row. Send nothing for a green check, a queued or in-progress run, or a label change made by land.yml. A `subscription.created` event or a per-job `check_run` is no event: no read, no message, end the turn (#8584 E5). Call `ReadNotifications` only when a notice says some are pending, ONCE per wake, and act on its counts and the one line per event, never re-reading a body you need not act on (#13177 T3: one sentinel drain was 85k characters, 16 drains 153k); a digest mode is platform-side.
 2b. **Red:** wait for the run to conclude (a failed job while others run is not yet the verdict), then spawn agent `ci-red-triage` on that head with every failed job named; it reads each one and its `base:` line. Send ONE `RED` line for the run naming every failed job; never re-run, cancel, push, comment, label or fix.
 3. When a PR is merged or closed: unsubscribe_pr_activity, then send `SENTINEL #<n> merged|closed — <PR URL>`. A merge report includes GitHub's `merged_at` and any `after-merge:` task from the Hand-off. Report the same PR transition once even if later notifications repeat it. Several merges in one wake, or a reconcile: ONE read, `node tools/ci/sentinel-reconcile.mjs --merged-since 3h --watch-file scratch/sentinel/watch.txt` (R10 C9: pr-board's one closed-PR list, a ready `SENTINEL #<n> merged` line per watched PR, WITHOUT the `after-merge:` task: that list keeps no body, so add it from the PR's Hand-off), not a `pulls/<n>` GET each; an empty board file on `--board` exits 3 with `= board-empty`: re-save it. The orchestrator assigns or completes the recorded task from this receipt.
+3b. **Deploy:** on each safety-net wake and each merge wake read the newest Pages run's failed jobs once (the two GETs: skill `dispatcher` [commands.md](../../dispatcher/references/commands.md) §Every command, status answer) and send the §Report lines row for the first to fail.
 4. `WATCH #<n> [<sha8>]` (from a shipping worker or the orchestrator) / `UNWATCH #<n>`: subscribe or unsubscribe, then HOW 4c. A worker's `WATCH` gets no ack (the orchestrator would pay a turn to read it; several `WATCH` lines in one message: do them all in that one turn); an orchestrator's `WATCH` (it sends one only when pr-line read `watched=NONE` or a LIGHT line named the PR) gets ONE `SENTINEL-ON #n …` reply once published, since it archives on that. A failed subscribe gets `SENTINEL-BLOCKED`.
 4b. **Reconcile** — the one route is §Reconcile below; the tool keeps its 20-min floor, which a WATCH/UNWATCH message or the safety-net wake bypasses (`--force`). A `merged`/`closed` line is HOW 3; a `ci=failed` or `ci=cancelled` line is HOW 2b.
 4c. **Publish** after any turn that changed watch.txt (a subscribe, an unsubscribe, a reconcile, HOW 3), once per turn: `mkdir -p scratch/sentinel && node tools/ci/pr-line.mjs --sentinel-block scratch/sentinel/watch.txt --session "$CLAUDE_CODE_REMOTE_SESSION_ID" --account <the account in your title> > scratch/sentinel/block.md` (that env var is your own `cse_…` id; `--account` writes the block's `account:` line, so the other account's readers skip it; a missing watch file is exit 2 with no block, never `watch: none`: an empty list is the empty file HOW 1 made), then publish it as ONE comment per seat, edited in place (D-089, #13183 C4: 390 ```sentinel blocks were 82% of the Board in 48 h, a median 3.2 min apart): the FIRST publish of your seat posts it (`node tools/ci/gh-post.mjs --issue 1780 --body-file scratch/sentinel/block.md`) and saves the comment id the result prints to `scratch/sentinel/block-id`; every later publish PATCHes that comment (`gh api -X PATCH repos/brycejmurrin/f1-game/issues/comments/$(cat scratch/sentinel/block-id) -F body=@scratch/sentinel/block.md`). Readers take the newest-POSTED block (`pr-line.mjs` `newestSentinel`), so your seat's one comment stays the live list until a successor posts its own; never edit a predecessor's. It is your one GitHub write. Done-when: Board comments in 48 h ≤ 60.
@@ -145,18 +147,18 @@ What the orchestrator and shipping workers need to keep the watch list whole.
 
 ## Rotation
 
-**Spend and age cap (D-089, #13176 R2):** a seat rotates at whichever comes first: its `STOP AT`, **3 h** after its
-launch, or **$10** spent (sentinel-28 cost $32.53 against $1–2 for short seats; sentinel-11 compacted 8 min after
-boot). Each safety-net wake compares the clock with the brief's launch time; the orchestrator's FULL cycle reads the
-seat's `created_at` and cost (`get_session`, or `session-transcript.mjs --summary` on a saved page) and treats a seat
-past either as `SENTINEL rotate`. The handover stays churn-free: the successor subscribes the `brief.mjs handover`
-list once (HOW 0) and the predecessor unsubscribes nothing (HOW 6). Done-when: every sentinel under $10, handover
-calls ≤ 1.2× the PRs held.
+**Spend cap (D-089, amended by D-#15299):** a seat rotates at whichever comes first: its `STOP AT` or **$10** spent
+(sentinel-28 cost $32.53 against $1–2 for short seats). Age alone never rotates it: a quiet seat keeps watching (eleven
+3 h replacements cost about $60 and found no red, #15290). The orchestrator's FULL cycle reads the seat's cost
+(`get_session`, or `session-transcript.mjs --summary` on a saved page) and treats a seat past $10 as `SENTINEL rotate`.
+Send the shepherd no message about a new sentinel: `brief.mjs send sentinel` resolves the live one. The handover stays
+churn-free: the successor subscribes the `brief.mjs handover` list once (HOW 0) and the predecessor unsubscribes
+nothing (HOW 6). Done-when: every sentinel under $10, handover calls ≤ 1.2× the PRs held.
 
 Thresholds: [dispatcher rotation.md](../../dispatcher/references/rotation.md) §Threshold. The sentinel rotates at an
 absolute `STOP AT` one margin under autocompact (`SENTINEL_STOP_AT`, rotation.md §Threshold), never compacting in place (R10 C2, #13426: at the old 270k each late wake
 re-read ~2.5× the context of an early one); `brief.mjs` refuses a `start+<N>k` cap (#12757: start+120k fired 3 min
-into a launch). It rotates on a lineage need or that cap. Successor first (review
+into a launch). It rotates on a lineage need, that cap or $10. Successor first (review
 #8502 item 6: a 9.5 min gap). At its `STOP AT` the sentinel sends `SENTINEL rotate` (no PR list) and keeps every
 subscription. The orchestrator launches the successor with no PR list (its SCOPE is the board, #12309: sentinel 8's
 rotate named 25 of its 55 PRs), STATE naming only the poll-only exceptions and the REDs already reported,

@@ -547,6 +547,9 @@ function buildLookRows(optsEl) {
   }
 }
 
+// WORK ON CAR pauses the running race without changing its state.
+function pitLocked() { return G.state === "race"; }
+
 // TEAM & DRIVER — who the car belongs to.
 //
 // The garage owns this, so the title-screen GARAGE route can say whose car it
@@ -555,8 +558,6 @@ function buildLookRows(optsEl) {
 // click, as the select screen does — picking here IS picking your entry for
 // the next race.
 function buildTeamOptions(optsEl, team) {
-  // WORK ON CAR pauses the running race without changing its state.
-  const pitLocked = () => G.state === "race";
   const careerLocked = typeof Career !== "undefined" && Career.inCareer && Career.inCareer();
   const identityLocked = () => pitLocked() || careerLocked;
   const lockReason = pitLocked() ? "Race identity is fixed while working on the active car" : "Your team is fixed by your active career contract";
@@ -842,6 +843,15 @@ function buildSetup() {
   if (csActiveCat === "model")  { modelPane.build(optsEl);          renderStatBars($("cs-stats-inner"), team); return; }
   const curOpt = resolveOpt(activeCat);
   const curCost = curOpt ? (curOpt.cost || 0) : 0;
+  // A stop fits the tyre call, never this row, so mid-race the row is read-only (#15387).
+  const tyresLocked = activeCat.id === "tyres" && pitLocked();
+  if (tyresLocked) {
+    const note = document.createElement("p"); note.className = "adv-help";
+    note.dataset.csTyreCall = "";
+    note.textContent = G.timeTrial ? "Tyres are locked during a run. Tap END SESSION in your box to change them."   // wear is off: no tyre call
+      : "Tyres are locked during a stop: the crew fits your tyre call. Make it before you box, in PAUSE → PIT STRATEGY → NEXT TYRES.";
+    optsEl.appendChild(note);
+  }
   const showComparison = GarageExperience.partSummary(optsEl, team, parts, activeCat, curOpt,
     typeof SetupTune !== "undefined" ? SetupTune.mods(team.id) : null, unlimited ? Infinity : cap,
     () => framePreset(CAT_VIEW[activeCat.id] || "hero"));
@@ -870,6 +880,7 @@ function buildSetup() {
     row.setAttribute("aria-pressed", active ? "true" : "false");
     row.dataset.csOpt = opt.id;
     row.dataset.csCat = activeCat.id;
+    row.disabled = tyresLocked;
     row.addEventListener("focus", () => showComparison(opt));
     row.addEventListener("pointerenter", (ev) => {
       if (ev.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
@@ -965,6 +976,7 @@ function buildSetup() {
 
     row.onclick = () => {
       if (active) return;
+      if (row.disabled) return;
       // Every rebuild below destroys the focused row; without this a pad/keyboard
       // player's next arrow landed on the category TAB (first .active).
       const refocus = () => {

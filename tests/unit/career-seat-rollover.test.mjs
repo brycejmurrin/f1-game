@@ -117,6 +117,7 @@ test("constructor ties use the same tier policy in standings and winter history"
   Career.rollover();
   assert.equal(c.history[0].cPos, 1);
   assert.equal(c.history[0].cPts, 25);
+  assert.equal(c.tally.cTitles, 1, "the career record counts the constructors' title");
 });
 
 test("a driver poached in winter cannot be immediately signed back", () => {
@@ -137,6 +138,7 @@ test("a driver poached in winter cannot be immediately signed back", () => {
   const replacement = Career.freeAgents().find((a) => a.code !== pending.code);
   assert.equal(Career.hireDriver(replacement.code, 1), true);
   assert.equal(c.roster[0].code, replacement.code);
+  assert.equal(c.dev["custom:1"], undefined, "a new driver does not inherit development");
   assert.equal(Career.hirePending(), null);
 });
 
