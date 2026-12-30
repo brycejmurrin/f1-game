@@ -696,6 +696,7 @@ function speakHud(player, cars, timeTrial) {
   // THE STANDING RESTART is still the red flag to the driver: race control drops to green as the grid forms, and only the
   // small radio card said why (#15752). Not raceT > 0: a replayed race's countdown carries a clock too.
   const restart = G.state === "count" && !!G.feel?.restartPending;
+  hData(document.body, "redRestart", restart ? "1" : null);   // css/hud.css: chip and radio card clear the start-light plate
   const cn = restart ? { level: LEVEL.RED } : G.cautionInfo ? G.cautionInfo() : null;
   const caution = !!(cn && (cn.level > LEVEL.GREEN || cn.owed > 0));
   const txt = !caution ? "" : cn.level === LEVEL.YELLOW ? "YELLOW" + (cn.sector >= 0 ? " S" + (cn.sector + 1) : "")

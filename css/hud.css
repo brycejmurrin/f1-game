@@ -1465,7 +1465,7 @@ body:not([data-hud-arrange]) :is(#lights, #announce) { pointer-events: none; }
   border-radius: var(--r-md);
   z-index: 15;
 }
-.light { width: var(--lamp-d); height: var(--lamp-d); border-radius: 50%; background: #2a2a32; }
+.light { width: max(26px, 2.1vw); height: max(26px, 2.1vw); border-radius: 50%; background: #2a2a32; }
 .light.on { background: var(--light-on); box-shadow: 0 0 18px rgba(255, 26, 26, 0.9); }
 /* A JUMP IN's ROLLING HAND-OVER counts on the same plate, where the eye already
    looks for the start: 4, 3, 2, 1, GO (js/race/real-race.js via G.handoverCount).
@@ -1473,7 +1473,7 @@ body:not([data-hud-arrange]) :is(#lights, #announce) { pointer-events: none; }
    the plate's ::after carries the number. */
 /* A standing restart shows the RED FLAG chip with the lamps: chip and radio card step under the plate, through the strip edge both clear (#15752). */
 body { --gaps-b0: var(--hud-gaps-b, 0px); --lamp-d: max(26px, 2.1vw); }
-body:has(> #lights:not([hidden])):has(> :where(#hud) > #hud-flag:not([hidden]):not([data-hl])) :is(#hud-flag, #announce) {
+body[data-red-restart] :is(#hud-flag:not([data-hl]), #announce) {
   --hud-gaps-b: max(var(--gaps-b0), calc((18svh + var(--sat)) / var(--hud-z) + var(--lamp-d) + var(--gap) * 7 / 3));
 }
 #lights.count .light { display: none; }

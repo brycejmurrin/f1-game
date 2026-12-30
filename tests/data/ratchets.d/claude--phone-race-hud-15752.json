@@ -8,11 +8,11 @@
       "lines": 20
     },
     "js/ui/hud.js": {
-      "codeLines": 3,
-      "lines": 6
+      "codeLines": 4,
+      "lines": 7
     }
   },
   "tree": {
-    "eagerCodeBytes": 1724
+    "eagerCodeBytes": 1776
   }
 }
