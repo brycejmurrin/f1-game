@@ -245,12 +245,7 @@ test("the dated-record exemption and DOC_PATH_RE still see what they claim to", 
 const SOURCE_EXEMPT = new Map([
   // Retired with the dispatch Action (#6536, 2026-11-25). provenance.mjs is a PROTECTED config path (merge-gate
   // PROTECTED_CONFIG_PATH: Bryce's own config-ok), so its header comment is updated in the protected follow-up.
-  ["tools/ci/dispatch.mjs", /ci\/lib\/provenance\.mjs|docs-integrity/],
   ["tools/ci/dispatch.json", /ci\/lib\/provenance\.mjs|docs-integrity/],
-  // A forward reference: tools/gen/bake-elevation.mjs GENERATES this file, and the
-  // manifest records where it would slot in. It is legitimately absent until
-  // someone bakes a profile.
-  ["js/track/circuit-elevations.js", /bake-elevation|manifest\.cjs|track\/tracks\.js|docs-integrity/],
   // A RETIRED generator output (tools/lib/generated-paths.mjs RETIRED_PATHS, 2026-11-10): deleted from git on
   // purpose. The conflict cure and its tests must name the old path to take its deletion on an old branch.
   ["docs/TESTING-COVERAGE.md", /generated-paths\.mjs|ci\/deploy\.mjs|gen-coverage-table\.mjs|deploy-tool\.test\.mjs|agent-indexes\.test\.mjs|docs-integrity/],
@@ -264,9 +259,6 @@ const SOURCE_EXEMPT = new Map([
   // ratchet rows): strings they must classify, never files they must find.
   ["js/a.js", /merge-gate\.test\.mjs|ratchets\.test\.mjs|docs-integrity/],   // also measureKey's temp repo (#13688)
   ["js/b.js", /merge-gate\.test\.mjs|docs-integrity/],
-  ["css/a.css", /merge-gate\.test\.mjs|docs-integrity/],
-  ["tools/x.mjs", /merge-gate\.test\.mjs|docs-integrity/],
-  ["tools/y.mjs", /merge-gate\.test\.mjs|docs-integrity/],
   ["docs/a.md", /merge-gate\.test\.mjs|docs-integrity/],
   ["js/zzfix/", /move-tree\.test\.mjs|docs-integrity/],
   ["tests/unit/zzfix.test.mjs", /move-tree\.test\.mjs|docs-integrity/],
@@ -295,12 +287,17 @@ const SOURCE_EXEMPT = new Map([
   // was deleted after the ON paths baked in. Naming the old path is the
   // assertion; if someone recreates the file, this exemption should go too.
   ["js/game/perf-try.js", /perf-try\.test\.mjs|docs-integrity/],
-  ["docs/LIVE.md", /docs-integrity/],
   // Files measureKey's test (#13688) writes into its own temp git repo, never this tree's.
   ["js/built.js", /ratchets\.test\.mjs|docs-integrity/],
   ["tools/check/m.mjs", /ratchets\.test\.mjs|docs-integrity/],
   ["tests/data/ratchets.d/x.json", /ratchets\.test\.mjs|docs-integrity/],
 ]);
+
+// The row that covers a missing path: the exact path first, then any key ending in "/" as a DIRECTORY prefix.
+// The prefix form exists for a whole tree that is not on disk (move-tree's fictional js/zzfix/), where listing
+// every filename would break on the next case added and teach nobody anything.
+const exemptKey = (p) => SOURCE_EXEMPT.has(p) ? p
+  : [...SOURCE_EXEMPT.keys()].find((k) => k.endsWith("/") && p.startsWith(k));
 
 test("a `file.js:NNN` citation in a comment points inside that file", () => {
   // Line numbers in comments are the one cross-reference nothing maintains. The
@@ -375,19 +372,28 @@ test("source comments reference only files that exist", () => {
   const broken = [];
   for (const file of files) {
     for (const p of brokenPathsIn(file)) {
-      // Exact path first; then any key ending in "/" as a DIRECTORY prefix.
-      // The prefix form exists for a whole tree that does not exist yet — the
-      // tests/ split's destinations, named by the tool that plans the move and
-      // by its guard — where listing every future filename would break on the
-      // next case added and teach nobody anything.
-      const exempt = SOURCE_EXEMPT.get(p)
-        || [...SOURCE_EXEMPT].find(([k]) => k.endsWith("/") && p.startsWith(k))?.[1];
-      if (exempt && exempt.test(file)) continue;
+      const key = exemptKey(p);
+      if (key && SOURCE_EXEMPT.get(key).test(file)) continue;
       broken.push(`${file} -> ${p}`);
     }
   }
   assert.deepEqual(broken, [],
     "a source comment points at a path that no longer exists — update it, or add a justified SOURCE_EXEMPT entry");
+});
+
+test("SOURCE_EXEMPT has no stale entries", () => {
+  // A row earns its place only while a file its pattern allows still names the missing path. This file is left
+  // out of the scan: it names every key itself, in the map, so counting it would keep every row alive.
+  const used = new Set();
+  for (const file of codeFiles(["js", "tools", "tests"])) {
+    if (file === "tests/unit/docs-integrity.test.mjs") continue;
+    for (const p of brokenPathsIn(file)) {
+      const key = exemptKey(p);
+      if (key && SOURCE_EXEMPT.get(key).test(file)) used.add(key);
+    }
+  }
+  assert.deepEqual([...SOURCE_EXEMPT.keys()].filter((k) => !used.has(k)), [],
+    "these rows excuse nothing (the path exists now, or no allowed file names it) — drop them from SOURCE_EXEMPT");
 });
 
 test("tests/manual/README.md indexes every suite in that directory, and only real ones", () => {

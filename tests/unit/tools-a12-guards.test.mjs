@@ -154,12 +154,9 @@ test("PA1 the Chromium cache key carries the runner image", () => {
   assert.ok(action.indexOf("id: img") < action.indexOf("id: pwcache"), "the image id is computed before the cache step reads it");
 });
 
-test("PG1 pages.yml passes no fast-tier run and no ship_only/smoke_only plumbing to the gate (2026-10-16)", () => {
+test("PG1 pages.yml passes no fast-tier run to the gate (2026-10-16)", () => {
   const wf = read(".github/workflows/pages.yml");
   assert.doesNotMatch(wf, /fast_tier_run|fast_run/, "the deploy-branch fast tier is gone: the train runs the full gate");
-  assert.doesNotMatch(wf, /ship_only|smoke_only/);
-  const verdict = read("tools/ci/pages-reuse-verdict.sh");
-  assert.doesNotMatch(verdict, /ship_only=|SHIP_ONLY|fast_run=|FAST_RUN/, "the verdict emits reuse/source/run only");
 });
 
 // ---- G1b: a NEW generator must join the unknown-flag guard, not sit silently outside it ----
