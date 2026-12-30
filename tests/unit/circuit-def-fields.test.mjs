@@ -886,3 +886,10 @@ test("Jacarepagua's bank rows stay on the lefts at 705 m and 1700 m", () => {
   const def = buildContext().LIST.find((circuit) => circuit.id === "jacarepagua");
   assert.deepEqual(Array.from(def.bankZones, (z) => def.turns[z.turn - 1]), [0.1435, 0.3460]);
 });
+
+// The engine turns 22% of "broad" crowns gold/rust unless the def says 0 (#15369).
+test("the built Silverstone def keeps its roadside oaks green", () => {
+  const def = buildContext().LIST.find((t) => t.id === "silverstone");
+  assert.equal(def.furniture.tree, "broad", "autumn only recolours broad crowns");
+  assert.equal(def.furniture.autumn, 0);
+});
