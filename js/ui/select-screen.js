@@ -649,13 +649,15 @@ function applyTrackSearch(value, pick) {
   const query = normalTrackQuery();
   const rows = Array.from(els.selTracks.querySelectorAll(".track-row"));
   for (const r of rows) r.hidden = !r.dataset.search.includes(query);
-  const first = rows.find((r) => !r.hidden);
+  const visible = rows.filter((r) => !r.hidden);
+  const first = visible[0], count = $("sel-track-count");
+  if (count) count.textContent = visible.length + (visible.length === 1 ? " CIRCUIT" : " CIRCUITS") + " · MORE →";
   const empty = document.getElementById("sel-track-empty");
   if (empty) empty.hidden = !!first;
   const preview = $("sel-track-preview");
   if (preview) preview.hidden = !first;
   els.selGo.disabled = !first;
-  if (pick && first && !rows.some((r) => !r.hidden && r.classList.contains("active"))) first.click();
+  if (pick && first && !visible.some((r) => r.classList.contains("active"))) first.click();
   ScrollFadeRefresh();
 }
 
@@ -887,8 +889,6 @@ function buildSelect(opts) {
     : "RACE SETUP";
   els.selGo.dataset.seasonComplete = seasonComplete ? "1" : "";
   paintPickerCar(seasonComplete || room);
-  const count = $("sel-track-count");
-  if (count) count.textContent = G.seasonMode ? (Dom.isDesktop() ? "SCROLL ROUNDS →" : "SWIPE ROUNDS →") : Tracks.LIST.length + " CIRCUITS · MORE →";
   els.selTitle.textContent = room ? "THE RACE"
     : seasonComplete ? "SEASON COMPLETE"
     : G.seasonMode ? "SEASON — ROUND " + ((G.season && G.season.round || 0) + 1)
@@ -899,6 +899,8 @@ function buildSelect(opts) {
   els.selTracks.textContent = "";
   els.selTracks.dataset.mode = G.seasonMode ? "season" : "pick";
   if (G.seasonMode) {
+    const count = $("sel-track-count");
+    if (count) count.textContent = Dom.isDesktop() ? "SCROLL ROUNDS →" : "SWIPE ROUNDS →";
     els.selGo.disabled = false;
     if ($("sel-track-preview")) $("sel-track-preview").hidden = false;
     // The read-only calendar determines the next circuit.
@@ -991,6 +993,7 @@ function buildSelect(opts) {
         const armedDaily = G.daily && G.daily.current();
         if (armedDaily && armedDaily.trackId !== t.id) {
           G.daily.stop();
+          if (armedDaily.weekly || armedDaily.evening) els.selTitle.textContent = "TIME TRIAL";
           paintPickerCar();
           dailyPicker()?.clearSelection(mountedToolbar(), G.daily);
         }

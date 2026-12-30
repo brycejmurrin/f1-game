@@ -1675,7 +1675,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
        * the extents travel as uniforms and the storage never moves.
        *
        *   lampGridLampTex  4 x LG_LAMPS  RGBA32F — (pos,rad) (col,-) (dir,-) (geo)
-       *   lampGridIdxTex   256 x 256     R32F    — LampChunks.concat, unwrapped
+       *   lampGridIdxTex   256 x 320     RGBA32F — rows 0-255: (pos,rad) per concat slot; rows 256-319: the ids, 4 a texel (1.25 MB)
        *   lampGridGridTex  LG_G x LG_G   RG32F   — (offset, count) per cell
        *
        * Ceilings, and what happens past them: more track lamps than LG_LAMPS,
@@ -1700,7 +1700,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         };
         lampGrid = {
           lampTex: mk(f32(4 * LG_LAMPS * 4), 4, LG_LAMPS, THREE.RGBAFormat),
-          idxTex:  mk(f32(LG_IDX * LG_IDX), LG_IDX, LG_IDX, THREE.RedFormat),
+          idxTex:  mk(f32(LG_IDX * LG_IDX * 5), LG_IDX, LG_IDX * 5 / 4, THREE.RGBAFormat),
           gridTex: mk(f32(LG_G * LG_G * 2), LG_G, LG_G, THREE.RGFormat),
           LAMPS: LG_LAMPS, IDXW: LG_IDX, G: LG_G,
         };
@@ -1965,17 +1965,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Props submit the same options to instanced batches and then to chunked geometry each frame.
       // Keep a weak memo per draw mode so those two submissions can both hit.
       const _matKeyMemo = Array.from({ length: 6 }, () => new WeakMap());
-      // #14260 T1: floats key at 1/128. A 25 s weather fade moves GradeTint.carPaint every frame: raw keys minted a
-      // material a frame (evicting past MAT_CACHE_CAP). A step's first draw mints it (<= 1/256 off). Memo compares these.
+      // #14260 T1: floats key at 1/128, so a slow fade cannot mint a material a frame (<= 1/256 off). Memo compares these.
       // Local, not shared: tests lift buildMatKey alone (field-lod, tlx-hunt3).
       function buildMatKey(o, chunked, instanced) {
         const _qk = (v, d) => Math.round((v !== undefined ? v : d) * 128) / 128;
-        // emissive and alpha are NOT in the key: they are per-draw uniforms
-        // (tsl-lit.js perObject, written by acquireMesh). Only alpha < 1 is,
-        // because it picks the blend state and the render list.
+        // NOT in the key: emissive, alpha, roughness, metalness, specular, clearcoat (#15649: a weather fade moves them
+        // every frame). They are per-draw uniforms (tsl-lit.js perDrawUniforms, written by acquireMesh). Only alpha < 1
+        // is, because it picks the blend state and the render list.
         return (o.alpha !== undefined && o.alpha < 1 ? "t," : "o,") +
-          _qk(o.roughness, 0.7) + "," + _qk(o.metalness, 0) + "," + _qk(o.specular, 0.5) + "," + _qk(o.detail, 0) + "," +
-          _qk(o.clearcoat, 0) + "," + _qk(o.carPaint, 0) + "," + _qk(o.sparkle, 1) +
+          _qk(o.detail, 0) + "," + _qk(o.carPaint, 0) + "," + _qk(o.sparkle, 1) +
           (o.carFinish ? "|cf" : "") +
           (o.doubleSided ? "|ds" : "") +
           (o.noAlphaWrite ? "|na" : "") +
@@ -1994,16 +1992,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // degrades to rebuilding every frame — the behaviour before this memo,
         // never a stale key.
         const tr = o.alpha !== undefined && o.alpha < 1, _qk = (v, d) => Math.round((v !== undefined ? v : d) * 128) / 128;
-        const ro = _qk(o.roughness, 0.7), me = _qk(o.metalness, 0), sp = _qk(o.specular, 0.5), de = _qk(o.detail, 0);
-        const cc = _qk(o.clearcoat, 0), cp = _qk(o.carPaint, 0), sk = _qk(o.sparkle, 1);
-        if (c !== undefined && c.tr === tr && c.ro === ro
-          && c.me === me && c.sp === sp && c.de === de
-          && c.cc === cc && c.cp === cp && c.sk === sk
+        const de = _qk(o.detail, 0), cp = _qk(o.carPaint, 0), sk = _qk(o.sparkle, 1);
+        if (c !== undefined && c.tr === tr && c.de === de && c.cp === cp && c.sk === sk
           && c.cf === !!o.carFinish && c.ds === !!o.doubleSided && c.na === !!o.noAlphaWrite && c.nd === !!o.noDepthTest
           && c.hb === !!db && c.b0 === db0 && c.b1 === db1) return c.key;
         if (c === undefined) { c = {}; memo.set(o, c); }
-        c.tr = tr; c.ro = ro; c.me = me; c.sp = sp; c.de = de; c.cc = cc; c.cp = cp;
-        c.sk = sk; c.cf = !!o.carFinish; c.ds = !!o.doubleSided; c.na = !!o.noAlphaWrite;
+        c.tr = tr; c.de = de; c.cp = cp; c.sk = sk; c.cf = !!o.carFinish; c.ds = !!o.doubleSided; c.na = !!o.noAlphaWrite;
         c.nd = !!o.noDepthTest; c.hb = !!db; c.b0 = db0; c.b1 = db1;
         c.key = buildMatKey(o, chunked, instanced);
         return c.key;
@@ -2076,12 +2070,16 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let chunkCount = 0;
       // UNGUARDED ON PURPOSE: callers index the record this wrote. A position-only shadow caster (geo.__tlxCasterOnly)
       // is refused by every ENTRY that takes a mesh instead; a new lit entry point must refuse it too (casterRefused).
-      function pushRec(geo, m, mat, em, al, lg, chunked, instanced) {
+      // `o` = a lit draw's options: roughness/metalness/specular/clearcoat are COPIED (callers mutate one scratch), with
+      // makeMaterial's defaults, because the cached material holds whichever draw minted it. No options: undefined.
+      function pushRec(geo, m, mat, em, al, lg, chunked, instanced, o) {
         let r = _recPool[drawList.n];
-        if (!r) r = _recPool[drawList.n] = { geo: null, m: null, mat: null, em: undefined, al: undefined, lg: 0, chunked: null, instanced: null, split: null };
+        if (!r) r = _recPool[drawList.n] = { geo: null, m: null, mat: null, em: undefined, al: undefined, ro: undefined, me: undefined, sp: undefined, cc: undefined, lg: 0, chunked: null, instanced: null, split: null };
         if (chunked) chunkSlots[chunkCount++] = drawList.n;
         drawList.n++;
         r.geo = geo; r.m = m; r.mat = mat; r.em = em; r.al = al; r.lg = lg; r.chunked = chunked; r.instanced = instanced;
+        r.ro = o ? o.roughness ?? 0.7 : undefined; r.me = o ? o.metalness ?? 0 : undefined;
+        r.sp = o ? o.specular ?? 0.5 : undefined; r.cc = o ? o.clearcoat ?? 0 : undefined;
         // THE ROAD SPLIT (tlx-chunked.js splitRanges): its AABBs are world-space, so only an identity draw
         // (poolModelMat hands identity on as null) culls by them.
         r.split = _roadSplitOn && geo && geo.__tlxSplit && !m ? geo.__tlxSplit : null;
@@ -2593,7 +2591,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (n <= 0) return;
         // 2: the attribute-instanced variant (A2). CROWD LIFE reads the instance axes from its iM0..3.
         const mat = materialFor(opts, false, 2, false, batch.crowd === true);
-        if (mat) pushRec(null, null, mat, drawEm(opts), drawAl(opts), 0, null, batch);
+        if (mat) pushRec(null, null, mat, drawEm(opts), drawAl(opts), 0, null, batch, opts);
       }
 
       // THREE.InstancedMesh owns a dispose() method, but the attribute-backed
@@ -2721,6 +2719,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           const v = _mirOf(b).imesh;
           v.material = im.material; v.count = im.count;
           v.userData.tlxEmissive = im.userData.tlxEmissive; v.userData.tlxAlpha = im.userData.tlxAlpha;
+          v.userData.tlxRoughness = im.userData.tlxRoughness; v.userData.tlxMetalness = im.userData.tlxMetalness;
+          v.userData.tlxSpecular = im.userData.tlxSpecular; v.userData.tlxClearcoat = im.userData.tlxClearcoat;
           v.visible = true; im.visible = false;
           _mirSwapped.push(im, v);
         }
@@ -2742,6 +2742,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         b.imesh.material = rec.mat || unlitMat;
         b.imesh.userData.tlxEmissive = rec.em;
         b.imesh.userData.tlxAlpha = rec.al;
+        b.imesh.userData.tlxRoughness = rec.ro; b.imesh.userData.tlxMetalness = rec.me;
+        b.imesh.userData.tlxSpecular = rec.sp; b.imesh.userData.tlxClearcoat = rec.cc;
         b.imesh.renderOrder = order;
         b.imesh.visible = true;
         b.imesh.__tlxShown = _instStamp;
@@ -3056,7 +3058,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (neg) m.matrixWorld.copy(_coReflect);
         m.visible = false;
         _instAdd(m); _instRegistry.push(m);   // _showInstanced / _hideUndrawnInstanced, like every run
-        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1, key: "", pb, neg, hist: pb && new Float32Array(CO_CAP * 16), hn: 0, hf: -1 });
+        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1, key: "", ro: undefined, me: undefined, sp: undefined, cc: undefined, pb, neg, hist: pb && new Float32Array(CO_CAP * 16), hn: 0, hf: -1 });
       }
       // #14446, main pass: slot i's previous matrix is its last present's. Count changed, a present sat out, or a slot moved > 4 m
       // or > 0.5 m along its axle (another car's part): every slot is a point far off to the right, which all readers reject.
@@ -3082,10 +3084,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // #7420 row 9: a live run already holds its material; the same key resolves to it (an entry used this
           // frame is never evicted, lruVictim), so only a different key pays materialFor's cache lookup.
           const mat = key === b.key ? r.mat : materialFor(opts, false, 2, false, false, key);
-          if (r.mat !== mat || r.em !== em || b.visible >= CO_CAP) { _coStat.fall++; return false; }
+          // One run is one draw: its per-draw uniforms (emissive, the four paint terms) must match too.
+          if (r.mat !== mat || r.em !== em || b.ro !== opts.roughness || b.me !== opts.metalness || b.sp !== opts.specular
+            || b.cc !== opts.clearcoat || b.visible >= CO_CAP) { _coStat.fall++; return false; }
         } else {
           b.visible = 0; b.rec = drawList.n; b.key = key;
-          pushRec(null, null, materialFor(opts, false, 2, false, false, key), em, 1, 0, null, b); _coStat.recs++;
+          b.ro = opts.roughness; b.me = opts.metalness; b.sp = opts.specular; b.cc = opts.clearcoat;
+          pushRec(null, null, materialFor(opts, false, 2, false, false, key), em, 1, 0, null, b, opts); _coStat.recs++;
         }
         const a = b.ib.array, o = b.visible * CO_STRIDE;
         for (let k = 0; k < 16; k++) a[o + k] = w[k];
@@ -4417,11 +4422,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // cache key stable instead of minting a new one.
         m.geometry = geo;
         m.material = mat;
-        // Per-draw emissive/alpha (tsl-lit.js perObject). Written every
+        // Per-draw emissive/alpha/paint terms (tsl-lit.js perDrawUniforms). Written every
         // acquire: (geo, mat, k) is reused by whichever draw lands on k.
         const ud = m.userData;
         ud.tlxEmissive = rec && rec.em !== undefined ? rec.em : undefined;
         ud.tlxAlpha = rec && rec.al !== undefined ? rec.al : undefined;
+        ud.tlxRoughness = rec ? rec.ro : undefined; ud.tlxMetalness = rec ? rec.me : undefined;
+        ud.tlxSpecular = rec ? rec.sp : undefined; ud.tlxClearcoat = rec ? rec.cc : undefined;
         ud.tlxLgRoad = rec && rec.lg ? 1 : 0;   // PER-CHUNK ROAD: the road draw only
         ud.tlxCarMesh = geo.userData.tlxCar === false ? 0 : 1;   // carSurf begin() gate (#14261); unscanned = 1
         geo.__tlxDrawnBatch = _poolBatch;   // uploaded by the render that closes THIS batch
@@ -5906,7 +5913,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (opts && opts.coalesce && mesh && mesh.geo && _coAppend(mesh.geo, model, opts)) return;   // R1
           if (_capture) { _captureRec(mesh, model, opts); return; }   // warmDraws: compile, never paint
           if (mesh && mesh.geo && !casterRefused(mesh.geo)) pushRec(mesh.geo, poolModelMat(model), materialFor(opts, false, undefined, fxFor(mesh.geo, opts)), drawEm(opts), drawAl(opts),
-            opts && opts.surfaceId === 16 ? 1 : 0, null, null);
+            opts && opts.surfaceId === 16 ? 1 : 0, null, null, opts);
         },
         // asFused (LOW's terrain, #14443): culled in chunks but drawn as draw() would, with the plain lit material (no
         // per-chunk lamps), no draw-distance cap, and outside the lamp-grid bake (its cells would move the props' and road's lamps).
@@ -5915,10 +5922,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (mesh.chunks && chunkedSys) {
             const fused = !!asFused && mesh.chunks.length > 0;
             _chunkAsFused(mesh, fused);
-            pushRec(null, poolModelMat(model), materialFor(opts, !fused), drawEm(opts), drawAl(opts), 0, mesh, null);
+            pushRec(null, poolModelMat(model), materialFor(opts, !fused), drawEm(opts), drawAl(opts), 0, mesh, null, opts);
             if (fused) chunkCount--;
           } else if (mesh.geo && !casterRefused(mesh.geo)) {
-            pushRec(mesh.geo, poolModelMat(model), materialFor(opts, true), drawEm(opts), drawAl(opts), 0, null, null);
+            pushRec(mesh.geo, poolModelMat(model), materialFor(opts, true), drawEm(opts), drawAl(opts), 0, null, null, opts);
           }
         },
         // M6 FX paths — each appends a draw-list record; blend/offset/mask

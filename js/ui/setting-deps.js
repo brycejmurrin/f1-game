@@ -198,7 +198,8 @@ const SettingDeps = (function () {
     { key: "why-sp-device", ids: ["sp-refresh2", "sp-device2"],
       why: s => spState(s) === "connected" ? "Only in REMOTE mode" : CONNECT, link: "sp-status2" },
     // RACE SETTINGS (race-settings.js locks these for a DAILY race / SEASON quali)
-    { key: "why-daily", ids: ["rs-laps", "rs-weather", "rs-time"], why: "Set by DAILY CHALLENGE" },
+    { key: "why-daily", ids: ["rs-laps", "rs-weather", "rs-time"],
+      why: (s) => "Set by " + (s.data("dlg-racesettings", "eventName") || "DAILY CHALLENGE") },
     { key: "why-season-quali", ids: ["rs-quali"], why: "Set by SEASON SETUP" },
     // PHOTO STUDIO, APPEARANCE
     { key: "why-photo", ids: ["ps-save", "ps-export", "ps-background"], why: "CAPTURE a photo first", link: "ps-message" },

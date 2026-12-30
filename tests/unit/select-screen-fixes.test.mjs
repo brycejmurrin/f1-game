@@ -575,16 +575,17 @@ test("#14000: a staged Weekly Cup or Evening Run names itself on the chip and th
   }
 });
 
-test("#14000: picking another circuit clears a Weekly Cup chip back to the Daily's own words", () => {
+for (const variant of ["weekly", "evening"]) test(`#15662: leaving ${variant} resets the title and chip`, () => {
   const h = boot({}, { timeTrial: true });
   h.G.daily = dailyStub(h.G);
-  h.G.daily.select(undefined, "standard", "weekly");
+  h.G.daily.select(undefined, "standard", variant);
   h.menus.buildSelect();
   h.tiles().find((row) => row.getAttribute("aria-label") !== "Spa").onclick({ stopPropagation() {} });
   const chip = h.dom.byId("sel-daily");
   assert.equal(chip.getAttribute("aria-pressed"), "false");
   assert.deepEqual([chip.textContent, chip.querySelector("span").textContent.split(" · ")[1]], ["TODAY'S CHALLENGE", "SPA"]);
-  for (const text of [chip.getAttribute("aria-label"), chip.title]) assert.ok(!/LAPS|Weekly|week's/.test(text), text);
+  for (const text of [chip.getAttribute("aria-label"), chip.title]) assert.ok(!/LAPS|Weekly|week's|Evening|Tonight/.test(text), text);
+  assert.equal(h.G.els.selTitle.textContent, "TIME TRIAL");
 });
 
 test("#14000: with a staged daily the ALL chip is not active; exactly one chip carries .active", () => {
@@ -687,6 +688,11 @@ test("CLASSICS filter refreshes the hero preview when the active circuit is hidd
     .onclick({ stopPropagation() {} });
   assert.equal(h.G.trackIdx, 2);
   assert.equal(h.G.els.selPreviewName.textContent, "Imola", "preview follows the snapped classic");
+  const count = h.dom.byId("sel-track-count"), search = h.dom.byId("sel-track-search");
+  assert.equal(count.textContent, "1 CIRCUIT · MORE →");
+  search.value = "spa";
+  search.oninput();
+  assert.equal(count.textContent, "0 CIRCUITS · MORE →");
 });
 
 for (const [filter, index, visible] of [["season", 0, ["0", "1"]], ["classic", 2, ["2"]], ["fav", 1, ["1"]]]) {

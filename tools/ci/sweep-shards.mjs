@@ -20,6 +20,7 @@ const SWEEP_TIMINGS_SEC = Object.freeze({
   "tests/unit/build-steps.test.mjs": 25.081,
   "tests/unit/build-worker.test.mjs": 27.821,
   "tests/unit/car-front-wing-width.test.mjs": 21.204,
+  "tests/unit/chunked-surface-ids.test.mjs": 156.036,
   "tests/unit/coplanar-faces.test.mjs": 162.380,
   "tests/unit/corner-frames-roster.test.mjs": 46.982,
   "tests/unit/debris-hazard-hint.test.mjs": 13.798,

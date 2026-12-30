@@ -20,7 +20,7 @@ for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js
 
 const LAMPS = 4, IDXW = 4, G = 4;
 const dt = (n) => ({ image: { data: new Float32Array(n) }, needsUpdate: false });
-const mkGrid = () => ({ lampTex: dt(LAMPS * 16), idxTex: dt(IDXW * IDXW), gridTex: dt(G * G * 2), LAMPS, IDXW, G });
+const mkGrid = () => ({ lampTex: dt(LAMPS * 16), idxTex: dt(IDXW * IDXW * 5), gridTex: dt(G * G * 2), LAMPS, IDXW, G });
 const mkLit = (lampGrid) => globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL),
   shadow: null, ssrTag: false, envCube: null, matMaps: null, lampGrid, sharedUniforms: true, maxLights: 16 });
 
@@ -53,7 +53,9 @@ test("#9282 pin: setLampGrid packs lamps, indices and the row-strided grid, and 
   assert.equal(lit.uniforms.lgOn.value, 0);
   assert.equal(lit.setLampGrid(INFO), true);
   assert.deepEqual(f32(grid.lampTex.image.data), expectedLampTex(LIGHTS, () => 0), "LampBake absent: LIVE-ONLY 0");
-  assert.deepEqual(f32(grid.idxTex.image.data), f32([0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+  // idxTex (#15678): IDXW*IDXW slot records (the lamp's pos + radius per concat entry), then the ids themselves.
+  const slots = [0, 0, 1, 1].flatMap((id) => [LIGHTS[id * 15], LIGHTS[id * 15 + 1], LIGHTS[id * 15 + 2], LIGHTS[id * 15 + 6]]);
+  assert.deepEqual(f32(grid.idxTex.image.data), f32([...slots, ...new Array(IDXW * IDXW * 4 - 16).fill(0), 0, 0, 1, 1, ...new Array(IDXW * IDXW - 4).fill(0)]));
   const gt = new Array(G * G * 2).fill(0);
   for (let r = 0; r < GRID.gh; r++) for (let k = 0; k < GRID.gw * 2; k++) gt[r * G * 2 + k] = GRID.data[r * GRID.gw * 2 + k];
   assert.deepEqual(f32(grid.gridTex.image.data), f32(gt), "row stride G, never a linear copy");
@@ -101,4 +103,64 @@ test("#9282 pin: setLampGridColors rewrites only texel 1 rgb, and only while the
   for (let i = 0; i < 2; i++) for (let c = 0; c < 3; c++) want[i * 16 + 4 + c] = Math.fround(tinted[i * 15 + 3 + c]);
   assert.deepEqual(f32(grid.lampTex.image.data), want);
   assert.equal(lit.setLampGridColors(null), false);
+});
+
+// ── #15678 m1: one SLOT RECORD per concat entry, so the shader's range test is one texture read. ──
+// Each record must be the matching lampTex texel 0 (pos, radius) BIT FOR BIT: the shader used to reach that texel
+// through the id, and the picture may not move.
+const bits = (a, at) => Array.from(new Uint32Array(a.buffer, a.byteOffset + at * 4, 4));
+function assertSlots(grid, cat, idxW, what) {
+  const it = grid.idxTex.image.data, lt = grid.lampTex.image.data;
+  for (let k = 0; k < cat.length; k++) {
+    assert.deepEqual(bits(it, k * 4), bits(lt, cat[k] * 16), `${what}: slot ${k} is lamp ${cat[k]}'s (pos, radius)`);
+    assert.equal(it[idxW * idxW * 4 + k], cat[k], `${what}: id ${k} sits after the slot rows, four to a texel`);
+  }
+}
+const lampsOf = (n, seed) => { const L = new Float32Array(15 * n); for (let i = 0; i < L.length; i++) L[i] = Math.fround(Math.sin(i * 12.9898 + seed) * 4373.17 + 0.1); return L; };
+
+test("#15678: slot records equal lampTex texel 0 bit for bit — shared cells, awkward floats, then a shrinking list", () => {
+  const big = { lampTex: dt(8 * 16), idxTex: dt(8 * 8 * 5), gridTex: dt(G * G * 2), LAMPS: 8, IDXW: 8, G };
+  const lit = mkLit(big);
+  const L = lampsOf(6, 1); L[0] = -0; L[1] = 1e-42; L[15 + 6] = 3.4028234663852886e38;   // -0, a denormal, FLT_MAX
+  // A shared cell repeats its neighbours' lamps (LampChunks.buildGrid merges lists), so ids recur across slots.
+  const cat = new Float32Array([0, 1, 2, 2, 1, 0, 5, 5, 5, 3, 4, 0, 1]);
+  const info = { lights: L, table: { concat: new Float32Array([0]) }, grid: { ...GRID, concat: cat }, cell: 64 };
+  assert.equal(lit.setLampGrid(info), true);
+  assertSlots(big, cat, 8, "first bake");
+  assert.ok(Object.is(big.idxTex.image.data[0], -0), "-0 survives as -0");
+  // SHRINK: fewer lamps, a shorter concat, different positions. Every slot the new grid can reach is rewritten.
+  const L2 = lampsOf(2, 7), cat2 = new Float32Array([1, 0, 1]);
+  assert.equal(lit.setLampGrid({ ...info, lights: L2, grid: { ...GRID, concat: cat2 } }), true);
+  assertSlots(big, cat2, 8, "after the shrink");
+  // The table's own concat is the source when the grid carries none.
+  const cat3 = new Float32Array([1, 1, 0, 0]);
+  assert.equal(lit.setLampGrid({ ...info, lights: L2, table: { concat: cat3 }, grid: { ...GRID, concat: undefined } }), true);
+  assertSlots(big, cat3, 8, "table concat");
+});
+
+test("#15678: the largest list allowed fills every slot row and every id row; one more entry falls back to the global lamps", () => {
+  // tlx.js's real sizes: 1024 lamps, a 256-wide index texture of 256 slot rows + 64 id rows.
+  const N = 1024, W = 256;
+  const real = { lampTex: dt(N * 16), idxTex: dt(W * W * 5), gridTex: dt(256 * 256 * 2), LAMPS: N, IDXW: W, G: 256 };
+  const lit = mkLit(real);
+  const L = lampsOf(N, 3), cat = new Float32Array(W * W);
+  for (let k = 0; k < cat.length; k++) cat[k] = (k * 7919) % N;
+  const info = { lights: L, table: { concat: new Float32Array([0]) }, grid: { ...GRID, concat: cat }, cell: 72 };
+  assert.equal(lit.setLampGrid(info), true);
+  assertSlots(real, cat, W, "full list");
+  assert.equal(real.idxTex.image.data.length, W * (W + W / 4) * 4, "256 x 320 RGBA: no texel past the id rows");
+  lit.uniforms.lgOn.value = 1;
+  assert.equal(lit.setLampGrid({ ...info, grid: { ...GRID, concat: new Float32Array(W * W + 1) } }), false);
+  assert.equal(lit.uniforms.lgOn.value, 0, "oversized list: lgOn 0, every fragment keeps the global lamp set");
+});
+
+test("#15678: an index texture without room for the slot rows refuses the path; an id past the lamp list packs radius 0", () => {
+  const small = { ...mkGrid(), idxTex: dt(IDXW * IDXW) };   // the pre-#15678 R32F size
+  const lit = mkLit(small);
+  lit.uniforms.lgOn.value = 1;
+  assert.equal(lit.setLampGrid(INFO), false);
+  assert.equal(lit.uniforms.lgOn.value, 0);
+  const grid = mkGrid(), lit2 = mkLit(grid);
+  assert.equal(lit2.setLampGrid({ ...INFO, grid: { ...GRID, concat: new Float32Array([1, 3]) } }), true);
+  assert.deepEqual(f32(grid.idxTex.image.data.subarray(4, 8)), [0, 0, 0, 0], "lamp 3 of 2: out of every range, never a stale texel");
 });

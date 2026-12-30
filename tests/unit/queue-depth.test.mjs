@@ -9,8 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
-  LINUX_SLOTS, LINUX_HOLD, MACOS_SLOTS, QUEUED_HOLD, MAX_RUNS, DEFAULT_OUT, REQUEST_CONCURRENCY,
-  isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, parseArgs, pushTargets, pushStartsCi, pushVerdict, waitForOk, HYSTERESIS_MS, optionalWorkAdmission, OPTIONAL_LINUX_LIMIT_TRAIN,
+  LINUX_SLOTS, LINUX_HOLD, MACOS_SLOTS, QUEUED_HOLD, MAX_RUNS, REQUEST_CONCURRENCY,
+  isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, parseArgs, optionalWorkAdmission, OPTIONAL_LINUX_LIMIT_TRAIN,
 } from "../../tools/ci/queue-depth.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -24,17 +24,15 @@ test("thresholds are the measured account slots", () => {
   assert.equal(QUEUED_HOLD, 10);
   assert.equal(MAX_RUNS, 30);
   assert.equal(REQUEST_CONCURRENCY, 6);
-  assert.equal(DEFAULT_OUT, "apex-status/queue-depth.json");
 });
 
-test("#13118: --interval without --wait is refused with exit 2", () => {
-  const args = parseArgs(["--interval", "30"]);
-  assert.equal(args.interval, 30);
-  assert.equal(args.intervalSet, true);
-  assert.equal(args.wait, null);
-  const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/queue-depth.mjs"), "--interval", "30"], { encoding: "utf8" });
+test("#15567: only --json is parsed; the retired --push, --wait, --interval and --write are unknown (exit 2)", () => {
+  assert.deepEqual(parseArgs([]), { json: false });
+  assert.deepEqual(parseArgs(["--json"]), { json: true });
+  for (const flag of ["--push", "--wait", "--interval", "--write"]) assert.equal(parseArgs([flag, "30"]).error, `unknown arg: ${flag}`);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/queue-depth.mjs"), "--wait", "30"], { encoding: "utf8" });
   assert.equal(cli.status, 2);
-  assert.match(cli.stderr, /--interval is only valid with --wait/);
+  assert.match(cli.stderr, /unknown arg: --wait/);
 });
 
 test("optional work defers at the Linux capacity knee without changing the push gauge", () => {
@@ -213,47 +211,7 @@ test("measure: any API failure is an error, never an ok", () => {
   assert.match(measure({ request: () => ({ json: {} }) }).error, /no run array/);
 });
 
-// #2182: the hold applies only to a push that starts CI.
-test("#2182: pushTargets reads the destination branch of every git push in a command", () => {
-  const cur = "cursor/here-1";
-  assert.deepEqual(pushTargets("git push", cur), [cur]);
-  assert.deepEqual(pushTargets("git push -u origin cursor/topic-1234", cur), ["cursor/topic-1234"]);
-  assert.deepEqual(pushTargets("git push origin HEAD", cur), [cur]);
-  assert.deepEqual(pushTargets("git push origin @", cur), [cur]);
-  assert.deepEqual(pushTargets("git push origin HEAD:refs/heads/cursor/x", cur), ["cursor/x"]);
-  assert.deepEqual(pushTargets("git push origin sync-pr-a:cursor/a", cur), ["cursor/a"]);
-  assert.deepEqual(pushTargets("git -C . push -o ci.skip origin cursor/x", cur), ["cursor/x"]);
-  assert.deepEqual(pushTargets("git fetch && git push origin HEAD", cur), [cur]);
-  assert.deepEqual(pushTargets("bash -c 'git push origin cursor/q'", cur), ["cursor/q"]);
-  assert.deepEqual(pushTargets("git push origin cursor/a cursor/b", cur), ["cursor/a", "cursor/b"]);
-  assert.equal(pushTargets("git push --tags origin", cur), null, "not a branch push: unknown");
-  assert.equal(pushTargets("git push --all origin", cur), null);
-  assert.equal(pushTargets("git push", ""), null, "detached HEAD: unknown");
-  assert.equal(pushTargets("git status", cur), null, "no push at all");
-});
-
-test("#2182: pushStartsCi — every open PR starts CI, a draft included (2026-11-03: no opt-in); unknown answers never skip", () => {
-  const pulls = (list) => (q) => { assert.match(q, /^pulls\?head=brycejmurrin:[^&]+&state=open&per_page=10$/); return { json: list }; };
-  assert.equal(pushStartsCi("cursor/x", pulls([])).ci, false);
-  assert.match(pushStartsCi("cursor/x", pulls([])).why, /no open PR/);
-  assert.equal(pushStartsCi("cursor/x", pulls([{ number: 7, draft: true, labels: [] }])).ci, true, "a draft push runs the fast tier");
-  assert.equal(pushStartsCi("cursor/x", pulls([{ number: 7, draft: true, labels: [] }])).why, "cursor/x: PR #7 (draft: fast tier)");
-  assert.equal(pushStartsCi("cursor/x", pulls([{ number: 7, draft: true, labels: [], body: "CI: run" }])).why, "cursor/x: PR #7 (draft: fast tier)",
-    "the retired body marker changes nothing");
-  assert.equal(pushStartsCi("cursor/x", pulls([{ number: 8, draft: false, labels: [] }])).ci, true);
-  assert.equal(pushStartsCi("claude/f1-game-project-26h3ng", () => assert.fail("no lookup")).ci, true, "the deploy branch always starts a run (pages.yml, the train)");
-  assert.equal(pushStartsCi("cursor/x", () => ({ error: "HTTP 502" })).ci, null, "a failed lookup is unknown");
-  // the CLI's decision over every target
-  const noPr = pulls([]);
-  assert.equal(pushVerdict("git push -u origin cursor/x", "cursor/x", noPr).skip, true);
-  assert.match(pushVerdict("git push -u origin cursor/x", "cursor/x", noPr).line, /^= queue skip — push starts no CI \(cursor\/x: no open PR\)/);
-  assert.equal(pushVerdict("git push --tags origin", "cursor/x", noPr).skip, false, "unknown target: measure");
-  assert.equal(pushVerdict("git push origin cursor/a cursor/b", "", (q) => decodeURIComponent(q).includes("cursor/b")
-    ? { json: [{ number: 9, draft: false, labels: [] }] } : { json: [] }).skip, false, "any target that starts CI measures");
-});
-
-test("the written status file is gitignored and the docs cite the tool and JOBS", () => {
-  assert.match(fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8"), /^apex-status\/$/m);
+test("the docs cite the tool and JOBS", () => {
   // AGENTS.md dropped the gauge sentence on 2026-11-03 (plan §4.4); the path-scoped CI rule is its one live home.
   const rule = fs.readFileSync(path.join(ROOT, ".claude/rules/ci-tools.md"), "utf8");
   assert.match(rule, /tools\/ci\/queue-depth\.mjs/);
@@ -321,70 +279,6 @@ test("a `pending` job waits in a CI lane, not for a runner: counted apart, never
   assert.equal(v.laneWaiting, 30);
   assert.equal(v.linux.oldestQueuedMin, null, "a lane wait is not a runner wait");
   assert.equal(reportLine(v), "= queue ok (7 Linux jobs in flight / 40, 0 queued, 0 macOS / 5; 7 Linux running, 30 waiting in CI lanes)");
-});
-
-// ── #2383: --wait, hysteresis and the trend ─────────────────────────────────
-const gauge = (inFlight, queued) => {
-  const v = evaluate(countJobs([...many(Math.max(0, inFlight - queued), "in_progress"), ...many(queued, "queued")]), { runsExamined: 1, runsLive: 1, now: 0 });
-  return { ...v, line: reportLine(v) };
-};
-const clock = () => { let t = 0; return { now: () => t, wait: async (ms) => { t += ms; } }; };
-
-test("--wait: holds until ok has held for 2 min, then exits 0 with the trend", async () => {
-  const c = clock(), seq = [gauge(134, 98), gauge(112, 60), gauge(30, 2), gauge(28, 1), gauge(25, 0), gauge(20, 0), gauge(18, 0), gauge(17, 0)];
-  const lines = [];
-  const w = await waitForOk({ minutes: 30, intervalS: 30, measureFn: () => seq.shift(), ...c, report: (l) => lines.push(l) });
-  assert.equal(w.code, 0);
-  assert.deepEqual(w.trend.inFlight, [134, 112, 30, 28, 25, 20, 18]);
-  assert.ok(lines[0].includes("hold") || lines[0].startsWith("= queue"), lines[0]);
-  assert.match(lines.at(-1), /^= queue ok .*trend in-flight 134→112→30→28→25→20→18, queued 98→60→2→1→0→0→0/);
-  assert.ok(lines.some((l) => l.startsWith("= queue settling")), "one ok poll is not a go");
-  assert.equal(HYSTERESIS_MS, 120000);
-});
-
-test("--wait: a hold between oks resets the 2 min clock", async () => {
-  const c = clock(), seq = [gauge(10, 0), gauge(10, 0), gauge(134, 98), gauge(10, 0), gauge(10, 0), gauge(10, 0), gauge(10, 0), gauge(10, 0)];
-  const w = await waitForOk({ minutes: 30, intervalS: 30, measureFn: () => seq.shift(), ...c });
-  assert.equal(w.code, 0);
-  assert.equal(w.trend.inFlight.length, 8, "the early oks did not count once the hold interrupted them");
-});
-
-test("--wait: unknown and incomplete polls interrupt a quiet window", async () => {
-  const idle = gauge(5, 0);
-  for (const sample of [{ error: "HTTP 502" }, { ...idle, truncated: true }, { ...idle, estimated: true }]) {
-    const c = clock(), readings = [idle, idle, sample, idle, idle, idle, idle, idle];
-    const lines = [];
-    const result = await waitForOk({ minutes: 4, intervalS: 30, measureFn: () => readings.shift(), ...c, report: (line) => lines.push(line) });
-    assert.equal(result.code, 0);
-    assert.equal(c.now(), 210_000);
-    assert.equal(lines[2].split(" — ")[0], "= queue unknown");
-    assert.equal(lines[3].split(" — ")[0], "= queue settling (ok for 0s of 120s)");
-    assert.equal(lines.at(-1).split(" — ").at(-1).split("; ")[0], "ok held 120s");
-  }
-});
-
-test("--wait: a low sampled count never settles the gauge by itself", async () => {
-  const idle = gauge(5, 0);
-  for (const sample of [{ ...idle, truncated: true }, { ...idle, estimated: true }]) {
-    const lines = [];
-    const result = await waitForOk({ minutes: 2, intervalS: 30, measureFn: () => sample, ...clock(), report: (line) => lines.push(line) });
-    assert.equal(result.code, 124);
-    assert.equal(lines.at(-1).split("; ")[0], "= queue timeout — still unknown after 2 min");
-    assert.ok(lines.every((line) => !line.startsWith("= queue ok")));
-  }
-});
-
-test("--wait: 124 on timeout with the last trend; an API error retries, three in a row exit 3", async () => {
-  const c = clock();
-  const lines = [];
-  const w = await waitForOk({ minutes: 2, intervalS: 30, measureFn: () => gauge(134, 98), ...c, report: (l) => lines.push(l) });
-  assert.equal(w.code, 124);
-  assert.match(lines.at(-1), /^= queue timeout — still hold after 2 min; trend in-flight 134→134→134→134/);
-  const e = clock(); let n = 0;
-  const flaky = await waitForOk({ minutes: 30, intervalS: 30, measureFn: () => (++n <= 2 ? { error: "HTTP 502" } : gauge(5, 0)), ...e });
-  assert.equal(flaky.code, 0, "two errors then readings: keep polling");
-  const down = await waitForOk({ minutes: 30, intervalS: 30, measureFn: () => ({ error: "HTTP 502" }), ...clock() });
-  assert.equal(down.code, 3);
 });
 
 test("2026-11-20: a CI run reads `pending` while its lane legs run: their in_progress jobs are counted", () => {
