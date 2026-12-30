@@ -754,18 +754,13 @@ var PitLane = (function () {
       return false;
     }
 
-    /** #10711 P1: the bay is held for an AI's approach — mate on the jacks, or ahead in the lane for the same
-     *  box (it latches first). Past the centre only while still rolling: a parked unserved mate holds no one. */
+    /** #10711 P1: held for an AI's approach by a mate on the jacks, or one ahead in the lane for this box (past the centre: only while rolling). */
     function boxHeld(c, togo) {
       const cars = G.cars, zz = z(), t = G.track;
       const busy = boxBusy(c); if (busy || !cars || !zz || !t) return busy; // #11847 P2: one field walk
-      const mine = boxThroughFor(c, zz, t.total);
-      for (let i = 0; i < cars.length; i++) {
-        const o = cars[i];
-        if (o === c || !o || o.retired || o.pitState !== "lane") continue;
-        const g = toBox(o);
-        if (!(g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) || !(g < togo)) continue;
-        if (Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6) return true;
+      for (let i = 0; i < cars.length; i++) {   // indexed, no closure: runs per step (#15550)
+        const o = cars[i], g = o && o !== c && !o.retired && o.pitState === "lane" ? toBox(o) : NaN;   // NaN: not coming in
+        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo && Math.abs(boxThroughFor(o, zz, t.total) - boxThroughFor(c, zz, t.total)) < 1e-6) return true;
       }
       return false;
     }
