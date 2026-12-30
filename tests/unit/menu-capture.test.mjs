@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -194,6 +195,7 @@ function stubRacePage() {
       if (src.includes("__apex.tt(")) { st.ttBuilds++; st.live = true; return undefined; }
       if (fn.name === "pressControl") return true;
       if (fn.name === "driveIntoBox") return "box";
+      if (fn.name === "snapGridRoad") return 0.5;   // the settled road of a wet race
       if (src.includes("finishRace")) { st.live = false; return undefined; }
       if (src.includes("matchMedia")) return false;
       return undefined;
@@ -277,19 +279,59 @@ test("a portrait phone's rotate gate refuses a race HUD or tuner cell at once (#
   }
 });
 
-test("the circuit Photo Studio cell unfolds the car group only when it is a closed fold (#14390)", async () => {
+test("the circuit Photo Studio cell unfolds the car group only when it is a closed fold, with no Playwright tap (#14390)", async () => {
   const had = globalThis.document;
+  const cell = SCREENS.find((s) => s.id === "photostudiocircuit");
   try {
-    for (const [group, taps] of [[{ tagName: "SECTION" }, 0], [{ tagName: "DETAILS", open: true }, 0], [{ tagName: "DETAILS", open: false }, 1]]) {
-      const page = stubRacePage(), clicked = [];
+    for (const [group, onScreen, taps] of [[{ tagName: "SECTION" }, true, 0], [{ tagName: "DETAILS", open: true }, true, 0],
+      [{ tagName: "DETAILS", open: false }, true, 1], [{ tagName: "DETAILS", open: false }, false, 0]]) {
+      const page = stubRacePage(), did = [];
+      const row = { getClientRects: () => (onScreen ? [{}] : []), scrollIntoViewIfNeeded: () => { did.push("scroll"); },
+        click: () => { did.push("click"); group.open = true; } };
+      group.querySelector = () => row;
       globalThis.document = { getElementById: (id) => (id === "ps-group-car" ? group : null) };
       page.selectOption = async () => {};
       page.evaluate = async (fn, arg) => (String(fn).includes("ps-group-car") ? fn(arg) : undefined);
-      page.click = async (sel) => { clicked.push(sel); group.open = true; };
-      await SCREENS.find((s) => s.id === "photostudiocircuit").open(page);
-      assert.deepEqual(clicked, taps ? ["#ps-group-car > summary"] : [], JSON.stringify(group));
+      // The archive runner's failure: the actionability wait never ends while the page is short of animation frames.
+      page.click = async (sel) => { throw new Error("page.click: Timeout 12000ms exceeded: " + sel); };
+      if (onScreen) await cell.open(page);
+      else await assert.rejects(cell.open(page), /PLACE YOUR CAR did not unfold/);
+      assert.deepEqual(did, taps ? ["scroll", "click"] : [], JSON.stringify(group));
     }
   } finally { globalThis.document = had; }
+});
+
+test("racehud-wet settles the road before it draws, then needs few frames", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ carMeshes: false });
+  const had = globalThis.window;
+  try {
+    const A = g.apex, wet = SCREENS.find((s) => s.id === "racehud-wet");
+    globalThis.window = { __apex: A };
+    const page = stubRacePage(), evaluate = page.evaluate;
+    let drawn = 0;
+    page.evaluate = async (fn, arg) => {
+      const src = String(fn);
+      if (src.includes("__apex.race(")) return A.race("monza", null, null, { grid: "tier" });
+      if (src.includes("awaitPresent")) return undefined;
+      return /jump\(0\.5|weather\("wet"\)|headless\(/.test(src) ? fn(arg ?? undefined) : evaluate(fn, arg);
+    };
+    // No frame is ever drawn here, so only the recipe itself can wet the road.
+    page.waitForFunction = async (fn, arg) => {
+      if (fn === wet.shown) assert.equal(wet.shown(arg), true, "the road is not at its settled wetness");
+      if (String(fn).includes("__mmTicks")) drawn = window.__mmTicks - A.info().liveTicks;
+      return true;
+    };
+    A.headless(true);
+    await wet.open(page);
+    assert.equal(g.G.frame.wetness, g.G.trackWetness(), "the drawn road is the settled road");
+    assert.equal(g.G.frame.wetness, 0.5);
+    assert.ok(drawn > 0 && drawn <= 5, `${drawn} drawn frames`);
+    assert.equal(A.headless(), true, "headless is put back");
+    // The capture asks `shown` again before the shot: a chip that says WET over a road still drying in is refused.
+    g.G.frame.wetness = 0.1;
+    assert.equal(wet.shown(wet.shownArg), false);
+  } finally { globalThis.window = had; g.close(); }
 });
 
 test("the lighting tuner has one cell per knob group, and each cell picks its own tab (#14311)", async () => {
