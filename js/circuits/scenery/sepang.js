@@ -491,9 +491,9 @@
         h: 1.3, step: 11,
         palette: [[0.02, 0.50, 0.46], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]].flatMap((c) => [c, c, c]),
       });
-      // Just behind the 0.78-0.86 rail (gap 9); before it, open run-off: behind the driving limit.
-      for (const [s0, s1, gap] of [[0.748, 0.778, 10.1], [0.783, 0.858, 9.3]]) sponsorHoarding(s0, s1, -1, gap, {
-        h: 1.35, step: 12, style: "led",
+      // On the 0.78-0.86 rail (gap 9), where a board behind it would be hidden; before it, open run-off: behind the driving limit.
+      for (const [s0, s1, gap, opts] of [[0.748, 0.778, 10.1, { h: 1.35, style: "led" }], [0.783, 0.858, 9.06, { h: 1.0, style: "barrierTop" }]]) sponsorHoarding(s0, s1, -1, gap, {
+        ...opts, step: 12,
         palette: [[0.02, 0.50, 0.46], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]].flatMap((c) => [c, c, c]),
       });
       // Sponsor boards in 36 m one-colour blocks (#15316): teal, yellow, white and red.
