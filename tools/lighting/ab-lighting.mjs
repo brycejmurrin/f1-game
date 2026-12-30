@@ -23,7 +23,7 @@
 
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { launchChromium, sleep, startStaticServer } from "../lib/harness.mjs";
+import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -252,6 +252,7 @@ export async function startServer(overrides) {
   return { srv, port: srv.port };
 }
 
+const PRESENT_MS = 120000;
 async function renderScene(browser, port, scene, outPath) {
   const page = await browser.newPage({ viewport: { width: 720, height: 405 } });
   const errs = [];
@@ -263,9 +264,16 @@ async function renderScene(browser, port, scene, outPath) {
   await page.evaluate((t) => window.__apex.setTimeOfDay(t), scene.tod);
   await page.evaluate((w) => window.__apex.weather(w), scene.wx);
   await page.evaluate((f) => window.__apex.park(f), scene.frac);
-  await sleep(2600);
-  await page.evaluate((f) => window.__apex.eyeAt(f, 0.2, 1.35), scene.frac);
-  await sleep(1300);
+  // Nothing is drawn while the race warms, and headless software GL shows the canvas only on a present: a fixed sleep
+  // shot a black canvas under the HUD, and every knob read as dead (#15400).
+  await page.waitForFunction(() => !window.__apex.info().warming, null, { polling: 100, timeout: PRESENT_MS });
+  await page.evaluate((f) => {
+    window.__apex.hud(false);
+    window.__apex.renderClock(100, true);   // clouds and drift stand still between A and B
+    window.__apex.lightTune({ lampWarmup: 0 });   // strike at full: the ramp runs on the wall clock, which a fast box could catch part-way
+    window.__apex.eyeAt(f, 0.2, 1.35);
+  }, scene.frac);
+  for (let i = 0; i < 3; i++) await page.evaluate((ms) => window.__apex.awaitPresent(ms), PRESENT_MS);
   await page.screenshot({ path: outPath, type: "jpeg", quality: 62 });
   await page.close();
   return errs;
