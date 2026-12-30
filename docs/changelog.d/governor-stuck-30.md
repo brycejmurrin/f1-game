@@ -1,0 +1,1 @@
+Fixed: with RESOLUTION on AUTO, a phone stuck at 30 fps now also tries turning effects down, instead of deciding too early that the screen is limited to 30. A phone running at 20 fps no longer treats that as normal (#15652).

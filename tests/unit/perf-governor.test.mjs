@@ -608,7 +608,8 @@ test("the adapted floor is what closes the ladder, not a latched-off lever", () 
   // which makes degradeAt unreachable.
   const { PerfGov } = makeGov();
   const dt = 1000 / 32.2;
-  for (let i = 0; i < 400; i++) PerfGov.tick(dt);
+  // 1200, not 400: the floor holds still until the scale AND the tiers were refused (#15652).
+  for (let i = 0; i < 1200; i++) PerfGov.tick(dt);
   assert.ok(Math.abs(PerfGov.floorMs() - dt) < 1,
     `floorMs should converge on the observed cost, got ${PerfGov.floorMs()}`);
   // floor + DEGRADE_OVER is now above the EMA, which is the whole finding.
@@ -1941,6 +1942,76 @@ test("replay Eq3/LPM: when the bigger probe buys nothing too, the lever is futil
     assert.equal(r.tier, 0); assert.equal(r.autoShed, 0);
     assert.ok(r.moves <= 3, `one cut, one bigger cut, one revert (${r.moves})`);
     assert.ok(Math.abs(r.floor - 33.3) < 0.5);
+  }
+});
+
+// #15652: one race of a phone model whose frame time is a function of the tier and the scale; every step recorded.
+const VERDICT = SRC.replace("strikes: () =>", "testCapped: () => _capKey !== null, strikes: () =>");
+function phoneRace(ms, { n = 7200, auto = true, races = 1, preset = false } = {}) {
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  delete globalThis.RenderRate; delete globalThis.ThermalDrift;
+  const g = eval(VERDICT + ";PerfGov");
+  let scale = 1, dpr = 1.5;
+  const steps = [];
+  const gfx = { isMobile: true, getRenderScale: () => scale,
+    setRenderScale: (s) => { s = Math.max(0.5, Math.min(1, s)); if (Math.abs(s - scale) < SCALE_EPS) return false; scale = s; steps.push("scale"); return true; } };
+  if (preset) gfx.setDprPreset = (v) => { const d = v > 0 ? v : 1.5; if (d === dpr) return false; dpr = d; steps.push("dpr" + d); return true; };
+  g.init(gfx); g.setAutoRes(auto);
+  let maxFloor = 0, tiersBeforeVerdict = null;
+  const seen = new Set(), at = [];
+  const run = (fn, count) => {
+    for (let i = 0; i < count; i++) {
+      const was = g.autoTier();
+      g.tick(fn({ i, tier: g.autoTier(), scale, dpr }));
+      if (g.autoTier() !== was) steps.push("tier" + g.autoTier());
+      seen.add(g.autoTier()); maxFloor = Math.max(maxFloor, g.floorMs());
+      if (tiersBeforeVerdict === null && g.testCapped()) tiersBeforeVerdict = [...seen];
+    }
+  };
+  for (let r = 0; r < races; r++) { at.push(steps.length); g.sentinelArm(true); run(ms, n); }
+  return { g, run, steps, at, seen: () => [...seen], scale: () => scale, dpr: () => dpr, tier: () => g.autoTier(), capped: () => g.testCapped(), maxFloor: () => maxFloor, tiersBeforeVerdict };
+}
+
+test("#15652: AUTO at a steady 33.3 or 26 ms that only an effects tier helps ends with that tier turned down", () => {
+  for (const slow of [CAP, 26]) for (const need of [1, 2, 3, 4]) {
+    const r = phoneRace(({ tier }) => (tier >= need ? 1000 / 60 : slow));
+    const tag = `${slow.toFixed(1)} ms, tier ${need}`;
+    assert.equal(r.tier(), need, tag);
+    assert.equal(r.scale(), 1, tag + ": the sharpness that bought nothing came back");
+    assert.equal(r.capped(), false, tag + ": no 30 Hz verdict");
+    assert.ok(r.g.floorMs() < 17.5, tag + ": the budget stays 60 fps");
+  }
+});
+
+test("#15652: a clock really held at 30 Hz gets all its quality back, and the verdict waits for both ladders", () => {
+  const r = phoneRace(() => CAP);
+  assert.deepEqual([r.scale(), r.tier(), r.g.autoShed()], [1, 0, 0]);
+  assert.equal(r.capped(), true);
+  assert.deepEqual(r.tiersBeforeVerdict, [0, 1, 2, 3, 4], "every tier was tried before the verdict");
+  const before = r.steps.length;
+  r.g.sentinelArm(true); r.run(() => CAP, 3000);
+  assert.equal(r.steps.length, before, "the next race changes nothing");
+});
+
+test("#15652: a tier hold means the effects were not tried, so no 30 Hz verdict", () => {
+  const r = phoneRace(() => CAP, { n: 0 });
+  r.g.setTierHold(true);
+  r.run(() => CAP, 3000);
+  assert.deepEqual([r.capped(), r.scale(), r.tier()], [false, 1, 0]);
+});
+
+test("#15652: a steady 50 ms is overload: what was turned down stays down and 50 is never the budget", () => {
+  for (const auto of [true, false]) {
+    const r = phoneRace(() => 50, { auto, races: 2 });
+    assert.ok(r.maxFloor() <= CAP + 1e-9, `auto ${auto}: budget reached ${r.maxFloor()}`);
+    assert.deepEqual([r.tier(), r.scale(), r.capped()], [4, auto ? 0.5 : 1, false]);
+    // The load ends: quality that was held on no proof of helping comes back, on a 60 Hz and a 30 Hz clock.
+    for (const calm of [1000 / 60, CAP]) {
+      const e = phoneRace(() => 50, { auto, n: 3000 });
+      e.run(() => calm, 14400);
+      assert.deepEqual([e.tier(), e.scale()], [0, 1], `auto ${auto}, calm ${calm.toFixed(1)}`);
+    }
   }
 });
 
