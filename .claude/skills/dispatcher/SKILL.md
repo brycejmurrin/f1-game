@@ -86,8 +86,8 @@ Channels, `land` lanes, relayed grants and a shared phone, from a five-worker ru
 1. Nothing launches on its own: an issue waits until the orchestrator's next wave. Ask whether one is running.
 2. `node tools/ci/ready-sweep.mjs --json`: #n absent from the launchable list means it failed the launch rule above
    (a label, a batch, or an open PR closing it); `--issue <n>` prints its cites for agent `finding-verifier`. #n
-   present but unlaunched: `node tools/ci/status-board.mjs` prints `admit 0` or the queue hold; only red-fix
-   `CONTINUE PR`s and read-only TASKs launch then (orchestrator-brief §Launch precedence row 3).
+   present but unlaunched: `node tools/ci/status-board.mjs` prints `admit 0` or the queue hold; what still
+   launches then: orchestrator-brief §Launch precedence row 3.
 3. Claimed, the usual cause: `node tools/ci/ready-sweep.mjs --claims` prints `STALE-CLAIM #n` (older than 2 h, no
    open PR names it) or `LABEL-ONLY #n`. Whether the claimant is dead: save the `list_sessions` pages, then
    `ready-sweep.mjs --sessions <page>` lists `LAUNCHABLE #n dead-claim`. The launch posts `releases #<n> — <owner>` first.
