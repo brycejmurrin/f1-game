@@ -7,129 +7,129 @@
     "runs": [
       {
         "duty": 1,
-        "closed": 16.06,
+        "closed": 15.81,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.95,
-        "closed": 15.86,
+        "closed": 15.85,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.9,
-        "closed": 16.98,
+        "closed": 15.75,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.85,
-        "closed": 16.45,
+        "closed": 16.7,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.8,
-        "closed": 16.99,
+        "closed": 17.03,
         "clean": false,
         "reason": "left the track"
       },
       {
         "duty": 0.75,
-        "closed": 16.71,
+        "closed": 16.49,
         "clean": false,
         "reason": "left the track"
       },
       {
         "duty": 0.7,
-        "closed": 9.28,
+        "closed": 9.34,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.65,
-        "closed": 8.53,
+        "closed": 8.59,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.6,
-        "closed": 7.86,
+        "closed": 7.91,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.55,
-        "closed": 7.33,
+        "closed": 7.37,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.5,
-        "closed": 6.88,
+        "closed": 6.92,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.45,
-        "closed": 6.41,
+        "closed": 6.44,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.4,
-        "closed": 6.05,
+        "closed": 6.07,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.35,
-        "closed": 5.69,
+        "closed": 5.71,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.3,
-        "closed": 5.38,
+        "closed": 5.4,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.25,
-        "closed": 5.13,
+        "closed": 5.15,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.2,
-        "closed": 4.88,
+        "closed": 4.89,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.15,
-        "closed": 4.64,
+        "closed": 4.66,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.1,
-        "closed": 4.42,
+        "closed": 4.44,
         "clean": false,
         "reason": "dropped out of the wake"
       },
       {
         "duty": 0.05,
-        "closed": 4.24,
+        "closed": 4.26,
         "clean": false,
         "reason": "dropped out of the wake"
       }
     ],
     "tiers": {
       "bronze": 7.1,
-      "silver": 9.2,
-      "gold": 15.8,
+      "silver": 9.3,
+      "gold": 15.7,
       "goldClean": true
     }
   },
@@ -532,51 +532,51 @@
     "runs": [
       {
         "offset": 0,
-        "value": 87,
+        "value": 86.7,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 0.5,
-        "value": 88.2,
+        "value": 87.9,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 1,
-        "value": 89.8,
+        "value": 89.5,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 1.5,
-        "value": 91.4,
+        "value": 91.2,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 2,
-        "value": 93,
+        "value": 92.8,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 2.5,
-        "value": 94.6,
+        "value": 94.5,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 3,
-        "value": 96.2,
+        "value": 96.1,
         "clean": true,
         "reason": ""
       }
     ],
     "tiers": {
-      "bronze": 87,
-      "silver": 90,
-      "gold": 93,
+      "bronze": 86.7,
+      "silver": 89.7,
+      "gold": 92.8,
       "goldClean": true,
       "allClean": true
     }
@@ -1099,26 +1099,26 @@
       {
         "id": "soft",
         "best": "slower",
-        "real": 1.038,
-        "wear": 1.131,
-        "fuel": -0.071,
+        "real": 1.035,
+        "wear": 1.117,
+        "fuel": -0.101,
         "crossing": null
       },
       {
         "id": "medium",
         "best": "slower",
-        "real": 0.145,
-        "wear": 0.249,
-        "fuel": -0.064,
+        "real": 0.154,
+        "wear": 0.244,
+        "fuel": -0.061,
         "crossing": null
       },
       {
         "id": "hard",
         "best": "slower",
-        "real": 0.129,
-        "wear": 0.204,
-        "fuel": -0.034,
-        "crossing": null
+        "real": 0.11,
+        "wear": 0.199,
+        "fuel": -0.051,
+        "crossing": 4
       }
     ],
     "tiers": {
