@@ -1879,30 +1879,25 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   body.lt-open:not(.pc-nopanel) #photo-controls {
     --pc-bar-rows: 2; --pc-bar-vw: 100;   /* the sheet is below, so the bar may span: at 70 it wrapped to 3 rows (#15763) */
     --pc-bar-space: calc(14px + var(--pc-bar-h, calc(var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + var(--pc-bar-rows) * var(--gap))) + var(--gap));
-    --pc-max-diameter: min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
-      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space)));
+    /* The EDIT sheet (--dock-pb > 0) leaves ~200px of height but the whole width: MOVE, LOOK and climb/dive share one row
+       on it (#15849). --pc-row is 0 for the rail and for PREVIEW (a row would cover its toolbar), else longer than any offset. */
+    --pc-row: calc(99 * var(--dock-pb)); --pc-strip: calc((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - var(--pc-bar-space));
+    --pc-max-diameter: max(min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
+      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space))),
+      min(var(--pc-row), calc(var(--pc-strip) - 10px - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * max(56px, var(--tap-paint))) / 2)));
   }
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
-  body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale)); }
-  body.lt-open:not(.pc-nopanel) :is(.pc-look-wrap, .pc-altcol) { left: calc(10px + var(--sal) / var(--ui-scale)); right: auto; }
-  body.lt-open:not(.pc-nopanel) .pc-look-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-label-space)); }
-  body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row;
-    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space)); }
+  body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row))); }
+  body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row)));
+    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), 16px + max(var(--pc-move-space), 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
+  body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row; right: auto;
+    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * max(56px, var(--tap-paint))));
+    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space) - var(--pc-row))); }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
      pads (84px) came to 267px there against a 204px strip. 56px is 84 on
      screen at 150%, still well over the tap floor. */
   body.lt-open:not(.pc-nopanel) .pc-altcol .pc-btn { width: max(56px, var(--tap-paint)); height: max(56px, var(--tap-paint)); } /* 56 painted 39.2 at UI SIZE 70 (#6600) */
-  /* The EDIT sheet leaves ~200px of height under the bar but the whole width: MOVE, LOOK and climb/dive share one row
-     on the sheet (#15849). PREVIEW keeps the column: a row there would cover the sheet's toolbar. */
-  body.lt-open:not(.pc-nopanel):has(> #lighting:not([hidden]) > [data-editor-view="edit"]) {
-    #photo-controls { --pc-foot: calc(10px + max(var(--sab), var(--dock-pb)) / var(--ui-scale));
-      --pc-max-diameter: min(calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * max(56px, var(--tap-paint))) / 2),
-        calc((100svh - var(--safe-t)) / var(--pc-control-z) - var(--pc-foot) - var(--pc-bar-space) - var(--pc-label-space))); }
-    :is(.pc-move-wrap, .pc-look-wrap, .pc-altcol) { bottom: var(--pc-foot); }
-    .pc-look-wrap { left: calc(26px + max(var(--pc-move-space), 3.4 * var(--fs-micro)) + var(--sal) / var(--ui-scale)); }   /* the MOVE label can be wider than its stick */
-    .pc-altcol { left: auto; right: calc(10px + var(--sar) / var(--ui-scale)); }
-  }
 }
 .pc-lbl { font-size: var(--fs-micro); font-weight: 800; letter-spacing: 0.14em; color: rgba(255,255,255,0.72); text-shadow: 0 1px 3px var(--ink-black); }
 .pc-stick {
