@@ -185,8 +185,10 @@ var PitStrategy = (function () {
         if (own) readouts.estimate = est;
       }
       const fit = code ? " " + code : "", box = code ? " · " + code : "";
-      let state = "", text = label + " · BOX L" + next + fit;
-      if (c.pitArmed || (c.pitState && c.pitState !== "none")) return { text, state, stops, next, lapsToStop, code };
+      // Lap and tyre first: a narrow chip cuts the tail, and a called stop drops the stop count (#15752).
+      const boxAt = "BOX L" + next + box;
+      let state = "", text = boxAt + " · " + stops + "-STOP";
+      if (c.pitArmed || (c.pitState && c.pitState !== "none")) return { text: boxAt, state, stops, next, lapsToStop, code };
       if (lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) { state = "cheap"; text = "CHEAPER STOP · ~" + Math.round(est.lossS) + "s · BOX NOW" + fit; }
       else if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + box; }
       else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + box; }

@@ -1017,6 +1017,28 @@ test("a caution flag is SPOKEN through #announce-live, once per change", () => {
   assert.equal(live.textContent, "RACE CONTROL: SAFETY CAR");
 });
 
+test("a red-flag standing restart keeps the RED FLAG banner through the countdown (#15752)", () => {
+  const { els, G, timers, tick } = boot();
+  const flush = () => { while (timers.length) timers.shift()(); };
+  G.cautionInfo = () => ({ level: 3 }); tick(); flush();
+  assert.equal(els.flag.classList.contains("flag-sc") || els.flag.className === "flag-sc", true);
+  G.cautionInfo = () => ({ level: 4 }); tick(); flush();
+  G.state = "count"; G.raceT = 41.5; G.feel = { restartPending: true }; G.cautionInfo = () => ({ level: 0 }); tick();
+  assert.equal(els.flag.hidden, false, "the banner stays while the grid forms");
+  assert.equal(els.flag.textContent, "RED FLAG");
+  assert.equal(els.flag.className, "flag-red", "same plate as the safety car, in its own red");
+  assert.equal(timers.length, 0, "the flag already spoken is not spoken again");
+  G.state = "race"; tick();
+  assert.equal(els.flag.hidden, true, "lights out clears it");
+  G.state = "count"; G.raceT = 0; G.feel.restartPending = false; tick();
+  assert.equal(els.flag.hidden, true, "a first start shows no red banner");
+  G.raceT = 41.5; tick();
+  assert.equal(els.flag.hidden, true, "nor does a replayed race's countdown, which carries a race clock");
+  G.practice = true; G.feel.restartPending = true; tick();
+  assert.equal(els.flag.textContent, "RED FLAG", "practice can be stopped and re-gridded too");
+  assert.equal(els.flag.hidden, false);
+});
+
 test("minimap sector arcs are the podium metals from tokens — no purple, no red/green pair", () => {
   // Load the REAL TrackMaps.sectorColors against the sheet's own tokens, so the
   // map and CIRCUIT DETAIL are proven to read the same three.

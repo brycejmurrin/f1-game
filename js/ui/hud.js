@@ -97,15 +97,16 @@ const _minimap = HudMinimap.create(G, { vpW, vpH, teamCss, replayGhost, motionRe
 // lastLap as the last tick saw them, and whether this lap's hold is armed.
 let _holdLap = 0, _holdPrev = 0, _holdOn = false;
 let _limitsDots;   // #hud-limits' dot span: undefined = unresolved, null = resolved and absent (#10620)
-// The helmet edge-chip verdict for the compact plan line, cached per body class (desktop) and
+// The helmet chip verdict for the compact plan line (2 the edge chip, 1 the lifted phone seed, 0 neither), cached per body class (desktop) and
 // dropped by invalidateFit (HudLayout.apply moves data-hl-set / data-hl-edge): one matches() per change,
 // not one per tick (#10620 C2).
-let _tyreEdgeCls = null, _tyreEdge = false;
+let _tyreEdgeCls = null, _tyreEdge = 0;
 function tyreEdgeHelmet() {
   const cls = document.body ? document.body.className : "";
   if (cls !== _tyreEdgeCls) {
     _tyreEdgeCls = cls;
-    _tyreEdge = !!els.tyre?.matches?.('body[data-hl-set="helmet"]:not(.desktop) #hud-tyre[data-hl-edge]');
+    _tyreEdge = !els.tyre?.matches?.('body[data-hl-set="helmet"]:not(.desktop) #hud-tyre:is([data-hl-edge], [data-hl-seed])') ? 0
+      : els.tyre.hasAttribute("data-hl-edge") ? 2 : 1;
   }
   return _tyreEdge;
 }
@@ -441,7 +442,7 @@ function layoutRect(el) {
   const clearY = parseFloat(el.style.getPropertyValue("--hud-clear-y")) || 0;
   if (!r.width || !el.hasAttribute || !el.hasAttribute("data-hl")) return clearX || clearY
     ? { ...r, left: r.left - clearX, right: r.right - clearX, top: r.top - clearY, bottom: r.bottom - clearY, width: r.width, height: r.height } : r;
-  const st = el.style, s = +st.getPropertyValue("--hl-s") || 1;
+  const st = el.style, s = (+st.getPropertyValue("--hl-s") || 1) * (+st.getPropertyValue("--hud-clear-s") || 1);
   const w = r.width / s, h = r.height / s;
   let left = r.left - clearX - (+st.getPropertyValue("--hl-x") || 0) * vpW() / 100;
   let top = r.top - clearY - (+st.getPropertyValue("--hl-y") || 0) * vpH() / 100;
@@ -691,8 +692,11 @@ function speakHud(player, cars, timeTrial) {
       { rank: player.retired ? 0 : player.rank, of: cars.length, best: player.best }, G.fmtTime);
   }
   if (!els.flag) return;
-  const cn = G.cautionInfo ? G.cautionInfo() : null;
   const { LEVEL, LABEL } = RaceControl;
+  // THE STANDING RESTART is still the red flag to the driver: race control drops to green as the grid forms, and only the
+  // small radio card said why (#15752). Not raceT > 0: a replayed race's countdown carries a clock too.
+  const restart = G.state === "count" && !!G.feel?.restartPending;
+  const cn = restart ? { level: LEVEL.RED } : G.cautionInfo ? G.cautionInfo() : null;
   const caution = !!(cn && (cn.level > LEVEL.GREEN || cn.owed > 0));
   const txt = !caution ? "" : cn.level === LEVEL.YELLOW ? "YELLOW" + (cn.sector >= 0 ? " S" + (cn.sector + 1) : "")
     : cn.level > LEVEL.YELLOW ? LABEL[cn.level] || "" : "";
@@ -1001,7 +1005,9 @@ function updateHud(force, dtMs) {
     const pl = (!practice && pit && pit.planInfo && (tyreShown || pitReadouts)) ? pit.planInfo(player, pitReadouts) : null;
     if (pitReadouts) pitReadouts.plan = pl;
     const ty = typeof HudTyres !== "undefined" && HudTyres;
-    if (els.plan) hText(els.plan, pl && ty && vpW() < 960 && tyreEdgeHelmet() ? ty.compactPlan(pl) : pl?.text || "");
+    // The seed's plate holds "BOX NEXT LAP · M" whole, so that call keeps its tyre; every other line takes the short form.
+    const chip = pl && ty && vpW() < 960 ? tyreEdgeHelmet() : 0;
+    if (els.plan) hText(els.plan, chip === 2 || (chip && pl.state !== "soon") ? ty.compactPlan(pl) : pl?.text || "");
     hData(els.tyre, "plan", pl && pl.state || null);
     // TYRE TEMPERATURE (js/ui/hud-tyres.js): the compound letter turns blue
     // when the set is below its window and red above it, with ❄/▲ after it for
