@@ -850,9 +850,10 @@
      * volumes were precomputed at build, so no DRAW path walks the arrays
      * (wireframe materials would; chunks never use one). Idempotent.
      *
-     * WebGL2: each shared attribute's `.array` is set to null; three reads it
-     * only at first upload. WebGPU: every mirror is kept (see the body). The
-     * per-chunk INDEX arrays are always kept. */
+     * WebGL2: each shared attribute's `.array` is set to null, though three's node
+     * builder also reads it on each new program compile (hence tlx.js's env-probe
+     * gate). WebGPU: every mirror is kept (see the body). The per-chunk INDEX
+     * arrays are always kept. */
     function releaseMirrors(mesh) {
       if (!mesh || !mesh.chunks || !mesh.chunks.length || mesh._mirrorsFreed) return;
       mesh._mirrorsFreed = true;   // the release is DECIDED (once per mesh); _mirrorsKept says it kept them
@@ -862,8 +863,8 @@
       // A never-seen chunk entering the frustum, or a parked shadow-pool mesh taking a chunk geometry, is a new
       // RenderObject, so a nulled array throws a TypeError there — caught, but the shadow map switches off for
       // the session or the main pass falls down its ladder. The zero-length view three would accept is barred
-      // by the hardware A/B below (gpu-census 26 vs 27), so WebGPU keeps the mirrors. WebGL2 reads the array
-      // only at first upload (WebGLAttributeUtils.createAttribute), which every shared attribute has passed.
+      // by the hardware A/B below (gpu-census 26 vs 27), so WebGPU keeps the mirrors. WebGL2's upload
+      // (WebGLAttributeUtils.createAttribute) has already passed for every shared attribute.
       if (ctx && ctx.isWebGPU && ctx.isWebGPU()) { mesh._mirrorsKept = true; return; }
       // NULL, matching what shipped. createAttribute() (three's
       // WebGPUAttributeUtils.js and its webgl-fallback sibling; read the source,

@@ -473,15 +473,16 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     if (WGX_LITE && format === "rgba16float") format = "bgra8unorm";
 
     // Device-lost recovery. An unexpected loss (memory pressure, GPU reset) steps
-    // down one rung (full, lite, minimal) and reloads. A loss on the last rung
-    // skips WebGPU for this session, keeps the WEBGPU pick and reloads into
-    // WebGL2. ("destroyed" is our own teardown — ignore it.)
+    // down one rung (full, lite, minimal) and reloads; hidden-tab and just-shown
+    // losses reload on the same rung. A loss on the last rung skips WebGPU for
+    // this session, keeps the WEBGPU pick and reloads into WebGL2. ("destroyed"
+    // is our own teardown — ignore it.)
     //
     // RELOAD ONLY IF THE STATE PERSISTED. localStorage can be READABLE but not
     // WRITABLE (Safari private browsing, a full quota), and an unconditional
-    // reload would lose the device again forever. So read the key BACK; with no
-    // way to record the step, stay put: every entry point below is _lost-guarded
-    // and the DOM menus still work.
+    // reload would lose the device again forever. So read the key BACK; a rung
+    // that will not persist falls to the session skip or boot canary, and with
+    // both stores blocked stay put (every entry point below is _lost-guarded).
     let _lost = false;
     let _capReq = null;
     function _rejectCapture(reason, owner) {

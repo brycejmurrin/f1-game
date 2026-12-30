@@ -444,9 +444,9 @@ function init() {
   if (st && rawId !== curId) st.set("gfxPreset", curId);
   if (st && curId === "apex") { st.set("gfxPreset", "extreme"); st.set("gfxApex", true); }   // an imported "apex"
   else if (!isMobile && apexStored(st)) curId = "apex";
-  // RECONCILE THE LEGACY BIT WITH THE PRESET. A settings-file import lands a
-  // gfxPreset without set(). `apex26.gfxHigh` is read (post.js, wgx.js, tlx.js)
-  // only when no preset is stored; HIGH and below clear a leftover 1.
+  // RECONCILE THE LEGACY BIT WITH THE PRESET (phones only). A settings-file import
+  // lands a gfxPreset without set(). `apex26.gfxHigh` is read by defaultId above
+  // and, only with no preset stored, by post.js, wgx.js and tlx.js.
   syncBootTier();
   applyLive();
   mountControl();
