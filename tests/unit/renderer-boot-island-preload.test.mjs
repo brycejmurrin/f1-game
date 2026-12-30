@@ -1,7 +1,8 @@
 /* renderer-boot-island-preload.test.mjs — the ~735 KB three.js vendor island
  * must not modulepreload at high priority before start() knows the pick
  * (#3515 / PERF-KNOWN-WINS item 12). Eval-time guess may still prefetch the
- * TLX roster; the island waits until start() commits to THREE.
+ * TLX roster; the island waits until start() commits to THREE, or, on a first
+ * visit, until a non-null adapter resolves (low priority, #15623 B2).
  *
  * Run: node --test tests/unit/renderer-boot-island-preload.test.mjs
  */
@@ -25,6 +26,8 @@ function evalBoot(opts = {}) {
     local = { "apex26.gfxBackend": "three" },
     session = {},
     gpu = false,
+    requestAdapter = async () => ({}),
+    onLine = true,
   } = opts;
   const links = [];
   const rosterPreloads = [];
@@ -39,7 +42,7 @@ function evalBoot(opts = {}) {
   const ctx = vm.createContext({
     localStorage: store(localMap),
     sessionStorage: store(sessionMap),
-    navigator: gpu ? { gpu: { requestAdapter: async () => ({}) } } : {},
+    navigator: gpu ? { onLine, gpu: { requestAdapter } } : { onLine },
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     ScriptLoader: {
       preload: (files, o) => {
@@ -48,7 +51,7 @@ function evalBoot(opts = {}) {
       },
     },
     document: {
-      querySelector: () => null,
+      querySelector: (q) => links.find((l) => q === 'link[rel="' + l.rel + '"][href="' + l.href + '"]') || null,
       createElement: () => ({}),
       head: { appendChild: (el) => links.push(el) },
     },
@@ -129,4 +132,94 @@ test("start() with a THREE pick still loads TLX scripts and then idle-preloads t
     "after the pick, the full vendor island is modulepreloaded");
   assert.ok(island.every((l) => l.fetchPriority !== "low"),
     "resolved-pick island keeps default (high) priority");
+});
+
+// #15623 B2: a first visit (nothing stored) fetches the roster and the island once a NON-NULL adapter resolves.
+const early = async (opts) => {
+  const h = evalBoot({ local: {}, gpu: true, ...opts });
+  const tlx = () => h.rosterPreloads.filter((c) => c.files.includes("tlx.js"));
+  assert.deepEqual(tlx(), [], "premise: nothing goes out before the adapter answers");
+  await settle();
+  h.fire(0);
+  return { ...h, tlx };
+};
+
+test("first visit: a resolved adapter preloads the TLX roster and the island at low priority", async () => {
+  const h = await early();
+  assert.deepEqual(h.rosterPreloads.map((c) => [c.files, !!(c.opts && c.opts.low)]), [[["tlx.js"], true]]);
+  assert.deepEqual(h.islandLinks().map((l) => l.href).sort(), [...ISLAND].sort());
+  assert.ok(h.islandLinks().every((l) => l.fetchPriority === "low"), "behind the eager scripts still loading");
+});
+
+test("first visit: a null, refused or unanswered adapter, no WebGPU, or no network preloads nothing", async () => {
+  const cases = [
+    [{ requestAdapter: async () => null }, "null adapter"],
+    [{ requestAdapter: async () => { throw new Error("refused"); } }, "refused adapter"],
+    [{ requestAdapter: () => new Promise(() => {}) }, "adapter that never answers"],
+    [{ gpu: false }, "no navigator.gpu"],
+    [{ onLine: false }, "offline"],
+  ];
+  for (const [opts, why] of cases) {
+    const h = await early(opts);
+    assert.deepEqual(h.tlx(), [], why + ": no roster");
+    assert.deepEqual(h.islandLinks(), [], why + ": no island");
+  }
+});
+
+test("a WebGL2 player never gets the THREE preload, whatever the adapter says", async () => {
+  const cases = [
+    [{ local: { "apex26.gfxBackend": "webgl2" } }, "stored WebGL2 pick"],
+    [{ local: { "apex26.gfxBootBound": "webgl2" } }, "last boot bound WebGL2"],
+    [{ local: { "apex26.gfxBackendProbe": "three" } }, "armed canary"],
+    [{ local: {}, session: { "apex26.gfxClaimFail": "1" } }, "claim-fail skip"],
+  ];
+  for (const [opts, why] of cases) {
+    let asked = 0;
+    const h = evalBoot({ gpu: true, requestAdapter: async () => { asked++; return {}; }, ...opts });
+    await settle();
+    h.fire(0);
+    assert.equal(asked, 0, why + ": no adapter request");
+    assert.ok(h.rosterPreloads.every((c) => !c.files.includes("tlx.js")), why + ": no TLX roster");
+    assert.deepEqual(h.islandLinks(), [], why + ": no island");
+  }
+});
+
+test("a stored THREE or WEBGPU pick keeps its own preload when the adapter resolves", async () => {
+  for (const [stored, file] of [["three", "tlx.js"], ["webgpu", "wgx.js"]]) {
+    const h = evalBoot({ local: { "apex26.gfxBackend": stored }, gpu: true });
+    await settle();
+    h.fire(0);
+    assert.deepEqual(h.rosterPreloads.map((c) => c.files), [[file]], stored + ": one roster, once");
+    assert.deepEqual(h.islandLinks(), [], stored + ": the island still waits for start()");
+  }
+});
+
+test("an adapter that answers after start() took it leaves the fetch to start()", async () => {
+  let answer;
+  const h = startHarness({ local: {}, gpu: true, requestAdapter: () => new Promise((r) => { answer = r; }) });
+  const started = h.rb.start();
+  await settle();
+  answer({});
+  await settle();
+  h.fire(0);
+  const r = await started;
+  assert.equal(r.bound, true);
+  assert.deepEqual(h.rosterPreloads, [], "no speculative roster beside start()'s own fetch");
+  assert.equal(h.islandLinks().length, ISLAND.length, "start() preloads the island once");
+  assert.ok(h.islandLinks().every((l) => l.fetchPriority !== "low"));
+});
+
+test("first visit, the usual order: the adapter answers first, then start() binds TLX on one set of links", async () => {
+  let asked = 0;
+  const h = startHarness({ local: {}, gpu: true, requestAdapter: async () => { asked++; return {}; } });
+  await settle();
+  h.fire(0);
+  const started = h.rb.start();
+  await settle();
+  h.fire(0);
+  const r = await started;
+  assert.equal(r.bound, true);
+  assert.equal(asked, 1, "one adapter request");
+  assert.equal(h.rosterPreloads.length, 1, "one roster preload");
+  assert.deepEqual(h.islandLinks().map((l) => l.href).sort(), [...ISLAND].sort(), "no second island link");
 });

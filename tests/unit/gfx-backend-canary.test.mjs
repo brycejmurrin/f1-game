@@ -4605,7 +4605,8 @@ test("the strike ledger is per backend: one death each on two backends retires n
 
 test("eval-time preload skips TLX on unset navigator.gpu hunch (#3536 Graphics unavailable)", () => {
   const src = code("js/render/renderer-boot.js");
-  assert.ok(src.includes('unsetPick && !g.sure && g.pick === "three") return 0'),
+  // Behaviour (null, refused, slow adapter): renderer-boot-island-preload.test.mjs.
+  assert.ok(src.includes('if (low && g.pick === "three") return 0'),
     "first boot must not prefetch TLX before the adapter probe commits");
 });
 
