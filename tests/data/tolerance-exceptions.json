@@ -648,6 +648,36 @@
       "line": "assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));",
       "removed": true,
       "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. It proved the helper had a Ubicloud expression to test; the opposite is now asserted over every workflow job"
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.equal(digest(centre(Object.assign({}, monza, { splineAlpha: a }))), base, `splineAlpha ${a}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.notEqual(digest(u), digest(c), \"alpha changes the path\");",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.ok(rc.minNodeRadius > ru.minNodeRadius * 1.2, `radius ${ru.minNodeRadius} -> ${rc.minNodeRadius}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.ok(Math.abs(c.total / u.total - 1) < 0.03, `lap ${u.total} -> ${c.total}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.ok(rc.foldCount < ru.foldCount, `folds ${ru.foldCount} -> ${rc.foldCount}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
     }
   ]
 }
