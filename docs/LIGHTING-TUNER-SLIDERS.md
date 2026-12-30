@@ -650,7 +650,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | id | slider | range | def | uniform | preset | consumed in |
 |---|---|---|---|---|---|---|
 | `carReflect` | CAR REFLECTION | 0 … 1 | 0.05 | `uCarReflect` | ✓ | game.js×2, setup-camera.js, post.js×6 |
-| `carEnvCube` | ENV REFLECTION | 0 … 1 | 0.3 | — | ✓ | game.js, glx.js×2 |
+| `carEnvCube` | ENV REFLECTION | 0 … 1 | 0.3 | — | ✓ | game.js, renderer-picker.js, glx.js×2 |
 | `carGloss` | PAINT GLOSS | 0.2 … 1.4 | 1 | `uCarGloss` | ✓ | grade-tint.js |
 | `carSpecular` | PAINT SPECULAR | 0 … 2.5 | 1 | — | ✓ | grade-tint.js |
 | `carClearcoat` | CLEARCOAT | 0 … 1 | 0.05 | — | ✓ | grade-tint.js |
