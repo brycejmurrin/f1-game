@@ -1982,6 +1982,43 @@ test("an ordinary ?v= asset stays cache-first (only the unversioned pack changed
   assert.equal(fetched, 0);
 });
 
+// #15473: the browser's HTTP cache may answer a bare fetch for 10 minutes after a deploy. A plain address missed at
+// install must not be filed in the new generation from that old copy.
+test("a cache miss on a plain address is revalidated before it is stored; a pinned one is not", async () => {
+  const modes = [];
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    if (u.pathname.endsWith("/version.json")) return new Response('{"build":321}', { status: 200 });
+    const mode = (init && init.cache) || request.cache;
+    modes.push([u.pathname.slice(1) + u.search, mode]);
+    // The HTTP cache still holds the previous deploy's copy; only a revalidating fetch gets past it.
+    return new Response(mode === "default" ? "old" : "new", { status: 200 });
+  }, source: withAssetHash(STILL, hash12("old")) });
+  h.stores.set("apex26-321", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+  const get = async (path, init) => {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/${path}`, init));
+    const text = await (await ev.responsePromise).text();
+    await Promise.all(ev.lifetimes);
+    return text;
+  };
+  const store = h.stores.get("apex26-321");
+  const plain = ["learn/replay.js", "learn/aero/index.html", "learn/aero/lab.js?car=a", "manifest.json", "icons/icon-180.png"];
+  for (const f of plain) {
+    assert.equal(await get(f), "new", `${f} is this deploy's copy`);
+    assert.equal(await store.get(`${ORIGIN}/${f}`)?.clone().text(), "new", `${f} is filed from the network`);
+  }
+  assert.deepEqual(modes, plain.map((f) => [f, "no-cache"]));
+
+  modes.length = 0;
+  const pinned = [`js/game.js?v=${hash12("old")}`, "js/game.js?v=321", "vendor/three-0.187.0/three.core.min.js", "assets/fonts/a-b.woff2", STILL];
+  for (const f of pinned) await get(f);
+  assert.deepEqual(modes, pinned.map((f) => [f, "default"]), "a pinned address keeps the plain fetch");
+
+  modes.length = 0;
+  await get("learn/again.js", { cache: "reload" });
+  assert.deepEqual(modes, [["learn/again.js", "reload"]], "a caller's cache:reload is not weakened");
+});
+
 // L8-c: assets/voice/ URLs carry no ?v= (voice-pack.js fetches bare .json + .bin
 // pairs). Cache-first could pair a stale index with a fresh bin after deploy.
 function voiceHarness({ net, immediateTimeoutMs } = {}) {

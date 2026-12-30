@@ -32,9 +32,9 @@ const children = (el) => el.children.flatMap((child) => [child, ...children(chil
 const named = (el, name) => children(el).find((child) => child.getAttribute("aria-label") === name);
 const inputEvent = (extra = {}) => ({ preventDefault() {}, stopPropagation() {}, ...extra });
 const predictions = [
-  { fuel: -0.07, wear: 1.1, crossing: null },   // the measured slopes at grip 18.25 / 1.88 and the retuned AI (#14132)
-  { fuel: -0.065, wear: 0.25, crossing: null },
-  { fuel: -0.035, wear: 0.20, crossing: null },
+  { fuel: -0.10, wear: 1.1, crossing: null },   // the measured slopes and crossings, AI wing drag included (#15215)
+  { fuel: -0.06, wear: 0.25, crossing: null },
+  { fuel: -0.05, wear: 0.20, crossing: 4 },
 ];
 
 test("a 10-lap drill race with your car on the AI, the player's car parked, wear real", () => {
@@ -235,7 +235,7 @@ test("predict and reveal three measured rounds through the card, including the m
     assert.ok(w[w.length - 1] > w[1], "wear only: the last lap is slower than lap 2: " + w.join(" "));
     assert.ok(Math.abs(x.real - (x.wear + x.fuel)) <= ADD_TOL, "additivity: real ≈ wear + fuel: " + why);
     assert.equal(x.best, refs.rounds[k].best, "round " + (k + 1) + " right call moved: " + why);
-    assert.equal(x.crossing, null, "the measured Hungaroring curves have no crossing: " + why);
+    assert.equal(x.crossing, refs.rounds[k].crossing, "round " + (k + 1) + " measured crossing moved: " + why);
     assert.deepEqual({ ...x.pick }, predictions[k], "the form submits the chosen slopes and lap");
   });
   assert.ok(res.rounds[0].wear > res.rounds[2].wear, "the soft's wear slope is steeper than the hard's");

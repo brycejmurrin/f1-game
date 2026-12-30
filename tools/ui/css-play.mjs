@@ -207,7 +207,8 @@ Hide #game. Deployment supplies content hashes; no cache bump is needed.
 
 /**
  * Page-serialisable DOM probe. Passed to page.evaluate — no Node closes.
- * Boxes are CSS px (getBoundingClientRect / currentCSSZoom).
+ * Boxes are CSS px (getBoundingClientRect / currentCSSZoom), beside their `zoom`: `viewport` is painted px, so
+ * multiply a box by its zoom before comparing the two (reach-score.mjs paintedRect).
  */
 export function collectDomInfo(opts) {
   const sel = (opts && opts.sel) || null;
@@ -276,7 +277,7 @@ export function collectDomInfo(opts) {
   const rootCs = getComputedStyle(document.documentElement);
   const topEl = window.UiLayers && window.UiLayers.top && window.UiLayers.top();
   // reach-score inputs (tools/ui/reach-score.mjs PROPOSED_DOM_FIELDS): every
-  // visible control and every visible content leaf inside the root, CSS px.
+  // visible control and every visible content leaf inside the root, CSS px + zoom.
   const seen = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
@@ -289,7 +290,7 @@ export function collectDomInfo(opts) {
     return {
       tag: el.tagName.toLowerCase(), id: el.id || "", cls: String(el.className || "").slice(0, 80),
       text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 40),
-      x: b.x, y: b.y, w: b.w, h: b.h, disabled: !!el.disabled,
+      x: b.x, y: b.y, w: b.w, h: b.h, zoom: b.zoom, disabled: !!el.disabled,
       autofocus: el.hasAttribute("autofocus"), menuDefault: el.hasAttribute("data-menu-default"),
       focused: document.activeElement === el,
     };
@@ -297,7 +298,7 @@ export function collectDomInfo(opts) {
   const content = rootEl ? [...rootEl.querySelectorAll("*")].filter((el) =>
     (/^(IMG|CANVAS|SVG|VIDEO)$/i.test(el.tagName) ||
       (!el.children.length && (el.textContent || "").trim())) && seen(el))
-    .slice(0, 600).map((el) => { const b = boxOf(el); return { x: b.x, y: b.y, w: b.w, h: b.h }; }) : [];
+    .slice(0, 600).map((el) => { const b = boxOf(el); return { x: b.x, y: b.y, w: b.w, h: b.h, zoom: b.zoom }; }) : [];
   return {
     ok: true,
     viewport: innerWidth + "x" + innerHeight,

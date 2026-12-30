@@ -86,8 +86,8 @@ export const ACTION_WORDS = /^(go|start|race|apply|done|continue|save|confirm|pl
 
 /** The smallest addition to collectDomInfo() (tools/ui/css-play.mjs) that makes a dom dump fully scorable. */
 export const PROPOSED_DOM_FIELDS = {
-  taps: "[{sel,tag,id,cls,text,x,y,w,h,disabled,autofocus,menuDefault,focused}] — every visible FOCUSABLE in root (layout-audit PROBE's list, its targetRect), CSS px",
-  content: "[{x,y,w,h}] — visible leaf boxes in root with text, or img/canvas/svg/video, clipped to their clipper",
+  taps: "[{sel,tag,id,cls,text,x,y,w,h,zoom,disabled,autofocus,menuDefault,focused}] — every visible FOCUSABLE in root (layout-audit PROBE's list, its targetRect), CSS px",
+  content: "[{x,y,w,h,zoom}] — visible leaf boxes in root with text, or img/canvas/svg/video, clipped to their clipper",
   tapFloor: "number — body --tap in px (PROBE already reads it)",
 };
 
@@ -109,6 +109,11 @@ export function parseViewport(s) {
 }
 
 const rectOf = (b) => b && { x: +b.x || 0, y: +b.y || 0, w: +(b.w ?? b.width) || 0, h: +(b.h ?? b.height) || 0 };
+/** A collectDomInfo box in painted px, the unit of `viewport`: the dump divides each box by its own zoom. */
+export function paintedRect(b) {
+  const r = rectOf(b), z = b?.zoom > 0 ? b.zoom : 1;
+  return r && { x: r.x * z, y: r.y * z, w: r.w * z, h: r.h * z };
+}
 const centre = (r) => [r.x + r.w / 2, r.y + r.h / 2];
 
 /** 1 - union(content ∩ root ∩ viewport) / area(root ∩ viewport), on a GRID_PX grid. null when the root has no area. */
@@ -152,22 +157,26 @@ const TAP_TAGS = /^(button|a|input|select|textarea|summary)$/;
 /** Normalise a collectDomInfo() dump (+ optional audit row) to the scoring shape. */
 export function fromDomDump(dom, meta = {}) {
   const vp = typeof dom.viewport === "string" ? parseViewport(dom.viewport) : null;
-  const root = rectOf(dom.root?.box);
+  // Position and area are scored painted; the tap floor is a CSS px length, so the CSS size rides along.
+  const tapRect = (b) => ({ ...paintedRect(b), cssW: rectOf(b).w, cssH: rectOf(b).h });
+  const root = paintedRect(dom.root?.box);
   const missing = [];
   let taps, content;
   if (Array.isArray(dom.taps)) {
     // collectDomInfo() has no `sel`: name each tap by id, else tag.class, and
     // flatten multi-line labels so they do not break the markdown table.
-    taps = dom.taps.map((t) => ({ ...t, ...rectOf(t),
+    taps = dom.taps.map((t) => ({ ...t, ...tapRect(t),
       sel: t.sel || (t.id ? "#" + t.id : (t.tag || "?") + (t.cls ? "." + String(t.cls).split(/\s+/)[0] : "")),
       text: String(t.text || "").replace(/\s+/g, " ").trim() }));
   } else {
     missing.push("taps");
     taps = (dom.root?.kids || []).filter((k) => TAP_TAGS.test(k.tag) && !k.hidden && k.box?.w > 0 && k.box?.h > 0)
-      .map((k) => ({ sel: k.id ? "#" + k.id : k.tag, id: k.id, tag: k.tag, cls: k.className, text: k.text, ...rectOf(k.box) }));
+      .map((k) => ({ sel: k.id ? "#" + k.id : k.tag, id: k.id, tag: k.tag, cls: k.className, text: k.text, ...tapRect(k.box) }));
   }
-  if (Array.isArray(dom.content)) content = dom.content.map(rectOf);
-  else { missing.push("content"); content = (dom.root?.kids || []).filter((k) => !k.hidden && k.box?.w > 0).map((k) => rectOf(k.box)); }
+  if (Array.isArray(dom.content)) content = dom.content.map(paintedRect);
+  else { missing.push("content"); content = (dom.root?.kids || []).filter((k) => !k.hidden && k.box?.w > 0).map((k) => paintedRect(k.box)); }
+  // An older dump's taps name no zoom, and the root's says nothing about them (a menu root is 1, its sheet 0.7).
+  if ([...(dom.taps || []), ...(dom.content || [])].some((b) => !(b.zoom > 0))) missing.push("zoom");
   const floor = dom.tapFloor ?? meta.tapFloor ?? (parseFloat(dom.tokens?.tap) || null);
   if (dom.tapFloor == null && meta.tapFloor == null) missing.push("tapFloor");
   return { screen: meta.screen, viewportName: meta.viewport || null, vp, root, taps, content: [...content, ...taps],
@@ -200,7 +209,7 @@ export function scoreScreen(s, { viewport = DEFAULT_VIEWPORT, overrides = {} } =
   const isList = LIST_SCREENS.test(String(s.screen || "")) && !(overrides[s.screen] || PRIMARY_OVERRIDES[s.screen]);
   const { tap: primary, by } = isList ? { tap: null, by: "list" } : pickPrimary(s.screen, taps, overrides);
   const dead = s.root ? deadSpace(s.root, s.content, vp) : null;
-  const under = s.tapFloor ? taps.filter((t) => !t.disabled && Math.min(t.w, t.h) < s.tapFloor - 0.5).length
+  const under = s.tapFloor ? taps.filter((t) => !t.disabled && Math.min(t.cssW ?? t.w, t.cssH ?? t.h) < s.tapFloor - 0.5).length
     : s.smallTapsFromAudit != null ? s.smallTapsFromAudit : null;
   const notes = [];
   let verdict = "good";
