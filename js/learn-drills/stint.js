@@ -8,7 +8,7 @@
    that branch's own lap times, so "fuel gave you −x s/lap, the soft cost +y s/lap" is measured, never a formula.
    Three rounds, one per compound: the fuel slope barely moves, the wear slope does (#6554 §3.2). The Hungaroring:
    its laps are clean and every round's net is clear of TIE (measured refs in tests/data/learn-drill-refs.json
-   "stint": fuel about −0.07/−0.06/−0.03 s/lap, wear about +1.13/+0.25/+0.20 s/lap soft/medium/hard; on Montreal
+   "stint": fuel about −0.10/−0.06/−0.05 s/lap, wear about +1.12/+0.24/+0.20 s/lap soft/medium/hard; on Montreal
    or Albert Park every net sits within ±0.02 s/lap, a coin toss).
    The medal is the lowest tier earned across the three compounds. Refs: tests/data/learn-drill-refs.json
    "stint" (tests/unit/drill-stint-vm.test.mjs).

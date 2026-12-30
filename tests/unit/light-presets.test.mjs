@@ -1,7 +1,6 @@
 /* light-presets.test.mjs — the shipped lighting values must name real knobs.
  *
- * js/lighting/presets.js is 255 profiles carrying 1,921 individual knob
- * settings, keyed "trackId|timeOfDay|weather", and it IS the look everyone sees
+ * js/lighting/presets.js contains the shipped lighting profiles, keyed "trackId|timeOfDay|weather", and it IS the look everyone sees
  * on the deployed build. Each key inside a profile is a `TUNE_DEFS` id.
  *
  * NOTHING CONNECTS THE TWO FILES. The presets are a baked export from the
@@ -102,22 +101,18 @@ test("shipped presets never pin wetness (look=drive)", () => {
     "a shipped LightPresets key sets wetness — strip it (AUTO) and use ssrDryNight/ssrDryDay for dry sheen");
 });
 
-/** Full tod×weather grid: 4 times of day × 5 weathers. Fallthrough-only tracks
- *  have zero `track|…` keys and resolve to `"*"` alone — B batches fill them. */
 const TOD = ["dawn", "day", "dusk", "night"];
-const WX = ["dry", "wet", "rain", "fog", "overcast"];
+const WX = ["dry", "wet", "rain", "storm", "fog", "overcast"];
+const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
+  .filter(f => f.endsWith(".js")).map(f => f.slice(0, -3));
 
 test("every circuit ships a full tod×weather grid with no wetness pins", () => {
-  // B1a fuji/okayama + B1b korea/jerez (2026-09-30), then the last eight (2026-10-04,
-  // each copied from its nearest green-theme sibling) — each had zero track| keys
-  // and resolved to "*" alone. Every js/circuits/<id>.js now ships its own grid.
   const P = presets();
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files found — the scan broke`);
   for (const track of circuits) {
     const keys = TOD.flatMap((tod) => WX.map((wx) => `${track}|${tod}|${wx}`));
     const missing = keys.filter((k) => !P[k] || typeof P[k] !== "object");
-    assert.deepEqual(missing, [], `${track} must ship all 20 tod×weather keys (not "*" fallthrough)`);
+    assert.deepEqual(missing, [], `${track} must ship all 24 tod×weather keys (not "*" fallthrough)`);
     const wetPins = keys.filter((k) => Object.prototype.hasOwnProperty.call(P[k], "wetness"));
     assert.deepEqual(wetPins, [],
       `${track} must not pin LT.wetness (look=drive — road wetness follows physics)`);
@@ -187,8 +182,8 @@ test("shared *|dawn|dry stamp supplies the fleet dawn fill", () => {
   for (const [id, want] of Object.entries(DAWN_DRY_HOIST)) {
     assert.equal(shared[id], want, `*|dawn|dry.${id}`);
   }
-  // sunAzim: 51 of 52 tracks pinned 128.5 per row; it is the stamp's now and
-  // only paul_ricard keeps its own 144.5 (checked resolved, below).
+  // sunAzim: most tracks pinned 128.5 per row; it is the stamp's now and
+  // Paul Ricard, Suzuka and Shanghai have local sun angles (checked below).
   assert.equal(shared.sunAzim, 128.5, "*|dawn|dry.sunAzim is the fleet 128.5");
   const redundant = [];
   for (const key of Object.keys(P)) {
@@ -226,19 +221,17 @@ function resolveLive(trackId, tod, wx, extra = {}) {
     track: { def: { id: trackId, night: tod === "night" } },
     raceTimeOfDay: tod, raceWeather: wx, state: "race",
     applyRaceSettings() {}, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
-    viewRainfall: () => ({ rain: 1, wet: 0.3 }[wx] || 0),   // game.js always defines it; profiles.js gates the drizzle reseed on it
+    viewRainfall: () => ({ rain: 1, storm: 1, wet: 0.3 }[G.raceWeather] || 0),   // game.js always defines it; profiles.js gates the drizzle reseed on it
   });
   const store = vm.runInContext("LightStore", ctx).create(G);
   store.apply();
-  return { LT: vm.runInContext("LightTune.LT", ctx), TUNE_DEFS, store, stored };
+  return { LT: vm.runInContext("LightTune.LT", ctx), TUNE_DEFS, store, stored, G };
 }
 
 test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
   // The REAL LightStore resolver (profiles.js), not a copy of its layering: a
   // resolver bug (shared stamp ignored, pin order swapped) must fail here. A
   // hoist that changed any cell makes two tracks disagree on a fleet knob.
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   const P = presets();
   assert.ok(P["*|dawn|dry"], "expected LightPresets['*|dawn|dry']");
@@ -256,12 +249,10 @@ test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
     "every track must resolve the hoisted dawn|dry knobs to the shared stamp");
 });
 
-test("dawn sunAzim resolves 128.5 on every track but paul_ricard (144.5), in every weather", () => {
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
+test("dawn sun azimuth stays fixed across weather, including the Suzuka and Shanghai glare corrections", () => {
   const wrong = [];
-  for (const track of circuits) for (const wx of ["dry", "fog", "rain"]) {
-    const want = track === "paul_ricard" ? 144.5 : 128.5;
+  for (const track of circuits) for (const wx of WX) {
+    const want = { paul_ricard: 144.5, suzuka: 68.5, shanghai: 158.5 }[track] ?? 128.5;
     const { LT } = resolveLive(track, "dawn", wx);
     if (LT.sunAzim !== want) wrong.push(`${track}|dawn|${wx} sunAzim=${LT.sunAzim} want ${want}`);
   }
@@ -323,8 +314,6 @@ test("day rain resolves the shared wet grade on every track (storm inherits it)"
     saturation: 1.05, contrast: 1.12, exposureMul: 0.92,
     lampLevel: 0, alwaysLampFloor: 0.13, floodEmitMul: 0.08,
   });
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   for (const track of circuits) {
     const { LT } = resolveLive(track, "day", "rain");
@@ -346,8 +335,6 @@ test("M37: day rain/overcast/fog share the dry/wet day lamp floor on every track
       assert.equal(stamp[id], want, `*|day|${wx}.${id}`);
     }
   }
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   const drift = [];
   for (const wx of ["rain", "overcast", "fog"]) {
@@ -373,8 +360,6 @@ test("M37: dawn rain/overcast/fog share dawn lamp pools (47+ rain fallthrough)",
     assert.equal(P[`*|dawn|${wx}`].lampLevel, dry.lampLevel);
     assert.equal(P[`*|dawn|${wx}`].floodEmitMul, dry.floodEmitMul);
   }
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   const drift = [];
   for (const track of circuits) {
@@ -401,8 +386,6 @@ test("overcast and fog nights retain their own lamp pools on every track", () =>
   // Weather does not brighten a street lamp: per-track lampLevel 0.28-0.50 made
   // an overcast/foggy night out-light a clear one (Bryce's 2026-10-21 matrices).
   const P = presets(), expected = { lampLevel: 0.2, poolEnergy: 0.6, lampRadiusMul: 0.8 }, drift = [];
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   for (const wx of ["overcast", "fog"]) {
     for (const id of ["lampLevel", "poolEnergy", "lampRadiusMul"]) {
@@ -431,17 +414,22 @@ test("shared *|dawn|wet stamp supplies the fleet wet-dawn look", () => {
   assert.equal(shared.glowAmp, 2.35);
   assert.equal(shared.wetDark, 1.22);
   const ALLOW = new Set(["fogTint", "mistHeight"]);
+  // At T5 the rising sun sits on the road. These tracks reduce only the
+  // disc and flare relative to the wet-dawn stamp, keeping the light rig.
+  const glare = new Set(["sunDiscSize", "flareMul", "sunCorona", "coronaAureole"]);
   const CORE = ["exposureMul", "ambientMul", "keyMul", "lampLevel", "floodEmitMul", "bloomMul", "glowAmp", "wetDark"];
   const pinned = [];
   for (const key of Object.keys(P)) {
     if (!/\|dawn\|wet$/.test(key) || key.startsWith("*")) continue;
     const o = P[key];
+    const sunAhead = key === "suzuka|dawn|wet" || key === "silverstone|dawn|wet";
+    if (sunAhead) for (const id of glare) assert.ok(o[id] > 0 && o[id] < shared[id], key + "." + id);
     for (const id of Object.keys(o)) {
-      if (ALLOW.has(id)) continue;
+      if (ALLOW.has(id) || (sunAhead && glare.has(id))) continue;
       if (CORE.includes(id) || id in shared) pinned.push(`${key}.${id}=${o[id]}`);
     }
   }
-  assert.deepEqual(pinned, [], "per-track dawn|wet must defer to *|dawn|wet (fogTint/mistHeight exceptions only)");
+  assert.deepEqual(pinned, [], "unexpected override of the shared wet-dawn settings");
 });
 
 test("shared *|day|dry stamp supplies the fleet clear-daylight authenticity knobs", () => {
@@ -504,7 +492,9 @@ test("shared *|day|wet stamp supplies the fleet wet-daylight authenticity knobs"
   }
   assert.deepEqual(pinned, [], "per-track day|wet must defer to *|day|wet (fog/mist/sky exceptions only)");
   const spa = P["spa|day|wet"];
-  assert.ok(spa && Object.keys(spa).every((id) => id === "shadowTintAmt"), "spa|day|wet keeps shadowTintAmt only");
+  assert.deepEqual({ ...spa }, {
+    shadowTintAmt: 0.2, daySkyBlue: 1.14, gradeStr: 1.15, vibrance: 0.32, fogTint: -0.7,
+  }, "Spa keeps its shadow tint and local colour grade over the shared wet-day lighting");
 });
 
 test("shared *|dusk|dry stamp supplies the fleet dry-twilight authenticity knobs", () => {
@@ -592,7 +582,9 @@ test("Spa keeps independent wet and dry night lamp settings", () => {
   assert.equal(player.LT.lampLevel, 0);
   player.store.reset();
   player.store.apply();
-  assert.equal(player.LT.lampLevel, 0.479);
+  assert.equal(player.LT.lampLevel, 0.235);
+  assert.equal(resolveLive("spa", "night", "storm").LT.lampLevel, 0.235);
+  assert.equal(resolveLive("monza", "night", "rain").LT.lampLevel, 0.479);
 });
 
 test("no preset sets a condition-gated knob where its gate is shut (dead entries)", () => {
@@ -634,4 +626,56 @@ test("no preset sets a condition-gated knob where its gate is shut (dead entries
     for (const id of ["sunElev", "sunAzim"]) if (id in o && wx !== "dry") dead.push(`${key}.${id}`);
   }
   assert.deepEqual(dead, [], "a preset sets a knob its condition never reads");
+});
+
+test("storm colours allow saved rain edits and temporary photo overrides", () => {
+  const P = presets();
+  const { LT, store } = resolveLive("monaco", "night", "storm", { saved: { "monaco|night|rain": { tint: 0.42 } } });
+  assert.equal(LT.tint, 0.42);
+  store.beginPhoto();
+  assert.equal(LT.tint, P["monaco|night|storm"].tint);
+  store.setPhoto("tint", 0.34);
+  assert.equal(LT.tint, 0.34);
+  store.endPhoto();
+  assert.equal(LT.tint, 0.42);
+});
+
+test("every circuit applies distinct grades and storms only override rain colours", () => {
+  const P = presets();
+  const colour = ["tint", "gradeStr", "shadowHue", "hiHue", "saturation", "fogTint", "shadows"];
+  for (const track of circuits) {
+    const looks = new Map();
+    const { G, LT, store } = resolveLive(track, "dawn", "dry");
+    for (const tod of TOD) {
+      G.raceTimeOfDay = tod;
+      let rain;
+      for (const wx of WX) {
+        G.raceWeather = wx;
+        store.apply();
+        const key = [track, tod, wx].join("|");
+        const grade = colour.map(id => LT[id]).join(",");
+        assert.ok(!looks.has(grade), key + " duplicates " + looks.get(grade));
+        looks.set(grade, key);
+        if (wx === "rain") rain = { ...LT };
+        if (wx !== "storm") continue;
+        const row = P[key];
+        assert.notEqual(LT.tint, rain.tint, key);
+        for (const id of Object.keys(row)) {
+          assert.ok(["tint", "shadowHue", "saturation", "fogTint"].includes(id), key + "." + id);
+          assert.equal(LT[id], row[id], key + "." + id);
+        }
+        for (const id of Object.keys(rain)) if (!(id in row)) assert.equal(LT[id], rain[id], key + "." + id);
+      }
+    }
+  }
+});
+
+test("Bahrain lifts the shadowed T1 approach while keeping the shared night pools", () => {
+  for (const wx of ["dry", "overcast", "fog"]) {
+    const { LT } = resolveLive("bahrain", "night", wx);
+    assert.ok(LT.shadows > 0 && LT.blacks > 0 && LT.toe < 0, wx);
+    assert.equal(LT.lampBehindBias, 2.5);
+    assert.equal(LT.lampRadiusMul, 0.8);
+    assert.equal(LT.poolEnergy, 0.6);
+  }
 });

@@ -89,7 +89,7 @@ test("CLI clarity (#1702 #1699 #1696 #1694): help paths answer fast without side
     assert.match(r.stdout, want, rel);
   }
   // pick-unit-slices --help must print usage, not a computed plan.
-  assert.equal(run("tools/ci/pick-unit-slices.mjs", "--help").stdout, "usage: node tools/ci/pick-unit-slices.mjs [paths…] [--since REF] [--json] [--all] [--github-output] [--needed-only] [--costs]\n  Which Pure-node CI matrix slices a diff needs; fail-safe: an unclaimed path selects every slice.\n  no paths: the diff against the deploy merge-base.   --help: this text, nothing is computed.\n");
+  assert.equal(run("tools/ci/pick-unit-slices.mjs", "--help").stdout, "usage: node tools/ci/pick-unit-slices.mjs [paths…] [--since REF] [--json] [--all] [--github-output] [--needed-only] [--costs] [--draft-circuits]\n  Which Pure-node CI matrix slices a diff needs; fail-safe: an unclaimed path selects every slice.\n  --draft-circuits: the per-circuit suites and circuit ids a draft runs (ci.yml circuit-checks); an error exits 1.\n  no paths: the diff against the deploy merge-base.   --help: this text, nothing is computed.\n");
   // scan-globals --help writes no artifact. Proved under Node's permission model
   // with every write denied, NOT by comparing artifacts/dep-graph.json's mtime:
   // that file is shared, and a peer test or floor running scan-globals for real

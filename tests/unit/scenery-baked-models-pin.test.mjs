@@ -40,6 +40,12 @@
 // overlapping walls step MIN_SEP apart, rail faces stand clear of each other and of a hoarding, signBoard faces the
 // approaching car, and a guardrail skips the pit complex: verts and inst on all six keys, models (the light-occluder
 // boxes) on cota; lamps unchanged.
+// Re-pinned 2026-12-29 #15315 (PR #15336): cota's walls and boards take circuit colours. verts: six new board runs. inst: the
+// pit wall's 68 slabs split into four colour groups (15 + 22 + 19 + 12). models: only the light-occluder boxes the
+// new boards add; no model moved (the hash without the occluder feed is equal before and after). lamps, monza and
+// singapore unchanged; restoring js/circuits/scenery/cota.js alone restores the old pins (7/7).
+// Same day and PR: the boards moved out of a car's reach and off the tight bends. verts and models (their occluder boxes) only.
+// Re-pinned on the merge with PR #15324 (2026-12-30): both changes together; cota only.
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -63,8 +69,8 @@ const PINS = {
   // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
   "monza|inst": { verts: "d5635a103f2655b2", inst: "0a402665f326aa7e", models: "05b9ecf80cfb76e5", lamps: "0dd39bf2aa0c7096" },
   "monza|copy": { verts: "c3804b604003626c", inst: "bf915772d488ebd5", models: "d919d5308349c235", lamps: "0dd39bf2aa0c7096" },
-  "cota|inst": { verts: "67a9371102f5ec7c", inst: "8993edd2b07576bc", models: "94c2b17c636b586f", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "0d28976d94035fea", inst: "8993edd2b07576bc", models: "94c2b17c636b586f", lamps: "19531eed7326e25e" },
+  "cota|inst": { verts: "10cc273ade15587c", inst: "45885f10652a3dcd", models: "40eba7b88b551318", lamps: "19531eed7326e25e" },
+  "cota|copy": { verts: "8efb77aa0bee429c", inst: "45885f10652a3dcd", models: "40eba7b88b551318", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "3204c18eb3a7c86b", inst: "57316924a30084e4", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "e28dc1e95b28c226", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
