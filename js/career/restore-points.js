@@ -240,6 +240,11 @@ const CareerRestorePoints = (function () {
         const unchanged = () => store.keyRevision(p.key) === p.revision && disk.getItem("apex26." + p.key) === p.raw &&
           JSON.stringify(store.get(p.key, null)) === p.session && sheetRevs(token.flavour, token.slot) === p.sheets;
         if (!unchanged()) return refused("slot-changed");
+        // Validate first: capturing the current slot can evict the selected point from a full history (#15449).
+        const value = parse(p.json), checked = clean(value, token.flavour);
+        if (!checked) return refused("invalid-point");
+        const sheets = p.setups === undefined ? null : parseSheets(p.setups);
+        if (p.setups !== undefined && !sheets) return refused("invalid-point");
         // Keep the value being replaced when possible; failure to retain it is
         // explicit and prevents an undo operation from silently losing its undo.
         // A damaged slot can't be kept: skip its snapshot and say so (#6604).
@@ -250,10 +255,6 @@ const CareerRestorePoints = (function () {
         }
         if (engaged()) return refused("leave-career-first");
         if (!unchanged()) return refused("slot-changed");
-        const value = parse(p.json), checked = clean(value, token.flavour);
-        if (!checked) return refused("invalid-point");
-        const sheets = p.setups === undefined ? null : parseSheets(p.setups);
-        if (p.setups !== undefined && !sheets) return refused("invalid-point");
         const result = store.write(p.key, JSON.parse(checked), { requireDurable: true });
         // Otherwise a small sheet write or deletion can outlive a failed slot write.
         if (!result.durable) return Object.assign({}, result, { ok: false, reloadRequired: false });

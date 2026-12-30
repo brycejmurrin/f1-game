@@ -1,0 +1,1 @@
+Fixed: In a career, a restore point that can't be used no longer pushes your oldest restore point out of the list, and just opening an app still on an older version no longer deletes a contract offer from a team it doesn't know (#15449).
