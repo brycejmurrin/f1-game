@@ -274,6 +274,26 @@ test("fitting an existing paint after a storage refusal keeps the session select
   assert.equal(f.open().h.G.getLiveryId("mercedes"), other.id);
 });
 
+test("deleting the disk paint after a session-only pick keeps a valid saved selection", () => {
+  for (const stillBlocked of [false, true]) {
+    const f = paintFixture(), other = { ...f.old, id: "custom_other", name: "Alternate" };
+    f.storage.setItem(f.rows, JSON.stringify([f.old, other]));
+    const { h, pane } = f.open();
+    f.storage.refuse = key => key === f.fit;
+    pane.querySelectorAll(".cs-liv").find(b => b.dataset.csLivery === other.id).onclick();
+    assert.equal(h.G.getLiveryId("mercedes"), other.id);
+    assert.equal(f.open().h.G.getLiveryId("mercedes"), f.old.id);
+    if (!stillBlocked) f.storage.refuse = () => false;
+    pane.querySelector(".cs-liv-edit").onclick();
+    pane.querySelector(".cs-liv-del").onclick();
+    const { G } = f.open().h;
+    assert.deepEqual(Array.from(G.getCustomLiveries("mercedes"), r => r.id),
+      stillBlocked ? [f.old.id, other.id] : [other.id]);
+    assert.equal(G.getLiveryId("mercedes"), stillBlocked ? f.old.id : other.id);
+    assert.equal(h.G.getLiveryId("mercedes"), other.id);
+  }
+});
+
 test("G2: an era ban never erases a fitted part from the career garage; a permanent lock still remaps", () => {
   const stored = { engine: "hybrid_max", ers: "overcharge", fuel: "custom_formula" };
   const h = harness({ career: true, era: "powertrain", stored });
