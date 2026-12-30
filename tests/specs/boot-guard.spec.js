@@ -194,7 +194,9 @@ test("production CSP: race entry raises no securitypolicyviolation", async ({ br
 
     await page.evaluate(() => window.__apex.race("monza"));
     expect(await overlayText(page)).toBeNull();
-    expect(await page.evaluate(() => window.__cspViolations.slice())).toEqual([]);
+    // A violation is reported as a task of its own: let a drawn frame and one more task pass before reading.
+    expect(await page.evaluate(() => new Promise((done) =>
+      requestAnimationFrame(() => setTimeout(() => done(window.__cspViolations.slice()), 0))))).toEqual([]);
   } finally {
     await context.close();
   }
