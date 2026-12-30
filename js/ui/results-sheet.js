@@ -430,7 +430,7 @@ function buildResults(order, race) {
   // A FORMAT that scores its own order (LAST OUT, #9563 m2) reorders endRace's array in place through its
   // GameModes results hook, so the ceremony and announcer that read the same array after this agree.
   const ranked = GameModes.resultsHook(G, "order"); if (ranked) ranked.order(G, order);
-  noteLastSession("race");
+  if (!G.practice) noteLastSession("race");   // a drill driven to the flag is not the race CONTINUE offers (#15719)
   const els = G.els;
   if (els.results) els.results.dataset.resultsView = "race";
   const season = G.season;
@@ -1085,9 +1085,11 @@ function buildStandings() {
     const c = cars.find((x) => x.driverId === driverId);
     const code = c ? c.code : ((season.driverCodes && season.driverCodes[driverId]) || driverId);
     const color = c ? G.cssCol(c.team.color) : "#555";
-    cardRows.push({ code, name: c ? c.name : "", teamColor: color, value: ptsLabel(season, driverId), you: !!(c && c.isPlayer) });
+    // The title screen can still hold a one-off GP's grid: the save's own seat wins, and a career or older save has none (#15719).
+    const you = season.you ? driverId === season.you : !!(c && c.isPlayer);
+    cardRows.push({ code, name: c ? c.name : "", teamColor: color, value: ptsLabel(season, driverId), you });
     rankRow(driverRanking, i, color, `${code}${c ? `  ${c.name}` : ""}`,
-      ptsLabel(season, driverId), c && c.isPlayer ? " you" : "");
+      ptsLabel(season, driverId), you ? " you" : "");
   });
   const standChips = dep.ShareCardChips; if (standChips) {
     // The card stands where the title above stands: after the sprint, or at the season's end (#15380).
