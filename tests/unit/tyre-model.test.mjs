@@ -1878,7 +1878,7 @@ function info(s, c) { return s.info(c); }
   // Top level: each name has a js/ reader. `_t`: test-only (#10142).
   const KEYS = ["isLevel", "lateralCurve", "CURVE_PEAK_X", "CURVE_PEAK_X_F", "CURVE_FLOOR_R", "CURVE_FALL_W_R", "CURVE_HOLD_R",
     "MIN_LIFE_LAPS", "freeze", "thaw", "optTemp", "brakeBeta", "brakeFront", "arcTemps", "T_WINDOW", "BLIST_OVER", "classRecord",
-    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "RAIN", "aquaInto",
+    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "tractionMul", "RAIN", "aquaInto",
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
@@ -1914,8 +1914,9 @@ function info(s, c) { return s.info(c); }
   });
 
   // Re-recorded for #11221 H7: only the 7 weatherGrip(tread, NaN) rows moved, NaN -> the dry value (diffed row by row).
+  // Re-recorded for #15216: the wet and rain rows of WET_GRIP moved; treadFor and the aquaplane curve did not.
   test("wet grip, tread choice and aquaplaning are bit-identical", () => {
-    assert.equal(sha(wet()), "a5ec1c0e9f985e94647a0cbec734b78038f4e7c8e0b1204a5016368abcbb5b1a");
+    assert.equal(sha(wet()), "0b589d97d9ed907872922e7e4eb1303807ad1e73606f27c04a3e790c4a0ec74b");
   });
 }
 

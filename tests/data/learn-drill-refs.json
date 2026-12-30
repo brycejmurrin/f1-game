@@ -589,7 +589,7 @@
       {
         "mode": "groove",
         "off": 0,
-        "share": 89.21,
+        "share": 89.24,
         "seconds": 70.52,
         "clean": true,
         "medal": "gold"
@@ -597,7 +597,7 @@
       {
         "mode": "centre",
         "off": 0,
-        "share": 65.43,
+        "share": 65.45,
         "seconds": 70.52,
         "clean": true,
         "medal": "bronze"
@@ -605,7 +605,7 @@
       {
         "mode": "groove",
         "off": 1,
-        "share": 90.3,
+        "share": 90.33,
         "seconds": 70.42,
         "clean": true,
         "medal": "gold"
@@ -613,7 +613,7 @@
       {
         "mode": "groove",
         "off": -1,
-        "share": 85.6,
+        "share": 85.58,
         "seconds": 70.52,
         "clean": true,
         "medal": "gold"
@@ -621,7 +621,7 @@
       {
         "mode": "groove",
         "off": 2,
-        "share": 72.01,
+        "share": 71.97,
         "seconds": 70.42,
         "clean": true,
         "medal": "bronze"
@@ -637,7 +637,7 @@
       {
         "mode": "groove",
         "off": 3,
-        "share": 54.71,
+        "share": 54.69,
         "seconds": 70.42,
         "clean": true,
         "medal": null
@@ -653,7 +653,7 @@
       {
         "mode": "groove",
         "off": 4,
-        "share": 39.89,
+        "share": 39.91,
         "seconds": 70.32,
         "clean": true,
         "medal": null
@@ -661,7 +661,7 @@
       {
         "mode": "groove",
         "off": -4,
-        "share": 49.87,
+        "share": 49.82,
         "seconds": 70.62,
         "clean": true,
         "medal": null

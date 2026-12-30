@@ -45,9 +45,9 @@
     },
     {
       "file": "tests/unit/race-settings-vm.test.mjs",
-      "line": "assert.ok(ref.wet < ref.dry * 1.03 && ref.rain < ref.dry * 1.02,",
-      "to": 1.03,
-      "reason": "Bryce pick A (#8151, c7334290176) accepted DOWNFORCE 1.3; retune tracked in #8153. Wet pole ceiling 2 % -> 3 % of the dry lap (measured 2.78 %); the rain ceiling stays 2 %. Bryce accepted this as a tolerance exception by AskUserQuestion 2026-12-02 ~06:36Z, recorded on #8151 (issuecomment-7337199133)."
+      "line": "assert.ok(ref.wet < ref.dry * 1.08 && ref.rain < ref.dry * 1.10, `…but the right tyre keeps it within 8 % (wet) / 10 % (rain) of the dry lap ${figs}`);",
+      "to": 1.08,
+      "reason": "Bryce 2026-12-29 (#15216, relay on #7148) picked \"rain costs much more\", which replaces the 3 % (wet) / 2 % (rain) limit he accepted for DOWNFORCE 1.3 (c7337199133, #8151). Measured +6.0 % and +8.0 % at Monza. The same test now also needs at least +4 % (wet) and +6 % (rain), and rain slower than wet. Orchestrator decision on PR #15835."
     },
     {
       "file": "tests/unit/drill-grip-vm.test.mjs",

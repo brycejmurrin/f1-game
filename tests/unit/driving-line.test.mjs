@@ -557,6 +557,44 @@ test("in full rain the line and brake cue stay at or under what the car holds, o
   } finally { g.close(); }
 });
 
+// #15216: a wet road takes the whole grip loss from the pedal, so the ribbon must start braking earlier too:
+// with the dry budget it left less road than the car needs to slow for the corner.
+test("in full rain the line leaves the car room to brake, on slicks and on full wets (#15216)", async () => {
+  const { g, api } = await rainGame();
+  try {
+    await g.race("monza", "default", "rain");
+    const G = g.G, P = G.player, DL = load(), V0 = 50, V1 = 30;
+    for (const c of G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+    for (const fit of ["medium", "wet"]) {
+      g.apex.tyres({ fit });
+      pinTread(P, fit);
+      g.pumpFrame();
+      const live = api();
+      g.apex.jump(0, V0, 0); P.speed = V0;
+      g.apex.setInput({ steer: 0, throttle: false, brake: true });
+      let car = 0;
+      for (let i = 0; i < 1200 && P.speed > V1; i++) { pinTread(P, fit); g.step(1, 1 / 60); car += P.speed / 60; }
+      g.apex.setInput({ steer: 0, throttle: false, brake: false });
+      assert.ok(P.speed <= V1 && car > 0, `${fit}: the car slowed to ${V1}`);
+      const room = (brake) => {
+        const st = stadium({ R: 20 });   // a hairpin: its cap sits under V1 on both tyres
+        DL.reset();
+        DL.build({ ...st, latMax: live.latMax, downforce: live.downforce, brake, accel: live.accel, vTop: live.vTop, grip: live.grip });
+        let s = st.straight;
+        while (s > 0 && DL.speedAt(s) < V1) s--;
+        const at = s;
+        while (s > 0 && DL.speedAt(s) < V0) s--;
+        assert.ok(s > 0 && at < st.straight, `${fit}: the line passes ${V0} and ${V1} before the corner`);
+        return at - s;
+      };
+      const line = room(live.brake), dry = room(live.brake / live.grip);
+      const say = `${fit}: car ${car.toFixed(1)} m, line ${line} m, dry budget ${dry} m`;
+      assert.ok(line >= car, say);
+      if (fit === "medium") assert.ok(dry < car, `${say}: the dry budget was the bug`);
+    }
+  } finally { g.close(); }
+});
+
 test("the line does not rebuild while wetness changes inside one 0.05 step (#14523)", async () => {
   const { g, api, resets } = await rainGame();
   try {

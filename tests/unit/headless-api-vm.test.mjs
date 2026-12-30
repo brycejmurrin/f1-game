@@ -145,11 +145,11 @@ test("wallR > x (right wall is to the right of the car)", async () => {
   gt(obs.wallR, obs.x);
 });
 
-test("wet weather sets gripMult to 0.82", async () => {
+test("wet weather sets gripMult to 0.70", async () => {
   await loadRace();
   g.apex.weather("wet");
   const obs = g.apex.obs();
-  closeTo(obs.gripMult, 0.82, 2);
+  closeTo(obs.gripMult, 0.70, 2);   // WET_GRIP.wet[0]; 0.82 before #15216
   assert.equal(obs.weather, "wet");
 });
 
