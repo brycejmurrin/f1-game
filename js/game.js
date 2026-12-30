@@ -9361,11 +9361,11 @@ $("mb-garage").onclick = () => { if (isChampionship()) setFlow("gp"); session = 
 // world costs nothing while you are in there.
 let pitWorkSpec = null;
 /** What the car IS, as one comparable string: the parts sheet and the set-up.
- *  A visit that changes neither is free — the stop is only charged for work
- *  that happened. */
+ *  A visit that changes neither is free: only work that happened is charged. The tyres
+ *  row is left out, as the crew fits the PIT STRATEGY call, never the garage's (#15387). */
 function carSpecKey() {
   const team = player ? player.team : Teams.LIST[teamIdx];
-  try { return JSON.stringify([getTeamParts(team.id), SetupTune.get(team.id)]); } catch (e) { return null; }
+  try { return JSON.stringify([{ ...getTeamParts(team.id), tyres: 0 }, SetupTune.get(team.id)]); } catch (e) { return null; }
 }
 function openPitWork() {
   if (state !== "race" || paused || netPlay.active() || !pits.canWork(player) || !garageWarm()) return;
@@ -9382,7 +9382,7 @@ function closePitWork() {
   const changed = pitWorkSpec != null && carSpecKey() !== pitWorkSpec;
   pitWorkSpec = null;
   const added = changed ? pits.addWork(player) : 0;
-  if (added > 0 && typeof announce === "function") announce("WORK DONE — +" + added + "s", 1.8, "race");
+  if (added > 0) announce("WORK DONE — +" + added + "s", 1.8, "race");
   paused = false;
   if (!netPlay.active()) holdRaceWake();   // a hidden tab under the garage may have released the screen lock; RETURN TO RACE holds it again
   lastFrame = performance.now();       // or the frozen minutes arrive as one dt

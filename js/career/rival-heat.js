@@ -32,7 +32,11 @@ const RivalHeat = (function () {
     if (!career || !facts) return 0;
     const id = rivalId(career);
     if (!id) return 0;
-    if (career.rivalHeatId !== id) { career.rivalHeatId = id; career.rivalHeat = Math.max(heat(career), BRIEF); }
+    if (career.rivalHeatId !== id) {
+      // No earlier rival: keep media answers given before the first race. A swapped rival starts clean.
+      career.rivalHeat = career.rivalHeatId ? BRIEF : Math.max(heat(career), BRIEF);
+      career.rivalHeatId = id;
+    }
     const before = heat(career);
     let d = 0;
     if (facts.pos > 0 && facts.rivalPos > 0) d += facts.rivalPos < facts.pos ? AHEAD : BEHIND;

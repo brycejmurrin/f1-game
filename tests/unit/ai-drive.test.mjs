@@ -2565,6 +2565,20 @@ test("pace edges match the pre-#13059 paceEdgeN on a grid (dead floor arm remove
     assert.equal(none.rivalHeat, 7);
   });
 
+  test("settle: a swapped rival drops the old grudge; the first rival keeps pre-race media heat (#15361)", () => {
+    const { RH } = load(null);
+    const c = careerWith(48);
+    RH.rollover(c);
+    c.deal.goal.value = "redbull:0";
+    RH.settle(c, { pos: 1, rivalPos: 2 });
+    assert.equal(c.rivalHeat, RH.BRIEF + RH.BEHIND);
+    const first = careerWith(20, null);
+    first.deal.goal.value = "ferrari:1";
+    RH.settle(first, { pos: 0, rivalPos: 0 });
+    assert.equal(first.rivalHeat, 20);
+    assert.equal(first.rivalHeatId, "ferrari:1");
+  });
+
   test("factsFrom finds the rival car by team:seat and reads session contacts", () => {
     const { RH } = load(null);
     const c = careerWith(0);

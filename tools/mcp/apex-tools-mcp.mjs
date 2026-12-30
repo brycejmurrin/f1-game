@@ -2690,18 +2690,19 @@ export function warmEvalEligible(expr) {
   }
   return null;
 }
-let warmTreeFiles = null;
-/** The newest mtime of what the warm child loaded: js/**, index.html and the VM harness. A change drops the child. */
+/** Path, mtime and size of each file the warm child loaded: js/**, index.html and the VM harness. A change drops the child.
+ * Listed on every call, so an added, deleted or renamed file counts, and a missing one cannot hide a later edit (#15398). */
 export function warmTreeStamp(root = ROOT) {
-  warmTreeFiles ||= [
-    ...fs.readdirSync(path.join(root, "js"), { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => path.join(root, "js", f)),
+  const files = [
+    ...fs.readdirSync(path.join(root, "js"), { recursive: true }).filter((f) => f.endsWith(".js")).sort().map((f) => path.join(root, "js", f)),
     ...["index.html", "tools/lib/game-vm.cjs", "tools/shot/apex-eval.mjs", "tools/manifest.cjs"].map((f) => path.join(root, f)),
   ];
-  let max = 0;
   // APEX_WARM_TREE_EXTRA: one more watched file, so a unit test can stand in for a tree edit without touching js/.
-  const extra = process.env.APEX_WARM_TREE_EXTRA ? [process.env.APEX_WARM_TREE_EXTRA] : [];
-  for (const f of [...warmTreeFiles, ...extra]) { try { max = Math.max(max, fs.statSync(f).mtimeMs); } catch { max = Infinity; } }
-  return max;
+  if (process.env.APEX_WARM_TREE_EXTRA) files.push(process.env.APEX_WARM_TREE_EXTRA);
+  return files.map((f) => {
+    const st = fs.statSync(f, { throwIfNoEntry: false });
+    return st ? `${f}:${st.mtimeMs}:${st.size}` : `${f}:missing`;
+  }).join("\n");
 }
 /** Kill the warm child (if any) and free its slot once it is gone. */
 function dropWarmVm(why) {

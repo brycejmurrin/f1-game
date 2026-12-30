@@ -80,7 +80,7 @@ export const GROUP_LANES = 8;
  *  the shards will not take GitHub-hosted slots: the target branch's browser-group.yml reads `vars.APEX_BROWSER_RUNNER`
  *  for its runs-on (branches synced past 0575bc45, #6033) AND that variable is set. Otherwise the default 8 keeps the
  *  28 + 8 budget above. browser-group.yml's group is `browser-group-lane-<lane>`, so a lane above 8 is simply a new
- *  group. Bryce's value with Ubicloud: 24 (docs/TESTING.md §CI runners). Pure. */
+ *  group (docs/TESTING.md §CI runners). Pure. */
 export const MAX_GROUP_LANES = 128;
 export function groupLanes(env = process.env, args = []) {
   const i = args.indexOf("--group-lanes");
