@@ -37,6 +37,7 @@ const RaceInsights = (function () {
   const THREAT = 0.02;
   const APEX_RUNOUT = 670;     // m past the turn: the apex drill ends just past lines.js's gate
   const HOLD_CAP = 30;         // seconds of pressure that count as a full defence
+  const CORNER_EXIT = 100;     // m past a turn: a corner goal set here is still in that corner
   const GRIP_GATE = 150;       // m past the turn: the grip drill's finish gate (#6551 §2)
   const THERMAL_LINE = 150;    // m before the line: the Tyre Thermal Lab's finish gate (a 1-lap drill race ends at it)
   const CHARGE_LINE = 30;      // m before the line: the Charge-Sustaining Lap's gate (#6550 D2)
@@ -144,18 +145,19 @@ const RaceInsights = (function () {
         attacked: false, conceded: false, gifted: false, gaveUp: false, cleared: 0,
         passing: new Set(), clearedIds: new Set(),
         clean: true, reason: "", done: false };
+      // CORNER: the run cannot end before the next curated apex, so a swerve on the straight is not the corner (#15388).
+      // Set within CORNER_EXIT m past an apex, or with no curated turn, the lateral-load rule stands alone.
+      if (mode === "corner") { const ahead = turnAhead(c); drill.apexProg = Number.isFinite(ahead) && turnAhead(c, -1) > CORNER_EXIT ? c.prog + ahead : c.prog; }
       // GRIP: the next curated turn (track.def.turns, racing-lap fractions as the thumb drill reads them: metadata,
       // never the curvature table) and a gate GRIP_GATE m past it, in the car's own cumulative arc.
       if (mode === "grip") {
-        const L = G.track && G.track.total, turns = (G.track && G.track.def && G.track.def.turns) || [];
-        const ahead = L > 0 ? Math.min(...turns.map(f => ((f * L - c.s) % L + L) % L).filter(d => d > 1)) : Infinity;
+        const ahead = turnAhead(c);
         if (!Number.isFinite(ahead)) { G.announce("NO TURN AHEAD TO BRAKE FOR", 2, "practice"); drill = null; return false; }
         drill.apexProg = c.prog + ahead; drill.gateProg = drill.apexProg + GRIP_GATE;
       }
       // APEX: the next curated turn (def.turns metadata, never the arc), finished APEX_RUNOUT m past it.
       if (mode === "apex") {
-        const L = G.track && G.track.total, turns = (G.track && G.track.def && G.track.def.turns) || [];
-        const ahead = L > 0 ? Math.min(...turns.map(f => ((f * L - c.s) % L + L) % L).filter(d => d > 1)) : Infinity;
+        const ahead = turnAhead(c);
         if (!Number.isFinite(ahead)) { drill = null; return refuse("NO TURN AHEAD TO APEX"); }
         drill.endProg = c.prog + ahead + APEX_RUNOUT;
       }
@@ -167,6 +169,12 @@ const RaceInsights = (function () {
         stint: c.tyreStints || 0, compound: c.tyre && c.tyre.id, wet: G.trackWetness ? G.trackWetness() : 0, start: null };
       event("practice", MasteryStore.DRILLS[mode] + " — unscored");
       return true;
+    }
+    // Metres to the next curated turn apex (dir -1: back to the last one), from def.turns metadata, never the
+    // curvature table; Infinity with none.
+    function turnAhead(c, dir = 1) {
+      const L = G.track && G.track.total, turns = (G.track && G.track.def && G.track.def.turns) || [];
+      return L > 0 ? Math.min(...turns.map(f => ((dir * (f * L - c.s)) % L + L) % L).filter(d => d > 1)) : Infinity;
     }
     // The first failure is the one the driver needs to hear; later ones follow from it.
     function failDrill(reason) { if (drill && !drill.done && drill.clean) { drill.clean = false; drill.reason = reason; } }
@@ -341,6 +349,8 @@ const RaceInsights = (function () {
       if (drill.mode === "sector" || drill.mode === "groove") {
         if (current.sector !== drill.sector && current.prog - drill.startProg > 10) finishDrill(current, c);
       } else if (drill.mode === "corner") {
+        // Loaded and unloaded short of the apex: a swerve, so the corner has yet to open.
+        if (drill.phase === 2 && current.prog < drill.apexProg) { drill.phase = 0; drill.minSpeed = Infinity; drill.exitSpeed = 0; }
         if (drill.phase === 2 && moving) finishDrill(current, c);
         else if (v < 1) { failDrill(drill.phase ? "stopped in the corner" : "stopped before the corner"); finishDrill(current, c); }
       } else if (drill.mode === "lap") {
