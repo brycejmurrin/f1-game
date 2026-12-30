@@ -70,11 +70,12 @@ const NetRtc = (function () {
     const EVENT_INBOX_CAP = 256;
     const INBOX_BYTE_CAP = 1024 * 1024;
     // Types whose loss breaks race flow — queue in order when the buffer is full
-    // rather than drop. Non-critical (STRATEGY/QLIVE — re-sent every second or a
-    // live preview) may be dropped. QUALI is the whole grid ("a wrong grid for the
-    // whole race" when lost), LAP carries fin/retired, SETTINGS/HELLO/READY are
-    // sent once per change and never repeated. All are a handful per session, so
-    // the queue stays small. Table is module-level EVENT_CRITICAL (loopback shares it).
+    // rather than drop. Others may be dropped: QLIVE (a live preview), STRATEGY
+    // (simple values repeat each second; tyre, next tyre and stint log go per pit
+    // phase change; a later one, if any, repairs a loss — strategy-wire.js). QUALI is
+    // the whole grid ("a wrong grid for the whole race" when lost), LAP carries
+    // fin/retired, SETTINGS/HELLO/READY go once per change and never repeat. All
+    // are a handful per session, so the queue stays small (see EVENT_CRITICAL).
     let inbox = [];
     // pump()'s other buffer: it swaps with inbox, so a frame with mail
     // allocates no batch copy. null while a pump walks it (see ep.pump).

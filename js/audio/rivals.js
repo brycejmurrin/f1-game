@@ -30,7 +30,7 @@
  */
 var RivalAudio = (() => {
   const SLOTS = 4;
-  // Engine voices are 2 on mobile / 4 on desktop (GameAudio.RIVAL_VOICES_*).
+  // Engine voices are 2 on mobile / 4 on desktop (RIVAL_VOICES_DESKTOP / _MOBILE below).
   // Binding cars to slots 0..3 on a phone made setRivals fall back to rank and
   // swap voices when two out-of-range cars traded places (BUGS M32). Cap the
   // car→slot map to the live engine count; pass-by whoosh still uses SLOTS.
