@@ -882,6 +882,11 @@ test("safe-area clamp: a saved scale with no saved x or y is shifted and clamped
   const r = node.getBoundingClientRect();
   assert.deepEqual([r.left, r.bottom], [0, 393], "pulled back on screen");
   assert.ok([...sheets][0].textContent.includes("translate:calc(0vw + var(--sp-dx,0px)) calc(0vh + var(--sp-dy,0px))"), "the shift reaches the node");
+  // The same region inside a vertical scroller: y is reached by scrolling and stays; x is still clamped.
+  node.parentElement = { scrollHeight: 900, clientHeight: 300, scrollWidth: 852, clientWidth: 852 };
+  sb.getComputedStyle = el => el === node.parentElement ? { overflowX: "hidden", overflowY: "auto" } : { getPropertyValue: () => "" };
+  sb.ScreenPlacement.save("photo-controls", "landscape", { move: { scale: 1.3 } });
+  assert.deepEqual([props.get("--sp-dx"), props.get("--sp-dy")], ["30px", undefined]);
 });
 
 test("region saves validate input, preserve both orientation and screen boundaries, and remove adaptive defaults", () => {
