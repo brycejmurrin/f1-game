@@ -5,7 +5,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
-import { gameSource } from "../helpers/game-source.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (name) => fs.readFileSync(new URL("../../" + name, import.meta.url), "utf8");
 // SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
@@ -213,7 +213,7 @@ test("a card announced through game.js's banner is listed under RACE MESSAGES", 
     hudPrefs: { hudProfile: "full" }, camMode: 0, CAM_MODES: [{ id: "chase" }], RadioVoice: { SPEAKERS: {} }, radioVoice: { say() {} }, GameAudio: { radioLeadS: () => 0, radioSting() {} } });
   h.run("js/ui/race-message-history.js", "RaceMessageHistory");
   h.run("js/race/announce-banner.js", "AnnounceBanner");
-  vm.runInContext(`let raceMessageHistory = null;\nconst player = G.player, state = G.state;\n${banner}\n${wire}`, h.sb, { filename: absSrc("js/race/announce-banner.js") });
+  vm.runInContext(`let raceMessageHistory = null;\nconst player = G.player, state = G.state;\n${banner}\n${wire}`, h.sb, { filename: absSrc(GAME_REL) });
   vm.runInContext('banner.announce("BOX THIS LAP", 4, "box")', h.sb);
   assert.equal(h.sb.els.announceText.textContent, "BOX THIS LAP", "the card was shown");
   const fold = doors.children.find((c) => c.id === "pm-message-history");

@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
-import { gameSource } from "../helpers/game-source.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 
 
 
@@ -713,7 +713,7 @@ test("LEARN hands the thumb trainer the race-dock preview it was created with", 
     ThumbTrainer: { open: (_G, opts) => { opened.push(opts.drive); opts.preview?.(true); } } });   // thumb-trainer.js's own optional call
   vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
   const src = gameSource(), at = src.indexOf("titleMenu = TitleMenu.create(");   // game.js's own call, run as it ships
-  vm.runInContext(src.slice(at, src.indexOf("\nconst onboard", at)), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  vm.runInContext(src.slice(at, src.indexOf("\nconst onboard", at)), ctx, { filename: absSrc(GAME_REL) });
   door.dispatchEvent({ type: "click" });
   await new Promise((r) => setImmediate(r));
   assert.equal(typeof openTrainer, "function", "the LEARN door opened");
