@@ -265,27 +265,30 @@ const PhoneRecorder = (function () {
       const txt = JSON.stringify(Object.assign({}, rec, { samples: rec.samples.slice(blockFrom), block: blockNo }));
       blockChars[blockNo] = txt.length;
       let held = fullChars; for (let i = blockOldest; i <= blockNo; i++) held += blockChars[i];
-      // Over the storage budget the OLDEST blocks go: the newest samples are the ones a tab kill must not lose.
-      while (held > MAX_SAVE_CHARS && blockOldest < blockNo) { held -= blockChars[blockOldest]; if (env.drop) env.drop(blockOldest); blockOldest++; }
-      env.save(txt, blockNo);
+      // Over the storage budget, or refused, the OLDEST blocks go: the newest samples are the ones a tab kill must not lose.
+      // The last block is always tried.
+      while (((held > MAX_SAVE_CHARS && blockOldest < blockNo) || env.save(txt, blockNo) === false) && blockOldest < blockNo) {
+        held -= blockChars[blockOldest]; if (env.drop) env.drop(blockOldest); blockOldest++;
+      }
     }
     // The whole recording, in place of its blocks. Never from a periodic sample.
     function persist() {
       const n = rec ? rec.samples.length : 0;
-      let s = rec ? mirrorShift : 0, keep, txt;
+      let keep, txt;
       // Blocks first: both copies at once could pass the origin's quota. Every slot, for a killed run's leftovers.
       if (env.drop) for (let i = 0; i < BLOCKS; i++) env.drop(i);
       blockNo = blockOldest = 0; blockFrom = n; blockChars = []; fullChars = 0;
       // Over the storage budget: mirror the NEWEST samples. Skipping the write left an older, smaller copy
       // in storage, which adopt() then loaded as the latest after a tab kill. SHARE still carries every sample.
-      for (;; s++) {
+      for (let s = mirrorShift;; s++) {
         keep = n >> s;
         txt = s ? JSON.stringify(Object.assign({}, rec, { samples: keep ? rec.samples.slice(-keep) : [], truncated: true, mirroredSamples: keep })) : serialize();
-        // Refused by a nearly full origin: a smaller copy still beats losing the run.
-        if (txt.length <= MAX_SAVE_CHARS && env.save(txt) !== false) { fullChars = txt.length; break; }
+        // Refused by a nearly full origin: a smaller copy still beats losing the run. Only the budget's cut is kept
+        // for the next write; the origin may have room by then.
+        if (txt.length > MAX_SAVE_CHARS) mirrorShift = s + 1;
+        else if (env.save(txt) !== false) { fullChars = txt.length; break; }
         if (!keep) break;
       }
-      mirrorShift = s;
     }
     function start(opts) {
       if (on) return false;

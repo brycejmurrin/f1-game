@@ -334,6 +334,34 @@ test("a refused STOP write is retried smaller, so the run is not lost with its b
   assert.equal(last.mirroredSamples, last.samples.length);
 });
 
+test("a refused write does not shrink a later one that has room (#15640)", () => {
+  const PR = load(), { f, slots } = storedEnv(), r = PR.create(f.env), save = f.env.save;
+  r.start(); for (let n = 0; n < 40; n++) { f.t += 34000; r.sample("window"); }
+  f.env.save = () => false;
+  r.attach("gpuTest", { ok: true });
+  f.env.save = save;
+  r.stop();
+  assert.equal(slots.get("full"), r.serialize(), "every sample, not the refused write's cut");
+});
+
+test("on a full origin a refused block replaces the oldest one, so the newest samples survive a kill (#15640)", () => {
+  const PR = load(), { f, slots, stored } = storedEnv(), r = PR.create(f.env), save = f.env.save;
+  f.env.save = (txt, slot) => (stored() - (slots.get(slot ?? "full") || "").length + txt.length > 60000 ? false : save(txt, slot));
+  r.start(); for (let n = 0; n < 60; n++) { f.t += 34000; r.sample("window"); }
+  const next = PR.create(f.env);
+  assert.equal(next.adopt(f.env.load()), true);
+  assert.equal(next.record().samples.at(-1).n, 60);
+  assert.equal(next.record().truncated, true);
+});
+
+test("a whole copy that fills the storage budget does not stop the next block (#15640)", () => {
+  const PR = load(), { f, slots } = storedEnv(), r = PR.create(f.env);
+  r.start(); r.attach("gpuTest", "x".repeat(600000 - r.serialize().length - 100));
+  assert.ok(slots.get("full").length > 599000, "the premise: the whole copy was stored, just under the budget");
+  r.sample("window");
+  assert.equal(JSON.parse(slots.get(0)).samples.at(-1).n, 1);
+});
+
 test("a recording saved by a build before the blocks is adopted unchanged (#15640)", () => {
   const PR = load(), { f, slots } = storedEnv();
   const old = { schema: PR.SCHEMA, startedAt: "2026-12-01T00:00:00.000Z", endedAt: null, facts: {}, cadence: null, samples: [{ n: 0 }, { n: 1 }], events: [], truncated: false };

@@ -714,7 +714,11 @@ test("bench-run: a benchmark started during a live recording copies no recorder 
     assert.equal(B.run("current"), true);
     const plan = JSON.parse(ls.getItem(B.KEY));
     assert.deepEqual(Object.keys(plan.restore).filter((k) => k.startsWith("apex26.phoneRec")), [], "no recorder key in the plan");
-    if (refused) continue;
+    if (refused) {
+      assert.equal(JSON.parse(store.get("apex26.phoneRec")).samples.length, 1, "the START copy outlives a refused fold");
+      assert.equal(live.count(), 21, "and the page still holds every sample for SHARE");
+      continue;
+    }
     store.set("apex26.phoneRec", "the run's soak recording");
     B.stop();
     await new Promise((r) => setImmediate(r));
