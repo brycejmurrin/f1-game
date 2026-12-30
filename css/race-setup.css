@@ -1,8 +1,8 @@
 @layer components {
 /* Apex 26 — race setup styles. Load order: tools/manifest.cjs CSS. */
 /* ---------- season setup (#season-setup) ----------
-   ZERO NEW CLASSES, deliberately: tests/unit/css-class-ratchet.test.mjs sits at
-   its ceiling and its failure message asks for "a custom property on a context
+   ZERO NEW CLASSES, deliberately: the cssClasses ratchet (tests/data) sits at
+   its ceiling and asks for "a custom property on a context
    selector instead of a new class". Everything below is an ID scoping a class
    that already exists — the calendar rows are .season-upcoming-row (above), the
    circuit shelf is .track-row (below), the six weekend-rule choices are

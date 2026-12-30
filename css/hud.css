@@ -253,7 +253,7 @@ body:not(.hud-prof-broadcast) #hud-best { color: var(--hud-glance); }
   /* The background and padding stay on the CONTAINER rather than moving to the
      two child readouts as separate chips, so one plate frames both lines when
      either has text. (The dotted child-class name is spelled out nowhere in
-     this file on purpose: tests/unit/css-class-ratchet.test.mjs counts class
+     this file on purpose: the cssClasses ratchet (tests/data) counts class
      tokens by regex and does not skip comments, so writing it here alone
      pushed the count over.) When BOTH children are empty the plate collapses
      — see `.hud-gaps[data-empty]` below — so a ~10×10 junk chip does not sit

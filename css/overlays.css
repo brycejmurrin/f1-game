@@ -1884,9 +1884,9 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
 }
 @keyframes row-in { from { opacity: 0; transform: translateY(6px); } }
 /* RESULTS · PINNED PODIUM (design pass #1, docs/notes/DESIGN-PASS-1-2026-10-30.md).
-   On a short landscape phone the sheet opens on your row (revealYouRow) with
-   the podium scrolled away, and every driver took two lines because TYRE
-   STINTS sat under the name: at P12 you saw P11-P13 and nothing else. Here
+   On a short landscape phone the sheet opened on your row, podium scrolled
+   away (it now opens at the top: resultsAtTop in results-sheet). Every driver
+   also took two lines (STINTS under the name): at P12 you saw P11-P13 only. Here
    each classification row is ONE fixed-height line (the stints disclosure
    sits beside the name), and P1, P2, P3 stick under each other at the top
    with your row under them, so "me against the front" is on screen at every
