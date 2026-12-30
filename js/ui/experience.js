@@ -7,8 +7,8 @@ const UiExperience = (function () {
   // of TIME TRIAL. Cleared in capture on the other session doors so their
   // open handlers paint the right title.
   let practicePick = false;
-  let hidePracticeBrief = () => {};
-  let practiceDoor;   // set by create(); the results sheet opens it too (#15541)
+  // practiceFn: the PRACTICE button's handler, set by create(); the results sheet opens it too (#15541).
+  let hidePracticeBrief = () => {}, practiceFn;
   function isPracticePick() { return practicePick; }
   function leavePracticePick() {
     practicePick = false;
@@ -289,7 +289,7 @@ const UiExperience = (function () {
     }
     function wire(id, fn) { const b = $(id); if (b) b.onclick = fn; }
     wire("mb-watch", deps.openWatch);
-    wire("mb-practice", practiceDoor = () => {
+    wire("mb-practice", practiceFn = () => {
       wantedPractice = practicePick = true;
       deps.openPractice();
       showPractice();
@@ -380,9 +380,7 @@ const UiExperience = (function () {
     // Capture: hide the brief BEFORE the other doors' open handlers paint
     // the picker, or Time Trial would inherit PRACTICE from the last visit.
     for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-season", "mb-career", "mb-continue", "sel-back"]) {
-      const b = $(id); if (b) b.addEventListener("click", () => {
-        wantedPractice = false; practicePick = false; showPractice();
-      }, true);
+      const b = $(id); if (b) b.addEventListener("click", leavePracticePick, true);
     }
     const context = $("pm-race-context");
     function refreshPause() {
@@ -762,6 +760,6 @@ const UiExperience = (function () {
         deps.curtain?.shown("home", "track"); },
       state: () => ({ home, painted, failure, scene: scene(), world: world.state() }) };
   }
-  return { create, raceBrief, openPhoto, homeVariation, isPracticePick, leavePracticePick, openPractice: () => practiceDoor(), resumeArm, resumeHolding };
+  return { create, raceBrief, openPhoto, homeVariation, isPracticePick, leavePracticePick, openPractice: () => practiceFn(), resumeArm, resumeHolding };
 })();
 Object.freeze(UiExperience);
