@@ -370,9 +370,8 @@
       // Gold-3 row moved to 14 (#6007 clip-audit).
       spectatorHill(0.146, 0.170, 1, 30.5, { rows: 5, rise: 1.5, density: 0.6, step: 6,
         grass: [0.22, 0.36, 0.18], riser: [0.34, 0.33, 0.30] });
-      // Gap 2.9 (was 3): the gap-4 marshal posts hang their flag panel at 3.0 m, so a
-      // board at 3 stood 2 cm off it and fought from 174 m at near 0.09 (#12290).
-      sponsorHoarding(0.10, 0.18, -1, 2.9, { h: 1.2, step: 12,
+      // Just behind the driving limit: at 2.9 on open run-off the car drove through it (#15323).
+      sponsorHoarding(0.10, 0.18, -1, 10.1, { h: 1.2, step: 12,
         palette: [[0.93, 0.93, 0.92], [0.03, 0.36, 0.24], [0.82, 0.10, 0.12]].flatMap((c) => [c, c, c]) });
       // Sponsor boards in 36 m one-colour blocks (#15316): Belgian black, yellow and red with white, behind the corner tyres; the forest stretches stay bare.
       {

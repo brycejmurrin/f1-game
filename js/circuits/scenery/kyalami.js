@@ -186,7 +186,7 @@
       }
       broadcastCompound(K(RACE(235)), -1, 70, { vans: 3, dishes: 2, mastH: 9 });
       // Spectator side of the pit straight (outside, +1), opposite the pits.
-      sponsorHoarding(RACE(-220), RACE(220), 1, 7, { h: 2.4, step: 12,
+      sponsorHoarding(RACE(-220), RACE(220), 1, 10.1, { h: 2.4, step: 12,
         palette: [[0.80, 0.10, 0.12], [0.80, 0.10, 0.12], [0.93, 0.93, 0.91], [0.93, 0.93, 0.91], [0.13, 0.13, 0.15], [0.13, 0.13, 0.15]] });
 
       // Sponsor boards in 36 m one-colour blocks (#15316): Kyalami's red, black and gold, with South African green on the outfield.
@@ -269,7 +269,7 @@
       // Side +1 (the outside, opposite the infield pits), centred 20 m past
       // the line. Gap 36 (was 16): past the dual_lite S/F orbit eye
       // (~28 m lateral) so start cells see the Highveld pit straight, not the
-      // lean-to underside (#3316). Sponsor hoarding stays at 7 m.
+      // lean-to underside (#3316). Sponsor hoarding is at 10.1 m.
       {
         const side = 1, dist = 36, kGS = K(RACE(20));
         const a = anchor(kGS, side, dist);
@@ -371,7 +371,7 @@
       // The rail stops at the pit-exit line (+110 m): past it the exit road blends
       // back across its 4 m and a rail there stood 0.5 m proud of the ground (scenery-seats).
       guardrail(RACE(-270), RACE(110), -1, 4.0, [0.85, 0.85, 0.88]);
-      fence(RACE(-224), RACE(270), 1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(RACE(-224), RACE(270), 1, 10.3, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.85, 0.68, 0.56, 0.38, 0.26, 0.10]) {
         marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 9);
       }

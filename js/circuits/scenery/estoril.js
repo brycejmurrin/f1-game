@@ -167,7 +167,7 @@
       // Hungaroring made the same call; seated paddock boxes deferred to keep
       // the tris ratchet after the 30-bay terrace.
       broadcastCompound(K(0.918), 1, 90, { vans: 2, dishes: 2, mastH: 9 });
-      sponsorHoarding(0.955, 0.045, -1, 6.5, { h: 2.2, step: 12, palette: BOARDS });
+      sponsorHoarding(0.955, 0.045, -1, 10.1, { h: 2.2, step: 12, palette: BOARDS });
 
       const BENCH = [[0.84, 0.30, 0.24], [0.90, 0.88, 0.82], [0.28, 0.42, 0.66], [0.72, 0.64, 0.32]];
       const CROWD = [[0.90, 0.88, 0.84], [0.22, 0.28, 0.40], [0.78, 0.26, 0.20],
