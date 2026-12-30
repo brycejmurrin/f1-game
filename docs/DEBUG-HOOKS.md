@@ -1285,6 +1285,16 @@ Frames ring, `supported:null/false` where Chrome < 123) and `gpu` (= `gpuTimer()
 Performance panel shows them without a pause (`profile.mjs --mode trace` counts the tracks).
 Frame-phase ledger (#6941): the spans also carry `update`, `car.brake|long|lat|bike|adv` (accumulated per frame, not per call) and `present`;
 phone bridge verb `ledger` ({} reads a READ; `{on, reset}` is an ACTION) returns `{on, ring, phases, spans}`; an absent phase never ran.
+
+Which phone bridge plan answers what (`PLANS`, `js/agent/apex-bridge.js`; #15640):
+- **First seconds:** `lightsOutSample {track="monza", seconds=10}` lets the lights run and samples from the real green.
+- **Steady state:** `steadySample {track="monza", seconds=60}` takes the same start, then waits 10 s before the first frame.
+- **Neither:** `raceSample` calls `go`, which skips the lights and leaves the car-warm queue to drain inside the sample.
+
+Both new plans run bridge verb `gov` (a READ) at each end of the frames: `{state, scale, scaleMoves, tier, warmQueue}`.
+`scaleMoves` counts governor resolution moves since the race began; `warmQueue` is the car pieces still to warm. If
+either end shows a move or a queue, the sample is not one steady state.
+
 `physics` contains `ai` (the per-car `updateCar` loop, AI and player) and `collide`.
 Spans run on rendered frames (`tickBody`); `step()` only fills `ai`/`collide`. SwiftShader:
 CPU numbers are real, `render`/GPU are not. CLI: `node tools/perf/profile.mjs <track> --mode spans

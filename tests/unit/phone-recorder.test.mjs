@@ -34,7 +34,9 @@ function load(extra) {
   const { PerfSpans: perfStub, ...rest } = extra || {};
   const sandbox = Object.assign({ Math, JSON, Object, Array, String, Number, Date, Promise, Blob, File, Map, isFinite, setTimeout }, rest);
   sandbox.globalThis = sandbox;
-  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct, median: perfMedian, safe: perfSafe }, perfStub || {});
+  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct, median: perfMedian, safe: perfSafe,
+    rawStore: (k) => ({ get: () => perfSafe(() => sandbox.localStorage.getItem(k), null), set: (t) => perfSafe(() => { sandbox.localStorage.setItem(k, t); return true; }, false),
+      del: () => perfSafe(() => { sandbox.localStorage.removeItem(k); return true; }, false) }) }, perfStub || {});
   vm.runInNewContext("const PerfSpans = __perfSpansStub;", sandbox, { filename: "vm-snippet:perf-spans-stub" });
   return vm.runInNewContext(SRC + "\n;PhoneRecorder", sandbox, { filename: absSrc("js/perf/phone-recorder.js") });
 }
@@ -258,6 +260,78 @@ test("serialize is valid JSON, mirrored to storage after each sample, and re-ado
   assert.equal(r2.adopt("{not json"), false);
   assert.equal(r2.adopt(JSON.stringify({ schema: PR.SCHEMA })), false);
   assert.equal(r2.count(), 2, "a malformed mirror leaves the readable recording in place");
+});
+
+// A fake device store with a slot per block, read back by a second recorder as the next boot does.
+function storedEnv(blob = 1500) {
+  const f = fakeEnv(), slots = new Map(), writes = [], key = (slot) => (slot == null ? "full" : slot);
+  Object.assign(f.env, {
+    sample: () => ({ frame: {}, blob: "x".repeat(blob) }),
+    save: (txt, slot) => { slots.set(key(slot), txt); writes.push([key(slot), txt.length]); return true; },
+    load: (slot) => slots.get(key(slot)) ?? null, drop: (slot) => slots.delete(key(slot)),
+  });
+  return { f, slots, writes, stored: () => [...slots.values()].reduce((a, t) => a + t.length, 0) };
+}
+
+test("a periodic persist writes one block, not the recording: flat from sample 10 to sample 300 (#15640)", () => {
+  const PR = load(), { f, writes } = storedEnv(), r = PR.create(f.env);
+  r.start();
+  const size = [];
+  for (let n = 1; n <= 300; n++) { f.t += 34000; const from = writes.length; r.sample("window"); size[n] = writes.slice(from).reduce((a, w) => a + w[1], 0); }
+  assert.ok(writes.slice(1).every(([slot]) => slot !== "full"), "no periodic write is the whole recording");
+  const block = Math.max(...size.slice(10, 19));
+  assert.ok(Math.max(...size.slice(10)) <= block + 100, `largest ${Math.max(...size.slice(10))} vs one block ${block}`);
+  assert.ok(r.serialize().length > 20 * block, "the premise: the recording itself is many blocks long");
+});
+
+test("a recording killed before stop() is adopted whole on the next boot, and its blocks are folded in (#15640)", () => {
+  const PR = load(), { f, slots } = storedEnv(), r = PR.create(f.env);
+  r.start();
+  r.record().facts.webgpuF16 = true;   // lands after START's write
+  for (let n = 1; n <= 30; n++) { f.t += 34000; if (n === 20) r.event("render-rate", { mode: "30" }); r.sample("window"); }
+  assert.ok(slots.size > 2);
+  const next = PR.create(f.env);
+  assert.equal(next.adopt(f.env.load()), true);
+  assert.equal(next.serialize(), r.serialize(), "every sample, event and late fact came back");
+  assert.deepEqual([...slots.keys()], ["full"], "the next boot leaves one stored copy");
+  const again = PR.create(f.env);
+  assert.equal(again.adopt(f.env.load()), true);
+  assert.equal(again.serialize(), r.serialize());
+});
+
+test("stop() leaves one whole copy, and a new recording never picks up an old one's blocks (#15640)", () => {
+  const PR = load(), { f, slots } = storedEnv(), r = PR.create(f.env);
+  r.start(); for (let n = 0; n < 20; n++) { f.t += 34000; r.sample("window"); }
+  r.stop();
+  assert.deepEqual([...slots.keys()], ["full"]);
+  assert.equal(slots.get("full"), r.serialize());
+  const stale = JSON.stringify(Object.assign(JSON.parse(slots.get("full")), { block: 1 }));
+  f.t += 1000; r.start(); slots.set(1, stale); f.t += 34000; r.sample("window");
+  const next = PR.create(f.env);
+  assert.equal(next.adopt(f.env.load()), true);
+  assert.equal(next.count(), 2, "START and one window; the other recording's block is ignored");
+});
+
+test("a recording saved by a build before the blocks is adopted unchanged (#15640)", () => {
+  const PR = load(), { f, slots } = storedEnv();
+  const old = { schema: PR.SCHEMA, startedAt: "2026-12-01T00:00:00.000Z", endedAt: null, facts: {}, cadence: null, samples: [{ n: 0 }, { n: 1 }], events: [], truncated: false };
+  slots.set("full", JSON.stringify(old));
+  const r = PR.create(f.env);
+  assert.equal(r.adopt(f.env.load()), true);
+  assert.equal(r.serialize(), JSON.stringify(old));
+});
+
+test("the live store keeps each block under its own key and clears them at stop() (#15640)", () => {
+  const m = new Map();
+  const localStorage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  const PR = load({ localStorage }), r = PR.create(PR.liveEnv());
+  r.start(); r.sample("window");
+  assert.deepEqual([...m.keys()], ["apex26.phoneRec", "apex26.phoneRec.0"]);
+  const next = PR.create(PR.liveEnv());
+  assert.equal(next.adopt(PR.liveEnv().load()), true);
+  assert.equal(next.count(), 2);
+  r.stop();
+  assert.deepEqual([...m.keys()], ["apex26.phoneRec"]);
 });
 
 test("a long soak is capped, not unbounded", () => {
