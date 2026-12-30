@@ -241,3 +241,75 @@ test("the title Button Style setting survives rotation and reload", async ({ bro
     await expect.poll(paint).toEqual(racing);
   } finally { await context.close(); }
 });
+
+test("every PADDOCK action and CLOSE can be reached by scrolling and tapped, and the sheet is centred (852x393, #15660)", async ({ browser, baseURL }) => {
+  const { context, page, cdp, load } = await bootPhone(browser, baseURL, {});
+  /** One upward finger drag in the body's left padding. Raw touch events: synthesizeScrollGesture is a no-op headless. */
+  const swipeUp = async () => {
+    const body = await page.locator("#paddock-body").boundingBox();
+    if (!body) return;
+    const x = body.x + 6, from = body.y + body.height - 20;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from }] });
+    for (let i = 1; i <= 8; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from - i * 12 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  /** Scroll the sheet as a player does until `sel` owns its own centre and is still, then tap there. locator.tap() is no
+   *  proof: it scrolls an overflow:hidden box, which no finger can. */
+  const reachAndTap = async (/** @type {string} */ sel) => {
+    let was = "", at = { x: 0, y: 0 };
+    await expect.poll(async () => {
+      const r = await page.evaluate((s) => {
+        const el = [...document.querySelectorAll("#paddock-sheet button")].find((b) => "#" + b.id === s || b.textContent === s);
+        if (!el) return null;
+        const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        const top = document.elementFromPoint(x, y);
+        return { x, y, hit: !!top && el.contains(top), whole: b.top >= 0 && b.bottom <= innerHeight };
+      }, sel);
+      if (!r) return "missing";
+      if (!r.hit || !r.whole) {
+        await swipeUp();
+        was = "";
+        return "out of reach";
+      }
+      const now = r.x + "," + r.y, still = now === was;
+      was = now; at = { x: r.x, y: r.y };
+      return still ? "ready" : "moving";
+    }, { message: sel + " can be reached", timeout: 15000, intervals: [100] }).toBe("ready");
+    await page.touchscreen.tap(at.x, at.y);
+  };
+  const open = async () => {
+    await page.locator("#mb-paddock").tap();
+    await expect(page.locator("#paddock-sheet")).toBeVisible();
+  };
+  try {
+    await load();
+    expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([852, 393]);
+    await open();
+    const box = await page.locator("#paddock-sheet > .sheet").boundingBox();
+    if (!box) throw new Error("the sheet has no box");
+    expect(Math.abs(box.x - (852 - box.x - box.width)), "the sheet is centred between equal insets").toBeLessThanOrEqual(1);
+    expect(box.y, "the sheet starts on screen").toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, "the sheet ends on screen").toBeLessThanOrEqual(393);
+
+    const status = page.locator("#paddock-status");
+    await reachAndTap("CREATE PADDOCK");
+    await expect(status).toHaveText("Enter a league name and display name.");
+    await reachAndTap("JOIN FROM LINK");
+    await expect(status).toHaveText("That invite is incomplete or invalid.");
+    await reachAndTap("#paddock-close");
+    await expect(page.locator("#paddock-sheet")).toBeHidden();
+
+    // The league view, longer than the first. The scroll above does not carry over to a reopened sheet.
+    await open();
+    expect(await page.locator("#paddock-body").evaluate((el) => el.scrollTop), "a reopened sheet starts at its top").toBe(0);
+    await page.locator("#paddock-create-name").fill("Zed Club");
+    await page.locator("#paddock-display-name").fill("Zoe");
+    await reachAndTap("CREATE PADDOCK");
+    await expect(page.locator("#paddock-copy")).toBeAttached();
+    await reachAndTap("#paddock-copy");
+    await reachAndTap("#paddock-import");
+    await expect(page.locator("#paddock-import-status")).toHaveText("That code is incomplete or invalid.");
+    await reachAndTap("#paddock-close");
+    await expect(page.locator("#paddock-sheet")).toBeHidden();
+  } finally { await context.close(); }
+});

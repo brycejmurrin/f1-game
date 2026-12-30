@@ -158,7 +158,7 @@ test("joining strips the invite and stores the full name; a failed JOIN keeps it
   const hash = "#paddock=" + encodeURIComponent(h.Paddock.encodeLink("abc12", LONG).code);
   h.setHash(hash);
   await h.consume();
-  const join = h.byId("paddock-sheet").children.find((el) => el.textContent === "JOIN FROM LINK");
+  const join = h.byId("paddock-body").children.find((el) => el.textContent === "JOIN FROM LINK");
   join.click();
   assert.equal(h.ctx.location.hash, hash, "no display name yet");
   h.byId("paddock-display-name").value = "Bob";
@@ -166,6 +166,9 @@ test("joining strips the invite and stores the full name; a failed JOIN keeps it
   assert.equal(h.ctx.location.hash, "");
   assert.equal(h.Paddock.create(h.store).activeLeague().name, LONG);
 });
+
+/** The sheet's buttons as painted: the scrolling body's, then CLOSE in the foot. */
+const buttons = (h) => [...h.byId("paddock-body").children.filter((el) => el.tagName === "BUTTON"), h.byId("paddock-close")];
 
 /** Every text, placeholder and label painted in the dialog. */
 function painted(h) {
@@ -182,11 +185,11 @@ async function tour(h, check) {
   h.ctx.ApexClipboard = { write: async () => true };
   h.ctx.location.hash = "";
   const press = async (i) => {
-    h.byId("paddock-sheet").children.filter((el) => el.tagName === "BUTTON")[i].click();
+    buttons(h)[i].click();
     await new Promise((r) => setTimeout(r, 0));
     check(painted(h));
   };
-  const G = { store: h.store }, area = () => h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA");
+  const G = { store: h.store }, area = () => h.byId("paddock-body").children.find((el) => el.tagName === "TEXTAREA");
   const invite = h.Paddock.decode(h.Paddock.encodeLink("abc12", "Zed Club").code);
   h.Paddock.Ui.open(G); check(painted(h));
   await press(0);                                           // CREATE with no names
@@ -243,7 +246,7 @@ test("the dialog's English is unchanged without a locale (#14317)", async () => 
 });
 
 const statusText = (h) => h.byId("paddock-status").textContent;
-const button = (h, label) => h.byId("paddock-sheet").children.find((el) => el.tagName === "BUTTON" && el.textContent === label);
+const button = (h, label) => buttons(h).find((el) => el.textContent === label);
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 /** Open the dialog and press CREATE; `answer` settles the clipboard write, and `link` is what was written. */
@@ -322,14 +325,14 @@ test("the status line that holds the link can be selected and wraps anywhere (#1
 
 test("a long league or driver name wraps inside its row (#14412)", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/paddock.css"), "utf8"));
-  assert.equal(decl(rules, "#paddock-sheet > div > span", "overflow-wrap"), "anywhere");
-  assert.equal(decl(rules, "#paddock-sheet > div > span", "min-width"), "0");
+  assert.equal(decl(rules, "#paddock-body > div > span", "overflow-wrap"), "anywhere");
+  assert.equal(decl(rules, "#paddock-body > div > span", "min-width"), "0");
 });
 
 test("a good import says so on the repainted dialog, under the button; a bad one repaints nothing (#14396)", async () => {
   const c = created(), h = c.h, leagueId = h.Paddock.decode(c.link).leagueId;
-  const area = () => h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA");
-  const line = () => h.byId("paddock-sheet").children.find((el) => el.id === "paddock-import-status");
+  const area = () => h.byId("paddock-body").children.find((el) => el.tagName === "TEXTAREA");
+  const line = () => h.byId("paddock-body").children.find((el) => el.id === "paddock-import-status");
   const before = area();
   before.value = "nope"; button(h, "IMPORT RESULT CODE").click();
   assert.equal(line().textContent, "That code is incomplete or invalid.");
@@ -371,7 +374,7 @@ test("CREATE, JOIN and IMPORT leave focus on a control of the repainted dialog (
   assert.deepEqual(joinScrolls, ["paddock-status"], "the status line above the focused button is in view");
 
   const h = c.h, importScrolls = scrolls(h), leagueId = h.Paddock.decode(c.link).leagueId;
-  h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA").value =
+  h.byId("paddock-body").children.find((el) => el.tagName === "TEXTAREA").value =
     h.Paddock.encodeResult({ day: "1970-01-01", leagueId, memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
   press(h, "IMPORT RESULT CODE");
   assert.equal(focused(h), "IMPORT RESULT CODE");
@@ -399,4 +402,26 @@ test("each kind of refused link shows its message, and its hash is still removed
   await h.Paddock.Ui.consumeLink({ store: h.store, announce: (...a) => said.push(a) }, () => true);
   assert.deepEqual(said, [], "an invite opens the sheet and announces nothing");
   assert.equal(h.byId("paddock-sheet").hidden, false);
+});
+
+// The phone proof is tests/specs/phone-shipped-defaults.spec.js; these are the two halves it rests on.
+test("the form is in the sheet's scrolling body, and CLOSE is alone in the foot, in both views (#15660)", () => {
+  const c = created(), h = c.h, dialog = h.byId("paddock-sheet"), sheetEl = dialog.children[0];
+  const shape = () => {
+    assert.deepEqual(dialog.children.map((el) => el.className), ["sheet"]);
+    assert.deepEqual(sheetEl.children.map((el) => el.className), ["sheet-head", "sheet-body pane", "sheet-foot"]);
+    assert.deepEqual(sheetEl.children[2].children.map((el) => el.id), ["paddock-close"]);
+  };
+  shape();
+  assert.equal(button(h, "COPY INVITE LINK").parentNode, h.byId("paddock-body"));
+  const fresh = sheet();
+  fresh.Paddock.Ui.open({ store: fresh.store });
+  assert.equal(button(fresh, "CREATE PADDOCK").parentNode, fresh.byId("paddock-body"));
+  assert.equal(button(fresh, "JOIN FROM LINK").parentNode, fresh.byId("paddock-body"));
+});
+
+test("css/paddock.css leaves the dialog's box to the shared sheet rules (#15660)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/paddock.css"), "utf8"));
+  for (const prop of ["width", "max-width", "padding", "display", "overflow"]) assert.ok(!decl(rules, "#paddock-sheet", prop), prop);
+  assert.match(String(decl(rules, "#paddock-sheet input, #paddock-sheet textarea", "font-size")), /^max\(16px, calc\(16px \/ /, "no iOS focus zoom");
 });
