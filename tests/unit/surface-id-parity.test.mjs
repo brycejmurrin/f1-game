@@ -277,7 +277,7 @@ test("car materials: wet look, ground AO, metal env, sidewall and carbon agree o
     // The road's world-keyed wet block (noise puddles, ripple cells) must not
     // reach a car: in rain they slid across the moving body.
     roadWetSkipsCars: { GLX: /if \(uWetness > 0\.001 && !classifiedCar\)/,
-                        TLX: /If\(U\.wetMax\.greaterThan\(0\.001\)\.and\(classifiedCar\.not\(\)\)/,   // wetMax: the global or any sector slot (#6909)
+                        TLX: /offCar = \(c\) => CAR \? c\.and\(classifiedCar\.not\(\)\) : c,[\s\S]*If\(offCar\(U\.wetMax\.greaterThan\(0\.001\)\), \(\) => \{/,   // wetMax: the global or any sector slot (#6909); offCar: a chunked draw is never a car (#15678)
                         WGX: /if \(wetness > 0\.001 && !classifiedCar\)/ },
     carWetDarken: { GLX: /albedo \*= 1\.0 - 0\.20 \* uWetness;/,
                     TLX: /albedo\.mulAssign\(U\.wetness\.mul\(0\.20\)\.oneMinus\(\)\)/,
