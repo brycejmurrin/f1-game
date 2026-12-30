@@ -595,7 +595,8 @@ const RaceControl = (function () {
       const lv = st.caution.level;
       if (lv < LEVEL.VSC || lv > LEVEL.SC) return;
       if (lv === LEVEL.SC && st.wxR > 0) return;
-      if (st.holdOwned && lv <= st.held) return;
+      // A hold is exempt from the cap, so nothing ends under it, whoever owns the flag (#15501).
+      if (st.held && lv <= st.held) { st.caution.endCued = false; st.caution.endNotBefore = 0; return; }
       const age = Math.max(st.flagAgeT, st.caution.sinceT);
       const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
       const capLead = age >= cap - END_LEAD_S;
@@ -628,6 +629,17 @@ const RaceControl = (function () {
       if (!st.caution.endCued) cueEnd(lv, st.caution.sinceT + END_LEAD_S);
       return st.caution.sinceT >= st.caution.endNotBefore - 1e-6;
     }
+
+    function picture(hz) {
+      const pic = resolveHazards(hz, st.stopPic, port.networkActive());
+      // Practice (#12246, #11255 A5 decision A): real FP flies yellows, VSC and
+      // red flags but never a safety car, so an SC-worthy picture holds at VSC.
+      // RED is kept (the session can still be stopped).
+      if (port.practice && pic.level === LEVEL.SC) { pic.level = LEVEL.VSC; pic.cause = "VSC"; }
+      return pic;
+    }
+    // Is this level still under the re-arm hold a capped flag left?
+    const masked = (level) => st.capHoldT > 0 && level <= st.capHoldLevel;
 
     // The hard-cap drop, shared by the live-query path and the debris-inactive
     // freeze path. Returns true when the flag just dropped to GREEN.
@@ -742,11 +754,7 @@ const RaceControl = (function () {
       st.queryT -= QUERY_EVERY;
 
       const hz = debrisOn ? DebrisWorld.hazards() : NO_HAZARDS;
-      const pic = resolveHazards(hz, st.stopPic, port.networkActive());
-      // Practice (#12246, #11255 A5 decision A): real FP flies yellows, VSC and
-      // red flags but never a safety car, so an SC-worthy picture holds at VSC.
-      // RED is kept (the session can still be stopped).
-      if (port.practice && pic.level === LEVEL.SC) { pic.level = LEVEL.VSC; pic.cause = "VSC"; }
+      const pic = picture(hz);
       let desired = pic.level, dsector = pic.sector, dfrac = pic.frac, dcause = pic.cause;
       const fromStop = pic.fromStop;
       st.caution.total = pic.total;
@@ -766,7 +774,7 @@ const RaceControl = (function () {
         // never mask an ESCALATION: debris growing from a local yellow into a
         // safety-car pile has to fly, or the race runs green through a real
         // SC-worthy event for the length of the hold.
-        if (st.capHoldT > 0 && desired <= st.capHoldLevel && desired !== st.held) { publish(); return; }
+        if (masked(desired) && desired !== st.held) { publish(); return; }
         const prev = st.caution.level;
         st.caution.level = desired; st.caution.sector = dsector; st.caution.frac = dfrac;
         st.caution.cause = dcause; st.caution.sinceT = 0;
@@ -792,7 +800,8 @@ const RaceControl = (function () {
         st.stopOwned = fromStop && desired > LEVEL.GREEN;
         if (desired === LEVEL.YELLOW && dsector >= 0) { st.caution.sector = dsector; st.caution.frac = dfrac; }   // track the worst sector
       }
-      st.holdOwned = lifted && st.caution.level <= st.held;
+      // A masked picture carries nothing, even at the hold's own level (#15501).
+      st.holdOwned = st.held > LEVEL.GREEN && st.caution.level <= st.held && (lifted || masked(pic.level));
       publish();
       syncScSkill();
     }
@@ -860,11 +869,18 @@ const RaceControl = (function () {
       const prevHeld = st.held;
       st.held = Math.max(st.scriptHeld, st.wxHeld);
       st.heldCause = !st.held ? "" : st.scriptHeld >= st.wxHeld ? st.scriptCause : "STORM";
-      if (st.holdOwned && st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
+      if (st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
+        const owns = port.ownsRaceControl();
         // A lower hazard can outlive the hold: hand off to it directly, with no green gap until the next query (#15457).
-        const pic = enabled && port.ownsRaceControl()
-          ? resolveHazards(DebrisWorld.active() ? DebrisWorld.hazards() : NO_HAZARDS, st.stopPic, port.networkActive()) : null;
-        const hazard = pic && pic.level > st.held && !(st.capHoldT > 0 && pic.level <= st.capHoldLevel) ? pic : null;
+        const pic = enabled && owns ? picture(DebrisWorld.active() ? DebrisWorld.hazards() : NO_HAZARDS) : null;
+        const hazard = pic && pic.level > st.held && !masked(pic.level) ? pic : null;
+        if (!st.holdOwned) {
+          // The hazard already carries the flag at the hold's level: same flag, new episode (#15501).
+          // A guest takes the host's clock for it.
+          if (hazard) st.caution.sinceT = 0;
+          if (hazard || !owns) { st.flagAgeT = st.caution.sinceT; st.flagPeak = st.caution.level; }
+          return st.held;
+        }
         // Never up from here: a picture that outgrew the flag keeps it, and the hazard loop escalates.
         const next = hazard ? Math.min(hazard.level, st.caution.level) : st.held;
         if (next < LEVEL.VSC && !endLeadClear(st.held)) return st.held;
