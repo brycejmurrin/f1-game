@@ -108,13 +108,15 @@
         });
       }
 
+      // Painted red / white / Québec-blue blocks, every third bare concrete (#15314).
+      const WRAPS = { wraps: [[0.80, 0.13, 0.13], [0.08, 0.24, 0.56], [0.80, 0.13, 0.13], [0.96, 0.96, 0.96]], base: WALL, wrapM: 30 };
       for (const side of [-1, 1]) {
         for (const [s0, s1, gap] of [
           // foldback bands: Senna S (T1-T2) and L'Épingle T10 (built apex turns[9] 0.6178;
           // was 0.55-0.59, 250 m early on the straight — corner-frames W5).
           [0.0, 0.05, 2.5], [0.05, 0.09, 3.5], [0.09, 0.60, 2.5],
           [0.60, 0.64, 3.5], [0.64, 1.0, 2.5],
-        ]) wall(s0, s1, side, gap, 1.5, WALL);
+        ]) wall(s0, s1, side, gap, 1.5, WALL, undefined, undefined, WRAPS);
       }
 
       // Catch / debris fence behind the walls — the tight street-style corridor.
@@ -403,7 +405,8 @@
       }
       cameraTower(K(0.385), 1, 25, { h: 16 });
       sponsorHoarding(0.36, 0.44, 1, 11, {
-        palette: [[0.14, 0.42, 0.68], [0.90, 0.90, 0.90], [0.10, 0.34, 0.72], [0.90, 0.62, 0.14]],
+        // Each colour three 9 m boards long (#15314).
+        palette: [[0.14, 0.42, 0.68], [0.90, 0.90, 0.90], [0.90, 0.62, 0.14]].flatMap((c) => [c, c, c]),
       });
       billboard(K(0.44), -1, 10, 12, 4, [0.20, 0.46, 0.42]);
 

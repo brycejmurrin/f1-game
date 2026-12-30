@@ -195,12 +195,13 @@ on:
   # PR and the deploy gate (the pages.yml train) the smoke job runs
   # smoke.spec.js in ONE shard (~3 min); a deploy-branch push and a draft PR
   # are the fast tier and do not run it.
-  # 16:17 UTC (2026-11-20, was 04:17): GitHub starts this cron 6.8-9.1 h late
-  # (median 8.4 h, 15 nights), so 04:17 ran at 11-13 UTC, the queue's busiest
-  # hours; 16:17 lands the start at 23-01:30 UTC, the quiet window
-  # (docs/notes/CI-CRON-DELAY-2026-11-20.md). The minute stays off the hour.
+  # 12:17 UTC (2026-12-29, was 16:17): 04:17 Pacific in winter, 05:17 in summer,
+  # in the queue's quietest hours (12-15 UTC) and before the morning's trains.
+  # 16:17 absorbed a ~8 h scheduler delay that ended on 2026-12-01, so it started
+  # at 08:21-08:27 Pacific (docs/notes/CI-CRON-DELAY-2026-11-20.md, #15330).
+  # The minute stays off the hour.
   schedule:
-    - cron: "17 16 * * *"
+    - cron: "17 12 * * *"
   workflow_dispatch:
     inputs:
       # Any browser group from package.json on the 4-shard matrix (default =
@@ -394,11 +395,8 @@ jobs:
     name: Structural guards (tooling A)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    # RUNNER (2026-12-01, Bryce "Retry Ubicloud for tooling"): the node-suites expression and its rollback
-    # variable APEX_CI_NODE_RUNNER; only this repo's own pull_request, never the train, nightly or a fork. A merge-train
-    # head (train/*, train-next/*) stays hosted too (Bryce 2026-12-01 "Trains on GitHub runners": train #8084 lost
-    # node-suites to a Ubicloud checkout network drop, job 143026943286).
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    # RUNNER: literal, like node-suites. Ubicloud was removed on Bryce's word (2026-12-29, docs/TESTING.md §CI runners).
+    runs-on: ubuntu-latest
     # 12 cancelled this job at load 6+ with every file passing (2026-10-21); the shards are balanced since #3389.
     # A draft runs two shards and tooling B's tail here (DRAFT PAIRS below), so it gets two shards' worth.
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
@@ -645,7 +643,7 @@ jobs:
     # guard runners, not four. Every other event runs it.
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -816,7 +814,7 @@ jobs:
     name: Structural guards (tooling C)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # Same budget as tooling A, two shards' worth on a draft (DRAFT PAIRS, guards-a).
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
     permissions:
@@ -980,7 +978,7 @@ jobs:
     # guard runners, not four. Every other event runs it.
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -1133,8 +1131,8 @@ jobs:
     name: Workflow and shader lints
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a Ubicloud
-    # apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
+    # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a managed
+    # runner's apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1187,7 +1185,7 @@ jobs:
     name: Pure-node unit suites (${{ matrix.slice }})
     # node-slices, not select (#9559): the rows start as soon as their own plan exists, beside select.
     needs: [node-slices]
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
     # "Pure-node unit suites (${{ matrix.slice }})" and the six REQUIRED names
@@ -3437,7 +3435,7 @@ jobs:
     # own workflow_dispatch read it. Everything else stays on `ubuntu-latest` whatever the variable says: a fork's
     # pull_request, any pull_request_target, ci.yml's own schedule (the nightly), and EVERY pages.yml call (push,
     # cron or "deploy now" dispatch: a workflow_call carries the caller's event_name, so the train is told apart by
-    # its `concurrency_key` input). Pages run 44835564654 (2026-11-20) failed in mesa-xvfb setup on a Ubicloud leg
+    # its `concurrency_key` input). Pages run 44835564654 (2026-11-20) failed in mesa-xvfb setup on a managed leg
     # whose apt mirrors were unreachable. docs/TESTING.md §CI runners; tests/unit/ci-runner-variable.test.mjs pins it.
     # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
     runs-on: ${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}

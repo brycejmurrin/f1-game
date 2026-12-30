@@ -817,13 +817,16 @@ before:
 | `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` (its only trigger) |
 | `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-latest` so a managed-runner outage never blocks a deploy |
 
-The value is ONE `runs-on` label string. The pure Node matrix also has a runner override. On same-repository ready PRs it defaults to `ubicloud-standard-4` (4 vCPU, 16 GB). Set `APEX_CI_NODE_RUNNER=ubuntu-latest` to route these jobs back to GitHub, or clear the override to restore Ubicloud. Fork PRs, the nightly and standalone dispatches use GitHub-hosted runners. The four structural guard shards
-(`guards-a`…`guards-d`) read the same expression and variable (2026-12-01). A merge-train head (`train/*`, `train-next/*`) never
-reads it: train #8084 lost a Ubicloud node-suites leg to a checkout network drop (Bryce, 2026-12-01). Land, the gate, Pages, the deploy, the guards
-roll-up and `lints` (apt, go and cargo installs) stay literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest`
-(`tests/unit/ci-runner-variable.test.mjs` pins the list).
+The value is ONE `runs-on` label string. The pure Node matrix (`node-suites`), the structural guard shards
+(`guards-a`…`guards-d`), Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and cargo installs)
+are literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest` (`tests/unit/ci-runner-variable.test.mjs` pins
+the list).
 
-**Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a Ubicloud leg (no apt mirror
+**Ubicloud is removed (Bryce, 2026-12-29: "Let's fix by removing ubicloud").** The Node matrix and guard shards ran
+there on this repo's own PRs from 2026-12-01. On 2026-12-29 from 21:54Z it almost stopped starting jobs (83 queued at
+22:02Z, its status page green), which held every open PR. No variable routes those jobs off GitHub now.
+
+**Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a managed leg (no apt mirror
 answered), so the train and the nightly no longer read the variable. Bryce deleted `APEX_CI_BROWSER_RUNNER` as a
 stopgap the same day; with this rule merged it is safe to re-add.
 
@@ -839,22 +842,6 @@ contributors" (Settings → Actions → General, under fork pull request workflo
 against the `ubuntu-latest` runs of the same groups. Widen to `APEX_CI_BROWSER_RUNNER` only if that holds.
 **Rollback:** delete the variable. The next job queued is back on `ubuntu-latest`, with no commit needed.
 
-**Ubicloud, the first trial (2026-11-20).** Labels per its
-[runner types](https://ubicloud.com/docs/github-actions-integration/runner-types) page: `ubicloud-standard-2`
-(Ubuntu 24.04, 2 vCPU, 8 GB), `ubicloud-standard-4` (4 vCPU, 16 GB), `-8`, `-16`, `-30`. One plain label is
-enough, so the variable holds that string. Its [quickstart](https://www.ubicloud.com/docs/github-actions-integration/quickstart)
-says `-2` matches *paid* GitHub runners, the 2-vCPU private-repo size. This repo's free `ubuntu-latest` is 4 vCPU and
-16 GB, so the like-for-like trial value is `ubicloud-standard-4`; `-2` is the cheaper size to try second, with the
-timeout caveat below. Ubicloud routes jobs to "premium" runners by default and falls back to standard when that fleet
-is busy. Note which one a run got, or turn premium off (Ubicloud console → GitHub Runners → Settings), so a speed
-comparison compares one machine. Its x64 images are built from the same `actions/runner-images` templates as
-GitHub's. A first run proves the image needs below: the shard's "Mesa llvmpipe + Xvfb" and Playwright Chromium setup
-steps, then its first spec's page boot. A red there is an image gap, not a test failure.
-First measurement (browser-group run 44823706583, 2026-11-20, `ubicloud-standard-2`, one run each, relayed by the
-orchestrator): the runner was picked up 21 s after dispatch. Shard wall time was `logging` 96 s against 68–95 s on
-GitHub-hosted and `boot-guard` 90 s against 51–63 s. So a 2-vCPU leg runs up to ~1.5x slower than this repo's 4-vCPU
-`ubuntu-latest`. If legs near their budget, `ubicloud-standard-4` is the fallback.
-
 **Lane counts (D-LANES, 2026-11-20).** The lanes cap how many browser legs hold a runner at once. They were sized for
 GitHub's 40-slot pool: `LANES` 20 (`tools/ci/select-specs.mjs`; 28 until #7916 m1, 2026-12-02) plus `GROUP_LANES` 8 (`tools/ci/remote-group.mjs`).
 A leg on the variable runner takes no slot of that pool, so two more repository variables can raise the counts:
@@ -867,11 +854,11 @@ A leg on the variable runner takes no slot of that pool, so two more repository 
 Each value is an integer in [1, 128]; anything else falls back to the default. A fork or unset case can never get more
 lanes than the GitHub-hosted pool was budgeted for (`tests/unit/ci-runner-variable.test.mjs` pins the condition).
 Lanes are assigned when a run is planned, so only runs planned after a change use it; runs already queued keep their
-lanes. Bryce's values with Ubicloud (2026-11-20): `APEX_CI_LANES` 64, `APEX_GROUP_LANES` 24.
+lanes.
 Draft pushes defer the automatic selected browser matrix.
 
 **Cost:** more lanes means more legs billed at once on the provider. The lane cap no longer throttles spend, so
-the Ubicloud bill scales with the legs that would otherwise have queued. Watch the provider console after raising them.
+the provider's bill scales with the legs that would otherwise have queued. Watch the provider console after raising them.
 **Rollback:** delete the variable (or unset the env). The next planned run is back at 20 / 8, with no commit.
 
 **What the image must provide.** The jobs assume GitHub's Ubuntu runner image:
@@ -976,7 +963,7 @@ CALLER's `event_name`, so the key is the reliable signal): the renderer step
 diffs against the live commit, and a release whose diff misses the renderer
 skips the job, which does not fail the aggregate. The other jobs a Pages call
 runs are whatever their own `if:` admits; read them in `ci.yml`, not here. `gpu-census.yml` now
-also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 16 * * *` on 2026-11-20),
+also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 12 * * *` on 2026-12-29),
 full check, dispatch defaults restated inline because a scheduled run has empty
 `inputs`; the nightly skips itself when nothing under `js/render`, `js/lighting`,
 `tools/gfx` or `vendor` changed since the last green nightly (unknown → run).
@@ -1107,7 +1094,7 @@ Two always-judged checks give the PR verdict fixed names:
 Heavy jobs use one shared skip expression on deploy pushes and draft PRs (`github.event.pull_request.draft` inside `ci.yml`; `desktop.yml` uses `draft == false`). `ready_for_review` is listed on every `pull_request` trigger so marking ready starts the full tier on the same `head_sha` (draft fast runs may cancel — AGENTS.md rule 8 dedupe).
 | **Ship push** | push to deploy branch | Starts `pages.yml` directly (2026-10-16): no ci.yml run of its own. |
 | **Pages train** | push / dispatch / cron | Full gate since the last byte-verified publication at or before the live SHA (ci.yml called with `concurrency_key`). Selected specs combine the routes from each first-parent change, including changes later reverted. One running + one pending, and the newest push replaces the pending one. |
-| **Nightly** | `ci.yml` schedule `17 16 * * *` (16:17 UTC, since 2026-11-20) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
+| **Nightly** | `ci.yml` schedule `17 12 * * *` (12:17 UTC, since 2026-12-29) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
 
 Every `pull_request` workflow uses a per-PR concurrency group with
 `cancel-in-progress: true`. Deploy / Pages / import-models / spec-timings do

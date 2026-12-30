@@ -49,6 +49,7 @@ const RealRaceBody = (function () {
     // markers arm() set (same path as WATCH) for the AI cars; classify() still runs the rule on the human
     // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
+    const rosterNames = new Map();   // car -> {code, name}: the 2026 seat holder's, while the car wears the real driver's (#15340)
     let weekend = null;   // THIS WEEKEND's event (js/race/real-weekend.js), made on its first launch: that file evaluates after this one
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };   // a reusable Tracks.sample slot
@@ -62,7 +63,7 @@ const RealRaceBody = (function () {
       if (watch && (!opts.traces || !replay)) return null;
       const laps = watch ? clamp(script.laps | 0, 1, 99) : clamp(opts.laps | 0 || script.laps | 0, 1, 99);   // a replay is always the full distance
       // The seat: a real driver's code -> the roster seat mapField gives it. A
-      // driver with no seat is refused rather than seated in someone else's car.
+      // driver with no seat (more entries than seats) is refused rather than seated in someone else's car.
       const seatMap = mapField(script, Teams.LIST);
       const want = opts.seat ? script.drivers.find((d) => d.code === opts.seat) : script.drivers.find((d) => seatMap.some((s) => s.num === d.num));
       const seat = want && seatMap.find((s) => s.num === want.num);
@@ -163,12 +164,29 @@ const RealRaceBody = (function () {
       G.raceChangeable = s.raceChangeable;
       G.trackIdx = s.trackIdx; if (s.flow && G.flow !== s.flow) GameModes.setFlow(G, s.flow);
       disarm();
+      unlabel();
       globalThis.document?.body?.removeAttribute?.("data-watch-replay");
       active = null;
       Log.info("game", "RealRace.stop");
     }
 
+    // The tower, the radio and the results read c.code / c.name, so an armed car carries the real driver's. c.num
+    // stays the seat's: the car body and helmet were painted from it before the race was armed.
+    function label(c, d) {
+      const code = String(d.code || "").trim(), name = properName(d.name);
+      if (!rosterNames.has(c)) rosterNames.set(c, { code: c.code, name: c.name });
+      if (code) c.code = code;
+      if (name) c.name = name;
+    }
+    function unlabel() {
+      for (const [c, was] of rosterNames) { c.code = was.code; c.name = was.name; }
+      rosterNames.clear();
+    }
+
     function disarm() {
+      // The results sheet (a lazy file) and its share card still read these cars: they keep the real
+      // names until the results are left, by the menu, a new field or stop().
+      if (G.state !== "results") unlabel();
       if (watchFlag && G.applyCaution) G.applyCaution({ level: 0 });
       else if (heldLevel && G.holdCaution) G.holdCaution(0);
       watchFlag = null; watchSpan = null;
@@ -220,10 +238,12 @@ const RealRaceBody = (function () {
       const byId = new Map(active.seatMap.map((s) => [s.driverId, s]));
       const byNum = new Map(script.drivers.map((d) => [d.num, d]));
       field = new Map();
+      unlabel();   // RACE AGAIN from the results: the last field gives its names back
       for (const c of cars) {
         const s = byId.get(c.driverId);
         const d = s ? byNum.get(s.num) : null;
         field.set(c, { d, lap: 0, mul: 1, err: 0, base: c.skill });
+        if (d) label(c, d);
       }
       const gridOf = (c) => { const f = field.get(c); return f.d && f.d.grid > 0 ? f.d.grid : 99; };
       const order = cars.slice().sort((a, b) => gridOf(a) - gridOf(b));
@@ -666,7 +686,7 @@ const RealRaceBody = (function () {
       if (weekend) weekend.update();
       if (!active) return;
       const st = G.state;
-      if (st === "menu" || st === "results") { if (armed) disarm(); return; }
+      if (st === "menu" || st === "results") { if (armed || (st === "menu" && rosterNames.size)) disarm(); return; }
       // RESTART and RACE AGAIN go race -> count (results -> count) with no menu frame between: a new
       // field means a new race, so it is armed afresh (grid, pace, stops, hand-over, the replay's camera).
       if (armed && field && G.cars && G.cars.length && !field.has(G.cars[0])) disarm();

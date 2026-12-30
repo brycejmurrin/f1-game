@@ -132,7 +132,7 @@ test("healthy() fixture keys exist in the producers (tlx.js envState/backendStat
   for (const k of Object.keys(fx.envState)) assert.match(producers.envState, new RegExp(`\\b${k}\\b`), `envState().${k}`);
   for (const k of Object.keys(fx.backendState)) assert.match(producers.backendState, new RegExp(`\\b${k}\\b`), `backendState().${k}`);
   const check = fs.readFileSync(path.join(ROOT, "tools/gfx/gpu-game-check.mjs"), "utf8");
-  for (const k of ["gpuErrors", "gpuFirstError", "wgxSoftPresent", "headlessUa", "backendState", "envState", "glErrDrain"]) {
+  for (const k of ["gpuErrors", "gpuFirstError", "wgxSoftPresent", "headlessUa", "backendState", "envState", "glErrDrain", "race\\.reached", "race\\.gateMs"]) {
     assert.match(check, new RegExp(`\\b${k}\\b`), `gpu-game-check no longer writes ${k}`);
   }
   for (const k of Object.keys(glx().gfx).filter((x) => x !== "glx" && x !== "wgx")) assert.match(check, new RegExp(`\\b${k}\\b`), k);
@@ -241,6 +241,20 @@ test("every pre-existing gate still fails: missing leg, unfinished leg, GPU and 
     assert.ok(r.bad.some((b) => re.test(b)), `${re} not raised; bad=\n${r.bad.join("\n")}`);
     assert.ok(r.rows.includes("**FAILED**"));
   }
+});
+
+test("a leg that asked for a race and never reached it fails the verdict, on any image; reached or never asked passes (#15397)", () => {
+  const race = (reached) => ({ beats: 20, drive: true, reached, gateMs: 90012 });
+  for (const leg of LEGS) {
+    const base = healthy()[leg];
+    const missed = run({ legs: healthy({ [leg]: { ...base, race: race(false) } }) });
+    assert.deepEqual(missed.bad, [`${leg}: RACE NOT REACHED in 90012 ms — this leg timed the start lights, not the race`]);
+    assert.ok(missed.rows.some((r) => /race: {2}NOT REACHED in 90012 ms/.test(r)), "the report row stays");
+    assert.deepEqual(run({ legs: healthy({ [leg]: { ...base, race: race(true) } }) }).bad, []);
+    assert.equal(base.race, undefined);
+    assert.deepEqual(run({ legs: healthy({ [leg]: base }) }).bad, [], "a leg with no race is unaffected");
+  }
+  assert.equal(legReport("glx", { ...glx(), race: race(false) }, { hardware: false }).bad.length, 1, "software image too");
 });
 
 test("readArtifacts reads the files the legs write and maps unreadable ones to null", () => {

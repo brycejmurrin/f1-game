@@ -98,8 +98,8 @@ or with a higher `--view-settle`.
 
 `--team=all` (or `all+custom`) walks the grid in one browser and writes a
 per-team rollup contact sheet of `--rollup-view`;
-`--full-views` shoots every camera for every team. `--resume` skips teams that
-already have their first frame in `--out`; `--reset` clears it.
+`--full-views` shoots every camera for every team. `--resume` skips teams
+whose every requested shot passed its check (`resume.json` in `--out`); `--reset` clears it.
 
 ## Also see
 

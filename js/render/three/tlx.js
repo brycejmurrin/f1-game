@@ -1626,14 +1626,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (fx && fx.setSsrMrt) fx.setSsrMrt(on);
         renderer.setMRT(on ? _ssrMrtNode() : (prev || null));
       }
-      // TLX opts out of the live env probe by default (the reason is at the
-      // envCubeCam block below). Hunt 3 R4: read the opt-out BEFORE allocating,
+      // TLX runs the live env probe by default only on a hardware GPU at desktop ULTRA and above
+      // (RendererPicker.envProbeOn, shared with CAR REFLECTIONS). Hunt 3 R4: read the opt-out BEFORE allocating,
       // so an opted-out session has no envRT/envDummy (2 cube targets) and the
       // lit factory gets envCube null — ENV_CUBE compiles the cube tap and its
       // binding out of every lit program. Pixel-identical: with the probe off
       // uEnvStr is 0, so every tap was mix(a, cube, 0) = a.
       let _envOptOut = true;
-      try { const ep = GameStore.store.raw("apex26.tlxEnvProbe"); _envOptOut = !_detailOpt("envProbe", ep === "1" || (ep !== "0" && _ultra && !softwareGL)); } catch (_) { /* no store: stay opted out */ }
+      try { _envOptOut = !RendererPicker.envProbeOn(softwareGL); } catch (_) { /* no store or picker: stay opted out */ }
       const raceProbeOff = _envOptOut;
       const garageProbeRequested = isWebGPU() && !softContent("env") && _gfxx("garageProbeParallax");
       if (garageProbeRequested) _envOptOut = false; // either producer can own the one cube
@@ -3356,7 +3356,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // or a void, and only a readback answers it. ONCE per session: six 64px
       // faces is ~200 KB and the answer does not change frame to frame.
       let _envCube = null, _envCubeRead = false, _envCubeGen = 0;
-      // TLX OPTS OUT OF THE ENV PROBE (2026-09-10), measured, not assumed.
+      // TLX OPTS OUT OF THE ENV PROBE BELOW DESKTOP ULTRA (first measured 2026-09-10).
       // Census 84 ran the WebGL2 three leg with apex26.envProbeOff=1: a flat 60
       // fps at scale 1.0, frame times down to 10.8 ms, no beat gap over 2 s.
       // With the probe on, the SAME leg dips to 10-13 fps and sheds resolution
@@ -3371,8 +3371,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // GLX runs the same probe through the same game.js gate and holds 60
       // either way — this is specific to three, and the cost is car reflections
       // falling back to the analytic mirror until the probe is fixed.
-      // The path below is INTACT: apex26.tlxEnvProbe=1 re-enables it for that
-      // work, and this is one early return, not a deletion.
+      // Desktop ULTRA and above run it by default. apex26.tlxEnvProbe=1 / 0 forces
+      // it on / off, and a Graphics details choice beats both (envProbeOn).
       // Read through GameStore like every other setting, so CAR REFLECTIONS
       // exports, imports and resets with the rest of DISPLAY.
       // `_envOptOut` itself is read up at the env-target allocation (R4): opted

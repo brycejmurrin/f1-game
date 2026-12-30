@@ -250,7 +250,9 @@ const STRIP = {
   // → #8029 the Ste-Devote yellow gantry: 286284 / 267884.
   // → #8104 the debris fence mounts on the street wall's top (no base plates), on the tip carrying #8029: 286260 / 267628.
   // → #8189 the detail-0 wall-top fence bakes its mesh sheets and stands a post every 20 m: 281490 / 263064.
-  monaco: { before: 281490, after: 263064 },
+  // → #15314 the quay wall stands behind the sponsor wall, 0.4 m thick: 31 slabs that the on-road
+  //   guard refused at 1 m now fit; the 1.0 m pit wall hidden behind it is gone: 281262 / 263418.
+  monaco: { before: 281262, after: 263418 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)

@@ -630,6 +630,24 @@
       "line": "const det = 0.828;   // monza's otDetectFrac (entry T11; no scenery shift)",
       "to": 0.828,
       "reason": "#14782: a lap position, not a tolerance: Monza's detection line moved from the 0.9 default to the FIA map's; overtake-mode.test.mjs pins it within 0.005"
+    },
+    {
+      "file": "tests/unit/ci-runner-variable.test.mjs",
+      "line": "assert.equal(ubicloud(expr, { ...own, headRef, vars }), false, `${key} on ${headRef} stays GitHub-hosted`);",
+      "removed": true,
+      "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. The five jobs have no runner expression left to evaluate; the same file pins each one to literal ubuntu-latest for every branch"
+    },
+    {
+      "file": "tests/unit/ci-runner-variable.test.mjs",
+      "line": "assert.equal(ubicloud(expr, { ...own, headRef: \"claude/some-topic\", vars: {} }), true, `${key}: a normal PR keeps Ubicloud`);",
+      "removed": true,
+      "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. A normal PR must not use it now; the same file asserts that no workflow job names it as a runner"
+    },
+    {
+      "file": "tests/unit/ci-runner-variable.test.mjs",
+      "line": "assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));",
+      "removed": true,
+      "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. It proved the helper had a Ubicloud expression to test; the opposite is now asserted over every workflow job"
     }
   ]
 }

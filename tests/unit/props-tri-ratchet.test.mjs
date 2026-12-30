@@ -31,6 +31,9 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
+// 2026-12-29 #15314 (wall and board colours): albert_park 332475 -> 336907 (+1.3 %), mexico 343891 -> 345927
+// (+0.6 %), miami 288299 -> 290135 (+0.6 %), madrid 224501 -> 225646 (+0.5 %): advertising boards on stretches that
+// had only a rail or a fence. jeddah 306078 -> 287890: one-colour wraps drop the banded panel's second box.
 // 2026-12-03 #7910 (TecPro follow-up): spa 382665 -> 384722 (+0.54 %), monza 287154 -> 287895,
 // shanghai 246297 -> 246868 take kit.tyre "tecpro" (their scenery tyre walls draw TecPro blocks,
 // not tyre stacks); interlagos 220526 -> 221751 (+0.56 %, all already TecPro): every other block
