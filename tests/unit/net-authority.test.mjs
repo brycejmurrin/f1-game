@@ -656,8 +656,8 @@ test("on a two-guest host, each guest's QUALI is accepted for its own seat only"
 // (its reportQuali header says so) and registers its own QUALI/QLIVE handlers
 // in onConnected(). Those must apply the same sender binding, or the gate
 // guards an empty room — during every qualifying session a guest could still
-// post {driverId: the host's, t: 0.001} and qualiDriven() (js/game.js) would
-// overwrite the host's own driven lap with it.
+// post {driverId: the host's, t: 0.001} and only quali-net's own-id guard
+// would stand between it and the host's driven lap.
 //
 // These tests drive the REAL js/net/lobby.js over a loopback transport, the
 // exact route the browser room specs take (__apex.lobbyFake + lobbyWatch):
@@ -775,7 +775,7 @@ test("LOBBY phase: the host drops a QUALI naming another driver", async () => {
     peerSays("hello", { team: "bravo", driver: 1 });
     await settle();
     // The host's own seat (alpha:0) — the exact spoof that would overwrite
-    // the host's driven lap through qualiDriven() — and a bystander's.
+    // a driven lap if it got through — and a bystander's.
     peerSays("quali", { driverId: "alpha:0", t: 0.001 });
     peerSays("quali", { driverId: "chase:0", t: 59.0 });
     await settle();

@@ -930,13 +930,13 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   const v = carDrawVm({ cam: "cockpit" });
   const { ctx, G } = v;
   ctx.CockpitOpts = Object.assign({}, loadOpts({}).opts, { haloSize: () => 2, body: () => "standard", wheel: () => "f1", interior: () => "carbon" });
-  const extras = [], retro = [], flaps = [], calls = {}, queued = [];
+  const extras = [], retro = [], flaps = [], calls = {}, queued = [], lampQ = [];
   // The harness's Car3D has no anchors table; the real one (car-body-geom.js) is what game.js and the prime both read.
   if (!ctx.Car3D.mirrorLightAnchors) ctx.Car3D.mirrorLightAnchors = () => [];
   if (!ctx.Car3D.bodyStyleKey) ctx.Car3D.bodyStyleKey = () => "standard";
   ctx.CarMesh = new Proxy({}, { get: (_o, k) => k === "WHEEL_ROLL_LAMBDA" ? 12 : k === "cockpitWheelRoll" ? (x) => x
     : k === "primeWheelExtras" ? (m) => extras.push(Array.from(m)) : k === "primeRetroDigits" ? (m) => retro.push(Array.from(m))
-    : (a) => { calls[k] = (calls[k] || 0) + 1; if (k === "queueRearLights") queued.push(Array.from(a)); return { carMesh: String(k), arg: a }; } });
+    : (a) => { calls[k] = (calls[k] || 0) + 1; if (k === "queueRearLights") queued.push(Array.from(a)); if (k === "queueMirrorLights") lampQ.push(Array.from(a)); return { carMesh: String(k), arg: a }; } });
   // create() destructures the getters, so build a CarDraw on this CarMesh (the helper's ignores the argument).
   const carDraw = ctx.CarDraw.create(G, { photoState: { mode: false }, resolveLivery: () => ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
     drawAeroFlaps: (team, aLvl, b, m, paint, style, only, still) => flaps.push({ team: team.id, b, still, zero: Array.from(m).every((x) => x === 0), paint }),
@@ -1025,6 +1025,9 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   assert.equal(calls.queueRearLights, 1);
   const [w] = queued;
   assert.ok(w[0] * w[5] * w[10] < 0, "mirrored, as the cars are"); assert.ok(w.slice(0, 12).every((x) => Math.abs(x) < 1e-8), "and too small to cover a pixel");
+  // #15679: the mirror-lamp run is one more run on that basis, primed once, not once per car at the zero matrix.
+  assert.equal(calls.queueMirrorLights, 1);
+  assert.ok(lampQ[0][0] * lampQ[0][5] * lampQ[0][10] < 0 && lampQ[0].slice(0, 12).every((x) => Math.abs(x) < 1e-8), "the lamp run is primed mirrored and sub-pixel");
   G.gfx.coalesce = false;
   ctx.CockpitOpts.wheel = () => "retro";
   carDraw.warmCarAssets(); prime();

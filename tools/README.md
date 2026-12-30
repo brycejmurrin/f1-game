@@ -55,9 +55,6 @@ Bounded agent-output helpers: private artifact retention, subprocess ownership, 
 | **agent/assess-shepherd.mjs** | Assess an enriched pr-board snapshot on stdin for the read-only Codex backup pilot. | fleet |
 | **agent/build-f1-dev-tools.mjs** | Build the Codex F1 Dev Tools package from base + overlay; --check verifies it, --pull takes Codex edits back. | — |
 | **agent/hunter-state.mjs** | Save or read the local Codex hunter cycle across worktrees. No remote access. | fleet |
-| **agent/inbox-store.mjs** | Rebuildable SQLite projection of GitHub thread comments; bounded inbox queries and atomic refreshes. | — |
-| **agent/inbox.mjs** | Read GitHub thread comments into a rebuildable SQLite inbox; bounded sync, list, get and status JSON. | steward |
-| **agent/message.mjs** | Validate and encode untrusted versioned GitHub agent-message envelopes. | — |
 | **agent/output.mjs** | Shared bounded agent output with private, retrievable original artifacts. | — |
 | **agent/process.mjs** | Owns subprocess lifecycles: forwards cancellation and bounds cleanup of descendants after exits and explicit timeouts. | — |
 
@@ -330,6 +327,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/gen-changelog.mjs** | Validates `docs/changelog.d` fragments (`--check`); `--fold` writes them into `CHANGELOG.md` under the build. | check-changes |
 | **gen/gen-circuit-meta.mjs** | Builds js/track/circuit-meta.js (circuit picker metadata; a gitignored build product, LAZY_CIRCUIT hydrates). | check-changes |
 | **gen/gen-codex-agents.mjs** | Emit `.codex/agents/*.toml` (Codex custom agents) from shared cards and host-specific adapters; `--check`. | agent-config |
+| **gen/gen-cursor-agents.mjs** | Emit the five forked `.cursor/agents/*.md` cards from `.claude/agents` (Cursor frontmatter, same body); `--check`. | agent-config |
 | **gen/gen-cursor-rules.mjs** | Emit `.cursor/rules/*.mdc` from `.claude/rules` (`paths`→`globs`, else `alwaysApply`); `--check`. | agent-config |
 | **gen/gen-flags-table.mjs** | Regenerates the DevFlags table in `docs/DEBUG-HOOKS.md` from `js/core/dev-flags.js`; `--check`. | check-changes |
 | **gen/gen-hooks-table.mjs** | Regenerates the `__apex` hook index in `docs/DEBUG-HOOKS.md` from the live `__apex` keys (VM boot) + source; `--check`. | agent-view |

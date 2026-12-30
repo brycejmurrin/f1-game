@@ -1335,6 +1335,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
    at TEXT SIZE large (267) and the CAMERA + PHOTO pair above it. */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 701px) {
   #cs-stack { max-width: min(calc(100vw - var(--safe-l) - var(--safe-r) - var(--cs-sheet-w) * var(--sheet-eff-scale, var(--ui-scale)) - var(--gap) * 2), 288px); }
+  #cs-stack:has(> #cs-cam-panel:not([hidden])) > #cs-bar { max-width: min(100%, 288px); }
 }
 /* The two top-level buttons. This row is all that shows at rest.
    align-items:center — CAMERA and ACTIVE AERO share one chip height; flex-end
@@ -1391,12 +1392,10 @@ body:not(.desktop) #cs-photo {
 }
 #cs-cam[aria-expanded="true"] .cs-cam-caret { transform: rotate(180deg); }
 
-/* The panel. In normal flow ABOVE the bar inside the column, so it pushes
-   nothing and overlaps nothing — it just makes the stack taller, and the stack
-   is anchored at the bottom. */
+/* The panel. Portrait: in normal flow ABOVE the bar, so the bottom-anchored stack just grows taller. Landscape:
+   lifted out of the flow (below) and never wider than the stack, which ends one gap beside the sheet (#15681). */
 #cs-cam-panel {
-  pointer-events: auto;
-  display: flex; flex-direction: column; gap: 5px;
+  pointer-events: auto; display: flex; flex-direction: column; gap: 5px;
   padding: 8px 10px; border-radius: var(--r-sm);
   background: var(--carbon);
   border: 1px solid var(--card-line);
@@ -1404,29 +1403,32 @@ body:not(.desktop) #cs-photo {
   max-width: 100%;
 }
 #cs-cam-panel[hidden] { display: none; }
-/* The popup may be wider than the car-gap trigger row. Keeping it in that
-   sliver forced each preset onto a separate line and eight pages of scrolling.
-   Position above the bar so Camera stays available to dismiss it. */
+/* The popup may be wider than the car-gap trigger row: in that sliver each preset took its own line and eight
+   pages of scrolling. Position above the bar so Camera stays available to dismiss it. */
 @media (orientation: landscape) {
   #cs-cam-panel {
     position: absolute;
     left: 0; bottom: calc(100% + var(--gap));
     width: min(60vw, 420px);
-    max-width: calc(100vw - var(--safe-l) - var(--safe-r) - var(--gap) * 2);
+    max-width: min(100%, calc(100vw - var(--safe-l) - var(--safe-r) - var(--gap) * 2));
     /* Everything above the two-row bar, down to the safe top: five 40px chip rows, 5px gaps, 8+8 pad and
        1px borders (238 px) must fit without a scroll on a tall desktop (#14959). It was 232px = 6px short. */
     max-height: min(calc(100vh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 240px);
     /* The small viewport: Safari's toolbar is showing, so the cap fits the visible area (#9479). */
     max-height: min(calc(100svh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 240px);
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
+    overflow-y: auto; overscroll-behavior-y: contain;
   }
 }
-/* Label column + controls. The labels are a fixed column so the three rows of
-   chips line up on one left edge instead of stepping in and out with the label
-   width. */
-/* the camera panel rows are its only direct div children — the id scopes
-   them without a class the shell had to repeat five times */
+/* WHILE THE PANEL IS OPEN THE STACK IS AS WIDE AS THE PANEL WANTS, UP TO THE ROOM BESIDE THE SHEET (#15681). The room
+   resolves on the stack (--cs-sheet-w carries a percentage); the bar keeps its width on the sheet's side. */
+@media (orientation: landscape) and (min-width: 701px) {
+  #cs-stack:has(> #cs-cam-panel:not([hidden])) { min-width: min(60vw, 420px, calc(100vw - var(--safe-l) - var(--safe-r) - var(--cs-sheet-w) * var(--sheet-eff-scale, var(--ui-scale)) - var(--gap) * 2)); }
+  #cs-stack:has(> #cs-cam-panel:not([hidden])) > #cs-bar { align-self: flex-end; }
+  :root[data-look-garage-side="left"] #cs-stack:has(> #cs-cam-panel:not([hidden])) > #cs-bar { align-self: flex-start; }
+}
+/* Label column + controls. The labels are a fixed column so the three rows of chips line up on one left edge
+   instead of stepping in and out with the label width. */
+/* the camera panel rows are its only direct div children: the id scopes them without a class repeated five times */
 #cs-cam-panel > div { display: flex; align-items: center; gap: 8px; }
 .cs-pan-lbl {
   flex: 0 0 40px;
@@ -2081,9 +2083,7 @@ body[data-ga-bars]::after { bottom: 0; }
 }
 @media (max-width: 700px) and (orientation: landscape) {
   /* Both dock preferences use the same allocated row on a narrow viewport. */
-  :root[data-look-garage-side="left"] #carsetup #cs-stack {
-    left: auto; right: auto;
-  }
+  :root[data-look-garage-side="left"] #carsetup #cs-stack { left: auto; right: auto; }
   :root[data-look-garage-side="left"] #carsetup #cs-cam-panel { left: 0; right: auto; }
 }
 

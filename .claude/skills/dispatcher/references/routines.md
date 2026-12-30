@@ -21,19 +21,17 @@ check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08)
 - Cross-host requests
 
 **Reads run in the background** (Bryce, 2026-12-14 21:26Z: "the orchestrator is blocked too much by commands"): the
-cycle's GitHub reads (the bus refresh of step 3, the deploy tip of step 4, pr-board, land-stall, the land gates,
-config-carry, needs-sync, deploy, status-board) go as ONE
-Bash `run_in_background` call, `node tools/ci/orch-cycle.mjs --sessions <each saved page>` (`--only a,b` for a
-subset, `--list` for the steps); act on its completion notice, whose summary keeps only the lines a step below acts
-on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
+cycle's reads go as ONE Bash `run_in_background` call, one job per cycle (#15579):
+`node tools/ci/orch-cycle.mjs --routine full|light --sessions <merged page> [--triggers <list_triggers page>] [--blocks <#1780 comments>]`
+(FULL needs `--triggers`; `--only a,b` for a subset, `--list` for the steps). It runs the bus refresh of step 3, the
+deploy tip of step 4, pr-board, land-stall, the land gates, config-carry, needs-sync, deploy, child-health, queue-depth
+and status-board (on this job's own board), plus reap and ready-sweep on FULL. Act on its completion notice: the
+summary keeps only the lines a step below acts on, at most 20 per step (full output:
+`artifacts/logs/orch-cycle/<step>.log`, stderr `<step>.err.log`), and it ends with one numbered `### act list`. Only the acts (acks, messages, labels) run in the foreground.
 A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_background` call logging to
 `artifacts/logs/orch-<step>.log`; act on its completion notice, never sleep or poll for it (AGENTS.md rules 4, 13).
-The routine's own steps go the same way (retro R10 B5): `node tools/ci/orch-cycle.mjs --routine full --sessions <page>
---triggers <list_triggers page> [--blocks <#1780 comments>]` runs FULL steps 0, 2, 4 and 6's reads (reap,
-child-health, ready-sweep, queue-depth, status-board; `--routine light` drops reap and ready-sweep) and ends with one
-numbered `### act list`. Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --save-sessions
-<page>…` (deduped into `artifacts/tmp/orch/launch/sessions-<ts>.json`, one counts line), and pass that one file. Each
-step's stderr is its own `<step>.err.log`.
+Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --save-sessions
+<page>…` (deduped into `artifacts/tmp/orch/launch/sessions-<ts>.json`, one counts line), and pass that one file.
 
 ## Both cycles start
 
@@ -84,8 +82,8 @@ step's stderr is its own `<step>.err.log`.
    k/4 armed`: below 4/4, re-create the missing routine and record its id (the block lists all four, or `none`). Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
-1. Steps 1–6 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
-   sessions pages are saved.
+1. Steps 1–6 above. Start the one `--routine full` job as soon as step 0's `list_triggers` page and the merged
+   sessions page are saved.
 2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
@@ -96,10 +94,10 @@ step's stderr is its own `<step>.err.log`.
    failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
-3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
+3. Read every open PR's line (CI, gate, conflict, owner, lease) in `artifacts/logs/orch-cycle/prboard.log`; act
    reversibly and log it: a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, `rerun_failed_jobs` only
-   for infra or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
-   final sync: a sync can void it); `needs-decision` items: decide them under the standing grant (orchestrator-brief
+   for infra (read the red's cause first: agent `ci-red-triage`) or a designed cancel ([ci-run-acts.md](ci-run-acts.md)), diff read before `config-ok` (after the PR's
+   final sync: a sync can void it); open `needs-decision` items (list them by label): decide them under the standing grant (orchestrator-brief
    §Decisions); what stays Bryce's always reaches him (orchestrator-brief §Durable state, Asking Bryce: AskUserQuestion,
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED

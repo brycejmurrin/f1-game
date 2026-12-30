@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { diagnose } from "../../tools/check/doctor.mjs";
-import { browserCachePath, resolveChromium } from "../../tools/lib/chromium-path.mjs";
+import { browserCachePath, browsersJsonRevision, resolveChromium } from "../../tools/lib/chromium-path.mjs";
 import { pickChromium } from "../../tools/lib/harness.mjs";
 
 const scratch = path.join(ROOT, "scratch");
@@ -248,6 +248,60 @@ test("doctor reports unusable configured browser cache and the selected fallback
   assert.equal(cache.details.configured, "/dev/null/not-a-directory");
   assert.equal(cache.details.fallback, true);
   assert.notEqual(cache.details.selected, cache.details.configured);
+});
+
+test("doctor preflight requires the pinned full Chromium executable in the configured cache", (t) => {
+  const root = fixture(t);
+  skillTree(root);
+  const revision = browsersJsonRevision();
+  const configuredCache = path.join(root, "cache");
+  const fallback = put(root, "bin/chromium", "system", true);
+  const env = cleanEnv({ HOME: root, CHROME: fallback, PLAYWRIGHT_BROWSERS_PATH: configuredCache });
+  const inspect = (browserPreflight) => diagnose({ root, env, browserPreflight }).checks
+    .find(({ id }) => id === "runtime.browser-preflight");
+  assert.equal(inspect(), undefined);
+  const read = () => {
+    const { status, details } = inspect(true);
+    return { status, ...details };
+  };
+
+  const missingCache = read();
+  const cacheCreated = fs.existsSync(configuredCache);
+  put(configuredCache, "chromium-0/chrome-linux64/chrome", "old full build", true);
+  put(configuredCache, `chromium_headless_shell-${revision}/chrome-headless-shell-linux64/chrome-headless-shell`, "shell", true);
+  const fallbackOnly = read();
+  const executable = put(configuredCache, `chromium-${revision}/chrome-linux64/chrome`, "full build");
+  const nonExecutable = read();
+  fs.chmodSync(executable, 0o755);
+  const pinned = read();
+  fs.unlinkSync(executable);
+  fs.symlinkSync(fallback, executable);
+  const linkedFallback = read();
+
+  const unavailable = { status: "warn", configuredExists: true, revision, pinnedExecutable: false, liveGraphicsVerified: false };
+  assert.deepEqual({ missingCache, cacheCreated, fallbackOnly, nonExecutable, pinned, linkedFallback }, {
+    missingCache: { ...unavailable, configuredExists: false },
+    cacheCreated: false,
+    fallbackOnly: unavailable,
+    nonExecutable: unavailable,
+    pinned: { ...unavailable, status: "pass", pinnedExecutable: true },
+    linkedFallback: unavailable,
+  });
+});
+
+test("doctor CLI reports browser preflight in JSON and text", (t) => {
+  const root = fixture(t);
+  skillTree(root);
+  const revision = browsersJsonRevision();
+  put(root, `chromium-${revision}/chrome-linux64/chrome`, "full build", true);
+  const args = [path.join(ROOT, "tools/check/doctor.mjs"), "--root", root, "--browser-preflight"];
+  const options = { env: cleanEnv({ PLAYWRIGHT_BROWSERS_PATH: root }) };
+  const json = run(process.execPath, [...args, "--json"], options);
+  const plain = run(process.execPath, args, options);
+  const report = JSON.parse(json.stdout);
+  const check = report.checks.find(({ id }) => id === "runtime.browser-preflight");
+  assert.deepEqual(check.details, { configuredExists: true, revision, pinnedExecutable: true, liveGraphicsVerified: false });
+  assert.deepEqual([json.status, plain.status, plain.stdout.includes(`PASS ${check.id}: ${check.message}`)], [0, 0, true]);
 });
 
 test("daemon health requires service/root identity, missing tmux is actionable, failed stop retains state", (t) => {

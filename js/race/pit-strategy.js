@@ -144,7 +144,7 @@ var PitStrategy = (function () {
       const zz = z();
       if (!zz) return 0;
       // THE WHOLE COMPLEX IS DRIVEN AT THE LIMIT, not just the lane: game.js clamps the entry and exit roads off it too.
-      const p = G.track && G.track.pit, built = !!p && !p.painted;
+      const p = G.track && G.track.pit, built = !!p;
       const slowM = built ? p.lenM + p.entryRoadM + p.exitRoadM : zz.lenM, lim = Math.max(1, limit());
       const aUp = G.aTop ? Math.max(1, G.aTop()) : 12, aDn = G.BRAKE ? Math.max(1, G.BRAKE * LIMITER_BRAKE) : 35;
       const road = roadWalk(zz.sIn - (built ? p.entryRoadM : 0), slowM, roadFrac, Math.max(1, G.vTop()), aUp, lim);

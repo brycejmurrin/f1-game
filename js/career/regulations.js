@@ -4,10 +4,10 @@
  *
  * THE DEFECT THIS EXISTS FOR. Measured, not assumed: an optimal capped build
  * costs ~18,900-22,800 cr of research plus a 16,500 cr budget ladder against
- * ~6,100-8,100 cr a season, so THE CAR IS FINISHED IN 2.6-3.7 SEASONS — and a
- * career is unbounded. Worse, at the cap six of eleven teams converge on
- * materially the same build, so near the top the seat you hold stops changing
- * your car and the contract ladder terminates too.
+ * ~6,100-8,100 cr a season, so THE CAR IS FINISHED IN 2.6-3.7 SEASONS. New careers
+ * last CAREER_SEASONS (5); only older saves reach eras three and four.
+ * Worse, at the cap six of eleven teams converge on materially the same build,
+ * so near the top the seat you hold stops changing your car and the contract ladder terminates too.
  *
  * WHY IT IS A LEGALITY FILTER AND NOT A CONFISCATION. The obvious fix — take the
  * player's parts away every few years — is a punishment, not a reset: AI cars

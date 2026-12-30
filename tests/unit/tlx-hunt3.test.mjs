@@ -8,10 +8,10 @@
  *   R9  the particle / rain stream wraps the producer's array instead of copying it per upload
  *   R13 the chunk-cull scratch list keeps its backing store; refuseTab is minted once per renderer
  *   R6  pooled wrappers hang off a pool root listing only this pass's draws
- *   R5  apex26.tlxSkyCache512 (default OFF) sizes the cloud cache
+ *   R5  the cloud cache is tsl-sky's own 768 (the 512 A/B is retired, #15588)
  *   R1  (lane TLX-2) the field's opaque wheel layers coalesce into one attribute-instanced run per mesh and pass
  *   B14 (lane TLX-2) the lit textures in renderGroup through vendor patch §13 (apex26.tlxSharedTex)
- *   A2  (lane TLX-2) prop batches as attribute-instanced Meshes: one node graph, no UBO pad (apex26.tlxAttrInst) */
+ *   A2  (lane TLX-2) prop batches as attribute-instanced Meshes: one node graph, no UBO pad */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -371,7 +371,7 @@ test("R7: the dry-day SSR gate zeroes po.reflect only on a dry day below the 1/6
 // R9: the particle stream (rain rides in the alpha group) wraps the producer's array instead of copying it.
 // Lifts the REAL setRange0 / ensureStream / wrapStream / uploadStream / drawParticles from tlx.js over real
 // three core classes; pushRec and the FX materials are stubs.
-function bootParticles(wrapOn = true) {
+function bootParticles() {
   const fnText = (decl) => fnSource(TLX, decl);
   const dpAt = TLX.indexOf("        drawParticles(data, floatCount, additive, dirty, stream) {");
   const dpEnd = TLX.indexOf("\n        },", dpAt);
@@ -392,8 +392,8 @@ function bootParticles(wrapOn = true) {
     const fx = { particleMats: ["matA", "matB"] }, frameEye = [0, 0, 0], _fxFrame = { particles: 0 };
     const api = { ${TLX.slice(dpAt, dpEnd).trim()} } };
     return { api, partStreams };`;
-  const out = new Function("THREE", "disposeGeometry", "pushRec", "_wrapPart", body)(
-    THREE, (g) => disposed.push(g), (geo, m, mat) => recs.push([geo, mat]), wrapOn);
+  const out = new Function("THREE", "disposeGeometry", "pushRec", body)(
+    THREE, (g) => disposed.push(g), (geo, m, mat) => recs.push([geo, mat]));
   return { ...out, disposed, recs };
 }
 
@@ -427,10 +427,6 @@ test("R9: drawParticles wraps the producer's Float32Array (no per-frame copy), r
   P.api.drawParticles(odd, 10, true, true);
   const b = P.partStreams[1];
   assert.notEqual(b.ib.array, odd); assert.equal(b.ib.array[9], 3);
-  // The A/B handle restores the copy for every call.
-  const Q = bootParticles(false);
-  Q.api.drawParticles(vertA, 360, false, true);
-  assert.notEqual(Q.partStreams[0].ib.array, vertA); assert.equal(Q.partStreams[0].ib.array[359], vertA[359]);
 });
 
 test("R13: chunk cull never shrinks its scratch list; refuseTab is minted once per renderer, not per present()", () => {
@@ -481,8 +477,8 @@ test("hunt 6: acquireMesh mints a wrapper once per (geo, mat, occurrence); prune
   const IDLE = +TLX.slice(pruneAt, TLX.indexOf("\n", pruneAt)).match(/PRUNE_IDLE_MS = (\d+)/)[1], LAST = 600 * 16;   // last draw of the idle three
   const mk = new Function("THREE", `"use strict";
     const meshPool = [], meshByGeo = new Map(), scene = new THREE.Scene(), dropped = [];
-    let _poolBatch = 0, _poolNow = 0, _r6 = false, _pruneLast = -Infinity, _pinArmed = true, _kidBatch = -1, _kids = null, _kidN = 0;
-    const fallbackMat = () => null, dropWrapper = (m) => dropped.push(m), poolRoot = null;
+    let _poolBatch = 0, _poolNow = 0, _pruneLast = -Infinity, _pinArmed = true, _kidBatch = -1, _kids = null, _kidN = 0;
+    const fallbackMat = () => null, dropWrapper = (m) => dropped.push(m), poolRoot = new THREE.Object3D();
     ${TLX.slice(pruneAt, TLX.indexOf("\n", pruneAt))}
     ${fnSource(TLX, "function prunePool(now) {")}
     ${fnSource(TLX, "function acquireMesh(geo, matrixArr, material, rec) {")}
@@ -537,18 +533,17 @@ test("R6: the pool root's children are exactly this pass's acquired wrappers; th
   t.after(() => renderer.dispose());   // a failed assert must not leave three's frame loop holding the process
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
   const cam = new THREE.PerspectiveCamera(); cam.position.set(0, 0, 5); cam.updateMatrixWorld();
-  const decl = TLX.slice(TLX.indexOf("      let _r6 = true;"), TLX.indexOf("      const _tmpMat4 = new THREE.Matrix4()"));
+  const decl = TLX.slice(TLX.indexOf("      const poolRoot = new THREE.Object3D();"), TLX.indexOf("      const _tmpMat4 = new THREE.Matrix4()"));
   assert.match(decl, /function _poolShow\(\)/, "the R6 block moved — check this test, not the code");
   const acq = fnSource(TLX, "function acquireMesh(geo, matrixArr, material, rec) {");
-  const parenting = acq.slice(acq.indexOf("        if (_r6) {"), acq.indexOf("        return m;"));
-  const mk = new Function("THREE", "scene", "localStorage", "TLXUtil", `"use strict";
+  const parenting = acq.slice(acq.indexOf("        if (m.parent !== poolRoot) {"), acq.indexOf("        return m;"));
+  const mk = new Function("THREE", "scene", `"use strict";
     const meshPool = []; let _poolBatch = 0;
     ${decl}
     function acquire(m) { m.visible = true; ${parenting} return m; }
     return { poolRoot, begin(kind) { _poolBatch++; _kidsBegin(kind === "mir" ? _kidsMir : _kidsMain); },
       acquire, show: _poolShow, meshPool };`);
-  const lsOn = { getItem: () => null };
-  const P = mk(THREE, scene, lsOn, latchUtil(lsOn));
+  const P = mk(THREE, scene);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
   const mat = new THREE.MeshBasicNodeMaterial();
@@ -573,13 +568,6 @@ test("R6: the pool root's children are exactly this pass's acquired wrappers; th
   P.begin("main"); for (const m of wrappers) P.acquire(m); P.show();
   P.poolRoot.remove(wrappers[0]);
   assert.equal(draws(), 11);
-  // The A/B handle restores the hide loop over wrappers parented to the scene.
-  const scene2 = new THREE.Scene(); scene2.matrixWorldAutoUpdate = false;
-  const lsOff = { getItem: (k) => (k === "apex26.tlxPoolRoot" ? "0" : null) };
-  const Q = mk(THREE, scene2, lsOff, latchUtil(lsOff));
-  const w2 = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; Q.meshPool.push(m); return m; });
-  Q.begin("main"); for (const m of w2) { m.__tlxBatch = 1; Q.acquire(m); } Q.show();
-  assert.equal(scene2.children.length, 4, "tlxPoolRoot=0: wrappers in the scene as before");
 });
 
 test("R6: every acquire site opens its kid list after its _poolBatch++ and closes it with _poolShow()", () => {
@@ -589,26 +577,14 @@ test("R6: every acquire site opens its kid list after its _poolBatch++ and close
   assert.equal((TLX.match(/acquireMesh\(/g) || []).length - 1, (TLX.match(/acquireMesh\([^)]*\)\.renderOrder = /g) || []).length,
     "acquireMesh is only called from the three pass loops");
   assert.equal((TLX.match(/_poolShow\(\);/g) || []).length, 3, "each pass loop ends in _poolShow()");
-  assert.equal((TLX.match(/pm\.__tlxBatch !== _poolBatch\) pm\.visible = false;/g) || []).length, 1, "the hide loop survives only as the A/B fallback");
+  assert.equal((TLX.match(/pm\.__tlxBatch !== _poolBatch\) pm\.visible = false;/g) || []).length, 0, "no hide loop: an unlisted wrapper is never walked");
 });
 
-test("R5: apex26.tlxSkyCache512 is off by default, '1' = mobileTier only, 'all' = everywhere; the sky builds that size", () => {
-  const at = TLX.indexOf("      const _skyCacheSize = (function () {");
-  assert.ok(at > 0, "the knob moved — check this test, not the code");
-  const iife = TLX.slice(at + "      const _skyCacheSize = ".length, TLX.indexOf("})();", at) + 4);
-  const size = (v, mobileTier) => {
-    const ls = { getItem: (k) => (k === "apex26.tlxSkyCache512" ? v : null) };
-    return new Function("localStorage", "mobileTier", "TLXUtil", `"use strict"; return ${iife};`)(
-      ls, mobileTier, latchUtil(ls));
-  };
-  assert.equal(size(null, true), 0, "unset: tsl-sky's own 768 — on a phone too");
-  assert.equal(size("1", false), 0, "'1' leaves desktop alone");
-  assert.equal(size("1", true), 512);
-  assert.equal(size("all", false), 512, "'all' is the desktop A/B lever");
-  assert.match(TLX, /TLXShaders\.sky\(THREE, TSL, \{ chunks, cache: _skyCacheOn, cacheSize: _skyCacheSize, vp: vport, sceneView \}\)/);
+test("R5: tlx.js passes no cloud-cache size, and the sky factory then builds its own 768", () => {
+  assert.match(TLX, /TLXShaders\.sky\(THREE, TSL, \{ chunks, cache: _skyCacheOn, vp: vport, sceneView \}\)/);
   // The real sky factory honours the size (its NUMBERS block derives W and the texel from S).
   vm.runInThisContext(read("js/render/three/tsl-sky.js"), { filename: absSrc("js/render/three/tsl-sky.js") });
-  for (const [cacheSize, want] of [[512, 512], [0, 768]]) {
+  for (const [cacheSize, want] of [[undefined, 768], [512, 512], [0, 768]]) {
     const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true, cacheSize });
     assert.equal(sky.cacheState().size, want);
     sky.dispose();
@@ -621,7 +597,7 @@ const R1 = TLX.slice(TLX.indexOf("      let _coOn = true;"), TLX.indexOf("      
 // The hunt-4 A-H1 usage knob the runs read (_coRun's ib.setUsage(_instUsage)), from tlx.js too.
 // The release helper _coDrop frees each run through (#2150), verbatim.
 const DROP = TLX.slice(TLX.indexOf("      const _dropQueue = [];"), TLX.indexOf("      // Caller frees are ownership boundaries"));
-const H1_USAGE = TLX.slice(TLX.indexOf("      let _instUsage = THREE.StreamDrawUsage;"), TLX.indexOf("      function _instColorAttr(imesh, cap) {"));
+const H1_USAGE = TLX.slice(TLX.indexOf("      const _instUsage = THREE.StreamDrawUsage;"), TLX.indexOf("      function _instColorAttr(imesh, cap) {"));
 async function r1Rig(t, ls = {}) {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
@@ -633,7 +609,7 @@ async function r1Rig(t, ls = {}) {
   const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 0, 5); camera.updateMatrixWorld();
   const env = { soft: false };
   assert.match(R1, /function _coAppend\(geo, w, opts\)/, "the R1 block moved — check this test, not the code");
-  assert.match(H1_USAGE, /^      let _instUsage = THREE\.StreamDrawUsage;[\s\S]*const _instUsageOf = /, "the A-H1 knob moved — check this test, not the code");
+  assert.match(H1_USAGE, /^      const _instUsage = THREE\.StreamDrawUsage;/, "the A-H1 knob moved — check this test, not the code");
   const mk = new Function("THREE", "TSL", "scene", "renderer", "camera", "localStorage", "lit", "env", "TLXUtil", `"use strict";
     const _instRegistry = [], drawList = []; drawList.n = 0;
     const _instRootOn = false, instRoot = null, _instAdd = (m) => scene.add(m), _instRemove = (m) => scene.remove(m), _instShow = () => {};   // #3104 F3 helpers: the scene.add arm
@@ -662,7 +638,7 @@ async function r1Rig(t, ls = {}) {
     ${H1_USAGE}
     ${R1}
     return { prev: _coPrev, presented(n = 1) { _presentN += n; }, mfCalls: () => _mfN, warming(value) { _warmPending = value; }, flush: flushDropped, append: _coAppend, drop: _coDrop, runs: _coRuns, stat: _coStat, drawList, resetRecs, materialFor, _instRegistry,
-      aiMesh: _aiMesh, aiOf: _aiOf, aiOn: _aiInst, unlitMat, warm: _coWarm,
+      aiMesh: _aiMesh, aiOf: _aiOf, unlitMat, warm: _coWarm,
       show() { for (let i = 0; i < drawList.n; i++) { const r = drawList[i]; if (!r.instanced) continue;
         const b = r.instanced; b.imesh.count = b.visible; b.imesh.material = r.mat; b.imesh.userData.tlxEmissive = r.em; b.imesh.visible = true; } } };`);
   const lsObj = { getItem: (k) => (k in ls ? ls[k] : null) };
@@ -1050,7 +1026,6 @@ test("#14462: a lit draw never rebuilds a texture's uv matrix (shadow, PCSS bloc
 // R1 instance step and lit material, three r186 WebGL2 over the fake GL.
 test("A2: two batches on their own geometry each draw their own instance stream at their real count", async (t) => {
   const { fg, renderer, scene, camera, R } = await r1Rig(t);
-  assert.equal(R.aiOn, true, "on by default");
   const mat = R.materialFor({ roughness: 0.6 }, false, 2);
   const mk = (n) => {
     const g = r1Geo(), m = R.aiMesh(g, mat, n);
@@ -1070,8 +1045,6 @@ test("A2: two batches on their own geometry each draw their own instance stream 
   assert.equal(fg.counts.drawElementsInstanced || 0, 2, "one instanced draw per batch");
   for (const m of [a, b]) assert.ok(renderer.backend.get(m.instanceMatrix).bufferGPU, "each batch's OWN stream reached the GPU (attributes are read by name per geometry)");
   assert.notEqual(renderer.backend.get(a.instanceMatrix).bufferGPU, renderer.backend.get(b.instanceMatrix).bufferGPU);
-  const off = await r1Rig(t, { "apex26.tlxAttrInst": "0" });
-  assert.equal(off.R.aiOn, false, "apex26.tlxAttrInst=0: the padded InstancedMesh batches");
 });
 
 test("A2: under tlx.js's own node-builder key, N attribute batches build ONE node graph; N padded InstancedMeshes build N", async (t) => {
@@ -1115,21 +1088,21 @@ test("A2: the fallback / viz rungs get an instance-step copy that keeps the rung
   assert.ok(fg.shaders.some((s) => /\biM0\b/.test(s) && /gl_Position/.test(s)), "the unlit copy compiles the instance step");
 });
 
-test("A2: tlx.js builds batches, mirror views and their materials on the attribute path; the caster keeps its InstancedMesh", () => {
+test("A2: tlx.js builds batches, mirror views and their materials on the attribute path; no batch or caster is an InstancedMesh", () => {
   const cib = fnSource(TLX, "      function createInstancedBatch(data, matrices, colors, opts) {");
-  assert.match(cib, /const cap = _aiInst \? n : /, "no UBO pad on the attribute path");
-  assert.match(cib, /const imesh = _aiInst \? _aiMesh\(geo, unlitMat, n\) : new THREE\.InstancedMesh\(geo, unlitMat, cap\);/);
-  assert.match(fnSource(TLX, "      function drawInstanced(batch, opts) {"), /const ai = batch\.imesh\.isInstancedMesh \? true : 2;[\s\S]*?materialFor\(opts, false, ai, false, /);
+  assert.match(cib, /const imesh = _aiMesh\(geo, unlitMat, n\);/, "no UBO pad: the real count");
+  assert.doesNotMatch(cib.slice(0, cib.indexOf("function cellDroppedHead(")), /new THREE\.InstancedMesh\(|uboInstCap/);
+  assert.match(fnSource(TLX, "      function drawInstanced(batch, opts) {"), /materialFor\(opts, false, 2, false, /);
   const mir = fnSource(TLX, "      function _mirOf(batch) {");
   assert.match(mir, /k !== "instanceTint" && !_AI_ATTR\.test\(k\)/, "the mirror view takes its own stream, never the main one's");
-  assert.match(mir, /: _aiMesh\(g, main\.material \|\| unlitMat, main\.instanceMatrix\.count\);/);
+  assert.match(mir, /const im = _aiMesh\(g, main\.material \|\| unlitMat, main\.instanceMatrix\.count\);/);
   assert.match(fnSource(TLX, "      function fallbackMat(instanced) {"), /if \(instanced === 2\) return _drawMatMode >= 2 \? null : _aiOf\(unlitInstancedMat\);/);
   assert.match(TLX, /if \(vizMat\) return instanced === 2 \? _aiOf\(vizMat\) : vizMat;/);
   // The node-builder key keeps "I" + id for a real InstancedMesh only, so every A2 batch shares one state.
   assert.match(TLX, /const inst = ro\.object && ro\.object\.isInstancedMesh\s*\? "I" \+ ro\.object\.id : "M";/);
   const sh = read("js/render/three/tlx-shadow.js");
   assert.match(sh, /if \(k !== "instanceTint" && !\/\^iM\[0-3\]\$\/\.test\(k\)\) g\.setAttribute\(k, src\.attributes\[k\]\);/, "casterGeo drops the lit stream");
-  assert.match(sh, /m = new THREE\.InstancedMesh\(casterGeo\(batch\.geo\), depthMat, sharedInstCap\(batch\.instances \| 0\)\);/, "the caster is still a padded InstancedMesh (R11 / A2 caster: not in this lane)");
+  assert.match(sh, /m = attrCaster\(casterGeo\(batch\.geo\), Math\.max\(1, batch\.instances \| 0\)\);/, "the caster is attribute-instanced too (A-H4)");
   assert.match(sh, /batch\.imesh && batch\.imesh\.instanceMatrix[\s\S]{0,200}batch\.imesh\.instanceMatrix\.array/, "its copy reads the batch's instanceMatrix alias");
 });
 
@@ -1282,7 +1255,7 @@ test("#3115 F8/F9: the per-frame sky update/derive and lit updateFrame mint no c
 // Perf hunt 6 (TLX-L1, cars F3/F4): exact-zero gates as REAL control flow in the compiled lit fragment, each body
 // free of derivatives and implicit-LOD samples (WebKit rejects them in non-uniform flow). Bit-identity is by
 // construction (weight 0 / multiplier 0); pixels still need gfx-probe + gpu-census.yml.
-for (const language of ["WGSL", "GLSL"]) test(`hunt 6: pit-lane, sun-disc and weave gates wrap their work in ${language}`, async () => {
+for (const language of ["WGSL", "GLSL"]) test(`hunt 6: sun-disc and weave gates wrap their work in ${language}`, async () => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   try {
@@ -1314,15 +1287,10 @@ for (const language of ["WGSL", "GLSL"]) test(`hunt 6: pit-lane, sun-disc and we
       const deriv = /\b(?:dpdx|dpdy|fwidth|dFdx|dFdy|textureSample|texture)\s*\(/;
       assert.deepEqual(body.filter(l => deriv.test(l)), [], `${language}: derivative inside ${lines[h].trim()}`);
     };
-    // L1: the pit lane runs under the uniform y > 0, its paint under the wrapped-window test.
-    const modRe = /(\w+) = (?:tsl_mod_float|mod)\( \( \( \w+ - ([\w.]+)\.x \) \+ (\w+) \), \3 \)/;
-    const modI = at(modRe), [, through, U] = lines[modI].match(modRe);
-    const lenM = lines[at(new RegExp(`\\w+ = ${U.replace(".", "\\.")}\\.y;`))].trim().split(" ")[0];
-    const lenH = gate(modI, new RegExp(`^\\s*if \\( \\( ${lenM} > 0\\.0 \\) \\)`));
+    // L1: the painted pit lane is gone (#15586), so its blue and tarmac colours reach no program; the white paint stays.
     for (const c of ["0.1, 0.36, 0.86", "0.15, 0.16, 0.19"])
-      clean(gate(at(new RegExp(`vec3(?:<f32>)?\\( ${c} \\)`)), new RegExp(`^\\s*if \\( \\( ${through} <= ${lenM} \\) \\)`)));
-    clean(lenH);
-    assert.ok(!stacks[at(/vec3(?:<f32>)?\( 0\.95, 0\.95, 0\.97 \)/)].includes(lenH), "white paint stays outside the pit gate");
+      assert.equal(lines.findIndex(l => l.includes(`( ${c} )`)), -1, `${language}: painted-lane colour ${c}`);
+    at(/vec3(?:<f32>)?\( 0\.95, 0\.95, 0\.97 \)/);
     // F4: the clearcoat sun disc runs only when its uniform multiplier is non-zero.
     const discI = at(/pow\( max\( dot\(.*32\.0 \)/);
     const glRe = /^\s*if \( \( ([\w.]+) != 0\.0 \) \)\s*\{?$/;

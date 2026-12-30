@@ -37,7 +37,7 @@ const GOLDEN = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/def-factor
 const TRANSFORMED = [
   "laps", "gpLaps", "palette", "classic", "street", "banked", "flatTerrain",
   "kerbStyle", "berms", "terrainFalloffStart", "terrainMat", "sceneryCoordinates",
-  "sceneryLapMirror", "ownPitStraight", "elevations", "splineAlpha",
+  "sceneryLapMirror", "ownPitStraight", "elevations",
   "reverse", "startFrac", "sceneryStartFrac",
 ];
 const REMAPPED = ["hwZones", "bridges"];

@@ -148,7 +148,7 @@ test("gamepad Back can end a frozen photo sampling pass without pumping it again
     return true;
   };
   const context = vm.createContext({
-    Input, lastFrame: 0, PhotoStudio: { sampling: () => capture.sampling }, netPlay: { active: () => false },
+    Input, lastFrame: 0, PhotoStudio: { sampling: () => capture.sampling }, netPlay: { active: () => false }, scheduleGfxResize: {},
     render: (dt) => { assert.equal(dt, 0); renders++; },
   });
   vm.runInContext(symbolSource("function tickBody("), context, { filename: absSrc("js/game.js") });

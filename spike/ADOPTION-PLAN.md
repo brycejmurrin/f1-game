@@ -78,8 +78,9 @@ Phases A–D as in the approved spike plan, refined with what the spike taught:
   (end the monkey-patch era), TLX default, delete GLX+WGX (~10.6k lines + both
   shader trees), retune LightPresets, regenerate visual baselines, update
   webgl-probes/lighting-ab.
-- **Gate before Phase A:** one-time desktop-browser check that
-  `spike/three-spike.html` (no `?gl=1`) reports `backend webgpu` and looks
+- **Gate before Phase A** (past: Phase A shipped and the spike's harness page
+  is gone, see `spike/README.md`): one-time desktop-browser check that the
+  harness page (no `?gl=1`) reports `backend webgpu` and looks
   right — the WebGPU half of criterion 7 that headless CI cannot cover.
 
 ## Part 2 — Rapier, additive only
@@ -120,7 +121,7 @@ physics regression suite must pass unchanged with the flag off.
   Replace the `(prog,x)`-plane car-car resolution and barrier clamp writeback
   with Rapier contact resolution. This touches the ONLY two things allowed to
   move the player in road coordinates, so it comes last, behind an A/B flag,
-  gated on R1/R2 experience, with `npm run test:collision` +
+  gated on R1/R2 experience, with `npm run test:collisions` +
   `test:behaviour` + `test:barriers` green in both flag states before flip.
 - **Non-goals (measured reasons):** player handling (combined-slip
   irreplaceable), AI traffic as Rapier vehicles (affordable but changes AI
@@ -148,7 +149,7 @@ pick; (2) desktop WebGPU check; (3) Phase A; (4) R1 in parallel with Phase B.
 
 ## Part 3 — Further Rapier uses (research, additive to R0–R3)
 
-Grounded in the R0+R1 side-world (`js/game/debrisworld.js`: live `World` with
+Grounded in the R0+R1 side-world (`js/physics/debris-world.js`: live `World` with
 the road trimesh, a pooled 48/16 dynamic-body set, 22 kinematic car mirrors,
 seeded spawns, `positions()`/`reset()` determinism hooks, one guarded
 `step()`/`draw()`). Most of these are "add another consumer of that world," not
@@ -173,7 +174,7 @@ Dimforge 2025-review post.
   entirely inside `DebrisWorld`; makes all downstream FX (and future damage)
   scale with the real hit. Enables B1/C3. Negligible cost, no new bodies.
 - **A3 clippable cones/boards** — promote the near-apex subset of `FURN`/
-  `BARRIER` scenery (`js/track/scenery-data.js`) to dynamic bodies the kinematic
+  `BARRIER` scenery (`js/track/scenery/data.js`) to dynamic bodies the kinematic
   mirror punts (KINEMATIC↔DYNAMIC is on by default). Highest "world reacts to
   me" payoff per line. ≤~24 items, distance-culled.
 - **A2 marbles** — tiny pooled cuboids spawned from lock-up/slip (near the

@@ -13,7 +13,7 @@ const Tracks = (function () {
   const WORLD_UP = [0, 1, 0];
 
   const { cross, norm } = TrackGeom;
-  const { cr, crc, sample, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds } = TrackSpline;
+  const { cr, sample, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds } = TrackSpline;
   const { bankingProfile, bankAngle, banking } = TrackSurface, { onKerb, kerbGrassDepth, kerbStyleAt,
           buildRoad, buildTerrainSteps, buildFloor } = TrackMesh;
   const lerp = M4.lerp, __M = Math;
@@ -78,24 +78,16 @@ const Tracks = (function () {
     const P = def.points, N = P.length;
     const idx = (i) => ((i % N) + N) % N;
     const SUB = 16;
-    // def.splineAlpha (opt-in, unset = today's uniform Catmull-Rom bit-for-bit): knot
-    // exponent for crc(); 0.5 = centripetal. Moves the whole path, so per-circuit.
-    const alpha = def.splineAlpha > 0 ? Math.min(1, +def.splineAlpha) : 0, crOut = [0, 0, 0];
-    const dx = [], dy = [], dz = [], dhw = [], dbank = [], dlen = [0];
+    const dx = [], dy = [], dz = [], dhw = [], dlen = [0];
     for (let i = 0; i < N; i++) {
       const a = P[idx(i - 1)], b = P[i], c = P[idx(i + 1)], d = P[idx(i + 2)];
       for (let j = 0; j < SUB; j++) {
         const t = j / SUB;
-        let x, y, z;
-        if (alpha) { crc(a, b, c, d, t, alpha, crOut); x = crOut[0]; y = crOut[1]; z = crOut[2]; }
-        else {
-          x = cr(a[0], b[0], c[0], d[0], t);
-          y = cr(a[1], b[1], c[1], d[1], t);
-          z = cr(a[2], b[2], c[2], d[2], t);
-        }
+        const x = cr(a[0], b[0], c[0], d[0], t);
+        const y = cr(a[1], b[1], c[1], d[1], t);
+        const z = cr(a[2], b[2], c[2], d[2], t);
         dx.push(x); dy.push(y); dz.push(z);
         dhw.push(lerp(b[3], c[3], t));
-        dbank.push(lerp(b[4], c[4], t));
         const k = dx.length - 1;
         if (k > 0) dlen.push(dlen[k - 1] + Math.hypot(dx[k] - dx[k - 1], dy[k] - dy[k - 1], dz[k] - dz[k - 1]));
       }
@@ -112,7 +104,7 @@ const Tracks = (function () {
     // final chord as a real interpolation interval: otherwise the final
     // output nodes extrapolate the preceding Catmull segment with f > 1.
     dx.push(dx[0]); dy.push(dy[0]); dz.push(dz[0]);
-    dhw.push(dhw[0]); dbank.push(dbank[0]); dlen.push(total);
+    dhw.push(dhw[0]); dlen.push(total);
 
     if (def.sceneryStartFrac != null) {
       const offNew = Math.round(TrackSpace.wrap01(def.startFrac) * N) % N;
@@ -127,7 +119,7 @@ const Tracks = (function () {
     const px = new Float32Array(n), py = new Float32Array(n), pz = new Float32Array(n);
     const tx = new Float32Array(n), ty = new Float32Array(n), tz = new Float32Array(n);
     const rx = new Float32Array(n), ry = new Float32Array(n), rz = new Float32Array(n);
-    const hw = new Float32Array(n), bank = new Float32Array(n);
+    const hw = new Float32Array(n);
 
     let di = 0;
     for (let k = 0; k < n; k++) {
@@ -139,7 +131,6 @@ const Tracks = (function () {
       py[k] = lerp(dy[di], dy[di + 1], f);
       pz[k] = lerp(dz[di], dz[di + 1], f);
       hw[k] = lerp(dhw[di], dhw[di + 1], f);
-      bank[k] = lerp(dbank[di], dbank[di + 1], f);
     }
     const dress = TrackSpace.sceneryOriginDelta(def);
     const bridges = def.bridges, elevs = def.elevations;
@@ -181,23 +172,16 @@ const Tracks = (function () {
     }
     if (!hit) heightMemo.set(def, { sig: hSig, path: def.path, raw, py: py.slice() });
 
-    // tangents by central difference (wrap), then right + banking
+    // tangents by central difference (wrap), then right
     for (let k = 0; k < n; k++) {
       const a = (k - 1 + n) % n, b = (k + 1) % n;
       let t = norm([px[b] - px[a], py[b] - py[a], pz[b] - pz[a]]);
       tx[k] = t[0]; ty[k] = t[1]; tz[k] = t[2];
-      let r = norm(cross(t, WORLD_UP));
-      // bake banking: rotate right & up around tangent
-      const bk = bank[k];
-      if (bk) {
-        const u = cross(r, t);
-        const cb = Math.cos(bk), sb = Math.sin(bk);
-        r = [r[0] * cb + u[0] * sb, r[1] * cb + u[1] * sb, r[2] * cb + u[2] * sb];
-      }
+      const r = norm(cross(t, WORLD_UP));
       rx[k] = r[0]; ry[k] = r[1]; rz[k] = r[2];
     }
 
-    const track = { def, total, n, px, py, pz, tx, ty, tz, rx, ry, rz, hw, bank, street: !!def.street, meshes: {}, map: null };
+    const track = { def, total, n, px, py, pz, tx, ty, tz, rx, ry, rz, hw, street: !!def.street, meshes: {}, map: null };
     track.map = buildMap(px, pz, n);
     // Bake the static curvature LUT (rad/m per node) BEFORE anything derives from
     // it — findCorners/bankingProfile call curvature(), which now indexes this.

@@ -364,7 +364,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `pit.js` | `TrackPit` | tag | TrackPit: the PIT COMPLEX as one model every consumer reads. |
 | `space.js` | `TrackSpace` | tag | explicit source-trace ↔ racing-lap coordinate transforms. |
 | `surface.js` | `TrackSurface` | tag | shared terrain ribbon and prop-grounding profile. |
-| `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. cr()/crc() are the uniform and centripetal Catmull-Rom forms; sample, curvature, project,… |
+| `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. cr() is the uniform Catmull-Rom form; sample, curvature, project, wallAt and postLimits read… |
 | `line.js` | `TrackLine` | tag | TrackLine: the baked RACING LINE, a lateral offset per centreline node, computed once at track build beside track.curv. |
 | `mesh.js` | `TrackMesh` | tag | TrackMesh: the kerb/banking band + the road/terrain/floor mesh builders for the tracks engine. upOf() is the shared per-node up-basis, hash() the dete… |
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
@@ -819,7 +819,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-viewport.js` | `TLXShaders` | DEFERRED:three | TLXShaders.viewport: the ONE place TLX maps a screen position to a texture position when a render target is drawn into a SUB-VIEWPORT of a fixed, larger… |
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
 | `tsl-lamp-grid.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lampGrid: the CPU side of TLX's PER-CHUNK LAMPS, carved out of tsl-lit.js (#9282 m1, #7142). tsl-lit.js owns the three fixed textures' NODES and… |
-| `tsl-road-marks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.roadMarkings: TLX's painted road markings, carved out of tsl-lit.js (#9724 m1, #7151). roadMarkings({ TSL, U }) builds the TSL Fn ONCE per lit… |
+| `tsl-road-marks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.roadMarkings: TLX's painted road markings, carved out of tsl-lit.js (#9724 m1, #7151). roadMarkings({ TSL }) builds the TSL Fn ONCE per lit factory… |
 | `tsl-pbr.js` | `TLXShaders` | DEFERRED:three | BRDF and cloud-shadow leaves for the TLX lit factory. |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |

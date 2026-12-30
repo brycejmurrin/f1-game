@@ -51,21 +51,6 @@
       "presentation": "native",
       "preserve": "@c5"
     },
-    "tools/agent/inbox-store.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/agent/inbox.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Exit status and bounded JSON, source identity, cache freshness/errors, generation/body cursors and claimed identity; no provider delivery or ACK inference."
-    },
-    "tools/agent/message.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/agent/output.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -1707,6 +1692,11 @@
       "preserve": "@c4"
     },
     "tools/gen/gen-codex-agents.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "@c4"
+    },
+    "tools/gen/gen-cursor-agents.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "@c4"

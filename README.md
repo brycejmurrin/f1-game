@@ -21,19 +21,20 @@ on low-poly 3D tracks. Season setup defaults to **2026 REAL** (23 rounds,
 Albert Park to Abu Dhabi — `SeasonCal.REAL_2026` in `js/career/season-cal.js`;
 tested in `tests/unit/season-calendar-default.test.mjs`). **SEASON SETUP**
 still offers the **24-ROUND** preset (`Tracks.SEASON`: every circuit without
-`classic: true`). The season rounds:
+`classic: true`). The 24-ROUND preset's rounds:
 Bahrain, Monaco, Silverstone, Spa, Monza, Suzuka, Singapore, COTA,
 Interlagos, Las Vegas, Madrid, Jeddah, Albert Park, Shanghai, Miami,
 Montreal, Red Bull Ring, Hungaroring, Baku, Mexico City, Qatar, Abu Dhabi,
 Istanbul, Portimão. Madrid is the brand-new Madring, with its 24%-banked
-Monumental curve. On top of those sit 28 retired classics (Zandvoort and
-Imola among them), 52 circuits in all.
+Monumental curve. On top of those sit 28 retired classics (Imola and
+Fuji among them), 52 circuits in all. Three of those classics are 2026 REAL
+rounds: Catalunya, Zandvoort and Sepang.
 Night races run under floodlights.
 
 2026-regulation game mechanics:
 
-- **Electric boost** — hold BOOST to deploy battery energy; deployment tapers
-  away at high speed, as the 2026 power units do. Recharge by braking
+- **Electric boost** — tap BOOST to start or stop deploying battery energy;
+  deployment tapers away at high speed, as the 2026 power units do. Recharge by braking
   and lifting.
 - **Active Aero** — in MANUAL, press **Z** (or **AERO** on screen) inside an
   activation zone to open the wings (**STRAIGHT MODE**): less drag and grip;
@@ -231,7 +232,7 @@ sensors require a secure context.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module contract.
 Plain script-tag IIFE modules, grouped by domain: `js/render/` (three.js TLX default,
 WebGL2 GLX fallback, WebGPU WGX + shaders), `js/track/` (the spline → mesh track engine),
-`js/circuits/` (the 52 circuit data files: 24 season rounds + 28 retired), `js/car/` (procedural car geometry,
+`js/circuits/` (the 52 circuit data files: 24 in the 24-ROUND preset + 28 retired), `js/car/` (procedural car geometry,
 liveries, the 12-category upgrade catalog), `js/data/` (the 2026 grid,
 Jolpica/OpenF1 clients + the data hub UI), `js/input/`, `js/audio/`, `js/ui/`,
 `js/camera/`, `js/lighting/`, … (input, audio, HUD and menus, cameras,

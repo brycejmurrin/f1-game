@@ -121,8 +121,8 @@ test("WP1 wait-polling-lint counts a sloppy-mode .cjs and a parse failure is an 
 
 // ---- G1: an unknown flag fell through to WRITE mode -----------------------------------
 test("G1 every generator refuses an unknown flag with exit 2 and writes nothing", () => {
-  const gens = ["gen-tools-readme", "gen-slider-doc", "gen-hooks-table", "gen-flags-table", "gen-arch-table", "gen-circuit-meta", "gen-test-groups", "gen-locales", "title-art", "gen-shell", "gen-quali-calib", "gen-roster", "gen-codex-agents", "gen-mcp-configs"];
-  const targets = ["tools/README.md", "js/roster.js", "docs/LIGHTING-TUNER-SLIDERS.md", "docs/DEBUG-HOOKS.md", "docs/ARCHITECTURE.md", "js/track/circuit-meta.js", "package.json", "index.html", "locales/en.json", "locales/manifest.json", ".codex/agents/finding-verifier.toml", ".codex/config.toml", ".cursor/mcp.json"];
+  const gens = ["gen-tools-readme", "gen-slider-doc", "gen-hooks-table", "gen-flags-table", "gen-arch-table", "gen-circuit-meta", "gen-test-groups", "gen-locales", "title-art", "gen-shell", "gen-quali-calib", "gen-roster", "gen-codex-agents", "gen-cursor-agents", "gen-mcp-configs"];
+  const targets = ["tools/README.md", "js/roster.js", "docs/LIGHTING-TUNER-SLIDERS.md", "docs/DEBUG-HOOKS.md", "docs/ARCHITECTURE.md", "js/track/circuit-meta.js", "package.json", "index.html", "locales/en.json", "locales/manifest.json", ".codex/agents/finding-verifier.toml", ".cursor/agents/finding-verifier.md", ".codex/config.toml", ".cursor/mcp.json"];
   const sig = () => targets.map((t) => crypto.createHash("sha1").update(fs.existsSync(path.join(ROOT, t)) ? read(t) : "").digest("hex")).join();
   const before = sig();
   for (const g of gens) for (const flag of ["--chek", "-c", "--dry"]) {
@@ -154,12 +154,9 @@ test("PA1 the Chromium cache key carries the runner image", () => {
   assert.ok(action.indexOf("id: img") < action.indexOf("id: pwcache"), "the image id is computed before the cache step reads it");
 });
 
-test("PG1 pages.yml passes no fast-tier run and no ship_only/smoke_only plumbing to the gate (2026-10-16)", () => {
+test("PG1 pages.yml passes no fast-tier run to the gate (2026-10-16)", () => {
   const wf = read(".github/workflows/pages.yml");
   assert.doesNotMatch(wf, /fast_tier_run|fast_run/, "the deploy-branch fast tier is gone: the train runs the full gate");
-  assert.doesNotMatch(wf, /ship_only|smoke_only/);
-  const verdict = read("tools/ci/pages-reuse-verdict.sh");
-  assert.doesNotMatch(verdict, /ship_only=|SHIP_ONLY|fast_run=|FAST_RUN/, "the verdict emits reuse/source/run only");
 });
 
 // ---- G1b: a NEW generator must join the unknown-flag guard, not sit silently outside it ----

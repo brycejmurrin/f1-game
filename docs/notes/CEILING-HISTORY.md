@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-30 — PR #<n> (cursor/drill-card-boost-17320c): phone drill cards clear the touch dock
+
+`css/overlays.css lines` 2105 → **2122** (+17). Deliberate raise past the absorb: phone dock stand-off for LEARN / steward drill cards (#15665; three short selectors).
+Fragment: `ratchets.d/cursor--drill-card-boost-17320c.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/agent-instructions-15016-3b3e): #15016 Codex shell guard reason passthrough + delegate exit-2 assertion
 
 `(tree) assertPins` 8947 → **8949** (+2). Booked unbooked pins: cross-tool-guards Codex shell adapter reason asserts (#15016).

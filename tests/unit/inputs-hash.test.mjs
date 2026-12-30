@@ -12,13 +12,13 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import {
   JOB_INPUTS, JOB_NAMES, inputsHash, expandInputPaths, coverageReport,
-  guardsExpectedPaths, sweepsPartsExpectedPaths,
+  guardsExpectedPaths,
 } from "../../tools/ci/inputs-hash.mjs";
 
 const CI_YML = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 
 test("JOB_INPUTS names the tree-only jobs the plan lists", () => {
-  assert.deepEqual([...JOB_NAMES].sort(), ["guards", "sweeps-parts"].sort());
+  assert.deepEqual([...JOB_NAMES], ["guards"]);
   for (const job of JOB_NAMES) {
     assert.ok(Array.isArray(JOB_INPUTS[job]) && JOB_INPUTS[job].length > 0, job);
   }
@@ -29,15 +29,6 @@ test("guards path set covers what Structural guards / tooling-fast read", () => 
   assert.equal(report.ok, true, `missing from guards hash: ${report.missing.join(", ")}`);
 });
 
-test("sweeps-parts path set covers the parts-census roots (geometry-paths PARTS_ERE)", async () => {
-  const report = coverageReport("sweeps-parts", sweepsPartsExpectedPaths());
-  assert.equal(report.ok, true, `missing from sweeps-parts hash: ${report.missing.join(", ")}`);
-  const { PARTS_ERE } = await import("../../tools/ci/geometry-paths.mjs");
-  const ere = PARTS_ERE();
-  assert.match(ere, /js\/car\//);
-  assert.match(ere, /parts-sweep/);
-});
-
 test("inputsHash is stable for the same tree and changes when a declared file changes", () => {
   const a = inputsHash("guards", { root: ROOT, nodeVersion: "v22.0.0-test" });
   const b = inputsHash("guards", { root: ROOT, nodeVersion: "v22.0.0-test" });
@@ -45,8 +36,6 @@ test("inputsHash is stable for the same tree and changes when a declared file ch
   assert.match(a, /^[a-f0-9]{64}$/);
   const otherNode = inputsHash("guards", { root: ROOT, nodeVersion: "v22.0.0-other" });
   assert.notEqual(a, otherNode, "node version is part of the hash");
-  const parts = inputsHash("sweeps-parts", { root: ROOT, nodeVersion: "v22.0.0-test" });
-  assert.notEqual(a, parts, "different jobs must not share a hash accidentally");
 });
 
 test("expandInputPaths walks directories and skips missing leaves", () => {
@@ -71,10 +60,6 @@ test("ci.yml wires lookup-only verdict cache for guards shards and honours NO_ME
   const pages = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8")).jobs;
   const calls = Object.values(pages).filter((j) => j.uses === "./.github/workflows/ci.yml").map((j) => j.with?.concurrency_key);
   assert.deepEqual(calls, ["pages-${{ github.run_id }}"]);
-  // sweeps-parts path set is declared here; ci.yml wiring waits on a follow-up
-  // (deploy-tool.test.mjs pins that job's filter `if:` line).
-  assert.ok(JOB_INPUTS["sweeps-parts"].length > 0);
-  assert.match(CI_YML, /inputs-hash\.mjs sweeps-parts/);
 });
 
 

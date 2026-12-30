@@ -1832,6 +1832,75 @@ test("#15457: a capped hazard picture stays masked when the storm hold over it e
   assert.equal(r.rc.level, 0, "the re-arm hold still masks the same picture");
 });
 
+test("#15501: a hazard at the storm's own level keeps its flag past a long storm, on its own cap", () => {
+  for (const practice of [false, true]) {
+    const r = stormHazardRace(practice ? 8 : 12), level = practice ? 2 : 3, seen = [];   // a VSC / SC picture throughout
+    r.G.practice = practice;
+    r.adv(120);   // past the 90 s hazard cap
+    assert.equal(r.rc.level, level);
+    const underHold = r.notes.slice();
+    r.G.raceWeather = "rain";
+    for (let i = 0; i < 85; i++) { r.adv(1); seen.push(r.rc.level); }
+    assert.ok(seen.every((l) => l === level), (practice ? "practice " : "race ") + seen.join());
+    r.adv(10);
+    assert.equal(r.rc.level, 0, "that episode still ends at the hard cap");
+    assert.ok(!underHold.some((m) => /IN THIS LAP$|VSC ENDING/.test(m)), "nothing is ending under the hold: " + underHold);
+  }
+});
+
+test("#15501: a scripted hold released over a hazard at its own level keeps the flag, on its own cap", () => {
+  const r = stormHazardRace(12), seen = [];
+  r.G.raceWeather = "dry";
+  r.rc.hold(3, "REPLAY");
+  r.adv(120);
+  r.rc.hold(0);
+  for (let i = 0; i < 85; i++) { r.adv(1); seen.push(r.rc.level); }
+  assert.ok(seen.every((l) => l === 3), seen.join());
+  r.adv(10);
+  assert.equal(r.rc.level, 0, "that episode still ends at the hard cap");
+});
+
+test("#15501: a short storm over a flying hazard flag does not refill its cap", () => {
+  const r = stormHazardRace(12);
+  r.G.raceWeather = "dry"; r.adv(80);
+  r.G.raceWeather = "storm"; r.adv(5);
+  r.G.raceWeather = "rain"; r.adv(3);
+  assert.equal(r.rc.level, 3);
+  r.adv(10);
+  assert.equal(r.rc.level, 0, "80 s before the storm and 10 s after it reach the 90 s cap");
+});
+
+test("#15501: a capped picture at the storm's own level stays masked when the storm eases", () => {
+  for (const practice of [false, true]) {
+    const r = stormHazardRace(12);   // an SC picture; practice flies it as a VSC
+    r.G.practice = practice;
+    r.G.raceWeather = "dry";
+    r.adv(92);
+    assert.equal(r.rc.level, 0, "the hard cap dropped it");
+    r.G.raceWeather = "storm"; r.adv(5);
+    assert.equal(r.rc.level, practice ? 2 : 3);
+    r.G.raceWeather = "rain"; r.adv(2);
+    assert.equal(r.rc.level, 0, "the re-arm hold still masks the same picture");
+  }
+});
+
+test("#15501: a guest that takes over after the storm does not count the storm's time against the hazard flag", () => {
+  const { G, rc } = stormHazardRace(12);
+  let owns = false;
+  G.netPlay = { active: () => true, ownsRaceControl: () => owns, reportCaution() {} };
+  const adv = (secs) => { for (let i = 0; i < secs * 60; i++) { G.raceT += 1 / 60; rc.update(1 / 60); } };
+  const host = { level: 3, cause: "SAFETY CAR", total: 12, stormSince: 30, wxHeld: 3 };
+  rc.apply({ ...host, sinceT: 0 });
+  adv(120);
+  G.raceWeather = "rain";
+  rc.apply({ ...host, sinceT: 120, stormSince: null, wxHeld: 0 });
+  adv(1);
+  rc.apply({ ...host, total: 13, sinceT: 121, stormSince: null, wxHeld: 0 });   // a later count change resends sinceT
+  owns = true;
+  adv(20);
+  assert.equal(rc.level, 3, "the storm's age is not the hazard's");
+});
+
 test("#8171: storm easing announces the safety car in only when the aggregate flag drops", () => {
   const debris = stormHazardRace(12);
   debris.adv(1);

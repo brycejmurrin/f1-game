@@ -455,6 +455,13 @@ the scene MRT's `getBlendMode`. `WebGPUBackend.getRenderCacheKey` and `needsRend
 include those material modes: without the key a later keep reused a pipeline built for
 `NoBlending`.
 
+`needsRenderUpdate` asks for that key on every draw, so the text is cached per `blendModes`
+object and returned while the modes are unchanged; rebuilding it made 59 to 70 KB of garbage
+per frame on the phone tier (#15645). The cached entry is checked field by field, not by
+reference: `setBlendMode()` writes into the same object, so an in-place change must still
+give a new key. The check is written inline because terser turns a single-use helper into a
+function expression, which is a closure per draw. The text itself is unchanged. Contract: `tlx-r187-contracts.test.mjs` `#15645`.
+
 Unchanged on 0.188.0 as of 2026-12-24. Canary: `gfx-backend-canary.test.mjs` pins the three
 surviving shapes. Contract: `tlx-r187-contracts.test.mjs` `#14504` records the indexed blend
 that reaches each attachment.

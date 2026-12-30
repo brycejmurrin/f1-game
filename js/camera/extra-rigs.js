@@ -355,7 +355,7 @@ const ExtraRigs = (function () {
     const c = G.player, track = G.track, p = track && track.pit;
     // A pause ends the shot but is not a new entry, and a replay under it moves c.s: _peDone stands (#14771).
     if (G.paused) return peEnd(G);
-    const onRoad = p && !p.painted && G.state === "race" && typeof PitGeom !== "undefined" &&
+    const onRoad = p && G.state === "race" && typeof PitGeom !== "undefined" &&
       PitGeom.inSpan(p.sA, p.sIn, c.s, track.total);
     if (!onRoad) _peDone = false;
     if (!onRoad || !c.pitArmed) return peEnd(G);

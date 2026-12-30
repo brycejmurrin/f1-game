@@ -395,7 +395,9 @@ jobs:
     name: Structural guards (tooling A)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    # RUNNER: literal, like node-suites. Ubicloud was removed on Bryce's word (2026-12-29, docs/TESTING.md §CI runners).
+    # RUNNER: literal GitHub-hosted. The guard shards tried Ubicloud on 2026-12-30 and came back: ready run 52732221392
+    # redded tooling C on a load-scaled bench (car-detail-tiers refine, 485.9 > 450 ms scaled). Only node-suites
+    # carries the Ubicloud expression now (docs/TESTING.md §CI runners).
     runs-on: ubuntu-latest
     # 12 cancelled this job at load 6+ with every file passing (2026-10-21); the shards are balanced since #3389.
     # A draft runs two shards and tooling B's tail here (DRAFT PAIRS below), so it gets two shards' worth.
@@ -1185,7 +1187,11 @@ jobs:
     name: Pure-node unit suites (${{ matrix.slice }})
     # node-slices, not select (#9559): the rows start as soon as their own plan exists, beside select.
     needs: [node-slices]
-    runs-on: ubuntu-latest
+    # RUNNER (2026-12-30, Bryce "Let's try ubicloud directly"): Ubicloud retried after the 2026-12-29 removal, because
+    # GitHub's 40-slot pool tripled green CI wall time (retro #15683 Q1). Literal label, no repo variable; only this
+    # repo's own pull_request, never a train head (train/*, train-next/*), the nightly, a pages.yml call or a fork.
+    # Rollback: revert this commit (docs/TESTING.md §CI runners).
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
     # "Pure-node unit suites (${{ matrix.slice }})" and the six REQUIRED names
@@ -1612,9 +1618,7 @@ jobs:
     # ~7 min and this never blocks them. The census now runs its categories
     # across worker threads over an integer-keyed grid: 71 s on four cores
     # (2026-09-10, byte-identical rows). 10 = well over 2x that, plus setup.
-    # #1712: `tools/ci/inputs-hash.mjs sweeps-parts` declares the path set; the
-    # lookup-only cache is wired on Structural guards first (this job's filter
-    # `if:` is pinned by deploy-tool.test.mjs).
+    # No inputs-hash verdict cache here: #1712 covers the Structural guards shards only.
     timeout-minutes: 10
     env:
       NODE_OPTIONS: --max-old-space-size=6144

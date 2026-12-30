@@ -519,3 +519,73 @@ test("#14504: glow and both particle materials keep dest ssrTag and velocity on 
   assert.deepEqual(opaqueBlends[2], replace, "opaque scene draw still writes velocity with NoBlending");
   assert.deepEqual(opaqueBlends[1], replace, "opaque scene draw still writes ssrTag with NoBlending");
 });
+
+// ── #15645: the per-draw MRT blend key allocates nothing while the modes are unchanged ─────────────────────────
+// Runs the vendored WebGPUBackend's own needsRenderUpdate / getRenderCacheKey. A rebuild of the key text has to
+// stringify every mode field, so a field with a counting toString() counts the rebuilds.
+async function blendKeyRig() {
+  const THREE = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
+  const constant = () => 0;
+  const datas = new Map();
+  const backend = Object.assign(Object.create(THREE.WebGPUBackend.prototype), {
+    get: (o) => { if (!datas.has(o)) datas.set(o, {}); return datas.get(o); },
+    utils: {
+      getSampleCountRenderContext: constant, getCurrentColorSpace: constant, getCurrentColorFormat: constant,
+      getCurrentDepthStencilFormat: constant, getPrimitiveTopology: constant, getStripIndexFormat: constant,
+    },
+    attributeUtils: { getVertexBufferLayoutCacheKey: () => "layout" },
+  });
+  const material = new THREE.MeshBasicNodeMaterial();
+  const geometry = new THREE.BufferGeometry();
+  const ro = { object: new THREE.Mesh(geometry, material), material, geometry, context: {}, geometryVersion: 0, clippingContextCacheKey: "" };
+  let built = 0;
+  const mode = (blending) => ({
+    blending: { toString() { built++; return String(blending); } },
+    blendSrc: 200, blendDst: 201, blendSrcAlpha: 200, blendDstAlpha: 201, blendEquation: 100, blendEquationAlpha: 100,
+  });
+  return { THREE, backend, material, ro, mode, builds: () => built };
+}
+
+test("#15645: an unchanged material never rebuilds its MRT blend key", async () => {
+  const { THREE, backend, material, ro, mode, builds } = await blendKeyRig();
+  material.mrtNode = THREE.TSL.mrt({ ssrTag: THREE.TSL.float(1) }).setBlendMode("ssrTag", mode(5));
+  assert.equal(backend.needsRenderUpdate(ro), true, "the first draw records the state");
+  const first = builds();
+  assert.ok(first > 0, "the first draw built the text (the counter works)");
+  for (let i = 0; i < 500; i++) assert.equal(backend.needsRenderUpdate(ro), false);
+  assert.equal(builds(), first, "500 unchanged draws rebuilt the key");
+  const node = material.mrtNode;
+  material.mrtNode = null;
+  assert.equal(backend.needsRenderUpdate(ro), true, "leaving the MRT pass is a change");
+  material.mrtNode = node;
+  assert.equal(backend.needsRenderUpdate(ro), true, "and so is coming back");
+  assert.equal(builds(), first, "the per-present null/node toggle reuses the text");
+});
+
+test("#15645: a changed blend mode still gives a new pipeline key, new object and in place", async () => {
+  const { THREE, backend, material, ro, mode } = await blendKeyRig();
+  const node = () => THREE.TSL.mrt({ ssrTag: THREE.TSL.float(1), velocity: THREE.TSL.float(1) });
+  const keys = [];
+  const changed = (label) => {
+    assert.equal(backend.needsRenderUpdate(ro), true, `${label}: needsRenderUpdate missed it`);
+    assert.equal(backend.needsRenderUpdate(ro), false, `${label}: settles after one update`);
+    keys.push(backend.getRenderCacheKey(ro));
+    assert.equal(new Set(keys).size, keys.length, `${label}: the pipeline key did not change`);
+  };
+  changed("no material MRT");
+  material.mrtNode = node().setBlendMode("ssrTag", mode(5));
+  changed("first modes");
+  assert.equal(keys[1].split(";").at(-2), "ssrTag:5,200,201,200,201,100,100", "the key text keeps its #14504 form");
+  material.mrtNode = node().setBlendMode("ssrTag", mode(1));
+  changed("new node");
+  material.mrtNode.setBlendMode("ssrTag", mode(2));
+  changed("in place: setBlendMode replaces a mode");
+  material.mrtNode.setBlendMode("velocity", mode(2));
+  changed("in place: setBlendMode adds a name");
+  for (const [i, f] of ["blendSrc", "blendDst", "blendSrcAlpha", "blendDstAlpha", "blendEquation", "blendEquationAlpha"].entries()) {
+    material.mrtNode.blendModes.velocity[f] = 300 + i;
+    changed(`in place: ${f} written into the mode`);
+  }
+  delete material.mrtNode.blendModes.velocity;
+  assert.equal(backend.needsRenderUpdate(ro), true, "in place: a removed name");
+});
