@@ -1161,8 +1161,8 @@ function ensureQualiSheet() {
   if (typeof GameResults === "undefined" || !GameResults.ensureQuali) return Promise.resolve(false);
   return hold(Promise.resolve().then(() => GameResults.ensureQuali()).then((v) => v !== false, () => false));
 }
-/** Save-Data on, or a 2G link: the title skips its idle lighting, race-session and
- *  audio prefetches (#3110); RACE! still loads them on demand. No Network Information API (Safari,
+/** Save-Data on, or a 2G link: the title skips its idle lighting, race-session,
+ *  results-sheet, audio and garage prefetches (#3110); RACE! still loads them on demand. No Network Information API (Safari,
  *  Firefox) reads as a normal link. */
 function lowDataLink() {
   const c = typeof navigator !== "undefined" ? navigator.connection : null;
@@ -1206,10 +1206,10 @@ function raceAssets() {
   if (typeof queueMicrotask === "function") queueMicrotask(kickScenery);
   else Promise.resolve().then(kickScenery);
   // Title prefetches on idle with LONG deadlines: a short one forced the eval as an ordinary task in the first
-  // seconds of title input. RACE! awaits all three, so a late prefetch costs nothing but the prefetch.
+  // seconds of title input. RACE! awaits presets, session and audio, so a late prefetch costs nothing but the prefetch.
   // Prefetch the presets and the session stub's real modules on idle so
   // startRace's awaits are usually no-ops. Do not put them on the title paint
-  // path (microtask). Save-Data / 2G skips all three (#3110 F2): startRace
+  // path (microtask). Save-Data / 2G skips all five below (#3110 F2): startRace
   // awaits ensureLightPresets, ensureRaceSession and ensureAudio.
   if (!lowDataLink()) {
     scheduleIdle(() => { ensureLightPresets(); }, 8000);

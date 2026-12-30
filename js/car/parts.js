@@ -1072,8 +1072,9 @@ const Parts = (function () {
   }
 
   // Draw parts and the LodLadder.car key they drop past (#6547 step 4). Data only:
-  // car-draw reads lodDrop, the metres stay on the ladder. spin_disc is the raw
-  // 120 m cap (decal / NO_DECAL_M); compound is the raw 60 m cap (flame / FLAME_M).
+  // car-wheels reads lodDrop, the metres stay on the ladder. spin_disc is the raw
+  // 120 m cap (decal / NO_DECAL_M); compound is keyed flame / FLAME_M (60 m), but
+  // the tyre stripe normally runs to the decal cap.
   const LOD = Object.freeze({
     spin_disc: Object.freeze({ id: "spin_disc", lodDrop: "decal" }),
     compound: Object.freeze({ id: "compound", lodDrop: "flame" }),

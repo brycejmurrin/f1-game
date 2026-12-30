@@ -336,10 +336,9 @@ function rankStats() {
 function resetRankStats() { _rankRebuilds = _rankReuses = _viewRebuilds = _viewReuses = 0; }
 // How many lights this frame may end up carrying. Named because BOTH movers need
 // the same answer — setFrameLights culls down to it, and appendCarTailLights has
-// to evict against it to make room. Measuring against the shader's literal 32
-// instead sees 8 free slots on the mobile tier (CAP 24) that do not exist,
-// evicts nothing, and runs 29 lights through the per-fragment loop the 24 was
-// chosen to protect.
+// to evict against it to make room. Measuring against the shader's slot count
+// instead sees free slots CAP does not have, evicts nothing, and runs the extra
+// lamps through the per-fragment loop CAP was chosen to protect.
 function lampCap(carCount, mobileTier, spill) {
   // With traffic, CAP defaults to lampCull (40) so ~8 of the 48 shader slots stay
   // free for tail-lights; solo runs use the full 48. Mobile tier clamps both
@@ -582,8 +581,8 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, limit
     // membership changes are invisible.
     dEdge = heap[heap.length - 1].d || 1;
     // The boundary fade only makes sense when lamps were actually culled — if the
-    // whole baked set fit inside CAP (the 24-32-lamp tracks that take this
-    // path for its sorting), there is no set boundary, and fading "the farthest
+    // whole baked set fit inside CAP (count <= CAP < count + TAIL_RESERVE takes
+    // this path for its sorting), there is no set boundary, and fading "the farthest
     // of the set" would black out a real lamp.
     truncated = count > CAP;
     // ── THE FADE MUST NOT KNOW WHICH WAY THE CAMERA POINTS ────────────────────
@@ -860,11 +859,11 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   const settledFl = _flW === 1 ? _flSettled : _flSettledWarm;
   const fl = skipFl ? _flSteadyFn : warmDone ? settledFl : _flLive;
   // Cheap unsorted copy ONLY when every lamp fits with the full 5-slot tail-light
-  // reserve to spare. Running it for any count ≤ 32 breaks two promises
-  // downstream: appendCarTailLights evicts overflow from the array TAIL on the
-  // assumption the set is sorted farthest-last (unsorted, a 29-32-lamp track
-  // can lose its nearest floods instead), and the CAP reservation is ignored.
-  // 24+-lamp tracks take the sorted heap path below.
+  // reserve to spare (count + TAIL_RESERVE <= CAP). A looser test breaks two
+  // promises downstream: appendCarTailLights evicts overflow from the array TAIL
+  // on the assumption the set is sorted farthest-last (unsorted, it can lose the
+  // nearest floods), and the CAP reservation is ignored. Anything bigger takes
+  // the sorted heap path below.
   if (count + LightBudget.TAIL_RESERVE <= CAP) {
     _S_MAIN.rankSrc = null;   // dense path doesn't use the ranked cache
     _S_MAIN.entryDense = _S_VIEW.entryDense = src;   // the next ranked frame starts lit (#11649 D1)

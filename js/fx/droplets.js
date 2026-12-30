@@ -6,7 +6,7 @@
  * Water uses a cached atlas of three asymmetric, translucent menisci rather than bright rings.
  * Helmet beads also publish a small displacement field from the same simulated surface for Three.js final-pass refraction.
  * Other renderers retain the scene-lit surface overlay. The shield itself — its eye-port,
- * the light it adds and its rim bend — is js/fx/visor-optics.js, ticked from here. No per-drop gradients or
+ * the light it adds and its rim bend — is js/fx/visor-optics.js, ticked by js/game.js just before this. No per-drop gradients or
  * WebGL back-buffer reads.
  *
  * Helmet motion balances gravity, adhesion and speed-squared airflow: stationary beads fall straight

@@ -139,7 +139,7 @@ const CarHero = (function () {
     if (L) while (L.length < n * 3) L.push(0);
   }
   // Integer triples (quantised positions) to dense ids in first-seen order: an open-addressed hash, so a lookup
-  // builds no string key (#11789: one per vertex and per triangle corner on the ~85k-triangle hero).
+  // builds no string key (#11789: one per vertex and per triangle corner on the hero body).
   function tripleIds(max) {
     let cap = 1; while (cap < max * 2) cap <<= 1;
     const table = new Int32Array(cap).fill(-1), keys = new Int32Array(max * 3);
@@ -418,7 +418,7 @@ const CarHero = (function () {
   }
 
   // ---- Car3D: the hero body pass, the garage hero copy, the modelled nose and duct parts ----
-  // Two rounds, edges over 30 mm: ~85k triangles on the default body (tests/data/car-detail-tris.json).
+  // Two rounds, edges over 30 mm: triangle counts on the default body are in tests/data/car-detail-tris.json.
   const HERO = Object.freeze({ levels: 2, minEdge: 0.03 });
   // LOFT UVS are recorded only for the TLX car-surface program (tsl-carsurf.js reads them from the trk attribute)
   // or when a test asks (opts.loftUv).
