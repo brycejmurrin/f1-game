@@ -1505,6 +1505,9 @@ function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat
   if ((!ctx || ctx.ambient !== false) && liveTex && liveCanvas && traceFail < 3 && (now < lastTrace || now - lastTrace > traceMs))
     tickTrace(liv, now);
   }
+  // The outside sky fills every pixel with no depth yet, so it goes after the room and before the reflection:
+  // the floor blended over that writes no depth, and a later sky painted it out on WebGL2 (#15843).
+  if (ctx && ctx.outsideSky && _gfx.drawSky) _gfx.drawSky(ctx.outsideSky);
   if (sheen > 0.02) {
     _gfx.draw(carMesh, arrivalMirror, MIRROR_RESOLVE);
     if (ctx && ctx.departureWheels) ctx.departureWheels(arrivalMirror, MIRROR_RESOLVE);
