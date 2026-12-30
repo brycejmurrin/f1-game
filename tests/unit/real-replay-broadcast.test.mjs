@@ -47,12 +47,16 @@ test("WATCH rebuilds TV cards on a paused seek without treating the jump as a pa
   replay.tick(6);
   assert.equal(lower.hidden, false);
   assert.equal(fastest.textContent, "FASTEST LAP  ·  BBB");
+  const purple = () => document.getElementById("bc-tower").querySelectorAll(".fl").map((li) => li.querySelector("button").dataset.code);
+  assert.deepEqual(purple(), ["BBB"], "one row is fastest-lap purple once it is set (#15764)");
 
   replay.setPaused(true);
   replay.seek(0);
   assert.equal(lower.hidden, true);
   assert.equal(fastest.hidden, true);
+  assert.deepEqual(purple(), [], "and none before it");
   replay.seek(8);
+  assert.deepEqual(purple(), ["BBB"]);
   assert.equal(lower.hidden, true);
   assert.equal(fastest.textContent, "FASTEST LAP  ·  BBB");
   replay.setPaused(false);

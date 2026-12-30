@@ -2166,20 +2166,20 @@ body:is(.bc-on, .watch-controls-on, [data-spectator]) #hud::after { content: non
 }
 #bc-tower .bc-rows { list-style: none; margin: 0; padding: 0; }
 #bc-tower [data-bc-entry] {
-  display: grid; grid-template-columns: 18px 3px 34px 1fr 12px; align-items: center; gap: 4px;
+  display: grid; grid-template-columns: max(18px, 1.5em) 3px 34px 1fr 12px; align-items: center; gap: 4px;
   width: 100%; min-height: max(17px, calc(24px / var(--hud-z))); padding: 0 5px 0 4px; border: 0; background: none;
   /* Keep a ten-pixel painted floor when HUD fitting shrinks this band;
      TEXT SIZE raises it with the same micro/1.4 floor as the gap readout. */
   color: inherit; font: inherit; font-size: max(12px, calc(var(--fs-micro) / 1.4 / var(--hud-z))); line-height: max(17px, 1.2em); text-align: left; cursor: pointer;
 }
 #bc-tower .bc-row:nth-child(odd) [data-bc-entry] { background: rgba(255, 255, 255, 0.04); }
-#bc-tower .bc-pos { text-align: right; font-weight: 700; color: var(--dim); }
+#bc-tower .bc-pos { text-align: center; font-weight: 700; color: var(--dim); }
 #bc-tower .bc-team { height: 12px; border-radius: 1px; }
 #bc-tower .bc-code { font-weight: 800; letter-spacing: 0.04em; }
 #bc-tower .bc-gap { text-align: right; font-size: max(11px, calc(var(--fs-micro) / 1.4 / var(--hud-z))); color: var(--dim); white-space: nowrap; }
 #bc-tower .bc-tyre { font-size: max(10px, calc(var(--fs-micro) / 1.4 / var(--hud-z))); font-weight: 800; text-align: center; }
 #bc-tower .bc-tyre[data-c="S"] { color: var(--tyre-s); } #bc-tower .bc-tyre[data-c="M"] { color: var(--tyre-m); } #bc-tower .bc-tyre[data-c="H"] { color: var(--tyre-h); }
-#bc-tower .bc-tyre[data-c="I"] { color: var(--tyre-i); } #bc-tower .bc-tyre[data-c="W"] { color: var(--tyre-w); }
+#bc-tower .bc-tyre[data-c="I"] { color: var(--tyre-i); } #bc-tower .bc-tyre[data-c="W"] { color: var(--tyre-w); } #bc-tower .bc-tyre:not(:empty) { background: var(--hud-ink-dark); border-radius: 2px; } /* solid: the hues keep 4.5:1 on any row tint */
 /* The car on camera; a fastest lap in purple; a stop; a retirement greyed. */
 #bc-tower .bc-row.on [data-bc-entry] { background: rgba(255, 255, 255, 0.18); }
 #bc-tower .bc-row.fl .bc-code { color: var(--sec-best); }

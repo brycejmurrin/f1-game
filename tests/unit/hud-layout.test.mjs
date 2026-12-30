@@ -2365,7 +2365,7 @@ test("saved black tower ink has a backing until the player chooses a LAP plate",
   const sheet = {};
   const { H } = load({ hudColors: { "tower-text": "#000000", "pos-fill": "#ffffff" } }, {
     editor: true, doc: { createElement: () => sheet, head: { appendChild() {} } },
-    ctx: { AppearanceOpts: { needsLightHudPlate: () => true } },
+    ctx: { AppearanceOpts: { needsLightHudPlate: () => true, wcag: () => 21 } },
   });
   const selector = ':root[data-ui-contrast="high"] #hud-lap';
   assert.equal(decl(cssRules(sheet.textContent), selector, "background-color"), "white");
