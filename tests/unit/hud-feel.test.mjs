@@ -1039,6 +1039,20 @@ test("a red-flag standing restart keeps the RED FLAG banner through the countdow
   assert.equal(els.flag.hidden, false);
 });
 
+test("the restart's RED FLAG chip and radio card clear the start-light plate; the phone fixes keep their CSS (#15752)", () => {
+  const rules = cssRules(read("css/hud.css"));
+  const at = 'body:has(> #lights:not([hidden])):has(> :where(#hud) > #hud-flag:not([hidden]):not([data-hl])) :is(#hud-flag, #announce)';
+  // The plate's own box: its top, one lamp, and its padding twice. A change to either side has to move both.
+  assert.equal(decl(rules, "#lights", "top"), "calc((18svh + var(--sat)) / var(--hud-z))");
+  assert.equal(decl(rules, ".light", "height"), "var(--lamp-d)");
+  assert.equal(decl(rules, "#lights", "padding"), "calc(var(--gap) * 7 / 6) calc(var(--gap) * 1.5)");
+  assert.equal(decl(rules, at, "--hud-gaps-b"),
+    "max(var(--gaps-b0), calc((18svh + var(--sat)) / var(--hud-z) + var(--lamp-d) + var(--gap) * 7 / 3))");
+  assert.equal(decl(rules, "body", "--gaps-b0"), "var(--hud-gaps-b, 0px)", "read on body, so the chip's own value is no cycle");
+  assert.equal(decl(rules, "#minimap[data-hl-keep]", "scale"), "calc(var(--hl-s, 1) * var(--hud-clear-s, 1))");
+  assert.equal(decl(rules, "#hud-tyre-bar", "height"), "max(14px, var(--fs-micro))");
+});
+
 test("minimap sector arcs are the podium metals from tokens — no purple, no red/green pair", () => {
   // Load the REAL TrackMaps.sectorColors against the sheet's own tokens, so the
   // map and CIRCUIT DETAIL are proven to read the same three.
