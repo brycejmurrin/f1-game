@@ -683,7 +683,13 @@
         waterBand(0.400, 0.520, -1, 92, 310, 16, LAKE, {
           id: "tremblant-lac-ouimet",
         });
-        indexSolid(0.400, 0.520, -1, 88, 230);
+        // Keep the treelines out of the lake, not off the road: a record is a round-ended capsule, and one
+        // 230 m deep swallowed the verges of the infield loop too, so no light post could stand there (#15283).
+        for (let i = 0; i < 5; i++) for (let s = 0.400; s < 0.519; s += 0.005) {
+          const c = anchor(K(s + 0.0025), -1, 111 + i * 46).c;
+          if (minEdge(c[0], c[2]) > 31) indexSolid(s, s + 0.005, -1, 88 + i * 46, 46);
+        }
+
       }
 
       // --------------------------------------------------------------- 14.

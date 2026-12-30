@@ -250,7 +250,7 @@
           addBox(out, vadd(a.c, a.u, 9.5), [3.0, 0.18, 0.18], [0.70, 0.70, 0.74], [a.r, a.u, a.t]);
           // two lamp heads (warm white for Styrian sun effect at dusk)
           for (const ox of [-1.2, 1.2]) {
-            addBox(out, vadd(vadd(a.c, a.r, ox), a.u, 9.2), [0.55, 0.28, 0.55], [0.98, 0.96, 0.82], [a.r, a.u, a.t]);
+            addBox(out, vadd(vadd(a.c, a.r, ox), a.u, 9.2), [0.55, 0.28, 0.55], SceneryLamps.lit([0.98, 0.96, 0.82], api.night), [a.r, a.u, a.t]);
           }
           // Hand-built pole: register its lens so a dusk/night session lights it.
           api.lampPost({ pos: vadd(a.c, a.u, 9.0), k, side, kind: "halogen" });
@@ -269,8 +269,8 @@
           if (onTrack(a.c[0], a.c[2], 3)) continue;   // per-side reject, not per-node (see above)
           addCyl(out, a.c, 0.18, 20, [0.70, 0.70, 0.74], 5, [a.r, a.u, a.t]);
           // floodlight head cluster
-          addBox(out, vadd(a.c, a.u, 20), [4.5, 0.5, 1.2], [0.95, 0.92, 0.78], [a.r, a.u, a.t]);
-          addBox(out, vadd(vadd(a.c, a.t, 0.8), a.u, 19.6), [4.5, 0.5, 1.2], [0.95, 0.92, 0.78], [a.r, a.u, a.t]);
+          addBox(out, vadd(a.c, a.u, 20), [4.5, 0.5, 1.2], SceneryLamps.lit([0.95, 0.92, 0.78], api.night), [a.r, a.u, a.t]);
+          addBox(out, vadd(vadd(a.c, a.t, 0.8), a.u, 19.6), [4.5, 0.5, 1.2], SceneryLamps.lit([0.95, 0.92, 0.78], api.night), [a.r, a.u, a.t]);
           const lens = vadd(a.c, a.u, 19.5);
           const kk = M4.wrapIndex(k, n);
           const throwR = Math.hypot(lens[0] - px[kk], lens[1] - py[kk], lens[2] - pz[kk]);

@@ -251,7 +251,7 @@
         const armPt = vadd(a.c, a.u, 12);
         addBox(out, vadd(armPt, a.r, -side * 1.5), [3.0, 0.2, 0.2], [0.30, 0.30, 0.34], b);
         const headPt = vadd(vadd(armPt, a.r, -side * 3.0), a.u, -0.3);
-        addBox(out, headPt, [2.8, 0.5, 1.8], [0.98, 0.95, 0.82], b);
+        addBox(out, headPt, [2.8, 0.5, 1.8], SceneryLamps.lit([0.98, 0.95, 0.82], api.night), b);
       };
 
       // Lamp posts along the pit straight / paddock sector (racing 0.965–0.05):
@@ -348,7 +348,7 @@
       for (let i = 0; i < 4; i++) {
         const a = anchor(K(sl(0.01 + i * 0.012)), 1, 9);
         addCyl(out, a.c, 0.28, 15, [0.35, 0.35, 0.38], 6, [a.r, a.u, a.t]);
-        addBox(out, vadd(a.c, a.u, 15), [3.5, 1.2, 1.2], LED, [a.r, a.u, a.t]); // bright light head
+        addBox(out, vadd(a.c, a.u, 15), [3.5, 1.2, 1.2], SceneryLamps.lit(LED, api.night), [a.r, a.u, a.t]); // bright light head
       }
       if (circuitKit) {
         // No hospitality kit: the paddock strip has no clean slot (measured

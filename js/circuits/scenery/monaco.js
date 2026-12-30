@@ -95,7 +95,7 @@
       // flag (track._night); dusk shares the day build, see the PR's DEFERRED.
       const nightDim = (c, f) => (night ? [c[0] * f, c[1] * f, c[2] * f] : c);
       // Street lamp sodium-yellow cap
-      const LAMP   = [1.0, 0.90, 0.60];
+      const LAMP   = SceneryLamps.lit([1.0, 0.90, 0.60], api.night);
       const PALMGRN = [0.25, 0.45, 0.22];
 
       // Cream/ochre canyon palette only (no terra/sage noise for the street wall)
@@ -758,7 +758,7 @@
             const head = vadd(vadd(c, r, -sd * 1.15), u, 8.30);
             addBox(out, vadd(head, u, 0.55), [0.34, 1.10, 0.34], [0.22, 0.22, 0.25], b);   // stalk
             addBox(out, head, [1.15, 0.62, 0.85], [0.34, 0.35, 0.37], b);                  // cowl
-            addBox(out, vadd(head, u, -0.30), [0.98, 0.16, 0.70], [1.24, 1.26, 1.34], b);  // lens
+            addBox(out, vadd(head, u, -0.30), [0.98, 0.16, 0.70], SceneryLamps.lit([1.24, 1.26, 1.34], api.night), b);  // lens
             lampPost({
               id: `monaco-tunnel-portal-${tag}-flood-${sd < 0 ? "l" : "r"}`, k, side: sd,
               pos: vadd(head, u, -0.30), aim: [-u[0] * 0.72 + r[0] * sd * 0.69,

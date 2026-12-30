@@ -300,8 +300,8 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
     const kindRoll = lh(hk + 71);
     // Custom fixtures are exempt: a circuit-placed luminaire is a specific,
     // modelled thing, and hanging a random magenta signage washer off it would
-    // invent a light source that has no fixture.
-    if (street && kindRoll < 0.10 && !pitStraight && !(post && post.custom)) {
+    // invent a light source that has no fixture. `spill` opts an ordinary street post back in.
+    if (street && kindRoll < 0.10 && !pitStraight && !(post && post.custom && !post.spill)) {
       // EDGE WASHER: coloured signage light belongs on WALLS and verges, never on
       // the racing line. A low pastel lamp at the track edge aimed OUTWARD washes
       // the barrier/building side in colour while the road stays neutral. It is

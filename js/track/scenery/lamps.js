@@ -22,6 +22,8 @@ const SceneryLamps = (function () {
     signal:     [1.55, 0.22, 0.18],
   };
   const dayLens = (c) => { const m = Math.max(...c); return c.map((v) => DAY_LIT * v / m); };
+  // The head colour of a lamp a circuit file models itself: its own paint at night, that hue lit by day.
+  const lit = (c, night) => (night ? c : dayLens(c));
 
   // THE CIRCUIT'S MAIN LAMP, resolved here only: { kind, lc }. `kind` is the fixture type (beam,
   // glare, head shape), `lc` its colour. The ordinary masts paint their lens from it and
@@ -63,10 +65,10 @@ const SceneryLamps = (function () {
     // The cap was 96 and admitted first-come-first-served: Hungaroring registers
     // 127 (its 80 m roadside posts first, then three braking-zone clusters), so
     // the last 31 - every cluster lamp but one - were refused and left drawn with
-    // no light. 160 is under what circuits already ship (Monaco bakes 162 posts;
-    // MAST_LAMP_CAP is 512, the density fill's cap 800) and costs no shader slots:
+    // no light. 320 is one lamp per 22 m of the longest lap that hangs its own (Jeddah, #15283);
+    // MAST_LAMP_CAP is 512, the density fill's cap 800. It costs no shader slots:
     // the per-frame cull uploads only the nearest <= 48 whatever the count.
-    const CUSTOM_LAMP_CAP = 160, CUSTOM_LAMP_MAX = 512, MAST_LAMP_CAP = 512, PIT_LAMP_CAP = 32;
+    const CUSTOM_LAMP_CAP = 320, CUSTOM_LAMP_MAX = 512, MAST_LAMP_CAP = 512, PIT_LAMP_CAP = 32;
     const lampRec = (spec, defKind, tag) => {
       const p = spec.pos;
       const k = Number.isFinite(spec.k) ? M4.wrapIndex(spec.k, n) : 0;
@@ -75,6 +77,7 @@ const SceneryLamps = (function () {
       if (tag) rec[tag] = true;
       if (spec.entry) rec.entry = true;   // the pit ENTRANCE lamps (SceneryPits), told apart from the canopy's
       if (spec.always) rec.always = true;
+      if (spec.spill) rec.spill = true;   // a street post: signage light may wash the wall beside it (track-lights.js)
       if (finiteVec(spec.aim, 3, false)) rec.aim = [spec.aim[0], spec.aim[1], spec.aim[2]];
       if (finiteVec(spec.aimAt, 3, false)) rec.aimAt = [spec.aimAt[0], spec.aimAt[1], spec.aimAt[2]];
       if (Number.isFinite(spec.energy)) rec.energy = Math.max(0, spec.energy);
@@ -154,7 +157,7 @@ const SceneryLamps = (function () {
     // plus `night`; returns lensAlbedo for the pit complex.
     const fixtures = (fillEnv) => {
       const night = fillEnv.night;
-      const lensAlbedo = (kind) => { const c = LENS_NIGHT[kind] || LENS_NIGHT.led; return night ? c : dayLens(c); };
+      const lensAlbedo = (kind) => { const c = LENS_NIGHT[kind] || LENS_NIGHT.led; return lit(c, night); };
       const main = lampMain(fillEnv.fz, fillEnv.theme);
       fillMasts(Object.assign({}, fillEnv, { lensAlbedo, main, registered: customLamps.concat(mastLamps) }));
       const keptLamps = selectCustomLamps();
@@ -169,6 +172,8 @@ const SceneryLamps = (function () {
   // Strides between posts on a `lamp: "none"` circuit, and between the posts that fill a hole on any
   // other: 44 m, half a street's poles and triangles for the same night road (see allRound).
   const SPARSE = 2;
+  // The longest stretch (m) a "lamps" exclusion may keep without a post (see allRound).
+  const MAX_HOLE = 200;
   // Crown radius over height, per tree kind.
   const CROWN = { tree: 0.6, stonePine: 0.6, acacia: 0.6, plane: 0.6, broadleafFall: 0.6, palm: 0.5, pine: 0.27, conifer: 0.27, cypress: 0.27 };
 
@@ -239,33 +244,30 @@ const SceneryLamps = (function () {
     // The pit window on the pit side becomes pit lane (openBoundary runs after props, as post()
     // knows); the pit complex lights its own lane. An exclusion closes its stretch too.
     const pit = track.pit;
-    const closed = (k, side) => (pit && side === pit.side && pit.keep[k] > 0) || dressingExcluded("lamps", k, side);
+    const pitLane = (k, side) => !!pit && side === pit.side && pit.keep[k] > 0;
+    const closed = (k, side) => pitLane(k, side) || dressingExcluded("lamps", k, side);
     let own = null;   // the circuit's own fixtures speak for the lap: its fill-in posts take their kind
     const standMast = (k, side, spot, kind) => {
       const dist = spot.d;
       const a = anchor(k, side, dist);
       if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) return false;
+      const b = [a.r, a.u, a.t], top = vadd(a.c, a.u, mastH), globe = kind === "globe";
+      const lens = globe ? vadd(vadd(top, a.r, -side * 0.2), a.u, 0.28) : vadd(top, a.r, -side * (stTheme ? 1.85 : 0.7));
+      // A head the road guard would refuse (it hangs over the edge) leaves a bare pole under a light.
+      const lensSz = globe ? [1.6, 0.6, 0.55] : stTheme ? [0.9, 0.42, 0.66] : [2.2, 0.8, 1.26];
+      if (ctx.rejBox(lens, lensSz, b)) return false;
       if (spot.post) post(k, side, dist, MAST_R, MAST_R);
       const lensCol = kind === "flood_bank" || own ? lensAlbedo(kind) : mainLensCol;
-      const b = [a.r, a.u, a.t];
       addCyl(out, a.c, 0.26, mastH, poleCol, 6, b);
-      const top = vadd(a.c, a.u, mastH);
-      let lens;
-      if (kind === "globe") {
+      if (globe) {
         // Heritage twin-globe head: two glowing spheres on a short crossbar.
         addBox(out, top, [1.6, 0.16, 0.3], poleCol, b);
         for (const e of [-1, 1])
           addBox(out, vadd(vadd(top, a.r, -side * 0.2 + e * 0.55), a.u, 0.28), [0.55, 0.6, 0.55], lensCol, b);
-        lens = vadd(vadd(top, a.r, -side * 0.2), a.u, 0.28);
-      } else if (stTheme) {
-        const arm = vadd(top, a.r, -side * 1.0);
-        addBox(out, arm, [2.0, 0.26, 0.45], poleCol, b);
-        lens = vadd(arm, a.r, -side * 0.85);
-        addBox(out, lens, [0.9, 0.42, 0.66], lensCol, b);
       } else {
-        addBox(out, top, [2.6, 1.0, 1.2], [0.70, 0.70, 0.74], b);
-        lens = vadd(top, a.r, -side * 0.7);
-        addBox(out, lens, [2.2, 0.8, 1.26], lensCol, b);   // proud of both faces of the head: a driver sees it lit
+        if (stTheme) addBox(out, vadd(top, a.r, -side * 1.0), [2.0, 0.26, 0.45], poleCol, b);
+        else addBox(out, top, [2.6, 1.0, 1.2], [0.70, 0.70, 0.74], b);
+        addBox(out, lens, lensSz, lensCol, b);   // proud of both faces of the head: a driver sees it lit
       }
       track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind, dist });
       return true;
@@ -273,7 +275,7 @@ const SceneryLamps = (function () {
     // ALL ROUND: every SPARSE strides a post stands unless a fixture already lights that road
     // (`registered` = the circuit's own lampPost()s and floodMast()s, which own their stretch). A
     // blocked station tries the other side, then its neighbours up to a stride away, so one wall or
-    // tree moves a post rather than dropping it. Only an exclusion, or no clear ground, leaves a gap.
+    // tree moves a post rather than dropping it. Only a short exclusion, or no clear ground, leaves a gap.
     // Unlike the walk below it never takes spot 2 or 3 above: a daylight lap gains no new solid the
     // car can reach.
     const standing = SceneryCellGrid.create(24);
@@ -294,26 +296,37 @@ const SceneryLamps = (function () {
       const c = anchor(k, side, d).c;
       return Math.hypot(c[0] - px[k], c[1] + mastH - track.py[k], c[2] - pz[k]) < (stTheme ? 27 : 33);
     };
-    const allRound = () => {
-      const step = mstride * SPARSE, taken = new Uint8Array(n);
-      const take = (k) => { for (let d = -reach; d <= reach; d++) taken[M4.wrapIndex(k + d, n)] = 1; };
-      const reach = Math.max(1, Math.round(step * 0.75));
-      for (const p of track.lampPosts) take(p.k);
-      for (const p of registered) take(Math.round(TrackSpline.project(track, p.x, p.z).s / track.total * n));
-      const offs = [0];
-      for (let d = 1; d <= mstride; d++) offs.push(d, -d);
-      for (let k0 = 0, j = 0; k0 < n; k0 += step, j++) {
-        if (taken[k0]) continue;
-        const pref = j % 2 === 0 ? 1 : -1;
-        search: for (const side of [pref, -pref]) for (const d of offs) {
-          const k = M4.wrapIndex(k0 + d, n);
-          if (closed(k, side)) continue;
-          const spot = behindLimit(k, side, occupied);
-          if (!spot || !throwReaches(k, side, spot.d)) continue;
-          const kind = pickKind(k, hash(j * 13.7 + 3.1));
-          if (standMast(k, side, spot, own && kind !== "flood_bank" ? own.kind : kind)) break search;
-        }
+    const lapNode = (p) => Math.round(TrackSpline.project(track, p.x, p.z).s / track.total * n) % n;
+    const offs = [0];
+    for (let d = 1; d <= mstride; d++) offs.push(d, -d);
+    const standNear = (k0, j, shut) => {
+      const pref = j % 2 === 0 ? 1 : -1;
+      for (const side of [pref, -pref]) for (const d of offs) {
+        const k = M4.wrapIndex(k0 + d, n);
+        if (shut(k, side)) continue;
+        const spot = behindLimit(k, side, occupied);
+        if (!spot || !throwReaches(k, side, spot.d)) continue;
+        const kind = pickKind(k, hash(j * 13.7 + 3.1));
+        if (standMast(k, side, spot, own && kind !== "flood_bank" ? own.kind : kind)) return;
       }
+    };
+    const allRound = () => {
+      const step = mstride * SPARSE, taken = new Uint8Array(n), handNodes = registered.map(lapNode);
+      const reach = Math.max(1, Math.round(step * 0.75));
+      const take = (k) => { for (let d = -reach; d <= reach; d++) taken[M4.wrapIndex(k + d, n)] = 1; };
+      for (const p of track.lampPosts) take(p.k);
+      handNodes.forEach(take);
+      for (let k0 = 0, j = 0; k0 < n; k0 += step, j++) if (!taken[k0]) standNear(k0, j, closed);
+      // An exclusion thins a stretch, it does not empty it: one that leaves more than MAX_HOLE of
+      // road without any post, hand-placed ones counted, gets the lap's own post spacing (22 m on a street
+      // circuit: 44 m there would leave dark road between, as track-lights.js fills only a sparse lap).
+      const at = track.lampPosts.map((p) => p.k).concat(handNodes).sort((a, b) => a - b);
+      at.forEach((a, i) => {
+        const span = i + 1 < at.length ? at[i + 1] - a : at[0] + n - a;
+        if (span * track.total / n <= MAX_HOLE) return;
+        const posts = Math.round(span / (mstride * track.mastStrides));
+        for (let j = 1; j < posts; j++) standNear(M4.wrapIndex(a + Math.round(j * span / posts), n), j, pitLane);
+      });
     };
     for (let k = 0; k < n; k += mstride, mi++) {
       const side = (mi % 2 === 0) ? 1 : -1;
@@ -333,6 +346,6 @@ const SceneryLamps = (function () {
     allRound();
   }
 
-  return { create, fillMasts };
+  return { create, fillMasts, lit };
 })();
 Object.freeze(SceneryLamps);
