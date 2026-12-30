@@ -403,6 +403,11 @@ test.describe.parallel("Career — contracts", () => {
     for (const vp of WINDOWS) {
       await page.setViewportSize(vp);
       const at = vp.width + "x" + vp.height;
+      // The sheet has settled into this window's shape before anything is measured.
+      const sheet = page.locator("#career-offers .sheet");
+      await expect(sheet).toHaveAttribute("data-shape", vp.width < vp.height ? "tall" : "wide");
+      await expect(sheet).toHaveAttribute("data-density", vp === WINDOWS[0] ? "compact" : "normal");
+      const list = await page.locator("#co-body").boundingBox();   // what of the list was on screen
       const offers = await page.locator("#co-body .co-offer").evaluateAll((all) => all.map((o) => o.getBoundingClientRect().toJSON()));
       await page.locator("#co-body .co-offer").first().click();
       await expect(sign).toBeInViewport({ ratio: 1 });
@@ -411,8 +416,7 @@ test.describe.parallel("Career — contracts", () => {
       const gap = Math.max(s.x - (b.x + b.width), b.x - (s.x + s.width), s.y - (b.y + b.height), b.y - (s.y + s.height));
       expect(gap, at + " space between the two").toBeGreaterThan(4);
       // A double tap on an offer must not land on SIGN: it opens clear of every offer that was in view.
-      const seen = await page.locator("#co-body").boundingBox();
-      const under = offers.filter((o) => o.top < Math.min(s.y + s.height, seen.y + seen.height) && o.bottom > s.y && o.left < s.x + s.width && o.right > s.x);
+      const under = offers.filter((o) => o.top < Math.min(s.y + s.height, list.y + list.height) && Math.min(o.bottom, list.y + list.height) > s.y && o.left < s.x + s.width && o.right > s.x);
       expect(under, at + " offers under SIGN").toEqual([]);
       const paint = (l) => l.evaluate((n) => getComputedStyle(n).backgroundImage + getComputedStyle(n).backgroundColor);
       expect(await paint(sign), at + " look").not.toBe(await paint(back));
