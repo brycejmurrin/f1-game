@@ -55,6 +55,13 @@ test("CSS: #hud-sectors clears the right dock on every phone steer mode", () => 
     "no max(dock-r-w, anchor(left)) on sectors");
 });
 
+test("#15849: the upright free-camera controls reserve the bar's measured height", () => {
+  const upright = (sel) => RULES.filter((r) => r.selector === sel && r.context.some((c) => /portrait/.test(c)));
+  const [column] = upright("body.lt-open:not(.pc-nopanel) #photo-controls");
+  assert.match(column?.decls.get("--pc-bar-space") || "", /^calc\(14px \+ var\(--pc-bar-h, /,
+    "the bar wraps to 3-6 rows, so the reserve is its height, not a row count");
+});
+
 test("CSS: touch #hud-rel is capped above the left dock (steer / BRAKE)", () => {
   assert.match(decl(RULES, "body:not(.desktop) #hud-rel:not([data-hl-user])", "max-height") || "",
     /^min\(42svh,/,
