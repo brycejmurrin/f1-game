@@ -702,7 +702,7 @@ export const NEW_MODULE_CHECKLIST = Object.freeze([
   "the eager shell is at its budget (tests/unit/boot-load-budget.test.mjs): prefer the LAZY lists in tools/manifest.cjs over EAGER",
   "VM stubs: race-session-lazy, results-cam and ui-sheets-audit load modules by hand; add the new module (and any global it reads) there",
   "types/game-ctx.d.ts: declare what the module takes from G / exposes on it",
-  "docs/agent-index.json (`npm run gen`) and the agentHelp size ratchet (tests/unit/agent-help-size*.test.mjs)",
+  "a new __apex hook: docs/agent-index.json (`npm run gen`) and the agentHelp size ratchet (tests/unit/agent-help-size*.test.mjs)",
   "a new tools/perf/*.mjs also needs its entry in docs/agent-output/policies.json",
 ]);
 

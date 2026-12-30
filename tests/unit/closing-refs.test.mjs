@@ -151,7 +151,7 @@ const prOf = (lane, review) => ({ body: body(review), labels: [{ name: lane }] }
 const files = (...names) => names.map((filename) => ({ filename }));
 
 test("reviewWarning: a lane:cursor js/ diff with no review: item warns; with one, or off-lane, or no code, it is silent", () => {
-  const warn = reviewWarning(9, prOf("lane:cursor", false), files("js/roster.js", "docs/AGENT-HOOKS.md"));
+  const warn = reviewWarning(9, prOf("lane:cursor", false), files("js/roster.js", "docs/agent-index.json"));
   assert.equal(warn.length, 1);
   assert.equal(warn[0], "ship warning #9: lane:cursor PR touches 1 code file(s) (js/roster.js) and its Plan has no ticked `review:` item — run agent `pr-reviewer` on the diff before `land` (advisory, not a refusal)");
   assert.deepEqual(reviewWarning(9, prOf("lane:cursor", true), files("js/roster.js")), []);

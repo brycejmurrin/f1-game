@@ -885,6 +885,47 @@ test("a js/ edit also selects the whole-tree js/ scanners, which name no js/ fil
   assert.deepEqual(want.filter((f) => !real.includes(f)), []);
 });
 
+// #15813: jsScannersFor scopes scanners to the changed file's exports, imports and classic-script globals.
+test("jsScannersFor keeps a scanner that names the changed file's export or classic global, and drops an unrelated one", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const t = (n) => "tests/unit/" + `${n}.test.mjs`;
+  const file = ["js/audio", "engine-fixture.js"].join("/");
+  const dir = JSON.stringify("js"), list = "readdirSync" + "(d)";
+  const src = {
+    [t("export-hit")]: `fs.${list}; walk(${dir}); void "GameAudio";`,
+    [t("import-hit")]: `fs.${list}; walk(${dir}); void "GameAudioSignal";`,
+    [t("path-hit")]: `fs.${list}; walk(${dir}); read(${JSON.stringify(file)});`,
+    [t("unrelated")]: `import { pinVerdict } from "../../tools/check/${"ratchets"}.mjs"; read(${JSON.stringify(["js/ui", "hud.js"].join("/"))});`,
+    [t("pinned")]: "",
+    [t("safety-walk")]: `fs.${list}; walk(${dir});`,
+    ["tools/check/" + "ratchets.mjs"]: `fs.${list}; walk(${dir});`,
+  };
+  const jsSrc = `"use strict";\nvar GameAudio = (function () {\n  return typeof GameAudioSignal !== "undefined" ? GameAudioSignal : null;\n})();\n`;
+  const opts = {
+    allFiles: Object.keys(src).filter((f) => f.startsWith("tests/unit/")),
+    scripts,
+    jsScan: { read: (f) => src[f] || "", timings: {} },
+    jsFileSrc: (f) => (f === file ? jsSrc : null),
+    pinIndex: new Map([[file, new Set([t("pinned")])]]),
+  };
+  const got = selectToolingFastChanged([file], opts).files;
+  assert.deepEqual(["export-hit", "import-hit", "path-hit", "pinned", "safety-walk"].map(t).filter((f) => !got.includes(f)), [],
+    "export, import/global, path and whole-tree walk stay");
+  assert.deepEqual(got.filter((f) => f === t("unrelated")), [], "a scanner whose closed js/ list misses the change is dropped");
+});
+
+test("jsScannersFor keeps the #14353 safety scanners on a js/audio/engine.js edit and selects fewer than the unscoped floor", () => {
+  const file = ["js/audio", "engine.js"].join("/");
+  const t = (n) => "tests/unit/" + `${n}.test.mjs`;
+  const real = selectToolingFastChanged([file]);
+  const want = ["apex-events-names", "docs-integrity", "class-usage", "store-registry", "html-sink-lint", "settings-defaults"].map(t);
+  assert.deepEqual(want.filter((f) => !real.files.includes(f)), []);
+  assert.equal(real.reason, "matched");
+  assert.ok(real.files.length < 246, `narrowed selection ${real.files.length} is below the unscoped 246`);
+  const audio = selectToolingFastChanged([["js/audio", "signal.js"].join("/")]).files;
+  assert.deepEqual(want.filter((f) => !audio.includes(f)), [], "a sibling audio module keeps the same safety scanners");
+});
+
 // #15266: #15238's raw speed threshold passed its own checks without vstd-invariant and failed train #15264.
 test("a js/ edit also selects the scanners that take their js/ list from the manifest roster (vstd-invariant)", () => {
   const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };

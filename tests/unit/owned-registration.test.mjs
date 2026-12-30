@@ -8,7 +8,7 @@ import { walkTools } from "../../tools/gen/gen-tools-readme.mjs";
 /** Fixture paths built from names, so docs-integrity does not read them as file references. */
 const ci = (n) => `tools/ci/${n}.mjs`, unit = (n) => `tests/unit/${n}.test.mjs`;
 const TOOL = ["tools/README.md", "docs/agent-output/policies.json", "docs/agent-output/catalog.json"];
-const TEST = ["tests/groups.json", "docs/agent-index.json"];
+const TEST = ["tests/groups.json"];
 /** Tracked = everything but the issue's new files. */
 const notNew = (fresh) => (p) => !fresh.includes(p);
 const paths = (r) => r.add.map((a) => a.path).sort();
@@ -36,11 +36,11 @@ for (const [n, f] of Object.entries(ISSUES)) {
   });
 }
 
-// #14777: #14746 and #14748 stopped to ask, because npm run gen rewrote docs/agent-index.json outside their OWNED.
-test("#14777: a new unit test or spec adds docs/agent-index.json as generated, and not package.json", () => {
+// #14777 added docs/agent-index.json here; #15573 dropped its test-group table, so a new test no longer moves it.
+test("#14777: a new unit test or spec adds its test group only: not docs/agent-index.json, not package.json", () => {
   for (const f of [unit("zz-new"), `tests/specs/${"zz-new.spec.js"}`]) {
     const r = registrationPaths([f], { tracked: () => false });
-    assert.deepEqual(r.add.map((a) => [a.path, a.kind]), [["tests/groups.json", "hand"], ["docs/agent-index.json", "generated"]], f);
+    assert.deepEqual(r.add.map((a) => [a.path, a.kind]), [["tests/groups.json", "hand"]], f);
   }
 });
 
@@ -110,8 +110,7 @@ test("#13328: four new user-only skills + a dispatcher reference add exactly the
   const fresh = [...PHONE.map(skill), ".claude/skills/dispatcher/references/commands.md", ci("orch-successor"), unit("orch-successor")];
   const owned = [...fresh, ".claude/skills/dispatcher/references/orchestrator-brief.md", ".claude/skills/README.md",
     "tests/data/skill-routing/phone.json", "tools/ci/orch-cycle.mjs", "docs/DECISIONS.md", "tests/groups.json", "docs/TESTING.md",
-    "docs/agent-output/policies.json", "package.json", "tools/README.md", "docs/agent-output/catalog.json",
-    "docs/agent-index.json"]; // the last one is #14777's row, added so this pins the skill rows alone
+    "docs/agent-output/policies.json", "package.json", "tools/README.md", "docs/agent-output/catalog.json"];
   const r = registrationPaths(owned, { tracked: notNew(fresh), readText: () => null });
   assert.deepEqual(paths(r), [...GRANTED].sort());
   assert.deepEqual([...new Set(r.add.map((a) => a.rule))].sort(), ["skill-mirror", "skill-reference", "skill-user-only"]);

@@ -941,6 +941,24 @@ test("job admission and detailed help accept only fields consumed by the selecte
   assert.equal(Object.hasOwn(generic.inputSchema, "anyOf"), false);
 });
 
+test("park placement keeps the driving camera unless helmet is requested", async () => {
+  const { parseShotArgv } = await import("../../tools/shot/shot-jobs.mjs");
+  const args = { kind: "capture_shot", track: "bahrain", view: "park", dryRun: true };
+  const [plain, pinned, wrapped, orbit, invalid] = callTools([
+    ["apex_job_start", args],
+    ["apex_job_start", { ...args, raceCamera: "helmet" }],
+    ["apex_capture", { mode: "durable_frame", track: args.track, options: { raceCamera: "helmet" }, dryRun: true }],
+    ["apex_job_start", { ...args, view: "orbit", raceCamera: "helmet" }],
+    ["apex_job_start", { ...args, raceCamera: "unknown" }],
+  ]).map(result => result.body);
+  for (const [result, raceCamera] of [[plain, undefined], [pinned, "helmet"], [wrapped, "helmet"]]) {
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const [job] = parseShotArgv(result.argv.slice(3), ROOT).jobs;
+    assert.deepEqual([job.cam, job.raceCamera], ["park", raceCamera]);
+  }
+  for (const result of [orbit, invalid]) assert.equal(result.error, "bad_args");
+});
+
 test("capture_shot admits typed render settings and rejects an invalid timeout", () => {
   const args = { kind: "capture_shot", track: "bahrain", view: "orbit", frac: 0.25,
     backend: "webgl2", gpu: "swiftshader", width: 640, height: 360, timeoutS: 90, dryRun: true };

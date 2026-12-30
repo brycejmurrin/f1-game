@@ -448,3 +448,31 @@ test("#13782: a js/track/scenery/ engine edit selects the baked-models pin in --
   // A track-engine file outside scenery/ takes no such route.
   assert.deepEqual(selectToolingFastChanged(["js/track/" + "kerbs.js"]).files.filter((f) => f === pin), []);
 });
+
+// #15813: unknown js/ input keeps every scanner; an unpinned js/ edit still falls back to the full floor.
+test("jsScannersFor fails wide for a missing or unreadable js/ file, and an unpinned js/ edit stays full", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const t = (n) => U + `${n}.test.mjs`;
+  const missing = ["js/audio", "gone-engine.js"].join("/");
+  const dir = JSON.stringify("js"), list = "readdirSync" + "(d)";
+  const src = {
+    [t("walker")]: `fs.${list}; walk(${dir});`,
+    [t("closed")]: `import { pinVerdict } from "../../tools/check/${"ratchets"}.mjs"; read(${JSON.stringify(["js/ui", "hud.js"].join("/"))});`,
+    [t("pinned")]: "",
+    ["tools/check/" + "ratchets.mjs"]: `fs.${list}; walk(${dir});`,
+  };
+  const opts = {
+    allFiles: Object.keys(src),
+    scripts,
+    jsScan: { read: (f) => src[f] || "", timings: {} },
+    jsFileSrc: () => null,
+    pinIndex: new Map([[missing, new Set([t("pinned")])]]),
+  };
+  const wide = selectToolingFastChanged([missing], opts);
+  assert.equal(wide.reason, "matched");
+  assert.deepEqual([t("walker"), t("closed"), t("pinned")].filter((f) => !wide.files.includes(f)), [],
+    "a deleted or unreadable js/ file keeps every detected scanner");
+  const unpinned = selectToolingFastChanged([missing], { ...opts, pinIndex: new Map() });
+  assert.equal(unpinned.reason, "no-pin-match", "a scanner never narrows an unpinned edit");
+  assert.deepEqual(unpinned.files, opts.allFiles);
+});

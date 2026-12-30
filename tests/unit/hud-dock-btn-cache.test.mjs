@@ -256,6 +256,13 @@ test("tyre plan: at most 1 matches() over 20 ticks at vpW 800; an invalidate or 
   assert.equal(plan.textContent, "1 STOP · L12 H", "a moved chip shows the full plan");
   dom.document.body.classList.add("desktop"); h.tick(); h.tick();
   assert.equal(m, 3, "a body class change re-tests once");
+  // #15752: the lifted phone seed (no data-hl-edge) is as narrow, but holds the BOX NEXT LAP call with its tyre.
+  edge = true; dom.document.body.classList.remove("desktop"); h.sb.GameHud.invalidateFit(); h.tick();
+  assert.equal(plan.textContent, "BOX L12", "the seed takes the short plan");
+  G.pits.planInfo = () => ({ text: "BOX NEXT LAP · H", state: "soon", stops: 1, next: 12, code: "H" }); h.tick();
+  assert.equal(plan.textContent, "BOX NEXT LAP · H", "the pit-near call keeps its tyre");
+  tyre.setAttribute("data-hl-edge", ""); h.sb.GameHud.invalidateFit(); h.tick();
+  assert.equal(plan.textContent, "BOX L12", "the edge chip stays on the short form");
 });
 
 // #10620 C1: hlKey read every visible [data-hl] container's textContent at the 10 Hz fit tick; on the REL

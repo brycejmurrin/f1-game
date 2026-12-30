@@ -19,7 +19,7 @@ import { firstDiff } from "../../tools/gen/gen-lib.mjs";
 import { ensureOnDemand } from "../../tools/gen/ensure-built.mjs";
 import { renderCoverage } from "../../tools/docs/gen-coverage-table.mjs";
 import {
-  agentHelpFromSource, flattenHooks, renderIndex, renderHookPage, renderImpact, buildIndex, buildImpactMap, callRe, callNamesInText, IMPACT_TARGET,
+  agentHelpFromSource, flattenHooks, renderIndex, renderImpact, buildIndex, buildImpactMap, callRe, callNamesInText, IMPACT_TARGET,
 } from "../../tools/docs/gen-agent-index.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
@@ -31,9 +31,7 @@ const node = process.execPath;
 
 test("coverage page renders the same twice, and the agent index matches a fresh render", () => {
   assert.equal(firstDiff(renderCoverage(), renderCoverage()), "identical");
-  const index = buildIndex();
-  assert.equal(firstDiff(read("docs/agent-index.json"), renderIndex(index)), "identical");
-  assert.equal(firstDiff(read("docs/AGENT-HOOKS.md"), renderHookPage(index)), "identical");
+  assert.equal(firstDiff(read("docs/agent-index.json"), renderIndex(buildIndex())), "identical");
 });
 
 test("a drifted generated page fails the staleness comparison", () => {
@@ -123,10 +121,10 @@ test("the on-demand impact report matches its current sources and stays out of g
   }
 });
 
-test("agent index carries no volatile test counts (#2808)", () => {
+test("agent index holds hooks only: no table a new test, circuit or module would stale (#2808, #15573)", () => {
   const index = JSON.parse(read("docs/agent-index.json"));
-  assert.ok(index.groups.length > 10);
-  for (const g of index.groups) assert.ok(!("declaredTests" in g), `${g.id} carries a declaredTests count`);
+  assert.deepEqual(Object.keys(index), ["generatedBy", "apiVersion", "physicsVersion", "conventions", "hooks"]);
+  assert.ok(index.hooks.length > 10);
 });
 
 test("callNamesInText matches callRe for every identifier before (", () => {
