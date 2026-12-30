@@ -19,11 +19,11 @@ test("sochi: pit buildings stand on the pit side, the main grandstand across the
     ...api,
     grandstandEx: (s, side, ...rest) => { stands.push({ s, side }); return api.grandstandEx(s, side, ...rest); },
     motorhome: (k, side, gap, w, ...rest) => {
-      paddock.push({ kind: "motorhome", k, c: [...api.anchor(k, side, gap + w / 2).c], half: w / 2 });
+      paddock.push({ kind: "motorhome", k, c: [...api.anchor(k, side, gap + w / 2).c], half: w / 2, run: 0 });
       return api.motorhome(k, side, gap, w, ...rest);
     },
     broadcastCompound: (k, side, gap, ...rest) => {
-      paddock.push({ kind: "broadcastCompound", k, c: [...api.anchor(k, side, gap).c], half: 4.5 });
+      paddock.push({ kind: "broadcastCompound", k, c: [...api.anchor(k, side, gap).c], half: 4.5, run: 11.3 });
       return api.broadcastCompound(k, side, gap, ...rest);
     },
     modelGroup: (id, frame, ...rest) => { models.push({ id, c: [...frame.center], size: frame.size, b: frame.basis }); return api.modelGroup(id, frame, ...rest); },
@@ -52,9 +52,11 @@ test("sochi: pit buildings stand on the pit side, the main grandstand across the
     assert.equal(paddock.filter((p) => p.kind === "broadcastCompound").length, 1, "one broadcast compound is authored");
     assert.deepEqual(paddock.filter((p) => sideOf(p.c) !== pit).map((p) => `${p.kind}@${p.k}`), [], "paddock vehicles across the road from the pits");
     assert.deepEqual(paddock.filter((p) => nearest(p.c).d - p.half < 30).map((p) => `${p.kind}@${p.k}`), [], "paddock vehicles too near a road");
-    // The hulls are 10 x 6 m, so 6 m past a venue's frame leaves them outside it at any angle. Ground patches carry no basis.
-    const inside = (p, m) => m.b && [0, 2].every((axis) =>
-      Math.abs((p.c[0] - m.c[0]) * m.b[axis][0] + (p.c[2] - m.c[2]) * m.b[axis][2]) < m.size[axis] / 2 + 6);
+    // A motorhome is 10 x 6 m, so 6 m past a venue's frame leaves it outside at any angle; the compound is a row
+    // 22.6 m long, so its two ends are tested too. Ground patches carry no basis.
+    const inside = (p, m) => m.b && [-p.run, 0, p.run].some((along) => [0, 2].every((axis) =>
+      Math.abs((p.c[0] + t.tx[p.k] * along - m.c[0]) * m.b[axis][0]
+        + (p.c[2] + t.tz[p.k] * along - m.c[2]) * m.b[axis][2]) < m.size[axis] / 2 + 6));
     assert.deepEqual(paddock.flatMap((p) => models.filter((m) => inside(p, m)).map((m) => `${p.kind}@${p.k} in ${m.id}`)), [],
       "paddock vehicles inside a building");
 

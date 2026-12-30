@@ -49,7 +49,7 @@ The model retains the authored crest and trough positions. The 2019 event media 
 | 0.950 | L | far | **Olympic Park railway station** — glass hall + canopy behind the civic blocks (OSM way 209179369) |
 | 0.986 | R | mid | **Race control** tower on the paddock side, behind the engine's pit row, which is the pit building. Real pits: right-hand side ([OSM pit lane way 306234479](https://www.openstreetmap.org/way/306234479), [Paddock Club way 250086800](https://www.openstreetmap.org/way/250086800)) |
 | 0.992 | L | near | Main grandstand, covered, across the road from the pits. The real one spans s 0.960-0.024 (about 370 m, five storeys) with its front about 24 m from the centreline ([OSM way 207638109](https://www.openstreetmap.org/way/207638109)); the model is one tier and 130 m to hold the triangle budget |
-| 0.96–0.01 | R | mid | Motorhomes and broadcast compound, in the paddock behind the pits |
+| 0.96–0.99 | R | mid | Motorhomes and broadcast compound, in the paddock behind the pits |
 | — | inland | far | **The Caucasus**: high mountain ridges closing the inland horizon |
 
 ## 5. Track features
