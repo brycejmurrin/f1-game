@@ -5,7 +5,7 @@ source file and doc in full; batched adversarial verification — 1 skeptic per
 batch, 2 for high severity; one synthesizer). 197 findings survived hostile
 review. This is an EXECUTION PLAN feeding the campaign fix batches; items are
 worked off against it and it archives when spent. Uncompressed findings:
-[raw/2026-08-total-audit.json](raw/2026-08-total-audit.json).
+deleted in #15571; see [ATTIC.md](../ATTIC.md).
 
 Session-verified addendum (not from the finders — discovered while chasing the
 tracks-walls spec failures, confirmed via instrumented headless repro):
