@@ -53,9 +53,16 @@ test("UI fit: shifted steward guide clears BOOST / OT / AERO at 852×393", () =>
   const ot = box("btn-ot", "ctrl", colLeft, bottom - 2 * tap - gap * 2 / 3, tap, tap, true);
   const aero = box("btn-aero", "ctrl", colLeft, bottom - 3 * tap - 2 * gap * 2 / 3, tap, tap, true);
 
+  const cardRight = cardLeft + cardW;
+  assert.ok(cardRight <= colLeft - gap,
+    `card ends before the tap column (right=${cardRight}, taps from ${colLeft})`);
+  assert.ok(cardLeft < (W - cardW) / 2 - 0.5,
+    "the dock shift sits the band left of a screen-centred card");
+
   const after = analyzeOverlap([guide, boost, ot, aero], W, H, ins);
   assert.equal(after.hudClash.length, 0, "shifted guide vs grp-taps: " + after.hudClash.join(", "));
   for (const ctrl of [boost, ot, aero]) {
     assert.ok(overlapArea(guide, ctrl) < 1, `${ctrl.key} must not intersect the guide`);
   }
+
 });
