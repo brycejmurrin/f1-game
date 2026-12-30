@@ -102,6 +102,13 @@ test("post-finish TV uses the director's car and releases the spectator display 
   assert.equal(viewer.children[1].textContent, "P2  ·  Driver B");
   assert.equal(viewer.children[2].textContent, "180 KPH");
   assert.equal(tower.querySelector(".bc-gap").textContent, "FIN");
+  // Live rows carry no fastest lap (#15764): toggle("fl", undefined) lit a row on every other repaint.
+  for (let i = 0; i < 5; i++) {
+    rival.retired = i % 2 === 0;   // a change per tick, so each one repaints
+    director.tick(0.25);
+    assert.equal(tower.querySelectorAll(".fl").length, 0, "no row is fastest-lap purple, repaint " + i);
+  }
+  rival.retired = false;
   assert.equal(G.hudPrefs.hudProfile, "minimal");
   G.state = "results";
   director.tick(0.25);
