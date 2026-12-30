@@ -78,8 +78,11 @@ function ser(v, cars, G, depth, seen) {
 // The car's own keys SORTED: the key SET and every value are pinned, not the order a key was first added in (moving
 // gridUp's run into one resetFor call adds its never-seen keys in table order, around OvertakeMode.reset's ot* adds;
 // that is V8 shape, which tests/unit/car-fields-vm.test.mjs pins as one fast map, not car state).
+// The six per-step snapshot fields spell "no snapshot yet" as NaN since #15550 (undefined before): written as the old "u",
+// so the four digests stay the pinned ones and still prove that nothing else moved. predeclare and the episode rows pin the NaN.
+const NO_SNAP = new Set(["_snapProg", "_snapX", "_snapSpeed", "_preColS", "_preColX", "_preColSpd"]);
 function carText(c, cars, G) {
-  return Object.keys(c).sort().map((k) => k + "=" + (k === "track" ? "track" : ser(c[k], cars, G, 0, new Set()))).join("\n");
+  return Object.keys(c).sort().map((k) => k + "=" + (k === "track" ? "track" : NO_SNAP.has(k) && Number.isNaN(c[k]) ? "u" : ser(c[k], cars, G, 0, new Set()))).join("\n");
 }
 
 function digest(G) {

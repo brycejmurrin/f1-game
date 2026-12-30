@@ -28,13 +28,16 @@ const AiCorridor = (function () {
   function acceleration(value) {
     return Number.isFinite(value) ? Math.max(-40, Math.min(20, value)) : 0;
   }
+  // car -> a one-slot double cell, written in place: a number stored in the WeakMap itself is boxed every step (#15550).
   const snapAccel = new WeakMap();
   // game.js snapshots every car before any updateCar runs.
   function snapshotTraffic(car) {
     car._snapProg = car.prog;
     car._snapX = car.x;
     car._snapSpeed = car.speed;
-    snapAccel.set(car, acceleration(car.corridorAccel));
+    let cell = snapAccel.get(car);
+    if (!cell) snapAccel.set(car, cell = new Float64Array(1));
+    cell[0] = acceleration(car.corridorAccel);
   }
   // Callers without a field snapshot use live values.
   function snap(o, key, live) { const v = o[key]; return Number.isFinite(v) ? v : live; }
@@ -68,7 +71,8 @@ const AiCorridor = (function () {
       const oX = snap(other, "_snapX", other.x);
       const gap = lapOk ? ((raw + total / 2) % total + total) % total - total / 2 : raw;
       // Observed motion only: no privileged knowledge of another driver's input.
-      const accel = (snapAccel.get(other) ?? acceleration(other.corridorAccel)) - ownAccel;
+      const cell = snapAccel.get(other);
+      const accel = (cell ? cell[0] : acceleration(other.corridorAccel)) - ownAccel;
       const absGap = gap < 0 ? -gap : gap;
       const absA = accel < 0 ? -accel : accel;
       const travel = (closing < 0 ? -closing : closing) * seconds + 0.5 * absA * seconds * seconds;

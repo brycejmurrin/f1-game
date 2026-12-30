@@ -1409,7 +1409,7 @@ const AiDrive = (function () {
       if (!(p - c.prog > L * 0.5)) break;
       if (o === c || SportingRegs.exempt(o)) continue;   // + pit lane (#10914)
       const gap = -(((p - c.prog + L / 2) % L + L) % L - L / 2);
-      if (gap > 0.5 && gap < reach && gap < _lapper.gap && Math.abs((o._snapX ?? o.x) - c.x) < laneW) { _lapper.o = o; _lapper.gap = gap; }
+      if (gap > 0.5 && gap < reach && gap < _lapper.gap && Math.abs((Number.isFinite(o._snapX) ? o._snapX : o.x) - c.x) < laneW) { _lapper.o = o; _lapper.gap = gap; }
     }
     return _lapper;
   }
