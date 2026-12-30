@@ -1324,7 +1324,8 @@ delivers what was asked; over it the rim runs away (lock or spin), the tyre
 delivers only its sliding force, and the shortfall goes back into `c.speed`
 (and the weight-transfer estimate) through game.js's `axTarget`. Lateral grip
 is the combined force's sideways share, `F(ρ)·|αN|/ρ` against `F(|αN|)`: a fully
-locked front does not steer.
+locked front does not steer. On a wet road the pedal asks for the dry stop (`pedalWet`, 1 in the dry), so a full
+pedal over-asks a wet tyre and locks it; the stop then pays only what the slide loses against that tyre's peak (#15216).
 
 VM bench, Monza start straight (`tests/unit/player-dynamics-vm.test.mjs`):
 
@@ -1332,8 +1333,8 @@ VM bench, Monza start straight (`tests/unit/player-dynamics-vm.test.mjs`):
 |---|---|---|
 | dry stop from 200 km/h | 70.6 m, no lock | 70.6 m, κF −0.064, no lock |
 | dry 0–100 km/h | 6.33 s | 6.33 s, κR 0.062, no spin |
-| storm, slicks, bias 0.75: stop from 100 km/h | 17.5 m | 18.9 m, κF −1 (locked) |
-| same, from 200 km/h | 57.7 m | 59.7 m, locked |
+| storm, slicks, bias 0.75: stop from 100 km/h | 33.4 m | 38.3 m, κF −1 (locked) |
+| same, from 200 km/h | 179.6 m | 188.3 m, locked |
 | grass launch, speed at 0.5 s | 1.7 m/s | 1.1 m/s, κR 1, 49 % force lost |
 
 Not yet: ABS/TC levels and the default-ON decision (a characterization
