@@ -1,0 +1,1 @@
+Fixed: Garage part descriptions no longer promise fuel saving, stint life, brake cooling or kerb behaviour the parts do not change. Lean Burn, Torsion Bar, Drilled Steel, Stepped Plank and 21 others now describe what they really do.

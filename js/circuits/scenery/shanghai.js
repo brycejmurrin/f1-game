@@ -356,7 +356,8 @@
       // alone put the gantry — and the start lamps it carries — 508 m away.
       gantry(sl(0.004), 9, STEEL);
 
-      wall(sl(0.965), sl(0.05), 1, 6, 1.1, WHITE);
+      wall(sl(0.965), sl(0.05), 1, 6, 1.1, WHITE, 0.5, 0,
+        { wraps: [RED, YELLOW], wrapM: 30, bare: 2 });   // red and gold blocks on bare concrete (#15316)
       // Pit-wall blocks, broadcast compound and straight lamps: racing frame (sl), on the
       // pit straight. Raw K(0.99)/K(0.00..0.04) landed a sector away, in the snail.
       // The garages (side +1, dist 6-22) cover sl(-0.028..0.028) and the main stand
@@ -785,10 +786,10 @@
       // Chinese GP pit/paddock signage — red/gold/yellow brand read.
       (function chinaGpSignage() {
         sponsorHoarding(sl(-0.040), sl(0.018), -1, 10, {
-          step: 12, palette: [RED, YELLOW, WHITE, [0.82, 0.16, 0.14]], postCol: DARK,
+          step: 12, palette: [RED, RED, RED, YELLOW, YELLOW, YELLOW, WHITE, WHITE, WHITE], postCol: DARK,
         });
         sponsorHoarding(sl(-0.030), sl(0.010), 1, 8, {
-          step: 11, palette: [YELLOW, RED, WHITE], postCol: STEEL,
+          step: 11, palette: [YELLOW, YELLOW, YELLOW, RED, RED, RED, WHITE, WHITE, WHITE], postCol: STEEL,
         });
         for (const [sf, side, gap, w, h, col] of [
           [sl(-0.020), 1, 26, 18, 5.0, RED],
@@ -856,11 +857,21 @@
       }
 
       sponsorHoarding(0.58, 0.72, 1, 9, {
-        step: 14, palette: [RED, WHITE, YELLOW, STEEL], postCol: DARK,
+        step: 14, palette: [RED, RED, WHITE, WHITE, YELLOW, YELLOW], postCol: DARK,
       });
       // 10.3, not 8: no wall in front, so a car's side reached 10.1 m and drove
       // 2.1 m into this catch fence. Stands behind sit at gap ≥ 29 m (#6007).
       fence(0.58, 0.72, 1, 10.3, 3.0, [0.70, 0.72, 0.76]);
+      // Sponsor boards in 36 m one-colour blocks (#15316): China red, white and gold at the corners that had no board at all.
+      {
+        const REDB = [0.86, 0.10, 0.12], WHT = [0.95, 0.95, 0.94], GLD = [0.97, 0.80, 0.12];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.93, 0.962, -1, 10.3, REDB, WHT],   // T1, outside
+          [0.132, 0.156, -1, 7.4, GLD, REDB],   // T6, outside
+          [0.262, 0.288, -1, 7.4, REDB, WHT],   // T8, outside
+          [0.722, 0.75, -1, 10.3, REDB, GLD],   // the back-straight hairpin, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       cameraTower(K(0.615), 1, 22, { h: 16, col: STEEL });
       cameraTower(K(0.695), -1, 30, { h: 14, col: SEAT });
       marshalPost(K(0.605), -1, 22);

@@ -82,6 +82,7 @@
     // T13/T14 and two spare entries on T14's exit.
     turns: [0.0470, 0.1720, 0.2160, 0.3185, 0.3940, 0.4400, 0.4675, 0.5210, 0.5365, 0.5860, 0.6149, 0.7557, 0.7780, 0.7950, 0.8405, 0.8560, 0.9220, 0.9475],
     furniture: { tree: "broad", fol: [0.20, 0.44, 0.20], lamp: "globe", lc: [0.94, 0.96, 1.0], treeCrown: "columnar" },  // landscaped Olympic-park planting
+    barrier: { tyre: [0.06, 0.28, 0.66] },   // blue TecPro at the corners, not the generic red/white (#15316)
     kit: { marshal: "kiosk",     rail: "jersey",      fence: "panelled",  tyre: "tecpro",  board: "led",       gantry: "portal",     camera: "monopole",  hoarding: "led" },
     standSet: ["alu", "teal", "darkSteel"],  // 2014 Olympic-park metal and glass
     // cityStyle: neon / dayPal name TrackSceneryData.NC / .DC colours

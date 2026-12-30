@@ -337,7 +337,9 @@ const STRIP = {
   //   strip-after 287887 -> 287853 (props-tris.cjs monza: identical).
   // 2026-12-29 #15322 (PR #15324): the guardrail skips the pit complex (96 more stations, 31 -> 127) and the default
   //   armco is 6 cm thicker. Emission 316372 -> 314116, strip-after 287853 -> 278892.
-  monza: { before: 314116, after: 278892 },
+  // 2026-12-29 #15316 (PR #15334): six new sponsor board runs, 81 boards x 36 tris (panel and two posts).
+  //   On top of #15324: emission 314116 -> 317032, strip-after 278892 -> 281128 (props-tris.cjs monza: identical).
+  monza: { before: 317032, after: 281128 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

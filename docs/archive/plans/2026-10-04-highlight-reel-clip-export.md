@@ -2,7 +2,7 @@
 
 > **Process: AGENTS.md governs.** This plan predates the current loop. Where it says to arm auto-merge, merge on green, sync or push through `deploy.mjs`, or run browser specs locally, ignore it: open a DRAFT PR, CI runs the tiers on it (`node tools/ci/remote-group.mjs <group>` for a whole group), and the `land` label is the only way work lands (AGENTS.md §The loop, §Coordination; skill `steward`).
 
-Status: **OPEN** (checked against the code 2026-10-26) — no reel player, clip store or video export exists; the unused stub `event-journal.js` (js/race/) was deleted by audit-4 game-code PR #3878.
+Status: **DROPPED** (checked 2026-12-30) — not built and not scheduled: #1554, #1555 and #1557 to #1560 were closed as not planned. Kept as a record; do not build it from this file.
 
 Date: 2026-10-04 Status when written: PLAN (docs-only; nothing here is built) Scope: solo races only. A new event journal, a long-horizon clip store, a pure scorer
 and clip planner, an in-game reel player, then an optional video export (WebCodecs first, MediaRecorder fallback) with share-or-download. No backend,

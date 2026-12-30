@@ -125,6 +125,20 @@
       }
       guardrail(rbAt, 1.0, -1, 3.2, RAIL);
       fence(rbAt, 1.0, -1, 4.2, 4.5, MESH);
+      // Sponsor boards in 36 m one-colour blocks (#15316): navy, red and yellow between the armco and the fence, as on the real edge.
+      {
+        const NVY = [0.08, 0.12, 0.36], RED = [0.82, 0.10, 0.16], YEL = [0.95, 0.80, 0.10], WHT = [0.93, 0.93, 0.94];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.948, 0.062, -1, 3.7, NVY, YEL],   // start straight
+          [0.08, 0.126, -1, 9.3, RED, NVY],   // T1, outside
+          [0.216, 0.246, 1, 3.7, NVY, RED],   // T2, outside
+          [0.28, 0.326, -1, 9.3, NVY, YEL],   // T3, outside
+          [0.47, 0.515, -1, 9.3, RED, WHT],   // T4, outside
+          [0.59, 0.618, 1, 3.7, NVY, WHT],   // T5, outside
+          [0.704, 0.766, -1, 9.3, NVY, RED],   // T8, outside
+          [0.86, 0.884, -1, 9.3, YEL, NVY],   // after T9
+        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
+      }
       guardrail(0.0, 1.0, 1, 3.2, RAIL);
       fence(0.0, 1.0, 1, 4.2, 4.5, MESH);
 

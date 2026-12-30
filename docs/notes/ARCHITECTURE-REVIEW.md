@@ -89,7 +89,7 @@ predictor plus local Newton steps onto the perpendicular foot, deliberately
 local so it cannot snap onto the wrong leg of a hairpin the way a global search
 does. Exactly two things move the player in road coordinates, both hard
 constraints: the barrier clamp and car-to-car collision resolution (now one
-deduplicated kernel, `pairContact()` in `js/game.js`), and both write back into
+deduplicated kernel, `pairContact()` in `js/physics/collide.js`), and both write back into
 `px`/`pz`.
 
 **"The arc must not reach the driver."** With assists off, nothing derived from
@@ -153,11 +153,11 @@ one first.
 
 ## 5. The renderer seam
 
-`js/render/gfx.js` selects a backend; three implement one surface: **GLX**
-(WebGL2, the reference), **WGX** (WebGPU, feature-detected, falls back to GLX),
-**TLX** (three.js r185.1/TSL, opt-in via `apex26.gfxBackend`). The fallbacks are
-honest, and the two deferred backends (~550 KB nobody-runs code) are excluded
-from the eager load with the three-way agreement asserted by
+`js/render/gfx.js` selects a backend; three implement one surface: **TLX**
+(three.js/TSL, the default when no choice is saved), **GLX** (WebGL2, the
+reference and the fallback) and **WGX** (native WebGPU, opt-in, falls back to
+GLX). The fallbacks are honest, and backends carry no `<script>` tag: the one
+in use is loaded at runtime, with the roster agreement asserted by
 `load-order.test.mjs`.
 
 **Installation is descriptor-copy onto GLX**, so every GLX call site keeps
@@ -173,8 +173,8 @@ instance on its first run.
 assembling the same lit/sky/fx/post chain. A visual change is three
 implementations or it is a divergence. WGX now publishes the GLX draw-API
 surface (gpuTimer, texture arrays, lamp shadows, instancing, particles,
-MSAA 2×) and stays opt-in; GLX remains the default. The tax is keeping the
-two shader trees in sync, not an API wall. See
+MSAA) and stays opt-in; its parity work is frozen (D-049). The tax is keeping
+the shader trees in sync, not an API wall. See
 [../../docs/research/WEBGPU-PARITY.md](../research/WEBGPU-PARITY.md).
 
 ---

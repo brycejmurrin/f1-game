@@ -97,6 +97,7 @@
     sectors: [0.33, 0.657],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0761, 0.1115, 0.1461, 0.1780, 0.3016, 0.3578, 0.4036, 0.4373, 0.5160, 0.5653, 0.5825, 0.6240, 0.6793, 0.7217, 0.8505],
     furniture: { tree: "stonePine",   fol: [0.14, 0.31, 0.16], lamp: "none",  sparse: true },  // thin Algarve pine; the elevation is the view
+    barrier: { tyre: [0.05, 0.36, 0.66] },   // blue belts on the corner tyre stacks (#15316)
     kit: { marshal: "cabin",     rail: "wArmco",      fence: "leaning",   tyre: "stack",   board: "trivision", gantry: "box",        camera: "scaffold",  hoarding: "panel" },
     standSet: ["terracotta", "concrete", "alu"],  // Algarve pantile over hillside terracing
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

@@ -244,7 +244,8 @@
       building(K(sl(0.01)), pitSide, 24, 12, 8, 80,
         { kind: "slab", wall: [0.90, 0.90, 0.88], window: WIN_COOL, floor: 3.2 });
       // Pit-lane keep-out wall; garage doors are modelled on the slab above.
-      wall(sl(0.96), sl(0.08), pitSide, 3, 1.0, [0.85, 0.85, 0.85]);
+      wall(sl(0.96), sl(0.08), pitSide, 3, 1.0, [0.85, 0.85, 0.85], 0.5, 0,
+        { wraps: [[0.50, 0.06, 0.20], [0.86, 0.66, 0.22]], wrapM: 30, bare: 2 });   // maroon and gold blocks on bare concrete (#15316)
 
       for (let i = 0; i < 6; i++) {
         const s = (0.965 + i * 0.024) % 1;
@@ -476,7 +477,7 @@
         }
       }
       if (typeof sponsorHoarding === "function") {
-        sponsorHoarding(0.303, 0.357, 1, 6, { palette: AD });
+        sponsorHoarding(0.303, 0.357, 1, 6, { palette: [AD[4], AD[4], AD[4], [0.50, 0.06, 0.20], [0.50, 0.06, 0.20], [0.50, 0.06, 0.20]] });
       }
 
       for (let i = 0; i < 5; i++) {
@@ -492,6 +493,18 @@
             { seg: 6, seed: k * 5 + side * 3 + 40, rough: 0.38, snowline: 1.6,
               forest: SAND, rock: SAND_D, snow: SAND_D });
         }
+      }
+      // Sponsor boards in 36 m one-colour blocks (#15316): Qatari maroon and white, with gold on the straight.
+      {
+        const MAR = [0.50, 0.06, 0.20], WHT = [0.94, 0.94, 0.92], GLD = [0.86, 0.66, 0.22];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.268, 0.3, -1, 10.3, MAR, WHT],   // main straight, opposite the pits
+          [0.312, 0.356, -1, 10.3, MAR, GLD],   // main straight, to the braking zone
+          [0.396, 0.432, -1, 7, WHT, MAR],   // T1, outside, behind the tyres
+          [0.574, 0.594, -1, 10.3, MAR, WHT],   // T4, outside
+          [0.8, 0.822, -1, 4.7, MAR, WHT],   // T9, outside
+          [0.954, 0.976, -1, 10.3, GLD, MAR],   // T12, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       guardrail(0.36, 0.50, -1, 4, [0.78, 0.78, 0.80]);
       marshalPost(K(0.43), 1, 6);
@@ -566,7 +579,7 @@
       fence(0.66, 0.84, -1, 6, 3.4, [0.66, 0.68, 0.72]);
       guardrail(0.66, 0.84, 1, 3.2, [0.78, 0.78, 0.80]);
       guardrail(0.66, 0.84, -1, 3.2, [0.78, 0.78, 0.80]);
-      tyreWall(0.70, 0.74, -1, 5, [0.85, 0.16, 0.16]);
+      tyreWall(0.70, 0.74, -1, 5, [0.50, 0.06, 0.20]);
       marshalPost(K(0.76), 1, 6);
       billboard(K(0.72), 1, 6, 10, 3.2, AD[1]);
       billboard(K(0.80), -1, 6, 10, 3.2, AD[4]);

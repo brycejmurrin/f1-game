@@ -444,3 +444,19 @@ test("every registry progress row is carried by collect() or named in EXCLUDED (
   for (const k of progress) assert.ok(k in carried || k in excluded, k + ": registry progress row neither carried nor excluded");
   assert.deepEqual(Object.keys(excluded), ["inputGhost.v1"]);
 });
+
+for (const [bagKey, storeKey, medals] of [
+  ["ttMedals", "ttMedals.v1", { monza: { all: "gold" } }],
+  ["learnMedals", "learnMedals.v1", { "monza|brake-1": { best: 42, medal: "gold", n: 3 } }],
+]) {
+  test(`a refused ${bagKey} write is retried by the same import`, () => {
+    let durable = false;
+    const b = device({}, {}, { acceptWrite: (key) => durable || key !== "apex26." + storeKey });
+    const file = viaFile({ [bagKey]: medals });
+    assert.deepEqual(b.P.apply(file), { applied: 0, skipped: 0, rejected: 0, failed: 1 });
+    assert.equal(b.disk(storeKey), undefined, "a refused write leaves disk unchanged");
+    durable = true;
+    assert.deepEqual(b.P.apply(file), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+    assert.deepEqual(b.disk(storeKey), medals, "the identical retry writes the medals");
+  });
+}

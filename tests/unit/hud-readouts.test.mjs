@@ -953,3 +953,17 @@ test("a split that ROUNDS to a minute spells m:ss.mmm: 59.9996 reads 1:00.000, 5
   G.sectorLast[0] = 59.9994; tick();
   assert.equal(els.hudSectors.children[0].children[1].textContent, "▲59.999");
 });
+
+// #15393: pedalGrip() is tested above; this proves hud.js puts the answer on the touch pedals.
+test("#15393: hud.js shows wheelspin on GAS and a lock-up on BRAKE when pedal feedback is on", () => {
+  const { $, els, player, tick } = boot({ sandbox: { TyreModel: { CURVE_PEAK_X: 1.5, CURVE_HOLD_R: 2.5 } } });
+  els.btnThrottle = $("btn-throttle"); els.btnBrake = $("btn-brake");
+  els.btnThrottle.dataset.touchFeedback = els.btnBrake.dataset.touchFeedback = "on";
+  const cues = () => [els.btnThrottle.dataset.gripCue, els.btnBrake.dataset.gripCue];
+  Object.assign(player, { throttleDemand: 0.6, brakeDemand: 0, wheelSpin: 0.8, wheelLock: 0.6, rearUtil: 2, frontUtil: 0.5 });
+  tick();
+  assert.deepEqual(cues(), ["slip", undefined], "spinning car: GAS");
+  player.throttleDemand = 0; player.brakeDemand = 0.6;
+  tick();
+  assert.deepEqual(cues(), [undefined, "lock"], "locked car: BRAKE");
+});
