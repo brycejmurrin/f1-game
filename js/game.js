@@ -9322,7 +9322,7 @@ function showGarage(from) {
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
   garageReturn = from; globalThis.TLXShaders?.memScope?.push("garage");
-  $("cs-done").textContent = from === "select" ? "RACE SETUP" :
+  $("cs-done").textContent = from === "select" ? (isTimeTrial() ? "SESSION SETUP" : "RACE SETUP") :
     from === "pit" ? (isTimeTrial() ? "RETURN TO TIME TRIAL" : "RETURN TO RACE") + ` · +${pits.workS}s FOR CHANGES` : from === "career" ? "RETURN TO CAREER" :
     from === "vsfriend" ? "RETURN TO LOBBY" : "CLOSE GARAGE";
   // Fresh camera every visit: a garage that reopened on the last angle someone
