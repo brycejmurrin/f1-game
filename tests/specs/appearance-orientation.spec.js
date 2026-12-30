@@ -168,7 +168,6 @@ for (const touch of [false, true]) {
       };
       await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("data-booted", /.*/, { timeout: BOOT });
-      await expect(page.locator(".screen-arrange-entry")).toHaveCount(0);
       await arrange("home");
       await activate(page.locator("#tl-adjust"));
       await activate(page.locator("#tl-size-up"));

@@ -413,7 +413,7 @@ for (const [orient, vp] of [["portrait", PORTRAIT], ["landscape", LANDSCAPE]]) {
       await waitTabLoaded(page);
       // Wait for the live classification to populate (refresh fires automatically)
       await page.waitForFunction(() => !document.querySelector(".dh-spinner"), null, { polling: 100, timeout: 8_000 }).catch(() => {});
-      await page.waitForFunction(() => !!document.querySelector("#datahub .dh-live, #datahub table, #datahub .dh-row"),
+      await page.waitForFunction(() => !!document.querySelector("#datahub table, #datahub .dh-row"),
         null, { polling: 100, timeout: 8_000 }).catch(() => {});
       await shot(page, `${orient}-27-datahub-live`);
     });
