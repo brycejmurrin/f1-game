@@ -55,6 +55,11 @@
   .cs-liv-editor .cs-liv-ed-row[aria-disabled="true"] > :not([data-liv-why]),
   .cs-liv-editor .tune-row[aria-disabled="true"] > :not([data-liv-why]) { opacity: 0.38; }
   .cs-liv-editor [data-liv-why] { display: block; flex-basis: 100%; font-size: var(--fs-2); line-height: 1.35; color: var(--dim); }
+  /* In a narrow sheet these rows are columns (carsetup.css), where a full basis is a height: the reason went to a
+     second column off the sheet and read "Need" (#15765). */
+  @container sheet (max-width: 420px) {
+    .cs-liv-editor .cs-liv-ed-row:has(> .cs-liv-ed-finish) > [data-liv-why] { flex-basis: auto; }
+  }
   /* The compact tier hides every .cs-opt-desc (carsetup.css), which on a phone also hid the two
      lines that ANSWER an action: the UNDO / REDO / COMPARE status, the team-mark legibility
      warning (audit D13), and the COLOUR PALETTE section note (#13405). Live feedback and

@@ -488,7 +488,7 @@ test("#5889 regression: TODAY'S CHALLENGE with a search typed still arms the dai
   assert.equal(h.G.trackIdx, 1, "the daily circuit stays selected");
   const chip = h.dom.byId("sel-daily");
   assert.equal(chip.getAttribute("aria-pressed"), "true");
-  assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), "DAILY STANDARD · SPA");
+  assert.deepEqual([chip.textContent, chip.querySelector("span").textContent.split(" · ")[1]], ["DAILY STANDARD", "SPA"]);
 });
 
 test("the first Daily chip loads once and mounts only on the current Time Trial toolbar", async () => {
@@ -563,7 +563,7 @@ test("#14000: a staged Weekly Cup or Evening Run names itself on the chip and th
     h.G.daily.select(undefined, "standard", variant);
     h.menus.buildSelect();
     const chip = h.dom.byId("sel-daily");
-    assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), name + " · SPA", String(variant));
+    assert.deepEqual([chip.textContent, chip.querySelector("span").textContent.split(" · ")[1]], [name, "SPA"], String(variant));
     assert.equal(h.G.els.selTitle.textContent, title, String(variant));
     assert.equal(chip.getAttribute("aria-pressed"), "true");
     assert.equal(chip.getAttribute("aria-label").includes("LAPS"), !!laps);
@@ -583,7 +583,7 @@ test("#14000: picking another circuit clears a Weekly Cup chip back to the Daily
   h.tiles().find((row) => row.getAttribute("aria-label") !== "Spa").onclick({ stopPropagation() {} });
   const chip = h.dom.byId("sel-daily");
   assert.equal(chip.getAttribute("aria-pressed"), "false");
-  assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), "TODAY'S CHALLENGE · SPA");
+  assert.deepEqual([chip.textContent, chip.querySelector("span").textContent.split(" · ")[1]], ["TODAY'S CHALLENGE", "SPA"]);
   for (const text of [chip.getAttribute("aria-label"), chip.title]) assert.ok(!/LAPS|Weekly|week's/.test(text), text);
 });
 
@@ -984,6 +984,7 @@ test("#14883: the Steward chip repaints on the first tap after midnight and laun
   };
   const plan = { trackName: "Monza", weather: "dry", tod: "day", day: dayKey() };
   ctx.SelectDaily.mount(bar, { current: () => null, plan: () => plan, today: () => null, game: () => game }, String, () => {});
+  await null;   // the chip lands a microtask later, after the picker's search field (#15753)
   const chip = bar.querySelector("#sel-steward");
   const yDay = dayKey(), yLabel = S.plan(yDay).label;
   time = new Date(2026, 11, 25, 0, 5, 0).getTime();
@@ -1028,7 +1029,7 @@ const cssOf = async (file) => {
 };
 const SHORT_LANDSCAPE = "@media (orientation: landscape) and (max-height: 500px)";
 
-test("#14213 f29: Customize is two fixed columns on the --tap-min rung in short landscape", async () => {
+test("#14213 f29, #15753: Customize is two fixed columns with 44px touch controls in short landscape", async () => {
   const { rulesFor } = await import("../helpers/css-rules.mjs");
   const rules = await cssOf("css/race-setup.css");
   const inShort = (re) => rulesFor(rules, re).filter((r) => r.context.includes(SHORT_LANDSCAPE));
@@ -1036,7 +1037,7 @@ test("#14213 f29: Customize is two fixed columns on the --tap-min rung in short 
   assert.ok(grid.length, "a short-landscape #cz-body grid rule exists");
   assert.equal(grid.at(-1).decls.get("grid-template-columns"), "repeat(2, minmax(0, 1fr))");
   const rung = inShort(/^#customize #cz-body$/);
-  assert.equal(rung.at(-1)?.decls.get("--chip-h"), "var(--tap-min)");
+  assert.equal(rung.at(-1)?.decls.get("--chip-h"), "max(var(--tap-min), var(--tap-floor44))");
 });
 
 test("#14213 f32: fitPreviewMapBand hides an outline whose band is under the floor, and brings it back", () => {

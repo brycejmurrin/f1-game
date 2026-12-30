@@ -122,6 +122,17 @@
 #carsetup:has(.cs-liv-editor) #cs-inner #cs-tabs,
 #carsetup:has(.cs-liv-editor) #cs-inner #cs-budget-wrap,
 #carsetup:has(.cs-liv-editor) #cs-inner #cs-stats-inner { display: none; }
+/* A phone on its side is 393px tall: under the title, the class tiles, the preview and an idle camera button the
+   editor showed no whole row of options (#15753). While painting they yield too: the open area tab names the pane,
+   and the car beside the sheet is the preview. The button returns as soon as an inspection gives it a job. */
+@media (max-height: 430px) and (orientation: landscape) {
+  #carsetup:has(.cs-liv-editor) #cs-inner #cs-header,
+  #cs-inner .cs-liv-editor > :is(.cs-liv-ed-head, .cs-liv-ed-prev),
+  #cs-inner .cs-liv-editor > .sel-chip:disabled { display: none; }
+  /* The pane's first heading repeats its tab: off the picture, still a heading for a screen reader. */
+  .cs-liv-editor > [role="tabpanel"] { position: relative; }
+  .cs-liv-editor > [role="tabpanel"] > .cs-liv-ed-sec:first-child { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+}
 /* Painting hides the category rail, so its grid column belongs to the editor. */
 #carsetup:has(.cs-liv-editor) #cs-inner #cs-options {
   grid-column: 1 / -1;
@@ -1839,7 +1850,7 @@ body:not(.desktop) #carsetup #cs-customize {
      get the full width and run five. Measured, not eyeballed. The group is
      sized to its content here — a flex-basis 0 item in an auto-height column
      is the one flexbox case worth not trusting. */
-  .cs-liv-ed-row:has(> .cs-liv-ed-finish) { flex-direction: column; align-items: stretch; gap: calc(var(--gap) * 0.3); }
+  .cs-liv-ed-row:has(> .cs-liv-ed-finish) { flex-flow: column nowrap; align-items: stretch; gap: calc(var(--gap) * 0.3); }
   .cs-liv-ed-row:has(> .cs-liv-ed-finish) > .cs-liv-ed-lbl { flex: 0 0 auto; }
   .cs-liv-ed-row:has(> .cs-liv-ed-finish) > .cs-liv-ed-finish { flex: 0 0 auto; width: 100%; }
 }
