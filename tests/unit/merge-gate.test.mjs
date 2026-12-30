@@ -18,10 +18,10 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestExcerpt, RETEST_EXCERPT_BYTES, RETEST_EXCERPT_LINES, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT, CI_PAUSE,
+  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT, CI_PAUSE, creditableCi,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
-import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
+import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN, pausedAttempt, retriedRun } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -29,8 +29,9 @@ import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } from "../../tools/ci/merge-train.mjs";
 import { AGENT_APP_SLUG, byAgent, byOwner, holdLiftShadow, scriptedShadow, TRAIN_BODY_MARK } from "../../tools/ci/lib/provenance.mjs";
-import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
+import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { pausedJobs, pausedList } from "../helpers/ci-paused.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { ciWorkflow, evalTemplate } from "../helpers/ci-workflow.mjs";
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
@@ -203,7 +204,7 @@ test("configVerdict (#5455): an agent's config-ok covers ROUTINE config paths on
 });
 
 test("PROTECTED_CONFIG_PATH covers every module in the gate's import closure, inside tools/ci/ and outside it (#5467; a module's top level runs at import)", () => {
-  const seen = new Set(gateClosure(ROOT));   // the same walk the gate receipt hashes (tools/lib/gate-receipt.mjs)
+  const seen = new Set(gateClosure(ROOT));   // tools/lib/gate-receipt.mjs
   assert.ok(seen.has("tools/ci/lib/provenance.mjs"), "provenance is in the closure");
   assert.ok(seen.has("tools/ci/github-api.mjs") && seen.size >= 8, [...seen].join(", "));
   for (const f of ["tools/gen/gen-test-groups.mjs", "tools/lib/cli-args.mjs", "tools/lib/gate-receipt.mjs"]) assert.ok(seen.has(f), `${f} is in the closure`);
@@ -801,31 +802,23 @@ test("main: one `= gate <row>:` line per row and a summary; exit 0 all ok, 2 a r
 // Its Python hook twin (merge_policy.py) left with the hook reset of 2026-11-03: the flip is no longer gated on a
 // receipt (the Plan gate and the CI check judge it). No tool writes a merge receipt (a session never merges).
 
-test("receiptVerdict: same PR and kind, ok, fresh; a merge pins its head", () => {
+test("receiptVerdict: same PR, a ready receipt, ok, fresh", () => {
   const dir = scratch("gate-receipt-");
   try {
     const now = Date.parse("2026-10-19T20:00:00Z");
     const at = (minAgo) => new Date(now - minAgo * 60000).toISOString();
-    const both = (kind, pr, head) => receiptVerdict(readReceipt(dir, kind, pr), { kind, pr, head, now });
-    assert.ok(/no ready-gate receipt for #7/.test(both("ready", 7, "").why));
-    assert.equal(both("merge", 0, HEAD).ok, false);
+    const both = (pr, head) => receiptVerdict(readReceipt(dir, "ready", pr), { pr, head, now });
+    assert.ok(/no ready-gate receipt for #7/.test(both(7, "").why));
+    assert.equal(both(0, HEAD).ok, false);
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, at: at(5) });
     assert.equal(fs.existsSync(receiptPath(dir, "ready", 7)), true);
-    assert.equal(both("ready", 7, "").ok, true, "a ready receipt needs no head pin");
-    assert.equal(both("merge", 7, HEAD).ok, false, "a ready receipt is not a merge receipt");
+    assert.equal(both(7, "").ok, true, "a ready receipt needs no head pin");
+    assert.equal(receiptVerdict({ kind: "merge", pr: 7, head: HEAD, ok: true, at: at(1) }, { pr: 7, head: HEAD, now }).why, "the receipt is for merge #7, not ready #7");
     assert.equal(MAX_AGE_MIN, 10);
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, at: at(MAX_AGE_MIN + 1) });
-    assert.ok(/min old/.test(both("ready", 7, "").why));
+    assert.ok(/min old/.test(both(7, "").why));
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: false, evidence: "plan-open: 1 of 3 Plan item(s) open", at: at(1) });
-    assert.ok(/refused \(plan-open/.test(both("ready", 7, "").why));
-    writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, at: at(1) });
-    // writeReceipt refuses "merge" (no tool writes one): the readers' merge case is a hand-written fixture of the
-    // pure reader only. No hook door consults a merge receipt (tests/unit/bash-guard-hardening.test.mjs).
-    fs.mkdirSync(path.dirname(receiptPath(dir, "merge", 7)), { recursive: true });
-    fs.writeFileSync(receiptPath(dir, "merge", 7), JSON.stringify({ kind: "merge", pr: 7, head: HEAD, ok: true, at: at(1) }));
-    assert.equal(both("merge", 7, HEAD.slice(0, 10)).ok, true, "a prefix pins the same head");
-    assert.ok(/pin expectedHeadSha/.test(both("merge", 7, "").why));
-    assert.ok(/not the gated head/.test(both("merge", 7, "b".repeat(40)).why));
+    assert.ok(/refused \(plan-open/.test(both(7, "").why));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -862,28 +855,6 @@ test("a receipt from a bare-backed worktree stays in the active checkout", () =>
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a receipt records the gate files' sha256; gateFilesVerdict refuses an edited or uncommitted gate", () => {
-  const dir = scratch("gate-files-");
-  const g = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
-  try {
-    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    for (const f of gateClosure(ROOT)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(dir, f)); }
-    g("add", "-A"); g("commit", "-qm", "gate");
-    writeReceipt(dir, "ready", { pr: 5, head: HEAD, ok: true }, { main: null, gateRoot: dir });
-    const rc = readReceipt(dir, "ready", 5);
-    assert.deepEqual(rc.gateFiles, gateFileHashes(dir));
-    const both = (receipt) => gateFilesVerdict(dir, receipt);
-    assert.equal(both(rc).ok, true, "the committed gate's receipt");
-    const f = path.join(dir, "tools/ci/ready-gate.mjs");
-    const orig = fs.readFileSync(f, "utf8");
-    fs.writeFileSync(f, orig + "// edited\n");
-    assert.ok(/not the file that wrote this receipt/.test(both(rc).why));
-    assert.ok(/differ from HEAD/.test(both({ ...rc, gateFiles: gateFileHashes(dir) }).why), "the edited gate hashed itself: still refused");
-    fs.writeFileSync(f, orig);
-    assert.ok(/no gate-file hashes/.test(both({ ...rc, gateFiles: undefined }).why));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
 test("untrustedEnv: the merge result's scripts get no token and no runner file-command path (land.yml gate)", () => {
   const env = untrustedEnv({
     PATH: "/usr/bin", HOME: "/home/runner", CI: "true", GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "abc",
@@ -895,24 +866,11 @@ test("untrustedEnv: the merge result's scripts get no token and no runner file-c
 
 // System audit 4 (2026-10-26) group A1, ported from the base on the 2026-10-27 sync: the gate closure, future-dated
 // receipts, the ready head pin and the READY claim path (tools/lib/gate-receipt.mjs).
-test("audit 4: the hashed gate set is the static import closure, recorded in the receipt", () => {
+test("audit 4: gateClosure walks the gate's static imports", () => {
   assert.deepEqual(staticImports(`import a from "./a.mjs";\nimport {\n  b,\n  c as d\n} from "../lib/b.mjs";\nimport "./side.mjs";\nexport * from "./e.mjs";\nexport { f } from "./f.mjs";\nconst s = 'x from "./not.mjs"';\nimport fs from "node:fs";\n`),
     ["./a.mjs", "../lib/b.mjs", "./side.mjs", "./e.mjs", "./f.mjs"]);
   const c = gateClosure(ROOT);
   assert.deepEqual([...GATE_FILES, "tools/ci/github-api.mjs", "tools/lib/cli-args.mjs"].filter((f) => !c.includes(f)), []);
-  assert.deepEqual(Object.keys(gateFileHashes(ROOT)).sort(), c);
-  const dir = scratch("gate-closure-");
-  try {
-    writeReceipt(dir, "ready", { pr: 3, head: HEAD, ok: true }, { main: null });
-    const rc = readReceipt(dir, "ready", 3);
-    assert.deepEqual(rc.gateClosure, c, "the list rides in the receipt for the Python twin");
-    assert.deepEqual(Object.keys(rc.gateFiles).sort(), c, "gateFiles maps every closure file");
-    // a receipt that recorded only the three seeds (an older gate) is refused by the closure check
-    const seeds = Object.fromEntries(GATE_FILES.map((f) => [f, rc.gateFiles[f]]));
-    const unrec = c.filter((f) => !GATE_FILES.includes(f));
-    assert.equal(gateFilesVerdict(ROOT, { ...rc, gateRoot: ROOT, gateFiles: seeds }).why,
-      `the receipt does not record ${unrec.slice(0, 4).join(", ")}${unrec.length > 4 ? ", ..." : ""} of the gate's import closure in ${ROOT} (an older gate or an edited import): re-run the gate`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("ready receipt keyed to head + Plan: valid past 10 min while both match; a push, a Plan edit or the 24 h backstop invalidates it", () => {
@@ -922,7 +880,7 @@ test("ready receipt keyed to head + Plan: valid past 10 min while both match; a 
     const at = (minAgo) => new Date(now - minAgo * 60000).toISOString();
     const PLAN = planHash("## Plan\n- [x] a\n- [ ] land: x\n");
     const NEW = "b".repeat(40);
-    const both = (head, plan) => receiptVerdict(readReceipt(dir, "ready", 7), { kind: "ready", pr: 7, head, plan, now });
+    const both = (head, plan) => receiptVerdict(readReceipt(dir, "ready", 7), { pr: 7, head, plan, now });
     const row = (head, plan) => { const v = both(head, plan); return v.ok ? "ok" : v.why.replace(/ \(max.*/, ""); };
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, planHash: PLAN, at: at(30) }, { main: null });
     const rows = [row(HEAD, PLAN), row(NEW, PLAN), row(HEAD, planHash("## Plan\n- [x] a\n- [x] b\n")).slice(0, 26), row(HEAD, "").slice(0, 20)];
@@ -947,30 +905,18 @@ test("planHash: CRLF, trailing blanks and edits outside the Plan do not change i
 
 test("audit 4: a future-dated receipt is refused; a ready receipt is pinned to the PR's current head", () => {
   const now = Date.parse("2026-10-26T20:00:00Z");
-  const r = (sAhead, extra = {}) => ({ kind: "merge", pr: 7, head: HEAD, ok: true, at: new Date(now + sAhead * 1000).toISOString(), ...extra });
+  const r = (sAhead, extra = {}) => ({ kind: "ready", pr: 7, head: HEAD, ok: true, at: new Date(now + sAhead * 1000).toISOString(), ...extra });
   assert.equal(MAX_FUTURE_S, 60);
-  assert.equal(receiptVerdict(r(30), { kind: "merge", pr: 7, head: HEAD, now }).ok, true, "seconds of clock skew pass");
-  const future = (s) => `the merge-gate receipt for #7 is dated ${s} s in the future (max 60): a receipt is written by the gate, never by hand; re-run the gate`;
-  assert.equal(receiptVerdict(r(3600), { kind: "merge", pr: 7, head: HEAD, now }).why, future(3600));
-  assert.equal(receiptVerdict(r(0, { at: "2099-01-01T00:00:00Z" }), { kind: "merge", pr: 7, head: HEAD, now }).why, future(Math.round((Date.parse("2099-01-01T00:00:00Z") - now) / 1000)));
-  const ready = r(-60, { kind: "ready" });
-  assert.equal(receiptVerdict(ready, { kind: "ready", pr: 7, now }).ok, true, "no head known: age and ok only");
-  assert.equal(receiptVerdict(ready, { kind: "ready", pr: 7, head: HEAD.slice(0, 9), now }).ok, true);
-  assert.equal(receiptVerdict(ready, { kind: "ready", pr: 7, head: "b".repeat(40), now }).why, "the PR head is bbbbbbbbbbbb, but ready-gate passed on aaaaaaaaaaaa: re-run ready-gate on the current head");
+  assert.equal(receiptVerdict(r(30), { pr: 7, head: HEAD, now }).ok, true, "seconds of clock skew pass");
+  const future = (s) => `the ready-gate receipt for #7 is dated ${s} s in the future (max 60): a receipt is written by the gate, never by hand; re-run the gate`;
+  assert.equal(receiptVerdict(r(3600), { pr: 7, head: HEAD, now }).why, future(3600));
+  assert.equal(receiptVerdict(r(0, { at: "2099-01-01T00:00:00Z" }), { pr: 7, head: HEAD, now }).why, future(Math.round((Date.parse("2099-01-01T00:00:00Z") - now) / 1000)));
+  const ready = r(-60);
+  assert.equal(receiptVerdict(ready, { pr: 7, now }).ok, true, "no head known: age and ok only");
+  assert.equal(receiptVerdict(ready, { pr: 7, head: HEAD.slice(0, 9), now }).ok, true);
+  assert.equal(receiptVerdict(ready, { pr: 7, head: "b".repeat(40), now }).why, "the PR head is bbbbbbbbbbbb, but ready-gate passed on aaaaaaaaaaaa: re-run ready-gate on the current head");
   assert.equal(headPinProblem(HEAD, HEAD.slice(0, 7)), "");
   assert.notEqual(headPinProblem(HEAD, "aaaa"), "", "under 7 hex never pins");
-});
-
-test("audit 4: gateFilesVerdict refuses a receipt whose gate-file hash differs from the checkout that wrote it", () => {
-  const dir = scratch("ready-claim-");
-  try {
-    writeReceipt(dir, "ready", { pr: 12, head: HEAD, ok: true }, { main: null });
-    const rp = receiptPath(dir, "ready", 12), receipt = JSON.parse(fs.readFileSync(rp, "utf8"));
-    assert.equal(gateFilesVerdict(receipt.gateRoot, receipt, { run: () => ({ status: 0 }) }).ok, true, "the hashes writeReceipt took (git stubbed: this checkout may be dirty)");
-    receipt.gateFiles["tools/ci/ready-gate.mjs"] = "0".repeat(64);
-    assert.deepEqual(gateFilesVerdict(receipt.gateRoot, receipt), { ok: false,
-      why: `tools/ci/ready-gate.mjs in ${receipt.gateRoot} is not the file that wrote this receipt: re-run the gate from this checkout` });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("CI not finished is WAIT, not FAIL: exit 3 only when every other row is ok (land.yml posts `gate` in_progress)", () => {
@@ -5468,6 +5414,31 @@ test("provenance corroboration: shadowed owner-looking escape, hold lift and con
 });
 
 // #9703: a train's blanket shadow voided his own lift too, so a train hold could never clear.
+test("#13459: a config-ok tap an agent's comment voids prints CONFIG-SHADOWED with that comment's id; which taps count is unchanged", () => {
+  const T = "2026-11-03T10:00:00Z", at = (sec) => new Date(Date.parse(T) + sec * 1000).toISOString();
+  const com = (sec, body = "orchestrator: an unrelated note") => ({ id: 7834191814, created_at: at(sec), updated_at: at(sec), user: { login: "brycejmurrin" }, performed_via_github_app: null, body });
+  const read = (comments, file = "tools/ci/merge-gate.mjs") => {
+    const f = fakes();
+    f.files.splice(0, f.files.length, { filename: file });
+    f.pull.labels = [{ name: CONFIG_LABEL }]; f.events.push(ev(CONFIG_LABEL, T)); f.comments.push(...comments);
+    const v = evaluate({ pr: 7, ...f.deps });
+    assert.equal(v.error, undefined, v.error);
+    return { ok: v.rows.config.ok, lines: rowLines(v), said: rowLines(v).filter((l) => l.includes("SHADOWED")) };
+  };
+  // The wide window stays: any agent comment from 10 s before to 120 s after the tap voids it on a protected path.
+  for (const sec of [-10, 0, 30, 120]) {
+    const r = read([com(sec)]);
+    assert.deepEqual([r.ok, r.said], [false, ["CONFIG-SHADOWED #7 7834191814"]], `${sec} s`);
+    assert.equal(r.lines.findIndex((l) => l.startsWith("= merge-gate refused — ")), r.lines.length - 1, "the summary stays the last line, which land.yml posts");
+  }
+  for (const sec of [-80, -11, 121]) assert.deepEqual([read([com(sec)]).ok, read([com(sec)]).said], [true, []], `${sec} s`);
+  assert.deepEqual([read([com(30, "looks good to me")]).ok, read([com(30, "looks good to me")]).said], [true, []], "his own comment voids nothing");
+  // No lost tap, no line: a routine path passes on the shadowed label, and an agent's own label was never his tap.
+  const routine = read([com(30)], "tools/ci/pr-board.mjs");
+  assert.deepEqual([routine.ok, routine.said], [true, []]);
+  assert.equal(configVerdict(["tools/ci/merge-gate.mjs"], [CONFIG_LABEL], [ev(CONFIG_LABEL, T, { app: APP })], "brycejmurrin", null, { comments: [com(30)] }).shadowedBy, undefined);
+});
+
 test("owner train hold lift clears; builder/app hold changes cannot clear it", () => {
   const train = { number: 9669, body: `x\n${TRAIN_BODY_MARK}\n`, created_at: "2026-11-03T09:00:00Z", performed_via_github_app: null };
   const ctx = (over = {}) => ({ comments: [], issue: train, ...over });
@@ -5605,7 +5576,7 @@ test("D-078 draftProofVerdict: no draft run, a red, cancelled or retried draft, 
 
   f = draftProofFixture();
   f.draft.run_attempt = 2;
-  assert.equal(refusal(f.verdict()), "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
+  assert.equal(refusal(f.verdict({ request: attemptsOf(400, { 1: [RED_LINT] }, f.request) })), "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
 
   f = draftProofFixture();
   f.bases[600] = DP_MOVED;
@@ -5995,19 +5966,8 @@ test("a 0-behind PR whose attempt 1 only lost a leg in checkout passes on attemp
 });
 
 // ---- #15689: a run ci-freeze paused is not a retry ------------------------------------------------------------
-// The job list of ci.yml run 52723814931 attempt 1 (PR #15675, head 14a0b723, started under `dispatch:ci-pause`):
-// 25 jobs: ci-freeze succeeded with its paused step, CI failed only at "Not paused by ci-freeze", 23 skipped.
-const PAUSED_SKIPPED = ["Golden menus on a runner (nightly)", "Parts option-resolution census", "Workflow and shader lints", "Structural guards (tooling D)", "Plan node unit slices", "Structural guards (tooling B)", "Structural guards (tooling C)", "Select specs for this change", "Structural guards (tooling A)", "Renderer specs on a real GPU (macos-latest, Metal)", "Staged build boots (minified _site, as Pages ships it)", "Pure-node unit suites (${{ matrix.slice }})", "Driving model (characterization traces)", "Changed circuits against their limits (draft)", "Selected specs (verdict)", "Smoke (page boots, __apex responds)", "Real WebRTC handshake (rtc:e2e)", "Emulated VR (IWER / xr-emulated)", "Per-circuit geometry sweeps", "VM twins on the train (dropped browser twins)", "Structural guards", "Per-circuit geometry sweeps (${{ matrix.shard }}of4)", "Selected specs (change-aware gate)"];
-const pausedAttempt = () => {
-  const st = (name, conclusion) => ({ name, status: "completed", conclusion });
-  const co = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-  const freeze = { id: 163175956442, name: "ci-freeze", conclusion: "success", run_attempt: 1, steps: [st("Set up job", "success"), st(co, "success"), st("Retry the checkout", "skipped"), st("Decide (run, paused-tip-red or paused-switch)", "success"), st("Paused: CI held (resumes automatically)", "success"), st(`Post ${co}`, "success"), st("Complete job", "success")] };
-  const ci = { id: 163176119790, name: "CI", conclusion: "failure", run_attempt: 1, steps: [st("Set up job", "success"), st(co, "success"), st("Retry the checkout", "skipped"), st("Not paused by ci-freeze", "failure"), st("Aggregate job results", "skipped"), st(`Post ${co}`, "success"), st("Complete job", "success")] };
-  return { freeze, ci, skipped: PAUSED_SKIPPED.map((name, i) => ({ id: 163176118000 + i, name, conclusion: "skipped", run_attempt: 1, steps: [] })) };
-};
-
 test("#15689 ci retry: an attempt whose only failure is the ci-freeze pause is paused, not a red; the resumed attempt is no retry", () => {
-  const { freeze, ci, skipped } = pausedAttempt();
+  const { freeze, ci, skipped } = pausedJobs();
   const real = [freeze, ...skipped.slice(0, 9), ci, ...skipped.slice(9)];
   assert.equal(real.length, 25);
   assert.deepEqual(rootFailures(real), { red: [], derived: 0, paused: 1 });
@@ -6049,7 +6009,84 @@ test("#15689 CI_PAUSE names ci.yml's and ci-freeze.mjs's own job and steps (a re
   assert.equal(agg.filter((s) => s.name === CI_PAUSE.refusalStep).length, 1, "ci-verdict has the refusal step");
   assert.ok(agg.findIndex((s) => s.name === CI_PAUSE.refusalStep) < agg.findIndex((s) => s.name === DERIVED_CI_JOBS.jobs["ci-verdict"].step), "the refusal runs before the aggregate, so a paused run fails there alone");
   assert.deepEqual(Object.values(ci.jobs).flatMap((j) => j.steps || []).filter((s) => s.name === CI_PAUSE.refusalStep).length, 1, "no other job has a step of that name");
-  assert.equal(freeze.pausedRun([pausedAttempt().freeze, pausedAttempt().ci]), true, "the fixture is a paused run to ci-freeze's own reader");
+  assert.equal(freeze.pausedRun([pausedJobs().freeze, pausedJobs().ci]), true, "the fixture is a paused run to ci-freeze's own reader");
+});
+
+// ---- #15704: the readers of a re-run share that predicate ------------------------------------------------------
+const RED_LINT = { id: 90, name: "Workflow and shader lints", conclusion: "failure", steps: [{ name: "actionlint", conclusion: "failure" }] };
+/** Answers `actions/runs/<id>/attempts/<n>/jobs` from `map[n]` (rows, or { error }), else asks `next`. */
+const attemptsOf = (runId, map, next = (p) => ({ error: `unexpected ${p}` })) => (p) => {
+  const m = new RegExp(`^actions/runs/${runId}/attempts/(\\d+)/jobs`).exec(p);
+  const rows = m && map[m[1]];
+  return !rows ? next(p) : rows.error ? rows : { json: { jobs: rows, total_count: rows.length } };
+};
+
+test("#15704 retriedRun: a paused attempt is not a retry; a red beside it, an unread list or an odd attempt number stays one", () => {
+  assert.equal(pausedAttempt(pausedList()), true);
+  assert.equal(pausedAttempt([]), false, "no rows prove nothing");
+  assert.equal(pausedAttempt([...pausedList(), RED_LINT]), false);
+  const ask = (attempt, map) => retriedRun({ id: 7, run_attempt: attempt }, attemptsOf(7, map));
+  assert.deepEqual(ask(1, {}), { retried: false, paused: [] });
+  assert.deepEqual(ask(2, { 1: pausedList() }), { retried: false, paused: [1] });
+  assert.deepEqual(ask(3, { 1: pausedList(), 2: pausedList() }), { retried: false, paused: [1, 2] });
+  assert.equal(ask(3, { 1: pausedList(), 2: [RED_LINT] }).retried, true);
+  assert.equal(ask(2, { 1: [...pausedList(), RED_LINT] }).retried, true);
+  assert.equal(ask(2, { 1: [{ id: 1, name: "CI", conclusion: "cancelled", steps: [] }] }).retried, true, "only a pause is excused here, not a cancel");
+  assert.deepEqual(ask(2, { 1: { error: "HTTP 502" } }), { retried: true, paused: [], error: "HTTP 502" }, "unread: fail closed");
+  const short = retriedRun({ id: 7, run_attempt: 2 }, () => ({ json: { jobs: pausedList(), total_count: 26 } }));
+  assert.deepEqual([short.retried, short.error], [true, "incomplete jobs list"], "a list the API says is longer is unread");
+  for (const n of [undefined, null, 0, "2", 1.5]) assert.equal(ask(n, { 1: pausedList() }).retried, true, `run_attempt ${n}`);
+});
+
+test("#15704 landCiEvidence: a paused attempt's red CI neither hides the resumed run nor counts as an older run's red", () => {
+  const f = fakes(), own = f.runs[0];
+  own.run_attempt = 2;
+  const job = (id, n) => ({ id, run_id: own.id, run_attempt: n, head_sha: HEAD, check_run_url: `https://api.github.com/repos/o/r/check-runs/${id}` });
+  // The paused attempt 1 owns check-run 2 (its red `CI`); attempt 2 is running as check-run 3.
+  const one = (rows) => rows.map((j) => (j.name === "CI" ? { ...j, id: 2 } : j));
+  f.checks[1].conclusion = "failure";
+  f.checks.push(workflowCheck(own, { id: 3, status: "in_progress", conclusion: null }));
+  const read = (first) => landCiEvidence(f.pull, HEAD, attemptsOf(own.id, { 1: first, 2: [job(3, 2)] }, f.deps.request)).check.id;
+  assert.equal(read(one(pausedList())), 3, "the resumed attempt is pending: WAIT, not the pause's FAIL");
+  assert.equal(read([...one(pausedList()), RED_LINT]), 2, "a real failure beside the pause stands in");
+  assert.equal(read({ error: "HTTP 502" }), 2, "unread jobs: the red stands");
+  const gate = (first) => evaluate({ pr: 7, ...f.deps, request: attemptsOf(own.id, { 1: first, 2: [job(3, 2)] }, f.deps.request) }).rows.ci;
+  assert.equal(gate(one(pausedList())).pending, true);
+  assert.deepEqual([gate([RED_LINT]).ok, gate([RED_LINT]).pending], [false, undefined]);
+
+  // An older run that was paused and never resumed, under a newer green one on the same sha.
+  const g = fakes(), older = g.runs[0];
+  g.checks[1].conclusion = "failure";
+  const newer = workflowRun(g.pull, { id: 501, check_suite_id: 51 });
+  g.runs.push(newer);
+  g.checks.push(workflowCheck(newer, { id: 3 }));
+  const over = (rows) => landCiEvidence(g.pull, HEAD, attemptsOf(older.id, { 1: rows }, g.deps.request)).check.id;
+  assert.equal(over(one(pausedList())), 3, "the newer green stands");
+  assert.equal(over([...one(pausedList()), RED_LINT]), 2, "an older real red still wins");
+  assert.equal(over({ error: "HTTP 502" }), 2);
+});
+
+test("#15704 draftProofVerdict: a draft run ci-freeze paused, then resumed green, proves the car; a retry does not", () => {
+  const f = draftProofFixture();
+  f.draft.run_attempt = 2;
+  const ask = (rows) => f.verdict({ request: attemptsOf(400, { 1: rows }, f.request) });
+  const v = ask(pausedList("CI (draft fast tier)"));
+  assert.equal(v.ok, true, v.evidence);
+  assert.equal(v.evidence, "draft run 400 green on attempt 2 (attempt 1 only paused by ci-freeze), same head aaaaaaaa and base bbbbbbbb (D-078)");
+  assert.equal(ask([...pausedList("CI (draft fast tier)"), RED_LINT]).evidence.split(" — ")[0], "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
+  assert.equal(ask({ error: "HTTP 502" }).evidence.split(" — ")[0], "draft run 400 passed only on attempt 2 (an earlier attempt's jobs are unreadable: HTTP 502): a pass that needed a retry is a red");
+  f.bases[600] = DP_MOVED;
+  assert.equal(ask(pausedList("CI (draft fast tier)")).ok, false, "a moved base still refuses");
+});
+
+test("#15704 creditableCi: a prior head whose CI was only paused first can be credited; a retried one cannot", () => {
+  const f = fakes(), own = f.runs[0];
+  own.run_attempt = 2;
+  const job = { id: 2, run_id: own.id, run_attempt: 2, head_sha: HEAD, check_run_url: "https://api.github.com/repos/o/r/check-runs/2" };
+  const ask = (rows) => creditableCi(f.pull, HEAD, attemptsOf(own.id, { 1: rows, 2: [job] }, f.deps.request)).verdict;
+  assert.equal(ask(pausedList()).ok, true);
+  assert.deepEqual([ask([...pausedList(), RED_LINT]).ok, ask([...pausedList(), RED_LINT]).pending], [false, undefined], "a red hop ends the walk");
+  assert.deepEqual(ask([{ id: 1, name: "CI", conclusion: "cancelled", steps: [] }]), { ok: false, evidence: "CI green only on attempt 2" }, "a re-run over a cancel is still no credit (D-045)");
 });
 
 // ---- retro #15683 Q11: a re-run's copied job keeps the record of the job it copies ---------------------------

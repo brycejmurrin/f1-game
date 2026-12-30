@@ -1,6 +1,7 @@
 // pr-board — the read-only PR board a Claude-run CI Watch acts from.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { pausedList } from "../helpers/ci-paused.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -252,6 +253,21 @@ test("measure pages the open PR list (101 PRs) and reads every PR", () => {
   assert.equal(v.rows.length, 101);
   assert.ok(calls.filter((c) => c.startsWith("pulls?")).some((c) => c.includes("page=2")), "second page requested");
   assert.ok(calls.includes("pulls/101"));
+});
+
+test("measure: a run ci-freeze paused, then resumed green, is not `retried` (#15704); a real red or an unread attempt is", () => {
+  const full = ["CI", "Selected specs (verdict)", "Per-circuit geometry sweeps", "Smoke (page boots, __apex responds)"].map((name) => ({ name, conclusion: "success" }));
+  const row = (first) => {
+    const { request } = fakeApi({ prs: [prObj(1)], runsBySha: { [SHA(1)]: [{ id: 77, status: "completed", conclusion: "success", run_attempt: 2 }] }, checksBySha: { [SHA(1)]: guard() }, jobsByRun: { 77: full } });
+    return measure({ request: (q) => (q.startsWith("actions/runs/77/attempts/1/jobs") ? first : request(q)) }).rows[0];
+  };
+  const jobs = (rows) => ({ json: { jobs: rows, total_count: rows.length } });
+  const ok = row(jobs(pausedList()));
+  assert.deepEqual([ok.ci, ok.fullTier, ok.suggest], ["success", true, "LAND"]);
+  for (const first of [jobs([...pausedList(), { name: "Workflow and shader lints", conclusion: "failure", steps: [] }]), { error: "HTTP 502" }]) {
+    const r = row(first);
+    assert.deepEqual([r.ci, r.fullTier, r.suggest], ["retried", false, "FIX"]);
+  }
 });
 
 test("measure: failing jobs come from the failed run; --pr reads one PR", () => {

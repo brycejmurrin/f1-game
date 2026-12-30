@@ -179,6 +179,65 @@ export function redLabel(job, table) {
   return min ? `cancelled at its ${min}-min timeout` : String(job?.conclusion || "");
 }
 
+/**
+ * #15689: a run that starts while ci-freeze pauses CI (`dispatch:ci-pause`, or a draft under a red tip) skips every
+ * heavy job, and its aggregator fails at `refusalStep` so the skips never read green; ci-resume.yml re-runs it when the
+ * brake lifts. That attempt tested nothing, so it is no retry (rule 9 is about a test that failed). The names are
+ * ci-freeze.mjs FREEZE_JOB / PAUSED_STEP and ci.yml's ci-verdict step, copied (an import would put ci-freeze.mjs in
+ * the gate's protected closure); tests/unit/merge-gate.test.mjs pins all three.
+ */
+export const CI_PAUSE = Object.freeze({ freezeJob: "ci-freeze", pausedStep: "Paused: CI held (resumes automatically)", refusalStep: "Not paused by ci-freeze" });
+/** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
+export const OK_JOB = new Set(["success", "skipped", "neutral"]);
+const jobName = (j) => String(j?.name || "").replace(/^ci \/ /, "");
+const stepsOf = (j) => (Array.isArray(j?.steps) ? j.steps : []);
+/** The names of a job's failed steps. */
+export const failedSteps = (j) => stepsOf(j).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
+
+/** THE PAUSE PREDICATE (#15689, #15704), the one every reader of a re-run shares: did ci-freeze only pause this
+ *  attempt? `jobs` = all the attempt's jobs API rows. True only when ALL of: the ci-verdict aggregator (`CI` or
+ *  DRAFT_CHECK) concluded `failure`, reports failed steps and each is CI_PAUSE.refusalStep; the `ci-freeze` job
+ *  succeeded with CI_PAUSE.pausedStep a success; every other job is success, skipped or neutral. Anything else (a
+ *  failed, cancelled or unfinished job, a second failed step, no freeze mark, no rows) is not a pause. Pure. */
+export function pausedAttempt(jobs) {
+  const rows = jobs || [];
+  return rows.some((j) => jobName(j) === CI_PAUSE.freezeJob && j?.conclusion === "success"
+    && stepsOf(j).some((s) => s?.name === CI_PAUSE.pausedStep && s?.conclusion === "success"))
+    && rows.some((j) => {
+      const bad = failedSteps(j);
+      return j?.conclusion === "failure" && ["CI", DRAFT_CHECK].includes(jobName(j)) && bad.length > 0
+        && bad.every((s) => s === CI_PAUSE.refusalStep) && rows.every((o) => o === j || OK_JOB.has(o?.conclusion));
+    });
+}
+
+/** Is this run's result a retry (rule 9) for the readers that take a first attempt only? No on attempt 1, or when every
+ *  earlier attempt is a pausedAttempt. Fail closed (#15704): an attempt number that is not a positive integer, or an
+ *  earlier attempt whose jobs cannot be read whole, stays a retry. `run`: { id, run_attempt }.
+ *  → { retried, paused: the paused attempt numbers read, error? }. */
+export function retriedRun(run, request) {
+  const paused = [];
+  if (run?.run_attempt === 1) return { retried: false, paused };
+  if (!id(run?.id) || !id(run.run_attempt)) return { retried: true, paused };
+  for (let n = 1; n < run.run_attempt; n++) {
+    const jobs = list(`actions/runs/${run.id}/attempts/${n}/jobs`, "jobs", request);
+    if (jobs.error) return { retried: true, paused, error: jobs.error };
+    if (!pausedAttempt(jobs.rows)) return { retried: true, paused };
+    paused.push(n);
+  }
+  return { retried: false, paused };
+}
+
+/** Is this red check only the paused aggregator of an attempt of `run`? A check-run carries no steps, so the attempt
+ *  that holds its job is read. Unreadable or not found → false: the red stands. */
+function pausedCheck(run, check, request) {
+  for (let n = run.run_attempt; n >= 1; n--) {
+    const jobs = list(`actions/runs/${run.id}/attempts/${n}/jobs`, "jobs", request);
+    if (jobs.error) return false;
+    if (jobs.rows.some((j) => j?.id === check.id)) return pausedAttempt(jobs.rows);
+  }
+  return false;
+}
+
 /** A run's applicable `CI` checks: `current` from its newest attempt, `earlier` from attempts before it. */
 function runChecks(run, pull, sha, request) {
   const repo = pull.base.repo.full_name;
@@ -202,7 +261,9 @@ function runChecks(run, pull, sha, request) {
  *  a red earlier attempt of the SAME run is returned as that run, and merge-gate's ciRetryVerdict reads the earlier
  *  attempts' jobs and refuses it as a retry. While the newest result is pending, its own earlier red attempt (the
  *  newest completed one) stands in, so a pending re-run or newer run never hides a current red from D-045 credit.
- *  A red is isRedJob: a cancel counts only when it reached its timeout. */
+ *  A red is isRedJob: a cancel counts only when it reached its timeout. A red that is only a ci-freeze pause
+ *  (pausedCheck, #15704) tested nothing: it neither stands in for a pending re-run nor counts as an older run's red.
+ *  A newest run that is itself still paused keeps its red `CI`: nothing on the head is green. */
 export function landCiEvidence(pull, sha, request) {
   const repo = pull?.base?.repo?.full_name;
   if (!id(pull?.number) || !fullSha(sha) || !id(pull.head?.repo?.id) || !id(pull.base?.repo?.id) ||
@@ -224,12 +285,12 @@ export function landCiEvidence(pull, sha, request) {
       newest = { run, check };
       // Pending: the newest completed earlier attempt stands in when it is red. Completed: its earlier attempts are
       // ciRetryVerdict's (a red one refuses the green as a retry).
-      const prior = done(check) ? null : earlier.find(done);
+      const prior = done(check) ? null : earlier.filter(done).find((c) => !isRedJob(c) || !pausedCheck(run, c, request));
       if (prior && isRedJob(prior)) return { run, check: prior };
       continue;
     }
     // An older run: any red applicable result in it wins over the newest result, green or pending.
-    const red = [check, ...earlier].find((c) => done(c) && isRedJob(c));
+    const red = [check, ...earlier].find((c) => done(c) && isRedJob(c) && !pausedCheck(run, c, request));
     if (red) return { run, check: red };
   }
   return newest || {};

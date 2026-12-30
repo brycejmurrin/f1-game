@@ -2,8 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { carVerdict, carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, ownTestsFor, OWN_TESTS_MAX, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
+import { carVerdict, carRowsOnly, carRefusalsOf, trainDisposition, trainRow, carCiRefusal, outdatedGate, CAR_CI, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, ownTestsFor, OWN_TESTS_MAX, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
+import { evaluate, rowLines } from "../../tools/ci/merge-gate.mjs";
 
 const sha = (c) => c.repeat(40);
 const noWrite = () => {}; // foldGuards writes the fold diff beside the worktree; these fakes have none
@@ -11,13 +12,13 @@ const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, base: { ref: DEP
 const okRows = () => Object.fromEntries(["open", "hold", "plan", "ci", "config", "raise", "memory"].map((k) => [k, { ok: true, evidence: "" }]));
 
 test("row 6: carRowsOnly reads a refusal of the car rows alone", () => {
-  assert.deepEqual([...CAR_GATE_ROWS], ["config", "raise"]);
+  assert.deepEqual([...CAR_GATE_ROWS], ["config", "raise", "memory"]);
   const line = (rows) => `= merge-gate refused — ${rows} pr=#9 sha=${sha("a")} tip=${sha("b")}`;
-  assert.equal(carRowsOnly(line("open=ok hold=ok plan=ok ci=ok base=ok config=FAIL raise=FAIL gen=ok ratchets=ok retest=ok")), true);
+  assert.equal(carRowsOnly(line("open=ok hold=ok plan=ok ci=ok base=ok config=FAIL raise=FAIL memory=FAIL gen=ok ratchets=ok retest=ok")), true);
   assert.equal(carRowsOnly(line("open=ok config=FAIL raise=ok gen=ok")), true);
-  assert.equal(carRowsOnly(line("config=FAIL raise=FAIL ratchets=FAIL")), false, "a fold red is the train's");
+  assert.equal(carRowsOnly(line("config=FAIL raise=FAIL memory=FAIL ratchets=FAIL")), false, "a fold red is the train's");
   assert.equal(carRowsOnly(line("config=FAIL retest=WAIT")), false);
-  assert.equal(carRowsOnly(line("config=ok raise=FAIL")), false, "raise alone is not the car read");
+  assert.equal(carRowsOnly(line("config=ok raise=FAIL memory=FAIL")), false, "raise alone is not the car read");
   assert.equal(carRowsOnly("= merge-gate waiting — config=FAIL"), false);
   assert.equal(carRowsOnly(""), false);
 });
@@ -25,14 +26,14 @@ test("row 6: carRowsOnly reads a refusal of the car rows alone", () => {
 test("row 6: one car's own refusal closes the train stale (no bisect); no named car keeps it red", () => {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 7, head: sha("c") }] };
   const cars = new Map([[5, pull(sha("b"))], [7, pull(sha("c"))]]);
-  const why = "= merge-gate refused — open=ok config=FAIL raise=FAIL gen=ok ratchets=ok retest=ok pr=#90";
+  const why = "= merge-gate refused — open=ok config=FAIL raise=FAIL memory=FAIL gen=ok ratchets=ok retest=ok pr=#90";
   const d = trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure", gateWhy: why, carRefusals: [{ pr: 7, why: "plan: open item" }] });
   assert.equal(d.close, true);
   assert.equal(d.outcome, "stale");
   assert.deepEqual(d.carRefused, [{ pr: 7, why: "plan: open item" }]);
   assert.equal(d.why, "only the car rows refused: #7 (plan: open item); no bisect, the rest ride the next fold onto the tip and that car waits until its own rows pass");
   assert.equal(trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure", gateWhy: why, carRefusals: [] }).outcome, "red", "a purity refusal no car repeats stays red");
-  const fold = "= merge-gate refused — config=FAIL raise=FAIL ratchets=FAIL";
+  const fold = "= merge-gate refused — config=FAIL raise=FAIL memory=FAIL ratchets=FAIL";
   assert.equal(trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure", gateWhy: fold, carRefusals: [{ pr: 7, why: "x" }] }).outcome, "red", "a fold row also refused: the train's red");
 });
 
@@ -49,6 +50,78 @@ test("row 6: carRefusalsOf names only cars whose own rows refuse at the train's 
   };
   assert.deepEqual(carRefusalsOf({ manifest: m, cars, gateOf }), [{ pr: 7, why: "plan: open item: watch train #8313" }]);
   assert.deepEqual(asked, [5, 7, 9], "a moved car (#8) is not read; an unreadable verdict (#9) names no car");
+});
+
+// #15090 (train #15087, 2026-12-25): the gate line one car's unfinished CI read printed on a clean 8-car train.
+const NO_RUN = "no CI check-run from ci.yml on the head yet";
+const GATE_LINE = `gate config: FAIL car rows: #14950 ci: ${NO_RUN}`;
+const CARS = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 14950, head: sha("c") }] };
+const carPulls = () => new Map([[5, pull(sha("b"))], [14950, pull(sha("c"))]]);
+/** trainRow over CARS, each car's own rows changed by `edit(rows, pr)`. */
+const carsRow = (edit = () => {}, o = {}) => trainRow({ manifest: CARS, head: sha("f"), headRef: "train/x", tip: sha("a"), verify: () => ({ ok: true, why: "pure" }),
+  carPull: (n) => ({ json: carPulls().get(n) }), carGate: (n, h) => { const rows = okRows(); edit(rows, n); return { head: h, rows }; }, ...o });
+/** The train's gate (trusted rows) with those car rows: the verdict and its posted, 140-character summary line. */
+const trainVerdict = (t, ci = "completed") => {
+  const run = { id: 9, name: "CI", app: { slug: "github-actions" }, status: ci, conclusion: ci === "completed" ? "success" : null, html_url: "" };
+  const v = evaluate({ pr: 90, trusted: true, trainCheck: () => t, credit: () => ({ none: "x" }), tipCheck: () => ({ ok: true, evidence: "" }), request: (p) => {
+    if (p === "pulls/90") return { json: { ...pull(sha("f")), draft: false, head: { sha: sha("f"), ref: "train/x", repo: { full_name: REPO } }, body: "## Plan\n\n- [x] a\n", user: { login: "x" } } };
+    if (p.includes("/check-runs")) return { json: { total_count: 1, check_runs: [run] } };
+    if (p.includes("/runs")) return { json: { workflow_runs: [] } };
+    return p.startsWith("branches/") ? { json: { commit: { sha: sha("a") } } } : { json: [] };
+  } });
+  assert.equal(v.error, undefined, v.error);
+  return { v, line: rowLines(v).at(-1).slice(0, 140), rows: rowLines(v) };
+};
+const CAR_KEYS = ["config", "raise", "memory"];
+
+test("#15090: a car whose only failing row is a pending CI read makes the train's car rows WAIT, never pass or FAIL", () => {
+  const t = carsRow((rows, n) => { if (n === 14950) rows.ci = { ok: false, pending: true, evidence: NO_RUN }; });
+  assert.equal(t.ok, false, "waiting is not passing");
+  const { v, rows } = trainVerdict(t);
+  assert.deepEqual(CAR_KEYS.map((k) => [v.rows[k].ok, v.rows[k].pending]), CAR_KEYS.map(() => [false, true]));
+  assert.equal(rows.find((l) => l.startsWith("= gate config: ")), `= ${GATE_LINE.replace("FAIL", "WAIT")}`);
+  assert.equal(v.ok, false);
+  // Any other refusal beside the pending read keeps the FAIL: on that car, on another car, or a moved car.
+  const pend = { ok: false, pending: true, evidence: NO_RUN };
+  for (const edit of [
+    (rows, n) => { if (n === 14950) { rows.ci = pend; rows.plan = { ok: false, evidence: "open item" }; } },
+    (rows, n) => { if (n === 14950) rows.ci = pend; else rows.hold = { ok: false, evidence: "hold" }; },
+    (rows, n) => { if (n === 14950) rows.plan = { ok: false, pending: true, evidence: "unread" }; },
+  ]) assert.deepEqual([carsRow(edit).pending, carsRow(edit).carCi], [undefined, undefined]);
+  assert.equal(carsRow((rows) => { rows.ci = pend; }, { carPull: (n) => ({ json: n === 5 ? pull(sha("9")) : carPulls().get(n) }) }).pending, undefined);
+});
+
+test("#15090: a posted refusal of a car's ci row alone, passing now, is re-gated or closed stale, never red", () => {
+  const red = { ok: false, evidence: "CI failed on the head" };
+  const t = carsRow((rows, n) => { if (n === 14950) rows.ci = red; });
+  const { v, line } = trainVerdict(t);
+  assert.deepEqual(CAR_KEYS.map((k) => [v.rows[k].ok, v.rows[k].pending]), CAR_KEYS.map(() => [false, undefined]), "a finished red car CI still FAILs the train");
+  const posted = `= merge-gate refused — open=ok hold=ok plan=ok ci=ok base=WAIT config=FAIL raise=FAIL memory=FAIL gen=ok ratchets=ok retest=WAIT ${CAR_CI}`;
+  assert.ok(posted.length <= 140, "the word survives land.yml's 140-character status description");
+  assert.equal(carCiRefusal(line), true, line);
+  const at = (o) => trainDisposition({ manifest: CARS, cars: carPulls(), ciConclusion: "success", gate: "failure", gateWhy: line, carRefusals: [], ...o });
+  const closed = at({});
+  assert.deepEqual([closed.close, closed.outcome], [true, "stale"], "posted after the train's CI: the sweep reads it as current");
+  assert.equal(at({ ciConclusion: "" }).close, false, "the train's CI still runs: its end re-gates the head");
+  assert.equal(at({ ciConclusion: "failure" }).outcome, "red", "the train's own red CI stays red");
+  assert.equal(at({ carRefusals: [{ pr: 14950, why: "ci: red" }] }).outcome, "stale", "a car that still refuses is named, as before");
+  // Posted before the train's CI finished: outdated, so the sweep's re-gate comes first.
+  assert.equal(outdatedGate({ why: line, gateAt: 1, ciAt: 2 }), true);
+  assert.equal(outdatedGate({ why: line, gateAt: 2, ciAt: 1 }), false);
+  assert.equal(at({ pending: { armed: false, gate: "failure", gateAt: 1, now: 2 } }).close, false);
+  // A fold row that refused as well is the train's own red.
+  assert.equal(at({ gateWhy: posted.replace("gen=ok", "gen=FAIL") }).outcome, "red");
+});
+
+test("#15090: a purity refusal carries no car-ci word and still closes red", () => {
+  const t = carsRow((rows, n) => { if (n === 14950) rows.ci = { ok: false, pending: true, evidence: NO_RUN }; }, { verify: () => ({ ok: false, why: "extra file" }) });
+  assert.deepEqual(t, { ok: false, evidence: "train is not a pure merge of its cars: extra file" });
+  const { line } = trainVerdict(t);
+  assert.deepEqual(line.split(" ").filter((w) => w.endsWith("=FAIL") || w === CAR_CI), CAR_KEYS.map((k) => `${k}=FAIL`));
+  const d = (o) => trainDisposition({ manifest: CARS, cars: carPulls(), ciConclusion: "success", gate: "failure", gateWhy: line, carRefusals: [], ...o });
+  assert.equal(d().outcome, "red");
+  assert.equal(d({ ciConclusion: "" }).outcome, "red");
+  assert.equal(outdatedGate({ why: line, gateAt: 1, ciAt: 2 }), false);
 });
 
 test("row 5: the fold guards are scoped by the paths a car adds; unknown paths run them all", () => {
