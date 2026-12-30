@@ -11,7 +11,7 @@ import {
   baseRunVerdict, baseRunRequest, baseRunTitle, baseRedBulletin, baseRunInputs, BASE_RUN_MAX_MIN, BASE_RUN_WORKFLOW, BOARD_ISSUE,
   main, renderManifest, trainResult, trainHistory, pastTrains, redOnRedTip,
   PROBE_MAX, PROBE_NEXT, BISECT_NEXT, TRAIN_LABEL, probeTitle, cleanProbeCars, probeCarsOf, probeVerdict, probeOutcome, readProbes, failedTestsOf, cleanFailedTests,
-  baseRunStep, bisectMode, bisectAccept, PARALLEL, closeProbe, probedReds, redCloseNext, applyTipWide,
+  baseRedSpecs, testsOf, junitTestsOfRun, baseRunStep, bisectMode, bisectAccept, PARALLEL, closeProbe, probedReds, redCloseNext, applyTipWide,
 } from "../../tools/ci/merge-train.mjs";
 import { BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -77,7 +77,7 @@ test("the base-red bulletin is a tip-red: line tip-alarm reads", () => {
 
 /** One --build against a red train #8484 (one car, #5), its CI run 77 red on MENU. `comments` the train PR's comments,
  *  `baseRuns` the listed workflow_dispatch ci.yml runs, `baseFailed` the base run's junit. → { writes, logs }. */
-async function build({ comments = [], baseRuns = [], baseFailed = [MENU], at = min(0), dispatchError = null }) {
+async function build({ comments = [], baseRuns = [], baseFailed = [MENU], trainTests = [], baseTests = null, at = min(0), dispatchError = null }) {
   const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
   const train = { number: 8484, head: { sha: sha("e"), ref: "train/x-5" }, body: renderManifest(m), labels: [{ name: "train" }, { name: "land" }], created_at: new Date(min(-60)).toISOString() };
   const writes = [], logs = [];
@@ -98,7 +98,7 @@ async function build({ comments = [], baseRuns = [], baseFailed = [MENU], at = m
   };
   const log = "2026-12-03T21:40:00Z   1) [chromium] › menu-survey.spec.js:212:3 › #30 … TimeoutError: page.waitForFunction: Timeout 5000ms exceeded.";
   await main(["--build"], { request, log: (l) => logs.push(l), now: at, tipCheck: () => ({ state: "green", jobs: [] }),
-    runFailed: (id) => (id === 77 ? [MENU] : baseFailed), jobLog: () => log, readQuarantineOf: () => new Set() });
+    runFailed: (id) => (id === 77 ? [MENU] : baseFailed), runFailedTests: () => trainTests, runTests: () => baseTests, jobLog: () => log, readQuarantineOf: () => new Set() });
   return { writes, logs };
 }
 const markOf = (writes) => writes.find((w) => w.p === "issues/8484/comments" && /merge-train-base-run/.test(w.body.body))?.body.body;
@@ -121,6 +121,16 @@ test("main --build round 2: the spec is red on the base too → stale (cause bas
   assert.equal(bulletin?.body.body, baseRedBulletin({ cause: { cause: "base", sig: [MENU], run: 900 }, base: sha("a"), train: 8484 }));
   assert.equal(writes.filter((w) => w.p === "issues/5/comments").length, 0);
   assert.equal(writes.find((w) => w.p.endsWith("/dispatches")), undefined, "no second dispatch");
+});
+
+test("main --build round 2: the base fails the same file on another test and passes the train's (#15838) → the car is blamed", async () => {
+  const run = { ...done("failure"), display_title: baseRunTitle(sha("a"), 8484), created_at: new Date(min(1)).toISOString() };
+  const { writes } = await build({ comments: [markOf((await build({})).writes)], baseRuns: [run], at: min(25),
+    trainTests: [`${MENU} › pause doors`], baseTests: { failed: [`${MENU} › picker fits`], passed: [`${MENU} › pause doors`] } });
+  const r = trainResult(writes.find((w) => w.p === "pulls/8484")?.body.body);
+  assert.deepEqual([r.outcome, r.cause, r.failed], ["red", undefined, [MENU]]);
+  assert.equal(writes.filter((w) => w.p === "issues/5/comments").length, 1, "the culprit comment goes out");
+  assert.equal(writes.find((w) => w.p === `issues/${BOARD_ISSUE}/comments`), undefined, "no tip-red bulletin");
 });
 
 test("main --build round 2: the spec passes on the base → the red stands and the bisect blames as today", async () => {
@@ -489,4 +499,45 @@ test("train #13949 replay: readProbes reads the base run and names only #13934",
   const green = runs.map((r) => (r.id === 50495677399 ? { ...r, conclusion: "success" } : r));
   const before = readProbes({ red: { number: 13949, probe: { base: T13949.base, specs, at: T13949.at, cars } }, request: () => ({ json: { workflow_runs: green } }), runFailed, now: T13949.now });
   assert.equal(before.culprits.length, cars.length);
+});
+
+// #15838: train #15787 failed three time-trial.spec.js tests its base run 52805850894 passed; the base failed a fourth.
+const TT = `${PFX}time-trial.spec.js`, DOORS = `${TT} › coach, drills and pit strategy work through their pause doors`, PICKER = `${TT} › the Practice picker fits the phone`;
+const TT_AT = "2026-12-30T17:00:00Z", TT_NOW = Date.parse("2026-12-30T17:40:00Z");
+
+test("baseRedSpecs: a file is the base's red unless the base passed a test the train failed", () => {
+  const of = (tests, onBase, failedOnBase = [TT]) => baseRedSpecs({ specs: [TT], failedOnBase, tests, onBase });
+  assert.deepEqual(of([DOORS], { failed: [PICKER], passed: [DOORS] }), [], "another test of the file: not the base's red");
+  assert.deepEqual(of([DOORS, PICKER], { failed: [PICKER], passed: [DOORS] }), [], "one of the train's two is its own");
+  assert.deepEqual(of([DOORS], { failed: [DOORS], passed: [] }), [TT], "the same test");
+  assert.deepEqual(of([DOORS], { failed: [DOORS], passed: [DOORS] }), [TT], "passed at one window size, failed at another: no pass");
+  assert.deepEqual(of([DOORS], { failed: [PICKER], passed: [] }), [TT], "skipped or never run on the base: no pass");
+  assert.deepEqual([of([], { failed: [PICKER], passed: [DOORS] }), of([DOORS], null), of(null, null)], [[TT], [TT], [TT]], "no readable ids: the file-level rule");
+  assert.deepEqual(of([DOORS], { failed: [], passed: [DOORS] }, []), [], "green on the base");
+});
+
+test("testsOf splits passed, failed and skipped; junitTestsOfRun is null when unread", () => {
+  const xml = `<testsuites><testcase name="a" classname="specs/time-trial.spec.js"/><testcase name="b" classname="specs/time-trial.spec.js"><failure>x</failure></testcase><testcase name="c" classname="specs/time-trial.spec.js"><skipped></skipped></testcase></testsuites>`;
+  assert.deepEqual(testsOf(xml), { failed: [`${TT} › b`], passed: [`${TT} › a`] });
+  assert.equal(junitTestsOfRun("123", { spawn: () => ({ status: 1 }) }), null);
+});
+
+test("#15787 replay: the base red on another test of the file keeps the train red and names the one car", () => {
+  const base = "d".repeat(40), cars = [15674, 15703, 15706].map((pr, i) => ({ pr, head: String(i + 1).repeat(40) }));
+  const mark = `<!-- merge-train-base-run ${JSON.stringify({ base, specs: [TT], at: TT_AT, probes: cars })} -->`;
+  const listed = (id, title) => ({ id, status: "completed", conclusion: "failure", created_at: "2026-12-30T17:00:30Z", display_title: title });
+  const runs = [listed(52805850894, baseRunTitle(base, 15787)), ...cars.map((c, i) => listed(100 + i, probeTitle(base, 15787, c.pr)))];
+  const runTests = (id) => (id === 52805850894 ? { failed: [PICKER], passed: [DOORS] } : null);
+  const { request } = gh({ comments: [mark], runs });
+  const v = baseRunStep({ request, train: 15787, base, specs: [TT], now: TT_NOW, runFailed: () => [TT], log: () => {}, cars, baseTests: runTests, trainTests: () => [DOORS] });
+  assert.deepEqual([v.act, v.cause, v.probe?.cars], ["decide", null, cars], v.why);
+  // the innocents' probes meet the base's own red; only #15703 fails the train's test
+  const out = readProbes({ red: { number: 15787, probe: { ...v.probe, tests: [DOORS] } }, request, runFailed: () => [TT], runFailedTests: (id) => (id === 101 ? [DOORS, PICKER] : [PICKER]), runTests, now: TT_NOW });
+  assert.deepEqual([out.state, out.culprits.map((c) => c.pr)], ["culprit", [15703]]);
+  for (const pr of [15674, 15706]) assert.equal(out.verdicts.get(pr).state, "unknown", `#${pr}`);
+  // a probe whose test ids cannot be read is red on a file the base fails too: it blames nobody
+  for (const ids of [() => [], () => null, () => { throw new Error("unread"); }]) {
+    const u = readProbes({ red: { number: 15787, probe: { ...v.probe, tests: [DOORS] } }, request, runFailed: () => [TT], runFailedTests: ids, runTests, now: TT_NOW });
+    assert.deepEqual([u.state, [...u.verdicts.values()].map((x) => x.state)], ["fallback", ["unknown", "unknown", "unknown"]]);
+  }
 });
