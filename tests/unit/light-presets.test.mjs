@@ -182,8 +182,8 @@ test("shared *|dawn|dry stamp supplies the fleet dawn fill", () => {
   for (const [id, want] of Object.entries(DAWN_DRY_HOIST)) {
     assert.equal(shared[id], want, `*|dawn|dry.${id}`);
   }
-  // sunAzim: 51 of 52 tracks pinned 128.5 per row; it is the stamp's now and
-  // Paul Ricard and Suzuka have local sun angles (checked below).
+  // sunAzim: most tracks pinned 128.5 per row; it is the stamp's now and
+  // Paul Ricard, Suzuka and Shanghai have local sun angles (checked below).
   assert.equal(shared.sunAzim, 128.5, "*|dawn|dry.sunAzim is the fleet 128.5");
   const redundant = [];
   for (const key of Object.keys(P)) {
@@ -249,10 +249,10 @@ test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
     "every track must resolve the hoisted dawn|dry knobs to the shared stamp");
 });
 
-test("dawn sun azimuth stays fixed across weather, including the Suzuka T5 glare correction", () => {
+test("dawn sun azimuth stays fixed across weather, including the Suzuka and Shanghai glare corrections", () => {
   const wrong = [];
   for (const track of circuits) for (const wx of WX) {
-    const want = track === "paul_ricard" ? 144.5 : track === "suzuka" ? 68.5 : 128.5;
+    const want = { paul_ricard: 144.5, suzuka: 68.5, shanghai: 158.5 }[track] ?? 128.5;
     const { LT } = resolveLive(track, "dawn", wx);
     if (LT.sunAzim !== want) wrong.push(`${track}|dawn|${wx} sunAzim=${LT.sunAzim} want ${want}`);
   }
