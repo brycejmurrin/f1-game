@@ -92,9 +92,11 @@ top-down and stops at the first row the counts refuse; the status page prints th
    history showing there is no live claim. `admit` (`admitOf` in `status-board.mjs`, which prints it) is
    `clamp(round(2 h × R) − landing − active
    drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
-   pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
-   --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
-   pace", wins; quote the admit line back once).
+   pipe admits at least 1. At `admit 0` launch only red-fix (`redFix: true`) or finisher `CONTINUE PR`s and read-only
+   TASKs. A finisher (`finisher: true` with `finishLine`, one line naming what is left to do) only finishes an open PR
+   whose owner is gone, so it frees a slot. `brief.mjs render --admit <n>` refuses the rest unless the
+   spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current pace", wins; quote the admit line back
+   once).
 4. **Hunters**: on request only (D-#13312): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
    The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`
