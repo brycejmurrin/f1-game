@@ -30,10 +30,7 @@
 //
 // The lane is only ARMED when tyre wear is on (`PitLane.enabled()` reads
 // `G.tyres.on()`), so the set turns it on before reading anything: with it off
-// `pit()` reports a window nobody paints and the painted-lane circuits shoot
-// bare tarmac. `lane: null` in the manifest is NOT that failure — it means the
-// circuit has a built ribbon (`track.pitLane`), which suppresses the painted
-// fallback by design.
+// `pit()` reports a window no lane is armed for.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -203,7 +200,7 @@ async function pitGeometry(page, tod, showHud, full) {
       L: +L.toFixed(1), sIn: +sIn.toFixed(1), lenM: p.lenM, side: p.side,
       laneX: p.laneX, driveX: p.driveX != null ? p.driveX : p.laneX,
       limitKph: p.limitKph, enabled: p.enabled,
-      lane: p.lane, ribbon: p.lane === null, rows,
+      rows,
     };
   }, { tod, showHud, full });
 }
@@ -275,7 +272,7 @@ try {
       if (g.err) throw new Error(g.err);
       console.log(`[${trackId}] boot ${((Date.now() - t0) / 1000).toFixed(1)}s  models=${models}  ` +
         `window ${g.lenM} m  side ${g.side > 0 ? "right" : "left"}  limit ${g.limitKph} km/h  ` +
-        `lane ${g.ribbon ? "ribbon (built tarmac)" : "painted"}  boxes ${g.rows.length}`);
+        `boxes ${g.rows.length}`);
 
       const shots = [];
       for (const spec of framings(g)) {
