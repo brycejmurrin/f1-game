@@ -22,9 +22,9 @@ Near-flat but not billiard-table: two long, gentle swells (~3.5 m and ~5.5 m, bo
 ## 4. Landmarks & surroundings by lap position
 | s (0–1) | Side | Dist | Box-model description |
 |--------|------|------|------------------------|
-| 0.00 | L | close | **Pit building**: Guinness 402 m white slab, 50 garage doors, race-control tower at pit-entry end, Paddock Club roof terrace + suite pods |
-| 0.955–0.03 | L | mid | **Team hospitality villas**: sixteen white villas in four groups of four behind the pit slab, curved fronts + first-floor LED brand panels (`qatar-hospitality-villas-*`; Tilke 2023) |
-| 0.00 | R | close | **Main Grandstand**: long covered raked stand (~40k), white roof (crescent plan is a survey ask — not independently sourced; keep long stand) |
+| 0.00 | R | close | **Pit building**: Guinness 402 m white slab, 50 garage doors, race-control tower at pit-entry end, Paddock Club roof terrace + suite pods |
+| 0.955–0.03 | R | mid | **Team hospitality villas**: sixteen white villas in four groups of four behind the pit slab, curved fronts + first-floor LED brand panels (`qatar-hospitality-villas-*`; Tilke 2023) |
+| 0.00 | L | close | **Main Grandstand**: long covered raked stand (~40k), white roof (crescent plan is a survey ask — not independently sourced; keep long stand) |
 | 0.00 | both | mid | Floodlight ring: tall cool-white dual-arm Musco masts (~46–50 m), densified on S/F; ground washes via `groundPatch` (not engine `pool`) |
 | — | both | near | **Green→sand sandwich**: continuous artificial-grass verge, then warm sand runoff bays on the major mid-lap / T2–T3 / late-complex windows |
 | 0.05 | L | mid | **T1 VVIP**: white villa + branch/sail canopy (~60 m span) |
