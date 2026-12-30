@@ -30,7 +30,7 @@ export async function startServer(opts) {
 }
 async function main() {
   const opts = options(process.argv.slice(2));
-  if (opts.help || !opts["run-dir"] || !opts.plan) { process.stdout.write(`Usage: node tools/mcp/workflow-harness.mjs --run-dir DIR --plan FILE [--repo DIR] [--sha REV] [--request-timeout-ms N] [--client-timeout-ms N]\nLocal and production LSP schemas: ${JSON.stringify(ALL_TOOL_SCHEMAS)}\n${PROBE_HELP}\n`); return opts.help ? 0 : 2; }
+  if (opts.help || !opts["run-dir"] || !opts.plan) { process.stdout.write(`Usage: node tools/mcp/workflow-harness.mjs --run-dir DIR --plan FILE [--repo DIR] [--sha REV] [--request-timeout-ms N] [--probe-timeout-ms N] [--http-timeout-ms N] [--client-timeout-ms N] [--lsp-command CMD]\nLocal and production LSP schemas: ${JSON.stringify(ALL_TOOL_SCHEMAS)}\n${PROBE_HELP}\n`); return opts.help ? 0 : 2; }
   const running = await startServer({ ...opts, runDir: opts["run-dir"], requestTimeoutMs: opts["request-timeout-ms"], probeTimeoutMs: opts["probe-timeout-ms"], httpTimeoutMs: opts["http-timeout-ms"], clientTimeoutMs: opts["client-timeout-ms"], lspCommand: opts["lsp-command"] });
   const shutdown = () => running.stop().then(() => process.exit(0)); process.once("SIGINT", shutdown); process.once("SIGTERM", shutdown);
 }

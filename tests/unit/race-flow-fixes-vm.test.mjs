@@ -1449,8 +1449,10 @@ test("restarted MIXED weather progresses from the fresh race clock", async () =>
     G.raceChangeable = true; G.wxArcPlan = { to: "rain", dur: 280 };
     await G.startRace(); a.go(); G.raceT = 180;
     await G.startRace(); a.go(); G.raceT = 90; a.step(0);
-    assert.equal(G.weatherArc.t0, 0);
-    assert.equal(G.weatherArc.t, 90);
+    const { start, t0, t } = G.weatherArc;
+    assert.equal(start, 70, "10 laps: the change starts late (#15545), hashed from this plan, laps and track, no seed");
+    assert.equal(t0, start);
+    assert.equal(t, 90 - start);
   } finally { g.close(); }
 });
 

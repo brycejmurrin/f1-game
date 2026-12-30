@@ -1217,12 +1217,24 @@ test("#10711 P1: an AI whose team-mate holds the box queues short of the bay, th
     c = at(far, 12);
     mate.s = (c.s + (near - far) + L) % L;
     try {
-      const v = G.pits.approachV(c);
+      // boxHeld runs per step for each AI on approach: an indexed walk, never Array#some with its closures (#15550).
+      let somes = 0;
+      const field = G.cars;
+      field.some = function (...a) { somes++; return Array.prototype.some.apply(this, a); };
+      let v;
+      try { v = G.pits.approachV(c); } finally { delete field.some; }
+      assert.equal(somes, 0, "the held check walks the field without a callback");
       assert.ok(Number.isFinite(v) && v < freeFar, `a team-mate ahead for the same box: the follower queues (${v.toFixed(2)} < ${freeFar.toFixed(2)})`);
       // Stopped unserved past the centre (a parked human): not coming in, so it holds nobody.
       const v0 = mate.speed;
       mate.s = (c.s + (tol * 1.5 - far) + L) % L; mate.speed = 0;
       assert.equal(G.pits.approachV(c), freeFar, "a mate parked past the bay does not hold the follower");
+      // Past the centre but still rolling: it is coming in, so it holds the bay (#15550 keeps the three answers).
+      mate.speed = 2.5;
+      assert.equal(G.pits.approachV(c), v, "a mate still rolling past the centre holds the follower as one ahead does");
+      mate.retired = true;
+      assert.equal(G.pits.approachV(c), freeFar, "a retired mate holds no one");
+      mate.retired = false;
       mate.speed = v0;
     } finally { mate.s = s0; }
   } finally { mate.pitState = m0.st; mate.retired = m0.ret; }

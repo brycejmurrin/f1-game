@@ -1691,7 +1691,17 @@ curvature or line read added to the cell model would make it a table row.
 dry pins stay unchanged. The groove centre is a smooth hash of the lap fraction alone (traffic-worn rubber, a surface
 property): no curvature, no `kCur`, no racing-line or AI-line read, so nothing the arc could tell the driver. `gripMult`
 passes `c.x` and `frame.wetness` reads the view's own `(s, x)`, so grip, shaders and the HUD agree. Tread advice stays on
-the lap mean.
+the lap mean. The line exists only where the road is drying or steady (#15545): `grooveOf` scales it by the share of the
+last 5 s (`DRYLINE_FADE_S`) in which that road was NOT getting wetter (`RainCells.wettingS`, exact on the race clock), so
+arriving rain takes it away and grip never steps. The actual rate decides, not the target: a road held steady under a
+wetter target (LEARN's Wet Weather Lines) keeps its line. Under a local shower each segment has its own value for grip;
+the drawn road has one strength for the lap, the view car's (`frame.wetnessGroove`).
+
+**A MIXED race's clock** (#15545): the change takes 2 to 7 minutes at any distance, and above 5 laps it starts late.
+`WeatherArc.startFor` hashes the start weather, the plan `{to, dur}`, the laps and the track length, which both peers of
+a friend race hold, so nothing new is sent; a change that starts late ends by 90 % of a race driven at 70 m/s. The arc's `t` is
+negative until the start. The drying lag is the arc's own `tauD`: 36 s × `sqrt(laps / 5)`, held between ×1 and ×3. That
+scale is game balance, not a measurement.
 
 **The incident handback heading reset** (`js/physics/incident-sim.js`, the
 settled-backwards branch of the Rapier takeover's handback, fbaf18822) is a
