@@ -77,7 +77,9 @@ function panelReach(Tracks, track, contact, panel) {
   let worst = -Infinity, at = 0;
   for (let i = 0; i < n; i++) {
     const cx = panel.c[0] - px[i], cz = panel.c[2] - pz[i];
-    if (cx * cx + cz * cz > far * far || Math.abs(panel.c[1] - py[i]) > 4) continue;   // 4 m: a road over or under it
+    if (cx * cx + cz * cz > far * far) continue;
+    const apart = Math.abs(i - panel.k), own = Math.min(apart, n - apart) * ds < 60;
+    if (!own && Math.abs(panel.c[1] - py[i]) > 4) continue;   // another road, over or under it (its own may stand on a bank)
     for (let j = -3; j <= 3; j++) {
       const f = j / 3 * panel.half, dx = cx + panel.t[0] * f, dz = cz + panel.t[2] * f;
       const along = dx * tx[i] + dz * tz[i];
