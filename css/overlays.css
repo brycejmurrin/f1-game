@@ -46,6 +46,23 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 #learn-harvest-guide strong, #learn-harvest-guide span, #learn-dive-guide strong, #learn-dive-guide span, #learn-tyre-heat-guide strong, #learn-tyre-heat-guide span { display: block; }
 #learn-harvest-guide strong, #learn-dive-guide strong, #learn-tyre-heat-guide strong { font-size: var(--fs-3); }
 #learn-harvest-guide span, #learn-dive-guide span, #learn-tyre-heat-guide span { font-size: var(--fs-2); color: var(--dim); }
+/* LEARN / steward drill cards: centred in the drivable band, not through the right dock (#15665). fitHud publishes
+   --dock-r-w on :root; shift the fixed centre left by half the stand-off and cap width so copy never paints on BOOST. */
+body:not(.desktop) :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) :is(#drill-card, #thumb-drill, #thumb-drill-lap) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) #drill-card {
+  max-width: min(26rem, 52vw, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
 /* The Dive Test's prediction chips (js/learn-drills/dive.js): one row of 44 px taps, the Charge chips' shape. */
 #learn-dive-predict:not([hidden]) { display: flex; gap: .35rem; margin-top: .3rem; }
 /* The Charge-Sustaining Lap's plan chips and RETRY (js/learn-drills/charge.js): one row of 44 px taps. */
