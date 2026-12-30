@@ -1,0 +1,1 @@
+Fixed: when a long storm eases while a big pile of debris is still on the track, the safety car now stays out instead of dropping to green for 45 seconds, and it is no longer announced as coming in while the storm is still on (#15501).

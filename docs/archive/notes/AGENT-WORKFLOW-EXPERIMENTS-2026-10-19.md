@@ -42,7 +42,7 @@ Original primary reports and ledger prefixes have immutable SHA256 snapshots.
 | Identical producer repeats | 0 | 0 | 0 |
 | Terminal truncations, original retained | 30 | 26 | 56 |
 
-The [machine-readable summary](../../notes/AGENT-WORKFLOW-EXPERIMENTS-2026-10-19.json)
+The machine-readable summary (deleted in #15571; see [ATTIC.md](../ATTIC.md))
 contains per-lane counts. Intentional invalid-input controls are included in
 errors, not treated as product defects. A tool can return `isError: true` while
 the harness exits zero; aggregation checks tool results rather than just exits.

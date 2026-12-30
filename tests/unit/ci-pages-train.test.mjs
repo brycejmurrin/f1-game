@@ -545,7 +545,10 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
   fs.writeFileSync(path.join(bin, "gh"),
     '#!/usr/bin/env bash\n[ "${FAKE_GH:-}" = fail ] && exit 1\nurl="$2"\n' +
     'case "$url" in */annotations*) id="${url%/annotations*}"; id="${id##*/}"; node -e \'const m=JSON.parse(process.env.FAKE_ANN||"{}");const v=m[process.argv[1]];console.log(JSON.stringify(v===undefined?[{title:"apex-guards",message:"mode=full base=none"}]:v))\' "$id"; exit "${FAKE_ANN_EXIT:-0}";;\n' +
-    '  */attempts/1/jobs*) id="${url%/attempts/1/jobs*}"; id="${id##*/}"; node -e \'const m=JSON.parse(process.env.FAKE_JOBS||"{}");console.log(JSON.stringify({jobs:m[process.argv[1]]||[]}))\' "$id"; exit "${FAKE_JOBS_EXIT:-0}";;\n' +
+    '  */attempts/1/jobs*) id="${url%/attempts/1/jobs*}"; id="${id##*/}"; size="${url##*per_page=}"; size="${size%%&*}"\n' +
+    // GitHub's 10 s limit: a jobs page over FAKE_JOBS_MAX is a 502. `gh --paginate` prints one object per page.
+    '    [ "$size" -le "${FAKE_JOBS_MAX:-100}" ] || exit 1\n' +
+    '    node -e \'const j=JSON.parse(process.env.FAKE_JOBS||"{}")[process.argv[1]]||[],n=Number(process.argv[2]);for(let i=0;i===0||i<j.length;i+=n)process.stdout.write(JSON.stringify({total_count:j.length,jobs:j.slice(i,i+n)}))\' "$id" "$size"; exit "${FAKE_JOBS_EXIT:-0}";;\n' +
     '  */jobs*) exit 64;; esac\n' +
     'sha="${url#*head_sha=}"; sha="${sha%%&*}"\n' +
     'node -e \'const m=JSON.parse(process.env.FAKE_RUNS||"{}");console.log(JSON.stringify({workflow_runs:(m[process.argv[1]]||[]).map((r)=>({head_sha:process.argv[1],...r}))}))\' "$sha"\n');
@@ -589,10 +592,11 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
     24: gateJobs("", {}, null),
   };
   const run = (over) => ({ id: 7, run_attempt: 1, status: "completed", conclusion: "success", path: ".github/workflows/ci.yml", event: "pull_request", head_branch: "feature", html_url: "https://example.test/run/7", ...over });
-  const verdict = (sha, runs, env = {}) => Object.fromEntries(cp.execFileSync("bash", [script, sha], {
-    cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  const spawnVerdict = (sha, runs, env = {}) => cp.spawnSync("bash", [script, sha], {
+    cwd: dir, encoding: "utf8",
     env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy", FAKE_RUNS: JSON.stringify(runs), FAKE_JOBS: JSON.stringify(fullJobs), ...env },
-  }).trim().split("\n").map((l) => l.split(/=(.*)/s).slice(0, 2)));
+  });
+  const verdict = (sha, runs, env = {}) => Object.fromEntries(spawnVerdict(sha, runs, env).stdout.trim().split("\n").map((l) => l.split(/=(.*)/s).slice(0, 2)));
 
   assert.deepEqual(verdict(M2, { [D]: [run()] }), { reuse: "true", source: D, run: "https://example.test/run/7" },
     "merge with a parent's exact tree + that parent's green PR run: reuse");
@@ -669,6 +673,15 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
     assert.equal(verdict(M2, { [D]: [run()] }, { [failure]: "1" }).reuse, "false",
       `${failure}: valid partial stdout followed by an API failure must run the gate`);
   }
+  // SMALL JOB PAGES (#15329): a 100-job page of an 83-job run is a 502, which read as "no reuse" with no message.
+  const filler = Array.from({ length: 36 }, (_, i) => ({ name: `Selected ${i}`, status: "completed", conclusion: "success" }));
+  const big = { FAKE_JOBS: JSON.stringify({ 7: [...gateJobs().slice(0, 4), ...filler, ...gateJobs().slice(4), ...filler] }) };
+  assert.equal(verdict(M2, { [D]: [run()] }, { ...big, FAKE_JOBS_MAX: "30" }).reuse, "true",
+    "an 83-job full gate is read in small pages and reused");
+  const unread = spawnVerdict(M2, { [D]: [run()] }, { FAKE_JOBS_EXIT: "1" });
+  assert.match(unread.stdout, /^reuse=false$/m, "an unread job list is still no reuse");
+  assert.equal(unread.stderr.split("\n").filter((l) => /could not read the jobs of run 7\b/.test(l)).length, 1, "and one line says so");
+  assert.doesNotMatch(spawnVerdict(M2, { [D]: [run({ id: 8 })] }).stderr, /could not read the jobs/, "a job list that was read prints no such line");
   // FULL GUARDS, FIRST ATTEMPT (2026-11-10).
   assert.equal(verdict(M2, { [D]: [run({ run_attempt: 2 })] }).reuse, "false",
     "a run that passed only on a re-run failed on this tree once: not a gate (run 42730286157)");

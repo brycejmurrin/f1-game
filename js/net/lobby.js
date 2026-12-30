@@ -792,8 +792,8 @@ const NetLobby = (function () {
       // The sender-binding NetPlay's bindSession applies (sendersOwnDriver
       // there) has to hold HERE too, or it guards the wrong phase: qualifying
       // runs while the LOBBY still holds the connection, and a QUALI is an
-      // input to the grid — qualiDriven() overwrites even the host's own
-      // driven lap with whatever qualiPeers holds under that driverId. On the
+      // input to the grid — an unbound sender could post a time under any
+      // driverId (quali-net also drops this player's own, a second guard). On the
       // host, the driver a connection may speak for is the profile its HELLO
       // filed under this connection's id (never a `from` in the payload — the
       // same reasoning as HELLO above), and seat exclusivity makes team:seat
@@ -803,7 +803,7 @@ const NetLobby = (function () {
       // one connection is the host's, which speaks for the whole (seated) field.
       // NEVER THE LOCAL SEAT, either role: a peer whose HELLO claimed this
       // player's team:seat (or a relay naming it) must not post a time over
-      // the one this player drives — qualiDriven() would take it as theirs.
+      // the one this player drives (quali-net drops it too).
       function sendersOwnDriver(d) {
         const me = Teams.LIST[G.teamIdx] || Teams.LIST[0];
         if (me && d.driverId === me.id + ":" + (G.driverIdx || 0)) return false;
