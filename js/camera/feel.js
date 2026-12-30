@@ -335,12 +335,13 @@ const CamFeel = (function () {
   const _raceOpts = { mode: null, dt: 0, comfort: false, racing: false, lookHeld: false, mouseHeld: false,
     stickX: 0, stickY: 0, mouseDx: 0, mouseDy: 0, spN: 0 };
   function tickRace(mode, dt, comfort, racing, spN) {
-    const ls = (typeof Input !== "undefined" && Input.lookStick) ? Input.lookStick() : _NO_STICK;
-    const lm = (typeof Input !== "undefined" && Input.consumeLookMouse) ? Input.consumeLookMouse() : _NO_MOUSE;
+    const inp = typeof Input === "undefined" ? null : Input;
+    const ls = inp?.lookStick?.() || _NO_STICK;
+    const lm = inp?.consumeLookMouse?.() || _NO_MOUSE;
     const o = _raceOpts;
     o.mode = mode; o.dt = dt; o.comfort = comfort; o.racing = racing;
-    o.lookHeld = !!(typeof Input !== "undefined" && Input.lookingBack && Input.lookingBack());
-    o.mouseHeld = !!(typeof Input !== "undefined" && Input.lookMouseHeld && Input.lookMouseHeld());
+    o.lookHeld = !!inp?.lookingBack?.();
+    o.mouseHeld = !!inp?.lookMouseHeld?.();
     o.stickX = ls.x; o.stickY = ls.y; o.mouseDx = lm.dx; o.mouseDy = lm.dy; o.spN = spN;
     tick(o);
   }
@@ -457,7 +458,7 @@ const CamFeel = (function () {
       help(title);
     };
     row("pm-looklatch", "LOOK BACK LATCH",
-      "OFF = hold B / the pad button to glance behind. ON = press once to latch the rear view, press again to release. Never flips reverse or rear cams.",
+      "OFF = hold B / the pad button to glance behind. ON = press once to latch the rear view, press again to release (Accessibility LOOK BACK is then ignored). Never flips reverse or rear cams.",
       () => (latchOn ? "on" : "off"),
       (v) => setLookBackLatch(v === "on"));
     row("pm-pitentry", "PIT ENTRY SHOT",
