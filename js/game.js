@@ -9321,7 +9321,7 @@ function showGarage(from) {
   _menuGate.garageCold = from !== "pit";   // the curtain holds the canvas under #cs-cold until this visit DRAWS (#7908); a pit stop keeps its race frame
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
-  garageReturn = from; globalThis.TLXShaders?.memScope?.push("garage");
+  garageReturn = from; $("cs-done").dataset.door = from; globalThis.TLXShaders?.memScope?.push("garage");
   $("cs-done").textContent = from === "select" ? (isTimeTrial() ? "SESSION SETUP" : "RACE SETUP") :
     from === "pit" ? (isTimeTrial() ? "RETURN TO TIME TRIAL" : "RETURN TO RACE") + ` · +${pits.workS}s FOR CHANGES` : from === "career" ? "RETURN TO CAREER" :
     from === "vsfriend" ? "RETURN TO LOBBY" : "CLOSE GARAGE";

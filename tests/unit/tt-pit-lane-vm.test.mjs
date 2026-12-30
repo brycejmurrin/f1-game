@@ -266,4 +266,5 @@ test("TT: the garage opened from the circuit picker names SESSION SETUP", async 
   g.G.openGarageFrom("select");
   assert.ok(await g.settle(() => done.textContent !== ""), "the garage opened");
   assert.equal(done.textContent, "SESSION SETUP");
+  assert.equal(g.sandbox.document.getElementById("carsetup").getAttribute("data-cs-exit"), null, "BACK stays beside the forward button");
 });
