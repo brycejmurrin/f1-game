@@ -625,6 +625,7 @@ test("load-sensitive floor files run alone and honor a rising load reader", asyn
       order: "list",
       logPath,
       loadSensitiveFiles: [sensitiveRel],
+      skipLoadBackoff: false,
       readLoad1: () => (fs.existsSync(hotMarker) ? 8 : 2),
     });
     assert.equal(result.ok, true);
