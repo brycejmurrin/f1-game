@@ -5161,6 +5161,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (!shadowSys) return;
           const S = shadowSys.S;
           if (mesh && mesh.chunks && chunkedSys && S.depthPassOn) {
+            // The sun's own pass (no castCullVP) casts a record's 72 m CELLS, as the mirror does (_drawChunked): a merged
+            // 216 m block overhangs the 160 m box (#15631). The cells' merge slot 2 is theirs alone, so lamps and cascades keep the blocks'.
+            const fine = _chunkMerge && !S.castCullVP && !reach ? chunkedSys.fineCells(mesh) : null;
+            if (fine) {
+              const fn = chunkedSys.cull(fine, S.lightVP), fg = fn > 0 ? chunkedSys.mergeVisible(fine, fn, 2) : null;
+              if (fg) { _shMergeWrap.geo = fg; shadowSys.castShadow(_shMergeWrap, model); _shMergeWrap.geo = null; }
+              if (fg || fn === 0) return;
+            }
             const n = chunkedSys.cull(mesh, S.castCullVP || S.lightVP, reach || null, reach ? reach[3] : 0);
             // A shared merge slot for depth passes. The lab isolates the first extra cascade so the
             // near sun and lamps cannot evict its resident index window between static rebuilds.
