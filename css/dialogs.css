@@ -553,6 +553,12 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
 #pm-replay-dock[hidden] { display: none; }
 #pm-replay-dock button { min-height: var(--tap-paint); padding-inline: var(--gap); }
 #pm-replay-scrub { flex: 1 1 12rem; width: 12rem; min-width: 0; max-width: 100%; }
+/* The rate reads "1×" and the moment picker is a native select: both shrank to their text, 29 and 22px wide (#15779).
+   With no marked moment the picker is an empty box, so it goes; the note beside LAST MARKED EVENT says why. */
+#pm-replay-dock #pm-replay-rate { min-width: max(44px, var(--tap)); }
+#pm-replay-tag { box-sizing: border-box; flex: 0 1 auto; min-width: min(9rem, 100%); max-width: 100%; min-height: var(--tap-paint);
+  padding-inline: var(--gap); font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--plate-line); border-radius: var(--r-sm); }
+#pm-replay-tag:empty { display: none; }
 #pm-replay-label { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
 /* A THUMB SCRUBS THE REPLAY (#5694 I1, after .watch-transport [data-wt="seek"]):
    on touch or a short window the slider takes its own full-width row at the
