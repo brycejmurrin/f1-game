@@ -302,6 +302,12 @@ test("paired panes theme thin scrollbars and suppress the ScrollFade double bar"
   assert.ok(ruleFor(rules, /#ss-inner\[data-pair="on"\] :is\(#ss-cal, #ss-pool\)::-webkit-scrollbar-thumb/));
 });
 
+test("paired panes keep the sheet's side padding on their outer edges (#15708)", () => {
+  const rules = raceCss();
+  assert.equal(decl(rules, '#ss-inner[data-pair="on"] #ss-cal', "padding-left"), "var(--pad)");
+  assert.equal(decl(rules, '#ss-inner[data-pair="on"] #ss-pool', "padding-right"), "var(--pad)");
+});
+
 test("stacked season setup keeps one themed scroll owner on #ss-body", () => {
   const rules = menusFamily();
   const body = '#ss-inner:not([data-pair="on"]) > #ss-body';
