@@ -1020,6 +1020,14 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   formula1.com pit-stop summaries). Every other circuit is 1: it already
   matched, or 2025 gave no clean pattern (a wet race, a mid-race safety car, a
   mandated stop count, unusable data, or no race).
+- **Rain tyres wear out on a dry road** (`dryWear`, `DRY_WEAR`, #15546). The wear step multiplies a treaded
+  set's wear by 2.5 (intermediate) or 3.8 (full wet) on a dry road, by exactly 1 where the road under the car
+  is at `WET_ROAD` or wetter, and linearly between. So on a dry road the full wet goes first, then the
+  intermediate, then the AI's soft; on a wet road both last what their life says. Laps left (HUD and pit wall) takes
+  the dry share out of the measured rate and prices the laps to come on the road as it is now (the lap mean). While
+  the weather is moving it never uses less than a running average of the last laps' cost, so a dry line or a
+  half-dry lap counts. That average has a one-lap time constant, so laps left recovers over two or three laps when
+  the road gets wetter. `planLaps` takes a life, not a tread, so it stays the wet-road figure.
 - **Mistakes, under pressure most of all** (`AiDrive.mistakeChance`). Once per
   braking point a car may miss it: `MISTAKE_BASE` (≈ 2.27%) × (1 + 2 ×
   pressure) × (1.3 − consistency) × `err`, pressure being the share of the last
@@ -1441,6 +1449,16 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   (wet, rain), so in rain they sit on their window and out-grip a slick, and on
   a dry track they run hot. Slicks settle 2-5 °C under their optimum because the
   cooling solve omits the surface-to-carcass drain (`EXCH`).
+- **Heat costs life, not only grip** (`hotWear`, `HOT_WEAR`, #15546). While the surface is above its window the
+  set wears faster, rising to 1.6 times at 40 °C over the window's top edge and no further. Inside or below the
+  window the factor is exactly 1, so a clean lap wears as it did.
+- **Night is cooler** (`T_NIGHT_AIR`, `NIGHT_TRACK_K`, #15546). When `M4.isNight` holds for the session, the air is
+  4 °C under the day's figure for that weather and the asphalt keeps a quarter of its daytime lead over the air
+  (dry: 26 °C air and 30.5 °C track, against 30 and 48). The cooling solve keeps its daytime reference, so a set
+  runs about 10 °C cooler at night. At the reference racing load every slick still settles inside its window. On
+  an AI car's own clean lap, which works the tyre less, the soft reaches it at Las Vegas and Bahrain, the medium at
+  Las Vegas only and the hard at neither (it lost 0.7 % and 1.2 % of grip there). Temperatures per circuit are not
+  modelled: `tyreSeverity` carries them for wear.
 - **A fresh slick comes out of blankets at 70 °C, an intermediate at 60 °C, and a wet at ambient (no blanket).** All three slicks below start under their windows: a soft (life 0.67) 0.7 % of grip
   down, a medium 2.2 %, a hard 4.0 %. The intermediate starts INSIDE its window
   (60 °C against a 57 °C floor); the wet starts below it. The slick's deficit is

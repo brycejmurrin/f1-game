@@ -3494,7 +3494,7 @@ wxArc = WeatherArc.create(G, { isTimeTrial, isQuali });
 tyres = TyreModel.create({
   get raceTyreWear() { return raceTyreWear; }, get track() { return track; }, get session() { return session; },
   get lapsTarget() { return lapsTarget; }, get raceWeather() { return raceWeather; }, get weatherArc() { return wxArc.arc; },
-  trackWetness, aTop: () => aTop(), vTop: () => vTop(), LAT_REF,
+  get night() { return M4.isNight(raceTimeOfDay, track?.def); }, carWet: (c) => carWet(c), trackWetness, aTop: () => aTop(), vTop: () => vTop(), LAT_REF,
 });
 // AUTO SOAK + BENCHMARK + PHONE TEST are LAZY_PERF: idle-loaded, or at once to resume a BENCHMARK run; bound on landing.
 lazyBundles.bootPerfRig(() => { SoakRun.create(G); BenchRun.create(G); });

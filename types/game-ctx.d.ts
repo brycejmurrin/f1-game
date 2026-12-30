@@ -972,6 +972,10 @@ type TyreEnv = Pick<GameCtx, "raceTyreWear" | "track" | "session" | "lapsTarget"
   | "weatherArc" | "trackWetness" | "aTop" | "vTop"> & {
   /** PhysicsConsts.LAT_REF: the fixed lateral scale; a grip (LAT_MAX) retune never moves it. */
   readonly LAT_REF: number;
+  /** M4.isNight for this session's time of day (#15546). */
+  readonly night: boolean;
+  /** The wetness of the road under car `c` (a local shower, the dry line), not the lap mean. */
+  readonly carWet: (c: CarState) => number;
 };
 declare const TyreModel: { create(env: TyreEnv): Record<string, unknown> };
 declare const StartLights: GameModuleFactory;

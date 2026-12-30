@@ -426,3 +426,66 @@ test("future player wet stints include the fuel they will carry", async () => {
       `wet stint ${stops[i]}-${end} exceeds its fuel-adjusted life (${budget})`);
   }
 });
+
+// #15546 through game.js's own env getters: the session's time of day and the road under each car.
+test("a night race is cooler than the same race by day, and rain tyres wear by the road under the car", async () => {
+  const { G } = g, temps = () => [G.tyres.ambient(), G.tyres.trackTemp()];
+  await g.race("vegas", "day", "dry", { laps: 10 });
+  const day = temps();
+  await g.race("vegas", "night", "dry", { laps: 10 });
+  const night = temps();
+  assert.ok(night[0] < day[0] && night[1] < day[1], `night ${night} under day ${day}`);
+  await g.race("vegas", "default", "dry", { laps: 10 });
+  assert.deepEqual(temps(), night, "Las Vegas's own hour is night");
+  await g.race("monza", "default", "dry", { laps: 10 });
+  assert.deepEqual(temps(), day, "Monza's is day");
+  const T = vm.runInContext("TyreModel", g.ctx), c = G.cars.find((o) => !o.human);
+  // One step's wear on an inter, on a dry road and on a wet one (the heat term is 1: the set is fresh off its blankets).
+  const step = () => { G.tyres.fit(c, T.classRecord("inter")); c.speed = 50; G.tyres.update(c, 1 / 60); return c.tyreWear; };
+  const dry = step();
+  await g.race("monza", "default", "wet", { laps: 10 });
+  const c2 = G.cars.find((o) => o.code === c.code);
+  Object.assign(c2, { speed: 50, accSm: c.accSm, corridorAccel: c.corridorAccel, kCur: c.kCur });
+  G.tyres.fit(c2, T.classRecord("inter")); G.tyres.update(c2, 1 / 60);
+  assert.ok(dry > 1.5 * c2.tyreWear, `an inter wears faster on Monza's dry road: ${dry} against ${c2.tyreWear}`);
+});
+
+test("#15546: the AI field plans the same stops at night as by day, on sets that last as long", async () => {
+  const { G } = g, T = vm.runInContext("TyreModel", g.ctx);
+  const field = async (tod) => {
+    await g.race("bahrain", tod, "dry", { laps: 10 });
+    const ai = G.cars.filter((c) => !c.human);
+    assert.ok(ai.length > 15 && ai.every((c) => c.pitPlan && c.pitPlan.lapsAt.length === 1), "the whole field plans one stop");
+    // Each race draws its own plans, so ask for the same twenty draws in both.
+    const plans = Array.from({ length: 20 }, (_, i) => G.pits.planFor(i / 20, false, 0, ai[0]))
+      .map((p) => p.seq.join() + "@" + p.lapsAt.join());
+    // A minute of driving on a hard, the set the cold hurts most: its wear must not run ahead of the plan.
+    const c = ai[0]; G.tyres.fit(c, T.classRecord("hard"));
+    c.speed = 50;
+    for (let i = 0; i < 3600; i++) G.tyres.update(c, 1 / 60);
+    return { plans, wear: c.tyreWear, ts: c.tyreTs, left: G.tyres.lapsLeft(c) };
+  };
+  const day = await field("day"), night = await field("night");
+  assert.deepEqual(night.plans, day.plans);
+  assert.ok(night.ts < day.ts - 3, `the hard runs cooler: ${night.ts} against ${day.ts}`);
+  assert.ok(night.wear > 0 && night.wear <= day.wear * 1.001, `and wears no faster: ${night.wear} against ${day.wear}`);
+  assert.ok(night.left >= day.left * 0.999, `so it lasts as long: ${night.left} laps against ${day.left}`);
+});
+
+test("#15546: with half the lap wet, an inter wears by its own half and not by the lap mean", async () => {
+  await g.race("monza", "default", "dry", { laps: 10 });
+  const { G } = g, T = vm.runInContext("TyreModel", g.ctx), c = G.cars.find((o) => !o.human), was = G.weatherArc;
+  const wearAt = (w0s) => {
+    const w0 = w0s.reduce((m, w) => m + w, 0) / w0s.length;
+    G.weatherArc = { from: "dry", to: "dry", dur: 200, t: 0, w0, w0s: Float64Array.from(w0s), k0: 0, i0: 0, seq: ["dry", "dry"], t0: 0 };
+    G.tyres.fit(c, T.classRecord("inter"));
+    Object.assign(c, { speed: 50, s: G.track.total / 4 });
+    G.tyres.update(c, 1 / 60);
+    return c.tyreWear;
+  };
+  const half = (a, b) => Array.from({ length: 24 }, (_, i) => (i < 12 ? a : b));
+  try {
+    const onWet = wearAt(half(0.5, 0)), onDry = wearAt(half(0, 0.5));   // the same lap mean, 0.25
+    assert.ok(onDry > 2 * onWet, `the dry half wears the set: ${onDry} against ${onWet}`);
+  } finally { G.weatherArc = was; }
+});
