@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 
 
 
@@ -694,6 +695,32 @@ test("TitleMenu.openLesson taps the shell's LEARN door with the lesson, and refu
   assert.equal(door.clicks, 1);
   doc.getElementById = () => null;
   assert.equal(openLesson("aero"), false, "a missing door is not tapped");
+});
+
+// #15390 U14: the trainer calls its preview optionally, so a dropped hand-off opens it with no race buttons and no error.
+test("LEARN hands the thumb trainer the race-dock preview it was created with", async () => {
+  const dom = makeDom(), menu = dom.makeElement("div", "menu-buttons"), door = dom.makeElement("button", "mb-learn");
+  dom.body.appendChild(menu); menu.appendChild(door);
+  const shown = [], opened = [];
+  let openTrainer = null;
+  const ctx = vm.createContext({ document: dom.document, Log: { info() {}, warn() {} }, titleMenu: null, openDataHub() {},
+    showTouchControls: (...args) => shown.push(args),
+    G: { $: (id) => (id === "menu-buttons" ? menu : id === "mb-learn" ? door : null),
+      state: "menu", soundOn: false, store: { raw: () => null }, announce() {} },
+    UiLayers: { top: () => ({ id: "overlay" }) }, ApexRoster: { LAZY_LEARN: [] },
+    ScriptLoader: { create: () => ({ load: async () => true }) },
+    LearnDoor: { open: (_door, _hub, _launch, trainer) => { openTrainer = trainer; } },
+    ThumbTrainer: { open: (_G, opts) => { opened.push(opts.drive); opts.preview?.(true); } } });   // thumb-trainer.js's own optional call
+  vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  const src = gameSource(), at = src.indexOf("titleMenu = TitleMenu.create(");   // game.js's own call, run as it ships
+  vm.runInContext(src.slice(at, src.indexOf("\nconst onboard", at)), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  door.dispatchEvent({ type: "click" });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(typeof openTrainer, "function", "the LEARN door opened");
+  openTrainer(() => {}, false);
+  openTrainer(() => {}, true);
+  assert.deepEqual(opened, [false, true], "both trainer lessons open");
+  assert.deepEqual(shown, [[true, false, true], [true, false, true]], "and each shows the race buttons as a preview");
 });
 
 // #14215: a subtitle's " · " parts become nowrap .mb-seg spans, so a tile breaks between parts, never
