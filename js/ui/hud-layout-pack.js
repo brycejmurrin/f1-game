@@ -43,7 +43,7 @@ const HudLayoutPack = (function () {
           if (was && was.every(live)) return was;
         }
         const els = Array.from(doc.querySelectorAll(sel));
-        if (keep) many.set(sel, els);
+        if (keep && els.length) many.set(sel, els);
         return els;
       },
     };
@@ -241,7 +241,7 @@ const HudLayoutPack = (function () {
      the last pass left (an echo of its own writes, or a beat where nothing moved) re-running changes
      nothing. Every reset outside a pass drops the memo; a fresh pass (fit's own) never skips. */
   const SIG_ATTRS = ["data-hl-user", "data-hl-seed", "data-hl-edge", "data-hl-v4", "data-lane-collapsed", "data-col-compact", "data-col-drop", "data-hl-pack", "data-hl-portrait-fit"];
-  // The nodes are queried once per real pass (a document-wide querySelectorAll cost more than the pass it
+  // The nodes are asked of `nodes` once per real pass, which keeps them while the HUD is unchanged (a document-wide querySelectorAll cost more than the pass it
   // saved, probe 2026-12-19); a live element count catches a node added or removed between passes.
   let _sig = null, _sigSel = "", _sigEls = null, _all = null;
   function placementSig(W, H) {

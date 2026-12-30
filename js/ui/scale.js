@@ -75,7 +75,7 @@ const UiScale = (() => {
     const writeScale = (key, value) => arrangeDraft ? arrangeDraft.set(key, value) : store.set(key, value);
     const arrangeScale = {
       get: readScale, set: writeScale,
-      begin() { arrangeDraft = new Map(); if (rowsStale) refreshFit(); },   // the dock editor reads BUTTON SIZE's row with SETTINGS closed
+      begin() { arrangeDraft = new Map(); if (sheetScreen) refreshFit(); },   // the dock editor reads BUTTON SIZE's row with SETTINGS closed
       finish(accept) {
         const values = arrangeDraft;
         arrangeDraft = null;
