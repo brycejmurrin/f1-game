@@ -1096,3 +1096,32 @@ four effects tiers once after the scale, about 18 s longer than before, then
 gets everything back. Later races are covered by the verdict (§gov-44).
 Desktop keeps its old budget ceiling: a software renderer runs far below 30 fps.
 ```
+
+### gov-46
+
+Above `function _syncPresetDpr()` (#15770, 2026-12-30; Bryce picked A,
+<https://github.com/brycejmurrin/f1-game/issues/7148#issuecomment-8226322626>). Replaces #5222's "not budget-shed".
+
+```text
+GRAPHICS HIGH GIVES UP SHARPNESS BEFORE EFFECTS, ONE STEP, ONCE A RACE. With
+RESOLUTION pinned at HIGH nothing lowered the 2x picture (1.339 M pixels a frame
+against 0.754 M at 1.5x, counted from the code), so missed frames took effects.
+WHEN: two evaluations in a row over the line (DEGRADE_CONFIRM). The first only
+holds the budget still (_dprWait), or it would creep up to the misses before the
+second look. One hitch is over by then and changes nothing.
+ORDER: RESOLUTION MAX's boost (§gov-39), then this, then the effects tiers, each
+judged against the reading from before the first cut. A thermal drift step takes
+it at the same place.
+NEVER BACK UP DURING THE RACE, even when it did not help: repeated resolution
+changes can make iOS 26 reload the page (WebKit bug 312563, noted in #15624). 2x
+returns at the next race start, or when the player changes a graphics setting
+(_settingsKey, so a photo-mode round trip does not count). A second drop in the
+same race never happens.
+THE NEXT RACE STARTS AT 2X, like RESOLUTION MAX's boost: one slow circuit is not
+evidence about the next, and a phone that cooled would otherwise stay soft until
+someone opened the settings. The cost is one more drop in a race that is slow
+again. While the 30 Hz verdict stands (§gov-44) the next race sheds nothing, so
+it keeps 2x: on a clock held at 30 Hz only the first race is softer.
+NOT on RESOLUTION AUTO (the scale is its pixel lever), nor on a RESOLUTION pinned
+below HIGH, which is already at or under 1.5x.
+```

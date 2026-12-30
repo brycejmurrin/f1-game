@@ -1947,7 +1947,7 @@ test("replay Eq3/LPM: when the bigger probe buys nothing too, the lever is futil
 
 // #15652: one race of a phone model whose frame time is a function of the tier and the scale; every step recorded.
 const VERDICT = SRC.replace("strikes: () =>", "testCapped: () => _capKey !== null, strikes: () =>");
-function phoneRace(ms, { n = 7200, auto = true, races = 1, preset = false } = {}) {
+function phoneRace(ms, { n = 7200, auto = true, races = 1, preset = false, boost = 0 } = {}) {
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   globalThis.window = { __APEX_BUILD: 1 };
   delete globalThis.RenderRate; delete globalThis.ThermalDrift;
@@ -1957,6 +1957,7 @@ function phoneRace(ms, { n = 7200, auto = true, races = 1, preset = false } = {}
   const gfx = { isMobile: true, getRenderScale: () => scale,
     setRenderScale: (s) => { s = Math.max(0.5, Math.min(1, s)); if (Math.abs(s - scale) < SCALE_EPS) return false; scale = s; steps.push("scale"); return true; } };
   if (preset) gfx.setDprPreset = (v) => { const d = v > 0 ? v : 1.5; if (d === dpr) return false; dpr = d; steps.push("dpr" + d); return true; };
+  if (boost) { gfx.getDprBoost = () => boost; gfx.setDprBoost = (v) => { if (v === boost) return false; boost = v; steps.push("boost" + v); return true; }; }
   g.init(gfx); g.setAutoRes(auto);
   let maxFloor = 0, tiersBeforeVerdict = null;
   const seen = new Set(), at = [];
@@ -1970,7 +1971,7 @@ function phoneRace(ms, { n = 7200, auto = true, races = 1, preset = false } = {}
     }
   };
   for (let r = 0; r < races; r++) { at.push(steps.length); g.sentinelArm(true); run(ms, n); }
-  return { g, run, steps, at, seen: () => [...seen], scale: () => scale, dpr: () => dpr, tier: () => g.autoTier(), capped: () => g.testCapped(), maxFloor: () => maxFloor, tiersBeforeVerdict };
+  return { g, run, steps, at, seen: () => [...seen], scale: () => scale, setScale: (v) => { scale = v; }, dpr: () => dpr, tier: () => g.autoTier(), capped: () => g.testCapped(), maxFloor: () => maxFloor, tiersBeforeVerdict };
 }
 
 test("#15652: AUTO at a steady 33.3 or 26 ms that only an effects tier helps ends with that tier turned down", () => {
@@ -2365,7 +2366,7 @@ test("a desktop with a 60 FPS target keeps scale during a 15 ms rendering worklo
 });
 
 // GRAPHICS HIGH lifts a phone's DPR cap to 2 (#5222, Bryce's decision 2026-11-24): PerfGov sends the preset floor
-// from the effective tier floor (user preset + crash sentinel), at init and on every preset change; never shed for budget.
+// from the effective tier floor (user preset + crash sentinel), at init and on every preset change; confirmed misses take it back once a race (#15770).
 function makeGovPreset(strikes = 0) {
   const mem = strikes ? { "apex26.crashStrikes": String(strikes), "apex26.crashStrikesBuild": "1" } : {};
   globalThis.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
@@ -2387,12 +2388,76 @@ test("GRAPHICS presets: HIGH sends the phone's DPR floor 2, MEDIUM and LOW send 
   assert.deepEqual(seen, rows);
 });
 
-test("GRAPHICS HIGH: init sends 2 at boot, and a budget miss never takes it back", () => {
+// #15770 (Bryce, `decision: 15624-G1 A` on #7148) replaces #5222's "never shed": one step down, after confirmed misses.
+test("GRAPHICS HIGH: init sends 2 at boot, and confirmed misses take it back once, before any effect (#15770)", () => {
   const { PerfGov, calls } = makeGovPreset();
   assert.deepEqual(calls, [2], "user tier 0 (HIGH) at boot");
+  PerfGov.setAutoRes(false);
   feed(PerfGov, () => 16.7, 600);
-  for (let i = 0; i < 3000; i++) PerfGov.tick(26);
-  assert.deepEqual(calls, [2], "the frame budget sheds features, not the preset's DPR");
+  let i = 0;
+  while (i < 3000 && calls.length < 2) { PerfGov.tick(26); i++; }
+  assert.deepEqual([calls, PerfGov.autoTier()], [[2, 0], 0], "sharpness goes before any effect");
+  feed(PerfGov, () => 26, 3000);
+  assert.deepEqual(calls, [2, 0], "one step, once");
+});
+
+test("#15770: HIGH pinned, 2x drops to 1.5x as the first act, and tiers follow only when that was not enough", () => {
+  for (const slow of [CAP, 26]) {
+    const enough = phoneRace(({ dpr }) => (dpr < 2 ? 1000 / 60 : slow), { auto: false, preset: true });
+    assert.deepEqual(enough.steps, ["dpr2", "dpr1.5"], `${slow.toFixed(1)} ms: the drop alone holds 60`);
+    const more = phoneRace(({ dpr, tier }) => (dpr < 2 && tier >= 2 ? 1000 / 60 : slow), { auto: false, preset: true, n: 3000 });
+    assert.deepEqual([more.steps.slice(0, 4), more.tier(), more.capped()], [["dpr2", "dpr1.5", "tier1", "tier2"], 2, false]);
+  }
+});
+
+test("#15770: a phone that holds its budget, or hitches once, never leaves 2x", () => {
+  for (const ms of [() => 16.7, ({ i }) => (i === 700 ? 400 : 16.7), ({ i }) => (i >= 700 && i < 712 ? 60 : 16.7), ({ i }) => (i % 900 < 20 ? CAP : 16.7)]) {
+    assert.deepEqual(phoneRace(ms, { auto: false, preset: true }).steps, ["dpr2"]);
+  }
+});
+
+test("#15770: calm frames do not bring 2x back in the race; the next race and a settings change do", () => {
+  const slow = ({ dpr }) => (dpr < 2 ? 16.7 : CAP);
+  const r = phoneRace(slow, { auto: false, preset: true, n: 12000 });
+  assert.deepEqual(r.steps, ["dpr2", "dpr1.5"]);
+  r.g.sentinelArm(true);
+  assert.equal(r.dpr(), 2, "a race start gives 2x back");
+  r.run(slow, 600);
+  assert.equal(r.dpr(), 1.5, "and the new race may drop once");
+  r.g.setUserTier(2); r.g.setUserTier(0);
+  assert.equal(r.dpr(), 2, "GRAPHICS re-picked");
+  r.run(slow, 3000);
+  assert.equal(r.dpr(), 2, "one drop per race, whatever is picked");
+  const q = phoneRace(slow, { auto: false, preset: true, n: 600 });
+  q.g.setAutoRes(false); q.run(slow, 200);
+  assert.equal(q.dpr(), 1.5, "a photo-mode round trip is not a settings change");
+  q.g.setAutoRes(true); q.run(() => 16.7, 600);
+  assert.equal(q.dpr(), 2, "RESOLUTION changed");
+});
+
+test("#15770: a clock held at 30 Hz gets its effects back in race 1 and its 2x at race 2, which then stays", () => {
+  const r = phoneRace(() => CAP, { auto: false, preset: true });
+  assert.deepEqual([r.tier(), r.dpr(), r.capped()], [0, 1.5, true]);
+  r.g.sentinelArm(true);
+  const before = r.steps.length;
+  r.run(() => CAP, 7200);
+  assert.deepEqual([r.dpr(), r.tier(), r.steps.length], [2, 0, before]);
+});
+
+test("#15770: no drop on RESOLUTION AUTO, a RESOLUTION pinned below HIGH, or under a tier hold", () => {
+  const auto = phoneRace(({ scale }) => (scale < 1 ? 16.7 : CAP), { preset: true });
+  assert.ok(!auto.steps.includes("dpr1.5"), "AUTO has its own pixel lever");
+  for (const set of [(g) => g.setTierHold(true), null]) {
+    const r = phoneRace(() => 26, { auto: false, preset: true, n: 0 });
+    if (set) set(r.g); else r.setScale(0.75);
+    r.run(() => 26, 3000);
+    assert.equal(r.dpr(), 2);
+  }
+});
+
+test("#15770: RESOLUTION MAX gives its boost first, then the 2x, then effects", () => {
+  const r = phoneRace(() => CAP, { auto: false, preset: true, boost: 3, n: 3000 });
+  assert.deepEqual(r.steps.slice(0, 4), ["dpr2", "boost0", "dpr1.5", "tier1"]);
 });
 
 test("GRAPHICS HIGH: a crash-sentinel floor keeps a struck phone at 1.5 until the floor pays down", () => {

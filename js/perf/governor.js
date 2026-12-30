@@ -323,7 +323,7 @@ function _floorStep(x) {
   _floorShadowMs += (x - _floorShadowMs) * (x < _floorShadowMs ? FLOOR_DOWN_A : FLOOR_UP_A);
   _floorMs += (x - _floorMs) * (x < _floorMs ? FLOOR_DOWN_A : (_computeBound ? FLOOR_UP_A_BOUND : FLOOR_UP_A));
   // §gov-45: the budget never rises past its value at the cut while that cut is being verified, nor past 30 fps on a phone.
-  if (_pendingVerify && !_pendingVerify.up) _floorMs = Math.min(_floorMs, _floorAtCut);
+  if (_dprWait || (_pendingVerify && !_pendingVerify.up)) _floorMs = Math.min(_floorMs, _floorAtCut);
   else {
     if (_floorMs > CAP_MS && _gfx?.isMobile) _floorMs = Math.min(_floorMs, _slowestCapMs());
     _floorAtCut = _floorMs;
@@ -357,9 +357,28 @@ function _latchBound() {
   if (_floorMinMs < _floorMs) _floorMs = _floorMinMs;
 }
 
-// GRAPHICS HIGH (tier 0, no crash floor) lifts a phone's DPR cap 1.5 -> 2 (#5222, Bryce 2026-11-24); not budget-shed.
+// GRAPHICS HIGH (tier 0, no crash floor) lifts a phone's DPR cap 1.5 -> 2 (#5222). Confirmed misses take it back,
+// one step, once a race (#15770). Why: docs/GOVERNOR-RATIONALE.md §gov-46.
+let _dprKey = null, _dprSpent = false, _dprWait = false;   // settings the drop was made under or null; used this race; first miss seen
 function _syncPresetDpr() {
-  if (_gfx && typeof _gfx.setDprPreset === "function") _gfx.setDprPreset(_floorTier() === 0 ? 2 : 0);
+  return !!_gfx && typeof _gfx.setDprPreset === "function" && _gfx.setDprPreset(_floorTier() === 0 && _dprKey === null ? 2 : 0);
+}
+function _presetDprBack() {
+  if (_dprKey === null) return;
+  if (_pendingVerify?.kind === "dpr") _pendingVerify = null;
+  _dprKey = null; _syncPresetDpr();
+}
+function _canDropDpr() {
+  return !_dprSpent && !_tierHold && !_autoRes && !!_gfx?.isMobile && !!_gfx.setDprPreset && _floorTier() === 0
+    && !(_gfx.getRenderScale?.() < 0.98) && !(_gfx.getDprBoost?.() > 0);
+}
+function _dropDpr() {
+  if (!_canDropDpr()) return false;
+  _dprSpent = true; _dprKey = _settingsKey();
+  if (!_syncPresetDpr()) return false;   // this screen never drew at 2x
+  _govCool = 30; _downHold = _chargeCut();
+  Log.warn("gfx", "GRAPHICS HIGH: frame budget missed, sharpness 2x to 1.5x for this race");
+  return true;
 }
 function init(gfx) {
   Log.info("game", "PerfGov.init");
@@ -401,6 +420,7 @@ function init(gfx) {
   _perfTierFloor = _floorFromStrikes(_crashStrikes);
   _perfTier = _perfTierFloor;
   _autoShed = 0;
+  _dprKey = null; _dprSpent = _dprWait = false;
   _syncPresetDpr();
   _phoneSlowLatch = false;
   _xShed = 0; _xFutile = false;
@@ -438,6 +458,7 @@ function sentinelArm(on) {
             // A short LOD reach and a refused drift step's retry wait are last race's verdicts too (#12609 G1).
             _lodShort = false; _driftRetryMs = 0;
             _phoneSlowLatch = false; _tierClimbTried = false;
+            _dprSpent = _dprWait = false; _presetDprBack();
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
   } else { _live = false; _syncGpuTimer(); }   // §2au verdicts are race-local too
   if (!_gfx || !_gfx.isMobile) return;
@@ -586,6 +607,8 @@ function tick(dtMs, drawn) {
   if (++_govT < 45) return;   // evaluate ~every 45 frames (an EMA settling span, not a clock)
   _govT = 0;
   const ev = _evEMA; _stallsTrimmed = 0;   // see STALL_TRIM
+  _dprWait = false;
+  if (_dprKey !== null && _dprKey !== _settingsKey()) _presetDprBack();
 
   // Verify the last step before taking a new one.
   let latchV = null;   // a passed phone shed: latched once this evaluation's _overRun is known (#7885)
@@ -628,6 +651,9 @@ function tick(dtMs, drawn) {
         if (!v.up) _scaleFutile = true;
         if (v.chase && !v.up) _chaseGiveUp();
         else if (!v.up && _tierStep(v.ema, true)) { _computeBound = false; return; }
+      } else if (v.kind === "dpr") {   // §gov-46: never taken back in the race; on to the next cut, against the same reading
+        if (_dropDpr()) { _pendingVerify = v; return; }
+        if (_tierStep(v.ema, true)) { _computeBound = false; return; }
       } else if (v.kind === "lod") { _lodShort = v.prev; if (!v.up) _lodFutile = true; }
       else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
       else {
@@ -674,7 +700,7 @@ function tick(dtMs, drawn) {
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
     // episode, if any, is over.
-    if (v.kind === "scale" || v.kind === "tier") { if (v.up) _computeBound = false; else _latchBound(); }
+    if (v.kind === "scale" || v.kind === "tier" || v.kind === "dpr") { if (v.up) _computeBound = false; else _latchBound(); }
     // A climb that passed its verify is still ON PROBATION: the survival clock
     // above, not this one evaluation, is what restores the backoff.
   }
@@ -703,7 +729,11 @@ function tick(dtMs, drawn) {
       _pendingVerify = { kind: "lod", prev: false, ema: ev };
       _lodShort = true; _govCool = 90; _downHold = _chargeCut(); _degradeArm = 0; return;
     }
-    if (_shedDprBoost()) { _degradeArm = 0; return; }
+    if (_shedDprBoost()) { _pendingVerify = { kind: "dpr", ema: ev }; _degradeArm = 0; return; }
+    if (_canDropDpr()) {
+      if (_overRun < DEGRADE_CONFIRM) { _dprWait = true; return; }   // one miss is not confirmed; the budget holds still until the next look
+      if (_dropDpr()) { _pendingVerify = { kind: "dpr", ema: ev }; _degradeArm = 0; return; }
+    }
     // Why: docs/GOVERNOR-RATIONALE.md §gov-29.
     let stepped = false;
     if (_autoRes && cur > 0.5 && !_scaleFutile) stepped = !!_gfx.setRenderScale(cur - 0.1);
@@ -788,7 +818,7 @@ function _shedDprBoost() {
 }
 function driftStep() {
   if (_pendingVerify || _govCoolMs > 0 || _govCool > 0) return false;   // mid-verify or cooling: ask again next window
-  if (_shedDprBoost()) return true;
+  if (_shedDprBoost() || _dropDpr()) return true;
   const cur = _gfx.getRenderScale ? _gfx.getRenderScale() : 1;
   if (_autoRes && cur > 0.5 && !_scaleFutile && _gfx.setRenderScale(cur - 0.1)) {
     _scaleCap = cur; _armCapProbe(); _govCool = 30; _downHold = _chargeCut(); _scaleMoves++;
@@ -808,7 +838,7 @@ function setUserTier(n) {
   if (t === _userTier) return;
   const prev = _userTier;
   _userTier = t;
-  _syncPresetDpr();
+  _dprKey = null; _syncPresetDpr();
   _lodShort = _lodFutile = false;
   // A new preset changes what a step means, so every futile latch it measured expires (#12609 G2).
   _tierFutile = false; _chaseFutile = false; _xFutile = false; _scaleFutile = false;

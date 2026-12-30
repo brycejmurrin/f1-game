@@ -1,5 +1,7 @@
 {
   "tree": {
-    "eagerCodeBytes": 1081
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 2260
   }
 }
