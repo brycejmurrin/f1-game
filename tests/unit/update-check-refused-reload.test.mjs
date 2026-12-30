@@ -18,13 +18,13 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo = null, now } = {}) {
+function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo = null, now, setTimer = setTimeout } = {}) {
   let navigations = 0, replaced = null, persisted = 0;
   const w = { safe, state, cover };
   const store = new Map(reloadedTo ? [["apex26.shellReloadedTo", String(reloadedTo)]] : []);
   const chip = { hidden: true, textContent: "UPDATE READY · RELOAD", setAttribute() {} };
   const sb = vm.createContext({
-    Math, Object, Number, JSON, Promise, RegExp, String, URLSearchParams, setTimeout, clearTimeout,
+    Math, Object, Number, JSON, Promise, RegExp, String, URLSearchParams, setTimeout: setTimer, clearTimeout,
     setInterval: () => 1, clearInterval() {},
     Log: { info() {}, warn() {} }, LiveRegion: { say() {} },
     sessionStorage: { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k) ?? null },
@@ -213,4 +213,19 @@ test("a navigation that died can be retried by a tap once the hold has passed", 
   clock += 2_000;
   assert.equal(await h.u.apply(), true);
   assert.deepEqual([h.persisted, h.navigations], [2, 2]);
+});
+
+test("a save that never finishes does not hold UPDATE READY: the reload goes ahead after the bounded wait (#15597 B8)", async () => {
+  const waits = [];
+  const h = rig({ persist: () => new Promise(() => {}), setTimer: (fn, ms) => { waits.push({ fn, ms }); return waits.length; } });
+  h.u.markReady(105);
+  const tap = h.u.apply();
+  await flush();
+  assert.equal(h.persisted, 1, "the save was asked for");
+  assert.equal(h.replaced, null, "the reload waits for the save first");
+  assert.deepEqual(waits.map((w) => w.ms), [1500], "one bounded wait");
+  waits[0].fn();
+  assert.equal(await tap, true);
+  assert.equal(h.replaced, "/f1-game/?b=105");
+  assert.equal(h.navigations, 1);
 });

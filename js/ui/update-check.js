@@ -204,7 +204,12 @@ const UpdateCheck = (function () {
         .then(() => doFetch("version.json?_=" + t, { cache: "no-store", ...(abort ? { signal: abort.signal } : {}) }))
         .then((r) => { if (!r?.ok) throw new Error("version.json " + r?.status); return r.json(); });
       inflight = Promise.race([read, deadline])
-        .then((v) => { const b = Number(v?.build); if (booted && b > booted) nudgeWorker(b); return markReady(b); })
+        .then((v) => {
+          const b = Number(v?.build);
+          if (!(Number.isSafeInteger(b) && b > 0)) throw new Error("version.json: no build");   // a bad body is a failed read (#15597)
+          if (b > booted) nudgeWorker(b);
+          return markReady(b);
+        })
         .catch(() => { lastCheck = failAt(); return false; })   // offline / deploy window: ask again soon
         .finally(() => { clearTimeout(timer); inflight = null; });
       return inflight;
