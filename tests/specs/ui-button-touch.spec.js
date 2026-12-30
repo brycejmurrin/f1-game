@@ -276,6 +276,18 @@ test.describe("Lighting tuner — pause lifecycle", () => {
     });
     expect(geo.barRight, JSON.stringify(geo)).toBeLessThan(geo.panelLeft);
     expect(geo.hit, JSON.stringify(geo)).toBe("pc-toggle");
+
+    // Upright, the bar wrapped to a third row and EXIT sat on the climb button (#15763).
+    await page.setViewportSize({ width: 393, height: 852 });
+    const upright = await page.evaluate(async () => {
+      for (const [k, v] of [["--sal", "0px"], ["--sar", "0px"], ["--sat", "59px"], ["--sab", "34px"]]) document.documentElement.style.setProperty(k, v);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const top = (s) => document.querySelector(s).getBoundingClientRect().top;
+      const bar = document.getElementById("pc-bar").getBoundingClientRect();
+      return { right: bar.right, bottom: bar.bottom, up: top("#pc-up"), look: top("#pc-look"), move: top("#pc-move") };
+    });
+    expect(upright.right, JSON.stringify(upright)).toBeLessThanOrEqual(393);
+    for (const k of ["up", "look", "move"]) expect(upright[k], `${k}: ${JSON.stringify(upright)}`).toBeGreaterThanOrEqual(upright.bottom);
   });
 
   // …and pressing it again walks the real route back out, one screen per press.

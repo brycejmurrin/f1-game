@@ -330,6 +330,43 @@ test.describe("results-flow — phone landscape acceptance", () => {
 
 });
 
+// #15763: SKIP TO PARC FERMÉ sat on a steering arrow, and upright on GAS too; TOUCH steering stacked BRAKE on GAS.
+for (const [name, viewport] of [["landscape", { width: 852, height: 393 }], ["portrait", { width: 393, height: 852 }]])
+  for (const steer of ["buttons", "touch"]) test.describe(`results-flow — cooldown controls, ${name} ${steer}`, () => {
+    test.use(uiTestOptions({ touch: true, viewport }));
+
+    test("SKIP and the driving buttons never overlap", async ({ page }) => {
+      await page.addInitScript((mode) => {
+        localStorage.setItem("apex26.portraitOk", "1");
+        localStorage.setItem("apex26.steerMode", JSON.stringify(mode));
+      }, steer);
+      await startGp(page);
+      if (steer === "touch" && name === "portrait") {
+        // In the race GAS is automatic, so BRAKE has the corner to itself.
+        await expect(page.locator("#btn-throttle")).toBeHidden();
+        const b = await page.locator("#btn-brake").boundingBox();
+        expect(viewport.height - b.y - b.height, JSON.stringify(b)).toBeLessThan(30);
+      }
+      await page.evaluate(() => window.__apex.finishRace({ ceremony: true }));
+      await phase(page, "cooldown");
+      const drive = steer === "buttons" ? ["#btn-steer-left", "#btn-steer-right"] : [];
+      const ids = ["#ceremony-cooldown-skip", "#ceremony-speed", "#btn-throttle", "#btn-brake", ...drive];
+      const boxes = [];
+      for (const id of ids) {
+        await expect(page.locator(id)).toBeVisible();
+        boxes.push({ id, ...(await page.locator(id).boundingBox()) });
+      }
+      for (const a of boxes) {
+        expect(a.x, a.id).toBeGreaterThanOrEqual(-0.5);
+        expect(a.x + a.width, a.id).toBeLessThanOrEqual(viewport.width + 0.5);
+        for (const b of boxes) if (a.id < b.id) {
+          const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+          expect(apart, `${a.id} on ${b.id}: ${JSON.stringify([a, b])}`).toBe(true);
+        }
+      }
+    });
+  });
+
 test.describe("results-flow — reduced-motion phone", () => {
   test.use({ ...uiTestOptions({ touch: true, viewport: W844 }), reducedMotion: "reduce" });
   test.setTimeout(240_000);
