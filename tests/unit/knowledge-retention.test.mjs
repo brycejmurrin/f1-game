@@ -21,7 +21,7 @@
  *
  * Run: node --test tests/unit/knowledge-retention.test.mjs
  */
-import { initRepo } from "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
+import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -29,6 +29,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parse as parseYAML } from "yaml";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
 import { DECISION_ID, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mjs";
 import {
