@@ -122,7 +122,9 @@ export function settleLayout({ root } = {}) {
         // Equal is by position and value: a node replaced by an identical one has not moved.
         const equal = !!previous && JSON.stringify([...signature.values()]) === JSON.stringify([...previous.values()]);
         if (previous && !equal) {
-          const changed = [...signature.keys()].filter(e => signature.get(e) !== previous.get(e));
+          // Changed: differs from the node's own last value AND from what sat in its place (a re-render makes new nodes).
+          const placed = [...previous.values()];
+          const changed = [...signature.keys()].filter((e, i) => signature.get(e) !== previous.get(e) && signature.get(e) !== placed[i]);
           geometry.changedFrames++;
           geometry.last.push({ frame: frames, elapsedMs: Math.round(performance.now() - started), changed: changed.length,
             removed: [...previous.keys()].filter(e => !signature.has(e)).length,
@@ -144,10 +146,10 @@ export function settleLayout({ root } = {}) {
 /** One line for a failed assertion: which budget ended the wait, and what was still changing. */
 export function settleSummary(result) {
   const changes = (result.history?.contexts || []).filter(c => c.changes)
-    .map(c => ({ selector: c.selector, changes: c.changes, states: c.states }));
+    .map(c => ({ selector: c.selector, changes: c.changes, alternating: c.alternating, final: c.final, truncated: c.truncated }));
   return JSON.stringify({ stable: result.stable, reason: result.reason, frames: result.frames, elapsedMs: result.elapsedMs,
     maxFrameGapMs: result.maxFrameGapMs, longTasks: result.longTasks, animating: result.animating,
-    geometry: result.geometry, classification: changes });
+    geometry: result.geometry, classification: changes, truncated: result.truncated });
 }
 
 /** Compare observed classifier states at the same requested size across paths. */

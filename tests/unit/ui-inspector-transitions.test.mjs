@@ -113,6 +113,16 @@ test('an unsettled result names the moving element, or the frame gap when nothin
   assert.match(line, /"classification":\[\]/);
 });
 
+test('after a full re-render only the node that moved is named', async () => {
+  const dom = fixture({ children: 6 }), promise = dom.start();
+  dom.frame();
+  dom.frame(children => { dom.scope.children = children.map((c, i) => ({ ...c, rect: { ...c.rect, x: i === 5 ? 7 : 0 } })); });
+  for (let n = 0; n < 8; n++) dom.frame();
+  const { geometry } = plain(await promise);
+  assert.equal(geometry.changedFrames, 1);
+  assert.deepEqual(geometry.last[0].selectors, ['#item-5']);
+});
+
 test('a node replaced by an identical one every frame still settles', async () => {
   const dom = fixture(), promise = dom.start();
   for (let n = 0; n < 8; n++) dom.frame(children => { dom.scope.children = [{ ...children[0] }]; });
@@ -128,6 +138,8 @@ test('fixed geometry with alternating classifier values never claims settlement 
   assert.equal(result.stable, false);
   assert.equal(result.frames, 120);
   assert.equal(context.changes, 120);
+  const { final, truncated } = JSON.parse(settleSummary(result)).classification[0];
+  assert.deepEqual([final.frame, final.adaptation.pair, truncated], [120, 'off', true], 'the summary carries the last state, not the first 16');
   assert.equal(context.revisited, 119);
   assert.equal(context.alternating, 119);
   assert.equal(context.states.length, result.history.limits.statesPerContext);

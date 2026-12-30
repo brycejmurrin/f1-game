@@ -124,6 +124,12 @@ journeyTest.describe("Practice return journeys — phone landscape", () => {
     await expect(page.locator("#sel-inner")).toHaveAttribute("data-density", "compact");
     const stats = ["#sel-preview-meta > div:nth-child(2)", "#sel-preview-meta > div:nth-child(3)"];
     for (const sel of stats) await expect(page.locator(sel)).toBeVisible();
+    // #15841: opening the picker starts the cold circuit build. It starves frames for ~2 s on a CI box, which is the
+    // whole settle budget. Wait for the picker's own "prepared" state, then measure the layout.
+    await page.waitForFunction(() => {
+      const p = window.__apex.menuPrep();
+      return p.world && p.done && !p.building && !p.warming;
+    }, null, { polling: 100, timeout: BOOT_MS });
     const settled = await page.evaluate(settleLayout, { root: "#sel-inner" });
     expect(settled.stable, "the picker layout settled: " + settleSummary(settled)).toBe(true);
     const fit = await page.evaluate((stats) => {
