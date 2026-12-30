@@ -187,6 +187,49 @@ function fixtureDir(prefix) {
   return fs.mkdtempSync(path.join(scratch, prefix));
 }
 
+test("ensure_npm_prefix source installs and uses ROOT/.nvmrc before default node", () => {
+  const src = fs.readFileSync(SHIPPED, "utf8");
+  const fn = src.match(/^ensure_npm_prefix\(\) \{[\s\S]*?^ensure_static_server/m)?.[0] ?? "";
+  const need = [
+    'repo_node="$(tr -d \'[:space:]\' <"$ROOT/.nvmrc")"',
+    'nvm install "$repo_node"',
+    'nvm use "$repo_node"',
+    'for candidate in "v${repo_node}" "${repo_node}"',
+  ];
+  assert.equal(need.every((s) => fn.includes(s)), true);
+});
+
+test("ensure_npm_prefix node dir prefers .nvmrc over newest_nvm_version", (t) => {
+  const dir = fixtureDir("nvm-repo-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, ".nvmrc"), "22.23.5\n");
+  const versions = path.join(dir, "versions", "node");
+  for (const v of ["v22.23.5", "v24.0.0"]) {
+    const bin = path.join(versions, v, "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+  const bash = `
+ROOT="${dir}"
+repo_node="$(tr -d '[:space:]' <"$ROOT/.nvmrc")"
+nvm_dir="${dir}"
+${shellFn("newest_nvm_version")}
+ver=""
+if [[ -n "$repo_node" ]]; then
+  for candidate in "v\${repo_node}" "\${repo_node}"; do
+    if [[ -x "$nvm_dir/versions/node/$candidate/bin/node" ]]; then ver="$candidate"; break; fi
+  done
+fi
+if [[ -z "$ver" ]]; then
+  ver="$(newest_nvm_version "$nvm_dir/versions/node")"
+fi
+printf '%s' "$ver"
+`;
+  const r = spawnSync("bash", ["-c", bash], { encoding: "utf8", env: cleanEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "v22.23.5");
+});
+
 test("newest_nvm_version picks v22.1.0 over v9.11.2 (version order, not lexical)", (t) => {
   const dir = fixtureDir("nvm-ver-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
