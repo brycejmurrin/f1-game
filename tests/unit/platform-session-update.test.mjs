@@ -4,12 +4,10 @@
 // Run: node --test tests/unit/platform-session-update.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SOURCES = ["js/ui/update-check.js", "js/ui/platform-session.js"];
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -46,7 +44,7 @@ async function boot({ state = "menu", inRace = false, mirrorFlush } = {}) {
     Ghost: { flush: () => flushed.push("ghost") },
     InputGhost: { flush: () => flushed.push("input-ghost") },
   });
-  for (const src of SOURCES) vm.runInContext(fs.readFileSync(path.join(ROOT, src), "utf8"), ctx, { filename: path.join(ROOT, src) });
+  for (const src of SOURCES) vm.runInContext(read(src), ctx, { filename: path.join(ROOT, src) });
   vm.runInContext("PlatformSession.create(G, deps).wireLifecycle()", ctx);
   serviceWorker.dispatchEvent(new Event("controllerchange"));   // the newer worker takes over
   await settle();
