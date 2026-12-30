@@ -56,3 +56,4 @@
 {"txn":"a37ad022-5233-4c4a-a88e-14d788cf342e","at":"2026-12-30T09:40:27.260Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15677,"launch":"087f7e7d-91d5-4f04-b91c-f11ad5f19d53","to":"done","pr":15684}
 {"txn":"6d7e4e25-1e91-488a-a1fa-c827c94443db","at":"2026-12-30T10:03:26.876Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15676,"launch":"40e8f947-d40f-45d9-bc0c-c37eddfa173a","to":"done","pr":15686}
 {"txn":"451b78a9-de2e-4b08-a97b-90b70f39cfc7","at":"2026-12-30T10:49:21.857Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"reserve","issue":15662,"launch":"83699a0f-5b6c-4589-98e1-35fdc95d30ad","admit":1,"transport":"dot"}
+{"txn":"4a02f955-6294-44bd-848e-f487d7e39fcf","at":"2026-12-30T10:49:30.450Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15662,"launch":"83699a0f-5b6c-4589-98e1-35fdc95d30ad","to":"claimed"}
