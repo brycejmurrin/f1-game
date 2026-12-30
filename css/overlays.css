@@ -46,6 +46,23 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 #learn-harvest-guide strong, #learn-harvest-guide span, #learn-dive-guide strong, #learn-dive-guide span, #learn-tyre-heat-guide strong, #learn-tyre-heat-guide span { display: block; }
 #learn-harvest-guide strong, #learn-dive-guide strong, #learn-tyre-heat-guide strong { font-size: var(--fs-3); }
 #learn-harvest-guide span, #learn-dive-guide span, #learn-tyre-heat-guide span { font-size: var(--fs-2); color: var(--dim); }
+/* LEARN / steward drill cards: centred in the drivable band, not through the right dock (#15665). fitHud publishes
+   --dock-r-w on :root; shift the fixed centre left by half the stand-off and cap width so copy never paints on BOOST. */
+body:not(.desktop) :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) :is(#drill-card, #thumb-drill, #thumb-drill-lap) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) #drill-card {
+  max-width: min(26rem, 52vw, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
 /* The Dive Test's prediction chips (js/learn-drills/dive.js): one row of 44 px taps, the Charge chips' shape. */
 #learn-dive-predict:not([hidden]) { display: flex; gap: .35rem; margin-top: .3rem; }
 /* The Charge-Sustaining Lap's plan chips and RETRY (js/learn-drills/charge.js): one row of 44 px taps. */
@@ -856,14 +873,23 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   background: var(--wash-active);
 }
 /* ---- the waiting room ---- */
-/* A definition list, because that is what this is: four labelled facts about
-   the race. Grid rather than the default dl flow so label and value sit on one
-   line and the column stays narrow. */
-#vsfriend .vs-summary { margin: 0; display: flex; flex-direction: column; gap: calc(var(--gap) / 3); }
+/* A definition list, because that is what this is: labelled facts about the
+   race. ONE grid for the whole list, each row a subgrid of it, so the label
+   column is as wide as the longest label ("QUALIFYING LAP", "WEATHER
+   TRANSITION") and every value starts on the same line. A fixed 5.5em column
+   was narrower than five of the labels, which then ran over their values
+   (#15663). fit-content caps the labels at 60 % so a value always has room;
+   past that a label wraps at a space, inside its own column. */
+#vsfriend .vs-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  gap: calc(var(--gap) / 3) calc(var(--gap) * 2 / 3);
+}
 #vsfriend .vs-summary > div {
   display: grid;
-  grid-template-columns: 5.5em 1fr;
-  gap: calc(var(--gap) * 2 / 3);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: baseline;
 }
 #vsfriend .vs-summary dt {
@@ -872,7 +898,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   text-transform: uppercase;
   opacity: 0.6;
 }
-#vsfriend .vs-summary dd { margin: 0; font-size: var(--fs-2); }
+#vsfriend .vs-summary dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-2); }
 
 #vsfriend .vs-driver {
   display: flex;
@@ -927,22 +953,30 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   display: flex;
   flex-direction: column;
   gap: calc(var(--gap) / 3);
-  /* All four seats without scrolling: 4 rows + 3 gaps. Not `32 * --svhz`,
+  /* Four one-line seats without scrolling: 4 rows + 3 gaps; a row that wraps
+     for its verify buttons (below) scrolls the list instead. Not `32 * --svhz`,
      which is 32 % of the viewport (125 px at 844x390) and hid the guest row. */
   max-height: calc(4 * var(--tap-paint) + var(--gap));
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
-#vsfriend .vs-roster-seat { margin: 0; }
-/* Landscape phone (~844×390): guest rows carry verify + Remove; keep one line,
-   each row exactly one compact tap target tall (the host's own row too). */
+/* Never shrink: the list is a capped flex column, and a seat squashed back to
+   one line would drop its wrapped buttons over the next seat. It scrolls. */
+#vsfriend .vs-roster-seat { margin: 0; flex-shrink: 0; }
+/* Landscape phone (852×393): a guest row carries the verify code, CODES MATCH
+   and Remove. The name gives way first (ellipsis, down to 4em); when even that
+   does not fit — the unverified row, three fixed items in ~234 px — the row
+   WRAPS and the buttons take a second line. One line with overflow hidden cut
+   Remove at the row's right edge (#15663). Every line is one compact tap
+   target tall (the host's own row too). */
 #vsfriend .vs-roster .vs-driver {
-  flex-wrap: nowrap;
-  overflow: hidden;
+  flex-wrap: wrap;
+  row-gap: 0;
   min-height: var(--tap-paint);
   padding-top: 0;
   padding-bottom: 0;
 }
+#vsfriend .vs-roster .vs-car { flex-basis: 4em; }
 #vsfriend .vs-roster .vs-who { width: 2.6em; }
 #vsfriend .vs-roster .vs-driver [data-verify] { letter-spacing: var(--ls-2); }
 #vsfriend .vs-roster .vs-driver .vs-roster-remove {

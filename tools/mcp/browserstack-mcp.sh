@@ -2,9 +2,10 @@
 # @doc Official @browserstack/mcp-server wrapper (help/status/run): `browserstack` stdio server, env credentials only.
 # @skill mcp-probe
 # browserstack-mcp.sh — shell wrapper for the official BrowserStack MCP server.
-# MCP-ATTACHED since 2026-10-21: .mcp.json / .cursor/mcp.json /
-# .codex/config.toml launch `browserstack` through `run`, lockstepped by
-# tests/unit/agent-config.test.mjs like the other five servers.
+# OPT-IN since #9419 (2026-12-08): no default host config registers it, and
+# tests/unit/apex-tools-mcp.test.mjs asserts it stays out. Attach it with
+# `claude --mcp-config tools/mcp/browserstack.mcp.json`, or copy that block
+# into a host config.
 #
 # Official setup (BrowserStack docs, "Set up the local BrowserStack MCP
 # server"): command `npx`, args `["-y", "@browserstack/mcp-server@latest"]`,
@@ -14,8 +15,8 @@
 # MCP release than CI/tests saw). BrowserStack also offers a hosted remote
 # server (https://mcp.browserstack.com/mcp, OAuth, no local credentials);
 # that endpoint is what the claude.ai connector named `mcp.browserstack.com`
-# (permissions `mcp__mcp_browserstack_com__*` in .claude/settings.json) used —
-# it is a different attachment from this repo-configured local server.
+# (tools `mcp__mcp_browserstack_com__*`) used — it is a different attachment
+# from this repo's local server.
 #
 # CREDENTIALS: read from the process environment ONLY. Nothing is tracked,
 # defaulted or persisted by this script. No
@@ -37,7 +38,7 @@ browserstack-mcp.sh — official BrowserStack MCP (${MCP_NPM_PACKAGE})
 Commands:
   help
   status              # package pin + whether the credential env vars are set (never their values)
-  run                 # stdio MCP server (.mcp.json → bash tools/mcp/browserstack-mcp.sh run)
+  run                 # stdio MCP server (opt-in: claude --mcp-config tools/mcp/browserstack.mcp.json)
 
 Credentials come from the environment only:
   BROWSERSTACK_USERNAME    BrowserStack username (account settings)

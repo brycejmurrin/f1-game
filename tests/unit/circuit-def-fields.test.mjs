@@ -131,7 +131,7 @@ test("every field a circuit authors survives the copy into Tracks.LIST", () => {
       (ids.length > 6 ? ", …" : ""));
     assert.fail(
       "circuit def field(s) dropped by the Tracks.LIST copy:\n" + lines.join("\n") +
-      "\n\nEither copy it through in js/track/tracks.js (`const def = {…}`), or — if" +
+      "\n\nEither copy it through in js/track/core/def.js (`fromRaw`), or — if" +
       "\nthe engine only reads it off the AUTHORED def — add it to ENGINE_ONLY in" +
       "\nthis file with the reason. Do not add it to ENGINE_ONLY to make this pass:" +
       "\nif anything reads it off the BUILT def it will be undefined at runtime," +

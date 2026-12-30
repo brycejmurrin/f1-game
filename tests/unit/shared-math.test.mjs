@@ -16,7 +16,7 @@
  *   1. SEMANTICS. The behaviours the 30 migrated call sites relied on, including
  *      the two edges that made the divergent copy different, so a future
  *      "simplify" to Math.max/Math.min is a decision rather than a slip.
- *   2. THE RATCHET. No js/ file may declare its own clamp/lerp/wrap again. The
+ *   2. THE RATCHET. No js/ file may declare its own clamp/lerp/wrapDelta again. The
  *      alias form is the sanctioned spelling; a fresh private copy is the exact
  *      regression this wave exists to undo, and it is invisible to every other
  *      guard in the tree.
@@ -163,13 +163,13 @@ function jsFiles() {
 // The sanctioned alias (`const clamp = M4.clamp;`) has no parameter list, so it
 // cannot match. `clamp01`/`lerpLoc`/`lerpWrapped` are DIFFERENT functions with
 // different signatures and are deliberately out of scope — \b ends the name.
-const PRIVATE_DEF = /(?:^|\s)(?:const|let|var)\s+(clamp|lerp)\b\s*=\s*(?:function\s*)?\(|(?:^|\s)function\s+(clamp|lerp)\s*\(/;
+const PRIVATE_DEF = /(?:^|\s)(?:const|let|var)\s+(clamp|lerp|wrapDelta)\b\s*=\s*(?:function\s*)?\(|(?:^|\s)function\s+(clamp|lerp|wrapDelta)\s*\(/;
 
 // js/core/mat4.js is the home. js/render/three/ is the vendored-three TSL island,
 // where `clamp` is a NODE-graph function imported from three, not this scalar.
 const EXEMPT = (rel) => rel === "js/core/mat4.js" || rel.startsWith("js/render/three/");
 
-test("no js/ file re-declares a private clamp or lerp", () => {
+test("no js/ file re-declares a private clamp, lerp or wrapDelta", () => {
   const bad = [];
   for (const rel of jsFiles()) {
     if (EXEMPT(rel)) continue;
@@ -180,7 +180,7 @@ test("no js/ file re-declares a private clamp or lerp", () => {
     });
   }
   assert.deepEqual(bad, [],
-    "a private clamp/lerp came back. Alias the shared one instead — " +
+    "a private clamp/lerp/wrapDelta came back. Alias the shared one instead — " +
     "`const clamp = M4.clamp;` (js/core/mat4.js) — which costs nothing at the call " +
     "site because it is the same function object");
 });
@@ -193,11 +193,14 @@ test("the ratchet's regex actually fires on the shapes it is meant to catch", ()
     "  const lerp = (a, b, t) => a + (b - a) * t;",
     "  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }",
     "let lerp = function (a, b, t) { return a; };",
+    "  function wrapDelta(d, period) { return d - period * Math.round(d / period); }",
+    "const wrapDelta = (d, L) => (d > L / 2 ? d - L : d < -L / 2 ? d + L : d);",
   ]) assert.ok(PRIVATE_DEF.test(shape), `should have matched: ${shape}`);
   // …and stays off the sanctioned alias and the differently-shaped neighbours.
   for (const shape of [
     "const clamp = M4.clamp;                     // shared scalar helper (js/core/mat4.js)",
     "const clamp = M4.clamp, lerp = M4.lerp;",
+    "  const wrapDelta = M4.wrapDelta, TWO_PI = 2 * Math.PI;",
     "  const clamp01 = (v) => Math.max(0, Math.min(1, v));",
     "  function lerpWrapped(a, b, u, period) {",
     "      const f = clamp(v / vMax, 0, 1);",

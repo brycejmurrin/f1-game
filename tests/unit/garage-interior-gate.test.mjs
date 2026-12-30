@@ -200,6 +200,12 @@ it("garage sheet chrome is opaque, themed, and hides a redundant BACK", () => {
   assert.match(css,
     /@media \(orientation:\s*landscape\) \{[^]*#cs-cam-panel \{[^}]*width:\s*min\(60vw,\s*420px\)[^}]*max-height:\s*min\(calc\(100vh - var\(--safe-t\) - var\(--safe-b\) - var\(--gap\) \* 3 - var\(--cs-chrome-h\) \* 2 - 6px\),\s*240px\)/s,
     "landscape camera drawer has a wider scrollport, bounded by the room above the two-row bar (#5202)");
+  // #15681: the open panel is capped by the stack (100%); the stack widens to the room beside the sheet, no further.
+  const room = "calc(100vw - var(--safe-l) - var(--safe-r) - var(--cs-sheet-w) * var(--sheet-eff-scale, var(--ui-scale)) - var(--gap) * 2)";
+  const open = "#cs-stack:has(> #cs-cam-panel:not([hidden]))";
+  assert.deepEqual([/#cs-cam-panel \{[^}]*width:\s*min\(60vw,\s*420px\);\s*max-width:\s*min\(100%,/s.test(css),
+    css.includes(open + " { min-width: min(60vw, 420px, " + room + "); }"), css.includes(open + " > #cs-bar { max-width: min(100%, 288px); }")],
+  [true, true, true], "panel <= stack; an open stack takes the room beside the sheet; the phone bar keeps its 288px cap");
   const cap = css.match(/max-height:\s*min\(calc\(100svh[^,]+,\s*(\d+)px\)/);
   assert.ok(cap, "landscape camera cap");
   const fiveRow = 5 * 40 + 4 * 5 + 8 + 8 + 2;

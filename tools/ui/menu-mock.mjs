@@ -139,7 +139,7 @@ export function leaveToMenu() {
   // fly-by editor, the data hub, …), the install tip and the route body
   // classes are resetToTitle's job, which runs right after this: ONE shared
   // reset (tools/ui/ui-reset.mjs) that closes each layer through its own door.
-  // The quali route sets GRID = QUALIFYING LAP, and the game keeps it: every later race() would open the quali sheet instead of the grid.
+  // The quali route sets GRID = QUALIFYING, and the game keeps it: every later race() would open the quali sheet instead of the grid.
   const g = $("rs-quali-sel");
   if (g && window.__mmGrid != null && a && a.info && a.info().raceGrid !== window.__mmGrid && [...g.options].some((o) => o.value === window.__mmGrid)) { g.value = window.__mmGrid; g.dispatchEvent(new Event("change", { bubbles: true })); }
 }

@@ -1,4 +1,4 @@
-/* Apex 26 — TrackSpline: pure centreline / spline math for the tracks engine. cr()/crc() are the uniform and centripetal Catmull-Rom forms; sample, curvature, project, wallAt and postLimits read a built track. */
+/* Apex 26 — TrackSpline: pure centreline / spline math for the tracks engine. cr() is the uniform Catmull-Rom form; sample, curvature, project, wallAt and postLimits read a built track. */
 const TrackSpline = (function () {
   "use strict";
 
@@ -6,33 +6,10 @@ const TrackSpline = (function () {
 
   // Catmull-Rom for one component. UNIFORM: the parameter t is per control INDEX,
   // not per chord length, so irregular control spacing (a 260 m chord next to a
-  // 13 m one at a hairpin) overshoots. crc() below is the opt-in centripetal form.
+  // 13 m one at a hairpin) overshoots.
   function cr(p0, p1, p2, p3, t) {
     const t2 = t * t, t3 = t2 * t;
     return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-  }
-
-  // Opt-in Catmull-Rom with chord-length knots (def.splineAlpha: 0.5 =
-  // centripetal, 1 = chordal; Barry-Goldman pyramid) for the segment b->c of
-  // control points a,b,c,d (arrays, x/y/z at [0..2]); writes x/y/z to out. Knot
-  // spacing is |chord|^alpha, so it tracks irregular control spacing and does not
-  // overshoot at a hairpin — but it moves the whole path (median ~9.5 m at alpha
-  // 0.5), so it is per-circuit and off by default (buildCenterline calls cr()).
-  function crc(a, b, c, d, t, alpha, out) {
-    const EPS = 1e-6;
-    const k1 = Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + EPS, alpha);
-    const k2 = k1 + Math.pow(Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]) + EPS, alpha);
-    const k3 = k2 + Math.pow(Math.hypot(d[0] - c[0], d[1] - c[1], d[2] - c[2]) + EPS, alpha);
-    const u = k1 + t * (k2 - k1);
-    for (let i = 0; i < 3; i++) {
-      const a1 = ((k1 - u) * a[i] + u * b[i]) / k1;
-      const a2 = ((k2 - u) * b[i] + (u - k1) * c[i]) / (k2 - k1);
-      const a3 = ((k3 - u) * c[i] + (u - k2) * d[i]) / (k3 - k2);
-      const b1 = ((k2 - u) * a1 + u * a2) / k2;
-      const b2 = ((k3 - u) * a2 + (u - k1) * a3) / (k3 - k1);
-      out[i] = ((k2 - u) * b1 + (u - k1) * b2) / (k2 - k1);
-    }
-    return out;
   }
 
   function sample(track, s, out) {
@@ -378,6 +355,6 @@ const TrackSpline = (function () {
     };
   }
 
-  return { cr, crc, sample, sampleXZ, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds, packRectBuckets };
+  return { cr, sample, sampleXZ, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds, packRectBuckets };
 })();
 Object.freeze(TrackSpline);

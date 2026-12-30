@@ -12,6 +12,10 @@ html.lab-shell .shell-tab { flex: 1 0 auto; min-height: var(--tap, 44px); paddin
 html.lab-shell .shell-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--red); }
 html.lab-shell .shell-panel { display: grid; gap: var(--gap, .75rem); padding-block: var(--pad, 14px); min-width: 0; }
 html.lab-shell .shell-panel[hidden] { display: none; }
+/* The instrument left #learn-studio for .shell-instrument, so a lab's two-column studio grid (sandbox.css, aero,
+   braking and vsc's own, and telemetry's .workspace) kept the controls in one column beside an empty one: 57% of the panel (#15681). */
+html.lab-shell .shell-panel > :is(#learn-studio, .workspace) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
+html.lab-shell .shell-panel > #learn-studio > * { grid-area: auto; }
 html.lab-shell .shell-panel > details { padding: 0; }
 html.lab-shell .shell-panel > details > summary { display: none; }
 html.lab-shell .shell-drill { position: sticky; bottom: 0; z-index: 3; display: grid; gap: .35rem;

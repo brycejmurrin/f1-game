@@ -529,16 +529,58 @@ test("all lighting knobs resolve independently across shipped day, dusk and nigh
         continue;
       }
       assert.notEqual(tuned[d.id], shipped[d.id], d.id);
-      assert.equal(LT[d.id], shipped[d.id], d.id);
+      // perChunkLights is a performance choice: photo mode keeps the player's save.
+      assert.equal(LT[d.id], (d.id === "perChunkLights" ? tuned : shipped)[d.id], d.id);
       assert.ok(store.setPhoto(d.id, tuned[d.id]), d.id);
     }
     store.apply();
     assert.deepEqual({ ...LT }, tuned);
     store.resetPhoto();
-    assert.deepEqual({ ...LT }, { ...shipped, festive: tuned.festive });
+    assert.deepEqual({ ...LT }, { ...shipped, festive: tuned.festive, perChunkLights: tuned.perChunkLights });
     store.endPhoto();
     assert.deepEqual({ ...LT }, tuned);
     assert.equal(JSON.stringify(store.profiles), saved);
+  }
+});
+
+// #15517: storm borrows rain's save slot, so RESET must pin rain's shipped value there.
+test("RESET in a storm pins rain's shipped colours, not the storm grade", () => {
+  const defs = [...DEFS, { id: "tint", def: 0, min: -5, max: 5 }];
+  const presets = { "bahrain|dusk|rain": { tint: 0.5 }, "bahrain|dusk|storm": { tint: -1.2 } };
+  const h = loadStore({ defs, presets, saved: { tint: 3 }, weather: "storm" });   // legacy flat save = player "*"
+  h.store.set("tint", 2);
+  assert.equal(h.store.tuned(), 1);
+  h.store.reset();
+  h.store.apply();
+  assert.equal(h.store.tuned(), 0, "storm: the pin is a mask, not an edit");
+  assert.equal(resolved(h, "bahrain", "dusk", "rain", "tint"), 0.5, "rain keeps its own shipped tint");
+  assert.equal(h.store.tuned(), 0, "rain: still a mask");
+  delete h.store.profiles["*"]; h.store.reset();
+  assert.equal(resolved(h, "bahrain", "dusk", "storm", "tint"), -1.2, "with no global layer a storm keeps its grade");
+});
+
+test("photo mode keeps a saved perChunkLights of 0 until it is edited there", () => {
+  const defs = [...DEFS, { id: "perChunkLights", def: 0, min: 0, max: 1 }];
+  const presets = { "bahrain|dusk|wet": { perChunkLights: 0.4, keyMul: 1.2 } };
+  for (const slot of ["*", "bahrain|dusk|wet"]) {
+    const saved = { [slot]: { perChunkLights: 0, keyMul: 0.5 } };
+    const { store, LT, state } = loadStore({ defs, presets, saved });
+    store.beginPhoto();
+    assert.equal(LT.perChunkLights, 0, slot);
+    assert.equal(LT.keyMul, 1.2, "a look knob still starts from the shipped value");
+    store.setPhoto("perChunkLights", 0.4);   // the shipped value is an edit here
+    store.apply();
+    assert.equal(LT.perChunkLights, 0.4);
+    assert.equal(store.photoDirty(), true);
+    store.setPhoto("perChunkLights", 0);
+    assert.equal(store.photoDirty(), false, "back on the saved value is no edit");
+    store.setPhoto("perChunkLights", 1);
+    store.resetPhoto();
+    assert.equal(LT.perChunkLights, 0, "photo RESET returns to the save");
+    store.endPhoto();
+    store.persist();
+    assert.equal(LT.perChunkLights, 0);
+    assert.deepEqual(state.profilesInStore, saved);
   }
 });
 

@@ -376,7 +376,7 @@ test("PROBE_NEXT tells the cars about the probes; BISECT_NEXT stays for a red wi
 // #12055 fix 2 (train #12026, 2026-12-14: 8 cars onto 50bf00ad while the tip already failed menu-baseline.spec.js,
 // base run 49378801557) and fix 5 (the halving bisect is untouched).
 test("fix 2: tipBaseRed holds non-fixers only while the tip is the base a base run proved red", async () => {
-  const { tipBaseRed, baseRedWait, TIP_RED, starvedPrs, WAITING, trainHistory: hist } = await import("../../tools/ci/merge-train.mjs");
+  const { tipBaseRed, baseRedWait, TIP_RED, starvedPrs, WAITING, trainHistory: hist, trainSize, TRAIN_MAX, TRAIN_BASE } = await import("../../tools/ci/merge-train.mjs");
   const now = Date.parse("2026-12-14T20:30:00Z"), tip = "50bf00ad".padEnd(40, "0");
   const row = (o) => ({ number: 12026, base: tip, closed: "2026-12-14T20:06:28Z", outcome: "stale", cause: "base", sig: ["tests/specs/menu-baseline.spec.js"], tipRed: true, cars: [{ pr: 1, head: "b".repeat(40) }], ...o });
   assert.deepEqual(tipBaseRed([row()], tip, { now }), { train: 12026, specs: ["tests/specs/menu-baseline.spec.js"] });
@@ -390,7 +390,8 @@ test("fix 2: tipBaseRed holds non-fixers only while the tip is the base a base r
   assert.equal(starvedPrs([`- #4: ${why}`, `- #4: ${why}`, `- #4: ${why}`]).size, 0, "a tip-red hold counts toward no starvation");
   assert.equal(starvedPrs([`- #4: ${WAITING}: x`, `- #4: ${WAITING}: x`, `- #4: ${WAITING}: x`]).has(4), true);
   // fix 5: a stale base-red close halves nothing; a car's red still halves the cap (unchanged).
-  assert.equal(hist([row()], { now }).cap, 8, "a base red is no car's red: full size");
+  assert.equal(hist([row()], { now }).cap, TRAIN_MAX, "a base red is no car's red: no bisect (the ceiling is trainHistory's no-bisect value)");
+  assert.deepEqual([TRAIN_BASE, trainSize([row()], { now }).size], [8, 8], "and the next train is full size: the base, neither grown nor shrunk");
   assert.ok(hist([row({ outcome: "red", cause: undefined, tipRed: undefined, cars: [1, 2, 3, 4].map((pr) => ({ pr, head: "b".repeat(40) })) })], { now }).cap < 8, "a car's red still halves");
 });
 

@@ -7,7 +7,7 @@
  *         `version < v || usage === DynamicDrawUsage`, with updateRanges already cleared) — the plain-Mesh
  *         instance-rate families go to StreamDrawUsage (upload = the written range, when written); the InstancedMesh
  *         families keep Dynamic, because three relays an InstancedMesh's matrices into its draw buffer once per frame.
- *         apex26.tlxDynUsage=1 is the kill switch. */
+ *         The InstancedMesh families are the blob and decal runs. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -105,7 +105,7 @@ async function rig(t, ls = {}) {
     ${SRC.r1}
     ${SRC.streams}
     return { createInstancedBatch, updateInstances, _writeInstanceMatrices, _mirOf, _coAppend, _coRuns, ensureStream, wrapStream, uploadStream,
-      materialFor, resetRecs, drawList, usage: _instUsage, usageOf: _instUsageOf, aiOn: _aiInst,
+      materialFor, resetRecs, drawList, usage: _instUsage,
       _coDrop, _dropQueue, flushDropped, warm: (p) => { _warmPending = p; }, instShow: _instShow };`);
   const R = mk(THREE, TSL, scene, renderer, camera, storage, lit, globalThis, util);
   const bytes = (fn) => { fg.reset(); fn(); return fg.bytes.bufferSubData; };
@@ -130,11 +130,10 @@ function batchOf(h, n, withColors = true) {
   return b;
 }
 
-test("A-H1: an attribute-instanced batch uploads 0 bytes over two unchanged renders; Dynamic (the kill switch) re-sends it whole", async (t) => {
+test("A-H1: an attribute-instanced batch uploads 0 bytes over two unchanged renders", async (t) => {
   const N = 500;
   const on = await rig(t);
-  assert.equal(on.R.aiOn, true, "the attribute path (A2) is the default");
-  assert.equal(on.R.usage, THREE.StreamDrawUsage, "Stream by default");
+  assert.equal(on.R.usage, THREE.StreamDrawUsage, "Stream");
   const b = batchOf(on, N);
   assert.ok(!b.imesh.isInstancedMesh, "a plain Mesh");
   assert.equal(b.imesh.instanceMatrix.usage, THREE.StreamDrawUsage);
@@ -143,14 +142,6 @@ test("A-H1: an attribute-instanced batch uploads 0 bytes over two unchanged rend
   const steady = on.bytes(() => { on.render(); on.render(); });
   assert.equal(steady, 0, "two unchanged renders (a two-pass frame) re-send nothing");
 
-  const off = await rig(t, { "apex26.tlxDynUsage": "1" });
-  assert.equal(off.R.usage, THREE.DynamicDrawUsage, "apex26.tlxDynUsage=1 restores Dynamic");
-  const d = batchOf(off, N);
-  assert.equal(d.imesh.instanceMatrix.usage, THREE.DynamicDrawUsage);
-  off.render();
-  const forced = off.bytes(() => { off.render(); off.render(); });
-  t.diagnostic(`two unchanged renders of a ${N}-instance batch: Stream ${steady} B, Dynamic ${forced} B`);
-  assert.equal(forced, 2 * N * (64 + 12), "Dynamic: the whole mat4 stream and the whole tint, every render");
 });
 
 test("A-H1: a changed frame uploads exactly the written range — matrices alone, then matrices + tint — and only once", async (t) => {
@@ -297,73 +288,19 @@ test("#2150: freeing a coalesced source releases its run's RenderObjects (and qu
   assert.equal(ob2, 1); assert.equal(vw2, 1); assert.equal(listeners(rec2.mat), before);
 });
 
-test("A-H1: the InstancedMesh families keep Dynamic — the real caster, redrawn by one pass after a rewrite, still reaches the GPU (Stream does too on r187)", async (t) => {
-  // The tlxAttrInst=0 fallback batch is a padded InstancedMesh: Dynamic matrices, Stream tint (a named attribute).
-  const fb = await rig(t, { "apex26.tlxAttrInst": "0" });
-  const ib = batchOf(fb, 8);
-  assert.equal(ib.imesh.isInstancedMesh, true);
-  assert.equal(ib.imesh.instanceMatrix.usage, THREE.DynamicDrawUsage, "fallback InstancedMesh: Dynamic");
-  assert.equal(fb.R.usageOf(ib.imesh), THREE.DynamicDrawUsage);
-  assert.equal(ib.imesh.geometry.getAttribute("instanceTint").usage, THREE.StreamDrawUsage, "its tint is a plain named attribute");
-  // The REAL tlx-shadow caster on the real renderer, one three frame: sun pass (40 rows), lamp pass (9 rows), then
-  // the lamp pass again after a rewrite. three relays an InstancedMesh's matrices into the buffer it draws ONCE PER
-  // FRAME PER RENDER OBJECT (the BEFORE_FRAME node update), so each pass's first draw of a frame gets its rows
-  // either way; a second draw by the same pass gets them only from Dynamic's per-render() re-send.
-  // A-H4 (tlx-hunt4c.test.mjs) made the caster attribute-instanced by default; apex26.tlxCasterAttr=0 is the
-  // InstancedMesh caster this test pins.
-  const shipped = await casterBytes(t, null);
-  t.diagnostic(`caster, Dynamic (tlxCasterAttr=0): sun ${shipped.sun} B, lamp ${shipped.lamp} B, lamp again ${shipped.again} B`);
-  assert.equal(shipped.sun, 40 * 64, "the sun pass uploads its 40 rows");
-  assert.equal(shipped.lamp, 9 * 64, "the lamp pass, same frame, uploads its own 9 rows");
-  assert.ok(shipped.again >= 9 * 64, "the lamp pass redrawn after a rewrite: re-sent (the whole padded array)");
-  const forced = await casterBytes(t, THREE.StreamDrawUsage);
-  t.diagnostic(`caster forced to Stream: sun ${forced.sun} B, lamp ${forced.lamp} B, lamp again ${forced.again} B`);
-  assert.equal(forced.lamp, 9 * 64, "a pass's first draw of the frame is relayed under Stream too");
-  // r186 relayed the matrices once per frame, so Stream's second draw uploaded 0 B and drew stale rows; r187 reads the
-  // columns from instanceMatrix's own buffer, so the rewrite's range reaches the GPU under Stream too (tlx-hunt4c).
-  assert.equal(forced.again, 9 * 64, "r187: under Stream the rewrite before the second draw reaches the GPU (its range)");
-});
-// One frame of the real caster: { sun, lamp, again } bufferSubData bytes; `usage` forces every InstancedBufferAttribute's.
-async function casterBytes(t, usage) {
-  const h = await rig(t);
-  const IBA = THREE.InstancedBufferAttribute.prototype, own = Object.prototype.hasOwnProperty.call(IBA, "setUsage");
-  const base = IBA.setUsage;
-  if (usage !== null) IBA.setUsage = function () { return base.call(this, usage); };
-  const ls0 = globalThis.localStorage;
-  globalThis.localStorage = { getItem: (k) => (k === "apex26.tlxCasterAttr" ? "0" : null), setItem() {}, removeItem() {} };
-  try {
-    let sys;
-    try { sys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer: h.renderer, isWebGPU: () => !!h.renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false }); }
-    finally { globalThis.localStorage = ls0; }
-    assert.ok(sys.S.enabled && sys.S.lampEnabled, "sun and lamp maps on (desktop)");
-    const n = 40;
-    const batch = { geo: buildTri(), instances: n, srcMatrices: mats(n), packMatrices: null, visible: n };
-    const castInto = (begin, end, pack, k) => { begin(); batch.packMatrices = pack; sys.castInstanced(batch, k); end(); };
-    const VP = new Float32Array(new THREE.Matrix4().elements);
-    const sun = (pack, k) => castInto(() => sys.shadowBegin(VP), () => sys.shadowEnd(), pack, k);
-    const lamp = (pack, k) => castInto(() => sys.lampShadowBegin(VP, 0), () => sys.lampShadowEnd(), pack, k);
-    sun(mats(n, 1), n); lamp(mats(9, 1), 9);   // first sight in each pass's context (buffers, VAOs)
-    await new Promise((r) => setTimeout(r, 5));   // the next three frame (three's rAF loop ticks the node frame)
-    return { sun: h.bytes(() => sun(mats(n, 2), n)), lamp: h.bytes(() => lamp(mats(9, 3), 9)), again: h.bytes(() => lamp(mats(9, 4), 9)) };
-  } finally {
-    if (own) IBA.setUsage = base; else delete IBA.setUsage;
-  }
-}
-
-test("A-H1: tlx.js wiring — every plain-Mesh family on _instUsage, every InstancedMesh site Dynamic, the knob read once", () => {
-  assert.match(TLX, /let _instUsage = THREE\.StreamDrawUsage;\s*if \(TLXUtil\.latchUnless1\("apex26\.tlxDynUsage"\)\) _instUsage = THREE\.DynamicDrawUsage;/);
-  assert.match(TLX, /const _instUsageOf = \(mesh\) => \(mesh\.isInstancedMesh \? THREE\.DynamicDrawUsage : _instUsage\);/);
+test("A-H1: tlx.js wiring — every plain-Mesh family on _instUsage, every InstancedMesh site Dynamic", () => {
+  assert.match(TLX, /const _instUsage = THREE\.StreamDrawUsage;/);
   assert.match(fnSource(TLX, "function _instColorAttr(imesh, cap) {"), /next\.setUsage\(_instUsage\);/);
-  assert.match(fnSource(TLX, "function createInstancedBatch(data, matrices, colors, opts) {"), /imesh\.instanceMatrix\.setUsage\(_instUsageOf\(imesh\)\);/);
-  assert.match(SRC.mir, /im\.instanceMatrix\.setUsage\(_instUsageOf\(im\)\);/);
+  assert.match(fnSource(TLX, "function createInstancedBatch(data, matrices, colors, opts) {"), /imesh\.instanceMatrix\.setUsage\(_instUsage\);/);
+  assert.match(SRC.mir, /im\.instanceMatrix\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function _coRun(geo, neg) {"), /ib\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function ensureStream(slot, verts) {"), /ib\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function wrapStream(slot, arr) {"), /ib\.setUsage\(_instUsage\);/);
-  // The InstancedMesh runs (A6 blob, F3 decal) and the caster keep Dynamic.
+  // The InstancedMesh runs (A6 blob, F3 decal) keep Dynamic; the caster has none (A-H4).
   assert.match(fnSource(TLX, "function _blobAppend(model, w, l) {"), /im\.instanceMatrix\.setUsage\(THREE\.DynamicDrawUsage\);/);
   assert.match(fnSource(TLX, "function _decalAppend(geo, w, mat) {"), /im\.instanceMatrix\.setUsage\(THREE\.DynamicDrawUsage\);/);
-  assert.match(SHADOW, /m = new THREE\.InstancedMesh\(casterGeo\(batch\.geo\), depthMat[\s\S]{0,700}m\.instanceMatrix\.setUsage\(THREE\.DynamicDrawUsage\);/);
-  // No other Dynamic site crept back in tlx.js (two InstancedMesh runs + the releaseGeoMirrors skip + the knob).
+  assert.doesNotMatch(SHADOW, /new THREE\.InstancedMesh\(|DynamicDrawUsage\)/);
+  // No other Dynamic site crept back in tlx.js (the two InstancedMesh runs).
   assert.equal((TLX.match(/setUsage\(THREE\.DynamicDrawUsage\)/g) || []).length, 2);
   // Every write site pushes a range and bumps the version (a Stream buffer uploads nothing otherwise).
   const wim = fnSource(TLX, "function _writeInstanceMatrices(imesh, matrices, colors, n, firstDirty = 0) {");

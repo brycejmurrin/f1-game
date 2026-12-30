@@ -19,8 +19,8 @@ import path from "node:path";
 import { isMain } from "../lib/is-main.mjs";
 
 /** The doc generators, in the order `npm run gen:docs` runs them. Each
- *  exports `TARGET`, the repo-relative file it writes. The last is not a doc: gen-quali-calib writes the CALIB
- *  block of js/race/quali-model.js and is listed so the edit hook refuses a hand edit of that block. */
+ *  exports `TARGET`, the repo-relative file it writes. Not a doc: gen-quali-calib writes the CALIB
+ *  block of js/race/quali-model.js, listed so the edit hook refuses a hand edit; so are gen-cursor-agents' cards. */
 export const GENERATORS = [
   "./gen-tools-readme.mjs",
   "./gen-output-surface.mjs",
@@ -30,6 +30,7 @@ export const GENERATORS = [
   "./gen-arch-table.mjs",
   "../docs/gen-agent-index.mjs",
   "./gen-quali-calib.mjs",
+  "./gen-cursor-agents.mjs",
 ];
 
 /** `tools/gen/gen-*.mjs` files that export a `.md` TARGET but are deliberately NOT in GENERATORS, each with its

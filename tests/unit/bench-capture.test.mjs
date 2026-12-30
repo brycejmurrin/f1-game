@@ -23,6 +23,7 @@ function load(extra) {
     setInterval: () => 1, clearInterval: () => {},
   }, extra);
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInNewContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
   const B = vm.runInNewContext(SRC + "\n;BenchCapture", ctx, { filename: absSrc("js/perf/bench-capture.js") });
   return { B, store, ctx };
 }
@@ -44,7 +45,9 @@ test("bench-capture: logs keep every warn/error, sample info after the first CAP
 
 test("bench-capture: rAF gap buckets and per-render-call GPU times from three's timestamp uids", () => {
   const { B } = load();
-  assert.deepEqual(J(B.gapStats([16, 17, 40, 60, 120, 300, 1500])), { frames: 7, max: 1500, over33: 5, over50: 4, over100: 3, over250: 2, over1000: 1 });
+  // A floored 33.3 ms gap reads 33 and an exact 50 is 50: both count (#15642).
+  assert.deepEqual(J(B.gapStats([16, 17, 33, 50, 100])), { frames: 5, max: 100, missed: 8, over33: 3, over50: 2, over100: 1, over250: 0, over1000: 0 });
+  assert.deepEqual(J(B.gapStats([16, 17, 40, 60, 120, 300, 1500])), { frames: 7, max: 1500, missed: 116, over33: 5, over50: 4, over100: 3, over250: 2, over1000: 1 });
   const ts = new Map([["r:0:5:f10", 1.5], ["r:1:6:f10", 3.25], ["c:0:7:f10", 0.5], ["r:0:5:f11", 2], ["r:1:6:f11", 4], ["junk", 9]]);
   const p = J(B.passTimes(ts));
   assert.equal(p.frame, 11);
@@ -250,7 +253,7 @@ test("bench-capture: rAF gaps live in a fixed-size ring; 25000 pushes keep the n
   assert.equal(r.n, B.GAP_CAP);
   assert.deepEqual(J(B.gapStats(r)), J(B.gapStats(all.slice(-B.GAP_CAP))), "the ring's summary is the old newest-20000 array's");
   const small = B.gapRing(); [16, 17, 40, 60, 120, 300, 1500].forEach((g) => B.gapPush(small, g));
-  assert.deepEqual(J(B.gapStats(small)), { frames: 7, max: 1500, over33: 5, over50: 4, over100: 3, over250: 2, over1000: 1 });
+  assert.deepEqual(J(B.gapStats(small)), { frames: 7, max: 1500, missed: 116, over33: 5, over50: 4, over100: 3, over250: 2, over1000: 1 });
 });
 
 test("bench-capture keeps legacy calls and distinguishes cumulative renders from frame draws", () => {

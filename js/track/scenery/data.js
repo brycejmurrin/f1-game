@@ -84,8 +84,7 @@ const TrackSceneryData = (function () {
   // geometry. There is no theme table: the per-theme rows were identical copies
   // of the emitter defaults and never selected (#3298).
   //
-  // BUDGET: tyre "double"/"pyramid" multiply the tyre count and fence
-  // "hoarding"/"palisade" are heavier than mesh. They appear only on circuits
+  // BUDGET: fence "hoarding"/"palisade" are heavier than mesh. They appear only on circuits
   // with measured headroom. Families: marshal, rail, fence, tyre, board,
   // gantry, camera, hoarding (each circuit's `kit` row lists them).
 

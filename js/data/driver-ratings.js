@@ -71,30 +71,19 @@ const DriverRatings = (function () {
   const SKILL_SPAN = 0.0232;    // × (pace/100)
   const SKILL_JITTER = 0.00522;
 
-  const roundClamp = (v, lo, hi) => Math.round(clamp(v, lo, hi));
-
-  // Fallback for a code not in BASE. Anchored on the car's tier (a tier-4 seat
-  // rarely holds a 90-pace driver) and spread by the code's hash so two unknown
-  // drivers are not clones of each other.
+  // Fallback for a code in neither BASE nor HIRES. The five quality axes are the
+  // car tier's anchor (a tier-4 seat rarely holds a 90-pace driver) and never read
+  // the code: the letters a player types must not set how good they are (#15549).
+  // Only the style axes hash the code, so two unknown drivers still race differently.
   function fromTier(tier, code) {
     const t = clamp(tier | 0, 0, 4);
-    const h = Hash32.fnv1a(code || "???");
-    const spread = (n) => ((h >>> (n * 5)) & 31) - 15;      // -15..+16, stable per code
-    // The style axes read a SECOND hash. spread(6) shifts by 30, which leaves 2
-    // bits of a 32-bit hash, so optimism was always -15..-12 and every unrated
-    // driver was ~-0.45 optimistic. Re-deriving them changes the style traits
-    // of unrated codes only (MY TEAM hires, user codes, rivals); BASE/HIRES rows
-    // and the five quality axes keep their exact values.
-    const h2 = Hash32.mix(h);
-    const spread2 = (n) => ((h2 >>> (n * 5)) & 31) - 15, st = (n) => clamp(spread2(n), -STYLE_SCALE, STYLE_SCALE);
+    // Six 5-bit fields of the mixed hash, -15..+16 each, stable per code.
+    const h = Hash32.mix(Hash32.fnv1a(code || "???"));
+    const st = (n) => clamp(((h >>> (n * 5)) & 31) - 15, -STYLE_SCALE, STYLE_SCALE);
     const anchor = 88 - t * 4;
     return {
-      pace:        roundClamp(anchor + spread(0) * 0.35, 60, 96),
-      craft:       roundClamp(anchor + spread(1) * 0.45, 55, 96),
-      awareness:   roundClamp(anchor + spread(2) * 0.50, 55, 94),
-      consistency: roundClamp(anchor + spread(3) * 0.45, 55, 94),
-      experience:  roundClamp(45 + spread(4) * 2.0, 5, 100),
-      // Style from the second hash — not zero-mean for unrated codes (only BASE is).
+      pace: anchor, craft: anchor, awareness: anchor, consistency: anchor, experience: 45,
+      // Style from the hash — not zero-mean for unrated codes (only BASE is).
       aggression: st(0), optimism: st(1), composure: st(2), tyreCare: st(3), qualiBias: st(4), ersBias: st(5),
     };
   }

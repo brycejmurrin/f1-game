@@ -254,3 +254,11 @@ test("cabinet BACK returns focus to the button that opened it", () => {
   doc.getElementById("trophy-cabinet-close").click();
   assert.equal(doc.activeElement.id, "cr-licence");
 });
+
+// #15681: the reset zeroes list padding and .pane clips outside markers, so the cabinet's numbers were cut.
+test("the Trophy Cabinet lists keep room for a two-digit marker", () => {
+  const css = readFileSync(join(ROOT, "css/components.css"), "utf8");
+  const pad = (rule) => Number((css.split(rule + " { padding-inline-start: ")[1] || "0").split("em;")[0]);
+  assert.ok(pad(":is(#trophy-cabinet-ladder, #trophy-cabinet-list)") >= 2, "both ordered lists: two digits and the dot fit");
+  assert.ok(pad("#trophy-cabinet-ladder ul") > 0, "the nested checklist is indented too");
+});
