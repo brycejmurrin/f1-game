@@ -173,6 +173,9 @@ export function legReport(path3, g, { hardware, cap = null, level = 0 }) {
   const compileErrors = (g.console || []).filter((line) => /(?:Async render pipeline creation failed|Render pipeline creation failed|ShaderModule|fragment error|vertex error)/i.test(String(line)));
   if (compileErrors.length) bad.push(`${path3}: ${compileErrors.length} shader/pipeline console errors — ${String(compileErrors[0]).slice(0, 200)}`);
   if (g.ok !== true || g.phase !== "done") bad.push(`${path3}: did not finish (phase=${g.phase}, ok=${g.ok})${g.error ? " — " + String(g.error).slice(0, 200) : ""}`);
+  // A missed race gate times the start lights and still finishes done/ok (#15397). On every image: the frame times are
+  // not a race's whichever adapter drew them. A leg that never asked for a race writes no `race`.
+  if (g.race && g.race.reached === false) bad.push(`${path3}: RACE NOT REACHED in ${g.race.gateMs} ms — this leg timed the start lights, not the race`);
   // An ABSENT count must not read as clean (PERF-FINDINGS 2e). Hardware-only:
   // on a software image a leg that cannot bring its backend up is information,
   // not a regression signal.
