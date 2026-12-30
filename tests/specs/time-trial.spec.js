@@ -6,7 +6,7 @@ import { BOOT_MS, test as journeyTest, bootApex, collectPageErrors } from "../he
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { saveSharedCard } from "../helpers/share-card.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
-import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
+import { settleLayout, settleSummary } from "../../tools/ui/explorer/transitions.mjs";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -125,7 +125,7 @@ journeyTest.describe("Practice return journeys — phone landscape", () => {
     const stats = ["#sel-preview-meta > div:nth-child(2)", "#sel-preview-meta > div:nth-child(3)"];
     for (const sel of stats) await expect(page.locator(sel)).toBeVisible();
     const settled = await page.evaluate(settleLayout, { root: "#sel-inner" });
-    expect(settled.stable, "the picker layout settled").toBe(true);
+    expect(settled.stable, "the picker layout settled: " + settleSummary(settled)).toBe(true);
     const fit = await page.evaluate((stats) => {
       const box = (sel) => {
         const r = document.querySelector(sel).getBoundingClientRect();
