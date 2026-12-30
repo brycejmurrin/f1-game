@@ -63,3 +63,4 @@
 {"txn":"f3f96d60-df45-4b9e-9828-56173a9e4e5f","at":"2026-12-30T10:53:16.729Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15662,"launch":"83699a0f-5b6c-4589-98e1-35fdc95d30ad","to":"delivered","task":"6b34e1f1-43f4-83e9-a2cd-a68a1c87e06c"}
 {"txn":"9101db92-51a5-4799-a59f-756b211c6246","at":"2026-12-30T12:05:04.592Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15662,"launch":"83699a0f-5b6c-4589-98e1-35fdc95d30ad","to":"done","pr":15711}
 {"txn":"84db227c-7baf-49f5-a701-0fb176c8e2a0","at":"2026-12-30T12:20:21.334Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"reserve","issue":15712,"launch":"02fe2216-6859-4426-b3bf-0903493b5177","admit":1,"transport":"dot"}
+{"txn":"15bb2410-2964-4721-9b79-c33ab6f654eb","at":"2026-12-30T12:20:30.736Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15712,"launch":"02fe2216-6859-4426-b3bf-0903493b5177","to":"claimed"}
