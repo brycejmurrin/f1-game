@@ -923,6 +923,7 @@
     "tests/unit/gt-cabin.test.mjs",
     "tests/unit/guards-record-seed.test.mjs",
     "tests/unit/guards-record.test.mjs",
+    "tests/unit/h14-vm.test.mjs",
     "tests/unit/handoff-check.test.mjs",
     "tests/unit/harness-display.test.mjs",
     "// #13509 m1: Hash32 golden vectors (FNV-1a, mix, unit) over the real js/core/hash32.js. ~0.1 s.",
