@@ -1521,6 +1521,9 @@ test("arcFrac's dry-back tau follows WeatherArc.TAU_DRY (no private copy)", () =
   assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-1))) < 1e-9, `shipped tau: ${amb()}`);
   ctx.WeatherArc = { TAU_DRY: TAU * 2 };
   assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-0.5))) < 1e-9, `retuned tau reaches arcFrac: ${amb()}`);
+  // The arc's own drying lag (a long race's, #15545) wins over the constant.
+  arc.tauD = TAU * 3;
+  assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-1 / 3))) < 1e-9, `the arc's own tau: ${amb()}`);
 });
 
 test("lapsOn: a stop in a box BEFORE the line is not a lap old at the next crossing", () => {

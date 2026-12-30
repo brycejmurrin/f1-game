@@ -440,12 +440,12 @@ const TyreModel = (function () {
   const tAmb = (w) => T_AMBIENT[asRain(w)] ?? T_AMBIENT.dry;
   const tTrackDelta = (w) => T_TRACK_DELTA[asRain(w)] ?? T_TRACK_DELTA.dry;
   // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
-  // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
+  // start weather with the arc's own drying lag (tauD, else weather-arc.js's TAU_DRY); holding f = 1 until the arc let go stepped the air 13 -> 30 C
   // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
   // WeatherArc.TAU_DRY is read at call time, never copied: weather-arc.js loads after this file, and a private
   // copy would drift from the road's own dry-back when that lag is retuned (#12621).
   function arcFrac(arc) {
-    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / WeatherArc.TAU_DRY);
+    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / (arc.tauD || WeatherArc.TAU_DRY));
     return clamp(arc.t / arc.dur, 0, 1);
   }
   // A re-targeted arc starts at amb0/trk0, the temperatures when armed (arcTemps of the arc it replaced, #9140 H3).

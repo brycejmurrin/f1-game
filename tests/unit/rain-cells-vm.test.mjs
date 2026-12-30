@@ -77,7 +77,7 @@ test("wear-off automatic tread change keeps deep-water braking continuous across
     apex.seed(81);
     G.raceChangeable = true;
     G.wxArcPlan = { to: "rain", dur: 343 };
-    await game.race("monza", "day", "dry", { laps: 10 });
+    await game.race("monza", "day", "dry", { laps: 5 });   // 5: the drying lag as written (#15545)
     apex.headless(true);
     const arc = G.weatherArc, car = G.player;
     assert.ok(arc.cell?.v, "the real weather plan generates a moving shower");

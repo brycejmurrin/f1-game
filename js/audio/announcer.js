@@ -244,11 +244,11 @@ var Announcer = (function () {
         // arc's whole length (#10269 m2: 5 minutes said, wet at 83 s). The
         // preview is the same draw as the cached plan unless a host set it; a
         // mismatch, or a shower that never wets the road (null), says nothing.
-        let inS = plan.dur;
-        if (RAIN_TO[plan.to]) {
-          const wx = G.wxArc, a = wx && wx.previewArc ? wx.previewArc() : null;
-          inS = a && a.to === plan.to && a.dur === plan.dur && Number.isFinite(a.wetIn) ? a.wetIn : null;
-        }
+        // Both count from the green, so a change that starts late adds its `start` (#15545).
+        const wx = G.wxArc, a = wx && wx.previewArc ? wx.previewArc() : null;
+        const same = a && a.to === plan.to && a.dur === plan.dur, start = same && a.start || 0;
+        const inS = RAIN_TO[plan.to] ? (same && Number.isFinite(a.wetIn) ? start + a.wetIn : null)
+          : a && !same ? null : start + plan.dur;
         if (inS != null) st.forecast = { to: plan.to, inS };
       }
       if (info.session === "tt" && typeof GameStore !== "undefined" && GameStore.ttBoard && info.track) {
