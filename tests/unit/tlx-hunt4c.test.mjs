@@ -7,7 +7,7 @@
  * `race.warm.mirror` / `mirrorDeferred` / `mirrorLazy` / `total`, `gov.open.maxMs`.
  *   A-H4    the instanced shadow caster is a plain Mesh drawing `count` instances from its own instance-rate buffer
  *           (iM0..3, StreamDrawUsage, no UBO pad) on a depth material with the attribute instance step, instead of a
- *           padded Dynamic InstancedMesh (apex26.tlxCasterAttr=0 restores that exactly).
+ *           padded Dynamic InstancedMesh (gone, #15588).
  *   B-F3.1  an AUTO mirror setting skips the program warm's mirror stage (and W1's 4x4 mirror draw) at the lights and
  *           owes it to the first mirrorBegin, which refuses its pass and has present() run it alone, owned like the
  *           entry warm; an explicit ON warms it eagerly; OPT-IN since the B-F3.1 decision: unset (or "0") is the eager stage, apex26.tlxMirWarmLazy=1 defers it. */
@@ -162,28 +162,29 @@ test("A-H4: sun -> lamp -> lamp -> car rewrites in ONE frame: each draw sees its
   }
 });
 
-test("r187: a Stream InstancedMesh caster redrawn after a rewrite draws the NEW rows (the per-frame relay is gone)", async (t) => {
-  // r186 relayed an InstancedMesh's matrices into a separate buffer once per frame per render object, so a second
-  // Stream draw in one frame read the first's rows (the hazard A-H1/A-H4 designed around). r187's
-  // createInstanceMatrixNode reads the columns straight from instanceMatrix's own buffer, so the rewrite reaches the
-  // GPU through the attribute version. The attribute caster stays the default (A-H4); this pins the upstream change.
-  const IBA = THREE.InstancedBufferAttribute.prototype, own = Object.prototype.hasOwnProperty.call(IBA, "setUsage"), base = IBA.setUsage;
-  IBA.setUsage = function () { return base.call(this, THREE.StreamDrawUsage); };
-  try {
-    const h = await shadowRig(t, { "apex26.tlxCasterAttr": "0" });
-    const b = batchOf(40);
-    h.pass("sun", [[b, mats(40, 1), 40]]); h.pass("lamp", [[b, mats(9, 1), 9]]);
-    await h.frame();
-    const pad = h.caster(b).instanceMatrix.count * 64;
-    const drawn = [...h.gm.mem.entries()].filter(([, u8]) => u8.length === pad).map(([k]) => k);
-    assert.equal(drawn.length, 1, "one padded instance buffer");
-    h.gm.watch = drawn[0];
-    const rows = (k) => { const s = h.gm.draws[0].snap; return Array.from(new Float32Array(s.buffer, 0, k * 16)); };
-    h.bytes(() => h.pass("lamp", [[b, mats(9, 3), 9]]));
-    assert.deepEqual(rows(9), Array.from(mats(9, 3)), "the frame's first lamp draw");
-    h.bytes(() => h.pass("lamp", [[b, mats(9, 4), 9]]));
-    assert.deepEqual(rows(9), Array.from(mats(9, 4)), "the second draw reads its own rows under Stream on r187");
-  } finally { if (own) IBA.setUsage = base; else delete IBA.setUsage; }
+test("r187: a Stream InstancedMesh redrawn after a rewrite in one frame draws the NEW rows (the blob / decal runs' class)", async (t) => {
+  // r186 relayed an InstancedMesh's matrices into a second buffer once per frame per render object, so the second draw
+  // read the first's rows; r187 reads the columns from instanceMatrix's own buffer. Upstream behaviour, pinned.
+  const { gm, renderer, bytes, frame } = await shadowRig(t);
+  const N = 2000;   // past the UBO limit: instance-rate attributes, as the padded runs
+  const im = new THREE.InstancedMesh(buildTri(), new THREE.MeshBasicNodeMaterial(), N);
+  im.instanceMatrix.setUsage(THREE.StreamDrawUsage); im.frustumCulled = false; im.count = 9;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(); scene.add(im);
+  const draw = (seed) => bytes(() => {
+    im.instanceMatrix.array.set(mats(9, seed)); im.instanceMatrix.clearUpdateRanges();
+    im.instanceMatrix.addUpdateRange(0, 9 * 16); im.instanceMatrix.needsUpdate = true;
+    renderer.render(scene, cam);
+  });
+  draw(1);
+  await frame();
+  const drawn = [...gm.mem.entries()].filter(([, u8]) => u8.length === N * 64).map(([k]) => k);
+  assert.equal(drawn.length, 1, "one instance buffer");
+  gm.watch = drawn[0];
+  for (const seed of [3, 4]) {
+    draw(seed);
+    const s = gm.draws.at(-1).snap;
+    assert.deepEqual(Array.from(new Float32Array(s.buffer, 0, 9 * 16)), Array.from(mats(9, seed)), `draw ${seed} reads its own rows`);
+  }
 });
 
 test("A-H4: C5's in-place shadow pack (packMatrices === the caster's array) uploads and draws the packed rows", async (t) => {
@@ -200,45 +201,19 @@ test("A-H4: C5's in-place shadow pack (packMatrices === the caster's array) uplo
   }
 });
 
-test("A-H4: a render that wrote nothing (the draw warm over every caster) uploads 0 B; the padded Dynamic caster re-sends it all", async (t) => {
-  const run = async (ls) => {
-    const h = await shadowRig(t, ls);
-    const b1 = batchOf(40), b2 = batchOf(25);
-    h.pass("sun", [[b1, mats(40, 1), 40], [b2, mats(25, 1), 25]]);
-    h.sys.drawWarm();   // first sight in the scratch targets' contexts
-    await h.frame();
-    const rebuild = h.bytes(() => h.pass("sun", [[b1, mats(40, 2), 40], [b2, mats(25, 2), 25]]));
-    const again = h.bytes(() => h.sys.drawWarm());   // casters drawn again in the same frame, nothing rewritten
-    return { h, rebuild, again };
-  };
-  const on = await run({});
-  const off = await run({ "apex26.tlxCasterAttr": "0" });
-  t.diagnostic(`sun rebuild of 2 casters (40 + 25 rows): attribute ${on.rebuild} B, padded Dynamic ${off.rebuild} B`);
-  t.diagnostic(`then a same-frame redraw with no write: attribute ${on.again} B, padded Dynamic ${off.again} B`);
-  assert.equal(on.rebuild, 65 * 64, "the rebuild: its 65 rows");
-  assert.equal(on.again, 0, "attribute caster: nothing written, nothing sent");
-  assert.equal(off.rebuild, 65 * 64, "control: the first draw of the frame sends the written range on the old path too");
-  const pad = globalThis.TLXShaders.uboInstCap(off.h.renderer, 1);
-  assert.ok(pad > 40, `control: the padded caster holds max(n, limit / 64 + 1) = ${pad} rows`);
-  assert.ok(off.again >= 2 * pad * 64, `control: Dynamic re-sends BOTH whole padded arrays (${off.again} B) on a draw that wrote nothing`);
+test("A-H4: a render that wrote nothing (the draw warm over every caster) uploads 0 B", async (t) => {
+  const h = await shadowRig(t);
+  const b1 = batchOf(40), b2 = batchOf(25);
+  h.pass("sun", [[b1, mats(40, 1), 40], [b2, mats(25, 1), 25]]);
+  h.sys.drawWarm();   // first sight in the scratch targets' contexts
+  await h.frame();
+  const rebuild = h.bytes(() => h.pass("sun", [[b1, mats(40, 2), 40], [b2, mats(25, 2), 25]]));
+  const again = h.bytes(() => h.sys.drawWarm());   // casters drawn again in the same frame, nothing rewritten
+  assert.equal(rebuild, 65 * 64, "the rebuild: its 65 rows");
+  assert.equal(again, 0, "nothing written, nothing sent");
 });
 
-test("A-H4: apex26.tlxCasterAttr=0 is today's caster exactly — padded InstancedMesh, Dynamic, the plain depth material", async (t) => {
-  const h = await shadowRig(t, { "apex26.tlxCasterAttr": "0" });
-  const b = batchOf(40);
-  h.pass("sun", [[b, mats(40, 1), 40]]);
-  const m = h.caster(b);
-  assert.ok(m.isInstancedMesh, "an InstancedMesh");
-  assert.equal(m.instanceMatrix.usage, THREE.DynamicDrawUsage, "Dynamic");
-  assert.equal(m.count, 40);
-  assert.equal(m.instanceMatrix.count, globalThis.TLXShaders.uboInstCap(h.renderer, 40), "padded past the UBO limit");
-  assert.equal(m.material.customProgramCacheKey(), "tlx-depth", "the plain depth material");
-  assert.equal(m.geometry.getAttribute("iM0"), undefined, "no attribute instance stream");
-  assert.equal(b._shCasterArr, m.instanceMatrix.array);
-  assert.ok(h.fg.shaders.every((s) => !/\bin\s+vec4\s+iM0\b/.test(s)), "no attribute-step program was built");
-});
-
-test("A-H4: freeInstanced / a geometry swap drop the attribute caster's render object and clone; the knob is read once", async (t) => {
+test("A-H4: freeInstanced / a geometry swap drop the attribute caster's render object and clone", async (t) => {
   const h = await shadowRig(t);
   const b = batchOf(10);
   h.pass("sun", [[b, mats(10, 1), 10]]);
@@ -257,8 +232,7 @@ test("A-H4: freeInstanced / a geometry swap drop the attribute caster's render o
   assert.equal(d2, 1);
   assert.equal(h.caster(b), null, "gone from castScene");
   assert.equal(b._shCasterArr, null, "C5: never pack into a freed caster");
-  assert.match(SHADOW, /let casterAttr = true;\s*casterAttr = TLXUtil\.latchOn\("apex26\.tlxCasterAttr"\);/);
-  assert.equal((SHADOW.match(/apex26\.tlxCasterAttr/g) || []).length, 3, "read in one place (+ two comments)");
+  assert.doesNotMatch(SHADOW, /tlxCasterAttr|new THREE\.InstancedMesh\(/, "one caster kind");
 });
 
 // ── B-F3.1 ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -398,11 +372,6 @@ test("pass root: the caster list is exact during a pass, and after it keeps its 
   assert.equal(lists.length, 2);
   assert.equal(lists[0], lists[1], "one reused list");
 });
-test("pass root: apex26.tlxPoolRoot=0 renders the full caster list (the R6 A/B knob)", async (t) => {
-  const { seen } = await passRootRun(t, { "apex26.tlxPoolRoot": "0" });
-  assert.deepEqual(seen, [7, 8], "the car render walks every caster again");
-});
-
 test("B-F3.1: AUTO on a real GPU — the entry warm skips the mirror stage and W1's mirror draw, and owes them", async (t) => {
   const h = await mirrorWarmRig(t);
   assert.equal(h.R.lazyOn, true, "lazy by default");

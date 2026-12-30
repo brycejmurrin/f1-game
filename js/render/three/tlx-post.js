@@ -357,24 +357,22 @@
     try { _grLite = localStorage.getItem("apex26.grLite") !== "0"; } catch (_) { /* no storage: on */ }
     // D7: SSAO rides in the godray target's alpha when both run; =0 restores the pair.
     const _aoFold = TLXUtil.latchOn("apex26.tlxAoFold");
-    // P2 / audit #6: fixed per-pair post materials (no .tex.value ping-pong).
-    // apex26.tlxPostFixedMats=0 restores the shared-material swaps.
-    const _fixedMats = TLXUtil.latchOn("apex26.tlxPostFixedMats");
+    // P2 / audit #6: fixed per-pair post materials (no .tex.value ping-pong), bound by the three bindFixed* below.
     const BLOOM_DIV = 2, BLOOM_LEVELS_MAX = 5;
     let bloomLv = null;    // [{rt,w,h}] x5, sized by layoutBloom
     let nLv = 0;
     function bindFixedAO() {
-      if (!_fixedMats || !P.blurAOH || !ssaoRT) return;
+      if (!P.blurAOH || !ssaoRT) return;
       P.blurAOH.tex.value = ssaoRT.texture;
       P.blurAOV.tex.value = ssaoBlurRT.texture;
     }
     function bindFixedGR() {
-      if (!_fixedMats || !P.blurGRH || !godrayRT) return;
+      if (!P.blurGRH || !godrayRT) return;
       P.blurGRH.tex.value = godrayRT.texture;
       P.blurGRV.tex.value = godrayBlurRT.texture;
     }
     function bindFixedBloom() {
-      if (!_fixedMats || !bloomLv || !P.downFixed) return;
+      if (!bloomLv || !P.downFixed) return;
       for (let i = 0; i < P.downFixed.length; i++) {
         if (bloomLv[i]) P.downFixed[i].tex.value = bloomLv[i].rt.texture;
       }
@@ -580,7 +578,6 @@
       if (P.gi && P.gi.gtaoH) { unbind(P.gi.gtaoH.tex, whiteTex); unbind(P.gi.gtaoV.tex, whiteTex); }
       if (P.blurAOH) unbind(P.blurAOH.tex, whiteTex);
       if (P.blurAOV) unbind(P.blurAOV.tex, whiteTex);
-      if (P.blurAO) unbind(P.blurAO.tex, whiteTex);
       if (P.composite && P.composite.tex) unbind(P.composite.tex.ssao, whiteTex);
       dropRT(ssaoRT); dropRT(ssaoBlurRT);
       ssaoRT = null; ssaoBlurRT = null;
@@ -589,7 +586,6 @@
       if (!godrayRT && !godrayBlurRT) return;
       if (P.blurGRH) unbind(P.blurGRH.tex, blackTex);
       if (P.blurGRV) unbind(P.blurGRV.tex, blackTex);
-      if (P.blurGR) unbind(P.blurGR.tex, blackTex);
       if (P.godray) unbind(P.godray.tex, blackTex);
       if (P.composite && P.composite.tex) unbind(P.composite.tex.godray, P.composite.grOffTex || blackTex);
       dropRT(godrayRT); dropRT(godrayBlurRT);
@@ -598,9 +594,6 @@
     function releaseBloom() {
       if (!bloomLv) return;
       if (P.bright) unbind(P.bright.tex, blackTex);
-      if (P.down) unbind(P.down.tex, blackTex);
-      if (P.upFinal) unbind(P.upFinal.tex, blackTex);
-      if (P.upAdd) unbind(P.upAdd.tex, blackTex);
       if (P.downFixed) for (let i = 0; i < P.downFixed.length; i++) if (P.downFixed[i]) unbind(P.downFixed[i].tex, blackTex);
       if (P.upFinalFixed) unbind(P.upFinalFixed.tex, blackTex);
       if (P.upAddFixed) for (let i = 0; i < P.upAddFixed.length; i++) if (P.upAddFixed[i]) unbind(P.upAddFixed[i].tex, blackTex);
@@ -1247,7 +1240,7 @@
         U.contact.value = csOn ? contactStr : 0;
       }
       if (haveAO) {
-        vset(P.ssao, aoW, aoH); vset(P.blurAOH, aoW, aoH); vset(P.blurAOV, aoW, aoH); vset(P.blurAO, aoW, aoH);
+        vset(P.ssao, aoW, aoH); vset(P.blurAOH, aoW, aoH); vset(P.blurAOV, aoW, aoH);
         if (aoHi === 2) {
           const G = P.gi;
           G.gtao.U.texel.value.set(1 / aoW, 1 / aoH);
@@ -1261,19 +1254,10 @@
         if (aoHi === 1) runPass(P.ssaoHi.mat, ssaoRT);
         else runPass(P.ssao.mat, ssaoRT);
         // Blur H (ssao -> blur) then V (blur -> ssao). Half res (ssaoHi: full).
-        if (_fixedMats && P.blurAOH) {
-          P.blurAOH.U.dir.value.set(1 / aoW, 0);
-          runPass(P.blurAOH.mat, ssaoBlurRT);
-          P.blurAOV.U.dir.value.set(0, 1 / aoH);
-          runPass(P.blurAOV.mat, ssaoRT);
-        } else {
-          P.blurAO.tex.value = ssaoRT.texture;
-          P.blurAO.U.dir.value.set(1 / aoW, 0);
-          runPass(P.blurAO.mat, ssaoBlurRT);
-          P.blurAO.tex.value = ssaoBlurRT.texture;
-          P.blurAO.U.dir.value.set(0, 1 / aoH);
-          runPass(P.blurAO.mat, ssaoRT);
-        }
+        P.blurAOH.U.dir.value.set(1 / aoW, 0);
+        runPass(P.blurAOH.mat, ssaoBlurRT);
+        P.blurAOV.U.dir.value.set(0, 1 / aoH);
+        runPass(P.blurAOV.mat, ssaoRT);
         }
       }
 
@@ -1341,7 +1325,7 @@
           U.fogHeight.value = GT && GT.fogHeight > 0 ? GT.fogHeight : 0;
           if (U.csmVP0 && csm && csm.vp && csm.vp[1]) { U.csmVP0.value.fromArray(csm.vp[0]); U.csmVP1.value.fromArray(csm.vp[1]); U.csmOn.value.set(csm.valid[0] ? 1 : 0, csm.valid[1] ? 1 : 0); }
         }
-        vset(P.godray, grW, grH); vset(P.blurGRH, grW, grH); vset(P.blurGRV, grW, grH); vset(P.blurGR, grW, grH);
+        vset(P.godray, grW, grH); vset(P.blurGRH, grW, grH); vset(P.blurGRV, grW, grH);
         runPass(GRP.mat, godrayRT);
         // Double separable blur (H+V twice) — soft wide volumes, no stripes.
         // TLX-PERF-PLAN G1: lamp beams alone (no sun shafts) take ONE blur pair.
@@ -1354,23 +1338,13 @@
         for (let bp = 0; bp < grPairs; bp++) {
           // Pair 1 (the AO pair's spacing: aoW == grW) also blurs the folded AO.
           const aoA = aoFold && bp === 0 ? 1 : 0;
-          if (_fixedMats && P.blurGRH) {
-            // H/V materials stay bound to godrayRT / godrayBlurRT (bindFixedGR).
-            P.blurGRH.U.dir.value.set((1 + bp) / grW, 0);
-            P.blurGRH.U.aoA.value = aoA;
-            runPass(P.blurGRH.mat, godrayBlurRT);
-            P.blurGRV.U.dir.value.set(0, (1 + bp) / grH);
-            P.blurGRV.U.aoA.value = aoA;
-            runPass(P.blurGRV.mat, godrayRT);
-          } else {
-            P.blurGR.U.aoA.value = aoA;
-            P.blurGR.tex.value = godrayRT.texture;
-            P.blurGR.U.dir.value.set((1 + bp) / grW, 0);
-            runPass(P.blurGR.mat, godrayBlurRT);
-            P.blurGR.tex.value = godrayBlurRT.texture;
-            P.blurGR.U.dir.value.set(0, (1 + bp) / grH);
-            runPass(P.blurGR.mat, godrayRT);
-          }
+          // H/V materials stay bound to godrayRT / godrayBlurRT (bindFixedGR).
+          P.blurGRH.U.dir.value.set((1 + bp) / grW, 0);
+          P.blurGRH.U.aoA.value = aoA;
+          runPass(P.blurGRH.mat, godrayBlurRT);
+          P.blurGRV.U.dir.value.set(0, (1 + bp) / grH);
+          P.blurGRV.U.aoA.value = aoA;
+          runPass(P.blurGRV.mat, godrayRT);
         }
       }
 
@@ -1421,33 +1395,17 @@
         vset(P.bright, bloomLv[0].w, bloomLv[0].h);
         runPass(P.bright.mat, bloomLv[0].rt);
         for (let i = 1; i < useLv; i++) {
-          if (_fixedMats && P.downFixed && P.downFixed[i - 1]) {
-            const d = P.downFixed[i - 1];
-            d.U.texel.value.set(1 / bloomLv[i - 1].w, 1 / bloomLv[i - 1].h);
-            d.U.karis.value = i === 1 ? 1 : 0;
-            vset(d, bloomLv[i].w, bloomLv[i].h);
-            runPass(d.mat, bloomLv[i].rt);
-          } else {
-            P.down.tex.value = bloomLv[i - 1].rt.texture;
-            P.down.U.texel.value.set(1 / bloomLv[i - 1].w, 1 / bloomLv[i - 1].h);
-            P.down.U.karis.value = i === 1 ? 1 : 0;   // firefly fix on the first mip only
-            vset(P.down, bloomLv[i].w, bloomLv[i].h);
-            runPass(P.down.mat, bloomLv[i].rt);
-          }
+          const d = P.downFixed[i - 1];
+          d.U.texel.value.set(1 / bloomLv[i - 1].w, 1 / bloomLv[i - 1].h);
+          d.U.karis.value = i === 1 ? 1 : 0;   // firefly fix on the first mip only
+          vset(d, bloomLv[i].w, bloomLv[i].h);
+          runPass(d.mat, bloomLv[i].rt);
         }
         P.spread.value = _gk(GT, "bloomSpread");           // BLOOM SPREAD knob
         for (let i = useLv - 1; i >= 1; i--) {
           // Intermediates accumulate (ONE,ONE); the FINAL into level 0
           // OVERWRITES — level 0 still holds the sharp bright pass.
-          let up;
-          if (_fixedMats && i === 1 && P.upFinalFixed) {
-            up = P.upFinalFixed;
-          } else if (_fixedMats && P.upAddFixed && P.upAddFixed[i - 2]) {
-            up = P.upAddFixed[i - 2];
-          } else {
-            up = i === 1 ? P.upFinal : P.upAdd;
-            up.tex.value = bloomLv[i].rt.texture;
-          }
+          const up = i === 1 ? P.upFinalFixed : P.upAddFixed[i - 2];
           up.U.texel.value.set(1 / bloomLv[i].w, 1 / bloomLv[i].h);
           vset(up, bloomLv[i - 1].w, bloomLv[i - 1].h);
           runPass(up.mat, bloomLv[i - 1].rt, i > 1);   // i > 1: additive, must load
@@ -1767,7 +1725,7 @@
     }
     // #13908 m1 lo twins + m2 photo-focus graph: TLXShaders.postDiscard.warmTwins (tlx-post-discard.js)
     const warmTwins = window.TLXShaders.postDiscard.warmTwins({
-      P, fixedMats: _fixedMats, rts: () => ({ godrayRT, ssaoRT, ssaoBlurRT }), warmRTs: () => [makeRT(1, 1, hdrType), makeRT(1, 1, ldrRT.texture.type)],
+      P, rts: () => ({ godrayRT, ssaoRT, ssaoBlurRT }), warmRTs: () => [makeRT(1, 1, hdrType), makeRT(1, 1, ldrRT.texture.type)],
       photoGi: () => (!P.gi?.dof && photoFocusAvailable() && ensurePhotoGi() ? photoGi : null) });
     async function warm(opts, frame, report = { total: 0, completed: 0, deadlineJob: null }) {
       if (disposed) return;
