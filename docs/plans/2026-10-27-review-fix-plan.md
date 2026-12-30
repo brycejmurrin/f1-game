@@ -88,34 +88,43 @@ Sources: [r2/landing-design.md](../notes/review-2026-10-27/r2/landing-design.md)
 ## 3. Game bugs (from the hunts; nothing measured unless noted)
 
 Medium — one PR each:
-- [ ] **WP-G1 track editor** — `designer.js:262` start-line stamp shifts banking/hills/props ~190 m (R1, CONFIRMED in
+- [x] **WP-G1 track editor** — `designer.js:262` start-line stamp shifts banking/hills/props ~190 m (R1, CONFIRMED in
   a VM); `validate.js:217-231` pit-opening check runs over every close pair on the lap, so parallel hairpin straights
   anywhere get a RED that blocks SAVE/RACE/SHARE — gate it on the pit window and side; `validate.js:228-233` the first
   matching pair masks a farther red.
+  *Checked 2026-12-30 (#15371): all three fixed.*
 - [x] ~~**WP-G2 Mercedes setup defaults (2×)** — `setup-tune.js:30` arbF/arbR 7/7 vs `garage-defaults.js:71` 6/5: a fresh
   install shows TUNED and reset cannot clear it.~~ Intended, no change: the 6/5 is Bryce's deliberate tune (d0721f0530),
   pinned by `garage-defaults.test.mjs:389` (asserts `isDefault("mercedes") === false`); `setup-tune.test.mjs:131` pins
   reset() to the shipped sheet (#1289).
-- [ ] **WP-G3 career import with no undo** — `career-backup.js:610` the before-import restore point is not awaited;
+- [x] **WP-G3 career import with no undo** — `career-backup.js:610` the before-import restore point is not awaited;
   with IndexedDB down the import overwrites the slot anyway (the restore path refuses in that case).
-- [ ] **WP-G4 weekend marked started too early** — `game.js:2487` `Career.markWeekendStarted()` runs before
+  *Checked 2026-12-30 (#15371): fixed.*
+- [x] **WP-G4 weekend marked started too early** — `game.js:2487` `Career.markWeekendStarted()` runs before
   `ensureRaceSession`, the conflict and `canRace` checks; a failed load + BACK locks the brief and escrows planning.
-- [ ] WP-G5 spun-car collision feedback — `collide.js:355` a car yawed > 20° gets floor FX + 0.15 damage for any hit (R1).
+  *Checked 2026-12-30 (#15371): fixed.*
+- [x] WP-G5 spun-car collision feedback — `collide.js:355` a car yawed > 20° gets floor FX + 0.15 damage for any hit (R1).
+  *Checked 2026-12-30 (#15371): fixed.*
 - [ ] WP-G6 title-edit drag on iPhone — `title-layout.js:505` localStorage + every CSS var per pointermove (R1);
   `#tl-handle` 22 px hit area, no pinch (2×).
+  *Checked 2026-12-30 (#15371): the write per move and the small handle are fixed. Open: no pinch gesture (`title-layout.js:809`), though the handle and Scale buttons do the job.*
 
 Low — batched by area:
 - [ ] WP-G7 core/i18n/storage: `dom-apply.js:44` set("en") never restores; `i18n.js:218` no generation token;
   `i18n.js:260` double apply; dead exports (`parkedWarm`, `applyNode`, `shouldApply`, `I18n.dir`, game.js:5796 guard);
   `save-schema-registry.js:38` setupPresets warning (R1); restore-points `v` / "import" reason / re-validate cost;
   `setup-presets.js` drops presets; share link mangled by `text()`.
+  *Checked 2026-12-30 (#15371): fixed except `parkedWarm`, exported with no caller in `js/` (`menu-sheet-gate.js:138`), and `setup-presets.js:11`, which refuses a preset with a missing or out-of-step value (needs a future field change or a damaged save).*
 - [ ] WP-G8 perf/runtime: `thermal-drift.js` cooldown ~130 s vs documented 60 s (2×); `wheel-state.js:192` closures
   per tick; `player-forces.js:190` flatSpot/rumble use the heuristic lock under WheelState; `sheet-shape.js:650`
   rotation re-measures ~13×; `xr-session.js:258` late attach from a cancelled session.
+  *Checked 2026-12-30 (#15371): fixed except rotation still measuring several times (`sheet-shape.js:749`), owned by #14997 row 13.*
 - [ ] WP-G9 render: `compatibility-recovery.js:52` DETAILS re-raises the popover; `tlx.js:4475` `_sizeOwned` drops a
   resize; `tlx.js:1070` / `wgx.js:845` reload listener never removed; `glx.js:740` reload while hidden (R1).
-- [ ] WP-G10 dead shell loads: `js/render/shared/puddles.js` and `js/overlay/render.js` load every boot with no game
+  *Checked 2026-12-30 (#15371): the popover and the hidden reload are fixed. The reload-listener claim is wrong for WGX; on TLX the worst case is one extra reload. The dropped resize needs a browser (#14997 rows 1 and 2 cover the related fault).*
+- [x] WP-G10 dead shell loads: `js/render/shared/puddles.js` and `js/overlay/render.js` load every boot with no game
   caller — move out of the shell list in `tools/manifest.cjs`, `npm run gen`.
+  *Checked 2026-12-30 (#15371): puddles fixed; the overlay claim was wrong, the game does not load that file.*
 
 ## 4. Skills — all 36 returned FIX in both passes
 
