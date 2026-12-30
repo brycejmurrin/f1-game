@@ -159,6 +159,28 @@ test("apex_agent publishes a typed VM mode and validates frame and renderer requ
   for (const result of invalid.slice(0, 4)) assert.match(result.message, /requires a drawn browser frame/);
 });
 
+// #15604: the page cap is 1000 objects and the tool had no offset, so the rest of a full circuit model was unreachable.
+test("apex_agent takes offset for the full circuit model only", () => {
+  const args = { command: "model", detail: "full", vm: true, dryRun: true, limit: 2 };
+  const [help, page, first, ...invalid] = callTools([
+    ["apex_help", { tool: "apex_agent" }],
+    ["apex_agent", { ...args, offset: 1000 }],
+    ["apex_agent", { ...args, offset: 0 }],
+    ...[-1, 1.5, 2147483648, "10"].map((offset) => ["apex_agent", { ...args, offset }]),
+    ["apex_agent", { ...args, offset: 1, detail: "summary" }],
+    ["apex_agent", { ...args, offset: 1, detail: undefined }],
+    ["apex_agent", { ...args, offset: 1, command: "scene" }],
+    ["apex_agent", { ...args, offset: 0, command: undefined }],
+  ]).map((r) => r.body);
+  assert.equal(page.ok, true, page.message);
+  assert.deepEqual(page.argv.slice(-5), ["--offset", "1000", "--limit", "2", "--vm"]);
+  assert.deepEqual(first.argv.slice(-5), ["--offset", "0", "--limit", "2", "--vm"]);
+  assert.equal(help.inputSchema.properties.offset.type, "integer");
+  assert.equal(invalid.length, 8);
+  for (const result of invalid) assert.equal(result.error, "bad_args", result.message);
+  for (const result of invalid.slice(4)) assert.match(result.message, /offset requires a full circuit model/);
+});
+
 test("apex_agent runs the real Bahrain VM beside simulated browser occupancy without taking its lock", t => {
   const liveBrowser = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n" +
     "91 /opt/pw-browsers/chromium --user-data-dir=/tmp/playwright-mcp-apex-test --headless\n";
@@ -192,6 +214,10 @@ test("apex_agent runs the real Bahrain VM beside simulated browser occupancy wit
   assert.equal(saved.out.track.id, "bahrain");
   assert.equal(saved.out.detail, "full");
   assert.equal(saved.mode, "vm");
+  const page = call({ track: "bahrain", command: "model", detail: "full", offset: 2, limit: 2, vm: true });
+  assert.equal(page.status, 0, page.body.message);
+  assert.equal(page.body.out.objectPage.offset, 2);
+  assert.deepEqual(page.body.out.objects, saved.out.objects.slice(2, 4), "a later page continues the first one's order");
   assert.equal(fs.existsSync(LOCK), false);
 });
 
