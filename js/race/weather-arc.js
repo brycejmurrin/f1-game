@@ -306,6 +306,7 @@ const WeatherArc = (function () {
         if (a.wet && a.from === "wet" && wetOf(a.to) > a.w0) reseedRain(a.i0);
         const preview = plannedArc(a.from, p, capLaps(), G.track && G.track.total);
         a.cell = preview.cell; a.wetIn = preview.wetIn; a.dryIn = preview.dryIn; a.start = preview.start;
+        a.k0 = a.w0 > 0 ? 1 : 0;   // a damp grid is steady: it has its line (raceT is not reset yet on a RESTART)
         a.t0 = (Number.isFinite(origin) ? origin : a.t0) + a.start;
         a.t = a._tt = Math.max(-a.start, now() - a.t0);
         if (a.cell && a.w0 < 0.25 && hasTM()) { showerForecast(a, 1); showerForecast(a, 2); }   // the only arcs recommendedTread prices
@@ -642,7 +643,7 @@ const WeatherArc = (function () {
       // Keep a bounded snapshot of the cloud as well as the surface on a local
       // re-target, so rain does not suddenly appear over the dry sectors.
       const r0s = w0s && G.track ? Float64Array.from({ length: 128 }, (_, i) => rainfallAt(RainCells.segFrac(i, 128) * G.track.total)) : null;
-      const len = G.track ? G.track.total : 0, k0 = live || t0 > 0 ? grooveK() : wetOf(from) > 0 ? 1 : 0;   // a damp grid is steady: it has its line
+      const len = G.track ? G.track.total : 0, k0 = grooveK();
       const k0s = w0s ? w0s.map((_, i) => grooveK(RainCells.segFrac(i, w0s.length) * len)) : null;
       const temps = live && hasTM() ? TyreModel.arcTemps(arc) : null;   // air and asphalt too (#9140 H3)
       arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, k0, t0, _tt: 0, tauD: tauDFor(capLaps()), wet: live && arc.wet, ...temps };   // the rain on show: tick 1 never restarts it (#11574 H6)

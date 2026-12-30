@@ -536,6 +536,12 @@ test("#15545 W11: a damp grid has its line at the green and through the wait; a 
   const late = mixed(40, { from: "wet", plan: { to: "dry", dur: 200 } });
   assert.ok(late.a.start > 20, `the fixture must start late: ${late.a.start}`);
   for (const t of [0, 2, 10, late.a.start - 0.1, late.a.start + 2]) { late.at(t); assert.ok(Math.abs(lineK(late, 900) - 1) < 1e-9, `steady damp road, ${t} s`); }
+  // RESTART arms the next race while the state is still "race" and the clock still reads the old one.
+  Object.assign(late.G, { state: "race", raceT: 500 }); late.wa.arc = null; late.G.raceWeather = "wet";
+  late.a = late.wa.startChangeable(0);
+  for (const t of [0, 2, 10]) { late.at(t); assert.ok(Math.abs(lineK(late, 900) - 1) < 1e-9, `after a RESTART, ${t} s`); }
+  let dry, dur = 200; do dry = mixed(5, { from: "dry", plan: { to: "rain", dur: dur++ } }); while (dry.a.cell);   // a lap-wide one
+  for (const t of [1, 2, 4]) { dry.at(t); assert.equal(dry.wa.wetnessAt(900, dry.WA.grooveX(900 / TOTAL)), dry.wa.wetnessAt(900), "a dry grid has none"); }
   const b = boot(); arm(b, 200, { c0: 0.3, h: 0.1, v: 8, life: 320 });
   const spots = [3, 7, 9, 12].map((i) => (i + 0.5) / b.RC.SEGS * TOTAL), read = () => spots.map((s) => lineK(b, s));
   const mixedNow = (ks) => ks.some((k) => k != null && k < 0.05) && ks.some((k) => k > 0.95);
