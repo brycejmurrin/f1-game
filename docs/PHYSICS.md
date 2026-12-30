@@ -558,7 +558,7 @@ wet 0.99 against the inter's 0.94, so the full wet out-gripped the inter at ever
 wetness and `TyreModel.treadFor`'s inter band (0.25–0.72) sent cars to the
 slower tyre. Pirelli's rule is the reverse — inters are quicker on a damp or
 drizzly track, full wets only in standing water — so the full wet's wet-row
-cell is 0.88. Through `weatherGrip`'s lerp the inter/full crossover is wetness
+cell stays under the inter's (0.88 then, 0.76 now). Through `weatherGrip`'s lerp the inter/full crossover is wetness
 ~0.68 on grip alone and ~0.79 with the catalog's dry cornering cost (0.94 vs
 0.90), bracketing treadFor's 0.72; slick/inter with that cost crosses at ~0.24.
 (Those are the 2026-10-14 figures; the table above crosses at ~0.65 and ~0.22.)

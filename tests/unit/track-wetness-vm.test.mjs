@@ -171,6 +171,29 @@ test("local shower strategy charges only the stops the car still has to make", (
 });
 
 // #15216: braking carried the ratio to a slick on the SAME wet road, so a full wet in rain out-braked a dry slick.
+test("a standing start is slower on a wet road, for the player and for an AI-driven car", async () => {
+  const w = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, storage: { tyreWear: "off", wind: "off" } });
+  try {
+    const { G, apex } = w;
+    const launch = async (wx, tread, human) => {
+      await w.race("monza", "day", wx, { laps: 3 }); apex.headless(true); apex.go();
+      const c = G.player;
+      if (!human) { G.setCarRole(c, false, true); for (const o of G.cars) if (o !== c) o.retired = true; }
+      apex.jump(0.02, 0, 0); apex.setInput({ throttle: human, brake: false, steer: 0 });
+      for (let i = 0; i < 120; i++) { c.wxFollow = false; c.tread = tread; c.energy = 0; w.step(1); }
+      return c.speed;
+    };
+    for (const human of [true, false]) {
+      const who = human ? "player" : "AI", dry = await launch("dry", 0, human);
+      assert.ok(dry > 8, `${who}: pulled away in the dry, got ${dry}`);
+      for (const [wx, tread] of [["wet", 1], ["rain", 2], ["rain", 0]]) {
+        const wet = await launch(wx, tread, human);
+        assert.ok(wet > 3 && wet < dry * 0.97, `${who}, ${wx}, tread ${tread}: ${wet.toFixed(2)} m/s after 2 s against ${dry.toFixed(2)} dry`);
+      }
+    }
+  } finally { w.close(); }
+});
+
 test("every tread brakes softer on a wet road than a slick does in the dry, for the player and for an AI-driven car", async () => {
   const w = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, storage: { tyreWear: "off", wind: "off" } });
   try {

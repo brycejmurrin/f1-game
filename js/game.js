@@ -5616,7 +5616,8 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // headway never held the car (it hovered at the edge, uncapped), so queue
     // pressure never built and a stuck car never got impatient.
     const followR = blocker ? AiDrive.followGap(aiT, !!track.street, c.speed, c.passOf || c.atkOn || c.towing > 0 ? 1 : c.atkWant ? 0.6 : 0, c.team, c.seat, blocker, c.houseStats, (c.runT || 0) + AiStart.startGapT(c.calm = AiStart.startCalm(c.launchOn, c.calmUntil, raceT))) : 0;
-    const qWin = AiDrive.queueReach(Math.max(16, followR + 6), c.speed, blocker ? blocker._snapSpeed : 0, BRAKE, vT / VMAX);
+    const qBr = S.surfaceWet > 0 ? BRAKE * gmC : BRAKE;   // what a wet road leaves of the pedal
+    const qWin = AiDrive.queueReach(Math.max(16, followR + 6), c.speed, blocker ? blocker._snapSpeed : 0, qBr, vT / VMAX);
     const capBlocks = blocker && blockerGap < qWin &&
       !(blocker === c.passOf && Math.abs(c.x - blocker._snapX) >= 1.8);
     if (blocker && blockerGap < qWin) aiFreeSpeed = vmax;   // our pace with this car gone (AiDrive.otWant)
@@ -5639,7 +5640,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       const q = blocker._snapSpeed + clamp(blockerGap - follow, -6, 8);
       const crawl = onLane ? 0 : Math.min(AiDrive.queueFloor(!!track.street) * pace.k, vmax);
       vmax = Math.min(vmax, trafCap = Math.max(q, crawl));
-      const qb = AiDrive.queueBrake(c.speed, blocker._snapSpeed, !!track.street, blockerGap, follow, BRAKE, vT / VMAX);
+      const qb = AiDrive.queueBrake(c.speed, blocker._snapSpeed, !!track.street, blockerGap, follow, qBr, vT / VMAX);
       if (qb) { braking = true; brakeLvl = qb; }
     }
     // The other half of LET PASS: stop accelerating away. A multiplier, not a
@@ -6241,7 +6242,7 @@ function updateCarBicycle(c, dt, S) {
     // that compensation with braking effort, using the SMOOTHED longitudinal
     // accel so it eases in rather than toggling: trail-braking still rotates the
     // car, but the hard-braking turn-in spike is gone.
-    const classBraking = S.classDrive?.braking ?? 1, brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * classBraking), 0, 1);
+    const classBraking = S.classDrive?.braking ?? 1, brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * classBraking * (S.surfaceWet > 0 ? gmC : 1)), 0, 1);
     // Curb entry over-rotation generally (not just under braking): the assist
     // tracks curvature k, but if the car is ALREADY yawing into the corner
     // faster than k needs, adding more lock just cuts it to the apex. Ease the
@@ -6299,7 +6300,7 @@ function updateCarBicycle(c, dt, S) {
     // Brake held at a standstill IS reverse (REVERSE_ACCEL above), not a 30+ m/s^2 stop: charging the pedal locked the fronts and grew a flat spot backing off a wall.
     const axEstTarget = braking && S.inp === PAUSED_NET_INPUT ? -Math.sign(c.speed) * brakeDecel
       : braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
-      : (onThrottle ? Math.min((ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu, S.axThr)
+      : (onThrottle ? Math.min((ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu * TyreModel.tractionMul(gmC, S.surfaceWet, vStd(Math.abs(c.speed))), S.axThr)
           : -COAST_DRAG * (S.classDrive?.coast ?? 1) * (1 - xCoastCut(c) * (c.aeroX || 0)));
     c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, S.classDrive?.springRate ?? 10, dt);
     const wt = clamp(-c.axEstSm / LAT_REF * WT_LONG * (S.classDrive?.transfer ?? 1), -0.16, 0.18);

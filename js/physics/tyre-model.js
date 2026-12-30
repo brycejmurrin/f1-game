@@ -1165,7 +1165,7 @@ const TyreModel = (function () {
     // A WET ROAD AT THE LIGHTS FITS THE WEATHER'S TREAD to a car that carries its
     // own garage slick (the player, a MY TEAM mate), as the field is fitted. The
     // garage does not show the race's weather when the set is chosen, and a slick
-    // on a wet road is 0.72 grip against a field at 0.97: with wear off there is
+    // on a wet road is 0.52 grip against a field at 0.75: with wear off there is
     // no pit lane at all, and with wear on it was a forced stop on lap 1 that a
     // 3-lap race never recovers (Bryce's decision, #5251). A treaded set of their
     // own stays theirs; the garage slick comes back at a stop on a dry road.
