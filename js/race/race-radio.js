@@ -139,7 +139,7 @@ var RaceRadio = (function () {
         laps: [],                 // the player's recent valid lap times
         defending: null,          // the car the last defend call named
         energyCallLap: -1,        // last lap an energy-chess engineer call went out (#13574)
-        toldPos: null,            // the position the driver was last told
+        heard: null,              // the place the driver was last told: see hear()
         wasPit: false,            // the player was in the pit lane last tick
         lastLapAsked: false,      // game.js has asked for the last-lap call this race (#14778)
         lastLapOwed: false,       // …and again, after a red flag: the leader's TV line is still to come
@@ -192,6 +192,16 @@ var RaceRadio = (function () {
      *  place (or whatever `and` checks) is no longer what it says — the line
      *  waited behind others and would otherwise be read out stale. */
     const samePos = (pos, and) => () => { const g = f2(); return (g.rawPos || g.pos) === pos && (!and || and()); };
+
+    // The place the driver was last TOLD. `outs` counts the places handed over since by cars
+    // that retired ahead: they are not passes, but the driver has not heard them either. A line
+    // the banner drops unread marks its entry `dropped`, and told() falls back to the one before.
+    function hear(pos) { m.heard = { pos, outs: 0, was: m.heard, dropped: false }; }
+    function told() {
+      let h = m.heard, outs = h.outs;
+      while (h.dropped && h.was) { h = h.was; outs += h.outs; }
+      return { pos: h.pos, outs };
+    }
 
     /** Offer a line. `c` = { id, ch, tier, chat, key, vars, ttl, cd, cdKey, once, still, onSaid, hold }.
      *  Returns true when the line was queued (false: chat level, once or cooldown refused it). */
@@ -252,7 +262,8 @@ var RaceRadio = (function () {
         else if (c.tier < 5) defer = underLoad(G.player) || (spotter && spotter.occupied()) || filmShot();
         return !defer;
       };
-      valid.onInvalid = () => { if (defer) valid.onDrop("defer"); };
+      let heard = null;   // the entry this line's onSaid adds, if it names a place
+      valid.onInvalid = () => { if (defer) valid.onDrop("defer"); else if (heard) heard.dropped = true; };
       // Refused (camera drop or a full card queue): tier 5 and every engineer
       // line stay queued and retry until ttl — dropping here was the
       // announce-refused storm on chatty + commentary, and "LAST LAP" is a once
@@ -275,6 +286,7 @@ var RaceRadio = (function () {
       valid.onDrop = (reason) => {
         if (mem !== m || gen !== timeline) return;   // a new race or a replay cut: the line is history
         drop(c, "banner-stale");
+        if (heard) heard.dropped = true;
         if (c.once) m.once.delete(c.once);
         if (m.said.get(c.cdKey) === at) { if (prevSaid === undefined) m.said.delete(c.cdKey); else m.said.set(c.cdKey, prevSaid); }
         if (m[c.ch] === at) m[c.ch] = prevCh;
@@ -289,7 +301,9 @@ var RaceRadio = (function () {
       m.said.set(c.cdKey, t);
       if (c.once) m.once.add(c.once);
       m[c.ch] = t;
+      const wasHeard = m.heard;
       if (c.onSaid) c.onSaid();
+      if (m.heard !== wasHeard) heard = m.heard;
       // The result is the last word: whatever else was queued is now history.
       if (c.id === "result" && c.ch === "eng") queue.eng.clear();
       log.push({ t: +t.toFixed(1), ch: c.ch, id: c.id, tier: c.tier, text });
@@ -340,9 +354,10 @@ var RaceRadio = (function () {
           if (p.finished) break;                        // the flag has its own call; nothing after it
           if (e.lap === 2 && f.gridPos) {
             const d = f.gridPos - pos;
+            if (!m.heard) hear(f.gridPos);
             offer({ id: "lap1", ch: "eng", tier: 3, chat: 1, once: "lap1",
               key: d > 0 ? "eng.lap1Up" : d < 0 ? "eng.lap1Down" : "eng.lap1Same", vars: { pos, n: d }, ttl: 12, still: samePos(pos),
-              onSaid: () => { m.toldPos = pos; } });
+              onSaid: () => hear(pos) });
           }
           if (f.toGo === 1 && f.laps > 1) {
             const lap = e.lap;   // a red flag's rewind takes the lap back: the queued line is no longer true (#14778)
@@ -377,20 +392,21 @@ var RaceRadio = (function () {
         case "playerPos": {
           if (f.pitting || p.finished) break;
           m.bestPos = Math.min(m.bestPos, e.prev);
-          if (m.toldPos == null) m.toldPos = f.gridPos || e.prev;
+          if (!m.heard) hear(f.gridPos || e.prev);
           // NET CHANGE SINCE THE LAST CALL. A car swallowed by the field on lap
           // one changes place every second; an engineer does not read out each
           // one — they wait a beat and say "P18, lost five". So one "pos" line
           // is pending at a time (newest wins), it waits POS_HOLD_S after the
           // last position call, and it says the difference from what the
-          // driver was last TOLD.
-          const told = m.toldPos, n = Math.abs(told - e.pos);
-          const onSaid = () => { m.toldPos = e.pos; };
+          // driver was last TOLD. Whether it is a move at all is judged from `par`, that
+          // place less the ones retirements gave: those are never called as a pass.
+          const known = told(), par = known.pos - known.outs, n = known.pos - e.pos;
+          const onSaid = () => hear(e.pos);
           const base = { id: "pos", ch: "eng", tier: 3, chat: 1, ttl: 10, hold: POS_HOLD_S, cdKey: "pos", onSaid,
             still: () => (f2().rawPos || f2().pos) === e.pos };
-          if (n === 0) { queue.eng.delete("pos"); break; }   // back where the driver was told they were
+          if (e.pos === par) { queue.eng.delete("pos"); break; }   // no place won or lost on track
           if (e.pos === 1) { offer(Object.assign(base, { tier: 4, key: "eng.lead", vars: {} })); break; }
-          if (e.pos < told) {
+          if (e.pos < par) {
             const passed = f.behind;
             if (n >= 2) { offer(Object.assign(base, { key: "eng.gainMany", vars: { pos: e.pos, n } })); break; }
             if (!passed || inPits(passed)) break;       // a stop ahead is not a move
@@ -400,9 +416,9 @@ var RaceRadio = (function () {
           } else {
             const by = f.ahead;
             if (by && !inPits(by)) m.passedBy.set(by, t);
-            if (n >= 2) offer(Object.assign(base, { key: "eng.lostMany", vars: { pos: e.pos, n } }));
+            if (n <= -2) offer(Object.assign(base, { key: "eng.lostMany", vars: { pos: e.pos, n: -n } }));
             else if (by && !inPits(by)) {
-              offer(Object.assign(base, { key: told === 1 ? "eng.leadLost" : "eng.lost", vars: { pos: e.pos, by: S(by) } }));
+              offer(Object.assign(base, { key: par === 1 ? "eng.leadLost" : "eng.lost", vars: { pos: e.pos, by: S(by) } }));
             }
             if (e.pos - Math.min(m.bestPos, f.gridPos || 99) >= 3) {
               if (f.toGo == null || f.toGo >= 4) offer({ id: "hurt", ch: "eng", tier: 1, chat: 2, cd: 300, key: "eng.hurt", vars: {}, ttl: 20 });
@@ -419,11 +435,13 @@ var RaceRadio = (function () {
           }
           // AHEAD only: the retired car's place against the player's, both from the
           // order before this tick's rank() (a same-tick pass cannot flip it). The place
-          // TOLD is the player's new one, so the playerPos event that lands a second later
-          // nets to zero instead of reading as a pass.
+          // counts as given (`outs`), so the playerPos event that lands a second later nets to
+          // zero instead of reading as a pass; it counts as TOLD only once the call is said.
           if (!(e.pos > 0) || !(e.ppos > 0) || e.pos >= e.ppos) break;
-          m.toldPos = pos;
-          offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10, still: samePos(pos) });
+          if (!m.heard) hear(f.gridPos || e.ppos);
+          m.heard.outs++;
+          offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10, still: samePos(pos),
+            onSaid: () => hear(pos) });
           break;
         }
         case "pitIn": {
@@ -729,7 +747,7 @@ var RaceRadio = (function () {
       // OUT OF THE PITS, the driver is told their place again from scratch:
       // positions are not called during a stop, so the next pass was measured
       // from the pre-stop place — gaining one from P7 read as "DOWN 4 TO P6".
-      if (m.wasPit && !f.pitting) { m.toldPos = f.rawPos || f.pos; queue.eng.delete("pos"); }
+      if (m.wasPit && !f.pitting) { hear(f.rawPos || f.pos); queue.eng.delete("pos"); }
       m.wasPit = !!f.pitting;
       if (f.pitting) m.pitLap = f.lap;
       if (f.caution > LV.GREEN) m.cautionLap = f.lap;
