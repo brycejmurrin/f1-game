@@ -6,7 +6,10 @@ import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 import vm from "vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
@@ -15,7 +18,7 @@ test("raceAssets schedules scenery on microtask and LAZY_RACE on idle", () => {
   const src = read("js/core/lazy-bundles.js");
   assert.match(src, /function scheduleIdle\(fn, timeoutMs\)/, "idle helper");
   assert.match(src, /requestIdleCallback\(fn, \{ timeout: ms \}\)/, "rIC with timeout");
-  assert.match(src, /else setTimeout\(fn, Math\.min\(ms, 800\)\)/, "Safari timer fallback");
+  assert.match(src, /else setTimeout\(fn, ms\);/, "Safari timer fallback");
   assert.match(src, /function raceAssets\(\)/, "sync scheduler (not async await on critical path)");
   assert.match(src, /queueMicrotask\(kickScenery\)/, "scenery on microtask (game-vm rIC is a no-op)");
   assert.match(src, /scheduleIdle\(\(\) => \{ ensureLightPresets\(\); \}, 8000\)/, "lights on idle");
@@ -92,6 +95,74 @@ test("raceAssets microtask kicks scenery; idle injects lights", async () => {
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(lightLoads, 1, "LAZY_RACE injected on idle");
   assert.ok(ctx.window.LightPresets, "presets global set after inject");
+});
+
+// #15623 B4: Safari has no requestIdleCallback; an 800 ms cap on the fallback fired every slot in one burst.
+function safariTitle({ session, globals = {} }) {
+  let now = 0;
+  const timers = [], loads = [], roster = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : []) });
+  const ctx = vm.createContext({
+    ApexRoster: roster({ DEFERRED: {}, LAZY_RACE: ["js/lighting/presets.js", "js/data/garage-entrance-motion.js"],
+      LAZY_RACE_SESSION: session, LAZY_AUDIO: ["js/audio/engine.js"], SCENERY_DIR: "js/circuits/scenery" }),
+    window: { __APEX_BUILD: "test", LightPresets: null }, PitLane: { _stub: true },
+    Tracks: { LIST: [{ id: "monza", custom: true, scenery: () => {} }], circuitPayloadResident: () => true, hydrate: () => true },
+    TrackScenery: { monza: () => {} }, TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {},
+    Assets: { modelsReady: () => Promise.resolve(0) }, Log: { warn() {}, info() {} },
+    GameResults: { ensureLoaded: () => { loads.push([now, "results"]); return Promise.resolve(true); } },
+    fetch: (url) => { loads.push([now, String(url).replace(/\?.*/, "")]); return Promise.resolve({ ok: true, arrayBuffer: async () => null }); },
+    queueMicrotask: (fn) => queueMicrotask(fn),
+    setTimeout(fn, ms) { timers.push({ fn, at: now + (ms || 0) }); return timers.length; }, clearTimeout() {},
+    els: { datahub: {} }, ...globals,
+  });
+  ctx.loadBackendScripts = (files) => { for (const f of files) loads.push([now, f]); return Promise.resolve(true); };
+  vm.runInContext(read("js/core/lazy-bundles.js") + `
+    globalThis.__lb = LazyBundles.create({ els, loadBackendScripts, getContext: () => ({ trackIdx: 0 }),
+      applyLightTuneIfReady() {}, bindAgent() {}, createNetwork() { return { wire() {} }; }, onAudioReady() {} });
+  `, ctx, { filename: absSrc("js/core/lazy-bundles.js") });
+  const lb = ctx.__lb, settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  const runTo = async (t) => {
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at);
+      if (!timers.length || timers[0].at > t) break;
+      const next = timers.shift(); now = next.at; next.fn(); await settle();
+    }
+    now = t;
+  };
+  return { ctx, lb, loads, settle, runTo };
+}
+
+test("without requestIdleCallback each title prefetch fires at its own time, and idle() waits for the last", async () => {
+  const { lb, loads, settle, runTo } = safariTitle({ session: ["js/race/pit-lane.js"] });
+  lb.raceAssets(); await settle(); loads.length = 0;   // the scenery microtask is not a slot
+  await runTo(5999);
+  assert.deepEqual(loads, [], "nothing is fetched before the first slot");
+  await runTo(11999);
+  assert.equal(lb.idle(), false, "the audio slot is still queued");
+  await runTo(13000);
+  const at = (f) => (loads.find(([, name]) => name === f) || [])[0];
+  assert.deepEqual([at("js/data/garage-entrance-motion.js"), at("js/lighting/presets.js"), at("js/race/pit-lane.js"), at("results"), at("js/audio/engine.js")],
+    [6000, 8000, 9000, 9500, 12000], "each slot at its own time");
+  assert.equal(lb.idle(), true, "every slot has run and its load settled");
+});
+
+// The LEAVE preview's motion ships in the race-session bundle, whose slot is 9 s away: its panel must ask for it.
+test("tapping GARAGE ENTER & LEAVE loads the LEAVE motion at once, without the race-session slot", async () => {
+  const motion = ["js/data/garage-departure-motion.js", "js/garage/departure-wheels.js"];
+  const { LAZY_RACE_SESSION } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  assert.deepEqual(motion.filter((f) => !LAZY_RACE_SESSION.includes(f)), [], "the motion still ships in that bundle");
+  const dom = makeDom(), panel = dom.byId("garrival");
+  panel.hidden = true;
+  const { ctx, lb, loads, settle, runTo } = safariTitle({ session: motion, globals: { document: dom.document } });
+  loadDom(ctx);
+  for (const f of ["js/core/mat4.js", "js/garage/crew-draw.js", "js/garage/arrival.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  vm.runInContext("GarageArrival", ctx).bindSettings((id) => dom.byId(id), { get: () => null, set() {} });
+  lb.raceAssets(); await settle(); await runTo(1000);
+  const asked = () => loads.filter(([, f]) => motion.includes(f));
+  assert.deepEqual(asked(), [], "nothing has asked for it a second into the title");
+  dom.byId("pm-garrival").onclick();
+  await settle(); await runTo(1000);
+  assert.deepEqual(asked(), motion.map((f) => [1000, f]), "both files load on the tap");
+  assert.equal(panel.hidden, false, "and the panel opened");
 });
 
 // 3-F4: the default-ON build worker (multi-core, no stored key) imports all of
