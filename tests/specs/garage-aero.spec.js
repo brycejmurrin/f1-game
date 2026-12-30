@@ -323,7 +323,7 @@ test("garage camera stays clickable and its drawer stays bounded on phones", asy
   await page.evaluate(() => window.__apex.headless(true));
   for (const side of ["right", "left"]) {
   await page.evaluate((side) => document.documentElement.setAttribute("data-look-garage-side", side), side);
-  for (const viewport of [{ width: 393, height: 659 }, { width: 734, height: 343 }, { width: 568, height: 320 }]) {
+  for (const viewport of [{ width: 393, height: 659 }, { width: 852, height: 393 }, { width: 734, height: 343 }, { width: 568, height: 320 }]) {
     await page.setViewportSize(viewport);
     await page.evaluate(({ width, height }) => {
       const style = document.documentElement.style;
@@ -359,10 +359,25 @@ test("garage camera stays clickable and its drawer stays bounded on phones", asy
       const panel = document.getElementById("cs-cam-panel");
       const r = panel.getBoundingClientRect();
       const options = document.getElementById("cs-options").getBoundingClientRect();
+      // #15681: the panel against the SHEET, not only the window, and every chip reachable by its scroll.
+      const sheet = document.getElementById("cs-inner").getBoundingClientRect();
+      const sheetOverlap = Math.max(0, Math.min(sheet.right, r.right) - Math.max(sheet.left, r.left))
+        * Math.max(0, Math.min(sheet.bottom, r.bottom) - Math.max(sheet.top, r.top));
+      const hiddenChips = [...panel.querySelectorAll("button")].filter((chip) => {
+        if (!chip.getClientRects().length) return false;
+        chip.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const c = chip.getBoundingClientRect(), p = panel.getBoundingClientRect();
+        return c.left < p.left - 1 || c.right > p.right + 1 || c.top < p.top - 1 || c.bottom > p.bottom + 1
+          || c.left < 0 || c.right > innerWidth;
+      }).map((chip) => chip.id || chip.textContent.trim());
+      panel.scrollTop = 0;
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right,
         xOverflow: panel.scrollWidth - panel.clientWidth, optionsHeight: options.height,
-        width: innerWidth, height: innerHeight };
+        width: innerWidth, height: innerHeight, sheetOverlap, hiddenChips };
     });
+    // The stack sits beside the sheet from 701px landscape; narrower, it has its own row under the sheet.
+    if (viewport.width > 700 && viewport.width > viewport.height) expect(metrics.sheetOverlap, `${side} dock ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(1);
+    expect(metrics.hiddenChips, `${side} dock ${viewport.width}x${viewport.height}`).toEqual([]);
     expect(metrics.top).toBeGreaterThanOrEqual(0);
     expect(metrics.bottom).toBeLessThanOrEqual(metrics.height);
     expect(metrics.left).toBeGreaterThanOrEqual(0);

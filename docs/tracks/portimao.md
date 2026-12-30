@@ -16,7 +16,7 @@ Dry, bright, faintly dusty. Whitewash and terracotta against red earth and thin 
 
 ## 3. Elevation
 The defining feature — real Algarve hills from the SRTM bake in
-`js/track/circuit-elevations.js` (~24 m continuous range). Keep the
+`js/track/circuit-elevations.js` (~28 m continuous range). Keep the
 rollercoaster character (blind brows into T1, the middle-sector plunge, the
 climb back onto the pit-straight ridge); the bake removes knife-edge grade
 jolts from the old sparse cosine bumps, not the hills themselves.

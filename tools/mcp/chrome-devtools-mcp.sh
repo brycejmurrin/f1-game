@@ -344,7 +344,7 @@ case "${1:-run}" in
   chrome-path) detect_chrome ;;
   clone) cmd_clone ;;
   build) cmd_build ;;
-  # Offline seams for tests/unit/chrome-devtools-mcp-pin-tag.test.mjs (#8677).
+  # Offline seams for tests/unit/chrome-server-fixes.test.mjs (#8677).
   pin-tags) printf '%s\n' "${MCP_PIN_TAGS[@]}" ;;
   checkout-pin) checkout_pin_tag "${2:?usage: $0 checkout-pin <git dir>}" ;;
   -h|--help|help)

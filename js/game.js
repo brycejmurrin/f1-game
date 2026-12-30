@@ -873,7 +873,7 @@ let careerSettlement = null;
 const isCareer = () => flow === "career";
 let lapsTarget = GAME_LAPS; // laps before the session ends (GAME_LAPS or TT_LAPS)
 let raceLaps = GAME_LAPS;      // user-selected lap count
-// GRID RULE, for a one-off race (a championship always qualifies). A standing
+// GRID RULE, for a one-off race (a championship has its own: champGrid below). A standing
 // preference like DIFFICULTY and RELIABILITY, not a per-race reset. "tier" is
 // the pace-order grid gridUp() has always built (player P12); "quali" grids
 // off the qualifying session; "rev10" reverses the qualifying top ten
@@ -934,7 +934,7 @@ let camCutT = 0;        // s; >0 just after a camera-mode cut → eased glide to
 // The five red lamps, one per second. A CONSTANT rather than a literal because
 // the networked start has to name an instant a whole countdown away — a lead
 // shorter than the sequence means every peer joins it part-way through by
-// construction — so js/net/netplay.js needs this number too, via G.COUNTDOWN_S.
+// construction — so js/net/netplay.js needs this number too, via netPlayDeps.
 // Three private copies of it is exactly how that drifts back apart.
 const COUNTDOWN_S = 5;
 let paused = false, rotatePauseOnly = false;   // rotatePauseOnly: the portrait blocker alone paused this race (#8337)
@@ -1396,8 +1396,8 @@ function setCarRole(c, human, local) {
 // driverId ("redbull:1") is content-derived and stable, but the snapshot's
 // per-car id is one byte, so the string can't go on the wire. A team's INDEX
 // works as that number instead: Teams.LIST is eleven fixed teams plus exactly
-// one appended custom entry, identical on every peer even when the custom
-// team's contents differ. Two seats each puts the whole grid inside 0..23.
+// two appended entries (MY TEAM and LEGENDS), at the same index on every peer
+// even when their contents differ. Two seats each puts the grid inside 0..25.
 // Only meaningful once no two humans share a seat (js/net/lobby.js's seat
 // exclusivity), which is why that had to land first.
 function wireId(c) {
@@ -4373,9 +4373,8 @@ function clearMenuScreens() {
 }
 
 // The mql is only the CHANGE TRIGGER; ACTIVE is read off computed display so
-// css/responsive.css owns the whole condition once — the duplicated 743px
-// query here could drift (blocker painting while aria-hidden). Cheap call rate.
-const rotateBlockMql = window.matchMedia ? window.matchMedia("(orientation: portrait) and (pointer: coarse) and (max-width: 743px)") : { matches: false };
+// css/overlays.css owns the condition; this query must equal that rule's or a crossing is missed (#15544).
+const rotateBlockMql = window.matchMedia ? matchMedia("(orientation: portrait) and (pointer: coarse) and (max-width: 743px) and (max-height: 956px)") : { matches: false };
 function syncRotateBlocker(moveFocus) {
   const box = $("rotate-device"); if (!box) return false;
   // Measured WITHOUT css/responsive.css's pause-card rule (body.rotate-measure):
@@ -4415,8 +4414,7 @@ function syncRotateBlocker(moveFocus) {
     const first = $("rotate-controls"); if (first && getComputedStyle(box).display !== "none") first.focus();
   }); return active;
 }
-if (rotateBlockMql.addEventListener) rotateBlockMql.addEventListener("change", () => syncRotateBlocker(true));
-else if (rotateBlockMql.addListener) rotateBlockMql.addListener(() => syncRotateBlocker(true));
+rotateBlockMql.addEventListener?.("change", () => syncRotateBlocker(true));
 
 const CTX_LOST_NOTICE_KEY = "apex26.ctxLostNotice";
 const CTX_LOST_NOTICE_MSG = "Graphics reset — retrying with lighter settings";
@@ -5377,7 +5375,7 @@ function updateCar(c, dt, ranked) {
       } else if (frac < 0.25) gearMult = clamp(0.7 + frac * 1.2, 0, 1);   // mild bog at low revs: downshift for best punch
       // Brake-to-reverse sits below every forward gear band, so the bog above
       // reads negative speed as "infinitely low revs" and clamps gearMult to 0.
-      // Throttle then cannot leave REVERSE_MAX until rescue (~1 s) jerks the
+      // Throttle then cannot leave REVERSE_MAX until rescue (3 s) jerks the
       // car — measured: 60 frames stuck at -5 m/s with a=0 in manual 1st, while
       // auto (gearMult=1) recovers in 0.5 s. Hold at least standstill 1st-gear
       // bog while reversing so "throttle drives forward again" is true.
@@ -7349,7 +7347,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     // scale, because the feature genuinely delivers more light per fragment
     // (each chunk gets up to 24 lamps that actually reach it instead of sharing
     // one global cull) and needs a dimmer to be usable at the shipped LAMP LEVEL.
-    // SHEDS AT TIER 1 — the ladder every other expensive feature is already on
+    // CAPPED AT TIER 1 (strength 0.3), OFF AT TIER 2 — the ladder every other expensive feature is already on
     // (SSR at 2, car shadows at 3, SSAO/god-rays/bloom/lampVol at 4). PER-CHUNK
     // LAMPS was the one discretionary renderer feature with NO tier gate at
     // all, so a device that could not afford it had no way out except the
@@ -7489,7 +7487,8 @@ function render(dt) {
   // frame (env probe, shadows, rain, debris upload) was unpaid work — keep the
   // last race present and return. Race-settings flyby and live race still draw.
   const ceremony = state === "results" ? RaceCeremony.get() : null, ceremonyView = ceremony?.cameraPhase();
-  if (state === "results" && !resultsCam.live() && !ceremony?.needsWorldFrame() && !setupPreviewOn) return;   // the TT garage over results draws (#6390)
+  // The TT garage over results draws (#6390). A resize owes one repaint (#15544), with dt 0 so the camera damping does not creep.
+  if (state === "results" && !resultsCam.live() && !ceremony?.needsWorldFrame() && !setupPreviewOn) { if (!scheduleGfxResize.owed) return; dt = 0; }
   // HELD GARAGE (studioDone): a world frame that kicks TLX's program warm paints nothing, so the
   // garage's last frame stays up — no hidden canvas, no black card before the flyby.
   const heldWarm = !!(_studio && _studio.held && track && _menuGate.warm > 0); if (heldWarm) _menuGate.warm--;
@@ -8631,9 +8630,10 @@ function render(dt) {
   PerfSpans.begin("present"); armBackendProbe();
   if (!XrBoot.present(gfx, _xrEyes, po)) gfx.present(po);
   PerfSpans.end("present"); if (typeof VisorOptics !== "undefined") VisorOptics.folded(po.visorFolded);
-  if (homeTrack && !(gfx.warming && gfx.warming())) uiExperience.didRenderTrack();
   RaceEntryProfile.afterPresent(loadingScreen, gfx, mirrorPass.preparing());
-  if (ceremony && !(gfx.warming && gfx.warming())) ceremony.worldPresented();
+  const painted = !gfx.warming?.(); if (painted) scheduleGfxResize.owed = 0;   // a warming present paints nothing
+  if (homeTrack && painted) uiExperience.didRenderTrack();
+  if (painted) ceremony?.worldPresented();
   // Boot canary disarmed once the backend has presented a RUN of world frames,
   // not one. Until then the probe stays armed in storage and a load that dies
   // reverts on the next boot, which is the whole point of it.
@@ -8704,7 +8704,7 @@ function tick(now) {
 }
 function tickBody(now) {
   let dt = Math.max(0, Math.min((now - lastFrame) / 1000, 1 / 4));   // clamp big gaps (tab resume) and a non-monotonic rAF stamp
-  const _dtMs = now - lastFrame;
+  const _dtMs = now - lastFrame, owed = scheduleGfxResize.owed;
   lastFrame = now;
   const photoSample = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null;
   if (photoSample && !netPlay.active()) {
@@ -8761,17 +8761,17 @@ function tickBody(now) {
     // SETTINGS still needs selected live frames: the sky animates and SAVE SCREENSHOT
     // waits for a fresh present (headed GLX has no preserved buffer).
     if (XrBoot.comfort() || setupPreviewOn || replayBuf.isScrubbing() || ((state === "race" || state === "count") &&
-        (!paused || !els.lighting.hidden || !els.camtune.hidden || !els.flyby.hidden || photoState.mode || !els.pmsettings.hidden))) {
+        (!paused || !els.lighting.hidden || !els.camtune.hidden || !els.flyby.hidden || photoState.mode || !els.pmsettings.hidden || owed))) {
       // NO governor here: it only ever stepped the scale UP on these paused frames (each step a full
       // render-target reallocation), so the scale stays where the race left it (photo mode pins its own).
       if (photoState.mode) updatePhotoCam(Math.min(dt, 1 / 20)); replayBuf.tickScrub(dt); // dt already clamped to 1/4 s (#5030)
-      const settingsOnly = paused && !setupPreviewOn && !replayBuf.isScrubbing() && !photoState.mode &&
-        els.lighting.hidden && els.camtune.hidden && els.flyby.hidden && !els.pmsettings.hidden;
+      const held = paused && !setupPreviewOn && !replayBuf.isScrubbing() && !photoState.mode &&
+        els.lighting.hidden && els.camtune.hidden && els.flyby.hidden, settingsOnly = held && !els.pmsettings.hidden;
       // SETTINGS alone draws at 20 Hz, a full race frame each, not vsync-cheap on a phone (#5049); skipped dt is
       // carried for the sky. Tuners/photo/scrub/garage stay live.
       if (settingsOnly) RenderRate.observe(_dtMs);
-      if (settingsOnly ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
-        render(settingsOnly ? RenderRate.dt() : Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));
+      if (settingsOnly && !owed ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
+        render(settingsOnly ? RenderRate.dt() : held && !XrBoot.comfort() ? 0 : Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));
     }
     GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
@@ -8814,7 +8814,7 @@ function tickBody(now) {
   if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }   // wall-clock, not the clamped dt; tick caps a resumed tab at 1 s
   if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
-  if (RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame
+  if (owed && state !== "menu" && !setupPreviewOn ? RenderRate.force(dt, _dtMs) : RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame
     dt = RenderRate.dt();
     PerfSpans.begin("render"); render(Math.min(dt, setupPreviewOn ? 0.1 : 1 / 20)); PerfSpans.end("render");   // garage motion keeps wall pace down to 10 fps; race camera damping stays capped
     if (state === "race" || state === "count") { PerfSpans.begin("hud"); updateHud(false, RenderRate.ms()); PerfSpans.end("hud"); }
@@ -9785,8 +9785,8 @@ audioPanel.init();
 // needs one: the picker draws from Tracks.LIST + the committed stills, startRace()/
 // openQuali() build the real track, RACE SETTINGS schedules the one menu flyby
 // (openRaceSettings), and __apex forces a build on first use (lazyTrackEnsure).
-// One rAF per resize burst — GLX reallocates HDR/bloom on a real size change.
-function scheduleGfxResize() { if (scheduleGfxResize._raf) return; const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 0); scheduleGfxResize._raf = raf(() => { scheduleGfxResize._raf = 0; gfx.resize(); }); } window.addEventListener("resize", scheduleGfxResize);
+// One rAF per resize burst. A real size change clears the canvas: `owed` repaints a paused or settled frame once (#15544).
+function scheduleGfxResize() { scheduleGfxResize._raf ||= requestAnimationFrame(() => { scheduleGfxResize._raf = 0; gfx.resize(); scheduleGfxResize.owed = 1; }); } window.addEventListener("resize", scheduleGfxResize);
 lastFrame = performance.now();
 XrBoot.bind({ gfx, tickBody, windowTick: tick, getCamMode: () => camMode,
   setCamMode: (i, opts) => { if (typeof setCamMode === "function") setCamMode(i, opts); },

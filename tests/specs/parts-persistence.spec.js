@@ -48,7 +48,7 @@ async function openSetup(page, team = "mclaren", opts) {
   await pinFreePlay(page, { team, click: false });   // empty factory sheet; #mb-race re-reads
   // DOM clicks (clickLive), not locator.click(): the title flyby and the select
   // sheet are rendering, and Playwright's two-stable-frames actionability check
-  // costs 30-110 s there (docs/TESTING.md §A Playwright click costs). Schedule run
+  // costs 30-110 s there. Schedule run
   // 38392542652 timed out 60 s at "locator resolved" on exactly this #mb-race click.
   await clickLive(page, "mb-race");
   await page.locator("#select").waitFor({ state: "visible" });

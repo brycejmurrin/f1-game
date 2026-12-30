@@ -746,7 +746,7 @@ Z-mode corner by the time the car reaches it, and a planner that saw the open
 flap on the straight would brake early for downforce the car will have back.
 The DIFF table is NOT re-scaled for it yet: solo AI laps moved +1.0 % (monza),
 +0.2 % (spa) and +2.5 % (monaco), circuit-dependent like the 2026-09 drift, and
-`hard` already sits at both documented ceilings (`ai` 1.030, `corner` 1.00).
+`hard` already sits at both documented ceilings (`ai` 1.030, `corner` 1.072).
 
 ### Racecraft: who passes, who yields
 
@@ -1421,8 +1421,10 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   cooling coefficient is *solved* so each compound equilibrates near its own
   window — scaling only the heating made a soft both warm faster and want less
   heat, so it sat 19 °C above its window permanently. What still differs
-  between compounds is the time constant: softs switch on in about a lap, hards
-  in two or three.
+  between compounds is the time constant: straight off the blankets, at load 1.1
+  and 0.75 of top speed in the dry, a soft (life 0.67) reaches its window in
+  5.5 s, a medium (0.88) in 12 s and a hard (1.05) in 21 s
+  (`tests/unit/tyre-model.test.mjs` "#15382").
   Heating follows oxiphysics (`Q_gen = slip_force · slip_speed`): `HEAT_ROLL`
   is the clean-lap load·speed term the equilibrium solve targets; `HEAT_SLIP`
   adds slide·load·v on top. Cooling is toward a blend of **ambient** and
@@ -1434,10 +1436,25 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   (wet, rain), so in rain they sit on their window and out-grip a slick, and on
   a dry track they run hot. Slicks settle 2-5 °C under their optimum because the
   cooling solve omits the surface-to-carcass drain (`EXCH`).
-- **A fresh slick comes out of blankets at 70 °C, an intermediate at 60 °C, and a wet at ambient (no blanket).** The slick and the intermediate both start below their windows. That is the
-  out-lap, and it is the counterweight the undercut needs — without it a stop is
-  free and therefore always correct, which is a worse game than the one with the
-  trade in it. FIA C10.8.4 says what a blanket may be, not the set-point; the
+- **A fresh slick comes out of blankets at 70 °C, an intermediate at 60 °C, and a wet at ambient (no blanket).** All three slicks below start under their windows: a soft (life 0.67) 0.7 % of grip
+  down, a medium 2.2 %, a hard 4.0 %. The intermediate starts INSIDE its window
+  (60 °C against a 57 °C floor); the wet starts below it. The slick's deficit is
+  the out-lap cost, and it depends on the compound. Measured from the tyre fit to
+  the end of the first full lap, against the same car on the same set held at
+  or above its optimum (#15382):
+
+  | Set (life) | Grip lost leaving the lane | Time to reach the window | Time lost, mean (range) |
+  |---|---|---|---|
+  | Soft (0.67) | 1.8-2.6 % | 10-30 s | 0.13 s (0.02-0.23) |
+  | Medium (0.88) | 3.2-4.2 % | 14-105 s | 0.27 s (0.12-0.53) |
+  | Hard (1.05) | 4.8-6.0 % | 24-92 s, once not within the lap | 0.49 s (0.27-0.80) |
+
+  Conditions: dry, wear `real`, 20-lap race, one AI car alone, one stop at the
+  end of lap 2, three cars at each of Monza, Red Bull Ring, Suzuka and Bahrain;
+  no player lap was driven. So the warm-up takes the edge off an undercut on a
+  hard and hardly touches one on a soft; the pit loss is what makes a stop
+  expensive. The real-world 0.4-0.6 s (`docs/research/TYRE-STRATEGY-DESIGN.md` §2.8)
+  is met on the hard only. FIA C10.8.4 says what a blanket may be, not the set-point; the
   60 °C intermediate and the unblanketed wet are the 2026 tyre-supplier practice
   the rules batch adopted. A qualifying set is still put on at its optimum.
 - **Wear is per-axle, as a bias on one integration.** Braking loads the front
@@ -1674,7 +1691,17 @@ curvature or line read added to the cell model would make it a table row.
 dry pins stay unchanged. The groove centre is a smooth hash of the lap fraction alone (traffic-worn rubber, a surface
 property): no curvature, no `kCur`, no racing-line or AI-line read, so nothing the arc could tell the driver. `gripMult`
 passes `c.x` and `frame.wetness` reads the view's own `(s, x)`, so grip, shaders and the HUD agree. Tread advice stays on
-the lap mean.
+the lap mean. The line exists only where the road is drying or steady (#15545): `grooveOf` scales it by the share of the
+last 5 s (`DRYLINE_FADE_S`) in which that road was NOT getting wetter (`RainCells.wettingS`, exact on the race clock), so
+arriving rain takes it away and grip never steps. The actual rate decides, not the target: a road held steady under a
+wetter target (LEARN's Wet Weather Lines) keeps its line. Under a local shower each segment has its own value for grip;
+the drawn road has one strength for the lap, the view car's (`frame.wetnessGroove`).
+
+**A MIXED race's clock** (#15545): the change takes 2 to 7 minutes at any distance, and above 5 laps it starts late.
+`WeatherArc.startFor` hashes the start weather, the plan `{to, dur}`, the laps and the track length, which both peers of
+a friend race hold, so nothing new is sent; a change that starts late ends by 90 % of a race driven at 70 m/s. The arc's `t` is
+negative until the start. The drying lag is the arc's own `tauD`: 36 s × `sqrt(laps / 5)`, held between ×1 and ×3. That
+scale is game balance, not a measurement.
 
 **The incident handback heading reset** (`js/physics/incident-sim.js`, the
 settled-backwards branch of the Rapier takeover's handback, fbaf18822) is a

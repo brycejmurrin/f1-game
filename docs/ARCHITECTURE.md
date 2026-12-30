@@ -364,7 +364,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `pit.js` | `TrackPit` | tag | TrackPit: the PIT COMPLEX as one model every consumer reads. |
 | `space.js` | `TrackSpace` | tag | explicit source-trace ↔ racing-lap coordinate transforms. |
 | `surface.js` | `TrackSurface` | tag | shared terrain ribbon and prop-grounding profile. |
-| `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. cr()/crc() are the uniform and centripetal Catmull-Rom forms; sample, curvature, project,… |
+| `spline.js` | `TrackSpline` | tag | TrackSpline: pure centreline / spline math for the tracks engine. cr() is the uniform Catmull-Rom form; sample, curvature, project, wallAt and postLimits read… |
 | `line.js` | `TrackLine` | tag | TrackLine: the baked RACING LINE, a lateral offset per centreline node, computed once at track build beside track.curv. |
 | `mesh.js` | `TrackMesh` | tag | TrackMesh: the kerb/banking band + the road/terrain/floor mesh builders for the tracks engine. upOf() is the shared per-node up-basis, hash() the dete… |
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |

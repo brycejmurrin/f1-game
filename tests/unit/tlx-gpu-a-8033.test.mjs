@@ -130,7 +130,7 @@ test("#8112: four bloom taps only on native WebGPU, unpadded targets and exact u
     const fixedBase = build("", { fixed: true });
     const taps = (s) => [s.match(/\btextureSample\(/g)?.length || 0, s.match(/\btextureSampleLevel\(/g)?.length || 0];
     const program = (p, select) => wgsl(select(p).mat);
-    for (const select of [(p) => p.upAdd, (p) => p.upFinal, (p) => p.upAddFixed[0], (p) => p.upFinalFixed]) {
+    for (const select of [(p) => p.upAddFixed[0], (p) => p.upFinalFixed]) {
       const legacyMat = select(base).mat, activeMat = select(candidate).mat;
       assert.equal(activeMat.customProgramCacheKey(), legacyMat.customProgramCacheKey() + "+bloom-up-pairs");
       assert.equal(activeMat.blending, legacyMat.blending);
@@ -150,8 +150,8 @@ test("#8112: four bloom taps only on native WebGPU, unpadded targets and exact u
       assert.equal(select(gl).mat.customProgramCacheKey(), legacyMat.customProgramCacheKey());
       assert.equal(select(fixed).mat.customProgramCacheKey(), legacyMat.customProgramCacheKey());
     }
-    assert.equal(candidate.upAdd.mat.blending, THREE.CustomBlending);
-    assert.equal(candidate.upFinal.mat.blending, THREE.NoBlending);
+    assert.equal(candidate.upAddFixed[0].mat.blending, THREE.CustomBlending);
+    assert.equal(candidate.upFinalFixed.mat.blending, THREE.NoBlending);
   });
 });
 

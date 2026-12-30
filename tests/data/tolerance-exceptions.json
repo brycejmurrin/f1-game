@@ -122,6 +122,42 @@
       "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
     },
     {
+      "file": "tests/specs/appearance-orientation.spec.js",
+      "line": "await expect(page.locator(\".screen-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: .screen-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "await expect(page.locator(\"#race-settings-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "expect(all).not.toContain(\"#race-settings-arrange-entry\");",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-team-card\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-team-card has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-setup\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-setup has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-diff\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-diff has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
       "file": "tests/unit/track-editor-geometry.test.mjs",
       "line": "for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 25) < 3); }",
       "removed": true,
@@ -240,6 +276,156 @@
       "line": "\"floor:ti_skids\": 9902,",
       "to": 9902,
       "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:ti_skids option census is a measured triangle count whose key contains the budget word floor, so the drop 9910 -> 9902 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/unit/tlx-csm-lampx.test.mjs",
+      "line": "assert.equal(full.vg - off.vg, 17, `vnoiseGrad sites (off ${off.vg}, V2 ${full.vg})`);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxRoadNormalV2: the off arm it subtracted is deleted; the same test now pins the absolute count, 17 vnoiseGrad sites"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(ib.imesh.isInstancedMesh, true);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxAttrInst: the padded InstancedMesh batch is deleted; tlx-hunt4 pins the attribute batch on StreamDrawUsage"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(ib.imesh.instanceMatrix.usage, THREE.DynamicDrawUsage, \"fallback InstancedMesh: Dynamic\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxAttrInst: the padded InstancedMesh batch is deleted; tlx-hunt4 pins the attribute batch on StreamDrawUsage"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(fb.R.usageOf(ib.imesh), THREE.DynamicDrawUsage);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxAttrInst: the padded InstancedMesh batch is deleted; tlx-hunt4 pins the attribute batch on StreamDrawUsage"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(ib.imesh.geometry.getAttribute(\"instanceTint\").usage, THREE.StreamDrawUsage, \"its tint is a plain named attribute\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxAttrInst: the padded InstancedMesh batch is deleted; tlx-hunt4 pins the attribute batch on StreamDrawUsage"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(shipped.sun, 40 * 64, \"the sun pass uploads its 40 rows\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(shipped.lamp, 9 * 64, \"the lamp pass, same frame, uploads its own 9 rows\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.ok(shipped.again >= 9 * 64, \"the lamp pass redrawn after a rewrite: re-sent (the whole padded array)\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(forced.lamp, 9 * 64, \"a pass's first draw of the frame is relayed under Stream too\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: it forced the deleted InstancedMesh caster to Stream; tlx-hunt4c pins the r187 behaviour on a bare InstancedMesh"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.equal(forced.again, 9 * 64, \"r187: under Stream the rewrite before the second draw reaches the GPU (its range)\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: it forced the deleted InstancedMesh caster to Stream; tlx-hunt4c pins the r187 behaviour on a bare InstancedMesh"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.ok(sys.S.enabled && sys.S.lampEnabled, \"sun and lamp maps on (desktop)\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4.test.mjs",
+      "line": "assert.match(SHADOW, /m = new THREE\\.InstancedMesh\\(casterGeo\\(batch\\.geo\\), depthMat[\\s\\S]{0,700}m\\.instanceMatrix\\.setUsage\\(THREE\\.DynamicDrawUsage\\);/);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(off.rebuild, 65 * 64, \"control: the first draw of the frame sends the written range on the old path too\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.ok(pad > 40, `control: the padded caster holds max(n, limit / 64 + 1) = ${pad} rows`);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.ok(off.again >= 2 * pad * 64, `control: Dynamic re-sends BOTH whole padded arrays (${off.again} B) on a draw that wrote nothing`);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.ok(m.isInstancedMesh, \"an InstancedMesh\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(m.instanceMatrix.usage, THREE.DynamicDrawUsage, \"Dynamic\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(m.count, 40);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(m.instanceMatrix.count, globalThis.TLXShaders.uboInstCap(h.renderer, 40), \"padded past the UBO limit\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(m.material.customProgramCacheKey(), \"tlx-depth\", \"the plain depth material\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(m.geometry.getAttribute(\"iM0\"), undefined, \"no attribute instance stream\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.equal(b._shCasterArr, m.instanceMatrix.array);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.ok(h.fg.shaders.every((s) => !/\\bin\\s+vec4\\s+iM0\\b/.test(s)), \"no attribute-step program was built\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxCasterAttr: the padded Dynamic InstancedMesh shadow caster is deleted; tlx-hunt4c pins the attribute caster's rows, bytes and program"
+    },
+    {
+      "file": "tests/unit/tlx-hunt4c.test.mjs",
+      "line": "assert.deepEqual(seen, [7, 8], \"the car render walks every caster again\");",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxPoolRoot: the full caster walk is deleted; the test above it still pins the per-pass list, [7, 1]"
+    },
+    {
+      "file": "tests/unit/tlx-post-warm-twins.test.mjs",
+      "line": "assert.deepEqual(missing(swap, [\"ssaoHi\", \"ssao\", \"blurAO\"]), [], `swap arm: ${swap}`);",
+      "removed": true,
+      "reason": "#15588 retired apex26.tlxPostFixedMats: the shared swap materials are deleted; the same test still pins the fixed pair"
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
@@ -482,6 +668,36 @@
       "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
     },
     {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.equal(digest(centre(Object.assign({}, monza, { splineAlpha: a }))), base, `splineAlpha ${a}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.notEqual(digest(u), digest(c), \"alpha changes the path\");",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.ok(rc.minNodeRadius > ru.minNodeRadius * 1.2, `radius ${ru.minNodeRadius} -> ${rc.minNodeRadius}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.ok(Math.abs(c.total / u.total - 1) < 0.03, `lap ${u.total} -> ${c.total}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
+      "file": "tests/unit/spline-fold-diagnostics.test.mjs",
+      "line": "assert.ok(rc.foldCount < ru.foldCount, `folds ${ru.foldCount} -> ${rc.foldCount}`);",
+      "removed": true,
+      "reason": "#15587 removed the unused splineAlpha / TrackSpline.crc centripetal option (no circuit set it); this assertion tested only that option and goes with it."
+    },
+    {
       "file": "tests/unit/lobby-answer-flight.test.mjs",
       "line": "assert.ok(lock > 0 && arm > lock && seen > arm && wait > seen, \"lock, then record, then await\");",
       "removed": true,
@@ -648,6 +864,24 @@
       "line": "assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));",
       "removed": true,
       "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. It proved the helper had a Ubicloud expression to test; the opposite is now asserted over every workflow job"
+    },
+    {
+      "file": "tests/unit/garage-mesh.test.mjs",
+      "line": "assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,",
+      "removed": true,
+      "reason": "#15591 G1: MIRROR_OPTS was renamed to MIRROR_RESOLVE, so this passed whatever the code did. surface-id-parity.test.mjs now asserts noDepthTest is undefined on the evaluated MIRROR_RESOLVE literal"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,",
+      "removed": true,
+      "reason": "#15591 G1: MIRROR_OPTS was renamed to MIRROR_RESOLVE, so this passed whatever the code did. surface-id-parity.test.mjs now asserts noDepthTest is undefined on the evaluated MIRROR_RESOLVE literal"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.doesNotMatch(bare, /_matEmissive\\s*=[^;]*_luNL/,",
+      "removed": true,
+      "reason": "#15591 G3: _matEmissive is gone from js/, so this could not fail. The same test still holds the rule: two unchanged begin() calls upload uNumLights 0 times, and the lit program has one writer"
     }
   ]
 }

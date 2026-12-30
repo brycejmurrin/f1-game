@@ -620,7 +620,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `hazeWetShare` | WET HAZE SHARE | 0 … 0.55 | 0.22 | — |   | game.js×2 |
 | `hazeCloudShare` | CLOUD HAZE SHARE | 0 … 0.3 | 0.12 | — |   | game.js×2 |
 | `fogClip` | FOG GLOW CLIP | 0 … 1.75 | 0.7 | `uLampFogClip` | ✓ | — |
-| `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` |   | — |
+| `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` | ✓ | — |
 | `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — |   | atmosphere.js×2 |
 | `fogWxMul` | FOG BOOST | 1 … 2.75 | 1.5 | — |   | atmosphere.js×2 |
 | `lampVolBase` | BEAMS (CLEAR) | 0 … 0.7 | 0.05 | — | ✓ | game.js |
@@ -793,7 +793,7 @@ Two tools exist for measuring and visualising slider effects. They use
 | Camera lock | Yes — `A.view({eye,target})` pinned between shots | No — each shot parks fresh |
 | renderClock | Pinned to 0 (no sky drift) | Not pinned |
 | Pixel diff | `filter.png`, `heat.png`, MAD/p99 stats | No — raw screenshots only |
-| Stitched sheet | `sheet.png` per knob | `docs/look-survey/<id>_grid.png` (via look-survey-sheet.py; commit on `track-survey-assets`) |
+| Stitched sheet | `sheet.png` per knob | `artifacts/lighting/sheets/<id>_grid.png` (via look-survey-sheet.py; gitignored, publish through the evidence workflow) |
 | Can run together | **No** — check `pgrep -a chromium` first | **No** |
 
 ### slider-effect quick reference

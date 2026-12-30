@@ -865,6 +865,15 @@ export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }
   return row(true, `draft run ${ev.run.id} green on attempt 1, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-078)`);
 }
 
+/**
+ * #15689: a run that starts while ci-freeze pauses CI (`dispatch:ci-pause`, or a draft under a red tip) skips every
+ * heavy job, and its aggregator fails at `refusalStep` so the skips never read green; ci-resume.yml re-runs it when the
+ * brake lifts. That attempt tested nothing, so it is no retry (rule 9 is about a test that failed). The names are
+ * ci-freeze.mjs FREEZE_JOB / PAUSED_STEP and ci.yml's ci-verdict step, copied (an import would put ci-freeze.mjs in
+ * the gate's protected closure); tests/unit/merge-gate.test.mjs pins all three.
+ */
+export const CI_PAUSE = Object.freeze({ freezeJob: "ci-freeze", pausedStep: "Paused: CI held (resumes automatically)", refusalStep: "Not paused by ci-freeze" });
+
 const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
 /** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
 const OK_JOB = new Set(["success", "skipped", "neutral"]);
@@ -878,6 +887,11 @@ const OK_JOB = new Set(["success", "skipped", "neutral"]);
  *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped, OR an infraTimeout job
  *    (#13780: a set-up kill in `ci-freeze` skips every job downstream, so `Structural guards` fails over skipped
  *    halves). With neither the aggregator failed for a reason of its own and stays red.
+ * A red job is paused (#15689), and counted in `paused` (the key is present only then), only when ALL of: it is the
+ * ci-verdict aggregator, it concluded `failure`, it reports failed steps and each is CI_PAUSE.refusalStep, the
+ * attempt's `ci-freeze` job succeeded with CI_PAUSE.pausedStep a success, and every other job of the attempt is
+ * success, skipped or neutral. Anything else beside it (a failed, cancelled or unfinished job, a second failed step,
+ * no freeze mark) leaves the aggregator a red of its own.
  * `timed_out`, `startup_failure` and a cancel at its timeout are never derived. Rule 9 is unchanged: any other red job
  * refuses. `timeouts`: the ci.yml timeout table (land-ci-evidence ciJobTimeouts; default the checkout's ci.yml). Pure
  * given `timeouts`.
@@ -886,10 +900,14 @@ export function rootFailures(jobs, timeouts) {
   const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
   const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
   const red = [];
-  let derived = 0;
+  let derived = 0, paused = 0;
+  const frozen = rows.some((o) => o.name === CI_PAUSE.freezeJob && o.j?.conclusion === "success"
+    && (Array.isArray(o.j.steps) ? o.j.steps : []).some((s) => s?.name === CI_PAUSE.pausedStep && s?.conclusion === "success"));
   for (const { j, name } of rows) {
     if (!isRedJob(j, timeouts)) continue;
     const steps = failedSteps(j);
+    if (frozen && j.conclusion === "failure" && DERIVED_CI_JOBS.jobs["ci-verdict"].names.includes(name) && steps.length > 0
+      && steps.every((s) => s === CI_PAUSE.refusalStep) && rows.every((o) => o.j === j || OK_JOB.has(o.j?.conclusion))) { paused++; continue; }
     const d = j.conclusion === "failure" ? spec(name) : undefined;
     const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
     const restates = !!d && steps.every((s) => s === d.step)
@@ -897,27 +915,30 @@ export function rootFailures(jobs, timeouts) {
     if (stopped || restates) derived++;
     else red.push({ name: j.name, conclusion: redLabel(j, timeouts) });
   }
-  return { red, derived };
+  return { red, derived, ...(paused ? { paused } : {}) };
 }
 
 /**
  * ci, retry half: the ci.yml run that owns the green `CI` check-run passed only on a re-run (`run_attempt` > 1) and an
  * earlier attempt had a red job → the row fails (AGENTS.md rule 9: a pass that needed a retry is a red). `run` is the
- * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt.
+ * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt. An earlier
+ * attempt that ci-freeze paused (rootFailures `paused`, #15689) ran no test and is named as paused, not as a red.
  * → { ok, evidence } | { error }. Side effects only through `request`.
  */
 export function ciRetryVerdict(run, request) {
   const attempt = Number(run?.run_attempt) || 1;
   if (attempt <= 1) return row(true, "first attempt");
-  const red = [];
+  const red = [], paused = [];
   let derived = 0;
   for (let n = 1; n < attempt; n++) {
     const jobs = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
     if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id} attempt ${n}: ${jobs.error}` };
     const roots = rootFailures(jobs.rows);
     derived += roots.derived;
+    if (roots.paused) paused.push(n);
     for (const j of roots.red) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
   }
+  if (!red.length && paused.length && !derived) return row(true, `attempt ${attempt}; attempt ${paused.join(", ")} paused by ${CI_PAUSE.freezeJob} (it failed only at "${CI_PAUSE.refusalStep}", every other job skipped): no job failed, not a retry`);
   if (!red.length && derived) return row(true, `attempt ${attempt}; earlier attempts had no failed job of their own (${derived} derived: an aggregator or an early-exit leg restating a cancelled or stopped job)`);
   if (!red.length) return row(true, `attempt ${attempt}; earlier attempts had no failed job`);
   return row(false, `${REQUIRED_CHECK} passed only on re-run ${attempt} of ${CI_WORKFLOW} run ${run.id}: ${red.slice(0, 3).join(", ")}${red.length > 3 ? ", …" : ""} failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json`);
@@ -1090,18 +1111,46 @@ export function newerTipPaths({ cwd, tip, head, ciAt, ciBase = "", gitRun = git 
   return { commits, newer: [...newer].sort(), pr, base: recorded ? ciBase : "" };
 }
 
+/** The job whose `apex-guards` annotation is THE RECORD. */
+const RECORD_JOB = "Structural guards (tooling A)";
+const recordJob = (rows) => (rows || []).find((j) => String(j?.name || "").replace(/^ci \/ /, "") === RECORD_JOB);
+/** One job's `apex-guards` annotation → { msg } ("" when the job carries none) | { error } (unread). */
+function recordNote(job, request) {
+  const ann = request(`check-runs/${job.id}/annotations?per_page=100`);
+  if (ann?.error || !Array.isArray(ann?.json)) return { error: ann?.error || "no list" };
+  return { msg: String(ann.json.find((x) => x?.title === "apex-guards")?.message || "") };
+}
+
 /** The base SHA the green CI run's merge ref sat on and the tree it checked out, from its tooling A `apex-guards`
  *  annotation (`mode=<m> base=<sha> tree=<sha>`, tools/ci/reuse-draft-fast.sh THE RECORD) → { base, tree }, each ""
- *  when unreadable. GitHub reads only. */
+ *  when unreadable. GitHub reads only.
+ *  A RE-RUN KEEPS ITS RECORD (retro #15683 Q11): "re-run failed jobs" copies a passed job into the new attempt under a
+ *  new id WITHOUT its annotations (job 162565628888 has the record, its attempt-2 copy 162585890018 has none), so
+ *  the gate lost the base and re-tested. When the latest copy's annotations were read and hold no record, the record
+ *  of the job it copies stands in: an earlier attempt of the SAME run, the same job name, the same head sha, concluded
+ *  `success`, with the same started_at and completed_at (a copy keeps both; a job that really ran again has its own
+ *  times and writes its own record). Never another run, head or job; an unread list falls back to nothing. */
 export function ciRecord(run, request) {
   const none = { base: "", tree: "" };
   if (!run?.id) return none;
   const jobs = listAll(`actions/runs/${run.id}/jobs`, request, (j) => j?.jobs, 5);
   if (jobs.error) return none;
-  const a = jobs.rows.find((j) => String(j?.name || "").replace(/^ci \/ /, "") === "Structural guards (tooling A)");
+  const a = recordJob(jobs.rows);
   if (!a?.id) return none;
-  const ann = request(`check-runs/${a.id}/annotations?per_page=100`);
-  const msg = String((Array.isArray(ann.json) ? ann.json : []).find((x) => x?.title === "apex-guards")?.message || "");
+  const own = recordNote(a, request);
+  let msg = own.msg || "";
+  const copyOf = (o) => !!o?.id && o.id !== a.id && o.conclusion === "success" && a.conclusion === "success"
+    && /^[0-9a-f]{40}$/.test(String(a.head_sha || "")) && o.head_sha === a.head_sha
+    && !!a.started_at && o.started_at === a.started_at && !!a.completed_at && o.completed_at === a.completed_at;
+  for (let n = (Number.isInteger(a.run_attempt) ? a.run_attempt : 1) - 1; !own.error && !msg && n >= 1; n--) {
+    const earlier = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
+    if (earlier.error) return none;
+    const o = recordJob(earlier.rows);
+    if (!copyOf(o)) return none;
+    const note = recordNote(o, request);
+    if (note.error) return none;
+    msg = note.msg;
+  }
   return { base: /\bbase=([0-9a-f]{40})\b/.exec(msg)?.[1] || "", tree: /\btree=([0-9a-f]{40})\b/.exec(msg)?.[1] || "" };
 }
 /** The base half of ciRecord → sha, or "". */

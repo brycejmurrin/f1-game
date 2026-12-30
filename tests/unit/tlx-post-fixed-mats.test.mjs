@@ -25,25 +25,21 @@ test("tsl-post exposes fixed H/V blur and per-mip bloom materials with unique ke
   assert.match(src, /blurAOH, blurAOV, blurGRH, blurGRV/);
   assert.match(src, /downFixed/);
   assert.match(src, /upAddFixed, upFinalFixed/);
-  // Shared swap materials remain for apex26.tlxPostFixedMats=0.
-  assert.match(src, /const blurAO = makeBlur\("tlx-post-blur-ao"\)/);
-  assert.match(src, /const blurGR = makeBlur\("tlx-post-blur-godray"\)/);
+  // The shared swap materials are gone (#15588): nothing builds or returns them.
+  assert.doesNotMatch(src, /\bconst (?:blurAO|blurGR|down|upAdd|upFinal) = make/);
 });
 
-test("tlx-post present uses fixed mats by default and keeps a swap fallback", () => {
+test("tlx-post present draws only the fixed mats, never a shared swap material", () => {
   const src = read("js/render/three/tlx-post.js");
-  assert.match(src, /apex26\.tlxPostFixedMats/);
-  assert.match(src, /const _fixedMats = TLXUtil\.latchOn\("apex26\.tlxPostFixedMats"\)/);
+  assert.doesNotMatch(src, /tlxPostFixedMats|_fixedMats|P\.(?:blurAO|blurGR|down|upAdd|upFinal)\b/);
   assert.match(src, /function bindFixedAO\(\)/);
   assert.match(src, /function bindFixedGR\(\)/);
   assert.match(src, /function bindFixedBloom\(\)/);
-  // Fixed path: dir only, no .tex.value on the shared blurAO in the hot arm.
+  // dir only: no .tex.value swap in the hot path.
   const ao = src.slice(src.indexOf("runPass(P.ssao.mat, ssaoRT)"), src.indexOf("// 0b) Volumetric"));
-  assert.match(ao, /_fixedMats && P\.blurAOH/);
   assert.match(ao, /runPass\(P\.blurAOH\.mat, ssaoBlurRT\)/);
   assert.match(ao, /runPass\(P\.blurAOV\.mat, ssaoRT\)/);
-  assert.match(ao, /P\.blurAO\.tex\.value = ssaoRT\.texture/,
-    "fallback arm must still swap when fixed mats are off");
+  assert.doesNotMatch(ao, /\.tex\.value = /);
   const bloom = src.slice(src.indexOf("runPass(P.bright.mat, bloomLv[0].rt)"), src.indexOf("// 3) composite"));
   assert.match(bloom, /P\.downFixed\[i - 1\]/);
   assert.match(bloom, /P\.upFinalFixed/);

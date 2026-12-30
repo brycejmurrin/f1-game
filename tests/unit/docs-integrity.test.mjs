@@ -203,6 +203,7 @@ const DOC_ABSENT_OK = new Map([
   // Named as RETIRED: the doc's point is that the file is gone.
   ["tools/ci/claude-transcript.py", /AGENT-SURFACE\.md/],
   [".github/workflows/docs-guards.yml", /TESTING\.md/],
+  ["tests/unit/" + "decisions-fold.test.mjs", /CEILING-HISTORY\.md$/],   // joined, so the source-comment scan below does not read it as a real path
   // An instruction to CREATE the file locally for a dev run.
   ["desktop/dev-app-update.yml", /DESKTOP-TEST-PLAN\.md/],
 ]);
@@ -569,7 +570,7 @@ test("README's season round list names exactly the non-classic circuits", () => 
   // README.md sold a "24-round 2026 calendar" that named Zandvoort and Imola —
   // both `classic: true`, so neither is in Tracks.SEASON (LIST minus classics) —
   // and left out Istanbul and Portimão, which are. The list is one sentence,
-  // "The season rounds: A, B, …, Z." — compared as a set, accents folded, to
+  // "The 24-ROUND preset's rounds: A, B, …, Z." — compared as a set, accents folded, to
   // each non-classic circuit's `name:`.
   const fold = (n) => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
   const season = ls("js/circuits", /\.js$/)
@@ -578,8 +579,8 @@ test("README's season round list names exactly the non-classic circuits", () => 
     .map((src) => fold((src.match(/\bname:\s*"([^"]+)"/) || [])[1] || ""))
     .sort();
   assert.ok(season.length > 0 && !season.includes(""), "could not read every non-classic circuit's name");
-  const m = read("README.md").match(/The season rounds:\s*([^.]+)\./);
-  assert.ok(m, "README.md no longer has a 'The season rounds: …' sentence");
+  const m = read("README.md").match(/The 24-ROUND preset's rounds:\s*([^.]+)\./);
+  assert.ok(m, "README.md no longer has a \"The 24-ROUND preset's rounds: …\" sentence");
   const listed = m[1].split(",").map(fold).sort();
   assert.deepEqual(listed, season, "README.md's season round list differs from the circuits without classic: true");
 });
@@ -1066,6 +1067,10 @@ test("every relative link in EVERY live doc resolves", () => {
       }
     })(`docs/${e.name}`);
   }
+  // The Cursor steward card's three links climbed one directory short (`../../.claude/` is `.cursor/.claude/`) and
+  // no walk covered `.cursor/` (#15574).
+  docs.push(...fs.readdirSync(path.join(ROOT, ".cursor"), { recursive: true })
+    .filter((f) => /\.mdc?$/.test(f)).map((f) => path.join(".cursor", f)));
   for (const doc of docs) {
     const dir = path.dirname(path.join(ROOT, doc));
     for (const m of read(doc).matchAll(/\]\(([^)#:\s]+)(?:#[^)]*)?\)/g)) {

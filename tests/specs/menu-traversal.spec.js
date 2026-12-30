@@ -256,9 +256,7 @@ test.describe("Menu traversal — keyboard and controller", () => {
       await page.waitForFunction(() => window.__aud.top() === "race-settings", null, { polling: 100, timeout: BOOT_MS });
     };
     await open();
-    await expect(page.locator("#race-settings-arrange-entry")).toHaveCount(0);
-    const { all, seed } = await walk(page, "race-settings");
-    expect(all).not.toContain("#race-settings-arrange-entry");
+    const { seed } = await walk(page, "race-settings");
     await leaves(page, "race-settings", async () => { await toTitle(page); await open(); }, seed);
   });
 

@@ -31,12 +31,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // The eager GLX facade owns the single device sniff, ahead of eval-time
   // consumers and deferred renderers. Read that tier rather than re-sniffing.
   // A phone is ALWAYS the memory-safe tier: the facade sets mobileTier = isMobile and
-  // no GRAPHICS preset lifts it (the old GRAPHICS: HIGH opt-in to full DPR is gone).
+  // no GRAPHICS preset lifts it.
   const IS_MOBILE = GLX.isMobile;
   // INSTANCE CELL-SET CULL CACHE — owned by js/render/shared/inst-cells.js
   // (apex26.instCellCache=0 escape hatch). Numbers: docs/PERF-FINDINGS.md 2c.
   // MOBILE TIER = any phone: GLX.mobileTier === GLX.isMobile, so IS_MOBILE is the one predicate.
-  // All the memory downgrades, the 1.5 DPR cap included, key off it; no setting restores them.
+  // All the memory downgrades key off it and no setting restores them, except the
+  // 1.5 DPR cap: GRAPHICS HIGH and RESOLUTION MAX raise it (resize below).
   let _ctxLost = false, _lossCounted = false;   // lost→restore; counted loss arms ctxLostNotice (#3513)
   // Past the ctx-loss reload budget: record for __apex.diag() without painting
   // the full-screen error overlay — RendererPicker.showUnavailable already shows
@@ -161,6 +162,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   let envTex = null, envFBO = null, envDepthRB = null, envDummyTex = null;
   let _envDisabled = false;   // envInit() found the probe FBO incomplete: analytic reflections only
   let envFacesMask = 0, envReady = false, _envActive = false;
+  // The player turned CAR REFLECTIONS off (js/perf/renderer-picker.js): no probe faces, and a captured cube is not sampled.
+  function envPlayerOff() { try { return !RendererPicker.glxProbeOn(); } catch (_) { return false; /* no picker or store (harness): the probe runs */ } }
   // Saved game-frame fields while a probe face is open — restored in envFaceEnd
   // so drawWorldMeshes (propBatches cull via frame.viewProj) still sees the
   // probe frustum. Restoring in envFaceBegin left cull against the main camera.
@@ -181,14 +184,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   let frameCullDist = 0, frameCullFog = null;   // hard radial cap (>0) and the fog-wall pair for Frustum.radialCulled — js/render/shared/frustum.js
   let frameLights = null;
   // Full baked track light list + the PER-CHUNK LAMPS toggle. GLXChunked reads
-  // both to bind a per-chunk light subset instead of this frame's global 32.
+  // both to bind a per-chunk light subset instead of this frame's global set.
   let frameBrakeSpillStart = Infinity;
   let frameAllLights = null, framePerChunkLights = 0, frameTailStart = 0, frameTailCount = 0;
   // PER-CHUNK ROAD: 1 when the road (surfaceId 16) may take per-chunk lamp sets
   // too (game.js frame.roadChunkLamps; GLXChunked reads F.roadChunkLamps).
   let frameRoadChunkLamps = 0;
-  // Track-lamp intensity scale applied in uploadLightSet. 1 unless PER-CHUNK
-  // LAMPS is on, in which case it is that knob's value — see begin().
   // Point-light upload scratch (lit program). Sized for MAX_LIGHTS (48) and
   // reused every frame — .subarray(0, nL*stride) is uploaded to avoid per-frame
   // typed-array allocs (GC jitter on dense night grids). Mirrors the _gr*
@@ -974,7 +975,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   function cssSize() {
     return cssSizeCache ? cssSizeCache.read() : { width: 0, height: 0 };
   }
-  function resize() {
+  function resize(release = false) {   // release: a photo or DPR raise ended, so drop the phone targets it grew (#15552)
     if (ctxGone()) return;
     if (renderSizeOverride) {
       const rw = Math.max(1, renderSizeOverride.width), rh = Math.max(1, renderSizeOverride.height);
@@ -1023,7 +1024,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     height = rh;
     aspect = rw / rh;
     if (changed && PST) {
-      PST.createTargets();
+      PST.createTargets(release ? Math.max(presentW, presentH) : 0);
       // Allocation can disable or restore post, and with it the upscale path.
       up = wantSpatialUpscale();
     }
@@ -1049,8 +1050,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   function setDpr(preset, n) {
     const v = n > 0 ? Math.min(+n, 3) : 0;
     if (v === (preset ? _dprPreset : _dprBoost)) return false;
+    const lower = v < (preset ? _dprPreset : _dprBoost);
     if (preset) _dprPreset = v; else _dprBoost = v;
-    if (gl) resize();
+    if (gl) resize(lower);
     return true;
   }
   const setDprBoost = (n) => setDpr(false, n), setDprPreset = (n) => setDpr(true, n);
@@ -1513,9 +1515,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     frameCloudSpeed = PostCommon.frameDefault(frame, "cloudSpeed");
     frameLights = frame.lights || null;
     frameAllLights = frame.allLights || null;
-    // 0..1 AMOUNT, not a flag: > 0 enables per-chunk lamp sets and sets how
-    // strongly they light. Kept numeric all the way through — coercing to 1
-    // here is what made it a toggle.
+    // 0..1 value, not a flag: > 0 enables per-chunk lamp sets. It is NOT a
+    // strength (below).
     framePerChunkLights = +frame.perChunkLights || 0;
     frameRoadChunkLamps = +frame.roadChunkLamps || 0;
     // The knob is NOT a brightness multiplier. setFrameLights scales the
@@ -1640,7 +1641,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     _particleFog.density = (frame.fogDensity != null ? frame.fogDensity : 0) * PostCommon.knob(T, "fogDensityMul");
     if (frame.fogColor) _particleFog.color = frame.fogColor;
     // uBlockerMap's UNIT IS ASSIGNED UNCONDITIONALLY, the bind is not. It is the
-    // only `sampler2D` in LIT_FS and uShadowMap on unit 0 is a `sampler2DShadow`,
+    // one of three `sampler2D`s in LIT_FS (with uLampBake and uLampBakeIdx)
+    // and uShadowMap on unit 0 is a `sampler2DShadow`,
     // so leaving it at its default unit 0 puts two DIFFERENT sampler types on one
     // texture image unit — GLES 3.0 §2.11.7 makes that an INVALID_OPERATION at the
     // next draw, not a link error, so the whole lit pass would draw nothing and
@@ -1781,7 +1783,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // Fallback 0 (= probe OFF) is the SAFE side of the tier-gated TUNE_DEFS
     // carEnvCube default (0.3 desktop / 0.0 mobile) — a caller with no tune obj
     // gets no probe rather than a full-mirror surprise.
-    uf1(litU.uEnvStr, _litUf, "envStr", (envTex && envReady && !_envActive && !frame.noEnv)
+    uf1(litU.uEnvStr, _litUf, "envStr", (envTex && envReady && !_envActive && !frame.noEnv && !envPlayerOff())
       ? (T && T.carEnvCube != null ? T.carEnvCube : 0.0) : 0.0);
     // Point lights (floodlights / street lights). frame.lights is a flat array
     // of at most MAX_LIGHTS (48) entries, already culled to the nearest set by
@@ -1810,7 +1812,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // track._lights. Without this a per-chunk set would silently drop them and
   // scenery would stop catching tail-light spill the moment the knob went on.
   // Tail lights are reserved FIRST (there are at most 5, and a car beside you
-  // matters more than the 32nd-nearest lamp), then static lamps fill what's left.
+  // matters more than the 48th-nearest lamp), then static lamps fill what's left.
   function uploadLightSet(L, idx, n, L2, o2, n2) {
     const nTail = (L2 && n2 > 0) ? Math.min(n2 | 0, litSlots) : 0;
     const nStatic = L ? Math.max(0, Math.min(litSlots - nTail, n | 0)) : 0;
@@ -1958,7 +1960,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // Skips bufferSubData when the visible cell set (count + cell-index hash) is
   // unchanged from the previous cull — static prop batches often match.
   //
-  // opts.upload === false is the SHADOW cull (game.js drawPropShadows): the pack
+  // opts.upload === false is the SHADOW cull (shared/shadow-pass.js): the pack
   // goes to the batch's OWN shadow instance buffer, never ibo. Sharing ibo made
   // every shadow recentre stomp the camera pack and its cell-set cache, so the
   // camera cull always re-uploaded on the same frame (WGX separates them too).
@@ -2589,7 +2591,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     mirrorRect: (r, flip) => { if (PST) PST.mirror.rect(r, flip); },   // flip: false = the broadcast PiP (mirror-pass.js)
     mirrorState: () => (PST ? PST.mirror.state() : { ready: false, dead: true }), releaseMirror: () => !!(PST && PST.mirror.release()),   // release: quit-to-menu frees the target
     drawMirrorGlass: (mesh, model, opts) => { if (!PST || ctxGone()) return false; frontCCW(); return !!PST.mirror.glass(mesh, model, opts); },   // the cockpit's live glass (post.js)
-    get envProbeOptOut() { return _envDisabled; },
+    get envProbeOptOut() { return _envDisabled || envPlayerOff(); },
     envProbeReady() { return envReady; },
     // New track/session: the cube still holds the OLD circuit — hold the
     // analytic fallback until a fresh 6-face cycle has re-rendered the world.
@@ -2628,7 +2630,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     lampShadowState: () => ({ enabled: SHD.lampEnabled, arms: SHD.lampArms, idx: SHD.lampIdx, armed: SHD.lampArmed }),
     msaa: () => PST.msaa(),
     pcss: () => SHD.pcssEnabled,
-    setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resize(); },
+    setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resize(!size); },
     setRenderScale, getRenderScale, setDprBoost, getDprBoost, setDprPreset,
     setSpatialUpscale, getSpatialUpscale,
     // GPU frame timer (js/render/glx/gpu-timer.js). gpuTimer(true|false) toggles

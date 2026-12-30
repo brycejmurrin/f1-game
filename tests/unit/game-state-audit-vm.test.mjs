@@ -58,7 +58,10 @@ async function dryingLine(slick) {
   const p = await drive(), G = g.G;
   if (slick) { p.wxFollow = false; p.tread = 0; }
   assert.equal(slick || p.wxFollow, true, "the fixture runs wear off, so the player's set follows the weather");
-  assert.ok(g.apex.weatherArc("dry", "wet", 20), "the arc must arm");
+  // Rain easing to damp: the line exists only while the road dries (#15545), and at 0.5 there is water left to shave.
+  assert.ok(g.apex.weatherArc("rain", "wet", 20), "the arc must arm");
+  const arc = G.weatherArc;
+  arc.t = arc.dur + 4 * arc.tauD;   // seek (a written t re-bases the clock): the road settles about 0.6 lags later
   const gripAt = (x) => { const x0 = p.x; p.x = x; const v = G.gripMult(p); p.x = x0; return v; };
   const groove = () => { let bx = 0, bv = -1; for (let x = -5; x <= 5; x += 0.25) { const v = gripAt(x); if (v > bv) { bv = v; bx = x; } } return bx; };
   let prev = null, worst = 0, endedAt = -1, onLine = null;

@@ -65,8 +65,7 @@
       const openArena = (s) => (s >= 0.915 || s <= 0.20);  // pit-building belt starts .92; trees no longer held off by the old Veedol walls
       // Veedol-Schikane (T13-T14) bank keep-out: after the monotonic surveyHeights remap the
       // left-side marshal / tyre kit at ~0.79 clips a pine trunk (≥1.0 m). The
-      // old scaffoldStand booked this corridor; indexSolid alone was not enough
-      // once undulate stayed on for fleet seating.
+      // old scaffoldStand booked this corridor; indexSolid alone was not enough.
       const veedolS = (s) => (s >= 0.766 && s <= 0.798);
       // The spruce WALL. Like Hockenheim this circuit never called forestEdge(),
       // so its forest was scattered every() passes with daylight through them in
@@ -288,11 +287,11 @@
       });
       broadcastCompound(K(0.920), 1, 72, { vans: 3, dishes: 2, mastH: 9 });
       for (const s of [0.975, 0.005, 0.03]) billboard(K(s), -1, 8, 12, 4.5, [0.90, 0.86, 0.30]);
-      sponsorHoarding(0.965, 0.045, -1, 6.5, {
+      sponsorHoarding(0.965, 0.045, -1, 10.1, {
         h: 1.25, step: 10,
         palette: [[0.78, 0.10, 0.12], [0.92, 0.92, 0.90], [0.08, 0.20, 0.46]].flatMap((c) => [c, c, c]),
       });
-      sponsorHoarding(0.105, 0.200, 1, 6.5, { h: 1.2, step: 10,
+      sponsorHoarding(0.105, 0.200, 1, 10.1, { h: 1.2, step: 10,
         palette: [[0.95, 0.78, 0.10], [0.92, 0.92, 0.90], [0.78, 0.10, 0.12]].flatMap((c) => [c, c, c]) });
       // Sponsor boards in 36 m one-colour blocks (#15316): the ring's red and white, with yellow and dark blue.
       {

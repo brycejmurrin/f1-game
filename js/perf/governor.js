@@ -67,10 +67,9 @@ let _scaleMoves = 0;
 let _scaleFutile = false;
 // Same idea for the FEATURE ladder, after ALL remaining rungs were tested.
 // A failed rung alone says nothing about later, independent features. Without
-// a latch after exhaustion, the same ineffective ladder is retried forever —
-// on LOW that step is the whole post stack (bloom, SSAO, god-rays, contact,
-// lamp volumetrics), so a CPU-bound device saw them strobe on and off every
-// ~8 s. Latched on a reverted DOWN step; released when headroom returns or the
+// a latch after exhaustion, the same ineffective ladder is retried forever and
+// features strobe every ~8 s (on LOW post is already off; what is left to shed
+// is mainly the wet-road reflection). Latched on a reverted DOWN step; released when headroom returns or the
 // player changes preset (either changes what a step means).
 let _tierFutile = false;
 
@@ -156,7 +155,7 @@ let _stallsTrimmed = 0;   // this evaluation window
 //   1  env probe off        (car paint falls back to the analytic sky mirror)
 //   2  lamp spot shadow + SSR march off (dry sheens + car-paint; wet-road SSR survives)
 //   3  car sun-shadow map off (the blob contact shadow remains) + reduced wet-road SSR
-//   4  SSAO + god rays + bloom off
+//   4  SSAO + god rays + bloom off; a measured 4 (autoTier) drops wet-road SSR
 
 // UPPER LADDER (desktop ULTRA / EXTREME on TLX; inert at detail 0). Why: docs/GOVERNOR-RATIONALE.md §gov-42.
 let _lodEnabled = false, _lodShort = false, _lodFutile = false;
@@ -288,10 +287,10 @@ function _payCleanTime() {
   }
   _cleanMs = 0;
 }
-// Safe-mode floor the governor's restore path can't climb below (per session —
-// only strikes paying off across boots lift it): one strike starts with
-// lamp-shadow/SSR-class features shed (tier 2), two or more shed the whole
-// heavy post stack too (tier 4).
+// Safe-mode floor the governor's restore path can't climb below. A clean race, or
+// 60 s survived, pays a strike and lowers it in the same session. One strike
+// starts with lamp-shadow/SSR-class features shed (tier 2), two or more shed the
+// whole heavy post stack too (tier 4).
 let _perfTierFloor = 0;
 let _perfTier = 0;
 // Why: docs/GOVERNOR-RATIONALE.md §gov-16.
@@ -345,9 +344,8 @@ function init(gfx) {
   _lodEnabled = false;
   try { _lodEnabled = !!gfx && !gfx.isMobile && gfx.backend !== "webgpu" && GameStore.store.raw("apex26.gfxx.lodReach") === "1"; } catch (_) { /* storage unavailable: default reach */ }
   try { setThermalDrift(GameStore.store.raw("apex26.thermalDrift") === "1"); } catch (_) { /* storage blocked: off */ }
-  // Any phone (isMobile), NOT just the memory-safe STANDARD tier (mobileTier):
-  // a device that opted into GRAPHICS: HIGH is the one MOST likely to get
-  // jetsam-killed, so it needs the crash sentinel + conservative restart too.
+  // Any phone, whatever its GRAPHICS preset (mobileTier === isMobile): it needs
+  // the crash sentinel + conservative restart.
   // Desktop stays isMobile=false, so the test suite never enters safe mode.
   if (gfx && gfx.isMobile) {
     const st = GameStore.store;   // raw lane: bare strings, read live, never throws
@@ -724,7 +722,7 @@ function tick(dtMs, drawn) {
     if (!stepped && (!chase || cur >= ceil - 0.03) && !_tierHold && !_floorHold() && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
       stepped = true; _tierClimbTried = true;
       _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, up: true };
-      // LOW starts at its preset floor: its measured post/lamp cut still
+      // LOW starts at its preset floor: its measured cut still
       // needs recovery. tier() keeps the preset and crash floors intact.
       if (_perfTier > _floorTier()) {
         _perfTier--; if (_autoShed > 0) _autoShed--;
@@ -751,7 +749,7 @@ function setThermalDrift(on) {
 function resyncDrift() { if (_driftWant && !_drift) setThermalDrift(true); }
 // Why: docs/GOVERNOR-RATIONALE.md §gov-39.
 function _shedDprBoost() {
-  if (!_gfx || typeof _gfx.getDprBoost !== "function" || !(_gfx.getDprBoost() > 0)) return false;
+  if (_tierHold || !(_gfx?.getDprBoost?.() > 0)) return false;
   if (!_gfx.setDprBoost(0)) return false;
   _govCool = 30; _downHold = _chargeCut();
   Log.warn("gfx", "RESOLUTION MAX: frame budget missed, DPR boost off (back to the tier's cap)");

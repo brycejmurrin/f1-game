@@ -18,7 +18,7 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestExcerpt, RETEST_EXCERPT_BYTES, RETEST_EXCERPT_LINES, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT,
+  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT, CI_PAUSE,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
@@ -5284,9 +5284,30 @@ test("retestBound (#6686 finding 5): the gate's own plan with the tip side unkno
   assert.deepEqual([wide.ms, wide.files], [10_000, [U("x")]], "a widened selection re-tests only the touched tests/unit files (retestPlan)");
   assert.deepEqual(retestBound(["docs/notes/MERGE-TRAIN-2026-11-18.md"], { select: () => ({ files: [] }), estimate: () => assert.fail("nothing to estimate") }).ms, 0);
   assert.deepEqual(retestBound(["js/a.js"], { select: () => ({ error: "selection failed" }) }), { error: "selection failed" });
-  // The real selection and the committed timings: a docs-only fold is cheap and finite.
-  const real = retestBound(["docs/notes/MERGE-TRAIN-2026-11-18.md"]);
-  assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, JSON.stringify(real));
+});
+
+test("retestBound on the real selection and the committed timings ignores this machine's own timing cache (#15415)", () => {
+  // tooling-fast lays artifacts/logs/tooling-fast-timings.json over the committed table, so one slow run on a box
+  // used to turn this red for good. The child that estimates is handed the committed table alone.
+  const committed = path.join(ROOT, "tests/data/tooling-fast-timings.json");
+  const pinned = (src) => {
+    const out = src.replace("m.loadTimings()", `m.loadTimings(${JSON.stringify([committed])})`);
+    assert.notEqual(out, src, "gateEstimate's child no longer calls m.loadTimings(): pin its table another way");
+    return out;
+  };
+  // Stands in for a slow box without writing its real cache: the child reads the committed times x 5 there.
+  const slowBox = (src) => `import fs from "node:fs";
+const read = fs.readFileSync;
+fs.readFileSync = (f, ...a) => String(f) !== ${JSON.stringify(committed)} && String(f).endsWith("tooling-fast-timings.json")
+  ? JSON.stringify({ ms: Object.fromEntries(Object.entries(JSON.parse(read(${JSON.stringify(committed)}, "utf8")).ms).map(([k, v]) => [k, v * 5])) })
+  : read(f, ...a);
+${src}`;
+  const estimateWith = (edit) => (files) => gateEstimate(files, { run: (cmd, [flag, e, src, json], o) => spawnSync(cmd, [flag, e, edit(src), json], o) });
+  const fold = ["docs/notes/MERGE-TRAIN-2026-11-18.md"];
+  const real = retestBound(fold, { estimate: estimateWith(pinned) });
+  assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, `a docs-only fold is cheap and finite: ${JSON.stringify(real)}`);
+  assert.ok(retestBound(fold, { estimate: estimateWith(slowBox) }).ms > RETEST_REFUSE_MS, "control: the unpinned estimate does read the slow box's cache");
+  assert.equal(retestBound(fold, { estimate: estimateWith((src) => slowBox(pinned(src))) }).ms, real.ms, "the same result on a slow box");
 });
 
 test("retestBound with a tip side (merge-train-throughput): the screen's bound IS the retest row's plan for the same tip and PR paths, so the screen never accepts a car the row then refuses for breadth", () => {
@@ -5971,4 +5992,115 @@ test("a 0-behind PR whose attempt 1 only lost a leg in checkout passes on attemp
   assert.equal(inTest.ok, false);
   const realRed = verdict([census(), { name: "Structural guards (tooling A)", conclusion: "failure", steps: [step("Run unit slice", "failure")] }, aggregator]);
   assert.equal(realRed.ok, false);
+});
+
+// ---- #15689: a run ci-freeze paused is not a retry ------------------------------------------------------------
+// The job list of ci.yml run 52723814931 attempt 1 (PR #15675, head 14a0b723, started under `dispatch:ci-pause`):
+// 25 jobs: ci-freeze succeeded with its paused step, CI failed only at "Not paused by ci-freeze", 23 skipped.
+const PAUSED_SKIPPED = ["Golden menus on a runner (nightly)", "Parts option-resolution census", "Workflow and shader lints", "Structural guards (tooling D)", "Plan node unit slices", "Structural guards (tooling B)", "Structural guards (tooling C)", "Select specs for this change", "Structural guards (tooling A)", "Renderer specs on a real GPU (macos-latest, Metal)", "Staged build boots (minified _site, as Pages ships it)", "Pure-node unit suites (${{ matrix.slice }})", "Driving model (characterization traces)", "Changed circuits against their limits (draft)", "Selected specs (verdict)", "Smoke (page boots, __apex responds)", "Real WebRTC handshake (rtc:e2e)", "Emulated VR (IWER / xr-emulated)", "Per-circuit geometry sweeps", "VM twins on the train (dropped browser twins)", "Structural guards", "Per-circuit geometry sweeps (${{ matrix.shard }}of4)", "Selected specs (change-aware gate)"];
+const pausedAttempt = () => {
+  const st = (name, conclusion) => ({ name, status: "completed", conclusion });
+  const co = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const freeze = { id: 163175956442, name: "ci-freeze", conclusion: "success", run_attempt: 1, steps: [st("Set up job", "success"), st(co, "success"), st("Retry the checkout", "skipped"), st("Decide (run, paused-tip-red or paused-switch)", "success"), st("Paused: CI held (resumes automatically)", "success"), st(`Post ${co}`, "success"), st("Complete job", "success")] };
+  const ci = { id: 163176119790, name: "CI", conclusion: "failure", run_attempt: 1, steps: [st("Set up job", "success"), st(co, "success"), st("Retry the checkout", "skipped"), st("Not paused by ci-freeze", "failure"), st("Aggregate job results", "skipped"), st(`Post ${co}`, "success"), st("Complete job", "success")] };
+  return { freeze, ci, skipped: PAUSED_SKIPPED.map((name, i) => ({ id: 163176118000 + i, name, conclusion: "skipped", run_attempt: 1, steps: [] })) };
+};
+
+test("#15689 ci retry: an attempt whose only failure is the ci-freeze pause is paused, not a red; the resumed attempt is no retry", () => {
+  const { freeze, ci, skipped } = pausedAttempt();
+  const real = [freeze, ...skipped.slice(0, 9), ci, ...skipped.slice(9)];
+  assert.equal(real.length, 25);
+  assert.deepEqual(rootFailures(real), { red: [], derived: 0, paused: 1 });
+  const verdict = (rows, attempt = 2) => ciRetryVerdict({ id: 52723814931, run_attempt: attempt }, (p) => (/^actions\/runs\/52723814931\/attempts\/1\/jobs/.test(p) ? { json: { jobs: rows } } : { json: { jobs: [] } }));
+  assert.deepEqual(verdict(real), { ok: true, evidence: 'attempt 2; attempt 1 paused by ci-freeze (it failed only at "Not paused by ci-freeze", every other job skipped): no job failed, not a retry' });
+  assert.equal(verdict([freeze, { ...ci, name: "CI (draft fast tier)" }, ...skipped]).ok, true, "the draft tier's aggregator name");
+  assert.equal(verdict([{ ...freeze, name: "ci / ci-freeze" }, { ...ci, name: "ci / CI" }]).ok, true, "a reusable-workflow call's `ci / ` prefix");
+  // Strict: anything else failed, cancelled or unproven in that attempt and the pass is a retry again (rule 9).
+  const refused = (rows, why) => { const v = verdict(rows); assert.equal(v.ok, false, why); return v.evidence; };
+  const step = (name, conclusion) => ({ name, status: "completed", conclusion });
+  assert.match(refused([freeze, ci, ...skipped, { name: "Workflow and shader lints", conclusion: "failure", steps: [step("actionlint", "failure")] }], "another job failed"), /Workflow and shader lints \(attempt 1: failure\), CI \(attempt 1: failure\)|CI \(attempt 1: failure\), Workflow and shader lints \(attempt 1: failure\)/);
+  assert.match(refused([freeze, { ...ci, steps: [...ci.steps, step("Aggregate job results", "failure")] }, ...skipped], "a second failed step in the aggregator"), /^CI passed only on re-run 2 of ci\.yml run 52723814931: CI \(attempt 1: failure\) failed before/);
+  refused([freeze, { ...ci, steps: ci.steps.map((s) => (s.conclusion === "failure" ? { ...s, name: "Aggregate job results" } : s)) }, ...skipped], "the aggregator failed at another step");
+  refused([freeze, { ...ci, steps: [] }, ...skipped], "no failed step reported: not provably the pause");
+  refused([freeze, { name: "CI", conclusion: "failure" }, ...skipped], "no steps at all");
+  refused([ci, ...skipped], "no ci-freeze job in the attempt");
+  refused([{ ...freeze, steps: freeze.steps.filter((s) => s.name !== CI_PAUSE.pausedStep) }, ci, ...skipped], "ci-freeze did not run its paused step");
+  refused([{ ...freeze, steps: freeze.steps.map((s) => (s.name === CI_PAUSE.pausedStep ? { ...s, conclusion: "skipped" } : s)) }, ci, ...skipped], "the paused step was skipped: the verdict was `run`");
+  refused([{ ...freeze, conclusion: "failure" }, ci, ...skipped], "ci-freeze itself failed");
+  refused([freeze, ci, ...skipped, { name: "Smoke (page boots, __apex responds)", conclusion: "cancelled", steps: [] }], "a cancelled job beside the pause");
+  refused([freeze, ci, ...skipped, { name: "Workflow and shader lints", conclusion: null, steps: [] }], "a job with no conclusion beside the pause");
+  refused([freeze, { ...ci, conclusion: "timed_out" }, ...skipped], "a timed-out aggregator is not the pause");
+  refused([freeze, { ...ci, name: "Structural guards" }, ...skipped], "another job failing at a step of that name is not the aggregator");
+  // Two paused attempts, then green: still no retry. A paused attempt beside a red one: the red refuses.
+  const by = (map, attempt) => ciRetryVerdict({ id: 7, run_attempt: attempt }, (p) => { const m = /^actions\/runs\/7\/attempts\/(\d+)\/jobs/.exec(p); return m ? { json: { jobs: map[m[1]] || [] } } : { error: `unexpected ${p}` }; });
+  assert.equal(by({ 1: real, 2: real }, 3).evidence, 'attempt 3; attempt 1, 2 paused by ci-freeze (it failed only at "Not paused by ci-freeze", every other job skipped): no job failed, not a retry');
+  assert.equal(by({ 1: real, 2: [{ name: "Structural guards (tooling A)", conclusion: "failure", steps: [step("x", "failure")] }] }, 3).ok, false, "a real red in a later attempt still refuses");
+});
+
+test("#15689 CI_PAUSE names ci.yml's and ci-freeze.mjs's own job and steps (a rename there fails here)", async () => {
+  const freeze = await import("../../tools/ci/ci-freeze.mjs");
+  assert.equal(CI_PAUSE.freezeJob, freeze.FREEZE_JOB);
+  assert.equal(CI_PAUSE.pausedStep, freeze.PAUSED_STEP);
+  const ci = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
+  const fj = ci.jobs["ci-freeze"];
+  assert.equal(fj.name || "ci-freeze", CI_PAUSE.freezeJob, "the freeze job's check-run name");
+  assert.equal(fj.steps.filter((s) => s.name === CI_PAUSE.pausedStep).length, 1, "ci-freeze has the paused step");
+  const agg = ci.jobs["ci-verdict"].steps;
+  assert.equal(agg.filter((s) => s.name === CI_PAUSE.refusalStep).length, 1, "ci-verdict has the refusal step");
+  assert.ok(agg.findIndex((s) => s.name === CI_PAUSE.refusalStep) < agg.findIndex((s) => s.name === DERIVED_CI_JOBS.jobs["ci-verdict"].step), "the refusal runs before the aggregate, so a paused run fails there alone");
+  assert.deepEqual(Object.values(ci.jobs).flatMap((j) => j.steps || []).filter((s) => s.name === CI_PAUSE.refusalStep).length, 1, "no other job has a step of that name");
+  assert.equal(freeze.pausedRun([pausedAttempt().freeze, pausedAttempt().ci]), true, "the fixture is a paused run to ci-freeze's own reader");
+});
+
+// ---- retro #15683 Q11: a re-run's copied job keeps the record of the job it copies ---------------------------
+test("#15683 Q11 ciRecord: a re-run copy of tooling A with no annotation reads the earlier attempt's record for the same job, head and times; nothing else", () => {
+  // ci.yml run 52542926453: job 162565628888 (attempt 1) carries the record; its attempt-2 copy 162585890018 has none.
+  const HEADSHA = "e8603867cb62e285d376c3e39a01c246f4626131", B = "6a0713d5e1eb0d36279c86a0c5d85d4882566d1d", TR = "08919cf470e62c7931c41fa34e6c9583acfb0ebb";
+  const job = (id, run_attempt, over = {}) => ({ id, run_id: 52542926453, run_attempt, name: "Structural guards (tooling A)", conclusion: "success", head_sha: HEADSHA, started_at: "2026-12-29T14:40:08Z", completed_at: "2026-12-29T14:45:12Z", ...over });
+  const note = [{ path: ".github", annotation_level: "notice", title: "apex-guards", message: `mode=full base=${B} tree=${TR}` }];
+  const world = ({ latest = job(162585890018, 2), first = job(162565628888, 1), ann = { 162565628888: note, 162585890018: [] }, attempts = null } = {}) => {
+    const calls = [];
+    const req = (p) => {
+      calls.push(p);
+      const at = /^actions\/runs\/52542926453\/attempts\/(\d+)\/jobs/.exec(p);
+      if (at) return attempts?.[at[1]] || (at[1] === "1" ? { json: { jobs: [{ id: 1, name: "Smoke (a)" }, first].filter(Boolean) } } : { json: { jobs: [] } });
+      if (p.startsWith("actions/runs/52542926453/jobs")) return { json: { jobs: [{ id: 2, name: "Smoke (a)" }, latest] } };
+      const c = /^check-runs\/(\d+)\/annotations/.exec(p);
+      if (c) return ann[c[1]] === undefined ? { error: "HTTP 502" } : { json: ann[c[1]] };
+      return { error: `unexpected ${p}` };
+    };
+    return { rec: ciRecord({ id: 52542926453, run_attempt: 2 }, req), calls };
+  };
+  const none = { base: "", tree: "" };
+  assert.deepEqual(world().rec, { base: B, tree: TR }, "the copy stands on the record of the job it copies");
+  assert.deepEqual(world({ latest: job(162585890018, 2, { name: "ci / Structural guards (tooling A)" }), first: job(162565628888, 1, { name: "ci / Structural guards (tooling A)" }) }).rec, { base: B, tree: TR });
+  // The latest attempt's own record wins and nothing earlier is read.
+  const B2 = "d".repeat(40);
+  const own = world({ ann: { 162585890018: [{ title: "apex-guards", message: `mode=changed base=${B2}` }], 162565628888: note } });
+  assert.deepEqual(own.rec, { base: B2, tree: "" });
+  assert.equal(own.calls.some((p) => p.includes("/attempts/")), false, "no earlier attempt read when the latest carries a record");
+  assert.equal(world({ latest: job(162565628888, 1), ann: { 162565628888: [] } }).calls.some((p) => p.includes("/attempts/")), false, "attempt 1 has nothing earlier");
+  // Never another head, another job, or a job that really ran again.
+  assert.deepEqual(world({ first: job(162565628888, 1, { head_sha: "f".repeat(40) }) }).rec, none, "another head sha");
+  assert.deepEqual(world({ latest: job(162585890018, 2, { head_sha: undefined }), first: job(162565628888, 1, { head_sha: undefined }) }).rec, none, "no head sha to compare");
+  assert.deepEqual(world({ first: job(162565628888, 1, { name: "Structural guards (tooling B)" }) }).rec, none, "another job's annotation");
+  assert.deepEqual(world({ first: job(162565628888, 1, { started_at: "2026-12-29T14:39:00Z" }) }).rec, none, "other start time: not the copied job");
+  assert.deepEqual(world({ first: job(162565628888, 1, { completed_at: "2026-12-29T14:44:00Z" }) }).rec, none, "other end time: not the copied job");
+  assert.deepEqual(world({ first: job(162565628888, 1, { conclusion: "failure" }) }).rec, none, "the earlier job failed: the latest is a real re-run");
+  assert.deepEqual(world({ latest: job(162585890018, 2, { conclusion: "failure" }) }).rec, none, "the latest copy is not a pass");
+  assert.deepEqual(world({ first: job(162585890018, 1) }).rec, none, "the same job id is no earlier copy");
+  assert.deepEqual(world({ first: null }).rec, none, "no such job in the earlier attempt");
+  assert.deepEqual(world({ latest: job(162585890018, 2, { run_attempt: undefined }) }).rec, none, "no attempt number: nothing earlier to read");
+  // Unread is never a fallback.
+  assert.deepEqual(world({ ann: { 162565628888: note } }).rec, none, "the latest copy's annotations unread: no fallback");
+  assert.equal(world({ ann: { 162565628888: note } }).calls.some((p) => p.includes("/attempts/")), false);
+  assert.deepEqual(world({ ann: { 162585890018: [] } }).rec, none, "the earlier job's annotations unread");
+  assert.deepEqual(world({ attempts: { 1: { error: "HTTP 502" } } }).rec, none, "the earlier attempt's jobs unread");
+  assert.deepEqual(world({ ann: { 162565628888: [], 162585890018: [] } }).rec, none, "neither carries a record");
+  // A copy of a copy (attempt 3 ← 2 ← 1): the walk goes back while each earlier job is the same copied job.
+  const third = world({ latest: job(162599999999, 3), ann: { 162599999999: [], 162585890018: [], 162565628888: note },
+    attempts: { 2: { json: { jobs: [job(162585890018, 2)] } }, 1: { json: { jobs: [job(162565628888, 1)] } } } });
+  assert.deepEqual(third.rec, { base: B, tree: TR });
+  assert.deepEqual(world({ latest: job(162599999999, 3), ann: { 162599999999: [], 162585890018: [], 162565628888: note },
+    attempts: { 2: { json: { jobs: [job(162585890018, 2, { started_at: "2026-12-29T15:00:00Z" })] } }, 1: { json: { jobs: [job(162565628888, 1)] } } } }).rec, none, "a break in the chain stops the walk");
 });

@@ -16,7 +16,8 @@ paths:
 - Skills and agents live under `.claude/skills` / `.claude/agents`; keep the Codex mirror with
   `bash tools/env/mirror-skills.sh`. Cursor-only overrides: `.cursor/skills/steward/SKILL.md` (fast path, #13524) and
   `.cursor/agents/{Explore,ci-red-triage,code-hunter,finding-verifier,plan-architect,pr-reviewer,pre-push-checker,test-hardener,test-triage}.md`
-  (#13789; `cursor-agents.test.mjs` pins the set and their bodies) — no other forks under `.cursor/skills/` or `.cursor/agents/`.
+  (#13789; `cursor-agents.test.mjs` pins the set). `npm run gen` writes the five with a `.claude/agents` twin
+  (`gen-cursor-agents.mjs`): edit the Claude card. No other forks under `.cursor/skills/` or `.cursor/agents/`.
 - One home per rule: a rule sentence lives in one file and others link to it
   (`tests/unit/rulebook-guards.test.mjs`; map in `docs/notes/RULEBOOK-REWRITE-2026-10-26.md`).
 - `.claude/allow-protected` is runtime-only (untracked hatch); it is not in git.
@@ -38,6 +39,8 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   retry). The one hatch: an untracked `.claude/allow-protected` a MAIN session creates for the assigned edit and
   removes after; it never lifts a rule for a subagent, and while it exists every guarded call and the SessionStart
   line say so.
+- A card named in `.claude/hooks/agent_rules.py` (payload `agent_type`) is also held to its own `tools/hooks/` scope
+  script by `bash-guard.sh` and `protect-files.sh`, since card frontmatter `hooks:` did not fire (#15217).
 - `bash-guard.sh` (Bash) refuses kills by name (`pkill`, `killall`, `pgrep`/`pidof` piped or substituted into
   `kill`, fed to it through a variable such as `pids=$(pgrep x); kill $pids`, or into `xargs kill`) and a kill of a
   Chromium pid unless that kill carries `APEX_KILL_OK=1`; `git commit --no-verify` / `-n` and a hooks-path write or
@@ -58,7 +61,7 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   one, the main session opens none beside a live Playwright run, and a browser-use call waits while the browser lock is
   held or a browser job runs (`debug-chrome.mjs occupant`). `github-mcp-guard.sh` refuses a session merge or arm, an `issue_write` labels list that
   differs from the live labels by anything but ONE name, then the same label and `decision:` body rules as
-  `bash-guard.sh`, from one table (`github_rules.py`, #8360 row 9), a run cancel, re-run or
+  `bash-guard.sh`, from one table (`github_rules.py`, #8360 row 9), a force-cancel from any session, a run cancel, re-run or
   `ci.yml` / `pages.yml` dispatch from any session but the orchestrator (skill `steward` §CI), and an unparsable guarded call (the draft→ready flip
   is allowed: the Plan gate and the CI check judge it). `.githooks/pre-commit` owns `test:guards` for every host,
   with no skip (AGENTS.md §The loop step 5); `.githooks/pre-push` refuses force pushes, branch deletes and deploy-branch

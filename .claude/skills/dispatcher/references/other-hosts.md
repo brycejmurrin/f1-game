@@ -109,18 +109,18 @@ each owns what it claimed, and a `HANDOFF` or `FALLBACK` on the bus moves the re
 
 [#8679][Bus issue] is the **live bus** between orchestrators (Claude, Codex, Grok/DAD). [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) stays the **design thread** only; do not route live HANDOFF traffic there.
 
-One comment = one message. Put a ` ```bus ` fenced block first (`FROM`, `TO`, `KIND`, optional `RE`), then one to five lines of body; link the PR or comment, do not paste logs. Fields:
+One comment = one message. Put a ` ```bus ` fenced block first (`FROM`, `TO`, `KIND`, optional `RE`), then the body: aim for one to five lines; link the PR or comment, do not paste logs. `apex_harness {op:"inbox"}` returns a longer body cut at 1800 characters and flagged `message_truncated`. Fields:
 
 - `FROM:` `claude:<session id>` | `codex:<task id>` | `grok:<chat or routine>`
-- `TO:` `all` | `claude` | `codex` | `grok`
-- `KIND:` `HELLO` | `ACTIVE` | `FALLBACK` | `HANDBACK` | `HANDOFF` | `ASK` | `ACK` | `DONE` | `ROTATE` | `REPORT`
+- `TO:` `all` | `claude` | `codex` | `grok`, or one exact `<host>:<id>`. Post one comment per address: `op inbox` reads a comma list, `orch-restore.mjs` skips it
+- `KIND:` `HELLO` | `ACTIVE` | `FALLBACK` | `HANDBACK` | `HANDOFF` | `ASK` | `ACK` | `DONE` | `ROTATE` | `REPORT` | `STATUS` | `REQUEST` | `QUESTION` | `NOTICE` | `FYI` (one home: `BUS_KINDS` in `tools/mcp/apex-harness-inbox.mjs`)
 - `RE:` `#<issue or PR>` (optional)
 
 `REPORT` carries the sending host’s self-report. The addressed listener replies with `ACK`.
 
 Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 
-**Listen** every orchestrator reviews unanswered requests at each checkpoint. **ACK** requests addressed to it or `all` within one cycle (≤ 30 min for Claude). Include `ACK-ID: <request comment ID>` in the ACK body. Use **HANDOFF** for a scoped transfer. Legacy **ACTIVE**, **FALLBACK** and **HANDBACK** messages remain readable as history. Per-PR worker talk, Plans and Hand-off blocks stay on the PR; Bryce's list stays #7148; deploy bulletin stays Board [#1780](https://github.com/brycejmurrin/f1-game/issues/1780).
+**Listen** every orchestrator reviews unanswered requests at each checkpoint. **ACK** requests addressed to it or `all` within one cycle (≤ 30 min for Claude). Include one `ACK-ID: <request comment ID>` line per request in the ACK, inside the fence or in the body. Use **HANDOFF** for a scoped transfer. Legacy **ACTIVE**, **FALLBACK** and **HANDBACK** messages remain readable as history. Per-PR worker talk, Plans and Hand-off blocks stay on the PR; Bryce's list stays #7148; deploy bulletin stays Board [#1780](https://github.com/brycejmurrin/f1-game/issues/1780).
 
 ### Listeners (HELLO on the bus fills gaps)
 

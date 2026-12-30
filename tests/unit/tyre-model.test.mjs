@@ -607,7 +607,8 @@ test("#10588 TR7: intermediates leave the blanket at 60 C and wets leave at ambi
   s.fit(inter, { id: "i", code: "I", life: 0.74, tread: 1, colour: [0, 1, 0] });
   assert.equal(inter.tyreTs, T._t.T_INTER_BLANKET);
   assert.equal(inter.tyreTb, 60);
-  assert.ok(60 < T.optTemp(0.74, 1), "an intermediate still starts below its window");
+  assert.ok(60 < T.optTemp(0.74, 1), "an intermediate starts below its optimum");
+  assert.ok(60 > T.optTemp(0.74, 1) - T.T_WINDOW, "...but already inside its window");
   const wet = { human: false, speed: 0, lap: 0 };
   s.fit(wet, { id: "w", code: "W", life: 0.74, tread: 2, colour: [0, 0, 1] });
   assert.equal(wet.tyreTs, T._t.T_AMBIENT.rain, "a wet has no blanket: it starts at ambient");
@@ -617,9 +618,6 @@ test("#10588 TR7: intermediates leave the blanket at 60 C and wets leave at ambi
 });
 
 test("a fresh set comes out of blankets BELOW its window — that is the out-lap", () => {
-  // The counterweight the undercut needs. Without it a stop is free and
-  // therefore always correct, which is a worse game than the one with the
-  // trade in it (docs/research/TYRE-STRATEGY-DESIGN.md §2.8).
   const s = ctxFor({ laps: 20 }); s.setLevel("real");
   const c = freshCar(s, 0.74);
   assert.equal(c.tyreTs, T._t.T_BLANKET, "a fresh set starts at blanket temperature");
@@ -627,9 +625,57 @@ test("a fresh set comes out of blankets BELOW its window — that is the out-lap
   assert.ok(T._t.T_BLANKET < opt - T.T_WINDOW, "and blanket temperature must be BELOW the window, or there is no out-lap");
   const cold = s.gripMul(c);
   assert.ok(cold < 1, "so a fresh set is down on grip");
-  // ...and the size of it is the ~0.4-0.6 s the real thing measures, which at
-  // this model's scale is a couple of percent of grip, not a couple of tenths.
+  // ...by about 1 % of grip at life 0.74. What that costs on the road is pinned by the #15382 tests below.
   assert.ok(cold > 0.95, `the out-lap deficit must be a nuisance, not a cliff (got ${cold.toFixed(3)})`);
+});
+
+// The off-the-blankets figures tyre-model.js and docs/PHYSICS.md quote (#15382). A red here means a tyre constant moved:
+// correct that text, and re-measure the out-lap table in docs/PHYSICS.md, which only the driven test's wide band guards.
+test("#15382: grip lost off the blankets and seconds to the window, per compound", () => {
+  const dt = 1 / 60, amb = T._t.T_AMBIENT.dry, track = amb + T._t.T_TRACK_DELTA.dry;
+  for (const [name, life, lossPct, secs] of [["soft", 0.67, 0.70, 5.5], ["medium", 0.88, 2.17, 12.0], ["hard", 1.05, 3.95, 21.1]]) {
+    let ts = T._t.T_BLANKET, tb = ts, n = 0;
+    const loss = 100 * (1 - T._t.tempGrip(ts, life, 0));
+    assert.ok(Math.abs(loss - lossPct) < 0.05, `${name}: ${loss.toFixed(2)} % of grip lost off the blankets, the text says ${lossPct}`);
+    while (T._t.tempGrip(ts, life, 0) < 1 && n < 6000) {
+      [ts, tb] = stepTemp(ts, tb, { load: 1.1, vFrac: 0.75, amb, track, life, slide: 0, dt, tread: 0 });
+      n++;
+    }
+    assert.ok(Math.abs(n * dt - secs) < 0.3, `${name}: ${(n * dt).toFixed(1)} s to its window, the text says ${secs}`);
+  }
+});
+
+test("#15382: a driven stop pays tenths, not hundredths, for a cold hard", async (t) => {
+  // HAD at the Red Bull Ring, alone; one stop; timed from the tyre fit to the end of the first full lap. A fresh game per
+  // run: races in one game are not step-identical. The band is wide on purpose (one car; 12 cars read 0.27-0.80 s).
+  const life = 1.05;
+  const drive = async (warm) => {
+    const h = await createGame({ track: "redbull", carMeshes: false, storage: { tyreWear: "real" } });
+    try {
+      h.apex.seed(1);
+      await h.race("redbull", "day", "dry", { laps: 20 });
+      h.aiOnly();
+      const G = h.G, c = G.cars[7], opt = T.optTemp(life);
+      G.cars.forEach((o, j) => { if (o !== c && !o.retired) h.apex.retire(j, "bench"); });
+      c.pitPlan = null; c.dnfAt = null;
+      let fit = null, lap = c.lap || 0;
+      for (let f = 0; f < 60 * 600 && !c.retired; f++) {
+        h.step(1);
+        if (fit == null && c.pitFitted) fit = f;
+        if (fit != null && warm) { c.tyreTs = Math.max(c.tyreTs, opt); c.tyreTb = Math.max(c.tyreTb, opt); }
+        if ((c.lap || 0) <= lap) continue;
+        lap = c.lap;
+        if (lap === 2) { G.pits.arm(c, true); c.pitNext = { id: "h", code: "H", life, off: 0, tread: 0, colour: [1, 1, 1] }; }
+        if (lap === 4) { assert.equal(c.tyre.life, life, "the hard was fitted"); return { fit, secs: (f - fit) / 60 }; }
+      }
+      return assert.fail("the car never finished its out-lap");
+    } finally { h.close(); }
+  };
+  const cold = await drive(false), warm = await drive(true);
+  assert.equal(cold.fit, warm.fit, "identical up to the stop");
+  const cost = cold.secs - warm.secs;
+  t.diagnostic(`cold hard costs ${cost.toFixed(3)} s`);
+  assert.ok(cost > 0.2 && cost < 0.9, `a cold hard cost ${cost.toFixed(3)} s; docs/PHYSICS.md says about 0.5`);
 });
 
 test("driving brings a cold set INTO its window, and it then holds there", () => {
@@ -647,8 +693,7 @@ test("driving brings a cold set INTO its window, and it then holds there", () =>
 });
 
 test("a softer compound switches on faster than a harder one", () => {
-  // Softs in about a lap, hards in two or three — so the compound choice
-  // reaches the out-lap, not just the stint.
+  // So the compound choice reaches the out-lap, not just the stint (seconds: the #15382 test above).
   //
   // Measured as TIME INTO THE WINDOW, not distance-from-optimum at a fixed
   // moment: every compound settles at a similar offset above its own optimum,
@@ -1521,6 +1566,9 @@ test("arcFrac's dry-back tau follows WeatherArc.TAU_DRY (no private copy)", () =
   assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-1))) < 1e-9, `shipped tau: ${amb()}`);
   ctx.WeatherArc = { TAU_DRY: TAU * 2 };
   assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-0.5))) < 1e-9, `retuned tau reaches arcFrac: ${amb()}`);
+  // The arc's own drying lag (a long race's, #15545) wins over the constant.
+  arc.tauD = TAU * 3;
+  assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-1 / 3))) < 1e-9, `the arc's own tau: ${amb()}`);
 });
 
 test("lapsOn: a stop in a box BEFORE the line is not a lap old at the next crossing", () => {

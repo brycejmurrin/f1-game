@@ -133,3 +133,12 @@ test("brakeUse: braking effort against the brake ceiling, clamped 0..1", () => {
   });
   assert.deepEqual(got, rows);
 });
+
+test("the Charge drill's name and guide are true for every class: energy is only asked of an F1 car (#15498)", () => {
+  const ctx = vm.createContext({});
+  for (const f of ["js/race/mastery-store.js", "js/race/coach-tips.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const name = vm.runInContext("MasteryStore.DRILLS.charge", ctx);
+  const guide = vm.runInContext("CoachTips.drillGuide", ctx)("charge", { tries: [], brakingRef: () => "", fmtTime: String });
+  const energy = /store|energy|DEPLOY|BOOST/i;
+  assert.deepEqual([name, ...guide.split(/(?<=\.) /)].filter((s) => energy.test(s) && !s.startsWith("In an F1 car")), []);
+});

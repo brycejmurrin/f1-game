@@ -918,15 +918,11 @@ test("far cascades: projections per fragment, the issue's fixture (80 m box: 2 -
 
 // ── #14249: the lit fragment's procedural-noise cost, counted on the REAL WGSL: call sites of the layouted chunk
 // helpers (apexVnoise / apexVnoiseGrad, 4 hashes each) and apexMatBumpHeight (the 3-tap difference). A1 car-paint
-// peel and A2 ground bump take analytic octaves under ROAD_NORMAL_V2 (=0 restores the difference program, the A/B);
+// peel and A2 ground bump take analytic octaves;
 // A3 ctx.lite (tlx.js litCtx `lite: _tier.lite`) is a BUILD flag, so the lite program has strictly fewer calls.
-async function noiseCalls(t, { lite = false, v2 = true } = {}) {
+async function noiseCalls(t, { lite = false } = {}) {
   const renderer = await rig(t);
-  const get = globalThis.localStorage.getItem;
-  globalThis.localStorage.getItem = (k) => (k === "apex26.tlxRoadNormalV2" && !v2 ? "0" : get.call(globalThis.localStorage, k));
-  let lit;
-  try { lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, lite }); }
-  finally { globalThis.localStorage.getItem = get; }
+  const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, lite });
   const g = new THREE.BufferGeometry();
   for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3]])
     g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
@@ -937,13 +933,12 @@ async function noiseCalls(t, { lite = false, v2 = true } = {}) {
   return { vn: calls("apexVnoise"), vg: calls("apexVnoiseGrad"), mbh: calls("apexMatBumpHeight") };
 }
 
-test("lit noise cost (#14249): V2 paint + every ground id analytic; lite builds strictly fewer noise calls", async (t) => {
-  const off = await noiseCalls(t, { v2: false }), full = await noiseCalls(t), lite = await noiseCalls(t, { lite: true });
-  assert.equal(off.mbh, 6, "V2 off: wall 3 taps + ground fdBump 3 taps");
-  assert.equal(full.mbh, 3, "V2: only the wall taps call matBumpHeight (A2)");
-  assert.equal(off.vn - full.vn, 12, `micro-normal 6 + paint peel 6 vnoise sites gone (off ${off.vn}, V2 ${full.vn})`);
+test("lit noise cost (#14249): paint + every ground id analytic; lite builds strictly fewer noise calls", async (t) => {
+  const full = await noiseCalls(t), lite = await noiseCalls(t, { lite: true });
+  assert.equal(full.mbh, 3, "only the wall taps call matBumpHeight (A2)");
+  assert.equal(full.vn, 54, "the micro-normal and the paint peel take no plain-vnoise taps (the difference program had 66)");
   // micro 2 + paint 2 + ground (asphalt 2, grass 2, foliage 2, rock 3, snow 2, sand 2) = 17
-  assert.equal(full.vg - off.vg, 17, `vnoiseGrad sites (off ${off.vg}, V2 ${full.vg})`);
+  assert.equal(full.vg, 17, "vnoiseGrad sites");
   assert.equal(full.vn - lite.vn, 3, `lite: no crack field, fine albedo octave or crack mask (full ${full.vn}, lite ${lite.vn})`);
   assert.equal(full.vg - lite.vg, 2, `lite: one micro-normal and one asphalt octave (full ${full.vg}, lite ${lite.vg})`);
   assert.ok(lite.vn + lite.vg < full.vn + full.vg);
@@ -1007,3 +1002,64 @@ test("shadowSys csmSkip (#14243 m2): every cascade reads invalid (the lit flag o
   for (let f = 2; f < 6; f++) { day.frameNo = f; sys.x.csmPass(day); }
   assert.deepEqual(sys.S.csm.valid, [true, true], "rebuilt on the first due frames back under tier 2");
 });
+
+// ── #15637: tsl-fx.js shades no pixel it throws away, on the generated WGSL and GLSL of the real materials. Decals: the
+// map tap sits outside every branch, the 4 shadow and 2 bake taps inside the alpha branch (its threshold = alphaTest).
+// Particles: the fog exp() runs per vertex. Nothing is timed here; a device accepting the program is the gfx group's.
+async function fxRig(t) {
+  const renderer = await rig(t);
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const S = globalThis.TLXShaders, TSL = THREE.TSL, chunks = S.chunks(THREE, TSL);
+  const shadow = S.shadowSys(THREE, TSL, { renderer, isWebGPU: () => false, isMobile: false, softwareGL: false, isWarming: () => false });
+  const lit = S.lit(THREE, TSL, { chunks, maxLights: 16, shadow });
+  return { renderer, fx: S.fx(THREE, TSL, { chunks, lit }) };
+}
+function buildFx(renderer, lang, mat, attrs) {
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of attrs) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  const Builder = lang === "wgsl" ? THREE.WGSLNodeBuilder : THREE.GLSLNodeBuilder;
+  const b = new Builder(new THREE.Mesh(g, mat), renderer);
+  b.scene = new THREE.Scene(); b.camera = new THREE.PerspectiveCamera(); b.build();
+  return { vert: b.vertexShader, frag: b.fragmentShader };
+}
+// Every texture read of main(), with the conditions of the if-blocks it sits in.
+function taps(src) {
+  const out = [], stack = [];
+  for (const raw of src.slice(src.search(/fn main\s*\(|void main\s*\(/)).split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("}")) stack.pop();
+    if (/\b(?:textureSample\w*|textureLoad|texture|textureLod|texelFetch)\s*\(/.test(line)) out.push({ line, ifs: stack.filter((s) => s.startsWith("if")) });
+    if (line.endsWith("{")) stack.push(line.replace(/^\}\s*/, ""));
+  }
+  return out;
+}
+
+for (const lang of ["wgsl", "glsl"]) {
+  test(`decal (${lang}): the map tap is outside the alpha branch, the shadow and bake taps inside it`, async (t) => {
+    const { renderer, fx } = await fxRig(t);
+    const mat = fx.decalMaterialFor(new THREE.DataTexture(new Uint8Array(4), 1, 1), 0);
+    assert.equal(mat.alphaTest, 0.02);
+    const all = taps(buildFx(renderer, lang, mat, [["position", 3], ["normal", 3], ["uv", 2]]).frag);
+    const alpha = /^if \( \( \w+\.(?:w|a) > 0\.02 \) \) \{$/;
+    const outside = all.filter((x) => !x.ifs.length), inside = all.filter((x) => alpha.test(x.ifs[0] || ""));
+    assert.equal(outside.length, 1, `only the map tap runs for a clear texel:\n${all.map((x) => x.ifs.length + " " + x.line).join("\n")}`);
+    assert.equal(outside.length + inside.length, all.length, "every other tap sits in the alpha branch first");
+    const count = (re) => inside.reduce((n, x) => n + (x.line.match(re) || []).length, 0);
+    const reads = /\b(?:textureSample\w*|textureLoad|texture|textureLod|texelFetch)\s*\(/g;
+    assert.equal(count(reads), 6, "4 shadow compare taps + the bake index and atlas");
+    if (lang === "wgsl") {
+      assert.equal(count(/textureSampleCompare\w*\s*\(/g), 4, "the PCF taps");
+      assert.equal(count(/textureSample\s*\(/g), 0, "no filtered colour tap (textureSample) in the branch");
+    }
+  });
+
+  test(`particles (${lang}): the fog exp() is in the vertex stage, none per fragment`, async (t) => {
+    const { renderer, fx } = await fxRig(t);
+    const attrs = [["position", 3], ["fxCorner", 2], ["fxColor", 3], ["fxSize", 1], ["fxAlpha", 1]];
+    fx.particleMats.forEach((mat, i) => {
+      const { vert, frag } = buildFx(renderer, lang, mat, attrs), name = i ? "additive" : "alpha";
+      const exps = (s) => s.split(/\bexp\s*\(/).length - 1;
+      assert.deepEqual([exps(vert), exps(frag)], [1, 0], `${name}: one exp in the vertex stage, none in the fragment stage`);
+    });
+  });
+}

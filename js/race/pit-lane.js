@@ -30,16 +30,16 @@
  *     wall and is reached by its own entry road, and a track that is one ribbon
  *     with one arc coordinate cannot express "go around the wall".
  *
- * So the lane is longitudinal only: inside the window, a car that has CALLED a
+ * So the first lane was longitudinal only: inside the window, a car that has CALLED a
  * stop is speed-limited, and at the box it is held. Pit loss is still emergent
  * and still per-circuit — window length over the limit, plus the stop — which
  * is the property that made the driveable lane attractive in the first place
  * (real pit loss runs 18-30 s and that spread is what decides one stop against
- * two). What is lost is the picture: no lateral lane, no garages, no crew.
+ * two). The picture came back without moving the racing ribbon: see below.
  *
- * It also means this module changes NO geometry and reads none: `hw`, both
- * boundaries and the road mesh are untouched, so nothing downstream can break
- * the way (1) did.
+ * This module changes NO geometry: it reads the built pit complex and drives a
+ * car along it. `hw`, both boundaries and the road mesh are untouched, so
+ * nothing downstream can break the way (1) did.
  *
  * THE GAP THAT WAS HERE IS CLOSED. It read: a car held in the box sits on the
  * racing surface, so the field has to go around it — and pulling it off-line
@@ -639,9 +639,9 @@ var PitLane = (function () {
      *  track this lands exactly where the road edge USED to be, which is what
      *  makes the racing surface unchanged and the lane genuinely new road. */
     function laneEdge(hw, side) { return (hw - lw(hw)) * side; }
-    /** THE SEPARATE RIBBON at this arc position, or null. On the 34 circuits
-     *  whose walls leave room, Tracks builds a second road beside the racing
-     *  surface and this is where it is; everywhere else there is only paint.
+    /** THE SEPARATE RIBBON at this arc position, or null. Tracks builds a second
+     *  road beside the racing surface on every circuit; only `pit.mode: "narrow"`
+     *  (which none uses) leaves paint alone.
      *
      *  EVERYTHING MOVES ONTO IT. Where a car serving a stop SITS, where its box
      *  is, and — since the complex (TrackPit) gave the lane a real ENTRY ROAD
@@ -754,15 +754,15 @@ var PitLane = (function () {
       return false;
     }
 
-    /** #10711 P1: the bay is held for an AI's approach — mate on the jacks, or ahead in the lane for the same
-     *  box (it latches first). Past the centre only while still rolling: a parked unserved mate holds no one. */
+    /** #10711 P1: held for an AI's approach by a mate on the jacks, or one ahead in the lane for this box (past the centre: only while rolling). */
     function boxHeld(c, togo) {
       const cars = G.cars, zz = z(), t = G.track;
       const busy = boxBusy(c); if (busy || !cars || !zz || !t) return busy; // #11847 P2: one field walk
-      const mine = boxThroughFor(c, zz, t.total);
-      return cars.some((o) => o !== c && o && !o.retired && o.pitState === "lane" && ((g) =>
-        (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo &&
-        Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6)(toBox(o)));
+      for (let i = 0; i < cars.length; i++) {   // indexed, no closure: runs per step (#15550)
+        const o = cars[i], g = o && o !== c && !o.retired && o.pitState === "lane" ? toBox(o) : NaN;   // NaN: not coming in
+        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo && Math.abs(boxThroughFor(o, zz, t.total) - boxThroughFor(c, zz, t.total)) < 1e-6) return true;
+      }
+      return false;
     }
 
     /** SQUARE IN THE BOX — the stop's real lateral condition, for every car.

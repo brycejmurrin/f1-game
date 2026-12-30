@@ -737,7 +737,7 @@ test("GLX and TLX clamp the present size to the driver limit before deriving the
   const glx = read("js/render/glx/glx.js");
   assert.match(glx, /gl\.getParameter\(gl\.MAX_TEXTURE_SIZE\)/, "GLX queries MAX_TEXTURE_SIZE");
   assert.match(glx, /gl\.getParameter\(gl\.MAX_RENDERBUFFER_SIZE\)/, "GLX queries MAX_RENDERBUFFER_SIZE");
-  const resize = glx.slice(glx.indexOf("  function resize() {"), glx.indexOf("  function setRenderScale("));
+  const resize = glx.slice(glx.indexOf("  function resize("), glx.indexOf("  function setRenderScale("));
   assert.ok(resize.length > 0, "found GLX resize()");
   const clampAt = resize.search(/if \(maxDim > 0 && \(presentW > maxDim \|\| presentH > maxDim\)\)/);
   const rwAt = resize.search(/(?:const|let) rw = Math\.max\(1, Math\.round\(presentW \* renderScale\)\);/);

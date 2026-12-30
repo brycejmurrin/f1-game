@@ -31,6 +31,16 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
+// 2026-12-30 #15283 (PR #15348): light posts stand all round the 34 circuits that had them only at the start line, one about every 44 m,
+// and fill holes elsewhere. Only added posts; compaction stays identical on all 52. Rows over the 0.5 % band, set to the exact count:
+// silverstone 414789 -> 417902, spa 387362 -> 392252, monza 281128 -> 285865, suzuka 295161 -> 297472,
+// cota 280856 -> 284780, interlagos 221531 -> 225145, zandvoort 270965 -> 274505, albert_park 336887 -> 339315,
+// shanghai 250737 -> 255112, montreal 253903 -> 255895, nurburgring 361521 -> 365055, catalunya 182762 -> 186340,
+// paul_ricard 190886 -> 195636, portimao 236678 -> 239928, mugello 248703 -> 252349, magny_cours 238430 -> 241534,
+// estoril 162632 -> 165502, kyalami 217074 -> 220688, watkins_glen 313072 -> 316868, okayama 319892 -> 322998,
+// korea 232178 -> 236741, jerez 174621 -> 177213, donington 226500 -> 229236, anderstorp 293629 -> 297311,
+// zolder 294691 -> 297473, dijon 240686 -> 242842, buddh 200342 -> 201783, mont_tremblant 199761 -> 202657,
+// mosport 225424 -> 228172.
 // 2026-12-29 #15314 (wall and board colours): albert_park 332475 -> 336907 (+1.3 %), mexico 343891 -> 345927
 // (+0.6 %), miami 288299 -> 290135 (+0.6 %), madrid 224501 -> 225646 (+0.5 %): advertising boards on stretches that
 // had only a rail or a fence. jeddah 306078 -> 287890: one-colour wraps drop the banded panel's second box.

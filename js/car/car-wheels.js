@@ -925,13 +925,27 @@ const CarWheels = (function () {
     // of the field as one instanced run. The sibling is refreshed per call (game.js moves emissive per
     // frame) and is never handed to GLX/WGX, whose draws stay exactly as they were. Rings and spin discs
     // (alpha < 1) keep the plain _ringOpts path.
+    // Refreshed BY NAME: `for (k in o) s[k] = o[k]` boxed every fractional number on every draw (#15551). The names
+    // are every field TLX reads off a draw's options (tlx-hunt3.test.mjs checks them against tlx.js and tsl-lit.js).
+    // Not Object.create(o): TLX's materialFor mints with Object.assign, which takes own keys only. The paint-only
+    // numbers are read under carFinish and nowhere else: read by name for a wheel bag too, V8 merges "number or
+    // undefined" and boxes all three. A bag with one of them and no carFinish (none today) takes the keyed copy.
     const _coSib = new WeakMap();
     function coOpt(o) {
       if (!o || V.gfx.coalesce !== true || (o.alpha !== undefined && o.alpha < 1)) return o;
-      let s = _coSib.get(o);
-      if (!s) { s = {}; _coSib.set(o, s); }
-      for (const k in o) s[k] = o[k];
-      s.coalesce = true;
+      let s = _coSib.get(o), v;
+      if (!s) { s = Object.assign({}, o); s.coalesce = true; _coSib.set(o, s); return s; }
+      s.roughness = o.roughness; s.metalness = o.metalness; s.specular = o.specular; s.emissive = o.emissive;
+      if (o.carFinish) { s.clearcoat = o.clearcoat; s.carPaint = o.carPaint; s.sparkle = o.sparkle; }
+      else if ("clearcoat" in o || "carPaint" in o || "sparkle" in o) for (const k in o) if (k !== "coalesce") s[k] = o[k];
+      v = o.carFinish; if (v !== undefined) s.carFinish = v;
+      v = o.doubleSided; if (v !== undefined) s.doubleSided = v;
+      v = o.detail; if (v !== undefined) s.detail = v;
+      v = o.alpha; if (v !== undefined) s.alpha = v;
+      v = o.noAlphaWrite; if (v !== undefined) s.noAlphaWrite = v;
+      v = o.noDepthTest; if (v !== undefined) s.noDepthTest = v;
+      v = o.depthBias; if (v !== undefined) s.depthBias = v;
+      v = o.surfaceId; if (v !== undefined) s.surfaceId = v;
       return s;
     }
     // Player wheel meshes, keyed by the resolved TYRES/BRAKES visual tier (band
@@ -1003,7 +1017,7 @@ const CarWheels = (function () {
     //
     // 12 rather than 8: this is the whole FIELD, and evicting a set another car is
     // still drawing costs a rebuild every frame. The grid is 22 cars but they share
-    // factory parts, so distinct fitted combos in one race are far fewer.
+    // factory parts: the eleven factory teams alone use 11 distinct combos.
     const fieldWheelOrder = [];
     const FIELD_WHEEL_CACHE_MAX = 12;
     // The ONE wheel-pair wipe (loadCarModel, invalidateFactoryMeshCaches): clearing a cache without its

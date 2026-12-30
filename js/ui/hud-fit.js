@@ -652,7 +652,7 @@ const HudFit = (function () {
   capBot = Math.min(capBot, capPortrait, +root.style.getPropertyValue("--hud-bot-keep") || 9);   // the gear row's kept size (UiScale, #5256)
   // EACH CAP IS COMPARED AGAINST THE SLIDER THAT DRIVES IT. The readout bands
   // ride --hud-scale; the touch dock rides --hud-btn-scale (BUTTON SIZE, its
-  // own slider — css/overlays.css), which defaults to --hud-scale and is only
+  // own slider — css/overlays.css), which defaults to 1 (--hud-btn-mult on touch) and is only
   // inline once the player has moved it. Comparing the dock's cap against the
   // wrong slider would either pin a cap that fits or drop one that does not.
   // READABLE_Z (above) floors --hud-z-top in portrait only — landscape keeps the 0.4

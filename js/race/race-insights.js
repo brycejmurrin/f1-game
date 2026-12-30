@@ -38,6 +38,7 @@ const RaceInsights = (function () {
   const APEX_RUNOUT = 670;     // m past the turn: the apex drill ends just past lines.js's gate
   const HOLD_CAP = 30;         // seconds of pressure that count as a full defence
   const CORNER_EXIT = 100;     // m past a turn: a corner goal set here is still in that corner
+  const GRID_REACH = 200;      // m before the line: the whole grid (TrackMesh.gridSlot's last row is 182)
   const GRIP_GATE = 150;       // m past the turn: the grip drill's finish gate (#6551 §2)
   const THERMAL_LINE = 150;    // m before the line: the Tyre Thermal Lab's finish gate (a 1-lap drill race ends at it)
   const CHARGE_LINE = 30;      // m before the line: the Charge-Sustaining Lap's gate (#6550 D2)
@@ -148,6 +149,9 @@ const RaceInsights = (function () {
       // CORNER: the run cannot end before the next curated apex, so a swerve on the straight is not the corner (#15388).
       // Set within CORNER_EXIT m past an apex, or with no curated turn, the lateral-load rule stands alone.
       if (mode === "corner") { const ahead = turnAhead(c); drill.apexProg = Number.isFinite(ahead) && turnAhead(c, -1) > CORNER_EXIT ? c.prog + ahead : c.prog; }
+      // START: the first corner's apex (#15475). From the grid, a red-flag restart's too, count from the line: on some
+      // circuits the back rows line up before the lap's last turn. With no curated turn the lateral-load rule stands alone.
+      if (mode === "start") { const toLine = G.track.total - c.s, ahead = toLine <= GRID_REACH ? toLine + turnAhead(c, 1, 0) : turnAhead(c); drill.apexProg = Number.isFinite(ahead) ? c.prog + ahead : c.prog; }
       // GRIP: the next curated turn (track.def.turns, racing-lap fractions as the thumb drill reads them: metadata,
       // never the curvature table) and a gate GRIP_GATE m past it, in the car's own cumulative arc.
       if (mode === "grip") {
@@ -171,10 +175,10 @@ const RaceInsights = (function () {
       return true;
     }
     // Metres to the next curated turn apex (dir -1: back to the last one), from def.turns metadata, never the
-    // curvature table; Infinity with none.
-    function turnAhead(c, dir = 1) {
+    // curvature table; Infinity with none. `s` is where to measure from.
+    function turnAhead(c, dir = 1, s = c.s) {
       const L = G.track && G.track.total, turns = (G.track && G.track.def && G.track.def.turns) || [];
-      return L > 0 ? Math.min(...turns.map(f => ((dir * (f * L - c.s)) % L + L) % L).filter(d => d > 1)) : Infinity;
+      return L > 0 ? Math.min(...turns.map(f => ((dir * (f * L - s)) % L + L) % L).filter(d => d > 1)) : Infinity;
     }
     // The first failure is the one the driver needs to hear; later ones follow from it.
     function failDrill(reason) { if (drill && !drill.done && drill.clean) { drill.clean = false; drill.reason = reason; } }
@@ -319,6 +323,10 @@ const RaceInsights = (function () {
         G.announce("COOLING LAP MEASUREMENT STARTED", 2, "practice");
       } else if (current.lap < drill.lap) { failDrill("crossed the line backwards"); finishCooling(current, c); }
     }
+    // Loaded and unloaded short of the apex: a swerve, so the corner has yet to open.
+    function swerveShortOfApex(current) {
+      if (drill.phase === 2 && current.prog < drill.apexProg) { drill.phase = 0; drill.minSpeed = Infinity; drill.exitSpeed = 0; }
+    }
     function observeDrill(c, current) {
       if (!drill || drill.done) return;
       if (drill.mode === "cooling") { observeCooling(c, current); return; }
@@ -349,8 +357,7 @@ const RaceInsights = (function () {
       if (drill.mode === "sector" || drill.mode === "groove") {
         if (current.sector !== drill.sector && current.prog - drill.startProg > 10) finishDrill(current, c);
       } else if (drill.mode === "corner") {
-        // Loaded and unloaded short of the apex: a swerve, so the corner has yet to open.
-        if (drill.phase === 2 && current.prog < drill.apexProg) { drill.phase = 0; drill.minSpeed = Infinity; drill.exitSpeed = 0; }
+        swerveShortOfApex(current);
         if (drill.phase === 2 && moving) finishDrill(current, c);
         else if (v < 1) { failDrill(drill.phase ? "stopped in the corner" : "stopped before the corner"); finishDrill(current, c); }
       } else if (drill.mode === "lap") {
@@ -366,6 +373,7 @@ const RaceInsights = (function () {
         // corner-drill's own "through it and out the other side" detector, so
         // the two agree on where a corner ends rather than inventing a second
         // rule. The distance floor keeps a twitch on the grid from ending it.
+        swerveShortOfApex(current);
         if (drill.phase === 2 && moving && current.prog - drill.startProg0 > 40) finishDrill(current, c);
         // A start that never starts is not a result. The launch drill has the
         // same shape (it waits for speed); this one also has to survive the car
@@ -620,11 +628,13 @@ const RaceInsights = (function () {
     // (js/career/career.js), not by when it happened: the biggest cause first.
     // `pit`, `tyres` and `invalid` are deliberately absent — a stop is strategy,
     // not craft, and an invalidated lap is already counted as whatever caused it.
-    const DEBRIEF = [["limits", "Track-limits warnings"], ["penalty", "Time penalties"],
-      ["contact", "Car contact"], ["surface", "Off the track"], ["retirement", "Retired"]];
+    // The third entry is the solo Practice goal that trains the cause: the CORNER goal fails when the car leaves the
+    // track. A penalty, contact or a retirement has no solo goal that is honestly about it, so it names none.
+    const DEBRIEF = [["limits", "Track-limits warnings", "corner"], ["penalty", "Time penalties"],
+      ["contact", "Car contact"], ["surface", "Off the track", "corner"], ["retirement", "Retired"]];
     function debrief() {
       const out = [];
-      for (const [kind, label] of DEBRIEF) {
+      for (const [kind, label, goal = null] of DEBRIEF) {
         const rows = events.filter((e) => e.kind === kind);
         if (!rows.length) continue;
         // `c.lap` IS the lap number the driver saw: the HUD prints
@@ -633,9 +643,23 @@ const RaceInsights = (function () {
         // crossing. De-duplicated, because three warnings on one lap is still
         // one lap to go and look at.
         const laps = [...new Set(rows.map((e) => Math.max(1, e.lap | 0)))];
-        out.push({ kind, label, count: rows.length, laps });
+        out.push({ kind, label, count: rows.length, laps, goal });
       }
       return out;
+    }
+    // ONE thing done well, or null when this race proves none. `place` is the classified position. A car that did not
+    // finish gets no line. An absence needs both the journal and the car's own counters: the journal drops its oldest
+    // rows past 128 and samples at ~10 Hz, and a penalty added at the flag never reaches it. `distance` 0 means
+    // nothing was watched, so nothing is proven. The words say CAR contact: a light wall scrape is counted nowhere.
+    function wentWell(c, place) {
+      if (!c || c.retired || c.dsq || c.classified === false || !(place > 0)) return null;
+      const watched = distance > 0, had = (kind) => events.some((e) => e.kind === kind);
+      const noContact = watched && !had("contact") && !c.hits;
+      const noLimits = watched && !had("limits") && !c.cuts;
+      if (noContact && noLimits && !c.wallHits && !had("surface") && !had("penalty") && !had("invalid") && !(c.penalty > 0)) return "No car contact, no track-limits warnings";
+      const gained = c.gridPos > 0 ? c.gridPos - place : 0;
+      if (gained > 0) return "Gained " + gained + (gained === 1 ? " place" : " places") + " from the grid";
+      return noContact ? "No car contact" : noLimits ? "No track-limits warnings" : null;
     }
     // THE INCIDENT/PENALTY TIMELINE. The journal's penalty, limits, invalid-lap, contact and retirement rows,
     // ordered by seq, persisted under apex26.incidentLog (last 5 sessions). Re-settling the same session
@@ -651,7 +675,7 @@ const RaceInsights = (function () {
       return rows;
     }
     function summary() { return { distance, drill: drill ? { mode: drill.mode, done: drill.done, clean: drill.clean, changes: drill.changes, reason: drill.reason, phase: drill.phase, apexProg: drill.apexProg, gateProg: drill.gateProg, rivalCode: drill.rivalCode, gap0: drill.gap0 } : null, lastDrill: lastDrill ? { ...lastDrill, ...(lastDrill.recovery ? { recovery: { ...lastDrill.recovery } } : {}) } : null }; }
-    return { update, _scratch: () => cur, reset, event, settle, startDrill, forecast, network, summary, mastery, debrief, journal: () => events.map(e=>({...e})),
+    return { update, _scratch: () => cur, reset, event, settle, startDrill, forecast, network, summary, mastery, debrief, wentWell, journal: () => events.map(e=>({...e})),
       attempts: mode => (attempts[mode] || []).map(a => ({ ...a })), brakingRef };
   }
   return Object.freeze({ create });

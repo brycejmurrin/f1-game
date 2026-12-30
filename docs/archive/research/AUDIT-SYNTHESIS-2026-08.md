@@ -6,7 +6,7 @@ rewritten docs, the guard suite, and a restructure move map; adversarial
 skeptics per finding; feasibility checks per move cluster; one synthesizer).
 This is an EXECUTION PLAN, not a description of current behaviour — items are
 worked off against it and it archives when spent. Raw per-agent outputs:
-[raw/2026-08-audit-workflow.json](raw/2026-08-audit-workflow.json) (35
+deleted in #15571, see [ATTIC.md](../ATTIC.md) (35
 confirmed findings with full evidence, 4 feasibility-checked move clusters,
 0 refuted).
 

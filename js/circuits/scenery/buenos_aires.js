@@ -159,7 +159,7 @@
       // Gap 14 clears grandstandEx crowd banks (coplanar face fights).
       for (const s of [0.978, 0.015])
         billboard(K(s), -1, 14, 9, 2.4, CELESTE, { style: "panel" });
-      sponsorHoarding(0.945, 0.055, -1, 3.6, {
+      sponsorHoarding(0.945, 0.055, -1, 10.1, {
         h: 1.2, step: 14, palette: BOARDS,
       });
 

@@ -122,7 +122,7 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
   //    VERTEX INPUT  (single interleaved buffer, stride 36 B):
   //        @location(0) aPos : vec3<f32>   off  0   world position (m)
   //        @location(1) aUV  : vec2<f32>   off 12   -1..1 across the stamp
-  //        @location(2) aCol : vec4<f32>   off 24   rgba tint * fade
+  //        @location(2) aCol : vec4<f32>   off 20   rgba tint * fade
   //    BIND GROUP    : @group(0) @binding(0) var<uniform> U : SkidU  (viewProj only)
   //    BLEND         : alpha  (srcAlpha, oneMinusSrcAlpha)
   //    DEPTH         : test ENABLED, write DISABLED, depthBias toward camera.

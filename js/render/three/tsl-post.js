@@ -115,7 +115,7 @@
       })(), "tlx-post-bright"),
     };
 
-    // Two instances (SSAO r8 target family / godray HDR family) so a material
+    // One instance per pass and target family (SSAO r8 / godray HDR), so a material
     // never renders into two different target formats (pipeline-per-format).
     // The same 5 taps also blur ALPHA when U.aoA is 1: the godray pair-1 pass
     // that carries the folded SSAO term (hunt D7) — the AO pair's own kernel,
@@ -140,8 +140,6 @@
       })(), key);
       return { mat, tex, U, V };
     }
-    const blurAO = makeBlur("tlx-post-blur-ao");
-    const blurGR = makeBlur("tlx-post-blur-godray");
     // P2 (TLX-PERF-PLAN / audit #6): fixed H/V materials so present() never
     // swaps .tex.value (WebGL2 re-uploads the bind group's UBOs on each swap).
     // Own customProgramCacheKey per pair — a shared key clones the first
@@ -189,7 +187,6 @@
         })(), key),
       };
     }
-    const down = makeDown("tlx-post-down");
     // Fixed per-mip downs (index i samples bloomLv[i] → writes bloomLv[i+1]).
     // Cap matches tlx-post.js BLOOM_LEVELS_MAX (5) → 4 down steps.
     const DOWN_FIXED_N = 4;
@@ -236,7 +233,7 @@
             .add(tap(hi).mul(highWeight.x.mul(highWeight.y))).div(16.0));
         }).Else(() => { s.assign(tent()); });
         return vec4(s, 1.0);
-      })(), (key || (additive ? "tlx-post-up-add" : "tlx-post-up")) + (bloomUpPairs ? "+bloom-up-pairs" : ""));
+      })(), key + (bloomUpPairs ? "+bloom-up-pairs" : ""));
       if (additive) {
         m8Additive(mat);
       }
@@ -251,10 +248,8 @@
       mat.blendSrcAlpha = THREE.OneFactor;
       mat.blendDstAlpha = THREE.OneFactor;
     }
-    const upAdd = makeUp(true);
-    const upFinal = makeUp(false);
     // Fixed per-source ups: upAddFixed[i] samples bloomLv[i+2] → bloomLv[i+1];
-    // upFinal stays the overwrite into level 0 (one source: bloomLv[1]).
+    // upFinalFixed is the overwrite into level 0 (one source: bloomLv[1]).
     const upAddFixed = [];
     for (let ui = 0; ui < DOWN_FIXED_N - 1; ui++) {
       upAddFixed.push(makeUp(true, "tlx-post-up-add-" + (ui + 2)));
@@ -415,7 +410,7 @@
     } : null;
 
     /* GODRAY (GODRAY_FS in js/render/glx/shaders/glsl-post.js): world-space 16-step march of
-     *    the SUN SHADOW MAP + nearest-12 lamp beam in-scatter with the mapped
+     *    the SUN SHADOW MAP + nearest-6 (raysHi 12) lamp beam in-scatter with the mapped
      *    lamp's spot-shadow carve. Built only when the shadow subsystem is
      *    live — its depth textures are the samplers. */
     let godray = null, godrayHi = null;
@@ -1618,8 +1613,8 @@
     const gi = HI && GIM ? buildGi(HI) : null;
     const makePhotoFocus = GIM ? () => buildGi({ dof: true }) : null;
 
-    return { bright, blurAO, blurGR, blurAOH, blurAOV, blurGRH, blurGRV,
-             down, downFixed, upAdd, upFinal, upAddFixed, upFinalFixed, spread,
+    return { bright, blurAOH, blurAOV, blurGRH, blurGRV,
+             downFixed, upAddFixed, upFinalFixed, spread,
              ssao, godray, composite, fxaa, sgsr, blit, mirror, ssaoHi, godrayHi, gi, makePhotoFocus };
   }
 

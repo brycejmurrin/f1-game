@@ -1814,9 +1814,21 @@ const CarBodyGeom = (function () {
 
   const COVER_LIFT_TOP = 0.92;   // a concept coverLift ends under the hoop crown (0.946 at z -0.55)
   const _aK = {};
+  // The last call's inputs and answer: the cockpit view asks for the same anchors every frame, and the string key
+  // below costs a recipe object and a join (#15551). Keyed on the recipe's identity: Parts.resolveSetup and
+  // Car3D.appearanceParts mint a new one per build and nothing edits one in place.
+  let _aRecipe, _aTier, _aTeam, _aSpine, _aRound = false, _aLast = null;
   function bodyAnchors(parts, teamId, spineHeight, round) {
-    const rise0 = spineRise(spineHeight), T = parts || {}, t = T.engine != null ? T.engine : 1;
-    const eng = buildEngineParts(T._visual && T._visual.engine, t);
+    const recipe = parts && parts._visual ? parts._visual.engine : undefined;
+    const t = parts && parts.engine != null ? parts.engine : 1;
+    if (_aLast && _aRecipe === recipe && _aTier === t && _aTeam === teamId && _aSpine === spineHeight && _aRound === !!round) return _aLast;
+    const a = anchorsByKey(recipe, t, teamId, spineHeight, round);
+    _aRecipe = recipe; _aTier = t; _aTeam = teamId; _aSpine = spineHeight; _aRound = !!round;
+    return _aLast = a;
+  }
+  function anchorsByKey(recipe, t, teamId, spineHeight, round) {
+    const rise0 = spineRise(spineHeight);
+    const eng = buildEngineParts(recipe, t);
     const ck = t + "," + eK(eng) + "|" + (teamId || "") + (rise0 ? "|" + spineHeight : "") + (round ? "|r" : "");
     if (_aK[ck]) return _aK[ck];
     const rise = rise0 || 0;

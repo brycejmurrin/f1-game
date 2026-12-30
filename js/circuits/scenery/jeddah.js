@@ -22,6 +22,8 @@
       const SEA     = [0.02, 0.04, 0.08];   // deep black-mirror water
       const SPANGLE = [1.0,  0.80, 0.40];   // warm amber reflections
       const LED     = [0.92, 0.96, 1.0 ];   // cool-white LED
+      // A lamp head by day: its own hue over white, so it reads as switched on (lamps.js dayLens, #15283).
+      const lit = (c) => (api.night ? c : c.map((v) => 5 * v / Math.max(...c)));
       const WINWARM = [1.0,  0.84, 0.48];   // warm interior windows
       const WINCOOL = [0.58, 0.82, 1.0 ];   // cool glass tower windows
       const WINGOLD = [1.0,  0.76, 0.28];   // deep sodium glow
@@ -69,7 +71,7 @@
         addBox(out, vadd(yoke, a.u, 0.02), [0.18, 0.18, 1.8], DARKPOLE, b);
         for (const fork of [-0.85, 0.85]) {
           const head = vadd(yoke, a.t, fork);
-          addBox(out, head, [0.55, 0.28, 0.55], col || LED, b);
+          addBox(out, head, [0.55, 0.28, 0.55], lit(col || LED), b);
         }
         // Red vertical accent strip facing the path.
         addBox(out, vadd(vadd(a.c, a.u, 3.8), a.r, -side * 0.14),
@@ -85,7 +87,7 @@
         const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
         if (onTrack(a.c[0], a.c[2], 3)) return;
         addCyl(out, a.c, 0.40, 22, DARKPOLE, 5, b);
-        addBox(out, vadd(a.c, a.u, 22.0), [3.0, 1.2, 3.0], LED, b);
+        addBox(out, vadd(a.c, a.u, 22.0), [3.0, 1.2, 3.0], lit(LED), b);
       };
 
       const canyon = api.concreteCanyon;

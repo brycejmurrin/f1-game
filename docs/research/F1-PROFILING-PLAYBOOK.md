@@ -225,10 +225,11 @@ game solely for diagnostics.
 
 ## Recommended implementation contract
 
-The bounded facade is `apex_diagnostics`: `memory_census`,
-`gpu_memory_census`, `renderer_probe` and `vm_lifecycle` reuse existing
-producers. Check the live `apex_catalog` and `dryRun` output for the installed
-schema and exact supported fields; an older host attachment may not expose it.
+The bounded route is `apex_job_start` (the `apex_diagnostics` wrap was retired
+2026-11-03): its kinds `memory_census`, `gpu_memory_census`, `renderer_probe` and
+`vm_lifecycle` reuse existing producers. Check the live
+`apex_help {"tool":"apex_job_start"}` and `dryRun` output for the installed schema
+and exact supported fields; an older host attachment may not expose it.
 The additional sampling, streaming and hardware recommendations below remain
 proposed interfaces, not a claim that every mode is implemented.
 

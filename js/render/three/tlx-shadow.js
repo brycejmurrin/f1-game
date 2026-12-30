@@ -6,9 +6,9 @@
 (function () {
   // The smallest InstancedMesh capacity three draws from instance-rate
   // attributes instead of a uniform block named after the node (see the note
-  // at iByBatch below): max(n, floor(limit / 64) + 1). Shared by the shadow
-  // casters here and TLX's lit instanced batches, which have the same
-  // one-program-per-object property. Cached per renderer.
+  // in tlx.js at the blob / decal runs, its only users: the prop batches and
+  // the shadow casters are attribute-instanced plain Meshes and need no pad):
+  // max(n, floor(limit / 64) + 1). Cached per renderer.
   const _uboCap = new WeakMap();
   // A/B and escape hatch: apex26.tlxInstPad=0 allocates at the real count
   // (the per-object programs come back). Census 224 lost the WebGL context on
@@ -88,7 +88,7 @@
     // at 387% and a defunct renderer). Keep the three maps ALLOCATED so
     // carShadowState().enabled stays true — only the texel count drops.
     // Real GPUs keep the authored sizes. PCSS blocker skips software GL
-    // (tlxForceGL keeps the fixed-R look); desktop WebGL2 uses the R16F
+    // (tlxForceGL keeps the fixed-R look); desktop WebGL2 uses the R32F
     // color path. SUN_SIZE/BLOCKER_SIZE staying 1:1 here is fine.
     const softwareGL = !!ctx.softwareGL;
 
@@ -368,10 +368,7 @@
     // so every caster of a vertex layout still shares one depth program, at the batch's real instance count.
     // Depth is identical by construction: the same mat4 x positionLocal as three's instance step (_aiInstance is
     // r186 NodeMaterial.setupPosition's, verbatim in shape — tlx.js's copy), the same identity matrixWorld,
-    // material state and colour node. Render objects: one per batch caster, as before. apex26.tlxCasterAttr=0
-    // restores the padded Dynamic InstancedMesh exactly (the A/B handle).
-    let casterAttr = true;
-    casterAttr = TLXUtil.latchOn("apex26.tlxCasterAttr");
+    // material state and colour node. Render objects: one per batch caster, as before.
     const _aiInstance = TSL.Fn((_, builder) => {
       const iM = TSL.mat4(TSL.attribute("iM0", "vec4"), TSL.attribute("iM1", "vec4"),
         TSL.attribute("iM2", "vec4"), TSL.attribute("iM3", "vec4"));
@@ -440,8 +437,6 @@
     // the last rebuilds grew. endPass hands three exactly what the pass cast
     // (pool[0..used) + iCast) and restores the full list after the render, so
     // add/remove, the warms (showAllCasters) and prime() still see everything.
-    // apex26.tlxPoolRoot=0 (the R6 knob) renders the full list again.
-    const _passRoot = TLXUtil.latchOn("apex26.tlxPoolRoot");
 
     function cast(mesh /* {__tlx, geo} */, model /* column-major mat4 */) {
       if (!S.depthPassOn || !mesh || !mesh.geo) return;
@@ -462,9 +457,9 @@
     }
 
     // Instanced casters (TrackGraph.batches → createInstancedBatch): ONE
-    // InstancedMesh per batch, made the first time the batch is cast and kept
+    // attribute-instanced Mesh per batch (attrCaster), made the first time the batch is cast and kept
     // until freeInstanced() — never a slot pool. A slot pool hands slot i
-    // whichever batch the cull put i-th, and swaps in a bigger InstancedMesh
+    // whichever batch the cull put i-th, and swaps in a bigger caster
     // whenever a larger batch lands there. Disposing the smaller one releases
     // its pipeline, three deletes a program whose use count reaches 0,
     // and three keys an instanced node build on the object's uuid — so the next
@@ -474,26 +469,17 @@
     // lap, and every rebuild that minted one it had to compile took 2.4–3.9 s
     // against 2–6 ms for the rest. Keyed, each batch mints once per session.
     //
-    // AND SIZED PAST THE UNIFORM-BUFFER LIMIT, which is what makes the programs
-    // shared. Keying alone halved the builds but not the compiles: three puts a
-    // small InstancedMesh's matrices in a uniform block whose NAME is the node's
-    // id and whose array length is the count (`uniform NodeBuffer_1585 { mat4
-    // buffer1585[7]; }`), so every caster's shader text is unique and each one
-    // is its own program — 12 programs for 13 casters on the same probe. Past
-    // `16 * 4 * count > getUniformBufferLimit()` three switches to instance-rate
-    // vertex attributes and the text no longer names the object, so every prop
-    // caster shares one depth program. Cost: 64 B per padded instance, ~64 KB a
-    // batch on WebGPU's default 64 KiB limit, and only for batches that have
-    // ever entered a shadow box. `count` still limits the draw to the culled set.
-    const iByBatch = new Map();   // batch -> InstancedMesh (sized past the UBO limit)
-    // The caster draws a SHALLOW CLONE of the batch geometry, so each geometry has exactly ONE InstancedMesh. three
+    // The programs are shared too: attrDepthMat reads the matrices by attribute NAME, so no program text names a
+    // batch (a small InstancedMesh's uniform block did: 12 programs for 13 casters on the same probe).
+    const iByBatch = new Map();   // batch -> attrCaster Mesh (sized at the batch)
+    // The caster draws a SHALLOW CLONE of the batch geometry, so each geometry has exactly ONE caster. three
     // frees an instance attribute only through the dispose listener of the geometry whose RenderObject initialised
-    // it; two meshes on one geometry stranded the second one's ~64 KB instanceMatrix buffer on every free. The clone
+    // it; two meshes on one geometry stranded the second one's instance buffer on every free. The clone
     // shares the vertex/index attributes (no copy) and leaves out the lit pass's `instanceTint` (depth never reads it).
     function casterGeo(src) {
       const g = new THREE.BufferGeometry();
       if (src.index) g.setIndex(src.index);
-      // ...nor the lit batch's own instance stream (iM0..3, tlx.js A2): the caster is a real InstancedMesh.
+      // ...nor the lit batch's own instance stream (iM0..3, tlx.js A2): attrCaster gives the clone its own.
       for (const k in src.attributes) if (k !== "instanceTint" && !/^iM[0-3]$/.test(k)) g.setAttribute(k, src.attributes[k]);
       g.drawRange.start = src.drawRange.start; g.drawRange.count = src.drawRange.count;
       for (let i = 0; i < src.groups.length; i++) g.addGroup(src.groups[i].start, src.groups[i].count, src.groups[i].materialIndex);
@@ -516,9 +502,7 @@
       TLXUtil.safeDispose(g);   // the clone releases its own instanceMatrix
     }
     const iCast = [];             // this pass's casts, hidden again at the next Begin
-    // M-12: phones skip only the shadow caster UBO pad (lit batches keep it).
-    const sharedInstCap = (n) => (!casterAttr && isMobile) ? (n | 0) : uboInstCap(renderer, n);
-    // Scratch for setMatrixAt — never allocate per cast (was per-instance GC).
+    // Scratch for the row-by-row copy — never allocate per cast (was per-instance GC).
     const _castMat = new THREE.Matrix4();
     function castInstanced(batch, count) {
       if (!S.depthPassOn || !batch || !batch.geo) return;
@@ -526,23 +510,13 @@
       const n = culled ? Math.min(count | 0, batch.instances | 0) : (batch.instances | 0);
       if (!(n > 0)) return;
       let m = iByBatch.get(batch);
-      if (!m || m.geometry.userData.casterOf !== batch.geo || (!m.isInstancedMesh && m.instanceMatrix.count < (batch.instances | 0))) {
+      if (!m || m.geometry.userData.casterOf !== batch.geo || m.instanceMatrix.count < (batch.instances | 0)) {
         if (m) { const ix = iCast.indexOf(m); if (ix >= 0) iCast.splice(ix, 1); castScene.remove(m); disposeCaster(m); freeCasterGeo(m); }
-        if (casterAttr) {
-          // A-H4: a plain Mesh on Stream, sized at the batch, no pad (the note at attrCaster).
-          m = attrCaster(casterGeo(batch.geo), Math.max(1, batch.instances | 0));
-        } else {
-          m = new THREE.InstancedMesh(casterGeo(batch.geo), depthMat, sharedInstCap(batch.instances | 0));
-          // DYNAMIC, not Stream (tlx.js A-H1 moved the plain-Mesh batches to Stream): three relays an
-          // InstancedMesh's instanceMatrix into its draw buffer once per frame per render object, and a caster
-          // is rewritten per cast — a Stream caster redrawn by the same pass after a rewrite keeps the earlier
-          // rows (measured, tlx-hunt4.test.mjs). Only Dynamic re-sends it per render(); the price is the whole
-          // padded array on every draw after a pass's first of the frame (apex26.tlxCasterAttr=0 only, A-H4).
-          m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        }
+        // A-H4: a plain Mesh on Stream, sized at the batch, no pad (the note at attrCaster).
+        m = attrCaster(casterGeo(batch.geo), Math.max(1, batch.instances | 0));
         m.matrixAutoUpdate = false;
         m.frustumCulled = false;
-        // Do not set instanceColor. The lit batch already carries an
+        // No instance colour here. The lit batch already carries an
         // InstancedBufferAttribute `color` on the shared geometry; a second
         // instance-rate colour slot is what Dawn rejected at slot 5
         // (mcp-probe 2026-08-18). Depth only needs instanceMatrix.
@@ -566,12 +540,10 @@
         const psrc = batch.packMatrices;
         for (let i = 0; i < n; i++) {
           _castMat.fromArray(psrc, i * 16);
-          if (m.isInstancedMesh) m.setMatrixAt(i, _castMat); else _castMat.toArray(dst, i * 16);   // setMatrixAt's own write
+          _castMat.toArray(dst, i * 16);
         }
       }
-      // Upload only the rows written: the padding above the UBO limit is never
-      // drawn, so a full 64 KB write per batch per rebuild would be pure cost.
-      // (The setMatrixAt branch never flagged its upload at all before this.)
+      // Upload only the rows written: the rows a cull left out are never drawn.
       const im = m.instanceMatrix;
       // One cached range per attribute, re-pushed (addUpdateRange minted an object per batch per cast).
       const rg = im.__tlxRange || (im.__tlxRange = { start: 0, count: 0 });
@@ -791,13 +763,11 @@
         // except a car-only lamp pass, which draws onto the copied static depth.
         if (keepDepth) renderer.autoClear = false;
         const all = castScene.children, kids = cur.kids;   // one list per target: a small pass must not shrink a big one's (#15221)
-        if (_passRoot) {
-          let k = 0;
-          for (let i = 0; i < used; i++) kids[k++] = pool[i];
-          for (let i = 0; i < iCast.length; i++) kids[k++] = iCast[i];
-          kids.length = k;   // exact: three walks every entry
-          castScene.children = kids;
-        }
+        let k = 0;
+        for (let i = 0; i < used; i++) kids[k++] = pool[i];
+        for (let i = 0; i < iCast.length; i++) kids[k++] = iCast[i];
+        kids.length = k;   // exact: three walks every entry
+        castScene.children = kids;
         try { renderer.render(castScene, shadowCam); } finally {
           if (depth0 !== undefined) renderer._callDepth = depth0;
           castScene.children = all;

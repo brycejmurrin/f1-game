@@ -198,6 +198,18 @@ test("one ACK with several ACK-ID lines clears every request it names (#12827 T2
   assert.deepEqual(restoreBus([...asks, partial], "session_017BBBBBBB").pending.map(({ id }) => id), [9102]);
 });
 
+test("an ACK-ID inside the fence clears its request, alone or beside one in the body (#15580)", () => {
+  const at = "2026-12-29T20:00:00Z";
+  const msg = (id, from, to, kind, body, ...fence) =>
+    c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, ...fence, "```", body].join("\n"));
+  const asks = [msg(9301, "grok:DAD", "all", "ASK", "one"), msg(9302, "codex:task-a", "claude", "STATUS", "two")];
+  const pending = (...acks) => restoreBus([...asks, ...acks], "session_017BBBBBBB").pending.map(({ id }) => id);
+  const me = "claude:session_017BBBBBBB";
+  assert.deepEqual(pending(msg(9303, me, "grok:DAD", "ACK", "Seen.", "RE: #42", "ACK-ID: 9301")), [9302]);
+  assert.deepEqual(pending(msg(9304, me, "all", "ACK", "ACK-ID: 9302", "ACK-ID: 9301")), []);
+  assert.deepEqual(pending(msg(9305, me, "all", "ACK", "Seen.", "RE: ACK-ID: 9301")), [9301, 9302], "only a line of its own counts");
+});
+
 test("the retired legacy startup flag is a usage error with no Board read (#10731)", () => {
   for (const self of ["cse_017AAAAAAA", ""]) {
     const logs = [];
