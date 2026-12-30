@@ -2180,8 +2180,8 @@ Probes: `node tools/gfx/gfx-probe.mjs --backend webgpu|three <track>`.
   faded with eye distance over 60–150 m (one cube is parallax-wrong far from
   the car). The gradient stays the fallback wherever the probe is off (perf
   tier ≥ 1, or before its first six faces), so nothing regresses there.
-- **FOLIAGE WIND SWAY (2026-10-01):** GLX + TLX; **WGX gap** (the same gap as the
-  FLAG wave — WGX has no per-vertex `mat` attribute, `docs/research/WEBGPU-PARITY.md`).
+- **FOLIAGE WIND SWAY (2026-10-01):** GLX, TLX and WGX (`wgsl-chunks.js` bends FOLIAGE and
+  waves FLAG vertices from the packed `mat` id).
   Tree emitters in `js/track/scenery/nature.js` stamp FOLIAGE vertices with a
   height weight in the id's fraction (`TrackGeom.swayMatAt`, `SWAY_FRAC` 0.45 —
   below the 0.5 the fragment side rounds at; instanced pines through
@@ -2273,7 +2273,7 @@ Probes: `node tools/gfx/gfx-probe.mjs --backend webgpu|three <track>`.
   so descriptor-copy overwrites GLX’s dead closures (`backend-surface-parity`
   guard).
 - **TLX:** TrackGraph instancing via `THREE.InstancedMesh`; PCSS blocker map
-  on WebGPU (`textureLoad` depth) and desktop WebGL2 (R16F `TSL.depth` color);
+  on WebGPU (`textureLoad` depth) and desktop WebGL2 (R32F `TSL.depth` color);
   phones / software GL keep fixed `R = 3.0`. Software sky fallback is a
   zenith→horizon mix, not a flat lid. FS `mat` stays a smooth attribute
   (`varying()+FLAT` blanked the garage car on three r185). FLAG wave

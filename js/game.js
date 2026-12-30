@@ -7040,7 +7040,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
     if (wet) { m = night ? _wmRoadWetN : _wmRoadWetD; m.detail = 0.06 * _sd; }
     else { m = night ? _wmRoadDryN : _wmRoadDryD; m.detail = 0.22 * _sd; m.roughness = clamp(0.85 * _rr, 0.04, 1); }
     // PER-CHUNK ROAD: the road is one mesh, so it can only ever carry the single
-    // global set of 32 lamps — which the cull picks nearest the CAMERA, covering
+    // global lamp set (LightBudget) — which the cull picks nearest the CAMERA, covering
     // the tarmac around the car and starving the road AHEAD (the original
     // "lamps switch on right in front of me"). Drawing it chunked gives each
     // stretch its own lamps via the same GLXChunked path as the props, and
@@ -7052,7 +7052,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
     // RESOLVED per-chunk state, not the raw knob (frame.perChunkLights holds the
     // same expression but is only assigned under _floodActive, so it is unset by
     // day). Without the tier/latch terms this built a second GPU copy of the road
-    // wherever per-chunk lamps are held off, while chunked.js bound the global 32.
+    // wherever per-chunk lamps are held off, while chunked.js bound the global set.
     // Prefer per-chunk road when lamp knobs ask for it, OR at tier < 3 for the
     // camera/mirror/shadow cull (frustum + 150 m reach — counted ~84% index
     // drop), so SSR/shadow sheds do not re-fuse the road. The env probe draws
