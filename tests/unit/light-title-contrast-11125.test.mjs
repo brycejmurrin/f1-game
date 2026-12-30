@@ -294,4 +294,23 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     const base = decls(sheet("css/menu-destinations.css"), "#menu-buttons");
     assert.equal(base.get("--flat-ink"), "var(--home-flat) var(--hud-ink-light)", "the dark theme's ink is untouched");
   });
+
+  test("pause QUIT TO MENU reads on its plate, resting, hovered, pressed and armed (#15794)", () => {
+    const dialogs = sheet("css/dialogs.css");
+    const armed = decls(dialogs, "#pausemenu .sheet-body.stack > button:is(#pm-quit, #pm-restart):not(#pm-resume).armed");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(dialogs, " #pm-quit")) {
+      for (const red of [...Object.values(ACCENTS), ...ANY]) {
+        const get = getter(new Map([["--red", red]]), tokens);
+        const ink = paint(own.get("color"), get).c;
+        // Reduced transparency swaps the glass sheet for a solid --surf-1 (css/components.css).
+        for (const [glass, sheetBg] of [["glass", panel(get)], ["solid", paint("var(--surf-1)", get).c]]) {
+          for (const plate of ["--plate", "--plate-hover", "--plate-press"]) see(`${name} ${red} ${glass} ${plate}`, ink, over(paint(`var(${plate})`, get), sheetBg));
+          see(`${name} ${red} ${glass} armed`, paint(armed.get("color"), get).c, over(paint(armed.get("background"), get), sheetBg));
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+    assert.equal(decls(dialogs, "#pm-quit").get("color"), "color-mix(in oklab, var(--red) 62%, var(--ink-on-accent))", "the dark theme's ink is untouched");
+  });
 }

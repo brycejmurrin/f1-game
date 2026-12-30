@@ -205,6 +205,11 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
   border-top-color: var(--plate-line);
   position: relative;
 }
+/* Light theme: 62% toward white is 1.74:1 on a light plate; tint the ink instead (#15794). */
+:root[data-ui-theme="light"] #pm-quit { color: color-mix(in oklab, var(--red) 30%, var(--text)); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #pm-quit { color: color-mix(in oklab, var(--red) 30%, var(--text)); }
+}
 #pm-quit::before {
   content: ""; position: absolute; left: 10%; right: 10%;
   top: calc(var(--gap) * -0.5 - 1px); height: 1px;
