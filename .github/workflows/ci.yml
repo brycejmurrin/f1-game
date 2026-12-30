@@ -1860,6 +1860,42 @@ jobs:
         if: needs.select.outputs.geometry != 'false' && matrix.shard == 3
         run: node tools/track/verify-track.cjs --all
 
+  # A CHANGED CIRCUIT AGAINST ITS LIMITS, ON THE DRAFT (#15439). The sweeps above skip drafts, so a circuit over its
+  # triangle limit went red only after `land`, or in the train with other PRs aboard. This job runs the limit and pin
+  # suites of tools/ci/geometry-paths.mjs DRAFT_CIRCUIT_SUITES for the changed circuits only; a draft that touches no
+  # circuit and no track-engine source skips it. One runner: see the PR for the one- and eight-circuit times.
+  circuit-checks:
+    name: Changed circuits against their limits (draft)
+    needs: [node-slices]
+    if: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft && needs.node-slices.outputs.circuit_suites != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144   # the sweeps job's ceiling, for the same builds
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+      - name: Limits and pins of the changed circuits
+        env:
+          APEX_CIRCUITS: ${{ needs.node-slices.outputs.circuit_ids }}
+          SUITES: ${{ needs.node-slices.outputs.circuit_suites }}
+        run: |
+          echo "circuits: ${APEX_CIRCUITS:-(engine change: the fixed pins only)}"
+          node tools/ci/run-group.mjs test:sweeps --test-timeout=900000 "--files=$SUITES"
+
   # Un-suffixed check name for pages-reuse-verdict.sh (exact match on
   # "Per-circuit geometry sweeps"). Needs the matrix so every suite shard
   # must be green; ci-verdict needs this job too.
@@ -2651,6 +2687,8 @@ jobs:
       any_node: ${{ steps.plan.outputs.any_node }}
       driving: ${{ steps.plan.outputs.driving }}
       plan_reason: ${{ steps.plan.outputs.reason }}
+      circuit_suites: ${{ steps.circuits.outputs.circuit_suites }}
+      circuit_ids: ${{ steps.circuits.outputs.circuit_ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -2746,6 +2784,17 @@ jobs:
             exit 0
           fi
           pick --since "$BASE" $FLAG
+      # THE DRAFT'S PER-CIRCUIT CHECKS (#15439), for the circuit-checks job. Drafts only: the ready run and the train
+      # run the full sweeps. No fail-safe to skip: an unreadable base or plan fails this job.
+      - name: Plan the draft's circuit checks
+        id: circuits
+        if: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft }}
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          BASE="$(bash tools/ci/ci-pr-base.sh "${PR_BASE:-}")"
+          node tools/ci/pick-unit-slices.mjs --draft-circuits --since "$BASE" --github-output
 
   select:
     name: Select specs for this change
@@ -4143,6 +4192,7 @@ jobs:
       - sweeps-parts
       - sweeps
       - sweeps-roll-up
+      - circuit-checks
       - smoke
       - staged-boot
       - driving-model
