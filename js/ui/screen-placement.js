@@ -276,9 +276,10 @@ window.ScreenPlacement = (function () {
         zoom?.set(region, z);
       }
       const declarations = [];
-      if (fields.x || fields.y) {
+      // A scale alone can push a region past the edge too (#15708), so it takes the same shift and clamp as a move.
+      if (fields.x || fields.y || fields.scale) {
         declarations.push('translate:calc(' + ((fields.x || 0) / z) + 'vw + var(--sp-dx,0px)) calc(' + ((fields.y || 0) / z) + 'vh + var(--sp-dy,0px))');
-        moved.push({ target, axes: { x: !!(fields.x || fields.width), y: !!(fields.y || fields.height) },
+        moved.push({ target, axes: { x: !!(fields.x || fields.width || fields.scale), y: !!(fields.y || fields.height || fields.scale) },
           paint: fields.diameter ? config.regions[region].diameter : null });
       }
       if (fields.diameter) {

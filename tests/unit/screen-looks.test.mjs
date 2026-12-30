@@ -854,6 +854,36 @@ test("safe-area clamp: an applied region measures, shifts through its own node a
   assert.equal(props.size, 0, "clearing the arrangement removes the shift");
 });
 
+test("safe-area clamp: a saved scale with no saved x or y is shifted and clamped like a move (#15708)", () => {
+  const props = new Map(), sheets = new Set(), store = { value: undefined, get: () => store.value, set: (k, v) => { store.value = v; store.notify({ key: k }); return true; }, subscribe: fn => { store.notify = fn; } };
+  // A photo MOVE stick at the bottom-left, scaled up until it paints past both edges.
+  const base = { left: -30, right: 190, top: 220, bottom: 440 };
+  const node = {
+    currentCSSZoom: 1, querySelectorAll: () => [],
+    style: { getPropertyValue: k => props.get(k) || "", setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k) },
+    getBoundingClientRect() {
+      const dx = parseFloat(props.get("--sp-dx")) || 0, dy = parseFloat(props.get("--sp-dy")) || 0;
+      return { left: base.left + dx, right: base.right + dx, top: base.top + dy, bottom: base.bottom + dy, width: 220, height: 220 };
+    },
+  };
+  const sb = {
+    GameStore: { store }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    ScreenRegions: { "photo-controls": { root: "#photo-controls", regions: { move: { selector: ".pc-move-wrap" } } } },
+    document: {
+      head: { appendChild: sheet => sheets.add(sheet) }, documentElement: { clientWidth: 852, clientHeight: 393 },
+      getElementById: () => null, querySelector: () => node, querySelectorAll: () => [node],
+      createElement: () => ({ dataset: {}, remove() { sheets.delete(this); } }),
+    },
+  };
+  sb.window = sb;
+  loadUiShape(sb); vm.runInNewContext(read("js/ui/screen-placement.js"), sb, { filename: absSrc("js/ui/screen-placement.js") });
+  sb.ScreenPlacement.save("photo-controls", "landscape", { move: { scale: 1.4 } });
+  const r = node.getBoundingClientRect();
+  assert.deepEqual([r.left, r.bottom], [0, 393], "pulled back on screen");
+  assert.ok([...sheets][0].textContent.includes("translate:calc(0vw + var(--sp-dx,0px)) calc(0vh + var(--sp-dy,0px))"), "the shift reaches the node");
+});
+
 test("region saves validate input, preserve both orientation and screen boundaries, and remove adaptive defaults", () => {
   const { model, media, store, sheets } = bootPlacement(false);
   assert.equal(model.save("garage", "landscape", {
