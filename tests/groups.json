@@ -1092,6 +1092,7 @@
     "tests/unit/light-store-perchunk-pin.test.mjs",
     "tests/unit/light-title-contrast-11125.test.mjs",
     "tests/unit/lighting-ab-catalog.test.mjs",
+    "tests/unit/lighting-help-lamps.test.mjs",
     "tests/unit/lighting-reapply.test.mjs",
     "tests/unit/lighting-rebuild.test.mjs",
     "// D·W27b: blend ticks reuse the live sun-colour arrays (no Array.map) and",
