@@ -160,7 +160,7 @@ export const VIEWPORTS = [
   ["desktop-narrow-860x560", { viewport: { width: 860, height: 560 } },
     "a small window, or a maximised one at 125% zoom"],
   ["desktop-portrait-1080x1920", { viewport: { width: 1080, height: 1920 } },
-    "a rotated monitor: portrait window, but the sheet is capped landscape"],
+    "a rotated monitor: portrait window, and the select sheet is tall"],
 ];
 
 /* The DUEL and GRID rows live inside RACE SETTINGS' collapsed FIELD fold
@@ -1193,7 +1193,7 @@ export const SCREENS = [
   { id: "quali", name: "Qualifying", root: "#quali", open: async (p) => {
       await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
       await p.click("#sel-go"); await p.waitForSelector("#race-settings:not([hidden])", { timeout: 15000 });
-      // GRID ships on PACE ORDER, so the row is set to QUALIFYING LAP before GO.
+      // GRID ships on QUALIFYING, but a saved pick may differ: set the row before GO.
       await openFieldFold(p);
       await p.selectOption("#rs-quali-sel", "quali");
       await p.click("#rs-go");
