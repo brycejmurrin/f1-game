@@ -1570,45 +1570,6 @@ test("the two budgets match the bake tool", () => {
   assert.match(TOOL_SRC, /const HD_BUDGET_BYTES = 12 \* 1024 \* 1024;/);
 });
 
-test("bake-synthetic-models drops retired procedural bins and keeps CC0 imports", () => {
-  const cp = require("node:child_process");
-  const dir = mkTmpDir("apex-synth-mdl-");
-  try {
-    fs.mkdirSync(path.join(dir, "models"), { recursive: true });
-    // Retired procedural recipe (the catalog is empty, #11447) must be removed.
-    fs.writeFileSync(path.join(dir, "models", "kenney_construction-cone.bin"), Buffer.from("OLD"));
-    // Imported Racing Kit bin must survive an empty-catalog synth bake (#1617).
-    fs.writeFileSync(path.join(dir, "models", "k_pylon.bin"), Buffer.from("KIT"));
-    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({
-      version: 1, materials: null,
-      models: {
-        "kenney_construction-cone": {
-          file: "models/kenney_construction-cone.bin", licence: "Apex26-Procedural",
-          author: "Apex 26", source: "procedural:tools/gen/synth-models.mjs",
-        },
-        k_pylon: {
-          file: "models/k_pylon.bin", licence: "CC0",
-          author: "Kenney", source: "kenney:racing-kit",
-        },
-      },
-      env: {}, credits: [],
-    }));
-    const r = cp.spawnSync(process.execPath,
-      [path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-synthetic-models"],
-      { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8" });
-    assert.equal(r.status, 0, `bake-synthetic-models failed:\n${r.stdout}\n${r.stderr}`);
-    const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
-    assert.ok(!m.models["kenney_construction-cone"], "retired procedural id must be dropped");
-    assert.ok(!fs.existsSync(path.join(dir, "models", "kenney_construction-cone.bin")));
-    assert.ok(m.models.k_pylon, "CC0 Racing Kit import must be kept");
-    assert.equal(m.models.k_pylon.licence, "CC0");
-    assert.ok(fs.existsSync(path.join(dir, "models", "k_pylon.bin")));
-    assert.equal(fs.readFileSync(path.join(dir, "models", "k_pylon.bin")).toString(), "KIT");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("bake-model round-trips glTF into the game's own vertex format", async () => {
   // Exercises the whole model path — the real js/render/shared/gltf.js reader in a VM,
   // the MAT stamping, the AX26 writer — against a hand-built single-triangle
@@ -2590,7 +2551,7 @@ test("unknown bake flag is refused before rewriting the pack", () => {
   const r = cp.spawnSync(process.execPath, [path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-synthetic", "--dry-run"],
     { encoding: "utf8" });
   assert.notEqual(r.status, 0, "bake-synthetic --dry-run must exit non-zero");
-  assert.equal(r.stderr, "error: unknown flag --dry-run (accepted: --size --hd --no-hd --models)\n", `expected unknown-flag error, got:\n${r.stderr}`);
+  assert.equal(r.stderr, "error: unknown flag --dry-run (accepted: --size --hd --no-hd)\n", `expected unknown-flag error, got:\n${r.stderr}`);
 });
 
 test("assets.mjs --help prints usage and exits 0", () => {
@@ -3047,33 +3008,6 @@ test("pack models/ has no orphan bins outside the manifest index",
   const keyed = new Set(Object.values(manifest.models || {}).map((rec) => path.basename(rec.file)));
   const orphans = fs.readdirSync(dir).filter((f) => f.endsWith(".bin") && !keyed.has(f));
   assert.deepEqual(orphans, [], "orphan bins are dead pack weight — drop or register them");
-});
-
-// #2501: MeshBuilder's cylinder and cone were wound inside out (clockwise seen
-// from outside) while its box is counter-clockwise, the renderers' front face.
-test("synth-models MeshBuilder winds box, cylinder and cone counter-clockwise outward", async () => {
-  const { MeshBuilder } = await import(pathToFileURL(path.join(ROOT, "tools", "gen", "synth-models.mjs")).href);
-  const shapes = {
-    box: (M) => M.box(1, 2, 3, 2, 3, 4, [1, 1, 1], 0),
-    cyl: (M) => M.cyl(1, 2, 3, 0.9, 2.2, [1, 1, 1], 0, 8),
-    cone: (M) => M.cone(1, 2, 3, 1.5, 0, 3, [1, 1, 1], 0, 8),
-    frustum: (M) => M.cone(1, 2, 3, 1.5, 0.5, 3, [1, 1, 1], 0, 6),
-  };
-  for (const [name, make] of Object.entries(shapes)) {
-    const M = MeshBuilder(); make(M);
-    const { pos, nrm, idx } = M.toMesh(0);
-    const v = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
-    let wrong = 0;
-    for (let t = 0; t < idx.length; t += 3) {
-      const [a, b, c] = [v(idx[t]), v(idx[t + 1]), v(idx[t + 2])];
-      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      const f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-      const n = [0, 1, 2].map((k) => nrm[idx[t] * 3 + k] + nrm[idx[t + 1] * 3 + k] + nrm[idx[t + 2] * 3 + k]);
-      if (Math.hypot(...f) < 1e-9) continue;   // a cone's apex triangles have no area and no facing
-      if (f[0] * n[0] + f[1] * n[1] + f[2] * n[2] <= 0) wrong++;
-    }
-    assert.equal(wrong, 0, `${name}: ${wrong} of ${idx.length / 3} triangles face against their vertex normals`);
-  }
 });
 
 // #2501: resizeBilinear gave the first upscaled row/column a negative weight,
