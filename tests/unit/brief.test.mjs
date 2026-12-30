@@ -1212,6 +1212,26 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
   assert.deepEqual(specProblems({ ...SPEC, admitOverride: { words: "go" } }), ['admitOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }']);
 });
 
+test("#15511: a finisher CONTINUE PR with its finishLine renders at admit 0; no line, an ISSUE or a TASK is refused", () => {
+  const run = (spec) => { const out = []; const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold", "--admit", "0"], { log: (l) => out.push(l), read: () => JSON.stringify(spec), env: {} }); return [rc, out.join("\n")]; };
+  const cont = KIND_SPECS["CONTINUE PR"], left = "sync, then the ready flip";
+  let [rc, out] = run({ ...cont, finisher: true, finishLine: left });
+  assert.equal(rc, 0, out);
+  assert.equal(lineOf(out, "  finisher"), `  finisher (frees a slot, passes admit 0): ${left}`);
+  [rc, out] = run({ ...cont, finisher: true });
+  assert.equal(rc, 1, out);
+  assert.equal(lineOf(out, "spec: finisher"), "spec: finisher: true needs finishLine: one line naming what is left to do on the PR (a sync, a re-record, the ready flip)");
+  assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");
+  for (const kind of ["ISSUE", "TASK"]) {
+    [rc, out] = run({ ...KIND_SPECS[kind], finisher: true, finishLine: left });
+    assert.equal(rc, 1, kind);
+    assert.equal(lineOf(out, "spec: finisher"), "spec: finisher must be true or false, and true only on a CONTINUE PR that finishes an open PR whose owner is gone", kind);
+  }
+  for (const plain of [cont, { ...cont, finisher: false }]) assert.equal(run(plain)[0], 2, "a plain CONTINUE still waits");
+  for (const bad of ["", "two\nlines", 3]) assert.equal(specProblems({ ...cont, finisher: true, finishLine: bad }).length, 1, String(bad));
+  assert.equal(specProblems({ ...cont, finishLine: left }).length, 1, "finishLine without finisher");
+});
+
 test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits it with a counted override", () => {
   const files = {};
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };

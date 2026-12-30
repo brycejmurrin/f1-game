@@ -670,3 +670,32 @@ test("changedFiles refuses when no deploy merge-base resolves (never HEAD)", asy
   assert.deepEqual(got, ["x.js"]);
   assert.deepEqual(seen, ["abc"]);
 });
+
+// #15439: a changed circuit meets its limits on the draft, not first on the ready run or in the train.
+test("#15439: a draft runs the limit suites for its changed circuits, and nothing without a circuit or engine change", async () => {
+  const { draftCircuitPlan } = await import("../../tools/ci/pick-unit-slices.mjs");
+  const { DRAFT_CIRCUIT_SUITES } = await import("../../tools/ci/geometry-paths.mjs");
+  const plan = (...files) => {
+    const p = draftCircuitPlan(files);
+    return [p.circuits.join(), p.suites.map((s) => s.replace(/^tests\/unit\/|\.test\.mjs$/g, "")).join()];
+  };
+  assert.deepEqual(plan("js/circuits/scenery/spa.js"), ["spa", "props-tri-ratchet,lod-census,props-hi-detail,track-detail"], "facade-surface and the road guard build no spa");
+  assert.deepEqual(plan("js/circuits/monza.js"), ["monza", "props-tri-ratchet,lod-census,baked-model-road-guard,props-hi-detail,track-detail"]);
+  assert.deepEqual(plan("js/circuits/scenery/monaco.js"), ["monaco", "props-tri-ratchet,lod-census,facade-surface,props-hi-detail,track-detail"]);
+  // A mixed diff still names its circuits (#15327 also edited tests).
+  assert.equal(plan("js/circuits/jeddah.js", "js/ui/hud.js", "tests/unit/flyby-shots.test.mjs")[0], "jeddah");
+  // The engine moves every circuit (#15324 redded track-detail's monza pin with no circuit file changed): the fixed pins only.
+  assert.deepEqual(plan("js/track/scenery/structures.js"), ["", "baked-model-road-guard,facade-surface,props-hi-detail,track-detail"]);
+  for (const files of [["js/ui/hud.js"], ["docs/TESTING.md"], ["tools/ci/pick-unit-slices.mjs"], ["tools/track/props-tris.cjs"], []])
+    assert.deepEqual(plan(...files), ["", ""], `${files} changes no circuit`);
+  // A deleted circuit has nothing to build, and APEX_CIRCUITS naming only it makes the audit CLIs throw.
+  assert.deepEqual(draftCircuitPlan(["js/circuits/spa.js"], undefined, { roster: ["monza"] }), { circuits: [], suites: [] });
+  // run-group refuses a name outside its group.
+  const sweeps = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups["test:sweeps"].files;
+  assert.deepEqual([...DRAFT_CIRCUIT_SUITES.scoped, ...DRAFT_CIRCUIT_SUITES.fixed].filter((f) => !sweeps.includes(f)), []);
+});
+
+test("#15439: the CLI prints the draft plan as job outputs", () => {
+  const out = execFileSync("node", ["tools/ci/pick-unit-slices.mjs", "--draft-circuits", "js/circuits/spa.js"], { cwd: ROOT, encoding: "utf8" });
+  assert.deepEqual(out.split("\n").map((l) => l.split(",")[0]), ["circuit_suites=tests/unit/props-tri-ratchet.test.mjs", "circuit_ids=spa", ""]);
+});

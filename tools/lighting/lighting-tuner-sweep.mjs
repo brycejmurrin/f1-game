@@ -61,10 +61,11 @@ export const KNOB_OPEN = {
 /** Knobs that need a real GPU PCSS path — SwiftShader GL2 has no R16F blocker FBO. */
 export const KNOB_ENV_GATED = new Set(["pcssPen"]);
 
-export function pushExtreme(def, condKey) {
-  const { id, min, max, def: d } = def;
-  if (id === "sunElev" && condKey.startsWith("day")) return min;
-  return (Math.abs(max - d) >= Math.abs(d - min)) ? max : min;
+/** The end of the slider to push to: the one farther from `from`, the live value (a shipped preset may move it off `def`). */
+export function pushExtreme(def, condKey, from = def.def) {
+  const { id, min, max } = def;
+  if (id === "sunElev" && condKey.startsWith("day") && from !== min) return min;
+  return (Math.abs(max - from) >= Math.abs(from - min)) ? max : min;
 }
 
 export function knobGateReason(id, condKey, cond, { softwareGl2 = true } = {}) {
@@ -98,8 +99,27 @@ const mad = (a, b) => { let d = 0, n = 0;
     d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); n += 3;
   } return n ? d / n : 0; };
 
+/**
+ * One paired A → B → A' sample. `io`: { read(id), write(id, v), shot() }, all async. A' goes back to the value read
+ * from the live game, never to `def.def`: the shipped preset overrides many defaults (#15400).
+ */
+export async function sampleKnob(io, def, condKey) {
+  const from = await io.read(def.id);
+  if (!Number.isFinite(from)) throw new Error(`no live value for ${def.id}`);
+  const pushedTo = pushExtreme(def, condKey, from);
+  const A = await io.shot();
+  await io.write(def.id, pushedTo);
+  const B = await io.shot();
+  await io.write(def.id, from);
+  const A2 = await io.shot();
+  return { from, pushedTo, signal: +mad(A, B).toFixed(4), noise: +mad(A, A2).toFixed(4) };
+}
+
+/** Drop rows an older sweep measured against the default: they carry no `from`, and a resume must redo them. */
+export const usableRows = (rows) => Object.fromEntries(Object.entries(rows).filter(([, r]) => r.gated || Number.isFinite(r.from)));
+
 const shardPath = (cond) => path.join(DIR, `${cond}.json`);
-const loadShard = (cond) => (existsSync(shardPath(cond)) ? JSON.parse(readFileSync(shardPath(cond), "utf8")) : {});
+const loadShard = (cond) => (existsSync(shardPath(cond)) ? usableRows(JSON.parse(readFileSync(shardPath(cond), "utf8"))) : {});
 
 // ---------------------------------------------------------------- report mode
 function report() {
@@ -185,6 +205,11 @@ async function sweep() {
       return Array.from(c.getImageData(0, 0, SW, SH).data);
     }, { SW, SH });
 
+    const io = {
+      shot,
+      read: (id) => page.evaluate((k) => window.__apex.lightTune()[k], id),
+      write: (id, v) => page.evaluate(({ id, v }) => { window.__apex.lightTune({ [id]: v }); }, { id, v }),
+    };
     for (let i = 0; i < slice.length; i++) {
       const d = slice[i];
       const gate = knobGateReason(d.id, cond, C);
@@ -193,15 +218,8 @@ async function sweep() {
         writeFileSync(shardPath(cond), JSON.stringify(done, null, 1));
         continue;
       }
-      const v = pushExtreme(d, cond);
       await prepKnobCam(d.id);
-      const A = await shot();
-      await page.evaluate(({ id, v }) => window.__apex.lightTune({ [id]: v }), { id: d.id, v });
-      const B = await shot();
-      await page.evaluate(({ id, def }) => window.__apex.lightTune({ [id]: def }), { id: d.id, def: d.def });
-      const A2 = await shot();
-      done[d.id] = { group: d.group, def: d.def, pushedTo: v,
-                     signal: +mad(A, B).toFixed(4), noise: +mad(A, A2).toFixed(4) };
+      done[d.id] = { group: d.group, def: d.def, ...await sampleKnob(io, d, cond) };
       writeFileSync(shardPath(cond), JSON.stringify(done, null, 1));
       if (i % 10 === 0) console.error(`  ${i}/${slice.length} ${d.id} sig ${done[d.id].signal} noise ${done[d.id].noise}`);
     }
