@@ -1853,6 +1853,8 @@ body:not(.desktop) #carsetup #cs-customize {
   .cs-liv-ed-row:has(> .cs-liv-ed-finish) { flex-flow: column nowrap; align-items: stretch; gap: calc(var(--gap) * 0.3); }
   .cs-liv-ed-row:has(> .cs-liv-ed-finish) > .cs-liv-ed-lbl { flex: 0 0 auto; }
   .cs-liv-ed-row:has(> .cs-liv-ed-finish) > .cs-liv-ed-finish { flex: 0 0 auto; width: 100%; }
+  /* The reason note's full basis is a height in a column: it went off the sheet and read "Need" (#15765). */
+  .cs-liv-ed-row:has(> .cs-liv-ed-finish) > [data-liv-why] { flex-basis: auto; }
 }
 /* THE FOOT IS THE LAST THING THAT MAY PUSH CONTENT OFF. On a landscape phone at
    UI SIZE 150% the head and the foot together came to 2px more than the panel,
