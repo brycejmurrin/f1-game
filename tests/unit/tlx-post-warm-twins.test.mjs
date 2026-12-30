@@ -24,11 +24,11 @@ const mat = (name) => ({ name });
 const rt = (name) => ({ name });
 
 // plan: which hi passes present() draws (gtao / ssaoHi / raysHi), plus photo knobs.
-function harness({ plan = {}, fixedMats = true, photoAvail = false, cinemaDof = false, makeThrows = false } = {}) {
+function harness({ plan = {}, photoAvail = false, cinemaDof = false, makeThrows = false } = {}) {
   const P = {
     ssao: { mat: mat("ssao") }, ssaoHi: { mat: mat("ssaoHi") },
     godray: { mat: mat("godray") }, godrayHi: { mat: mat("godrayHi") },
-    blurAO: { mat: mat("blurAO") }, blurAOH: { mat: mat("blurAOH") }, blurAOV: { mat: mat("blurAOV") },
+    blurAOH: { mat: mat("blurAOH") }, blurAOV: { mat: mat("blurAOV") },
     blurGRH: { mat: mat("blurGRH") }, blurGRV: { mat: mat("blurGRV") },
     composite: { mat: mat("composite") },
     gi: { gtao: { mat: mat("gtao") }, gtaoH: { mat: mat("gtaoH") }, gtaoV: { mat: mat("gtaoV") }, dof: cinemaDof ? { mat: mat("cineDof") } : null },
@@ -49,14 +49,13 @@ function harness({ plan = {}, fixedMats = true, photoAvail = false, cinemaDof = 
       compileAsync: async () => { compiled.push(ctx.quad.material.name); targets.push(ctx.renderer.target); },
     },
     quad: { material: null, camera: {} },
-    plan, fixedMats, photoAvail,
+    plan, photoAvail,
   };
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(DISCARD, ctx, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   const api = vm.runInContext(`(() => {
     "use strict";
-    const _fixedMats = fixedMats;
     let compileJobs = null, disposed = false, _lateJobs = null, _lastPresentRT = null, _vizDest = null;
     const _last = {};
     let photoGi = null, photoFocusFailed = false;
@@ -100,12 +99,10 @@ test("m1: a raysHi + ssaoHi plan also queues the lo godray and lo SSAO twins", a
   assert.deepEqual(got.slice(-2).sort(), ["godray", "ssao"], "twins queue after present's own jobs");
 });
 
-test("m1: a GTAO plan queues each shed step (ssaoHi, then lo SSAO) and the AO blur pair (fixed and swap materials)", async () => {
+test("m1: a GTAO plan queues each shed step (ssaoHi, then lo SSAO) and the AO blur pair", async () => {
   // The governor sheds from SHED_ORDER's end: gtao goes first, so the first post-shed frame draws ssaoHi.
-  const fixed = await warmJobs(harness({ plan: { gtao: true } }));
-  assert.deepEqual(missing(fixed, ["gtao", "ssaoHi", "ssao", "blurAOH", "blurAOV"]), [], `fixed arm: ${fixed}`);
-  const swap = await warmJobs(harness({ plan: { gtao: true }, fixedMats: false }));
-  assert.deepEqual(missing(swap, ["ssaoHi", "ssao", "blurAO"]), [], `swap arm: ${swap}`);
+  const got = await warmJobs(harness({ plan: { gtao: true } }));
+  assert.deepEqual(missing(got, ["gtao", "ssaoHi", "ssao", "blurAOH", "blurAOV"]), [], `compiled: ${got}`);
 });
 
 test("m1: a lo plan queues nothing extra", async () => {

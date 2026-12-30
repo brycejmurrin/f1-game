@@ -1,0 +1,1 @@
+Fixed: A new career can no longer take a car number already on the grid, the letters of your driver code no longer change how good you are rated, and the winter report now ranks teams the way the race runs them.

@@ -149,7 +149,7 @@ const TLXUtil = (function () {
   // apex26.tlx* localStorage latches (#6607 row 6, #7151). storageGet is the only direct getItem reader for TLX pins
   // except tagDiscardOn above. Polarity table (key suffix → default when missing/unreadable → stored string):
   //   onUnless0     ON        only "0" turns OFF (tlxRoadSplit, tlxSkyCache, tlxPack, tlxCsmCars, …)
-  //   offUnless1    OFF       only "1" turns ON (tlxForceBatches, tlxShadowOff, tlxChunkRelease, tlxAgx, …)
+  //   offUnless1    OFF       only "1" turns ON (tlxForceBatches, tlxShadowOff, tlxAgx, …)
   //   triBool       null      "1" true, "0" false, else default null (tlxWarmPlus, tlxDrawWarm)
   //   raw           null      storageGet returns the string or null (tlxForceGL)
   // Structured (dedicated parsers below — not onUnless0/offUnless1):
@@ -159,7 +159,6 @@ const TLXUtil = (function () {
   //   tlxScene11          "0" force RGBA16F, "1" force rg11b10 when renderable, else phone default
   //   tlxLampStatic       "0"/"1" force off/on; else AUTO (on true until env vetoes)
   //   tlxMirMips          non-negative integer cap; "" / missing → default cap 3, unpinned
-  //   tlxSkyCache512      raw string; callers default empty / 768
   //   tlxCsmDither        "0" → 0, else CSM.DITHER constant at read site
   //   tlxMaterialDetail   "8" only when requested detail is 4 (tlx.js)
   function storageGet(key) {

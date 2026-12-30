@@ -16,7 +16,7 @@
 //    route (D-045's first-attempt-green rule), so only the culprit-touched and failed groups re-run.
 //
 // Constants come from the Step 0 window (docs/notes/TRAIN-SIZE-2026-12-17.md; `train-replay.mjs stats`).
-import { bisectAccept, bisectMode, TRAIN_MAX } from "./merge-train.mjs";
+import { bisectAccept, bisectMode, TRAIN_BASE } from "./merge-train.mjs";
 
 /** Path classes, riskiest first: a car's class is the riskiest class any of its files falls in. */
 export const PATH_CLASSES = Object.freeze(["js", "tools", "tests", "other", "prose"]);
@@ -141,7 +141,7 @@ export function stackRebuild({ stack = [], red = 0, suspects = new Set(), starve
   const trains = [], waiting = [];
   for (const t of stack.slice(red + 1)) {
     const mode = bisectMode({ bisecting: true, under: new Set((under?.cars || []).map((c) => c.pr)), suspects: sus, starved });
-    const accept = bisectAccept({ suspects: sus, cap: Math.min(half, TRAIN_MAX - 1), mode, accept: null, under: 0 }) || (() => ({ ok: true }));
+    const accept = bisectAccept({ suspects: sus, cap: Math.min(half, TRAIN_BASE - 1), mode, accept: null, under: 0 }) || (() => ({ ok: true }));
     const cars = [];
     for (const c of t.cars) {
       const v = accept({ car: c });
