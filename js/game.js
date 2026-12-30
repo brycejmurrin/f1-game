@@ -2731,8 +2731,8 @@ async function startRaceBody() {
   // game-vm pumps no timers: an endless slice there never yields (like yieldMain above).
   // A frame drawn between steps built the not-yet-warmed cars itself (census 502/503: GLX ~1 s tasks, steps <= 199 ms).
   // deferRear: the cars behind the player hand their atlas upload and caster to the lights (car-draw.js
-  // drainDeferredCarWarm, one piece a countdown frame below); headless has no frames to drain them in.
-  await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })));
+  // drainDeferredCarWarm, one piece a countdown frame below); headless has no frames to drain them in. noLights: a flying lap or a driven JUMP IN goes green on the first countdown frame (goRolling).
+  await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode, noLights: isTimeTrial() || isQuali() || ((r) => !r.watch && r.startLap > 1)(realRace.status()) })));
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (drill) drill.staging = true;

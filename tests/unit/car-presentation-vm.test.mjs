@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fnSource } from "../helpers/fn-source.mjs";
-import { symbolSource } from "../helpers/game-source.mjs";
+import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import vm from "node:vm";
 import { carDrawVm, WORKS } from "../helpers/car-draw-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -564,6 +564,41 @@ test("drainDeferredCarWarm drains an over-budget kind in quiet windows after a l
   assert.equal(maxEmptyRun, QUIET, "each window opens after exactly " + QUIET + " empty race frames");
   assert.ok(taken > 1, "drained over several windows (" + taken + " frames took a piece)");
   assert.equal(r.warns(), "[]");
+});
+// #15620 S3: a start that skips the lights (a flying lap, a mid-race JUMP IN) has no countdown frame to drain the rig in,
+// so it built whole in a race frame. opts.noLights builds it as a yielded step under the cover; #5051 still holds (built
+// before the box). Clip data not landed (warm() false): the queue keeps it, as with lights.
+test("warmCarAssetsAsync noLights: the crew rig is its own step under the cover, never a race frame's (#15620 S3)", async () => {
+  const go = async (opts, ready = true) => {
+    const r = warmRig(), crew = [];
+    r.v.field((c, i) => 3000 - 9 * i); r.v.G.cars.forEach((c, i) => { c.gridPos = i + 1; });
+    r.v.ctx.PitCrewAnim = { warm: (G, c) => { crew.push({ me: c.isPlayer, slice: r.got.slice }); return ready; } };
+    assert.equal(await r.v.carDraw.warmCarAssetsAsync(() => true, 8, { deferRear: true, ...opts }), true);
+    const covered = crew.length;
+    let left = r.v.carDraw.deferredCarWarm(), n = 0;
+    while (left > 0 && n++ < 1000) left = r.v.carDraw.drainDeferredCarWarm(4);   // race frames: no lights
+    assert.equal(left, 0, "the rest of the queue drains");
+    assert.equal(r.warns(), "[]");
+    return { crew, covered, race: crew.length - covered };
+  };
+  const roll = await go({ noLights: true });
+  assert.deepEqual([roll.covered, roll.race], [1, 0], "built once under the cover, not in a race frame");
+  assert.deepEqual(roll.crew[0], { me: true, slice: 0 }, "the player's rig, alone in its slice");
+  const lights = await go({});
+  assert.deepEqual([lights.covered, lights.race], [0, 1], "a start with lights queues it, as before");
+  const late = await go({ noLights: true }, false);
+  assert.deepEqual([late.covered, late.race], [1, 1], "clip data late: tried under the cover, then queued");
+});
+// status(), not intro(): intro() is null once armed (a pause-menu RESTART of a JUMP IN), and a WATCH runs its countdown.
+test("game.js calls a flying lap and a driven mid-race JUMP IN starts without lights", () => {
+  const expr = /noLights: (.+) \}\)\)\);/.exec(gameSource())?.[1];
+  assert.ok(expr, "startRaceBody passes noLights");
+  const noLights = (o, status = { active: false }) => vm.runInNewContext(expr, { isTimeTrial: () => !!o.tt, isQuali: () => !!o.quali, realRace: { status: () => status } }, { filename: "vm-slice:startRaceBody" });
+  assert.deepEqual([noLights({ tt: 1 }), noLights({ quali: 1 }), noLights({})], [true, true, false]);
+  const jump = { active: true, armed: true, startLap: 12, watch: false };
+  assert.equal(noLights({}, jump), true, "a JUMP IN, restarted or not");
+  assert.equal(noLights({}, { ...jump, startLap: 1 }), false, "from lap 1 it has its lights");
+  assert.equal(noLights({}, { ...jump, watch: true }), false, "a WATCH runs its countdown");
 });
 test("warmCarAssetsAsync stops when current() goes false; carWarmSlice=0 is today's single task", async () => {
   {

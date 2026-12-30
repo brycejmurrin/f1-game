@@ -7218,6 +7218,7 @@ test("selector car assets yield for costly work, skip cached waits, and cancel s
     const menuStepYield = eval("(" + fnSource(read("js/car/car-draw.js"), "function menuStepYield(") + ")");
     // The first-person camera test, the real one (#9284 m3 named the four copies fpCam).
     const fpCam = eval(read("js/car/car-draw.js").match(/const fpCam = (\(\) => [^;]+);/)[1]);
+    const warmAtlas = eval("(" + fnSource(read("js/car/car-draw.js"), "function warmAtlas(") + ")");
     const prepare = eval("(async function(current){" + fnBody(read("js/car/car-draw.js"), "prepareMenuCarAssets") + "})");
     await prepare(current);
     assert.equal(_mirrorWarmAllowed, false, "default settings keep experimental mirror warming off");

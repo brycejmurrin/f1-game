@@ -944,6 +944,7 @@ const CarDraw = (function () {
     // drained one piece a frame under the lights (game.js tickBody → drainDeferredCarWarm), in grid order; the
     // lights hold ~5 s for ≤ 22 pieces; what a green that skips them leaves drains in race frames (quiet window, #8210).
     const _deferredCarWarm = [];
+    const warmCrew = (c) => typeof PitCrewAnim !== "undefined" && PitCrewAnim.warm(G, c);   // false: nothing built (js/garage/pit-crew.js)
     // SKIP a piece whose kind last cost more than the budget left (hunt 2026-11-24 #4: a 27-39 ms caster ran whole
     // on a 4 ms race frame) until a quiet window (below). `first` (the lights) runs a call's first piece anyway, and
     // the crew rig is never skipped, so it still warms before the box (#5051).
@@ -966,14 +967,19 @@ const CarDraw = (function () {
         try {
           // Through the caches, never a kept handle: a leftover drained by a later countdown (a red-flag restart)
           // finds the atlas LRU may have dropped its texture since, and the cache rebuilds or hits as it should.
-          if (it.atlas) { warmDecalMesh(it.c); const tex = getCarDecalTexture(paintTeam(it.c), carDecalNum(paintTeam(it.c), it.c), !!it.c.isPlayer); if (tex && typeof V.gfx.uploadTexture === "function") V.gfx.uploadTexture(tex); }
+          if (it.atlas) { warmDecalMesh(it.c); warmAtlas(it.c, true); }
           else if (it.caster) teamMesh(it.c.team, it.c, true);
-          else if (it.crew && typeof PitCrewAnim !== "undefined") PitCrewAnim.warm(G, it.c);   // #5051: the stop's rig, not on the box frame
+          else if (it.crew) warmCrew(it.c);   // #5051: the stop's rig, not on the box frame
         } catch (e) { Log.warn("gfx", "deferred car warm failed for " + (it.c && it.c.team && it.c.team.id), e); }
         if ((_warmMs[k] = performance.now() - at) + at - t0 >= budget) break;   // this piece's cost; past the budget, stop
       }
       _warmStarved = n0 && _deferredCarWarm.length === n0 ? _warmStarved + 1 : 0;
       return _deferredCarWarm.length;
+    }
+    // Paint a car's livery atlas (a cache hit when it has one) and, with `push`, hand it to the GPU now.
+    function warmAtlas(c, push) {
+      const tex = getCarDecalTexture(paintTeam(c), carDecalNum(paintTeam(c), c), !!c.isPlayer);
+      if (push && tex && typeof V.gfx.uploadTexture === "function") V.gfx.uploadTexture(tex);
     }
     const warmFailed = (c, e) => Log.warn("gfx", "car asset warm-up failed for " + (c.team && c.team.id), e);
     function warmCarPhase(c, ph, casters, lodWarm, sliced, defer) {
@@ -984,12 +990,11 @@ const CarDraw = (function () {
         // A deferred car defers the whole phase — the paint too (code-hunter, 2026-10-21).
         if (defer) { _deferredCarWarm.push({ c, atlas: true }); return; }
         warmDecalMesh(c);   // #5387: built here, drawn by primeRace
-        const tex = getCarDecalTexture(paintTeam(c), carDecalNum(paintTeam(c), c), !!c.isPlayer);
         // Upload paths: GLX / WGX and mobile TLX (tlx-texhandle.js renderer.initTexture, for the shared phone
         // scratch atlas) upload inside createTexture, so the push below has nothing left to do there; desktop TLX defers every
         // canvas to its first draw, so push it now, as the menu prep does, or the first warm frame uploads the
         // field's atlases in one go (#13099 m2).
-        if (sliced && tex && typeof V.gfx.uploadTexture === "function") V.gfx.uploadTexture(tex);
+        warmAtlas(c, sliced);
       } else if (ph === 2) {
         if (casters) { if (defer) _deferredCarWarm.push({ c, caster: true }); else teamMesh(c.team, c, true); }
         if (casters && c.isPlayer && fpCam()) cockpitShadowMesh(c.team, c);
@@ -1120,17 +1125,17 @@ const CarDraw = (function () {
       const rear = (c) => !!(opts && opts.deferRear) && !c.isPlayer && playerPos > 0 && c.gridPos > playerPos + 1;
       let sliceAt = performance.now(), cpuMs = 0, maxStepMs = 0, yields = 0;
       const stepDone = (t) => { const ms = performance.now() - t; cpuMs += ms; if (ms > maxStepMs) maxStepMs = ms; };
+      // Yield, open a fresh slice; false once current() abandoned the warm meanwhile.
+      const resume = async (at, phase) => {
+        await yieldWarm(); yields++; sliceAt = performance.now();
+        if (!current || current()) return true;
+        Log.info("gfx", "race car warm abandoned", { at, of: cars.length, yields, phase });
+        return false;
+      };
       for (let i = 0; i < cars.length; i++) {
         const c = cars[i], defer = rear(c);
         for (let ph = 0; ph < WARM_PHASES; ph++) {
-          if (performance.now() - sliceAt >= budget) {
-            await yieldWarm(); yields++;
-            sliceAt = performance.now();
-            if (current && !current()) {
-              Log.info("gfx", "race car warm abandoned", { at: i, of: cars.length, yields });
-              return false;
-            }
-          }
+          if (performance.now() - sliceAt >= budget && !(await resume(i))) return false;
           const t = performance.now();
           try { warmCarPhase(c, ph, casters, lodWarm, true, defer); }
           catch (e) { warmFailed(c, e); }
@@ -1140,20 +1145,18 @@ const CarDraw = (function () {
       if (lodWarm) {
         // Two yielded steps: (1) flaps/LCD/wheels (2) shared LOD silhouette build.
         // Each step is one heavy piece so maxSlice stays 1 (D·DP3).
-        for (const phase of ["flaps", "shared"]) {
-          await yieldWarm(); yields++;
-          sliceAt = performance.now();
-          if (current && !current()) {
-            Log.info("gfx", "race car warm abandoned", { at: cars.length, of: cars.length, yields, phase });
-            return false;
-          }
+        // (3) opts.noLights: the pit-crew rig. A start that skips the lights has no countdown frame to drain it in,
+        // so the queue built it whole in a race frame (#15620 S3). Not ready (clip data late): the queue, as with lights.
+        let rig = false;
+        for (const phase of opts?.noLights ? ["flaps", "shared", "crew"] : ["flaps", "shared"]) {
+          if (!(await resume(cars.length, phase))) return false;
           const t = performance.now();
-          try { warmLazyRaceMeshes(null, phase); }
+          try { if (phase === "crew") rig = warmCrew(me); else warmLazyRaceMeshes(null, phase); }
           catch (e) { Log.warn("gfx", "lazy race mesh warm failed", e); }
           stepDone(t);
         }
+        if (me && !rig) _deferredCarWarm.push({ c: me, crew: true });   // #5051, as warmCarAssets does
       }
-      if (lodWarm) { const p = G.cars.find((c) => c && c.isPlayer); if (p) _deferredCarWarm.push({ c: p, crew: true }); }   // #5051, as warmCarAssets does
       Log.info("gfx", "race car assets ready", { cars: cars.length, casters, lodWarm, cpuMs: Math.round(cpuMs),
         maxStepMs: Math.round(maxStepMs), yields, wallMs: Math.round(performance.now() - at), deferred: _deferredCarWarm.length });
       // The census reads RaceEntryProfile marks, not Log.info: one mark carries the step stats.
@@ -1249,8 +1252,7 @@ const CarDraw = (function () {
                 playerBodyMesh(c.team, c, visualKey);
                 if (fpCam()) cockpitBodyMesh(c.team, c, visualKey);
               } else teamBodyMesh(c.team, c, true, field);
-              const tex = getCarDecalTexture(paintTeam(c), carDecalNum(paintTeam(c), c), c.isPlayer);
-              if (tex && typeof V.gfx.uploadTexture === "function") V.gfx.uploadTexture(tex);
+              warmAtlas(c, true);
             }
           }
         } catch (e) { Log.warn("gfx", "selector car asset preparation failed", e); }

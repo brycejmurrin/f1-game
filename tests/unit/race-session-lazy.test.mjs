@@ -283,7 +283,7 @@ test("countT holds at 0 while the cockpit rig warms, then counts", async () => {
     setState(st) { known.state = st; }, isCareer: () => false, gfxContextLost: () => false, LastOut: undefined,
     ensureRaceSession: async () => true, ensureAudio: async () => true, lazyBundles: { ensureResultsSheet: async () => true },
     SeasonCal: { conflicted: () => false, canRace: () => true, lapsFor: (n) => n }, Career: { inCareer: () => false, conflicted: () => false },
-    gridFromQuali: () => false, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, isWetRoad: () => false,
+    gridFromQuali: () => false, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, isWetRoad: () => false, realRace: { status: () => ({ active: false }), isWatch: () => false },
     els: { hud: {}, lights: { children: [], classList: any }, pausebtn: {} },
     RaceEntryProfile: { lap: fn, mark: fn, span: (n, f) => f(), spanAsync: (n, f) => f(), requestWarm: fn, raiseHandoff: fn },
     carDraw: { warmCockpitRig: () => rig }, mirrorPass: { prepareRace: async () => {} }, carWarmed: async (f) => f(), warmCarAssetsAsync: async () => {},

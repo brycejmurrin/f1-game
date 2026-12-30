@@ -336,8 +336,8 @@ test("PitCrewAnim.warm builds the player's rig ahead of the stop: the box frame 
 
 test("car-draw.js queues the crew warm behind the grid's own pieces and drains it through PitCrewAnim.warm", () => {
   const src = read("js/car/car-draw.js");
-  assert.equal(src.split("_deferredCarWarm.push({ c: p, crew: true })").length - 1, 2, "both warm paths (sync and stepped) queue it");
-  assert.ok(/else if \(it\.crew && typeof PitCrewAnim !== "undefined"\) PitCrewAnim\.warm\(G, it\.c\);/.test(src), "drainDeferredCarWarm builds it");
+  assert.equal(src.split(/_deferredCarWarm\.push\(\{ c: \w+, crew: true \}\)/).length - 1, 2, "both warm paths (sync and stepped) queue it");
+  // The build itself, drained or under the cover: car-presentation-vm.test.mjs runs both.
   const stepped = src.slice(src.indexOf("_deferredCarWarm.length = 0;"));
   assert.ok(stepped.indexOf("crew: true") > 0, "queued after the stepped path resets the queue, or the reset would drop it");
 });
