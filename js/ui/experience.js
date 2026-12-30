@@ -14,6 +14,7 @@ const UiExperience = (function () {
     hidePracticeBrief();
   }
 
+  const eventName = (daily) => daily.weekly ? "WEEKLY CUP" : daily.evening ? "EVENING RUN" : "";
   function raceBrief(G) {
     const p = G.player, t = G.track && G.track.def;
     // Not "SESSION PAUSED": the sheet's own PAUSED heading sits right above it,
@@ -27,7 +28,7 @@ const UiExperience = (function () {
     }
     const daily = G.daily?.current();
     const activePractice = G.timeTrial ? G.coach?.practiceActive() : G.practice;
-    const mode = daily ? (daily.class === "standard" ? "DAILY STANDARD" : "DAILY OPEN")
+    const mode = daily ? eventName(daily) || (daily.class === "standard" ? "DAILY STANDARD" : "DAILY OPEN")
       : G.timeTrial ? (isPracticePick() ? "PRACTICE" : "TIME TRIAL")
       : G.session === "quali" ? "QUALIFYING" : "RACE";
     const rank = (G.ranked || []).indexOf(p);
@@ -402,7 +403,8 @@ const UiExperience = (function () {
         if (summary) summary.textContent = "PRACTICE CHECKPOINTS";
       }
       const restart = $("pm-restart"), quit = $("pm-quit");
-      const sessionName = watching ? "REPLAY" : G.daily?.current() ? "DAILY"
+      const daily = G.daily?.current();
+      const sessionName = watching ? "REPLAY" : daily ? eventName(daily) || "DAILY"
         : G.timeTrial ? (isPracticePick() ? "PRACTICE" : "TIME TRIAL") : G.session === "quali" ? "QUALIFYING" : "RACE";
       if (restart && !restart.classList.contains("armed")) restart.textContent = "RESTART " + sessionName;
       if (quit && !quit.classList.contains("armed")) quit.textContent = watching ? "LEAVE REPLAY" : "QUIT TO MENU";
