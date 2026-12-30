@@ -6,7 +6,7 @@
 :root { --tap-floor44: 0px; }
 body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 /* The lesson's instruction card leaves all driving input with the HUD (the Aero Lab's; the Grip drill's, js/learn-drills/grip.js; the Taper Hunt's; the Harvest Stop's; the Tyre Thermal Lab's, js/learn-drills/tyre-heat.js). Over #hud (z 10), the #drill-card band, clear of the helmet visor (#10975). */
-#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide {
+#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide {
   position: fixed;
   z-index: 12;
   pointer-events: none;
@@ -34,7 +34,7 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
   background: var(--hud-ink-dark); border-radius: var(--r-md);
 }
 @media (max-height: 500px) {
-  #learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; }
+  #learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; }
 }
 :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide) :is(strong, span) { display: block; }
 :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide) strong { font-size: var(--fs-3); }
@@ -51,12 +51,20 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 /* The Charge-Sustaining Lap's plan chips and RETRY (js/learn-drills/charge.js): one row of 44 px taps. */
 #learn-charge-chips { display: flex; gap: .35rem; margin-top: .3rem; }
 /* The Racing Lines drill (js/learn-drills/lines.js): the chips with RETRY, and the "Which apex won?" row, each run under the chart. */
+#learn-lines-guide {   /* the shared card row's values: that list is at css-comments' selector length cap */
+  position: fixed; z-index: 12; pointer-events: none;
+  top: max(calc(var(--sat) + 3.25rem), 17%); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 52vw; padding: var(--pad) calc(var(--pad) * 1.5);
+  border: 1px solid var(--plate-line); border-radius: var(--r-md);
+  color: var(--text); background: var(--plate); font-family: var(--font-hud);
+}
+@media (max-height: 500px) { #learn-lines-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; } }
 #learn-lines-guide:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .65rem; }
 #learn-lines-guide > div { display: contents; } #learn-lines-guide canvas { grid-row: 1 / span 2; }
 #learn-lines-guide > div > div { grid-column: 1 / -1; } #learn-lines-guide > div > div:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .35rem; margin-top: .3rem; }
 /* The question comes up with the last run's result card, which would cover it: then only the question shows, over the card's foot. */
-body:has(> #drill-card) #learn-lines-guide:has(> div > div + div:not([hidden])) { z-index: 13; top: auto; bottom: calc(var(--sab, 0px) + .25rem); display: block; background: var(--plate-strong); }
-body:has(> #drill-card) #learn-lines-guide:has(> div > div + div:not([hidden]))  :is(#learn-lines-guide > canvas, #learn-lines-guide > div > :is([role="status"], span, div:first-of-type)) { display: none; }
+#learn-lines-guide:has(~ #drill-card):has(> div > div + div:not([hidden])) { z-index: 13; top: auto; bottom: calc(var(--sab, 0px) + .25rem); display: block; background: var(--plate-strong); }
+#learn-lines-guide:has(~ #drill-card):has(> div > div + div:not([hidden])) :is(#learn-lines-guide > canvas, #learn-lines-guide > div > :is([role="status"], span, div:first-of-type)) { display: none; }
 /* A LEARN drill's result card (js/learn-drills/drill-card.js): ONE column, at most 6 metric rows, RETRY and BACK TO
    LESSON at the --tap floor (44 px or more on a phone, 852x393). Over #hud (z 10), as the thumb drill's lap card. */
 #drill-card {

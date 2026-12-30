@@ -725,6 +725,7 @@ test("#15585: every DrillCard.liveCard drill has the fixed card layout and tappa
   // Its chips and answers have no shared id: one rule on the card's buttons covers them and RETRY.
   assert.deepEqual([styled("#learn-lines-guide button", "pointer-events"), styled("#learn-lines-guide button", "min-height")], ["auto", "var(--tap)"], "lines: every button is tappable");
   // The question is asked with the result card up (z 12, appended later): the guide must rise over it.
-  const over = css.find((r) => r.selector.startsWith("body:has(> #drill-card) #learn-lines-guide") && r.decls.has("z-index"));
-  assert.equal(over?.decls.get("z-index"), "13", "lines: the question sits over the result card");
+  const asked = "#learn-lines-guide:has(~ #drill-card):has(> div > div + div:not([hidden]))";
+  assert.equal(css.find((r) => r.selector === asked)?.decls.get("z-index"), "13", "lines: the question sits over the result card");
+  assert.equal(css.find((r) => r.selector.startsWith(asked + " "))?.decls.get("display"), "none", "lines: and only the question shows there");
 });
