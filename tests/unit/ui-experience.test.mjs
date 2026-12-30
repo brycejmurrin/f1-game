@@ -41,6 +41,10 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
   local.api.leavePracticePick();
   assert.equal(local.api.isPracticePick(), false);
   assert.equal(dom.byId('practice-brief').hidden, true, 'Daily or another door must drop the Practice Session plate');
+  // #15541: the results sheet's PRACTICE THIS opens the same door without the title button.
+  const before = opens; coach.setPracticeGoal('corner'); local.api.openPractice();
+  assert.equal(opens, before + 1); assert.equal(goal.value, 'corner'); assert.equal(selected, 'corner');
+  assert.equal(local.api.isPracticePick(), true); assert.equal(dom.byId('practice-brief').hidden, false);
 });
 test('pause context reads live classification and distinguishes online practice', () => {
   const p = {lap: 2}, G = { player:p, ranked:[{},p], track:{def:{name:'Monza'}}, session:'race', lapsTarget:12, practice:true, netPlay:{active:()=>true} };

@@ -116,3 +116,26 @@ test('UPDATE READY on results is visible and spoken once; the lights hide it aga
   assert.equal(chip.hidden, true, 'the lights hide it');
   api.stop();
 });
+
+// #15597 A3: valid JSON with no usable build used to count as a good read and wait the full 10 minutes.
+test('a version.json body with no positive whole-number build is a failed read: asked again after 30 s (#15597)', async () => {
+  for (const body of [{}, null, { build: 'x' }, { build: 0 }, { build: -5 }, { build: 105.5 }]) {
+    const label = JSON.stringify(body);
+    const h = harness(n => Promise.resolve({ ok: true, json: async () => n === 1 ? body : { build: 105 } }));
+    assert.equal(await h.api.check(true), false, label);
+    assert.equal(h.api.state().ready, 0, label);
+    await h.advance(29999); assert.equal(await h.api.check(false), false, label); assert.equal(h.calls(), 1, label);
+    await h.advance(1); assert.equal(await h.api.check(false), true, label);
+    assert.equal(h.calls(), 2, label); assert.equal(h.api.state().ready, 105, label);
+    h.api.stop();
+  }
+});
+test('a valid build that is not newer keeps the 10-minute wait (#15597)', async () => {
+  for (const build of [100, 99]) {
+    const h = harness(() => Promise.resolve({ ok: true, json: async () => ({ build }) }));
+    assert.equal(await h.api.check(true), false);
+    await h.advance(10 * 60 * 1000 - 1); await h.api.check(false); assert.equal(h.calls(), 1);
+    await h.advance(1); await h.api.check(false); assert.equal(h.calls(), 2);
+    h.api.stop();
+  }
+});
