@@ -18,7 +18,7 @@ wrappers stripped). Every simple command must be a read:
   * npm run test:*, npm ls / view / --version; shell plumbing (cd, export of assignments, test, true, sleep …).
 
 A redirection, tee, mkdir or touch may target only /dev/null, scratch/ or artifacts/ (the agent's own report). A path is
-judged inside the checkout that holds it: ROOT, or a linked worktree of the same repo, even one under ROOT/scratch.
+judged inside the checkout that holds it: ROOT, or a linked worktree of the same repo inside ROOT.
 ONE exception per agent: READONLY_BASH_ALLOW (env) or $1, a regex the WHOLE command must match.
 A seatbelt against accidents, not a boundary. Exit 2 refuses; an unreadable payload or command is a refusal.
 """
@@ -74,15 +74,15 @@ def common_dir(top):
 
 
 def repo_rel(path, cwd=None):
-    """`path` relative to the innermost checkout of THIS repo that holds it (ROOT or one of its linked worktrees, which
-    can sit under ROOT/scratch), symlinks resolved; "" outside them all."""
+    """`path` relative to the innermost checkout that holds it: ROOT, or a linked worktree of the same repo inside ROOT
+    (ROOT/scratch/<name>). Symlinks resolved; "" outside ROOT."""
     p, root = os.path.realpath(os.path.join(cwd or CWD, path)), os.path.realpath(ROOT)
+    if p != root and not p.startswith(root + os.sep):
+        return ""
     mine, top = common_dir(root), p
     while True:
         if top == root or (mine and os.path.lexists(os.path.join(top, ".git")) and common_dir(top) == mine):
             return os.path.relpath(p, top).replace(os.sep, "/")
-        if os.path.dirname(top) == top:
-            return ""
         top = os.path.dirname(top)
 
 

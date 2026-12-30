@@ -243,7 +243,7 @@ test("a read-only card in a linked worktree runs that tree's tools/ and writes o
     ["cd scratch/wt-1 && echo x > scratch/r.md", main, 0], [`echo x > ${box}/scratch/r.md`, main, 2],
   ];
   assert.deepEqual(rows.map(([c, d]) => `${path.basename(d)}: ${c} -> ${say(c, d)}`), rows.map(([c, d, n]) => `${path.basename(d)}: ${c} -> ${n}`));
-  assert.deepEqual([say("node tools/ci/pick-tests.mjs", wt, wt), say("echo x > js/core/log.js", wt, wt)], [0, 2], "a session whose project IS the worktree");
+  assert.deepEqual([say("node tools/ci/pick-tests.mjs", wt, wt), say("echo x > js/core/log.js", wt, wt), say("echo x > ../r.md", wt, wt)], [0, 2, 2], "a session whose project IS the worktree");
 });
 
 test("protect-files.sh holds surface-reviewer and track-surveyor to their write scope by agent_type; others are judged as before", () => {
