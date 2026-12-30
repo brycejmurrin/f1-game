@@ -105,7 +105,7 @@ test("the pit-side ease reaches the floor by outerW (#11011 G342)", () => {
   const track = {
     n, total, hw: new Float32Array(n).fill(6), py: new Float32Array(n).fill(5),
     px: new Float32Array(n), pz: new Float32Array(n),
-    pit: { side: 1, painted: false, off: { outer: 20 }, bay: { depth: 6 },
+    pit: { side: 1, off: { outer: 20 }, bay: { depth: 6 },
            keep: new Float32Array(n).fill(26), w: new Float32Array(n).fill(1) },
   };
   const p = TM.profile({ id: "pit-blend", terrainOuter: 30 }, track);
@@ -125,7 +125,7 @@ test("a pit complex wider than outerW still meets the floor past outerW (#12419 
   const track = {
     n, total, hw: new Float32Array(n).fill(6), py: new Float32Array(n).fill(5),
     px: new Float32Array(n), pz: new Float32Array(n),
-    pit: { side: 1, painted: false, off: { outer: 40 }, bay: { depth: 6 },
+    pit: { side: 1, off: { outer: 40 }, bay: { depth: 6 },
            keep: new Float32Array(n).fill(40), w: new Float32Array(n).fill(1) },
   };
   const p = TM.profile({ id: "pit-wide", terrainOuter: 30 }, track);

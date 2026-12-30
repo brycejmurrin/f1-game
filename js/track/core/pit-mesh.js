@@ -256,7 +256,7 @@ const TrackPitMesh = (function () {
   // the ribbon alone). Every quad goes through pitPaint(), PIT_PAINT above it.
   function buildPitMarks(track, out) {
     const p = track.pit;
-    if (!p || p.painted) return out;
+    if (!p) return out;
     const L = track.total, sd = p.side;
     const white = track.def.palette.line || [0.95, 0.95, 0.98];
     const stripe = (s) => {

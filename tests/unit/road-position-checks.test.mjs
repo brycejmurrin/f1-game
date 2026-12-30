@@ -44,7 +44,9 @@ test("Both procedural stripes have geometric coverage at clamped nodes", () => {
   const road = mesh.buildRoad(fuji);
   const control = centre("dijon");
   const dijon = mesh.buildRoad(control);
-  const painted = mesh.buildRoad({ ...fuji, pit: { painted: true, side: 1, sIn: 0, lenM: fuji.total, keep: new Float32Array(fuji.n) } });
+  // Negative control: the same mesh with the nominal half-width written on every marked column.
+  const nominal = { idx: road.idx, pos: road.pos, trk: Array.from(road.trk) };
+  for (let i = 0; i < fuji.n * V; i++) if (nominal.trk[i * 3 + 2] > 0) nominal.trk[i * 3 + 2] = fuji.hw[Math.floor(i / V)];
   const z = (geo, node, col) => geo.trk[(node * V + col) * 3 + 2];
   const strip = (geo, node) => geo.idx.slice(node * (V - 1) * 6, (node + 1) * (V - 1) * 6);
   const hasStripe = (geo, node, side) => {
@@ -62,7 +64,7 @@ test("Both procedural stripes have geometric coverage at clamped nodes", () => {
     return false;
   };
   for (const k of [799, 1016]) {
-    assert.ok(!hasStripe(painted, k, 1), `nominal width misses the right stripe at Fuji node ${k}`);
+    assert.ok(!hasStripe(nominal, k, 1), `nominal width misses the right stripe at Fuji node ${k}`);
     for (const side of [-1, 1]) {
       assert.ok(hasStripe(road, k, side), `Fuji node ${k}, side ${side}`);
       for (const [t, geo] of [[control, dijon], [monza, monza.roadGeo]]) {

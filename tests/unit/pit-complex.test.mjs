@@ -64,12 +64,6 @@ const buildOnce = (() => {
   };
 })();
 const wrap = (v, L) => ((v % L) + L) % L;
-// Monaco with the PAINTED opt-out (`pit.mode: "narrow"`): the one lane that
-// is paint on the road, kept as a def's explicit choice and the model-less path.
-const narrowOnce = (() => { let t = null; return () => {
-  const T = tracksOnce();
-  return t || (t = built(Object.assign({}, T.LIST.find((d) => d.id === STREET), { pit: { mode: "narrow" } })));
-}; })();
 const keptNodes = (t) => { let n = 0; for (let k = 0; k < t.n; k++) n += t.pit.keep[k] > 0 ? 1 : 0; return n; };
 
 const foldedArchitecture = {
@@ -218,7 +212,6 @@ test("every circuit gets a complex; a street circuit gets the STREET one, built 
   // (docs/research/STREET-PIT-LANES-PLAN-2026-09.md).
   assert.ok(street.pit, `${STREET} must carry track.pit too`);
   assert.equal(street.pit.mode, "street", `${STREET} builds the STREET complex`);
-  assert.equal(street.pit.painted, false, "a street lane is built beside the road, not painted on it");
   assert.equal(street.pit.hasWall, true, "…behind a real pit wall");
   assert.equal(street.pit.hasBays, true, "…with garages where the window holds them");
   assert.equal(street.pit.limitKph, 60, "Monaco's lane is 60 km/h (authored; the STREET default is 80)");
@@ -227,16 +220,10 @@ test("every circuit gets a complex; a street circuit gets the STREET one, built 
     `the STREET set: ${street.pit.off.workOut} m wall-to-garage, platform ${b.platform}, fast ${b.fast}, corridor ${b.corridor}`);
   assert.ok(keptNodes(street) > 0, "a street complex keeps its ground");
   assert.ok(T.pitLaneAt(street, wrap(street.pit.sIn + 10, street.total)), "a ribbon on the street lane");
-  // NARROW stays as the explicit opt-out: painted on the racing surface, and
-  // keeping NOTHING out — Monaco's walls stand where they stood.
-  const narrow = narrowOnce();
-  assert.equal(narrow.pit.mode, "narrow");
-  assert.equal(narrow.pit.painted, true, "a narrow lane is painted on the racing surface");
-  assert.equal(narrow.pit.hasWall, false, "no platform between street walls");
-  assert.equal(narrow.pit.hasBays, false, "no garages on a painted lane");
-  assert.equal(narrow.pit.limitKph, 60, "the painted street lane keeps 60");
-  assert.equal(keptNodes(narrow), 0, "a painted lane must not cull scenery for a lane that is paint");
-  assert.equal(T.pitLaneAt(narrow, wrap(narrow.pit.sIn + 10, narrow.total)), null, "no ribbon on a painted lane");
+  // The painted opt-out is gone (#15586): a def that still names it builds its circuit's own set.
+  const P = ctxOnce().TrackPit;
+  assert.equal(P.resolve({ street: true, pit: { mode: "narrow" } }).mode, "street");
+  assert.equal(P.resolve({ pit: { mode: "narrow" } }).mode, "full");
 });
 
 test("a street complex owns its side: no engine street barrier on the lane, the boundary open, Jeddah's row painted without bays", () => {
@@ -249,7 +236,6 @@ test("a street complex owns its side: no engine street barrier on the lane, the 
   for (const id of ["monaco", "singapore", "vegas", "baku", "jeddah"]) {
     const t = buildOnce(id), p = t.pit;
     assert.equal(p.mode, "street", id);
-    assert.equal(p.painted, false, id);
     const nodes = (t.graph && t.graph.nodes) || [];
     let panels = 0, onLane = 0;
     for (const nd of nodes) {
@@ -584,7 +570,7 @@ test("the entry road's MOUTH stands on the straight wherever the straight allows
   let held = 0;
   for (const def of T.LIST) {
     const t = buildOnce(def.id), p = t.pit, L = t.total;
-    if (!p || p.painted) continue;
+    if (!p) continue;
     let back = 0;
     while (back < 700 && Math.abs(T.curvature(t, ((-back - 2) % L + L) % L)) <= P.PIT_K) back += 4;
     if (back < need) continue;                      // the floor's circuits: not this rule's
@@ -706,10 +692,9 @@ test("two entrance lamps stand on the wall corners either side of the entry line
     assert.ok(sig.nrm[0] * t.tx[k0] + sig.nrm[2] * t.tz[k0] < -0.9, `${id}: the aspect faces the oncoming driver`);
   }
   // A WALLED lane has the gate wherever its entry line is — a street circuit's
-  // compressed complex included (Jeddah, Monaco). A PAINTED lane has neither
-  // wall, so it has neither lamp.
+  // compressed complex included (Jeddah, Monaco). No wall, no lamp.
   for (const id of ["jeddah", "monaco"]) {
-    const t = buildOnce(id), walled = !t.pit.painted && t.pit.hasWall;
+    const t = buildOnce(id), walled = t.pit.hasWall;
     assert.equal((t.lampPosts || []).filter((l) => l.entry).length, walled ? 2 : 0, `${id}: the gate follows the wall`);
     assert.equal(t.pitSignal ? t.pitSignal.quads.length : 0, walled ? 2 : 0, `${id}: …and so does its green aspect`);
   }
@@ -817,7 +802,6 @@ test("the complex lights its row: six canopy luminaires over the working lane, r
     }
   }
   assert.equal((buildOnce(STREET).lampPosts || []).filter((l) => l.pit && !l.entry).length, 6, "the street complex lights its row too");
-  assert.equal((narrowOnce().lampPosts || []).filter((l) => l.pit).length, 0, "a painted lane hangs no canopy, and no entrance lamps");
 });
 
 /* THE SAME DEFECT, SECOND TIME, BY A DIFFERENT DOOR. The test below was written
@@ -910,7 +894,7 @@ test("the entry hatch is paint inside the road edge, from the road's start to wh
       prev = h.s;
     }
   }
-  assert.equal(TM.pitHatch(narrowOnce()).length, 0, "a painted lane has no entry road to hatch");   // .length: the array is the VM realm's
+  assert.equal(TM.pitHatch({ pit: null }).length, 0, "no pit model, nothing to hatch");   // .length: the array is the VM realm's
 });
 
 // PAINT STANDS CLEAR OF WHAT IT IS PAINTED ON. The entry/exit lines, the
@@ -1061,7 +1045,7 @@ test("the ENTRY road has a drivable floor: no circuit's peel is squeezed into a 
   const short = [];
   for (const def of T.LIST) {
     const p = buildOnce(def.id).pit, L = buildOnce(def.id).total;
-    if (!p || p.painted) continue;
+    if (!p) continue;
     const road = ((p.sIn - p.sA) % L + L) % L;
     if (road < P.ENTRY_ROAD_MIN - 0.01) short.push(`${def.id} ${road.toFixed(0)}`);
   }
@@ -1073,35 +1057,22 @@ test("the ENTRY road has a drivable floor: no circuit's peel is squeezed into a 
   }
 });
 
-// #10472: a PAINTED pit kept nominal edge width on every node of the lap, skipping the fold-clamped shoulder
-// stripe (#9731) track-wide; and brands_hatch / mont_tremblant fed ridge() atan2(dx, dz), the angle from +z,
+// #10472: the fold-clamped shoulder stripe (#9731) carries its clamped width on every node, beside the pit
+// included; and brands_hatch / mont_tremblant fed ridge() atan2(dx, dz), the angle from +z,
 // while ridge() reads its angle from +x (#9486), so their ridges ran mirrored across x = z.
-test("a painted pit keeps nominal edge width only inside its own span (#10472)", () => {
-  // fuji (#9731) has fold-clamped shoulders outside its pit span.
-  const base = ctxOnce().Tracks.LIST.find((d) => d.id === "fuji");
-  const t = ctxOnce().Tracks.build(Object.assign({}, base, { pit: { mode: "narrow" } }));
-  ctxOnce().trim(0);
-  assert.ok(t.pit.painted && t.pit.lenM > 0, "the narrow model is the painted lane");
-  const road = ctxOnce().TrackMesh.buildRoad(t);
-  const L = t.total, ds = L / t.n;
-  let inside = 0, outside = 0, clamped = 0;
+test("the edge stripe follows the clamped shoulder on every node of the lap (#10472)", () => {
+  // fuji (#9731) has fold-clamped shoulders.
+  const t = buildOnce("fuji"), road = ctxOnce().TrackMesh.buildRoad(t);
+  let clamped = 0;
   for (let k = 0; k < t.n; k++) {
-    const inSpan = ((k * ds - t.pit.sIn) % L + L) % L <= t.pit.lenM;
     for (const v of [2, 11]) {
       const r = trkAt(road, k, v);
-      if (inSpan) {
-        inside++;
-        assert.ok(Math.abs(r.hw - t.hw[k]) < 1e-4, `node ${k} col ${v} in the lane keeps nominal width`);
-      } else {
-        outside++;
-        // edgeW is the (possibly clamped) shoulder offset itself: -offs[2] left, offs[11] right.
-        assert.ok(Math.abs(r.hw - Math.abs(r.x)) < 1e-4, `node ${k} col ${v} outside the lane gets edgeW`);
-        if (Math.abs(r.hw - t.hw[k]) > 1e-3) clamped++;
-      }
+      // edgeW is the (possibly clamped) shoulder offset itself: -offs[2] left, offs[11] right.
+      assert.ok(Math.abs(r.hw - Math.abs(r.x)) < 1e-4, `node ${k} col ${v} gets edgeW`);
+      if (Math.abs(r.hw - t.hw[k]) > 1e-3) clamped++;
     }
   }
-  assert.ok(inside > 0 && outside > 0, "both regions sampled");
-  assert.ok(clamped > 0, "a clamped shoulder outside the lane carries its clamped width");
+  assert.ok(clamped > 0, "a clamped shoulder carries its clamped width");
 });
 
 for (const id of ["brands_hatch", "mont_tremblant"]) {
