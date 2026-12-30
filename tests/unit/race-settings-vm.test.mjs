@@ -475,6 +475,21 @@ test("REMEMBER LAST RACE SETUP: GO on a count off the ladder keeps the stored ru
   assert.equal(RS.draftOf(5, 44, "dry", "day", false, { laps: "10" }).laps, "5", "a rung GO'd with replaces it");
 });
 
+for (const [variant, label] of [["weekly", "WEEKLY CUP"], ["evening", "EVENING RUN"]]) {
+  test(`#15662: ${label} names the setup, locked settings and start button`, () => {
+    const plan = { [variant]: true, class: "standard", weather: "dry", tod: "night", day: "2026-12-04" };
+    const h = sheet({ session: "tt", daily: { current: () => plan } });
+    h.at("spa");
+    const title = h.G.$("dlg-racesettings");
+    assert.equal(title.textContent, label);
+    assert.equal(h.G.$("rs-go").textContent, "START " + label);
+    assert.equal(title.dataset.eventName, label);
+    plan[variant] = false;
+    h.at("spa");
+    assert.equal(title.dataset.eventName, "");
+  });
+}
+
 test("REMEMBER LAST RACE SETUP: championship, time trial, the Daily and a VS FRIEND room neither save nor restore", () => {
   const stored = { laps: "10", weather: "rain", tod: "night", mixed: true };
   for (const [name, o] of [

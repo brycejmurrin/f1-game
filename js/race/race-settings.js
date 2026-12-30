@@ -280,7 +280,8 @@ const RaceSettings = (function () {
       wireRaceSettings();
       const tt = isTimeTrial();
       const daily = tt && G.daily ? G.daily.current() : null;
-      const dailyLabel = daily && (daily.class === "open" ? "DAILY OPEN" : "DAILY STANDARD");
+      const eventName = daily?.weekly ? "WEEKLY CUP" : daily?.evening ? "EVENING RUN" : "";
+      const dailyLabel = eventName || (daily && (daily.class === "open" ? "DAILY OPEN" : "DAILY STANDARD"));
       const trackIdx = G.trackIdx;
       let raceLaps = G.raceLaps;
       const full = (Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps) || 57;
@@ -359,6 +360,7 @@ const RaceSettings = (function () {
       // names the weekend (CTA already says START QUALIFYING above).
       const rsTitle = $("dlg-racesettings");
       if (rsTitle) {
+        rsTitle.dataset.eventName = eventName;
         rsTitle.textContent = dailyLabel || sheetTitle({
           netRoom, practice, timeTrial: tt, matched, qualifies,
         });
