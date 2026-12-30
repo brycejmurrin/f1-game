@@ -207,7 +207,7 @@ function editorFixture() {
   Object.defineProperty(spineRow, "nextSibling", { get: () => root.children[root.children.indexOf(spineRow) + 1] });
   const nameRow = dom.document.createElement("label"); root.appendChild(nameRow);
   ctx.LiveryTex = { lum: texLum(), tailStyleOf: (id) => (id === "mclaren" ? "chevron" : "diag") };
-  editor = E.attach(root, draft, { flush() {}, changed, preview(value) { previews.push(plain(value)); },
+  editor = E.attach(root, draft, { serialize: id => ({ id, name: draft.name }), flush() {}, changed, preview(value) { previews.push(plain(value)); },
     pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot });
   const click = (text) => { const b = root.querySelectorAll("button").find((b) => b.textContent === text); assert.ok(b, text); assert.ok(!b.disabled, text + " enabled"); b.onclick(); };
   return { root, draft, editor, previews, click, spineRow, nextRow, bodyRow, nameRow, D, scrollRoot, trap, ctx };
