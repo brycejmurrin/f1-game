@@ -269,7 +269,7 @@
       // Side +1 (the outside, opposite the infield pits), centred 20 m past
       // the line. Gap 36 (was 16): past the dual_lite S/F orbit eye
       // (~28 m lateral) so start cells see the Highveld pit straight, not the
-      // lean-to underside (#3316). Sponsor hoarding stays at 7 m.
+      // lean-to underside (#3316). Sponsor hoarding is at 10.1 m.
       {
         const side = 1, dist = 36, kGS = K(RACE(20));
         const a = anchor(kGS, side, dist);
