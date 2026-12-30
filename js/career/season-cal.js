@@ -481,7 +481,8 @@ function pointsTable() {
 
 // A SHORTENED RACE (FIA F1 SR 2024 Art. 6.5 / 6.6; the 2019–2024 point, 6.4).
 // `run` = RaceControl.shortRun: { laps the leader completed, of the scheduled
-// laps }, null for a race that saw the flag. The game ends a session when its
+// laps }, null for a race that saw the flag: that one pays full points by
+// design, even with under 2 green laps (Bryce, 2026-12-29, #15212). The game ends a session when its
 // only human retires, so without this a lap-1 snapshot paid a full Grand Prix.
 // Under 2 laps nothing, nor under 2 GREEN leader laps (`run.greenLaps`, FIA
 // 2026 A2.2.1: laps with no SC or VSC; absent on an unstamped field); a Grand Prix pays column 1/2/3 below 25/50/75 %, a

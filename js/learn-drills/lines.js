@@ -49,10 +49,12 @@ const LinesDrill = (function () {
     if (!VARIANTS.every(v => v.id in b)) return null;
     return VARIANTS.reduce((w, v) => (b[v.id] < b[w.id] ? v : w)).id;
   }
+  /** Pure: the book's right answer. The question is asked once, so a faster later run cannot change it (#15477). */
+  const answerWinner = bk => winner(bk.answer ? bk.runs.slice(0, bk.answer.after) : bk.runs);
   /** Pure: the medal stage of a book (0 none, 1 bronze, 2 silver, 3 gold). Gold is a run AFTER the answer, on the
    *  winning apex, within GOLD_M of its cone, faster than every earlier counted run there. */
   function stageOf(bk) {
-    const w = winner(bk.runs);
+    const w = answerWinner(bk);
     if (!w) return 0;
     if (!bk.answer || bk.answer.pick !== w) return 1;
     const gold = bk.runs.some((r, i) => i >= bk.answer.after && r.variant === w && r.counted && r.miss <= GOLD_M &&
@@ -83,7 +85,7 @@ const LinesDrill = (function () {
     r.value = stage;
     r.medal = DrillCard.medalOf(r, MEDALS);   // an uncounted last run still earns none itself (#11792)
     if (saved.row) { r.best = saved.row.best; r.improved = !!(r.improved || saved.improved); }
-    r.verdict = answerVerdict(stage, winner(book.runs));
+    r.verdict = answerVerdict(stage, answerWinner(book));
     DrillCard.refresh(r);
   }
 
@@ -129,7 +131,7 @@ const LinesDrill = (function () {
     const counted = !!last.clean && miss <= HIT_M && gateS != null;
     const run = { variant: v.id, miss, vMin: Number.isFinite(acc.vMin) ? acc.vMin : 0, vExit: acc.vExit || 0, gateS, counted, trace: acc.trace || [] };
     book.runs.push(run);
-    const stage = stageOf(book), b = bests(book.runs), kmh = kmhOf(G), w = winner(book.runs);
+    const stage = stageOf(book), b = bests(book.runs), kmh = kmhOf(G), w = answerWinner(book);
     // The next run aims at an apex not yet counted; with all three in, it stays on the one just driven.
     const todo = VARIANTS.find(o => !(o.id in b));
     if (todo) variant = todo.id;

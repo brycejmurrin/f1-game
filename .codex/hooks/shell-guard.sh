@@ -8,9 +8,24 @@ OUT=$(bash "$DIR/.cursor/hooks/shell-guard.sh"); RC=$?
 python3 -c '
 import json, sys
 raw = sys.argv[1].strip()
+rc = int(sys.argv[2])
+p, r = "deny", ""
 try:
-    if int(sys.argv[2]) != 0:
-        raise ValueError("shared shell guard refused or failed (exit " + sys.argv[2] + ")")
+    if raw and rc == 2:
+        data = json.loads(raw)
+        h = data.get("hookSpecificOutput")
+        if isinstance(h, dict) and h.get("permissionDecision") == "deny":
+            r = h.get("permissionDecisionReason") or ""
+            if isinstance(r, str) and r:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": r}}))
+                sys.exit(0)
+        if data.get("permission") == "deny":
+            r = data.get("agent_message") or data.get("user_message") or ""
+            if isinstance(r, str) and r:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": r}}))
+                sys.exit(0)
+    if rc != 0:
+        raise ValueError("shared shell guard refused or failed (exit " + str(rc) + ")")
     if not raw:
         sys.exit(0)
     data = json.loads(raw)
@@ -30,7 +45,7 @@ try:
         raise ValueError("invalid permission reason")
     if p == "ask":
         p, r = "deny", "Codex cannot ask, so this hook denies instead: " + r
-except (ValueError, TypeError, KeyError) as e:
+except (ValueError, TypeError, KeyError, json.JSONDecodeError) as e:
     p, r = "deny", "Codex shell guard did not complete: " + str(e)
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": p, "permissionDecisionReason": r}}))
 ' "$OUT" "$RC" || exit 2

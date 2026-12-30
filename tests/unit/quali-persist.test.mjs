@@ -1110,7 +1110,7 @@ test("carLap: a calendar circuit reads its own factor, an unmeasured one the cal
 // would be a setup exploit, in VS FRIEND too), and the AI rows must not move with the human's setup.
 test("carLap: an AI car reads its wing level, a human's car its seat's wing (neutral with no Parts)", () => {
   const { q, G, ctx } = loadQuali();
-  ctx.AiDrive = { aeroGrip: (load) => 1 + ((load != null ? load : 0.5) - 0.5) * 0.16 };
+  ctx.AiDrive = { aeroGrip: (load) => 1 + ((load != null ? load : 0.5) - 0.5) * 0.16, wingDrag: () => 1 };
   const me = G.cars[0], ai = G.cars[1];
   ctx.Tracks.curvature = () => 0.02;                     // tight enough that the corner cap, not vTop, sets the lap
   G.track = { n: 80, total: 4000, def: { id: "wing" } };
@@ -1123,6 +1123,18 @@ test("carLap: an AI car reads its wing level, a human's car its seat's wing (neu
   assert.equal(q.carLap(me, G.track, 1), neutral, "no wing level at all reads neutral");
   assert.ok(at(ai, 1) < at(ai, 0.5) && at(ai, 0.5) < at(ai, 0), "an AI car is quicker with more wing");
   assert.equal(at(ai, 0.5), neutral, "and at the neutral wing it is the same lap (same tier and skill here)");
+  // #15215: the same wing costs top speed. With no corner on the track, only that cost is left.
+  ctx.AiDrive.wingDrag = (load) => 1 - ((load != null ? load : 0.5) - 0.5) * 0.03;
+  ctx.Tracks.curvature = () => 0;
+  G.track = { n: 80, total: 4000, def: { id: "wing-flat" } };   // its own id: the model caches curvature per circuit
+  const skills = [me.skill, ai.skill];
+  me.skill = ai.skill = 0.9;                             // clear of BAND_CEIL, which still caps a low-drag car
+  const flat = at(me, 0.5);
+  assert.ok(at(ai, 1) > at(ai, 0.5) && at(ai, 0.5) > at(ai, 0), "flat out, an AI car is slower with more wing");
+  assert.deepEqual([at(me, 0), at(me, 1)], [flat, flat], "flat out, the human's own wing still does not move the lap");
+  [me.skill, ai.skill] = skills;
+  ctx.Tracks.curvature = () => 0.02;
+  G.track = { n: 80, total: 4000, def: { id: "wing" } };
   ai.aeroLoad = 0.8;
   const sheetAt = (load) => { me.aeroLoad = load; return q.preview(0).map((r) => r.t); };
   assert.deepEqual(sheetAt(0), sheetAt(1), "the whole sheet, AI rows included, is the same whatever the human's wing");
@@ -1221,4 +1233,50 @@ test("#10309 Q4: times equal at 3 dp order the same on every sheet, whatever the
                   order(rev(), 68.5001, 68.4999), order(rev(), 68.4999, 68.5001)];
   for (const s of sheets) assert.deepEqual(s, sheets[0], "one order on every sheet");
   assert.deepEqual(sheets[0], ["p2@68.5", "p1@68.5"], "car #1 heads the tie; the sheet shows the rounded times");
+});
+
+// #15210 (14936-G2): the per-round team form in a simulated lap.
+function formGrid(round, seed) {
+  const cars = ["rb", "me", "fe"].flatMap((team, i) => [0, 1].map((k) => car(`${team}${k}`, `${team}${k}`, team, team, !i && !k)));
+  const { q, ctx } = loadQuali({ cars, seed, hash: hash32() });
+  ctx.Teams.TIER_V = [1, 1];
+  ctx.SeasonCal = { drawRound: () => round };
+  // Full consistency: the execution spread is 0, so the only thing left between these equal cars is the form.
+  ctx.DriverRatings.get = () => ({ consistency: 100 });
+  const base = q.carLap(cars[0], { n: 80, total: 4000, def: { id: "monza" } }, 1);
+  return { base, rows: q.preview(), driven: q.simulate(70) };
+}
+function hash32() {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/hash32.js"), "utf8"), ctx, { filename: absSrc("js/core/hash32.js") });
+  return vm.runInContext("Hash32", ctx).unit;
+}
+
+test("team form: seeded per round, shared by both cars of a team, within 0.7 % of the lap", () => {
+  let lo = Infinity, hi = -Infinity;
+  const winners = new Set();
+  for (let round = 0; round < 60; round++) {
+    const { base, rows } = formGrid(round, 7);
+    const of = (id) => rows.find((r) => r.driverId === id).t;
+    for (const team of ["rb", "me", "fe"]) {
+      assert.equal(of(team + 0), of(team + 1), `round ${round}: both ${team} cars share the form`);
+      const f = of(team + 0) / base - 1;
+      assert.ok(Math.abs(f) <= 0.007 + 0.0005 / base, `round ${round} ${team}: ${f}`);
+      lo = Math.min(lo, f); hi = Math.max(hi, f);
+    }
+    winners.add(rows[0].team);
+  }
+  assert.ok(lo < -0.006 && hi > 0.006, `the draw uses the whole band: ${lo} to ${hi}`);
+  assert.equal(winners.size, 3, "equal teams each lead some rounds");
+});
+
+test("team form: the same seed and round give the same grid, another round or seed does not", () => {
+  const times = (round, seed) => formGrid(round, seed).rows.map((r) => [r.driverId, r.t]);
+  assert.deepEqual(times(3, 7), times(3, 7));
+  assert.notDeepEqual(times(3, 7), times(4, 7));
+  assert.notDeepEqual(times(3, 7), times(3, 8));
+});
+
+test("team form never touches a driven lap", () => {
+  for (let round = 0; round < 5; round++) assert.equal(formGrid(round, 7).driven.find((r) => r.isPlayer).t, 70);
 });

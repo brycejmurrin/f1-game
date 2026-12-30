@@ -1,0 +1,1 @@
+Fixed: Losing the controller you are driving with now pauses a solo race and shows the warning even when a second, idle controller is connected, and a phone HOLD BOOST tap no longer stays on when the button loses focus.

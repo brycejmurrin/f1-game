@@ -74,17 +74,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 1.0024, albert_park: 1.0021, anderstorp: 1.0204, bahrain: 1.0075, baku: 1.0165, brands_hatch: 1.0080,
-    buddh: 1.0277, buenos_aires: 1.0185, catalunya: 0.9868, cota: 1.0073, dijon: 1.0012, donington: 1.0130,
-    estoril: 1.0033, fuji: 1.0027, hockenheim: 1.0090, hungaroring: 0.9944, imola: 1.0347, indianapolis: 0.9971,
-    interlagos: 0.9945, istanbul: 0.9998, jacarepagua: 0.9984, jeddah: 1.0164, jerez: 1.0068, korea: 0.9924,
-    kyalami: 1.0007, madrid: 0.9970, magny_cours: 1.0147, mexico: 1.0107, miami: 0.9980, monaco: 1.0041,
-    mont_tremblant: 1.0187, montreal: 1.0234, monza: 1.0159, mosport: 1.0187, mugello: 1.0312, nurburgring: 0.9979,
-    okayama: 1.0185, paul_ricard: 0.9964, portimao: 1.0245, qatar: 1.0219, redbull: 1.0121, sepang: 1.0170,
-    shanghai: 1.0018, silverstone: 0.9983, singapore: 1.0123, sochi: 1.0090, spa: 1.0190, suzuka: 1.0148,
-    vegas: 1.0063, watkins_glen: 1.0248, zandvoort: 1.0132, zolder: 0.9990,
+    abudhabi: 1.0023, albert_park: 1.0017, anderstorp: 1.0201, bahrain: 1.0071, baku: 1.0164, brands_hatch: 1.0100,
+    buddh: 1.0280, buenos_aires: 1.0181, catalunya: 0.9873, cota: 1.0079, dijon: 1.0014, donington: 1.0130,
+    estoril: 1.0032, fuji: 1.0027, hockenheim: 1.0088, hungaroring: 0.9942, imola: 1.0345, indianapolis: 0.9973,
+    interlagos: 0.9949, istanbul: 1.0002, jacarepagua: 0.9990, jeddah: 1.0163, jerez: 1.0076, korea: 0.9923,
+    kyalami: 1.0005, madrid: 0.9973, magny_cours: 1.0147, mexico: 1.0116, miami: 0.9978, monaco: 1.0035,
+    mont_tremblant: 1.0190, montreal: 1.0238, monza: 1.0161, mosport: 1.0195, mugello: 1.0308, nurburgring: 0.9981,
+    okayama: 1.0188, paul_ricard: 0.9965, portimao: 1.0242, qatar: 1.0216, redbull: 1.0121, sepang: 1.0166,
+    shanghai: 1.0009, silverstone: 0.9981, singapore: 1.0130, sochi: 1.0093, spa: 1.0193, suzuka: 1.0148,
+    vegas: 1.0068, watkins_glen: 1.0245, zandvoort: 1.0132, zolder: 0.9983,
   };
-  const CALIB_DEFAULT = 1.0085;
+  const CALIB_DEFAULT = 1.0091;
   // @gen-quali-calib end
   const ERS_LOOK_M = 60;        // m ahead: where game.js samples the curvature AiDrive.wantBoost gates on
   const OVERSPEED = 14;         // m/s at PACE 1 past vmax: game.js accelCeil
@@ -95,6 +95,7 @@ const Quali = (function () {
   const OT_FIRE_V = 0.9;        // of vTop(): an AI qualifying lap fires its Overtake pot on the first pull below this (game.js fire branch)
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
+  const TEAM_FORM = 0.007;      // ± of the lap: how far a TEAM's car suits this weekend, one draw per round
 
   // Time-trial MEDALS as multiples of the medal pole (referencePole("medal") below):
   // platinum beats it by 1 % (#10582), gold beats it, silver is within 3 %, bronze within 7 %.
@@ -364,7 +365,12 @@ const Quali = (function () {
     // reads the SEAT's wing (the AI's there; a human pays for wing in top speed, #5791): no setup slider buys grid
     // places and the sheet ignores which seat is the player (career.spec); not the neutral wing (#5786).
     function seatWing(t) { const s = seatSetup(t); return s ? Parts.aeroLoad(s, t) : 0.5; }
-    function wingFor(c) { return typeof AiDrive !== "undefined" && AiDrive.aeroGrip ? Math.sqrt(AiDrive.aeroGrip(c.human ? seatWing(c.team) : c.aeroLoad)) : 1; }
+    // `drag`: that wing's cost in top speed instead (#15215).
+    function wingFor(c, drag) {
+      if (typeof AiDrive === "undefined" || !AiDrive.aeroGrip) return 1;
+      const load = c.human ? seatWing(c.team) : c.aeroLoad;
+      return drag ? AiDrive.wingDrag(load) : Math.sqrt(AiDrive.aeroGrip(load));
+    }
     function calibFor(track) {
       const id = track && track.def && track.def.id;
       return id != null && Object.prototype.hasOwnProperty.call(CALIB, id) ? CALIB[id] : CALIB_DEFAULT;
@@ -397,7 +403,8 @@ const Quali = (function () {
       // the career on the device): the sheet is the same whichever seat is human (#5786), as wingFor() does for the grip.
       const wing = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
       const corner = PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c);
-      const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
+      const ceil = PhysicsConsts.BAND_CEIL || 1, top = G.vTop() * (drive?.speed ?? 1);
+      const free = Math.min(top * ceil, top * Math.min(ceil, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k) * wingFor(c, true));
       const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers: raw && c.tier == null ? null : ersFor(c, drive, pot), corner });
       return raw ? t : calibFor(track) * t;
     }
@@ -429,12 +436,14 @@ const Quali = (function () {
     function simLap(c, track, grip, round, seed) {
       // A FLYING lap, like the player's (js/race/flying-start.js): no standing start to charge.
       const base = carLap(c, track, grip);
-      const r = (c.team && c.team.legends && Legends.ratings(c.code)) || DriverRatings.get(c.code, c.tier, Career.devFor(c.team && c.team.id, c.seat));
+      const r = (c.team?.legends && Legends.ratings(c.code)) || DriverRatings.get(c.code, c.tier, Career.devFor(c.team?.id, c.seat));
       const spread = EXEC_SPREAD * (1 - r.consistency / 100);
       const draw = Career.hash(seed, round, "quali", c.driverId || c.code) - 0.5;
+      // Team form: keyed by team, not driver, so both cars of a team share it (decision 15210-form B).
+      const form = (Career.hash(seed, round, "quali-form", c.team?.id) - 0.5) * 2 * TEAM_FORM;
       // Quali bias (#1566, style axis): ±QUALI_BIAS of a SIMULATED lap, keyed by driver code like the
       // spread above (not by which car is the player, or the grid would depend on the seat); a driven lap never gets here.
-      return base * (1 + draw * 2 * spread) * (r.qualiBias ? 1 - QUALI_BIAS * DriverRatings.style01(r.qualiBias) : 1);
+      return base * (1 + draw * 2 * spread) * (1 + form) * (r.qualiBias ? 1 - QUALI_BIAS * DriverRatings.style01(r.qualiBias) : 1);
     }
 
     function drivenMap(driven) {

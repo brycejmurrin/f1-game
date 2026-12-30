@@ -231,9 +231,12 @@ test("DRIVER career: the salary and points bonus still pay, and there is no team
   const player = mk("haas");
   const order = [mk("custom"), player, mk("haas")];
   for (let i = 0; i < 17; i++) order.push(mk("custom"));
+  const { salary, bonusPt } = career.deal;
+  assert.ok(salary > 1 && bonusPt > 0, "the contract pays both");
   const res = Career.settleRound(order, player);
-  assert.ok(res.salary > 0, "a driver is paid a salary");
-  assert.ok(res.bonus > 0, "and a bonus for P2's points");
+  assert.ok(res.pts > 1, "P2 scores more than one point");
+  assert.equal(res.salary, salary, "a driver is paid the contract salary");
+  assert.equal(res.bonus, bonusPt * res.pts, "and the bonus for every one of P2's points");
   assert.equal(res.matePrize, 0, "a driver is not paid for the team-mate's car");
 });
 
@@ -248,10 +251,12 @@ test("a DNF earns no position prize, but a DRIVER's salary still pays (#4576)", 
   const order = [];
   for (let i = 0; i < 19; i++) order.push(mk("custom", false));
   order.push(player);                            // a retirement sits at the foot of the order
+  const { salary } = career.deal;
+  assert.ok(salary > 1, "the contract pays a salary");
   const res = Career.settleRound(order, player);
   assert.equal(res.pts, 0, "a retirement scores nothing");
   assert.equal(res.prize, 0, "and earns no position prize either");
-  assert.ok(res.salary > 0, "the contract salary is still paid");
+  assert.equal(res.salary, salary, "the contract salary is still paid");
   assert.equal(res.bonus, 0, "no points, no points bonus");
 });
 
@@ -844,18 +849,20 @@ test("objective is null and trackIndex clamps once the season is done", () => {
 // and swaps the out-rating midfielder into the top team's weaker seat. If the
 // weighting (or this wiring) changes, a saved career's silly season changes.
 test("silly season moves the driver overall() rates highest, not a coin flip", () => {
-  // Vega's VG1 out-rates both Apex seats; everyone else is mid. The market
-  // must record VG1 moving vega -> apex. Flat-80 loaders park this by design.
-  const Career = loadDriver({ VG1: 95, AP1: 60, AP2: 62 });
+  // Vega's VG1 out-rates both Apex seats and is not Vega's best driver (VG2 is,
+  // so VG2 stays). The market must record VG1 moving vega -> apex. Flat-80
+  // loaders park this by design.
+  const Career = loadDriver({ VG2: 95, VG1: 90, AP1: 60, AP2: 62 });
   Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
   Career.engage(true);
   const career = Career.data();
   career.rep = 50;
   Career.rollover();
   const move = (career.moves || []).find((m) => m.code === "VG1");
-  assert.ok(move, "the top-rated midfielder must be the one who moves");
+  assert.ok(move, "the best available midfielder must be the one who moves");
   assert.equal(move.from, "vega");
   assert.equal(move.to, "apex");
+  assert.equal(move.out, "AP1", "the weaker Apex seat is the one given up");
 });
 
 // ── RACE CRAFT pays reputation and NEVER money ───────────────────────────────

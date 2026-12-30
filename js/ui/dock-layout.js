@@ -745,10 +745,13 @@ const DockLayout = (function () {
     /* #11305 H5: six viewport events can land in one frame (a rotation fires
        resize, orientationchange, screen.orientation and visualViewport), and
        each paint measures the pad, writes and refits the HUD: fold them into one
-       frame like scale.js layoutRaf. A live drag still cancels at once. */
-    let viewportRaf = 0;
+       frame like scale.js layoutRaf. A live drag still cancels at once.
+       iOS can fire them all with the old sizes and nothing once the new ones land
+       (sheet-shape.js SETTLE_MS): one timer paints once more, restarted per event. */
+    let viewportRaf = 0, viewportTimer = 0;
     function viewportPaint() { viewportRaf = 0; syncGuide(); if (!toolbar?.dragging()) paint(); }
     function viewportChanged() {
+      clearTimeout(viewportTimer); viewportTimer = setTimeout(viewportPaint, 1500);
       if (toolbar?.dragging()) { toolbar.cancelDrag(); syncGuide(); return; }
       if (typeof requestAnimationFrame !== "function") { viewportPaint(); return; }
       if (!viewportRaf) viewportRaf = requestAnimationFrame(viewportPaint);

@@ -247,7 +247,7 @@ test("R4: the lit program built with envCube null declares no cube sampler and t
 });
 
 test("R4: tlx.js reads the env opt-out before allocating, and allocates no cube target when opted out", () => {
-  const optAt = TLX.indexOf('const ep = GameStore.store.raw("apex26.tlxEnvProbe"); _envOptOut = ');
+  const optAt = TLX.indexOf("_envOptOut = !RendererPicker.envProbeOn(softwareGL);");
   const allocAt = TLX.indexOf("envRT = new THREE.CubeRenderTarget(ENV_SIZE");
   const litAt = TLX.indexOf("const litCtx = {");   // the context every TLXShaders.lit(...) call is built from
   assert.ok(optAt > 0 && allocAt > 0 && litAt > 0, "needles moved — check this test, not the code");
@@ -260,8 +260,7 @@ test("R4: tlx.js reads the env opt-out before allocating, and allocates no cube 
   const declaration = TLX.indexOf("let _envOptOut = true;");
   const gate = TLX.indexOf("if (!_envOptOut) try {", optAt);
   const decide = new Function("race", "garage", "isMobile", "webgpu", "softwareGL", `
-    const _ultra = false, GameStore = { store: { raw: () => null } };
-    const _detailOpt = () => race, _gfxx = () => garage, isWebGPU = () => webgpu, softContent = () => softwareGL;
+    const RendererPicker = { envProbeOn: () => race }, _gfxx = () => garage, isWebGPU = () => webgpu, softContent = () => softwareGL;
     ${TLX.slice(declaration, gate)}
     return [!_envOptOut, raceProbeOff, garageProbeRequested];
   `);
@@ -1698,11 +1697,14 @@ test("#7438 row 6: freeing a caster deletes only its own instance attributes, ne
 // ── #10214 TLX env probe and LDR readback (appended here so the suite stays registered; bodies run the REAL
 // functions read out of tlx.js with fnSource against stub closure state) ──
 function unstrideHarness() {
-  const src = fnSource(TLX, "function _ensureUnstridePool(need) {") + "\n" + fnSource(TLX, "function _unstrideRgba(src, w, h) {");
-  return new Function(`let _unstridePool = null;\n${src}\nreturn _unstrideRgba;`)();
+  // sizes: the length of every pixel array the function allocates.
+  const sizes = [];
+  class Counted extends Uint8ClampedArray { constructor(n) { super(n); sizes.push(n); } }
+  const unstride = new Function("Uint8ClampedArray", `${fnSource(TLX, "function _unstrideRgba(src, w, h) {")}\nreturn _unstrideRgba;`)(Counted);
+  return Object.assign(unstride, { sizes });
 }
 
-test("1: a short readback zero-fills instead of returning the pooled previous frame", () => {
+test("1: a short readback zero-fills, and each read returns its own buffer (#15222)", () => {
   const unstride = unstrideHarness();
   const w = 3, h = 2, need = w * h * 4;
   const full = new Uint8Array(256 * 2).fill(200);
@@ -1710,6 +1712,9 @@ test("1: a short readback zero-fills instead of returning the pooled previous fr
   assert.equal(first[0], 200, "a full strided source is copied");
   const second = unstride(new Uint8Array(5).fill(7), w, h);   // shorter than even a tight pack
   for (let i = 0; i < need; i++) assert.equal(second[i], i % 4 === 3 ? 255 : 0, `byte ${i} is not stale`);
+  assert.notEqual(first.buffer, second.buffer, "two reads, two buffers");
+  assert.equal(first[0], 200, "the first read keeps its pixels");
+  assert.deepEqual(unstride.sizes, [need, need], "one full-size buffer a read");
 });
 
 test("1: a tight-packed source and an unpadded (bpr === row) source both copy every pixel", () => {

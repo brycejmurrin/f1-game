@@ -271,7 +271,7 @@ const DrivingCoachBody = (function () {
       if (warnSeen == null || warn < warnSeen) warnSeen = warn;
       // 4 and up are +5 s penalties (FIA 2026: the 4th and each additional
       // strike): announced by the game already, not a new warning.
-      else if (warn > warnSeen) { warnSeen = warn; if (warn <= 3) edge = { id: "limits", t: 3, life: 12 }; }
+      else if (warn > warnSeen) { warnSeen = warn; if (warn <= 3) edge = { id: "limits", t: 3, life: 12, turn: turnAt(), lap: G.player.lap }; }
       // The game's own TRACK LIMITS card holds the channel for ANN_MIN_S (3 s)
       // from the same step, so the window only runs while the coach could
       // speak; `life` still retires a warning a long caution or pit swallowed.
@@ -292,7 +292,7 @@ const DrivingCoachBody = (function () {
       if (candidate !== id) { candidate = id; held = 0; }
       held += step;
       if (held + 1e-9 < TIPS[id].dwell) return;
-      const tip = TIPS[id], turn = turnAt();
+      const tip = TIPS[id], turn = edge ? edge.turn : turnAt();
       // Only a line that will be HEARD counts as advice given. The 30 s repeat
       // block, the tip counts and the post-session feedback all claim to
       // describe what the player was told, so none of them may record a tip a
@@ -303,7 +303,7 @@ const DrivingCoachBody = (function () {
       if (!G.announce(tip.text, Math.max(2.5, tip.text.split(/\s+/).length * 0.38), "coach")) return;
       latest = { id, text: tip.text, detail: tip.detail, time: G.raceT, turn };
       tipCounts.set(id, (tipCounts.get(id) || 0) + 1); lastTip.set(id, clock);
-      log.push({ id, turn, time: G.raceT, lap: G.player.lap }); if (log.length > 200) log.shift();
+      log.push({ id, turn, time: G.raceT, lap: edge ? edge.lap : G.player.lap }); if (log.length > 200) log.shift();
       quiet = 8; clearCandidate(); edge = null;
     }
     const goal = () => MasteryStore.DRILLS[drillMode].toUpperCase();

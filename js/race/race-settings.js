@@ -791,6 +791,8 @@ const RaceSettings = (function () {
       if (G.soundOn) GameAudio.uiSelect();
     }
 
+    // The one per-round reset: opening this sheet, and results -> NEXT ROUND (js/game.js resultsNav.season), which
+    // skips the sheet. Same round = same key = the picks stay, so a sprint weekend's Grand Prix keeps the sprint's.
     function stageDraft() {
       if (netRoom) return;
       const tt = isTimeTrial(), daily = tt && G.daily ? G.daily.current() : null;
@@ -908,6 +910,7 @@ const RaceSettings = (function () {
       openRaceSetup,
       setNetRoom,
       resetDraft,
+      stageDraft,
       wireButtons,
       applyPreset,
       togglePocket,

@@ -48,12 +48,14 @@ export function aggregate(runs) {
 export const MIN_REPEATS = 3;   // two samples give a spread of one difference: not a noise floor
 /** The rule: a delta no larger than the larger of the two spreads is NOISE, never a win or a regression.
  *  Fewer than MIN_REPEATS repeats on either side leaves no trustworthy spread, so the verdict is "unproven".
+ *  So does a sample count `n` that is not a whole number of at least one per repeat (absent, 0, fractional).
  *  The "raf" row is the compositor cadence (SwiftShader, not the code under test): shown, never judged. */
 export function verdict(base, head, key = "p50", name = "") {
   const sk = key === "p95" ? "spread95" : "spread50";
   if (!base || !head) return "n/a";
   if (name === "raf") return "info";
   if ([base, head].some(row => !Number.isInteger(row.runs) || row.runs < MIN_REPEATS
+    || !Number.isInteger(row.n) || row.n < row.runs
     || !Number.isFinite(row[key]) || !Number.isFinite(row[sk]))) return "unproven";
   const d = head[key] - base[key], floor = Math.max(base[sk], head[sk]);
   // Compare hundredth-ms aggregates at their recorded precision: 1.1 - 1 exceeds 0.1 in binary.

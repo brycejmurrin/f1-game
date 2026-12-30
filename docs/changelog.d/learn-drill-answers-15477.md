@@ -1,0 +1,1 @@
+Fixed: In the Racing Lines drill, a faster later run no longer changes the right answer to "which apex won to the gate?". In F2, F3 and GT cars, the Charge-Sustaining Lap no longer asks for energy deployment those cars do not have: it sets a fast, clean lap and shows your mean speed against gold (#15477).

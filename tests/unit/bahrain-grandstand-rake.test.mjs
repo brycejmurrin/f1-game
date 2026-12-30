@@ -156,3 +156,38 @@ test("crowd-bank riser reject test runs once per row (#11579 m1)", () => {
   assert.deepEqual(twice.slice(0, 5), [],
     `${twice.length}/${seen.size} riser rows ran their reject test more than once`);
 });
+
+test("both main tribunas show their seat rake to the track (#15311)", () => {
+  // One full-height cream box used to enclose all three seat banks. Spy on addBox and
+  // ask that the track-side top edge of every bank lies inside no other box of its stand.
+  const env = buildContext();
+  const def = env.Tracks.LIST.find((d) => d.id === "bahrain");
+  const orig = env.sandbox.TrackScenery.bahrain;
+  const boxes = [];
+  env.sandbox.TrackScenery.bahrain = function (api) {
+    const real = api.addBox;
+    api.addBox = function (out, c, size, col, b) {
+      boxes.push({ c, size, b, col });
+      return real.apply(this, arguments);
+    };
+    return orig(api);
+  };
+  env.release(env.Tracks.build(def, {}));
+
+  // The rakes are the only boxes over 2 x 2 x 45 m in the two seat colours; the buried ones matched too.
+  const SEATS = ["0.18,0.18,0.21", "0.14,0.22,0.42"];
+  const seats = boxes.filter((x) => x.size[0] >= 2 && x.size[1] >= 2 && x.size[2] > 45 && SEATS.includes(String(x.col)));
+  assert.equal(seats.length, 6, "three seat banks on each of the two main tribunas");
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const hidden = [];
+  for (const s of seats) {
+    const [r, u] = s.b;   // both stands sit on side -1: the road is along +r
+    const p = s.c.map((v, i) => v + r[i] * (s.size[0] / 2 - 0.1) + u[i] * (s.size[1] / 2 - 0.15));
+    for (const o of boxes) {
+      if (o === s || !o.b) continue;
+      const d = p.map((v, i) => v - o.c[i]);
+      if ([0, 1, 2].every((i) => Math.abs(dot(d, o.b[i])) < o.size[i] / 2)) hidden.push(o.size.map((v) => +v.toFixed(1)).join("x"));
+    }
+  }
+  assert.deepEqual(hidden, [], "seat banks buried inside another box");
+});

@@ -121,6 +121,26 @@ test("--review refuses a malformed spec, a non-owner, and --apply without --hand
   assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=0 agents=1", "--apply", "--unsubscribed"], mixed.deps), 1);
 });
 
+test("#15417: --review on Codex: the thread on the owner: line writes it; another, malformed or empty id is refused; --apply stays Claude-only", () => {
+  const thread = "6b277325-7010-83e8-a18c-bfc9e4f7f0f0", body = BODY.replace("cloud:session_01ME", `codex:${thread}`);
+  const at = (CODEX_THREAD_ID) => { const f = fixture(body); f.deps.env = { CODEX_THREAD_ID }; return f; };
+  const argv = ["--pr", "7", "--review", "blockers=0 nits=1 agents=1"];
+  const own = at(thread);
+  assert.equal(ship(argv, own.deps), 0, own.out.join("\n"));
+  assert.ok(reviewCovers(own.deps.getPr().json.body, HEAD));
+  for (const [id, why] of [["ffffffff-6c1d-4f7a-9e55-0123456789ab", /the Hand-off owner is codex:6b277325/], [thread.slice(0, 8), /not a cloud session/], ["", /not a cloud session/]]) {
+    const f = at(id);
+    assert.equal(ship(argv, f.deps), 1, id);
+    assert.match(f.out.join("\n"), why);
+    assert.equal(f.deps.getPr().json.body, body, `${id}: nothing written`);
+  }
+  const apply = at(thread);
+  assert.equal(ship([...argv, "--apply", "--unsubscribed", "--handoff"], apply.deps), 1);
+  assert.match(apply.out.join("\n"), /--apply runs on Claude Code cloud only/);
+  assert.equal(apply.deps.getPr().json.body, body);
+  assert.equal(apply.deps.getPr().json.draft, true, "no flip");
+});
+
 test("--review with --apply --handoff joins the one hand-off PATCH", () => {
   const f = fixture();
   let patches = 0;

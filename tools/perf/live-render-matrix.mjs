@@ -9,7 +9,7 @@
 // Rows (issue #2572 "Done when"):
 //   1 rebuild   race(a), race(b) x cycles: GL create-delete live count per visit; the SAME circuit must
 //               return to the same live count on visits 2..N (visit 1 pays one-time caches). TLX adds
-//               renderer.info.memory geometries/textures.
+//               renderer.info.memory geometries/textures, the only figures on WebGPU; without them: skip.
 //   2 ctxloss   WEBGL_lose_context.loseContext() 400 ms after a race() call (inside the track build) and
 //               again on a settled race; verdict = frames advance again and the canvas is not stuck black
 //               within the deadline (a reload is accepted: the probe re-boots and checks the same).
@@ -26,6 +26,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, sleep } from "../lib/harness.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const KINDS = ["VertexArray", "Program", "Shader", "Buffer", "Texture", "Framebuffer", "Renderbuffer"];
@@ -92,17 +93,48 @@ function initScript([kinds]) {
 }
 
 const none = (n) => !(n > 0);   // absent or zero count: no coerced compare to 0
-const readState = () => {
+export const readState = () => {
   const L = window.__lrm, out = { gl: {}, frames: L.frames, nan: L.nan.count, uploads: L.uploads, lost: L.ctxs.map((c) => c.isContextLost()) };
   for (const k in L.gl) out.gl[k] = L.gl[k].c - L.gl[k].d;
   try {
-    const r = window.renderer;
-    if (r && r.info && r.info.memory) out.tlxMem = { geometries: r.info.memory.geometries, textures: r.info.memory.textures };
-    out.threeWebGL2 = !!(r && r.backend && r.backend.isWebGLBackend === true);
-  } catch (_) { /* GLX has no renderer */ }
+    // window.renderer exists only under ?three-devtools=1; __tlx.memState() reads the same info.memory without it.
+    const st = GLX.backendState ? GLX.backendState() : null, m = GLX.__tlx ? GLX.__tlx.memState() : null;
+    out.api = st ? st.api : null;
+    if (m && Number.isFinite(m.rGeo) && Number.isFinite(m.rTex)) out.tlxMem = { geometries: m.rGeo, textures: m.rTex };
+    if (m && Number.isFinite(m.presents)) out.presents = m.presents;
+  } catch (_) { /* no renderer yet: the fields stay absent, and rebuildVerdict skips on that */ }
   try { out.gpuErrors = window.GLX && GLX.gpuErrors ? GLX.gpuErrors() : undefined; } catch (_) { /* no GLX */ }
   return out;
 };
+
+// Row 1's verdict. Visit 1 pays one-time caches, so visits 2..N are compared with visit 2. "Nothing changed" is a pass
+// only when something that can leak was read (#15401): the GL counters see nothing on WebGPU, so there it takes tlxMem.
+export function rebuildVerdict(visits, tracks, wantApi = null) {
+  const skip = (skipWhy) => ({ verdict: "skip", skipWhy });
+  const flat = {}, basis = new Set();
+  for (const id of tracks) {
+    const vs = visits.filter((v) => v.track === id).slice(1);
+    if (vs.length < 2) return skip(id + ": needs 3 visits, visit 1 is not compared");
+    const other = wantApi && vs.find((v) => v.api !== wantApi);
+    if (other) return skip(`${id}: this leg measures ${wantApi}, the renderer ran on ${other.api || "unknown"}`);
+    const mem = vs.every((v) => v.tlxMem), gl = vs.every((v) => v.api !== "webgpu" && KINDS.some((k) => v.gl[k] > 0));
+    if (!mem && !gl) return skip(id + ": no renderer memory figures and no live GL objects to compare");
+    if (gl) basis.add("gl-live-objects");
+    if (mem) basis.add("renderer.info.memory");
+    flat[id] = vs.every((v) => (!gl || KINDS.every((k) => v.gl[k] === vs[0].gl[k]))
+      && (!mem || (v.tlxMem.geometries === vs[0].tlxMem.geometries && v.tlxMem.textures === vs[0].tlxMem.textures)));
+  }
+  return { verdict: Object.values(flat).every(Boolean) ? "pass" : "fail", basis: [...basis], sameLiveCountAfterFirstVisit: flat };
+}
+
+// Did the renderer draw between two readState() samples, and what says so: TLX's own present counter on WebGPU, GL
+// uniform uploads with a live context otherwise, and rAF frames (which prove no drawing) only when neither exists.
+export function drawingEvidence(before, after) {
+  const presents = Number.isFinite(before.presents) && Number.isFinite(after.presents);
+  if (presents && (after.api === "webgpu" || !after.lost.length)) return { drawing: after.presents > before.presents, drawingBasis: "tlx-presents" };
+  if (after.lost.length) return { drawing: after.uploads > before.uploads && !after.lost.every(Boolean), drawingBasis: "gl-uniform-uploads" };
+  return { drawing: after.frames > before.frames, drawingBasis: "raf-frames-only" };
+}
 
 async function main() {
   const o = parseArgs(process.argv.slice(2));
@@ -118,13 +150,12 @@ async function main() {
     const f0 = await frames(page);
     try { await page.waitForFunction(([f, k]) => window.__lrm.frames >= f + k, [f0, n], { polling: 100, timeout: ms }); return true; } catch (_) { return false; }
   };
-  // "Drawing": the GL uniform-upload counter advances over a few frames and no context is lost. A WebGPU-only
-  // page has no GL context to count, so it falls back to frames alone (the row says so via drawingBasis).
-  const notBlack = async (page) => {
-    const r0 = await page.evaluate(() => ({ u: window.__lrm.uploads, n: window.__lrm.ctxs.length }));
-    if (!r0.n) return true;
-    await framesAdvance(page, 3, 30000);
-    return page.evaluate((u0) => window.__lrm.uploads > u0 && !window.__lrm.ctxs.every((c) => c.isContextLost()), r0.u);
+  const drawing = async (page) => {
+    try {
+      const before = await page.evaluate(readState);
+      await framesAdvance(page, 3, 30000);
+      return drawingEvidence(before, await page.evaluate(readState));
+    } catch (e) { return { drawing: false, drawingBasis: "unreadable: " + String(e && e.message || e).slice(0, 120) }; }
   };
   const mkPage = async () => {
     const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
@@ -203,14 +234,8 @@ async function main() {
         await sleep(2000);
         visits.push({ cycle: c, track: id, ...(await page.evaluate(readState)) });
       }
-      const flat = {};
-      let ok = true;
-      for (const id of [A, B]) {
-        const vs = visits.filter((v) => v.track === id).slice(1);
-        const same = vs.every((v) => KINDS.every((k) => v.gl[k] === vs[0].gl[k]) && (!v.tlxMem || (v.tlxMem.geometries === vs[0].tlxMem.geometries && v.tlxMem.textures === vs[0].tlxMem.textures)));
-        flat[id] = same; ok = ok && same;
-      }
-      return { verdict: ok ? "pass" : "fail", visits, sameLiveCountAfterFirstVisit: flat };
+      const wantApi = o.backend === "three" && !o.glFallback ? "webgpu" : null;
+      return { ...rebuildVerdict(visits, [A, B], wantApi), visits };
     });
 
     await row(2, "ctxloss", async () => {
@@ -242,7 +267,8 @@ async function main() {
       out.phases.settled.lose = await lose(page);
       await afterLoss(page, "settled");
       await raceTo(page, A);
-      out.endsDrawing = await framesAdvance(page, 4, 60000) && await notBlack(page).catch(() => false);
+      const advanced = await framesAdvance(page, 4, 60000), drew = await drawing(page);
+      out.endsDrawing = advanced && drew.drawing; out.drawingBasis = drew.drawingBasis;
       const noExt = out.phases.duringBuild.lose === "no-ext" || out.phases.settled.lose === "no-ext";
       const stuck = out.phases.duringBuild.stuck || out.phases.settled.stuck;
       return { ...out, verdict: noExt ? "skip" : (out.endsDrawing && !stuck) ? "pass" : "fail", ...(noExt ? { skipWhy: "WEBGL_lose_context unavailable on this context (WebGPU-backed or blocked)" } : {}) };
@@ -303,7 +329,8 @@ async function main() {
         const pausedAfterShow = await paused();
         await resume();
         const adv = await framesAdvance(page, 4, 90000);
-        out.cycles.push({ i, pausedAfterShow, framesAdvance: adv, drawingAfterResume: await notBlack(page).catch(() => false), ...(await page.evaluate(readState)) });
+        const drew = await drawing(page);
+        out.cycles.push({ i, pausedAfterShow, framesAdvance: adv, drawingAfterResume: drew.drawing, drawingBasis: drew.drawingBasis, ...(await page.evaluate(readState)) });
       }
       tr("visibility: rotate while paused");
       await hide(); await sleep(1000); await show();
@@ -320,7 +347,7 @@ async function main() {
       for (const [w, h] of [[844, 390], [390, 844], [844, 390]]) {
         await page.setViewportSize({ width: w, height: h });
         const adv = await framesAdvance(page, 4, 90000);
-        out.resizeResume.push({ w, h, framesAdvance: adv, drawing: await notBlack(page).catch(() => false), ...(await page.evaluate(readState)) });
+        out.resizeResume.push({ w, h, framesAdvance: adv, ...(await drawing(page)), ...(await page.evaluate(readState)) });
       }
       out.canvasLumaAfterResume = await luma();
       const ok = out.cycles.every((c) => c.pausedAfterShow && c.framesAdvance && c.drawingAfterResume && !c.lost.some(Boolean) && none(c.gpuErrors))
@@ -336,7 +363,7 @@ async function main() {
         tr("night: " + label);
         if (fn) await page.evaluate(fn);
         const adv = await framesAdvance(page, 20, 90000);
-        out.toggles.push({ label, framesAdvance: adv, drawing: await notBlack(page).catch(() => false), lights: await page.evaluate(() => { try { return window.__apex.lightState(); } catch (_) { return null; } }), ...(await page.evaluate(readState)) });
+        out.toggles.push({ label, framesAdvance: adv, ...(await drawing(page)), lights: await page.evaluate(() => { try { return window.__apex.lightState(); } catch (_) { return null; } }), ...(await page.evaluate(readState)) });
       };
       await snap("night baseline");
       await snap("mirror off", () => window.__apex.mirror("off"));
@@ -361,4 +388,4 @@ async function main() {
   process.exit(report.fatal ? 2 : 0);
 }
 
-main().catch((e) => { console.error(e && e.stack || e); shutdown(); process.exit(2); });
+if (isMain(import.meta.url)) main().catch((e) => { console.error(e && e.stack || e); shutdown(); process.exit(2); });

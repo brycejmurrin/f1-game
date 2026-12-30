@@ -1,7 +1,7 @@
 /* Apex 26 — WET WEATHER LINES: find the groove (#6559 step 15, #6551 §5 variant A). Monza sector 3 (Ascari, Parabolica) on slicks over
    a road held at 0.18 wetness, a drying track just below the slick→inter crossover. The racing groove dries first
    (WeatherArc's drying line: up to DRYLINE_K of the water gone within ~2 m of a hashed wander), so the slick grips
-   best there. The card scores the share of the sector driven on it.
+   best there. The card scores the share of the sector's metres driven on it.
    THE HOLD is the existing G.weatherArc setter, armed in begin(): a lap-wide arc from w0 = HOLD with a 1e9 s ramp,
    so the lag moves the road by ~1e-8 a minute (tests/unit/drill-rain-vm.test.mjs pins the hook). It is an ordinary
    live arc, the same water for every car; quitToMenu's endSession() clears it, the registry restores the weather.
@@ -52,16 +52,18 @@ const RainDrill = (function () {
     const p = G.player;
     if (!p || !G.track || !(G.track.total > 0)) return;
     const g = grooveFrom(G, p), grip = G.gripMult(p);
-    if (acc.n == null) { acc.n = 0; acc.inG = 0; acc.grip = 0; acc.gripIn = 0; acc.gripOut = 0; acc.nOut = 0; }
-    acc.n++;
-    acc.grip += grip;
-    if (g.under >= IN_GROOVE) { acc.inG++; acc.gripIn += grip; } else { acc.nOut++; acc.gripOut += grip; }
+    // Weighted by new metres (acc.top: the furthest arc reached), never by time: parking or shuttling in the groove adds nothing (#15388).
+    const m = acc.top == null ? 0 : Math.max(0, p.prog - acc.top);
+    acc.top = acc.top == null ? p.prog : Math.max(acc.top, p.prog);
+    if (acc.n == null) { acc.n = 0; acc.inG = 0; acc.gripIn = 0; acc.gripOut = 0; acc.nOut = 0; }
+    acc.n += m;
+    if (g.under >= IN_GROOVE) { acc.inG += m; acc.gripIn += grip * m; } else { acc.nOut += m; acc.gripOut += grip * m; }
     acc.off = g.off;
     acc.under = g.under;
     acc.gripNow = grip;
   }
 
-  /** Higher is better: % of the sector's frames in the groove. last is RaceInsights' lastDrill. */
+  /** Higher is better: % of the sector's metres in the groove (acc.n, inG and nOut are metres). last is RaceInsights' lastDrill. */
   function score(G, last, acc) {
     const n = acc.n || 0, share = n && last.clean ? (100 * acc.inG) / n : 0;   // a run that fails earns no medal and saves no best
     const gIn = acc.inG ? acc.gripIn / acc.inG : null, gOut = acc.nOut ? acc.gripOut / acc.nOut : null;

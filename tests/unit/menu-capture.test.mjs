@@ -19,6 +19,7 @@ const {
   closeRaceLayers,
   parseMenuGalleryArgv,
   runMenuGallery,
+  runMenuShot,
   pickScreens,
   SCREENS,
   urlWithLang,
@@ -93,6 +94,33 @@ test("a gallery whose Chromium launch throws still closes the server (#11493 m2)
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(closed, 1, "srv.close() ran");
   assert.equal(shut, 1, "shutdown() ran");
+});
+
+test("a single-screen capture always shoots: a recorded picture is never returned (#15399)", async (t) => {
+  const dir = mkTmpDir("menu-capture-single-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const vp = "ios-iphone-landscape";
+  const { viewports: [[, options]] } = parseMenuGalleryArgv([`--viewports=${vp}`]);
+  const paths = cellPaths(dir, "settings", vp);
+  fs.mkdirSync(path.dirname(paths.png));
+  fs.mkdirSync(path.dirname(paths.dom));
+  const header = Buffer.alloc(24);
+  header.writeUInt32BE(0x89504e47);
+  header.writeUInt32BE(options.viewport.width * (options.deviceScaleFactor || 1), 16);
+  header.writeUInt32BE(options.viewport.height * (options.deviceScaleFactor || 1), 20);
+  fs.writeFileSync(paths.png, header);
+  fs.writeFileSync(paths.dom, "{}");
+  assert.equal(cellRecorded(dir, "settings", vp, options), true, "the planted cell is one the gallery would resume");
+  let closed = 0;
+  await assert.rejects(runMenuShot({
+    screen: "settings", viewport: vp, outDir: dir,
+    deps: {
+      startStaticServer: async () => ({ url: "http://127.0.0.1:1/", close: async () => { closed++; } }),
+      launchChromium: async () => { throw new Error("went to shoot"); },
+      shutdown: async () => {},
+    },
+  }), /went to shoot/);
+  assert.equal(closed, 1, "a failed launch still closes the server");
 });
 
 const RACE_HUD_IDS = ["racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",

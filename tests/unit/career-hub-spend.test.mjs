@@ -220,6 +220,34 @@ for (const id of ["cr-grant", "cr-freemoney"]) {
   });
 }
 
+test("#15272 offers: the summary compares constructors places only for the same team's last two seasons", () => {
+  const { ui, Career, $ } = loadCareerUi();
+  const c = Career.data();
+  const first = { year: 2026, team: "haas", pos: 13, cPos: 8 };
+  const last = { year: 2027, team: "haas", pos: 9, cPos: 5 };
+  const review = (history, over = {}) => {
+    Object.assign(c, { year: 2028, team: "haas", offers: OFFERS.map((o) => ({ ...o })) }, over, { history });
+    const before = structuredClone(c);
+    $("co-body").children.length = 0;   // mini-dom's textContent = "" keeps children
+    ui.openOffers();
+    assert.deepEqual(c, before, "opening the screen changes no save data");
+    return $("co-body").querySelector(".cr-note").textContent;
+  };
+  const plain = "Drivers P9 · Constructors P5";
+  assert.equal(review([first, last]), plain + " (P8 in 2026)");
+  assert.equal(review([{ ...first, year: 2025, cPos: 10 }, first, last]), plain + " (P8 in 2026)", "the season just before, not the oldest");
+  assert.equal(review([last]), plain, "one season");
+  assert.equal(review([{ ...first, team: "sauber" }, last]), plain, "joined the team last season");
+  assert.equal(review([first, { ...last, team: "sauber" }]), plain, "back at the team after a year away");
+  assert.equal(review([first, last], { team: "sauber" }), plain, "no longer the player's team");
+  assert.equal(review([{ ...first, year: 2025 }, last]), plain, "a gap between the two years");
+  assert.equal(review([first, last], { year: 2029 }), plain, "not the season just finished");
+  for (const cPos of [undefined, null, 0, -1, 2.5, "8", NaN])
+    assert.equal(review([{ ...first, cPos }, last]), plain, "bad earlier place " + cPos);
+  assert.equal(review([first, { ...last, cPos: 0 }]), "Drivers P9 · Constructors P0", "bad last place");
+  assert.equal(review([first, last], { offers: [] }), plain, "no offers");
+});
+
 test("#5073 offers: Escape / BACK in the compare preview returns to the list, focus on that offer", () => {
   const { dom, ui, $ } = loadCareerUi();
   ui.openOffers();

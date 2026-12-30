@@ -334,6 +334,159 @@ test("a tilted phone steers through Input's tilt pipeline — the same filter, d
   assert.ok(Input.steer() < -0.6, "roll left steers left");
 });
 
+// #15226: every other link() here passes `pump: false`. These take the default options, as the
+// game does, on a fake frame loop and interval; `pumps` counts reads of the host's inbox.
+function autoPumped(run) {
+  const names = ["requestAnimationFrame", "cancelAnimationFrame", "setInterval", "clearInterval"];
+  const previous = names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const frames = new Map(), timers = new Map();
+  let id = 0;
+  globalThis.requestAnimationFrame = (f) => { frames.set(++id, f); return id; };
+  globalThis.cancelAnimationFrame = (i) => { frames.delete(i); };
+  globalThis.setInterval = (f, ms) => { timers.set(++id, { f, ms }); return id; };
+  globalThis.clearInterval = (i) => { timers.delete(i); };
+  try {
+    const { Input, clock } = bootInput();
+    const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 5, rnd: NetTransport.seededRnd(7) });
+    padEnd.pump(0); hostEnd.pump(0);
+    const phone = { roll: 0, thr: 0 };
+    const session = PhonePad.padSession(padEnd, { roll: () => phone.roll, thr: () => phone.thr, brk: () => 0, held: () => 0 },
+      { now: () => clock.t, heartbeat: false, vibrate() {} });
+    const h = { Input, phone, frames, timers, pumps: 0,
+      // The phone sends one sample, and the wire has had time to carry it.
+      send() { clock.t += STEP; session.sample(true); clock.t += STEP; },
+      frame() { const due = [...frames.values()]; frames.clear(); for (const f of due) f(clock.t); },
+      tick() { for (const t of [...timers.values()]) t.f(); },
+    };
+    const hostPump = hostEnd.pump;
+    hostEnd.pump = (t) => { h.pumps++; return hostPump.call(hostEnd, t); };
+    h.link = PhonePad.link(hostEnd, { input: Input, now: () => clock.t });
+    run(h);
+    h.link.close();
+  } finally {
+    for (const [k, d] of previous) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+  }
+}
+
+test("#15226: link() pumps itself: one animation frame carries the phone's sample to the steering and the throttle", () => {
+  autoPumped(({ Input, phone, send, frame, frames }) => {
+    for (const roll of [30, -30]) {
+      phone.roll = roll; phone.thr = 1;
+      send();
+      frame();
+      assert.equal(Input.debugState().remote.roll, roll, "one frame delivers the sample");
+      assert.equal(Input.throttleLevel(), 1);
+      // The tilt slew needs a few steering steps to build lock; no further frame runs.
+      for (let i = 0; i < 30; i++) Input.steer(1 / 60);
+      assert.ok(Math.sign(roll) * Input.steer(1 / 60) > 0.3, `roll ${roll} steers its own way, got ${Input.steer(1 / 60)}`);
+      phone.thr = 0;
+      send();
+      frame();
+      assert.equal(Input.throttleLevel(), 0, "the lift arrives on the next frame");
+      assert.equal(frames.size, 1, "the frame loop re-arms itself");
+    }
+  });
+});
+
+test("#15226: in a hidden tab, where no animation frame runs, the 50 ms timer alone delivers the phone's sample", () => {
+  autoPumped(({ Input, phone, send, tick, timers }) => {
+    assert.deepEqual([...timers.values()].map((t) => t.ms), [50]);
+    phone.roll = -30; phone.thr = 1;
+    send();
+    assert.equal(Input.throttleLevel(), 0, "precondition: nothing has pumped yet");
+    tick();
+    assert.equal(Input.throttleLevel(), 1);
+    for (let i = 0; i < 30; i++) Input.steer(1 / 60);
+    assert.ok(Input.steer(1 / 60) < -0.3, `roll left steers left, got ${Input.steer(1 / 60)}`);
+  });
+});
+
+test("#15226: a closed link never pumps again, from the frame loop or the timer", () => {
+  autoPumped((h) => {
+    h.frame(); h.tick();
+    assert.equal(h.pumps, 2, "precondition: each of them pumps an open link");
+    // Both callbacks as the browser already holds them: one dispatched as the link closes still runs.
+    const late = [...h.frames.values(), ...[...h.timers.values()].map((t) => t.f)];
+    assert.equal(late.length, 2);
+    h.link.close();
+    assert.equal(h.frames.size, 0, "close() cancels the pending frame");
+    for (const f of late) f();
+    h.frame(); h.tick();
+    assert.equal(h.pumps, 2);
+    assert.deepEqual([h.frames.size, h.timers.size], [0, 0], "neither one re-arms");
+  });
+});
+
+// #15226: one physical lean, the screen's right edge 20 degrees down, as the sensor reports it at
+// each screen rotation: the device axes stay with the phone, so the axis or its sign changes.
+const LEAN_RIGHT = [
+  { angle: 0, beta: 0, gamma: 20 }, { angle: 90, beta: 20, gamma: 0 },
+  { angle: 180, beta: 0, gamma: -20 }, { angle: 270, beta: -20, gamma: 0 },
+];
+// Where the rotation is read from: iOS has window.orientation (-90 for 270), the rest the screen API.
+const ROTATED = {
+  "window.orientation": (win, _scr, angle) => { win.orientation = angle === 270 ? -90 : angle; },
+  "screen.orientation": (_win, scr, angle) => { scr.orientation = { angle }; },
+};
+
+test("#15226: the game's own deviceorientation listener steers one physical lean the same way at every screen rotation", async () => {
+  for (const [source, rotate] of Object.entries(ROTATED)) for (const { angle, beta, gamma } of LEAN_RIGHT) for (const side of [1, -1]) {
+    const { Input, clock, sb } = bootInput();
+    sb.DeviceOrientationEvent = {};
+    rotate(sb, sb.screen, angle);
+    Input.setSteerMode("tilt");
+    assert.equal(await Input.requestGyro(), true);
+    for (let i = 0; i < 60; i++) {
+      clock.t += STEP;
+      sb.dispatchEvent({ type: "deviceorientation", beta: beta * side, gamma: gamma * side });
+      Input.steer();
+    }
+    assert.ok(side * Input.steer() > 0.2, `${source} ${angle}, lean ${side > 0 ? "right" : "left"}: steer ${Input.steer()}`);
+  }
+});
+
+test("#15226: the phone page sends one physical lean as the same roll at every screen rotation", async () => {
+  const names = ["window", "screen", "DeviceOrientationEvent"];
+  const previous = names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  try {
+    for (const [source, rotate] of Object.entries(ROTATED)) for (const { angle, beta, gamma } of LEAN_RIGHT) {
+      const orient = [];
+      const win = { addEventListener(t, f) { if (t === "deviceorientation") orient.push(f); }, removeEventListener() {} }, scr = {};
+      rotate(win, scr, angle);
+      set("window", win); set("screen", scr); set("DeviceOrientationEvent", {});
+      const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(3) });
+      padEnd.pump(0); hostEnd.pump(0);
+      const rolls = [];
+      hostEnd.onMessage((channel, data) => {
+        const s = channel === NetTransport.STATE ? PhonePadCodec.decodeSample(data) : null;
+        if (s && s.roll !== null) rolls.push(s.roll);
+      });
+      const clock = { t: 0 };
+      const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), gas: fakeEl(), brake: fakeEl(), lookBack: fakeEl(),
+        center: fakeEl(), rim: fakeEl(), buttons: {}, hud: lcd() };
+      const ctl = PhonePad.pad(dom, { now: () => clock.t, timers: fakeTimers(), deps: {
+        rtc: () => padEnd, prefetchIce: async () => null, normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 6,
+        swap: async (o) => { const ans = await o.reply("OFFER"); return ans ? { ok: true } : { ok: false, error: "reply_failed" }; },
+        acceptInvite: async () => ({ ok: true, code: "ANSWER" }),
+      } });
+      try {
+        assert.deepEqual(await ctl.connect("abc234"), { ok: true });
+        assert.equal(orient.length, 1, "CONNECT attached the page's sensor listener");
+        for (const side of [1, -1]) {
+          clock.t += 50;
+          orient[0]({ beta: beta * side, gamma: gamma * side });
+          clock.t += 50;
+          ctl.pump(); hostEnd.pump(clock.t);
+          assert.ok(Math.abs(rolls.at(-1) - 20 * side) < 0.01, `${source} ${angle}, lean ${side > 0 ? "right" : "left"}: the packet says ${rolls.at(-1)}`);
+        }
+      } finally { ctl.dispose(); }
+    }
+  } finally {
+    for (const [k, d] of previous) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+  }
+});
+
 test("RECALIBRATE zeroes the phone's current roll, and the roll is what debugState reports", () => {
   const { Input, phone, frame } = pair();
   phone.roll = 12;
@@ -1376,6 +1529,60 @@ test("#8170: HOLD-mode latch buttons release after keyboard, semantic click, blu
     frames(2);
     assert.equal(boostOn, true);
   } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); PedalTravel.resetButtonProfile("overtake"); }
+});
+test("#15451: blur inside a semantic HOLD BOOST pulse releases it, and the next pulse still works", async () => {
+  const desk = bootInput();
+  const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(7) });
+  padEnd.pump(0); hostEnd.pump(0);
+  const clock = desk.clock;
+  const timers = fakeTimers();
+  let boostOn = false;
+  const link = PhonePad.link(hostEnd, { input: desk.Input, pump: false, now: () => clock.t, hud: () => ({ gear: 1, kmh: 50, rpm: 0.4, lap: 1, laps: 3, pos: 1, cars: 2, ers: 1, flags: boostOn ? PhonePad.DASH.boost : 0,
+    caution: 0, lastLapMs: 0, state: "race", surface: "drive", team: "" }) });
+  const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), gas: fakeEl(), brake: fakeEl(), lookBack: fakeEl(),
+    center: fakeEl(), rim: fakeEl(), buttons: Object.fromEntries(PhonePadCodec.EVENTS.map((k) => [k, fakeEl()])), hud: lcd() };
+  PedalTravel.setButtonProfile("boost", { latch: "hold" });
+  let ctl;
+  const frames = (n) => { for (let i = 0; i < n; i++) { clock.t += 70; ctl.pump(); link.pump(); desk.Input.poll(); if (desk.Input.consumeBoostToggle()) boostOn = !boostOn; } };
+  try {
+    ctl = PhonePad.pad(dom, { now: () => clock.t, timers, deps: {
+      rtc: () => padEnd, prefetchIce: async () => null, normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 6,
+      swap: async (o) => { const ans = await o.reply("OFFER"); return ans ? { ok: true } : { ok: false, error: "reply_failed" }; },
+      acceptInvite: async () => ({ ok: true, code: "ANSWER" }),
+    } });
+    assert.deepEqual(await ctl.connect("abc234"), { ok: true });
+    frames(4);
+    const boost = dom.buttons.boost;
+    // seen: frames the host gets between the click and the blur (0 = both edges in one batch).
+    for (const seen of [0, 1, 3]) {
+      boost.dispatch("click", { detail: 0 });
+      frames(seen);
+      timers.advance(20);
+      if (seen) assert.equal(boostOn, true, "the pulse is on");
+      boost.dispatch("blur");
+      frames(4);
+      assert.equal(boostOn, false, `blur inside the pulse releases BOOST (${seen} frames seen)`);
+      timers.advance(60);
+      frames(12);
+      assert.equal(boostOn, false, "the cancelled timer owes no second edge");
+      boost.dispatch("click", { detail: 0 });
+      frames(2);
+      assert.equal(boostOn, true, "the next activation switches it on");
+      timers.advance(80);
+      frames(4);
+      assert.equal(boostOn, false, "and its own pulse switches it off");
+    }
+    // A finger that took over the pulse keeps BOOST through the blur; its lift ends it.
+    boost.dispatch("click", { detail: 0 });
+    frames(2);
+    boost.dispatch("pointerdown", { pointerId: 5 });
+    boost.dispatch("blur");
+    frames(4);
+    assert.equal(boostOn, true, "a held finger outlives the blur");
+    boost.dispatch("pointerup", { pointerId: 5 });
+    frames(4);
+    assert.equal(boostOn, false, "the lift releases it");
+  } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); }
 });
 test("#8170: a semantic pulse cleared on unlink cannot fire again after the link drops", async () => {
   const desk = bootInput();

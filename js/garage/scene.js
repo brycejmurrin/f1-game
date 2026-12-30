@@ -638,13 +638,14 @@ const CUE_ENV = Object.freeze({ nFix: FIXTURES.length, gantryAt: GANTRY_AT, E, z
 // loops every record, so hand present only the ones that actually emit.
 const _lit = [];
 function litRig(src) {
-  _lit.length = 0;
   const n = (src.length / 15) | 0;
+  let at = 0;
   for (let i = 0; i < n; i++) {
     const o = i * 15;
     if (src[o + 3] + src[o + 4] + src[o + 5] <= 1e-4 && src[o + 14] <= 1e-4) continue;
-    for (let k = 0; k < 15; k++) _lit.push(src[o + k]);
+    for (let k = 0; k < 15; k++) _lit[at++] = src[o + k];
   }
+  _lit.length = at;   // drops last frame's extra lamps, exterior.appendLights' included
   return _lit;
 }
 // ── lighting MOODS (the setup sheet's LIGHTING row) ─────────────────────────
@@ -1157,27 +1158,32 @@ function buildStatic(liv, opts) {
 // recomputes the strings and lands on the same key, never a stale one.
 const _rkNow = [], _rkWas = [];
 let _rkKeys = null;
-function rkColour(out, c) {
-  if (!c) { out.push(null, null, null, 0); return; }
-  const v = rgb(c, [0, 0, 0]);
-  out.push(v[0], v[1], v[2], 1);
+const RK_BLACK = Object.freeze([0, 0, 0]);
+// Written by index into the reused stamp: emptying it and pushing rebuilt its store every frame (#15231).
+let _rkN = 0;
+function rkPut(v) { _rkNow[_rkN++] = v; }
+function rkColour(c) {
+  const v = c ? rgb(c, RK_BLACK) : null;
+  rkPut(v && v[0]); rkPut(v && v[1]); rkPut(v && v[2]); rkPut(v ? 1 : 0);
 }
 function roomStamp(team, liv, info, ctx) {
-  const o = _rkNow;
-  o.length = 0;
+  _rkN = 0;
   const d0 = seatDriverAt(team, 0), d1 = seatDriverAt(team, 1);
-  o.push(team && team.id, (team && team.legend) || "", info, d0 && d0.num, d1 && d1.num, logoGen, GaragePrims.lookKey());
-  rkColour(o, liv && liv.c1); rkColour(o, liv && (liv.accent || liv.stripe || liv.c2)); rkColour(o, liv && liv.c2);
-  rkColour(o, liv && liv.logo); rkColour(o, liv && liv.logo2); rkColour(o, liv && liv.logo3);
-  o.push((liv && liv.sponsors) || "-", !!ctx);
+  rkPut(team && team.id); rkPut((team && team.legend) || ""); rkPut(info); rkPut(d0 && d0.num); rkPut(d1 && d1.num); rkPut(logoGen);
+  rkPut(team && team.name); rkPut(team && team.short); rkPut(d0 && d0.code); rkPut(d1 && d1.code); rkPut(GaragePrims.lookKey());
+  rkColour(liv && liv.c1); rkColour(liv && (liv.accent || liv.stripe || liv.c2)); rkColour(liv && liv.c2);
+  rkColour(liv && liv.logo); rkColour(liv && liv.logo2); rkColour(liv && liv.logo3);
+  rkPut((liv && liv.sponsors) || "-"); rkPut(!!ctx);
   if (ctx) {
     const last = ctx.last, a = ctx.achievements, sp = ctx.sponsor;
     const hyd = ctx.track && typeof Tracks !== "undefined" && Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(ctx.track) ? 1 : 0;
-    o.push(ctx.track ? ctx.track.id : "-", hyd, ctx.weather, ctx.tod, ctx.wins | 0, ctx.licenceTrophies | 0, !!ctx.night, hourNight(ctx), !!ctx.career, ctx.round | 0,
-      !!last, last && last.dnf, last && (last.p | 0), last && (last.pts | 0), sp && sp.label, !!ctx.studio,
-      !!(a && a.active), a && a.facility, a && a.wins, a && a.podiums, a && a.titles);
+    rkPut(ctx.track ? ctx.track.id : "-"); rkPut(hyd); rkPut(ctx.weather); rkPut(ctx.tod); rkPut(ctx.wins | 0); rkPut(ctx.licenceTrophies | 0);
+    rkPut(!!ctx.night); rkPut(hourNight(ctx)); rkPut(!!ctx.career); rkPut(ctx.round | 0);
+    rkPut(!!last); rkPut(last && last.dnf); rkPut(last && (last.p | 0)); rkPut(last && (last.pts | 0)); rkPut(sp && sp.label); rkPut(!!ctx.studio);
+    rkPut(!!(a && a.active)); rkPut(a && a.facility); rkPut(a && a.wins); rkPut(a && a.podiums); rkPut(a && a.titles);
   }
-  return o;
+  _rkNow.length = _rkN;
+  return _rkNow;
 }
 function roomKeys(team, liv, info, ctx) {
   const st = roomStamp(team, liv, info, ctx);
@@ -1199,13 +1205,14 @@ function roomKeyStrings(team, liv, info, ctx) {
   const paint = `${kc(liv && liv.c1)}/${kc(liv && (liv.accent || liv.stripe || liv.c2))}/${kc(liv && liv.c2)}`;
   const marks = `${kc(liv && liv.logo)}/${kc(liv && liv.logo2)}/${kc(liv && liv.logo3)}`;
   const nums = `${drv[0] && drv[0].num}-${drv[1] && drv[1].num}`;
+  const text = JSON.stringify([team && team.name, team && team.short, drv[0] && drv[0].code, drv[1] && drv[1].code]);
   const ck = ctxKey(ctx);
   // Shell, floor, LEDs, props and the career desks. Not the crest, the sponsor
   // banners or the pit-board numbers — those are atlas texels.
   const geom = `${team && team.id}|${(team && team.legend) || ""}|${paint}`
                + `|${hourNight(ctx) ? 1 : 0}|${(ctx && ctx.weather) || "-"}|${GarageExperience.geomKey(ctx)}|${GaragePrims.lookKey()}`;
   const live = `${paint}|${(liv && liv.sponsors) || "-"}|${ck}`;
-  const dressId = `${team && team.id}|${(team && team.legend) || ""}|${paint}|${marks}|${logoGen}|${nums}`;
+  const dressId = `${team && team.id}|${(team && team.legend) || ""}|${paint}|${marks}|${logoGen}|${nums}|${text}`;
   const board = boardKey(info);
   return { geom, live, dressId, board, key: `${geom}|${live}|${dressId}|${board}` };
 }

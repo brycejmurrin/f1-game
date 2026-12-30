@@ -50,6 +50,29 @@ test("HUD direction/percent fallback mirrors only its own formatted label, inclu
   out.textContent = "SHIPPED"; range.value = "0"; aria.sync(); assert.equal(range.getAttribute("aria-valuetext"), "SHIPPED");
   range.id = "unrelated"; aria.sync(); assert.equal(range.getAttribute("aria-valuetext"), null, "does not guess from unrelated labels");
 });
+test("AriaState preserves slider descriptions supplied by the control", () => {
+  const h = host(), settings = h.el("section", "pmsettings");
+  const range = (id, parent) => {
+    const input = h.el("input", id, parent);
+    input.setAttribute("type", "range");
+    return input;
+  };
+  const mix = range("as-svol", settings), out = h.el("b", "as-svol-v", settings);
+  mix.setAttribute("aria-valuetext", "250% of default mix");
+  out.textContent = "250%";
+  const seek = range("sp-seek", h.el("dialog", "spotifypanel"));
+  seek.setAttribute("aria-valuetext", "0:30 of 3:00");
+  const tone = range("as-t-pitch", settings);
+  h.el("b", "as-t-pitch-v", settings).textContent = "100";
+  const aria = h.run("js/ui/aria-state.js", "AriaState");
+  aria.sync();
+  assert.equal(mix.getAttribute("aria-valuetext"), "250% of default mix");
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 3:00");
+  assert.equal(tone.getAttribute("aria-valuetext"), "100");
+  tone.setAttribute("aria-valuetext", "100%");
+  aria.sync();
+  assert.equal(tone.getAttribute("aria-valuetext"), "100%");
+});
 test("setting search recognizes player terms and never changes target values", () => {
   const h = host(), api = h.run("js/ui/settings-search.js", "SettingsSearch");
   assert.ok(api.CATALOG.length >= 20);
@@ -143,6 +166,19 @@ test("preset delete leaves fitted setup unchanged and unsupported libraries unto
   h.api.remove(h.store, "mercedes", row.id); assert.equal(h.api.list(h.store, "mercedes").length, 0); assert.deepEqual({ ...h.tune.get("mercedes") }, { ...current });
   h.store.write("setupPresets.mercedes", { v: 2, items: [{ unknown: true }] }); const before = h.store.get("setupPresets.mercedes");
   assert.equal(h.api.save(h.store, "mercedes", "Other", current).reason, "incompatible"); assert.deepEqual(h.store.get("setupPresets.mercedes"), before);
+});
+test("picking another saved setup clears the confirm message; a save keeps its own", () => {
+  const h = presets(), current = h.tune.get("mercedes"), root = h.el("div", "setups");
+  const a = h.api.save(h.store, "mercedes", "Alpha", { ...current, arbF: 9 }).row, b = h.api.save(h.store, "mercedes", "Beta", current).row;
+  h.api.mount(root, { store: h.store, teamId: "mercedes" });
+  const pick = root.querySelector("select"), note = root.querySelector(".player-tool-note"), name = root.querySelector("input");
+  const [saveB, applyB, deleteB] = root.querySelectorAll("button");
+  const choose = (id) => { pick.value = id; pick.onchange(); };
+  choose(a.id); applyB.onclick(); assert.equal(note.textContent, "Only these mechanical values will change. Confirm to apply.");
+  choose(b.id); assert.equal(note.textContent, ""); assert.equal(applyB.textContent, "PREVIEW APPLY");
+  deleteB.onclick(); assert.equal(note.textContent, "Delete this saved preset? Your fitted mechanical setup stays as it is.");
+  choose(a.id); assert.equal(note.textContent, ""); assert.equal(deleteB.textContent, "DELETE SETUP");
+  name.value = "Gamma"; name.oninput(); saveB.onclick(); assert.equal(note.textContent, "Setup saved");
 });
 test("preset writes disclose session-only durability rather than claiming durable storage", () => {
   const h = presets(); h.store.durable = false;

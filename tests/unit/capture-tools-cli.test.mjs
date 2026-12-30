@@ -13,7 +13,7 @@ import { menuReady, previewMapSettled } from '../../tools/ui/menu-readiness.mjs'
 import { parseSurveyTrackArgs } from '../../tools/track/survey-track.mjs';
 import { parseCaptureArgs, pixelEvidence, rendererEvidence, ROOT } from '../../tools/shot/capture-contract.mjs';
 import { parseBenchmarkArgs, summarizeBenchmarkSamples, captureSample } from '../../tools/shot/capture-benchmark.mjs';
-import { BLANK_SHOT_BYTES, blankShots, compareExitCode } from '../../tools/shot/backend-compare.mjs';
+import { BLANK_SHOT_BYTES, blankShots, compareExitCode, parseBackends, rendererMismatches, backendPins, comparisonProblems } from '../../tools/shot/backend-compare.mjs';
 import { scoreFlicker, summarizeFlicker } from '../../tools/shot/motion-capture.mjs';
 import { cameraDelta } from '../../tools/shot/replay-camera-probe.mjs';
 import { parseCaptureOptions, captureViewport, captureContextOptions as profileContextOptions, captureScreenshotOptions, captureExtension, captureLaunchOptions, applyCaptureProfile } from '../../tools/shot/capture-options.mjs';
@@ -336,6 +336,29 @@ test('backend-compare exits 1 when any shot is blank, 0 when every shot carries 
   assert.deepEqual(blankShots([full, blank]).map((s) => s.backend), ['webgpu']);
   assert.equal(compareExitCode([full, { backend: 'three', bytes: BLANK_SHOT_BYTES }]), 0);
   assert.equal(compareExitCode([{ backend: 'three' }]), 1, 'a shot with no byte count is not evidence');
+});
+
+test('backend-compare refuses unknown, empty and repeated renderer names (#15401)', () => {
+  assert.deepEqual(parseBackends(' webgl2, three,webgpu'), ['webgl2', 'three', 'webgpu']);
+  assert.throws(() => parseBackends('webgl2,tlx'), /unknown: tlx/);
+  assert.throws(() => parseBackends('three,three'), /twice/);
+  assert.throws(() => parseBackends(','), /got none/);
+  const r = spawnSync(process.execPath, ['tools/shot/backend-compare.mjs', '--backends', 'glx,three'], { cwd: ROOT, encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.status, 2); assert.match(r.stderr, /unknown: glx/);
+});
+
+test('backend-compare names both renderers when the one that ran was not the one asked for (#15401)', () => {
+  const shot = (backend, before, after = before) => ({ backend, state: { backend: before, backendAfterShot: after } });
+  assert.deepEqual(rendererMismatches([shot('webgl2', 'webgl2'), shot('three', 'three')]), []);
+  assert.deepEqual(rendererMismatches([shot('webgl2', 'webgl2'), shot('three', 'webgl2')]), ['requested three, got webgl2']);
+  assert.deepEqual(rendererMismatches([shot('three', 'three', 'webgl2')]), ['requested three, got webgl2'], 'swapped before the shot');
+  assert.deepEqual(rendererMismatches([{ backend: 'three' }]), ['requested three, got unknown']);
+  const full = (s) => ({ ...s, bytes: 80_000 });
+  assert.deepEqual(comparisonProblems([full(shot('webgl2', 'webgl2')), full(shot('three', 'three'))]), []);
+  assert.deepEqual(comparisonProblems([full(shot('three', 'webgl2')), { ...shot('webgpu', 'webgpu'), bytes: 9 }]),
+    ['wrong renderer: requested three, got webgl2', 'blank shot(s) under 5000 bytes: webgpu']);
+  assert.equal(backendPins('webgl2')['apex26.gfxBackend'], 'webgl2', 'an unset key boots TLX, so webgl2 is written');
+  assert.deepEqual(backendPins('three'), { 'apex26.gfxBackend': 'three', 'apex26.tlxForceGL': '1' });
 });
 
 test('motion-capture flicker scoring throws on a clip too short to score (#11019)', () => {

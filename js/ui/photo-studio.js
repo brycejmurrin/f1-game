@@ -23,7 +23,13 @@ const PhotoStudio = (function () {
   }
   const TRACK_PHOTO = "apex26.trackPhoto.";
   const KEYS = { landscape: "apex26.photoBackground", portrait: "apex26.photoBackgroundPortrait" };
-  const orient = () => { try { return window.innerHeight > window.innerWidth ? "portrait" : "landscape"; } catch (_) { return "landscape"; } };
+  // The layout viewport, as js/ui/experience.js icb(): on iOS innerWidth/innerHeight can hold the old pair after a rotation.
+  const orient = () => {
+    try {
+      const r = document.documentElement;
+      return (r?.clientWidth > 0 && r.clientHeight > 0 ? r.clientHeight > r.clientWidth : window.innerHeight > window.innerWidth) ? "portrait" : "landscape";
+    } catch (_) { return "landscape"; }
+  };
   const readSlot = (slot) => { try { const v = localStorage.getItem(KEYS[slot]); return v && /^data:image\/(jpeg|png);base64,/.test(v) && v.length < 1.5e6 ? v : ""; } catch (_) { return ""; } };
   // 4:5 or taller goes to the portrait slot, a wide photo to landscape; unknown or square follows the device orientation.
   const slotFor = (aspect) => (aspect && aspect <= 0.8 ? "portrait" : aspect >= 1.25 ? "landscape" : orient());

@@ -371,7 +371,7 @@ function create(G) {
     const exp = el("button", "sel-chip", "EXPORT ALL CAREER SAVES");
     exp.type = "button";
     exp.setAttribute("data-cr-act", "export");
-    exp.title = "Includes all Driver career and My Team slots.";
+    exp.title = I18n.t("career.saves.exportAllHint", null, "Includes all Driver career and My Team slots.");
     exp.onclick = (ev) => {
       if (exp.disabled) return;
       ev.stopPropagation();
@@ -400,8 +400,8 @@ function create(G) {
     const imp = el("button", armed ? "armed" : "", otherArmed ? "ALL MODES?" : armed ? "IMPORT?" : label);
     imp.type = "button";
     imp.setAttribute("data-cr-act", slot == null ? "import" : "recover");
-    imp.title = slot == null ? "Restore the saved slots for this mode from a career backup."
-      : "Restore an apex26 recovery file into this slot.";
+    imp.title = slot == null ? I18n.t("career.saves.restoreHint", null, "Restore the saved slots for this mode from a career backup.")
+      : I18n.t("career.saves.recoverHint", null, "Restore an apex26 recovery file into this slot.");
     imp.onclick = (ev) => {
       if (writerRefused()) return;
       ev.stopPropagation();
@@ -932,7 +932,7 @@ function create(G) {
       planningFactory = fac;
       const fShort = shortBy(st.facilityCost);
       fac.disabled = fShort > 0;
-      if (fShort > 0) fac.title = "Needs " + I18n.n(fShort) + " cr more than you have";
+      if (fShort > 0) fac.title = I18n.t("career.creditsShort", { n: I18n.n(fShort) }, "Needs {n} cr more than you have");
       fac.append(
         el("span", "cr-record-line", "Upgrade the factory · " + price(st.facilityCost)),
         el("span", "cr-record-cta", "COST " + price(st.facilityCost) + "  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
@@ -950,7 +950,7 @@ function create(G) {
       cap.id = "cr-budget";
       const bShort = shortBy(st.budgetCost);
       cap.disabled = bShort > 0;
-      if (bShort > 0) cap.title = "Needs " + I18n.n(bShort) + " cr more than you have";
+      if (bShort > 0) cap.title = I18n.t("career.creditsShort", { n: I18n.n(bShort) }, "Needs {n} cr more than you have");
       cap.append(
         el("span", "cr-record-line", "Raise the fitted cap · " + price(st.budgetCost)),
         el("span", "cr-record-cta", "COST " + price(st.budgetCost) + "  ·  LEVEL " + st.budgetLvl + " → " + (st.budgetLvl + 1)
@@ -1284,7 +1284,15 @@ function create(G) {
     const past = c.history[c.history.length - 1];
     $("co-title").textContent = past ? I18n.t("career.season.review", {year: past.year}, "{year} SEASON REVIEW") : I18n.t("career.go.reviewSeason", null, "REVIEW SEASON");
 
-    if (past) body.appendChild(el("p", "cr-note", "Drivers P" + past.pos + " · Constructors P" + past.cPos));
+    if (past) {
+      // The team's earlier place, only for its two just-finished seasons in a row.
+      const prev = c.history[c.history.length - 2];
+      const comparable = hasOffers && prev && c.team && prev.team === c.team && past.team === c.team &&
+        past.year === c.year - 1 && prev.year === past.year - 1 &&
+        [prev.cPos, past.cPos].every((p) => Number.isInteger(p) && p > 0);
+      body.appendChild(el("p", "cr-note", "Drivers P" + past.pos + " · Constructors P" + past.cPos +
+        (comparable ? " (P" + prev.cPos + " in " + prev.year + ")" : "")));
+    }
 
     if (hasOffers) {
       body.appendChild(head("CHOOSE YOUR " + c.year + " CONTRACT"));

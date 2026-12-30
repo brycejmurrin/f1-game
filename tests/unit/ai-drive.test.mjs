@@ -2307,6 +2307,14 @@ test("AI wing grip: AiDrive.aeroGrip spans PhysicsConsts.AI_WING_GRIP about the 
   assert.equal(A.lateralScales(0, 0, 1, 1, 72, 1, {}).lat, A.aeroGrip(0), "lateralScales reads it");
 });
 
+// #15215: the same wing's price in top speed, one rule for the race and qualifying.
+test("AI wing drag: AiDrive.wingDrag falls as the wing grows, neutral at 0.5", () => {
+  assert.equal(A.wingDrag(0.5), 1, "the neutral wing is the identity");
+  assert.equal(A.wingDrag(undefined), 1, "no wing on the car reads the neutral wing");
+  assert.ok(A.wingDrag(1) < 1 && A.wingDrag(0) > 1, "wing costs top speed, a low-drag car gains it");
+  assert.ok(Math.abs(A.wingDrag(0) - 1 - (1 - A.wingDrag(1))) < 1e-12, "even about neutral");
+});
+
 // #7125: bit-equality pins for vTopRef / pullReachM before any const consolidation drifts.
 test("#7125 vTop ref and pullReachM match PhysicsConsts.VMAX", () => {
   const vmax = PhysicsConsts.VMAX;
@@ -2563,6 +2571,20 @@ test("pace edges match the pre-#13059 paceEdgeN on a grid (dead floor arm remove
     const none = { rivalHeat: 7, deal: { goal: { type: "points", value: 10 } } };
     assert.equal(RH.settle(none, { pos: 9, rivalPos: 1, contact: true }), 0);
     assert.equal(none.rivalHeat, 7);
+  });
+
+  test("settle: a swapped rival drops the old grudge; the first rival keeps pre-race media heat (#15361)", () => {
+    const { RH } = load(null);
+    const c = careerWith(48);
+    RH.rollover(c);
+    c.deal.goal.value = "redbull:0";
+    RH.settle(c, { pos: 1, rivalPos: 2 });
+    assert.equal(c.rivalHeat, RH.BRIEF + RH.BEHIND);
+    const first = careerWith(20, null);
+    first.deal.goal.value = "ferrari:1";
+    RH.settle(first, { pos: 0, rivalPos: 0 });
+    assert.equal(first.rivalHeat, 20);
+    assert.equal(first.rivalHeatId, "ferrari:1");
   });
 
   test("factsFrom finds the rival car by team:seat and reads session contacts", () => {

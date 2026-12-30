@@ -4713,8 +4713,10 @@ test("spatial variant fallback retains its successful UBO", async () => {
 for (const hidden of [true, false]) test(`queued capture settles on ${hidden ? "hidden" : "recent-visible"} loss`, async () => {
   const document = Object.assign(new EventTarget(), { hidden });
   let reloads = 0;
-  const h = makeGpuHarness({ document, onReload() { reloads++; } }); const gfx = await h.create();
-  if (!hidden) document.dispatchEvent(new Event("visibilitychange"));
+  const storage = new Map(), session = new Map(), timers = [];
+  const h = makeGpuHarness({ document, storage, session, onReload() { reloads++; } }); const gfx = await h.create();
+  h.vm.setTimeout = (fn) => timers.push(fn);
+  if (!hidden) { document.dispatchEvent(new Event("visibilitychange")); h.advanceTime(1000); }
   const rejection = assert.rejects(gfx.capturePixels(), /renderer unavailable/);
   h.loseDevice({ reason: "unknown" }); await rejection;
   await assert.rejects(gfx.capturePixels(), /device lost/);
@@ -4724,7 +4726,28 @@ for (const hidden of [true, false]) test(`queued capture settles on ${hidden ? "
     document.dispatchEvent(new Event("visibilitychange"));
     document.dispatchEvent(new Event("visibilitychange"));
     assert.equal(reloads, 1, "a live backend recovers only once when the tab is shown");
+  } else {
+    for (const fn of timers.splice(0)) fn();
+    assert.equal(reloads, 1, "iOS reports a background loss late: the page reloads once (#15223)");
   }
+  for (const key of ["gfxWgxLevel", "gfxWgxFail", "envProbeOff", "perChunkOff"]) {
+    assert.equal(storage.get("apex26." + key), undefined, `a background loss stores no ${key}`);
+  }
+  assert.equal(session.size, 0, "no reload count, no notice");
+});
+
+test("a WGX loss 4 s after becoming visible escalates and turns both heavy features off (#15223)", async () => {
+  const document = Object.assign(new EventTarget(), { hidden: false }), storage = new Map();
+  let reloads = 0;
+  const h = makeGpuHarness({ document, storage, onReload() { reloads++; } }); await h.create();
+  document.dispatchEvent(new Event("visibilitychange"));
+  h.advanceTime(4000);
+  h.loseDevice({ reason: "unknown" });
+  await new Promise(setImmediate);
+  assert.equal(storage.get("apex26.gfxWgxLevel"), "1", "a crash climbs the ladder");
+  assert.equal(storage.get("apex26.envProbeOff"), "1");
+  assert.equal(storage.get("apex26.perChunkOff"), "1");
+  assert.equal(reloads, 1);
 });
 
 for (const when of ["during boot", "after refusal"]) {

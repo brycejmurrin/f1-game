@@ -50,8 +50,8 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
 - **PR shepherd:** the standing gone-owner BACKUP (Bryce 2026-12-18 ~01:57Z, superseding D-089 R1): `STOP AT:
   start+160k` (the fleet-roles cap) on the inherited model; at it, rotate as skill `fleet`
   [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
-- **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-089; skill `fleet`
-  [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
+- **PR sentinel spend:** besides its `STOP AT`, it rotates at $10, never on age alone (D-089, amended by D-#15299;
+  skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 
@@ -100,6 +100,8 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 5. **No message to Bryce** (D-089, #13183 C5/C6): a rotation is routine progress; the status page and the Board
    show the new seat. Once the successor is launched act on no further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
    successor also held them): a late ask is answered by the successor, which reads the same Board.
+   An edit he approved in chat is done in that seat where the rules allow it (a guard file: D-084), never handed back
+   to him as a paste.
 
 **The anchor's side** (D-081; Bryce, 2026-12-16). The anchor is an idle depth-1 session (and a backup) the block's
 `anchor:` line names. On `SPAWN ORCH <url>` it calls `create_session` into the env `brief.mjs role orchestrator`

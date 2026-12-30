@@ -72,6 +72,7 @@
     sectors: [0.334, 0.666],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0643, 0.1263, 0.1750, 0.2449, 0.4051, 0.5055, 0.5970, 0.7312, 0.7919, 0.8663, 0.9255],
     furniture: { tree: "broadleafFall", fol: [0.56, 0.30, 0.13], lamp: "none" },  // turning scarlet-brown — the fall reads or it doesn't
+    barrier: { tyre: [0.10, 0.30, 0.62] },   // Glen-blue belts on the corner tyre stacks (#15316)
     kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["scaffold", "alu", "concrete"],  // club-built timber/steel, no colour at all
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

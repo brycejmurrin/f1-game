@@ -50,7 +50,9 @@ const build = (opts) => {
   ctx.trim(0);
   return t;
 };
-const meshBatches = (t) => t.graph.batches({ instancedOnly: true }).batches.filter((b) => b.model.startsWith("mesh:"));
+// The PACK's meshes: a sponsor wordmark (`mesh:ad|…`, #15313) is no pack model and is always a batch (ad-graphics.test.mjs).
+const isPack = (b) => b.model.startsWith("mesh:") && !b.model.startsWith("mesh:ad|");
+const meshBatches = (t) => t.graph.batches({ instancedOnly: true }).batches.filter(isPack);
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
 test("requested model height uses real mesh bounds and keeps sway materials", () => {
@@ -177,7 +179,7 @@ test("the record and the batch order are deterministic; the pack's arrays are un
   // No batch API (the VM default): every placement copies, as every sweep measures.
   const c = build({ api: false });
   assert.ok(Object.values(c.modelInstances).every((r) => !r.inst));
-  assert.equal(c.graph.batches().batches.filter((x) => x.model.startsWith("mesh:")).length, 0);
+  assert.equal(c.graph.batches().batches.filter(isPack).length, 0);
   ctx.release(a); ctx.release(b); ctx.release(c);
 });
 

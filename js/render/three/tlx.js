@@ -475,12 +475,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let _displayCanvas = null;
       let _captureDraw = false, _captureSource = null;
       let _lastPhotoFocus = false;
-      let _blitRT = null;
-      // capturePixels LDR unstride pool (audit #3): one grow-only Uint8ClampedArray
-      // reused across screenshots. The soft blit (tlx-softblit.js) writes ImageData
-      // directly and does not use this pool. capturePixels clones the view so a
-      // held screenshot cannot be overwritten by the next read.
-      let _unstridePool = null;
+      let _blitRT = null, _blitIdle = 0, _blitT = 0;   // idle: presents since the last capture request, made at _blitT (ms)
       // awaitSoftPresent(ms, "frame") on a headed canvas (GLX's M15 contract): no
       // preserveDrawingBuffer, so SAVE SCREENSHOT must read in the task that
       // presented. Woken from inside present(); "stale" when none came (paused).
@@ -1265,6 +1260,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // measured on the phone itself and by tools/gfx/live-frame-census.mjs --sweep (docs/notes/PHONE-PERF-MEASURE-2026-11-10.md).
       let _dprBoost = 0, _dprCeil = 0, _dprPreset = 0;   // RESOLUTION MAX's request; capDpr's ceiling (0 = none); GRAPHICS HIGH's floor
       let DPR_CAP = dprCapFor(_lite, mobileTier, Math.max(_dprBoost, _dprPreset), _dprCeil);
+      function stageScale(s) {   // the scale without its resize; false = inside PerfGov's 0.02 dead zone
+        // RESOLUTION MAX (_dprBoost > 0) pins 1.0 (js/ui/scale.js): on a Retina desktop that means the ceiling (#6486 F2)
+        const want = _dprBoost > 0 && +s >= 1 ? 2 : +s;
+        const v = Math.min(_ssOk ? _ssCeil() : 1, Math.max(0.5, want || 0));   // superSample: the ceiling above 1
+        if (Math.abs(v - renderScale) < 0.02) return false; renderScale = v; return true;
+      }
       function reCapDpr() {
         const c = dprCapFor(_lite, mobileTier, Math.max(_dprBoost, _dprPreset), _dprCeil);
         if (c === DPR_CAP) return false;
@@ -1625,14 +1626,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (fx && fx.setSsrMrt) fx.setSsrMrt(on);
         renderer.setMRT(on ? _ssrMrtNode() : (prev || null));
       }
-      // TLX opts out of the live env probe by default (the reason is at the
-      // envCubeCam block below). Hunt 3 R4: read the opt-out BEFORE allocating,
+      // TLX runs the live env probe by default only on a hardware GPU at desktop ULTRA and above
+      // (RendererPicker.envProbeOn, shared with CAR REFLECTIONS). Hunt 3 R4: read the opt-out BEFORE allocating,
       // so an opted-out session has no envRT/envDummy (2 cube targets) and the
       // lit factory gets envCube null — ENV_CUBE compiles the cube tap and its
       // binding out of every lit program. Pixel-identical: with the probe off
       // uEnvStr is 0, so every tap was mix(a, cube, 0) = a.
       let _envOptOut = true;
-      try { const ep = GameStore.store.raw("apex26.tlxEnvProbe"); _envOptOut = !_detailOpt("envProbe", ep === "1" || (ep !== "0" && _ultra && !softwareGL)); } catch (_) { /* no store: stay opted out */ }
+      try { _envOptOut = !RendererPicker.envProbeOn(softwareGL); } catch (_) { /* no store or picker: stay opted out */ }
       const raceProbeOff = _envOptOut;
       const garageProbeRequested = isWebGPU() && !softContent("env") && _gfxx("garageProbeParallax");
       if (garageProbeRequested) _envOptOut = false; // either producer can own the one cube
@@ -3355,7 +3356,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // or a void, and only a readback answers it. ONCE per session: six 64px
       // faces is ~200 KB and the answer does not change frame to frame.
       let _envCube = null, _envCubeRead = false, _envCubeGen = 0;
-      // TLX OPTS OUT OF THE ENV PROBE (2026-09-10), measured, not assumed.
+      // TLX OPTS OUT OF THE ENV PROBE BELOW DESKTOP ULTRA (first measured 2026-09-10).
       // Census 84 ran the WebGL2 three leg with apex26.envProbeOff=1: a flat 60
       // fps at scale 1.0, frame times down to 10.8 ms, no beat gap over 2 s.
       // With the probe on, the SAME leg dips to 10-13 fps and sheds resolution
@@ -3370,8 +3371,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // GLX runs the same probe through the same game.js gate and holds 60
       // either way — this is specific to three, and the cost is car reflections
       // falling back to the analytic mirror until the probe is fixed.
-      // The path below is INTACT: apex26.tlxEnvProbe=1 re-enables it for that
-      // work, and this is one early return, not a deletion.
+      // Desktop ULTRA and above run it by default. apex26.tlxEnvProbe=1 / 0 forces
+      // it on / off, and a Graphics details choice beats both (envProbeOn).
       // Read through GameStore like every other setting, so CAR REFLECTIONS
       // exports, imports and resets with the rest of DISPLAY.
       // `_envOptOut` itself is read up at the env-target allocation (R4): opted
@@ -4823,7 +4824,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
       function _captureRT() {
         // A garage frame bypasses post even when the race chain is allocated.
-        if (_captureSource === "blit") return _blitRT;
+        if (_captureSource === "blit") { _blitAsked(); return _blitRT; }
         if (_captureSource !== "post") return null;
         // captureTarget includes direct-to-canvas FXAA. Older chains expose
         // their last offscreen target, including the ?viz= destination.
@@ -4832,7 +4833,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (post && typeof post.ldrTarget === "function") return post.ldrTarget();
         return _blitRT;
       }
+      function _blitAsked() { _blitIdle = 0; _blitT = performance.now(); }
+      // Once a present: a saved photo must not pin its full-size target (#15222). Same rule as tlx-post.js capShed
+      // (SHED_FRAMES, CAP_HOLD_MS), so a pending read keeps its target. A soft GPU keeps it too (see releaseMirror).
+      function _shedCaptures() {
+        if (softGpu()) return;
+        if (_captureSource !== "post") post?.shedCaptures?.();   // a direct frame: post.present() did not run its own check
+        if (!_blitRT || ++_blitIdle < 8 || performance.now() - _blitT < 30000) return;
+        TLXUtil.safeDispose(_blitRT); _blitRT = null;
+      }
       function _ensureBlitRT(w, h) {
+        _blitAsked();
         if (!_blitRT) {
           _blitRT = new THREE.RenderTarget(w, h, {
             type: THREE.UnsignedByteType, depthBuffer: true,
@@ -4844,21 +4855,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         }
         return _blitRT;
       }
-      // three pads copyTextureToBuffer rows to 256 bytes (WebGPU rule).
-      function _ensureUnstridePool(need) {
-        if (!_unstridePool || _unstridePool.length < need) {
-          _unstridePool = new Uint8ClampedArray(need);
-        }
-        return _unstridePool.length === need ? _unstridePool : _unstridePool.subarray(0, need);
-      }
+      // three pads copyTextureToBuffer rows to 256 bytes (WebGPU rule). A new array per read: the caller keeps it.
       function _unstrideRgba(src, w, h) {
         const bpr = 256 * Math.ceil((w * 4) / 256);
         const need = w * h * 4;
-        const data = _ensureUnstridePool(need);
+        const data = new Uint8ClampedArray(need);
         const row = w * 4;
         if (!src || src.length < (h - 1) * bpr + row) {
-          // tight pack (WebGL copy); a short source zero-fills, never the reused pool's last frame (#10214)
-          if (src && src.length >= need) data.set(src.subarray(0, need)); else data.fill(0);
+          // tight pack (WebGL copy); a short source stays zero (#10214)
+          if (src && src.length >= need) data.set(src.subarray(0, need));
         } else if (bpr === row) { data.set(src.subarray(0, need)); /* unpadded rows: one copy */ } else {
           for (let y = 0; y < h; y++) {
             data.set(src.subarray(y * bpr, y * bpr + row), y * row);
@@ -4873,9 +4878,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const w = readW || (rt && rt.width) || W;
         const h = readH || (rt && rt.height) || H;
         return renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h).then(function (src) {
-          // Snapshot before yielding. Another completed read can reuse the pool
-          // before capturePixels runs its next promise callback.
-          return { w, h, data: new Uint8ClampedArray(_unstrideRgba(src, w, h)) };
+          return { w, h, data: _unstrideRgba(src, w, h) };
         });
       }
       // Soft-blit readback and the #game-soft overlay live in tlx-softblit.js.
@@ -5058,13 +5061,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // lifecycle / capability
         init() { return true; },             // already initialised by create()
         resize,
-        setRenderScale(s) {
-          // RESOLUTION MAX (_dprBoost > 0) pins 1.0 (js/ui/scale.js): on a Retina desktop that means the ceiling (#6486 F2)
-          const want = _dprBoost > 0 && +s >= 1 ? 2 : +s;
-          const v = Math.min(_ssOk ? _ssCeil() : 1, Math.max(0.5, want || 0));   // superSample: the ceiling above 1
-          if (Math.abs(v - renderScale) < 0.02) return false;   // PerfGov contract
-          renderScale = v; resizeNow(); return true;
-        },
+        setRenderScale(s) { if (!stageScale(s)) return false; resizeNow(); return true; },
         setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resizeNow(); },
         getRenderScale() { return renderScale; },
         maxRenderScale() { return _ssCeil(); },
@@ -5072,23 +5069,22 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // PerfGov.init (after create) caps the backing store at DPR 1 once the crash sentinel holds two strikes: the scene/ldr/canvas targets shrink with dpr^2 (#1641). Only ever lowers.
         // capDpr(0) lifts the ceiling again: PerfGov calls it once the strikes clear (#7508).
         capDpr(n) {
-          if (n === 0) { if (!_dprCeil) return false; _dprCeil = 0; return reCapDpr(); }
+          if (n === 0) { _dprCeil = 0; return reCapDpr(); }
           if (!(n >= 1) || n >= DPR_CAP) return false;
           _dprCeil = n; return reCapDpr();
         },
         // RESOLUTION MAX (js/ui/scale.js) asks for the device's own DPR (3); every other RESOLUTION and PerfGov's
         // budget shed pass 0. Raises the cap only above the tier's; capDpr's ceiling still wins. True = the cap moved.
-        setDprBoost(n) {
-          const v = n > 0 ? Math.min(+n, 3) : 0;
-          if (v === _dprBoost) return false;
-          _dprBoost = v; return reCapDpr();
+        // `scale` (a phone's RESOLUTION pick only) lands in the same resize: the setRenderScale after it is a no-op (#15259).
+        setDprBoost(n, scale) {
+          _dprBoost = n > 0 ? Math.min(+n, 3) : 0;
+          const scaled = scale != null && stageScale(scale), moved = reCapDpr();
+          if (scaled && !moved) resizeNow(); return moved;
         },
         getDprBoost() { return _dprBoost; },
         // GRAPHICS HIGH's floor (PerfGov.setUserTier: 2 or 0, #5222): raise-only like the boost, never budget-shed.
         setDprPreset(n) {
-          const v = n > 0 ? Math.min(+n, 3) : 0;
-          if (v === _dprPreset) return false;
-          _dprPreset = v; return reCapDpr();
+          _dprPreset = n > 0 ? Math.min(+n, 3) : 0; return reCapDpr();
         },
         setSpatialUpscale, getSpatialUpscale,
         getPresentSize,
@@ -6433,6 +6429,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             catch (e) { if (nullMirrorSkip(e)) painted = true; else { persistFail(e); refuseTab(); } }   // refuseTab: a real refusal only
           }
           _presentN++;
+          _shedCaptures();
           _presentMs += (_presentAcc - _presentMs) * 0.1; _presentAcc = 0;
           if (painted && _frameWaiters.length) SoftWaiters.drainFrame(_frameWaiters);
           // AUTO SELF-HEAL: a WebGPU device that rejects work early is a

@@ -267,7 +267,7 @@ const DataSchedule = (function () {
       nameLine.appendChild(el("span", null, r.name || "Grand Prix"));
       if (r.hasSprint) {
         const sprint = el("span", "dh-chip-sprint", "S");
-        sprint.title = "Sprint weekend";
+        sprint.title = I18n.t("hub.sprintWeekend", null, "Sprint weekend");
         nameLine.appendChild(sprint);
       }
       if (isNext) nameLine.appendChild(el("span", "dh-chip-next", "NEXT"));
@@ -347,7 +347,7 @@ const DataSchedule = (function () {
         // same): the tab shows its empty message, not SERVICE UNAVAILABLE (#11694 S1).
         return Promise.resolve(F1API.schedule(year - 1)).then((prev) => ({
           items: prev || [], year: year - 1, lastSeason: !!(prev && prev.length), wanted: year
-        }), () => ({ items: [], year, lastSeason: false }));
+        }), (err) => { if (err && err.cancelled) throw err; return { items: [], year, lastSeason: false }; });
       });
     }
 

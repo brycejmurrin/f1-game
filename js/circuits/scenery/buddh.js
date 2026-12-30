@@ -59,9 +59,13 @@
         tree, bush, place, ridge, addBox, addCyl, addCone, addFrustum, modelGroup,
         guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
         billboard, sponsorHoarding, runoffApron, groundPatch, groundAt,
-        grandstandEx, scaffoldStand, spectatorHill } = api;
+        grandstandEx, scaffoldStand, spectatorHill, wall } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): saffron, white and green, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.92, 0.50, 0.14], [0.92, 0.91, 0.88], [0.10, 0.46, 0.26]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
       // This file is authored against the OLD origin (def sceneryStartFrac 0 = the
       // middle of the 1.24 km back straight), so every frac below is in THAT frame
       // and stays on its physical corner. The real start/finish moved to the main
@@ -180,6 +184,10 @@
       guardrail(0.872, 0.884, 1, 6, ARMCO);
       guardrail(0.884, 1.0, 1, 12, ARMCO);
       guardrail(0.0, 1.0, -1, 14, ARMCO);
+      sponsorHoarding(0.094, 0.136, -1, 14, RAIL_ADS);
+      sponsorHoarding(0.284, 0.3005, -1, 14, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.766, 0.808, -1, 14, RAIL_ADS);
+      sponsorHoarding(sl(0.960), sl(0.050), -1, 14, RAIL_ADS);   // opposite the pits
       for (const s of [0.045, 0.165, 0.275, 0.34, 0.46, 0.63, 0.70, 0.75, 0.83, 0.93])
         marshalPost(K(s), 1, 15);
 
@@ -247,8 +255,7 @@
       }
       runoffApron(K(sl(0.995)), 1, 9, 120, CONCRETE);
       runoffApron(K(sl(0.035)), 1, 9, 120, CONCRETE);
-      guardrail(sl(0.0), sl(0.07), 1, 4.5, PITWALL);
-      guardrail(sl(0.975), sl(1.0), 1, 4.5, PITWALL);
+      wall(sl(0.975), sl(0.07), 1, 4.5, 1.0, PITWALL, 0.4, 0, WRAPS);
       marshalPost(K(sl(0.066)), 1, 12);
       billboard(K(sl(0.018)), 1, 22, 12, 4.2, BOARD);
       billboard(K(sl(0.055)), -1, 28, 11, 4.0, BOARD);
@@ -332,7 +339,7 @@
           }, emitMainGS, { required: true });
         }
       }
-      sponsorHoarding(sl(0.004), sl(0.042), -1, 21);
+      sponsorHoarding(sl(0.004), sl(0.042), -1, 21, { step: 12, palette: BOARDS });
       cameraTower(K(sl(0.050)), -1, 27);
       //    ...and the depth BEHIND it, which is the giveaway that this stand
       //    stands in a field: a graded dust concourse, then unsurfaced parking
@@ -419,7 +426,7 @@
       // 7. INFIELD THROUGH TURN 2-3 (0.235 / +1 / 26) — marshal post, sponsor
       //    hoarding on the apex side, dry patchy grass between kerb and rail.
       marshalPost(K(0.235), 1, 26);
-      sponsorHoarding(0.218, 0.258, 1, 15);
+      sponsorHoarding(0.218, 0.258, 1, 15, { step: 12, palette: BOARDS });
       runoffApron(K(0.240), 1, 14, 32, DRYGRASS);
       runoffApron(K(0.226), 1, 16, 30, DUST);
 
@@ -488,7 +495,7 @@
       //     barrier, marshal post, low sponsor hoarding along the inside kerb.
       tyreWall(0.496, 0.536, 1, 13, TYRECAP);
       marshalPost(K(0.515), 1, 24);
-      sponsorHoarding(0.498, 0.534, 1, 10);
+      sponsorHoarding(0.498, 0.534, 1, 10, { step: 12, palette: BOARDS });
 
       // 13. TURN 12, CLIMBING OUT OF THE BOWL (0.565 / +1 / 28) — camera tower
       //     on the infield covering the whole complex, tree pair behind it.

@@ -9,6 +9,7 @@
 
 import { DEPLOY_BRANCH } from "../../lib/repo.mjs";
 import { pathsFromOwnedLine } from "../orch-launch.mjs";
+import { registrationPaths } from "../owned-registration.mjs";
 
 /** The refusal when the planner shape is missing. */
 export const NO_OWNED = "no `Files (OWNED):` (or `OWNED:`) line in the issue body: the planner shape is missing; write the spec by hand (brief.mjs render --spec)";
@@ -78,6 +79,15 @@ export function members(body) {
   }
   return out;
 }
+/** A member's row plus the deeper-indented lines under it (its Done-when may sit there). Pure. */
+export function memberBlock(body, row) {
+  const lines = String(body || "").split("\n"), at = lines.findIndex((l) => l.trim() === row.row);
+  if (at < 0) return row.row;
+  const indent = /^\s*/.exec(lines[at])[0].length;
+  let end = at + 1;
+  while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > indent) end++;
+  return lines.slice(at, end).join("\n");
+}
 /** A text up to its first sentence end (`. ` before a capital, outside backticks), else the whole text: prose after the
  *  list is not the list (#10984: "…`mcp-stdio-host.test.mjs`. No `tests/` or `tools/` file reads…" added two bare dirs). Pure. */
 function firstSentence(text) {
@@ -124,6 +134,72 @@ export function skillsIn(body, known = []) {
 export function doneWhen(text) {
   return [...String(text || "").matchAll(/\*\*Done when:?\*\*:?\s*([^\n]*)/g)].map((m) => m[1].trim());
 }
+// ── #15301: every repo path the Done-when names is owned or marked read-only ──────────────────────────────────────
+// WHY. #15269's Done-when had the worker check `js/ui/hud-minimap.js`, its OWNED line left the file out, and the bug
+// there became a second issue, worker and PR (#15281).
+/** A Done-when label: a heading, the start of a line (bullet, checkbox, bold), or a bold one inside a member row. */
+const DONE_LABEL_RE = /^[ \t]*(?:#{1,6}[ \t]+|(?:[-*+][ \t]+)?(?:\[[ xX]\][ \t]+)?)\*{0,2}Done[- ]when\b|\*\*Done[- ]when\b/i;
+/** What ends a Done-when text: the next bold label, or an OWNED / Files / Collides / Skill / STOP label. */
+const NEXT_LABEL_RE = /\*\*[A-Z][^*\n]{0,40}(?:[:.]\*\*|\*\*:)|\b(?:Files(?: \(OWNED\))?|OWNED|Collides|Skills?|STOP(?: AND TELL ME)?):/;
+const indentOf = (l) => /^[ \t]*/.exec(l)[0].length;
+/** Every Done-when text of a body or member row, in any label form (`## Done when`, `**Done when**` over bullets,
+ *  `- Done when: …`, `**Done when:** …` inside a row), one string per label with its lines kept. `doneWhen` stays the
+ *  one-line reader the task text uses. Pure. */
+export function doneWhenTexts(text) {
+  const lines = String(text || "").split("\n"), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = DONE_LABEL_RE.exec(lines[i]);
+    if (!m) continue;
+    const heading = /^\s*#/.test(lines[i]), bullet = /^\s*[-*+] /.test(lines[i]), indent = indentOf(lines[i]);
+    const got = [];
+    /** Keeps a line's text; false when a label on it ends the block. */
+    const take = (l) => { const e = NEXT_LABEL_RE.exec(l); got.push(e ? l.slice(0, e.index) : l); return !e; };
+    let open = take(lines[i].slice(m.index + m[0].length).replace(/^[^*:.\n]{0,30}[*:.]+/, ""));
+    for (let blank = false; open && i + 1 < lines.length; i++) {
+      const l = lines[i + 1];
+      if (/^\s*#{1,6} /.test(l) || DONE_LABEL_RE.test(l)) break;
+      if (!l.trim()) { blank = true; continue; }
+      const item = /^\s*(?:[-*+]|\d+[.)]) /.test(l);
+      if (bullet && indentOf(l) <= indent && (item || blank)) break;
+      if (!heading && !bullet && blank && !item) break;
+      blank = false;
+      open = take(l);
+    }
+    out.push(got.join("\n").trim());
+  }
+  return out;
+}
+/** A command's own script path (`node tools/…`, `python3 tools/…`): the check runs it, nobody edits it. */
+const COMMAND_RE = /\b(?:node|python3?|bash|sh|npx)[ \t]+(?:-\S+[ \t]+)*`?[\w./-]+/g;
+/** What a test covers ("a test covers `<file>`"): the test's subject, read by it and not edited (#15266, #15227: both
+ *  shipped without touching the file named so). Up to the clause's end. */
+const TEST_SUBJECT_RE = /(\btests?\b(?:\.[a-z]|[^.;\n])*?\bcovers?\b)(?:\.\w|[^.;\n])*/gi;
+/** The words that mark a named path as one the unit reads and leaves alone. */
+const READ_ONLY_RE = /\bread[- ]only\b|\bnot[- ]owned\b|\b(?:is|are) left out\b/i;
+/** A path a unit could own: under a known top-level dir (never the bare dir: "any js/ file") or a root file, and not
+ *  regenerable output. */
+const isOwnable = (p) => ROOT_FILES.test(p) || (BARE_ROOTS.test(p) && !/^(?:scratch|artifacts)\/|^[^/]+\/$/.test(p));
+/** The repo paths a text marks read-only: those in a sentence or `;` clause that carries the mark. Pure. */
+export function readOnlyPaths(text) {
+  return [...new Set(String(text || "").split(/\n|;\s|\.\s+(?=[A-Z`*])/).filter((c) => READ_ONLY_RE.test(c)).flatMap(barePathsIn))];
+}
+/** True when an OWNED entry (a file, a `dir/`, or a `*` glob) covers the path. Pure. */
+export function ownsPath(owned, p) {
+  return owned.some((o) => {
+    if (o === p || (o.endsWith("/") && p.startsWith(o))) return true;
+    if (!o.includes("*")) return false;
+    return new RegExp(`^${o.replace(/[.+^$()|[\]\\]/g, "\\$&").replace(/\*+/g, (s) => (s.length > 1 ? ".*" : "[^/]*"))}$`).test(p);
+  });
+}
+/** The repo paths the Done-when texts name that are neither owned nor marked read-only in `body`. A path cited outside
+ *  the Done-when is evidence and never counts. Pure. */
+export function doneWhenGaps(done, owned, body = "") {
+  const named = [...new Set(done.flatMap((d) => barePathsIn(d.replace(COMMAND_RE, " ").replace(TEST_SUBJECT_RE, "$1"))))].filter(isOwnable);
+  const gaps = named.filter((p) => !ownsPath(owned, p));
+  if (!gaps.length) return gaps;
+  const marked = readOnlyPaths(body);
+  return gaps.filter((p) => !ownsPath(marked, p));
+}
 /** The first paragraph under `## Merge order`, else null. Pure. */
 export function mergeOrder(body) {
   const m = /^##\s+Merge order\s*\n+([^\n]+)/m.exec(String(body || ""));
@@ -140,7 +216,7 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
  *   `skills`: the known skill names (skill dirs) the body's names are checked against.
  * @returns {{ spec: object, notes: string[] } | { error: string, code: number }}
  */
-export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = [], stopAt = DEFAULT_STOP_AT } = {}) {
+export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = [], stopAt = DEFAULT_STOP_AT, registration = registrationPaths } = {}) {
   if (!issue || !Number.isInteger(issue.number)) return { error: "no issue", code: 3 };
   const n = issue.number;
   if (issue.pull_request) return { error: `#${n} is a pull request: launch it as CONTINUE PR`, code: 1 };
@@ -167,6 +243,12 @@ export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = 
   const implied = impliedTests(done, [...base, ...tests]);
   const ownedPaths = [...new Set([...base, ...tests, ...implied])];
   if (!ownedPaths.length) return { error: `#${n}: the OWNED line names no backticked path ("${clip(owned, 80)}"): write the spec by hand`, code: 1 };
+  // #15301: a Done-when path outside OWNED stops the worker or splits off a second PR. A registration file prep adds for a
+  // new owned file (`+REG`) is covered; the git read behind it runs only when a gap is left.
+  const gaps = doneWhenGaps(doneWhenTexts(row ? memberBlock(body, row) : body), ownedPaths, body);
+  const reg = gaps.length ? registration(ownedPaths) : null;
+  const unowned = reg ? gaps.filter((p) => !ownsPath([...reg.add, ...reg.protected].map((a) => a.path), p)) : [];
+  if (unowned.length) return { error: `#${n}: the Done-when names ${unowned.join(", ")}, which OWNED leaves out: add it to the issue's \`Files (OWNED):\` line, or mark it there as read-only ("Read-only: \`${unowned[0]}\`")`, code: 1 };
   const labelsEarly = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name));
   const held = labelsEarly.filter((l) => HOLD_LABELS.includes(l));
   if (held.length) notes.push(`#${n} carries ${held.join(", ")}: check the launch rule (\`brief.mjs dup --issue ${n}\`, its claim comments) before launching`);
@@ -253,6 +335,13 @@ export function intakeCap(openBatches, admitOverride = null, wave = 1) {
   const room = Math.max(0, INTAKE_PAUSE_AT - Number(openBatches));
   const k = Number.isInteger(wave) && wave > 0 ? wave : 1;
   return Math.min(PLANNER_CAP, Math.floor(room / k));
+}
+
+/** The live intake stamp `brief.mjs render` appends to every intake TASK (#15019 R6): the open `batch` count the gate
+ *  read, its UTC minute and, unless the task already carries the command (`reread: false`), the re-read line. Pure. */
+export function intakeStamp(openBatches, atMs, { reread = true } = {}) {
+  const at = `${new Date(atMs).toISOString().slice(0, 16)}Z`;
+  return `INTAKE: ${openBatches} open \`batch\` issue(s) at ${at} (D-059 pauses intake at ${INTAKE_PAUSE_AT}).${reread ? ` BEFORE FILING: re-read the count (\`${OPEN_BATCH_SEARCH}\`); it moves while you work.` : ""}`;
 }
 
 /** The ONE planner task text (the 07:51Z wording). Pure. */

@@ -195,12 +195,13 @@ on:
   # PR and the deploy gate (the pages.yml train) the smoke job runs
   # smoke.spec.js in ONE shard (~3 min); a deploy-branch push and a draft PR
   # are the fast tier and do not run it.
-  # 16:17 UTC (2026-11-20, was 04:17): GitHub starts this cron 6.8-9.1 h late
-  # (median 8.4 h, 15 nights), so 04:17 ran at 11-13 UTC, the queue's busiest
-  # hours; 16:17 lands the start at 23-01:30 UTC, the quiet window
-  # (docs/notes/CI-CRON-DELAY-2026-11-20.md). The minute stays off the hour.
+  # 12:17 UTC (2026-12-29, was 16:17): 04:17 Pacific in winter, 05:17 in summer,
+  # in the queue's quietest hours (12-15 UTC) and before the morning's trains.
+  # 16:17 absorbed a ~8 h scheduler delay that ended on 2026-12-01, so it started
+  # at 08:21-08:27 Pacific (docs/notes/CI-CRON-DELAY-2026-11-20.md, #15330).
+  # The minute stays off the hour.
   schedule:
-    - cron: "17 16 * * *"
+    - cron: "17 12 * * *"
   workflow_dispatch:
     inputs:
       # Any browser group from package.json on the 4-shard matrix (default =
@@ -342,8 +343,27 @@ jobs:
       reason: ${{ steps.decide.outputs.reason }}
     # Only a direct PR run is ever paused: the train, schedule and dispatch skip both steps and read `run`.
     steps:
+      # CHECKOUT LIMITS (#15298, here and in land.yml): a hung checkout held its job to the job cap (18 min on
+      # 2026-12-29, three runs). Measured over 31 runs that day: full history p50 20 s, max 74 s; one ref max 25 s;
+      # sparse max 4 s. So each first try stops at 3, 2 or 1 min and one retry, with the same limit, decides the job:
+      # a real checkout error fails twice. tests/unit/checkout-limits.test.mjs holds every new checkout to this.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
         if: ${{ github.event_name == 'pull_request' && inputs.concurrency_key == '' }}
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/ci/ci-freeze.mjs
+            tools/lib/cli-args.mjs
+            tools/lib/gh-cli.mjs
+            tools/lib/repo.mjs
+          sparse-checkout-cone-mode: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -375,11 +395,8 @@ jobs:
     name: Structural guards (tooling A)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    # RUNNER (2026-12-01, Bryce "Retry Ubicloud for tooling"): the node-suites expression and its rollback
-    # variable APEX_CI_NODE_RUNNER; only this repo's own pull_request, never the train, nightly or a fork. A merge-train
-    # head (train/*, train-next/*) stays hosted too (Bryce 2026-12-01 "Trains on GitHub runners": train #8084 lost
-    # node-suites to a Ubicloud checkout network drop, job 143026943286).
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    # RUNNER: literal, like node-suites. Ubicloud was removed on Bryce's word (2026-12-29, docs/TESTING.md §CI runners).
+    runs-on: ubuntu-latest
     # 12 cancelled this job at load 6+ with every file passing (2026-10-21); the shards are balanced since #3389.
     # A draft runs two shards and tooling B's tail here (DRAFT PAIRS below), so it gets two shards' worth.
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
@@ -416,6 +433,17 @@ jobs:
       # sweeps, sweeps-parts, ship-filter, select and node-suites already ran
       # this way. https://github.com/actions/checkout#usage (`filter`).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -615,7 +643,7 @@ jobs:
     # guard runners, not four. Every other event runs it.
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -626,6 +654,17 @@ jobs:
       NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -775,7 +814,7 @@ jobs:
     name: Structural guards (tooling C)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # Same budget as tooling A, two shards' worth on a draft (DRAFT PAIRS, guards-a).
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
     permissions:
@@ -801,6 +840,17 @@ jobs:
       # sweeps, sweeps-parts, ship-filter, select and node-suites already ran
       # this way. https://github.com/actions/checkout#usage (`filter`).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -928,7 +978,7 @@ jobs:
     # guard runners, not four. Every other event runs it.
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -940,6 +990,17 @@ jobs:
       # Same steps as guards-c (blob-less checkout, draft reuse, #1712 verdict cache, --bail); the fourth
       # shard since 2026-10-24 (BUILD-HUNT B2: E[slowest shard] 7.22 -> 5.57 min under measured runner noise).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1070,8 +1131,8 @@ jobs:
     name: Workflow and shader lints
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a Ubicloud
-    # apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
+    # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a managed
+    # runner's apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1086,6 +1147,15 @@ jobs:
     # failing is red; in tooling-fast shards they skip loudly because the shards install nothing.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex
@@ -1115,7 +1185,7 @@ jobs:
     name: Pure-node unit suites (${{ matrix.slice }})
     # node-slices, not select (#9559): the rows start as soon as their own plan exists, beside select.
     needs: [node-slices]
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
     # "Pure-node unit suites (${{ matrix.slice }})" and the six REQUIRED names
@@ -1234,11 +1304,22 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         if: matrix.needed != 'false'   # an unneeded row reports green with no setup (the job's `if:`)
         with:
           persist-credentials: false
           # The plan step below diffs a pull request against its base sha,
           # which a depth-1 clone cannot show. Same trade as sweeps-parts.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
           fetch-depth: 0
           filter: blob:none
       # A READY FLIP REUSES THIS SLICE'S DRAFT VERDICT (CI review 2026-12-03 row 10, PR #8353). A draft runs its needed
@@ -1542,6 +1623,17 @@ jobs:
       # Pages caller's before_sha, neither of which is in a depth-1 clone. Same
       # trade as the sweeps job: a few seconds against the 106 s it decides.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1676,6 +1768,17 @@ jobs:
       # and a depth-1 clone does not contain it. It costs a few seconds against
       # the 15 minutes it decides whether to spend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1776,6 +1879,42 @@ jobs:
           test "$SWEEPS_RESULT" = success || {
             test "$SWEEPS_RESULT" = skipped && test "$GEOMETRY" = false && test -z "$TARGETED"
           }
+
+  # A CHANGED CIRCUIT AGAINST ITS LIMITS, ON THE DRAFT (#15439). The sweeps above skip drafts, so a circuit over its
+  # triangle limit went red only after `land`, or in the train with other PRs aboard. This job runs the limit and pin
+  # suites of tools/ci/geometry-paths.mjs DRAFT_CIRCUIT_SUITES for the changed circuits only; a draft that touches no
+  # circuit and no track-engine source skips it. One runner: see the PR for the one- and eight-circuit times.
+  circuit-checks:
+    name: Changed circuits against their limits (draft)
+    needs: [node-slices]
+    if: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft && needs.node-slices.outputs.circuit_suites != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144   # the sweeps job's ceiling, for the same builds
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+      - name: Limits and pins of the changed circuits
+        env:
+          APEX_CIRCUITS: ${{ needs.node-slices.outputs.circuit_ids }}
+          SUITES: ${{ needs.node-slices.outputs.circuit_suites }}
+        run: |
+          echo "circuits: ${APEX_CIRCUITS:-(engine change: the fixed pins only)}"
+          node tools/ci/run-group.mjs test:sweeps --test-timeout=900000 "--files=$SUITES"
 
   smoke:
     name: Smoke (page boots, __apex responds)
@@ -1909,7 +2048,16 @@ jobs:
       # which diffed against an arbitrarily old live SHA; that work moved to the
       # ship-filter job, and the specs themselves only need the tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
         if: needs.select.outputs.ships != 'false'
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2139,6 +2287,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2272,6 +2429,15 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2364,6 +2530,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex
@@ -2400,6 +2575,15 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex
@@ -2427,6 +2611,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2494,8 +2687,21 @@ jobs:
       any_node: ${{ steps.plan.outputs.any_node }}
       driving: ${{ steps.plan.outputs.driving }}
       plan_reason: ${{ steps.plan.outputs.reason }}
+      circuit_suites: ${{ steps.circuits.outputs.circuit_suites }}
+      circuit_ids: ${{ steps.circuits.outputs.circuit_ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -2578,6 +2784,17 @@ jobs:
             exit 0
           fi
           pick --since "$BASE" $FLAG
+      # THE DRAFT'S PER-CIRCUIT CHECKS (#15439), for the circuit-checks job. Drafts only: the ready run and the train
+      # run the full sweeps. No fail-safe to skip: an unreadable base or plan fails this job.
+      - name: Plan the draft's circuit checks
+        id: circuits
+        if: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft }}
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          BASE="$(bash tools/ci/ci-pr-base.sh "${PR_BASE:-}")"
+          node tools/ci/pick-unit-slices.mjs --draft-circuits --since "$BASE" --github-output
 
   select:
     name: Select specs for this change
@@ -2662,6 +2879,17 @@ jobs:
       coverage_gaps: ${{ steps.gaps.outputs.coverage_gaps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -3256,7 +3484,7 @@ jobs:
     # own workflow_dispatch read it. Everything else stays on `ubuntu-latest` whatever the variable says: a fork's
     # pull_request, any pull_request_target, ci.yml's own schedule (the nightly), and EVERY pages.yml call (push,
     # cron or "deploy now" dispatch: a workflow_call carries the caller's event_name, so the train is told apart by
-    # its `concurrency_key` input). Pages run 44835564654 (2026-11-20) failed in mesa-xvfb setup on a Ubicloud leg
+    # its `concurrency_key` input). Pages run 44835564654 (2026-11-20) failed in mesa-xvfb setup on a managed leg
     # whose apt mirrors were unreachable. docs/TESTING.md §CI runners; tests/unit/ci-runner-variable.test.mjs pins it.
     # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
     runs-on: ${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}
@@ -3324,6 +3552,15 @@ jobs:
       APEX_GLOBAL_TIMEOUT_MIN: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       # STOP A LEG WHOSE RUN IS ALREADY RED (CI review 2026-12-03 row 8, PR #8353). No `needs: guards` above, on
@@ -3565,9 +3802,22 @@ jobs:
       - name: Checkout the gate verdict scripts
         if: ${{ needs.selected.result != 'skipped' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
         with:
           persist-credentials: false
           # junit-failed.mjs imports tools/lib/cli-args.mjs (audit4 C2)
+          sparse-checkout: |
+            tools/ci
+            tools/lib
+            tests/specs
+      - name: Retry the checkout of the gate verdict scripts
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
+        with:
+          persist-credentials: false
           sparse-checkout: |
             tools/ci
             tools/lib
@@ -3577,9 +3827,22 @@ jobs:
       - name: Checkout the gate verdict scripts (empty plan)
         if: ${{ needs.selected.result == 'skipped' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout_empty
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
         with:
           persist-credentials: false
           # junit-failed.mjs imports tools/lib/cli-args.mjs (audit4 C2)
+          sparse-checkout: |
+            tools/ci
+            tools/lib
+            tests/specs
+      - name: Retry the checkout of the gate verdict scripts (empty plan)
+        if: ${{ steps.checkout_empty.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
+        with:
+          persist-credentials: false
           sparse-checkout: |
             tools/ci
             tools/lib
@@ -3765,6 +4028,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -3822,6 +4094,17 @@ jobs:
       # fetch-depth: 0 because the stamp's build is 2000 + the commit count
       # (stage.mjs pagesBuild refuses a shallow clone), as in pages.yml deploy.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -3909,6 +4192,7 @@ jobs:
       - sweeps-parts
       - sweeps
       - sweeps-roll-up
+      - circuit-checks
       - smoke
       - staged-boot
       - driving-model
@@ -3931,6 +4215,17 @@ jobs:
       # The aggregator is one self-contained file (node: imports only): check out just it, not the
       # whole tree (#7886 m2; the selected-verdict job is sparse too). tests/unit/ci-verdict.test.mjs pins it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci/ci-verdict.mjs
+          sparse-checkout-cone-mode: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           sparse-checkout: tools/ci/ci-verdict.mjs

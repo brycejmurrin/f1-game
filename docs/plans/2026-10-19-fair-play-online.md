@@ -1,6 +1,6 @@
 # Fair-play online — reduced collisions and a clean-racing score (2026-10-19)
 
-Status: **OPEN** (checked against the code 2026-10-26) — no clean-racing score or ghosted-collision option found in js/; plan only.
+Status: **NOT BUILT, NOT SCHEDULED** (checked 2026-12-30) — #1588 was closed after the plan only; js/ has no clean-racing score or ghosted-collision option.
 
 Date: 2026-10-19  
 Status when written: **PLAN** — docs-only; implement later as draft PRs against

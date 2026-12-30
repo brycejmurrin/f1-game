@@ -44,3 +44,25 @@ test("a full track build requires an upload-capable renderer", () => {
   assert.ok(Tracks.buildCenterline(def).n > 0,
     "centerline-only callers retain the explicit CPU-only entry point");
 });
+
+test("map point i of m is the track centre at lap fraction i/m on every circuit", () => {
+  const bad = [];
+  let worst = 0;
+  for (const def of Tracks.LIST) {
+    const track = Tracks.buildCenterline(def, { line: false, banking: false });
+    const { n, total, px, pz, map } = track, m = map.length;
+    assert.equal(m, Math.ceil(n / Math.max(1, Math.floor(n / 200))), `${def.id} point count`);
+    // Undo buildMap's fit: the unit square is centred on the bounds of EVERY node, not of the map points.
+    const maxX = Math.max(...px), minX = Math.min(...px), maxZ = Math.max(...pz), minZ = Math.min(...pz);
+    const span = Math.max(maxX - minX, maxZ - minZ), midX = (maxX + minX) / 2, midZ = (maxZ + minZ) / 2;
+    const at = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
+    let err = 0;
+    for (let i = 0; i < m; i++) {
+      Tracks.sample(track, i / m * total, at);
+      err = Math.max(err, Math.hypot(midX + (0.5 - map[i][0]) * span - at.p[0], midZ + (0.5 - map[i][1]) * span - at.p[2]));
+    }
+    worst = Math.max(worst, err);
+    if (!(err < 0.001)) bad.push(`${def.id} ${err.toFixed(2)} m`);
+  }
+  assert.deepEqual(bad, [], `${bad.length} of ${Tracks.LIST.length} circuits off, worst ${worst.toFixed(2)} m`);
+});

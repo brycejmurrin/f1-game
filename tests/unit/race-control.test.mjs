@@ -1221,6 +1221,14 @@ test("all-DNF fallback leaves flagged and no-flag running references unchanged",
   assert.deepEqual({ ...RC.shortRun([runner, fartherRetiree], 20) }, { laps: 5, of: 20 }, "live reference remains authoritative until everyone retires");
 });
 
+test("a race that reached the flag is complete however few laps were green: full points by design (#15212)", () => {
+  const RC = load(null);
+  const field = [{ lap: 4, prog: 4000, finished: true, greenLaps: 0 }, { lap: 3, prog: 3900, greenLaps: 0 }];
+  assert.equal(RC.shortRun(field, 3), null, "flagged behind the safety car: SeasonCal.payTable pays the full table on null");
+  field[0].finished = false;
+  assert.deepEqual({ ...RC.shortRun(field, 3) }, { laps: 3, greenLaps: 0, of: 3 }, "the same race cut short is judged on its green laps");
+});
+
 test("replay flag snapshots bypass live hazards and red restarts, and normal apply/reset release ownership", () => {
   let queries = 0;
   const RC = load({ active: () => true, hazards: () => { queries++; return hazards(20, 20); } });
@@ -1757,6 +1765,72 @@ function stormHazardRace(total) {
 
 const STORM_IN = "STORM EASING — SAFETY CAR IN THIS LAP";
 const stormIns = (notes) => notes.filter((m) => m === STORM_IN).length;
+
+// #15457: a storm race with one parked car (`off` puts it in the runoff). `parkAt`: when it stops, in raceT seconds.
+function stormParkedRace({ practice = false, off = false, parkAt = 30 } = {}) {
+  const debris = { active: () => false };
+  const { Storm } = loadStormControl(debris);
+  const car = { ...runner(7, 1500), x: off ? 7 : 0 };
+  const G = makeCtx({ practice, raceT: 30, raceWeather: "storm", cars: [car], track: { total: 3000 } });
+  const rc = load(debris, { Storm, StoppedCars: stoppedCars() }).create(G);
+  const levels = [];
+  const adv = (secs) => {
+    for (let i = 0, n = Math.round(secs * 60); i < n; i++) {
+      G.raceT += 1 / 60;
+      if (G.raceT >= parkAt) { car.speed = 0; car.retired = true; }
+      rc.update(1 / 60); levels.push(rc.level);
+    }
+  };
+  return { rc, G, adv, levels };
+}
+
+test("#15457: a storm easing hands off directly to the stopped car's flag", () => {
+  for (const practice of [false, true]) {
+    const r = stormParkedRace({ practice, off: practice }), target = practice ? 1 : 2;   // runoff YELLOW, on-road VSC
+    r.adv(20);
+    assert.equal(r.rc.level, target + 1, "the storm holds the higher flag");
+    r.G.raceWeather = "rain"; r.levels.length = 0;
+    r.adv(2);
+    assert.ok(r.levels.every((l) => l >= target), "no green gap");
+    assert.equal(r.rc.level, target);
+    assert.equal(r.rc.info().sector, practice ? 1 : -1);
+  }
+});
+
+test("#15457: after a storm longer than the cap, the hazard flag gets its own cap", () => {
+  const r = stormParkedRace({ parkAt: 130 });
+  r.adv(120);   // 120 s of storm SC, past the 90 s hazard cap; the car has been stopped for 20 s
+  assert.equal(r.rc.level, 3);
+  r.G.raceWeather = "rain"; r.levels.length = 0;
+  r.adv(10);
+  assert.ok(r.levels.every((l) => l >= 2), "the VSC stays out while the car is there");
+  assert.equal(r.rc.level, 2);
+});
+
+test("#15457: a pile that reaches the storm's own level as it releases keeps the safety car, on its own cap", () => {
+  const r = stormHazardRace(8), seen = [];
+  r.adv(120);   // past the 90 s hazard cap
+  r.G.raceWeather = "rain";
+  r.adv(0.5);   // the release tick is next; grow the pile between two hazard queries
+  assert.equal(r.rc.snapshot().wxHeld, 3);
+  while (r.rc.snapshot().wxHeld && seen.length < 60) { r.setTotal(12); r.adv(1 / 60); seen.push(r.rc.level); }
+  for (let i = 0; i < 20; i++) { r.adv(1); seen.push(r.rc.level); }
+  assert.ok(seen.every((l) => l === 3), seen.join());
+  assert.equal(r.rc.info().cause, "SAFETY CAR");
+});
+
+test("#15457: a capped hazard picture stays masked when the storm hold over it ends", () => {
+  const r = stormHazardRace(8);   // a VSC picture that never clears
+  r.G.raceWeather = "dry";
+  r.adv(1);
+  assert.equal(r.rc.level, 2);
+  r.adv(90);
+  assert.equal(r.rc.level, 0, "the hard cap dropped it");
+  r.G.raceWeather = "storm"; r.adv(5);
+  assert.equal(r.rc.level, 3);
+  r.G.raceWeather = "rain"; r.adv(2);
+  assert.equal(r.rc.level, 0, "the re-arm hold still masks the same picture");
+});
 
 test("#8171: storm easing announces the safety car in only when the aggregate flag drops", () => {
   const debris = stormHazardRace(12);

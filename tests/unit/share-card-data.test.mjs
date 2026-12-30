@@ -193,6 +193,12 @@ test("fromSeason clamps to ten rows and keeps a lower-ranked player as the tenth
   assert.equal(top.title, "FINAL CHAMPIONSHIP");
 });
 
+test("fromSeason names the sprint and its round while the Grand Prix is still to come (#15380)", () => {
+  const data = load(), rows = [{ code: "AAA", value: "8 pts" }];
+  assert.equal(data.fromSeason(rows, { round: 0, rounds: 24, sprint: true }).subtitle, "AFTER THE SPRINT, ROUND 1 / 24");
+  assert.equal(data.fromSeason(rows, { round: 6, rounds: 24, sprint: false }).subtitle, "AFTER ROUND 6 / 24");
+});
+
 function loadCareer() {
   const stored = new Map();
   const ctx = vm.createContext({

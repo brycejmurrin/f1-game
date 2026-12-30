@@ -132,16 +132,26 @@ window.AriaState = (function () {
   // outranks the wrapping label, so a screen reader heard the raw step ("11")
   // where the screen showed "84%". Mirrored from the readout — the one place the
   // formatting already lives — whenever it differs from the bare number.
+  const mirroredValues = new WeakMap();
   function syncValueText(root) {
     for (const input of root.querySelectorAll('input[type="range"][id]')) {
+      // A control can supply richer text (mix units, seek times), even after our first pass.
+      const current = input.getAttribute("aria-valuetext");
+      if (current !== null && current !== mirroredValues.get(input)) continue;
       // MOVE & SIZE predates the readout-id convention. Only its three
       // known ranges may borrow the formatted value in their own label.
       const out = document.getElementById(input.id + "-v") ||
         (/^pm-hl-[xys]$/.test(input.id) && input.closest("label")?.querySelector(".tune-label")?.querySelector("b"));
       const text = out ? out.textContent.trim() : "";
       if (text && text !== String(input.value)) {
-        if (input.getAttribute("aria-valuetext") !== text) input.setAttribute("aria-valuetext", text);
-      } else if (input.hasAttribute("aria-valuetext")) input.removeAttribute("aria-valuetext");
+        if (current !== text) {
+          input.setAttribute("aria-valuetext", text);
+          mirroredValues.set(input, text);
+        }
+      } else if (current !== null) {
+        input.removeAttribute("aria-valuetext");
+        mirroredValues.delete(input);
+      }
     }
   }
 
