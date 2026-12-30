@@ -62,7 +62,6 @@ const PARSED = [
   "tools/car/audit-parts.mjs",
   "tools/car/cockpit-pale-sweep.mjs",
   "tools/car/crest-sweep.mjs",
-  "tools/car/logo-authored-sweep.mjs",
   "tools/car/trace-logo.mjs",
   "tools/gfx/batch-visible-probe.mjs",
   "tools/gfx/chunk-reach.cjs",

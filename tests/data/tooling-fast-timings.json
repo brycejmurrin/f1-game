@@ -1320,7 +1320,6 @@
     "tests/unit/train-size.test.mjs": 70,
     "tests/unit/train-status.test.mjs": 90,
     "tests/unit/transcript-digest.test.mjs": 400,
-    "tests/unit/transcripts-cli.test.mjs": 260,
     "tests/unit/transition-direct-calls.test.mjs": 1200,
     "tests/unit/transition-order-vm.test.mjs": 6450,
     "tests/unit/tree-counts-at-ref.test.mjs": 10850,
