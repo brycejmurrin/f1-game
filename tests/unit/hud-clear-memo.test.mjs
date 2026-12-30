@@ -95,17 +95,17 @@ test("clearMemo: a node swapped for another at an equal element count forces a p
 
 // #15641: the fixed node lookups are kept between passes, and dropped when the HUD's nodes change.
 function nodeDoc() {
-  const mk = (id) => ({ id, isConnected: true, children: [] });
+  let btns = [];   // document order
+  const mk = (id) => ({ id, isConnected: true, compareDocumentPosition(o) { return btns.indexOf(o) > btns.indexOf(this) ? 4 : 2; } });
   const all = { length: 40 }, asked = [];
-  const byId = { "hud-rel": mk("hud-rel"), "dock-left": mk("dock-left"), "dock-right": mk("dock-right") };
-  let btns = [mk("a"), mk("b")];
-  byId["dock-left"].children = [btns[0]]; byId["dock-right"].children = [btns[1]];
+  const byId = { "hud-rel": mk("hud-rel") };
+  btns = [mk("a"), mk("b")];
   const doc = { getElementsByTagName: () => all, getElementById: (id) => byId[id] || null,
     querySelector: (s) => { asked.push(s); return byId[s.slice(1)] || null; },
     querySelectorAll: (s) => { asked.push(s); return btns.filter((b) => b.isConnected); } };
   const sb = {};
   vm.runInNewContext(SRC, sb, { filename: absSrc("js/ui/hud-layout-pack.js") });
-  return { mk, all, asked, byId, doc, nodes: sb.HudLayoutPack.nodeTable(doc, ["dock-left", "dock-right"]), setBtns: (b) => { btns = b; }, btns: () => btns };
+  return { mk, all, asked, byId, doc, nodes: sb.HudLayoutPack.nodeTable(doc), setBtns: (b) => { btns = b; }, btns: () => btns };
 }
 const swap = (list) => Array.from(list, (e) => e.id).join();
 
@@ -115,7 +115,7 @@ test("nodeTable: an unchanged HUD is looked up once", () => {
   assert.deepEqual(h.asked, ["#hud-rel", ".touchbtn"]);
 });
 
-test("nodeTable: a replaced node, an added node and a dock re-parent are each picked up", () => {
+test("nodeTable: a replaced node, an added node and a moved node are each picked up", () => {
   const h = nodeDoc();
   h.nodes.get("#hud-rel"); h.nodes.list(".touchbtn");
   h.byId["hud-rel"].isConnected = false;   // replaced at an equal element count
@@ -126,8 +126,8 @@ test("nodeTable: a replaced node, an added node and a dock re-parent are each pi
   h.setBtns([...h.btns(), h.mk("d")]); h.all.length++;
   assert.equal(swap(h.nodes.list(".touchbtn")), "a,c,d", "a list member added");
   const [a, c, d] = h.btns();
-  h.setBtns([c, a, d]); h.byId["dock-left"].children = [c]; h.byId["dock-right"].children = [a];
-  assert.equal(swap(h.nodes.list(".touchbtn")), "c,a,d", "groups swapped between the docks: document order changed");
+  h.setBtns([c, a, d]);
+  assert.equal(swap(h.nodes.list(".touchbtn")), "c,a,d", "a re-parent at an equal element count: document order changed");
 });
 
 test("nodeTable: a missing node is asked again, and a document with no element count keeps nothing", () => {

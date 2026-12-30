@@ -7,23 +7,19 @@ const HudLayoutPack = (function () {
   const rectsHit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
   /** Lookups of the fixed HUD nodes, kept between clearance passes (#15641). Kept answers are dropped when the live
-   *  element count changes, a node leaves the document, or a group moves between the `dockIds` (list order). Only for
+   *  element count changes, a node leaves the document, or a list is no longer in document order (a re-parent). Only for
    *  selectors on ids and classes nothing toggles: never the data-hl* lists. A miss is asked again every time, and a
    *  document with no live element list (harness) is asked every time. */
-  function nodeTable(doc, dockIds = []) {
+  function nodeTable(doc) {
     const one = new Map(), many = new Map();
-    let all = null, count = -1, kids = [];
+    let all = null, count = -1;
     const live = (el) => el.isConnected;
+    const inPlace = (el, i, els) => live(el) && (!i || !!(els[i - 1].compareDocumentPosition?.(el) & 4));   // 4: FOLLOWING
     function fresh() {
       if (!all) all = doc.getElementsByTagName ? doc.getElementsByTagName("*") : null;
       if (!all) return false;
       if (all.length !== count) { count = all.length; one.clear(); many.clear(); }
       return true;
-    }
-    function dockKids() {
-      const out = [];
-      for (const id of dockIds) { const d = doc.getElementById?.(id); out.push(d); if (d?.children) out.push(...d.children); }
-      return out;
     }
     return {
       get(sel) {
@@ -35,13 +31,8 @@ const HudLayoutPack = (function () {
       },
       /** The shared array: read it, never write to it. */
       list(sel) {
-        const keep = fresh();
-        if (keep) {
-          const now = dockKids();
-          if (now.length !== kids.length || now.some((k, i) => k !== kids[i])) { kids = now; many.clear(); }
-          const was = many.get(sel);
-          if (was && was.every(live)) return was;
-        }
+        const keep = fresh(), was = keep && many.get(sel);
+        if (was && was.every(inPlace)) return was;
         const els = Array.from(doc.querySelectorAll(sel));
         if (keep && els.length) many.set(sel, els);
         return els;
