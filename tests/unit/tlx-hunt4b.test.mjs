@@ -595,6 +595,7 @@ test("a WebGPU garage photo draws once into a readable target after a race", asy
       _captureSource: "post", _captureDraw: false, _softBlit: soft, _blitRT: garage, post: { captureTarget: () => race },
       _displayCanvas: soft ? { width: 1, height: 1 } : null,
       ownGL: null, renderer: { backend: {}, setRenderTarget(rt) { target = rt; }, readRenderTargetPixelsAsync() {} },
+      baySmooth: () => false,   // desktop: no phone bay resolve (#15769, tlx-round2)
       _xr: { paint: () => false },   // no eyes latched: the flat path (tlx-xr.js, #7875 PR B3)
       _readLdr: async rt => { assert.equal(rt, garage); return {w: 1, h: 1, data: [41, 52, 63, 255]}; },
       isWebGPU: () => true, pinSkyMaterial() {}, _gpuLastOperation: "", _ensureBlitRT: () => garage, _blitAsked() {},
@@ -928,7 +929,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {};
     const coWarms = [], _coWarm = async (front = false) => { coWarms.push({ front, tg: renderer.getRenderTarget(), mrt: renderer.getMRT() }); };
-    const warmPlusOn = () => true, casterWarmOn = warmPlusOn, wantMirrorWarm = () => true, softOutRT = () => null;
+    const warmPlusOn = () => true, casterWarmOn = warmPlusOn, wantMirrorWarm = () => true, softOutRT = () => null, baySmooth = () => false;
     const I = new THREE.Matrix4().toArray();
     const _postF = { proj: I, invProj: I, invVP: I, viewProj: I, upVS: [0, 1, 0], time: 0, sunVS: [0, 0, -1], noEnv: NOENV };
     const _warmHistory = [];   // tlx.js keeps every warm's stages (B·H8 prep timeline)

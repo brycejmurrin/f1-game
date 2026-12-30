@@ -1656,6 +1656,26 @@
       }
     }
 
+    // #15769: a phone garage frame, already drawn into `rt` in the canvas's own 8-bit colour, resolved by the FXAA pass
+    // alone: no exposure, grade, mirror or lens. tlx.js baySmooth() decides which frames.
+    function resolveBay(rt) {
+      const prevAutoClear = renderer.autoClear;
+      try {
+        clearLast(); _prevOk = false;
+        if (AA) AA.skipped();
+        P.fxaa.tex.value = rt.texture;
+        P.fxaa.U.texel.value.set(1 / rt.width, 1 / rt.height);
+        vset(P.fxaa, rt.width, rt.height);
+        setMirror(null);   // a race's last inset must not reach captureTarget()'s replay
+        if (P.fxaa.mirTex) fxaaMirror(false);
+        bindLens(null);
+        runPass(P.fxaa.mat, null);
+        _last.fxaa = true;
+        _lastPresentRT = ldrRT;   // replay the same resolve in captureTarget()
+        shedCaptures();
+      } finally { renderer.autoClear = prevAutoClear; }
+    }
+
     // A-P1 / A-P2 / A-P2W: the scene depth, ssrTag and velocity store DISCARDS live in tlx-post-discard.js
     // (TLXShaders.postDiscard, #7926 m4); this chain keeps the rules that say what a frame's post reads.
     const _disc = window.TLXShaders.postDiscard.create({
@@ -1820,6 +1840,8 @@
       enabled: () => true,
       hdrOk: () => hdr,
       photoFocusAvailable,
+      resolveBay: viz ? null : resolveBay,
+      warmBay() { compileCanvas(P.fxaa.mat); return _warmCompiles; },   // the canvas FXAA program under resolveBay's null MRT
       endPhotoFocus() {
         if (!_hiLive?.dof && !_hiLive?.motionBlur) releaseCine();
         else { _focusOk = false; lastTap = null; }

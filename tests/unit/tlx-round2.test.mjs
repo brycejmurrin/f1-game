@@ -576,6 +576,7 @@ test("TLX direct soft present matches the overlay during garage and post recover
     let _blitRT, _blitIdle, _blitT, _gpuLastOperation, _captureSource, _postRetryAt, _postRebuild, _postStrikes = 0, _postCleanN = 0;
     const postClean = () => {};   // the strike reset (gap-tlx F4): render-final-contracts runs the real one
     let _softBlit = true, _captureDraw = false, post = null;
+    const baySmooth = () => false;   // #15769: a soft blit is never a smoothed bay frame (paintBay below)
     ${TLX.slice(blitSize, blitEnd)}
     ${TLX.slice(paint, paintEnd)}
     function frame(noEnv) {
@@ -651,4 +652,72 @@ test("#11341 R3: a throwing PCSS blocker setup disposes its render target and ma
   const bmat = mats.filter((m) => typeof m.customProgramCacheKey === "function" && m.customProgramCacheKey() === "tlx-blocker-gl");
   assert.equal(bmat.length, 1);
   assert.equal(bmat[0].disposed, 1, "and the blocker material");
+});
+
+/* #15769: which frames baySmooth() / paintCanvas() (tlx.js, run here over a stub renderer) end in resolveBay(). A phone's
+ * canvas has no MSAA and its garage (noEnv) frames skip the post chain, so the car's edges had no smoothing at all. */
+const bayAt = TLX.indexOf("      const baySmooth = "), bayEnd = TLX.indexOf("      const dropTo =", bayAt);
+assert.ok(bayAt > 0 && bayEnd > bayAt, "the baySmooth / paintCanvas needles moved: check this test, not the code");
+
+/** One paintCanvas() on a phone garage frame, with `over` changing single facts. */
+function paintBay(over = {}) {
+  const f = { mobile: true, noEnv: true, softAdapter: false, softBlit: false, softwareGL: false, xr: false, viz: null, post: true, capture: false, throws: false, ...over };
+  const log = [];
+  const rt = { width: 1704, height: 786 };
+  const post = f.post ? { resolveBay: (t) => { if (f.throws) throw new Error("resolve"); log.push(["fxaa", t]); } } : null;
+  const run = new Function("f", "post", "log", "rt", `
+    const _tier = { mobile: f.mobile }, _postF = { noEnv: f.noEnv, proj: true }, softwareGL = f.softwareGL, _xrActive = f.xr, vizMat = f.viz;
+    const softGpu = () => f.softAdapter || f.softBlit, _softBlit = f.softBlit, _displayCanvas = null, _captureDraw = f.capture;
+    const scene = {}, camera = {}, W = 852, H = 393, _xr = { paint: () => f.xr }, pinSkyMaterial = () => {}, _rearmRuns = () => {}, _queueSoftBlit = () => log.push(["softblit"]);
+    let _gpuLastOperation = "", _captureSource = "stale", target = "unset";
+    const renderer = { domElement: { width: rt.width, height: rt.height }, setRenderTarget(t) { target = t; } };
+    const _ensureBlitRT = (w, h) => { log.push(["rt", w, h]); return rt; };
+    const _renderTimed = () => log.push(["scene", target]);
+    ${TLX.slice(bayAt, bayEnd)}
+    paintCanvas({});
+    return _captureSource;
+  `);
+  return { source: run(f, post, log, rt), log, rt };
+}
+
+test("#15769: a phone garage frame draws the scene once into a canvas-sized target, then one FXAA pass", () => {
+  const { source, log, rt } = paintBay();
+  assert.deepEqual(log, [["rt", 1704, 786], ["scene", rt], ["fxaa", rt]], "canvas-sized, not the 852x393 render size");
+  assert.equal(source, "post", "a screenshot replays the resolve, so a saved photo is the smoothed picture");
+  assert.equal(paintBay({ capture: true }).source, "post", "the same for a capture draw");
+});
+
+test("#15769: every other direct frame keeps the canvas path", () => {
+  for (const [name, over] of [["desktop (its canvas has MSAA)", { mobile: false }], ["a world frame after post failed", { noEnv: false }],
+    ["software GL (its garage stays direct)", { softwareGL: true }], ["the ?viz= bisect", { viz: {} }], ["no post chain", { post: false }]]) {
+    const { source, log } = paintBay(over);
+    assert.deepEqual(log, [["scene", null]], name);
+    assert.equal(source, "canvas", name);
+  }
+  assert.deepEqual(paintBay({ softBlit: true }).log.map((x) => x[0]), ["rt", "scene", "softblit"], "the soft blit keeps its own readback");
+  assert.deepEqual(paintBay({ softAdapter: true }).log, [["scene", null]], "a software adapter without the blit");
+  assert.deepEqual(paintBay({ xr: true }).log, [], "XR paints its own layer");
+});
+
+test("#15769: a throwing resolve reaches present()'s ladder, which repaints with post gone", () => {
+  assert.throws(() => paintBay({ throws: true }), /resolve/);
+  assert.deepEqual(paintBay({ post: false }).log, [["scene", null]]);
+});
+
+test("#15769: the garage warm compiles against the smoothed frame's own target and program", async () => {
+  const from = TLX.indexOf("        if (garageSceneOnly) {"), to = TLX.indexOf("        pinSkyMaterial();\n        mintLateLit();", from);
+  assert.ok(from > 0 && to > from, "the garage warm needles moved: check this test, not the code");
+  const warm = async (bay) => {
+    const log = [];
+    await new Function("log", "bay", `return (async () => {
+      const garageSceneOnly = true, lit = null, fx = null, scene = {}, camera = {}; let _gpuLastOperation = "", target;
+      const renderer = { setMRT() {}, setRenderTarget(t) { target = t; }, async compileAsync() { log.push(target); } };
+      const baySmooth = () => bay, bayTarget = () => "bay", softOutRT = () => "soft", warmShowSky = () => {}, _coWarm = async () => {};
+      const post = { async warmBay() { log.push("fxaa"); } };
+      ${TLX.slice(from, to)}
+    })()`)(log, bay);
+    return log;
+  };
+  assert.deepEqual(await warm(true), ["bay", "fxaa"]);
+  assert.deepEqual(await warm(false), ["soft"], "the soft path warms as before");
 });
