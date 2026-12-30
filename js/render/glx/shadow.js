@@ -196,8 +196,8 @@ void main() {
       // frame (~22 tiny body meshes — trivial), giving real sun-projected car
       // shadows with correct direction/length and car-on-car shadowing; the blob
       // decal stays as the contact-AO term. Desktop only: the mobile tier keeps
-      // blob-only (memory + fill cost), and WGX has no car pass yet (game.js
-      // guards on gfx.carShadowBegin).
+      // blob-only (memory + fill cost). WGX has its own car pass
+      // (wgx-shadow.js), off on its lite tier.
       S.carEnabled = false;
       if (ok && !core.IS_MOBILE) {   // true desktop only - a per-frame pass is the HIGH-tier lag, not a memory cap
         const car = keepComplete(makeDepthTarget(CAR_SHADOW_SIZE));
@@ -379,7 +379,7 @@ void main() {
 
     // Dynamic CAR shadow pass — same depth program/caster as shadowBegin, but
     // into the small per-frame car map. Runs before begin() each frame (game.js
-    // guards on this method existing, so WGX silently keeps blob-only shadows).
+    // guards on this method existing).
     function carShadowBegin(lightVP, boxScale) {
       if (!S.carEnabled || gone()) { disarmPass(); return; }
       setDepthMask(true);
@@ -416,8 +416,7 @@ void main() {
     // above, into the 512² lamp map from a PERSPECTIVE lamp frustum. `lightIdx`
     // is the lamp's record index in this frame's frame.lights (the lit pass
     // gates its PCF to that loop slot; the godray pass re-maps it to its own
-    // nearest-N ordering). game.js guards on this method existing, so WGX
-    // silently keeps unshadowed lamp cones.
+    // nearest-N ordering). Callers guard on this method existing.
     function lampShadowBegin(lightVP, lightIdx) {
       if (!S.lampEnabled || gone()) { disarmPass(); return; }
       setDepthMask(true);
