@@ -5343,8 +5343,8 @@ test("driving feel: the player tows with the AI's window and gain, the fronts lo
 test("SHADOW SOFTEN help says what the slider does, on a phone too (#15596)", () => {
   const lighting = read("js/lighting/knobs.js");
   assert.match(lighting, /edge blurs as it falls further from the object/, "the distance-based look, in plain words");
-  assert.match(lighting, /On a phone the slider sets one blur for every shadow edge/,
-    "phones scale one fixed radius (tsl-lit.js: R = 3 * pcssPen / 80), so the help must not call the slider a no-op there");
+  assert.match(lighting, /On a phone, THREE\.JS sets one blur for every shadow edge/,
+    "THREE.JS phones scale one fixed radius (tsl-lit.js: R = 3 * pcssPen / 80), so the help must not call the slider a no-op there");
   assert.doesNotMatch(lighting, /this slider does nothing on that path only/);
 });
 
