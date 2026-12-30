@@ -1860,6 +1860,26 @@ jobs:
         if: needs.select.outputs.geometry != 'false' && matrix.shard == 3
         run: node tools/track/verify-track.cjs --all
 
+  # Un-suffixed check name for pages-reuse-verdict.sh (exact match on
+  # "Per-circuit geometry sweeps"). Needs the matrix so every suite shard
+  # must be green; ci-verdict needs this job too.
+  sweeps-roll-up:
+    name: Per-circuit geometry sweeps
+    needs: [select, sweeps]
+    if: ${{ (always() && !cancelled() && needs.select.result == 'success' && (needs.sweeps.result != 'skipped' || (needs.select.outputs.geometry == 'false' && needs.select.outputs.geometry_targeted == ''))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every sweep shard succeeded or the planner proved no sweep applies
+        env:
+          SWEEPS_RESULT: ${{ needs.sweeps.result }}
+          GEOMETRY: ${{ needs.select.outputs.geometry }}
+          TARGETED: ${{ needs.select.outputs.geometry_targeted }}
+        run: |
+          test "$SWEEPS_RESULT" = success || {
+            test "$SWEEPS_RESULT" = skipped && test "$GEOMETRY" = false && test -z "$TARGETED"
+          }
+
   # A CHANGED CIRCUIT AGAINST ITS LIMITS, ON THE DRAFT (#15439). The sweeps above skip drafts, so a circuit over its
   # triangle limit went red only after `land`, or in the train with other PRs aboard. This job runs the limit and pin
   # suites of tools/ci/geometry-paths.mjs DRAFT_CIRCUIT_SUITES for the changed circuits only; a draft that touches no
@@ -1895,26 +1915,6 @@ jobs:
         run: |
           echo "circuits: ${APEX_CIRCUITS:-(engine change: the fixed pins only)}"
           node tools/ci/run-group.mjs test:sweeps --test-timeout=900000 "--files=$SUITES"
-
-  # Un-suffixed check name for pages-reuse-verdict.sh (exact match on
-  # "Per-circuit geometry sweeps"). Needs the matrix so every suite shard
-  # must be green; ci-verdict needs this job too.
-  sweeps-roll-up:
-    name: Per-circuit geometry sweeps
-    needs: [select, sweeps]
-    if: ${{ (always() && !cancelled() && needs.select.result == 'success' && (needs.sweeps.result != 'skipped' || (needs.select.outputs.geometry == 'false' && needs.select.outputs.geometry_targeted == ''))) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Every sweep shard succeeded or the planner proved no sweep applies
-        env:
-          SWEEPS_RESULT: ${{ needs.sweeps.result }}
-          GEOMETRY: ${{ needs.select.outputs.geometry }}
-          TARGETED: ${{ needs.select.outputs.geometry_targeted }}
-        run: |
-          test "$SWEEPS_RESULT" = success || {
-            test "$SWEEPS_RESULT" = skipped && test "$GEOMETRY" = false && test -z "$TARGETED"
-          }
 
   smoke:
     name: Smoke (page boots, __apex responds)
