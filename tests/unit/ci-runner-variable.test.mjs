@@ -1,5 +1,5 @@
 // ci-runner-variable — the runner label as a repo variable (D-RUNNER): which jobs may read it, the fork fallback,
-// the five jobs on a literal Ubicloud label, and that every other job resolves to a GitHub-hosted runner. docs/TESTING.md §CI runners.
+// the Node suites on a literal Ubicloud label, and that every other job resolves to a GitHub-hosted runner. docs/TESTING.md §CI runners.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +16,8 @@ const workflows = fs.readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
   .map((f) => ({ file: f, doc: parseYAML(fs.readFileSync(path.join(WF_DIR, f), "utf8")) }));
 
 // The ONLY jobs whose runner may come from a repo variable, and the variable each reads. Land, the gate, Pages, the
-// deploy, the guards roll-up and the lints are not here: they stay literal `ubuntu-latest`. Nor are the Node suites and
-// the guard shards: their Ubicloud label is a literal in the expression (UBICLOUD below), read from no variable.
+// deploy, the guards and the lints are not here: they stay literal `ubuntu-latest`. Nor are the Node suites:
+// their Ubicloud label is a literal in the expression (UBICLOUD below), read from no variable.
 const ALLOWED = {
   "browser-group.yml:group": "APEX_BROWSER_RUNNER",
   "ci.yml:selected": "APEX_CI_BROWSER_RUNNER",
@@ -28,8 +28,9 @@ const EXPR = {
   "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}",
 };
 
-// The five jobs on Ubicloud (2026-12-30, Bryce "Let's try ubicloud directly"), and the one expression they all carry.
-const UBICLOUD_JOBS = ["ci.yml:node-suites", "ci.yml:guards-a", "ci.yml:guards-b", "ci.yml:guards-c", "ci.yml:guards-d"];
+// The Node suites on Ubicloud (2026-12-30, Bryce "Let's try ubicloud directly"). The guard shards tried it for one
+// ready run (52732221392) and came back: tooling C redded a load-scaled bench there.
+const UBICLOUD_JOBS = ["ci.yml:node-suites"];
 const UBICLOUD = "${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}";
 
 function jobs() {
@@ -69,9 +70,10 @@ test("only the two browser jobs read a runner variable", () => {
   }
 });
 
-test("land, gate, Pages, deploy, the guards roll-up and the lints stay on literal ubuntu-latest", () => {
+test("land, gate, Pages, deploy, the guards and the lints stay on literal ubuntu-latest", () => {
   // lints installs apt packages (glslang, shellcheck), go and cargo binaries: it stays GitHub-hosted.
-  const must = ["ci.yml:guards", "ci.yml:lints", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select"];
+  const must = ["ci.yml:guards", "ci.yml:lints", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select",
+    "ci.yml:guards-a", "ci.yml:guards-b", "ci.yml:guards-c", "ci.yml:guards-d"];
   // (No other job reads a variable at all: the first test's reader map is exact.)
   for (const f of ["land.yml", "pages.yml"]) {
     const wf = workflows.find((w) => w.file === f);
@@ -96,7 +98,7 @@ test("unset browser variables use ubuntu-24.04 for every event", () => {
 });
 
 // Ubicloud was removed on 2026-12-29 (it stopped starting jobs) and retried on 2026-12-30 with a literal label.
-test("the Node suites and the four guard shards, and no other job, carry the literal Ubicloud expression", () => {
+test("the Node suites, and no other job, carry the literal Ubicloud expression", () => {
   const named = jobs().filter(({ job }) => /ubicloud/i.test(JSON.stringify(job["runs-on"] ?? ""))).map((j) => j.key).sort();
   assert.deepEqual(named, [...UBICLOUD_JOBS].sort());
   for (const key of UBICLOUD_JOBS) assert.equal(jobs().find((j) => j.key === key)?.job["runs-on"], UBICLOUD, key);

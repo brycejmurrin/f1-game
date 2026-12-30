@@ -822,12 +822,14 @@ cargo installs) are literal `ubuntu-latest`, while `renderer-macos` uses `macos-
 (`tests/unit/ci-runner-variable.test.mjs` pins the list).
 
 **Ubicloud, literal label (Bryce, 2026-12-30: "Let's try ubicloud directly").** The pure Node matrix (`node-suites`)
-and the structural guard shards (`guards-a`…`guards-d`) run on `ubicloud-standard-4` for this repo's own
+runs on `ubicloud-standard-4` for this repo's own
 `pull_request`, and on `ubuntu-latest` for a merge-train head (`train/*`, `train-next/*`), a fork, the nightly and
 every pages.yml call. The label is written in `ci.yml`; no repository variable routes these jobs. Ubicloud was removed
 on 2026-12-29 (it stopped starting jobs from 21:54Z and held every open PR) and retried the next day because GitHub's
 40-slot pool tripled green CI wall time (retro #15683 Q1). **Rollback:** if those jobs sit queued again, revert the
-commit that added the label.
+commit that added the label. The guard shards (`guards-a`…`guards-d`) tried the same label for one
+ready run (52732221392) and went back to `ubuntu-latest`: tooling C redded a load-scaled bench there
+(`car-detail-tiers.test.mjs` refine, 485.9 against 450 ms scaled), so timing benches stay on GitHub-hosted runners.
 
 **Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a managed leg (no apt mirror
 answered), so the train and the nightly no longer read the variable. Bryce deleted `APEX_CI_BROWSER_RUNNER` as a
