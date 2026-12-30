@@ -37,7 +37,7 @@ deploy_sync_merge() { local sha="$1" subj="$2" parents="$3" deploy_ref tip p2
   esac
   [ "$(printf '%s' "$parents" | wc -w)" = 2 ] || return 1
   deploy_ref="refs/remotes/$REMOTE/claude/f1-game-project-26h3ng"
-  tip=$(git rev-parse "$deploy_ref" 2>/dev/null) || return 1
+  tip=$(git rev-parse "$deploy_ref" 2>/dev/null) || tip=$(git rev-parse "$DEPLOY" 2>/dev/null) || return 1
   p2=$(printf '%s' "$parents" | awk '{print $2}')
   [ -n "$p2" ] && git merge-base --is-ancestor "$p2" "$tip" 2>/dev/null || return 1
   [ -z "$(git diff-tree --cc --no-commit-id -r "$sha" 2>/dev/null)" ] || return 1
