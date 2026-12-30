@@ -1442,6 +1442,9 @@ def main():
     rule_gh_write(cmds)
     rule_poll(cmds, cmd)
     rule_push_alone(cmds)
+    if d.get("agent_type"):   # a read-only card's Bash scope (#15217); no type or an unlisted one: nothing runs
+        from agent_rules import enforce
+        enforce(d, "Bash")
     if sub:
         rule_marker(cmd, cmds)
     hint = hint_pr_line(cmd)

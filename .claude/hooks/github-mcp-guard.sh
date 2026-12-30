@@ -10,7 +10,7 @@
 #         (a file or ref write on the admin token lands on any branch with no PR, no CI, no pre-push; #12852)
 #   DENY  update_pull_request_branch (sync through tools/ci/sync-pr.mjs)
 #   DENY  actions_run_trigger: any *cancel* / *rerun* method, run_workflow of
-#         pages.yml / ci.yml; the ORCHESTRATOR (steward §CI; github_rules.is_orchestrator) passes cancels, rerun_failed_jobs, ci.yml, deploy-branch pages.yml
+#         pages.yml / ci.yml; the ORCHESTRATOR (steward §CI; github_rules.is_orchestrator) passes cancel_workflow_run (never force_cancel, D-064), rerun_failed_jobs, ci.yml, deploy-branch pages.yml
 #   ASK   update_pull_request with state "closed"
 #   DENY  issue_write / update_issue whose `labels` (it REPLACES the list) differs from the live labels by anything
 #         but ONE name (live from `gh api`; unknown → ask); then the label and body rules bash-guard.py enforces, from
@@ -67,10 +67,10 @@ if op == "update_pull_request_branch":
     emit("deny", "update-branch merges the base on GitHub as the token's owner; sync through `node tools/ci/sync-pr.mjs <branch>` instead.")
 if op == "actions_run_trigger":
     m, wf, ref = str(ti.get("method") or "").strip().lower(), os.path.basename(str(ti.get("workflow_id") or "").strip().lower()), re.sub(r"^refs/heads/", "", str(ti.get("ref") or "").strip())
-    if orch and (m in ("cancel_workflow_run", "force_cancel_workflow_run", "rerun_failed_jobs") or (m == "run_workflow" and not wf.isdigit() and (wf in ("ci.yml", "ci.yaml") or ref == "claude/f1-game-project-26h3ng"))):
+    if orch and (m in ("cancel_workflow_run", "rerun_failed_jobs") or (m == "run_workflow" and not wf.isdigit() and (wf in ("ci.yml", "ci.yaml") or ref == "claude/f1-game-project-26h3ng"))):
         sys.exit(0)
-    if "cancel" in m:
-        emit("deny", "WORKERS NEVER CANCEL AN ACTIONS RUN (AGENTS.md §Coordination): a queued run holds no slot; your superseded run is replaced by your next push. Only the orchestrator cancels (skill `steward` §CI).")
+    if "force" in m: emit("deny", "No role force-cancels an Actions run (D-064), the orchestrator included: its one cancel is cancel_workflow_run (skill `dispatcher` references/ci-run-acts.md).")
+    if "cancel" in m: emit("deny", "WORKERS NEVER CANCEL AN ACTIONS RUN (AGENTS.md §Coordination): a queued run holds no slot; your superseded run is replaced by your next push. Only the orchestrator cancels (skill `steward` §CI).")
     if "rerun" in m: emit("deny", "The orchestrator re-runs FAILED jobs only (rerun_failed_jobs), for a verdict on an infra failure (skill `steward` §CI); a worker never re-runs from a session (`node tools/ci/ci-rerun.mjs`: a run cancelled with zero failures, once).")
     if m == "run_workflow" and (wf in ("pages.yml", "pages.yaml", "ci.yml", "ci.yaml") or wf.isdigit()):
         emit("deny", "pages.yml is the release train and ci.yml runs on the PR: only the orchestrator dispatches them, by file name, pages.yml on the deploy branch only (" + wf + " @ " + ref + "; skill `steward` §CI).")

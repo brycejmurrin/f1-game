@@ -37,6 +37,9 @@ test("readonly-bash.sh is an allowlist of reads: write shapes, unknown programs 
     "gh api -X PATCH repos/a/b/pulls/1", "gh api repos/a/b/issues/1/labels -f labels[]=x", "wget https://example.com/x", "git tag v1", "git config user.name x",
     "ln -s a b", "chmod +x a", "install a b", "sort -o js/x a", "bash -c 'echo x > js/a'", "awk 'BEGIN{system(\"rm x\")}'", "git diff --output=js/x",
     "node tools/check/ratchets.mjs --update", "unknowncmd x", "echo 'unterminated",
+    // a cloud agent's control verbs, `--account` before or after the verb (#15217)
+    ...["launch --prompt x", "followup bc-1 --text x", "cancel bc-1", "archive bc-1", "delete bc-1", "--account a delete bc-1", "delete --account a bc-1"]
+      .map((v) => `node tools/ci/cursor-agents.mjs ${v}`),
     // write shapes the 2026-11-18 agent-surface exercise found passing (code-hunter probe, #5690)
     "sed -n '1w /tmp/x' a", "sed 's/a/b/w /tmp/x' a", "sed -e 1e a", "yq -i .a=1 f.yml", "uniq a /tmp/b", "tree -o /tmp/x", "xxd -r a /tmp/o",
     "date -s now", "awk '{print > FILENAME}' a", "awk '{print | \"sh\"}' a", "curl -sSo /tmp/x https://e", "curl -XPOST https://e",
@@ -53,7 +56,8 @@ test("readonly-bash.sh is an allowlist of reads: write shapes, unknown programs 
     // reads it refused (same exercise)
     "sed -n 1,5p web/index.html", "sed 's/foo/w/' a", "uniq -c a", "tree -L 2", "xxd a", "awk '{print $1}' a", "curl -sSL -H 'X-d: o' https://e",
     "git symbolic-ref HEAD", "git notes list", "git reflog", "wget -qO- https://e", "wget -qO - https://e", "gh -R a/b pr view 1",
-    "gh --repo a/b pr view 1", "git config user.name", "node --check js/core/log.js", "yq . f.yml"];
+    "gh --repo a/b pr view 1", "git config user.name", "node --check js/core/log.js", "yq . f.yml",
+    ...["list --limit 5", "status bc-1", "--account a list", "transcript bc-1 --grep delete"].map((v) => `node tools/ci/cursor-agents.mjs ${v}`)];
   for (const c of refuse) { const r = sh("tools/hooks/readonly-bash.sh", bashCmd(c)); assert.equal(r.status, 2, `must refuse: ${c}\n${r.stderr}`); assert.match(r.stderr, /read-only reporter|fail closed/); }
   for (const c of allow) { const r = sh("tools/hooks/readonly-bash.sh", bashCmd(c)); assert.equal(r.status, 0, `must allow: ${c}\n${r.stderr}`); }
   assert.equal(sh("tools/hooks/readonly-bash.sh", "junk").status, 2, "fail closed");
@@ -164,6 +168,88 @@ test("every reporter card wires readonly-bash.sh on Bash; the two writers wire t
   // the retired protect-files agent scopes are gone
   const pf = fs.readFileSync(path.join(ROOT, ".claude/hooks/protect-files.py"), "utf8");
   for (const gone of ["READONLY_AGENTS", "SURVEYOR_OK", "REPORTER_OK", "live_playwright_in", "shellparse", "ratchet_raise"]) assert.ok(!pf.includes(gone), `protect-files.py still has ${gone}`);
+});
+
+// #15217: a card's own frontmatter hooks did not fire in two spawns (#15009), so the hooks settings.json wires run the
+// same scripts, keyed on the payload's agent_type.
+const BASH_GUARD = ".claude/hooks/bash-guard.sh", EDIT_GUARD = ".claude/hooks/protect-files.sh";
+const card = (agent_type) => ({ agent_id: "a1", agent_type });
+const MARK = "export APEX_SUBAGENT=1\n";
+
+test("agent_rules.py CARDS equals the scope hooks in the cards' frontmatter", () => {
+  const r = spawnSync("python3", ["-c", "import json, sys; sys.path.insert(0, sys.argv[1]); from agent_rules import CARDS; print(json.dumps(CARDS))",
+    path.join(ROOT, ".claude/hooks")], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const want = {};
+  for (const f of fs.readdirSync(AGENTS).filter((x) => x.endsWith(".md") && x !== "README.md")) {
+    const fm = frontmatter(fs.readFileSync(path.join(AGENTS, f), "utf8"));
+    for (const entry of fm.split(/^ +- matcher: /m).slice(1)) {
+      // the whole entry: one matcher, one command hook, nothing after it
+      const [, matcher, quoted] = /^"([^"\n]+)"\n +hooks:\n +- type: command\n +command: (".*")\s*$/.exec(entry) || [];
+      assert.ok(quoted, `${f}: a hook entry this test cannot read:\n${entry}`);
+      const kind = { Bash: "Bash", "Write|Edit|MultiEdit|NotebookEdit": "Write" }[matcher];
+      const cmd = /^(?:READONLY_BASH_ALLOW='([^']*)' )?\$CLAUDE_PROJECT_DIR\/tools\/hooks\/([\w-]+\.sh)$/.exec(JSON.parse(quoted));
+      assert.ok(kind && cmd, `${f}: ${matcher} → ${quoted} is not a row agent_rules.py can hold`);
+      (want[/^name: (\S+)$/m.exec(fm)[1]] ??= {})[kind] = [cmd[2], cmd[1] || ""];
+    }
+  }
+  assert.deepEqual(JSON.parse(r.stdout), want);
+});
+
+test("bash-guard.sh holds a read-only card to readonly-bash.sh by agent_type; every other caller is judged as before", () => {
+  const run = (command, who = {}, env = {}) => sh(BASH_GUARD, { ...bashCmd(command), ...who }, env);
+  for (const t of ["Explore", "ci-red-triage", "code-hunter", "deploy-research", "finding-verifier", "gardener", "physics-contract-auditor", "pr-reviewer",
+    "prior-art-scout", "sentinel-pass", "session-reader", "shepherd-pass", "surface-reviewer", "verify-agent"]) {
+    const no = run("rm x", card(t));
+    assert.equal(no.status, 2, `${t}: rm is refused`);
+    assert.equal(no.stderr.split(" (")[0], "BLOCKED: `rm` is not on the read-only list — this agent is a read-only reporter", t);
+    const yes = run("git log --oneline -3", card(t));
+    assert.equal(yes.status, 0, `${t}: a read passes\n${yes.stderr}`);
+  }
+  assert.equal(run("echo x > js/core/log.js", card("code-hunter")).status, 2, "a redirect into the tree");
+  assert.equal(run("echo x > scratch/review/notes.md", card("surface-reviewer")).status, 0, "its own report");
+  assert.equal(run(`${MARK}node tools/ci/cursor-agents.mjs delete bc-1`, card("code-hunter")).status, 2, "a cloud agent's delete");
+  assert.equal(run(`${MARK}node tools/ci/cursor-agents.mjs list`, card("code-hunter")).status, 0, "a cloud agent list");
+  // verify-agent's one exception is its own: no other card has it, and an inherited env does not lend it
+  const wt = "git worktree add --detach scratch/verify-base-abc1234-7 origin/x";
+  assert.equal(run(wt, card("verify-agent")).status, 0, "verify-agent's worktree");
+  assert.equal(run(wt, card("code-hunter"), { READONLY_BASH_ALLOW: ".*" }).status, 2, "the exception is not inherited");
+  assert.equal(run("rm x", { agent_type: "code-hunter" }).status, 2, "a session run as the card (--agent)");
+  for (const who of [{}, { agent_id: "a1" }, ...["worker", "general-purpose", "claude", "conflict-resolver", "track-surveyor", "toString"].map(card)])
+    for (const c of ["rm x", "echo x > js/core/log.js", "git commit -m x"]) {
+      const r = run(c, who);
+      assert.equal(r.status, 0, `${JSON.stringify(who)}: ${c}\n${r.stderr}`);
+    }
+});
+
+test("protect-files.sh holds surface-reviewer and track-surveyor to their write scope by agent_type; others are judged as before", () => {
+  const run = (file, who = {}, tool_name = "Write") => sh(EDIT_GUARD,
+    { tool_name, tool_input: { [tool_name === "NotebookEdit" ? "notebook_path" : "file_path"]: path.resolve(ROOT, file), content: "x" }, ...who });
+  for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
+    const no = run("js/core/log.js", card("surface-reviewer"), tool);
+    assert.equal(no.status, 2, `surface-reviewer ${tool}`);
+    assert.equal(no.stderr.split(" (")[0], "BLOCKED: js/core/log.js: surface-reviewer writes only its report, scratch/**.md");
+  }
+  assert.equal(run("/tmp/outside.md", card("surface-reviewer")).status, 2, "outside the repo");
+  assert.equal(run("scratch/review/x.md", card("surface-reviewer")).status, 0, "its report");
+  assert.equal(run("js/track/tracks.js", card("track-surveyor")).stderr.split(" only ")[0], "BLOCKED: js/track/tracks.js: track-surveyor writes");
+  assert.equal(run("js/circuits/monza.js", card("track-surveyor")).status, 0, "its circuit");
+  for (const who of [{}, { agent_id: "a1" }, card("worker"), card("general-purpose"), card("conflict-resolver")])
+    for (const f of ["js/core/log.js", "/tmp/outside.md"]) assert.equal(run(f, who).status, 0, `${JSON.stringify(who)} ${f}`);
+});
+
+test("a broken agent_rules.py or scope script refuses the typed call only: an untyped session keeps its Bash and edits", () => {
+  const box = fs.mkdtempSync(path.join(ROOT, "artifacts", "agent-rules-"));
+  try {
+    fs.cpSync(path.join(ROOT, ".claude/hooks"), path.join(box, ".claude/hooks"), { recursive: true });
+    const run = (hook, who) => spawnSync("bash", [path.join(box, hook)], { encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: box },
+      input: JSON.stringify({ tool_input: { command: "ls", file_path: path.join(ROOT, "js/core/log.js") }, ...who }) }).status;
+    const both = (who) => [run(BASH_GUARD, who), run(EDIT_GUARD, who)];
+    // no tools/hooks/ in the box: the scope script is missing
+    assert.deepEqual([both({}), both(card("worker")), both(card("surface-reviewer"))], [[0, 0], [0, 0], [2, 2]]);
+    fs.writeFileSync(path.join(box, ".claude/hooks/agent_rules.py"), "raise RuntimeError('broken')\n");
+    assert.deepEqual([both({}), both({ agent_id: "a1" }), both(card("surface-reviewer"))], [[0, 0], [0, 0], [2, 2]]);
+  } finally { fs.rmSync(box, { recursive: true, force: true }); }
 });
 
 test("protect-files.py: generated files (derived list), generated blocks, package.json test scripts, the worktree contract, guards and the hatch", () => {
@@ -536,7 +622,7 @@ test("github-mcp-guard.sh: the orchestrator's CI acts (owner request 2026-11-18)
   // [input, the orchestrator's decision]; every other column is "deny" unless the row says "all"
   const table = [
     [{ method: "cancel_workflow_run", run_id: 1 }, "allow"],
-    [{ method: "force_cancel_workflow_run", run_id: 1 }, "allow"],
+    [{ method: "force_cancel_workflow_run", run_id: 1 }, "deny"],   // D-064: never, for any role (#15217)
     [{ method: "rerun_failed_jobs", run_id: 1 }, "allow"],
     [{ method: "rerun_workflow_run", run_id: 1 }, "deny"],
     [{ method: "run_workflow", workflow_id: "ci.yml", ref: "feature" }, "allow"],
