@@ -306,9 +306,9 @@ const WeatherArc = (function () {
         if (a.wet && a.from === "wet" && wetOf(a.to) > a.w0) reseedRain(a.i0);
         const preview = plannedArc(a.from, p, capLaps(), G.track && G.track.total);
         a.cell = preview.cell; a.wetIn = preview.wetIn; a.dryIn = preview.dryIn; a.start = preview.start;
-        a.k0 = a.w0 > 0 ? 1 : 0;   // a damp grid is steady: it has its line (raceT is not reset yet on a RESTART)
+        a.k0 = a.w0 > 0 ? 1 : 0;   // a damp grid is steady: it has its line
         a.t0 = (Number.isFinite(origin) ? origin : a.t0) + a.start;
-        a.t = a._tt = Math.max(-a.start, now() - a.t0);
+        a.t = a._tt = 0 - a.start;   // never off now(): on a RESTART raceT still reads the old race
         if (a.cell && a.w0 < 0.25 && hasTM()) { showerForecast(a, 1); showerForecast(a, 2); }   // the only arcs recommendedTread prices
         Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s from " + a.start + " s" + (a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
       }

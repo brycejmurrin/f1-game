@@ -530,6 +530,18 @@ test("#15545 W11: once the road has settled on its wetter target the line comes 
   }
 });
 
+test("#15545 W9: a RESTART arms the change at the green, not at the old race's clock", () => {
+  for (const laps of [5, 40]) {
+    let b, dur = 200; do b = mixed(laps, { from: "dry", plan: { to: "rain", dur: dur++ } }); while (b.a.cell);
+    const plan = { to: "rain", dur: dur - 1 }, start = b.a.start;
+    b.wa.arc = null; Object.assign(b.G, { state: "race", raceT: 2500, raceWeather: "dry" }); b.wa.plan = plan;
+    const a = b.wa.startChangeable(0);   // game.js resets raceT only after this, and reads the rain before it
+    assert.equal(a.start, start); assert.equal(a.t, -start || 0, `${laps} laps`);
+    assert.equal(b.wa.viewRainfall(), 0, "no rain on the dry grid"); assert.equal(b.wa.wetness(), 0);
+    b.at(0); assert.equal(a.t, -start || 0); b.at(start + 50); assert.equal(a.t, 50, "then the new race's clock drives it");
+  }
+});
+
 test("#15545 W11: a damp grid has its line at the green and through the wait; a re-target carries each segment's own", () => {
   const five = mixed(5, { from: "wet", plan: { to: "dry", dur: 200 } });
   five.at(0); assert.ok(Math.abs(lineK(five, 900) - 1) < 1e-9, "a damp 5-lap start, as before");
