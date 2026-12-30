@@ -497,7 +497,7 @@
       });
       for (const [s0, s1] of [[0.850, 0.8585], [0.8765, 0.895]]) sponsorHoarding(s0, s1, -1, 10.15, { h: 1.2, step: 12, palette: BOARDS });
       // Low hoarding at the foot of Südtribüne (Südkurve → main straight).
-      sponsorHoarding(0.905, 0.985, -1, 10.1, {
+      sponsorHoarding(0.905, 0.985, -1, 10.15, {
         h: 1.25, step: 12, palette: BOARDS,
       });
 

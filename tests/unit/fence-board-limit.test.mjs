@@ -81,7 +81,7 @@ function panelReach(Tracks, track, contact, panel) {
     for (let j = -3; j <= 3; j++) {
       const f = j / 3 * panel.half, dx = cx + panel.t[0] * f, dz = cz + panel.t[2] * f;
       const along = dx * tx[i] + dz * tz[i];
-      if (Math.abs(along) > ds * 0.55) continue;   // not abreast of this node
+      if (Math.abs(along) > ds * 0.8) continue;   // not abreast of this node (0.8, not 0.5: nodes fan out past a bend)
       const lat = dx * rx[i] + dz * rz[i], side = lat > 0 ? 1 : -1;
       const pitX = contact.pitWallX(track, i * ds) * side, wall = Tracks.wallAt(track, i * ds + along, side);
       const past = (pitX > 0 ? Math.min(wall, pitX) : wall) + CAR_SIDE - Math.abs(lat);
@@ -132,9 +132,9 @@ test("fleet: no drawn fence or sponsor board is more than 1 m inside the driving
         }
         if (count) bad.push(`${name} gap=${run.gap}: `
           + `${count}/${run.nodes.size} panels, worst ${worst.toFixed(1)} m at ${(at / track.n).toFixed(3)}`);
-        const hits = run.panels.map((p) => ({ k: p.k, ...panelReach(env.Tracks, track, contact, p) }))
-          .filter((h) => h.past > SLACK).sort((a, b) => b.past - a.past);
-        measured += run.panels.length;
+        const reach = run.panels.map((p) => ({ k: p.k, ...panelReach(env.Tracks, track, contact, p) }));
+        measured += reach.filter((h) => Number.isFinite(h.past)).length;
+        const hits = reach.filter((h) => h.past > SLACK).sort((a, b) => b.past - a.past);
         if (hits.length && !NO_ROOM.has(name)) clipped.push(`${name} gap=${run.gap}: ${hits.length}/${run.panels.length} panels, `
           + `worst ${hits[0].past.toFixed(2)} m: the board at ${(hits[0].k / track.n).toFixed(4)}, from the road at ${(hits[0].at / track.n).toFixed(4)}`);
       }
@@ -144,7 +144,7 @@ test("fleet: no drawn fence or sponsor board is more than 1 m inside the driving
     }
   }
   assert.ok(panels.fence > 5000 && panels.board > 500, `the recorder saw too little: ${JSON.stringify(panels)}`);
-  assert.ok(measured >= panels.board, `only ${measured} panels measured for ${panels.board} boards`);
+  assert.ok(measured === panels.board, `only ${measured} of ${panels.board} boards were abreast of any road`);
   assert.deepEqual(empty, [], "these runs draw no panel at all (lap fractions and side in the engine frame)");
   assert.deepEqual(bad, [], "lap fractions and side in the engine frame; the car drives through these: move each run to just behind the limit "
     + "(fence gap 10.3, board 10.1 on open run-off) or give the stretch the barrier it is missing");

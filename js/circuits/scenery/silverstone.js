@@ -1115,7 +1115,7 @@
         });
       }
 
-      // Between a car's reach and the catch fence (gap 11.5). The gaps are where a straight board would cut into
+      // Past a car's reach, in front of the gap 11.5 catch fence. The breaks are where a straight board would cut into
       // a tight bend, or stand on another stretch of road's run-off (#15350).
       for (const [s0, s1, side] of [
         [0.97, 0.09,  1], [0.97, 0.09, -1],   // Copse / National straight
