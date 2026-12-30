@@ -3,20 +3,21 @@
 // @skill check-changes
 // YAML API: https://eemeli.org/yaml/#parsing-documents
 import { exitIfHelp } from "../lib/cli-args.mjs";
-exitIfHelp(process.argv[1]?.endsWith("/doctor.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/doctor.mjs [options]\nRead-only YAML/refs/mirrors/browser/deps doctor; --json and optional --catalog FILE. No browser or network.\n--help prints this and exits 0.");
+exitIfHelp(process.argv[1]?.endsWith("/doctor.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/doctor.mjs [options]\nRead-only YAML/refs/mirrors/browser/deps doctor; --json and optional --catalog FILE. No browser or network.\n--browser-preflight inspects the configured cache for the pinned full Chromium build.\n--help prints this and exits 0.");
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parseDocument } from "yaml";
-import { resolveChromium, executableFile, browserCacheResolution } from "../lib/chromium-path.mjs";
+import { browserCacheResolution, browsersJsonRevision, CHROMIUM_LAYOUTS, executableFile, resolveChromium } from "../lib/chromium-path.mjs";
 import { analyzeSessionCatalog, reconcilePluginState } from "../lib/session-contracts.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { splitFrontmatter } from "../lib/frontmatter.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const MAX_BYTES = 2 * 1024 * 1024;
+const BROWSER_PREFLIGHT = "runtime.browser-preflight";
 const safeName = (s) => typeof s === "string" && /^[\w.:/@ -]{1,200}$/.test(s) ? s : "(unnamed)";
 function read(file) {
   if (fs.statSync(file).size > MAX_BYTES) throw new Error("file exceeds 2 MiB inspection limit");
@@ -77,8 +78,26 @@ function resourceState(resource, root) {
   return fs.existsSync(file) ? "local-present" : "missing";
 }
 
+function inspectPinnedChromium(configuredCache) {
+  const revision = browsersJsonRevision();
+  let cacheDir;
+  try {
+    const resolved = fs.realpathSync(configuredCache);
+    if (fs.statSync(resolved).isDirectory()) cacheDir = resolved;
+  } catch { /* An absent or inaccessible cache cannot confirm a pinned build. */ }
+
+  const pinnedExecutable = Boolean(cacheDir && revision && CHROMIUM_LAYOUTS.some((layout) => {
+    const candidate = path.join(cacheDir, `chromium-${revision}`, layout);
+    try {
+      // A fallback symlink can occupy the expected location without the pinned bundle.
+      return executableFile(candidate) && fs.realpathSync(candidate) === candidate;
+    } catch { return false; }
+  }));
+  return { configuredExists: Boolean(cacheDir), revision, pinnedExecutable, liveGraphicsVerified: false };
+}
+
 /** Pure inspections only: no child process, network, npm install or browser. */
-export function diagnose({ root = ROOT, catalog, env = process.env, nodeVersion = process.versions.node } = {}) {
+export function diagnose({ root = ROOT, catalog, env = process.env, nodeVersion = process.versions.node, browserPreflight = false } = {}) {
   root = path.resolve(root);
   const checks = [];
   const add = (id, status, message, details) => checks.push({ id, status, message, ...(details ? { details } : {}) });
@@ -179,6 +198,13 @@ export function diagnose({ root = ROOT, catalog, env = process.env, nodeVersion 
     cache.configuredWritable ? "Configured browser cache is writable" : cache.selected
       ? "Configured browser cache is not writable; bootstrap will use the selected fallback"
       : "No writable browser cache; set PLAYWRIGHT_BROWSERS_PATH", cache);
+  if (browserPreflight) {
+    const details = inspectPinnedChromium(cache.configured);
+    const cacheState = details.configuredExists ? "present" : "missing or inaccessible";
+    const executableState = details.pinnedExecutable ? "executable" : "unconfirmed";
+    add(BROWSER_PREFLIGHT, details.pinnedExecutable ? "pass" : "warn",
+      `Configured cache ${cacheState}. Full Chromium revision ${details.revision ?? "unknown"}: ${executableState}. WebGL2 and live graphics unverified.`, details);
+  }
   for (const command of ["python3", "tmux"]) {
     const present = (env.PATH || "").split(path.delimiter).filter(Boolean).some((dir) => executableFile(path.join(dir, command)));
     add(`runtime.${command}`, present ? "pass" : "warn", present ? `${command} is available` : `${command} is missing${command === "tmux" ? "; persistent chrome-start/chrome-stop unavailable; attached chrome_* or per-call CLI still work" : "; required by hooks and Python tools"}`);
@@ -227,17 +253,18 @@ export function doctorMain(argv = process.argv.slice(2)) {
   let args;
   try {
     args = parseArgs({ args: argv, allowPositionals: false, options: {
+      "browser-preflight": { type: "boolean" },
       json: { type: "boolean" }, tree: { type: "boolean" }, root: { type: "string" }, catalog: { type: "string" }, help: { type: "boolean", short: "h" },
     } }).values;
   } catch (e) { console.error(e.message); return 2; }
   if (args.help) {
-    console.log("Usage: node tools/check/doctor.mjs [--tree] [--json] [--root DIR] [--catalog FILE]\nRead-only: no browser, network, child processes, writes or installs.\nCatalog: tool array, or {tools:[{name,description}],skills:[{name,path,available,body,requiresFilesystem,skill_root,resources:[{path,uri,exists,ok}]}],connectors:[{id,installed,enabled,dependenciesResult,permissionsResults}]}.\nNode inspection supports >=minimum engines; other ranges remain unverified.\nSecrets and credential values are never included in results.\nExit 0: no failures (warnings may remain); 1: failed checks; 2: invalid CLI.");
+    console.log("Usage: node tools/check/doctor.mjs [--tree] [--json] [--root DIR] [--catalog FILE] [--browser-preflight]\nRead-only: no browser, network, child processes, writes or installs.\nCatalog: tool array, or {tools:[{name,description}],skills:[{name,path,available,body,requiresFilesystem,skill_root,resources:[{path,uri,exists,ok}]}],connectors:[{id,installed,enabled,dependenciesResult,permissionsResults}]}.\nNode inspection supports >=minimum engines; other ranges remain unverified.\nSecrets and credential values are never included in results.\nExit 0: no failures (warnings may remain); 1: failed checks; 2: invalid CLI.");
     return 0;
   }
-  const result = diagnose({ root: args.root || ROOT, catalog: args.catalog });
+  const result = diagnose({ root: args.root || ROOT, catalog: args.catalog, browserPreflight: args["browser-preflight"] });
   if (args.json) console.log(JSON.stringify(result, null, 2));
   else {
-    for (const check of result.checks) if (check.status !== "pass") console.log(`${check.status.toUpperCase()} ${check.id}: ${check.message}`);
+    for (const check of result.checks) if (check.status !== "pass" || check.id === BROWSER_PREFLIGHT) console.log(`${check.status.toUpperCase()} ${check.id}: ${check.message}`);
     console.log(`doctor: ${result.summary.pass} pass, ${result.summary.warn} warning, ${result.summary.fail} fail (tree only; live services unverified)`);
   }
   return result.ok ? 0 : 1;
