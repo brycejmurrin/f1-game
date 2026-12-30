@@ -25,8 +25,8 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
-const { armCircuitDelete, askSameCircuit, backupFileText, dropPreset, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, keepMetrics, metricsShown, prepareCareerOffers,
-  restoreMenuPhotoOnClose, restoreMetrics, tunerRowFramed } = await import("../../tools/ui/menu-screens.mjs");
+const { armCircuitDelete, askSameCircuit, backupFileText, dropPreset, dropSession, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, keepMetrics, metricsShown, prepareCareerOffers,
+  restoreMenuPhotoOnClose, restoreMetrics, sessionLeft, tunerRowFramed } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -136,11 +136,11 @@ test("race screens sort after every menu screen, and the race-starters carry the
   const firstRace = ordered.findIndex((s) => s.race);
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
-  for (const id of ["pause", "pause-replay", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
+  for (const id of ["pause", "pause-replay", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
     "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview", "racehud-campicker", "metrics-gov", "metrics-car", "metrics-phys", "metrics-log"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of [...RACE_HUD_IDS, ...TT_IDS, ...FINISH_IDS, "watch-broadcast", "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, ...TT_IDS, ...FINISH_IDS, "watch-broadcast", "results", "standings", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -177,12 +177,12 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "racehud-pit-box", ...FINISH_IDS, "watch-broadcast", "results", "pause-tt", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "racehud-pit-box", ...FINISH_IDS, "watch-broadcast", "results", "pause-tt", "standings", "resultsseason"]);
 });
 
 // A stub page that answers every call the race cells make and counts Monza builds.
 function stubRacePage() {
-  const st = { live: false, builds: 0, ttBuilds: 0, titleResets: 0, layerCloses: 0 };
+  const st = { live: false, builds: 0, ttBuilds: 0, careerRounds: 0, titleResets: 0, layerCloses: 0 };
   const page = {
     st,
     async evaluate(fn, arg) {
@@ -193,6 +193,8 @@ function stubRacePage() {
       if (fn.name === "titleUsable") return true;
       if (src.includes("__apex.race(")) { st.builds++; st.live = true; return undefined; }
       if (src.includes("__apex.tt(")) { st.ttBuilds++; st.live = true; return undefined; }
+      if (src.includes("__apex.career({")) { st.careerRounds++; return true; }
+      if (src.includes("careerState().round")) return 1;
       if (fn.name === "pressControl") return true;
       if (fn.name === "driveIntoBox") return "box";
       if (fn.name === "snapGridRoad") return 0.5;   // the settled road of a wet race
@@ -219,7 +221,8 @@ test("a sweep builds Monza once for the live group, then once per results tail c
     raceUp = screen.race === "live";
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
-  assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell, results and resultsseason");
+  assert.equal(page.st.builds, 2 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell and results");
+  assert.equal(page.st.careerRounds, 2, "standings and resultsseason each race their own career round");
   assert.equal(page.st.ttBuilds, TT_IDS.length, "one Time Trial per TT cell");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
   assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
@@ -1163,4 +1166,75 @@ test("the data-hub openers wait on the hub's done signal, never a sleep (#13909 
     const tab = id === "datahub" ? null : id.slice(4);
     assert.deepEqual(calls.at(-1), ["signal", tab], id + " ends on the hub's settled-panel signal for its own tab");
   }
+});
+
+test("the survey HUD cells load the page again only when an earlier session left something (#15842)", async () => {
+  const had = Object.fromEntries(["window", "document", "getComputedStyle"].map((k) => [k, globalThis[k]]));
+  try {
+    const clean = { state: "menu", flow: "gp", session: "race" };
+    for (const [info, car, left] of [[clean, null, false], [clean, {}, true], [{ ...clean, session: "tt" }, null, true],
+      [{ ...clean, flow: "career" }, null, true], [{ ...clean, state: "results" }, null, true]]) {
+      globalThis.window = { __apex: { info: () => info, carAt: () => car } };
+      assert.equal(sessionLeft(), left, JSON.stringify([info, car]));
+    }
+    for (const id of ["hud", "hudpause"]) {
+      for (const left of [false, true]) {
+        // One boot's page: the reload swaps it for a fresh one, and what the harness set must be back on it.
+        const boot = (over) => {
+          const els = Object.fromEntries(["game", "game-soft", "ios-install"].map((i) => [i, { style: {}, hidden: false }]));
+          return { els, headless: false, root: { style: { cssText: "" } }, ...over };
+        };
+        let page = boot({ headless: true, root: { style: { cssText: "--sal: 59px" } } }), reloads = 0;
+        page.els.game.style.visibility = "hidden";
+        const use = () => {
+          globalThis.document = { documentElement: page.root, getElementById: (i) => page.els[i] || null };
+          globalThis.window = { __mmGrid: reloads ? undefined : "tier", __apex: { info: () => clean, carAt: () => (left && !reloads ? {} : null),
+            headless: (v) => { page.headless = v; } } };
+        };
+        globalThis.getComputedStyle = (el) => ({ visibility: el.style.visibility || "visible" });
+        use();
+        const order = [];
+        const p = {
+          evaluate: async (fn, arg) => { if (String(fn).includes("SurveyHud.apply")) { order.push("apply"); return undefined; } return fn(arg); },
+          reload: async () => { reloads++; order.push("reload"); page = boot(); use(); },
+          waitForFunction: async () => true, waitForSelector: async () => true,
+        };
+        await getScreen(id).open(p);
+        assert.deepEqual(order, left ? ["reload", "apply"] : ["apply"], id);
+        assert.equal(page.headless, true, "the 3D stays off");
+        assert.equal(page.root.style.cssText, "--sal: 59px", "the insets stay");
+        assert.deepEqual([page.els.game.style.visibility, page.els["game-soft"].style.visibility], ["hidden", undefined]);
+        assert.equal(globalThis.window.__mmGrid, "tier");
+        if (left) assert.equal(page.els["ios-install"].hidden, true);
+        assert.equal(await dropSession(p), false, "a second survey cell finds nothing left");
+      }
+    }
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("standings and resultsseason race a named career's own round 1, and fail when it is not scored (#15842)", async () => {
+  const had = Object.fromEntries(["window", "document", "sessionStorage"].map((k) => [k, globalThis[k]]));
+  try {
+    for (const id of ["standings", "resultsseason"]) {
+      for (const [started, scored] of [[true, true], [true, false], [false, false]]) {
+        const did = [], state = { team: "haas", round: 0 };
+        globalThis.sessionStorage = { getItem: () => null };
+        globalThis.document = { getElementById: (i) => (i === "pm-standings" ? { click: () => did.push(i) } : null) };
+        globalThis.window = { __apex: {
+          career: (o) => did.push("career:" + o.slot), careerState: () => (started ? state : null),
+          info: () => ({ state: "race", lapsTarget: 5 }), race: () => did.push("race"),
+          go() {}, setLap: (n) => did.push("lap" + n), finishRace: () => { did.push("finish"); if (scored) state.round = 1; },
+        } };
+        const p = {
+          evaluate: async (fn, arg) => fn(arg), click: async (sel) => { did.push(sel); },
+          waitForSelector: async () => true, waitForFunction: async () => true, waitForTimeout: async () => {},
+        };
+        const run = getScreen(id).open(p);
+        if (!started) { await assert.rejects(run, /did not start at round 1/); assert.deepEqual(did, ["career:2"]); continue; }
+        if (!scored) await assert.rejects(run, /round 1 was not scored/); else await run;
+        assert.deepEqual(did, ["career:2", "#cr-go", "#rs-go", "#q-sim", "#q-go", "lap5", "finish",
+          ...(id === "standings" && scored ? ["pm-standings"] : [])]);
+      }
+    }
+  } finally { Object.assign(globalThis, had); }
 });
