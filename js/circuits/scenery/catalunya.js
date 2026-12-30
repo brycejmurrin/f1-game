@@ -356,7 +356,7 @@
       sponsorHoarding(0.63, 0.66, 1, 7, RAIL_ADS);
       sponsorHoarding(0.72, 0.76, 1, 7, RAIL_ADS);
       sponsorHoarding(0.85, 0.89, -1, 7, RAIL_ADS);
-      fence(0.95, 0.08, -1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(0.95, 0.08, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       fence(0.13, 0.17, -1, 9, 4, [0.74, 0.76, 0.80]);
       fence(0.67, 0.71, -1, 9, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.16, 0.22, 0.40, 0.46, 0.56, 0.78, 0.86]) {
@@ -445,7 +445,7 @@
         }
       }
       // Sponsor boards down the main straight on the T1 approach (they stop ~270 m short of the apex).
-      sponsorHoarding(0.955, 0.100, -1, 6.5, { h: 1.25, step: 12, palette: BOARDS });
+      sponsorHoarding(0.955, 0.100, -1, 10.1, { h: 1.25, step: 12, palette: BOARDS });
       // Braking-zone boards into Repsol (T4) and Campsa (T9) — the two
       // back-half TV shots that otherwise showed bare guardrail.
       sponsorHoarding(0.318, 0.342, 1, 9, { h: 1.1, step: 10, palette: BOARDS });

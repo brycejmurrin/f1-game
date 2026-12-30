@@ -843,7 +843,7 @@
         place(k, 1, 21, [0.5, 7, 16], [0.86, 0.12, 0.16]);
       }
 
-      fence(0.10, 0.16, 1, 6, 3.2, [0.80, 0.82, 0.84]);
+      fence(0.10, 0.16, 1, 10.3, 3.2, [0.80, 0.82, 0.84]);
       guardrail(0.04, 0.11,  1, 4.5, [0.86, 0.86, 0.90]);
       guardrail(0.04, 0.11, -1, 4.5, [0.86, 0.86, 0.90]);
       guardrail(0.30, 0.40, -1, 5,   [0.86, 0.86, 0.90]);
@@ -857,20 +857,20 @@
       billboard(K(0.46),  1, 10, 10, 4, fiesta[0]);
 
       const FENCE_M = [0.80, 0.82, 0.84];
-      for (const [s0, s1, side] of [
+      for (const [s0, s1, side, gap] of [
         [0.00, 0.10,  1], [0.00, 0.10, -1],
         [0.16, 0.30,  1], [0.10, 0.30, -1],
-        [0.30, 0.48,  1], [0.30, 0.48, -1],
+        [0.30, 0.48,  1], [0.30, 0.48, -1, 10.2],   // at 10.3 the mast at 0.4646 had no clear ground behind the limit
         [0.48, 0.60,  1], [0.48, 0.60, -1],
         [0.60, 0.72,  1], [0.60, 0.72, -1],
         [0.86, 1.00,  1], [0.86, 1.00, -1],
-      ]) fence(s0, s1, side, 5.5, 3.4, FENCE_M);
-      // Boards behind the fence, two a colour (#15314), past the car's reach (a board books no limit).
+      ]) fence(s0, s1, side, gap || 10.3, 3.4, FENCE_M);
+      // Boards just in front of the fence, two a colour (#15314), past the car's reach (a board books no limit).
       const BOARD_RUNS = [
         [0.01, 0.035, -1], [0.12, 0.16, -1], [0.30, 0.395, 1],
         [0.50, 0.54, -1], [0.53, 0.59, 1], [0.94, 0.985, -1],
       ];
-      for (const [s0, s1, side] of BOARD_RUNS) sponsorHoarding(s0, s1, side, 10.2, { h: 1.4, step: 14, style: "panel", palette: [FLAG_G, FLAG_W, PINK, ORANGE].flatMap((c) => [c, c]) });
+      for (const [s0, s1, side] of BOARD_RUNS) sponsorHoarding(s0, s1, side, 10.1, { h: 1.4, step: 14, style: "panel", palette: [FLAG_G, FLAG_W, PINK, ORANGE].flatMap((c) => [c, c]) });
       // Perimeter hedge loop removed: ~1202/1248 segments were guard-suppressed (build cost only).
       for (let i = 0; i < 44; i++) {
         const sf = i / 44;

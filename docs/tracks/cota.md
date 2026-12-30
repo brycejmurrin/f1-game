@@ -1,7 +1,7 @@
 # Circuit of the Americas (COTA) — Visual Design Brief
 
 **Setting:** DAY · Green theme (Texas Hill Country)
-**Layout:** 5.513 km, 20 corners, counterclockwise, ~20 m total elevation change.
+**Layout:** 5.513 km, 20 corners, counterclockwise, ~31 m total elevation change.
 
 ## 1. Setting
 A purpose-built motorsport park on 1,500 acres in the rolling hills southeast of

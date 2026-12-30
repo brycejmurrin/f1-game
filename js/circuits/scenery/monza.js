@@ -394,7 +394,7 @@
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       guardrail(0.93, 0.07, 1, 3.5, [0.85, 0.85, 0.88]);
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      fence(0.95, 0.06, -1, 8, 4, [0.74, 0.76, 0.80]);
+      fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       // Hoarding panels on grounded plinths (billboard() posts were unsupported
       // after pit/tribuna reseats — panels hung with no footing).
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
