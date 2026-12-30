@@ -580,8 +580,8 @@ const Particles = (function () {
   // no depth (streaks over the car and the walls alike), no fog, no bloom, not
   // in the rear-view mirror, invisible to every canvas screenshot, and a CPU
   // path + compositor layer that the governor had to shed. Now each drop is a
-  // thin world-space quad in a box that travels with the eye, appended to the
-  // alpha particle batch with fxSize 0 — the particle shaders then add nothing
+  // thin world-space quad in a box that travels with the eye, drawn from the
+  // rain stream's own buffer with fxSize 0 — the particle shaders then add nothing
   // to the pre-expanded corners and their soft-disc falloff over the quad's
   // (±1, ±1) corner UV draws a soft ELLIPSE inscribed in the rectangle: a rain
   // streak, depth-tested, on all three backends with no new program.
@@ -795,7 +795,7 @@ const Particles = (function () {
     _rainDirtyFromEye(eye);
   }
 
-  // Append the shower's quads to the alpha batch at float cursor `p`; returns
+  // Write the shower's quads into the rain buffer at float cursor `p`; returns
   // the new cursor. One drop = 6 vertices of [cornerX, cornerY, x, y, z, r, g,
   // b, size 0, alpha]: the corners are expanded HERE, along the apparent
   // velocity (half-length) and across it (half-width, facing the eye).

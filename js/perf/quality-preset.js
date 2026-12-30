@@ -296,7 +296,7 @@ function applyLive() {
   if (typeof PerfGov !== "undefined" && PerfGov.setUserTier) PerfGov.setUserTier(p.tier);
 }
 
-// The boot-time half: the mobile memory tier. Returns true only when the bit
+// The boot-time half: the legacy phone bit. Returns true only when the bit
 // actually CHANGED — a switch that leaves it alone (LOW <-> MEDIUM, HIGH on
 // desktop) must not cost the player a page load
 function syncBootTier() {
@@ -432,10 +432,8 @@ function mountControl() {
 
 function init() {
   Log.info("game", "GfxQuality.init");
-  // GLX.isMobile is the device class, NOT GLX.mobileTier — the tier is already
-  // downstream of apex26.gfxHigh (glx.js: mobileTier === isMobile),
-  // so reading it would make the control's default depend on its own last
-  // setting. The typeof guard is the standalone-harness fallback
+  // GLX.isMobile is the device class (GLX.mobileTier equals it, glx-facade.js).
+  // The typeof guard is the standalone-harness fallback
   isMobile = typeof GLX !== "undefined" && !!GLX.isMobile;
   const st = gstore();
   const rawId = (st && st.get("gfxPreset", null)) || defaultId(isMobile);
@@ -446,14 +444,9 @@ function init() {
   if (st && rawId !== curId) st.set("gfxPreset", curId);
   if (st && curId === "apex") { st.set("gfxPreset", "extreme"); st.set("gfxApex", true); }   // an imported "apex"
   else if (!isMobile && apexStored(st)) curId = "apex";
-  // RECONCILE THE BOOT TIER WITH THE PRESET. `apex26.gfxHigh` is read at BOOT
-  // by glx.js, post.js and the audio engine, and was written ONLY by set() —
-  // so any path that lands a gfxPreset without set() (a settings-file import)
-  // left the two disagreeing, and a phone whose UI said MEDIUM booted on the
-  // DESKTOP tier with nothing ever re-syncing it. Stable, not circular:
-  // defaultId no longer returns ULTRA on phones (capped to HIGH), and HIGH
-  // has mobileHigh false, so a leftover gfxHigh=1 is cleared here.
-  // Takes effect on the next load, when those boot reads happen
+  // RECONCILE THE LEGACY BIT WITH THE PRESET. A settings-file import lands a
+  // gfxPreset without set(). `apex26.gfxHigh` is read (post.js, wgx.js, tlx.js)
+  // only when no preset is stored; HIGH and below clear a leftover 1.
   syncBootTier();
   applyLive();
   mountControl();

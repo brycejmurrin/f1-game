@@ -79,14 +79,8 @@ var GameAudio = (function () {
    * 27.6 fps the full graph starves the device into a crash that is CPU
    * contention, so it leaves no OOM strike and no context-loss marker to find.
    *
-   * READ LAZILY, not at module eval: glx.js is tagged ahead of this file so GLX
-   * exists, but `mobileTier` is decided at ITS init, which has not run yet.
-   * startEngine() is late enough to get the real answer.
-   *
-   * Device, not GRAPHICS: HIGH. `mobileTier` is `IS_MOBILE && !gfxHigh`, so
-   * following it would rebuild the desktop graph (convolver + 4 rivals) on a
-   * phone set to HIGH — the setting people reach for when fps is already
-   * bad. Audio follows the device; the renderer keeps its own HIGH path. */
+   * Device, not GRAPHICS preset: lowTier() is GLX.isMobile, so a phone set to
+   * HIGH (when fps is often already bad) keeps the light graph. */
   function lowPower() {
     return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;   // engine eval already needs GameAudioSignal
   }
