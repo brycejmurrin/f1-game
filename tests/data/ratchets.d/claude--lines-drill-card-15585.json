@@ -1,0 +1,11 @@
+{
+  "files": {
+    "css/overlays.css": {
+      "lines": 2
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1
+  }
+}

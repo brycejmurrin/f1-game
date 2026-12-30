@@ -3,7 +3,7 @@
  * Run: node --test tests/unit/drill-host-hardening.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -706,4 +706,20 @@ test("#12622: the torque, grip, telemetry and rain live cards are DrillCard.live
     g.remove();
     assert.equal(root.removed, true, id + ": remove() takes the card off the body");
   }
+});
+
+// #15585: the Racing Lines card shipped with no CSS, so its answer buttons sat under #game. The list is read from the source.
+test("#15585: every DrillCard.liveCard drill has the fixed card layout and tappable buttons", () => {
+  const dir = "js/learn-drills/";
+  const names = readdirSync(absSrc(dir)).filter((f) => f.endsWith(".js"))
+    .flatMap((f) => [...src(dir + f).matchAll(/\bliveCard\(\s*["'`]([\w-]+)["'`]/g)].map((m) => m[1]));
+  assert.ok(names.includes("lines") && names.length >= 12, "the scan finds the live cards: " + names);
+  const css = cssRules(src("css/overlays.css"));
+  const styled = (sel, prop) => css.find((r) => !r.context.some((c) => c.startsWith("@media")) && r.selector.split(/,\s*/).includes(sel) && r.decls.has(prop))?.decls.get(prop);
+  for (const name of names) {
+    const root = "#learn-" + name + "-guide";
+    assert.deepEqual([styled(root, "position"), styled(root, "z-index"), styled(root, "pointer-events")], ["fixed", "12", "none"], root + ": the shared card layout");
+  }
+  // Its chips and answers have no shared id: one rule on the card's buttons covers them and RETRY.
+  assert.deepEqual([styled("#learn-lines-guide button", "pointer-events"), styled("#learn-lines-guide button", "min-height")], ["auto", "var(--tap)"], "lines: every button is tappable");
 });
