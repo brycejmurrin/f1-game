@@ -70,3 +70,21 @@ maps, the reversed spike-backends map, and closed gfx/orphan CLIs live under `do
 Folded (thin aliases kept): `wgx-capture` / `wgx-lavapipe-probe` → `gfx-probe`;
 `audit-aero` → `render-car --preset=wing`; AI trio → `ai-race.mjs` dispatcher.
 
+
+## Notes, review dumps and payloads nothing read (2026-12-30, #15571)
+
+Deleted because no page, agent file, test or tool read them. Recover any file with
+`git show b5b0cff0:<path>`; list a set with `git ls-tree -r --name-only b5b0cff0 -- <dir>`.
+
+| Set | Original path | Last SHA | What it was |
+|---|---|---|---|
+| Finished-work notes (35 files) | `docs/notes/`: the names dropped from `tests/data/notes-uncited-allow.json` in the same commit | b5b0cff0 | Dated notes on shipped work (2026-10-14 to 2026-10-31), the three 2026-10-16 CI/CD reviews, the two agent-message proposals and the spike-backends checklist. |
+| First-pass skill reviews (36 files) | docs/notes/review-2026-10-27/skills/ | b5b0cff0 | One Opus review per skill, superseded by the `r2/` pass. |
+| Chunk-merge WebGPU records | docs/notes/PERF-CHUNK-MERGE-WEBGPU-2026-11-21.json | b5b0cff0 | Raw rows behind the archived note of the same name. |
+| Agent workflow experiment counts | docs/notes/AGENT-WORKFLOW-EXPERIMENTS-2026-10-19.json | b5b0cff0 | Per-lane counts behind the archived note of the same name. |
+| HUD layout option B probe | docs/notes/hud-layout-option-b-7089/phases.mjs | b5b0cff0 | The probe that `archive/notes/HUD-LAYOUT-OPTION-B-2026-11-30.md` describes. |
+| Deploy-time generation stage-1 patch | docs/notes/DEPLOY-TIME-GEN-2026-10-28.stage1.patch | b5b0cff0 | The 27-file diff, since applied. |
+| Test review raw output (62 files) | docs/archive/notes/test-review-2026-10-19/ | b5b0cff0 | Per-slice reports, findings and synthesis of the 2026-10-19 test review. |
+| Workflow dumps (4 files) | docs/archive/research/raw/: `2026-08-total-audit.json`, `2026-08-test-audit.json`, `2026-08-audit-workflow.json`, `2026-09-code-survey.json` | b5b0cff0 | Verbatim per-agent output; the summary pages in `docs/archive/research/` stay. |
+| Rollback and re-land record | docs/archive/research/audit-2026-11-09/ROLLBACK-RELAND.md | b5b0cff0 | The ledger of what the 2026-11-06 whole-tree rollbacks removed and what was re-landed (re-checked 2026-11-18, #5653). |
+| Shipped issue plans (6 files) | docs/plans/issue-9769-mastery-retention.md, issue-9770-garage-stat-projection.md, issue-9833-land-destination.md, issue-9834-land-ci-identity.md, issue-9838-rename-crossings.md, issue-9840-runner-policy.md | b5b0cff0 | Plans whose PRs (#10112 to #10117) merged 2026-12-10. |

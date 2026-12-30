@@ -667,6 +667,35 @@ test.describe("rear-view mirror on the notched phone", () => {
   });
 });
 
+// #15763: the picker took the screen's width but hangs inboard of PAUSE, so its left 46 px were off an upright phone.
+test.describe("camera picker on an upright phone", () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test("is fully on screen with every label whole", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("apex26.portraitOk", "1"));
+    await bootApex(page);
+    await page.evaluate(() => { window.__apex.headless(true); window.__apex.race("bahrain"); });
+    await waitApex(page, () => window.__apex.info().track != null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => {
+      window.__apex.go();
+      document.getElementById("btn-cam").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator("#campicker")).toBeVisible();
+    const geo = await page.evaluate(() => {
+      const r = document.getElementById("campicker").getBoundingClientRect();
+      const buttons = [...document.querySelectorAll("#campicker button")].filter((b) => b.getClientRects().length);
+      return { left: r.left, right: r.right, n: buttons.length, bad: buttons.filter((b) => {
+        const q = b.getBoundingClientRect();
+        return b.scrollWidth > b.clientWidth + 1 || q.left < r.left || q.right > r.right;
+      }).map((b) => b.textContent) };
+    });
+    expect(geo.n).toBeGreaterThan(0);
+    expect(geo.left).toBeGreaterThanOrEqual(0);
+    expect(geo.right).toBeLessThanOrEqual(393);
+    expect(geo.bad).toEqual([]);
+  });
+});
+
 // REMOVING A WIDGET MUST NEVER SHRINK THE HUD.
 //
 // fitHud() reads the safe-area insets off the two elements that carry them —

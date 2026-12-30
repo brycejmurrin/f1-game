@@ -11,7 +11,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: "READONLY_BASH_ALLOW='git worktree (add --detach|remove) scratch/verify-base-[\\w.-]+( \\S+)?' $CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
+          command: "READONLY_BASH_ALLOW='git worktree (add --detach|remove) scratch/verify-base-[\\w.-]+( [\\w./~^-]+)?' $CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.

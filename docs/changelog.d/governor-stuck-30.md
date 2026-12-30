@@ -1,0 +1,2 @@
+Fixed: with RESOLUTION on AUTO, a phone stuck at 30 fps now also tries turning effects down, instead of deciding too early that the screen is limited to 30. A phone running at 20 fps no longer treats that as normal (#15652).
+Improved: with GRAPHICS and RESOLUTION both on HIGH, a phone that keeps missing frames now drops sharpness one step (2x to 1.5x) before it turns any effect off. It happens at most once a race, and full sharpness returns at the next race (#15770).

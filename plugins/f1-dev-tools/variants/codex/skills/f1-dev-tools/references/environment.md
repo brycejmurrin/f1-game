@@ -1,10 +1,10 @@
 # F1 Cloud MCP 1.19 recovery
 
-Discover and call the host's `apex_status` first. Record gateway version and occupancy. Defer hosted browser work on a load warning. Working hosted reads need no local setup. Verify hosted build identity independently of local checkout version and SHA.
+Use hosted MCP for shared diagnostics. Discover and call the attached `apex_status` first and defer browser work on load warnings. Working hosted reads need no local setup. Use local MCP in the worker's own checkout for draft code.
 
 ## Check the attached executor
 
-For local work read Cloud Environment Runtime guidance and check the instance. Resolve the requested `brycejmurrin/f1-game` checkout (prepared executor path `/workspace/f1-game`), verify identity and read AGENTS.md. Diagnose its private service from that root.
+Read Cloud Environment Runtime guidance. Check `environment_status` for the attached instance. Compare exact `source_config_version_id` and `latest_published_config_version_id` values. A missing value leaves the comparison unknown. A mismatch means this instance uses a different publication. Verify the requested checkout (prepared path `/workspace/f1-game`), full HEAD and dirty paths separately. Read AGENTS.md. Run local service checks from that root.
 
 ```sh
 node tools/env/chat-mcp-service.mjs status
@@ -17,9 +17,17 @@ Where supported, run `bash tools/env/ensure-mcp-ready.sh --strict`. Inspect bloc
 
 ## Hosted readiness
 
-Consult `apex_help` for preferred routes. Call `apex_status` via the attached App. Follow [repository's hosted MCP checks](https://github.com/brycejmurrin/f1-game/blob/claude/f1-game-project-26h3ng/docs/AGENT-SURFACE.md#per-vendor) for Cloud version, App catalog, both worker SHAs, occupancy and named accounts. Pass current chat tool names to `f1_gateway_contract`. If the App lacks a current gateway route or schema, refresh the existing connection in ChatGPT Settings → Apps → F1 Cloud MCP 1.19 and repeat a read-only check in a fresh chat.
+Record gateway version, gateway and capture-worker SHAs, occupancy and named accounts per `docs/AGENT-SURFACE.md`. Compare current chat names via `f1_gateway_contract`, inspect live schemas and consult `apex_help`. A matching catalog cannot prove a route works. For stale discovery refresh the existing App connection and verify with a fresh read.
 
 On Lightsail identify gateway and capture worker separately. Verify each host key and authorized SSH identity before using existing supervisors. Record deployed SHA and pilot changes before selecting a deployment revision. Wait for browser jobs to finish. Preserve App and tunnel identities. Use Cloud Environment VPN settings for tailnet access and only managed settings or the existing secret store for credentials.
+
+## Developer browser evidence
+
+For each browser task distinguish three checks.
+
+1. Verify the normal shell's `PLAYWRIGHT_BROWSERS_PATH` directory exists. A writable parent suffices for a bootstrap plan.
+2. Record local Playwright version and check its full `chromium.executablePath()` is an executable file under the configured cache at the pinned revision. Exclude system Chrome, stale builds and headless shells.
+3. Only the authorized browser owner may run a smoke test when idle. Keep `chromiumSandbox: true`, filter unsafe defaults and retain all protections. If the executor supports command approval, request it only when needed for this run. Prior approvals never carry forward. Stop on denial. Verify WebGL2 pixel readback, exact renderer, target build, menu and Graphics panel. Close only your browser. Without that evidence report graphics unverified. SwiftShader cannot measure physical device FPS.
 
 ## Verify a software-rendered capture
 

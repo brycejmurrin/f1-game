@@ -100,16 +100,17 @@ const DesktopGraphics = (() => {
     // 90 px stepper cell fits "Preset" (every phone row is off by preset); the option's aria-label keeps the full value.
     const presetOn = effect => (effect === "envProbe" ? probeOn() : GfxQuality.presetDefault(effect, GfxQuality.current())) ? "On" : "Off";
     // What RendererPicker.envProbeOn answers with no Graphics details choice: the saved CAR REFLECTIONS pick, then the
-    // preset. Asked here because envProbeOn reads the choices once per boot, so a choice just cleared still counts there.
+    // default (GLX: on; else the preset). Asked here because envProbeOn reads the choices once per boot, so a choice
+    // just cleared still counts there.
+    const onGlx = () => RendererPicker.liveBackend() === "webgl2";
     function probeOn() {
-      const saved = GameStore.store.raw("apex26.tlxEnvProbe");
-      if (saved === "1") return !GfxQuality.tvTier();
-      return saved !== "0" && !PerfGov.softwareRaster() && GfxQuality.presetDefault("envProbe", GfxQuality.current());
+      return !GfxQuality.tvTier() && RendererPicker.envProbeStored(onGlx()
+        || (!PerfGov.softwareRaster() && GfxQuality.presetDefault("envProbe", GfxQuality.current())));
     }
     const values = effect => [["", presetLabel(presetOn(effect), GLX.isMobile, window.innerWidth)], ["on", "On"], ["off", "Off"]];
     const nameOption = (sel, effect) => sel.options[0]?.setAttribute("aria-label", `Use preset (${presetOn(effect)})`);
     const RULES = { high: "on from HIGH", ultra: "on from ULTRA", extreme: "EXTREME and APEX", apex: "APEX only", cinema: "EXTREME and APEX, in garage, photo and replay" };
-    const ruleText = effect => "Preset: " + (GLX.isMobile ? "off unless you turn it on." : (RULES[GfxQuality.presetRule(effect)] || "off at every preset") + ".");
+    const ruleText = effect => "Preset: " + (GLX.isMobile ? "off unless you turn it on." : effect === "envProbe" && onGlx() ? "on from HIGH with the WEBGL2 renderer." : (RULES[GfxQuality.presetRule(effect)] || "off at every preset") + ".");
     function add(parent, tag, text) {
       const el = document.createElement(tag);
       if (text) el.textContent = text;
@@ -232,6 +233,8 @@ const DesktopGraphics = (() => {
         for (const repaint of rows) repaint(choices);
       };
       document.addEventListener("apex-graphics-shed", () => { if (fold.open && !panel.hidden) refresh(); });
+      // On GLX a CAR REFLECTIONS tap applies without a reload, and its raw key does not notify the store's subscribers.
+      document.addEventListener("click", e => { if (fold.open && e.target?.id === "pm-car-reflect") refresh(); });
       store.subscribe(change => {
         if (fold.open && (change.key == null || change.key === key || change.key === "gfxPreset")) refresh();
       });

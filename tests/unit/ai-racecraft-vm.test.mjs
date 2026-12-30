@@ -133,6 +133,33 @@ async function measurePass(own, frac, gap) {
   return { at, passedAt };
 }
 
+test("AI followers read the road under their own car and the live fog setting (#15548)", async (t) => {
+  const game = await createGame({ track: "monza", pinCircuits: ["monza"], carMeshes: false });
+  t.after(() => game.close());
+  const A = game.sandbox.AiDrive, follow = A.followGap, arc = game.G.wxArc, sample = arc.wetnessAt;
+  const local = (s, x) => 0.5 + 0.1 * Math.sin(s + x);
+  for (const weather of ["dry", "fog"]) {
+    await game.race("monza", "day", weather);
+    game.aiOnly();
+    try {
+      let seen = 0;
+      arc.wetnessAt = local;
+      A.followGap = (...args) => {
+        const car = game.G.cars.find(c => c.team === args[4] && c.seat === args[5]);
+        assert.equal(args[9], local(car.s, car.x));
+        assert.equal(args[10], weather === "fog");
+        seen++;
+        return follow(...args);
+      };
+      game.step(12, DT);
+      assert.ok(seen > 0, weather);
+    } finally {
+      A.followGap = follow;
+      arc.wetnessAt = sample;
+    }
+  }
+});
+
 test("an AI with more pace gets past a slower moving car instead of following it", async () => {
   const runs = [];
   for (const frac of PASS_FRACS) for (const gap of PASS_GAPS) runs.push(await passRun(frac, gap));
@@ -428,6 +455,48 @@ test("under VSC and safety car no pass latch engages, no queue pressure builds a
       assert.equal(defended, 0, `level ${level}: a defensive cover was held for ${defended} car-steps under the caution`);
       assert.equal(maxQ, 0, `level ${level}: queue pressure built to ${maxQ.toFixed(2)} s under the caution`);
       assert.deepEqual(passes, [], `level ${level}: cars overtook under the caution`);
+    } finally {
+      g.G.holdCaution(0);
+      A.headless(false);
+    }
+  }
+});
+
+// #15518: about 1 caution in 48 let an AI past. Not a pass already under way: the passer was 30-36 m back when the
+// flag came out, the car ahead then crawled out of a chicane at 6-8 m/s, and holdCap saw it only from HOLD_M (12 m),
+// too late to slow from the caution cap. This replays both recorded flag moments (place on the lap, gap, lanes, speeds) with the car
+// ahead held to its recorded speeds, one every 0.2 s from the flag.
+const FLAG_MOMENTS = [
+  { id: "RUS>COL", level: 2, s: 421, gap: 29.7, x: [0.1, 2.2], v: 41.8, ahead: [43.3, 41, 38.8, 36.6, 36.3, 36.3, 36.3,
+    36.3, 36.3, 36.3, 36, 36.1, 32.9, 33, 32.3, 29.6, 26, 20.7, 13.9, 10.5, 8.2, 8.1, 7.3, 6.1] },
+  { id: "LEC>ALO", level: 2, s: 502, gap: 36.2, x: [-0.8, -1.6], v: 48.3, ahead: [47.4, 43.7, 39.8, 37.2, 31.5, 28.5,
+    22.5, 16.2, 12.8, 10.7, 8.7, 7.5, 6.4, 6] },
+  { id: "LEC>ALO", level: 3, s: 502, gap: 36.2, x: [-0.8, -1.6], v: 48.2, ahead: [47.4, 43.5, 40, 37, 31.1, 28.4,
+    22.5, 16.1, 12.7, 10.2, 8.9, 8.2, 6.6, 5.8] },
+];
+test("an AI 30 m back at the flag stays behind a car that slows to a crawl under the caution (#15518)", async () => {
+  const A = g.apex;
+  for (const m of FLAG_MOMENTS) {
+    const at = `${m.id} level ${m.level}`;
+    await g.race("monza", "day", "dry");
+    A.headless(true);
+    A.reset(0.6, 0, 0);
+    const d = m.s - 0.6 * g.G.track.total;
+    const [iS, iB] = A.rivals([{ dProg: d - m.gap, dx: m.x[0], speed: m.v }, { dProg: d, dx: m.x[1], speed: m.ahead[0] }]);
+    const S = g.G.cars[iS], B = g.G.cars[iB];
+    A.go();
+    g.G.holdCaution(m.level, "test");
+    try {
+      let closest = Infinity;
+      for (let i = 0; i < Math.round(8 / DT); i++) {
+        const u = i * DT / 0.2, k = Math.min(Math.floor(u), m.ahead.length - 1), n = Math.min(k + 1, m.ahead.length - 1);
+        B.speed = m.ahead[k] + (m.ahead[n] - m.ahead[k]) * Math.min(1, u - k);
+        A.step(DT, 1);
+        closest = Math.min(closest, B.prog - S.prog);
+        assert.ok(S.prog < B.prog, `${at}: passed ${(i * DT).toFixed(1)} s after the flag, ${S.speed.toFixed(1)} m/s past ${B.speed.toFixed(1)}`);
+      }
+      assert.equal(A.caution().level, m.level, `${at}: the held flag flew`);
+      assert.ok(closest < 20, `${at}: never closed up (${closest.toFixed(1)} m): the check above proves nothing`);
     } finally {
       g.G.holdCaution(0);
       A.headless(false);

@@ -1344,7 +1344,7 @@ const PhonePadPage = (function () {
               redialTimer = setTimeout(() => { redialTimer = null; redial = code; redialNow(); }, wait);
             } else {
               redialTries = 0;
-              say("Could not reconnect to the game — press STEER THIS GAME WITH A PHONE there, then CONNECT.", true);
+              say("Reconnect failed. Scan the game's QR code or type its current code and tap CONNECT.", true);
             }
           }
           return why;

@@ -76,7 +76,7 @@ var PitLane = {
       setPinnedStops(v, id) { if (typeof GameStore !== "undefined") GameStore.pitPlan.set(G, v, id); },
       lossS: () => 0,
       compoundDue: no, nextCode: () => "", nextFor: none, replan() {},
-      laneX: (_c, _hw, x) => x, laneCentre: () => 0, laneDrive: () => 0, laneUniform: none, boxUniform: none,
+      laneX: (_c, _hw, x) => x, laneCentre: () => 0, laneDrive: () => 0,
       lastCue: none, canWork: no, addWork: () => 0, workS: 15,
       cue: none, windowOf: none, worthStopping: no,
       estimate: () => ({ lossS: 0, gapS: null, marginS: null, caution: false, estimated: true }),

@@ -15,9 +15,12 @@ Interactive twin of Playwright — not a CI gate. Skills:
 
 1. **UI work:** `__apex.headless(true)` then hide `#game` before snapshots /
    screenshots. A live WebGL canvas blacks out MCP captures and burns ~20% CPU.
-2. **File writes:** advertise MCP `roots` capability and answer `roots/list`
+2. **File writes:** this wrapper passes `--workspace` for
+   `artifacts/chrome-devtools-mcp/` and the temp directory (`${TMPDIR:-/tmp}`);
+   Playwright MCP saves to `artifacts/playwright-mcp/`. When the client also
+   negotiates MCP roots, advertise the capability and answer `roots/list`
    with the repo root (`tools/mcp/cdmcp-cli.py` sends `file://<repo>`) and write
-   under `artifacts/` or `scratch/`. Without that,
+   under `artifacts/` or `scratch/`. Without roots or `--workspace`,
    `take_heapsnapshot` / `performance_*` / `lighthouse_audit` fail with
    `Access denied: … not within any of the configured workspace roots`.
    `lighthouse_audit` `outputDirPath` must be under `/tmp` (repo `scratch/` is rejected by upstream); scores are accessibility / best-practices / SEO only — no Performance score (`performance_start_trace` for perf).

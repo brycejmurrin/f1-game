@@ -1452,7 +1452,7 @@ for (const initialScale of [1, 0.6]) test(`first Home capture transfers the gara
   });
   // Execute the real garage owner, including its saved pre-garage scale.
   const cameraSource = fs.readFileSync(new URL("../../js/garage/setup-camera.js", import.meta.url), "utf8");
-  garageOwner = vm.createContext({ gfx: b.G.gfx });
+  garageOwner = vm.createContext({ gfx: b.G.gfx, G: { store: { get: () => "auto" } }, UiScale: { defaultResMode: () => "auto" } });   // AUTO keeps the garage pin (#15768)
   const ownerStart = cameraSource.indexOf("const GARAGE_PHONE_SCALE");
   vm.runInContext(cameraSource.slice(ownerStart, cameraSource.indexOf("// Panel coverage")), garageOwner,
     { filename: absSrc("js/garage/setup-camera.js"), lineOffset: cameraSource.slice(0, ownerStart).split("\n").length - 1 });

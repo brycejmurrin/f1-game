@@ -29,7 +29,7 @@ renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
 test.after(() => renderer.dispose());
 
 const dt = (data, w, h, fmt) => { const x = new THREE.DataTexture(data, w, h, fmt, THREE.FloatType); x.needsUpdate = true; return x; };
-const mkGrid = () => ({ lampTex: dt(new Float32Array(64), 4, 4, THREE.RGBAFormat), idxTex: dt(new Float32Array(16), 4, 4, THREE.RedFormat),
+const mkGrid = () => ({ lampTex: dt(new Float32Array(64), 4, 4, THREE.RGBAFormat), idxTex: dt(new Float32Array(80), 4, 5, THREE.RGBAFormat),
   gridTex: dt(new Float32Array(32), 4, 4, THREE.RGFormat), LAMPS: 4, IDXW: 4, G: 4 });
 function mkLit(lampGrid) {
   return globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), shadow: null,
@@ -46,7 +46,7 @@ function frag(lit, opts = {}) {
 
 // ── #7942 m1: the per-chunk lamp loop rejects on the radius packed into texel 0's .w; texel 3 (cone geometry) is
 // fetched only for a lamp inside its radius. Was: texels 0 and 3 both before the reject (3 loads per rejected lamp
-// counting the idx fetch, now 2; an accepted lamp still reads 5).
+// counting the idx fetch, then 2; #15678 m1 below makes it 1, and an accepted lamp still reads 5).
 test("#7942 m1: setLampGrid packs each lamp's radius into texel 0 .w, bit-identical to texel 3 .x", () => {
   const grid = mkGrid(), lit = mkLit(grid);
   const L = new Float32Array(15 * 3);
@@ -61,21 +61,50 @@ test("#7942 m1: setLampGrid packs each lamp's radius into texel 0 .w, bit-identi
   }
 });
 
-test("#7942 m1: the grid lamp loop reads texel 0 before the range reject and texel 3 only after it", () => {
-  const src = frag(mkLit(mkGrid()));
-  // The lamp texture is the one sampled at columns 0..3 with i32( k.0 ); no uv matrix on the texel (#14462).
-  const loads = [...src.matchAll(/textureLoad\( (\w+), vec2<i32>\( i32\( ([0-3])\.0 \)/g)];
-  assert.ok(loads.length >= 4, `the lamp texel loads are found (${loads.length})`);
-  const tex = loads[0][1];
-  assert.ok(loads.every((m) => m[1] === tex), "one lamp texture");
-  const at = (col) => loads.filter((m) => m[2] === String(col)).map((m) => m.index);
-  for (const c of [0, 1, 2, 3]) assert.equal(at(c).length, 1, `texel ${c} is loaded once per iteration`);
-  const reject = /if \( \( dot\( (\w+), \1 \) < \( (\w+)\.w \* \2\.w \) \) \) \{/.exec(src);
-  assert.ok(reject, "the range reject squares the packed .w radius");
-  assert.ok(at(0)[0] < reject.index, "texel 0 (position + radius) precedes the reject");
-  for (const c of [3, 1, 2]) assert.ok(at(c)[0] > reject.index, `texel ${c} sits behind the reject`);
-  // The fallback half of the select (a grid draw on an empty cell) packs the uniform position and lampGeo's radius.
-  assert.match(src, /vec4<f32>\( \w+\.value\[ i \]\.xyz, \w+\.value\[ i \]\.x \)/, "the uniform fallback carries lampGeo.x as .w");
+// #15678 m1 moved the pre-reject read from lampTex texel 0 (reached through an id read, so two dependent reads per
+// out-of-range lamp) to a per-slot record in idxTex: ONE read, then the reject; the id is read only behind it.
+for (const [name, opts] of [["road (plain)", {}], ["chunked", { chunked: true }]]) {
+  test(`#15678 m1: ${name} lamp loop — one texture read before the range reject, the id read and texels 3/1/2 only inside it`, () => {
+    const src = frag(mkLit(mkGrid()), opts);
+    const reject = /if \( \( dot\( (\w+), \1 \) < \( (\w+)\.w \* \2\.w \) \) \) \{/.exec(src);
+    assert.ok(reject, "the range reject squares the packed .w radius");
+    const loop = src.lastIndexOf("for ( var i : i32", reject.index);
+    assert.ok(loop > 0, "the reject sits in the lamp loop");
+    const all = [...src.matchAll(/textureLoad\( (\w+), ([^;]*);/g)];
+    const before = all.filter((m) => m.index > loop && m.index < reject.index);
+    assert.equal(before.length, 1, "exactly ONE texture read per slot before the range test");
+    const idxTex = before[0][1];
+    assert.match(before[0][0], /vec2<i32>\( i32\( \( (\w+) - \( (\w+) \* render\.\w+ \) \) \), i32\( \2 \) \)/, "the slot record: texel (k mod W, k div W)");
+    // The lamp texture is the one sampled at columns 1..3 with i32( k.0 ); no uv matrix on the texel (#14462).
+    const lamp = [...src.matchAll(/textureLoad\( (\w+), vec2<i32>\( i32\( ([0-3])\.0 \)/g)];
+    assert.ok(lamp.every((m) => m[1] === lamp[0][1] && m[1] !== idxTex), "one lamp texture, not the index texture");
+    assert.deepEqual(lamp.map((m) => m[2]).sort(), ["1", "2", "3"], "texels 3 (cone), 1 (colour), 2 (aim) once each; texel 0 is no longer read");
+    assert.ok(lamp.every((m) => m.index > reject.index), "every lamp texel sits behind the reject");
+    const idx = all.filter((m) => m[1] === idxTex);
+    assert.equal(idx.length, 2, "the index texture is read twice per accepted lamp: slot record, then id");
+    assert.ok(idx[1].index > reject.index, "the id read is inside the range test");
+    assert.match(idx[1][0], /i32\( \( \w+ \+ render\.\w+ \) \) \)/, "ids live in the rows after the slot records (row + lgIdxW)");
+    assert.match(src.slice(idx[1].index, idx[1].index + 400), /= \w+\[ i32\( /, "one of four ids picked from the texel");
+    assert.ok(lamp[0].index > idx[1].index, "the id resolves before the lamp texels it addresses");
+    // The fallback half of the select (a grid draw on an empty cell) packs the uniform position and lampGeo's radius.
+    assert.match(src, /vec4<f32>\( \w+\.value\[ i \]\.xyz, \w+\.value\[ i \]\.x \)/, "the uniform fallback carries lampGeo.x as .w");
+  });
+}
+
+// ── #15678 m2: the chunked variant compiles no car-surface branch (ids 20-90; chunked meshes carry 0-16, pinned on
+// every circuit by tests/unit/chunked-surface-ids.test.mjs). The car (plain) and instanced variants keep all of them.
+test("#15678 m2: the chunked shader carries no car-surface id test; plain and instanced keep every one", () => {
+  const lit = mkLit(mkGrid());
+  const ids = (src) => [...new Set([...src.matchAll(/== (\d+)\.0 \)/g)].map((m) => +m[1]))].sort((a, b) => a - b);
+  const plain = frag(lit), chunked = frag(lit, { chunked: true }), inst = frag(lit, { instanced: true });
+  const car = ids(plain).filter((n) => n >= 20);
+  for (const n of [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 60, 74, 84, 85])
+    assert.ok(car.includes(n), `plain keeps the car surface ${n}`);
+  assert.deepEqual(ids(inst).filter((n) => n >= 20), car, "instanced keeps the same car surfaces");
+  assert.deepEqual(ids(chunked).filter((n) => n > 16), [], "chunked: no id above 16 is tested");
+  assert.deepEqual(ids(chunked), ids(plain).filter((n) => n <= 16), "chunked keeps every world id the plain variant tests");
+  assert.doesNotMatch(chunked, /if \( false \)|sin\( \( \w+ \* 190\.0|vec3<f32>\( 0\.83, 0\.65, 0\.23 \)/, "no dead branch, carbon weave or gold plate");
+  assert.ok(chunked.length < plain.length * 0.85, `the chunked fragment shrank (${chunked.length} vs plain ${plain.length})`);
 });
 
 test("#7942 m1: the global and instanced routes keep the uniform reads (no lamp texture, radius from lampGeo.x)", () => {

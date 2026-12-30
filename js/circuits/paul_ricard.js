@@ -48,7 +48,8 @@
       runoff:        [0.42, 0.44, 0.62],   // the famous blue-tinted abrasive runoff
       sunDir:        [0.34, 0.78, 0.24],
     },
-    // hwZones are SOURCE fracs on a reversed def: resolve() maps them through
+    // hwZones are SOURCE fracs on a reversed def: remapListAnchors
+    // (js/track/core/def.js) maps them through
     // TrackSpace.range(..., "source"), i.e. by control-point INDEX, and this
     // trace's points are uneven (300 m legs on the straights, 3-8 m in the
     // corners), so racing arc is not 1 - s and `ease` is index-wide too.

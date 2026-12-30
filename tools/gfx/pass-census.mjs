@@ -20,6 +20,10 @@
 //
 //   node tools/gfx/pass-census.mjs [track=monaco] [--frames 120] [--warm 60] [--real-link] [--mobile] [--by-object] [--webgpu] [--json PATH]
 //        [--camera chase|helmet|...] [--park] [--park-at 0.1] [--baseline FILE] [--ls key=value]... [--tune knob=value]...
+//        [--field] [--night] [--wet]
+//
+// --field (#15630) is --park with the whole grid in view: the player sits behind the last car, instanced batches are
+// forced on, and the main pass is split by car family (bodies, decals, wheels, ...; tools/perf/mesh-census-lib.mjs).
 //
 // --park is the EXACT mode (#4783 row 1): frozen sim, camera snapped to --park-at of the lap, tier and render scale
 // pinned. It prints each pass's [min, max] calls and triangles per render and three's memory counters, fails when the
@@ -33,17 +37,20 @@ import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV, WEBGPU_CENSUS_ARM, adapterMismatch, readWebgpuAdapter } from "../lib/harness.mjs";
 import { exitIfHelp, argReader } from "../lib/cli-args.mjs";
 import { tlxCensusInit } from "../lib/census-hooks.mjs";
+import { mainPassRows, stageField, installCarFamilies, fieldCell, fieldFails, formatField, FIELD_LS } from "../perf/mesh-census-lib.mjs";
 import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, staleParkNotice, PARK_MEMORY_REPORTED } from "./pass-census-lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
-exitIfHelp(argv, `usage: node tools/gfx/pass-census.mjs [track=monaco] [--frames 120] [--warm 60] [--real-link] [--mobile] [--by-object] [--camera MODE] [--park] [--park-at 0.1] [--baseline FILE] [--ls key=value]... [--tune knob=value]... [--json PATH]
+exitIfHelp(argv, `usage: node tools/gfx/pass-census.mjs [track=monaco] [--frames 120] [--warm 60] [--real-link] [--mobile] [--by-object] [--camera MODE] [--park] [--park-at 0.1] [--baseline FILE] [--ls key=value]... [--tune knob=value]... [--field] [--night] [--wet] [--json PATH]
   --by-object attributes each pass's triangles to object groups (the mesh's userData flags: tlxLgRoad, tlxBatch, ...), for the mirror and main passes.
   --webgpu runs three's WebGPU backend instead of the WebGL2 pin: software WebGPU on the google/swiftshader adapter (the launch asks for lavapipe; Dawn gives SwiftShader, #5450). Exits 1 on any other adapter.
   --mobile forces the phone tier (apex26.forceMobileTier=1: mirror "lite" rung etc.).
   --park freezes the normal camera at 10% of the track, pins tier/resolution, and preserves the real fog/distance budgets (free cameras disable them).
   --park-at sets the lap fraction the parked camera sits at (0 to 1, default 0.1); implies nothing without --park.
   --baseline compares the parked cell exactly against FILE (built by pass-census-lib.mjs --collect): exit 1 on a diff or a cell the file lacks; a missing FILE is reported, not failed.
+  --field parks the player behind the last car on the grid (implies --park, forces instanced batches) and prints the main pass by car family; exits 1 under 15 cars or with batches skipped.
+  --night and --wet set the race's time of day and road before it starts (default: the circuit's day, dry).
   --ls sets a localStorage key before boot (apex26. is prefixed when absent); repeatable (e.g. --ls tlxChunkMerge=2).
   --tune applies a numeric lighting knob after staging; repeatable (e.g. --tune fogDensityMul=3.625).
   Draw calls and triangles per render pass per frame on TLX's WebGL2 path (exact counts, not timings).
@@ -57,12 +64,16 @@ const WARM = Math.max(0, +flag("--warm", 60) || 60);
 const REAL_LINK = argv.includes("--real-link");
 const MOBILE = argv.includes("--mobile");
 const BY_OBJECT = argv.includes("--by-object");
-const CAMERA = flag("--camera", null);
-const PARK = argv.includes("--park");
-const PARK_AT = +flag("--park-at", 0.1);
+const FIELD = argv.includes("--field");
+const TOD = argv.includes("--night") ? "night" : "day", WX = argv.includes("--wet") ? "wet" : "dry";
+const SCENE = FIELD || TOD === "night" || WX === "wet";   // else the race starts on the circuit's own defaults, as the committed park does
+const CAMERA = flag("--camera", FIELD ? "chase" : null);
+const PARK = FIELD || argv.includes("--park");
+let PARK_AT = +flag("--park-at", 0.1);   // --field replaces it with the lap fraction behind the grid
+if (FIELD && (argv.includes("--real-link") || argv.some((a) => a.startsWith("--park-at")))) throw new Error("--field picks its own place on the lap: drop --park-at (and --real-link, which it does not need)");
 if (!(PARK_AT >= 0 && PARK_AT <= 1)) throw new Error("--park-at must be a lap fraction from 0 to 1");
 const BASELINE = flag("--baseline", null);
-const LS = {};
+const LS = FIELD ? { ...FIELD_LS } : {};
 for (let i = 0; i < argv.length; i++) if (argv[i] === "--ls" || argv[i].startsWith("--ls=")) {
   const pair = /^([\w.]+)=(.*)$/.exec((argv[i] === "--ls" ? argv[++i] : argv[i].slice(5)) || "");
   if (!pair) throw new Error("--ls requires key=value");
@@ -70,7 +81,7 @@ for (let i = 0; i < argv.length; i++) if (argv[i] === "--ls" || argv[i].startsWi
 }
 // --webgpu: three's WebGPU backend (Bryce's iPhone path) on software WebGPU. The launch asks for Mesa lavapipe, but the
 // adapter is google/swiftshader (#5450); the run records it and refuses any other (adapterMismatch, below).
-// Software skips batches (skipBatches: true), so counts are exact for the deterministic scenario but not equal to hardware.
+// Software skips batches unless --field forces them (the summary prints the live skipBatches), so counts are exact for the deterministic scenario but not equal to hardware.
 const WEBGPU = argv.includes("--webgpu");
 const TUNES = {};
 for (let i = 0; i < argv.length; i++) if (argv[i] === "--tune" || argv[i].startsWith("--tune=")) {
@@ -94,7 +105,8 @@ function installWrap() {
   // that went DOWN means a reset happened inside the call, and the after-value is then the pass's count.
   const objRows = [];
   r.__passCensus.objRows = objRows;
-  let curKey = "canvas";
+  r.__passCensus.famRows = [];   // --field: [pass key, render number, car family, draw calls, triangles, instances]
+  let curKey = "canvas", curRender = 0;
   if (typeof r.renderObject === "function") {
     const origRO = r.renderObject.bind(r);
     // Group label: the mesh's userData flags (tlxLgRoad, tlxEmissive, tlxBatch, ...), which are what TLX marks its mesh kinds with
@@ -105,15 +117,19 @@ function installWrap() {
       const i = r.info.render, c0 = i.drawCalls | 0, t0 = i.triangles | 0;
       const out = origRO.apply(this, arguments);
       const c1 = i.drawCalls | 0, t1 = i.triangles | 0;
+      if (window.__carFamily) { const f = window.__carFamily(object); r.__passCensus.famRows.push([curKey, curRender, f.family, c1 >= c0 ? c1 - c0 : c1, t1 >= t0 ? t1 - t0 : t1, f.inst]); }
       objRows.push([curKey, label(object) + (object.isInstancedMesh ? " [inst]" : ""), c1 >= c0 ? c1 - c0 : c1, t1 >= t0 ? t1 - t0 : t1]);
       return out;
     };
   }
   r.render = function (scene, camera) {
+    const outer = [curKey, curRender];   // a shadow map can render inside the main pass: put its key back after
     r.__passCensus.seen++;   // every top-level render() call, measured or not: the readiness signal on software WebGPU
     const i = r.info.render, c0 = i.drawCalls | 0, t0 = i.triangles | 0;
     { const t = r.getRenderTarget && r.getRenderTarget(); curKey = t ? ((t.texture && t.texture.name) || t.name || "rt") + " " + t.width + "x" + t.height : "canvas"; }
+    curRender = r.__passCensus.seen;
     const out = orig(scene, camera);
+    [curKey, curRender] = outer;
     if (r.__passCensus.on) {
       const t = r.getRenderTarget && r.getRenderTarget();
       const key = t ? ((t.texture && t.texture.name) || t.name || "rt") + " " + t.width + "x" + t.height : "canvas";
@@ -137,7 +153,7 @@ async function main() {
     // TLX exposes window.renderer / GLX.__tlx only behind this flag (tools/lib/mem-census.mjs reads it too).
     await page.goto(srv.url + (srv.url.includes("?") ? "&" : "?") + "three-devtools=1");
     await page.waitForFunction(() => window.__apex != null && typeof Tracks !== "undefined", null, { timeout: WAIT_MS, polling: 100 });
-    await page.evaluate((t) => { window.__apex.race(t); }, track);
+    await page.evaluate((t) => { window.__apex.race(t.track, ...t.scene); }, { track, scene: SCENE ? [TOD, WX] : [] });
     await page.waitForFunction((t) => window.__apex.info().track === t, track, { timeout: WAIT_MS, polling: 100 });
     // --park also holds the governor's tier and the render scale HERE, before the warm (#5451): pinned only at the park
     // block below, a governor step during the warm had already been taken (monza helmet mobile: textures 40 vs 39 at
@@ -146,7 +162,8 @@ async function main() {
     // and nothing has stepped. Driving the warm first (as the unparked census does) left the field and the mesh pool
     // wherever that boot's frame times put them, and two boots then disagreed (monza, 2026-11-11: main 143067 vs
     // 143139 triangles, mirror 23 vs 21 calls).
-    await page.evaluate(({ cam, park, at }) => { const A = window.__apex; A.go(); if (park) { A.govHold(true); A.renderScale(1); } A.jump(park ? at : 0.1, park ? 0 : 55, 0); if (cam && A.camera) A.camera(cam); if (park) A.freeze(true); }, { cam: CAMERA, park: PARK, at: PARK_AT });
+    if (FIELD) PARK_AT = await page.evaluate(stageField, { camera: CAMERA });
+    else await page.evaluate(({ cam, park, at }) => { const A = window.__apex; A.go(); if (park) { A.govHold(true); A.renderScale(1); } A.jump(park ? at : 0.1, park ? 0 : 55, 0); if (cam && A.camera) A.camera(cam); if (park) A.freeze(true); }, { cam: CAMERA, park: PARK, at: PARK_AT }) + (SCENE ? "|" + (FIELD ? "field|" : "") + TOD + "|" + WX : "");
     const ok = await page.waitForFunction(() => !!window.renderer, null, { timeout: WAIT_MS, polling: 100 }).then(() => true, () => false);
     if (!ok) throw new Error("window.renderer never appeared: this tool measures TLX (backend three) behind ?three-devtools=1");
     const backend = await page.evaluate(() => { const b = window.renderer.backend; return { api: b && b.isWebGPUBackend ? "webgpu" : "webgl2", forceWebGL: !(b && b.isWebGPUBackend) }; });
@@ -191,6 +208,7 @@ async function main() {
       return { still: same >= 3, ticks };
     }, { park: PARK, tunes: TUNES, at: PARK_AT }) : null;
     if (PARK && camStill && !camStill.still) console.error(`park: the camera never came to rest (${camStill.ticks} frames); this cell is not one view`);
+    if (FIELD && !(await page.evaluate(installCarFamilies))) throw new Error("--field: no live backend to tag the car draws on");
     await page.evaluate(installWrap);
     // Software WebGPU compiles pipelines lazily, so frames can lag the rAF count far behind. Measure only once
     // three itself reports frames advancing, else the window records nothing.
@@ -210,14 +228,14 @@ async function main() {
       const A = window.__apex, raf = () => new Promise((r) => requestAnimationFrame(r));
       const r = window.renderer, pc = r.__passCensus;
       const P = () => { try { return window.GLX.__tlx.backendState().presents | 0; } catch (_) { return -1; } };
-      pc.rows.length = 0; pc.objRows.length = 0; pc.byObject = by; pc.on = true;
+      pc.rows.length = 0; pc.objRows.length = 0; pc.famRows.length = 0; pc.byObject = by; pc.on = true;
       let frames = 0;
       const p0 = park ? P() : -1, end = performance.now() + 180000;
       // Parked: until n frames were PRESENTED (see the warm above); driven: n rAF ticks, as before.
       for (let i = 0; p0 >= 0 ? (P() - p0 < n && performance.now() < end) : i < n; i++) { if (!A.freeze()) A.setInput({ throttle: true, steer: 0.35 * Math.sin((i + 200) / 25) }); await raf(); frames++; }
       pc.on = false; A.clearInput();
-      return { frames: p0 >= 0 ? P() - p0 : frames, ticks: frames, rows: pc.rows.slice(), objRows: pc.objRows.slice() };
-    }, { n: FRAMES, by: BY_OBJECT, park: PARK });
+      return { frames: p0 >= 0 ? P() - p0 : frames, ticks: frames, rows: pc.rows.slice(), objRows: pc.objRows.slice(), famRows: pc.famRows.slice() };
+    }, { n: FRAMES, by: BY_OBJECT || FIELD, park: PARK });
     const mem1 = PARK ? await memory() : null;
     const by = new Map();
     for (const [key, calls, tris] of rows.rows) {
@@ -244,8 +262,9 @@ async function main() {
       for (const e of byObj.slice(0, 24)) console.log((e.pass + " | " + e.group).slice(0, 56).padEnd(58) + String(e.callsPerFrame).padStart(11) + String(e.trisPerFrame).padStart(12));
       if (!byObj.length) console.log("(no renderObject calls seen: this three build does not expose renderer.renderObject)");
     }
+    const live = await page.evaluate(() => ({ skipBatches: window.GLX.__tlx.backendState().skipBatches, wetness: window.__apex.lightState().wetness, night: window.__apex.lightState().trackNight }));
     const summary = { track, frames: rows.frames, backend: backend.api, adapter, forceWebGL: backend.forceWebGL,
-      stubbedLinks: !REAL_LINK && !WEBGPU, requestedWebgpu: WEBGPU, skipBatches: WEBGPU ? true : undefined, mobileTier: MOBILE, parked: PARK, tunes: TUNES,
+      stubbedLinks: !REAL_LINK && !WEBGPU, requestedWebgpu: WEBGPU, skipBatches: live.skipBatches, mobileTier: MOBILE, parked: PARK, tunes: TUNES,
       callsPerFrame: +total.calls.toFixed(1), trisPerFrame: total.tris, pageErrors: errors.length };
     if (PARK) {
       // The exact cell: per pass the [min, max] counts per render (a parked pass draws the same thing each time it
@@ -268,6 +287,14 @@ async function main() {
       if (stale) cmp.notice = stale;
       summary.park = { key, at: PARK_AT, ls: LS, camera: camStill, cell, renders: Object.fromEntries(Object.keys(passes).map((k) => [k, passes[k].renders])), memoryStart: mem0, memoryEnd: mem1, uboFlat: ubo.length === 0, uboFails: ubo, baseline: cmp };
       if (ubo.length || cmp.status === "diff" || cmp.status === "no-cell" || (camStill && !camStill.still)) process.exitCode = 1;
+      if (FIELD) {
+        const field = fieldCell(mainPassRows(rows.famRows.map(([key, render, family, calls, tris, inst]) => ({ key, render, family, calls, tris, inst }))));
+        const fails = fieldFails(field, live);
+        console.log("\n" + formatField(field, `field ${track} ${TOD} ${WX} (skipBatches ${live.skipBatches}, wetness ${live.wetness}, night ${live.night})`));
+        for (const f of fails) console.error("field: " + f);
+        if (fails.length) process.exitCode = 1;
+        summary.field = { ...field, ...live, timeOfDay: TOD, weather: WX, fails };
+      }
     } else if (Object.keys(LS).length) summary.ls = LS;
     console.log("= pass-census " + JSON.stringify(summary));
     if (JSON_OUT) { mkdirSync(dirname(JSON_OUT), { recursive: true }); writeFileSync(JSON_OUT, JSON.stringify({ summary, table, byObject: byObj, errors }, null, 2)); }

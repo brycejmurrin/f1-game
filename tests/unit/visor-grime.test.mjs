@@ -10,6 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { boot } from "../helpers/key-binds-rig.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/fx/visor-grime.js"), "utf8");
 const CSS_SIZE = fs.readFileSync(path.join(ROOT, "js/render/shared/canvas-css-size.js"), "utf8");
@@ -108,6 +109,21 @@ test("tear-off clears the grime, and only TEAR_LAYERS times per stint", () => {
   m.splat(5);
   assert.equal(m.tearOff(true), false, "no fourth film");
   assert.ok(m.stats().grime > 0);
+});
+
+test("the live visor tears one film per press and follows the rebound tear-off key", () => {
+  const { Input, key, sb } = boot();
+  const { V } = load({ Input, document: sb.document, Droplets: { lookupFxCanvas: () => null } });
+  V.tick(0.1, true, 0, 0, true, { player: { lap: 1 } });
+  key("KeyV", true);
+  key("KeyV", false);
+  assert.equal(V.stats().layers, 2, "default binding");
+  assert.ok(Input.setKeyBinding("tearOff", 0, "Numpad8").ok);
+  key("KeyV", true);
+  key("KeyV", false);
+  assert.equal(V.stats().layers, 2, "old binding no longer tears");
+  key("Numpad8", true);
+  assert.equal(V.stats().layers, 1, "new binding");
 });
 
 test("the peel runs PEEL_S and blocks a second tear mid-peel", () => {

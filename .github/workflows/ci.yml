@@ -1618,9 +1618,7 @@ jobs:
     # ~7 min and this never blocks them. The census now runs its categories
     # across worker threads over an integer-keyed grid: 71 s on four cores
     # (2026-09-10, byte-identical rows). 10 = well over 2x that, plus setup.
-    # #1712: `tools/ci/inputs-hash.mjs sweeps-parts` declares the path set; the
-    # lookup-only cache is wired on Structural guards first (this job's filter
-    # `if:` is pinned by deploy-tool.test.mjs).
+    # No inputs-hash verdict cache here: #1712 covers the Structural guards shards only.
     timeout-minutes: 10
     env:
       NODE_OPTIONS: --max-old-space-size=6144

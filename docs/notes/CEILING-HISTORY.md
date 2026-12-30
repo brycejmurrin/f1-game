@@ -6,6 +6,12 @@
 `(tree) assertPinsAll` 11687 → **11689** (+2). Deliberate raise past the absorb: same brief guard carve-out pins (#15756).
 Fragment: `ratchets.d/cursor--ci-wait-guard-w23-e93-6d4b12.json`.
 
+## 2026-12-30 — PR #<n> (cursor/settings-rival-energy-tear-81c01d): 15659: settings search rival energy page, TEAR aliases, helmet visor help
+
+`(tree) assertPins` 8966 → **8970** (+4). Deliberate raise past the absorb: settings-search and cockpit-wheels pins for rival energy routes, TEAR search, and helmet visor help (#15659).
+`(tree) assertPinsAll` 11686 → **11690** (+4). Deliberate raise past the absorb: same (#15659).
+`(tree) eagerCodeBytes` 4114882 → **4115071** (+189). Deliberate raise past the absorb: settings-export search tuples and helmet visor help copy (#15659).
+Fragment: `ratchets.d/cursor--settings-rival-energy-tear-81c01d.json`.
 ## 2026-12-30 — PR #<n> (cursor/drill-card-boost-17320c): phone drill cards clear the touch dock
 
 `css/overlays.css lines` 2105 → **2122** (+17). Deliberate raise past the absorb: phone dock stand-off for LEARN / steward drill cards (#15665; three short selectors).

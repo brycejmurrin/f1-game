@@ -13,6 +13,6 @@ User preferences and corrections only, one line per topic file; what goes elsewh
 - [Design lanes: one living artifact](design-lanes-living-artifact.md) — one gallery URL, republished per round (D-006)
 - [Bryce iPhone uses TLX WebGPU](bryce-iphone-tlx-webgpu.md) — measure THREE PATH: WEBGPU first (D-013)
 - [Rules are agent-written drafts](rules-are-agent-written-drafts.md) — reconsider AGENTS.md/memory; one audit PR (D-017)
-- [Bryce's settings profile](bryce-settings-profile.md) — his current export: tests/data/settings-live-export-2026-11-26.json
+- [Bryce's settings profile](bryce-settings-profile.md) — his current export: tests/data/settings-live-export-2026-12-17.json
 - [Bryce asks need links and paste](bryce-asks-need-links-and-paste.md) — every ask carries the URL and a paste-ready pick
 - [Keep a backup shepherd](keep-backup-shepherd.md) — one standing backup shepherd per account; workers own and ship first (overrides D-089 default)

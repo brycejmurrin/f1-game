@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { bootGlx } from "../helpers/glx-mock.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { seedStoreGlobal } from "../helpers/seed-store.mjs";
@@ -105,10 +106,10 @@ test("the Use-preset label follows the viewport width, not the UA (#6461 row 7)"
 
 // #15474: the reflection probe's row named its default from the preset alone, so it missed the saved CAR REFLECTIONS pick.
 // Mounts the real panel and compares the row's first option with RendererPicker.envProbeOn, the rule tlx.js boots on.
-function probeRow(preset, { key = null, details = {}, soft = false, tv = false } = {}) {
+function probeRow(preset, { key = null, details = {}, soft = false, tv = false, glx = false } = {}) {
   const data = { gfxPreset: preset, gfxFeatureOverrides: details };
   const store = {
-    get: (k, d) => (k in data ? data[k] : d), set() {}, subscribe() {}, rawSet() {}, rawDel() {},
+    get: (k, d) => (k in data ? data[k] : d), set() {}, subscribe() {}, rawSet: (k, v) => { if (k === "apex26.tlxEnvProbe") key = v; }, rawDel() {},
     raw: (k) => (k === "apex26.tlxEnvProbe" ? key : null),
   };
   const dom = makeDom(), d = dom.document, make = d.createElement;
@@ -123,9 +124,9 @@ function probeRow(preset, { key = null, details = {}, soft = false, tv = false }
   d.body.appendChild(panel);
   const ctx = vm.createContext({
     console, document: d, navigator: { userAgent: "Macintosh" }, innerWidth: 1728, GameStore: { store },
-    Log: { info() {}, warn() {} }, GLX: { isMobile: false, backend: "three" }, InputBindings: { tv: { on: tv } },
+    Log: { info() {}, warn() {} }, GLX: { isMobile: false, backend: glx ? "webgl2" : "three" }, ApexRoster: { DEFERRED: { three: ["js/render/three/tlx.js"] } }, InputBindings: { tv: { on: tv } },
     PerfGov: { softwareRaster: () => soft, setUserTier() {} }, RenderRate: { desktopTarget: () => "display" },
-    sessionStorage: { getItem: () => null, removeItem() {} }, setTimeout() {}, clearTimeout() {},
+    sessionStorage: { getItem: (k) => (glx && k === "apex26.gfxBound" ? "webgl2" : null), removeItem() {} }, setTimeout() {}, clearTimeout() {},
   });
   ctx.window = ctx;
   for (const f of ["js/ui/setting-row.js", "js/perf/quality-preset.js", "js/perf/renderer-picker.js", "js/ui/desktop-graphics.js"]) {
@@ -135,8 +136,11 @@ function probeRow(preset, { key = null, details = {}, soft = false, tv = false }
   const fold = panel.children.find((el) => "desktopGraphics" in el.dataset);
   fold.open = true;
   dom.dispatch(fold, { type: "toggle" });
-  const first = d.getElementById("desktop-detail-envProbe-sel").children[0];
-  return { text: first.textContent, aria: first.getAttribute("aria-label"), runs: vm.runInContext("RendererPicker", ctx).envProbeOn(soft) };
+  const sel = d.getElementById("desktop-detail-envProbe-sel"), first = sel.children[0];
+  const picker = vm.runInContext("RendererPicker", ctx);
+  const tapped = () => { const b = d.createElement("button"); b.id = "pm-car-reflect"; d.body.appendChild(b); dom.dispatch(b, { type: "click", bubbles: true }); return sel.children[0].textContent; };
+  return { text: first.textContent, aria: first.getAttribute("aria-label"), value: sel.value, picker, tapped, runs: picker.envProbeOn(soft, glx),
+    button: () => { const b = d.createElement("button"); b.id = "pm-car-reflect"; d.body.appendChild(b); picker.applyShotMode("auto", { noReload: true }); return b.textContent; } };
 }
 
 test("the reflection probe row's preset option says what the renderer runs with no Graphics details choice (#15474)", () => {
@@ -155,4 +159,52 @@ test("the reflection probe row's preset option says what the renderer runs with 
   }
   // A details choice does not change what "Use preset" would give.
   assert.equal(probeRow("ultra", { key: "0", details: { envProbe: true } }).text, "Use preset · Off");
+});
+
+// #15520: GLX never asked for the player's pick, so its probe ran whatever CAR REFLECTIONS or Graphics details said.
+function glxWith(picker) {
+  const h = bootGlx();
+  h.sandbox.RendererPicker = picker;
+  const strength = () => {
+    h.reset();
+    h.GLX.begin(h.frame({ tune: { carEnvCube: 0.3 } }));
+    return h.calls.filter(([n, a]) => n === "uniform1f" && a[0].name === "uEnvStr").at(-1)?.[1][1];
+  };
+  return { ...h, strength, off: () => h.GLX.envProbeOptOut };
+}
+
+test("GLX's probe follows the player's pick, and the button and the row say so (#15520)", () => {
+  for (const [name, opts, on, byDefault = on] of [
+    ["no choice", {}, true],
+    ["CAR REFLECTIONS ON", { key: "1" }, true],
+    ["CAR REFLECTIONS OFF", { key: "0" }, false],
+    ["no choice on a software rasterizer", { soft: true }, true],
+    ["details Off", { details: { envProbe: false } }, false, true],
+    ["details On beats a stored 0", { key: "0", details: { envProbe: true } }, true, false],
+  ]) {
+    for (const preset of ["high", "ultra"]) {
+      const r = probeRow(preset, { ...opts, glx: true }), at = `${name} at ${preset}`;
+      assert.equal(glxWith(r.picker).off(), !on, at + ": GLX probe");
+      assert.equal(r.button(), "CAR REFLECTIONS: " + (on ? "ON" : "OFF"), at + ": button");
+      assert.equal(r.text, "Use preset · " + (byDefault ? "On" : "Off"), at + ": row default");
+      assert.equal(r.value, opts.details ? (on ? "on" : "off") : "", at + ": row choice");
+    }
+  }
+});
+
+test("a CAR REFLECTIONS tap on GLX applies at once, to a cube already captured too (#15520)", () => {
+  const { picker, tapped } = probeRow("high", { glx: true });
+  const h = glxWith(picker), pick = (v) => picker.applyEnvProbe(v, { noReload: true });
+  for (let face = 0; face < 6; face++) {
+    assert.ok(h.GLX.envFaceBegin(face, [0, 1, 0], h.frame()), "face " + face);
+    h.GLX.envFaceEnd(face);
+  }
+  assert.equal(h.GLX.envProbeReady(), true);
+  assert.ok(Math.abs(h.strength() - 0.3) < 1e-6, "the captured cube is sampled");
+  pick("off");
+  assert.equal(h.off(), true);
+  assert.equal(h.strength(), 0, "OFF stops sampling it");
+  assert.equal(tapped(), "Use preset · Off", "an open details row follows the tap");
+  pick("on");
+  assert.equal(h.off(), false);
 });

@@ -32,7 +32,7 @@ const QualiNet = (function () {
     let qualiNetDone = null;
     let qualiHadRivals = false;
     let settledLap = null;
-    let gateSince = null;     // when the gate first held after arm (rival outstanding)
+    let gateSince = null;     // when the gate first held (rival outstanding); markDone restarts it
     let gateTimedOut = false;
     let gateTimer = null;
 
@@ -89,8 +89,8 @@ const QualiNet = (function () {
       return !!(netLobby && netLobby.roomState && netLobby.roomState().role === "host");
     };
 
-    // The ONLY place the wait clock runs: it starts the first time the gate holds
-    // and the deadlines are measured from there.
+    // The ONLY place the wait clock starts: the first time the gate holds after
+    // arm() or our own result (markDone), and the deadlines are measured from there.
     function waiting() {
       // Every peer posted (or the room emptied): drop the wake-up timer too.
       // Clearing only gateSince left a scheduled refreshQualiGate() to fire once
@@ -214,7 +214,11 @@ const QualiNet = (function () {
     }
 
     // A late peer can update the sheet, but a driven result has already settled.
-    function markDone(time = null) { settledLap = time; }
+    // The gate is also polled while we drive, so our own lap must not spend the wait.
+    function markDone(time = null) {
+      settledLap = time;
+      gateReset();
+    }
     const timedOut = () => gateTimedOut;
     /** BACK/Escape may leave once the gate gave up on a silent rival. */
     const canLeave = () => gateTimedOut;

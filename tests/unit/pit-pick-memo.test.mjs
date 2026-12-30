@@ -244,8 +244,8 @@ const PIN_KEYS = [
   "recommendedTread", "ownedTyres", "choices", "selectNext", "estimate", "commitFrac", "toEntry", "cue",
   "worthStopping", "cheapStop", "canWork", "addWork", "workS", "cueM", "boxCueM", "moveM", "boxTol", "squareByM", "squareLat",
   "servedS", "lastCue", "planInfo", "nextCode", "nextFor", "windowOf", "replan", "lossS", "pinnedStops",
-  "setPinnedStops", "twoCompoundApplies", "compoundDue", "laneEdge", "laneCentre", "laneDrive", "laneUniform",
-  "boxUniform", "laneX", "inLaneLat", "inBoxLat", "boxSquare", "boxThroughFor",
+  "setPinnedStops", "twoCompoundApplies", "compoundDue", "laneEdge", "laneCentre", "laneDrive",
+  "laneX", "inLaneLat", "inBoxLat", "boxSquare", "boxThroughFor",
 ];
 // #10400: compound_c3's life fell 0.92 -> 0.80 (it outlasted slick_track while
 // gripping harder), so its four long-life picks went to endurance_tyre (1.00).

@@ -10,41 +10,27 @@
  *   node tools/ci/inputs-hash.mjs --list          # job names
  *   node tools/ci/inputs-hash.mjs --paths <job>   # declared path set (one per line)
  *
- * Jobs today: `guards` (Structural guards tooling shards) and `sweeps-parts`
- * (parts census). NO_MEMO=1 in the workflow skips the cache (nightly auditor).
+ * Jobs today: `guards` (Structural guards tooling shards). NO_MEMO=1 in the
+ * workflow skips the cache (nightly auditor).
  */
 import { createHash } from "node:crypto";
 import { gitOut } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 
-const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /**
  * Declared input path sets. Directories are walked; files are hashed as-is.
  * Keep these WIDE (fail-safe stale-replay): anything the job's scripts can read
- * belongs here. Unit tests assert coverage against groups.json / tooling-fast /
- * geometry-paths parts ERE.
+ * belongs here. Unit tests assert coverage against guardsExpectedPaths().
  */
 export const JOB_INPUTS = Object.freeze({
   // Tooling suites inspect configuration, symlink mirrors, fixtures and assets
   // across the repository. The complete tracked inventory avoids a second,
   // inevitably incomplete dependency map. ./ is Git-tracked only, not fs walk.
   guards: Object.freeze(["./"]),
-  "sweeps-parts": Object.freeze([
-    "js/core/",
-    "js/data/",
-    "js/car/",
-    "tools/car/parts-sweep.mjs",
-    "tests/unit/parts-visual-distinctness.test.mjs",
-    "package.json",
-    "package-lock.json",
-    ".github/workflows/ci.yml",
-    "tools/ci/geometry-paths.mjs",
-  ]),
 });
 
 export const JOB_NAMES = Object.freeze(Object.keys(JOB_INPUTS));
@@ -156,22 +142,6 @@ export function guardsExpectedPaths() {
     "sw.js",
     "tools/manifest.cjs",
   ];
-}
-
-/** Expected paths for sweeps-parts — mirrors geometry-paths PARTS_ERE roots. */
-export function sweepsPartsExpectedPaths() {
-  let parts;
-  try {
-    parts = require("./geometry-paths.mjs");
-  } catch (_) {
-    return ["js/car/", "tools/car/parts-sweep.mjs", "tests/unit/parts-visual-distinctness.test.mjs"];
-  }
-  // PARTS_ERE is a regex string; expand the known roots from PARTS_PATHS if exported.
-  const roots = ["js/core/", "js/data/", "js/car/", "tools/car/parts-sweep.mjs", "tests/unit/parts-visual-distinctness.test.mjs"];
-  if (typeof parts.PARTS_ERE === "function") {
-    // Keep the static roots; the unit test also asserts PARTS_ERE mentions them.
-  }
-  return roots;
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

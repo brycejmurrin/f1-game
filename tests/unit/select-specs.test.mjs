@@ -1533,6 +1533,36 @@ test("#15330: the files that draw SELECT's circuit outline select menu-baseline;
   }
 });
 
+test("#15329: every menu-baseline golden and the circuit SELECT opens on select menu-baseline; other circuits do not", () => {
+  const spec = "tests/specs/menu-baseline.spec.js";
+  const dir = `${spec}-snapshots`;
+  const onLeg = (f) => shards(select("HEAD", DEFAULT_BUDGET_MIN, { files: [f], readyPr: true })).some((j) => j.specs.split(" ").includes(spec));
+  const goldens = fs.readdirSync(path.join(ROOT, dir)).map((f) => `${dir}/${f}`);
+  assert.ok(goldens.length >= 6, `only ${goldens.length} goldens found`);
+  for (const f of [...goldens, "js/circuits/bahrain.js", "js/track/tracks.js"]) {
+    assert.equal(onLeg(f), true, `${f}: menu-baseline is on a CI leg`);
+  }
+  for (const f of ["js/circuits/spa.js", "js/circuits/scenery/bahrain.js", "tests/data/landmarks/bahrain.json"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+    assert.equal(specsAffectedBySource([f]).includes(spec), false, `${f} does not feed the goldens' outline`);
+  }
+});
+
+test("#15737: the files that write the garage goldens' text select menu-baseline; the 3D bay files do not", () => {
+  const spec = "tests/specs/menu-baseline.spec.js";
+  const onLeg = (f) => shards(select("HEAD", DEFAULT_BUDGET_MIN, { files: [f], readyPr: true })).some((j) => j.specs.split(" ").includes(spec));
+  for (const f of ["js/car/parts.js", "js/garage/setup-sheet.js", "js/garage/setup-camera.js", "js/garage/experience.js",
+    "js/data/teams.js", "js/data/garage-defaults.js", "js/ui/scroll-fade.js", "car-studio/garage.mjs"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+    assert.equal(onLeg(f), true, `${f}: menu-baseline is on a CI leg`);
+  }
+  // The spec hides the canvas, so what only draws the car or the bay cannot move a golden.
+  for (const f of ["js/car/car-mesh.js", "js/garage/scene.js", "js/garage/garage-data.js"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+    assert.equal(specsAffectedBySource([f]).includes(spec), false, `${f} draws only on the hidden canvas`);
+  }
+});
+
 test("#14322: loading-screen.js and loading-card.js each select garage-out-before-card", () => {
   const spec = "tests/specs/garage-out-before-card.spec.js";
   const ui = (f) => specsAffectedBySource(["js/ui/" + f]);

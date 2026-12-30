@@ -1760,7 +1760,7 @@ function stormHazardRace(total) {
     const n = Math.round(secs * 60);
     for (let i = 0; i < n; i++) { G.raceT += 1 / 60; rc.update(1 / 60); }
   };
-  return { rc, G, adv, notes, levels, setTotal(n) { hz = hazards(n, n > 2 ? 2 : n); } };
+  return { rc, G, adv, notes, levels, setTotal(n, worst = Math.min(n, 2)) { hz = hazards(n, worst); } };
 }
 
 const STORM_IN = "STORM EASING — SAFETY CAR IN THIS LAP";
@@ -1830,6 +1830,173 @@ test("#15457: a capped hazard picture stays masked when the storm hold over it e
   assert.equal(r.rc.level, 3);
   r.G.raceWeather = "rain"; r.adv(2);
   assert.equal(r.rc.level, 0, "the re-arm hold still masks the same picture");
+});
+
+test("#15501: a hazard at the storm's own level keeps its flag past a long storm, on its own cap", () => {
+  for (const practice of [false, true]) {
+    const r = stormHazardRace(practice ? 8 : 12), level = practice ? 2 : 3, seen = [];   // a VSC / SC picture throughout
+    r.G.practice = practice;
+    r.adv(120);   // past the 90 s hazard cap
+    assert.equal(r.rc.level, level);
+    const underHold = r.notes.slice();
+    r.G.raceWeather = "rain";
+    for (let i = 0; i < 85; i++) { r.adv(1); seen.push(r.rc.level); }
+    assert.ok(seen.every((l) => l === level), (practice ? "practice " : "race ") + seen.join());
+    r.adv(10);
+    assert.equal(r.rc.level, 0, "that episode still ends at the hard cap");
+    assert.ok(!underHold.some((m) => /IN THIS LAP$|VSC ENDING/.test(m)), "nothing is ending under the hold: " + underHold);
+  }
+});
+
+test("#15501: a scripted hold released over a hazard at its own level keeps the flag, on its own cap", () => {
+  const r = stormHazardRace(12), seen = [];
+  r.G.raceWeather = "dry";
+  r.rc.hold(3, "REPLAY");
+  r.adv(120);
+  r.rc.hold(0);
+  for (let i = 0; i < 85; i++) { r.adv(1); seen.push(r.rc.level); }
+  assert.ok(seen.every((l) => l === 3), seen.join());
+  r.adv(10);
+  assert.equal(r.rc.level, 0, "that episode still ends at the hard cap");
+});
+
+test("#15501: a short storm over a flying hazard flag does not refill its cap", () => {
+  const r = stormHazardRace(12);
+  r.G.raceWeather = "dry"; r.adv(80);
+  r.G.raceWeather = "storm"; r.adv(5);
+  r.G.raceWeather = "rain"; r.adv(3);
+  assert.equal(r.rc.level, 3);
+  r.adv(10);
+  assert.equal(r.rc.level, 0, "80 s before the storm and 10 s after it reach the 90 s cap");
+});
+
+test("#15501: a capped picture at the storm's own level stays masked when the storm eases", () => {
+  for (const practice of [false, true]) {
+    const r = stormHazardRace(12);   // an SC picture; practice flies it as a VSC
+    r.G.practice = practice;
+    r.G.raceWeather = "dry";
+    r.adv(92);
+    assert.equal(r.rc.level, 0, "the hard cap dropped it");
+    r.G.raceWeather = "storm"; r.adv(5);
+    assert.equal(r.rc.level, practice ? 2 : 3);
+    r.G.raceWeather = "rain"; r.adv(2);
+    assert.equal(r.rc.level, 0, "the re-arm hold still masks the same picture");
+  }
+});
+
+test("#15501: a guest that takes over after the storm does not count the storm's time against the hazard flag", () => {
+  const { G, rc } = stormHazardRace(12);
+  let owns = false;
+  G.netPlay = { active: () => true, ownsRaceControl: () => owns, reportCaution() {} };
+  const adv = (secs) => { for (let i = 0; i < secs * 60; i++) { G.raceT += 1 / 60; rc.update(1 / 60); } };
+  const host = { level: 3, cause: "SAFETY CAR", total: 12, stormSince: 30, wxHeld: 3 };
+  rc.apply({ ...host, sinceT: 0 });
+  adv(120);
+  G.raceWeather = "rain";
+  rc.apply({ ...host, sinceT: 120, stormSince: null, wxHeld: 0 });
+  adv(1);
+  rc.apply({ ...host, total: 13, sinceT: 121, stormSince: null, wxHeld: 0 });   // a later count change resends sinceT
+  owns = true;
+  adv(20);
+  assert.equal(rc.level, 3, "the storm's age is not the hazard's");
+});
+
+// #15595: a host and a guest on one hazard picture, the host's CAUTION payloads copied across as the wire does.
+// `older`: a host whose payload has no cap clock.
+function cautionPair(total, { older = false } = {}) {
+  const host = stormHazardRace(total), guest = stormHazardRace(total);
+  const link = { joined: true, owns: false, last: null };
+  host.G.netPlay = {
+    active: () => true, ownsRaceControl: () => true,
+    reportCaution(d) {
+      if (!link.joined || link.owns) return;
+      link.last = JSON.parse(JSON.stringify(d));
+      if (older) { delete link.last.flagAgeT; delete link.last.flagPeak; }
+      guest.rc.apply(link.last);
+    },
+  };
+  guest.G.netPlay = { active: () => true, ownsRaceControl: () => link.owns, reportCaution() {} };
+  return {
+    host, guest, link,
+    weather(w) { host.G.raceWeather = guest.G.raceWeather = w; },
+    total(n, worst) { host.setTotal(n, worst); guest.setTotal(n, worst); },
+    adv(secs) { host.adv(secs); guest.adv(secs); },
+    step(secs) { for (let i = 0; i < Math.round(secs * 60); i++) { host.adv(1 / 60); guest.adv(1 / 60); } },
+    /** Seconds until each peer's flag drops, the guest owning race control from here on. */
+    outlast() {
+      link.owns = true;
+      const at = { host: null, guest: null };
+      for (let t = 1; t <= 120; t++) {
+        this.adv(1);
+        if (at.host == null && host.rc.level === 0) at.host = t;
+        if (at.guest == null && guest.rc.level === 0) at.guest = t;
+      }
+      return at;
+    },
+  };
+}
+
+// Case 1: a safety car that had come down to a lower flag, then a storm, which hands down to that same picture.
+function handDown(opts, { total = 8, worst = 2, level = 2 } = {}) {
+  const p = cautionPair(12, opts);
+  p.weather("dry"); p.step(46);
+  p.total(total, worst); p.step(24);
+  assert.equal(p.host.rc.level, level, "the safety car came down, 70 s into the episode");
+  p.weather("storm"); p.step(20);
+  assert.equal(p.guest.rc.level, 3, "the storm's safety car");
+  p.weather("rain"); p.step(2);
+  assert.equal(p.host.rc.level, level);
+  assert.equal(p.guest.rc.level, level, "the storm handed down to the hazard's flag");
+  return p;
+}
+
+// Case 2: the guest's first message is a count change after a storm that outlasted the cap.
+function lateFirstMessage(opts) {
+  const p = cautionPair(12, opts);
+  p.link.joined = false;
+  p.step(120);
+  p.weather("rain"); p.step(5);
+  p.link.joined = true;
+  p.total(13); p.step(0.5);
+  assert.equal(p.guest.rc.level, 3, "the first message brought the flag");
+  return p;
+}
+
+test("#15595: a guest that takes over after a storm hands down keeps the flag as long as the host would", () => {
+  const at = handDown().outlast();
+  assert.ok(at.host > 80, "the hand-down starts a new episode on the host (" + at.host + " s)");
+  assert.ok(Math.abs(at.guest - at.host) <= 1, "guest " + at.guest + " s, host " + at.host + " s");
+});
+
+test("#15595: a storm that hands down to a yellow leaves the guest the yellow's cap, not the safety car's", () => {
+  const at = handDown({}, { total: 3, worst: 3, level: 1 }).outlast();
+  assert.ok(at.host > 20 && at.host <= 31, "a yellow's own 30 s cap (" + at.host + " s)");
+  assert.ok(Math.abs(at.guest - at.host) <= 1, "guest " + at.guest + " s, host " + at.host + " s");
+});
+
+test("#15595: a guest whose first message lands after the storm keeps the flag as long as the host would", () => {
+  const at = lateFirstMessage().outlast();
+  assert.ok(at.host > 80, "the storm's time is not the hazard's (" + at.host + " s)");
+  assert.ok(Math.abs(at.guest - at.host) <= 1, "guest " + at.guest + " s, host " + at.host + " s");
+});
+
+test("#15595: a payload without the cap clock, or with a malformed one, is aged from sinceT as before", () => {
+  const down = handDown({ older: true }), late = lateFirstMessage({ older: true });
+  assert.ok(down.guest.rc.snapshot().flagAgeT > 60, "the guest's own episode clock stands");
+  assert.equal(down.guest.rc.snapshot().flagPeak, 3);
+  assert.ok(Math.abs(late.guest.rc.snapshot().flagAgeT - late.link.last.sinceT) < 1, "a first message counts sinceT");
+  for (const bad of ["x", null, -1, {}]) {
+    const { rc } = stormHazardRace(12);
+    rc.apply({ level: 3, sinceT: 40, flagAgeT: bad, flagPeak: bad });
+    const s = rc.snapshot();
+    assert.deepEqual([s.flagAgeT, s.flagPeak], [40, 3], JSON.stringify(bad));
+  }
+  for (const [bad, peak] of [["x", 2], [2.5, 2], [-1, 2], [1, 2], [99, 4]]) {
+    const { rc } = stormHazardRace(12);
+    rc.apply({ level: 2, sinceT: 40, flagAgeT: 5, flagPeak: bad });
+    const s = rc.snapshot();
+    assert.deepEqual([s.flagAgeT, s.flagPeak], [5, peak], "peak " + bad);
+  }
 });
 
 test("#8171: storm easing announces the safety car in only when the aggregate flag drops", () => {

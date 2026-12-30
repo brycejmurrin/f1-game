@@ -215,7 +215,7 @@ var RaceCeremony = (function () {
       h.setAttribute("role", "region");
       h.setAttribute("aria-label", "Cooldown lap");
       h.setAttribute("data-esc-close", "ceremony-cooldown-skip");
-      h.style.cssText = "position:fixed;inset:auto 0 0 0;z-index:40;display:flex;justify-content:center;padding:calc(var(--gap, 8px) * 1.5);padding-bottom:max(calc(var(--gap, 8px) * 1.5), env(safe-area-inset-bottom, 0px));pointer-events:none";
+      h.style.cssText = "position:fixed;inset:var(--cooldown-inset, auto 0 0 0);z-index:40;display:flex;justify-content:center;padding:calc(var(--gap, 8px) * 1.5);padding-bottom:max(calc(var(--gap, 8px) * 1.5), env(safe-area-inset-bottom, 0px));pointer-events:none";
       (document.body || document.documentElement).appendChild(h);
       return h;
     }

@@ -21,10 +21,8 @@ const TrackPit = (function () {
   // precedent), a 1.6 m platform (FIM >= 1.5), fast <= 3.5, corridor >= 1, a
   // 4.2 m working lane: 10.6 m in all, 10 m wall-to-garage (Monaco-real), and
   // 2.5 m placeable beside the road for the circuit's own walls
-  // (docs/research/STREET-PIT-LANES-PLAN-2026-09.md). NARROW is the PAINTED
-  // opt-out a def may still declare: no ribbon, no wall, nothing kept out.
+  // (docs/research/STREET-PIT-LANES-PLAN-2026-09.md).
   const STREET = { verge: 0.6, platform: 1.6, fast: 3.2, corridor: 1.0, work: 4.2 };
-  const NARROW = { verge: 0.6, platform: 0.0, fast: 3.0, corridor: 0.6, work: 3.4 };
 
   // ONE BAY = the setup screen's room (js/garage/scene-prims.js reads these at
   // eval): 10.8 m of frontage — inside the 10-15 m a real team takes (2-3
@@ -35,7 +33,7 @@ const TrackPit = (function () {
   const BOX_LEN = 8;                      // the FIA grid slot, and a real box's frontage
   // THE SIGN on each bay's lintel (SceneryPits lays the quad, js/garage/
   // pit-signs.js paints the atlas cell): one table so geometry and painter
-  // agree. Twelve cells of 512 x 70 px on a 1024 x 512 canvas (~100 px/m on
+  // agree. Twelve cells of 512 x 70 px on a 1024 x 1024 canvas (~100 px/m on
   // a 5.2 x 0.7 m quad), the quad a centimetre proud of the lintel's face
   // (garage line - 0.265) inside its 0.8 m band over the door.
   const SIGN = { w: 1024, h: 1024, cols: 2, cells: 12, cellW: 512, cellH: 70,
@@ -88,8 +86,8 @@ const TrackPit = (function () {
   // 260 + 110 = a 370 m lane at most (was 400 + 130 = 530). With its roads, box
   // and speed changes a full-length lane costs 31.8 s at Monza (PitLane.lossS;
   // tests/unit/pit-lane-vm.test.mjs "#14895 R1" drives the stops it is checked
-  // against). The row (12 x 11 m) needs 201 m, and the shortest windows
-  // (Jeddah's 190) were already at the floor, so nothing below moves.
+  // against). The row (12 x 11 m) needs 201 m, and the shortest window
+  // (Mont-Tremblant's 190) was already at the floor, so nothing below moves.
   const ENTRY_MAX = 260, ENTRY_MIN = 150, EXIT_M = 110, EXIT_MIN = 40;
   const PIT_K = 0.0035, STEP = 8;         // "not actively cornering" — see docs/PHYSICS.md
   const ENTRY_ROAD = 70, EXIT_ROAD = 90, ROAD_MIN = 30, WALL_GROW = 30;
@@ -109,7 +107,7 @@ const TrackPit = (function () {
   // limiter has no room to dodge, so the exit may not deliver it into a bend —
   // see window(), which buys this out of the bay row's own slack.
   const MERGE_RUN = 40;
-  const LIMIT_KPH = 80, LIMIT_KPH_STREET = 60;   // F1 SR 2026 B1.6.3(a); Monaco
+  const LIMIT_KPH = 80;   // F1 SR 2026 B1.6.3(a)
   // The row starts past POLE's grid slot (14 m before the line, TrackMesh.gridSlot)
   // plus the run-up a commitment needs, and ends ROW_END short of the exit line.
   // Race control stands ROW_TAIL past the last bay (SceneryPits), inside the
@@ -150,8 +148,8 @@ const TrackPit = (function () {
   function resolve(def) {
     const p = (def && def.pit) || {};
     const street = !!(def && def.street);
-    const mode = p.mode === "narrow" || p.mode === "full" || p.mode === "street" ? p.mode : (street ? "street" : "full");
-    const preset = mode === "narrow" ? NARROW : mode === "street" ? STREET : BANDS;
+    const mode = p.mode === "full" || p.mode === "street" ? p.mode : (street ? "street" : "full");
+    const preset = mode === "street" ? STREET : BANDS;
     // An authored band overrides its preset key only when it is a finite,
     // non-negative width: a NaN one made every `off` NaN and `openBoundary`
     // wrote NaN into the wall bar (#7367).
@@ -164,23 +162,18 @@ const TrackPit = (function () {
       workOut: b.verge + b.platform + b.fast + b.corridor + b.work,   // the garage line
     };
     off.outer = off.workOut;
-    // Only a NARROW lane is PAINTED on the racing surface by the lit shaders
-    // (PitLane.laneUniform): no ribbon, no wall, no garages, and nothing kept
-    // out of a complex that is not there. A street circuit builds the STREET
-    // complex — a lane beside the road behind a real pit wall — unless its
-    // def opts out; 80 km/h (F1 SR 2026 B1.6.3(a)) unless authored (Monaco
-    // runs 60; Singapore has run 80 since 2025); the painted lane keeps 60.
-    const painted = mode === "narrow";
+    // A street circuit builds the STREET complex — a lane beside the road
+    // behind a real pit wall; 80 km/h (F1 SR 2026 B1.6.3(a)) unless authored
+    // (Monaco runs 60; Singapore has run 80 since 2025).
     return {
       side: p.side === -1 ? -1 : 1,
       mode,
       // A zero or negative limit froze or reversed the limiter (#7367).
       limitKph: Number.isFinite(p.limitKph) && p.limitKph > 0 ? Math.min(300, Math.max(20, p.limitKph))
-        : (painted ? LIMIT_KPH_STREET : LIMIT_KPH),
+        : LIMIT_KPH,
       bands: b, off,
-      painted,
-      hasWall: !painted && b.platform > 0,
-      hasBays: !painted && p.bays !== false,
+      hasWall: b.platform > 0,
+      hasBays: p.bays !== false,
       architecture: architecture(p.architecture),
     };
   }
@@ -215,13 +208,11 @@ const TrackPit = (function () {
     // The exit line closes before the first corner, leaving the exit road its
     // minimum run to blend back on the straight.
     //
-    // THE MERGE ITSELF IS STILL IN A BEND ON 11 OF 52 CIRCUITS, and this is
-    // where that was measured and NOT fixed. `ROAD_MIN` here is 30 m while the
-    // exit road actually runs 80-90, so the road reaches past the straight and
-    // the car rejoins mid-corner — zero straight after the merge at Jerez,
-    // Mosport, Zolder, Baku, Monaco, Shanghai, Donington, Anderstorp, Brands
-    // Hatch, Mont-Tremblant and the Nürburgring, whose exit road peaks at |k|
-    // 0.0715, a 14 m radius. It is the one thing
+    // THE MERGE CAN STILL LAND IN A BEND. `ROAD_MIN` here is 30 m while the
+    // exit road actually runs 80-90, so the road can reach past the straight
+    // and the car rejoins mid-corner. The loop below pulls the exit line back
+    // to fix that where the bay row has the room; seven circuits do not (named
+    // there). It is the one thing
     // a pit exit should not do — a car coming off the limiter cannot dodge, and
     // the guidance for a real circuit is that entry and exit belong on a slow,
     // straight section and must not put a rejoining car on the racing line.
@@ -271,9 +262,9 @@ const TrackPit = (function () {
         if (cand < EXIT_MIN || budgetFor(cand) < 0) break;
         if (mergeRun(cand) >= MERGE_RUN) { exitM = cand; break; }
       }
-      // No reduction inside the budget reaches a straight on five circuits
-      // (anderstorp, bahrain, brands_hatch, monaco, mosport): their pit straight
-      // is simply not long enough, and those keep today's exit rather than a
+      // No reduction inside the budget reaches a straight on seven circuits
+      // (monaco, shanghai, baku, nurburgring, anderstorp, mont_tremblant,
+      // mosport): their pit straight is not long enough, and those keep today's exit rather than a
       // shorter one that is no better. Nothing is made worse.
     }
     return { entryM, exitM };
@@ -354,7 +345,7 @@ const TrackPit = (function () {
     // bay on the circuit. A row that just fits is a row that fits.
     const fullRowFits = (count - 1) * PITCH <= hi - lo + 1e-6;
     if (!fullRowFits) pitch = Math.max(BOX_LEN + 1, (hi - lo) / (count - 1));
-    // A compressed row paints its boxes closer than a bay is wide (Jeddah's
+    // A compressed row paints its boxes closer than a bay is wide (Mont-Tremblant's
     // 190 m window: 10.0 m against 10.8), so it places no bays — two would
     // interpenetrate by the difference on every party wall.
     const hasBays = r.hasBays && fullRowFits;
@@ -373,7 +364,6 @@ const TrackPit = (function () {
     const rowKeepS1 = wrap(sIn + first + span + pitch / 2 + ROW_TAIL, L);   // …and race control behind it
     const inArc = (s, a, b) => (a <= b ? (s >= a && s <= b) : (s >= a || s <= b));
     for (let k = 0; k < n; k++) {
-      if (r.painted) break;                          // a painted lane has no ribbon and keeps nothing out
       const s = k * ds;
       let wk = 0, vk = 0;
       if (inArc(s, sA, sIn)) {                       // the entry road
@@ -413,7 +403,7 @@ const TrackPit = (function () {
     }
     return {
       side: r.side, mode: r.mode, limitKph: r.limitKph, bands: r.bands, off: r.off,
-      painted: r.painted, hasWall: r.hasWall, hasBays,
+      hasWall: r.hasWall, hasBays,
       architecture: r.architecture,
       sA, sIn, sOut, sB, entryM: win.entryM, exitM: win.exitM, lenM, entryRoadM, exitRoadM, grow,
       w, v, b, keep,
@@ -535,7 +525,7 @@ const TrackPit = (function () {
     return -1;
   }
 
-  // STREET / NARROW / ROAD_MIN / WALL_GROW / LIMIT_KPH / GRID_* / ROW_END stay
+  // STREET / ROAD_MIN / WALL_GROW / LIMIT_KPH / GRID_* / ROW_END stay
   // module-local (resolve/build only); nothing outside reads them. BANDS + the
   // window/road floors + ROW_TAIL stay — tests and race/garage code pin them.
   return { BANDS, BAY, SIGN, EXIT_WALL_W, PITCH, BOX_LEN, ENTRY_ROAD, EXIT_ROAD, ENTRY_ROAD_MIN, EXIT_ROAD_MIN, MOUTH_RUN,

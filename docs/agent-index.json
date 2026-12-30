@@ -539,8 +539,6 @@
       "kind": "node",
       "files": [
         "tests/unit/agent-experiment.test.mjs",
-        "tests/unit/agent-inbox.test.mjs",
-        "tests/unit/agent-message-contract.test.mjs",
         "tests/unit/agent-output-config.test.mjs",
         "tests/unit/agent-output.test.mjs",
         "tests/unit/output-level-mcp.test.mjs",
@@ -2132,6 +2130,7 @@
         "tests/unit/build-steps.test.mjs",
         "tests/unit/build-worker.test.mjs",
         "tests/unit/car-front-wing-width.test.mjs",
+        "tests/unit/chunked-surface-ids.test.mjs",
         "tests/unit/coplanar-faces.test.mjs",
         "tests/unit/corner-frames-roster.test.mjs",
         "tests/unit/debris-hazard-hint.test.mjs",

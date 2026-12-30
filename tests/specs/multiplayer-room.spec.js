@@ -207,7 +207,7 @@ test.describe("the waiting room", () => {
     // #select normally answers two questions at once — which car, which
     // circuit. In the room the car half is answered by the room itself (each
     // player owns their own, and the GARAGE button is right there), so leaving
-    // the team card and its GARAGE link on this screen offered a second,
+    // the garage door (#sel-car) on this screen offered a second,
     // competing place to choose a team.
     await enterRoom(page, "host");
     await page.click("#vs-edit-race");
@@ -222,8 +222,10 @@ test.describe("the waiting room", () => {
     // from the measurement rather than from Playwright's default.
     await expect(page.locator("#select")).toBeVisible({ timeout: 30000 });
     await expect(page.locator("#sel-tracks")).toBeVisible({ timeout: 30000 });
-    await expect(page.locator("#sel-left")).toHaveCount(0);
-    await expect(page.locator("#sel-setup")).toHaveCount(0);   // ...and no way into the garage
+    // ...and no way into the garage. toBeHidden also passes for an id that is
+    // gone, so the count keeps this from outliving a rename.
+    await expect(page.locator("#sel-car")).toHaveCount(1);
+    await expect(page.locator("#sel-car")).toBeHidden();
     // START does not start anything here — it goes on to laps/weather.
     await expect(page.locator("#sel-go")).toHaveText("RACE SETUP");
 

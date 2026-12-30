@@ -300,7 +300,7 @@ test("wet porous verge keeps no analytic sky mirror; the wet road keeps its 0.55
   assert.equal(envBlend(1, 1), 0, "wet verge: no sky mirror (was 0.737)");
   assert.equal(envBlend(0, 1), clamp((0.40 - r0) / 0.30, 0, 1) * spec, "dry: the gate is wet-only");
   assert.match(glx, /wetSheen = wet \* \(1\.0 - porous\);\s*porousWet = porous;/, "GLX sets porousWet in the wet world block only");
-  assert.ok(read("js/render/three/tsl-lit.js").includes(".mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0)))"), "TLX gate");
+  assert.ok(read("js/render/three/tsl-lit.js").includes(".mul(specular).mul(select(offCar(U.wetMax.greaterThan(0.001)), porous.oneMinus(), float(1.0)))"), "TLX gate");
 });
 
 // ── WET-NIGHT LAMP STREAKS (#13587) ─────────────────────────────────────────
