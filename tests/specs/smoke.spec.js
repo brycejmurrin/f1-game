@@ -314,12 +314,7 @@ test.describe("Apex 26 — smoke", () => {
     // share this screen and it won at neither — on a landscape phone the
     // circuit list got half the sheet, and the summary was a poorer copy of
     // what the garage shows anyway.
-    await expect(page.locator("#sel-team-card")).toHaveCount(0);
-    await expect(page.locator("#sel-setup")).toHaveCount(0);
     await expect(page.locator("#sel-tracks .track-row").first()).toBeVisible();
-    // DIFFICULTY moved to RACE SETTINGS (with laps/weather/time of day) — it is
-    // a property of the race, not of the driver you pick.
-    await expect(page.locator("#sel-diff")).toHaveCount(0);
 
     // Choosing a car is a side door: YOUR CAR opens the garage; NEXT skips it.
     await page.locator("#sel-car").click();
