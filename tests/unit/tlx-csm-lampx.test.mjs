@@ -1002,3 +1002,64 @@ test("shadowSys csmSkip (#14243 m2): every cascade reads invalid (the lit flag o
   for (let f = 2; f < 6; f++) { day.frameNo = f; sys.x.csmPass(day); }
   assert.deepEqual(sys.S.csm.valid, [true, true], "rebuilt on the first due frames back under tier 2");
 });
+
+// ── #15637: tsl-fx.js shades no pixel it throws away, on the generated WGSL and GLSL of the real materials. Decals: the
+// map tap sits outside every branch, the 4 shadow and 2 bake taps inside the alpha branch (its threshold = alphaTest).
+// Particles: the fog exp() runs per vertex. Nothing is timed here; a device accepting the program is the gfx group's.
+async function fxRig(t) {
+  const renderer = await rig(t);
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const S = globalThis.TLXShaders, TSL = THREE.TSL, chunks = S.chunks(THREE, TSL);
+  const shadow = S.shadowSys(THREE, TSL, { renderer, isWebGPU: () => false, isMobile: false, softwareGL: false, isWarming: () => false });
+  const lit = S.lit(THREE, TSL, { chunks, maxLights: 16, shadow });
+  return { renderer, fx: S.fx(THREE, TSL, { chunks, lit }) };
+}
+function buildFx(renderer, lang, mat, attrs) {
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of attrs) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  const Builder = lang === "wgsl" ? THREE.WGSLNodeBuilder : THREE.GLSLNodeBuilder;
+  const b = new Builder(new THREE.Mesh(g, mat), renderer);
+  b.scene = new THREE.Scene(); b.camera = new THREE.PerspectiveCamera(); b.build();
+  return { vert: b.vertexShader, frag: b.fragmentShader };
+}
+// Every texture read of main(), with the conditions of the if-blocks it sits in.
+function taps(src) {
+  const out = [], stack = [];
+  for (const raw of src.slice(src.search(/fn main\s*\(|void main\s*\(/)).split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("}")) stack.pop();
+    if (/\b(?:textureSample\w*|textureLoad|texture|textureLod|texelFetch)\s*\(/.test(line)) out.push({ line, ifs: stack.filter((s) => s.startsWith("if")) });
+    if (line.endsWith("{")) stack.push(line.replace(/^\}\s*/, ""));
+  }
+  return out;
+}
+
+for (const lang of ["wgsl", "glsl"]) {
+  test(`decal (${lang}): the map tap is outside the alpha branch, the shadow and bake taps inside it`, async (t) => {
+    const { renderer, fx } = await fxRig(t);
+    const mat = fx.decalMaterialFor(new THREE.DataTexture(new Uint8Array(4), 1, 1), 0);
+    assert.equal(mat.alphaTest, 0.02);
+    const all = taps(buildFx(renderer, lang, mat, [["position", 3], ["normal", 3], ["uv", 2]]).frag);
+    const alpha = /^if \( \( \w+\.(?:w|a) > 0\.02 \) \) \{$/;
+    const outside = all.filter((x) => !x.ifs.length), inside = all.filter((x) => alpha.test(x.ifs[0] || ""));
+    assert.equal(outside.length, 1, `only the map tap runs for a clear texel:\n${all.map((x) => x.ifs.length + " " + x.line).join("\n")}`);
+    assert.equal(outside.length + inside.length, all.length, "every other tap sits in the alpha branch first");
+    const count = (re) => inside.reduce((n, x) => n + (x.line.match(re) || []).length, 0);
+    const reads = /\b(?:textureSample\w*|textureLoad|texture|textureLod|texelFetch)\s*\(/g;
+    assert.equal(count(reads), 6, "4 shadow compare taps + the bake index and atlas");
+    if (lang === "wgsl") {
+      assert.equal(count(/textureSampleCompare\w*\s*\(/g), 4, "the PCF taps");
+      assert.equal(count(/textureSample\s*\(/g), 0, "no filtered colour tap (textureSample) in the branch");
+    }
+  });
+
+  test(`particles (${lang}): the fog exp() is in the vertex stage, none per fragment`, async (t) => {
+    const { renderer, fx } = await fxRig(t);
+    const attrs = [["position", 3], ["fxCorner", 2], ["fxColor", 3], ["fxSize", 1], ["fxAlpha", 1]];
+    fx.particleMats.forEach((mat, i) => {
+      const { vert, frag } = buildFx(renderer, lang, mat, attrs), name = i ? "additive" : "alpha";
+      const exps = (s) => s.split(/\bexp\s*\(/).length - 1;
+      assert.deepEqual([exps(vert), exps(frag)], [1, 0], `${name}: one exp in the vertex stage, none in the fragment stage`);
+    });
+  });
+}

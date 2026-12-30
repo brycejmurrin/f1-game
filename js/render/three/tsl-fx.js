@@ -11,7 +11,7 @@
   const _AMB_GROUND = Object.freeze([0.2, 0.19, 0.18]);
   function fx(THREE, TSL, opts) {
     const {
-      Fn, uniform, attribute, texture, materialReference, mrt, renderGroup, Discard, uv, varying,
+      Fn, If, uniform, attribute, texture, materialReference, mrt, renderGroup, Discard, uv, varying,
       float, vec2, vec3, vec4,
       positionGeometry, positionWorld, cameraPosition, normalWorld,
       normalize, cross, dot, length, exp, max, min, mix, smoothstep, abs, floor,
@@ -251,9 +251,10 @@
           const lit = mix(vec3(U.ambGround), vec3(U.ambSky), up).add(vec3(U.sunColor).mul(0.45));
           c.mulAssign(max(lit, vec3(0.18)));
         }
-        // Eye distance to the particle centre is constant across the quad: a vertex varying (GLX vDist, WGX o.dist).
-        const fd = varying(length(cameraPosition.sub(vec3(positionGeometry)))).mul(U.fogDensity);
-        const fog = float(1.0).sub(exp(fd.mul(fd).negate()));
+        // Eye distance to the particle centre is constant across the quad, so the whole fog factor is a vertex
+        // varying: no exp() per stacked fragment (#15637). GLX vDist and WGX o.dist carry the distance alone.
+        const fd = length(cameraPosition.sub(vec3(positionGeometry))).mul(U.fogDensity);
+        const fog = varying(float(1.0).sub(exp(fd.mul(fd).negate())));
         return additive ? c.mul(fog.oneMinus()) : mix(c, vec3(U.fogColor), fog);
       })();
       if (additive) {                    // vec4(col*a, 1) into ONE/ONE
@@ -313,6 +314,7 @@
     // every glow, and no value can leak from one material onto another (the
     // garage 0.62 onto the night car's 0.35 was the bucket-by-truthiness bug).
     let _decalGraph = null;
+    const DECAL_ALPHA_TEST = 0.02;     // DECAL_FS: if (t.a < 0.02) discard
     const DL = (opts && opts.lit && opts.lit.decalLight) || null;
     function sharedDecal() {
       let packed = _decalGraph;
@@ -324,11 +326,18 @@
           const t = materialReference("map", "texture").toVar();
           const N = normalize(vec3(normalWorld).toVar()).toVar();
           const wp = vec3(positionWorld).toVar();
-          const ndl = max(dot(N, U.sunDir), 0.0);
-          const sh = DL && DL.shadow ? DL.shadow(wp, N) : float(1.0);
-          const pool = DL && DL.pool ? DL.pool(wp, N) : vec3(0.0);
-          const amb = mix(vec3(U.ambGround), vec3(U.ambSky), N.y.mul(0.5).add(0.5));
-          const rgb = t.rgb.mul(amb.add(vec3(U.sunColor).mul(ndl.mul(sh))).add(pool)).add(t.rgb.mul(glow));
+          // A texel the alpha test (DECAL_ALPHA_TEST, `alpha <= test` discards) drops pays the map tap and nothing
+          // more: 4 shadow + 2 bake taps and the lighting sit in the branch (#15637). The map tap stays OUTSIDE it
+          // (implicit derivatives). Inside, the bake taps are explicit-LOD and the shadow compares were already behind
+          // decalShadow's own per-pixel gates (tsl-lit), so the branch adds no new kind of non-uniform tap.
+          const rgb = vec3(0.0).toVar();
+          If(t.a.greaterThan(DECAL_ALPHA_TEST), () => {
+            const ndl = max(dot(N, U.sunDir), 0.0);
+            const sh = DL && DL.shadow ? DL.shadow(wp, N) : float(1.0);
+            const pool = DL && DL.pool ? DL.pool(wp, N) : vec3(0.0);
+            const amb = mix(vec3(U.ambGround), vec3(U.ambSky), N.y.mul(0.5).add(0.5));
+            rgb.assign(t.rgb.mul(amb.add(vec3(U.sunColor).mul(ndl.mul(sh))).add(pool)).add(t.rgb.mul(glow)));
+          });
           return vec4(rgb, t.a);
         })();
         _decalGraph = packed;
@@ -400,7 +409,7 @@
         }
         m = fxMaterial({ doubleSided: true, key: "tlx-fx-decal" });   // GLX: cull off, depth write off
         m.blendSrc = THREE.OneFactor;            // premultiplied atlas (GLX drawDecal ONE / ONE_MINUS_SRC_ALPHA)
-        m.alphaTest = 0.02;                      // DECAL_FS: if (t.a < 0.02) discard
+        m.alphaTest = DECAL_ALPHA_TEST;
         m.map = tex;
         m.tlxGlow = glow;                        // the graph's per-material uniform (sharedDecal): one-level, the cheapest reference walk
         const packed = sharedDecal();
