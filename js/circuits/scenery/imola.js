@@ -18,7 +18,7 @@
       // Wall and board colours (#15315): Emilian red, white and green, in blocks of 24 m or more with bare steel between.
       const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.80, 0.10, 0.12], [0.94, 0.94, 0.92], [0.08, 0.44, 0.26]] };
       const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
-      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco, 6 cm behind its line: on it, their faces sit 2 cm inside the double rail's and flicker
       // K(s) lands at racing frac s + _sceneryShift (0.509); sl(f) is the inverse, so K(sl(f)) = f.
       // R(f) is that: a RACING-lap fraction. Every landmark below is placed with R / sl, never a raw K.
       const sl = (f) => (f + CircuitKit.startFrac(api.def)) % 1;
@@ -866,8 +866,8 @@
       guardrail(0.43, 0.56, 1, 2.8, [0.74, 0.75, 0.77]);
       fence(0.43, 0.49, 1, 6.5, 4.0, [0.56, 0.59, 0.60], { style: "chainlink" });
       guardrail(0.775, 0.88, -1, 2.8, [0.76, 0.77, 0.79]);
-      sponsorHoarding(0.02, 0.14, -1, 2.8, RAIL_ADS);
-      sponsorHoarding(0.44, 0.55, 1, 2.8, RAIL_ADS);
-      sponsorHoarding(0.78, 0.8435, -1, 2.8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
-      sponsorHoarding(0.859, 0.875, -1, 2.8, RAIL_ADS);
+      sponsorHoarding(0.02, 0.14, -1, 2.86, RAIL_ADS);
+      sponsorHoarding(0.44, 0.55, 1, 2.86, RAIL_ADS);
+      sponsorHoarding(0.78, 0.8435, -1, 2.86, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.859, 0.875, -1, 2.86, RAIL_ADS);
     };
