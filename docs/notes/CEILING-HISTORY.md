@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once
+
+`(tree) assertPins` 8960 → **8962** (+2). Deliberate raise past the absorb: brief-sizing ROOM/orchestrator-brief pins for `--once --failures-only --tests` (#15756 review).
+`(tree) assertPinsAll` 11687 → **11689** (+2). Deliberate raise past the absorb: same brief guard carve-out pins (#15756).
+Fragment: `ratchets.d/cursor--ci-wait-guard-w23-e93-6d4b12.json`.
+
 ## 2026-12-30 — PR #<n> (cursor/drill-card-boost-17320c): phone drill cards clear the touch dock
 
 `css/overlays.css lines` 2105 → **2122** (+17). Deliberate raise past the absorb: phone dock stand-off for LEARN / steward drill cards (#15665; three short selectors).

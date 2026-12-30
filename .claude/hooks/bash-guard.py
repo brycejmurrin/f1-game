@@ -1378,6 +1378,16 @@ def _blocking_ci_watch(argv):
         return False
     if _argv_has(argv, "--wait"):
         return True
+    if _argv_has(argv, "--jobs"):
+        return False
+    if _argv_has(argv, "--expected-head"):
+        timeout_s = _argv_flag(argv, "--timeout")
+        if timeout_s is not None:
+            try:
+                if float(timeout_s) <= 30:
+                    return False
+            except ValueError:
+                return True
     timeout_s = _argv_flag(argv, "--timeout")
     if timeout_s is not None:
         try:
@@ -1393,19 +1403,18 @@ def _blocking_ci_watch(argv):
 
 
 def _blocking_wait_for(argv):
-    """A foreground wait-for that is not the local-floor one-liner (--log-matches, --timeout ≤ 9) or --background."""
+    """A foreground wait-for with --timeout > 9 min (default 9) or without --background."""
     if not _argv_script(argv, "wait-for.mjs") or has_help(argv):
         return False
     if _argv_has(argv, "--background") or any(a.startswith("--background=") for a in argv[1:]):
         return False
-    if _argv_has(argv, "--log-matches"):
-        timeout_s = _argv_flag(argv, "--timeout")
-        try:
-            timeout_min = 9.0 if timeout_s is None else float(timeout_s)
-        except ValueError:
-            timeout_min = 10.0
-        if timeout_min <= 9:
-            return False
+    timeout_s = _argv_flag(argv, "--timeout")
+    try:
+        timeout_min = 9.0 if timeout_s is None else float(timeout_s)
+    except ValueError:
+        timeout_min = 10.0
+    if timeout_min <= 9:
+        return False
     return True
 
 

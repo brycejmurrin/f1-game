@@ -179,6 +179,9 @@ test("R3: on an infra red the worker sends one INFRA line and hands off with nee
 
 test("R1: workers read a red with ci-watch --failures-only, never sed/grep re-reads", () => {
   assert.match(flat(".claude/skills/steward/SKILL.md"), /never `sed`\/`grep` re-reads of a job log or a large test file/);
+  const r = roomK({ ...RSPEC, skills: ["agent-config"] }, RCTX, RREAD);
+  assert.match(roomLine(r), /ci-watch\.mjs --once --failures-only --tests/);
+  assert.match(flat(".claude/skills/dispatcher/references/orchestrator-brief.md"), /ci-watch\.mjs --once --failures-only --tests/);
 });
 
 test("R6: the session-reader saves an inline page under scratch/pages/ before store add, and its hook allows it", () => {

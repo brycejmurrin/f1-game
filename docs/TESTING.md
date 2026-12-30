@@ -997,7 +997,7 @@ re-armed itself for a tip that went green mid-run; measured on 2026-10-15/16
 that tier reached 38 % of merges (184 pushes, 112 replaced while pending)
 and cost 5,587 job-minutes a day for verdicts the train repeated, so the
 push starts the train directly and the merge's verdict is the train's
-`ci / …` rows (`node tools/ci/ci-watch.mjs --sha <merge sha>` follows them,
+`ci / …` rows (`node tools/ci/ci-watch.mjs --sha <merge sha> --once` follows them,
 or says `superseded` when a newer push replaced the pending train).
 
 `verdict` refuses any branch but `DEPLOY_BRANCH`, reads the live shell's
