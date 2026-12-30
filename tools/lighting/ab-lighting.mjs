@@ -55,7 +55,9 @@ const SCENES = {
 };
 
 // ── The knob catalog ─────────────────────────────────────────────────────────
-// find: EXACT unique source string (verified 1x by tests/specs/lighting-ab.spec.js).
+// find: EXACT unique source string (verified 1x by tests/unit/lighting-ab-catalog.test.mjs).
+//       A knob a shipped preset sets in its scene is swapped in js/lighting/presets.js: a
+//       TUNE_DEFS default a preset overrides never reaches the picture (same test refuses it).
 // b:    the alternate to A/B against.
 // watch: { region, metric } — the region+metric a human should READ in the
 //        JSON/composite to judge this knob (documented in LIGHTING-KNOBS.md).
@@ -71,10 +73,11 @@ const SCENES = {
 // with an inherently tiny footprint.)
 const KNOBS = [
   // ── Lamp geometry / energy (game.js buildTrackLights) ──
-  { id: "lamp.poolEnergy", file: "js/lighting/knobs.js", scene: "qatarNight",
-    find: "def: 0.55, rebuild: true", b: "def: 0.30, rebuild: true",
+  // "*|night|dry" stamps poolEnergy, bounceK and glowAmp over their TUNE_DEFS defaults: swap the preset, not the default (#15400).
+  { id: "lamp.poolEnergy", file: "js/lighting/presets.js", scene: "qatarNight",
+    find: "\"poolEnergy\": 0.6,\n    \"cityGlowMul\": 0.55", b: "\"poolEnergy\": 0.3,\n    \"cityGlowMul\": 0.55",
     expect: { region: "road", metric: "mean", dir: "-", minRel: 0.05 },
-    note: "master lamp-pool energy scale — now the TUNE_DEFS poolEnergy default (LIGHTING TUNER slider)" },
+    note: "master lamp-pool energy scale — the shipped *|night|dry poolEnergy (LIGHTING TUNER slider)" },
   { id: "lamp.aimPoint", file: "js/lighting/track-lights.js", scene: "qatarNight",
     find: "const nlOff = hw * 0.5 * side;", b: "const nlOff = hw * 0.0 * side;",
     expect: { region: "road", metric: "mean", dir: "~", minRel: 0.30 },
@@ -131,8 +134,8 @@ const KNOBS = [
     expect: { region: "fogwall", metric: "mean", dir: "-", minRel: 0.01 },
     note: "lamp-volumetric beam ceiling (TUNE_DEFS lampVolCap; the mist-swelled driver hits this cap in bahFog)" },
   // ── Ambient ──
-  { id: "amb.bounceK", file: "js/lighting/knobs.js", scene: "bahNight",
-    find: "def: 0.04, u: \"uBounceK\"", b: "def: 0.0, u: \"uBounceK\"",
+  { id: "amb.bounceK", file: "js/lighting/presets.js", scene: "bahNight",
+    find: "\"lampRadiusMul\": 0.8,\n    \"bounceK\": 0.06", b: "\"lampRadiusMul\": 0.8,\n    \"bounceK\": 0.0",
     expect: { region: "wallL", metric: "mean", dir: "-", minRel: 0.02 },
     note: "per-lamp bounce fill on walls/kerbs (0 = the old dead-wall look)" },
   { id: "amb.nightCap", file: "js/game.js", scene: "vegasNight",
@@ -192,8 +195,8 @@ const KNOBS = [
     minVisible: 0.2, expect: { region: "near", metric: "mean", dir: "-", minRel: 0.0 },
     note: "repair-patch albedo shift; stronger patches darken the near road" },
   // ── Night energy budget (pre-existing, now measurable) ──
-  { id: "night.glowAmp", file: "js/lighting/knobs.js", scene: "vegasNight",
-    find: "def: 2.3,  u: \"uGlowAmp\"", b: "def: 3.4,  u: \"uGlowAmp\"",
+  { id: "night.glowAmp", file: "js/lighting/presets.js", scene: "vegasNight",
+    find: "\"glowAmp\": 1.85", b: "\"glowAmp\": 3.4",
     expect: { region: "frame", metric: "bloomPct", dir: "+", minRel: 0.0 },
     note: "emissive HDR push (windows/lenses/neon) — B is the old too-bright budget" },
   // The ramp lives in Atmosphere.floodEmit() since the session resolve sets it too.
