@@ -72,6 +72,28 @@ export function loadTimings(files = [TIMINGS_FILE, LOCAL_TIMINGS_FILE]) {
   return out;
 }
 
+/** One slow sample under parallel `--jobs` (contention) may not replace the table (#15415). */
+export const TIMING_OUTLIER_FACTOR = 3;
+
+/** Clamp a wall sample that blows past a trusted baseline (previous local or committed). */
+export function capTimingSample(measuredMs, baselineMs, factor = TIMING_OUTLIER_FACTOR) {
+  if (!(typeof measuredMs === "number" && measuredMs >= 0)) return measuredMs;
+  if (!(typeof baselineMs === "number" && baselineMs > 0)) return measuredMs;
+  return measuredMs <= baselineMs * factor ? measuredMs : baselineMs;
+}
+
+/** Merge passing-file durations into a timing table; outliers stay at the baseline. */
+export function mergeMeasuredTimings(prevMs, measured, committedMs = {}) {
+  const out = { ...prevMs };
+  for (const [file, raw] of Object.entries(measured)) {
+    const rounded = Math.round(Number(raw) / 10) * 10;
+    const baseline = typeof prevMs[file] === "number" ? prevMs[file]
+      : (typeof committedMs[file] === "number" ? committedMs[file] : null);
+    out[file] = baseline == null ? rounded : capTimingSample(rounded, baseline);
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+}
+
 /** CI tooling-fast shards: ci.yml guards-a..d run --shard=1/4 .. 4/4 (BUILD-HUNT B2, 2026-10-24). */
 export const CI_SHARDS = 4;
 

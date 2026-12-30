@@ -18,7 +18,7 @@ import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
-import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
+import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, mergeMeasuredTimings, capTimingSample, TIMING_OUTLIER_FACTOR, TIMINGS_FILE, TOOLING_FAST_FILES,
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, unifiedDiffContentLines, widenedLine, ciShardFiles,
@@ -196,6 +196,16 @@ test("timing estimate reports total and worker critical path", () => {
   assert.deepEqual(e.workerMs, [500, 300]);
   const unknown = estimateToolingFast(["a", "missing"], { a: 100 }, 2);
   assert.deepEqual(unknown.unmeasured, ["missing"]);
+});
+
+test("mergeMeasuredTimings caps a single outlier against committed baselines (#15415)", () => {
+  const committed = { "tests/unit/merge-gate.test.mjs": 94_850 };
+  const prev = {};
+  const poisoned = { "tests/unit/merge-gate.test.mjs": 400_660 };
+  const ms = mergeMeasuredTimings(prev, poisoned, committed);
+  assert.equal(ms["tests/unit/merge-gate.test.mjs"], 94_850, `>${TIMING_OUTLIER_FACTOR}x stays at baseline`);
+  assert.equal(capTimingSample(400_660, 94_850), 94_850);
+  assert.equal(mergeMeasuredTimings(prev, { a: 250 }, { a: 100 }).a, 250, "a sample within 3x updates");
 });
 
 test("local measurements override the committed table", () => {
