@@ -442,6 +442,7 @@ for (const missingSource of [false, true]) test(`saving a custom edit ${missingS
   const fields = sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("function csTabId"));
   vm.runInContext(custom + '\nconst customLiv = CustomLiveries.create({store}); const {getLiveries,getLiveryId} = customLiv;\n'
     + fields + '\n' + fnSource(sheet, "const focusFitted = () => {") + '\n'
+    + sheet.slice(sheet.indexOf("const serialize = "), sheet.indexOf("save.onclick = () => {"))
     + fnSource(sheet, "save.onclick = () => {") + '\nsave.onclick();', ctx);
   const rows = disk.get("livery.custom.mclaren"), selected = disk.get("livery.mclaren");
   assert.equal(selected, "custom_new");
@@ -475,6 +476,7 @@ test("an edited retry after a failed save (fit and rollback both refused) mints 
   const fields = sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("function csTabId"));
   vm.runInContext(custom + '\nconst customLiv = CustomLiveries.create({store}); const {getLiveries,getLiveryId} = customLiv;\n'
     + fields + '\n' + fnSource(sheet, "const focusFitted = () => {") + '\n'
+    + sheet.slice(sheet.indexOf("const serialize = "), sheet.indexOf("save.onclick = () => {"))
     + fnSource(sheet, "save.onclick = () => {"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
   ctx.save.onclick();
   assert.equal(retries, 1);

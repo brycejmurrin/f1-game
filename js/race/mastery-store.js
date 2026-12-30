@@ -10,7 +10,7 @@ const MasteryStore = (function () {
     harvest: "Brake to a stop on the marker",   // LEARN's Harvest Stop (js/learn-drills/harvest.js) scores it
     torque: "Flat out until the taper begins",   // LEARN's Torque Fill Exit (js/learn-drills/torque.js) scores it
     thermal: "Drive to the line with the tyres in their window",   // LEARN's Tyre Thermal Lab (js/learn-drills/tyre-heat.js) scores it
-    charge: "One flying lap that ends with the store it started with",   // LEARN's Charge-Sustaining Lap (js/learn-drills/charge.js)
+    charge: "One fast, clean lap from the start to the gate",   // LEARN's Charge-Sustaining Lap (js/learn-drills/charge.js)
     grip: "Brake into the next turn and drive 150 m past it",   // LEARN's friction-circle drill (js/learn-drills/grip.js) scores it
     slalom: "Six clean direction changes", launch: "Standing start to racing speed",
     start: "Gain a place off the line",

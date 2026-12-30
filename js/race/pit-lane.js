@@ -30,16 +30,16 @@
  *     wall and is reached by its own entry road, and a track that is one ribbon
  *     with one arc coordinate cannot express "go around the wall".
  *
- * So the lane is longitudinal only: inside the window, a car that has CALLED a
+ * So the first lane was longitudinal only: inside the window, a car that has CALLED a
  * stop is speed-limited, and at the box it is held. Pit loss is still emergent
  * and still per-circuit — window length over the limit, plus the stop — which
  * is the property that made the driveable lane attractive in the first place
  * (real pit loss runs 18-30 s and that spread is what decides one stop against
- * two). What is lost is the picture: no lateral lane, no garages, no crew.
+ * two). The picture came back without moving the racing ribbon: see below.
  *
- * It also means this module changes NO geometry and reads none: `hw`, both
- * boundaries and the road mesh are untouched, so nothing downstream can break
- * the way (1) did.
+ * This module changes NO geometry: it reads the built pit complex and drives a
+ * car along it. `hw`, both boundaries and the road mesh are untouched, so
+ * nothing downstream can break the way (1) did.
  *
  * THE GAP THAT WAS HERE IS CLOSED. It read: a car held in the box sits on the
  * racing surface, so the field has to go around it — and pulling it off-line

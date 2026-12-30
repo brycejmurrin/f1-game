@@ -87,8 +87,8 @@ void main() {
   // space — a downwind lean plus a gust front travelling along uWind.xy — scaled
   // by weight^2 so the foot stays on the trunk, plus a small flutter along the
   // world normal. Bare FOLIAGE (fraction 0) keeps the exact static path. Mirrored
-  // constant for constant in js/render/three/tsl-lit.js vertexMotionNode; WGX
-  // has no per-vertex mat attribute (docs/research/WEBGPU-PARITY.md).
+  // constant for constant in js/render/three/tsl-lit.js vertexMotionNode and
+  // js/render/webgpu/wgsl-chunks.js: a change needs all three copies.
   if (mid == 6 && mfr > 0.002) {
     float w = clamp(mfr / 0.45, 0.0, 1.0);
     float spd = uWind.z;
@@ -724,7 +724,7 @@ float sampleShadow(vec3 wpos) {
   // completes at 0.84·range while the box guarantees 0.875·range from the anchor,
   // so anything this feather touches is already ≤~4% strength. Keep it THIN —
   // it is anchored to the BOX, which recentres in sBox/4 jumps, so any visible
-  // strength it gates would step 16 m at a time while driving.
+  // strength it gates would step sBox/4 (20 m by default) while driving.
   vec2 ef = smoothstep(0.0, 0.03, sc.xy) * (1.0 - smoothstep(0.97, 1.0, sc.xy));
   edgeFade *= ef.x * ef.y;
   if (edgeFade <= 0.0) return 1.0;

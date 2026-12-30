@@ -435,7 +435,7 @@ const AiDrive = (function () {
     const craftMul = lerp(0.45, 1.55, t.craft);
     const awareMul = lerp(1.25, 0.7, t.awareness);     // careful = slower to pull the trigger
     const expMul = lerp(0.75, 1.15, t.experience);      // rookies hesitate
-    // Aggression (Slice 3 fire half): ±35 % around the craft/awareness window.
+    // Aggression (Slice 3 fire half): ±22 % around the craft/awareness window.
     // Spacing half (followTime / contactGive) stays out — stuck/bunching workstream.
     const aggrMul = 1 + clamp(t.aggression != null ? t.aggression : 0, -1, 1) * 0.22;
     const house = houseMulCtx(ctx, 0.88, 1.12, "attack");
@@ -841,7 +841,7 @@ const AiDrive = (function () {
     // AI creeping at 3 m/s into the back of a parked player and welding there.
     // ...unless it is PULLING AWAY: at lights-out every car ahead is under that
     // speed for four seconds, and without the acceleration test the whole grid
-    // latched a pass on the car ahead (measured: 21 of 22 at t=1). ~1.5 m/s^2
+    // latched a pass on the car ahead (measured: 21 of 22 at t=1). 1.15 m/s^2
     // at PACE 1, scaled like everything else.
     const crawling = (ctx.blockerSpeed || 0) < 0.12 * ref && (ctx.blockerAccel || 0) < 0.016 * ref;
     const closing = (ctx.speed || 0) >= (ctx.blockerSpeed || 0) + margin;

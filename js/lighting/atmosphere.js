@@ -618,7 +618,7 @@ function _applyRaceBody(tune = _tune) {
     }
     // A NIGHT fog must stay night — the same guard, for the same reason, as the
     // exposure floor below. This pale daylight grey is ~20x the night horizon
-    // band ([0.04,0.03,0.06]) and fogWxMul has just TRIPLED the density on the
+    // band ([0.04,0.03,0.06]) and fogWxMul has just boosted the density on the
     // line above, so on a dark session it laid a bright grey sheet across the
     // whole distance and grey-washed exactly the night the exposure guard exists
     // to protect. The night value is a dim cool murk — lifted well clear of the
@@ -627,7 +627,7 @@ function _applyRaceBody(tune = _tune) {
     // a night fog is every bit as THICK, it just is not bright. The default-mode
     // horizon flatten below reads the same `fc`, so it follows automatically.
     //
-    // Dusk and dawn are the same mistake in colour: the midday grey at x3
+    // Dusk and dawn are the same mistake in colour: the midday grey at boosted
     // density laid a pale daylight wall against an orange or pink horizon. A
     // twilight fog is the horizon's own light, desaturated: its luminance with
     // the slight cool lift of the day grey, keeping 35 % of the horizon's hue.
@@ -741,11 +741,10 @@ function _applyRaceBody(tune = _tune) {
     ambientGround: G.frame.ambientGround.slice(),
     exposure:      G.frame.exposure != null ? G.frame.exposure : 1.0,
   };
-  // Arm lightning timing (first strike after a random 3-8 s delay) — but only
-  // when no countdown is already pending: applyRaceSettings re-runs on EVERY
-  // tuner drag tick for the APPLY_RACE_IDS knobs, and unconditionally
-  // re-arming here kept pushing the strike 3-8 s away, so lightning never
-  // fired while a sun/ambient slider was being dragged in the rain.
+  // Arm lightning timing — but only when no countdown is already pending:
+  // applyRaceSettings re-runs on EVERY tuner drag tick for the APPLY_RACE_IDS
+  // knobs, and re-arming there kept lightning from firing while a sun/ambient
+  // slider was being dragged in the rain.
   if (!(G._ltNextT > 0)) { G._ltFlash = 0; G._ltNextT = 0; }   // a strike window opens at clock 0 — Storm.strikeIn is seeded, never Math.random (peers/replays agree)
   // Resolve the prop-emissive ramp NOW, not only on the next rendered frame:
   // stars/moon/ambient above land synchronously, and a read between a night→day

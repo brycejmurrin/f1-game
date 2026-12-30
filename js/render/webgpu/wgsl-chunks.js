@@ -627,15 +627,12 @@ struct MatScaleU { s : array<vec4<f32>, 5> };
 @group(0) @binding(1) var<storage, read> lights : array<Light, 48>;
 @group(0) @binding(2) var shadowTex  : texture_depth_2d;
 @group(0) @binding(3) var shadowSamp : sampler_comparison;
-// ── Phase-4 deferred bindings (wgx.js binds real resources; placeholders are safe) ──
-//   @binding(4) envCube   : texture_cube<f32>  — environment reflection probe
-//                           (mirrors GLX uCarReflect env-mirror). 1×1 placeholder
-//                           when no probe is captured; carReflect=0 makes it a no-op.
-//   @binding(5) envSamp   : sampler            — filtering sampler for SSR + PCSS blocker
-//                           (NOT the cube — cube anisotropy is envCubeSamp).
-//   @binding(6) ssrTex    : texture_2d<f32>    — screen-space-reflection result
-//                           (Phase-4 post pass, wgsl-post.js). 1×1 placeholder is safe;
-//                           ssrStrength=0 or non-up/dry surfaces make it a no-op.
+// ── Bindings 4-6 (wgx.js binds real resources; placeholders are safe) ──
+//   @binding(4) envCube : environment reflection probe (GLX uCarReflect mirror);
+//                         1×1 until captured, carReflect=0 makes it a no-op.
+//   @binding(5) envSamp : linear sampler, used by the lamp bake. The cube uses
+//                         envCubeSamp; the PCSS blocker uses textureLoad.
+//   @binding(6) ssrTex  : bound, never sampled here (SSR runs in post; Block 8).
 @group(0) @binding(4) var envCube : texture_cube<f32>;
 @group(0) @binding(5) var envSamp : sampler;
 @group(0) @binding(6) var ssrTex  : texture_2d<f32>;
@@ -1627,7 +1624,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
       let suv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
       // Distance + border fade (GLX sampleShadow parity, js/render/glx/shaders/glsl-lit.js).
       // Fade from eye XZ + look-target Y (yaw-invariant). The box still recentres
-      // in sBox/4 = 16 m snaps; an unfaded BOX-anchored border jumped 16 m while
+      // in sBox/4 snaps (20 m by default); an unfaded BOX-anchored border jumped that far while
       // driving, and a look-biased fade origin swept on yaw. UV border fade stays
       // as a safety clamp. shadowCtr.w = shadowRange (box half-size, m).
       let shRange = max(F.shadowCtr.w, 1.0);

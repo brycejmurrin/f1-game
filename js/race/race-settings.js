@@ -397,7 +397,7 @@ const RaceSettings = (function () {
       if (!fold || !sum) return;
       const rows = Array.prototype.filter.call(fold.querySelectorAll(".set-row"), (r) => !r.hidden);
       fold.hidden = rows.length === 0;
-      // THREE VALUES, not all of them. FIELD holds five rows and four of them
+      // TWO VALUES after the name, not all of them. FIELD holds five rows and four of them
       // read OFF on the shipped defaults, so the whole state was "HARD · RANDOM
       // · OFF · OFF · OFF" — a summary that is mostly padding stops being read.
       // The locked examples are the same length: "FEEL · NORMAL · TILT 6",

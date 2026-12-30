@@ -300,7 +300,7 @@ const GLXPost = (function () {
         const ds = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES);
         const cMax = cs && cs.length ? cs[0] : 0;
         const dMax = ds && ds.length ? ds[0] : 0;
-        // Desktop: 4× on GRAPHICS: ULTRA (apex26.gfxHigh=1); 2× on HIGH and
+        // Desktop: 4× on GRAPHICS: ULTRA and up (apex26.gfxPreset); 2× on HIGH and
         // below when the format supports it — halves MSAA fill vs the old
         // always-4 path while FXAA still cleans specular shimmer.
         // Mobile: no MSAA — two extra full-res multisampled surfaces
