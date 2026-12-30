@@ -847,6 +847,7 @@ return {
       return { seen: parseInt(st.raw(SENT_SEEN), 10) || 0, lastBuild: st.raw(SENT_SEEN_BUILD) || null };
     } catch (_) { return { seen: 0, lastBuild: null }; }
   },
+  scaleMoves: () => _scaleMoves,   // resolution moves since the race began (the bridge's `gov`, #15640)
   // {frames, maxMs, slow} for the first OPEN_FRAMES of the current race — the
   // instrument for a "laggy at first, fine afterwards" report. See _openN.
   openWindow: () => ({ frames: _openN, maxMs: +_openMax.toFixed(1), slow: _openSlow }),

@@ -273,18 +273,19 @@ const PhoneRecorder = (function () {
     function persist() {
       const n = rec ? rec.samples.length : 0;
       let s = rec ? mirrorShift : 0, keep, txt;
+      // Blocks first: both copies at once could pass the origin's quota. Every slot, for a killed run's leftovers.
+      if (env.drop) for (let i = 0; i < BLOCKS; i++) env.drop(i);
+      blockNo = blockOldest = 0; blockFrom = n; blockChars = []; fullChars = 0;
       // Over the storage budget: mirror the NEWEST samples. Skipping the write left an older, smaller copy
       // in storage, which adopt() then loaded as the latest after a tab kill. SHARE still carries every sample.
       for (;; s++) {
         keep = n >> s;
         txt = s ? JSON.stringify(Object.assign({}, rec, { samples: keep ? rec.samples.slice(-keep) : [], truncated: true, mirroredSamples: keep })) : serialize();
-        if (txt.length <= MAX_SAVE_CHARS || !keep) break;
+        // Refused by a nearly full origin: a smaller copy still beats losing the run.
+        if (txt.length <= MAX_SAVE_CHARS && env.save(txt) !== false) { fullChars = txt.length; break; }
+        if (!keep) break;
       }
       mirrorShift = s;
-      // Blocks first: both copies at once could pass the origin's quota. Every slot, for a killed run's leftovers.
-      if (env.drop) for (let i = 0; i < BLOCKS; i++) env.drop(i);
-      blockNo = blockOldest = 0; blockFrom = n; blockChars = []; fullChars = 0;
-      if (txt.length <= MAX_SAVE_CHARS) { fullChars = txt.length; env.save(txt); }
     }
     function start(opts) {
       if (on) return false;
@@ -355,8 +356,16 @@ const PhoneRecorder = (function () {
         if (b && b.schema === SCHEMA && b.startedAt === rec.startedAt && b.block === i && Array.isArray(b.samples) && Array.isArray(b.events)) found.push(b);
       }
       if (!found.length) return false;
-      const newest = found[found.length - 1], samples = rec.samples.concat(...found.map((b) => b.samples));
-      const lost = newest.block + 1 > found.length;   // blocks the storage budget dropped
+      const newest = found[found.length - 1], samples = rec.samples.slice();
+      // By sample number: another tab's boot may have folded a live recording's blocks already, and the storage budget
+      // may have dropped some.
+      let lost = false;
+      for (const b of found) for (const s of b.samples) {
+        const last = samples.length ? samples[samples.length - 1].n : -1;
+        if (s.n <= last) continue;
+        if (s.n > last + 1) lost = true;
+        samples.push(s);
+      }
       const was = rec; rec = Object.assign({}, newest, { samples });
       delete rec.block;
       if (lost || was.mirroredSamples != null) { rec.truncated = true; rec.mirroredSamples = samples.length; }
@@ -364,8 +373,10 @@ const PhoneRecorder = (function () {
     }
     // A finished sub-run (GPU TEST, gpu-test-run.js) files its result on the record; SHARE carries it.
     function attach(key, val) { if (!rec) return false; rec[key] = val; persist(); return true; }
+    // One whole stored copy of a live recording now, for a reader that knows only KEY (bench-run.js).
+    function fold() { if (!on) return false; persist(); return true; }
     return {
-      start, stop, frame, event, visibility, sample, serialize, adopt, attach,
+      start, stop, frame, event, visibility, sample, serialize, adopt, attach, fold,
       isOn: () => on, record: () => rec,
       elapsedMs: () => (on ? env.now() - t0 : 0),
       count: () => (rec ? rec.samples.length : 0),
@@ -589,6 +600,8 @@ const PhoneRecorder = (function () {
     start: (owner) => { const ok = recorder().start({ owner }); kick(); paintBadge(); paintUI(); return ok; },
     stop: (owner) => { const ok = recorder().stop(owner); paintBadge(); paintUI(); return ok; },
     attach: (key, val) => recorder().attach(key, val),
+    // Before a benchmark copies the save: a killed run not yet read back is adopted first, which folds it too.
+    fold: () => { const r = recorder(); if (!r.record()) { const txt = liveEnv().load(); return !!txt && r.adopt(txt); } return r.fold(); },
     isOn: () => recorder().isOn(), json: () => recorder().serialize(),
   };
 })();

@@ -1291,6 +1291,7 @@ Which phone bridge plan answers what (`PLANS`, `js/agent/apex-bridge.js`; #15640
 - **Steady state:** `steadySample {track="monza", seconds=60}` takes the same start, then waits 10 s before the first frame.
 - **Neither:** `raceSample` calls `go`, which skips the lights and leaves the car-warm queue to drain inside the sample.
 
+No plan drives: the owner takes the car at green, or it sits on the grid and the sample is the lighter scene behind the field.
 Both new plans run bridge verb `gov` (a READ) at each end of the frames: `{state, scale, scaleMoves, tier, warmQueue}`.
 `scaleMoves` counts governor resolution moves since the race began; `warmQueue` is the car pieces still to warm. If
 either end shows a move or a queue, the sample is not one steady state.

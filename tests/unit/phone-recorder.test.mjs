@@ -312,6 +312,28 @@ test("stop() leaves one whole copy, and a new recording never picks up an old on
   assert.equal(next.count(), 2, "START and one window; the other recording's block is ignored");
 });
 
+test("a second tab's boot mid-recording leaves no sample twice and no false gap (#15640)", () => {
+  const PR = load(), { f } = storedEnv(), r = PR.create(f.env);
+  r.start(); for (let n = 0; n < 12; n++) { f.t += 34000; r.sample("window"); }
+  assert.equal(PR.create(f.env).adopt(f.env.load()), true);   // the other tab folds the live blocks
+  for (let n = 0; n < 3; n++) { f.t += 34000; r.sample("window"); }
+  const next = PR.create(f.env);
+  assert.equal(next.adopt(f.env.load()), true);
+  assert.deepEqual(Array.from(next.record().samples, (s) => s.n), Array.from({ length: 16 }, (_, i) => i));
+  assert.equal(next.record().truncated, false);
+});
+
+test("a refused STOP write is retried smaller, so the run is not lost with its blocks (#15640)", () => {
+  const PR = load(), { f, slots } = storedEnv(), r = PR.create(f.env), save = f.env.save;
+  r.start(); for (let n = 0; n < 40; n++) { f.t += 34000; r.sample("window"); }
+  f.env.save = (txt, slot) => (slot == null && txt.length > 40000 ? false : save(txt, slot));
+  r.stop();
+  const last = JSON.parse(slots.get("full"));
+  assert.ok(last.endedAt);
+  assert.equal(last.samples.at(-1).trigger, "stop");
+  assert.equal(last.mirroredSamples, last.samples.length);
+});
+
 test("a recording saved by a build before the blocks is adopted unchanged (#15640)", () => {
   const PR = load(), { f, slots } = storedEnv();
   const old = { schema: PR.SCHEMA, startedAt: "2026-12-01T00:00:00.000Z", endedAt: null, facts: {}, cadence: null, samples: [{ n: 0 }, { n: 1 }], events: [], truncated: false };

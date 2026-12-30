@@ -692,6 +692,38 @@ test("bench-run: the plan's snapshot omits a 600 KB apex26.phoneRec; the player'
   assert.equal(await run(true), "x".repeat(600000), "the player's own recording is put back");
 });
 
+test("bench-run: a benchmark started during a live recording copies no recorder block, and the whole recording comes back (#15640)", async () => {
+  const REC = readFileSync(join(ROOT, "js/perf/phone-recorder.js"), "utf8");
+  for (const refused of [false, true]) {
+    const store = new Map(), ss = new Map();
+    const ls = { get length() { return store.size; }, key: (i) => [...store.keys()][i], getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const sessionStorage = { getItem: (k) => ss.get(k) ?? null, setItem: (k, v) => ss.set(k, v), removeItem: (k) => ss.delete(k) };
+    const ctx = { performance: { now: () => 0 }, localStorage: ls, sessionStorage, location: { reload() {} }, setTimeout: () => 0, Log: { info() {} },
+      requestAnimationFrame: () => 0, document: { visibilityState: "visible", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [],
+        querySelector: () => null, createElement: () => ({ setAttribute() {} }), body: { appendChild() {} } } };
+    const B = benchIn(ctx);
+    const PR = vm.runInContext(REC + "\n;PhoneRecorder", ctx, { filename: absSrc("js/perf/phone-recorder.js") });
+    B.create({ state: "menu" });
+    const live = PR.create(PR.liveEnv());
+    live.start(); for (let i = 0; i < 20; i++) live.sample("window");
+    const blocks = () => [...store.keys()].filter((k) => k.startsWith("apex26.phoneRec."));
+    assert.ok(blocks().length > 1, "the premise: the recording is in blocks");
+    // A full origin refuses the fold's one whole copy.
+    if (refused) ls.setItem = (k, v) => { if (k === "apex26.phoneRec") throw new Error("QuotaExceededError"); store.set(k, v); };
+    assert.equal(B.run("current"), true);
+    const plan = JSON.parse(ls.getItem(B.KEY));
+    assert.deepEqual(Object.keys(plan.restore).filter((k) => k.startsWith("apex26.phoneRec")), [], "no recorder key in the plan");
+    if (refused) continue;
+    store.set("apex26.phoneRec", "the run's soak recording");
+    B.stop();
+    await new Promise((r) => setImmediate(r));
+    const next = PR.create(PR.liveEnv());
+    assert.equal(next.adopt(ls.getItem("apex26.phoneRec")), true);
+    assert.equal(next.count(), 21, "START and all 20 samples");
+  }
+});
+
 test("bench-run: a plan from before #12610 (phoneRec inside plan.restore) still puts the recording back", async () => {
   const store = new Map();
   const ls = { get length() { return store.size; }, key: (i) => [...store.keys()][i], getItem: (k) => store.get(k) ?? null,
