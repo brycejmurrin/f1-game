@@ -106,7 +106,7 @@ import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLi
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { CI_PAUSE, ciEvidenceKey, draftRunEvidence, failedSteps, infraTimeout, isRedJob, landCiEvidence, OK_JOB, pausedAttempt, redLabel, retriedRun } from "./lib/land-ci-evidence.mjs";
-import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
+import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, CAR_CI, treeDiffPaths } from "./merge-train.mjs";
 
 export { CI_PAUSE };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -1672,7 +1672,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   if (isTrain) {
     t = trainCheck({ pr, pull, head, base, request, root, owner });
     if (t.error) return { error: t.error };
-    rows.config = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.evidence);
+    rows.config = t.pending ? { ...row(false, t.evidence), pending: true } : { ...row(t.ok, t.evidence), ...(!t.ok && t.carCi ? { carCi: true } : {}) };
     rows.raise = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.ok ? "read per car (each car's own raise row, config row above)" : "not evaluated: the train's car rows refused (config row)");
   }
   const files = isTrain ? { rows: [] } : listAll(`pulls/${pr}/files`, request);
@@ -1760,7 +1760,8 @@ export function rowLines(v) {
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
   const proof = v.trusted && v.ok && v.ciProof ? ` ci-proof=${v.ciProof}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";
-  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${credit}${proof} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
+  const carCi = v.rows?.config?.carCi && !v.rows.config.ok ? ` ${CAR_CI}` : "";
+  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${carCi}${credit}${proof} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
   return lines;
 }
 
