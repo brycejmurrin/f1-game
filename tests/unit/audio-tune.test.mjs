@@ -2580,6 +2580,29 @@ test("feedReplayScrub feeds the recorded pedals, surface and slide, not the paus
   assert.ok(A.probe.harvestBrakeLevel() > 0, "it harvests under braking");
 });
 
+test("feedReplayScrub passes recorded BOOST deploy into ERS and setEngine (#15680)", async () => {
+  const A = await neutralEngine({ realErs: true });
+  const gearOf = (v) => (v < 30 ? 2 : 6);
+  const rpmFor = (g, v) => Math.min(15000, 5000 + v * 1000 / g);
+  const feed = (player) => A.feedReplayScrub(player, true, [player], gearOf, rpmFor, null, () => false, () => 90);
+  const player = { speed: 60, rpm: 9000, energy: 1, offroad: false, deploying: true, ersDeploy: 0.7 };
+  feed(player);
+  feed(player);
+  assert.ok(A.probe.ersLevel() > 0, "recorded deploy reaches ErsLayer through feedReplayScrub");
+  player.deploying = false;
+  feed(player);
+  assert.equal(A.probe.ersLevel(), 0, "outside the BOOST segment the whine is off");
+  player.deploying = true;
+  A.setSfxEnabled(false);
+  feed(player);
+  assert.equal(A.probe.ersLevel(), 0, "SFX off stays silent");
+  A.setSfxEnabled(true);
+  A.setTune({ boost: 0 });
+  feed(player);
+  assert.equal(A.probe.ersLevel(), 0, "zero BOOST trim stays silent");
+  A.setTune(TUNE_IDENTITY);
+});
+
 test("stopping the engine stops EVERY source it started, the skid LFO included", async () => {
   // Disconnecting an oscillator is not stopping it: a started, never-stopped
   // source stays in the context's active-source set, one more per pause/resume,
