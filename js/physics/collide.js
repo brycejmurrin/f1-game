@@ -1012,7 +1012,8 @@ const Collide = (() => {
     for (let i = 0; i < cars.length; i++) {
       const o = cars[i], d = deltaS(o.s - c.s, L);
       if (o === c || o.finished || d * d >= 2.25 * LCAR * LCAR) continue;
-      const a = Math.abs((o.x || 0) - x);
+      // Less the extra width a yawed (human) neighbour covers, as pairContact sizes it; 0 when upright (#15453).
+      const a = Math.abs((o.x || 0) - x) - (half(bodyAngle(o), WL, HL) - WL);
       if (a < g) g = a;
     }
     return g;
