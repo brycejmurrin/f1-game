@@ -1123,16 +1123,18 @@ const TrackDesigner = (function () {
     if (cv) cv.setSelection(sel, span);
     refreshControls();
     const x = Math.max(0, +(at && at.x) || 0), y = Math.max(0, +(at && at.y) || 0);
-    const r = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+    const r = canvas && ((window.CssZoom && CssZoom.viewportRect(canvas)) || canvas.getBoundingClientRect());
     const w = (r && r.width) || 0, h = (r && r.height) || 0;
     const stage = canvas && canvas.parentElement;
-    const z = (root && window.CssZoom) ? CssZoom.of(root) : 1;
+    // No currentCSSZoom (Safari < 26.4): CssZoom.of() reads 1, so take the zoom from the painted / local width.
+    const offW = canvas && canvas.offsetWidth || 0;
+    const z = w && offW && !(root && root.currentCSSZoom > 0) ? w / offW : (root && window.CssZoom) ? CssZoom.of(root) : 1;
     const offX = canvas && canvas.offsetLeft || 0, offY = canvas && canvas.offsetTop || 0;
     const mapW = canvas && canvas.clientWidth || (w && w / z) || 0;
     const lx = offX + x / z, ly = offY + y / z;
     // Open away from the nearer edges so the row never hangs off the canvas map.
     const st = ui.ctx.style;
-    if (mapW && x > w / 2) { st.left = ""; st.right = Math.round(mapW - x / z) + "px"; }
+    if (mapW && x > w / 2) { st.left = ""; st.right = Math.round((stage && stage.clientWidth || offX + mapW) - lx) + "px"; }
     else { st.right = ""; st.left = Math.round(lx) + "px"; }
     const stageH = stage && stage.clientHeight || 0;
     if (h && y > h / 2) {
