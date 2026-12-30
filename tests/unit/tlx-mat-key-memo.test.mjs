@@ -108,7 +108,10 @@ const READS = [...new Set([...buildMatKey.toString().matchAll(/\bo\.(\w+)/g)].ma
 const FIELDS = READS.map((f) => [f, VALUES[f]]);
 
 test("every field buildMatKey reads has a non-default fuzz value", () => {
-  assert.ok(READS.length >= 9, `only ${READS.length} fields parsed out of buildMatKey: ${READS}`);
+  // Exact, not a floor: roughness, metalness, specular and clearcoat are per-draw uniforms (#15649). One back in the
+  // key mints a material a frame through a weather fade; a field missing here draws with another draw's state.
+  assert.deepEqual([...READS].sort(), ["alpha", "carFinish", "carPaint", "depthBias", "detail", "doubleSided",
+    "noAlphaWrite", "noDepthTest", "sparkle"], "the fields parsed out of buildMatKey");
   assert.deepEqual(READS.filter((f) => !(f in VALUES)), [],
     "buildMatKey reads a field with no entry in VALUES — add a non-default value for it");
   for (const [f, v] of FIELDS) {
