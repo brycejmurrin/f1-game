@@ -8,8 +8,8 @@
     }
   },
   "tree": {
-    "assertPins": 3,
-    "assertPinsAll": 6,
+    "assertPins": 2,
+    "assertPinsAll": 5,
     "eagerCodeBytes": 1396,
     "jsSourcePins": -1
   }

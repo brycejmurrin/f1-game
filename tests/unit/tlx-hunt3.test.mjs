@@ -846,8 +846,15 @@ test("#15701: freeing either seat ends the pair run and leaves the survivor's GP
     R.resetRecs();
     assert.equal(R.append(live, carWheel(2), { roughness: 0.3, doubleSided: true, coalesce: true }), true, "the survivor still draws");
     R.show(); renderer.render(scene, camera);
+    // A body drawn only in pairs: three never listed it, so TLX's own free is what gives its buffers back.
+    const free = new Function("renderer", "_coDrop", `"use strict"; const meshByGeo = new Map(), meshPool = [], shadowSys = null, _ownershipFreeDepth = 0, _decalDrop = () => {};
+      ${fnSource(TLX, "function releaseAttribute(attr) {")}\n${fnSource(TLX, "function releaseGeometry(geo) {")}\nreturn releaseGeometry;`)(renderer, R.drop);
+    const kept = has(live);
+    assert.ok(has(p[which]) >= 1, which + ": the freed seat's buffers outlive its run");
+    free(p[which]);
+    assert.equal(has(p[which]), 0, which + ": and its own free gives every one back");
+    assert.equal(has(live), kept, which + ": never the survivor's");
   }
-  assert.match(fnSource(TLX, "function releaseGeometry(geo) {"), /if \(geo\.__tlxPair\) \{ if \(geo\.index\) releaseAttribute\(geo\.index\); for \(const k in geo\.attributes\) releaseAttribute/, "a body three never drew alone still gives its buffers back");
 });
 
 test("#15701: a new partner replaces the pair run; a finish body and a full run fall back to records", async (t) => {
