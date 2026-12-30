@@ -517,10 +517,11 @@ function create(G, deps) {
   ]);
   const review = mk("section", { id: "ps-group-photo", hidden: true, attrs: { "aria-labelledby": "ps-review-title" } }, [
     mk("h3", { id: "ps-review-title", className: "adv-sec", tabIndex: -1, textContent: "YOUR PHOTO" }),
+    // First, so a finished photo shows its two exports without scrolling on a short phone (#15806).
+    mk("div", { id: "ps-export-row", className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
     mk("img", { id: "ps-preview", alt: "Captured photo preview", hidden: true }),
     mk("div", { id: "ps-review-controls" }, [
       reviewFrame,
-      mk("div", { className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
       button("USE AS MENU BACKGROUND", useBackground, "ps-background"),
       mk("p", { id: "ps-background-slot", className: "adv-help" }),
       button("USE FOR CIRCUIT SELECT", () => trackStill(last), "ps-track-photo"),

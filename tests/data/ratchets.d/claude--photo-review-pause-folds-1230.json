@@ -1,11 +1,11 @@
 {
   "files": {
     "js/ui/photo-studio-ui.js": {
-      "lines": 13
+      "lines": 14
     }
   },
   "tree": {
-    "assertPins": 1,
-    "assertPinsAll": 1
+    "assertPins": 2,
+    "assertPinsAll": 2
   }
 }

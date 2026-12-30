@@ -1887,6 +1887,15 @@ test("a frame or caption that cannot be composed goes back, and a retry applies 
   assert.equal(b.api.state().width, b.api.state().height);
 });
 
+test("a finished photo leads with DOWNLOAD and SAVE, above the picture and frame rows (#15806)", () => {
+  const b = boot(); b.api.open({ source: "garage" });
+  const kids = b.dom.byId("ps-group-photo").children.map((el) => el.id);
+  assert.deepEqual(kids.slice(0, 4), ["ps-review-title", "ps-export-row", "ps-preview", "ps-review-controls"]);
+  assert.deepEqual(b.dom.byId("ps-export-row").children.map((el) => el.id), ["ps-export", "ps-save"]);
+  const css = fs.readFileSync(new URL("../../css/photo-studio.css", import.meta.url), "utf8");
+  assert.match(css, /@container sheet \(max-width: 400px\) \{\s*#ps-group-photo \{ grid-template-columns: minmax\(0, 1fr\)/);
+});
+
 test("coaching is optional DOM content; presets cannot move a pending capture", async () => {
   let resolve; const b = boot({ readback: new Promise((r) => { resolve = r; }) });
   b.api.open({ source: "garage" }); const pending = b.api.capture();
