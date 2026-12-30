@@ -2,7 +2,7 @@
  *
  * Fixture locales under tests/fixtures/i18n/: valid, missing-key (unknown + absent),
  * bad-placeholder, wrong-plural. The ship tree (locales/) must stay clean, and
- * --guard must pass while tests/data/i18n-migrated.json lists no files yet.
+ * --guard must pass on every file and #id tests/data/i18n-migrated.json lists.
  *
  * Run: node --test tests/unit/i18n-lint.test.mjs
  */
@@ -21,6 +21,7 @@ import {
   guardMigrated,
   run,
   htmlSectionById,
+  bareHtmlText,
   MIGRATED,
   ALLOWLIST,
 } from "../../tools/check/i18n-lint.mjs";
@@ -344,4 +345,45 @@ test("gen-locales: two call sites giving one key different English defaults fail
 
 test("gen-locales: the live js/ tree has no conflicting English defaults", () => {
   assert.ok(jsCallSiteDefaults(ROOT).size > 0);
+});
+
+test("guardSource flags the four other text properties (#15408 m1)", () => {
+  for (const prop of ["title", "ariaLabel", "placeholder", "innerText"]) {
+    const [site, ...rest] = guardSource(`el.${prop} = "Close panel";`, "f.js").sites;
+    assert.equal(rest.length, 0);
+    assert.equal(site.sink, prop);
+    assert.equal(site.key, `f.js::${prop}::"Close panel"`);
+    assert.equal(guardSource(`el.${prop} = I18n.t("k", null, "Close panel");`, "f.js").sites.length, 0);
+  }
+  assert.equal(guardSource(`el.title = "Needs " + n + " cr more";`, "f.js").sites.length, 1, "a composed string is a literal too");
+  assert.equal(guardSource(`el.title = text;`, "f.js").sites.length, 0);
+});
+
+test("bareHtmlText: own label, closed neighbours, ancestors and attribute-only keys (#15408 m1)", () => {
+  assert.deepEqual(bareHtmlText('<h2 id="x" data-i18n="k">SETTINGS</h2>', "x"), []);
+  assert.deepEqual(bareHtmlText('<h2 id="x">SETTINGS</h2>', "x"), ["SETTINGS"]);
+  assert.deepEqual(bareHtmlText('<div id="x"><button data-i18n="k">GO</button><h3>Plain heading</h3></div>', "x"), ["Plain heading"],
+    "a translated button that already closed does not excuse the heading after it");
+  assert.deepEqual(bareHtmlText('<div id="x"><p data-i18n="k">Kept <b>inner</b> tail</p></div>', "x"), []);
+  assert.deepEqual(bareHtmlText('<button id="x" data-i18n-attr="title:k">Plain label</button>', "x"), ["Plain label"]);
+  assert.deepEqual(bareHtmlText('<div id="x"><!-- a note --><br><input title="a > b">&nbsp;OK</div>', "x"), [], "comments, void tags, entities");
+  assert.equal(bareHtmlText("<p>x</p>", "absent"), null);
+});
+
+test("--guard exits 1 for every listed label that loses data-i18n or its id (#15408 m1)", (t) => {
+  const tmp = mkTmpDir("apex-i18n-guard-");
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const { html } = JSON.parse(fs.readFileSync(path.join(ROOT, MIGRATED), "utf8"));
+  const page = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  fs.mkdirSync(path.join(tmp, path.dirname(MIGRATED)), { recursive: true });
+  fs.writeFileSync(path.join(tmp, MIGRATED), JSON.stringify({ files: [], html, allow: {} }));
+  const exit = (src) => { fs.writeFileSync(path.join(tmp, "index.html"), src); return run(["--guard", "--json"], tmp).exitCode; };
+  t.mock.method(console, "log", () => {});
+  assert.ok(html.length > 0);
+  assert.equal(exit(page), 0);
+  for (const sel of html) {
+    const tag = new RegExp(`<[^>]*\\sid="${sel.slice(1)}"[^>]*>`).exec(page)[0];
+    assert.equal(exit(page.replace(tag, tag.replace(/\sdata-i18n="[^"]*"/, ""))), 1, `${sel} without data-i18n`);
+    assert.equal(exit(page.replace(tag, tag.replace(sel.slice(1), "renamed"))), 1, `${sel} renamed away`);
+  }
 });

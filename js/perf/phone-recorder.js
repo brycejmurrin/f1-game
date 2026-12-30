@@ -10,10 +10,14 @@
    the share sheet (iOS Safari), else a download link; COPY is the clipboard
    fallback. Plan: docs/notes/PERF-RESEARCH-2026-10-17.md §4 steps A, A2, B.
 
+   A sample's frame p50/p95/p99/max come from the recorder's OWN ring of rAF
+   intervals: PerfGov.frameStats() keeps drawn frames only, so a stall that ends
+   on a skipped draw is missing from it (#15256). Pause and menu frames count too.
+
    READ-ONLY ON THE GOVERNOR: PerfGov.frameStats()/tier()/userTier()/autoShed()
    are read, never written. The GPU-disjoint timer is NOT touched (a synchronous
    round trip on phones). The only per-frame cost while recording is one rAF
-   callback that bumps a counter and compares four render-rate fields. A recording is mirrored to apex26.phoneRec
+   callback that stores one interval and compares four render-rate fields. A recording is mirrored to apex26.phoneRec
    after each sample so an iOS tab kill mid-soak does not lose it. */
 const PhoneRecorder = (function () {
   "use strict";
@@ -144,10 +148,8 @@ const PhoneRecorder = (function () {
 
   function liveSample() {
     const w = g(); const L = scope(); const PG = L.PerfGov; const apex = w.__apex;
-    const fs = safe(() => PG.frameStats(), null) || {};
     const o = {
-      frame: { metric: "raf-interval", frames: fs.frames | 0, p50: r2(fs.p50), p95: r2(fs.p95), p99: r2(fs.p99), max: r2(fs.maxMs),
-        droppedSimS: r2(fs.droppedSimS) },
+      frame: { droppedSimS: r2(safe(() => PG.frameStats().droppedSimS, null)) },   // sample() adds the rAF intervals
       workIntervalMsEMA: r2(safe(() => PG.fpsEMA(), null)),
       // Deprecated inverse work-interval alias; intentional skipping makes this unsuitable as displayed FPS.
       fpsEMA: r2(safe(() => 1000 / PG.fpsEMA(), null)),
@@ -197,6 +199,7 @@ const PhoneRecorder = (function () {
     let on = false; let rec = null; let quick = false; let owner;
     let t0 = 0; let lastSampleAt = 0; let framesSince = 0; let totalFrames = 0;
     let lastFrameAt = 0; let deltas = [];
+    const intervals = new Float64Array(WINDOW_FRAMES); let intervalAt = 0; let intervalCount = 0;
     let lastGateSample = null, lastRate = null;
     // Halvings the last persist needed; a recording only grows, so start there (#13723).
     let mirrorShift = 0;
@@ -215,10 +218,19 @@ const PhoneRecorder = (function () {
       if (!rec || rec.events.length >= MAX_EVENTS) return;
       rec.events.push(Object.assign({ min: r2((env.now() - t0) / 60000), kind }, extra || {}));
     }
+    // The last WINDOW_FRAMES rAF intervals, skipped draws included. Copies and sorts: per sample, never per frame.
+    function intervalStats() {
+      const a = intervals.slice(0, intervalCount).sort();
+      return { metric: "raf-interval", frames: a.length, p50: r2(PerfSpans.pct(a, 0.5)), p95: r2(PerfSpans.pct(a, 0.95)),
+        p99: r2(PerfSpans.pct(a, 0.99)), max: r2(PerfSpans.pct(a, 1)) };
+    }
+    // A hidden page gets no callbacks: the gap across it is time away, not a stall.
+    function visibility(state) { lastFrameAt = 0; event("visibility", { state }); }
     function sample(trigger) {
       if (!on) return null;
       const at = env.now();
       const s = Object.assign({ n: rec.samples.length, trigger, min: r2((at - t0) / 60000), frames: totalFrames, rafCallbacks: totalFrames }, env.sample());
+      s.frame = Object.assign({}, s.frame, intervalStats());
       const rate = s.renderRate || safe(() => env.renderRate(), null);
       observeRate(rate);
       if (rate) {
@@ -256,6 +268,7 @@ const PhoneRecorder = (function () {
       quick = !!(opts && opts.quick);
       if (env.spans) env.spans(true);
       on = true; t0 = env.now(); lastSampleAt = t0; framesSince = 0; totalFrames = 0; lastFrameAt = 0; deltas = [];
+      intervalAt = 0; intervalCount = 0;
       lastGateSample = null; lastRate = null; mirrorShift = 0;
       rec = { schema: SCHEMA, startedAt: new Date(env.wall()).toISOString(), endedAt: null,
         facts: env.facts(), cadence: null, samples: [], events: [], truncated: false,
@@ -280,6 +293,10 @@ const PhoneRecorder = (function () {
       const now = nowMs == null ? env.now() : nowMs;
       totalFrames++; framesSince++;
       if (env.renderRate) observeRate(safe(() => env.renderRate(), null));
+      if (lastFrameAt && now > lastFrameAt) {
+        intervals[intervalAt] = now - lastFrameAt; intervalAt = (intervalAt + 1) % WINDOW_FRAMES;
+        if (intervalCount < WINDOW_FRAMES) intervalCount++;
+      }
       if (lastFrameAt && !rec.cadence) {
         deltas.push(now - lastFrameAt);
         if (deltas.length >= CADENCE_FRAMES) {
@@ -306,7 +323,7 @@ const PhoneRecorder = (function () {
     // A finished sub-run (GPU TEST, gpu-test-run.js) files its result on the record; SHARE carries it.
     function attach(key, val) { if (!rec) return false; rec[key] = val; persist(); return true; }
     return {
-      start, stop, frame, event, sample, serialize, adopt, attach,
+      start, stop, frame, event, visibility, sample, serialize, adopt, attach,
       isOn: () => on, record: () => rec,
       elapsedMs: () => (on ? env.now() - t0 : 0),
       count: () => (rec ? rec.samples.length : 0),
@@ -518,7 +535,7 @@ const PhoneRecorder = (function () {
     if (typeof document === "undefined" || typeof setTimeout !== "function") return;
     [400, 1200, 2500, 5000].forEach((ms) => setTimeout(mount, ms));
     if (document.addEventListener) document.addEventListener("visibilitychange", () => {
-      const r = recorder(); if (r.isOn()) r.event("visibility", { state: document.visibilityState });
+      const r = recorder(); if (r.isOn()) r.visibility(document.visibilityState);
     });
     try { Log.info("game", "PhoneRecorder.init"); } catch (_) { /* Log not loaded */ }
   }

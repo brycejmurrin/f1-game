@@ -162,7 +162,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // stops differs (6b592957…94b8 before); grid, rescue and episode held.
 // DIGEST_REDFLAG re-recorded for #15105 (APEX_PRINT_DIGEST=1): ERS and overtake no longer carry an AI car over its traffic cap
 // (0d0dfcf8…17ea before); grid, rescue and episode held.
-const DIGEST_REDFLAG = "a300888a99b297062c642008219647568349e8785a3f533683aa641bcbd7a276";
+// DIGEST_REDFLAG re-recorded for #15214 (Bryce pick A on #7148, APEX_PRINT_DIGEST=1), was a300888a…a276: Math.sqrt for Math.hypot in
+// the substep, a last-bit change. 244 of 6447 rows differ, none by more than 1.7e-8; grid, rescue and episode held.
+const DIGEST_REDFLAG = "3925f5ecb51379cb717be565e69e25ae599513d02fdb957397c5e56ce1c22bed";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….

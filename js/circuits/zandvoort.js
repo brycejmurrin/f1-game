@@ -96,6 +96,7 @@
     sectors: [0.32, 0.68],
     turns: [0.0860, 0.1667, 0.2084, 0.2505, 0.2957, 0.3368, 0.3953, 0.4845, 0.5338, 0.5889, 0.7312, 0.7558, 0.8327, 0.9105],
     furniture: { tree: "fir",   fol: [0.40, 0.45, 0.29], lamp: "none", sparse: true },  // coastal dune scrub — thin + pale
+    barrier: { tyre: [0.96, 0.42, 0.02] },   // orange belts on the corner tyre stacks (#15316)
     kit: { marshal: "cabin",     rail: "armco",       fence: "palisade",  tyre: "stack",   board: "banner",    gantry: "box",        camera: "scaffold",  hoarding: "banner" },
     standSet: ["orange", "alu", "scaffold"],  // Oranje army; two-thirds of capacity is trucked in
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

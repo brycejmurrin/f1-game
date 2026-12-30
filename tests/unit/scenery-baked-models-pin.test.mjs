@@ -36,11 +36,16 @@
 // Re-pinned 2026-12-25 #15055 (PR #15091): stands.js CROWD_BOX = FABRIC + 0.4 marks the plain crowd boxes for TLX's hop:
 // verts on the two |copy keys only (inst, models, lamps unchanged); restoring that constant alone restores the old pins (7/7).
 //
+// Re-pinned 2026-12-29 #15322 (PR #15324): structures.js wall / fence / guardrail panels grow to meet their neighbours,
+// overlapping walls step MIN_SEP apart, rail faces stand clear of each other and of a hoarding, signBoard faces the
+// approaching car, and a guardrail skips the pit complex: verts and inst on all six keys, models (the light-occluder
+// boxes) on cota; lamps unchanged.
 // Re-pinned 2026-12-29 #15315 (PR #15336): cota's walls and boards take circuit colours. verts: six new board runs. inst: the
 // pit wall's 68 slabs split into four colour groups (15 + 22 + 19 + 12). models: only the light-occluder boxes the
 // new boards add; no model moved (the hash without the occluder feed is equal before and after). lamps, monza and
 // singapore unchanged; restoring js/circuits/scenery/cota.js alone restores the old pins (7/7).
 // Same day and PR: the boards moved out of a car's reach and off the tight bends. verts and models (their occluder boxes) only.
+// Re-pinned on the merge with PR #15324 (2026-12-30): both changes together; cota only.
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -60,13 +65,15 @@ const PINS = {
   // #14130 (PR #14179, PIN_PRINT=1): the Lesmo 2 R=65 m fillet shortens the lap 4.3 m, so lap-fraction
   // scenery and lamps slide along the road, and verge shrubs beside the marshal posts are skipped; passes
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
-  "monza|inst": { verts: "f0ed2fdaee88c536", inst: "d64d664a032cdffb", models: "c2ef6fd3abc157ee", lamps: "0dd39bf2aa0c7096" },
-  "monza|copy": { verts: "75b2182fd9ec1201", inst: "4058598082769132", models: "505bbc66263aa757", lamps: "0dd39bf2aa0c7096" },
-  "cota|inst": { verts: "335ec31bd886512c", inst: "a0bd850060e08c35", models: "df283814cd47bfa3", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "76fda68457f4005e", inst: "a0bd850060e08c35", models: "df283814cd47bfa3", lamps: "19531eed7326e25e" },
+  // #15316: six sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
+  // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
+  "monza|inst": { verts: "d5635a103f2655b2", inst: "0a402665f326aa7e", models: "05b9ecf80cfb76e5", lamps: "0dd39bf2aa0c7096" },
+  "monza|copy": { verts: "c3804b604003626c", inst: "bf915772d488ebd5", models: "d919d5308349c235", lamps: "0dd39bf2aa0c7096" },
+  "cota|inst": { verts: "10cc273ade15587c", inst: "45885f10652a3dcd", models: "40eba7b88b551318", lamps: "19531eed7326e25e" },
+  "cota|copy": { verts: "8efb77aa0bee429c", inst: "45885f10652a3dcd", models: "40eba7b88b551318", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
-  "singapore|inst|night": { verts: "f0770f8ba0ee204e", inst: "eae3d6e2789fe977", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "7a6b5b84ff0a6d6b", inst: "8344236be2d03869", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
+  "singapore|inst|night": { verts: "3204c18eb3a7c86b", inst: "57316924a30084e4", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "e28dc1e95b28c226", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();
@@ -88,6 +95,7 @@ function digest(id, inst, night, inspect) {
   for (const k of ["pos", "nrm", "col", "mat", "idx"]) feed(vh, g[k]);
   const ih = h();
   for (const b of t.graph.batches().batches) {
+    if (String(b.model).startsWith("mesh:ad|")) continue;   // sponsor wordmarks (#15313): ad-graphics.test.mjs
     ih.update(String(b.model) + "|" + b.count + ";");
     feed(ih, b.matrices); feed(ih, b.colors);
   }

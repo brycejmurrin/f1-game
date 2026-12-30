@@ -16,24 +16,16 @@ const workflows = fs.readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
   .map((f) => ({ file: f, doc: parseYAML(fs.readFileSync(path.join(WF_DIR, f), "utf8")) }));
 
 // The ONLY jobs whose runner may come from a repo variable, and the variable each reads. Land, the gate, Pages, the
-// deploy, the guards roll-up and the lints are not here: they stay literal `ubuntu-latest`.
+// deploy, the Node suites, the guards and the lints are not here: they stay literal `ubuntu-latest`.
 const ALLOWED = {
   "browser-group.yml:group": "APEX_BROWSER_RUNNER",
-  "ci.yml:node-suites": "APEX_CI_NODE_RUNNER",
   "ci.yml:selected": "APEX_CI_BROWSER_RUNNER",
-  // The structural guard shards share node-suites' runner and rollback variable (2026-12-01, "Retry Ubicloud for tooling").
-  "ci.yml:guards-a": "APEX_CI_NODE_RUNNER", "ci.yml:guards-b": "APEX_CI_NODE_RUNNER",
-  "ci.yml:guards-c": "APEX_CI_NODE_RUNNER", "ci.yml:guards-d": "APEX_CI_NODE_RUNNER",
 };
 
 const EXPR = {
-  "ci.yml:node-suites": "${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}",
   "browser-group.yml:group": "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-24.04' }}",
   "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}",
 };
-
-// The guard shards read node-suites' exact expression, so its own test below covers their events and fallbacks.
-for (const id of ["guards-a", "guards-b", "guards-c", "guards-d"]) EXPR[`ci.yml:${id}`] = EXPR["ci.yml:node-suites"];
 
 function jobs() {
   const out = [];
@@ -48,18 +40,14 @@ function resolve(expr, ctx) {
     .replace(/\bvars\.(\w+)/g, (_, n) => JSON.stringify(ctx.vars[n] ?? ""))
     .replace(/\bgithub\.event\.pull_request\.head\.repo\.full_name\b/g, JSON.stringify(ctx.headRepo ?? ""))
     .replace(/\binputs\.concurrency_key\b/g, JSON.stringify(ctx.inputs?.concurrency_key ?? ""))
-    .replace(/\bgithub\.event\.pull_request\.draft\b/g, JSON.stringify(ctx.draft ?? false))
-    .replace(/\bgithub\.head_ref\b/g, JSON.stringify(ctx.headRef ?? ""))
-    .replace(/\bstartsWith\(/g, "__startsWith(")
     .replace(/\bgithub\.event_name\b/g, JSON.stringify(ctx.event))
     .replace(/\bgithub\.repository\b/g, JSON.stringify("brycejmurrin/f1-game"))
     .replace(/[!=]=/g, (op) => (op === "!=" ? "!==" : "==="));
   // A context left unsubstituted is an undeclared name: strict-mode Function throws a ReferenceError on it.
-  // GitHub's startsWith is case-insensitive; train heads are lower-case, so a plain prefix test is exact here.
-  return Function("__startsWith", `"use strict"; return (${body});`)((a, b) => String(a).toLowerCase().startsWith(String(b).toLowerCase()));
+  return Function(`"use strict"; return (${body});`)();
 }
 
-test("only the configured browser and Node jobs read their runner variables", () => {
+test("only the two browser jobs read a runner variable", () => {
   const readers = {};
   for (const { key, job } of jobs()) {
     const ro = JSON.stringify(job["runs-on"] ?? "");
@@ -73,9 +61,10 @@ test("only the configured browser and Node jobs read their runner variables", ()
   }
 });
 
-test("land, gate, Pages, deploy, the guards roll-up and the lints stay on literal ubuntu-latest", () => {
+test("land, gate, Pages, deploy, the Node suites, the guards and the lints stay on literal ubuntu-latest", () => {
   // lints installs apt packages (glslang, shellcheck), go and cargo binaries: it stays GitHub-hosted.
-  const must = ["ci.yml:guards", "ci.yml:lints", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select"];
+  const must = ["ci.yml:guards", "ci.yml:lints", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select",
+    "ci.yml:node-suites", "ci.yml:guards-a", "ci.yml:guards-b", "ci.yml:guards-c", "ci.yml:guards-d"];
   // (No other job reads a variable at all: the first test's reader map is exact.)
   for (const f of ["land.yml", "pages.yml"]) {
     const wf = workflows.find((w) => w.file === f);
@@ -99,33 +88,10 @@ test("unset browser variables use ubuntu-24.04 for every event", () => {
   }
 });
 
-test("Node suites use Ubicloud on same-repository PRs with an independent rollback", () => {
-  const expr = EXPR["ci.yml:node-suites"];
-  const own = { event: "pull_request", headRepo: "brycejmurrin/f1-game" };
-  for (const [vars, expected] of [
-    [{}, "ubicloud-standard-4"], [{ APEX_CI_NODE_RUNNER: "" }, "ubicloud-standard-4"],
-    [{ APEX_CI_NODE_RUNNER: "ubuntu-latest" }, "ubuntu-latest"],
-    [{ APEX_CI_NODE_RUNNER: "ubicloud-standard-2" }, "ubicloud-standard-2"],
-  ]) assert.equal(resolve(expr, { ...own, vars }), expected);
-  for (const ctx of [
-    { ...own, headRepo: "someone/fork" }, { ...own, inputs: { concurrency_key: "pages-1" } },
-    ...["workflow_dispatch", "workflow_call", "push", "pull_request_target", "schedule"].map(event => ({ ...own, event })),
-  ]) assert.equal(resolve(expr, { ...ctx, vars: { APEX_CI_NODE_RUNNER: "ubicloud-standard-4" } }), "ubuntu-latest");
-});
-
-test("a merge-train head never resolves to a Ubicloud label (Bryce 2026-12-01: trains on GitHub runners)", () => {
-  const own = { event: "pull_request", headRepo: "brycejmurrin/f1-game" };
-  const ubicloud = (expr, ctx) => /ubicloud/i.test(resolve(expr, ctx));
-  for (const { key, job } of jobs()) {
-    const expr = job["runs-on"];
-    if (typeof expr !== "string" || !/ubicloud/i.test(expr)) continue;
-    for (const headRef of ["train/8084", "train-next/8085", "Train/8084"]) for (const vars of [{}, { APEX_CI_NODE_RUNNER: "ubicloud-standard-2" }]) {
-      assert.equal(ubicloud(expr, { ...own, headRef, vars }), false, `${key} on ${headRef} stays GitHub-hosted`);
-    }
-    assert.equal(ubicloud(expr, { ...own, headRef: "claude/some-topic", vars: {} }), true, `${key}: a normal PR keeps Ubicloud`);
-  }
-  // Every Ubicloud reader is in the pinned map, so this loop cannot be vacuous.
-  assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));
+// Ubicloud stopped starting jobs on 2026-12-29 and held every PR's Node and guard jobs; Bryce: "fix by removing ubicloud".
+test("no workflow names Ubicloud as a runner", () => {
+  assert.ok(jobs().length > 0);
+  for (const { key, job } of jobs()) assert.doesNotMatch(JSON.stringify(job["runs-on"] ?? ""), /ubicloud/i, key);
 });
 
 test("set variable: own code gets the label, fork code falls back", () => {
@@ -182,7 +148,7 @@ test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_
   const expr = sel.env.APEX_CI_LANES;
   assert.equal(expr, "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER != '' && vars.APEX_CI_LANES || '' }}");
   const lanes = (ctx) => ciLanes({ APEX_CI_LANES: resolve(expr, ctx) });
-  const both = { APEX_CI_BROWSER_RUNNER: "ubicloud-standard-4", APEX_CI_LANES: "64" };
+  const both = { APEX_CI_BROWSER_RUNNER: "trial-ci-4vcpu", APEX_CI_LANES: "64" };
   const own = "brycejmurrin/f1-game";
   for (const event of ["pull_request", "workflow_dispatch"]) {
     const ctx = { event, headRepo: own, vars: both };
@@ -207,7 +173,7 @@ test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_
   assert.equal(lanes({ event: "push", vars: { APEX_CI_BROWSER_RUNNER: "x" } }), LANES, "runner set, lanes unset: LANES");
 });
 
-// The deploy path never depends on a managed runner (2026-11-20, Pages run 44835564654: a Ubicloud leg's apt mirrors
+// The deploy path never depends on a managed runner (2026-11-20, Pages run 44835564654: a managed leg's apt mirrors
 // were unreachable and the train redded before any test ran). pages.yml reaches ci.yml as a workflow_call, which
 // carries the CALLER's event_name (push, schedule or workflow_dispatch), so the train is told apart by the
 // concurrency_key input pages.yml always passes.
@@ -218,7 +184,7 @@ test("the Pages train calls ci.yml with a concurrency_key, and every train event
   assert.equal(call.length, 1, "pages.yml calls ci.yml once");
   const key = String(call[0].with?.concurrency_key || "");
   assert.notEqual(key, "", "the call passes a non-empty concurrency_key: ci.yml tells the train apart by it");
-  const vars = { APEX_CI_BROWSER_RUNNER: "ubicloud-standard-2", APEX_CI_LANES: "64" };
+  const vars = { APEX_CI_BROWSER_RUNNER: "trial-ci-2vcpu", APEX_CI_LANES: "64" };
   const sel = jobs().find((j) => j.key === "ci.yml:select").job.steps.find((st) => st.name === "Select specs for this change");
   for (const event of Object.keys(pages.on)) {
     const ctx = { event, headRepo: "brycejmurrin/f1-game", vars, inputs: { concurrency_key: "pages-44835564654" } };

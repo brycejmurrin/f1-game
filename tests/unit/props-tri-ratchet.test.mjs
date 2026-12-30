@@ -31,9 +31,12 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-// 2026-12-29 #15315 (wall and board colours) + #15311: abudhabi 285519 -> 293124 (two wrapped walls on the recorded
-// 4.5 m line, boards opposite the pits), cota 276277 -> 281128 (board runs), hungaroring 215237 -> 218073, interlagos 221751 -> 223207 (board
-// runs on the armco). bahrain 194041 -> 192336: board runs and the main tribunas' seat rakes come in, and the generic
+// 2026-12-29 #15314 (wall and board colours): albert_park 332475 -> 336907 (+1.3 %), mexico 343891 -> 345927
+// (+0.6 %), miami 288299 -> 290135 (+0.6 %), madrid 224501 -> 225646 (+0.5 %): advertising boards on stretches that
+// had only a rail or a fence. jeddah 306078 -> 287890: one-colour wraps drop the banded panel's second box.
+// 2026-12-29 #15315 (wall and board colours) + #15311: abudhabi 285519 -> 293063 (two wrapped walls on the recorded
+// 4.5 m line, boards opposite the pits), cota 276277 -> 280856 (board runs), hungaroring 215237 -> 215927, interlagos 221751 -> 221531 (board
+// runs on the armco). bahrain 194041 -> 192481: board runs and the main tribunas' seat rakes come in, and the generic
 // pit-straight stand that hid both goes (ownPitStraight). The other sixteen edited circuits stay inside their band. Compaction stays identical.
 // 2026-12-03 #7910 (TecPro follow-up): spa 382665 -> 384722 (+0.54 %), monza 287154 -> 287895,
 // shanghai 246297 -> 246868 take kit.tyre "tecpro" (their scenery tyre walls draw TecPro blocks,

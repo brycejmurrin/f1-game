@@ -104,6 +104,8 @@ export const CAMS = Object.freeze(["chase", "far", "drift", "cockpit", "hood", "
 // js/ui/hud.js BCAM_IDS / ONBOARD_IDS.
 export const BCAM_IDS = Object.freeze(["heli", "side", "cinematic", "low", "overhead", "rival", "pitwall", "drone"]);
 export const ONBOARD_IDS = Object.freeze(["cockpit", "hood", "tcam", "helmet"]);
+// MirrorPass AFT (js/render/shared/mirror-pass.js): views that already look back draw no mirror in any mode (#15253).
+export const AFT_IDS = Object.freeze(["rear", "reverse"]);
 // CamGroups.COCKPIT_LAYOUT (js/camera/cam-groups.js): the camera that reads
 // gear and speed off the wheel's LCD, so MOVE & SIZE gives it the cockpit
 // layout — and the one mode-switch.js marks body.cockpit-cam (with a wheel that
@@ -816,6 +818,7 @@ export function expectedVisibility(cell, ctx = {}) {
   else camRule("tyre", !((broadcast && bcam) || (cockpitSet && !desktop && !placed.has("tyre"))),
     "BROADCAST + broadcast cam hides .hud-bottom; touch cockpit hides it unless MOVE & SIZE placed it (css/track-detail.css)");
   if (cell.mirror === "off") want("mirror", false, "MIRROR: OFF");
+  else if (AFT_IDS.includes(cam)) want("mirror", false, "REAR CAM and REVERSE already look back: no mirror in any mode");
   else if (cell.mirror === "on") camRule("mirror", true, "MIRROR: ON");
   // HudElements: an element switched OFF must be gone — and only that one,
   // which the rules above already assert for everything else.

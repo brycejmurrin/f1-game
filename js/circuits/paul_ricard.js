@@ -82,6 +82,7 @@
     sectors: [0.333, 0.681],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0957, 0.1102, 0.2066, 0.2245, 0.2424, 0.2610, 0.3072, 0.4904, 0.5041, 0.7135, 0.7562, 0.8147, 0.8526, 0.9077, 0.9249],
     furniture: { tree: "stonePine",   fol: [0.14, 0.30, 0.16], lamp: "none",  sparse: true },  // bleached plateau — planting stays off the runoff
+    barrier: { tyre: [0.07, 0.30, 0.70] },   // blue TecPro at the corners, not the generic red/white (#15316)
     kit: { marshal: "kiosk",     rail: "wArmco",      fence: "panelled",  tyre: "tecpro",  board: "monopole",  gantry: "portal",     camera: "monopole",  hoarding: "led" },
     standSet: ["alu", "navy", "pastel"],  // clinical: aluminium against the blue runoff
     // OSM trace (bacinger/f1-circuits, ODbL). Each [x,z,y] carries IGN RGE ALTI terrain

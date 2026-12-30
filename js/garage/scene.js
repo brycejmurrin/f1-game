@@ -1169,7 +1169,8 @@ function rkColour(c) {
 function roomStamp(team, liv, info, ctx) {
   _rkN = 0;
   const d0 = seatDriverAt(team, 0), d1 = seatDriverAt(team, 1);
-  rkPut(team && team.id); rkPut((team && team.legend) || ""); rkPut(info); rkPut(d0 && d0.num); rkPut(d1 && d1.num); rkPut(logoGen); rkPut(GaragePrims.lookKey());
+  rkPut(team && team.id); rkPut((team && team.legend) || ""); rkPut(info); rkPut(d0 && d0.num); rkPut(d1 && d1.num); rkPut(logoGen);
+  rkPut(team && team.name); rkPut(team && team.short); rkPut(d0 && d0.code); rkPut(d1 && d1.code); rkPut(GaragePrims.lookKey());
   rkColour(liv && liv.c1); rkColour(liv && (liv.accent || liv.stripe || liv.c2)); rkColour(liv && liv.c2);
   rkColour(liv && liv.logo); rkColour(liv && liv.logo2); rkColour(liv && liv.logo3);
   rkPut((liv && liv.sponsors) || "-"); rkPut(!!ctx);
@@ -1204,13 +1205,14 @@ function roomKeyStrings(team, liv, info, ctx) {
   const paint = `${kc(liv && liv.c1)}/${kc(liv && (liv.accent || liv.stripe || liv.c2))}/${kc(liv && liv.c2)}`;
   const marks = `${kc(liv && liv.logo)}/${kc(liv && liv.logo2)}/${kc(liv && liv.logo3)}`;
   const nums = `${drv[0] && drv[0].num}-${drv[1] && drv[1].num}`;
+  const text = JSON.stringify([team && team.name, team && team.short, drv[0] && drv[0].code, drv[1] && drv[1].code]);
   const ck = ctxKey(ctx);
   // Shell, floor, LEDs, props and the career desks. Not the crest, the sponsor
   // banners or the pit-board numbers — those are atlas texels.
   const geom = `${team && team.id}|${(team && team.legend) || ""}|${paint}`
                + `|${hourNight(ctx) ? 1 : 0}|${(ctx && ctx.weather) || "-"}|${GarageExperience.geomKey(ctx)}|${GaragePrims.lookKey()}`;
   const live = `${paint}|${(liv && liv.sponsors) || "-"}|${ck}`;
-  const dressId = `${team && team.id}|${(team && team.legend) || ""}|${paint}|${marks}|${logoGen}|${nums}`;
+  const dressId = `${team && team.id}|${(team && team.legend) || ""}|${paint}|${marks}|${logoGen}|${nums}|${text}`;
   const board = boardKey(info);
   return { geom, live, dressId, board, key: `${geom}|${live}|${dressId}|${board}` };
 }

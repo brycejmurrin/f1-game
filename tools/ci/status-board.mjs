@@ -57,6 +57,7 @@
  * Exits: 0 written (no state.json or pr-board.json only warns, before any GET: their sections are blank); 4 written,
  * but the open batch or merged list read failed: those counts print `?` (#15021 R26).
  */
+import { snapshot, openLaunches } from "./codex-admission.mjs";
 import { ghExec } from "../lib/gh-cli.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import fs from "node:fs";
@@ -284,13 +285,16 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
 /** D-#13312 (#13312): the verdict line for hunters, surveyors and planners, which the queue level never launches. */
 export const ON_REQUEST = "Hunters, surveyors, planners: on request only (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-#13312)";
 export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
-export function admitOf({ board = [], boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
+export function admitOf({ board = [], reservations = 0, boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
   const landQ = board.filter((r) => !r.draft && r.land).length;
   const activeDrafts = board.filter((r) => r.draft && r.lease !== "parked").length;
   const raw = Math.round(LAUNCH.admitHours * rate) - landQ - activeDrafts;
   // #15021 R26/R27: a failed merged list is no merge rate, and a board past CARD_STALE_MIN is last hour's pipe.
-  const admit = !boardRead || !mergedRead || boardStale ? null : Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(LAUNCH.admitMax, raw));
+  const capacity = !boardRead || !mergedRead || boardStale ? null : Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(LAUNCH.admitMax, raw));
+  // reservations null = the Codex ledger is missing or unread: that stops Codex launches only (codex-launch.mjs needs the
+  // `ledger <sha>` line); Claude and Cursor keep their number (#14153).
+  const admit = capacity == null ? null : Math.max(0, capacity - (reservations || 0));
   return { admit, rate: Math.round(rate * 10) / 10, landQ, activeDrafts };
 }
 
@@ -301,7 +305,7 @@ export function admitOf({ board = [], boardRead = true, mergedRead = true, board
  * (under 20 open batches and no red); 30+ open batches is the intake pause. Hunters, surveyors and planners are never
  * proposed on queue level: they launch on request only (D-#13312, #13312).
  */
-export function launchVerdict({ tipState, board = [], boardRead = true, mergedRead = true, batchesRead = true, boardStale = false, batches = [], live = [], merged = [], now = Date.now() }) {
+export function launchVerdict({ tipState, board = [], reservations = 0, boardRead = true, mergedRead = true, batchesRead = true, boardStale = false, batches = [], live = [], merged = [], now = Date.now() }) {
   const verdict = [];
   if (tipState !== "success") {
     verdict.push(tipState === "running" ? ["wait", "Hold launches until the deploy tip finishes building"]
@@ -324,9 +328,9 @@ export function launchVerdict({ tipState, board = [], boardRead = true, mergedRe
   }
   const unclaimed = batches.filter((b) => !b.claimed).length;
   const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
-  const a = admitOf({ board, boardRead, mergedRead, boardStale, merged, now });
+  const a = admitOf({ board, reservations, boardRead, mergedRead, boardStale, merged, now });
   const nW = Math.max(0, Math.min(a.admit, LAUNCH.inFlightMax - inFlight, unclaimed));
-  const admitWhy = `admit ${a.admit} = round(${LAUNCH.admitHours} h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts`;
+  const admitWhy = `admit ${a.admit} = round(${LAUNCH.admitHours} h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts` + (reservations ? ` − ${reservations} Codex reservation${reservations === 1 ? "" : "s"}` : "");
   if (a.admit === null) verdict.push(["wait", `No new workers: admit ?, ${!boardRead ? "pr-board.json is missing or unreadable (node tools/ci/orch-restore.mjs writes it)" : boardStale ? `pr-board.json is over ${CARD_STALE_MIN} min old (node tools/ci/orch-restore.mjs rewrites it)` : "the merged list read failed (re-run)"}`]);
   else if (!batchesRead) verdict.push(["wait", "No new workers: the open batch list read failed (re-run)"]);
   else if (a.admit === 0) verdict.push(["wait", `No new workers: ${admitWhy}; only red-fix CONTINUE PRs and read-only TASKs`]);
@@ -378,7 +382,7 @@ export function statusCard({ state = {}, board = [], tipRun = null, inputs = [],
   return { train: trainLine, blocker, next, asks, stale, text };
 }
 
-export function renderBoard({ state = {}, board = [], boardRead = true, mergedRead = true, batchesRead = true, boardStale = false, sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
+export function renderBoard({ state = {}, board = [], reservations = 0, boardRead = true, mergedRead = true, batchesRead = true, boardStale = false, sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
   const cards = dedupeTries(tries);
@@ -393,8 +397,8 @@ export function renderBoard({ state = {}, board = [], boardRead = true, mergedRe
   const readyOnly = board.filter((r) => !r.draft && !r.land && !isRed(r));
   const live = sessions.map((x) => ({ ...x, role: roleOf(x), bucket: bucketOf(x) }));
   const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Shepherd", "Fixer", "Task"];
-  const verdict = launchVerdict({ tipState, board, boardRead, mergedRead, batchesRead, boardStale, batches, live, merged, now });
-  const adm = admitOf({ board, boardRead, mergedRead, boardStale, merged, now });
+  const verdict = launchVerdict({ tipState, board, reservations, boardRead, mergedRead, batchesRead, boardStale, batches, live, merged, now });
+  const adm = admitOf({ board, reservations, boardRead, mergedRead, boardStale, merged, now });
   const needs = state.needs || [];
   const claimedN = batches.filter((b) => b.claimed).length;
   const card = statusCard({ state, board, tipRun, inputs, now });
@@ -866,12 +870,20 @@ export function changedRows(prev = {}, next = {}) {
   return out;
 }
 
-const USAGE = "usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out <dir>/status/board.html] [--since <snapshot.json>]\n"
+const USAGE = "usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out <dir>/status/board.html] [--since <snapshot.json>] [--codex-snapshot]\n"
   + "  --since <file>  print only rows (PRs, batches, sessions) whose state changed since the snapshot in <file>, plus the admit line;\n"
-  + "                  then rewrite <file> with this run's snapshot (a missing file counts every row as new)";
+  + "                  then rewrite <file> with this run's snapshot (a missing file counts every row as new)\n"
+  + "  --codex-snapshot  also print \`ledger <sha>\`, the admission ledger tip this admit was computed from (codex-launch.mjs)";
 
-export function main(argv, { gh, now, log = console.log, warn = console.error } = {}) {
-  const { flag: flags } = strictFlags(argv, ["--dir", "--out", "--since"], USAGE, { exit: (c) => { throw Object.assign(new Error("exit"), { exitCode: c }); } });
+/** Codex launches that still use a slot: open on the ledger, with no open PR of their own on this board. Pure. */
+export function uncovered(ledger, board) {
+  return openLaunches(ledger).filter(l => !(l.state === "delivered" && l.task && board.some(r =>
+    !r.readError && !r.ownershipReadError && r.owner === "codex:" + l.task &&
+    r.branch?.startsWith("codex/") && r.closes?.includes(l.issue)))).length;
+}
+
+export function main(argv, { gh, now, admission = snapshot, log = console.log, warn = console.error } = {}) {
+  const { flag: flags } = strictFlags(argv, ["--dir", "--out", "--since", "--codex-snapshot"], USAGE, { exit: (c) => { throw Object.assign(new Error("exit"), { exitCode: c }); } });
   const dir = flags("--dir") || path.join("scratch", "orch");
   const out = flags("--out") || path.join(dir, "status", "board.html");
   const since = flags("--since");
@@ -881,6 +893,14 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
   // board, admitOf() has no landing or draft count, so it prints `admit ?` and codex-launch.mjs refuses.
   if (!fs.existsSync(path.join(dir, "pr-board.json"))) warn(`status-board: warning: no ${path.join(dir, "pr-board.json")} (node tools/ci/orch-restore.mjs, or node tools/ci/pr-board.mjs --json > it, writes it): no open PRs, and admit reads ?`);
   const model = collect(dir, { ...(gh ? { gh } : {}), ...(now != null ? { now } : {}) });
+  try {
+    const { ledger, tip } = admission();
+    model.reservations = uncovered(ledger, model.board);
+    if (argv.includes("--codex-snapshot")) log("ledger " + tip);
+  } catch (e) {
+    model.reservations = null;
+    warn("status-board: " + e.message);
+  }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, renderBoard(model));
   const pw = playbookWarning(model.state.playbook);
@@ -896,7 +916,8 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
   const admitLine = !model.boardRead ? `admit ? (${boardFile} is missing or unreadable: landing and active drafts unknown)`
     : model.boardStale ? `admit ? (${boardFile} is over ${CARD_STALE_MIN} min old: node tools/ci/orch-restore.mjs rewrites it)`
     : adm.admit === null ? "admit ? (the merged list read failed: merge rate unknown; re-run)"
-    : `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`;
+    : `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts${model.reservations ? `, ${model.reservations} Codex reserved` : ""})`;
+  const admitLines = [admitLine, ...(model.reservations === null ? ["codex admit ? (admission ledger missing or unread): no Codex launch; Claude and Cursor use the admit line"] : [])];
   if (since) {
     const prev = readJson(since, {}) || {};
     const card = statusCard(model);
@@ -907,14 +928,14 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
     if (!rows.length && prevAt) log(`unchanged since ${pt(new Date(prevAt).toISOString())} Pacific`);
     log(`${out}: ${rows.length} changed row${rows.length === 1 ? "" : "s"} since ${since}, tip ${tipStateOf(model.tipRun)}`);
     for (const r of rows) log(r);
-    log(admitLine);
+    for (const l of admitLines) log(l);
     fs.mkdirSync(path.dirname(path.resolve(since)), { recursive: true });
     fs.writeFileSync(since, JSON.stringify(next, null, 1));
     return listsRead ? 0 : 4;
   }
   for (const l of statusCard(model).text) log(l);
   log(`${out}: ${model.board.length} PRs, ${model.batchesRead ? model.batches.length : "?"} batches, ${model.mergedRead ? model.merged.length : "?"} merged 24h, tip ${tipStateOf(model.tipRun)}`);
-  log(admitLine);
+  for (const l of admitLines) log(l);
   log(archiveLine(archiveRows(model)));
   return listsRead ? 0 : 4;
 }

@@ -1326,8 +1326,8 @@ test("land.yml: privileged jobs run only trusted code; the PR-code legs are read
   const post = LAND.jobs.post;
   const readerPath = "tools/ci/lib/land-ci-evidence.mjs";
   const readerCheckout = post.steps.filter((st) => /actions\/checkout@/.test(st.uses || ""));
-  assert.equal(readerCheckout.length, 1);
-  assert.deepEqual(readerCheckout[0].with, {
+  assert.deepEqual(readerCheckout.map((st) => st.id), ["ci_reader", "ci_reader_retry"], "the reader and its retry (#15298)");
+  for (const st of readerCheckout) assert.deepEqual(st.with, {
     ref: "${{ github.workflow_sha }}", path: ".land-ci", "sparse-checkout": readerPath,
     "sparse-checkout-cone-mode": false, "persist-credentials": false,
   });
@@ -1339,11 +1339,12 @@ test("land.yml: privileged jobs run only trusted code; the PR-code legs are read
   // resolve, land-gate, post, arm (4 jobs; arm keeps its own land-arm queue, finding 3).
   assert.equal(LAND.jobs["trusted-rows"], undefined);
   const rs = LAND.jobs.resolve.steps;
-  assert.deepEqual(rs.map((st) => st.id || st.uses?.split("@")[0]), ["pick", "actions/checkout", "actions/setup-node", "rows"]);
+  assert.deepEqual(rs.map((st) => st.id || st.uses?.split("@")[0]), ["pick", "checkout", "actions/checkout", "actions/setup-node", "rows"], "the checkout and its retry (#15298)");
   assert.equal(rs.findIndex((st) => /statuses\//.test(st.run || "")), 0, "the status write runs before any checkout");
-  for (const st of rs.slice(1)) assert.equal(st.if, "steps.pick.outputs.landable == 'true'");
-  assert.equal(rs[3]["continue-on-error"], true, "a failed rows step still lets post write 'will retry'");
-  assert.equal(rs[3]["timeout-minutes"] < LAND.jobs.resolve["timeout-minutes"], true, "review finding 2: a hung rows step times out the STEP, never the job (post needs resolve success)");
+  // The retry runs only when the checkout above it failed, so a skipped checkout skips it too.
+  for (const st of rs.slice(1)) assert.equal(st.if, /^Retry the checkout/.test(st.name || "") ? "${{ steps.checkout.outcome == 'failure' }}" : "steps.pick.outputs.landable == 'true'");
+  assert.equal(rs[4]["continue-on-error"], true, "a failed rows step still lets post write 'will retry'");
+  assert.equal(rs[4]["timeout-minutes"] < LAND.jobs.resolve["timeout-minutes"], true, "review finding 2: a hung rows step times out the STEP, never the job (post needs resolve success)");
   assert.equal(jobsWhere(usesSecret).includes("resolve"), false, "no secret where deploy-branch code runs with statuses: write");
   // The train screen (#5864) runs the fold's own scripts (gen:check, the ratchets), so it is read-only like land-gate;
   // the build reads its verdict artifact as data and only ever runs the deploy branch's merge-train.mjs.
@@ -1637,12 +1638,12 @@ test("land.yml retry job: actions write only, no checkout, no repo code, no secr
 test("land.yml arm (finding 3): its own job, serialized across PRs in one queue; post keeps its stage caps", () => {
   const j = LAND.jobs.post, post = j.steps.find(s => s.id === "post");
   assert.equal(j.steps.find(s => s.id === "arm"), undefined, "arm left post");
-  assert.equal(j["timeout-minutes"], 13);
+  assert.equal(j["timeout-minutes"], 15);
   assert.equal(post["timeout-minutes"], 10);
   assert.equal(j.steps.find(s => /download-artifact/.test(s.uses || ""))["timeout-minutes"], 10, "artifact download retains its old job's ceiling");
   assert.ok(j.steps.findIndex(s => s.id === "post_budget") < j.steps.findIndex(s => /download-artifact/.test(s.uses || "")));
   assert.equal(post.env.POST_DEADLINE, "${{ steps.post_budget.outputs.deadline }}");
-  assert.deepEqual(j.steps.map(s => s.id || "download"), ["app", "app_limit", "ci_reader", "post_budget", "download", "post"]);
+  assert.deepEqual(j.steps.map(s => s.id || "download"), ["app", "app_limit", "ci_reader", "ci_reader_retry", "post_budget", "download", "post"]);
   const reader = j.steps.find(s => s.id === "ci_reader");
   assert.equal(reader.with.ref, "${{ github.workflow_sha }}", "the reader is pinned to the immutable trusted workflow revision");
   assert.equal(reader.with["persist-credentials"], false);
@@ -2752,7 +2753,7 @@ test("#7877 P2: one screen per merge — the Pages pass skips its screen when a 
   const noop = rest.shift();
   assert.equal(noop.id, "noop");
   assert.equal(noop.if, "steps.dedupe.outputs.skip != 'true'");
-  for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe and the no-op skip`);
+  for (const st of rest.filter((s) => !/^Retry the checkout/.test(s.name || ""))) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe and the no-op skip`);
   const TIP = "d".repeat(40);
   // Push run 5's jobs: its screen's conclusion and (when given) its `merge train` build job.
   const jobsOf = (screen, build = null) => ({ 5: { jobs: [{ name: "merge train screen", conclusion: screen }, ...(build ? [{ name: "merge train", ...build }] : [])] } });
@@ -5932,6 +5933,12 @@ test("a runner-setup timeout is infra, not a red (#13780): run 50391251735 attem
   assert.equal(cancelledAtTimeout(freeze(), table), 0);
   assert.equal(isRedJob(freeze(), table), false);
   assert.deepEqual(rootFailures([freeze(), ...derivedRows], table), { red: [], derived: 3 }, "the aggregators restate the set-up kill");
+  // The job cap reached inside the retry (#15298) is the same set-up kill; a retry that FAILS (two bad tries) is a red.
+  const inRetry = freeze(step("Retry the checkout", "cancelled"));
+  assert.equal(infraTimeout(inRetry, table), true);
+  assert.deepEqual(rootFailures([inRetry, ...derivedRows], table), { red: [], derived: 3 });
+  const retryFailed = { ...freeze(step("Retry the checkout", "failure")), conclusion: "failure" };
+  assert.equal(isRedJob(retryFailed, table), true);
   // Negatives: a timeout that stuck in a real step, or a check-run without steps, stays red.
   const stuckInTest = freeze(step("Decide (run, paused-tip-red or paused-switch)", "cancelled"));
   assert.equal(infraTimeout(stuckInTest, table), false);

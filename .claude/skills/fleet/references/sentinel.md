@@ -145,18 +145,18 @@ What the orchestrator and shipping workers need to keep the watch list whole.
 
 ## Rotation
 
-**Spend and age cap (D-089, #13176 R2):** a seat rotates at whichever comes first: its `STOP AT`, **3 h** after its
-launch, or **$10** spent (sentinel-28 cost $32.53 against $1–2 for short seats; sentinel-11 compacted 8 min after
-boot). Each safety-net wake compares the clock with the brief's launch time; the orchestrator's FULL cycle reads the
-seat's `created_at` and cost (`get_session`, or `session-transcript.mjs --summary` on a saved page) and treats a seat
-past either as `SENTINEL rotate`. The handover stays churn-free: the successor subscribes the `brief.mjs handover`
-list once (HOW 0) and the predecessor unsubscribes nothing (HOW 6). Done-when: every sentinel under $10, handover
-calls ≤ 1.2× the PRs held.
+**Spend cap (D-089, amended by D-#15299):** a seat rotates at whichever comes first: its `STOP AT` or **$10** spent
+(sentinel-28 cost $32.53 against $1–2 for short seats). Age alone never rotates it: a quiet seat keeps watching (eleven
+3 h replacements cost about $60 and found no red, #15290). The orchestrator's FULL cycle reads the seat's cost
+(`get_session`, or `session-transcript.mjs --summary` on a saved page) and treats a seat past $10 as `SENTINEL rotate`.
+Send the shepherd no message about a new sentinel: `brief.mjs send sentinel` resolves the live one. The handover stays
+churn-free: the successor subscribes the `brief.mjs handover` list once (HOW 0) and the predecessor unsubscribes
+nothing (HOW 6). Done-when: every sentinel under $10, handover calls ≤ 1.2× the PRs held.
 
 Thresholds: [dispatcher rotation.md](../../dispatcher/references/rotation.md) §Threshold. The sentinel rotates at an
 absolute `STOP AT` one margin under autocompact (`SENTINEL_STOP_AT`, rotation.md §Threshold), never compacting in place (R10 C2, #13426: at the old 270k each late wake
 re-read ~2.5× the context of an early one); `brief.mjs` refuses a `start+<N>k` cap (#12757: start+120k fired 3 min
-into a launch). It rotates on a lineage need or that cap. Successor first (review
+into a launch). It rotates on a lineage need, that cap or $10. Successor first (review
 #8502 item 6: a 9.5 min gap). At its `STOP AT` the sentinel sends `SENTINEL rotate` (no PR list) and keeps every
 subscription. The orchestrator launches the successor with no PR list (its SCOPE is the board, #12309: sentinel 8's
 rotate named 25 of its 55 PRs), STATE naming only the poll-only exceptions and the REDs already reported,

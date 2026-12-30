@@ -857,7 +857,7 @@ function updateHud(force, dtMs) {
   hudT -= dtMs;
   const tick = force || hudT <= 0;
   if (tick) {
-    hudT = HUD_TICK_MS;
+    hudT = !force && hudT > -HUD_TICK_MS ? hudT + HUD_TICK_MS : HUD_TICK_MS;   // carry the overshoot: ~10 Hz at any refresh (#15341); a forced or whole lost tick restarts the period, no burst
     if (!timeTrial && _gapClk && G.track) for (const c of cars) _gapClk.sample(c, c.prog, G.raceT, G.track.total);
   }
   if (!paint) {

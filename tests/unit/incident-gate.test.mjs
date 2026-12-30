@@ -409,6 +409,17 @@ test('rejection reasons explain threshold, selected kind and ownership without w
   assert.equal(sim.status().rejected.inactive, 1);
 });
 
+// #15419: a brush along the wall is the driver's to save.
+test("a wall strike of severity 33 leaves the car with the driver, 34 takes it", () => {
+  for (const [sev, taken] of [[33, false], [34, true]]) {
+    const { sim, cars } = load();
+    sim.notifyWall(cars[0], 1, sev);
+    sim.preStep(1 / 60);
+    assert.equal(sim.owns(cars[0]), taken, `severity ${sev}`);
+    assert.equal(sim.status().rejected.belowThreshold, taken ? 0 : 1, `severity ${sev}: threshold rejections`);
+  }
+});
+
 test('failed dynamic promotion is counted per car', () => {
   const { sim, cars } = load({ failPromotion: true });
   sim.notifyCar(cars[0], cars[1], 30); sim.preStep(1 / 60);

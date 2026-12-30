@@ -141,7 +141,8 @@
 // (lib/brief-from-issue.mjs specFromIssue): kind/number, task (title + the member row or the Done-when rows), owned
 // (the body's `Files (OWNED):` line or the member's `Files:` list, plus the tests the unit names), skills (`Skill`
 // lines), stopAndTell (`Collides:` / STOP lines, else a default), the live tip, ask/askAt from --ask. A body with no
-// OWNED line is refused (exit 1): the orchestrator writes that spec by hand. `launch` runs spec + render's checks and
+// OWNED line is refused (exit 1): the orchestrator writes that spec by hand; so is one whose Done-when names a path that
+// is neither owned nor marked read-only (#15301 doneWhenGaps). `launch` runs spec + render's checks and
 // prints the brief, then `CREATE_SESSION: {…}` (title, tags apex:issue-<n>, prompt = the sent text, env, model).
 // `spec --planner` (#10219) reads a hunt staging issue (open, `tracking` + `source:hunt`, else refused) as a read-only
 // TASK `plan-<area>-<n>` (role and env `planner`, owned []): lib/brief-from-issue.mjs plannerTask is the one task text,

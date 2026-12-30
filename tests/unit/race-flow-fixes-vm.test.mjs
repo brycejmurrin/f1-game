@@ -1218,6 +1218,53 @@ test("the garage's pause never drops the wake lock: the return to the tab re-hol
   } finally { g.close(); }
 });
 
+// #15387: the crew fits the tyre call, never the garage's TYRES row, so that row is locked in the pit garage and is not billed.
+test("WORK ON CAR locks TYRES, points at the tyre call, and bills only work that reaches the car (#15387)", async () => {
+  const g = await createGame({ storage: { trackId: "bahrain" } });
+  try {
+    const h = await pitGarage(g), G = g.G, car = h.car, team = car.team.id;
+    const back = () => { h.doc.getElementById("cs-back").onclick(); if (!h.garage.hidden) h.doc.getElementById("cs-back").onclick(); };
+    const all = (id) => { const walk = (n) => n.children.flatMap((c) => [c, ...walk(c)]); return walk(h.doc.getElementById(id)); };   // the VM DOM answers no selectors
+    const rows = (cat) => {
+      all("cs-tabs").find((n) => n.dataset.csCat === cat).onclick();
+      return all("cs-options").filter((n) => n.dataset.csOpt);
+    };
+    const fit = (cat, list) => {
+      const own = G.getTeamParts(team), pick = list.find((r) => r.dataset.csOpt !== own[cat] && !r.classList.contains("active"));
+      G.saveTeamParts(team, { ...own, [cat]: pick.dataset.csOpt });
+    };
+    const notes = () => all("cs-options").filter((n) => "csTyreCall" in n.dataset).map((n) => n.textContent);
+
+    G.buildSetup();   // openSetup builds the sheet two frames later; the VM runs none here
+    const tyreRows = rows("tyres"), before = G.getTeamParts(team).tyres;
+    assert.ok(tyreRows.length > 1 && tyreRows.every((r) => r.disabled), "every TYRES row is locked");
+    assert.ok(notes().length === 1 && notes()[0].includes("PIT STRATEGY → NEXT TYRES"), "one line names the tyre call");
+    G.timeTrial = true; G.buildSetup();   // a trial has no tyre wear, so NEXT TYRES is off there
+    assert.ok(notes()[0].includes("END SESSION") && !notes()[0].includes("NEXT TYRES"), "a trial names its own way out");
+    G.timeTrial = false; G.buildSetup();
+    for (const r of tyreRows) r.onclick();
+    assert.equal(G.getTeamParts(team).tyres, before, "a tap on a locked row picks nothing");
+    const aeroRows = rows("aero");
+    assert.ok(aeroRows.every((r) => !r.disabled), "the other parts stay open");
+    assert.deepEqual(notes(), [], "the line belongs to TYRES alone");
+
+    // A tyres-only change by any other door (a setup code, a garage file) is free, and the car keeps its set.
+    const pitT = car.pitT, fitted = car.tyre && car.tyre.id;
+    fit("tyres", tyreRows); back();
+    assert.equal(h.garage.hidden, true, "precondition: back in the race");
+    assert.equal(car.pitT, pitT, "a tyres-only visit adds no time");
+    assert.equal(car.pitWorked || 0, 0);
+    assert.equal(car.tyre && car.tyre.id, fitted);
+
+    // The control: a part that does reach the car is still charged.
+    h.doc.getElementById("hud-work").onclick();
+    assert.equal(h.garage.hidden, false, "precondition: the garage is up again");
+    const t1 = car.pitT;
+    fit("aero", aeroRows); back();
+    assert.equal(car.pitT, t1 + 15, "a new wing costs its 15 s");
+  } finally { g.close(); }
+});
+
 for (const [pauseWith, resumeWith] of [["KeyP", "KeyP"], ["Start", "Start"], ["KeyP", "Resume button"]]) {
   test(`a touch Pause double tap cannot cross ${pauseWith} Pause and ${resumeWith} Resume`, async () => {
     const g = await createGame({ track: "monza", carMeshes: false });   // own boot: it persists a touch-button profile

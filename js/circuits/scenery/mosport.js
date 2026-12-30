@@ -76,8 +76,10 @@
       const SAND      = [0.66, 0.58, 0.42];   // dry sandy shoulder (§2)
       const ARMCO     = [0.76, 0.77, 0.78];
       const FENCE_C   = [0.58, 0.60, 0.60];
-      const TYRE_R    = [0.62, 0.16, 0.14];
-      const TYRE_Y    = [0.58, 0.54, 0.16];
+      const TYRE_R    = [0.76, 0.12, 0.13];
+      // Board runs in 36 m blocks: red, white, club blue (#15316).
+      const BOARDS = [[0.80, 0.11, 0.12], [0.93, 0.93, 0.91], [0.10, 0.26, 0.56]].flatMap((c) => [c, c, c]);
+      const TYRE_Y    = [0.90, 0.90, 0.88];
       const WALL      = [0.82, 0.81, 0.77];   // pale club-scale cladding
       const WALL_2    = [0.72, 0.73, 0.71];
       const ROOF      = [0.40, 0.42, 0.44];
@@ -243,7 +245,7 @@
       //    COLOUR ARRAYS; null lets the emitter pick a livery.
       grandstandEx(0.0040, -1, 18, 68, null, null);
       grandstandEx(0.0300, -1, 18, 46, null, null);
-      sponsorHoarding(0.9930, 0.0520, -1, 12.5);
+      sponsorHoarding(0.9930, 0.0520, -1, 12.5, { step: 12, palette: BOARDS });
       fence(0.9880, 0.0600, -1, 11.5, 3.0, FENCE_C);
       gantry(0.0020, 7.0, [0.80, 0.80, 0.78]);
       spectatorHill(0.9850, 0.0450, -1, 30, { col: GRASS });
@@ -381,7 +383,7 @@
       }
       marshalPost(K(0.4865), 1, 15);
       fence(0.4620, 0.5150, 1, 20, 3.0, FENCE_C);
-      sponsorHoarding(0.4830, 0.5050, 1, 18);
+      sponsorHoarding(0.4830, 0.5050, 1, 18, { step: 12, palette: BOARDS });
       guardrail(0.4640, 0.5200, -1, 11, ARMCO);
       tyreWall(0.4780, 0.4960, -1, 12.0, TYRE_Y);
       // No near mixedWood at Moss: the hairpin folds -1 trees into the +1 bank
@@ -408,7 +410,7 @@
       guardrail(0.6000, 0.7400, -1, 12.5, ARMCO);
       guardrail(0.6000, 0.7400, 1, 13.5, ARMCO);
       fence(0.6100, 0.7300, -1, 17, 3.0, FENCE_C);
-      sponsorHoarding(0.6200, 0.7000, -1, 15);
+      sponsorHoarding(0.6200, 0.7000, -1, 15, { step: 12, palette: BOARDS });
       billboard(K(0.6400), -1, 20, 11, 3.6, [0.76, 0.75, 0.72]);
       billboard(K(0.6950), -1, 20, 11, 3.6, [0.70, 0.72, 0.74]);
       forestEdge(0.6000, 0.7400, -1, 46, { col: LEAF, spacing: 17 });
@@ -454,7 +456,7 @@
       tyreWall(0.9100, 0.9270, 1, 12.5, TYRE_R); // T10 inside tyre wall
       // Exit stand pushed past the tunnel portals (was clipping 1.65 m @ 0.922).
       grandstandEx(0.9480, 1, 32, 44, null, null);
-      sponsorHoarding(0.9300, 0.9650, 1, 18);
+      sponsorHoarding(0.9300, 0.9650, 1, 18, { step: 12, palette: BOARDS });
       marshalPost(K(0.9183), 1, 14);
       // No spectatorHill here — hill treads self-clipped at frac 0.911.
       fence(0.9000, 0.9600, 1, 20, 3.0, FENCE_C);
@@ -574,6 +576,15 @@
       hedge(0.5400, 0.6200, 1, 36, 2.0, HEDGE_C);
 
       // Almost no run-off anywhere (§5): armco IS the edge of the world.
+      // Sponsor boards in 36 m one-colour blocks (#15316): Canadian red and white with a club blue.
+      {
+        const RED = [0.80, 0.11, 0.12], WHT = [0.93, 0.93, 0.91], BLU = [0.10, 0.26, 0.56];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.262, 0.292, -1, 13.4, RED, WHT],   // T3, outside
+          [0.372, 0.4, 1, 15.4, BLU, WHT],   // T4, outside
+          [0.866, 0.894, 1, 13, RED, WHT],   // T9, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       guardrail(0.0, 1.0, -1, 13.0, ARMCO);
       guardrail(0.055, 0.945, 1, 14.0, ARMCO);
 
