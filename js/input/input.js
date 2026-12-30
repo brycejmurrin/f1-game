@@ -3146,7 +3146,7 @@ const Input = (function () {
     reset,
     invalidateRemoteDrive,
     remoteDriveGeneration: () => remoteDriveGen,
-    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, refreshPauseBtnTitle, keyboardSeen, activeInputSource,
+    keyAction, keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, refreshPauseBtnTitle, keyboardSeen, activeInputSource,
     padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved, padCapture, padPresent,
     debugState,
     poll,
