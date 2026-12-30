@@ -150,6 +150,7 @@ test("#15769: resolveBay is one FXAA draw to the canvas from the 8-bit bay targe
       r.post.setMirror(mirror, [20, 10, 80, 48], false, true);
       r.present();   // a race frame first: its smaller size must not leak into the bay's resolve
       const P = r.graph(), scene = r.post.sceneTarget();
+      P.fxaa.U.bend.value.x = P.fxaa.U.lightBlend.value = P.fxaa.water.value.x = 0.5;   // a cockpit race frame's visor left on
       r.draws.length = 0;
       r.renderer.autoClear = "outer";
       r.post.resolveBay(rt);
