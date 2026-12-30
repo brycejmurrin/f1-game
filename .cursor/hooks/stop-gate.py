@@ -56,6 +56,7 @@ ATX = re.compile(r"^#{1,6}\s")
 FAIL_SUM = re.compile(r"(?m)^[ℹ#]\s*fail\s+(\d+)")
 MARK_LINE = re.compile(r"^\s*([✔✓✖✘×])\s+(\S+)")
 TF_LINE = re.compile(r"^(?:\[tooling-fast\]\s+)?(PASS|FAIL)\s+\d+/\d+\s+(\S+)")
+TF_QUIET_PASS = re.compile(r"(?m)^=\s+tooling-fast\s+passed\s+\(\d+\s+files?,\s*0\s+failed\)")
 TAP_LINE = re.compile(r"^(not ok|ok)\s+\d+\s+-\s+(\S+)")
 FILE_EXT = re.compile(r"\.(?:mjs|cjs|js)$")
 NODE_BIN = re.compile(r"(?:^|[\s;&|`(/])node(?:\s|$)")
@@ -475,6 +476,16 @@ def parse_results(command, output):
                 marks[marked[0]] = marked[1]
     if marks:
         return marks
+    if "tooling-fast.mjs" in (command or "") and TF_QUIET_PASS.search(text):
+        brief = brief_text(fetch=False)
+        owned_units = [
+            p
+            for p in dedupe_paths(section(brief, "OWNED") + section(brief, "OWNED TESTS"))
+            if p.startswith("tests/unit/") and FILE_EXT.search(p)
+        ]
+        targets = files or owned_units
+        if targets:
+            return {path: "pass" for path in targets}
     summary = FAIL_SUM.search(text)
     if not summary or not files:
         return {}
@@ -900,10 +911,7 @@ def ci_miss(snapshot):
     runs = snapshot.get("ci_runs")
     if runs is None:
         return ["ready-tier ci.yml: the ci.yml runs read failed (unreadable). Stop GitHub reads and reply in one line."]
-    for run in runs:
-        status = (run or {}).get("status")
-        if status in CI_BUSY:
-            return ["ready-tier ci.yml on the head is still %s: subscribe_github_ci (if not already) and end the turn; do not poll" % status]
+    # Active (queued/in_progress) ci.yml runs are normal while the worker waits via subscribe_github_ci; do not nag.
     return []
 
 
@@ -983,13 +991,15 @@ def stop_main(raw):
     if not misses:
         print("{}")
         return 0
-    if ci_busy_only(misses):
-        sha = head_sha(snapshot)
-        if sha and read_ci_nag() == sha:
-            print("{}")
-            return 0
-        if sha:
-            write_ci_nag(sha)
+    # One nag per (head SHA, miss set): an unchanged miss set on an unchanged head
+    # was already delivered; repeating it only burns a turn (retro #15496 follow-up).
+    sha = head_sha(snapshot)
+    key = "%s %s" % (sha, "|".join(sorted(misses))) if sha else ""
+    if key and read_ci_nag() == key:
+        print("{}")
+        return 0
+    if key:
+        write_ci_nag(key)
     print(json.dumps({"followup_message": "stop gate: missing check: " + " | ".join(misses)}))
     return 0
 
