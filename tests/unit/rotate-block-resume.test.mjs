@@ -15,9 +15,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import vm from "node:vm";
 import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 function rig({ pausedFirst }) {
   const classes = new Set();
@@ -146,4 +149,14 @@ test("#14772: rotating with CAMERA TUNER, LIGHTING or FLYBY open keeps the pause
   ctx.document.body.classList.remove("lt-open");   // the tool closed
   ctx.syncRotateBlocker(true);
   assert.equal(pausemenu.hidden, false, "no tool open: the card returns");
+});
+
+// #15544: with no max-height in the script's query, a height-only change crossed the CSS rule and told nobody.
+test("the script's rotate query is the one css/overlays.css shows the blocker on", () => {
+  const css = readFileSync(join(ROOT, "css/overlays.css"), "utf8");
+  const rule = css.match(/@media ([^{]+?)\s*\{\s*body\.in-race:not\(\.rotate-ok\) #rotate-device \{ display: flex; \}/);
+  assert.ok(rule, "css/overlays.css still owns the rotate blocker rule");
+  const js = symbolSource("const rotateBlockMql = ").match(/matchMedia\("([^"]+)"\)/);
+  assert.ok(js, "rotateBlockMql still reads matchMedia");
+  assert.equal(js[1], rule[1]);
 });
