@@ -61,8 +61,9 @@
 // (trimmed; a trailing `//` note and `,`/`;` ignored) and `to` the excused new value, so a later edit of the same line
 // is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`; a
 // "test skipped"/"assertion short-circuited" row has `marker: true` and the whole added line. A row
-// with no reason, no `to`, or a ROTTEN one (its file is gone, or no longer holds `line` with `to` in it) FAILS the run
-// whatever else changed: delete it. A row that is merely idle in this diff (it excused an earlier PR) is listed.
+// with no reason, no `to`, or a ROTTEN one (its file is gone, or no longer holds `line` with `to` in it; or a
+// `removed` row the diff does not use while its file holds `line`, #15589) FAILS the run whatever else changed: delete it.
+// A row that is merely idle in this diff (it excused an earlier PR) is listed.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -463,12 +464,14 @@ export function rowMatches(e, r) {
 }
 
 /** A row FAILS the run when it has no reason, names no excused value, or the tree no longer holds what it excused:
- *  the whole line with `to` among its numbers (a `removed` row only needs its file). */
+ *  the whole line with `to` among its numbers. A `removed` row is the reverse: it rots when its line IS in the file.
+ *  check() asks only about rows the diff does not use, so a PR that deletes one of two identical lines passes. */
 export function rowRotten(e, text) {
   if (e?.deletedFile === true) return !e.reason || text != null; // the file came back: the row excuses nothing now
   if (!e?.reason || typeof e.line !== "string" || !e.line.trim() || text == null) return true;
-  if (e.removed === true) return false;
-  if (e.marker === true) return !String(text).split("\n").some((l) => normLine(l) === normLine(e.line));
+  const held = () => String(text).split("\n").some((l) => normLine(l) === normLine(e.line));
+  if (e.removed === true) return held(); // idle, and the line is live: the row would excuse deleting it (#15589)
+  if (e.marker === true) return !held();
   if (e.to === undefined || e.to === null) return true;
   const want = normLine(e.line);
   const line = String(text).split("\n").find((l) => normLine(l) === want);
@@ -631,7 +634,7 @@ function main() {
     : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
   for (const d of r.deletedWithSubject) console.log(`deleted with its subject ${d.file}: ${d.line}`);
   for (const e of r.excepted) console.log(`excepted ${e.file}: ${e.rule} ${e.from} -> ${e.to} (${e.reason})`);
-  for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, or its file no longer holds that whole line with that value (fix or delete the row)`);
+  for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, its file no longer holds that whole line with that value, or an unused removed row's line is in the file (fix or delete the row)`);
   console.log(`tolerance-diff: ${r.findings.length} loosened, ${r.excepted.length} excepted, ${r.staleExceptions.length} stale, `
     + `${r.idleExceptions.length} idle exception row(s), ${r.production.length} production file(s) changed`);
   if (r.fail && !cli.has("--advisory")) {

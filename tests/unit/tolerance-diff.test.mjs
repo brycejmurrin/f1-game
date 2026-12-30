@@ -119,6 +119,21 @@ test("an excepted row passes; a stale (rotten) or reasonless row FAILS; an idle 
   assert.deepEqual([idle.staleExceptions.length, idle.idleExceptions.length], [0, 1]);
 });
 
+// #15589: a merged `removed` row stayed armed for any later identical line in its file.
+test("a removed row expires: stale while its line is in the file and the diff does not use it; one of two identical lines may go", () => {
+  const F = "tests/unit/gfx-backend-canary.test.mjs", LINE = 'assert.equal(ls.get("apex26.gfxBackend"), "three");';
+  const row = { file: F, line: LINE, removed: true, reason: "deleted with its subject by #1" };
+  const run = (text, src) => check(text, { exceptions: [row], readSource: () => src });
+  const armed = run("", `test("another", () => {\n  ${LINE} // a note\n});\n`);
+  assert.deepEqual([armed.fail, armed.staleExceptions], [true, [row]], "the row would excuse deleting the live line");
+  const idle = run("", 'test("another", () => {});\n');
+  assert.deepEqual([idle.fail, idle.idleExceptions], [false, [row]], "the line is gone: idle, not stale");
+  const one = [`diff --git a/${F} b/${F}`, `--- a/${F}`, `+++ b/${F}`, "@@ -9 +8,0 @@", `-  ${LINE}`].join("\n");
+  const twin = run(one, `  ${LINE}\n`);
+  assert.deepEqual([twin.fail, twin.excepted.length, twin.staleExceptions.length], [false, 1, 0], "the diff uses the row; the other copy stays");
+  assert.equal(check(one, { exceptions: [], readSource: () => `  ${LINE}\n` }).fail, true, "control: without the row the removal is a finding");
+});
+
 // #10271 member 1: a row is the WHOLE line plus the excused value, never a substring of a later widening.
 test("a row excuses only its whole line and value: a later digit-append widening is a new finding, the old row stale", () => {
   const F = "tests/unit/ai-teammate-gap-pool-vm.test.mjs";
