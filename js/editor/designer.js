@@ -1333,7 +1333,7 @@ const TrackDesigner = (function () {
     quickRow.append(lower, ui.heightDelta, raise);
     ui.quickHeightHint = el("div", "td-hint");
     ui.quickHeight.append(ui.quickHeightLabel, quickRow, ui.quickHeightHint);
-    selectionPanel.root.insertBefore(ui.quickHeight, selectionPanel.root.children[2]);
+    selectionPanel.root.insertBefore(ui.quickHeight, selectionPanel.endRow);
     pane.append(selectionPanel.root, tools, ui.shape, ui.elevGroup, ui.bankGroup, theme, circuit, issues, sharing);
     buildInsight(pane, circuit, actions, sharing);
     buildAuthoring();

@@ -357,7 +357,7 @@ test("DesignerCanvas: fit() frames the loop; an arrow nudge comes back as a latt
   assert.equal(changes.length, 2);
   assert.deepEqual(plain(changes[0]), { begin: true });
   assert.equal(changes[1].kind, "nudge", "a keyboard nudge (the designer folds a run of them into one UNDO)");
-  assert.deepEqual(plain(changes[1].pts[2]), [90.25, 60.25], "10 m left, snapped to the 0.25 m lattice");
+  assert.deepEqual(plain(changes[1].pts[2]), [110.25, 60.25], "10 m left on the map (world +x), snapped to the 0.25 m lattice");
   assert.deepEqual(pts[2], [100.125, 60.3], "the array it was handed is untouched");
   cv.setBuilt(null); cv.setIssues([]); cv.render(); cv.zoom(2);
   assert.ok(cv.view().scale > v.scale);
@@ -505,7 +505,7 @@ test("an insert / delete / stamp keeps zones before the edit at their distance f
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
   const sc = Math.min(640 / Math.max(60, x1 - x0), 400 / Math.max(60, z1 - z0)) * 0.82;
   const mid = [(d2.pts[k][0] + d2.pts[k + 1][0]) / 2, (d2.pts[k][1] + d2.pts[k + 1][1]) / 2];
-  const at = { clientX: (mid[0] - (x0 + x1) / 2) * sc + 320, clientY: (mid[1] - (z0 + z1) / 2) * sc + 200, pointerId: 9 };
+  const at = { clientX: ((x0 + x1) / 2 - mid[0]) * sc + 320, clientY: ((z0 + z1) / 2 - mid[1]) * sc + 200, pointerId: 9 };
   const canvas = b.root.querySelector("canvas");
   b.D.setTool("select");
   // Zoom in around the tap (the world point under the pointer stays put) so
@@ -946,12 +946,12 @@ test("arrow nudges coalesce into one UNDO; arrows pass to MenuNav with nothing s
   assert.equal(canvas.dataset.arrows, "own");
   const u0 = b.D.state().undo, p0 = plain(b.D.state().design.pts[0]);
   for (let i = 0; i < 4; i++) assert.equal(key("ArrowRight").defaultPrevented, true);
-  assert.deepEqual(plain(b.D.state().design.pts[0]), [p0[0] + 4, p0[1]]);
+  assert.deepEqual(plain(b.D.state().design.pts[0]), [p0[0] - 4, p0[1]]);
   assert.equal(b.D.state().undo, u0 + 1, "four presses, one UNDO entry");
   key("]"); key("ArrowUp");
   assert.equal(b.D.state().undo, u0 + 2, "a new point starts a new entry");
   b.D.undo();
-  assert.deepEqual(plain(b.D.state().design.pts[0]), [p0[0] + 4, p0[1]]);
+  assert.deepEqual(plain(b.D.state().design.pts[0]), [p0[0] - 4, p0[1]]);
   b.D.undo();
   assert.deepEqual(plain(b.D.state().design.pts[0]), p0, "one UNDO takes back the whole run");
   // MenuNav: a <canvas> owns the arrows unless it says data-arrows="pass".
@@ -992,7 +992,7 @@ function bootCanvas() {
   const pts = [];
   for (let i = 0; i < 24; i++) { const t = i / 24 * Math.PI * 2; pts.push([Math.round(300 * Math.cos(t) * 4) / 4, Math.round(200 * Math.sin(t) * 4) / 4]); }
   cv.setPoints(pts);
-  const scr = (p) => { const v = cv.view(); return { clientX: (p[0] - v.cx) * v.scale + v.w / 2, clientY: (p[1] - v.cz) * v.scale + v.h / 2 }; };
+  const scr = (p) => { const v = cv.view(); return { clientX: (v.cx - p[0]) * v.scale + v.w / 2, clientY: (v.cz - p[1]) * v.scale + v.h / 2 }; };
   const fire = (type, at, id = 1, extra) => b.dom.dispatch(canvas, Object.assign({ type, pointerId: id }, at, extra));
   const tap = (at, id = 1) => { fire("pointerdown", at, id); fire("pointerup", at, id); };
   return { b, canvas, cv, ev, pts, scr, fire, tap, fills };
@@ -1065,7 +1065,7 @@ test("DesignerCanvas: a drag stops at the storage bounds; a preview landing mid-
   h.fire("pointermove", { clientX: 1e6, clientY: -1e6 });
   h.fire("pointerup", { clientX: 1e6, clientY: -1e6 });
   const p = h.ev.changes[h.ev.changes.length - 1].pts[3];
-  assert.deepEqual(plain(p), [h.b.C.LIMITS.coord, -h.b.C.LIMITS.coord], "clamped to ±10 km, so the design stays saveable");
+  assert.deepEqual(plain(p), [-h.b.C.LIMITS.coord, h.b.C.LIMITS.coord], "clamped to ±10 km, so the design stays saveable");
 });
 
 test("DesignerCanvas: select-without-move — tap keeps coords; jitter below threshold keeps coords; drag on selected moves", () => {
@@ -1470,7 +1470,7 @@ for (const [name, old] of [["visual-rect engine", false], ["Safari < 26.4", true
     const v = cv.view();
     assert.deepEqual([v.w, v.h], [736, 460], "the map is as wide as it is painted");
     for (const i of [0, 7, 15]) {
-      const at = { pointerId: 1, pointerType: "mouse", clientX: 20 * Z + (pts[i][0] - v.cx) * v.scale + v.w / 2, clientY: 30 * Z + (pts[i][1] - v.cz) * v.scale + v.h / 2 };
+      const at = { pointerId: 1, pointerType: "mouse", clientX: 20 * Z + (v.cx - pts[i][0]) * v.scale + v.w / 2, clientY: 30 * Z + (v.cz - pts[i][1]) * v.scale + v.h / 2 };
       b.dom.dispatch(canvas, Object.assign({ type: "pointerdown" }, at));
       b.dom.dispatch(canvas, Object.assign({ type: "pointerup" }, at));
       assert.equal(picks.at(-1), i, "the finger is on point " + i);
@@ -1708,7 +1708,7 @@ for (const gesture of ["map", "profile", "draw"]) for (const move of [true, fals
   const fire = (type, x, y) => b.dom.dispatch(h.canvas, { type, pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y });
   let x, y;
   if (gesture === "profile") { const grip = arcs.slice(-before.pts.length)[4]; x = grip.x; y = 36; }
-  else { h.api.fit(); const v = h.api.view(), p = before.pts[4]; x = (p[0] - v.cx) * v.scale + v.w / 2; y = (p[1] - v.cz) * v.scale + v.h / 2; }
+  else { h.api.fit(); const v = h.api.view(), p = before.pts[4]; x = (v.cx - p[0]) * v.scale + v.w / 2; y = (v.cz - p[1]) * v.scale + v.h / 2; }
   fire("pointerdown", x, y);
   if (move) {
     fire("pointermove", x + 30, y - 15);
@@ -1744,7 +1744,7 @@ test("pending START FROM yields when hydrate finishes during a map press before 
   const pending = b.D.startFrom("monza"); await Promise.resolve();
   const h = captured.map; h.api.resize(); h.api.fit();
   const v = h.api.view(), p = before.pts[4];
-  const x = (p[0] - v.cx) * v.scale + v.w / 2, y = (p[1] - v.cz) * v.scale + v.h / 2;
+  const x = (v.cx - p[0]) * v.scale + v.w / 2, y = (v.cz - p[1]) * v.scale + v.h / 2;
   const fire = (type, cx, cy) => b.dom.dispatch(h.canvas, { type, pointerId: 1, pointerType: "mouse", button: 0, clientX: cx, clientY: cy });
   fire("pointerdown", x, y);
   release();
@@ -1778,7 +1778,7 @@ test("pending START FROM holdFit keeps a pre-reflow map aim on the grip after a 
   h.canvas._rect = { left: 0, top: 0, right: 640, bottom: 400, width: 640, height: 400 };
   h.api.resize(); h.api.fit();
   const v1 = h.api.view(), p = before.pts[4];
-  const at = { x: (p[0] - v1.cx) * v1.scale + v1.w / 2, y: (p[1] - v1.cz) * v1.scale + v1.h / 2 };
+  const at = { x: (v1.cx - p[0]) * v1.scale + v1.w / 2, y: (v1.cz - p[1]) * v1.scale + v1.h / 2 };
   h.canvas._rect = { left: 0, top: 0, right: 900, bottom: 600, width: 900, height: 600 };
   h.api.resize();
   const v2 = h.api.view();
@@ -2852,6 +2852,8 @@ test("map ranges have immediate LOWER / RAISE controls in EDIT; offsets preserve
   b.hooks.onSelect(n - 2, 1);
   assert.equal(b.root.querySelector('.td-rail').scrollTop, 0, "map selection reveals height controls");
   assert.equal(box.hidden, false);
+  const kids = [...box.parentNode.children], picker = kids.findIndex((e) => e.dataset.role === "point-picker");
+  assert.ok(picker >= 0 && kids.indexOf(box) === picker + 1, "the box opens under PREV / # / NEXT, never above it (#15718)");
   assert.match(box.children[0].textContent, /HEIGHT CHANGE \(m\) · 4 POINTS/);
   amount.value = "2.5"; b.dom.dispatch(amount, { type: "change" });
   const before = plain(b.D.state()); raise.click();
