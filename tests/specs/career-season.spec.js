@@ -68,6 +68,37 @@ test.describe.parallel("Career — objectives", () => {
   });
 });
 
+// Bryce's phone both ways up, and a desktop window.
+const WINDOWS = [{ width: 852, height: 393 }, { width: 393, height: 852 }, { width: 1280, height: 720 }];
+
+test("#15766: the chosen race stake is marked, and the mark moves to the other one", async ({ page }) => {
+  await page.setViewportSize(WINDOWS[0]);
+  await boot(page);
+  await startCareer(page);
+  await page.evaluate(() => window.__apex.careerGrant(1000));   // a stake the balance can cover
+  await page.evaluate(() => window.__apex.career(true));        // repaint the hub
+  const marked = () => page.locator("#cr-left .cr-obj-pick").evaluateAll((all) => all
+    .filter((b) => /^(Standard|Committed)/.test(b.textContent) && getComputedStyle(b, "::before").content.includes("\u25B8"))
+    .map((b) => b.textContent.split(" ")[0]));
+  await expect.poll(marked).toEqual(["Standard"]);
+  await page.locator("#cr-left .cr-obj-pick", { hasText: /^Committed/ }).click();
+  await expect.poll(marked).toEqual(["Committed"]);
+  await page.locator("#cr-left .cr-obj-pick", { hasText: /^Standard$/ }).click();
+  await expect.poll(marked).toEqual(["Standard"]);
+});
+
+test("#15754: both paid upgrade cards show their name on a phone, either way up", async ({ page }) => {
+  await page.setViewportSize(WINDOWS[0]);
+  await boot(page);
+  await startCareer(page);
+  for (const vp of WINDOWS.slice(0, 2)) {
+    await page.setViewportSize(vp);
+    await expect(page.locator("#cr-facility").getByText("Upgrade the factory")).toBeVisible();
+    await expect(page.locator("#cr-budget").getByText("Raise the fitted cap")).toBeVisible();
+    if (vp.height === 393) await expect(page.locator("#cr-history .cr-record-line")).toBeHidden();   // the plain cards stay short
+  }
+});
+
 test.describe.parallel("Career — reputation", () => {
   test.use({ viewport: LANDSCAPE });
 
@@ -370,6 +401,31 @@ test.describe.parallel("Career — contracts", () => {
     await expect(page.locator("#career-offers")).toBeHidden();
     await expect(page.locator("#career")).toBeVisible();
     await expect(page.locator("#cr-go")).toHaveText("GO RACING");
+  });
+
+  test("#15766: SIGN CONTRACT is in view as the preview opens, apart from BACK and unlike it", async ({ page }) => {
+    await boot(page);
+    await startCareer(page);
+    await page.evaluate(() => {
+      window.__apex.career().season.round = window.__apex.careerState().rounds;   // finished season
+      window.__apex.careerRollover();
+    });
+    await page.locator("#cr-go").click();
+    const sign = page.getByRole("button", { name: "SIGN CONTRACT" }), back = page.locator("#co-back");
+    for (const vp of WINDOWS) {
+      await page.setViewportSize(vp);
+      await page.locator("#co-body .co-offer").first().click();
+      await expect(sign).toBeInViewport({ ratio: 1 });
+      const at = vp.width + "x" + vp.height;
+      expect(await page.locator("#co-body").evaluate((b) => b.scrollTop), at + " unscrolled").toBe(0);
+      const [s, b] = [await sign.boundingBox(), await back.boundingBox()];
+      const gap = Math.max(s.x - (b.x + b.width), b.x - (s.x + s.width), s.y - (b.y + b.height), b.y - (s.y + s.height));
+      expect(gap, at + " space between the two").toBeGreaterThan(4);
+      const paint = (l) => l.evaluate((n) => getComputedStyle(n).backgroundImage + getComputedStyle(n).backgroundColor);
+      expect(await paint(sign), at + " look").not.toBe(await paint(back));
+      await back.click();
+      await expect(sign).toHaveCount(0);
+    }
   });
 
   test("renewing with your own team keeps the garage you built", async ({ page }) => {

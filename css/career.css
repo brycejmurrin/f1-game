@@ -441,9 +441,10 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   padding-block: calc(var(--gap) / 2); cursor: pointer; line-height: 1.35;
   box-sizing: border-box;
 }
-.cr-obj-pick.on { color: var(--text); font-weight: 700; }
-.cr-obj-pick.on::before { content: "\25B8  "; color: var(--red-ink); }
-.cr-obj-pick:not(.on)::before { content: "\00a0\00a0\00a0"; }
+/* .on or aria-pressed: the stake and sponsor choices set only the attribute (#15766). */
+.cr-obj-pick:is(.on, [aria-pressed="true"]) { color: var(--text); font-weight: 700; }
+.cr-obj-pick:is(.on, [aria-pressed="true"])::before { content: "\25B8  "; color: var(--red-ink); }
+.cr-obj-pick:not(.on, [aria-pressed="true"])::before { content: "\00a0\00a0\00a0"; }
 /* Pointer only, with an :active twin for touch: a tap leaves :hover stuck on iOS
    (the css/tokens.css policy phone-touch-surface enforces). */
 @media (hover: hover) and (pointer: fine) {
@@ -634,6 +635,8 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
    The summary card is a plain .cr-card and the headings are .sel-label: nothing
    here needs a vocabulary of its own, only the offer rows are new. */
 #career-offers { --sheet-w: 760px; --fit-at: 300px; }
+/* SIGN CONTRACT binds: a wider gap than other feet keeps a thumb aimed at BACK off it (#15766). */
+#career-offers .sheet-foot { gap: calc(var(--gap) * 2); }
 
 /* An offer is a TILE, not a list row: it is a commitment of one to three seasons
    and the tap target has to say so. Same grid as .cr-teamtile — colour bar, name,
