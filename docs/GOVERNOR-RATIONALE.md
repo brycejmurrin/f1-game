@@ -1087,14 +1087,18 @@ Three rules (a VM replay; not measured on a phone):
 - ON A PHONE THE BUDGET STOPS AT 30 FPS (or the player's slower render rate).
   No clock we know holds a phone below 30 Hz from outside, so a steady 50 ms is
   overload. When every rung was refused there, the sheds are kept and the
-  smallest scale is tried with them, instead of handing the load back.
+  smallest scale is tried with them, instead of handing the load back. With no
+  effects rung left to try (a crash floor of 4, a tier hold) only the scale goes.
 Sheds kept that way were never shown to help, so they do not set the phone slow
 latch and _floorHold() does not hold them: once the load ends they climb back
 through the usual verified steps, on a 30 Hz clock too.
 COST: the first race of a session on a clock really held at 30 Hz now tries the
 four effects tiers once after the scale, about 18 s longer than before, then
 gets everything back. Later races are covered by the verdict (§gov-44).
-Desktop keeps its old budget ceiling: a software renderer runs far below 30 fps.
+A race restarted in the middle of the effects trial takes the trial back.
+DESKTOP follows the first two rules as well, so a desktop at a steady 26 ms on
+AUTO tries its effects too, instead of settling at 26. It keeps its old budget
+ceiling and reverts what did not help: a software renderer runs far below 30 fps.
 ```
 
 ### gov-46
@@ -1114,7 +1118,8 @@ judged against the reading from before the first cut. A thermal drift step takes
 it at the same place.
 NEVER BACK UP DURING THE RACE, even when it did not help: repeated resolution
 changes can make iOS 26 reload the page (WebKit bug 312563, noted in #15624). 2x
-returns at the next race start, or when the player changes a graphics setting
+returns at the next race start, or when the player changes a graphics setting:
+GRAPHICS at once, any other at the next evaluation of a running race
 (_settingsKey, so a photo-mode round trip does not count). A second drop in the
 same race never happens.
 THE NEXT RACE STARTS AT 2X, like RESOLUTION MAX's boost: one slow circuit is not

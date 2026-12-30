@@ -121,6 +121,8 @@ function _menusFaster() {
 function _openWindow(ms) {
   _frameEMA = _evEMA = _floorMs = _floorMinMs = _floorShadowMs = ms;
   _capDev = 20; _capOff = _capAhead = 0;
+  // An effects trial cut short (a restart mid-ladder) proved nothing: it goes back.
+  if (_pendingVerify?.kind === "tier" && !_pendingVerify.up) { _perfTier = Math.min(_perfTier, _pendingVerify.prev); _autoShed = Math.min(_autoShed, _pendingVerify.shed); }
   _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _stallsTrimmed = 0;
   _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
   _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
@@ -337,6 +339,13 @@ function _slowestCapMs() { return Math.max(CAP_MS, _targetMs()); }
 // Sheds kept through an overload without proof that they help; _floorHold() must not keep those.
 let _keptUnproven = false;
 let _floorAtCut = 16.7;   // the budget when the pending cut was taken
+// Every cut was refused at `ema`. An overloaded phone goes to the smallest scale anyway; true = overloaded.
+function _keepOverload(ema) {
+  if (!_gfx.isMobile || !(ema > _slowestCapMs() + DEGRADE_OVER)) return false;
+  const now = _gfx.getRenderScale ? _gfx.getRenderScale() : 1;
+  if (_autoRes && now > 0.5 && _gfx.setRenderScale(0.5)) { _scaleCap = Math.min(_scaleCap, now); _armCapProbe(); _scaleMoves++; }
+  return true;
+}
 // Take one effects rung on probation, judged against `ema`. False when the ladder has nothing left to try.
 function _tierStep(ema, confirmed) {
   if (_tierHold || _tierFutile || _perfTier >= 4 || _perfTierFloor >= 4) return false;   // a crash floor of 4 has already shed everything this ladder can
@@ -375,7 +384,7 @@ function _canDropDpr() {
 function _dropDpr() {
   if (!_canDropDpr()) return false;
   _dprSpent = true; _dprKey = _settingsKey();
-  if (!_syncPresetDpr()) return false;   // this screen never drew at 2x
+  if (!_syncPresetDpr()) return false;   // TLX: the cap did not move, so there is nothing to verify
   _govCool = 30; _downHold = _chargeCut();
   Log.warn("gfx", "GRAPHICS HIGH: frame budget missed, sharpness 2x to 1.5x for this race");
   return true;
@@ -608,6 +617,7 @@ function tick(dtMs, drawn) {
   _govT = 0;
   const ev = _evEMA; _stallsTrimmed = 0;   // see STALL_TRIM
   _dprWait = false;
+  if (_autoShed === 0) _keptUnproven = false;   // the sheds it spoke for are back
   if (_dprKey !== null && _dprKey !== _settingsKey()) _presetDprBack();
 
   // Verify the last step before taking a new one.
@@ -650,19 +660,16 @@ function tick(dtMs, drawn) {
         // opposite — there was no headroom — and implies nothing about fill.)
         if (!v.up) _scaleFutile = true;
         if (v.chase && !v.up) _chaseGiveUp();
-        else if (!v.up && _tierStep(v.ema, true)) { _computeBound = false; return; }
+        else if (!v.up) { if (_tierStep(v.ema, true)) { _computeBound = false; return; } _keepOverload(v.ema); }
       } else if (v.kind === "dpr") {   // §gov-46: never taken back in the race; on to the next cut, against the same reading
         if (_dropDpr()) { _pendingVerify = v; return; }
         if (_tierStep(v.ema, true)) { _computeBound = false; return; }
       } else if (v.kind === "lod") { _lodShort = v.prev; if (!v.up) _lodFutile = true; }
       else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
       else {
-        // §gov-45: slower than any 30 Hz clock is overload, so a phone keeps every shed, and tries the smallest scale with them.
-        if (!v.up && _gfx.isMobile && v.ema > _slowestCapMs() + DEGRADE_OVER) {
-          _keptUnproven = true;
-          const now = _gfx.getRenderScale ? _gfx.getRenderScale() : 1;
-          if (_autoRes && now > 0.5 && _gfx.setRenderScale(0.5)) { _scaleCap = Math.min(_scaleCap, now); _armCapProbe(); _scaleMoves++; }
-        } else { _perfTier = v.prev; _autoShed = v.shed; }
+        // §gov-45: slower than any 30 Hz clock is overload, so a phone keeps every shed.
+        if (!v.up && _keepOverload(v.ema)) _keptUnproven = true;
+        else { _perfTier = v.prev; _autoShed = v.shed; }
         if (!v.up) _tierFutile = true;
       }
       _govCoolMs = VERIFY_COOL;
@@ -937,7 +944,7 @@ return {
   // at the new scale before stage 2 judges anything against it.
   setAutoRes: (on) => {
     _autoRes = !!on; _chaseFutile = false;
-    if (_pendingVerify && _pendingVerify.kind === "scale") _pendingVerify = null;
+    if (_pendingVerify && (_pendingVerify.kind === "scale" || _pendingVerify.kind === "dpr")) _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
   },
   // Hold both feature ladders at their current rung. Discard their pending
