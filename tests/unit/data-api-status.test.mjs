@@ -2123,6 +2123,23 @@ test("#13721: a parsed disk cache hit is promoted into memCache so revisits skip
   assert.equal(diskReads, 1, "the second hit is served from memCache");
 });
 
+test("an expiry sweep keeps RESULTS refreshed by another tab after indexing", async () => {
+  const a = routeHarness({ "/session_result": { status: 200, body: [{ driver_number: 8 }] } });
+  const key = "apex26.api.https://api.openf1.org/v1/session_result?session_key=7";
+  const minute = 60000, week = 7 * 24 * 60 * minute;
+  a.store.set(key, JSON.stringify({ t: a.now() - week + minute, data: [{ driver_number: 1 }] }));
+  await a.api.sessionResult(42);
+  a.tick(2 * minute);
+  const b = routeHarness({ "/session_result": { status: 200, body: [{ driver_number: 4 }] } },
+    { store: a.store, start: a.now() });
+  assert.equal((await b.api.sessionResult(7))[0].num, 4);
+  a.tick(4 * minute);
+  await a.api.sessionResult(43);
+  const cold = routeHarness({ "/session_result": "offline" }, { store: a.store, start: a.now() });
+  assert.equal((await cold.api.sessionResult(7))[0].num, 4);
+  assert.deepEqual(cold.calls, []);
+});
+
 test("#13721: disk sweeps reuse the metadata index instead of re-reading every cached body", async () => {
   let now = 1_000_000, diskReads = 0;
   const store = new Map();

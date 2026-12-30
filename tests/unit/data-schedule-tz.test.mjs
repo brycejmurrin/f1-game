@@ -560,14 +560,17 @@ const JOLPICA_BAHRAIN = { season: "2027", round: "1", raceName: "Bahrain Grand P
 const JOLPICA_2026 = { season: "2026", round: "22", raceName: "Abu Dhabi Grand Prix", date: "2026-12-06", time: "13:00:00Z" };
 
 /** The real api.js over a stub transport, and the real Schedule tab, with the clock at `iso`. */
-function seasonHarness(iso, { j2027 = [], meetings = O1_MEETINGS, sessions = O1_SESSIONS, realTransport = false } = {}) {
-  const now = Date.parse(iso), urls = [], forgotten = [], store = new Map();
+function seasonHarness(iso, { j2027 = [], meetings = O1_MEETINGS, sessions = O1_SESSIONS, realTransport = false,
+  store = new Map(), offline = false, onUrl = () => {} } = {}) {
+  const now = Date.parse(iso), urls = [], forgotten = [];
   class ClockDate extends Date {
     constructor(...a) { super(...(a.length ? a : [now])); }
     static now() { return now; }
   }
   const body = (url) => {
     urls.push(url);
+    onUrl(url);
+    if (offline) throw new TypeError("offline");
     if (/jolpi\.ca/.test(url)) return jolpica(/\/2027\.json/.test(url) ? j2027 : [JOLPICA_2026]);
     if (/\/meetings\?/.test(url)) { if (meetings instanceof Error) throw meetings; return meetings; }
     return sessions;
@@ -670,6 +673,57 @@ test("through the real transport the OpenF1 calendar is cached: a second load as
   assert.equal((await h.api.schedule()).length, 4);
   assert.equal(h.urls.filter((u) => /openf1/.test(u)).length, 2);
   assert.equal(h.urls.filter((u) => /jolpi/.test(u)).length, 2);
+});
+
+test("a cold offline Schedule recovers the saved OpenF1 calendar until Jolpica publishes", async () => {
+  const online = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true });
+  assert.equal((await online.load()).wrap.feed, "openf1");
+  const opts = { realTransport: true, store: online.store, offline: true };
+  const cold = seasonHarness("2027-01-01T08:01:00Z", opts);
+  const tab = await cold.load();
+  assert.equal(tab.attr("data-nextgp", "name").textContent, "Bahrain Grand Prix");
+  assert.equal(tab.cls("dh-section")[0].textContent, "2027 CALENDAR");
+  assert.equal(tab.wrap.feed, "openf1");
+  assert.equal(cold.urls.length, 1, "only Jolpica needs the network");
+  const stale = seasonHarness("2027-01-02T09:00:00Z", opts);
+  const mark = stale.api.staleMark();
+  assert.equal((await stale.load()).wrap.feed, "openf1");
+  assert.equal(stale.api.staleSince(mark), Date.parse("2027-01-01T08:00:00Z"));
+  const back = seasonHarness("2027-01-02T09:01:00Z", { ...opts, offline: false, j2027: [JOLPICA_BAHRAIN] });
+  assert.equal((await back.load()).attr("data-nextgp", "name").textContent, "Bahrain Grand Prix (Jolpica)");
+});
+
+test("an offline Schedule without a copy still rejects, and cancellation starts no fallback", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true, offline: true });
+  await assert.rejects(h.load(), { message: "offline" });
+  const fresh = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true });
+  const pending = fresh.load();
+  fresh.api.cancelAll();
+  await assert.rejects(pending, { cancelled: true });
+  assert.deepEqual(fresh.urls, []);
+});
+
+test("a cancel while OpenF1 loads rejects as cancelled, never as an empty calendar", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true,
+    onUrl: (url) => { if (/openf1/.test(url)) h.api.cancelAll(); } });
+  await assert.rejects(h.load(), { cancelled: true });
+  assert.equal(h.urls.some((u) => /2026\.json/.test(u)), false, "last season is not asked for");
+});
+
+test("a cancel while the last-season calendar loads rejects as cancelled, never as an empty tab", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true, meetings: [], sessions: [],
+    onUrl: (url) => { if (/2026\.json/.test(url)) h.api.cancelAll(); } });
+  await assert.rejects(h.load(), { cancelled: true });
+  assert.equal(h.urls.some((u) => /2026\.json/.test(u)), true, "the cancel hit the last-season read");
+});
+
+test("a Jolpica failure alone uses OpenF1's calendar, and a cancel during that read stays a cancel", async () => {
+  const jolpicaDown = (url) => { if (/jolpi/.test(url)) throw new TypeError("Jolpica down"); };
+  const h = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true, onUrl: jolpicaDown });
+  assert.equal((await h.load()).wrap.feed, "openf1");
+  const c = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true,
+    onUrl: (url) => { jolpicaDown(url); c.api.cancelAll(); } });
+  await assert.rejects(c.load(), { cancelled: true });
 });
 
 test("the .ics export works from OpenF1 rows and keeps the UID Jolpica's row will have", async () => {

@@ -116,7 +116,11 @@ const F1API = (function () {
     return jolpicaRows(path, y < season() ? TTL_HISTORIC : TTL_SCHEDULE, jRaces).then(function (page) {
       if (!page.rows.length) {
         forget(JOLPICA + path + "?limit=" + JOLPICA_LIMIT);
-        return openf1Schedule(y);
+        return openf1Schedule(y).catch(function (err) {
+          if (err && err.cancelled) throw err;   // not "no calendar": the hub loads the tab again
+          Log.warn("data", "OpenF1 calendar " + y + " unavailable", err);
+          return [];
+        });
       }
       return page.rows.map(function (r) {
         const c = (r && r.Circuit) || {};
@@ -134,6 +138,17 @@ const F1API = (function () {
           hasSprint: !!(r && (r.Sprint || r.SprintQualifying || r.SprintShootout)),
           sessions: scheduleSessions(r)
         };
+      });
+    }, function (err) {
+      // An empty Jolpica page is evicted, but OpenF1 can still have both lists on disk.
+      if (err && err.cancelled) throw err;
+      return openf1Schedule(y).then(function (rows) {
+        if (!rows.length) throw err;
+        return rows;
+      }, function (e) {
+        if (e && e.cancelled) throw e;
+        Log.warn("data", "OpenF1 calendar " + y + " unavailable", e);
+        throw err;
       });
     });
   }
@@ -153,8 +168,7 @@ const F1API = (function () {
   });
 
   // schedule()'s rows from OpenF1, for a year Jolpica has not published. A round is a meeting
-  // whose Race still stands: testing has no Race, a cancelled round's is flagged. A failed read
-  // is "no calendar" ([]), so the tab still falls back to last season.
+  // whose Race still stands: testing has no Race, a cancelled round's is flagged.
   function openf1Schedule(y) {
     const url = OPENF1 + "/sessions?year=" + encodeURIComponent(y);
     return Promise.all([meetings(y), request(url, y < season() ? TTL_HISTORIC : TTL_SCHEDULE)]).then(function (got) {
@@ -186,9 +200,6 @@ const F1API = (function () {
       // As schedule(): an empty calendar changes the day it is published, so neither list is kept.
       if (!rows.length) { forget(url); forget(OPENF1 + "/meetings?year=" + encodeURIComponent(y)); }
       return rows;
-    }).catch(function (err) {
-      Log.warn("data", "OpenF1 calendar " + y + " unavailable", err);
-      return [];
     });
   }
 
