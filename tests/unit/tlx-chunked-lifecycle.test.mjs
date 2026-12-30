@@ -103,6 +103,38 @@ test("mirror cells outside the cap square skip plane tests while boundary and cr
   assert.equal(sys.cull(mesh, vp, [5, 0, -8], 0, null), cells.length);
 });
 
+test("a capped mirror rejects a whole block without reading its cells, and the visible list matches a cell-by-cell cull", () => {
+  const src = fs.readFileSync(new URL("../../js/render/shared/frustum.js", import.meta.url), "utf8");
+  const real = vm.runInNewContext(src + "; Frustum", {}, { filename: absSrc("js/render/shared/frustum.js") });
+  const sys = factory([], real);
+  const cell = (x, z, o) => ({ min: [x, 0, z], max: [x + 72, 8, z + 72], o, n: 3 });
+  function block(x, z) {
+    const cells = [[0, 0], [72, 0], [144, 72]].map(([dx, dz], i) => cell(x + dx, z + dz, 3 * i));
+    return { min: [x, 0, z], max: [x + 216, 8, z + 144], cells, count: 9, geo: { index: { array: new Uint16Array(9) } } };
+  }
+  const plain = (x) => ({ min: [x, 0, 0], max: [x + 72, 8, 72], count: 3, geo: { index: { array: new Uint16Array(3) } } });
+  // Near, far, an uncelled block, then a block that straddles the 120 m cap: a wrong skip length shifts what follows.
+  const fine = sys.fineCells({ chunks: [block(0, 0), block(600, 0), plain(80), block(-300, 0), plain(900), block(100, 500)] });
+  const boxes = Array.from(fine.chunks, (c) => ({ min: c.min, max: c.max }));
+  const reads = new Array(boxes.length).fill(0);
+  fine.chunks.forEach((c, i) => Object.defineProperty(c, "min", { get() { reads[i]++; return boxes[i].min; } }));
+  const vp = Float64Array.of(0.002, 0, 0, 0, 0, 0.002, 0, 0, 0, 0, 0.002, 0, 0, 0, 0, 1);
+  const planes = Array.from({ length: 6 }, () => new Float32Array(4));
+  real.extractPlanes(vp, planes);
+  for (const eye of [[0, 2, 0], [600, 2, 0], [150, 2, 480], [-180, 2, 30], [336, 2, 0]]) {
+    for (const cap of [0, 120, 400]) for (const fog of [null, [0.01, 0.02]]) {
+      const n = sys.cull(fine, vp, eye, cap, fog);
+      const want = boxes.map((b, i) => i).filter((i) => real.aabbInFrustum(planes, boxes[i].min, boxes[i].max)
+        && !((cap || fog) && real.radialCulled(boxes[i].min, boxes[i].max, ...eye, cap, fog)));
+      assert.deepEqual(Array.from(sys.visList.slice(0, n), (c) => fine.chunks.indexOf(c)), want, `eye ${eye} cap ${cap} fog ${fog}`);
+    }
+  }
+  reads.fill(0);
+  assert.ok(sys.cull(fine, vp, [0, 2, 0], 120, null) > 0);
+  assert.deepEqual(reads.slice(3, 6), [0, 0, 0], "the block 600 m away is rejected on its own box");
+  assert.ok(reads[0] > 0 && reads[6] > 0, "the near block's cells and an uncelled block are still tested");
+});
+
 test("free releases and disposes a plain geometry exactly once", () => {
   const released = [], sys = factory(released);
   const mesh = sys.build({

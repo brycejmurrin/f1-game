@@ -7690,7 +7690,7 @@ test("TLX draw records are pooled, one fixed shape, reset through resetRecs (TLX
     src.slice(a, end) + "; return { pushRec, resetRecs, pool: () => _recPool, list: () => drawList };")(
     () => false, () => false);
   const drawList = lib.list();
-  lib.pushRec("G1", "M1", "MAT1", 0.7, 0.4, 1, null, null);
+  lib.pushRec("G1", "M1", "MAT1", 0.7, 0.4, 1, null, null, { roughness: 0.2, clearcoat: 1 });
   const slot = drawList[0];
   assert.equal(drawList.n, 1);
   lib.resetRecs();
@@ -7699,7 +7699,8 @@ test("TLX draw records are pooled, one fixed shape, reset through resetRecs (TLX
   lib.pushRec("G2", null, "FXMAT", undefined, undefined, 0, null, null);
   assert.equal(drawList[0], slot, "the slot is reused");
   assert.equal(slot.em, undefined); assert.equal(slot.al, undefined); assert.equal(slot.lg, 0);
-  assert.deepEqual(Object.keys(slot), ["geo", "m", "mat", "em", "al", "lg", "chunked", "instanced", "split"], "one fixed shape");
+  assert.deepEqual([slot.ro, slot.me, slot.sp, slot.cc], [undefined, undefined, undefined, undefined], "nor its paint terms (#15649)");
+  assert.deepEqual(Object.keys(slot), ["geo", "m", "mat", "em", "al", "ro", "me", "sp", "cc", "lg", "chunked", "instanced", "split"], "one fixed shape");
   assert.equal(slot.split, null, "a model-matrix-free record without a split road carries no split");
 });
 

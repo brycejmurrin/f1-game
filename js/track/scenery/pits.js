@@ -509,7 +509,7 @@ const SceneryPits = (function () {
       // `v` has reached 0.98, and node rounding can leave `kOf(sIn)` one step
       // short of it (Monaco lost both lamps to exactly that).
       let kGate = -1;
-      if (!p.painted && p.hasWall) {
+      if (p.hasWall) {
         for (let d = 0; d <= 24 && kGate < 0; d += 4) {
           const kk = kOf(p.sIn + d);
           if (p.v[kk] >= 0.98) kGate = kk;

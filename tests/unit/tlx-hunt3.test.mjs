@@ -912,7 +912,7 @@ async function b14Rig(t, sharedTex) {
   t.after(() => renderer.dispose());
   const f32 = (n) => new Float32Array(n);
   const dt = (data, w, h, fmt) => { const x = new THREE.DataTexture(data, w, h, fmt, THREE.FloatType); x.needsUpdate = true; return x; };
-  const lampGrid = { lampTex: dt(f32(64), 4, 4, THREE.RGBAFormat), idxTex: dt(f32(16), 4, 4, THREE.RedFormat), gridTex: dt(f32(32), 4, 4, THREE.RGFormat), LAMPS: 4, IDXW: 4, G: 4 };
+  const lampGrid = { lampTex: dt(f32(64), 4, 4, THREE.RGBAFormat), idxTex: dt(f32(80), 4, 5, THREE.RGBAFormat), gridTex: dt(f32(32), 4, 4, THREE.RGFormat), LAMPS: 4, IDXW: 4, G: 4 };
   const arr = () => { const a = new THREE.DataArrayTexture(new Uint8Array(17 * 4), 1, 1, 17); a.needsUpdate = true; return a; };
   const matMaps = { albedo: arr(), normal: arr() };
   const prevLS = globalThis.localStorage;
@@ -1001,7 +1001,7 @@ test("#14462: a lit draw never rebuilds a texture's uv matrix (shadow, PCSS bloc
   const dt = (n, fmt) => { const x = new THREE.DataTexture(new Float32Array(n), 4, 4, fmt, THREE.FloatType); x.needsUpdate = true; return x; };
   const arr = () => { const a = new THREE.DataArrayTexture(new Uint8Array(14 * 4), 1, 1, 14); a.needsUpdate = true; return a; };
   const depth = () => { const d = new THREE.DepthTexture(4, 4); d.compareFunction = THREE.LessEqualCompare; return d; };
-  const named = { sun: depth(), blocker: dt(64, THREE.RGBAFormat), lamp: dt(64, THREE.RGBAFormat), idx: dt(16, THREE.RedFormat),
+  const named = { sun: depth(), blocker: dt(64, THREE.RGBAFormat), lamp: dt(64, THREE.RGBAFormat), idx: dt(64, THREE.RGBAFormat),
     grid: dt(32, THREE.RGFormat), albedo: arr(), normal: arr() };
   const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), ssrTag: false, envCube: null,
     matMaps: { albedo: named.albedo, normal: named.normal }, sharedUniforms: true, maxLights: 16,
@@ -1255,7 +1255,7 @@ test("#3115 F8/F9: the per-frame sky update/derive and lit updateFrame mint no c
 // Perf hunt 6 (TLX-L1, cars F3/F4): exact-zero gates as REAL control flow in the compiled lit fragment, each body
 // free of derivatives and implicit-LOD samples (WebKit rejects them in non-uniform flow). Bit-identity is by
 // construction (weight 0 / multiplier 0); pixels still need gfx-probe + gpu-census.yml.
-for (const language of ["WGSL", "GLSL"]) test(`hunt 6: pit-lane, sun-disc and weave gates wrap their work in ${language}`, async () => {
+for (const language of ["WGSL", "GLSL"]) test(`hunt 6: sun-disc and weave gates wrap their work in ${language}`, async () => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   try {
@@ -1287,15 +1287,10 @@ for (const language of ["WGSL", "GLSL"]) test(`hunt 6: pit-lane, sun-disc and we
       const deriv = /\b(?:dpdx|dpdy|fwidth|dFdx|dFdy|textureSample|texture)\s*\(/;
       assert.deepEqual(body.filter(l => deriv.test(l)), [], `${language}: derivative inside ${lines[h].trim()}`);
     };
-    // L1: the pit lane runs under the uniform y > 0, its paint under the wrapped-window test.
-    const modRe = /(\w+) = (?:tsl_mod_float|mod)\( \( \( \w+ - ([\w.]+)\.x \) \+ (\w+) \), \3 \)/;
-    const modI = at(modRe), [, through, U] = lines[modI].match(modRe);
-    const lenM = lines[at(new RegExp(`\\w+ = ${U.replace(".", "\\.")}\\.y;`))].trim().split(" ")[0];
-    const lenH = gate(modI, new RegExp(`^\\s*if \\( \\( ${lenM} > 0\\.0 \\) \\)`));
+    // L1: the painted pit lane is gone (#15586), so its blue and tarmac colours reach no program; the white paint stays.
     for (const c of ["0.1, 0.36, 0.86", "0.15, 0.16, 0.19"])
-      clean(gate(at(new RegExp(`vec3(?:<f32>)?\\( ${c} \\)`)), new RegExp(`^\\s*if \\( \\( ${through} <= ${lenM} \\) \\)`)));
-    clean(lenH);
-    assert.ok(!stacks[at(/vec3(?:<f32>)?\( 0\.95, 0\.95, 0\.97 \)/)].includes(lenH), "white paint stays outside the pit gate");
+      assert.equal(lines.findIndex(l => l.includes(`( ${c} )`)), -1, `${language}: painted-lane colour ${c}`);
+    at(/vec3(?:<f32>)?\( 0\.95, 0\.95, 0\.97 \)/);
     // F4: the clearcoat sun disc runs only when its uniform multiplier is non-zero.
     const discI = at(/pow\( max\( dot\(.*32\.0 \)/);
     const glRe = /^\s*if \( \( ([\w.]+) != 0\.0 \) \)\s*\{?$/;

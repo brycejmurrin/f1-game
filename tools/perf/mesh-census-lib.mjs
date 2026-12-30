@@ -273,3 +273,127 @@ export function parseSummaryLine(text) {
   if (!m) return null;
   try { return JSON.parse(m[1]); } catch { return null; }
 }
+
+// ── The field cell (#15630): every car draw of the main pass, split by family ──
+
+/** Car families of the field cell, in print order. `world` is every main-pass draw no car made. */
+export const CAR_FAMILIES = Object.freeze(["bodies", "decals", "wheels", "flaps", "lights", "rings", "blobs", "fx", "world"]);
+/** Fewer cars than this in the main pass and the cell did not measure a field. */
+export const FIELD_MIN_CARS = 15;
+
+/** The storage pin the field cell needs. A software WebGPU adapter otherwise sheds every
+ *  instanced draw (tlx.js skipBatches), which is not the phone's path. */
+export const FIELD_LS = Object.freeze({ "apex26.tlxForceBatches": "1" });
+
+/**
+ * Page-side, self-contained: put the player `gapM` behind the last car on the grid and freeze, in one task, so nothing
+ * has stepped and the whole field is ahead of the camera. Returns the lap fraction it used.
+ */
+export function stageField({ gapM = 9, camera = "chase" } = {}) {
+  const A = window.__apex;
+  A.go();
+  A.govHold(true); A.renderScale(1);
+  const last = A.fieldState().filter((c) => !c.isPlayer).reduce((a, b) => (b.gap > a.gap ? b : a));
+  const frac = (last.frac - gapM / A.info().total + 1) % 1;
+  A.jump(frac, 0, 0);
+  if (camera && A.camera) A.camera(camera);
+  A.snapCam();
+  A.freeze(true);
+  return frac;
+}
+
+/**
+ * Page-side, self-contained: wrap the live backend's draw calls and remember which car family each geometry belongs to.
+ * TLX merges draws into instanced runs after the call, over a VIEW of the same vertex buffers, so the family is keyed on
+ * the position attribute the view shares. window.__carFamily(object) then answers { family, inst } for a three object.
+ * The family is the calling function's name (js/ is served unbuilt); the callers are listed in `of` below.
+ */
+export function installCarFamilies() {
+  if (window.__carFamily) return true;
+  const g = window.GLX;
+  if (!g || typeof g.draw !== "function") return false;
+  const fam = new WeakMap(), rings = new WeakSet();
+  const of = [
+    [/\bdrawPlayerWheels\b/, "wheels"], [/\bdrawAero(Flaps|Edge)\b/, "flaps"],
+    [/\b(drawRearLights|flushRearLights|drawMirrorLights|flushTailGlows|drawTailGlow)\b/, "lights"],
+    [/\bdrawExhaustFx\b/, "fx"], [/\b(drawCockpitRig\w*|drawPitCrew)\b/, "fx"],
+    [/\bdrawCarDecals\b/, "decals"], [/\bdrawMirrorCar\b/, "bodies"], [/\bdrawWorldMeshes\b/, "world"],
+  ];
+  const pos = (mesh) => mesh && mesh.geo && mesh.geo.attributes && mesh.geo.attributes.position;
+  try {
+    // The brake rings, the wheel-blur discs and the compound stripes come out of drawPlayerWheels too.
+    const cols = Object.values(TyreModel.AI_CLASS).map((r) => r && r.colour).filter(Boolean);
+    for (const m of [CarMesh.getBrakeRing(), CarMesh.getSpinDisc(), ...cols.map((c) => CarMesh.getCompoundRing(c))]) if (pos(m)) rings.add(pos(m));
+  } catch (_) { /* a renamed getter leaves its rings under wheels */ }
+  const tag = (mesh) => {
+    const p = pos(mesh);
+    if (!p || fam.has(p)) return;
+    if (rings.has(p)) { fam.set(p, "rings"); return; }
+    const lines = String(new Error().stack).split("\n").slice(3, 9);
+    for (const [re, name] of of) if (lines.some((l) => re.test(l))) { fam.set(p, name); return; }
+    // game.js render() draws the bodies itself: the direct caller, not merely a frame further up.
+    if (/\bat render\b/.test(lines[0] || "")) fam.set(p, "bodies");
+  };
+  for (const k of ["draw", "drawDecal"]) {
+    const orig = g[k];
+    g[k] = function (mesh) { tag(mesh); return orig.apply(this, arguments); };
+  }
+  window.__carFamily = (o) => {
+    const geo = o.geometry, p = geo && geo.attributes && geo.attributes.position;
+    const inst = o.isInstancedMesh || o.instanceMatrix || (geo && geo.attributes && geo.attributes.iM0) ? o.count | 0 : 1;
+    let family = (p && fam.get(p)) || "world";
+    // A car's contact shadow is a quad of the backend's own: nothing to tag, so its material names it (tsl-fx.js).
+    const m = o.material;
+    if (family === "world" && m && typeof m.customProgramCacheKey === "function" && String(m.customProgramCacheKey()).includes("tlx-fx-blob")) family = "blobs";
+    return { family, inst };
+  };
+  return true;
+}
+
+/** The scene pass's rows: of the targets classifyPass() calls main (bloom mips are `output` too), the one with the most
+ *  triangles. rows: [{ key, tris, ... }]. */
+export function mainPassRows(rows) {
+  const tris = new Map();
+  for (const r of rows || []) if (classifyPass(r.key) === "main") tris.set(r.key, (tris.get(r.key) || 0) + r.tris);
+  const key = [...tris].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return (rows || []).filter((r) => r.key === key);
+}
+
+/**
+ * rows: [{ render, family, calls, tris, inst }], one per object drawn in the main pass (`render` numbers the pass's
+ * renders) → { renders, cars, calls, tris, families: { name: { calls, tris, inst } } }, each a [min, max] per render.
+ * `cars` is the number of bodies drawn; the frame is frozen, so min and max agree unless a pass flickers.
+ */
+export function fieldCell(rows) {
+  const byRender = new Map();
+  for (const r of rows || []) {
+    let e = byRender.get(r.render);
+    if (!e) byRender.set(r.render, e = Object.create(null));
+    const c = e[r.family] || (e[r.family] = { calls: 0, tris: 0, inst: 0 });
+    c.calls += r.calls; c.tris += r.tris; c.inst += r.inst;
+  }
+  const all = [...byRender.values()], span = (f) => (all.length ? [Math.min(...all.map(f)), Math.max(...all.map(f))] : [0, 0]);
+  const sum = (e, k) => Object.values(e).reduce((s, c) => s + c[k], 0);
+  const names = [...CAR_FAMILIES, ...new Set(all.flatMap((e) => Object.keys(e)).filter((n) => !CAR_FAMILIES.includes(n)))];
+  const families = {};
+  for (const n of names) if (all.some((e) => e[n])) families[n] = Object.fromEntries(["calls", "tris", "inst"].map((k) => [k, span((e) => (e[n] ? e[n][k] : 0))]));
+  return { renders: all.length, cars: families.bodies ? families.bodies.inst : [0, 0], calls: span((e) => sum(e, "calls")), tris: span((e) => sum(e, "tris")), families };
+}
+
+/** Why a field cell is not a measurement of the phone's instanced path; [] when it is. */
+export function fieldFails(cell, { skipBatches } = {}) {
+  const fails = [];
+  if (!cell || !cell.renders) return ["no main-pass render was recorded"];
+  if (cell.cars[0] < FIELD_MIN_CARS) fails.push(`${cell.cars[0]} cars drawn, wanted at least ${FIELD_MIN_CARS}`);
+  if (skipBatches !== false) fails.push(`skipBatches is ${skipBatches}, wanted false (apex26.tlxForceBatches=1)`);
+  return fails;
+}
+
+/** The field cell as a table: one row per family, then the main-pass total. */
+export function formatField(cell, title) {
+  const s = ([a, b]) => (a === b ? String(a) : `${a}–${b}`);
+  const lines = [`### ${title}`, "| family | draws | instances | tris |", "|---|---:|---:|---:|"];
+  for (const [n, c] of Object.entries(cell.families)) lines.push(`| ${n} | ${s(c.calls)} | ${s(c.inst)} | ${s(c.tris)} |`);
+  lines.push(`| **main pass** | ${s(cell.calls)} | | ${s(cell.tris)} |`, `cars drawn ${s(cell.cars)} over ${cell.renders} renders`);
+  return lines.join("\n");
+}

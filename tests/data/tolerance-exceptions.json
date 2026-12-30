@@ -242,6 +242,16 @@
       "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
     },
     {
+      "file": "tests/unit/agent-inbox.test.mjs",
+      "deletedFile": true,
+      "reason": "#15581, PR #15614: deleted with its subject. The SQLite inbox (tools/agent/inbox.mjs, inbox-store.mjs) has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/agent-message-contract.test.mjs",
+      "deletedFile": true,
+      "reason": "#15581, PR #15614: deleted with its subject. tools/agent/message.mjs has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
       "file": "tests/unit/audio-mix-improvements.test.mjs",
       "line": "input({ target: { value: 'old' } }); fire(); input({ target: { value: 'new' } }); await resolve(0, 'OLD'); assert.equal(ctx.results.length, 0, 'stale response during debounce is ignored');",
       "removed": true,
@@ -548,6 +558,66 @@
       "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_tray option census is a measured triangle count whose key contains the budget word floor, so the drop 9742 -> 9734 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: \\$\\{\\{ inputs\\.fast_tier_run == '' && /m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: .*fast_tier_run/m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(wf, /ship_only|smoke_only/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs refuses ship_only|smoke_only in the same pages.yml"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(verdict, /ship_only=|SHIP_ONLY|fast_run=|FAST_RUN/, \"the verdict emits reuse/source/run only\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs runs pages-reuse-verdict.sh and deep-equals its output to reuse, source and run"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.equal(report.ok, true, `missing from sweeps-parts hash: ${report.missing.join(\", \")}`);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(ere, /js\\/car\\//);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(ere, /parts-sweep/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.notEqual(a, parts, \"different jobs must not share a hash accidentally\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.ok(JOB_INPUTS[\"sweeps-parts\"].length > 0);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(CI_YML, /inputs-hash\\.mjs sweeps-parts/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
       "file": "tests/data/car-wing-foil-tris.json",
       "line": "\"floor:style_floor_opentray\": 9742,",
       "to": 9742,
@@ -842,6 +912,12 @@
       "reason": "Bryce's pick 1a, PR #14294 comment 7961256818: the 18.25 / 1.88 grip pair (#14132) gives +7.36 %"
     },
     {
+      "file": "tests/unit/assets-pack.test.mjs",
+      "line": "assert.equal(wrong, 0, `${name}: ${wrong} of ${idx.length / 3} triangles face against their vertex normals`);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. tools/gen/synth-models.mjs (MeshBuilder) has no caller, so the PR deletes it with its winding test. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
       "file": "tests/unit/physics-rows-vm.test.mjs",
       "line": "const det = 0.828;   // monza's otDetectFrac (entry T11; no scenery shift)",
       "to": 0.828,
@@ -900,6 +976,112 @@
       "line": "assert.equal(receiptVerdict(r, { kind: \"merge\", pr: 9, head: \"\", now }).ok, false, \"a merge still pins its head\");",
       "removed": true,
       "reason": "#15568: receiptVerdict's merge branch is gone. No tool can write a merge receipt (the same file still asserts the refusal) and its one reader, the merge_policy.py hook, left on 2026-11-03; ship-pr, the one caller, judges ready receipts only"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.match(cli.stderr, /--interval is only valid with --wait/);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --wait and --interval are deleted; the replacement test asserts both are refused as unknown. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push\", cur), [cur]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push -u origin cursor/topic-1234\", cur), [\"cursor/topic-1234\"]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push origin HEAD\", cur), [cur]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push origin @\", cur), [cur]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push origin HEAD:refs/heads/cursor/x\", cur), [\"cursor/x\"]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push origin sync-pr-a:cursor/a\", cur), [\"cursor/a\"]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git -C . push -o ci.skip origin cursor/x\", cur), [\"cursor/x\"]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git fetch && git push origin HEAD\", cur), [cur]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"bash -c 'git push origin cursor/q'\", cur), [\"cursor/q\"]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.deepEqual(pushTargets(\"git push origin cursor/a cursor/b\", cur), [\"cursor/a\", \"cursor/b\"]);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.equal(pushTargets(\"git push --tags origin\", cur), null, \"not a branch push: unknown\");",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.equal(pushTargets(\"git push --all origin\", cur), null);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.equal(pushTargets(\"git push\", \"\"), null, \"detached HEAD: unknown\");",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.equal(pushTargets(\"git status\", cur), null, \"no push at all\");",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --push and its pushTargets parser are deleted (the push hold was retired 2026-10-16). The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/queue-depth.test.mjs",
+      "line": "assert.match(fs.readFileSync(path.join(ROOT, \".gitignore\"), \"utf8\"), /^apex-status\\/$/m);",
+      "removed": true,
+      "reason": "#15567, PR #15600: deleted with its subject. queue-depth.mjs --write, the only writer of apex-status/, is deleted with its .gitignore rule. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/ratchet-fix-hint.test.mjs",
+      "deletedFile": true,
+      "reason": "#15567, PR #15600: deleted with its subject. tools/ci/ratchet-fix-hint.mjs has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/transcripts-cli.test.mjs",
+      "deletedFile": true,
+      "reason": "#15567, PR #15600: deleted with its subject. tools/transcripts/ has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
     }
   ]
 }

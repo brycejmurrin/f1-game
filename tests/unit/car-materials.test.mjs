@@ -217,7 +217,7 @@ test("tinted chrome: mirror response + livery-hue reflection, same numbers in GL
       new RegExp(`if \\(tintedSurface\\) addCC \\*= mix\\(vec3\\(1\\.0\\), albedo / max\\(max\\(albedo\\.r, max\\(albedo\\.g, albedo\\.b\\)\\), ${T.chromaFloor}\\), ${T.envTint}\\);`)],
     WGX: [/let tintedSurface = surfaceId == 36;/, /let mirrorSurface = surfaceId == 27 \|\| tintedSurface \|\| goldSurface;/,
       new RegExp(`if \\(tintedSurface\\) \\{ addCC = addCC \\* mix\\(vec3<f32>\\(1\\.0\\), albedo / max\\(max\\(albedo\\.r, max\\(albedo\\.g, albedo\\.b\\)\\), ${T.chromaFloor}\\), vec3<f32>\\(${T.envTint}\\)\\); \\}`)],
-    TLX: [/const tintedSurface = surfaceId\.equal\(36\.0\)\.toVar\(\);/, /const mirrorSurface = surfaceId\.equal\(27\.0\)\.or\(tintedSurface\)\.or\(goldSurface\)\.toVar\(\);/,
+    TLX: [/const tintedSurface = CAR \? surfaceId\.equal\(36\.0\)\.toVar\(\) : null;/, /const mirrorSurface = CAR \? surfaceId\.equal\(27\.0\)\.or\(tintedSurface\)\.or\(goldSurface\)\.toVar\(\) : null;/,
       new RegExp(`addCC\\.mulAssign\\(mix\\(vec3\\(1\\.0\\), albedo\\.div\\(max\\(max\\(albedo\\.r, max\\(albedo\\.g, albedo\\.b\\)\\), ${T.chromaFloor}\\)\\), ${T.envTint}\\)\\);`)],
   };
   for (const [name, res] of Object.entries(pins)) for (const re of res) assert.match(src[name], re, `${name}: tinted chrome drifted: ${re}`);
@@ -247,7 +247,7 @@ test("chameleon: team hue face-on, fixed flip hue at grazing angles on the LIT c
     WGX: [/let chamSurface = surfaceId == 37;/, /let iriSurface = surfaceId == 30 \|\| chamSurface;/,
       new RegExp(`chamFlip = smoothstep\\(${lo}, ${hi}, fres\\);`),
       new RegExp(`if \\(chamSurface\\) \\{ color = color \\* mix\\(chamHue, vec3<f32>\\(${r}, ${g}, ${b}\\), vec3<f32>\\(chamFlip \\* ${w}\\)\\); \\}`)],
-    TLX: [/const chamSurface = surfaceId\.equal\(37\.0\)\.toVar\(\);/, /const iriSurface = surfaceId\.equal\(30\.0\)\.or\(chamSurface\)\.toVar\(\);/,
+    TLX: [/const chamSurface = CAR \? surfaceId\.equal\(37\.0\)\.toVar\(\) : null;/, /const iriSurface = CAR \? surfaceId\.equal\(30\.0\)\.or\(chamSurface\)\.toVar\(\) : null;/,
       new RegExp(`chamFlip\\.assign\\(smoothstep\\(${lo}, ${hi}, fres\\)\\);`),
       new RegExp(`color\\.mulAssign\\(mix\\(chamHue, vec3\\(${r}, ${g}, ${b}\\), chamFlip\\.mul\\(${w}\\)\\)\\);`)],
   };
@@ -307,7 +307,7 @@ test("flake: same grain, spark, fade and specular numbers in GLX / TLX / WGX; pa
       new RegExp(`\\(fkH - 0\\.5\\) \\* ${f2(F.grainAmp)} \\+ \\(fkS - ${f2(F.sparkMean)}\\) \\* ${f2(F.sparkGain)}\\) \\* fkF`),
       new RegExp(`specular = min\\(1\\.0, specular \\+ fkS \\* ${f2(F.specGain)} \\* fkF\\)`),
       new RegExp(`flakeSurface\\) \\{ metalness = max\\(D\\.mat0\\.w, ${f2(F.metalness)}\\)`)],
-    TLX: [/const flakeSurface = surfaceId\.equal\(34\.0\)\.toVar\(\);/, /surfaceId\.equal\(20\.0\)\.or\(flakeSurface\)\.or\(candySurface\)/,
+    TLX: [/const flakeSurface = CAR \? surfaceId\.equal\(34\.0\)\.toVar\(\) : null;/, /surfaceId\.equal\(20\.0\)\.or\(flakeSurface\)\.or\(candySurface\)/,
       new RegExp(`vd\\.sub\\(${F.fadeStartM.toFixed(1)}\\)\\.div\\(${F.fadeSpanM.toFixed(1)}\\)\\.oneMinus\\(\\)`),
       new RegExp(`floor\\(objP\\.mul\\(${F.cellsPerM.toFixed(1)}\\)\\)`),
       new RegExp(`smoothstep\\(${f2(F.sparkLo)}, 1\\.0, fkH\\)`),
@@ -338,7 +338,7 @@ test("candy: darker saturated base, tinted lacquer, saturated rim, high gloss â€
       new RegExp(`addCC \\* mix\\(vec3<f32>\\(1\\.0\\), cdHue, vec3<f32>\\(${C.envTint}\\)\\)`),
       new RegExp(`color = color \\+ cdHue \\* ccF \\* ${C.rimGain}`),
       new RegExp(`max\\(max\\(albedo\\.r, max\\(albedo\\.g, albedo\\.b\\)\\), ${C.chromaFloor}\\)`)],
-    TLX: [/const candySurface = surfaceId\.equal\(35\.0\)\.toVar\(\);/,
+    TLX: [/const candySurface = CAR \? surfaceId\.equal\(35\.0\)\.toVar\(\) : null;/,
       new RegExp(`select\\(candySurface, max\\(matU\\.clearcoat, ${f2(C.clearcoat)}\\), matU\\.clearcoat\\)`),
       new RegExp(`max\\(mix\\(vec3\\(cdL\\), albedo, ${C.satBoost}\\), vec3\\(0\\.0\\)\\)\\.mul\\(${C.darken}\\)`),
       new RegExp(`addCC\\.mulAssign\\(mix\\(vec3\\(1\\.0\\), cdHue, ${C.envTint}\\)\\)`),
@@ -399,7 +399,7 @@ test("forged carbon: chip cells, fade, resin, roughness and lacquer â€” same num
       `fgM = mix(${F.chipMean}, max(hash21(`, `vec3<f32>(${lit3(F.resin)}), albedo * ${f2(F.tintKeep)}, vec3<f32>(${f2(F.tintMix)})) * (1.0 + (fgM - ${F.chipMean}) * ${f2(F.chipGain)})`,
       `albedo * ${f2(F.resinKeep)} +`, `rough = clamp(rough, ${f2(F.roughLo)}, ${f2(F.roughHi)}) + (fgM - ${F.chipMean}) * ${f2(F.roughGain)}`,
       `clearcoat = clamp(D.mat1.z, ${f2(F.clearcoatLo)}, ${f2(F.clearcoatHi)})`, `metalness = ${f2(F.metalness)}; specular = ${f2(F.specular)};`],
-    TLX: [/const forgedSurface = surfaceId\.equal\(38\.0\)\.toVar\(\);/, `vd.sub(${f1(F.fadeStartM)}).div(${f1(F.fadeSpanM)}).oneMinus()`, `floor(objP.mul(${f1(F.cellsPerM)}))`, `.mul(${f1(F.cellsPerM2)}))`,
+    TLX: [/const forgedSurface = CAR \? surfaceId\.equal\(38\.0\)\.toVar\(\) : null;/, `vd.sub(${f1(F.fadeStartM)}).div(${f1(F.fadeSpanM)}).oneMinus()`, `floor(objP.mul(${f1(F.cellsPerM)}))`, `.mul(${f1(F.cellsPerM2)}))`,
       `fgM.assign(mix(float(${F.chipMean}), max(hash21(`, `vec3(${lit3(F.resin)})), albedo.mul(${f2(F.tintKeep)}), ${f2(F.tintMix)}).mul(fgM.sub(${F.chipMean}).mul(${f2(F.chipGain)}).add(1.0))`,
       `albedo.mul(${f2(F.resinKeep)}).add(`, `rough.assign(clamp(rough, ${f2(F.roughLo)}, ${f2(F.roughHi)}).add(fgM.sub(${F.chipMean}).mul(${f2(F.roughGain)})))`,
       `clearcoat.assign(clamp(matU.clearcoat, ${f2(F.clearcoatLo)}, ${f2(F.clearcoatHi)})); metalness.assign(${f2(F.metalness)}); specular.assign(${f2(F.specular)});`],
@@ -424,11 +424,11 @@ test("gunmetal: metal lobe with a dark livery-hue tint and the dark-metal env bo
       `metalness = max(D.mat0.w, ${f2(G.metalness)}); specular = ${f2(G.specular)};`, `if (gunSurface) { clearcoat = min(D.mat1.z, ${f2(G.clearcoatMax)}); }`,
       `if (gunSurface) { rough = clamp(rough, ${f2(G.roughLo)}, ${f2(G.roughHi)}); }`,
       "if (metalSurface || satinMetalSurface || mirrorSurface || gunSurface || hammerSurface || anodSurface) {", "if (metalSurface || gunSurface) {"],
-    TLX: [/const gunSurface = surfaceId\.equal\(39\.0\)\.toVar\(\);/,
+    TLX: [/const gunSurface = CAR \? surfaceId\.equal\(39\.0\)\.toVar\(\) : null;/,
       `albedo.assign(mix(vec3(${lit3(G.base)}), albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), ${G.chromaFloor})).mul(${f2(G.hueGain)}), ${f2(G.hueMix)}));`,
       `clearcoat.assign(min(matU.clearcoat, ${f2(G.clearcoatMax)})); metalness.assign(max(matU.metalness, ${f2(G.metalness)})); specular.assign(${f2(G.specular)});`,
       `If(gunSurface, () => { rough.assign(clamp(rough, ${f2(G.roughLo)}, ${f2(G.roughHi)})); });`,
-      "const metalEnvSurface = metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar();",
+      "const metalEnvSurface = CAR ? metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar() : null;",
       "If(metalEnvSurface, () => {", "If(metalSurface.or(gunSurface), () => {"],
   };
   for (const [name, list] of Object.entries(pins))
@@ -448,7 +448,7 @@ test("gold plate: chrome mirror response with a fixed gold that ignores the live
       `if (goldSurface) addCC *= mix(vec3(1.0), vec3(${lit3(A.hue)}), ${A.envTint});`, `if (goldSurface) color *= vec3(${lit3(A.hue)});`],
     WGX: [/let goldSurface = surfaceId == 40;/, `albedo = vec3<f32>(${lit3(A.gold)});`,
       `if (goldSurface) { addCC = addCC * mix(vec3<f32>(1.0), vec3<f32>(${lit3(A.hue)}), vec3<f32>(${A.envTint})); }`, `if (goldSurface) { color = color * vec3<f32>(${lit3(A.hue)}); }`],
-    TLX: [/const goldSurface = surfaceId\.equal\(40\.0\)\.toVar\(\);/, `albedo.assign(vec3(${lit3(A.gold)}));`,
+    TLX: [/const goldSurface = CAR \? surfaceId\.equal\(40\.0\)\.toVar\(\) : null;/, `albedo.assign(vec3(${lit3(A.gold)}));`,
       `If(goldSurface, () => { addCC.mulAssign(mix(vec3(1.0), vec3(${lit3(A.hue)}), ${A.envTint})); });`, `If(goldSurface, () => { color.mulAssign(vec3(${lit3(A.hue)})); });`],
   };
   for (const [name, list] of Object.entries(pins))
@@ -559,7 +559,7 @@ test("holographic keeps one continuous angular spectrum in all three backends", 
       `rough = ${f2(H.roughness)};`, `vec3(${lit3(H.phase)}) + hoF * ${H.cycles}`, `vec3(${H.hueFloor}) + ${H.hueSpan} * hoS`, `mix(${f2(H.minWeight)}, ${f2(H.tintWeight)}, smoothstep(${f2(H.fresLo)}, ${f2(H.fresHi)}, hoF))`],
     WGX: [`let holoSurface = surfaceId == 41;`, `clearcoat = max(D.mat1.z, ${f2(H.clearcoat)});`, `metalness = ${f2(H.metalness)}; specular = ${f2(H.specular)};`,
       `rough = ${f2(H.roughness)};`, `vec3<f32>(${lit3(H.phase)}) + vec3<f32>(hoF * ${H.cycles})`, `vec3<f32>(${H.hueFloor}) + ${H.hueSpan} * hoS`, `mix(${f2(H.minWeight)}, ${f2(H.tintWeight)}, smoothstep(${f2(H.fresLo)}, ${f2(H.fresHi)}, hoF))`],
-    TLX: [`const holoSurface = surfaceId.equal(41.0).toVar();`, `clearcoat.assign(max(matU.clearcoat, ${f2(H.clearcoat)})); metalness.assign(${f2(H.metalness)}); specular.assign(${f2(H.specular)});`,
+    TLX: [`const holoSurface = CAR ? surfaceId.equal(41.0).toVar() : null;`, `clearcoat.assign(max(matU.clearcoat, ${f2(H.clearcoat)})); metalness.assign(${f2(H.metalness)}); specular.assign(${f2(H.specular)});`,
       `rough.assign(${f2(H.roughness)});`, `vec3(${lit3(H.phase)}).add(hoF.mul(${H.cycles}))`, `hoS.mul(${H.hueSpan}).add(${H.hueFloor})`, `mix(float(${f2(H.minWeight)}), float(${f2(H.tintWeight)}), smoothstep(${f2(H.fresLo)}, ${f2(H.fresHi)}, hoF))`],
   });
   assert.ok(H.cycles > 1 && H.fresLo < 0.1 && H.tintWeight > 0.75, "multi-hue response is broader than pearl/chameleon's grazing-only flip");
@@ -572,7 +572,7 @@ test("velvet has a diffuse dark face and lighting-preserving grazing sheen acros
       `rough = max(rough, ${f2(V.roughFloor)});`, `albedo *= ${f2(V.darken)};`, `color *= 1.0 + veF * veF * ${f2(V.sheenGain)};`],
     WGX: [`let velvetSurface = surfaceId == 42;`, `metalness = ${f1(V.metalness)}; specular = ${f2(V.specular)};`, `rough = max(rough, ${f2(V.roughFloor)});`,
       `albedo = albedo * ${f2(V.darken)};`, `color = color * (1.0 + veF * veF * ${f2(V.sheenGain)});`],
-    TLX: [`const velvetSurface = surfaceId.equal(42.0).toVar();`, `clearcoat.assign(${f1(V.clearcoat)}); metalness.assign(${f1(V.metalness)}); specular.assign(${f2(V.specular)});`,
+    TLX: [`const velvetSurface = CAR ? surfaceId.equal(42.0).toVar() : null;`, `clearcoat.assign(${f1(V.clearcoat)}); metalness.assign(${f1(V.metalness)}); specular.assign(${f2(V.specular)});`,
       `rough.assign(max(rough, ${f2(V.roughFloor)}));`, `albedo.mulAssign(${f2(V.darken)});`, `color.mulAssign(veF.mul(veF).mul(${f2(V.sheenGain)}).add(1.0));`],
   });
   assert.ok(V.roughFloor > M.roughFloor && V.specular < M.specular && V.darken * (1 + V.sheenGain) > 1, "velvet darkens the face and softly lifts the edge without a mirror lobe");
@@ -585,7 +585,7 @@ test("hammered relief is smooth, object-space and faded by 22 metres across back
       `(vObjPos.xz + vObjPos.y * vec2(${lit3(H.projectY)})) * ${f1(H.frequency)}`, `vDist - ${f1(H.fadeStartM)}) / ${f1(H.fadeSpanM)}`, `sin(hmP + sin(hmP.yx * ${H.warpFrequency}) * ${f2(H.warpGain)})`, `* (${f2(H.normalAmp)} * hmF)`, `rough = clamp(rough, ${f2(H.roughLo)}, ${f2(H.roughHi)});`],
     WGX: [`let hammerSurface = surfaceId == 43;`, `clearcoat = min(D.mat1.z, ${f2(H.clearcoatMax)});`, `metalness = ${f2(H.metalness)}; specular = ${f2(H.specular)};`,
       `(in.objPos.xz + in.objPos.y * vec2<f32>(${lit3(H.projectY)})) * ${f1(H.frequency)}`, `vDist - ${f1(H.fadeStartM)}) / ${f1(H.fadeSpanM)}`, `sin(hmP + sin(hmP.yx * ${H.warpFrequency}) * ${f2(H.warpGain)})`, `* (${f2(H.normalAmp)} * hmF)`, `rough = clamp(rough, ${f2(H.roughLo)}, ${f2(H.roughHi)});`],
-    TLX: [`const hammerSurface = surfaceId.equal(43.0).toVar();`, `clearcoat.assign(min(matU.clearcoat, ${f2(H.clearcoatMax)})); metalness.assign(${f2(H.metalness)}); specular.assign(${f2(H.specular)});`,
+    TLX: [`const hammerSurface = CAR ? surfaceId.equal(43.0).toVar() : null;`, `clearcoat.assign(min(matU.clearcoat, ${f2(H.clearcoatMax)})); metalness.assign(${f2(H.metalness)}); specular.assign(${f2(H.specular)});`,
       `objP.xz.add(objP.y.mul(vec2(${lit3(H.projectY)}))).mul(${f1(H.frequency)})`, `vd.sub(${f1(H.fadeStartM)}).div(${f1(H.fadeSpanM)}).oneMinus()`, `hmP.add(hmP.yx.mul(${H.warpFrequency}).sin().mul(${f2(H.warpGain)})).sin()`, `.mul(hmF.mul(${f2(H.normalAmp)}))`, `rough.assign(clamp(rough, ${f2(H.roughLo)}, ${f2(H.roughHi)}));`],
   });
   assert.equal(H.fadeStartM + H.fadeSpanM, 22);
@@ -600,7 +600,7 @@ test("anodized retains bright colour on a broad metal lobe rather than gunmetal'
       `rough = clamp(rough, ${f2(A.roughLo)}, ${f2(A.roughHi)});`, `albedo = anHue * ${f2(A.hueWeight)} + albedo * ${f2(A.baseWeight)};`, `mix(vec3(1.0), anHue, ${f2(A.tintWeight)})`],
     WGX: [`let anodSurface = surfaceId == 44;`, `clearcoat = min(D.mat1.z, ${f2(A.clearcoatMax)});`, `metalness = ${f2(A.metalness)}; specular = ${f2(A.specular)};`,
       `rough = clamp(rough, ${f2(A.roughLo)}, ${f2(A.roughHi)});`, `albedo = anHue * ${f2(A.hueWeight)} + albedo * ${f2(A.baseWeight)};`, `mix(vec3<f32>(1.0), anHue, vec3<f32>(${f2(A.tintWeight)}))`],
-    TLX: [`const anodSurface = surfaceId.equal(44.0).toVar();`, `clearcoat.assign(min(matU.clearcoat, ${f2(A.clearcoatMax)})); metalness.assign(${f2(A.metalness)}); specular.assign(${f2(A.specular)});`,
+    TLX: [`const anodSurface = CAR ? surfaceId.equal(44.0).toVar() : null;`, `clearcoat.assign(min(matU.clearcoat, ${f2(A.clearcoatMax)})); metalness.assign(${f2(A.metalness)}); specular.assign(${f2(A.specular)});`,
       `rough.assign(clamp(rough, ${f2(A.roughLo)}, ${f2(A.roughHi)}));`, `albedo.assign(anHue.mul(${f2(A.hueWeight)}).add(albedo.mul(${f2(A.baseWeight)})));`, `mix(vec3(1.0), anHue, ${f2(A.tintWeight)})`],
   });
   assert.ok(A.hueWeight > G.hueGain && A.roughLo > G.roughHi && A.clearcoatMax < G.clearcoatMax);

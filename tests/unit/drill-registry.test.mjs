@@ -15,6 +15,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { cssRules, decl, rulesFor } from "../helpers/css-rules.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
 function element() {
   return { hidden: false, width: 0, height: 0, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; }, getContext: () => null };
@@ -49,7 +50,7 @@ function makeG(log, over = {}) {
   let goal = "none";
   const data = {
     state: "menu", netPlay: { active: () => false },
-    flow: "career", session: "quali", trackIdx: 0, raceWeather: "wet", raceChangeable: true, raceGrid: "real",
+    flow: "career", session: "quali", trackIdx: 0, raceWeather: "wet", raceTimeOfDay: "night", raceChangeable: true, raceGrid: "real",
     duel: true, raceDirtyAir: "modern",
     startRace: () => log.push(["startRace"]),
     coach: { practiceGoal: () => goal, setPracticeGoal: (v) => { goal = v; log.push(["goal", v]); return true; } },
@@ -90,7 +91,7 @@ test("define(): laps and field are optional integers; unknown setup keys are ref
     assert.throws(() => ctx.DrillRegistry.define(mk("bad-" + Object.keys(bad)[0] + String(Object.values(bad)[0]), bad)), /bad descriptor/, JSON.stringify(bad));
 });
 
-test("launch(aero) writes the drill's session in order, then end(quit) restores all ten fields, keepFlow last", () => {
+test("launch(aero) writes the drill's session in order, then end(quit) restores all settings, keepFlow last", () => {
   const { ctx, log } = load();
   ctx.LearnDoor.defineDrills();
   const G = makeG(log);
@@ -98,7 +99,7 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   assert.equal(drills.active(), null);
   assert.equal(drills.launch("aero"), true);
   assert.deepEqual(log, [
-    ["leavePracticePick"], ["flow", "gp"], ["session", "race"], ["trackIdx", 1], ["raceWeather", "dry"],
+    ["leavePracticePick"], ["flow", "gp"], ["session", "race"], ["trackIdx", 1], ["raceWeather", "dry"], ["raceTimeOfDay", "day"],
     ["raceChangeable", false], ["raceGrid", "tier"], ["duel", false], ["raceDirtyAir", "classic"], ["wind", "real"], ["startRace"],
   ]);
   const drill = drills.active();
@@ -113,13 +114,50 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   log.length = 0;
   assert.equal(drills.end("quit"), true);
   assert.deepEqual(log, [
-    ["flow", "career"], ["session", "quali"], ["trackIdx", 0], ["raceWeather", "wet"], ["raceChangeable", true],
+    ["flow", "career"], ["session", "quali"], ["trackIdx", 0], ["raceWeather", "wet"], ["raceTimeOfDay", "night"], ["raceChangeable", true],
     ["raceGrid", "real"], ["duel", true], ["raceDirtyAir", "modern"], ["wind", "calm"], ["goal", "none"], ["keepFlow", "career", "quali"],
     ["reopen", "aero", null],
   ]);
   assert.equal(drills.active(), null);
   assert.equal(drills.guide(), null);
   assert.equal(drills.end("quit"), false, "a second end is a no-op");
+});
+
+test("#15712: Grip starts in daylight from LEARN and Evening Run, then restores each prior time", async () => {
+  const { ctx, log } = load();
+  // Hold the local day on a Grip challenge across both launches.
+  ctx.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [2026, 11, 22, 12])); } };
+  ctx.Tracks.SEASON = [{ id: "monza", name: "Monza" }];
+  ctx.M4 = { isObj: v => v !== null && typeof v === "object" };
+  ctx.UiLayers = { top: () => ({ id: "select" }) };
+  ctx.setInterval = () => 1;
+  ctx.clearInterval = () => {};
+  seedHash32(ctx);
+  for (const rel of ["js/learn-drills/grip.js", "js/race/daily-challenge.js", "js/race/steward-daily.js"]) {
+    vm.runInContext(readFileSync(absSrc(rel), "utf8"), ctx, { filename: absSrc(rel) });
+  }
+  const { DailyChallenge, StewardDaily } = vm.runInContext("({ DailyChallenge, StewardDaily })", ctx);
+  assert.equal(StewardDaily.plan().id, "grip");
+  const starts = [];
+  const G = makeG(log, {
+    raceTimeOfDay: "dawn", store: { get: (_key, fallback) => fallback, set() {} },
+    startRace() { starts.push(G.raceTimeOfDay); }, announce() {},
+  });
+  const drills = host(ctx, G, log);
+  assert.equal(drills.launch("grip"), true, drills.failure());
+  assert.equal(drills.end("quit"), true);
+  assert.equal(G.raceTimeOfDay, "dawn");
+
+  const daily = DailyChallenge.create(G, { ttDistance: 1 });
+  const evening = daily.select(DailyChallenge.dayKey(), "standard", "evening");
+  assert.ok(["dusk", "night"].includes(evening.tod));
+  assert.equal(G.raceTimeOfDay, evening.tod);
+  const steward = StewardDaily.create({ store: G.store, drills: () => drills, daily, announce() {} });
+  assert.equal(await steward.launch(), true, drills.failure());
+  assert.equal(daily.isActive(), false);
+  assert.equal(drills.end("quit"), true);
+  assert.equal(G.raceTimeOfDay, evening.tod);
+  assert.deepEqual(starts, ["day", "day"]);
 });
 
 test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and names the cause; the next launch works", () => {
@@ -142,6 +180,7 @@ test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and
     assert.deepEqual([G.flow, G.session, G.trackIdx, G.raceWeather, G.raceChangeable, G.raceGrid, G.duel, G.raceDirtyAir],
       ["career", "quali", 0, "wet", true, "real", true, "modern"], where + ": the player's settings are back");
     assert.equal(ctx.Wind.level(), "calm", where);
+    assert.equal(G.raceTimeOfDay, "night", where);
     assert.equal(undone, where === "stage" ? 0 : 1, where + ": stage()'s own undo ran");
     assert.ok(!log.some(([k]) => k === "reopen"), where + ": no lesson reopen from the host");
     assert.equal(quits, where === "startRace" ? 1 : 0, where + ": only a started race is quit (its loading screen, practice flag)");

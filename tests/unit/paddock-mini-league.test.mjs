@@ -100,7 +100,7 @@ test("a slower or equal lap says the existing time is kept, by import and by lin
   const byImport = (t) => {
     Paddock.Ui.open(G);
     const sheet = dom.document.getElementById("paddock-sheet");
-    sheet.children.find((el) => el.tagName === "TEXTAREA").value = code(t);
+    dom.document.getElementById("paddock-body").children.find((el) => el.tagName === "TEXTAREA").value = code(t);
     dom.document.getElementById("paddock-import").click();
     return dom.document.getElementById("paddock-import-status").textContent;
   };
