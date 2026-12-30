@@ -24,7 +24,7 @@ function driver(dur = 80, r = 1600, speedKmh = 200) {
   return { loc, car };
 }
 
-async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false, threeDrivers = false) {
+async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false, threeDrivers = false, layout = null) {
   const dom = makeDom();
   const net = { urls: [], cancels: 0, hang: false };
   const timers = new Map(), frames = new Map(), observers = [], canvases = [];
@@ -40,7 +40,7 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
       node.getContext = () => drawing;
       canvases.push(node);
       node.currentCSSZoom = 2;
-      node._rect = { left: 0, top: 0, width: 330, height: 100 };
+      node._rect = { left: 0, top: 0, width: layout?.chart || 330, height: 100 };
     }
     if (tag === "dialog") {
       node.showModal = () => { node.open = true; };
@@ -57,6 +57,7 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
     const node = dom.document.createElement(tag);
     if (cls) node.className = cls;
     if (text != null) node.textContent = String(text);
+    if (layout?.[cls]) node._rect = { left: 0, top: 0, width: layout[cls], height: 400 };
     return node;
   };
   const drivers = [
@@ -149,6 +150,23 @@ test("a DPR change under unchanged boxes refits the map canvas as well as the ch
   for (const [id, fn] of frames) { frames.delete(id); fn(); }
   assert.equal(chart.width, cw * 3, "the chart refits to the new ratio");
   assert.equal(map.width, mw * 3, "and so does the map canvas");
+});
+
+// #15702: the detached 330/600 px guess was stretched by CSS to the real column, so the first frame was too
+// tall and the page jumped when the observer's frame corrected it. No observer or frame runs before the asserts.
+test("the trace, gap chart and map fit their laid-out boxes before the first frame", async () => {
+  const { popup, observers, frames, canvases } = await openPopup(12, 25, 7, false, false, true,
+    { chart: 780, "dh-telem-main": 806, "dh-telem-side": 240 });
+  const [chart, delta] = popup.querySelector(".dh-telem-main").querySelectorAll(".dh-canvas");
+  const map = popup.querySelector(".dh-canvas.dh-map");
+  const sizes = () => [chart, delta, map].map((c) => [c.width, c.height]);
+  const first = sizes();
+  assert.deepEqual(first.map(([width]) => width), [780 * 2, 780 * 2, 216 * 2], "layout px x ratio 2");
+  const built = canvases.length;
+  observers[0].cb();
+  for (const [id, fn] of frames) { frames.delete(id); fn(); }
+  assert.deepEqual(sizes(), first, "the observer's first fire moves nothing");
+  assert.equal(canvases.length, built, "and rebuilds no layer");
 });
 
 // W23 #6: 2026 car_data has `drs: null` on every sample (no DRS in the 2026
