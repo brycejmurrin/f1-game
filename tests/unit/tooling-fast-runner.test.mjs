@@ -570,8 +570,7 @@ test("explicit --jobs backs off to 1 only when 1-min loadavg is above the ceilin
 });
 
 test("LOAD_SENSITIVE_FILES roster lists the seven issue suites", () => {
-  assert.equal(LOAD_SENSITIVE_FILES.length, 7);
-  const mustHave = new Set([
+  const want = [
     "tests/unit/test-groups-generated.test.mjs",
     "tests/unit/change-driver-tools.test.mjs",
     "tests/unit/apex-tools-mcp-args.test.mjs",
@@ -579,9 +578,8 @@ test("LOAD_SENSITIVE_FILES roster lists the seven issue suites", () => {
     "tests/unit/lsp-mcp.test.mjs",
     "tests/unit/lazy-audio-yield.test.mjs",
     "tests/unit/cli-args.test.mjs",
-  ]);
-  assert.equal(new Set(LOAD_SENSITIVE_FILES).size, LOAD_SENSITIVE_FILES.length, "no duplicates");
-  for (const f of mustHave) assert.notEqual(LOAD_SENSITIVE_FILES.indexOf(f), -1, f);
+  ].sort();
+  assert.deepEqual([...LOAD_SENSITIVE_FILES].sort(), want);
 });
 
 test("load-sensitive floor files run alone and honor a rising load reader", async () => {
