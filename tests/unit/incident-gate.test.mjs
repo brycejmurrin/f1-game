@@ -461,7 +461,7 @@ for (const side of [-1, 1]) {
         }),
       });
       Object.assign(G.track, { n: 1, hw: [10], posts: isPost ? [{}] : [],
-        pit: isPost ? null : { side, painted: false, v: [isExit ? 0.5 : 1], w: [1],
+        pit: isPost ? null : { side, v: [isExit ? 0.5 : 1], w: [1],
           bands: { verge: 2 }, off: { fastIn: 3 }, sOut: 90, exitRoadM: 30 },
       });
       cars[0].x = side * input;
@@ -485,7 +485,7 @@ for (const side of [-1, 1]) for (const lane of [false, true]) {
     const { sim, cars, G } = load({ pose, wallAt: 30,
       trackFrom: () => ({ s, x: side * rawX }), worldFromTrack: (s, x) => ({ x, z: s }),
     });
-    const p = { side, painted: false, v: [1, 1, 0, 0], w: [1, 1, 0, 0],
+    const p = { side, v: [1, 1, 0, 0], w: [1, 1, 0, 0],
       bands: { verge: 2 }, off: { fastIn: 3 }, sOut: 0, exitRoadM: 200 };
     Object.assign(G.track, { total: 400, n: 4, hw: [10, 10, 10, 10], pit: p, posts: [] });
     Object.assign(cars[0], { s, x: side * (lane ? 14 : 10.5) });

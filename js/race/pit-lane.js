@@ -856,7 +856,7 @@ var PitLane = (function () {
       // Committing after your own box is still refused, because there is
       // nothing left to commit TO. What stops a car that merely ran wide from
       // calling a stop is the other three conditions, which are untouched: far
-      // over the painted line, HELD for COMMIT_S, and moving forwards on the
+      // over the lane's edge, HELD for COMMIT_S, and moving forwards on the
       // road. Those are what carry the guard; the arc limit never did much
       // beyond excluding the grid.
       // (On the entry road, before the line, `at` would wrap to a lap: the box

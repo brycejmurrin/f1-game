@@ -67,7 +67,7 @@ var PitGeom = (function () {
   // top of the range and well above the lap average (0.56 at Monaco to 0.64 at
   // Spa, from the pole model) — see lossS().
   const STRAIGHT_V = 0.85;
-  const LIMIT_FRAC_STREET = 16.7 / 72;   // 60 km/h — the PAINTED street lane's fallback; a built complex carries its own limitKph (TrackPit)
+  const LIMIT_FRAC_STREET = 16.7 / 72;   // 60 km/h — the fallback for a street track without a pit model; a built complex carries its own limitKph (TrackPit)
 
   // How long the car is held in the box. Real stationary time is 2.0-2.5 s
   // (record 1.80 s); this is deterministic on purpose — a random stop time
@@ -165,7 +165,7 @@ var PitGeom = (function () {
     const id = typeof t === "object" ? t.id : t;
     return Teams.LIST.findIndex(function (x) { return x.id === id; });
   }
-  // HOW FAR OUT OF THE LANE A CAR MAY BE AND STILL STOP. The painted line is the
+  // HOW FAR OUT OF THE LANE A CAR MAY BE AND STILL STOP. The line is the
   // lane's INNER EDGE, so a 2.0 m car parked with its centre exactly on it is
   // half in; asking for the centre would be asking for a metre of precision the
   // camera cannot show. A metre of tolerance means "most of the car is in the

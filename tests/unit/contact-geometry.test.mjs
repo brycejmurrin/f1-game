@@ -337,7 +337,7 @@ test("AI aim stays a pad inside the pit / exit wall line the contact clamp uses 
   for(let k=10;k<20;k++)v[k]=1;                       // the pit wall beside the lane
   for(let k=20;k<30;k++){v[k]=.5;w[k]=1;}             // the exit road: wall still standing
   for(let k=30;k<40;k++){v[k]=.2;w[k]=.5;}            // the wall has ended
-  const tr={total:1000,n,hw,pit:{painted:false,side:1,v,w,sOut:200,exitRoadM:150,bands:{verge:2},off:{fastIn:1}}};
+  const tr={total:1000,n,hw,pit:{side:1,v,w,sOut:200,exitRoadM:150,bands:{verge:2},off:{fastIn:1}}};
   const lim={r:0,l:0,laneMin:0,side:0};
   for(const s of [150,250]){
     CG.wallLimits(tr,s,0,lim,null);

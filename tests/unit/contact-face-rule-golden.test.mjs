@@ -46,7 +46,7 @@ function road(pit) {
 }
 function pitOf(extra) {
   return Object.assign({
-    painted: false, side: 1, sOut: 0, exitRoadM: 0,
+    side: 1, sOut: 0, exitRoadM: 0,
     v: Array(10).fill(0), w: Array(10).fill(0),
     bands: { verge: VERGE }, off: { fastIn: 2 },
   }, extra);

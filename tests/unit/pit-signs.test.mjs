@@ -208,7 +208,8 @@ test("the approach boards walk back past the circuit's own scenery instead of st
   }
 });
 
-test("a street complex signs its bays like any other", () => {
+test("no bays, no signs; a street complex signs its bays like any other", () => {
+  assert.equal(buildOnce("jeddah").pitSigns.cells.length, 0, "Jeddah authors bays: false");
   assert.equal(buildOnce(STREET).pitSigns.cells.length, 12, "Monaco's STREET complex has twelve bays to sign");
 });
 
