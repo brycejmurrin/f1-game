@@ -1022,7 +1022,7 @@
       sponsorHoarding(0.445, 0.475, 1, 7.0, { h: 1.5, style: "panel", palette: BOARDS });   // bowl inside
       // The open northern loop: boards behind the guardrail (gap 4.8), never a new limit.
       sponsorHoarding(0.73, 0.80, -1, 7.5, { h: 1.3, style: "panel", palette: BOARDS });
-      sponsorHoarding(0.70, 0.79, 1, 7.5, { h: 1.3, style: "panel", palette: BOARDS });
+      sponsorHoarding(0.70, 0.79, 1, 7.55, { h: 1.3, style: "panel", palette: BOARDS });
       cameraTower(at(0.078), 1, 20, { h: 16 });
       cameraTower(at(0.46), 1, 56, { h: 18 });   // bowl inside
       broadcastCompound(at(0.965), -1, 75, { vans: 3, dishes: 2, mastH: 9 });

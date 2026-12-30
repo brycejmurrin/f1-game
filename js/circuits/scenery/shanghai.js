@@ -785,7 +785,7 @@
 
       // Chinese GP pit/paddock signage — red/gold/yellow brand read.
       (function chinaGpSignage() {
-        sponsorHoarding(sl(-0.040), sl(0.018), -1, 10, {
+        sponsorHoarding(sl(-0.040), sl(0.018), -1, 10.1, {
           step: 12, palette: [RED, RED, RED, YELLOW, YELLOW, YELLOW, WHITE, WHITE, WHITE], postCol: DARK,
         });
         sponsorHoarding(sl(-0.030), sl(0.010), 1, 8, {
@@ -856,7 +856,7 @@
           [70 + hash(i * 3) * 40, 5 + hash(i * 5) * 6, 20], MARSH);
       }
 
-      sponsorHoarding(0.58, 0.72, 1, 9, {
+      sponsorHoarding(0.58, 0.72, 1, 10.1, {
         step: 14, palette: [RED, RED, WHITE, WHITE, YELLOW, YELLOW], postCol: DARK,
       });
       // 10.3, not 8: no wall in front, so a car's side reached 10.1 m and drove

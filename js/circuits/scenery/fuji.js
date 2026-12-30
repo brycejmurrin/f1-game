@@ -384,7 +384,7 @@
 
       // 7. COCA-COLA CORNER (80R) AND TOYOPET (100R)
       //    [0.372 -1 20 · 0.412 +1 24]
-      sponsorHoarding(0.345, 0.400, -1, 12, { h: 1.3, step: 12, palette: BOARDS });
+      for (const [s0, s1] of [[0.345, 0.3695], [0.3765, 0.400]]) sponsorHoarding(s0, s1, -1, 12, { h: 1.3, step: 12, palette: BOARDS });
       sponsorHoarding(0.398, 0.446, 1, 14, { h: 1.2, step: 12, palette: BOARDS });
       // Terrace treads overlapped on the 80R curve (clip-audit 1.56 m at 0.376).
       // One spectatorHill follows the grade without the along-step clash.

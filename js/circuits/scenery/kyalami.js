@@ -186,7 +186,7 @@
       }
       broadcastCompound(K(RACE(235)), -1, 70, { vans: 3, dishes: 2, mastH: 9 });
       // Spectator side of the pit straight (outside, +1), opposite the pits.
-      sponsorHoarding(RACE(-220), RACE(220), 1, 10.1, { h: 2.4, step: 12,
+      sponsorHoarding(RACE(-220), RACE(220), 1, 10.13, { h: 2.4, step: 12,
         palette: [[0.80, 0.10, 0.12], [0.80, 0.10, 0.12], [0.93, 0.93, 0.91], [0.93, 0.93, 0.91], [0.13, 0.13, 0.15], [0.13, 0.13, 0.15]] });
 
       // Sponsor boards in 36 m one-colour blocks (#15316): Kyalami's red, black and gold, with South African green on the outfield.

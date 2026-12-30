@@ -460,7 +460,8 @@
       signBoard(K(0.255), 1, 7, "corner", 6);
       signBoard(K(0.545), -1, 7, "corner", 13);
       signBoard(K(0.815), 1, 7, "corner", 17);
-      sponsorHoarding(0.931, 0.075, 1, 10.1, { h: 1.2, step: 10,
+      // Breaks: another stretch of road reaches the run at 0.95, and a straight board cuts into the bend at 0.047 (#15350).
+      for (const [s0, s1] of [[0.931, 0.944], [0.956, 0.0435], [0.0505, 0.075]]) sponsorHoarding(s0, s1, 1, 10.18, { h: 1.2, step: 10,
         palette: [[0.06, 0.28, 0.66], [0.94, 0.94, 0.94], [0.82, 0.10, 0.14]].flatMap((c) => [c, c, c]) });
       // Sponsor boards in 36 m one-colour blocks (#15316): the white, blue and red of the 2014 park; the LED boards stay on the pit straight.
       {

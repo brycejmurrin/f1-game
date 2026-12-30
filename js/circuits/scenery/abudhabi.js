@@ -824,8 +824,8 @@
       guardrail(0.05, 0.18, -1, 6, [0.75, 0.77, 0.80]);
       guardrail(0.32, 0.42, 1, 6, [0.75, 0.77, 0.80]);
       guardrail(0.90, 0.99, -1, 6, [0.75, 0.77, 0.80]);
-      sponsorHoarding(0.33, 0.41, 1, 6, RAIL_ADS);
-      sponsorHoarding(0.90, 0.944, -1, 6, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.33, 0.41, 1, 6.16, RAIL_ADS);
+      sponsorHoarding(0.902, 0.944, -1, 6.06, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.957, 0.985, -1, 6, RAIL_ADS);
       // Tyre-wall stacks at the tight corner exits, keyed off def.turns[] (racing frame, via sl()).
       // +k is a LEFT turn, whose outside is the right (+1).
