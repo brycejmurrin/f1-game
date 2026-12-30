@@ -1391,7 +1391,8 @@ test("the canvas's press-and-hold row: DELETE · START HERE · CLOSE act on that
   assert.deepEqual([row.style.left, row.style.bottom], ["10px", "10px"], "opens away from the bottom edge");
   chipsIn(row, "START HERE")[0].click();
   assert.deepEqual(plain(b.D.state().design.pts[0]), before[4], "START HERE on that point");
-  b.ctx.CssZoom = { of: () => 1.15 };
+  b.ctx.CssZoom = { of: () => 1.15, viewportRect: (el) => el.getBoundingClientRect() };
+  b.root.currentCSSZoom = 1.15;   // what an engine whose CssZoom.of() reads 1.15 carries
   const mapCanvas = b.root.querySelector("canvas");
   Object.defineProperty(mapCanvas, "offsetTop", { value: 46, configurable: true });
   Object.defineProperty(stage, "clientHeight", { value: 500, configurable: true });
@@ -1436,6 +1437,41 @@ test("the canvas's press-and-hold row: DELETE · START HERE · CLOSE act on that
   b.D.setTool("select");
   assert.equal(toolCalls[toolCalls.length - 1][1], undefined, "SELECT clears the ghost");
 });
+
+// Short landscape (css/editor.css): the toolbar is a second column of the stage, so the stage is wider than the map.
+// `old` = Safari < 26.4: the box comes without the zoom and there is no currentCSSZoom.
+for (const [name, zoom, old] of [["100%", 1, false], ["115%, visual-rect engine", 1.15, false], ["115%, Safari < 26.4", 1.15, true]]) {
+  test(`the hold menu opens at the press beside a toolbar column (UI SIZE ${name}) (#15547)`, () => {
+    const b = bootScreen();
+    let hooks = null;
+    const real = b.DC;
+    b.ctx.DesignerCanvas = { create: (c, h) => { hooks = h; return real.create(c, h); } };
+    openGreen(b);
+    const row = b.root.querySelector(".td-ctx"), stage = b.root.querySelector(".td-stage"), canvas = b.root.querySelector("canvas");
+    const define = (el, o) => { for (const [k, value] of Object.entries(o)) Object.defineProperty(el, k, { value, configurable: true }); };
+    define(stage, { clientWidth: 724, clientHeight: 460 });   // 640 map + 8 gap + 76 toolbar; the profile strip below
+    define(canvas, { clientWidth: 640, clientHeight: 400, offsetWidth: 640, offsetHeight: 400, offsetLeft: 0, offsetTop: 0 });
+    class Rect { constructor(x, y, width, height) { Object.assign(this, { x, y, left: x, top: y, width, height }); } }
+    const k = old ? 1 : zoom, create = b.dom.document.createElement;
+    canvas._rect = new Rect(0, 0, 640 * k, 400 * k);
+    if (!old) { b.root.currentCSSZoom = zoom; canvas.currentCSSZoom = zoom; }
+    b.dom.document.createElement = (tag) => {
+      const el = create(tag);
+      if (tag === "div") el.getBoundingClientRect = () => (old ? new Rect(0, 0, 100, 50) : new Rect(0, 0, 200, 100));   // the zoom: 2 probe
+      return el;
+    };
+    b.ctx.DOMRect = Rect;
+    b.ctx.getComputedStyle = (el) => ({ zoom: el === b.root ? String(zoom) : "1" });
+    vm.runInContext(read("js/ui/css-zoom.js"), b.ctx, { filename: absSrc("js/ui/css-zoom.js") });
+    const seat = () => [row.style.left, row.style.right, row.style.top, row.style.bottom];
+    hooks.onContext(5, { x: 600 * zoom, y: 50 * zoom });
+    assert.deepEqual(seat(), ["", "124px", "50px", ""], "right half: measured from the stage's edge, 724 - 600");
+    hooks.onContext(5, { x: 330 * zoom, y: 210 * zoom });
+    assert.deepEqual(seat(), ["", "394px", "", "250px"], "just past the middle of the map");
+    hooks.onContext(5, { x: 310 * zoom, y: 190 * zoom });
+    assert.deepEqual(seat(), ["310px", "", "190px", ""], "left half: from the press");
+  });
+}
 
 // ── Insight (js/editor/insight.js): TURNS, SPEED, TRACK OF THE DAY, START FROM ──
 const turnsList = (b) => walk(b.root).find((e) => e.getAttribute && e.getAttribute("aria-label") === "Corners, in driving order");

@@ -518,3 +518,39 @@ test("a grip drag's pointermove burst paints once per frame; release paints now"
   h.pr.destroy();
   assert.equal(queue.size, 0, "destroy() cancels a pending frame");
 });
+
+/** UI SIZE 115%: the real CssZoom over a canvas laid out at local (20, 30, w × h).
+ *  `old` = Safari < 26.4 (box without the zoom, no currentCSSZoom); else a visual-rect engine. */
+function zoomPage(ctx, canvas, old, w, h) {
+  const Z = 1.15;
+  class Rect { constructor(x, y, rw, rh) { Object.assign(this, { x, y, left: x, top: y, width: rw, height: rh }); } }
+  const real = ctx.document.createElement;
+  ctx.document.createElement = (tag) => {
+    const el = real(tag);
+    if (tag === "div") el.getBoundingClientRect = () => (old ? new Rect(0, 0, 100, 50) : new Rect(0, 0, 200, 100));   // the zoom: 2 probe
+    return el;
+  };
+  ctx.DOMRect = Rect;
+  ctx.getComputedStyle = (el) => ({ zoom: el === canvas ? "1.15" : "1" });
+  vm.runInContext(read("js/ui/css-zoom.js"), ctx, { filename: absSrc("js/ui/css-zoom.js") });
+  if (!old) canvas.currentCSSZoom = Z;
+  const k = old ? 1 : Z;
+  canvas._rect = new Rect(20 * k, 30 * k, w * k, h * k);
+  for (const [key, v] of [["clientWidth", w], ["clientHeight", h], ["offsetWidth", w], ["offsetHeight", h]]) Object.defineProperty(canvas, key, { value: v, configurable: true });
+  return Z;
+}
+
+for (const old of [true, false]) {
+  test(`UI SIZE 115%: a tap picks the grip under the finger (${old ? "Safari < 26.4, box without the zoom" : "visual-rect engine"}) (#15547)`, () => {
+    const h = boot();
+    const Z = zoomPage(h.ctx, h.canvas, old, W, H);
+    h.pr.resize();
+    const gs = h.grips();   // before a selection adds its own ring
+    for (const i of [1, 4, h.n - 2]) {
+      const g = gs[i], at = { x: (20 + g.x) * Z, y: (30 + g.y) * Z };
+      h.fire("pointerdown", at, 1, { pointerType: "touch" });
+      h.fire("pointerup", at, 1, { pointerType: "touch" });
+      assert.equal(h.pr.selected(), i, "the finger is on grip " + i);
+    }
+  });
+}
