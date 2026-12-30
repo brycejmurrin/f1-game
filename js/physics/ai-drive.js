@@ -137,7 +137,7 @@ const AiDrive = (function () {
   // passes the narrow zones cannot spare: ai-tactics, 5 seeds x 8 laps, settled
   // passes 48 base -> 33 with the time headway, 50 with this (conversion 4.8 %
   // both); docs/notes/AI-FIELD-RESEARCH.md has the street ablation.
-  function followGap(t, street, speed, tight, team, seat, other, stats, extra) {
+  function followGap(t, street, speed, tight, team, seat, other, stats, extra, wetness, fog) {
     const v = Math.max(speed || 0, 0);
     if (street) {
       return followBase(true) + lerp(-0.8, 2.2, t.awareness) * houseMul(team, 0.92, 1.08, "hold", seat, stats)
@@ -145,6 +145,8 @@ const AiDrive = (function () {
     }
     const tightN = clamp(tight || 0, 0, 1);
     let T = lerp(followTime(t, team, seat, other, stats), FOLLOW_TIGHT, tightN) + (extra || 0);
+    // Fog and spray share one visibility allowance. Fade it out as a pass tightens.
+    T += 0.10 * (fog ? 1 : wetness || 0) * (1 - tightN);
     // SPACING HALF (#1564). Aggression is zero-mean style. Open following stays
     // the historical headway (a permanent shrink moved the pace ladder > 0.5 %).
     // Bite only while a pass is tight (latched / armed / towing).
