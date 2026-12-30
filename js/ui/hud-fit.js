@@ -429,13 +429,19 @@ const HudFit = (function () {
     // layout. The outcome is a function of what is read here in the stacked state, so the same read replays it.
     const tyreFree = phone && tyreEl && !tyreEl.hidden && !tyreEl.hasAttribute?.("data-hl-user");
     const gmEl = document.getElementById("game-metrics");
-    const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, tR.left, tR.top, tR.height,
+    // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): capManual keeps that map out of leftBot, which places TYRES and
+    // LIMITS, so its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
+    // and only while a small panel (28svh, css/fonts-hud.css) still fits under it.
+    const manR = els.minimap && !els.minimap.hidden && capManual(els.minimap) ? els.minimap.getBoundingClientRect() : null;
+    const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72 ? manR.bottom : 0;
+    const leftPx = () => hStyle(root, "--hud-left-px", Math.max(leftBot, manBot).toFixed(1) + "px");
+    const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
       dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
     const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
     if (restackKey && restackKey === _tyreRestack.key) {
       ({ leftBot, metricsB } = _tyreRestack); tyreStack = limLeft = true;   // every write below is already in place
       document.body.classList.toggle("hud-tyre-stack", true); hStyle(root, "--hud-metrics-b", metricsB);
-      hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px"); hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
+      hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px"); leftPx();
     } else {
       // Stack TYRES under the map/gaps edge: always when its dock-top anchor would reach that edge, and
       // (force) when LIMITS takes the slot below. Divide by .hud-bottom zoom so painted y == minTopPx.
@@ -464,7 +470,7 @@ const HudFit = (function () {
       // — nothing zooms that subtree (see its own note in css/hud.css) — so handing
       // it the zoomed number would misplace the panel at every HUD SIZE but 100%.
       // Two vars for one edge is cheaper than one var and a unit bug.
-      hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
+      leftPx();
       // …and the panel's OWN bottom, so the track-limits chip can stack BELOW it in
       // left mode instead of under it. One direction only: the map decides where the
       // panel goes, the panel decides where the chip goes. Feeding the panel's own
@@ -484,7 +490,7 @@ const HudFit = (function () {
         tyreStack = restacked = true;
         document.body.classList.toggle("hud-tyre-stack", true);
         hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px");
-        hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
+        leftPx();
       }
       // Stored only when it ENDED re-stacked, keyed on that state (the next fit starts there): one read, on a miss.
       _tyreRestack = restacked ? { key: readRestackKey(), leftBot, metricsB } : null;

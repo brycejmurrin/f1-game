@@ -683,3 +683,49 @@ test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change
     assert.deepEqual([P.hudProfile, P.hudMapVis, P.hudGapsVis], ["standard", "on", "on"], "Undo restores the style and both rows");
   } finally { g.close(); }
 });
+
+/** The phone HUD at 852x393 (or W x H) with a map the player placed at `map` [left, top, width, height]. */
+function panelRun({ map, manual = true, hidden = false, panel = null, ...o }) {
+  const h = bootHudPhone({ scale: 1, ...o });
+  const { R, els, root } = h, doc = h.sb.document;
+  h.top._rect = R(h.W / 2 - 150, 8, 300, 50);
+  h.gaps._rect = R(140, 8, 80, 40);
+  h.dockL._rect = R(0, h.H - 110, 140, 110); h.dockR._rect = R(h.W - 140, h.H - 110, 140, 110);
+  h.tyre._rect = R(20, h.H - 160, 90, 40);
+  els.minimap._rect = R(...map); els.minimap.hidden = hidden;
+  if (manual) for (const a of ["data-hl", "data-hl-user"]) els.minimap.setAttribute(a, "");
+  if (panel) {
+    const gm = doc.getElementById("game-metrics");
+    gm.hidden = false; gm.dataset.pos = "left";
+    gm.getBoundingClientRect = () => R(8, (parseFloat(root.style.getPropertyValue("--hud-left-px")) || 136) + 8, 280, panel);
+  }
+  for (let i = 0; i < 4; i++) h.refit();
+  const v = (k) => root.style.getPropertyValue(k);
+  return { px: parseFloat(v("--hud-left-px")), tyre: [v("--hud-left-h"), v("--hud-tyre-top"), v("--hud-tyre-max-h"), v("--hud-z-top"), v("--hud-z-bot"), root.dataset.limitsLeft],
+    metricsB: v("--hud-metrics-b"), map: els.minimap.getBoundingClientRect() };
+}
+
+test("the developer panel's top edge clears a hand-placed upper-left map; TYRES, LIMITS and the map stay (#15782)", () => {
+  for (const [W, H] of [[852, 393], [393, 852], [1024, 768]]) {
+    const map = [20, 12, 130, 130], at = (o) => panelRun({ W, H, map, ...o });
+    const on = at({}), off = at({ hidden: true, map: [0, 0, 0, 0] });
+    assert.equal(on.px, 142, `${W}x${H}: the edge is the map's painted bottom`);
+    assert.ok(off.px < on.px, `${W}x${H}: a hidden map claims no room`);
+    assert.deepEqual(on.tyre, off.tyre, `${W}x${H}: what places TYRES and LIMITS does not see the hand-placed map`);
+    assert.deepEqual([on.map.left, on.map.top, on.map.width], [20, 12, 130], "the authored map is not moved or resized");
+  }
+});
+
+test("the developer panel ignores a hand-placed map outside its corner, and an automatic map reads as before (#15782)", () => {
+  const none = panelRun({ map: [0, 0, 0, 0], hidden: true }).px;
+  assert.equal(panelRun({ map: [600, 12, 130, 130] }).px, none, "a map on the right");
+  assert.equal(panelRun({ map: [20, 230, 130, 130] }).px, none, "a map in the lower half");
+  assert.equal(panelRun({ map: [20, 12, 320, 320] }).px, none, "a map so tall that no panel fits under it");
+  assert.ok(panelRun({ map: [10, 8, 130, 130], manual: false }).px >= 138, "the automatic map still pushes the panel down");
+});
+
+test("an open developer panel settles under the map: its own bottom never feeds its top (#15782)", () => {
+  const run = panelRun({ map: [20, 12, 130, 130], panel: 80 });
+  assert.equal(run.px, 142);
+  assert.equal(parseFloat(run.metricsB), 230, "LIMITS hangs below the panel at its new place");
+});
