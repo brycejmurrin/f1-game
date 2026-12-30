@@ -40,6 +40,7 @@ const CareerRestorePoints = (function () {
       return failed;
     }
     const priorTo = new WeakMap();   // capture() result -> the stored rows before it, unread until uncapture()
+    const claimed = new Set();       // ids of points a capture with another reason was told already hold its save
     const captureHealth = new Map(), captureOwners = new Map();
     function health() {
       return [...captureHealth].map(([key, value]) => Object.assign({ flavour: key.split(".")[0], slot: +key.split(".")[1] }, value));
@@ -161,7 +162,10 @@ const CareerRestorePoints = (function () {
       if (!json || (options.requireSheets && setups === undefined)) return finish(refused("invalid-or-too-large"));
       return finish(await change(key, (stored) => {
         const items = validItems(stored, LIMIT - 1);
-        if (items[0] && items[0].json === json && items[0].setups === setups) return { result: { ok: true, durable: true, id: items[0].id, duplicate: true } };
+        if (items[0] && items[0].json === json && items[0].setups === setups) {
+          if (items[0].reason !== reason) claimed.add(items[0].id);
+          return { result: { ok: true, durable: true, id: items[0].id, duplicate: true } };
+        }
         const at = now(), id = at.toString(36) + "-" + (++sequence).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
         const result = { ok: true, durable: true, id };
         priorTo.set(result, stored);
@@ -169,14 +173,16 @@ const CareerRestorePoints = (function () {
         return { result, items };
       }));
     }
-    // Take back a capture whose restore wrote nothing: the points before it return, under any taken since (#15494).
-    // Best effort: if this write fails too, the history stays as the capture left it.
-    async function uncapture(key, saved) {
-      if (!saved || !priorTo.has(saved)) return;   // nothing captured, or a duplicate that added no point
-      await change(key, (stored) => {
+    // Take back a capture whose restore or import wrote nothing: the points before it return, under any taken
+    // since (#15494, #15523). Two captures of one slot are taken back newest first, one after the other.
+    // Best effort: if this write fails too, the history stays as the capture left it and the result says so.
+    async function uncapture(flavour, i, saved) {
+      const key = slotKey(flavour, i);
+      if (!key || !saved || !priorTo.has(saved)) return { ok: true, durable: true };   // nothing captured, or a duplicate that added no point
+      return change(key, (stored) => {
         const items = validItems(stored), at = items.findIndex((x) => x.id === saved.id);
-        // Newer points may have pushed ours out already: leave that history alone.
-        return { result: { ok: true, durable: true }, items: at < 0 ? null : items.slice(0, at).concat(validItems(priorTo.get(saved))).slice(0, LIMIT) };
+        // Newer points may have pushed ours out already, or another capture relies on it: leave that history alone.
+        return { result: { ok: true, durable: true }, items: at < 0 || claimed.has(saved.id) ? null : items.slice(0, at).concat(validItems(priorTo.get(saved))).slice(0, LIMIT) };
       });
     }
     // One transaction over a slot's stored points: edit(stored) returns { result, items? }; no items writes nothing.
@@ -271,7 +277,7 @@ const CareerRestorePoints = (function () {
         // A damaged slot can't be kept: skip its snapshot and say so (#6604).
         const current = parse(p.session), snapshot = damaged(current, token.flavour) ? "skipped-damaged" : null;
         let saved = null;
-        const undone = async (result) => { await uncapture(slotKey(token.flavour, token.slot), saved); return result; };
+        const undone = async (result) => { await uncapture(token.flavour, token.slot, saved); return result; };
         if (current && !snapshot) {
           saved = await capture(token.flavour, token.slot, current, { reason: "before-restore", requireSheets: p.setups !== undefined });
           if (!saved.ok) return saved;
@@ -300,11 +306,11 @@ const CareerRestorePoints = (function () {
         return Object.assign({}, result, { reloadRequired: result.ok === true }, snapshot && { snapshot });
       } catch (_) { return refused("restore-failed"); }
     }
-    return { capture, list, preview, restore, health, limits: { perSlot: LIMIT, snapshotBytes: SNAPSHOT_BYTES, progressBytes: PROGRESS_BYTES, identityBytes: IDENTITY_BYTES, setupBytes: SETUP_BYTES, totalBytes: LIMIT * SNAPSHOT_BYTES * 6 } };   // sheets add at most setupBytes a point
+    return { capture, uncapture, list, preview, restore, health, limits: { perSlot: LIMIT, snapshotBytes: SNAPSHOT_BYTES, progressBytes: PROGRESS_BYTES, identityBytes: IDENTITY_BYTES, setupBytes: SETUP_BYTES, totalBytes: LIMIT * SNAPSHOT_BYTES * 6 } };   // sheets add at most setupBytes a point
   }
   let instance;
   const current = () => instance || (instance = create());
-  return { create, capture: (...args) => current().capture(...args), list: (...args) => current().list(...args),
+  return { create, capture: (...args) => current().capture(...args), uncapture: (...args) => current().uncapture(...args), list: (...args) => current().list(...args),
     preview: (...args) => current().preview(...args), restore: (...args) => current().restore(...args), health: () => current().health() };
 })();
 Object.freeze(CareerRestorePoints);
