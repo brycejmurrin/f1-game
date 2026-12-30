@@ -33,3 +33,11 @@ test("fog and overcast are real weathers (#11539 m1); storm still folds into rai
   assert.equal(resolveKnobs({ track: "monaco", tod: "day", wx: "overcast", lighting: L }).key, "monaco|day|overcast");
   assert.throws(() => resolveKnobs({ track: "monaco", tod: "day", wx: "snow", lighting: L }), /wx: one of/);
 });
+
+test("storm reports the grade source and retains rain settings for other controls", () => {
+  const { key, rows } = resolveKnobs({ track: "spa", tod: "night", wx: "storm", ids: ["tint", "lampLevel", "sunElev"], lighting: L });
+  assert.equal(key, "spa|night|rain");
+  assert.deepEqual(rows.map(r => r.key), ["spa|night|storm", "spa|night|rain", "spa|night|dry"]);
+  assert.equal(rows[0].resolved, L.presets["spa|night|storm"].tint);
+  assert.equal(rows[0].from, "track");
+});

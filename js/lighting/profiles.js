@@ -12,7 +12,7 @@ const LightStore = (() => {
   // THE profile key, "<track>|<tod>|<weather>" (#7927 m7c): key(), garageLamps()
   // and copyToTracks() all build it here. tod "default" is the circuit's own
   // (night ? "night" : "day"); a STORM resolves (and tunes) the RAIN profile: it is
-  // rain's look darkened by Atmosphere's storm block, not a sixth set of 50 shipped presets.
+  // rain with Atmosphere's storm effects and an optional shipped colour grade.
   function profileKey(id, tod, night, w) {
     if (tod === "default") tod = night ? "night" : "day";
     return `${id}|${tod}|${w === "storm" ? "rain" : w}`;
@@ -31,6 +31,9 @@ const LightStore = (() => {
       "nightAmbLift", "cityGlowWarm", "weatherSunMute", "overcastFogMul", "fogWxMul"]);
 
     let profiles = {};
+    // Only the live renderer resolves these temporary layers. Copy, export,
+    // persist and garage previews always read the player's tuner profiles.
+    let photo = null, look = null;
     {
       const saved = store.get("lightTune", null);
       if (saved && typeof saved === "object") {
@@ -134,17 +137,9 @@ const LightStore = (() => {
       return F["*" + k.slice(i)] || null;
     }
 
-    function mergePerChunkShipped(k, v, F) {
-      let trackPin = null;
-      if (F && k && F[k] && typeof F[k].perChunkLights === "number") {
-        trackPin = F[k].perChunkLights;
-        v = trackPin;
-      }
-      const c = condLayer(F);
-      if (c && typeof c.perChunkLights === "number") {
-        v = trackPin !== null ? Math.max(trackPin, c.perChunkLights) : c.perChunkLights;
-      }
-      return v;
+    function pin(row, id) {
+      const v = row?.[id];
+      return typeof v === "number" ? v : undefined;
     }
 
     // The SHIPPED value of one knob at key k (already keyFor()-mapped): the
@@ -152,16 +147,14 @@ const LightStore = (() => {
     // `shippedMax` (knobs.js: carEnvCube on phones) caps what a preset may stamp
     // there; the player's own layers may still exceed it.
     function shippedAt(k, d, condition = condLayer(window.LightPresets)) {
-      let v = d.def;
-      const F = window.LightPresets || null;
-      if (F && F["*"] && typeof F["*"][d.id] === "number") v = F["*"][d.id];
-      const shared = sharedCond(F, k);
-      if (shared && typeof shared[d.id] === "number") v = shared[d.id];
-      if (d.id === "perChunkLights") v = mergePerChunkShipped(k, v, F);
-      else {
-        if (F && k && F[k] && typeof F[k][d.id] === "number") v = F[k][d.id];
-        if (condition && typeof condition[d.id] === "number") v = condition[d.id];
-      }
+      const F = window.LightPresets, id = d.id;
+      const track = pin(F?.[k], id), time = pin(condition, id);
+      // A storm borrows rain's save slot. Its optional colour grade only
+      // overrides shipped defaults, so tuner and photo edits still win.
+      const storm = G.raceWeather === "storm" && k?.endsWith("|rain")
+        ? F?.[k.slice(0, -4) + "storm"] : null;
+      let v = time ?? pin(storm, id) ?? track ?? pin(sharedCond(F, k), id) ?? pin(F?.["*"], id) ?? d.def;
+      if (id === "perChunkLights" && track != null) v = Math.max(v, track);
       if (typeof d.shippedMax === "number") v = Math.min(v, d.shippedMax);
       return v;
     }
@@ -196,7 +189,7 @@ const LightStore = (() => {
     function liveEffects(rebuilt, reapply, reinit, fromApplyRace) {
       const track = G.track;
       if (rebuilt && track) { track._lights = null; track._alwaysLights = null; }
-      if (reapply && !fromApplyRace && track && G.state !== "menu" && G.state !== "select")
+      if (reapply && !fromApplyRace && track && (photo || (G.state !== "menu" && G.state !== "select")))
         G.applyRaceSettings();
       if (reinit && (G.viewRainfall ? G.viewRainfall() > 0.01 : G.wxArc.isWetRoad())) G.wxArc.seedDrizzle();
     }
@@ -207,11 +200,11 @@ const LightStore = (() => {
     // track._lights; opts.heldOnly lands just those at the fade's end (#5990).
     const BAKE_IDS = new Set(["lampNearClamp", "lampBake", "tailLightEmit"]);
     const held = (d) => !!d.rebuild || BAKE_IDS.has(d.id);
-    function valueAt(k, d, condition = condLayer(window.LightPresets)) {
+    function valueAt(k, d, condition = condLayer(window.LightPresets), rows = profiles) {
       const kk = keyFor(d.id, k);
       let v = shippedAt(kk, d, condition);
-      if (typeof profiles["*"]?.[d.id] === "number") v = profiles["*"][d.id];
-      if (typeof profiles[kk]?.[d.id] === "number") v = profiles[kk][d.id];
+      if (typeof rows["*"]?.[d.id] === "number") v = rows["*"][d.id];
+      if (typeof rows[kk]?.[d.id] === "number") v = rows[kk][d.id];
       return clamp(v, d.min, d.max);
     }
 
@@ -231,7 +224,8 @@ const LightStore = (() => {
       for (const d of TUNE_DEFS) {
         if (hold && held(d)) continue;
         if (only && !held(d)) continue;
-        const v = valueAt(k, d);
+        // Festive geometry is baked on track load and has no photo preview.
+        const v = photo && d.id !== "festive" ? valueAt(k, d, undefined, photo) : look?.[d.id] ?? valueAt(k, d);
         if (LT[d.id] === v) continue;
         LT[d.id] = v;
         if (d.rebuild) rebuilt = true;
@@ -239,6 +233,39 @@ const LightStore = (() => {
         if (APPLY_RACE_IDS.has(d.id)) reapply = true;
       }
       liveEffects(rebuilt, reapply, reinit, fromApplyRace);
+    }
+
+    function beginPhoto() {
+      photo = {};
+      try { apply(); } catch (err) { photo = null; apply(); throw err; }
+    }
+    function endPhoto() {
+      if (!photo) return;
+      photo = null;
+      apply();
+      if (G.track && (G.state === "menu" || G.state === "select")) G.applyRaceSettings();
+    }
+    function resetPhoto() { if (photo) { photo = {}; apply(); } }
+    function photoDirty() { return !!photo && Object.keys(photo).length > 0; }
+    function setLook(id, v) {
+      if (!DEF.has(id) || !Number.isFinite(v)) return;
+      (look ||= {})[id] = v;
+      if (!photo) LT[id] = v;
+    }
+    function clearLook() { look = null; if (!photo) apply(); }
+    function setPhoto(id, v) {
+      const d = DEF.get(id), k = keyFor(id, key());
+      if (!photo || !d || !k || id === "festive" || !Number.isFinite(v)) return false;
+      v = clamp(v, d.min, d.max);
+      const row = photo[k] ||= {};
+      if (v === shipVal(k, d)) delete row[id];
+      else row[id] = v;
+      if (!Object.keys(row).length) delete photo[k];
+      if (LT[id] !== v) {
+        LT[id] = v;
+        liveEffects(!!d.rebuild, APPLY_RACE_IDS.has(id), !!d.reinitRain, false);
+      }
+      return true;
     }
 
     function set(id, v) {
@@ -249,8 +276,9 @@ const LightStore = (() => {
       // (or a panel re-write of the current number) used to re-run
       // applyRaceSettings / null track._lights / re-seed rain every time —
       // lighting applied twice for one setting.
-      const changed = LT[id] !== v;
-      LT[id] = v;
+      const changed = !photo && LT[id] !== v;
+      if (look) delete look[id];
+      if (!photo) LT[id] = v;
       const k = keyFor(id, key());
       if (k) {
         const prof = profiles[k] || (profiles[k] = {});
@@ -384,6 +412,7 @@ const LightStore = (() => {
     }
 
     const api = {
+      beginPhoto, endPhoto, resetPhoto, photoDirty, setPhoto, setLook, clearLook,
       key, garageLamps, apply, set, persist, copyToTracks, restore, tuned, reset, shipped,
       get profiles() { return profiles; },
       set profiles(v) { profiles = v || {}; },
