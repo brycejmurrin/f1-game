@@ -1768,7 +1768,7 @@ test("apex-eval: the shapeOf helper it injects into the page parses (named fn ex
   assert.equal(win.__shape([1, 2]).startsWith("Array(2)"), true);
 });
 
-function runCaptureFixture(childSource, status = 1) {
+function runCaptureFixture(childSource, status = 1, flags = []) {
   const fixture = mkTmpDir("shot-capture-job-");
   const worker = "tools/shot/capture-job.mjs";
   for (const source of [worker, "tools/mcp/job-admission.mjs", "tools/lib/process-tree.mjs", "tools/lib/proc-stat-reader.mjs", "tools/lib/cli-args.mjs"]) {
@@ -1778,7 +1778,7 @@ function runCaptureFixture(childSource, status = 1) {
   }
   fs.writeFileSync(path.join(fixture, "tools/shot/shot.mjs"), childSource);
 
-  const result = spawnSync(process.execPath, [worker, "30", "bahrain", "0.2", "park", "capture.png"], {
+  const result = spawnSync(process.execPath, [worker, "30", "bahrain", "0.2", "park", "capture.png", ...flags], {
     cwd: fixture,
     encoding: "utf8",
     timeout: 15_000,
@@ -1823,8 +1823,8 @@ test("capture job rejects malformed evidence after a successful child exit", () 
   assert.match(stderr, /capture output verification failed:/);
 });
 
-test("capture job fingerprints the decoded PNG and producer preview bytes", () => {
-  const { verdict, fixture } = runCaptureFixture(`
+function cameraFixture(mode, flags, status) {
+  return runCaptureFixture(`
     import { writeFileSync } from "node:fs";
     import sharp from "sharp";
     const output = process.argv[5];
@@ -1832,9 +1832,25 @@ test("capture job fingerprints the decoded PNG and producer preview bytes", () =
     await sharp({ create: { width, height, channels: 3, background: "#448877" } }).png({ compressionLevel: 0 }).toFile(output);
     writeFileSync(output + ".capture.json", JSON.stringify({ viewport: { width, height },
       renderer: { positive: true, actual: "webgl2" }, pixels: { meaningful: true }, browser: { actual: { renderer: "fixture" } },
-      frame: { camera: { mode: "park" } }, state: { render: { scale: 1 } } }));
-  `, 0);
+      frame: { camera: { mode: ${JSON.stringify(mode)} } }, state: { render: { scale: 1 } } }));
+  `, status, flags);
+}
+
+test("capture job rejects a different observed camera when pinned", () => {
+  const { verdict, stderr } = cameraFixture("chase", ["--race-camera=helmet"], 1);
+  assert.deepEqual(verdict, { ok: false, error: "capture_output_invalid", phase: "verify-output" });
+  assert.equal(stderr.trim(), "capture output verification failed: requested helmet, observed chase");
+});
+
+test("capture job accepts the active driving camera for unpinned park", () => {
+  const { verdict } = cameraFixture("chase", [], 0);
+  assert.deepEqual([verdict.requestedView, verdict.requestedRaceCamera, verdict.camera], ["park", null, "chase"]);
+});
+
+test("capture job fingerprints the decoded PNG and producer preview bytes", () => {
+  const { verdict, fixture } = cameraFixture("helmet", ["--race-camera", "helmet"], 0);
   assert.deepEqual([verdict.ok, verdict.width, verdict.height], [true, 800, 320]);
+  assert.deepEqual([verdict.requestedView, verdict.requestedRaceCamera, verdict.camera], ["park", "helmet", "helmet"]);
   const png = fs.readFileSync(path.join(fixture, verdict.artifact));
   const preview = fs.readFileSync(path.join(fixture, `${verdict.artifact}.preview.jpg`));
   assert.deepEqual(verdict.evidence, { ...captureFingerprint(png), preview: captureFingerprint(preview) });
@@ -2528,6 +2544,7 @@ test("capture request receipts recover one reserved launch across independent ow
   const shot = read(owner.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza" }));
   const sameShot = read(peer.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza", frac: 0.2, view: "park" }));
   assert.equal(shot.jobId, sameShot.jobId);
+  assert.equal(read(peer.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza", raceCamera: "helmet" })).error, "job_request_conflict");
   assert.equal(read(peer.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza", frac: 0.3 })).error, "job_request_conflict");
   assert.equal(read(peer.apex_job_start({ requestId, kind: "capture_shot", track: "monza" })).error, "job_request_conflict");
   assert.deepEqual(gates, ["go\n", "go\n"]);
