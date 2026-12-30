@@ -23,7 +23,7 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap). Fetch the deploy tip before pinning the source.
 
 ### Cheat sheet (read once)
 
@@ -36,7 +36,6 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 - **CI:** never poll Actions; `cursor-subscriptions-subscribe_github_ci` needs `options: { repo, branch }` (read `~/.cursor/skills-cursor/subscribe` once), then end the turn — §Floor waits and ship-pr off Claude.
 - **Floor waits:** `sleep` ≥ 20s and poll loops are hook-blocked; use `wait-for.mjs` in the paragraph below (not `sleep && tail`).
 - **Codex mirror skills:** a skill in `tests/unit/f1-dev-tools-codex.test.mjs` `reviewed` digests needs that digest refreshed in the same PR when its `.claude/skills/<name>/SKILL.md` changes.
-- **Known Cursor-VM verify reds (env, until #12045):** `tests/unit/merge-train.test.mjs` "SCREEN ON OPEN"; `tests/unit/flake-tally.test.mjs` (HTTP 401). Note as unrelated if they are the only failures.
 
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
@@ -63,8 +62,8 @@ Because the write looks owner-made, the worker holds itself to this allow-list:
 - Prefer `ManagePullRequest` / `EditPullRequestLabels` (app `cursor`) for PR writes.
 `byOwner` in `tools/ci/lib/provenance.mjs` is login === owner AND `performed_via_github_app` null, and a
 `GH_TOKEN` write has exactly that shape, so `byOwner` returns TRUE for it: a Cursor label or `decision:` comment is
-indistinguishable from Bryce's own click. Only the `cursor:bc-` comment beside it (`scriptedShadow`) and the allow-list guard it, and the
-token's scope is open for Bryce (Bryce, Dec 11: document the risk, decide later; the code fix is #10986, waiting on his ruling). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
+indistinguishable from Bryce's own click. Only the `cursor:bc-` comment beside it (`scriptedShadow`) and the allow-list guard it:
+Bryce accepted the risk 2026-12-11 (#10986). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
@@ -82,7 +81,10 @@ Symbols go through apex-lsp (`lsp` op `outline`, `definition`, `callers`, then `
 the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Exception: the
 read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called, at most once
 per push each, when the card exists on your branch. A Cursor cloud agent spawns any card (`.claude/agents` too) with
-`CreateAgent` `subagent_type` matching the card `name`; Claude Code uses Task. Gate order:
+`CreateAgent` `subagent_type` matching the card `name`; Claude Code uses Task.
+A child does not see your brief: paste the 3–5 tool and path rules it needs, and end its prompt with
+`CHILD_TOOLS: lsp=<n> grep=<n> read=<n>` for it to fill in. Before citing or editing a `path:line` a child returned,
+confirm it on disk and list it in the Plan as `VERIFIED_PATHS: …`; an unchecked path stays **not covered**. Gate order:
 edit, `npm run gen`, `tooling-fast --changed` once, commit, push. One more gate only when GitHub says
 CONFLICTING. Cursor's entry is `.cursor/rules/apex-shared.mdc`.
 

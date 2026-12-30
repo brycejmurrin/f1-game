@@ -291,3 +291,57 @@ test("THIS WEEKEND: the sprint sheet names the player's place, and awards no bad
   assert.equal(run("sprint", { retired: true, finished: false, dnf: "engine" }).rows[0], "EVENT | NOT CLASSIFIED");
   assert.equal(run(null).badges, 1, "an ordinary race still counts");
 });
+
+test("a practice run or drill to the flag leaves CONTINUE's saved session alone; a race and a time trial record theirs (#15719)", () => {
+  const car = { driverId: "a", code: "AAA", name: "Alpha", team, isPlayer: true, finished: true, best: 90, finishTime: 100 };
+  const h = boot({ cars: [car] });
+  vm.runInContext(src("js/ui/share-code.js"), h.ctx, { filename: absSrc("js/ui/share-code.js") });
+  const ShareCode = vm.runInContext("ShareCode", h.ctx);
+  h.G.store = vm.runInContext("GameStore.store", h.ctx);
+  h.G.player = car;
+  const last = () => { const s = ShareCode.lastSession(h.G.store); return s && [s.trackId, s.session, s.at]; };
+  const saved = { trackId: "monza", session: "race", at: 1 };
+  const arm = (practice) => { ShareCode.recordSession(h.G.store, saved); h.G.practice = practice; };
+  // lastSession() drops a circuit the game does not have.
+  vm.runInContext('Tracks.LIST.push({ id: "monza", name: "MONZA", gp: "monza GP", classic: false })', h.ctx);
+
+  arm(true); h.api.buildResults([car]);
+  assert.deepEqual(last(), ["monza", "race", 1], "practice changes nothing");
+  arm(false); h.api.buildResults([car]);
+  assert.deepEqual(last().slice(0, 2), ["bahrain", "race"], "a race is recorded");
+  arm(true); h.api.buildTTResults();   // G.practice is true for every time trial (session-kind.js)
+  assert.deepEqual(last().slice(0, 2), ["bahrain", "tt"], "a time trial is recorded");
+});
+
+test("the results pane pins 4, 2 or 1 rows by its height, and holds the count inside the quarter-row band (#15719)", () => {
+  const ROW = 44, frames = [];
+  const cars = ["a", "b", "c", "d", "e"].map((id, i) => ({
+    driverId: id, code: id.toUpperCase(), name: id, team, isPlayer: i === 4, finished: true, best: 90 + i, finishTime: 100 + i,
+  }));
+  const h = boot({ cars, globals: { requestAnimationFrame: (fn) => frames.push(fn) } });
+  h.G.player = cars[4];
+  const table = h.els.resultsTable;
+  // mini-dom has no child combinator, and the sheet asks for "ranking list > row".
+  const all = table.querySelectorAll;
+  table.querySelectorAll = (sel) => {
+    const [parent, child] = sel.split(" > ");
+    return child ? all(child).filter((el) => el.parentNode.matches(parent)) : all(sel);
+  };
+  // Real build, then layout at `rows` pane rows, then the frames the sheet queued to fit its pins.
+  const pinsAt = (rows, prev) => {
+    table.children.length = 0;
+    if (prev) table.dataset.pins = prev; else delete table.dataset.pins;
+    h.api.buildResults(cars.slice());
+    const listed = table.querySelectorAll('.res-row[role="listitem"]');
+    assert.equal(listed.length, cars.length);
+    for (const r of listed) r._rect = { left: 0, top: 0, right: 300, bottom: ROW, width: 300, height: ROW };
+    table._client = rows * ROW;
+    while (frames.length) frames.shift()();
+    return table.dataset.pins;
+  };
+  // A first fit has no count to hold: the thresholds alone decide.
+  assert.deepEqual([7, 6.25, 6.2, 4.25, 4.2, 3.3].map((r) => pinsAt(r)), ["4", "4", "2", "2", "1", "1"]);
+  // Inside the band the count in place holds, in both directions; outside it moves.
+  assert.deepEqual([[6.1, "4"], [6.4, "2"], [4.1, "2"], [4.4, "1"]].map((a) => pinsAt(...a)), ["4", "2", "2", "1"], "held");
+  assert.deepEqual([[5.9, "4"], [6.6, "2"], [3.9, "2"], [4.6, "1"]].map((a) => pinsAt(...a)), ["2", "4", "1", "2"], "moved");
+});

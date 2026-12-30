@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { settleLayout, compareSweepPaths } from '../../tools/ui/explorer/transitions.mjs';
+import { settleLayout, settleSummary, compareSweepPaths } from '../../tools/ui/explorer/transitions.mjs';
 
 const plain = value => JSON.parse(JSON.stringify(value));
-function fixture({ children = 1, ids = true, adaptation = { pair: 'off' }, throwOnRect = false, animations = null } = {}) {
+function fixture({ children = 1, ids = true, adaptation = { pair: 'off' }, throwOnRect = false, animations = null, PerformanceObserver } = {}) {
   let now = 0, sequence = 0;
   const pending = new Map(), timers = new Map(), cancelled = [];
   const node = (id, tagName = 'DIV') => ({ id, tagName, nodeType: 1, dataset: {}, children: [], parentElement: null,
@@ -21,7 +21,7 @@ function fixture({ children = 1, ids = true, adaptation = { pair: 'off' }, throw
     querySelectorAll: selector => [scope, ...scope.children].filter(e => `#${e.id}` === selector),
     ...(animations ? { getAnimations: () => animations } : {}),
   };
-  const context = { document, CSS: { escape: value => value }, performance: { now: () => now },
+  const context = { document, PerformanceObserver, CSS: { escape: value => value }, performance: { now: () => now },
     requestAnimationFrame: callback => { const id = ++sequence; pending.set(id, callback); return id; },
     cancelAnimationFrame: id => { cancelled.push(id); pending.delete(id); },
     setTimeout: (callback, ms) => { const id = ++sequence; timers.set(id, { callback, at: now + ms }); return id; },
@@ -81,6 +81,56 @@ test('stalled rAF has an independent deadline and cancels its pending callback',
   assert.equal(dom.pending.size + dom.timers.size, 0, 'late callbacks cannot restart sampling');
 });
 
+test('an unsettled result names the moving element, or the frame gap when nothing moved (#15841)', async () => {
+  const moving = fixture({ children: 2 }), movingPromise = moving.start();
+  for (let n = 1; n <= 120; n++) moving.frame(children => { children[1].rect = { x: n, y: 0, width: 100, height: 50 }; }, 1);
+  const moved = plain(await movingPromise);
+  assert.equal(moved.stable, false);
+  assert.equal(moved.geometry.changedFrames, 119, 'the first frame has nothing to compare with');
+  assert.equal(moved.geometry.last.length, moved.history.limits.geometryChanges);
+  assert.deepEqual(moved.geometry.last.at(-1), { frame: 120, elapsedMs: 120, changed: 1, removed: 0, selectors: ['#item-1'] });
+  assert.equal(moved.longTasks, null, 'no longtask support is unknown, not zero');
+
+  let disconnected = 0;
+  class PerformanceObserver {
+    static supportedEntryTypes = ['longtask'];
+    observe() {}
+    takeRecords() { return [{ duration: 1880 }]; }
+    disconnect() { disconnected++; }
+  }
+  const held = fixture({ PerformanceObserver }), heldPromise = held.start();
+  held.frame(); held.frame();
+  held.expire();
+  const starved = plain(await heldPromise);
+  assert.equal(starved.stable, false);
+  assert.equal(starved.frames, 2);
+  assert.equal(starved.maxFrameGapMs, 1960);
+  assert.deepEqual(starved.longTasks, { count: 1, totalMs: 1880, maxMs: 1880 });
+  assert.equal(starved.geometry.changedFrames, 0);
+  assert.equal(disconnected, 1);
+  const line = settleSummary(starved);
+  assert.match(line, /"frames":2,"elapsedMs":2000,"maxFrameGapMs":1960/);
+  assert.match(line, /"classification":\[\]/);
+});
+
+test('after a full re-render only the node that moved is named', async () => {
+  const dom = fixture({ children: 6 }), promise = dom.start();
+  dom.frame();
+  dom.frame(children => { dom.scope.children = children.map((c, i) => ({ ...c, rect: { ...c.rect, x: i === 5 ? 7 : 0 } })); });
+  for (let n = 0; n < 8; n++) dom.frame();
+  const { geometry } = plain(await promise);
+  assert.equal(geometry.changedFrames, 1);
+  assert.deepEqual(geometry.last[0].selectors, ['#item-5']);
+});
+
+test('a node replaced by an identical one every frame still settles', async () => {
+  const dom = fixture(), promise = dom.start();
+  for (let n = 0; n < 8; n++) dom.frame(children => { dom.scope.children = [{ ...children[0] }]; });
+  const result = plain(await promise);
+  assert.equal(result.stable, true);
+  assert.equal(result.geometry.changedFrames, 0);
+});
+
 test('fixed geometry with alternating classifier values never claims settlement or a game defect', async () => {
   const dom = fixture(), promise = dom.start();
   for (let n = 1; n <= 120; n++) dom.frame(children => { children[0].dataset.pair = n % 2 ? 'on' : 'off'; }, 1);
@@ -88,6 +138,8 @@ test('fixed geometry with alternating classifier values never claims settlement 
   assert.equal(result.stable, false);
   assert.equal(result.frames, 120);
   assert.equal(context.changes, 120);
+  const { final, truncated } = JSON.parse(settleSummary(result)).classification[0];
+  assert.deepEqual([final.frame, final.adaptation.pair, truncated], [120, 'off', true], 'the summary carries the last state, not the first 16');
   assert.equal(context.revisited, 119);
   assert.equal(context.alternating, 119);
   assert.equal(context.states.length, result.history.limits.statesPerContext);

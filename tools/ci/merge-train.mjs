@@ -1662,10 +1662,12 @@ export const looseRun = (stash, run = spawnSync) => (exe, argv, o = {}) => {
   if (r.status === 1 && !r.error && rows.length && !/^(?:OVER|UNBOOKED)\s/m.test(String(r.stdout || ""))) { stash.push(...rows); return { ...r, status: 0 }; }
   return r;
 };
-/** The fold diff tolerance-diff reads: the index (the fold's tree, read-tree) against HEAD, its own paths. */
-const TOL_DIFF = ["diff", "--cached", "-U0", "--no-color", "HEAD", "--", "tests", "js", "css", "index.html", "sw.js"];
-/** A car whose paths can move tolerance-diff's verdict (a test, a production file, the exceptions file). */
-const TOL_SCOPE = /^(?:tests|js|css)\/|^index\.html$|^sw\.js$/;
+/** The fold diff tolerance-diff reads: the index (the fold's tree, read-tree) against HEAD, the paths its own gitDiff
+ *  reads. `tools` is there for deleted subjects only: without it a car that deletes a tool with its test reads as a
+ *  bare test deletion and is left out (#15746: #15614, #15629). */
+const TOL_DIFF = ["diff", "--cached", "-U0", "--no-color", "HEAD", "--", "tests", "js", "css", "index.html", "sw.js", "tools"];
+/** A car whose paths can move tolerance-diff's verdict (a test, a production file, a tool, the exceptions file). */
+const TOL_SCOPE = /^(?:tests|js|css|tools)\/|^index\.html$|^sw\.js$/;
 const tailLines = (r) => `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^#|^ok |^TAP/.test(l)).slice(-2).join(" | ").slice(0, 160);
 /** tolerance-diff's finding lines (REMOVED, LOOSENED, STALE), else its tail. Pure. */
 const tolWhy = (r) => String(r.stdout || "").split("\n").map((l) => l.trim()).filter((l) => /^(?:REMOVED|LOOSENED|STALE) /.test(l)).join(" | ").slice(0, 160) || tailLines(r);

@@ -39,12 +39,14 @@ process.exit(rows.length && !adv ? 1 : 0);
 // Fixture paths are joined so docs-integrity reads them as strings, not file pointers.
 const SPEC = ["tests/specs", "a.spec.js"].join("/");
 const XJS = ["js", "x.js"].join("/");
+const TOOL = ["tools", "old-tool.mjs"].join("/");
+const TOOL_TEST = ["tests", "unit", "old-tool.test.mjs"].join("/");
 const ASSERT = "  expect(await liveTracks(page)).toBe(0);";
 
 /** Base: a spec with two assertions, a production file, waits 19, the real tolerance-diff. Cars, each alone green:
  *  #1 drops an assertion (test-only; red alone since #13426 fails a test-only drop), #2 changes js/ (production),
  *  #3 holds only the row that excepts #1's drop (red alone since #15589: the line is still live), #4 and #5 lower waits
- *  by 2, #6 is #1's drop with its row, as a PR carries them. */
+ *  by 2, #6 deletes a tool with its test, #7 deletes that test alone, #8 is #1's drop with its row, as a PR carries them. */
 function repo({ baseLoose = false } = {}) {
   const dir = scratch("fold-unit-reds-");
   const g = initRepo(dir, { branch: "main" });
@@ -54,6 +56,8 @@ function repo({ baseLoose = false } = {}) {
   write("tests/data/tolerance-exceptions.json", `${JSON.stringify({ exceptions: [] })}\n`);
   write(SPEC, `test("a", async () => {\n${ASSERT}\n  expect(1).toBe(1);\n});\n`);
   write(XJS, "var X = 1;\n");
+  write(TOOL, "export const answer = () => 42;\n");
+  write(TOOL_TEST, `import { answer } from "../../${TOOL}";\ntest("old tool", () => {\n  assert.equal(answer(), 42);\n});\n`);
   write("waits.txt", "19\n");
   if (baseLoose) write("loose-b.txt", "\n");
   write(".gitignore", "artifacts/\n");
@@ -68,8 +72,11 @@ function repo({ baseLoose = false } = {}) {
     3: branch("except", ROW),
     4: branch("w17", { "waits.txt": "17\n", "w4.txt": "4\n" }),
     5: branch("w15", { "waits.txt": "15\n", "w5.txt": "5\n" }),
-    6: branch("drop-with-row", { ...DROP, ...ROW }),
+    8: branch("drop-with-row", { ...DROP, ...ROW }),
   };
+  const without = (name, ...files) => { g("switch", "-qc", name, base); g("rm", "-q", ...files); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+  heads[6] = without("tool-and-test", TOOL, TOOL_TEST);
+  heads[7] = without("test-alone", TOOL_TEST);
   g("switch", "-q", "main");
   return { dir, g, base, heads, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
@@ -121,13 +128,23 @@ test("tolerance-diff on the fold (#13392, #13398, #13426): a test-only assertion
     assert.deepEqual(s2.f.cars.map((c) => c.pr), [2]);
     assert.equal(s2.f.dropped[0].pr, 1);
     // the drop with its exception row in the same car is excused, in either order
-    assert.deepEqual(screen(r, [6, 2]).f.cars.map((c) => c.pr), [6, 2]);
-    assert.deepEqual(screen(r, [2, 6]).f.cars.map((c) => c.pr), [2, 6]);
+    assert.deepEqual(screen(r, [8, 2]).f.cars.map((c) => c.pr), [8, 2]);
+    assert.deepEqual(screen(r, [2, 8]).f.cars.map((c) => c.pr), [2, 8]);
     // a row ahead of its drop would excuse a live line (#15589): it is left out as stale, and so is the bare drop
     const s3 = screen(r, [3, 1, 2]);
     assert.deepEqual(s3.f.cars.map((c) => c.pr), [2]);
     const stale = `red on the fold: tolerance-diff: STALE exception ${SPEC} `;
     assert.equal(s3.f.dropped[0].why.slice(0, stale.length), stale);
+  } finally { r.rm(); }
+});
+
+test("tolerance-diff on the fold reads tools/ (#15746: #15614, #15629 left out): a tool deleted with its test boards, the test deleted alone does not", () => {
+  const r = repo();
+  try {
+    assert.deepEqual(screen(r, [6]).f.cars.map((c) => c.pr), [6], "the test went with its subject");
+    const alone = screen(r, [7]).f;
+    assert.deepEqual(alone.cars, []);
+    assert.match(alone.dropped[0].why, /^red on the fold: tolerance-diff: REMOVED tests\/unit\/old-tool\.test\.mjs: test file deleted/);
   } finally { r.rm(); }
 });
 

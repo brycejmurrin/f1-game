@@ -239,3 +239,51 @@ describe('leaving a career hands the free-play seat back (#14960)', () => {
     assert.deepEqual(seat(), [haas, 1], "only a career's seat is handed back");
   });
 });
+
+// #15768: the phone garage's 0.72 scale yields to a RESOLUTION pick of HIGH or MAX.
+function garageRes({ stored = null, fallback = 'high', scale = 1, isMobile = true } = {}) {
+  const live = { stored, scale };
+  const ctx = vm.createContext({
+    G: { store: { get: (k, d) => (k === 'resMode' && live.stored != null ? live.stored : d) } },
+    UiScale: { defaultResMode: () => fallback },
+    gfx: { isMobile, getRenderScale: () => live.scale, setRenderScale: v => { live.scale = v; } },
+  });
+  vm.runInContext(slice('const GARAGE_PHONE_SCALE', '// Panel coverage'), ctx, { filename: absSrc(REL) });
+  return { live, pin: () => ctx.pinGarageRes(), end: () => ctx.endGarageRes() };
+}
+
+test('a phone garage draws at the race scale on HIGH and MAX, and keeps its saving on AUTO, MED and LOW (#15768)', () => {
+  for (const [stored, race, garage] of [['high', 1, 1], ['max', 1, 1], ['auto', 0.75, 0.72], ['med', 0.75, 0.72], ['low', 0.5, 0.5]]) {
+    const r = garageRes({ stored, scale: race });
+    r.pin(); r.pin();
+    assert.equal(r.live.scale, garage, stored + ' in the garage');
+    r.end();
+    assert.equal(r.live.scale, race, stored + ' back on track');
+  }
+});
+
+test('with no RESOLUTION stored the phone garage follows the device default (#15768)', () => {
+  for (const [fallback, garage] of [['high', 1], ['auto', 0.72]]) {
+    const r = garageRes({ fallback });
+    r.pin();
+    assert.equal(r.live.scale, garage, fallback);
+    r.end();
+    assert.equal(r.live.scale, 1, fallback + ' restored');
+  }
+});
+
+test('a RESOLUTION pick made while the garage is up is what the race gets (#15768)', () => {
+  // js/ui/scale.js applyResMode sets the picked scale itself; the garage must not put the old one back.
+  for (const [from, race, to, picked, garage] of [['auto', 0.75, 'high', 1, 1], ['high', 1, 'med', 0.75, 0.72], ['auto', 0.75, 'low', 0.5, 0.5],
+    ['med', 0.75, 'auto', 0.75, 0.72]]) {
+    for (const frame of [true, false]) {
+      const r = garageRes({ stored: from, scale: race });
+      r.pin();
+      r.live.stored = to;
+      if (to !== 'auto') r.live.scale = picked;   // AUTO only lowers a scale above its 0.75 ceiling: 0.72 stays
+      if (frame) { r.pin(); assert.equal(r.live.scale, garage, `${from} -> ${to} in the garage`); }
+      r.end();
+      assert.equal(r.live.scale, picked, `${from} -> ${to} on track, garage frame between: ${frame}`);
+    }
+  }
+});

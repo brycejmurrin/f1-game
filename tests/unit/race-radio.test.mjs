@@ -514,6 +514,89 @@ test("a retirement ahead is told once, as the new place — never as a pass on t
   assert.match(after[0].msg, /BBB.*P3/);
 });
 
+// The place the driver HEARD, not the one a retirement gave them, is what the next call counts from (#15720).
+const isLine = (key, vars) => (s) => RL.POOLS[key].some((tpl) => RL.fill(tpl, vars) === s.msg);
+const placeCall = (s) => /\bP\d|PLACES|NICE MOVE|GOOD PASS/.test(s.msg);
+// Every step below stays inside lap one: the end-of-lap-one call names the place too.
+function rivalAheadRetires(opts, saturated) {
+  const cars = [car("AAA", 1300, 60), car("BBB", 1200, 60), car("CCC", 1100, 60),
+    car("PLY", 1000, 60, { isPlayer: true, local: true }), car("DDD", 900, 60)];
+  const r = (saturated ? raceSaturated : race)(Object.assign({ cars }, opts));
+  r.step(0.05, 300);
+  r.since = r.said.length;
+  if (saturated) r.G.announce("BLOCK", 3, "race");
+  cars[1].retired = true; cars[1].dnf = "engine";
+  r.calls = () => r.said.slice(r.since).filter(placeCall);
+  r.move = (behind) => { r.since = r.said.length; r.G.player.prog = behind.prog + 40; r.step(0.05, 120); };
+  return r;
+}
+
+test("#15720: a retirement call that is spoken is the whole news, and the next pass counts from it", () => {
+  const r = rivalAheadRetires();
+  r.step(0.05, 160);
+  assert.equal(r.calls().length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.rivalOut", { name: "BBB", pos: 3 })(r.calls()[0]), JSON.stringify(r.said));
+  r.move(r.cars[2]);
+  assert.equal(r.calls().length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.gain", { pos: 2, passed: "CCC" })(r.calls()[0]), JSON.stringify(r.said));
+});
+
+test("#15720: a refused retirement call is not a pass, and the next pass counts from the place last heard", () => {
+  const r = rivalAheadRetires({ store: { radioChat: "key" } });
+  r.step(0.05, 160);
+  assert.deepEqual(r.calls(), [], JSON.stringify(r.said));
+  r.move(r.cars[2]);
+  assert.equal(r.calls().length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.gainMany", { pos: 2, n: 2 })(r.calls()[0]), JSON.stringify(r.said));
+});
+
+test("#15720: after a refused retirement call, losing the place it gave is still called", () => {
+  const r = rivalAheadRetires({ store: { radioChat: "key" } });
+  r.step(0.05, 160);
+  r.since = r.said.length;
+  r.cars[4].prog = r.G.player.prog + 40; r.step(0.05, 120);
+  assert.equal(r.calls().length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.lost", { pos: 4, by: "DDD" })(r.calls()[0]), JSON.stringify(r.said));
+});
+
+test("#15720: a place lost while still up on the place last heard is one place lost, not several", () => {
+  const cars = ["AAA", "BBB", "CCC", "EEE"].map((c, i) => car(c, 1400 - i * 100, 60))
+    .concat(car("PLY", 1000, 60, { isPlayer: true, local: true }), car("DDD", 900, 60));
+  const r = race({ cars, store: { radioChat: "key" } });
+  r.step(0.05, 300);
+  for (const c of cars.slice(0, 3)) { c.retired = true; c.dnf = "engine"; }
+  r.step(0.05, 160);
+  const since = r.said.length;
+  cars[5].prog = r.G.player.prog + 40; r.step(0.05, 120);
+  const calls = r.said.slice(since).filter(placeCall);
+  assert.equal(calls.length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.lost", { pos: 3, by: "DDD" })(calls[0]), JSON.stringify(r.said));
+});
+
+test("#15720: a retirement call the driver mutes while it waits behind another card was never heard", () => {
+  const r = rivalAheadRetires({}, true);
+  r.step(0.05, 4);
+  assert.ok(r.radio.debug().log.some((l) => l.id === "rivalOut"), "the banner accepted the card");
+  r.radio.setChat("key");
+  r.step(0.05, 160);
+  assert.deepEqual(r.calls(), [], JSON.stringify(r.said));
+  r.move(r.cars[2]);
+  assert.equal(r.calls().length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.gainMany", { pos: 2, n: 2 })(r.calls()[0]), JSON.stringify(r.said));
+});
+
+test("#15720: a retirement call the banner drops unread is not a pass, and the next pass counts from the place last heard", () => {
+  const r = rivalAheadRetires({}, true);
+  r.step(0.05, 10);
+  assert.ok(r.radio.debug().log.some((l) => l.id === "rivalOut"), "the banner accepted the card");
+  r.G.player.brakeDemand = 0.9; r.step(0.05, 200);   // held back at the drain until it expires
+  r.G.player.brakeDemand = 0; r.step(0.05, 20);
+  assert.deepEqual(r.calls(), [], JSON.stringify(r.said));
+  r.move(r.cars[2]);
+  assert.equal(r.calls().length, 1, JSON.stringify(r.said));
+  assert.ok(isLine("eng.gainMany", { pos: 2, n: 2 })(r.calls()[0]), JSON.stringify(r.said));
+});
+
 test("LAST OUT: a knocked-out player hears the elimination, never that the car is stopping (#14779)", () => {
   for (const [dnf, key] of [["eliminated", "eng.eliminated"], ["engine", "eng.out"]]) {
     const r = race(); r.step(0.05, 40);
