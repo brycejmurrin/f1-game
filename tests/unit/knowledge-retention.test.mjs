@@ -25,12 +25,12 @@ import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a gi
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parse as parseYAML } from "yaml";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
 import { DECISION_ID, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mjs";
 import {
@@ -346,7 +346,7 @@ test("ageGate(): advisory on the tip, strict on a diff that touches docs/notes/ 
 });
 
 test("mergeAwareBase(): while the deploy tip is being merged in, only the branch's own notes make the gate strict (#15872)", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "notes-merge-base-"));
+  const dir = mkTmpDir("notes-merge-base-");
   try {
     const git = initRepo(dir, { branch: "deploy" });
     const put = (file) => { fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), `${file}\n`); };
