@@ -385,3 +385,45 @@ test("PERF #13112: announce lane getElementById count does not grow per tick", (
   assert.equal(keyReads(), once, "then cached again");
   doc.getElementById = rawById;
 });
+
+// #15497: a fullscreen <html> matches :modal, but it makes nothing inert, so it is no dialog.
+function bootFullscreen({ dialog }) {
+  const { document, byId } = makeDom();
+  const root = document.documentElement, live = byId("announce-live");
+  const open = [root];
+  let dlg = null;
+  if (dialog) {
+    dlg = document.createElement("dialog");
+    document.body.appendChild(dlg);
+    open.push(dlg);
+  }
+  // mini-dom knows neither :modal nor :scope; answer both from the real child lists.
+  const rawAll = document.querySelectorAll.bind(document);
+  document.querySelectorAll = (sel) => (sel === ":modal" ? open.slice() : rawAll(sel));
+  const twinOf = (el) => Array.from(el.children).find((c) => c.hasAttribute("data-announce-modal")) || null;
+  for (const el of open) el.querySelector = (sel) => (sel === ":scope > [data-announce-modal]" ? twinOf(el) : null);
+  const timers = [];
+  const sb = {
+    document, performance: { now: () => 1000 },
+    // The page root on top is what an unfiltered UiLayers would say: the region must not follow it.
+    UiLayers: { top: () => root },
+    setTimeout: (fn) => timers.push(fn), clearTimeout() {},
+  };
+  vm.runInNewContext(src("js/ui/live-region.js"), sb, { filename: absSrc("js/ui/live-region.js") });
+  return { say: (text) => { sb.LiveRegion.say(text, "flag"); timers.shift()(); }, root, live, dlg, twinOf };
+}
+
+test("fullscreen <html>, no dialog: the line goes to #announce-live and no twin is added (#15497)", () => {
+  const h = bootFullscreen({ dialog: false });
+  h.say("YELLOW FLAG");
+  assert.equal(h.live.textContent, "YELLOW FLAG");
+  assert.equal(h.twinOf(h.root), null, "no second region on the page root");
+});
+
+test("fullscreen <html> with a dialog open: the line goes to that dialog's twin (#15497)", () => {
+  const h = bootFullscreen({ dialog: true });
+  h.say("RED FLAG");
+  assert.equal(h.twinOf(h.dlg)?.textContent, "RED FLAG");
+  assert.equal(h.twinOf(h.root), null, "no second region on the page root");
+  assert.notEqual(h.live.textContent, "RED FLAG", "the inert region stays quiet");
+});
