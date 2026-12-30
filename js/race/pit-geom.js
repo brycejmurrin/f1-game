@@ -119,20 +119,17 @@ var PitGeom = (function () {
   // (TrackPit, js/track/core/pit.js): a ribbon beside the road behind a real
   // pit wall, bays on the row — the FULL set on permanent circuits, the
   // STREET set between a street circuit's walls (docs/research/
-  // STREET-PIT-LANES-PLAN-2026-09.md). laneUniform() is null there; the road
-  // carries the geometry. What follows describes the PAINTED strip that a
-  // `def.pit.mode: "narrow"` opt-out keeps, and a track built without a model:
+  // STREET-PIT-LANES-PLAN-2026-09.md). What follows describes the
+  // fallback for a track built without a model (test fixtures; nothing is
+  // painted for it):
   //
-  // THE PAINTED LANE IS THE OUTERMOST STRIP OF THE ROAD across the window,
-  // separated from the racing surface by a painted line — not a separate road
-  // behind the wall. Two earlier attempts at a driveable lane out beyond the
+  // THE LANE IS THEN THE OUTERMOST STRIP OF THE ROAD across the window — not a
+  // separate road behind the wall. Two earlier attempts at a driveable lane out beyond the
   // road edge died (see the header); on-road costs no geometry, moves no
   // boundary and leaves the car on tarmac, so neither failure can return.
   //
-  // MUST MATCH PIT_LANE_W in the three shader homes (glsl-lit.js, wgsl-chunks.js,
-  // tsl-road-marks.js) — the painted line IS the lane edge, and a driver steering at
-  // what they can see has to land inside what the model calls the lane.
-  // tests/unit/pit-lane.test.mjs asserts all four agree.
+  // MUST MATCH PIT_LANE_W in the one shader that can still paint it
+  // (wgsl-chunks.js, frozen: D-049); tests/unit/pit-lane.test.mjs asserts it.
   // A FLAT 3.2 m LANE IS WRONG ON THE NARROWEST CIRCUIT, and that was measured
   // rather than guessed: across all 52 built circuits the pit-window half-width
   // runs 4.93 m (Monaco) to 8.0 m (Spa/Silverstone/Shanghai). At Monaco a flat

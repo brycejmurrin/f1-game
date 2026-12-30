@@ -269,7 +269,7 @@ const SoakRun = (function () {
         if (!pits.arm(c, true)) { done = "lane-closed"; return null; }
         armed = true;
       }
-      const L = T.total, pl = T.pit, complex = !!(pl && !pl.painted);
+      const L = T.total, pl = T.pit, complex = !!pl;
       Tracks.sample(T, c.s, _ps);
       const hw = _ps.hw || 0, side = zz.side;
       const aim = {};

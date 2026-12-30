@@ -242,7 +242,7 @@ const SceneryLamps = (function () {
       if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
       // The pit window on the pit side becomes pit lane (openBoundary runs
       // after props, as post() knows); the pit complex lights its own lane.
-      if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
+      if (track.pit && side === track.pit.side && track.pit.keep[k] > 0) continue;
       if (dressingExcluded("lamps", k, side)) continue;
       const kind = pickKind(k, hash(mi * 13.7 + 3.1));
       if (noMasts && kind !== "flood_bank") continue;

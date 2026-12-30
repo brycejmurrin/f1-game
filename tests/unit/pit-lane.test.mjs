@@ -843,19 +843,13 @@ test("the arrow has a side to point at, and it is the side you must steer to", (
   assert.ok(Pl.PIT_SIDE === 1 || Pl.PIT_SIDE === -1, "the side must be a direction, not a magnitude");
 });
 
-// ── The painted lane and the modelled lane are the SAME line ────────────────
+// ── WGX's painted lane and the model's strip are the SAME line ───────────────
 
-test("LANE_W agrees across the model and all three lit shaders", () => {
-  // The lane is PAINTED, not built, so the stripe a driver steers at and the
-  // boundary the commitment test uses live in four different files and four
-  // different languages. If they drift, the game asks you to aim at a line that
-  // is not where the model thinks it is — the worst kind of bug, because it
-  // looks like bad driving. There is no shared constant to import across GLSL,
-  // WGSL and TSL, so this is the thing that holds them together.
+test("LANE_W agrees across the model and the WGX lit shader", () => {
+  // GLX and TLX no longer paint a lane (#15586). WGX is frozen (D-049) and keeps its
+  // copy of these numbers; there is no shared constant to import across JS and WGSL.
   const FILES = [
-    "js/render/glx/shaders/glsl-lit.js",
     "js/render/webgpu/wgsl-chunks.js",
-    "js/render/three/tsl-road-marks.js",
   ];
   // All THREE numbers, not just the width: the lane narrows on a tight circuit
   // (PitLane.laneWidth), so a backend that kept the flat width would paint the
@@ -1807,7 +1801,7 @@ test("the pit loss counts the WHOLE complex, not just the lane", () => {
   const bare = pits.lossS();
   // …and with one, the entry and exit roads count too, because the limiter
   // holds the car over all three (PitLane.held).
-  G.track.pit = { lenM: lane, entryRoadM: 70, exitRoadM: 80, painted: false };
+  G.track.pit = { lenM: lane, entryRoadM: 70, exitRoadM: 80 };
   const whole = pits.lossS();
   assert.ok(whole > bare, `the roads cost something (${whole.toFixed(2)} vs ${bare.toFixed(2)})`);
   // 150 m more at the limit, minus what it would have taken on the straight.
@@ -1968,7 +1962,7 @@ const { buildContext } = require(join(ROOT, "tools/lib/track-build-vm.cjs"));
 const BUILT = (() => {
   const { Tracks } = buildContext(), memo = {};
   const def = (id) => Tracks.LIST.find((d) => d.id === id);
-  // The pit model alone: Tracks.buildSteps sets track.pit (TrackPit.build, which alone writes hasBays and painted)
+  // The pit model alone: Tracks.buildSteps sets track.pit (TrackPit.build, which alone writes hasBays)
   // right after the centreline and before terrain, scenery and props, so stopping the generator there reads the
   // same model as the full build at a fraction of its cost (#6569 rank 2: the 52-circuit roster test was 69-96 s).
   const pitOnly = (id) => {
@@ -2245,7 +2239,7 @@ test("every circuit without pit.bays === false keeps its garage bays (#5699 row 
   const lost = [];
   for (const d of BUILT.Tracks.LIST) {
     const p = BUILT.pitOnly(d.id);
-    const wantBays = !(d.pit && d.pit.bays === false) && !p.painted && !SHORT_WINDOW.has(d.id);
+    const wantBays = !(d.pit && d.pit.bays === false) && !SHORT_WINDOW.has(d.id);
     if (wantBays !== p.hasBays) lost.push(`${d.id}: hasBays ${p.hasBays}`);
   }
   assert.deepEqual(lost, []);

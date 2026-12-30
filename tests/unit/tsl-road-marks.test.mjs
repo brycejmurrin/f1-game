@@ -31,8 +31,9 @@ const PIN = {
   // #14251: the envBlend probe tap reuses the clearcoat tap (one shared graph, so the road text moves; no road token
   // changed: a13510726 → 9c12f88f, 8e367883 → a1c9dc19).
   // #14249: analytic ground/paint noise gradients in tsl-lit.js, merged over #14251 (9c12f88f → a30c72f3, a1c9dc19 → 4a448fa0).
-  wgsl: "ba80b2bde3735decfb03715ee4afb985bec9b4ee5ea8a2663642a5e94cff8a87",
-  glsl: "cb9ced2a3401434450164b76ad6dd533d47b7fbec1a93e926bc84106af1d5fdc",
+  // #15586: the painted pit-lane block went; the emitted text differs by that deletion alone (ba80b2bd → b057ab95, cb9ced2a → 15ebe4f3).
+  wgsl: "b057ab951b91255de95181c3109ae3ab40c8df82f3d7fad8aa38898dae406ecc",
+  glsl: "15ebe4f3608b75039e7a936f020cb5cd6daf22bc8887522db5070607b457bd48",
 };
 
 const norm = (src, marker) => {
@@ -71,8 +72,8 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 for (const lang of ["wgsl", "glsl"]) {
   test(`the non-chunked TLX road fragment (${lang}) matches its roadMarkings pin`, async () => {
     const text = await roadFragment(lang);
-    // The markings are in the pinned text: the dash period, the edge band and the pit-lane paint constants.
-    for (const lit of ["0.95", "0.97", "0.86", "7.0"]) assert.ok(text.includes(lit), `${lang} road fragment lost ${lit}`);
+    // The markings are in the pinned text: the dash period, and the edge band.
+    for (const lit of ["0.95", "0.97", "7.0"]) assert.ok(text.includes(lit), `${lang} road fragment lost ${lit}`);
     if (process.env.PIN_PRINT) console.log(lang, sha(text));
     assert.equal(sha(text), PIN[lang], `${lang} emitted road fragment changed`);
   });

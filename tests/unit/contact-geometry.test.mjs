@@ -350,7 +350,7 @@ test("AI aim stays a pad inside the pit / exit wall line the contact clamp uses 
   close(CG.pitWallAim(tr,350,250,5.9),CG.pitWallX(tr,250)-.35);   // the wall a lead ahead counts
   tr.pit.side=-1;CG.wallLimits(tr,150,0,lim,null);
   close(CG.pitWallAim(tr,150,150,-9),-(lim.l-.35));    // mirrored on a left-hand pit
-  tr.pit.painted=true;assert.equal(CG.pitWallAim(tr,150,150,5.9),5.9);   // painted lane: no wall
+  tr.pit=null;assert.equal(CG.pitWallAim(tr,150,150,5.9),5.9);   // no pit model: no wall
 });
 // Design checks moved with the functions from ai-drive.test.mjs (#6503).
 test("rubDecel is a small absolute deceleration, a touch firmer on streets", () => {
