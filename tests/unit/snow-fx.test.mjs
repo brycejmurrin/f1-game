@@ -131,7 +131,8 @@ function tlxSnow(i) {
     float: node, vec3: (...v) => new V(v), abs: (x) => node(Math.abs(n(x))), clamp: (x, lo, hi) => node(clampN(n(x), lo, hi)),
     smoothstep: (e0, e1, x) => node(sstep(n(e0), n(e1), n(x))), vnoise: (p) => node(C.vnoise(p.v[0], p.v[1])),
     mix: (x, y, t) => new V(x.v.map((v, k) => mixN(v, y instanceof V ? y.v[k] : y, n(t)))), If: (c, fn) => { if (c.b) fn(); } };
-  vm.runInNewContext(block("js/render/three/tsl-lit.js", "If(U.snowCover").replace("const snow =", "const snow = out.snow ="), ctx, { filename: absSrc("js/render/three/tsl-lit.js") });
+  ctx.offCar = (c) => c.and(ctx.classifiedCar.not());   // tsl-lit.js offCar on the car variants (CAR true); a chunked draw is never a car (#15678)
+  vm.runInNewContext(block("js/render/three/tsl-lit.js", "If(offCar(U.snowCover").replace("const snow =", "const snow = out.snow ="), ctx, { filename: absSrc("js/render/three/tsl-lit.js") });
   return { albedo: ctx.albedo.v, rough: ctx.rough.v[0], a: ctx.a.v[0], snow: ctx.out.snow ? ctx.out.snow.v[0] : 0 };
 }
 test("GLX and TLX lit shaders mirror the one cover reference: the executed blocks return its mask at every sample", () => {

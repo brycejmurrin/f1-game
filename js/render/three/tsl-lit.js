@@ -933,7 +933,7 @@
      * regular XZ grid (tlx-chunked.js bins by triangle centroid into
      * `cell`-sized cells). So the fragment finds its own cell, reads that
      * cell's (offset, count) from gridTex, and walks its slice of idxTex into
-     * lampTex. One texelFetch to enter, one per lamp.
+     * lampTex. One texelFetch to enter, one per lamp out of range (its slot record).
      *
      * PER FRAGMENT, NOT PER CHUNK — the deliberate difference from the other
      * two backends, argued in docs/ARCHITECTURE.md §Cross-backend parity. A
@@ -1596,69 +1596,73 @@
         // FINISHES 60-85 (CarMaterials.FINISH_RESERVED): ride an existing base branch, tinted after the metal block
         // (js/render/glx/shaders/glsl-lit.js). The rows test surfaceId (surface-id-parity).
         const surfaceId = floor(matA.add(0.5)).toVar();
-        const finishId = surfaceId.toVar();
-        If(surfaceId.equal(62.0).or(surfaceId.equal(67.0)).or(surfaceId.equal(68.0)).or(surfaceId.equal(69.0)).or(surfaceId.equal(70.0))
+        // CAR (#15678): chunked meshes carry ids 0-16 only (tests/unit/chunked-surface-ids.test.mjs builds every circuit),
+        // so that variant compiles none of the car-surface predicates or blocks below; each is null / skipped there.
+        const CAR = !chunked;
+        const offCar = (c) => CAR ? c.and(classifiedCar.not()) : c, onCar = (x, y) => CAR ? select(classifiedCar, x, y) : y;
+        const finishId = CAR ? surfaceId.toVar() : null;
+        if (CAR) If(surfaceId.equal(62.0).or(surfaceId.equal(67.0)).or(surfaceId.equal(68.0)).or(surfaceId.equal(69.0)).or(surfaceId.equal(70.0))
           .or(surfaceId.equal(74.0)).or(surfaceId.equal(81.0)).or(surfaceId.equal(82.0)).or(surfaceId.equal(83.0)).or(surfaceId.equal(84.0)), () => { surfaceId.assign(20.0); });
-        If(surfaceId.equal(61.0).or(surfaceId.equal(71.0).or(surfaceId.equal(85.0))), () => { surfaceId.assign(28.0); });
-        If(surfaceId.equal(63.0).or(surfaceId.equal(65.0)), () => { surfaceId.assign(29.0); });
-        If(surfaceId.equal(72.0), () => { surfaceId.assign(34.0); });
-        If(surfaceId.equal(60.0), () => { surfaceId.assign(39.0); });
-        If(surfaceId.equal(66.0), () => { surfaceId.assign(31.0); });
+        if (CAR) If(surfaceId.equal(61.0).or(surfaceId.equal(71.0).or(surfaceId.equal(85.0))), () => { surfaceId.assign(28.0); });
+        if (CAR) If(surfaceId.equal(63.0).or(surfaceId.equal(65.0)), () => { surfaceId.assign(29.0); });
+        if (CAR) If(surfaceId.equal(72.0), () => { surfaceId.assign(34.0); });
+        if (CAR) If(surfaceId.equal(60.0), () => { surfaceId.assign(39.0); });
+        if (CAR) If(surfaceId.equal(66.0), () => { surfaceId.assign(31.0); });
         // Finish anti-alias inputs (glsl-lit.js): metres per pixel, and 1 on a hard panel edge. carFinish draws
         // only: matU.carFinish is a per-draw uniform, so the derivatives stay in uniform control flow.
-        const fnPx = float(1.0).toVar(), fnCrease = float(0.0).toVar();
-        If(matU.carFinish.greaterThan(0.5), () => {
+        const fnPx = CAR ? float(1.0).toVar() : null, fnCrease = CAR ? float(0.0).toVar() : null;
+        if (CAR) If(matU.carFinish.greaterThan(0.5), () => {
           const fnDx = dFdx(Ngeo).toVar(), fnDy = dFdy(Ngeo).toVar();
           fnPx.assign(max(length(fwidth(objP)), 1e-5));
           fnCrease.assign(smoothstep(0.02, 0.20, dot(fnDx, fnDx).add(dot(fnDy, fnDy))));
         });
-        const classifiedCar = surfaceId.greaterThanEqual(20.0).and(surfaceId.lessThanEqual(90.0)).toVar();
+        const classifiedCar = CAR ? surfaceId.greaterThanEqual(20.0).and(surfaceId.lessThanEqual(90.0)).toVar() : null;
         // carSurf: derivatives + model axes at the top level, then the rounded-edge catch (tsl-carsurf.js begin).
         const cs = CSN && !chunked && !instanced ? CSN.begin({ objP, Ngeo, N, V, sunDir: U.sunDir, vd, classifiedCar, carMesh: matU.carMesh }) : null;
         // 34 = METALLIC FLAKE, 35 = CANDY: paint responses (js/render/glx/shaders/glsl-lit.js); grain / saturation / rim below.
-        const flakeSurface = surfaceId.equal(34.0).toVar();
-        const candySurface = surfaceId.equal(35.0).toVar();
-        const paintSurface = surfaceId.equal(20.0).or(flakeSurface).or(candySurface).toVar();
-        const carbonSurface = surfaceId.equal(21.0).toVar();
-        const rubberSurface = surfaceId.equal(22.0).toVar();
+        const flakeSurface = CAR ? surfaceId.equal(34.0).toVar() : null;
+        const candySurface = CAR ? surfaceId.equal(35.0).toVar() : null;
+        const paintSurface = CAR ? surfaceId.equal(20.0).or(flakeSurface).or(candySurface).toVar() : null;
+        const carbonSurface = CAR ? surfaceId.equal(21.0).toVar() : null;
+        const rubberSurface = CAR ? surfaceId.equal(22.0).toVar() : null;
         // TYRE SIDEWALL (car3d.js SURFACES.sidewall = 33): satin rubber wall,
         // band and lettering vs the matte tread — mirrors glsl-lit.js.
-        const sidewallSurface = surfaceId.equal(33.0).toVar();
-        const metalSurface = surfaceId.equal(23.0).toVar();
-        const glassSurface = surfaceId.equal(24.0).toVar();
-        const emissiveSurface = surfaceId.equal(25.0).toVar();
-        const panelSurface = surfaceId.equal(26.0).toVar();
+        const sidewallSurface = CAR ? surfaceId.equal(33.0).toVar() : null;
+        const metalSurface = CAR ? surfaceId.equal(23.0).toVar() : null;
+        const glassSurface = CAR ? surfaceId.equal(24.0).toVar() : null;
+        const emissiveSurface = CAR ? surfaceId.equal(25.0).toVar() : null;
+        const panelSurface = CAR ? surfaceId.equal(26.0).toVar() : null;
         // MIRROR: chrome livery finish (FINISH_SURFACE.chrome). Paint-like
         // (keeps clearcoat + env lobe) but metallic and nearly smooth.
         // 36 = TINTED CHROME: mirror response, lacquer reflection tinted by the livery hue (CarMaterialShade.TINTED).
-        const tintedSurface = surfaceId.equal(36.0).toVar();
+        const tintedSurface = CAR ? surfaceId.equal(36.0).toVar() : null;
         // 40 = GOLD PLATE: chrome's mirror response, fixed gold albedo + hue (CarMaterialShade.GOLDPLATE); 38 FORGED, 39 GUNMETAL below.
-        const goldSurface = surfaceId.equal(40.0).toVar();
-        const mirrorSurface = surfaceId.equal(27.0).or(tintedSurface).or(goldSurface).toVar();
-        const forgedSurface = surfaceId.equal(38.0).toVar();
-        const gunSurface = surfaceId.equal(39.0).toVar();
+        const goldSurface = CAR ? surfaceId.equal(40.0).toVar() : null;
+        const mirrorSurface = CAR ? surfaceId.equal(27.0).or(tintedSurface).or(goldSurface).toVar() : null;
+        const forgedSurface = CAR ? surfaceId.equal(38.0).toVar() : null;
+        const gunSurface = CAR ? surfaceId.equal(39.0).toVar() : null;
         // EXPANDED FINISHES: independent surface identities; no new material resources.
-        const holoSurface = surfaceId.equal(41.0).toVar();
-        const velvetSurface = surfaceId.equal(42.0).toVar();
-        const hammerSurface = surfaceId.equal(43.0).toVar();
-        const anodSurface = surfaceId.equal(44.0).toVar();
+        const holoSurface = CAR ? surfaceId.equal(41.0).toVar() : null;
+        const velvetSurface = CAR ? surfaceId.equal(42.0).toVar() : null;
+        const hammerSurface = CAR ? surfaceId.equal(43.0).toVar() : null;
+        const anodSurface = CAR ? surfaceId.equal(44.0).toVar() : null;
         // END EXPANDED FINISHES
         // Three more livery finishes, mirroring js/render/glx/shaders/glsl-lit.js. A
         // finish costs a SURFACE ID, not a uniform: car3d.js FINISH_SURFACE
         // remaps a painted vertex. Carbon needs no id — 21 already exists.
-        const matteSurface = surfaceId.equal(28.0).toVar();
-        const satinMetalSurface = surfaceId.equal(29.0).toVar();
+        const matteSurface = CAR ? surfaceId.equal(28.0).toVar() : null;
+        const satinMetalSurface = CAR ? surfaceId.equal(29.0).toVar() : null;
         // 37 = CHAMELEON: pearl's response with a wider sweep and a fixed second hue (CarMaterialShade.CHAMELEON).
-        const chamSurface = surfaceId.equal(37.0).toVar();
-        const iriSurface = surfaceId.equal(30.0).or(chamSurface).toVar();
-        const carbonFinish = surfaceId.equal(31.0).toVar();   // bare weave OVER the livery colour
+        const chamSurface = CAR ? surfaceId.equal(37.0).toVar() : null;
+        const iriSurface = CAR ? surfaceId.equal(30.0).or(chamSurface).toVar() : null;
+        const carbonFinish = CAR ? surfaceId.equal(31.0).toVar() : null;   // bare weave OVER the livery colour
         // CARBON WEAVE (GLX): finish 31 and the carbon parts 21, faded to its
         // mean over 8-16 m so the 3.3 cm cross-hatch cannot moire at range.
         // Computed here, ahead of the roughness ripple and the albedo twill.
         // wvT = the twill's ANALYTIC slope (same fade) — tilts N below, no derivative.
-        const weave = float(0.5).toVar();
-        const wvT = vec2(0.0).toVar();
-        If(carbonFinish.or(carbonSurface), () => {
+        const weave = CAR ? float(0.5).toVar() : null;
+        const wvT = CAR ? vec2(0.0).toVar() : null;
+        if (CAR) If(carbonFinish.or(carbonSurface), () => {
           const wvFade = clamp(vd.sub(10.0).div(10.0).oneMinus(), 0.0, 1.0).toVar();
           if (cs) CSN.weave(cs, wvFade);   // carSurf: footprint fade + the anisotropy it carries
           // wvFade 0 (>= 20 m) leaves weave 0.5 / wvT 0 exactly; no derivative inside.
@@ -1669,8 +1673,8 @@
           });
         });
         // FORGED CARBON (38): irregular chips faded to their mean 2/3 over 10-20 m (CarMaterialShade.FORGED; glsl-lit.js).
-        const fgM = float(0.667).toVar();
-        If(forgedSurface, () => {
+        const fgM = CAR ? float(0.667).toVar() : null;
+        if (CAR) If(forgedSurface, () => {
           const fgF = clamp(vd.sub(10.0).div(10.0).oneMinus(), 0.0, 1.0).toVar();
           If(fgF.greaterThan(0.0), () => {
             const fgA = floor(objP.mul(60.0));
@@ -1680,11 +1684,11 @@
         });
         // HELMET VISOR (car3d.js SURFACES.visor = 32): glass-like roughness and
         // clearcoat, dielectric env response — mirrors the GLX/WGSL split.
-        const visorSurface = surfaceId.equal(32.0).toVar();
-        const paintLike = paintSurface.or(mirrorSurface).or(iriSurface).or(satinMetalSurface).or(forgedSurface).or(gunSurface).or(holoSurface).or(hammerSurface).or(anodSurface).toVar();
-        const carPaint = select(classifiedCar,
-          select(paintLike, matU.carPaint, float(0.0)), matU.carPaint).toVar();
-        const clearcoat = select(classifiedCar,
+        const visorSurface = CAR ? surfaceId.equal(32.0).toVar() : null;
+        const paintLike = CAR ? paintSurface.or(mirrorSurface).or(iriSurface).or(satinMetalSurface).or(forgedSurface).or(gunSurface).or(holoSurface).or(hammerSurface).or(anodSurface).toVar() : null;
+        const carPaint = (CAR ? select(classifiedCar,
+          select(paintLike, matU.carPaint, float(0.0)), matU.carPaint) : matU.carPaint).toVar();
+        const clearcoat = (CAR ? select(classifiedCar,
           select(paintSurface, select(candySurface, max(matU.clearcoat, 0.90), matU.clearcoat),
             select(mirrorSurface, max(matU.clearcoat, 0.85),
               select(iriSurface, max(matU.clearcoat, 0.70),
@@ -1693,8 +1697,8 @@
                     // carbon: a thin lacquer (min 0.42) — glsl-lit.js / CarMaterialShade.CARBON
                     select(carbonSurface.or(carbonFinish), min(matU.clearcoat, 0.42),
                       select(glassSurface.or(visorSurface), matU.clearcoat.mul(0.45), float(0.0)))))))),
-          matU.clearcoat).toVar();
-        const metalness = select(classifiedCar,
+          matU.clearcoat) : matU.clearcoat).toVar();
+        const metalness = (CAR ? select(classifiedCar,
           select(metalSurface, max(matU.metalness, 0.82),
             select(mirrorSurface, max(matU.metalness, 0.55),
               select(satinMetalSurface, max(matU.metalness, 0.60),
@@ -1713,8 +1717,8 @@
               // roughness already paired them; metalness was the one missed.
               select(carbonSurface.or(carbonFinish), float(0.08),
                 select(paintSurface, select(flakeSurface, max(matU.metalness, 0.35), matU.metalness), float(0.0)))))))),
-          matU.metalness).toVar();
-        const specular = select(classifiedCar,
+          matU.metalness) : matU.metalness).toVar();
+        const specular = (CAR ? select(classifiedCar,
           select(rubberSurface, float(0.18),
             select(sidewallSurface, float(0.35),
             select(metalSurface.or(mirrorSurface), float(1.0),
@@ -1722,21 +1726,21 @@
                 select(matteSurface, float(0.11),
                   select(carbonSurface.or(carbonFinish), float(0.48),
                     select(panelSurface, float(0.35), matU.specular))))))),
-          matU.specular).toVar();
-        const emissive = select(classifiedCar,
+          matU.specular) : matU.specular).toVar();
+        const emissive = (CAR ? select(classifiedCar,
           select(emissiveSurface, max(matU.emissive, 1.0),
             select(paintLike, matU.emissive, float(0.0))),
-          matU.emissive).toVar();
+          matU.emissive) : matU.emissive).toVar();
         // FORGED (38) satin-gloss lacquer, carbon metal/spec; GUNMETAL (39) anodised film on a metal lobe (glsl-lit.js chains).
-        If(forgedSurface, () => { clearcoat.assign(clamp(matU.clearcoat, 0.40, 0.60)); metalness.assign(0.08); specular.assign(0.48); });
-        If(gunSurface, () => { clearcoat.assign(min(matU.clearcoat, 0.30)); metalness.assign(max(matU.metalness, 0.85)); specular.assign(0.90); });
+        if (CAR) If(forgedSurface, () => { clearcoat.assign(clamp(matU.clearcoat, 0.40, 0.60)); metalness.assign(0.08); specular.assign(0.48); });
+        if (CAR) If(gunSurface, () => { clearcoat.assign(min(matU.clearcoat, 0.30)); metalness.assign(max(matU.metalness, 0.85)); specular.assign(0.90); });
         // EXPANDED FINISHES: only the newly classified surfaces take these responses.
-        If(holoSurface, () => { clearcoat.assign(max(matU.clearcoat, 0.80)); metalness.assign(0.35); specular.assign(0.90); });
-        If(velvetSurface, () => { clearcoat.assign(0.0); metalness.assign(0.0); specular.assign(0.08); });
-        If(hammerSurface, () => { clearcoat.assign(min(matU.clearcoat, 0.15)); metalness.assign(0.90); specular.assign(0.90); });
-        If(anodSurface, () => { clearcoat.assign(min(matU.clearcoat, 0.08)); metalness.assign(0.90); specular.assign(0.90); });
+        if (CAR) If(holoSurface, () => { clearcoat.assign(max(matU.clearcoat, 0.80)); metalness.assign(0.35); specular.assign(0.90); });
+        if (CAR) If(velvetSurface, () => { clearcoat.assign(0.0); metalness.assign(0.0); specular.assign(0.08); });
+        if (CAR) If(hammerSurface, () => { clearcoat.assign(min(matU.clearcoat, 0.15)); metalness.assign(0.90); specular.assign(0.90); });
+        if (CAR) If(anodSurface, () => { clearcoat.assign(min(matU.clearcoat, 0.08)); metalness.assign(0.90); specular.assign(0.90); });
         // END EXPANDED FINISHES
-        const envSurface = carPaint.greaterThan(0.001).or(glassSurface).or(visorSurface)
+        const envSurface = (CAR ? carPaint.greaterThan(0.001).or(glassSurface).or(visorSurface) : carPaint.greaterThan(0.001))
           .and(clearcoat.greaterThan(0.001)).toVar();
 
         // car-paint orange-peel micro normal (js/render/glx/shaders/glsl-lit.js)
@@ -1760,14 +1764,14 @@
 
         // CARBON WEAVE NORMAL (glsl-lit.js): tilt N along the twill's analytic
         // slope in the peel's N-built tangent frame; after the Nsaa snapshot.
-        If(carbonFinish.or(carbonSurface), () => {
+        if (CAR) If(carbonFinish.or(carbonSurface), () => {
           const wT = normalize(cross(N, vec3(0.0, 1.0, 0.001)).add(vec3(1e-4)));
           const wB = cross(N, wT);
           N.assign(normalize(N.add(wT.mul(wvT.x).add(wB.mul(wvT.y)).mul(0.26))));
         });
 
         // EXPANDED FINISHES: smooth object-space dimples after the SAA snapshot.
-        If(hammerSurface, () => {
+        if (CAR) If(hammerSurface, () => {
           N.assign(Ngeo);
           const hmF = clamp(vd.sub(8.0).div(14.0).oneMinus(), 0.0, 1.0).toVar();
           If(hmF.greaterThan(0.0), () => {
@@ -1839,38 +1843,38 @@
 
         // roughness resolution + car-surface clamps (js/render/glx/shaders/glsl-lit.js)
         const rough = clamp(matU.roughness, 0.04, 1.0).toVar();
-        If(carbonSurface.or(carbonFinish), () => { rough.assign(max(rough, 0.52).add(weave.sub(0.5).mul(0.12))); });   // the twill's roughness ripple
-        If(rubberSurface, () => { rough.assign(max(rough, 0.90)); });
-        If(sidewallSurface, () => { rough.assign(clamp(rough, 0.55, 0.65)); });   // satin wall vs the matte tread
-        If(metalSurface, () => { rough.assign(min(rough, 0.18)); });
-        If(glassSurface.or(visorSurface), () => { rough.assign(min(rough, 0.13)); });
-        If(emissiveSurface, () => { rough.assign(max(rough, 0.32)); });
-        If(panelSurface, () => { rough.assign(max(rough, 0.72)); });
-        If(mirrorSurface, () => { rough.assign(min(rough, 0.09)); });
-        If(matteSurface, () => { rough.assign(max(rough, 0.92)); });
-        If(satinMetalSurface, () => { rough.assign(clamp(rough, 0.24, 0.40)); });
-        If(iriSurface, () => { rough.assign(min(rough, 0.22)); });
-        If(forgedSurface, () => { rough.assign(clamp(rough, 0.28, 0.42).add(fgM.sub(0.667).mul(0.20))); });
-        If(gunSurface, () => { rough.assign(clamp(rough, 0.16, 0.28)); });
+        if (CAR) If(carbonSurface.or(carbonFinish), () => { rough.assign(max(rough, 0.52).add(weave.sub(0.5).mul(0.12))); });   // the twill's roughness ripple
+        if (CAR) If(rubberSurface, () => { rough.assign(max(rough, 0.90)); });
+        if (CAR) If(sidewallSurface, () => { rough.assign(clamp(rough, 0.55, 0.65)); });   // satin wall vs the matte tread
+        if (CAR) If(metalSurface, () => { rough.assign(min(rough, 0.18)); });
+        if (CAR) If(glassSurface.or(visorSurface), () => { rough.assign(min(rough, 0.13)); });
+        if (CAR) If(emissiveSurface, () => { rough.assign(max(rough, 0.32)); });
+        if (CAR) If(panelSurface, () => { rough.assign(max(rough, 0.72)); });
+        if (CAR) If(mirrorSurface, () => { rough.assign(min(rough, 0.09)); });
+        if (CAR) If(matteSurface, () => { rough.assign(max(rough, 0.92)); });
+        if (CAR) If(satinMetalSurface, () => { rough.assign(clamp(rough, 0.24, 0.40)); });
+        if (CAR) If(iriSurface, () => { rough.assign(min(rough, 0.22)); });
+        if (CAR) If(forgedSurface, () => { rough.assign(clamp(rough, 0.28, 0.42).add(fgM.sub(0.667).mul(0.20))); });
+        if (CAR) If(gunSurface, () => { rough.assign(clamp(rough, 0.16, 0.28)); });
         // EXPANDED FINISHES: distinct narrow-coat, fabric and satin-metal lobes.
-        If(holoSurface, () => { rough.assign(0.18); });
-        If(velvetSurface, () => { rough.assign(max(rough, 0.96)); });
-        If(hammerSurface, () => { rough.assign(clamp(rough, 0.24, 0.36)); });
-        If(anodSurface, () => { rough.assign(clamp(rough, 0.30, 0.42)); });
+        if (CAR) If(holoSurface, () => { rough.assign(0.18); });
+        if (CAR) If(velvetSurface, () => { rough.assign(max(rough, 0.96)); });
+        if (CAR) If(hammerSurface, () => { rough.assign(clamp(rough, 0.24, 0.36)); });
+        if (CAR) If(anodSurface, () => { rough.assign(clamp(rough, 0.30, 0.42)); });
         // END EXPANDED FINISHES
         // PEARLESCENT / FLIP PAINT (mirrors js/render/glx/shaders/glsl-lit.js): rotate
         // albedo through a cosine palette driven by the Fresnel term, so the
         // panel flips colour with view angle and returns to the livery's own
         // colour face-on. No derivative, so it is safe in any control flow.
         // CARBON FINISH (mirrors js/render/glx/shaders/glsl-lit.js).
-        If(carbonFinish, () => {
+        if (CAR) If(carbonFinish, () => {
           albedo.assign(mix(albedo.mul(0.16).add(vec3(0.030, 0.031, 0.035)), albedo.mul(0.28), 0.25));
           albedo.assign(albedo.mul(weave.mul(0.32).add(0.84)));
         }).ElseIf(carbonSurface, () => {
           albedo.assign(albedo.mul(weave.mul(0.24).add(0.88)));
         });
         // METALLIC FLAKE (34) and CANDY (35): see js/render/glx/shaders/glsl-lit.js.
-        If(flakeSurface, () => {
+        if (CAR) If(flakeSurface, () => {
           const fkF = clamp(vd.sub(10.0).div(16.0).oneMinus(), 0.0, 1.0).toVar();
           if (cs) fkF.mulAssign(CSN.flakeAlbedoFade(cs));   // carSurf: footprint fade of the 7 mm grain
           If(fkF.greaterThan(0.0), () => {
@@ -1881,12 +1885,12 @@
             specular.assign(min(specular.add(fkS.mul(0.40).mul(fkF)), 1.0));
           });
         });
-        If(candySurface, () => {
+        if (CAR) If(candySurface, () => {
           const cdL = luma601(albedo);
           albedo.assign(max(mix(vec3(cdL), albedo, 1.35), vec3(0.0)).mul(0.62));
         });
         // FORGED (38) resin + chips, GUNMETAL (39) dark anodised livery hue, GOLD PLATE (40) fixed gold (glsl-lit.js).
-        If(forgedSurface, () => {
+        if (CAR) If(forgedSurface, () => {
           albedo.assign(mix(albedo.mul(0.10).add(vec3(0.026, 0.027, 0.03)), albedo.mul(0.22), 0.20).mul(fgM.sub(0.667).mul(0.90).add(1.0)));
         }).ElseIf(gunSurface, () => {
           albedo.assign(mix(vec3(0.2, 0.205, 0.22), albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04)).mul(0.24), 0.40));
@@ -1894,17 +1898,17 @@
           albedo.assign(vec3(0.83, 0.65, 0.23));
         });
         // EXPANDED FINISHES: diffuse fabric absorption and bright anodised pigment.
-        If(velvetSurface, () => { albedo.mulAssign(0.65); });
-        If(anodSurface, () => {
+        if (CAR) If(velvetSurface, () => { albedo.mulAssign(0.65); });
+        if (CAR) If(anodSurface, () => {
           const anHue = albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04));
           albedo.assign(anHue.mul(0.78).add(albedo.mul(0.22)));
         });
         // END EXPANDED FINISHES
-        If(finishId.equal(74.0), () => { albedo.assign(vec3(0.012, 0.012, 0.012)); });   // JPS GOLD: gloss black, before lighting
-        If(finishId.equal(84.0), () => { albedo.assign(vec3(0.016, 0.007, 0.030)); });   // MIDNIGHT PURPLE: own violet base
-        const chamFlip = float(0.0).toVar();
-        const chamHue = vec3(1.0).toVar();
-        If(chamSurface, () => {
+        if (CAR) If(finishId.equal(74.0), () => { albedo.assign(vec3(0.012, 0.012, 0.012)); });   // JPS GOLD: gloss black, before lighting
+        if (CAR) If(finishId.equal(84.0), () => { albedo.assign(vec3(0.016, 0.007, 0.030)); });   // MIDNIGHT PURPLE: own violet base
+        const chamFlip = CAR ? float(0.0).toVar() : null;
+        const chamHue = CAR ? vec3(1.0).toVar() : null;
+        if (CAR) If(chamSurface, () => {
           // CHAMELEON: team hue face-on, flip toward a fixed blue at grazing angles, applied to the lit colour after the metal block
           // (mirrors js/render/glx/shaders/glsl-lit.js; CarMaterialShade.CHAMELEON).
           const fres = clamp(dot(N, V), 0.0, 1.0).oneMinus().toVar();
@@ -2026,7 +2030,7 @@
           float(1.0), float(0.0));
         // NOT on a car: the block is world-keyed (noise puddles, ripple cells,
         // the tarmac absorb) and slid across the moving body — glsl-lit.js.
-        If(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), () => {
+        If(offCar(U.wetMax.greaterThan(0.001)), () => {
           const upFace = smoothstep(0.50, 0.90, N.y);
           wet.assign(wL.mul(upFace));
           // STANDING-WATER PUDDLES (2026-10-14) — js/render/shared/puddles.js is the
@@ -2097,7 +2101,7 @@
         // SNOW GROUND COVER (2026-12-25) — js/render/shared/snow-cover.js is the reference;
         // GLX glsl-lit.js constant for constant (tests/unit/snow-fx.test.mjs). A UNIFORM gate
         // (and the JS-const car flag), so the vnoise inside costs nothing without snow.
-        If(U.snowCover.greaterThan(0.001).and(classifiedCar.not()), () => {
+        If(offCar(U.snowCover.greaterThan(0.001)), () => {
           const sUp = smoothstep(0.35, 0.75, N.y);
           const sn = vnoise(wp.xz.mul(0.21).add(7.3)).mul(0.60).add(vnoise(wp.xz.mul(0.57).add(3.1)).mul(0.40));
           const keep = float(1.0).toVar();
@@ -2112,7 +2116,7 @@
         // CAR WET LOOK (glsl-lit.js, constant for constant): uniform, nothing
         // world-keyed; the dull surfaces darken a little and gain a little gloss
         // and a water-film f0. No puddles, no ripples, wetSheen stays 0.
-        If(U.wetness.greaterThan(0.001).and(classifiedCar), () => {
+        if (CAR) If(U.wetness.greaterThan(0.001).and(classifiedCar), () => {
           If(carbonSurface.or(carbonFinish).or(rubberSurface).or(sidewallSurface).or(matteSurface).or(panelSurface).or(velvetSurface), () => {
             albedo.mulAssign(U.wetness.mul(0.20).oneMinus());
             rough.mulAssign(U.wetness.mul(0.25).oneMinus());
@@ -2123,7 +2127,7 @@
 
         // GROUND-PROXIMITY AO, ambient only, car BODY draws (matU.carPaint > 0.5;
         // the wheels draw with carPaint 0) minus the tyre ids — glsl-lit.js.
-        const gpao = select(matU.carPaint.greaterThan(0.5).and(rubberSurface.not()).and(sidewallSurface.not()),
+        const gpao = select(CAR ? matU.carPaint.greaterThan(0.5).and(rubberSurface.not()).and(sidewallSurface.not()) : matU.carPaint.greaterThan(0.5),
           smoothstep(0.02, 0.40, objP.y).oneMinus(), float(0.0)).toVar();
         const amb = mix(vec3(U.ambGround).mul(gpao.mul(0.50).oneMinus()),
           vec3(U.ambSky).mul(gpao.mul(0.06).oneMinus()), N.y.mul(0.5).add(0.5)).toVar();
@@ -2239,22 +2243,27 @@
           return { base, n: cnt, use: cnt.greaterThan(0.5) };
         })() : null;
 
-        // Resolve slot `i` to a lamp record. On the per-chunk path `i` indexes
-        // the CHUNK'S slice; the index texture maps it to the track-lamp id.
-        // The idx fetch sits INSIDE the select (an if/else in r187): off the per-chunk
-        // path no iteration pays it. No .toVar() inside, or it would emit unconditionally.
+        // Resolve slot `i` to a lamp record. On the per-chunk path `i` indexes the CHUNK'S slice of idxTex, which holds two
+        // things (#15678; packed by tsl-lamp-grid.js): rows 0..lgIdxW-1 are SLOT RECORDS, the lamp's (pos, radius) copied
+        // per slot, so the range reject costs ONE texture read; the rows after them hold the track-lamp ids four to a
+        // texel, read by lampRow only for a lamp inside its radius. Every fetch sits INSIDE a select (an if/else in
+        // r187): off the per-chunk path no iteration pays it. No .toVar() inside, or it would emit unconditionally.
+        const _slotK = (i) => PC.base.add(float(i));
         const lampRow = PC ? (i, grid) => {
-          const k = PC.base.add(float(i)), r = floor(k.div(U.lgIdxW));
-          return select(grid, textureLoad(LG_TEX.idx, ivec2(k.sub(r.mul(U.lgIdxW)), r)).setUpdateMatrix(false).r, float(0.0)).toVar();
+          const q = floor(_slotK(i).div(4.0)), r = floor(q.div(U.lgIdxW));
+          const ids = textureLoad(LG_TEX.idx, ivec2(q.sub(r.mul(U.lgIdxW)), r.add(U.lgIdxW))).setUpdateMatrix(false);
+          return select(grid, ids.element(int(_slotK(i).sub(q.mul(4.0)))), float(0.0)).toVar();
         } : null;
         const _fetch = (row, col) => textureLoad(LG_TEX.lamp, ivec2(float(col), row)).setUpdateMatrix(false);
         const LGeo = PC ? ((i, r, grid) => select(grid, _fetch(r, 3), U.lampGeo.element(i)))
                         : ((i) => U.lampGeo.element(i));
-        // Texel 0 carries the radius in .w (setLampGrid packs L[o + 6] there, the same value as texel 3's .x), so the
-        // range reject below needs one fetch per lamp and the cone texel is read only for an accepted lamp (#7942 m1).
+        // The slot record carries the radius in .w (the same value as lampTex texel 3's .x), so the cone texel is
+        // read only for an accepted lamp (#7942 m1). `li` is the loop index (the slot in the cell's slice).
         // The uniform route keeps its vec3 position and reads the radius from lampGeo, as before.
-        const LPosR = PC ? ((i, r, grid) => select(grid, _fetch(r, 0), vec4(U.lampPos.element(i), U.lampGeo.element(i).x)))
-                         : null;
+        const LPosR = PC ? ((i, li, grid) => {
+          const k = _slotK(li), r = floor(k.div(U.lgIdxW));
+          return select(grid, textureLoad(LG_TEX.idx, ivec2(k.sub(r.mul(U.lgIdxW)), r)).setUpdateMatrix(false), vec4(U.lampPos.element(i), U.lampGeo.element(i).x));
+        }) : null;
         const LCol = PC ? ((i, r, grid) => select(grid, _fetch(r, 1).xyz, U.lampCol.element(i)))
                         : ((i) => U.lampCol.element(i));
         // xyz = beam aim; w = LIVE-ONLY: the bake leaves this lamp out, so no step-aside.
@@ -2280,14 +2289,14 @@
           const spill = cellSpill ? PC.use.and(float(i).greaterThanEqual(cellCount)) : null;
           const grid = PC ? (spill ? PC.use.and(spill.not()) : PC.use) : null;
           const slot = spill ? select(spill, int(U.numLights.sub(U.brakeSpillCount).add(float(i).sub(cellCount))), i) : i;
-          const row = lampRow ? lampRow(i, grid) : null;
-          const pr = LPosR ? LPosR(slot, row, grid).toVar() : null;
+          const pr = LPosR ? LPosR(slot, i, grid).toVar() : null;
           const geoU = LPosR ? null : LGeo(slot);
           const LP = (pr ? pr.xyz : U.lampPos.element(slot)).sub(wp).toVar();
           const rad = pr ? pr.w : geoU.x;
           // Range-reject on the SQUARED distance before the root (GLX glsl-lit.js):
           // the tests differ only within an ulp of rad, where att == 0 anyway.
           If(dot(LP, LP).lessThan(rad.mul(rad)), () => {
+            const row = lampRow ? lampRow(i, grid) : null;   // the id read: accepted lamps only
             const geo = pr ? LGeo(slot, row, grid).toVar() : geoU;
             const dist = length(LP).toVar();
             const Ld = LP.div(max(dist, 1e-3)).toVar();
@@ -2489,8 +2498,8 @@
           // visor keeps the 0.28*ccF grazing rim, so the visor holds an edge
           // sheen and stays dark head-on rather than reading as the pale blue
           // band the macos-latest GPU photographed on 2026-09-09.
-          const baseRefl = select(visorSurface, mix(float(0.05), float(0.16), probeLive),
-                                                mix(float(0.14), float(0.72), probeLive));
+          const shine = mix(float(0.14), float(0.72), probeLive);
+          const baseRefl = CAR ? select(visorSurface, mix(float(0.05), float(0.16), probeLive), shine) : shine;
           const envW = clamp(clearcoat.mul(baseRefl.add(ccF.mul(0.28))).mul(rough.mul(0.25).oneMinus()), 0.0, 0.96);
           const horiz = smoothstep(-0.12, 0.30, Rg.y);
           const skyR = mix(vec3(U.skyHorizon).mul(1.2), vec3(U.skyZenith), sqrt(max(Rg.y, 0.0)));
@@ -2525,13 +2534,13 @@
           color.mulAssign(ccTrans);                             // absorb under the mirror
           const addCC = envCC.mul(envW).toVar();
           // TINTED CHROME: the reflection takes the livery hue (albedo / its brightest channel, 88 % mixed in).
-          If(tintedSurface, () => {
+          if (CAR) If(tintedSurface, () => {
             addCC.mulAssign(mix(vec3(1.0), albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04)), 0.88));
           });
           // GOLD PLATE: the reflection takes the fixed gold hue (not the livery's).
-          If(goldSurface, () => { addCC.mulAssign(mix(vec3(1.0), vec3(1.0, 0.78, 0.27), 0.88)); });
+          if (CAR) If(goldSurface, () => { addCC.mulAssign(mix(vec3(1.0), vec3(1.0, 0.78, 0.27), 0.88)); });
           // CANDY: the lacquer is tinted (55 %) and the Fresnel rim glows in the saturated livery hue.
-          If(candySurface, () => {
+          if (CAR) If(candySurface, () => {
             const cdHue = albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04)).toVar();
             addCC.mulAssign(mix(vec3(1.0), cdHue, 0.55));
             color.addAssign(cdHue.mul(ccF).mul(0.45));
@@ -2563,10 +2572,10 @@
         });
 
         // environment sky reflection for glossy/wet surfaces (js/render/glx/shaders/glsl-lit.js)
-        const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0))).toVar();   // #5777 R24: a wet porous verge keeps no sky mirror (glsl-lit.js porousWet)
+        const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).mul(select(offCar(U.wetMax.greaterThan(0.001)), porous.oneMinus(), float(1.0))).toVar();   // #5777 R24: a wet porous verge keeps no sky mirror (glsl-lit.js porousWet)
         // The probe tap below (rgb) and its weight (w > 0 once taken), reused by the metal block (same R + LOD).
         const envCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
-        const metalEnvSurface = metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar();
+        const metalEnvSurface = CAR ? metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar() : null;
         envBlend.assign(max(envBlend, max(wetSheen.mul(0.55), puddle.mul(0.90))));   // PUDDLES: strong mirror even with SSR shed
         If(envBlend.greaterThan(0.001), () => {
           const R = reflect(V.negate(), N).toVar();
@@ -2581,14 +2590,14 @@
             If(envOn.greaterThan(0.001), () => {
               const probeW = clamp(localProbeStrength, 0.0, 1.0)
                 .mul(clamp(vd.sub(60.0).div(90.0).oneMinus(), 0.0, 1.0)).toVar();
-              if (ENV_ALL) probeW.assign(select(classifiedCar, probeW, U.envWorld.mul(clamp(vd.sub(90.0).div(150.0).oneMinus(), 0.0, 1.0))));
+              if (ENV_ALL) probeW.assign(onCar(probeW, U.envWorld.mul(clamp(vd.sub(90.0).div(150.0).oneMinus(), 0.0, 1.0))));
               If(probeW.greaterThan(0.001), () => {
                 // Reuse the clearcoat tap (Rg vs R: the peel tilt). Own fetch without one, on a metal finish (dents
                 // live in N, and the metal block reflects this tap) and, under envAll, off the car (another LOD).
-                const fetchOwn = ccCubeTap.w.equal(0.0).or(metalEnvSurface);
-                If(ENV_ALL ? fetchOwn.or(classifiedCar.not()) : fetchOwn, () => {
+                const fetchOwn = CAR ? ccCubeTap.w.equal(0.0).or(metalEnvSurface) : ccCubeTap.w.equal(0.0);
+                (CAR || !ENV_ALL ? (fn) => If(ENV_ALL ? fetchOwn.or(classifiedCar.not()) : fetchOwn, fn) : (fn) => (fn(), { Else() {} }))(() => {   // chunked + envAll: never a car, always its own fetch
                   const direction = probeDirection(R);
-                  const tapAll = ENV_ALL ? cubeTexture(envCubeNode, direction, select(classifiedCar, rough.mul(2.5), sqrt(rough).mul(ENV_LODS))) : null;
+                  const tapAll = ENV_ALL ? cubeTexture(envCubeNode, direction, onCar(rough.mul(2.5), sqrt(rough).mul(ENV_LODS))) : null;
                   envCubeTap.assign(vec4(tapAll ? tapAll.rgb : cubeTexture(envCubeNode, direction, rough.mul(2.5)).rgb, probeW));
                 }).Else(() => { envCubeTap.assign(vec4(ccCubeTap.rgb, probeW)); });
                 envColor.assign(mix(envColor, envCubeTap.rgb, envCubeTap.w));
@@ -2616,7 +2625,7 @@
         // METAL ENV REFLECTION (glsl-lit.js, constant for constant): the metal
         // share the block above drops with (1 - metalness) — env x Schlick(NoV,
         // F0 = albedo) x metalness, sky/ground split + live probe as envCC, x ccTrans.
-        If(metalEnvSurface, () => {
+        if (CAR) If(metalEnvSurface, () => {
           const Rm = reflect(V.negate(), N).toVar();
           const skyM = mix(vec3(U.skyHorizon).mul(1.2), vec3(U.skyZenith), sqrt(max(Rm.y, 0.0)));
           const envMet = mix(vec3(U.ambGround).mul(0.6), skyM, smoothstep(-0.12, 0.30, Rm.y)).toVar();
@@ -2629,7 +2638,7 @@
           const metAdd = envMet.mul(F_Schlick(NoV, albedo, rough.mul(0.5).oneMinus()))
             .mul(metalness.mul(rough.mul(0.7).oneMinus()).mul(ccTrans)).toVar();
           // Dark metals (halo titanium, exhaust) — CarMaterialShade.METAL.darkEnvBoost.
-          If(metalSurface.or(gunSurface), () => {   // GUNMETAL shares the dark-metal boost
+          if (CAR) If(metalSurface.or(gunSurface), () => {   // GUNMETAL shares the dark-metal boost
             const metLum = luma601(albedo);
             metAdd.mulAssign(clamp(metLum.mul(4.0), 0.0, 1.0).oneMinus().mul(0.32).add(1.0));
           });
@@ -2638,7 +2647,7 @@
         // envAll: WORLD METAL (MAT 4: armco, gantries, fences) mirrors the live cube as a conductor, F0 from its
         // albedo, roughness-aware mip, fading out by 240 m. Not built below EXTREME.
         // `mid` is the raw WORLD material id (METAL = 4), not a car surface id (surface-id-parity scans those).
-        if (ENV_ALL) If(classifiedCar.not().and(floor(matA.add(0.5)).equal(4.0)).and(U.envWorld.greaterThan(0.5)), () => {
+        if (ENV_ALL) If((CAR ? classifiedCar.not().and(floor(matA.add(0.5)).equal(4.0)) : floor(matA.add(0.5)).equal(4.0)).and(U.envWorld.greaterThan(0.5)), () => {
           const fadeW = clamp(vd.sub(90.0).div(150.0).oneMinus(), 0.0, 1.0).toVar();
           If(fadeW.greaterThan(0.001), () => {
             const Rw = reflect(V.negate(), N);
@@ -2650,25 +2659,25 @@
           });
         });
         // TINTED CHROME / CHAMELEON: the white lit terms take the livery hue (mirrors glsl-lit.js).
-        If(tintedSurface, () => {
+        if (CAR) If(tintedSurface, () => {
           color.mulAssign(albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04)));
         });
-        If(goldSurface, () => { color.mulAssign(vec3(1.0, 0.78, 0.27)); });   // GOLD PLATE: fixed gold hue
-        If(chamSurface, () => {
+        if (CAR) If(goldSurface, () => { color.mulAssign(vec3(1.0, 0.78, 0.27)); });   // GOLD PLATE: fixed gold hue
+        if (CAR) If(chamSurface, () => {
           color.mulAssign(mix(chamHue, vec3(0.25, 0.55, 1.0), chamFlip.mul(0.90)));
         });
         // EXPANDED FINISHES: responses use existing light, never emit their own.
-        If(holoSurface, () => {
+        if (CAR) If(holoSurface, () => {
           const hoF = clamp(NoV.oneMinus(), 0.0, 1.0).toVar();
           const hoS = vec3(0.0, 0.33, 0.67).add(hoF.mul(1.65)).mul(6.2831853).cos().mul(0.5).add(0.5);
           const hoPeak = max(max(max(color.r, color.g), color.b), 0.0).toVar();
           color.assign(mix(color, hoS.mul(0.75).add(0.25).mul(hoPeak), mix(float(0.28), float(0.85), smoothstep(0.05, 0.60, hoF))));
         });
-        If(velvetSurface, () => {
+        if (CAR) If(velvetSurface, () => {
           const veF = clamp(NoV.oneMinus(), 0.0, 1.0).toVar();
           color.mulAssign(veF.mul(veF).mul(1.50).add(1.0));
         });
-        If(anodSurface, () => {
+        if (CAR) If(anodSurface, () => {
           const anHue = albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04));
           color.mulAssign(mix(vec3(1.0), anHue, 0.72));
         });

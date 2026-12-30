@@ -1675,7 +1675,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
        * the extents travel as uniforms and the storage never moves.
        *
        *   lampGridLampTex  4 x LG_LAMPS  RGBA32F — (pos,rad) (col,-) (dir,-) (geo)
-       *   lampGridIdxTex   256 x 256     R32F    — LampChunks.concat, unwrapped
+       *   lampGridIdxTex   256 x 320     RGBA32F — rows 0-255: (pos,rad) per concat slot; rows 256-319: the ids, 4 a texel (1.25 MB)
        *   lampGridGridTex  LG_G x LG_G   RG32F   — (offset, count) per cell
        *
        * Ceilings, and what happens past them: more track lamps than LG_LAMPS,
@@ -1700,7 +1700,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         };
         lampGrid = {
           lampTex: mk(f32(4 * LG_LAMPS * 4), 4, LG_LAMPS, THREE.RGBAFormat),
-          idxTex:  mk(f32(LG_IDX * LG_IDX), LG_IDX, LG_IDX, THREE.RedFormat),
+          idxTex:  mk(f32(LG_IDX * LG_IDX * 5), LG_IDX, LG_IDX * 5 / 4, THREE.RGBAFormat),
           gridTex: mk(f32(LG_G * LG_G * 2), LG_G, LG_G, THREE.RGFormat),
           LAMPS: LG_LAMPS, IDXW: LG_IDX, G: LG_G,
         };

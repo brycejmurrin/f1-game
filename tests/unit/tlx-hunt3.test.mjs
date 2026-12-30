@@ -912,7 +912,7 @@ async function b14Rig(t, sharedTex) {
   t.after(() => renderer.dispose());
   const f32 = (n) => new Float32Array(n);
   const dt = (data, w, h, fmt) => { const x = new THREE.DataTexture(data, w, h, fmt, THREE.FloatType); x.needsUpdate = true; return x; };
-  const lampGrid = { lampTex: dt(f32(64), 4, 4, THREE.RGBAFormat), idxTex: dt(f32(16), 4, 4, THREE.RedFormat), gridTex: dt(f32(32), 4, 4, THREE.RGFormat), LAMPS: 4, IDXW: 4, G: 4 };
+  const lampGrid = { lampTex: dt(f32(64), 4, 4, THREE.RGBAFormat), idxTex: dt(f32(80), 4, 5, THREE.RGBAFormat), gridTex: dt(f32(32), 4, 4, THREE.RGFormat), LAMPS: 4, IDXW: 4, G: 4 };
   const arr = () => { const a = new THREE.DataArrayTexture(new Uint8Array(17 * 4), 1, 1, 17); a.needsUpdate = true; return a; };
   const matMaps = { albedo: arr(), normal: arr() };
   const prevLS = globalThis.localStorage;
@@ -1001,7 +1001,7 @@ test("#14462: a lit draw never rebuilds a texture's uv matrix (shadow, PCSS bloc
   const dt = (n, fmt) => { const x = new THREE.DataTexture(new Float32Array(n), 4, 4, fmt, THREE.FloatType); x.needsUpdate = true; return x; };
   const arr = () => { const a = new THREE.DataArrayTexture(new Uint8Array(14 * 4), 1, 1, 14); a.needsUpdate = true; return a; };
   const depth = () => { const d = new THREE.DepthTexture(4, 4); d.compareFunction = THREE.LessEqualCompare; return d; };
-  const named = { sun: depth(), blocker: dt(64, THREE.RGBAFormat), lamp: dt(64, THREE.RGBAFormat), idx: dt(16, THREE.RedFormat),
+  const named = { sun: depth(), blocker: dt(64, THREE.RGBAFormat), lamp: dt(64, THREE.RGBAFormat), idx: dt(64, THREE.RGBAFormat),
     grid: dt(32, THREE.RGFormat), albedo: arr(), normal: arr() };
   const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), ssrTag: false, envCube: null,
     matMaps: { albedo: named.albedo, normal: named.normal }, sharedUniforms: true, maxLights: 16,

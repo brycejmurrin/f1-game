@@ -5,7 +5,7 @@
  * uniforms. tsl-lit calls lampGrid(LGRID, U) once per factory and re-exports setLampGrid / setLampGridColors
  * unchanged, so tlx.js sees the same API. Pinned texel for texel by tests/unit/tsl-lamp-grid.test.mjs.
  *
- * LGRID is ctx.lampGrid ({ lampTex, idxTex, gridTex, LAMPS, IDXW, G }) or null; U is the lit factory's uniform set.
+ * LGRID is ctx.lampGrid ({ lampTex, idxTex (slot records, then ids), gridTex, LAMPS, IDXW, G }) or null; U is the lit factory's uniform set.
  * LampBake and LampChunks are read at CALL time through typeof: the node tests evaluate tsl-lit.js standalone,
  * where the shared island is not loaded. */
 (function () {
@@ -51,8 +51,16 @@
         lt[r + 11] = typeof LampBake !== "undefined" ? LampBake.liveOnlyAt(L, o) : 0;   // LIVE-ONLY
         lt[r + 12] = L[o + 6]; lt[r + 13] = L[o + 10]; lt[r + 14] = L[o + 11]; lt[r + 15] = L[o + 12];
       }
-      const it = LGRID.idxTex.image.data;
-      it.set(cat);
+      // idxTex is RGBA32F, IDXW wide: rows 0..IDXW-1 hold one SLOT RECORD per concat entry, that lamp's lampTex
+      // texel 0 (pos, radius) copied bit for bit, so the shader's range test is one read (#15678); the IDXW/4 rows
+      // after them hold the ids themselves, four to a texel. A texture without that room refuses the path.
+      const it = LGRID.idxTex.image.data, idAt = LGRID.IDXW * LGRID.IDXW * 4;
+      if (it.length < idAt + cat.length) return off();
+      for (let k = 0, s = 0; k < cat.length; k++, s += 4) {
+        const id = cat[k], r = id * 16, ok = id >= 0 && id < nLamps;
+        it[s] = ok ? lt[r] : 0; it[s + 1] = ok ? lt[r + 1] : 0; it[s + 2] = ok ? lt[r + 2] : 0; it[s + 3] = ok ? lt[r + 3] : 0;
+      }
+      it.set(cat, idAt);
       const gt = LGRID.gridTex.image.data;
       // ROW BY ROW, through the shared helper, never a linear copy: the bake's
       // row stride is g.gw (the occupied extent, a few dozen cells); the
