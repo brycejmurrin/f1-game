@@ -56,6 +56,20 @@ test("the cooldown lap starts the engine after the flag's stop and feeds it the 
   } finally { g.close(); }
 });
 
+test("#15457: an unfinished player at the race time limit skips the driven cooldown", async () => {
+  const { g, log } = await atFlag();
+  try {
+    g.G.raceT = 359.9;   // one lap, just before finishDelay's 360 s limit
+    g.step(20);
+    assert.equal(g.G.state, "results");
+    assert.equal(g.G.player.finished, false);
+    assert.equal(g.G.player.retired, false);
+    assert.equal(g.apex.ceremony().phase, "parcFerme");
+    assert.equal(g.apex.ceremony().inputOwner, "none");
+    assert.equal(lastOnOff(log), "stopEngine");
+  } finally { g.close(); }
+});
+
 test("a car the flag froze on the road makes no racing note", async () => {
   const { g } = await atFlag();
   try {

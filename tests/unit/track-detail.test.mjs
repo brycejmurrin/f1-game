@@ -25,6 +25,10 @@
 //  * 2026-12-21 (#14130): monza road 51742 -> 51836 / 56926 -> 57276, props 287887 -> 287853 / 559508 -> 558796
 //    (detail0 / detail2) — the Lesmo 2 R=65 m fillet is 10 path vertices at 10 m where the trace had 6, so the
 //    road tessellates finer there; props follow the same change (track-build-vm-release STRIP). Measured, not widened.
+//  * 2026-12-30 (#15322): monza props 287853 -> 278892 / 558796 -> 548079, monaco 263064 -> 262480 / 647984 -> 650838
+//    (detail0 / detail2) — barrier panels are as long as their run, overlapping ones are not laid twice and no rail
+//    stands in the pit complex. Monaco's rise is older drift inside the band: with the base structures.js it measures
+//    263418 / 650816, so this change is -938 / +22 there. Measured, not widened.
 //  * Detail 2 adds no zero-area triangle; its drawn road (with the profiled kerbs) is what a later re-chunk draws
 //    (track.roadDrawGeo), crowd3d seats figures, treesHi stamps the pack's LOD0 trees, and Monaco's street panels
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.

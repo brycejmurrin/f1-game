@@ -1,0 +1,1 @@
+Fixed: when a storm eases while a car is still stopped on the track, the safety car now hands straight over to the VSC or yellow instead of flashing green first; and a race that ends on the time limit before you finish goes on to parc fermé instead of a cooldown lap you could not drive.
