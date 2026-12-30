@@ -1123,12 +1123,14 @@
       "file": "tests/unit/gen-agent-index-order.test.mjs",
       "line": "assert.equal(m.ab.text, fresh, \"A lands first: the tip must equal a fresh render\");",
       "removed": true,
+      "kept": 1,
       "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
     },
     {
       "file": "tests/unit/gen-agent-index-order.test.mjs",
       "line": "assert.equal(m.ba.text, fresh, \"B lands first: the tip must equal a fresh render\");",
       "removed": true,
+      "kept": 1,
       "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
     },
     {
