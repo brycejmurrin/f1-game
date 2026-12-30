@@ -782,10 +782,24 @@ window.SpotifyMusic = (function () {
     const ctx = contextUri();
     let body;
     if (ctx === "liked") {
-      return api("/me/tracks?limit=50")
-        .then((r) => (r && r.ok ? readJson(r).then((j) => { if (j === null) Log.warn("audio", "Spotify liked-songs response unreadable"); return j; }) : null)).then((j) => {
+      if (reportHold()) return Promise.resolve();
+      return api("/me/tracks?limit=50").then(async (r) => {
+        const j = r?.ok ? await readJson(r) : null;
         if (gen !== sessionGen || revision !== sourceRevision) return;
-        const uris = j && j.items ? j.items.map((i) => i?.track?.uri).filter(Boolean) : [];
+        if (r?.status === 429) {
+          const wait = retryAfterMs(r);
+          pollHoldUntil = Date.now() + wait;
+          releaseToBuiltIn("Spotify is busy. Try again in " + Math.ceil(wait / 1000) + " seconds.");
+          return;
+        }
+        if (r?.status === 403) { releaseToBuiltIn("Reconnect Spotify to grant access to Liked Songs."); return; }
+        // Only a good reply can say the library is empty.
+        if (!Array.isArray(j?.items)) {
+          if (r?.ok) Log.warn("audio", "Spotify liked-songs response unreadable");
+          releaseToBuiltIn("Couldn’t load Liked Songs. Try again.");
+          return;
+        }
+        const uris = j.items.map((i) => i?.track?.uri).filter(Boolean);
         if (!uris.length) { releaseToBuiltIn("No liked songs found to play."); return; }
         return sendPlay(q, JSON.stringify({ uris: uris }));
       });
