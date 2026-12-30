@@ -57,6 +57,35 @@ export const BLANK_SHOT_BYTES = 5000;
 export function blankShots(shots) { return shots.filter((s) => !(s.bytes >= BLANK_SHOT_BYTES)); }
 export function compareExitCode(shots) { return blankShots(shots).length ? 1 : 0; }
 
+// #15401: a comparison is evidence only when each side ran on the renderer it is named after.
+export const BACKENDS = ["webgl2", "three", "webgpu"];
+export function parseBackends(value) {
+  const list = String(value ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const unknown = list.filter((b) => !BACKENDS.includes(b));
+  if (!list.length || unknown.length) throw new Error(`--backends takes ${BACKENDS.join(", ")}` + (unknown.length ? `; unknown: ${unknown.join(", ")}` : "; got none"));
+  if (new Set(list).size !== list.length) throw new Error(`--backends names one renderer twice: ${list.join(",")}`);
+  return list;
+}
+// One line per shot whose live renderer, before or after the shot, was not the requested one (unreadable counts).
+export function rendererMismatches(shots) {
+  return shots.flatMap((s) => {
+    const wrong = [s.state?.backend, s.state?.backendAfterShot].filter((b) => b !== s.backend);
+    return wrong.length ? [`requested ${s.backend}, got ${wrong[0] || "unknown"}`] : [];
+  });
+}
+// The localStorage pick for one side. Always explicit: an unset gfxBackend means TLX, not GLX.
+export function backendPins(backend) {
+  return { "apex26.gfxBackend": backend, ...(backend === "three" ? { "apex26.tlxForceGL": "1" } : {}) };
+}
+// Why these shots are not a comparison, one line each; any line makes the run exit 1.
+export function comparisonProblems(shots) {
+  const wrong = rendererMismatches(shots), blank = blankShots(shots);
+  return [
+    ...(wrong.length ? [`wrong renderer: ${wrong.join("; ")}`] : []),
+    ...(blank.length ? [`blank shot(s) under ${BLANK_SHOT_BYTES} bytes: ${blank.map((s) => s.backend).join(", ")}`] : []),
+  ];
+}
+
 if (isMain(import.meta.url)) await main();
 
 async function main() {
@@ -91,7 +120,9 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
   // so a kill switch (apex26.tlxAoFold=0 ...) can be A/B'd on the same scene.
   const lsPins = [];
   for (let i = 0; i < argv.length; i++) if (argv[i] === "--ls" && i + 1 < argv.length) lsPins.push(argv[++i]);
-  const backends = flag(argv, "--backends", "webgl2,three").split(",").map((s) => s.trim()).filter(Boolean);
+  let backends;
+  try { backends = parseBackends(flag(argv, "--backends", "webgl2,three")); }
+  catch (e) { console.error("backend-compare: " + e.message); process.exit(2); }
   const live = argv.includes("--live");   // skip headless(true): screenshot the live loop
   // The governor is PINNED by default (render scale 1, no auto-res, tier hold): SwiftShader frames are
   // slow enough that it shed lamp shadows / post tiers in the ~3 s before the freeze on some runs and not
@@ -129,15 +160,13 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
         const t = m.type();
         if (t === "error" || t === "warning") consoleLines.push(`[${t}] ${m.text()}`);
       });
-      await page.addInitScript(({ be, pins }) => {
+      await page.addInitScript(({ pick, pins }) => {
         try {
-          if (be === "webgl2") localStorage.removeItem("apex26.gfxBackend");
-          else localStorage.setItem("apex26.gfxBackend", be);
-          if (be === "three") localStorage.setItem("apex26.tlxForceGL", "1");
+          for (const k in pick) localStorage.setItem(k, pick[k]);
           for (const kv of pins) { const eq = kv.indexOf("="); if (eq > 0) localStorage.setItem(kv.slice(0, eq), kv.slice(eq + 1)); }
           sessionStorage.clear();
         } catch (_) {}
-      }, { be: backend, pins: lsPins });
+      }, { pick: backendPins(backend), pins: lsPins });
       await page.goto(srv.url);
       await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: 30_000 });
 
@@ -199,9 +228,11 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
       }
       const path = resolve(outDir, `${label}-${backend}.png`);
       const shot = await screenshotPresentedCanvas(page, { path, skipAwait: true, timeout: 60_000 });
+      // A device loss or a self-heal can swap the renderer after `state` was read.
+      state.backendAfterShot = await page.evaluate(() => typeof GLX !== "undefined" ? (GLX.backend || "webgl2") : "none");
       const buf = shot.buf;
       const blank = shot.bytes < BLANK_SHOT_BYTES;
-      console.log(`  ${backend}: ${path} (${(buf.length / 1024).toFixed(1)} KB) bound=${state.backend}`
+      console.log(`  ${backend}: ${path} (${(buf.length / 1024).toFixed(1)} KB) bound=${state.backendAfterShot}`
         + (blank ? "  ⚠ looks blank" : ""));
       // #5790: the software-renderer fallbacks and the models loaded beyond the player's set, beside the image.
       const fallbacks = await reportCaptureFallbacks(page, safeTrackId, (line) => console.log("    " + line));
@@ -266,8 +297,10 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
     console.log(`backend-compare: ${safeTrackId} frac=${frac} cam=${safeCam} tod=${tod} → ${outDir}`);
     for (const be of backends) await captureBackend(be);
 
+    const mismatches = rendererMismatches(shots);
     const diffs = [];
-    for (let i = 1; i < shots.length; i++) {
+    // No diff numbers for a wrong renderer: a near-zero one would read as parity.
+    for (let i = 1; i < shots.length && !mismatches.length; i++) {
       const diffPath = resolve(outDir, `${label}-diff-${shots[0].backend}-vs-${shots[i].backend}.png`);
       const d = await diffShots(shots[0], shots[i], diffPath);
       diffs.push({ pair: `${shots[0].backend} vs ${shots[i].backend}`, diffPath, ...d });
@@ -275,10 +308,10 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
     }
 
     // A parity capture only when every shot drew the full content a real GPU draws and loaded only the player's set.
-    const parity = shots.length > 0 && shots.every((s) => s.fallbacks && s.fallbacks.parity);
-    if (!parity) console.log("  parity: false — a fallback was active or extra models were loaded (see each capture-state line); not a parity capture");
+    const parity = shots.length > 0 && !mismatches.length && shots.every((s) => s.fallbacks && s.fallbacks.parity);
+    if (!parity) console.log("  parity: false — a fallback or the wrong renderer was active, or extra models were loaded (see each capture-state line); not a parity capture");
     const manifest = {
-      track: safeTrackId, frac, cam: safeCam, tod, az, el, dist, side, parity,
+      track: safeTrackId, frac, cam: safeCam, tod, az, el, dist, side, parity, mismatches,
       shots: shots.map((s) => ({ ...s, path: s.path })),
       diffs,
     };
@@ -287,10 +320,9 @@ Default: monza 0.1 orbit → scratch/captures/backend-compare/.`);
     console.log(`wrote ${mPath}`);
     const errs = shots.flatMap((s) => s.consoleLines.filter((l) => l.startsWith("[error]")).map((l) => `${s.backend}: ${l}`));
     if (errs.length) { console.log("console errors:"); for (const e of errs) console.log("  " + e); }
-    const blank = blankShots(shots);
-    if (blank.length) {
-      console.error(`backend-compare: blank shot(s) under ${BLANK_SHOT_BYTES} bytes: ${blank.map((s) => s.backend).join(", ")} — not a comparison`);
-      process.exitCode = compareExitCode(shots);
+    for (const p of comparisonProblems(shots)) {
+      console.error(`backend-compare: ${p} — not a comparison`);
+      process.exitCode = 1;
     }
   } catch (err) {
     console.error("backend-compare failed:", err && err.stack || err);

@@ -160,7 +160,7 @@ const DataTelemetry = (function () {
         // No session yet: the picker is still loading its first lists, and answers through onPick or onFail.
         // The lists can answer after the player left this tab, and the picker paints only an attached
         // box: a node still on its first spinner then is stale, so the hub rebuilds it on return.
-        Object.defineProperty(wrap, "nextFlipAt", { get: () => waiting && rightPane.firstChild === waiting
+        Object.defineProperty(wrap, "nextFlipAt", { get: () => listCancelled === rightPane || waiting && rightPane.firstChild === waiting
           && (sel.sessionKey !== null || leftPane.textContent.includes("no data")) ? 0 : undefined });
         if (sel.sessionKey === null) showPickerState("loading", waiting = spinner()); else renderTelemetryBody(sel.meta, leftPane, rightPane, report);
         return wrap;
@@ -168,6 +168,7 @@ const DataTelemetry = (function () {
     }
 
     let driverGen = 0;
+    let listCancelled = null;           // the right pane whose driver list was cancelled off screen
     const MAX_LANES = 6;
     const PICK_FAIL_MSG = "Couldn't load telemetry. Check your connection and retry.";
     let tray = [];
@@ -353,8 +354,14 @@ const DataTelemetry = (function () {
         leftPane.appendChild(pick);
         rightPane.appendChild(detail);
         report("ready", stale.since());
-      }, function () {
+      }, function (err) {
         if (myDriverGen !== driverGen) return;
+        if (err && err.cancelled) {   // another tab's F1API.cancelAll(): nothing failed (#15377)
+          if (!ctx.isOpen()) return;
+          if (rightPane.isConnected) renderTelemetryBody(meta, leftPane, rightPane, report);
+          else listCancelled = rightPane;   // off screen: rebuilt on return
+          return;
+        }
         clear(rightPane);
         const failure = el("div", "dh-error");
         failure.setAttribute("role", "status");
@@ -444,8 +451,10 @@ const DataTelemetry = (function () {
     // true): a COMPARE still fetching is aborted too, so the next tab does not
     // queue behind it in F1API's serialized OpenF1 lane (M24). Returns true when
     // it aborted anything, so the hub drops this tab's now half-failed node.
+    // `false`: the hub repaints this same tab (TELEMETRY tapped again), so a lap load
+    // in flight is still wanted and must land, or its spinner never ends (#15377).
     function closeTelemPopup(leavingTab) {
-      ++telGen;   // a lap load in flight must not resurrect the popup after close
+      if (leavingTab !== false) ++telGen;   // a lap load in flight must not resurrect the popup after close
       download?.detach();   // the run itself goes on while the hub is open
       releaseFilterEscape?.();
       releaseFilterEscape = null;

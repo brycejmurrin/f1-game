@@ -9,7 +9,7 @@
       const { out, n, pyMin, place, prop, backdrop, waterSurface, groundPatch, modelGroup,
               every, hash, onTrack,
               grandstandEx, building, motorhome, tower, tree, palm, bush, hedge, billboard, gantry,
-              marshalPost, fence, guardrail, tyreWall, anchor, vadd, addBox,
+              marshalPost, fence, guardrail, tyreWall, sponsorHoarding, anchor, vadd, addBox,
               addCyl, addCone, addFrustum, addPrism, addPyramid,
               forestEdge, cityFront, bowlSeatWall, MAT, circuitKit, seat,
               cameraTower, recordBarrier, track, bankedKerbStrip, indexSolid,
@@ -563,17 +563,35 @@
                   { id: "albert-golf-bunker-2", samples: 3 });
 
       const FENCE_COL = [0.74, 0.76, 0.80];
-      const ARMCO    = [0.90, 0.90, 0.92];
-      const ARMCO_R  = [0.85, 0.18, 0.16];
+      // The park's concrete is painted green, with gold, green, white and red boards beside it (#15314).
+      const ARMCO    = [0.09, 0.36, 0.22];
+      const BOARDS = [[0.95, 0.76, 0.14], [0.06, 0.32, 0.22], [0.93, 0.94, 0.94], [0.76, 0.12, 0.14]].flatMap((c) => [c, c]);
+      // Just behind the catch fence (gap 9) and past the car's reach: a board books no limit.
+      // The gaps at 0.24 and 0.35-0.38 are inside bends, where a straight board would cut into it.
+      for (const [s0, s1, side] of [
+        [0.00, 0.035, -1], [0.105, 0.20, -1], [0.255, 0.32, -1], [0.31, 0.35, 1], [0.38, 0.41, 1],
+        [0.44, 0.56, 1], [0.61, 0.70, -1], [0.63, 0.71, 1], [0.92, 0.985, -1],
+      ]) sponsorHoarding(s0, s1, side, 10.2, { h: 1.4, step: 14, style: "panel", palette: BOARDS });
 
       // Main straight / T1 approach — catch fence both sides
       fence(0.00, 0.12, -1,  9, 4.0, FENCE_COL);
       fence(0.02, 0.14,  1, 10, 3.6, FENCE_COL);
       // T1–T4 armco (temporary street rails)
-      guardrail(0.03, 0.12,  1, 2.8, ARMCO);
-      guardrail(0.04, 0.10, -1, 2.8, ARMCO);
-      // Lakeside Drive armco (red accent strip on L shore)
-      guardrail(0.42, 0.58, -1, 3.0, ARMCO_R);
+      // (each rail stops where the TecPro blocks take over: one barrier, not two
+      // in one place; recordBarrier keeps the limit the rail had there, #15314)
+      const railRound = (s0, s1, side, blocks) => {
+        let s = s0;
+        for (const [a, b] of blocks) {
+          guardrail(s, a, side, 2.8, ARMCO);
+          recordBarrier(a, b, side, 2.8);
+          s = b;
+        }
+        guardrail(s, s1, side, 2.8, ARMCO);
+      };
+      railRound(0.03, 0.12,  1, [[0.04, 0.07]]);
+      railRound(0.04, 0.10, -1, [[0.05, 0.08]]);
+      // Lakeside Drive armco (painted green, L shore)
+      guardrail(0.42, 0.58, -1, 3.0, ARMCO);
       // Mid parkland rail
       guardrail(0.20, 0.30,  1, 3.0, ARMCO);
       // Southern loop approach fence
@@ -581,8 +599,8 @@
       // Chicane complex — dense temporary barriers both sides
       fence(0.74, 0.84, -1,  9, 3.6, FENCE_COL);
       fence(0.74, 0.84,  1,  9, 3.6, FENCE_COL);
-      guardrail(0.75, 0.83, -1, 2.8, ARMCO);
-      guardrail(0.75, 0.83,  1, 2.8, ARMCO);
+      railRound(0.75, 0.83, -1, [[0.78, 0.82]]);
+      railRound(0.75, 0.83,  1, [[0.77, 0.81]]);
       // Pit approach
       guardrail(0.85, 0.95,  1, 3.0, ARMCO);
       fence(0.90, 0.99, -1,  9, 3.6, FENCE_COL);

@@ -1167,3 +1167,26 @@ test('garage: EXTRA FUNDS UNLIMITED quotes RESEARCH · FREE and BALANCE UNLIMITE
   assert.deepEqual(labels(false), ['RESEARCH · 105 cr', 'BALANCE 1,234 cr · FITTED 300 / 900 cr']);
   assert.deepEqual(labels(true), ['RESEARCH · FREE', 'BALANCE UNLIMITED · FITTED 300 / 900 cr']);
 });
+test('game.js: after the RACE picker drafted a storm, a pre-season test starts dry, survives pause RESTART, and the quit returns the draft (#14961, #15386)', async () => {
+  const g = await createGame({ track: 'monza', carMeshes: false });
+  try {
+    const { G } = g, { S, Teams } = vm.runInContext('({ S: SetupTune, Teams })', g.ctx), teamId = Teams.LIST[G.teamIdx].id;
+    g.apex.headless(true); G.quitToMenu();
+    G.openRaceSettings('select'); G.raceWeather = 'storm'; G.raceChangeable = true; G.duel = true;
+    const draft = () => ({ weather: G.raceWeather, tod: G.raceTimeOfDay, mixed: G.raceChangeable, duel: G.duel }), mine = draft();
+    const trial = G.setupTrialSession, laps = [], parts = { ...G.getTeamParts(teamId), marker: 'era' };
+    const res = await trial.restart({ mode: 'launch', teamId, tune: S.get(teamId), isCurrent: () => true, parts, onEnd: lap => laps.push(lap) });
+    assert.equal(res.ok, true, res.reason);
+    assert.deepEqual([G.raceWeather, G.raceTimeOfDay, G.raceChangeable], ['dry', 'default', false]);
+    const first = G.player;
+    g.sandbox.document.getElementById('pm-restart').onclick();
+    for (let i = 0; i < 2000 && (trial.pending() || !trial.active() || G.player === first); i++) await new Promise(r => setImmediate(r));
+    assert.notEqual(G.player, first, 'RESTART built a fresh session');
+    assert.equal(trial.active(), true, 'still the pre-season test'); assert.equal(G.practice, true);
+    assert.equal(G.getTeamParts(teamId).marker, 'era', 'with the same parts');
+    G.player.best = 81.5;
+    G.quitToMenu();
+    assert.deepEqual(laps, [81.5], 'a lap after the restart reaches the career');
+    assert.deepEqual(draft(), mine);
+  } finally { g.close?.(); }
+});

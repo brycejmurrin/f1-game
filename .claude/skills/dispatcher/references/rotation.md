@@ -50,8 +50,8 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
 - **PR shepherd:** the standing gone-owner BACKUP (Bryce 2026-12-18 ~01:57Z, superseding D-089 R1): `STOP AT:
   start+160k` (the fleet-roles cap) on the inherited model; at it, rotate as skill `fleet`
   [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
-- **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-089; skill `fleet`
-  [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
+- **PR sentinel spend:** besides its `STOP AT`, it rotates at $10, never on age alone (D-089, amended by D-#15299;
+  skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 

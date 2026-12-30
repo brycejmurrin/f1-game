@@ -252,10 +252,10 @@ test("an AI car starts a WET race on the tread the weather wants, not the plan's
 
 // A minimal G stand-in: the model only reads lapsTarget, track.total, the two
 // physics constants and (through severity) the circuit def.
-function ctxFor({ laps = 25, total = 5386, severity = null } = {}) {
+function ctxFor({ laps = 25, total = 5386, severity = null, id } = {}) {
   return T.create({
     lapsTarget: laps,
-    track: { total, def: severity == null ? {} : { tyreSeverity: severity } },
+    track: { total, def: severity == null ? {} : { id, tyreSeverity: severity } },
     LAT_REF: 22,
     aTop: () => 7,
     // The thermal model reads these two: speed as a fraction of the envelope
@@ -469,6 +469,17 @@ test("lapsLeft: the laps a set has left, at the rate this car has been wearing i
   assert.equal(s.lapsLeft(c), 0, "a set past the cliff has none");
   const off = ctxFor({ laps: 20 });
   assert.equal(off.lapsLeft(freshCar(off, 0.74)), null, "wear off: nothing to show");
+});
+
+test("LIFE_SCALE stretches a circuit's sets for the plan and the wear alike, and an unlisted circuit keeps 1 (#15255)", () => {
+  const at = (id) => { const s = ctxFor({ laps: 60, severity: 1.2, id }); s.setLevel("real"); return s; };
+  const plain = at("monza"), wear = (s) => { const c = freshCar(s, 0.74); run(s, c, 5); return c.tyreWear; };
+  assert.equal(plain.severity(), 1.2, "unlisted: the authored severity");
+  for (const [id, k] of Object.entries(T._t.LIFE_SCALE)) {
+    const s = at(id);
+    assert.ok(Math.abs(s.planLaps(0.74, 60) / plain.planLaps(0.74, 60) - k) < 1e-9, `${id}: planned life x${k}`);
+    assert.ok(Math.abs(wear(plain) / wear(s) - k) < 0.02, `${id}: the wear agrees with the plan`);
+  }
 });
 
 test("planLaps plans against the circuit's severity, as the wear does", () => {
@@ -1823,7 +1834,7 @@ function info(s, c) { return s.info(c); }
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
-    "T_TRACK_DELTA", "T_BLANKET", "T_INTER_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP",
+    "T_TRACK_DELTA", "T_BLANKET", "T_INTER_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "LIFE_SCALE", "GRAIN_GRIP",
     "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",
     "AQUA_RAMP", "asRain", "GRIP_FLOOR", "LIFE_MIN", "LIFE_MAX"];
 

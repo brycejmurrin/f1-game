@@ -430,6 +430,145 @@ test("the default session is the race once it starts, else the latest session th
   future.DataHub.close();
 });
 
+// #15377 A3: OpenF1 types the Sprint "Race" as well as the Grand Prix.
+test("on a sprint weekend the default is the latest started session until the Grand Prix itself starts", async () => {
+  const at = (h) => new Date(Date.now() + h * 3600000).toISOString();
+  const weekend = (r, raceName) => [
+    { sessionKey: 1, meetingKey: 50, name: "Practice 1", type: "Practice", dateStart: at(r - 48) },
+    { sessionKey: 2, meetingKey: 50, name: "Sprint Qualifying", type: "Qualifying", dateStart: at(r - 44) },
+    { sessionKey: 3, meetingKey: 50, name: "Sprint", type: "Race", dateStart: at(r - 28) },
+    { sessionKey: 4, meetingKey: 50, name: "Qualifying", type: "Qualifying", dateStart: at(r - 24) },
+    { sessionKey: 5, meetingKey: 50, name: raceName, type: "Race", dateStart: at(r) }];
+  for (const [r, raceName, want] of [[20, "Race", 4], [-2, "Race", 5], [20, "", 4], [-2, "", 5]]) {
+    const h = harness({ latest: null, sessions: weekend(r, raceName) });
+    h.DataHub.open("results"); await h.drain();
+    assert.equal(h.content().selects()[1].children.find((o) => o.selected).value, String(want), `race ${r} h, named "${raceName}"`);
+    h.DataHub.close();
+  }
+});
+
+test("a list with no Grand Prix in it still opens on the latest started session", async () => {
+  const at = (h) => new Date(Date.now() + h * 3600000).toISOString();
+  const h = harness({ latest: null, sessions: [
+    { sessionKey: 3, meetingKey: 50, name: "Sprint", type: "Race", dateStart: at(-4) },
+    { sessionKey: 4, meetingKey: 50, name: "Qualifying", type: "Qualifying", dateStart: at(4) }] });
+  h.DataHub.open("results"); await h.drain();
+  assert.equal(h.content().selects()[1].children.find((o) => o.selected).value, "3");
+  h.DataHub.close();
+});
+
+test("with no latest session the default Grand Prix is the last one that has started", async () => {
+  const at = (days) => new Date(Date.now() + days * 86400000).toISOString();
+  const h = harness({ latest: null });
+  h.api.meetings = () => new Promise((res, reject) => h.pending.push({ name: "meetings", reject, res: () => res([
+    { meetingKey: 10, name: "Past GP", dateStart: at(-20) }, { meetingKey: 40, name: "Started GP", dateStart: at(-1) },
+    { meetingKey: 50, name: "Next GP", dateStart: at(13) }, { meetingKey: 60, name: "Last GP", dateStart: at(27) }]) }));
+  h.DataHub.open("results"); await h.drain();
+  assert.equal(h.content().selects()[0].children.find((o) => o.selected).value, "40");
+  h.DataHub.close();
+});
+
+// #15377 A1: F1API.cancelAll() is global, so leaving WATCH drops SCHEDULE's request too.
+const cancelledError = () => Object.assign(new Error("cancelled"), { cancelled: true });
+function deferSchedule(h) {
+  const calls = [];
+  h.api.schedule = (year) => year == null ? new Promise((res, reject) => calls.push({ res: () => res([]), reject })) : Promise.resolve([]);
+  return calls;
+}
+
+test("a SCHEDULE request cancelled by leaving WATCH loads again, with no error card", async () => {
+  const h = harness({ realRace: true }), calls = deferSchedule(h);
+  h.api.cancelAll = () => calls.forEach((c) => c.reject(cancelledError()));
+  h.DataHub.open("schedule"); await h.flush();
+  h.tab("race");
+  await h.settle("latestSession");                   // WATCH's own body fetch is now under way
+  h.api.request = () => new Promise(() => {});
+  while (h.pending.length) { h.pending.shift().res(); await h.flush(); }
+  assert.equal(calls.length, 1);
+  h.tab("schedule"); await h.flush();
+  assert.equal(calls.length, 2, "SCHEDULE asked again");
+  assert.equal(h.content().querySelector(".dh-error"), null);
+  assert.equal(busy(h), "true");
+  calls[1].res(); await h.flush(); await h.flush();
+  assert.ok(h.content().querySelector(".dh-empty"), "the second answer is painted");
+  assert.equal(h.content().querySelector(".dh-spinner"), null);
+  assert.equal(busy(h), "false");
+  h.DataHub.close();
+});
+
+test("a load cancelled while another tab is on screen waits for the next visit, dropping an old error card", async () => {
+  const h = harness(), calls = deferSchedule(h);
+  h.DataHub.open("schedule"); await h.flush();
+  calls[0].reject(new Error("offline")); await h.flush();
+  h.content().querySelector(".dh-retry").dispatch("click"); await h.flush();
+  h.tab("standings"); await h.flush();
+  calls[1].reject(cancelledError()); await h.flush();
+  assert.equal(calls.length, 2, "nothing reloads behind the player's back");
+  h.tab("schedule"); await h.flush();
+  assert.equal(calls.length, 3);
+  assert.equal(h.content().querySelector(".dh-error"), null);
+  h.DataHub.close();
+});
+
+// #15377 A2: the second tap raised telGen, so the finished load was thrown away under its own spinner.
+for (const outcome of ["success", "failure"]) test(`tapping TELEMETRY again mid-COMPARE keeps the load: ${outcome}`, async () => {
+  const h = harness({ realTelemetry: true, drivers: TWO });
+  await startCompare(h);
+  const before = h.cancels;
+  h.tab("telemetry"); await h.flush();
+  assert.equal(h.cancels, before, "nothing is aborted");
+  h.pending.splice(0).forEach((p) => outcome === "success" ? p.res() : p.reject(new Error("lane failed")));
+  await h.flush(); await h.flush();
+  assert.equal(h.content().querySelector(".dh-telem-detail").querySelector(".dh-spinner"), null, "no endless spinner");
+  if (outcome === "success") assert.ok(h.root.querySelector(".dh-tpopup")?.open, "the popup opens");
+  else assert.ok(h.content().querySelector(".dh-retry"), "the error offers RETRY");
+  h.DataHub.close();
+});
+
+for (const where of ["on return to it", "while another tab is on screen"]) test(`TELEMETRY's driver list cancelled ${where} loads again, with no error`, async () => {
+  const h = harness({ realTelemetry: true, drivers: TWO });
+  h.DataHub.open("telemetry");
+  for (const name of ["latestSession", "meetings"]) await h.settle(name);
+  const at = h.pending.findIndex((p) => p.name === "drivers");
+  assert.ok(at >= 0, "the driver list is loading");
+  const [list] = h.pending.splice(at, 1);
+  h.tab("schedule"); await h.flush();
+  if (where === "on return to it") h.tab("telemetry");
+  list.reject(cancelledError()); await h.flush();
+  h.tab("telemetry"); await h.drain();
+  assert.equal(h.content().querySelector(".dh-error"), null);
+  assert.ok(h.content().find((n) => n.classList.contains("dh-dchip")), "the drivers are listed");
+  h.DataHub.close();
+});
+
+test("a failed reload after a cancelled driver list leaves no spinner under its error card", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout, clearTimeout };
+  const h = harness({ realTelemetry: true, drivers: TWO, clock });
+  h.DataHub.open("telemetry");
+  for (const name of ["latestSession", "meetings"]) await h.settle(name);
+  const [list] = h.pending.splice(h.pending.findIndex((p) => p.name === "drivers"), 1);
+  h.tab("schedule"); await h.flush();
+  list.reject(cancelledError()); await h.drain();
+  clock.now += 10 * 60000;                           // the shared selection is stale: the rebuild asks for the latest session
+  h.tab("telemetry"); await h.flush();
+  const at = h.pending.findIndex((p) => p.name === "latestSession");
+  assert.ok(at >= 0, "the rebuild asks again");
+  h.pending.splice(at, 1)[0].reject(new Error("offline")); await h.flush();
+  assert.ok(h.content().querySelector(".dh-retry"), "the error offers RETRY");
+  assert.equal(h.content().querySelector(".dh-spinner"), null);
+  h.DataHub.close();
+});
+
+test("a driver list cancelled by closing the hub asks for nothing more", async () => {
+  const h = harness({ realTelemetry: true, drivers: TWO });
+  h.DataHub.open("telemetry");
+  for (const name of ["latestSession", "meetings"]) await h.settle(name);
+  const old = h.pending.splice(0);
+  h.DataHub.close();
+  old.forEach((p) => p.reject(cancelledError())); await h.flush();
+  assert.equal(h.pending.length, 0);
+});
+
 // M24: leaving TELEMETRY mid-COMPARE used to leave its OpenF1 lane fetches queued in F1API's serialized lane, so the next
 // tab waited behind work nobody would render. Only hub close() and WATCH cancelled.
 async function startCompare(h) {

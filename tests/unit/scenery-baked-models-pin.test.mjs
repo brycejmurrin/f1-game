@@ -87,6 +87,7 @@ function digest(id, inst, night, inspect) {
   for (const k of ["pos", "nrm", "col", "mat", "idx"]) feed(vh, g[k]);
   const ih = h();
   for (const b of t.graph.batches().batches) {
+    if (String(b.model).startsWith("mesh:ad|")) continue;   // sponsor wordmarks (#15313): ad-graphics.test.mjs
     ih.update(String(b.model) + "|" + b.count + ";");
     feed(ih, b.matrices); feed(ih, b.colors);
   }

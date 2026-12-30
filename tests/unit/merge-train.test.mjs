@@ -22,7 +22,7 @@ import {
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
-import { tipDeletions, tipGone, targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
+import { tipDeletions, tipGone, targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig, cleanNamed, namedPaths, namedSuspects } from "../../tools/ci/merge-train.mjs";
 import { pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
 import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, PARALLEL, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, sameSpecRed, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
 const DEPLOY = "claude/f1-game-project-26h3ng";
@@ -3029,6 +3029,105 @@ test("targeted suspect: planTrain puts the one car the failing test names alone 
     const h = await planTrain({ request: requestWith(red(null)), cwd: f.dir, now, carGate: ok });
     assert.deepEqual([h.cap, h.cars.map((c) => c.pr)], [2, [5]], JSON.stringify(h.cars));
   } finally { f.rm(); }
+});
+
+// ---- NAMED SUSPECTS (#15298 R3): fixture train #15264 (run 52524175640, job 162501031929) ----------------------------
+
+const VSTD = "tests/unit/vstd-invariant.test.mjs", ASSISTS = dePipe("js|input/adaptive-assists.js");
+const VSTD_RED = LOG([`FAIL  111/366 ${VSTD} duration=1.0s exit=1 loadavg=7.37 4.45 1.88`, "  | failed 1 subtest(s):",
+  dePipe("  | not ok 11 - js|game.js and every manifest module that reads a speed contain only APPROVED absolute speed thresholds"), "  |   error: |-",
+  "  |     A speed compared against a numeric literal is PACE-sensitive: the OVERALL SPEED", `  |     ALLOWED in ${VSTD} WITH the reason.`, "  |     + actual - expected",
+  "  |     + [", `  |     +   '${ASSISTS}:63  c.speed > ROLLING_V'`, "  |     + ]", "  |     - []", "PASS  114/366 tests/unit/sim-state-coverage.test.mjs duration=627ms exit=0"]);
+
+test("named suspects: #15264's red names only the car whose file it printed, and the other 7 board first; an unclear red halves", async () => {
+  assert.deepEqual(namedPaths([VSTD_RED]), { [VSTD]: [ASSISTS] }, "the printed path; not the one in the test's name, nor the test itself");
+  for (const other of ["", "eslint: 1 problem"]) assert.equal(namedPaths([VSTD_RED, other]), null, "a second failed job it does not explain (unread, or lints) could be a cleared car's");
+  const f = stackFixture({ count: 10, carFiles: { 7: ASSISTS } }); // the red train carried #3-#10; #1 and #2 are older and never rode it
+  try {
+    f.state.trainOpen = false;
+    const now = Date.parse("2026-11-25T12:00:00Z"), RODE = [3, 4, 5, 6, 7, 8, 9, 10];
+    const red = (mark) => ({ number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r", repo: { full_name: REPO } }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: `${renderManifest({ base: f.base, cars: RODE.map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure", units: [VSTD], ...mark })} -->` });
+    const plan = async (mark, o = {}) => {
+      const logs = [], ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+      const r = await planTrain({ request: (p, q) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red(mark)] : [] } : f.request(p, q)), cwd: f.dir, now, carGate: ok, log: (l) => logs.push(l), ...o });
+      assert.equal(r.error, undefined, r.error);
+      return { cars: r.cars.map((c) => c.pr), cap: r.cap, held: r.dropped.filter((d) => d.why.includes("(it rode the red train") || d.why.includes("it rode the red train; this one takes")).map((d) => d.pr), named: logs.filter((l) => l.startsWith("  targeted")) };
+    };
+    const named = namedPaths([VSTD_RED]);
+    assert.deepEqual(await plan({ named }), { cars: [3, 4, 5, 6, 8, 9, 10, 1], cap: 1, held: [7],
+      named: [`  targeted suspect: #7 (#7 touches ${ASSISTS}, printed by ${VSTD}); the other 7 red-train cars ride at full size`] });
+    // `priority` keeps its place ahead of the cleared cars; the build folds in the screen's order, not its own.
+    f.state.pulls[2].labels.push({ name: "priority" });
+    assert.deepEqual((await plan({ named })).cars, [2, 3, 4, 5, 6, 8, 9, 10]);
+    f.state.pulls[2].labels.pop();
+    assert.deepEqual((await plan({ named }, { lane: 0 })).cars, [1, 2, 3, 4, 5, 6, 8, 9], "the build keeps the order it was given");
+    // Unclear: no printed path, or one no car touches → the halving of before, all 8 still suspects.
+    const today = await plan({});
+    assert.deepEqual([today.cap, today.cars, today.named], [4, [1, 2], []]);
+    assert.deepEqual(await plan({ named: { [VSTD]: [dePipe("js|ui/hud.js")] } }), today);
+  } finally { f.rm(); }
+});
+
+test("named suspects: several cars can be named; every failing test must be explained, some car cleared, every diff read", () => {
+  const P = (dir, name) => `${dir}/${name}`;   // made-up paths: docs-integrity reads a whole one as a real file
+  const A = P("tests/unit", "a.test.mjs"), B = P("tests/unit", "b.test.mjs"), SPEC = P("tests/specs", "x.spec.js"), TOOL = P("tools/ci", "x.mjs");
+  const JA = P("js", "a.js"), JB = P("js", "b.js"), JC = P("js", "c.js"), CD = P("css", "d.css");
+  const diffs = { 1: [JA], 2: [JB, A], 3: [JC], 4: [CD] };
+  const pick = (tests, named, o = {}) => namedSuspects({ suspects: new Set([1, 2, 3, 4]), tests, named, filesOf: (pr) => diffs[pr], ...o });
+  assert.deepEqual(pick([A], { [A]: [JA] })?.prs, [1, 2], "#1 by the printed path, #2 by the failing test it edits");
+  assert.deepEqual(pick([A, B], { [A]: [JA], [B]: [JC] })?.prs, [1, 2, 3]);
+  assert.equal(pick([A, B], { [A]: [JA] }), null, "B is unexplained: a cleared car could have broken it");
+  assert.equal(pick([A, SPEC], { [A]: [JA] }), null, "a failed spec too");
+  assert.equal(pick([A], { [A]: [JA, JC, CD] }), null, "all of them is nobody");
+  assert.equal(pick([A], null), null, "nothing printed: targetSuspect's rules, unchanged");
+  assert.equal(pick([A], { [A]: [JA] }, { filesOf: (pr) => (pr === 3 ? null : diffs[pr]) }), null, "an unread diff could be the culprit's");
+  // the mark is untrusted text
+  assert.deepEqual(cleanNamed({ [A]: [JA, P("js", "../x.js"), "/etc/passwd", JA, A, 7], [B]: JB, "x.js": [JA] }), { [A]: [JA] });
+  assert.equal(cleanNamed({ [A]: Array.from({ length: 21 }, (_, i) => `js/f${i}.js`) }), null, "a listing names nobody");
+  assert.equal(cleanNamed("x"), null);
+  assert.deepEqual(namedPaths([LOG([`FAIL  1/2 ${A} duration=1s exit=1`, `  |     at f (file:///home/runner/work/f1-game/f1-game/${TOOL}:3:1)`, "  |     at g (/r/node_modules/yaml/js/y.js:1:1)", `  | ${CD}.`])]),
+    { [A]: [CD, TOOL] }, "a stack frame counts, a package's own file does not");
+});
+
+test("#15298: a checkout whose retry worked is not what failed the job", async () => {
+  const { infraOnly } = await import("../../tools/ci/merge-train.mjs");
+  const steps = (...rows) => [{ conclusion: "failure", steps: rows.map(([name, conclusion]) => ({ name, conclusion })) }];
+  const hung = ["Run actions/checkout@v7", "failure"];
+  assert.equal(infraOnly(steps(hung, ["Retry the checkout", "success"], ["Run node tools/ci/tooling-fast.mjs", "failure"])), false, "the tests ran and failed");
+  assert.equal(infraOnly(steps(hung, ["Retry the checkout", "failure"])), true, "both tries failed: no test ran");
+});
+
+test("#15284: a gate refusing only ci=FAIL while CI is green waits for the next gate, bounded; any other refused row closes red", async () => {
+  const H = sha("e"), m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
+  const line = (bad) => `= merge-gate refused — ${["open", "hold", "plan", "ci", "base", "config", "raise", "memory"].map((k) => `${k}=${bad.includes(k) ? "FAIL" : "ok"}`).join(" ")} pr=#15271 sha=${H.slice(0, 32)}`;
+  const DONE = "2026-12-29T14:04:12Z";
+  const read = async ({ why = line(["ci"]), at = "2026-12-29T13:56:11Z", now = "2026-12-29T14:04:58Z", retries = [], armed = null } = {}) => {
+    const request = (p) => {
+      if (p === "pulls/5") return { json: pull(5, { head: { sha: sha("b") } }) };
+      if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "success", completed_at: DONE }] } };
+      if (p.startsWith(`commits/${H}/statuses`)) return { json: [{ context: "gate", state: "failure", created_at: at, description: why }] };
+      if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${H}`)) return { json: { workflow_runs: [{ status: "completed", conclusion: "success", created_at: "2026-12-29T13:40:00Z", updated_at: DONE }] } };
+      if (p.startsWith("actions/workflows/land.yml/runs?event=workflow_dispatch")) return { json: { total_count: retries.length, workflow_runs: retries } };
+      return { error: `unexpected ${p}` };
+    };
+    const train = { number: 15271, head: { sha: H, ref: "train/x-5" }, body: renderManifest(m), auto_merge: armed, labels: [{ name: TRAIN_LABEL }, { name: "land" }], created_at: "2026-12-29T13:25:18Z" };
+    return (await readTrainState(train, { request, now: Date.parse(now) })).d;
+  };
+  assert.deepEqual(await read(), { close: false }, "46 s after the re-run went green: the next gate is on its way");
+  assert.deepEqual(await read({ why: "Land run failed before its summary" }), { close: false }, "no refused row, posted before CI finished");
+  for (const bad of [["config", "plan"], ["ci", "gen"], ["ratchets"]]) assert.equal((await read({ why: line(bad).replace(" pr=", bad.includes("gen") ? " gen=FAIL pr=" : bad.includes("ratchets") ? " ratchets=FAIL pr=" : " pr=") })).outcome, "red", `${bad}: a refusal of its own`);
+  assert.equal((await read({ why: "no refused row", at: "2026-12-29T14:04:30Z" })).outcome, "red", "posted after CI finished: current");
+  // The bound: the sweep re-gates it RETRY_MAX times, then it closes stale; never a bisect.
+  const late = "2026-12-29T14:30:00Z", retry = (a) => ({ display_title: `Land retry pr=15271 head=${H} attempt=${a}`, created_at: `2026-12-29T14:1${a}:00Z`, status: "completed" });
+  assert.equal((await read({ now: late, retries: [retry(1)] })).close, false, "budget left");
+  const spent = await read({ now: late, retries: [retry(3), retry(2), retry(1)] });
+  assert.deepEqual([spent.close, spent.outcome], [true, "stale"]);
+  assert.equal(spent.why.split(" with no re-gate live")[0], "gate failure outdated since 2026-12-29T13:56:11.000Z, 25 min after green CI at 2026-12-29T14:04:12.000Z, unarmed, and its head spent the retry budget (3 of 3)");
+  // ci=FAIL posted after the green CI: the sweep calls it current and never re-gates it, so age alone ends the wait.
+  assert.equal((await read({ at: "2026-12-29T14:04:20Z", now: "2026-12-29T14:10:00Z" })).close, false);
+  assert.equal((await read({ at: "2026-12-29T14:04:20Z", now: late })).outcome, "stale");
+  assert.equal((await read({ at: "2026-12-29T14:04:20Z", now: late, armed: { merge_method: "merge" } })).outcome, "stale", "its disarm failed: GitHub cannot merge a failed gate, so the wait still ends");
 });
 
 test("targeted suspect: a red close records its failing unit files (`units`) for the next plan; a stale close does not", async () => {

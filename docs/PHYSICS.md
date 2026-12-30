@@ -977,6 +977,24 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   stop when the set reaches the flag, otherwise one midway between the first
   lap a fresh wet would reach it and the lap this one is gone. `tools/check/ai-strategy-census.mjs` runs
   full races and reports stops, reasons, re-cuts and strategies.
+- **Tyre lives** (`js/physics/tyre-model.js`), as a fraction of the race distance before the circuit is priced:
+
+  | | soft | medium | hard |
+  |---|---|---|---|
+  | AI (`AI_CLASS`) | 0.48 | 0.74 | 1.05 |
+  | Player (the `js/car/parts.js` row's `life`) | 0.67 | 0.88 | 1.06 |
+
+  The gap is deliberate: the AI's pit strategy is tuned on its own lives, so
+  matching them to the player's would move every AI stop count. Each side plans
+  on the lives it wears by (`PitLane.planFor`, `replan`).
+  A set then lasts that fraction ÷ `severity()`, which is the circuit's
+  `tyreSeverity` over its `LIFE_SCALE` (`tyre-model.js`). The scale applies to every car
+  alike and exists so a full-distance dry AI field plans the stop count of the
+  2025 race: Singapore 1.7, COTA 1.3, Mexico 1.3, Miami 1.55 and Abu Dhabi 1.2
+  plan one stop, Interlagos 0.75 plans two (#15255; counts from OpenF1 stints, checked against
+  formula1.com pit-stop summaries). Every other circuit is 1: it already
+  matched, or 2025 gave no clean pattern (a wet race, a mid-race safety car, a
+  mandated stop count, unusable data, or no race).
 - **Mistakes, under pressure most of all** (`AiDrive.mistakeChance`). Once per
   braking point a car may miss it: `MISTAKE_BASE` (≈ 2.27%) × (1 + 2 ×
   pressure) × (1.3 − consistency) × `err`, pressure being the share of the last
@@ -1340,7 +1358,7 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   distance the lap ladder offers (3 / 5 / 10 / 25 / FULL). A 0.5-life compound
   is spent halfway through a 5-lap race and halfway through a 50-lap race alike,
   and `MIN_LIFE_LAPS` keeps a 3-lap blast off the cliff — applied AFTER the
-  circuit's `tyreSeverity` (`effLifeLaps`, read by both the wear and the plan),
+  circuit's `tyreSeverity` (`effLifeLapsAt`, read by both the wear and the plan),
   so a severe circuit cannot divide the floor away.
 - **Wear reads the forces the car made, never the arc.** Lateral and
   longitudinal friction-circle use, body slip, kerbs, off-track — no curvature
