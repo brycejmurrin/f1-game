@@ -1,29 +1,19 @@
 #!/usr/bin/env node
 /**
- * gen-agent-index.mjs — docs/agent-index.json, the hook page, and the impact map.
- * @doc Regenerates the agent index and hook page (`--check`), plus a local impact report.
+ * gen-agent-index.mjs — docs/agent-index.json (the `__apex` hooks) and the impact map.
+ * @doc Regenerates the agent hook index (`--check`), plus a local impact report.
  * @skill agent-view
  *
  * One static pass, no browser. Hook rows are the object `agentHelp()` returns
- * in js/agent/agentview.js (string literals evaluated in place). Groups come
- * from tests/groups.json, circuits and modules from tools/manifest.cjs. The
+ * in js/agent/agentview.js (string literals evaluated in place). The
  * impact map is the narrow static slice: a test that names a `js/…` path and
  * calls a function that file declares. Manual `narrow` pins live in
  * `tests/data/impact-map.d/*.json` (select-specs reads them via tools/lib/impact-map.mjs).
  * Nightly V8 coverage is still a follow-up.
- * No per-group test counts: any PR that adds a test would stale every other
- * one on merge (#2808); readers count with declaredTests() in select-budget.
- * No positional counters either (2026-10-28): module and circuit rows carried
- * `order`, their index in the manifest roster, so one added module renumbered
- * every later row. #4020 and #3982 each added a js/ module, landed 3.5 min
- * apart, and git merged the two renumberings clean into a stale file (`order`
- * 341 vs 342) that failed gen:check on every PR until #4054 regenerated it.
- * Nothing read the field, so it is dropped rather than replaced by an `after:`
- * link (that still rewrites one neighbour per insertion). A row is keyed and
- * sorted by its path or id alone, so an insertion is one added row and two
- * insertions merge to their union in either landing order (pinned by
- * tests/unit/gen-agent-index-order.test.mjs). Load order lives only in
- * tools/manifest.cjs: read FULL, DEFERRED and the LAZY_* lists there.
+ * No positional counters (2026-10-28, #4054): a row that stores its index
+ * renumbers every later row per insertion, and git merges two renumberings
+ * clean into a stale file. Rows are keyed and sorted by name alone (pinned by
+ * tests/unit/gen-agent-index-order.test.mjs).
  *
  *   node tools/docs/gen-agent-index.mjs
  *   node tools/docs/gen-agent-index.mjs --check
@@ -33,19 +23,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { argGate, emit, ensureFile, isMain, readRepo, ROOT } from "../gen/gen-lib.mjs";
-import { fileGlobal, rosterOf } from "../gen/gen-arch-table.mjs";
-import { isTwinned } from "../ci/twinned-specs.mjs";
 import { readImpactPins } from "../lib/impact-map.mjs";
 
 const require = createRequire(import.meta.url);
 const espree = require("espree");
-const MANIFEST = require("../manifest.cjs");
 
 export const INDEX_TARGET = "docs/agent-index.json";
-export const HOOKS_TARGET = "docs/AGENT-HOOKS.md";
 export const IMPACT_TARGET = "tests/data/impact-map.json";
 export const TARGET = INDEX_TARGET;
-export const TARGETS = [INDEX_TARGET, HOOKS_TARGET];
+export const TARGETS = [INDEX_TARGET];
 
 const HOOK_GROUPS = ["perceive", "detail", "know", "act", "fields", "read", "control", "model"];
 const CALL_GROUPS = new Set(["read", "control"]);
@@ -208,85 +194,19 @@ export function flattenHooks(manifest) {
   );
 }
 
-function groupsTable() {
-  const groups = JSON.parse(readRepo("tests/groups.json")).groups || {};
-  const rows = Object.keys(groups).map((script) => {
-    const def = groups[script] || {};
-    const files = (def.files || [])
-      .filter((f) => typeof f === "string" && !f.startsWith("//"))
-      .slice()
-      .sort(cmpStr);
-    return {
-      id: script.replace(/^test:/, ""),
-      script,
-      kind: def.kind || null,
-      files,
-      twinned: files.some((f) => isTwinned(f)),
-    };
-  });
-  return sortById(rows, (r) => r.id, (r) => r.script);
-}
-
-/** Circuit rows sorted by id. No roster index (header): `ids` is injectable for the merge test. */
-export function circuitsTable(ids = MANIFEST.CIRCUITS) {
-  const rows = ids.map((id) => {
-    const file = MANIFEST.circuitPath(id);
-    const head = readRepo(file).slice(0, 5000);
-    return { id, file, classic: /classic:\s*true/.test(head) };
-  });
-  return sortById(rows, (r) => r.id, (r) => r.file);
-}
-
-// NO ratchetLines (2026-10-26, audit lane X3): the field copied tests/data/ratchets.json alone, so between folds
-// it showed ceilings the ratchets.d fragments had already moved, and nothing read it. Applying the fragments
-// instead would make every commit-hook auto-raise stale this generated file. The live ceilings are
-// `node tools/check/ratchets.mjs` (base + fragments).
-/** Module rows sorted by path. No load-order counter (header): `roster` (path → label) is injectable for the merge test. */
-export function modulesTable(roster = rosterOf()) {
-  const out = [];
-  for (const [rel, label] of roster) out.push({ path: rel, global: fileGlobal(rel, readRepo(rel)), roster: label });
-  return sortById(out, (r) => r.path, (r) => r.roster || "");
-}
-
-/** `opts.roster` / `opts.circuits` replace the manifest's lists (tests only). */
-export function buildIndex(manifest = agentHelpFromSource(), opts = {}) {
+// Hooks only (#15573): the test groups, circuits and modules live in tests/groups.json and tools/manifest.cjs.
+export function buildIndex(manifest = agentHelpFromSource()) {
   return {
     generatedBy: "tools/docs/gen-agent-index.mjs",
     apiVersion: manifest.apiVersion ?? null,
     physicsVersion: manifest.physicsVersion ?? null,
     conventions: typeof manifest.conventions === "string" ? manifest.conventions : "",
     hooks: flattenHooks(manifest),
-    groups: groupsTable(),
-    circuits: circuitsTable(opts.circuits),
-    modules: modulesTable(opts.roster),
   };
 }
 
 export function renderIndex(index = buildIndex()) {
   return JSON.stringify(index, null, 2) + "\n";
-}
-
-export function renderHookPage(index = buildIndex()) {
-  const lines = [
-    "# Agent hooks",
-    "",
-    "_Generated by `node tools/docs/gen-agent-index.mjs` from `agentHelp()` in `js/agent/agentview.js`. Do not hand-edit. One hook from a shell: `node tools/shot/agent.mjs help <hook>`. The same rows are `docs/agent-index.json`. The long reference stays `docs/DEBUG-HOOKS.md`._",
-    "",
-    "```sh",
-    "jq '.hooks[] | select(.name==\"physState\")' docs/agent-index.json",
-    "```",
-    "",
-  ];
-  let group = "";
-  for (const hook of index.hooks) {
-    if (hook.group !== group) {
-      group = hook.group;
-      lines.push(`## ${group}`, "", "| Hook | Signature | Summary |", "|---|---|---|");
-    }
-    lines.push(`| \`${hook.name.replace(/\|/g, "\\|")}\` | \`${hook.signature.replace(/\|/g, "\\|")}\` | ${hook.summary.replace(/\|/g, "\\|")} |`);
-  }
-  lines.push("");
-  return lines.join("\n").replace(/\n+$/, "\n");
 }
 
 const FN_STOP = new Set(["function", "return", "const", "test", "assert", "async", "await"]);
@@ -402,24 +322,12 @@ export function renderImpact(map = buildImpactMap()) {
   return JSON.stringify(map, null, 2) + "\n";
 }
 
-function outputs() {
-  const index = buildIndex();
-  return [
-    [INDEX_TARGET, renderIndex(index)],
-    [HOOKS_TARGET, renderHookPage(index)],
-  ];
-}
-
 function main() {
   const argv = process.argv.slice(2);
   const gated = argGate(argv, { tool: "tools/docs/gen-agent-index.mjs" });
   if (gated !== null) return gated;
   const check = argv.includes("--check") ? ["--check"] : [];
-  let code = 0;
-  for (const [rel, body] of outputs()) {
-    const c = emit(rel, body, check);
-    if (c) code = c;
-  }
+  const code = emit(INDEX_TARGET, renderIndex(), check);
   if (check.length) readImpactPins();
   else ensureFile(path.join(ROOT, IMPACT_TARGET), renderImpact());
   return code;

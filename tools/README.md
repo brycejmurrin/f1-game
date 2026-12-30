@@ -363,7 +363,7 @@ Agent-facing generated pages: the coverage table, the hook index and the static 
 
 | Tool | Does | Suggested skill |
 |---|---|---|
-| **docs/gen-agent-index.mjs** | Regenerates the agent index and hook page (`--check`), plus a local impact report. | agent-view |
+| **docs/gen-agent-index.mjs** | Regenerates the agent hook index (`--check`), plus a local impact report. | agent-view |
 | **docs/gen-coverage-table.mjs** | Builds the per-file coverage page (artifacts/, never committed) from each suite's header or groups.json note. | check-changes |
 | **docs/hunt-note.mjs** | Runtime-hunt note skeleton: header, Method, impact-ranked findings table and Hand-off block. | runtime-hunt |
 | **docs/knowledge-gc.mjs** | docs/notes retention: lists uncited notes; `--apply` archives them and repoints links; `--index`; `--move`. | slim-bloat |
