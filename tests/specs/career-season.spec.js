@@ -6,6 +6,9 @@ test.describe.configure({ mode: "parallel" });
 
 // Career shard: MY TEAM / objectives / reputation / rollover / contracts / determinism / history. Helpers: tests/helpers/career-boot.js
 
+// Bryce's phone both ways up, and a desktop window.
+const WINDOWS = [{ width: 852, height: 393 }, { width: 393, height: 852 }, { width: 1280, height: 720 }];
+
 test.describe.parallel("Career — objectives", () => {
   test.use({ viewport: LANDSCAPE });
 
@@ -66,47 +69,22 @@ test.describe.parallel("Career — objectives", () => {
       expect(bonus).toBe(r.obj.done ? 150 : 0);
     }
   });
-});
 
-// Bryce's phone both ways up, and a desktop window.
-const WINDOWS = [{ width: 852, height: 393 }, { width: 393, height: 852 }, { width: 1280, height: 720 }];
-
-test("#15766: the chosen race stake is marked, and the mark moves to the other one", async ({ page }) => {
-  await page.setViewportSize(WINDOWS[0]);
-  await boot(page);
-  await startCareer(page);
-  await page.evaluate(() => window.__apex.careerGrant(1000));   // a stake the balance can cover
-  await page.evaluate(() => window.__apex.career(true));        // repaint the hub
-  const marked = () => page.locator("#cr-left .cr-obj-pick").evaluateAll((all) => all
-    .filter((b) => /^(Standard|Committed)/.test(b.textContent) && getComputedStyle(b, "::before").content.includes("\u25B8"))
-    .map((b) => b.textContent.split(" ")[0]));
-  await expect.poll(marked).toEqual(["Standard"]);
-  await page.locator("#cr-left .cr-obj-pick", { hasText: /^Committed/ }).click();
-  await expect.poll(marked).toEqual(["Committed"]);
-  await page.locator("#cr-left .cr-obj-pick", { hasText: /^Standard$/ }).click();
-  await expect.poll(marked).toEqual(["Standard"]);
-});
-
-test("#15754: both paid upgrade cards show their name on a phone, either way up", async ({ page }) => {
-  await page.setViewportSize(WINDOWS[0]);
-  await boot(page);
-  await startCareer(page);
-  for (const vp of WINDOWS.slice(0, 2)) {
-    await page.setViewportSize(vp);
-    await expect(page.locator("#cr-facility").getByText("Upgrade the factory")).toBeVisible();
-    await expect(page.locator("#cr-budget").getByText("Raise the fitted cap")).toBeVisible();
-    if (vp.height === 393) await expect(page.locator("#cr-history .cr-record-line")).toBeHidden();   // the plain cards stay short
-  }
-  await page.setViewportSize(WINDOWS[0]);
-  await page.evaluate(() => {
-    window.__apex.career({ flavour: "myteam", hire: "NKM", seed: 4242 });
-    const hire = Career.data().roster[0];
-    hire.left = 0;
-    hire.pending = { kind: "renew", ask: hire.salary + Career.HIRE_MIN };
-    Career.save();
-    window.__apex.career(true);
+  test("#15766: the chosen race stake is marked, and the mark moves to the other one", async ({ page }) => {
+    await page.setViewportSize(WINDOWS[0]);
+    await boot(page);
+    await startCareer(page);
+    await page.evaluate(() => window.__apex.careerGrant(1000));   // a stake the balance can cover
+    await page.evaluate(() => window.__apex.career(true));        // repaint the hub
+    const marked = () => page.locator("#cr-left .cr-obj-pick").evaluateAll((all) => all
+      .filter((b) => /^(Standard|Committed)/.test(b.textContent) && getComputedStyle(b, "::before").content.includes("\u25B8"))
+      .map((b) => b.textContent.split(" ")[0]));
+    await expect.poll(marked).toEqual(["Standard"]);
+    await page.locator("#cr-left .cr-obj-pick", { hasText: /^Committed/ }).click();
+    await expect.poll(marked).toEqual(["Committed"]);
+    await page.locator("#cr-left .cr-obj-pick", { hasText: /^Standard$/ }).click();
+    await expect.poll(marked).toEqual(["Standard"]);
   });
-  await expect(page.locator("#cr-rehire").getByText(/^Keep /)).toBeVisible();
 });
 
 test.describe.parallel("Career — reputation", () => {

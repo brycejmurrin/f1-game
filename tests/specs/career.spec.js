@@ -508,6 +508,29 @@ test.describe.parallel("Career — hub", () => {
     await expect(page.locator("#career")).toBeVisible();
     await expect(page.locator("#select")).toBeHidden();
   });
+
+  test("#15754: both paid upgrade cards show their name on a phone, either way up", async ({ page }) => {
+    const PHONE = [{ width: 852, height: 393 }, { width: 393, height: 852 }];
+    await page.setViewportSize(PHONE[0]);
+    await boot(page);
+    await startCareer(page);
+    for (const vp of PHONE) {
+      await page.setViewportSize(vp);
+      await expect(page.locator("#cr-facility").getByText("Upgrade the factory")).toBeVisible();
+      await expect(page.locator("#cr-budget").getByText("Raise the fitted cap")).toBeVisible();
+      if (vp.height === 393) await expect(page.locator("#cr-history .cr-record-line")).toBeHidden();   // the plain cards stay short
+    }
+    await page.setViewportSize(PHONE[0]);
+    await page.evaluate(() => {
+      window.__apex.career({ flavour: "myteam", hire: "NKM", seed: 4242 });
+      const hire = Career.data().roster[0];
+      hire.left = 0;
+      hire.pending = { kind: "renew", ask: hire.salary + Career.HIRE_MIN };
+      Career.save();
+      window.__apex.career(true);
+    });
+    await expect(page.locator("#cr-rehire").getByText(/^Keep /)).toBeVisible();
+  });
 });
 
 // ── a race weekend ───────────────────────────────────────────────────────────

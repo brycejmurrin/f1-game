@@ -637,19 +637,17 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 #career-offers { --sheet-w: 760px; --fit-at: 300px; }
 /* SIGN CONTRACT binds: a wider gap than other feet keeps a thumb aimed at BACK off it (#15766). */
 #career-offers .sheet-foot { gap: calc(var(--gap) * 2); }
-/* A short landscape window keeps BACK in the head (css/components.css, the lone-BACK rule). SIGN joins it there:
+/* A short wide sheet carries BACK in the head (css/components.css, the lone-BACK rule). SIGN joins it there:
    a bottom bar would open under the last offer row, and a double tap on that offer would sign it. */
-@media (orientation: landscape) and (max-height: 500px) {
-  #career-offers .sheet { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: auto minmax(0, 1fr); }
-  #career-offers .sheet-head { grid-column: 1; grid-row: 1; }
-  #career-offers .sheet-body { grid-column: 1 / -1; grid-row: 2; padding-bottom: max(var(--r-lg), calc(var(--pad) * 0.5)); }
-  #career-offers .sheet-foot {
-    grid-column: 2; grid-row: 1; align-self: stretch; flex-wrap: nowrap;
-    padding: calc(var(--pad) * 0.3) var(--pad) calc(var(--pad) * 0.3) 0; background: none; box-shadow: none;
-  }
-  #career-offers .sheet-foot::before { content: none; }
-  #career-offers .sheet-foot .bigbtn { flex: 0 0 auto; min-width: 0; max-width: none; white-space: nowrap; }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: auto minmax(0, 1fr); }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-head { grid-column: 1; grid-row: 1; }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-body { grid-column: 1 / -1; grid-row: 2; padding-bottom: max(var(--r-lg), calc(var(--pad) * 0.5)); }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot {
+  grid-column: 2; grid-row: 1; align-self: stretch; flex-wrap: nowrap; gap: calc(var(--gap) * 2);
+  padding: calc(var(--pad) * 0.3) var(--pad) calc(var(--pad) * 0.3) 0; background: none; box-shadow: none;
 }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot::before { content: none; }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot > .bigbtn { flex: 0 0 auto; min-width: 0; max-width: none; white-space: nowrap; }
 
 /* An offer is a TILE, not a list row: it is a commitment of one to three seasons
    and the tap target has to say so. Same grid as .cr-teamtile — colour bar, name,
@@ -857,6 +855,8 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 #quali .sheet { --compact-at: 480px; }
 /* QUALIFYING too (#5632): 539 own px at the shipped 70 % on 852x393, so it went NORMAL beside a compact hub. */
 @media (pointer: coarse) and (max-height: 500px) and (min-aspect-ratio: 1/1) { #quali .sheet { --compact-at: 99999px; } }
+/* The offers in the same window, any pointer: the lone-BACK head rule has no pointer arm, and SIGN must sit there too (#15766). */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { #career-offers .sheet { --compact-at: 99999px; } }
 #career-offers .sheet:not([data-shape="tall"]),
 #career-history .sheet:not([data-shape="tall"]),
 #career-guide .sheet:not([data-shape="tall"]),
