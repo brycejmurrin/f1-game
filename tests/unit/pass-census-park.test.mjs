@@ -10,6 +10,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS } from "../../tools/gfx/pass-census-lib.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { trainCars, parkReport } from "../../tools/gfx/pass-census-lib.mjs";
 
 // Rows as the page records them: [pass key, draw calls, triangles] per top-level render().
 const ROWS = [["output 640x360", 60, 143067], ["rt 256x256", 1, 15496], ["output 640x360", 60, 143067], ["output 230x66", 23, 29595], ["output 640x360", 61, 143100]];
@@ -87,6 +90,51 @@ test("the committed baseline was built by --collect from a cited run", () => {
   const b = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(typeof b.source.run === "string" && b.source.run.length > 0 && typeof b.source.sha === "string" && b.source.sha.length >= 7, true);
   for (const [key, cell] of Object.entries(b.cells)) assert.deepEqual(compareParkBaseline(b, key, cell), { status: "ok", diffs: [] });
+});
+
+// #15811: the real step of 2026-12-30 (monza chase mobile, 121,799 to 124,325 triangles) and train #15775's marker shape.
+const TRAIN_BODY = 'Goal\n<!-- merge-train {"base":"da55","cars":[{"pr":15670,"head":"a221","ref":"claude/census-field-draws-15630"},{"pr":15699,"head":"e581","ref":"x::error::y"}]} -->';
+const CHASE = "monza|chase|mobile|webgpu|at0.1", HELMET = "monza|helmet|mobile|webgpu|at0.1";
+const mainPass = (tris) => ({ passes: { "output 640x360": { calls: [30, 30], tris: [tris, tris] } }, memory: { renderTargets: 14 } });
+
+test("the cars come from the train marker, as numbers and plain branch names only", () => {
+  assert.deepEqual(trainCars(TRAIN_BODY), [{ pr: 15670, ref: "claude/census-field-draws-15630" }, { pr: 15699, ref: "" }]);
+  assert.deepEqual([trainCars(""), trainCars(undefined), trainCars("<!-- merge-train {bad} -->"), trainCars('<!-- merge-train {"cars":[{"pr":"1; rm"},null]} -->')], [[], [], [], []]);
+});
+
+test("a changed count names the cell, the old and new numbers and the cars, and says when a step can be older", () => {
+  const baseline = { source: { run: "48661651956", sha: "e8680699a9a2" }, cells: { [CHASE]: mainPass(121799), [HELMET]: mainPass(113440) } };
+  const r = parkReport(baseline, [{ key: CHASE, cell: mainPass(124325) }], { body: TRAIN_BODY, headRef: "train/20261230T1702-15700-on15775" });
+  assert.equal(r.title, "Frame counts changed in 1 of 1 measured cells");
+  assert.deepEqual(r.lines, [
+    `${CHASE}: output 640x360 triangles 121,799 -> 124,325 (+2,526)`,
+    "Cars on this train: #15670 (claude/census-field-draws-15630), #15699.",
+    "Stacked on train #15775: its cars are in this tree too.",
+    "Old numbers: tests/data/pass-census-park.json, collected at e8680699a9 (run 48661651956). If the train before this one shows the same new number, the step is older than these cars.",
+    `Not measured: ${HELMET}.`,
+  ]);
+  assert.deepEqual(r.markdown.split("\n").filter((l) => l.startsWith("| monza")), ["| monza chase mobile webgpu at0.1 | output 640x360 triangles | 121,799 | 124,325 | +2,526 |"]);
+  const same = parkReport(baseline, [{ key: CHASE, cell: mainPass(121799) }, { key: HELMET, cell: mainPass(113440) }]);
+  assert.deepEqual([same.title, same.changed, same.incomplete, same.lines.length], ["No frame count changed in 2 measured cells", false, false, 1]);
+  const gone = parkReport(baseline, [{ key: CHASE, cell: { passes: {}, memory: { renderTargets: 15 } } }]);
+  assert.deepEqual(gone.lines.slice(0, 3), [`${CHASE}: output 640x360 triangles 121,799 -> none`, `${CHASE}: output 640x360 draw calls 30 -> none`, `${CHASE}: memory renderTargets 14 -> 15 (+1)`]);
+});
+
+test("--report prints one warning command, writes the job summary and exits 0, with no results at all too", () => {
+  const dir = mkTmpDir("census-report-"), summary = path.join(dir, "summary.md"), base = path.join(dir, "base.json"), res = path.join(dir, "res");
+  fs.mkdirSync(res);
+  fs.writeFileSync(base, JSON.stringify({ source: {}, cells: { [CHASE]: mainPass(121799) } }));
+  fs.writeFileSync(path.join(res, "park.json"), JSON.stringify({ summary: { park: { key: CHASE, cell: mainPass(124325) } } }));
+  const run = (from) => nodeRun("tools/gfx/pass-census-lib.mjs", ["--report", from, "--baseline", base],
+    { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: summary, GITHUB_HEAD_REF: "train/x", PR_BODY: TRAIN_BODY });
+  const r = run(res), warn = r.stdout.split("\n").filter((l) => l.startsWith("::"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(warn.length, 1);
+  assert.ok(warn[0].startsWith("::warning title=Frame counts changed in 1 of 1 measured cells::" + CHASE) && warn[0].includes("%0ACars on this train: #15670"), warn[0]);
+  assert.ok(fs.readFileSync(summary, "utf8").includes("124,325"));
+  const none = run(path.join(dir, "absent"));
+  assert.equal(none.status, 0, none.stderr);
+  assert.deepEqual(none.stdout.split("\n").filter((l) => l.startsWith("Not measured")), [`Not measured: ${CHASE}.`]);
 });
 
 // #5535: Monaco's park held 158,237 output triangles after #5511 moved T2's boards out of view (158,177 measured).

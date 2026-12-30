@@ -12,7 +12,7 @@ import { ciWorkflow, gpuWorkflow, evalTemplate } from "../helpers/ci-workflow.mj
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 test("path-filtered WebGPU census defers ordinary drafts and runs on ready or dispatch", () => {
-  for (const [file, job] of [["perf-census-webgpu", "census"]]) {
+  for (const [file, job] of [["perf-census-webgpu", "scope"]]) {
     const workflow = parseYAML(fs.readFileSync(new URL(`../../.github/workflows/${file}.yml`, import.meta.url), "utf8"));
     assert.deepEqual(workflow.on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review"]);
     assert.ok(workflow.on.pull_request.paths.length);
@@ -24,6 +24,35 @@ test("path-filtered WebGPU census defers ordinary drafts and runs on ready or di
     assert.equal(enabled("pull_request", true, "train/batch"), true);
     assert.equal(enabled("workflow_dispatch", undefined, ""), true);
   }
+});
+
+// #15811: track, car and render changes were never counted, so 8 days of frame growth had no named cause.
+test("the WebGPU census runs on trains with track, car or render cars, and a ready PR's js/ diff alone does not start it", () => {
+  const { on, jobs } = parseYAML(fs.readFileSync(new URL("../../.github/workflows/perf-census-webgpu.yml", import.meta.url), "utf8"));
+  const dirs = on.pull_request.paths.filter((p) => p.startsWith("js/"));
+  assert.deepEqual(dirs, ["js/track/**", "js/circuits/**", "js/car/**", "js/render/**"]);
+  for (const d of dirs) assert.ok(fs.existsSync(new URL(`../../${d.slice(0, -3)}`, import.meta.url)), `${d} exists`);
+  assert.equal(jobs.census.needs, "scope");
+  const starts = (run) => evalTemplate(jobs.census.if, { needs: { scope: { outputs: { run } } } });
+  assert.deepEqual([starts("true"), starts("false"), starts(undefined)], [true, false, false]);
+  const step = jobs.scope.steps.find((s) => s.id === "scope"), dir = mkTmpDir("census-scope-");
+  // `git` is a stub on PATH that prints the diff, or fails when there is none to print.
+  const decide = (readDiff, files) => {
+    const out = path.join(dir, "out");
+    fs.writeFileSync(out, "");
+    fs.writeFileSync(path.join(dir, "git"), files ? `#!/bin/sh\nprintf '%s\\n' ${files.join(" ")}\n` : "#!/bin/sh\nexit 128\n", { mode: 0o755 });
+    const r = cp.spawnSync("bash", ["-e", "-c", step.run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, READ_DIFF: String(readDiff), GITHUB_OUTPUT: out } });
+    assert.equal(r.status, 0, r.stderr);
+    return fs.readFileSync(out, "utf8").trim();
+  };
+  assert.equal(decide(false, null), "run=true", "a train or a dispatch");
+  assert.equal(decide(true, ["js/render/gfx.js", "js/track/tracks.js"]), "run=false");
+  assert.equal(decide(true, ["js/render/gfx.js", "tools/gfx/pass-census.mjs"]), "run=true");
+  assert.equal(decide(true, null), "run=true", "an unreadable diff runs");
+  const read = (event_name, head_ref) => evalTemplate(step.env.READ_DIFF, { github: { event_name, head_ref } });
+  assert.deepEqual([read("pull_request", "train/a"), read("pull_request", "topic"), read("workflow_dispatch", "")].map(String), ["false", "true", "false"]);
+  // Every tool path that triggers the workflow is one the scope step lets through.
+  for (const p of on.pull_request.paths.filter((x) => !x.startsWith("js/"))) assert.equal(decide(true, [p]), "run=true", p);
 });
 
 // THE FOUR CONTROL LEGS. The opt-in relaunch step (#3235: the TLX/WebGPU check twice on one
