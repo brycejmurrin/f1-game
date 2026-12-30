@@ -70,7 +70,8 @@ const ScreenLooks = (function () {
         ...core(["w", "density", "btn", "corners", "dim", "head"], { w: { phone: 125 } }),
         rng("tile", "TILE SIZE", 70, 160, 5, 100, { phone: 95 }),
         cyc("rows", "STRIP ROWS", [["1", "1"], ["2", "2"], ["3", "3"]], "1"),
-        cyc("names", "TILE NAMES", [["auto", "SHARED FLAGS"], ["all", "ALL"], ["none", "NONE"]], "auto", { legacy: { show: "auto", hide: "none" } }),
+        cyc("names", "TILE NAMES", [["auto", "SHARED FLAGS"], ["all", "ALL"], ["none", "NONE"]], "auto",
+          { legacy: { show: "auto", hide: "none" }, aliases: "show the circuit names" }),
         cyc("strip", "STRIP POSITION", [["top", "TOP"], ["bottom", "BOTTOM"]], "top"),
       ]),
     }),
@@ -572,7 +573,7 @@ const ScreenLooks = (function () {
       label: s.title + " " + n.label.toLowerCase(),
       page: "appearance",
       target: "pm-look-" + s.id + "-" + n.k,
-      aliases: "layout screen appearance " + s.id,
+      aliases: "layout screen appearance " + s.id + (n.aliases ? " " + n.aliases : ""),
     });
     SettingsSearch.register("screen-looks", descriptors);
   }
