@@ -163,6 +163,7 @@
     "tests/unit/bitmap-decode-worker.test.mjs",
     "tests/unit/black-frame-check.test.mjs",
     "tests/unit/bless-artifacts.test.mjs",
+    "tests/unit/board-clearance.test.mjs",
     "// board-log (#10556): one launch row on the live Board block, one PATCH, a repeat call writes nothing; stub client, no network.",
     "tests/unit/board-log.test.mjs",
     "// Pure-VM physics/career suites added 2026-09-22 (the coverage census's",

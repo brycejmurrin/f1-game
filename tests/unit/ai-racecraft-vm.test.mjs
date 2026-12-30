@@ -74,34 +74,46 @@ function restorePace(pIdx) {
   return pIdx;
 }
 
-async function slowAiPlayer(frac, speed, tierMul) {
-  const A = g.apex;
-  await g.race("monza");
+async function slowAiPlayer(frac, speed, tierMul, game = g) {
+  const A = game.apex;
+  await game.race("monza");
   A.headless(true);
   A.reset(frac, speed, 0);
   const cars = A.cars();
   const pIdx = cars.findIndex((c) => c.p);
   A.carRole(pIdx, { human: false });
-  restorePace(pIdx);
-  const pc = g.G.cars[pIdx];
+  if (game === g) restorePace(pIdx);   // a fresh game is pristine already
+  const pc = game.G.cars[pIdx];
   pc.tierV *= tierMul;
   pc.skill = Math.min(pc.skill || 0.97, 0.95);
   return pIdx;
 }
 
-test("an AI with more pace gets past a slower moving car instead of following it", async () => {
-  const A = g.apex;
-  const pIdx = await slowAiPlayer(0.1, 40, 0.86);
-  const idx = A.rival(-12, 0).rival;      // 12 m behind, same speed, same lane
+// Where the pass happens decides how long it takes, so one start measures one corner, not the racecraft: before #15215
+// the single 12 m start took 17 s while 4 of 8 gaps from 10 to 14 m already missed 20 s. So: 18 starts, the same 20 s
+// limit, and every start must pass inside PASS_CAP_S. PASS_MIN is 14 because 14 of 18 make 20 s on the code both before
+// and after #15215 (the AI wing's top-speed cost). Each start gets its own game: a reused one carries state between races.
+const PASS_FRACS = [0.095, 0.098, 0.1, 0.102, 0.105, 0.11], PASS_GAPS = [-11, -12, -13];
+const PASS_S = 20, PASS_CAP_S = 40, PASS_MIN = 14;
+
+async function passRun(frac, gap) {
+  const own = await createGame({ track: "monza" });
+  try { return await measurePass(own, frac, gap); } finally { own.close(); }
+}
+
+async function measurePass(own, frac, gap) {
+  const A = own.apex, at = `start ${frac} gap ${-gap} m`;
+  const pIdx = await slowAiPlayer(frac, 40, 0.86, own);
+  const idx = A.rival(gap, 0).rival;      // behind, same speed, same lane
   A.go();
   const trace = [];
   let passedAt = null;
-  for (let i = 0; i < 20 / DT; i++) {
+  for (let i = 0; i < PASS_CAP_S / DT && (i <= PASS_S / DT || passedAt == null); i++) {
     A.step(DT, 1);
     if (i % 30 === 0) {
       const cars = A.cars();
       const p = cars[pIdx], ai = cars[idx];
-      const r = { t: i * DT, dProg: ai.prog - p.prog, dx: ai.x - p.x, aiSpd: ai.speed, pSpd: p.speed };
+      const r = { t: i * DT, dProg: ai.prog - p.prog, dx: ai.x - p.x, pSpd: p.speed };
       trace.push(r);
       if (passedAt == null && r.dProg > LCAR + 1.2 + 4) passedAt = r.t;
     }
@@ -109,16 +121,25 @@ test("an AI with more pace gets past a slower moving car instead of following it
   A.headless(false);
   // Anti-vacuity: the setup really put the AI behind, on the same line.
   assert.ok(trace[0].dProg < -8 && Math.abs(trace[0].dx) < 0.5,
-    `setup drifted: dProg ${trace[0].dProg.toFixed(1)} dx ${trace[0].dx.toFixed(1)}`);
+    `${at}: setup drifted: dProg ${trace[0].dProg.toFixed(1)} dx ${trace[0].dx.toFixed(1)}`);
   // The blocker is genuinely slower but genuinely moving — this is not the weld case.
   const slowest = Math.min(...trace.map((r) => r.pSpd));
-  assert.ok(slowest > 15, `the blocker stalled (${slowest.toFixed(1)} m/s) — wrong scenario`);
-  // Measured before the fix: the nearest AI dwelt within 12 m behind for 36.5 s.
-  assert.ok(passedAt != null && passedAt <= 20,
-    `AI never got past the slower car in 20 s: final dProg ${trace[trace.length - 1].dProg.toFixed(1)} m`);
-  // And it STAYS past — no re-catch by the queue cap once alongside.
+  assert.ok(slowest > 15, `${at}: the blocker stalled (${slowest.toFixed(1)} m/s) — wrong scenario`);
   const end = trace[trace.length - 1];
-  assert.ok(end.dProg > LCAR, `AI fell back behind after passing: dProg ${end.dProg.toFixed(1)} m`);
+  // Measured before the fix: the nearest AI dwelt within 12 m behind for 36.5 s.
+  assert.ok(passedAt != null, `${at}: AI never got past the slower car in ${PASS_CAP_S} s: final dProg ${end.dProg.toFixed(1)} m`);
+  // And it STAYS past — no re-catch by the queue cap once alongside.
+  assert.ok(end.dProg > LCAR, `${at}: AI fell back behind after passing: dProg ${end.dProg.toFixed(1)} m`);
+  return { at, passedAt };
+}
+
+test("an AI with more pace gets past a slower moving car instead of following it", async () => {
+  const runs = [];
+  for (const frac of PASS_FRACS) for (const gap of PASS_GAPS) runs.push(await passRun(frac, gap));
+  const slow = runs.filter((r) => r.passedAt > PASS_S);
+  assert.ok(runs.length - slow.length >= PASS_MIN,
+    `${runs.length - slow.length} of ${runs.length} starts passed within ${PASS_S} s, need ${PASS_MIN}; slow: `
+    + slow.map((r) => `${r.at} ${r.passedAt.toFixed(1)} s`).join(", "));
 });
 
 test("two AI cars dropped side by side sort themselves out — one yields, neither stalls", async () => {

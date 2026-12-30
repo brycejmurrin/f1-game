@@ -97,6 +97,7 @@
     sectors: [0.334, 0.665],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.1132, 0.1750, 0.2321, 0.2882, 0.3685, 0.4923, 0.6122, 0.6905, 0.7379, 0.7631, 0.8225],
     furniture: { tree: "broad", fol: [0.29, 0.36, 0.19], lamp: "none", sparse: true, treeCrown: "vase" },  // grey-olive cork oak between the parasol pines
+    barrier: { a: [0.10, 0.40, 0.22], b: [0.82, 0.16, 0.16], c: [0.94, 0.80, 0.18], night: [0.18, 0.18, 0.22], tyre: [0.10, 0.40, 0.22] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "stack",   board: "trivision", gantry: "box",        camera: "scaffold",  hoarding: "panel" },
     standSet: ["scaffold", "terracotta", "pastel"],  // period tube stands + one masonry terrace
     // Estoril: Atlantic resort town — whitewash and terracotta, low and bright.

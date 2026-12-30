@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { join } from "node:path";
-import { KNOBS, FREEZE_FLICKER, FREEZE_FLICKER_FILE } from "../../tools/lighting/ab-lighting.mjs";
+import vm from "node:vm";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { KNOBS, SCENES, FREEZE_FLICKER, FREEZE_FLICKER_FILE } from "../../tools/lighting/ab-lighting.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const at = (rel) => join(ROOT, rel);
@@ -32,6 +34,41 @@ test("A/B knob catalog matches the source exactly (1 hit per knob)", () => {
   const nFF = ff.split(FREEZE_FLICKER[0]).length - 1;
   if (nFF !== 1) problems.push(`FREEZE_FLICKER: "${FREEZE_FLICKER[0].slice(0, 60)}..." found ${nFF}x in ${FREEZE_FLICKER_FILE}`);
   assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+// Every knob value as the real resolver (js/lighting/profiles.js) settles it in one A/B scene, with `swap` applied.
+const TUNE_FILES = ["js/lighting/knobs.js", "js/lighting/presets.js"];
+function resolved(scene, swap = null) {
+  const night = /night:\s*true/.test(readFileSync(at(`js/circuits/${scene.track}.js`), "utf8"));
+  const G = {
+    store: { get: (k, d) => d, set() {} }, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+    track: { def: { id: scene.track, night } }, raceTimeOfDay: scene.tod, raceWeather: scene.wx, state: "race",
+    applyRaceSettings() {}, wxArc: { isWetRoad: () => false, seedDrizzle() {} },
+  };
+  const ctx = vm.createContext({ window: {}, console });
+  seedLog(ctx);
+  for (const f of TUNE_FILES) {
+    const src = readFileSync(at(f), "utf8");
+    vm.runInContext(swap?.file === f ? src.replace(swap.find, () => swap.b) : src, ctx, { filename: at(f) });
+  }
+  vm.runInContext("globalThis.LightTune = LightKnobs;\n" + readFileSync(at("js/lighting/profiles.js"), "utf8"), ctx,
+    { filename: at("js/lighting/profiles.js") });
+  vm.runInContext("LightStore", ctx).create(G).apply(true);
+  return { ...vm.runInContext("LightTune.LT", ctx) };
+}
+const movedKnobs = (k) => {
+  const a = resolved(SCENES[k.scene]), b = resolved(SCENES[k.scene], k);
+  return Object.keys(a).filter((id) => a[id] !== b[id]);
+};
+
+test("every tuner-knob swap reaches the value its scene uses: no preset overrides it (#15400)", () => {
+  const swaps = KNOBS.filter((k) => TUNE_FILES.includes(k.file));
+  assert.ok(swaps.length >= 8, `only ${swaps.length} tuner-knob swaps`);
+  assert.deepEqual(swaps.map((k) => [k.id, movedKnobs(k).length]), swaps.map((k) => [k.id, 1]));
+  // The refusal itself: a default swap under a preset moves nothing.
+  const old = { file: "js/lighting/knobs.js", scene: "vegasNight", find: "def: 2.3,  u: \"uGlowAmp\"", b: "def: 3.4,  u: \"uGlowAmp\"" };
+  assert.equal(readFileSync(at(old.file), "utf8").split(old.find).length, 2);
+  assert.deepEqual(movedKnobs(old), []);
 });
 
 test("a try replacement is served verbatim: `$&` is not expanded (#11539 m3a)", async () => {

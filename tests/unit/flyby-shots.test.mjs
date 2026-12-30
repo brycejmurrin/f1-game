@@ -1691,7 +1691,11 @@ const LANDMARK_PIN = {
   // visibility score. Landmark order and selected framing stay the same.
   // #15322 (PR #15324): the same panels move the `near` score of one tried candidate of shot 5, 0 -> 0.03125; every chosen
   // eye, look and framing is identical, and the old structures.js restores 3e50c6b068e99e52.
-  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"8cb597d709c69279","select":"9381a1e2d9b08f2b"},
+  // 2026-12-29 (#15315, #15311, PR #15336): plans re-pinned. The generic pit-straight stand is gone (ownPitStraight)
+  // and the two main tribunas have a stepped seat rake, so the auto-aim of `wide` (up 0.3 m) and `wide2` (down
+  // about 21 m, ground 60 -> 67 % of the frame) moves. No camera moves; every other digest is unchanged.
+  // Re-pinned again on the merge with PR #15324: against this PR's own plans only that `near` score differs (0 -> 0.03125).
+  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"691a2a710b6a795f","select":"9381a1e2d9b08f2b"},
 };
 for (const id of CIRCUITS) {
   test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {
