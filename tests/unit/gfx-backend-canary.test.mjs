@@ -2446,6 +2446,8 @@ function bootPicker(opts) {
   });
   seedLog(ctx);
   seedStore(ctx);
+  ctx.PerfGov.softwareRaster = () => !!opts.softwareRaster;
+  if (opts.quality) vm.runInContext(read("js/perf/quality-preset.js"), ctx, { filename: absSrc("js/perf/quality-preset.js") });
   vm.runInContext(read("js/perf/gfx-escalation.js"), ctx, { filename: absSrc("js/perf/gfx-escalation.js") });
   vm.runInContext(src, ctx, { filename: absSrc("js/perf/renderer-picker.js") });
   const G = vm.runInContext("RendererPicker", ctx);
@@ -2851,6 +2853,64 @@ test("THREE PATH and SCREENSHOTS are injected, and only reload when live", () =>
   assert.match(e.byId["pm-screenshots"].textContent, /RELOADING/);
   e.timers.forEach((fn) => fn());
   assert.equal(e.reloaded(), 1, "SCREENSHOTS reloads when THREE AUTO actually bound WebGPU");
+});
+
+// #15367: the button said OFF at desktop ULTRA while the probe ran, and OFF deleted the key, which is the default: ON.
+// `runs` is RendererPicker.envProbeOn, the rule tlx.js boots on (tlx-hunt3.test.mjs R4 executes that call).
+function bootReflect(preset, { key, details, backend = "three", mobile = false, soft = false } = {}) {
+  const ls = { "apex26.gfxBackend": backend, "apex26.gfxPreset": JSON.stringify(preset) };
+  if (key != null) ls["apex26.tlxEnvProbe"] = key;
+  if (details) ls["apex26.gfxFeatureOverrides"] = JSON.stringify(details);
+  return reflectState(ls, { mobile, soft });
+}
+function reflectState(ls, { mobile = false, soft = false } = {}) {
+  const p = bootPicker({ ls, quality: true, softwareRaster: soft, glx: { isMobile: mobile } });
+  return { ...p, label: () => p.byId["pm-car-reflect"].textContent.replace("CAR REFLECTIONS: ", ""), runs: p.G.envProbeOn(soft) };
+}
+const lsDump = (ls) => Object.fromEntries(["gfxBackend", "gfxPreset", "tlxEnvProbe", "gfxFeatureOverrides"]
+  .map((k) => ["apex26." + k, ls.getItem("apex26." + k)]).filter(([, v]) => v != null));
+
+test("CAR REFLECTIONS shows what the renderer runs: details choice, then stored key, then preset", () => {
+  for (const [name, preset, opts, on] of [
+    ["ULTRA, no key", "ultra", {}, true],
+    ["EXTREME, no key", "extreme", {}, true],
+    ["HIGH, no key", "high", {}, false],
+    ["ULTRA, stored 0", "ultra", { key: "0" }, false],
+    ["HIGH, stored 1", "high", { key: "1" }, true],
+    ["ULTRA, details Off beats stored 1", "ultra", { key: "1", details: { envProbe: false } }, false],
+    ["HIGH, details On beats stored 0", "high", { key: "0", details: { envProbe: true } }, true],
+    ["ULTRA on a software rasterizer", "ultra", { soft: true }, false],
+    ["a phone, no key", "high", { mobile: true }, false],
+    ["a phone ignores a desktop details choice", "high", { mobile: true, details: { envProbe: true } }, false],
+  ]) {
+    const s = bootReflect(preset, opts);
+    assert.equal(s.label(), on ? "ON" : "OFF", name + ": button");
+    assert.equal(s.runs, on, name + ": renderer");
+  }
+});
+
+test("CAR REFLECTIONS: a tap changes what the next boot runs, over a details choice too", () => {
+  for (const [name, preset, opts, next] of [
+    ["ULTRA default to OFF", "ultra", {}, false],
+    ["HIGH default to ON", "high", {}, true],
+    ["ULTRA details On to OFF", "ultra", { details: { envProbe: true, msaa: false } }, false],
+    ["HIGH details Off to ON", "high", { details: { envProbe: false, msaa: false } }, true],
+  ]) {
+    const a = bootReflect(preset, opts);
+    a.byId["pm-car-reflect"].onclick();
+    assert.equal(a.ls.getItem("apex26.tlxEnvProbe"), next ? "1" : "0", name + ": stored");
+    assert.equal(a.label(), (next ? "ON" : "OFF") + " — RELOADING…", name);
+    const b = reflectState(lsDump(a.ls));
+    assert.equal(b.label(), next ? "ON" : "OFF", name + ": button after the reload");
+    assert.equal(b.runs, next, name + ": renderer after the reload");
+    if (opts.details) assert.deepEqual(JSON.parse(a.ls.getItem("apex26.gfxFeatureOverrides")), { msaa: false }, name + ": other rows are kept");
+  }
+  // On another backend nothing reloads; the label still follows each tap.
+  const g = bootReflect("ultra", { backend: "webgl2", details: { envProbe: true } });
+  g.byId["pm-car-reflect"].onclick();
+  assert.equal(g.label(), "OFF");
+  g.byId["pm-car-reflect"].onclick();
+  assert.equal(g.label(), "ON");
 });
 
 test("presentStatus names the three screenshot paths in plain language", () => {

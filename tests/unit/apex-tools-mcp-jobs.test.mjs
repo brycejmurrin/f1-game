@@ -121,6 +121,8 @@ test("UI fit requires fresh measured layout evidence for its screen, viewport an
     clipped: [{ el: "#menu" }], docOverflowX: true }]), 130);
   assert.deepEqual([problems.out.clean, problems.out.problems], [false, [{ kind: "clipped", n: 1 }, { kind: "docOverflowX", n: 1 }]]);
   assert.deepEqual((await fit(doc([{ ...row, rootPresent: false }]))).out.problems, [{ kind: "missingRoot", n: 1 }]);
+  const covered = await fit(doc([{ ...row, hudOverlap: ["x"] }]));
+  assert.deepEqual([covered.out.clean, covered.out.problems], [false, [{ kind: "hudOverlap", n: 1 }]], "#15399: a readout over a control is a problem");
   assert.equal(released.n, calls.length);
   assert.deepEqual(calls.find((argv) => argv.includes("--scale=130")).slice(2),
     [`--screens=${screen}`, `--viewports=${viewport}`, "--jobs=1", "--json", "--scale=130"]);

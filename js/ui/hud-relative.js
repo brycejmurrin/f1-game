@@ -72,7 +72,7 @@ const HudRelative = (function () {
    *  chip's own spelling (hundredths under ~10 s, tenths above), then "99+".
    *  The sign is the meaning, never a colour. */
   function fmtGap(sec, ahead, profile) {
-    if (typeof HudReadouts !== "undefined" && HudReadouts && typeof HudReadouts.fmtGap === "function") return HudReadouts.fmtGap(sec, ahead, profile);
+    if (typeof HudReadouts !== "undefined" && typeof HudReadouts.fmtGap === "function") return HudReadouts.fmtGap(sec, ahead, profile);
     const a = Math.abs(sec);   // boots without HudReadouts: the same rule, inline
     return (ahead ? "-" : "+") + (!Number.isFinite(a) ? "--" : a >= 99.5 ? "99+" : a.toFixed(profile === "broadcast" || a < 9.995 ? 2 : 1));
   }
@@ -147,12 +147,12 @@ const HudRelative = (function () {
         if (c.gap !== gap) { c.gap = gap; dom.gap.textContent = gap; dirty = true; }
       }
       if (c.rank !== (car.rank || 0)) { c.rank = car.rank || 0; c.pos = c.rank ? "P" + c.rank : "-"; dom.pos.textContent = c.pos; dirty = true; }
-      if (c.who !== car) { c.who = car; dom.code.textContent = car.code || "---"; dirty = true; }
+      if (c.who !== car || c.code !== car.code) { c.who = car; c.code = car.code; dom.code.textContent = car.code || "---"; dirty = true; }
       const team = teamCss(G, car.team);
       if (c.team !== team) { c.team = team; dom.el.style.setProperty("--rel-team", team || "transparent"); }
       const tyre = inPit(car) ? "PIT" : (car.tyre && car.tyre.code) || "-";
       if (c.tyre !== tyre) { c.tyre = tyre; dom.tyre.textContent = tyre; dirty = true; }
-      if (paintEnergy && (i === HudRelEnergy.DIRECT_AHEAD || i === HudRelEnergy.DIRECT_BEHIND) && car && !car.human) {
+      if (paintEnergy && (i === HudRelEnergy.DIRECT_AHEAD || i === HudRelEnergy.DIRECT_BEHIND) && !car.human) {
         HudRelEnergy.track(car);
         const st = HudRelEnergy.classify(car);
         const pip = HudRelEnergy.pip(st, energyMode, car.energy);
@@ -276,7 +276,7 @@ const HudRelative = (function () {
   function fitRows() {
     // A measured fit stripped HudLayout's clearance (below): re-place the readouts from
     // this slide, so STRATEGY never keeps a spot chosen around a stale REL (HUD SIZE 150 → 100 swap).
-    if (fitRowsNow() && typeof HudLayout !== "undefined" && HudLayout.clearReadouts) HudLayout.clearReadouts();
+    if (fitRowsNow() && typeof HudLayout !== "undefined") HudLayout.clearReadouts?.();
     geoSeen = built ? geoKey() : null;   // the fitted geometry the 1 Hz net compares against
   }
   function fitRowsNow() {
@@ -291,7 +291,7 @@ const HudRelative = (function () {
       if (built[i].el.hidden !== hidden) built[i].el.hidden = hidden;
     }
     const st = root.style;
-    if (st && st.removeProperty) {
+    if (st?.removeProperty) {
       st.removeProperty("left"); st.removeProperty("max-height");
       // HudLayout.clearReadouts' translate and compact rows are its output too: measuring
       // through them made the slide depend on the previous fit's scale (UI-HUNT-2-HUD).
@@ -384,7 +384,7 @@ const HudRelative = (function () {
     if (root.scrollHeight > root.clientHeight + 1) {
       if (typeof HudLayout !== "undefined" && HudLayout.clearReadouts && measured) {
         for (let i = 0; i < ROWS; i++) if (dropped[i]) { dropped[i] = false; built[i].el.hidden = false; }
-        if (root.style && root.style.removeProperty) { root.style.removeProperty("left"); root.style.removeProperty("max-height"); }
+        if (root.style?.removeProperty) { root.style.removeProperty("left"); root.style.removeProperty("max-height"); }
       } else if (root.setAttribute) root.setAttribute("data-fit-drop", "");
     }
     return measured;

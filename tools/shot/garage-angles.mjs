@@ -1057,25 +1057,50 @@ function surveyTag() {
   return bits.join("_") || "survey";
 }
 
+/** One team's shot rows, in walk order: designs × bases, or liveries. */
+function walkItems() {
+  return designs
+    ? designs.flatMap((d) => (baseList.length ? baseList : [null]).map((b) => ({ design: d, base: b })))
+    : liveries.map((l) => ({ livery: l }));
+}
+
+// ── --resume: which shots PASSED (#15399). A PNG on disk is no evidence: it is written before the blank-picture
+// gate judges it, and one camera's file says nothing of the others. `resume.json` maps each PNG (relative to --out)
+// to the request it answered; an entry is dropped before that file is re-shot and written only after the gate passes.
+const resumeLedgerPath = join(outDir, "resume.json");
+function readResumeLedger() {
+  try { return JSON.parse(readFileSync(resumeLedgerPath, "utf8")).passed || {}; } catch (_) { return {}; }
+}
+function markShot(png, key) {
+  const name = relative(outDir, png), passed = readResumeLedger();
+  if (!key && !Object.hasOwn(passed, name)) return;
+  if (key) passed[name] = key; else delete passed[name];
+  writeFileSync(`${resumeLedgerPath}.tmp`, JSON.stringify({ passed }, null, 1));
+  renameSync(`${resumeLedgerPath}.tmp`, resumeLedgerPath);
+}
+
+/** What a shot was asked to show. The same request has the same key in a later run. */
+function shotKey({ side, team, item, cam, v, dpr }) {
+  return JSON.stringify([side === "before" ? againstRef : null, team, item, cam, v, dpr,
+    { base: baseLivery, crop: cropOff ? "off" : crop || null, logos: logosMode || null, backend, site: doSite, noClamp, lensFov, lensCentre }]);
+}
+
+/** The requested shots of each team that have no picture on disk which passed its check, as shot keys. */
+function owedShots() {
+  const passed = new Set(Object.entries(readResumeLedger())
+    .filter(([name]) => { const f = join(outDir, name); return existsSync(f) && statSync(f).size > 0; })
+    .map(([, key]) => key));
+  const sides = againstRef && refBlobs(againstRef).size ? ["after", "before"] : ["after"];
+  // The B pass of --against runs at DPR 1 only.
+  return new Map(teams.map((team) => [team, sides.flatMap((side) => walkItems().flatMap((item) => vps.flatMap((v) =>
+    cams.flatMap((cam) => (side === "before" ? [1] : dprs).map((dpr) => shotKey({ side, team, item, cam, v, dpr }))))))
+    .filter((key) => !passed.has(key))]));
+}
+
+/** Teams --resume skips: those that owe no shot. */
 function resumeTeamSet() {
-  if (!argvHas("--resume")) return new Set();
-  const done = new Set();
-  const metaPath = join(outDir, multiTeam ? "all-teams-angles.json" : `${teams[0]}-angles.json`);
-  if (existsSync(metaPath)) {
-    try {
-      const meta = JSON.parse(readFileSync(metaPath, "utf8"));
-      for (const e of meta.rollupEntries || []) done.add(e.teamId);
-      for (const s of meta.shots || []) done.add(s.team);
-    } catch (_) { /* stale meta */ }
-  }
-  for (const tid of teams) {
-    const tag = designs ? "def" : liveries[0];
-    const cam = (rollupOnly && camsOf(rollupView)[0]) || cams[0];
-    const png = join(outDir, shotName({ team: tid, tag, cam: cam.key, view: cam.view,
-      vp: `${vp[0]}x${vp[1]}`, i: 0, az: "", el: "", dist: "" }));
-    if (existsSync(png)) done.add(tid);
-  }
-  return done;
+  if (!argvHas("--resume") || argvHas("--reset")) return new Set();
+  return new Set([...owedShots()].filter(([, owed]) => !owed.length).map(([team]) => team));
 }
 
 function pushRollupEntry(rollupEntries, teamId, teamLabel, name, pick, designFields) {
@@ -1319,6 +1344,7 @@ async function captureFrame(page, teamId, tag, cam, dir, capOpts = {}) {
   const png = join(dir, capOpts.name ? `${safe(capOpts.name)}.png`
     : shotName({ team: teamId, tag, cam: cam.key, view, vp: vpTag, i: capOpts.index ?? 0, dpr: capOpts.dpr || 1,
       az: cam.az != null ? degs(cam.az) : "", el: cam.el != null ? degs(cam.el) : "", dist: cam.dist ?? "" }));
+  markShot(png, null);
   let gate = null, capMs = 0, gateMs = 0, tries = 0;
   // Soft #game-soft can lag garageFrame by a frame (measured: identical PNGs across
   // distinct az/el/dist under --fast + skipAwait). Await present every try, and if
@@ -1372,6 +1398,7 @@ async function captureFrame(page, teamId, tag, cam, dir, capOpts = {}) {
             { az: c.az, el: c.el, dist: c.dist ?? c.effDist })
         : null;
       const baselineDiff = baselineDir ? await pixelDiff(join(baselineDir, basename(png)), png) : null;
+      if (capOpts.key) markShot(png, capOpts.key);
       return {
         view, cam: cam.key, tag, png, vp: vpTag, backend, readiness, spread: gate.spread, via: shot.via || "page-clip",
         ...(captureEvidence ? {
@@ -1602,10 +1629,7 @@ async function walk(browser, srvUrl, dir, side, opts = {}) {
       if (!heads) heads = shown;
       console.log(`team sheet: ${label}  [switched=${sw.switched} ${switchMs}ms]`);
 
-      const items = designs
-        ? designs.flatMap((d) => (baseList.length ? baseList : [null]).map((b) => ({ design: d, base: b })))
-        : liveries.map((l) => ({ livery: l }));
-      for (const it of items) {
+      for (const it of walkItems()) {
         let tag, name, designFields = null;
         const tagShots = [];
         if (it.design) {
@@ -1628,6 +1652,7 @@ async function walk(browser, srvUrl, dir, side, opts = {}) {
             const s = await frame(page, teamId, tag, cam, dir, {
               gameVisible, vp: v, index: shots.length, design: it.design || null, dpr: opts.dpr || 1,
               prevHash: tagShots.length ? tagShots[tagShots.length - 1].hash : null,
+              key: shotKey({ side, team: teamId, item: it, cam, v, dpr: opts.dpr || 1 }),
             });
             gameVisible = true;
             s.team = teamId;
@@ -2048,6 +2073,7 @@ async function main() {
     process.exit(2);
   }
   if (doPlan) {
+    const done = resumeTeamSet();
     console.log(JSON.stringify({
       backend, teams, liveries, base: baseLivery, axes, designs, views, cams, viewports: vps,
       preset: presetRaw || null, crop, name: nameTpl || null, logos: logosMode || null,
@@ -2060,6 +2086,7 @@ async function main() {
       pair: pairAxis, path: pathFrames.length || null, pathSteps: pathFrames.length ? pathSteps : null,
       eyes: eyeList, looks: lookList, clamp: !noClamp,
       baseline: baselineDir, budget: budgetSec || null,
+      resume: argvHas("--resume") ? { skip: [...done], shoot: teams.filter((t) => !done.has(t)), owed: [...owedShots().values()].flat() } : null,
       estSeconds, overBudget: !!(budgetSec && estSeconds > budgetSec),
     }, null, 2));
     return;
@@ -2086,7 +2113,7 @@ async function main() {
     console.warn("WARNING --dpr above 1 needs a real GPU: on a software renderer the page starves "
       + "(a 2x garage measured a 60 s team switch here) — raise --settle / --view-settle or run on the macOS census runner.");
   }
-  const resumeSet = argvHas("--reset") ? new Set() : resumeTeamSet();
+  const resumeSet = resumeTeamSet();
   const workTeams = resumeSet.size ? teams.filter((t) => !resumeSet.has(t)) : teams;
   const metaPath = join(outDir, multiTeam ? "all-teams-angles.json" : `${teams[0]}-angles.json`);
   if (!workTeams.length) {

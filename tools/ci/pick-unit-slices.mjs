@@ -29,7 +29,7 @@ import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { circuitsOf, circuitsTouched, select } from "./select-specs.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED, adaptedPageGroupFor, isAdapted } from "./twinned-specs.mjs";
 import { guardsScope, testsPinning } from "./tooling-fast-select.mjs";
-import { TOOLING_FAST_FILES } from "./lib/node-floor.mjs";
+import { ALWAYS_ON_TOPICAL, TOOLING_FAST_FILES } from "./lib/node-floor.mjs";
 import { changedPaths, changedWithUntracked, resolveDeployBase, noDeployBaseMessage } from "../lib/changed-files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -392,6 +392,45 @@ export function guardsFullDropped(files) {
   return [...new Set(files.flatMap(testsPinning))].filter((f) => !floor.has(f)).sort();
 }
 
+const IMPORT_SPEC = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["'](\.[^"']+)["']/g;
+let toolImportIndex = null;
+/** tools/ path → the tests/unit/ tests that import it directly (static, dynamic or require, by a literal path). */
+function toolImporters() {
+  if (toolImportIndex) return toolImportIndex;
+  toolImportIndex = new Map();
+  for (const f of unitSources(ROOT)) {
+    if (!UNIT_TEST_FILE.test(f)) continue;
+    for (const m of fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(IMPORT_SPEC)) {
+      const dep = path.posix.join(path.posix.dirname(f), m[1]);
+      if (!dep.startsWith("tools/")) continue;
+      if (!toolImportIndex.has(dep)) toolImportIndex.set(dep, new Set());
+      toolImportIndex.get(dep).add(f);
+    }
+  }
+  return toolImportIndex;
+}
+
+/** THE TESTS A CHANGED TOOL OWES (#15407): each unit test that imports a changed tools/ file and runs only in a script
+ *  node-plan may skip (game-vm-*, vm-page-*, node-slow). RULES send most of tools/ to guards alone, so these first ran
+ *  in the nightly. Both halves read this list: pick() spins the slices, node-plan runs the scripts. Floor and always-on
+ *  topical files are left out: guards runs them, or guardsFullDropped spins their slice. */
+export function changedToolTests(files, groupsJson = null) {
+  const tools = files.filter((f) => /^tools\//.test(f));
+  if (!tools.length) return [];
+  const g = groupsJson || JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8"));
+  const floor = new Set(TOOLING_FAST_FILES);
+  const skippable = [...new Set(Object.values(SLICE_SCRIPTS).flat())]
+    .filter((sc) => sc !== "test:guards" && !ALWAYS_ON_TOPICAL.includes(sc));
+  const rows = [];
+  for (const tool of tools) for (const test of toolImporters().get(tool) || []) {
+    if (floor.has(test)) continue;
+    const scripts = skippable.filter((sc) => (g.groups?.[sc]?.files || []).includes(test));
+    if (!scripts.length) continue;
+    rows.push({ tool, test, scripts, slices: SLICES.filter((s) => SLICE_SCRIPTS[s].some((sc) => scripts.includes(sc))) });
+  }
+  return rows;
+}
+
 /** The slices that host each script node-plan runs (SLICE_SCRIPTS inverted). node-plan only SKIPS scripts inside a
  *  spun runner, so a script it runs whose runner this tool did not spin ran nowhere on the PR. Measured 2026-12-19 on
  *  the deploy tip: 278 of 765 js/ files (every js/render/ file: node-slow and the game-vm-b partitions; most of
@@ -481,6 +520,8 @@ export function pick(files, opts = {}) {
   for (const t of opts.guardsDropped ?? guardsFullDropped(files)) {
     for (const s of owners.get(t) || []) add(s, `runs ${t}, which pins a changed path; guards runs only the floor on this diff`);
   }
+
+  for (const t of changedToolTests(files, groupsJson)) for (const s of t.slices) add(s, `runs ${t.test}, which imports ${t.tool}`);
 
   // A twin the browser plan dropped must have its host slice on the matrix (twinHosts above). `opts.dropped` is the
   // injectable list (tests); a select() that throws propagates to main()'s fail-safe: every slice.
