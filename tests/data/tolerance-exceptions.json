@@ -558,6 +558,66 @@
       "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_tray option census is a measured triangle count whose key contains the budget word floor, so the drop 9742 -> 9734 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: \\$\\{\\{ inputs\\.fast_tier_run == '' && /m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: .*fast_tier_run/m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(wf, /ship_only|smoke_only/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs refuses ship_only|smoke_only in the same pages.yml"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(verdict, /ship_only=|SHIP_ONLY|fast_run=|FAST_RUN/, \"the verdict emits reuse/source/run only\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs runs pages-reuse-verdict.sh and deep-equals its output to reuse, source and run"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.equal(report.ok, true, `missing from sweeps-parts hash: ${report.missing.join(\", \")}`);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(ere, /js\\/car\\//);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(ere, /parts-sweep/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.notEqual(a, parts, \"different jobs must not share a hash accidentally\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.ok(JOB_INPUTS[\"sweeps-parts\"].length > 0);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(CI_YML, /inputs-hash\\.mjs sweeps-parts/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
       "file": "tests/data/car-wing-foil-tris.json",
       "line": "\"floor:style_floor_opentray\": 9742,",
       "to": 9742,
