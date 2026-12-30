@@ -573,6 +573,8 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
    only 4 of 8 fitted on the phone. The rail stacks flat tabs; strips (compact density
    turns a wide sheet back into one) keep the pill. */
 #howtoplay-inner[data-shape="wide"]:not([data-density="compact"]) > #htp-contents a { min-height: var(--tap-min); border-radius: var(--r-sm); }
+/* Touch keeps a thumb-sized target; --tap-min is only the mouse floor (#15708). */
+body:not(.desktop) #howtoplay-inner[data-shape="wide"]:not([data-density="compact"]) > #htp-contents a { min-height: var(--tap); }
 /* The jump strip in the other shapes: room past the last chip so it can scroll
    clear of the sheet edge. Its "more to pan" edge is ScrollFade's .sf-l / .sf-r
    (js/ui/scroll-fade.js lists #htp-contents), not a static mask: a fixed mask

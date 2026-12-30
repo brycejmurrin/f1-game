@@ -1020,6 +1020,10 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 #career-history .sheet[data-shape="wide"]:not([data-density="compact"]) > #ch-contents a {
   min-height: var(--tap-min); border-radius: var(--r-sm);
 }
+body:not(.desktop) #career-guide .sheet[data-shape="wide"]:not([data-density="compact"]) > #cg-contents a,
+body:not(.desktop) #career-history .sheet[data-shape="wide"]:not([data-density="compact"]) > #ch-contents a {
+  min-height: var(--tap);
+}
 #career-guide .sheet[data-shape="wide"] > .sheet-body,
 #career-history .sheet[data-shape="wide"] > .sheet-body {
   grid-column: 2; grid-row: 2; min-width: 0; min-height: 0;
