@@ -1533,6 +1533,21 @@ test("#15330: the files that draw SELECT's circuit outline select menu-baseline;
   }
 });
 
+test("#15329: every menu-baseline golden and the circuit SELECT opens on select menu-baseline; other circuits do not", () => {
+  const spec = "tests/specs/menu-baseline.spec.js";
+  const dir = `${spec}-snapshots`;
+  const onLeg = (f) => shards(select("HEAD", DEFAULT_BUDGET_MIN, { files: [f], readyPr: true })).some((j) => j.specs.split(" ").includes(spec));
+  const goldens = fs.readdirSync(path.join(ROOT, dir)).map((f) => `${dir}/${f}`);
+  assert.ok(goldens.length >= 6, `only ${goldens.length} goldens found`);
+  for (const f of [...goldens, "js/circuits/bahrain.js", "js/track/tracks.js"]) {
+    assert.equal(onLeg(f), true, `${f}: menu-baseline is on a CI leg`);
+  }
+  for (const f of ["js/circuits/spa.js", "js/circuits/scenery/bahrain.js", "tests/data/landmarks/bahrain.json"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+    assert.equal(specsAffectedBySource([f]).includes(spec), false, `${f} does not feed the goldens' outline`);
+  }
+});
+
 test("#14322: loading-screen.js and loading-card.js each select garage-out-before-card", () => {
   const spec = "tests/specs/garage-out-before-card.spec.js";
   const ui = (f) => specsAffectedBySource(["js/ui/" + f]);
