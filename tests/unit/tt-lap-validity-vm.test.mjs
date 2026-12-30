@@ -480,6 +480,7 @@ test("TT ending at the box after an unfinished setup change keeps the accepted l
     ctx.document.getElementById("cs-done").onclick();
     assert.equal(G.state, "results");
     assert.equal(G.records.acceptedBest(), accepted);
+    assert.equal(G.records.matchesContext(G.records.key()), true);
     assert.deepEqual([G.records.board("monza")[0]?.t, G.records.classMedal()], [accepted, medal]);
   } finally { g.close(); }
 });
