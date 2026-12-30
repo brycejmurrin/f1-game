@@ -48,10 +48,17 @@ test("search ownership survives a cross-link until BACK unwinds to the original 
     assert.equal(caption.value, "large"); assert.equal(motion.value, "AUTO");
   }
 });
+test("every built-in search row names a page in SettingsNav.routes (#15659)", () => {
+  const h = boot();
+  const routes = Object.keys(h.ctx.Nav.routes);
+  for (const row of h.ctx.Search.CATALOG) assert.ok(routes.includes(row.page), row.id + " → " + row.page);
+});
+
 test("phone layout, visor and portrait queries reveal and focus the owning control without activating it", () => {
   for (const [query, page, target, tag] of [
     ["dock layout", "controls", "pm-dock-reposition", "button"],
     ["helmet visor", "display", "pm-helmet-visor-sel", "select"],
+    ["rival energy", "display", "pm-rivalenergy-sel", "select"],
     ["portrait", "graphics", "pm-portrait-sel", "select"],
   ]) {
     const h = boot(), panel = h.dom.document.querySelector("#pm-panel-" + page);
@@ -70,6 +77,24 @@ test("phone layout, visor and portrait queries reveal and focus the owning contr
     assert.equal(h.search.value, query);
   }
 });
+
+test("TEAR and tear-off both find HELMET VISOR (#15659)", () => {
+  for (const query of ["TEAR", "tear-off"]) {
+    const h = boot(), panel = h.dom.document.querySelector("#pm-panel-display");
+    const fold = h.el("details", "", panel);
+    fold.open = false;
+    const control = h.el("select", "pm-helmet-visor-sel", fold);
+    control.onclick = control.onchange = () => assert.fail("search activated " + query);
+    const result = h.result(query.toLowerCase());
+    assert.ok(result, query);
+    result.onclick();
+    assert.equal(h.nav.current(), "display");
+    assert.equal(fold.open, true);
+    assert.equal(h.dom.document.activeElement, control);
+    h.nav.back();
+  }
+});
+
 test("search uses the cycle row's option labels and focuses its visible control", () => {
   const h = boot(), panel = h.dom.document.querySelector("#pm-panel-a11y");
   const row = h.el("div", "pm-motion", panel), model = h.el("select", "pm-motion-model", row);
@@ -603,4 +628,22 @@ test("desktop Graphics: the Race frame rate label stays beside its stepper, not 
   const kids = [...panel.children];
   assert.equal(kids[0], row, "the row leads the panel");
   assert.equal(kids[1], help, "the help fold follows its row");
+});
+
+test("track and circuit name searches lead with TILE NAMES and keep the saved choice (#15632)", () => {
+  const h = boot();
+  h.ctx.window = h.ctx;
+  h.ctx.GameStore = { store: { get: (k, d) => k === "lookSelect" ? { names: "none" } : d, set: () => assert.fail("search wrote a preference") } };
+  h.dom.document.readyState = "complete";
+  h.nav.show("home");
+  for (const f of ["js/ui/setting-row.js", "js/ui/screen-looks.js"]) vm.runInContext(read(f), h.ctx, { filename: absSrc(f) });
+  for (const query of ["show the track names", "circuit names", "track names", "tile names"]) {
+    const result = h.result(query);
+    assert.equal(result?.dataset.settingResult, "look-select-names", query);
+    result.onclick();
+    assert.ok(h.dom.byId("pm-look-select-names").contains(h.dom.document.activeElement));
+    assert.equal(h.dom.byId("pm-look-select-names-sel").value, "none");
+    h.nav.back();
+    assert.equal(h.search.value, query);
+  }
 });

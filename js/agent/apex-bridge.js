@@ -160,6 +160,20 @@ const ApexBridge = (function () {
     });
   }
 
+  // The governor and the car-warm queue at one instant, for the two ends of a frame sample (#15640). scaleMoves counts
+  // from the race's start; warmQueue is the car pieces the lights still owe. null: this build cannot say.
+  function gov() {
+    const read = (fn) => { try { const v = fn(); return v == null ? null : v; } catch (_) { return null; } };
+    const rs = read(() => window.__apex.renderScale({ lite: true })) || {};
+    return {
+      state: gameState(),
+      scale: rs.scale == null ? null : r2(rs.scale),
+      scaleMoves: read(() => PerfGov.scaleMoves()),
+      tier: rs.tier == null ? null : rs.tier,
+      warmQueue: read(() => CarDraw.instance().deferredCarWarm()),
+    };
+  }
+
   // Hello facts: never post invite hashes or unrelated query params (#7490).
   function safeHref() {
     const raw = String(location.href || "");
@@ -1148,6 +1162,12 @@ const ApexBridge = (function () {
     cycles: (v) => { const n = Number(v); if (!(Number.isInteger(n) && n >= 1 && n <= 5)) throw new Error("plan.args.cycles must be 1-5"); return n; },
   };
   const HUD_AUDIT_IDS = ["hud-speed", "btn-brake", "btn-throttle", "btn-steer-left", "btn-steer-right", "btn-boost", "btn-ot", "btn-aero", "btn-cam"];
+  const realStart = (track) => [
+    { cmd: "display" },
+    { cmd: "call", args: { method: "race", args: [track] } },
+    { cmd: "when", args: { screen: "race", ms: 60000 } },
+    { cmd: "when", args: { state: "race", ms: 60000 } },
+  ];
   const PLANS = {
     // TIME TRIAL → the pit box → END TIME TRIAL → the garage (skipping the arrival if it plays) → a picture.
     ttEndGarage: { args: { track: "monza" }, steps: (a) => [
@@ -1161,7 +1181,7 @@ const ApexBridge = (function () {
       { cmd: "snap", args: { w: 320 } },
     ] },
     // A race start and a frame sample. `when screen race` (state count or race): race() answers at the grid, and its
-    // state is the countdown until `go`, so a `when state race` before `go` could never come true.
+    // state is the countdown until `go`, which cuts it short: neither the first seconds nor the steady state (below).
     raceSample: { args: { track: "monza", seconds: 10 }, steps: (a) => [
       { cmd: "display" },
       { cmd: "geom" },
@@ -1171,6 +1191,22 @@ const ApexBridge = (function () {
       { cmd: "wait", args: { ms: 3000 } },
       { cmd: "frames", args: { seconds: a.seconds } },
       { cmd: "call", args: { method: "perf" } },
+    ] },
+    // #15640. The FIRST SECONDS after a real lights-out: no `go`, which skips the lights and leaves the car-warm queue
+    // they drain to run inside the sample. The countdown runs by itself once the entry warms end.
+    lightsOutSample: { args: { track: "monza", seconds: 10 }, steps: (a) => [
+      ...realStart(a.track),
+      { cmd: "gov" },
+      { cmd: "frames", args: { seconds: a.seconds } },
+      { cmd: "gov" },
+    ] },
+    // The STEADY state: the same start, then 10 s of racing before the first frame counts.
+    steadySample: { args: { track: "monza", seconds: 60 }, steps: (a) => [
+      ...realStart(a.track),
+      { cmd: "wait", args: { ms: 10000 } },
+      { cmd: "gov" },
+      { cmd: "frames", args: { seconds: a.seconds } },
+      { cmd: "gov" },
     ] },
     // #7921 member 1: restart the race `cycles` times and sample perf plus the renderer's object and texture counts
     // after each one, so a leak across restarts shows as a rising series in the one reply. race and go start a race
@@ -1259,6 +1295,7 @@ const ApexBridge = (function () {
     display,
     geom,
     frames,
+    gov,
     call,
     gpuTest: (a) => perfModule("GpuTestRun", typeof GpuTestRun !== "undefined" ? GpuTestRun : null, ["start", "stop", "status", "active"], a),
     recorder: (a) => perfModule("PhoneRecorder", typeof PhoneRecorder !== "undefined" ? PhoneRecorder : null, ["start", "stop", "isOn", "json"], a),
@@ -1477,7 +1514,7 @@ const ApexBridge = (function () {
 
   // CONCURRENCY (#6582). READ: answers beside a running ACTION. `call` is a READ only for a CALL_READ method whose
   // args pass its check (a reader that takes an arg to reset, download or set something is a READ only without it).
-  const READ_CMDS = new Set(["ping", "facts", "display", "geom", "frames", "screen", "snap", "rects", "overlaps", "dom"]);
+  const READ_CMDS = new Set(["ping", "facts", "display", "geom", "frames", "gov", "screen", "snap", "rects", "overlaps", "dom"]);
   const isObj = M4.isObj;
   const none = (xs) => xs.length === 0, any = () => true;
   const CALL_READ = {

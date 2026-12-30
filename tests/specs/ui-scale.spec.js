@@ -2023,9 +2023,17 @@ async function bootOwnerCell(page, cell, { race = true, store = {} } = {}) {
     return now - w.__capAt > 1500;
   }, null, { polling: 100, timeout: BOOT_MS });
 }
-const sizeRowState = (page, id) => page.evaluate((id) => {
-  const el = /** @type {HTMLInputElement} */ (document.getElementById(id));
-  return { min: +el.min, max: +el.max, value: +el.value, label: document.getElementById(id + "-v").textContent };
+// The rows wait for SETTINGS to open (#15641; the catch-up on a real open is scale-defaults.test.mjs). A real open is a
+// modal over the HUD this test measures, so the screen only reads as open while one root-style write repaints the rows.
+const sizeRowState = (page, id) => page.evaluate(async (id) => {
+  const el = /** @type {HTMLInputElement} */ (document.getElementById(id)), w = /** @type {any} */ (window);
+  const screen = /** @type {HTMLElement} */ (el.closest("dialog, .screen"));
+  Object.defineProperty(screen, "hidden", { get: () => false, configurable: true });
+  try {
+    document.documentElement.style.setProperty("--test-rows", String(w.__rowReads = (w.__rowReads || 0) + 1));
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));   // scale.js repaints one frame after the write
+    return { min: +el.min, max: +el.max, value: +el.value, label: document.getElementById(id + "-v").textContent };
+  } finally { delete (/** @type {any} */ (screen).hidden); }
 }, id);
 const widths = (page, sels) => page.evaluate((sels) => sels.map((s) => {
   const el = document.querySelector(s);

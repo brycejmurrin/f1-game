@@ -1039,6 +1039,23 @@ export function tunerRowFramed(sel) {
   return r.height > 0 && r.top >= -1 && r.top + Math.min(r.height, 24) <= innerHeight;
 }
 
+/** In-page: put a camera tab's strip AND the first row that camera owns on screen; true when both really are.
+ *  A phone keeps the strip in the closed tools fold, above rows every camera shares: at rest each tab is one picture. */
+export function cameraTabFramed(mode) {
+  const tab = document.getElementById("ct-tab-" + mode);
+  const row = [...document.querySelectorAll('#ct-rows [id^="ct-row-"]')].find((r) => r.getClientRects().length > 0);
+  if (!tab || !row) return false;
+  const fold = document.querySelector("#camtune details.ew-tools:not([open])");
+  if (fold && fold.contains(tab)) { fold.querySelector("summary").click(); return false; }
+  row.scrollIntoView({ block: "start", behavior: "instant" });
+  tab.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+  const painted = (el) => {
+    const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height, 24) / 2);
+    return r.height > 0 && !!hit && el.contains(hit);
+  };
+  return painted(tab) && painted(row);
+}
+
 // `race` marks a screen that leaves the title for an in-race layer. menu-capture's
 // `orderScreens` sweeps those last, so no menu cell starts from a race (#11493):
 //   true   — the survey HUD fakes a race (no build);
@@ -1540,7 +1557,9 @@ export const SCREENS = [
     name: "Camera tuner — " + mode, root: "#camtune", open: async (p) => {
       await openTuner(p, "pm-camtune", "#camtune");
       await p.evaluate(keepCamera);
-      await pickTunerTab(p, "ct-tab-" + mode); } })),
+      await pickTunerTab(p, "ct-tab-" + mode);
+      await p.waitForFunction(cameraTabFramed, mode, { polling: 100, timeout: 15000 });
+      await settle(p); } })),
 
   ...[["presets", "presets", "#ct-presets"], ["comfort", "comfort", "#ct-comfort-head"]].map(([id, label, row]) => ({
     id: "cameratuner-" + id, race: "live", view: row, name: "Camera tuner — " + label, root: "#camtune", open: async (p) => {

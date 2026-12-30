@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { bootEditor, read, plain, design } from "../helpers/editor-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 /** The canvas module on the engine VM, a recording context and manual timers. */
 function boot(hooksExtra = {}, pts = null, wrapShape = null) {
@@ -63,7 +64,7 @@ function boot(hooksExtra = {}, pts = null, wrapShape = null) {
     for (let i = 0; i < 24; i++) { const t = i / 24 * Math.PI * 2; pts.push([Math.round(300 * Math.cos(t) * 4) / 4, Math.round(200 * Math.sin(t) * 4) / 4]); }
   }
   cv.setPoints(pts);
-  const scr = (p) => { const v = cv.view(); return { clientX: (p[0] - v.cx) * v.scale + v.w / 2, clientY: (p[1] - v.cz) * v.scale + v.h / 2 }; };
+  const scr = (p) => { const v = cv.view(); return { clientX: (v.cx - p[0]) * v.scale + v.w / 2, clientY: (v.cz - p[1]) * v.scale + v.h / 2 }; };
   const fire = (type, at, id = 1, extra) => dom.dispatch(canvas, Object.assign({ type, pointerId: id }, at, extra));
   const off = (at, dx, dy) => ({ clientX: at.clientX + dx, clientY: at.clientY + dy });
   return { ctx, S, DC, dom, canvas, cv, ev, pts, scr, fire, off, rec, timers, runTimers };
@@ -401,7 +402,7 @@ test("span group move: drag a member translates every point on the selected span
   h.dom.dispatch(h.canvas, { type: "keydown", key: "ArrowRight", shiftKey: true, preventDefault() {} });
   assert.equal(h.ev.changes[0].kind, "nudge-span");
   const nudged = plain(h.ev.changes[0].pts);
-  for (const i of [3, 4, 5, 6]) assert.deepEqual(nudged[i], [before[i][0] + 10, before[i][1]]);
+  for (const i of [3, 4, 5, 6]) assert.deepEqual(nudged[i], [before[i][0] - 10, before[i][1]]);
   assert.deepEqual(nudged[1], before[1]);
 });
 
@@ -425,7 +426,7 @@ test("an arrow nudge mid-drag folds into the drag: one onChange on release, and 
   g.fire("pointermove", g.off(b, 40, 0), 1, { pointerType: "mouse" });
   g.fire("pointerup", g.off(b, 40, 0), 1, { pointerType: "mouse" });
   const plainDrag = plain(g.ev.changes[0].pts);
-  assert.deepEqual(after[4], [plainDrag[4][0] + 10, plainDrag[4][1]], "the release includes the +10 m nudge");
+  assert.deepEqual(after[4], [plainDrag[4][0] - 10, plainDrag[4][1]], "the release includes the 10 m nudge to the right (world -x)");
   assert.deepEqual(after[3], before[3], "the neighbours stay put");
 });
 
@@ -443,7 +444,7 @@ test("an arrow nudge during an insert drag folds into the new point; a nudge mid
     return plain(h.ev.changes[0].pts)[3];
   };
   const bare = run(false), nudged = run(true);
-  assert.deepEqual(nudged, [bare[0] + 10, bare[1]], "the inserted point carries the +10 m nudge");
+  assert.deepEqual(nudged, [bare[0] - 10, bare[1]], "the inserted point carries the 10 m nudge to the right (world -x)");
   // Mid-draw with nothing selected: the arrow is not ours (MenuNav walks focus off the canvas).
   const h = boot();
   h.cv.setSelection(-1);
@@ -700,27 +701,27 @@ test("a resize re-fits the loop unless the player moved the view (clean-room 67)
 // A 100 m square, the published view (world → screen), and the insert the
 // canvas commits at that screen point (screen → world). Three zoom/pan states;
 // the third also sets a non-1 devicePixelRatio. The closing-edge midpoint
-// inserts at index 4. Numbers are the tip's — a transform edit has to match them.
+// inserts at index 4. The map draws +x left and +z up (#15718).
 const VIEW_PIN = [
   {
     name: "fit", dpr: 1,
     view: { scale: 3.28, cx: 50, cz: 50, w: 640, h: 400 },
     backing: [640, 400],
-    screen: { x: 156, y: 200 },
+    screen: { x: 484, y: 200 },
     cornerIndex: 0, insertIndex: 4, kind: "insert", back: [0, 50],
   },
   {
     name: "zoom", dpr: 1,
     view: { scale: 6.56, cx: 50, cz: 50, w: 640, h: 400 },
     backing: [640, 400],
-    screen: { x: -8, y: 200 },
+    screen: { x: 648, y: 200 },
     cornerIndex: 0, insertIndex: 4, kind: "insert", back: [0, 50],
   },
   {
     name: "zoom-pan-dpr", dpr: 2,
-    view: { scale: 6.56, cx: 43.90243902439025, cz: 53.65853658536585, w: 640, h: 400 },
+    view: { scale: 6.56, cx: 56.09756097560975, cz: 46.34146341463415, w: 640, h: 400 },
     backing: [1280, 800],
-    screen: { x: 32, y: 176 },
+    screen: { x: 688, y: 176 },
     cornerIndex: 0, insertIndex: 4, kind: "insert", back: [0, 50],
   },
 ];
@@ -767,8 +768,8 @@ test("view transform: square-loop world to screen to world round trip and insert
   assert.deepEqual(rows, VIEW_PIN);
   for (const row of rows) {
     const v = row.view, back = row.back;
-    const sx = (back[0] - v.cx) * v.scale + v.w / 2;
-    const sy = (back[1] - v.cz) * v.scale + v.h / 2;
+    const sx = (v.cx - back[0]) * v.scale + v.w / 2;
+    const sy = (v.cz - back[1]) * v.scale + v.h / 2;
     assert.ok(Math.abs(sx - row.screen.x) < 1e-9 && Math.abs(sy - row.screen.y) < 1e-9, row.name + " round trip");
     assert.equal(row.insertIndex, 4, row.name + " insert index");
     assert.equal(row.backing[0], Math.round(640 * row.dpr));
@@ -880,4 +881,120 @@ test("cursor cues: pointer on a handle, grab on empty pan, grabbing while pannin
   assert.equal(h.canvas.style.cursor, "grab");
   h.cv.setTool("draw");
   assert.equal(h.canvas.style.cursor, "crosshair");
+});
+
+// ── #15718: the designer draws a circuit the same way up as the picker ──────
+/** A 2D context that keeps every stroked path: { style, pts }. */
+function pathCanvas(el) {
+  const paths = [], g = canvasCtx();
+  let cur = [];
+  g.beginPath = () => { cur = []; };
+  g.moveTo = g.lineTo = (x, y) => { cur.push([x, y]); };
+  g.stroke = () => { paths.push({ style: g.strokeStyle, pts: cur.slice() }); };
+  g.measureText = (t) => ({ width: String(t).length * 6 });
+  el.getContext = () => g;
+  return paths;
+}
+/** Where the first point of a closed outline sits in the outline's own box, 0..1 each way. */
+function seat(pts) {
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  return [(pts[0][0] - x0) / (Math.max(...xs) - x0), (pts[0][1] - y0) / (Math.max(...ys) - y0)];
+}
+
+test("one circuit point sits in the same corner of the canvas, its thumbnail, the share card and the picker map (#15718)", async () => {
+  const h = boot();
+  // The start is off-centre both ways, so half a turn or a mirror moves it.
+  const pts = [[-700, -380], [-300, -420], [200, -400], [650, -300], [750, 50], [500, 380], [0, 420], [-350, 150], [-720, 0]];
+  const d = design({ pts }), verdict = h.ctx.TrackValidate.check(d), tr = verdict.tr;
+  const want = seat(plain(tr.map));
+  assert.ok(Math.abs(want[0] - 0.5) > 0.2 && Math.abs(want[1] - 0.5) > 0.2, "the start is in a corner: " + want);
+  const same = (pathPts, what) => {
+    assert.ok(pathPts && pathPts.length > 20, what + " drew the outline");
+    const got = seat(pathPts);
+    assert.ok(Math.abs(got[0] - want[0]) < 0.03 && Math.abs(got[1] - want[1]) < 0.03, what + ": " + got + " vs the picker's " + want);
+  };
+
+  const map = h.dom.document.createElement("canvas");
+  map._rect = { left: 0, top: 0, right: 640, bottom: 400, width: 640, height: 400 };
+  const drawn = pathCanvas(map), cv = h.DC.create(map, {});
+  cv.setPoints(pts); cv.setBuilt(tr);
+  same(drawn.filter((p) => p.style === h.DC.COL.centre).at(-1)?.pts, "canvas");
+
+  const small = h.dom.document.createElement("canvas");
+  small.width = 160; small.height = 110;
+  const thumb = pathCanvas(small);
+  h.DC.thumb(small, tr, { color: "#abcdef" });
+  same(thumb.find((p) => p.style === "#abcdef")?.pts, "thumbnail");
+
+  vm.runInContext(read("js/editor/designer-share-card.js").replace(/^const\b/gm, "var"), h.ctx, { filename: absSrc("js/editor/designer-share-card.js") });
+  let card = null;
+  const mk = h.dom.document.createElement;
+  h.dom.document.createElement = (tag) => { const el = mk(tag); if (tag === "canvas") card = pathCanvas(el); return el; };
+  const share = h.ctx.DesignerShareCard.create({
+    shareSession: () => 1, previewT: () => null, verdict: () => ({ ...verdict, ok: true }), copy: plain, design: () => d,
+    encode: (item) => h.ctx.TrackCodec.encode(item), message: (m) => assert.fail(m),
+    fmtKm: String, fmtLap: String, fileStem: () => "t",
+  });
+  assert.ok(await share.cardCanvas());
+  h.dom.document.createElement = mk;
+  same(card[0].pts, "share card");
+});
+
+test("drag, arrows, pan, wheel, pinch and a resize all follow the screen, and the grid draws (#15718)", () => {
+  const near = (a, b, what) => assert.ok(Math.abs(a.clientX - b.clientX) < 0.5 && Math.abs(a.clientY - b.clientY) < 0.5, what + ": " + JSON.stringify([a, b]));
+  const mouse = { pointerType: "mouse" };
+  let h = boot();
+  const from = h.scr(h.pts[4]), to = h.off(from, 40, 25);
+  h.fire("pointerdown", from, 1, mouse); h.fire("pointermove", to, 1, mouse); h.fire("pointerup", to, 1, mouse);
+  near(h.scr(h.ev.changes[0].pts[4]), to, "the dragged point is under the pointer");
+
+  for (const [key, sx, sy] of [["ArrowLeft", -1, 0], ["ArrowRight", 1, 0], ["ArrowUp", 0, -1], ["ArrowDown", 0, 1]]) {
+    h = boot(); h.cv.setSelection(4, -1);
+    const a = h.scr(h.pts[4]);
+    h.dom.dispatch(h.canvas, { type: "keydown", key, shiftKey: true, preventDefault() {} });
+    const b = h.scr(h.ev.changes[0].pts[4]);
+    assert.deepEqual([Math.sign(Math.round(b.clientX - a.clientX)), Math.sign(Math.round(b.clientY - a.clientY))], [sx, sy], key);
+  }
+
+  h = boot();
+  const mid = h.scr([0, 0]), panned = h.off(mid, 50, -30);
+  h.fire("pointerdown", mid, 1, mouse); h.fire("pointermove", panned, 1, mouse); h.fire("pointerup", panned, 1, mouse);
+  near(h.scr([0, 0]), panned, "a pan carries the map with the pointer");
+
+  const at = h.scr(h.pts[7]);
+  h.dom.dispatch(h.canvas, Object.assign({ type: "wheel", deltaY: -300, preventDefault() {} }, at));
+  near(h.scr(h.pts[7]), at, "the wheel zooms about the pointer");
+
+  h = boot();
+  const c = h.scr([60, 40]), touch = { pointerType: "touch" };
+  h.fire("pointerdown", h.off(c, -40, 0), 1, touch); h.fire("pointerdown", h.off(c, 40, 0), 2, touch);
+  h.fire("pointermove", h.off(c, -60, 20), 1, touch); h.fire("pointermove", h.off(c, 80, 20), 2, touch);
+  near(h.scr([60, 40]), h.off(c, 10, 20), "a pinch keeps its world point between the fingers");
+  h.fire("pointerup", h.off(c, -60, 20), 1, touch); h.fire("pointerup", h.off(c, 80, 20), 2, touch);
+
+  const before = h.scr([60, 40]);
+  h.canvas._rect = { left: 0, top: 0, right: 700, bottom: 300, width: 700, height: 300 };
+  h.cv.resize();
+  near(h.scr([60, 40]), before, "a moved view keeps its points still through a resize");
+
+  h = boot(); h.rec.strokes.length = 0; h.cv.render();
+  const ruled = h.rec.strokes.filter((s) => s.style === h.DC.COL.grid || s.style === h.DC.COL.axis);
+  assert.ok(ruled.length >= 4, "grid lines drawn: " + ruled.length);
+});
+
+test("the live scenery layer turns with the map (#15718)", () => {
+  const h = boot(), d = design({ pts: h.pts });
+  const draw = h.ctx.DesignerSceneryPreview, layers = [], turns = [];
+  h.ctx.DesignerSceneryPreview = { ...draw, draw: (g, scene, view, layer) => layers.push([layer, view.w, view.h, turns.slice(-2)]) };
+  h.cv.destroy();
+  const g = canvasCtx();
+  g.translate = (x, y) => turns.push(["translate", x, y]);
+  g.scale = (x, y) => turns.push(["scale", x, y]);
+  g.measureText = () => ({ width: 6 });
+  h.canvas.getContext = () => g;
+  const cv = h.DC.create(h.canvas, {});
+  cv.setPoints(h.pts); cv.setBuilt(h.ctx.TrackValidate.check(d).tr); cv.setScenery(d, true);
+  const half = [["translate", 640, 400], ["scale", -1, -1]];
+  assert.deepEqual(plain(layers.slice(-2)), [["ground", 640, 400, half], ["objects", 640, 400, half]]);
 });

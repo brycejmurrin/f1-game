@@ -535,6 +535,9 @@ TUNE_DEFS default  →  file "*"  →  shared "*|<tod>|<wx>"
 - **The sun is keyed by track × time of day.** `sunElev` / `sunAzim` resolve from the
   `"track|tod|dry"` profile for every weather (shipped and player layers alike), and the
   tuner writes them there whatever the weather on screen — weather does not move the sun.
+  When moving a sunrise off an apex, check the opposite turn and the dry road
+  under the old glare. Recheck all six dawn weathers. Sochi T5 and Jeddah T5
+  needed a separate shadow lift once the glare moved.
   A weather's own look is its tint: `sunTemp`, `keyMul`, `weatherSunMute`.
   `light-presets.test.mjs` fails a shipped non-dry profile that sets either.
 - **A weather-arc stage flip cross-fades every knob** over the 25 s `WX_BLEND_S` window
@@ -721,9 +724,22 @@ Status: ⬜ todo · 🟨 proposed (agent) · ✅ baked into `presets.js`
 All 52 circuits ship 24 time and weather combinations each. The 1,248 track keys include
 1,040 full profiles and 208 storm colour overrides. The shared defaults remain separate.
 The preset tests discover circuit files and check that the six weather conditions at all
-four times resolve to different colour settings on each circuit. This check does not
+four times resolve to different colour settings on each circuit. They also compare the
+52 circuits under the same time and weather, using the live store's resolved shadow hue,
+highlight hue, tint, saturation and fog tint. This check does not
 measure visual differences. Use the paired wx-grid renders above to inspect road markings,
 reflections, lamp glare and shadow detail before signing off a circuit.
+
+To tune a circuit across conditions, edit its row in `styleCircuits` at the end of
+`js/lighting/presets.js`. The first two columns rotate shadows and highlights in degrees.
+The next three adjust warmth, saturation and haze. The colour mix peaks at night.
+The last four set cloud definition, low sun size, city glow reach and rain slant.
+Lower reach values spread the glow higher above the horizon. Positive rain slant
+keeps the drops moving with live wind. Rain supplies the storm sky, streaks,
+lamps and road. Storm retains its own colour controls. Spa's wet afternoon keeps its original hand grade.
+This pass runs once over the base rows before the tuner reads them. When changing base
+rows, use their source values. Replacing them with the already graded runtime values
+would apply the offsets twice.
 
 The legacy five-weather **mcp-probe `look-survey`** (chase + `park` + `snapCam`). Contact
 sheets land in ignored `artifacts/lighting/sheets/` as each circuit hits all 20

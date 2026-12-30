@@ -383,7 +383,7 @@ test.describe("Track designer", () => {
         const cv = document.querySelector("#trackdesigner .td-stage > canvas"), s = TrackDesigner.state(), v = s.view, p = s.design.pts[4];
         const r = cv.getBoundingClientRect();
         if (!v || v.w !== Math.max(1, Math.round(r.width)) || v.h !== Math.max(1, Math.round(r.height))) return null;
-        const x = r.x + (p[0] - v.cx) * v.scale + v.w / 2, y = r.y + (p[1] - v.cz) * v.scale + v.h / 2;
+        const x = r.x + (v.cx - p[0]) * v.scale + v.w / 2, y = r.y + (v.cz - p[1]) * v.scale + v.h / 2;
         return { x, y, view: v, hit: document.elementFromPoint(x, y) === cv };
       };
       requestAnimationFrame(() => { const a = read(); requestAnimationFrame(() => { const b = read();
@@ -938,7 +938,7 @@ test.describe("Track designer", () => {
       const xs = p.map((v) => v[0]), zs = p.map((v) => v[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
       const scale = Math.min(Math.round(r.width) / Math.max(60, x1 - x0), Math.round(r.height) / Math.max(60, z1 - z0)) * 0.82;
-      return [2, 7].map((i) => ({ x: r.x + Math.round(r.width) / 2 + (p[i][0] - (x0 + x1) / 2) * scale, y: r.y + Math.round(r.height) / 2 + (p[i][1] - (z0 + z1) / 2) * scale }));
+      return [2, 7].map((i) => ({ x: r.x + Math.round(r.width) / 2 + ((x0 + x1) / 2 - p[i][0]) * scale, y: r.y + Math.round(r.height) / 2 + ((z0 + z1) / 2 - p[i][1]) * scale }));
     });
     await page.mouse.move(mapPoints[0].x, mapPoints[0].y);
     await page.mouse.down();

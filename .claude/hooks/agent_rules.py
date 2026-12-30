@@ -32,7 +32,7 @@ CARDS = {
     "shepherd-pass": READ_ONLY,
     "surface-reviewer": {**READ_ONLY, "Write": ("scratch-md-only.sh", "")},
     "track-surveyor": {"Write": ("surveyor-scope.sh", "")},
-    "verify-agent": {"Bash": ("readonly-bash.sh", r"git worktree (add --detach|remove) scratch/verify-base-[\w.-]+( \S+)?")},
+    "verify-agent": {"Bash": ("readonly-bash.sh", r"git worktree (add --detach|remove) scratch/verify-base-[\w.-]+( [\w./~^-]+)?")},
 }
 
 

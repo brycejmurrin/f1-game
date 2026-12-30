@@ -1879,10 +1879,10 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
      reserve the climb/dive row sat 53 % under EXIT at 393x852 (#14169). --pc-bar-space = the bar's top offset
      plus --pc-bar-rows rows of touch buttons and its padding, in the cluster's units. */
   body.lt-open:not(.pc-nopanel) #photo-controls {
-    --pc-bar-rows: 2;
+    --pc-bar-rows: 2; --pc-bar-vw: 100;   /* the sheet is below, so the bar may span: at 70 it wrapped to 3 rows (#15763) */
     --pc-bar-space: calc(14px + var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + (var(--pc-bar-rows) + 1) * var(--gap));
     --pc-max-diameter: min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
-      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - 56px - var(--pc-bar-space)) / 2 - var(--pc-label-space)));
+      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space)));
   }
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
@@ -1955,7 +1955,7 @@ body.lt-open:not(.pc-nopanel) #pc-bar {
      round trip: Chromium resolved `calc(1000px - var(--dock-px) / var(--ui-scale))`
      110px short (min() inside the product), so at 844x390 + insets the bar
      ran 59px into the panel and EXIT sat on FREE CAMERA (#2159). */
-  max-width: max(160px, min(calc(70 * var(--vwz)), 720px,
+  max-width: max(160px, min(calc(var(--pc-bar-vw, 70) * var(--vwz)), 720px,
     calc(100 * var(--vwz) - var(--dock-w) - 8px - var(--sar) - 40px - var(--sal) / var(--ui-scale))));
   gap: calc(var(--gap) * 2 / 3); padding: calc(var(--gap) * 0.5) 10px;
 }

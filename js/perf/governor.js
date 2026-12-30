@@ -121,6 +121,8 @@ function _menusFaster() {
 function _openWindow(ms) {
   _frameEMA = _evEMA = _floorMs = _floorMinMs = _floorShadowMs = ms;
   _capDev = 20; _capOff = _capAhead = 0;
+  // An effects trial cut short (a restart mid-ladder) proved nothing: it goes back.
+  if (_pendingVerify?.kind === "tier" && !_pendingVerify.up) { _perfTier = Math.min(_perfTier, _pendingVerify.prev); _autoShed = Math.min(_autoShed, _pendingVerify.shed); }
   _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _stallsTrimmed = 0;
   _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
   _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
@@ -240,7 +242,7 @@ function _chaseGiveUp() {
 // limit (heat), not headroom; restoring features there buys the full stack back at half frame rate. Refresh: the
 // 60 fps budget or a slower gated cadence (RenderRate.targetBudgetMs).
 function _floorHold() {
-  return !_autoRes && !!_gfx && !!_gfx.isMobile && _floorMs > Math.max(LADDER_60, _targetMs()) + DEGRADE_OVER;
+  return !_keptUnproven && !_autoRes && !!_gfx && !!_gfx.isMobile && _floorMs > Math.max(LADDER_60, _targetMs()) + DEGRADE_OVER;
 }
 
 // The restore climb's top: _resCeil, or the backend's supersampling ceiling above 1 (§gov-42).
@@ -322,8 +324,39 @@ function _floorTier() { return Math.max(_perfTierFloor, _userTier); }
 function _floorStep(x) {
   _floorShadowMs += (x - _floorShadowMs) * (x < _floorShadowMs ? FLOOR_DOWN_A : FLOOR_UP_A);
   _floorMs += (x - _floorMs) * (x < _floorMs ? FLOOR_DOWN_A : (_computeBound ? FLOOR_UP_A_BOUND : FLOOR_UP_A));
+  // §gov-45: the budget never rises past its value at the cut while that cut is being verified, nor past 30 fps on a phone.
+  if (_dprWait || (_pendingVerify && !_pendingVerify.up)) _floorMs = Math.min(_floorMs, _floorAtCut);
+  else {
+    if (_floorMs > CAP_MS && _gfx?.isMobile) _floorMs = Math.min(_floorMs, _slowestCapMs());
+    _floorAtCut = _floorMs;
+  }
   if (_capKey !== null && _floorMs < CAP_MS) _floorMs = CAP_MS;   // §gov-44: a catch-up frame is not a faster display
   if (_floorMs < _floorMinMs) _floorMinMs = _floorMs;
+}
+// The slowest interval a phone's clock is held at from outside: 30 Hz, or the player's own render rate.
+// Anything slower is overload. Why: docs/GOVERNOR-RATIONALE.md §gov-45.
+function _slowestCapMs() { return Math.max(CAP_MS, _targetMs()); }
+// Sheds kept through an overload without proof that they help; _floorHold() must not keep those.
+let _keptUnproven = false;
+let _floorAtCut = 16.7;   // the budget when the pending cut was taken
+// Every cut was refused at `ema`. An overloaded phone goes to the smallest scale anyway; true = overloaded.
+function _keepOverload(ema) {
+  if (!_gfx.isMobile || !(ema > _slowestCapMs() + DEGRADE_OVER)) return false;
+  const now = _gfx.getRenderScale ? _gfx.getRenderScale() : 1;
+  if (_autoRes && now > 0.5 && _gfx.setRenderScale(0.5)) { _scaleCap = Math.min(_scaleCap, now); _armCapProbe(); _scaleMoves++; }
+  return true;
+}
+// Take one effects rung on probation, judged against `ema`. False when the ladder has nothing left to try.
+function _tierStep(ema, confirmed) {
+  if (_tierHold || _tierFutile || _perfTier >= 4 || _perfTierFloor >= 4) return false;   // a crash floor of 4 has already shed everything this ladder can
+  _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema, confirmed };
+  _perfTier = Math.min(4, Math.max(_perfTier, _floorTier()) + 1); _autoShed++; _govCool = 90; _downHold = _chargeCut();
+  return true;
+}
+// Both ladders answered "no help": the scale is refused, at its floor or pinned, and no effects rung is left.
+function _leversSpent() {
+  const scaleSpent = !_autoRes || _scaleFutile || !(_gfx?.getRenderScale?.() > 0.52);
+  return scaleSpent && !_tierHold && (_tierFutile || _perfTier >= 4 || _perfTierFloor >= 4);
 }
 // §2au evidence arrived: judge the rest of this episode against the budget the
 // device had when it began, not the one its slowness has since negotiated.
@@ -333,9 +366,28 @@ function _latchBound() {
   if (_floorMinMs < _floorMs) _floorMs = _floorMinMs;
 }
 
-// GRAPHICS HIGH (tier 0, no crash floor) lifts a phone's DPR cap 1.5 -> 2 (#5222, Bryce 2026-11-24); not budget-shed.
+// GRAPHICS HIGH (tier 0, no crash floor) lifts a phone's DPR cap 1.5 -> 2 (#5222). Confirmed misses take it back,
+// one step, once a race (#15770). Why: docs/GOVERNOR-RATIONALE.md §gov-46.
+let _dprKey = null, _dprSpent = false, _dprWait = false;   // settings the drop was made under or null; used this race; first miss seen
 function _syncPresetDpr() {
-  if (_gfx && typeof _gfx.setDprPreset === "function") _gfx.setDprPreset(_floorTier() === 0 ? 2 : 0);
+  return !!_gfx && typeof _gfx.setDprPreset === "function" && _gfx.setDprPreset(_floorTier() === 0 && _dprKey === null ? 2 : 0);
+}
+function _presetDprBack() {
+  if (_dprKey === null) return;
+  if (_pendingVerify?.kind === "dpr") _pendingVerify = null;
+  _dprKey = null; _syncPresetDpr();
+}
+function _canDropDpr() {
+  return !_dprSpent && !_tierHold && !_autoRes && !!_gfx?.isMobile && !!_gfx.setDprPreset && _floorTier() === 0
+    && !(_gfx.getRenderScale?.() < 0.98) && !(_gfx.getDprBoost?.() > 0);
+}
+function _dropDpr() {
+  if (!_canDropDpr()) return false;
+  _dprSpent = true; _dprKey = _settingsKey();
+  if (!_syncPresetDpr()) return false;   // TLX: the cap did not move, so there is nothing to verify
+  _govCool = 30; _downHold = _chargeCut();
+  Log.warn("gfx", "GRAPHICS HIGH: frame budget missed, sharpness 2x to 1.5x for this race");
+  return true;
 }
 function init(gfx) {
   Log.info("game", "PerfGov.init");
@@ -377,6 +429,7 @@ function init(gfx) {
   _perfTierFloor = _floorFromStrikes(_crashStrikes);
   _perfTier = _perfTierFloor;
   _autoShed = 0;
+  _dprKey = null; _dprSpent = _dprWait = false;
   _syncPresetDpr();
   _phoneSlowLatch = false;
   _xShed = 0; _xFutile = false;
@@ -414,6 +467,7 @@ function sentinelArm(on) {
             // A short LOD reach and a refused drift step's retry wait are last race's verdicts too (#12609 G1).
             _lodShort = false; _driftRetryMs = 0;
             _phoneSlowLatch = false; _tierClimbTried = false;
+            _dprSpent = _dprWait = false; _presetDprBack();
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
   } else { _live = false; _syncGpuTimer(); }   // §2au verdicts are race-local too
   if (!_gfx || !_gfx.isMobile) return;
@@ -562,6 +616,9 @@ function tick(dtMs, drawn) {
   if (++_govT < 45) return;   // evaluate ~every 45 frames (an EMA settling span, not a clock)
   _govT = 0;
   const ev = _evEMA; _stallsTrimmed = 0;   // see STALL_TRIM
+  _dprWait = false;
+  if (_autoShed === 0) _keptUnproven = false;   // the sheds it spoke for are back
+  if (_dprKey !== null && _dprKey !== _settingsKey()) _presetDprBack();
 
   // Verify the last step before taking a new one.
   let latchV = null;   // a passed phone shed: latched once this evaluation's _overRun is known (#7885)
@@ -569,7 +626,7 @@ function tick(dtMs, drawn) {
     const v = _pendingVerify; _pendingVerify = null;
     // Why: docs/GOVERNOR-RATIONALE.md §gov-26.
     const failed = v.up ? (ev > v.ema + VERIFY_MARGIN)
-                        : (ev > v.ema - (v.big ? Math.max(VERIFY_MARGIN, (v.ema - (v.chase || _floorMs)) / 2) : VERIFY_MARGIN));
+                        : (ev > v.ema - (v.big ? Math.max(VERIFY_MARGIN, (v.ema - (v.chase || (_computeBound ? _floorMs : _floorShadowMs))) / 2) : VERIFY_MARGIN));
     if (failed) {
       // Env may already be off while bloom is still expensive. Test the next
       // rung before declaring the whole ladder futile. Keep the original
@@ -598,17 +655,25 @@ function tick(dtMs, drawn) {
         // The rung it just refused is a measured ceiling, not only a reason to wait.
         if (v.up && v.next) { _scaleCap = Math.min(_scaleCap, v.next); _armCapProbe(); }
         // A DOWN step that bought nothing means this frame is not fill-bound,
-        // so stepping the scale again would revert again. Fall through to the
-        // feature ladder on the next evaluation instead of re-testing a lever
-        // this device has just answered for. (An UP step failing says the
+        // so stepping the scale again would revert again. Go on to the feature
+        // ladder at once, against the reading from before the cut (§gov-45). (An UP step failing says the
         // opposite — there was no headroom — and implies nothing about fill.)
         if (!v.up) _scaleFutile = true;
         if (v.chase && !v.up) _chaseGiveUp();
+        else if (!v.up) { if (_tierStep(v.ema, true)) { _computeBound = false; return; } _keepOverload(v.ema); }
+      } else if (v.kind === "dpr") {   // §gov-46: never taken back in the race; on to the next cut, against the same reading
+        if (_dropDpr()) { _pendingVerify = v; return; }
+        if (_tierStep(v.ema, true)) { _computeBound = false; return; }
       } else if (v.kind === "lod") { _lodShort = v.prev; if (!v.up) _lodFutile = true; }
       else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
-      else { _perfTier = v.prev; _autoShed = v.shed; if (!v.up) _tierFutile = true; }
+      else {
+        // §gov-45: slower than any 30 Hz clock is overload, so a phone keeps every shed.
+        if (!v.up && _keepOverload(v.ema)) _keptUnproven = true;
+        else { _perfTier = v.prev; _autoShed = v.shed; }
+        if (!v.up) _tierFutile = true;
+      }
       _govCoolMs = VERIFY_COOL;
-      if (!v.up && _capDev < CAP_NEAR && Math.abs(v.ema - CAP_MS) < CAP_NEAR) { _capKey = _settingsKey(); _capAhead = 0; }   // §gov-44
+      if (!v.up && (v.kind === "xshed" || v.kind === "lod" || _leversSpent()) && _capDev < CAP_NEAR && Math.abs(v.ema - CAP_MS) < CAP_NEAR) { _capKey = _settingsKey(); _capAhead = 0; }   // §gov-44
       // A failed UP step is the device saying "no headroom". Without a hold
       // the restore gate (EMA under the floor, _downHold 0) was true again
       // one cooldown later, so restore → verify-fail → revert cycled every
@@ -631,10 +696,18 @@ function tick(dtMs, drawn) {
     // over the line, its proof is a refused climb.
     if (v.kind === "tier" && !v.up && _gfx && _gfx.isMobile) latchV = v;
     if (v.kind === "tier" && v.up) _phoneSlowLatch = false;
+    if (v.kind === "tier" && !v.up) {
+      _keptUnproven = false;
+      // A shed rung that helped changes what the frame is bound BY, so let the
+      // scale lever prove itself again from the new baseline rather than
+      // staying latched off on one old measurement. The measured ceiling was
+      // taken against the OLD feature set and stops meaning anything here too.
+      _scaleFutile = false; _scaleCap = Infinity; _armCapProbe();
+    }
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
     // episode, if any, is over.
-    if (v.kind === "scale" || v.kind === "tier") { if (v.up) _computeBound = false; else _latchBound(); }
+    if (v.kind === "scale" || v.kind === "tier" || v.kind === "dpr") { if (v.up) _computeBound = false; else _latchBound(); }
     // A climb that passed its verify is still ON PROBATION: the survival clock
     // above, not this one evaluation, is what restores the backoff.
   }
@@ -657,12 +730,17 @@ function tick(dtMs, drawn) {
   if (ev <= Math.min(degradeAt, chaseAt)) _degradeArm = 0;
   else if (_scaleMoves > 0 && ++_degradeArm < DEGRADE_CONFIRM) return;
   if (ev > degradeAt + boundOver) {                 // meaningfully slower than THIS device's own floor: degrade PROMPTLY
+    if (_capKey !== null && _overRun < DEGRADE_CONFIRM) return;   // §gov-44: a race slower than the cap ends the verdict first (_capOff), then sheds against 60
     if (_xMove(ev, false)) { _degradeArm = 0; return; }   // §gov-42
     if (_lodEnabled && !_tierHold && !_lodShort && !_lodFutile && typeof GfxQuality !== "undefined" && GfxQuality.detail() >= 1) {
       _pendingVerify = { kind: "lod", prev: false, ema: ev };
       _lodShort = true; _govCool = 90; _downHold = _chargeCut(); _degradeArm = 0; return;
     }
-    if (_shedDprBoost()) { _degradeArm = 0; return; }
+    if (_shedDprBoost()) { _pendingVerify = { kind: "dpr", ema: ev }; _degradeArm = 0; return; }
+    if (_canDropDpr()) {
+      if (_overRun < DEGRADE_CONFIRM) { _dprWait = true; return; }   // one miss is not confirmed; the budget holds still until the next look
+      if (_dropDpr()) { _pendingVerify = { kind: "dpr", ema: ev }; _degradeArm = 0; return; }
+    }
     // Why: docs/GOVERNOR-RATIONALE.md §gov-29.
     let stepped = false;
     if (_autoRes && cur > 0.5 && !_scaleFutile) stepped = !!_gfx.setRenderScale(cur - 0.1);
@@ -672,17 +750,7 @@ function tick(dtMs, drawn) {
       // _chargeCut() returns the plain 10 s hold unless this cut is undoing a
       // climb still on probation, so it subsumes the constant it replaces.
       _govCool = 30; _downHold = _chargeCut(); _scaleMoves++; _degradeArm = 0;
-    } else if (!_tierHold && _perfTier < 4 && _perfTierFloor < 4 && !_tierFutile) {   // scale lever exhausted — shed a feature (a crash floor of 4 has already shed everything this ladder can)
-      // Why: docs/GOVERNOR-RATIONALE.md §gov-30.
-      _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, confirmed: _overRun >= DEGRADE_CONFIRM };
-      _perfTier = Math.min(4, Math.max(_perfTier, _floorTier()) + 1); _autoShed++; _govCool = 90; _downHold = _chargeCut();
-      // A shed rung changes what the frame is bound BY, so let the scale lever
-      // prove itself again from the new baseline rather than staying latched
-      // off for the session on one old measurement. The measured ceiling was
-      // taken against the OLD feature set and stops meaning anything here too.
-      _scaleFutile = false;
-      _scaleCap = Infinity; _armCapProbe();
-    }
+    } else _tierStep(ev, _overRun >= DEGRADE_CONFIRM);   // scale lever exhausted: shed a feature. Why: docs/GOVERNOR-RATIONALE.md §gov-30.
   } else if (ev > chaseAt + boundOver) {   // §gov-43
     if (!_scaleFutile && _gfx.setRenderScale(Math.max(chaseFloor, cur - 0.1))) {
       _pendingVerify = { kind: "scale", prev: cur, ema: ev, chase };
@@ -757,7 +825,7 @@ function _shedDprBoost() {
 }
 function driftStep() {
   if (_pendingVerify || _govCoolMs > 0 || _govCool > 0) return false;   // mid-verify or cooling: ask again next window
-  if (_shedDprBoost()) return true;
+  if (_shedDprBoost() || _dropDpr()) return true;
   const cur = _gfx.getRenderScale ? _gfx.getRenderScale() : 1;
   if (_autoRes && cur > 0.5 && !_scaleFutile && _gfx.setRenderScale(cur - 0.1)) {
     _scaleCap = cur; _armCapProbe(); _govCool = 30; _downHold = _chargeCut(); _scaleMoves++;
@@ -777,7 +845,7 @@ function setUserTier(n) {
   if (t === _userTier) return;
   const prev = _userTier;
   _userTier = t;
-  _syncPresetDpr();
+  _dprKey = null; _syncPresetDpr();
   _lodShort = _lodFutile = false;
   // A new preset changes what a step means, so every futile latch it measured expires (#12609 G2).
   _tierFutile = false; _chaseFutile = false; _xFutile = false; _scaleFutile = false;
@@ -847,6 +915,7 @@ return {
       return { seen: parseInt(st.raw(SENT_SEEN), 10) || 0, lastBuild: st.raw(SENT_SEEN_BUILD) || null };
     } catch (_) { return { seen: 0, lastBuild: null }; }
   },
+  scaleMoves: () => _scaleMoves,   // resolution moves since the race began (the bridge's `gov`, #15640)
   // {frames, maxMs, slow} for the first OPEN_FRAMES of the current race — the
   // instrument for a "laggy at first, fine afterwards" report. See _openN.
   openWindow: () => ({ frames: _openN, maxMs: +_openMax.toFixed(1), slow: _openSlow }),
@@ -876,7 +945,7 @@ return {
   // at the new scale before stage 2 judges anything against it.
   setAutoRes: (on) => {
     _autoRes = !!on; _chaseFutile = false;
-    if (_pendingVerify && _pendingVerify.kind === "scale") _pendingVerify = null;
+    if (_pendingVerify && (_pendingVerify.kind === "scale" || _pendingVerify.kind === "dpr")) _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
   },
   // Hold both feature ladders at their current rung. Discard their pending

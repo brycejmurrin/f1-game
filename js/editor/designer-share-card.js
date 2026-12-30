@@ -4,22 +4,22 @@
 const DesignerShareCard = (function () {
   "use strict";
   const CARD_W = 640, CARD_H = 360;
-  /** The built centreline fitted into rect {x, y, w, h}, z down the card as on
-   *  the designer's canvas, with a casing and a start-line dot. */
+  /** The built centreline fitted into rect {x, y, w, h}, the same way up as
+   *  the designer's canvas and the picker map (+x left, +z up), with a casing and a start-line dot. */
   function strokeOutline(g, tr, rect, color) {
     const n = tr.n, px = tr.px, pz = tr.pz;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let k = 0; k < n; k++) { x0 = Math.min(x0, px[k]); x1 = Math.max(x1, px[k]); z0 = Math.min(z0, pz[k]); z1 = Math.max(z1, pz[k]); }
     const sc = Math.min(rect.w / Math.max(1, x1 - x0), rect.h / Math.max(1, z1 - z0));
-    const ox = rect.x + (rect.w - (x1 - x0) * sc) / 2 - x0 * sc, oz = rect.y + (rect.h - (z1 - z0) * sc) / 2 - z0 * sc;
+    const ox = rect.x + (rect.w - (x1 - x0) * sc) / 2 + x1 * sc, oz = rect.y + (rect.h - (z1 - z0) * sc) / 2 + z1 * sc;
     const step = Math.max(1, Math.floor(n / 600));
     g.beginPath();
-    for (let k = 0; k < n; k += step) { const X = ox + px[k] * sc, Y = oz + pz[k] * sc; if (k) g.lineTo(X, Y); else g.moveTo(X, Y); }
+    for (let k = 0; k < n; k += step) { const X = ox - px[k] * sc, Y = oz - pz[k] * sc; if (k) g.lineTo(X, Y); else g.moveTo(X, Y); }
     g.closePath();
     g.lineJoin = "round"; g.lineCap = "round";
     g.strokeStyle = "rgba(0,0,0,0.55)"; g.lineWidth = 9; g.stroke();
     g.strokeStyle = color; g.lineWidth = 5; g.stroke();
-    g.fillStyle = DesignerCanvas.COL.start; g.beginPath(); g.arc(ox + px[0] * sc, oz + pz[0] * sc, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = DesignerCanvas.COL.start; g.beginPath(); g.arc(ox - px[0] * sc, oz - pz[0] * sc, 6, 0, Math.PI * 2); g.fill();
   }
   /** Measure text width (mono fallback when the VM's canvas has no metrics). */
   function textW(g, t) { const m = g.measureText(t); return m && m.width > 0 ? m.width : t.length * 6.6; }

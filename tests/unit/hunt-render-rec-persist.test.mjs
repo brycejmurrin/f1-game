@@ -3,7 +3,8 @@
  * Row 3 of docs/notes/HUNT-RENDER-2026-12-08.md: persist() skipped the write once the recording's JSON
  * passed MAX_SAVE_CHARS, so storage kept an OLDER, smaller copy and adopt()
  * loaded it as the latest after an iOS tab kill (and the final STOP write was
- * skipped too). Over the budget the mirror now carries the newest samples.
+ * skipped too). Over the budget the mirror now carries the newest samples. Since #15640 a periodic sample
+ * writes one block, so "the mirror" is what the next boot's adopt() reads back.
  *
  * Run: node --test tests/unit/hunt-render-rec-persist.test.mjs
  */
@@ -24,12 +25,16 @@ function recorder(pad, json = JSON) {
   sandbox.__spans = { r2: (n) => Math.round(n * 100) / 100, pct: () => null, median: () => 0, safe: (fn, d) => { try { const v = fn(); return v === undefined ? d : v; } catch (_) { return d; } } };
   vm.runInNewContext("const PerfSpans = __spans;", sandbox);
   const PR = vm.runInNewContext(SRC + "\n;PhoneRecorder", sandbox, { filename: absSrc("js/perf/phone-recorder.js") });
-  const e = { t: 1000, saved: [] };
-  const r = PR.create({
+  const e = { t: 1000, saved: [], slots: new Map() };
+  const env = {
     now: () => e.t, wall: () => Date.UTC(2026, 11, 8) + e.t,
     facts: () => ({ ua: "test" }), sample: () => ({ blob: "x".repeat(pad) }),
-    save: (txt) => e.saved.push(txt), load: () => e.saved[e.saved.length - 1] || null,
-  });
+    save: (txt, slot) => { e.saved.push(txt); e.slots.set(slot, txt); return true; }, load: (slot) => e.slots.get(slot) ?? null,
+    drop: (slot) => e.slots.delete(slot),
+  };
+  const r = PR.create(env);
+  e.boot = () => { const next = PR.create(env); assert.equal(next.adopt(env.load()), true); return next.record(); };
+  e.held = () => [...e.slots.values()].reduce((a, t) => a + t.length, 0);
   return { PR, r, e };
 }
 
@@ -39,8 +44,9 @@ test("past the storage budget the mirror still carries the newest sample", () =>
   const n = Math.ceil(MAX_SAVE_CHARS / 20000) + 10;
   for (let i = 0; i < n; i++) { e.t += 120000; r.sample("timer"); }
   assert.ok(r.serialize().length > MAX_SAVE_CHARS, "the full recording is over the budget");
-  const last = JSON.parse(e.saved[e.saved.length - 1]);
-  assert.ok(e.saved[e.saved.length - 1].length <= MAX_SAVE_CHARS);
+  assert.ok(e.held() <= MAX_SAVE_CHARS, "the blocks together keep the budget");
+  const last = e.boot();
+  assert.ok(e.held() <= MAX_SAVE_CHARS, "and so does the copy the next boot folds them into");
   assert.equal(last.samples[last.samples.length - 1].n, r.record().samples.length - 1, "the stored copy ends at the newest sample");
   assert.equal(last.truncated, true);
   assert.equal(last.mirroredSamples, last.samples.length);
@@ -60,8 +66,9 @@ test("the final STOP write lands when the recording is over the budget", () => {
 test("under the budget the mirror is the whole recording, untouched", () => {
   const { r, e } = recorder(10);
   r.start(); e.t += 120000; r.sample("timer");
-  assert.equal(e.saved[e.saved.length - 1], r.serialize());
-  assert.equal(JSON.parse(e.saved[e.saved.length - 1]).mirroredSamples, undefined);
+  const back = e.boot();
+  assert.equal(JSON.stringify(back), r.serialize());
+  assert.equal(back.mirroredSamples, undefined);
 });
 
 // #13723: over the budget each sample re-stringified the whole recording, then every halving down to the
@@ -76,8 +83,8 @@ test("an over-budget sample persists with one serialisation, not the whole halvi
   calls = 0;
   e.t += 120000; r.sample("timer");
   assert.equal(calls, 1, "one JSON.stringify for a steady over-budget sample");
-  const last = JSON.parse(e.saved[e.saved.length - 1]);
-  assert.ok(e.saved[e.saved.length - 1].length <= MAX_SAVE_CHARS);
+  const last = e.boot();
+  assert.ok(e.held() <= MAX_SAVE_CHARS);
   assert.equal(last.samples[last.samples.length - 1].n, r.record().samples.length - 1, "still the newest sample");
   assert.equal(last.mirroredSamples, last.samples.length);
 });

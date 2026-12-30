@@ -49,10 +49,16 @@ for (const outcome of ["beaten", "no-show"]) test(`a provisional pole waits for 
     await q.openQualiForNet(() => { started = true; });
     el("q-drive").onclick();
     assert.ok(await game.settle(() => G.state === "count" || G.state === "race", 8000));
+    // Our lap outlasts the gate's timeout, and the rival is still on a flying lap (#15603).
+    const finish = sandbox.performance.now() + 85000;
+    sandbox.performance = { now: () => finish };
+    if (outcome === "beaten") q.onPeerQualiLive({ driverId: "haas:1", t: 79, frac: 0.95 });
     G.player.lastLap = G.player.best = 85;
     G.endRace();
     assert.ok(await game.settle(() => !el("quali").hidden, 4000));
-    assert.equal(el("q-go").disabled, true);
+    assert.equal(el("q-go").disabled, true, "the wait starts at our own result");
+    assert.equal(q.canLeave(), false, "MENU still asks to confirm");
+    if (outcome === "beaten") assert.match(el("q-go").textContent, /1:19\.0+…$/, "their lap in progress is kept");
     assert.equal(el("q-go").dataset.startPosition, "1");
     const badges = vm.runInContext("Badges", ctx);
     const pole = () => badges.summary().rows.find(r => r.id === "pole").got;
@@ -70,6 +76,26 @@ for (const outcome of ["beaten", "no-show"]) test(`a provisional pole waits for 
     el("q-go").onclick();
     assert.equal(started, true);
     assert.equal(pole(), outcome === "no-show", "the accepted grid decides pole");
+  } finally { game.close(); }
+});
+
+test("SIMULATE after a long look at the friend sheet still gives the rival the full wait", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false, search: "?seed=42" });
+  try {
+    const { G, made, sandbox } = game;
+    const q = made.QualiNet, el = id => sandbox.document.getElementById(id);
+    G.raceGrid = "quali";
+    G.netPlay.rivalDriverIds = () => ["haas:1"];
+    await q.openQualiForNet(() => {});
+    const later = sandbox.performance.now() + q.WAIT_MS + 1;
+    sandbox.performance = { now: () => later };
+    q.refreshQualiGate();
+    assert.equal(q.timedOut(), true, "anti-vacuity: the open sheet alone ran the clock out");
+    el("q-sim").onclick();
+    assert.equal(el("q-go").disabled, true, "the wait starts at our own result");
+    assert.equal(q.canLeave(), false, "MENU still asks to confirm");
+    q.onPeerQuali({ driverId: "haas:1", t: 84 });
+    assert.equal(el("q-go").disabled, false, "their lap opens the grid");
   } finally { game.close(); }
 });
 

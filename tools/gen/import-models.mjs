@@ -35,10 +35,9 @@ import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-// ONE writer for the AX26 model format, shared with assets.mjs bake-model and
-// bake-synthetic-models. This file used to carry its own copy; a v2 packing
-// that landed in one of three writers would have shipped a pack whose models
-// disagreed about their own layout.
+// ONE writer for the AX26 model format, shared with assets.mjs bake-model.
+// This file used to carry its own copy; a v2 packing that landed in only one
+// writer would have shipped a pack whose models disagreed about their own layout.
 import { writeAX26 } from "./assets.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { walkSource } from "../lib/walk-source.mjs";

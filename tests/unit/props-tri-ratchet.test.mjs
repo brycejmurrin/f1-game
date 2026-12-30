@@ -31,6 +31,8 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
+// 2026-12-30 #15537 (Sochi's pits are on the right): sochi 203892 -> 203571. The four decorative pit bays and the generic
+// pit-straight stand go; the circuit's own main grandstand, never built on the pit side, stands across the road.
 // 2026-12-30 #15283 (PR #15348): light posts stand all round the 34 circuits that had them only at the start line, one about every 44 m,
 // and fill holes elsewhere. Only added posts; compaction stays identical on all 52. Rows over the 0.5 % band, set to the exact count:
 // silverstone 414789 -> 417902, spa 387362 -> 392252, monza 281128 -> 285865, suzuka 295161 -> 297472,

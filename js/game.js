@@ -5615,7 +5615,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // THE QUEUE WINDOW REACHES PAST THE FOLLOW GAP: a 16 m window under a 20-28 m
     // headway never held the car (it hovered at the edge, uncapped), so queue
     // pressure never built and a stuck car never got impatient.
-    const followR = blocker ? AiDrive.followGap(aiT, !!track.street, c.speed, c.passOf || c.atkOn || c.towing > 0 ? 1 : c.atkWant ? 0.6 : 0, c.team, c.seat, blocker, c.houseStats, (c.runT || 0) + AiStart.startGapT(c.calm = AiStart.startCalm(c.launchOn, c.calmUntil, raceT))) : 0;
+    const followR = blocker ? AiDrive.followGap(aiT, !!track.street, c.speed, c.passOf || c.atkOn || c.towing > 0 ? 1 : c.atkWant ? 0.6 : 0, c.team, c.seat, blocker, c.houseStats, (c.runT || 0) + AiStart.startGapT(c.calm = AiStart.startCalm(c.launchOn, c.calmUntil, raceT)), carWet(c), raceWeather === "fog") : 0;
     const qWin = AiDrive.queueReach(Math.max(16, followR + 6), c.speed, blocker ? blocker._snapSpeed : 0, BRAKE, vT / VMAX);
     const capBlocks = blocker && blockerGap < qWin &&
       !(blocker === c.passOf && Math.abs(c.x - blocker._snapX) >= 1.8);
@@ -7038,7 +7038,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
     if (wet) { m = night ? _wmRoadWetN : _wmRoadWetD; m.detail = 0.06 * _sd; }
     else { m = night ? _wmRoadDryN : _wmRoadDryD; m.detail = 0.22 * _sd; m.roughness = clamp(0.85 * _rr, 0.04, 1); }
     // PER-CHUNK ROAD: the road is one mesh, so it can only ever carry the single
-    // global set of 32 lamps — which the cull picks nearest the CAMERA, covering
+    // global lamp set (LightBudget) — which the cull picks nearest the CAMERA, covering
     // the tarmac around the car and starving the road AHEAD (the original
     // "lamps switch on right in front of me"). Drawing it chunked gives each
     // stretch its own lamps via the same GLXChunked path as the props, and
@@ -7050,7 +7050,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
     // RESOLVED per-chunk state, not the raw knob (frame.perChunkLights holds the
     // same expression but is only assigned under _floodActive, so it is unset by
     // day). Without the tier/latch terms this built a second GPU copy of the road
-    // wherever per-chunk lamps are held off, while chunked.js bound the global 32.
+    // wherever per-chunk lamps are held off, while chunked.js bound the global set.
     // Prefer per-chunk road when lamp knobs ask for it, OR at tier < 3 for the
     // camera/mirror/shadow cull (frustum + 150 m reach — counted ~84% index
     // drop), so SSR/shadow sheds do not re-fuse the road. The env probe draws

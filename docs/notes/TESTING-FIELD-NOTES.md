@@ -59,7 +59,7 @@ GRAPHIC never does (that is the TAIL GRAPHIC row, `liv.finArt`), and the actual
 defect was upstream of both — `markPalette` substituted a different colour for
 the authored one whenever it fell under `MARK_FLOOR`, which for Audi's
 `[0.96,0.02,0.22]` fin is nearly every mid-tone in the picker. Measured with
-`tools/car/logo-authored-sweep.mjs`: 9015 of 12112 authored colours were overruled;
+a one-off sweep (retired; `tests/unit/crest-marks.test.mjs` asserts the grid): 9015 of 12112 authored colours were overruled;
 after the authored-halo path, the shark-fin badge keeps 91.2% (was 33.9%). The
 engine cover stays lower (37.4%, was 17.2%) and that is geometry, not a bug —
 `drawTailGraphic` washes it with an alpha gradient of `stripe||c2`, so the mark

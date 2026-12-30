@@ -1607,7 +1607,7 @@ test("#6582 the READ class: listed commands, drive stop/status, and only allow-s
 
 test("#6582 plans: data steps of CMDS only, under the caps; unknown names and bad args refused", () => {
   const { api } = load({ search: "" });
-  assert.deepEqual(Object.keys(api.PLANS).sort(), ["hudAudit", "raceSample", "soakRestarts", "ttEndGarage"]);
+  assert.deepEqual(Object.keys(api.PLANS).sort(), ["hudAudit", "lightsOutSample", "raceSample", "soakRestarts", "steadySample", "ttEndGarage"]);
   for (const name of Object.keys(api.PLANS)) {
     const [, steps] = api.planSteps(name, {});
     assert.ok(steps.length >= 1 && steps.length <= api.PLAN_STEPS_MAX, name);
@@ -1634,6 +1634,32 @@ test("#6582 plans: data steps of CMDS only, under the caps; unknown names and ba
   assert.throws(() => api.planSteps("raceSample", { track: "../x" }), /track id/);
   assert.throws(() => api.planSteps("raceSample", { seconds: 999 }), /1-60/);
   assert.throws(() => api.planSteps("hudAudit", { steps: [] }), /takes no args/);
+});
+
+test("#15640 lightsOutSample and steadySample start on the lights and read the governor at both ends", async () => {
+  const names = (steps) => plain(steps.map((s) => (s.cmd === "call" ? s.args.method : s.cmd)));
+  const { api } = load({ search: "" });
+  const [la, lights] = api.planSteps("lightsOutSample", {}), [sa, steady] = api.planSteps("steadySample", {});
+  assert.deepEqual(names(lights), ["display", "race", "when", "when", "gov", "frames", "gov"], "no go: the lights run");
+  assert.deepEqual(names(steady), ["display", "race", "when", "when", "wait", "gov", "frames", "gov"]);
+  assert.deepEqual([la.seconds, sa.seconds], [10, 60]);
+  for (const s of [lights, steady]) assert.equal(s[3].args.state, "race", "green comes from the game, not the plan");
+  assert.ok(steady[4].args.ms >= 10000, "10 s after green");
+  assert.equal(api.isRead({ cmd: "gov" }), true);
+
+  for (const name of ["lightsOutSample", "steadySample"]) {
+    let t = 0, reads = 0, moves = 0, queue = 9, went = 0;
+    const apex = { info: () => ({ state: reads++ > 6 ? "race" : "count" }), race: () => ({ ok: true }), go: () => { went++; },
+      renderScale: (o) => (o && o.lite ? { scale: 1 - moves / 10, tier: 0 } : null) };
+    const b = load({ search: "", apex, extra: { clearTimeout, setTimeout: (fn, ms) => setTimeout(fn, ms >= 60000 ? ms : 1),
+      requestAnimationFrame: (cb) => setImmediate(() => { moves = 2; queue = 0; cb((t += 500)); }),
+      PerfGov: { scaleMoves: () => moves }, CarDraw: { instance: () => ({ deferredCarWarm: () => queue }) } } });
+    const r = await b.api.handle({ cmd: "plan", args: { name, args: { seconds: 1 } } });
+    assert.equal(r.value.ok, true, JSON.stringify(r.value.steps));
+    assert.equal(went, 0);
+    assert.deepEqual(plain(r.value.steps.filter((s) => s.cmd === "gov").map((s) => s.value)), [
+      { state: "race", scale: 1, scaleMoves: 0, tier: 0, warmQueue: 9 }, { state: "race", scale: 0.8, scaleMoves: 2, tier: 0, warmQueue: 0 }], name);
+  }
 });
 
 test("#6582 plan: stops at its first failing step and reports it; an unknown plan is refused", async () => {

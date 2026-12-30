@@ -11,7 +11,8 @@ import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const PY = path.join(ROOT, ".cursor/hooks/stop-gate.py");
+const HOOK_PY = path.join(ROOT, ".cursor/hooks/stop-gate.py");
+const PY = process.env.APEX_STOP_GATE_PY || HOOK_PY;
 const SH = path.join(ROOT, ".cursor/hooks/stop-gate.sh");
 const SHELL = path.join(ROOT, ".cursor/hooks/shell-guard.sh");
 const EDIT = path.join(ROOT, ".cursor/hooks/edit-guard.sh");
@@ -78,7 +79,7 @@ test("hooks.json wires stop, the ledger, and mcp-guard on preToolUse", () => {
   const mcp = cfg.hooks.preToolUse.find((h) => h.command.includes("mcp-guard.sh"));
   assert.equal(mcp.failClosed, true);
   assert.equal(new RegExp(mcp.matcher).test("MCP:merge_pull_request"), true);
-  for (const file of [SH, path.join(ROOT, ".cursor/hooks/shell-guard.sh"), EDIT, MCP, PY])
+  for (const file of [SH, path.join(ROOT, ".cursor/hooks/shell-guard.sh"), EDIT, MCP, HOOK_PY])
     assert.ok(fs.statSync(file).mode & 0o111, file);
   has(fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8"), /^\.cursor\/state\/$/m);
 });
@@ -172,7 +173,7 @@ test("a ready claim follows up with every missing check, and stays quiet when th
   has(msg, /changed_files/);
   has(msg, /OWNED unit tests/);
   has(msg, /repeated failure: tests\/unit\/cursor-stop-gate\.test\.mjs failed 3 times/);
-  has(msg, /ready-tier ci\.yml on the head is still in_progress/);
+  assert.equal(/ready-tier ci\.yml on the head is still/.test(msg), false, msg);
 
   const good = path.join(dir, "good.json");
   fs.writeFileSync(good, JSON.stringify({ changed_files: 4, draft: true, ci_runs: [{ status: "in_progress" }], pr_body: body }));
@@ -416,34 +417,29 @@ function stopAt(dir, fx) {
   return py(dir, [], { status: "completed", loop_count: 0 }, { APEX_STOP_FIXTURE: fx });
 }
 
-test("ready-tier CI busy follows up once per head, then stays quiet", () => {
+test("ready-tier CI busy does not nag; the worker waits on subscribe_github_ci", () => {
   const dir = state();
   const owned = "tests/unit/cursor-stop-gate.test.mjs";
   const sha = "a".repeat(40);
   fs.writeFileSync(claim(dir), "claim");
   writeLedger(dir, [{ file: owned, result: "pass" }]);
   const fx = path.join(dir, "fx.json");
-  const write = (head) => fs.writeFileSync(fx, JSON.stringify({
+  const write = (head, status) => fs.writeFileSync(fx, JSON.stringify({
     changed_files: 2,
     draft: false,
-    ci_runs: [{ status: "in_progress" }],
+    ci_runs: [{ status }],
     pr_body: "OWNED:\n- " + owned + "\n",
     sha: head,
   }));
-  write(sha);
-  const first = JSON.parse(stopAt(dir, fx).stdout);
-  has(first.followup_message, /ready-tier ci\.yml on the head is still in_progress: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
-  assert.equal(fs.readFileSync(path.join(dir, "ci-nag"), "utf8").trim(), sha);
+  write(sha, "in_progress");
   assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
-
-  const sha2 = "b".repeat(40);
-  write(sha2);
-  const again = JSON.parse(stopAt(dir, fx).stdout);
-  has(again.followup_message, /still in_progress: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
-  assert.equal(fs.readFileSync(path.join(dir, "ci-nag"), "utf8").trim(), sha2);
+  assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
+  assert.equal(fs.existsSync(path.join(dir, "ci-nag")), false);
+  write("b".repeat(40), "queued");
+  assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
 });
 
-test("CI busy plus an OWNED miss still follows up on the second stop", () => {
+test("CI busy plus an OWNED miss nags once; the repeat stop is quiet", () => {
   const dir = state();
   const owned = "tests/unit/cursor-stop-gate.test.mjs";
   fs.writeFileSync(claim(dir), "claim");
@@ -457,11 +453,73 @@ test("CI busy plus an OWNED miss still follows up on the second stop", () => {
     sha: "c".repeat(40),
   }));
   const first = JSON.parse(stopAt(dir, fx).stdout);
-  const second = JSON.parse(stopAt(dir, fx).stdout);
   has(first.followup_message, /OWNED unit tests/);
-  has(first.followup_message, /still queued: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
-  has(second.followup_message, /OWNED unit tests/);
-  has(second.followup_message, /still queued: subscribe_github_ci \(if not already\) and end the turn; do not poll/);
+  assert.equal(/still queued: subscribe_github_ci/.test(first.followup_message), false, first.followup_message);
+  assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
+});
+
+test("the same miss set on the same head SHA nags once, then stays quiet", () => {
+  const dir = state();
+  const owned = "tests/unit/cursor-stop-gate.test.mjs";
+  const sha = "e".repeat(40);
+  fs.writeFileSync(claim(dir), "claim");
+  writeLedger(dir, []);
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 0,
+    draft: false,
+    ci_runs: [{ status: "completed", conclusion: "success" }],
+    pr_body: "OWNED:\n- " + owned + "\n",
+    sha,
+  }));
+  const first = JSON.parse(stopAt(dir, fx).stdout);
+  has(first.followup_message, /changed_files/);
+  has(first.followup_message, /OWNED unit tests/);
+  assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
+});
+
+test("tooling-fast quiet pass records OWNED unit passes and clears the stop nag", () => {
+  const dir = state();
+  const owned = unit("tf-quiet-owned.test.mjs");
+  fs.writeFileSync(path.join(dir, "brief.txt"), "OWNED:\n- " + owned + "\n");
+  const rec = py(dir, ["--record"], {
+    command: "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await",
+    output: "= tooling-fast passed (12 files, 0 failed)\n= bg exit 0\n",
+    hook_event_name: "afterShellExecution",
+  });
+  assert.equal(rec.status, 0, rec.stderr);
+  assert.deepEqual(ledgerRows(dir).map((r) => [r.file, r.result]), [[owned, "pass"]]);
+  fs.writeFileSync(claim(dir), "claim");
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 2,
+    draft: false,
+    ci_runs: [{ status: "completed", conclusion: "success" }],
+    pr_body: "OWNED:\n- " + owned + "\n",
+  }));
+  assert.equal(stopAt(dir, fx).stdout.trim(), "{}");
+});
+
+test("tooling-fast failed closing line does not record a pass", () => {
+  const dir = state();
+  const owned = unit("tf-quiet-fail.test.mjs");
+  fs.writeFileSync(path.join(dir, "brief.txt"), "OWNED:\n- " + owned + "\n");
+  const rec = py(dir, ["--record"], {
+    command: "node tools/ci/tooling-fast.mjs --changed --quiet --await",
+    output: "= tooling-fast failed (12 files, 1 failed)\n= bg exit 1\n",
+    hook_event_name: "afterShellExecution",
+  });
+  assert.equal(rec.status, 0, rec.stderr);
+  assert.equal(fs.existsSync(path.join(dir, "test-ledger.jsonl")), false);
+  fs.writeFileSync(claim(dir), "claim");
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 2,
+    draft: false,
+    ci_runs: [{ status: "completed", conclusion: "failure" }],
+    pr_body: "OWNED:\n- " + owned + "\n",
+  }));
+  has(JSON.parse(stopAt(dir, fx).stdout).followup_message, /OWNED unit tests/);
 });
 
 test("a merged or closed PR returns {} and removes the ready claim", () => {

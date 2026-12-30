@@ -25,7 +25,7 @@ Pointer card: hard rules only; prose lives in [`.claude/skills/steward/SKILL.md`
 
 ## Red
 
-`node tools/ci/ci-watch.mjs --pr <n> --once`; then `node tools/ci/needs-sync.mjs <branch>`. `cancelled` with zero failures is not a verdict. **Sync only** `node tools/ci/sync-pr.mjs <branch>` when `needs-sync` says so — never hand-merge. Never re-run a failed job to get green; push a fresh commit. Never cancel a run (orchestrator only — steward §CI).
+`node tools/ci/ci-watch.mjs --pr <n> --once` (NEVER pass `--wait` or omit `--once` — subscribe with `subscribe_github_ci` and end the turn); then `node tools/ci/needs-sync.mjs <branch>`. `cancelled` with zero failures is not a verdict. **Sync only** `node tools/ci/sync-pr.mjs <branch>` when `needs-sync` says so — never hand-merge. Never re-run a failed job to get green; push a fresh commit. Never cancel a run (orchestrator only — steward §CI).
 
 ## Land (Cursor)
 
@@ -35,6 +35,6 @@ Tick every Plan item before ready. On a draft: `node tools/ci/closing-refs.mjs -
 
 - Never merge, rebase, force-push, `--no-verify`, push to the deploy branch, or touch another lane's PR sweep.
 - Never add `hold`, `config-ok`, `priority`, `ratchet-raise`, `deploy:red`, or `ready` yourself.
-- Ratchet red: skill `ratchet-triage`; ship/PR body stops: skill `pr-ship-debug`; subagents: skill `cursor-subagent-play`.
+- Ratchet red: skill `ratchet-triage`; ship/PR body stops: skill `pr-ship-debug`; subagents (`CHILD_TOOLS`, `VERIFIED_PATHS`): vendors.md § Cursor cloud agent.
 - CI run acts (cancel, re-run jobs, dispatch) are orchestrator-only ([`ci-run-acts.md`](../../../.claude/skills/dispatcher/references/ci-run-acts.md)).
 - Bryce's `hold` vetoes; only his click lifts it.

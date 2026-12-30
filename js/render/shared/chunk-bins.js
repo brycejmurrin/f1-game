@@ -42,7 +42,7 @@ const ChunkBins = (function () {
   }
   function* binSteps(pos, idx, cell) {
     // Two passes over typed arrays rather than one over growable JS arrays: the
-    // first files each triangle under its bucket (Map lookup once per triangle)
+    // first files each triangle under its bucket (one lookup per same-cell run)
     // and grows the bucket's AABB, the second copies indices into exact-size
     // Int32Arrays. Same buckets, same first-seen order, same AABBs; on monaco's
     // props the buckets hold ~2.4 MB instead of ~13 MB of JS-array heap
@@ -52,6 +52,7 @@ const ChunkBins = (function () {
     // triangle (idx.length % 3) is dropped, as the GLX/TLX triangle counts are.
     const T = (idx.length / 3) | 0, of = new Int32Array(T);
     const ids = new Map();
+    let previousKey, previousId;
     let nb = 0, cnt = new Int32Array(64), box = new Float64Array(64 * 6);
     for (let t = 0; t < T; t++) {
       if ((t & 2047) === 0) yield;
@@ -61,7 +62,7 @@ const ChunkBins = (function () {
       const gx = Math.floor(((ax+bx+cx)/3)/cell) + BIAS;
       const gz = Math.floor(((az+bz+cz)/3)/cell) + BIAS;
       const k = gx * STRIDE + gz;
-      let id = ids.get(k);
+      let id = k === previousKey ? previousId : ids.get(k);
       if (id === undefined) {
         id = nb++; ids.set(k, id);
         if (id === cnt.length) {
@@ -71,6 +72,8 @@ const ChunkBins = (function () {
         const o = id * 6;
         box[o] = box[o+1] = box[o+2] = Infinity; box[o+3] = box[o+4] = box[o+5] = -Infinity;
       }
+      previousKey = k;
+      previousId = id;
       of[t] = id; cnt[id] += 3;
       const o = id * 6;
       box[o] = Math.min(box[o], ax, bx, cx); box[o+3] = Math.max(box[o+3], ax, bx, cx);
