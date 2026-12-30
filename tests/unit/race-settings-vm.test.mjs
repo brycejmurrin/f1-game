@@ -775,9 +775,12 @@ test("the reference pole runs the weather's tyre: the field's grip in wet and ra
     else assert.ok(ref[wx] < lap(G.gripMult()), wx + ": faster than the slick-column lap no car drives");
   }
   assert.ok(ref.wet > ref.dry && ref.rain > ref.dry, "a wet road still costs time");
-  // DOWNFORCE 1.3 (#8151, Bryce pick A) puts the wet pole 2.78 % off dry: Bryce accepted it (c7337199133); retune in #8153.
-  assert.ok(ref.wet < ref.dry * 1.03 && ref.rain < ref.dry * 1.02,
-    `…but the right tyre keeps it within 3 % (wet) / 2 % (rain) of the dry lap (dry ${ref.dry.toFixed(2)}, wet ${ref.wet.toFixed(2)}, rain ${ref.rain.toFixed(2)})`);
+  // #15216: Bryce picked "rain costs much more" (2026-12-29), which replaces the old 3 % / 2 % limits (c7337199133).
+  // Measured +6.0 % damp, +8.0 % rain. The floors keep that cost from quietly going away again.
+  const figs = `(dry ${ref.dry.toFixed(2)}, wet ${ref.wet.toFixed(2)}, rain ${ref.rain.toFixed(2)})`;
+  assert.ok(ref.wet < ref.dry * 1.08 && ref.rain < ref.dry * 1.10, `…but the right tyre keeps it within 8 % (wet) / 10 % (rain) of the dry lap ${figs}`);
+  assert.ok(ref.wet > ref.dry * 1.04 && ref.rain > ref.dry * 1.06, `rain costs real lap time: at least 4 % (wet) / 6 % (rain) ${figs}`);
+  assert.ok(ref.rain > ref.wet, `heavy rain is slower than damp ${figs}`);
   await g.race("monza", "day", "dry");
 });
 
