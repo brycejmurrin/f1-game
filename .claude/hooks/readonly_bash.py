@@ -102,7 +102,9 @@ def judge(c):
     global HERE
     a, p = c.argv, c.prog
     for op, t in c.redirs:
-        if op in (">", ">>", ">|", "&>", "&>>", "<>") and not own_path(t):
+        if op == ">&" and re.fullmatch(r"\d*-?", t or ""):     # 2>&1, >&-: a descriptor; `>& file` writes the file
+            continue
+        if op in (">", ">>", ">|", "&>", "&>>", "<>", ">&") and not own_path(t):
             why("the command redirects output into %s" % (t or "a file"))
     if not a:
         return

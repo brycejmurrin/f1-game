@@ -28,7 +28,7 @@ const edit = (file) => ({ tool_name: "Edit", tool_input: { file_path: path.join(
 const frontmatter = (text) => /^---\n([\s\S]*?)\n---/.exec(text)?.[1] || "";
 
 test("readonly-bash.sh is an allowlist of reads: write shapes, unknown programs and writes outside scratch/artifacts are refused", () => {
-  const refuse = ["echo x > js/core/log.js", "echo x >> docs/PHYSICS.md", "cat a | tee b", "sed -i s/a/b/ js/core/log.js", "perl -pi -e s/a/b/ x", "mv a b", "cp a b",
+  const refuse = ["echo x > js/core/log.js", "echo x >& js/core/log.js", "ls 2>&1 >&js/x", "echo x >> docs/PHYSICS.md", "cat a | tee b", "sed -i s/a/b/ js/core/log.js", "perl -pi -e s/a/b/ x", "mv a b", "cp a b",
     "rm -rf scratch/x", "git add .", "git commit -m x", "git push", "git checkout -- x", "git worktree add x", "git stash", "git reset --hard",
     "node -e \"require('fs').writeFileSync('a','b')\"", "python3 -c \"open('a','w').write('x')\"", "npm run gen", "node tools/gen/gen-shell.mjs", "npm install",
     "ls && echo x > y", "git -C . commit -m x",
@@ -50,7 +50,7 @@ test("readonly-bash.sh is an allowlist of reads: write shapes, unknown programs 
   const allow = ["ls -la", "git log --oneline -5 -- js/", "git show HEAD:js/core/log.js", "grep -rn foo js/", "node --test tests/unit/ratchets.test.mjs", "cat a 2>&1",
     "ls >/dev/null 2>&1", "git log --format='%H -> %s'", "git diff HEAD~1", "wc -l js/core/log.js", "node tools/ci/verify-change.mjs --fast --json",
     "echo x 2>/dev/null", "git worktree list", "git blame js/core/log.js", "node tools/check/bloat-scan.mjs --json js/track/",
-    "echo x > scratch/review/notes.md", "mkdir -p artifacts/report", "grep -n x js/core/log.js | tee artifacts/hits.txt", "git branch -a", "git branch --show-current",
+    "echo x >& scratch/n.md", "ls >&2 2>&1 3>&-", "echo x > scratch/review/notes.md", "mkdir -p artifacts/report", "grep -n x js/core/log.js | tee artifacts/hits.txt", "git branch -a", "git branch --show-current",
     "gh pr view 5 --json title", "gh run list --limit 5", "gh api repos/a/b/pulls/1", "curl -sS https://example.com", "find . -name '*.js' | head",
     "export APEX_SUBAGENT=1\nnode tools/ci/pick-tests.mjs", "cd js && grep -rn Tracks .", "git fetch origin main", "git config --get remote.origin.url",
     "echo 'git commit -m x > y' | wc -c", "cat <<'EOF' | wc -l\nrm -rf /\nEOF", "jq . package.json", "for f in a b; do cat $f; done",
