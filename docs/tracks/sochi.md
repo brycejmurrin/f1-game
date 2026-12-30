@@ -6,7 +6,7 @@
 Sources: [Sochi Autodrom (Wikipedia)](https://en.wikipedia.org/wiki/Sochi_Autodrom), [Sirius Autodrom — about](https://siriusautodrom.ru/about), [Sochi Olympic Park (Wikipedia)](https://en.wikipedia.org/wiki/Sochi_Olympic_Park), [Ice Cube Curling Center (Wikipedia)](https://en.wikipedia.org/wiki/Ice_Cube_Curling_Center).
 
 ## 1. Setting
-The only circuit on this list that runs through a finished Olympic park. Sochi's first third threads between the 2014 venues across acres of open paved plaza — Fisht Stadium, the Bolshoy Ice Dome, the Adler Arena, the flame tower and its reflecting pool — with no trees, no crowd banks and no vegetation of any kind, just architecture and hard standing. The defining corner is **Turn 2**, a 180° left that wraps the whole way around the Medals Plaza and lasts long enough to feel like a lap of its own. Beyond the park the circuit reverts to ordinary subtropical coastal planting, with the Caucasus closing every wide shot. The start/finish sits on the **north edge next to the Olympic Park railway station**.
+The only circuit on this list that runs through a finished Olympic park. Sochi's first third threads between the 2014 venues across acres of open paved plaza — Fisht Stadium, the Bolshoy Ice Dome, the Adler Arena, the flame tower and its reflecting pool — with no trees, no crowd banks and no vegetation of any kind, just architecture and hard standing. The defining corner is **Turn 2**, a 180° left that wraps the whole way around the Medals Plaza and lasts long enough to feel like a lap of its own. Beyond the park the circuit reverts to ordinary subtropical coastal planting, with the Caucasus closing every wide shot. The start/finish sits on the **north edge, with the Olympic Park railway station across the road from the pits**.
 
 ## 2. Atmosphere & palette
 Soft humid Black Sea light, hazy horizon, subtropical green outside the park and pale grey paving inside it.
@@ -28,7 +28,6 @@ The model retains the authored crest and trough positions. The 2019 event media 
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
 | 0.00 | R | near | Pit lane and garages (engine `TrackPit`, the default side) |
-| 0.008 | R | mid | **Olympic Park railway station** — glass hall + canopy on the north edge by the grid |
 | 0.045 | L | near | Turn 1 gravel apron + red tyre wall |
 | 0.062 | R | mid | **Olympic rings** sculpture on a concrete plinth |
 | 0.09 | R | mid | **Medals Plaza**: one enormous paved slab (120×260) filling the inside of the Turn 2 loop |
@@ -47,9 +46,10 @@ The model retains the authored crest and trough positions. The 2019 event media 
 | 0.815 | L | near | Turn 16–17 gravel + yellow tyre wall |
 | 0.875 | R | far | **Ice Cube Curling Center** — cubic white/blue glass hall before the paddock funnel |
 | 0.90 | — | — | Long final sequence, gently cambered (3.5°), back onto the straight |
+| 0.950 | L | far | **Olympic Park railway station** — glass hall + canopy behind the civic blocks (OSM way 209179369) |
 | 0.986 | R | mid | **Race control** tower on the paddock side, behind the engine's pit row, which is the pit building. Real pits: right-hand side ([OSM pit lane way 306234479](https://www.openstreetmap.org/way/306234479), [Paddock Club way 250086800](https://www.openstreetmap.org/way/250086800)) |
 | 0.992 | L | near | Main grandstand, covered, across the road from the pits. The real one spans s 0.960-0.024 (about 370 m, five storeys) with its front about 24 m from the centreline ([OSM way 207638109](https://www.openstreetmap.org/way/207638109)); the model is one tier and 130 m to hold the triangle budget |
-| 0.90–0.05 | L | far | Motorhomes and broadcast compound |
+| 0.96–0.01 | R | mid | Motorhomes and broadcast compound, in the paddock behind the pits |
 | — | inland | far | **The Caucasus**: high mountain ridges closing the inland horizon |
 
 ## 5. Track features
