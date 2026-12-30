@@ -29,7 +29,7 @@ import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } from "../../tools/ci/merge-train.mjs";
 import { AGENT_APP_SLUG, byAgent, byOwner, holdLiftShadow, scriptedShadow, TRAIN_BODY_MARK } from "../../tools/ci/lib/provenance.mjs";
-import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
+import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { pausedJobs, pausedList } from "../helpers/ci-paused.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
@@ -204,7 +204,7 @@ test("configVerdict (#5455): an agent's config-ok covers ROUTINE config paths on
 });
 
 test("PROTECTED_CONFIG_PATH covers every module in the gate's import closure, inside tools/ci/ and outside it (#5467; a module's top level runs at import)", () => {
-  const seen = new Set(gateClosure(ROOT));   // the same walk the gate receipt hashes (tools/lib/gate-receipt.mjs)
+  const seen = new Set(gateClosure(ROOT));   // tools/lib/gate-receipt.mjs
   assert.ok(seen.has("tools/ci/lib/provenance.mjs"), "provenance is in the closure");
   assert.ok(seen.has("tools/ci/github-api.mjs") && seen.size >= 8, [...seen].join(", "));
   for (const f of ["tools/gen/gen-test-groups.mjs", "tools/lib/cli-args.mjs", "tools/lib/gate-receipt.mjs"]) assert.ok(seen.has(f), `${f} is in the closure`);
@@ -802,31 +802,23 @@ test("main: one `= gate <row>:` line per row and a summary; exit 0 all ok, 2 a r
 // Its Python hook twin (merge_policy.py) left with the hook reset of 2026-11-03: the flip is no longer gated on a
 // receipt (the Plan gate and the CI check judge it). No tool writes a merge receipt (a session never merges).
 
-test("receiptVerdict: same PR and kind, ok, fresh; a merge pins its head", () => {
+test("receiptVerdict: same PR, a ready receipt, ok, fresh", () => {
   const dir = scratch("gate-receipt-");
   try {
     const now = Date.parse("2026-10-19T20:00:00Z");
     const at = (minAgo) => new Date(now - minAgo * 60000).toISOString();
-    const both = (kind, pr, head) => receiptVerdict(readReceipt(dir, kind, pr), { kind, pr, head, now });
-    assert.ok(/no ready-gate receipt for #7/.test(both("ready", 7, "").why));
-    assert.equal(both("merge", 0, HEAD).ok, false);
+    const both = (pr, head) => receiptVerdict(readReceipt(dir, "ready", pr), { pr, head, now });
+    assert.ok(/no ready-gate receipt for #7/.test(both(7, "").why));
+    assert.equal(both(0, HEAD).ok, false);
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, at: at(5) });
     assert.equal(fs.existsSync(receiptPath(dir, "ready", 7)), true);
-    assert.equal(both("ready", 7, "").ok, true, "a ready receipt needs no head pin");
-    assert.equal(both("merge", 7, HEAD).ok, false, "a ready receipt is not a merge receipt");
+    assert.equal(both(7, "").ok, true, "a ready receipt needs no head pin");
+    assert.equal(receiptVerdict({ kind: "merge", pr: 7, head: HEAD, ok: true, at: at(1) }, { pr: 7, head: HEAD, now }).why, "the receipt is for merge #7, not ready #7");
     assert.equal(MAX_AGE_MIN, 10);
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, at: at(MAX_AGE_MIN + 1) });
-    assert.ok(/min old/.test(both("ready", 7, "").why));
+    assert.ok(/min old/.test(both(7, "").why));
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: false, evidence: "plan-open: 1 of 3 Plan item(s) open", at: at(1) });
-    assert.ok(/refused \(plan-open/.test(both("ready", 7, "").why));
-    writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, at: at(1) });
-    // writeReceipt refuses "merge" (no tool writes one): the readers' merge case is a hand-written fixture of the
-    // pure reader only. No hook door consults a merge receipt (tests/unit/bash-guard-hardening.test.mjs).
-    fs.mkdirSync(path.dirname(receiptPath(dir, "merge", 7)), { recursive: true });
-    fs.writeFileSync(receiptPath(dir, "merge", 7), JSON.stringify({ kind: "merge", pr: 7, head: HEAD, ok: true, at: at(1) }));
-    assert.equal(both("merge", 7, HEAD.slice(0, 10)).ok, true, "a prefix pins the same head");
-    assert.ok(/pin expectedHeadSha/.test(both("merge", 7, "").why));
-    assert.ok(/not the gated head/.test(both("merge", 7, "b".repeat(40)).why));
+    assert.ok(/refused \(plan-open/.test(both(7, "").why));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -863,28 +855,6 @@ test("a receipt from a bare-backed worktree stays in the active checkout", () =>
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a receipt records the gate files' sha256; gateFilesVerdict refuses an edited or uncommitted gate", () => {
-  const dir = scratch("gate-files-");
-  const g = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
-  try {
-    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    for (const f of gateClosure(ROOT)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(dir, f)); }
-    g("add", "-A"); g("commit", "-qm", "gate");
-    writeReceipt(dir, "ready", { pr: 5, head: HEAD, ok: true }, { main: null, gateRoot: dir });
-    const rc = readReceipt(dir, "ready", 5);
-    assert.deepEqual(rc.gateFiles, gateFileHashes(dir));
-    const both = (receipt) => gateFilesVerdict(dir, receipt);
-    assert.equal(both(rc).ok, true, "the committed gate's receipt");
-    const f = path.join(dir, "tools/ci/ready-gate.mjs");
-    const orig = fs.readFileSync(f, "utf8");
-    fs.writeFileSync(f, orig + "// edited\n");
-    assert.ok(/not the file that wrote this receipt/.test(both(rc).why));
-    assert.ok(/differ from HEAD/.test(both({ ...rc, gateFiles: gateFileHashes(dir) }).why), "the edited gate hashed itself: still refused");
-    fs.writeFileSync(f, orig);
-    assert.ok(/no gate-file hashes/.test(both({ ...rc, gateFiles: undefined }).why));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
 test("untrustedEnv: the merge result's scripts get no token and no runner file-command path (land.yml gate)", () => {
   const env = untrustedEnv({
     PATH: "/usr/bin", HOME: "/home/runner", CI: "true", GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "abc",
@@ -896,24 +866,11 @@ test("untrustedEnv: the merge result's scripts get no token and no runner file-c
 
 // System audit 4 (2026-10-26) group A1, ported from the base on the 2026-10-27 sync: the gate closure, future-dated
 // receipts, the ready head pin and the READY claim path (tools/lib/gate-receipt.mjs).
-test("audit 4: the hashed gate set is the static import closure, recorded in the receipt", () => {
+test("audit 4: gateClosure walks the gate's static imports", () => {
   assert.deepEqual(staticImports(`import a from "./a.mjs";\nimport {\n  b,\n  c as d\n} from "../lib/b.mjs";\nimport "./side.mjs";\nexport * from "./e.mjs";\nexport { f } from "./f.mjs";\nconst s = 'x from "./not.mjs"';\nimport fs from "node:fs";\n`),
     ["./a.mjs", "../lib/b.mjs", "./side.mjs", "./e.mjs", "./f.mjs"]);
   const c = gateClosure(ROOT);
   assert.deepEqual([...GATE_FILES, "tools/ci/github-api.mjs", "tools/lib/cli-args.mjs"].filter((f) => !c.includes(f)), []);
-  assert.deepEqual(Object.keys(gateFileHashes(ROOT)).sort(), c);
-  const dir = scratch("gate-closure-");
-  try {
-    writeReceipt(dir, "ready", { pr: 3, head: HEAD, ok: true }, { main: null });
-    const rc = readReceipt(dir, "ready", 3);
-    assert.deepEqual(rc.gateClosure, c, "the list rides in the receipt for the Python twin");
-    assert.deepEqual(Object.keys(rc.gateFiles).sort(), c, "gateFiles maps every closure file");
-    // a receipt that recorded only the three seeds (an older gate) is refused by the closure check
-    const seeds = Object.fromEntries(GATE_FILES.map((f) => [f, rc.gateFiles[f]]));
-    const unrec = c.filter((f) => !GATE_FILES.includes(f));
-    assert.equal(gateFilesVerdict(ROOT, { ...rc, gateRoot: ROOT, gateFiles: seeds }).why,
-      `the receipt does not record ${unrec.slice(0, 4).join(", ")}${unrec.length > 4 ? ", ..." : ""} of the gate's import closure in ${ROOT} (an older gate or an edited import): re-run the gate`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("ready receipt keyed to head + Plan: valid past 10 min while both match; a push, a Plan edit or the 24 h backstop invalidates it", () => {
@@ -923,7 +880,7 @@ test("ready receipt keyed to head + Plan: valid past 10 min while both match; a 
     const at = (minAgo) => new Date(now - minAgo * 60000).toISOString();
     const PLAN = planHash("## Plan\n- [x] a\n- [ ] land: x\n");
     const NEW = "b".repeat(40);
-    const both = (head, plan) => receiptVerdict(readReceipt(dir, "ready", 7), { kind: "ready", pr: 7, head, plan, now });
+    const both = (head, plan) => receiptVerdict(readReceipt(dir, "ready", 7), { pr: 7, head, plan, now });
     const row = (head, plan) => { const v = both(head, plan); return v.ok ? "ok" : v.why.replace(/ \(max.*/, ""); };
     writeReceipt(dir, "ready", { pr: 7, head: HEAD, ok: true, planHash: PLAN, at: at(30) }, { main: null });
     const rows = [row(HEAD, PLAN), row(NEW, PLAN), row(HEAD, planHash("## Plan\n- [x] a\n- [x] b\n")).slice(0, 26), row(HEAD, "").slice(0, 20)];
@@ -948,30 +905,18 @@ test("planHash: CRLF, trailing blanks and edits outside the Plan do not change i
 
 test("audit 4: a future-dated receipt is refused; a ready receipt is pinned to the PR's current head", () => {
   const now = Date.parse("2026-10-26T20:00:00Z");
-  const r = (sAhead, extra = {}) => ({ kind: "merge", pr: 7, head: HEAD, ok: true, at: new Date(now + sAhead * 1000).toISOString(), ...extra });
+  const r = (sAhead, extra = {}) => ({ kind: "ready", pr: 7, head: HEAD, ok: true, at: new Date(now + sAhead * 1000).toISOString(), ...extra });
   assert.equal(MAX_FUTURE_S, 60);
-  assert.equal(receiptVerdict(r(30), { kind: "merge", pr: 7, head: HEAD, now }).ok, true, "seconds of clock skew pass");
-  const future = (s) => `the merge-gate receipt for #7 is dated ${s} s in the future (max 60): a receipt is written by the gate, never by hand; re-run the gate`;
-  assert.equal(receiptVerdict(r(3600), { kind: "merge", pr: 7, head: HEAD, now }).why, future(3600));
-  assert.equal(receiptVerdict(r(0, { at: "2099-01-01T00:00:00Z" }), { kind: "merge", pr: 7, head: HEAD, now }).why, future(Math.round((Date.parse("2099-01-01T00:00:00Z") - now) / 1000)));
-  const ready = r(-60, { kind: "ready" });
-  assert.equal(receiptVerdict(ready, { kind: "ready", pr: 7, now }).ok, true, "no head known: age and ok only");
-  assert.equal(receiptVerdict(ready, { kind: "ready", pr: 7, head: HEAD.slice(0, 9), now }).ok, true);
-  assert.equal(receiptVerdict(ready, { kind: "ready", pr: 7, head: "b".repeat(40), now }).why, "the PR head is bbbbbbbbbbbb, but ready-gate passed on aaaaaaaaaaaa: re-run ready-gate on the current head");
+  assert.equal(receiptVerdict(r(30), { pr: 7, head: HEAD, now }).ok, true, "seconds of clock skew pass");
+  const future = (s) => `the ready-gate receipt for #7 is dated ${s} s in the future (max 60): a receipt is written by the gate, never by hand; re-run the gate`;
+  assert.equal(receiptVerdict(r(3600), { pr: 7, head: HEAD, now }).why, future(3600));
+  assert.equal(receiptVerdict(r(0, { at: "2099-01-01T00:00:00Z" }), { pr: 7, head: HEAD, now }).why, future(Math.round((Date.parse("2099-01-01T00:00:00Z") - now) / 1000)));
+  const ready = r(-60);
+  assert.equal(receiptVerdict(ready, { pr: 7, now }).ok, true, "no head known: age and ok only");
+  assert.equal(receiptVerdict(ready, { pr: 7, head: HEAD.slice(0, 9), now }).ok, true);
+  assert.equal(receiptVerdict(ready, { pr: 7, head: "b".repeat(40), now }).why, "the PR head is bbbbbbbbbbbb, but ready-gate passed on aaaaaaaaaaaa: re-run ready-gate on the current head");
   assert.equal(headPinProblem(HEAD, HEAD.slice(0, 7)), "");
   assert.notEqual(headPinProblem(HEAD, "aaaa"), "", "under 7 hex never pins");
-});
-
-test("audit 4: gateFilesVerdict refuses a receipt whose gate-file hash differs from the checkout that wrote it", () => {
-  const dir = scratch("ready-claim-");
-  try {
-    writeReceipt(dir, "ready", { pr: 12, head: HEAD, ok: true }, { main: null });
-    const rp = receiptPath(dir, "ready", 12), receipt = JSON.parse(fs.readFileSync(rp, "utf8"));
-    assert.equal(gateFilesVerdict(receipt.gateRoot, receipt, { run: () => ({ status: 0 }) }).ok, true, "the hashes writeReceipt took (git stubbed: this checkout may be dirty)");
-    receipt.gateFiles["tools/ci/ready-gate.mjs"] = "0".repeat(64);
-    assert.deepEqual(gateFilesVerdict(receipt.gateRoot, receipt), { ok: false,
-      why: `tools/ci/ready-gate.mjs in ${receipt.gateRoot} is not the file that wrote this receipt: re-run the gate from this checkout` });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("CI not finished is WAIT, not FAIL: exit 3 only when every other row is ok (land.yml posts `gate` in_progress)", () => {

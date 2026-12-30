@@ -716,7 +716,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
       // The ready receipt covers the original Plan. Handoff readback checks the
       // planned land tick against the edited Plan and still pins the same head.
       if (!alreadyReady && !landing) {
-        const gate = receiptVerdict(receipt, { kind: "ready", pr, head: p.head.sha, plan });
+        const gate = receiptVerdict(receipt, { pr, head: p.head.sha, plan });
         if (!gate.ok || receipt.head !== p.head.sha || Date.parse(receipt.at) < started) {
           log(`ship --apply refused #${pr}: ${gate.why || "the gate did not record a fresh receipt for this exact head"}`);
           return { code: 1 };

@@ -105,7 +105,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/function-crossings.mjs** | Ranks a file's top-level functions by boundary crossings, for extract-module.mjs --rank. | — |
 | **lib/game-vm-pool.cjs** | Pool of game-vm contexts in worker threads: one circuit's probe per worker, JSON back — assertions stay in the parent. | — |
 | **lib/game-vm.cjs** | Boots js/game.js + `__apex` in a Node VM (renderer/DOM stubbed); `createGame({track})` drives physics, no browser. | — |
-| **lib/gate-receipt.mjs** | Gate receipts under artifacts/{merge,ready}-gate/<pr>.json: a gate writes one as a local record; no hook reads it. | steward |
+| **lib/gate-receipt.mjs** | Gate receipts under artifacts/ready-gate/<pr>.json: ready-gate writes one, ship-pr reads it; no hook does. | steward |
 | **lib/generated-paths.mjs** | Generator outputs, one list: deploy.mjs regenerates them at merge. | — |
 | **lib/geo-trace.cjs** | Equirectangular lon/lat → metres projection and point-to-segment clamp shared by the circuit-trace tools. | new-track |
 | **lib/gh-cli.mjs** | The one `gh` CLI transport for the unprotected tools: thin wrappers over spawnSync / execFileSync / execFile. | — |
