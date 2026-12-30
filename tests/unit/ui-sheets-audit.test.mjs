@@ -1534,6 +1534,7 @@ function craftSheet({ car = {}, tick = null, settlement = null, saveStatus = nul
   h.ctx.UiExperience = { openPractice: () => log.push("openPractice") };
   h.dom.byId("mb-practice").click = () => log.push("title button clicked");
   h.G.careerSettlement = settlement;
+  h.ctx.CareerMediaUi = { append: (_G, box) => { const b = h.ctx.document.createElement("button"); b.textContent = "PRESS ANSWER"; box.appendChild(b); } };
   h.api.buildResults(cars.slice());
   const box = h.els.resultsTable.children.find(e => e.classList.contains("res-settle"));
   const craft = box.children.filter(e => e.classList.contains("craft")).map(e => e.children.map(c => c.textContent).join(" | "));
@@ -1558,6 +1559,7 @@ test("one cause gets one PRACTICE THIS, which opens Practice with the goal and w
   assert.equal(b.getAttribute("aria-label"), "Practice this: Track-limits warnings");
   assert.deepEqual(r.log, [], "building the sheet opens nothing");
   assert.ok(r.said.length === 1 && r.said[0].includes("Track-limits warnings × 1 lap 1") && !r.said[0].includes("PRACTICE THIS"), "the result is spoken, the button label is not: " + r.said);
+  assert.ok(r.said[0].includes("PRESS ANSWER"), "the press card's answers are still read out: " + r.said);
   const before = JSON.stringify([...r.disk]);
   b.onclick();
   assert.deepEqual(r.log, ["quit", "goal corner", "openPractice"], "the goal is picked first, then the owner's function opens Practice");

@@ -203,7 +203,7 @@ function appendConstructorStandings(G, container, season, limit) {
 let saidFor = null, saidWatch = null, saidMo = null;   // saidFor holds the finished race's car array: dropped when the sheet closes
 let saidPending = null;   // the ONE read waiting for the sheet to show: a newer result replaces it (clean-room audit fix 54, #5898)
 function spokenText(n) {
-  if (n.tagName === "BUTTON") return "";   // an action, not a result
+  if (n.id === "res-practice") return "";   // an action, not a result; the press card's answers are still read
   const kids = n.children ? Array.from(n.children) : [];
   return (kids.length ? kids.map(spokenText).join(" ") : String(n.textContent || "")).replace(/\s+/g, " ").trim();
 }
