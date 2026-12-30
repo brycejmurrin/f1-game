@@ -301,11 +301,16 @@ reflections or a high frame average can hide a road that has gone black. Compare
 turn and weather before and after tuning, keeping the camera and road wetness fixed.
 
 The console flags weather pairs whose mean RGB difference is below 8 on a 0–255 scale.
-It compares 80 × 45 thumbnails at the same time of day across all selected views.
+It compares 80 × 45 thumbnails at the same time of day. Check both the average
+across views and each turn separately. Each view's `luminance.json` lists its own
+`similarWeather` pairs, including unchanged shots copied during a refresh. A bright
+skyline at one turn can hide similar conditions at another.
 Each new `luminance.json` cell also has a `visibility` entry. Checks at every time of day flag a
-lower-centre median below 28, a bright stripe contrast below 12, side edge contrast
+road median below 28, a bright stripe contrast below 12, side edge contrast
 below 20, or at least 5% of the road sample at brightness 245 or above. These are
-review cues for road-facing cameras. A reflection can look like a stripe, and the
+review cues for road-facing cameras. The pavement sample uses the lower centre
+except at Hockenheim T5 with the default camera and a 16∶9 viewport. There the
+sample sits left of the traffic island, at 27.5% of the image width. A reflection can look like a stripe, and the
 edge sample may include scenery. Inspect both turns before adjusting a preset.
 
 Open `artifacts/wx-grid/monza-T1/index.html` to filter by weather or open a full-size PNG.

@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { cli, fixture } from "../helpers/validation-cli.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, gridViews, roadVisibility, weatherMatches, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
+  gridGallery, gridViews, roadVisibility, weatherMatches, weatherMatchesByView, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
   lightingRatios, turnFrac, sortCombosMinRebuild, cellMeanL,
 } from "../../tools/shot/lib/wx-grid.mjs";
 
@@ -327,4 +327,25 @@ test("batch collisions and invalid worker counts fail before any browser starts"
     assert.equal(result.status, 2, result.stderr);
     assert.equal(result.stdout, "");
   }
+});
+
+test("a single similar turn remains visible when the two-turn average passes", () => {
+  const samples = [
+    { key: "day-wet", tod: "day", weather: "wet", views: [[20], [30]] },
+    { key: "day-rain", tod: "day", weather: "rain", views: [[25], [48]] },
+  ];
+  assert.deepEqual(weatherMatches(samples), []);
+  assert.deepEqual(weatherMatchesByView(samples, 2),
+    [[{ first: "day-wet", second: "day-rain", distance: 5 }], []]);
+  assert.throws(() => weatherMatchesByView(samples, 3), /view count/);
+});
+
+test("the Hockenheim T5 pavement shift only applies to the calibrated view", () => {
+  const frame = Buffer.alloc(320 * 180 * 3, 185);
+  for (let y = 138; y < 168; y++) frame.fill(20, (y * 320 + 66) * 3, (y * 320 + 110) * 3);
+  const view = { track: "hockenheim", turn: 5, angle: 0, eye: 4.25, fov: 60 };
+  const read = change => roadVisibility(frame, 320, 180, { ...view, ...change }).brightness;
+  assert.equal(read({}), 20);
+  for (const change of [{ turn: 1 }, { track: "spa" }, { angle: 30 }, { eye: 2 }, { fov: 72 }])
+    assert.equal(read(change), 185);
 });
