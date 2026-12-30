@@ -105,7 +105,7 @@ function nodeDoc() {
     querySelectorAll: (s) => { asked.push(s); return btns.filter((b) => b.isConnected); } };
   const sb = {};
   vm.runInNewContext(SRC, sb, { filename: absSrc("js/ui/hud-layout-pack.js") });
-  return { mk, all, asked, byId, doc, nodes: sb.HudLayoutPack.nodeTable(doc), setBtns: (b) => { btns = b; }, btns: () => btns };
+  return { mk, all, asked, byId, doc, nodes: sb.HudLayoutPack.nodeTable(doc, ["dock-left", "dock-right"]), setBtns: (b) => { btns = b; }, btns: () => btns };
 }
 const swap = (list) => Array.from(list, (e) => e.id).join();
 

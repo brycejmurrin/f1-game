@@ -7,10 +7,10 @@ const HudLayoutPack = (function () {
   const rectsHit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
   /** Lookups of the fixed HUD nodes, kept between clearance passes (#15641). Kept answers are dropped when the live
-   *  element count changes, a node leaves the document, or the docks' groups are re-parented (list order). Only for
+   *  element count changes, a node leaves the document, or a group moves between the `dockIds` (list order). Only for
    *  selectors on ids and classes nothing toggles: never the data-hl* lists. A miss is asked again every time, and a
    *  document with no live element list (harness) is asked every time. */
-  function nodeTable(doc) {
+  function nodeTable(doc, dockIds = []) {
     const one = new Map(), many = new Map();
     let all = null, count = -1, kids = [];
     const live = (el) => el.isConnected;
@@ -22,7 +22,7 @@ const HudLayoutPack = (function () {
     }
     function dockKids() {
       const out = [];
-      for (const id of ["dock-left", "dock-right"]) { const d = doc.getElementById?.(id); out.push(d); if (d?.children) out.push(...d.children); }
+      for (const id of dockIds) { const d = doc.getElementById?.(id); out.push(d); if (d?.children) out.push(...d.children); }
       return out;
     }
     return {

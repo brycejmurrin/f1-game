@@ -492,7 +492,7 @@ const HudLayout = (function () {
 
   /* Keep automatic shipped offsets on screen. Explicit user entries bypass
      every placement correction, including viewport and safe-area bounds. */
-  const nodes = HudLayoutPack.nodeTable(doc);   // the fixed HUD nodes the clearance passes look up
+  const nodes = HudLayoutPack.nodeTable(doc, ["dock-left", "dock-right"]);   // the fixed HUD nodes the clearance passes look up
   const EDGE = 4;
   // Intersect the visible viewport with hardware insets. Browser zoom and
   // keyboards can expose only part of the layout viewport; never save this fit.
