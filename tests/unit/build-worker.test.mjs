@@ -241,6 +241,17 @@ test("a ribbon the backend did not chunk is re-seated as tracks.js does it", asy
   assert.equal(await main.TrackBuildClient.replay(msg, def, small.gfx), null, "a message is replayed once");
 });
 
+test("chunkedTrackCoords: false reaches the worker's gfx: the road is one mesh, not chunks (#15404)", async () => {
+  worker.posted.length = 0;
+  await worker.send({ type: "build", seq: 3, idx: MANIFEST.CIRCUITS.indexOf("monza"), id: "monza", chunkedTrackCoords: false, opts: { chunkRibbons: true, retainGraph: false } });
+  const msg = worker.posted[0];
+  assert.equal(msg.type, "built", msg.message);
+  const { road, roadChunked, terrainChunked } = msg.track.meshes;
+  assert.ok(terrainChunked, "control: this build does chunk ribbons");
+  assert.ok(!roadChunked, "no chunked road");
+  assert.equal(msg.recs[road.__rec].op, "mesh");
+});
+
 test("a worker error answers an error message, never a throw", async () => {
   worker.posted.length = 0;
   await worker.send({ type: "build", seq: 3, idx: 0, id: "not-a-circuit", opts: {} });
