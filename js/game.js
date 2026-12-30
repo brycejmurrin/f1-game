@@ -4230,7 +4230,7 @@ function drivingLineApi(trk) {
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
     _dlApi.curvature = (s) => Tracks.curvature(trk, s);   // wraps s itself
     _dlApi.lineAt = trk.line ? (s) => TrackLine.at(trk, s) : null;   // the baked racing line the AI drives
-    _dlApi.drive = drive; _dlApi.latMax = LAT_MAX * (drive?.cornering ?? 1); _dlApi.downforce = DOWNFORCE * (drive?.aero ?? 1); _dlApi.brake = BRAKE * (drive?.braking ?? 1);
+    _dlApi.drive = drive; _dlApi.latMax = LAT_MAX * (drive?.cornering ?? 1); _dlApi.downforce = DOWNFORCE * (drive?.aero ?? 1); _dlApi.brake = BRAKE * (drive?.braking ?? 1) * grip;
     _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
     _dlApi.vTop = vTop(); _dlApi.grip = grip; DrivingLine.reset();
   }

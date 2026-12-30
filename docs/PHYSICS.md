@@ -1287,7 +1287,7 @@ real penetration), so a full-throttle push along a slower car rumbles through
 
 A wet road takes braking as it takes cornering: the pedal's force is `BRAKE × gripMult(c)` (with wear, parts and class
 on top), read from the road under the car. It is exactly 1 on slicks in the dry. The AI's executor, its planner's
-budget (`_aiBr.brake`), the brake cue (`conditionCapacity`) and the qualifying model all use the same factor.
+budget (`_aiBr.brake`), the brake cue (`conditionCapacity`), the driving line (`_dlApi.brake`) and the qualifying model all use the same factor.
 
 Until #15216 the factor was `gripMult(c) / gripMult()`, the tyre's advantage over a slick on the same wet road. That
 gave the tread its credit but never charged the road's loss, so a full wet in rain stopped from 200 km/h in 52.3 m

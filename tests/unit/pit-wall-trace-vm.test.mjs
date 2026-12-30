@@ -62,6 +62,8 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
+  // #15216 (PIT_TRACE_PRINT=1): wet and rain grip fall, braking takes the whole grip loss and a wet launch spins, so only wet moves:
+  // wet 1f2b0e8a8343dee2 before; dry, safety car and red flag held.
   // #15215 (Bryce pick A on #7148, PIT_TRACE_PRINT=1): the AI wing's top-speed cost (AiDrive.wingDrag) moves lap pace, so all four move:
   // dry a0515845c9a57fc0, wet 4c153cc3512d1c60, safety car 67d4a3e58e5dbc29, red flag 71acb9f2e7441478 before.
   // #15105 (PIT_TRACE_PRINT=1): ERS and overtake no longer carry an AI car over its traffic cap, which moves traffic and pit timing:
@@ -96,7 +98,7 @@ const GOLDEN = {
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
   // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
-  wet: "1f2b0e8a8343dee2",
+  wet: "e30375a2af763dd4",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
   "safety car": "a8c7d299ab4417a3",
