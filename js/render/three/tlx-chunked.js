@@ -801,15 +801,19 @@
       for (let i = 0; i < mesh.chunks.length; i++) {
         const ch = mesh.chunks[i], cs = ch.cells, ix = ch.geo && ch.geo.index;
         // An uncelled block rides as its own entry (not the chunk object: mergeVisible stamps _tlxCi per list).
-        if (!cs || !ix || !ix.array || ix.array.length < ch.count) { list.push({ geo: ch.geo, count: ch.count, min: ch.min, max: ch.max }); continue; }
+        if (!cs || !ix || !ix.array || ix.array.length < ch.count) { list.push({ geo: ch.geo, count: ch.count, min: ch.min, max: ch.max, block: null }); continue; }
         any = true;
         for (let k = 0; k < cs.length; k++) {
           const c = cs[k];
           const geo = { index: { array: ix.array.subarray(c.o, c.o + c.n), count: c.n } };
-          list.push({ geo, count: c.n, min: c.min, max: c.max });
+          // A block's cells sit back to back: the first carries the block, so cull() can skip them all on its union box.
+          list.push({ geo, count: c.n, min: c.min, max: c.max, block: k === 0 && ch.min && ch.max ? ch : null });
         }
       }
       return (mesh._tlxFine = any ? { chunks: list, _tlxMv: null, _tlxIdxTotal: 0, attrs: mesh.chunks[0].geo } : null);
+    }
+    function outsideCap(b, ex, ez, cd) {
+      return b.min[0] - ex > cd || ex - b.max[0] > cd || b.min[2] - ez > cd || ez - b.max[2] > cd;
     }
     function cull(mesh, vp, eye, cullDist, fog, refineRoad) {
       const chunks = mesh && mesh.chunks;
@@ -830,7 +834,11 @@
       let n = 0;
       for (let i = 0; i < chunks.length; i++) {
         const ch = chunks[i];
-        if (cappedCells && (ch.min[0] - ex > cd || ex - ch.max[0] > cd || ch.min[2] - ez > cd || ez - ch.max[2] > cd)) continue;
+        if (cappedCells) {
+          const block = ch.block;
+          if (block && outsideCap(block, ex, ez, cd)) { i += block.cells.length - 1; continue; }
+          if (outsideCap(ch, ex, ez, cd)) continue;
+        }
         if (!Frustum.aabbInFrustum(_fcPlanes, ch.min, ch.max)) continue;
         if (radial && Frustum.radialCulled(ch.min, ch.max, ex, ey, ez, cd, cf)) continue;
         if (refineRoad && ch.sections) {
