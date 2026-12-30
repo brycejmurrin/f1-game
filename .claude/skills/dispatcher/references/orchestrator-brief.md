@@ -40,7 +40,7 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   REFUSED `gate`, a conflict or a red train car; `lease lapsed` with an archived owner alone is `WATCH #n` to the PR
   sentinel, never a `CONTINUE PR` (#8360 row 2); a churn PR (3+ adopters) gets one worker that stays until `land`.
 - OWNED includes the unit test the issue's Done-when names. A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
-  and a docs/TESTING.md §5 coverage row (docs/TESTING.md §Adding a test file): put all three in OWNED.
+  and its own header comment (the §5 coverage page is generated; docs/TESTING.md §Test groups): put both files in OWNED.
   `node tools/ci/owned-registration.mjs <path>…` prints the registration files a NEW tool or test path in OWNED
   needs (hand or generated, `--json`), so OWNED names them before launch (#13319).
 - Re-verify on the deploy tip first. A hunt, survey or plan issue is a STAGING issue (D-059). Settle every human step
