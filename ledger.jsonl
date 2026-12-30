@@ -83,3 +83,4 @@
 {"txn":"5850b62c-e88f-4144-bf5b-02f32f7c2b48","at":"2026-12-30T13:08:00.060Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15712,"launch":"02fe2216-6859-4426-b3bf-0903493b5177","to":"done","pr":15734}
 {"txn":"6258a553-5424-433b-8595-64640f14bfd3","at":"2026-12-30T13:23:20.300Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15625,"launch":"db47c207-20ca-4fdd-a3a1-4790bfd2eaac","to":"done","pr":15738}
 {"txn":"9f43bce5-7df8-4869-a6e5-0ee0b0eb3943","at":"2026-12-30T13:31:04.783Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"move","issue":15548,"launch":"77962843-96c8-4fa1-9080-a37d0897d4c1","to":"done","pr":15740}
+{"txn":"fed1374f-f67c-4a06-b2f7-7994adecb3f5","at":"2026-12-30T16:47:41.272Z","by":"codex:6b33a713-2e4c-83e8-a21e-a8ad9d8d307d","type":"reserve","issue":15767,"launch":"c3379c28-a4cf-4c9e-ab93-102ea6a20936","admit":1,"transport":"dot"}
