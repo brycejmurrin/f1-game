@@ -1525,6 +1525,9 @@ export const SOURCE_AFFECTED = [
   // The files on that path, by apex-lsp callers: the picker (paintTrackPreviewMaps), TrackMaps.draw, the worker's
   // preview centreline, buildCenterline + buildMap, and the control points and spline those read. No other js/track/ file.
   [/^js\/(ui\/(select-screen|track-maps)|track\/(tracks|build-client|build-worker|core\/(def|spline)))\.js$/, "tests/specs/menu-baseline.spec.js"],
+  // ITS TWO OTHER INPUTS (#15329): bahrain.js, the circuit SELECT opens on (its points, length and elevation are in the
+  // goldens), and the goldens themselves: #15325 and #15326 refreshed two and no run proved them.
+  [/^(js\/circuits\/bahrain\.js|tests\/specs\/menu-baseline\.spec\.js-snapshots\/.+)$/, "tests/specs/menu-baseline.spec.js"],
 ];
 
 /** Specs that prove nothing about a particular module: they boot the page or
