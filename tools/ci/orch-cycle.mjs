@@ -16,8 +16,8 @@
 // reads "unchanged since HH:MM"), then `### train card`: at most 6 lines, the first a URL (trainCard). Still read-only;
 // any act on a stall line is the routines' (skill dispatcher references/commands.md §/train).
 //
-// --routine (retro R10 B5): the FULL / LIGHT routine's own steps (reap, child-health, ready-sweep, queue-depth,
-// status-board; LIGHT drops reap and ready-sweep), still ONE background job, then a numbered `### act list`
+// --routine (retro R10 B5, #15579): a FULL / LIGHT cycle's ONE job: every plain cycle step plus the routine's own
+// (reap, child-health, ready-sweep, queue-depth; LIGHT drops reap and ready-sweep), then a numbered `### act list`
 // (routineActs). FULL needs --triggers (the saved list_triggers {enabled:true} page): without it reap prints no act.
 // --save-sessions (R10 B11): every list_sessions page merged and deduped by id into one file, then one counts line,
 // so a cycle reads one saved page instead of each page's full JSON in context.
@@ -164,20 +164,20 @@ export function trainCard(results) {
 /** The steps for a host. Pure. */
 export const stepsFor = (host, sessions = []) => (host === "codex" ? codexSteps() : cycleSteps(sessions));
 
-/** The FULL / LIGHT routine's own steps (R10 B5; routines.md FULL 0, 2, 4, 6): reap (FULL), child-health,
- *  ready-sweep (FULL), queue-depth, status-board. `sessions` reach child-health (and reap: its first page), `triggers`
+/** A FULL / LIGHT cycle's steps (R10 B5; routines.md FULL 0, 2, 4, 6): cycleSteps plus reap (FULL), child-health,
+ *  ready-sweep (FULL) and queue-depth. A superset, so `status` always has this job's `gates` board to wait for
+ *  (#15579: a second job without gates read the previous cycle's board). `sessions` reach child-health (and reap: its first page), `triggers`
  *  reap and child-health, `blocks` both. Pure. */
 export function routineSteps(kind, { sessions = [], triggers = "", blocks = "" } = {}) {
   const s = sessions.flatMap((f) => ["--sessions", f]);
   const b = blocks ? ["--blocks", blocks] : [], t = triggers ? ["--triggers", triggers] : [];
-  const steps = [
+  const own = [
     { name: "reap", cmd: "node", args: ["tools/ci/brief.mjs", "reap", ...t, ...b, ...(sessions[0] ? ["--sessions", sessions[0]] : [])], full: true },
     { name: "health", cmd: "node", args: ["tools/ci/child-health.mjs", ...s, ...b, ...t] },
     { name: "sweep", cmd: "node", args: ["tools/ci/ready-sweep.mjs"], full: true },
     { name: "queue", cmd: "node", args: ["tools/ci/queue-depth.mjs"] },
-    { name: "status", cmd: "node", args: ["tools/ci/status-board.mjs"] },
   ];
-  return steps.filter((x) => kind === "full" || !x.full).map(({ full, ...x }) => x);
+  return [...cycleSteps(sessions), ...own.filter((x) => kind === "full" || !x.full).map(({ full, ...x }) => x)];
 }
 
 /** child-health's act rows (child-health.mjs header). */
@@ -440,6 +440,7 @@ export async function main(argv) {
     if (unknown.length) { console.error(`orch-cycle: unknown step name(s) in --only: ${unknown.join(",")}\n${USAGE}`); return 2; }
   }
   const steps = allSteps.filter((s) => !only || only.has(s.name));
+  if (routine && steps.some((s) => s.name === "status") && !steps.some((s) => s.name === "gates")) { console.error("orch-cycle: --routine runs status only with gates in the same job (status reads the board gates saves): add gates to --only"); return 2; }
   if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${allSteps.map((s) => s.name).join(",")})`); return 2; }
   dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
