@@ -620,11 +620,13 @@ const RaceInsights = (function () {
     // (js/career/career.js), not by when it happened: the biggest cause first.
     // `pit`, `tyres` and `invalid` are deliberately absent — a stop is strategy,
     // not craft, and an invalidated lap is already counted as whatever caused it.
-    const DEBRIEF = [["limits", "Track-limits warnings"], ["penalty", "Time penalties"],
-      ["contact", "Car contact"], ["surface", "Off the track"], ["retirement", "Retired"]];
+    // The third entry is the solo Practice goal that trains the cause: the CORNER goal fails when the car leaves the
+    // track. A penalty, contact or a retirement has no solo goal that is honestly about it, so it names none.
+    const DEBRIEF = [["limits", "Track-limits warnings", "corner"], ["penalty", "Time penalties"],
+      ["contact", "Car contact"], ["surface", "Off the track", "corner"], ["retirement", "Retired"]];
     function debrief() {
       const out = [];
-      for (const [kind, label] of DEBRIEF) {
+      for (const [kind, label, goal = null] of DEBRIEF) {
         const rows = events.filter((e) => e.kind === kind);
         if (!rows.length) continue;
         // `c.lap` IS the lap number the driver saw: the HUD prints
@@ -633,9 +635,23 @@ const RaceInsights = (function () {
         // crossing. De-duplicated, because three warnings on one lap is still
         // one lap to go and look at.
         const laps = [...new Set(rows.map((e) => Math.max(1, e.lap | 0)))];
-        out.push({ kind, label, count: rows.length, laps });
+        out.push({ kind, label, count: rows.length, laps, goal });
       }
       return out;
+    }
+    // ONE thing done well, or null when this race proves none. `place` is the classified position. A car that did not
+    // finish gets no line. An absence needs both the journal and the car's own counters: the journal drops its oldest
+    // rows past 128 and samples at ~10 Hz, and a penalty added at the flag never reaches it. `distance` 0 means
+    // nothing was watched, so nothing is proven. The words say CAR contact: a light wall scrape is counted nowhere.
+    function wentWell(c, place) {
+      if (!c || c.retired || c.dsq || c.classified === false || !(place > 0)) return null;
+      const watched = distance > 0, had = (kind) => events.some((e) => e.kind === kind);
+      const noContact = watched && !had("contact") && !c.hits;
+      const noLimits = watched && !had("limits") && !c.cuts;
+      if (noContact && noLimits && !c.wallHits && !had("surface") && !had("penalty") && !had("invalid") && !(c.penalty > 0)) return "No car contact, no track-limits warnings";
+      const gained = c.gridPos > 0 ? c.gridPos - place : 0;
+      if (gained > 0) return "Gained " + gained + (gained === 1 ? " place" : " places") + " from the grid";
+      return noContact ? "No car contact" : noLimits ? "No track-limits warnings" : null;
     }
     // THE INCIDENT/PENALTY TIMELINE. The journal's penalty, limits, invalid-lap, contact and retirement rows,
     // ordered by seq, persisted under apex26.incidentLog (last 5 sessions). Re-settling the same session
@@ -651,7 +667,7 @@ const RaceInsights = (function () {
       return rows;
     }
     function summary() { return { distance, drill: drill ? { mode: drill.mode, done: drill.done, clean: drill.clean, changes: drill.changes, reason: drill.reason, phase: drill.phase, apexProg: drill.apexProg, gateProg: drill.gateProg, rivalCode: drill.rivalCode, gap0: drill.gap0 } : null, lastDrill: lastDrill ? { ...lastDrill, ...(lastDrill.recovery ? { recovery: { ...lastDrill.recovery } } : {}) } : null }; }
-    return { update, _scratch: () => cur, reset, event, settle, startDrill, forecast, network, summary, mastery, debrief, journal: () => events.map(e=>({...e})),
+    return { update, _scratch: () => cur, reset, event, settle, startDrill, forecast, network, summary, mastery, debrief, wentWell, journal: () => events.map(e=>({...e})),
       attempts: mode => (attempts[mode] || []).map(a => ({ ...a })), brakingRef };
   }
   return Object.freeze({ create });

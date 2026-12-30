@@ -906,8 +906,9 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   font-size: var(--fs-micro); padding-left: var(--gap);
 }
 .res-settle-row.craft .res-settle-v {
-  font-weight: 600; color: var(--dim); font-variant-numeric: normal;
+  font-weight: 600; color: var(--dim); font-variant-numeric: normal; text-align: end;
 }
+#res-practice { display: flex; width: max-content; margin: calc(var(--gap) * .5) 0 calc(var(--gap) * .5) auto; }
 
 /* ---------- the seats within reach ---------- */
 /* offerBar(tier) is already a visible ladder in the rules — this is it on

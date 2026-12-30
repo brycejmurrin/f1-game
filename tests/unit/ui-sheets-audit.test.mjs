@@ -1512,6 +1512,79 @@ test("a career round whose save was refused says so, with the reason and the rac
   assert.equal(build({ ok: false, reason: "conflict" }, false).box, undefined, "a standalone season is never a refused career round");
 });
 
+// #15541: one thing done well, and PRACTICE THIS on the biggest cause a solo goal trains. The insights are the real
+// RaceInsights over a journal the test drives.
+function craftSheet({ car = {}, tick = null, settlement = null, saveStatus = null } = {}) {
+  const { season, cars } = tiedSeason();
+  Object.assign(cars[0], { prog: 0, lap: 1, speed: 40, energy: 1, gridPos: 1 }, car);
+  const h = bootResults({ season, cars, globals: { Career: { objectiveLabel: () => "", OBJ_BONUS: 0, inCareer: () => true,
+    saveStatus: () => saveStatus || { ok: true, durable: true, reason: null } } } });
+  vm.runInContext(src("js/race/race-insights.js"), h.ctx, { filename: absSrc("js/race/race-insights.js") });
+  const disk = new Map([["career", "c"], ["season", "s"], ["records", "r"], ["ghost", "g"], ["circuitMastery", "m"]]);
+  const log = [], timers = [], said = [];
+  Object.assign(h.ctx, { LiveRegion: { say: (text) => said.push(text) }, setTimeout: (fn) => timers.push(fn) });
+  h.els.results.hidden = false;
+  Object.assign(h.G, { state: "race", player: cars[0], raceT: 0, sectorIdx: 0, lapsTarget: 5, announce() {},
+    records: { key: () => "class" }, store: { get: (k, d) => disk.get(k) ?? d, set: (k, v) => disk.set(k, v) } });
+  const insights = vm.runInContext("RaceInsights", h.ctx).create(h.G);
+  insights.update(cars[0]);
+  for (const step of [{ prog: 40 }, tick].filter(Boolean)) { Object.assign(cars[0], step); h.G.raceT += 1; insights.update(cars[0]); }
+  h.G.coach = { insights, setPracticeGoal: (id) => log.push("goal " + id) };
+  h.G.quitToMenu = (then) => { log.push("quit"); then(); };
+  h.dom.byId("mb-practice").click = () => log.push("practice door");
+  h.G.careerSettlement = settlement;
+  h.api.buildResults(cars.slice());
+  const box = h.els.resultsTable.children.find(e => e.classList.contains("res-settle"));
+  const craft = box.children.filter(e => e.classList.contains("craft")).map(e => e.children.map(c => c.textContent).join(" | "));
+  timers.splice(0).forEach((fn) => fn());
+  return { box, craft, log, disk, said, buttons: box.children.filter(e => e.id === "res-practice") };
+}
+const SETTLED = { pos: 1, pts: 25, money: 500, rep: 50, sponsorPay: 0, craft: .9 };
+
+test("a clean race says so and offers no practice (#15541)", () => {
+  const r = craftSheet({ settlement: SETTLED });
+  assert.deepEqual(r.craft, ["Went well | No car contact, no track-limits warnings"]);
+  assert.equal(r.buttons.length, 0);
+});
+
+test("one cause gets one PRACTICE THIS, which opens Practice with the goal and writes nothing (#15541)", () => {
+  const r = craftSheet({ settlement: SETTLED, tick: { cutWarn: 1, offroad: true } });
+  assert.deepEqual(r.craft, ["Went well | No car contact", "Track-limits warnings × 1 | lap 1", "Off the track × 1 | lap 1"]);
+  assert.equal(r.buttons.length, 1, "the biggest trainable cause only");
+  const b = r.buttons[0];
+  assert.equal(r.box.children[r.box.children.indexOf(b) - 1].children[0].textContent, "Track-limits warnings × 1", "under its cause");
+  assert.equal(b.type, "button", "a real button: touch, keyboard and gamepad reach it as they reach MENU");
+  assert.equal(b.getAttribute("aria-label"), "Practice this: Track-limits warnings");
+  assert.deepEqual(r.log, [], "building the sheet opens nothing");
+  assert.ok(r.said.length === 1 && r.said[0].includes("Track-limits warnings × 1 lap 1") && !r.said[0].includes("PRACTICE THIS"), "the result is spoken, the button label is not: " + r.said);
+  const before = JSON.stringify([...r.disk]);
+  b.onclick();
+  assert.deepEqual(r.log, ["quit", "goal corner", "practice door"], "the goal is picked before the door paints it");
+  assert.equal(JSON.stringify([...r.disk]), before, "career, season, records, ghost and mastery are byte-equal");
+});
+
+test("a cause with no solo goal has no button (#15541)", () => {
+  const r = craftSheet({ settlement: SETTLED, tick: { contactT: 1 } });
+  assert.deepEqual(r.craft, ["Went well | No track-limits warnings", "Car contact × 1 | lap 1"]);
+  assert.equal(r.buttons.length, 0);
+});
+
+test("a DNF claims nothing went well, and still offers practice for its trainable cause (#15541)", () => {
+  const r = craftSheet({ settlement: { ...SETTLED, dnf: "engine" }, car: { gridPos: 9 }, tick: { cutWarn: 1, retired: true } });
+  assert.deepEqual(r.craft, ["Track-limits warnings × 1 | lap 1", "Retired × 1 | lap 1"]);
+  assert.equal(r.buttons.length, 1);
+});
+
+test("a result that was not saved keeps its debrief beside the notice (#15541)", () => {
+  const refused = craftSheet({ saveStatus: { ok: false, reason: "conflict" }, car: { gridPos: 4 }, tick: { cutWarn: 1 } });
+  assert.ok(refused.box.children[0].textContent.endsWith("NOT SAVED"));
+  assert.deepEqual(refused.craft, ["Went well | Gained 3 places from the grid", "Track-limits warnings × 1 | lap 1"]);
+  assert.equal(refused.buttons.length, 1);
+  const session = craftSheet({ settlement: { ...SETTLED, unsaved: true } });
+  assert.equal(session.craft.length, 1);
+  assert.ok(session.box.children.some(e => e.id === "res-settle-unsaved"));
+});
+
 // UI hunt 3: the earnings card was a role=status region built already filled,
 // which screen readers do not announce. It is spoken once per result instead.
 test("the round's earnings are spoken once per result, as words, and a rebuild stays quiet", () => {
@@ -1616,7 +1689,7 @@ test("translated stint accessibility and craft debrief localise prose ranges and
   } });
   h.G.tyres = { on: () => true, stints: () => [{ code: "S", lap0: 1000, lap1: 2000, laps: 1000, colour: [1, 0, 0] }] };
   h.G.careerSettlement = { money: 500, rep: 50, craft: .9 };
-  h.G.coach = { insights: { settle: () => [], debrief: () => [{ label: "Bremse", count: 1000, laps: [1000, 2000] }] } };
+  h.G.coach = { insights: { settle: () => [], wentWell: () => null, debrief: () => [{ label: "Bremse", count: 1000, laps: [1000, 2000] }] } };
   h.api.buildResults(cars.slice());
   const row = rowsOf(h.els.resultsTable)[0], strip = row.children.find(e => e.classList.contains("res-stints"));
   assert.equal(strip.getAttribute("aria-label"), "Reifen: Weich — Runden 1.000-2.000");

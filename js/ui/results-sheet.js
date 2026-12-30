@@ -203,6 +203,7 @@ function appendConstructorStandings(G, container, season, limit) {
 let saidFor = null, saidWatch = null, saidMo = null;   // saidFor holds the finished race's car array: dropped when the sheet closes
 let saidPending = null;   // the ONE read waiting for the sheet to show: a newer result replaces it (clean-room audit fix 54, #5898)
 function spokenText(n) {
+  if (n.tagName === "BUTTON") return "";   // an action, not a result
   const kids = n.children ? Array.from(n.children) : [];
   return (kids.length ? kids.map(spokenText).join(" ") : String(n.textContent || "")).replace(/\s+/g, " ").trim();
 }
@@ -387,6 +388,41 @@ function noteLastSession(session) {
     session: session === "tt" ? "tt" : "race",
     flow: G.flow || "gp",
   });
+}
+
+// One label/value settlement row, appended straight to `box`.
+function settleRow(box, cls, label, valueText) {
+  const r = document.createElement("div");
+  r.className = cls;
+  const a = document.createElement("span"); a.textContent = label;
+  const b = document.createElement("span"); b.className = "res-settle-v"; b.textContent = valueText;
+  r.append(a, b);
+  box.appendChild(r);
+}
+
+// What went well (when the race proves it), then what cost race craft, with PRACTICE THIS under the biggest cause a
+// solo Practice goal trains. Outside buildResults so the button's closure holds a goal id, never the finished race
+// (race-retain-vm.test.mjs).
+function appendCraft(box, self, place) {
+  const insights = G.coach && G.coach.insights;
+  if (!insights) return;
+  const well = insights.wentWell(self, place);
+  if (well) settleRow(box, "res-settle-row craft", "Went well", well);
+  const causes = insights.debrief(), train = causes.find((d) => d.goal);
+  for (const d of causes) {
+    settleRow(box, "res-settle-row craft", tr("results.craftCount", { label: d.label, count: trN(d.count) }, "{label} × {count}"),
+      tr("results.craftLaps", { laps: d.laps.slice(0, 4).map(trN).join(", ") + (d.laps.length > 4 ? "…" : "") }, "lap {laps}"));
+    if (d === train) box.appendChild(practiceButton(d.goal, d.label));
+  }
+}
+// The same quit as MENU, then the title's own PRACTICE door with the goal picked. It starts no session.
+function practiceButton(goal, label) {
+  const b = document.createElement("button");
+  b.type = "button"; b.id = "res-practice"; b.className = "bigbtn alt";
+  b.textContent = "PRACTICE THIS";
+  b.setAttribute("aria-label", "Practice this: " + label);
+  b.onclick = () => G.quitToMenu(() => { G.coach.setPracticeGoal(goal); G.$("mb-practice").click(); });
+  return b;
 }
 
 function buildResults(order, race) {
@@ -609,15 +645,7 @@ function buildResults(order, race) {
     h.className = "res-settle-head";
     h.textContent = st.dnf ? tr("results.roundSettledDNF", { reason: st.dnf }, "ROUND SETTLED — DNF ({reason})") : tr("results.roundSettled", null, "ROUND SETTLED");
     box.appendChild(h);
-    // One label/value settlement row, appended straight to `box`.
-    const addRow = (cls, label, valueText) => {
-      const r = document.createElement("div");
-      r.className = cls;
-      const a = document.createElement("span"); a.textContent = label;
-      const b = document.createElement("span"); b.className = "res-settle-v"; b.textContent = valueText;
-      r.append(a, b);
-      box.appendChild(r);
-    };
+    const addRow = (cls, label, valueText) => settleRow(box, cls, label, valueText);
     // Signed, and only when non-zero: a driver career has no wage bill and a
     // missed brief pays nothing, and a column of zeroes reads as a bug.
     const line = (k, v, cls) => {
@@ -650,11 +678,7 @@ function buildResults(order, race) {
     // with the laps to go and look at. Nothing when the race was faultless.
     if (typeof st.craft === "number") {
       addRow("res-settle-row rep", tr("results.raceCraft", null, "Race craft"), `${trN(Math.round(st.craft * 100))}%`);
-      const debrief = G.coach && G.coach.insights ? G.coach.insights.debrief() : [];
-      for (const d of debrief) {
-        addRow("res-settle-row craft", tr("results.craftCount", { label: d.label, count: trN(d.count) }, "{label} × {count}"),
-          tr("results.craftLaps", { laps: d.laps.slice(0, 4).map(trN).join(", ") + (d.laps.length > 4 ? "…" : "") }, "lap {laps}"));
-      }
+      appendCraft(box, self0, selfAt + 1);
     }
     if (st.unsaved) {
       const unsaved = document.createElement("div");
@@ -679,6 +703,7 @@ function buildResults(order, race) {
       : tr("results.notSavedOther", null, "This career could not be saved."))
       + " " + tr("results.notSavedEffect", null, "No points or credits were paid; the round is still to race.");
     box.append(h, why);
+    appendCraft(box, self0, selfAt + 1);   // the save was refused, but the race was still driven
     els.resultsTable.appendChild(box);
   }
 
