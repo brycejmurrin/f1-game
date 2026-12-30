@@ -421,7 +421,7 @@ function practiceButton(goal, label) {
   b.type = "button"; b.id = "res-practice"; b.className = "bigbtn alt";
   b.textContent = "PRACTICE THIS";
   b.setAttribute("aria-label", "Practice this: " + label);
-  b.onclick = () => G.quitToMenu(() => { G.coach.setPracticeGoal(goal); G.$("mb-practice").click(); });
+  b.onclick = () => G.quitToMenu(() => { G.coach.setPracticeGoal(goal); UiExperience.openPractice(); });
   return b;
 }
 

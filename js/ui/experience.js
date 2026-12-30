@@ -8,6 +8,7 @@ const UiExperience = (function () {
   // open handlers paint the right title.
   let practicePick = false;
   let hidePracticeBrief = () => {};
+  let practiceDoor;   // set by create(); the results sheet opens it too (#15541)
   function isPracticePick() { return practicePick; }
   function leavePracticePick() {
     practicePick = false;
@@ -288,9 +289,8 @@ const UiExperience = (function () {
     }
     function wire(id, fn) { const b = $(id); if (b) b.onclick = fn; }
     wire("mb-watch", deps.openWatch);
-    wire("mb-practice", () => {
-      wantedPractice = true;
-      practicePick = true;
+    wire("mb-practice", practiceDoor = () => {
+      wantedPractice = practicePick = true;
       deps.openPractice();
       showPractice();
     });
@@ -762,6 +762,6 @@ const UiExperience = (function () {
         deps.curtain?.shown("home", "track"); },
       state: () => ({ home, painted, failure, scene: scene(), world: world.state() }) };
   }
-  return { create, raceBrief, openPhoto, homeVariation, isPracticePick, leavePracticePick, resumeArm, resumeHolding };
+  return { create, raceBrief, openPhoto, homeVariation, isPracticePick, leavePracticePick, openPractice: () => practiceDoor(), resumeArm, resumeHolding };
 })();
 Object.freeze(UiExperience);

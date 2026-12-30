@@ -1531,7 +1531,8 @@ function craftSheet({ car = {}, tick = null, settlement = null, saveStatus = nul
   for (const step of [{ prog: 40 }, tick].filter(Boolean)) { Object.assign(cars[0], step); h.G.raceT += 1; insights.update(cars[0]); }
   h.G.coach = { insights, setPracticeGoal: (id) => log.push("goal " + id) };
   h.G.quitToMenu = (then) => { log.push("quit"); then(); };
-  h.dom.byId("mb-practice").click = () => log.push("practice door");
+  h.ctx.UiExperience = { openPractice: () => log.push("openPractice") };
+  h.dom.byId("mb-practice").click = () => log.push("title button clicked");
   h.G.careerSettlement = settlement;
   h.api.buildResults(cars.slice());
   const box = h.els.resultsTable.children.find(e => e.classList.contains("res-settle"));
@@ -1559,7 +1560,7 @@ test("one cause gets one PRACTICE THIS, which opens Practice with the goal and w
   assert.ok(r.said.length === 1 && r.said[0].includes("Track-limits warnings × 1 lap 1") && !r.said[0].includes("PRACTICE THIS"), "the result is spoken, the button label is not: " + r.said);
   const before = JSON.stringify([...r.disk]);
   b.onclick();
-  assert.deepEqual(r.log, ["quit", "goal corner", "practice door"], "the goal is picked before the door paints it");
+  assert.deepEqual(r.log, ["quit", "goal corner", "openPractice"], "the goal is picked first, then the owner's function opens Practice");
   assert.equal(JSON.stringify([...r.disk]), before, "career, season, records, ghost and mastery are byte-equal");
 });
 
