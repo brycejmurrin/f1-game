@@ -58,6 +58,7 @@ function bootFlipHarness(o = {}) {
   const W = o.W || 852, H = o.H || 393;
   const SAL = o.sal || 0, PLATE_TOP = o.plateTop == null ? 8 : o.plateTop, PLATE_IN = o.plateInset || 0, TOWER_H = o.towerH || 54;
   const dom = makeDom();
+  if (o.fonts) dom.document.fonts = o.fonts;
   const rawCreate = dom.document.createElement;
   dom.document.createElement = (tag) => {
     const el = rawCreate(tag);
@@ -1395,4 +1396,94 @@ test("fitHud: safeInsets reads computed style at most twice per fitPass, landsca
   const seen = reads;
   assert.equal(inner(h.root).l, 47);
   assert.equal(reads, seen + 1, "nothing is held once the fit returns");
+});
+
+// #15620 H2: a full fit whose cap inputs did not change keeps the last caps: no zoom-1 pass, one layout fewer.
+/** The flip harness with a ResizeObserver and, unless `cold`, the inline-style text the memo compares. Counts, per
+ *  fit, the layouts a rect read forces after a root write, and whether the zoom-1 cap pass ran. */
+function costHarness({ cold = false, ...o } = {}) {
+  const observers = [];
+  class MockRO { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} disconnect() {} }
+  const intrinsic = { ...PHONE.intrinsic };
+  const fontCbs = [], fonts = { ready: { then() {} }, addEventListener: (type, cb) => { if (type === "loadingdone") fontCbs.push(cb); } };
+  const h = bootFlipHarness({ ...PHONE, fonts, scale: 1.5, intrinsic, ResizeObserver: MockRO, ...o });
+  const st = h.root.style, decls = st._decls, st0 = { set: st.setProperty, rm: st.removeProperty };
+  if (!cold) Object.defineProperty(st, "cssText", { get: () => Object.entries(decls).map(([k, v]) => k + ": " + v).join("; ") });
+  const n = { forced: 0, canon: 0, dirty: false };
+  st.setProperty = (k, v) => { if (decls[k] !== String(v)) n.dirty = true; if (k === "--hud-z-top" && String(v) === "1") n.canon++; st0.set(k, v); };
+  st.removeProperty = (k) => { if (k in decls) n.dirty = true; st0.rm(k); };
+  for (const el of [h.top, h.minimap, h.els.hudSectors, h.els.pausebtn, h.els.btnCam]) {
+    const raw = el.getBoundingClientRect.bind(el);
+    el.getBoundingClientRect = () => { if (n.dirty) { n.forced++; n.dirty = false; } return raw(); };
+  }
+  const fit = () => { Object.assign(n, { forced: 0, canon: 0, dirty: false }); h.invalidate(); h.tick(); return { forced: n.forced, canon: n.canon }; };
+  const published = () => { const d = { ...decls }; delete d["--hud-fit-stamp"]; return JSON.stringify([Object.entries(d).sort(), { ...h.root.dataset }, h.sb.document.body.className, h.els.hudSectors.style.getPropertyValue("max-width")]); };
+  return { h, intrinsic, fit, published, fontsLoaded: () => fontCbs.forEach((cb) => cb()), resized: (el, w) => observers[0].cb([{ target: el, contentRect: { width: w, height: 10 } }]) };
+}
+
+test("fitHud: an unchanged full fit skips the zoom-1 cap pass and publishes the same layout (#15620 H2)", () => {
+  const memo = costHarness(), cold = costHarness({ cold: true });
+  for (let i = 0; i < 5; i++) { memo.fit(); cold.fit(); }
+  const was = cold.fit(), now = memo.fit();
+  assert.ok(+memo.h.root.style.getPropertyValue("--hud-z-top") < 1, "precondition: the band is capped");
+  assert.equal(was.canon, 1, "before: every full fit writes zoom 1 on <html>");
+  assert.equal(now.canon, 0, "after: an unchanged one does not");
+  assert.ok(was.forced >= 2 && now.forced <= was.forced - 2, `forced layouts per unchanged full fit: before ${was.forced}, after ${now.forced}`);
+  assert.equal(memo.published(), cold.published());
+});
+
+test("fitHud: every input the cap pass reads drops the held caps, and the result equals a cold fit's (#15620 H2)", () => {
+  const steps = {
+    "the tower's width": (c) => { c.intrinsic.top += 9; },
+    "the map's size": (c) => { c.intrinsic.map += 20; },
+    "the gap strip's width": (c) => { c.intrinsic.gaps += 6; },
+    "the sector plate's width": (c) => { c.intrinsic.sectors += 12; },
+    "CAM's place": (c) => { c.h.els.btnCam._rect = c.h.R(700, 4, 60, 44); },
+    "PAUSE's place": (c) => { c.h.els.pausebtn._rect = c.h.R(770, 4, 44, 44); },
+    "a bottom piece the player placed": (c) => { const e = c.h.sb.document.querySelector(".e"); e.setAttribute("data-hl", ""); e.setAttribute("data-hl-user", ""); },
+    "a map the player placed": (c) => { c.h.minimap.setAttribute("data-hl", ""); c.h.minimap.setAttribute("data-hl-user", ""); },
+    "a saved SIZE": (c) => { c.h.top.setAttribute("data-hl", ""); c.h.top.style.setProperty("--hl-s", "1.2"); },
+    "a letter in the tower": (c) => { c.h.top.textContent = "WET"; },
+    "HUD SIZE": (c) => { c.h.root.style.setProperty("--hud-scale", "0.7"); },
+    "BUTTON SIZE": (c) => { c.h.root.style.setProperty("--hud-btn-scale", "1.3"); },
+    "a body class": (c) => { c.h.sb.document.body.classList.add("hud-prof-broadcast"); },
+    "a body attribute": (c) => { c.h.sb.document.body.dataset.hlSet = "helmet"; },
+  };
+  for (const [name, change] of Object.entries(steps)) {
+    const memo = costHarness(), cold = costHarness({ cold: true });
+    for (let i = 0; i < 5; i++) { memo.fit(); cold.fit(); }
+    assert.equal(memo.fit().canon, 0, name + ": precondition, the caps are held");
+    for (const c of [memo, cold]) { change(c); c.h.paintAt(c.h.pub()); }
+    for (let i = 0; i < 4; i++) {
+      const ran = memo.fit().canon; cold.fit();
+      if (!i) assert.ok(ran >= 1, name + ": the cap pass runs on the first fit after the change");
+      assert.equal(memo.published(), cold.published(), `${name}: fit ${i + 1} after the change`);
+    }
+  }
+});
+
+test("fitHud: digits rolling over keep the caps; a resized box or a late font drops them (#15620 H2)", async () => {
+  const c = costHarness();
+  for (let i = 0; i < 5; i++) c.fit();
+  c.h.top.textContent = "1:23.4"; c.fit();
+  c.h.top.textContent = "1:23.5";
+  assert.equal(c.fit().canon, 0, "a lap clock's digit is the same width");
+  const energy = c.h.sb.document.querySelector(".e");
+  c.resized(energy, 100); c.fit();
+  assert.equal(c.fit().canon, 0);
+  c.h.sb.performance.now = () => 9e6;   // past the settle window: the observer marks the HUD dirty at once
+  c.resized(energy, 160);
+  assert.equal(c.fit().canon, 1, "the observer saw a resize: the cap pass runs whatever the boxes read now");
+  c.fit();
+  assert.equal(c.fit().canon, 0, "held again");
+  c.fontsLoaded();
+  assert.equal(c.fit().canon, 1, "a face that lands late can re-shape text the fit cannot see change");
+});
+
+test("fitHud: portrait's painted dock cap is re-derived on an unchanged fit as on a cold one (#15620 H2)", () => {
+  const o = { ...PORTRAIT_PHONE, tokens: {} };
+  const memo = costHarness(o), cold = costHarness({ ...o, cold: true });
+  for (let i = 0; i < 8; i++) { memo.fit(); cold.fit(); assert.equal(memo.published(), cold.published(), "fit " + i); }
+  for (const c of [memo, cold]) c.h.els.btnCam._rect = c.h.R(330, 380, 44, 44);
+  for (let i = 0; i < 4; i++) { memo.fit(); cold.fit(); assert.equal(memo.published(), cold.published(), "CAM moved, fit " + i); }
 });

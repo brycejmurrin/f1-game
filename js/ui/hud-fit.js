@@ -429,10 +429,10 @@ const HudFit = (function () {
     // layout. The outcome is a function of what is read here in the stacked state, so the same read replays it.
     const tyreFree = phone && tyreEl && !tyreEl.hidden && !tyreEl.hasAttribute?.("data-hl-user");
     const gmEl = document.getElementById("game-metrics");
-    // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): capManual keeps that map out of leftBot, which places TYRES and
-    // LIMITS, so its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
+    // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): mmR is null for that map, so leftBot, which places TYRES and
+    // LIMITS, never sees it; its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
     // and only while a small panel (28svh, css/fonts-hud.css) still fits under it.
-    const manR = els.minimap && !els.minimap.hidden && capManual(els.minimap) ? els.minimap.getBoundingClientRect() : null;
+    const manR = els.minimap && !mmR && !els.minimap.hidden ? els.minimap.getBoundingClientRect() : null;
     const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72 ? manR.bottom : 0;
     const leftPx = () => hStyle(root, "--hud-left-px", Math.max(leftBot, manBot).toFixed(1) + "px");
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
@@ -1254,6 +1254,7 @@ function fitHud() {
   if (key !== fitLets._fitKey) _fitClashRun = 0;
   fitLets._fitKey = key; fitLets._fitWait = 30; _stampKey = ""; _stampWait = 0;   // a full fit ran: the next stamp tick probes (once, for a held clash)
   fitLets._fitPending = false;
+  const moved = _fitObsDirty;   // a watched box resized since the last full fit: the cap pass runs
   fitWatch(); fitRebase(); _fitObsDirty = false; _fitAt = _fitNow(); _fitSkips = 0;
   // CAPS AT A CANONICAL ZOOM, LENGTHS AT THE PAINTED ONE (#2882, #2941). Font metrics
   // quantize with zoom, so caps read at the zoom on screen were path-dependent (844x390:
@@ -1262,10 +1263,64 @@ function fitHud() {
   // --hud-top-h is the painted tower (667x375: 48 px painted vs 46.4 published).
   const zWas = [root.style.getPropertyValue("--hud-z-top"), root.style.getPropertyValue("--hud-z-bot")];
   _fitCanon = null;
-  const laidOut = Dom.holdInsets(() => fitPass(true, scale, btnScale, placedSectors) && (fitPass(false, scale, btnScale, placedSectors), true));
+  const laidOut = Dom.holdInsets(() => {
+    if (!canonHeld(root, key, moved)) {
+      _canonMemo = null;
+      if (!fitPass(true, scale, btnScale, placedSectors)) return false;
+      const base = _fitObs ? canonBase(root, key) : null;
+      if (base) _canonMemo = { base, boxes: canonBoxes(root), canon: _fitCanon, tight: fitLets._gapTight, drop: fitLets._gapDrop };
+    }
+    fitPass(false, scale, btnScale, placedSectors);
+    return true;
+  });
   if (!laidOut) ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
 }
 let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
+// THE CAP PASS RUNS ONLY WHEN SOMETHING IT READS CHANGED (#15620 H2): its zoom 1 and back is two root restyles and a
+// layout of their own. The memo is the page as the last cap pass LEFT it, published band zooms included, so a hit
+// starts the paint pass from the state a fresh cap pass would hand it. A new read in fitPass's cap half belongs in
+// canonBase (no layout) or canonBoxes. Never held: with no ResizeObserver, after it saw a box resize, after late fonts.
+let _canonMemo = null;
+/** Text whose digits rolled over is the same width (tabular figures), at zoom 1 as at the painted one. */
+const textShape = (el) => (el.textContent || "").replace(/\d/g, "0");
+function canonBase(root, key) {
+  const css = root.style.cssText;
+  if (typeof css !== "string") return null;   // no inline style to compare (a bare harness): never held
+  return [key, document.body.className, root.className, JSON.stringify({ ...document.body.dataset }), JSON.stringify({ ...root.dataset }),
+    _gapW[0], _gapW[1], css.split(";").map((d) => d.trim()).filter((d) => d && !d.startsWith("--hud-fit-stamp")).sort().join(";")].join("|");
+}
+const CANON_ATTRS = ["data-hl", "data-hl-user", "data-hl-seed", "data-hl-bottom", "data-dock-custom"];
+const CANON_VARS = ["--hl-x", "--hl-y", "--hl-s", "--hl-o", "--hud-clear-x", "--hud-clear-y", "--hud-clear-s"];   // layoutRect undoes these
+function canonBoxes(root) {
+  pickDocks();
+  const { _hudTop: top, _hudBottom: bottom, _dockL: dL, _dockR: dR } = fitLets, bar = dL && dL.parentNode, gaps = els.gapA && els.gapA.parentNode;
+  const kids = (d) => (d ? [...d.children] : []), out = [JSON.stringify(Dom.safeInsets(root, null))];
+  const seeds = document.querySelectorAll ? document.querySelectorAll("[data-hl-bottom][data-hl-seed]") : [];
+  for (const el of new Set([top, els.minimap, els.hudSectors, gaps, bottom, ...kids(bottom), ...seeds, bar, dL, dR, ...kids(dL), ...kids(dR),
+    ...dockButtons(), els.btnCam, els.pausebtn, els.hudLimits, els.flag, els.announce, els.tyre])) {
+    if (!el) { out.push("-"); continue; }
+    const r = el.getBoundingClientRect();
+    out.push([el.id, +!!el.hidden, r.left, r.top, r.width, r.height, el.offsetWidth, el.offsetHeight,
+      CANON_ATTRS.map((a) => (el.hasAttribute?.(a) ? 1 : 0)).join(""), CANON_VARS.map((v) => el.style.getPropertyValue(v)).join(",")].join(","));
+  }
+  for (const el of [top, gaps, els.hudSectors, bottom]) if (el) out.push(textShape(el));
+  for (const el of [bar, dL, dR, els.tyre]) if (el) { const cs = getComputedStyle(el); out.push(cs.columnGap + "," + cs.rowGap + "," + cs.position); }
+  return out.join("|");
+}
+function canonHeld(root, key, moved) {
+  const m = _canonMemo;
+  if (!m || moved || !_fitObs || m.base !== canonBase(root, key)) return false;
+  if (els.hudSectors && els.hudSectors.style) els.hudSectors.style.removeProperty("max-width");   // as both passes do first
+  if (m.boxes !== canonBoxes(root)) return false;
+  _fitCanon = m.canon; fitLets._gapTight = m.tight; fitLets._gapDrop = m.drop;
+  return true;
+}
+// hud.js re-fits on these too, but the fit's own inputs can read the same before and after a face swap.
+if (typeof document !== "undefined" && document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  const drop = () => { _canonMemo = null; };
+  document.fonts.ready.then(drop, () => {});
+  if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", drop);
+}
     // invalidateFit voids a published stamp; the next phoneFitStampSync re-publishes it.
     _settledRead = () => {   // #14061: no re-fit owed
       const pending = !!fitLets._fitPending || !fitLets._fitKey;
