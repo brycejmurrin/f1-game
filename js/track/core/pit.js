@@ -21,10 +21,8 @@ const TrackPit = (function () {
   // precedent), a 1.6 m platform (FIM >= 1.5), fast <= 3.5, corridor >= 1, a
   // 4.2 m working lane: 10.6 m in all, 10 m wall-to-garage (Monaco-real), and
   // 2.5 m placeable beside the road for the circuit's own walls
-  // (docs/research/STREET-PIT-LANES-PLAN-2026-09.md). NARROW is the PAINTED
-  // opt-out a def may still declare: no ribbon, no wall, nothing kept out.
+  // (docs/research/STREET-PIT-LANES-PLAN-2026-09.md).
   const STREET = { verge: 0.6, platform: 1.6, fast: 3.2, corridor: 1.0, work: 4.2 };
-  const NARROW = { verge: 0.6, platform: 0.0, fast: 3.0, corridor: 0.6, work: 3.4 };
 
   // ONE BAY = the setup screen's room (js/garage/scene-prims.js reads these at
   // eval): 10.8 m of frontage — inside the 10-15 m a real team takes (2-3
@@ -109,7 +107,7 @@ const TrackPit = (function () {
   // limiter has no room to dodge, so the exit may not deliver it into a bend —
   // see window(), which buys this out of the bay row's own slack.
   const MERGE_RUN = 40;
-  const LIMIT_KPH = 80, LIMIT_KPH_STREET = 60;   // F1 SR 2026 B1.6.3(a); Monaco
+  const LIMIT_KPH = 80;   // F1 SR 2026 B1.6.3(a)
   // The row starts past POLE's grid slot (14 m before the line, TrackMesh.gridSlot)
   // plus the run-up a commitment needs, and ends ROW_END short of the exit line.
   // Race control stands ROW_TAIL past the last bay (SceneryPits), inside the
@@ -150,8 +148,8 @@ const TrackPit = (function () {
   function resolve(def) {
     const p = (def && def.pit) || {};
     const street = !!(def && def.street);
-    const mode = p.mode === "narrow" || p.mode === "full" || p.mode === "street" ? p.mode : (street ? "street" : "full");
-    const preset = mode === "narrow" ? NARROW : mode === "street" ? STREET : BANDS;
+    const mode = p.mode === "full" || p.mode === "street" ? p.mode : (street ? "street" : "full");
+    const preset = mode === "street" ? STREET : BANDS;
     // An authored band overrides its preset key only when it is a finite,
     // non-negative width: a NaN one made every `off` NaN and `openBoundary`
     // wrote NaN into the wall bar (#7367).
@@ -164,23 +162,18 @@ const TrackPit = (function () {
       workOut: b.verge + b.platform + b.fast + b.corridor + b.work,   // the garage line
     };
     off.outer = off.workOut;
-    // Only a NARROW lane is PAINTED on the racing surface by the lit shaders
-    // (PitLane.laneUniform): no ribbon, no wall, no garages, and nothing kept
-    // out of a complex that is not there. A street circuit builds the STREET
-    // complex — a lane beside the road behind a real pit wall — unless its
-    // def opts out; 80 km/h (F1 SR 2026 B1.6.3(a)) unless authored (Monaco
-    // runs 60; Singapore has run 80 since 2025); the painted lane keeps 60.
-    const painted = mode === "narrow";
+    // A street circuit builds the STREET complex — a lane beside the road
+    // behind a real pit wall; 80 km/h (F1 SR 2026 B1.6.3(a)) unless authored
+    // (Monaco runs 60; Singapore has run 80 since 2025).
     return {
       side: p.side === -1 ? -1 : 1,
       mode,
       // A zero or negative limit froze or reversed the limiter (#7367).
       limitKph: Number.isFinite(p.limitKph) && p.limitKph > 0 ? Math.min(300, Math.max(20, p.limitKph))
-        : (painted ? LIMIT_KPH_STREET : LIMIT_KPH),
+        : LIMIT_KPH,
       bands: b, off,
-      painted,
-      hasWall: !painted && b.platform > 0,
-      hasBays: !painted && p.bays !== false,
+      hasWall: b.platform > 0,
+      hasBays: p.bays !== false,
       architecture: architecture(p.architecture),
     };
   }
@@ -373,7 +366,6 @@ const TrackPit = (function () {
     const rowKeepS1 = wrap(sIn + first + span + pitch / 2 + ROW_TAIL, L);   // …and race control behind it
     const inArc = (s, a, b) => (a <= b ? (s >= a && s <= b) : (s >= a || s <= b));
     for (let k = 0; k < n; k++) {
-      if (r.painted) break;                          // a painted lane has no ribbon and keeps nothing out
       const s = k * ds;
       let wk = 0, vk = 0;
       if (inArc(s, sA, sIn)) {                       // the entry road
@@ -413,7 +405,7 @@ const TrackPit = (function () {
     }
     return {
       side: r.side, mode: r.mode, limitKph: r.limitKph, bands: r.bands, off: r.off,
-      painted: r.painted, hasWall: r.hasWall, hasBays,
+      hasWall: r.hasWall, hasBays,
       architecture: r.architecture,
       sA, sIn, sOut, sB, entryM: win.entryM, exitM: win.exitM, lenM, entryRoadM, exitRoadM, grow,
       w, v, b, keep,
@@ -535,7 +527,7 @@ const TrackPit = (function () {
     return -1;
   }
 
-  // STREET / NARROW / ROAD_MIN / WALL_GROW / LIMIT_KPH / GRID_* / ROW_END stay
+  // STREET / ROAD_MIN / WALL_GROW / LIMIT_KPH / GRID_* / ROW_END stay
   // module-local (resolve/build only); nothing outside reads them. BANDS + the
   // window/road floors + ROW_TAIL stay — tests and race/garage code pin them.
   return { BANDS, BAY, SIGN, EXIT_WALL_W, PITCH, BOX_LEN, ENTRY_ROAD, EXIT_ROAD, ENTRY_ROAD_MIN, EXIT_ROAD_MIN, MOUTH_RUN,

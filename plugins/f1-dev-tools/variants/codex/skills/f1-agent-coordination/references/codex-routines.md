@@ -14,11 +14,9 @@ Scan open issues and PRs labeled `needs-orchestrator` separately from #8679. If 
 
 ## Assigned work and shared-queue intake
 
-- **Assigned work.** The current parent owns coordination within the user's assignment. Proceed with eligible items and native delegation after checking holds, competing claims, dependencies, and PR leases for each item. Check applicable repo admission limits for new PR-producing lanes. A conflicting claim blocks that item while other assigned items continue. Bus #8679 records scoped coordination. Any authorized session can begin assigned work without waiting for a leadership designation.
-- **Shared queue.** By convention, one parent selects and claims from a given unassigned pool per wave. This is a per-wave convention, not exclusive authority: any authorized session may orchestrate eligible work (`docs/DECISIONS.md` §Scoped orchestration), and claims and leases decide each item. An explicit user instruction to dispatch the shared queue assigns a bounded wave to this parent, subject to live ownership and admission checks. Read the board and bus for an actual overlapping intake wave or explicit reserved scope. A scheduled checker or a parent working its own issues is insufficient evidence of overlapping dispatch. When another dispatcher is actively selecting from the same pool, or the wave's authority is unresolved, defer only new claims from the disputed pool. Continue eligible assigned items and read-only intake. Recheck after a long wait or source change and record the concrete overlap or missing authority.
-- **Cross-host actions.** Coordinate each shared operation on its own scope. Follow repository takeover, train and action-specific provenance rules. Use the actual session ID on claims and PR handoffs.
-
-Examples: Two parents assigned different issues can both run FULL. If both encounter the same issue, the existing claim and lease rules determine its owner. Two parents considering the same unassigned ready queue coordinate who selects that wave, while both can continue work they already own.
+- **Assigned work.** Any authorized parent can coordinate its scope under `docs/DECISIONS.md` §Scoped orchestration. Check holds, competing claims, leases, dependencies and admission per item. Continue undisputed work. Record coordination on #8679.
+- **Shared queue.** An explicit dispatch request assigns a bounded wave. Coordinate one selector per pool and wave. Check board and bus for active overlapping intake or reservations. A scheduled checker or separate assignment alone creates no conflict. If authority is unclear, defer claims from that pool, record why and continue read-only intake. Recheck after waits or changes.
+- **Cross-host actions.** Follow takeover, train and provenance rules for each action. Use actual session IDs on claims and handoffs.
 
 ## LIGHT
 
@@ -27,9 +25,19 @@ Run one status pass with no subagents. Check bus requests, deploy tip, current-h
 ## FULL
 
 1. Refresh `status-board.mjs`, `ready-sweep.mjs` and `pr-board.mjs` evidence. Apply repo precedence for a red deploy tip, ownerless red or conflicting PRs, admitted batch work, and staging work. Use current admission and dependencies rather than inferring capacity from the number of native slots.
-2. Before assigning an editing lane, check the issue, competing claims and open PRs, then record the parent as `codex:<task-or-thread-id>` through the existing claim protocol when authorized. Reread the claims and open PRs after claiming. Honor the oldest live claim and reuse an existing PR when its ownership allows. A native child ID stays in the parent's assignment record.
-3. Use the [worker pool loop](codex-workflows.md#run-the-worker-pool) to launch or reuse workers, observe current assignments, and refill slots after handback. Refresh admission, claims and dependencies before every new editing lane.
-4. The parent keeps browser ownership, verifies integrated results, and applies the Codex steward rules for PR actions. On handoff, record the parent owner, exact PR head, evidence, outstanding checks and named next action in the existing Plan and Hand-off block. A successor reconciles the lease and latest comments before taking over.
+2. For work within one parent PR, check the issue, claims and open PRs before and after an authorized parent claim. Honor the oldest live claim and reuse eligible PRs. Keep native child IDs internal. Follow the [worker pool loop](codex-workflows.md#run-the-worker-pool) within admission and scope.
+3. The parent owns browser access, integration and steward checks. Record owner, exact head, evidence, remaining checks and next action in Plan and Hand-off. Reconcile lease and comments on transfer.
+
+### Independent PR owners (D-#14153)
+
+Follow `other-hosts.md` and `tools/ci/codex-launch.mjs` for every Codex transport. Unattended launches stay off until Bryce enables them after an attended canary. Confirm the newest ACTIVE/FALLBACK Codex seat on #8679. Quote Bryce's approval and time for this one issue and launch. Verify transport and target, `lane:codex` alone, fresh board capacity and a protected, initialized ledger. Never initialize during launch.
+
+1. **Reserve** through the shared ledger and claim as `codex:pending-<launch UUID>`.
+2. **Park** one task. Gateway reserve starts it. For Dot or CLI send only the parking instruction once. Keep the returned ID and any CLI JSONL. Require the worker's issue receipt with launch and task IDs.
+3. **Bind** the returned ID to that receipt. Verify the real `codex:<task UUID>` claim, release only the pending owner and reread ownership.
+4. **Deliver** the admitted brief once to that same task after rechecking lane and admission. Worker runs `verify` before first edit and each push, stopping on failure. Further Dot instructions require the GitHub record URL.
+
+Unknown outcome retains claim and capacity. Never retry, switch transport, relaunch or reuse a retired UUID. Record the open draft through `codex-admission.mjs` or retire only with issue evidence of parked or never started. Timeouts free no slot.
 
 ## Goals and the parent task list
 
@@ -41,11 +49,11 @@ Use [F1 Goals](../../f1-goals/SKILL.md) to decide when the user-requested object
 
 ### Keep a task list for the full plan
 
-At activation or FULL intake, maintain one parent-owned list covering the admitted wave and other in-scope streams. Group by work that can move independently, such as each blocked PR chain, the landing set, the batch workers, Bryce's decisions or approvals, and routine upkeep. Use the host's native plan or task-list control if available. Otherwise keep a concise Markdown checklist in the parent thread. Use native collaboration to assign work to subagents.
+At activation or FULL intake, group independent streams in one parent plan or Markdown checklist. Track link, milestone, status, owner, dependency, next trigger, head and CI evidence. Update on each transition. Verify handback, PR open, CI, merge and deploy separately. Recover unfinished work and holds from GitHub and the bus.
 
-Each item records the issue or PR link, desired milestone, status, owner, dependency or blocker, and next trigger. Record the exact head and CI run or evidence link when relevant. Use a pending or blocked status for waits and a completed status after verification at the item's target milestone. A child returning, a PR opening, CI passing, merging, and deployment are distinct milestones. Update the list in the same turn as a claim, assignment, handback, CI transition, merge, or decision. LIGHT refreshes existing entries when a material state change is observed.
+The existing hourly supervisor refreshes a derived dashboard from live GitHub handoffs, heads, CI, leases, blockers, durable hunter evidence and environment/gateway checks. Mark stale or unknown data. Only live records govern ownership and admission. Preserve diffs and test receipts in authorized handoffs before archiving.
 
-Use GitHub issues, PR Plans and Hand-off blocks, and the orchestrator bus to recover the list after a restart or transfer. Reconcile the current head, lease and next action before resuming. Carry forward unfinished entries and preserve user holds.
+Sentinel watches CI read-only. Shepherd reviews the exact diff and reports gaps. Only the designated backup may ship eligible ownerless PRs under steward rules. Live owners ship their own work. GitHub Actions merges. Stay quiet on unchanged checks. Surface material changes, actionable blockers, decisions and requested milestones.
 
 ## Set up scheduled routines
 
@@ -53,7 +61,7 @@ Use [F1 automations](../../f1-automations/SKILL.md) to look up, create, verify a
 
 An authorized recurring **Apex Codex LIGHT** runs one read-only LIGHT cycle per occurrence. Use the requested cadence, or hourly when no other cadence was specified; the repository's :04 LIGHT is the Claude orchestrator's routine, not this one. Use a finite schedule for a bounded window when supported. A faster active-wave sweep can run every 15 minutes for two hours when requested. The current connector’s shortest regular interval is 10 minutes per task. Manual LIGHT and FULL continue to run as one cycle.
 
-Use a one-time read-only **Apex Codex FULL canary** when the user requests scheduled FULL validation. Verify the resolved checkout, GitHub reads, native worker READY and a nonce reply. Enable recurring **Apex Codex FULL** only when recurring dispatch is explicitly authorized for the assigned scope and a canary verified the actual execution target and native controls. Each occurrence checks current ownership, queue overlaps and admission before acting. A scheduled run never creates or enables another schedule.
+Use a one-time read-only **Apex Codex FULL canary** when the user requests scheduled FULL validation. Verify the resolved checkout, GitHub reads, native worker READY and a nonce reply. Enable recurring **Apex Codex FULL** only when recurring dispatch is explicitly authorized for the assigned scope and a canary verified the actual execution target and native controls. Each occurrence checks current ownership, queue overlaps and admission before acting. A scheduled run never creates or enables another schedule. A schedule grants no independent PR launch authority.
 
 ## Backlog reconciliation before dispatch
 

@@ -358,7 +358,7 @@ const Paddock = (function () {
   }
 
   const Ui = (function () {
-  let dialog = null;
+  let dialog = null, title = null, body = null, closeBtn = null;
 
   function ensureDialog() {
     if (dialog) return dialog;
@@ -371,6 +371,20 @@ const Paddock = (function () {
     dialog.addEventListener("close", () => { if (!dialog.open) settleInvite(); });
     // Gamepad B sends a synthetic `cancel`, which no browser acts on: press CLOSE for it.
     dialog.addEventListener("cancel", (e) => { e.preventDefault(); document.getElementById("paddock-close")?.click(); });
+    // Head / scrolling body / foot, as every other sheet: a phone reaches the whole form, and CLOSE never scrolls away (#15660).
+    const sheet = Dom.el("div", "sheet"), head = Dom.el("div", "sheet-head"), foot = Dom.el("div", "sheet-foot");
+    title = Dom.el("h2");
+    title.id = "paddock-sheet-title";
+    head.appendChild(title);
+    body = Dom.el("div", "sheet-body pane");
+    body.id = "paddock-body";
+    closeBtn = Dom.el("button", "bigbtn alt");
+    closeBtn.type = "button";
+    closeBtn.id = "paddock-close";
+    closeBtn.onclick = () => { settleInvite(); dialog.hidden = true; if (typeof dialog.close === "function") dialog.close(); };
+    foot.appendChild(closeBtn);
+    sheet.append(head, body, foot);
+    dialog.appendChild(sheet);
     document.body.appendChild(dialog);
     return dialog;
   }
@@ -402,14 +416,13 @@ const Paddock = (function () {
   }
 
   function paint(G, paddock) {
-    const dlg = ensureDialog();
-    dlg.replaceChildren();
-    const title = Dom.el("h2", "", I18n.t("paddock.title", null, "PADDOCK MINI-LEAGUE"));
-    title.id = "paddock-sheet-title";
-    dlg.appendChild(title);
+    ensureDialog();
+    title.textContent = I18n.t("paddock.title", null, "PADDOCK MINI-LEAGUE");
+    closeBtn.textContent = I18n.t("paddock.close", null, "CLOSE");
+    body.replaceChildren();
     const note = Dom.el("p", "adv-help", I18n.t("paddock.note", null, "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system)."));
     note.setAttribute("data-help", "keep");
-    dlg.appendChild(note);
+    body.appendChild(note);
 
     const league = paddock.activeLeague();
     const day = G.daily?.dayKey ? G.daily.dayKey() : "1970-01-01";
@@ -423,17 +436,17 @@ const Paddock = (function () {
       displayName.id = "paddock-display-name";
       displayName.placeholder = I18n.t("paddock.displayName", null, "Your display name");
       displayName.setAttribute("aria-label", displayName.placeholder);
-      dlg.append(createName, displayName);
-      dlg.appendChild(Dom.el("p", "adv-help", I18n.t("paddock.joinHelp", null, "Or paste an invite link / code to join:")));
+      body.append(createName, displayName);
+      body.appendChild(Dom.el("p", "adv-help", I18n.t("paddock.joinHelp", null, "Or paste an invite link / code to join:")));
       const joinIn = Dom.el("textarea", "sel-chip");
       joinIn.id = "paddock-join-in";
       joinIn.rows = 2;
       joinIn.placeholder = I18n.t("paddock.joinPlaceholder", null, "#paddock=… or APXP0…");
-      dlg.appendChild(joinIn);
+      body.appendChild(joinIn);
       const status = Dom.el("p", "adv-help");
       status.id = "paddock-status";
       status.setAttribute("role", "status");
-      dlg.appendChild(status);
+      body.appendChild(status);
       const btnCreate = Dom.el("button", "sel-chip", I18n.t("paddock.create", null, "CREATE PADDOCK"));
       btnCreate.type = "button";
       btnCreate.onclick = () => {
@@ -456,15 +469,15 @@ const Paddock = (function () {
         if (joined.ok) { settleInvite(); repaint(G, paddock); }
         document.getElementById("paddock-status").textContent = joined.ok ? I18n.t("paddock.joined", { league: joined.league.name }, "Joined {league}.") : I18n.t("paddock.joinFailed", null, "Could not join.");
       };
-      dlg.append(btnCreate, btnJoin);
+      body.append(btnCreate, btnJoin);
     } else {
       const status = Dom.el("p", "adv-help");   // above the table: in view on a short phone
       status.id = "paddock-status";
       status.setAttribute("role", "status");
-      dlg.appendChild(status);
-      dlg.appendChild(row(I18n.t("paddock.league", null, "League"), league.name));
-      dlg.appendChild(row(I18n.t("paddock.you", null, "You"), league.selfName || "—"));
-      dlg.appendChild(row(I18n.t("paddock.today", null, "Today"), paddock.postedTodayNudge(league, day).label));
+      body.appendChild(status);
+      body.appendChild(row(I18n.t("paddock.league", null, "League"), league.name));
+      body.appendChild(row(I18n.t("paddock.you", null, "You"), league.selfName || "—"));
+      body.appendChild(row(I18n.t("paddock.today", null, "Today"), paddock.postedTodayNudge(league, day).label));
       const link = Paddock.encodeLink(league.id, league.name);
       if (link.ok) {
         const copyBtn = Dom.el("button", "sel-chip", I18n.t("paddock.copyInvite", null, "COPY INVITE LINK"));
@@ -478,7 +491,7 @@ const Paddock = (function () {
             if (!ok) status.scrollIntoView?.({ block: "nearest" });   // the button can be on screen without it
           });
         };
-        dlg.appendChild(copyBtn);
+        body.appendChild(copyBtn);
       }
       const importIn = Dom.el("textarea", "sel-chip");
       importIn.rows = 2;
@@ -499,21 +512,16 @@ const Paddock = (function () {
         }
         importStatus.textContent = resultNotice(res) || I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");   // "" is an invite: not a result code
       };
-      dlg.append(importIn, importBtn, importStatus);
-      dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisWeek", null, "THIS WEEK")));
+      body.append(importIn, importBtn, importStatus);
+      body.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisWeek", null, "THIS WEEK")));
       paddock.standings(league, "week", day).forEach((e, i) => {
-        dlg.appendChild(standingRow(e, i));
+        body.appendChild(standingRow(e, i));
       });
-      dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisSeason", null, "THIS SEASON")));
+      body.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisSeason", null, "THIS SEASON")));
       paddock.standings(league, "season", day).forEach((e, i) => {
-        dlg.appendChild(standingRow(e, i));
+        body.appendChild(standingRow(e, i));
       });
     }
-    const close = Dom.el("button", "sel-chip", I18n.t("paddock.close", null, "CLOSE"));
-    close.type = "button";
-    close.id = "paddock-close";
-    close.onclick = () => { settleInvite(); dialog.hidden = true; if (typeof dialog.close === "function") dialog.close(); };
-    dlg.appendChild(close);
   }
 
   function open(G, opts) {
@@ -531,6 +539,7 @@ const Paddock = (function () {
     const dlg = ensureDialog();
     dlg.hidden = false;
     if (typeof dlg.showModal === "function") dlg.showModal();
+    body.scrollTop = 0;   // the body outlives a close, and can come back at its old offset
     // After showModal: a live region announces only a change made while it is on screen.
     const status = staged ? document.getElementById("paddock-status") : null;
     const league = status && paddock.activeLeague();

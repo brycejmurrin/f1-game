@@ -1899,7 +1899,7 @@ GarageScene.init(gfx);
 // Transient FX particle pool (tyre smoke / sparks / kickup / rain spray) —
 // js/fx/particles.js; same injected-renderer pattern as CarMesh above.
 Particles.init(gfx);
-const { getCarDecalMesh, queueRearLights, drawMirrorLights } = CarMesh;
+const { getCarDecalMesh, queueRearLights, queueMirrorLights } = CarMesh;
 // Reusable { dy, roll } scratches for Tracks.banking — one for the physics step,
 // one for the render loop (both called once per car per frame) so banking() no
 // longer allocates a fresh object ~23×/frame.
@@ -7196,12 +7196,6 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // Same cloud-speed knob the SKY uses, so the ground cloud-shadow dapple + the
   // godray shafts freeze/slow in lockstep with the visible sky (0 = frozen sky).
   frame.cloudSpeed = LT.cloudSpeed;
-  // THE PAINTED PIT LANE, as (entry s, window length, side, lap length). The
-  // lane is a fragment-shader marking rather than geometry — one ribbon, one
-  // arc coordinate, so a road that branches and rejoins cannot be built here
-  // (js/race/pit-lane.js says what that cost). null until the tyre setting
-  // arms a lane, and the shaders test the zero LENGTH, so nothing paints.
-  frame.pitLane = pits.laneUniform(); frame.pitBox = pits.boxUniform();   // pitBox: where YOUR box is, for roadMarkings to draw
   if (typeof RubberLevel !== "undefined") frame.rubberLevel = RubberLevel.forCars(cars, lapsTarget);   // lazy with the race session; unset = the bake
   frame.crowdExcite = globalThis.CrowdAudio?.excite(dt, motionReduced()) || 0;   // LAZY_AUDIO; the stands rise with the cheer, sound on or off
   // frame.wetness: WeatherArc.syncWetness (wxArc.tick stands in only when
@@ -8352,14 +8346,14 @@ function render(dt) {
       if (c.isPlayer || mdx * mdx + mdy * mdy + mdz * mdz < 40 * 40) {
         const mSt = teamDecalState(pt, c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp);
         const cm = mSt.parts && mSt.parts._visual && mSt.parts._visual.cockpit;
-        drawMirrorLights(tmpMat, Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, carDraw.livOf(pt).bodyStyle), cm && cm.mirror));
+        queueMirrorLights(tmpMat, Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, carDraw.livOf(pt).bodyStyle), cm && cm.mirror));
       }
     }
     // The player's ERS strip and every car's throttle-lift after-fire (rivals
     // within 60 m, FieldLod): js/car/car-draw.js drawExhaustFx.
     carDraw.drawExhaustFx(c, tmpMat, c.isPlayer && isErsDeploying(c), FieldLod.flame(_lodD2, fovY));
   }
-  CarMesh.flushRearLights(); CarMesh.flushTailGlows();   // the rear lights and night tail glows queued above, one run each (TLX instances them; #14441, hunt 2 F3)
+  CarMesh.flushMirrorLights(); CarMesh.flushRearLights(); CarMesh.flushTailGlows();   // the rear lights and night tail glows queued above, one run each (TLX instances them; #14441, hunt 2 F3)
   // Flush all accumulated car decals in one decal-program block — not
   // interleaved with the lit body draws (~2 program+state flips per car).
   carDraw.flushDecals(night);

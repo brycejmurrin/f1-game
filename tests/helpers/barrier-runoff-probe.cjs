@@ -22,7 +22,7 @@ function maxWallPocket(arr, n) {
 
 function measureTrack(def, track) {
   const pit = track.pit;
-  const oppositePitBar = pit && !pit.painted
+  const oppositePitBar = pit
     ? (pit.side > 0 ? track.barL : track.barR)
     : null;
   let nonPitWindowMax = 0;

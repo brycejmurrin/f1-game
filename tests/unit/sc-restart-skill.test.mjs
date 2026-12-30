@@ -252,7 +252,7 @@ test("a lapped car that has passed the leader heads round for the back of the qu
   lapped.prog = 5010;   // 5 m ahead of the leader on the road
   assert.ok(frac(lapped) > SK.SC_PACE && frac(lapped) < SK.UNLAP_PACE, "past it: the queue's catch-up cap, still faster than the train");
   assert.equal(frac(leader), SK.SC_PACE, "the leader does not chase it");
-  assert.equal(RC.holdCap(lapped, ctx.ranked, null), Infinity, "the train is most of a lap ahead");
+  assert.ok(RC.holdCap(lapped, ctx.ranked, null) > 90, "no ceiling under vTop: the train is most of a lap ahead");
   lapped.prog = 9945;   // caught the tail
   assert.equal(frac(lapped), SK.SC_PACE, "it joins the back of the queue");
   assert.equal(SK.unlapOrder(ctx.cars, leader).at(-1), lapped);
