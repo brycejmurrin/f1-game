@@ -300,7 +300,7 @@ const GLXPost = (function () {
         const ds = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES);
         const cMax = cs && cs.length ? cs[0] : 0;
         const dMax = ds && ds.length ? ds[0] : 0;
-        // Desktop: 4× on GRAPHICS: ULTRA (apex26.gfxHigh=1); 2× on HIGH and
+        // Desktop: 4× on GRAPHICS: ULTRA and up (apex26.gfxPreset); 2× on HIGH and
         // below when the format supports it — halves MSAA fill vs the old
         // always-4 path while FXAA still cleans specular shimmer.
         // Mobile: no MSAA — two extra full-res multisampled surfaces
@@ -421,7 +421,9 @@ const GLXPost = (function () {
     }
 
     // (Re)allocate the scene + bloom render targets at the current size.
-    function createTargets() {
+    // releaseTo (#15552): the present size's long side when a photo or a DPR raise has just ended, else 0. A phone
+    // cover larger than that is rebuilt once, at releaseTo, so render-scale steps up to 1 still fit it.
+    function createTargets(releaseTo = 0) {
       if (!programsReady) return;
       const { width, height } = core.getSize();
       if (!postEnabled && width === targetW && height === targetH) return;
@@ -434,7 +436,8 @@ const GLXPost = (function () {
       // (equal-pixel orientation swap, or a scale step inside max(w,h)²) is a
       // logical update only — no dispose/realloc hitch that climbs PerfGov.
       // Desktop keeps exact alloc and must still rebuild on a real size change.
-      if (sceneTex && coverMode && allocW >= width && allocH >= height) {
+      const release = releaseTo > 0 && allocW > Math.max(releaseTo, width, height);
+      if (sceneTex && coverMode && !release && allocW >= width && allocH >= height) {
         targetW = width; targetH = height;
         ssaoW = Math.max(1, Math.floor(width / 2));
         ssaoH = Math.max(1, Math.floor(height / 2));
@@ -456,7 +459,7 @@ const GLXPost = (function () {
       msaaSamples = requestedSamples;
       // Phone / mobile-tier: allocate a square cover of max(w,h) so the first
       // portrait↔landscape flip never rebuilds (#3311). Desktop keeps exact size.
-      const cover = IS_MOBILE ? Math.max(1, width, height) : 0;
+      const cover = IS_MOBILE ? Math.max(1, width, height, release ? releaseTo : 0) : 0;
       const aw = cover || width, ah = cover || height;
       const internal = colorType === gl.HALF_FLOAT ? gl.RGBA16F : gl.RGBA8;
       // Slimmer formats where full RGBA16F is waste (bandwidth is the tiled-GPU

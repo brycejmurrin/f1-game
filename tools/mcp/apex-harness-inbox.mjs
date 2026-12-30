@@ -1,14 +1,20 @@
 // @doc Read paged messages from the Apex orchestrator inbox on GitHub issue #8679.
 import { REPO } from "../ci/github-api.mjs";
 import { BUS_HARNESSES, BUS_QUALIFIED_NAME_MAX, BUS_SUCCESSOR_PATTERN, isBusDestination, matchesBusDestination } from "../ci/lib/bus-routing.mjs";
+import { busAckIds } from "../ci/orch-restore.mjs";
 import { readHarnessGithub } from "./apex-harness-issue.mjs";
 import { readOrigin, safeText } from "./apex-harness-sessions.mjs";
+import { cleanHarnessText, limitTranscriptText, TRANSCRIPT_TEXT_LIMIT } from "./apex-harness-text.mjs";
 
 const issueNumber = 8679;
 const issueUrl = `https://github.com/${REPO}/issues/${issueNumber}`;
 const issue = { number: issueNumber, url: issueUrl };
 const successorAddress = new RegExp(BUS_SUCCESSOR_PATTERN);
-const kinds = new Set(["HELLO", "ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "ACK", "DONE", "ROTATE", "REPORT"]);
+/** The one home of the bus KIND list: other-hosts.md §Orchestrator bus names it, and its unit test compares the two.
+ *  From STATUS on, the kinds hosts send beyond the original ten (#12072 row 4, #15580). */
+export const BUS_KINDS = ["HELLO", "ACTIVE", "FALLBACK", "HANDBACK", "HANDOFF", "ASK", "ACK", "DONE", "ROTATE", "REPORT",
+  "STATUS", "REQUEST", "QUESTION", "NOTICE", "FYI"];
+const maxBody = 4096;
 const pageSize = 50;
 const maxPages = 8;
 const maxSeekPage = 2 ** 20;
@@ -32,7 +38,7 @@ export const HARNESS_INBOX = {
 
 function getComments(page, options) {
   return readHarnessGithub(`${issueNumber}/comments?per_page=${pageSize}&page=${page}`, {
-    ...options, maxBuffer: 2 * 1024 * 1024, jq: "[.[] | {id,html_url,created_at,body:.body[:4097]}]",
+    ...options, maxBuffer: 2 * 1024 * 1024, jq: `[.[] | {id,html_url,created_at,body:.body[:${maxBody + 1}]}]`,
   });
 }
 
@@ -70,25 +76,31 @@ function readReference(value) {
   return numbers.length === 1 ? { reference: numbers[0] } : { references: numbers };
 }
 
+/** One comment as a message, or `{ reason }`. Lenient on what the hosts really send (#15580): a long body is cut and
+ *  flagged `message_truncated`, never refused; `TO:` may list addresses; `ACK-ID:` may sit inside or after the fence. */
 function parseMessage(body) {
-  if (typeof body !== "string" || body.length > 4096) return { reason: "invalid_body" };
-  const lines = body.trim().split(/\r?\n/);
+  if (typeof body !== "string") return { reason: "invalid_body" };
+  const lines = body.slice(0, maxBody).trim().split(/\r?\n/);
   if (lines[0]?.trimEnd() !== "```bus") return { reason: "missing_bus_fence" };
   const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === "```");
   if (end === -1) return { reason: "unclosed_bus_fence" };
   if (lines.slice(end + 1).some(line => line.trim() === "```bus")) return { reason: "multiple_bus_fences" };
   const from = /^FROM:[ \t]*(claude|codex|grok):((?:[^\s`()]+)(?: [^\s`()]+){0,10})[ \t]*$/.exec(lines[1]);
-  const to = /^TO:[ \t]*(\S+)[ \t]*$/.exec(lines[2])?.[1];
+  const to = /^TO:[ \t]*(\S+(?:[ \t]*,[ \t]*\S+)*)[ \t]*$/.exec(lines[2])?.[1].split(/[ \t]*,[ \t]*/) ?? [];
   const kind = /^KIND:[ \t]*([A-Z]+)[ \t]*$/.exec(lines[3]);
-  const ref = end === 5 ? /^RE:[ \t]*(\S.*)$/.exec(lines[4].trimEnd()) : null;
-  if (!from || from[2].length > BUS_QUALIFIED_NAME_MAX || !isBusDestination(to ?? "") || !kind || !kinds.has(kind[1])
-      || (end !== 4 && !ref)) return { reason: "invalid_bus_headers" };
+  const extras = lines.slice(4, end).filter(line => !busAckIds(line).length);
+  const ref = extras.length === 1 ? /^RE:[ \t]*(\S.*)$/.exec(extras[0].trimEnd()) : null;
+  if (!from || from[2].length > BUS_QUALIFIED_NAME_MAX || !to.length || !to.every(isBusDestination)
+      || !kind || !BUS_KINDS.includes(kind[1]) || (extras.length && !ref)) return { reason: "invalid_bus_headers" };
   const message = lines.slice(end + 1).join("\n").trim();
-  if (!message || message.split("\n").length > 5) return { reason: "invalid_message_length" };
-  const ackId = kind[1] === "ACK" ? Number(/^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(message)?.[1]) : null;
-  return { from: safeText(`${from[1]}:${from[2]}`, 208), to, kind: kind[1],
-    ...(commentId(ackId) ? { replyToCommentId: ackId } : {}),
-    ...readReference(ref?.[1]), message: safeText(message) };
+  if (!message) return { reason: "invalid_message_length" };
+  const ackIds = kind[1] === "ACK" ? [...new Set(busAckIds(lines.slice(4, end).join("\n"), message))].filter(commentId) : [];
+  const { formatWarnings = [], ...reference } = readReference(ref?.[1]);
+  const { text, textTruncated } = limitTranscriptText(cleanHarnessText(message), TRANSCRIPT_TEXT_LIMIT, body.length > maxBody);
+  if (textTruncated) formatWarnings.push("message_truncated");
+  return { from: safeText(`${from[1]}:${from[2]}`, 208), to: to.join(", "), kind: kind[1],
+    ...(ackIds.length ? { replyToCommentId: ackIds[0] } : {}), ...(ackIds.length > 1 ? { replyToCommentIds: ackIds } : {}),
+    ...reference, ...(formatWarnings.length ? { formatWarnings } : {}), message: text };
 }
 
 export async function readHarnessInbox(args, { root, signal, mock, origin = readOrigin, commentsRead = getComments } = {}) {
@@ -143,7 +155,7 @@ export async function readHarnessInbox(args, { root, signal, mock, origin = read
         result.lastCommentId = id;
         const message = parseMessage(row.body);
         if (message.reason) result.malformed.push({ id, url, reason: message.reason });
-        else if (matchesBusDestination(message.to, harness, successor)) {
+        else if (message.to.split(", ").some(to => matchesBusDestination(to, harness, successor))) {
           const { message: detail, ...routing } = message;
           result.items.push({ id, url, createdAt: row.created_at, ...routing, ...(view === "messages" && { message: detail }) });
         }

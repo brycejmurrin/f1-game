@@ -1,7 +1,7 @@
 /* Apex 26 — AI STRATEGY: tyre-wear pace and the stint planner.
- * Moved out of AiDrive as one pure seam. AiDrive re-exports the same names,
- * so game.js and pit-lane.js keep calling AiDrive.*. traits() stays on AiDrive
- * (reused scratch); bindTraits runs on the first AiDrive call, not at eval. */
+ * Moved out of AiDrive as one pure seam; callers use AiStrategy.* directly.
+ * traits() stays on AiDrive (reused scratch); ai-drive.js calls bindTraits
+ * while it loads. */
 const AiStrategy = (function () {
   "use strict";
 
@@ -225,8 +225,8 @@ const AiStrategy = (function () {
         const fuel = 1 - (done + stints[i] / 2) / laps;
         cost += -(t.off + (taste[seq[i]] || 0)) * stints[i]
               // DIVIDED, NOT SUBTRACTED. The sim raises tyre LOAD by
-              // (1 + FUEL_LOAD·fuel) — js/physics/tyre-model.js fuelLoadMul,
-              // applied to the load that drives wear — so the life a set
+              // (1 + FUEL_LOAD·fuel) — js/physics/tyre-model.js, where
+              // `1 + FUEL_LOAD * fuelOf(c)` scales the load that drives wear — so the life a set
               // actually has is life / (1 + 0.22·fuel). The first-order
               // life × (1 − 0.22·fuel) is short by 4.84% at a full tank (0.7800
               // against 0.8197), 2.72% at three-quarters, 1.21% at half.

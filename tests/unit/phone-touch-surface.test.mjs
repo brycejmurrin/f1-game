@@ -3,7 +3,7 @@
  * 2026-09-02 phone audit (390x844 portrait / 844x390 landscape, HUD SIZE
  * 100/150/200 %). Everything here is what a mini-DOM or a css-rules read can
  * DEMONSTRATE; the cells that need a device screenshot are listed at the end
- * of this comment and in docs/TESTING.md §Field notes, not asserted.
+ * of this comment, not asserted.
  *
  * CONFIRMED and fixed in the same change:
  *   - the portrait blocker's three pills (#rotate-race / -controls / -exit)

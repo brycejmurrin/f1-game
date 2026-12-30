@@ -165,7 +165,7 @@ const VisorOptics = (function () {
     const owner = _fxOwner();
     return owner && owner.lookupFxCanvas ? owner.lookupFxCanvas(id, { after: after }) : null;
   }
-  // Read measured/crash pressure, never the user's tier floor: a healthy MEDIUM phone stays full.
+  // Measured/crash pressure, plus lookPostShed() (also true on GRAPHICS LOW); a healthy MEDIUM phone stays full.
   // Reuse the governor's settling/latch policy; resizing this canvas on each step would add allocation hitches.
   function _pressureBudget() {
     if (typeof GLX === "undefined" || !GLX.isMobile || typeof PerfGov === "undefined") return 0;

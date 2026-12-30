@@ -221,6 +221,11 @@ export const ALL_KINDS_SINCE = "2026-12-15T00:00:00Z";
 export const replyKind = (kind, at) => replyKinds.has(kind)
   || (Boolean(kind) && kind !== "ACK" && Date.parse(at) >= Date.parse(ALL_KINDS_SINCE));
 
+/** Every `ACK-ID:` line of the given texts, in order: one ACK may answer several requests (#12827 T2; a non-global exec
+ *  cleared the first). Hosts write the line inside the fence or after it, so both bus readers pass both (#15580). Pure. */
+export const busAckIds = (...texts) => texts.flatMap((text) =>
+  [...text.matchAll(/^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*\r?$/gm)].map((m) => Number(m[1])));
+
 function busMessage(comment) {
   const body = String(comment.body || "");
   const fence = busFence.exec(body);
@@ -230,8 +235,7 @@ function busMessage(comment) {
   if (!isBusActor(fields.FROM ?? "") || !isBusDestination(fields.TO ?? "")) return null;
   const detail = body.slice(fence[0].length);
   const refs = [...detail.matchAll(/https:\/\/github\.com\/brycejmurrin\/f1-game\/issues\/8679#issuecomment-(\d+)\b/g)];
-  // Every `ACK-ID:` line counts: one ACK may answer several requests (#12827 T2; a non-global exec cleared the first).
-  const explicit = [...detail.matchAll(/^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/gm)].map((m) => Number(m[1]));
+  const explicit = busAckIds(fence[1], detail);
   const legacy = /^c(\d+)(?=[ \t]|$)/.exec(fields.RE ?? "")?.[1] ?? (refs.length === 1 ? refs[0][1] : null);
   return { id: comment.id, createdAt: comment.created_at, from: busActorKey(fields.FROM), to: busActorKey(fields.TO),
     kind: fields.KIND?.toUpperCase(), replyTo: explicit.length ? explicit : [Number(legacy)], explicit: explicit.length > 0 };

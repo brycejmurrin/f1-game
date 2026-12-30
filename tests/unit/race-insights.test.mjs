@@ -391,6 +391,39 @@ test('a faultless race has an empty debrief, and reset clears it', () => {
   assert.equal(JSON.stringify(api.debrief()), '[]');
 });
 
+test('wentWell names one thing only when this race proves it (#15541)', () => {
+  const CLEAN = 'No car contact, no track-limits warnings';
+  const race = (car, ...ticks) => {
+    const f = fixture(); Object.assign(f.c, car);
+    f.tick({ prog: 40 }); for (const t of ticks) f.tick(t);
+    return f;
+  };
+  assert.equal(race({}).api.wentWell(race({}).c, 1), CLEAN);
+  let f = race({ gridPos: 8 }, { cutWarn: 1 });
+  assert.equal(f.api.wentWell(f.c, 5), 'Gained 3 places from the grid', 'a warning, so not clean');
+  assert.equal(f.api.wentWell(f.c, 7), 'Gained 1 place from the grid');
+  assert.equal(f.api.wentWell(f.c, 9), 'No car contact', 'places lost, and nobody touched');
+  f = race({}, { contactT: 1 });
+  assert.equal(f.api.wentWell(f.c, 3), 'No track-limits warnings');
+  f = race({}, { contactT: 1 }, { cutWarn: 1 });
+  assert.equal(f.api.wentWell(f.c, 3), null, 'nothing proven, nothing said');
+  // The counters outlive the bounded journal, and a penalty added at the flag never reaches it.
+  assert.equal(race({}).api.wentWell({ hits: 1, cuts: 2 }, 1), null);
+  assert.equal(race({}).api.wentWell({ wallHits: 1 }, 1), 'No car contact', 'a wall hit: not the clean line');
+  assert.equal(race({}).api.wentWell({ penalty: 5 }, 1), 'No car contact', 'penalised at the flag: not a clean race');
+  for (const out of [{ retired: true }, { dsq: 'one compound' }, { classified: false }])
+    assert.equal(race({}).api.wentWell({ gridPos: 9, ...out }, 2), null, JSON.stringify(out));
+  assert.equal(fixture().api.wentWell({}, 1), null, 'a race nobody watched proves no absence');
+});
+test('the debrief names a solo Practice goal only for the causes one can train (#15541)', () => {
+  const { api, tick, ctx } = fixture();
+  tick({ cutWarn: 1, penalty: 5, contactT: 1, offroad: true, retired: true });
+  assert.equal(JSON.stringify(api.debrief().map(d => [d.kind, d.goal])), JSON.stringify([['limits', 'corner'], ['penalty', null],
+    ['contact', null], ['surface', 'corner'], ['retirement', null]]));
+  const Store = vm.runInContext('MasteryStore', ctx);
+  for (const { goal } of api.debrief()) if (goal) assert.ok(Object.hasOwn(Store.DRILLS, goal) && !Store.needsRivals(goal), goal);
+});
+
 // ── the first drill that looks past the player's own car ─────────────────────
 // Every other goal judges the car alone against the road; a race start is only
 // meaningful relative to the cars you started beside.
@@ -432,6 +465,27 @@ test('a race start scores the places gained, ends at the first corner, and ranks
   assert.equal(last.clean, true, 'no contact, never left the track');
   assert.equal(last.score, -1, 'ONE place gained, stored negated so mastery Math.min ranks it above zero');
   assert.match(last.text, /gained 1 place — P2 to P1/);
+});
+
+test('a race start cannot end on a swerve before the first corner: it ends at that corner\'s exit (#15475)', () => {
+  const { api, c, G, tick, lead, back } = gridFixture();
+  G.track = { total: 1000, def: { turns: [0.3, 0.98] } };
+  c.prog = -100; c.s = 900; lead.prog = 90; back.prog = -120;   // a back row, 80 m short of the lap's LAST turn
+  assert.equal(api.startDrill('start'), true);
+  assert.equal(api.summary().drill.apexProg, 300, 'turn 1, not the last turn the back rows start behind');
+  c.prog = 900;                                // the same slot at a red-flag restart, a lap in
+  api.startDrill('start');
+  assert.equal(api.summary().drill.apexProg, 1300, 'a standing restart counts from the line too');
+  c.prog = -100; api.startDrill('start');
+  const run = (n, lateralAccel) => { for (let i = 0; i < n; i++) tick({ speed: 60, lateralAccel, prog: c.prog + 10, throttleDemand: 1 }); };
+  run(6, 0); run(4, 8); run(8, 0);             // away, then a swerve past the 40 m floor
+  assert.equal(api.summary().lastDrill, null, 'the swerve did not end the run');
+  assert.equal(api.summary().drill.phase, 0, 'the corner has yet to open');
+  // The car at 90 m is passed only now, after the swerve.
+  run(18, 0); run(6, 8); run(6, 0);
+  const last = api.summary().lastDrill;
+  assert.equal(last?.clean, true, 'the run ended at the corner exit');
+  assert.equal(last.score, -1, 'scored on the place held at the corner, not at the swerve');
 });
 
 test('a race start that never gets away fails with that reason rather than scoring zero', () => {
