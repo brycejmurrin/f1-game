@@ -294,12 +294,13 @@
         building(K(0.925 + i * 0.013), -1, 40, 24, 13, 24,
           { kind: i & 1 ? "drum" : "slab", wall: [0.88, 0.88, 0.90], window: [0.34, 0.40, 0.48], floor: 4.5 });
       }
-      every(46, (k) => {
-        const s = k / n, h = hash(k * 71 + 31);
-        if (!(s > 0.90 || s < 0.05) || h < 0.52) return;
-        motorhome(k, -1, 56 + h * 10, 10, 4, 6, { wall: [0.68 + h * 0.22, 0.68, 0.70] });
+      // The paddock is behind the pits, on the RIGHT: motorhomes behind the
+      // Paddock Club (OSM way 250086800, s 0.958-0.012), then the TV compound.
+      along(0.970, 0.009, 24, (k) => {
+        const h = hash(k * 71 + 31);
+        motorhome(k, 1, 56 + h * 10, 10, 4, 6, { wall: [0.68 + h * 0.22, 0.68, 0.70] });
       });
-      broadcastCompound(K(0.916), -1, 74, { vans: 3, dishes: 2, mastH: 9 });
+      broadcastCompound(K(0.962), 1, 74, { vans: 3, dishes: 2, mastH: 9 });
       for (const s of [0.975, 0.01, 0.03]) billboard(K(s), 1, 8, 12, 4.5, [0.20, 0.34, 0.70]);
 
       const arcStand = (s0, s1, side, gap, opts) => {
@@ -536,10 +537,11 @@
         }, { required: true });
       }
 
-      // Olympic Park railway station — north edge next to the GP start/finish grid.
-      // https://en.wikipedia.org/wiki/Sochi_Autodrom
+      // Olympic Park railway station, on the LEFT behind the civic blocks: OSM way
+      // 209179369, abeam s 0.950. The real one starts 200 m out; 83 m is as far as
+      // its slab still stands on the 100 m terrain ribbon.
       {
-        const a = anchor(K(0.008), 1, 62);
+        const a = anchor(K(0.950), -1, 83);
         const b = [a.r, a.u, a.t];
         modelGroup("sochi-olympic-park-station", {
           center: vadd(a.c, a.u, 10), size: [36, 22, 88], basis: b,
