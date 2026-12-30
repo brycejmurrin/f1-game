@@ -14,9 +14,6 @@
  *
  *   node tools/ci/queue-depth.mjs            # one `= queue ok|hold (...)` line
  *   node tools/ci/queue-depth.mjs --json     # the same, as data
- *   node tools/ci/queue-depth.mjs --write    # also write apex-status/queue-depth.json (gitignored)
- *   node tools/ci/queue-depth.mjs --write /workspace/apex-status/queue-depth.json
- *   node tools/ci/queue-depth.mjs --push "git push -u origin cursor/x"   # skip when the push starts no CI
  *
  * INFORMATIONAL since 2026-10-16 (CI/CD review #2333 finding 7): nothing refuses
  * a push on this line any more — the pool ran at 39 of 40 slots all day and a
@@ -42,23 +39,8 @@
  * the OS). A count that skipped live runs is a lower bound: the line and the
  * hold reasons say `≥`.
  *
- * PUSHES THAT START NO CI ARE NOT HELD (#2182). `--push "<command>"` reads the
- * destination branch of every `git push` in the command (pushTargets); when
- * every one is a branch with no open PR (ci.yml runs on push for the deploy
- * branch only; every PR push, draft or ready, starts CI since 2026-11-03), it prints
- * `= queue skip — push starts no CI (…)` and exits 0 without measuring.
- * Anything it cannot resolve is measured as before. bash-guard.sh and
- * sync-pr.mjs --push call it this way.
- *
- * THE ONE WAITER (#2383). `--wait <min>` blocks in ONE background command instead of a
- * send_later → wake → re-run → narrate loop: it polls every `--interval` s (default 30, min 10),
- * prints one line per poll with the in-flight/queued TREND (`134→112→72`), and exits 0 on
- * `= queue ok`, 124 on timeout. Hysteresis: after a hold it stays "hold" until ok has held
- * for 2 min (HYSTERESIS_MS). Errors, truncated counts and estimates interrupt
- * that window. An API error is retried; three in a row exit 3.
- *
  * Exit: 0 ok or hold (the gauge never blocks; read the line), 2 bad args,
- * 3 no token / API unreachable, 124 --wait timeout.
+ * 3 no token / API unreachable.
  *
  * REST (read 2026-10-14):
  *   https://docs.github.com/en/rest/actions/workflow-runs?apiVersion=2022-11-28#list-workflow-runs-for-a-repository
@@ -68,21 +50,14 @@
  *   https://docs.github.com/en/rest/actions/workflow-jobs?apiVersion=2022-11-28#list-jobs-for-a-workflow-run
  *     (job `status` queued | in_progress | completed | waiting | requested | pending; `labels`;
  *     `filter` latest (default) | all; per_page max 100; `total_count` required)
- *   https://docs.github.com/en/rest/pulls/pulls#list-pull-requests (`head=user:ref-name`, `state`)
  *   https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
  */
-import fs from "node:fs";
-import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, urlFor } from "./github-api.mjs";   // githubToken + curl -K - (token on stdin) + 64 MB maxBuffer
 import { batchGet, POOL as SNAPSHOT_POOL } from "../lib/pr-snapshot.mjs";
-import { branchPrPath } from "./lib/gh-rows.mjs";
-import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** Concurrent standard (Linux) job slots on the account. */
 export const LINUX_SLOTS = 40;
 /** Linux jobs in flight at which a push only adds wait: full slots with an empty queue is normal use; median queue wait is 86 s up to here, 264 s above (ACTIONS-AUDIT-2026-10-14 finding 6). */
@@ -113,7 +88,6 @@ export const REQUEST_CONCURRENCY = SNAPSHOT_POOL;
  *  in flight" because it never read them. Pending JOBS are still counted apart. */
 export const RUN_STATUSES = ["queued", "in_progress", "pending"];
 const QUEUED_RUN = new Set(["queued"]);
-export const DEFAULT_OUT = "apex-status/queue-depth.json";
 
 /** Job statuses that wait for a runner; `waiting` (an environment gate) holds no slot. */
 const QUEUED = new Set(["queued", "requested"]);
@@ -380,132 +354,10 @@ export function optionalWorkAdmission(snapshot) {
   return { proceed: true, message: `${count} Linux jobs in flight (${why})` };
 }
 
-// ── #2182: does this push start CI at all? ──────────────────────────────────
-const DEPLOY = DEPLOY_BRANCH;
-const OWNER = "brycejmurrin";
-/** git push options that take a separate value. */
-const PUSH_OPT_VALUE = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
-/** git push options that push something other than named branches. */
-const PUSH_WIDE = /^--(tags|all|branches|mirror|prune|delete)$|^-d$/;
-
-/**
- * The destination branch of every `git … push` in a command, or null when any
- * one cannot be named (a tag/--all push, a detached HEAD, no push). Pure.
- * @param {string} text the command (quotes are treated as word breaks)
- * @param {string} current the checked-out branch ("" when detached)
- */
-export function pushTargets(text, current) {
-  const out = [];
-  const re = /(?:^|[;&|({`'"\n]\s*)(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git((?:\s+-\S+(?:\s+[^-\s;&|'"]\S*)?)*?)\s+push\b([^;&|)`'"\n]*)/g;
-  let m, found = 0;
-  while ((m = re.exec(String(text || "")))) {
-    found++;
-    const toks = m[2].trim().split(/\s+/).filter(Boolean);
-    const pos = [];
-    for (let i = 0; i < toks.length; i++) {
-      const t = toks[i];
-      if (PUSH_WIDE.test(t)) return null;
-      if (PUSH_OPT_VALUE.has(t)) { i++; continue; }
-      if (t.startsWith("-")) continue;
-      pos.push(t);
-    }
-    const refs = pos.slice(1);
-    if (!refs.length) { if (!current) return null; out.push(current); continue; }
-    for (const ref of refs) {
-      let dst = ref.replace(/^\+/, "");
-      if (dst.includes(":")) dst = dst.slice(dst.indexOf(":") + 1);
-      dst = dst.replace(/^refs\/heads\//, "");
-      if (dst === "HEAD" || dst === "@") { if (!current) return null; dst = current; }
-      if (!dst || dst.includes("*") || dst.startsWith("refs/")) return null;
-      out.push(dst);
-    }
-  }
-  return found ? out : null;
-}
-
-/**
- * Does a push to `branch` start a CI run? The deploy branch's push starts
- * pages.yml (the train, which calls ci.yml); ci.yml runs on pull_request
- * otherwise, for every open PR — a draft gets the fast tier,
- * a ready PR the full tier (2026-11-03: no label or body-line opt-in).
- * `ci` is null when the lookup failed.
- */
-export function pushStartsCi(branch, request = api) {
-  if (branch === DEPLOY) return { ci: true, why: `${branch}: the deploy branch` };
-  const r = request(branchPrPath(branch, { owner: OWNER, perPage: 10 }));
-  if (r.error || !Array.isArray(r.json)) return { ci: null, why: `${branch}: PR lookup failed (${r.error || "no array"})` };
-  if (!r.json.length) return { ci: false, why: `${branch}: no open PR` };
-  const live = r.json.find((p) => !p.draft) || r.json[0];
-  return { ci: true, why: `${branch}: PR #${live.number}${live.draft ? " (draft: fast tier)" : ""}` };
-}
-
-/** Skip the gauge only when every target is known to start no CI. */
-export function pushVerdict(text, current, request = null) {
-  const targets = pushTargets(text, current);
-  if (!targets || !targets.length) return { skip: false, why: "push target unknown" };
-  // Default transport: the shared ETag-cached PR snapshot (a 304 is free).
-  let snap = null;
-  if (!request) { snap = createSnapshot(); request = snap.get; }
-  const reads = targets.map((b) => pushStartsCi(b, request));
-  snap?.save();
-  if (reads.some((x) => x.ci !== false)) return { skip: false, why: reads.map((x) => x.why).join("; ") };
-  const why = reads.map((x) => x.why).join("; ");
-  return { skip: true, why, line: `= queue skip — push starts no CI (${why}): not held` };
-}
-
-/** Minutes of continuous ok that turn a hold into a go (--wait). */
-export const HYSTERESIS_MS = 2 * 60_000;
-const WAIT_INTERVAL_S = 30;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const arrow = (xs) => xs.slice(-8).join("→");
-
-/**
- * Poll `measureFn` until the gauge has read ok for HYSTERESIS_MS straight (→ 0),
- * or `minutes` pass (→ 124). Every poll reports one line ending in the
- * in-flight / queued trend. Injectable measure, clock and sleep for tests.
- * @returns {Promise<{code:number, trend:{inFlight:number[], queued:number[]}, last:object|null}>}
- */
-export async function waitForOk({ minutes, intervalS = WAIT_INTERVAL_S, hysteresisMs = HYSTERESIS_MS, measureFn = measure, now = Date.now, wait = sleep, report = () => {} }) {
-  const deadline = now() + minutes * 60_000;
-  const trend = { inFlight: [], queued: [] };
-  let okSince = null, errors = 0, last = null, status = "unknown";
-  for (;;) {
-    const v = measureFn();
-    if (v.error) {
-      okSince = null;
-      status = "unknown";
-      if (++errors >= 3) { report(`= queue unknown — API: ${v.error} (3 polls in a row)`); return { code: 3, trend, last }; }
-      report(`= queue unknown — API: ${v.error}; retrying`);
-    } else {
-      errors = 0; last = v;
-      trend.inFlight.push(v.linux.inFlight); trend.queued.push(v.queued);
-      const incomplete = v.truncated || v.estimated;
-      status = incomplete ? "unknown" : v.hold ? "hold" : "settling";
-      okSince = status === "settling" ? (okSince ?? now()) : null;
-      const settled = okSince !== null && now() - okSince >= hysteresisMs;
-      const tail = `trend in-flight ${arrow(trend.inFlight)}, queued ${arrow(trend.queued)}`;
-      if (settled) { report(`${v.line} — ok held ${Math.round((now() - okSince) / 1000)}s; ${tail}`); return { code: 0, trend, last }; }
-      if (incomplete) report(`= queue unknown — ${v.truncated ? "truncated" : "estimated"} job count; ${tail}`);
-      else if (okSince !== null) report(`= queue settling (ok for ${Math.round((now() - okSince) / 1000)}s of ${Math.round(hysteresisMs / 1000)}s) — ${tail}`);
-      else report(`${v.line.replace(/ — .*/, "")} — ${v.reasons.join("; ")}; ${tail}`);
-    }
-    if (now() + intervalS * 1000 > deadline) {
-      report(`= queue timeout — still ${status} after ${minutes} min; ${last ? `trend in-flight ${arrow(trend.inFlight)}, queued ${arrow(trend.queued)}` : "no reading"}`);
-      return { code: 124, trend, last };
-    }
-    await wait(intervalS * 1000);
-  }
-}
-
 export function parseArgs(argv) {
-  const out = { json: false, write: null, push: null, wait: null, interval: WAIT_INTERVAL_S, intervalSet: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
+  const out = { json: false };
+  for (const a of argv) {
     if (a === "--json") out.json = true;
-    else if (a === "--wait") { const n = Number(argv[++i]); if (!(n > 0)) return { error: "--wait needs a number of minutes > 0" }; out.wait = n; }
-    else if (a === "--interval") { out.intervalSet = true; const n = Number(argv[++i]); if (!(n >= 10)) return { error: "--interval needs seconds ≥ 10" }; out.interval = n; }
-    else if (a === "--push") { if (argv[i + 1] === undefined) return { error: "--push needs the push command" }; out.push = argv[++i]; }
-    else if (a === "--write") out.write = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : DEFAULT_OUT;
     else return { error: `unknown arg: ${a}` };
   }
   return out;
@@ -513,13 +365,11 @@ export function parseArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/queue-depth.mjs [--json] [--write [path]] [--push "<git push command>"] [--wait <min> [--interval <s>]]
+  exitIfHelp(argv, `usage: node tools/ci/queue-depth.mjs [--json]
        node tools/ci/queue-depth.mjs --admit-optional
 
 Counts queued + running Actions JOBS by OS against ${LINUX_SLOTS} Linux / ${MACOS_SLOTS} macOS slots.
-Hold at ≥${LINUX_HOLD} Linux in flight, ≥${QUEUED_HOLD} queued, or ≥${MACOS_SLOTS} macOS. --write defaults to ${DEFAULT_OUT}.
---push: exit 0 with "= queue skip" when every pushed branch has no open PR.
---wait <min>: block (run it as ONE background task) until ok has held 2 min; prints the in-flight/queued trend each poll; exit 0 ok, 124 timeout.
+Hold at ≥${LINUX_HOLD} Linux in flight, ≥${QUEUED_HOLD} queued, or ≥${MACOS_SLOTS} macOS.
 --admit-optional: exit 1 at ${OPTIONAL_LINUX_LIMIT} Linux jobs in flight (${OPTIONAL_LINUX_LIMIT_TRAIN} while a train/* run is live) or unknown capacity to defer an optional browser group.
 The normal gauge is informational and never holds a push (AGENTS.md rule 4).
 Exit 0 = ok or hold (never blocks), 2 = bad args, 3 = API/token.`);
@@ -530,26 +380,8 @@ Exit 0 = ok or hold (never blocks), 2 = bad args, 3 = API/token.`);
   }
   const args = parseArgs(argv);
   if (args.error) { console.error(`queue-depth: ${args.error}`); process.exit(2); }
-  if (args.intervalSet && args.wait == null) {
-    console.error("queue-depth: --interval is only valid with --wait");
-    process.exit(2);
-  }
-  if (args.push !== null) {
-    const cur = gitTry(["branch", "--show-current"], { cwd: ROOT });
-    const p = pushVerdict(args.push, cur);
-    if (p.skip) { console.log(p.line); process.exit(0); }
-  }
-  if (args.wait != null) {
-    const w = await waitForOk({ minutes: args.wait, intervalS: args.interval, report: (l) => console.log(l) });
-    process.exit(w.code);
-  }
   const v = measure();
   if (v.error) { console.log(`= queue unknown — API: ${v.error}`); process.exit(3); }
-  if (args.write) {
-    const file = path.resolve(ROOT, args.write);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(v, null, 2) + "\n");
-  }
   console.log(args.json ? JSON.stringify(v, null, 2) : v.line);
   process.exit(0); // informational: a busy pool is not a refusal (retired 2026-10-16)
 }

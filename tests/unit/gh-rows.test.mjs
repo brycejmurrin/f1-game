@@ -42,14 +42,13 @@ test("branchPrPath: each caller's pinned pulls?head= string, including key order
   const owner = "brycejmurrin";
   const deploy = "claude/f1-game-project-26h3ng";
   // head-first, branch-only encoding: pr-board.test.mjs (pr-snapshot's own copy; tools/lib cannot import
-  // this module), queue-depth.test.mjs, needs-sync.test.mjs.
+  // this module), needs-sync.test.mjs.
   // state-first: prepush-live-run.test.mjs (prefix) and deploy-pr-rest.test.mjs (the full URL).
   // pair encoding keeps the colon as %3A where that caller encoded owner:branch as one value.
   const rows = [
     ["pr-snapshot", { perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=open&per_page=10"],
     ["needs-sync open", { perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=open&per_page=10"],
     ["needs-sync all", { state: "all", perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=all&per_page=10"],
-    ["queue-depth", { perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=open&per_page=10"],
     ["remote-group", { perPage: 5, order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Acursor%2Fx&per_page=5"],
     ["session-status", { order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Acursor%2Fx"],
     ["open-pr", { perPage: 10, order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Acursor%2Fx&per_page=10"],
