@@ -936,6 +936,35 @@ test("a saved map pushed off manual shifts keeps the position and gap displays r
   assert.deepEqual(written, {});
 });
 
+test("manual shifts never push Bryce's saved map over the mirror or the road: it shrinks instead (#15752)", () => {
+  // 852x393, his layout as painted (dom.json of racehud-sc bryce): map 59,7 174x174, the shift pair above the steer dock.
+  let manual = true;
+  const tile = (left, top, width, height, z = () => 1) => ({ getBoundingClientRect: () =>
+    ({ left, top, width: width * z(), height: height * z(), right: left + width * z(), bottom: top + height * z() }) });
+  const box = (t) => t.getBoundingClientRect();
+  const shift = tile(16, 150, 112, 112), controls = [shift, tile(132, 150, 112, 112), tile(16, 270, 229, 115), tile(629, 117, 195, 266), tile(705, 8, 131, 44)];
+  shift.classList = { contains: name => name === "touchbtn" || name === "shiftbtn" };
+  const readouts = [tile(255, 2, 353, 38), tile(355, 71, 141, 40), tile(719, 61, 82, 55), tile(569, 44, 78, 32)];
+  const { H, ctx, written } = load({}, { doc: {
+    readyState: "loading", documentElement: {},
+    body: { classList: { contains: name => name === "manual" && manual } },
+    getElementById: () => null,
+    querySelectorAll: sel => sel.includes("#hud-mirror") ? readouts : sel.includes(".hud-top") ? [readouts[0]] : sel === ".shiftbtn" ? (manual ? [shift] : []) : manual ? controls : controls.slice(2),
+  }, ctx: { getComputedStyle: () => ({ display: "flex", getPropertyValue: key => key === "--sal" ? "59px" : key === "--sab" ? "20px" : "0px" }) } });
+  const map = ctx.document.querySelector("#minimap"), num = (k, d) => parseFloat(map.props[k]) || d;
+  map.setAttribute("data-hl-user", "");
+  map.getBoundingClientRect = () => box(tile(59 + num("--hud-clear-x", 0), 7 + num("--hud-clear-y", 0), 174, 174, () => num("--hud-clear-s", 1)));
+  const fit = () => { H.keepUser(852, 393); return box(map); };
+  const r = fit(), road = { left: 284, right: 568, top: 0, bottom: 393 };
+  for (const b of [road, ...controls.map(box), ...readouts.map(box)])
+    assert.ok(r.left >= b.right || r.right <= b.left || r.top >= b.bottom || r.bottom <= b.top, JSON.stringify([r, b]));
+  assert.ok(r.width >= 87 && r.width < 174, `smaller, never under half: ${r.width}`);
+  assert.deepEqual(fit(), r, "a repeat pass is stable");
+  manual = false;
+  assert.deepEqual([fit().left, fit().top, fit().width], [59, 7, 174], "automatic gears give the saved spot and size back");
+  assert.deepEqual(written, {}, "the correction is never saved");
+});
+
 test("on Notch right a placed map can use the left gutter and expanded telemetry stays clear of the island", () => {
   let island = "right", height = 42;
   const viewport = { width: 852, height: 393 };

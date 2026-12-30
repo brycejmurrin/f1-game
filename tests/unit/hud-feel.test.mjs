@@ -1017,6 +1017,45 @@ test("a caution flag is SPOKEN through #announce-live, once per change", () => {
   assert.equal(live.textContent, "RACE CONTROL: SAFETY CAR");
 });
 
+test("a red-flag standing restart keeps the RED FLAG banner through the countdown (#15752)", () => {
+  const { dom, els, G, timers, tick } = boot();
+  const flush = () => { while (timers.length) timers.shift()(); };
+  G.cautionInfo = () => ({ level: 3 }); tick(); flush();
+  assert.equal(els.flag.classList.contains("flag-sc") || els.flag.className === "flag-sc", true);
+  G.cautionInfo = () => ({ level: 4 }); tick(); flush();
+  G.state = "count"; G.raceT = 41.5; G.feel = { restartPending: true }; G.cautionInfo = () => ({ level: 0 }); tick();
+  assert.equal(els.flag.hidden, false, "the banner stays while the grid forms");
+  assert.equal(dom.body.dataset.redRestart, "1", "and css/hud.css may step it under the start-light plate");
+  assert.equal(els.flag.textContent, "RED FLAG");
+  assert.equal(els.flag.className, "flag-red", "same plate as the safety car, in its own red");
+  assert.equal(timers.length, 0, "the flag already spoken is not spoken again");
+  G.state = "race"; tick();
+  assert.equal(els.flag.hidden, true, "lights out clears it");
+  assert.equal(dom.body.dataset.redRestart, undefined);
+  G.state = "count"; G.raceT = 0; G.feel.restartPending = false; tick();
+  assert.equal(els.flag.hidden, true, "a first start shows no red banner");
+  G.raceT = 41.5; tick();
+  assert.equal(els.flag.hidden, true, "nor does a replayed race's countdown, which carries a race clock");
+  G.practice = true; G.feel.restartPending = true; tick();
+  assert.equal(els.flag.textContent, "RED FLAG", "practice can be stopped and re-gridded too");
+  assert.equal(els.flag.hidden, false);
+});
+
+test("the restart's RED FLAG chip and radio card clear the start-light plate; the phone fixes keep their CSS (#15752)", () => {
+  const rules = cssRules(read("css/hud.css"));
+  const at = 'body[data-red-restart] :is(#hud-flag:not([data-hl]), #announce)';
+  // The plate's own box: its top, one lamp, and its padding twice. A change to either side has to move both.
+  assert.equal(decl(rules, "#lights", "top"), "calc((18svh + var(--sat)) / var(--hud-z))");
+  assert.equal(decl(rules, ".light", "height"), "max(26px, 2.1vw)");
+  assert.equal(decl(rules, "body", "--lamp-d"), decl(rules, ".light", "height"), "the step uses the real lamp");
+  assert.equal(decl(rules, "#lights", "padding"), "calc(var(--gap) * 7 / 6) calc(var(--gap) * 1.5)");
+  assert.equal(decl(rules, at, "--hud-gaps-b"),
+    "max(var(--gaps-b0), calc((18svh + var(--sat)) / var(--hud-z) + var(--lamp-d) + var(--gap) * 7 / 3))");
+  assert.equal(decl(rules, "body", "--gaps-b0"), "var(--hud-gaps-b, 0px)", "read on body, so the chip's own value is no cycle");
+  assert.equal(decl(rules, "#minimap[data-hl-keep]", "scale"), "calc(var(--hl-s, 1) * var(--hud-clear-s, 1))");
+  assert.equal(decl(rules, "#hud-tyre-bar", "height"), "max(14px, var(--fs-micro))");
+});
+
 test("minimap sector arcs are the podium metals from tokens — no purple, no red/green pair", () => {
   // Load the REAL TrackMaps.sectorColors against the sheet's own tokens, so the
   // map and CIRCUIT DETAIL are proven to read the same three.

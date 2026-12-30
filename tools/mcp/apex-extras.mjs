@@ -510,12 +510,17 @@ export function createExtras(ctx) {
       case "capture_shot": {
         const track = needTrack(a.track);
         const view = a.view ?? "park";
+        if (a.raceCamera !== undefined && (view !== "park" || a.raceCamera !== "helmet")) {
+          throw Object.assign(new Error("raceCamera"), {
+            refuse: refuse("bad_args", "raceCamera requires helmet with park placement.", "Use view park or omit raceCamera."),
+          });
+        }
         const clearance = ["orbit", "cinematic", "trackside"].includes(view) ? ["--clear"] : [];
         const out = assertSafeOut(`artifacts/shot-jobs/${track}-${randomUUID()}.png`);
         const placement = [String(a.timeoutS ?? 360), track, String(a.frac ?? 0.2), view];
         const settings = ["--backend", a.backend ?? "webgl2", "--gpu", a.gpu ?? "swiftshader",
           "--width", String(a.width ?? 1280), "--height", String(a.height ?? 720),
-          "--dpr", "1", "--tod", a.tod ?? "day", ...clearance];
+          "--dpr", "1", "--tod", a.tod ?? "day", ...clearance, ...(a.raceCamera ? ["--race-camera", a.raceCamera] : [])];
         return { argv: nodeArgv("shot/capture-job.mjs", ...placement, out, ...settings), requestInputs: [...placement, ...settings] };
       }
       case "shot_survey": {

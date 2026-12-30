@@ -43,7 +43,7 @@ test("in the box before the fit, planInfo reads the stop in progress, not the on
   let i = pits.planInfo(c);
   assert.equal(i.code, "M", "nextCode names the set this stop fits");
   assert.equal(i.next, 10, "…and the lap is the same stop's, not the second stop's lap 20");
-  assert.match(i.text, /BOX L10 M$/);
+  assert.match(i.text, /^BOX L10 · M$/);
   assert.equal(i.lapsToStop, 0);
   // The set is on: from here the plan looks ahead to the second stop.
   c.pitFitted = true; i = pits.planInfo(c);

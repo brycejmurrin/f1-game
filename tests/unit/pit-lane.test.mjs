@@ -1341,13 +1341,14 @@ test("planInfo reads the plan for the HUD: the stops, the next box lap, and the 
   c.lap = 5;
   let i = pits.planInfo(c);
   assert.equal(i.state, "");
-  assert.match(i.text, /^PLAN 1-STOP · BOX L12/);
+  assert.match(i.text, /^BOX L12 · [A-Z] · 1-STOP$/, "lap and tyre first: a narrow chip cuts the tail (#15752)");
   c.lap = 11; i = pits.planInfo(c);
   assert.equal(i.state, "soon"); assert.match(i.text, /^BOX NEXT LAP/);
   c.lap = 12; i = pits.planInfo(c);
   assert.equal(i.state, "now"); assert.match(i.text, /^BOX BOX BOX/);
   c.pitArmed = true; i = pits.planInfo(c);
   assert.equal(i.state, "", "a called stop carries no urgency of its own");
+  assert.equal(i.text, "BOX L12 · " + i.code, "a called stop reads lap and tyre alone, short enough for the phone chip");
   c.pitArmed = false; c.pitStops = 1; i = pits.planInfo(c);
   assert.match(i.text, /DONE/, "the plan is served");
   c.pitPlan = { stops: 0, seq: ["hard"], stints: [25], lapsAt: [] }; c.pitStops = 0;

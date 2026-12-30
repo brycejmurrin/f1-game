@@ -1972,7 +1972,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // NOT in the key: emissive, alpha, roughness, metalness, specular, clearcoat (#15649: a weather fade moves them
         // every frame). They are per-draw uniforms (tsl-lit.js perDrawUniforms, written by acquireMesh). Only alpha < 1
         // is, because it picks the blend state and the render list.
-        return (o.alpha !== undefined && o.alpha < 1 ? "t," : "o,") +
+        return ((instanced === 2 && o.fade) || (o.alpha !== undefined && o.alpha < 1) ? "t," : "o,") +
           _qk(o.detail, 0) + "," + _qk(o.carPaint, 0) + "," + _qk(o.sparkle, 1) +
           (o.carFinish ? "|cf" : "") +
           (o.doubleSided ? "|ds" : "") +
@@ -1980,7 +1980,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           (o.depthBias ? "|db" + o.depthBias[0] + "," + o.depthBias[1] : "") +
           (o.noDepthTest ? "|nd" : "") +
           (chunked ? "|ch" : "") +
-          (instanced === 2 ? "|ai" : instanced ? "|in" : "");
+          (instanced === 2 ? "|ai" : instanced ? "|in" : "") +
+          (instanced === 2 ? o.pairBase ? "|pr" : o.fade ? "|fd" : "" : "");   // #15701; fixed per bag, so not in the memo
       }
       // instanced: falsy = plain, 2 = attribute-instanced (R1's coalesced runs, _attrInst), else an InstancedMesh (no caller now).
       const _instMode = (i) => (i === 2 ? 2 : i ? 1 : 0);
@@ -1991,7 +1992,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // A NaN field compares false against itself, so a caller feeding one
         // degrades to rebuilding every frame — the behaviour before this memo,
         // never a stale key.
-        const tr = o.alpha !== undefined && o.alpha < 1, _qk = (v, d) => Math.round((v !== undefined ? v : d) * 128) / 128;
+        const tr = (instanced === 2 && !!o.fade) || (o.alpha !== undefined && o.alpha < 1), _qk = (v, d) => Math.round((v !== undefined ? v : d) * 128) / 128;
         const de = _qk(o.detail, 0), cp = _qk(o.carPaint, 0), sk = _qk(o.sparkle, 1);
         if (c !== undefined && c.tr === tr && c.de === de && c.cp === cp && c.sk === sk
           && c.cf === !!o.carFinish && c.ds === !!o.doubleSided && c.na === !!o.noAlphaWrite && c.nd === !!o.noDepthTest
@@ -2987,7 +2988,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let _coOn = true;
       _coOn = TLXUtil.latchOn("apex26.tlxCoalesce");
       const CO_CAP = 128, CO_STRIDE = 19;   // instances per run (a ring colour peaks at 88); floats each: mat4 + tint
-      const _coRuns = new Map();            // source geometry -> [run det > 0, run det < 0]
+      const _coRuns = new Map();            // source geometry -> [run det > 0, run det < 0, then the same two as a PAIR]
+      // A PAIR RUN (#15701, car-draw.js bodyOpt): two geometries equal but for `color`, drawn from the first's buffers
+      // with the second's colours as `color2`. Tint 1 = the first's instance, 0.999 = the second's.
+      const _coAlt = new WeakMap(), CO_PAIR_CAP = 8;   // second geometry -> first
       const _coStat = { recs: 0, inst: 0, fall: 0 };   // lifetime counters (coState)
       const _coReflect = new THREE.Matrix4().makeScale(-1, 1, 1);
       // three r186 NodeMaterial.setupPosition's instance step, verbatim in shape, on named attributes.
@@ -3033,32 +3037,43 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         return a;
       }
       let _aiDefault = null;   // materialFor(null, false, 2)
-      function _coRun(geo, neg) {
+      function _coRun(geo, neg, alt) {
         let pair = _coRuns.get(geo);
         if (!pair) _coRuns.set(geo, pair = [null, null]);
-        const s = neg ? 1 : 0;
-        if (pair[s]) return pair[s];
+        const s = (neg ? 1 : 0) + (alt ? 2 : 0), cap = alt ? CO_PAIR_CAP : CO_CAP;
+        if (pair[s] && pair[s].alt === alt) return pair[s];
+        if (pair[s]) { _coDrop(geo, true); return _coRun(geo, neg, alt); }   // the first geometry has a new partner
         const v = new THREE.BufferGeometry();   // geo's own vertex/index buffers, no copy (the _mirOf pattern)
         if (geo.index) v.setIndex(geo.index);
         for (const k in geo.attributes) v.setAttribute(k, geo.attributes[k]);
         v.drawRange.start = geo.drawRange.start; v.drawRange.count = geo.drawRange.count;
         for (let i = 0; i < geo.groups.length; i++) v.addGroup(geo.groups[i].start, geo.groups[i].count, geo.groups[i].materialIndex);
-        const a = new Float32Array(CO_CAP * CO_STRIDE);
+        const a = new Float32Array(cap * CO_STRIDE);
         for (let o = 16; o < a.length; o += CO_STRIDE) a[o] = a[o + 1] = a[o + 2] = 1;   // white: albedo x 1 is exact
         const ib = new THREE.InstancedInterleavedBuffer(a, CO_STRIDE, 1);
         ib.setUsage(_instUsage);   // A-H1: a plain Mesh, versioned per render(); _coAppend pushes each range
         for (let c = 0; c < 4; c++) v.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
         v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16)); let pb = null;
+        if (alt) {
+          v.setAttribute("color2", alt.attributes.color);
+          _coAlt.set(alt, geo); geo.__tlxPair = alt.__tlxPair = true;   // releaseGeometry frees a paired geometry's buffers
+          // Disposed with EITHER geometry, and three deletes every buffer a disposed geometry holds: let go of the survivor's.
+          v.dispose = function () {
+            this.index = null; for (const k in this.attributes) if (!this.attributes[k].isInterleavedBufferAttribute) delete this.attributes[k];
+            THREE.BufferGeometry.prototype.dispose.call(this);
+          };
+        }
         if (post && post.velocityOn && post.velocityOn()) {   // iP0..3, last frame's matrices: only with the velocity attachment (#14446)
-          pb = new THREE.InstancedInterleavedBuffer(new Float32Array(CO_CAP * 16), 16, 1).setUsage(_instUsage);
+          pb = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16, 1).setUsage(_instUsage);
           for (let c = 0; c < 4; c++) v.setAttribute("iP" + c, new THREE.InterleavedBufferAttribute(pb, 4, c * 4));
         }
         const m = new THREE.Mesh(v, unlitMat);
         m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
         if (neg) m.matrixWorld.copy(_coReflect);
+        m.userData.tlxCarMesh = geo.userData.tlxCar === false ? 0 : 1;   // as acquireMesh
         m.visible = false;
         _instAdd(m); _instRegistry.push(m);   // _showInstanced / _hideUndrawnInstanced, like every run
-        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1, key: "", ro: undefined, me: undefined, sp: undefined, cc: undefined, pb, neg, hist: pb && new Float32Array(CO_CAP * 16), hn: 0, hf: -1 });
+        return (pair[s] = { __tlx: true, imesh: m, ib, alt, instances: cap, visible: 0, rec: -1, key: "", ro: undefined, me: undefined, sp: undefined, cc: undefined, pb, neg, hist: pb && new Float32Array(cap * 16), hn: 0, hf: -1 });
       }
       // #14446, main pass: slot i's previous matrix is its last present's. Count changed, a present sat out, or a slot moved > 4 m
       // or > 0.5 m along its axle (another car's part): every slot is a point far off to the right, which all readers reject.
@@ -3075,9 +3090,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         b.hf = _presentN; b.hn = n; setRange0(b.pb, n * 16); b.pb.needsUpdate = true;
       }
       function _coAppend(geo, w, opts) {
-        if (!_coOn || !w || _drawMatMode || vizMat || !lit || geo.__tlxCasterOnly || (opts.alpha !== undefined && opts.alpha < 1) || skipBatches() || fxFor(geo, opts)) return false;
+        if (!_coOn || !w || _drawMatMode || vizMat || !lit || geo.__tlxCasterOnly || (!opts.fade && opts.alpha !== undefined && opts.alpha < 1) || skipBatches() || fxFor(geo, opts)) return false;
         const neg = w[0] * (w[5] * w[10] - w[6] * w[9]) - w[4] * (w[1] * w[10] - w[2] * w[9]) + w[8] * (w[1] * w[6] - w[2] * w[5]) < 0;
-        const b = _coRun(geo, neg), em = drawEm(opts), key = matKeyFor(opts, false, 2);
+        const fade = opts.fade, first = opts.pairBase && opts.pairBase.geo;   // fade: rings and spin discs, emissive and alpha per instance
+        const b = first ? _coRun(first, neg, opts.pairAlt.geo) : _coRun(geo, neg), em = fade ? 0 : drawEm(opts), key = matKeyFor(opts, false, 2);
         // This pass's run is live while its record is (resetRecs nulls it) — A6's sentinel.
         if (b.rec >= 0 && b.rec < drawList.n && drawList[b.rec].instanced === b) {
           const r = drawList[b.rec];
@@ -3086,7 +3102,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           const mat = key === b.key ? r.mat : materialFor(opts, false, 2, false, false, key);
           // One run is one draw: its per-draw uniforms (emissive, the four paint terms) must match too.
           if (r.mat !== mat || r.em !== em || b.ro !== opts.roughness || b.me !== opts.metalness || b.sp !== opts.specular
-            || b.cc !== opts.clearcoat || b.visible >= CO_CAP) { _coStat.fall++; return false; }
+            || b.cc !== opts.clearcoat || b.visible >= b.instances) { _coStat.fall++; return false; }
         } else {
           b.visible = 0; b.rec = drawList.n; b.key = key;
           b.ro = opts.roughness; b.me = opts.metalness; b.sp = opts.specular; b.cc = opts.clearcoat;
@@ -3095,12 +3111,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const a = b.ib.array, o = b.visible * CO_STRIDE;
         for (let k = 0; k < 16; k++) a[o + k] = w[k];
         if (neg) { a[o] = -w[0]; a[o + 4] = -w[4]; a[o + 8] = -w[8]; a[o + 12] = -w[12]; }   // R x W
+        if (fade) { a[o + 16] = drawEm(opts); a[o + 17] = opts.alpha; }
+        else if (first) a[o + 16] = geo === first ? 1 : 0.999;
         b.visible++; _coStat.inst++;
         setRange0(b.ib, b.visible * CO_STRIDE); b.ib.needsUpdate = true;
         return true;
       }
       // A freed source takes its runs (and their views) with it.
       function _coDrop(geo, later) {
+        const first = _coAlt.get(geo); if (first) { _coAlt.delete(geo); _coDrop(first, later); }
         const pair = _coRuns.get(geo);
         if (!pair) return;
         _coRuns.delete(geo);
@@ -3118,12 +3137,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       }
       // Warm the mirrored runs' pipelines (a visible run does not prove the scene warm did): wheels and shared rival paint, then the
       // rear lights (car-mesh.js _RL_RUN, #14441; HDR colours = own vertex layout). `front`: the garage crew's unreflected run.
-      const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75]], _CO_FRONT = [[{}, 1]];
+      const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75],
+        [{ doubleSided: true, pairBase: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true, fade: true }, 1.75], [{ roughness: 0.9, specular: 0, noAlphaWrite: true, fade: true }, 1]], _CO_FRONT = [[{}, 1]];
       async function _coWarm(front = false) {
         if (!_coOn || !lit || skipBatches()) return;
         for (const [i, [o, c]] of (front ? _CO_FRONT : _CO_WARM).entries()) {
           const g = _coProbes[i] || (_coProbes[i] = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [c, 1, 1, c, 1, 1, c, 1, 1], idx: [0, 1, 2] }));
-          const b = _coRun(g, !front), m = b.imesh;
+          const alt = o.pairBase && (_coProbes.alt || (_coProbes.alt = g.clone()));   // its own buffers: one shared by color and color2 is another vertex layout
+          const b = _coRun(g, !front, alt), m = b.imesh;
           b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1; setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
           m.count = 1; m.visible = true; m.material = materialFor(o, false, 2);
           try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
@@ -4370,6 +4391,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         meshByGeo.delete(geo);
         if (shadowSys && shadowSys.releaseGeometry) shadowSys.releaseGeometry(geo);   // its parked casters too
         _coDrop(geo, !_ownershipFreeDepth);   // R1: its coalesced runs (often the instanced lit program's last holder)
+        if (geo.__tlxPair) { if (geo.index) releaseAttribute(geo.index); for (const k in geo.attributes) releaseAttribute(geo.attributes[k]); }   // drawn only in pairs, three never listed it: its dispose() frees nothing
         _decalDrop(geo);   // F3: its batched decal run (immediate: no measured pipeline loss, and tlx-probes pins it)
       }
 

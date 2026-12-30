@@ -11,6 +11,7 @@ import { gitOut, gitRun } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { loadGroups } from "../gen/gen-test-groups.mjs";
 import { DEPLOY_BRANCH, selectionReceipt, G_CONTRACT, ROSTER_MANIFEST, coupledTests } from "./pick-tests.mjs";
 import { TRACKED, circuitsOf, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
@@ -286,7 +287,6 @@ export const GENERATED_FILES = Object.freeze({
   "tests/data/ratchets.json": { source: "tests/data/ratchets.d/*.json", always: true },
   "docs/agent-index.json": { source: "tools/docs/gen-agent-index.mjs", always: true },
   "docs/agent-output/catalog.json": { source: "tools/gen/gen-output-surface.mjs", always: true },
-  "docs/AGENT-HOOKS.md": { source: ".claude/hooks/*", always: true },
   "tools/README.md": { source: "tools/**/@doc headers", always: true },
   "CHANGELOG.md": { source: "docs/changelog.d/*", always: true },
   "version.json": { source: "tools/ci/bump-cache.mjs", always: true },
@@ -852,11 +852,213 @@ function jsTreeScanners(files = null, { timings = loadTimings([TIMINGS_FILE]), m
   return _jsTreeScanners;
 }
 
-/** The js/ scanners a diff selects: none without a js/ path; an injected `allFiles` runs them only with `jsScan`. */
+/** Whole-tree js/ safety scanners (#14353, #15266). Any js/ edit can trip them, even when the file never named them. */
+const JS_SAFETY_SCANNERS = Object.freeze([
+  "tests/unit/apex-events-names.test.mjs",
+  "tests/unit/docs-integrity.test.mjs",
+  "tests/unit/class-usage.test.mjs",
+  "tests/unit/store-registry.test.mjs",
+  "tests/unit/html-sink-lint.test.mjs",
+  "tests/unit/settings-defaults.test.mjs",
+  "tests/unit/vstd-invariant.test.mjs",
+]);
+const JS_SAFETY_SET = new Set(JS_SAFETY_SCANNERS);
+/** Tree-count / ratchet tests whose js/ metrics move when any js/ file changes. */
+const JS_METRIC_SCANNER_RE = /(?:^|\/)(?:ratchets(?:-[^/]+)?|tree-counts(?:-[^/]+)?)\.test\.mjs$/;
+/** Walk tools whose js/ listing is a side door: a CSS or tests/unit ratchet test that only imports them is no js/ scan. */
+const RATCHET_WALK_TOOLS = new Set(["tools/check/ratchets.mjs", "tools/check/tree-counts.mjs"]);
+const JS_PATH_LIT_RE = /["'`]((?:js\/)[^"'`]+)["'`]/g;
+const JS_DIR_LIT_RE = /["'`](js\/(?:[^"'`]+\/)?)["'`]/g;
+const WALKS_JS_ROOT_RE = /(?:readdirSync|opendirSync|globSync|jsFiles|walk)\s*\([^)]*["'`]js\/?["'`]|=\s*["'`]js["'`]\s*[,)]|join\([^)]*["'`]js["'`]/;
+const ES_IMPORT_RE = /(?:import\s+(?:[^'"\n]+from\s+)?|export\s+[^'"\n]*from\s+|require\s*\(\s*)["']([^"']+)["']/g;
+const ES_EXPORT_RE = /\bexport\s+(?:async\s+)?(?:function|class|const|let|var|\{)/;
+
+let _manifestCache = null;
+function loadManifest(root = ROOT) {
+  if (_manifestCache && _manifestCache.root === root) return _manifestCache.mod;
+  try {
+    const req = createRequire(path.join(root, "tools/ci/tooling-fast-select.mjs"));
+    const mod = req(path.join(root, "tools/manifest.cjs"));
+    _manifestCache = { root, mod };
+    return mod;
+  } catch (_) {
+    _manifestCache = { root, mod: null };
+    return null;
+  }
+}
+
+function rosterNeighbors(file, root = ROOT) {
+  const man = loadManifest(root);
+  const edges = man?.HARD_EDGES;
+  if (!Array.isArray(edges)) return [];
+  const out = [];
+  for (const pair of edges) {
+    if (!Array.isArray(pair) || pair.length < 2) continue;
+    if (pair[0] === file) out.push(pair[1]);
+    else if (pair[1] === file) out.push(pair[0]);
+  }
+  return out;
+}
+
+function rosterHas(file, root = ROOT) {
+  const man = loadManifest(root);
+  if (!man) return false;
+  const hit = (v) => Array.isArray(v) ? v.some(hit) : (v && typeof v === "object") ? Object.values(v).some(hit) : v === file;
+  return ["FULL", "DEFERRED", "LAZY_AGENT"].some((k) => hit(man[k]))
+    || Object.keys(man).some((k) => /^LAZY_/.test(k) && hit(man[k]));
+}
+
+/** Read a changed js/ file. null = deleted, unreadable, or unparseable (fail wide). */
+function readChangedJs(file, opts = {}) {
+  if (opts.jsFileSrc) {
+    const src = opts.jsFileSrc(file);
+    return src == null ? null : String(src);
+  }
+  if (opts.filePairs && opts.filePairs[file] && opts.filePairs[file].after != null) return String(opts.filePairs[file].after);
+  const root = opts.root || ROOT;
+  try {
+    const src = fs.readFileSync(path.join(root, file), "utf8");
+    if (src.includes("\0")) return null;
+    return src;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Classic IIFE / window globals and ES export names a js/ source defines. */
+function definedGlobals(src) {
+  const out = new Set();
+  GLOBAL_DEF_RE.lastIndex = 0;
+  for (let m; (m = GLOBAL_DEF_RE.exec(src));) if (/[a-z]/.test(m[1])) out.add(m[1]);
+  for (const m of src.matchAll(/\bexport\s+(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)/g)) out.add(m[1]);
+  for (const m of src.matchAll(/\bexport\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) out.add(m[1]);
+  return out;
+}
+
+/** What a changed js/ file exports, imports, and reads as classic-script globals, plus roster neighbours. */
+function jsChangeSurface(file, src, opts = {}) {
+  const root = opts.root || ROOT;
+  const globals = opts.moduleGlobals || moduleGlobals(root);
+  const defs = definedGlobals(src);
+  const refs = new Set();
+  const code = stripJsComments(src);
+  for (const m of code.matchAll(/\b[A-Z][\w$]*\b/g)) if (globals.has(m[0])) refs.add(m[0]);
+  const imports = new Set();
+  ES_IMPORT_RE.lastIndex = 0;
+  for (let m; (m = ES_IMPORT_RE.exec(code));) {
+    const spec = m[1];
+    if (spec.startsWith(".")) imports.add(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
+    else if (spec.startsWith("js/")) imports.add(spec);
+  }
+  const deps = new Set([file, ...imports, ...rosterNeighbors(file, root)]);
+  for (const g of refs) for (const p of globals.get(g) || []) deps.add(p);
+  const dirs = new Set();
+  for (const p of deps) {
+    const slash = p.lastIndexOf("/");
+    if (slash > 0) dirs.add(p.slice(0, slash + 1));
+  }
+  return { file, defs, refs, imports, deps, dirs, roster: rosterHas(file, root), esm: ES_EXPORT_RE.test(code) || imports.size > 0 };
+}
+
+function scanRead(f, opts = {}) {
+  if (opts.jsScan?.read) return opts.jsScan.read(f) || "";
+  const root = opts.root || ROOT;
+  try { return fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { return ""; }
+}
+
+/** Scanner source plus the helpers / check tools it loads, optionally skipping ratchet walk tools. */
+function scannerCorpus(f, opts = {}, { skipRatchetWalk = false } = {}) {
+  const seen = new Set();
+  const queue = [f];
+  let text = "";
+  while (queue.length) {
+    const cur = queue.shift();
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    if (skipRatchetWalk && RATCHET_WALK_TOOLS.has(cur)) continue;
+    const src = scanRead(cur, opts);
+    text += `\n${src}`;
+    for (const m of src.matchAll(CHECK_TOOL_RE)) queue.push(m[1]);
+    REL_PIN_RE.lastIndex = 0;
+    for (const m of src.matchAll(REL_PIN_RE)) {
+      const rel = path.posix.normalize(path.posix.join(path.posix.dirname(cur), m[1]));
+      if (SCAN_MODULE_RE.test(rel) || rel.startsWith("tools/check/")) queue.push(rel);
+    }
+  }
+  return text;
+}
+
+function corpusMentions(text, token) {
+  if (!token) return false;
+  if (token.includes("/")) return text.includes(token);
+  return new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text);
+}
+
+function scannerJsScope(text) {
+  const paths = new Set();
+  const dirs = new Set();
+  JS_PATH_LIT_RE.lastIndex = 0;
+  for (let m; (m = JS_PATH_LIT_RE.exec(text));) {
+    const p = m[1].replace(/\/+$/, "");
+    if (p.endsWith(".js")) paths.add(p);
+    else dirs.add(p.endsWith("/") ? p : `${p}/`);
+  }
+  JS_DIR_LIT_RE.lastIndex = 0;
+  for (let m; (m = JS_DIR_LIT_RE.exec(text));) {
+    const d = m[1];
+    if (d.endsWith("/")) dirs.add(d);
+  }
+  const walks = WALKS_JS_ROOT_RE.test(text) || JS_DIR_RE.test(text) || sweepsRoster(text);
+  const names = [...text.matchAll(/\b[A-Z][\w$]*\b/g)].map((m) => m[0]);
+  return { paths, dirs, walks, names: new Set(names), closed: !walks && (paths.size > 0 || dirs.size > 0) };
+}
+
+function surfaceHits(scope, text, surface) {
+  if (corpusMentions(text, surface.file)) return true;
+  for (const g of surface.defs) if (corpusMentions(text, g)) return true;
+  for (const g of surface.refs) if (corpusMentions(text, g)) return true;
+  for (const p of surface.deps) if (corpusMentions(text, p)) return true;
+  for (const d of surface.dirs) if (text.includes(d) || [...scope.dirs].some((x) => d.startsWith(x) || x.startsWith(d))) return true;
+  for (const p of scope.paths) if (surface.deps.has(p) || p === surface.file) return true;
+  return false;
+}
+
+/** True when this scanner should run for the changed js/ surfaces. Unknown scope stays (fail wide). */
+function scannerAppliesToJs(scanner, surfaces, opts = {}) {
+  if (JS_SAFETY_SET.has(scanner) || JS_METRIC_SCANNER_RE.test(scanner)) return true;
+  const own = scannerCorpus(scanner, opts, { skipRatchetWalk: true });
+  const full = scannerCorpus(scanner, opts);
+  const scope = scannerJsScope(own || full);
+  if (surfaces.some((s) => surfaceHits(scope, own || full, s))) return true;
+  // Whole-tree walk of js/ or the roster: any changed js/ file can introduce the pattern.
+  if (scope.walks) return true;
+  // Detected only because a ratchet/tree-count tool walks js/: keep when the test itself is a js metric, else drop.
+  const fullScope = scannerJsScope(full);
+  if (fullScope.walks && !(own && scannerJsScope(own).walks) && !scope.closed) return JS_METRIC_SCANNER_RE.test(scanner);
+  // Closed list of files/dirs that missed every surface: drop.
+  if (scope.closed) return false;
+  // Scope cannot be determined.
+  return true;
+}
+
+/** The js/ scanners a diff selects: none without a js/ path; an injected `allFiles` runs them only with `jsScan`.
+ *  Narrowed (#15813) to scanners that refer to the changed file, its exports/globals, or an import/dependency,
+ *  plus generic safety scanners. Deleted, unreadable or unparseable js/ files keep every scanner (fail wide). */
 function jsScannersFor(changed, opts) {
-  if (!changed.some((f) => /^js\//.test(String(f).replace(/\\/g, "/")))) return [];
-  if (opts.jsScan) return jsTreeScanners([...(opts.allFiles || TOOLING_FAST_FILES), ...(opts.topicalFiles || [])], opts.jsScan);
-  return opts.allFiles ? [] : jsTreeScanners();
+  const jsChanged = changed.map((f) => String(f).replace(/\\/g, "/")).filter((f) => /^js\//.test(f));
+  if (!jsChanged.length) return [];
+  let scanners;
+  if (opts.jsScan) scanners = jsTreeScanners([...(opts.allFiles || TOOLING_FAST_FILES), ...(opts.topicalFiles || [])], opts.jsScan);
+  else if (opts.allFiles) return [];
+  else scanners = jsTreeScanners();
+  const surfaces = [];
+  for (const f of jsChanged) {
+    if (!/\.js$/.test(f)) return scanners;
+    const src = readChangedJs(f, opts);
+    if (src == null) return scanners;
+    surfaces.push(jsChangeSurface(f, src, opts));
+  }
+  return scanners.filter((s) => scannerAppliesToJs(s, surfaces, opts));
 }
 
 /** WHOLE-ROSTER READERS (lens 11 N2, 2026-12-03). A unit test that walks every circuit (`Tracks.LIST`, the
