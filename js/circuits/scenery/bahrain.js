@@ -777,8 +777,8 @@
       tyreWall(0.838, 0.88, 1, 8, TYRE_CAP);
       yield;
       guardrail(0.73, 0.90, -1, 8, [0.80, 0.80, 0.82]);
-      sponsorHoarding(0.80, 0.857, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
-      sponsorHoarding(0.8645, 0.89, -1, 8, RAIL_ADS);
+      sponsorHoarding(0.80, 0.857, -1, 8.1, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.8645, 0.89, -1, 8.1, RAIL_ADS);
       floodMast(K(0.79), -1, 32, 38);
       lightBank(K(0.86), 1, 36);
       grandstandEx(0.86, 1, 32, 30, null, null, { livery: "steel", pylons: true });

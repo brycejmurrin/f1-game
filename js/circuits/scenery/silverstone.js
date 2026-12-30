@@ -1115,17 +1115,21 @@
         });
       }
 
+      // Between a car's reach and the catch fence (gap 11.5). The gaps are where a straight board would cut into
+      // a tight bend, or stand on another stretch of road's run-off (#15350).
       for (const [s0, s1, side] of [
         [0.97, 0.09,  1], [0.97, 0.09, -1],   // Copse / National straight
-        [0.09, 0.18, -1], [0.09, 0.18,  1],   // Maggotts > Chapel
+        [0.09, 0.18, -1], [0.09, 0.108, 1], [0.1118, 0.18, 1],   // Maggotts > Chapel
         [0.28, 0.35,  1], [0.28, 0.35, -1],   // Stowe > Vale
-        [0.36, 0.43,  1], [0.36, 0.43, -1],   // Club
+        [0.36, 0.4235, 1], [0.36, 0.4112, -1], [0.419, 0.43, -1],   // Club
         [0.44, 0.52, -1],                      // pit straight, opposite the Wing
         [0.53, 0.60,  1], [0.53, 0.60, -1],   // Abbey / Farm
-        [0.60, 0.72,  1], [0.60, 0.72, -1],   // Village / Loop / Aintree
-        [0.76, 0.86, -1], [0.76, 0.86,  1],   // Brooklands / Luffield
+        [0.60, 0.6247, 1], [0.6346, 0.72, 1],   // Village / Loop / Aintree
+        [0.60, 0.6494, -1], [0.6613, 0.6843, -1], [0.6901, 0.72, -1],
+        [0.76, 0.8013, -1], [0.805, 0.8157, -1], [0.8215, 0.86, -1],   // Brooklands / Luffield
+        [0.76, 0.8362, 1], [0.842, 0.8568, 1],
         [0.86, 0.96, -1], [0.88, 0.96,  1],   // Woodcote > National
-      ]) sponsorHoarding(s0, s1, side, 9.5, { palette: SPONSOR, step: 12 });
+      ]) sponsorHoarding(s0, s1, side, 10.65, { palette: SPONSOR, step: 12 });
 
       for (const [s0, s1, side] of [
         [0.96, 0.10,  1], [0.96, 0.10, -1],

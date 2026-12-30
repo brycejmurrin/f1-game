@@ -277,9 +277,9 @@
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
       }
       wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
-      sponsorHoarding(0.09, 0.12, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.092, 0.12, -1, 7.05, RAIL_ADS);
       sponsorHoarding(0.55, 0.59, 1, 7, RAIL_ADS);
-      sponsorHoarding(0.65, 0.69, 1, 7, RAIL_ADS);
+      sponsorHoarding(0.652, 0.69, 1, 7.05, RAIL_ADS);
       sponsorHoarding(0.83, 0.87, -1, 7, RAIL_ADS);
       fence(0.95, 0.05, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       fence(T8A + 0.010, T8B - 0.010, 1, 12, 4, [0.74, 0.76, 0.80]);
@@ -362,7 +362,7 @@
         }
       }
       // Behind the driving limit on the open straight; in front of T1's barrier it keeps its line.
-      for (const [s0, s1, gap] of [[0.940, 0.0384, 10.1], [0.0404, 0.070, 6.5]]) sponsorHoarding(s0, s1, -1, gap, {
+      for (const [s0, s1, gap] of [[0.940, 0.0384, 10.1], [0.0404, 0.0545, 6.5], [0.0587, 0.070, 6.5]]) sponsorHoarding(s0, s1, -1, gap, {
         h: 1.3, step: 12, palette: BOARDS,
       });
       for (const [s0, s1] of [[0.1, 0.32], [T8B + 0.005, 0.91]]) {

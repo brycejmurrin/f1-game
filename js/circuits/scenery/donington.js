@@ -577,7 +577,7 @@
       // No grandstandEx here — at every gap the crowdBank buried into the
       // Goddards exit berm (ground-audit). Viewing is the spectatorHill below
       // plus the S/F stands; Hollywood is the required landmark this wave.
-      sponsorHoarding(0.930, 0.972, -1, 13, { step: 12, palette: BOARDS });
+      for (const [s0, s1] of [[0.930, 0.9425], [0.948, 0.972]]) sponsorHoarding(s0, s1, -1, 13, { step: 12, palette: BOARDS });
       marshalPost(K(0.9437), 1, 14);
       building(K(0.962), 1, 24, 8, 5.0, 10, { wall: WALL_2 });
       guardrail(0.925, 0.985, -1, 11.5, ARMCO);

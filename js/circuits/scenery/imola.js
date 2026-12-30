@@ -867,8 +867,8 @@
       guardrail(0.43, 0.56, 1, 2.8, [0.74, 0.75, 0.77]);
       fence(0.43, 0.49, 1, 6.5, 4.0, [0.56, 0.59, 0.60], { style: "chainlink" });
       guardrail(0.775, 0.88, -1, 2.8, [0.76, 0.77, 0.79]);
-      sponsorHoarding(0.02, 0.14, -1, 2.86, RAIL_ADS);
+      for (const [s0, s1] of [[0.02, 0.0868], [0.0955, 0.14]]) sponsorHoarding(s0, s1, -1, 2.88, RAIL_ADS);   // bare rail through the tight bend
       sponsorHoarding(0.44, 0.55, 1, 2.86, RAIL_ADS);
-      sponsorHoarding(0.78, 0.8435, -1, 2.86, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.78, 0.8435, -1, 2.9, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.859, 0.875, -1, 2.86, RAIL_ADS);
     };

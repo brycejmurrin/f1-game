@@ -492,7 +492,7 @@
         palette: [[0.02, 0.50, 0.46], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]].flatMap((c) => [c, c, c]),
       });
       // In front of the 0.78-0.86 rail at gap 8; before it, open run-off: behind the driving limit.
-      for (const [s0, s1, gap] of [[0.748, 0.778, 10.1], [0.780, 0.858, 8]]) sponsorHoarding(s0, s1, -1, gap, {
+      for (const [s0, s1, gap] of [[0.748, 0.778, 10.1], [0.783, 0.858, 9.3]]) sponsorHoarding(s0, s1, -1, gap, {
         h: 1.35, step: 12, style: "led",
         palette: [[0.02, 0.50, 0.46], [0.94, 0.93, 0.90], [0.88, 0.16, 0.14], [0.96, 0.80, 0.10]].flatMap((c) => [c, c, c]),
       });

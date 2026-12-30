@@ -459,7 +459,7 @@
       //     close enough to read the empty window openings. A second rank
       //     stands behind them so the wall of shells has thickness.
       guardrail(0.735, 0.800, -1, 8, RAIL);
-      sponsorHoarding(0.750, 0.795, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.750, 0.795, -1, 8.15, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.960, 0.055, -1, 13, RAIL_ADS);   // opposite the pits
       for (let i = 0; i < 8; i++) {                     // blank frontage, no glazing
         const h = hash(i * 41 + 7);
