@@ -224,6 +224,21 @@ test("awareness shortens the stuck dig-out threshold", () => {
   assert.ok(A.stuckThreshold(mid) > 0.4 && A.stuckThreshold(mid) < 1.2);
 });
 
+test("local wetness and fog widen open headway without stacking or costing a pass (#15548)", () => {
+  const gap = (wet, fog, tight = 0, street = false, speed = 40) =>
+    A.followGap(mid, street, speed, tight, null, 0, null, null, 0, wet, fog);
+  const dry = A.followGap(mid, false, 40);
+  assert.equal(gap(0, false), dry);
+  const at40 = seconds => 6 + 40 * (A._t.followTime(mid) + seconds);
+  assert.equal(gap(0.5, false), at40(0.05));
+  assert.equal(gap(1, false), at40(0.10));
+  assert.equal(gap(0, true), at40(0.10));
+  assert.equal(gap(1, true), at40(0.10));
+  assert.equal(gap(1, true, 1), gap(0, false, 1), "latched, armed or towing");
+  assert.equal(gap(1, true, 0, true), gap(0, false, 0, true), "street metre gap");
+  assert.equal(gap(1, true, 0, false, 70), 28);
+});
+
 test("the follow gap is a time headway: s0 + v·T, awareness widens T", () => {
   assert.equal(A._t.followBase(false), 6);
   assert.equal(A._t.followBase(true), 8);

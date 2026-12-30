@@ -133,6 +133,33 @@ async function measurePass(own, frac, gap) {
   return { at, passedAt };
 }
 
+test("AI followers read the road under their own car and the live fog setting (#15548)", async (t) => {
+  const game = await createGame({ track: "monza", pinCircuits: ["monza"], carMeshes: false });
+  t.after(() => game.close());
+  const A = game.sandbox.AiDrive, follow = A.followGap, arc = game.G.wxArc, sample = arc.wetnessAt;
+  const local = (s, x) => 0.5 + 0.1 * Math.sin(s + x);
+  for (const weather of ["dry", "fog"]) {
+    await game.race("monza", "day", weather);
+    game.aiOnly();
+    try {
+      let seen = 0;
+      arc.wetnessAt = local;
+      A.followGap = (...args) => {
+        const car = game.G.cars.find(c => c.team === args[4] && c.seat === args[5]);
+        assert.equal(args[9], local(car.s, car.x));
+        assert.equal(args[10], weather === "fog");
+        seen++;
+        return follow(...args);
+      };
+      game.step(12, DT);
+      assert.ok(seen > 0, weather);
+    } finally {
+      A.followGap = follow;
+      arc.wetnessAt = sample;
+    }
+  }
+});
+
 test("an AI with more pace gets past a slower moving car instead of following it", async () => {
   const runs = [];
   for (const frac of PASS_FRACS) for (const gap of PASS_GAPS) runs.push(await passRun(frac, gap));
