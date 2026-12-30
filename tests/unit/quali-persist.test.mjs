@@ -1110,7 +1110,7 @@ test("carLap: a calendar circuit reads its own factor, an unmeasured one the cal
 // would be a setup exploit, in VS FRIEND too), and the AI rows must not move with the human's setup.
 test("carLap: an AI car reads its wing level, a human's car its seat's wing (neutral with no Parts)", () => {
   const { q, G, ctx } = loadQuali();
-  ctx.AiDrive = { aeroGrip: (load) => 1 + ((load != null ? load : 0.5) - 0.5) * 0.16 };
+  ctx.AiDrive = { aeroGrip: (load) => 1 + ((load != null ? load : 0.5) - 0.5) * 0.16, wingDrag: () => 1 };
   const me = G.cars[0], ai = G.cars[1];
   ctx.Tracks.curvature = () => 0.02;                     // tight enough that the corner cap, not vTop, sets the lap
   G.track = { n: 80, total: 4000, def: { id: "wing" } };
@@ -1123,6 +1123,18 @@ test("carLap: an AI car reads its wing level, a human's car its seat's wing (neu
   assert.equal(q.carLap(me, G.track, 1), neutral, "no wing level at all reads neutral");
   assert.ok(at(ai, 1) < at(ai, 0.5) && at(ai, 0.5) < at(ai, 0), "an AI car is quicker with more wing");
   assert.equal(at(ai, 0.5), neutral, "and at the neutral wing it is the same lap (same tier and skill here)");
+  // #15215: the same wing costs top speed. With no corner on the track, only that cost is left.
+  ctx.AiDrive.wingDrag = (load) => 1 - ((load != null ? load : 0.5) - 0.5) * 0.03;
+  ctx.Tracks.curvature = () => 0;
+  G.track = { n: 80, total: 4000, def: { id: "wing-flat" } };   // its own id: the model caches curvature per circuit
+  const skills = [me.skill, ai.skill];
+  me.skill = ai.skill = 0.9;                             // clear of BAND_CEIL, which still caps a low-drag car
+  const flat = at(me, 0.5);
+  assert.ok(at(ai, 1) > at(ai, 0.5) && at(ai, 0.5) > at(ai, 0), "flat out, an AI car is slower with more wing");
+  assert.deepEqual([at(me, 0), at(me, 1)], [flat, flat], "flat out, the human's own wing still does not move the lap");
+  [me.skill, ai.skill] = skills;
+  ctx.Tracks.curvature = () => 0.02;
+  G.track = { n: 80, total: 4000, def: { id: "wing" } };
   ai.aeroLoad = 0.8;
   const sheetAt = (load) => { me.aeroLoad = load; return q.preview(0).map((r) => r.t); };
   assert.deepEqual(sheetAt(0), sheetAt(1), "the whole sheet, AI rows included, is the same whatever the human's wing");

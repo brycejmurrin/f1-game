@@ -249,9 +249,9 @@ real trade, and the reason the two ends are worth choosing between.
 That is the PLAYER's trade: the base top-speed cost is the aero part's
 `mods.speed`, and AI cars carry no part mods. So an AI car's X-mode reads the
 NEUTRAL wing (`xLoadOf` in `js/race/pace-math.js`: `human === false` → 0.5), and
-its wing buys only the `AI_WING_GRIP` corner share, sized so the same car alone at
-Monza is about 0.7 s a lap quicker at wing 1 than at wing 0 (it was 5.9 s, the
-whole field 4-6 s wide from wing alone; #5791, Bryce's `decision: b`).
+its wing buys only the `AI_WING_GRIP` corner share (#5791, Bryce's `decision: b`: the
+wing alone had made the field 4-6 s wide at Monza) and pays for it in top speed
+through one rule, `AiDrive.wingDrag` (#15215; §AI aero grip).
 `physState()` reports `aeroLoad`, `xVmaxGain`, `xDfLoss`, `vmaxNow`, `aeroGrip`
 and `aeroDf`, so none of this has to be read out of `updateCar` again.
 
@@ -269,6 +269,20 @@ The player and the AI read a wing's grip through DIFFERENT rules, and that is a 
   `AiDrive.lateralScale`), so the planner (`brakeTarget`, `cornerSpeed`) and the lateral
   step read one envelope. `aeroGrip()` is the rule's one home; `lateralScale`,
   `lateralScales` and `brakeTarget` call it (#7258).
+- **The AI wing's price** (`AiDrive.wingDrag(load)`, #15215, Bryce's `14936-G1 A`):
+  `1 − (aeroLoad − 0.5)·WING_DRAG_K` on the AI's top speed, `WING_DRAG_K` 0.03 (±1.5 % at the
+  catalog ends, 1 at the neutral wing). The race (`vmax` in `js/game.js`) and qualifying
+  (`Quali.carLap`) both call it, and `BAND_CEIL` still caps the product. On track the player
+  never reads it: a human pays through the part's `mods.speed`. A human seat's SIMULATED
+  qualifying time reads its seat's works wing, for grip and drag alike.
+
+The wing is a circuit trade for the AI, close to neutral over the calendar. Wing 0 → 1 on one
+car (Gasly's), NORMAL, all 52 circuits, as lap time gained (+) or lost (−):
+
+| | calendar mean | Monza | Monaco | circuits where wing costs time |
+|---|---|---|---|---|
+| qualifying model | +0.2 % (was +1.3 %) | −0.3 % | +1.1 % | 14 (was 0) |
+| driven solo lap | +0.8 % (was +2.0 %) | −1.2 % | +1.3 % | 7 (was 0) |
 
 Folding the player's rule into the AI (or back) changes every AI lap time and the field
 spread calibration (#5791); either change is its own decision.
@@ -656,6 +670,7 @@ give the AI a per-lap budget now.
 | Difference | AI | Player | Home |
 |---|---|---|---|
 | Corner grip from the wing | setup-only, `1 + (aeroLoad − 0.5)·AI_WING_GRIP` (§AI aero grip) | speed-dependent downforce in the slip model | `js/physics/ai-drive.js` `AiDrive.aeroGrip` |
+| Top speed the wing costs | setup-only, `1 − (aeroLoad − 0.5)·0.03` (§AI aero grip) | the aero part's `mods.speed` | `js/physics/ai-drive.js` `AiDrive.wingDrag` |
 | Driver ratings | racecraft axes and style traits steer attack, defence, ERS and strategy | never read on the force path | `js/data/driver-ratings.js` `DriverRatings.toTraits` |
 | Pace and stat mods | no mods (`NEUTRAL_MODS` in game.js): `tierV × skill × DIFF.ai`, skill ~0.90–1.0 | `modsFor`: the garage build over the works car | `js/data/driver-ratings.js` `DriverRatings.skill` |
 | Catch-up band | opt-in `catchup` raises AI vmax and corner authority | never | `js/physics/ai-band.js` `AiBand.applyVmax` |

@@ -548,7 +548,7 @@
       5,
       0,
       1,
-      5763.99,
+      5763.98,
       -0.661,
       8.22
     ],
@@ -580,7 +580,7 @@
       1,
       5769.03,
       -0.388,
-      11.83
+      11.82
     ]
   ],
   "wet right-hand corner": [
@@ -658,9 +658,9 @@
     ]
   ],
   "_blessed": {
-    "sha": "d0197fb24cd8b303574f12163d106815b9720d15",
-    "reason": "#14132 grip split 22/1.3 -> 18.25/1.88 and the AI retune",
-    "at": "2026-12-22T17:51:17.082Z",
-    "hash": "8c4cb8d200670c3a9d8990cb6cd3ff2c97d6bc38df03191567f20ee21672ced4"
+    "sha": "8c5d3f9823addba4b5ec93a9c2635368ea82713c",
+    "reason": "#15215: the AI wing costs top speed (AiDrive.wingDrag), so the \"ai car launch\" scenario moves; player scenarios hold",
+    "at": "2026-12-30T02:47:49.068Z",
+    "hash": "db39ae3a5416191a00f1802d57dfa85bd41825b9235518f22738440d3bfa8ea8"
   }
 }

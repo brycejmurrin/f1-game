@@ -5061,7 +5061,7 @@ function updateCar(c, dt, ranked) {
 
   // --- speed targets ---
   // The AI-only stages are AiPace's (js/physics/ai-pace.js: base, pre, stint, post); the shared ones stay here.
-  let vmax = VMAX * driveTune.PACE * (c.human ? mods.speed : (drive?.speed ?? 1) * AiPace.base(c.tierV, c.skill, dd.ai, TIER_V[c.tier], BAND_CEIL));   // #5330 scripted trim
+  let vmax = VMAX * driveTune.PACE * (c.human ? mods.speed : (drive?.speed ?? 1) * Math.min(BAND_CEIL, AiPace.base(c.tierV, c.skill, dd.ai, TIER_V[c.tier], BAND_CEIL) * AiDrive.wingDrag(c.aeroLoad)));   // #5330 scripted trim #15215
   // WIND (js/race/wind.js) off the car's OWN heading (an AI's: tangent less its aiHead): head/tail wind moves top speed.
   vmax *= Wind.carInto(_windStep.st || (_windStep.st = Wind.sync(simSeed(), raceWeather, track.def && track.def.id, raceT)), c.human ? (c.head || 0) : Math.atan2(smp.t[0], smp.t[2]) - (c.aiHead || 0), speedStd).vmaxMul;
   // Standing water, then the catch-up band (AiBand; scripted pace by default): AiPace.pre.
