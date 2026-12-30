@@ -1179,7 +1179,8 @@ export function declaredTimeoutMs(text) {
  *  cap (RETEST_FILE_TIMEOUT_S), it cannot be shown to finish inside it, so it costs that declared timeout: no new
  *  number, the file's own. Shared by the retest row and the screen's bound (retestBound), so both refuse it alike. */
 export function gateEstimate(files, { root = ROOT, run = spawnSync, read = (f) => fs.readFileSync(path.join(root, f), "utf8") } = {}) {
-  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { const e = m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(), ${RETEST_JOBS}); process.stdout.write(JSON.stringify({ ms: e.criticalPathMs, unmeasured: e.unmeasured || [] })); })`;
+  const timingsTable = path.join(root, "tests/data/tooling-fast-timings.json");
+  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { const e = m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(${JSON.stringify([timingsTable])}), ${RETEST_JOBS}); process.stdout.write(JSON.stringify({ ms: e.criticalPathMs, unmeasured: e.unmeasured || [] })); })`;
   const r = run(process.execPath, ["--input-type=module", "-e", src, JSON.stringify(files)], { cwd: root, encoding: "utf8", timeout: 60_000, maxBuffer: 16 << 20 });
   if (r.error || r.status !== 0) return null;
   let out;

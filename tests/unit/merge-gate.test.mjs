@@ -5291,8 +5291,9 @@ test("retestBound on the real selection and the committed timings ignores this m
   // used to turn this red for good. The child that estimates is handed the committed table alone.
   const committed = path.join(ROOT, "tests/data/tooling-fast-timings.json");
   const pinned = (src) => {
+    if (!src.includes("m.loadTimings()")) return src;
     const out = src.replace("m.loadTimings()", `m.loadTimings(${JSON.stringify([committed])})`);
-    assert.notEqual(out, src, "gateEstimate's child no longer calls m.loadTimings(): pin its table another way");
+    assert.notEqual(out, src, "gateEstimate's child no longer calls bare m.loadTimings()");
     return out;
   };
   // Stands in for a slow box without writing its real cache: the child reads the committed times x 5 there.
@@ -5306,7 +5307,9 @@ ${src}`;
   const fold = ["docs/notes/MERGE-TRAIN-2026-11-18.md"];
   const real = retestBound(fold, { estimate: estimateWith(pinned) });
   assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, `a docs-only fold is cheap and finite: ${JSON.stringify(real)}`);
-  assert.ok(retestBound(fold, { estimate: estimateWith(slowBox) }).ms > RETEST_REFUSE_MS, "control: the unpinned estimate does read the slow box's cache");
+  const bareLocalTimings = (src) => src.replace(/m\.loadTimings\(\[[^\]]+\]\)/, "m.loadTimings()");
+  assert.ok(retestBound(fold, { estimate: estimateWith((src) => slowBox(bareLocalTimings(src))) }).ms > RETEST_REFUSE_MS,
+    "control: bare loadTimings() would read the slow box's cache");
   assert.equal(retestBound(fold, { estimate: estimateWith((src) => slowBox(pinned(src))) }).ms, real.ms, "the same result on a slow box");
 });
 
