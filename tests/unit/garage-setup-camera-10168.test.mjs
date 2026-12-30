@@ -287,3 +287,33 @@ test('a RESOLUTION pick made while the garage is up is what the race gets (#1576
     }
   }
 });
+
+// #15651 F1: offline, the car-studio import fails and the CAR MODEL row stayed disabled until a reload.
+// The loader block runs here with import() replaced, so a load can be made to fail.
+test("a failed model-picker import is retried when the browser comes back online", async () => {
+  let online = false, installs = 0;
+  const listeners = [];
+  const bay = { hidden: false, ownerDocument: { baseURI: "http://apex.test/" } };
+  const ctx = vm.createContext({
+    $: (id) => (id === "carsetup" ? bay : null), G: { els: { select: null } }, deps: {}, document: bay.ownerDocument,
+    URL, Promise, pickCar: null, previewKey: null, garageSeat: null, getTeamParts: null,
+    Log: { warn() {} }, CockpitClass: { bind() {} },
+    ScriptLoader: { create: () => ({ load: async () => 1 }) },
+    MutationObserver: class { observe() {} disconnect() {} },
+    addEventListener: (type, fn) => listeners.push({ type, fn }),
+    load: async () => {
+      if (!online) throw new TypeError("Failed to fetch dynamically imported module");
+      return { installFrom: () => { installs++; return () => null; }, raceModel: null, handling: null };
+    },
+  });
+  const tick = () => new Promise((r) => setImmediate(r));
+  const block = slice('const modelBay = $("carsetup");', "// SEQUENCE LIGHTING and CINEMA BARS");
+  vm.runInContext(block.replaceAll("import(new URL(", "load(new URL("), ctx, { filename: absSrc(REL) });
+  await tick();
+  assert.equal(installs, 0);
+  assert.deepEqual(listeners.map((l) => l.type), ["online"]);
+  online = true;
+  listeners[0].fn();
+  await tick();
+  assert.equal(installs, 1, "the picker installs on the retry");
+});
