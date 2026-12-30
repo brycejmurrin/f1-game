@@ -5,7 +5,7 @@ Summary: Build and CI wall-time hunt (A·H16): measured first, ranked by minutes
 Lane: developer and CI wall time without weakening any gate. Measured first,
 ranked by minutes saved per day × risk. Prior art (do not re-report):
 `CI-WALL-TIME-HUNT-2026-10-21.md` (F5, F10–F12 open), `CI-TOOLING-RESEARCH-2026-10-21.md`,
-`CI-SELECTION-PLAN-2026-10-16.md`, `COMMIT-GUARD-CACHE-2026-10-19.md`,
+`COMMIT-GUARD-CACHE-2026-10-19.md`,
 `COMPILE-CACHE-TRIAL-2026-10-18.md`, `PREPUSH-GATE-LADDER.md`.
 
 ## Sources
