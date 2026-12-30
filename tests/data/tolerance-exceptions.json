@@ -648,6 +648,42 @@
       "line": "assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));",
       "removed": true,
       "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. It proved the helper had a Ubicloud expression to test; the opposite is now asserted over every workflow job"
+    },
+    {
+      "file": "tests/specs/appearance-orientation.spec.js",
+      "line": "await expect(page.locator(\".screen-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: .screen-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "await expect(page.locator(\"#race-settings-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "expect(all).not.toContain(\"#race-settings-arrange-entry\");",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-team-card\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-team-card has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-setup\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-setup has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-diff\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-diff has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
     }
   ]
 }
