@@ -25,7 +25,7 @@ node tools/perf/mesh-census.mjs --tracks monza,jeddah,vegas --backend tlx --mobi
 - Each render target is tabled on its own (main, mirror, sun shadow, post), so no pass is folded into the main
   scene. A shadow map that renders nested inside the main render is subtracted from the outer pass.
 - Distance is the NEAREST point of each draw's bounding sphere to the player camera. **Erratum for
-  [MESH-CENSUS-2026-10-19](MESH-CENSUS-2026-10-19.md):** that run measured `getWorldPosition()`, which for a
+  [MESH-CENSUS-2026-10-19](../archive/notes/MESH-CENSUS-2026-10-19.md):** that run measured `getWorldPosition()`, which for a
   world-baked chunk (identity transform) is the world origin, so its near/far bands said how far the camera was
   from (0,0,0), not from the chunk. Its pass totals and call counts stand; its bands and its "LOD pays" calls do not.
 - One boot per circuit. Two earlier runs this session (phone-a, phone-b) gave the same pass totals within 1 %.
@@ -99,7 +99,7 @@ boxes cross the 120 m cap; at 168×48 that is about 9 triangles a pixel.
 
 - Tool: `tools/perf/mesh-census.mjs` (`--viewport`, `--preset`, per-target and per-group tables added here),
   helpers `tools/perf/mesh-census-lib.mjs`, tests `tests/unit/mesh-census.test.mjs`.
-- Earlier counts: [MESH-CENSUS-2026-10-19](MESH-CENSUS-2026-10-19.md), [PASS-CENSUS-2026-10-17](../../docs/archive/notes/PASS-CENSUS-2026-10-17.md),
+- Earlier counts: [MESH-CENSUS-2026-10-19](../archive/notes/MESH-CENSUS-2026-10-19.md), [PASS-CENSUS-2026-10-17](../../docs/archive/notes/PASS-CENSUS-2026-10-17.md),
   #2657 comment of 2026-10-17 (monaco phone tier, before the road split).
 - Phone evidence: [AWS-DEVICE-FARM-IPHONE-2026-10-23](AWS-DEVICE-FARM-IPHONE-2026-10-23.md),
   [PERF-KNOWN-WINS-2026-10-23](PERF-KNOWN-WINS-2026-10-23.md).

@@ -154,14 +154,14 @@ rule as every other lamp — no light without something visible emitting it.
 - `always: true` marks a fixture that burns in daylight. Ordinary lamps only
   reach the shader once the session is dark; these are baked into a separate set
   that a bright session still uploads, for the places the sun cannot reach.
-- Capped at 320 fixtures per circuit (`CUSTOM_LAMP_CAP`, lamps.js), trimmed
+- Capped at 320 fixtures per circuit (`CUSTOM_LAMP_CAP`, `js/track/scenery/lamps.js`), trimmed
   priority-aware once the scenery has run.
 - Paint the head through `SceneryLamps.lit(colour, api.night)`, registered or not: the colour as given
   at night, the same hue far over white by day, so it looks switched on in the sun.
 
 **`floodMast` light registration.** Shared `floodMast` / `floodMastRing` register
 a `flood_bank` (cool) or `halogen` (warm) lens into `track.lampPosts` by default,
-on a separate 512-cap mast-lamp budget (not the `lampPost` cap). Pass
+on a separate 512-cap mast-lamp budget (not the 320 `lampPost` cap). Pass
 `opts.light: false` when the mast is accent geometry on top of the generic
 `"lamps"` dressing pass — otherwise the same stretch gets two light
 sources. Circuits that exclude `"lamps"` / `"lighting"` and use `floodMastRing`

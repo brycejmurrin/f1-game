@@ -43,7 +43,7 @@ Frozen surfaces (rename = a broken guard or a broken player save):
 | Physics numbers, the order of float operations, `dt` clamps | `physics-characterization`, `*-vm` tests |
 | Script load order, `HARD_EDGES`, eval-time destructures | `load-order.test.mjs` |
 | Generated files (`js/roster.js`, `index.html` `@gen-shell` blocks, …) | `protect-files.sh` |
-| A generated doc left stale by a manifest / groups / knobs / unit-file edit; a circuit that no longer builds | `post-edit.sh` (PostToolUse, advisory: it tells you at the edit, the gate still enforces) |
+| A generated doc left stale by a manifest / groups / knobs / unit-file edit; a circuit or scenery edit still needing `verify-track.cjs` (a reminder, not a build) | `post-edit.sh` (PostToolUse, advisory: it tells you at the edit, the gate still enforces) |
 | Any function a test reads by source (`fnSource(src, "function quitToMenu")`) | `grep -rn "<name>" tests/` |
 
 Anything in `.claude/skills/slim-bloat/references/do-not.md` stays as it is.
@@ -61,16 +61,16 @@ it, in this order:
 5. The public surface (`create(G)` or the returned object), last.
 
 ```js
-/* Apex 26 — RELIABILITY: whether a car reaches the flag at all. */
-const Reliability = (function () {
+/* Apex 26 — AiDrive: how the AI cars race. */
+const AiDrive = (function () {
   "use strict";
 
-  const { TDEV_MAX } = Career;             // eval-time read: HARD_EDGES pins career.js first
-  const LEVELS = { off: 0, low: 0.5, real: 1 };
+  const clamp = M4.clamp;                  // eval-time read: HARD_EDGES pins mat4.js first
+  const SBS_COMMIT_MIN = …;
 
-  function riskFor(teamId) { … }
+  function passTarget(…) { … }
 
-  return { create, LEVELS };
+  return { passTarget, SBS_COMMIT_MIN, … };
 })();
 ```
 

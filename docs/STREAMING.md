@@ -56,7 +56,7 @@ ships, use `?demo=1` for layout and the same-browser window above for live timin
 |---|---|---|
 | `?chroma=` | `green`, `blue`, `magenta` | A solid key colour instead of transparency; glows are dropped and text gets a 1 px outline so the key does not fringe. |
 | `?only=captions` | `captions` | Radio and race-control captions only: no tower, battle card or sectors. |
-| `?rows=` | `1`–`20` (default 20) | How many tower rows to show. |
+| `?rows=` | `1`–`22` (default 22) | How many tower rows to show. |
 | `?scale=` | `0.5`–`2` (default 1) | Scales the whole graphic. |
 | `?side=` | `left`, `right` | Which side the tower sits on. |
 | `?demo=1` | — | A synthetic feed with no game: use it to lay the overlay out in OBS. |
