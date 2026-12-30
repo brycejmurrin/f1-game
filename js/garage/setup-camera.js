@@ -1073,7 +1073,7 @@ const _spLiv = () => resolveLivery(Teams.LIST[G.teamIdx]);   // memoised on stor
 // on the first world frame (endGarageRes). Photo studio stays sharp.
 const GARAGE_PHONE_SCALE = 0.72;
 let _resPinned = false, _resPrev = 1, _resSet = 1, _resPick = "";
-const resPick = () => G.store.get("resMode", null) || UiScale.defaultResMode();   // as js/ui/scale.js reads it
+const resPick = () => G.store.get("resMode", UiScale.defaultResMode());   // as js/ui/scale.js reads it
 function pinGarageRes() {
   if (!gfx.isMobile || !gfx.setRenderScale || !gfx.getRenderScale) return;
   const pick = resPick();
