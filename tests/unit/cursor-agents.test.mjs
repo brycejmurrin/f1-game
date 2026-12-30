@@ -1214,7 +1214,8 @@ test("gen-cursor-agents: an edited Claude card is stale under --check until gen 
     assert.equal(run(["--bogus"], { root }), 2);
     assert.equal(run([], { root }), 0);
     assert.equal(run(["--check"], { root }), 0);
-    assert.match(fs.readFileSync(path.join(root, ".cursor/agents/code-hunter.md"), "utf8"), /One more rule\.\n$/);
+    assert.equal(fs.readFileSync(path.join(root, ".cursor/agents/code-hunter.md"), "utf8"),
+      fs.readFileSync(path.join(ROOT, ".cursor/agents/code-hunter.md"), "utf8") + "One more rule.\n");
     assert.equal(fs.readFileSync(path.join(root, ".cursor/agents/test-triage.md"), "utf8"), "hand-written\n");
     assert.equal(fs.readdirSync(path.join(root, ".cursor/agents")).length, TARGETS.length + 1);
   } finally {
@@ -1235,7 +1236,7 @@ test("protect-files refuses a hand edit of a generated Cursor card and allows a 
   for (const rel of TARGETS) {
     const r = edit(rel);
     assert.equal(r.status, 2, `${rel}: ${r.stderr}`);
-    assert.match(r.stderr, /is GENERATED/, rel);
+    assert.equal(r.stderr.startsWith(`BLOCKED: ${rel} is GENERATED — `), true, r.stderr);
   }
   assert.equal(edit(".cursor/agents/test-triage.md").status, 0);
 });
