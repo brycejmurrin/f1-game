@@ -284,8 +284,9 @@ driver spread (`SKILL_SPAN`, 0.0232 × pace/100) stays below it, so the car stil
 
 `team.stats` and `TIER_V` are never mutated. `career.tdev[teamId]` is an additive
 delta in stat points (`TDEV_TO_PACE` 0.25 % a point). A winter reaches `TDEV_REACH` = ±3
-(±0.75 % pace, ~2.9 of the compressed `TIER_V` steps; that multiplier was not compressed
-with the ladder, and the number is a balance call); `TDEV_MAX` ±8 is only the clamp an
+(±0.75 % pace, ~0.8 of a tier step as raced: `AiDrive.paceTrim` widens the ~0.26 % `TIER_V`
+step to ~0.92 % at skill 0.968 and does not scale development; the number is a balance call).
+The winter report's development order ranks teams on that same trimmed scale. `TDEV_MAX` ±8 is only the clamp an
 imported save is held to (#5047). Folded into one new per-car field baked in
 `makeCars()`:
 
@@ -442,7 +443,7 @@ development cost cap, so a quick team-mate costs you upgrades rather than legali
 
 `FREE_AGENTS` are rated by their own authored rows, `DriverRatings.HIRES`, kept
 out of `BASE` so the grid's statistics stay about the real drivers. They used to
-fall through to the tier hash (`fromTier()`), which depends on the caller's tier:
+fall through to `fromTier()`, which depends on the caller's tier:
 the hire tile and the race asked with different tiers, so a tile promised a
 different driver than raced. An authored row answers the same whatever tier is
 passed, and `overall()` rises with the asking price
