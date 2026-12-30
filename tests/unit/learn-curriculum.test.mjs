@@ -473,6 +473,16 @@ test("all 15 labs load the shared shell: its stylesheet, and its script after la
   }
 });
 
+// #15681: the instrument leaves #learn-studio, so its two-column grid left the controls beside an empty column.
+test("inside the shell a lab's studio is one column, whatever grid the lab set", () => {
+  const css = shellRead("learn/lab-shell.css");
+  assert.ok(css.includes("html.lab-shell .shell-panel > :is(#learn-studio, .workspace) { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }"));
+  assert.ok(css.includes("html.lab-shell .shell-panel > #learn-studio > * { grid-area: auto; }"), "aero's named areas and vsc's column 2 open no second track");
+  for (const lab of ["aero", "braking", "vsc"]) {
+    assert.ok(!shellRead("learn/" + lab + "/style.css").includes("lab-shell"), lab + " leaves the shell layout to lab-shell.css");
+  }
+});
+
 /** appearance.js in the game's LEARN frame, with a fake clock; returns the drill button and the posted messages. */
 function bootDrill() {
   const dom = makeDom();
