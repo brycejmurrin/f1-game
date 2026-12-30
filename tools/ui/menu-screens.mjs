@@ -448,7 +448,7 @@ async function openOfferPreview(p) {
   await p.click("#career-offers:not([hidden]) .co-offer:not(.staying)");
   await p.waitForFunction(() => {
     const body = document.getElementById("co-body");
-    return /COMPARE YOUR MOVE/.test(body.textContent) && [...body.querySelectorAll("button")].some((b) => b.textContent === "SIGN CONTRACT");
+    return /COMPARE YOUR MOVE/.test(body.textContent) && [...document.querySelectorAll("#career-offers button")].some((b) => b.textContent === "SIGN CONTRACT");
   }, null, { polling: 100, timeout: 15000 });
 }
 

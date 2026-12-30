@@ -415,11 +415,12 @@ const ReplayBroadcast = (function () {
         const delta = dl && wall - dl.at < DELTA_S ? (dl.up ? "up" : "down") : "";
         const gapText = fmtGap(r, mode, "broadcast");
         const onCam = r.num === followNum;
+        const fl = !!r.fastest;   // live rows carry no fastest lap; toggle(c, undefined) flips the class on each repaint
         // Field compare — no "|".join string per row per tick.
         if (e._pos === r.pos && e._code === r.code && e._gap === gapText && e._tyre === (r.tyre || "") &&
-            e._out === r.out && e._pit === r.pit && e._fl === r.fastest && e._delta === delta && e._on === onCam) continue;
+            e._out === r.out && e._pit === r.pit && e._fl === fl && e._delta === delta && e._on === onCam) continue;
         e._pos = r.pos; e._code = r.code; e._gap = gapText; e._tyre = r.tyre || "";
-        e._out = r.out; e._pit = r.pit; e._fl = r.fastest; e._delta = delta; e._on = onCam;
+        e._out = r.out; e._pit = r.pit; e._fl = fl; e._delta = delta; e._on = onCam;
         e.pos.textContent = String(r.pos);
         e.code.textContent = r.code || "#" + r.num;
         e.gap.textContent = gapText;
@@ -430,7 +431,7 @@ const ReplayBroadcast = (function () {
         e.team.style.background = col || "";
         e.li.classList.toggle("out", r.out);
         e.li.classList.toggle("pit", r.pit);
-        e.li.classList.toggle("fl", r.fastest);
+        e.li.classList.toggle("fl", fl);
         e.li.classList.toggle("on", onCam);
         if (delta) e.li.dataset.delta = delta; else delete e.li.dataset.delta;
         e.b.setAttribute("aria-label", "P" + r.pos + " " + (r.code || r.num) + " " + gapText + (onCam ? ", on camera" : ""));

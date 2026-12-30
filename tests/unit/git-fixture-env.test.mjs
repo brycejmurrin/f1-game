@@ -190,7 +190,7 @@ test("gitIn / initRepo / commitAll build a fixture repo (#7925 m5)", () => {
 
 // Shrink-only (#7925 m5): inline `(...a) => execFileSync("git", …)` / spawnSync wrappers left in tests/unit.
 // A migration to gitIn/initRepo/commitAll lowers CEILING in the same change; a new copy fails.
-const INLINE_GIT_CEILING = 49;
+const INLINE_GIT_CEILING = 48;
 test("inline git wrappers in tests/unit only shrink (use gitIn / initRepo / commitAll)", () => {
   const WRAP = /=>\s*(?:cp\.)?(?:execFileSync|spawnSync)\("git", /g;
   const SELF = path.basename(fileURLToPath(import.meta.url));

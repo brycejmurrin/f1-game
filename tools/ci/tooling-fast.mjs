@@ -77,10 +77,10 @@ import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { seedGuardsCache } from "./guards-verdict.mjs";
 // The floor's data and the --changed selection live in their own modules (#7935 m6): this file runs the floor.
 // Every name they export is re-exported below, so callers of tooling-fast.mjs are unchanged.
-import { TOOLING_FAST_FILES, TIMINGS_FILE, LOCAL_TIMINGS_FILE, loadTimings, ciShardFiles } from "./lib/node-floor.mjs";
+import { TOOLING_FAST_FILES, TIMINGS_FILE, LOCAL_TIMINGS_FILE, loadTimings, mergeMeasuredTimings, ciShardFiles } from "./lib/node-floor.mjs";
 import { syncMergePaths, syncMergeScope, selectSyncMerge, selectToolingFastChanged, guardsSeedRoster, TRAIN_HEAD_RE, guardsScope, mergeInProgress, mergeInProgressMessage }
   from "./tooling-fast-select.mjs";
-export { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, CI_SHARDS, shardsCoveringFiles, topicalPool, isPlanNeutralData,
+export { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, mergeMeasuredTimings, capTimingSample, TIMING_OUTLIER_FACTOR, CI_SHARDS, shardsCoveringFiles, topicalPool, isPlanNeutralData,
   applyFileShard, ciShardFiles } from "./lib/node-floor.mjs";
 export { buildToolingFastPinIndex, guardsRanFiles, NARROWABLE_INFRA, NARROW_INFRA_TESTS, GENERATED_FILES,
   GENERATOR_SOURCE_TESTS, generatorSourceTests, GENERATED_SEED_TESTS, stripGenShellBlocks, isGenShellOnlyChange,
@@ -677,11 +677,12 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // Every run teaches the next one: the passing files' durations go to the
   // local table (a timed-out or failed file's duration says nothing about its
   // normal cost). --record also rewrites the committed table CI reads.
-  const measured = Object.fromEntries(results.filter((r) => r.ok).map((r) => [r.file, Math.round(r.durationMs / 10) * 10]));
+  const measured = Object.fromEntries(results.filter((r) => r.ok).map((r) => [r.file, r.durationMs]));
+  const committedMs = loadTimings([TIMINGS_FILE]);
   const merge = (file, note) => {
     let prev = {};
     try { prev = JSON.parse(fs.readFileSync(file, "utf8")).ms || {}; } catch (_) { /* first run */ }
-    const ms = Object.fromEntries(Object.entries({ ...prev, ...measured }).sort(([a], [b]) => a.localeCompare(b)));
+    const ms = mergeMeasuredTimings(prev, measured, committedMs);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ _doc: note, jobs, ms }, null, 2) + "\n");
   };

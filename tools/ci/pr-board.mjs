@@ -235,7 +235,8 @@ export function fullTierPassed(jobs = []) {
 
 /**
  * Rows from collected facts. Pure: inject what the API returned.
- * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[], comments?: object[]|{error:string} }>} items
+ * @param {Array<{ pr: object, runs?: object[], ci?: ReturnType<typeof ciState>, jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[], comments?: object[]|{error:string} }>} items
+ *   ci = ciState with the run's earlier attempts read (measure: a paused-then-resumed run is no retry, #15704).
  *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
  *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
  *   openTrains = a Set of open train/ PR numbers (from the full open list; null skips the STALE-GATE flag);
@@ -247,7 +248,7 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
     const unread = it.unread || {};
-    const ci = unread.runs ? { state: "unknown", runId: null } : ciState(it.runs);
+    const ci = unread.runs ? { state: "unknown", runId: null } : it.ci || ciState(it.runs);
     const gate = unread.checks ? { state: "unknown", evidence: "check-runs unread" } : guardsVerdict(it.checkRuns || []);
     // The train's CI credit, by merge-gate's own ci row (ciVerdict pinned to ci.yml's suites on the head). Unread
     // check-runs or runs leave it null: never RETRIGGER on what was not read.
@@ -456,7 +457,7 @@ function prefetchFollowUps(snap, details, byHead) {
       else runList = dropStuckRuns(runsR?.json?.workflow_runs || []);
     }
     if (unread) continue;
-    const ci = ciState(runList || []);
+    const ci = ciState(runList || [], snap.get);
     if (wantsJobs(ci, pr)) jobIds.add(ci.runId);
   }
   const jobPage = new Map([...jobIds].map((id) => [id, 0]));
@@ -560,7 +561,7 @@ export function measure(opts = {}) {
     const checks = sha ? snap.checkRuns(sha) : { json: null };
     if (checks.error) { errs.push(`check-runs: ${checks.error}`); unread.checks = true; }
     let jobs = [];
-    const ci = unread.runs ? { state: "unknown", runId: null } : ciState(runs);
+    const ci = unread.runs ? { state: "unknown", runId: null } : ciState(runs, snap.get);
     if (wantsJobs(ci, pr)) {
       const j = snap.jobs(ci.runId);
       if (j.error) errs.push(`jobs: ${j.error}`);
@@ -569,7 +570,7 @@ export function measure(opts = {}) {
     const comments = ownershipComments(snap, pr);
     // The merge gate (land.yml's `gate` commit status); advisory: an unreadable page reads as no gate posted.
     const st = sha ? snap.get(statusPath(sha)) : { error: "no head sha" };
-    items.push({ pr, runs: runs || [], jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments,
+    items.push({ pr, runs: runs || [], ci, jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments,
       statuses: st.error ? [] : st.json, ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
   }
   // The open trains come from the full list, even under --pr. STALE-GATE (land-stall.mjs): a parked gate with no

@@ -77,7 +77,7 @@ body[data-spectator] #bc-tower .bc-head {
   position: sticky; top: 0; z-index: 1; min-height: 32px; align-content: center;
   background: var(--panel); color: var(--text);
 }
-body[data-spectator] #bc-tower [data-bc-entry] { grid-template-columns: 18px 3px minmax(2em, auto) minmax(0, 1fr) 12px; }
+body[data-spectator] #bc-tower [data-bc-entry] { grid-template-columns: max(18px, 1.5em) 3px minmax(2em, auto) minmax(0, 1fr) 12px; }
 body[data-spectator="live"] #bc-tower :is([data-bc-entry], .bc-head) { cursor: auto; }
 body[data-spectator] #bc-tower button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 @media (pointer: coarse) {
@@ -125,6 +125,10 @@ body[data-spectator="watch"]:has(#watch-more[open]) #bc-viewer { visibility: hid
   body[data-spectator="live"] #bc-viewer { bottom: auto; top: calc(var(--sat) + var(--tap-hud) + 2 * var(--gap)); }
   body[data-spectator] #tvg { padding-top: calc(var(--sat) + var(--tap-hud) + 2 * var(--gap)); }
   body[data-spectator] #tvg :is([data-bc-battle], #tvg-fastest) { margin-right: max(var(--gap), var(--sar)); max-width: 44vw; }
+}
+/* Upright, CAM stacks under PAUSE (css/track-detail.css): clear both rows. */
+@media (max-width: 540px) and (orientation: portrait) {
+  body[data-spectator="live"] #bc-viewer { top: calc(var(--sat) + 12px + 2 * var(--tap-hud) + var(--gap)); }
 }
 #bc-tower button.bc-head { width: 100%; text-align: left; border-radius: 0; background: transparent; }
 body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-transport { display: none; }

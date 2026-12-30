@@ -557,6 +557,9 @@ export function carVerdict(v, head = "") {
   return bad.length ? { ok: false, why: bad.map((k) => `${k}: ${String(v.rows?.[k]?.evidence || "missing").slice(0, 120)}`).join("; ") } : { ok: true, why: "" };
 }
 
+/** Does this car refuse on its `ci` row alone (carVerdict's reading of the same verdict)? Pure. */
+const ciRowOnly = (v, head = "") => !!v && !v.error && !(head && v.head && v.head !== head) && CAR_ROWS.every((k) => (k === "ci" ? v.rows?.ci && !v.rows.ci.ok : v.rows?.[k]?.ok));
+
 /** The specs a red train's OWN run failed: `ownFailed` (pastTrains: the result mark's `failed`), else `failed`.
  *  #14060: a pastTrains row's `failed` also holds the manifest's riding specs (FAILED SPECS RIDE ON), which that train
  *  only re-ran: #14057 rode track-designer from #14054 and went red on a unit test alone. Pure. */
@@ -1123,12 +1126,15 @@ export function verifyTrain({ base, head, cars, tip, cwd = ROOT, git = gitIn(cwd
   return { ok: true, why: `${head.slice(0, 8)} is the clean fold of ${cars.map((c) => `#${c.pr}`).join(" ")} onto ${base.slice(0, 8)}` };
 }
 
-/** merge-gate's config/raise rows for a train PR. `carGate(pr)` is merge-gate evaluate({pr, trusted:true}). */
+/** merge-gate's config/raise/memory rows for a train PR. `carGate(pr)` is merge-gate evaluate({pr, trusted:true}).
+ *  #15090: when every refusing car refuses on its `ci` row alone, the refusal says which kind it is: `pending` when
+ *  none of those reads is finished (no check-run yet, CI running: the train's rows WAIT, as the car's own does), else
+ *  `carCi`. Neither passes; a purity refusal or any other car row carries neither. */
 export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPull }) {
   if (!manifest) return { ok: false, evidence: `a ${TRAIN_PREFIX} branch (${headRef}) with no valid merge-train manifest in its body` };
   const pure = verify({ base: manifest.base, head, cars: manifest.cars, tip });
   if (!pure.ok) return { ok: false, evidence: `train is not a pure merge of its cars: ${pure.why}` };
-  const bad = [];
+  const bad = [], ciBad = [];
   for (const c of manifest.cars) {
     const p = carPull(c.pr);
     if (p.error) return { error: `car #${c.pr}: ${p.error}` };
@@ -1141,10 +1147,12 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
     if (pull.merged_at) continue; // landed on deploy with this very head: its own gate passed
     if (String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) { bad.push(`#${c.pr} is a train`); continue; }
     if (!labelNames(pull.labels).includes("land")) { bad.push(`#${c.pr} no longer carries land`); continue; }
-    const v = carVerdict(carGate(c.pr, c.head), c.head);
+    const gate = carGate(c.pr, c.head), v = carVerdict(gate, c.head);
     if (!v.ok) bad.push(`#${c.pr} ${v.why}`);
+    if (!v.ok && ciRowOnly(gate, c.head)) ciBad.push(gate.rows.ci);
   }
-  return bad.length ? { ok: false, evidence: `car rows: ${bad.join(" | ")}`.slice(0, 900) }
+  const kind = ciBad.length < bad.length ? {} : ciBad.every((r) => r.pending) ? { pending: true } : { carCi: true };
+  return bad.length ? { ok: false, ...kind, evidence: `car rows: ${bad.join(" | ")}`.slice(0, 900) }
     : { ok: true, evidence: `${pure.why}; every car passes open, hold, plan, ci, config and raise on its own` };
 }
 
@@ -2223,6 +2231,14 @@ export function trainDisposition(args) {
   if (gate === "failure" && carRowsOnly(gateWhy) && carRefusals.length) {
     return { close: true, outcome: "stale", carRefused: carRefusals, why: `only the car rows refused: ${carRefusals.map((c) => `#${c.pr} (${c.why})`).join(", ")}; no bisect, the rest ride the next fold onto the tip and ${carRefusals.length > 1 ? "those cars wait" : "that car waits"} until ${carRefusals.length > 1 ? "their" : "its"} own rows pass` };
   }
+  // A CAR'S CI READ, SINCE PASSED (#15090; train #15087, 8 clean cars): the refusal was car `ci` rows alone (CAR_CI) and
+  // no car repeats it. While the train's own CI runs, its end re-gates the head; a refusal older than that CI is re-gated
+  // by the sweep (bounded); a newer one reads as current to it, so close stale. Never red: no bisect.
+  if (gate === "failure" && carCiRefusal(gateWhy)) {
+    if (ciConclusion !== "success") return { close: false, why: "the gate refused only a car's ci row: the train's CI end re-gates it" };
+    if (pending) return stuckPending(pending);
+    return { close: true, outcome: "stale", why: "the gate refused only a car's ci row, which no car repeats now: no bisect, the cars ride the next fold onto the tip" };
+  }
   // OUTDATED GATE: `pending` is read for a failure only when the caller proved it outdated; wait for the next gate, bounded.
   if (gate === "failure" && ciConclusion === "success" && pending) return stuckPending(pending);
   if (gate === "failure") return { close: true, outcome: "red", why: "gate failure on the train head (gen, ratchets, retest or a car row)" };
@@ -2247,17 +2263,29 @@ export function broadRetest(desc) {
 /** OUTDATED GATE (#15284). Train #15271's CI failed on a hung checkout, `gate` posted `ci=FAIL`, a re-run went green, and
  *  the build closed 7 green cars red before the next gate came. Is a `gate` failure outdated once CI on the head is a
  *  success? Yes when its only refused row is `ci`, or when no row is refused in it and it was posted before the CI
- *  finished. Any other `<row>=FAIL` is a refusal of its own: never outdated. Pure. */
+ *  finished. So is a car's `ci` refusal (carCiRefusal, #15090) posted before then. Any other `<row>=FAIL` is a refusal
+ *  of its own: never outdated. Pure. */
 export function outdatedGate({ why, gateAt, ciAt }) {
   const bad = String(why || "").split(/\s+/).filter((w) => /^[a-z]+=FAIL$/.test(w));
+  if (carCiRefusal(why)) return gateAt < ciAt;
   if (bad.length) return String(why).startsWith("= merge-gate refused — ") && bad.every((w) => w === "ci=FAIL");
   return gateAt < ciAt; // NaN (an unread time) is false
 }
 
-/** The train gate's car rows (merge-gate: a train's config and raise rows are its cars' own, trainRow). */
-export const CAR_GATE_ROWS = Object.freeze(["config", "raise"]);
-/** A `gate` description refusing ONLY car rows: `<row>=FAIL` on config (and raise, which follows it) and no other
- *  `=FAIL` or `=WAIT`. Pure. */
+/** The train gate's car rows (merge-gate: a train's config, raise and memory rows are its cars' own, trainRow). */
+export const CAR_GATE_ROWS = Object.freeze(["config", "raise", "memory"]);
+/** The word merge-gate's summary line (rowLines) carries when the car rows refused on cars' `ci` rows alone (#15090):
+ *  the line names no car, so without it that refusal reads like a purity refusal, which must stay red. */
+export const CAR_CI = "car-ci";
+/** A `gate` description refusing the car rows for cars' `ci` rows alone: CAR_CI, and no `=FAIL` past CAR_GATE_ROWS. A
+ *  `=WAIT` (the train's own CI still running) is no refusal. Pure. */
+export function carCiRefusal(desc) {
+  const words = String(desc || "").startsWith("= merge-gate refused — ") ? String(desc).split(/\s+/) : [];
+  const bad = words.filter((w) => /^[a-z]+=FAIL$/.test(w)).map((w) => w.split("=")[0]);
+  return words.includes(CAR_CI) && bad.includes("config") && bad.every((r) => CAR_GATE_ROWS.includes(r));
+}
+/** A `gate` description refusing ONLY car rows: `<row>=FAIL` on config (and raise and memory, which follow it) and no
+ *  other `=FAIL` or `=WAIT`. Pure. */
 export function carRowsOnly(desc) {
   const d = String(desc || "");
   if (!d.startsWith("= merge-gate refused — ")) return false;

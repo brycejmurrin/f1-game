@@ -10,6 +10,7 @@ import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefus
 import { screenAccept, trainBody } from "../../tools/ci/merge-train.mjs";
 import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { pausedList } from "../helpers/ci-paused.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 
 const T0 = "2026-10-16T08:00:00Z", T1 = "2026-10-16T09:00:00Z";
@@ -202,6 +203,13 @@ test("needsSync: green on attempt 3 after cancel-only attempts = no", () => {
   const v = needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])),
     request: attemptsApi({ 1: [{ conclusion: "cancelled" }], 2: [{ conclusion: "cancelled" }, { conclusion: "skipped" }] }) });
   assert.equal(v.verdict, "no"); assert.equal(v.retryFailedJobs, 0);
+});
+test("needsSync: an attempt ci-freeze only paused is no failed job; a real failure beside it is (#15704)", () => {
+  const ask = (first) => needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: attemptsApi({ 1: first, 2: pausedList() }) });
+  const v = ask(pausedList());
+  assert.deepEqual([v.verdict, v.retryFailedJobs], ["no", 0]);
+  const red = ask([...pausedList(), { name: "Workflow and shader lints", conclusion: "failure", steps: [] }]);
+  assert.deepEqual([red.verdict, red.retryFailedJobs], ["stale-red", 2]);
 });
 test("needsSync: an unreadable earlier attempt degrades like an unreadable CI read (no + note), never stale-red", () => {
   const v = needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])),

@@ -305,6 +305,7 @@ test("a refused share on the used-up chip shows the whole result line in a selec
     };
     const plan = { trackName: "Monza", weather: "dry", tod: "day", day: "2026-12-24" };
     ctx.SelectDaily.mount(bar, { current: () => null, plan: () => plan, today: () => null, game: () => ({ store: st }) }, String, () => {});
+    await null;   // the chip lands a microtask later, after the picker's search field (#15753)
     const chip = bar.children.find((c) => c.id === "sel-steward"), S = ctx.StewardDaily, label = S.plan("2026-12-24").label;
     const lines = () => bar.children.filter((c) => "copyRefused" in c.dataset);
     const tap = () => chip.onclick({ stopPropagation() {} });

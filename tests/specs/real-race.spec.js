@@ -35,6 +35,19 @@ const SCRIPT = {
   cautions: [{ level: 3, from: 2, to: 2, cause: "SAFETY CAR" }],
 };
 
+test("an upright phone's LIVE RACE card clears the camera button under PAUSE", async ({ page }) => {
+  await page.setViewportSize(PORTRAIT);
+  await bootApex(page);
+  await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
+  await page.waitForFunction(() => __apex.info().state === "race", null, { polling: 100, timeout: BOOT_MS });
+  await page.evaluate(() => { __apex.go(); __apex.step(1 / 60, 3); __apex.retire(); });
+  await page.waitForFunction(() => { __apex.step(1 / 60, 20); return document.body.dataset.spectator === "live"; }, null, { polling: 100, timeout: 30000 });
+  await expect(page.locator("#bc-viewer")).toContainText("LIVE RACE");
+  await expect(page.locator("#btn-cam")).toBeVisible();
+  const [card, cam] = [await page.locator("#bc-viewer").boundingBox(), await page.locator("#btn-cam").boundingBox()];
+  expect(card.y, JSON.stringify({ card, cam })).toBeGreaterThanOrEqual(cam.y + cam.height);
+});
+
 test("WATCH keeps the fastest lap compact and director buttons named and keyboard accessible", async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.addInitScript(() => {

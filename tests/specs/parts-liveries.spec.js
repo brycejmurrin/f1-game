@@ -12,10 +12,11 @@
 // creator tests used to seed storage and reload so the boot would read it —
 // the same keys now go through the store (cache and disk) and #mb-race's own
 // re-read of the team..
-import { sharedTest as test, expect } from "../helpers/fixtures.js";
+import { sharedTest as test, expect, bootApex } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
 import { reveal, pickGarageCategory } from "../helpers/garage-ui.js";
+import { openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -458,4 +459,100 @@ test.describe("Liveries — creator", () => {
     expect(badges).toContain("CHROME");
     await page.screenshot({ path: galleryPath("parts-liveries", "livery-picker-finishes.png") });
   });
+});
+
+// #15765: the note under a greyed-out control went to a second column off the sheet and read "Need".
+test.describe("Liveries — the reason note reads in full", () => {
+  for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 720 }, "iPad landscape": { width: 1180, height: 820 } })) {
+    test(name, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await load(page);
+      await openSetup(page);
+      await pickGarageCategory(page, "livery");
+      await (await reveal(page, ".cs-liv-create")).click();
+      await page.locator("#cs-liv-tab-marks").click();
+      const note = page.locator("#cs-liv-pane-marks [data-liv-why]", { hasText: "Needs a CREST other than TEAM" }).first();
+      await expect(note).toBeVisible();
+      const out = await note.evaluate((n) => {
+        const r = n.getBoundingClientRect(), row = n.parentElement.getBoundingClientRect();
+        return Math.max(row.left - r.left, r.right - row.right, n.scrollWidth - n.clientWidth);
+      });
+      expect(out, "px of the note outside its row").toBeLessThanOrEqual(1);
+    });
+  }
+});
+
+// #15753: each picker opens with the filters and the search on the row, unscrolled, and the challenge chips pan into view.
+async function pickersShowFilters(page) {
+  for (const door of ["mb-tt", "mb-daily", "mb-evening", "mb-weekly"]) {
+    await page.evaluate((id) => document.getElementById(id).click(), door);
+    await page.locator("#select #sel-steward").waitFor({ state: "attached" });
+    // Partly visible = at least 12 painted px inside the unscrolled row.
+    await expect.poll(() => page.evaluate(() => {
+      const bar = document.getElementById("sel-track-filter"), b = bar.getBoundingClientRect();
+      const hidden = ['[data-filter="all"]', '[data-filter="season"]', '[data-filter="classic"]', "#sel-track-search"].filter((s) => {
+        const r = bar.querySelector(s).getBoundingClientRect();
+        return Math.min(r.right, b.right) - Math.max(r.left, b.left) < 12;
+      });
+      return { hidden, scrolled: bar.scrollLeft, last: bar.lastElementChild.id, pans: getComputedStyle(bar).overflowX };
+    }), { message: door }).toEqual({ hidden: [], scrolled: 0, last: "sel-steward", pans: "auto" });
+    await page.locator("#sel-back").click();
+    await page.locator("#select").waitFor({ state: "hidden" });
+  }
+}
+
+test("desktop pickers open with the filters and the search on the row", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await load(page);
+  await toMenu(page);
+  await pickersShowFilters(page);
+});
+
+// #15753: three menus on Bryce's phone (852x393, touch, his saved settings). Its own context: the shared page is a mouse page.
+test("phone menus: picker filters, livery options and paint controls are on screen and big enough", async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const { context, page } = await openBrycePhone(browser, { window: "standalone", dpr: 1 });
+  try {
+    page.setDefaultTimeout(30_000);
+    await bootApex(page, { url: String(baseURL) });
+    await page.waitForFunction(() => document.documentElement.hasAttribute("data-booted"), null, { polling: 100, timeout: 60_000 });
+    await page.evaluate(() => window.__apex.headless(true));
+
+    await pickersShowFilters(page);
+
+    await page.locator("#mb-garage").click();
+    await page.waitForSelector('#carsetup:not([hidden]):not([aria-busy="true"])');
+    await page.locator("#cs-tab-livery").waitFor({ state: "attached" });
+    await pickGarageCategory(page, "livery");
+    await page.locator(".cs-liv-create").click();
+    // An option row is one painted line of controls: a choice with eleven pills is several.
+    const lines = await page.evaluate(() => {
+      const out = {}, ed = document.querySelector(".cs-liv-editor");
+      for (const tab of ed.querySelectorAll('[role="tab"]')) {
+        tab.click();
+        const top = ed.querySelector("[data-liv-strip]").getBoundingClientRect().bottom, bottom = ed.querySelector(".cs-liv-ed-btns").getBoundingClientRect().top;
+        const pane = document.getElementById(tab.getAttribute("aria-controls"));
+        const boxes = [...pane.querySelectorAll("button, input, select")].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0);
+        const rows = new Set(boxes.map((r) => Math.round(r.top)));
+        const whole = new Set(boxes.filter((r) => r.top >= top - 1 && r.bottom <= bottom + 1).map((r) => Math.round(r.top)));
+        out[tab.id] = whole.size >= Math.min(2, rows.size) ? "ok" : whole.size + " of " + rows.size;
+      }
+      return out;
+    });
+    expect(Object.keys(lines).length).toBeGreaterThanOrEqual(9);
+    expect(Object.entries(lines).filter(([, v]) => v !== "ok")).toEqual([]);
+    await page.locator(".cs-liv-ed-cancel").click();
+
+    await pickGarageCategory(page, "team");
+    await page.locator("#cs-customize").click();
+    await page.locator("#customize").waitFor({ state: "visible" });
+    await page.evaluate(() => { document.getElementById("cz-paint").open = true; });
+    const taps = () => page.evaluate(() => {
+      const c = [...document.querySelectorAll("#cz-body :is(input:not([type=file]), button, summary)")].map((e, i) => ({ n: e.id || e.textContent || String(i), r: e.getBoundingClientRect() })).filter((x) => x.r.height > 0);
+      const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+      return { enough: c.length > 30, small: c.filter(({ r }) => r.width < 44 || r.height < 44).map((x) => x.n),
+        overlaps: c.flatMap((a, i) => c.slice(i + 1).filter((b) => hit(a.r, b.r)).map((b) => a.n + "/" + b.n)) };
+    });
+    await expect.poll(taps).toEqual({ enough: true, small: [], overlaps: [] });
+  } finally { await context.close(); }
 });

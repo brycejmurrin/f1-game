@@ -153,8 +153,8 @@
   font-size: max(16px, calc(16px / var(--sheet-scale, var(--ui-scale, 1))));
 }
 #sel-track-search::placeholder { color: var(--dim); opacity: 1; }
-/* Compact: the TODAY chip drops its weather/tod/best span so ALL / SEASON /
-   CLASSICS stay on screen; the search yields to the chips. */
+/* Compact: the TODAY chip drops its circuit/weather/tod/best span so ALL / SEASON /
+   CLASSICS and the search stay on screen (#15753); the search yields to the chips. */
 #sel-inner[data-density="compact"] #sel-daily > span { display: none; }
 #sel-inner[data-density="compact"] #sel-track-search { flex-basis: 9rem; min-width: 9rem; }
 /* Tall sheets have room for a dedicated search row. Keeping it in the

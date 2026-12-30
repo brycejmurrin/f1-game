@@ -42,6 +42,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -675,5 +677,71 @@ test("the GAS pedal label reads at 4.5:1 on its idle and lit fills", () => {
   for (const [name, fill] of [["idle", idle], ["lit", "var(--gas-lit)"]]) {
     const r = ratio(over(resolve(ink), black), over(resolve(fill), black));
     assert.ok(r >= 4.5, `GAS ${name}: ${r.toFixed(2)}:1`);
+  }
+});
+
+/* ── 6. the timing tower's digits and tyre letters, and POSITION on a plate the player coloured (#15764) ── */
+const CVD = { off: [], deutan: ["deutan"], protan: ["protan"], tritan: ["tritan"] };
+/** The colour rules js/ui/hud-layout-editor.js writes for a saved hudColors map. */
+function colorSheet(hudColors) {
+  const sheet = { textContent: "" };
+  const wcag = (a, b) => ratio({ rgb: a.map((v) => v * 255) }, { rgb: b.map((v) => v * 255) });
+  const ctx = vm.createContext({ AppearanceOpts: { wcag, needsLightHudPlate: () => false } });
+  vm.runInContext(read("js/ui/hud-layout-editor.js") + "\nthis.E = HudLayoutEditor;", ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
+  ctx.E.createColors([["tower", "TIMING TOWER", ".hud-top"]], { get: (k, d) => (k === "hudColors" ? hudColors : d) },
+    { createElement: () => sheet, head: { appendChild() {} } });
+  return cssRules(sheet.textContent);
+}
+const TOWER_POS = {
+  "": ["#bc-tower .bc-row:not([data-delta]) .bc-pos", "#hud-pos:not([data-delta])"],
+  up: ['#bc-tower .bc-row[data-delta="up"] .bc-pos', '#hud-pos[data-delta="up"]'],
+  down: ['#bc-tower .bc-row[data-delta="down"] .bc-pos', '#hud-pos[data-delta="down"]'],
+};
+/** The last rule naming `sel` wins: every rule here is !important, a state's plate comes after the base one. */
+const painted = (rules, sel, prop) => rules.filter((r) => splitAt(r.selector, ",").includes(sel) && r.decls.has(prop))
+  .map((r) => r.decls.get(prop).replace(" !important", "")).pop();
+
+test("POSITION digits clear 4.5:1 on the player's own plate: normal, gained and lost (#15764)", () => {
+  const saved = JSON.parse(read("tests/data/settings-live-export-2026-11-26.json")).settings.hud.hudColors;
+  assert.equal(saved["pos-fill"], "#ffffff", "anti-vacuity: the export colours the POSITION plate");
+  assert.ok(saved["pos-down-fill"] && !saved["pos-down-text"], "…and a lost place's plate, with no text colour");
+  const bad = [];
+  const plates = [saved, ...["#000000", "#101018", "#202830", "#3a3a40", "#777777", "#ff3a30", "#1e90ff", "#f6d200", "#e8e8e8", "#f6f6f9"]
+    .map((c) => ({ "pos-fill": c }))];
+  for (const colors of plates) {
+    const rules = colorSheet(colors);
+    for (const [state, sels] of Object.entries(TOWER_POS)) for (const sel of sels) {
+      const ink = painted(rules, sel, "color");
+      assert.ok(ink, `${sel} gets an ink for ${JSON.stringify(colors)}`);
+      const plate = resolve((state && colors[`pos-${state}-fill`]) || colors["pos-fill"]);
+      for (const [mode, flags] of Object.entries(CVD)) {
+        const r = ratio(resolve(ink, new Set(), themeGetter(flags, "#hud").get), plate);
+        if (r < 4.5) bad.push(`${mode} ${sel} ${ink} on ${JSON.stringify(colors)}: ${r.toFixed(2)}:1`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+  const own = colorSheet(saved);
+  assert.equal(painted(own, TOWER_POS[""][0], "color"), saved["pos-text"], "a text colour the player picked is untouched");
+  assert.match(painted(own, TOWER_POS.up[0], "color"), /--faster/, "a gained place keeps its hue where the hue is readable");
+  const picked = colorSheet({ "pos-fill": "#ffffff", "pos-down-text": "#eeeeee" });
+  assert.equal(painted(picked, TOWER_POS.down[0], "color"), "#eeeeee", "even a low-contrast pick stays the player's");
+  assert.equal(painted(colorSheet({ "map-frame": "#ebebeb" }), TOWER_POS[""][0], "color"), undefined, "no plate picked: the shipped inks");
+});
+
+test("tower digits are centred in a column wider than two of them; tyre letters clear 4.5:1 on their own cell (#15764)", () => {
+  assert.equal(decl(hud, "#bc-tower .bc-pos", "text-align"), "center");
+  const cols = [decl(hud, "#bc-tower [data-bc-entry]", "grid-template-columns"),
+    decl(cssRules(read("css/watch-transport.css")), "body[data-spectator] #bc-tower [data-bc-entry]", "grid-template-columns")];
+  for (const c of cols) assert.match(c, /^max\(18px, 1\.5em\) /, "the position column grows with TEXT SIZE");
+  const cell = resolve(decl(hud, "#bc-tower .bc-tyre:not(:empty)", "background"));
+  assert.equal(cell.a, 1, "solid, so neither the odd / on-camera row tint nor the scene reaches the letter");
+  const cvd = read("js/ui/cvd-palette.js");
+  for (const c of ["S", "M", "H", "I", "W"]) {
+    assert.equal(decl(hud, `#bc-tower .bc-tyre[data-c="${c}"]`, "color"), `var(--tyre-${c.toLowerCase()})`, "the compound keeps its hue");
+    const inks = cvd.match(new RegExp(`tyre${c}: \\{([^}]*)\\}`))[1].match(/#[0-9a-f]{6}/g);
+    assert.equal(inks.length, 4);
+    assert.equal(inks[0], decl(hud, ":root", `--tyre-${c.toLowerCase()}`));
+    for (const ink of inks) assert.ok(ratio(resolve(ink), cell) >= 4.5, `${c} ${ink}: ${ratio(resolve(ink), cell).toFixed(2)}:1`);
   }
 });

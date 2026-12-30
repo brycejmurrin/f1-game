@@ -361,6 +361,15 @@ const HudLayoutEditor = (() => {
     for (const channel of ["throttle", "brake", "steering"]) {
       add("inputs-" + channel, channel.toUpperCase() + " · Trace", null, null);
     }
+    // POSITION digits on a plate the player coloured, for a text colour they did not pick. The gain / loss hue
+    // stays where every colour-vision palette clears 4.5:1 on the plate; between those, black or white always does.
+    function posInk(fill, state) {
+      const rgb = [1, 3, 5].map(i => parseInt(fill.slice(i, i + 2), 16) / 255);
+      const onBlack = AppearanceOpts.wcag(rgb, [0, 0, 0]);
+      if (state && onBlack >= 18) return "color-mix(in srgb, var(--" + (state === "up" ? "faster" : "slower") + ") 48%, var(--hud-ink-dark))";
+      if (state && onBlack <= 1.7) return state === "up" ? "var(--faster)" : "var(--slower-ink)";
+      return onBlack >= 4.5826 ? "black" : "white";   // sqrt(21): where the two are equal
+    }
     let activeColors = {}, edits = null, mapRevision = 0;
     let sheet = null;
     function options(element) {
@@ -388,15 +397,22 @@ const HudLayoutEditor = (() => {
         p.selector + " { " + p.property + ": " + colors[p.id] + " !important; }");
       // LAP and running TIME inherit tower ink on a dark strip. Give dark custom
       // digits a light backing in high contrast unless the player chose the plate too.
+      const appearance = typeof AppearanceOpts !== "undefined" ? AppearanceOpts : null;
       for (const id of ["lap", "time"]) {
         const ink = colors[id + "-text"] || colors["tower-text"];
         if (!ink || colors[id + "-fill"] || colors["tower-fill"]) continue;
-        if (typeof AppearanceOpts !== "undefined" && AppearanceOpts.needsLightHudPlate(ink)) {
+        if (appearance?.needsLightHudPlate(ink)) {
           const customLap = colors["tower-time-lap-fill"] || colors["tower-time-lap-text"];
           const timeState = customLap ? ":not([data-hold])" : ':not([data-hold="pb"])';
           const value = "#hud-" + id + (id === "time" ? timeState : "");
           rules.push(':root[data-ui-contrast="high"] ' + value + " { background-color: white; text-shadow: none; }");
         }
+      }
+      for (const state of ["", "up", "down"]) {
+        const part = state ? "pos-" + state : "pos";
+        const fill = (state && colors[part + "-fill"]) || colors["pos-fill"];
+        if (!fill || colors[part + "-text"] || !appearance) continue;
+        rules.push(parts.find(p => p.id === part + "-text").selector + " { color: " + posInk(fill, state) + " !important; }");
       }
       sheet.textContent = rules.join("\n");
     }

@@ -256,7 +256,7 @@ test("#5073 offers: Escape / BACK in the compare preview returns to the list, fo
   const rows = () => $("co-body").querySelectorAll(".co-offer");
   rows()[1].onclick();
   assert.equal($("co-back").textContent, "BACK");
-  assert.equal(dom.document.activeElement.textContent, "CANCEL");
+  assert.equal(dom.document.activeElement, $("co-back"), "focus starts on the way out, never on SIGN");
   $("co-body").children.length = 0;
   $("co-back").onclick();                     // Escape clicks it (data-esc-close="co-back")
   assert.equal($("career-offers").hidden, false, "the sheet stays open");
@@ -267,15 +267,26 @@ test("#5073 offers: Escape / BACK in the compare preview returns to the list, fo
   assert.equal($("career-offers").hidden, true);
 });
 
-test("#5073 offers: CANCEL in the compare preview keeps focus inside the sheet", () => {
-  const { dom, ui, $ } = loadCareerUi();
+// The sheet's fixed bar, where #15766 put SIGN CONTRACT.
+const signButtons = ($) => $("co-back").parentNode.querySelectorAll("button").filter((b) => b.textContent === "SIGN CONTRACT");
+
+test("#15766 offers: SIGN CONTRACT stands beside BACK as the main action, only while a preview is open", () => {
+  const { ui, $ } = loadCareerUi();
+  const offer = () => $("co-body").querySelectorAll(".co-offer")[0];
   ui.openOffers();
-  $("co-body").querySelectorAll(".co-offer")[0].onclick();
-  const cancel = $("co-body").querySelectorAll("button").find((b) => b.textContent === "CANCEL");
+  assert.equal(signButtons($).length, 0, "the list has nothing to sign yet");
+  offer().onclick();
+  const [sign] = signButtons($);
+  assert.equal(signButtons($).length, 1);
+  assert.equal(sign.parentNode, $("co-back").parentNode, "in the foot, not the scrolling body");
+  assert.equal(sign.className, "bigbtn", "the primary look; BACK is .bigbtn.alt");
+  assert.equal($("co-body").querySelectorAll("button").some((b) => /^(SIGN CONTRACT|CANCEL)$/.test(b.textContent)), false);
   $("co-body").children.length = 0;
-  cancel.onclick();
-  assert.equal(dom.document.activeElement, $("co-body").querySelectorAll(".co-offer")[0]);
-  assert.equal($("career-offers").hidden, false);
+  $("co-back").onclick();
+  assert.equal(signButtons($).length, 0, "BACK to the list takes it away");
+  offer().onclick();
+  ui.closeOffers();
+  assert.equal(signButtons($).length, 0, "closing the sheet takes it away");
 });
 
 /* ── MY TEAM: the loader (Teams.sanitizeCustom) and the dialog's SAVE ──── */
@@ -351,7 +362,7 @@ test("#5657 SIGN CONTRACT refused by storage: the sheet stays, the hub does not 
   Career.saveStatus = () => ({ ok: false, durable: false, reason: "QuotaExceededError" });
   ui.openOffers();
   $("co-body").querySelectorAll(".co-offer")[1].onclick();
-  const sign = $("co-body").querySelectorAll("button").find((b) => b.textContent === "SIGN CONTRACT");
+  const [sign] = signButtons($);
   const status = $("co-body").querySelectorAll("p").find((p) => p.getAttribute("role") === "status");
   sign.onclick();
   assert.equal($("career-offers").hidden, false, "the sheet stays open on the unsigned offer");
@@ -365,10 +376,10 @@ test("#5657 SIGN CONTRACT on a changed offer still says the offer changed", () =
   Career.saveStatus = () => ({ ok: true, durable: true, reason: null });
   ui.openOffers();
   $("co-body").querySelectorAll(".co-offer")[1].onclick();
-  const sign = $("co-body").querySelectorAll("button").find((b) => b.textContent === "SIGN CONTRACT");
+  const [sign] = signButtons($);
   const status = $("co-body").querySelectorAll("p").find((p) => p.getAttribute("role") === "status");
   sign.onclick();
-  assert.equal(status.textContent, "The offer changed. Cancel and compare it again.");
+  assert.equal(status.textContent, "The offer changed. Go back and compare it again.");
   assert.equal(sign.disabled, true);
 });
 

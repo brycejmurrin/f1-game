@@ -338,7 +338,8 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 #cr-inner[data-density="compact"] .cr-record {
   padding: calc(var(--pad) * 0.45); gap: 2px;
 }
-#cr-inner[data-density="compact"] .cr-record-line { display: none; }
+/* On a card that spends credits this line is the only name it has: it stays (#15754). */
+#cr-inner[data-density="compact"] .cr-record:not(#cr-facility, #cr-budget, #cr-rehire) > .cr-record-line { display: none; }
 #cr-inner[data-density="compact"] #cr-header {
   grid-template-columns: minmax(0, 1fr); gap: var(--gap);
 }
@@ -440,9 +441,10 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   padding-block: calc(var(--gap) / 2); cursor: pointer; line-height: 1.35;
   box-sizing: border-box;
 }
-.cr-obj-pick.on { color: var(--text); font-weight: 700; }
-.cr-obj-pick.on::before { content: "\25B8  "; color: var(--red-ink); }
-.cr-obj-pick:not(.on)::before { content: "\00a0\00a0\00a0"; }
+/* .on or aria-pressed: the stake and sponsor choices set only the attribute (#15766). */
+.cr-obj-pick:is(.on, [aria-pressed="true"]) { color: var(--text); font-weight: 700; }
+.cr-obj-pick:is(.on, [aria-pressed="true"])::before { content: "\25B8  "; color: var(--red-ink); }
+.cr-obj-pick:not(.on, [aria-pressed="true"])::before { content: "\00a0\00a0\00a0"; }
 /* Pointer only, with an :active twin for touch: a tap leaves :hover stuck on iOS
    (the css/tokens.css policy phone-touch-surface enforces). */
 @media (hover: hover) and (pointer: fine) {
@@ -633,12 +635,25 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
    The summary card is a plain .cr-card and the headings are .sel-label: nothing
    here needs a vocabulary of its own, only the offer rows are new. */
 #career-offers { --sheet-w: 760px; --fit-at: 300px; }
+/* SIGN CONTRACT binds: a wider gap than other feet keeps a thumb aimed at BACK off it (#15766). */
+#career-offers .sheet-foot { gap: calc(var(--gap) * 2); }
+/* A short wide sheet carries BACK in the head (css/components.css, the lone-BACK rule). SIGN joins it there:
+   a bottom bar would open under the last offer row, and a double tap on that offer would sign it. */
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: auto minmax(0, 1fr); }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-head { grid-column: 1; grid-row: 1; }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-body { grid-column: 1 / -1; grid-row: 2; padding-bottom: max(var(--r-lg), calc(var(--pad) * 0.5)); }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot {
+  grid-column: 2; grid-row: 1; align-self: stretch; flex-wrap: nowrap; gap: calc(var(--gap) * 2);
+  padding: calc(var(--pad) * 0.3) var(--pad) calc(var(--pad) * 0.3) 0; background: none; box-shadow: none;
+}
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot::before { content: none; }
+#career-offers .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot > .bigbtn { flex: 0 0 auto; min-width: 0; max-width: none; white-space: nowrap; }
 
 /* An offer is a TILE, not a list row: it is a commitment of one to three seasons
    and the tap target has to say so. Same grid as .cr-teamtile — colour bar, name,
    meta under it — plus a renewal/move action, which is the thing a player actually scans
    for. Selection state is deliberately absent: a tap opens the compare preview
-   (SIGN CONTRACT / CANCEL), and BACK or Escape there returns to this list. */
+   (SIGN CONTRACT beside BACK), and BACK or Escape there returns to this list. */
 .co-offer {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: auto auto; column-gap: 10px; align-items: center;
@@ -840,6 +855,8 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 #quali .sheet { --compact-at: 480px; }
 /* QUALIFYING too (#5632): 539 own px at the shipped 70 % on 852x393, so it went NORMAL beside a compact hub. */
 @media (pointer: coarse) and (max-height: 500px) and (min-aspect-ratio: 1/1) { #quali .sheet { --compact-at: 99999px; } }
+/* The offers in the same window, any pointer: the lone-BACK head rule has no pointer arm, and SIGN must sit there too (#15766). */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { #career-offers .sheet { --compact-at: 99999px; } }
 #career-offers .sheet:not([data-shape="tall"]),
 #career-history .sheet:not([data-shape="tall"]),
 #career-guide .sheet:not([data-shape="tall"]),
