@@ -712,11 +712,20 @@ for (const device of [
       await sessionPage("pm-strategy");
       const select=page.locator("#pm-pit-choice-sel");
       await expect(select).toBeEnabled();
-      const value=await select.locator("option").nth(1).getAttribute("value");
-      await select.selectOption(value);
-      await expect(select).toHaveValue(value);
-      const compound=await select.locator('option:checked').innerText();
-      await expect(page.locator("#pm-pit-help")).toContainText(compound.split(" · ")[1]);
+      const pickTyre=async code=>{
+        const option=select.locator("option").filter({hasText:code});
+        const value=await option.first().getAttribute("value"), label=await option.first().textContent();
+        await select.selectOption(value);
+        await expect(select).toHaveValue(value);
+        return label.split(" · ")[1].trim();
+      };
+      // #15658: a wet-weather set picked on a dry track stays selected, but the crew fits a slick, and the help says so.
+      const rainTyre=await pickTyre(/^\s*I · /);
+      await expect(page.locator("#pm-pit-help")).toContainText("AUTO for current conditions");
+      await expect(page.locator("#pm-pit-help")).not.toContainText(rainTyre);
+      const slick=await pickTyre(/^\s*[SMH] · /);
+      await expect(page.locator("#pm-pit-help")).toContainText(slick);
+      await expect(page.locator("#pm-pit-help")).not.toContainText("AUTO for current conditions");
       // #8590's compact copy: picking tyres does not call the player in, they drive into pit entry.
       await expect(page.locator("#pm-pit-help")).toContainText("drive into pit entry");
       await expect(page.locator("#pm-pit-estimate")).toContainText("Estimated pit loss:");

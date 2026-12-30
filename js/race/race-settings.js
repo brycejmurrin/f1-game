@@ -578,9 +578,8 @@ const RaceSettings = (function () {
     }
 
     function chooseDuel(value) {
-      const duel = value !== "off";
-      setModes(duel, value === "off" || value === "on" ? "" : value, duel ? false : G.lastOut);
-      paintDuel();
+      setModes(value !== "off", value === "off" || value === "on" ? "" : value, value === "off" ? G.lastOut : false);
+      buildRaceSettings();
       closeDuelPicker();
       if (G.soundOn) GameAudio.uiSelect();
     }
