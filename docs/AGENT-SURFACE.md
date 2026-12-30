@@ -82,6 +82,22 @@ surface without hand-wiring:
 | Cursor entry | `.cursor/rules/apex-shared.mdc` | Always-on pointer at AGENTS / skills / MCP. |
 | Guard hooks | `.claude/settings.json` hooks; `.cursor/hooks.json`; `.codex/hooks.json` | Yes. (Not `docs/AGENT-HOOKS.md`: that generated file indexes the game's `__apex` hooks; these Claude Code hooks are listed in `.claude/rules/claude-config.md`.) The git pre-commit hook owns `test:guards` for every host; PreToolUse guards make fast, fail-closed refusals. One rule set, two doors: Claude runs `.claude/hooks/bash-guard.sh` and `protect-files.sh`; Cursor reaches the same scripts through `.cursor/hooks/shell-guard.sh` (`beforeShellExecution`), `edit-guard.sh` (`preToolUse` with no matcher: the script picks the file writes and deletes, since Cursor's edit tool names are undocumented) and `mcp-guard.sh`, each answering in Cursor's `permission` JSON ([hooks](https://cursor.com/docs/agent/hooks), [tool map](https://cursor.com/docs/reference/third-party-hooks)). The shared safety bans (2026-10-22): no hand ratchet raise, no edit to another branch's `tests/data/ratchets.d` fragment, no push over a foreign pusher, no `pkill -f` (`tests/unit/cross-tool-guards.test.mjs`). |
 
+**claude.ai project threads load less.** A cloud thread of a claude.ai Project reads `CLAUDE.md`, skills and agent
+cards, but not `.mcp.json`, nor the hooks, permission rules and `env` of `.claude/settings.json`
+([what threads pick up](https://code.claude.com/docs/en/claude-projects#what-threads-pick-up-from-your-repositories)).
+No commit here changes that. Measured in one thread on 2026-12-30 (Claude Code 2.1.358):
+
+| Piece | In the thread | Do instead |
+|---|---|---|
+| The five MCP servers | not attached; all five answer from a shell | `node tools/mcp/lsp-mcp.mjs …`; `bash tools/mcp/apex-tools-mcp.sh call <tool> '<json>'`; health: `bash tools/mcp/mcp-preflight.sh --all` |
+| Guard hooks (`bash-guard.sh`, `protect-files.sh`, …) | not run | follow the rules by hand; `.githooks/` and CI still bind |
+| The 15 cards with `hooks:` frontmatter | not offered by the Agent tool, `Explore` included (the built-in answers); cause inferred: an untrusted folder's frontmatter hooks are refused | do the card's job in the main session. Do not strip `hooks:` to make a card load: that drops its read-only guard |
+| `worker` (`isolation: worktree`) | ran in the main checkout; an explicit `isolation` was denied | one writer at a time |
+
+For the full surface run the thread on a computer
+([Remote Control](https://code.claude.com/docs/en/claude-projects#run-a-thread-on-your-own-computer)) in a trusted
+checkout. An ordinary cloud session loads `.mcp.json` and the hooks only when f1-game is its one repository.
+
 **Codex collaboration adapter.** When the Codex host exposes collaboration
 agents, read the named `.claude/agents/<persona>.md` and its skill, then launch
 the task with an explicit persona label, OWNED paths, forbidden actions,
