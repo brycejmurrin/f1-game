@@ -12,11 +12,11 @@ import { test, after } from "node:test";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { DIAGNOSTIC_JOB_KINDS, diagnosticPlan } from "../../tools/perf/diagnostics.mjs";
 import { apexJobUsesBrowser } from "../../tools/mcp/apex-job-browser-policy.mjs";
 
@@ -224,8 +224,7 @@ test("bash-guard.sh holds a read-only card to readonly-bash.sh by agent_type; ev
 });
 
 test("a read-only card in a linked worktree runs that tree's tools/ and writes only its scratch/ and artifacts/ (#15217)", () => {
-  const box = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ro-worktree-")));
-  after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const box = fs.realpathSync(mkTmpDir("ro-worktree-"));
   const main = path.join(box, "main"), wt = path.join(main, "scratch/wt-1"), clone = path.join(main, "scratch/clone");
   for (const d of ["tools/ci", "js/core", ".claude/hooks"]) fs.mkdirSync(path.join(main, d), { recursive: true });
   for (const f of ["tools/ci/pick-tests.mjs", "js/core/log.js"]) fs.writeFileSync(path.join(main, f), "");
