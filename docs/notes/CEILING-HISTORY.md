@@ -5,7 +5,6 @@
 `(tree) assertPins` 8966 → **8970** (+4). Deliberate raise past the absorb: settings-search and cockpit-wheels pins for rival energy routes, TEAR search, and helmet visor help (#15659).
 `(tree) assertPinsAll` 11686 → **11690** (+4). Deliberate raise past the absorb: same (#15659).
 `(tree) eagerCodeBytes` 4114882 → **4115071** (+189). Deliberate raise past the absorb: settings-export search tuples and helmet visor help copy (#15659).
-`(tree) jsSourcePins` 3124 → **3127** (+3). Deliberate raise past the absorb: cockpit-opts help and settings-export search pins (#15659).
 Fragment: `ratchets.d/cursor--settings-rival-energy-tear-81c01d.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/agent-instructions-15016-3b3e): #15016 Codex shell guard reason passthrough + delegate exit-2 assertion

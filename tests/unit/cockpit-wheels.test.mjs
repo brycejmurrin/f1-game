@@ -1238,9 +1238,9 @@ test("HELMET VISOR help explains TEAR tap, films left and hold AUTO, and wraps a
   run(ctx, "js/camera/cockpit-opts.js");
   const row = d.byId("pm-helmet-visor");
   assert.ok(row, "the HELMET VISOR row exists");
-  const body = d.byId("pm-cockpit-body");
-  const idx = body.children.indexOf(row);
-  const help = body.children[idx + 1];
+  const fold = d.byId("pm-cockpit-body");
+  const idx = fold.children.indexOf(row);
+  const help = fold.children[idx + 1];
   assert.equal(help?.tagName, "p", "help sits under the row");
   const t = help.textContent || "";
   assert.match(t, /tap TEAR/i);
