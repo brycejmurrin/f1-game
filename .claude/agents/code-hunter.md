@@ -179,6 +179,9 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 
 ## Filled example — the shape the contract hook accepts
 
+Last three lines, always: `covered:`, `not covered:` and `tools used:` close every report, `FINDING none` included
+(`measured:` sits just above them); the contract hook refuses a report missing any of them.
+
 **lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>` and names the exact call to make (`lsp {op: "references", file: "js/ui/dom.js", line: 149}`); make it, then re-emit the report with your real lsp count.
 
 **Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
@@ -189,9 +192,6 @@ node <script> <args>
 ~~~
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
-
-Last three lines, always: `covered:`, `not covered:` and `tools used:` close every report, `FINDING none` included
-(`measured:` sits just above them); the contract hook refuses a report missing any of them.
 
 ```
 FINDING 1 | dead-code | sev low | js/ui/dom.js:149 | fmtLap has no caller left outside its own file (lsp references fmtLap: 1, the def) → dead export kept alive | delete it | unit test that fails when Dom.fmtLap is absent | CODE-TRACED

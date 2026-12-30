@@ -158,8 +158,6 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
-**Your last lines, always:** `base:`, then `next:` (evidence bullets may follow); the contract hook refuses a report missing any of them.
-
 ```
 SHA 41e1c4f · run https://github.com/brycejmurrin/f1-game/actions/runs/50000000001 · fast · RED
 garage menu golden — Expected 0 px diff Received 412 px — lane: ui

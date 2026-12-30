@@ -138,8 +138,6 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
-**Your last lines, always:** `refuted: <a>/<n> stale: <b>/<n>`, then `tools used:`; the contract hook refuses a report missing any of them.
-
 ```
 CLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 "function fmtLap(" is still defined there
 CLAIM 2 | REFUTED | evidence: js/ui/dom.js:150 "return fmtLap(t)" — the call exists, so the claimed dead code is live
