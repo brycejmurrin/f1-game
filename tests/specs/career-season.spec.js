@@ -97,6 +97,16 @@ test("#15754: both paid upgrade cards show their name on a phone, either way up"
     await expect(page.locator("#cr-budget").getByText("Raise the fitted cap")).toBeVisible();
     if (vp.height === 393) await expect(page.locator("#cr-history .cr-record-line")).toBeHidden();   // the plain cards stay short
   }
+  await page.setViewportSize(WINDOWS[0]);
+  await page.evaluate(() => {
+    window.__apex.career({ flavour: "myteam", hire: "NKM", seed: 4242 });
+    const hire = Career.data().roster[0];
+    hire.left = 0;
+    hire.pending = { kind: "renew", ask: hire.salary + Career.HIRE_MIN };
+    Career.save();
+    window.__apex.career(true);
+  });
+  await expect(page.locator("#cr-rehire").getByText(/^Keep /)).toBeVisible();
 });
 
 test.describe.parallel("Career — reputation", () => {
@@ -414,13 +424,18 @@ test.describe.parallel("Career — contracts", () => {
     const sign = page.getByRole("button", { name: "SIGN CONTRACT" }), back = page.locator("#co-back");
     for (const vp of WINDOWS) {
       await page.setViewportSize(vp);
+      const at = vp.width + "x" + vp.height;
+      const offers = await page.locator("#co-body .co-offer").evaluateAll((all) => all.map((o) => o.getBoundingClientRect().toJSON()));
       await page.locator("#co-body .co-offer").first().click();
       await expect(sign).toBeInViewport({ ratio: 1 });
-      const at = vp.width + "x" + vp.height;
       expect(await page.locator("#co-body").evaluate((b) => b.scrollTop), at + " unscrolled").toBe(0);
       const [s, b] = [await sign.boundingBox(), await back.boundingBox()];
       const gap = Math.max(s.x - (b.x + b.width), b.x - (s.x + s.width), s.y - (b.y + b.height), b.y - (s.y + s.height));
       expect(gap, at + " space between the two").toBeGreaterThan(4);
+      // A double tap on an offer must not land on SIGN: it opens clear of every offer that was in view.
+      const seen = await page.locator("#co-body").boundingBox();
+      const under = offers.filter((o) => o.top < Math.min(s.y + s.height, seen.y + seen.height) && o.bottom > s.y && o.left < s.x + s.width && o.right > s.x);
+      expect(under, at + " offers under SIGN").toEqual([]);
       const paint = (l) => l.evaluate((n) => getComputedStyle(n).backgroundImage + getComputedStyle(n).backgroundColor);
       expect(await paint(sign), at + " look").not.toBe(await paint(back));
       await back.click();
