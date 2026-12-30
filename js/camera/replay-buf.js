@@ -500,7 +500,8 @@ const ReplayBuf = (function () {
       const times = [Math.max(w.t0, moment - 1), moment, Math.min(w.t1, moment + 1)];
       const photoPose = () => photoState.cam ? JSON.stringify([photoState.cam.pos, photoState.cam.yaw, photoState.cam.pitch, photoState.cam.fov]) : null;
       const debugPose = () => G.dbgCam ? JSON.stringify([G.dbgCam.eye, G.dbgCam.target, G.dbgCam.fov, G.dbgCam.roll]) : null;
-      const studioOwner = () => { if (typeof PhotoStudio.state !== "function") return null; const state = PhotoStudio.state(); return JSON.stringify([state.open, state.generation]); };
+      // The cold Studio stub omits generation until the first capture loads its closed session (generation 0).
+      const studioOwner = () => { if (typeof PhotoStudio.state !== "function") return null; const state = PhotoStudio.state(); return JSON.stringify([state.open, state.generation ?? 0]); };
       const saved = { t: scrubT, playing: scrubPlaying, rate: scrubRate, paused: G.paused, mode: G.camMode,
         dbg: G.dbgCam, player: G.player, photo: photoState.cam, photoMode: photoState.mode,
         photoPose: photoPose(), dbgPose: debugPose(), studio: studioOwner() };
@@ -644,6 +645,8 @@ const ReplayBuf = (function () {
       if (typeof document === "undefined") return;
       const d = document.getElementById("pm-replay-dock");
       if (d) d.hidden = true;
+      const message = document.getElementById("pm-replay-sheet-status");
+      if (message) message.textContent = "";
     }
     // One getElementById per frame (the dock itself); the rest re-resolve only when the dock is replaced.
     const DOCK_IDS = { play: "pm-replay-play", rate: "pm-replay-rate", scrub: "pm-replay-scrub", label: "pm-replay-label",

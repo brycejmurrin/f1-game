@@ -874,3 +874,21 @@ test('#14216 f26: in the armable, not-yet-practice state the arming notice is wr
   coach.paint();
   assert.notEqual(nodes.get('pm-practice-help').textContent, nodes.get('pm-practice-state').textContent, 'armed: still distinct');
 });
+
+test('track limits keeps the strike turn and lap while the warning card is up', () => {
+  const { coach, G, tick, enable, nodes, announcements } = fixture(); enable();
+  G.timeTrial = G.practice = false;
+  tick(.1, { cutWarn: 0, s: 975, lap: 1, speed: 40 });
+  for (const lap of [1, 2]) {
+    G.announceBusy = true;
+    tick(.05, { cutWarn: lap, s: 975, lap }); // Turn 3, just before the line
+    tick(3.2, { s: 103, lap: lap + 1 }); // at Turn 1 when the card clears
+    G.announceBusy = false; tick(.05);
+    tick(31, { s: 600 });
+  }
+  G.paused = true; coach.paint();
+  assert.match(nodes.get('pm-coach-tip').textContent, /^Turn 3: TRACK LIMITS/);
+  G.paused = false;
+  tick(.6, { s: 860, lap: 3 }); // both strikes were on previous laps
+  assert.equal(announcements.at(-1)[0], 'TURN 3 — STAY INSIDE THE WHITE LINES');
+});

@@ -1022,15 +1022,43 @@ test("#11403 F1: a contact sheet whose restore seek throws still leaves the dock
   assert.equal(calls, 2);
 });
 
+test("first contact sheet loads the closed Studio without cancelling the replay", async () => {
+  const { g, G, sb, rb } = await bootSoloRaceForScrubAudio();
+  try {
+    G.els.pausebtn.onclick();
+    assert.equal(sb.PhotoStudio.loaded(), false);
+    const shots = [], saves = [], create = sb.document.createElement;
+    G.gfx.renderCaptureFrame = () => { shots.push(rb.status().scrubT); return true; };
+    sb.document.createElement = (tag) => {
+      const el = create(tag);
+      if (tag === "canvas") el.toBlob = (cb) => cb({});
+      return el;
+    };
+    sb.NativeDownload = { viable: () => true, saveBlob: async (_, name) => saves.push(name) };
+    rb.pushTag("spin", 2, 0);
+    assert.ok(rb.beginScrub(false));
+    assert.equal(await rb.contactSheet(rb.tags().length - 1), true);
+    assert.deepEqual(shots, [1, 2, 3]);
+    assert.deepEqual(saves, ["apex26-replay-moment.png"]);
+    assert.equal(rb.status().scrubT, 2);
+    assert.equal(rb.status().scrubPlaying, true);
+  } finally { g.close(); }
+});
+
 test("obsolete contact sheet cannot clear a reopened scrub's new capture busy state", async () => {
-  const jobs = []; const R = boot(undefined, { PhotoStudio: { contactSheet(_times, seek, cancelled) {
+  const status = { textContent: "" };
+  const doc = { getElementById: (id) => id === "pm-replay-sheet-status" ? status : null };
+  const jobs = []; const R = boot(doc, { PhotoStudio: { contactSheet(_times, seek, cancelled) {
     seek(1); return new Promise((resolve) => jobs.push({ resolve, cancelled }));
   } } });
   const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: null };
   const api = R.create(G); api.reset(field);
   for (let t = 0; t <= 4; t++) { field[0].px = t; api.sample(t, field); }
   api.pushTag("spin", 2, 0); api.beginScrub(false); api.apply(3);
-  const old = api.contactSheet(0); api.endScrub(); assert.equal(jobs[0].cancelled(), true);
+  const old = api.contactSheet(0);
+  assert.match(status.textContent, /Capturing/);
+  api.endScrub(); assert.equal(jobs[0].cancelled(), true);
+  assert.equal(status.textContent, "", "the next replay must not report an obsolete capture");
   api.beginScrub(false); api.apply(3); const current = api.contactSheet(0);
   assert.equal(jobs.length, 2, "invalidating old capture releases busy immediately");
   jobs[0].resolve(true); assert.equal(await old, false);

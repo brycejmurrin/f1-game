@@ -50,6 +50,29 @@ test("HUD direction/percent fallback mirrors only its own formatted label, inclu
   out.textContent = "SHIPPED"; range.value = "0"; aria.sync(); assert.equal(range.getAttribute("aria-valuetext"), "SHIPPED");
   range.id = "unrelated"; aria.sync(); assert.equal(range.getAttribute("aria-valuetext"), null, "does not guess from unrelated labels");
 });
+test("AriaState preserves slider descriptions supplied by the control", () => {
+  const h = host(), settings = h.el("section", "pmsettings");
+  const range = (id, parent) => {
+    const input = h.el("input", id, parent);
+    input.setAttribute("type", "range");
+    return input;
+  };
+  const mix = range("as-svol", settings), out = h.el("b", "as-svol-v", settings);
+  mix.setAttribute("aria-valuetext", "250% of default mix");
+  out.textContent = "250%";
+  const seek = range("sp-seek", h.el("dialog", "spotifypanel"));
+  seek.setAttribute("aria-valuetext", "0:30 of 3:00");
+  const tone = range("as-t-pitch", settings);
+  h.el("b", "as-t-pitch-v", settings).textContent = "100";
+  const aria = h.run("js/ui/aria-state.js", "AriaState");
+  aria.sync();
+  assert.equal(mix.getAttribute("aria-valuetext"), "250% of default mix");
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 3:00");
+  assert.equal(tone.getAttribute("aria-valuetext"), "100");
+  tone.setAttribute("aria-valuetext", "100%");
+  aria.sync();
+  assert.equal(tone.getAttribute("aria-valuetext"), "100%");
+});
 test("setting search recognizes player terms and never changes target values", () => {
   const h = host(), api = h.run("js/ui/settings-search.js", "SettingsSearch");
   assert.ok(api.CATALOG.length >= 20);

@@ -132,11 +132,12 @@ const CustomLiveries = (function () {
     function removeCustomLivery(teamId, id) {
       const listKey = "livery.custom." + paintId(teamId), fitKey = "livery." + paintId(teamId);
       const rows = getCustomLiveries(teamId).filter(row => row.id !== id);
-      const fitted = getLiveryId(teamId) === id;
+      const selected = getLiveryId(teamId), fitted = selected === id;
       const owner = identityOwner(teamId);
       if (owner) return owner.setIdentityValues(fitted ? { [listKey]: rows, [fitKey]: "default" } : { [listKey]: rows });
       const durable = { requireDurable: true };
-      if (fitted && !store.set(fitKey, "default", durable)) return false;
+      // A session-only pick can leave the id being deleted fitted on disk.
+      if ((fitted || store.sessionKeys?.().includes(fitKey)) && !store.set(fitKey, fitted ? "default" : selected, durable)) return false;
       if (store.set(listKey, rows, durable)) return true;
       if (fitted) store.set(fitKey, id, durable);   // both the old paint and default remain available
       return false;
