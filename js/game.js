@@ -6242,7 +6242,7 @@ function updateCarBicycle(c, dt, S) {
     // that compensation with braking effort, using the SMOOTHED longitudinal
     // accel so it eases in rather than toggling: trail-braking still rotates the
     // car, but the hard-braking turn-in spike is gone.
-    const classBraking = S.classDrive?.braking ?? 1, brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * classBraking * (S.surfaceWet > 0 ? gmC : 1)), 0, 1);
+    const classBraking = S.classDrive?.braking ?? 1, brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * classBraking) / (S.surfaceWet > 0 ? gmC : 1), 0, 1);
     // Curb entry over-rotation generally (not just under braking): the assist
     // tracks curvature k, but if the car is ALREADY yawing into the corner
     // faster than k needs, adding more lock just cuts it to the apex. Ease the
