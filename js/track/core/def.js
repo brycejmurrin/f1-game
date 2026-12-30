@@ -201,7 +201,8 @@ const TrackDef = (function () {
       //   ownPitStraight        build-props.js — the generic 7-box pit fallback
       //                           kept landing on Monza's Tribuna Centrale, the
       //                           exact thing the field was added to stop
-      //   undulate              buildCenterline — the opt-out could not be taken
+      //   undulate              buildCenterline — the custom-track ripple opt-in
+      //                           (`=== true`) could not be taken
       // This trap has bitten before and was fixed for ONE field only (see the
       // `pal` note in js/lighting/atmosphere.js); nobody swept the rest. The guard
       // in tests/unit/circuit-def-fields.test.mjs is what stops the sixth.
@@ -223,15 +224,13 @@ const TrackDef = (function () {
       elevations: hasRealElevation(d.id) ? null : (d.elevations || null),
       // Half-width overlays on the real centreline (the only way to narrow a section).
       hwZones: d.hwZones || null,
-      // Opt-in centripetal centreline (tracks.js buildCenterline). Copied only when
-      // authored: an absent key keeps every other def's metadata hash unchanged.
-      ...(d.splineAlpha != null ? { splineAlpha: d.splineAlpha } : {}),
       // The LAYOUT revision a saved lap was driven on (session-records.js puts
       // `[revision || 1, n, total]` in every ghost / input-ghost / time-trial
       // board context, setup-trial-session.js in a shared setup). Bump it when
       // a circuit's lap changes in a way n and total do not show — Kyalami's
       // direction flip kept both — so old laps stop matching rather than
-      // replaying the wrong way round. Copied only when authored, like the key above.
+      // replaying the wrong way round. Copied only when authored: an
+      // absent key keeps every other def's metadata hash unchanged.
       ...(d.revision != null ? { revision: d.revision } : {}),
 
       reverse: !!d.reverse,
@@ -250,7 +249,6 @@ const TrackDef = (function () {
       // sectors → thirds), real centreline and dressing rows (formerly the js/track/scenery/data.js
       // id tables) — all READ OFF THE BUILT DEF: the same trap as the seven above.
       sectors: d.sectors || null, turns: d.turns || null, path: d.path || null,
-      lineHints: d.lineHints || null,   // authored racing-line hints per turn (TrackLine.bake)
       barrier: d.barrier || null, furniture: d.furniture || null, kit: d.kit || null,
       standSet: d.standSet || null, cityStyle: d.cityStyle || null,
     };
@@ -299,11 +297,10 @@ const TrackDef = (function () {
     // `+ dress` in buildCenterline. Tried 2026-08-13: it looks like a
     // double-shift and it is not. fmap is INDEX algebra about phiAuthor;
     // dress is the ARC-length distance from the new line to that origin.
-    // Composed they equal "map through startFrac" in arc space, which is
-    // the contract js/circuits/suzuka.js states explicitly (source 0.8125/
-    // 0.0625/0.4298 -> racing 0.818/0.068/0.436). Dropping dress yields
-    // 0.200/0.450/0.817 and detaches Suzuka's figure-8 bridge from the
-    // crossover deck under it (verify-track.cjs rejects all three spans).
+    // Composed they equal "map through startFrac" in arc space. Test it on a
+    // circuit whose `_sceneryShift` is not 0: Silverstone (0.5233) or Monaco
+    // (0.9380), whose hills slide that share of a lap without dress. Suzuka
+    // has no shift now, so dropping dress changes nothing there.
     const fmap = (s) => TrackSpace.toRacingFrac({ startFrac: phiAuthor, reverse: def.reverse }, s);
     if (def.elevations) def.elevations = def.elevations.map((e) => Object.assign({}, e, { s: fmap(e.s) }));
     if (def.bridges)    def.bridges    = def.bridges.map((b) => Object.assign({}, b, { s: fmap(b.s) }));
@@ -323,7 +320,7 @@ const TrackDef = (function () {
       pts = out;
     }
     if (def.reverse || phi || (def.sceneryStartFrac != null && TrackSpace.wrap01(def.sceneryStartFrac))) def._startFrac = phi;
-    // Apply after startFrac remap so authored s0/s1 stay in racing-lap space.
+    // Authored s0/s1 are SOURCE control-index fractions; remapListAnchors has already mapped them onto this list.
     if (def.hwZones) applyHwZones(pts, def.hwZones, d.baseHW);
     Object.defineProperty(def, "points", {
       value: pts, writable: true, configurable: true, enumerable: true

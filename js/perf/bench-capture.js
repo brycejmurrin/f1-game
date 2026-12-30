@@ -48,12 +48,17 @@ const BenchCapture = (function () {
     }
     return out.slice(-CAP.logs);
   }
-  // rAF gap histogram: counts over each GAPS threshold plus the max. Takes an array or a gapRing (order-free).
+  // rAF gap histogram: refreshes missed, gaps that took as many refreshes as each GAPS threshold, and the max. Takes an array or a gapRing (order-free).
   function gapStats(gaps) {
     if (gaps && gaps.buf) gaps = gaps.buf.subarray(0, gaps.n);
-    const o = { frames: gaps.length, max: 0 };
+    const o = { frames: gaps.length, max: 0, missed: 0 }, slots = GAPS.map((t) => BenchSummary.missed(t));
     for (const t of GAPS) o["over" + t] = 0;
-    for (const g of gaps) { if (g > o.max) o.max = g; for (const t of GAPS) if (g > t) o["over" + t]++; }
+    for (const g of gaps) {
+      const n = BenchSummary.missed(g);
+      if (g > o.max) o.max = g;
+      o.missed += n;
+      for (let i = 0; i < GAPS.length; i++) if (n >= slots[i]) o["over" + GAPS[i]]++;
+    }
     o.max = r2(o.max);
     return o;
   }

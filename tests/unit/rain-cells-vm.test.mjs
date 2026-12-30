@@ -77,7 +77,7 @@ test("wear-off automatic tread change keeps deep-water braking continuous across
     apex.seed(81);
     G.raceChangeable = true;
     G.wxArcPlan = { to: "rain", dur: 343 };
-    await game.race("monza", "day", "dry", { laps: 10 });
+    await game.race("monza", "day", "dry", { laps: 5 });   // 5: the drying lag as written (#15545)
     apex.headless(true);
     const arc = G.weatherArc, car = G.player;
     assert.ok(arc.cell?.v, "the real weather plan generates a moving shower");
@@ -88,10 +88,10 @@ test("wear-off automatic tread change keeps deep-water braking continuous across
       assert.equal(car.tyre.tread, 0, "start on the garage slick");
       assert.equal(car.wxFollow, wear === "off");
       if (fixed) car.wxFollow = false;   // control: the same slick never auto-changes
-      apex.jump(0.5625, speedFraction * G.vTop(), -4);
+      apex.jump(0.5, speedFraction * G.vTop(), -4);
       apex.setInput({ brake: true, brakeLevel: 0.3, steer: 0 });
       // Put the car inside the shower just before the lap mean reaches the auto-tread crossover.
-      arc.t = 291.3029237061739;
+      arc.t = 322.92;
       return Array.from({ length: 12 }, () => {
         const speed = car.speed;
         game.step(1);
@@ -106,8 +106,10 @@ test("wear-off automatic tread change keeps deep-water braking continuous across
     const fast = run(0.82), slow = run(0.32), slick = run(0.82, { fixed: true });
     const wearOn = run(0.82, { wear: "real" });
     const change = fast.findIndex((r) => r.tread === 1);
+    // Where the inter beats the slick by followWeather's 0.002 hysteresis: 0.36 w - 0.08 = 0.002 on WET_GRIP (#15216; was 0.205).
+    const CROSS = 0.082 / 0.36;
     assert.ok(change > 0, "the lap-mean wetness crosses from slick to intermediate");
-    assert.ok(fast[change - 1].mean < 0.205 && fast[change].mean >= 0.205);
+    assert.ok(fast[change - 1].mean < CROSS && fast[change].mean >= CROSS);
     assert.equal(fast[change].mix, 0, "the first inter frame starts a new blend");
     assert.ok(slick[change].grip < 0.65, "the slick is aquaplaning in deep water at the crossover");
     assert.ok(Math.abs(fast[change].grip - slick[change].grip) < 0.001, "the first inter frame has the same grip as the slick");

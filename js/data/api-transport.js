@@ -96,7 +96,7 @@ const F1Transport = (function () {
     const MAX_ACTIVE = 2;                 // bound response bodies independently of start-rate pacing
 
     const MINUTE = 60 * 1000;
-    const EMPTY_TTL_MS = 10 * MINUTE;      // an empty OpenF1 answer is never trusted longer than a live window
+    const EMPTY_TTL_MS = 10 * MINUTE;      // cap for an empty session_key answer: about a live window
     const CACHE_SWEEP_MS = 5 * MINUTE;     // a response batch must not rescan localStorage per item
 
     // OpenF1's minute budget must not block an unrelated Jolpica request.

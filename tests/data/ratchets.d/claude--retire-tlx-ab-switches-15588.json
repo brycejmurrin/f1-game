@@ -1,0 +1,22 @@
+{
+  "files": {
+    "js/render/three/tlx-post.js": {
+      "lines": -42
+    },
+    "js/render/three/tlx-shadow.js": {
+      "lines": -30
+    },
+    "js/render/three/tlx.js": {
+      "lines": -124
+    },
+    "js/render/three/tsl-lit.js": {
+      "lines": -33
+    }
+  },
+  "tree": {
+    "assertPins": -14,
+    "assertPinsAll": -7,
+    "eagerCodeBytes": -531,
+    "jsSourcePins": -6
+  }
+}

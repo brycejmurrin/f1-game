@@ -47,11 +47,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { spawnSync } = require("child_process");
 const { performance } = require("perf_hooks");
 const { runScriptCached } = require("./vm-script-cache.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const MANIFEST = require("../manifest.cjs");
+const { BUILT_PATHS } = require("./generated-paths.mjs");
 
 // The WebGL2 renderer is deferred; the VM's GLX stub preserves eval-time
 // consumers without creating a GPU context. Keep the SKIP defensive for
@@ -888,6 +890,20 @@ function rejectionOwner(reason, promise) {
   return null;
 }
 
+// COLD CHECKOUT (#15561): js/roster.js and circuit-meta.js are gitignored build outputs. The hooks and the
+// browser servers build them, but a node-VM call can come first on a fresh checkout. Only a MISSING file pays for
+// the builder; a stale one is the hooks' job. Its own process: tools/lib imports no generator
+// (tools-lib-layering.test.mjs), and its stdout stays out of a --json report.
+function ensureBuildOutputs() {
+  const absent = () => BUILT_PATHS.filter((rel) => !fs.existsSync(path.join(ROOT, rel)));
+  const missing = absent();
+  if (!missing.length) return;
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/gen/ensure-built.mjs"), "--quiet"], { cwd: ROOT, encoding: "utf8" });
+  if (r.status === 0 && !absent().length) return;
+  const why = r.error ? r.error.message : String(r.stderr || "").trim() || `exit ${r.status}`;
+  throw new Error(`game-vm: missing generated build output ${missing.join(", ")}, and node tools/gen/ensure-built.mjs did not build it: ${why}`);
+}
+
 /**
  * createGame({ track, tod, wx, verbose }) → Promise<handle>
  *   track   circuit id ("monza") — when given, race()+go() before returning
@@ -917,6 +933,7 @@ function rejectionOwner(reason, promise) {
 const MADE = ["QualiNet", "RaceSettings", "Photomode"];
 async function createGame(opts) {
   opts = opts || {};
+  ensureBuildOutputs();
   let G = null;
   const made = {};
   const world = buildSandbox(Object.assign({}, opts, {

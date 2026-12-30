@@ -12,7 +12,8 @@
 // The compare is exact: no tolerance exists here, and adding one is Bryce's call (#4783).
 //
 //   node tools/gfx/pass-census-lib.mjs --collect DIR --run RUN_ID --sha SHA   # print a baseline from DIR/*.json
-import { readFileSync, readdirSync } from "node:fs";
+//   node tools/gfx/pass-census-lib.mjs --report DIR --baseline FILE           # the cells whose counts changed, and the train's cars
+import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isMain } from "../lib/is-main.mjs";
 
@@ -118,16 +119,86 @@ export function collectBaseline(files, source) {
   return { baseline: { _doc: "pass-census --park exact baselines (#4783 row 1): per pass the [min, max] draw calls and triangles per render on a parked, frozen frame, and three's memory counters. Built by `node tools/gfx/pass-census-lib.mjs --collect`; never hand-edited. No tolerance: a diff is a change in what the frame draws.", source, cells: sorted }, conflicts };
 }
 
+/** The cars in a merge train's PR body (tools/ci/merge-train.mjs renderManifest): [{ pr, ref }]; [] when it has none.
+ *  The body is untrusted text that ends up in a workflow command: only a number and a plain branch name come through. */
+export function trainCars(body) {
+  const m = /<!-- merge-train (\{[^\n]*\}) -->/.exec(String(body || ""));
+  let cars = null;
+  try { cars = m && JSON.parse(m[1]).cars; } catch (_) { /* malformed: no cars */ }
+  return (Array.isArray(cars) ? cars : []).filter((c) => c && Number.isInteger(c.pr))
+    .map((c) => ({ pr: c.pr, ref: /^[\w./-]{1,120}$/.test(c.ref) ? c.ref : "" }));
+}
+
+/** Every number that differs between the baseline and the measured parks ({ key, cell }): [{ cell, what, old, now }],
+ *  null for an absent side. `unmeasured`: baseline cells no park covers (a leg that died, or the job's cap). Exact. */
+export function parkChanges(baseline, parks) {
+  const cells = (baseline && baseline.cells) || {}, changes = [];
+  const add = (cell, what, old, now) => { if (JSON.stringify(old ?? null) !== JSON.stringify(now ?? null)) changes.push({ cell, what, old: old ?? null, now: now ?? null }); };
+  for (const { key, cell } of [...parks].sort((a, b) => (a.key < b.key ? -1 : 1))) {
+    const want = cells[key] || {}, wp = want.passes || {}, gp = cell.passes || {};
+    for (const k of [...new Set([...Object.keys(wp), ...Object.keys(gp)])].sort()) {
+      add(key, `${k} triangles`, wp[k]?.tris, gp[k]?.tris);
+      add(key, `${k} draw calls`, wp[k]?.calls, gp[k]?.calls);
+    }
+    for (const k of PARK_MEMORY_KEYS) add(key, `memory ${k}`, want.memory?.[k], cell.memory?.[k]);
+  }
+  const seen = new Set(parks.map((p) => p.key));
+  return { changes, unmeasured: Object.keys(cells).filter((k) => !seen.has(k)).sort() };
+}
+
+const count = (v) => (v == null ? "none" : [...new Set([].concat(v))].map((n) => n.toLocaleString("en-US")).join(" to "));
+function step(old, now) {
+  if (old == null || now == null) return "";
+  const d = [].concat(now).at(-1) - [].concat(old).at(-1);
+  return (d > 0 ? "+" : "") + d.toLocaleString("en-US");
+}
+
+/** The report of one census run: { title, lines (the annotation), markdown (the job summary) }. The numbers are against
+ *  the committed baseline, so an old step shows on every later train until it is regenerated: the text says so, since
+ *  a car named here is a suspect and not a verdict. */
+export function parkReport(baseline, parks, { body, headRef } = {}) {
+  const { changes, unmeasured } = parkChanges(baseline, parks), cars = trainCars(body), src = (baseline && baseline.source) || {};
+  const stacked = /^train\/.*-on(\d+)$/.exec(headRef || "");
+  const who = cars.length ? "Cars on this train: " + cars.map((c) => `#${c.pr}` + (c.ref ? ` (${c.ref})` : "")).join(", ") + "."
+    : "No train manifest: the change is this branch's own, or already on its base.";
+  const notes = [who];
+  if (stacked) notes.push(`Stacked on train #${stacked[1]}: its cars are in this tree too.`);
+  if (changes.length) notes.push(`Old numbers: tests/data/pass-census-park.json, collected at ${String(src.sha || "?").slice(0, 10)} (run ${src.run || "?"}). If the train before this one shows the same new number, the step is older than these cars.`);
+  if (unmeasured.length) notes.push(`Not measured: ${unmeasured.join(", ")}.`);
+  const cells = new Set(changes.map((c) => c.cell)).size;
+  const title = changes.length ? `Frame counts changed in ${cells} of ${parks.length} measured cells` : `No frame count changed in ${parks.length} measured cells`;
+  const lines = [...changes.map((c) => `${c.cell}: ${c.what} ${count(c.old)} -> ${count(c.now)}${step(c.old, c.now) && ` (${step(c.old, c.now)})`}`), ...notes];
+  const table = changes.length ? ["| cell | count | old | new | step |", "|---|---|---|---|---|",
+    ...changes.map((c) => `| ${[c.cell.replaceAll("|", " "), c.what, count(c.old), count(c.now), step(c.old, c.now)].join(" | ")} |`), ""] : [];
+  return { title, lines, changed: changes.length > 0, incomplete: unmeasured.length > 0, markdown: [`### ${title}`, "", ...table, notes.join("\n\n"), ""].join("\n") };
+}
+
+/** A workflow command's message: GitHub ends it at a newline and decodes %XX. */
+const annotation = (s) => s.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+const readJsonDir = (dir) => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => f.endsWith(".json")).sort().map((name) => {
+  try { return { name, json: JSON.parse(readFileSync(join(dir, name), "utf8")) }; } catch (_) { return { name, json: null }; }
+});
+
+/** --report: advisory, so a changed count is a warning and exit 0; the park step has already failed on it. */
+function report(dir, baselineFile, env) {
+  const parks = readJsonDir(dir).map((f) => f.json?.summary?.park).filter((p) => p && p.key && p.cell);
+  const r = parkReport(JSON.parse(readFileSync(baselineFile, "utf8")), parks, { body: env.PR_BODY, headRef: env.GITHUB_HEAD_REF });
+  console.log([r.title, ...r.lines].join("\n"));
+  if (env.GITHUB_ACTIONS && (r.changed || r.incomplete)) console.log(`::warning title=${r.title}::${annotation(r.lines.join("\n"))}`);
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, r.markdown + "\n");
+  return 0;
+}
+
 function main(argv) {
   const arg = (n) => { const i = argv.indexOf(n); return i < 0 ? null : argv[i + 1]; };
+  if (arg("--report") && arg("--baseline")) return report(arg("--report"), arg("--baseline"), process.env);
   const dir = arg("--collect");
   if (!dir || argv.includes("--help") || argv.includes("-h")) {
-    console.log("usage: node tools/gfx/pass-census-lib.mjs --collect DIR --run RUN_ID --sha SHA [--adapter TEXT]\n  prints the baseline JSON built from every pass-census --park --json file in DIR; exit 1 when two files disagree on one cell");
+    console.log("usage: node tools/gfx/pass-census-lib.mjs --collect DIR --run RUN_ID --sha SHA [--adapter TEXT]\n  prints the baseline JSON built from every pass-census --park --json file in DIR; exit 1 when two files disagree on one cell\n       node tools/gfx/pass-census-lib.mjs --report DIR --baseline FILE\n  prints every count that differs from FILE and the cars of the train in $PR_BODY; always exit 0 (advisory)");
     return dir ? 0 : 2;
   }
-  const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((name) => {
-    try { return { name, json: JSON.parse(readFileSync(join(dir, name), "utf8")) }; } catch (_) { return { name, json: null }; }
-  });
+  const files = readJsonDir(dir);
   const { baseline, conflicts } = collectBaseline(files, { run: arg("--run"), sha: arg("--sha"), adapter: arg("--adapter") || PARK_ADAPTER });
   console.log(JSON.stringify(baseline, null, 1));
   for (const c of conflicts) console.error("pass-census-lib: two files disagree on cell " + c);

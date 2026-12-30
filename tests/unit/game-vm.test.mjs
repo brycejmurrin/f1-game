@@ -10,10 +10,16 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { createRequire } from "node:module";
 import vmModule from "node:vm";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { calibrate, scaledCap, describeBudget } from "../helpers/load-scaled-budget.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { BUILT_PATHS } from "../../tools/lib/generated-paths.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -435,4 +441,28 @@ test("a lazily injected script that throws at load rejects createGame unless all
   try {
     assert.deepEqual(scriptLoadErrors(lenient.record).map((s) => s.file), [rel], "the opt-out keeps the error on the record");
   } finally { lenient.close(); }
+});
+
+// #15561: js/roster.js and js/track/circuit-meta.js are gitignored build outputs. The hooks and the browser servers
+// build them; createGame() read them raw, so on a fresh hosted checkout the first apex_frame_report died with ENOENT
+// until a browser job had run. A copy of js/ and tools/, never this checkout: other test processes read its files.
+test("the first VM call on a cold checkout builds the generated files, and names them when the build fails", () => {
+  const cold = mkTmpDir("game-vm-cold-");
+  for (const dir of ["js", "tools"]) fs.cpSync(path.join(ROOT, dir), path.join(cold, dir), { recursive: true });
+  const run = (file, ...args) => nodeRun(path.join(cold, file), args, {}, { cwd: cold, timeout: 60_000 });
+  const dropBuilt = () => { for (const p of BUILT_PATHS) fs.rmSync(path.join(cold, p), { force: true }); };
+
+  dropBuilt();
+  const report = run("tools/shot/frame-report.mjs", "--track", "spa", "--frames=3", "--thumb", "0", "--json");
+  assert.equal(report.status, 0, report.stderr);
+  assert.equal(JSON.parse(report.stdout).frames.length, 3, "stdout is the report alone");
+  assert.deepEqual(run("tools/gen/ensure-built.mjs").stdout.trim().split("\n"), BUILT_PATHS.map((p) => `ensure-built: ${p} fresh`),
+    "the canonical builder finds nothing left to write");
+
+  dropBuilt();
+  fs.writeFileSync(path.join(cold, "tools/gen/ensure-built.mjs"), 'console.error("fixture failure"); process.exit(1);\n');
+  const failed = run("tools/lib/game-vm.cjs", "spa");
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stderr.split("\n")[0], `FAIL: Error: game-vm: missing generated build output ${BUILT_PATHS.join(", ")}, `
+    + "and node tools/gen/ensure-built.mjs did not build it: fixture failure");
 });

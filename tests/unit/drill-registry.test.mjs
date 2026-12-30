@@ -12,8 +12,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
-import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { cssRules, decl, rulesFor } from "../helpers/css-rules.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
 function element() {
   return { hidden: false, width: 0, height: 0, setAttribute() {}, append() {}, addEventListener() {}, remove() { this.removed = true; }, getContext: () => null };
@@ -48,7 +50,7 @@ function makeG(log, over = {}) {
   let goal = "none";
   const data = {
     state: "menu", netPlay: { active: () => false },
-    flow: "career", session: "quali", trackIdx: 0, raceWeather: "wet", raceChangeable: true, raceGrid: "real",
+    flow: "career", session: "quali", trackIdx: 0, raceWeather: "wet", raceTimeOfDay: "night", raceChangeable: true, raceGrid: "real",
     duel: true, raceDirtyAir: "modern",
     startRace: () => log.push(["startRace"]),
     coach: { practiceGoal: () => goal, setPracticeGoal: (v) => { goal = v; log.push(["goal", v]); return true; } },
@@ -89,7 +91,7 @@ test("define(): laps and field are optional integers; unknown setup keys are ref
     assert.throws(() => ctx.DrillRegistry.define(mk("bad-" + Object.keys(bad)[0] + String(Object.values(bad)[0]), bad)), /bad descriptor/, JSON.stringify(bad));
 });
 
-test("launch(aero) writes the drill's session in order, then end(quit) restores all ten fields, keepFlow last", () => {
+test("launch(aero) writes the drill's session in order, then end(quit) restores all settings, keepFlow last", () => {
   const { ctx, log } = load();
   ctx.LearnDoor.defineDrills();
   const G = makeG(log);
@@ -97,7 +99,7 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   assert.equal(drills.active(), null);
   assert.equal(drills.launch("aero"), true);
   assert.deepEqual(log, [
-    ["leavePracticePick"], ["flow", "gp"], ["session", "race"], ["trackIdx", 1], ["raceWeather", "dry"],
+    ["leavePracticePick"], ["flow", "gp"], ["session", "race"], ["trackIdx", 1], ["raceWeather", "dry"], ["raceTimeOfDay", "day"],
     ["raceChangeable", false], ["raceGrid", "tier"], ["duel", false], ["raceDirtyAir", "classic"], ["wind", "real"], ["startRace"],
   ]);
   const drill = drills.active();
@@ -112,13 +114,50 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   log.length = 0;
   assert.equal(drills.end("quit"), true);
   assert.deepEqual(log, [
-    ["flow", "career"], ["session", "quali"], ["trackIdx", 0], ["raceWeather", "wet"], ["raceChangeable", true],
+    ["flow", "career"], ["session", "quali"], ["trackIdx", 0], ["raceWeather", "wet"], ["raceTimeOfDay", "night"], ["raceChangeable", true],
     ["raceGrid", "real"], ["duel", true], ["raceDirtyAir", "modern"], ["wind", "calm"], ["goal", "none"], ["keepFlow", "career", "quali"],
     ["reopen", "aero", null],
   ]);
   assert.equal(drills.active(), null);
   assert.equal(drills.guide(), null);
   assert.equal(drills.end("quit"), false, "a second end is a no-op");
+});
+
+test("#15712: Grip starts in daylight from LEARN and Evening Run, then restores each prior time", async () => {
+  const { ctx, log } = load();
+  // Hold the local day on a Grip challenge across both launches.
+  ctx.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [2026, 11, 22, 12])); } };
+  ctx.Tracks.SEASON = [{ id: "monza", name: "Monza" }];
+  ctx.M4 = { isObj: v => v !== null && typeof v === "object" };
+  ctx.UiLayers = { top: () => ({ id: "select" }) };
+  ctx.setInterval = () => 1;
+  ctx.clearInterval = () => {};
+  seedHash32(ctx);
+  for (const rel of ["js/learn-drills/grip.js", "js/race/daily-challenge.js", "js/race/steward-daily.js"]) {
+    vm.runInContext(readFileSync(absSrc(rel), "utf8"), ctx, { filename: absSrc(rel) });
+  }
+  const { DailyChallenge, StewardDaily } = vm.runInContext("({ DailyChallenge, StewardDaily })", ctx);
+  assert.equal(StewardDaily.plan().id, "grip");
+  const starts = [];
+  const G = makeG(log, {
+    raceTimeOfDay: "dawn", store: { get: (_key, fallback) => fallback, set() {} },
+    startRace() { starts.push(G.raceTimeOfDay); }, announce() {},
+  });
+  const drills = host(ctx, G, log);
+  assert.equal(drills.launch("grip"), true, drills.failure());
+  assert.equal(drills.end("quit"), true);
+  assert.equal(G.raceTimeOfDay, "dawn");
+
+  const daily = DailyChallenge.create(G, { ttDistance: 1 });
+  const evening = daily.select(DailyChallenge.dayKey(), "standard", "evening");
+  assert.ok(["dusk", "night"].includes(evening.tod));
+  assert.equal(G.raceTimeOfDay, evening.tod);
+  const steward = StewardDaily.create({ store: G.store, drills: () => drills, daily, announce() {} });
+  assert.equal(await steward.launch(), true, drills.failure());
+  assert.equal(daily.isActive(), false);
+  assert.equal(drills.end("quit"), true);
+  assert.equal(G.raceTimeOfDay, evening.tod);
+  assert.deepEqual(starts, ["day", "day"]);
 });
 
 test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and names the cause; the next launch works", () => {
@@ -141,6 +180,7 @@ test("#9478: a throw in stage(), vary() or startRace() rolls the launch back and
     assert.deepEqual([G.flow, G.session, G.trackIdx, G.raceWeather, G.raceChangeable, G.raceGrid, G.duel, G.raceDirtyAir],
       ["career", "quali", 0, "wet", true, "real", true, "modern"], where + ": the player's settings are back");
     assert.equal(ctx.Wind.level(), "calm", where);
+    assert.equal(G.raceTimeOfDay, "night", where);
     assert.equal(undone, where === "stage" ? 0 : 1, where + ": stage()'s own undo ran");
     assert.ok(!log.some(([k]) => k === "reopen"), where + ": no lesson reopen from the host");
     assert.equal(quits, where === "startRace" ? 1 : 0, where + ": only a started race is quit (its loading screen, practice flag)");
@@ -788,3 +828,60 @@ function repRigLow(ctx, reps, values) {
   }
   return r;
 }
+
+/* #15665: LEARN and BEAT THE STEWARD instruction cards must not intersect the touch controls at 852x393: the phone
+   dock stand-off in css/overlays.css, then the same geometry through the UI-fit check (hud-geometry). */
+const box = (key, role, x, y, w, h, round = false) => ({
+  key, role, visible: true, exists: true,
+  x, y, r: x + w, b: y + h, w, h,
+  round, cx: x + w / 2, cy: y + h / 2, rr: w / 2, contains: [],
+});
+
+function dockShiftRules(rules) {
+  return rulesFor(rules, /body:not\(\.desktop\)/).filter((r) =>
+    /:is\(/.test(r.selector) && r.decls.has("left") && /dock-r-w/.test(r.decls.get("max-width") || ""));
+}
+
+test("CSS: phone drill cards shift left and cap width with --dock-r-w (#15665)", () => {
+  const rules = cssRules(readFileSync(absSrc("css/overlays.css"), "utf8"));
+  const shifted = dockShiftRules(rules);
+  assert.equal(shifted.length, 3, "three :is() phone rules reserve the right dock");
+  for (const r of shifted) {
+    assert.ok(r.decls.get("left")?.includes("dock-r-w"), "left uses the published stand-off");
+    assert.ok(r.decls.get("max-width")?.includes("dock-r-w"), "width caps before the dock column");
+  }
+  const drillOnly = decl(rules, "body:not(.desktop) #drill-card", "max-width");
+  assert.ok(drillOnly && drillOnly.includes("26rem") && drillOnly.includes("dock-r-w"),
+    "#drill-card keeps the 26rem lane inside the dock cap");
+});
+
+test("UI fit: shifted steward guide clears BOOST / OT / AERO at 852×393", () => {
+  const W = 852, H = 393;
+  const ins = { sal: 0, sar: 0, sat: 0, sab: 21 };
+  const dockRW = 118;
+  const gap = 8;
+  const cardW = Math.min(W * 0.52, W - dockRW - 3 * gap);
+  const cardLeft = W / 2 - dockRW / 2 - cardW / 2;
+  const cardTop = Math.max(51, H * 0.13);
+  const guide = box("learn-grip-guide", "hud", cardLeft, cardTop, cardW, 200);
+
+  const tap = 72;
+  const colRight = W - 12 - ins.sar;
+  const colLeft = colRight - tap;
+  const bottom = H - 10 - ins.sab;
+  const boost = box("btn-boost", "ctrl", colLeft, bottom - tap, tap, tap, true);
+  const ot = box("btn-ot", "ctrl", colLeft, bottom - 2 * tap - gap * 2 / 3, tap, tap, true);
+  const aero = box("btn-aero", "ctrl", colLeft, bottom - 3 * tap - 2 * gap * 2 / 3, tap, tap, true);
+
+  const cardRight = cardLeft + cardW;
+  assert.ok(cardRight <= colLeft - gap,
+    `card ends before the tap column (right=${cardRight}, taps from ${colLeft})`);
+  assert.ok(cardLeft < (W - cardW) / 2 - 0.5,
+    "the dock shift sits the band left of a screen-centred card");
+
+  const after = analyzeOverlap([guide, boost, ot, aero], W, H, ins);
+  assert.equal(after.hudClash.length, 0, "shifted guide vs grp-taps: " + after.hudClash.join(", "));
+  for (const ctrl of [boost, ot, aero]) {
+    assert.ok(overlapArea(guide, ctrl) < 1, `${ctrl.key} must not intersect the guide`);
+  }
+});

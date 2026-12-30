@@ -781,7 +781,7 @@ function pausedSettingsRig({ mode = "30", hz = 60, preview = "" } = {}) {
     setupPreviewOn: preview === "garage", photoState: { mode: preview === "photo" }, updatePhotoCam: noop,
     GameAudio: { feedReplayScrub: () => calls.audio++ }, soundOn: false, player: {}, cars: [],
     naturalGear: noop, rpmFor: noop, rivalAudio: {}, isWetAt: noop, vTop: noop,
-    XrBoot: { comfort: () => false }, render: (dt) => { calls.render++; calls.dt += dt; calls.deltas.push(dt); },
+    XrBoot: { comfort: () => false }, scheduleGfxResize: {}, render: (dt) => { calls.render++; calls.dt += dt; calls.deltas.push(dt); },
   });
   vm.runInContext(src("js/perf/render-rate.js"), ctx, { filename: absSrc("js/perf/render-rate.js") });
   ctx.RenderRate.init({ isMobile: true });

@@ -96,15 +96,40 @@ const EditorWorkspace = (function () {
       }
       setPreview(on);
     };
-    // Fold the tools only where css/tuner.css shows their summary: the sheet's OWN density (UI SIZE moves it; a
-    // window-height query closed them at UI SIZE 50-62 on a 390 px phone with no summary to reopen, #5562) or a narrow window.
-    const media = doc.defaultView && doc.defaultView.matchMedia("(max-width: 600px)");
+    // Match the CSS summary, including the 46svh portrait sheet. Its density
+    // describes available window height, not the bottom sheet's actual height.
+    const media = doc.defaultView && doc.defaultView.matchMedia("(max-width: 600px), (orientation: portrait)");
+    const folded = () => sheet.dataset.density === "compact" || (media && media.matches);
+    let entering = false;
     const fit = () => {
       if (!tools) return;
-      const compact = sheet.dataset.density === "compact" || (media && media.matches);
-      const editingTool = tools.contains(doc.activeElement) && doc.activeElement !== tools.firstChild;
-      tools.open = !compact || editingTool;
+      const compact = folded(), active = doc.activeElement;
+      // Camera builds these with the sliders just before showing its root.
+      // Move the live nodes, including scope help, to keep their handlers.
+      if (root.id === "camtune" && rail) {
+        const pane = sheet.querySelector("#ct-rows");
+        const source = compact ? pane : rail;
+        const controls = source?.querySelectorAll("#ct-scope, #ct-scope + .adv-help, #ct-presets, #ct-copyrow");
+        if (controls?.length && pane) {
+          if (compact) rail.append(...controls);
+          else pane.prepend(...controls);
+        }
+      }
+      const summary = tools.querySelector("summary");
+      const editing = tools.contains(active) && active !== summary;
+      // An opener can focus a control before SheetShape publishes density.
+      // Preserve a real edit on resize, but start a new visit at the sliders.
+      if (compact && editing && entering) summary.focus({ preventScroll: true });
+      tools.open = !compact || (editing && !entering);
+      // Reparenting temporarily blurs the active camera control.
+      if (!entering && active && sheet.contains(active) && active !== doc.activeElement) active.focus();
+      if (sheet.dataset.density || media?.matches) entering = false;
     };
+    if (tools && root.id === "lighting") tools.addEventListener("click", e => {
+      if (!tools.open || !folded() || !e.target.closest("#lt-tabs [role=tab]")) return;
+      tools.querySelector("summary").focus({ preventScroll: true });
+      tools.open = false;
+    });
     if (media && media.addEventListener) media.addEventListener("change", fit);
     const Shape = doc.defaultView && doc.defaultView.MutationObserver;
     if (Shape && tools) new Shape(fit).observe(sheet, { attributes: true, attributeFilter: ["data-density"] });
@@ -125,7 +150,7 @@ const EditorWorkspace = (function () {
     const Observer = doc.defaultView && doc.defaultView.MutationObserver;
     const observer = Observer && new Observer(() => {
       if (!root.hidden) {
-        if (!opened) { origin = pending || (suspended ? origin : null); pending = null; }
+        if (!opened) { entering = !suspended; origin = pending || (suspended ? origin : null); pending = null; }
         suspended = false;
         opened = true; setPreview(false); fit();
       } else if (opened) {

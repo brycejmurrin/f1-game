@@ -1798,14 +1798,13 @@ test.describe("Wet compounds are a trade, not a penalty", () => {
     expect(snowFull).toBeGreaterThan(snowInter);
     expect(snowInter).toBeGreaterThan(snowSlick);
 
-    // 2. THE ADDITIVE INVARIANT, at its source: the slick column is the old
-    //    weather-only gripMult(), value for value. That is why a car on slicks
-    //    behaves exactly as it did before any of this existed, and why
-    //    headless-api's `gripMult === 0.82` did not have to be re-cut. If these
-    //    two numbers ever move, every physics baseline in the repo is now
-    //    measuring a different car. See docs/PHYSICS.md "Weather and tyres".
-    expect(t.table.wet[0]).toBe(0.82);
-    expect(t.table.rain[0]).toBe(0.72);
+    // 2. THE SLICK COLUMN, exact. It is the road's own condition (gripMult() with no
+    //    car), and it falls with the inter so that a slick still loses to one near
+    //    treadFor's 0.25 (#15216; 0.82 / 0.72 before, the old weather-only values).
+    //    Braking and low-speed traction read the same cells, so moving one moves
+    //    every WET baseline and no dry one. See docs/PHYSICS.md "Weather and tyres".
+    expect(t.table.wet[0]).toBe(0.70);
+    expect(t.table.rain[0]).toBe(0.52);
 
     // 3. The advantage is worth the four dry penalties, and it is a bigger deal
     //    in a storm than in the damp — that ordering is the whole reason the

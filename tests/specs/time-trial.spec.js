@@ -6,7 +6,7 @@ import { BOOT_MS, test as journeyTest, bootApex, collectPageErrors } from "../he
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { saveSharedCard } from "../helpers/share-card.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
-import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
+import { settleLayout, settleSummary } from "../../tools/ui/explorer/transitions.mjs";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -124,8 +124,16 @@ journeyTest.describe("Practice return journeys — phone landscape", () => {
     await expect(page.locator("#sel-inner")).toHaveAttribute("data-density", "compact");
     const stats = ["#sel-preview-meta > div:nth-child(2)", "#sel-preview-meta > div:nth-child(3)"];
     for (const sel of stats) await expect(page.locator(sel)).toBeVisible();
+    // #15841: just after the tap a CI box can deliver no frame at all for 2 s (run 52812988787: 0 frames, 114 ms of long
+    // tasks, no geometry change). The picker fits itself on its first two frames and settleLayout samples per frame, so
+    // let the picker's build finish queueing work, then see two frames arrive, and only then start the settle budget.
+    await page.waitForFunction(() => {
+      const p = window.__apex.menuPrep();
+      return p.world && p.done && !p.building && !p.warming;
+    }, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))));
     const settled = await page.evaluate(settleLayout, { root: "#sel-inner" });
-    expect(settled.stable, "the picker layout settled").toBe(true);
+    expect(settled.stable, "the picker layout settled: " + settleSummary(settled)).toBe(true);
     const fit = await page.evaluate((stats) => {
       const box = (sel) => {
         const r = document.querySelector(sel).getBoundingClientRect();
@@ -712,11 +720,20 @@ for (const device of [
       await sessionPage("pm-strategy");
       const select=page.locator("#pm-pit-choice-sel");
       await expect(select).toBeEnabled();
-      const value=await select.locator("option").nth(1).getAttribute("value");
-      await select.selectOption(value);
-      await expect(select).toHaveValue(value);
-      const compound=await select.locator('option:checked').innerText();
-      await expect(page.locator("#pm-pit-help")).toContainText(compound.split(" · ")[1]);
+      const pickTyre=async code=>{
+        const option=select.locator("option").filter({hasText:code});
+        const value=await option.first().getAttribute("value"), label=await option.first().textContent();
+        await select.selectOption(value);
+        await expect(select).toHaveValue(value);
+        return label.split(" · ")[1].trim();
+      };
+      // #15658: a wet-weather set picked on a dry track stays selected, but the crew fits a slick, and the help says so.
+      const rainTyre=await pickTyre(/^\s*I · /);
+      await expect(page.locator("#pm-pit-help")).toContainText("AUTO for current conditions");
+      await expect(page.locator("#pm-pit-help")).not.toContainText(rainTyre);
+      const slick=await pickTyre(/^\s*[SMH] · /);
+      await expect(page.locator("#pm-pit-help")).toContainText(slick);
+      await expect(page.locator("#pm-pit-help")).not.toContainText("AUTO for current conditions");
       // #8590's compact copy: picking tyres does not call the player in, they drive into pit entry.
       await expect(page.locator("#pm-pit-help")).toContainText("drive into pit entry");
       await expect(page.locator("#pm-pit-estimate")).toContainText("Estimated pit loss:");

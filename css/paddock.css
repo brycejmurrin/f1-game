@@ -1,20 +1,21 @@
 /* Paddock mini-league sheet */
 @layer overlays {
-  #paddock-sheet {
-    max-width: min(420px, 100vw - 2 * var(--safe-inline, 16px));
-    width: 100%;
-    padding: var(--gap);
+  /* The .sheet inside sizes, centres and scrolls (css/components.css). A rule on the dialog itself breaks that (#15660). */
+  #paddock-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     gap: calc(var(--gap) / 2);
   }
-  /* [open] only: an unscoped display beats the components-layer :not([open]) hide. */
-  #paddock-sheet[open] { display: grid; }
   #paddock-sheet input,
   #paddock-sheet textarea {
     width: 100%;
     box-sizing: border-box;
+    /* 16 painted px, or iOS zooms the page on focus (css/components.css .sheet). */
+    font-size: max(16px, calc(16px / var(--sheet-scale, var(--ui-scale, 1))));
   }
   /* A 32-letter league or driver name with no spaces wraps inside its row (#14412). */
-  #paddock-sheet > div > span { min-width: 0; overflow-wrap: anywhere; }
+  #paddock-body > div > span { min-width: 0; overflow-wrap: anywhere; }
   /* Holds the raw invite link when copying fails: the player selects it by hand. */
   #paddock-status {
     overflow-wrap: anywhere;

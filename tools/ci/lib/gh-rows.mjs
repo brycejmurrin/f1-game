@@ -7,7 +7,7 @@
 // @skill steward
 //
 // Readers: tools/ci/ready-sweep.mjs, tools/ci/issue-labels.mjs, tools/ci/pr-board.mjs, and the branch-PR lookups
-// (needs-sync, open-pr, prepush-live-run, queue-depth, remote-group, session-status, deploy).
+// (needs-sync, open-pr, prepush-live-run, remote-group, session-status, deploy).
 // pr-snapshot keeps its own copy: tools/lib cannot import this file (tools-lib-layering).
 // Every function is pure except getAll, which takes the GitHub client (tools/ci/github-api.mjs `api`) as an argument.
 import fs from "node:fs";
@@ -107,7 +107,7 @@ export function batchMembers(body) {
 const get = (api, p) => { const r = api(p); if (r.error) throw new Error(`${p}: ${r.error}`); return r.json; };
 /**
  * The `pulls?…head=<owner>:<branch>…` list path (`GET /repos/{owner}/{repo}/pulls`).
- * `order: "head"` emits `head` then `state` then `per_page` (needs-sync, queue-depth; pr-snapshot's own copy matches).
+ * `order: "head"` emits `head` then `state` then `per_page` (needs-sync; pr-snapshot's own copy matches).
  * `order: "state"` emits `state` then `head`, then `base` when given, then `per_page` (open-pr, prepush-live-run,
  * remote-group, session-status, deploy). Omit `perPage` or `base` and that key is absent.
  * `encodeHead: "pair"` percent-encodes `owner:branch` together (open-pr, prepush-live-run, remote-group,

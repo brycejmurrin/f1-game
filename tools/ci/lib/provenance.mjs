@@ -182,6 +182,12 @@ const msOf = (x) => Date.parse(x?.created_at || "") || 0;
 /** Is this comment an agent's: written through any app, or carrying an agent signature? Pure. */
 export const isAgentComment = (c) => !!c && (!!c.performed_via_github_app || AGENT_SIGNATURE_RE.test(String(c.body || "")));
 
+/** The agent's comment that shadows this event (SHADOW_LEAD_MS before it to SHADOW_WINDOW_MS after it), or null. Pure. */
+export function shadowComment(evt, comments) {
+  const t = msOf(evt);
+  return (t && (comments || []).find((x) => { const d = msOf(x) - t; return isAgentComment(x) && !!msOf(x) && d >= -SHADOW_LEAD_MS && d <= SHADOW_WINDOW_MS; })) || null;
+}
+
 /** Why an owner-looking event was (likely) an agent's write, or null when nothing shadows it. `ctx`: `events` (the
  *  issue's events), `comments` (its comments; null = unread, which shadows: provenance unknown is not a grant) and
  *  `issue` (the issue/PR object: created through an app shortly before is a scripted create). Pure. */
@@ -193,7 +199,7 @@ export function scriptedShadow(evt, ctx = {}) {
   const near = (x, w) => { const u = msOf(x); return !!u && Math.abs(u - t) <= w; };
   const burst = (events || []).find((e) => e !== evt && e?.performed_via_github_app && near(e, BURST_WINDOW_MS));
   if (burst) return `an app write (${describeActor(burst)} ${burst.event || "event"}) at ${burst.created_at} in the same burst`;
-  const c = (comments || []).find((x) => { const d = msOf(x) - t; return isAgentComment(x) && !!msOf(x) && d >= -SHADOW_LEAD_MS && d <= SHADOW_WINDOW_MS; });
+  const c = shadowComment(evt, comments);
   if (c) return `an agent's comment (${describeActor(c)}) at ${c.created_at}, ${SHADOW_LEAD_MS / 1000} s before to ${SHADOW_WINDOW_MS / 1000} s after it`;
   const made = msOf(issue);
   if (issue?.performed_via_github_app && made && t >= made && t - made <= SHADOW_WINDOW_MS) {

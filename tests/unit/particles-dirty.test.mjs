@@ -3,6 +3,7 @@
 // Run: node --test tests/unit/particles-dirty.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -264,6 +265,58 @@ test("one-frame flares refresh additive data while clean rain reuses alpha", () 
   uploads.length = 0; P.rainUpdate(0.001, eye, true); P.draw();
   assert.equal(uploads.length, 1, "removed flare is absent from the next frame");
   assert.equal(uploads[0].floats, floats); assert.equal(uploads[0].dirty, false);
+});
+
+// #15606. One field run: every submitted byte, the RNG draws and the number of `%` the wrap evaluated.
+function wrapRun(source, storm) {
+  const meter = { n: 0 }, rng = makeRng(0xd117), hash = crypto.createHash("sha256");
+  let draws = 0;
+  const code = source.replace(/% (RAIN_H|\(2 \* RAIN_R\)|span)/g, "% (++meter.n, $1)");
+  const random = () => { draws++; return rng.unit(); };
+  const ctx = vm.createContext({ meter, Float32Array, Math: Object.assign(Object.create(Math), { random }) });
+  seedLog(ctx);
+  const P = vm.runInContext(code + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
+  P.init({ mobileTier: true, drawParticles(data, floats, additive, dirty) {
+    hash.update(`${floats}|${!!additive}|${dirty !== false}|`);
+    hash.update(new Uint8Array(data.buffer, data.byteOffset, floats * 4));
+  } });
+  P.rainIntensity(storm); P.rainSeed(false); P.rainShow(true);
+  assert.equal(!!P.rainSnow(), !!storm);
+  const eye = [0, 1.6, 0];
+  for (let i = 0; i < 300; i++) {
+    eye[0] -= 0.2; eye[1] += Math.sin(i / 9) * 0.3; eye[2] += 1;
+    if (i % 60 === 59) { eye[0] += 30; eye[2] -= 25; }   // several boxes in one frame, both signs
+    P.rainUpdate(i % 50 === 49 ? 0.1 : 1 / 60, eye, i < 200 ? 1 : 0.4, 0, i === 120);
+    P.draw();
+  }
+  return { bytes: hash.digest("hex"), draws, floats: P.stats().uploadFloats, remainders: meter.n };
+}
+
+const WRAP_FN = /function rainWrap\(q, span\) \{[\s\S]*?\n {2}\}/;
+const WRAP_REF = "function rainWrap(q, span) { return (q % span + span) % span; }";
+
+test("#15606: drops inside the box skip the remainders and submit the same bytes", () => {
+  const src = read("js/fx/particles.js");
+  for (const storm of [null, { count: 0.9, speed: 0.3, len: 0.2, alpha: 1.5, snow: true }]) {
+    const now = wrapRun(src, storm), ref = wrapRun(src.replace(WRAP_FN, WRAP_REF), storm);
+    assert.ok(ref.remainders > 100000, `the reference takes six per drop: ${ref.remainders}`);
+    assert.ok(now.remainders > 0, "drops that leave the box still wrap");
+    assert.ok(now.remainders < ref.remainders / 5, `${now.remainders} of ${ref.remainders} remainders`);
+    assert.deepEqual([now.bytes, now.draws, now.floats], [ref.bytes, ref.draws, ref.floats]);
+  }
+});
+
+test("#15606: rainWrap equals the double remainder bit for bit at the box edges", () => {
+  const fn = read("js/fx/particles.js").match(WRAP_FN);
+  assert.ok(fn, "rainWrap is in js/fx/particles.js");
+  const [wrap, ref] = vm.runInNewContext(`[${fn[0]}, ${WRAP_REF}]`, {}, { filename: absSrc("js/fx/particles.js") });
+  const rng = makeRng(15606);
+  for (const span of [8, 18]) {
+    const qs = [0, -0, NaN, Infinity, -Infinity, Number.MIN_VALUE, -Number.MIN_VALUE];
+    for (let k = -3; k <= 3; k++) for (const e of [0, 1e-17, 4e-16, 9e-16, 2e-15, 4e-15, 1e-7]) qs.push(k * span + e, k * span - e);
+    for (let i = 0; i < 20000; i++) qs.push((rng.unit() * 8 - 4) * span);
+    for (const q of qs) if (!Object.is(wrap(q, span), ref(q, span))) assert.fail(`q=${q} span=${span}: ${wrap(q, span)} vs ${ref(q, span)}`);
+  }
 });
 
 test("rain offsets wrap across several widths in either camera direction", () => {

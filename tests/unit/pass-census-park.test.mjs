@@ -9,7 +9,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS } from "../../tools/gfx/pass-census-lib.mjs";
+import { fieldCell, fieldFails, mainPassRows, installCarFamilies, formatField, FIELD_MIN_CARS } from "../../tools/perf/mesh-census-lib.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { trainCars, parkReport } from "../../tools/gfx/pass-census-lib.mjs";
 
 // Rows as the page records them: [pass key, draw calls, triangles] per top-level render().
 const ROWS = [["output 640x360", 60, 143067], ["rt 256x256", 1, 15496], ["output 640x360", 60, 143067], ["output 230x66", 23, 29595], ["output 640x360", 61, 143100]];
@@ -76,7 +80,7 @@ test("pass-census documents the parked flags in its usage line and refuses a lap
   const run = (...args) => spawnSync(process.execPath, [path.join(ROOT, "tools/gfx/pass-census.mjs"), ...args], { encoding: "utf8" });
   const help = run("--help");
   assert.equal(help.status, 0);
-  assert.equal(help.stdout.split("\n")[0], "usage: node tools/gfx/pass-census.mjs [track=monaco] [--frames 120] [--warm 60] [--real-link] [--mobile] [--by-object] [--camera MODE] [--park] [--park-at 0.1] [--baseline FILE] [--ls key=value]... [--tune knob=value]... [--json PATH]");
+  assert.equal(help.stdout.split("\n")[0], "usage: node tools/gfx/pass-census.mjs [track=monaco] [--frames 120] [--warm 60] [--real-link] [--mobile] [--by-object] [--camera MODE] [--park] [--park-at 0.1] [--baseline FILE] [--ls key=value]... [--tune knob=value]... [--field] [--night] [--wet] [--json PATH]");
   const bad = run("monza", "--park", "--park-at", "1.5");
   assert.equal(bad.status !== 0 && bad.stderr.includes("--park-at must be a lap fraction from 0 to 1"), true);
 });
@@ -87,6 +91,51 @@ test("the committed baseline was built by --collect from a cited run", () => {
   const b = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(typeof b.source.run === "string" && b.source.run.length > 0 && typeof b.source.sha === "string" && b.source.sha.length >= 7, true);
   for (const [key, cell] of Object.entries(b.cells)) assert.deepEqual(compareParkBaseline(b, key, cell), { status: "ok", diffs: [] });
+});
+
+// #15811: the real step of 2026-12-30 (monza chase mobile, 121,799 to 124,325 triangles) and train #15775's marker shape.
+const TRAIN_BODY = 'Goal\n<!-- merge-train {"base":"da55","cars":[{"pr":15670,"head":"a221","ref":"claude/census-field-draws-15630"},{"pr":15699,"head":"e581","ref":"x::error::y"}]} -->';
+const CHASE = "monza|chase|mobile|webgpu|at0.1", HELMET = "monza|helmet|mobile|webgpu|at0.1";
+const mainPass = (tris) => ({ passes: { "output 640x360": { calls: [30, 30], tris: [tris, tris] } }, memory: { renderTargets: 14 } });
+
+test("the cars come from the train marker, as numbers and plain branch names only", () => {
+  assert.deepEqual(trainCars(TRAIN_BODY), [{ pr: 15670, ref: "claude/census-field-draws-15630" }, { pr: 15699, ref: "" }]);
+  assert.deepEqual([trainCars(""), trainCars(undefined), trainCars("<!-- merge-train {bad} -->"), trainCars('<!-- merge-train {"cars":[{"pr":"1; rm"},null]} -->')], [[], [], [], []]);
+});
+
+test("a changed count names the cell, the old and new numbers and the cars, and says when a step can be older", () => {
+  const baseline = { source: { run: "48661651956", sha: "e8680699a9a2" }, cells: { [CHASE]: mainPass(121799), [HELMET]: mainPass(113440) } };
+  const r = parkReport(baseline, [{ key: CHASE, cell: mainPass(124325) }], { body: TRAIN_BODY, headRef: "train/20261230T1702-15700-on15775" });
+  assert.equal(r.title, "Frame counts changed in 1 of 1 measured cells");
+  assert.deepEqual(r.lines, [
+    `${CHASE}: output 640x360 triangles 121,799 -> 124,325 (+2,526)`,
+    "Cars on this train: #15670 (claude/census-field-draws-15630), #15699.",
+    "Stacked on train #15775: its cars are in this tree too.",
+    "Old numbers: tests/data/pass-census-park.json, collected at e8680699a9 (run 48661651956). If the train before this one shows the same new number, the step is older than these cars.",
+    `Not measured: ${HELMET}.`,
+  ]);
+  assert.deepEqual(r.markdown.split("\n").filter((l) => l.startsWith("| monza")), ["| monza chase mobile webgpu at0.1 | output 640x360 triangles | 121,799 | 124,325 | +2,526 |"]);
+  const same = parkReport(baseline, [{ key: CHASE, cell: mainPass(121799) }, { key: HELMET, cell: mainPass(113440) }]);
+  assert.deepEqual([same.title, same.changed, same.incomplete, same.lines.length], ["No frame count changed in 2 measured cells", false, false, 1]);
+  const gone = parkReport(baseline, [{ key: CHASE, cell: { passes: {}, memory: { renderTargets: 15 } } }]);
+  assert.deepEqual(gone.lines.slice(0, 3), [`${CHASE}: output 640x360 triangles 121,799 -> none`, `${CHASE}: output 640x360 draw calls 30 -> none`, `${CHASE}: memory renderTargets 14 -> 15 (+1)`]);
+});
+
+test("--report prints one warning command, writes the job summary and exits 0, with no results at all too", () => {
+  const dir = mkTmpDir("census-report-"), summary = path.join(dir, "summary.md"), base = path.join(dir, "base.json"), res = path.join(dir, "res");
+  fs.mkdirSync(res);
+  fs.writeFileSync(base, JSON.stringify({ source: {}, cells: { [CHASE]: mainPass(121799) } }));
+  fs.writeFileSync(path.join(res, "park.json"), JSON.stringify({ summary: { park: { key: CHASE, cell: mainPass(124325) } } }));
+  const run = (from) => nodeRun("tools/gfx/pass-census-lib.mjs", ["--report", from, "--baseline", base],
+    { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: summary, GITHUB_HEAD_REF: "train/x", PR_BODY: TRAIN_BODY });
+  const r = run(res), warn = r.stdout.split("\n").filter((l) => l.startsWith("::"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(warn.length, 1);
+  assert.ok(warn[0].startsWith("::warning title=Frame counts changed in 1 of 1 measured cells::" + CHASE) && warn[0].includes("%0ACars on this train: #15670"), warn[0]);
+  assert.ok(fs.readFileSync(summary, "utf8").includes("124,325"));
+  const none = run(path.join(dir, "absent"));
+  assert.equal(none.status, 0, none.stderr);
+  assert.deepEqual(none.stdout.split("\n").filter((l) => l.startsWith("Not measured")), [`Not measured: ${CHASE}.`]);
 });
 
 // #5535: Monaco's park held 158,237 output triangles after #5511 moved T2's boards out of view (158,177 measured).
@@ -109,4 +158,54 @@ test("a park that drifted, up or down, is reported as a stale park or regression
   assert.equal(compareParkBaseline(park, key, up).status, "diff", "a rise is a diff too");
   assert.equal(staleParkNotice(park, key, compareParkBaseline(park, key, park.cells[key])), "", "a matching park has no notice");
   assert.equal(PARK_ADAPTER, "perf-census-webgpu.yml on ubuntu-latest; adapterInfo vendor google, architecture swiftshader (software WebGPU)");
+});
+
+// #15630: the cell with the grid in view. Family totals measured on Monza by day, phone tier, on this tool (2026-12-30),
+// the same on three's WebGL2 and WebGPU backends: [family, draws, instances, triangles].
+const MONZA_DAY = [["bodies", 18, 22, 209774], ["decals", 17, 17, 3326], ["wheels", 45, 160, 131328], ["flaps", 12, 22, 10728],
+  ["lights", 5, 5, 40], ["rings", 2, 64, 2304], ["blobs", 1, 22, 44], ["world", 41, 3615, 209865]];
+const fieldRows = (render, key = "output 640x360", list = MONZA_DAY) => list.map(([family, calls, inst, tris]) => ({ key, render, family, calls, inst, tris }));
+
+test("the field cell draws at least 15 cars, splits the main pass by family and ignores the bloom targets", () => {
+  const bloom = [{ key: "output 320x180", render: 3, family: "world", calls: 1, tris: 1, inst: 1 }];
+  const cell = fieldCell(mainPassRows([...fieldRows(1), ...bloom, ...fieldRows(4)]));
+  assert.equal(FIELD_MIN_CARS, 15);
+  assert.deepEqual([cell.renders, cell.cars, cell.calls, cell.tris], [2, [22, 22], [141, 141], [567409, 567409]]);
+  assert.deepEqual(Object.keys(cell.families), MONZA_DAY.map((r) => r[0]));
+  assert.deepEqual(cell.families.wheels, { calls: [45, 45], tris: [131328, 131328], inst: [160, 160] });
+  assert.deepEqual(fieldFails(cell, { skipBatches: false }), []);
+  assert.equal(formatField(cell, "t").split("\n").at(-1), "cars drawn 22 over 2 renders");
+});
+
+test("a field cell under 15 cars, with batches skipped, or with nothing recorded is not a measurement", () => {
+  const few = fieldCell(fieldRows(1, "output 640x360", [["bodies", 14, 14, 9], ["world", 1, 1, 1]]));
+  assert.deepEqual(fieldFails(few, { skipBatches: true }), ["14 cars drawn, wanted at least 15", "skipBatches is true, wanted false (apex26.tlxForceBatches=1)"]);
+  assert.deepEqual(fieldFails(fieldCell([]), { skipBatches: false }), ["no main-pass render was recorded"]);
+  const flicker = fieldCell([...fieldRows(1), ...fieldRows(2, "output 640x360", [["world", 41, 41, 9]])]);
+  assert.deepEqual(flicker.cars, [0, 22], "a render without cars pulls the minimum down");
+  assert.equal(fieldFails(flicker, { skipBatches: false }).length, 1);
+});
+
+test("installCarFamilies tags a geometry by the car function that drew it, and a run over the same buffers inherits it", () => {
+  const mesh = () => ({ geo: { attributes: { position: {} } } });
+  const drawn = [], ring = mesh(), body = mesh(), wheel = mesh(), decal = mesh(), road = mesh();
+  const saved = { window: globalThis.window, CarMesh: globalThis.CarMesh, TyreModel: globalThis.TyreModel };
+  globalThis.window = { GLX: { draw: (m) => drawn.push(m), drawDecal: (m) => drawn.push(m) } };
+  globalThis.CarMesh = { getBrakeRing: () => ring, getSpinDisc: () => null, getCompoundRing: () => null };
+  globalThis.TyreModel = { AI_CLASS: {} };
+  try {
+    assert.equal(installCarFamilies(), true);
+    const gfx = window.GLX;
+    const drawPlayerWheels = () => { gfx.draw(wheel); gfx.draw(ring); };
+    const drawCarDecals = () => { gfx.drawDecal(decal); };
+    const drawWorldMeshes = () => { gfx.draw(road); };
+    const render = () => { drawWorldMeshes(); gfx.draw(body); drawPlayerWheels(); drawCarDecals(); };
+    render();
+    assert.equal(drawn.length, 5, "every wrapped draw still reaches the backend");
+    const of = (m, extra) => window.__carFamily({ geometry: { attributes: { ...m.geo.attributes, ...extra } }, count: 88 });
+    assert.deepEqual([of(body), of(wheel), of(ring), of(decal), of(road), of(mesh())].map((f) => f.family), ["bodies", "wheels", "rings", "decals", "world", "world"]);
+    assert.deepEqual(of(wheel, { iM0: {} }), { family: "wheels", inst: 88 });
+    const quad = { geometry: { attributes: { position: {} } }, isInstancedMesh: true, count: 22, material: { customProgramCacheKey: () => "tlx-fx-blob" } };
+    assert.deepEqual(window.__carFamily(quad), { family: "blobs", inst: 22 });
+  } finally { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete globalThis[k]; else globalThis[k] = saved[k]; } }
 });

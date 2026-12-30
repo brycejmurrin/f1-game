@@ -610,8 +610,9 @@ the EMA cannot move and the cut reads as buying nothing. Replayed, cost
 c*(0.4+0.6*s^2) with c = 22 or 20 ended at scale 1, floor 33.3: 30 fps
 for good where ~0.75 scale gives 60. So a small cut that failed is
 retried ONCE as a big one, judged against the same pre-cut EMA. A
-capped clock or a CPU-bound frame fails that too and is declared
-futile exactly as before, at the price of one more cut and revert; a
+capped clock or a CPU-bound frame fails that too: the scale goes back
+and is declared futile, at the price of one more cut and revert, and the
+effects ladder runs next against the same pre-cut EMA (§gov-45); a
 cut that crossed climbs back through the usual verified restore steps
 under the ceiling.
 THE PROBE GOES TO THE FLOOR, not to half the pixels. Half the pixels
@@ -624,6 +625,9 @@ Mode phone one more reallocation per session (per race before #15211,
 §gov-44). The climb then finds the
 highest scale that holds: the ceiling (one step under the small cut)
 and the verified halving climb do the search.
+"Half the miss" is measured to the shadow floor, which keeps creeping while
+the budget itself is held still (§gov-45); while _computeBound holds it is
+measured to the budget.
 ```
 
 ### gov-28
@@ -1027,8 +1031,12 @@ Power Mode, a 30 Hz panel) every race start restarted the budget at 16.7 ms,
 so every race re-ran the same futile probe during the lights and launch:
 three render-target reallocations at RESOLUTION AUTO, or the whole feature
 ladder shed and restored with it pinned.
-LEARNED when a down step is finally refused (its bounded continuations are
-spent), the reading before the step was within 1.5 ms of 33.3, and the mean
+LEARNED when BOTH ladders were refused (#15652): the scale probe, unless the
+scale is pinned or at its floor, and then every effects tier. A tier hold means
+the effects were not tried, so no verdict. (The desktop's extras and LOD steps
+still set it alone.) Until #15652 a refused scale probe was enough, so an
+effects-bound phone at 33.3 ms was called capped with nothing turned down.
+Also needed: the reading before the step was within 1.5 ms of 33.3, and the mean
 distance of recent frames from 33.3 is under 1.5 ms. One frame under 28 ms
 restarts that evidence (about 50 frames): a capped display shows no cheap
 moment, a heavy section on a 60 or 120 Hz one does. A slow device that is
@@ -1045,7 +1053,8 @@ FORGOTTEN when the cadence changes, and the race then opens as a first race
   one cheap frame in 20).
 - SLOWER: the smoothed frame time 2.3 ms over 33.3 for 30 drawn frames. Holding
   the 33.3 floor there was not enough: it crept up to a 36-45 ms frame before
-  the ladder took a rung.
+  the ladder took a rung. The first evaluation over the line therefore sheds
+  nothing: the verdict ends first, and the ladder then runs against 60 fps.
 - THE MENUS, read at race start. With Low Power Mode off, a 60 Hz phone whose
   race costs 18-30 ms still presents every 33.3 ms, exactly like the cap, and a
   step would give it 60. RenderRate.displayMs() tells them apart: 30 Hz menu
@@ -1059,4 +1068,65 @@ ACCEPTED COST: a 60 Hz phone that presents a steady 33.3 ms in the menus as
 well, or whose Low Power Mode went off with no menu since, looks the same and is
 not re-probed until one of the above.
 Session only: a reload starts clean.
+```
+
+### gov-45
+
+Above `function _slowestCapMs()` and in `_floorStep()` (#15652, 2026-12-30; hunt #15624 rows G3 and G9).
+
+```text
+A STEADY 33.3 MS IS NOT PROOF OF A CAP. Replayed on RESOLUTION AUTO, a phone
+that only an effects tier could bring to 60 fps stayed at 30 for the race: the
+scale probe was refused at 6.5 s, the budget had crept to 33 meanwhile, and the
+30 Hz verdict was set with no tier tried. A steady 26 ms stranded the same way.
+Three rules (a VM replay; not measured on a phone):
+- A refused scale probe goes straight on to the effects ladder, judged against
+  the reading from before the scale cut. The scale goes back first.
+- THE BUDGET DOES NOT RISE WHILE A CUT IS BEING VERIFIED. It may fall, and come
+  back up to its value when the cut was taken. The shadow floor is not held.
+- ON A PHONE THE BUDGET STOPS AT 30 FPS (or the player's slower render rate).
+  No clock we know holds a phone below 30 Hz from outside, so a steady 50 ms is
+  overload. When every rung was refused there, the sheds are kept and the
+  smallest scale is tried with them, instead of handing the load back. With no
+  effects rung left to try (a crash floor of 4, a tier hold) only the scale goes.
+Sheds kept that way were never shown to help, so they do not set the phone slow
+latch and _floorHold() does not hold them: once the load ends they climb back
+through the usual verified steps, on a 30 Hz clock too.
+COST: the first race of a session on a clock really held at 30 Hz now tries the
+four effects tiers once after the scale, about 18 s longer than before, then
+gets everything back. Later races are covered by the verdict (§gov-44).
+A race restarted in the middle of the effects trial takes the trial back.
+DESKTOP follows the first two rules as well, so a desktop at a steady 26 ms on
+AUTO tries its effects too, instead of settling at 26. It keeps its old budget
+ceiling and reverts what did not help: a software renderer runs far below 30 fps.
+```
+
+### gov-46
+
+Above `function _syncPresetDpr()` (#15770, 2026-12-30; Bryce picked A,
+<https://github.com/brycejmurrin/f1-game/issues/7148#issuecomment-8226322626>). Replaces #5222's "not budget-shed".
+
+```text
+GRAPHICS HIGH GIVES UP SHARPNESS BEFORE EFFECTS, ONE STEP, ONCE A RACE. With
+RESOLUTION pinned at HIGH nothing lowered the 2x picture (1.339 M pixels a frame
+against 0.754 M at 1.5x, counted from the code), so missed frames took effects.
+WHEN: two evaluations in a row over the line (DEGRADE_CONFIRM). The first only
+holds the budget still (_dprWait), or it would creep up to the misses before the
+second look. One hitch is over by then and changes nothing.
+ORDER: RESOLUTION MAX's boost (§gov-39), then this, then the effects tiers, each
+judged against the reading from before the first cut. A thermal drift step takes
+it at the same place.
+NEVER BACK UP DURING THE RACE, even when it did not help: repeated resolution
+changes can make iOS 26 reload the page (WebKit bug 312563, noted in #15624). 2x
+returns at the next race start, or when the player changes a graphics setting:
+GRAPHICS at once, any other at the next evaluation of a running race
+(_settingsKey, so a photo-mode round trip does not count). A second drop in the
+same race never happens.
+THE NEXT RACE STARTS AT 2X, like RESOLUTION MAX's boost: one slow circuit is not
+evidence about the next, and a phone that cooled would otherwise stay soft until
+someone opened the settings. The cost is one more drop in a race that is slow
+again. While the 30 Hz verdict stands (§gov-44) the next race sheds nothing, so
+it keeps 2x: on a clock held at 30 Hz only the first race is softer.
+NOT on RESOLUTION AUTO (the scale is its pixel lever), nor on a RESOLUTION pinned
+below HIGH, which is already at or under 1.5x.
 ```

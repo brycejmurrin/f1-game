@@ -47,7 +47,7 @@ test("weather grip is continuous through the old discrete transition boundaries"
     assert.ok(g.G.frame.wetness<=w+1e-6&&g.G.frame.wetness>=w*(1-0.6)-1e-6,
       "frame.wetness must track trackWetness at t="+t+" (fw="+g.G.frame.wetness+" w="+w+")");
   }
-  assert.equal(samples[0].grip,1);assert.equal(samples.at(-1).grip,.72);
+  assert.equal(samples[0].grip,1);assert.equal(samples.at(-1).grip,.52);   // WET_GRIP.rain[0]; .72 before #15216
   for(let i=1;i<samples.length;i++)assert.ok(samples[i].grip<=samples[i-1].grip);
   assert.ok(Math.abs(samples[3].grip-samples[1].grip)<.001);
   assert.ok(Math.abs(samples[6].grip-samples[4].grip)<.001);

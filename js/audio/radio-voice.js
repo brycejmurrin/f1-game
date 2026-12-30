@@ -594,12 +594,12 @@ var RadioVoice = (function () {
      * speech service, and on real desktops they can stall the main thread —
      * cancel() and getVoices() especially, a network ("Google") voice worse
      * (crbug 374263394, 40720649). say() runs inside the game tick (it hangs
-     * off showAnnounce), so none of them may land in a frame (a cancel() on
-     * EVERY line plus a resume() after it would). The synth is only touched
-     * from its own task (`synthTask`), cancel()
-     * only when something is actually queued, resume() only straight after a
-     * cancel (the Bugzilla 1522074 case it exists for), and each call is timed
-     * so a player can see what their platform costs (debug().synth). */
+     * off showAnnounce), so SPEAKING is deferred to a timeout. Still in it:
+     * cancelOurs() (synchronous on purpose, see there), the announcer stop in
+     * retireIntro() and noVoice()'s voice-list read. The race path cancels only
+     * a queued line, resumes only straight after a cancel (the Bugzilla 1522074
+     * case it exists for) and times its calls, so a player can see what their
+     * platform costs (debug().synth). */
     // Our utterances still on the platform's queue. A Set, not a flag: a
     // cancelled line's LATE end must not clear the mark while its replacement
     // speaks. The synth is shared with the announcer (js/audio/announcer.js),
@@ -809,8 +809,8 @@ var RadioVoice = (function () {
       if (!api) { last.reason = "no-api"; return false; }
       // AFTER THE CUE, NOT UNDER IT. Deferred rather than shortened: the words
       // keep their own rate and simply start when the figure has finished.
-      // Always deferred, even with no cue: the synth is never touched in the
-      // game tick (see synthTask above). The cancel stop() scheduled runs first.
+      // Always deferred, even with no cue: speak() is never called in the
+      // game tick. stop()'s cancel has already run by then.
       pending = setTimeout(() => { pending = null; speakPlanned(p); }, Math.max(0, p.leadMs));
       return true;
     }

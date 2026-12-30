@@ -87,7 +87,9 @@ test("updateFrame uploads the mapped lamp's track id from the fixed position mat
 // #10215: +1e-5 half-vector / pow clamp moved this pin (f348187a → 7f69aedb).
 // #14251: the envBlend probe tap reuses the clearcoat tap (lamp path untouched; 7f69aedb → e26d1838).
 // #14249: analytic ground/paint noise gradients in tsl-lit.js, merged over #14251 (lamp path untouched; e26d1838 → 52dbd2a7).
-const PHONE_CHUNK_HASH = "6b25e3d8f97cd065e2f676e745378b7dff20cad2b68ffa1bd96968fe64d9998d";
+// #15678: this program is the change. The lamp loop tests range on a per-slot record (one read) and the chunked
+// variant drops the car-surface branches; the lamp SHADOW gate this file pins is asserted below (6b25e3d8 → c45dfc56).
+const PHONE_CHUNK_HASH = "c45dfc5671cc66e953981353448d94e23240cfe535ce4f539fb169140ca59fc7";
 const OLD_DESK_CHUNK_HASH = "0c66571f5b4cd386009aa9b95f73258049d4cec96e03d640fa31156d49da24b5";
 
 installThreeGlobals();
@@ -118,7 +120,7 @@ function lampGrid() {
   };
   return {
     lampTex: mk(new Float32Array(16), 4, 1, THREE.RGBAFormat),
-    idxTex: mk(new Float32Array(4), 2, 2, THREE.RedFormat),
+    idxTex: mk(new Float32Array(16), 2, 2, THREE.RGBAFormat),
     gridTex: mk(new Float32Array(8), 2, 2, THREE.RGFormat),
   };
 }

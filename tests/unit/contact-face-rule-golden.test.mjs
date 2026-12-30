@@ -46,7 +46,7 @@ function road(pit) {
 }
 function pitOf(extra) {
   return Object.assign({
-    painted: false, side: 1, sOut: 0, exitRoadM: 0,
+    side: 1, sOut: 0, exitRoadM: 0,
     v: Array(10).fill(0), w: Array(10).fill(0),
     bands: { verge: VERGE }, off: { fastIn: 2 },
   }, extra);
@@ -100,7 +100,7 @@ test("exit wall: width at EXIT_WALL_W, inset 1.15, and the previous face can fli
   assert.equal(C.pitWallX(t, 50), 0, "a narrower band is not an exit wall");
 });
 
-test("left-hand pit, painted pit, and no pit leave the plain walls", () => {
+test("left-hand pit and no pit leave the plain walls", () => {
   const pit = pitOf({ side: -1 });
   pit.v[2] = 1;
   const t = road(pit);
@@ -112,13 +112,6 @@ test("left-hand pit, painted pit, and no pit leave the plain walls", () => {
   const outside = limits(t, 20, -30, null);
   assert.equal(outside.l, 20);
   assert.equal(outside.laneMin, HW + 2 + 1);
-  pit.painted = true;
-  assert.equal(C.pitWallX(t, 20), 0);
-  const painted = limits(t, 20, 0, null);
-  assert.equal(painted.r, 20);
-  assert.equal(painted.l, 20);
-  assert.equal(painted.laneMin, 0);
-  assert.equal(painted.side, 0);
   const none = road(null);
   assert.equal(C.pitWallX(none, 20), 0);
   assert.equal(limits(none, 20, 0, null).side, 0);
@@ -147,7 +140,7 @@ function spellIndex(track, s) {
 }
 function spellFace(track, s, exitW) {
   const p = track.pit;
-  if (!p || p.painted) return null;
+  if (!p) return null;
   const k = spellIndex(track, s);
   const along = ((s - p.sOut) % track.total + track.total) % track.total;
   if (p.v[k] >= 0.98) return { k, lat: track.hw[k] + p.bands.verge, inset: 1.1, pit: true };
@@ -224,7 +217,7 @@ test("three circuits: wallLimits, previous face and pitWallX match the spelling"
     assert.ok(def, id);
     const track = Tracks.build(def);
     try {
-      assert.ok(track.pit && !track.pit.painted, `${id} has an unpainted pit`);
+      assert.ok(track.pit, `${id} has a pit`);
       const n = track.n;
       for (let k = 0; k < n; k++) {
         const s = k / n * track.total;

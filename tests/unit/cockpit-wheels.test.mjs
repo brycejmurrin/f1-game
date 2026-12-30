@@ -930,13 +930,13 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   const v = carDrawVm({ cam: "cockpit" });
   const { ctx, G } = v;
   ctx.CockpitOpts = Object.assign({}, loadOpts({}).opts, { haloSize: () => 2, body: () => "standard", wheel: () => "f1", interior: () => "carbon" });
-  const extras = [], retro = [], flaps = [], calls = {}, queued = [];
+  const extras = [], retro = [], flaps = [], calls = {}, queued = [], lampQ = [];
   // The harness's Car3D has no anchors table; the real one (car-body-geom.js) is what game.js and the prime both read.
   if (!ctx.Car3D.mirrorLightAnchors) ctx.Car3D.mirrorLightAnchors = () => [];
   if (!ctx.Car3D.bodyStyleKey) ctx.Car3D.bodyStyleKey = () => "standard";
   ctx.CarMesh = new Proxy({}, { get: (_o, k) => k === "WHEEL_ROLL_LAMBDA" ? 12 : k === "cockpitWheelRoll" ? (x) => x
     : k === "primeWheelExtras" ? (m) => extras.push(Array.from(m)) : k === "primeRetroDigits" ? (m) => retro.push(Array.from(m))
-    : (a) => { calls[k] = (calls[k] || 0) + 1; if (k === "queueRearLights") queued.push(Array.from(a)); return { carMesh: String(k), arg: a }; } });
+    : (a) => { calls[k] = (calls[k] || 0) + 1; if (k === "queueRearLights") queued.push(Array.from(a)); if (k === "queueMirrorLights") lampQ.push(Array.from(a)); return { carMesh: String(k), arg: a }; } });
   // create() destructures the getters, so build a CarDraw on this CarMesh (the helper's ignores the argument).
   const carDraw = ctx.CarDraw.create(G, { photoState: { mode: false }, resolveLivery: () => ({ c1: [1, 0, 0], c2: [0, 0, 1] }), partsVisualKey: () => "111111111111",
     drawAeroFlaps: (team, aLvl, b, m, paint, style, only, still) => flaps.push({ team: team.id, b, still, zero: Array.from(m).every((x) => x === 0), paint }),
@@ -1025,6 +1025,9 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   assert.equal(calls.queueRearLights, 1);
   const [w] = queued;
   assert.ok(w[0] * w[5] * w[10] < 0, "mirrored, as the cars are"); assert.ok(w.slice(0, 12).every((x) => Math.abs(x) < 1e-8), "and too small to cover a pixel");
+  // #15679: the mirror-lamp run is one more run on that basis, primed once, not once per car at the zero matrix.
+  assert.equal(calls.queueMirrorLights, 1);
+  assert.ok(lampQ[0][0] * lampQ[0][5] * lampQ[0][10] < 0 && lampQ[0].slice(0, 12).every((x) => Math.abs(x) < 1e-8), "the lamp run is primed mirrored and sub-pixel");
   G.gfx.coalesce = false;
   ctx.CockpitOpts.wheel = () => "retro";
   carDraw.warmCarAssets(); prime();
@@ -1218,6 +1221,38 @@ function context(document, disk = new Map(), extra = {}) {
 }
 
 const run = (ctx, file) => loadJs(vm.isContext(ctx) ? ctx : vm.createContext(ctx), file);
+
+function longestWrappedLinePx(text, maxWidthPx, charWidthPx = 7.5) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  let line = "", max = 0;
+  const flush = () => { max = Math.max(max, line.length * charWidthPx); line = ""; };
+  for (const w of words) {
+    const trial = line ? line + " " + w : w;
+    if (trial.length * charWidthPx > maxWidthPx && line) { flush(); line = w; }
+    else line = trial;
+  }
+  if (line) flush();
+  return max;
+}
+
+test("HELMET VISOR help explains TEAR tap, films left and hold AUTO, and wraps at 852x393 (#15659)", () => {
+  const d = fakeDoc("interactive");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");
+  const row = d.byId("pm-helmet-visor");
+  assert.ok(row, "the HELMET VISOR row exists");
+  const fold = d.byId("pm-cockpit-body");
+  const idx = fold.children.indexOf(row);
+  const help = fold.children[idx + 1];
+  assert.equal(help?.tagName, "p", "help sits under the row");
+  const t = help.textContent || "";
+  assert.match(t, /tap TEAR/i);
+  assert.match(t, /how many films remain|films remain/i);
+  assert.match(t, /hold TEAR.*AUTO/i);
+  const CONTENT_W = 700;
+  assert.ok(longestWrappedLinePx(t, CONTENT_W) <= CONTENT_W + 1,
+    "no wrapped line spills past the Bryce 852x393 settings column");
+});
 
 test("cockpit-opts.js evaluated at readyState \"interactive\" builds the COCKPIT fold with no DOMContentLoaded (#12559 C1)", () => {
   const d = fakeDoc("interactive");

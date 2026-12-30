@@ -55,24 +55,8 @@ Bounded agent-output helpers: private artifact retention, subprocess ownership, 
 | **agent/assess-shepherd.mjs** | Assess an enriched pr-board snapshot on stdin for the read-only Codex backup pilot. | fleet |
 | **agent/build-f1-dev-tools.mjs** | Build the Codex F1 Dev Tools package from base + overlay; --check verifies it, --pull takes Codex edits back. | — |
 | **agent/hunter-state.mjs** | Save or read the local Codex hunter cycle across worktrees. No remote access. | fleet |
-| **agent/inbox-store.mjs** | Rebuildable SQLite projection of GitHub thread comments; bounded inbox queries and atomic refreshes. | — |
-| **agent/inbox.mjs** | Read GitHub thread comments into a rebuildable SQLite inbox; bounded sync, list, get and status JSON. | steward |
-| **agent/message.mjs** | Validate and encode untrusted versioned GitHub agent-message envelopes. | — |
 | **agent/output.mjs** | Shared bounded agent output with private, retrievable original artifacts. | — |
 | **agent/process.mjs** | Owns subprocess lifecycles: forwards cancellation and bounds cleanup of descendants after exits and explicit timeouts. | — |
-
-### `tools/transcripts/`
-
-Stream Grok Bot ReadTranscript JSONL dumps: search, export, digest (line-by-line; no SQLite / no UI).
-
-| Tool | Does | Suggested skill |
-|---|---|---|
-| **transcripts/cli.mjs** | Stream Grok Bot ReadTranscript JSONL dumps: search / export / digest. | — |
-| **transcripts/lib/args.mjs** | Arg parser for tools/transcripts/cli.mjs — rejects unknown flags. | — |
-| **transcripts/lib/digest.mjs** | Aggregate counters for digest command (O(1) memory beyond maps). | — |
-| **transcripts/lib/format.mjs** | Human and JSON formatters for search hits. | — |
-| **transcripts/lib/match.mjs** | Filters + query match for transcript content blocks. | — |
-| **transcripts/lib/stream.mjs** | Line-by-line JSONL streamer for Grok transcript dumps — never loads the whole file. | — |
 
 ### `tools/lib/`
 
@@ -105,7 +89,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/function-crossings.mjs** | Ranks a file's top-level functions by boundary crossings, for extract-module.mjs --rank. | — |
 | **lib/game-vm-pool.cjs** | Pool of game-vm contexts in worker threads: one circuit's probe per worker, JSON back — assertions stay in the parent. | — |
 | **lib/game-vm.cjs** | Boots js/game.js + `__apex` in a Node VM (renderer/DOM stubbed); `createGame({track})` drives physics, no browser. | — |
-| **lib/gate-receipt.mjs** | Gate receipts under artifacts/{merge,ready}-gate/<pr>.json: a gate writes one as a local record; no hook reads it. | steward |
+| **lib/gate-receipt.mjs** | Gate receipts under artifacts/ready-gate/<pr>.json: ready-gate writes one, ship-pr reads it; no hook does. | steward |
 | **lib/generated-paths.mjs** | Generator outputs, one list: deploy.mjs regenerates them at merge. | — |
 | **lib/geo-trace.cjs** | Equirectangular lon/lat → metres projection and point-to-segment clamp shared by the circuit-trace tools. | new-track |
 | **lib/gh-cli.mjs** | The one `gh` CLI transport for the unprotected tools: thin wrappers over spawnSync / execFileSync / execFile. | — |
@@ -323,7 +307,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 
 | Tool | Does | Suggested skill |
 |---|---|---|
-| **gen/assets.mjs** | Author-time asset bake CLI: `bake-synthetic[-models]`, `bake-atlas`, `bake-model`, `verify` (licence + md5 + budget). | asset-pack |
+| **gen/assets.mjs** | Author-time asset bake CLI: `bake-synthetic`, `bake-atlas`, `bake-model`, `verify` (licence + md5 + budget). | asset-pack |
 | **gen/bake-elevation.mjs** | Offline elevation baker — precomputes per-track elevation profiles into a `CircuitElevations` global. | new-track |
 | **gen/bake-flyby.mjs** | Bakes a copied `window.FlybyShots = [...]` blob into js/camera/flyby-shots-data.js's DEFAULT shot list. | playwright-probe |
 | **gen/blender/assemble-entrance-camera.py** | Assemble exported entrance car samples and Blender camera controls. | — |
@@ -343,6 +327,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/gen-changelog.mjs** | Validates `docs/changelog.d` fragments (`--check`); `--fold` writes them into `CHANGELOG.md` under the build. | check-changes |
 | **gen/gen-circuit-meta.mjs** | Builds js/track/circuit-meta.js (circuit picker metadata; a gitignored build product, LAZY_CIRCUIT hydrates). | check-changes |
 | **gen/gen-codex-agents.mjs** | Emit `.codex/agents/*.toml` (Codex custom agents) from shared cards and host-specific adapters; `--check`. | agent-config |
+| **gen/gen-cursor-agents.mjs** | Emit the five forked `.cursor/agents/*.md` cards from `.claude/agents` (Cursor frontmatter, same body); `--check`. | agent-config |
 | **gen/gen-cursor-rules.mjs** | Emit `.cursor/rules/*.mdc` from `.claude/rules` (`paths`→`globs`, else `alwaysApply`); `--check`. | agent-config |
 | **gen/gen-flags-table.mjs** | Regenerates the DevFlags table in `docs/DEBUG-HOOKS.md` from `js/core/dev-flags.js`; `--check`. | check-changes |
 | **gen/gen-hooks-table.mjs** | Regenerates the `__apex` hook index in `docs/DEBUG-HOOKS.md` from the live `__apex` keys (VM boot) + source; `--check`. | agent-view |
@@ -361,7 +346,6 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/move-tree.mjs** | Tree mover: renames from a JSON old→new map, sweeps every citing path, records MOVED, regenerates the shell; `--plan`. | — |
 | **gen/new-kind.mjs** | Scaffold a packed scenery LOD kind in the shared LodSelect table. | — |
 | **gen/settings-defaults.mjs** | Apply an exported SETTINGS file to the shipped defaults in `js/data/settings-defaults.js`; `--check` reports drift. | — |
-| **gen/synth-models.mjs** | Procedural AX26 model catalog for `assets.mjs bake-synthetic-models` — buildings, grandstands, industrial; no network. | asset-pack |
 | **gen/targets.mjs** | Prints the GENERATED doc paths (`TARGET` of every gen-*.mjs), one per line; the hooks derive their block list from it. | — |
 | **gen/title-art.mjs** | Draws index.html's #title-car from js/car/car3d.js through the garage camera; --check fails on drift. | — |
 | **gen/track-stills.mjs** | One car-free in-game still per circuit into `assets/stills/<id>.webp` for the picker hero (`--only/--frac/--force`). | playwright-probe |
@@ -586,7 +570,6 @@ The car and the garage: option sweeps, livery and crest rendering, career econom
 | **car/lib/fit-checks.mjs** | Fit-audit checks over an analysed car: GAP, PENETRATION, ZFIGHT, OPEN edges. | — |
 | **car/lib/fit-geom.mjs** | Fit-audit geometry core: load/build Car3D cars, weld pieces, grid queries, visibility mask. | — |
 | **car/livery-contrast.mjs** | Sweeps every team x spine design offline and reports any large area that fails to separate from what it covers. | garage-parts-livery |
-| **car/logo-authored-sweep.mjs** | Does the colour picked in the TEAM LOGO row get painted? Scores `LiveryTex.markPalette` over team × livery × colours. | playwright-probe |
 | **car/parts-ladder.mjs** | Would anyone ever PICK this catalog option? Proves no paid option is dominated by a cheaper one (offline, no browser). | garage-parts-livery |
 | **car/parts-sweep.mjs** | How much does each catalog option change the car? Builds all options offline via `node:vm` against the right baseline. | garage-parts-livery |
 | **car/render-car.mjs** | Headless batch renderer for `carview.html` — orbit presets, `--team=all` walks the grid, contact sheet; needs :3456. | playwright-probe |
@@ -927,8 +910,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/push.mjs** | Pushes the current branch alone (`git push -u origin <b>`), retries a network error 4× with backoff, ends `= push`. |
 | **ci/queue-depth.mjs** | Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots. |
 | **ci/ratchet-explain.mjs** | Ratchet triage: --changed prints deltas, CEILING-HISTORY need, and carve candidates; writes nothing. |
-| **ci/ratchet-fix-hint.mjs** | Ratchet fix hint: per over-ceiling file prints FIX-HINT, the delta and the top 3 carve candidates; writes nothing. |
-| **ci/rate-limit.mjs** | One `= rate_limit` line: REST core / search / graphql remaining for the calling token; hourly JSONL log. |
+| **ci/rate-limit.mjs** | One `= rate_limit` line: REST core / search / graphql remaining for the calling token. |
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/retro-stats.mjs** | Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies. |
 | **ci/reuse-draft-fast.sh** | On ready_for_review, reuse a green draft fast-tier run for the same PR head SHA and base SHA. |
@@ -967,20 +949,20 @@ No header comment in JSON, so the "read by" column is derived from which tools a
 | **ci/worker-prompt.md** | `tests/unit/brief.test.mjs` |
 | **gen/voice-corpus.json** | `gen/voice-corpus.mjs`, `gen/voicepack.mjs`, `tests/unit/voice-pack.test.mjs` |
 | **lighting/look-survey-n10.json** | `lighting/look-survey-n10.mjs`, `tests/unit/cdmcp-measure.test.mjs` |
-| **mcp/apex-tools-mcp.json** | `manifest.cjs`, `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp-occupancy.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
-| **mcp/browserstack.mcp.json** | `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
+| **mcp/apex-tools-mcp.json** | `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp-occupancy.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
+| **mcp/browserstack.mcp.json** | `mcp/browserstack-mcp.sh`, `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |
 | **mcp/js-debugger-mcp.json** | `tests/unit/js-debugger-transport.test.mjs` |
 | **perf/baselines/hot-bench.json** | `perf/hot-bench.mjs`, `tests/unit/perf-hot-bench.test.mjs` |
 | **perf/baselines/vm-alloc.json** | `perf/vm-alloc-census.mjs`, `tests/unit/perf-vm-alloc-budget.test.mjs` |
-| **track/clip-baseline.json** | `ci/select-specs.mjs`, `lib/stale-rows.mjs`, `manifest.cjs`, `tests/unit/comment-citations.test.mjs`, `tests/unit/dijon-clips-coplanar.test.mjs`, `tests/unit/docs-integrity.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `tests/unit/new-circuit-checklist.test.mjs`, `tests/unit/prop-clipping.test.mjs`, `tests/unit/select-specs.test.mjs`, `track/audit-circuit.cjs`, `track/clip-audit.cjs`, `track/new-circuit-checklist.mjs` |
-| **track/coplanar-baseline.json** | `ci/select-specs.mjs`, `manifest.cjs`, `tests/unit/coplanar-faces.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `track/audit-circuit.cjs`, `track/coplanar-audit.cjs`, `track/new-circuit-checklist.mjs` |
+| **track/clip-baseline.json** | `ci/select-specs.mjs`, `lib/stale-rows.mjs`, `tests/unit/comment-citations.test.mjs`, `tests/unit/dijon-clips-coplanar.test.mjs`, `tests/unit/docs-integrity.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `tests/unit/new-circuit-checklist.test.mjs`, `tests/unit/prop-clipping.test.mjs`, `tests/unit/select-specs.test.mjs`, `track/audit-circuit.cjs`, `track/clip-audit.cjs`, `track/new-circuit-checklist.mjs` |
+| **track/coplanar-baseline.json** | `ci/select-specs.mjs`, `tests/unit/coplanar-faces.test.mjs`, `tests/unit/monza-coplanar-clip.test.mjs`, `track/audit-circuit.cjs`, `track/coplanar-audit.cjs`, `track/new-circuit-checklist.mjs` |
 | **track/corner-names/jerez.json** | — |
 | **track/corner-names/kyalami.json** | — |
 | **track/corner-names/magny_cours.json** | — |
 | **track/corner-names/mexico.json** | — |
 | **track/corner-names/miami.json** | — |
 | **track/corner-names/montreal.json** | — |
-| **track/float-baseline.json** | `manifest.cjs`, `tests/unit/audit-circuit.test.mjs`, `tests/unit/scenery-grounding.test.mjs`, `track/audit-circuit.cjs`, `track/float-audit.cjs`, `track/new-circuit-checklist.mjs` |
+| **track/float-baseline.json** | `tests/unit/audit-circuit.test.mjs`, `tests/unit/scenery-grounding.test.mjs`, `track/audit-circuit.cjs`, `track/float-audit.cjs`, `track/new-circuit-checklist.mjs` |
 | **track/osm-circuits.json** | `gen/bake-elevation.mjs`, `lib/circuit-features.cjs`, `manifest.cjs`, `tests/unit/circuit-def-fields.test.mjs`, `tests/unit/shared-track-foundation-characterization.test.cjs`, `track/stitch-osm-ring.mjs` |
 | **track/props-tris-baseline.json** | `ci/select-specs.mjs`, `tests/unit/props-tri-ratchet.test.mjs`, `tests/unit/select-specs.test.mjs`, `track/new-circuit-checklist.mjs` |
 | **track/verify-track-baseline.json** | `tests/unit/verify-track-def-checks.test.mjs`, `track/verify-track.cjs` |

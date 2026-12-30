@@ -208,7 +208,7 @@ const CarDraw = (function () {
     // ── team-mesh ───────────────────────────────────────────────────
     // Memoized per team.id, invalidated by G.store.rev — same pattern as
     // _livResolveCache above, and for the same reason. This key is rebuilt from
-    // getLiveryId (a store read, itself two string concatenations) plus
+    // getLiveryId (a store read) plus
     // Parts.factoryKey (a fresh 12-element array and a ~60-char join), and teamMesh
     // is called for EVERY drawn car in the body pass, again in the dynamic car-shadow
     // pass and again in the night lamp-shadow pass — up to ~66 times a frame for a
@@ -304,12 +304,13 @@ const CarDraw = (function () {
       const sil = silhouette === true || (car == null && silhouette !== false);
       const num = carDecalNum(team, car);
       _pbTeam = team; _pbNum = num; _pbKind = sil ? 1 : 0;
-      _pbSetup = (car && car.visualSetup) || null;
+      _pbSetup = car?.visualSetup || null;
       const painted = lidKey(team, (_pbSetup && car.visPaint) || num);
       const shadow = (_pbSetup && car.visSh) || "sh";
       return putBoundedMesh(teamMeshes, teamMeshOrder, teamMeshKeyFor(team, sil ? shadow : painted),
         buildPendingTeamMesh, TEAM_MESH_CACHE_MAX);
     }
+    const mirrorPass = () => typeof MirrorPass !== "undefined" && MirrorPass.instance ? MirrorPass.instance() : null;
     let _mirrorOptIn = null, _mirrorWarmAllowed = false;
     function mirrorWarmPolicy() {
       if (_mirrorOptIn === null) {
@@ -318,7 +319,7 @@ const CarDraw = (function () {
         _mirrorOptIn = v === 1 || v === "1";
       }
       if (!_mirrorOptIn || !FieldLod.on || V.headlessMode) return false;
-      const mp = typeof MirrorPass !== "undefined" && MirrorPass.instance ? MirrorPass.instance() : null;
+      const mp = mirrorPass();
       if (!mp || !mp.mode || !mp.state || !mp.drawing) return false;
       // AUTO's camera/software eligibility is private to MirrorPass. Never
       // duplicate it: AUTO may warm only if its rear-view is already drawing.
@@ -336,7 +337,7 @@ const CarDraw = (function () {
       if (_pbMirror && !_mirrorBodies) { _mirrorBodies = new WeakMap(); _mirrorBodyLow = new WeakMap(); }
       const num = carDecalNum(team, car);
       _pbTeam = team; _pbNum = num; _pbKind = 2;   // body-only: noWheels, num
-      _pbSetup = (car && car.visualSetup) || null;
+      _pbSetup = car?.visualSetup || null;
       const suffix = lidKey(team, (_pbSetup && car.visPaint) || _pbNum);
       _pbCar = car; _pbMates = mates || null; _pbKey = teamMeshKeyFor(team, suffix);
       const mesh = putBoundedMesh(teamBodies, teamBodyOrder, _pbKey, buildPendingTeamMesh, TEAM_MESH_CACHE_MAX);
@@ -674,9 +675,7 @@ const CarDraw = (function () {
       return getCarDecalTexture(team, num, false);
     }
     // The livery half of the atlas key, memoised on G.store.rev like the team mesh key:
-    // G.getLiveryId() is a store read (two string concats + a JSON decode) and this
-    // ran once per drawn car per FRAME — ~22 times — for a value that only moves
-    // when something is written to the store.
+    // G.getLiveryId() ran ~22 times per FRAME for a value only a store write moves.
     // The entry also memoises each FULL key (prefix + num + driver code [+ ":P"]) like
     // teamMeshKeyFor, so a per-car-per-frame hit concatenates nothing. The code is painted
     // on the car and a career moves it, so the memo also holds the live career object:
@@ -906,7 +905,7 @@ const CarDraw = (function () {
         const c = G.cars[i];
         try {
           for (let ph = 0; ph < WARM_PHASES; ph++) warmCarPhase(c, ph, casters, lodWarm, sliced);
-        } catch (e) { Log.warn("gfx", "car asset warm-up failed for " + (c.team && c.team.id), e); }
+        } catch (e) { warmFailed(c, e); }
       }
       if (lodWarm) warmLazyRaceMeshes();
       // The player's pit crew rig (js/garage/pit-crew.js) was built on the frame the car reached its box; queue it
@@ -962,6 +961,7 @@ const CarDraw = (function () {
       _warmStarved = n0 && _deferredCarWarm.length === n0 ? _warmStarved + 1 : 0;
       return _deferredCarWarm.length;
     }
+    const warmFailed = (c, e) => Log.warn("gfx", "car asset warm-up failed for " + (c.team && c.team.id), e);
     function warmCarPhase(c, ph, casters, lodWarm, sliced, defer) {
       if (ph === 0) {
         if (c.isPlayer) playerBodyMesh(c.team, c); else teamBodyMesh(c.team, c, true);
@@ -1102,9 +1102,10 @@ const CarDraw = (function () {
       // opts.deferRear: a car more than one slot behind the player (gridUp's gridPos, 1-based) defers its atlas
       // upload and caster to the lights (the queue above). The player and the cars it sees first stay eager.
       _deferredCarWarm.length = 0; _warmStarved = 0;   // a new race's queue opens no window before its own 8 frames
-      const me = cars.find((c) => c.isPlayer), playerPos = me && me.gridPos > 0 ? me.gridPos : 0;
+      const me = cars.find((c) => c.isPlayer), playerPos = me?.gridPos > 0 ? me.gridPos : 0;
       const rear = (c) => !!(opts && opts.deferRear) && !c.isPlayer && playerPos > 0 && c.gridPos > playerPos + 1;
       let sliceAt = performance.now(), cpuMs = 0, maxStepMs = 0, yields = 0;
+      const stepDone = (t) => { const ms = performance.now() - t; cpuMs += ms; if (ms > maxStepMs) maxStepMs = ms; };
       for (let i = 0; i < cars.length; i++) {
         const c = cars[i], defer = rear(c);
         for (let ph = 0; ph < WARM_PHASES; ph++) {
@@ -1118,8 +1119,8 @@ const CarDraw = (function () {
           }
           const t = performance.now();
           try { warmCarPhase(c, ph, casters, lodWarm, true, defer); }
-          catch (e) { Log.warn("gfx", "car asset warm-up failed for " + (c.team && c.team.id), e); }
-          const ms = performance.now() - t; cpuMs += ms; if (ms > maxStepMs) maxStepMs = ms;
+          catch (e) { warmFailed(c, e); }
+          stepDone(t);
         }
       }
       if (lodWarm) {
@@ -1135,7 +1136,7 @@ const CarDraw = (function () {
           const t = performance.now();
           try { warmLazyRaceMeshes(null, phase); }
           catch (e) { Log.warn("gfx", "lazy race mesh warm failed", e); }
-          const ms = performance.now() - t; cpuMs += ms; if (ms > maxStepMs) maxStepMs = ms;
+          stepDone(t);
         }
       }
       if (lodWarm) { const p = G.cars.find((c) => c && c.isPlayer); if (p) _deferredCarWarm.push({ c: p, crew: true }); }   // #5051, as warmCarAssets does
@@ -1511,6 +1512,7 @@ const CarDraw = (function () {
       if (paint) {
         const co = coOpt(paint), cars = G.cars, run = !!gfx.coalesce;
         if (run) { CarMesh.queueRearLights(_primeMirror, 1); n++; }   // flushed after this frame's car loop
+        let lampRun = false;
         // #6485: one silhouette per team, drawn once per car inside the shadow bubble. The bunched
         // start only binds the cars ahead of the camera, so a rear team's caster — or the second
         // car of a team — mints a bind group when the field strings out. Build every caster here;
@@ -1548,7 +1550,11 @@ const CarDraw = (function () {
           // first drawn mid-race the moment more cars lit up than ever before).
           CarMesh.drawRearLights(Z, 1); n++;
           const mSt = teamDecalState(pt, c.isPlayer, su, st), cm = mSt.parts?._visual?.cockpit;
-          if (Car3D.mirrorLightAnchors) { CarMesh.drawMirrorLights(Z, Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, livOf(pt).bodyStyle), cm && cm.mirror)); n++; }
+          if (Car3D.mirrorLightAnchors) {
+            const an = Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, livOf(pt).bodyStyle), cm && cm.mirror);
+            if (run && !lampRun) { lampRun = true; CarMesh.queueMirrorLights(_primeMirror, an); }   // the cars' lamp run, once (#15679)
+            CarMesh.drawMirrorLights(Z, an); n++;
+          }
           if (c.isPlayer) continue;
           if (_sharedRivalBody) d(sharedRivalBodyMesh(false, c), co);
           if (_farRivalBody) d(sharedRivalBodyMesh(true, c), co);
@@ -1776,7 +1782,7 @@ const CarDraw = (function () {
       _wheels.advanceWheelPhases(dt);
     }
     function mirrorBodyContext() {
-      const mp = typeof MirrorPass !== "undefined" && MirrorPass.instance ? MirrorPass.instance() : null;
+      const mp = mirrorPass();
       if (!mp || !mp.drawing || !mp.drawing() || !mp.state) return null;
       if (_mirrorViewRead) return _mirrorViewContext;
       _mirrorViewRead = true;
@@ -1978,7 +1984,7 @@ const CarDraw = (function () {
       teamMesh, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
       teamDecalState, carDecalNum, getCarDecalTexture, paintTeam, livOf, invalidateDecalTextures, sweepStaleDecals, decalBytes,
       drawCarDecals, queueCarDecals, beginDecals, flushDecals,
-      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig: drawCockpitRigHud, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, drawExhaustFx, glassState, drawMirrorCar,
+      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig: drawCockpitRigHud, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, deferredCarWarm: () => _deferredCarWarm.length, drawExhaustFx, glassState, drawMirrorCar,
       warmCarAssets, warmCarAssetsAsync, loadCarModel, buildCarData,
       // __apex.menuPrep().cars: the last menu car prep that ran to its end.
       prepareMenuCarAssets: (current) => prepareMenuCarAssets(current).then((r) => { if (r) _menuCarPrep = r; return r; }),

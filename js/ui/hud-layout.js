@@ -492,6 +492,7 @@ const HudLayout = (function () {
 
   /* Keep automatic shipped offsets on screen. Explicit user entries bypass
      every placement correction, including viewport and safe-area bounds. */
+  const nodes = HudLayoutPack.nodeTable(doc);   // the fixed HUD nodes the clearance passes look up
   const EDGE = 4;
   // Intersect the visible viewport with hardware insets. Browser zoom and
   // keyboards can expose only part of the layout viewport; never save this fit.
@@ -555,7 +556,7 @@ const HudLayout = (function () {
     for (const [id, , sel] of ELEMENTS) {
       const e = a[id];
       if (!e || isDefEl(e)) continue;
-      const el = doc.querySelector(sel);
+      const el = nodes.get(sel);
       if (!el || !el.getBoundingClientRect || !el.hasAttribute("data-hl")) continue;
       if (manuallyPlaced(el)) continue;
       el.style.setProperty("--hl-x", String(e.x)); el.style.setProperty("--hl-y", String(e.y)); el.style.setProperty("--hl-o", originOf(id));
@@ -619,14 +620,13 @@ const HudLayout = (function () {
   }
 
   const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo } = HudLayoutPack.create({
-    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts, clearObst: () => CLEAR_OBST, shownKey: () => shown() + "/" + shownProf(),
+    doc, nodes, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts, clearObst: () => CLEAR_OBST, shownKey: () => shown() + "/" + shownProf(),
   });
 
   const CLEAR_CTRL = Object.freeze(Object.fromEntries(byFlag("clearCtrl").map((w) => [w.id, 1])));
   /** The painted rects of the visible nodes matching `sel` (desktop ignores the touch discs). */
   function visibleRects(sel, extra) {
-    const out = [], n = Array.from(doc.querySelectorAll(sel));
-    if (extra) n.push(extra);
+    const out = [], fixed = nodes.list(sel), n = extra ? [...fixed, extra] : fixed;
     for (let i = 0; i < n.length; i++) {
       const c = n[i];
       if (!c || c.hidden || (c.classList && c.classList.contains("touchbtn") && Dom.isDesktop(doc))) continue;
@@ -649,7 +649,7 @@ const HudLayout = (function () {
       if (!CLEAR_CTRL[id]) continue;
       const e = a[id];
       if (!e || isDefEl(e)) continue;
-      const el = doc.querySelector(sel);
+      const el = nodes.get(sel);
       if (!el || !el.hasAttribute("data-hl")) continue;
       if (manuallyPlaced(el)) continue;
       const r = el.getBoundingClientRect();
@@ -725,7 +725,7 @@ const HudLayout = (function () {
     // Measure gaps after the tower, map after both, and radio after all three.
     const pieces = [];
     for (const [id, , sel] of ELEMENTS) {
-      const el = doc.querySelector(sel);
+      const el = nodes.get(sel);
       if (!el || !el.style || (only && el !== only)) continue;
       if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.removeAttribute("data-hl-keep"); }
       pieces.push([id, el]);
@@ -776,7 +776,7 @@ const HudLayout = (function () {
     if (!doc || !doc.querySelector) return;
     clearMemo.drop();
     for (const [id, , sel] of ELEMENTS) {
-      const el = doc.querySelector(sel);
+      const el = nodes.get(sel);
       if (fixedReadout(el)) { releaseAutomatic(el); continue; }
       if (CLEAR_READOUTS.indexOf(id) < 0) continue;
       if (el && el.style) {
@@ -788,7 +788,7 @@ const HudLayout = (function () {
   // Portrait can paint a landscape v4 map or gaps over the timing row.
   // Measure after normal placement, including safe-area and control corrections.
   function fitPortraitTiming(W, H, map, box) {
-    const gaps = doc.querySelector(".hud-gaps");
+    const gaps = nodes.get(".hud-gaps");
     for (const el of [map, gaps]) {
       if (!el?.hasAttribute("data-hl-portrait-fit")) continue;
       el.removeAttribute("data-hl-portrait-fit");
@@ -797,7 +797,7 @@ const HudLayout = (function () {
     }
     if (!(map?.hasAttribute("data-hl-v4") || gaps?.hasAttribute("data-hl-v4"))
       || shown() !== "helmet" || Dom.isDesktop(doc) || bodyAttr("data-hud-arrange") || !portraitPhone()) return;
-    const tower = box(doc.querySelector(".hud-top"));
+    const tower = box(nodes.get(".hud-top"));
     if (!tower) return;
     const lane = screenBounds(W, H);
     const controls = ctrlRects();
@@ -837,26 +837,26 @@ const HudLayout = (function () {
     };
     const bounds = screenBounds(W, H);
     const inside = (r) => r.left >= bounds.left && r.top >= bounds.top && r.right <= bounds.right && r.bottom <= bounds.bottom;
-    const mapEl = doc.querySelector("#minimap");
+    const mapEl = nodes.get("#minimap");
     fitPortraitTiming(W, H, mapEl, box);
     const mapBox = mapEl && !Dom.isDesktop(doc) && has("hud-prof-broadcast") && W > H
       && !mapEl.hasAttribute("data-hl-user") ? box(mapEl) : null;
-    const autoMap = mapBox && Array.from(doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn")).some((el) => {
+    const autoMap = mapBox && nodes.list(".touchbtn, .steerbtn, .shiftbtn").some((el) => {
       const r = box(el);
       return r && hits(mapBox, r);
     });
     const blocks = [];
-    for (const el of doc.querySelectorAll(CLEAR_OBST)) {
+    for (const el of nodes.list(CLEAR_OBST)) {
       if (autoMap && el === mapEl) continue;
       if ((el.id === "hud-tyre" || el.id === "hud-gearbox") && seedReadout(el)) continue;
       const r = box(el); if (r) blocks.push(r);
     }
     // A player-placed radio is an obstacle, never another automatic candidate.
-    const placedRadio = bodyAttr("data-radio-placed") && !seedReadout(doc.querySelector("#announce"));
-    if (placedRadio) { const r = box(doc.querySelector("#announce")); if (r) blocks.push(r); }
+    const placedRadio = bodyAttr("data-radio-placed") && !seedReadout(nodes.get("#announce"));
+    if (placedRadio) { const r = box(nodes.get("#announce")); if (r) blocks.push(r); }
     // Edited secondary readouts are fixed obstacles too, not placement candidates.
     for (const [, , sel] of rows) {
-      const el = doc.querySelector(sel);
+      const el = nodes.get(sel);
       if (fixedReadout(el)) { const r = box(el); if (r) blocks.push(r); }
     }
     // Scalar form of the rect-vs-block overlap test: findSlot tries ~1000 candidates, so no object or closure per try.
@@ -898,17 +898,17 @@ const HudLayout = (function () {
           ? { left, top, right, bottom } : null;
       };
       // Reuse the cutout clearance of the painted map's left edge.
-      const flag = box(doc.querySelector("#hud-flag")), radio = box(doc.querySelector("#announce"));
+      const flag = box(nodes.get("#hud-flag")), radio = box(nodes.get("#announce"));
       const top = [flag, radio].reduce((y, card) => card && card.left < map.right && card.right > map.left
         ? Math.max(y, card.bottom) : y, map.bottom);
       const under = r.width <= map.width && (at(map.left, top + EDGE) || at(map.left, top + EDGE / 2, EDGE / 2));
       if (under) return under;
-      const gaps = box(doc.querySelector(".hud-gaps")), tower = box(doc.querySelector(".hud-top"));
+      const gaps = box(nodes.get(".hud-gaps")), tower = box(nodes.get(".hud-top"));
       const left = Math.max(map.right + EDGE, gaps?.left || 0), beside = Math.max(map.top, gaps?.bottom || 0);
       return at(left, beside + EDGE) || at(left, Math.max(beside, tower?.bottom || 0) + EDGE);
     };
     for (const id of CLEAR_READOUTS) {
-      const row = rows.find((e) => e[0] === id), el = doc.querySelector(row[2]);
+      const row = rows.find((e) => e[0] === id), el = nodes.get(row[2]);
       if (fixedReadout(el)) continue;
       if ((id === "tyre" || id === "gearbox") && !seedReadout(el)) continue;
       // A stale lane collapse has no rectangle to place after rotation or a

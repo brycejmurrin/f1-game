@@ -255,37 +255,11 @@
       for (const [h0, h1] of [[0.02, 0.173], [0.182, 0.211], [0.221, 0.28]])
         hedge(h0, h1, -1, 22, 3.0, [0.17, 0.36, 0.18]);
 
-      for (const [i, s] of [0.938, 0.958, 0.978, 0.998].entries()) {
-        const a = anchor(K(s), -1, 16);
-        const b = [a.r, a.u, a.t];
-        modelGroup(`sochi-pit-bay-${i + 1}`, {
-          center: vadd(a.c, a.u, 9), size: [24, 22, 46], basis: b,
-        }, (stage) => {
-          stage._mat = MAT.CONCRETE;
-          // Deck first — glass sits ON it (was coplanar at y=0 with the glass
-          // bottom: flatCoplanar ×4 on the pit-bay glass × deck pair).
-          addBox(stage, vadd(a.c, a.u, 0.9), [17, 1.8, 44], [0.82, 0.83, 0.86], b);
-          stage._mat = MAT.GLASS;
-          addBox(stage, vadd(a.c, a.u, 1.8 + 7.1), [16, 14.2, 44], [0.20, 0.28, 0.38], b);
-          stage._mat = MAT.METAL;
-          // Brise-soleil: five louvre bands standing proud of the glass line.
-          for (let f = 0; f < 5; f++) {
-            addBox(stage, vadd(vadd(a.c, a.r, 8.6), a.u, 3.2 + f * 3.1),
-              [1.9, 0.7, 45], WHITE, b);
-          }
-          // Roof plane oversailing the glass on both faces.
-          addBox(stage, vadd(a.c, a.u, 16.6), [23, 0.7, 46], WHITE, b);
-          addBox(stage, vadd(vadd(a.c, a.r, -11.3), a.u, 16.0), [0.6, 0.8, 46.4],
-            [0.20, 0.36, 0.62], b);
-          for (let c = 0; c < 5; c++) {
-            addCyl(stage, vadd(vadd(vadd(a.c, a.t, (c - 2) * 8.8), a.r, -10.4), a.u, 8),
-              0.17, 16.4, WHITE, 6, b);
-          }
-          stage._mat = 0;
-        }, { required: true });
-      }
+      // The pits are on the RIGHT (OSM pit lane way 306234479, Paddock Club way
+      // 250086800): the engine's TrackPit row is the pit building, so none is
+      // modelled here. Race control stands behind that row, on the paddock side.
       {
-        const a = anchor(K(0.986), -1, 30);
+        const a = anchor(K(0.986), 1, 44);
         const b = [a.r, a.u, a.t];
         modelGroup("sochi-race-control", {
           center: vadd(a.c, a.u, 17), size: [18, 40, 18], basis: b,
@@ -309,8 +283,11 @@
       }
       gantry(0.0, 8.5, [0.15, 0.15, 0.18]);
       gantry(0.968, 8.0, [0.15, 0.15, 0.18]);
-      grandstandEx(0.005, 1, 12, 150, null, null,
-        { livery: "teal", tiers: 2, roof: "flat", suites: true, endWalls: true, pylons: true });
+      // Main grandstand, across the road from the pits: OSM way 207638109, front
+      // face 24 m left of the centreline over s 0.960-0.024. One tier and
+      // 130 m, not the real five storeys and 370 m, hold the triangle budget.
+      grandstandEx(0.992, -1, 16.5, 130, null, null,
+        { livery: "teal", roof: "flat", suites: true, endWalls: true, pylons: true });
       // Olympic-park civic architecture: drum / slab civic blocks on a broad
       // footprint (was kind:"cross" — self flatCoplanar on the + footprint).
       for (let i = 0; i < 4; i++) {
@@ -483,7 +460,8 @@
       signBoard(K(0.255), 1, 7, "corner", 6);
       signBoard(K(0.545), -1, 7, "corner", 13);
       signBoard(K(0.815), 1, 7, "corner", 17);
-      sponsorHoarding(0.931, 0.075, 1, 10.1, { h: 1.2, step: 10,
+      // Breaks: another stretch of road reaches the run at 0.95, and a straight board cuts into the bend at 0.047 (#15350).
+      for (const [s0, s1] of [[0.931, 0.944], [0.956, 0.0435], [0.0505, 0.075]]) sponsorHoarding(s0, s1, 1, 10.18, { h: 1.2, step: 10,
         palette: [[0.06, 0.28, 0.66], [0.94, 0.94, 0.94], [0.82, 0.10, 0.14]].flatMap((c) => [c, c, c]) });
       // Sponsor boards in 36 m one-colour blocks (#15316): the white, blue and red of the 2014 park; the LED boards stay on the pit straight.
       {

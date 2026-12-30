@@ -18,9 +18,10 @@ import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
-import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
+import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, mergeMeasuredTimings, capTimingSample, TIMING_OUTLIER_FACTOR, TIMINGS_FILE, TOOLING_FAST_FILES,
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
-  selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
+  selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, LOAD_SENSITIVE_FILES, JOBS_BACKOFF_LOAD,
+  effectiveJobs, readLoad1, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, unifiedDiffContentLines, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
@@ -196,6 +197,16 @@ test("timing estimate reports total and worker critical path", () => {
   assert.deepEqual(e.workerMs, [500, 300]);
   const unknown = estimateToolingFast(["a", "missing"], { a: 100 }, 2);
   assert.deepEqual(unknown.unmeasured, ["missing"]);
+});
+
+test("mergeMeasuredTimings caps a single outlier against committed baselines (#15415)", () => {
+  const committed = { "tests/unit/merge-gate.test.mjs": 94_850 };
+  const prev = {};
+  const poisoned = { "tests/unit/merge-gate.test.mjs": 400_660 };
+  const ms = mergeMeasuredTimings(prev, poisoned, committed);
+  assert.equal(ms["tests/unit/merge-gate.test.mjs"], 94_850, `>${TIMING_OUTLIER_FACTOR}x stays at baseline`);
+  assert.equal(capTimingSample(400_660, 94_850), 94_850);
+  assert.equal(mergeMeasuredTimings(prev, { a: 250 }, { a: 100 }).a, 250, "a sample within 3x updates");
 });
 
 test("local measurements override the committed table", () => {
@@ -551,6 +562,127 @@ test("CLI auto width (B4): --jobs=2 only on a quiet box with no live browser run
   assert.equal(parseToolingFastArgv([]).jobsExplicit, false);
   assert.equal(parseToolingFastArgv(["--jobs=4"]).jobsExplicit, true);
   assert.equal(parseToolingFastArgv(["--jobs=4"]).jobs, 4);
+});
+
+test("explicit --jobs backs off to 1 only when 1-min loadavg is above the ceiling", () => {
+  const atCeil = effectiveJobs(3, JOBS_BACKOFF_LOAD);
+  assert.equal(atCeil.jobs, 3);
+  assert.equal(atCeil.backedOff, false);
+  const hot = effectiveJobs(3, JOBS_BACKOFF_LOAD + 0.01);
+  assert.equal(hot.jobs, 1);
+  assert.equal(hot.backedOff, true);
+  assert.equal(hot.requested, 3);
+  const alreadyOne = effectiveJobs(1, 20);
+  assert.equal(alreadyOne.jobs, 1);
+  assert.equal(alreadyOne.backedOff, false);
+  assert.ok(Number.isFinite(readLoad1()));
+});
+
+test("load backoff applies on local runs only, not when skipBackoff is set for CI", () => {
+  const hot = JOBS_BACKOFF_LOAD + 0.01;
+  assert.equal(effectiveJobs(4, hot, JOBS_BACKOFF_LOAD, { skipBackoff: true }).jobs, 4);
+  assert.equal(effectiveJobs(4, hot).jobs, 1);
+});
+
+test("runEntries refills a slot when a file finishes instead of batching on the slowest", async () => {
+  const dir = tmp();
+  try {
+    const events = path.join(dir, "events.jsonl");
+    const mk = (name, ms) => {
+      const file = path.join(dir, name + ".test.mjs");
+      fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
+const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
+test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => setTimeout(r, ${ms})); e("end"); });\n`);
+      return file;
+    };
+    const long = mk("long", 400);
+    const short1 = mk("short-1", 80);
+    const short2 = mk("short-2", 80);
+    const logPath = path.join(dir, "suite.log");
+    const result = await runToolingFast([long, short1, short2], { jobs: 2, order: "list", logPath });
+    assert.equal(result.ok, true);
+    const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
+    const idx = (name, action) => history.findIndex((e) => e.name === name && e.action === action);
+    assert.ok(idx("short-2", "start") > idx("long", "start"));
+    assert.ok(idx("short-2", "start") < idx("long", "end"), "the third file must start before the long file ends");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+const floorEventSuite = () => {
+  const dir = tmp();
+  const events = path.join(dir, "events.jsonl");
+  const mk = (name, body) => {
+    const file = path.join(dir, name + ".test.mjs");
+    fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
+const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
+test(${JSON.stringify(name)}, async () => { e("start"); ${body} e("end"); });\n`);
+    return file;
+  };
+  const history = () => fs.readFileSync(events, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+  return { dir, mk, history, logPath: path.join(dir, "suite.log") };
+};
+
+test("load-sensitive floor files run alone and honor a rising load reader", async () => {
+  const { dir, mk, history, logPath } = floorEventSuite();
+  try {
+    const hotMarker = path.join(dir, "hot.marker");
+    const sensitive = mk("sensitive", `await new Promise(r => setTimeout(r, 60)); fs.writeFileSync(${JSON.stringify(hotMarker)}, "1");`);
+    const sensitiveRel = path.relative(ROOT, sensitive);
+    const ordinaryA = mk("ordinary-a", "await new Promise(r => setTimeout(r, 150));");
+    const ordinaryB = mk("ordinary-b", "await new Promise(r => setTimeout(r, 150));");
+    const result = await runToolingFast([sensitive, ordinaryA, ordinaryB], {
+      jobs: 3,
+      order: "list",
+      logPath,
+      loadSensitiveFiles: [sensitiveRel],
+      skipLoadBackoff: false,
+      readLoad1: () => (fs.existsSync(hotMarker) ? 8 : 2),
+    });
+    assert.equal(result.ok, true);
+    const events = history();
+    const active = new Set();
+    let maxOrdinary = 0;
+    for (const event of events) {
+      if (event.action === "start") {
+        if (event.name === "sensitive") assert.equal(active.size, 0, "load-sensitive must not overlap another file");
+        active.add(event.name);
+        maxOrdinary = Math.max(maxOrdinary, [...active].filter((n) => n.startsWith("ordinary")).length);
+      } else active.delete(event.name);
+    }
+    assert.equal(maxOrdinary, 1, "load rose during the run so parallel width backed off to 1");
+    const backoffLines = fs.readFileSync(logPath, "utf8").split("\n")
+      .filter((l) => l.startsWith("[tooling-fast] jobs=1 (load backoff"));
+    assert.equal(backoffLines.length, 1, backoffLines.join(" | ") || "(none)");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("every load-sensitive roster path is exclusive under guards-first and parallel phases", async () => {
+  const { dir, mk, history, logPath } = floorEventSuite();
+  try {
+    const guard = mk("guard", "await new Promise(r => setTimeout(r, 30));");
+    const ordinary = mk("ordinary", "await new Promise(r => setTimeout(r, 30));");
+    const sensitive = mk("load-sensitive", "await new Promise(r => setTimeout(r, 50));");
+    const sensitiveRel = path.relative(ROOT, sensitive);
+    const result = await runToolingFast([ordinary, sensitive, guard], {
+      jobs: 3,
+      order: "list",
+      logPath,
+      guardsFirst: [guard, sensitive],
+      loadSensitiveFiles: [sensitiveRel],
+    });
+    assert.equal(result.ok, true);
+    const events = history();
+    const active = new Set();
+    for (const event of events) {
+      if (event.action === "start") {
+        if (event.name === "load-sensitive") assert.equal(active.size, 0);
+        active.add(event.name);
+      } else active.delete(event.name);
+    }
+    const serialLines = fs.readFileSync(logPath, "utf8").split("\n")
+      .filter((l) => l.startsWith("[tooling-fast] load-sensitive serial:"));
+    assert.equal(serialLines.length, 1, serialLines[0] || "(none)");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("--changed selects pinned unit tests for a tool edit, not the full suite", () => {

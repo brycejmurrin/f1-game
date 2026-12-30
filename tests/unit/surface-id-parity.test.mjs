@@ -277,7 +277,7 @@ test("car materials: wet look, ground AO, metal env, sidewall and carbon agree o
     // The road's world-keyed wet block (noise puddles, ripple cells) must not
     // reach a car: in rain they slid across the moving body.
     roadWetSkipsCars: { GLX: /if \(uWetness > 0\.001 && !classifiedCar\)/,
-                        TLX: /If\(U\.wetMax\.greaterThan\(0\.001\)\.and\(classifiedCar\.not\(\)\)/,   // wetMax: the global or any sector slot (#6909)
+                        TLX: /offCar = \(c\) => CAR \? c\.and\(classifiedCar\.not\(\)\) : c,[\s\S]*If\(offCar\(U\.wetMax\.greaterThan\(0\.001\)\), \(\) => \{/,   // wetMax: the global or any sector slot (#6909); offCar: a chunked draw is never a car (#15678)
                         WGX: /if \(wetness > 0\.001 && !classifiedCar\)/ },
     carWetDarken: { GLX: /albedo \*= 1\.0 - 0\.20 \* uWetness;/,
                     TLX: /albedo\.mulAssign\(U\.wetness\.mul\(0\.20\)\.oneMinus\(\)\)/,
@@ -466,7 +466,9 @@ test("carFinish: every car-paint source sets it, and GLX / WGX hand it to the sh
   const scene = read("js/garage/scene.js"), at = scene.indexOf("const MIRROR_RESOLVE = ");
   assert.ok(at > 0, "MIRROR_RESOLVE moved — re-point this check");
   const lit = scene.slice(at + "const MIRROR_RESOLVE = ".length, scene.indexOf(";", at));
-  assert.equal(vm.runInNewContext("(" + lit + ")", {}).carFinish, true, "the garage floor reflection");
+  const mirror = vm.runInNewContext("(" + lit + ")", {});
+  assert.equal(mirror.carFinish, true, "the garage floor reflection");
+  assert.equal(mirror.noDepthTest, undefined, "a noDepthTest mirror smears a duplicate car under the floor slab");
   // tools/carview.html (the dev car viewer) paints with its own bag, at every reflectivity.
   const paintFromRefl = vm.runInNewContext("(" + fnSource(read("tools/carview.html"), "function paintFromRefl(") + ")", {});
   for (const refl of [0, 0.5, 1]) assert.equal(paintFromRefl(refl).carFinish, true, `carview paintFromRefl(${refl})`);

@@ -547,10 +547,10 @@
         guardrail(s0, s1,  1, 8, [0.80, 0.81, 0.83]);
       }
       wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
-      sponsorHoarding(0.11, 0.140, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
-      sponsorHoarding(0.56, 0.60, 1, 8, RAIL_ADS);
-      sponsorHoarding(0.663, 0.69, 1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
-      sponsorHoarding(0.81, 0.8375, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.11, 0.140, -1, 8.14, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.56, 0.60, 1, 8.05, RAIL_ADS);
+      sponsorHoarding(0.663, 0.69, 1, 8.12, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.81, 0.8375, -1, 8.09, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
@@ -569,8 +569,8 @@
       // Green-and-gold braking boards into T3 and the final corner, the high
       // cameras over T7 and the final corner, and a period tube-and-plank
       // stand on the outside of T3's approach.
-      sponsorHoarding(0.178, 0.198, -1, 8, { h: 1.3, step: 12, palette: BOARDS });
-      sponsorHoarding(0.852, 0.872, -1, 10.1, { h: 1.3, step: 12, palette: BOARDS });
+      sponsorHoarding(0.178, 0.198, -1, 9.1, { h: 1.3, step: 12, palette: BOARDS });
+      sponsorHoarding(0.852, 0.872, -1, 10.14, { h: 1.3, step: 12, palette: BOARDS });
       cameraTower(K(0.640), 1, 30, { h: 14 });
       cameraTower(K(0.860), 1, 28, { h: 14 });
       scaffoldStand(0.170, 0.190, -1, 30);

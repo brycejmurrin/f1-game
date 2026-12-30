@@ -2891,3 +2891,34 @@ test("emit skips the player rebuild while the panel is hidden and renders once o
   assert.equal(panel.hidden, false);
   assert.equal(builds, 1, "showing the panel renders exactly once");
 });
+
+test("Liked Songs says the library is empty only when Spotify answered with an empty one (#15720)", async () => {
+  const cases = [
+    ["offline", () => { throw new Error("offline"); }, "Couldn’t load Liked Songs. Try again."],
+    ["403", () => new Response(null, { status: 403 }), "Reconnect Spotify to grant access to Liked Songs."],
+    ["429", () => new Response(null, { status: 429, headers: { "Retry-After": "45" } }), "Spotify is busy. Try again in 45 seconds."],
+    ["500", () => new Response(null, { status: 500 }), "Couldn’t load Liked Songs. Try again."],
+    ["unreadable 200", () => new Response("<html>", { status: 200 }), "Couldn’t load Liked Songs. Try again."],
+    ["empty 200", () => jsonResponse({ items: [] }), "No liked songs found to play."],
+  ];
+  const own = " The game's own music is playing instead — fix that and press PLAY to retry.";
+  for (const [name, reply, want] of cases) {
+    const backends = [];
+    let likes = 0, plays = 0;
+    const { SpotifyMusic } = load(async url => {
+      if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+      if (url.includes("/me/tracks?")) { likes++; return reply(); }
+      if (url.includes("/player/play")) plays++;
+      return new Response(null, { status: 204 });
+    }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "liked"]],
+      globals: { GameAudio: { setMusicBackend(b) { backends.push(b); } } } });
+    await SpotifyMusic._test.connect();
+    await SpotifyMusic._test.play();
+    const first = SpotifyMusic.status().message;
+    const released = backends.at(-1);
+    await SpotifyMusic._test.play();
+    const held = name === "429";   // only a 429 holds the next PLAY; the rest ask again
+    assert.deepEqual({ first, released, again: SpotifyMusic.status().message, likes, plays },
+      { first: want + own, released: null, again: held ? want : want + own, likes: held ? 1 : 2, plays: 0 }, name);
+  }
+});

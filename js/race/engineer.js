@@ -253,7 +253,7 @@ var RaceEngineer = (function () {
         const display = typeof AppearanceOpts !== "undefined" && typeof AppearanceOpts.speed === "function" && typeof AppearanceOpts.unitLabel === "function";
         const speed = display ? AppearanceOpts.speed(s.gustKmh) : s.gustKmh;
         const unit = display ? AppearanceOpts.unitLabel() : "KM/H";
-        if (take("GUSTY OUT THERE — " + speed + " " + unit + ", CAREFUL ON THE BRAKES", "gust")) return;
+        if (take("GUSTY OUT THERE — " + speed + " " + unit + ", MAY PUSH YOU WIDE", "gust")) return;
       }
       if (s.step >= 0) take("TYRES AT " + Math.round((1 - WEAR_STEPS[s.step]) * 100) + "%", "wear" + s.step);
     }
@@ -350,7 +350,7 @@ var RaceEngineer = (function () {
       }
       // A local shower (arc.cell) that never wets enough of the lap to want inters has no onset to count to.
       const rainT = arc ? (Number.isFinite(arc.wetIn) ? arc.wetIn : arc.cell ? 0 : arc.dur * wetAt) : 0;
-      const left = arc ? Math.max(0, rainT - arc.t) : 0;
+      const left = rainT > 0 ? Math.max(0, rainT - arc.t) : 0;   // 0: already wet, or a shower with no onset
       // THE FORECAST (js/race/forecast.js): the same onset, STATED with an error that shrinks as it nears, on
       // a lap estimate that exists from the green (the car's own last lap once it has one). Re-read on a 0.5 s
       // clock; published for UI/tests as Forecast.current().
@@ -466,7 +466,8 @@ var RaceEngineer = (function () {
       out.rainTread = priced ? b.fcTread : null;
       out.heavyInLaps = !noStop && tread === 1 && !byKind.rain && byKind.heavy ? latchLaps(b, "heavy", byKind.heavy, lapF) : null;
       out.easeInLaps = !noStop && tread >= 2 && byKind.easing ? latchLaps(b, "easing", byKind.easing, lapF) : null;
-      out.dryInLaps = !noStop && tread >= 1 && !byKind.easing && byKind.drying ? latchLaps(b, "drying", byKind.drying, lapF) : null;
+      // "IT'S DRYING" waits for a change that has started: a late one (arc.t < 0) is only a forecast.
+      out.dryInLaps = !noStop && tread >= 1 && arc && !(arc.t < 0) && !byKind.easing && byKind.drying ? latchLaps(b, "drying", byKind.drying, lapF) : null;
       // "Here" is the road's own verdict (treadFor wants rubber for water now), inside HERE_S of the arc's onset —
       // not `arc.t >= wetIn`, which a bisected wetIn can miss by a hair on the very step it turns.
       out.rainWhere = arc && arc.cell && fc ? b.where || null : null;

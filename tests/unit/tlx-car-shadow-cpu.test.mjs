@@ -19,9 +19,9 @@ test("silhouette car builds tag CPU mirror release for TLX", () => {
   assert.match(tlx, /sweepCarShadowMirrors\(_now\)/);
 });
 
-test("M-12: mobile skips UBO pad on the legacy padded shadow caster only", () => {
-  assert.match(sh, /M-12: phones skip only the shadow caster UBO pad/);
-  assert.match(sh, /\(!casterAttr && isMobile\) \? \(n \| 0\) : uboInstCap\(renderer, n\)/);
+test("M-12: the shadow casters carry no UBO pad on any tier", () => {
+  assert.match(sh, /m = attrCaster\(casterGeo\(batch\.geo\), Math\.max\(1, batch\.instances \| 0\)\);/);
+  assert.doesNotMatch(sh, /new THREE\.InstancedMesh\(|sharedInstCap/);
 });
 
 // Lift a named function's source (brace-matched) out of tlx.js and run it for real.

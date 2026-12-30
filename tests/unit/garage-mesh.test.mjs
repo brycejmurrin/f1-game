@@ -634,8 +634,6 @@ test("garage glare and fixture energy stay under the bloom knee at default knobs
     "floor uplights keep a small glareW, not the old 0.5");
   assert.match(scene, /const LED_OPTS = \{ emissive: 0\.[4567]/,
     "LED faces stay lit without an HDR 1.0 push over the bloom threshold");
-  assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,
-    "noDepthTest ghost smeared a duplicate car under the floor slab");
 });
 
 test("floor reflection draws after the room so depth clips the mirror", () => {
@@ -648,6 +646,48 @@ test("floor reflection draws after the room so depth clips the mirror", () => {
   const scene = read("js/garage/scene.js");
   assert.match(scene, /_gfx\.draw\(carMesh, arrivalMirror, MIRROR_RESOLVE\)/,
     "mirror keeps normal depth testing");
+});
+
+test("the outside sky paints after the room and before the see-through floor (#15843)", () => {
+  // WebGL2 draws in call order and the floor blended over the reflection writes no depth, so a later sky covers it.
+  const { GarageScene, draws } = harness();
+  const gfx = { draw(mesh, _m, opts) { draws.push({ mesh, alpha: opts && opts.alpha }); }, drawSky(sky) { draws.push({ sky }); },
+    createMesh: () => ({}), createTexMesh: () => ({}), freeMesh() {}, freeTexture() {}, createTexture: () => ({}), drawDecal() {}, drawGlow() {} };
+  GarageScene.init(gfx);
+  const car = { car: true }, sky = { zenith: [0, 0, 1] };
+  const room = { reflectionHull: REFLECTION_HULL, realExterior: true, outsideSky: sky };
+  GarageScene.draw(TEAM, LIV, [0, 1.4, 3.2], null, 0, room, car);
+  const skies = draws.filter((d) => d.sky);
+  assert.equal(skies.length, 1, "one sky a frame");
+  assert.equal(skies[0].sky, sky);
+  const at = draws.indexOf(skies[0]), carAt = draws.findIndex((d) => d.mesh === car), floorAt = draws.findIndex((d) => d.alpha < 1);
+  assert.ok(at > 1, `sky at ${at} follows the room, so covered pixels stay cheap`);
+  assert.ok(carAt > at && floorAt > carAt, `sky ${at}, then reflection ${carAt}, then floor ${floorAt}`);
+  draws.length = 0;
+  GarageScene.draw(TEAM, LIV, [12, 0.5, 0], null, 0, room, car);
+  assert.equal(draws.filter((d) => d.sky).length, 1, "a view with no reflection still has its sky");
+  draws.length = 0;
+  GarageScene.draw(TEAM, LIV, [0, 1.4, 3.2], null, 0, { ...room, outsideSky: null }, car);
+  assert.ok(!draws.some((d) => d.sky), "no circuit outside, no sky");
+});
+
+test("the garage frame hands its sky to the room and keeps glare then weather on top (#15843)", () => {
+  const cam = read("js/garage/setup-camera.js");
+  const part = (from, to) => { const a = cam.indexOf(from), b = cam.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return cam.slice(a, b); };
+  const calls = [], sky = {};
+  const ctx = withM4(vm.createContext({ Float32Array, calls, context: {}, outside: { sky }, sceneTime: 2000, lightsRig: [],
+    gfx: { drawSky: () => calls.push("sky"), drawGlow: () => calls.push("glare") },
+    exterior: { drawWeather: () => calls.push("weather") }, reducedMotion: () => false, glareScale: () => 1, moodDef: () => ({ glare: 1 }),
+    PostCommon: { softwareGlowScale: (v) => v }, GarageScene: { glareStr: () => 1, draw: (c) => calls.push(c.outsideSky ? "room+sky" : "room") } }));
+  vm.runInContext(`const exteriorSkyInv = new Float32Array(16), _spVP = new Float32Array([2,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+    globalThis.frame = () => { ${part("context.outsideSky =", "GarageScene.draw(team")} GarageScene.draw(context);
+      ${part("gfx.drawGlow(lightsRig,", "const photoFocus =")} };`, ctx, { filename: absSrc("js/garage/setup-camera.js") });
+  ctx.frame();
+  assert.deepEqual(calls, ["room+sky", "glare", "weather"]);
+  assert.equal(sky.time, 2);
+  assert.equal(sky.invViewProj[0], 0.5, "the sky looks through this frame's camera");
+  calls.length = 0; ctx.outside = null; ctx.frame();
+  assert.deepEqual(calls, ["room", "glare"], "the last frame's sky is not kept");
 });
 
 test("wide grazing views do not draw a mirror past the garage slab", () => {

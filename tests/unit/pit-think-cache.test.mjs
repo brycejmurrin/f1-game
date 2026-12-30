@@ -69,8 +69,9 @@ test("a weather-only stop must pay with the remaining distance after service", (
   const freshWets = (lap) => car({
     lap, s: 0.94 * G.track.total, tyre: T.classRecord("wet"), pitStops: 1,
   });
-  assert.equal(pits.think(freshWets(19)), "weather");
-  const late = freshWets(20);
+  // The inter gains 0.0290 of a lap per lap here (WET_GRIP.wet 0.80 / 0.76, #15216): seven laps pay the 0.2, six do not.
+  assert.equal(pits.think(freshWets(18)), "weather");
+  const late = freshWets(19);
   assert.equal(pits.think(late), "");
   assert.equal(late.pitArmed, undefined);
 });

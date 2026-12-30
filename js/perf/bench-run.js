@@ -10,7 +10,9 @@
    Other leg kinds run on the same reload and restore: "race" (one track and weather, timed 25 s), "lap" (ONE LAP /
    QUICK PATHS: the first timed lap of Monza, every frame of it), "garage" (tabs, liveries, spin) and "livery" (LIVERY
    EDIT: a new livery edited through the controls a player taps, each edit timed to its presented frame, with the GPU
-   counters after a three-edit warm-up and at the end).
+   counters after a three-edit warm-up and at the end). Race, lap and GPU TEST legs hold quality tier and resolution
+   from before the race starts and put them back on every exit (GpuTestRun.holdQuality); each step stores both, with
+   its missed refreshes and mean CPU spans.
 
    A leg the page never finished (iOS killed the tab, a WebGPU device loss reloaded it) reads as state "running" on
    the next boot: it is recorded as "reloaded" and the run moves on, so a crash is a result, not a loop. A leg that
@@ -59,7 +61,7 @@ const BenchRun = (function () {
 
   // The longest test runs ~14 min; a "running" plan older than this was force-quit, not reloaded mid-leg.
   const STALE_PLAN_MS = 60 * 60 * 1000;
-  let _G = null, _ui = null, _pick = "graphics", _busy = false, _stopping = false, _reloading = false;
+  let _G = null, _ui = null, _pick = "graphics", _busy = false, _stopping = false, _reloading = false, _hold = null;
   function r2(n) { return PerfSpans.r2(n); }
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
@@ -195,10 +197,15 @@ const BenchRun = (function () {
     if (BC()) BC().legStart(leg, _G);
     try { return await legBody(plan, leg); } finally { if (BC()) leg.capture = BC().legEnd(); }
   }
+  // A timed race under held quality: taken before the race starts, given back on finish, throw, or stop() (which ends _hold).
+  async function heldLeg(fn, plan, leg) {
+    const hold = _hold = GpuTestRun.holdQuality();
+    try { return await fn(plan, leg); } finally { hold.end(); if (_hold === hold) _hold = null; }
+  }
   async function legBody(plan, leg) {
-    if (leg.kind === "race") return raceLeg(plan, leg);
+    if (leg.kind === "race") return heldLeg(raceLeg, plan, leg);
     if (leg.kind === "garage") return garageLeg(plan, leg);
-    if (leg.kind === "lap") return lapLeg(plan, leg);
+    if (leg.kind === "lap") return heldLeg(lapLeg, plan, leg);
     if (leg.kind === "livery") return liveryLeg(plan, leg);
     let result = null;
     const done = new Promise((res) => { leg._res = res; });
@@ -223,12 +230,13 @@ const BenchRun = (function () {
     return leg.state === "done";
   }
   // rAF intervals over `ms` after `settleMs`, with program links / pipelines counted inside the window (GPU TEST's stats).
-  // record() starts counting; the function it returns stops and gives the stats, frames over 33 / 50 ms included.
+  // record() starts counting; the function it returns stops and gives the stats: missed refreshes, held quality and CPU spans included.
   function record(drawCount) {
-    const counts = { links: 0, pipes: 0 }, unhook = GpuTestRun.hookCounts(counts), d = [];
+    const counts = { links: 0, pipes: 0 }, unhook = GpuTestRun.hookCounts(counts), w = GpuTestRun.watch(), d = [];
     let prev = null, on = true, lastDraw = drawCount && drawCount();
     const tick = (ts) => {
       if (!on) return;
+      w.note();
       const draw = drawCount && drawCount();
       if (!drawCount || draw !== lastDraw) {
         if (prev !== null) d.push(ts - prev);
@@ -242,7 +250,7 @@ const BenchRun = (function () {
     return () => {
       if (st) return st;
       on = false; unhook();
-      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d), { n33ThresholdMs: 33 });
+      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d), { n33ThresholdMs: BenchSummary.OVER_MS }, w.end());
       const cap = BC() && BC().step();
       if (cap) st.cap = cap;
       return st;
@@ -255,16 +263,14 @@ const BenchRun = (function () {
     return end();
   }
   async function until(f, ms) { const t0 = now(); while (now() - t0 < ms) { try { if (f()) return true; } catch (_) { /* not yet */ } await sleep(100); } return false; }
-  // Pin the currently drawn scale and tier for every leg so only the named option changes.
+  // heldLeg holds the scale and tier for every leg, so only the named option changes.
   async function graphicsSample(leg) {
     const gfx = typeof GLX !== "undefined" && GLX;
     if (!gfx || !gfx.getRenderScale || !gfx.setRenderScale || typeof PerfGov === "undefined") return null;
     const mp = typeof MirrorPass !== "undefined" && MirrorPass.instance();
-    const scale = gfx.getRenderScale(), auto = PerfGov.autoRes(), hold = PerfGov.tierHold();
+    const scale = gfx.getRenderScale();
     const mode = mp && mp.mode();
     try {
-      PerfGov.setTierHold(true);
-      PerfGov.setAutoRes(false);
       if (leg.variant === "resolution") gfx.setRenderScale(scale > 0.76 ? 0.75 : 0.5);
       if (leg.variant === "mirror" && mp) mp.setMode("off", { persist: false });
       const step = await measure(RACE_MS, SETTLE_MS, RenderRate.drawCount);
@@ -272,9 +278,6 @@ const BenchRun = (function () {
         mirror: !!(mp && mp.drawing()) });
     } finally {
       if (leg.variant === "mirror" && mp) mp.setMode(mode, { persist: false });
-      gfx.setRenderScale(scale);
-      PerfGov.setAutoRes(auto);
-      PerfGov.setTierHold(hold);
     }
   }
 
@@ -300,7 +303,7 @@ const BenchRun = (function () {
     leg.entry = { cold };
     if (!cold.ok) { leg.state = "failed"; leg.reason = "race could not start"; return false; }
     const end = record(), timed = () => { const P = _G.player; return P && P.lastLap > 0 ? P.lastLap : 0; };
-    await until(() => timed() || !SoakRun.active() || !stillRunning(), LAP_MS);
+    try { await until(() => timed() || !SoakRun.active() || !stillRunning(), LAP_MS); } finally { end(); }
     const st = end(), lapS = timed(), alive = SoakRun.active(), why = alive ? null : (SoakRun.status() || {}).reason;
     try { if (alive) SoakRun.stop("bench"); } catch (_) { /* soak gone */ }
     if (!stillRunning()) return "aborted";
@@ -320,7 +323,7 @@ const BenchRun = (function () {
   // run made (#12610 B3). Through GameStore's raw lane, the lane PhoneRecorder writes.
   const RECORDERS = ["apex26.phoneRec"], STASH = "@bench";
   const kept = (k) => !!k && k.indexOf("apex26.") === 0 && k !== KEY && !DISPOSABLE.some((p) => k.indexOf(p) === 0) && !deviceOnly(k)
-    && RECORDERS.indexOf(k) < 0;
+    && !RECORDERS.some((r) => k === r || k.indexOf(r + ".") === 0);   // nor its blocks (phoneRec.<n>, #15640)
   function stashRecorders() {
     const had = [];
     for (const k of RECORDERS) {
@@ -551,6 +554,8 @@ const BenchRun = (function () {
     const plan = newPlan(testId, readPrefs());
     // Every apex26.* key as it was, put back by finishPlan: a race counts toward onboarding, a garage leg saves
     // livery picks. A soak leg's PHONE TEST recording goes too, the player's own put back (RECORDERS above).
+    // A live recording is stored in blocks: fold them into the one key the stash copies (#15640).
+    try { PhoneRecorder.fold(); } catch (_) { /* recorder missing: nothing recorded */ }
     plan.restore = snapshot(); plan.recorders = stashRecorders();
     log("start " + plan.test + " " + plan.legs.length + " legs");
     wakeAcquire();
@@ -560,6 +565,7 @@ const BenchRun = (function () {
     const plan = load(); if (!plan || plan.state !== "running") return false;
     if (_stopping) return false;
     _stopping = true;
+    if (_hold) _hold.end();
     try { if (typeof SoakRun !== "undefined" && SoakRun.active()) SoakRun.stop("stopped"); } catch (_) { /* nothing running */ }
     try { if (typeof GpuTestRun !== "undefined" && GpuTestRun.active()) GpuTestRun.stop(); } catch (_) { /* nothing running */ }
     const leg = plan.legs[plan.i]; if (leg && leg.state !== "done") { leg.state = "stopped"; leg.reason = "stopped by the player"; }
@@ -581,7 +587,8 @@ const BenchRun = (function () {
     const ids = []; paths.forEach((k) => Object.keys(sum[k].phases).forEach((id) => { if (!ids.includes(id)) ids.push(id); }));
     const rows = [];
     const row = (name, f) => rows.push([name, paths.map((k) => f(sum[k]))]);
-    ids.forEach((id) => row(id, (o) => { const p = o.phases[id]; return p ? v(p.p50) + " / " + v(p.p95) : "–"; }));
+    ids.forEach((id) => row(id, (o) => { const p = o.phases[id]; return p ? v(p.missedPerMin) + " / " + v(p.hitchMsPerS) + " / " + v(p.fps) : "–"; }));
+    ids.forEach((id) => row(id + " p50 / p95 ms", (o) => { const p = o.phases[id]; return p ? v(p.p50) + " / " + v(p.p95) : "–"; }));
     row("fill (ms per full frame)", (o) => v(o.fill));
     row("mirror cost (ms)", (o) => v(o.mirrorMs));
     row("race entry cold / warm (ms)", (o) => v(o.coldMs) + " / " + v(o.warmMs));
@@ -591,22 +598,22 @@ const BenchRun = (function () {
     return rows;
   }
   function summaryTable(sum) {
-    const t = el("table"); t.setAttribute("aria-label", "Benchmark results, median frame time per phase");
+    const t = el("table"); t.setAttribute("aria-label", "Benchmark results, medians per phase");
     const head = el("tr"); head.appendChild(el("th", null, "PHASE"));
-    Object.keys(sum).forEach((k) => head.appendChild(el("th", null, k.toUpperCase() + " p50 / p95 ms")));
+    Object.keys(sum).forEach((k) => head.appendChild(el("th", null, k.toUpperCase() + " missed per min / hitch ms per s / fps")));
     t.appendChild(head);
     summaryRows(sum).forEach(([name, cells]) => { const tr = el("tr"); tr.appendChild(el("td", null, name)); cells.forEach((c) => tr.appendChild(el("td", null, c))); t.appendChild(tr); });
     return t;
   }
   function scenesTable(rows) {
     const t = el("table"); t.setAttribute("aria-label", "Benchmark results per race, lap, garage step and livery edit");
-    const head = el("tr"); ["SCENE", "TIME", "p50 / p95 / p99 ms", "fps", "> 33 / 50 ms", "links / pipelines", "entry ms"].forEach((h) => head.appendChild(el("th", null, h))); t.appendChild(head);
+    const head = el("tr"); ["SCENE", "TIME", "missed / min", "hitch ms / s", "fps", "p50 / p95 / p99 ms", "2+ / 3+ refreshes", "links / pipelines", "entry ms"].forEach((h) => head.appendChild(el("th", null, h))); t.appendChild(head);
     const v = (x) => (x == null ? "–" : String(x));
     rows.forEach((r) => {
       const tr = el("tr"); tr.appendChild(el("td", null, r.label));
-      if (r.state === "growth") { const td = el("td", null, r.reason); td.colSpan = 6; tr.appendChild(td); }
-      else if (r.state !== "done") { const td = el("td", null, r.state + (r.reason ? " (" + r.reason + ")" : "")); td.colSpan = 6; tr.appendChild(td); }
-      else [v(r.time), v(r.p50) + " / " + v(r.p95) + " / " + v(r.p99), v(r.fps), v(r.n33) + " / " + v(r.n50), v(r.links) + " / " + v(r.pipes), v(r.coldMs)].forEach((x) => tr.appendChild(el("td", null, x)));
+      if (r.state === "growth") { const td = el("td", null, r.reason); td.colSpan = 8; tr.appendChild(td); }
+      else if (r.state !== "done") { const td = el("td", null, r.state + (r.reason ? " (" + r.reason + ")" : "")); td.colSpan = 8; tr.appendChild(td); }
+      else [v(r.time), v(r.missedPerMin), v(r.hitchMsPerS), v(r.fps), v(r.p50) + " / " + v(r.p95) + " / " + v(r.p99), v(r.n33) + " / " + v(r.n50), v(r.links) + " / " + v(r.pipes), v(r.coldMs)].forEach((x) => tr.appendChild(el("td", null, x)));
       t.appendChild(tr);
     });
     return t;

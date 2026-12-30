@@ -384,7 +384,7 @@
       terrace(0.1580, 0.1700, -1, 22, TERR);
       terrace(0.1940, 0.2100, -1, 23, TERR);
       terrace(0.2280, 0.2720, -1, 24, TERR_LO);
-      sponsorHoarding(0.1320, 0.2600, -1, 14, { step: 12, palette: BOARDS });
+      for (const [s0, s1] of [[0.1320, 0.1405], [0.1450, 0.2600]]) sponsorHoarding(s0, s1, -1, 14, { step: 12, palette: BOARDS });
       guardrail(0.1260, 0.2680, -1, 10, ARMCO);
       tyreWall(0.1340, 0.1600, -1, 11, TYRE_CAP);
       cameraTower(K(0.1690), -1, 21);

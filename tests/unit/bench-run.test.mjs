@@ -400,7 +400,7 @@ test("graphics check times 30 FPS draws on a 120 Hz display while the advanced r
     return leg;
   }
   const graphics = (await measureLeg("graphics")).steps[0], advanced = (await measureLeg("races")).steps[0];
-  assert.equal(graphics.n33ThresholdMs, 33);
+  assert.equal(graphics.n33ThresholdMs, 25);
   assert.equal((await measureLeg("graphics", { backend: "three", threePath: "1" })).rendererMismatch, true);
   assert.equal(graphics.p95, 33.33);
   assert.equal(graphics.fps, 30);
@@ -525,7 +525,9 @@ test("bench-run summary block: summarize / scenes / overs / growth / graphicsAdv
   assert.deepEqual(["overs", "growth", "summarize", "scenes", "graphicsAdvice"].filter((k) => k in B), [], "bench-run reads them through BenchSummary");
   assert.deepEqual(J(S.summarize(LEGS)), GOLD.summarize);
   assert.deepEqual(J(S.scenes(LEGS)), GOLD.scenes);
-  assert.deepEqual(J(FRAMES.map((d) => S.overs(d, 33.4))), GOLD.overs);
+  // The third capture is all boundary values: 33.4 and an exact 50 now count as one and two missed refreshes (#15642).
+  assert.deepEqual(J([0, 1, 3].map((i) => S.overs(FRAMES[i]))), [0, 1, 3].map((i) => GOLD.overs[i]));
+  assert.deepEqual(J(S.overs(FRAMES[2])), { n33: 4, n50: 2, over33: 100 });
   assert.deepEqual(J(COUNTERS.map(([a, b]) => S.growth(a, b))), GOLD.growth);
   assert.deepEqual([S.graphicsAdvice(graphicsResults(B.newPlan("graphics", {}))), S.graphicsAdvice([])], GOLD.advice);
 });
@@ -576,7 +578,7 @@ test("bench-run: a livery edit that throws still removes the GPU hooks and stops
     document, Event: class { constructor(type) { this.type = type; } }, requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; },
     RendererPicker: { liveThreeApi: () => "webgl2", liveBackend: () => "three" },
     SoakRun: { active: () => false },
-    GpuTestRun: { hookCounts: () => { hooked++; return () => { hooked--; }; }, phaseStats: () => ({}) },
+    GpuTestRun: { watch: () => ({ note() {}, end: () => null }), hookCounts: () => { hooked++; return () => { hooked--; }; }, phaseStats: () => ({}) },
   });
   assert.equal(r.plan().legs[0].state, "failed");
   assert.equal(r.plan().legs[0].reason, "tap threw");
@@ -600,7 +602,8 @@ test("bench-run summary rows render a leg with no phases without the text \"null
   assert.deepEqual(rows.find((r) => r[0] === "race entry cold / warm (ms)"), ["race entry cold / warm (ms)", ["– / –"]]);
   // A real leg still prints its numbers.
   const real = J(B.summaryRows(S.summarize([leg("webgpu", [8, 12])])));
-  assert.deepEqual(real.find((r) => r[0] === "default"), ["default", ["8 / 12"]]);
+  assert.deepEqual(real.find((r) => r[0] === "default"), ["default", ["– / – / 60"]], "a run saved before #15642 has no missed count");
+  assert.deepEqual(real.find((r) => r[0] === "default p50 / p95 ms"), ["default p50 / p95 ms", ["8 / 12"]]);
   assert.deepEqual(real.find((r) => r[0] === "fill (ms per full frame)"), ["fill (ms per full frame)", ["6"]]);
 });
 
@@ -689,6 +692,42 @@ test("bench-run: the plan's snapshot omits a 600 KB apex26.phoneRec; the player'
   assert.equal(await run(true), "x".repeat(600000), "the player's own recording is put back");
 });
 
+test("bench-run: a benchmark started during a live recording copies no recorder block, and the whole recording comes back (#15640)", async () => {
+  const REC = readFileSync(join(ROOT, "js/perf/phone-recorder.js"), "utf8");
+  for (const refused of [false, true]) {
+    const store = new Map(), ss = new Map();
+    const ls = { get length() { return store.size; }, key: (i) => [...store.keys()][i], getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const sessionStorage = { getItem: (k) => ss.get(k) ?? null, setItem: (k, v) => ss.set(k, v), removeItem: (k) => ss.delete(k) };
+    const ctx = { performance: { now: () => 0 }, localStorage: ls, sessionStorage, location: { reload() {} }, setTimeout: () => 0, Log: { info() {} },
+      requestAnimationFrame: () => 0, document: { visibilityState: "visible", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [],
+        querySelector: () => null, createElement: () => ({ setAttribute() {} }), body: { appendChild() {} } } };
+    const B = benchIn(ctx);
+    const PR = vm.runInContext(REC + "\n;PhoneRecorder", ctx, { filename: absSrc("js/perf/phone-recorder.js") });
+    B.create({ state: "menu" });
+    const live = PR.create(PR.liveEnv());
+    live.start(); for (let i = 0; i < 20; i++) live.sample("window");
+    const blocks = () => [...store.keys()].filter((k) => k.startsWith("apex26.phoneRec."));
+    assert.ok(blocks().length > 1, "the premise: the recording is in blocks");
+    // A full origin refuses the fold's one whole copy.
+    if (refused) ls.setItem = (k, v) => { if (k === "apex26.phoneRec") throw new Error("QuotaExceededError"); store.set(k, v); };
+    assert.equal(B.run("current"), true);
+    const plan = JSON.parse(ls.getItem(B.KEY));
+    assert.deepEqual(Object.keys(plan.restore).filter((k) => k.startsWith("apex26.phoneRec")), [], "no recorder key in the plan");
+    if (refused) {
+      assert.equal(JSON.parse(store.get("apex26.phoneRec")).samples.length, 1, "the START copy outlives a refused fold");
+      assert.equal(live.count(), 21, "and the page still holds every sample for SHARE");
+      continue;
+    }
+    store.set("apex26.phoneRec", "the run's soak recording");
+    B.stop();
+    await new Promise((r) => setImmediate(r));
+    const next = PR.create(PR.liveEnv());
+    assert.equal(next.adopt(ls.getItem("apex26.phoneRec")), true);
+    assert.equal(next.count(), 21, "START and all 20 samples");
+  }
+});
+
 test("bench-run: a plan from before #12610 (phoneRec inside plan.restore) still puts the recording back", async () => {
   const store = new Map();
   const ls = { get length() { return store.size; }, key: (i) => [...store.keys()][i], getItem: (k) => store.get(k) ?? null,
@@ -731,9 +770,83 @@ test("graphics advice rejects fallbacks and renderer changes within or between s
   assert.equal(S.graphicsAdvice(results.map(l => l.weather === "rain" ? { ...l, backend: "webgpu" } : l)), insufficient);
 });
 
-test("benchmark counts strict 33 ms overs before rounding", () => {
-  assert.deepEqual(J(S.overs([33, 33.01, 33.4, 33.5])), { n33: 3, n50: 0, over33: 75 });
+// Was "strictly over 33 ms". A 33.3 ms frame reads 33 on Safari's whole-ms clock, so the strict rule dropped two in three.
+test("benchmark counts frames in refreshes, so a floored 33 ms and an exact 50 ms are over (#15642)", () => {
+  assert.deepEqual(J(S.overs([33, 33.01, 33.4, 33.5])), { n33: 4, n50: 0, over33: 100 });
+  assert.deepEqual(J(S.overs([16, 17, 18, 50])), { n33: 1, n50: 1, over33: 25 });
 });
+
+// Intervals between whole-ms timestamps of a 60 Hz screen, as Safari's clock gives them; refreshes(i) = how many frame i took.
+function floored(n, refreshes) {
+  const d = [];
+  for (let i = 0, at = 0; i < n; i++) { const next = at + refreshes(i); d.push(Math.floor(next * 1000 / 60) - Math.floor(at * 1000 / 60)); at = next; }
+  return d;
+}
+test("missed frames on a floored 60 Hz clock: 23 dropped read 23, steady 60 reads 0, steady 30 one per drawn frame (#15642)", () => {
+  const d = floored(1200, (i) => (i % 52 === 7 ? 2 : 1));
+  assert.equal(d.filter((x) => x > 20).length, 23);
+  const p = J(S.pacing(d));
+  assert.equal(p.missed, 23);
+  assert.ok(Math.abs(p.missedPerMin - 23 * 60 / (1223 / 60)) < 0.1, String(p.missedPerMin));
+  assert.ok(Math.abs(p.hitchMsPerS - 1000 * 23 / 1223) < 0.1, String(p.hitchMsPerS));
+  assert.deepEqual(J(S.pacing(floored(1200, () => 1))), { missed: 0, missedPerMin: 0, hitchMsPerS: 0 });
+  assert.equal(S.pacing(floored(600, () => 2)).missed, 600);
+  assert.equal(S.pacing(Array(240).fill(1000 / 120)).missed, 0, "a 120 Hz screen misses nothing");
+  assert.deepEqual(J(S.pacing([])), { missed: 0, missedPerMin: null, hitchMsPerS: null });
+});
+
+// One race or lap leg run by the real BenchRun and GpuTestRun over a governor that records its state.
+async function heldRun(id, { end = "finish" } = {}) {
+  const gov = { hold: false, autoRes: true, scale: 0.9, boost: 3 }, own = { ...gov };
+  let atStart = null, h = null;
+  const game = { state: "menu", player: { lastLap: 0 } }, rafs = [];
+  const plan = load().newPlan(id, {});
+  plan.legs = plan.legs.slice(0, 1); plan.legs[0].state = "booting"; plan.legs[0].path = null;
+  const gpuSrc = "js/perf/gpu-test-run.js";
+  const extra = {
+    requestAnimationFrame: (fn) => rafs.push(fn), RendererPicker: { liveThreeApi: () => "webgpu", liveBackend: () => "three" },
+    RenderRate: { drawCount: () => 1 },
+    PerfGov: { autoRes: () => gov.autoRes, setAutoRes: (v) => { gov.autoRes = v; }, tierHold: () => gov.hold, setTierHold: (v) => { gov.hold = v; }, tier: () => 2 },
+    GLX: { getRenderScale: () => gov.scale, setRenderScale: (s) => { gov.scale = s; }, getDprBoost: () => gov.boost, setDprBoost: (n) => { gov.boost = n; } },
+    SoakRun: { active: () => true, stop() {}, status: () => ({}), start() {
+      atStart = { ...gov }; game.state = "race";
+      if (end === "throw") throw new Error("start threw");
+      if (end === "stop") { gov.scale = 0.5; gov.boost = 0; h.B.stop(); assert.deepEqual(gov, own, "STOP gives them back at once"); }
+      game.player.lastLap = 80;
+      return true;
+    } },
+  };
+  // bootWith() creates the module with its own game object, so this run boots by hand.
+  const data = new Map([["apex26.benchRun", JSON.stringify(plan)]]), boot = [];
+  const ls = { get length() { return data.size; }, key: (i) => [...data.keys()][i], getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) };
+  const ctx = vm.createContext(Object.assign({ localStorage: ls, performance: { now: () => 0 }, location: { reload() {} },
+    document: { hidden: false, getElementById: () => null, addEventListener() {} }, setTimeout: (fn, ms) => { if (ms === 0) boot.push(fn); return 0; } }, extra));
+  bootPerf(ctx);
+  vm.runInContext(readFileSync(absSrc(gpuSrc), "utf8"), ctx, { filename: absSrc(gpuSrc) });
+  h = { B: benchInContext(ctx) };
+  h.B.create(game);
+  // The 5 min entry limit must lose to the start it races, so only the short waits resolve.
+  ctx.setTimeout = (fn, ms) => (ms < 100000 ? setImmediate(fn) : 0);
+  boot.forEach((fn) => fn());
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  return { gov, own, atStart, leg: JSON.parse(data.get("apex26.benchRun")).legs[0] };
+}
+for (const id of ["races", "lap", "graphics"]) {
+  test(`bench-run ${id}: a leg holds tier, scale and DPR boost from before the race and gives them back on finish, stop and throw (#15642)`, async () => {
+    const r = await heldRun(id);
+    assert.deepEqual([r.leg.state, r.atStart.hold, r.atStart.autoRes], ["done", true, false], r.leg.reason);
+    assert.deepEqual(r.gov, r.own);
+    const at = { tier: 2, scale: 0.9, autoRes: false }, st = r.leg.steps[0];
+    assert.deepEqual(st.quality, { held: true, start: at, end: at, changes: 0 });
+    assert.deepEqual(Object.keys(st.spans), ["unit", "frame", "physics", "render", "hud"]);
+    for (const end of ["stop", "throw"]) {
+      const x = await heldRun(id, { end });
+      assert.equal(x.atStart.hold, true);
+      assert.deepEqual(x.gov, x.own, end);
+      assert.equal(x.leg.state, end === "stop" ? "stopped" : "failed");
+    }
+  });
+}
 
 test("benchmark phase statistics use nearest rank at exact percentile boundaries", () => {
   const ctx = vm.createContext({ performance: { now: () => 0 } });

@@ -695,7 +695,7 @@
       signBoard(K(0.312), -1, 8, "corner", 5);   // Borgo San Lorenzo = turns[4] (apex 0.3187; was "6", Casanova is 0.386)
       signBoard(K(0.518), 1, 8, "corner", 9);   // Arrabbiata 2 = T9 = turns[8] (FIA 2020 map; apex 0.518)
       signBoard(K(0.857), 1, 8, "corner", 15);
-      sponsorHoarding(0.930, 0.060, -1, 9.9, { h: 1.2, step: 10,
+      sponsorHoarding(0.930, 0.060, -1, 10.1, { h: 1.2, step: 10,
         palette: [ROSSO, ROSSO, ROSSO, [0.94, 0.92, 0.88], [0.94, 0.92, 0.88], [0.94, 0.92, 0.88], [0.96, 0.76, 0.06], [0.96, 0.76, 0.06], [0.96, 0.76, 0.06]] });
       // Sponsor boards in 36 m one-colour blocks (#15316): Mugello's red and yellow, white, and the green of the Tuscan run-off.
       {

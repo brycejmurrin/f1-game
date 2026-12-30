@@ -380,7 +380,7 @@ function syncComputedRootVars() {
   _cssMult = +cs.getPropertyValue("--hud-btn-mult") || 1;
   _cssDrop = parseFloat(cs.getPropertyValue("--limits-drop")) || 15;   // css/hud.css F-17: the LIMITS chip's drop
 }
-let _hudTop = null, _hudBottom = null, _dockL = null, _dockR = null;   // the four fit handles never change identity
+let _hudTop = null, _hudBottom = null, _dockL = null, _dockR = null;   // fit handles; pickDocks swaps the docks under MIRROR
 // LEFT-HANDED (body.mirror-controls) flips #hud-dock (row-reverse), so #dock-right paints on the LEFT. The fit
 // reasons in screen sides, so pick each handle by the side it is painted on (re-picked at every fit).
 let _dockMir = null;
@@ -957,7 +957,7 @@ function updateHud(force, dtMs) {
       hAttr(_rx.energyBox, "aria-label", en.label);
     }
     _ePrev = player.energy;
-    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js applySetup).
+    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js recomputePlayerMods).
     if (_rx.bb && hudShown("bb")) {
       const bb = _ro.bbText(player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
       hText(_rx.bb, bb);
@@ -1213,8 +1213,8 @@ function resetRace() {
 // card's top-row slot hangs off the tower as drawn, --mir-paint-b off the mirror
 // as drawn, and the next HUD tick can be a long way off (a frozen headless page
 // draws one frame per capture). Saved survey reports had the card at the PREVIOUS
-// layout's tower edge + 8 (BIG: x 829 against a tower ending at 866). Two rect
-// reads per apply, only once the fit has found the tower; the caps still wait
+// layout's tower edge + 8 (BIG: x 829 against a tower ending at 866). It reads
+// rects per apply, only once the fit has found the tower; the caps still wait
 // for the tick.
 function invalidateFit() {
   _fitKey = ""; _fitRetry = 0; _dockBtns = null; _tyreEdgeCls = null; _limitsDots = undefined;

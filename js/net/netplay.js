@@ -425,7 +425,7 @@ const NetPlay = (function () {
       // ran the full rubber-band boost against a phantom lap.
       c.prog = (c.lap - 1) * total + c.s;
       // Nothing local ever marks a remote car finished (the lap-line code
-      // early-outs for net-owned cars); without this allHumansDone stays false
+      // early-outs for net-owned cars); without this humansDone (race-control) stays false
       // on both peers and results wait for the 360 s/lap hard cap. The wire
       // lap is clamped to lapsTarget+1, so "past the target" is representable.
       // NEVER from an EXTRAPOLATED sample: after a lost packet advance() wraps

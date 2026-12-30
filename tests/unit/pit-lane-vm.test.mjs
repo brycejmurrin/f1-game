@@ -768,30 +768,6 @@ describe("a stale AI pit arm is cancelled (bug-hunt 7.4)", () => {
   });
 });
 
-// ---- bug-hunt 2026-10-09 7.3 (W5 game) — its own game, so the load-bearing order above is untouched ----
-describe("per-frame pit uniforms are pooled (bug-hunt 4.3a)", () => {
-  test("laneUniform() / boxUniform() hand back the same array each frame, with the live numbers in it", async () => {
-    const g2 = await createGame({ track: ID });
-    try {
-      g2.apex.tyres({ level: "real" });
-      g2.step(5);
-      const pits = g2.G.pits;
-      if (g2.G.track.pit) g2.G.track.pit.painted = true;   // bahrain builds a ribbon (no shader lane): ask the painted-lane branch
-      const lane = pits.laneUniform(), box = pits.boxUniform();
-      assert.ok(lane && box, "a painted lane and your box");
-      assert.equal(lane.length, 4); assert.equal(box.length, 2);
-      const z = pits.info().lane;
-      assert.deepEqual(Array.from(lane), Array.from(z), "the lane row is (entry s, window length, side, lap length)");
-      assert.equal(lane[3], g2.G.track.total);
-      assert.equal(pits.laneUniform(), lane, "the same array on the next frame");
-      // ...but the public snapshot is a copy (#11383 P2): info() never hands out the pooled row.
-      assert.notEqual(z, lane, "info().lane is not the pooled array");
-      assert.notEqual(pits.info().lane, pits.info().lane, "each info() read is its own copy");
-      assert.equal(pits.boxUniform(), box);
-      assert.ok(box[0] > 0 && box[1] > 0, `box row is live (${box})`);
-    } finally { g2.close(); }
-  });
-});
 
 describe("retirement clears the pit state", () => {
   test("a car that retires mid-stop in the box leaves no crew / jacks around it", async () => {
@@ -1217,12 +1193,24 @@ test("#10711 P1: an AI whose team-mate holds the box queues short of the bay, th
     c = at(far, 12);
     mate.s = (c.s + (near - far) + L) % L;
     try {
-      const v = G.pits.approachV(c);
+      // boxHeld runs per step for each AI on approach: an indexed walk, never Array#some with its closures (#15550).
+      let somes = 0;
+      const field = G.cars;
+      field.some = function (...a) { somes++; return Array.prototype.some.apply(this, a); };
+      let v;
+      try { v = G.pits.approachV(c); } finally { delete field.some; }
+      assert.equal(somes, 0, "the held check walks the field without a callback");
       assert.ok(Number.isFinite(v) && v < freeFar, `a team-mate ahead for the same box: the follower queues (${v.toFixed(2)} < ${freeFar.toFixed(2)})`);
       // Stopped unserved past the centre (a parked human): not coming in, so it holds nobody.
       const v0 = mate.speed;
       mate.s = (c.s + (tol * 1.5 - far) + L) % L; mate.speed = 0;
       assert.equal(G.pits.approachV(c), freeFar, "a mate parked past the bay does not hold the follower");
+      // Past the centre but still rolling: it is coming in, so it holds the bay (#15550 keeps the three answers).
+      mate.speed = 2.5;
+      assert.equal(G.pits.approachV(c), v, "a mate still rolling past the centre holds the follower as one ahead does");
+      mate.retired = true;
+      assert.equal(G.pits.approachV(c), freeFar, "a retired mate holds no one");
+      mate.retired = false;
       mate.speed = v0;
     } finally { mate.s = s0; }
   } finally { mate.pitState = m0.st; mate.retired = m0.ret; }

@@ -437,9 +437,9 @@
       guardrail(0.78, 0.90, 1, 4.0, [0.85, 0.85, 0.88]);
       wall(0.90, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
       sponsorHoarding(0.06, 0.10, -1, 7.06, RAIL_ADS);
-      sponsorHoarding(0.39, 0.43, -1, 7.06, RAIL_ADS);
-      sponsorHoarding(0.49, 0.53, -1, 7.06, RAIL_ADS);
-      sponsorHoarding(0.74, 0.78, -1, 7.06, RAIL_ADS);
+      sponsorHoarding(0.39, 0.427, -1, 7.06, RAIL_ADS);
+      sponsorHoarding(0.492, 0.53, -1, 7.06, RAIL_ADS);
+      sponsorHoarding(0.74, 0.777, -1, 7.06, RAIL_ADS);
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.80, 0.05, -1, 10.3, 4, [0.74, 0.76, 0.80]);
@@ -495,9 +495,9 @@
       sponsorHoarding(0.800, 0.895, 1, 6.5, {
         h: 1.3, step: 12, palette: BOARDS,
       });
-      sponsorHoarding(0.845, 0.895, -1, 10.1, { h: 1.2, step: 12, palette: BOARDS });
+      for (const [s0, s1] of [[0.850, 0.8585], [0.8765, 0.895]]) sponsorHoarding(s0, s1, -1, 10.15, { h: 1.2, step: 12, palette: BOARDS });
       // Low hoarding at the foot of Südtribüne (Südkurve → main straight).
-      sponsorHoarding(0.905, 0.985, -1, 10.1, {
+      sponsorHoarding(0.905, 0.985, -1, 10.15, {
         h: 1.25, step: 12, palette: BOARDS,
       });
 

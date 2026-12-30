@@ -412,8 +412,8 @@ function applyThreePath(next, opts) {
   }
   return false;
 }
-// CAR REFLECTIONS — the three.js env probe. DEFAULT: ON at desktop ULTRA and
-// above on a hardware GPU, OFF everywhere else, because it is expensive.
+// CAR REFLECTIONS — the env probe of three.js and WEBGL2. three.js DEFAULT: ON at desktop
+// ULTRA and above on a hardware GPU, OFF everywhere else, because it is expensive (WEBGL2: glxDraws).
 // Census 84 ran the WebGL2 three leg with the probe off: a flat 60 fps at scale
 // 1.0, frame times to 10.8 ms, no beat gap over 2 s. With it on, the same leg
 // dips to 10-13 fps and sheds resolution to 0.9, because the probe re-renders
@@ -421,21 +421,39 @@ function applyThreePath(next, opts) {
 // sustained multiplier, not a warm-up. On the three-WebGPU path the latched
 // cube also renders the world near-black (PERF-FINDINGS 2t), which is why the
 // title says so rather than selling this as free detail.
-// Reloads like THREE PATH: tlx.js reads the flag once when the backend is
-// created, so a live toggle would paint a state the renderer is not in.
+// On three.js it reloads like THREE PATH: tlx.js reads the flag once when the backend is
+// created, so a live toggle would paint a state the renderer is not in. WEBGL2 applies it at once.
 const ENV_PROBES = ["off", "on"];
-// THE ONE RULE for whether the race probe runs; tlx.js asks it at create and the
-// button paints it. A Graphics details choice wins, then the stored key, then the
-// preset. `soft` = the renderer is a software rasterizer.
-function envProbeOn(soft) {
+// THE ONE RULE for whether the race probe runs; tlx.js asks it at create, glx.js through
+// glxProbeOn, and the button paints it. A Graphics details choice wins, then the stored key,
+// then the default: glxDraws for GLX (`glx`), else the preset. `soft` = a software rasterizer.
+function envProbeOn(soft, glx) {
+  return GfxQuality.option("envProbe", envProbeStored(glx ? glxDraws() : !soft && GfxQuality.detail() > 0));
+}
+// Where the WEBGL2 race draws a probe with no choice made (game.js's gate): preset tier 0, so not MEDIUM or LOW (nor
+// TV, whose current() is "low"), and ENV REFLECTION above 0 (a phone's default is 0). The PRESET's tier, not PerfGov's:
+// a live shed is not a setting, and a repaint on the gfxPreset write runs before PerfGov has the new tier.
+function glxDraws() {
+  return !/low|medium/.test(GfxQuality.current()) && LightKnobs.LT.carEnvCube > 0.001;
+}
+// The stored CAR REFLECTIONS pick, or `byDefault` when there is none.
+function envProbeStored(byDefault) {
   const ep = GameStore.store.raw("apex26.tlxEnvProbe");
-  return GfxQuality.option("envProbe", ep === "1" || (ep !== "0" && !soft && GfxQuality.detail() > 0));
+  return ep === "1" || (ep !== "0" && byDefault);
 }
 // The pick made since this page loaded: GfxQuality reads its overrides once per
 // boot, so without a reload (another backend is live) the rule still answers for the old ones.
 let envPick = null;
+// GLX asks every frame, so the saved choice (null = none) is read once; a tap (envPick) applies without a reload.
+// The default is live: the preset and ENV REFLECTION both change without one.
+let glxPick;
+function glxProbeOn() {
+  if (envPick) return envPick === "on";
+  if (glxPick === undefined) glxPick = GfxQuality.option("envProbe", envProbeStored(null));
+  return glxPick ?? glxDraws();
+}
 function readEnvProbe() {
-  try { return envPick || (envProbeOn(PerfGov.softwareRaster()) ? "on" : "off"); } catch (_) { return "off"; /* a harness without the preset module */ }
+  try { return envPick || (envProbeOn(PerfGov.softwareRaster(), liveBackend() === "webgl2") ? "on" : "off"); } catch (_) { return "off"; /* a harness without the preset module */ }
 }
 function envProbeLabel(v) { return v === "on" ? "ON" : "OFF"; }
 function applyEnvProbe(next, opts) {
@@ -544,13 +562,16 @@ function presentStatus() {
   if (live) return "WEBGL2 screenshots use the 2D copy under HeadlessChrome." + live;
   return "WEBGL2 paints the GPU canvas. HeadlessChrome presents via #game-soft; headed players see #game. Screenshots just work.";
 }
+function paintEnvProbe() {
+  const btn = typeof document !== "undefined" ? document.getElementById("pm-car-reflect") : null;
+  if (btn) btn.textContent = "CAR REFLECTIONS: " + envProbeLabel(readEnvProbe());
+}
 function paintPresent() {
   const pathBtn = typeof document !== "undefined" ? document.getElementById("pm-three-path") : null;
   if (pathBtn) pathBtn.textContent = "THREE PATH: " + threePathLabel(readThreePath());
   const shotBtn = typeof document !== "undefined" ? document.getElementById("pm-screenshots") : null;
   if (shotBtn) shotBtn.textContent = "SCREENSHOTS: " + shotModeLabel(readShotMode());
-  const envBtn = typeof document !== "undefined" ? document.getElementById("pm-car-reflect") : null;
-  if (envBtn) envBtn.textContent = "CAR REFLECTIONS: " + envProbeLabel(readEnvProbe());
+  paintEnvProbe();
   const st = typeof document !== "undefined" ? document.getElementById("pm-gfx-status") : null;
   if (st) st.textContent = presentStatus();
   paintRetired();   // the fold body may not have existed at init's first paint
@@ -702,7 +723,7 @@ function initPresentControls() {
   const pathBtn = backendTools ? addBtn("pm-three-path",
     "three.js GPU path. AUTO can be WebGPU or three WebGL2. It tries WebGPU when navigator.gpu exists (Safari/iOS included) and falls back to three WebGL2 after a WebGPU failure. WEBGL2 / WEBGPU pin one path.") : null;
   const envBtn = hasBackendFiles("three") ? addBtn("pm-car-reflect",
-    "Mirror the real surroundings in the car paint on the three.js backend. On by default at desktop ULTRA and above. It can lower frame rate and resolution, and can darken the scene on three-WebGPU. OFF falls back to the analytic mirror.") : null;
+    "Mirror the real surroundings in the car paint. On by default at desktop ULTRA and above, or HIGH with WEBGL2. It can lower frame rate and resolution, and can darken the scene on three-WebGPU. OFF falls back to the analytic mirror.") : null;
   const shotBtn = backendTools ? addBtn("pm-screenshots",
     "WebGPU / three-WebGPU screenshot path. AUTO = 2D blit on software GPUs. 2D BLIT = copy the frame onto #game (WGX soft-present / TLX readRenderTargetPixelsAsync). NATIVE = swapchain only — black on software GPUs.") : null;
   const saveBtn = addBtn("pm-save-shot",
@@ -914,7 +935,7 @@ return { init,
   clearGfxBootRecovery: (o) => GfxRecovery.clearGfxBootRecovery(o),
   RENDERER_LS_KEYS, RENDERER_SS_KEYS,
   readThreePath, applyThreePath, threePathLabel, liveThreeApi,
-  envProbeOn,
+  envProbeOn, envProbeStored, glxProbeOn, glxDraws, applyEnvProbe, paintEnvProbe,
   readShotMode, applyShotMode, presentStatus, ARM_MS,
   // The shared settings-reload helpers GfxQuality (loaded earlier) calls at tap time.
   reloadSoon, uiSelect, RELOAD_DELAY_MS };

@@ -2365,7 +2365,7 @@ test("saved black tower ink has a backing until the player chooses a LAP plate",
   const sheet = {};
   const { H } = load({ hudColors: { "tower-text": "#000000", "pos-fill": "#ffffff" } }, {
     editor: true, doc: { createElement: () => sheet, head: { appendChild() {} } },
-    ctx: { AppearanceOpts: { needsLightHudPlate: () => true } },
+    ctx: { AppearanceOpts: { needsLightHudPlate: () => true, wcag: () => 21 } },
   });
   const selector = ':root[data-ui-contrast="high"] #hud-lap';
   assert.equal(decl(cssRules(sheet.textContent), selector, "background-color"), "white");
@@ -3576,4 +3576,33 @@ test("#14985 m3: ARRANGE endArrangeDraft refuses a newer-version blob", () => {
   assert.equal(H.endArrangeDraft(true, "other", "standard", original, false), false, "ARRANGE commit reports the refusal");
   assert.equal(written.hudLayout, future, "the newer blob stays in the store");
   assert.equal(H.keptLayoutNotice(), "The HUD layout was saved by a newer version and is kept.");
+});
+
+// #15641: a clearance pass looked every fixed HUD element up in the whole document again.
+test("a second clearance pass on an unchanged HUD looks up no ELEMENTS row and neither fixed list; a replaced node is seen", () => {
+  const asked = [], all = { length: 30 }, bySel = new Map();
+  const put = (sel, x) => {
+    const el = Object.assign(fakeEl(), { id: sel.slice(1), isConnected: true, hidden: false,
+      getBoundingClientRect: () => ({ left: x, top: 40, right: x + 20, bottom: 60, width: 20, height: 20 }) });
+    bySel.set(sel, el); return el;
+  };
+  const btn = put("#btn-cam", 700);
+  const ctx = { console, window: { innerWidth: 852, innerHeight: 393 },
+    document: { readyState: "loading", addEventListener() {}, getElementById: () => null, getElementsByTagName: () => all,
+      body: { classList: { contains: () => false }, setAttribute() {}, hasAttribute: () => false },
+      querySelector: (s) => { asked.push(s); return bySel.get(s) || null; },
+      querySelectorAll: (s) => { asked.push(s); return [btn]; } },
+    GameStore: { store: { get: (k, d) => d, set() {} } } };
+  loadDom(ctx);
+  vm.createContext(ctx); loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  const { HudLayout } = ctx, sels = HudLayout.ELEMENTS.map((e) => e[2]);
+  sels.forEach((s, i) => put(s, 10 + i * 30));
+  const pass = () => { asked.length = 0; HudLayout.keepUser(); HudLayout.clearReadouts(852, 393); return asked.slice(); };
+  assert.ok(pass().length >= sels.length, "the first pass looks the HUD up");
+  assert.deepEqual(pass(), [], "the second asks the document for nothing");
+  bySel.get("#hud-limits").isConnected = false;
+  const next = put("#hud-limits", 400);
+  next.style.setProperty("--hud-clear-x", "9px");
+  assert.deepEqual(pass(), ["#hud-limits"], "only the replaced node is asked again");
+  assert.notEqual(next.props["--hud-clear-x"], "9px", "and the pass places the new node");
 });

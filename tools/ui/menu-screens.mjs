@@ -2,6 +2,7 @@
 // menu-screens.mjs — canonical screen routes for layout-audit.mjs.
 // @doc Canonical `SCREENS` + `VIEWPORTS` + `OVERLAY_IDS` (library) for the layout tools.
 // @skill survey-ui-matrix
+import { snapGridRoad, verifyRoadWetness } from "../shot/lib/wx-grid.mjs";
 import { CliArgError } from "../lib/cli-args.mjs";
 import { createRequire } from "node:module";
 import { pickCircuit } from "./circuit-axis.mjs";
@@ -159,7 +160,7 @@ export const VIEWPORTS = [
   ["desktop-narrow-860x560", { viewport: { width: 860, height: 560 } },
     "a small window, or a maximised one at 125% zoom"],
   ["desktop-portrait-1080x1920", { viewport: { width: 1080, height: 1920 } },
-    "a rotated monitor: portrait window, but the sheet is capped landscape"],
+    "a rotated monitor: portrait window, and the select sheet is tall"],
 ];
 
 /* The DUEL and GRID rows live inside RACE SETTINGS' collapsed FIELD fold
@@ -447,7 +448,7 @@ async function openOfferPreview(p) {
   await p.click("#career-offers:not([hidden]) .co-offer:not(.staying)");
   await p.waitForFunction(() => {
     const body = document.getElementById("co-body");
-    return /COMPARE YOUR MOVE/.test(body.textContent) && [...body.querySelectorAll("button")].some((b) => b.textContent === "SIGN CONTRACT");
+    return /COMPARE YOUR MOVE/.test(body.textContent) && [...document.querySelectorAll("#career-offers button")].some((b) => b.textContent === "SIGN CONTRACT");
   }, null, { polling: 100, timeout: 15000 });
 }
 
@@ -702,8 +703,17 @@ async function openSameCircuit(p) {
 async function openStudioCarGroup(p) {
   const shut = await p.evaluate(() => { const d = document.getElementById("ps-group-car"); return !!d && d.tagName === "DETAILS" && !d.open; });
   if (!shut) return;
-  await p.click("#ps-group-car > summary");
-  await p.waitForFunction(() => document.getElementById("ps-group-car").open, null, { polling: 100, timeout: 5000 });
+  if (await p.evaluate(unfoldStudioCarGroup) !== true) throw new Error("photostudiocircuit: PLACE YOUR CAR did not unfold (no summary on screen)");
+}
+// The summary's own click, made in-page like tapInPage: Playwright's tap first waits for the row to hold still over
+// animation frames, and on a CPU renderer those outlast the 12 s click budget. A hidden group still fails, and the row
+// is scrolled into view as that tap did.
+function unfoldStudioCarGroup() {
+  const d = document.getElementById("ps-group-car"), row = d.querySelector("summary");
+  if (!row || !row.getClientRects().length) return false;
+  row.scrollIntoViewIfNeeded();
+  row.click();
+  return d.open;
 }
 
 // THE RACE HUD'S OWN MOMENTS (#14310): a flag, the gantry, the pit cue, the weather. Each row is
@@ -711,7 +721,9 @@ async function openStudioCarGroup(p) {
 // moment (never: it times out and throws) and asked again just before the shot (menu-capture captureOpenScreen).
 //   then   — a second step, run once the HUD fit has settled on the setup.
 //   hold   — freeze the race once shown: a countdown goes green in seconds. A frozen race ticks no HUD, so only after the fit.
-//   scene  — render the 3D picture too (the sweep runs headless), for this many live frames: a wet road ramps up per frame.
+//   scene  — render the 3D picture too (the sweep runs headless), for this many live frames. Each one costs seconds on a
+//            CPU renderer: settle the state first (`road`), never by drawing more frames.
+//   road   — the weather whose settled road wetness is snapped in, headless, before anything is drawn.
 //   canvas — the shot changes where the #hud DOM hash cannot see: the 3D picture, or #lights and #announce, outside #hud.
 // Parked on the straight after the Lesmos, ahead of the field: nobody steers, so a rolling car leaves the road and
 // puts a TRACK LIMITS card and a gravel picture in the shot.
@@ -731,6 +743,9 @@ const pitRow = (phase, name, arm) => ["racehud-pit-" + phase, name,
   },
   (want) => { const c = document.getElementById("hud-pit"); return !c.hidden && c.dataset.phase === want; },
   { want: phase, then: (on) => { window.__apex.pit({ arm: on }); }, arg: arm, laps: 25 }];
+// The drawn road wetness eases towards the weather by at most 4% of the gap a frame (WeatherArc.syncWetness), so 60 slow
+// frames left it about 91% there. `road` snaps it before a frame is drawn; asked again before the shot, it must still be there.
+const roadIs = (wetness) => window.__apex.weather() === "wet" && window.__apex.lightState().wetness === wetness;
 const RACE_HUD = [
   flagRow("yellow", "yellow flag", 1, "flag-yellow"),
   flagRow("vsc", "virtual safety car", 2, "flag-vsc"),
@@ -743,8 +758,8 @@ const RACE_HUD = [
     () => !document.getElementById("lights").hidden && document.querySelectorAll("#lights .on").length > 0, { hold: true, canvas: true }],
   pitRow("near", "pit entry ahead", false),
   pitRow("armed", "pit stop called", true),
-  ["racehud-wet", "wet", parkOut, () => window.__apex.weather() === "wet",
-    { then: () => { window.__apex.weather("wet"); }, scene: 60, canvas: true }],
+  ["racehud-wet", "wet", parkOut, roadIs,
+    { want: 0.5, then: () => { window.__apex.weather("wet"); }, road: "wet", scene: 5, canvas: true }],
   ["racehud-night", "night", parkOut, () => window.__apex.setTimeOfDay() === "night",
     { then: () => { window.__apex.setTimeOfDay("night"); }, scene: 5, canvas: true }],
 ];
@@ -892,11 +907,12 @@ function restoreControls() {
 const hudFitted = (p) => p.waitForFunction(() => { const s = window.__apex.hudFitSettled(); return s.ok === false || s.settled; },
   null, { polling: 50, timeout: 30000 });
 
-async function openRaceHud(p, setup, shown, { want = null, then = null, arg = null, laps = null, hold = false, scene = 0 }) {
+async function openRaceHud(p, setup, shown, { want = null, then = null, arg = null, laps = null, hold = false, scene = 0, road = null }) {
   await enterRunningMonza(p, laps);
   await p.evaluate(restoreControls);
   await p.evaluate(setup);
   if (then) { await hudFitted(p); await p.evaluate(then, arg); }
+  if (road) verifyRoadWetness(road, await p.evaluate(snapGridRoad));
   await p.waitForFunction(shown, want, { polling: 50, timeout: 30000 });
   if (hold) { await hudFitted(p); await p.evaluate(() => { window.__apex.freeze(true); }); }
   if (scene) {
@@ -966,6 +982,23 @@ export function tunerRowFramed(sel) {
   el.scrollIntoView({ block: "start", behavior: "instant" });
   const r = el.getBoundingClientRect();
   return r.height > 0 && r.top >= -1 && r.top + Math.min(r.height, 24) <= innerHeight;
+}
+
+/** In-page: put a camera tab's strip AND the first row that camera owns on screen; true when both really are.
+ *  A phone keeps the strip in the closed tools fold, above rows every camera shares: at rest each tab is one picture. */
+export function cameraTabFramed(mode) {
+  const tab = document.getElementById("ct-tab-" + mode);
+  const row = [...document.querySelectorAll('#ct-rows [id^="ct-row-"]')].find((r) => r.getClientRects().length > 0);
+  if (!tab || !row) return false;
+  const fold = document.querySelector("#camtune details.ew-tools:not([open])");
+  if (fold && fold.contains(tab)) { fold.querySelector("summary").click(); return false; }
+  row.scrollIntoView({ block: "start", behavior: "instant" });
+  tab.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+  const painted = (el) => {
+    const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height, 24) / 2);
+    return r.height > 0 && !!hit && el.contains(hit);
+  };
+  return painted(tab) && painted(row);
 }
 
 // `race` marks a screen that leaves the title for an in-race layer. menu-capture's
@@ -1177,7 +1210,7 @@ export const SCREENS = [
   { id: "quali", name: "Qualifying", root: "#quali", open: async (p) => {
       await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
       await p.click("#sel-go"); await p.waitForSelector("#race-settings:not([hidden])", { timeout: 15000 });
-      // GRID ships on PACE ORDER, so the row is set to QUALIFYING LAP before GO.
+      // GRID ships on QUALIFYING, but a saved pick may differ: set the row before GO.
       await openFieldFold(p);
       await p.selectOption("#rs-quali-sel", "quali");
       await p.click("#rs-go");
@@ -1472,7 +1505,9 @@ export const SCREENS = [
     name: "Camera tuner — " + mode, root: "#camtune", open: async (p) => {
       await openTuner(p, "pm-camtune", "#camtune");
       await p.evaluate(keepCamera);
-      await pickTunerTab(p, "ct-tab-" + mode); } })),
+      await pickTunerTab(p, "ct-tab-" + mode);
+      await p.waitForFunction(cameraTabFramed, mode, { polling: 100, timeout: 15000 });
+      await settle(p); } })),
 
   ...[["presets", "presets", "#ct-presets"], ["comfort", "comfort", "#ct-comfort-head"]].map(([id, label, row]) => ({
     id: "cameratuner-" + id, race: "live", view: row, name: "Camera tuner — " + label, root: "#camtune", open: async (p) => {

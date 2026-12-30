@@ -177,3 +177,15 @@ test("a cached chrome-devtools-mcp at another version still resolves through npm
   assert.deepEqual((calls[0] || "").split(" ").slice(0, 4), ["npm", "exec", "--yes", "--prefer-offline"], calls.join(" / "));
   assert.notEqual(r.status, 0, "the stub npm fails, so the launch stops before any server");
 });
+
+// #15709: clients that do not negotiate MCP roots still need artifact paths under the repo.
+test("run_mcp launches with both --workspace roots for artifacts and temp", () => {
+  const src = fs.readFileSync(SH, "utf8");
+  const run = between(src, "run_mcp() {", "cmd_build() {");
+  const execChunk = run.slice(run.indexOf('exec node "$runtime_bin"'));
+  assert.match(
+    run,
+    /mkdir -p "\$ROOT\/artifacts\/chrome-devtools-mcp"[\s\S]*--workspace "\$ROOT\/artifacts\/chrome-devtools-mcp"[\s\S]*--workspace "\$\{TMPDIR:-\/tmp\}"/,
+    execChunk,
+  );
+});

@@ -148,7 +148,7 @@ var PitLane = (function () {
      *  committed to, one past the exit cannot be reached); on a short circuit
      *  (window capped at a third of the lap) that stops the row spilling out. */
     /** The ribbon's extent in THIS WINDOW's through-metres, or null where the
-     *  circuit has no separate lane and the painted one covers the whole window. */
+     *  track has no pit model and the lane is the road's outer strip. */
     function ribbonRange(zz, L) {
       if (typeof Tracks === "undefined" || !Tracks.pitLaneSpan || !G.track) return null;
       const sp = Tracks.pitLaneSpan(G.track);
@@ -323,18 +323,18 @@ var PitLane = (function () {
       return best;
     }
     /** Metres from a serviced car to the end of the exit road (the exit line
-     *  on a painted lane), 0 once past it. */
+     *  without a pit model), 0 once past it. */
     function toExit(c) {
       const zz = z(), t = G.track;
       if (!zz || !t) return 0;
-      const p = t.pit, end = p && !p.painted && p.sB != null ? p.sB : zz.sOut;
+      const p = t.pit, end = p && p.sB != null ? p.sB : zz.sOut;
       const d = ((end - c.s) % t.total + t.total) % t.total;
       return d > zz.lenM + exitRoadM() + 50 ? 0 : d;
     }
-    /** The exit road past the exit line, metres (0 on a painted lane). */
+    /** The exit road past the exit line, metres (0 without a pit model). */
     function exitRoadM() {
       const t = G.track, p = t && t.pit;
-      return p && !p.painted && p.sB != null ? ((p.sB - p.sOut) % t.total + t.total) % t.total : 0;
+      return p && p.sB != null ? ((p.sB - p.sOut) % t.total + t.total) % t.total : 0;
     }
     /** This car's box to the end of the exit road, for the bar. */
     function exitLen(c) {
@@ -433,7 +433,7 @@ var PitLane = (function () {
       }
       if (!worthStopping(c)) return null;
       // ON THE ENTRY ROAD — the peel on the complex (sA→sIn), or the first
-      // COMMIT_M past the line on a painted lane — say what to DO, not a
+      // COMMIT_M past the line without a pit model — say what to DO, not a
       // distance: the instruction is the lane, and holding it is the gesture.
       if (roadOf(c) === "entry" || (d === 0 && throughM(z(), c.s, G.track.total) <= COMMIT_M)) {
         // SAY WHAT TO DO, not just where you are. "PIT ENTRY" names the place
@@ -499,7 +499,7 @@ var PitLane = (function () {
       // 21 on a Suzuka weather stop), was not in the lane at the line, and went
       // round again, every lap. On the road itself: the limit.
       const p = G.track && G.track.pit;
-      const road = p && !p.painted ? p.entryRoadM || 0 : 0;
+      const road = p ? p.entryRoadM || 0 : 0;
       return Math.sqrt(lim * lim + 2 * ENTRY_BRAKE * Math.max(0, d - road - 4));
     }
 
@@ -519,7 +519,7 @@ var PitLane = (function () {
      *  both, the limiter on neither. */
     function roadOf(c) {
       const p = G.track && G.track.pit;
-      if (!p || !c || p.painted) return null;
+      if (!p || !c) return null;
       const L = G.track.total;
       if (inSpan(p.sA, p.sIn, c.s, L)) return "entry";
       if (inSpan(p.sOut, p.sB, c.s, L)) return "exit";
@@ -635,19 +635,19 @@ var PitLane = (function () {
     /** How wide the lane is here — the full width on a widened track (the lane
      *  IS the added tarmac), the yielding width on one that was not. */
     function lw(hw) { return laneWidthOn(G.track, hw); }
-    /** The lane's inner edge — the painted line — as a lateral x. On a widened
-     *  track this lands exactly where the road edge USED to be, which is what
-     *  makes the racing surface unchanged and the lane genuinely new road. */
+    /** The lane's inner edge as a lateral x. On a widened track this
+     *  lands exactly where the road edge USED to be, which is what makes the
+     *  racing surface unchanged and the lane genuinely new road. */
     function laneEdge(hw, side) { return (hw - lw(hw)) * side; }
-    /** THE SEPARATE RIBBON at this arc position, or null. Tracks builds a second
-     *  road beside the racing surface on every circuit; only `pit.mode: "narrow"`
-     *  (which none uses) leaves paint alone.
+    /** THE SEPARATE RIBBON at this arc position, or null. On every circuit
+     *  Tracks builds a second road beside the racing surface and this is where
+     *  it is; without a pit model (a bare fixture) there is none.
      *
      *  EVERYTHING MOVES ONTO IT. Where a car serving a stop SITS, where its box
      *  is, and — since the complex (TrackPit) gave the lane a real ENTRY ROAD
      *  that peels off the racing surface — the COMMITMENT too: a driver takes
      *  the entry road they can see, and being on it is the commitment
-     *  (`committing`, COMMIT_IN), not the painted line 3.2 m in from the edge:
+     *  (`committing`, COMMIT_IN), not the strip's edge 3.2 m in from the road's:
      *  that is racing surface, and holding it armed the limiter from the grid. */
     // ONE scratch (#12403): TrackPit.at fills every field or returns null; no caller holds rib past a 2nd read.
     const _rib = {};
@@ -657,7 +657,7 @@ var PitLane = (function () {
     }
     /** The BOX's lateral centre: where a car serving a stop sits, and the
      *  number a driver, a test or an agent aims at. On the complex that is the
-     *  working lane; on a painted lane, the strip's middle. */
+     *  working lane; without a pit model, the strip's middle. */
     function laneCentre(hw, side, s) {
       const rib = ribbonAt(s);
       if (rib) return rib.workCentre != null ? rib.workCentre : rib.centre;
@@ -722,14 +722,14 @@ var PitLane = (function () {
       // tolerance: a car whose centre is BOX_LAT inside the line still has
       // most of itself on the pit road. No floor is needed — the lane is always
       // outside `hw`, so the racing line can never satisfy it, which is what
-      // the floor below exists to guarantee on a painted lane.
+      // the floor below exists to guarantee without a ribbon.
       if (rib) return (c.x || 0) * side >= rib.inner * side - BOX_LAT;
       return (c.x || 0) * side >= Math.max(1, hw - lw(hw) - BOX_LAT);
     }
     /** Laterally IN THE BOX: the WORKING lane (F1 SR B1.7.1(e) — the inner
      *  lane is the only place work is done). A car halted in the fast lane
      *  has not reached its box, exactly as it would not in the real thing.
-     *  On a painted lane there is one strip and this is inLaneLat. */
+     *  Without a ribbon there is one strip and this is inLaneLat. */
     function inBoxLat(c, hw, side) {
       const rib = ribbonAt(c && c.s);
       if (rib && rib.workIn != null) return (c.x || 0) * side >= rib.workIn * side - BOX_LAT;
@@ -754,15 +754,15 @@ var PitLane = (function () {
       return false;
     }
 
-    /** #10711 P1: the bay is held for an AI's approach — mate on the jacks, or ahead in the lane for the same
-     *  box (it latches first). Past the centre only while still rolling: a parked unserved mate holds no one. */
+    /** #10711 P1: held for an AI's approach by a mate on the jacks, or one ahead in the lane for this box (past the centre: only while rolling). */
     function boxHeld(c, togo) {
       const cars = G.cars, zz = z(), t = G.track;
       const busy = boxBusy(c); if (busy || !cars || !zz || !t) return busy; // #11847 P2: one field walk
-      const mine = boxThroughFor(c, zz, t.total);
-      return cars.some((o) => o !== c && o && !o.retired && o.pitState === "lane" && ((g) =>
-        (g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo &&
-        Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6)(toBox(o)));
+      for (let i = 0; i < cars.length; i++) {   // indexed, no closure: runs per step (#15550)
+        const o = cars[i], g = o && o !== c && !o.retired && o.pitState === "lane" ? toBox(o) : NaN;   // NaN: not coming in
+        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo && Math.abs(boxThroughFor(o, zz, t.total) - boxThroughFor(c, zz, t.total)) < 1e-6) return true;
+      }
+      return false;
     }
 
     /** SQUARE IN THE BOX — the stop's real lateral condition, for every car.
@@ -823,7 +823,7 @@ var PitLane = (function () {
         // edge and not from the racing line. Not from a lap away: an AI armed
         // past its own box stays on the racing line until next time round.
         const p = G.track && G.track.pit;
-        if (!c.human && c.pitArmed && p && !p.painted && road == null && !inWindowOf(c)) {
+        if (!c.human && c.pitArmed && p && road == null && !inWindowOf(c)) {
           const d = toEntry(c) - p.entryRoadM;
           if (d > 0 && d < APPROACH_M) return (hw - ROAD_IN) * zz.side;
         }
@@ -856,7 +856,7 @@ var PitLane = (function () {
       // Committing after your own box is still refused, because there is
       // nothing left to commit TO. What stops a car that merely ran wide from
       // calling a stop is the other three conditions, which are untouched: far
-      // over the painted line, HELD for COMMIT_S, and moving forwards on the
+      // over the lane's edge, HELD for COMMIT_S, and moving forwards on the
       // road. Those are what carry the guard; the arc limit never did much
       // beyond excluding the grid.
       // (On the entry road, before the line, `at` would wrap to a lap: the box
@@ -871,44 +871,10 @@ var PitLane = (function () {
       const rib = ribbonAt(c.s);
       if (rib) return (c.x || 0) * zz.side >= rib.inner * zz.side + COMMIT_IN;
       Tracks.sample(G.track, c.s, _smp);
-      // INSIDE THE PAINTED LANE, not past an abstract fraction of the road. The
-      // commitment test and the stripe a driver can see are the same line,
-      // which is the whole point of painting it: before this, the gesture asked
-      // you to aim at nothing.
+      // No ribbon (a track built without a pit model): INSIDE THE STRIP
+      // laneEdge bounds, not past an abstract fraction of the road.
       const hw = _smp.hw || 0;
       return (c.x || 0) * zz.side >= laneEdge(hw, zz.side) * zz.side;
-    }
-
-    const _boxU = [0, 0], _laneU = [0, 0, 0, 0];   // the per-frame uniform rows: one array each, not two fresh ones a frame while a stop is armed
-
-    /** The numbers the lit shaders paint THIS CAR's BOX from: how far into the
-     *  window it sits, and how long it is. Null when there is no lane, or no
-     *  car with a team to have a box in the row.
-     *
-     *  It is the PLAYER's box and not the whole row on purpose. A real lane is a
-     *  row of garages and drawing all twelve would be more faithful — but the
-     *  question a driver is actually asking at 80 km/h is "which one is mine",
-     *  and eleven boxes that are not theirs answer it worse than one that is. */
-    function boxUniform() {
-      const zz = z(), t = G.track, car = G.player;
-      if (!laneOpen() || !zz || !t || !car) return null;
-      if (t.pit && !t.pit.painted) return null;
-      _boxU[0] = boxThroughFor(car, zz, t.total); _boxU[1] = BOX_TOL * 0.75;
-      return _boxU;   // pooled: read by the frame's uniform upload within the same frame, never retained
-    }
-
-    /** The four numbers the lit shaders paint the PAINTED lane from, or null.
-     *  A built track carries the complex, whose tarmac and paint are geometry
-     *  (TrackMesh.buildPitLane), so this is null wherever there is a ribbon —
-     *  street circuits included, since they build the STREET set. Only a
-     *  `pit.mode: "narrow"` model is `painted` and keeps the shader lane, as
-     *  does a track built without a model. */
-    function laneUniform() {
-      const zz = z(), t = G.track;
-      if (!laneOpen() || !zz || !t) return null;
-      if (t.pit && !t.pit.painted) return null;
-      _laneU[0] = zz.sIn; _laneU[1] = zz.lenM; _laneU[2] = zz.side; _laneU[3] = t.total;
-      return _laneU;   // pooled (see boxUniform)
     }
 
     /** How far through the commitment dwell this car is, 0-1. The HUD's cue. */
@@ -1235,11 +1201,6 @@ var PitLane = (function () {
         // the line into the pits right now. There is no button; this is it.
         commit: +commitFrac(car).toFixed(3),
         side: zz.side,
-        // The four numbers the lit shaders paint the lane from, exactly as the
-        // frame carries them: (entry s, window length, side, lap length). Null
-        // means no lane is armed and nothing is painted — which is the first
-        // thing to check when the lane is invisible.
-        lane: laneUniform()?.slice() ?? null,   // a copy: laneUniform hands out the pooled per-frame row (#11383 P2)
         laneEdgeX: +laneEdge(7, zz.side).toFixed(2),   // at a nominal 7 m half-width
         // THE STOP, SEEN — lift/off/u for a car in its box (null otherwise),
         // and whether the fresh set has been fitted yet. The browser pit-lane
@@ -1265,7 +1226,7 @@ var PitLane = (function () {
              boxTol: BOX_TOL, squareByM: SQUARE_BY_M, squareLat: BOX_SQUARE_LAT,
              servedS: SERVED_S, lastCue: () => _lastCue,
              planInfo, nextCode, nextFor, windowOf, replan, lossS, pinnedStops, setPinnedStops, twoCompoundApplies, compoundDue,
-             laneEdge, laneCentre, laneDrive, laneUniform, boxUniform, laneX, inLaneLat, inBoxLat,
+             laneEdge, laneCentre, laneDrive, laneX, inLaneLat, inBoxLat,
              boxSquare: (c) => { const zz = z(); if (!zz || !c || !G.track) return false;
                                  Tracks.sample(G.track, c.s, _smp); return boxSquare(c, _smp, zz.side); },
              boxThroughFor: (c) => { const zz = z(); return zz && G.track ? boxThroughFor(c, zz, G.track.total) : -1; } };

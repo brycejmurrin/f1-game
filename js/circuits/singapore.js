@@ -52,7 +52,7 @@
       // this side (see the cityFront() calls below). Nothing excluded the
       // generic pass there, so for most of side -1 BOTH systems were placing a
       // full building row over the identical street frontage: the generic
-      // engine-level city generator (js/track/tracks.js, every 18/26 m, raw
+      // engine-level city generator (js/track/scenery/build-props.js, every 18/26 m, raw
       // addBox geometry via neonTower — invisible to js/track/scenery/graph.js's
       // instancing stats, which is why this was hard to find) stacked
       // underneath cityFront()'s own facades rather than only showing through
@@ -86,7 +86,7 @@
     // 746,999 — the remaining generic-city-only frontage (the ~35% of side -1
     // with no bespoke coverage) is itself already close to a 700,000 budget,
     // so 700,000 was never reachable here without either bare street or
-    // shared-engine (js/track/tracks.js / js/track/scenery/city.js) changes touching
+    // shared-engine (js/track/scenery/build-props.js / city.js) changes touching
     // every street/night circuit. tests/specs/new-hooks.spec.js's budget for this
     // circuit is raised to 1,050,000 to match the real, verified number.
     // Cool night: near-black zenith + cool fog/ambient so CBD glass & neon pop.
@@ -124,7 +124,7 @@
       { s0: 0.5890, s1: 0.6642, hw: 5.2, ease: 0.012 },  // racing arc 0.378-0.429 FIA T8-T9
       { s0: 0.1020, s1: 0.1774, hw: 5.1, ease: 0.012 },  // racing arc 0.846-0.874 bridge link
       { s0: 0.2341, s1: 0.2901, hw: 5.3, ease: 0.012 },  // racing arc 0.692-0.716 Esplanade
-      { s0: 0.3236, s1: 0.4067, hw: 5.3, ease: 0.012 },  // racing arc 0.578-0.601 final corners
+      { s0: 0.3236, s1: 0.4067, hw: 5.3, ease: 0.012 },  // racing arc 0.578-0.601 FIA T12-T13
     ],
     // These zones tilt the whole road cross-section. Their 2.5–3° angles
     // are modelling estimates for Marina Bay’s street corners.

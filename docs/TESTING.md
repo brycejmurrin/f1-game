@@ -446,7 +446,7 @@ tools directly.)
 | `modes` | season, time trial, career, qualifying |
 | `net` | multiplayer in a browser: car roles, the per-car input seam, the session, the lobby, the waiting room, seats, N-peer, and the camera SCAN plus its cancel path (a real `getUserMedia` against a Y4M of a real QR that Chromium plays as a webcam) |
 | `gfx` | instanced draw, GL capability probes, the lighting A/B pixel comparison, image grade, the lighting-tuner grade, the three.js/TSL backend probes. Union of the old `webgl` + `ab` + `tlx`. The one browser group CI runs on a REAL GPU: `ci.yml`'s `renderer-macos` job (`macos-latest`, Metal) runs `test:gfx` when a ready PR's or a Pages call's diff touches `js/render/**` or the lighting modules, nightly, and on dispatch — see §Renderer specs on a real GPU below |
-| `baseline` | the blessed pixel baselines (`tests/specs/menu-baseline.spec.js-snapshots/`) for menu IDENTITY — colour, type, spacing (fast) |
+| `baseline` | the blessed pixel baselines (`tests/specs/menu-baseline.spec.js-snapshots/`) for menu IDENTITY — colour, type, spacing (fast). A PR that changes a golden, `js/circuits/bahrain.js` (the circuit SELECT opens on) or the code that draws its outline runs it (`SOURCE_AFFECTED` in `tools/ci/select-specs.mjs`) |
 | `phone-recorder` | the PHONE TEST recorder: RECORD at 844x390 touch, rAF frames advance, SHARE hands `navigator.share` one valid `apex26.phone-soak/1` JSON file (menu-only, seconds) |
 | `perf-frametime` | SwiftShader frame-time regression: fixed Monza night race, ~5 s warm + ~20 s rAF sample, p50/p95/p99 + long-task count + `performance.memory` heap; compares to `tests/data/perf-frametime-baseline.json`. Soft by default (`APEX_PERF_FRAMETIME_STRICT=1` fails only on large deltas); every ci.yml step that can run it sets STRICT (`tests/unit/perf-strict-lanes.test.mjs`, #5334). A run on an env the baseline does not record is `perf-not-comparable`, neither pass nor fail |
 | `shimmer` | does baked tarmac crawl under motion |
@@ -466,7 +466,7 @@ tools directly.)
 
 | Group | What it runs |
 |---|---|
-| `agent-output` | Shared compact/diagnostic/full presentation, GitHub/SQLite inbox and actual MCP transport contracts (Node 22.13+, offline fixtures), CLI process handling, MCP routing and saved evidence, experimental recorder safeguards and accounting, launch pins and generated catalog; every file also runs in `tooling-fast`. |
+| `agent-output` | Shared compact/diagnostic/full presentation, GitHub inbox and actual MCP transport contracts (Node 22.13+, offline fixtures), CLI process handling, MCP routing and saved evidence, experimental recorder safeguards and accounting, launch pins and generated catalog; every file also runs in `tooling-fast`. |
 | `guards` | the 48 CROSS-FILE guards (the count is pinned to `tests/groups.json` by `test-groups.test.mjs`), seconds in all — every one asserts a relationship BETWEEN files (or, for `no-bare-console`, `log-namespaces`, `html-sink-lint` and `lexical-window-guard`, a rule across all of `js/`; `test-coverage-audit` and `prepush-gate-coverage` put every test file in a group the gate runs) (a registry against the tree, a generated file against its source, a ceiling against what it measures — the pin counters `assert-match-ratchet` and `source-pin-hygiene` judge only the growth this change adds), and `global-registry` parses every manifest file so a syntax error cannot reach a commit. The commit hook runs it (AGENTS.md §The loop, step 5): four failures in one session — a suite registered in none of its registries, `tools/README.md` and `package.json` hand-edited when both are generated, and a missing comma that would have broken the game's boot — were all inside this group and all found instead by a ~10-minute deploy. `deploy.mjs` reads the same group for its post-rejection re-verify, so the two cannot drift apart. |
 | `garage-entrance-motion.test.mjs` (tooling-fast) | Blender entrance curve continuity, mirrored route, parked contact envelope and corrupt-export fallback. |
 | `ready-gate-ratchet-raise.test.mjs` (tooling-fast) | #13182 R3: `ready-gate --pr` prints one `flag: ratchet-raise` line (and `ratchetRaise` in `--json`) when the diff adds or grows a `tests/data/ratchets.d` value with no `ratchet-raise` label; the exit code never changes, and the inlined label is pinned to merge-gate's. |
@@ -817,14 +817,19 @@ inside the account's 40-concurrent-job pool. Two browser lanes can take their ru
 | `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` only (the weekly `schedule` run never reads it) |
 | `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-24.04` so a managed-runner outage never blocks a deploy |
 
-The value is ONE `runs-on` label string. The pure Node matrix (`node-suites`), the structural guard shards
-(`guards-a`…`guards-d`), Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and cargo installs)
-are literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest` (`tests/unit/ci-runner-variable.test.mjs` pins
-the list).
+The value is ONE `runs-on` label string. Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and
+cargo installs) are literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest`
+(`tests/unit/ci-runner-variable.test.mjs` pins the list).
 
-**Ubicloud is removed (Bryce, 2026-12-29: "Let's fix by removing ubicloud").** The Node matrix and guard shards ran
-there on this repo's own PRs from 2026-12-01. On 2026-12-29 from 21:54Z it almost stopped starting jobs (83 queued at
-22:02Z, its status page green), which held every open PR. No variable routes those jobs off GitHub now.
+**Ubicloud, literal label (Bryce, 2026-12-30: "Let's try ubicloud directly").** The pure Node matrix (`node-suites`)
+runs on `ubicloud-standard-4` for this repo's own
+`pull_request`, and on `ubuntu-latest` for a merge-train head (`train/*`, `train-next/*`), a fork, the nightly and
+every pages.yml call. The label is written in `ci.yml`; no repository variable routes these jobs. Ubicloud was removed
+on 2026-12-29 (it stopped starting jobs from 21:54Z and held every open PR) and retried the next day because GitHub's
+40-slot pool tripled green CI wall time (retro #15683 Q1). **Rollback:** if those jobs sit queued again, revert the
+commit that added the label. The guard shards (`guards-a`…`guards-d`) tried the same label for one
+ready run (52732221392) and went back to `ubuntu-latest`: tooling C redded a load-scaled bench there
+(`car-detail-tiers.test.mjs` refine, 485.9 against 450 ms scaled), so timing benches stay on GitHub-hosted runners.
 
 **Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a managed leg (no apt mirror
 answered), so the train and the nightly no longer read the variable. Bryce deleted `APEX_CI_BROWSER_RUNNER` as a
@@ -1205,7 +1210,7 @@ and retention, MCP protocol/level routing and retrieval, configured launch pins,
 and the generated surface catalog. It runs without browsers and is included in
 the structural floor; its files are listed in `tests/groups.json`.
 
-The per-file table is generated, so this how-to stays short. What each spec and unit file covers: `node tools/docs/gen-coverage-table.mjs` builds `artifacts/TESTING-COVERAGE.md` (never committed). A new suite is described by its header comment, or by the note above its path in `tests/groups.json`. Recent unit pins include `layout-tokens.test.mjs` (width-tier tokens, media-query copies and UiScale.layoutOf stay one list), `track-zones.test.mjs` (TrackZones: arc-fraction zones follow a control-polygon edit), `pause-taps.test.mjs` (#3274 painted pause-door floor at UI SIZE 75%), `lighting-sun-scratch.test.mjs` (a weather-blend tick reuses the sun-colour arrays; dawn and sunElev share one scratch direction), `transcripts-cli.test.mjs` (Grok ReadTranscript JSONL streamer: search / export / digest), `shanghai-pudong-horizon.test.mjs` (#3360 multi-km Pudong haze cue), `ui-flows.test.mjs` (the pure half of `tools/ui/flows.mjs`: interaction-flow rows, `--diff` regressions), `sheetshape-orientation.test.mjs` (#5167: the orientation media query, screen.orientation and a visible-again app re-ask body shape with no window resize — the Home Screen landscape launch's missing signal), and `tlx-lite-lab.test.mjs` (B8: `?lab=tlxLite` gives three's WebGL2 leg on a phone the LITE DPR cap, sun map and post opts; without the lab, on WebGPU or a desktop, today's values).
+The per-file table is generated, so this how-to stays short. What each spec and unit file covers: `node tools/docs/gen-coverage-table.mjs` builds `artifacts/TESTING-COVERAGE.md` (never committed). A new suite is described by its header comment, or by the note above its path in `tests/groups.json`. Recent unit pins include `layout-tokens.test.mjs` (width-tier tokens, media-query copies and UiScale.layoutOf stay one list), `track-zones.test.mjs` (TrackZones: arc-fraction zones follow a control-polygon edit), `pause-taps.test.mjs` (#3274 painted pause-door floor at UI SIZE 75%), `lighting-sun-scratch.test.mjs` (a weather-blend tick reuses the sun-colour arrays; dawn and sunElev share one scratch direction), `shanghai-pudong-horizon.test.mjs` (#3360 multi-km Pudong haze cue), `ui-flows.test.mjs` (the pure half of `tools/ui/flows.mjs`: interaction-flow rows, `--diff` regressions), `sheetshape-orientation.test.mjs` (#5167: the orientation media query, screen.orientation and a visible-again app re-ask body shape with no window resize — the Home Screen landscape launch's missing signal), and `tlx-lite-lab.test.mjs` (B8: `?lab=tlxLite` gives three's WebGL2 leg on a phone the LITE DPR cap, sun map and post opts; without the lab, on WebGPU or a desktop, today's values).
 
 One hook, without loading `docs/DEBUG-HOOKS.md`:
 

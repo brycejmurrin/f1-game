@@ -339,6 +339,10 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
   }
   .sheet:has(> .sheet-foot > :is(button, a):only-child):not(:has(> :nth-child(4 of :not(nav)))) > .sheet-foot::before { content: none; }
 }
+/* The Trophy Cabinet's lists (js/career/licence.js) keep their outside markers. The reset zeroes list padding and
+   the .pane scroller clips what hangs outside it, so "10." lost its digits at the left edge (#15681). */
+:is(#trophy-cabinet-ladder, #trophy-cabinet-list) { padding-inline-start: 2.4em; }
+#trophy-cabinet-ladder ul { padding-inline-start: 1.4em; }
 /* ---------- pane: a scroll region ---------- */
 .pane {
   min-width: 0; min-height: 0;

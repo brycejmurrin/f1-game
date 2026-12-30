@@ -102,12 +102,13 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { memoryVerdict, planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow, shadowComment } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
-import { ciEvidenceKey, draftRunEvidence, infraTimeout, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
-import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
+import { CI_PAUSE, ciEvidenceKey, draftRunEvidence, failedSteps, infraTimeout, isRedJob, landCiEvidence, OK_JOB, pausedAttempt, redLabel, retriedRun } from "./lib/land-ci-evidence.mjs";
+import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, CAR_CI, treeDiffPaths } from "./merge-train.mjs";
 
+export { CI_PAUSE };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** The deploy branch's required CI check (ci.yml `ci-verdict`, Bryce 2026-10-15). */
 export const REQUIRED_CHECK = "CI";
@@ -314,7 +315,10 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
     return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was ${last ? `last ${last.event === "labeled" ? "added" : "removed"} by ${describeActor(last)}` : "found but its label event was not"} — only his own click, or an agent's (${AGENT_APP_SLUG} app) on routine paths, counts (the diff edits ${shown}${protNote})`);
   }
   if (kind !== "owner") {
-    if (prot.length) return row(false, `needs ${CONFIG_LABEL} from ${owner} himself: an agent's label (${describeActor(last)}) covers routine config paths only, and the diff edits protected path(s) ${list(prot)}`);
+    // CONFIG-SHADOWED (#13459): his tap, read as an agent's for a comment beside it. It still does not count; the row
+    // names the comment so rowLines can say at once that a re-tap is needed.
+    const near = byOwner(last, owner) ? shadowComment(last, ctx?.comments) : null;
+    if (prot.length) return { ...row(false, `needs ${CONFIG_LABEL} from ${owner} himself: an agent's label (${describeActor(last)}) covers routine config paths only, and the diff edits protected path(s) ${list(prot)}`), ...(near ? { shadowedBy: near.id ?? "?" } : {}) };
     const veto = ownerVeto(events, CONFIG_LABEL, owner);
     if (veto) return row(false, `needs ${CONFIG_LABEL} from ${owner}: he removed it himself at ${veto.created_at || "?"}, so an agent's re-add does not count until his own (the diff edits ${shown})`);
   }
@@ -851,7 +855,8 @@ export function trainDeferral(run, request) {
 }
 
 /** D-078: does the draft run behind a draft-proof ready `run` really prove `sha`? The newest PR-scoped ci.yml run on
- *  `sha` older than `run` must carry a green `CI (draft fast tier)` on attempt 1, and its guards record must name the
+ *  `sha` older than `run` must carry a green `CI (draft fast tier)` on attempt 1 (or after ci-freeze pauses only,
+ *  retriedRun), and its guards record must name the
  *  same base as the ready run's (the 15-F5 guard). → row (ok or a refusal that asks for a fresh push) | { error }. */
 export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }) {
   const ev = draftRunEvidence(pull, sha, run?.id, request);
@@ -859,15 +864,12 @@ export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }
   const redo = "push a fresh commit: its ready run runs the full ready tier";
   if (!ev.run) return row(false, `${REQUIRED_CHECK} run ${run?.id} claims a draft proof, but no draft run on ${sha.slice(0, 8)} precedes it — ${redo}`);
   if (ev.check?.conclusion !== "success") return row(false, `${REQUIRED_CHECK} run ${run.id} claims a draft proof, but draft run ${ev.run.id} on ${sha.slice(0, 8)} is ${ev.check ? ev.check.conclusion || ev.check.status || "pending" : "not a green draft fast tier"} — ${redo}`);
-  if (ev.run.run_attempt !== 1) return row(false, `draft run ${ev.run.id} passed only on attempt ${ev.run.run_attempt}: a pass that needed a retry is a red — ${redo}`);
+  const again = retriedRun(ev.run, request);
+  if (again.retried) return row(false, `draft run ${ev.run.id} passed only on attempt ${ev.run.run_attempt}${again.error ? ` (an earlier attempt's jobs are unreadable: ${again.error})` : ""}: a pass that needed a retry is a red — ${redo}`);
   const drafted = record(ev.run, request).base, ready = record(run, request).base;
   if (!drafted || drafted !== ready) return row(false, `draft run ${ev.run.id} tested base ${drafted.slice(0, 8) || "unknown"}, ready run ${run.id} base ${ready.slice(0, 8) || "unknown"}: the base moved — ${redo}`);
-  return row(true, `draft run ${ev.run.id} green on attempt 1, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-078)`);
+  return row(true, `draft run ${ev.run.id} green on attempt ${ev.run.run_attempt}${again.paused.length ? ` (attempt ${again.paused.join(", ")} only paused by ${CI_PAUSE.freezeJob})` : ""}, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-078)`);
 }
-
-const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
-/** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
-const OK_JOB = new Set(["success", "skipped", "neutral"]);
 
 /**
  * One attempt's jobs (the jobs API rows: name, conclusion, steps[]) → { red: the jobs that failed on their own,
@@ -878,11 +880,14 @@ const OK_JOB = new Set(["success", "skipped", "neutral"]);
  *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped, OR an infraTimeout job
  *    (#13780: a set-up kill in `ci-freeze` skips every job downstream, so `Structural guards` fails over skipped
  *    halves). With neither the aggregator failed for a reason of its own and stays red.
+ * An attempt that ci-freeze only paused (#15689; land-ci-evidence pausedAttempt, the shared predicate) has no red:
+ * its aggregator is counted in `paused` (the key is present only then).
  * `timed_out`, `startup_failure` and a cancel at its timeout are never derived. Rule 9 is unchanged: any other red job
  * refuses. `timeouts`: the ci.yml timeout table (land-ci-evidence ciJobTimeouts; default the checkout's ci.yml). Pure
  * given `timeouts`.
  */
 export function rootFailures(jobs, timeouts) {
+  if (pausedAttempt(jobs)) return { red: [], derived: 0, paused: 1 };
   const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
   const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
   const red = [];
@@ -903,21 +908,24 @@ export function rootFailures(jobs, timeouts) {
 /**
  * ci, retry half: the ci.yml run that owns the green `CI` check-run passed only on a re-run (`run_attempt` > 1) and an
  * earlier attempt had a red job → the row fails (AGENTS.md rule 9: a pass that needed a retry is a red). `run` is the
- * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt.
+ * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt. An earlier
+ * attempt that ci-freeze paused (rootFailures `paused`, #15689) ran no test and is named as paused, not as a red.
  * → { ok, evidence } | { error }. Side effects only through `request`.
  */
 export function ciRetryVerdict(run, request) {
   const attempt = Number(run?.run_attempt) || 1;
   if (attempt <= 1) return row(true, "first attempt");
-  const red = [];
+  const red = [], paused = [];
   let derived = 0;
   for (let n = 1; n < attempt; n++) {
     const jobs = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
     if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id} attempt ${n}: ${jobs.error}` };
     const roots = rootFailures(jobs.rows);
     derived += roots.derived;
+    if (roots.paused) paused.push(n);
     for (const j of roots.red) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
   }
+  if (!red.length && paused.length && !derived) return row(true, `attempt ${attempt}; attempt ${paused.join(", ")} paused by ${CI_PAUSE.freezeJob} (it failed only at "${CI_PAUSE.refusalStep}", every other job skipped): no job failed, not a retry`);
   if (!red.length && derived) return row(true, `attempt ${attempt}; earlier attempts had no failed job of their own (${derived} derived: an aggregator or an early-exit leg restating a cancelled or stopped job)`);
   if (!red.length) return row(true, `attempt ${attempt}; earlier attempts had no failed job`);
   return row(false, `${REQUIRED_CHECK} passed only on re-run ${attempt} of ${CI_WORKFLOW} run ${run.id}: ${red.slice(0, 3).join(", ")}${red.length > 3 ? ", …" : ""} failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json`);
@@ -1090,18 +1098,46 @@ export function newerTipPaths({ cwd, tip, head, ciAt, ciBase = "", gitRun = git 
   return { commits, newer: [...newer].sort(), pr, base: recorded ? ciBase : "" };
 }
 
+/** The job whose `apex-guards` annotation is THE RECORD. */
+const RECORD_JOB = "Structural guards (tooling A)";
+const recordJob = (rows) => (rows || []).find((j) => String(j?.name || "").replace(/^ci \/ /, "") === RECORD_JOB);
+/** One job's `apex-guards` annotation → { msg } ("" when the job carries none) | { error } (unread). */
+function recordNote(job, request) {
+  const ann = request(`check-runs/${job.id}/annotations?per_page=100`);
+  if (ann?.error || !Array.isArray(ann?.json)) return { error: ann?.error || "no list" };
+  return { msg: String(ann.json.find((x) => x?.title === "apex-guards")?.message || "") };
+}
+
 /** The base SHA the green CI run's merge ref sat on and the tree it checked out, from its tooling A `apex-guards`
  *  annotation (`mode=<m> base=<sha> tree=<sha>`, tools/ci/reuse-draft-fast.sh THE RECORD) → { base, tree }, each ""
- *  when unreadable. GitHub reads only. */
+ *  when unreadable. GitHub reads only.
+ *  A RE-RUN KEEPS ITS RECORD (retro #15683 Q11): "re-run failed jobs" copies a passed job into the new attempt under a
+ *  new id WITHOUT its annotations (job 162565628888 has the record, its attempt-2 copy 162585890018 has none), so
+ *  the gate lost the base and re-tested. When the latest copy's annotations were read and hold no record, the record
+ *  of the job it copies stands in: an earlier attempt of the SAME run, the same job name, the same head sha, concluded
+ *  `success`, with the same started_at and completed_at (a copy keeps both; a job that really ran again has its own
+ *  times and writes its own record). Never another run, head or job; an unread list falls back to nothing. */
 export function ciRecord(run, request) {
   const none = { base: "", tree: "" };
   if (!run?.id) return none;
   const jobs = listAll(`actions/runs/${run.id}/jobs`, request, (j) => j?.jobs, 5);
   if (jobs.error) return none;
-  const a = jobs.rows.find((j) => String(j?.name || "").replace(/^ci \/ /, "") === "Structural guards (tooling A)");
+  const a = recordJob(jobs.rows);
   if (!a?.id) return none;
-  const ann = request(`check-runs/${a.id}/annotations?per_page=100`);
-  const msg = String((Array.isArray(ann.json) ? ann.json : []).find((x) => x?.title === "apex-guards")?.message || "");
+  const own = recordNote(a, request);
+  let msg = own.msg || "";
+  const copyOf = (o) => !!o?.id && o.id !== a.id && o.conclusion === "success" && a.conclusion === "success"
+    && /^[0-9a-f]{40}$/.test(String(a.head_sha || "")) && o.head_sha === a.head_sha
+    && !!a.started_at && o.started_at === a.started_at && !!a.completed_at && o.completed_at === a.completed_at;
+  for (let n = (Number.isInteger(a.run_attempt) ? a.run_attempt : 1) - 1; !own.error && !msg && n >= 1; n--) {
+    const earlier = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
+    if (earlier.error) return none;
+    const o = recordJob(earlier.rows);
+    if (!copyOf(o)) return none;
+    const note = recordNote(o, request);
+    if (note.error) return none;
+    msg = note.msg;
+  }
   return { base: /\bbase=([0-9a-f]{40})\b/.exec(msg)?.[1] || "", tree: /\btree=([0-9a-f]{40})\b/.exec(msg)?.[1] || "" };
 }
 /** The base half of ciRecord → sha, or "". */
@@ -1130,7 +1166,8 @@ export function declaredTimeoutMs(text) {
  *  cap (RETEST_FILE_TIMEOUT_S), it cannot be shown to finish inside it, so it costs that declared timeout: no new
  *  number, the file's own. Shared by the retest row and the screen's bound (retestBound), so both refuse it alike. */
 export function gateEstimate(files, { root = ROOT, run = spawnSync, read = (f) => fs.readFileSync(path.join(root, f), "utf8") } = {}) {
-  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { const e = m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(), ${RETEST_JOBS}); process.stdout.write(JSON.stringify({ ms: e.criticalPathMs, unmeasured: e.unmeasured || [] })); })`;
+  const timingsTable = path.join(root, "tests/data/tooling-fast-timings.json");
+  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { const e = m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(${JSON.stringify([timingsTable])}), ${RETEST_JOBS}); process.stdout.write(JSON.stringify({ ms: e.criticalPathMs, unmeasured: e.unmeasured || [] })); })`;
   const r = run(process.execPath, ["--input-type=module", "-e", src, JSON.stringify(files)], { cwd: root, encoding: "utf8", timeout: 60_000, maxBuffer: 16 << 20 });
   if (r.error || r.status !== 0) return null;
   let out;
@@ -1499,17 +1536,20 @@ export function trainGate({ pr, pull, head, base, request, root = ROOT, owner = 
   });
 }
 
+/** One prior head's CI for the credit walk: the head's own rules (scopedCi), then a first attempt only, or one after
+ *  ci-freeze pauses (retriedRun). → { verdict, run, proof } | { error }. */
+export function creditableCi(pull, sha, request) {
+  const ci = scopedCi(pull, sha, request);
+  if (ci.verdict?.ok && retriedRun(ci.run, request).retried) return { verdict: row(false, `${REQUIRED_CHECK} green only on attempt ${ci.run.run_attempt}`) };
+  return ci;
+}
+
 /** The ci row's credit with real GitHub and git (D-045): fetch the base and the head's objects, then creditPriorCi
- *  reading each prior head's ci.yml CI through the same ciVerdict and ciRetryVerdict as the head's own. */
+ *  reading each prior head's ci.yml CI through creditableCi. */
 export function ciCredit({ pr, pull, head, base, request, root = ROOT }) {
   const fetched = fetchForGate({ pr, head, headRef: pull.head?.ref || "", cwd: root, base });
   if (fetched.error) return { error: `ci credit: ${fetched.error}` };
-  const ciOf = (sha) => {
-    const ci = scopedCi(pull, sha, request);
-    if (ci.verdict?.ok && ci.run.run_attempt > 1) return { verdict: row(false, `${REQUIRED_CHECK} green only on attempt ${ci.run.run_attempt}`) };
-    return ci;
-  };
-  return creditPriorCi({ cwd: root, head, base, ciOf });
+  return creditPriorCi({ cwd: root, head, base, ciOf: (sha) => creditableCi(pull, sha, request) });
 }
 
 /** --quick (#12295, retro R14): the trusted rows from GitHub reads only. No git anywhere: no tip-gate worktree (the
@@ -1586,7 +1626,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     if (c.credit) {
       credited = c.credit;
       const n = c.credit.hops.length;
-      rows.ci = { ...row(true, `credited H0 ${c.credit.sha} across clean tip-sync${n > 1 ? ` (a chain of ${n})` : ""}: ${c.credit.evidence}, first attempt, on ${c.credit.sha.slice(0, 8)}; the head's own: ${rows.ci.evidence}; the retest row runs against the credited head`), credited: c.credit.sha };
+      rows.ci = { ...row(true, `credited H0 ${c.credit.sha} across clean tip-sync${n > 1 ? ` (a chain of ${n})` : ""}: ${c.credit.evidence}, ${c.credit.run?.run_attempt > 1 ? `attempt ${c.credit.run.run_attempt}, earlier ones only paused by ${CI_PAUSE.freezeJob}` : "first attempt"}, on ${c.credit.sha.slice(0, 8)}; the head's own: ${rows.ci.evidence}; the retest row runs against the credited head`), credited: c.credit.sha };
     } else rows.ci = { ...rows.ci, evidence: `${rows.ci.evidence} (no CI credit: ${c.none})` };
   }
   // D-061: legs deferred to the train prove nothing for a PR landing alone. A car (forTrainCar) and a train pass on.
@@ -1636,7 +1676,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   if (isTrain) {
     t = trainCheck({ pr, pull, head, base, request, root, owner });
     if (t.error) return { error: t.error };
-    rows.config = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.evidence);
+    rows.config = t.pending ? { ...row(false, t.evidence), pending: true } : { ...row(t.ok, t.evidence), ...(!t.ok && t.carCi ? { carCi: true } : {}) };
     rows.raise = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.ok ? "read per car (each car's own raise row, config row above)" : "not evaluated: the train's car rows refused (config row)");
   }
   const files = isTrain ? { rows: [] } : listAll(`pulls/${pr}/files`, request);
@@ -1716,15 +1756,18 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   return { ok, waiting, rows: ordered, pr, head, base, tip, ciProof, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
 }
 
-/** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
+/** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Before the summary (land.yml
+ *  reads that one), `CONFIG-SHADOWED #<pr> <comment id>` when an agent's comment voided his config-ok tap. Pure. */
 export function rowLines(v) {
   // `TRAIN` (D-061): a deferral is a wait that only a train ends; land.yml's late-WAIT re-gate keys on ` ci=WAIT `.
   const mark = (r) => (r.ok ? "ok" : r.deferred ? "TRAIN" : r.pending ? "WAIT" : "FAIL");
   const lines = ROWS.filter((k) => v.rows?.[k]).map((k) => `= gate ${k}: ${mark(v.rows[k])} ${v.rows[k].evidence}`);
+  if (v.rows?.config?.shadowedBy && !v.rows.config.ok) lines.push(`CONFIG-SHADOWED #${v.pr} ${v.rows.config.shadowedBy}`);
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
   const proof = v.trusted && v.ok && v.ciProof ? ` ci-proof=${v.ciProof}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";
-  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${credit}${proof} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
+  const carCi = v.rows?.config?.carCi && !v.rows.config.ok ? ` ${CAR_CI}` : "";
+  lines.push(`= merge-gate ${v.ok ? "passed" : v.waiting ? "waiting" : "refused"} — ${ROWS.filter((k) => v.rows?.[k]).map((k) => `${k}=${mark(v.rows[k])}`).join(" ")}${broad}${carCi}${credit}${proof} pr=#${v.pr} sha=${v.head || ""} tip=${v.tip || ""}`);
   return lines;
 }
 

@@ -827,7 +827,7 @@
       lampPost(K(0.93), -1, 14);
       banners(0.92, 1, 9);
       cameraTower(K(0.92), -1, 18, { h: 20 });
-      sponsorHoarding(0.895, 0.935, -1, 9, { palette: long(fiesta) });
+      sponsorHoarding(0.895, 0.935, -1, 10.12, { palette: long(fiesta) });
 
       // (The Peraltada "banked kerb edges" were place() boxes 0.6 and 0.16 m
       // tall: place() sinks every box 0.8 m, so both stood wholly underground
@@ -867,10 +867,10 @@
       ]) fence(s0, s1, side, gap || 10.3, 3.4, FENCE_M);
       // Boards just in front of the fence, two a colour (#15314), past the car's reach (a board books no limit).
       const BOARD_RUNS = [
-        [0.01, 0.035, -1], [0.12, 0.16, -1], [0.30, 0.395, 1],
+        [0.01, 0.035, -1], [0.12, 0.16, -1], [0.30, 0.334, 1, 7], [0.335, 0.395, 1],
         [0.50, 0.54, -1], [0.53, 0.59, 1], [0.94, 0.985, -1],
       ];
-      for (const [s0, s1, side] of BOARD_RUNS) sponsorHoarding(s0, s1, side, 10.1, { h: 1.4, step: 14, style: "panel", palette: [FLAG_G, FLAG_W, PINK, ORANGE].flatMap((c) => [c, c]) });
+      for (const [s0, s1, side, step] of BOARD_RUNS) sponsorHoarding(s0, s1, side, 10.13, { h: 1.4, step: step || 14, style: "panel", palette: [FLAG_G, FLAG_W, PINK, ORANGE].flatMap((c) => [c, c]) });
       // Perimeter hedge loop removed: ~1202/1248 segments were guard-suppressed (build cost only).
       for (let i = 0; i < 44; i++) {
         const sf = i / 44;

@@ -18,6 +18,10 @@ run. The per-frame counts are exact. No number here is iPhone GPU cost; for that
 | Singapore (night) | 1623 | 9901 | 66.6 / 500 | 12.5 | 11.1 | 274 | 288 | 181 |
 | Las Vegas (night) | 1383 | 10976 | 66.6 / 417 | 12.8 | 11.1 | 264 | 277 | 154 |
 
+- **The Draws and writeBuffer columns ran with instanced batches skipped, so they are not the iPhone's** (#15630,
+  re-run 2026-12-30, same adapter and window size): Monaco 272 draws a frame with `skipBatches` true and 156 with
+  `apex26.tlxForceBatches=1`; Singapore 281 and 154. For the field, use `node tools/gfx/pass-census.mjs monza --field
+  --mobile` (add `--night`, `--wet`): 22 cars cost 100 of the 141 main-pass draws by day.
 - **Monaco trace.** The renderer main thread took 79 ms per frame and the GPU process 38 ms.
 - **Governor.** It ended at scale 0.65, giving an 823 × 380 present.
 - **Pipeline creation mid-race.** On the night tracks it is 0.01 per frame, one per window.

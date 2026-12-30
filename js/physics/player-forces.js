@@ -82,6 +82,7 @@ const PlayerForces = (function () {
   //   modsBraking (optional: car braking mod, non-finite = 1), axTarget (optional: wanted
   //   long. accel for the WheelState shortfall back-force, non-finite = 0)
   //   classBraking (optional: class braking factor, as brakeFade; bad = 1)
+  //   pedalWet (optional: the tyre's grip on a wet road, 1 in the dry; bad = 1)
   //   drive (optional: a car-studio class's handling bag; coast scales COAST_DRAG,
   //   inertia scales YAW_INERTIA; null = F1)
   //   — every ctx.<name> read in this file is listed here (tests/unit/player-forces.test.mjs)
@@ -245,12 +246,14 @@ const PlayerForces = (function () {
     // LOCK-UP (render + feel only): uses afF after the setup brake-bias split so
     // forward bias can reach the threshold while BB_REF dry peaks (~0.64 axFracF)
     // stay below it. Onset eases at high vStdNow and rises at crawl speed; easing
-    // the pedal drops afF and wheelLock together (recoverable). Wet weather raises
-    // axFracF and locks more aggressively. Not the grip model — flat spot heals
+    // the pedal drops afF and wheelLock together (recoverable). On a wet road the foot
+    // still asks for the dry stop of a tyre that holds only pedalWet of it (1 in the
+    // dry), so the wet locks more readily (#15216). Not the grip model — flat spot heals
     // at dt/90 while rolling.
-    const lockOn = PC.WHEEL_LOCK_ONSET
-      + PC.WHEEL_LOCK_ONSET_SLOW * clamp(1 - vStdNow / Math.max(PC.WHEEL_LOCK_V_HIGH, 1), 0, 1);
-    const lockRange = PC.WHEEL_LOCK_RANGE;
+    const pedalWet = ctx.pedalWet > 0 ? ctx.pedalWet : 1;
+    const lockOn = pedalWet * (PC.WHEEL_LOCK_ONSET
+      + PC.WHEEL_LOCK_ONSET_SLOW * clamp(1 - vStdNow / Math.max(PC.WHEEL_LOCK_V_HIGH, 1), 0, 1));
+    const lockRange = PC.WHEEL_LOCK_RANGE * pedalWet;
     c.wheelLock = braking && c.speed > 0 && afF > lockOn
       ? clamp((afF - lockOn) / lockRange, 0, 1) : 0;
     const bbSlipF = Math.sqrt(Math.max(0, 1 - afF * afF));
@@ -301,8 +304,8 @@ const PlayerForces = (function () {
     // deliver goes back into c.speed and the weight-transfer estimate (#1628).
     let latScaleF = 1, latScaleR = 1;
     if (useWheel) {
-      const bF = TyreModel.brakeFront(beta, loadF, loadR) * (bb ? bb.f : 1);
-      const bR = beta * (bb ? bb.r : 1);
+      const bF = TyreModel.brakeFront(beta, loadF, loadR) * (bb ? bb.f : 1) / pedalWet;
+      const bR = beta * (bb ? bb.r : 1) / pedalWet;
       const capG = longBudget * surfMu * kerbGrip * tyreMu * marbleMu * aeroGrip;
       const ow = Vehicle.wheel;
       ow.dt = dt; ow.braking = braking; ow.thrOn = thrOn;
@@ -319,7 +322,14 @@ const PlayerForces = (function () {
       // returned shortfall scales exactly what the integrator applied.
       // Rolling forwards only, blended in over the first 0.5 m/s (a division,
       // not a speed literal): brake-held reverse and a standstill pay nothing.
-      const aT = Number.isFinite(ctx.axTarget) ? ctx.axTarget : 0, q = ws.shortfall;
+      const aT = Number.isFinite(ctx.axTarget) ? ctx.axTarget : 0;
+      let q = ws.shortfall;
+      // aT already carries the wet road: bill only what a slide loses against the tyre's own peak, not the over-asked pedal.
+      if (braking && pedalWet !== 1) {
+        const f = pedal * bF * longBudget, r = (pedal * bR + engine) * longBudget;
+        const peak = Math.min(f, Math.max(f * pedalWet, capG * tyreAx.f)) + Math.min(r, Math.max(r * pedalWet, capG * tyreAx.r));
+        q = peak > 1e-6 ? clamp(1 - (1 - q) * (f + r) / peak, 0, 1) : 0;
+      }
       const fwd = clamp(c.speed / 0.5, 0, 1);
       const back = fwd * (braking ? Math.max(0, -aT) * q : (thrOn ? -Math.max(0, aT) * q : 0));
       if (back !== 0) {
@@ -449,7 +459,7 @@ const PlayerForces = (function () {
     const _syT = clamp((vAbs - SPEED_YAW_LO) / (SPEED_YAW_HI - SPEED_YAW_LO), 0, 1);
     const speedYawDamp = 1 + SPEED_YAW_EXTRA * M4.smoothstep(_syT);
     // A class stops at BRAKE × its braking factor; bill against that or it never reaches F1's 2.4× (#13058).
-    const yawBrakeCap = BRAKE * (ctx.classBraking > 0 ? ctx.classBraking : 1) * (1 + (brakeScale - 1) * brakeMix);
+    const yawBrakeCap = BRAKE * (ctx.classBraking > 0 ? ctx.classBraking : 1) * (1 + (brakeScale - 1) * brakeMix) * (ctx.pedalWet > 0 ? ctx.pedalWet : 1);
     const brakeYawDamp = 1 + 1.4 * clamp(decel / yawBrakeCap, 0, 1) + coastYaw;
     // BRAKE OVER-ROTATION (#6573). Braking at the limit mid-corner unloads the
     // rear (load transfer), and with factory parts at ×1.0 (#6572) no car has

@@ -54,11 +54,22 @@ newest_nvm_version() {
 # still /. Do NOT write prefix= into ~/.npmrc — nvm rejects that.
 ensure_npm_prefix() {
   local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
+  local repo_node=""
+  if [[ -f "$ROOT/.nvmrc" ]]; then
+    repo_node="$(tr -d '[:space:]' <"$ROOT/.nvmrc")"
+  fi
   if [[ -s "$nvm_dir/nvm.sh" ]]; then
     # shellcheck disable=SC1090
     . "$nvm_dir/nvm.sh"
-    # Prefer the default / current node before any npm invocation.
-    nvm use default >/dev/null 2>&1 || nvm use node >/dev/null 2>&1 || true
+    # Match CI (setup-apex node 22) and the pins agents re-record on tip — not
+    # /exec-daemon/node 24, which drifts planShot squeeze at the last ULP
+    # (flyby-shots #9278 monaco/bahrain plans digest only).
+    if [[ -n "$repo_node" ]]; then
+      nvm install "$repo_node" >/dev/null 2>&1 || true
+      nvm use "$repo_node" >/dev/null 2>&1 || nvm use default >/dev/null 2>&1 || nvm use node >/dev/null 2>&1 || true
+    else
+      nvm use default >/dev/null 2>&1 || nvm use node >/dev/null 2>&1 || true
+    fi
   fi
 
   # Drop env overrides that force the broken prefix into child processes.
@@ -81,8 +92,15 @@ ensure_npm_prefix() {
   if [[ -n "${NVM_BIN:-}" && -x "${NVM_BIN}/node" ]]; then
     nvm_node="${NVM_BIN}/node"
   elif [[ -d "$nvm_dir/versions/node" ]]; then
-    local ver
-    ver="$(newest_nvm_version "$nvm_dir/versions/node")"
+    local ver=""
+    if [[ -n "$repo_node" ]]; then
+      for candidate in "v${repo_node}" "${repo_node}"; do
+        if [[ -x "$nvm_dir/versions/node/$candidate/bin/node" ]]; then ver="$candidate"; break; fi
+      done
+    fi
+    if [[ -z "$ver" ]]; then
+      ver="$(newest_nvm_version "$nvm_dir/versions/node")"
+    fi
     if [[ -n "$ver" && -x "$nvm_dir/versions/node/$ver/bin/node" ]]; then
       nvm_node="$nvm_dir/versions/node/$ver/bin/node"
       export NVM_BIN="$nvm_dir/versions/node/$ver/bin"

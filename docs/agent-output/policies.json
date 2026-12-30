@@ -51,21 +51,6 @@
       "presentation": "native",
       "preserve": "@c5"
     },
-    "tools/agent/inbox-store.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/agent/inbox.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Exit status and bounded JSON, source identity, cache freshness/errors, generation/body cursors and claimed identity; no provider delivery or ACK inference."
-    },
-    "tools/agent/message.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
     "tools/agent/output.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -195,11 +180,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Threshold and area denominator plus every failure via full JSON; never drop failures as ordinary rows."
-    },
-    "tools/car/logo-authored-sweep.mjs": {
-      "action": "targeted-summary",
-      "presentation": "shared-levels",
-      "preserve": "Full measured combinations and numeric colors; refusal for unsupported arguments."
     },
     "tools/car/parts-ladder.mjs": {
       "action": "keep-native",
@@ -1149,17 +1129,12 @@
     "tools/ci/queue-depth.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "Informational gauge versus historical hold policy; timeout 124 and API 3"
+      "preserve": "Informational gauge versus historical hold policy; bad args 2 and API 3"
     },
     "tools/ci/ratchet-explain.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "DELTA / CEILING-HISTORY / CARVE lines for the current ratchet check; --changed scopes to touched files; writes nothing; exit 1 when a scoped row is over"
-    },
-    "tools/ci/ratchet-fix-hint.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "FIX-HINT lines with the over-ceiling delta and the top 3 carve candidates per over row; --changed scopes to touched files; --json hints; writes nothing; exit 1 when a row is over"
     },
     "tools/ci/rate-limit.mjs": {
       "action": "keep-native",
@@ -1721,6 +1696,11 @@
       "presentation": "shared-levels",
       "preserve": "@c4"
     },
+    "tools/gen/gen-cursor-agents.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "@c4"
+    },
     "tools/gen/gen-cursor-rules.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
@@ -1805,11 +1785,6 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "@c4"
-    },
-    "tools/gen/synth-models.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/gen/targets.mjs": {
       "action": "protocol-only",
@@ -3640,36 +3615,6 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Any THROW remains fatal; every warning retrievable, circuit coverage and quiet cannot imply omitted checks passed."
-    },
-    "tools/transcripts/cli.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Exit status, search/export/digest stdout contracts, stderr bad_json_lines count, and filter/query fidelity over streamed JSONL."
-    },
-    "tools/transcripts/lib/args.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/transcripts/lib/digest.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/transcripts/lib/format.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/transcripts/lib/match.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
-    },
-    "tools/transcripts/lib/stream.mjs": {
-      "action": "no-direct-output",
-      "presentation": "native",
-      "preserve": "@c3"
     },
     "tools/ui/audit-diff.mjs": {
       "action": "no-direct-output",

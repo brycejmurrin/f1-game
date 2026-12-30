@@ -3,6 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { pausedList } from "../helpers/ci-paused.mjs";
 import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, issueLinkRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly, readyRunOf, reflipLines, READY_RUN_TRIES, safeDigest, sessionDigest } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
@@ -340,6 +341,13 @@ test("A2: ciTickEdit ticks only exact CI-state items with the green run id; gree
   assert.deepEqual(greenRun([run({})], head), { id: 9, url: "" });
   assert.equal(greenRun([run({}), run({ id: 10, status: "in_progress", conclusion: null })], head), null, "the newest run decides");
   assert.equal(greenRun([run({ run_attempt: 2 })], head), null, "a re-run green is not proof");
+  // #15704: ci-freeze paused attempt 1, ci-resume re-ran it. The one re-run that is proof.
+  const jobsOf = (rows) => (p) => (p.startsWith("actions/runs/9/attempts/1/jobs") ? rows.error ? rows : { json: { jobs: rows, total_count: rows.length } } : { error: `unexpected ${p}` });
+  const again = (rows) => greenRun([run({ run_attempt: 2 })], head, jobsOf(rows));
+  const draft = pausedList("CI (draft fast tier)");
+  assert.deepEqual(again(draft), { id: 9, url: "" });
+  assert.equal(again([...draft, { name: "Workflow and shader lints", conclusion: "failure", steps: [] }]), null, "a real failure beside the pause");
+  assert.equal(again({ error: "HTTP 502" }), null, "unread jobs stay a retry");
   assert.equal(greenRun([run({ head_sha: "0".repeat(40) })], head), null);
 });
 

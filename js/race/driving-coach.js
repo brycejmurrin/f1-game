@@ -605,14 +605,14 @@ const DrivingCoachBody = (function () {
       // choice the player can read rather than a surprise in the box.
       const auto = G.player && !selected && wear && !inBox ? G.pits.pickFor(G.player) : null;
       const autoLabel = auto ? "AUTO · " + auto.code : "AUTO";
-      const pick = selected || auto;
+      const pick = selected && wear && !inBox ? G.pits.nextFor(G.player) : auto;
       if (pitHelp) pitHelp.textContent = inBox && wear && !G.player?.pitFitted ? "Tyres are being fitted"
         : inBox && !G.netPlay.active() && G.pits.canWork?.(G.player)
           ? "Work on car after resuming · +" + G.pits.workS + "s for changes"
         : !wear ? "Tyre wear is off"
         : inBox ? "Next tyres fitted · exit when released"
         : G.state !== "race" ? "Choose your next tyres once the race starts"
-        : (pick ? "Next tyres: " + nextName(pick) : "Next tyres: Auto")
+        : (pick ? "Next tyres: " + nextName(pick) + (selected && pick.id !== selected.id ? " · AUTO for current conditions" : "") : "Next tyres: Auto")
           + (G.player?.pitState && G.player.pitState !== "none" ? " · follow the pit lane" : " · drive into pit entry");
       SettingRow.paint($("pm-pit-choice"), G.player && G.player.pitNext ? G.player.pitNext.id : "auto",
         [["auto", autoLabel], ...G.pits.choices(G.player).map(r => [r.id, r.code + " · " + compoundName(r.id)])]);

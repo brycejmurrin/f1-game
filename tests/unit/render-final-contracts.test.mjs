@@ -232,8 +232,8 @@ test('TLX particle streams refresh when identity, epoch or count changes', () =>
   const slot = () => ({stride:10,ib:{array:new Float32Array(120)},geo:{setDrawRange(){}}});
   const methodStart=tlx.indexOf('        drawParticles(data,');
   const method=tlx.slice(methodStart,tlx.indexOf('        drawDecal(',methodStart)).replace('drawParticles(', 'function drawParticles(').replace(/,\s*$/, '');
-  const c=ctx({fx:{particleMats:[{},{}]},frameEye:[0,0,0],partStreams:[slot(),slot()],_partEpochs:new WeakMap(),_partEpoch:0,_wrapPart:false,
-    Float32Array,ensureStream:()=>false,uploadStream(){uploads++;},pushRec(){},_fxFrame:{particles:0}}, method);
+  const c=ctx({fx:{particleMats:[{},{}]},frameEye:[0,0,0],partStreams:[slot(),slot()],_partEpochs:new WeakMap(),_partEpoch:0,
+    Float32Array,wrapStream:()=>false,ensureStream:()=>false,uploadStream(){uploads++;},pushRec(){},_fxFrame:{particles:0}}, method);
   const a=new Float32Array(60),b=new Float32Array(60);
   c.drawParticles(a,60,false,true);c.drawParticles(b,60,true,true);
   c.drawParticles(a,60,false,false);c.drawParticles(b,60,true,false);assert.equal(uploads,2);

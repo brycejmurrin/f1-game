@@ -158,17 +158,18 @@ function bootScale(stored = {}, opts = {}) {
     return els.get(id);
   };
   for (const id of ["pm-panelopacity", "pm-btnopacity"]) el(id)._row = el(id + "-row");
+  opts.prep?.(el);
   const store = {
     get: (k, d) => (k in stored ? stored[k] : d),
     set: (k, v) => { if (v === null) delete stored[k]; else stored[k] = v; }, batch: (fn) => fn(),
     raw: () => null, rawSet: () => {},
   };
   const ctx = vm.createContext({
-    Math, Number, String, JSON, isFinite, Object, Array, ...opts.globals,
+    Math, Number, String, JSON, isFinite, Object, Array,
     Log: { info() {} },
     SettingRow: { saveDelta, wire() {}, paint() {}, labels: (v) => v.map((x) => [x, x]) },
     PerfGov: { setAutoRes() {} },
-    requestAnimationFrame: () => 0,
+    requestAnimationFrame: () => 0, ...opts.globals,
     window: viewport,
     document: { body: caps ? { classList: { contains: (c) => c === "in-race" } } : undefined, documentElement: { style: {
       setProperty: (k, v) => rootStyle.set(k, String(v)), removeProperty: (k) => rootStyle.delete(k), getPropertyValue: (k) => rootStyle.get(k) ?? "",
@@ -177,7 +178,7 @@ function bootScale(stored = {}, opts = {}) {
   loadUiShape(ctx);
   vm.runInContext(scaleJs.replace(/^const UiScale\b/m, "var UiScale"), ctx, { filename: absSrc("js/ui/scale.js") });
   const api = vm.runInContext("UiScale", ctx).create({ $: el, els: {}, store, gfx: {}, updateTrackPreview() {} });
-  return { api, el, rootStyle, stored };
+  return { api, el, rootStyle, stored, doc: ctx.document };
 }
 
 test("roomy desktop menus follow the viewport until UI SIZE is set and resume on reset", () => {
@@ -644,4 +645,50 @@ test("#5256 D: a HUD SIZE range never widens after a move, until its layout key 
   rootStyle.set("--hud-cap", "1.184 1.122 1.25 2.611 2.544 0.82");
   el("pm-btnscale").oninput({ target: { value: "200" } });
   assert.deepEqual(range(), [70, 119], "a BUTTON SIZE move is a new layout: the range is read afresh");
+});
+
+// #15641: every HUD fit writes <html>'s style, and the style observer answered by measuring the hidden settings sheet
+// and rewriting its sliders one frame later. The rows now wait for the sheet; the root variables fitHud reads do not.
+test("#15641: a root-style write with SETTINGS closed measures nothing and writes no slider; opening it shows the capped row", () => {
+  const observers = [], frames = [], timers = [];
+  class MutationObserver {
+    constructor(cb) { this.cb = cb; observers.push(this); }
+    observe(node, o) { (this.on ||= []).push([node, o.attributeFilter]); }
+  }
+  const fire = (node, attr) => { for (const m of observers) if ((m.on || []).some(([n, f]) => n === node && (!f || f.includes(attr)))) m.cb([]); };
+  const raf = () => { for (const fn of frames.splice(0)) fn(); };
+  const counts = { rects: 0, writes: 0 };
+  const screen = { hidden: true };
+  const sheet = { closest: () => screen, classList: { toggle() {} }, getClientRects() { counts.rects++; return screen.hidden ? [] : [1]; } };
+  const h = bootScale({ hudScale: 155, hudBtnScale: 245 }, {
+    caps: OWNER_CAPS, prep: (el) => { el("pm-uiscale")._row = sheet; },
+    globals: { MutationObserver, setTimeout: (fn) => timers.push(fn), getComputedStyle: () => ({ zoom: "1" }), requestAnimationFrame: (fn) => frames.push(fn) },
+  });
+  raf(); raf(); raf();
+  for (const id of ["pm-hudscale", "pm-btnscale", "pm-uiscale"]) for (const k of ["min", "max", "value"]) {
+    let v = h.el(id)[k];
+    Object.defineProperty(h.el(id), k, { get: () => v, set: (n) => { v = n; counts.writes++; } });
+  }
+  const root = h.doc.documentElement;
+  const fit = (caps) => { h.rootStyle.set("--hud-cap", caps); fire(root, "style"); raf(); };
+  counts.rects = counts.writes = 0;
+  fit("0.9 0.8 1.5 1.6 1.4 0.82");
+  assert.deepEqual(counts, { rects: 0, writes: 0 }, "SETTINGS closed: no layout read, no slider write");
+  assert.equal(h.rootStyle.get("--hud-btn-scale"), "1.6", "the dock's painted size still follows the fit's caps");
+  assert.equal(h.el("pm-hudscale").value, "112", "the closed row still shows the last fit");
+  screen.hidden = false;
+  fire(screen, "hidden");
+  assert.equal(h.el("pm-hudscale").value, "90", "opening SETTINGS shows what this window paints now");
+  assert.equal(h.el("pm-hudscale").max, "90");
+  assert.equal(h.el("pm-btnscale").value, "160");
+  fit(OWNER_CAPS);
+  assert.equal(h.el("pm-hudscale").value, "112", "an open sheet follows the fit live");
+  // The dock editor closes SETTINGS and reads BUTTON SIZE's row: its draft keeps the rows live.
+  screen.hidden = true;
+  fit("0.9 0.8 1.5 1.6 1.4 0.82");
+  assert.equal(h.el("pm-btnscale").max, "250", "precondition: skipped while closed");
+  h.api.arrangeScale.begin();
+  assert.equal(h.el("pm-btnscale").max, "160", "opening the draft catches the row up");
+  fit(OWNER_CAPS);
+  assert.equal(h.el("pm-btnscale").max, "250", "and a fit during the draft repaints it");
 });

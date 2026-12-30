@@ -2622,8 +2622,9 @@ test("phone: a failed re-dial is retried on a backoff, and links with no CONNECT
       wires.push(t); return t;
     },
     swap: async (o) => { swaps.push(o.code); return answer.shift() || { ok: false, error: "expired" }; },
-  });
-  await h.ctl.connect("ABC234");
+  }, { codeIn: true, dom: { stopConnect: fakeEl() } });
+  h.dom.codeIn.value = "ABC234";
+  h.dom.connect.dispatch("click"); await settle();
   assert.equal(h.ctl.state().linked, true);
   wires[0].fail("failed"); await settle();
   assert.equal(swaps.length, 2, "the wire drop re-dials at once");
@@ -2643,9 +2644,17 @@ test("phone: a failed re-dial is retried on a backoff, and links with no CONNECT
     next[0].ran = true; next[0].fn(); await settle();
   }
   assert.equal(h.timeouts.filter((t) => !t.cleared && t.ms >= 1000 && !t.ran).length, 0, "capped at three retries");
-  assert.match(h.dom.status.textContent, /CONNECT|new one|new code/i);
+  assert.equal(h.dom.connect.hidden, false);
+  assert.equal(h.dom.connect.disabled, false);
+  assert.equal(h.dom.codeIn.value, "ABC234", "CONNECT still has the original code");
+  assert.match(h.dom.status.textContent, /scan.*QR.*type.*current.*code.*CONNECT/i);
   const total = h.timeouts.filter((t) => t.ms >= 1000).reduce((n, t) => n + t.ms, 0);
   assert.ok(total <= 90000, "the retries fit inside the game's 120 s re-host window (" + total + " ms)");
+  h.dom.codeIn.value = "XYZ567";
+  answer = [{ ok: true }];
+  h.dom.connect.dispatch("click"); await settle();
+  assert.equal(swaps.at(-1), "XYZ567", "manual retry uses the replacement code");
+  assert.equal(h.ctl.state().linked, true);
   h.ctl.cancel();
 });
 

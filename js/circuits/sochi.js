@@ -21,6 +21,7 @@
     baseHW: 7.5,
     sceneryCoordinates: "racing",
     terrainOuter: 100,
+    ownPitStraight: true,   // its own main stand on the left (scenery grandstandEx 0.992)
     dressingExclusions: [
       // Sochi runs through the Olympic Park — paved plaza, not vegetation.
       { kinds: ["foliage"], s0: 0.90, s1: 0.30 },

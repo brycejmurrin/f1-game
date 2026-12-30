@@ -279,7 +279,7 @@ test("an AI car advances its arc at speed·dt ÷ the Frenet stretch: no free dis
 test("the overtake scan skips pit-lane and retired cars", async () => {
   const { h, G, p, a, L, ai } = await wearRace();
   const C = h.sandbox.Collide, pit = G.track.pit;
-  assert.ok(pit && !pit.painted, "anti-vacuity: monza has a pit window");
+  assert.ok(pit, "anti-vacuity: monza has a pit window");
   const sMid = pit.sIn < pit.sOut ? (pit.sIn + pit.sOut) / 2 : ((pit.sIn + pit.sOut + L) / 2) % L;
   const orig = C.scanOtAhead, seen = [];
   C.scanOtAhead = function (c, ...rest) { const o = orig.call(this, c, ...rest); if (c === p) seen.push(o.ahead); return o; };

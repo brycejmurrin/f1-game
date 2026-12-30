@@ -13,7 +13,10 @@
 //        [--frames 40] [--warm 30] [--tracks monaco,monza,spa] [--all]
 //        [--real-link] [--mobile] [--viewport WxH] [--preset low|medium|high|ultra|extreme]
 //        [--upload-census [--hardware]] [--lab NAME[,NAME]]
-//        [--json PATH] [--md PATH]
+//        [--field] [--night] [--wet] [--json PATH] [--md PATH]
+//
+// --field (#15630, TLX only) freezes the player behind the last car on the grid, forces instanced batches and splits
+// the main pass by car family. A frozen sim holds the mirror pass, so that cell measures the main pass only.
 //
 // Phone shape (#2631 / #2657, 2026-10-23): --mobile --viewport 844x390
 // --preset medium. Every render target is also tabled on its own (sun shadow,
@@ -32,6 +35,7 @@ import { chromiumLaunchOptionsForBackend, classifyWebGpuAdapter } from "../shot/
 import {
   aggregateRows, tableRows, formatBandTable, recommend, passKeyTotals, passTotalsFromKeys,
   groupTotals, formatGroups,
+  mainPassRows, stageField, installCarFamilies, fieldCell, fieldFails, formatField, FIELD_LS,
 } from "./mesh-census-lib.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
@@ -41,10 +45,13 @@ const argv = process.argv.slice(2);
 exitIfHelp(argv, `usage: node tools/perf/mesh-census.mjs [track] [--backend tlx|glx|both] [--frames N] [--warm N]
                     [--tracks a,b,c] [--all] [--real-link] [--mobile] [--viewport WxH]
                     [--preset low|medium|high|ultra|extreme] [--upload-census [--hardware]] [--lab NAME[,NAME]]
-                    [--json PATH] [--md PATH]
+                    [--field] [--night] [--wet] [--json PATH] [--md PATH]
   Triangles submitted per pass (main/mirror), by distance band (<150 m / ≥150 m) and
   source (ribbon vs props), at the chase camera. TLX also records draw calls,
   renderer.info and culled/total chunk split. No renderer source edits.
+  --field (--backend tlx) freezes the player behind the last car on the grid with instanced batches forced, and prints
+  the main pass by car family; exits 1 under 15 cars or with batches skipped. --night and --wet set the race's time of
+  day and road before it starts, with or without --field.
   --upload-census requires --backend tlx and uses TLX WebGPU with real links.
   Counts uniform writes and depth-pass index writes. --hardware requires a
   verified physical adapter. The default WebGPU arm uses SwiftShader.`);
@@ -80,6 +87,13 @@ if ((UPLOAD_CENSUS && BACKEND !== "tlx") || (HARDWARE && !UPLOAD_CENSUS)) {
   console.error("--upload-census requires --backend tlx, and --hardware requires --upload-census");
   process.exit(2);
 }
+const FIELD = argv.includes("--field");
+const TOD = argv.includes("--night") ? "night" : "day", WX = argv.includes("--wet") ? "wet" : "dry";
+const SCENE = FIELD || TOD === "night" || WX === "wet" ? [TOD, WX] : [];   // [] = the circuit's own defaults
+if (FIELD && BACKEND !== "tlx") {
+  console.error("--field requires --backend tlx");
+  process.exit(2);
+}
 const WAIT_MS = Math.max(90000, +process.env.APEX_PROFILE_WAIT_MS || 90000);
 const BAND_M = 150;
 
@@ -104,8 +118,9 @@ if (!backends.every((b) => b === "tlx" || b === "glx")) {
 }
 
 /** Init script: pick backend, stub TLX program links (SwiftShader speed). */
-function initScript({ backend, stub, mobile, preset, uploadCensus }) {
+function initScript({ backend, stub, mobile, preset, uploadCensus, ls }) {
   try {
+    for (const k of Object.keys(ls || {})) localStorage.setItem(k, ls[k]);
     if (mobile) localStorage.setItem("apex26.forceMobileTier", "1");
     if (preset) localStorage.setItem("apex26.gfxPreset", JSON.stringify(preset));
     if (backend === "tlx") {
@@ -233,7 +248,8 @@ function installTlxWrap(bandM) {
       const g = object.geometry, pa = g && g.attributes && g.attributes.position;
       const mt = object.material && (object.material.name || object.material.type);
       const group = lab + (pa ? " v" + pa.count : "") + (g && g.__tlxSplit ? " split" : "") + (mt ? " " + mt : "");
-      rows.push({ pass, source, band, draws: 1, tris, calls, dist, group });
+      const at = window.__carFamily ? state.stack[state.stack.length - 1] : null;   // --field: which render, which car family
+      rows.push({ pass, source, band, draws: 1, tris, calls, dist, group, ...(at ? { key: at.key, render: at.n, ...window.__carFamily(object) } : {}) });
       if (pass === "main" && (isChunk(object) || source === "ribbon")) {
         state._drawnChunkIds = state._drawnChunkIds || new Set();
         state._drawnChunkIds.add(object.uuid || object.id);
@@ -253,7 +269,7 @@ function installTlxWrap(bandM) {
     const stack = state.stack || (state.stack = []);
     const parent = stack[stack.length - 1] || null;
     const pass = passOf(key);
-    const frame = { pass, cam: camera, childCalls: 0, childTris: 0 };
+    const frame = { pass, key, n: state.seq = (state.seq | 0) + 1, cam: camera, childCalls: 0, childTris: 0 };
     stack.push(frame);
     state.curPass = pass;
     state.passKeys[key] = (state.passKeys[key] || 0) + 1;
@@ -504,11 +520,12 @@ export function installTlxUploadCensus() {
 }
 
 async function runOne(page, track, backend) {
-  await page.evaluate((t) => { window.__apex.race(t); }, track);
+  await page.evaluate((t) => { window.__apex.race(t.track, ...t.scene); }, { track, scene: SCENE });
   await page.waitForFunction((t) => {
     try { return window.__apex.info().track === t; } catch { return false; }
   }, track, { timeout: WAIT_MS, polling: 100 });
-  await page.evaluate(() => {
+  if (FIELD) await page.evaluate(stageField, {});
+  else await page.evaluate(() => {
     const A = window.__apex;
     A.go();
     A.jump(0.1, 55, 0);
@@ -534,6 +551,7 @@ async function runOne(page, track, backend) {
     const ok = await page.waitForFunction(() => !!window.renderer, null, { timeout: WAIT_MS, polling: 100 })
       .then(() => true, () => false);
     if (!ok) throw new Error("TLX: window.renderer missing (need ?three-devtools=1)");
+    if (FIELD && !(await page.evaluate(installCarFamilies))) throw new Error("--field: no live backend to tag the car draws on");
     if (UPLOAD_CENSUS) await page.evaluate(installTlxUploadCensus);
     await page.evaluate(installTlxWrap, BAND_M);
   } else {
@@ -553,7 +571,11 @@ async function runOne(page, track, backend) {
     state.chunkTotal = 0;
     if (uploads) uploads.on = true;
     try {
-      for (let i = 0; i < n; i++) {
+      // TLX: n PRESENTED frames, not n rAF ticks, which outrun the presents on a software adapter and can leave the
+      // window empty (as pass-census --park counts them). GLX and the upload census keep the tick count.
+      const P = () => window.GLX.__tlx.backendState().presents | 0;
+      const byPresent = backend === "tlx" && !uploads, p0 = byPresent ? P() : 0, end = performance.now() + 180000;
+      for (let i = 0; byPresent ? P() - p0 < n && performance.now() < end : i < n; i++) {
         A.setInput({ throttle: true, steer: 0.15 * Math.sin((i + 50) / 20) });
         await raf();
       }
@@ -646,6 +668,7 @@ async function runOne(page, track, backend) {
       perf,
       backendLive: (A.info && A.info().gfx) || null,
       uploadCensus,
+      scene: { skipBatches: backend === "tlx" ? window.GLX.__tlx.backendState().skipBatches : null, wetness: A.lightState().wetness, night: A.lightState().trackNight },
     };
   }, { n: FRAMES, backend, bandM: BAND_M });
   if (UPLOAD_CENSUS) {
@@ -701,7 +724,15 @@ async function runOne(page, track, backend) {
     mainCalls, mirrorCalls,
   });
 
+  let field = null;
+  if (FIELD) {
+    const cell = fieldCell(mainPassRows(captured.rows));
+    field = { ...cell, fails: fieldFails(cell, captured.scene) };
+  }
+
   return {
+    ...(SCENE.length ? { scene: { timeOfDay: TOD, weather: WX, ...captured.scene } } : {}),
+    ...(field ? { field } : {}),
     track, backend, frames: FRAMES, warm: WARM, bandM: BAND_M,
     stubbedLinks: backend === "tlx" && !REAL_LINK && !UPLOAD_CENSUS,
     ...(backend === "tlx" && LAB ? { lab: LAB } : {}),
@@ -749,7 +780,7 @@ async function main() {
         process.stderr.write(`mesh-census ${backend} ${track}…\n`);
         const ctx = await browser.newContext({ viewport: VIEWPORT });
         await ctx.addInitScript(initScript, { backend, stub: !REAL_LINK && !UPLOAD_CENSUS,
-          mobile: MOBILE, preset: PRESET, uploadCensus: UPLOAD_CENSUS });
+          mobile: MOBILE, preset: PRESET, uploadCensus: UPLOAD_CENSUS, ls: FIELD ? FIELD_LS : {} });
         const page = await ctx.newPage();
         page.on("pageerror", (e) => errors.push(`${backend}/${track}: ${String(e).slice(0, 180)}`));
         const q = backend === "tlx" ? "three-devtools=1" : "gfx=glx";
@@ -773,6 +804,10 @@ async function main() {
           }
           if (one.glxOracle && !one.glxOracle.err) {
             console.log(`glx build-oracle props bins: near ${one.glxOracle.propsNearTris} far ${one.glxOracle.propsFarTris} chunks ${one.glxOracle.chunks}`);
+          }
+          if (one.field) {
+            console.log(formatField(one.field, fieldTitle(one)));
+            for (const f of one.field.fails) { errors.push(`${backend}/${track}: field: ${f}`); console.error("field: " + f); process.exitCode = 1; }
           }
           console.log(`recommend: ${one.recommendation.summary}`);
         } catch (e) {
@@ -799,6 +834,8 @@ async function main() {
       lodPays: r.recommendation.lodPays,
       ...(r.uploadCensus ? { uploadCensus: r.uploadCensus } : {}),
       ...(r.lab ? { lab: r.lab } : {}),
+      ...(r.scene ? { scene: r.scene } : {}),
+      ...(r.field ? { field: r.field } : {}),
     })),
     errors: errors.length, pageErrors: errors,
   };
@@ -814,6 +851,8 @@ async function main() {
   }
   if (!results.length) process.exitCode = 1;
 }
+
+const fieldTitle = (r) => `field ${r.track} ${r.scene.timeOfDay} ${r.scene.weather} (skipBatches ${r.scene.skipBatches}, wetness ${r.scene.wetness}, night ${r.scene.night})`;
 
 /** Markdown table: one row per render target, per-frame means. */
 function formatTargets(rows) {
@@ -840,6 +879,7 @@ function buildMarkdown(results, summary) {
     if (r.shadowTable.length) lines.push(formatBandTable(r.shadowTable), "");
     lines.push(formatTargets(r.targets), "");
     lines.push(formatGroups(r.groups), "");
+    if (r.field) lines.push(formatField(r.field, fieldTitle(r)), "");
     lines.push(`- Pass totals: main **${r.passInfo.main.callsPerFrame}** calls / **${r.passInfo.main.trisPerFrame}** tris; mirror **${r.passInfo.mirror.callsPerFrame}** / **${r.passInfo.mirror.trisPerFrame}**.`);
     if (r.chunks) {
       lines.push(`- Chunks (main, TLX): visible **${r.chunks.visiblePerFrame}** / total **${r.chunks.totalPerFrame}** (culled **${r.chunks.culledPerFrame}**).`);

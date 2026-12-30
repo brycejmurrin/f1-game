@@ -215,7 +215,11 @@ run_mcp() {
   # Both the optional clone and pinned npm fallback take the same gated path;
   # an incompatible clone fails closed instead of silently bypassing the gate.
   runtime_bin="$(node "$PATCHER" --source-root "$source_root" --cache-root "$PATCH_CACHE_ROOT")"
-  exec node "$runtime_bin" "${MCP_ARGS[@]}" "$@"
+  mkdir -p "$ROOT/artifacts/chrome-devtools-mcp"
+  exec node "$runtime_bin" "${MCP_ARGS[@]}" \
+    --workspace "$ROOT/artifacts/chrome-devtools-mcp" \
+    --workspace "${TMPDIR:-/tmp}" \
+    "$@"
 }
 
 cmd_build() {
@@ -344,7 +348,7 @@ case "${1:-run}" in
   chrome-path) detect_chrome ;;
   clone) cmd_clone ;;
   build) cmd_build ;;
-  # Offline seams for tests/unit/chrome-devtools-mcp-pin-tag.test.mjs (#8677).
+  # Offline seams for tests/unit/chrome-server-fixes.test.mjs (#8677).
   pin-tags) printf '%s\n' "${MCP_PIN_TAGS[@]}" ;;
   checkout-pin) checkout_pin_tag "${2:?usage: $0 checkout-pin <git dir>}" ;;
   -h|--help|help)

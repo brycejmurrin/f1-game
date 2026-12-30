@@ -467,13 +467,13 @@ test.describe.parallel("Career — hub", () => {
       expect(await page.evaluate(() => localStorage.getItem("apex26.career.driver.0"))).toBeNull();
     }
     // Scientific notation is accepted only as its complete, in-range integer.
-    await number.fill("1e1");
+    await number.fill("4e1");
     await page.locator("#cr-go").click();
     await expect(page.locator("#cr-title")).toHaveText("CAREER 2026");
     const savedNumber = () => page.evaluate(() => JSON.parse(localStorage.getItem("apex26.career.driver.0")).driver.num);
-    expect(await savedNumber()).toBe(10);
+    expect(await savedNumber()).toBe(40);
     await page.reload();
-    expect(await savedNumber()).toBe(10);
+    expect(await savedNumber()).toBe(40);
   });
 
   test("the hub reports balance, reputation and the round", async ({ page }) => {
@@ -507,6 +507,29 @@ test.describe.parallel("Career — hub", () => {
     await page.locator("#cs-done").click();
     await expect(page.locator("#career")).toBeVisible();
     await expect(page.locator("#select")).toBeHidden();
+  });
+
+  test("#15754: both paid upgrade cards show their name on a phone, either way up", async ({ page }) => {
+    const PHONE = [{ width: 852, height: 393 }, { width: 393, height: 852 }];
+    await page.setViewportSize(PHONE[0]);
+    await boot(page);
+    await startCareer(page);
+    for (const vp of PHONE) {
+      await page.setViewportSize(vp);
+      await expect(page.locator("#cr-facility").getByText("Upgrade the factory")).toBeVisible();
+      await expect(page.locator("#cr-budget").getByText("Raise the fitted cap")).toBeVisible();
+      if (vp.height === 393) await expect(page.locator("#cr-history .cr-record-line")).toBeHidden();   // the plain cards stay short
+    }
+    await page.setViewportSize(PHONE[0]);
+    await page.evaluate(() => {
+      window.__apex.career({ flavour: "myteam", hire: "NKM", seed: 4242 });
+      const hire = Career.data().roster[0];
+      hire.left = 0;
+      hire.pending = { kind: "renew", ask: hire.salary + Career.HIRE_MIN };
+      Career.save();
+      window.__apex.career(true);
+    });
+    await expect(page.locator("#cr-rehire").getByText(/^Keep /)).toBeVisible();
   });
 });
 

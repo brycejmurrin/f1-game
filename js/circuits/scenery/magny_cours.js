@@ -646,7 +646,7 @@
       for (let i = 0; i < 3; i++) signBoard(K(0.379 + i * 0.011), 1, 7.5, "braking", 3 - i);
       // Hoarding behind the main-straight stand (gap 14) so panels do not share
       // a plane with the crowdBand (gap raised 3.4→7.5 had added a coplanar spot).
-      sponsorHoarding(0.948, 0.995, -1, 14, { h: 1.15, step: 12,
+      for (const [s0, s1] of [[0.948, 0.979], [0.984, 0.995]]) sponsorHoarding(s0, s1, -1, 14, { h: 1.15, step: 12,
         palette: [[0.08, 0.24, 0.62], [0.08, 0.24, 0.62], [0.93, 0.93, 0.92], [0.93, 0.93, 0.92], [0.82, 0.12, 0.14], [0.82, 0.12, 0.14]] });
       sponsorHoarding(0.018, 0.048, -1, 14, { h: 1.15, step: 12,
         palette: [[0.08, 0.24, 0.62], [0.08, 0.24, 0.62], [0.93, 0.93, 0.92], [0.93, 0.93, 0.92], [0.82, 0.12, 0.14], [0.82, 0.12, 0.14]] });

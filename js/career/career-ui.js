@@ -29,6 +29,7 @@ function create(G) {
   let draftFieldErr = null;    // { name?, code?, num? } inline errors for NEW CAREER
   let fundsOpen = false;      // the next hub build re-opens EXTRA FUNDS (its own buttons rebuilt it)
   let previewing = -1;        // the offer index the SIGN A CONTRACT compare preview shows, else -1
+  let signBtn = null;         // that preview's SIGN CONTRACT, in the sheet foot only while it is open
 
   function head(text, id) {
     const n = el("h3", "sel-label", text);
@@ -1205,18 +1206,19 @@ function create(G) {
       if (preview.fitted[cat] !== id) card.appendChild(el("p", "cg-p", "Works research retained: " + label(cat, preview.fitted[cat]) + "; current regulations substitute " + label(cat, id) + " on the car."));
     }
     if (preview.lostResearch.length) card.appendChild(el("p", "cg-p", "Research relinquished: " + preview.lostResearch.map(ownLabel).join(", ")));
-    const sign = el("button", "sel-edit", "SIGN CONTRACT"); sign.type = "button";
-    const cancel = el("button", "sel-edit", "CANCEL"); cancel.type = "button";
+    // The foot never scrolls: SIGN stands there beside BACK, in view as the preview opens (#15766).
+    const sign = el("button", "bigbtn", "SIGN CONTRACT"); sign.type = "button";
     const status = el("p", "cg-p"); status.setAttribute("role", "status");
     sign.onclick = () => { if (Career.acceptOffer(index, preview)) { closeOffers(); G.openCareer(); return; }
-      if (saveRefused()) { status.textContent = I18n.t("career.offer.notSaved", null, "Not saved — the contract is unsigned. Try again."); return; }
-      status.textContent = I18n.t("career.offer.changed", null, "The offer changed. Cancel and compare it again."); sign.disabled = true; };
-    cancel.onclick = () => backToOffers();
-    body.append(card, sign, cancel, status);
+      if (saveRefused()) { status.textContent = I18n.t("career.offer.notSaved", null, "Not saved — the contract is unsigned. Try again."); body.scrollTop = 0; return; }
+      status.textContent = I18n.t("career.offer.changed", null, "The offer changed. Go back and compare it again."); sign.disabled = true; body.scrollTop = 0; };
+    body.append(status, card);   // above the parts list, so a refusal is read without scrolling
+    dropSign(); signBtn = sign; $("co-back").parentNode.appendChild(sign);
     previewing = index; $("co-back").textContent = I18n.t("career.back", null, "BACK");
-    body.scrollTop = 0; cancel.focus({ preventScroll: true });
+    body.scrollTop = 0; $("co-back").focus({ preventScroll: true });
   }
-  // The preview is a step INSIDE the sheet: CANCEL, BACK and Escape (data-esc-close
+  function dropSign() { signBtn?.remove(); signBtn = null; }
+  // The preview is a step INSIDE the sheet: BACK and Escape (data-esc-close
   // clicks #co-back) return to the list with focus on the offer just compared;
   // only the list's DECIDE LATER closes the sheet (#5073).
   function backToOffers() {
@@ -1232,7 +1234,7 @@ function create(G) {
   function reviewSeason(c) {
     const body = $("co-body"), year = c.year;
     body.textContent = "";
-    previewing = -1;
+    previewing = -1; dropSign();
     $("co-title").textContent = I18n.t("career.season.review", { year }, "{year} SEASON REVIEW");
     $("co-back").textContent = I18n.t("career.back", null, "BACK");
     const driver = Career.driverStandings().find(r => r.id === GameStore.seasonDriverId(c.team, c.seat));
@@ -1278,7 +1280,7 @@ function create(G) {
     const c = Career.data();
     const body = $("co-body");
     body.textContent = "";
-    previewing = -1;
+    previewing = -1; dropSign();
     const hasOffers = !!c.offers?.length;
     $("co-back").textContent = hasOffers ? I18n.t("career.offers.later", null, "DECIDE LATER") : I18n.t("career.review.done", null, "DONE");
     const past = c.history[c.history.length - 1];
@@ -1465,7 +1467,7 @@ function create(G) {
   }
   let preseasonRun = 0;
   const selectTrack = (i) => { G.trackIdx = i; };   // the test's one G write: its circuit, then the round's back
-  function closeOffers() { Log.info("ui", "CareerUI.closeOffers"); Screens.go("career-offers", true); }
+  function closeOffers() { Log.info("ui", "CareerUI.closeOffers"); dropSign(); Screens.go("career-offers", true); }
 
   // Sums over the cumulative c.tally, NOT the history archive: the archive keeps
   // only the last HISTORY_MAX seasons, so a total read off it stopped climbing

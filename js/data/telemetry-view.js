@@ -713,24 +713,54 @@ const DataTelemetryView = (function () {
         detail.appendChild(replay);
       }
 
-      // currentCSSZoom reads 1 on a detached tree, so the ratio derived above
-      // missed any ancestor zoom. Re-derive it now that the canvases are live —
-      // otherwise the first paint is wrong-sized and the observer's initial fire
-      // rebuilds every layer a second time (the double-build it exists to avoid).
-      const liveRatio = viewRatio(c1);
-      if (liveRatio !== view.ratio) {
-        view.ratio = liveRatio;
-        sizeCanvas(c1, view.cw, view.ch, liveRatio);
-        view.chartBase = makeOffscreen(view.cw, view.ch, liveRatio);
-        if (view.delta) sizeDelta(view.dw, view.dh, liveRatio);
-        if (view.map) sizeMap(view, view.mw, view.mh, liveRatio);
-      }
+      // The size and ratio above were guessed on a detached tree: CSS stretches a 600 px guess to the
+      // real column, so the first frame painted too tall and the page jumped a frame later (#15702).
+      // Fit the live canvases before the first paint; the observer's initial fire then finds no change.
+      fitCanvases();
 
       attachScrub(c1, view);
       buildBases(view);
       paintFrame(view);
       updateTextSummary(view);
       lifecycle.setView(view);
+
+      // Match every canvas to its laid-out box and ratio; true when a buffer changed.
+      function fitCanvases() {
+        const mainW = mainArea.clientWidth - 32; // minus padding
+        if (mainW <= 0) return false;
+
+        // Wide layouts lift the CSS 600px cap. Match the live trace so the
+        // canvas aspect ratio keeps the gap in view, even at UI zoom.
+        const newCW = Math.min(1024, Math.max(260, view.chart.clientWidth || mainW));
+        const newCH = traceHeight(newCW);
+        // The ratio joins the change test — the house lesson from the circuit
+        // detail canvas: a DPR/zoom change under an unchanged box produced an
+        // identical key and the early return skipped the refit.
+        const newR = viewRatio(view.chart);
+
+        // Read BEFORE the chart branch overwrites view.ratio: the map below compares it too, and
+        // a DPR change under an unchanged box would otherwise leave the map at the old ratio.
+        const ratioChanged = view.ratio !== newR;
+        let resized = false;
+        if (view.cw !== newCW || view.ch !== newCH || (view.delta && view.dh !== deltaH(newCW, view)) || ratioChanged) {
+          view.ratio = newR;
+          view.cw = newCW; view.ch = newCH;
+          sizeCanvas(view.chart, newCW, newCH, newR);
+          view.chartBase = makeOffscreen(newCW, newCH, newR);
+          if (view.delta) sizeDelta(newCW, deltaH(newCW, view), newR);
+          resized = true;
+        }
+
+        if (view.map && sideArea.isConnected) {
+          const sideW = view.trackOnly ? view.mapFrame.clientWidth : sideArea.clientWidth - 24;
+          const mapH = view.trackOnly ? view.mapFrame.clientHeight : sideW;
+          if (sideW > 0 && mapH > 0 && (view.mw !== sideW || view.mh !== mapH || ratioChanged)) {
+            sizeMap(view, sideW, mapH, newR);
+            resized = true;
+          }
+        }
+        return resized;
+      }
 
       // Resize canvases when the popup is resized (e.g. orientation change)
       if (typeof ResizeObserver !== "undefined") {
@@ -742,41 +772,7 @@ const DataTelemetryView = (function () {
             roPending = false;
             if (!view.chart || !mainArea.isConnected) return;
             placeGauges();
-            const mainW = mainArea.clientWidth - 32; // minus padding
-            if (mainW <= 0) return;
-
-            // Wide layouts lift the CSS 600px cap. Match the live trace so the
-            // canvas aspect ratio keeps the gap in view, even at UI zoom.
-            const newCW = Math.min(1024, Math.max(260, view.chart.clientWidth || mainW));
-            const newCH = traceHeight(newCW);
-            // The ratio joins the change test — the house lesson from the circuit
-            // detail canvas: a DPR/zoom change under an unchanged box produced an
-            // identical key and the early return skipped the refit.
-            const newR = viewRatio(view.chart);
-
-            // Read BEFORE the chart branch overwrites view.ratio: the map below compares it too, and
-            // a DPR change under an unchanged box would otherwise leave the map at the old ratio.
-            const ratioChanged = view.ratio !== newR;
-            let resized = false;
-            if (view.cw !== newCW || view.ch !== newCH || (view.delta && view.dh !== deltaH(newCW, view)) || ratioChanged) {
-              view.ratio = newR;
-              view.cw = newCW; view.ch = newCH;
-              sizeCanvas(view.chart, newCW, newCH, newR);
-              view.chartBase = makeOffscreen(newCW, newCH, newR);
-              if (view.delta) sizeDelta(newCW, deltaH(newCW, view), newR);
-              resized = true;
-            }
-
-            if (view.map && sideArea.isConnected) {
-              const sideW = view.trackOnly ? view.mapFrame.clientWidth : sideArea.clientWidth - 24;
-              const mapH = view.trackOnly ? view.mapFrame.clientHeight : sideW;
-              if (sideW > 0 && mapH > 0 && (view.mw !== sideW || view.mh !== mapH || ratioChanged)) {
-                sizeMap(view, sideW, mapH, newR);
-                resized = true;
-              }
-            }
-
-            if (resized) {
+            if (fitCanvases()) {
               buildBases(view);
               paintFrame(view);
             }

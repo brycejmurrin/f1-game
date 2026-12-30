@@ -781,6 +781,7 @@ const CATALOG = [
         what: { type: "string" },
         id: { type: "string" },   // describe: prop:12 | corner:T3 | car:4 | span:2 (agent.mjs --id)
         radius: { type: "number" },
+        offset: { type: "integer", minimum: 0, maximum: 2147483647, description: "command model with detail full only: skip this many objects. While objectPage.more is true, pass objectPage.offset + objectPage.returned." },
         limit: { type: "number" },
         seconds: { type: "number" },
         weather: { type: "string" },
@@ -2054,6 +2055,9 @@ function buildArgv(name, args) {
     }
     case "apex_agent": {
       const command = args.command || "world";
+      if (args.offset !== undefined && (command !== "model" || args.detail !== "full")) {
+        badArgs("offset requires a full circuit model", 'Pass {"command":"model","detail":"full","offset":1000}, or omit offset.');
+      }
       // agent.mjs refuses a describe with no id, but only after a ~100 s browser boot. Say so before it.
       if (command === "describe" && !args.id) {
         badArgs("apex_agent describe needs id", 'Pass {"command":"describe","id":"corner:T3"}: ids look like "prop:12", "corner:T3", "car:4", "span:2" (scene / track / field return them).');
@@ -2074,6 +2078,7 @@ function buildArgv(name, args) {
         ["what", args.what],
         ["id", args.id],
         ["radius", args.radius],
+        ["offset", args.offset],
         ["limit", args.limit],
         ["seconds", args.seconds],
         ["weather", args.weather],
@@ -2488,7 +2493,7 @@ function handleHelp(args = {}) {
       ok: true, tools, legacyRoutes,
       preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)),
       routes: ROUTES,
-      hint: legacyRoutes.length ? "legacyRoutes stay callable by name for scripts; tools/list and this default list are the 28 published tools." : undefined,
+      hint: legacyRoutes.length ? `legacyRoutes stay callable by name for scripts; this default list is the ${tools.length} published tools (tools/list through the output gateway adds output_read).` : undefined,
     });
   }
   const t = CATALOG.find((c) => c.name === args.tool);

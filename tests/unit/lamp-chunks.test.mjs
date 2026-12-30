@@ -620,7 +620,7 @@ test("TLX fills the active lamp, index and grid data without clearing texture ca
   }
   const texture = (n) => ({ image: { data: new CountedTexture(n) } });
   const gpu = { LAMPS: 1024, IDXW: 256, G: 256, lampTex: texture(1024 * 16),
-    idxTex: texture(256 * 256), gridTex: texture(256 * 256 * 2) };
+    idxTex: texture(256 * 256 * 5), gridTex: texture(256 * 256 * 2) };
   const uniforms = { lgOn: {}, lgCell: {}, lgIdxW: {}, lgOrigin: { value: { set() {} } }, lgSize: { value: { set() {} } } };
   const shell = { TLXShaders: {} };
   const upload = new Function("window", "LampChunks", readFileSync(join(ROOT, "js/render/three/tsl-lamp-grid.js"), "utf8") + ";return window.TLXShaders;")(shell, LampChunks)
@@ -635,7 +635,7 @@ test("TLX fills the active lamp, index and grid data without clearing texture ca
         Array.from(grid.data.subarray(z * grid.gw * 2, (z + 1) * grid.gw * 2)));
     }
     const indices = grid.concat || table.concat;
-    assert.deepEqual(Array.from(gpu.idxTex.image.data.subarray(0, indices.length)), Array.from(indices));
+    assert.deepEqual(Array.from(gpu.idxTex.image.data.subarray(256 * 256 * 4, 256 * 256 * 4 + indices.length)), Array.from(indices));
     for (let i = 0; i < lights.length / 15; i++) assert.equal(gpu.lampTex.image.data[16 * i + 3], lights[i * 15 + 6]);
   }
   assert.equal(clearWrites, 0, "active data is overwritten and bounds exclude the remaining texels");

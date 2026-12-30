@@ -565,7 +565,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `lampFlicker` | LAMP FLICKER | 0 … 0.6 | 0.1 | — | ✓ | frame-lights.js |
 | `beamCone` | BEAM CONE WIDTH | 0.08 … 2.2 | 1 | — | ✓ | track-lights.js×3 |
 | `beamCore` | BEAM CORE | 0.3 … 1.5 | 1 | — | ✓ | track-lights.js |
-| `lampWallSpill` | LAMP WALL SPILL | 0 … 3 | 1 | `uLampWallSpill` |   | — |
+| `lampWallSpill` | LAMP WALL SPILL | 0 … 3 | 1 | `uLampWallSpill` | ✓ | — |
 
 ### BEHAVIOUR
 
@@ -611,7 +611,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `fogDensityMul` | FOG DENSITY | 0 … 3.625 | 1 | `uFogDensity` | ✓ | game.js×2, atmosphere.js×3 |
 | `fogHeight` | FOG HEIGHT FALLOFF | 0 … 0.25 | 0.018 | `uFogHeight` | ✓ | visor-optics-light.js, visor-optics.js×2, game.js×5, glx.js×4 |
 | `fogTint` | FOG WARM / COOL | -6 … 3.9 | 0 | `uFogTint` | ✓ | — |
-| `fogColorSat` | FOG COLOUR SATURATION | 0 … 2.5 | 1 | — |   | atmosphere.js×2 |
+| `fogColorSat` | FOG COLOUR SATURATION | 0 … 2.5 | 1 | — | ✓ | atmosphere.js×2 |
 | `mistDensity` | GROUND MIST | 0 … 3.75 | 1 | `uGroundMist` | ✓ | game.js×3 |
 | `mistHeight` | MIST HEIGHT BAND | 0.05 … 0.675 | 0.3 | `uMistHeight` | ✓ | — |
 | `lampFogBase` | FOG GLOW BASE | 0 … 0.9 | 0.45 | — | ✓ | game.js |
@@ -650,7 +650,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | id | slider | range | def | uniform | preset | consumed in |
 |---|---|---|---|---|---|---|
 | `carReflect` | CAR REFLECTION | 0 … 1 | 0.05 | `uCarReflect` | ✓ | game.js×2, setup-camera.js, post.js×6 |
-| `carEnvCube` | ENV REFLECTION | 0 … 1 | 0.3 | — | ✓ | game.js, glx.js×2 |
+| `carEnvCube` | ENV REFLECTION | 0 … 1 | 0.3 | — | ✓ | game.js, renderer-picker.js, glx.js×2 |
 | `carGloss` | PAINT GLOSS | 0.2 … 1.4 | 1 | `uCarGloss` | ✓ | grade-tint.js |
 | `carSpecular` | PAINT SPECULAR | 0 … 2.5 | 1 | — | ✓ | grade-tint.js |
 | `carClearcoat` | CLEARCOAT | 0 … 1 | 0.05 | — | ✓ | grade-tint.js |
@@ -673,7 +673,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `cloudSpeed` | CLOUD SPEED | 0 … 2.5 | 1 | `uCloudSpeed` |   | game.js×4, glx.js×2, post.js |
 | `starBright` | STAR BRIGHTNESS | 0 … 2.5 | 1 | `uStarBright` | ✓ | game.js×2, glx.js×2 |
 | `starDensity` | STAR DENSITY | 0.2 … 2.2 | 1 | `uStarDensity` |   | game.js×2, glx.js×2 |
-| `skyGrad` | SKY GRADIENT | 0.03 … 0.829 | 0.35 | `uSkyGrad` |   | game.js×2, glx.js×2 |
+| `skyGrad` | SKY GRADIENT | 0.03 … 0.829 | 0.35 | `uSkyGrad` | ✓ | game.js×2, glx.js×2 |
 | `daySkyBlue` | DAY SKY BLUE | 0 … 2 | 1 | `uDaySkyBlue` | ✓ | game.js×2, glx.js×2 |
 | `mieScatter` | SKY SUN GLOW | 0 … 2.5 | 1 | `uMieScatter` | ✓ | game.js×2, glx.js×2 |
 | `cloudSilver` | CLOUD SILVER LINING | 0 … 2.5 | 1 | `uCloudSilver` | ✓ | game.js×2, glx.js×2 |
@@ -684,9 +684,9 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `starSize` | STAR SIZE | 0.2 … 2.2 | 1 | `uStarSize` |   | game.js×2, glx.js |
 | `starTwinkle` | STAR TWINKLE | 0 … 4 | 1 | `uStarTwinkle` |   | game.js×2, glx.js×2 |
 | `moonDiscSize` | MOON DISC SIZE | 0.06 … 2.405 | 1 | `uMoonDiscSize` |   | game.js×2, glx.js |
-| `moonHalo` | MOON HALO SPREAD | 0 … 2.5 | 1 | `uMoonHalo` |   | game.js×2, glx.js×2 |
-| `cityGlowReach` | CITY GLOW REACH | 0.04 … 2.44 | 1 | `uCityGlowReach` |   | game.js×2, glx.js×2 |
-| `cloudDef` | CLOUD DEFINITION | 0 … 1.2 | 1 | `uCloudDef` |   | game.js×2, glx.js×2 |
+| `moonHalo` | MOON HALO SPREAD | 0 … 2.5 | 1 | `uMoonHalo` | ✓ | game.js×2, glx.js×2 |
+| `cityGlowReach` | CITY GLOW REACH | 0.04 … 2.44 | 1 | `uCityGlowReach` | ✓ | game.js×2, glx.js×2 |
+| `cloudDef` | CLOUD DEFINITION | 0 … 1.2 | 1 | `uCloudDef` | ✓ | game.js×2, glx.js×2 |
 | `skyColorSat` | SKY COLOUR SATURATION | 0 … 2.5 | 1 | — | ✓ | atmosphere.js×2 |
 | `wetness` | WETNESS | -0.05 … 1 | -0.05 | — |   | apex.js×2, game.js×12, ai-pitwall.js, driving-coach.js, pit-strategy.js, race-control.js, real-race.js, weather-arc.js×8, glx.js×2, lamp-streak.js, puddles.js×2 |
 | `rainCount` | RAIN INTENSITY | 20 … 1000 | 360 | — | ✓ | particles.js×2 |
@@ -793,7 +793,7 @@ Two tools exist for measuring and visualising slider effects. They use
 | Camera lock | Yes — `A.view({eye,target})` pinned between shots | No — each shot parks fresh |
 | renderClock | Pinned to 0 (no sky drift) | Not pinned |
 | Pixel diff | `filter.png`, `heat.png`, MAD/p99 stats | No — raw screenshots only |
-| Stitched sheet | `sheet.png` per knob | `docs/look-survey/<id>_grid.png` (via look-survey-sheet.py; commit on `track-survey-assets`) |
+| Stitched sheet | `sheet.png` per knob | `artifacts/lighting/sheets/<id>_grid.png` (via look-survey-sheet.py; gitignored, publish through the evidence workflow) |
 | Can run together | **No** — check `pgrep -a chromium` first | **No** |
 
 ### slider-effect quick reference

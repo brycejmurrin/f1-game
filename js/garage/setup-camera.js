@@ -1067,22 +1067,30 @@ const _spInvProj = new Float32Array(16);
 const _spEye = [0, 0, 0], _spUp = [0, 1, 0], _spSun = [0, 0.86, 0.51];
 const _spLiv = () => resolveLivery(Teams.LIST[G.teamIdx]);   // memoised on store.rev
 // Phone fill-rate. The bay shares the race framebuffer and the governor never
-// ticks here, so renderScale stays 1 under a 1.5× DPR — including the pixels
-// hidden by the sheet. 0.72 brings a 1.5× phone back to about 1× CSS pixels.
-// Restored on the first world frame (endGarageRes). Photo studio stays sharp.
+// ticks here, so 0.72 brings a 1.5× phone back to about 1× CSS pixels, including
+// the pixels hidden by the sheet. RESOLUTION on HIGH or MAX is the player asking
+// for a sharp picture, so the bay then keeps the race's scale (#15768). Restored
+// on the first world frame (endGarageRes). Photo studio stays sharp.
 const GARAGE_PHONE_SCALE = 0.72;
-let _resPinned = false, _resPrev = 1;
+let _resPinned = false, _resPrev = 1, _resSet = 1, _resPick = "";
+const resPick = () => { const { defaultResMode } = UiScale; return G.store.get("resMode", defaultResMode()); };   // as js/ui/scale.js reads it
 function pinGarageRes() {
-  if (_resPinned || !gfx.isMobile || !gfx.setRenderScale || !gfx.getRenderScale) return;
+  if (!gfx.isMobile || !gfx.setRenderScale || !gfx.getRenderScale) return;
+  const pick = resPick();
+  if (_resPinned && pick !== _resPick) endGarageRes();
+  if (_resPinned || pick === "high" || pick === "max") return;
   const cur = gfx.getRenderScale();
   _resPrev = cur;
+  _resPick = pick;
   _resPinned = true;
   if (cur > GARAGE_PHONE_SCALE + 0.02) gfx.setRenderScale(GARAGE_PHONE_SCALE);
+  _resSet = gfx.getRenderScale();
 }
 function endGarageRes() {
   if (!_resPinned) return;
   _resPinned = false;
-  if (gfx.setRenderScale) gfx.setRenderScale(_resPrev || 1);
+  // A RESOLUTION pick under the pin has set its own scale (applyResMode): keep that one.
+  if (Math.abs(gfx.getRenderScale() - _resSet) < 0.01) gfx.setRenderScale(_resPrev || 1);
 }
 // Panel coverage does not move with the turntable. Cache the rects until the
 // canvas, the sheet, the camera strip, or CSS zoom actually changes.
@@ -1421,6 +1429,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
   context.reflectionHull = concept ? concept.hull : _spHull;
   context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
+  // GarageScene.draw paints this sky before the see-through floor, which writes no depth to hold it off (#15843).
+  context.outsideSky = outside ? outside.sky : null;
+  if (outside) { M4.invertTo(exteriorSkyInv, _spVP); outside.sky.invViewProj = exteriorSkyInv; outside.sky.time = sceneTime / 1000; }
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
   if (model && driveOut) model.departure(gfx, arrivalCar, spMat, team, garageSeat(), liv, _spWheelDistance, _spWheelSteer);
   else { gfx.draw(carMesh, arrivalCar, spMat); if (concept) model.drawGlass(gfx, arrivalCar); }
@@ -1457,10 +1468,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // any earlier the opaque car would paint straight over them — and at high
   // elevation the ceiling fixtures sit between the eye and the car.
   gfx.drawGlow(lightsRig, PostCommon.softwareGlowScale(GarageScene.glareStr() * glareScale() * moodDef().glare));
-  if (outside && gfx.drawSky) {
-    M4.invertTo(exteriorSkyInv, _spVP); outside.sky.invViewProj = exteriorSkyInv; outside.sky.time = sceneTime / 1000; gfx.drawSky(outside.sky);
-    if (exterior.drawWeather) exterior.drawWeather(sceneTime, reducedMotion());
-  }
+  if (outside && exterior.drawWeather) exterior.drawWeather(sceneTime, reducedMotion());
   const photoFocus = photoLens && gfx.photoFocusAvailable?.() ? photoLens.focus : undefined;
   gfx.present(presentOpts(undefined, photoFocus));
   return !(gfx.warming && gfx.warming());

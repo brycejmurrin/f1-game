@@ -68,6 +68,7 @@ body:has(> #garrival:not([hidden])) {
      var() references against this element's own computed values, so the
      flying override and the wide-rail override below both flow through without
      repeating this formula. */
+  --dock-inset: calc(var(--sar) + 8px);
   --dock-px: calc((var(--dock-w) + 8px + var(--sar)) * var(--ui-scale));
 }
 #lighting-inner, #camtune-inner, #flyby-inner, #freecam-inner, #garrival-inner { --fit-at: 200px; }
@@ -232,7 +233,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
      --sheet-eff-scale covers the fit-capped case. */
   left: auto;
   top: calc((var(--sat) + 8px) / var(--sheet-eff-scale, var(--ui-scale)));
-  right: calc((var(--sar) + 8px) / var(--sheet-eff-scale, var(--ui-scale)));
+  right: calc(var(--dock-inset) / var(--sheet-eff-scale, var(--ui-scale)));
   bottom: calc((var(--sab) + 8px) / var(--sheet-eff-scale, var(--ui-scale)));
   transform: none;
   width: var(--dock-w);
@@ -813,18 +814,17 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   padding: calc(var(--gap) / 2) calc(var(--gap) * 5 / 6);
   font-size: var(--fs-micro); min-height: var(--tap-paint);
 }
-/* LANDSCAPE PHONE, tools open (#14017 N3): FLY's rail (scrub, twelve shot chips, ADD / DUPE / DEL) needs the whole
-   sheet as its ONE scroller, foot pinned; the other editors keep the drawer rule in the short-workspace bodies. */
+/* An expanded flyby drawer gets the space between toolbar and DONE.
+   Put the shot actions first so the scrubber and shot strip cannot push
+   them across the lower edge. Folding the drawer restores the slider pane. */
 @media (orientation: landscape) {
-  #flyby-inner.editor-workspace[data-density="compact"][data-editor-view]:not([data-rail="on"], [data-editor-view="preview"]):has(> .ew-tools[open]) {
-    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
-    & > .ew-tools[open] { flex: none; max-height: none; overflow: visible; }
-    & #fb-rows { flex: none; max-height: none; overflow-y: visible; }
-    & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
+  #flyby-inner.editor-workspace[data-density="compact"][data-editor-view="edit"]:not([data-rail="on"]):has(> .ew-tools[open]) {
+    & > .ew-tools[open] { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
+    & #fb-ops { order: -1; }
+    & #fb-rows { display: none; }
   }
 }
-/* FLY's sheet is the scroller there, so ScrollFade tags the SHEET (#14347); its mask would fade the pinned DONE. The same cue is
-   painted off the foot (over the rows, under its buttons) and at the top for the thumb; height 0 while an edge hides nothing. */
+/* If the sheet itself scrolls, paint its cues without masking DONE (#14347). */
 #flyby-inner { --fb-cue: var(--sfade-b); --fb-top: var(--sfade-t); mask-image: none; -webkit-mask-image: none; }
 #flyby-inner > .sheet-foot::after { content: ""; position: absolute; z-index: -1; pointer-events: none;
   left: calc(var(--gap) * -7 / 6); right: calc(var(--gap) * -7 / 6); bottom: calc(var(--gap) * -5 / 6);
@@ -1500,7 +1500,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
    fade alone is the cue. overflow-x is hidden below because the tab strips' side bleed read as a sideways scroll. */
 .editor-workspace > .ew-tools.sf-scroll::before { display: none; }
 /* THE SHORT WORKSPACE, twice (UI scaling contract gap 24): height = sheet density (--compact-at: 620px, in sheet px, so
-   UI SIZE moves it); width = a 600 px media branch. One prelude can't hold both: keep the two bodies identical. Tools open
+   UI SIZE moves it); narrow windows and portrait bottom sheets use the media branch. One prelude can't hold both: keep the two bodies identical. Tools open
    (#14171): a 35% drawer cut RESET / COPY VALUES; the drawer takes its height, the rows (basis 0) the rest, and it scrolls
    only once rows hit their tap floor. The sheet stays clipped, never a second scroller (arrange-safe-area #6596). */
 .editor-workspace[data-density="compact"] {
@@ -1519,7 +1519,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
 /* A SHORT workspace drops the "Auto-saved · …" note (#5215): in FLY at 852x283 it took two lines and left #lt-rows one
    slider row (51 px). Height only, so it stays out of the identical pair of bodies around it. */
 .editor-workspace[data-density="compact"] .ew-note { display: none; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (orientation: portrait) {
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] { overflow: hidden; }
   .editor-workspace .ew-tools { display: block; flex: 0 0 auto; }
   .editor-workspace .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }

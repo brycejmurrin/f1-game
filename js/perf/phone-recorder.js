@@ -17,8 +17,10 @@
    READ-ONLY ON THE GOVERNOR: PerfGov.frameStats()/tier()/userTier()/autoShed()
    are read, never written. The GPU-disjoint timer is NOT touched (a synchronous
    round trip on phones). The only per-frame cost while recording is one rAF
-   callback that stores one interval and compares four render-rate fields. A recording is mirrored to apex26.phoneRec
-   after each sample so an iOS tab kill mid-soak does not lose it. */
+   callback that stores one interval and compares four render-rate fields. After each sample only the newest
+   BLOCK_SAMPLES go to storage (apex26.phoneRec.<n>): a write of the whole recording was a hitch the recorder then
+   logged, growing with its length (#15640). START and STOP write apex26.phoneRec in full; adopt() joins the blocks an
+   iOS tab kill left behind. */
 const PhoneRecorder = (function () {
   "use strict";
 
@@ -31,6 +33,8 @@ const PhoneRecorder = (function () {
   const MAX_SAMPLES = 600;
   const MAX_EVENTS = 50;
   const MAX_SAVE_CHARS = 600000;
+  const BLOCK_SAMPLES = 8;
+  const BLOCKS = Math.ceil(MAX_SAMPLES / BLOCK_SAMPLES) + 1;   // every slot a recording can use
 
   const HOWTO_GPU = "GPU TEST: one tap, about 3 min hands-free (dry Monza, helmet camera). It times the frame at resolution 0.5 / 0.75 / 1.0 and with the mirror off, then stops; tap SHARE and send the file.";
   const HOWTO_AUTO = "AUTO SOAK: one tap runs a hands-free 15 min wet Monza race. Set the phone down, screen on, this page in front (a locked or backgrounded page pauses), Low Power Mode off; it stops itself, then tap SHARE.";
@@ -169,8 +173,9 @@ const PhoneRecorder = (function () {
         return { pick: (L.RendererPicker && L.RendererPicker.liveBackend && L.RendererPicker.liveBackend()) || "",
           api: t && t.api || null, path: t && t.path || null, pin: t && t.pin != null ? String(t.pin) : null }; }, null),
       // Per-subsystem JS ms/frame over the span ring's last ~8.5 s (PerfSpans is ON only while recording).
+      // mean and n are PerfSpans' running totals since the page loaded: on a 1 ms clock only a mean separates 0.6 ms from 0.9 ms. All are CPU time.
       spans: safe(() => { const st = L.PerfSpans.stats(); const o = {};
-        for (const k of Object.keys(st)) o[k] = { p50: st[k].p50, p95: st[k].p95, p99: st[k].p99 }; return o; }, null),
+        for (const k of Object.keys(st)) o[k] = { mean: st[k].mean, n: st[k].n, p50: st[k].p50, p95: st[k].p95, p99: st[k].p99 }; return o; }, null),
       visibility: safe(() => document.visibilityState, null),
       // The backend's GPU frame timer (three's timestamp feature: WebGPU timestamp-query or
       // EXT_disjoint_timer_query_webgl2). Read only; GPU TEST turns it on. ms -1 = no result.
@@ -180,6 +185,7 @@ const PhoneRecorder = (function () {
     return o;
   }
 
+  const slotKey = (slot) => (slot == null ? KEY : KEY + "." + slot);
   function liveEnv() {
     const w = g(); const L = scope();
     const env = {
@@ -188,8 +194,10 @@ const PhoneRecorder = (function () {
       facts: liveFacts, sample: liveSample,
       renderRate: () => safe(() => L.RenderRate.state(), null),
       spans: (on) => safe(() => { const S = L.PerfSpans; if (!S) return null; if (on) { env._spansWas = S.isOn(); S.on(true); } else if (!env._spansWas) S.on(false); }, null),
-      save: (txt) => safe(() => { if (L.GameStore && L.GameStore.store) return L.GameStore.store.rawSet(KEY, txt); w.localStorage.setItem(KEY, txt); }, null),
-      load: () => safe(() => (L.GameStore && L.GameStore.store ? L.GameStore.store.raw(KEY) : w.localStorage.getItem(KEY)), null),
+      // No slot: the recording. A slot: one of its blocks.
+      save: (txt, slot) => PerfSpans.rawStore(slotKey(slot)).set(txt),
+      load: (slot) => PerfSpans.rawStore(slotKey(slot)).get(),
+      drop: (slot) => PerfSpans.rawStore(slotKey(slot)).del(),
     };
     return env;
   }
@@ -201,8 +209,10 @@ const PhoneRecorder = (function () {
     let lastFrameAt = 0; let deltas = [];
     const intervals = new Float64Array(WINDOW_FRAMES); let intervalAt = 0; let intervalCount = 0;
     let lastGateSample = null, lastRate = null;
-    // Halvings the last persist needed; a recording only grows, so start there (#13723).
+    // Halvings the last full persist needed; a recording only grows, so start there (#13723).
     let mirrorShift = 0;
+    // The block being filled, its first sample, the oldest block kept, and the characters each one holds.
+    let blockNo = 0, blockFrom = 0, blockOldest = 0, blockChars = [], fullChars = 0;
 
     // Per-frame: compare the four raw fields; build the event object only on a change (#12617).
     function observeRate(rate) {
@@ -246,21 +256,39 @@ const PhoneRecorder = (function () {
       }
       if (rec.samples.length < MAX_SAMPLES) rec.samples.push(s); else rec.truncated = true;
       lastSampleAt = env.now(); framesSince = 0;
-      persist();
+      if (trigger === "start") persist(); else persistBlock();
       return s;
     }
+    // One block: the recording's own fields plus its newest samples, so the cost never grows with the recording.
+    function persistBlock() {
+      if (rec.samples.length - blockFrom > BLOCK_SAMPLES) { blockFrom += BLOCK_SAMPLES; blockNo++; }
+      const txt = JSON.stringify(Object.assign({}, rec, { samples: rec.samples.slice(blockFrom), block: blockNo }));
+      blockChars[blockNo] = txt.length;
+      let held = fullChars; for (let i = blockOldest; i <= blockNo; i++) held += blockChars[i];
+      // Over the storage budget, or refused, the OLDEST blocks go: the newest samples are the ones a tab kill must not lose.
+      // The last block is always tried.
+      while (((held > MAX_SAVE_CHARS && blockOldest < blockNo) || env.save(txt, blockNo) === false) && blockOldest < blockNo) {
+        held -= blockChars[blockOldest]; if (env.drop) env.drop(blockOldest); blockOldest++;
+      }
+    }
+    // The whole recording, in place of its blocks. Never from a periodic sample.
     function persist() {
       const n = rec ? rec.samples.length : 0;
-      let s = rec ? mirrorShift : 0, keep, txt;
+      let keep, txt;
+      // Blocks first: both copies at once could pass the origin's quota. Every slot, for a killed run's leftovers.
+      if (env.drop) for (let i = 0; i < BLOCKS; i++) env.drop(i);
+      blockNo = blockOldest = 0; blockFrom = n; blockChars = []; fullChars = 0;
       // Over the storage budget: mirror the NEWEST samples. Skipping the write left an older, smaller copy
       // in storage, which adopt() then loaded as the latest after a tab kill. SHARE still carries every sample.
-      for (;; s++) {
+      for (let s = mirrorShift;; s++) {
         keep = n >> s;
         txt = s ? JSON.stringify(Object.assign({}, rec, { samples: keep ? rec.samples.slice(-keep) : [], truncated: true, mirroredSamples: keep })) : serialize();
-        if (txt.length <= MAX_SAVE_CHARS || !keep) break;
+        // Refused by a nearly full origin: a smaller copy still beats losing the run. Only the budget's cut is kept
+        // for the next write; the origin may have room by then.
+        if (txt.length > MAX_SAVE_CHARS) mirrorShift = s + 1;
+        else if (env.save(txt) !== false) { fullChars = txt.length; break; }
+        if (!keep) break;
       }
-      mirrorShift = s;
-      if (txt.length <= MAX_SAVE_CHARS) env.save(txt);
     }
     function start(opts) {
       if (on) return false;
@@ -318,12 +346,40 @@ const PhoneRecorder = (function () {
     function adopt(txt) {   // a previous recording read back from storage
       const o = safe(() => JSON.parse(txt), null);
       if (!o || o.schema !== SCHEMA || !Array.isArray(o.samples) || !Array.isArray(o.events) || on) return false;
-      rec = o; mirrorShift = 0; return true;
+      rec = o; mirrorShift = 0;
+      if (!o.endedAt && joinBlocks()) persist();
+      return true;
+    }
+    // A recording killed before stop(): its samples since START are in the blocks. False when there are none (one
+    // saved by an older build, or killed before its second sample).
+    function joinBlocks() {
+      const found = [];
+      for (let i = 0; i < BLOCKS; i++) {
+        const b = safe(() => JSON.parse(env.load(i)), null);
+        if (b && b.schema === SCHEMA && b.startedAt === rec.startedAt && b.block === i && Array.isArray(b.samples) && Array.isArray(b.events)) found.push(b);
+      }
+      if (!found.length) return false;
+      const newest = found[found.length - 1], samples = rec.samples.slice();
+      // By sample number: another tab's boot may have folded a live recording's blocks already, and the storage budget
+      // may have dropped some.
+      let lost = false;
+      for (const b of found) for (const s of b.samples) {
+        const last = samples.length ? samples[samples.length - 1].n : -1;
+        if (s.n <= last) continue;
+        if (s.n > last + 1) lost = true;
+        samples.push(s);
+      }
+      const was = rec; rec = Object.assign({}, newest, { samples });
+      delete rec.block;
+      if (lost || was.mirroredSamples != null) { rec.truncated = true; rec.mirroredSamples = samples.length; }
+      return true;
     }
     // A finished sub-run (GPU TEST, gpu-test-run.js) files its result on the record; SHARE carries it.
     function attach(key, val) { if (!rec) return false; rec[key] = val; persist(); return true; }
+    // One whole stored copy of a live recording now, for a reader that knows only KEY (bench-run.js).
+    function fold() { if (!on) return false; persist(); return true; }
     return {
-      start, stop, frame, event, visibility, sample, serialize, adopt, attach,
+      start, stop, frame, event, visibility, sample, serialize, adopt, attach, fold,
       isOn: () => on, record: () => rec,
       elapsedMs: () => (on ? env.now() - t0 : 0),
       count: () => (rec ? rec.samples.length : 0),
@@ -547,6 +603,8 @@ const PhoneRecorder = (function () {
     start: (owner) => { const ok = recorder().start({ owner }); kick(); paintBadge(); paintUI(); return ok; },
     stop: (owner) => { const ok = recorder().stop(owner); paintBadge(); paintUI(); return ok; },
     attach: (key, val) => recorder().attach(key, val),
+    // Before a benchmark copies the save: a killed run not yet read back is adopted first, which folds it too.
+    fold: () => { const r = recorder(); if (!r.record()) { const txt = liveEnv().load(); return !!txt && r.adopt(txt); } return r.fold(); },
     isOn: () => recorder().isOn(), json: () => recorder().serialize(),
   };
 })();

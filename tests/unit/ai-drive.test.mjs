@@ -224,6 +224,21 @@ test("awareness shortens the stuck dig-out threshold", () => {
   assert.ok(A.stuckThreshold(mid) > 0.4 && A.stuckThreshold(mid) < 1.2);
 });
 
+test("local wetness and fog widen open headway without stacking or costing a pass (#15548)", () => {
+  const gap = (wet, fog, tight = 0, street = false, speed = 40) =>
+    A.followGap(mid, street, speed, tight, null, 0, null, null, 0, wet, fog);
+  const dry = A.followGap(mid, false, 40);
+  assert.equal(gap(0, false), dry);
+  const at40 = seconds => 6 + 40 * (A._t.followTime(mid) + seconds);
+  assert.equal(gap(0.5, false), at40(0.05));
+  assert.equal(gap(1, false), at40(0.10));
+  assert.equal(gap(0, true), at40(0.10));
+  assert.equal(gap(1, true), at40(0.10));
+  assert.equal(gap(1, true, 1), gap(0, false, 1), "latched, armed or towing");
+  assert.equal(gap(1, true, 0, true), gap(0, false, 0, true), "street metre gap");
+  assert.equal(gap(1, true, 0, false, 70), 28);
+});
+
 test("the follow gap is a time headway: s0 + v·T, awareness widens T", () => {
   assert.equal(A._t.followBase(false), 6);
   assert.equal(A._t.followBase(true), 8);
@@ -1150,6 +1165,29 @@ test("trail steps read the tick-start snapshot, not a neighbour already moved th
   assert.equal(A.trailYieldStep(lead, tr, false), true);
   assert.equal(lead._trYT, 20, "0.5 s back by snapshot (25 m at 50 m/s): the full trail time");
   assert.equal(lead._trYS, 1, "steps away from the trailer's snapshot side (x -1), not its live x 3");
+});
+
+// #15550: the snapshot fields start as NaN (CarFields.predeclare), and a JSON save writes that NaN as null.
+test("a car with no snapshot yet (NaN, null or absent) falls back to its live prog, x and speed", () => {
+  for (const none of [NaN, null, undefined]) {
+    const bare = { _snapProg: none, _snapX: none, _snapSpeed: none };
+    const a1 = { prog: 1059, speed: 50, tierV: 1, skill: 0.99, pitState: "none", ...bare };
+    const c1 = { prog: 1000, speed: 50, tierV: 1, skill: 1, trailT: 10, _trOf: a1, ...bare };
+    A.trailStep(c1, a1, true, false, 1 / 60);
+    assert.ok(c1.trailT > 10, `${none}: 59 m behind by live prog, inside the 60 m window`);
+    for (const [leadX, trX, side] of [[0, 3, -1], [0, -3, 1], [4, 3, 1]]) {
+      const lead = { prog: 1000, x: leadX, ...bare };
+      const tr = { prog: 955, x: trX, speed: 50, trailT: 20, _trOf: lead, passOf: null, ...bare };
+      assert.equal(A.trailYieldStep(lead, tr, false), true, `${none}: 0.9 s back by live prog and speed`);
+      assert.ok(Math.abs(lead._trYT - 10) < 1e-9, `${none}: half the trail time (${lead._trYT})`);
+      assert.equal(lead._trYS, side, `${none}: live x ${leadX} against ${trX}`);
+    }
+    const L = 5000, me = { prog: 3 * L + 1000, x: 0 };
+    const lapper = (x) => ({ prog: me.prog + L - 30, x, ...bare });
+    const near = lapper(0);
+    assert.equal(A.lapperBehind(me, [near, me], L, 72, false).o, near, `${none}: found in our lane by live x`);
+    assert.equal(A.lapperBehind(me, [lapper(8), me], L, 72, false).o, null, `${none}: live x 8 m off is another lane`);
+  }
 });
 
 test("side-by-side decisions reuse the human flag without retaining the other car", () => {

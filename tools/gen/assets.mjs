@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * @doc Author-time asset bake CLI: `bake-synthetic[-models]`, `bake-atlas`, `bake-model`, `verify` (licence + md5 + budget).
+ * @doc Author-time asset bake CLI: `bake-synthetic`, `bake-atlas`, `bake-model`, `verify` (licence + md5 + budget).
  * @skill asset-pack
  * Apex 26 — asset bake CLI.  AUTHOR-TIME ONLY: never loaded by the game, never
  * run by a normal test pass.  Produces `assets/pack/`, which js/render/shared/assets.js
@@ -607,8 +607,6 @@ function bakeSynthetic(args) {
   writeManifest(m);
   credits();
   report(m);
-  // Optional: also prune retired procedural model bins in the same offline pass.
-  if (args.includes("--models")) pruneProceduralModels();
 }
 
 // The ONE writer for the AX26 model format — assets.mjs bake-model and
@@ -1832,48 +1830,9 @@ function refuseUnknownFlags(args, known) {
   }
 }
 
-// `bake-synthetic-models`: the procedural recipe catalog is empty (#1617) and its
-// builders are gone (#11447), so the live part of this bake is the prune: drop
-// Apex26-Procedural model entries and their bins, plus unregistered .bin
-// orphans. Imported models (Racing Kit `k_*`, CC0 trees …) are kept — a synth
-// bake must not wipe the real pack (#1617).
-function pruneProceduralModels() {
-  fs.mkdirSync(path.join(PACK, "models"), { recursive: true });
-  const m = readManifest();
-  m.models = m.models || {};
-  const keepFiles = new Set();
-  let removed = 0;
-  for (const id of Object.keys(m.models)) {
-    const entry = m.models[id];
-    const procedural = entry.licence === "Apex26-Procedural"
-      || String(entry.source || "").startsWith("procedural:");
-    if (!procedural) {
-      keepFiles.add(path.basename(entry.file));
-      continue;
-    }
-    const abs = path.join(PACK, entry.file);
-    if (fs.existsSync(abs)) fs.unlinkSync(abs);
-    delete m.models[id];
-    removed++;
-    console.log(`removed retired procedural model ${id}`);
-  }
-  for (const f of fs.readdirSync(path.join(PACK, "models"))) {
-    if (f.endsWith(".bin") && !keepFiles.has(f)) {
-      fs.unlinkSync(path.join(PACK, "models", f));
-      console.log(`removed orphan ${f}`);
-    }
-  }
-  m.credits = buildCredits(m);
-  writeManifest(m);
-  credits();
-  console.log(`procedural models: ${removed} retired entr${removed === 1 ? "y" : "ies"} pruned`);
-  report(m);
-}
-
 const USAGE = `Apex 26 asset bake CLI
 
   bake-synthetic [--size N]        generate the full material pack (no network, no deps)
-  bake-synthetic-models            prune retired procedural model bins (catalog empty, #1617)
   bake-atlas [--preset generated]  slice 4x4 albedo/normal atlases into MAT layers
   search <type> <query>            list CC0 candidates on Poly Haven + ambientCG
   fetch <MAT> <host:id> [--res 1k] download CC0 source maps (Diffuse/nor_gl/arm)
@@ -1895,8 +1854,7 @@ async function main() {
   // Per-command known flags. Anything else used to be shrugged off — and a
   // mistaken `bake-synthetic --dry-run` rewrote the committed pack in place.
   const KNOWN = {
-    "bake-synthetic": ["--size", "--hd", "--no-hd", "--models"],
-    "bake-synthetic-models": [],
+    "bake-synthetic": ["--size", "--hd", "--no-hd"],
     "bake-atlas": ["--preset", "--size", "--grid", "--inset", "--low", "--albedo", "--normal", "--map"],
     "search": [],
     "fetch": ["--res"],
@@ -1911,7 +1869,6 @@ async function main() {
   if (cmd && KNOWN[cmd]) refuseUnknownFlags(args, KNOWN[cmd]);
   switch (cmd) {
     case "bake-synthetic": bakeSynthetic(args); break;
-    case "bake-synthetic-models": pruneProceduralModels(); break;
     case "bake-atlas": bakeAtlas(args); break;
     case "search": await search(args); break;
     case "fetch": await fetchSource(args); break;

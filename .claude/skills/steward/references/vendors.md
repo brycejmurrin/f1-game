@@ -23,7 +23,7 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`docs/AGENT-SURFACE.md` §Bootstrap). Fetch the deploy tip before pinning the source.
 
 ### Cheat sheet (read once)
 
@@ -36,7 +36,6 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 - **CI:** never poll Actions; `cursor-subscriptions-subscribe_github_ci` needs `options: { repo, branch }` (read `~/.cursor/skills-cursor/subscribe` once), then end the turn — §Floor waits and ship-pr off Claude.
 - **Floor waits:** `sleep` ≥ 20s and poll loops are hook-blocked; use `wait-for.mjs` in the paragraph below (not `sleep && tail`).
 - **Codex mirror skills:** a skill in `tests/unit/f1-dev-tools-codex.test.mjs` `reviewed` digests needs that digest refreshed in the same PR when its `.claude/skills/<name>/SKILL.md` changes.
-- **Known Cursor-VM verify reds (env, until #12045):** `tests/unit/merge-train.test.mjs` "SCREEN ON OPEN"; `tests/unit/flake-tally.test.mjs` (HTTP 401). Note as unrelated if they are the only failures.
 
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
@@ -63,8 +62,8 @@ Because the write looks owner-made, the worker holds itself to this allow-list:
 - Prefer `ManagePullRequest` / `EditPullRequestLabels` (app `cursor`) for PR writes.
 `byOwner` in `tools/ci/lib/provenance.mjs` is login === owner AND `performed_via_github_app` null, and a
 `GH_TOKEN` write has exactly that shape, so `byOwner` returns TRUE for it: a Cursor label or `decision:` comment is
-indistinguishable from Bryce's own click. Only the `cursor:bc-` comment beside it (`scriptedShadow`) and the allow-list guard it, and the
-token's scope is open for Bryce (Bryce, Dec 11: document the risk, decide later; the code fix is #10986, waiting on his ruling). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
+indistinguishable from Bryce's own click. Only the `cursor:bc-` comment beside it (`scriptedShadow`) and the allow-list guard it:
+Bryce accepted the risk 2026-12-11 (#10986). It is not a GitHub App token (`APEX_APP_*` stays `land.yml`'s).
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
@@ -82,7 +81,10 @@ Symbols go through apex-lsp (`lsp` op `outline`, `definition`, `callers`, then `
 the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Exception: the
 read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called, at most once
 per push each, when the card exists on your branch. A Cursor cloud agent spawns any card (`.claude/agents` too) with
-`CreateAgent` `subagent_type` matching the card `name`; Claude Code uses Task. Gate order:
+`CreateAgent` `subagent_type` matching the card `name`; Claude Code uses Task.
+A child does not see your brief: paste the 3–5 tool and path rules it needs, and end its prompt with
+`CHILD_TOOLS: lsp=<n> grep=<n> read=<n>` for it to fill in. Before citing or editing a `path:line` a child returned,
+confirm it on disk and list it in the Plan as `VERIFIED_PATHS: …`; an unchecked path stays **not covered**. Gate order:
 edit, `npm run gen`, `tooling-fast --changed` once, commit, push. One more gate only when GitHub says
 CONFLICTING. Cursor's entry is `.cursor/rules/apex-shared.mdc`.
 
@@ -178,13 +180,24 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
 
 DAD launches Cursor agents and writes only through Bryce's connected GitHub account: issue and PR comments (it posts
 a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` before the launch, never after it: §Every non-Claude host, D-085) and `land` once
-`ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
-pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
+`ready-gate` passes (a standing grant). On green Cursor PRs only, Bryce's Dec 17, 2026 5:22 PM PT grant lets DAD add or
+re-tap routine `config-ok` after it verifies 0 protected paths with `node tools/ci/config-paths.mjs --pr <N>` and after a
+quiet window of at least 125 seconds with no PR comment. It never merges, cancels Actions, adds PROTECTED `config-ok` or
+`ratchet-raise`, or pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
 `owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
 reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
 issue and for OWNED-path overlap and prefers replying to the live owner over a second launch. DAD asks Bryce only on GitHub (`needs-decision` + one comment), never in its own chat, even when he opens one; the
 Claude orchestrator relays it (D-076, D-085). It never runs `gh pr ready` itself: the ready flip is the PR owner's
 `ship-pr` route.
+
+### GitHub rate-limit backoff (canonical; DAD skills point here)
+
+Before any GitHub API call or launch, DAD checks `/workspace/apex-status/gh-backoff.json` with
+`node /workspace/apex-orchestrator/launch-gate.mjs backoff-check`. While backoff is active (`until` in the future), hold
+GitHub REST calls and launches; skip GitHub polling entirely and do not re-poll the same data repeatedly in one check.
+On a secondary or rate-limit 403, run `backoff-set 300 <reason>` and hold writes and launches. Hold launches when core
+quota is below 200; run only tip and bus reads when core is below 500. This repo documents the rule here only; the
+backoff file stays on DAD's host. DAD's out-of-repo skills link to this subsection instead of repeating it.
 
 ## Every non-Claude host
 

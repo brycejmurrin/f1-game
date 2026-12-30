@@ -156,11 +156,11 @@ test.describe("__apex.obs()", () => {
     expect(obs.wallR).toBeGreaterThan(obs.x);
   });
 
-  test("wet weather sets gripMult to 0.82", async ({ page }) => {
+  test("wet weather sets gripMult to 0.70", async ({ page }) => {
     await loadRace(page);
     await page.evaluate(() => window.__apex.weather("wet"));
     const obs = await page.evaluate(() => window.__apex.obs());
-    expect(obs.gripMult).toBeCloseTo(0.82, 2);
+    expect(obs.gripMult).toBeCloseTo(0.70, 2);   // WET_GRIP.wet[0]; 0.82 before #15216
     expect(obs.weather).toBe("wet");
   });
 });

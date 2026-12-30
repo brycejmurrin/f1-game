@@ -1525,6 +1525,13 @@ export const SOURCE_AFFECTED = [
   // The files on that path, by apex-lsp callers: the picker (paintTrackPreviewMaps), TrackMaps.draw, the worker's
   // preview centreline, buildCenterline + buildMap, and the control points and spline those read. No other js/track/ file.
   [/^js\/(ui\/(select-screen|track-maps)|track\/(tracks|build-client|build-worker|core\/(def|spline)))\.js$/, "tests/specs/menu-baseline.spec.js"],
+  // ITS TWO OTHER INPUTS (#15329): bahrain.js, the circuit SELECT opens on (its points, length and elevation are in the
+  // goldens), and the goldens themselves: #15325 and #15326 refreshed two and no run proved them.
+  [/^(js\/circuits\/bahrain\.js|tests\/specs\/menu-baseline\.spec\.js-snapshots\/.+)$/, "tests/specs/menu-baseline.spec.js"],
+  // THE GARAGE GOLDENS (#15737): #15512 reworded a part in parts.js, no run compared the picture, and every full run went
+  // red until 9d55b23f66. Every file that writes the text in those two shots: the parts catalog, the sheet, the INSPECT
+  // card, the team and driver, the shipped fit, the CORNER MODE label, the F1/F2/F3/GT picker and the scroll thumbs.
+  [/^(js\/(car\/parts|garage\/(setup-sheet|setup-camera|experience)|data\/(teams|garage-defaults)|ui\/scroll-fade)\.js|car-studio\/garage\.mjs)$/, "tests/specs/menu-baseline.spec.js"],
 ];
 
 /** Specs that prove nothing about a particular module: they boot the page or
