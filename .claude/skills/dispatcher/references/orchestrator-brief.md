@@ -26,16 +26,20 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   its ```orchestrator block first ([`commands.md`](commands.md) `/seat` step 2, [`rotation.md`](rotation.md) §Orchestrator
   rotation). `orch-launch.mjs prep` exits 3 `seat-refused` while the Board's newest block names another session.
 - Count first: `node tools/ci/pr-board.mjs --brief` and `node tools/ci/queue-depth.mjs`; launch only what the runner
-  pool can serve (25 sessions in 29 minutes once gave 45 open PRs and no merge for 111 minutes).
+  pool can serve.
 - One PR per worker, adoptions too (#5847); a fix touching a generated or digest source gets its own PR. Group at
   launch: at most 3 small `ready` issues of one area or the same files become one `batch` issue (`## Members`,
   `## Merge order`), one worker, one PR, about 400 changed lines at most (`decision: B1`, PR #6377).
+- **Shared recorded values** (R1): list the recorded-value files a wave's issues share (`tests/data/lod-census.json`,
+  `tests/data/props-hi-detail.json`, `tests/unit/scenery-baked-models-pin.test.mjs`). Two or more on one file: make it
+  one PR, or put the landing order in every brief.
+- **Circuit waves** (R7): a builder gets at most the circuits that fit its cap (count each circuit as one of the spec's
+  `rows`, §The brief); a measuring script they share is written once, before the wave.
 - Adopt only a lapsed or handed-back lease, never a parked one while its label stands (steward
   [`references/lease.md`](../../steward/references/lease.md)). A `land` PR is re-owned only on a red check, a failed or
   REFUSED `gate`, a conflict or a red train car; `lease lapsed` with an archived owner alone is `WATCH #n` to the PR
   sentinel, never a `CONTINUE PR` (#8360 row 2); a churn PR (3+ adopters) gets one worker that stays until `land`.
-- OWNED includes the unit test the issue's Done-when names (4 of the 5 workers in one orchestrator's first wave
-  stopped on a missing one). A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
+- OWNED includes the unit test the issue's Done-when names. A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
   and a docs/TESTING.md §5 coverage row (docs/TESTING.md §Adding a test file): put all three in OWNED.
   `node tools/ci/owned-registration.mjs <path>…` prints the registration files a NEW tool or test path in OWNED
   needs (hand or generated, `--json`), so OWNED names them before launch (#13319).
@@ -94,9 +98,8 @@ top-down and stops at the first row the counts refuse; the status page prints th
    drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
    pipe admits at least 1. At `admit 0` launch only red-fix (`redFix: true`) or finisher `CONTINUE PR`s and read-only
    TASKs. A finisher (`finisher: true` with `finishLine`, one line naming what is left to do) only finishes an open PR
-   whose owner is gone, so it frees a slot. `brief.mjs render --admit <n>` refuses the rest unless the
-   spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current pace", wins; quote the admit line back
-   once).
+   whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
+   `admitOverride {words, at}` (his N wins) and launch, never ask again. `brief.mjs render --admit 0` refuses the rest.
 4. **Hunters**: on request only (D-#13312): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
    The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`
@@ -114,7 +117,7 @@ no worker launch without Bryce's ask this seat (rows 1 and 2 still go). No tool 
 `scratch/orch/` after a restore, and carry it forward until he lifts it.
 
 **No launch approval** (D-089, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
-`admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
+`admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` launch he has not ordered (row 3), a model tier above
 inherited, or more than 5 sessions in one wave.
 
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). The intake gate

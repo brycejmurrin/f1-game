@@ -1681,13 +1681,17 @@ const LANDMARK_PIN = {
   // boxes a flyby plan's occlusion samples read.
   // #14130: Lesmo 2 widened to R=65 m (path vertices 59-64) shortens the lap 4.3 m, so every
   // lap-fraction anchor slides along the unchanged road (T7 +12 m, others <=5 m); select unchanged.
-  monza: {"lm":"cad1f2866c66941f","base":"9968ad516a7908ee","bounds":"9ea2ef5913bad641","corners":"a5d1f05c69cf022b","anchors":"113d9f0b0f19f406","fallback":"42ffc4ae25143c4e","plans":"b6351001a90b7abc","select":"9381a1e2d9b08f2b"},
+  // #15322 (PR #15324): barrier panels grow to meet their neighbours, so the `near` score of two tried candidates of shot 0
+  // moves 0.0655 -> 0.0625; every chosen eye, look and framing is identical, and the old structures.js restores b6351001a90b7abc.
+  monza: {"lm":"cad1f2866c66941f","base":"9968ad516a7908ee","bounds":"9ea2ef5913bad641","corners":"a5d1f05c69cf022b","anchors":"113d9f0b0f19f406","fallback":"42ffc4ae25143c4e","plans":"7913eb8f22377220","select":"9381a1e2d9b08f2b"},
   // #15314: the quay wall stands behind the sponsor wall and the hidden pit wall is gone, so the scores of rejected plan candidates
   // move (shots 1, 6, 7); every chosen eye and look is unchanged, and the old monaco.js restores 2f85e653a9a594b6.
   monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"602a8fbd54346845","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
   // visibility score. Landmark order and selected framing stay the same.
-  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"3e50c6b068e99e52","select":"9381a1e2d9b08f2b"},
+  // #15322 (PR #15324): the same panels move the `near` score of one tried candidate of shot 5, 0 -> 0.03125; every chosen
+  // eye, look and framing is identical, and the old structures.js restores 3e50c6b068e99e52.
+  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"8cb597d709c69279","select":"9381a1e2d9b08f2b"},
 };
 for (const id of CIRCUITS) {
   test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {

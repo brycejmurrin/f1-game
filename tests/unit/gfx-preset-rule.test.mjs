@@ -8,6 +8,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { seedStoreGlobal } from "../helpers/seed-store.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -98,4 +101,58 @@ test("the Use-preset label follows the viewport width, not the UA (#6461 row 7)"
   assert.equal(t("Off", false, 852), "Preset · Off");          // iPhone 15 landscape, UA not a phone: short, true value
   assert.equal(t("On", false, 393), "Preset · On");
   assert.equal(t("Off", false, 1728), "Use preset · Off");     // 16-inch MacBook
+});
+
+// #15474: the reflection probe's row named its default from the preset alone, so it missed the saved CAR REFLECTIONS pick.
+// Mounts the real panel and compares the row's first option with RendererPicker.envProbeOn, the rule tlx.js boots on.
+function probeRow(preset, { key = null, details = {}, soft = false, tv = false } = {}) {
+  const data = { gfxPreset: preset, gfxFeatureOverrides: details };
+  const store = {
+    get: (k, d) => (k in data ? data[k] : d), set() {}, subscribe() {}, rawSet() {}, rawDel() {},
+    raw: (k) => (k === "apex26.tlxEnvProbe" ? key : null),
+  };
+  const dom = makeDom(), d = dom.document, make = d.createElement;
+  d.createElement = (tag) => {   // the two DOM members the panel uses that mini-dom lacks
+    const el = make(tag);
+    el.replaceWith = (next) => { const p = el.parentNode; p.insertBefore(next, el); p.removeChild(el); };
+    if (tag === "select") Object.defineProperty(el, "options", { get: () => el.children });
+    return el;
+  };
+  const panel = d.createElement("div");
+  panel.id = "pm-panel-graphics";
+  d.body.appendChild(panel);
+  const ctx = vm.createContext({
+    console, document: d, navigator: { userAgent: "Macintosh" }, innerWidth: 1728, GameStore: { store },
+    Log: { info() {}, warn() {} }, GLX: { isMobile: false, backend: "three" }, InputBindings: { tv: { on: tv } },
+    PerfGov: { softwareRaster: () => soft, setUserTier() {} }, RenderRate: { desktopTarget: () => "display" },
+    sessionStorage: { getItem: () => null, removeItem() {} }, setTimeout() {}, clearTimeout() {},
+  });
+  ctx.window = ctx;
+  for (const f of ["js/ui/setting-row.js", "js/perf/quality-preset.js", "js/perf/renderer-picker.js", "js/ui/desktop-graphics.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  vm.runInContext("GfxQuality.init(); DesktopGraphics.mount();", ctx);
+  const fold = panel.children.find((el) => "desktopGraphics" in el.dataset);
+  fold.open = true;
+  dom.dispatch(fold, { type: "toggle" });
+  const first = d.getElementById("desktop-detail-envProbe-sel").children[0];
+  return { text: first.textContent, aria: first.getAttribute("aria-label"), runs: vm.runInContext("RendererPicker", ctx).envProbeOn(soft) };
+}
+
+test("the reflection probe row's preset option says what the renderer runs with no Graphics details choice (#15474)", () => {
+  for (const [name, preset, opts, on] of [
+    ["ULTRA, CAR REFLECTIONS OFF", "ultra", { key: "0" }, false],
+    ["HIGH, CAR REFLECTIONS ON", "high", { key: "1" }, true],
+    ["ULTRA, never set", "ultra", {}, true],
+    ["HIGH, never set", "high", {}, false],
+    ["ULTRA on a software rasterizer", "ultra", { soft: true }, false],
+    ["the TV tier pins it off", "tv", { key: "1", tv: true }, false],
+  ]) {
+    const r = probeRow(preset, opts), value = on ? "On" : "Off";
+    assert.equal(r.runs, on, name + ": renderer");
+    assert.equal(r.text, "Use preset · " + value, name + ": option");
+    assert.equal(r.aria, `Use preset (${value})`, name + ": aria-label");
+  }
+  // A details choice does not change what "Use preset" would give.
+  assert.equal(probeRow("ultra", { key: "0", details: { envProbe: true } }).text, "Use preset · Off");
 });

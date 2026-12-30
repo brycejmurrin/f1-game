@@ -37,6 +37,12 @@ const ChargeDrill = (function () {
   const row = (bronze, silver, gold) => Object.freeze({ medals: Object.freeze({ ...MEDALS, bronze, silver, gold }),
     tiers: Object.freeze({ bronze: bronze + " km/h, clean", silver: silver + " km/h, clean", gold: gold + " km/h, clean" }) });
   const BY_CLASS = Object.freeze({ F2: row(191.9, 192.2, 192.6), F3: row(178.9, 179.2, 179.6), GT: row(166.5, 166.8, 167.1) });
+  /** The picked F2, F3 or GT class, null in an F1 car. Those cars never deploy (game.js), so their task is a fast, clean
+   *  lap: no store chart, sector chips or energy advice (#15477). */
+  const noDeploy = G => G.player?.tyreBaseMods?.drive || null;
+  const kmhOf = (G, v) => (G.dashKph ? G.dashKph(Math.abs(v)) : Math.abs(v) * 3.6);
+  /** The mph display of a km/h value (DrillCard display, #7342), null in km/h. */
+  const mph = () => { const AO = AppearanceOpts; return AO && AO.units && AO.units() === "mph" ? { unit: "mph", k: 1 / 1.609344 } : null; };
   const ES = () => PhysicsConsts.ES_MJ || 4;
   const mj = (v, sign) => (sign && v >= 0 ? "+" : "") + (v * ES()).toFixed(2);
 
@@ -87,16 +93,15 @@ const ChargeDrill = (function () {
     const L = acc.L || ledger(), e0 = acc.e0 == null ? STORE : acc.e0;
     const eEnd = L.e == null ? e0 : L.e, net = eEnd - e0, sustaining = net >= -1e-9;
     const secs = +(last.seconds || 0), dist = Math.max(0, (acc.prog || 0) - (acc.prog0 || 0));
-    const AO = AppearanceOpts;
-    const kmhOf = v => (G.dashKph ? G.dashKph(Math.abs(v)) : Math.abs(v) * 3.6);
-    const kmh = secs > 0 && dist > 0 ? +kmhOf(dist / secs).toFixed(1) : 0;
+    const kmh = secs > 0 && dist > 0 ? +kmhOf(G, dist / secs).toFixed(1) : 0;
     // value, best and the medal tiers stay km/h; the card prints them in the player's unit (DrillCard display, #7342).
-    const display = AO && AO.units && AO.units() === "mph" ? { unit: "mph", k: 1 / 1.609344 } : null;
+    const display = mph(), energy = !noDeploy(G);
     const clean = !!last.clean && sustaining;
     // A lap the medal rule rejects saves no best either (#8330 row 8, as taper/torque #7713): kmh keeps the measurement.
     const value = clean ? kmh : 0;
     const reason = !last.clean ? (last.reason || "lap not clean") : sustaining ? "" : "borrowed " + (-net * ES()).toFixed(2) + " MJ";
     const verdict = !last.clean ? "The lap ended: " + reason + ". Drive the lap clean to the gate."
+      : !energy ? "Clean lap. Your mean speed sets the medal. Energy planning needs an F1 car."
       : !sustaining ? "Fast, but the lap borrowed " + (-net * ES()).toFixed(2) + " Apex MJ from the next one. Swap a DEPLOY for SAVE or MANUAL and keep the store level."
       : L.clippedS > 0.5 ? "Charge-sustaining, +" + mj(net) + " MJ, but " + L.clippedS.toFixed(1) + " s of braking hit a full store: that harvest was lost. DEPLOY earlier to make room."
       : "Charge-sustaining: the store ended " + mj(net, true) + " MJ. Spend any surplus where the push is strongest, and the lap gets quicker.";
@@ -104,10 +109,10 @@ const ChargeDrill = (function () {
       value, kmh, unit: "km/h", display, better: "high", clean, reason, lapS: +secs.toFixed(2), netMJ: +(net * ES()).toFixed(3),
       metrics: [
         ["Lap to the gate", secs.toFixed(2), "s"],
-        ["Store start / end", mj(e0) + " / " + mj(eEnd), "MJ"],
+        ...(!energy ? [] : [["Store start / end", mj(e0) + " / " + mj(eEnd), "MJ"],
         ...[0, 1, 2].map(s => ["S" + (s + 1) + " " + (LABEL[(acc.plan || [])[s]] || "") + " net (forecast)",
           mj(sectorNet(L.sec[s]), true) + (acc.fc ? " (" + mj(acc.fc[s] - (s ? acc.fc[s - 1] : e0), true) + ")" : ""), "MJ"]),
-        ["Braking at a full store", L.clippedS.toFixed(1), "s"],
+        ["Braking at a full store", L.clippedS.toFixed(1), "s"]]),
       ],
       ledger: L.sec.map(row => ({ ...row })), clippedS: +L.clippedS.toFixed(2), verdict,
     };
@@ -142,7 +147,8 @@ const ChargeDrill = (function () {
   }
 
   /** The live card: the store over the lap (forecast line, actual trace), the three plan chips, the sector's ledger
-   *  strip and RETRY. Render-only: its own ledger reads the car; a chip writes only the plan. */
+   *  strip and RETRY. Render-only: its own ledger reads the car; a chip writes only the plan. A class that cannot
+   *  deploy gets its mean speed against gold instead. */
   function guide(G, port) {
     const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("charge", port);
     const chips = document.createElement("div");
@@ -160,14 +166,22 @@ const ChargeDrill = (function () {
       chips.append(b);
       return b;
     });
-    const label = () => EnergyPlan.plan().forEach((p, s) => { chip[s].textContent = "S" + (s + 1) + " " + LABEL[p]; chip[s].dataset.policy = p; });
+    const label = () => {
+      const off = !!noDeploy(G);
+      scope.hidden = off;
+      EnergyPlan.plan().forEach((p, s) => {
+        chip[s].disabled = off;
+        chip[s].textContent = "S" + (s + 1) + " " + (off ? "F1 ONLY" : LABEL[p]);
+        chip[s].dataset.policy = p;
+      });
+    };
     label();
     chips.append(retry);
     copy.append(chips);
     const W = scope.width, H = scope.height, PAD = 10;
     const xOf = f => PAD + Math.min(1, Math.max(0, f)) * (W - 2 * PAD);
     const yOf = e => H - PAD - Math.min(1, Math.max(0, e)) * (H - 2 * PAD);
-    let L = ledger(), trace = [], e0 = null, lastProg = -Infinity, next = 0;
+    let L = ledger(), trace = [], e0 = null, prog0 = 0, t0 = 0, lastProg = -Infinity, next = 0;
     function paint(c, frac) {
       ctx.clearRect(0, 0, W, H);
       ctx.setLineDash([4, 4]);
@@ -199,8 +213,17 @@ const ChargeDrill = (function () {
       next = now + 100;   // 10 Hz is enough for a ledger
       const c = G.player, track = G.track;
       if (!c || !track) return false;
-      if (c.prog < lastProg - 10 || e0 == null) { L = ledger(); trace = []; e0 = c.energy; label(); }   // RETRY: a new run
+      if (c.prog < lastProg - 10 || e0 == null) { L = ledger(); trace = []; e0 = c.energy; prog0 = c.prog; t0 = G.raceT; label(); }   // RETRY: a new run
       lastProg = c.prog;
+      const cls = noDeploy(G);
+      if (cls) {
+        root.hidden = false;
+        const u = mph() || { unit: "km/h", k: 1 }, secs = G.raceT - t0, text = v => (v * u.k).toFixed(1) + " " + u.unit;
+        task.textContent = "Drive a fast, clean lap to the gate.";
+        readout.textContent = "Mean " + (secs > 0 ? text(kmhOf(G, (c.prog - prog0) / secs)) : "—")
+          + " · gold " + text((BY_CLASS[cls.id]?.medals || MEDALS).gold);
+        return false;
+      }
       ledgerAdd(L, c, G.raceT);
       const frac = ((c.s % track.total) + track.total) % track.total / track.total;
       trace.push([frac, c.energy]);
@@ -223,14 +246,14 @@ const ChargeDrill = (function () {
       id: "charge", lesson: "hybrid", title: "Charge-Sustaining Lap",
       brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
         title: "Charge-Sustaining Lap",
-        goal: "Lap as fast as you can and finish with at least the energy you started with.",
+        goal: "Drive a fast, clean lap. In F1, also finish with at least the energy you started with.",
         steps: [
-          "One lap with 2.0 MJ in the store.",
-          "Plan each sector with the chips: MANUAL → DEPLOY → SAVE.",
-          "BOOST overrides the plan.",
-          "Cross the gate with the store at or above where it started.",
+          "F1 only: the lap starts with 2.0 MJ in the store.",
+          "F1 only: set each sector's chip to MANUAL, DEPLOY or SAVE. BOOST overrides the plan.",
+          "F1 only: cross the gate with the store at or above where it started.",
+          "F2, F3 and GT: no energy to deploy, so drive the whole lap fast and clean.",
         ],
-        scoring: "Mean speed; it counts only if the store at the gate is at or above the start. Every medal needs it.",
+        scoring: "Mean speed over a clean lap. In F1 it counts only if the store at the gate is at or above the start.",
         tiers: { bronze: "202.2 km/h, clean", silver: "202.5 km/h, clean", gold: "202.9 km/h, clean" },
       },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },

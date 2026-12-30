@@ -93,6 +93,8 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
+**Your last lines, always:** `covered:`, `not covered:`, `measured:`, then `tools used:`; the contract hook refuses a report missing any of them.
+
 ```
 FINDING 1 | duplication | sev med | js/ui/dom.js:149 | a local fmtLap wrapper per caller file → callers use Dom.fmtLap directly | first carve PR: replace the wrappers | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp symbols fmtLap = 4 defs
 covered: js/ui/dom.js js/ui/hud.js
