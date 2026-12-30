@@ -12,7 +12,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D, GUARDS_JOB, guardsVerdict, newestByName, localVerdict, evaluate, shaPrefixMatch,
-  stampReadySha, planHash, planVerdict, SYNC_HINT_VERDICTS, withPlan, memoryVerdict, withMemory, resolveSha, verdictLine, mergeableProblem, draftProblem, main,
+  stampReadySha, planHash, planVerdict, SYNC_HINT_VERDICTS, withPlan, planRefusal, memoryVerdict, withMemory, memoryRefusal, pullShapeVerdict,
+  resolveSha, verdictLine, mergeableProblem, draftProblem, main,
 } from "../../tools/ci/ready-gate.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -302,15 +303,43 @@ test("the PR shape: an open draft that is not conflicting; dirty refuses, unknow
   assert.ok(verdictLine({ ...GREEN }).includes(`sha=${SHA} source=ci`), "the line carries the FULL sha (#2430)");
 });
 
+test("pullShapeVerdict refuses Plan and memory before Structural guards (cheap shape gate)", () => {
+  const base = { pr: 7, body: body("- [x] done"), author: "u", files: ["js/core/log.js"], labels: [], filesError: null };
+  assert.equal(pullShapeVerdict(base), null);
+  assert.equal(pullShapeVerdict({ ...base, body: body("- [ ] open") }).state, "plan-open");
+  assert.equal(memoryRefusal([".claude/memory/x.md"]).state, "memory-leak");
+});
+
+test("main --pr --precheck: shape ok exits 0 without calling judge; plan-open exits 1 without judge", () => {
+  const judged = [];
+  const deps = (request) => ({
+    request, judge: (a) => { judged.push(a); return evaluate({ ...a, localOpts: { exists: () => false } }); },
+    log: (...a) => logs.push(a.join(" ")),
+  });
+  const logs = [];
+  assert.equal(main(["--pr", "7", "--precheck"], deps(github())), 0);
+  assert.equal(judged.length, 0, "precheck must not call judge");
+  assert.ok(logs.some((l) => l.includes("precheck-passed")), logs.join("\n"));
+  logs.length = 0; judged.length = 0;
+  assert.equal(main(["--pr", "7", "--precheck"], deps(github({ pull: { body: body("- [ ] open") } }))), 1);
+  assert.equal(judged.length, 0, "plan-open must short-circuit before judge");
+});
+
 test("main --pr: green draft + closed Plan exits 0 and writes an ok receipt; each refusal exits 1 with a refused receipt; unknown re-reads; API error exits 3", () => {
   const s = stamp("rg-main-");
-  const receipts = [], logs = [], slept = [];
-  const deps = (request) => ({ request, judge: (a) => evaluate({ ...a, localOpts: s.opts }), receipt: (d) => receipts.push(d), sleep: (x) => slept.push(x), log: (...a) => logs.push(a.join(" ")) });
+  const receipts = [], logs = [], slept = [], judged = [];
+  const deps = (request) => ({
+    request, judge: (a) => { judged.push(a); return evaluate({ ...a, localOpts: s.opts }); },
+    receipt: (d) => receipts.push(d), sleep: (x) => slept.push(x), log: (...a) => logs.push(a.join(" ")),
+  });
   try {
+    judged.length = 0;
     assert.equal(main(["--pr", "7"], deps(github())), 0);
     assert.deepEqual({ ...receipts.at(-1), planHash: /^[0-9a-f]{64}$/.test(receipts.at(-1).planHash) }, { pr: 7, head: SHA, ok: true, evidence: "", planHash: true });
     assert.ok(logs.at(-1).startsWith(`[ready-gate] = ready-gate passed — Structural guards success sha=${SHA}`), logs.at(-1));
+    const judgedBefore = judged.length;
     assert.equal(main(["--pr", "7"], deps(github({ pull: { body: body("- [ ] open") } }))), 1);
+    assert.equal(judged.length, judgedBefore, "plan-open short-circuits before Structural guards");
     assert.ok(receipts.at(-1).ok === false && receipts.at(-1).evidence.startsWith("plan-open:"), JSON.stringify(receipts.at(-1)));
     assert.equal(main(["--pr", "7"], deps(github({ files: [{ filename: ".claude/memory/x.md" }] }))), 1);
     assert.ok(receipts.at(-1).evidence.startsWith("memory-leak:"));
@@ -340,7 +369,7 @@ test("--wait judges the latest PR snapshot and keeps its original head pin", () 
   const donePlan = body("- [x] Verify");
   const initial = { sha: SHA, pr: 7, state: "open", draft: true, mergeableState: "clean", files: [], labels: [] };
   for (const [before, after, expected, state] of [
-    [{ body: openPlan }, { body: donePlan }, 0, "passed"],
+    [{ body: donePlan }, { body: donePlan }, 0, "passed"],
     [{ body: donePlan }, { body: openPlan }, 1, "plan-open"],
     [{ body: donePlan }, { draft: false }, 1, "not-draft"],
     [{ body: donePlan }, { mergeableState: "dirty" }, 1, "conflicting"],
