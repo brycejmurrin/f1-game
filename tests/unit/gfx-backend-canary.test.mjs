@@ -5340,14 +5340,12 @@ test("driving feel: the player tows with the AI's window and gain, the fronts lo
   assert.match(eng, /\(1 - 0\.35 \* tow\) \* windOpen/, "the wind drops in a tow");
 });
 
-test("pcssPen help names desktop three.js WebGL2 as live", () => {
+test("SHADOW SOFTEN help says what the slider does, on a phone too (#15596)", () => {
   const lighting = read("js/lighting/knobs.js");
-  assert.match(lighting, /three\.js desktop WebGL2/,
-    "SHADOW SOFTEN help must not still say three.js WebGL2 is a no-op");
-  assert.doesNotMatch(lighting, /this slider does nothing on that path only/,
-    "phones / software WebGL2 now scale Poisson R — do not call the slider a no-op");
-  assert.match(lighting, /scales the fixed Poisson radius/,
-    "help must name the software/phone R-scale so the slider is not a mystery");
+  assert.match(lighting, /edge blurs as it falls further from the object/, "the distance-based look, in plain words");
+  assert.match(lighting, /On a phone the slider sets one blur for every shadow edge/,
+    "phones scale one fixed radius (tsl-lit.js: R = 3 * pcssPen / 80), so the help must not call the slider a no-op there");
+  assert.doesNotMatch(lighting, /this slider does nothing on that path only/);
 });
 
 test("GLX present reuses scratch vectors and skip-equals grade", () => {
