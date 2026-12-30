@@ -5292,7 +5292,7 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
   assert.match(game, /function clearMenuScreens\(\) \{\s*cancelIntro\(\);\s*loadingScreen\.stop\(\);/,
     "the screen is disarmed before the sweep hides it, or its pending timer fires into a running race");
   assert.match(game, /if \(menuBlank && !\(track && _menuGate\.warm > 0\) && !warmQueuedHere\) return;/);
-  const resultsFreeze = /if \(state === "results" && !resultsCam\.live\(\) && !ceremony\?\.needsWorldFrame\(\) && !setupPreviewOn\) return;/;   // an open garage over results still draws (#6390)
+  const resultsFreeze = /if \(state === "results" && !resultsCam\.live\(\) && !ceremony\?\.needsWorldFrame\(\) && !setupPreviewOn\) \{ if \(!scheduleGfxResize\.owed\) return; dt = 0; \}/;   // an open garage over results still draws (#6390); a resize owes one repaint (#15544)
   // endRace's OWN call: over all of game.js the match began at startRaceBody's
   // rainShow(false), so deleting endRace's still passed (audit 2026-09-29).
   assert.match(fnSource(game, "function endRace(forcedOrder, quitting)"), /if \(!wxHeld\) \{ GameAudio\.stopRain\(\); Particles\.rainShow\(false\); \}\s*if \(soundOn && !quitting\) GameAudio\.finish\(\);/,
@@ -5308,7 +5308,7 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
   const resultsGate = renderBody.search(resultsFreeze);
   assert.ok(resultsGate >= 0 && resultsGate < renderBody.indexOf("if (setupPreviewOn && !heldWarm)"),
     "before garage preview, results keeps the last world frame unless the ceremony or ResultsCam needs a redraw");
-  assert.match(renderBody, /if \(ceremony && !\(gfx\.warming && gfx\.warming\(\)\)\) ceremony\.worldPresented\(\);/,
+  assert.match(renderBody, /const painted = !gfx\.warming\?\.\(\);[\s\S]{0,200}?if \(painted\) ceremony\?\.worldPresented\(\);/,
     "every ceremony frame that painted is reported, or a phone redraws the last one behind the sheet forever (#14453)");
   assert.ok(renderBody.indexOf("const menuBlank") < renderBody.indexOf("if (!track) return;"),
     "the visibility gate precedes the no-track return");

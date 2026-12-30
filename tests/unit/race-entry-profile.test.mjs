@@ -341,7 +341,7 @@ test("race-entry ticks pump input and network while holding physics and governor
     lastFrame: 100, paused: false, raceRestarting: false, state: "count", _poseAt: null,
     mirrorPass: { preparing: () => preparing }, gfx: { warming: () => warming },
     FieldLod: { updateModelBudget: dt => calls.push(["modelBudget", dt]) },
-    PerfGov: { tick: dt => calls.push(["governor", dt]) }, RenderRate: { drew: () => true },
+    PerfGov: { tick: dt => calls.push(["governor", dt]) }, RenderRate: { drew: () => true }, scheduleGfxResize: {},
     performance: { now: () => 260 }, PerfSpans: { begin() {}, end() {} },
     Input: { poll: () => calls.push("input"), clearEdges: () => calls.push("clear") },
     BrakeCue: { tick() {} }, onboard: { tick() {} },
