@@ -7196,12 +7196,6 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // Same cloud-speed knob the SKY uses, so the ground cloud-shadow dapple + the
   // godray shafts freeze/slow in lockstep with the visible sky (0 = frozen sky).
   frame.cloudSpeed = LT.cloudSpeed;
-  // THE PAINTED PIT LANE, as (entry s, window length, side, lap length). The
-  // lane is a fragment-shader marking rather than geometry — one ribbon, one
-  // arc coordinate, so a road that branches and rejoins cannot be built here
-  // (js/race/pit-lane.js says what that cost). null until the tyre setting
-  // arms a lane, and the shaders test the zero LENGTH, so nothing paints.
-  frame.pitLane = pits.laneUniform(); frame.pitBox = pits.boxUniform();   // pitBox: where YOUR box is, for roadMarkings to draw
   if (typeof RubberLevel !== "undefined") frame.rubberLevel = RubberLevel.forCars(cars, lapsTarget);   // lazy with the race session; unset = the bake
   frame.crowdExcite = globalThis.CrowdAudio?.excite(dt, motionReduced()) || 0;   // LAZY_AUDIO; the stands rise with the cheer, sound on or off
   // frame.wetness: WeatherArc.syncWetness (wxArc.tick stands in only when

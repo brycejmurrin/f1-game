@@ -353,7 +353,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   function ufI(loc, cache, key, v) { GLXPost.ufI(gl, loc, cache, key, v); }
   function ufM4(loc, cache, key, m) { GLXPost.ufM4(gl, loc, cache, key, m); }
   function uf3(loc, cache, key, v) { GLXPost.uf3(gl, loc, cache, key, v); }
-  function uf4(loc, cache, key, a, b, c, d) { GLXPost.uf4(gl, loc, cache, key, a, b, c, d); }
   function uf2(loc, cache, key, a, b) { GLXPost.uf2(gl, loc, cache, key, a, b); }
 
   // VAO bind cache — drawElements requires the right VAO, but consecutive draws
@@ -832,7 +831,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       "uShadowMap", "uLightVP", "uShadowBias", "uShadowStr", "uShadowTexel", "uShadowRange", "uShadowCtr",
       "uCarShadowMap", "uCarLightVP", "uCarShadowOn", "uCarBiasScale",
       "uLampShadowMap", "uLampShadowVP", "uLampShadowOn", "uLampShadowIdx",
-      "uSkyZenith", "uSkyHorizon", "uFogHeight", "uGroundMist", "uPitLane", "uPitBox", "uLampFog", "uBlockerMap", "uPcss", "uTime", "uWind", "uCloudCover", "uCloudSpeed", "uCloudShadowDim",
+      "uSkyZenith", "uSkyHorizon", "uFogHeight", "uGroundMist", "uLampFog", "uBlockerMap", "uPcss", "uTime", "uWind", "uCloudCover", "uCloudSpeed", "uCloudShadowDim",
       "uBounceK", "uMistShare", "uLampFogClip", "uGlowAmp", "uBloomBoost", "uPcssPen", "uKeyMul",
       "uFogTint", "uMistHeight", "uShadowTintAmt", "uWetDark", "uPuddles",
       "uCarSunGlint", "uCarSparkle", "uFogSunCore",
@@ -1735,15 +1734,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     uf1(litU.uFogHeight, _litUf, "fogHeight", T && T.fogHeight != null ? T.fogHeight : (frame.fogHeight != null ? frame.fogHeight : 0.0));
     // GROUND MIST knob: scale the per-condition mist amount (multiplier, def 1).
     uf1(litU.uGroundMist, _litUf, "groundMist", (frame.groundMist != null ? frame.groundMist : 0.0) * PostCommon.knob(T, "mistDensity"));
-    // THE PIT LANE, as (entry s, window length, side, lap length) — painted by
-    // roadMarkings(). A null/absent frame.pitLane means no lane, and the zero
-    // LENGTH is what the shader tests, so nothing is drawn until one is armed.
-    {
-      const pl = frame.pitLane;
-      uf4(litU.uPitLane, _litUf, "pitLane", pl ? pl[0] : 0, pl ? pl[1] : 0, pl ? pl[2] : 1, pl ? pl[3] : 1);
-      const pb = frame.pitBox;   // (through, halfLen) — zero halfLen = no box
-      uf4(litU.uPitBox, _litUf, "pitBox", pb ? pb[0] : 0, pb ? pb[1] : 0, 0, 0);
-    }
     uf1(litU.uLampFog, _litUf, "lampFog", frame.lampFog != null ? frame.lampFog : 0.0);
     // uTime is frame-global: begin() re-enters for each env face with the same
     // value, so uf1 collapses the redundant uploads inside one game frame.

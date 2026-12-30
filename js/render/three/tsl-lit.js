@@ -203,13 +203,6 @@
       fogDensity:  uniform(0.0),      // frame.fogDensity * tune.fogDensityMul (def 1)
       fogHeight:   uniform(0.0),      // tune.fogHeight ?? frame.fogHeight (TUNE def 0.018; frame-driven)
       groundMist:  uniform(0.0),      // frame.groundMist * tune.mistDensity (def 1)
-      // THE PAINTED PIT LANE: (entry s, window length, pit side, lap length).
-      // Length 0 = no lane, which is what roadMarkings tests. Mirror of GLX
-      // uPitLane / WGX U.pitLane.
-      pitLane:     uniform(new THREE.Vector4(0, 0, 1, 1)),
-      // YOUR box: (through, halfLen, 0, 0). Zero halfLen = no box, the same
-      // length-0-means-absent convention pitLane.y uses.
-      pitBox:      uniform(new THREE.Vector4(0, 0, 0, 0)),
       lampFog:     uniform(0.0),      // frame.lampFog (0 = day/off)
       wetness:     uniform(0.0),
       rain:        uniform(0.0),      // frame.rain — rain FALLING (0..1): the puddle ripples. GLX uRain.
@@ -439,12 +432,6 @@
       uf1(U.fogHeight, T && T.fogHeight != null ? T.fogHeight
         : (frame.fogHeight != null ? frame.fogHeight : 0.0));
       U.groundMist.value = (frame.groundMist != null ? frame.groundMist : 0) * k("mistDensity");
-      {
-        const pl = frame.pitLane;
-        U.pitLane.value.set(pl ? pl[0] : 0, pl ? pl[1] : 0, pl ? pl[2] : 1, pl ? pl[3] : 1);
-        const pb = frame.pitBox;
-        U.pitBox.value.set(pb ? pb[0] : 0, pb ? pb[1] : 0, 0, 0);
-      }
       U.lampFog.value = frame.lampFog != null ? frame.lampFog : 0;
       if (U.silverstoneSurface) U.silverstoneSurface.value = frame.trackId === "silverstone" ? 1 : 0;
       U.wetness.value = frame.wetness != null ? frame.wetness : 0;
@@ -1309,9 +1296,9 @@
       return vec4(albedo, rough);
     }) : null;
 
-    // roadMarkings (js/render/glx/shaders/glsl-lit.js) — the painted lines and the pit lane, built here once per
+    // roadMarkings (js/render/glx/shaders/glsl-lit.js) — the painted lines, built here once per
     // factory from tsl-road-marks.js (#9724 m1); its header holds the DERIVATIVES ARE UNCONDITIONAL rule.
-    const roadMarkings = window.TLXShaders.roadMarkings({ TSL, U });
+    const roadMarkings = window.TLXShaders.roadMarkings({ TSL });
 
     /* applyMaterial (js/render/glx/shaders/glsl-lit.js): albedo + roughness modulation for the
      *    15 track materials. nrmIn = the RAW varying normal (vNrm), matching

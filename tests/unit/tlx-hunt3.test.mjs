@@ -1255,7 +1255,7 @@ test("#3115 F8/F9: the per-frame sky update/derive and lit updateFrame mint no c
 // Perf hunt 6 (TLX-L1, cars F3/F4): exact-zero gates as REAL control flow in the compiled lit fragment, each body
 // free of derivatives and implicit-LOD samples (WebKit rejects them in non-uniform flow). Bit-identity is by
 // construction (weight 0 / multiplier 0); pixels still need gfx-probe + gpu-census.yml.
-for (const language of ["WGSL", "GLSL"]) test(`hunt 6: pit-lane, sun-disc and weave gates wrap their work in ${language}`, async () => {
+for (const language of ["WGSL", "GLSL"]) test(`hunt 6: sun-disc and weave gates wrap their work in ${language}`, async () => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   try {
@@ -1287,15 +1287,10 @@ for (const language of ["WGSL", "GLSL"]) test(`hunt 6: pit-lane, sun-disc and we
       const deriv = /\b(?:dpdx|dpdy|fwidth|dFdx|dFdy|textureSample|texture)\s*\(/;
       assert.deepEqual(body.filter(l => deriv.test(l)), [], `${language}: derivative inside ${lines[h].trim()}`);
     };
-    // L1: the pit lane runs under the uniform y > 0, its paint under the wrapped-window test.
-    const modRe = /(\w+) = (?:tsl_mod_float|mod)\( \( \( \w+ - ([\w.]+)\.x \) \+ (\w+) \), \3 \)/;
-    const modI = at(modRe), [, through, U] = lines[modI].match(modRe);
-    const lenM = lines[at(new RegExp(`\\w+ = ${U.replace(".", "\\.")}\\.y;`))].trim().split(" ")[0];
-    const lenH = gate(modI, new RegExp(`^\\s*if \\( \\( ${lenM} > 0\\.0 \\) \\)`));
+    // L1: the painted pit lane is gone (#15586), so its blue and tarmac colours reach no program; the white paint stays.
     for (const c of ["0.1, 0.36, 0.86", "0.15, 0.16, 0.19"])
-      clean(gate(at(new RegExp(`vec3(?:<f32>)?\\( ${c} \\)`)), new RegExp(`^\\s*if \\( \\( ${through} <= ${lenM} \\) \\)`)));
-    clean(lenH);
-    assert.ok(!stacks[at(/vec3(?:<f32>)?\( 0\.95, 0\.95, 0\.97 \)/)].includes(lenH), "white paint stays outside the pit gate");
+      assert.equal(lines.findIndex(l => l.includes(`( ${c} )`)), -1, `${language}: painted-lane colour ${c}`);
+    at(/vec3(?:<f32>)?\( 0\.95, 0\.95, 0\.97 \)/);
     // F4: the clearcoat sun disc runs only when its uniform multiplier is non-zero.
     const discI = at(/pow\( max\( dot\(.*32\.0 \)/);
     const glRe = /^\s*if \( \( ([\w.]+) != 0\.0 \) \)\s*\{?$/;

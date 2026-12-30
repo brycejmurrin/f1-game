@@ -13,7 +13,7 @@ const GarageExteriorGeometry = (function () {
   // Match SceneryPits' exact-arc, yaw-only placement, including its banked origin.
   function anchorOf(track, teamId) {
     const pit = track.pit;
-    if (!pit || !pit.hasBays || pit.painted) return null;
+    if (!pit || !pit.hasBays) return null;
     const row = TrackPit.rowOf(pit, teamId);
     if (row < 0) return null;
     const box = pit.row.boxes[row], f = { p: [0, 0, 0], r: [0, 0, 0], t: [0, 0, 0], hw: 0 };

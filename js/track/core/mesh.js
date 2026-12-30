@@ -637,12 +637,9 @@ const TrackMesh = (function () {
     // and the road's outermost columns (hw + 0.4, hw + 2.2) sit inside it,
     // drawn opaque, so no decal can cover them. Paved here instead, at the
     // source, wherever the complex stands beside the road.
-    const _pit = track.pit && !track.pit.painted ? track.pit : null;
+    const _pit = track.pit || null;
     const pitPaved = (k, side) => !!_pit && side === _pit.side && _pit.w[k] > 0.01;
     const ds = track.total / n;
-    // A PAINTED lane keeps nominal edge width only across its own span (laneUniform's sIn..sIn+lenM, #10472).
-    const _pp = track.pit && track.pit.painted && track.pit.lenM > 0 ? track.pit : null;
-    const inPaintedPit = (k) => !!_pp && ((k * ds - _pp.sIn) % track.total + track.total) % track.total <= _pp.lenM;
     const V = 14, offs = [];
     for (let k = 0; k < n; k++) {
       if (k && k % 32 === 0) yield;
@@ -730,10 +727,10 @@ const TrackMesh = (function () {
         }
         col.push(c[0], c[1], c[2]);
         mat.push(m);
-        // Edge ink and visual pooling follow the clamped shoulders; painted pit lanes keep nominal width.
+        // Edge ink and visual pooling follow the clamped shoulders.
         // The physical lateral coordinate stays in metres. Kerbs and skirts use width 0 to skip markings.
         const edgeW = v <= 4 ? -offs[2] : v >= 9 ? offs[11] : w;
-        trk.push(k * ds, o, inPaintedPit(k) ? w : edgeW);
+        trk.push(k * ds, o, edgeW);
       }
     }
     // SEAM RING: node 0's columns again, with s = total. The last quad used to
@@ -814,7 +811,7 @@ const TrackMesh = (function () {
     const ds = total / n;
     const grid = nodeGrid(track);              // shared node grid (built in buildRoad)
     const _cand = new Array(n);                // reusable candidate scratch for the over-track clip
-    const pitC = track.pit && !track.pit.painted && track.pit.keep ? track.pit : null, pitB = [1e9, -1e9, 1e9, -1e9];
+    const pitC = track.pit && track.pit.keep ? track.pit : null, pitB = [1e9, -1e9, 1e9, -1e9];
     let pitR = 0;
     if (pitC) for (let j = 0; j < n; j++) if (pitC.keep[j] > 0) {
       const rr = hw[j] + pitC.keep[j] + 9; pitR = __M.max(pitR, rr);
@@ -1121,7 +1118,7 @@ const TrackMesh = (function () {
    *  tell a stripe from a chevron. */
   function pitHatch(track) {
     const p = track && track.pit, out = [];
-    if (!p || p.painted || !(p.entryRoadM > 0)) return out;
+    if (!p || !(p.entryRoadM > 0)) return out;
     const L = track.total, n = track.n, W = 1.2;
     const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
     for (let d = 2; d < p.entryRoadM; d += 2) {

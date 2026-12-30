@@ -4,7 +4,7 @@
  *   - TLX cullInstances uses an indexed for over c.idx (not for…of iterators)
  *   - TLX poolModelMat returns null for an identity model matrix
  *   - GLX shadow cull does not allocate/upload shadowCbo / _shadowColors
- *   - GLX begin caches uPitLane/uPitBox via uf4 and uTime via uf1
+ *   - GLX begin caches uTime via uf1
  * Measured in a child process (this file again, CAR_DRAW_ALLOC_CHILD=1): the car-drawing cache hits
  * of #15551 make no garbage once warm.
  */
@@ -62,11 +62,8 @@ test("GLX shadow cull skips colour pack/upload", () => {
   assert.equal(/shadowCbo/.test(cull.replace(/\/\/.*$/gm, "")), false);
 });
 
-test("GLX begin caches pit uniforms and uTime", () => {
+test("GLX begin caches uTime", () => {
   const glx = read("js/render/glx/glx.js");
-  assert.match(glx, /function uf4\(/);
-  assert.match(glx, /uf4\(litU\.uPitLane/);
-  assert.match(glx, /uf4\(litU\.uPitBox/);
   assert.match(glx, /uf1\(litU\.uTime,\s*_litUf,\s*"time"/);
 });
 
