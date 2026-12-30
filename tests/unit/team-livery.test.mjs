@@ -500,13 +500,13 @@ test("an edited retry after a failed save (fit and rollback both refused) mints 
 
 // #15553 m2: the player's car asks for the fitted id every frame. The KEY is kept; the value must stay live.
 test("a warm getLiveryId allocates no string (#15553)", () => {
-  const files = ["js/career/save-migrate.js", "js/core/store.js", "js/car/custom-liveries.js"].map((f) => path.join(ROOT, f));
   // Several teams in turn: with one literal id V8 folds the join away and the old code passes too.
   for (const model of ["", "f2"]) {
-    const r = allocPerCall(`(() => { const api = CustomLiveries.create({ store: GameStore.store, model: ${JSON.stringify(model)} });
+    const r = allocPerCall(`(() => { const m = new Map(), store = { get: (k, d) => m.get(k) ?? d, write(k, v) { m.set(k, v); return { ok: true }; } };
+      const api = CustomLiveries.create({ store, model: ${JSON.stringify(model)} });
       const ids = ["ferrari", "mclaren", "mercedes", "custom"];
       for (const id of ids) api.saveLiveryId(id, "red");
-      return (i) => { if (api.getLiveryId(ids[i & 3]) !== "red") throw new Error("wrong livery"); }; })()`, { prelude: files });
+      return (i) => { if (api.getLiveryId(ids[i & 3]) !== "red") throw new Error("wrong livery"); }; })()`, { prelude: [path.join(ROOT, "js/car/custom-liveries.js")] });
     assert.equal(r.gcInside, false);
     assert.equal(r.bytesPerCall, 0, `getLiveryId (model "${model}") allocates ${r.bytes} B over 20000 calls`);
   }
