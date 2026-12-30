@@ -33,7 +33,7 @@ const TrackPit = (function () {
   const BOX_LEN = 8;                      // the FIA grid slot, and a real box's frontage
   // THE SIGN on each bay's lintel (SceneryPits lays the quad, js/garage/
   // pit-signs.js paints the atlas cell): one table so geometry and painter
-  // agree. Twelve cells of 512 x 70 px on a 1024 x 512 canvas (~100 px/m on
+  // agree. Twelve cells of 512 x 70 px on a 1024 x 1024 canvas (~100 px/m on
   // a 5.2 x 0.7 m quad), the quad a centimetre proud of the lintel's face
   // (garage line - 0.265) inside its 0.8 m band over the door.
   const SIGN = { w: 1024, h: 1024, cols: 2, cells: 12, cellW: 512, cellH: 70,
@@ -86,8 +86,8 @@ const TrackPit = (function () {
   // 260 + 110 = a 370 m lane at most (was 400 + 130 = 530). With its roads, box
   // and speed changes a full-length lane costs 31.8 s at Monza (PitLane.lossS;
   // tests/unit/pit-lane-vm.test.mjs "#14895 R1" drives the stops it is checked
-  // against). The row (12 x 11 m) needs 201 m, and the shortest windows
-  // (Jeddah's 190) were already at the floor, so nothing below moves.
+  // against). The row (12 x 11 m) needs 201 m, and the shortest window
+  // (Mont-Tremblant's 190) was already at the floor, so nothing below moves.
   const ENTRY_MAX = 260, ENTRY_MIN = 150, EXIT_M = 110, EXIT_MIN = 40;
   const PIT_K = 0.0035, STEP = 8;         // "not actively cornering" — see docs/PHYSICS.md
   const ENTRY_ROAD = 70, EXIT_ROAD = 90, ROAD_MIN = 30, WALL_GROW = 30;
@@ -208,13 +208,11 @@ const TrackPit = (function () {
     // The exit line closes before the first corner, leaving the exit road its
     // minimum run to blend back on the straight.
     //
-    // THE MERGE ITSELF IS STILL IN A BEND ON 11 OF 52 CIRCUITS, and this is
-    // where that was measured and NOT fixed. `ROAD_MIN` here is 30 m while the
-    // exit road actually runs 80-90, so the road reaches past the straight and
-    // the car rejoins mid-corner — zero straight after the merge at Jerez,
-    // Mosport, Zolder, Baku, Monaco, Shanghai, Donington, Anderstorp, Brands
-    // Hatch, Mont-Tremblant and the Nürburgring, whose exit road peaks at |k|
-    // 0.0715, a 14 m radius. It is the one thing
+    // THE MERGE CAN STILL LAND IN A BEND. `ROAD_MIN` here is 30 m while the
+    // exit road actually runs 80-90, so the road can reach past the straight
+    // and the car rejoins mid-corner. The loop below pulls the exit line back
+    // to fix that where the bay row has the room; seven circuits do not (named
+    // there). It is the one thing
     // a pit exit should not do — a car coming off the limiter cannot dodge, and
     // the guidance for a real circuit is that entry and exit belong on a slow,
     // straight section and must not put a rejoining car on the racing line.
@@ -264,9 +262,9 @@ const TrackPit = (function () {
         if (cand < EXIT_MIN || budgetFor(cand) < 0) break;
         if (mergeRun(cand) >= MERGE_RUN) { exitM = cand; break; }
       }
-      // No reduction inside the budget reaches a straight on five circuits
-      // (anderstorp, bahrain, brands_hatch, monaco, mosport): their pit straight
-      // is simply not long enough, and those keep today's exit rather than a
+      // No reduction inside the budget reaches a straight on seven circuits
+      // (monaco, shanghai, baku, nurburgring, anderstorp, mont_tremblant,
+      // mosport): their pit straight is not long enough, and those keep today's exit rather than a
       // shorter one that is no better. Nothing is made worse.
     }
     return { entryM, exitM };
@@ -347,7 +345,7 @@ const TrackPit = (function () {
     // bay on the circuit. A row that just fits is a row that fits.
     const fullRowFits = (count - 1) * PITCH <= hi - lo + 1e-6;
     if (!fullRowFits) pitch = Math.max(BOX_LEN + 1, (hi - lo) / (count - 1));
-    // A compressed row paints its boxes closer than a bay is wide (Jeddah's
+    // A compressed row paints its boxes closer than a bay is wide (Mont-Tremblant's
     // 190 m window: 10.0 m against 10.8), so it places no bays — two would
     // interpenetrate by the difference on every party wall.
     const hasBays = r.hasBays && fullRowFits;

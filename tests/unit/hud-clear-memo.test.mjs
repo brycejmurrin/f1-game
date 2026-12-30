@@ -92,3 +92,51 @@ test("clearMemo: a node swapped for another at an equal element count forces a p
   els[1].isConnected = false;   // removed; its replacement keeps the live count equal
   assert.equal(memo.same(852, 393), false);
 });
+
+// #15641: the fixed node lookups are kept between passes, and dropped when the HUD's nodes change.
+function nodeDoc() {
+  let btns = [];   // document order
+  const mk = (id) => ({ id, isConnected: true, compareDocumentPosition(o) { return btns.indexOf(o) > btns.indexOf(this) ? 4 : 2; } });
+  const all = { length: 40 }, asked = [];
+  const byId = { "hud-rel": mk("hud-rel") };
+  btns = [mk("a"), mk("b")];
+  const doc = { getElementsByTagName: () => all, getElementById: (id) => byId[id] || null,
+    querySelector: (s) => { asked.push(s); return byId[s.slice(1)] || null; },
+    querySelectorAll: (s) => { asked.push(s); return btns.filter((b) => b.isConnected); } };
+  const sb = {};
+  vm.runInNewContext(SRC, sb, { filename: absSrc("js/ui/hud-layout-pack.js") });
+  return { mk, all, asked, byId, doc, nodes: sb.HudLayoutPack.nodeTable(doc), setBtns: (b) => { btns = b; }, btns: () => btns };
+}
+const swap = (list) => Array.from(list, (e) => e.id).join();
+
+test("nodeTable: an unchanged HUD is looked up once", () => {
+  const h = nodeDoc();
+  for (let i = 0; i < 2; i++) { assert.equal(h.nodes.get("#hud-rel"), h.byId["hud-rel"]); assert.equal(swap(h.nodes.list(".touchbtn")), "a,b"); }
+  assert.deepEqual(h.asked, ["#hud-rel", ".touchbtn"]);
+});
+
+test("nodeTable: a replaced node, an added node and a moved node are each picked up", () => {
+  const h = nodeDoc();
+  h.nodes.get("#hud-rel"); h.nodes.list(".touchbtn");
+  h.byId["hud-rel"].isConnected = false;   // replaced at an equal element count
+  const next = h.byId["hud-rel"] = h.mk("hud-rel");
+  assert.equal(h.nodes.get("#hud-rel"), next);
+  h.btns()[1].isConnected = false; h.setBtns([h.btns()[0], h.mk("c")]);
+  assert.equal(swap(h.nodes.list(".touchbtn")), "a,c", "a list member replaced");
+  h.setBtns([...h.btns(), h.mk("d")]); h.all.length++;
+  assert.equal(swap(h.nodes.list(".touchbtn")), "a,c,d", "a list member added");
+  const [a, c, d] = h.btns();
+  h.setBtns([c, a, d]);
+  assert.equal(swap(h.nodes.list(".touchbtn")), "c,a,d", "a re-parent at an equal element count: document order changed");
+});
+
+test("nodeTable: a missing node is asked again, and a document with no element count keeps nothing", () => {
+  const h = nodeDoc();
+  assert.equal(h.nodes.get("#hud-strat"), null);
+  h.byId["hud-strat"] = h.mk("hud-strat");
+  assert.equal(h.nodes.get("#hud-strat"), h.byId["hud-strat"]);
+  const bare = nodeDoc();
+  delete bare.doc.getElementsByTagName;
+  bare.nodes.get("#hud-rel"); bare.nodes.get("#hud-rel");
+  assert.equal(bare.asked.length, 2);
+});

@@ -21,7 +21,8 @@ import { DIAGNOSTIC_JOB_KINDS, diagnosticPlan } from "../../tools/perf/diagnosti
 import { apexJobUsesBrowser } from "../../tools/mcp/apex-job-browser-policy.mjs";
 
 const AGENTS = path.join(ROOT, ".claude/agents");
-const sh = (rel, payload, env = {}, args = []) => spawnSync("bash", [path.join(ROOT, rel), ...args], {
+// cwd: the hooks judge a relative path from the process directory, so a run from another checkout must not move it (#15525).
+const sh = (rel, payload, env = {}, args = []) => spawnSync("bash", [path.join(ROOT, rel), ...args], { cwd: ROOT,
   input: typeof payload === "string" ? payload : JSON.stringify(payload), encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT, ...env } });
 const bashCmd = (command) => ({ tool_name: "Bash", tool_input: { command } });
 const edit = (file) => ({ tool_name: "Edit", tool_input: { file_path: path.join(ROOT, file), old_string: "a", new_string: "b" } });
@@ -64,7 +65,7 @@ test("readonly-bash.sh is an allowlist of reads: write shapes, unknown programs 
   assert.equal(sh("tools/hooks/readonly-bash.sh", "junk").status, 2, "fail closed");
   assert.equal(sh("tools/hooks/readonly-bash.sh", { tool_input: {} }).status, 0, "empty command");
   // ONE exception per agent: verify-agent's ephemeral worktree, by env or by argument, matched in full
-  const EXC = String.raw`git worktree (add --detach|remove) scratch/verify-base-[\w.-]+( \S+)?`;
+  const EXC = String.raw`git worktree (add --detach|remove) scratch/verify-base-[\w.-]+( [\w./~^-]+)?`;
   assert.equal(sh("tools/hooks/readonly-bash.sh", bashCmd("git worktree add --detach scratch/verify-base-abc1234-7 origin/x"), { READONLY_BASH_ALLOW: EXC }).status, 0);
   assert.equal(sh("tools/hooks/readonly-bash.sh", bashCmd("git worktree remove scratch/verify-base-abc1234-7"), {}, [EXC]).status, 0);
   assert.equal(sh("tools/hooks/readonly-bash.sh", bashCmd("git worktree add --detach scratch/other x"), {}, [EXC]).status, 2, "outside the exception");
@@ -214,6 +215,11 @@ test("bash-guard.sh holds a read-only card to readonly-bash.sh by agent_type; ev
   // verify-agent's one exception is its own: no other card has it, and an inherited env does not lend it
   const wt = "git worktree add --detach scratch/verify-base-abc1234-7 origin/x";
   assert.equal(run(wt, card("verify-agent")).status, 0, "verify-agent's worktree");
+  assert.equal(run(MARK + wt, card("verify-agent")).status, 0, "the exception also matches after the marker line (#15525)");
+  assert.equal(run(`${MARK}${wt}; git push`, card("verify-agent")).status, 2, "after the marker it still matches the whole command");
+  for (const t of [";reboot", "a&&reboot", "$(reboot)"])
+    assert.equal(run(`git worktree add --detach scratch/verify-base-abc1234-7 ${t}`, card("verify-agent")).status, 2, `the ref slot holds a ref only: ${t}`);
+  assert.equal(run(MARK + wt, card("code-hunter")).status, 2, "the marker lends no exception");
   assert.equal(run(wt, card("code-hunter"), { READONLY_BASH_ALLOW: ".*" }).status, 2, "the exception is not inherited");
   assert.equal(run("rm x", { agent_type: "code-hunter" }).status, 2, "a session run as the card (--agent)");
   for (const who of [{}, { agent_id: "a1" }, ...["worker", "general-purpose", "claude", "conflict-resolver", "track-surveyor", "toString"].map(card)])
@@ -239,6 +245,11 @@ test("a read-only card in a linked worktree runs that tree's tools/ and writes o
     ["echo x > js/core/log.js", wt, 2], [`echo x > ${wt}/js/core/log.js`, main, 2], ["echo x > scratch/wt-1/js/core/log.js", main, 2],
     ["echo x > scratch/r.md", wt, 0], ["echo x > artifacts/r.md", main, 0], ["echo x > scratch/clone/r.md", main, 0],
     ["cd js && echo x > scratch/a.js", main, 2], ["(cd scratch); echo x > js/core/log.js", main, 2], ["cd scratch/wt-1 && echo x > js/core/log.js", main, 2],
+    // a script is judged from the directory a `cd` moved to as well (#15525)
+    ["cd scratch && node tools/ci/pick-tests.mjs", main, 2], ["cd scratch/wt-1 && node tools/ci/pick-tests.mjs", main, 0],
+    ["cd js && cd .. && node tools/ci/pick-tests.mjs", main, 0], ["cd scratch/clone && node tools/ci/pick-tests.mjs", main, 2],
+    // the cd may not last (a subshell), so a control verb is refused from either directory
+    ["(cd tools); node tools/ci/cursor-agents.mjs launch x", main, 2], ["(cd tools); node tools/ci/cursor-agents.mjs list", main, 0],
     ["cd scratch/wt-1 && echo x > scratch/r.md", main, 0], [`echo x > ${box}/scratch/r.md`, main, 2],
   ];
   assert.deepEqual(rows.map(([c, d]) => `${path.basename(d)}: ${c} -> ${say(c, d)}`), rows.map(([c, d, n]) => `${path.basename(d)}: ${c} -> ${n}`));

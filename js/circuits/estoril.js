@@ -59,8 +59,8 @@
       { turn: 6, angleDeg: 3.0, widthM: 110 },
       // Parabolica Ayrton Senna — the long final right onto the pit straight.
       // ANCHORED BY TURN, not frac: authored 0.900 compensates to engine 0.7562,
-      // which is the entry of the left before it (R 161 m), one corner early — and mesh.js's re-seat
-      // guard deliberately leaves it there because it IS on a corner, so nothing
+      // which is the entry of the left before it (R 161 m), one corner early — and the re-seat guard
+      // (bankingProfile, js/track/core/surface.js) deliberately leaves it there because it IS on a corner, so nothing
       // caught it. `turn:` resolves straight off the curated apex table and
       // cannot drift when the start line moves again.
       { turn: 11, angleDeg: 5.0, widthM: 200 },  // turns[10] (was turn: 14 before the duplicates were folded)

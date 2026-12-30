@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { ROOT } from "../helpers/root.mjs";
-const { facesOf, overlapArea, planeGap, fightDist, DEFAULTS } = createRequire(import.meta.url)("../../tools/track/coplanar-audit.cjs");
+const { facesOf, overlapArea, planeGap, fightDist, analyse, DEFAULTS } = createRequire(import.meta.url)("../../tools/track/coplanar-audit.cjs");
 
 // SPOTS = distinct 40 m locations carrying at least one same-facing coplanar
 // pair (spots, not pairs: a pair count swings when one prop moves, a spot
@@ -236,4 +236,54 @@ test("fightDist scales with the near plane; DEFAULTS.near is the cockpit 0.09", 
   // K ~ 1/near, so fightDist ~ sqrt(near): a farther near plane separates a gap farther out.
   assert.ok(Math.abs(fightDist(0.02, 0.3) / fightDist(0.02, 0.09) - Math.sqrt(0.3 / 0.09)) < 0.01);
   assert.equal(fightDist(0, 0.3), 0);
+});
+
+// #15396: `arr.length > 500 -> continue` skipped the largest flat areas and counted nothing.
+const FLAT = { ...DEFAULTS, horizontal: true, flat: true };
+const road = { n: 1, px: [0], py: [0], pz: [0], hw: [6] };
+// A 4 x 4 m horizontal quad with its corner at (x, z); `up` false faces it down.
+const slab = (x, z, y = 1, up = true) => {
+  const pos = [[0, 0], [4, 0], [4, 4], [0, 4]].flatMap(([u, w]) => [x + u, y, z + w]);
+  return { name: "slab", buf: { pos, nrm: [0, 1, 2, 3].flatMap(() => [0, up ? 1 : -1, 0]) }, s: 0, e: 12,
+    minX: x, maxX: x + 4, minY: y, maxY: y, minZ: z, maxZ: z + 4 };
+};
+
+test("a plane carrying more than 500 faces is still checked, on either sweep axis (#15396)", () => {
+  // 600 disjoint slabs, 5 m pitch, plus one laid over the far corner of a single slab.
+  for (const at of [(i) => [(i % 40) * 5, Math.floor(i / 40) * 5], (i) => [Math.floor(i / 40) * 5, (i % 40) * 5]]) {
+    const prims = Array.from({ length: 600 }, (_, i) => slab(...at(i)));
+    assert.equal(analyse(road, prims, FLAT).pairs, 0, "disjoint slabs do not fight");
+    const [x, z] = at(333), over = slab(x + 2, z + 2);
+    over.buf.pos = over.buf.pos.map((v, i) => (i % 3 === 1 ? v : Math.min(v, i % 3 === 0 ? x + 4 : z + 4)));
+    const r = analyse(road, [...prims, over], FLAT);
+    assert.equal(r.pairs, 1, "the one overlapping pair is reported");
+    assert.ok(Math.abs(r.hits[0].area - 4) < 1e-9, `2 x 2 m overlap, got ${r.hits[0].area}`);
+    assert.ok(r.stats.swept > 0, "the dense bucket took the sweep");
+  }
+});
+
+test("the dense-plane sweep pairs exactly what all-pairs does", () => {
+  // 300 overlapping slabs (all-pairs) against the same 300 beside 300 distant ones (swept).
+  const pile = Array.from({ length: 300 }, (_, i) => slab((i * 37) % 101, (i * 53) % 89, 1 + (i % 3) * 0.004));
+  const far = Array.from({ length: 300 }, (_, i) => slab(-150 + (i % 25) * 5, -150 + Math.floor(i / 25) * 5));
+  const small = analyse(road, pile, FLAT), big = analyse(road, [...pile, ...far], FLAT);
+  assert.equal(small.stats.swept, 0);
+  assert.ok(big.stats.swept > 0 && small.pairs > 100, "both paths ran on a real pile");
+  assert.equal(big.pairs, small.pairs);
+});
+
+test("a downward pair is dropped only under solid terrain, and is counted (#15396)", () => {
+  const ground = (y, hole = false) => ({ ...road, meshes: { terrain: { __cap: {
+    pos: [-50, y, -50, 50, y, -50, 50, y, 50, -50, y, 50], idx: hole ? [0, 1, 2] : [0, 1, 2, 0, 2, 3] } } } });
+  const down = [slab(-2, 0, -0.4, false), slab(-2, 0, -0.4, false)];
+  const run = (track, prims) => { const r = analyse(track, prims, FLAT); return [r.pairs, r.stats.buriedUnder]; };
+  assert.deepEqual(run(ground(-0.1), down), [0, 1], "0.3 m under the ground: hidden, counted");
+  assert.deepEqual(run(ground(-0.6), down), [1, 0], "above the ground: a finding");
+  assert.deepEqual(run(ground(-0.1, true), down), [1, 0], "partly off the terrain mesh: a finding");
+  assert.deepEqual(run(road, down), [1, 0], "no terrain: a finding");
+  assert.deepEqual(run(ground(-0.1), [slab(-2, 0, -0.4), slab(-2, 0, -0.4)]), [1, 0], "an up face is never dropped");
+  // One prim pair: a hidden underside must not swallow the visible top it also shares.
+  const box = () => { const u = slab(-2, 0, -0.4, false), t = slab(-2, 0, 1);
+    return { ...u, buf: { pos: [...u.buf.pos, ...t.buf.pos], nrm: [...u.buf.nrm, ...t.buf.nrm] }, e: 24, maxY: 1 }; };
+  assert.deepEqual(run(ground(-0.1), [box(), box()]), [1, 1], "the shared top is still reported");
 });

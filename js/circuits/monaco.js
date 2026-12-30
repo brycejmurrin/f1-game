@@ -31,7 +31,8 @@
     // SOURCE-trace fractions + source sides, like every range call in this
     // def's scenery (sceneryCoordinates: "source", reverse: true): the engine
     // maps them through TrackSpace.sceneryRange and flips the side, exactly as
-    // it does wall()/hedge() (racing s = startFrac - s, side' = -side).
+    // it does wall()/hedge() (side' = -side, racing s = startFrac - s +
+    // _sceneryShift = 0.2516 - s + 0.9380, i.e. 0.1896 - s mod 1).
     // Racing windows: tunnel 0.438-0.538 (measured bore 0.449-0.524), Casino
     // 0.108-0.178, 0.228-0.638 R, 0.938-0.078 R.
     dressingExclusions: [
