@@ -5,7 +5,8 @@
 // superset of the parameter names js/ reads from the page URL, in the three forms
 // the readers use: `new URLSearchParams(…).get|has|getAll("name")` chained in one
 // expression, the same calls on a variable bound to `new URLSearchParams(<a
-// search string>)`, and a `/[?&]name=/` regex over the search string.
+// search string>)`, and a `/[?&]name=/` regex over the search string. The name
+// may be a literal or a `const NAME = "…"` of the same file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -32,7 +33,10 @@ function readers() {
   for (const f of jsFiles(path.join(ROOT, "js"))) {
     const src = fs.readFileSync(f, "utf8");
     const rel = path.relative(ROOT, f);
-    for (const m of src.matchAll(/URLSearchParams\([^;\n]*?\)\s*\??\.(?:get|has|getAll)\(\s*"([A-Za-z][\w-]*)"/g)) found.set(m[1], rel);
+    const consts = new Map([...src.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*"([A-Za-z][\w-]*)"/g)].map((m) => [m[1], m[2]]));
+    const ARG = `\\(\\s*(?:"([A-Za-z][\\w-]*)"|([A-Za-z_$][\\w$]*)\\s*\\))`;
+    const add = (lit, id) => { const name = lit ?? consts.get(id); if (name) found.set(name, rel); };
+    for (const m of src.matchAll(new RegExp("URLSearchParams\\([^;\\n]*?\\)\\s*\\??\\.(?:get|has|getAll)" + ARG, "g"))) add(m[1], m[2]);
     for (const m of src.matchAll(/\[\?&\]([A-Za-z][\w-]*)=/g)) found.set(m[1], rel);
     // `const q = new URLSearchParams(location.search)` … `q.get("name")`. Only a
     // binding built from a search string counts: one built from an object literal
@@ -40,7 +44,7 @@ function readers() {
     for (const b of src.matchAll(/\b([A-Za-z_$][\w$]*)\s*=(?!=)[^;\n]*?\bnew URLSearchParams\(([^)\n]*)\)/g)) {
       if (!/search/i.test(b[2])) continue;
       const v = b[1].replace(/\$/g, "\\$");
-      for (const m of src.matchAll(new RegExp("\\b" + v + "\\.(?:get|has|getAll)\\(\\s*\"([A-Za-z][\\w-]*)\"", "g"))) found.set(m[1], rel);
+      for (const m of src.matchAll(new RegExp("\\b" + v + "\\.(?:get|has|getAll)" + ARG, "g"))) add(m[1], m[2]);
     }
   }
   for (const k of NOT_PAGE_QUERY.keys()) found.delete(k);
@@ -68,9 +72,9 @@ test("the scan still sees the readers it was written against", () => {
   const r = readers();
   // One per form: chained (go, lang, lab, seed, log, tv), regex (visorbeams,
   // helmetshake, bridge, gpuCapture, stallwatch, inspector), bound variable
-  // (carsmooth, code, scale, prepare).
+  // (carsmooth, code, scale, prepare), constant name (APEX_SURVEY_HUD).
   for (const name of ["go", "lang", "lab", "seed", "log", "tv", "visorbeams", "helmetshake", "bridge", "gpuCapture",
-    "stallwatch", "inspector", "carsmooth", "code", "scale", "prepare"]) {
+    "stallwatch", "inspector", "carsmooth", "code", "scale", "prepare", "APEX_SURVEY_HUD"]) {
     assert.ok(r.has(name), `reader scan lost "${name}" — the regexes no longer match js/`);
   }
 });
