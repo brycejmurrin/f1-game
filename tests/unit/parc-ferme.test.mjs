@@ -51,6 +51,14 @@ test("parkPose is finite; pitSubject prefers player then P1", () => {
   assert.equal(PF.pitSubject(G, p1), p1, "explicit hint wins");
 });
 
+test("pitSubject: a retired player is skipped and the winner is framed (#15420)", () => {
+  const PF = boot();
+  const rival = (finPos) => car({ finPos, human: false, isPlayer: false });
+  const player = car({ finPos: 4, retired: true });
+  const third = rival(3), winner = rival(1), second = rival(2);
+  assert.equal(PF.pitSubject({ player, cars: [player, third, winner, second] }), winner);
+});
+
 test("frozenPath: mobile and PerfGov tier >= 2", () => {
   const PF0 = boot(0);
   assert.equal(PF0.frozenPath({ gfx: { isMobile: false } }), false);
