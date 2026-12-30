@@ -443,7 +443,13 @@ test("NO PASSING UNDER A CAUTION, AI TOO: the car ahead in the running order is 
   assert.equal(RC.holdCap(mid, ranked), 40, "inside HOLD_M: never faster than the car ahead");
   const near = { prog: 1000 - H * 0.25, speed: 50 };
   assert.equal(RC.holdCap(near, [lead, near]), 36, "inside half of it: eases off (0.9)");
-  assert.equal(RC.holdCap(tail, ranked), Infinity, "further back than HOLD_M: free to close up");
+  assert.ok(RC.holdCap(tail, ranked) > mid.speed, "further back than HOLD_M: free to close up");
+  // …at a speed it can still shed (#15518): behind a crawler the ceiling comes down with the gap.
+  const crawl = { prog: 1000, speed: 6 }, back = (m) => { const c = { prog: 1000 - m, speed: 54 }; return RC.holdCap(c, [crawl, c]); };
+  assert.ok(back(36) < 12 && back(20) < back(36), `closing on a crawler: ${back(36)} at 36 m, ${back(20)} at 20 m`);
+  // …while a car catching a train at the SC pace (0.45 vTop) keeps scQueueFrac's catch-up cap (0.6 vTop, 2 s back).
+  const train = { prog: 1000, speed: 40.5 }, late = { prog: 1000 - 81, speed: 54 };
+  assert.ok(RC.holdCap(late, [train, late]) >= 54, "the SC train's catch-up is not slowed");
   // A car the regs let you pass is looked past to the next one.
   const pitting = { prog: 1000 - H * 0.1, speed: 10 };
   const r2 = [lead, pitting, mid];
