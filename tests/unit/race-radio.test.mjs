@@ -1963,3 +1963,18 @@ test("a queued pass call waits out braking at banner drain", () => {
   r.G.player.brakeDemand = 0; r.step(.05, 10);
   assert.ok(RL.POOLS["eng.gain"].some(line => RL.fill(line, { pos: 2, passed: "BBB" }) === r.said[1].msg), r.said[1].msg);
 });
+
+test("a retirement call cannot report P2 after the player takes the lead", () => {
+  for (const hold of ["pause", "banner"]) {
+    const r = raceSaturated(); r.step(.05, 100);
+    if (hold === "pause") r.G.paused = true; // VS FRIEND keeps running
+    else r.G.announce("BLOCK", 3, "race");
+    r.cars[1].retired = true; r.cars[1].dnf = "engine";
+    r.cars[0].speed = 20; r.G.player.speed = 45;
+    r.step(.05, 75); // pass the leader while the retirement call waits
+    r.G.paused = false; r.step(.05, 120);
+    assert.equal(r.radio.debug().facts.pos, 1);
+    assert.ok(r.said.some(s => RL.POOLS["eng.lead"].includes(s.msg)), JSON.stringify(r.said));
+    assert.ok(!r.said.some(s => /BBB.*P2/.test(s.msg)), hold + ": " + JSON.stringify(r.said));
+  }
+});
