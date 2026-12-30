@@ -404,7 +404,13 @@ test("#13578 notePreseason stores this year's test lap against last year's best"
   assert.deepEqual(plain(R.notePreseason(career, "monza", 81.5)),
     { year: 2031, track: "monza", last: 81.9, now: 81.5, delta: -0.4, verdict: "faster" });
   assert.equal(career.preseason.verdict, "faster");
+  const kept = plain(career.preseason);
+  assert.deepEqual(plain(R.notePreseason(career, "monza", null)), kept, "#14961: a rerun left before a timed lap keeps the stored lap");
+  assert.deepEqual(plain(career.preseason), kept);
+  assert.equal(R.notePreseason(career, "monza", 82.5).now, 82.5, "a new timed lap replaces it");
   assert.equal(R.notePreseason(career, "spa", null).verdict, "no-lap", "a test with no timed lap is recorded as such");
+  R.notePreseason(career, "monza", 81.5); career.year++;
+  assert.equal(R.notePreseason(career, "monza", null).now, null, "last year's result is not carried over");
   assert.equal(R.notePreseason(null, "monza", 80), null);
 });
 

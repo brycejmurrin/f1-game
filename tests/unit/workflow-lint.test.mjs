@@ -183,7 +183,7 @@ test("app token: minted only in land-environment jobs, sha-pinned, fail-soft; th
           narrowed: true, warnsOnFailedMint: true, logsRateLimit: true,
         }, `${where}: the mint step and its rate-limit/warning step`);
         for (const checkout of (job.steps || []).filter((x) => /actions\/checkout@/.test(x.uses || ""))) {
-          if (f === "land.yml" && name === "post" && checkout.id === "ci_reader") {
+          if (f === "land.yml" && name === "post" && /^ci_reader(_retry)?$/.test(checkout.id)) {
             assert.deepEqual(checkout.with, {
               ref: "${{ github.workflow_sha }}", path: ".land-ci", "sparse-checkout": "tools/ci/lib/land-ci-evidence.mjs",
               "sparse-checkout-cone-mode": false, "persist-credentials": false,

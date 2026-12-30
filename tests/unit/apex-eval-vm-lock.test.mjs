@@ -131,6 +131,45 @@ test("warm VM: the second read-only call skips createGame, a mutating expr goes 
   }
 });
 
+// #15398: the watched list was built once and a missing file stamped Infinity, which equals itself through every later edit.
+test("warm VM: the tree stamp follows edits after a delete, added files and renames, and holds when nothing changed", async () => {
+  const fs = await import("node:fs");
+  const { warmTreeStamp } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const root = mkTmpDir("apex-warm-tree-");
+  const at = (f) => path.join(root, f);
+  const js = (name) => path.join("js", `${name}.js`);
+  let clock = Date.now() / 1000 - 1000;
+  const edit = (f) => { fs.writeFileSync(at(f), "0"); clock += 10; fs.utimesSync(at(f), clock, clock); };
+  try {
+    for (const d of ["js/core", "tools/lib", "tools/shot"]) fs.mkdirSync(at(d), { recursive: true });
+    for (const f of [js("a"), js("b"), js("core/c"), "index.html", "tools/lib/game-vm.cjs", "tools/shot/apex-eval.mjs", "tools/manifest.cjs"]) edit(f);
+    let last = warmTreeStamp(root);
+    const changed = (what) => {
+      const now = warmTreeStamp(root);
+      assert.notEqual(now, last, what);
+      assert.equal(warmTreeStamp(root), now, `${what}: then holds`);
+      last = now;
+    };
+    assert.equal(warmTreeStamp(root), last, "no change");
+    fs.rmSync(at(js("core/c")));
+    changed("a deleted js file");
+    edit(js("a"));
+    changed("an edit after the delete");
+    edit(js("new"));
+    changed("an added js file");
+    edit(js("new"));
+    changed("an edit to the added file");
+    fs.renameSync(at(js("b")), at(js("b2")));
+    changed("a rename, which keeps count and mtimes");
+    fs.rmSync(at("tools/manifest.cjs"));
+    changed("a deleted fixed file");
+    edit(js("a"));
+    changed("an edit while a fixed file is missing");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("warm VM: eligibility routes every mutation cold, and the serve tag matches apex-eval's", async () => {
   const { warmEvalEligible, WARM_SERVE_TAG } = await import("../../tools/mcp/apex-tools-mcp.mjs");
   const { SERVE_TAG } = await import("../../tools/shot/apex-eval.mjs");

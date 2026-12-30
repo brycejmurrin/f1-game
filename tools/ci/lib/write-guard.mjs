@@ -73,6 +73,9 @@ export const guardOwnerOnly = (pyText) => guardLabelSet(pyText, "OWNER_ONLY_LABE
 /** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
 const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Codex thread id (`CODEX_THREAD_ID`): a whole lowercase UUID, the shape codex-launch.mjs requires of its runtime. */
+const CODEX_THREAD = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /** A Claude Code session id written without its `session_` prefix (#13628: `claude:01BEw9UKbU7ELPtMss1hYom2`): `01`
  *  plus at least 20 alphanumerics, the shape every `CLAUDE_CODE_REMOTE_SESSION_ID` body has. */
 const BARE_CLAUDE_ID = /^(01[A-Za-z0-9]{20,})$/;
@@ -104,16 +107,17 @@ export function sameOwner(a, b) {
   return !!(ma && mb && ma[1] === mb[1]);
 }
 
-/** This session as the steward owner string (`cloud:session_…` or `cursor:bc-…`), or null off a cloud session.
+/** This session as the steward owner string (`cloud:session_…`, `cursor:bc-…` or `codex:<uuid>`), or null on none of them.
  *  Claude cloud sets `CLAUDE_CODE_REMOTE_SESSION_ID`. Cursor cloud does not: it sets `CURSOR_AGENT` and
- *  `CURSOR_CONVERSATION_ID` to the agent id. A desktop Cursor process can set `CURSOR_AGENT` without that id. */
+ *  `CURSOR_CONVERSATION_ID` to the agent id. A desktop Cursor process can set `CURSOR_AGENT` without that id: it stays null.
+ *  Codex sets `CODEX_THREAD_ID` (#15417); it counts only where neither other host is present, and only as a whole id. */
 export function sessionOwner(env = process.env) {
   const id = env.CLAUDE_CODE_REMOTE_SESSION_ID || "";
   if (id) return ownerKey(`cloud:${id}`);
   const cursor = String(env.CURSOR_CONVERSATION_ID || "");
-  const agent = String(env.CURSOR_AGENT || "");
-  if (agent && agent !== "0" && agent !== "false" && CURSOR_CLOUD_ID.test(cursor)) return `cursor:${cursor}`;
-  return null;
+  if (sessionHost(env) === "cursor") return CURSOR_CLOUD_ID.test(cursor) ? `cursor:${cursor}` : null;
+  const thread = String(env.CODEX_THREAD_ID || "");
+  return CODEX_THREAD.test(thread) ? `codex:${thread}` : null;
 }
 
 /** The host this process runs on, for the routes a CLI prints: "claude" (Claude Code cloud,

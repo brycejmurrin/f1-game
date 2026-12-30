@@ -78,6 +78,7 @@
     // sparse: the outfield is open farmland with a field boundary, not the
     // generic 2–3 tree wood (the scatter was dropping ~90 of those).
     furniture: { tree: "broad", fol: [0.26, 0.40, 0.22], lamp: "post", lc: [0.92, 0.96, 1.0], sparse: true },
+    barrier: { a: [0.92, 0.50, 0.14], b: [0.92, 0.91, 0.88], c: [0.10, 0.46, 0.26], night: [0.18, 0.18, 0.22], tyre: [0.92, 0.50, 0.14] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "kiosk", rail: "wArmco", fence: "panelled", tyre: "stack", board: "monopole", gantry: "truss", camera: "monopole", hoarding: "panel" },
     standSet: ["alu", "sandstone", "steel"],
     // 2026-10-15: +1 mid-chord point between the two apex samples of the R 15 m hairpin

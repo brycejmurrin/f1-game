@@ -965,15 +965,24 @@
         out._mat = 0;
       }
 
+      // Long crimson / gold / navy wraps with bare concrete between (#15314).
+      const RED_W = [0.76, 0.11, 0.14], GOLD_W = [0.95, 0.72, 0.12], NAVY_W = [0.10, 0.16, 0.36], WHITE_W = [0.93, 0.93, 0.92];
+      const WRAPS = { wraps: [RED_W, NAVY_W, GOLD_W], base: CONCRETE, wrapM: 30 };
+      const BOARDS = [RED_W, WHITE_W, NAVY_W, GOLD_W].flatMap((c) => [c, c, c]);   // three boards a colour
       for (const side of [-1, 1]) {
         // Split the wrap-around wall so it does not sit on the same plane as
         // the engine's corner tyre-cap barriers (build-props:1538 × wall slab
         // — 22 coplanar pairs). Leave gaps at the main turn clusters.
-        wall(0.88, 0.98, side, 2.6, 1.25, CONCRETE, 0.48);
-        wall(0.06, 0.20, side, 2.6, 1.25, CONCRETE, 0.48);
-        wall(0.22, 0.41, side, 2.6, 1.25, CONCRETE, 0.48);
+        wall(0.88, 0.98, side, 2.6, 1.25, CONCRETE, 0.48, undefined, WRAPS);
+        wall(0.06, 0.20, side, 2.6, 1.25, CONCRETE, 0.48, undefined, WRAPS);
+        wall(0.22, 0.41, side, 2.6, 1.25, CONCRETE, 0.48, undefined, WRAPS);
         guardrail(0.41, 0.48, side, 4.8, [0.80, 0.81, 0.83]);   // La Monumental: open, as the old bowl was
-        guardrail(0.54, 0.86, side, 4.8, [0.80, 0.81, 0.83]);
+        // The limit already stood at 2.6 m here with only a rail at 4.8 m to see:
+        // the wall is drawn where the car stops (#15321); its limit is the same.
+        wall(0.55, 0.68, side, 2.6, 1.25, CONCRETE, 0.48, undefined, WRAPS);
+        guardrail(0.54, 0.55, side, 4.8, [0.80, 0.81, 0.83]);
+        guardrail(0.68, 0.86, side, 4.8, [0.80, 0.81, 0.83]);
+        if (side < 0) wall(0.48, 0.54, side, 2.6, 1.25, CONCRETE, 0.48, undefined, WRAPS);   // right: tyre stack
         fence(0.02, 0.20, side, 3.2, 2.7, [0.58, 0.60, 0.63]);
         fence(0.201, 0.2195, side, 10.3, 2.7, [0.58, 0.60, 0.63]);   // the wall's 0.20-0.22 gap: open run-off
         fence(0.22, 0.41, side, 3.2, 2.7, [0.58, 0.60, 0.63]);
@@ -987,7 +996,6 @@
         recordBarrier(0.86, 0.88, side, 2.6);
         recordBarrier(0.98, 0.06, side, 2.6);
         recordBarrier(0.06, 0.15, side, 2.6);
-        recordBarrier(0.55, 0.68, side, 2.6);
         // Paved sidewalk behind the three walled street runs (#7912 m3):
         // pavement, not verge grass, between the barrier and the facades. A
         // decal over the terrain only; the off-track surface physics stay.
@@ -1002,16 +1010,19 @@
       // Posted panels, not the kit's banner: sponsorHoarding seats a banner's
       // masts 0.5 m above the sunk anchor, so on this street circuit's verge
       // every mast and banner hung 0.2-0.4 m over the ground (45 unsupported).
-      sponsorHoarding(0.00, 0.03, -1, 6, { h: 1.3, style: "panel" });
-      sponsorHoarding(0.615, 0.645, 1, 6, { h: 1.3, style: "panel" });
+      sponsorHoarding(0.00, 0.03, -1, 6, { h: 1.3, style: "panel", palette: BOARDS });
+      sponsorHoarding(0.615, 0.645, 1, 6, { h: 1.3, style: "panel", palette: BOARDS });
       // Madrid GP hoarding densify (sheet-03: missing trackside banners).
-      sponsorHoarding(0.08, 0.11, -1, 6.5, { h: 1.4, style: "panel" });
-      sponsorHoarding(0.51, 0.54, 1, 6.5, { h: 1.4, style: "panel" });
+      sponsorHoarding(0.08, 0.11, -1, 6.5, { h: 1.4, style: "panel", palette: BOARDS });
+      sponsorHoarding(0.51, 0.54, 1, 6.5, { h: 1.4, style: "panel", palette: BOARDS });
       // Was 0.88–0.92 side +1 gap 6.2: that run sat on the same along-track
       // nodes as hedge(0.84, 0.94, 1, 9) and their ±t end faces coplanar-fought
       // (4 pairs / 2 spots, 4.0 mm, 2.4 m² — coplanar-audit 8 > baseline 6).
-      sponsorHoarding(0.26, 0.30, 1, 6.2, { h: 1.3, style: "panel" });
-      sponsorHoarding(0.445, 0.475, 1, 7.0, { h: 1.5, style: "panel" });   // bowl inside
+      sponsorHoarding(0.26, 0.30, 1, 6.2, { h: 1.3, style: "panel", palette: BOARDS });
+      sponsorHoarding(0.445, 0.475, 1, 7.0, { h: 1.5, style: "panel", palette: BOARDS });   // bowl inside
+      // The open northern loop: boards behind the guardrail (gap 4.8), never a new limit.
+      sponsorHoarding(0.73, 0.80, -1, 7.5, { h: 1.3, style: "panel", palette: BOARDS });
+      sponsorHoarding(0.70, 0.79, 1, 7.5, { h: 1.3, style: "panel", palette: BOARDS });
       cameraTower(at(0.078), 1, 20, { h: 16 });
       cameraTower(at(0.46), 1, 56, { h: 18 });   // bowl inside
       broadcastCompound(at(0.965), -1, 75, { vans: 3, dishes: 2, mastH: 9 });

@@ -760,8 +760,20 @@
       // Two-tone boards behind Tarzan's tyre wall (gap 8): flat colour with a
       // light band across each face, no logos or names (#7760 B6).
       sponsorHoarding(0.074, 0.102, -1, 10, { h: 1.2, step: 9, stripe: true,
-        palette: [[0.96, 0.42, 0.02], [0.10, 0.30, 0.62], [0.86, 0.16, 0.14], [0.12, 0.14, 0.22]] });
+        palette: [[0.96, 0.42, 0.02], [0.10, 0.30, 0.62], [0.86, 0.16, 0.14]].flatMap((c) => [c, c, c]) });
 
+      // Sponsor boards in 36 m one-colour blocks (#15316): Dutch orange, red, white and blue; the dunes stay bare.
+      {
+        const ORG = [0.96, 0.42, 0.02], BLU = [0.08, 0.24, 0.58], WHT = [0.94, 0.94, 0.93], RED = [0.80, 0.10, 0.14], GRN = [0.02, 0.42, 0.22];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.945, 0.036, -1, 10.3, ORG, WHT],   // main straight, sea side
+          [0.158, 0.176, -1, 9.8, RED, WHT],   // T2, outside
+          [0.474, 0.498, -1, 9.6, BLU, ORG],   // T8, outside
+          [0.7225, 0.741, -1, 9, GRN, WHT],   // T11, outside
+          [0.818, 0.844, -1, 9.6, ORG, BLU],   // T13, outside
+          [0.896, 0.926, -1, 9.8, ORG, WHT],   // T14, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
+      }
       // Marshal posts
       for (const s of [0.05, 0.16, 0.29, 0.42, 0.55, 0.66, 0.79, 0.93]) {
         const side = hash(K(s) * 31) < 0.5 ? -1 : 1;

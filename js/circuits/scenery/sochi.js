@@ -412,12 +412,12 @@
 
       groundPatch(K(0.045), -1, 5, [26, 0.18, 34], GRAVEL,
         { id: "sochi-t1-gravel", samples: 6 });
-      tyreWall(0.032, 0.062, -1, 4, [0.86, 0.20, 0.18]);
+      tyreWall(0.032, 0.062, -1, 4, [0.06, 0.28, 0.66]);
       marshalPost(K(0.048), 1, 10);
 
       groundPatch(K(0.255), -1, 5, [24, 0.18, 32], GRAVEL,
         { id: "sochi-t6-gravel", samples: 6 });
-      tyreWall(0.240, 0.270, -1, 4, [0.20, 0.40, 0.85]);
+      tyreWall(0.240, 0.270, -1, 4, [0.94, 0.94, 0.94]);
       marshalPost(K(0.250), 1, 9);
 
       groundPatch(K(0.545), 1, 5, [24, 0.18, 32], GRAVEL,
@@ -426,7 +426,7 @@
 
       groundPatch(K(0.815), -1, 5, [24, 0.18, 32], GRAVEL,
         { id: "sochi-t17-gravel", samples: 6 });
-      tyreWall(0.800, 0.830, -1, 4, [0.85, 0.78, 0.20]);
+      tyreWall(0.800, 0.830, -1, 4, [0.82, 0.10, 0.14]);
       marshalPost(K(0.810), 1, 9);
 
       // Skip cambered park rails that bury jersey tops (guardrail jersey rail
@@ -483,7 +483,20 @@
       signBoard(K(0.255), 1, 7, "corner", 6);
       signBoard(K(0.545), -1, 7, "corner", 13);
       signBoard(K(0.815), 1, 7, "corner", 17);
-      sponsorHoarding(0.931, 0.075, 1, 10.1, { h: 1.2, step: 10 });
+      sponsorHoarding(0.931, 0.075, 1, 10.1, { h: 1.2, step: 10,
+        palette: [[0.06, 0.28, 0.66], [0.94, 0.94, 0.94], [0.82, 0.10, 0.14]].flatMap((c) => [c, c, c]) });
+      // Sponsor boards in 36 m one-colour blocks (#15316): the white, blue and red of the 2014 park; the LED boards stay on the pit straight.
+      {
+        const WHT = [0.94, 0.94, 0.94], BLU = [0.06, 0.28, 0.66], RED = [0.82, 0.10, 0.14], SKY = [0.10, 0.60, 0.82];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.945, 0.028, -1, 5.3, BLU, WHT],   // pit straight, left
+          [0.154, 0.186, -1, 10.3, RED, WHT],   // T2, outside
+          [0.306, 0.342, -1, 8.8, BLU, SKY],   // T4, outside
+          [0.45, 0.48, -1, 8.8, WHT, RED],   // T7, outside
+          [0.576, 0.602, -1, 10.3, BLU, WHT],   // T10, outside
+          [0.9, 0.932, -1, 10.3, RED, BLU],   // T17, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
+      }
       // Camera towers at the show corners — gaps bumped so monopole feet clear
       // cambered terrain (tighter gaps bury them ≤0.14 m).
       cameraTower(K(0.085), 1, 68, { h: 20 });

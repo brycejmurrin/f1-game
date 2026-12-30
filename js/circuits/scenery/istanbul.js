@@ -11,7 +11,11 @@
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         sponsorHoarding, cameraTower, seat, groundedSegments,
-        addBox, addCyl, addPrism, forestEdge } = api;
+        addBox, addCyl, addPrism, forestEdge, wall } = api;
+      // Wall and board colours (#15315): Turkish red and white with deep blue, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.80, 0.10, 0.14], [0.94, 0.92, 0.88], [0.14, 0.30, 0.58]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const PINE = [0.13, 0.30, 0.15], PINE_D = [0.10, 0.24, 0.13];
       const SCRUB = [0.34, 0.38, 0.21], SCRUB_D = [0.28, 0.32, 0.18];
@@ -272,7 +276,11 @@
         guardrail(s0, s1, -1, 7, [0.80, 0.81, 0.83]);
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
       }
-      guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
+      wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
+      sponsorHoarding(0.09, 0.12, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.55, 0.59, 1, 7, RAIL_ADS);
+      sponsorHoarding(0.65, 0.69, 1, 7, RAIL_ADS);
+      sponsorHoarding(0.83, 0.87, -1, 7, RAIL_ADS);
       fence(0.95, 0.05, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       fence(T8A + 0.010, T8B - 0.010, 1, 12, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.14, 0.22, 0.30, 0.52, 0.68, 0.80]) {
@@ -355,8 +363,7 @@
       }
       // Behind the driving limit on the open straight; in front of T1's barrier it keeps its line.
       for (const [s0, s1, gap] of [[0.940, 0.0384, 10.1], [0.0404, 0.070, 6.5]]) sponsorHoarding(s0, s1, -1, gap, {
-        h: 1.3, step: 10,
-        palette: [TURK_RED, [0.94, 0.92, 0.88], [0.14, 0.30, 0.58], [0.94, 0.76, 0.10]],
+        h: 1.3, step: 12, palette: BOARDS,
       });
       for (const [s0, s1] of [[0.1, 0.32], [T8B + 0.005, 0.91]]) {
         for (const side of [-1, 1])

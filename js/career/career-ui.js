@@ -371,7 +371,7 @@ function create(G) {
     const exp = el("button", "sel-chip", "EXPORT ALL CAREER SAVES");
     exp.type = "button";
     exp.setAttribute("data-cr-act", "export");
-    exp.title = "Includes all Driver career and My Team slots.";
+    exp.title = I18n.t("career.saves.exportAllHint", null, "Includes all Driver career and My Team slots.");
     exp.onclick = (ev) => {
       if (exp.disabled) return;
       ev.stopPropagation();
@@ -400,8 +400,8 @@ function create(G) {
     const imp = el("button", armed ? "armed" : "", otherArmed ? "ALL MODES?" : armed ? "IMPORT?" : label);
     imp.type = "button";
     imp.setAttribute("data-cr-act", slot == null ? "import" : "recover");
-    imp.title = slot == null ? "Restore the saved slots for this mode from a career backup."
-      : "Restore an apex26 recovery file into this slot.";
+    imp.title = slot == null ? I18n.t("career.saves.restoreHint", null, "Restore the saved slots for this mode from a career backup.")
+      : I18n.t("career.saves.recoverHint", null, "Restore an apex26 recovery file into this slot.");
     imp.onclick = (ev) => {
       if (writerRefused()) return;
       ev.stopPropagation();
@@ -932,7 +932,7 @@ function create(G) {
       planningFactory = fac;
       const fShort = shortBy(st.facilityCost);
       fac.disabled = fShort > 0;
-      if (fShort > 0) fac.title = "Needs " + I18n.n(fShort) + " cr more than you have";
+      if (fShort > 0) fac.title = I18n.t("career.creditsShort", { n: I18n.n(fShort) }, "Needs {n} cr more than you have");
       fac.append(
         el("span", "cr-record-line", "Upgrade the factory · " + price(st.facilityCost)),
         el("span", "cr-record-cta", "COST " + price(st.facilityCost) + "  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
@@ -950,7 +950,7 @@ function create(G) {
       cap.id = "cr-budget";
       const bShort = shortBy(st.budgetCost);
       cap.disabled = bShort > 0;
-      if (bShort > 0) cap.title = "Needs " + I18n.n(bShort) + " cr more than you have";
+      if (bShort > 0) cap.title = I18n.t("career.creditsShort", { n: I18n.n(bShort) }, "Needs {n} cr more than you have");
       cap.append(
         el("span", "cr-record-line", "Raise the fitted cap · " + price(st.budgetCost)),
         el("span", "cr-record-cta", "COST " + price(st.budgetCost) + "  ·  LEVEL " + st.budgetLvl + " → " + (st.budgetLvl + 1)

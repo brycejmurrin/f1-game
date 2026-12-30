@@ -69,6 +69,9 @@
 
       // 1. PALETTE + HELPERS  (§2 bleached, §6 sparse olive / pale concrete)
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): Andalusian green and white with sherry red, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.06, 0.42, 0.24], [0.93, 0.92, 0.88], [0.72, 0.16, 0.16], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const OCHRE      = [0.74, 0.64, 0.45];   // bare pale earth
       const OCHRE_PALE = [0.82, 0.73, 0.55];   // sun-struck dust
@@ -381,7 +384,7 @@
       terrace(0.1580, 0.1700, -1, 22, TERR);
       terrace(0.1940, 0.2100, -1, 23, TERR);
       terrace(0.2280, 0.2720, -1, 24, TERR_LO);
-      sponsorHoarding(0.1320, 0.2600, -1, 14);
+      sponsorHoarding(0.1320, 0.2600, -1, 14, { step: 12, palette: BOARDS });
       guardrail(0.1260, 0.2680, -1, 10, ARMCO);
       tyreWall(0.1340, 0.1600, -1, 11, TYRE_CAP);
       cameraTower(K(0.1690), -1, 21);
@@ -417,6 +420,7 @@
       //    guardrail line, one marshal post.
       spectatorHill(0.2860, 0.3260, -1, 36, HILL_BARE);
       guardrail(0.2740, 0.3400, -1, 11, ARMCO);
+      sponsorHoarding(0.2760, 0.3380, -1, 11, RAIL_ADS);
       marshalPost(K(0.3043), -1, 15);
       groundPatch(K(0.3043), -1, 46, slab(54, 160), OCHRE);
       for (let i = 0; i < 14; i++)
@@ -458,7 +462,7 @@
       marshalPost(K(0.3900), -1, 15);
       billboard(K(0.3720), -1, 18, 16, 5.5, [0.88, 0.86, 0.80]);
       cameraTower(K(0.3960), -1, 20);
-      sponsorHoarding(0.3660, 0.4020, -1, 13);
+      sponsorHoarding(0.3660, 0.4020, -1, 13, { step: 12, palette: BOARDS });
       groundPatch(K(0.3842), -1, 76, slab(40, 170), OCHRE_PALE);
       // Block-10 palms past chase (was gap 26 — canopy filled the orbit eye).
       if (!blocksPalmView(-1, 58, K(0.4000)))
@@ -516,6 +520,7 @@
       //     Guardrail and tyre wall, a LOW spectator hill with standing room
       //     only, one marshal post.
       guardrail(0.5040, 0.5460, -1, 10, ARMCO);
+      sponsorHoarding(0.5060, 0.5440, -1, 10, RAIL_ADS);
       tyreWall(0.5100, 0.5360, -1, 11, TYRE_CAP);
       spectatorHill(0.5060, 0.5420, -1, 26,
         { grass: OCHRE, riser: DUST, rows: 3, rise: 1.05, density: 0.55 });
@@ -618,7 +623,7 @@
       // continuous tan hillside seating into the T7-T8 bowl.
       // https://www.openstreetmap.org/#map=16/36.7085/-6.0341
       // https://www.google.com/maps/@36.7085,-6.0341,16z/data=!3m1!1e3
-      sponsorHoarding(0.6920, 0.7420, -1, 14);
+      sponsorHoarding(0.6920, 0.7420, -1, 14, { step: 12, palette: BOARDS });
       cameraTower(K(0.7060), -1, 23);
       guardrail(0.6860, 0.7500, -1, 10, ARMCO);
       tyreWall(0.7000, 0.7280, -1, 11, TYRE_CAP);
@@ -647,7 +652,7 @@
       // fold. gap=42 len=70 clears with positive rake.
       grandstandEx(0.8417, -1, 42, 70, null, null,
         { roof: "cantilever", roofCol: CONC, fasciaCol: CONC_ALT, h: 13 });
-      sponsorHoarding(0.8140, 0.8780, -1, 13);
+      sponsorHoarding(0.8140, 0.8730, -1, 13, { step: 12, palette: BOARDS });
       billboard(K(0.8290), -1, 17, 18, 6, [0.86, 0.84, 0.78]);
       guardrail(0.8100, 0.8860, -1, 10, ARMCO);
       // Two runs with a 22 m marshal gap: the wall is on the INSIDE of a 64 m
@@ -676,7 +681,7 @@
       terrace(0.8740, 0.9260, -1, 20, TERR);
       grandstandEx(0.9177, -1, 34, 135, null, null,
         { roof: "none", fasciaCol: CONC_ALT, tiers: 2, h: 13 });
-      sponsorHoarding(0.8760, 0.9300, -1, 13);
+      sponsorHoarding(0.8760, 0.9300, -1, 13, { step: 12, palette: BOARDS });
       tyreWall(0.9040, 0.9300, -1, 11, TYRE_CAP);
       marshalPost(K(0.9177), -1, 15);
       cameraTower(K(0.8880), -1, 24);

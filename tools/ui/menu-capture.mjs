@@ -466,7 +466,7 @@ export async function writeMenuCapture(page, screen, outDir, vpName, lang = null
 }
 
 /**
- * Capture one (screen × viewport) cell — one browser boot.
+ * Capture one (screen × viewport) cell — one browser boot, always a new shot (no resume, so `force` changes nothing).
  * @param {object} opts
  */
 export async function runMenuShot(opts = {}) {
@@ -478,17 +478,13 @@ export async function runMenuShot(opts = {}) {
   const scale = opts.scale ?? null;
   const vpTag = baseName + scaleTag(scale);
   const outDir = opts.outDir || DEFAULT_OUT;
-  const force = !!opts.force;
+  const deps = { startStaticServer, launchChromium, shutdown, ...opts.deps };   // test seam, as in runMenuGallery
 
-  if (!force && cellRecorded(outDir, screen.id, vpTag, { ...vpOpts, lang: opts.lang })) {
-    const paths = cellPaths(outDir, screen.id, vpTag, opts.lang);
-    return { ok: true, skipped: true, screen: screen.id, viewport: vpTag, ...paths };
-  }
-
-  const srv = await startStaticServer(ROOT);
+  // Always shoot (#15399): a recorded PNG says nothing about the source it was taken from. Only the gallery resumes.
+  const srv = await deps.startStaticServer(ROOT);
   let browser;
   try {
-    browser = await launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
+    browser = await deps.launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
     const ctx = await browser.newContext({ ...vpOpts, colorScheme: "dark" });
     await seedOwnerProfile(ctx, resolveViewport(vpName));   // bryce-* cells boot on his live settings export
     const page = await ctx.newPage();
@@ -507,7 +503,7 @@ export async function runMenuShot(opts = {}) {
       outDir,
     };
   } finally {
-    await shutdown();
+    await deps.shutdown();
     await srv.close();
   }
 }

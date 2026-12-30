@@ -187,9 +187,9 @@ test("ci.yml ci-verdict: a one-file sparse checkout of a self-contained script",
   const { parse } = await import("yaml");
   const job = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8")).jobs["ci-verdict"];
   const co = job.steps.filter((st) => String(st.uses || "").startsWith("actions/checkout@"));
-  assert.equal(co.length, 1, "one checkout");
-  assert.equal(co[0].with["sparse-checkout"], "tools/ci/ci-verdict.mjs");
-  assert.equal(co[0].with["sparse-checkout-cone-mode"], false, "non-cone: just the file, not tools/ci");
+  assert.equal(co.length, 2, "one checkout and its retry (#15298)");
+  for (const c of co) assert.equal(c.with["sparse-checkout"], "tools/ci/ci-verdict.mjs");
+  for (const c of co) assert.equal(c.with["sparse-checkout-cone-mode"], false, "non-cone: just the file, not tools/ci");
   // #13305: one inline shell step fails a run ci-freeze paused; it reads only its env, no repo file, so the
   // checkout still holds just the script.
   const runs = job.steps.filter((x) => x.run);

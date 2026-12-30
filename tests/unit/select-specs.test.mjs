@@ -1519,6 +1519,20 @@ test("SOURCE_AFFECTED elevates career.spec.js when career-ui or career-backup ch
   assert.equal(pinned.overBudgetSpecs.length, 0);
 });
 
+test("#15330: the files that draw SELECT's circuit outline select menu-baseline; other js/track/ files do not", () => {
+  const spec = "tests/specs/menu-baseline.spec.js";
+  const onLeg = (f) => shards(select("HEAD", DEFAULT_BUDGET_MIN, { files: [f] })).some((j) => j.specs.split(" ").includes(spec));
+  for (const f of ["js/ui/select-screen.js", "js/ui/track-maps.js", "js/track/tracks.js", "js/track/build-client.js",
+    "js/track/build-worker.js", "js/track/core/def.js", "js/track/core/spline.js"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+    assert.equal(onLeg(f), true, `${f}: menu-baseline is on a CI leg`);
+  }
+  for (const f of ["js/track/core/pit.js", "js/track/core/mesh.js", "js/ui/hud-minimap.js"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
+    assert.equal(onLeg(f), false, `${f} draws no menu outline`);
+  }
+});
+
 test("#14322: loading-screen.js and loading-card.js each select garage-out-before-card", () => {
   const spec = "tests/specs/garage-out-before-card.spec.js";
   const ui = (f) => specsAffectedBySource(["js/ui/" + f]);
@@ -2195,7 +2209,7 @@ test("lanes: a train/* head gets NO_LANE on every leg; any other head keeps its 
 test("spec-less js dirs route to a module-specific spec, and a dir with no coverage at all is named (ci-7d C7)", async () => {
   const { specsAffectedBySource, jsCoverageGaps, GENERIC_BOOT_SPECS, nodeTestsNaming } = await import("../../tools/ci/select-specs.mjs");
   assert.deepEqual(specsAffectedBySource(["js/track/build-worker.js"]).sort(),
-    ["tests/specs/circuit-foundation.spec.js", "tests/specs/track-switch-release.spec.js"]);
+    ["tests/specs/circuit-foundation.spec.js", "tests/specs/menu-baseline.spec.js", "tests/specs/track-switch-release.spec.js"]);
   assert.deepEqual(specsAffectedBySource(["js/workers/bitmap-decode-worker.js"]), ["tests/specs/garage-livery-fit.spec.js"]);
   assert.ok(nodeTestsNaming("js/workers/bitmap-decode-worker.js").includes("tests/unit/bitmap-decode-worker.test.mjs"));
   // Real routing: none of the six dirs ci-7d named is uncovered today.

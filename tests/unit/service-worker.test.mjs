@@ -373,6 +373,39 @@ test("the background install pool fetches race-entry bundles before circuits + s
   assert.deepEqual([...new Set(background.map((c) => c.priority))], ["low"], "optional install fetches ask for low priority");
 });
 
+// #15363 R2: a plain address (a Learn script, manifest.json, an icon) keeps its name when its bytes change, so an
+// install that reads the HTTP cache can file the previous deploy's copy in the new generation.
+test("an optional file at a plain address is revalidated at install; a hashed or path-pinned one is not", async () => {
+  const ordinary = installFetch(), modes = new Map();
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    const u = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    if (init && init.priority === "low") modes.set(u.pathname.slice(1) + u.search, init.cache);
+    return ordinary(request);
+  } });
+  await h.lifecycleEvent("install").done();
+  for (const f of ["learn/replay.js", "learn/aero/lab.js", "learn/aero/index.html", "locales/manifest.json", "icons/icon-180.png", "assets/icon.png"]) {
+    assert.equal(modes.get(f), "no-cache", `${f} is revalidated`);
+  }
+  const pinned = [...modes].filter(([u]) => /\?v=|^vendor\/three-\d|\.woff2$/.test(u));
+  assert.deepEqual([...new Set(pinned.map(([u]) => u.split("/")[0]))].sort(), ["assets", "js", "vendor"], "hashed scripts, fonts and three.js were all fetched");
+  assert.deepEqual(pinned.filter(([, mode]) => mode !== undefined), [], "a pinned URL reads through the HTTP cache");
+  const plain = [...modes].filter(([u]) => !u.includes("?") && !pinned.some(([p]) => p === u));
+  assert.deepEqual(plain.filter(([, mode]) => mode !== "no-cache"), [], "every other plain address is revalidated");
+});
+
+// #15363 R3: a file added to LAZY_CAM_EDITOR is excluded from install, or named here with its reason.
+test("every LAZY_CAM_EDITOR file is excluded from install or named as allowed", async () => {
+  const { LAZY_CAM_EDITOR } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const allowed = ["js/camera/cockpit-class.js"];   // the garage and a class car's cockpit load it
+  const ordinary = installFetch(), fetched = new Set();
+  const h = createHarness({ fetchImpl: async (request) => {
+    fetched.add(new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`).pathname.slice(1));
+    return ordinary(request);
+  } });
+  await h.lifecycleEvent("install").done();
+  assert.deepEqual(LAZY_CAM_EDITOR.filter((f) => fetched.has(f)), allowed);
+});
+
 test("default-off vendors are omitted from the optional precache seed", () => {
   // Rapier (debris opt-in), jsQR (QR scan), trystero (room code) used to ride
   // the install pool (~2.5 MB). They stay reachable via fetch-miss cache.put.

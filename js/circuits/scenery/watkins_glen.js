@@ -246,8 +246,22 @@
       broadcastCompound(K(0.918), 1, 125, { vans: 2, dishes: 2, mastH: 9 });
       // Just behind the driving limit, in front of the 10.3 catch fence (#15323).
       sponsorHoarding(0.955, 0.045, -1, 10.1, { h: 2.2, step: 10,
-        palette: [[0.20, 0.28, 0.54], [0.82, 0.18, 0.16], [0.92, 0.90, 0.86], [0.18, 0.36, 0.24]] });
+        palette: [[0.10, 0.30, 0.62], [0.92, 0.90, 0.86], [0.82, 0.18, 0.16]].flatMap((c) => [c, c, c]) });
 
+      // Sponsor boards in 36 m one-colour blocks (#15316): the Glen's blue with white, red and yellow, behind the blue armco.
+      {
+        const BLU = [0.10, 0.30, 0.62], WHT = [0.93, 0.93, 0.91], RED = [0.80, 0.12, 0.13], YEL = [0.96, 0.78, 0.10];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.05, 0.076, -1, 10.3, RED, WHT],   // T1, outside
+          [0.114, 0.142, -1, 6.8, WHT, BLU],   // T2, outside
+          [0.392, 0.418, -1, 6.8, YEL, BLU],   // T5, outside
+          [0.494, 0.518, 1, 6.8, RED, WHT],   // T6, outside
+          [0.584, 0.608, -1, 10.3, BLU, WHT],   // T7, outside
+          [0.718, 0.744, -1, 6.8, RED, WHT],   // T8, outside
+          [0.852, 0.878, 1, 6.8, YEL, WHT],   // T10, outside
+          [0.9, 0.93, -1, 10.3, BLU, RED],   // T11, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       const CROWD = [[0.30, 0.32, 0.36], [0.68, 0.24, 0.20], [0.84, 0.82, 0.78],
                      [0.22, 0.30, 0.48], [0.56, 0.44, 0.26], [0.20, 0.22, 0.24]];
       const bleacher = (id, k, side, dist, bays, rows) => {
@@ -302,7 +316,7 @@
 
       groundPatch(K(0.228), -1, 6, [30, 0.18, 42], GRAVEL,
         { id: "watkins-esses-gravel", samples: 7 });
-      tyreWall(0.212, 0.244, -1, 5, [0.20, 0.40, 0.85]);
+      tyreWall(0.212, 0.244, -1, 5, [0.93, 0.93, 0.91]);
       // Sahlen Esses GA hillside + stand: rows climb away from the ribbon
       // (positive slope). Gap nudged off the prior flatCoplanar pair with the
       // crowdBank riser. Sources: theglen.com facility maps / TheGlenRace.com.
@@ -359,7 +373,7 @@
 
       groundPatch(K(0.900), -1, 5, [28, 0.18, 36], GRAVEL,
         { id: "watkins-anvil-gravel", samples: 6 });
-      tyreWall(0.885, 0.918, -1, 4, [0.85, 0.78, 0.20]);
+      tyreWall(0.885, 0.918, -1, 4, [0.10, 0.30, 0.62]);
       marshalPost(K(0.894), 1, 9);
 
       spectatorHill(0.50, 0.60, -1, 16, { rows: 3, rise: 1.0, depth: 1.8, density: 0.38, step: 9 });

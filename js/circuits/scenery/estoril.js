@@ -9,7 +9,11 @@
       const { K, groundAt, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat, bush, ridge, landmarkKit, mountain, grandstandEx, spectatorHill, sponsorHoarding,
         broadcastCompound, billboard, gantry, marshalPost,
         fence, guardrail, tyreWall, groundPatch, modelGroup, track, ds,
-        addBox, addCyl, addFrustum, cameraTower, acacia, circuitKit } = api;
+        addBox, addCyl, addFrustum, cameraTower, acacia, circuitKit, wall } = api;
+      // Wall and board colours (#15315): Portuguese green, red and yellow, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.10, 0.40, 0.22], [0.82, 0.16, 0.16], [0.94, 0.80, 0.18]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const LIME = [0.95, 0.94, 0.90], LIME_D = [0.86, 0.85, 0.80];
       const TILE = [0.68, 0.33, 0.21], TILE_D = [0.54, 0.27, 0.18];
@@ -163,8 +167,7 @@
       // Hungaroring made the same call; seated paddock boxes deferred to keep
       // the tris ratchet after the 30-bay terrace.
       broadcastCompound(K(0.918), 1, 90, { vans: 2, dishes: 2, mastH: 9 });
-      sponsorHoarding(0.955, 0.045, -1, 10.1, { h: 2.2, step: 11,
-        palette: [[0.14, 0.36, 0.22], [0.86, 0.22, 0.18], [0.94, 0.86, 0.24], LIME] });
+      sponsorHoarding(0.955, 0.045, -1, 10.1, { h: 2.2, step: 12, palette: BOARDS });
 
       const BENCH = [[0.84, 0.30, 0.24], [0.90, 0.88, 0.82], [0.28, 0.42, 0.66], [0.72, 0.64, 0.32]];
       const CROWD = [[0.90, 0.88, 0.84], [0.22, 0.28, 0.40], [0.78, 0.26, 0.20],
@@ -289,7 +292,11 @@
         guardrail(s0, s1, -1, 7, [0.80, 0.81, 0.83]);
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
       }
-      guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
+      wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
+      sponsorHoarding(0.122, 0.15, 1, 7, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.37, 0.40, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.44, 0.48, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.81, 0.86, -1, 7, RAIL_ADS);
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
@@ -468,8 +475,7 @@
         bush(k, h < 0.55 ? -1 : 1, 28 + h * 16, h < 0.6 ? SCRUB : SCRUB_D);
       });
       // Braking boards into the hairpin and the high camera over it.
-      sponsorHoarding(0.388, 0.412, -1, 9, { h: 1.2, step: 10,
-        palette: [[0.14, 0.36, 0.22], [0.86, 0.22, 0.18], [0.94, 0.86, 0.24], LIME] });
+      sponsorHoarding(0.388, 0.412, -1, 9, { h: 1.2, step: 12, palette: BOARDS });
       cameraTower(K(0.430), 1, 26, { h: 14, col: [0.58, 0.60, 0.64] });
       cameraTower(K(0.700), -1, 24, { h: 12, col: [0.58, 0.60, 0.64] });
       if (circuitKit) {

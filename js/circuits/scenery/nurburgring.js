@@ -290,9 +290,22 @@
       for (const s of [0.975, 0.005, 0.03]) billboard(K(s), -1, 8, 12, 4.5, [0.90, 0.86, 0.30]);
       sponsorHoarding(0.965, 0.045, -1, 10.1, {
         h: 1.25, step: 10,
-        palette: [[0.72, 0.20, 0.18], [0.86, 0.86, 0.84], [0.16, 0.30, 0.54], [0.80, 0.70, 0.16]],
+        palette: [[0.78, 0.10, 0.12], [0.92, 0.92, 0.90], [0.08, 0.20, 0.46]].flatMap((c) => [c, c, c]),
       });
-      sponsorHoarding(0.105, 0.200, 1, 10.1, { h: 1.2, step: 10 });
+      sponsorHoarding(0.105, 0.200, 1, 10.1, { h: 1.2, step: 10,
+        palette: [[0.95, 0.78, 0.10], [0.92, 0.92, 0.90], [0.78, 0.10, 0.12]].flatMap((c) => [c, c, c]) });
+      // Sponsor boards in 36 m one-colour blocks (#15316): the ring's red and white, with yellow and dark blue.
+      {
+        const RED = [0.78, 0.10, 0.12], WHT = [0.92, 0.92, 0.90], BLU = [0.08, 0.20, 0.46], YEL = [0.95, 0.78, 0.10];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.212, 0.236, 1, 8.4, BLU, WHT],   // T5, outside
+          [0.36, 0.386, -1, 8.4, RED, WHT],   // T7, outside
+          [0.436, 0.462, 1, 8.4, YEL, BLU],   // T8, outside
+          [0.59, 0.622, -1, 7, RED, WHT],   // T11, outside, behind the tyres
+          [0.676, 0.704, -1, 8.4, BLU, WHT],   // T12, outside
+          [0.822, 0.866, -1, 6.4, RED, YEL],   // T15, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       // The three elevated camera positions the Arena is always cut between.
       cameraTower(K(0.108), -1, 9, { h: 16 });
       cameraTower(K(0.190), 1, 9, { h: 14 });
@@ -302,7 +315,7 @@
       // a scaffold stand. The Dunlop-Kehre is T7 (.373), not this corner.
       groundPatch(K(0.605), -1, 6, [30, 0.18, 40], GRAVEL,
         { id: "nurburgring-t11-gravel", samples: 7 });
-      tyreWall(0.588, 0.624, -1, 5, [0.20, 0.40, 0.85]);
+      tyreWall(0.588, 0.624, -1, 5, [0.92, 0.92, 0.90]);
       scaffoldStand(0.590, 0.628, 1, 15, 7);
       marshalPost(K(0.598), 1, 9);
 

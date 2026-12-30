@@ -10,7 +10,11 @@
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         sponsorHoarding, cameraTower, seat, forestEdge,
-        addBox, addCyl, addPrism, bakedModel } = api;
+        addBox, addCyl, addPrism, bakedModel, wall } = api;
+      // Wall and board colours (#15315): red, white and Baden yellow, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.82, 0.14, 0.14], [0.94, 0.93, 0.90], [0.96, 0.78, 0.08]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const tiltBasis = (a, ang) => {
         const c = Math.cos(ang), s = Math.sin(ang);
@@ -430,7 +434,12 @@
         guardrail(s0, s1, -1, 7, [0.80, 0.81, 0.83]);
         for (const [r0, r1] of runs(s0, s1, 1)) guardrail(r0, r1, 1, 7, [0.80, 0.81, 0.83]);
       }
-      guardrail(0.78, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
+      guardrail(0.78, 0.90, 1, 4.0, [0.85, 0.85, 0.88]);
+      wall(0.90, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
+      sponsorHoarding(0.06, 0.10, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.39, 0.43, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.49, 0.53, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.74, 0.78, -1, 7, RAIL_ADS);
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.80, 0.05, -1, 10.3, 4, [0.74, 0.76, 0.80]);
@@ -484,14 +493,12 @@
       }
 
       sponsorHoarding(0.800, 0.895, 1, 6.5, {
-        h: 1.3, step: 10,
-        palette: [[0.86, 0.16, 0.14], [0.94, 0.93, 0.90], [0.10, 0.30, 0.62], [0.96, 0.78, 0.08]],
+        h: 1.3, step: 12, palette: BOARDS,
       });
-      sponsorHoarding(0.845, 0.895, -1, 10.1, { h: 1.2, step: 11 });
+      sponsorHoarding(0.845, 0.895, -1, 10.1, { h: 1.2, step: 12, palette: BOARDS });
       // Low hoarding at the foot of Südtribüne (Südkurve → main straight).
       sponsorHoarding(0.905, 0.985, -1, 10.1, {
-        h: 1.25, step: 11,
-        palette: [[0.86, 0.16, 0.14], [0.94, 0.93, 0.90], [0.10, 0.30, 0.62]],
+        h: 1.25, step: 12, palette: BOARDS,
       });
 
       cameraTower(K(0.838), 1, 8, { h: 17 });

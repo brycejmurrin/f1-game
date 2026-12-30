@@ -482,7 +482,7 @@ tools directly.)
 | `vm-page-b` | partition `b` of `ADAPTED_PAGE_GROUPS`, each as its own child; CI slice `page-b` |
 | `mcp` | The bounded workflow harness (`workflow-harness`) covers frozen source, tool conditions, schemas, probes, budgets and transcripts. The listing-cost meter and the per-tool bound on what the output-level gateway adds to `tools/list` (`mcp-listing-cost`, docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md). Server defect regressions (`lsp-mcp` real-tree MCP client, `lsp-mcp-fixture` scratch workspaces (helper `tests/helpers/lsp-fixture.mjs`), `lsp-reference-fixes`, `lsp-tool-correctness`, `lsp-config-freshness`, `lsp-caller-fixes`, `lsp-navigation-efficiency`, `lsp-workflow-fixes`, `apex-server-fixes`, `js-debugger-lifecycle-fixes`, `chrome-server-fixes`); the debugger session, transport and T-series suites (`js-debugger-mcp`, `js-debugger-transport`, `js-debugger-tracks`; fixtures `tests/helpers/js-debugger-rig.mjs`); debugger primitive exceptions, reserved-name counts and trace regressions (`js-debugger-trace`); Node targets, `debugger_node_test` (probes, captures, parallel files, child auto-attach, `node --test` runner, timeout) and the `debugger_break`/`debugger_collect` workflows against live Node inspectors (`js-debugger-node`, ~6 s, no browser); schema-vs-handler agreement (`mcp-schema-handler-agree`: job_cancel dryRun, ui-tools args, lsp `symbols` paging, probe --json, browser-http eval); [UI explorer](UI-MAP.md) replay, navigation graph, reduction, fault adapters and offline evidence contracts; plus the `.cursor/environment.json` bootstrap pins (`environment-json`) — CI's node suites always, locally when touching `tools/*-mcp.*` or `.cursor/environment.json`. Runs with `--test-concurrency=1` so parallel `tsc --lsp` cold starts cannot starve the MCP client case (docs/notes/LSP-MCP-TIMEOUT-2026-10-19.md). The two CLI-only MCP wrapper suites (`tinyfish-mcp`, `probe-mcp`: spawn-heavy, not MCP-attached) moved to `tests/manual/` on 2026-09-10 and are run by path; their fast-gate half is `mcp-cli.test.mjs` |
 | `docs-guards` | the unit files that READ the prose trees ci.yml's `paths-ignore` skips (`docs/**`, `**/*.md`, `.claude/**`, `.cursor/**`, `.codex/**`): docs-integrity, generated-docs, agent-config, skill-progressive, hooks-documented, F1 Dev Tools scene/preset/replay helper contracts and the rest of `tests/groups.json`'s list. `.github/workflows/docs-guards.yml` ran this group on every pull request from 2026-09-25 until 2026-10-15, when its required context was removed and the workflow retired (every file is in `tooling-fast`, so ci.yml's guards job already covered a prose PR; the second workflow was one job start per PR event — `docs/notes/CI-CLOG-SURVEY-2026-10-15.md`). The group remains the local alias the docs-only fast path and the agent-config skill call. |
-| `node-slow` | the raster/spawn-heavy car files (`cockpit-pale-surfaces`, `crest-marks`, `slider-effect`; 152 s of the old 315 s loop) plus `cover-legibility` (every pickable cover design on every car, ~160 s locally, moved here from `garage-unit` 2026-10-19) plus `flyby-fleet` (the flyby's multi-circuit audit, ~1 min), `foundation-core-vm` (~26 s, builds every foundation circuit) and the car-mesh sweeps `car-mesh-anchors` / `cockpit-crest-stripe` (moved out of `tooling-fast`, audit4 E1) — CI's `slow` node slice (ready PRs, nightly, dispatch), locally when pick-tests names it |
+| `node-slow` | the raster/spawn-heavy car files (`cockpit-pale-surfaces`, `crest-marks`, `slider-effect`; 152 s of the old 315 s loop) plus `cover-legibility` (every pickable cover design on every car, ~160 s locally, moved here from `garage-unit` 2026-10-19) plus `flyby-fleet` (the flyby's multi-circuit audit, ~1 min), `barrier-panel-gaps` (every wall, fence and rail panel meets its neighbour, every board faces the driver, no rail in the pits; all 52 circuits, ~1 min), `foundation-core-vm` (~26 s, builds every foundation circuit) and the car-mesh sweeps `car-mesh-anchors` / `cockpit-crest-stripe` (moved out of `tooling-fast`, audit4 E1) — CI's `slow` node slice (ready PRs, nightly, dispatch), locally when pick-tests names it |
 | `sweeps` | the full-fleet geometry audits (`package.json` `test:sweeps` IS the list; the enumeration that used to stand here had drifted four files behind it, so read the script). Most rebuild every circuit through `tools/lib/track-build-vm.cjs`; a few build no circuit at all (driving-line's synthetic stadium, driving-line-opts' store round-trip, track-build-vm-release.test.mjs's two-circuit harness check) and ride here beside the geometry they serve. `coplanar-faces` is the z-fighting ratchet that `clip-audit` structurally cannot see. Runs `--test-concurrency=1` **on purpose** — see below |
 | `sweeps-parts` | the parts option-resolution census (`parts-visual-distinctness`) alone — every catalogue option built and compared across worker threads, ~70 s on four cores (559 s single-threaded before the integer grid, the bounding-sphere prefilter and the per-category workers); split out of `sweeps` so the geometry sweeps finish in ~7 min; its own CI job |
 | `garage-unit` | the garage and livery files in Node (39 s): the bay's per-vertex material column, sign occlusion, fin design, the front-wing decal, livery decal surfaces + contrast, team livery, setup tune, body split, the option mesh census, helmets. In CI's node step since 2026-09-10 — five of these files had been in NO gate. Out of `tooling-fast` since audit4 E1: CI's node suites run it (a ready PR, the nightly, a dispatch; slice per `SLICE_SCRIPTS`) |
@@ -817,13 +817,16 @@ before:
 | `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` (its only trigger) |
 | `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-latest` so a managed-runner outage never blocks a deploy |
 
-The value is ONE `runs-on` label string. The pure Node matrix also has a runner override. On same-repository ready PRs it defaults to `ubicloud-standard-4` (4 vCPU, 16 GB). Set `APEX_CI_NODE_RUNNER=ubuntu-latest` to route these jobs back to GitHub, or clear the override to restore Ubicloud. Fork PRs, the nightly and standalone dispatches use GitHub-hosted runners. The four structural guard shards
-(`guards-a`…`guards-d`) read the same expression and variable (2026-12-01). A merge-train head (`train/*`, `train-next/*`) never
-reads it: train #8084 lost a Ubicloud node-suites leg to a checkout network drop (Bryce, 2026-12-01). Land, the gate, Pages, the deploy, the guards
-roll-up and `lints` (apt, go and cargo installs) stay literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest`
-(`tests/unit/ci-runner-variable.test.mjs` pins the list).
+The value is ONE `runs-on` label string. The pure Node matrix (`node-suites`), the structural guard shards
+(`guards-a`…`guards-d`), Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and cargo installs)
+are literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest` (`tests/unit/ci-runner-variable.test.mjs` pins
+the list).
 
-**Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a Ubicloud leg (no apt mirror
+**Ubicloud is removed (Bryce, 2026-12-29: "Let's fix by removing ubicloud").** The Node matrix and guard shards ran
+there on this repo's own PRs from 2026-12-01. On 2026-12-29 from 21:54Z it almost stopped starting jobs (83 queued at
+22:02Z, its status page green), which held every open PR. No variable routes those jobs off GitHub now.
+
+**Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a managed leg (no apt mirror
 answered), so the train and the nightly no longer read the variable. Bryce deleted `APEX_CI_BROWSER_RUNNER` as a
 stopgap the same day; with this rule merged it is safe to re-add.
 
@@ -839,22 +842,6 @@ contributors" (Settings → Actions → General, under fork pull request workflo
 against the `ubuntu-latest` runs of the same groups. Widen to `APEX_CI_BROWSER_RUNNER` only if that holds.
 **Rollback:** delete the variable. The next job queued is back on `ubuntu-latest`, with no commit needed.
 
-**Ubicloud, the first trial (2026-11-20).** Labels per its
-[runner types](https://ubicloud.com/docs/github-actions-integration/runner-types) page: `ubicloud-standard-2`
-(Ubuntu 24.04, 2 vCPU, 8 GB), `ubicloud-standard-4` (4 vCPU, 16 GB), `-8`, `-16`, `-30`. One plain label is
-enough, so the variable holds that string. Its [quickstart](https://www.ubicloud.com/docs/github-actions-integration/quickstart)
-says `-2` matches *paid* GitHub runners, the 2-vCPU private-repo size. This repo's free `ubuntu-latest` is 4 vCPU and
-16 GB, so the like-for-like trial value is `ubicloud-standard-4`; `-2` is the cheaper size to try second, with the
-timeout caveat below. Ubicloud routes jobs to "premium" runners by default and falls back to standard when that fleet
-is busy. Note which one a run got, or turn premium off (Ubicloud console → GitHub Runners → Settings), so a speed
-comparison compares one machine. Its x64 images are built from the same `actions/runner-images` templates as
-GitHub's. A first run proves the image needs below: the shard's "Mesa llvmpipe + Xvfb" and Playwright Chromium setup
-steps, then its first spec's page boot. A red there is an image gap, not a test failure.
-First measurement (browser-group run 44823706583, 2026-11-20, `ubicloud-standard-2`, one run each, relayed by the
-orchestrator): the runner was picked up 21 s after dispatch. Shard wall time was `logging` 96 s against 68–95 s on
-GitHub-hosted and `boot-guard` 90 s against 51–63 s. So a 2-vCPU leg runs up to ~1.5x slower than this repo's 4-vCPU
-`ubuntu-latest`. If legs near their budget, `ubicloud-standard-4` is the fallback.
-
 **Lane counts (D-LANES, 2026-11-20).** The lanes cap how many browser legs hold a runner at once. They were sized for
 GitHub's 40-slot pool: `LANES` 20 (`tools/ci/select-specs.mjs`; 28 until #7916 m1, 2026-12-02) plus `GROUP_LANES` 8 (`tools/ci/remote-group.mjs`).
 A leg on the variable runner takes no slot of that pool, so two more repository variables can raise the counts:
@@ -867,11 +854,11 @@ A leg on the variable runner takes no slot of that pool, so two more repository 
 Each value is an integer in [1, 128]; anything else falls back to the default. A fork or unset case can never get more
 lanes than the GitHub-hosted pool was budgeted for (`tests/unit/ci-runner-variable.test.mjs` pins the condition).
 Lanes are assigned when a run is planned, so only runs planned after a change use it; runs already queued keep their
-lanes. Bryce's values with Ubicloud (2026-11-20): `APEX_CI_LANES` 64, `APEX_GROUP_LANES` 24.
+lanes.
 Draft pushes defer the automatic selected browser matrix.
 
 **Cost:** more lanes means more legs billed at once on the provider. The lane cap no longer throttles spend, so
-the Ubicloud bill scales with the legs that would otherwise have queued. Watch the provider console after raising them.
+the provider's bill scales with the legs that would otherwise have queued. Watch the provider console after raising them.
 **Rollback:** delete the variable (or unset the env). The next planned run is back at 20 / 8, with no commit.
 
 **What the image must provide.** The jobs assume GitHub's Ubuntu runner image:
@@ -976,7 +963,7 @@ CALLER's `event_name`, so the key is the reliable signal): the renderer step
 diffs against the live commit, and a release whose diff misses the renderer
 skips the job, which does not fail the aggregate. The other jobs a Pages call
 runs are whatever their own `if:` admits; read them in `ci.yml`, not here. `gpu-census.yml` now
-also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 16 * * *` on 2026-11-20),
+also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 12 * * *` on 2026-12-29),
 full check, dispatch defaults restated inline because a scheduled run has empty
 `inputs`; the nightly skips itself when nothing under `js/render`, `js/lighting`,
 `tools/gfx` or `vendor` changed since the last green nightly (unknown → run).
@@ -1107,7 +1094,7 @@ Two always-judged checks give the PR verdict fixed names:
 Heavy jobs use one shared skip expression on deploy pushes and draft PRs (`github.event.pull_request.draft` inside `ci.yml`; `desktop.yml` uses `draft == false`). `ready_for_review` is listed on every `pull_request` trigger so marking ready starts the full tier on the same `head_sha` (draft fast runs may cancel — AGENTS.md rule 8 dedupe).
 | **Ship push** | push to deploy branch | Starts `pages.yml` directly (2026-10-16): no ci.yml run of its own. |
 | **Pages train** | push / dispatch / cron | Full gate since the last byte-verified publication at or before the live SHA (ci.yml called with `concurrency_key`). Selected specs combine the routes from each first-parent change, including changes later reverted. One running + one pending, and the newest push replaces the pending one. |
-| **Nightly** | `ci.yml` schedule `17 16 * * *` (16:17 UTC, since 2026-11-20) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
+| **Nightly** | `ci.yml` schedule `17 12 * * *` (12:17 UTC, since 2026-12-29) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
 
 Every `pull_request` workflow uses a per-PR concurrency group with
 `cancel-in-progress: true`. Deploy / Pages / import-models / spec-timings do

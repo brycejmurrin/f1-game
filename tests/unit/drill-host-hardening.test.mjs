@@ -164,7 +164,7 @@ test("Thumb: a window blur releases a held arrow key, and stop() removes the blu
   const on = {};
   const win = { addEventListener(t, f) { (on[t] ||= new Set()).add(f); }, removeEventListener(t, f) { on[t]?.delete(f); } };
   const fire = (t, e = {}) => { for (const f of on[t] || []) f({ type: t, ...e }); };
-  const { ctx } = load(["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"], { MenuQuitTail: { keepFlow() {} }, window: win });
+  const { ctx } = load(["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"], { MenuQuitTail: { keepFlow() {} }, window: win, Input: {} });
   const { G } = makeG();
   assert.equal(ctx.ThumbDrill.launch(G), true);
   fire("keydown", { key: "ArrowLeft" });

@@ -38,6 +38,7 @@ function mmWatchDirty() {
 }
 let _mmBgKey = "140|140|1";   // cssW|cssH|ratio of that cache, rebuilt only when it re-measures
 let _mmPitP = null, _mmYou = "";   // the "P"'s local px + map node, and the resolved --you; set with the bg
+const _mmAt = [0, 0];         // at()'s scratch map point
 let minimapBgCues = false, minimapBgPalette = "off", minimapBgColors = 0;
 const SECTOR_DASH = [[6, 3], [2, 3], [6, 2, 2, 2]];
 // --you before the bg has resolved it: CvdPalette's row for the current mode (#1595).
@@ -261,9 +262,15 @@ function drawMinimap() {
   // rail — it grinds to the 240 lifetime cap and paints the error overlay
   // ~24 s later at 60 fps. "HUD froze, then it died half a minute afterwards"
   // is the signature, and it is a miserable one to trace back to a NaN.
+  // Between point i and i + 1, wrapping at the line (#15281). Returns the ONE scratch
+  // pair (no per-tick allocation): read it before the next at() call.
   const at = (v) => {
-    const i = Math.floor(v / track.total * n) % n;
-    return Number.isFinite(i) ? map[(i + n) % n] : null;
+    const t = v / track.total * n, f = Math.floor(t);
+    if (!Number.isFinite(f)) return null;
+    const i = (f % n + n) % n, a = map[i], b = map[(i + 1) % n], k = t - f;
+    _mmAt[0] = a[0] + (b[0] - a[0]) * k;
+    _mmAt[1] = a[1] + (b[1] - a[1]) * k;
+    return _mmAt;
   };
   const rivalInk = markerColor("map-rivals");
   const mapMode = /(?:^| )map-(focus|dim)(?: |$)/.exec(body.dataset.hudPanelLayout)?.[1];
@@ -326,7 +333,7 @@ function drawMinimap() {
     const steps = (_mmPitP[2] - ip + n) % n;
     if (d > track.pit.entryRoadM && d < pits.cueM && steps > 0) {
       mm.strokeStyle = pitColor; mm.lineWidth = 2;
-      mmRun(mm, map, n, ip, steps, cssW, cssH);
+      mmRun(mm, map, n, ip, steps, cssW, cssH, p);
       mm.stroke();
     }
     if (player.pitArmed && !motionReduced()) mm.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() / 160);
@@ -338,11 +345,12 @@ function drawMinimap() {
 }
 
 /** A polyline along `steps` map nodes forward from node `i0`, in the map's
- *  local px; the caller strokes it (the lane run and the distance arc). */
-function mmRun(ctx, map, n, i0, steps, cssW, cssH) {
+ *  local px; the caller strokes it (the lane run and the distance arc).
+ *  `start` replaces node `i0`: the distance arc begins at the car's own dot. */
+function mmRun(ctx, map, n, i0, steps, cssW, cssH, start) {
   ctx.beginPath();
   for (let i = 0; i <= steps; i++) {
-    const p = map[(i0 + i) % n];
+    const p = i === 0 && start ? start : map[(i0 + i) % n];
     const x = 8 + p[0] * (cssW - 16), y = 8 + p[1] * (cssH - 16);
     i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
   }

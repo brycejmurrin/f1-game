@@ -42,6 +42,15 @@ export function issueCount(cell) {
     + Number(!!cell.docOverflowX) + Number(cell.rootPresent === false);
 }
 
+/** Every kind of finding a cell carries, hard then soft, as { kind, n }. A reader that must not miss a kind uses this
+ *  instead of a list of its own (#15399). */
+export function findingKinds(cell) {
+  const kinds = [...HARD, ...SOFT].filter((k) => n(cell[k])).map((k) => ({ kind: k, n: n(cell[k]) }));
+  if (cell.docOverflowX) kinds.push({ kind: "docOverflowX", n: 1 });
+  if (cell.rootPresent === false) kinds.push({ kind: "missingRoot", n: 1 });
+  return kinds;
+}
+
 export function isBad(cell) {
   return issueCount(cell) > 0;
 }

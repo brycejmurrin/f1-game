@@ -315,12 +315,14 @@ function fakeIndexedDb(seed = []) {
   };
 }
 
-function loadMirrored({ seed = [], disk = new Map(), writeError = null, quota = null, idb = fakeIndexedDb(seed) } = {}) {
+function loadMirrored({ seed = [], disk = new Map(), writeError = null, quota = null, idb = fakeIndexedDb(seed), clock = null } = {}) {
   const windowListeners = new Map(), documentListeners = new Map();
   const document = { visibilityState: "visible", addEventListener(type, fn) { documentListeners.set(type, fn); } };
   const sandbox = {
     Math, JSON, Object, Array, String, Number, Map, isNaN, isFinite, console, Promise,
-    setTimeout, clearTimeout, queueMicrotask,
+    setTimeout: clock ? clock.setTimeout : setTimeout,
+    clearTimeout: clock ? clock.clearTimeout : clearTimeout,
+    queueMicrotask,
     indexedDB: idb,
     localStorage: {
       getItem: (k) => (disk.has(k) ? disk.get(k) : null),
@@ -1171,6 +1173,57 @@ test("hidden flush commits before debounce; visible leaves the mirror queued", a
   assert.equal(h.idb.rows.get("apex26.career.driver.0"), '{"money":7}');
   assert.equal(h.store.mirror.flushed, 1);
 });
+
+/** Timers that fire only when the test advances them: store.js gets these, the
+ *  fake IndexedDB keeps the real ones to commit its transactions. */
+function manualClock() {
+  const timers = new Map();
+  let now = 0, ids = 0;
+  return {
+    setTimeout(fn, ms) { timers.set(++ids, { at: now + ms, fn }); return ids; },
+    clearTimeout(id) { timers.delete(id); },
+    advance(ms) {
+      now += ms;
+      for (const [id, t] of [...timers]) if (t.at <= now && timers.delete(id)) t.fn();
+    },
+  };
+}
+
+/** Let an already started flush commit, without asking the store to flush. */
+async function commitStarted() {
+  for (let i = 0; i < 2; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+test("the debounce timer copies a save to the mirror by itself, and arms again for the next one", async () => {
+  const clock = manualClock();
+  const h = loadMirrored({ clock });
+  await h.store.mirror.ready;
+  const row = () => h.idb.rows.get("apex26.career.driver.0");
+  for (const money of [1, 2]) {
+    const before = row();
+    h.store.write("career.driver.0", { money });
+    clock.advance(499);
+    await commitStarted();
+    assert.equal(row(), before, "nothing is copied inside the 500 ms debounce");
+    clock.advance(1);
+    await commitStarted();
+    assert.equal(row(), JSON.stringify({ money }), `write ${money} reached the mirror`);
+  }
+});
+
+for (const [name, leave] of [
+  ["visibilitychange to hidden", (h) => h.visibility("hidden")],
+  ["pagehide", (h) => h.pagehide()],
+]) {
+  test(`${name} alone copies a pending save to the mirror`, async () => {
+    const h = loadMirrored({ writeError: "QuotaExceededError", clock: manualClock() });
+    await h.store.mirror.ready;
+    h.store.write("career.driver.0", { money: 7 });
+    leave(h);
+    await commitStarted();
+    assert.equal(h.idb.rows.get("apex26.career.driver.0"), '{"money":7}');
+  });
+}
 
 test("hidden and pagehide serialize a held batch and retain the newer value after abort", async () => {
   const h = loadMirrored({ writeError: "QuotaExceededError" });

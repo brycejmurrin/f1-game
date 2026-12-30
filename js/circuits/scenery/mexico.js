@@ -40,6 +40,9 @@
       const PARKGRN  = [0.34, 0.52, 0.26];
       const STONE    = [0.68, 0.60, 0.44];
       const fiesta   = [PINK, ORANGE, GREEN, [0.98, 0.82, 0.10]];
+      const long     = (cols) => cols.flatMap((c) => [c, c, c]);   // three boards a colour (#15314)
+      // Stadium walls: green / pink / white blocks, every third bare concrete.
+      const WRAPS    = { wraps: [GREEN, PINK, [0.94, 0.94, 0.92], ORANGE], base: CONCRETE, wrapM: 30 };
       const JACARANDA = [0.46, 0.36, 0.74];
       const JAC2      = [0.54, 0.44, 0.80];
       const HUIZACHE  = [0.36, 0.44, 0.26];
@@ -403,7 +406,7 @@
         }
       });
 
-      sponsorHoarding(0.31, 0.39, -1, 9, { palette: fiesta });
+      sponsorHoarding(0.31, 0.39, -1, 9, { palette: long(fiesta) });
 
       groundPlane(K(0.42), 1, 5, [60, 1.0, 50], [0.40, 0.40, 0.43]);  // grey runoff
       kerb(0.42, 1, 10);
@@ -738,13 +741,13 @@
       billboard(K(0.715),  1, 10, 14, 5.0, FLAG_R);
       billboard(K(0.870), -1, 10, 16, 5.5, FLAG_R);
       billboard(K(0.870),  1, 10, 14, 5.0, FLAG_G);
-      sponsorHoarding(0.735, 0.800, -1, 8.2, { palette: [FLAG_G, FLAG_W, FLAG_R, ORANGE] });
-      sponsorHoarding(0.735, 0.800,  1, 8.2, { palette: [FLAG_R, FLAG_W, FLAG_G, PINK] });
+      sponsorHoarding(0.735, 0.800, -1, 8.2, { palette: long([FLAG_G, FLAG_W, FLAG_R, ORANGE]) });
+      sponsorHoarding(0.735, 0.800,  1, 8.2, { palette: long([FLAG_R, FLAG_W, FLAG_G, PINK]) });
 
       fence(0.735, 0.855, -1, 7.5, 3.8, [0.82, 0.84, 0.88]);
       fence(0.735, 0.855,  1, 7.5, 3.8, [0.82, 0.84, 0.88]);
-      wall(0.735, 0.855, -1, 6.4, 1.0, CONCRETE, 0.45);
-      wall(0.735, 0.855,  1, 6.4, 1.0, CONCRETE, 0.45);
+      wall(0.735, 0.855, -1, 6.4, 1.0, CONCRETE, 0.45, undefined, WRAPS);
+      wall(0.735, 0.855,  1, 6.4, 1.0, CONCRETE, 0.45, undefined, WRAPS);
       tyreWall(0.755, 0.775, -1, 5, ORANGE);
       tyreWall(0.795, 0.815,  1, 5, PINK);
       kerb(0.76, -1, 8); kerb(0.80, 1, 8);
@@ -824,7 +827,7 @@
       lampPost(K(0.93), -1, 14);
       banners(0.92, 1, 9);
       cameraTower(K(0.92), -1, 18, { h: 20 });
-      sponsorHoarding(0.895, 0.935, -1, 9, { palette: fiesta });
+      sponsorHoarding(0.895, 0.935, -1, 9, { palette: long(fiesta) });
 
       // (The Peraltada "banked kerb edges" were place() boxes 0.6 and 0.16 m
       // tall: place() sinks every box 0.8 m, so both stood wholly underground
@@ -862,6 +865,12 @@
         [0.60, 0.72,  1], [0.60, 0.72, -1],
         [0.86, 1.00,  1], [0.86, 1.00, -1],
       ]) fence(s0, s1, side, 10.3, 3.4, FENCE_M);
+      // Boards just in front of the fence, two a colour (#15314), past the car's reach (a board books no limit).
+      const BOARD_RUNS = [
+        [0.01, 0.035, -1], [0.12, 0.16, -1], [0.30, 0.395, 1],
+        [0.50, 0.54, -1], [0.53, 0.59, 1], [0.94, 0.985, -1],
+      ];
+      for (const [s0, s1, side] of BOARD_RUNS) sponsorHoarding(s0, s1, side, 10.1, { h: 1.4, step: 14, style: "panel", palette: [FLAG_G, FLAG_W, PINK, ORANGE].flatMap((c) => [c, c]) });
       // Perimeter hedge loop removed: ~1202/1248 segments were guard-suppressed (build cost only).
       for (let i = 0; i < 44; i++) {
         const sf = i / 44;
@@ -916,6 +925,7 @@
         if (sf > 0.72 && sf < 0.87) return;                 // stadium bowl
         for (const side of [-1, 1]) {
           if (hash(k * 71 + side) > 0.55) continue;
+          if (BOARD_RUNS.some(([s0, s1, sd]) => sd === side && sf > s0 - 0.002 && sf < s1 + 0.002)) continue;
           bush(k, side, 8.5 + hash(k * 73 + side) * 1.5, PARKGRN);
         }
       });
