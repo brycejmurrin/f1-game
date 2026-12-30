@@ -1362,3 +1362,24 @@ test("fitHud: a landscape dock that lands two ticks late still gets its cap (#14
   h.ticks(1);
   assert.ok(+cap() > 0 && +cap() < 3, "the tick after it lands writes the cap; got " + cap());
 });
+
+// #15641: six safeInsets calls per fitPass were six computed-style reads, several right after root writes.
+test("fitHud: safeInsets reads computed style at most twice per fitPass, landscape phone", () => {
+  const h = bootFlipHarness({ tokens: { "--sal": "47px", "--sar": "47px", "--sat": "0px", "--sab": "21px" } });
+  const real = h.sb.getComputedStyle;
+  let reads = 0, calls = 0, passes = 0;
+  h.sb.getComputedStyle = (el) => {
+    const cs = real(el);
+    return el === h.root ? { ...cs, getPropertyValue: (k) => { if (k === "--sal") { reads++; const st = new Error().stack; if (/\bfitPass\b/.test(st)) calls++; } if (k === "--hud-btn-floor") passes++; return cs.getPropertyValue(k); } } : cs;
+  };
+  const inner = vm.runInContext("Dom", h.sb).safeInsets;
+  h.invalidate();
+  const before = h.snap();
+  h.tick();
+  assert.equal(passes, 2, "precondition: one full fit is the cap pass and the paint pass");
+  assert.ok(calls >= 1 && calls <= 2 * passes, calls + " reads in " + passes + " passes");
+  assert.deepEqual(h.snap(), before, "the published fit is unchanged");
+  const seen = reads;
+  assert.equal(inner(h.root).l, 47);
+  assert.equal(reads, seen + 1, "nothing is held once the fit returns");
+});

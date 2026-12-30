@@ -6,8 +6,52 @@ const HudLayoutPack = (function () {
    *  axes. Every HUD caller asks this one and keeps its own null / width > 0 / hidden guard. */
   const rectsHit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
+  /** Lookups of the fixed HUD nodes, kept between clearance passes (#15641). Kept answers are dropped when the live
+   *  element count changes, a node leaves the document, or the docks' groups are re-parented (list order). Only for
+   *  selectors on ids and classes nothing toggles: never the data-hl* lists. A miss is asked again every time, and a
+   *  document with no live element list (harness) is asked every time. */
+  function nodeTable(doc) {
+    const one = new Map(), many = new Map();
+    let all = null, count = -1, kids = [];
+    const live = (el) => el.isConnected;
+    function fresh() {
+      if (!all) all = doc.getElementsByTagName ? doc.getElementsByTagName("*") : null;
+      if (!all) return false;
+      if (all.length !== count) { count = all.length; one.clear(); many.clear(); }
+      return true;
+    }
+    function dockKids() {
+      const out = [];
+      for (const id of ["dock-left", "dock-right"]) { const d = doc.getElementById?.(id); out.push(d); if (d?.children) out.push(...d.children); }
+      return out;
+    }
+    return {
+      get(sel) {
+        const keep = fresh(), was = keep && one.get(sel);
+        if (was && live(was)) return was;
+        const el = doc.querySelector(sel);
+        if (keep && el) one.set(sel, el);
+        return el;
+      },
+      /** The shared array: read it, never write to it. */
+      list(sel) {
+        const keep = fresh();
+        if (keep) {
+          const now = dockKids();
+          if (now.length !== kids.length || now.some((k, i) => k !== kids[i])) { kids = now; many.clear(); }
+          const was = many.get(sel);
+          if (was && was.every(live)) return was;
+        }
+        const els = Array.from(doc.querySelectorAll(sel));
+        if (keep) many.set(sel, els);
+        return els;
+      },
+    };
+  }
+
   function create(deps) {
     const doc = deps.doc, store = deps.store, vp = deps.vp, screenBounds = deps.screenBounds;
+    const nodes = deps.nodes || nodeTable(doc);
     const ELEMENTS = deps.ELEMENTS, manuallyPlaced = deps.manuallyPlaced;
     const resetClearance = deps.resetClearance, clearReadouts = deps.clearReadouts, clampAxis = deps.clampAxis;
   /* PHONE 150% PACKER. Pure: dock boxes → screen-pixel corrections.
@@ -149,7 +193,7 @@ const HudLayoutPack = (function () {
     want.announce = 1; want.flag = 1; want.map = 1; want.tower = 1;
     for (let i = 0; i < ELEMENTS.length; i++) {
       const [id, , sel] = ELEMENTS[i];
-      const el = doc.querySelector(sel);
+      const el = nodes.get(sel);
       if (!el || el.hidden) continue;
       if (!want[id] && !manuallyPlaced(el)) continue;
       const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
@@ -160,7 +204,7 @@ const HudLayoutPack = (function () {
     }
     // Touch discs are FIXED obstacles so a packed tyre cannot cover steer/BRAKE.
     try {
-      const btns = doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn");
+      const btns = nodes.list(".touchbtn, .steerbtn, .shiftbtn");
       for (let i = 0; i < btns.length; i++) {
         const el = btns[i];
         if (!el || el.hidden) continue;
@@ -174,7 +218,7 @@ const HudLayoutPack = (function () {
     for (const id of Object.keys(corr)) {
       const row = ELEMENTS.find((e) => e[0] === id);
       if (!row) continue;
-      const el = doc.querySelector(row[2]);
+      const el = nodes.get(row[2]);
       if (!el || !el.style) continue;
       if (manuallyPlaced(el)) continue;
       const c = corr[id];
@@ -205,7 +249,7 @@ const HudLayoutPack = (function () {
       const b = doc.body, de = doc.documentElement;
       if (!_sigSel) _sigSel = deps.clearObst() + ", " + ELEMENTS.map((e) => e[2]).join(", ");
       if (!_all) _all = doc.getElementsByTagName("*");
-      if (!_sigEls) _sigEls = Array.from(doc.querySelectorAll(_sigSel));
+      if (!_sigEls) _sigEls = nodes.list(_sigSel);
       let s = W + "x" + H + "|" + _all.length + "|" + b.className + "|" + de.getAttribute("data-hud-island");
       const sb = screenBounds(W, H);   // safe-area insets and the visual viewport (a notch swap keeps W and H)
       s += "|" + sb.left + "," + sb.top + "," + sb.right + "," + sb.bottom;
@@ -274,6 +318,6 @@ const HudLayoutPack = (function () {
     return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo };
   }
 
-  return { create, rectsHit };
+  return { create, rectsHit, nodeTable };
 })();
 Object.freeze(HudLayoutPack);

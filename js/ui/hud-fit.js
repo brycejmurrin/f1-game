@@ -124,6 +124,7 @@ const HudFit = (function () {
   const root = document.documentElement;
   // A band already at zoom 1 (HUD 100, uncapped) is measured as it stands: no "1" write and undo (#2797).
   if (canon) for (const p of ["--hud-z-top", "--hud-z-bot"]) if ((+root.style.getPropertyValue(p) || scale) !== 1) root.style.setProperty(p, "1");
+  Dom.dropInsets();   // one safe-area read up to the paint pass's root writes, one after them (#15641)
   // Measure the natural plate, never the previous dock pass's wrapped output.
   // A saved MOVE & SIZE plate belongs to HudLayout's placement pass below.
   if (els.hudSectors && els.hudSectors.style) els.hudSectors.style.removeProperty("max-width");
@@ -753,6 +754,7 @@ const HudFit = (function () {
     }
     return left;
   };
+  Dom.dropInsets();   // the caps and dock zooms above were root writes
   const sarPx = Dom.safeInsets(root).r;
   // Air is SCREEN px converted into the plate's zoom space (+AIR/z). Subtracting
   // AIR before dividing shrank the inset (tilt @150% S3×BOOST). Zoomed +8 was
@@ -1252,8 +1254,8 @@ function fitHud() {
   // --hud-top-h is the painted tower (667x375: 48 px painted vs 46.4 published).
   const zWas = [root.style.getPropertyValue("--hud-z-top"), root.style.getPropertyValue("--hud-z-bot")];
   _fitCanon = null;
-  if (fitPass(true, scale, btnScale, placedSectors)) fitPass(false, scale, btnScale, placedSectors);
-  else ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
+  const laidOut = Dom.holdInsets(() => fitPass(true, scale, btnScale, placedSectors) && (fitPass(false, scale, btnScale, placedSectors), true));
+  if (!laidOut) ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
 }
 let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
     // invalidateFit voids a published stamp; the next phoneFitStampSync re-publishes it.
