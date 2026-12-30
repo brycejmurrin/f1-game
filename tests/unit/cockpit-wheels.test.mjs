@@ -1222,6 +1222,38 @@ function context(document, disk = new Map(), extra = {}) {
 
 const run = (ctx, file) => loadJs(vm.isContext(ctx) ? ctx : vm.createContext(ctx), file);
 
+function longestWrappedLinePx(text, maxWidthPx, charWidthPx = 7.5) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  let line = "", max = 0;
+  const flush = () => { max = Math.max(max, line.length * charWidthPx); line = ""; };
+  for (const w of words) {
+    const trial = line ? line + " " + w : w;
+    if (trial.length * charWidthPx > maxWidthPx && line) { flush(); line = w; }
+    else line = trial;
+  }
+  if (line) flush();
+  return max;
+}
+
+test("HELMET VISOR help explains TEAR tap, films left and hold AUTO, and wraps at 852x393 (#15659)", () => {
+  const d = fakeDoc("interactive");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");
+  const row = d.byId("pm-helmet-visor");
+  assert.ok(row, "the HELMET VISOR row exists");
+  const fold = d.byId("pm-cockpit-body");
+  const idx = fold.children.indexOf(row);
+  const help = fold.children[idx + 1];
+  assert.equal(help?.tagName, "p", "help sits under the row");
+  const t = help.textContent || "";
+  assert.match(t, /tap TEAR/i);
+  assert.match(t, /how many films remain|films remain/i);
+  assert.match(t, /hold TEAR.*AUTO/i);
+  const CONTENT_W = 700;
+  assert.ok(longestWrappedLinePx(t, CONTENT_W) <= CONTENT_W + 1,
+    "no wrapped line spills past the Bryce 852x393 settings column");
+});
+
 test("cockpit-opts.js evaluated at readyState \"interactive\" builds the COCKPIT fold with no DOMContentLoaded (#12559 C1)", () => {
   const d = fakeDoc("interactive");
   const { ctx } = context(d.document);
