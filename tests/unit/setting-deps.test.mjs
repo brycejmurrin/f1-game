@@ -248,6 +248,17 @@ test("every EXPLAIN id is a real control id somewhere in the shell or js/", () =
   }
 });
 
+test("#15662: locked settings explain the current event", () => {
+  const h = boot(), title = h.el("h2", "dlg-racesettings");
+  const [control] = buildTarget(h, "rs-laps");
+  control.disabled = true;
+  for (const label of ["EVENING RUN", "WEEKLY CUP", ""]) {
+    title.dataset.eventName = label;
+    h.Deps.refresh();
+    assert.equal(h.d.getElementById(control.getAttribute("aria-describedby")).textContent, "Set by " + (label || "DAILY CHALLENGE"));
+  }
+});
+
 test("an owner-greyed control shows its reason (or links the owner's status) and drops it when re-enabled", () => {
   for (const rule of boot().Deps.EXPLAIN) {
     for (const id of rule.ids || []) {

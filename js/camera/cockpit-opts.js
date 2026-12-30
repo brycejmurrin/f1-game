@@ -441,7 +441,7 @@ function initUI() {
     "Apply a coordinated cockpit, or mix individual options below. HISTORIC uses leather, gauges, a round wheel and no halo.", preset, setPreset);
   const C = CHOICES;
   row("pm-helmet-visor", "HELMET VISOR", C.visor.values, C.visor.labels,
-    "Optional see-through shield in HELMET camera only. CLEAR adds a curved rim and faint reflections; TINTED adds your chosen lens color and intensity. OFF removes the visor and its frame: a plain, unframed helmet view.", visor, setVisor);
+    "Optional see-through shield in HELMET camera only. CLEAR adds a curved rim and faint reflections; TINTED adds your chosen lens color and intensity. OFF removes the visor and its frame: a plain, unframed helmet view. In helmet view, tap TEAR on the visor edge to peel one clear film; the number is how many films remain. Hold TEAR to toggle AUTO tear-off when grime builds up.", visor, setVisor);
   row("pm-helmeteye", "HELMET EYE POSITION", C.helmetEye.values, C.helmetEye.labels,
     "Tucked moves your eyes down and forward. Upright moves them up and back. Forward keeps your usual eye height. Fine-tune the field of view in Camera Tuner.", helmetEye, setHelmetEye);
   row("pm-helmetmount", "CAMERA MOUNT", C.helmetMount.values, C.helmetMount.labels,

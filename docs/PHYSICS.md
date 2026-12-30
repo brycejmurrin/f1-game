@@ -826,8 +826,11 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
 - **The follow gap is a time on a permanent circuit** (`AiDrive.followGap`,
   IDM's s0 + v·T): s0 is the old `followBase` (6 m), T = 0.15–0.30 s by
   awareness (house hold and team orders scale it), shrinking toward 0.05 s
-  while a pass is latched or armed (`c.atkOn`) or in a tow on a straight (to 0.6 of the way while the car merely wants the move),
-  and capped at 28 m so
+  while a pass is latched or armed (`c.atkOn`) or in a tow on a straight (to 0.6 of the way while the car merely wants the move).
+  The surface under the follower adds up to 0.10 s, proportional to local
+  wetness. Fog gets the full 0.10 s even on dry asphalt. This allowance
+  shrinks with pass intent and vanishes at full commitment or in the tow.
+  Street circuits retain their metre gap. The permanent-circuit gap is capped at 28 m so
   the tow (TOW_RANGE 34 m) still reaches. It was a flat 6.7–8.2 m — a tenth
   of a second at speed. The first cut (0.25–0.45 s, tight 0.12 s) cost a third
   of silverstone's settled passes — a car 0.4 s back at a corner exit is out of

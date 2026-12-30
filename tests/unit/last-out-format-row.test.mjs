@@ -139,7 +139,7 @@ function sheet() {
   });
   rs.wireButtons();
   rs.openRaceSettings("select");
-  return { G, dom, RS: ctx.RaceSettings };
+  return { G, dom, RS: ctx.RaceSettings, SettingRow: ctx.SettingRow };
 }
 
 test("the FORMAT row forces a 10-car field and STANDARD restores the previous field size", () => {
@@ -171,6 +171,29 @@ test("the FORMAT row forces a 10-car field and STANDARD restores the previous fi
   dom.byId("rs-lastout").onclick();
   assert.equal(G.lastOut, true, "the tile turns it on too");
   assert.equal(sel.value, "lastout", "the row follows the tile");
+});
+
+test("choosing a Duel rival clears LAST OUT on the row, tile and FIELD summary immediately", () => {
+  const { G, dom, SettingRow } = sheet();
+  const row = dom.byId("rs-format"), sel = dom.byId("rs-format-sel"), tile = dom.byId("rs-lastout");
+  const field = dom.byId("rs-fold-field"), summary = dom.byId("rs-fold-field-sum");
+  // Supply the static FIELD rows and selectedOptions missing from the mini DOM.
+  row.remove();
+  field.append(SettingRow.build("rs-diff", "DIFFICULTY").row, SettingRow.build("rs-quali", "GRID").row, row);
+  for (const s of field.querySelectorAll("select")) {
+    Object.defineProperty(s, "selectedOptions", { get: () => s.children.filter(o => o.value === s.value) });
+  }
+  tile.onclick();
+  assert.equal(summary.textContent, "FIELD · FORMAT: LAST OUT · GRID: PACE ORDER");
+  dom.byId("rs-duel-open").onclick();
+  dom.byId("duel-list").children[0].onclick();
+  assert.equal(G.lastOut, true, "choosing OFF leaves LAST OUT alone");
+  dom.byId("rs-duel-open").onclick();
+  dom.byId("duel-list").children[1].onclick();
+  assert.equal(dom.byId("rs-duel-value").textContent, "FASTEST RIVAL");
+  assert.deepEqual([G.duel, G.lastOut], [true, false]);
+  assert.deepEqual([sel.value, tile.classList.contains("active"), tile.getAttribute("aria-pressed"), summary.textContent],
+    ["standard", false, "false", "FIELD · GRID: PACE ORDER · DIFFICULTY: HARD"]);
 });
 
 // ── The real startRace field in the game VM (the tile's onclick is a plain handler there) ──

@@ -62,6 +62,7 @@ const SWEEPS_ONLY = new Map([
   ["facade-surface.test.mjs", "test:sweeps — Monaco facade surface id (#7875 m4): phone + detail-0 scenery byte pins and the EXTREME mat-only diff"],
   ["festive-lights.test.mjs", "test:sweeps — every circuit built three times, lights ON twice and OFF once (#15115), ~4 min"],
   ["track-detail.test.mjs", "test:sweeps — per-circuit geometry (detail tiers: builds monza, monaco, spa three times each, #5951)"],
+  ["chunked-surface-ids.test.mjs", "test:sweeps — every circuit built twice (detail 0, and detail 2 with baked models): chunked meshes carry surface ids 0-16 only, the premise of the TLX chunked shader without car branches (#15678), ~2 min"],
   ["coplanar-faces.test.mjs", "test:sweeps — per-circuit geometry"],
   ["kerb-berm-surface.test.mjs", "test:sweeps — per-circuit geometry (designer kerb styles + berms on banked corners)"],
   ["kerb-coverage.test.mjs", "test:sweeps — per-circuit geometry (every circuit: curated turns have a rideable kerb that matches the drawn one, #13751)"],

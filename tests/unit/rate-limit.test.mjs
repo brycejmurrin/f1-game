@@ -1,14 +1,11 @@
 /**
- * tools/ci/rate-limit.mjs (#13184 D5): the hourly `= rate_limit` line a standing watcher logs for the next retro.
+ * tools/ci/rate-limit.mjs (#13184 D5): the hourly `= rate_limit` line a standing watcher prints for the next retro.
  *
  * Run: node --test tests/unit/rate-limit.test.mjs
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { reading, line, lowBuckets, logDue, main, LOG_EVERY_MIN } from "../../tools/ci/rate-limit.mjs";
+import { reading, line, lowBuckets, main } from "../../tools/ci/rate-limit.mjs";
 
 const NOW = Date.parse("2026-12-17T09:40:00Z");
 const payload = (core = 10586, search = 30) => ({ resources: {
@@ -35,24 +32,15 @@ test("a malformed payload is no reading", () => {
   assert.equal(reading({ message: "Bad credentials" }), null);
 });
 
-test("the log takes one entry per hour", () => {
-  const at = (min) => `${JSON.stringify({ at: new Date(NOW - min * 60_000).toISOString() })}\n`;
-  assert.equal(logDue("", NOW), true);
-  assert.equal(logDue(at(LOG_EVERY_MIN - 1), NOW), false);
-  assert.equal(logDue(at(LOG_EVERY_MIN), NOW), true);
-  assert.equal(logDue("not json\n", NOW), true, "an unreadable tail never blocks the log");
-});
-
-test("main prints, annotates and appends once inside the window", () => {
-  const dir = mkTmpDir("rate-limit-");
-  const file = path.join(dir, "rl.jsonl");
-  const out = [];
-  const go = (argv, now = NOW) => main(argv, { gh: () => payload(), now, log: (s) => out.push(s) });
-  assert.equal(go(["--log", file, "--annotate"]), 0);
-  assert.equal(go(["--log", file], NOW + 10 * 60_000), 0, "inside the hour: print only");
-  assert.equal(go(["--log", file], NOW + 60 * 60_000), 0);
-  assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 2);
+test("main prints and annotates; the retired --log and --force are refused as unknown", () => {
+  const out = [], errs = [];
+  const go = (argv) => main(argv, { gh: () => payload(), now: NOW, log: (s) => out.push(s), err: (s) => errs.push(s) });
+  assert.equal(go(["--annotate"]), 0);
   assert.equal(out[1], `::notice title=rate_limit::${out[0].slice(2)}`, "the annotation is the printed line");
+  assert.equal(go(["--log"]), 2);
+  assert.equal(go(["--annotate", "--force"]), 2);
+  assert.deepEqual(errs, ["rate-limit: unknown arg: --log", "rate-limit: unknown arg: --force"]);
+  assert.equal(out.length, 2, "a refused call prints no reading");
   assert.equal(main([], { gh: () => null, log: (s) => out.push(s) }), 1);
   assert.equal(out.at(-1), "= rate_limit unknown — gh could not read rate_limit");
   const json = [];

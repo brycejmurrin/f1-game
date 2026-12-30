@@ -59,6 +59,10 @@ test('pause context reads live classification and distinguishes online practice'
     G.daily = { current: () => ({ class: category }) };
     assert.equal(ctx.api.raceBrief(G).detail, 'DAILY ' + category.toUpperCase() + ' · LAP 2 / 12 · VALID LAPS SAVED');
   }
+  for (const [variant, label] of [['weekly', 'WEEKLY CUP'], ['evening', 'EVENING RUN']]) {
+    G.daily = { current: () => ({ class: 'standard', [variant]: true }) };
+    assert.equal(ctx.api.raceBrief(G).detail, label + ' · LAP 2 / 12 · VALID LAPS SAVED');
+  }
   // No race: the line under (or, on a short landscape phone, in place of) the PAUSED heading must not repeat it.
   const idle = ctx.api.raceBrief({ player: null, track: null });
   assert.equal(idle.title, 'NO RACE'); assert.doesNotMatch(idle.title + ' ' + idle.detail, /PAUSED/i);
