@@ -65,8 +65,7 @@
       const openArena = (s) => (s >= 0.915 || s <= 0.20);  // pit-building belt starts .92; trees no longer held off by the old Veedol walls
       // Veedol-Schikane (T13-T14) bank keep-out: after the monotonic surveyHeights remap the
       // left-side marshal / tyre kit at ~0.79 clips a pine trunk (≥1.0 m). The
-      // old scaffoldStand booked this corridor; indexSolid alone was not enough
-      // once undulate stayed on for fleet seating.
+      // old scaffoldStand booked this corridor; indexSolid alone was not enough.
       const veedolS = (s) => (s >= 0.766 && s <= 0.798);
       // The spruce WALL. Like Hockenheim this circuit never called forestEdge(),
       // so its forest was scattered every() passes with daylight through them in

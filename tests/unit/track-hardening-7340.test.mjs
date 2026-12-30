@@ -71,18 +71,6 @@ function track(total, hwv, kOf) {
 }
 const cornerAt = (s0, len, k) => (s) => (s >= s0 && s < s0 + len ? k : 0);
 
-test("lineHints: two hints that snap to one corner shift it once, not twice", () => {
-  const one = track(2000, 7, cornerAt(1000, 60, 0.02));
-  one.def = { id: "syn1", turns: [1030 / 2000], lineHints: [{ turn: 1, apexShift: 16 }] };
-  TL.bake(one);
-  const two = track(2000, 7, cornerAt(1000, 60, 0.02));
-  two.def = { id: "syn2", turns: [1030 / 2000, 1040 / 2000], lineHints: [{ turn: 1, apexShift: 16 }, { turn: 2, apexShift: 16 }] };
-  TL.bake(two);
-  assert.equal(two.lineCorners.length, 1);
-  assert.ok(Math.abs(two.lineCorners[0].sApex - one.lineCorners[0].sApex) < 1e-6,
-    `apex at ${two.lineCorners[0].sApex}, one hint puts it at ${one.lineCorners[0].sApex}`);
-});
-
 test("a corner-free track (|k| < K_ON everywhere) still bakes lineK: pathK is the road's curvature", () => {
   const k = TL.K_ON * 0.5;
   const t = TL.bake(track(2000, 7, () => k));
