@@ -467,6 +467,27 @@ test('a race start scores the places gained, ends at the first corner, and ranks
   assert.match(last.text, /gained 1 place — P2 to P1/);
 });
 
+test('a race start cannot end on a swerve before the first corner: it ends at that corner\'s exit (#15475)', () => {
+  const { api, c, G, tick, lead, back } = gridFixture();
+  G.track = { total: 1000, def: { turns: [0.3, 0.98] } };
+  c.prog = -100; c.s = 900; lead.prog = 90; back.prog = -120;   // a back row, 80 m short of the lap's LAST turn
+  assert.equal(api.startDrill('start'), true);
+  assert.equal(api.summary().drill.apexProg, 300, 'turn 1, not the last turn the back rows start behind');
+  c.prog = 900;                                // the same slot at a red-flag restart, a lap in
+  api.startDrill('start');
+  assert.equal(api.summary().drill.apexProg, 1300, 'a standing restart counts from the line too');
+  c.prog = -100; api.startDrill('start');
+  const run = (n, lateralAccel) => { for (let i = 0; i < n; i++) tick({ speed: 60, lateralAccel, prog: c.prog + 10, throttleDemand: 1 }); };
+  run(6, 0); run(4, 8); run(8, 0);             // away, then a swerve past the 40 m floor
+  assert.equal(api.summary().lastDrill, null, 'the swerve did not end the run');
+  assert.equal(api.summary().drill.phase, 0, 'the corner has yet to open');
+  // The car at 90 m is passed only now, after the swerve.
+  run(18, 0); run(6, 8); run(6, 0);
+  const last = api.summary().lastDrill;
+  assert.equal(last?.clean, true, 'the run ended at the corner exit');
+  assert.equal(last.score, -1, 'scored on the place held at the corner, not at the swerve');
+});
+
 test('a race start that never gets away fails with that reason rather than scoring zero', () => {
   const { api, tick } = gridFixture();
   assert.equal(api.startDrill('start'), true);
