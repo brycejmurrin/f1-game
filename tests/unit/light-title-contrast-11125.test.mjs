@@ -275,4 +275,23 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     assert.deepEqual(bad, []);
     assert.equal(decls(overlays, ".res-row.you").get("color"), "var(--you)", "the other themes keep the lime ink");
   });
+
+  test("Home career doors read on the FLAT skin's light fill, any accent (#15777)", () => {
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(sheet("css/title.css"), " :is(#mb-career, #mb-continue)")) {
+      // `var(--home-flat) X` is X when the Flat skin is on, and invalid (so the Racing fallback) when it is off.
+      const flat = (prop) => {
+        const m = own.get(prop).match(/^var\(--home-flat\) (.+)$/);
+        assert.ok(m, `${prop} must stay switched by --home-flat`);
+        return m[1];
+      };
+      for (const red of [...Object.values(ACCENTS), ...ANY]) {
+        const get = getter(new Map([["--red", red]]), tokens);
+        see(`${name} ${red}`, paint(flat("--flat-ink"), get).c, paint(flat("--flat-hero"), get).c);
+      }
+    }
+    assert.deepEqual(bad, []);
+    const base = decls(sheet("css/menu-destinations.css"), "#menu-buttons");
+    assert.equal(base.get("--flat-ink"), "var(--home-flat) var(--hud-ink-light)", "the dark theme's ink is untouched");
+  });
 }
