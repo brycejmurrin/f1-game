@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { scanFile } from "../../tools/check/dup-keys.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -389,10 +390,14 @@ test("My Team livery adapters stay within the active slot and invalidate cache w
   const Custom = vm.runInContext(CUSTOM_LIV_SRC + ";CustomLiveries", ctx), api = Custom.create({ store });
   const team = { id: "custom", color: [1,1,1], color2: [0,0,0] };
   assert.equal(api.resolveLivery(team).id, "a");
+  // getLiveryId keeps its key (#15553), never the value: every step below must be seen on the next call.
+  assert.equal(api.getLiveryId("custom"), "a");
   selected = 1; revision++;
   assert.equal(api.resolveLivery(team).id, "b"); assert.equal(store.rev, 0);
+  assert.equal(api.getLiveryId("custom"), "b");
   assert.equal(api.saveLiveryId("custom", "default"), true);
   assert.equal(api.resolveLivery(team).id, "default");
+  assert.equal(api.getLiveryId("custom"), "default");
   refused = true;
   assert.equal(api.saveLiveryId("custom", "gp"), false);
   assert.equal(api.setCustomLiveries("custom", []), false);
@@ -402,6 +407,9 @@ test("My Team livery adapters stay within the active slot and invalidate cache w
   assert.equal(api.resolveLivery(team).id, "gp", "leaving career restores global paint despite unchanged store.rev");
   assert.equal(api.saveLiveryId("ferrari", "red"), true, "other team paint still uses its ordinary GP store");
   assert.equal(global.get("livery.ferrari"), "red");
+  assert.equal(api.getLiveryId("ferrari"), "red");
+  global.set("livery.custom", "outside");   // another tab
+  assert.equal(api.getLiveryId("custom"), "outside");
 });
 
 test("carbon moving flap color overrides hidden wing paint and paint returns when toggled back", () => {
@@ -488,4 +496,18 @@ test("an edited retry after a failed save (fit and rollback both refused) mints 
   assert.notEqual(fitted, first, "the edited retry must not reuse the id naming the old paint");
   assert.deepEqual(rows.find((l) => l.id === first).c1, [0x12 / 255, 0x34 / 255, 0x56 / 255], "the stale row keeps its own paint");
   assert.deepEqual(rows.find((l) => l.id === fitted).c1, [1, 0, 0]);
+});
+
+// #15553 m2: the player's car asks for the fitted id every frame. The KEY is kept; the value must stay live.
+test("a warm getLiveryId allocates no string (#15553)", () => {
+  const files = ["js/career/save-migrate.js", "js/core/store.js", "js/car/custom-liveries.js"].map((f) => path.join(ROOT, f));
+  // Several teams in turn: with one literal id V8 folds the join away and the old code passes too.
+  for (const model of ["", "f2"]) {
+    const r = allocPerCall(`(() => { const api = CustomLiveries.create({ store: GameStore.store, model: ${JSON.stringify(model)} });
+      const ids = ["ferrari", "mclaren", "mercedes", "custom"];
+      for (const id of ids) api.saveLiveryId(id, "red");
+      return (i) => { if (api.getLiveryId(ids[i & 3]) !== "red") throw new Error("wrong livery"); }; })()`, { prelude: files });
+    assert.equal(r.gcInside, false);
+    assert.equal(r.bytesPerCall, 0, `getLiveryId (model "${model}") allocates ${r.bytes} B over 20000 calls`);
+  }
 });

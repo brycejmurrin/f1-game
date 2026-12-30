@@ -208,7 +208,7 @@ const CarDraw = (function () {
     // ── team-mesh ───────────────────────────────────────────────────
     // Memoized per team.id, invalidated by G.store.rev — same pattern as
     // _livResolveCache above, and for the same reason. This key is rebuilt from
-    // getLiveryId (a store read, itself two string concatenations) plus
+    // getLiveryId (a store read) plus
     // Parts.factoryKey (a fresh 12-element array and a ~60-char join), and teamMesh
     // is called for EVERY drawn car in the body pass, again in the dynamic car-shadow
     // pass and again in the night lamp-shadow pass — up to ~66 times a frame for a
@@ -674,9 +674,7 @@ const CarDraw = (function () {
       return getCarDecalTexture(team, num, false);
     }
     // The livery half of the atlas key, memoised on G.store.rev like the team mesh key:
-    // G.getLiveryId() is a store read (two string concats + a JSON decode) and this
-    // ran once per drawn car per FRAME — ~22 times — for a value that only moves
-    // when something is written to the store.
+    // G.getLiveryId() ran ~22 times per FRAME for a value only a store write moves.
     // The entry also memoises each FULL key (prefix + num + driver code [+ ":P"]) like
     // teamMeshKeyFor, so a per-car-per-frame hit concatenates nothing. The code is painted
     // on the car and a career moves it, so the memo also holds the live career object:

@@ -13,7 +13,7 @@
 "use strict";
 const CoachLapTracker = (function () {
   function create(g, { onLap } = {}) {
-    let bounds = null, boundKey = "", prevS = null, lastMark = null, lines = 0;
+    let bounds = null, boundId = "", boundTotal = 0, boundTurns = 0, prevS = null, lastMark = null, lines = 0;
     let segs = [], lapReport = null;
     // Segment i runs from turn i's apex to the NEXT apex, so it carries the
     // corner AND the straight after it. That is deliberate: exit speed
@@ -23,9 +23,9 @@ const CoachLapTracker = (function () {
     function cornerBounds() {
       const t = g.track, turns = t && t.def && t.def.turns;
       if (!turns || turns.length < 2 || !(t.total > 0)) return null;
-      const key = (t.def.id || "") + ":" + t.total + ":" + turns.length;
-      if (boundKey !== key) {
-        boundKey = key;
+      const id = t.def.id || "";
+      if (boundTotal !== t.total || boundTurns !== turns.length || boundId !== id) {
+        boundId = id; boundTotal = t.total; boundTurns = turns.length;
         bounds = turns.map((f, i) => ({ turn: i + 1, s: ((((f % 1) + 1) % 1)) * t.total }));
       }
       return bounds;

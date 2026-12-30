@@ -382,7 +382,16 @@ const GameStore = (function () {
   }
 
   function shortKey(k) { return k.indexOf("apex26.") === 0 ? k.slice(7) : k; }
-  function fullKey(k) { return "apex26." + shortKey(k); }
+  // Joined keys, kept: read every physics step. Capped: some keys are generated.
+  const _fullKeys = new Map();
+  function fullKey(k) {
+    let key = _fullKeys.get(k);
+    if (!key) {
+      if (_fullKeys.size > 511) _fullKeys.clear();
+      _fullKeys.set(k, key = "apex26." + shortKey(k));
+    }
+    return key;
+  }
   // One document owns every career mutation for its lifetime. A synchronous
   // read/compare/write cannot coordinate tabs: a busy document can keep seeing
   // its old localStorage snapshot after another document has committed. Taking
