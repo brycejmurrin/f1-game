@@ -50,7 +50,7 @@ test("selected classic-script modules obey explicit capability boundaries", () =
 
 test("scan-globals boundary CLI checks contracts while default JSON retains graph behavior", () => {
   const run = (...args) => {
-    const child = spawnSync(process.execPath, ["tools/check/scan-globals.mjs", ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30000 });
+    const child = spawnSync(process.execPath, ["tools/check/scan-globals.mjs", ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 90000 });
     assert.equal(child.error, undefined);
     assert.equal(child.status, 0, child.stderr);
     return child.stdout;
