@@ -1,6 +1,7 @@
 /* Apex 26 — shared point/range selection controls for the map and profile. */
 const DesignerSelection = (function () {
   "use strict";
+  const coarse = () => !!(typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches);
   function create({ el, btn, group, onSelect, onMode, onCycle, onFocus, onView }) {
     const root = group("SELECT POINTS"); root.dataset.role = "selection";
     let state = null;
@@ -62,7 +63,7 @@ const DesignerSelection = (function () {
       prev.disabled = next.disabled = all.disabled = !n;
       end.disabled = s.sel < 0;
       clear.disabled = focus.disabled = !count;
-      hint.textContent = s.selectionMode === "range" ? "Drag between points, or tap a start and an end, on either view. The range follows driving order; an earlier end crosses the start line." : "Tap a point without moving it. Shift-click another point for a range. Use FOCUS to separate crowded points.";
+      hint.textContent = s.selectionMode === "range" ? "Drag between points, or tap a start and an end, on either view. The range follows driving order; an earlier end crosses the start line." : "Tap a point without moving it. " + (coarse() ? "Use RANGE for a section." : "Shift-click another point for a range.") + " Use FOCUS to separate crowded points.";
       view.hidden = s.mode !== "elevation";
     }
     // The screen seats its height box before `endRow`: a box that appears above the point row moves PREV / NEXT under the finger.
