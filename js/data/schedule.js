@@ -267,7 +267,7 @@ const DataSchedule = (function () {
       nameLine.appendChild(el("span", null, r.name || "Grand Prix"));
       if (r.hasSprint) {
         const sprint = el("span", "dh-chip-sprint", "S");
-        sprint.title = "Sprint weekend";
+        sprint.title = I18n.t("hub.sprintWeekend", null, "Sprint weekend");
         nameLine.appendChild(sprint);
       }
       if (isNext) nameLine.appendChild(el("span", "dh-chip-next", "NEXT"));
