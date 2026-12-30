@@ -561,6 +561,7 @@ const RaceControl = (function () {
         stormSince: st.stormSince, stormAtStart: st.stormAtStart, stormLastT: st.stormLastT,
         wxHeld: st.wxHeld, capHoldT: st.capHoldT, capHoldLevel: st.capHoldLevel,
         endCued: !!st.caution.endCued, wxR: st.wxR,
+        flagAgeT: st.flagAgeT, flagPeak: st.flagPeak,   // the cap clock (#15595)
       });
     }
 
@@ -833,6 +834,11 @@ const RaceControl = (function () {
       // Not the time under a hold, which sinceT counts too: at an unchanged level only the drift is added (#15501).
       if (!covered() && !((d.wxHeld | 0) >= st.caution.level)) {
         st.flagAgeT = prev === st.caution.level ? st.flagAgeT + Math.max(0, st.caution.sinceT - since) : Math.max(st.flagAgeT, st.caution.sinceT);
+      }
+      // The host's own cap clock when it is sent: a storm's time cannot be told from sinceT (#15595). An older peer sends none.
+      if (st.caution.level > LEVEL.GREEN && Number.isFinite(d.flagAgeT) && d.flagAgeT >= 0) {
+        st.flagAgeT = d.flagAgeT;
+        if (Number.isInteger(d.flagPeak)) st.flagPeak = Math.max(st.caution.level, Math.min(LEVEL.RED, d.flagPeak));
       }
       flag(prev, st.caution.level);
       // Same snapshot (#8342 row 1). A field that is absent leaves the local
