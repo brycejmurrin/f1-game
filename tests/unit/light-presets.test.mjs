@@ -249,10 +249,15 @@ test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
     "every track must resolve the hoisted dawn|dry knobs to the shared stamp");
 });
 
-test("dawn sun azimuth stays fixed across weather, including the Suzuka and Shanghai glare corrections", () => {
+test("dawn glare corrections stay fixed across all six weather conditions", () => {
+  const azimuth = {
+    paul_ricard: 144.5, suzuka: 68.5, shanghai: 158.5,
+    sochi: 45.5, miami: 61.5, jeddah: 34.5, okayama: 176.5,
+    catalunya: 67.5, estoril: 173.5, silverstone: 54.5,
+  };
   const wrong = [];
   for (const track of circuits) for (const wx of WX) {
-    const want = { paul_ricard: 144.5, suzuka: 68.5, shanghai: 158.5 }[track] ?? 128.5;
+    const want = azimuth[track] ?? 128.5;
     const { LT } = resolveLive(track, "dawn", wx);
     if (LT.sunAzim !== want) wrong.push(`${track}|dawn|${wx} sunAzim=${LT.sunAzim} want ${want}`);
   }
@@ -640,7 +645,8 @@ test("storm colours allow saved rain edits and temporary photo overrides", () =>
   assert.equal(LT.tint, 0.42);
 });
 
-test("every circuit applies distinct grades and storms only override rain colours", () => {
+test("grades differ across circuits and conditions and storms only override rain colours", () => {
+  const byCondition = new Map();
   const P = presets();
   const colour = ["tint", "gradeStr", "shadowHue", "hiHue", "saturation", "fogTint", "shadows"];
   for (const track of circuits) {
@@ -656,7 +662,15 @@ test("every circuit applies distinct grades and storms only override rain colour
         const grade = colour.map(id => LT[id]).join(",");
         assert.ok(!looks.has(grade), key + " duplicates " + looks.get(grade));
         looks.set(grade, key);
-        if (wx === "rain") rain = { ...LT };
+        // Compare the colours of the same scene across circuits, independently
+        // of exposure and road lift. Numeric uniqueness still needs image review.
+        const signature = [tod, wx, LT.shadowHue, LT.hiHue, LT.tint, LT.saturation, LT.fogTint].join("|");
+        assert.ok(!byCondition.has(signature), key + " shares a palette with " + byCondition.get(signature));
+        byCondition.set(signature, key);
+        if (wx === "rain") {
+          assert.ok(LT.rainWind > 0, key + " rain must follow live wind");
+          rain = { ...LT };
+        }
         if (wx !== "storm") continue;
         const row = P[key];
         assert.notEqual(LT.tint, rain.tint, key);
@@ -668,6 +682,19 @@ test("every circuit applies distinct grades and storms only override rain colour
       }
     }
   }
+});
+
+test("night storms retain the circuit skyline and the local rain character", () => {
+  const vegas = resolveLive("vegas", "night", "storm").LT;
+  const spa = resolveLive("spa", "night", "storm").LT;
+  // The sky shader raises the horizon term to a power. A smaller exponent
+  // spreads the city glow higher up the sky.
+  assert.ok(vegas.cityGlowReach < 1 && spa.cityGlowReach > 1);
+  assert.ok(vegas.skyColorSat > spa.skyColorSat);
+  assert.ok(vegas.rainStreak < 1 && spa.rainStreak > 1);
+  const baku = resolveLive("baku", "day", "overcast").LT;
+  const jeddah = resolveLive("jeddah", "day", "overcast").LT;
+  assert.ok(baku.cloudDef < jeddah.cloudDef);
 });
 
 test("Bahrain lifts the shadowed T1 approach while keeping the shared night pools", () => {
