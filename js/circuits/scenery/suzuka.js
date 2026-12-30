@@ -598,12 +598,16 @@
       // ── Track furniture: catch fences, guardrails, tyre walls, marshal posts ─
       // T1-T2 outside (-1) is a deep gravel bed now (trackside block below):
       // the Esses fences start past T2 instead of standing 6 m off T1's apex.
-      fence(0.155, 0.24,  1, 6, 4, [0.70, 0.72, 0.76]);   // Esses outer
-      fence(0.155, 0.24, -1, 6, 4, [0.70, 0.72, 0.76]);   // Esses inner
-      fence(0.80, 0.90,  1, 7.5, 4, [0.70, 0.72, 0.76]);  // 130R outer, behind the tyre wall
-      fence(0.845, 0.925, -1, 6, 4, [0.70, 0.72, 0.76]);
-      fence(0.92, 0.98,  1, 5, 4, [0.70, 0.72, 0.76]);   // Casio chicane
-      fence(0.92, 0.98, -1, 5, 4, [0.70, 0.72, 0.76]);
+      fence(0.155, 0.24,  1, 10.3, 4, [0.70, 0.72, 0.76]);   // Esses outer
+      fence(0.155, 0.24, -1, 10.3, 4, [0.70, 0.72, 0.76]);   // Esses inner
+      for (const [s0, s1, gap] of [[0.80, 0.8275, 10.3], [0.828, 0.8675, 7.5], [0.868, 0.90, 10.3]])
+        fence(s0, s1, 1, gap, 4, [0.70, 0.72, 0.76]);   // 130R outer: 7.5 behind the tyre wall
+      // Behind the driving limit on open run-off; behind the 130R tyres it keeps its line, clear of the crossover.
+      // It starts past the crossover (0.845-0.850): there the only ground behind the limit is the road below's run-off.
+      for (const [s0, s1, gap] of [[0.851, 0.861, 10.3], [0.8615, 0.919, 6], [0.9195, 0.925, 10.3]])
+        fence(s0, s1, -1, gap, 4, [0.70, 0.72, 0.76]);
+      fence(0.92, 0.98,  1, 10.3, 4, [0.70, 0.72, 0.76]);   // Casio chicane
+      fence(0.92, 0.98, -1, 10.3, 4, [0.70, 0.72, 0.76]);
       guardrail(0.24, 0.36, -1, 3, [0.84, 0.84, 0.88]);  // Degner inner
       guardrail(0.55, 0.635, 1, 3, [0.84, 0.84, 0.88]);  // 200R exit to Spoon entry; Spoon itself is gravel + tyres
       // Hairpin inner tyreWall dropped: SRTM rise under the stack buried the
@@ -683,6 +687,20 @@
         tyreWall(T(15) + 0.010, T(16) - 0.010, -1, 4.5, null, { style: "tecpro", tyreCol: [0.15, 0.30, 0.70] });
         // Casio (T16 right): the straight-on escape road is asphalt.
         bed(T(16) - 0.006, T(16) + 0.004, -1, 1.5, 8, TARMAC);
+      }
+      // Sponsor boards in 36 m one-colour blocks (#15316): the circuit's red and white, with blue.
+      {
+        const RED = [0.84, 0.08, 0.12], WHT = [0.94, 0.94, 0.93], BLU = [0.08, 0.24, 0.60], YEL = [0.96, 0.80, 0.10];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.968, 0.036, -1, 4, RED, WHT],   // main straight
+          [0.04, 0.1, -1, 10.3, BLU, WHT],   // before T1
+          [0.156, 0.182, 1, 10.3, RED, WHT],   // before T3
+          [0.196, 0.228, -1, 10.3, WHT, BLU],   // T4, outside
+          [0.488, 0.508, 1, 19.5, YEL, RED],   // T11, outside, behind the gravel
+          [0.56, 0.628, 1, 4.6, RED, WHT],   // after T12
+          [0.652, 0.684, 1, 22.6, BLU, WHT],   // T13, outside, behind the tyres
+          [0.864, 0.9, 1, 10.3, RED, BLU],   // after T15
+        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
       }
       for (const [s, sd] of [[0.12, 1], [0.28, -1], [0.43, 1], [0.58, -1], [0.72, 1], [0.85, 1], [0.95, -1]]) {
         marshalPost(Math.round(n * s) % n, sd, 5);

@@ -11,7 +11,7 @@
     while (!steps.next().done) { /* synchronous scenery callers */ }
 
     function* buildSteps() {
-      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, groundAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, bakedModel, seat, motorhome } = api;
+      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, groundAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, recordBarrier, bakedModel, seat, motorhome } = api;
       // Shared pre-cull: the same onTrack question backdrop asks, before the
       // hill is staged (15 per build here). The skip stays silent.
       const backdrop = SceneryGuards.preCullBackdrop(api);
@@ -831,8 +831,11 @@
 
       // ── HARBOUR WATER & QUAY ─────────────────────────────────────────────
       const SEA = COBALT, SEA2 = [0.10, 0.34, 0.58];
-      // Low stone quay wall between track and water
-      wall(0.585, 0.99, -1, 1.0, 1.4, [0.74, 0.70, 0.62], 1.0);
+      // Low stone quay wall between track and water. It stands BEHIND the sponsor
+      // wall (gap 1.2) and in front of the street panel (2.0): a 1 m slab at 1.0
+      // hid the wraps (#15321). The limit keeps the 1.0 m line it always had.
+      wall(0.585, 0.99, -1, 1.56, 1.4, [0.74, 0.70, 0.62], 0.4);
+      recordBarrier(0.585, 0.99, -1, 1.0);
 
       // ── YACHT BUILDER ─────────────────────────────────────────────────────
       // A hull whose berth the terrain ribbon covers is invisible below the
@@ -1162,9 +1165,8 @@
         addBox(out, vadd(aQ.c, aQ.u, 5.35), [0.9, 0.12, 0.9], WINLIT, bQ);
       }
 
-      // ── PIT WALL & START GRANDSTAND (s=0.03, R) ──────────────────────────
+      // ── START GRANDSTAND (s=0.03, R; the sponsor wall is the pit wall) ──
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      wall(0.0, 0.06, 1, 1.5, 1.0, [0.66, 0.67, 0.69], 0.6);
       scaffoldStand(0.016, 0.048, 1, 9, {
         rows: 5, rise: 1.1, setback: 1.7, legEvery: 1,
         tubeCol: [0.74, 0.76, 0.78], deckCol: [0.72, 0.68, 0.60],

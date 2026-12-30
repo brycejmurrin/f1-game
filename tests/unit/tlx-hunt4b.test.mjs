@@ -278,7 +278,7 @@ async function mirrorRig(t, ls = {}) {
     const _mirRectScratch = [0, 0, 0, 0];
     const _mirCapW = 1024, _mirCapH = 512;   // mirrorBegin's clamp below mirrorHi (ULTRA+ raises it to 2048 x 1024)
     ${MIR_CULL}
-    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
+    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      let _envOptOut = true;")}
     const backend = { ${tslice("        mirrorBegin(frame, w, h, rearView) {", "        // THE COCKPIT'S LIVE GLASS (gfx.js; GLX post.js")} };
     return { backend, prepareMirrorTarget, rt: () => mirRT, cam: () => mirCam, rect(r) { _mirRect = r; }, release: backend.releaseMirror,
       busy(active, warm) { _mirActive = active; _warmPending = warm; }, blit(rt) { if (rt !== undefined) _blitRT = rt; return _blitRT; }, rendered() { _mirRenders++; }, renders: () => _mirRenders,
@@ -935,7 +935,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     const _warmStages = { at: 0, scene: null, fx: null, post: null, shadow: null, draw: null, drawn: null, garageScene: null, total: null, attempts: 0, failed: 0 };
     let _warmAt = 0, _warmAttempts = 0, _warmPending = null, _warmRequested = false, _warmDone = false, _gpuLastOperation = "";
     let _mirReady = false;
-    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
+    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      let _envOptOut = true;")}
     ${tslice("      function _mirWarmSwap() {", "      function _showInstanced(rec, order) {")}
     ${tslice("      let _ssrMrt = null, _ssrMrtV = null;", "      let _poolNow = ")}
     ${tslice("      // A-W1 (perf hunt 4): THE DRAW WARM.", "      const ENV_PROBE_TRIES")}
@@ -1033,6 +1033,13 @@ function skyUniformHarness() {
     "\n;globalThis.api = { U, D, derive, update };", context, { filename: absSrc("js/render/three/tsl-sky.js") });
   return context.api;
 }
+
+test("sky update copies the frame's inverse view-projection matrix in order", () => {
+  const { U, update } = skyUniformHarness();
+  const invViewProj = Array.from({ length: 16 }, (_, i) => i + 2);
+  update({ invViewProj });
+  assert.deepEqual(U.invViewProj.value.elements, invViewProj);
+});
 
 function skyDeriveHarness() {
   const { U, D, derive } = skyUniformHarness();
@@ -1180,6 +1187,39 @@ test("garage warm: noEnv runs post warm then a garage-scene compile on softOutRT
   await noPost.warm();
   assert.equal(noPost.W1.stages.failed, 0);
   assert.deepEqual(noPost.W1.coWarms, [{ front: true, tg: null, mrt: null }], "post off: the one pass already targets the garage's canvas");
+});
+
+test("sky samples each new cloud texture only after all 16 bands have rendered", (t) => {
+  vm.runInThisContext(read("js/render/three/tsl-sky.js"), { filename: absSrc("js/render/three/tsl-sky.js") });
+  const shaders = globalThis.TLXShaders;
+  // Keep the real sampler node. cacheState exposes only scalars, so it cannot identify the front texture.
+  let sampler;
+  const tsl = { ...TSL, texture(...args) { return sampler = TSL.texture(...args); } };
+  const sky = shaders.sky(THREE, tsl, { chunks: shaders.chunks(THREE, TSL), cache: true, cacheSize: 64 });
+  t.after(() => sky.dispose());
+  const draws = [];
+  const renderer = {
+    target: null, autoClear: true,
+    getRenderTarget() { return this.target; },
+    setRenderTarget(target) { this.target = target; },
+    render() { draws.push(this.target.texture); },
+  };
+
+  for (let fill = 1; fill <= 2; fill++) {
+    // Advance the cloud drift far enough to trigger a second bake.
+    sky.update({ cloud: 0.5, time: (fill - 1) * 30 });
+    const front = sampler.value;
+    draws.length = 0;
+    for (let band = 1; band <= 16; band++) {
+      sky.cacheStep(renderer);
+      assert.equal(draws.length, band);
+      assert.equal(draws[band - 1], draws[0]);
+      assert.notEqual(draws[0], front);
+      assert.equal(sky.cacheState().fills, band === 16 ? fill : fill - 1);
+      assert.equal(sampler.value, band === 16 ? draws[0] : front, `fill ${fill}, band ${band}`);
+    }
+    assert.equal(sky.cacheState().on, 1);
+  }
 });
 
 function cloudCacheHarness() {

@@ -61,6 +61,8 @@
       const GREY = [0.62, 0.64, 0.65];
       const CONCRETE = [0.72, 0.72, 0.70];
       const RAIL = [0.79, 0.80, 0.82];
+      // Board runs in 36 m blocks: red, white, yellow (#15316).
+      const BOARDS = [[0.80, 0.11, 0.13], [0.93, 0.93, 0.91], [0.96, 0.80, 0.12]].flatMap((c) => [c, c, c]);
       const TYRE_CAP = [0.90, 0.86, 0.28];
       const TYRE_CAP2 = [0.88, 0.88, 0.89];
 
@@ -455,7 +457,18 @@
         indexSolid(sl(0.028), sl(0.050), 1, 26, 16);
       }
       // Continuous sponsor band along the pit wall.
-      sponsorHoarding(sl(0.955), sl(0.060), 1, 11.5);
+      sponsorHoarding(sl(0.955), sl(0.060), 1, 11.5, { step: 12, palette: BOARDS });
+      // Sponsor boards in 36 m one-colour blocks (#15316): red, yellow, black and white, close behind the full-lap armco.
+      {
+        const RED = [0.80, 0.11, 0.13], YEL = [0.96, 0.80, 0.12], BLK = [0.13, 0.13, 0.14], WHT = [0.93, 0.93, 0.91];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.236, 0.326, -1, 11.8, YEL, BLK],   // main straight, opposite the pits
+          [0.422, 0.446, -1, 11.8, RED, WHT],   // T2, outside
+          [0.552, 0.574, -1, 11.8, YEL, RED],   // T4, outside
+          [0.702, 0.718, 1, 11.8, RED, WHT],   // T5, outside, ends before the road bends back
+          [0.026, 0.046, -1, 11.8, RED, YEL],   // T8, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       // Pit exit marshal.
       marshalPost(K(sl(0.058)), 1, 13);
       marshalPost(K(sl(0.985)), 1, 13);
@@ -872,7 +885,7 @@
       // === 14. TERLAMENBOCHT ENTRY (T7) [authored 0.9099] ===
       grandstandEx(0.9099, 1, 20, 70, null, null);
       guardrail(0.8991, 0.9211, 1, 16, RAIL);
-      sponsorHoarding(0.8971, 0.9231, 1, 13.5);
+      sponsorHoarding(0.8971, 0.9231, 1, 13.5, { step: 12, palette: BOARDS });
       marshalPost(K(0.9099), 1, 18);
       fence(0.8951, 0.9251, 1, 30, 3.4, [0.58, 0.60, 0.60]);
       if (clear(K(0.9099), 1, 44, 24, 40, 10)) {
@@ -903,7 +916,7 @@
       // === 16. JOCHEN RINDT (T9) [authored 0.0583] ===
       guardrail(0.0466, 0.0746, 1, 14, RAIL);
       marshalPost(K(0.0726), 1, 16);
-      sponsorHoarding(0.0646, 0.0926, 1, 12);
+      sponsorHoarding(0.0646, 0.0926, 1, 12, { step: 12, palette: BOARDS });
       for (let i = 0; i < 5; i++) {
         const j = hash(i * 107 + 61);
         building(K(0.0406 + i * 0.0086), 1, 22 + j * 6, 12, 5.2, 11,

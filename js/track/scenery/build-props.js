@@ -26,7 +26,7 @@
  *   hash: Function, upOf: Function, cross: Function, norm: Function, lerp: Function, vadd: Function,
  *   note: Function, unnote: Function, noteSpan: Function, noteSuppressed: Function, kitOf: Function,
  *   anchor?: Function, groundUnder?: Function, treeInFootprint?: Function, grandstand?: Function,
- *   grandstandEx?: Function, along?: Function, building?: Function, registerMastLamp?: Function,
+ *   adMark?: Function, flushMarks?: Function, grandstandEx?: Function, along?: Function, building?: Function, registerMastLamp?: Function,
  * }} SceneryCtx
  */
 const TrackBuildProps = (function () {
@@ -1193,6 +1193,8 @@ const TrackBuildProps = (function () {
       note, unnote, noteSpan, noteSuppressed,
       kitOf: (family, fallback) => (def.kit || {})[family] || fallback,
     };
+    // Sponsor wordmarks (#15313); a region build (the garage exterior) draws no instanced props, so no marks.
+    if (!region) Object.assign(ctx, SceneryAds.create({ graph, def, ds, night: NIGHT, terrainYAt, track, lite: !(track._detail > 0) }));
     Object.assign(ctx, SceneryNature.create(ctx));
     Object.assign(ctx, SceneryStructures.create(ctx));
     Object.assign(ctx, SceneryCity.create(ctx));
@@ -1247,7 +1249,16 @@ const TrackBuildProps = (function () {
       const lay = (kA, kB, side, landed) => {
         if (landed) for (let k = kA; ; k = (k + 1) % n) { laid[side][k] = 1; if (k === kB) break; }
       };
-      const panel = (kA, kB, bandCol, side) => {
+      // A sponsor's wordmark on a laid panel (#15313): on the lettered band of a
+      // banded wall, else over the full-height wrap. A bare block carries none.
+      const mark = (landed, kA, side, c, rr, t, w, y, h, x, bg, wrap) => {
+        if (!landed || !ctx.adMark || (!banded && (!wrap || wrap === bt.base))) return;
+        const r = [track.rx[kA], track.ry[kA], track.rz[kA]];
+        const d = -side * (rr[0] * r[0] + rr[1] * r[1] + rr[2] * r[2] < 0 ? -1 : 1);
+        ctx.adMark({ c: [c[0] + rr[0] * d * x, c[1] + rr[1] * d * x + y, c[2] + rr[2] * d * x], n: rr.map((v) => v * d), u: [0, 1, 0], t,
+          w, h, bg, k: kA, side, wrap, wraps: bt.wraps, dim: NIGHT ? 0.45 : 1 });
+      };
+      const panel = (kA, kB, bandCol, side, wrap) => {
         // Off the banded model (EXTREME's W-beam, a skirted box) a banded wall keeps
         // its old livery: the stripe by day, bt.night at night (#8104 review).
         const col = banded && NIGHT ? bt.night : bandCol;
@@ -1274,7 +1285,7 @@ const TrackBuildProps = (function () {
         // 0.4 x 1.1 m envelope (visual only: markBarrier below is unchanged). A skirted panel keeps the box.
         if (streetHi && drop === 0) {
           const d = -side * (rr[0] * rA[0] + rr[1] * rA[1] + rr[2] * rA[2] < 0 ? -1 : 1);   // canonical x toward the road
-          lay(kA, kB, side, instance(`street-barrier-hi|${col.join(",")}|${d}`,
+          const hi = instance(`street-barrier-hi|${col.join(",")}|${d}`,
             { o: [cx, cy + WH / 2, cz], r: rr, u: [0, 1, 0], t: f, s: [1, 1, len] },
             (rec) => {
               const dk = [col[0] * 0.55, col[1] * 0.55, col[2] * 0.58];
@@ -1284,7 +1295,9 @@ const TrackBuildProps = (function () {
               rec.box([0, WH / 2 - 0.02, 0], [WT, 0.04, 1], dk);                 // cap
               rec.box([d * 0.05, -WH / 2 + 0.1, 0], [0.1, 0.2, 1], dk);           // kick plate
             },
-            { kind: "streetBarrier", k: kA, side }));
+            { kind: "streetBarrier", k: kA, side });
+          lay(kA, kB, side, hi);
+          mark(hi, kA, side, [cx, cy, cz], rr, f, len, 0.53, 0.9, 0.195, col, wrap);   // 0.195: the rail crests (models.js wBeam)
           return [cx, cz];
         }
         // #8104 banded panel: one model per band colour, its band on local +x; a
@@ -1293,19 +1306,23 @@ const TrackBuildProps = (function () {
         // would stretch with the skirt).
         if (banded && drop === 0) {
           const d = -side * (rr[0] * rA[0] + rr[1] * rA[1] + rr[2] * rA[2] < 0 ? -1 : 1);   // canonical x toward the road
-          lay(kA, kB, side, instance(`street-barrier-band|${bandCol.join(",")}`,
+          const bd = instance(`street-barrier-band|${bandCol.join(",")}`,
             { o: [cx, cy + WH / 2, cz], r: rr.map((v) => v * d), u: [0, 1, 0], t: f.map((v) => v * d), s: [1, 1, len] },
             (rec) => {
               rec.box([0, 0, 0], [WT, WH, 1], concrete);
               rec.box([WT / 2 + 0.02, -WH / 2 + 0.38, 0], [0.02, 0.56, 1], bandCol);   // band 0.10-0.66 m, 3 cm proud
             },
-            { kind: "streetBarrier", k: kA, side }));
+            { kind: "streetBarrier", k: kA, side });
+          lay(kA, kB, side, bd);
+          mark(bd, kA, side, [cx, cy, cz], rr, f, len, 0.38, 0.56, WT / 2 + 0.03, bandCol, wrap);
           return [cx, cz];
         }
-        lay(kA, kB, side, instance("street-barrier",
+        const box = instance("street-barrier",
           { o: [cx, cy + (WH - drop) / 2, cz], r: rr, u: [0, 1, 0], t: f, s: [1, (WH + drop) / WH, len], col },
           (rec) => rec.box([0, 0, 0], [WT, WH, 1], TrackGraph.NODE_COLOR),
-          { kind: "streetBarrier", k: kA, side }));
+          { kind: "streetBarrier", k: kA, side });
+        lay(kA, kB, side, box);
+        mark(box, kA, side, [cx, cy, cz], rr, f, len, WH / 2, WH, WT / 2, col, wrap);
         return [cx, cz];
       };
       // The panel stands ON the pit lane where the complex owns the ground
@@ -1345,10 +1362,10 @@ const TrackBuildProps = (function () {
           const ezm = pz[km] + track.rz[km] * side * hw[km];
           const clearM = ((qx - exm) * track.rx[km] + (qz - ezm) * track.rz[km]) * side;
           if (clearM < barrierOffset - 0.1 && km !== kn) {
-            panel(k, km, col, side);
-            panel(km, kn, col, side);
+            panel(k, km, col, side, wrap);
+            panel(km, kn, col, side, wrap);
           } else {
-            panel(k, kn, col, side);
+            panel(k, kn, col, side, wrap);
           }
         }
       }
@@ -2088,6 +2105,7 @@ const TrackBuildProps = (function () {
       Log.info("track", `pits ${track.def.id}: ${pits.bays} bays, wall ${pits.wall}, ${pitLamps.length} lamps`);
     }
     if (!region && SceneryFestive.wanted()) SceneryFestive.hang({ ctx, night: NIGHT, mobile: !!(G && G.mobileTier), detail: track._detail | 0 });
+    yield; if (ctx.flushMarks) yield* ctx.flushMarks(lightBoxes._data || lightBoxes, lightBoxes.length);   // the wordmarks in sight, once every wall stands
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
     else {

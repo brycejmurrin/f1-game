@@ -17,7 +17,11 @@
         mountain, backdrop, fence, wall, guardrail, tyreWall,
         floodMast: apiFloodMast, floodMastRing, ledFacadeBands, cameraTower, broadcastCompound,
         modelGroup, groundPatch, onTrack, every, groundAt,
-        circuitKit } = api;
+        circuitKit, sponsorHoarding } = api;
+      // Wall and board colours (#15315): Bahrain red and white with a sand gold, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.78, 0.10, 0.16], [0.94, 0.93, 0.90], [0.80, 0.62, 0.26]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       // Fractions stay in the scenery frame rooted at sceneryStartFrac.
       // Its arc-length shift changes when the source trace is refined, so
@@ -269,6 +273,22 @@
           { wall: [0.88, 0.87, 0.82], window: WIN_COOL, lit: true, floor: 2 });
       };
 
+      // The seat rake (#15311): three cream steps climbing away from the road, each carrying a blue
+      // or slate seat bank on its tread. One full-height cream box used to enclose every bank.
+      const tribunaRake = (stage, a, b, toward, depth, len) => {
+        for (let t = 0; t < 3; t++) {
+          const front = depth * 0.46 - t * 4, top = 2.2 + t * 3;
+          const back = t < 2 ? front - 4 : -depth / 2;   // butts the next step: an overlap shares its end and foot planes
+          stage._mat = 0;
+          addBox(stage, vadd(vadd(a.c, a.r, toward * (front + back) / 2), a.u, top / 2),
+            [front - back, top, len * 0.945], TRIBUNA_CREAM, b);
+          stage._mat = MAT.FABRIC;
+          addBox(stage, vadd(vadd(a.c, a.r, toward * (front - 1.9)), a.u, top + 1.1),
+            [3.4, 2.3, len * 0.94], t === 1 ? SEAT : SEAT_BLUE, b);
+        }
+        stage._mat = 0;
+      };
+
       // Closed Sakhir tribuna — local modelGroup (not grandstandEx open shell).
       // Cream shell + blue/slate seat rake + roof canopy + end walls + posts.
       // FLAT mat on cream faces so day orbit reads bone/cream, not grey (#3347).
@@ -283,18 +303,10 @@
           basis: b,
         }, (stage) => {
           stage._mat = 0;
-          addBox(stage, vadd(a.c, a.u, h * 0.32), [depth, h * 0.64, len], TRIBUNA_CREAM, b);
+          tribunaRake(stage, a, b, toward, depth, len);
           // Closed back wall (side away from track).
           addBox(stage, vadd(vadd(a.c, a.r, -toward * (depth * 0.42)), a.u, h * 0.38),
             [1.1, h * 0.72, len * 0.98], TRIBUNA_BACK, b);
-          for (let t = 0; t < 3; t++) {
-            const lat = toward * (depth * 0.12 - t * 1.7);
-            const y = 2.0 + t * 2.6;
-            stage._mat = MAT.FABRIC;
-            // Blue/slate rake — avoid dark SEAT bands that read as grey slab by day.
-            addBox(stage, vadd(vadd(a.c, a.r, lat), a.u, y),
-              [2.2, 2.0, len * (0.93 - t * 0.02)], t === 1 ? SEAT : SEAT_BLUE, b);
-          }
           stage._mat = MAT.METAL;
           addBox(stage, vadd(vadd(a.c, a.r, toward * 1.5), a.u, h + 0.35),
             [depth + 3.5, 0.7, len + 2], PIT_CREAM, b);
@@ -318,7 +330,7 @@
         { kind: "slab", wall: PIT_CREAM, window: WIN_WARM, lit: true, floor: 4 });
       // Pit wall + start gantry
       yield;
-      wall(SF - 0.03, SF + 0.04, 1, 3, 1.1, [0.85, 0.85, 0.85]);
+      wall(SF - 0.03, SF + 0.04, 1, 3, 1.1, [0.85, 0.85, 0.85], 0.5, 0, WRAPS);
       overheadSpan({
         id: "bahrain-start-gantry", frac: SF + 0.005, clearance: 8.5, startLights: true,
         thickness: 0.9, depth: 1.6, supportGap: 2, color: STEEL, required: true,
@@ -338,16 +350,9 @@
             basis: b,
           }, (stage) => {
             stage._mat = 0;
-            addBox(stage, vadd(a.c, a.u, h * 0.32), [depth, h * 0.64, len], TRIBUNA_CREAM, b);
+            tribunaRake(stage, a, b, toward, depth, len);
             addBox(stage, vadd(vadd(a.c, a.r, -toward * (depth * 0.42)), a.u, h * 0.38),
               [1.1, h * 0.72, len * 0.98], TRIBUNA_BACK, b);
-            for (let t = 0; t < 3; t++) {
-              const lat = toward * (depth * 0.12 - t * 1.7);
-              const y = 2.0 + t * 2.6;
-              stage._mat = MAT.FABRIC;
-              addBox(stage, vadd(vadd(a.c, a.r, lat), a.u, y),
-                [2.2, 2.0, len * (0.93 - t * 0.02)], t === 1 ? SEAT : SEAT_BLUE, b);
-            }
             stage._mat = MAT.METAL;
             addBox(stage, vadd(vadd(a.c, a.r, toward * 1.5), a.u, h + 0.35),
               [depth + 3.5, 0.7, len + 2], PIT_CREAM, b);
@@ -530,7 +535,7 @@
       yield;
       tyreWall(0.045, 0.085, 1, 4, TYRE_CAP);
       yield;
-      fence(0.03, 0.09, -1, 7, 3.2, [0.70, 0.72, 0.76]);
+      fence(0.03, 0.09, -1, 10.3, 3.2, [0.70, 0.72, 0.76]);
       marshalPost(K(0.06), 1, 22);
 
       // University stands sit on the DRS straight just before T4 (bahrain.gp
@@ -632,7 +637,7 @@
       tyreWall(wrap01(T4F - 0.004), wrap01(T4F + 0.003), -1, 4, TYRE_CAP);
       gravelBed(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 3, 12);
       tyreWall(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 16, TYRE_CAP);
-      fence(wrap01(T4F - 0.010), wrap01(T4F + 0.002), -1, 6, 3.2, [0.70, 0.72, 0.76]);
+      fence(wrap01(T4F - 0.010), wrap01(T4F + 0.002), -1, 6.3, 3.2, [0.70, 0.72, 0.76]);
       fence(wrap01(T4F + 0.003), wrap01(T4F + 0.030), -1, 18, 3.2, [0.70, 0.72, 0.76]);
       billboard(K(T4F - 0.012), 1, 11, 12, 4, [0.85, 0.12, 0.12]);
       billboard(K(T4F + 0.020), 1, 11, 12, 4, [0.90, 0.55, 0.05]);
@@ -655,7 +660,7 @@
       lightBank(K(0.35), -1, 22);
       grandstandEx(0.37,  1, 26, 48, STAND_CREAM, SEAT_BLUE, { roof: "cantilever", pylons: true });
       grandstandEx(0.39, -1, 26, 38, null, null, { livery: "alu", endWalls: true });
-      fence(0.34, 0.41, 1, 6, 3.0, [0.70, 0.72, 0.76]);
+      fence(0.34, 0.41, 1, 10.3, 3.0, [0.70, 0.72, 0.76]);
       billboard(K(0.36), -1, 12, 12, 4, [0.10, 0.30, 0.70]);
 
       grandstandEx(0.42,  1, 22, 64, STAND_CREAM, SEAT_BLUE,
@@ -663,7 +668,7 @@
       grandstandEx(0.40,  1, 24, 48, null, null, { livery: "sandstone", roof: "flat" });
       grandstandEx(0.44,  1, 24, 56, null, null, { livery: "alu", roof: "cantilever", endWalls: true });
       tyreWall(0.405, 0.44, 1, 4, TYRE_CAP);
-      fence(0.40, 0.46, -1, 7, 3.2, [0.70, 0.72, 0.76]);
+      fence(0.40, 0.46, -1, 10.3, 3.2, [0.70, 0.72, 0.76]);
       billboard(K(0.43), 1, 11, 12, 4, [0.05, 0.45, 0.75]);
       marshalPost(K(0.43), -1, 26);
       cameraTower(K(0.415), -1, 44, { h: 22 });
@@ -745,7 +750,7 @@
       accessBox(K(0.65), -1, 32, 7, 4, 10);
 
       tyreWall(0.585, 0.62, 1, 4, TYRE_CAP);
-      fence(0.58, 0.67, 1, 6, 3.2, [0.70, 0.72, 0.76]);
+      fence(0.58, 0.67, 1, 10.3, 3.2, [0.70, 0.72, 0.76]);
       grandstandEx(0.63,  1, 24, 50, STAND_CREAM, [0.16, 0.24, 0.42], { pylons: true, endWalls: true });
       billboard(K(0.60), -1, 12, 12, 4, [0.90, 0.55, 0.05]);
       billboard(K(0.64),  1, 11, 12, 4, [0.85, 0.12, 0.12]);
@@ -772,6 +777,8 @@
       tyreWall(0.838, 0.88, 1, 8, TYRE_CAP);
       yield;
       guardrail(0.73, 0.90, -1, 8, [0.80, 0.80, 0.82]);
+      sponsorHoarding(0.80, 0.857, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.8645, 0.89, -1, 8, RAIL_ADS);
       floodMast(K(0.79), -1, 32, 38);
       lightBank(K(0.86), 1, 36);
       grandstandEx(0.86, 1, 32, 30, null, null, { livery: "steel", pylons: true });
@@ -805,7 +812,7 @@
       cameraTower(K(FC + 0.012), -1, 40, { h: 20 });
 
       yield;
-      wall(SF - 0.038, SF + 0.018, -1, 4, 1.0, [0.85, 0.85, 0.85]);
+      wall(SF - 0.038, SF + 0.018, -1, 4, 1.0, [0.85, 0.85, 0.85], 0.5, 0, WRAPS);
       // Paddock fin / comms mast (pit-side, not the duplicate slab at old 0.95).
       building(K(SF + 0.048), 1, 68, 22, 24, 28,
         { kind: "fin", wall: [0.78, 0.76, 0.70], window: WIN_COOL, lit: true, floor: 6 });
@@ -856,9 +863,15 @@
         floodMastRing(110, { dist: 44, h: 39, cool: true, pool: false });
       }
 
-      fence(0.10, 0.16,  1, 7, 3.0, [0.70, 0.72, 0.76]);
+      // 9.1 for four panels: at 10.3 the bank there swallows the fence's low rail.
+      for (const [s0, s1, gap] of [[0.10, 0.1165, 10.3], [0.1173, 0.1196, 9.1], [0.1204, 0.16, 10.3]])
+        fence(s0, s1, 1, gap, 3.0, [0.70, 0.72, 0.76]);
       yield;
-      fence(0.66, 0.72, -1, 7, 3.0, [0.70, 0.72, 0.76]);
+      fence(0.66, 0.72, -1, 10.3, 3.0, [0.70, 0.72, 0.76]);
+      // Free-standing boards: no barrier is recorded here, so a car's side reaches 10 m past the edge.
+      sponsorHoarding(0.133, 0.158, 1, 10.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.405, 0.455, -1, 10.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.665, 0.715, -1, 10.4, { step: 12, palette: BOARDS });
 
       // Dried ochre scrub + sand rocks only — green palms/oases culled for sand-island read.
       for (let k = 0; k < n; k += Math.max(1, Math.round(n / 55))) {

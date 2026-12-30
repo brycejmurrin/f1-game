@@ -1681,11 +1681,25 @@ const LANDMARK_PIN = {
   // boxes a flyby plan's occlusion samples read.
   // #14130: Lesmo 2 widened to R=65 m (path vertices 59-64) shortens the lap 4.3 m, so every
   // lap-fraction anchor slides along the unchanged road (T7 +12 m, others <=5 m); select unchanged.
-  monza: {"lm":"cad1f2866c66941f","base":"9968ad516a7908ee","bounds":"9ea2ef5913bad641","corners":"a5d1f05c69cf022b","anchors":"113d9f0b0f19f406","fallback":"42ffc4ae25143c4e","plans":"b6351001a90b7abc","select":"9381a1e2d9b08f2b"},
-  monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"2f85e653a9a594b6","select":"9381a1e2d9b08f2b"},
+  // #15322 (PR #15324): barrier panels grow to meet their neighbours, so the `near` score of two tried candidates of shot 0
+  // moves 0.0655 -> 0.0625; every chosen eye, look and framing is identical, and the old structures.js restores b6351001a90b7abc.
+  // 2026-12-30 #15323 (PR #15335): the start-straight catch fence stands at 10.3 m, not 8: only the scores of two tried
+  // candidates of shot 4 move; every chosen eye, look and framing is identical. The old scenery/monza.js restores 7913eb8f22377220.
+  monza: {"lm":"cad1f2866c66941f","base":"9968ad516a7908ee","bounds":"9ea2ef5913bad641","corners":"a5d1f05c69cf022b","anchors":"113d9f0b0f19f406","fallback":"42ffc4ae25143c4e","plans":"1a7ae7fcb9f77003","select":"9381a1e2d9b08f2b"},
+  // #15314: the quay wall stands behind the sponsor wall and the hidden pit wall is gone, so the scores of rejected plan candidates
+  // move (shots 1, 6, 7); every chosen eye and look is unchanged, and the old monaco.js restores 2f85e653a9a594b6.
+  monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"602a8fbd54346845","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
   // visibility score. Landmark order and selected framing stay the same.
-  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"3e50c6b068e99e52","select":"9381a1e2d9b08f2b"},
+  // #15322 (PR #15324): the same panels move the `near` score of one tried candidate of shot 5, 0 -> 0.03125; every chosen
+  // eye, look and framing is identical, and the old structures.js restores 3e50c6b068e99e52.
+  // 2026-12-29 (#15315, #15311, PR #15336): plans re-pinned. The generic pit-straight stand is gone (ownPitStraight)
+  // and the two main tribunas have a stepped seat rake, so the auto-aim of `wide` (up 0.3 m) and `wide2` (down
+  // about 21 m, ground 60 -> 67 % of the frame) moves. No camera moves; every other digest is unchanged.
+  // Re-pinned again on the merge with PR #15324: against this PR's own plans only that `near` score differs (0 -> 0.03125).
+  // 2026-12-30 #15323 (PR #15335): the catch fences stand at 10.3 m, so the auto-aim tilts in two shots (shot 1 look y
+  // +1.3 / +1.2 m, shot 2 -0.7 / -0.7 m); no eye moves, the rest is candidate scores. The old scenery/bahrain.js restores 691a2a710b6a795f.
+  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"44d3e8ddc1a0a814","select":"9381a1e2d9b08f2b"},
 };
 for (const id of CIRCUITS) {
   test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {

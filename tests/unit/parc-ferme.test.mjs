@@ -91,6 +91,30 @@ test("create: start → live orbit → timer ends; SKIP ends early", () => {
   assert.equal(G.dbgCam, null, "live path clears parc cam on skip");
 });
 
+for (const hz of [30, 60, 120]) {
+  test(`live orbit follows jittered ${hz} Hz frames for eight seconds`, () => {
+    const G = { player: car(), dbgCam: null };
+    const api = boot().create(G);
+    api.start();
+    let elapsed = 0, moves = 0, previousX = G.dbgCam.eye[0];
+    for (let i = 0; i < 8 * hz + 1; i++) {
+      const dt = 1 / hz + (i % 2 ? 0.001 : -0.001);
+      elapsed += dt;
+      assert.equal(api.tick(dt), elapsed < 8, "ends on the first frame at or past 8 s");
+      if (elapsed >= 8) break;
+      const [x, , z] = G.dbgCam.eye;
+      if (x !== previousX) moves++;
+      previousX = x;
+      if (i === hz - 1) assert.ok(moves >= 29, `${moves} camera moves in the first second`);
+      if (i >= hz - 1) {
+        const angle = Math.atan2(x - G.player.px, z - G.player.pz);
+        assert.ok(Math.abs(angle - elapsed * 2 * Math.PI / 22) < 1e-9, "22 s orbit period");
+      }
+    }
+    assert.equal(api.live(), false);
+  });
+}
+
 test("create: timer reaches PARC_S; frozen path keeps a static pose", () => {
   const PF = boot(2);
   const player = car();
@@ -194,11 +218,14 @@ test("parkAnchor frames the car where it stands; the pit box only when the car i
   assert.equal(PF.parkAnchor(G, car({ s: 920, x: 3 })).x, 950, "in the pit window: the box");
 });
 
-// #11574 H8: poseNow runs at 30 Hz for the whole PARC_S window; its anchor and the Tracks.sample scratch are pooled.
+// #11574 H8: poseNow runs every live frame for the whole PARC_S window; its anchor and the Tracks.sample scratch are pooled.
 test("poseNow reuses one pooled anchor and one sample scratch across calls", () => {
-  const scratches = [];
+  const scratches = [], banks = [];
+  let zones = 0;
   const sb = { Math, Object, Number, Log: { info() {}, debug() {} }, PerfGov: { tier: () => 0 }, document: undefined,
-    Tracks: { sample: (_t, s, o) => { scratches.push(o); o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } } };
+    PitGeom: { zoneOf() { zones++; return null; } },
+    Tracks: { banking(_t, _s, _x, out) { banks.push(out); return out; },
+      sample: (_t, s, o) => { scratches.push(o); o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } } };
   const ctx = vm.createContext(sb);
   vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
   const PF = vm.runInContext("ParcFerme", ctx);
@@ -214,6 +241,8 @@ test("poseNow reuses one pooled anchor and one sample scratch across calls", () 
   assert.equal(a0.x, 420, "filled in place from the latest sample");
   assert.equal(a0.car, player);
   assert.ok(scratches.length >= 2 && scratches.every((o) => o === scratches[0]), "one Tracks.sample scratch");
+  assert.equal(zones, 1, "one pit zone lookup per beat");
+  assert.ok(banks[0] && banks.every(b => b === banks[0]), "one banking scratch");
   api.reset();
   assert.equal(api.anchor().car, null, "reset drops the car reference");
 });

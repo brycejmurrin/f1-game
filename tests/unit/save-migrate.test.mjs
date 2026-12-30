@@ -741,7 +741,7 @@ test("#13592 rivalHeat/mateRel/rivalHeatId: absent stays absent, junk clamps, no
 // #14980: a stale cached shell opening a save the current build wrote at the SAME version. The version gate
 // passes, migrateCareer filters the unknown team in memory, and the boot's persistMigrations() wrote that
 // filtered shape back: the player was moved to Haas on disk and an updated build could not bring the team back.
-function bootCareer(raw) {
+function bootCareer(raw, extraTeam) {
   const disk = new Map([["apex26.career.driver.0", raw], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
   const ctx = vm.createContext({
     Math, JSON, Object, Array, Number, String, Date, Set, Map, Promise, isNaN, isFinite, parseInt, console,
@@ -753,12 +753,29 @@ function bootCareer(raw) {
     Tracks: { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
     Parts: { CATALOG: [{ id: "engine", options: [{ id: "stock" }] }], getFactorySetup: () => ({}), getCost: () => 0 },
   });
+  if (extraTeam) ctx.Teams.LIST.push({ ...ctx.Teams.LIST[0], id: extraTeam });
   seedSaveMigrate(ctx);
   for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js",
     "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: path.join(ROOT, file) });
   return { Career: vm.runInContext("Career", ctx), disk, V: vm.runInContext("SaveMigrate.CAREER_V", ctx) };
 }
+test("a stale build keeps a pending offer from a team it does not know for the next build", () => {
+  const key = "apex26.career.driver.0", { V } = bootCareer("null");
+  const offers = [{ teamId: "haas", years: 1, salary: 250 }, { teamId: "newteam27", years: 2, salary: 400 }];
+  const raw = JSON.stringify({ v: V, flavour: "driver", team: "haas", year: 2027, season: { round: 0 }, deal: { left: 0 }, offers });
+  const boot = (bytes, team) => {
+    const h = bootCareer(bytes, team);
+    h.Career.persistMigrations();
+    return { bytes: h.disk.get(key), ids: Array.from(h.Career.offers(), (o) => o.teamId) };
+  };
+  const newer = boot(raw, "newteam27"), stale = boot(newer.bytes);
+  assert.notEqual(newer.bytes, raw, "known offers still allow automatic migration");
+  assert.deepEqual(newer.ids, ["haas", "newteam27"]);
+  assert.deepEqual(stale.ids, ["haas"]);
+  assert.deepEqual(boot(stale.bytes, "newteam27").ids, newer.ids);
+  assert.equal(stale.bytes, newer.bytes);
+});
 test("a current-version save naming an unknown team or part is not rewritten at boot (#14980)", () => {
   const { V } = bootCareer("null");
   const body = (extra) => JSON.stringify({ ...populatedCareerBody({ v: V }), team: "haas", owned: [], fitted: {}, ...extra }, null, 1);

@@ -14,8 +14,10 @@
 // mojibake, and a translation identical to English unless the key is in keep /
 // the reviewed allowlist. WARNS on missing keys (coverage %) and over-length
 // (>150 % of English). --guard fails on a new 3+ letter string literal reaching
-// textContent / aria-label|title|placeholder / Dom.el text in a migrated file
-// unless it is an I18n.t argument or an allowlist row (same shape as html-sink).
+// textContent / innerText / title / ariaLabel / placeholder (property or
+// setAttribute) / Dom.el text in a migrated file unless it is an I18n.t argument
+// or an allowlist row (same shape as html-sink), and on text in a listed
+// index.html #id whose own element (or an ancestor in it) has no data-i18n.
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/i18n-lint.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/i18n-lint.mjs [options]\nLocale lint: unknown keys, placeholders, CLDR plurals; --guard bans new literals in migrated files.\n--help prints this and exits 0.");
 import fs from "node:fs";
@@ -80,8 +82,7 @@ export function extractPluralForms(msg) {
   return { anchor: p.anchor, forms: Object.assign(Object.create(null), p.forms) };
 }
 
-/** Inner HTML of the element carrying `id="<id>"`, balanced over its own tag name (null when absent). */
-export function htmlSectionById(html, id) {
+function sectionParts(html, id) {
   const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const open = new RegExp(`<([a-zA-Z][\\w-]*)\\b[^>]*\\sid=["']${esc}["'][^>]*>`, "i").exec(html);
   if (!open) return null;
@@ -94,9 +95,42 @@ export function htmlSectionById(html, id) {
   while ((m = re.exec(html))) {
     if (m[1]) depth--;
     else if (!m[2]) depth++;
-    if (depth === 0) return html.slice(from, m.index);
+    if (depth === 0) return { open: open[0], inner: html.slice(from, m.index) };
   }
-  return html.slice(from);
+  return { open: open[0], inner: html.slice(from) };
+}
+
+/** Inner HTML of the element carrying `id="<id>"`, balanced over its own tag name (null when absent). */
+export function htmlSectionById(html, id) {
+  return sectionParts(html, id)?.inner ?? null;
+}
+
+const VOID_TAGS = new Set("area base br col embed hr img input link meta source track wbr".split(" "));
+
+/** Text of 3+ letters in the element #id (its own label included) that no enclosing
+ *  element inside it translates with data-i18n; null when the id is absent.
+ *  data-i18n-attr covers attributes only, so it does not excuse text. */
+export function bareHtmlText(html, id) {
+  const sec = sectionParts(html, id);
+  if (!sec) return null;
+  const hits = [];
+  const stack = [];   // { tag, ok }: ok = this element or an ancestor carries data-i18n
+  const re = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>|[^<]+/gi;
+  for (const m of (sec.open + sec.inner).matchAll(re)) {
+    if (m[3]) {
+      const tag = m[3].toLowerCase();
+      if (m[2]) {
+        const at = stack.map((e) => e.tag).lastIndexOf(tag);
+        if (at > 0) stack.length = at;   // an unclosed child (<p>, <li>) goes with its parent; the section itself stays open
+      } else if (!VOID_TAGS.has(tag) && !/\/\s*$/.test(m[4])) {
+        stack.push({ tag, ok: !!stack.at(-1)?.ok || /\sdata-i18n\s*=/.test(m[4]) });
+      }
+    } else if (!m[0].startsWith("<") && !stack.at(-1)?.ok) {
+      const text = m[0].replace(/&#?\w+;/g, " ").replace(/\s+/g, " ").trim();
+      if (LETTER_RUN.test(text)) hits.push(text.slice(0, 40));
+    }
+  }
+  return hits;
 }
 
 export function pluralCategoriesFor(lang) {
@@ -417,6 +451,7 @@ function snippetOf(src, n, max = 48) {
 }
 
 const ATTR_SINKS = new Set(["aria-label", "title", "placeholder"]);
+const PROP_SINKS = new Set(["textContent", "innerText", "title", "ariaLabel", "placeholder"]);
 const STRING_ASSIGN = new Set(["=", "+=", "??=", "||=", "&&="]);
 
 /** Literal user-facing strings reaching sinks in one source. */
@@ -430,14 +465,14 @@ export function guardSource(src, file = "<src>") {
     // `=`, `+=` and the logical `??=`, `||=`, `&&=` all store a string (#12435 M1).
     if (n.type === "AssignmentExpression" && STRING_ASSIGN.has(n.operator)) {
       const p = propName(n.left);
-      if (p !== "textContent") return;
+      if (!PROP_SINKS.has(p)) return;
       if (isI18nOnly(n.right)) return;
       if (!literalHasLetters(n.right)) return;
       sites.push({
         line: n.loc.start.line,
-        sink: "textContent",
+        sink: p,
         snippet: snippetOf(src, n.right),
-        key: `${file}::textContent::${snippetOf(src, n.right, 64)}`,
+        key: `${file}::${p}::${snippetOf(src, n.right, 64)}`,
       });
     } else if (n.type === "CallExpression") {
       const pn = propName(n.callee);
@@ -475,7 +510,7 @@ export function guardSource(src, file = "<src>") {
   return { file, parseError: null, sites };
 }
 
-/** Guard every migrated JS file; HTML sections are listed for future slices. */
+/** Guard every migrated JS file and every listed index.html #id. */
 export function guardMigrated(root = ROOT) {
   const mig = readMigrated(root);
   const allow = mig.allow || {};
@@ -503,24 +538,15 @@ export function guardMigrated(root = ROOT) {
     if (!got.has(k)) stale.push(k);
   }
 
-  // HTML sections: a migrated #id must have data-i18n on text/aria nodes once
-  // slices start; with an empty html list this is a no-op. When listed, flag
-  // bare text Content longer than 2 letters without data-i18n (best-effort regex).
+  // HTML sections: every text in a listed #id, its own label included, needs data-i18n.
+  // A listed id that index.html no longer has is reported too, never skipped.
   const htmlHits = [];
-  if (mig.html && mig.html.length && fs.existsSync(path.join(root, "index.html"))) {
-    const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  if (mig.html && mig.html.length) {
+    const page = path.join(root, "index.html");
+    const html = fs.existsSync(page) ? fs.readFileSync(page, "utf8") : "";
     for (const sel of mig.html) {
-      const id = sel.startsWith("#") ? sel.slice(1) : sel;
-      const chunk = htmlSectionById(html, id);
-      if (chunk == null) continue;
-      // Flag a text-bearing tag without data-i18n / data-i18n-attr nearby.
-      const bare = />([^<]*[A-Za-z]{3,}[^<]*)</g;
-      let bm;
-      while ((bm = bare.exec(chunk))) {
-        const before = chunk.slice(Math.max(0, bm.index - 120), bm.index);
-        if (/data-i18n(?:-attr)?=/.test(before)) continue;
-        htmlHits.push({ sel, text: bm[1].trim().slice(0, 40) });
-      }
+      const bare = bareHtmlText(html, sel.replace(/^#/, ""));
+      for (const text of bare || ["(no such id in index.html)"]) htmlHits.push({ sel, text });
     }
   }
 

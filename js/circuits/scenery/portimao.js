@@ -592,17 +592,17 @@
 
       groundPatch(K(0.050), -1, 6, [34, 0.18, 46], EARTH,
         { id: "portimao-t1-gravel", samples: 8 });
-      tyreWall(0.035, 0.070, -1, 5, [0.86, 0.20, 0.18]);
+      tyreWall(0.035, 0.070, -1, 5, [0.95, 0.50, 0.08]);
       marshalPost(K(0.055), 1, 10);
 
       groundPatch(K(0.300), 1, 5, [26, 0.18, 34], EARTH,
         { id: "portimao-t5-gravel", samples: 6 });
-      tyreWall(0.288, 0.318, 1, 4, [0.20, 0.40, 0.85]);
+      tyreWall(0.288, 0.318, 1, 4, [0.05, 0.36, 0.66]);
       marshalPost(K(0.305), -1, 9);
 
       groundPatch(K(0.640), -1, 5, [28, 0.18, 36], EARTH,
         { id: "portimao-t11-gravel", samples: 6 });
-      tyreWall(0.626, 0.656, -1, 4, [0.85, 0.78, 0.20]);
+      tyreWall(0.626, 0.656, -1, 4, [0.94, 0.94, 0.92]);
       marshalPost(K(0.645), 1, 9);
 
       groundPatch(K(0.900), 1, 5, [24, 0.18, 32], EARTH,
@@ -663,7 +663,7 @@
         guardrail(s0, s1,  1, rightGap, [0.80, 0.81, 0.83]);
       }
       guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
-      fence(0.95, 0.07, -1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(0.95, 0.07, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       // DETAIL: elevation-aware marshals on the brows / cut banks. Skip sites
       // that already have a post (0.055/0.305/0.645/0.895 + sparse every) —
       // stacked posts at T5 clipped 1.27 m (addBox×addBox).
@@ -804,12 +804,26 @@
       signBoard(K(0.055), 1, 7.5, "corner", 1);
       signBoard(K(0.300), -1, 7.5, "corner", 5);
       signBoard(K(0.618), 1, 7.5, "corner", 12);  // FIA 2021 T12 approach (turns[11] 0.624)
-      sponsorHoarding(0.940, 0.060, -1, 3.4, { h: 1.15, step: 9 });
+      // Board runs in 27-36 m blocks: Algarve blue, white, orange (#15316).
+      const BOARDS = [[0.05, 0.36, 0.66], [0.94, 0.94, 0.92], [0.95, 0.50, 0.08]].flatMap((c) => [c, c, c]);
+      sponsorHoarding(0.940, 0.060, -1, 10.1, { h: 1.15, step: 9, palette: BOARDS });
       // Algarve branding strips on the main straight (+1) and T1 approach
       // (-1). T1 starts after the S/F wrap (0.060) so two along() boards
       // cannot share a plane (5.8 m² / 8.8 mm — coplanar-audit portimao).
-      sponsorHoarding(0.970, 0.040, 1, 3.2, { h: 1.05, step: 10 });
-      sponsorHoarding(0.065, 0.090, -1, 3.6, { h: 1.1, step: 11 });
+      sponsorHoarding(0.970, 0.040, 1, 3.2, { h: 1.05, step: 10, palette: BOARDS });
+      sponsorHoarding(0.065, 0.090, -1, 10.1, { h: 1.1, step: 11, palette: BOARDS });
+      // Sponsor boards in 36 m one-colour blocks (#15316): Algarve blue, white and orange, with the Portuguese green and red.
+      {
+        const BLU = [0.05, 0.36, 0.66], WHT = [0.94, 0.94, 0.92], ORG = [0.95, 0.50, 0.08], GRN = [0.05, 0.42, 0.24], RED = [0.82, 0.11, 0.13];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.134, 0.16, -1, 8.4, BLU, WHT],   // T3, outside
+          [0.29, 0.316, 1, 6, ORG, WHT],   // T5, outside, behind the tyres
+          [0.394, 0.42, -1, 8.4, GRN, RED],   // T7, outside
+          [0.504, 0.526, 1, 10.3, BLU, WHT],   // T9, outside
+          [0.668, 0.69, 1, 10.3, ORG, BLU],   // T13, outside
+          [0.836, 0.862, -1, 10.3, BLU, WHT],   // T15, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       for (const s of [0.02, 0.08, 0.48, 0.70]) {
         billboard(K(s), hash(K(s)) < 0.5 ? -1 : 1, 11, 14, 5.0, [0.16, 0.44, 0.26]);
       }

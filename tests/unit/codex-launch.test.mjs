@@ -700,3 +700,15 @@ test("a delivered launch retires only on evidence newer than its delivery, and t
   assert.equal(retire(now), 0, r.out());
   assert.deepEqual(r.calls().at(-1), UNLABEL);
 });
+
+test("retiring one launch keeps `claimed` while another live claim holds the issue", (t) => {
+  const r = bound(t);
+  assert.equal(r.run(later("deliver")), 0, r.out());
+  r.append({ body: "claims #5 — cloud:session_01OTHER", html_url: "https://github.com/x#c2", created_at: new Date().toISOString() });
+  const evidence = { ...connector(98, `retire ${UID} parked stopped by the orchestrator`), created_at: new Date(Date.now() + 1000).toISOString() };
+  r.append(evidence);
+  assert.equal(r.run([...later("retire"), "--evidence", evidence.html_url]), 0, r.out());
+  assert.equal(r.launch().state, "retired");
+  assert.ok(r.comments().some((c) => c.startsWith(`releases #5 — codex:${THREAD}`)), "its own claim is released");
+  assert.ok(!r.calls().some((c) => c.join(" ") === UNLABEL.join(" ")), "the other claim keeps the label");
+});

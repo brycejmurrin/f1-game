@@ -493,20 +493,20 @@
       // Adelaide = T6 (0.413, R≈12 m); was keyed 0.556-0.606, ~600 m down the road.
       groundPatch(K(0.413), -1, 6, [34, 0.18, 44], GRAVEL,
         { id: "magny-adelaide-gravel", samples: 8 });
-      tyreWall(0.404, 0.422, -1, 5, [0.86, 0.20, 0.18]);
+      tyreWall(0.404, 0.422, -1, 5, [0.08, 0.24, 0.62]);
       vaultStand(0.400, 0.426, -1, 20, { rows: 8, step: 9 });        // Adelaide hairpin
       marshalPost(K(0.398), -1, 10);
 
       groundPatch(K(0.172), -1, 5, [26, 0.18, 34], GRAVEL,
         { id: "magny-estoril-gravel", samples: 6 });
-      tyreWall(0.158, 0.188, -1, 4, [0.20, 0.40, 0.85]);
+      tyreWall(0.158, 0.188, -1, 4, [0.82, 0.12, 0.14]);
       vaultStand(0.152, 0.194, 1, 20, { rows: 6, span: 5.6, step: 9 });   // Estoril
       marshalPost(K(0.166), 1, 9);
 
       // Lycée = T15-T17 (0.954-0.984); was keyed 0.902-0.942, up to 200 m early.
       groundPatch(K(0.954), -1, 5, [24, 0.18, 32], GRAVEL,
         { id: "magny-lycee-gravel", samples: 6 });
-      tyreWall(0.946, 0.964, -1, 4, [0.85, 0.78, 0.20]);
+      tyreWall(0.946, 0.964, -1, 4, [0.93, 0.93, 0.92]);
       vaultStand(0.941, 0.967, -1, 19, { rows: 7, step: 9 });        // Lycée, onto the pits
       marshalPost(K(0.943), -1, 9);
 
@@ -646,8 +646,22 @@
       for (let i = 0; i < 3; i++) signBoard(K(0.379 + i * 0.011), 1, 7.5, "braking", 3 - i);
       // Hoarding behind the main-straight stand (gap 14) so panels do not share
       // a plane with the crowdBand (gap raised 3.4→7.5 had added a coplanar spot).
-      sponsorHoarding(0.948, 0.995, -1, 14, { h: 1.15, step: 12 });
-      sponsorHoarding(0.018, 0.048, -1, 14, { h: 1.15, step: 12 });
+      sponsorHoarding(0.948, 0.995, -1, 14, { h: 1.15, step: 12,
+        palette: [[0.08, 0.24, 0.62], [0.08, 0.24, 0.62], [0.93, 0.93, 0.92], [0.93, 0.93, 0.92], [0.82, 0.12, 0.14], [0.82, 0.12, 0.14]] });
+      sponsorHoarding(0.018, 0.048, -1, 14, { h: 1.15, step: 12,
+        palette: [[0.08, 0.24, 0.62], [0.08, 0.24, 0.62], [0.93, 0.93, 0.92], [0.93, 0.93, 0.92], [0.82, 0.12, 0.14], [0.82, 0.12, 0.14]] });
+      // Sponsor boards in 36 m one-colour blocks (#15316): French blue, white and red.
+      {
+        const BLU = [0.08, 0.24, 0.62], WHT = [0.93, 0.93, 0.92], RED = [0.82, 0.12, 0.14], SKY = [0.20, 0.56, 0.82];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.074, 0.1, 1, 10.3, BLU, RED],   // T1, outside
+          [0.15, 0.182, -1, 10.3, WHT, BLU],   // T3, outside, behind the tyres
+          [0.352, 0.4, -1, 9.3, RED, WHT],   // before T6
+          [0.602, 0.628, 1, 9.3, SKY, WHT],   // T9, outside
+          [0.744, 0.766, -1, 9.3, BLU, WHT],   // T12, outside
+          [0.804, 0.826, -1, 9.3, RED, BLU],   // T14, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       cameraTower(K(0.030), -1, 26, { h: 16 });
       cameraTower(K(0.172), 1, 28, { h: 15 });
       cameraTower(K(0.413), -1, 30, { h: 17 });

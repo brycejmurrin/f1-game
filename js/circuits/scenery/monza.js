@@ -394,7 +394,7 @@
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       guardrail(0.93, 0.07, 1, 3.5, [0.85, 0.85, 0.88]);
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      fence(0.95, 0.06, -1, 8, 4, [0.74, 0.76, 0.80]);
+      fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       // Hoarding panels on grounded plinths (billboard() posts were unsupported
       // after pit/tribuna reseats — panels hung with no footing).
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
@@ -544,6 +544,18 @@
             i % 2 ? [0.92, 0.92, 0.92] : [0.82, 0.12, 0.12], { style: "tecpro" });
       }
 
+      // Sponsor boards in 36 m one-colour blocks (#15316): Italian green, white and red, with the yellow tyre-maker boards at the chicanes.
+      {
+        const GRN = [0.05, 0.44, 0.24], WHT = [0.93, 0.93, 0.91], RED = [0.80, 0.10, 0.11], YEL = [0.97, 0.80, 0.08];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.058, 0.084, -1, 10.3, YEL, RED],   // before T1
+          [0.268, 0.298, 1, 10.3, RED, WHT],   // before T4
+          [0.352, 0.386, -1, 9.7, GRN, WHT],   // T6, outside
+          [0.418, 0.446, -1, 9.7, RED, WHT],   // T7, outside
+          [0.596, 0.614, 1, 8.5, YEL, RED],   // T8, outside
+          [0.852, 0.878, -1, 10.3, GRN, RED],   // after T11
+        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       // Catch fences behind the major spectator zones.
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       // Gap 10: behind the corner barriers at gap 8 (a 1.5 m TecPro block).

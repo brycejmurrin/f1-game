@@ -186,9 +186,21 @@
       }
       broadcastCompound(K(RACE(235)), -1, 70, { vans: 3, dishes: 2, mastH: 9 });
       // Spectator side of the pit straight (outside, +1), opposite the pits.
-      sponsorHoarding(RACE(-220), RACE(220), 1, 7, { h: 2.4, step: 12,
-        palette: [[0.94, 0.72, 0.14], [0.16, 0.44, 0.26], [0.86, 0.22, 0.16], [0.20, 0.20, 0.22]] });
+      sponsorHoarding(RACE(-220), RACE(220), 1, 10.1, { h: 2.4, step: 12,
+        palette: [[0.80, 0.10, 0.12], [0.80, 0.10, 0.12], [0.93, 0.93, 0.91], [0.93, 0.93, 0.91], [0.13, 0.13, 0.15], [0.13, 0.13, 0.15]] });
 
+      // Sponsor boards in 36 m one-colour blocks (#15316): Kyalami's red, black and gold, with South African green on the outfield.
+      {
+        const RED = [0.80, 0.10, 0.12], WHT = [0.93, 0.93, 0.91], BLK = [0.13, 0.13, 0.15], GLD = [0.94, 0.72, 0.14], GRN = [0.06, 0.42, 0.26];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.045, 0.09, 1, 10.3, RED, WHT],   // before T2
+          [0.172, 0.196, 1, 9.3, BLK, GLD],   // T5, outside
+          [0.275, 0.312, -1, 9.3, GRN, WHT],   // T6, outside
+          [0.44, 0.466, 1, 10.3, RED, BLK],   // T8, outside
+          [0.598, 0.628, 1, 9.3, GLD, GRN],   // T11, outside
+          [0.822, 0.852, -1, 9.3, RED, WHT],   // T15, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       const CROWD = [[0.86, 0.84, 0.80], [0.20, 0.24, 0.34], [0.72, 0.24, 0.20],
                      [0.24, 0.44, 0.30], [0.90, 0.72, 0.24], [0.42, 0.36, 0.32]];
       // A truss post stands on the ground under it, not the road frame: on the
@@ -326,7 +338,7 @@
       // T13 The Crocodiles (right hairpin): gravel + blue tyre wall on the outside (left).
       groundPatch(K(TURN(13)), -1, 5, [12, 0.18, 34], EARTH,
         { id: "kyalami-crocodiles-gravel", samples: 6 });
-      tyreWall(TURN(13) - 0.007, TURN(13) + 0.007, -1, 18, [0.20, 0.40, 0.85]);
+      tyreWall(TURN(13) - 0.007, TURN(13) + 0.007, -1, 18, [0.93, 0.93, 0.91]);
       marshalPost(K(TURN(13) - 0.004), 1, 9);
 
       // Spectator bank on the run down to T13 the Crocodiles (not a run-off kit).
@@ -340,7 +352,7 @@
       // T2 Crowthorne (left, the first heavy stop): gravel + yellow tyre wall on the outside (right).
       groundPatch(K(TURN(2)), 1, 5, [28, 0.18, 36], EARTH,
         { id: "kyalami-crowthorne-gravel", samples: 6 });
-      tyreWall(TURN(2) - 0.007, TURN(2) + 0.007, 1, 34, [0.85, 0.78, 0.20]);
+      tyreWall(TURN(2) - 0.007, TURN(2) + 0.007, 1, 34, [0.80, 0.10, 0.12]);
       marshalPost(K(TURN(2) - 0.004), -1, 9);
 
       // Crowthorne exit terrace (outside, ~56 m past the apex).
@@ -359,7 +371,7 @@
       // The rail stops at the pit-exit line (+110 m): past it the exit road blends
       // back across its 4 m and a rail there stood 0.5 m proud of the ground (scenery-seats).
       guardrail(RACE(-270), RACE(110), -1, 4.0, [0.85, 0.85, 0.88]);
-      fence(RACE(-224), RACE(270), 1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(RACE(-224), RACE(270), 1, 10.3, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.85, 0.68, 0.56, 0.38, 0.26, 0.10]) {
         marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 9);
       }

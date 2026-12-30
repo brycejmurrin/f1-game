@@ -63,3 +63,9 @@ test("driveAudio sets _engArg.otOn from player.otT", () => {
   withOtT(0, () => pump(4));
   assert.ok(engArgs.every((bag) => bag.otOn === false), "otOn false when otT is 0");
 });
+test("driveAudio hands setEngine the vTop behind its speed01 (#15379: the kerb rate)", () => {
+  pump(4);
+  assert.ok(engArgs.length > 0, "setEngine ran with sound on");
+  assert.ok(g.G.vTop() > 0);
+  assert.ok(engArgs.every((bag) => bag.vTop === g.G.vTop()), "the bag carries vTop()");
+});

@@ -243,8 +243,11 @@ window.UiLayers = (function () {
     let bestModal = false;
     // Dynamic nested dialogs (telemetry) own focus, arrows and paging too.
     // Keep the native selector separate for engines without :modal support.
-    let layers = layerEls();
-    try { layers = layers.concat(Array.from(document.querySelectorAll(":modal"))); } catch (_) { /* older engine */ }
+    const layers = layerEls();
+    try {
+      // FULLSCREEN puts <html> in :modal too. It hosts the menus and has no Back action.
+      for (const el of document.querySelectorAll(":modal")) if (el !== document.documentElement) layers.push(el);
+    } catch (_) { /* older engine */ }
     const uniq = Array.from(new Set(layers));
     // A live :modal always wins ranking. Skip non-modals entirely then so
     // focusin→top() during Settings open does not getComputedStyle /

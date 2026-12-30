@@ -1260,6 +1260,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // measured on the phone itself and by tools/gfx/live-frame-census.mjs --sweep (docs/notes/PHONE-PERF-MEASURE-2026-11-10.md).
       let _dprBoost = 0, _dprCeil = 0, _dprPreset = 0;   // RESOLUTION MAX's request; capDpr's ceiling (0 = none); GRAPHICS HIGH's floor
       let DPR_CAP = dprCapFor(_lite, mobileTier, Math.max(_dprBoost, _dprPreset), _dprCeil);
+      function stageScale(s) {   // the scale without its resize; false = inside PerfGov's 0.02 dead zone
+        // RESOLUTION MAX (_dprBoost > 0) pins 1.0 (js/ui/scale.js): on a Retina desktop that means the ceiling (#6486 F2)
+        const want = _dprBoost > 0 && +s >= 1 ? 2 : +s;
+        const v = Math.min(_ssOk ? _ssCeil() : 1, Math.max(0.5, want || 0));   // superSample: the ceiling above 1
+        if (Math.abs(v - renderScale) < 0.02) return false; renderScale = v; return true;
+      }
       function reCapDpr() {
         const c = dprCapFor(_lite, mobileTier, Math.max(_dprBoost, _dprPreset), _dprCeil);
         if (c === DPR_CAP) return false;
@@ -1620,14 +1626,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (fx && fx.setSsrMrt) fx.setSsrMrt(on);
         renderer.setMRT(on ? _ssrMrtNode() : (prev || null));
       }
-      // TLX opts out of the live env probe by default (the reason is at the
-      // envCubeCam block below). Hunt 3 R4: read the opt-out BEFORE allocating,
+      // TLX runs the live env probe by default only on a hardware GPU at desktop ULTRA and above
+      // (RendererPicker.envProbeOn, shared with CAR REFLECTIONS). Hunt 3 R4: read the opt-out BEFORE allocating,
       // so an opted-out session has no envRT/envDummy (2 cube targets) and the
       // lit factory gets envCube null — ENV_CUBE compiles the cube tap and its
       // binding out of every lit program. Pixel-identical: with the probe off
       // uEnvStr is 0, so every tap was mix(a, cube, 0) = a.
       let _envOptOut = true;
-      try { const ep = GameStore.store.raw("apex26.tlxEnvProbe"); _envOptOut = !_detailOpt("envProbe", ep === "1" || (ep !== "0" && _ultra && !softwareGL)); } catch (_) { /* no store: stay opted out */ }
+      try { _envOptOut = !RendererPicker.envProbeOn(softwareGL); } catch (_) { /* no store or picker: stay opted out */ }
       const raceProbeOff = _envOptOut;
       const garageProbeRequested = isWebGPU() && !softContent("env") && _gfxx("garageProbeParallax");
       if (garageProbeRequested) _envOptOut = false; // either producer can own the one cube
@@ -3350,7 +3356,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // or a void, and only a readback answers it. ONCE per session: six 64px
       // faces is ~200 KB and the answer does not change frame to frame.
       let _envCube = null, _envCubeRead = false, _envCubeGen = 0;
-      // TLX OPTS OUT OF THE ENV PROBE (2026-09-10), measured, not assumed.
+      // TLX OPTS OUT OF THE ENV PROBE BELOW DESKTOP ULTRA (first measured 2026-09-10).
       // Census 84 ran the WebGL2 three leg with apex26.envProbeOff=1: a flat 60
       // fps at scale 1.0, frame times down to 10.8 ms, no beat gap over 2 s.
       // With the probe on, the SAME leg dips to 10-13 fps and sheds resolution
@@ -3365,8 +3371,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // GLX runs the same probe through the same game.js gate and holds 60
       // either way — this is specific to three, and the cost is car reflections
       // falling back to the analytic mirror until the probe is fixed.
-      // The path below is INTACT: apex26.tlxEnvProbe=1 re-enables it for that
-      // work, and this is one early return, not a deletion.
+      // Desktop ULTRA and above run it by default. apex26.tlxEnvProbe=1 / 0 forces
+      // it on / off, and a Graphics details choice beats both (envProbeOn).
       // Read through GameStore like every other setting, so CAR REFLECTIONS
       // exports, imports and resets with the rest of DISPLAY.
       // `_envOptOut` itself is read up at the env-target allocation (R4): opted
@@ -5055,13 +5061,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // lifecycle / capability
         init() { return true; },             // already initialised by create()
         resize,
-        setRenderScale(s) {
-          // RESOLUTION MAX (_dprBoost > 0) pins 1.0 (js/ui/scale.js): on a Retina desktop that means the ceiling (#6486 F2)
-          const want = _dprBoost > 0 && +s >= 1 ? 2 : +s;
-          const v = Math.min(_ssOk ? _ssCeil() : 1, Math.max(0.5, want || 0));   // superSample: the ceiling above 1
-          if (Math.abs(v - renderScale) < 0.02) return false;   // PerfGov contract
-          renderScale = v; resizeNow(); return true;
-        },
+        setRenderScale(s) { if (!stageScale(s)) return false; resizeNow(); return true; },
         setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resizeNow(); },
         getRenderScale() { return renderScale; },
         maxRenderScale() { return _ssCeil(); },
@@ -5069,23 +5069,22 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // PerfGov.init (after create) caps the backing store at DPR 1 once the crash sentinel holds two strikes: the scene/ldr/canvas targets shrink with dpr^2 (#1641). Only ever lowers.
         // capDpr(0) lifts the ceiling again: PerfGov calls it once the strikes clear (#7508).
         capDpr(n) {
-          if (n === 0) { if (!_dprCeil) return false; _dprCeil = 0; return reCapDpr(); }
+          if (n === 0) { _dprCeil = 0; return reCapDpr(); }
           if (!(n >= 1) || n >= DPR_CAP) return false;
           _dprCeil = n; return reCapDpr();
         },
         // RESOLUTION MAX (js/ui/scale.js) asks for the device's own DPR (3); every other RESOLUTION and PerfGov's
         // budget shed pass 0. Raises the cap only above the tier's; capDpr's ceiling still wins. True = the cap moved.
-        setDprBoost(n) {
-          const v = n > 0 ? Math.min(+n, 3) : 0;
-          if (v === _dprBoost) return false;
-          _dprBoost = v; return reCapDpr();
+        // `scale` (a phone's RESOLUTION pick only) lands in the same resize: the setRenderScale after it is a no-op (#15259).
+        setDprBoost(n, scale) {
+          _dprBoost = n > 0 ? Math.min(+n, 3) : 0;
+          const scaled = scale != null && stageScale(scale), moved = reCapDpr();
+          if (scaled && !moved) resizeNow(); return moved;
         },
         getDprBoost() { return _dprBoost; },
         // GRAPHICS HIGH's floor (PerfGov.setUserTier: 2 or 0, #5222): raise-only like the boost, never budget-shed.
         setDprPreset(n) {
-          const v = n > 0 ? Math.min(+n, 3) : 0;
-          if (v === _dprPreset) return false;
-          _dprPreset = v; return reCapDpr();
+          _dprPreset = n > 0 ? Math.min(+n, 3) : 0; return reCapDpr();
         },
         setSpatialUpscale, getSpatialUpscale,
         getPresentSize,

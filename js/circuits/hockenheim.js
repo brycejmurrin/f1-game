@@ -65,6 +65,7 @@
     sectors: [0.318, 0.69],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0610, 0.1875, 0.1985, 0.2175, 0.4635, 0.5625, 0.6220, 0.6570, 0.7535, 0.7655, 0.8265, 0.8335, 0.8415, 0.8675, 0.8830, 0.9075, 0.9360],
     furniture: { tree: "fir",   fol: [0.11, 0.30, 0.15], lamp: "none" },  // Hardtwald pine corridor
+    barrier: { a: [0.82, 0.14, 0.14], b: [0.94, 0.93, 0.90], c: [0.96, 0.78, 0.08], night: [0.18, 0.18, 0.22], tyre: [0.82, 0.14, 0.14] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "bunker",    rail: "doubleArmco", fence: "panelled",  tyre: "stack",   board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
     standSet: ["concrete", "darkSteel", "crimson"],  // Motodrom concrete bowl, German-GP red accents
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

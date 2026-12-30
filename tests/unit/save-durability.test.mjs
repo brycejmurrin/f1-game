@@ -1334,3 +1334,29 @@ test("#9049 D2 a capture keeps a stored restore point from a newer build", async
   assert.ok((await p.capture("driver", 0, save(3), { reason: "round" })).durable);
   assert.deepEqual(history().map((x) => x.json === newer), [false, true]);
 });
+
+test("refusing a newer restore point leaves even the oldest point in a full history intact", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  const history = () => h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items;
+  for (const round of [1, 2, 3]) assert.ok((await p.capture("driver", 0, save(round), { reason: "round" })).durable);
+  history()[2].json = JSON.stringify({ ...save(1), v: vm.runInContext("SaveMigrate.CAREER_V", h.c) + 1 });
+  const before = structuredClone(history());
+  h.store.write("career.driver.0", save(4));
+  const token = await p.preview("driver", 0, before[2].id);
+  assert.equal((await p.restore(token)).reason, "invalid-point");
+  assert.equal(h.store.get("career.driver.0").season.round, 4);
+  assert.deepEqual(history(), before);
+  // Unreadable setup sheets are refused earlier, at the preview, and change nothing either.
+  history()[2].json = JSON.stringify(save(1)); history()[2].setups = "{broken";
+  const badSheets = structuredClone(history());
+  assert.equal((await p.preview("driver", 0, before[2].id)).ok, false);
+  assert.equal(h.store.get("career.driver.0").season.round, 4);
+  assert.deepEqual(history(), badSheets);
+  delete history()[2].setups;
+  // A valid point still restores, and still keeps the replaced save as an undo.
+  assert.equal((await p.restore(await p.preview("driver", 0, before[1].id))).ok, true);
+  assert.equal(h.store.get("career.driver.0").season.round, 2);
+  assert.equal(history()[0].reason, "before-restore");
+  assert.equal(JSON.parse(history()[0].json).season.round, 4);
+});

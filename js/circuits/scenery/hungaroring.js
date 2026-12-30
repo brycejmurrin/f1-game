@@ -8,10 +8,13 @@
   function (api) {
       const { K, lapBounds, out, MAT, n, ds, pyMin, hash, every, backdrop, ridge, tree, bush, hedge, grandstandEx, spectatorHill,
               bleacher, broadcastCompound, cameraTower,
-              billboard, marshalPost, fence, guardrail, tyreWall, wall, drapeRun,
+              billboard, marshalPost, fence, guardrail, tyreWall, wall, sponsorHoarding, drapeRun,
               anchor, addBox, addCyl, addCone, addFrustum, addPrism, vadd, onTrack, foundation, cantilever, lampPost,
               forestEdge, modelGroup, overheadSpan, groundPatch, groundedSegments,
               recordBarrier, circuitKit, pal, ATM, terrainYAt, groundAt } = api;
+      // Wall and board colours (#15315): the yellow and red board row on the armco, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.96, 0.78, 0.08], [0.80, 0.12, 0.14], [0.94, 0.93, 0.90], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       // FRAMES. This file is authored against the scenery origin (sceneryStartFrac
       // 0.9825), 0.0971 of a lap BEFORE the real line, so a raw authored fraction
@@ -374,6 +377,11 @@
       guardrail(T14_END, 0.20, -1, 8, STEEL);
       guardrail(0.30, 0.45, -1, 8, STEEL);  // mid-sector inside
       guardrail(0.52, 0.62,  1, 8, STEEL);  // twisty-sector stands
+      sponsorHoarding(0.95, 0.978, -1, 8, RAIL_ADS);
+      sponsorHoarding(0.01, 0.19, -1, 8, RAIL_ADS);
+      sponsorHoarding(0.322, 0.44, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.53, 0.583, 1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.597, 0.61, 1, 8, RAIL_ADS);
       // Catch fences in front of busy spectator zones
       fence(0.95, 0.20, -1, 10, 7, STEEL);   // main straight + Turn 1 (opposite the pits)
       fence(0.30, 0.45, -1, 10, 7, STEEL);   // mid-sector inside

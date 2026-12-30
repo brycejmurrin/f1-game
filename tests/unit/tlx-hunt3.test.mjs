@@ -247,7 +247,7 @@ test("R4: the lit program built with envCube null declares no cube sampler and t
 });
 
 test("R4: tlx.js reads the env opt-out before allocating, and allocates no cube target when opted out", () => {
-  const optAt = TLX.indexOf('const ep = GameStore.store.raw("apex26.tlxEnvProbe"); _envOptOut = ');
+  const optAt = TLX.indexOf("_envOptOut = !RendererPicker.envProbeOn(softwareGL);");
   const allocAt = TLX.indexOf("envRT = new THREE.CubeRenderTarget(ENV_SIZE");
   const litAt = TLX.indexOf("const litCtx = {");   // the context every TLXShaders.lit(...) call is built from
   assert.ok(optAt > 0 && allocAt > 0 && litAt > 0, "needles moved — check this test, not the code");
@@ -260,8 +260,7 @@ test("R4: tlx.js reads the env opt-out before allocating, and allocates no cube 
   const declaration = TLX.indexOf("let _envOptOut = true;");
   const gate = TLX.indexOf("if (!_envOptOut) try {", optAt);
   const decide = new Function("race", "garage", "isMobile", "webgpu", "softwareGL", `
-    const _ultra = false, GameStore = { store: { raw: () => null } };
-    const _detailOpt = () => race, _gfxx = () => garage, isWebGPU = () => webgpu, softContent = () => softwareGL;
+    const RendererPicker = { envProbeOn: () => race }, _gfxx = () => garage, isWebGPU = () => webgpu, softContent = () => softwareGL;
     ${TLX.slice(declaration, gate)}
     return [!_envOptOut, raceProbeOff, garageProbeRequested];
   `);

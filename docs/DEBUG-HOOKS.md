@@ -3214,7 +3214,7 @@ frame. `mirror("auto" | "on" | "off")` sets HUD > MIRROR (persisted as
 it into `#hud-mirror-chip` for the session (a tap on the chip, or the MIRROR
 key, brings it back; the setting is untouched). `mode` is the setting; `shown` whether this frame
 resolved it on (AUTO: the onboard cameras, not on a software renderer; ON:
-every camera — performance never hides it; never outside `state ===
+every camera but REAR CAM and REVERSE — performance never hides it; never outside `state ===
 "race"`, under a debug camera, with the HUD hidden or while LOOK BACK is
 held); `rect` the frame's box as canvas fractions `[x, y, w, h]`, top-left
 origin; `cars` the rivals drawn last pass; `drawn` the passes run; `cam` the

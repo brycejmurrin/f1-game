@@ -281,6 +281,9 @@ const WeatherArc = (function () {
       // A LOCAL SHOWER (js/race/rain-cells.js): drawn from the start weather, the plan and the track length —
       // what both peers of a friend race already hold — so host and guest derive the same cell.
       if (a) {
+        // RESTART seeds static drizzle before the arc exists. If the first tick sees rain already on,
+        // reserve the full field now so an increasing rainfall can grow without restarting the audio.
+        if (a.wet && a.from === "wet" && wetOf(a.to) > a.w0) reseedRain(a.i0);
         const preview = plannedArc(a.from, p, G.track && G.track.total);
         a.cell = preview.cell; a.wetIn = preview.wetIn; a.dryIn = preview.dryIn;
         if (a.cell && a.w0 < 0.25 && hasTM()) { showerForecast(a, 1); showerForecast(a, 2); }   // the only arcs recommendedTread prices
@@ -290,7 +293,7 @@ const WeatherArc = (function () {
     }
     /** Back to the chip's pick, not where the arc ended. */
     function dropBase() {
-      if (base != null && G.raceWeather !== base) G.raceWeather = base;
+      if (base != null && G.raceWeather !== base) swapLive({ arc, grooveEnd, w: base });
       base = null;
     }
     function endChangeable(keepPlan) {
@@ -308,6 +311,7 @@ const WeatherArc = (function () {
      *  would throw it away. startChangeable() re-arms after. */
     function restoreBase() {
       dropBase();
+      if (G._ltFlash > 0) G._ltFlash = 0;   // a strike from the old race must not light the new grid
       arc = null; grooveEnd = null;
     }
     /** The flag, or a quit to the menu: an arc that outlived the race would

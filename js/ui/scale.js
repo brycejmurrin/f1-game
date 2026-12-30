@@ -354,14 +354,17 @@ const UiScale = (() => {
       const m = RES_MODES.find((r) => r.id === resMode) || RES_MODES[0];
       SettingRow.paint($("pm-res"), m.id);
       const gfx = G.gfx;
-      if (gfx.setDprBoost) gfx.setDprBoost(m.dpr || 0);
-      if (PerfGov.setDprBoostWant) PerfGov.setDprBoostWant(m.dpr || 0);
+      // A phone hands TLX the scale with the boost, so both land in one resize (#15259; GLX ignores it). Desktop and
+      // TV keep two steps: supersampling's ceiling reads the new present size, and the TV caps its DPR in between.
+      const cap = coarseUi() ? PHONE_AUTO_CEIL : 1;
+      gfx.setDprBoost?.(m.dpr || 0, gfx.isMobile && !tvUi() ? m.v ?? Math.min(gfx.getRenderScale(), cap) : null);
+      PerfGov.setDprBoostWant?.(m.dpr || 0);
       const tv = tvRes(gfx);
-      if (m.v != null) { PerfGov.setAutoRes(false); if (gfx.setRenderScale) gfx.setRenderScale(m.v); return; }
+      if (m.v != null) { PerfGov.setAutoRes(false); gfx.setRenderScale?.(m.v); return; }
       // AUTO: the governor takes over from wherever the scale sits now, under the device's ceiling.
       // A scale above a phone's ceiling (the boot's 1.0, or a HIGH pin just left) comes down to it.
-      const ceil = tv ? tv.ceil : coarseUi() ? PHONE_AUTO_CEIL : 1;
-      if (PerfGov.setResCeil) PerfGov.setResCeil(ceil);
+      const ceil = tv ? tv.ceil : cap;
+      PerfGov.setResCeil?.(ceil);
       if (ceil < 1 && gfx.setRenderScale && (!gfx.getRenderScale || gfx.getRenderScale() > ceil)) gfx.setRenderScale(ceil);
       PerfGov.setAutoRes(true);
     }

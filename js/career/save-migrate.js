@@ -375,12 +375,13 @@ const SaveMigrate = (function () {
     return out;
   }
 
-  // #14980: a save at THIS version naming a team or part id this build lacks came from a newer build (stale
-  // shell). Career skips its automatic writes of the filtered shape while that holds for the raw slot.
+  // #14980: a save at THIS version naming a team (its own or an offer's, #15449) or part id this build lacks came
+  // from a newer build (stale shell). Career skips its automatic writes of the filtered shape while that holds for the raw slot.
   function foreignIds(raw) {
     if (!raw || careerVersion(raw.v) !== CAREER_V) return false;
     const teams = teamList(), c = catalog();
-    if (teams && raw.team && typeof raw.team === "string" && !teams.some((t) => t && t.id === raw.team)) return true;
+    const unknownTeam = (id) => typeof id === "string" && id && !teams.some((t) => t && t.id === id);
+    if (teams && (unknownTeam(raw.team) || (Array.isArray(raw.offers) && raw.offers.some((o) => unknownTeam(o?.teamId))))) return true;
     return !!c && [].concat(raw.owned || [], Object.values(raw.fitted || {})).some((id) => typeof id === "string" && !c.all.has(id));
   }
 

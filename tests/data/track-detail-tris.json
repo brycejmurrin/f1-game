@@ -4,13 +4,13 @@
     "monza": {
       "detail0": {
         "road": 51836,
-        "props": 287853,
+        "props": 281128,
         "glass": 1356,
         "floor": 4
       },
       "detail2": {
         "road": 57276,
-        "props": 558796,
+        "props": 555481,
         "glass": 2184,
         "floor": 36864
       }
@@ -18,13 +18,13 @@
     "monaco": {
       "detail0": {
         "road": 31926,
-        "props": 263064,
+        "props": 262480,
         "glass": 48,
         "floor": 4
       },
       "detail2": {
         "road": 39658,
-        "props": 647984,
+        "props": 650838,
         "glass": 48,
         "floor": 4
       }

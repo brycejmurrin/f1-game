@@ -208,6 +208,8 @@
       const inBuilt = (s) =>
         (s < 0.075 || s > 0.975) || (s > 0.185 && s < 0.265) || (s > 0.850 && s < 0.955);
 
+      // Board runs in 36 m blocks: blue, white, red (#15316).
+      const BOARDS = [[0.09, 0.28, 0.64], [0.93, 0.93, 0.91], [0.82, 0.12, 0.13]].flatMap((c) => [c, c, c]);
       // 2. FULL-LAP ENCLOSURE — armco right on the edge the whole way round
       //    (club course: barrier, not run-off) with a wire fence just behind it
       //    holding the trees back.
@@ -216,6 +218,19 @@
         fence(0.0, 1.0, side, 7.5, 2.0, [0.46, 0.48, 0.44]);
       }
 
+      // Sponsor boards in 36 m one-colour blocks (#15316): blue, white and red, the club-course boards close behind the armco.
+      {
+        const BLU = [0.09, 0.28, 0.64], WHT = [0.93, 0.93, 0.91], RED = [0.82, 0.12, 0.13], GRN = [0.10, 0.46, 0.26];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.106, 0.13, -1, 6.3, BLU, WHT],   // T1, outside, behind the tyres
+          [0.156, 0.178, 1, 5.7, RED, WHT],   // T2, outside
+          [0.284, 0.314, 1, 5.7, BLU, WHT],   // T4, outside
+          [0.39, 0.41, -1, 5.7, GRN, WHT],   // T7, outside
+          [0.446, 0.468, -1, 5.7, RED, WHT],   // T8, outside
+          [0.684, 0.706, 1, 5.7, BLU, WHT],   // T10, outside
+          [0.858, 0.886, -1, 6.3, RED, WHT],   // T11, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       // 3. THE TREE WALL — the identifying quality. Ranks start ~13 m off the
       //    tarmac (was 9 — clipped bushes and pit boxes). Skip the infield
       //    built windows so trunks do not grow through the pit / Williams /
@@ -278,7 +293,7 @@
       //    drawing (W 4,220 / D 9,520 / H 2,470 mm a third, three thirds to a
       //    numbered pit) and "Paddock & Pit garage Layout" 21-Aug-2025: pits 1-18
       //    in one two-storey block, then the podium block, then the tower.
-      sponsorHoarding(0.982, 0.062, 1, 6, { h: 1.15 });
+      sponsorHoarding(0.982, 0.062, 1, 6, { h: 1.15, step: 12, palette: BOARDS });
       marshalPost(K(0.060), 1, 7);
       indexSolid(0.979, 0.070, 1, 8, 28);
       {
@@ -468,7 +483,7 @@
       hill(0.030, -1, 62, 150, 34, 14, [0.27, 0.39, 0.22]);
       hill(0.010, -1, 62, 120, 26, 11, [0.29, 0.41, 0.23]);
       billboard(K(0.050), -1, 10, 9, 3.2, [0.78, 0.20, 0.18]);
-      sponsorHoarding(0.996, 0.046, -1, 8, { h: 1.3 });
+      sponsorHoarding(0.996, 0.046, -1, 8, { h: 1.3, step: 12, palette: BOARDS });
       bld(0.0330, -1, 26, 10.0, 9.0, 7.0, WALL_CREAM, ROOF_BLUE, 3);  // commentary
       bld(0.0080, -1, 24, 7.0, 4.0, 5.0, WALL_BEIGE, ROOF_GRN, 1);    // kiosk
       // 12.1: at 12 its front face met the billboard's 15 mm away on two of
@@ -528,7 +543,7 @@
         pad(0.1105 + i * 0.0060, 1, 15.5, [6.0, 0.06, 6.0], i & 1 ? CLAY_L : CLAY, 0.06);
       hut(0.1140, 1, 14, ROOF_BLUE);
       // Put the boards on the approach before the inside bank rises.
-      sponsorHoarding(0.100, 0.112, 1, 13, { h: 1.3 });
+      sponsorHoarding(0.100, 0.112, 1, 13, { h: 1.3, step: 12, palette: BOARDS });
       // Hedge gap pushed out past the apron pads — was flatCoplanar with itself
       // and with the Attwood hedge start at 3.8–5.2 m².
       // Approach only: the Turn 1 inside radius is 22-25 m from 0.113 on, so
@@ -606,7 +621,7 @@
       // The main paddock apron ends 39 m from the road edge. Place the
       // club car-park surface alongside it, with room for the curved verge.
       pad(0.2260, 1, 46, [12, 0.07, 22], APRON_L, 0.03);
-      sponsorHoarding(0.196, 0.222, 1, 14, { h: 1.5 });
+      sponsorHoarding(0.196, 0.222, 1, 14, { h: 1.5, step: 12, palette: BOARDS });
       billboard(K(0.2330), 1, 14, 8, 3.0, [0.90, 0.56, 0.16]);
       hedge(0.190, 0.252, 1, 34, 1.7, SCRUB_L);
       fence(0.190, 0.252, 1, 22, 2.4, [0.50, 0.52, 0.48]);
@@ -678,7 +693,7 @@
       //     infield, tree stand behind: the infield here is wooded, not open.
       //     Two bands behind the stand and a pump house in the trees.
       marshalPost(K(0.3992), 1, 11);
-      sponsorHoarding(0.386, 0.414, 1, 11, { h: 1.4 });
+      sponsorHoarding(0.386, 0.414, 1, 11, { h: 1.4, step: 12, palette: BOARDS });
       forestEdge(0.380, 0.424, 1, 16, { col: LEAF, col2: LEAF, hMin: 9, hMax: 14, pineFrac: 0.12 });
       forestEdge(0.376, 0.428, 1, 28, { col: LEAF_B, col2: LEAF_B, hMin: 13, hMax: 18, pineFrac: 0.12 });
       bld(0.4080, 1, 21, 6.0, 3.6, 5.0, WALL_GREY, ROOF_GRN, 1);      // pump house
@@ -735,7 +750,7 @@
       hill(0.6480, -1, 62, 130, 30, 24, [0.23, 0.35, 0.20]);
       forestEdge(0.606, 0.664, -1, 34, { col: BAMBOO_D, col2: BAMBOO_D, hMin: 10, hMax: 15, pineFrac: 0.12 });
       forestEdge(0.614, 0.658, -1, 47, { col: LEAF_D, col2: LEAF_D, hMin: 15, hMax: 20, pineFrac: 0.12 });
-      sponsorHoarding(0.626, 0.648, -1, 13, { h: 1.4 });
+      sponsorHoarding(0.626, 0.648, -1, 13, { h: 1.4, step: 12, palette: BOARDS });
       bld(0.6380, -1, 30, 7.0, 4.0, 5.5, WALL_CREAM, ROOF_BLUE, 1);   // stand office
       marshalPost(K(0.6220), 1, 8);
       hut(0.6280, 1, 14, ROOF_RED);
@@ -802,7 +817,7 @@
       fence(0.874, 0.948, 1, 20, 2.4, [0.50, 0.52, 0.48]);
       for (let i = 0; i < 4; i++)                     // compound clutter
         safeBox(0.8940 + i * 0.0090, 1, 24, [5.0, 2.5, 2.4], CRATE[(i + 2) % CRATE.length]);
-      sponsorHoarding(0.908, 0.948, -1, 9, { h: 1.35 });
+      sponsorHoarding(0.908, 0.948, -1, 9, { h: 1.35, step: 12, palette: BOARDS });
       spectatorHill(0.900, 0.928, -1, 11, { col: GRASS });
       spectatorHill(0.898, 0.930, -1, 20, { col: GRASS_D });
       billboard(K(0.9480), -1, 10, 9, 3.2, [0.92, 0.72, 0.18]);

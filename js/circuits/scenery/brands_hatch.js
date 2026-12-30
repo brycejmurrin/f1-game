@@ -43,6 +43,9 @@
         place, groundPatch, ridge, addBox, bakedModel } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): British club red, white and blue, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.80, 0.14, 0.14], [0.92, 0.92, 0.90], [0.12, 0.24, 0.52], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
       // Frame selector for the shared helpers below: block 1 and the far-lap
       // landmarks author in the def's own frame (ID); the start-line complex
       // in blocks 2/3 passes sl() so it travels with the line.
@@ -874,12 +877,15 @@
 
       // Sponsor hoardings — only where there is a crowd to read them, i.e. the
       // bowl. The woods carry none (row 0.430: "nothing built beyond here").
-      sponsorHoarding(0.955, 1.045, -1, 11.8, {});
-      sponsorHoarding(0.955, 1.045,  1, 11.9, {});
-      sponsorHoarding(0.062, 0.108, -1, 11.6, {});
-      sponsorHoarding(0.176, 0.216, -1, 11.6, {});
-      sponsorHoarding(0.224, 0.310,  1, 11.6, {});
-      sponsorHoarding(0.828, 0.946, -1, 11.6, {});
+      // The -1 runs bolt to the armco at 11: at 11.6-11.8 their feet stood in the tyre stacks (#15321 row 8).
+      sponsorHoarding(0.955, 1.045, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.955, 1.045,  1, 11.9, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.062, 0.071, -1, 11, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.087, 0.108, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.176, 0.216, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.224, 0.310,  1, 11.6, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.828, 0.946, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.280, 0.350, -1, 11, RAIL_ADS);   // opposite the pits
 
       billboard(K(0.028), -1, 30, 12, 5, CHALK);
       billboard(K(0.086), -1, 30, 12, 5, BRICK);
