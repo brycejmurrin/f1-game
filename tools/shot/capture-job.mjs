@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { relative } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 import { alive, killTreeAndWait, processTree } from "../lib/process-tree.mjs";
 import { captureBrowserLeaseFromEnv, compareJobBirth, jobCleanupProcesses, processBirth,
   recordCaptureBrowserCleanup } from "../mcp/job-admission.mjs";
@@ -144,6 +144,11 @@ try {
 async function verifyOutput() {
   try {
     const manifest = JSON.parse(await readFile(`${out}.capture.json`, "utf8"));
+    const requestedRaceCamera = makeFlags(args, null).flag("--race-camera", null);
+    const camera = manifest.frame.camera.mode;
+    if (requestedRaceCamera !== null && camera !== requestedRaceCamera) {
+      throw new Error(`requested ${requestedRaceCamera}, observed ${camera}`);
+    }
     const png = await readFile(out);
     const { default: sharp } = await import("sharp");
     const image = sharp(png, { failOn: "warning" });
@@ -160,7 +165,7 @@ async function verifyOutput() {
     }
     console.log(JSON.stringify({ ok: true, artifact: relative(process.cwd(), out),
       width, height, evidence, backend: manifest.renderer.actual, gpu: manifest.browser.actual.renderer,
-      camera: manifest.frame.camera.mode, track, fraction: Number(frac), renderScale: manifest.state.render.scale,
+      requestedView: view, requestedRaceCamera, camera, track, fraction: Number(frac), renderScale: manifest.state.render.scale,
       ...(manifest.frame.clear ? { clearance: manifest.frame.clear } : {}) }));
   } catch (error) {
     console.error("capture output verification failed:", error.message);
