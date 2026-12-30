@@ -1190,3 +1190,30 @@ test('game.js: after the RACE picker drafted a storm, a pre-season test starts d
     assert.deepEqual(draft(), mine);
   } finally { g.close?.(); }
 });
+
+test('the garage wall repaints when only the team name, short code or a driver code changes (#15389)', () => {
+  const painted = [];
+  const pen = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'fillText' ? s => painted.push(s) : () => ({ addColorStop() {}, width: 0 }),
+    set: (t, k, v) => { t[k] = v; return true; } });
+  const c = vm.createContext({ Log: { info() {}, warn() {}, error() {}, debug() {}, enabled: () => false }, LiveryTex: {},
+    document: { createElement: () => ({ getContext: () => pen }) } });
+  for (const f of ['js/core/mat4.js', 'js/track/core/geom.js', 'js/track/core/pit.js', 'js/garage/scene-prims.js', 'js/garage/scene-equipment.js',
+    'js/garage/scene-live.js', 'js/garage/scene-dress.js', 'js/garage/experience.js', 'js/garage/scene.js'])
+    vm.runInContext(read(f), c, { filename: absSrc(f) });
+  const scene = vm.runInContext('GarageScene', c);
+  scene.init({ createMesh: () => ({}), createTexMesh: () => ({}), createTexture: () => ({}), freeMesh() {}, freeTexture() {},
+    draw() {}, drawDecal() {}, drawGlow() {} });
+  const team = { id: 'myteam', name: 'Old Name', short: 'OLD', drivers: [{ code: 'AAA', num: 4 }, { code: 'BBB', num: 81 }] };
+  const liv = { c1: [0.9, 0.4, 0.1], c2: [0.1, 0.1, 0.1] };
+  const draw = () => { painted.length = 0; scene.draw(team, liv, [0, 1.6, 0], null, 0); return painted; };
+  assert.ok(draw().includes('OLD NAME'), 'the first frame painted the wall');
+  for (const [rename, text] of [
+    [() => { team.name = 'New Name'; }, 'NEW NAME'],
+    [() => { team.short = 'NEW'; }, 'NEW'],
+    [() => { team.drivers[0] = { code: 'CCC', num: 4 }; }, 'CCC'],
+    [() => { team.drivers[1] = { code: 'DDD', num: 81 }; }, 'DDD'],
+  ]) {
+    rename();
+    assert.ok(draw().includes(text), `the wall kept the old text, expected ${text}`);
+  }
+});
