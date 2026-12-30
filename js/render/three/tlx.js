@@ -902,7 +902,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // shared instance buffer.
           //
           // Every TrackGraph prop batch draws with the SAME lit-instanced
-          // material (one `materialFor(m, false, true)` for the whole props
+          // material (then one `materialFor(m, false, true)`, now `2`, for the whole props
           // pass) over geometries with the same attribute NAMES, so all 28 of
           // them hashed to one entry and all but the first rendered through the
           // first batch's transforms: barriers, debris fencing, grandstand
@@ -1792,23 +1792,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       const _skyCacheOn = (function () {
         return TLXUtil.latchOn("apex26.tlxSkyCache");
       })() && !softContent("sky") && !!(post && post.hdrOk && post.hdrOk());
-      // R5 (perf hunt 3): apex26.tlxSkyCache512 — a 512² cloud cache (2 x 2.1 MB
-      // RGBA16F instead of 2 x 4.7 MB; a tile GPU loads + stores the whole target
-      // on each of a re-bake's 16 band frames). "1" = on mobileTier phones only
-      // (the shipping candidate), "all" = everywhere (the desktop A/B lever).
-      // DEFAULT OFF: a look change. Predicted (bilinear + fp16 model of tsl-sky's
-      // own fbm on the cache's cp grid, scaled from the 768 NUMBERS): day mean
-      // 0.024 LSB / max 1.9, night mean 0.16 / max 4.3 — under the frozen-A/B
-      // floor on average, NOT measured on a frame yet.
-      const _skyCacheSize = (function () {
-        let v = "";
-        v = TLXUtil.storageGet("apex26.tlxSkyCache512") || "";
-        return (v === "all" || (v === "1" && mobileTier)) ? 512 : 0;   // 0: tsl-sky's own default (768)
-      })();
       try {
         if (window.TLXShaders && TLXShaders.sky) {
           if (!chunks && TLXShaders.chunks) chunks = TLXShaders.chunks(THREE, TSL);
-          sky = TLXShaders.sky(THREE, TSL, { chunks, cache: _skyCacheOn, cacheSize: _skyCacheSize, vp: vport, sceneView });
+          sky = TLXShaders.sky(THREE, TSL, { chunks, cache: _skyCacheOn, vp: vport, sceneView });
         }
       } catch (e) {
         try { Log.warn("gfx", "TLX: sky factory failed, flat clear only —", e); } catch (_) {}
@@ -1917,7 +1904,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
       const defaultMat = lit ? lit.makeMaterial({}) : null;
       const defaultMatChunked = lit ? lit.makeMaterial({ chunked: true }) : null;
-      const defaultMatInstanced = lit ? lit.makeMaterial({ instanced: true }) : null;
       const matCache = new Map();
       const _matDispose = [];   // evicted materials; disposed in present() after paint
       const MAT_CACHE_CAP = 64;
@@ -1958,7 +1944,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // An attribute-instanced mesh (R1 run, A2 batch) needs a NODE material to carry its instance step:
         // the raw classic rung has none, so it draws nothing there (drawInstanced skips a null).
         if (instanced === 2) return _drawMatMode >= 2 ? null : _aiOf(unlitInstancedMat);
-        return _drawMatMode >= 2 ? rawUnlitMat : (instanced ? unlitInstancedMat : unlitMat);
+        return _drawMatMode >= 2 ? rawUnlitMat : unlitMat;
       }
       const drawEm = (o) => (o && o.emissive !== undefined ? o.emissive : 0);
       const drawAl = (o) => (o && o.alpha !== undefined ? o.alpha : 1);
@@ -1998,7 +1984,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           (chunked ? "|ch" : "") +
           (instanced === 2 ? "|ai" : instanced ? "|in" : "");
       }
-      // instanced: falsy = plain, 2 = attribute-instanced (R1's coalesced runs, _attrInst), else an InstancedMesh.
+      // instanced: falsy = plain, 2 = attribute-instanced (R1's coalesced runs, _attrInst), else an InstancedMesh (no caller now).
       const _instMode = (i) => (i === 2 ? 2 : i ? 1 : 0);
       function matKeyFor(o, chunked, instanced) {
         const db = o.depthBias, db0 = db ? db[0] : 0, db1 = db ? db[1] : 0;
@@ -2028,7 +2014,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (_drawMatMode || !lit) return fallbackMat(instanced);
         if (vizMat) return instanced === 2 ? _aiOf(vizMat) : vizMat;
         if (!opts) return chunked ? defaultMatChunked : instanced === 2
-          ? (_aiDefault || (_aiDefault = _attrInst(lit.makeMaterial({ instanced: true })))) : (instanced ? defaultMatInstanced : defaultMat);
+          ? (_aiDefault || (_aiDefault = _attrInst(lit.makeMaterial({ instanced: true })))) : defaultMat;
         const o = opts;
         key ??= matKeyFor(o, chunked, instanced);   // _coAppend already checked this draw's mutable fields
         if (fx) { let fk = _fxKeys.get(key); if (fk === undefined) _fxKeys.set(key, fk = key + "|fx"); key = fk; }   // one string per key, not one per draw
@@ -2335,16 +2321,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // and the skid / line / particle dirty flags. A usage is a hint (same buffer, same bytes): a Stream buffer
       // uploads when a write bumps its version, and exactly the range that write pushed. EVERY write site of these
       // buffers does both (setRange0 + needsUpdate): _writeInstanceMatrices, _coAppend, uploadStream.
-      // apex26.tlxDynUsage=1 restores Dynamic on every one of them (the A/B handle).
-      // NOT on an InstancedMesh (_instUsageOf): see there.
-      let _instUsage = THREE.StreamDrawUsage;
-      if (TLXUtil.latchUnless1("apex26.tlxDynUsage")) _instUsage = THREE.DynamicDrawUsage;
-      // An InstancedMesh KEEPS DynamicDrawUsage (blob / decal runs, the tlxCasterAttr=0 shadow casters, the
-      // tlxAttrInst=0 batches): three relays its instanceMatrix into the buffer it draws once per FRAME per render
-      // object (the BEFORE_FRAME node update, Instance.js), so a Stream one rewritten and drawn again by the same pass
-      // in one frame draws the earlier matrices (tlx-hunt4 / hunt4c tests). Only Dynamic re-sends it per render().
-      // The casters moved to Stream with the attribute path (A-H4, tlx-shadow attrCaster); blob / decal have not.
-      const _instUsageOf = (mesh) => (mesh.isInstancedMesh ? THREE.DynamicDrawUsage : _instUsage);
+      const _instUsage = THREE.StreamDrawUsage;
+      // NOT on an InstancedMesh (the blob / decal runs), which KEEPS DynamicDrawUsage: r186 relayed its instanceMatrix
+      // into the buffer it draws once per FRAME per render object, so a Stream one rewritten and drawn again by the
+      // same pass in one frame drew the earlier matrices. r187 reads the matrix buffer itself; pinned in
+      // tlx-hunt4c, but these two runs have not been measured on Stream.
 
       function _instColorAttr(imesh, cap) {
         const need = Math.max(1, cap | 0);
@@ -2422,20 +2403,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         }
         const geo = buildGeometry(data);
         const n = (matrices.length / 16) | 0;
-        // Allocated PAST three's uniform-buffer limit (tlx-shadow.js
-        // uboInstCap): at or under it, three names the instance block after
-        // the node, so every batch is its own program and each one first seen
-        // mid-lap compiled on the main thread (the probe counted 44 instanced
-        // programs in five jumps). Padded, the batches share their material's
-        // program. tlxInstCap stays n: count and uploads never touch the pad.
-        // R8/A2 (perf hunt 3): with attribute instancing (_aiStream, the R1 runs' instance step) a batch is
+        // R8/A2 (perf hunt 3): on the R1 runs' instance step (_aiInstance) a batch is
         // a plain Mesh at its real count, every batch shares ONE node-builder state ("M" key) and none is
         // padded; `instanceMatrix` names its instance-rate buffer so every reader below is unchanged.
-        const cap = _aiInst ? n : (window.TLXShaders && TLXShaders.uboInstCap) ? TLXShaders.uboInstCap(renderer, n) : n;
-        const imesh = _aiInst ? _aiMesh(geo, unlitMat, n) : new THREE.InstancedMesh(geo, unlitMat, cap);
+        const imesh = _aiMesh(geo, unlitMat, n);
         imesh.matrixAutoUpdate = false;
         imesh.frustumCulled = false;
-        imesh.instanceMatrix.setUsage(_instUsageOf(imesh));   // A-H1: Stream on the attribute path only
+        imesh.instanceMatrix.setUsage(_instUsage);   // A-H1
         imesh.userData.tlxInstCap = n;
         _instColorAttr(imesh, n);
         _writeInstanceMatrices(imesh, matrices, colors, n);
@@ -2617,9 +2591,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (!batch || !batch.imesh || !batch.instances) return;
         const n = batch.visible === undefined ? batch.instances : batch.visible;
         if (n <= 0) return;
-        const ai = batch.imesh.isInstancedMesh ? true : 2;   // A2: the attribute-instanced variant
-        // CROWD LIFE reads the instance axes from iM0..3, so only the attribute path animates the figures.
-        const mat = materialFor(opts, false, ai, false, ai === 2 && batch.crowd === true);
+        // 2: the attribute-instanced variant (A2). CROWD LIFE reads the instance axes from its iM0..3.
+        const mat = materialFor(opts, false, 2, false, batch.crowd === true);
         if (mat) pushRec(null, null, mat, drawEm(opts), drawAl(opts), 0, null, batch);
       }
 
@@ -2685,7 +2658,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // cell-set key (InstCells) and every visible instance was repacked and
       // re-uploaded twice a frame on the default (helmet, AUTO mirror) camera.
       // While a mirror pass records, cull/update/draw go to a lazily made view
-      // of the batch: its own InstancedMesh (own instanceMatrix + instanceTint,
+      // of the batch: its own instanced Mesh (own instanceMatrix + instanceTint,
       // the vertex and index buffers SHARED with batch.geo — cap x 76 B), its
       // own pack and key, the same cells and source matrices. The draws are the
       // ones the shared buffer gave each pass. Shadow culls (upload:false) never
@@ -2701,11 +2674,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         for (const k in src.attributes) if (k !== "instanceTint" && !_AI_ATTR.test(k)) g.setAttribute(k, src.attributes[k]);
         g.drawRange.start = src.drawRange.start; g.drawRange.count = src.drawRange.count;
         for (let i = 0; i < src.groups.length; i++) g.addGroup(src.groups[i].start, src.groups[i].count, src.groups[i].materialIndex);
-        const im = main.isInstancedMesh ? new THREE.InstancedMesh(g, main.material || unlitMat, main.instanceMatrix.count)
-          : _aiMesh(g, main.material || unlitMat, main.instanceMatrix.count);   // A2: its own instance stream
+        const im = _aiMesh(g, main.material || unlitMat, main.instanceMatrix.count);   // A2: its own instance stream
         im.matrixAutoUpdate = false;
         im.frustumCulled = false;
-        im.instanceMatrix.setUsage(_instUsageOf(im));   // A-H1: Stream on the attribute path only
+        im.instanceMatrix.setUsage(_instUsage);   // A-H1
         im.userData.tlxInstCap = n;
         const tint = _instColorAttr(im, n);
         // Starts as the main mesh started: every source instance (a batch with
@@ -2837,22 +2809,16 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // three never sees the rest. One array per pass kind, so V8 keeps each
       // backing store at its own steady length. `parent` is set by hand once (no
       // added/removed events: nothing listens). The instanced registry and the
-      // sky stay in `scene`. apex26.tlxPoolRoot=0 restores the hide loop.
-      let _r6 = true;
-      _r6 = TLXUtil.latchOn("apex26.tlxPoolRoot");
+      // sky stay in `scene`.
       const poolRoot = new THREE.Object3D();
       poolRoot.matrixAutoUpdate = false; poolRoot.matrixWorldAutoUpdate = false;
-      if (_r6) scene.add(poolRoot);
+      scene.add(poolRoot);
       const _kidsMain = [], _kidsMir = [], _kidsEnv = [];
       let _kids = _kidsMain, _kidN = 0, _kidBatch = -1;
       // Right after the pass's _poolBatch++, before its acquire loop.
       function _kidsBegin(arr) { _kids = arr; _kidN = 0; _kidBatch = _poolBatch; }
       // After the acquire loop: what three may draw this pass is exactly what was acquired.
       function _poolShow() {
-        if (!_r6) {
-          for (let i = 0; i < meshPool.length; i++) { const pm = meshPool[i]; if (pm.__tlxBatch !== _poolBatch) pm.visible = false; }
-          return;
-        }
         if (_kidBatch !== _poolBatch) _kidN = 0;
         if (_kids.length !== _kidN) _kids.length = _kidN;
         poolRoot.children = _kids;
@@ -2912,7 +2878,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // instances draw in submission order at the run's first draw-list slot,
       // so blending and sort order are the per-record ones. A second run in one
       // pass, a run past the cap, or software WebGPU (skipBatches) keeps the
-      // per-record path. Capacity past the UBO limit like the prop batches.
+      // per-record path. Capacity past the UBO limit (tlx-shadow.js uboInstCap): at or under it three names
+      // the instance block after the node, so each InstancedMesh would be its own program.
       const BLOB_CAP = 64;
       let _blob = null;
       function _blobAppend(model, w, l) {
@@ -2924,7 +2891,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           im.matrixAutoUpdate = false;
           im.frustumCulled = false;
           // A-H1: an InstancedMesh stays Dynamic — the run is rewritten per pass, and three relays its
-          // matrices into the draw buffer once per frame per render object (_instUsageOf).
+          // matrices into the draw buffer once per frame per render object.
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           im.visible = false;
           _instAdd(im);
@@ -2964,7 +2931,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (!b) {
           const im = new THREE.InstancedMesh(geo, mat, (window.TLXShaders && TLXShaders.uboInstCap) ? TLXShaders.uboInstCap(renderer, BLOB_CAP) : BLOB_CAP);
           im.matrixAutoUpdate = false; im.frustumCulled = false; im.visible = false;
-          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);   // A-H1: InstancedMesh, per-pass rewrites (_instUsageOf)
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);   // A-H1: InstancedMesh, per-pass rewrites
           _instAdd(im); _instRegistry.push(im);
           _decalRuns.set(geo, b = { __tlx: true, imesh: im, instances: BLOB_CAP, visible: 0, rec: -1 });
         }
@@ -3038,9 +3005,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         return m;
       }
       // R8/A2 (perf hunt 3 §2-A2): the prop batches (createInstancedBatch and the mirror view _mirOf) on the
-      // same instance step. apex26.tlxAttrInst=0 restores the padded InstancedMesh batches.
-      let _aiInst = true;
-      _aiInst = TLXUtil.latchOn("apex26.tlxAttrInst");
+      // same instance step.
       const _AI_ATTR = /^iM[0-3]$/;
       // A plain Mesh drawing `count` instances from iM0..3 over one instance-rate buffer of n mat4s. The buffer
       // is also its `instanceMatrix` — array, updateRanges, needsUpdate, count, setUsage: the surface every
@@ -3230,8 +3195,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         attrs: [["position", 3, 0], ["lineAcross", 1, 3], ["lineSpeed", 1, 4], ["lineZone", 1, 5], ["lineAlong", 1, 6]] };
       const glowStream = { geo: null, ib: null, cap: 0 };
       const _glowLamp = new Float64Array(7);   // PostCommon.glowLamp out: [cx,cy,cz,r,g,b,brad]
-      let _wrapPart = true;   // R9 A/B handle: apex26.tlxPartWrap=0 restores the copy into TLX's own array
-      _wrapPart = TLXUtil.latchOn("apex26.tlxPartWrap");
       const PART_ATTRS = [["fxCorner", 2, 0], ["position", 3, 2], ["fxColor", 3, 5], ["fxSize", 1, 8], ["fxAlpha", 1, 9]];
       const _partEpochs = new WeakMap(); let _partEpoch = 0;
       const partStreams = [0, 1, 2].map(() => ({ geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS }));   // alpha, additive, rain (#13905)
@@ -3331,7 +3294,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // device envFaceBegin is NEVER called: envReady cannot latch, _envGaveUp
       // cannot flip (that latch only trips inside the probe path). envRT is
       // allocated only when the probe is on. The mirror-release gate below reads
-      // `_chunkRelOptIn || envReady || _envGaveUp`, so it is shut on phones —
+      // `envReady || _envGaveUp`, so it is shut on phones —
       // measured gate "--T", drains 23, sweeps 0.
       // A "the probe is not coming" term WAS added here (`_envNeverComing()`:
       // no face asked in 5 s of painting) and REVERTED 2026-09-02 — it let the
@@ -4495,10 +4458,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         }
         m.matrixWorldNeedsUpdate = false;
         m.visible = true;
-        if (_r6) {
-          if (m.parent !== poolRoot) { if (m.parent) m.parent.remove(m); m.parent = poolRoot; }
-          if (_kidBatch === _poolBatch) _kids[_kidN++] = m;
-        } else if (!m.parent) scene.add(m);
+        if (m.parent !== poolRoot) { if (m.parent) m.parent.remove(m); m.parent = poolRoot; }
+        if (_kidBatch === _poolBatch) _kids[_kidN++] = m;
         return m;
       }
 
@@ -4527,68 +4488,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         _geoReg.length = w;
       }
       // STATIC-GEOMETRY MIRROR RELEASE: releaseGeoMirrors lives in tlx-mirror-release.js (#9718 m2); created
-      // after _mirrorLedger below, and called only by the two sweeps, at runtime.
-      const _chunkRelOptIn = (function () {
-        return TLXUtil.latchUnless1("apex26.tlxChunkRelease");
-      })();
-      let _mirrorSweepAt = 0, _carMirrorAt = 0;
+      // after _mirrorLedger below, and called only by sweepCarShadowMirrors, at runtime.
+      let _carMirrorAt = 0;
       const _mirrorLedger = mirrorLedger();   // every attribute a mirror release nulled (LP-01 repair)
       const releaseGeoMirrors = TLXMirrorRelease.create({ THREE, isWebGPU, renderer: () => renderer, ledger: _mirrorLedger }).release;
-      const _mirrorStat = { sweeps: 0, geos: 0, freedMB: 0, drains: 0, chunks: 0, carSh: 0, gate: "?", gateBits: -1, repaired: 0 };
-      // Throttled on performance.now(), never a frame counter: a frame counter
-      // is not a clock, and the first attempt at this lever shipped
-      // `(++n % 90) === 0` that never once fired (PERF-FINDINGS 2m).
-      function sweepGeoMirrors(now) {
-        // NOT ON A PHONE, until a handset says otherwise. A phone (TLX bound,
-        // LOW preset = tier 4) rendered NO road and a car in disconnected
-        // pieces while terrain and sky were fine — the
-        // signature of geometry read after its mirror went. Tier >= 3 is the
-        // only configuration that exposes the road to this sweep at all:
-        // game.js builds ribbons chunked only below tier 3, and chunk geos are
-        // skipped below because chunkedSys owns them. So a phone on LOW is the
-        // one place a plain ROAD mesh reaches here, and no software probe can
-        // see it (lavapipe renders the road at every tier — measured). The
-        // desktop win (PERF-FINDINGS 2r) is untouched; re-open this only with
-        // evidence from a real handset.
-        if (isMobile) return;
-        // AND KNOW WHAT IT COSTS ON DESKTOP. Freeing an array disarms the
-        // two intermediate rungs of the paint-failure ladder below (dropTo ->
-        // unlitMat -> rawUnlitMat): dropTo reassigns pm.material, a new
-        // (geometry, material) pair is a new RenderObject, and building its
-        // pipeline runs _getVertexFormat, which is `e.array.constructor` with
-        // NO null guard in the shipped vendor build (three.webgpu.min.js,
-        // r185). Both rungs therefore throw and the ladder lands on
-        // refuseTab() — which reloads onto GLX only for an explicit pin or a boot
-        // already on three WebGL2 (a WebGPU AUTO boot reloads onto three WebGL2),
-        // so the player still gets a game, just never the unlit TLX degradation
-        // those rungs exist for.
-        // Verified by reading the vendored bytes, not reproduced at runtime.
-        // Do not add rungs above refuseTab() expecting them to run here.
-        if (now - _mirrorSweepAt < 2000) return;
-        _mirrorSweepAt = now;
-        _mirrorStat.sweeps++;
-        let freed = 0;
-        for (let i = 0; i < _geoReg.length; i++) {
-          const ref = _geoReg[i];
-          const g = ref && ref.deref ? ref.deref() : null;
-          if (!g) continue;
-          if (g.__tlxFreed) continue;
-          if (g.__tlxKind === "chunk" || g.__tlxKind === "chunked") continue;   // chunkedSys owns those
-          // Drawn at least once. NOT `__tlxDrawnBatch < _poolBatch`: every
-          // visible geometry is re-acquired EVERY frame, so the stamp is
-          // refreshed to the current batch before this sweep runs, and that
-          // test could only ever fire for geometry that had STOPPED being
-          // drawn — the opposite of the target. Measured geos:0 freedMB:0.
-          // This sweep runs after paintCanvas(), so the batch is uploaded.
-          if (g.__tlxDrawnBatch === undefined) continue;
-          const n = releaseGeoMirrors(g);
-          if (n) { freed += n; _mirrorStat.geos++; }
-        }
-        if (freed) _mirrorStat.freedMB = +(_mirrorStat.freedMB + freed / 1048576).toFixed(2);
-      }
+      const _mirrorStat = { freedMB: 0, drains: 0, chunks: 0, carSh: 0, gate: "?", gateBits: -1, repaired: 0 };
+      // Throttled on performance.now(), never a frame counter (PERF-FINDINGS 2m).
       // M-2: shadow-caster meshes (:sh / silhouette) — release CPU mirrors on every
-      // tier including phones. The static mirror sweep stays off mobile; car casters
-      // are frustumCulled=false depth-only geometry with cached bounds.
+      // tier including phones. Only these: the sweep over every static geometry is gone
+      // (#15588, PERF-KNOWN-WINS row 9). Car casters are frustumCulled=false depth-only geometry with cached bounds.
       // Walks only the car-caster refs (_carShReg), not the whole ~4000-ref _geoReg: this runs on every
       // tier, phones included, and a freed or collected caster leaves the list for good.
       const _carShReg = [];
@@ -4690,10 +4598,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
       // CSS-box observation is shared; TLX still owns renderer.setSize(),
       // backend limits and post-target allocation.
-      // apex26.tlxMirrorSweep (see the static-sweep gates in present()): read
-      // once here, not with a localStorage call on every present.
-      let _mirrorSweepOptIn = false;
-      _mirrorSweepOptIn = TLXUtil.latchUnless1("apex26.tlxMirrorSweep");
       // The WebGL2 driver's texture ceiling is a device constant: ask once.
       let _glMaxDim = -1, _glMaxTries = 0;
       const cssSizeCache = CanvasCssSize.create(_layoutCanvas, { settleFrames: 30 });
@@ -4975,8 +4879,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         for (let i = 0; i < _instRegistry.length; i++) {
           const im = _instRegistry[i];
           if (!im) continue;
-          // R1's coalesced runs and the A2 batches are plain Meshes: three's instancing never reaches them,
-          // so they take the AI copy of the instanced rung — or, on the raw classic rung, which cannot carry
+          // The blob / decal runs are InstancedMeshes. R1's coalesced runs and the A2 batches are plain
+          // Meshes: three's instancing never reaches them, so they take the AI copy of the instanced rung — or, on the raw classic rung, which cannot carry
           // the instance step, are hidden (fallbackMat(2) is null there from the next frame on).
           if (im.isInstancedMesh) im.material = instMat;
           else if (mode >= 2) im.visible = false;
@@ -6110,7 +6014,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // R9: wrap the producer's own Float32Array when it can be the vertex buffer (a whole
           // number of 10-float vertices, holding the payload); anything else is copied as before.
           const wrap = !!(data && data instanceof Float32Array && data.length >= floatCount
-            && data.length % slot.stride === 0 && _wrapPart);
+            && data.length % slot.stride === 0);
           const fresh = wrap ? wrapStream(slot, data) : ensureStream(slot, verts);
           if (!data) return;
           let epoch = _partEpochs.get(data);
@@ -6288,18 +6192,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               // only after the probe has latched (or given up) is what keeps
               // the probe's first compile off a null array; removing or
               // loosening the gate brings that failure straight back.
-              // apex26.tlxChunkRelease=1 forces this past the env gate for an
-              // A/B ONLY. The gate is shut on a phone (probe tier-gated off),
-              // so without an override the configuration that blanked a
-              // player's road and terrain cannot be reproduced at all. Default
-              // OFF — this never reaches a player.
               // `!envRT` is OUT of the gate (2026-09-10): it freed the mirrors on
               // exactly the devices where the env target failed to allocate,
               // before any later pass (lamp/car shadow, a re-tried probe) had
               // compiled against the attribute. Those devices keep their
               // mirrors — memory, not a blank road.
               if (n > 0 && !rec.chunked._mirrorsFreed && !vizMat
-                && (_chunkRelOptIn || envReady || _envGaveUp) && !_mirUsed)
+                && (envReady || _envGaveUp) && !_mirUsed)
                 _mirrorRelease.push(rec.chunked);
               continue;
             }
@@ -6462,10 +6361,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             } catch (_) { /* no sessionStorage: cannot persist the AUTO path, so do not reload */ }
           }
           _chunkLast.total = _chunkFrame.total; _chunkLast.visible = _chunkFrame.visible; _chunkLast.recCulled = _chunkFrame.recCulled;
-          // Count the CHUNKED releases too. tlxMirror reported only the static
-          // sweep, so an A/B of the chunked half — the half that maps to road
-          // and terrain — could not tell "ran and was harmless" from "never
-          // ran". Third time this exact ambiguity has cost a round.
+          // Count the CHUNKED releases (road and terrain): a census must tell
+          // "ran and was harmless" from "never ran".
           _mirrorStat.chunks += _mirrorRelease.length;
           for (let i = 0; i < _mirrorRelease.length; i++) chunkedSys.releaseMirrors(_mirrorRelease[i]);
           _mirrorRelease.length = 0;
@@ -6473,35 +6370,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // has latched, because the node builder types an attribute from
           // array.constructor the first time it compiles for a pass, and the
           // probe is such a pass.
-          // sweeps:0 on the first run meant the gate never opened. Record WHICH
-          // term holds it shut instead of guessing between the three.
+          // Record WHICH term holds the gate shut instead of guessing.
           const _now = typeof performance !== "undefined" ? performance.now() : Date.now();
-          // THE STATIC SWEEP IS OFF FOR EVERY PLAYER, behind TWO gates:
-          //   1. this call site is opt-in (apex26.tlxMirrorSweep=1), since a
-          //      player's handset lost its road;
-          //   2. sweepGeoMirrors() declines outright on mobile (94b9a2da).
-          // The call below has NO env-probe term. Measured 2026-09-02 with
-          // gfx-probe at tier 4, mobile AND desktop: sweeps 0, geos 0, freedMB 0,
-          // so the 31.6 MB desktop win in PERF-FINDINGS 2r is NOT being taken.
-          // Turning it on means deleting gate 1 AND adding
-          // `envReady || _envGaveUp` to the call, with the bounds fix in place,
-          // and re-measuring; it is not a cleanup.
-          const _sweepOptIn = _mirrorSweepOptIn;   // read once at create: an A/B knob set before load
           pruneGeoRegistry(_now);
           _mirrorStat.drains++;
           // The string is rebuilt only when a term moves (A7: was a concat per present).
-          const _gb = (envReady ? 1 : 0) | (_envGaveUp ? 2 : 0) | (envRT ? 4 : 0) | (_sweepOptIn ? 8 : 0);
+          const _gb = (envReady ? 1 : 0) | (_envGaveUp ? 2 : 0) | (envRT ? 4 : 0);
           if (_gb !== _mirrorStat.gateBits) {
             _mirrorStat.gateBits = _gb;
             _mirrorStat.gate = (envReady ? "R" : "-") + (_envGaveUp ? "G" : "-")
-                             + (envRT ? "T" : "-") + (_sweepOptIn ? "S" : "-");
+                             + (envRT ? "T" : "-");
           }
-          // The opt-in BYPASSES the env gate on purpose. On a phone profile that
-          // gate is shut (the probe is tier-gated off), so without this the A/B
-          // knob cannot A/B the configuration that broke a player's handset —
-          // an override that cannot reach the failing path is not an override.
-          // Default OFF, so nothing reaches a player through it.
-          if (_sweepOptIn && !_mirUsed) sweepGeoMirrors(_now);
           sweepCarShadowMirrors(_now);
           // Evicted materials dispose only now — after paint, when no drawList
           // record can still reference them (safe since the #33952 backport).

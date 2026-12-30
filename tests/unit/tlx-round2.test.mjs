@@ -52,8 +52,8 @@ function batchOf(n = 4) {
   const srcMatrices = new Float32Array(n * 16);
   return { geo, instances: n, srcMatrices };
 }
-// A caster: the attribute-instanced Mesh (A-H4, default) or the tlxCasterAttr=0 InstancedMesh — both draw a clone.
-const casters = (rendered) => rendered[rendered.length - 1].children.filter((o) => o.isInstancedMesh || !!(o.geometry && o.geometry.userData.casterOf));
+// A caster: the attribute-instanced Mesh (A-H4), drawing a clone of the batch geometry.
+const casters = (rendered) => rendered[rendered.length - 1].children.filter((o) => !!(o.geometry && o.geometry.userData.casterOf));
 function castOnce(h, batch) {
   h.rendered.length = 0;
   h.sys.shadowBegin(new Float32Array(16));

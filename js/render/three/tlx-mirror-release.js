@@ -1,7 +1,7 @@
 "use strict";
 /* tlx-mirror-release.js — TLX's static-geometry CPU-mirror release (releaseGeoMirrors), carved out of tlx.js
  * (#9718 m2, #7151). One job: given a drawn geometry, cache its bounds, then NULL every uploaded, static vertex
- * attribute's array and return the bytes freed. tlx.js's two sweeps (sweepGeoMirrors, sweepCarShadowMirrors) decide
+ * attribute's array and return the bytes freed. tlx.js's sweepCarShadowMirrors decides
  * WHEN; this decides WHAT. create({ THREE, isWebGPU, renderer, ledger }) — renderer is a getter (TLX.create assigns
  * it after this exists), ledger is tlx.js's mirrorLedger() (LP-01 repair). The function body is the tlx.js text,
  * unchanged: the tests that read it by name (tlx-r187-contracts, gfx-backend-canary) follow it here. */

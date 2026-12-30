@@ -918,15 +918,11 @@ test("far cascades: projections per fragment, the issue's fixture (80 m box: 2 -
 
 // ── #14249: the lit fragment's procedural-noise cost, counted on the REAL WGSL: call sites of the layouted chunk
 // helpers (apexVnoise / apexVnoiseGrad, 4 hashes each) and apexMatBumpHeight (the 3-tap difference). A1 car-paint
-// peel and A2 ground bump take analytic octaves under ROAD_NORMAL_V2 (=0 restores the difference program, the A/B);
+// peel and A2 ground bump take analytic octaves;
 // A3 ctx.lite (tlx.js litCtx `lite: _tier.lite`) is a BUILD flag, so the lite program has strictly fewer calls.
-async function noiseCalls(t, { lite = false, v2 = true } = {}) {
+async function noiseCalls(t, { lite = false } = {}) {
   const renderer = await rig(t);
-  const get = globalThis.localStorage.getItem;
-  globalThis.localStorage.getItem = (k) => (k === "apex26.tlxRoadNormalV2" && !v2 ? "0" : get.call(globalThis.localStorage, k));
-  let lit;
-  try { lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, lite }); }
-  finally { globalThis.localStorage.getItem = get; }
+  const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, lite });
   const g = new THREE.BufferGeometry();
   for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3]])
     g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
@@ -937,13 +933,12 @@ async function noiseCalls(t, { lite = false, v2 = true } = {}) {
   return { vn: calls("apexVnoise"), vg: calls("apexVnoiseGrad"), mbh: calls("apexMatBumpHeight") };
 }
 
-test("lit noise cost (#14249): V2 paint + every ground id analytic; lite builds strictly fewer noise calls", async (t) => {
-  const off = await noiseCalls(t, { v2: false }), full = await noiseCalls(t), lite = await noiseCalls(t, { lite: true });
-  assert.equal(off.mbh, 6, "V2 off: wall 3 taps + ground fdBump 3 taps");
-  assert.equal(full.mbh, 3, "V2: only the wall taps call matBumpHeight (A2)");
-  assert.equal(off.vn - full.vn, 12, `micro-normal 6 + paint peel 6 vnoise sites gone (off ${off.vn}, V2 ${full.vn})`);
+test("lit noise cost (#14249): paint + every ground id analytic; lite builds strictly fewer noise calls", async (t) => {
+  const full = await noiseCalls(t), lite = await noiseCalls(t, { lite: true });
+  assert.equal(full.mbh, 3, "only the wall taps call matBumpHeight (A2)");
+  assert.equal(full.vn, 54, "the micro-normal and the paint peel take no plain-vnoise taps (the difference program had 66)");
   // micro 2 + paint 2 + ground (asphalt 2, grass 2, foliage 2, rock 3, snow 2, sand 2) = 17
-  assert.equal(full.vg - off.vg, 17, `vnoiseGrad sites (off ${off.vg}, V2 ${full.vg})`);
+  assert.equal(full.vg, 17, "vnoiseGrad sites");
   assert.equal(full.vn - lite.vn, 3, `lite: no crack field, fine albedo octave or crack mask (full ${full.vn}, lite ${lite.vn})`);
   assert.equal(full.vg - lite.vg, 2, `lite: one micro-normal and one asphalt octave (full ${full.vg}, lite ${lite.vg})`);
   assert.ok(lite.vn + lite.vg < full.vn + full.vg);
