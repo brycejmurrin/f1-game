@@ -1438,8 +1438,71 @@ test("the canvas's press-and-hold row: DELETE · START HERE · CLOSE act on that
   assert.equal(toolCalls[toolCalls.length - 1][1], undefined, "SELECT clears the ghost");
 });
 
+/** UI SIZE on a canvas laid out at local (x, y, w × h), read through the real CssZoom.
+ *  `old` = Safari < 26.4: the box comes without the zoom and there is no currentCSSZoom; else a visual-rect engine. */
+function zoomPage(b, canvas, zoom, old, [x, y, w, h]) {
+  class Rect { constructor(left, top, width, height) { Object.assign(this, { x: left, y: top, left, top, width, height }); } }
+  const create = b.dom.document.createElement;
+  b.dom.document.createElement = (tag) => {
+    const el = create(tag);
+    if (tag === "div") el.getBoundingClientRect = () => (old ? new Rect(0, 0, 100, 50) : new Rect(0, 0, 200, 100));   // CssZoom's zoom: 2 probe
+    return el;
+  };
+  b.ctx.DOMRect = Rect;
+  b.ctx.getComputedStyle = (el) => ({ zoom: el === b.root ? String(zoom) : "1" });
+  vm.runInContext(read("js/ui/css-zoom.js"), b.ctx, { filename: absSrc("js/ui/css-zoom.js") });
+  if (!old) b.root.currentCSSZoom = canvas.currentCSSZoom = zoom;
+  const k = old ? 1 : zoom;
+  canvas._rect = new Rect(x * k, y * k, w * k, h * k);
+  defineAll(canvas, { clientWidth: w, clientHeight: h, offsetWidth: w, offsetHeight: h });
+}
+const defineAll = (el, o) => { for (const [k, value] of Object.entries(o)) Object.defineProperty(el, k, { value, configurable: true }); };
+
+for (const [name, old] of [["visual-rect engine", false], ["Safari < 26.4", true]]) {
+  test(`UI SIZE 115%: a tap on the map picks the point under the finger (${name}) (#15547)`, () => {
+    const b = bootScreen(), Z = 1.15, picks = [];
+    const canvas = b.dom.document.createElement("canvas");
+    b.root.appendChild(canvas);
+    zoomPage(b, canvas, Z, old, [20, 30, 640, 400]);
+    const cv = b.DC.create(canvas, { onPick: (i) => picks.push(i) }), pts = ellipse(24, 300, 200);
+    cv.setPoints(pts);
+    cv.resize();
+    const v = cv.view();
+    assert.deepEqual([v.w, v.h], [736, 460], "the map is as wide as it is painted");
+    for (const i of [0, 7, 15]) {
+      const at = { pointerId: 1, pointerType: "mouse", clientX: 20 * Z + (pts[i][0] - v.cx) * v.scale + v.w / 2, clientY: 30 * Z + (pts[i][1] - v.cz) * v.scale + v.h / 2 };
+      b.dom.dispatch(canvas, Object.assign({ type: "pointerdown" }, at));
+      b.dom.dispatch(canvas, Object.assign({ type: "pointerup" }, at));
+      assert.equal(picks.at(-1), i, "the finger is on point " + i);
+    }
+  });
+
+  test(`UI SIZE 115%: a tap on the elevation strip picks the grip under the finger (${name}) (#15547)`, () => {
+    const b = bootScreen(), Z = 1.15, W = 640, H = 72, d = design();
+    let arcs = [];
+    const canvas = b.dom.document.createElement("canvas");
+    canvas.getContext = () => new Proxy({}, {
+      get: (t, k) => (k === "arc" ? (x, y, r) => arcs.push({ x, y, r }) : k === "clearRect" ? () => { arcs = []; } : k === "measureText" ? () => ({ width: 6 }) : () => {}),
+      set: () => true,
+    });
+    b.root.appendChild(canvas);
+    zoomPage(b, canvas, Z, old, [20, 30, W, H]);
+    const pr = b.ctx.DesignerProfile.create(canvas, {});
+    pr.setBuilt(b.ctx.TrackValidate.check(d).tr, d.pts);
+    pr.setHeights(d.pts.map(() => 0));
+    pr.resize();
+    const grips = arcs.filter((a) => a.r >= 7 && a.r <= 20);
+    assert.equal(grips.length, d.pts.length, "one grip per point");
+    for (const i of [1, 4, d.pts.length - 2]) {
+      const at = { pointerId: 1, pointerType: "touch", clientX: (20 + grips[i].x) * Z, clientY: (30 + grips[i].y) * Z };
+      b.dom.dispatch(canvas, Object.assign({ type: "pointerdown" }, at));
+      b.dom.dispatch(canvas, Object.assign({ type: "pointerup" }, at));
+      assert.equal(pr.selected(), i, "the finger is on grip " + i);
+    }
+  });
+}
+
 // Short landscape (css/editor.css): the toolbar is a second column of the stage, so the stage is wider than the map.
-// `old` = Safari < 26.4: the box comes without the zoom and there is no currentCSSZoom.
 for (const [name, zoom, old] of [["100%", 1, false], ["115%, visual-rect engine", 1.15, false], ["115%, Safari < 26.4", 1.15, true]]) {
   test(`the hold menu opens at the press beside a toolbar column (UI SIZE ${name}) (#15547)`, () => {
     const b = bootScreen();
@@ -1448,21 +1511,9 @@ for (const [name, zoom, old] of [["100%", 1, false], ["115%, visual-rect engine"
     b.ctx.DesignerCanvas = { create: (c, h) => { hooks = h; return real.create(c, h); } };
     openGreen(b);
     const row = b.root.querySelector(".td-ctx"), stage = b.root.querySelector(".td-stage"), canvas = b.root.querySelector("canvas");
-    const define = (el, o) => { for (const [k, value] of Object.entries(o)) Object.defineProperty(el, k, { value, configurable: true }); };
-    define(stage, { clientWidth: 724, clientHeight: 460 });   // 640 map + 8 gap + 76 toolbar; the profile strip below
-    define(canvas, { clientWidth: 640, clientHeight: 400, offsetWidth: 640, offsetHeight: 400, offsetLeft: 0, offsetTop: 0 });
-    class Rect { constructor(x, y, width, height) { Object.assign(this, { x, y, left: x, top: y, width, height }); } }
-    const k = old ? 1 : zoom, create = b.dom.document.createElement;
-    canvas._rect = new Rect(0, 0, 640 * k, 400 * k);
-    if (!old) { b.root.currentCSSZoom = zoom; canvas.currentCSSZoom = zoom; }
-    b.dom.document.createElement = (tag) => {
-      const el = create(tag);
-      if (tag === "div") el.getBoundingClientRect = () => (old ? new Rect(0, 0, 100, 50) : new Rect(0, 0, 200, 100));   // the zoom: 2 probe
-      return el;
-    };
-    b.ctx.DOMRect = Rect;
-    b.ctx.getComputedStyle = (el) => ({ zoom: el === b.root ? String(zoom) : "1" });
-    vm.runInContext(read("js/ui/css-zoom.js"), b.ctx, { filename: absSrc("js/ui/css-zoom.js") });
+    zoomPage(b, canvas, zoom, old, [0, 0, 640, 400]);
+    defineAll(canvas, { offsetLeft: 0, offsetTop: 0 });
+    defineAll(stage, { clientWidth: 724, clientHeight: 460 });   // 640 map + 8 gap + 76 toolbar; the profile strip below
     const seat = () => [row.style.left, row.style.right, row.style.top, row.style.bottom];
     hooks.onContext(5, { x: 600 * zoom, y: 50 * zoom });
     assert.deepEqual(seat(), ["", "124px", "50px", ""], "right half: measured from the stage's edge, 724 - 600");
