@@ -1,0 +1,1 @@
+Improved: AI cars now pay for a big wing on the straights. Low-drag teams like Williams and Haas are quicker at Monza, high-downforce teams still shine at Monaco, and Aston Martin no longer out-qualifies them on average (#15215).
