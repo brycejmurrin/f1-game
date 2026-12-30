@@ -1,8 +1,9 @@
 /* Apex 26 — THUMB DRILL, LEARN's on-track sequel to the Vegas Thumb Trainer (#6927). You drive a Las Vegas Time Trial
    on the real car, with your own touch dock and profile; each corner shows the trainer's script cues on a card and is
    scored live, brake, arrow and gas timing, by the trainer's own score() (ThumbTrainer.script/score: one copy of the
-   SHAPES and the maths). A lap card sums the 17 corners. R and RETRY LAP go to the drill's own start, pinned in the
-   coach apart from the player's saved point (#14627); RESTORE STARTING POINT and REWIND are the coach's (pause menu). The
+   SHAPES and the maths). The arrow is whatever presses it: the on-screen buttons, any bound steer key, a pad or an XR
+   stick. Tilt and drag are no press, so a corner steered that way leaves its arrow out (#15378). A lap card sums the
+   17 corners. R and RETRY LAP go to the drill's own start, pinned in the coach apart from the player's saved point (#14627); RESTORE STARTING POINT and REWIND are the coach's (pause menu). The
    drill sees the clock jump back and drops what the jump undid.
    THE ARC NEVER REACHES THE DRIVER: this file reads the player's inputs (Input), the car's arc position and speed, and
    the circuit's turn list. It reads no curvature or racing line and writes nothing to a car
@@ -23,19 +24,20 @@ const ThumbDrill = (function () {
   const fwd = (a, b, total) => ((b - a) % total + total) % total;   // forward metres from a to b
 
   /** Pure: the scorer. TT is ThumbTrainer (script/score). step(sample) takes one frame,
-   *  {t (race clock s), s (arc m), a (signed arrow -1..1), b (brake 0..1), g (gas 0..1)}, and returns
-   *  {scored: [{name, all, arrow, brake, gas, tips}], lap: null | {corners, all, whole}, crossed, jumped}. `crossed`: this frame crossed
+   *  {t (race clock s), s (arc m), a (signed arrow -1..1), b (brake 0..1), g (gas 0..1), free (steered by tilt or drag)},
+   *  and returns {scored: [{name, all, arrow, brake, gas, tips}], lap: null | {corners, all, whole, partial}, crossed, jumped}.
+   *  A corner with a `free` frame scores without its arrow (arrow: null); `partial`: the lap holds one. `crossed`: this frame crossed
    *  the line. `whole`: the lap started at the line or holds every corner; a run-up or a rewound lap does not. */
   function createScorer(TT, marks, total) {
     let buf = [], pending = [], prev = null, results = new Map(), closing = null, whole = false;
     function reset() { buf = []; pending = []; prev = null; results = new Map(); closing = null; whole = false; }
     function windowFor(p) {
       const C = TT.script(p.name);
-      return buf.map(r => ({ t: r.t - p.tApex + C.apex, s: r.a, b: r.b, g: r.g })).filter(r => r.t >= 0 && r.t <= C.dur);
+      return buf.map(r => ({ t: r.t - p.tApex + C.apex, s: r.a, b: r.b, g: r.g, free: r.free })).filter(r => r.t >= 0 && r.t <= C.dur);
     }
     function lapOf({ results: map, whole: started }) {
       const corners = marks.filter(m => map.has(m.name)).map(m => ({ name: m.name, ...map.get(m.name) }));
-      return corners.length ? { corners, all: corners.reduce((a, c) => a + c.all, 0) / corners.length, whole: started || corners.length === marks.length } : null;
+      return corners.length ? { corners, all: corners.reduce((a, c) => a + c.all, 0) / corners.length, whole: started || corners.length === marks.length, partial: corners.some(c => c.arrow == null) } : null;
     }
     function step(x) {
       const out = { scored: [], lap: null, crossed: false, jumped: false };
@@ -78,7 +80,7 @@ const ThumbDrill = (function () {
         const rec = windowFor(p);
         const into = closing && closing.open.has(p.name) ? closing : null;
         if (rec.length >= MIN_SAMPLES) {
-          const r = TT.score(p.name, rec);
+          const r = TT.score(p.name, rec, { arrow: !rec.some(x => x.free) });
           (into ? into.results : results).set(p.name, r);
           out.scored.push({ name: p.name, ...r });
         }
@@ -121,6 +123,7 @@ const ThumbDrill = (function () {
   }
 
   const pct = v => Math.round(v * 100) + "%";
+  const STICK_MIN = 0.05;     // a stick past this is steering: Input's own "engaged" threshold for a phone stick
 
   let live = null;
 
@@ -176,7 +179,8 @@ const ThumbDrill = (function () {
     let start = null;   // the coach's pin on the drill's start {saved}: saved = the player has saved a point of their own since
     let driven = null, heldT = null;   // the car this race belongs to; the old race's stopped clock while a RESTART stages
     let flash = null, cardUntil = 0, cueText = "", subText = "";
-    const session = [];   // this launch's lap scores, oldest first
+    const session = [];   // this launch's lap scores, oldest first; all with the arrow, or all without it
+    let partialRun = false;
     let loadSeen = performance.now(), starting = false;
     const root = document.createElement("div");
     root.id = "thumb-drill";
@@ -205,7 +209,7 @@ const ThumbDrill = (function () {
     retry.onclick = () => { card.hidden = true; G.coach.retry({ drill: true }); };
     onward.onclick = () => { card.hidden = true; };
 
-    // Desktop fallback for the arrows (← →), read beside the game's own handler, never instead of it.
+    // The arrows (← →) for an Input with no debugState(); the shipped one reports every bound key itself (steering()).
     function onKey(e) {
       if (e.key === "ArrowLeft") keys.left = e.type === "keydown";
       if (e.key === "ArrowRight") keys.right = e.type === "keydown";
@@ -218,23 +222,54 @@ const ThumbDrill = (function () {
     window.addEventListener("blur", clearKeys);
     document.addEventListener("visibilitychange", onVis);
 
-    function sample(c) {
-      const lv = Input.touchLevels ? Input.touchLevels() : { left: 0, right: 0 };
-      const l = Math.max(lv.left, keys.left ? 1 : 0), r = Math.max(lv.right, keys.right ? 1 : 0);
-      return { t: G.raceT, s: c.s, a: l && !r ? -l : r && !l ? r : 0, b: Input.brakeLevel(), g: Input.throttleLevel() };
+    let lone = 0;   // the arrow last held on its own: with both down the newer press steers, as in Input
+    function pressed(l, r) {
+      if (l && r) return lone > 0 ? -l : r;
+      if (l || r) lone = l ? -1 : 1;
+      return r - l;
     }
-    /** Corner bests count from any lap; the lap best only from a whole one (#14486 R3). */
+    /** "TILT" / "DRAG" when the hands steer without pressing anything, else "": Input.steer()'s own fall-through. */
+    function freeHands(d) {
+      if (d.steerMode === "buttons") return "";
+      const touch = Input.touchDrivingControls();
+      if (Input.tiltActive() && (touch || !Input.touchControlsNeeded())) return "TILT";
+      return touch || d.touchActive ? "DRAG" : "";   // tilt with no sensor falls back to drag
+    }
+    /** The steering the game applies, in Input.steer()'s order, as {a: signed arrow, free}. It reads debugState(), never
+     *  steer(), which would advance the release ramps. A key and a button count while held, not through the ramp
+     *  (a d-pad's comes ramped: debugState() has no raw one). */
+    function steering() {
+      const d = Input.debugState ? Input.debugState() : null, key = d ? d.key : keys;
+      if (key.left || key.right) return { a: pressed(key.left ? 1 : 0, key.right ? 1 : 0), free: "" };
+      if (d) {
+        for (const v of [d.remote.steers ? d.remote.stick : 0, d.pad.connected ? d.pad.steer : 0]) {
+          if (Math.abs(v) > STICK_MIN) return { a: v, free: "" };
+        }
+        if (d.remote.steers && d.remote.stick == null) return { a: 0, free: "TILT" };   // a paired phone's roll; level, it yields to a pad
+        const free = freeHands(d);
+        if (free) return { a: 0, free };
+      }
+      const lv = Input.touchLevels ? Input.touchLevels() : { left: 0, right: 0 };
+      return { a: pressed(lv.left, lv.right), free: "" };
+    }
+    function sample(c) {
+      const { a, free } = steering();
+      return { t: G.raceT, s: c.s, a, free, b: Input.brakeLevel(), g: Input.throttleLevel() };
+    }
+    /** Corner bests count from any lap; the lap best only from a whole one (#14486 R3). A score without its arrow is
+     *  another measure: it saves no best (#15378). */
     function saveBests(lap) {
-      for (const c of lap.corners) best[c.name] = Math.max(best[c.name] || 0, c.all);
-      if (lap.whole) best.lap = Math.max(best.lap || 0, lap.all);
+      for (const c of lap.corners) if (c.arrow != null) best[c.name] = Math.max(best[c.name] || 0, c.all);
+      if (lap.whole && !lap.partial) best.lap = Math.max(best.lap || 0, lap.all);
       TT.writeBest(Object.assign(TT.readBest(), { track: best }));
     }
     function showLap(lap, prevBest) {
       // The session: every scored lap of this launch, so a lap reads against the average of the laps before it.
+      if (lap.partial !== partialRun) { partialRun = lap.partial; session.length = 0; }   // another measure: no shared average
       session.push(lap.all);
       const n = session.length, avg = session.reduce((a, v) => a + v, 0) / n;
-      head.textContent = `LAP THUMBS ${pct(lap.all)} · ${lap.corners.length}/${marks.length} corners · best ${pct(best.lap)}`
-        + (lap.all > prevBest && prevBest ? " · NEW BEST" : "") + (n > 1 ? ` · lap ${n}, avg ${pct(avg)}` : "");
+      head.textContent = `LAP THUMBS ${pct(lap.all)} · ${lap.corners.length}/${marks.length} corners · ${lap.partial ? "arrow not scored" : "best " + pct(best.lap)}`
+        + (!lap.partial && lap.all > prevBest && prevBest ? " · NEW BEST" : "") + (n > 1 ? ` · lap ${n}, avg ${pct(avg)}` : "");
       grid.replaceChildren(...lap.corners.map(c => {
         const cell = document.createElement("span");
         cell.textContent = c.name + " " + pct(c.all);
@@ -304,11 +339,11 @@ const ThumbDrill = (function () {
       root.hidden = !card.hidden;   // the lap card takes the cue card's place while it is up
       if (flash && x.t <= flash.until) {
         const s = flash.s;
-        show(`${s.name} ${pct(s.all)} · arrow ${pct(s.arrow)} · brake ${pct(s.brake)} · gas ${pct(s.gas)}`, s.tips[0] || "");
+        show(`${s.name} ${pct(s.all)} · arrow ${s.arrow == null ? "not scored" : pct(s.arrow)} · brake ${pct(s.brake)} · gas ${pct(s.gas)}`, s.tips[0] || "");
       } else {
         const q = cueAt(TT, marks, total, x.s, c.speed || 0, x.t, scorer.live());   // a corner past its apex keeps the cue
         const C = TT.script(q.name);
-        show(q.text, q.u == null ? "" : C.name + " " + (C.dir < 0 ? "◀ LEFT" : "▶ RIGHT") + " · " + C.label + (best[C.name] ? " · best " + pct(best[C.name]) : ""));
+        show(q.text, q.u == null ? (x.free ? x.free + " steering: the arrow is not scored, only brake and gas." : "") : C.name + " " + (C.dir < 0 ? "◀ LEFT" : "▶ RIGHT") + " · " + C.label + (best[C.name] ? " · best " + pct(best[C.name]) : ""));
       }
     }
     /** The cue card's two lines, written only when they change: an unchanged frame touches no DOM (#12619). */
@@ -339,7 +374,7 @@ const ThumbDrill = (function () {
       Log.info("ui", "ThumbDrill closed");
     }
     raf = requestAnimationFrame(tick);
-    return { stop, fail, starting: setStarting, left: wasLeft, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, laps: session.slice(), marked, arrow: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), scored: scorer ? scorer.results().size : 0 }) };
+    return { stop, fail, starting: setStarting, left: wasLeft, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, laps: session.slice(), marked, arrow: Math.sign(steering().a), scored: scorer ? scorer.results().size : 0 }) };
   }
 
   const isLive = () => !!live;

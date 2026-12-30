@@ -236,6 +236,21 @@ test("first frame seeds the cap filter at the target cap (no crush from 0)", () 
   assert.ok(first > 0.9 * alphaPk, `first-frame capSm ${first} should start near alphaPk ${alphaPk}`);
 });
 
+// #15419: the cap must follow the car within a few TAU, not seconds later.
+test("the settled cap reaches its new value within 0.2 s of a speed change", () => {
+  const dt = 1 / 60;
+  const st = { vLat: 0, yawRate: 0.5, muF: 22, csFront: 130, af: 1.3, ar: 1.5, braking: false, shaped: 1, dt };
+  const run = (speed, seconds, capSm) => {
+    for (let i = 0; i < Math.round(seconds / dt); i++) capSm = GS.apply(0.7, { ...st, speed, capSm }, 1).capSm;
+    return capSm;
+  };
+  const before = run(60, 2, 0);
+  const want = GS.apply(0.7, { ...st, speed: 15, capSm: 0 }, 1).capSm;   // a fresh seed is the live cap
+  assert.ok(Math.abs(before - want) > 0.1 * want, `premise: the speed change moves the cap (${before} vs ${want})`);
+  const got = run(15, 0.2, before);
+  assert.ok(Math.abs(got - want) <= 0.02 * want, `cap ${got} after 0.2 s, want ${want} within 2%`);
+});
+
 test("apply returns one pooled bag (no per-tick allocation)", () => {
   const st = { speed: 45, vLat: 0, yawRate: 0, muF: 22, csFront: 130, af: 1.3, ar: 1.5, shaped: 1, capSm: 0.1, dt: 1 / 60 };
   const a = GS.apply(0.7, st, 1);
