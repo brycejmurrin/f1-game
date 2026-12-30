@@ -25,13 +25,14 @@ interface RaceControlPort {
   /** Borrowed payload for synchronous publication; existing transport owns copying.
    *  stormSince/wxHeld/capHoldT (and the clock's stormAtStart, stormLastT, capHoldLevel)
    *  ride the same snapshot so a race-control hand-off keeps the storm window (#8342 row 1).
-   *  endCued/wxR ride it so a guest can open the SC restart window (#13593). */
+   *  endCued/wxR ride it so a guest can open the SC restart window (#13593).
+   *  flagAgeT/flagPeak are the hard cap's clock, so a guest that takes over ends a flag when the host would (#15595). */
   readonly reportCaution: (data: {
     level: number; sector: number; frac: number; cause: string;
     total: number; sectors: number[]; sinceT: number; phase: string;
     stormSince: number | null; stormAtStart: boolean; stormLastT: number;
     wxHeld: number; capHoldT: number; capHoldLevel: number;
-    endCued: boolean; wxR: number;
+    endCued: boolean; wxR: number; flagAgeT: number; flagPeak: number;
   }) => void;
   /** Same boolean contract as GameCtx.announce — false means absent/rejected (retry). */
   readonly announce: (text: string, seconds: number, kind: string) => boolean;
