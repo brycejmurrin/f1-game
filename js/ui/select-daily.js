@@ -13,9 +13,10 @@ const SelectDaily = Object.freeze((function () {
     const extraBits = [typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase(), p.tod.toUpperCase()];
     if (kind && p.laps) extraBits.push(p.laps + " LAPS");
     if (!kind && done && done.best != null) extraBits.push("ALL SETUPS ★ " + fmtTime(done.best));
-    b.textContent = (kind?.[0] || (selected ? "DAILY STANDARD" : "TODAY'S CHALLENGE")) + " · " + p.trackName.toUpperCase();
+    // The circuit goes in the span a phone hides (css/select.css): with it the chip pushed the filters off the row (#15753).
+    b.textContent = kind?.[0] || (selected ? "DAILY STANDARD" : "TODAY'S CHALLENGE");
     const extra = document.createElement("span");
-    extra.textContent = " · " + extraBits.join(" · ");
+    extra.textContent = " · " + [p.trackName.toUpperCase(), ...extraBits].join(" · ");
     b.appendChild(extra);
     b.setAttribute("aria-label", (kind ? kind[1] : "Today's challenge, Daily Standard")
       + ", fixed McLaren · " + p.trackName + " · " + extraBits.join(" · "));
@@ -34,19 +35,22 @@ const SelectDaily = Object.freeze((function () {
     paint(b, current || daily.plan(), !!current && current.class === "standard", daily.today(), fmtTime);
     b.onclick = (e) => { e.stopPropagation(); activate(); };
     bar.insertBefore(b, bar.firstChild);
-    try { mountSteward(bar, daily, b); } catch (_) { /* the Steward chip is optional: the Daily chip stands alone */ }
+    // A microtask later the picker has added the search field, so the Steward chip can end the row (#15753).
+    Promise.resolve().then(() => {
+      try { if (b.parentNode === bar) mountSteward(bar, daily); } catch (_) { /* the Steward chip is optional: the Daily chip stands alone */ }
+    });
   }
 
-  // BEAT THE STEWARD (#13581): the day's LEARN scenario, a small chip after the Daily's. StewardDaily is
-  // LAZY_UI_PRESETS: loaded on the first picker visit, then the chip lands beside the Daily chip.
+  // BEAT THE STEWARD (#13581): the day's LEARN scenario, the last chip on the row, after the search. StewardDaily is
+  // LAZY_UI_PRESETS: loaded on the first picker visit, then the chip lands.
   let stewardLoad = null;
   const steward = () => (typeof StewardDaily === "undefined" ? null : StewardDaily);
-  function mountSteward(bar, daily, after) {
+  function mountSteward(bar, daily) {
     if (!daily.game) return;
     if (!steward()) {
       stewardLoad ??= ScriptLoader.create().load(["js/race/steward-daily.js"], [], { strict: true, ready: () => !!steward() })
         .catch(() => false).finally(() => { stewardLoad = null; });
-      stewardLoad.then(ok => { if (ok && after.isConnected) mountSteward(bar, daily, after); });
+      stewardLoad.then(ok => { if (ok && bar.isConnected) mountSteward(bar, daily); });
       return;
     }
     bar.querySelector("#sel-steward")?.remove();
@@ -74,7 +78,7 @@ const SelectDaily = Object.freeze((function () {
       b.disabled = true;
       try { await s.launch(); } finally { b.disabled = false; }
     };
-    after.after(b);
+    bar.appendChild(b);
   }
 
   // The spoiler-free result line: the share sheet where there is one, else the clipboard. The chip's last word says how
