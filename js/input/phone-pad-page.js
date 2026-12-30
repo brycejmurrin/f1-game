@@ -672,8 +672,9 @@ const PhonePadPage = (function () {
         paintLatch(k);
       };
       const releaseLatchKeys = () => {
+        const pulsing = !!pulseT;   // the cancelled pulse timer owed the lift: send it here (#15451)
         dropPulse();
-        if (!l?.hold || !kbKeys.size) return;
+        if (!l?.hold || (!kbKeys.size && !pulsing)) return;
         kbKeys.clear();
         if (![...l.fingers.values()].some(f => f.size)) { el.classList.remove("on"); latchLift(); }
       };

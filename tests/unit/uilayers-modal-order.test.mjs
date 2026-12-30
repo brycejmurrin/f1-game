@@ -95,6 +95,25 @@ test("a zero-box modal still outranks the sized screen behind it", () => {
     ":modal wins even when getBoundingClientRect is empty");
 });
 
+test("fullscreen keeps the select screen's Back action and nested dialog priority", () => {
+  const U = fakeDom([{ id: "" }, { id: "select" }, { id: "popup" }], []);
+  const doc = U._doc, root = doc.documentElement = U._nodes.get("");
+  root._modal = true; // requestFullscreen() on <html> also matches :modal.
+  root.contains = () => true;
+  root.getAttribute = () => null;
+  const select = U._nodes.get("select");
+  select.getAttribute = key => key === "data-esc-close" ? "sel-back" : null;
+  let clicks = 0;
+  U._nodes.set("sel-back", { click() { clicks++; } });
+  const ctx = { window: { UiLayers: U }, document: Object.assign(doc, { readyState: "loading", addEventListener() {} }) };
+  loadDom(ctx);
+  vm.runInContext(read("js/ui/modal.js"), ctx, { filename: absSrc("js/ui/modal.js") });
+  ctx.window.TopModal.onEscape({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+  assert.equal(clicks, 1);
+  U._nodes.get("popup").showModal();
+  assert.equal(U.top().id, "popup");
+});
+
 test("with no dialogs open the z-index ranking is unchanged", () => {
   const U = fakeDom([{ id: "overlay", z: 10 }, { id: "select", z: 40 }], []);
   assert.equal(U.top().id, "select");

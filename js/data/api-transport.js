@@ -194,7 +194,14 @@ const F1Transport = (function () {
           if (t == null || (now - t) > maxAge || t > now) doomed.push(key);   // future-stamped = clock skew, not fresh
         }
         for (let i = 0; i < doomed.length; i++) {
-          try { effects.remove(doomed[i]); noteDiskRemove(doomed[i]); removed++; } catch (e) { /* ignore */ }
+          try {
+            // Another tab may have refreshed this key since the index was built.
+            const key = doomed[i], raw = effects.read(key), t = cacheEntryT(raw);
+            if (t != null && t <= now && now - t <= maxAge) { noteDiskWrite(key, raw); continue; }
+            effects.remove(key);
+            noteDiskRemove(key);
+            removed++;
+          } catch (e) { /* ignore */ }
         }
       } catch (e) { /* no storage */ }
       return removed;

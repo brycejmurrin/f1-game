@@ -51,6 +51,7 @@
 // start-line floodlight masts behind them step out 10.86 -> 12.36 m, monza 5 and cota 4, none added or lost. `verts`:
 // those masts (and the soup copies on |copy), vertex count unchanged. `models`: cota only, light-occluder boxes move.
 // barL/barR and the post limits are identical; restoring scenery/monza.js and scenery/cota.js alone restores the old pins (7/7).
+// Measured again on the merge with #15324, #15334 and #15336 (2026-12-30): the same change on top of theirs, monza and cota only.
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -72,10 +73,10 @@ const PINS = {
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
   // #15316: six sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
   // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
-  "monza|inst": { verts: "d5635a103f2655b2", inst: "0a402665f326aa7e", models: "05b9ecf80cfb76e5", lamps: "0dd39bf2aa0c7096" },
-  "monza|copy": { verts: "c3804b604003626c", inst: "bf915772d488ebd5", models: "d919d5308349c235", lamps: "0dd39bf2aa0c7096" },
-  "cota|inst": { verts: "10cc273ade15587c", inst: "45885f10652a3dcd", models: "40eba7b88b551318", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "8efb77aa0bee429c", inst: "45885f10652a3dcd", models: "40eba7b88b551318", lamps: "19531eed7326e25e" },
+  "monza|inst": { verts: "a148d2bea7ba0412", inst: "f174988ca8833cf2", models: "05b9ecf80cfb76e5", lamps: "5ae4cb656aef2f28" },
+  "monza|copy": { verts: "9e40c065221fef9e", inst: "adc5ee49d0e27a7b", models: "d919d5308349c235", lamps: "5ae4cb656aef2f28" },
+  "cota|inst": { verts: "fbc04d6fc292a924", inst: "fd153d2fca25e73b", models: "1b78b59367009bb1", lamps: "53f4784e8ee1973d" },
+  "cota|copy": { verts: "6099d87ec7825ab9", inst: "fd153d2fca25e73b", models: "1b78b59367009bb1", lamps: "53f4784e8ee1973d" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "3204c18eb3a7c86b", inst: "57316924a30084e4", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "e28dc1e95b28c226", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },

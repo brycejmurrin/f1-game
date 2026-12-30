@@ -857,14 +857,14 @@
       billboard(K(0.46),  1, 10, 10, 4, fiesta[0]);
 
       const FENCE_M = [0.80, 0.82, 0.84];
-      for (const [s0, s1, side] of [
+      for (const [s0, s1, side, gap] of [
         [0.00, 0.10,  1], [0.00, 0.10, -1],
         [0.16, 0.30,  1], [0.10, 0.30, -1],
-        [0.30, 0.48,  1], [0.30, 0.48, -1],
+        [0.30, 0.48,  1], [0.30, 0.48, -1, 10.2],   // at 10.3 the mast at 0.4646 had no clear ground behind the limit
         [0.48, 0.60,  1], [0.48, 0.60, -1],
         [0.60, 0.72,  1], [0.60, 0.72, -1],
         [0.86, 1.00,  1], [0.86, 1.00, -1],
-      ]) fence(s0, s1, side, 10.3, 3.4, FENCE_M);
+      ]) fence(s0, s1, side, gap || 10.3, 3.4, FENCE_M);
       // Boards just in front of the fence, two a colour (#15314), past the car's reach (a board books no limit).
       const BOARD_RUNS = [
         [0.01, 0.035, -1], [0.12, 0.16, -1], [0.30, 0.395, 1],

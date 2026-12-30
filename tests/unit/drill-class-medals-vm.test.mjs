@@ -29,6 +29,32 @@ test("the class cutoffs follow from the recorded runs by the documented rule", (
   }
 });
 
+const ENERGY = /\b(MJ|store|energy|DEPLOY|SAVE|MANUAL|BOOST|net|charge|harvest)\b/i;
+/** #15477: F2, F3 and GT cannot deploy. Every energy line of Charge's briefing is marked F1's, and the live card and the
+ *  result set a fast, clean lap. */
+function noEnergyTask({ g, host }, brief, r, gold) {
+  host.guide().draw();
+  const el = (id) => g.ctx.document.getElementById(id), lines = [brief.goal, ...brief.steps, brief.scoring];
+  const said = lines.flatMap((l) => (l.startsWith("F1 only:") ? [l] : l.split(/(?<=\.) /)));
+  assert.deepEqual(said.filter((s) => ENERGY.test(s) && !/^(F1 only:|In F1\b|F2, F3 and GT: no )/.test(s)), [], "energy lines not marked F1's");
+  assert.equal(brief.goal.split(". ")[0], "Drive a fast, clean lap");
+  assert.ok(brief.steps.some((s) => /^F2, F3 and GT: .*clean/.test(s)), "the other classes are told what to do");
+  const guide = el("learn-charge-guide"), [scope, copy] = guide.children, [task, readout] = copy.children;
+  assert.equal(scope.hidden, true, "no store chart");
+  assert.equal(task.textContent, "Drive a fast, clean lap to the gate.");
+  const [live, goldText] = readout.textContent.split(" · "), mean = parseFloat(live.replace("Mean ", ""));
+  assert.ok(Math.abs(mean - r.value) < 1, `live mean ${readout.textContent} vs the score ${r.value}`);
+  assert.equal(goldText, `gold ${gold} km/h`);
+  for (const n of [1, 2, 3]) {
+    assert.equal(el("learn-charge-s" + n).disabled, true);
+    assert.equal(el("learn-charge-s" + n).textContent, `S${n} F1 ONLY`);
+  }
+  assert.ok(!el("learn-charge-retry").disabled, "RETRY stays");
+  assert.ok(r.ledger.every((s) => s.deploy === 0), "nothing deployed");
+  assert.deepEqual([...r.metrics].map(([label]) => label), ["Lap to the gate"]);
+  assert.equal(r.verdict, "Clean lap. Your mean speed sets the medal. Energy planning needs an F1 car.");
+}
+
 for (const cls of CLASSES) {
   test(`${cls}: the Wake rival drives the class, and a follow that lifts at 8 m wins gold`, async () => {
     const run = await wakeDrill({ cls });
@@ -51,7 +77,9 @@ for (const cls of CLASSES) {
       assert.equal(d.medals.allClean && d.medals.goldClean, true, "every medal needs a clean run, as in F1");
       for (const m of ["bronze", "silver", "gold"]) assert.ok(d.brief.tiers[m].startsWith(d.medals[m] + " "), d.brief.tiers[m]);
       G.store.set("learnMedals.v1", { [id + "|classic"]: { best: 999, medal: "bronze", n: 1 } });
+      if (id === "charge") run.host.guide().draw();   // the VM renders nothing: the live card starts its lap here
       const r = classDriver(run)(...runOf());
+      if (id === "charge") noEnergyTask(run, d.brief, r, classes[id][cls].tiers.gold);
       assert.deepEqual([r?.clean, r?.medal], [true, "gold"], `${r?.value} ${r?.reason}`);
       const rows = G.store.get("learnMedals.v1", null);
       assert.deepEqual([rows[id + "|classic"].best, rows[id + "|classic"].n], [999, 1], "F1's saved best is not touched");

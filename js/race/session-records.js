@@ -20,6 +20,7 @@ var SessionRecords = (function () {
   /** Keep `medal` for circuit × class when it beats the stored one. True when it was written. */
   function recordMedal(store, circuit, cls, medal) {
     if (!store || !medalRank(medal) || typeof circuit !== "string" || !circuit || typeof cls !== "string" || !cls) return false;
+    store.refreshLaps?.(MEDALS_KEY);   // another tab may have upgraded a medal before its storage event arrives
     const { all, row } = medalsOf(store, circuit);
     if (own(row, cls) && keepRank(row[cls]) >= medalRank(medal)) return false;
     const next = { ...row };
@@ -87,7 +88,8 @@ var SessionRecords = (function () {
     function current() { return Ghost.contextKey(config()); }
     // Only the hidden GP wear preference differed in these historical TT keys.
     // Probe through each module so its normal validation/compatibility still applies.
-    function comparableKeys(cfg = config()) {
+    // At the box, settings can change after the last crossing. Compare the same class as acceptedBest().
+    function comparableKeys(cfg = key ? JSON.parse(key) : config()) {
       return G.session === "tt" ? ["off", "light", "real"].map(tyreWear => Ghost.contextKey({ ...cfg, tyreWear })) : [Ghost.contextKey(cfg)];
     }
     // CLEAR GHOST (#14888): the class of the ghost on the sheet and its historical wear keys, never the circuit's other
