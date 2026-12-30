@@ -1726,6 +1726,11 @@
       "presentation": "shared-levels",
       "preserve": "@c4"
     },
+    "tools/gen/gen-cursor-agents.mjs": {
+      "action": "targeted-summary",
+      "presentation": "shared-levels",
+      "preserve": "@c4"
+    },
     "tools/gen/gen-cursor-rules.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
