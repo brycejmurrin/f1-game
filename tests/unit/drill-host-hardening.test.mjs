@@ -719,7 +719,12 @@ test("#15585: every DrillCard.liveCard drill has the fixed card layout and tappa
   for (const name of names) {
     const root = "#learn-" + name + "-guide";
     assert.deepEqual([styled(root, "position"), styled(root, "z-index"), styled(root, "pointer-events")], ["fixed", "12", "none"], root + ": the shared card layout");
+    const tap = css.filter((r) => r.decls.get("pointer-events") === "auto" && r.decls.get("min-height") === "var(--tap)").flatMap((r) => r.selector.split(/,\s*/));
+    assert.ok(tap.some((sel) => sel === "#learn-" + name + "-retry" || (sel.startsWith("#learn-" + name + "-") && sel.endsWith(" button"))), root + ": its RETRY takes taps");
   }
   // Its chips and answers have no shared id: one rule on the card's buttons covers them and RETRY.
   assert.deepEqual([styled("#learn-lines-guide button", "pointer-events"), styled("#learn-lines-guide button", "min-height")], ["auto", "var(--tap)"], "lines: every button is tappable");
+  // The question is asked with the result card up (z 12, appended later): the guide must rise over it.
+  const over = css.find((r) => r.selector.startsWith("body:has(> #drill-card) #learn-lines-guide") && r.decls.has("z-index"));
+  assert.equal(over?.decls.get("z-index"), "13", "lines: the question sits over the result card");
 });

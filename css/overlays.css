@@ -50,8 +50,13 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 #learn-dive-predict:not([hidden]) { display: flex; gap: .35rem; margin-top: .3rem; }
 /* The Charge-Sustaining Lap's plan chips and RETRY (js/learn-drills/charge.js): one row of 44 px taps. */
 #learn-charge-chips { display: flex; gap: .35rem; margin-top: .3rem; }
-/* The Racing Lines drill's apex chips with RETRY, and its "Which apex won?" row (js/learn-drills/lines.js): 44 px taps that wrap. */
-#learn-lines-guide > div > div:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .3rem; }
+/* The Racing Lines drill (js/learn-drills/lines.js): the chips with RETRY, and the "Which apex won?" row, each run under the chart. */
+#learn-lines-guide:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .65rem; }
+#learn-lines-guide > div { display: contents; } #learn-lines-guide canvas { grid-row: 1 / span 2; }
+#learn-lines-guide > div > div { grid-column: 1 / -1; } #learn-lines-guide > div > div:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .35rem; margin-top: .3rem; }
+/* The question comes up with the last run's result card, which would cover it: then only the question shows, over the card's foot. */
+body:has(> #drill-card) #learn-lines-guide:has(> div > div + div:not([hidden])) { z-index: 13; top: auto; bottom: calc(var(--sab, 0px) + .25rem); display: block; background: var(--plate-strong); }
+body:has(> #drill-card) #learn-lines-guide:has(> div > div + div:not([hidden]))  :is(#learn-lines-guide > canvas, #learn-lines-guide > div > :is([role="status"], span, div:first-of-type)) { display: none; }
 /* A LEARN drill's result card (js/learn-drills/drill-card.js): ONE column, at most 6 metric rows, RETRY and BACK TO
    LESSON at the --tap floor (44 px or more on a phone, 852x393). Over #hud (z 10), as the thumb drill's lap card. */
 #drill-card {
