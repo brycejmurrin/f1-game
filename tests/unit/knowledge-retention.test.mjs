@@ -21,11 +21,13 @@
  *
  * Run: node --test tests/unit/knowledge-retention.test.mjs
  */
+import { initRepo } from "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { parse as parseYAML } from "yaml";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
 import { DECISION_ID, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mjs";
@@ -259,6 +261,61 @@ test("scan() with a pinned clock: uncited past the window is stale, a citation o
   assert.deepEqual(scan({ today: far, files: [note.file], corpus: note.base, sizeAllow: [], uncitedAllow: [note.file] }).allowStale.uncited, [note.file], "a cited allow-list entry is reported for removal");
 });
 
+// The scanner resolves its root from its own path, so a copy inside a fixture repo scans that repo.
+const FIXTURE_FILES = ["tools/docs/knowledge-gc.mjs", "tools/lib/is-main.mjs", "tools/lib/cli-args.mjs"];
+const scannerIn = (dir) => import(pathToFileURL(path.join(dir, FIXTURE_FILES[0])).href);
+// Built from parts so docs-integrity's path scan does not read them as real files.
+const NOTES = ["docs", "notes"].join("/"), UNDATED = `${NOTES}/UNDATED.md`, BATCH = `${NOTES}/batch-2026-12-01`;
+
+test("fixture repo: a batch directory is sized by its files; an undated note takes its oldest commit in a full clone, 1970 in a shallow one (#15572)", async () => {
+  fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(ROOT, "artifacts", "kgc-fixture-"));
+  const keep = [process.env.GIT_COMMITTER_DATE, process.env.GIT_AUTHOR_DATE];
+  const setDate = (c, a) => {
+    if (c === undefined) delete process.env.GIT_COMMITTER_DATE; else process.env.GIT_COMMITTER_DATE = c;
+    if (a === undefined) delete process.env.GIT_AUTHOR_DATE; else process.env.GIT_AUTHOR_DATE = a;
+  };
+  try {
+    const full = path.join(tmp, "full"), shallow = path.join(tmp, "shallow");
+    fs.mkdirSync(full);
+    const git = initRepo(full, { branch: "main" });
+    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(full, rel)), { recursive: true }); fs.writeFileSync(path.join(full, rel), text); };
+    for (const f of FIXTURE_FILES) put(f, read(f));
+    const commit = (day, msg) => { setDate(`${day}T12:00:00Z`, `${day}T12:00:00Z`); git("add", "-A"); git("commit", "-q", "-m", msg); };
+    put(UNDATED, "# undated\n");
+    const half = "x".repeat(SIZE_CAP / 2 + 1);
+    put(`${BATCH}/a.md`, half);
+    commit("2026-12-01", "add");
+    put(UNDATED, "# undated\n\nlink repointed\n");
+    put(`${BATCH}/data.json`, half);
+    commit("2026-12-20", "touch");
+    git("clone", "-q", "--depth", "1", pathToFileURL(full).href, shallow);
+
+    const gc = await scannerIn(full);
+    const at = (allow) => gc.scan({ today: "2026-12-21", corpus: "", sizeAllow: allow, uncitedAllow: [] });
+    const row = at([]).notes.find((n) => n.dir);
+    assert.equal(row.bytes, 2 * half.length, "every file under the directory counts, not only the .md ones");
+    assert.deepEqual(at([]).oversize.map((n) => n.file), [BATCH], "no single file is over the cap; the batch is");
+    assert.deepEqual(at([BATCH]).oversize, [], "the allow-list names the directory");
+    assert.deepEqual(at([BATCH]).allowStale.size, [], "and the entry is still needed");
+
+    assert.equal(gc.dateOf(UNDATED), "2026-12-01", "full clone: the oldest commit, not the last");
+    const sh = await scannerIn(shallow);
+    assert.equal(sh.dateOf(UNDATED), "1970-01-01", "shallow clone: the date is unknown");
+    const stale = (m) => m.scan({ today: "2026-12-10", days: GC_DAYS, corpus: "", sizeAllow: [], uncitedAllow: [] }).stale.map((n) => n.file);
+    assert.deepEqual(stale(gc), [], "full history: the new note keeps its grace period");
+    assert.deepEqual(stale(sh), [UNDATED], "why knowledge-gc.yml checks out fetch-depth: 0");
+  } finally {
+    setDate(...keep);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a changelog line is not a citation (#15572)", () => {
+  assert.equal(citerCorpus(["CHANGELOG.md"]), "");
+  assert.notEqual(citerCorpus(["AGENTS.md"]), "", "a live doc still is");
+});
+
 test("demoteArchiveLinks() turns a live doc's link into archive into plain text and leaves other links alone", () => {
   // Fixture paths are concatenated so docs-integrity's path scan does not read them as real files.
   const D = "docs/", bare = `${D}archive/notes/N.md`;
@@ -315,6 +372,7 @@ test(`knowledge-gc.yml runs nightly at GC_DAYS (${GC_DAYS}), before the ${DAYS}-
   for (const uses of ["actions/checkout@", "./.github/actions/setup-apex"])
     assert.equal(steps.find((st) => String(st.uses || "").startsWith(uses)).if, "steps.open.outputs.n == '0'", `${uses} runs only when no gc PR is open`);
   assert.equal(gc.if, "steps.open.outputs.n == '0'");
+  assert.equal(steps.find((st) => String(st.uses || "").startsWith("actions/checkout@")).with["fetch-depth"], 0, "full history: a shallow clone dates an undated note 1970 and archives it at once");
   const open = steps.find((st) => String(st.uses || "").startsWith("./.github/actions/open-bot-pr"));
   assert.equal(open.with.labels, "land", "the bot PR carries `land`");
   const action = parseYAML(read(".github/actions/open-bot-pr/action.yml"));

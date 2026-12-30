@@ -18,18 +18,21 @@
  * notes tree: AGENTS.md, README.md, `.claude/**`, `docs/*.md`, `docs/plans/**`
  * and every other live docs/ directory, `tools/**`, `tests/**`, `.github/**`,
  * `js/**`, `css/**`. docs/NOTES-INDEX.md, other notes, docs/archive/** and
- * docs/research/** do NOT count (an index or a sibling ledger is not a reader).
+ * docs/research/** do NOT count (an index or a sibling ledger is not a reader),
+ * nor does CHANGELOG.md (a released line is never edited, so it kept a note forever).
  * Plans and source comments count because docs-integrity.test.mjs forbids a
  * live doc or a source comment pointing at a path that moved; a citer there
  * keeps the note live instead of breaking the build.
  *
- * DATED by the filename's YYYY-MM-DD, else by the note's last commit (`git
- * log -1 --format=%cs`; the clone is shallow, so first-commit dates are not
- * available). A top-level `docs/notes/*.md` file is one note; a SUBDIRECTORY
- * (docs/notes/<batch>/, a dated research or review batch) is one note too: one
+ * DATED by the filename's YYYY-MM-DD, else by the note's OLDEST commit in a full
+ * clone (a link repoint must not re-date it). A shallow clone cannot know that
+ * date, so a tracked undated note reads 1970-01-01 there: the nightly job checks
+ * out full history (fetch-depth: 0), else it archives a new note with no grace.
+ * An untracked note is dated today.
+ * A top-level `docs/notes/*.md` file is one note; a SUBDIRECTORY (docs/notes/<batch>/, a dated research or review batch) is one note too: one
  * index row, dated by its name, cited when a live file names the directory,
- * archived whole. Until 2026-11-09 only top-level files were scanned, so 110
- * files in three batch directories were never indexed and never expired (audit
+ * archived whole, its size the sum of its files.
+ * Until 2026-11-09 only top-level files were scanned, so 110 files in three batch directories were never indexed and never expired (audit
  * W27). A note carrying a `Supersedes:` / `Superseded by:` line is pinned: that
  * pair is the one-live-answer mechanism docs-integrity holds.
  *
@@ -138,8 +141,8 @@ export function remeasureAsOf({ baseSha = null, today = isoToday(), day = commit
 }
 
 const TEXT_EXT = /\.(?:md|mdc|mjs|cjs|js|ts|sh|py|json|ya?ml|html|css|txt|toml|patch)$/;
-// The allow-lists name notes without reading them, so they are not citers either.
-const NOT_A_CITER = /^(?:docs\/notes\/|docs\/archive\/|docs\/research\/|docs\/NOTES-INDEX\.md$|tests\/data\/notes-(?:size|uncited)-allow\.json$|artifacts\/|scratch\/|node_modules\/)/;
+// The allow-lists and the changelog name notes without reading them, so they are not citers either.
+const NOT_A_CITER = /^(?:docs\/notes\/|docs\/archive\/|docs\/research\/|docs\/NOTES-INDEX\.md$|CHANGELOG\.md$|tests\/data\/notes-(?:size|uncited)-allow\.json$|artifacts\/|scratch\/|node_modules\/)/;
 
 const DAY = 864e5;
 const git = (args, opts = {}) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", ...opts });
@@ -283,8 +286,9 @@ export function scan({ today = isoToday(), days = DAYS, files = tracked(), corpu
     const head = members.find((f) => f === `${file}/README.md`) || members.sort()[0];
     const h = header(read(head));
     const date = /(\d{4}-\d{2}-\d{2})/.exec(dir)?.[1] || dateOf(head);
+    const bytes = files.filter((f) => f.startsWith(`${file}/`)).reduce((sum, f) => sum + fs.statSync(path.join(ROOT, f)).size, 0);
     const batchRow = { file, base: dir, dir: true, head, members: members.length, date, dated: datedByName(file),
-      age: Math.floor((t0 - Date.parse(date)) / DAY), bytes: 0, ...h, pinned: h.pinned };
+      age: Math.floor((t0 - Date.parse(date)) / DAY), bytes, ...h, pinned: h.pinned };
     notes.push({ ...batchRow, cited: noteCited(batchRow, corpus, mdTokens) });
   }
   const uncited = notes.filter((n) => !n.cited && !n.pinned);
