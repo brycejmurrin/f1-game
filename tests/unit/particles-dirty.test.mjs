@@ -309,8 +309,7 @@ test("#15606: drops inside the box skip the remainders and submit the same bytes
 test("#15606: rainWrap equals the double remainder bit for bit at the box edges", () => {
   const fn = read("js/fx/particles.js").match(WRAP_FN);
   assert.ok(fn, "rainWrap is in js/fx/particles.js");
-  const load = (code) => vm.runInNewContext(`(${code})`, {}, { filename: absSrc("js/fx/particles.js") });
-  const wrap = load(fn[0]), ref = load(WRAP_REF);
+  const [wrap, ref] = vm.runInNewContext(`[${fn[0]}, ${WRAP_REF}]`, {}, { filename: absSrc("js/fx/particles.js") });
   const rng = makeRng(15606);
   for (const span of [8, 18]) {
     const qs = [0, -0, NaN, Infinity, -Infinity, Number.MIN_VALUE, -Number.MIN_VALUE];
