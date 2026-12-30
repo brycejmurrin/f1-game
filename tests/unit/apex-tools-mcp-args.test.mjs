@@ -16,6 +16,7 @@ import { CONTRACT, createGateway } from "../../tools/mcp/chat-gateway.mjs";
 import { inputSchemaDigest } from "../../tools/mcp/doctor-catalog.mjs";
 import { ROOT, MCP, rpc, callCli, callTools, jid } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { scaledMs } from "../helpers/load-scale.mjs";
 
 // 2026-10-10: a tool must say what it needs. Ten first calls in one session came back bad_args with no way forward
 // ("arguments must match one of the advertised types", "tool needs file"); the survey dropped `cams` and still said ok.
@@ -110,7 +111,7 @@ test("track model inventory forwards the exact continuation version through MCP 
   assert.deepEqual(argv.slice(2), ["--track", "spa", "--offset", "1", "--limit", "1",
     "--expected-version", expectedVersion, "--include-unused"]);
 
-  const raw = spawnSync(argv[0], argv.slice(1), { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+  const raw = spawnSync(argv[0], argv.slice(1), { cwd: ROOT, encoding: "utf8", timeout: scaledMs(30000) });
   assert.equal(raw.status, 1, raw.error?.message || raw.stderr || raw.stdout);
   const refusal = JSON.parse(raw.stdout);
   assert.equal(refusal.error, "inventory_version_mismatch");
@@ -529,7 +530,8 @@ test("serve-http answers /healthz and a JSON-RPC tools/list on loopback, then st
   });
   try {
     let health = null;
-    for (let i = 0; i < 60 && !health; i++) {
+    const healthTries = Math.max(60, Math.ceil(scaledMs(15000) / 250));
+    for (let i = 0; i < healthTries && !health; i++) {
       try { health = await req("GET", "/healthz"); } catch { await new Promise((r) => setTimeout(r, 250)); }
     }
     assert.ok(health, "serve-http never answered /healthz");
@@ -560,7 +562,7 @@ test("serve-http prints EADDRINUSE and exits 1", async () => {
   child.stderr.on("data", (d) => { stderr += d; });
   try {
     const code = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`serve-http still running\n${stderr}`)), 20000);
+      const timer = setTimeout(() => reject(new Error(`serve-http still running\n${stderr}`)), scaledMs(20000));
       child.on("exit", (c) => { clearTimeout(timer); resolve(c); });
     });
     assert.equal(code, 1, stderr);
@@ -657,7 +659,7 @@ test("Apex and the raw CLI sum each prepared survey track's shot count", () => {
     [[...firstLocations, "spa/la-source"], [6, 3], 195000],
   ]) {
     const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--tracks", tracks.join(","),
-      "--locations", locations.join(","), "--gl", "swiftshader", "--dry-run"], { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+      "--locations", locations.join(","), "--gl", "swiftshader", "--dry-run"], { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: scaledMs(60000) });
     const mcp = callCli("apex_shot_survey", { tracks, locations, dryRun: true });
     for (const result of [cli, mcp]) {
       assert.equal(result.status, 0, result.stderr);
@@ -688,7 +690,7 @@ test('custom survey collection flows through the location catalog and async job 
     assert.deepEqual(plan.shots[0].target, locations[0].target);
     const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/shot/shot-survey.mjs"), "--track", id, "--designs", file,
       "--location", `${id}/pond-1`, "--angles", "overhead", "--gl", "swiftshader", "--dry-run"],
-    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 60000 });
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: scaledMs(60000) });
     assert.equal(cli.status, 0, cli.stderr);
     const local = JSON.parse(cli.stdout);
     assert.deepEqual(local.tracks, [id]);

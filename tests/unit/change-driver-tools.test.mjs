@@ -23,6 +23,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { scaledMs } from "../helpers/load-scale.mjs";
 const run = (args, opts = {}) => {
   try {
     return { out: execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", ...opts }), status: 0 };
@@ -561,7 +562,7 @@ test("#12983: run-group --help / -h print usage and files without spawning a tes
     ["tools/ci/run-group.mjs", "test:service-worker", "--help"],
     ["tools/ci/run-group.mjs", "test:service-worker", "-h"],
   ]) {
-    const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", timeout: scaledMs(30_000) });
     assert.equal(r.status, 0, `${args.join(" ")} stderr=${r.stderr}`);
     assert.equal(r.stderr, "", "help must not run tests");
     assert.ok(r.stdout.startsWith(USAGE), "help prints run-group usage, not node’s");
@@ -573,7 +574,7 @@ test("#12983: run-group --help / -h print usage and files without spawning a tes
     }
   }
   assert.equal(
-    spawnSync(process.execPath, ["tools/ci/run-group.mjs", "test:nope", "--help"], { cwd: ROOT, encoding: "utf8", timeout: 30_000 }).status,
+    spawnSync(process.execPath, ["tools/ci/run-group.mjs", "test:nope", "--help"], { cwd: ROOT, encoding: "utf8", timeout: scaledMs(30_000) }).status,
     2,
   );
 });
@@ -590,7 +591,7 @@ test("#10270: no step in ci.yml's sweeps job runs a bare node --test", () => {
   assert.deepEqual(runners.map((l) => l.includes("--files=")), [true, true]);
 });
 
-test("verify-change --json heartbeats file progress on stderr and keeps stdout JSON", { timeout: 20_000 }, async (t) => {
+test("verify-change --json heartbeats file progress on stderr and keeps stdout JSON", { timeout: scaledMs(20_000) }, async (t) => {
   const env = driverEnv(t);
   env.VERIFY_CHANGE_HEARTBEAT_MS = "500";
   const stub = env.PATH.split(path.delimiter)[0];
@@ -609,6 +610,10 @@ setTimeout(() => process.exit(0), 2200);
   const child = spawn(process.execPath, ["tools/ci/verify-change.mjs", "--fast", "--json", "docs/TESTING.md"], {
     cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"],
   });
+  // Kill before driverEnv's after-hook deletes the PATH stub: a timed-out test
+  // otherwise leaves verify-change running, PATH falls through to real node,
+  // and the child starts the full tooling-fast floor.
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
   let stdout = "";
   const beats = [];
   child.stdout.setEncoding("utf8");
