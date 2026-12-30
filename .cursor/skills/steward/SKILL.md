@@ -35,6 +35,6 @@ Tick every Plan item before ready. On a draft: `node tools/ci/closing-refs.mjs -
 
 - Never merge, rebase, force-push, `--no-verify`, push to the deploy branch, or touch another lane's PR sweep.
 - Never add `hold`, `config-ok`, `priority`, `ratchet-raise`, `deploy:red`, or `ready` yourself.
-- Ratchet red: skill `ratchet-triage`; ship/PR body stops: skill `pr-ship-debug`; subagents: skill `cursor-subagent-play`.
+- Ratchet red: skill `ratchet-triage`; ship/PR body stops: skill `pr-ship-debug`; subagents (`CHILD_TOOLS`, `VERIFIED_PATHS`): vendors.md § Cursor cloud agent.
 - CI run acts (cancel, re-run jobs, dispatch) are orchestrator-only ([`ci-run-acts.md`](../../../.claude/skills/dispatcher/references/ci-run-acts.md)).
 - Bryce's `hold` vetoes; only his click lifts it.

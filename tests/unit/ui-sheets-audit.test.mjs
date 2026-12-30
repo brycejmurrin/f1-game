@@ -454,8 +454,18 @@ function standingsCard(over) {
     available: () => true, append(parent, id, build, name) { card = { model: build(), name }; } } } });
   vm.runInContext(src("js/share/share-card-data.js"), h.ctx, { filename: absSrc("js/share/share-card-data.js") });
   h.api.buildStandings();
-  return { ...card, title: h.dom.byId("standings-title").textContent };
+  const marked = rowsOf(h.dom.byId("standings-body")).filter((r) => r.classList.contains("you")).map(nameOf);
+  return { ...card, marked, title: h.dom.byId("standings-title").textContent };
 }
+
+test("STANDINGS and its share card mark the saved Season seat, not the last one-off GP's car (#15719)", () => {
+  // The last grid has the player in a. A save with no seat (a career, or an older one) keeps the grid's answer.
+  for (const [save, name, code] of [[{ you: "b" }, "BBB  Bravo", "BBB"], [{}, "AAA  Alpha", "AAA"]]) {
+    const { marked, model } = standingsCard(save);
+    assert.deepEqual(marked, [name]);
+    assert.deepEqual(Array.from(model.rows.filter((r) => r.you), (r) => r.code), [code]);
+  }
+});
 
 test("the STANDINGS share card names the sprint, or the round, its screen names (#15380)", () => {
   const config = { trackIds: ["bahrain", "jeddah", "melbourne"], sprint: true };
