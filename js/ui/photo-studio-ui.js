@@ -481,10 +481,21 @@ function create(G, deps) {
     if (framePicked || st.aspect === want) return;
     st.aspect = want; guides(); SettingRow.paint(frameRow, st.aspect);
   }
+  // A frame or caption that cannot be composed goes back, with its rows and guides (#15805).
+  function reframe(apply) {
+    const prior = [st.aspect, st.postcard, framePicked];
+    apply(); guides();
+    try { recompose(true); }
+    catch (e) {
+      [st.aspect, st.postcard, framePicked] = prior; guides();
+      SettingRow.paint(frameRow, st.aspect); SettingRow.paint(captionRow, st.postcard ? "on" : "off");
+      Log.warn("ui", "recompose failed", e); say("Photo not changed: " + PhotoStudio.text(e.message, 120) + ". Try again.");
+    }
+  }
   const frameRow = select("Frame", [["scene", "Full scene"], ["wide", "16:9"], ["square", "1:1"], ["portrait", "4:5"]],
-    () => st.aspect, (v) => { if (!st.busy) { framePicked = true; st.aspect = v; guides(); recompose(true); } }, "ps-aspect");
+    () => st.aspect, (v) => { if (!st.busy) reframe(() => { framePicked = true; st.aspect = v; }); }, "ps-aspect");
   const captionRow = select("Caption", [["off", "Off"], ["on", "Postcard"]],
-    () => st.postcard ? "on" : "off", (v) => { if (!st.busy) { st.postcard = v === "on"; recompose(true); } }, "ps-postcard");
+    () => st.postcard ? "on" : "off", (v) => { if (!st.busy) reframe(() => { st.postcard = v === "on"; }); }, "ps-postcard");
   const composition = fold("composition", "COMPOSITION", [
     select("Guide", [["off", "Off"], ["thirds", "Thirds"], ["centre", "Centre"]], () => st.grid, (v) => { st.grid = v; guides(); }, "ps-grid-select"),
     coaching(),
@@ -1144,8 +1155,10 @@ function create(G, deps) {
       try {
         if (gen !== st.generation) return;
         if (image.width > 8192 || image.height > 8192) throw new Error("Choose a photo with a less extreme aspect ratio");
+        const prior = st.aspect;
         followShape(image.height > image.width); opts.aspect = st.aspect;
-        keepSource(image, opts); showReview(); say("Personal photo imported. Save it or use it as your menu background.");
+        try { keepSource(image, opts); } catch (e) { st.aspect = prior; guides(); SettingRow.paint(frameRow, prior); throw e; }
+        showReview(); say("Personal photo imported. Save it or use it as your menu background.");
       }
       finally { image.close(); }
     } catch (e) { if (gen === st.generation) say("This photo could not be opened: " + PhotoStudio.text(e.message)); }

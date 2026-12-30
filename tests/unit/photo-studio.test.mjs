@@ -1864,6 +1864,29 @@ test("deferred capture keeps its requested composition; recrop retains the uncro
   assert.equal(b.canvasOps.length, count, "close releases the recrop source");
 });
 
+test("a frame or caption that cannot be composed goes back, and a retry applies it (#15805)", async () => {
+  let fail = false;
+  const b = boot({ thumbnail: () => { if (fail) throw new Error("No memory"); return "data:image/jpeg;base64,ZmFrZQ=="; } });
+  b.api.open({ source: "garage" });
+  assert.equal(await b.api.capture(), true);
+  const pick = (id, value) => { const el = b.dom.byId(id); el.value = value; el.dispatchEvent({ type: "change", target: el }); };
+  const root = b.dom.byId("photo-studio"), before = b.api.state();
+  const slot = b.dom.byId("ps-background-slot").textContent;
+  fail = true;
+  for (const [id, value] of [["ps-aspect", "portrait"], ["ps-postcard", "on"]]) pick(id, value);
+  assert.equal(b.api.state().aspect, before.aspect);
+  assert.equal(b.api.state().postcard, false);
+  assert.equal(b.dom.byId("ps-aspect").value, before.aspect);
+  assert.equal(b.dom.byId("ps-postcard").value, "off");
+  assert.equal(root.dataset.aspect, before.aspect);
+  assert.equal(b.dom.byId("ps-background-slot").textContent, slot);
+  assert.match(b.dom.byId("ps-message").textContent, /not changed.*No memory/);
+  fail = false;
+  pick("ps-aspect", "square");
+  assert.equal(b.api.state().aspect, "square");
+  assert.equal(b.api.state().width, b.api.state().height);
+});
+
 test("coaching is optional DOM content; presets cannot move a pending capture", async () => {
   let resolve; const b = boot({ readback: new Promise((r) => { resolve = r; }) });
   b.api.open({ source: "garage" }); const pending = b.api.capture();
