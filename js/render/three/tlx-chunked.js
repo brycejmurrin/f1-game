@@ -654,7 +654,7 @@
     // stale references to a live world's chunks, and free() still empties it.
     const _visList = [];
     const _ic = new Int32Array(1024);
-    // One geometry per pass slot (0 main, 1 mirror, 2 shadow, 3 first extra cascade lab) holding the visible chunks'
+    // One geometry per pass slot (0 main, 1 mirror, 2 shadow: the sun on fineCells' list, 3 first extra cascade lab) holding the visible chunks'
     // indices. The chunks already share vertex attributes, so concatenating
     // indices draws the same triangles. A repeated visible set returns the
     // cached geometry and does not touch the index buffer.
@@ -786,7 +786,7 @@
       bs.radius = Math.hypot(x1 - cx, y1 - cy, z1 - cz) || 0;
       return g;
     }
-    // MIRROR FINE CULL (docs/archive/notes/RENDER-FRAME-COST-2026-11-18.md). A draw chunk is a k x k block of cells, culled
+    // MIRROR AND SUN FINE CULL (docs/archive/notes/RENDER-FRAME-COST-2026-11-18.md). A draw chunk is a k x k block of cells, culled
     // on the block's box: one cell inside the mirror's draw-distance cap drew the whole block (monaco, phone tier:
     // 96,079 mirror triangles into 138x39, 24,510 when each cell is culled on its own box). fineCells(mesh) is the
     // same record as its cells: a list cull() and mergeVisible() take in place of mesh.chunks, built on first use.

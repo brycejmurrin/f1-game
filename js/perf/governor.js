@@ -749,7 +749,7 @@ function setThermalDrift(on) {
 function resyncDrift() { if (_driftWant && !_drift) setThermalDrift(true); }
 // Why: docs/GOVERNOR-RATIONALE.md §gov-39.
 function _shedDprBoost() {
-  if (!_gfx || typeof _gfx.getDprBoost !== "function" || !(_gfx.getDprBoost() > 0)) return false;
+  if (_tierHold || !(_gfx?.getDprBoost?.() > 0)) return false;
   if (!_gfx.setDprBoost(0)) return false;
   _govCool = 30; _downHold = _chargeCut();
   Log.warn("gfx", "RESOLUTION MAX: frame budget missed, DPR boost off (back to the tier's cap)");

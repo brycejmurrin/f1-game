@@ -169,8 +169,9 @@ const PhoneRecorder = (function () {
         return { pick: (L.RendererPicker && L.RendererPicker.liveBackend && L.RendererPicker.liveBackend()) || "",
           api: t && t.api || null, path: t && t.path || null, pin: t && t.pin != null ? String(t.pin) : null }; }, null),
       // Per-subsystem JS ms/frame over the span ring's last ~8.5 s (PerfSpans is ON only while recording).
+      // mean and n are PerfSpans' running totals since the page loaded: on a 1 ms clock only a mean separates 0.6 ms from 0.9 ms. All are CPU time.
       spans: safe(() => { const st = L.PerfSpans.stats(); const o = {};
-        for (const k of Object.keys(st)) o[k] = { p50: st[k].p50, p95: st[k].p95, p99: st[k].p99 }; return o; }, null),
+        for (const k of Object.keys(st)) o[k] = { mean: st[k].mean, n: st[k].n, p50: st[k].p50, p95: st[k].p95, p99: st[k].p99 }; return o; }, null),
       visibility: safe(() => document.visibilityState, null),
       // The backend's GPU frame timer (three's timestamp feature: WebGPU timestamp-query or
       // EXT_disjoint_timer_query_webgl2). Read only; GPU TEST turns it on. ms -1 = no result.

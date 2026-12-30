@@ -11,9 +11,12 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/gpu-test-run.js"), "utf8");
 const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
+const SUMMARY = readFileSync(join(ROOT, "js/perf/bench-summary.js"), "utf8");
+const GOVERNOR = readFileSync(join(ROOT, "js/perf/governor.js"), "utf8");
 const load = () => {
   const ctx = { performance: { now: () => 0 } };
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInNewContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
   return vm.runInNewContext(SRC + "\n;GpuTestRun", ctx, { filename: absSrc("js/perf/gpu-test-run.js") });
 };
 const J = (x) => JSON.parse(JSON.stringify(x));   // the VM's arrays and objects carry its realm's prototypes
@@ -76,7 +79,7 @@ test("gpu-test-run fillSlope: frame p50 against scale squared; flat when the fra
 });
 
 const CAPTURE_SRC = readFileSync(join(ROOT, "js/perf/bench-capture.js"), "utf8");
-function lifecycle({ supported = true, initiallyOn = false, queryThrows = false, start = () => true, boost = null, gpuDevice = null, mirror = null } = {}) {
+function lifecycle({ supported = true, initiallyOn = false, queryThrows = false, start = () => true, boost = null, gpuDevice = null, mirror = null, governed = false } = {}) {
   let now = 1000, next = 0, live = false, timerOn = initiallyOn;
   const callbacks = new Map(), writes = [], store = new Map();
   let samples = 0, sampleAt = -1, gpuMs = 4;
@@ -104,6 +107,8 @@ function lifecycle({ supported = true, initiallyOn = false, queryThrows = false,
     localStorage: { getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   });
   vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  if (governed) governGame(ctx, gfx);
+  vm.runInContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
   vm.runInContext(CAPTURE_SRC + "\n" + SRC, ctx, { filename: "vm-composite:bench-capture+gpu-test-run" });
   const { G, B } = vm.runInContext("({ G: GpuTestRun, B: BenchCapture })", ctx);
   function frame(ms = 0) {
@@ -115,7 +120,7 @@ function lifecycle({ supported = true, initiallyOn = false, queryThrows = false,
     frame();
     for (let i = 0; i < G.PHASES.length; i++) { frame(G.SETTLE_MS + 1); frame(G.MEASURE_MS + 1); }
   }
-  return { G, B, gfx, frame, complete, writes, timerOn: () => timerOn,
+  return { G, B, ctx, gfx, frame, complete, writes, timerOn: () => timerOn,
     sample(n, age = 0, ms = 4) { samples = n; sampleAt = now - age; gpuMs = ms; } };
 }
 
@@ -300,3 +305,81 @@ test("GPU TEST boost phase: the session's first deploy, its worst frame and the 
   assert.deepEqual(calls, [true, false], "no other phase touches BOOST");
 });
 
+
+// #15642: the real governor over a frame whose cost answers to scale, boost and tier, so an unheld run sheds all it can.
+function governGame(ctx, gfx) {
+  let scale = 1, boost = 3;
+  Object.assign(gfx, { isMobile: true, getRenderScale: () => scale, setRenderScale: (s) => { s = Math.max(0.5, Math.min(1, s)); if (s === scale) return false; scale = s; return true; },
+    getDprBoost: () => boost, setDprBoost: (n) => { if (n === boost) return false; boost = n; return true; } });
+  ctx.window = { __APEX_BUILD: 1 };
+  ctx.Log = { info() {}, warn() {} };
+  ctx.GameStore = { store: { raw: () => null, rawSet: () => true, rawDel: () => true } };
+  delete ctx.PerfGov;
+  vm.runInContext(GOVERNOR, ctx, { filename: absSrc("js/perf/governor.js") });
+  ctx.gov = vm.runInContext("PerfGov", ctx);
+  ctx.gov.init(gfx);
+  ctx.quality = () => ({ hold: ctx.gov.tierHold(), autoRes: ctx.gov.autoRes(), tier: ctx.gov.tier(), scale, boost });
+}
+const slow = (h, n = 3000) => { for (let i = 0; i < 600; i++) h.ctx.gov.tick(16.7); for (let i = 0; i < n; i++) { const q = h.ctx.quality(); h.ctx.gov.tick(i % 20 === 0 ? 12 : (q.boost ? 6 : 0) + 24 * q.scale - 2 * q.tier); } };
+const OWN = { hold: false, autoRes: true, tier: 0, scale: 1, boost: 3 };
+
+test("GPU TEST holds tier, scale and DPR boost through over-budget frames, and an unheld governor sheds them (#15642)", async () => {
+  const free = lifecycle({ governed: true });
+  slow(free);
+  assert.equal(free.ctx.quality().boost, 0, "normal play still sheds the boost");
+  assert.ok(free.ctx.quality().scale < 1 || free.ctx.quality().tier > 0, "and then the picture");
+
+  let atStart = null;
+  const h = lifecycle({ governed: true, start: () => { atStart = h.ctx.quality(); return true; } });
+  let result;
+  await h.G.start({ onDone: (r) => { result = r; } });
+  assert.deepEqual([atStart.hold, atStart.autoRes], [true, false], "held before the race starts");
+  slow(h);
+  assert.deepEqual(h.ctx.quality(), { ...OWN, hold: true, autoRes: false });
+  h.complete();
+  assert.equal(result.reason, "complete");
+  assert.deepEqual(h.ctx.quality(), OWN, "finish gives all of it back");
+  for (const p of result.phases) {
+    const at = { tier: 0, scale: h.G.PHASES.find((x) => x.id === p.id).scale || 1, autoRes: false };
+    assert.deepEqual(J(p.quality), { held: true, start: at, end: at, changes: 0 }, p.id);
+  }
+});
+
+for (const how of ["stop", "a thrown frame", "a refused start", "a thrown start"]) {
+  test(`GPU TEST gives tier, scale and DPR boost back after ${how} (#15642)`, async () => {
+    const h = lifecycle({ governed: true, start: () => { if (how === "a thrown start") throw new Error("no race"); return how !== "a refused start"; } });
+    await h.G.start();
+    if (how === "stop") { h.frame(); h.gfx.setRenderScale(0.5); h.gfx.setDprBoost(0); h.G.stop(); }
+    if (how === "a thrown frame") { h.frame(); h.gfx.setRenderScale(0.5); h.ctx.SoakRun.status = () => { throw new Error("frame threw"); }; h.frame(16); }
+    assert.equal(h.G.active(), false);
+    assert.deepEqual(h.ctx.quality(), OWN);
+    if (how === "a thrown frame") assert.equal(h.G.status().reason, "error");
+  });
+}
+
+test("GPU TEST: auto-resolution turned back on mid-run is off again from the next phase, and still restored (#15642)", async () => {
+  const h = lifecycle({ governed: true }); let result;
+  await h.G.start({ onDone: (r) => { result = r; } });
+  h.frame(); h.ctx.gov.setAutoRes(true);
+  for (let i = 0; i < h.G.PHASES.length; i++) { h.frame(h.G.SETTLE_MS + 1); h.frame(h.G.MEASURE_MS + 1); }
+  assert.deepEqual(J(result.phases.slice(0, 2).map((p) => p.quality.start.autoRes)), [true, false]);
+  assert.deepEqual(h.ctx.quality(), OWN);
+});
+
+test("a measured window stores each span's mean and count inside the window, and counts quality changes (#15642)", () => {
+  const h = lifecycle({ governed: true }), S = vm.runInContext("PerfSpans", h.ctx);
+  let at = 0; h.ctx.performance.now = () => at;
+  const span = (name, ms) => { S.begin(name); at += ms; S.end(name); };
+  S.on(true);
+  for (let i = 0; i < 10; i++) span("render", 9);   // before the window
+  const w = h.G.watch();
+  for (let i = 0; i < 10; i++) { span("render", i < 6 ? 1 : 0); span("hud", 2); }
+  h.gfx.setRenderScale(0.8); w.note(); w.note();
+  const r = J(w.end());
+  assert.deepEqual(r.spans, { unit: "CPU ms", frame: { n: 0, mean: null }, physics: { n: 0, mean: null }, render: { n: 10, mean: 0.6 }, hud: { n: 10, mean: 2 } });
+  assert.deepEqual(r.quality, { held: false, start: { tier: 0, scale: 1, autoRes: true }, end: { tier: 0, scale: 0.8, autoRes: true }, changes: 1 });
+  assert.equal(S.isOn(), true, "a recorder's spans stay on");
+  S.on(false);
+  h.G.watch().end();
+  assert.equal(S.isOn(), false, "spans the window turned on go off again");
+});
