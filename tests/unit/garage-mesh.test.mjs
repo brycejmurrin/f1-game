@@ -634,8 +634,6 @@ test("garage glare and fixture energy stay under the bloom knee at default knobs
     "floor uplights keep a small glareW, not the old 0.5");
   assert.match(scene, /const LED_OPTS = \{ emissive: 0\.[4567]/,
     "LED faces stay lit without an HDR 1.0 push over the bloom threshold");
-  assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,
-    "noDepthTest ghost smeared a duplicate car under the floor slab");
 });
 
 test("floor reflection draws after the room so depth clips the mirror", () => {

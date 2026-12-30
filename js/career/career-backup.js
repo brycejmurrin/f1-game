@@ -777,6 +777,20 @@ const CareerBackup = (function () {
     log("warn", "career backup: import refused, no restore point for " + step.id + " (" + ((saved && saved.reason) || "capture-failed") + ")");
     return { ok: false, durable: false, reason: "undo-unavailable", detail: (saved && saved.reason) || "capture-failed", slot: step.id, written: [] };
   }
+  // Take back the restore points of every slot the import did not write (#15523): on a full history each
+  // one pushed out the oldest. Slots run side by side, so a stuck IndexedDB costs one timeout, not one a slot.
+  // Null when there is nothing to take back: the caller then awaits nothing.
+  function dropUnusedPoints(points, written) {
+    const unused = [...points].filter(([step]) => !written.includes(step.id));
+    if (!unused.length || typeof CareerRestorePoints === "undefined" || !CareerRestorePoints.uncapture) return null;
+    return Promise.all(unused.map(async ([step, saves]) => {
+      for (const saved of saves.reverse()) {
+        let r;
+        try { r = await CareerRestorePoints.uncapture(step.f, step.i, saved); } catch (_) { r = null; }
+        if (!r || !r.ok) { log("warn", "career backup: unused restore point kept for " + step.id + " (" + ((r && r.reason) || "uncapture-failed") + ")"); return; }
+      }
+    }));
+  }
   async function applyWithUndo(envelope, opts) {
     const o = opts || {};
     const checked = validate(envelope, o.rawText);
@@ -796,7 +810,7 @@ const CareerBackup = (function () {
       if (Array.isArray(ch.keys)) for (const k of ch.keys) foreign.keys.add(k);
     }) : null;
     try {
-      const captured = [];
+      const captured = [], points = new Map();   // points: step -> its captures, oldest first
       const previousOf = (step) => s && typeof CareerRestorePoints !== "undefined" ? s.get(Career.slotKey(step.f, step.i), null) : null;
       // Round 0 captures every saved destination; later rounds only a live
       // slot the career itself saved meanwhile (ownLiveSave), re-pinned.
@@ -813,10 +827,18 @@ const CareerBackup = (function () {
           const requireSheets = step.sheets.writes.length > 0 || step.sheets.removes.length > 0;
           try { saved = await CareerRestorePoints.capture(step.f, step.i, previous, { reason: "before-import", requireSheets }); } catch (_) { saved = null; }
           const refused = refusedCapture(step, saved);
-          if (refused) return refused;
+          if (refused) {
+            const dropping = dropUnusedPoints(points, []);
+            if (dropping) await dropping;
+            return refused;
+          }
+          points.set(step, (points.get(step) || []).concat(saved));
         }
       }
-      return applyCore(envelope, Object.assign(o, { expectedRevisions: expected, expectedSheetRevisions: expectedSheets }), UNDO_READY);
+      const result = applyCore(envelope, Object.assign(o, { expectedRevisions: expected, expectedSheetRevisions: expectedSheets }), UNDO_READY);
+      const dropping = dropUnusedPoints(points, result.written || []);
+      if (dropping) await dropping;
+      return result;
     } finally {
       if (unsubscribe) unsubscribe();
     }

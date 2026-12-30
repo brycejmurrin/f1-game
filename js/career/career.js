@@ -28,11 +28,13 @@ const BUDGET_UPGRADE = [2500, 5000, 9000];   // cost to reach level 1 / 2 / 3
 
 
 // Team development: stat points, 0.25 % pace each. TDEV_MAX is the import clamp;
-// a winter climbs to TDEV_REACH ±3 (±0.75 %, ~2.9 TIER_V steps; #5047, docs/CAREER.md).
+// a winter climbs to TDEV_REACH ±3 (±0.75 %, ~0.8 of a tier step as raced; #5047, docs/CAREER.md).
 const TDEV_MAX = 8;
 const TDEV_SHOVE = 2;
 const TDEV_REACH = 3;   // the fixed point of tdevStep(x, ±TDEV_SHOVE); pinned by career-parts-regs.test.mjs
 const TDEV_TO_PACE = 0.0025;
+// One skill for every team when the winter report ranks cars: the grid mean (SKILL_BASE + 0.84 x SKILL_SPAN, js/data/driver-ratings.js).
+const RANK_SKILL = 0.968;
 
 const MYTEAM_WORKS = 900;
 
@@ -200,6 +202,9 @@ function conflicted() { return blocked(); }
 function active() { return career != null; }
 function slot() { return { flavour: slotFlavour, i: slotIdx }; }
 
+function saveVersion(raw) {
+  return typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(raw.v) : Number(raw.v);
+}
 function migrateSlots() {
   const found = [];
   const legacy = store.get("career", null);
@@ -215,7 +220,7 @@ function migrateSlots() {
     // A save this build cannot open stays at its source key (#6327): moving a
     // "damaged" marker cleared the legacy key and left a slot nothing reads.
     if (!c || typeof c !== "object" || Array.isArray(c)) continue;
-    const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(c.v) : Number(c.v);
+    const v = saveVersion(c);
     if (v == null || Number.isNaN(v) || v > GameStore.CAREER_V) continue;
     const f = flavourIn(c && c.flavour);
     // A migration killed between its two writes left the copy in a slot: clear the
@@ -236,7 +241,7 @@ const blockedSlot = (f, i) => {
   const raw = store.get(slotKey(f, i), null);
   if (raw == null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) return "damaged";
-  const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(raw.v) : Number(raw.v);
+  const v = saveVersion(raw);
   if (v == null || Number.isNaN(v)) return "damaged";
   return v > GameStore.CAREER_V ? "newer" : null;
 };
@@ -1932,7 +1937,12 @@ function rolloverApply() {
   const winterBefore = winterSeats.map((seat) => ({ seat, rating: ratingOf(seat) }));
   const teamBefore = { ...career.tdev };
   const seasonGrid = Teams.LIST.filter((t) => Teams.isReal(t) || t.id === career.team);
-  const teamOrder = (dev) => seasonGrid.slice().sort((a, b) => ((Teams.TIER_V && Teams.TIER_V[b.tier] || 1) * (1 + (dev[b.id] || 0) * TDEV_TO_PACE)) - ((Teams.TIER_V && Teams.TIER_V[a.tier] || 1) * (1 + (dev[a.id] || 0) * TDEV_TO_PACE)) || a.id.localeCompare(b.id)).map((t) => t.id);
+  // The race's own scale (AiPace.base): the trim reads the bare tier, development multiplies outside it.
+  const racePace = (t, dev) => {
+    const v = Teams.TIER_V && Teams.TIER_V[t.tier] || 1;
+    return v * (1 + (dev[t.id] || 0) * TDEV_TO_PACE) * (typeof AiDrive !== "undefined" ? AiDrive.paceTrim(v * RANK_SKILL) : 1);
+  };
+  const teamOrder = (dev) => seasonGrid.slice().sort((a, b) => racePace(b, dev) - racePace(a, dev) || a.id.localeCompare(b.id)).map((t) => t.id);
   const ranksBefore = teamOrder(teamBefore);
   const buildsBefore = JSON.stringify(career.aiParts || {});
   const oldEra = era();

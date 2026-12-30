@@ -45,6 +45,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { walk } from "../helpers/store-key-scan.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 
 
 // The literal type a written value has, or null when it is not a literal we can
@@ -165,12 +166,12 @@ test("the scanner resolves an aliased key, which is how the defect hid", () => {
 });
 
 // ── the time-trial board: v1 → v2 (R3-PERSISTENCE-4) ────────────────────────
-function loadStore(seed = {}) {
+function loadStore(seed = {}, globals = {}) {
   const disk = new Map(Object.entries(seed));
   const sb = {
     Math, JSON, Object, Array, String, Number, Map, Set, isNaN, isFinite, console,
     localStorage: makeStorage(disk),
-    Log: { warn() {}, info() {} }, Teams: { LIST: [] },
+    Log: { warn() {}, info() {} }, Teams: { LIST: [] }, ...globals,
   };
   sb.window = sb; sb.addEventListener = () => {};
   const ctx = vm.createContext(sb);
@@ -269,4 +270,35 @@ test("store.write refuses NaN and Infinity: ok:false, nothing cached, nothing on
   const { GameStore } = loadStore();
   assert.equal(GameStore.store.write("k", 3).ok, true, "a finite number still writes");
   assert.equal(GameStore.store.get("k", 7), 3);
+});
+
+// ── the joined key is kept, not rebuilt per read (#15553 m1) ────────────────
+test("a warm store.get allocates no string (#15553)", () => {
+  const files = ["js/career/save-migrate.js", "js/core/store.js"].map((f) => path.join(ROOT, f));
+  // Several keys in turn: with one literal key V8 folds the join away and the old code passes too.
+  const r = allocPerCall(`(() => { const s = GameStore.store, keys = ["adaptiveAssist", "shiftCue", "spotter", "colorCues"];
+    for (const k of keys) s.set(k, "off");
+    return (i) => { const k = keys[i & 3]; if (s.get(k, "x") !== "off" || s.getStored(k) !== "off") throw new Error("wrong value"); }; })()`, { prelude: files });
+  assert.equal(r.gcInside, false);
+  assert.equal(r.bytesPerCall, 0, `store.get + getStored allocate ${r.bytes} B over 20000 calls`);
+});
+
+test("a key with and without the apex26. prefix is one entry, and the kept keys are capped (#15553)", () => {
+  const maps = [];
+  class SpyMap extends Map { constructor(...a) { super(...a); maps.push(this); } }
+  const { GameStore, disk } = loadStore({}, { Map: SpyMap });
+  const { store } = GameStore;
+  store.set("probe", 1);
+  assert.equal(store.get("apex26.probe", 0), 1);
+  store.set("apex26.probe", 2);
+  assert.equal(store.get("probe", 0), 2);
+  assert.equal(disk.get("apex26.probe"), "2");
+  assert.equal(disk.has("apex26.apex26.probe"), false);
+
+  const kept = maps.filter((m) => m.get("probe") === "apex26.probe" && m.get("apex26.probe") === "apex26.probe");
+  assert.equal(kept.length, 1, "one map holds the joined keys");
+  let peak = 0;
+  for (let i = 0; i < 3000; i++) { store.hasOnDisk("gen." + i); peak = Math.max(peak, kept[0].size); }
+  assert.ok(peak <= 512, `the key map reached ${peak} entries`);
+  assert.equal(store.get("probe", 0), 2, "a key dropped at the cap still reads its entry");
 });

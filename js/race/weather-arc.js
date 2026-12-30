@@ -24,7 +24,22 @@ const WeatherArc = (function () {
   const intOf = (w) => INTENSITY[w] || 0;
   const STORM_AT = 1.25;
 
-  const TAU_WET = 8, TAU_DRY = 36;   // seconds to wet and dry the road
+  const TAU_WET = 8, TAU_DRY = 36;   // seconds to wet and dry the road (drying: at DRY_REF_LAPS)
+  // A road dries slower in a longer race: ×sqrt(laps / 5), held between ×1 and ×3 (full at 45 laps). GAME BALANCE,
+  // not a measurement: at one fixed lag slicks were back 1-4 laps after the rain at any distance (#15545 W10).
+  // The arc carries its own value (`tauD`); tauDOf is the one read of it.
+  const DRY_REF_LAPS = 5, DRY_K_MAX = 3;
+  const tauDFor = (laps) => TAU_DRY * Math.min(DRY_K_MAX, Math.max(1, Math.sqrt((laps > 0 ? laps : 0) / DRY_REF_LAPS)));
+  const tauDOf = (a) => a && a.tauD > 0 ? a.tauD : TAU_DRY;
+  // A LONG race's change need not start at the green (#15545 W9). It ends by START_END of a race driven at START_MPS,
+  // the fastest circuit's race average, so it always beats the flag; the window opens above START_LAPS laps.
+  const START_LAPS = 5, START_END = 0.9, START_MPS = 70;
+  /** Seconds from the green to a MIXED change: a hash of what both peers of a friend race already hold. */
+  function startFor(from, p, laps, len) {
+    if (!(laps > 0) || !(len > 0) || !hasRC()) return 0;
+    const lapS = len / START_MPS * START_END, room = Math.min((laps - START_LAPS) * lapS, laps * lapS - p.dur);
+    return room > 0 ? Math.floor(room * RainCells.h01([from, p.to, p.dur | 0, laps, Math.round(len), "start"].join("|"))) : 0;
+  }
   // frame.wetnessSegs length: the RainCells grid (24), fixed so a renderer can size a uniform array to it.
   const WET_SEGS = 24;
   const hasTM = () => typeof TyreModel !== "undefined" && !!TyreModel && !!TyreModel.treadFor;
@@ -40,18 +55,19 @@ const WeatherArc = (function () {
    *  The one ramp. Forecast.wetAt fills a missing w0 or dur, then calls this. */
   function wetAt(a, e) {
     if (!(e > 0)) return a.w0;
-    const w1 = w1Of(a), dur = a.dur, s = (w1 - a.w0) / dur, tau = s >= 0 ? TAU_WET : TAU_DRY;
+    const w1 = w1Of(a), dur = a.dur, s = (w1 - a.w0) / dur, tauD = tauDOf(a), tau = s >= 0 ? TAU_WET : tauD;
     const ramp = (u) => a.w0 + s * u - s * tau * (1 - Math.exp(-u / tau));
     if (e <= dur) return ramp(e);
     const wE = ramp(dur);
-    return w1 + (wE - w1) * Math.exp(-(e - dur) / (w1 >= wE ? TAU_WET : TAU_DRY));
+    return w1 + (wE - w1) * Math.exp(-(e - dur) / (w1 >= wE ? TAU_WET : tauD));
   }
 
   const P = { tauW: TAU_WET, tauD: TAU_DRY };   // one pooled param object, not one per call (#7640)
-  function segAt(a, i, n, t) {
-    P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = w1Of(a); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null;
-    return RainCells.segWet(P, RainCells.segFrac(i, n), t);
+  function segP(a, i) {
+    P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = w1Of(a); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null; P.tauD = tauDOf(a);
+    return P;
   }
+  function segAt(a, i, n, t) { return RainCells.segWet(segP(a, i), RainCells.segFrac(i, n), t); }
 
   // Price a move off slicks using the wetness of each segment. Grip-limited
   // speed scales with sqrt(grip), so the time difference is proportional to
@@ -66,7 +82,7 @@ const WeatherArc = (function () {
     let gain = forecast[tread];
     if (!gain) {
       const n = arc.w0s ? arc.w0s.length : RainCells.SEGS;
-      gain = new Float64Array(Math.ceil((arc.cell.life + 3 * TAU_DRY) / TYRE_FORECAST_STEP) + 1);
+      gain = new Float64Array(Math.ceil((arc.cell.life + 3 * tauDOf(arc)) / TYRE_FORECAST_STEP) + 1);
       for (let bin = 1; bin < gain.length; bin++) {
         const t = (bin - 0.5) * TYRE_FORECAST_STEP;
         let delta = 0;
@@ -81,7 +97,8 @@ const WeatherArc = (function () {
     return gain;
   }
   function showerStopPays(arc, tread, entry, finish, loss, entryPaid) {
-    const dryAgain = arc.cell.life + 3 * TAU_DRY;
+    const dryAgain = arc.cell.life + 3 * tauDOf(arc);
+    entry = Math.max(0, entry);   // before the shower starts the table has no row
     const end = Math.min(finish, dryAgain);
     if (entry >= end) return false;
     const gain = showerForecast(arc, tread);
@@ -105,7 +122,8 @@ const WeatherArc = (function () {
   // wander about the centreline hashed from the lap fraction alone — no curvature, no racing-line read —
   // so every car at the same (s, x) and every peer sees the same water. Only a live arc has a line: a static
   // weather (the characterization pins) is one even wetness. It dries first (up to DRYLINE_K of
-  // the wetness) when the road is part-dry; a soaked (1) or bone-dry (0) road has no line.
+  // the wetness) when the road is part-dry; a soaked (1) or bone-dry (0) road has no line. Traffic wears it only
+  // while the road is drying or steady, so rain that is ARRIVING takes it away (grooveOf, #15545 W11).
   const DRYLINE_K = 0.6, DRYLINE_W = 2.2, DRYLINE_AMP = 2.5;   // max share dried; groove half-width m; wander m
   // The 12 knots are a pure string hash: built once instead of 4 string builds + FNV passes
   // per car per step during an arc (perf hunt 7; same values, tests/unit/weather-arc grooveX).
@@ -132,6 +150,8 @@ const WeatherArc = (function () {
     const { isTimeTrial, isQuali } = deps;
 
     // The live arc: { from, to, t, dur, seq }, or null when none is armed.
+    // `t` runs from the start of the CHANGE: a MIXED arc that starts late counts up from -start,
+    // so below 0 the weather is still `from` and every "seconds until" (wetIn - t) holds the wait.
     // OFF by default — nothing starts one unless __apex.weatherArc(from, to,
     // secs) or the MIXED chip (startChangeable, below) asks for it.
     let arc = null;
@@ -261,15 +281,16 @@ const WeatherArc = (function () {
       const i = planInputs();
       return drawPlan(i.seed, i.round, o.from ?? i.from, o.laps ?? capLaps(), o.len ?? (G.track && G.track.total));
     }
-    function plannedArc(from, p, len) {
-      const a = { from, to: p.to, dur: Math.max(1, p.dur || 60), t: 0, w0: wetOf(from) };
+    function plannedArc(from, p, laps, len) {
+      const start = startFor(from, p, laps, len);
+      const a = { from, to: p.to, dur: Math.max(1, p.dur || 60), t: -start, start, tauD: tauDFor(laps), w0: wetOf(from) };
       if (hasRC() && len > 0) a.cell = RainCells.forPlan(from, a.to, a.dur, len, wetOf);
       a.wetIn = wetInOf(a); a.dryIn = dryInLocal(a);
       return a;
     }
     function previewArc(o) {
       o = o || {};
-      return plannedArc(o.from ?? planInputs().from, previewPlan(o), o.len ?? (G.track && G.track.total));
+      return plannedArc(o.from ?? planInputs().from, previewPlan(o), o.laps ?? capLaps(), o.len ?? (G.track && G.track.total));
     }
     function startChangeable(origin) {
       syncWetness(0, 1);   // snap, at every race start (changeable or not): the grid shows the road grip already has
@@ -277,17 +298,19 @@ const WeatherArc = (function () {
       const p = plan || planFor();
       base = G.raceWeather;
       const a = startArc(G.raceWeather, p.to, p.dur);
-      if (a && Number.isFinite(origin)) a.t0 = origin;
       // A LOCAL SHOWER (js/race/rain-cells.js): drawn from the start weather, the plan and the track length —
       // what both peers of a friend race already hold — so host and guest derive the same cell.
       if (a) {
         // RESTART seeds static drizzle before the arc exists. If the first tick sees rain already on,
         // reserve the full field now so an increasing rainfall can grow without restarting the audio.
         if (a.wet && a.from === "wet" && wetOf(a.to) > a.w0) reseedRain(a.i0);
-        const preview = plannedArc(a.from, p, G.track && G.track.total);
-        a.cell = preview.cell; a.wetIn = preview.wetIn; a.dryIn = preview.dryIn;
+        const preview = plannedArc(a.from, p, capLaps(), G.track && G.track.total);
+        a.cell = preview.cell; a.wetIn = preview.wetIn; a.dryIn = preview.dryIn; a.start = preview.start;
+        a.k0 = a.w0 > 0 ? 1 : 0;   // a damp grid is steady: it has its line
+        a.t0 = (Number.isFinite(origin) ? origin : a.t0) + a.start;
+        a.t = a._tt = 0 - a.start;   // never off now(): on a RESTART raceT still reads the old race
         if (a.cell && a.w0 < 0.25 && hasTM()) { showerForecast(a, 1); showerForecast(a, 2); }   // the only arcs recommendedTread prices
-        Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s" + (a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
+        Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s from " + a.start + " s" + (a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
       }
       return a;
     }
@@ -375,7 +398,7 @@ const WeatherArc = (function () {
     function rainfallAt(s) {
       const a = arc;
       if (!a) return intOf(G.raceWeather);
-      const f = Math.min(1, Math.max(0, a.t / a.dur)), peak = intAt(a, f);
+      const f = progress(a), peak = intAt(a, f);
       if (a.r0s && hasRC()) {
         const len = G.track && G.track.total;
         const start = Number.isFinite(s) && len > 0 ? RainCells.sample(a.r0s, s / len) : a.i0;
@@ -417,6 +440,8 @@ const WeatherArc = (function () {
     // A stub G without raceT (unit VMs) runs on summed dt instead.
     let ownT = 0;
     const now = () => Number.isFinite(G.raceT) ? G.raceT : ownT;
+    /** Progress of the change, 0 while a late start is still to come. */
+    const progress = (a) => Math.min(1, Math.max(0, a.t / a.dur));
 
     /** Seconds into `a` at which the road turns inter-wet (0.25): 0 if it
      *  already is, null if this arc never gets there — what the engineer's
@@ -478,18 +503,43 @@ const WeatherArc = (function () {
         if (typeof a.w0 !== "number") adopt(a);
         w = RainCells.sample(segs(a), s / len);
       }
-      const k = a ? 1 : grooveFade();
+      const k = grooveK(s);
       return k > 0 && Number.isFinite(x) && len > 0 && Number.isFinite(s) ? w * (1 - k * DRYLINE_K * dryLine(s / len, x) * Math.sqrt(Math.max(0, 1 - w))) : w;
     }
     // A settling arc fades the groove over DRYLINE_FADE_S (race clock), not one tick (-8.7 % grip); other ends cut.
     const DRYLINE_FADE_S = 5;
-    let grooveEnd = null;
-    function settle() { arc = null; grooveEnd = now(); }
+    let grooveEnd = null;   // { at, a }: when the last arc let go, and the arc, whose line fades from what it had
+    function settle() { grooveEnd = { at: now(), a: arc }; arc = null; }
     function grooveFade() {
       if (grooveEnd == null) return 0;
-      const e = now() - grooveEnd;
+      const e = now() - grooveEnd.at;
       if (!(e >= 0) || e >= DRYLINE_FADE_S) { grooveEnd = null; return 0; }
       return 1 - e / DRYLINE_FADE_S;
+    }
+    /** How much of the line (0..1) arc `a` has at `s` metres: the share of the last DRYLINE_FADE_S its road was NOT
+     *  getting wetter, so the line fades in and out linearly and grip never steps. The actual rate decides
+     *  (RainCells.wettingS), never the target's direction: LEARN's held road (rain-groove.js) is steady under a
+     *  wetter target. Per segment under a local shower. `k0` is the line the road had when the arc was armed. */
+    function grooveOf(a, s) {
+      const len = G.track && G.track.total;
+      if (!hasRC()) return 0;
+      const n = a.w0s ? a.w0s.length : local(a) ? RainCells.SEGS : 1;
+      if (a._kt !== a.t || !a._kg || a._kg.length !== n) {
+        if (typeof a.w0 !== "number") adopt(a);
+        const g = a._kg && a._kg.length === n ? a._kg : new Float64Array(n), t = Math.max(0, a.t), run = Math.min(t, DRYLINE_FADE_S);
+        for (let i = 0; i < n; i++) {
+          const k0 = a.k0s ? a.k0s[i % a.k0s.length] : a.k0 ?? 1;
+          g[i] = Math.min(1, Math.max(0, (k0 * (DRYLINE_FADE_S - run) + run - RainCells.wettingS(segP(a, i), RainCells.segFrac(i, n), t, DRYLINE_FADE_S)) / DRYLINE_FADE_S));
+        }
+        a._kg = g; a._kt = a.t;
+      }
+      return n === 1 || !(len > 0) || !Number.isFinite(s) ? a._kg[0] : RainCells.sample(a._kg, s / len);
+    }
+    /** The line at `s` now: the live arc's, else what the last one left, fading; 0 in fixed weather. */
+    function grooveK(s) {
+      if (arc) return grooveOf(arc, s);
+      const f = grooveFade();
+      return f > 0 ? f * grooveOf(grooveEnd.a, s) : 0;
     }
     // The drying line (grooveX, dryLine, DRYLINE_K) is module-level and pure: see above create().
     /** What the VIEW stands on: the followed car's (camera's) position, so the
@@ -545,7 +595,7 @@ const WeatherArc = (function () {
     function dryInLocal(a) {
       if (!a.cell || !hasRC() || !(a.wetIn > 0) || treadOf(a.w0) >= 1) return null;
       const wet = (t) => treadOf(meanAt(a, t)) >= 1;
-      let lo = a.cell.life, hi = lo + 10 * TAU_DRY;
+      let lo = a.cell.life, hi = lo + 10 * tauDOf(a);
       if (!wet(lo)) { do { hi = lo; lo = Math.max(a.wetIn, lo - 2); } while (lo > a.wetIn && !wet(lo)); }
       for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (wet(m)) lo = m; else hi = m; }
       return hi;
@@ -583,7 +633,7 @@ const WeatherArc = (function () {
       if (!IDS.includes(from) || !IDS.includes(to)) return null;
       const live = !!arc;
       const w0 = live ? wetness() : wetOf(from);
-      const i0 = live ? intAt(arc, Math.min(1, arc.t / arc.dur)) : intOf(from);
+      const i0 = live ? intAt(arc, progress(arc)) : intOf(from);
       if (from === to && (!live || (Math.abs(w0 - wetOf(to)) < SETTLE && Math.abs(i0 - intOf(to)) < SETTLE))) {
         if (live) { settle(); if (G.raceWeather !== to) setWeatherLive(to, true); }
         return null;
@@ -593,9 +643,11 @@ const WeatherArc = (function () {
       // Keep a bounded snapshot of the cloud as well as the surface on a local
       // re-target, so rain does not suddenly appear over the dry sectors.
       const r0s = w0s && G.track ? Float64Array.from({ length: 128 }, (_, i) => rainfallAt(RainCells.segFrac(i, 128) * G.track.total)) : null;
+      const len = G.track ? G.track.total : 0, k0 = grooveK();
+      const k0s = w0s ? w0s.map((_, i) => grooveK(RainCells.segFrac(i, w0s.length) * len)) : null;
       const temps = live && hasTM() ? TyreModel.arcTemps(arc) : null;   // air and asphalt too (#9140 H3)
-      arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, t0, _tt: 0, wet: live && arc.wet, ...temps };   // the rain on show: tick 1 never restarts it (#11574 H6)
-      if (w0s) arc.w0s = w0s;
+      arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, k0, t0, _tt: 0, tauD: tauDFor(capLaps()), wet: live && arc.wet, ...temps };   // the rain on show: tick 1 never restarts it (#11574 H6)
+      if (w0s) { arc.w0s = w0s; arc.k0s = k0s; }
       if (r0s) arc.r0s = r0s;
       arc.wetIn = wetInOf(arc); arc.dryIn = dryInLocal(arc);
       // A bare arc IN A RACE (the agent's weatherArc, real-race's rain call) has
@@ -622,8 +674,8 @@ const WeatherArc = (function () {
       // Progress is READ off the shared clock, never summed. A written arc.t
       // (a test, the tuner, a seek) re-bases t0 so the poke sticks.
       if (arc.t0 == null || arc.t !== arc._tt) arc.t0 = now() - (arc.t || 0);
-      arc.t = arc._tt = Math.max(0, now() - arc.t0);
-      const f = Math.min(1, arc.t / arc.dur);
+      arc.t = arc._tt = Math.max(-(arc.start || 0), now() - arc.t0);
+      const f = progress(arc);
       const loc = local(arc) && hasRC();
       const w = loc ? wetMax(arc) : wetness();   // a local shower: the sky shows its wettest segment
       const want = stageFor(arc, w, f);
@@ -695,10 +747,10 @@ const WeatherArc = (function () {
       frame.wetnessLap = G.track && G.track.total > 0 ? G.track.total : 0;
       const lt = typeof LightKnobs !== "undefined" && LightKnobs ? LightKnobs.LT : null;
       const pin = lt && typeof lt.wetness === "number" && lt.wetness >= 0 ? lt.wetness : null;
-      // THE DRYING LINE for the road (#7743): wetnessAt's k — 1 under an arc, the settle fade, else 0; 0 under the
-      // tuner pin (one even wetness). The renderer draws the lateral term per road fragment from grooveX and
+      // THE DRYING LINE for the road (#7743): wetnessAt's k at the view (one value for the lap: under a local shower
+      // the far sectors borrow it); 0 under the tuner pin (one even wetness). The renderer draws the lateral term per road fragment from grooveX and
       // DRYLINE_K / DRYLINE_W (js/render/three/tsl-lit.js). Weather state only; the slots stay along-lap.
-      frame.wetnessGroove = pin != null ? 0 : arc ? 1 : grooveFade();
+      frame.wetnessGroove = pin != null ? 0 : grooveK(G.player && G.player.s);
       if (pin != null) { out.fill(pin); return pin; }
       const step = snap ? 1 : dt > 0 ? Math.min(1, dt * 0.8) : 0;
       if (step === 0) return null;
@@ -730,6 +782,6 @@ const WeatherArc = (function () {
       get plan() { return plan; }, set plan(v) { plan = v; },
     };
   }
-  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS, treadFallback, wetAt, TAU_WET, TAU_DRY };
+  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS, treadFallback, wetAt, startFor, tauDFor, TAU_WET, TAU_DRY };
 })();
 Object.freeze(WeatherArc);

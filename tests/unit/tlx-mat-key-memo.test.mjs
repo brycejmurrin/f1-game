@@ -283,7 +283,7 @@ test("#15649: each draw's own roughness/metalness/specular/clearcoat reaches the
   const uniform = (value) => { const n = { value, onObjectUpdate(fn) { update = fn; return n; } }; return n; };
   const U = new Function("THREE", "uniform", `"use strict";${LIT.slice(la, lb)} return perDrawUniforms();`)({ Vector4 }, uniform);
   const T = new Function("THREE", "mat", `"use strict";
-    const unlitMat = {}, fallbackMat = () => unlitMat, meshByGeo = new Map(), meshPool = [], _roadSplitOn = false, _instStamp = 1, _r6 = false, scene = { add() {} };
+    const unlitMat = {}, fallbackMat = () => unlitMat, meshByGeo = new Map(), meshPool = [], _roadSplitOn = false, _instStamp = 1, _r6 = false, scene = { add() {} }, poolRoot = {}, _kidBatch = 0;
     const chunkSlots = []; let chunkCount = 0, _poolBatch = 1, _poolNow = 0;
     const drawList = []; const _recPool = drawList; drawList.n = 0;
     ${fnSource(SRC, "function pushRec(")}

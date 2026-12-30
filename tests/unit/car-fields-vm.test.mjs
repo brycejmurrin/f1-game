@@ -96,7 +96,10 @@ test("table: unique keys, every group commented, one flat list", () => {
   assert.deepEqual(KEYS, CarFieldsStandalone.GROUPS.flatMap((x) => x[1]));
 });
 
-test("predeclare: undefined values in table order, idempotent, never overwrites", () => {
+/** The per-step pose snapshots start as NaN, not undefined: "no snapshot yet", but a double V8 stores in place (#15550). */
+const NAN_SEEDED = ["_snapProg", "_snapX", "_snapSpeed", "_preColS", "_preColX", "_preColSpd"];
+
+test("predeclare: undefined (NaN for the six snapshot fields) in table order, idempotent, never overwrites", () => {
   const c = { a: 1, rank: 3, steerSm: 0.5 };
   assert.equal(CarFieldsStandalone.predeclare(c), c);
   assert.deepEqual(Object.keys(c).slice(3), KEYS.filter((k) => k !== "rank" && k !== "steerSm"));
@@ -107,7 +110,7 @@ test("predeclare: undefined values in table order, idempotent, never overwrites"
   CarFieldsStandalone.predeclare(c);
   assert.equal(Object.keys(c).join(), keys);
   const fresh = CarFieldsStandalone.predeclare({});
-  for (const k of KEYS) assert.strictEqual(fresh[k], undefined, k + " must be undefined, never 0");
+  for (const k of KEYS) assert.ok(Object.is(fresh[k], NAN_SEEDED.includes(k) ? NaN : undefined), `${k} must be ${NAN_SEEDED.includes(k) ? "NaN" : "undefined"}, never 0`);
 });
 
 test("manifest loads car-fields.js before game.js", () => {
@@ -179,9 +182,10 @@ test("control: the old KEYED-store predeclare leaves every car in dictionary mod
 test("predeclare source: one NAMED store per key, in KEYS order", () => {
   const from = SRC.slice(SRC.indexOf("function predeclare(c)"));
   const body = from.slice(0, from.indexOf("return c;"));
-  const stores = [...body.matchAll(/if \(!\("(\w+)" in c\)\) c\.(\w+) = undefined;/g)];
+  const stores = [...body.matchAll(/if \(!\("(\w+)" in c\)\) c\.(\w+) = (undefined|NaN);/g)];
   for (const m of stores) assert.equal(m[1], m[2], "the `in` test and the store name differ: " + m[0]);
   assert.deepEqual(stores.map((m) => m[1]), [...KEYS], "predeclare's named stores drifted from GROUPS: regenerate the list");
+  assert.deepEqual(stores.filter((m) => m[3] === "NaN").map((m) => m[1]), NAN_SEEDED, "exactly the six snapshot fields start as NaN");
   assert.ok(!/\[\s*KEYS\s*\[/.test(body), "predeclare must not use keyed stores (dictionary-mode cars)");
 });
 
@@ -194,6 +198,28 @@ test("without the call the cars DO split into several hidden classes (the check 
     const same = nativeSameMap();
     const maps = []; for (const c of g.G.cars) { const m = maps.find((x) => same(x, c)); if (!m) maps.push(c); }
     assert.ok(maps.length > 1, "expected the unpatched cars to diverge; if V8 changed, retire this control");
+  } finally { g.close(); }
+});
+
+// #15550: a world saved before the first step holds the NaN seeds; a JSON trip writes them as null. Both read as "no snapshot
+// yet", and the next step fills all six on every AI car.
+test("a restored car with no snapshot yet (NaN, or null after JSON) gets finite ones on the next step", async () => {
+  const g = await boot();
+  try {
+    const cars = [...g.G.cars], SS = g.ctx.SimState, at = (c) => NAN_SEEDED.map((k) => c[k]);
+    for (const c of cars) assert.ok(at(c).every(Number.isNaN), `${c.code}: NaN at the grid`);
+    const saved = cars.map((c) => SS.captureCar(c, cars));
+    g.apex.go();
+    for (const json of [false, true]) {
+      g.step(30, 1 / 60);
+      cars.forEach((c, i) => SS.applyCar(c, json ? { ...saved[i], fields: { ...saved[i].fields, ...JSON.parse(JSON.stringify(Object.fromEntries(NAN_SEEDED.map((k) => [k, saved[i].fields[k]])))) } } : saved[i], false, cars));
+      for (const c of cars) assert.ok(at(c).every((v) => (json ? v === null : Number.isNaN(v))), `${c.code}: restored as saved`);
+      g.step(1, 1 / 60);
+      for (const c of cars) {
+        for (const k of ["prog", "x", "speed"]) assert.ok(Number.isFinite(c[k]), `${c.code}.${k} finite after the restore`);
+        if (!c.human) assert.ok(at(c).every(Number.isFinite), `${c.code}: every snapshot taken`);
+      }
+    }
   } finally { g.close(); }
 });
 

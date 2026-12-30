@@ -17,6 +17,7 @@ import vm from "node:vm";
 import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const SPORTING = join(ROOT, "js/race/sporting-regs.js"), BAND = join(ROOT, "js/physics/ai-band.js"), MAT4 = join(ROOT, "js/core/mat4.js");   // AiBand binds M4 at eval (#9279)
 
@@ -89,3 +90,45 @@ test("updateCarAdvance holds no nested arrow; rescueCarNear matches the old some
     assert.equal(rescueCarNear(c, cars, L), oldNear(cars), JSON.stringify(cars.map((o) => o.prog)));
   }
 });
+
+// #15550: the per-step pose snapshots. A field born `undefined` is Tagged, so V8 boxes every number later stored in it; born
+// NaN it is a Double, written in place. The cars go through the same CarFields calls as makeCars and gridUp.
+const CAR_FIELDS = join(ROOT, "js/race/car-fields.js"), CORRIDOR_SRC = readFileSync(join(ROOT, "js/physics/ai-corridor.js"), "utf8");   // inlined below: consts.js needs a window, and AiCorridor reads only VMAX
+const FIELD_SRC = (seed, episode) => `
+    const cars = [];
+    for (let i = 0; i < 22; i++) {
+      const c = { id: i, s: 0, x: 0, prog: 0, speed: 0, human: i === 0 };
+      ${seed} CarFields.predeclare(c); CarFields.resetFor(c, "newRace"); cars.push(c);
+    }
+    for (const c of cars) CarFields.warmShape(c);
+    ${episode ? 'for (const c of cars) CarFields.resetFor(c, "episode");' : ""}
+    const move = (i) => { for (let j = 0; j < cars.length; j++) { const c = cars[j]; c.s = c.prog = 100.25 * j + (i & 1023) * 0.37; c.x = (i & 7) * 0.3; c.speed = 60.5 + (i & 15); c.corridorAccel = (i & 3) * 0.7; } };`;
+const BOXING = "for (const k of ['_snapProg', '_snapX', '_snapSpeed', '_preColS', '_preColX', '_preColSpd']) c[k] = undefined;";
+/** resolveCollisions' two AI pose/speed snapshot loops, as written in js/physics/collide.js. */
+function preColLoops() {
+  const src = readFileSync(join(ROOT, "js/physics/collide.js"), "utf8");
+  const loops = src.split("\n").filter((l) => /^\s*for \(let i = 0; i < ranked\.length; i\+\+\).*c\._preCol(S|Spd) = /.test(l));
+  assert.equal(loops.length, 2, "collide.js: the pose loop and the closing-speed loop");
+  return loops.join("\n");
+}
+const SNAPSHOTS = {
+  traffic: () => `(() => { const PhysicsConsts = { VMAX: ${PhysicsConsts.VMAX} }; ${CORRIDOR_SRC}
+return (i) => { move(i); for (let j = 0; j < cars.length; j++) AiCorridor.snapshotTraffic(cars[j]); }; })()`,
+  collision: () => `(() => { const ownsPose = () => false, ranked = cars; return (i) => { move(i); ${preColLoops()} }; })()`,
+};
+for (const [name, body] of Object.entries(SNAPSHOTS)) {
+  const run = (seed, episode, n) => allocPerCall(`(() => { ${FIELD_SRC(seed, episode)} return ${body()}; })()`,
+    { prelude: [CAR_FIELDS], ...(n ? { n } : {}) });
+  test(`the ${name} snapshot of 22 cars boxes no number, on a new grid and after an episode reset (#15550)`, () => {
+    for (const episode of [false, true]) {
+      const r = run("", episode);
+      assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+      assert.equal(r.bytesPerCall, 0, `${name} snapshot allocates ${r.bytes} B over 20000 steps (episode reset: ${episode})`);
+    }
+  });
+  test(`control: fields born undefined make the ${name} snapshot box (the measurement discriminates)`, () => {
+    const r = run(BOXING, false, 500);   // few steps: ~1 KB each, and a GC inside the window would void it
+    assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+    assert.ok(r.bytesPerCall >= 22 * 12, `only ${r.bytesPerCall} B per step: if V8 stopped boxing, retire the NaN seeds`);
+  });
+}

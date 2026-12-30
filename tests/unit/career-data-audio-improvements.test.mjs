@@ -15,7 +15,7 @@ function careerHarness() {
   store.write = (k, v) => ({ ok: store.set(k, v), durable: true });
   const ctx = vm.createContext({ console, Log: { info() {}, warn() {}, debug() {} }, GameStore: { store, CAREER_V: 2, seasonDriverId: (t, i) => t + ':' + i, migrateCareer: (c) => c }, Tracks: { LIST: [{ id: 'a' }], SEASON: [{ id: 'a' }] } });
   ctx.window = ctx;
-  for (const f of ['js/core/mat4.js', 'js/core/hash32.js', 'js/physics/consts.js', 'js/data/teams.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  for (const f of ['js/core/mat4.js', 'js/core/hash32.js', 'js/physics/consts.js', 'js/data/teams.js', 'js/physics/tyre-model.js', 'js/physics/ai-strategy.js', 'js/physics/ai-start.js', 'js/physics/ai-band.js', 'js/physics/ai-drive.js', 'js/physics/ai-pace.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   seedSaveMigrate(ctx);
   for (const f of ['js/data/driver-ratings.js', 'js/car/parts.js', 'js/career/team-identity.js', 'js/career/regulations.js', 'js/career/career-market.js', 'js/career/career.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   vm.runInContext('Teams.LIST.push(Teams.sanitizeCustom(Teams.DEFAULT_CUSTOM))', ctx);
@@ -54,6 +54,36 @@ test('a reviewed contract cannot sign after an offer or career-state change', ()
   const preview = C.offerPreview(0); C.data().offers[0].salary = 81;
   const before = JSON.stringify(C.data()); assert.equal(C.acceptOffer(0, preview), null); assert.equal(JSON.stringify(C.data()), before);
 });
+// The race's own formula, called rather than repeated: AiPace.base with every car at the grid-mean skill.
+function racePace(ctx, dev) {
+  const pace = vm.runInContext('(tier, mult) => AiPace.base(Teams.TIER_V[tier] * mult, 0.968, 1, Teams.TIER_V[tier], 1)', ctx);
+  const per = vm.runInContext('Career.TDEV_TO_PACE', ctx);
+  return t => pace(t.tier, 1 + (dev[t.id] || 0) * per);
+}
+test('winter report ranks a developed tier-3 team behind an undeveloped tier-2 one, as the race runs them (#15549)', () => {
+  const { C, ctx, Teams } = careerHarness();
+  C.start({ teamId: 'haas', seed: 71 }); C.engage(true);
+  C.data().results = [{ r: 0, p: 1, pts: 25, craft: 1 }]; C.data().season.round = 1;
+  const real = Teams.LIST.filter(Teams.isReal);
+  const slow = real.find(t => t.tier === 3), fast = real.find(t => t.tier === 2);
+  C.data().tdev = { [slow.id]: 2 };
+  const pace = racePace(ctx, C.data().tdev);
+  assert.ok(Math.abs(pace(slow) - 0.9316) < 5e-5 && Math.abs(pace(fast) - 0.9357) < 5e-5, `${pace(slow)} ${pace(fast)}`);
+  // The report keeps the three biggest moves, so read the order through the slow team's own rank.
+  const faster = real.filter(t => pace(t) > pace(slow) || (pace(t) === pace(slow) && t.id.localeCompare(slow.id) < 0));
+  assert.ok(faster.includes(fast));
+  const slice = vm.runInContext('Array.prototype', ctx).slice, reports = [];
+  vm.runInContext('Array.prototype', ctx).slice = function (...a) {
+    if (this.length && this[0] && this[0].rankBefore) reports.push([...this]);
+    return slice.apply(this, a);
+  };
+  C.rollover();
+  const rows = reports[0];
+  assert.equal(rows.length, real.length, 'the whole order was captured');
+  const rank = t => rows.find(r => r.id === t.id).rankBefore;
+  assert.equal(rank(slow), faster.length + 1);
+  assert.ok(rank(fast) < rank(slow), 'the tier-2 team is announced ahead');
+});
 test('winter report reuses expected order and ranks before and after development in both career modes', () => {
   for (const flavour of ['driver', 'myteam']) {
     const { C, ctx, Teams } = careerHarness();
@@ -71,7 +101,7 @@ test('winter report reuses expected order and ranks before and after development
     C.rollover();
     assert.ok(sorts <= 3, flavour + ' sorted the full field ' + sorts + ' times');
     const ranking = dev => {
-      const pace = t => (Teams.TIER_V?.[t.tier] || 1) * (1 + (dev[t.id] || 0) * C.TDEV_TO_PACE);
+      const pace = racePace(ctx, dev);
       return [...field].sort((a, b) => pace(b) - pace(a) || a.id.localeCompare(b.id)).map(t => t.id);
     };
     const orders = [ranking(before), ranking(C.data().tdev)];

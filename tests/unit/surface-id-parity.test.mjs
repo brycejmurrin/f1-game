@@ -466,7 +466,9 @@ test("carFinish: every car-paint source sets it, and GLX / WGX hand it to the sh
   const scene = read("js/garage/scene.js"), at = scene.indexOf("const MIRROR_RESOLVE = ");
   assert.ok(at > 0, "MIRROR_RESOLVE moved — re-point this check");
   const lit = scene.slice(at + "const MIRROR_RESOLVE = ".length, scene.indexOf(";", at));
-  assert.equal(vm.runInNewContext("(" + lit + ")", {}).carFinish, true, "the garage floor reflection");
+  const mirror = vm.runInNewContext("(" + lit + ")", {});
+  assert.equal(mirror.carFinish, true, "the garage floor reflection");
+  assert.equal(mirror.noDepthTest, undefined, "a noDepthTest mirror smears a duplicate car under the floor slab");
   // tools/carview.html (the dev car viewer) paints with its own bag, at every reflectivity.
   const paintFromRefl = vm.runInNewContext("(" + fnSource(read("tools/carview.html"), "function paintFromRefl(") + ")", {});
   for (const refl of [0, 0.5, 1]) assert.equal(paintFromRefl(refl).carFinish, true, `carview paintFromRefl(${refl})`);

@@ -973,9 +973,9 @@ test("TLX composite skips ACES and HDR grade on an 8-bit scene target", () => {
 
 test("TLX AO and god-ray blurs cannot share a node-program cache key", () => {
   const post = read("js/render/three/tsl-post.js");
-  assert.match(post, /const blurAO = makeBlur\("tlx-post-blur-ao"\)/);
-  assert.match(post, /const blurGR = makeBlur\("tlx-post-blur-godray"\)/);
-  assert.doesNotMatch(post, /const blur(?:AO|GR) = makeBlur\(\)/,
+  const keys = [...post.matchAll(/const blur(?:AO|GR)[HV]? = makeBlur\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.equal(keys.length, 4, "AO and god-ray, H and V each");
+  assert.ok(keys.every((k) => /^"tlx-post-blur-[a-z-]+"$/.test(k)) && new Set(keys).size === 4,
     "same-shaped node materials still carry distinct texture-node bindings");
 });
 
@@ -1125,8 +1125,7 @@ test("clearRendererStorage drops backend crash flags and leaves GRAPHICS quality
   const READ_ONLY_PINS = new Set([
     "apex26.gfxWgxAllowSoftware", "apex26.glErrDrain", "apex26.instCellCache",
     "apex26.forceMobileTier", "apex26.tlxForceHw", "apex26.tlxForceBatches",
-    "apex26.tlxArrayNearest", "apex26.tlxMirrorSweep", "apex26.tlxChunkRelease",
-    "apex26.tlxMobile", "apex26.gfxHigh", "apex26.matTexMix",
+    "apex26.tlxArrayNearest", "apex26.tlxMobile", "apex26.gfxHigh", "apex26.matTexMix",
     // UPSCALE is a SETTINGS display preference (scale.js / __apex.spatialUpscale),
     // not crash state — RESET RENDERER must not wipe the player's SGSR choice.
     // spatialUpscaleGather is an A/B escape pin (tools/bench only writes "0").
@@ -3639,8 +3638,6 @@ test("the garage floor reflection depth-resolves after the room on all backends"
     "the opaque floor cannot occlude the reflection before compositing");
   assert.match(scene, /mirrorSheen\(/, "contact sheen scales with camera distance");
   assert.match(scene, /ensureMirrorFade/, "bay fade quad restores floor sheen");
-  assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,
-    "do not restore the noDepthTest ghost that smeared under the floor");
 
   const glx = code("js/render/glx/glx.js");
   assert.match(glx, /opts\.noDepthTest/, "GLX draw() must still read opts.noDepthTest");
@@ -3977,19 +3974,15 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // the in-container WebGL2 run nor macos-latest/Metal reproduced it: both have
   // tier < 1, so both took the ordinary gate and never exercised the path the
   // term opened. The gate is back to what shipped.
-  // `_chunkRelOptIn ||` is an A/B override, not a loosening: the gate is shut on
-  // a phone (the env probe is tier-gated off at PerfGov.tier() < 1), so the
-  // configuration that blanked a player's road and terrain cannot be reproduced
-  // at all without it. The knob must stay DEFAULT OFF — asserted below.
+  // The A/B override of this gate (apex26.tlxChunkRelease, default off) is gone (#15588): no term but the env probe's opens it.
   // `|| !envRT` is OUT (2026-09-10): it opened the gate on exactly the devices
   // where the env target failed to allocate, before any later pass had
   // compiled against the attribute. Those devices keep their mirrors.
-  assert.match(src, /!rec\.chunked\._mirrorsFreed\s*&&\s*!vizMat\s*&&\s*\(\s*_chunkRelOptIn\s*\|\|\s*envReady\s*\|\|\s*_envGaveUp\s*\)/,
+  assert.match(src, /!rec\.chunked\._mirrorsFreed\s*&&\s*!vizMat\s*&&\s*\(\s*envReady\s*\|\|\s*_envGaveUp\s*\)/,
     "the CPU mirrors must not be freed while the env probe still has passes to compile");
   assert.doesNotMatch(src, /_envGaveUp\s*\|\|\s*!envRT/,
     "a failed env-target allocation must not free the chunk mirrors");
-  assert.match(src, /_chunkRelOptIn[\s\S]{0,120}TLXUtil\.latchUnless1\("apex26\.tlxChunkRelease"\)/,
-    "and the chunk-release override must default OFF, reachable only by an explicit opt-in");
+  assert.doesNotMatch(src, /tlxChunkRelease|_chunkRelOptIn/, "no override forces the release past the env gate");
   // Nulling is what shipped and rendered; assigning a zero-length array instead
   // is the ONLY delta between gpu-census run 26 on macos-latest/Metal (8x
   // "Index range ... does not fit in index buffer size (0)") and run 27, which
@@ -5004,7 +4997,7 @@ test("TLX shadow pool parks idle wrappers on an empty geometry; GLX road bias is
   assert.doesNotMatch(sh, /iPool/, "removed-name pin — iPool (the old instanced caster slot pool) is gone from js/");
   assert.match(sh, /function freeInstanced\(batch\) \{[\s\S]*?iByBatch\.delete\(batch\);[\s\S]*?castScene\.remove\(m\);[\s\S]*?disposeCaster\(m\)/,
     "freeInstanced drops the batch's caster from the cast scene and disposes it");
-  // A-H4: an InstancedMesh caster (tlxCasterAttr=0) disposes; the attribute Mesh has no dispose(), so its event.
+  // A-H4: the attribute-instanced caster is a Mesh and has no dispose(), so its event.
   assert.match(sh, /function disposeCaster\(m\) \{\s*TLXUtil\.releaseObject\(m\);/);   // the rule itself: tlx-release-funnel.test.mjs (#7334)
   const tlxSrc = read("js/render/three/tlx.js").replace(/^[ \t]*\/\/.*$/gm, "");
   const disposeInstancedObject = new Function(`return (${fnSource(tlxSrc, "function disposeInstancedObject(mesh) {")})`)();
@@ -5985,8 +5978,6 @@ test("GLX caches uNumLights, and nothing else writes it on the lit program", () 
   assert.notEqual(at, -1, "the lit program's locs() call moved");
   assert.match(bare.slice(Math.max(0, at - 300), at), /_luNL\s*=\s*-1\b/,
     "the uNumLights cache must be cleared where the lit program's locations are re-fetched");
-  assert.doesNotMatch(bare, /_matEmissive\s*=[^;]*_luNL/,
-    "uNumLights is program state, not per-frame material state — do not reset it in begin()");
 });
 
 // uniform3fv ran 32.4 times a frame with 24.3 of those re-sending a value the
@@ -6221,9 +6212,9 @@ test("TLX pools meshes by (geometry, material), and prunes on a clock", () => {
   assert.match(tlx, /const k = list\.n\+\+;\s*\n\s*let m = list\[k\];/,
     "acquireMesh must key on the OCCURRENCE within the batch as well — one wrapper per pair dropped every same-pair draw but the last (audit 2026-09-02)");
 
-  // The hide sweep must follow the batch stamp. An index range cannot work on
+  // What a pass draws must follow the batch stamp (the pool root's kid list, R6). An index range cannot work on
   // a keyed pool — it would hide live meshes and show dead ones.
-  assert.match(tlx, /pm\.__tlxBatch !== _poolBatch/, "the hide sweep is not stamp-based");
+  assert.match(tlx, /if \(_kidBatch === _poolBatch\) _kids\[_kidN\+\+\] = m;/, "the pass list is not stamp-based");
   assert.ok(!/for \(let i = poolUsed; i < meshPool\.length; i\+\+\)/.test(tlx),
     "an index-range hide sweep is back, which is incoherent with a keyed pool");
 
@@ -6276,7 +6267,7 @@ test("TLX builds its SSR MRT node once, not once per frame", () => {
 // sweep — game.js chunks ribbons only below tier 3, and chunk geometries are
 // skipped because chunkedSys owns them — and no software probe reproduces it
 // (lavapipe draws the road at every tier). Two rules keep it shut.
-test("the geometry mirror sweep caches bounds before it frees, and never runs on a phone", () => {
+test("the geometry mirror release caches bounds before it frees, and no sweep runs it over every static geometry", () => {
   const tlx = read("js/render/three/tlx.js");
   const mirrorRel = read("js/render/three/tlx-mirror-release.js");   // releaseGeoMirrors since #9718 m2
 
@@ -6307,16 +6298,10 @@ test("the geometry mirror sweep caches bounds before it frees, and never runs on
   assert.match(body, /radius >= 0/,
     "a geometry whose bounds will not compute must keep its mirror rather than be freed unmeasured");
 
-  // 2. The sweep declines on mobile outright. Re-open only with handset
-  //    evidence; a software probe cannot see this failure.
-  const sweep = tlx.slice(tlx.indexOf("function sweepGeoMirrors("));
-  const sweepBody = sweep.slice(0, sweep.indexOf("\n      }"));
-  assert.match(sweepBody, /if \(isMobile\) return;/,
-    "the mirror sweep must decline on a phone — it shipped the missing road on a real handset");
-  const mobileAt = sweepBody.indexOf("if (isMobile) return;");
-  const throttleAt = sweepBody.indexOf("_mirrorSweepAt");
-  assert.ok(mobileAt >= 0 && mobileAt < throttleAt,
-    "the mobile decline must come before the throttle, so it cannot be reached by a clock edge");
+  // 2. The sweep over every static geometry shipped the missing road on a real handset, then sat off for every
+  //    player; it is gone (#15588). Only the car-shadow casters are released on a clock.
+  assert.doesNotMatch(tlx, /function sweepGeoMirrors\(|tlxMirrorSweep/, "the static mirror sweep is back: it blanked a phone's road");
+  assert.match(tlx, /function sweepCarShadowMirrors\(/);
 });
 
 // ── The placeholder material arrays decide the WGSL access mode ─────────────
@@ -6518,7 +6503,7 @@ test("TLX registry pruning preserves live refs and is independent of mirror rele
   prune(2000); assert.deepEqual(_geoReg, [keep]);
   const present = fnBody(code("js/render/three/tlx.js"), "present");
   assert.match(present, /pruneGeoRegistry\(_now\)/);
-  assert.doesNotMatch(body, /isMobile|releaseGeoMirrors|_sweepOptIn/);
+  assert.doesNotMatch(body, /isMobile|releaseGeoMirrors/);
 });
 
 // #2928: buildGeometry registers as "mesh"; createMesh registers again with
