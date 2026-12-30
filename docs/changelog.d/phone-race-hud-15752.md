@@ -1,0 +1,1 @@
+Fixed: Phone race HUD: the tyre and pit plan chip keeps its size when the pit call comes up, and reads lap and tyre first ("BOX L23 · M"). With manual gears the track map stays off the mirror and the road, shrinking for as long as the shift buttons need the room. A red-flag standing restart now shows the full RED FLAG banner through the countdown.

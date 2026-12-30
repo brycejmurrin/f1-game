@@ -1063,6 +1063,19 @@ test("fitHud: the PLAN-vs-cluster bottom cap is unchanged by the span() refactor
   assert.equal(capBot(without), "0.876");
 });
 
+// #15752: the pit cue joins the cluster and the band fell to 0.41, because a helmet-seeded TYRES (lifted to the top of the
+// view) was still judged at its un-moved home over the cluster. 852x393, HUD 100%.
+test("fitHud: a lifted helmet tyre chip does not shrink the bottom band when the pit cue shows (#15752)", () => {
+  const zBot = (h) => +h.root.style.getPropertyValue("--hud-z-bot");
+  const at = { scale: 1, tyre: [361, 8, 130, 50] };
+  const near = bootFlipHarness(at);
+  assert.ok(zBot(near) < 0.5, `the fixture engages the cap while the chip is dock-anchored: ${zBot(near)}`);
+  near.els.tyre.setAttribute("data-hl-bottom", ""); near.els.tyre.setAttribute("data-hl-seed", "");
+  near.invalidate(); near.tick();
+  const none = bootFlipHarness({ scale: 1 });
+  assert.equal(zBot(near), zBot(none), "the pit call paints at the size it has with no cue");
+});
+
 // #11675 F3: the ResizeObserver sees sizes only. A BOOST that slides left with no resize entry must still
 // be probed at the 3 s backstop, not left for the settled skips (~30 s).
 test("fitHud: a settled HUD still probes a position-only BOOST move within one backstop (#11675 F3)", () => {

@@ -342,13 +342,72 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
     git("update-ref", "-m", "fetch", TRACK, "HEAD");
     assert.equal(push({ CLAUDE_CODE_REMOTE_SESSION_ID: "session_01MINE" }).status, 1, "another Claude session's commit is foreign");
     assert.equal(push({ CLAUDE_CODE_REMOTE_SESSION_ID: "session_01SIBLING" }).status, 0, "the same session is not");
-    // land.yml's AUTO-SYNC merge of the deploy branch is not foreign
+    // land.yml's AUTO-SYNC merge of the deploy branch is not foreign (E91: needs remote deploy tip ref)
+    const DEPLOY_TRACK = "refs/remotes/origin/claude/f1-game-project-26h3ng";
     git("commit", "-q", "--allow-empty", "-m", "mine 5"); git("update-ref", "-m", "update by push", TRACK, "HEAD");
     git("checkout", "-q", "-b", "claude/f1-game-project-26h3ng", "HEAD~3"); git("commit", "-q", "--allow-empty", "-m", "deploy tip");
+    const deployAtMerge = git("rev-parse", "HEAD");
     git("checkout", "-q", "cursor/t-1");
     gitAs("bryce@t", {}, "merge", "-q", "--no-ff", "-m", "Merge branch 'claude/f1-game-project-26h3ng' into cursor/t-1", "claude/f1-game-project-26h3ng");
     git("update-ref", "-m", "fetch", TRACK, "HEAD");
-    assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge passes");
+    assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge passes without the remote tracking ref (local deploy branch fallback)");
+    git("update-ref", "-m", "fetch", DEPLOY_TRACK, deployAtMerge);
+    assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge passes with the remote tracking ref");
+    // E91 case 3: deploy tip moved after the sync; parent2 is still an ancestor of the remote deploy tip
+    git("checkout", "-q", "claude/f1-game-project-26h3ng");
+    git("commit", "-q", "--allow-empty", "-m", "deploy moved");
+    git("update-ref", "-m", "fetch", DEPLOY_TRACK, git("rev-parse", "HEAD"));
+    git("checkout", "-q", "cursor/t-1");
+    assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge still passes after the deploy tip moves");
+    // E91 case 8: remote-tracking merge subject
+    git("commit", "-q", "--allow-empty", "-m", "mine 6"); git("update-ref", "-m", "update by push", TRACK, "HEAD");
+    git("checkout", "-q", "claude/f1-game-project-26h3ng");
+    git("commit", "-q", "--allow-empty", "-m", "deploy tip 2");
+    const deployTip2 = git("rev-parse", "HEAD");
+    git("checkout", "-q", "cursor/t-1");
+    gitAs("bryce@t", {}, "merge", "-q", "--no-ff", "-m", "Merge remote-tracking branch 'origin/claude/f1-game-project-26h3ng' into cursor/t-1", "claude/f1-game-project-26h3ng");
+    git("update-ref", "-m", "fetch", TRACK, "HEAD");
+    git("update-ref", "-m", "fetch", DEPLOY_TRACK, deployTip2);
+    assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge with the remote-tracking subject passes");
+    // stale deploy tracking ref: parent2 is ahead of the ref; one fetch refreshes the tip and the push passes
+    git("commit", "-q", "--allow-empty", "-m", "mine stale-setup"); git("update-ref", "-m", "update by push", TRACK, "HEAD");
+    const bare = path.join(dir, "origin.git");
+    execFileSync("git", ["init", "--bare", "-q", bare], { env: gitEnv() });
+    const real = `file://${bare}`;
+    git("remote", "add", "real", real);
+    const staleBase = deployAtMerge;
+    git("checkout", "-q", "claude/f1-game-project-26h3ng");
+    git("reset", "-q", "--hard", staleBase);
+    git("push", "-q", "real", "HEAD:refs/heads/claude/f1-game-project-26h3ng");
+    git("commit", "-q", "--allow-empty", "-m", "deploy ahead on remote");
+    const deployAhead = git("rev-parse", "HEAD");
+    git("push", "-q", "real", "HEAD:refs/heads/claude/f1-game-project-26h3ng");
+    git("checkout", "-q", "cursor/t-1");
+    const REAL_TRACK = "refs/remotes/real/cursor/t-1";
+    const remoteSha = git("rev-parse", "HEAD");
+    git("update-ref", "-m", "update by push", REAL_TRACK, remoteSha);
+    gitAs("bryce@t", {}, "merge", "-q", "--no-ff", "-m", "Merge branch 'claude/f1-game-project-26h3ng' into cursor/t-1", "claude/f1-game-project-26h3ng");
+    git("update-ref", "-m", "fetch", TRACK, "HEAD");
+    const mergeHead = git("rev-parse", "HEAD");
+    git("update-ref", "-m", "fetch", REAL_TRACK, mergeHead);
+    const REAL_DEPLOY = "refs/remotes/real/claude/f1-game-project-26h3ng";
+    git("fetch", "-q", "real", "claude/f1-game-project-26h3ng");
+    git("update-ref", "-m", "fetch", REAL_DEPLOY, staleBase);
+    const pushReal = () => spawnSync("bash", [path.join(ROOT, ".githooks/pre-push"), "real", real],
+      { cwd: work, input: `${branch} ${mergeHead} ${branch} ${mergeHead}\n`, encoding: "utf8", env: gitEnv({ APEX_FOREIGN_PUSH_OK: "", APEX_FOREIGN_HOURS: "1" }) });
+    assert.equal(pushReal().status, 0, "a stale deploy tracking ref is refreshed by fetch and a clean auto-sync merge passes");
+    assert.notEqual(git("rev-parse", REAL_DEPLOY), staleBase, "deploy_sync_merge fetch moved the deploy tracking ref off the stale tip");
+    // spoofed deploy-sync subject: parent2 is not an ancestor of the deploy remote tip
+    git("commit", "-q", "--allow-empty", "-m", "mine 7"); git("update-ref", "-m", "update by push", TRACK, "HEAD");
+    git("checkout", "-q", "-b", "not-on-deploy", "HEAD~8");
+    git("commit", "-q", "--allow-empty", "-m", "off deploy history");
+    git("checkout", "-q", "cursor/t-1");
+    gitAs("bryce@t", {}, "merge", "-q", "--no-ff", "-m", "Merge branch 'claude/f1-game-project-26h3ng' into cursor/t-1", "not-on-deploy");
+    git("update-ref", "-m", "fetch", TRACK, "HEAD");
+    git("update-ref", "-m", "fetch", DEPLOY_TRACK, deployTip2);
+    const spoof = push({ APEX_FOREIGN_HOURS: "1" });
+    assert.equal(spoof.status, 1, "a spoofed deploy-sync merge is foreign: " + spoof.stderr);
+    assert.equal(/another author/.test(spoof.stderr), true, spoof.stderr);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

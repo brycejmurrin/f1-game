@@ -290,7 +290,7 @@ test("protect-files.py: generated files (derived list), generated blocks, packag
   const pf = (payload) => spawnSync("python3", [path.join(ROOT, ".claude/hooks/protect-files.py")], { input: JSON.stringify(payload), encoding: "utf8" });
   for (const f of ["version.json", "js/roster.js", "tools/README.md", "CHANGELOG.md", "docs/agent-index.json", "tests/data/impact-map.json",
     "tests/data/ratchets.json", "tools/shot/scenery-locations.json", "js/track/circuit-meta.js", "cockpit-view.html", ".cursor/rules/claude-config.mdc",
-    "locales/en.json", "locales/manifest.json", "docs/AGENT-HOOKS.md", "docs/agent-output/catalog.json"]) {
+    "locales/en.json", "locales/manifest.json", "docs/agent-output/catalog.json"]) {
     const r = pf(edit(f)); assert.equal(r.status, 2, `${f} is generated\n${r.stderr}`);
     const said = `BLOCKED: ${f} is GENERATED — `; assert.equal(r.stderr.slice(0, said.length), said, "the refusal names the file");
     assert.doesNotMatch(r.stderr, /allow-protected/, `${f} generated deny must keep the generator sentence and not name the hatch`);

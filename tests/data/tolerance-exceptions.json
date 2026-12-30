@@ -1082,6 +1082,80 @@
       "file": "tests/unit/transcripts-cli.test.mjs",
       "deletedFile": true,
       "reason": "#15567, PR #15600: deleted with its subject. tools/transcripts/ has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/agent-indexes.test.mjs",
+      "line": "for (const g of index.groups) assert.ok(!(\"declaredTests\" in g), `${g.id} carries a declaredTests count`);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The groups table of docs/agent-index.json is deleted; the test now pins the index's keys to the hooks table. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "for (const row of index.modules) assert.deepEqual(Object.keys(row), [\"path\", \"global\", \"roster\"], row.path);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The modules and circuits tables of docs/agent-index.json are deleted; the same key check now runs on the hook rows. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "for (const row of index.circuits) assert.deepEqual(Object.keys(row), [\"id\", \"file\", \"classic\"], row.id);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The modules and circuits tables of docs/agent-index.json are deleted; the same key check now runs on the hook rows. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.deepEqual(added.map((r) => r.path), [pair[0]], \"adding one module changes exactly its own row\");",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.equal(idx.a.modules.length, idx.base.modules.length + 1);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.ok(!(legacy.ab.clean && legacy.ab.text === legacyFresh), \"the sequential order counter merged to a fresh file: the witness is broken\");",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "for (const id of pair) assert.equal(filesOf(id).length, 2, `${id}: def + scenery module rows`);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.deepEqual(idx.a.circuits.filter((r) => !baseRows.has(JSON.stringify(r))).map((r) => r.id), [pair[0]]);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.ok(m.ab.clean && m.ba.clean, `insertions of ${pair.join(\" + \")} conflict`);",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.equal(m.ab.text, fresh, \"A lands first: the tip must equal a fresh render\");",
+      "removed": true,
+      "kept": 1,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.equal(m.ba.text, fresh, \"B lands first: the tip must equal a fresh render\");",
+      "removed": true,
+      "kept": 1,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/gen-agent-index-order.test.mjs",
+      "line": "assert.ok(!(legacy.ab.clean && legacy.ab.text === legacyRender(idx.merged, fullRoster, full)), \"the circuit order witness is broken\");",
+      "removed": true,
+      "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
     }
   ]
 }
