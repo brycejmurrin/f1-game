@@ -206,6 +206,16 @@
       "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
     },
     {
+      "file": "tests/unit/agent-inbox.test.mjs",
+      "deletedFile": true,
+      "reason": "#15581, PR #15614: deleted with its subject. The SQLite inbox (tools/agent/inbox.mjs, inbox-store.mjs) has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/agent-message-contract.test.mjs",
+      "deletedFile": true,
+      "reason": "#15581, PR #15614: deleted with its subject. tools/agent/message.mjs has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
       "file": "tests/unit/audio-mix-improvements.test.mjs",
       "line": "input({ target: { value: 'old' } }); fire(); input({ target: { value: 'new' } }); await resolve(0, 'OLD'); assert.equal(ctx.results.length, 0, 'stale response during debounce is ignored');",
       "removed": true,
