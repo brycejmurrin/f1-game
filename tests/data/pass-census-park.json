@@ -1,8 +1,8 @@
 {
  "_doc": "pass-census --park exact baselines (#4783 row 1): per pass the [min, max] draw calls and triangles per render on a parked, frozen frame, and three's memory counters. Built by `node tools/gfx/pass-census-lib.mjs --collect`; never hand-edited. No tolerance: a diff is a change in what the frame draws.",
  "source": {
-  "run": "48661651956",
-  "sha": "e8680699a9a212f2c52ab2552d4485a7122e31f3",
+  "run": "52853223080",
+  "sha": "91f91ec52afcd18bc1b4091561f9940769c3237c",
   "adapter": "perf-census-webgpu.yml on ubuntu-latest; adapterInfo vendor google, architecture swiftshader (software WebGPU)"
  },
  "cells": {
@@ -64,8 +64,8 @@
       29
      ],
      "tris": [
-      164879,
-      164879
+      165757,
+      165757
      ]
     },
     "output 80x45": {
@@ -151,8 +151,8 @@
       29
      ],
      "tris": [
-      154176,
-      154176
+      155054,
+      155054
      ]
     },
     "output 80x45": {
@@ -238,8 +238,8 @@
       9
      ],
      "tris": [
-      26756,
-      26756
+      27218,
+      27218
      ]
     },
     "output 320x180": {
@@ -268,8 +268,8 @@
       30
      ],
      "tris": [
-      159741,
-      159741
+      160517,
+      160517
      ]
     },
     "output 80x45": {
@@ -345,8 +345,8 @@
       9
      ],
      "tris": [
-      22055,
-      22055
+      22517,
+      22517
      ]
     },
     "output 160x90": {
@@ -375,8 +375,8 @@
       30
      ],
      "tris": [
-      149038,
-      149038
+      149814,
+      149814
      ]
     },
     "output 80x45": {
@@ -472,8 +472,8 @@
       30
      ],
      "tris": [
-      119239,
-      119239
+      124985,
+      124985
      ]
     },
     "output 80x45": {
@@ -559,8 +559,8 @@
       30
      ],
      "tris": [
-      118579,
-      118579
+      124325,
+      124325
      ]
     },
     "output 80x45": {
@@ -646,8 +646,8 @@
       8
      ],
      "tris": [
-      9524,
-      9524
+      9615,
+      9615
      ]
     },
     "output 320x180": {
@@ -676,8 +676,8 @@
       31
      ],
      "tris": [
-      113296,
-      113296
+      116626,
+      116626
      ]
     },
     "output 80x45": {
@@ -753,8 +753,8 @@
       8
      ],
      "tris": [
-      9456,
-      9456
+      9546,
+      9546
      ]
     },
     "output 160x90": {
@@ -783,8 +783,8 @@
       31
      ],
      "tris": [
-      112636,
-      112636
+      115966,
+      115966
      ]
     },
     "output 80x45": {
