@@ -391,6 +391,39 @@ test('a faultless race has an empty debrief, and reset clears it', () => {
   assert.equal(JSON.stringify(api.debrief()), '[]');
 });
 
+test('wentWell names one thing only when this race proves it (#15541)', () => {
+  const CLEAN = 'No car contact, no track-limits warnings';
+  const race = (car, ...ticks) => {
+    const f = fixture(); Object.assign(f.c, car);
+    f.tick({ prog: 40 }); for (const t of ticks) f.tick(t);
+    return f;
+  };
+  assert.equal(race({}).api.wentWell(race({}).c, 1), CLEAN);
+  let f = race({ gridPos: 8 }, { cutWarn: 1 });
+  assert.equal(f.api.wentWell(f.c, 5), 'Gained 3 places from the grid', 'a warning, so not clean');
+  assert.equal(f.api.wentWell(f.c, 7), 'Gained 1 place from the grid');
+  assert.equal(f.api.wentWell(f.c, 9), 'No car contact', 'places lost, and nobody touched');
+  f = race({}, { contactT: 1 });
+  assert.equal(f.api.wentWell(f.c, 3), 'No track-limits warnings');
+  f = race({}, { contactT: 1 }, { cutWarn: 1 });
+  assert.equal(f.api.wentWell(f.c, 3), null, 'nothing proven, nothing said');
+  // The counters outlive the bounded journal, and a penalty added at the flag never reaches it.
+  assert.equal(race({}).api.wentWell({ hits: 1, cuts: 2 }, 1), null);
+  assert.equal(race({}).api.wentWell({ wallHits: 1 }, 1), 'No car contact', 'a wall hit: not the clean line');
+  assert.equal(race({}).api.wentWell({ penalty: 5 }, 1), 'No car contact', 'penalised at the flag: not a clean race');
+  for (const out of [{ retired: true }, { dsq: 'one compound' }, { classified: false }])
+    assert.equal(race({}).api.wentWell({ gridPos: 9, ...out }, 2), null, JSON.stringify(out));
+  assert.equal(fixture().api.wentWell({}, 1), null, 'a race nobody watched proves no absence');
+});
+test('the debrief names a solo Practice goal only for the causes one can train (#15541)', () => {
+  const { api, tick, ctx } = fixture();
+  tick({ cutWarn: 1, penalty: 5, contactT: 1, offroad: true, retired: true });
+  assert.equal(JSON.stringify(api.debrief().map(d => [d.kind, d.goal])), JSON.stringify([['limits', 'corner'], ['penalty', null],
+    ['contact', null], ['surface', 'corner'], ['retirement', null]]));
+  const Store = vm.runInContext('MasteryStore', ctx);
+  for (const { goal } of api.debrief()) if (goal) assert.ok(Object.hasOwn(Store.DRILLS, goal) && !Store.needsRivals(goal), goal);
+});
+
 // ── the first drill that looks past the player's own car ─────────────────────
 // Every other goal judges the car alone against the road; a race start is only
 // meaningful relative to the cars you started beside.
