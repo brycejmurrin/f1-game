@@ -369,6 +369,34 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
     git("update-ref", "-m", "fetch", TRACK, "HEAD");
     git("update-ref", "-m", "fetch", DEPLOY_TRACK, deployTip2);
     assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge with the remote-tracking subject passes");
+    // stale deploy tracking ref: parent2 is ahead of the ref; one fetch refreshes the tip and the push passes
+    git("commit", "-q", "--allow-empty", "-m", "mine stale-setup"); git("update-ref", "-m", "update by push", TRACK, "HEAD");
+    const bare = path.join(dir, "origin.git");
+    execFileSync("git", ["init", "--bare", "-q", bare], { env: gitEnv() });
+    const real = `file://${bare}`;
+    git("remote", "add", "real", real);
+    const staleBase = deployAtMerge;
+    git("checkout", "-q", "claude/f1-game-project-26h3ng");
+    git("reset", "-q", "--hard", staleBase);
+    git("push", "-q", "real", "HEAD:refs/heads/claude/f1-game-project-26h3ng");
+    git("commit", "-q", "--allow-empty", "-m", "deploy ahead on remote");
+    const deployAhead = git("rev-parse", "HEAD");
+    git("push", "-q", "real", "HEAD:refs/heads/claude/f1-game-project-26h3ng");
+    git("checkout", "-q", "cursor/t-1");
+    const REAL_TRACK = "refs/remotes/real/cursor/t-1";
+    const remoteSha = git("rev-parse", "HEAD");
+    git("update-ref", "-m", "update by push", REAL_TRACK, remoteSha);
+    gitAs("bryce@t", {}, "merge", "-q", "--no-ff", "-m", "Merge branch 'claude/f1-game-project-26h3ng' into cursor/t-1", "claude/f1-game-project-26h3ng");
+    git("update-ref", "-m", "fetch", TRACK, "HEAD");
+    const mergeHead = git("rev-parse", "HEAD");
+    git("update-ref", "-m", "fetch", REAL_TRACK, mergeHead);
+    const REAL_DEPLOY = "refs/remotes/real/claude/f1-game-project-26h3ng";
+    git("fetch", "-q", "real", "claude/f1-game-project-26h3ng");
+    git("update-ref", "-m", "fetch", REAL_DEPLOY, staleBase);
+    const pushReal = () => spawnSync("bash", [path.join(ROOT, ".githooks/pre-push"), "real", real],
+      { cwd: work, input: `${branch} ${mergeHead} ${branch} ${mergeHead}\n`, encoding: "utf8", env: gitEnv({ APEX_FOREIGN_PUSH_OK: "", APEX_FOREIGN_HOURS: "1" }) });
+    assert.equal(pushReal().status, 0, "a stale deploy tracking ref is refreshed by fetch and a clean auto-sync merge passes");
+    assert.notEqual(git("rev-parse", REAL_DEPLOY), staleBase, "deploy_sync_merge fetch moved the deploy tracking ref off the stale tip");
     // spoofed deploy-sync subject: parent2 is not an ancestor of the deploy remote tip
     git("commit", "-q", "--allow-empty", "-m", "mine 7"); git("update-ref", "-m", "update by push", TRACK, "HEAD");
     git("checkout", "-q", "-b", "not-on-deploy", "HEAD~8");
