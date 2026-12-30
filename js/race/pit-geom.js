@@ -104,7 +104,9 @@ var PitGeom = (function () {
   //   COMMIT_M     not read here: committing() commits anywhere up to the
   //                player's own box. It bounds the box-slot search and the
   //                cue's PIT ENTRY phase (both in pit-lane.js).
-  //   COMMIT_FRAC  a long way over, not a drift. Deliberate, not a wobble.
+  //   the line     a long way over, not a drift: inside the painted lane edge,
+  //                or COMMIT_IN past the lane's inner edge where there is a
+  //                built lane (pit-lane.js committing()).
   //   COMMIT_S     HELD. A run-wide is transient; a pit entry is sustained, and
   //                a dwell is what separates a gesture from a mistake.
   //   COMMIT_V     and moving, forwards, on the road. A spun or beached car at
