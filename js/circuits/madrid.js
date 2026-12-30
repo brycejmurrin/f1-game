@@ -59,7 +59,7 @@
     // not a duplicate-layer bug like Singapore's (CI-3), just this generic layer
     // covering ~74% of a 5.5 km lap at its normal density. Unlike Singapore's
     // cityFront(), the generic city here has no per-circuit along()-step to widen
-    // (js/track/tracks.js's every(18)/every(26) is shared by 14 other circuits),
+    // (js/track/scenery/build-props.js's every(18)/every(26) is shared by 14 other circuits),
     // so the only Madrid-local lever is exclusion. It now covers the WHOLE lap
     // (an earlier cut left s 0.06-0.15 / 0.55-0.68 alive; the Valdebebas pass
     // removed those too): the generic city generators never run on Madrid, so

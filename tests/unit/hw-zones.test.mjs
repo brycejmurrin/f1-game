@@ -145,7 +145,7 @@ const FRAME_MAX_M = 80;   // a named apex lies within this of a narrowed node
 const FRAME_NAMED = {
   vegas: [[7], [8, 9, 10], [13], [15, 16]],                // T14 is the entry, 108 m before the pinch
   monaco: [[3, 4], [6], [8], [12], [13, 14], [18]],        // Massenet/Casino, Loews, Portier, Tabac, pool, Rascasse
-  singapore: [[8, 9], [16, 17], [14], [12, 13]],            // T8-T9, bridge link, Esplanade, final corners
+  singapore: [[8, 9], [16, 17], [14], [12, 13]],            // T8-T9, bridge link, Esplanade, T12-T13
 };
 
 // Narrowed runs of the BUILT road (hw below baseHW), as node index lists.
