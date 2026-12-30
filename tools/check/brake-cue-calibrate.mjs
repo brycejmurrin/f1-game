@@ -13,7 +13,7 @@
  *   ref — AiDrive.brakeTarget() for an ideal driver (skill 1, no style/attack/
  *         optimism) on the PLAYER's tyre in that weather: is vTop over the entry
  *         budget? Grip and brake use the game's own scaling (gripMult per tread,
- *         brake × gmC/gm0, game.js updateAi).
+ *         brake × gmC, game.js updateAi).
  * A rising edge of `ref` is a braking point; the matching cue edge is the last
  * one inside the GATE metres before it (or after it, up to the corner). The
  * margin is ref − cue in metres and in seconds at vTop: positive = the cue
@@ -67,7 +67,6 @@ export function sweep(g, { weather, conditionCues, notch = 6 }) {
   const S = g.sandbox, G = g.G, track = G.track, PC = S.PhysicsConsts, TM = S.TyreModel, AI = S.AiDrive;
   const wet = weather === "rain" ? 1 : weather === "wet" ? 0.5 : 0;
   const wgSlick = TM.weatherGrip(0, wet);                  // the player on slicks
-  const gm0 = TM.weatherGrip(TM.treadFor(weather, wet), wet);   // gripMult(): the tyre the weather asks for
   const vt = G.vTop(), L = track.total, n = Math.floor(L / STEP);
   const { BrakeCue, clock } = cueVm(S);
   const player = { speed: vt, s: 0, axEstSm: 0, _cueConditionGrip: wgSlick, _cueCornering: 1, _cueBraking: 1 };
@@ -77,7 +76,7 @@ export function sweep(g, { weather, conditionCues, notch = 6 }) {
   // Settle the 0.6 s capacity smoothing before the lap (a race has been running for seconds by the first corner).
   for (let i = 0; i < 300; i++) { clock.ms += 1000 / 60; cue.tick(); }
   const traits = { skill: 1, craft: 0, optimism: 0 };
-  const ctx = { traits, samples: null, latMax: PC.LAT_MAX, aeroLoad: 0.5, brake: PC.BRAKE * (wgSlick / gm0),
+  const ctx = { traits, samples: null, latMax: PC.LAT_MAX, aeroLoad: 0.5, brake: PC.BRAKE * wgSlick,
     grip: wgSlick, pace: vt / PC.VMAX, vmax: PC.VMAX, speed: vt, team: null, seat: 0, stats: null, errMul: 1, diffCorner: 1 };
   const cueOn = new Uint8Array(n), refOn = new Uint8Array(n);
   for (let i = 0; i < n; i++) {

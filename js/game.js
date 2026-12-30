@@ -4956,7 +4956,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, trafCap: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "trafCap", "brakeLvl", "pvA", "pvB", "axThr"]);
+const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, trafCap: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, surfaceWet: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "trafCap", "brakeLvl", "pvA", "pvB", "axThr"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -5051,7 +5051,7 @@ function updateCar(c, dt, ranked) {
   const speedStd = vStd(Math.abs(c.speed));
   const aq = TyreModel.aquaInto(c, speedStd, raceWeather, surfaceWet, meanWet);
   const vT = vTop(), tyreGrip = tyres.gripMul(c), trMul = 1 - (1 - tyreGrip) * TyreModel.LONG_SHARE;
-  const gmC = aq.grip, gm0 = TyreModel.weatherGrip(0, meanWet);
+  const gmC = aq.grip;
   const perfMul = trMul * tyres.fuelAccelMul(c) * (c.human ? 1 : drive?.accel ?? 1);
   // This car's control source (human cars only — see inputOf). Live: Input.sample once, it calls steer(dt).
   const inp = inputOf(c); S.drive = inp; if (c.human && !inp) S.drive = Input.sample(dt);
@@ -5279,7 +5279,7 @@ function updateCar(c, dt, ranked) {
   c.wasArmed = c.otArmed;
 
   // --- braking / target speed ---
-  let braking; let brakeLvl; let throttleLvl; S.tyreGrip = tyreGrip; S.hw = hw; S.dd = dd; S.vT = vT; S.trMul = trMul; S.gmC = gmC; S.gm0 = gm0; S.inp = inp; S.vmax = vmax; S.pitV = pitV; S.roomL = roomL; S.roomR = roomR; S.blocker = blocker; S.blockerGap = blockerGap; S.unstuckActive = unstuckActive; S.letPass = letPass; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.roadL = roadL; S.roadR = roadR; S.queued = queued; S.alongO = alongO; S.alongDx = alongDx; S.alongDprog = alongDprog; S.towCar = towCar; S.towGap = towGap; S.aiT = aiT;
+  let braking; let brakeLvl; let throttleLvl; S.tyreGrip = tyreGrip; S.hw = hw; S.dd = dd; S.vT = vT; S.trMul = trMul; S.gmC = gmC; S.surfaceWet = surfaceWet; S.inp = inp; S.vmax = vmax; S.pitV = pitV; S.roomL = roomL; S.roomR = roomR; S.blocker = blocker; S.blockerGap = blockerGap; S.unstuckActive = unstuckActive; S.letPass = letPass; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.roadL = roadL; S.roadR = roadR; S.queued = queued; S.alongO = alongO; S.alongDx = alongDx; S.alongDprog = alongDprog; S.towCar = towCar; S.towGap = towGap; S.aiT = aiT;
   PerfSpans.begin("car.brake"); updateCarBrakePlan(c, dt, ranked, S); PerfSpans.end("car.brake"); vmax = S.vmax, aiFreeSpeed = S.aiFreeSpeed, squeezed = S.squeezed, queued = S.queued, braking = S.braking, brakeLvl = S.brakeLvl, throttleLvl = S.throttleLvl;
 
   // --- active aero (X-mode / Z-mode) ---
@@ -5385,7 +5385,7 @@ function updateCar(c, dt, ranked) {
 
   // Classify the visible surface BEFORE applying longitudinal forces. Kerbs
   // and the separate pit ribbon remain road, even outside the main half-width.
-  let onThrottle; S.hw = hw; S.slopeSin = slopeSin; S.slopeNose = slopeNose; S.mods = mods; S.trMul = trMul; S.gmC = gmC; S.gm0 = gm0; S.perfMul = perfMul; S.inp = inp; S.vmax = vmax; S.pitV = pitV; S.cautionV = cautionV; S.deploy = deploy; S.otFree = otFree; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl; S.gearMult = gearMult; S.accelCeil = accelCeil;
+  let onThrottle; S.hw = hw; S.slopeSin = slopeSin; S.slopeNose = slopeNose; S.mods = mods; S.trMul = trMul; S.gmC = gmC; S.surfaceWet = surfaceWet; S.perfMul = perfMul; S.inp = inp; S.vmax = vmax; S.pitV = pitV; S.cautionV = cautionV; S.deploy = deploy; S.otFree = otFree; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl; S.gearMult = gearMult; S.accelCeil = accelCeil;
   PerfSpans.begin("car.long"); updateCarLongitudinal(c, dt, S); PerfSpans.end("car.long"); onThrottle = S.onThrottle;
   const ri = S.recordInput; if (ri) { ri.throttle = onThrottle; ri.brake = !!braking; ri.throttleLevel = throttleLvl; ri.brakeLevel = brakeLvl; ri.aero = !!c.xOn; }
 
@@ -5469,7 +5469,7 @@ function updateCar(c, dt, ranked) {
 // updateCar's parts, in the order it calls them: its statements moved VERBATIM (same float ops, same order),
 // each a TurboFan unit of its own instead of one 43 KB function that deopted and recompiled whole (PERF-HUNT-2 S1).
 function updateCarBrakePlan(c, dt, ranked, S) {
-  const { hw, dd, vT, trMul, gmC, gm0, inp, pitV, roomL, roomR, blocker, blockerGap, unstuckActive, letPass, roadL, roadR, alongO, alongDx, alongDprog, towCar, towGap, aiT } = S;
+  const { hw, dd, vT, trMul, gmC, inp, pitV, roomL, roomR, blocker, blockerGap, unstuckActive, letPass, roadL, roadR, alongO, alongDx, alongDprog, towCar, towGap, aiT } = S;
   let { vmax, aiFreeSpeed, squeezed, queued } = S, trafCap = Infinity;   // trafCap: the tightest traffic cap, re-applied after X-mode (#14966)
   let braking = false;
   // Pedal travel 0..1 (analog on a pad trigger, 1 on any digital source). The
@@ -5571,7 +5571,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       if (lkI < AI_LOOK_CAP) { lk.v[lkI] = lkV; lk.a[lkI] = ak; lk.b[lkI] = lkB; lk.m[lkI] = lkM; lk.n = lkI + 1; }
     }
     _aiBr.traits = aiT; _aiBr.samples = directLook ? AiDrive.lookWindow(lk.v, lk.m, lkI, ss0 - c.s, dsN, lk.b) : AiDrive.endLook(); _aiBr.latMax = LAT_MAX * (S.classDrive?.cornering ?? 1); _aiBr.diffCorner = AiDrive.diffCorner(dd.corner, c.skill, c._bandNow || 0, AiDrive.paceTrim(TIER_V[c.tier] * c.skill)) * (c._trYT ? AiDrive.trailYieldCorner(c._trYT) : 1);   // the level's corner ceiling (AiDrive.diffCorner): the band lifts authority up to it, never past
-    _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * (S.classDrive?.braking ?? 1) * trMul * (gmC / gm0); _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the tread's braking credit (docs/PHYSICS.md §Braking): the planner must stop as the executor below does, or it corners on wets and brakes on slicks
+    _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * (S.classDrive?.braking ?? 1) * trMul * gmC; _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the wet road's own loss (docs/PHYSICS.md §Braking): the planner must stop as the executor below does
     _aiBr.grip = gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed);   // the wake costs the AI its corner too: the planner solves Z-mode corners, where whole-grip IS wakeAeroGrip (#12433)
     _aiBr.speed = c.speed; _aiBr.blocker = !!blocker; _aiBr.blockerGap = blockerGap;
     _aiBr.blockerSpeed = blocker ? blocker._snapSpeed : 0;
@@ -5664,7 +5664,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
   S.vmax = vmax; S.trafCap = trafCap; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
 }
 function updateCarLongitudinal(c, dt, S) {
-  const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl, trMul, gmC, inp, vmax, pitV, cautionV, otFree, braking, brakeLvl, accelCeil } = S;
+  const { hw, slopeSin, slopeNose, mods, surfaceWet, perfMul, throttleLvl, trMul, gmC, inp, vmax, pitV, cautionV, otFree, braking, brakeLvl, accelCeil } = S;
   let { deploy } = S;
   // A NaN speed is sticky through the max/min below and would poison PlayerForces for good (#11218 H2).
   if (!Number.isFinite(c.speed)) c.speed = 0; c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
@@ -5672,7 +5672,7 @@ function updateCarLongitudinal(c, dt, S) {
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
   const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
   const brakeLoad = S.classDrive ? S.classDrive.brakeLoad(c.speed, vTop(), aeroDfMult(c)) : 1;
-  const roadBrake = BRAKE * trMul * (c.human ? mods.braking : S.classDrive?.braking ?? 1) * (gmC / gm0) * brakeLoad;
+  const roadBrake = BRAKE * trMul * (c.human ? mods.braking : S.classDrive?.braking ?? 1) * gmC * brakeLoad;
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
   // pedal force grows continuously with demand, even with weak or worn brakes.
@@ -5701,8 +5701,8 @@ function updateCarLongitudinal(c, dt, S) {
   }
   if (braking) {
     if (c.speed > 0) {
-      // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
-      // `tread: null` resolves to the right compound for braking as well as cornering.
+      // The wet road takes braking as it takes cornering: brakeDecel carries gmC, 1 on dry slicks (docs/PHYSICS.md §Braking). The AI pays
+      // it too: its `tread: null` resolves to the right compound for both.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
     } else if (inp === PAUSED_NET_INPUT) {
       // The pause brake also stops a car already in reverse.
@@ -5729,18 +5729,19 @@ function updateCarLongitudinal(c, dt, S) {
     if (c.launchOn && AiStart.launchDone(raceT - launchT0, c.launch)) { c.launchOn = false; c.calmUntil = launchT0 + AiStart.startCalmS(); }
     const engine = ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult;
     let deployDt = dt;
+    const thrustMu = surfaceMu * TyreModel.tractionMul(gmC, surfaceWet, vStd(Math.abs(c.speed)));   // a wet launch spins; exactly surfaceMu in the dry
     if (S.revLimited && deploy > 0) {
       // The gearbox clips powered speed before grade and surface drag. Fill the headroom
       // with the engine first, then bill and deliver only the electric thrust that fits.
-      const thrustStep = deploy * surfaceMu * dt;
-      const share = state === "race" && thrustStep > 0 ? clamp((accelCeil - (c.speed + engine * surfaceMu * dt)) / thrustStep, 0, 1) : 0;
+      const thrustStep = deploy * thrustMu * dt;
+      const share = state === "race" && thrustStep > 0 ? clamp((accelCeil - (c.speed + engine * thrustMu * dt)) / thrustStep, 0, 1) : 0;
       deploy *= share;
       deployDt *= share;
     }
     if (otFree) deploy *= OvertakeMode.consume(c, deployDt, deploy > 0, otTimeFor(c));
     if (deploy > 0 && !otFree) { c.energy = Math.max(0, c.energy - drainFor(c) * deployDt); if (c.energy <= 0) c.boostOn = false; }   // auto-release the toggle when drained
     c.deploying = deploy > 0;
-    const a = (engine + deploy) * surfaceMu * (state === "race" ? 1 : 0);
+    const a = (engine + deploy) * thrustMu * (state === "race" ? 1 : 0);
     if (!c.human) c.accSm = dampS(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
     // A ceiling that drops under the car (VSC vmax cut, limiter downshift) bleeds
     // at coast drag rather than scrubbing up to 25 m/s in one step.

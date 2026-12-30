@@ -137,29 +137,18 @@ window.PhysicsConsts = {
   // wetness) (TyreModel.treadOf); wxFollow cars and, with wear on, AI use their fitted
   // set (TyreModel.applyCompound). No car = slick column. Dry, overcast, fog: no row, grip 1.
   //
-  // THE SLICK COLUMN IS THE OLD WEATHER-ONLY gripMult() VERBATIM. That is the
-  // point: before this table the model read the weather and never the tyre, so
-  // the two wet compounds were a pure penalty — you paid ~10% of the car to fit
-  // a full wet and the rain treated you exactly like a slick. Keeping 0.82/0.72
-  // makes the fix purely additive: wets gain, nothing else moves, and the
-  // characterization baselines stay honest instead of being re-cut.
+  // It is the WHOLE wet price of a tyre: cornering, braking and low-speed traction
+  // (TyreModel.tractionMul) all read it. Lap costs and history: docs/PHYSICS.md.
   //
-  // A full wet in a storm (0.97) is worth 1.35x a slick's grip, so a correct
-  // call roughly matches the AI field and a wrong one costs about a quarter of
-  // your cornering. These are a design choice, not a measurement.
-  //
-  // THE INTER OWNS THE DAMP (Pirelli: inters are quicker than full wets on a
-  // damp or drizzly track; the full wet wins only in standing water). A full
-  // wet on a merely wet road (0.88) runs hot and squirms below the inter (0.94),
-  // and only passes it toward heavy rain. Through weatherGrip's lerp the
-  // inter/full crossover is wetness ~0.68, just under TyreModel.treadFor's 0.72
-  // switch; the slick/inter crossover is ~0.20 (treadFor: 0.25), set by the
-  // dry row below. tests/unit/wet-grip-ladder.test.mjs pins the ordering.
+  // THE INTER OWNS THE DAMP (Pirelli: inters are quicker than full wets on a damp or drizzly track;
+  // the full wet wins only in standing water). Through weatherGrip's lerp the inter/full crossover is
+  // wetness ~0.65, just under TyreModel.treadFor's 0.72 switch; the slick/inter crossover is ~0.22
+  // (treadFor: 0.25), set by the dry row below. tests/unit/wet-grip-ladder.test.mjs pins the ordering.
   // dry: a grooved tyre's dry-road cost, paid by player and AI (#5289; docs/PHYSICS.md).
   WET_GRIP: {
     dry:  [1.00, 0.92, 0.90],
-    wet:  [0.82, 0.94, 0.88],
-    rain: [0.72, 0.86, 0.97],
+    wet:  [0.70, 0.80, 0.76],
+    rain: [0.52, 0.66, 0.75],
     // SNOW (#15113): below rain on every tread, at full cover (TyreModel.weatherGrip).
     snow: [0.42, 0.58, 0.68],
   },

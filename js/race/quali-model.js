@@ -214,7 +214,10 @@ const Quali = (function () {
       // which IS pace-scaled, so a bare ACCEL had the modelled field reaching a
       // halved cap at undiminished pace-5 acceleration — simulated times that
       // drifted away from driven ones the moment the pace slider left 5.
-      const accel = (shape ? G.aTop() / paceNow() * shape.pace : G.aTop()) * grip * (drive?.accel ?? 1);
+      // Wet: thrust is lost only at low speed, as in the driven car. Dry: the flat scale.
+      const wet = G.trackWetness ? G.trackWetness() : 0;
+      const accel = (shape ? G.aTop() / paceNow() * shape.pace : G.aTop()) * (wet > 0 ? 1 : grip) * (drive?.accel ?? 1);
+      const thrust = (u) => wet > 0 ? TyreModel.tractionMul(grip, wet, u / paceNow()) : 1;
       const brake = G.BRAKE * grip * (drive?.braking ?? 1);
       const vFree = shape ? shape.free : 0, cornerK = shape ? shape.corner : 1;
       // X-MODE'S TOP SPEED, where the driven car opens it: inside the circuit's activation zones
@@ -283,12 +286,12 @@ const Quali = (function () {
         const cap = vCap * xMul[i] + over;
         v[i] = k > 1e-5 ? Math.min(cap, (aero ? AiDrive.cornerSpeed(k, latMax, pace, VMAX) : Math.sqrt(latMax / k)) * cornerK) : cap;
       }
-      if (ers) return rollingLap(v, { kc, xMul, ds, accel, brake, vFree, ers, pace });
+      if (ers) return rollingLap(v, { kc, xMul, ds, accel, thrust, brake, vFree, ers, pace });
 
       for (let pass = 0; pass < 2; pass++)
         for (let i = 0; i < m; i++) {
           const j = (i + 1) % m;
-          const a = (vFree ? accel * Math.max(0.02, 1 - v[i] / (vFree * xMul[i])) : accel) + kc[m + i];
+          const a = (vFree ? accel * Math.max(0.02, 1 - v[i] / (vFree * xMul[i])) : accel) * thrust(v[i]) + kc[m + i];
           const reach = Math.sqrt(Math.max(1, v[i] * v[i] + 2 * a * ds));
           if (v[j] > reach) v[j] = reach;
         }
@@ -319,7 +322,7 @@ const Quali = (function () {
     //   the Overtake pot (ers.otS seconds of push, 0 = none): fired once on the first pull under OT_FIRE_V·vTop, it
     //     bypasses the taper and drains nothing, as OvertakeMode's pot does for a driven car (#14967);
     //   the AI's look-ahead: it plans braking LOOK_MAX_M out, so a very fast car arrives late and overshoots.
-    function rollingLap(caps, { kc, xMul, ds, accel, brake, vFree, ers, pace }) {
+    function rollingLap(caps, { kc, xMul, ds, accel, thrust, brake, vFree, ers, pace }) {
       const PC = PhysicsConsts, m = caps.length, plan = new Float64Array(m), seen = Math.floor(LOOK_MAX_M / ds);
       const scrub = (i) => 2 * Math.max(0.1 * brake, brake - kc[m + i]) * ds;   // v² shed by full braking over one sample
       for (let i = 0; i < m; i++) {
@@ -337,7 +340,7 @@ const Quali = (function () {
         const free = live && otOn;
         const push = free || (ers.wants && ers.wants(charge, kc[2 * m + i], u)) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, free) : 0;
         const slope = kc[m + i] > 0 && u >= vMax * 1.06 ? 0 : kc[m + i];   // a descent feeds a car to 6 % past vmax, no further
-        const reach = Math.sqrt(Math.max(1, u * u + 2 * (engine + push + slope) * ds));
+        const reach = Math.sqrt(Math.max(1, u * u + 2 * ((engine + push) * thrust(u) + slope) * ds));
         const slowest = Math.sqrt(Math.max(0, u * u - scrub(i)));
         const next = Math.min(Math.max(plan[j], slowest), reach), dt = (2 * ds) / Math.max(u + next, 1);
         const harvest = ers.regen * PaceMath.regenSpeedAt(vs) * dt;

@@ -516,9 +516,9 @@ compound's tread class — `wetTread` in the Parts catalog, absent = 0 = slick:
 
 | condition | slick | intermediate (`wetTread: 1`) | full wet (`wetTread: 2`) |
 |---|---|---|---|
-| dry / overcast / fog | 1 | 1 | 1 |
-| `wet` | 0.82 | 0.94 | 0.88 |
-| `rain` (and `storm`) | 0.72 | 0.86 | 0.97 |
+| dry / overcast / fog | 1 | 0.92 | 0.90 |
+| `wet` | 0.70 | 0.80 | 0.76 |
+| `rain` (and `storm`) | 0.52 | 0.66 | 0.75 |
 | `snow` | 0.42 | 0.58 | 0.68 |
 
 **Snow (#15113)** is an opt-in weather id (`WeatherArc.IDS`; never an arc target, a forecast or a seeded draw). The
@@ -527,25 +527,31 @@ wet), with no falling rain: `WeatherArc` has no `INTENSITY` row for it, so the r
 off. Its grip row sits below rain's on every tread, in the order full wet > intermediate > slick. The row is read
 by weather id: `weatherGrip(tread, wetness, weather)` scales the water ladder toward the snow row with cover (the
 dry road at wetness 0, exactly the row at 1), and `carGrip` and `aquaInto` (every car's grip, player and AI) pass
-the id. The braking credit `gmC / gm0` keeps its water slick reference, so a full wet brakes at 0.68 / 0.72 of the
-slick's rain figure. A caller with no id (the AI pit wall's tread pricing, the quali reference) prices water.
+the id. Braking and traction read the same number, so a full wet stops at 0.68 of dry force. A caller with no id (the AI pit wall's tread pricing, the quali reference) prices water.
 Temperature rows are the coldest: air −2 °C (`T_AMBIENT`), track delta 0
 (`T_TRACK_DELTA`). The wear `GRIP_FLOOR` is unchanged. `tests/unit/snow-weather.test.mjs` pins all of it.
 
-**The slick column is the old weather-only `gripMult()`, value for value.** Until
-this landed the function read the weather and never the tyre, so the two wet
-compounds were a pure penalty in the only conditions they exist for: you paid
-about 10% of the car to fit a full wet and the rain treated you exactly like a
-slick. `tools/car/parts-ladder.mjs` had been reporting it from the other side —
-those two rows are the only never-optimal options in the whole catalog, and
-`tests/unit/parts-ladder.test.mjs` still names them as exemptions because the
-ladder scores the four DRY stats and none of them can say "works when it rains".
+**What rain costs (#15216).** The table is the whole wet price of a tyre: cornering, braking (§Braking) and
+low-speed traction all read it, for the player, the AI and the qualifying model. One AI car's qualifying flying
+lap on the right tyre (Node VM, normal difficulty; seconds, and the change against dry):
 
-Keeping the slick column fixed is what makes the change purely additive: wet
-compounds gain, nothing else moves, and the characterization baselines stay
-honest instead of being re-cut. `headless-api.spec.js` asserting `gripMult ===
-0.82` in the wet is the canary — the default compound is `medium`, tread 0, so
-if that number ever has to change, the table is wrong.
+| circuit | dry | `wet` (inter) | `rain` (full wet) | `snow` (full wet) |
+|---|---|---|---|---|
+| Monza | 111.78 | 118.25 (+5.8 %) | 120.88 (+8.1 %) | 123.15 (+10.2 %) |
+| Monaco | 89.42 | 96.72 (+8.2 %) | 98.58 (+10.3 %) | 101.67 (+13.7 %) |
+| Silverstone | 114.40 | 124.83 (+9.1 %) | 128.12 (+12.0 %) | 132.28 (+15.6 %) |
+
+Before it, damp cost 3.0-4.3 % and rain 1.8-3.5 %, so heavy rain was quicker than drizzle. Real wet laps are
+roughly 11-15 % slower. The snow row did not move; snow laps moved by under 1.5 % with the braking and traction rules.
+
+**Traction.** `TyreModel.tractionMul(grip, wetness, speedStd)` scales engine and electric thrust: the tyre's whole grip
+loss at a standstill, fading to none at 40 m/s (`TRACTION_V`, a `vStd` speed), where power and not grip limits
+the car. It is exactly 1 on a dry road and comes in with the water up to `WET_ROAD`. The player's friction
+ellipse still charges the throttle by its dry share (`THR_*`).
+
+**The slick column moved with it.** It had been the old weather-only `gripMult()` (0.82 / 0.72) kept value for
+value since the treads were added. A slick must still lose to an inter from about `treadFor`'s 0.25, so lowering the
+inter lowers the slick. Every dry number is unchanged.
 
 **The inter owns the damp (2026-10-14).** The wet row used to give the full
 wet 0.99 against the inter's 0.94, so the full wet out-gripped the inter at every
@@ -555,6 +561,7 @@ drizzly track, full wets only in standing water — so the full wet's wet-row
 cell is 0.88. Through `weatherGrip`'s lerp the inter/full crossover is wetness
 ~0.68 on grip alone and ~0.79 with the catalog's dry cornering cost (0.94 vs
 0.90), bracketing treadFor's 0.72; slick/inter with that cost crosses at ~0.24.
+(Those are the 2026-10-14 figures; the table above crosses at ~0.65 and ~0.22.)
 `tests/unit/wet-grip-ladder.test.mjs` pins the ordering. The table cannot say
 "a full wet is worse than an inter on a near-dry road" through its `dry` row
 (slick 1, inter 0.92, full wet 0.90; #5289, 2026-11-11). That cost used to live
@@ -1278,20 +1285,14 @@ real penetration), so a full-throttle push along a slower car rumbles through
 
 ### Braking
 
-Weather never scaled `BRAKE` — it only ever touched lateral grip and the
-friction ellipse. That made a full wet's `braking: 0.94` an *uncompensated*
-penalty: in the rain it braked worse than a slick and got nothing back. Braking
-and its `axEstTarget` estimate now carry `gripMult(c) / gripMult()`, the
-compound's advantage over a slick in the current conditions. That ratio is
-exactly 1.0 on slicks and 1.0 for everyone in the dry, so slick braking does not
-move — it only hands the wet compounds back the braking their tread earns.
+A wet road takes braking as it takes cornering: the pedal's force is `BRAKE × gripMult(c)` (with wear, parts and class
+on top), read from the road under the car. It is exactly 1 on slicks in the dry. The AI's executor, its planner's
+budget (`_aiBr.brake`), the brake cue (`conditionCapacity`) and the qualifying model all use the same factor.
 
-The AI carries the same ratio, in both its braking step and its planner's
-`brake` budget (`_aiBr.brake`). Until 2026-09-22 only the player's arm had it:
-an AI car's `tread: null` resolves to the right compound for cornering (above),
-so in the rain the field cornered on wets and braked on slicks, and a player on
-full wets out-braked it by the whole ratio (~27 % at full wet) while the
-corner-speed model showed no such gap. Dry pace is untouched by construction.
+Until #15216 the factor was `gripMult(c) / gripMult()`, the tyre's advantage over a slick on the same wet road. That
+gave the tread its credit but never charged the road's loss, so a full wet in rain stopped from 200 km/h in 52.3 m
+against a dry slick's 70.5 m, and under a local shower a slick on a dry sector braked harder because it rained
+elsewhere (the divisor was the lap mean).
 
 ### Brake temperature and fade (opt-in, #1577)
 
