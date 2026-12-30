@@ -2435,6 +2435,7 @@ function bootPicker(opts) {
     PerfGov: { setUserTier() {}, sentinelArm() {} },
     GameStore: { store: { get() { return null; }, set() {} } },
     GLX: opts.glx || { isMobile: true },
+    LightKnobs: { LT: { carEnvCube: 0.3 } },
     // The picker asks the roster whether a backend's files are in the tree, so
     // a stop whose files are gone can say UNAVAILABLE rather than write a pref
     // boot would ignore. These tests are about picker SEMANTICS, so the default

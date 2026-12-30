@@ -615,7 +615,7 @@ test("desktop Graphics: the Race frame rate label stays beside its stepper, not 
   };
   Object.assign(h.ctx, {
     GLX: { isMobile: false }, SettingRow: { build, wire() {} }, RenderRate: { desktopTarget: () => "display" },
-    GameStore: { store: { rawSet() {} } },
+    GameStore: { store: { rawSet() {}, subscribe() {} } }, RendererPicker: { paintEnvProbe() {} },
     GfxQuality: { refresh() {}, presetDefault: () => false, current: () => "high", SHED_ORDER: [], shedFeature: () => false },
   });
   vm.runInContext(read("js/ui/desktop-graphics.js") + ";DesktopGraphics.mount();", h.ctx, { filename: absSrc("js/ui/desktop-graphics.js") });
