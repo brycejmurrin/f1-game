@@ -648,6 +648,30 @@
       "line": "assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));",
       "removed": true,
       "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. It proved the helper had a Ubicloud expression to test; the opposite is now asserted over every workflow job"
+    },
+    {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: \\$\\{\\{ inputs\\.fast_tier_run == '' && /m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: .*fast_tier_run/m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(wf, /ship_only|smoke_only/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs refuses ship_only|smoke_only in the same pages.yml"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(verdict, /ship_only=|SHIP_ONLY|fast_run=|FAST_RUN/, \"the verdict emits reuse/source/run only\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs runs pages-reuse-verdict.sh and deep-equals its output to reuse, source and run"
     }
   ]
 }
