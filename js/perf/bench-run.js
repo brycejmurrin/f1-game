@@ -323,7 +323,7 @@ const BenchRun = (function () {
   // run made (#12610 B3). Through GameStore's raw lane, the lane PhoneRecorder writes.
   const RECORDERS = ["apex26.phoneRec"], STASH = "@bench";
   const kept = (k) => !!k && k.indexOf("apex26.") === 0 && k !== KEY && !DISPOSABLE.some((p) => k.indexOf(p) === 0) && !deviceOnly(k)
-    && RECORDERS.indexOf(k) < 0;
+    && !RECORDERS.some((r) => k === r || k.indexOf(r + ".") === 0);   // nor its blocks (phoneRec.<n>, #15640)
   function stashRecorders() {
     const had = [];
     for (const k of RECORDERS) {
@@ -554,6 +554,8 @@ const BenchRun = (function () {
     const plan = newPlan(testId, readPrefs());
     // Every apex26.* key as it was, put back by finishPlan: a race counts toward onboarding, a garage leg saves
     // livery picks. A soak leg's PHONE TEST recording goes too, the player's own put back (RECORDERS above).
+    // A live recording is stored in blocks: fold them into the one key the stash copies (#15640).
+    try { PhoneRecorder.fold(); } catch (_) { /* recorder missing: nothing recorded */ }
     plan.restore = snapshot(); plan.recorders = stashRecorders();
     log("start " + plan.test + " " + plan.legs.length + " legs");
     wakeAcquire();
