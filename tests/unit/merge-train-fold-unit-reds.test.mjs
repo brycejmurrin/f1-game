@@ -126,7 +126,8 @@ test("tolerance-diff on the fold (#13392, #13398, #13426): a test-only assertion
     // a row ahead of its drop would excuse a live line (#15589): it is left out as stale, and so is the bare drop
     const s3 = screen(r, [3, 1, 2]);
     assert.deepEqual(s3.f.cars.map((c) => c.pr), [2]);
-    assert.match(s3.f.dropped[0].why, /^red on the fold: tolerance-diff: STALE exception tests\/specs\/a\.spec\.js /);
+    const stale = `red on the fold: tolerance-diff: STALE exception ${SPEC} `;
+    assert.equal(s3.f.dropped[0].why.slice(0, stale.length), stale);
   } finally { r.rm(); }
 });
 
