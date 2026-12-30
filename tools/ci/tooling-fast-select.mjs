@@ -287,7 +287,6 @@ export const GENERATED_FILES = Object.freeze({
   "tests/data/ratchets.json": { source: "tests/data/ratchets.d/*.json", always: true },
   "docs/agent-index.json": { source: "tools/docs/gen-agent-index.mjs", always: true },
   "docs/agent-output/catalog.json": { source: "tools/gen/gen-output-surface.mjs", always: true },
-  "docs/AGENT-HOOKS.md": { source: ".claude/hooks/*", always: true },
   "tools/README.md": { source: "tools/**/@doc headers", always: true },
   "CHANGELOG.md": { source: "docs/changelog.d/*", always: true },
   "version.json": { source: "tools/ci/bump-cache.mjs", always: true },

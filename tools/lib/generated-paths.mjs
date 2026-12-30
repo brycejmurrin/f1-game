@@ -15,7 +15,6 @@ export const GENERATED_PATHS = Object.freeze([
   "package.json",
   "tools/README.md",
   "docs/agent-index.json",
-  "docs/AGENT-HOOKS.md",
   "tests/data/ratchets.json",
 ]);
 
