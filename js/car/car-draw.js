@@ -710,8 +710,8 @@ const CarDraw = (function () {
     }
     // TLX exposes the three.Texture on the createTexture handle. Raise its
     // anisotropy for player / garage atlases so sponsor boards stay crisp at
-    // grazing 3/4 angles. GLX/WGX already apply their own cap inside
-    // createTexture (4×) — those handles have no `.tex`, so this is a no-op.
+    // grazing 3/4 angles. GLX already applies its own cap (4×) inside
+    // createTexture — GLX/WGX handles have no `.tex`, so this is a no-op.
     // TLX also receives this sampler before eager upload can release its canvas.
     function crispPlayerDecal(t) {
       const tex = t && t.tex;
@@ -754,8 +754,8 @@ const CarDraw = (function () {
     function getCarDecalTexture(team, num, isPlayer, allowHiRes) {
       if (typeof LiveryTex === "undefined" || !V.gfx.createTexture) return null;
       if (_draftSpare.length && !G.livDraftOverride) freeDraftSpares();
-      // isPlayer is part of the key: on the mobile tier the player's atlas uploads
-      // at 512² and AI atlases at 256², so a team the player later switches to
+      // isPlayer is part of the key: on the mobile tier the player's atlas is painted
+      // at 512×640 and AI atlases at 256×320, so a team the player later switches to
       // must not reuse a cached AI-resolution atlas (and vice versa).
       // A SAVE & FIT that minted a new id: free the previous fitted atlas before
       // this miss schedules another ~26.7 MB upload (#3609).
@@ -881,8 +881,8 @@ const CarDraw = (function () {
     }
     // Build every car's body mesh and livery atlas BEFORE the first frame draws
     // the grid. Both caches were lazy, so the first countdown frame built up to
-    // 11 Car3D meshes and 22 atlases (each a 1024² canvas painted, downscaled on
-    // phones, uploaded) — hundreds of ms landing on the lights animation. The same
+    // 11 Car3D meshes and 22 atlases (each a canvas painted, at 512×640 or 256×320 on
+    // phones, then uploaded) — hundreds of ms landing on the lights animation. The same
     // keys the per-car draw uses (queueCarDecals / teamBodyMesh / playerBodyMesh),
     // so the caches simply hit; the cost joins the load stall instead.
     const drawsField = (casters) => casters || typeof V.gfx?.mirrorBegin === "function";   // a real backend, not an inert stub
@@ -1414,11 +1414,8 @@ const CarDraw = (function () {
       return deps.raceModel?.()?.shadow(V.gfx) || cockpitShadowMesh(c.team, c);
     }
     // Hub transform (translate + upscale) + scratch matrices for the steering roll
-    // and per-element LCD offsets. The rig z is NOT cosmetic: the cockpit near
-    // plane is 0.09 m (_nearM below) and the eye sits at car-local z -0.20, so any
-    // hub nearer than z ~0.14 puts the whole dash INSIDE it — measured at z 0.10
-    // the wheel projected at w 0.276 and EVERY instrument at 0.274: LCD, LED strip,
-    // digits and aero lamp all clipped, the wheel a washed-out near-clipped shell.
+    // and per-element LCD offsets. The rig z is NOT cosmetic: the eye sits at
+    // car-local z -0.20, so keep the hub where it is.
     const _rigT = new Float32Array([0.80,0,0,0, 0,0.80,0,0, 0,0,0.80,0, 0,0.63,0.26,1]);
     const _rigR = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
     const _rigA = new Float32Array(16), _rigB = new Float32Array(16);

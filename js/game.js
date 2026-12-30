@@ -873,7 +873,7 @@ let careerSettlement = null;
 const isCareer = () => flow === "career";
 let lapsTarget = GAME_LAPS; // laps before the session ends (GAME_LAPS or TT_LAPS)
 let raceLaps = GAME_LAPS;      // user-selected lap count
-// GRID RULE, for a one-off race (a championship always qualifies). A standing
+// GRID RULE, for a one-off race (a championship has its own: champGrid below). A standing
 // preference like DIFFICULTY and RELIABILITY, not a per-race reset. "tier" is
 // the pace-order grid gridUp() has always built (player P12); "quali" grids
 // off the qualifying session; "rev10" reverses the qualifying top ten
@@ -934,7 +934,7 @@ let camCutT = 0;        // s; >0 just after a camera-mode cut → eased glide to
 // The five red lamps, one per second. A CONSTANT rather than a literal because
 // the networked start has to name an instant a whole countdown away — a lead
 // shorter than the sequence means every peer joins it part-way through by
-// construction — so js/net/netplay.js needs this number too, via G.COUNTDOWN_S.
+// construction — so js/net/netplay.js needs this number too, via netPlayDeps.
 // Three private copies of it is exactly how that drifts back apart.
 const COUNTDOWN_S = 5;
 let paused = false, rotatePauseOnly = false;   // rotatePauseOnly: the portrait blocker alone paused this race (#8337)
@@ -1396,8 +1396,8 @@ function setCarRole(c, human, local) {
 // driverId ("redbull:1") is content-derived and stable, but the snapshot's
 // per-car id is one byte, so the string can't go on the wire. A team's INDEX
 // works as that number instead: Teams.LIST is eleven fixed teams plus exactly
-// one appended custom entry, identical on every peer even when the custom
-// team's contents differ. Two seats each puts the whole grid inside 0..23.
+// two appended entries (MY TEAM and LEGENDS), at the same index on every peer
+// even when their contents differ. Two seats each puts the grid inside 0..25.
 // Only meaningful once no two humans share a seat (js/net/lobby.js's seat
 // exclusivity), which is why that had to land first.
 function wireId(c) {
@@ -5377,7 +5377,7 @@ function updateCar(c, dt, ranked) {
       } else if (frac < 0.25) gearMult = clamp(0.7 + frac * 1.2, 0, 1);   // mild bog at low revs: downshift for best punch
       // Brake-to-reverse sits below every forward gear band, so the bog above
       // reads negative speed as "infinitely low revs" and clamps gearMult to 0.
-      // Throttle then cannot leave REVERSE_MAX until rescue (~1 s) jerks the
+      // Throttle then cannot leave REVERSE_MAX until rescue (3 s) jerks the
       // car — measured: 60 frames stuck at -5 m/s with a=0 in manual 1st, while
       // auto (gearMult=1) recovers in 0.5 s. Hold at least standstill 1st-gear
       // bog while reversing so "throttle drives forward again" is true.
@@ -7349,7 +7349,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     // scale, because the feature genuinely delivers more light per fragment
     // (each chunk gets up to 24 lamps that actually reach it instead of sharing
     // one global cull) and needs a dimmer to be usable at the shipped LAMP LEVEL.
-    // SHEDS AT TIER 1 — the ladder every other expensive feature is already on
+    // CAPPED AT TIER 1 (strength 0.3), OFF AT TIER 2 — the ladder every other expensive feature is already on
     // (SSR at 2, car shadows at 3, SSAO/god-rays/bloom/lampVol at 4). PER-CHUNK
     // LAMPS was the one discretionary renderer feature with NO tier gate at
     // all, so a device that could not afford it had no way out except the

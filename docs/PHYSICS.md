@@ -731,7 +731,7 @@ Z-mode corner by the time the car reaches it, and a planner that saw the open
 flap on the straight would brake early for downforce the car will have back.
 The DIFF table is NOT re-scaled for it yet: solo AI laps moved +1.0 % (monza),
 +0.2 % (spa) and +2.5 % (monaco), circuit-dependent like the 2026-09 drift, and
-`hard` already sits at both documented ceilings (`ai` 1.030, `corner` 1.00).
+`hard` already sits at both documented ceilings (`ai` 1.030, `corner` 1.072).
 
 ### Racecraft: who passes, who yields
 
