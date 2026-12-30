@@ -1062,7 +1062,7 @@ window.LightPresets = {
   },
   "bahrain|night|rain": {
     "rainCount": 560,
-    "tint": -0.22,
+    "tint": 0.19,
     "fogDensityMul": 1.55,
     "keyMul": 0.06,
     "starBright": 0.25,
@@ -1078,7 +1078,9 @@ window.LightPresets = {
     "nightAmbLift": 1.22,
     "gradeStr": 1.23,
     "toe": -0.097,
-    "highlights": -0.105
+    "highlights": -0.105,
+    "fogTint": 0.44,
+    "saturation": 1.09
   },
   "bahrain|night|storm": {"tint": -1.27, "shadowHue": 23, "saturation": 0.79, "fogTint": -1.53},
   "bahrain|night|wet": {
@@ -4416,7 +4418,7 @@ window.LightPresets = {
     "lampVolHaze": 0.36,
     "contrast": 0.96
   },
-  "kyalami|night|storm": {"tint":-1.254,"shadowHue":35,"saturation":0.796,"fogTint":-1.072},
+  "kyalami|night|storm": {"tint": -1.89, "shadowHue": 42, "saturation": 0.682, "fogTint": -1.77},
   "kyalami|night|wet": {
     "fogDensityMul": 0.78,
     "starBright": 1.45,
@@ -8962,7 +8964,7 @@ window.LightPresets = {
     "gainR": 0.956,
     "gainB": 1.053
   },
-  "spa|day|storm": {"tint": -1.86, "shadowHue": 29, "saturation": 0.74, "fogTint": -1.95},
+  "spa|day|storm": {"tint": -2.32, "shadowHue": 42, "saturation": 0.656, "fogTint": -2.31},
     "spa|day|wet": {"shadowTintAmt": 0.2, "daySkyBlue": 1.14, "gradeStr": 1.15, "vibrance": 0.32, "fogTint": -0.7},
   // Spa dusk was buried: sunElev -10 → sunY≈0.006 so twilight lamps ramp to
   // near-night while key/sky fill die (scenic reads as lamp ribbon on black).
@@ -10320,9 +10322,9 @@ window.LightPresets = {
   "korea|day|fog": {"fogDensityMul":2.1,"mistDensity":1.8,"saturation":0.776,"keyMul":0.7,"tint":-0.16,"shadowStr":0.8,"fogTint":-0.31,"gradeStr":1.07,"mistHeight":0.32},
   "korea|day|overcast": {"keyMul":0.88,"ambientMul":1.2,"shadowStr":0.75,"cloudCover":0.35,"saturation":0.876,"contrast":1.08,"shadowTintAmt":0.05,"gradeStr":1.0,"skyColorSat":0.636,"fogTint":-0.52},
   "korea|day|rain": {"keyMul":0.82,"ssrWetMul":0.75,"wetDark":0.67,"fogDensityMul":1.45,"rainCount":480,"tint":-0.775,"cloudCover":0.2,"gradeStr":1.17,"rainOpacity":1.21,"shadows":0.14},
-  "korea|day|storm": {"tint":-1.464,"shadowHue":29,"saturation":0.757,"fogTint":-1.467},
-    "korea|day|wet": {"gradeStr":1.35,"ambTemp":-0.132,"gainR":1.052,"gainB":0.978,"fogTint":-0.27},
-  "korea|dusk|dry": {"sunTemp":-0.5,"sunElev":-5,"grMul":1.8,"tint":0.22,"mistDensity":0.8,"gradeStr":1.58,"hiHue":-22,"shadowHue":37,"flareMul":0.74},
+  "korea|day|storm": {"tint": -2.013, "shadowHue": 39, "saturation": 0.704, "fogTint": -2.005},
+    "korea|day|wet": {"gradeStr": 1.35, "ambTemp": -0.3, "gainR": 1.105, "gainB": 0.927, "fogTint": 0.39, "weatherSunMute": 0.52},
+  "korea|dusk|dry": {"sunTemp": -0.5, "sunElev": -5, "grMul": 1.04, "tint": 0.22, "mistDensity": 0.8, "gradeStr": 1.58, "hiHue": -22, "shadowHue": 37, "flareMul": 0.34, "highlights": -0.198, "shoulder": 0.22},
   "korea|dusk|fog": {"sunTemp":-0.3,"fogDensityMul":1.9,"mistDensity":1.85,"keyMul":0.7,"tint":-0.1,"saturation":0.84,"lampLevel":0.36,"bloomMul":1.08,"gradeStr":1.39,"fogTint":0.2,"mistHeight":0.368,"hiHue":-26},
   "korea|dusk|overcast": {"sunTemp":-0.28,"keyMul":0.76,"ambientMul":1.14,"cloudCover":0.3,"shadowStr":0.78,"lampLevel":0.35,"tint":0.0,"glowAmp":2.5,"gradeStr":1.24,"fogTint":-0.17,"hiHue":-30},
   "korea|dusk|rain": {"sunTemp":-0.22,"keyMul":0.78,"ssrWetMul":0.68,"fogDensityMul":1.38,"rainCount":440,"tint":-0.45,"lampLevel":0.38,"bloomMul":1.1,"glowAmp":2.55,"gradeStr":1.36,"hiHue":-33,"wetDark":0.6,"shadows":0.17,"lampFogHaze":0.4},
@@ -10348,8 +10350,8 @@ window.LightPresets = {
   },
   "korea|night|fog": {"keyMul":0.12,"fogDensityMul":2.2,"mistDensity":1.95,"lampVolHaze":0.58,"cityGlowMul":1.15,"glowAmp":2.5,"saturation":0.8,"starBright":0.08,"nightAmbLift":1.14,"gradeStr":1.21,"shadows":0.18,"blacks":0.04,"fogTint":-0.4,"ambientMul":1.04,"lampFogHaze":0.68},
   "korea|night|overcast": {"keyMul":0.15,"moonBright":0.35,"starBright":0.12,"cloudCover":0.36,"nightAmbLift":1.18,"cityGlowMul":1.55,"glowAmp":1.78,"ambientMul":1.05,"tint":-0.12,"gradeStr":1.09,"shadows":0.17,"blacks":0.037,"fogTint":-0.73},
-  "korea|night|rain": {"keyMul":0.06,"fogDensityMul":1.55,"rainCount":560,"lightning":1.45,"tint":-0.81,"starBright":0.25,"gradeStr":1.28,"ssrWetMul":0.33,"wetDark":0.23,"shadows":0.2,"blacks":0.048,"lampTemp":1.05,"lampFogHaze":0.38,"lampVolHaze":0.36,"contrast":0.94},
-  "korea|night|storm": {"tint":-1.644,"shadowHue":39,"saturation":0.777,"fogTint":-1.537},
+  "korea|night|rain": {"keyMul": 0.06, "fogDensityMul": 1.55, "rainCount": 560, "lightning": 1.45, "tint": -0.12, "starBright": 0.25, "gradeStr": 1.28, "ssrWetMul": 0.33, "wetDark": 0.23, "shadows": 0.2, "blacks": 0.048, "lampTemp": 1.05, "lampFogHaze": 0.38, "lampVolHaze": 0.36, "contrast": 0.94, "fogTint": 0.32, "saturation": 1.033},
+  "korea|night|storm": {"tint": -2.425, "shadowHue": 52, "saturation": 0.691, "fogTint": -2.29},
   "korea|night|wet": {"ssrWetMul":0.62,"wetDark":0.63,"gradeStr":1.46,"shadows":0.18,"lampTemp":0.69,"blacks":0.038},
   "okayama|dawn|dry": {
     "gradeStr": 1.27,
