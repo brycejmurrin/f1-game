@@ -310,19 +310,20 @@ const InputGhost = (function () {
     g._used = accessClock;
   }
   // Count exact JSON bytes without serializing the whole store twice.
-  const _entryBytes = new WeakMap();
-  function entryBytes(id, g) {
-    const hit = g && typeof g === "object" ? _entryBytes.get(g) : null;
-    if (hit && hit.id === id && hit.used === g._used) return hit.bytes;
+  const _entryTexts = new WeakMap();
+  function entryText(id, g) {
+    const hit = g && typeof g === "object" ? _entryTexts.get(g) : null;
+    if (hit && hit.id === id && hit.used === g._used) return hit;
     const json = JSON.stringify(packedGhost(g));
-    const bytes = json === undefined ? -1 : byteLength(JSON.stringify(id) + ":" + json);
-    if (g && typeof g === "object") _entryBytes.set(g, { id, used: g._used, bytes });
-    return bytes;
+    const text = json === undefined ? "" : JSON.stringify(id) + ":" + json;
+    const entry = { id, used: g?._used, text, bytes: text ? byteLength(text) : -1 };
+    if (g && typeof g === "object") _entryTexts.set(g, entry);
+    return entry;
   }
   function storeBytes(store) {
     let size = 2, members = 0;
     for (const id of Object.keys(store)) {
-      const b = entryBytes(id, store[id]);
+      const b = entryText(id, store[id]).bytes;
       if (b >= 0) { size += b; members++; }
     }
     return size + Math.max(0, members - 1);
@@ -343,7 +344,7 @@ const InputGhost = (function () {
     let size = storeBytes(store);
     while (oldest.length > 0 && size > MAX_STORE_BYTES) {
       const id = oldest.shift();
-      size -= entryBytes(id, store[id]) + 1;
+      size -= entryText(id, store[id]).bytes + 1;
       delete store[id];
       changed = true;
     }
@@ -354,9 +355,11 @@ const InputGhost = (function () {
     trimStore(store);
     if (typeof GameStore === "undefined" || !GameStore || !GameStore.store)
       return { durable: false };
-    const result = GameStore.store.write(STORE_KEY, packedStore(store));
+    // The text trimStore() measured is the text written: a save while driving serialises its own lap only (#15620 A2).
+    const json = "{" + Object.keys(store).map((id) => entryText(id, store[id]).text).filter(Boolean).join(",") + "}";
+    const result = GameStore.store.write(STORE_KEY, packedStore(store), { json });
     if (result.durable) {
-      diskBaseline = undefined;
+      diskBaseline = json;
       pendingDeletes.clear();
     }
     return result;
