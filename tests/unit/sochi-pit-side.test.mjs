@@ -39,5 +39,8 @@ test("sochi: pit buildings stand on the pit side, the main grandstand across the
     const main = stands.filter((g) => g.s > 0.96 || g.s < 0.024);
     assert.ok(main.length >= 1, "a main grandstand is authored on the start straight");
     assert.deepEqual(main.filter((g) => g.side === pit), [], "a main stand on the pit side is superseded and never built");
+    const { supersededByPit, suppressedCounts } = t.modelDiagnostics;
+    assert.equal(supersededByPit.grandstand, undefined, "no stand is dropped by the pit complex");
+    assert.equal(suppressedCounts.grandstand, undefined, "no stand is refused by the guards");
   } finally { e.trim(m0); e.release(t); }
 });

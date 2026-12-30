@@ -28,7 +28,6 @@ The model retains the authored crest and trough positions. The 2019 event media 
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
 | 0.00 | R | near | Pit lane and garages (engine `TrackPit`, the default side) |
-| 0.992 | L | near | Main grandstand, covered, across the road from the pits. The real one spans s 0.960-0.024 (about 370 m, five storeys) with its front about 24 m from the centreline ([OSM way 207638109](https://www.openstreetmap.org/way/207638109)); the model is one tier and 130 m to hold the triangle budget |
 | 0.008 | R | mid | **Olympic Park railway station** — glass hall + canopy on the north edge by the grid |
 | 0.045 | L | near | Turn 1 gravel apron + red tyre wall |
 | 0.062 | R | mid | **Olympic rings** sculpture on a concrete plinth |
@@ -49,6 +48,7 @@ The model retains the authored crest and trough positions. The 2019 event media 
 | 0.875 | R | far | **Ice Cube Curling Center** — cubic white/blue glass hall before the paddock funnel |
 | 0.90 | — | — | Long final sequence, gently cambered (3.5°), back onto the straight |
 | 0.986 | R | mid | **Race control** tower on the paddock side, behind the engine's pit row, which is the pit building. Real pits: right-hand side ([OSM pit lane way 306234479](https://www.openstreetmap.org/way/306234479), [Paddock Club way 250086800](https://www.openstreetmap.org/way/250086800)) |
+| 0.992 | L | near | Main grandstand, covered, across the road from the pits. The real one spans s 0.960-0.024 (about 370 m, five storeys) with its front about 24 m from the centreline ([OSM way 207638109](https://www.openstreetmap.org/way/207638109)); the model is one tier and 130 m to hold the triangle budget |
 | 0.90–0.05 | L | far | Motorhomes and broadcast compound |
 | — | inland | far | **The Caucasus**: high mountain ridges closing the inland horizon |
 
