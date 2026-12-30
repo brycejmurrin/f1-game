@@ -22,7 +22,7 @@ Black night sky lit by banks of white floodlights; the track reads as bright gre
 Fog: thin warm dust haze low to the ground, mild — preserves long-straight visibility but softens far dunes.
 
 ## 3. Elevation
-Near-flat overall (only a few metres). Notable: a gentle **downhill braking zone into Turn 8** (~s 0.42) and a short **rise into the Turn 9–10 complex** (~s 0.50). Everything else effectively level.
+The built lap spans 16.3 m, in two hills on low ground. Positions here are racing-lap fractions, not the table's scenery frame. The pit straight is level; the road climbs through T4 to the high point, +16.1 m at s≈0.279, then falls about 15 m through T5–T8 to s≈0.41. A short **rise into Turns 9–10** (+5.4 m at s≈0.46) follows. The second hill climbs from T11 to +15.5 m at s≈0.736 (T13) and falls back to the pit straight, with the low point (-0.1 m) at s≈0.975.
 
 ## 4. Landmarks & surroundings by lap position
 **Frame:** the `s` column below is the SCENERY frame (`sceneryStartFrac: 0.2250`),
@@ -57,7 +57,7 @@ ribbon is east of the pit straight.
 | 0.50 | both | far | Open desert sand flats, near-ground tan plane (sparse dry scrub — no oasis planting) |
 | 0.62 | L | far | Marshal/timing huts: small white cubes, ~4 m |
 | 0.80 | R | mid | Back-straight catch-fence + tall flood ring |
-| 0.95 | L | close | Pit entry wall + garage roofline returning to start |
+| SF−0.04–SF | R | close | Pit entry wall + garage roofline returning to start |
 | 0.665–0.785 | R | very far (~178 m) | **Drag strip**: twin prepped lanes parallel to the pit straight on the paddock/east side, darkening toward the start line; guard walls, centre stripe, launch-end bleachers, starter box, and the **Christmas tree** light stack (2 pre-stage + 3 staged ambers, green, red — per lane). Its own 28 m flood masts |
 | 0.135 / 0.225 / 0.345 / 0.475 / 0.605 / 0.705 / 0.845 | alternating | far (74–96 m) | **Limestone shelves**: low stepped flat-topped ledges, bright sunlit cap over a darker face, scree skirt at the foot — the rocky pavement the circuit was blasted out of. Sparse, so the dune bands keep the skyline |
 
@@ -78,8 +78,8 @@ correct numbering.
 The guide explicitly describes T10 as downhill and **off-camber**. The earlier
 3–4° positive-camber suggestions were unmeasured artistic suggestions, not
 survey evidence. They should not be used
-to certify the current banking profile. Likewise the brief's near-flat
-elevation description is not a measured height profile. Correcting numbering
+to certify the current banking profile. Likewise the heights in §3
+are read off the built centreline, not surveyed. Correcting numbering
 does not certify banking, elevation, absolute length, sector timing loops or
 start-line position; those require separate evidence.
 
