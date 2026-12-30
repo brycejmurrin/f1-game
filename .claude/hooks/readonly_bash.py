@@ -17,7 +17,8 @@ wrappers stripped). Every simple command must be a read:
     only under scratch/ or artifacts/ (#8360 row 8), not a cursor-agents.mjs control verb (#15217), `node -e` / `python3 -c` with no file-write call;
   * npm run test:*, npm ls / view / --version; shell plumbing (cd, export of assignments, test, true, sleep …).
 
-A redirection, tee, mkdir or touch may target only /dev/null, scratch/ or artifacts/ (the agent's own report).
+A redirection, tee, mkdir or touch may target only /dev/null, scratch/ or artifacts/ (the agent's own report). A path is
+judged inside the checkout that holds it: ROOT, or a linked worktree of the same repo, even one under ROOT/scratch.
 ONE exception per agent: READONLY_BASH_ALLOW (env) or $1, a regex the WHOLE command must match.
 A seatbelt against accidents, not a boundary. Exit 2 refuses; an unreadable payload or command is a refusal.
 """
@@ -58,16 +59,47 @@ def why(msg):
     sys.exit(2)
 
 
+def common_dir(top):
+    """The git common dir of the checkout at `top` (a linked worktree's is its main checkout's); None when unreadable."""
+    g = os.path.join(top, ".git")
+    try:
+        if os.path.isdir(g):
+            return os.path.realpath(g)
+        with open(g, encoding="utf8") as f:
+            g = os.path.join(top, f.read().split("gitdir:", 1)[1].strip())
+        with open(os.path.join(g, "commondir"), encoding="utf8") as f:
+            return os.path.realpath(os.path.join(g, f.read().strip()))
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def repo_rel(path, cwd=None):
+    """`path` relative to the innermost checkout of THIS repo that holds it (ROOT or one of its linked worktrees, which
+    can sit under ROOT/scratch), symlinks resolved; "" outside them all."""
+    p, root = os.path.realpath(os.path.join(cwd or CWD, path)), os.path.realpath(ROOT)
+    mine, top = common_dir(root), p
+    while True:
+        if top == root or (mine and os.path.lexists(os.path.join(top, ".git")) and common_dir(top) == mine):
+            return os.path.relpath(p, top).replace(os.sep, "/")
+        if os.path.dirname(top) == top:
+            return ""
+        top = os.path.dirname(top)
+
+
+# The call's directory, and the one a literal `cd` in the command has moved to so far.
+CWD = HERE = os.getcwd()
+
+
 def own_path(t):
-    """True for a target the reporter may write: /dev/null & co, or under scratch/ or artifacts/ of this repo."""
+    """True for a target the reporter may write: /dev/null & co, or under scratch/ or artifacts/ of its checkout. After a
+    `cd` it must be one from both directories: a subshell's `cd` does not last, so neither alone is certain."""
     if t in ("/dev/null", "/dev/stdout", "/dev/stderr", "-") or re.fullmatch(r"/dev/fd/\d+", t):
         return True
-    p = os.path.normpath(t if os.path.isabs(t) else os.path.join(os.getcwd(), t))
-    root = os.path.realpath(ROOT)
-    return any(p == os.path.join(root, d) or p.startswith(os.path.join(root, d) + os.sep) for d in ("scratch", "artifacts"))
+    return all(repo_rel(t, d).split("/")[0] in ("scratch", "artifacts") for d in {CWD, HERE})
 
 
 def judge(c):
+    global HERE
     a, p = c.argv, c.prog
     for op, t in c.redirs:
         if op in (">", ">>", ">|", "&>", "&>>", "<>") and not own_path(t):
@@ -75,6 +107,10 @@ def judge(c):
     if not a:
         return
     args = a[1:]
+    if p in ("cd", "pushd"):
+        to = next((x for x in args if not x.startswith("-")), "")
+        if to and not re.search(r"[$`*?~]", to):
+            HERE = os.path.join(HERE, to)
     if p in ("tee", "mkdir", "touch"):
         for t in (x for x in args if not x.startswith("-")):
             if not own_path(t):
@@ -193,7 +229,7 @@ def judge(c):
         if "--test" in args or args[:1] in (["--check"], ["-c"]) and p == "node" or args[:2] == ["-m", "json.tool"] or args[:1] in (["--version"], ["-v"], ["-V"]):
             return
         script = next((x for x in args if not x.startswith("-")), "")
-        rel = os.path.relpath(os.path.realpath(script), os.path.realpath(ROOT)).replace(os.sep, "/") if script else ""
+        rel = repo_rel(script) if script else ""
         if rel.startswith("tools/") and not rel.startswith(("tools/gen/", "tools/hooks/")) and not re.match(r"tools/docs/gen-", rel):
             bad = [x for x in args if WRITE_FLAG.match(x)]
             if bad:

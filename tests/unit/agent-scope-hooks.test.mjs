@@ -12,6 +12,7 @@ import { test, after } from "node:test";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -220,6 +221,29 @@ test("bash-guard.sh holds a read-only card to readonly-bash.sh by agent_type; ev
       const r = run(c, who);
       assert.equal(r.status, 0, `${JSON.stringify(who)}: ${c}\n${r.stderr}`);
     }
+});
+
+test("a read-only card in a linked worktree runs that tree's tools/ and writes only its scratch/ and artifacts/ (#15217)", () => {
+  const box = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ro-worktree-")));
+  after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const main = path.join(box, "main"), wt = path.join(main, "scratch/wt-1"), clone = path.join(main, "scratch/clone");
+  for (const d of ["tools/ci", "js/core", ".claude/hooks"]) fs.mkdirSync(path.join(main, d), { recursive: true });
+  for (const f of ["tools/ci/pick-tests.mjs", "js/core/log.js"]) fs.writeFileSync(path.join(main, f), "");
+  fs.copyFileSync(path.join(ROOT, ".claude/hooks/shellparse.py"), path.join(main, ".claude/hooks/shellparse.py"));
+  const git = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: main, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
+  git("init", "-q"); git("add", "."); git("commit", "-qm", "x"); git("worktree", "add", "-q", "--detach", wt); git("init", "-q", clone);
+  const say = (command, cwd, project = main) => spawnSync("bash", [path.join(ROOT, BASH_GUARD)], { cwd, encoding: "utf8",
+    input: JSON.stringify({ ...bashCmd(MARK + command), cwd, ...card("pr-reviewer") }), env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: project } }).status;
+  const rows = [
+    ["node tools/ci/pick-tests.mjs", wt, 0], [`node ${wt}/tools/ci/pick-tests.mjs`, main, 0], ["node tools/ci/pick-tests.mjs", main, 0],
+    ["node js/core/log.js", wt, 2], [`node ${box}/tools/ci/pick-tests.mjs`, main, 2],
+    ["echo x > js/core/log.js", wt, 2], [`echo x > ${wt}/js/core/log.js`, main, 2], ["echo x > scratch/wt-1/js/core/log.js", main, 2],
+    ["echo x > scratch/r.md", wt, 0], ["echo x > artifacts/r.md", main, 0], ["echo x > scratch/clone/r.md", main, 0],
+    ["cd js && echo x > scratch/a.js", main, 2], ["(cd scratch); echo x > js/core/log.js", main, 2], ["cd scratch/wt-1 && echo x > js/core/log.js", main, 2],
+    ["cd scratch/wt-1 && echo x > scratch/r.md", main, 0], [`echo x > ${box}/scratch/r.md`, main, 2],
+  ];
+  assert.deepEqual(rows.map(([c, d]) => `${path.basename(d)}: ${c} -> ${say(c, d)}`), rows.map(([c, d, n]) => `${path.basename(d)}: ${c} -> ${n}`));
+  assert.deepEqual([say("node tools/ci/pick-tests.mjs", wt, wt), say("echo x > js/core/log.js", wt, wt)], [0, 2], "a session whose project IS the worktree");
 });
 
 test("protect-files.sh holds surface-reviewer and track-surveyor to their write scope by agent_type; others are judged as before", () => {
