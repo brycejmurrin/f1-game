@@ -25,7 +25,11 @@ the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuse
   every PR's ci.yml run at its `ci-freeze` job; never a `deploy:red` fixer, a `revert/*` or `train/*` head, the Pages
   train, schedule or dispatch. Remove the label to resume: `ci-resume.yml` re-runs each paused head's newest run (capped
   per pass; dispatch it with `dry_run` to preview). The orchestrator or Bryce flips it, never a worker. Tip-red drafts
-  pause and resume on their own. A paused run reads `paused` on pr-board (not green, nothing to fix).
+  pause and resume on their own. A paused run reads `paused` on pr-board (not green, nothing to fix). A READY PR paused
+  mid-queue is not a retry (#15689): merge-gate reads the resumed attempt as the head's one run when the earlier attempt
+  only paused (`rootFailures` `paused`: the `CI` job failed at its `Not paused by ci-freeze` step alone, every other job
+  skipped), and reads a copied job's recorded base from that attempt, so nobody pushes a fresh commit for it;
+  `ci-rerun.mjs` refuses a paused run.
 - **409 on cancel** (#13805): a run whose cancel answers 409 and stays `queued` is stuck on GitHub's side. Add it to
   `tests/data/stuck-runs.json` (id, firstSeen, reason), so pr-board, land-stall and ci-watch skip it; Bryce asks
   GitHub Support to purge it. Never force-cancel, and never retry the cancel in a loop.

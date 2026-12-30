@@ -272,11 +272,8 @@ const TLXDebug = (function () {
                     // group), FX streams (re)built (a vertex buffer each), and headless readbacks (one MAP_READ createBuffer each).
                     churn: { poolNew: S.acquireMesh.n | 0, poolPruned: S.prunePool.n | 0, softReads: S._softBlitGen,
                              streamNew: [S.skidStream, S.lineStream, S.glowStream, ...S.partStreams].reduce((n, s) => n + (s.builds | 0), 0) },
-                    // The mirror sweep reports what it FREED, not that it ran:
-                    // the first version of this lever never executed and read
-                    // as "the fix does nothing" (PERF-FINDINGS 2m).
-                    mirror: { sweeps: S._mirrorStat.sweeps, geos: S._mirrorStat.geos,
-                              freedMB: S._mirrorStat.freedMB, drains: S._mirrorStat.drains,
+                    // The mirror releases report what they FREED, not that they ran (PERF-FINDINGS 2m).
+                    mirror: { freedMB: S._mirrorStat.freedMB, drains: S._mirrorStat.drains,
                               chunks: S._mirrorStat.chunks, gate: S._mirrorStat.gate,
                               carSh: S._mirrorStat.carSh, repaired: S._mirrorStat.repaired } };   // LP-01: null-mirror repairs
         try {

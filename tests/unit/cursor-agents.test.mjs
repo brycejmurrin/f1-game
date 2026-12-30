@@ -11,6 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT } from "../helpers/root.mjs";
 import {
@@ -1194,6 +1195,50 @@ test("Cursor composer-2.5 overrides mirror .claude/agents bodies with Cloud fron
     }
     assert.equal(cursor.body, wantBody);
   }
+});
+
+test("gen-cursor-agents: an edited Claude card is stale under --check until gen rewrites the Cursor copy (#15583)", async () => {
+  const { run, plannedOutputs, renderCard, TARGETS, SRC_DIR } = await import("../../tools/gen/gen-cursor-agents.mjs");
+  for (const [rel, content] of plannedOutputs()) assert.equal(content, fs.readFileSync(path.join(ROOT, rel), "utf8"), rel);
+  const root = mkTmpDir("gen-cursor-agents-");
+  const quiet = process.stdout.write, quietErr = process.stderr.write;
+  try {
+    fs.mkdirSync(path.join(root, ".cursor/agents"), { recursive: true });
+    fs.cpSync(path.join(ROOT, SRC_DIR), path.join(root, SRC_DIR), { recursive: true });
+    fs.writeFileSync(path.join(root, ".cursor/agents/test-triage.md"), "hand-written\n");
+    process.stdout.write = () => true; process.stderr.write = () => true;
+    assert.equal(run([], { root }), 0);
+    assert.equal(run(["--check"], { root }), 0);
+    fs.appendFileSync(path.join(root, SRC_DIR, "code-hunter.md"), "One more rule.\n");
+    assert.equal(run(["--check"], { root }), 1, "drift is red");
+    assert.equal(run(["--bogus"], { root }), 2);
+    assert.equal(run([], { root }), 0);
+    assert.equal(run(["--check"], { root }), 0);
+    assert.equal(fs.readFileSync(path.join(root, ".cursor/agents/code-hunter.md"), "utf8"),
+      fs.readFileSync(path.join(ROOT, ".cursor/agents/code-hunter.md"), "utf8") + "One more rule.\n");
+    assert.equal(fs.readFileSync(path.join(root, ".cursor/agents/test-triage.md"), "utf8"), "hand-written\n");
+    assert.equal(fs.readdirSync(path.join(root, ".cursor/agents")).length, TARGETS.length + 1);
+  } finally {
+    process.stdout.write = quiet; process.stderr.write = quietErr;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  assert.throws(() => renderCard("x", "---\nname: y\ndescription: d\n---\nbody\n"), /is not "name: x"/);
+  assert.throws(() => renderCard("x", "---\nname: x\n---\nbody\n"), /no one-line description/);
+  assert.throws(() => renderCard("x", "---\nname: x\ndescription: >\n  d\n---\nbody\n"), /no one-line description/);
+  assert.throws(() => renderCard("x", "---\nname: x\ndescription: d\n---\n\n"), /empty body/);
+});
+
+test("protect-files refuses a hand edit of a generated Cursor card and allows a hand-written one (#15583)", async () => {
+  const { TARGETS } = await import("../../tools/gen/gen-cursor-agents.mjs");
+  const edit = (rel) => spawnSync("python3", [path.join(ROOT, ".claude/hooks/protect-files.py")], {
+    input: JSON.stringify({ tool_name: "Edit", tool_input: { file_path: path.join(ROOT, rel), old_string: "a", new_string: "b" } }), encoding: "utf8",
+  });
+  for (const rel of TARGETS) {
+    const r = edit(rel);
+    assert.equal(r.status, 2, `${rel}: ${r.stderr}`);
+    assert.equal(r.stderr.startsWith(`BLOCKED: ${rel} is GENERATED — `), true, r.stderr);
+  }
+  assert.equal(edit(".cursor/agents/test-triage.md").status, 0);
 });
 
 test("path-index.mdc alwaysApply attaches path rules on Cursor Cloud (#13524)", () => {

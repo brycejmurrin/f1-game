@@ -640,11 +640,10 @@ function tlxMirRig({ perPass = true } = {}) {
   const attr = (n) => ({ array: new Float32Array(n * 16), count: n, setUsage() {} });
   Object.assign(ctx, {
     _instPerPass: perPass, _softAdapter: false, isWebGPU: () => false, skipBatches: () => false,
-    _mirRenders: 0, _mirFreeze: false, _AI_ATTR: /^$/, unlitMat: {}, _instRegistry: [], _instAdd() {}, _instUsageOf: () => 0,
-    _instColorAttr: () => null, _aiMesh: null,
+    _mirRenders: 0, _mirFreeze: false, _AI_ATTR: /^$/, unlitMat: {}, _instRegistry: [], _instAdd() {}, _instUsage: 0,
+    _instColorAttr: () => null, _aiMesh: (g, m, n) => ({ instanceMatrix: attr(n), userData: {} }),
     THREE: {
       BufferGeometry: class { constructor() { this.attributes = {}; this.drawRange = {}; } setIndex() {} setAttribute() {} addGroup() {} },
-      InstancedMesh: class { constructor(g, m, n) { this.isInstancedMesh = true; this.instanceMatrix = attr(n); this.userData = {}; } },
     },
   });
   vm.runInContext([fnSource(tlx, "function _mirOf(batch) {"), fnSource(tlx, "function _passBatch(batch) {"),
@@ -652,7 +651,7 @@ function tlxMirRig({ perPass = true } = {}) {
   { filename: absSrc("js/render/three/tlx.js") });
   const n = MIR_N;
   batch.geo = { index: null, attributes: {}, drawRange: { start: 0, count: 36 }, groups: [] };
-  batch.imesh = { isInstancedMesh: true, userData: { tlxInstCap: n }, instanceMatrix: attr(n) };
+  batch.imesh = { userData: { tlxInstCap: n }, instanceMatrix: attr(n) };
   const LS = ctx.LodSelect;
   assert.equal(LS.attachOpts(batch, { lod: { model: "mesh:pine_lod0", count: n, level: 1, twin: true } }), "tree");
   const calls = [];

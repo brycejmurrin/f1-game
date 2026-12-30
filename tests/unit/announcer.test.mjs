@@ -1180,6 +1180,10 @@ test("#10269 m2 the rain ETA counts to the road's wetIn, not the arc's whole len
   assert.equal(sky({ wetIn: 83, dur: 240 }), null, "a preview that is not the cached plan (a host's) says nothing");
   // A non-rain target keeps the arc's length: there is no wetIn to count to.
   assert.equal(sky({}, { to: "overcast", dur: 300 }), "Cloud is rolling in, in about 5 minutes.");
+  // #15545: a change that starts late is that much further away, whatever it brings.
+  assert.equal(sky({ wetIn: 83, start: 1500 }), "Rain is on the way, in about 26 minutes.");
+  assert.equal(sky({ start: 1500 }, { to: "overcast", dur: 300 }), "Cloud is rolling in, in about 30 minutes.");
+  assert.equal(sky({ dur: 240 }, { to: "overcast", dur: 300 }), null, "a host's plan: its start is not in this preview");
 });
 
 test("the story never displaces a must-keep: at a 1 ms budget the same three lines survive", () => {

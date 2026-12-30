@@ -20,36 +20,68 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
   color: var(--text); background: var(--plate);
   font-family: var(--font-hud);
 }
-/* text-align:center is the ten cards' rest alignment. The Tyre Thermal Lab copy set none (left only while shown), so this id is not in the row. */
-#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide { text-align: center; }
+/* text-align:center is the eleven cards' rest alignment. The Tyre Thermal Lab copy set none (left only while shown), so this id is not in the row. */
+#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide, #learn-harvest-guide, #learn-dive-guide { text-align: center; }
 #learn-aero-guide:not([hidden]), #learn-grip-guide:not([hidden]), #learn-taper-guide:not([hidden]), #learn-torque-guide:not([hidden]), #learn-telemetry-guide:not([hidden]), #learn-charge-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
-#learn-harvest-guide:not([hidden]), #learn-rain-guide:not([hidden]), #learn-dive-guide:not([hidden]), #learn-tyre-heat-guide:not([hidden]), #learn-wake-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
+#learn-harvest-guide:not([hidden]), #learn-rain-guide:not([hidden]), #learn-dive-guide:not([hidden]), #learn-tyre-heat-guide:not([hidden]), #learn-wake-guide:not([hidden]), #learn-lines-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
 #learn-aero-guide canvas, #learn-wake-guide canvas, #learn-grip-guide canvas, #learn-tyre-heat-guide canvas {
   width: clamp(5.5rem, 10vw, 8.75rem); height: auto; flex: none;
   background: var(--hud-ink-dark); border-radius: var(--r-md);
 }
-/* The Taper Hunt's, Harvest Stop's and Dive Test's scopes are wider 280x148 charts (js/learn-drills/taper.js, harvest.js). */
-#learn-taper-guide canvas, #learn-charge-guide canvas, #learn-harvest-guide canvas, #learn-dive-guide canvas {
+/* The Taper Hunt's, Harvest Stop's, Dive Test's and Racing Lines' scopes are wider 280x148 charts (js/learn-drills/taper.js, harvest.js). */
+#learn-taper-guide canvas, #learn-charge-guide canvas, #learn-harvest-guide canvas, #learn-dive-guide canvas, #learn-lines-guide canvas {
   width: clamp(8rem, 18vw, 17.5rem); height: auto; flex: none;
   background: var(--hud-ink-dark); border-radius: var(--r-md);
 }
 @media (max-height: 500px) {
   #learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; }
 }
-:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide) :is(strong, span) { display: block; }
-:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide) strong { font-size: var(--fs-3); }
-:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide) span { font-size: var(--fs-2); color: var(--dim); }
+:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide) :is(strong, span) { display: block; }
+:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide) strong { font-size: var(--fs-3); }
+:is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-lines-guide) span { font-size: var(--fs-2); color: var(--dim); }
 /* The guide card's RETRY chip (#6555 A4) is its one tap target; the rest of the card still leaves input to the HUD. */
 #learn-aero-retry { pointer-events: auto; flex: none; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
-#learn-grip-guide button { pointer-events: auto; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
+#learn-grip-guide button, #learn-lines-guide button { pointer-events: auto; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
 #learn-taper-retry, #learn-torque-retry, #learn-telemetry-retry, #learn-rain-retry, #learn-charge-chips button, #learn-harvest-retry, #learn-dive-retry, #learn-dive-predict button, #learn-tyre-heat-retry, #learn-wake-retry { pointer-events: auto; flex: none; min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
 #learn-harvest-guide strong, #learn-harvest-guide span, #learn-dive-guide strong, #learn-dive-guide span, #learn-tyre-heat-guide strong, #learn-tyre-heat-guide span { display: block; }
 #learn-harvest-guide strong, #learn-dive-guide strong, #learn-tyre-heat-guide strong { font-size: var(--fs-3); }
 #learn-harvest-guide span, #learn-dive-guide span, #learn-tyre-heat-guide span { font-size: var(--fs-2); color: var(--dim); }
+/* LEARN / steward drill cards: centred in the drivable band, not through the right dock (#15665). fitHud publishes
+   --dock-r-w on :root; shift the fixed centre left by half the stand-off and cap width so copy never paints on BOOST. */
+body:not(.desktop) :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) :is(#drill-card, #thumb-drill, #thumb-drill-lap) {
+  left: calc(50% - var(--dock-r-w, 0px) / 2);
+  max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
+body:not(.desktop) #drill-card {
+  max-width: min(26rem, 52vw, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
+}
 /* The Dive Test's prediction chips (js/learn-drills/dive.js): one row of 44 px taps, the Charge chips' shape. */
 #learn-dive-predict:not([hidden]) { display: flex; gap: .35rem; margin-top: .3rem; }
 /* The Charge-Sustaining Lap's plan chips and RETRY (js/learn-drills/charge.js): one row of 44 px taps. */
 #learn-charge-chips { display: flex; gap: .35rem; margin-top: .3rem; }
+/* The Racing Lines drill (js/learn-drills/lines.js): the chips with RETRY, and the "Which apex won?" row, each run under the chart. */
+#learn-lines-guide {   /* the shared card row's values: that list is at css-comments' selector length cap */
+  position: fixed; z-index: 12; pointer-events: none;
+  top: max(calc(var(--sat) + 3.25rem), 17%); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 52vw; padding: var(--pad) calc(var(--pad) * 1.5);
+  border: 1px solid var(--plate-line); border-radius: var(--r-md);
+  color: var(--text); background: var(--plate); font-family: var(--font-hud);
+}
+@media (max-height: 500px) { #learn-lines-guide { top: max(calc(var(--sat) + 2rem), 13%); padding: .25rem .45rem; } }
+#learn-lines-guide:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .65rem; }
+#learn-lines-guide > div { display: contents; } #learn-lines-guide canvas { grid-row: 1 / span 2; }
+#learn-lines-guide > div > div { grid-column: 1 / -1; } #learn-lines-guide > div > div:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .35rem; margin-top: .3rem; }
+/* The question comes up with the last run's result card, which would cover it: then only the question shows, over the card's foot. */
+#learn-lines-guide:has(~ #drill-card):has(> div > div + div:not([hidden])) { z-index: 13; top: auto; bottom: calc(var(--sab, 0px) + .25rem); display: block; background: var(--plate-strong); }
+#learn-lines-guide:has(~ #drill-card):has(> div > div + div:not([hidden])) :is(#learn-lines-guide > canvas, #learn-lines-guide > div > :is([role="status"], span, div:first-of-type)) { display: none; }
 /* A LEARN drill's result card (js/learn-drills/drill-card.js): ONE column, at most 6 metric rows, RETRY and BACK TO
    LESSON at the --tap floor (44 px or more on a phone, 852x393). Over #hud (z 10), as the thumb drill's lap card. */
 #drill-card {
@@ -841,14 +873,23 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   background: var(--wash-active);
 }
 /* ---- the waiting room ---- */
-/* A definition list, because that is what this is: four labelled facts about
-   the race. Grid rather than the default dl flow so label and value sit on one
-   line and the column stays narrow. */
-#vsfriend .vs-summary { margin: 0; display: flex; flex-direction: column; gap: calc(var(--gap) / 3); }
+/* A definition list, because that is what this is: labelled facts about the
+   race. ONE grid for the whole list, each row a subgrid of it, so the label
+   column is as wide as the longest label ("QUALIFYING LAP", "WEATHER
+   TRANSITION") and every value starts on the same line. A fixed 5.5em column
+   was narrower than five of the labels, which then ran over their values
+   (#15663). fit-content caps the labels at 60 % so a value always has room;
+   past that a label wraps at a space, inside its own column. */
+#vsfriend .vs-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  gap: calc(var(--gap) / 3) calc(var(--gap) * 2 / 3);
+}
 #vsfriend .vs-summary > div {
   display: grid;
-  grid-template-columns: 5.5em 1fr;
-  gap: calc(var(--gap) * 2 / 3);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: baseline;
 }
 #vsfriend .vs-summary dt {
@@ -857,7 +898,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   text-transform: uppercase;
   opacity: 0.6;
 }
-#vsfriend .vs-summary dd { margin: 0; font-size: var(--fs-2); }
+#vsfriend .vs-summary dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-2); }
 
 #vsfriend .vs-driver {
   display: flex;
@@ -912,22 +953,30 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   display: flex;
   flex-direction: column;
   gap: calc(var(--gap) / 3);
-  /* All four seats without scrolling: 4 rows + 3 gaps. Not `32 * --svhz`,
+  /* Four one-line seats without scrolling: 4 rows + 3 gaps; a row that wraps
+     for its verify buttons (below) scrolls the list instead. Not `32 * --svhz`,
      which is 32 % of the viewport (125 px at 844x390) and hid the guest row. */
   max-height: calc(4 * var(--tap-paint) + var(--gap));
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
-#vsfriend .vs-roster-seat { margin: 0; }
-/* Landscape phone (~844×390): guest rows carry verify + Remove; keep one line,
-   each row exactly one compact tap target tall (the host's own row too). */
+/* Never shrink: the list is a capped flex column, and a seat squashed back to
+   one line would drop its wrapped buttons over the next seat. It scrolls. */
+#vsfriend .vs-roster-seat { margin: 0; flex-shrink: 0; }
+/* Landscape phone (852×393): a guest row carries the verify code, CODES MATCH
+   and Remove. The name gives way first (ellipsis, down to 4em); when even that
+   does not fit — the unverified row, three fixed items in ~234 px — the row
+   WRAPS and the buttons take a second line. One line with overflow hidden cut
+   Remove at the row's right edge (#15663). Every line is one compact tap
+   target tall (the host's own row too). */
 #vsfriend .vs-roster .vs-driver {
-  flex-wrap: nowrap;
-  overflow: hidden;
+  flex-wrap: wrap;
+  row-gap: 0;
   min-height: var(--tap-paint);
   padding-top: 0;
   padding-bottom: 0;
 }
+#vsfriend .vs-roster .vs-car { flex-basis: 4em; }
 #vsfriend .vs-roster .vs-who { width: 2.6em; }
 #vsfriend .vs-roster .vs-driver [data-verify] { letter-spacing: var(--ls-2); }
 #vsfriend .vs-roster .vs-driver .vs-roster-remove {

@@ -296,3 +296,36 @@ test("C3 (#7343): repeated appearanceParts with a style livery reuse bodyAnchors
   for (let i = 1; i < anchors.length; i++) assert.equal(anchors[i], anchors[0],
     "call " + i + " must not rebuild anchors when only parts identity changed");
 });
+
+// #15551: bodyAnchors answers a repeat of the last call before it builds its string key.
+test("bodyAnchors: a repeat is the same object, and changing any one input still returns that input's anchors", () => {
+  const fresh = () => loadParts({ shade: true }).Car3D;
+  const { Parts, Teams, Car3D } = S, team = Teams.LIST[0];
+  const base = Parts.getVisualTiers(Parts.getFactorySetup(team), team);
+  const engine = (knobs) => ({ ...base, _visual: { ...base._visual, engine: { ...base._visual.engine, ...knobs } } });
+  const concept = Object.keys(Car3D.BODY_STYLES || {})[0] || Teams.LIST[1].id;
+  const seen = (a) => JSON.stringify([a.key, a.podStations, a.coverAt(-0.55), a.coverAt(-1.8), a.noseAt(1.72)]);
+  const A = [base, team.id, undefined, false];
+  const variants = {
+    "the same inputs": A,
+    "an equal recipe object": [engine({}), team.id, undefined, false],
+    "a wider pod": [engine({ podWidth: 1.12 }), team.id, undefined, false],
+    "a taller cover": [engine({ coverHeight: 1.2 }), team.id, undefined, false],
+    "another tier, no recipe": [{ engine: 2 }, team.id, undefined, false],
+    "no parts": [null, team.id, undefined, false],
+    "another team": [base, Teams.LIST[1].id, undefined, false],
+    "a body style": [base, concept, undefined, false],
+    "no team": [base, undefined, undefined, false],
+    "a high spine": [base, team.id, "high", false],
+    "rounded": [base, team.id, undefined, true],
+  };
+  for (const [name, v] of Object.entries(variants)) {
+    const first = Car3D.bodyAnchors(...A);
+    assert.equal(Car3D.bodyAnchors(...A), first, "a repeat is the same object");
+    const got = Car3D.bodyAnchors(...v);
+    assert.equal(seen(got), seen(fresh().bodyAnchors(...v)), `${name}: what a fresh build answers`);
+    assert.equal(Car3D.bodyAnchors(...A), first, `${name}: and back`);
+  }
+  for (const name of ["a wider pod", "a taller cover", "another team", "a high spine", "rounded"])
+    assert.notEqual(seen(Car3D.bodyAnchors(...variants[name])), seen(Car3D.bodyAnchors(...A)), `${name} moves the anchors`);
+});

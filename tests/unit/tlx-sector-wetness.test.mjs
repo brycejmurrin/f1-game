@@ -169,8 +169,10 @@ test("Done-when (VM): under a local shower, the road ahead reads ITS sector's we
   lit.updateFrame(Object.assign({}, G.frame, BASE));
   assert.equal(U.wetLap.value, len);
   const s = (found.i + 0.5) / n * len;                 // that segment's centre, on the road (hw 7)
-  // 6 m off the drying line (#7743), where the road reads the sector's own water; the grip reads the same (s, x).
-  const xo = ctx.WeatherArc.grooveX(s / len) + 6;
+  // 9 m off the drying line (#7743), where the road reads the sector's own water; the grip reads the same (s, x).
+  // Clear of the line on purpose: the frame has ONE groove strength, the view car's, while the grip decides it per
+  // segment (#15545), and this soaked sector is still wetting while the car's is dry.
+  const xo = ctx.WeatherArc.grooveX(s / len) + 9;
   const road = roadWetnessJS(U, [s, xo, 7]);
   assert.ok(Math.abs(road - wa.wetnessAt(s, xo)) < 1e-5, `road at s=${s.toFixed(0)}: ${road} vs wetnessAt ${wa.wetnessAt(s, xo)}`);
   assert.ok(road > found.view + 0.3, `the sector ahead (${road.toFixed(2)}) is wetter than the car's road (${found.view.toFixed(2)})`);

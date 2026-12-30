@@ -37,7 +37,7 @@ function boot() {
   const G = fakeG({
     raceWeather: "dry", soundOn: false, state: "race", raceT: 0, headlessMode: false,
     track: { total: TOTAL, def: { sectors: [0.3, 0.7] } }, player: { s: 0 },
-    announce() {}, applyRaceSettings() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 10, raceLaps: 10,
+    announce() {}, applyRaceSettings() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 5, raceLaps: 5,   // 5: TAU_DRY as written, the change at the green
     trackWetness: () => wa.wetness(),
     wxArc: { isWetRoad: () => wa.wetness() >= 0.25, isWetAt: () => false, seedDrizzle: () => {} },
     frame: { wetness: 0 },
@@ -384,4 +384,181 @@ test("segWet stays bit-equal to the previous cut-list maths, and a second 24-seg
     }
     assert.ok(owned / N < 100, `second 24-segment segWet sweep owns ${owned / N} B of rain-cells objects (want < 100); sink ${sink}`);
   } finally { session.disconnect(); }
+});
+
+// ── #15545: a late change, a distance-scaled drying lag, no line while rain arrives ──
+
+/** A MIXED race armed at the green for `laps`, from a host's plan or (no plan) this seed's own. */
+function mixed(laps, { from = "dry", plan = null, seed = 1, len = TOTAL } = {}) {
+  const b = boot();
+  b.ctx.Career.hash = (...a) => b.RC.h01(a.join("|"));
+  Object.assign(b.G, { raceWeather: from, raceLaps: laps, lapsTarget: laps, simSeed: () => seed, raceT: 0, track: { total: len, def: {} } });
+  b.wa.changeable = true;
+  if (plan) b.wa.plan = plan;
+  b.shipped = b.wa.planFor();
+  b.preview = b.wa.previewArc();
+  b.a = b.wa.startChangeable(0);
+  return b;
+}
+const FASTEST_MPS = 70;   // no circuit's race average beats it (Monza is ~70)
+
+test("#15545 W9: at 57 laps the change starts anywhere in the race and still ends before the flag", () => {
+  const starts = [], raceS = 57 * TOTAL / FASTEST_MPS;
+  for (let seed = 1; seed <= 200; seed++) {
+    const { a, preview, at, wa } = mixed(57, { seed });
+    assert.equal(a.start, preview.start, "the FORECAST line's preview has the arc's own start");
+    assert.ok(a.start >= 0 && a.start + a.dur < raceS, `seed ${seed}: ${a.start} + ${a.dur} s in a ${raceS | 0} s race`);
+    assert.ok(a.dur >= 120 && a.dur < 420, "the change itself still takes 2 to 7 minutes");
+    if (seed % 40 === 0 && a.start > 1) {
+      const w0 = wa.wetness();
+      at(a.start - 1); assert.equal(wa.arc.t, -1); assert.equal(wa.wetness(), w0, "fixed weather until the start");
+    }
+    starts.push(a.start / raceS);
+  }
+  for (let q = 0; q < 4; q++) assert.ok(starts.filter((s) => s >= q * 0.2 && s < (q + 1) * 0.2).length >= 20, `fifth ${q} of the race is reached`);
+});
+
+test("#15545 W9: a 3 to 5 lap race, and a longer one the cap binds, start at the green", () => {
+  for (const laps of [3, 4, 5]) for (let seed = 1; seed <= 40; seed++) {
+    const { a, shipped } = mixed(laps, { seed });
+    assert.equal(a.start, 0); assert.equal(a.t, 0); assert.equal(a.tauD, TAU_DRY);
+    assert.equal(a.dur, shipped.dur); assert.equal(a.to, shipped.to);
+  }
+  const cap = Math.floor(6 * (3300 / 48) * 0.72);
+  assert.equal(mixed(6, { len: 3300, plan: { to: "rain", dur: cap } }).a.start, 0);
+});
+
+test("#15545 W9: a guest derives the host's start from the host's settings, whatever its own seed", () => {
+  let late = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const host = mixed(40, { seed }), plan = { to: host.shipped.to, dur: host.shipped.dur };
+    const guest = mixed(40, { seed: seed + 999, plan });
+    assert.equal(guest.a.start, host.a.start); assert.equal(guest.a.tauD, host.a.tauD); assert.equal(JSON.stringify(guest.a.cell), JSON.stringify(host.a.cell));
+    if (host.a.start > 60) late++;
+    for (const t of [0, host.a.start, host.a.start + 90, host.a.start + 400]) {
+      host.at(t); guest.at(t);
+      assert.equal(guest.wa.wetnessAt(900, 0), host.wa.wetnessAt(900, 0), `t ${t}`);
+    }
+  }
+  assert.ok(late > 20);
+});
+
+test("#15545 W9: before a late change an AI prices full wets on the road it still has", () => {
+  const { ctx, WA } = boot();
+  for (const f of ["js/data/teams.js", "js/car/parts.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/ai-strategy.js", "js/physics/ai-pitwall.js"])
+    vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  const arc = { from: "wet", to: "rain", w0: 0.5, dur: 200, tauD: 108 };
+  assert.ok(WA.wetAt(arc, 300) > 0.9);
+  assert.equal(ctx.AiPitWall.treadAhead(arc, 0, 1, -1400, 1000, 20, false), 1, "23 minutes out: inters");
+  assert.equal(ctx.AiPitWall.treadAhead(arc, 0, 1, 60, 1000, 20, false), 2, "as it floods: wets");
+});
+
+test("#15545 W10: slicks come back later in a longer race, and 5 laps does not move", () => {
+  const lapS = TOTAL / 60, back = [5, 20, 57].map((laps) => {
+    const { a, WA, TM } = mixed(laps, { from: "rain", plan: { to: "dry", dur: 200 } });
+    let t = 0; while (TM.treadFor(null, WA.wetAt(a, t)) > 0) t += 0.1;
+    return { tauD: a.tauD, laps: t / lapS, t };
+  });
+  assert.deepEqual(back.map((o) => Math.round(o.tauD * 10) / 10), [36, 72, 108], "×1, ×2, and the ×3 cap");
+  const ref = boot().WA; let t = 0; while (ref.wetAt({ w0: 1, to: "dry", dur: 200 }, t) >= 0.25) t += 0.1;
+  assert.equal(back[0].t, t, "5 laps: the lag of before");
+  assert.ok(back[0].laps < back[1].laps - 0.2 && back[1].laps < back[2].laps - 0.2, JSON.stringify(back));
+  // A shower's own dry-back runs on the same value (the tyre temperatures over it: tyre-model.test.mjs).
+  const plan = { to: "rain", dur: 200 }; let b; do { plan.dur++; b = mixed(57, { plan }); } while (!b.a.cell);
+  const { a, wa, at } = b, w = [0, 108].map((dt) => { at(a.start + a.cell.life + dt); return wa.wetness(); });
+  assert.ok(Math.abs(w[1] / w[0] - Math.exp(-1)) < 1e-9, `one lag = 108 s: ${w}`);
+  // dryIn, and the shower's pit price: 150 s after it the road is still wet, so no second stop is charged yet.
+  at(a.start + a.dryIn - 0.1); assert.ok(wa.wetness() >= 0.25); at(a.start + a.dryIn + 0.1); assert.ok(wa.wetness() < 0.25);
+  const wide = boot(), d = arm(wide, 200, { c0: 0, h: 0.5, v: 0, life: 500 }); d.tauD = 108;
+  const worth = (finish) => { let lo = 0, hi = 200; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (wide.WA.showerStopPays(d, 1, -30, finish, m, false)) lo = m; else hi = m; } return lo; };
+  assert.ok(worth(600) > 1 && worth(650) > worth(600) * 0.8, `${worth(600)} ${worth(650)}`);
+  assert.ok(b.RC.sectors(new Float64Array(24), a.cell, -5).every((o) => !o.raining), "no sector has rain before the shower starts");
+});
+
+/** What the line shaves off the water at `s`, as a share of what a full line would. */
+function lineK(b, s) {
+  const x = b.WA.grooveX(s / TOTAL), w = b.wa.wetnessAt(s);
+  return w > 0 && w < 1 ? (1 - b.wa.wetnessAt(s, x) / w) / (0.6 * Math.sqrt(1 - w)) : null;
+}
+
+test("#15545 W11: no dry line while rain arrives; today's line while the road dries; no step in between", () => {
+  const b = boot(); let k;
+  b.wa.startArc("dry", "rain", 200);
+  for (let t = 1; t < 200; t++) { b.at(t); assert.equal(b.wa.wetnessAt(900, b.WA.grooveX(900 / TOTAL)), b.wa.wetnessAt(900), `wetting, ${t} s`); }
+  // Turn it round half way: the line fades in over 5 s and is then the full one.
+  b.wa.arc = null; b.G.raceWeather = "dry"; b.G.raceT = 0; b.wa.startArc("dry", "rain", 200); b.at(100);
+  b.wa.startArc(b.G.raceWeather, "dry", 100);
+  let prev = 0;
+  for (let t = 100; t <= 140; t += 1 / 60) {
+    b.at(t); k = lineK(b, 900);
+    assert.ok(Math.abs(k - prev) <= 1 / 300 + 1e-6, `step ${prev} -> ${k} at ${t}`); prev = k;
+    if (t > 105.1) assert.ok(Math.abs(k - 1) < 1e-9, `drying: the full line at ${t}, ${k}`);
+  }
+  // …and back again: rain returning takes it away as smoothly.
+  b.wa.startArc(b.G.raceWeather, "rain", 200);
+  for (let t = 140; t <= 160; t += 1 / 60) { b.at(t); k = lineK(b, 900); assert.ok(Math.abs(k - prev) <= 1 / 300 + 1e-6, `step at ${t}`); prev = k; }
+  assert.ok(Math.abs(k) < 1e-9);
+});
+
+test("#15545 W11: a road held steady under a wetter target keeps its line; a shower decides it per segment", () => {
+  const h = boot();
+  h.wa.arc = { from: "wet", to: "wet", w0: 0.18, i0: 0.5, seq: ["wet"], wetIn: null, t: 0, dur: 1e9 };
+  for (const t of [0, 3, 60]) { h.at(t); assert.ok(Math.abs(lineK(h, 900) - 1) < 1e-6, "the rate decides, not the target"); }
+  const b = boot(); arm(b, 200, { c0: 0.3, h: 0.1, v: 8, life: 320 });
+  let both = 0; const prev = new Map();
+  for (let t = 0.05; t < 400; t += 0.05) {
+    b.at(t); let wetting = 0, drying = 0;
+    for (const i of [3, 7, 9, 12]) {
+      const s = (i + 0.5) / b.RC.SEGS * TOTAL, k = lineK(b, s);
+      if (k == null || b.wa.wetnessAt(s) < 1e-4) { prev.delete(i); continue; }
+      if (prev.has(i)) assert.ok(Math.abs(k - prev.get(i)) <= 0.01 + 1e-6, `segment ${i} stepped at ${t}: ${prev.get(i)} -> ${k}`);
+      prev.set(i, k); if (k < 0.01) wetting++; if (k > 0.99) drying++;
+    }
+    if (wetting && drying) both++;
+  }
+  assert.ok(both > 100, "one segment wetting with no line while another dries with a full one");
+});
+
+test("#15545 W11: once the road has settled on its wetter target the line comes back, over 5 s, from that second", () => {
+  // A shower over the whole lap: a plain lap-wide arc would end at the second the road settles.
+  const b = boot(), a = arm(b, 30, { c0: 0, h: 0.5, v: 0, life: 500 }), to = b.WA.wetAt(a, 1e6);
+  let done = 30; while (to - b.WA.wetAt(a, done) >= 0.005) done += 1 / 128;   // when the water is within 0.005 of it
+  assert.ok(done > 35, `the lag outlasts the ramp: ${done}`);
+  for (const dt of [-3, -0.5, 1, 2.5, 4]) {
+    b.at(done + dt);
+    assert.ok(Math.abs(lineK(b, 900) - Math.max(0, dt / 5)) < 0.003, `${dt} s after it: ${lineK(b, 900)}`);
+  }
+});
+
+test("#15545 W9: a RESTART arms the change at the green, not at the old race's clock", () => {
+  for (const laps of [5, 40]) {
+    let b, dur = 200; do b = mixed(laps, { from: "dry", plan: { to: "rain", dur: dur++ } }); while (b.a.cell);
+    const plan = { to: "rain", dur: dur - 1 }, start = b.a.start;
+    b.wa.arc = null; Object.assign(b.G, { state: "race", raceT: 2500, raceWeather: "dry" }); b.wa.plan = plan;
+    const a = b.wa.startChangeable(0);   // game.js resets raceT only after this, and reads the rain before it
+    assert.equal(a.start, start); assert.equal(a.t, -start || 0, `${laps} laps`);
+    assert.equal(b.wa.viewRainfall(), 0, "no rain on the dry grid"); assert.equal(b.wa.wetness(), 0);
+    b.at(0); assert.equal(a.t, -start || 0); b.at(start + 50); assert.equal(a.t, 50, "then the new race's clock drives it");
+  }
+});
+
+test("#15545 W11: a damp grid has its line at the green and through the wait; a re-target carries each segment's own", () => {
+  const five = mixed(5, { from: "wet", plan: { to: "dry", dur: 200 } });
+  five.at(0); assert.ok(Math.abs(lineK(five, 900) - 1) < 1e-9, "a damp 5-lap start, as before");
+  const late = mixed(40, { from: "wet", plan: { to: "dry", dur: 200 } });
+  assert.ok(late.a.start > 20, `the fixture must start late: ${late.a.start}`);
+  for (const t of [0, 2, 10, late.a.start - 0.1, late.a.start + 2]) { late.at(t); assert.ok(Math.abs(lineK(late, 900) - 1) < 1e-9, `steady damp road, ${t} s`); }
+  // RESTART arms the next race while the state is still "race" and the clock still reads the old one.
+  Object.assign(late.G, { state: "race", raceT: 500 }); late.wa.arc = null; late.G.raceWeather = "wet";
+  late.a = late.wa.startChangeable(0);
+  for (const t of [0, 2, 10]) { late.at(t); assert.ok(Math.abs(lineK(late, 900) - 1) < 1e-9, `after a RESTART, ${t} s`); }
+  let dry, dur = 200; do dry = mixed(5, { from: "dry", plan: { to: "rain", dur: dur++ } }); while (dry.a.cell);   // a lap-wide one
+  for (const t of [1, 2, 4]) { dry.at(t); assert.equal(dry.wa.wetnessAt(900, dry.WA.grooveX(900 / TOTAL)), dry.wa.wetnessAt(900), "a dry grid has none"); }
+  const b = boot(); arm(b, 200, { c0: 0.3, h: 0.1, v: 8, life: 320 });
+  const spots = [3, 7, 9, 12].map((i) => (i + 0.5) / b.RC.SEGS * TOTAL), read = () => spots.map((s) => lineK(b, s));
+  const mixedNow = (ks) => ks.some((k) => k != null && k < 0.05) && ks.some((k) => k > 0.95);
+  let t = 20, before = null; do { b.at(++t); before = read(); } while (!mixedNow(before) && t < 320);
+  assert.ok(mixedNow(before), `segments must differ: ${before}`);
+  b.wa.startArc(b.G.raceWeather, "dry", 100); b.at(t);
+  read().forEach((k, i) => assert.ok(before[i] == null || Math.abs(k - before[i]) < 1e-6, `segment ${i}: ${before[i]} -> ${k}`));
 });

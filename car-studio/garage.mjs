@@ -78,7 +78,9 @@ export function install(bay, speed, setup, raceModel) {
   const bar = SettingRow.tiles('cs-model-tiles','Player car for this session',choices,{label:false,write:choose});
   const field = SettingRow.tiles('rs-model','CAR MODEL',choices,{write:choose});
   const row = field.row;
-  const show = id => { bar.paint(setup.classOn() ? id : ''); field.paint(setup.fixed() ? '' : id); };
+  const seasonOn = () => setup.season ? !!setup.season() : setup.game?.flow === "season";
+  const classLocked = () => setup.fixed() || seasonOn();
+  const show = id => { bar.paint(setup.classOn() ? id : ''); field.paint(classLocked() ? '' : id); };
   const help = document.createElement('p');
   help.id = 'rs-model-help';
   help.className = 'adv-help';
@@ -86,7 +88,7 @@ export function install(bay, speed, setup, raceModel) {
   const description = 'F1 · 8 speeds · Hybrid boost and active aero.';
   const note=document.createElement('span');
   note.textContent=description;
-  // A standard-class daily locks the car: the row stays (its slot never collapses under LAPS, #13203), F1 only.
+  // A standard-class daily or a season locks the car: the row stays (its slot never collapses under LAPS, #13203), F1 only.
   const lock=document.createElement('span');
   lock.textContent='Daily challenge: standard F1 car only.';   // no longer than the F1 note: one help line either way
   lock.hidden=true;
@@ -100,11 +102,12 @@ export function install(bay, speed, setup, raceModel) {
   const settings = document.getElementById('race-settings');
   const series=createSeries(row,setup,raceModel);
   const syncLock = () => {
-    const fixed=setup.fixed();
-    for (const b of field.group.children) b.disabled=b._ctOff || (fixed && !!b.dataset.value);
+    const locked=classLocked();
+    for (const b of field.group.children) b.disabled=b._ctOff || (locked && !!b.dataset.value);
     show(picker.value);
-    note.hidden=fixed;
-    lock.hidden=!fixed;
+    note.hidden=locked;
+    lock.hidden=!locked;
+    lock.textContent=setup.fixed() ? 'Daily challenge: standard F1 car only.' : 'Season: F1 cars only.';
     series.sync();
   };
   new MutationObserver(syncLock).observe(settings,{attributeFilter:['hidden']});
@@ -257,6 +260,11 @@ export function install(bay, speed, setup, raceModel) {
   // The model module is ready before either selector is enabled. Commit
   // synchronously so Start Race immediately after a change uses the new seat.
   function choose(id) {
+    if (classLocked() && id) {
+      picker.value=model?.id || '';
+      show(picker.value);
+      return;
+    }
     const paint=id ? CustomLiveries.create({store:GameStore.store,model:id}) : null;
     if (!setup.setModelPaint(paint,id,id ? pane(id) : null)) {
       picker.value=model?.id || '';
@@ -320,5 +328,6 @@ export function installFrom(bay, G, deps, locals) {
     getTeamParts: locals.getTeamParts, team: () => Teams.LIST[G.teamIdx],
     setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
     classOn: deps.classOn, fixed: () => G.daily?.current()?.class === "standard",
+    season: () => G.flow === "season",
   }, locals.raceModel);
 }

@@ -88,10 +88,17 @@ const CustomLiveries = (function () {
       // A refused slot write must never fall through into the global GP paint.
       return owner ? owner.setIdentityValue(key, value) : store.set(key, value, options);
     }
-    function getLiveryId(teamId) { return identityValue(teamId, "livery." + paintId(teamId), "default"); }
+    // Asked every frame: keep the key, never the value (career or another tab moves it).
+    const fitKeys = new Map();
+    function fitKeyOf(teamId) {
+      let key = fitKeys.get(teamId);
+      if (!key) fitKeys.set(teamId, key = "livery." + paintId(teamId));
+      return key;
+    }
+    function getLiveryId(teamId) { return identityValue(teamId, fitKeyOf(teamId), "default"); }
     // Catalog / plain paint picks are session-usable when disk refuses; custom save-and-fit keeps requireDurable.
     function saveLiveryId(teamId, id) {
-      const key = "livery." + paintId(teamId);
+      const key = fitKeyOf(teamId);
       const owner = identityOwner(teamId);
       if (owner) return owner.setIdentityValue(key, id);
       return store.write(key, id).ok;
@@ -110,7 +117,7 @@ const CustomLiveries = (function () {
     }
     function setCustomLiveries(teamId, arr) { return setIdentityValue(teamId, "livery.custom." + paintId(teamId), arr); }
     function saveAndFitLivery(teamId, oldId, liv) {
-      const listKey = "livery.custom." + paintId(teamId), fitKey = "livery." + paintId(teamId);
+      const listKey = "livery.custom." + paintId(teamId), fitKey = fitKeyOf(teamId);
       const existing = getCustomLiveries(teamId);
       const replacing = existing.some(row => row.id === oldId);
       const others = existing.filter(row => row.id !== liv.id);
@@ -130,7 +137,7 @@ const CustomLiveries = (function () {
       return { ok: true, keptCopy };
     }
     function removeCustomLivery(teamId, id) {
-      const listKey = "livery.custom." + paintId(teamId), fitKey = "livery." + paintId(teamId);
+      const listKey = "livery.custom." + paintId(teamId), fitKey = fitKeyOf(teamId);
       const rows = getCustomLiveries(teamId).filter(row => row.id !== id);
       const selected = getLiveryId(teamId), fitted = selected === id;
       const owner = identityOwner(teamId);

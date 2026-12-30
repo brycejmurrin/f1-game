@@ -201,7 +201,8 @@ const TrackDef = (function () {
       //   ownPitStraight        build-props.js — the generic 7-box pit fallback
       //                           kept landing on Monza's Tribuna Centrale, the
       //                           exact thing the field was added to stop
-      //   undulate              buildCenterline — the opt-out could not be taken
+      //   undulate              buildCenterline — the custom-track ripple opt-in
+      //                           (`=== true`) could not be taken
       // This trap has bitten before and was fixed for ONE field only (see the
       // `pal` note in js/lighting/atmosphere.js); nobody swept the rest. The guard
       // in tests/unit/circuit-def-fields.test.mjs is what stops the sixth.
@@ -223,15 +224,13 @@ const TrackDef = (function () {
       elevations: hasRealElevation(d.id) ? null : (d.elevations || null),
       // Half-width overlays on the real centreline (the only way to narrow a section).
       hwZones: d.hwZones || null,
-      // Opt-in centripetal centreline (tracks.js buildCenterline). Copied only when
-      // authored: an absent key keeps every other def's metadata hash unchanged.
-      ...(d.splineAlpha != null ? { splineAlpha: d.splineAlpha } : {}),
       // The LAYOUT revision a saved lap was driven on (session-records.js puts
       // `[revision || 1, n, total]` in every ghost / input-ghost / time-trial
       // board context, setup-trial-session.js in a shared setup). Bump it when
       // a circuit's lap changes in a way n and total do not show — Kyalami's
       // direction flip kept both — so old laps stop matching rather than
-      // replaying the wrong way round. Copied only when authored, like the key above.
+      // replaying the wrong way round. Copied only when authored: an
+      // absent key keeps every other def's metadata hash unchanged.
       ...(d.revision != null ? { revision: d.revision } : {}),
 
       reverse: !!d.reverse,
@@ -250,7 +249,6 @@ const TrackDef = (function () {
       // sectors → thirds), real centreline and dressing rows (formerly the js/track/scenery/data.js
       // id tables) — all READ OFF THE BUILT DEF: the same trap as the seven above.
       sectors: d.sectors || null, turns: d.turns || null, path: d.path || null,
-      lineHints: d.lineHints || null,   // authored racing-line hints per turn (TrackLine.bake)
       barrier: d.barrier || null, furniture: d.furniture || null, kit: d.kit || null,
       standSet: d.standSet || null, cityStyle: d.cityStyle || null,
     };

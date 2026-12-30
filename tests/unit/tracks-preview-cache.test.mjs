@@ -91,7 +91,7 @@ test("adoptPreviewCenterline primes the cache without rebuilding", () => {
   const stub = {
     total: donor.total, n: donor.n, map: donor.map, street: donor.street, line: null,
     px: donor.px, py: donor.py, pz: donor.pz, tx: donor.tx, ty: donor.ty, tz: donor.tz,
-    rx: donor.rx, ry: donor.ry, rz: donor.rz, hw: donor.hw, bank: donor.bank, curv: donor.curv,
+    rx: donor.rx, ry: donor.ry, rz: donor.rz, hw: donor.hw, curv: donor.curv,
     bankP: donor.bankP, meshes: {},
   };
   assert.equal(Tracks.adoptPreviewCenterline(def, stub), true);

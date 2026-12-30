@@ -785,8 +785,8 @@ long, and empty chunks merge with no baked identity signal at all. That looks
 like a large free win and is not one — **those chunks are the outfield the
 frustum never draws.**
 
-The visible side, counted at the GL calls (`artifacts/perchunk-cost.mjs`,
-same circuit and preset):
+The visible side, counted at the GL calls (same circuit and
+preset):
 
 | | uniform4fv / frame | drawElements / frame |
 |---|---|---|

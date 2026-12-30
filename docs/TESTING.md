@@ -817,14 +817,19 @@ inside the account's 40-concurrent-job pool. Two browser lanes can take their ru
 | `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` only (the weekly `schedule` run never reads it) |
 | `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-24.04` so a managed-runner outage never blocks a deploy |
 
-The value is ONE `runs-on` label string. The pure Node matrix (`node-suites`), the structural guard shards
-(`guards-a`…`guards-d`), Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and cargo installs)
-are literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest` (`tests/unit/ci-runner-variable.test.mjs` pins
-the list).
+The value is ONE `runs-on` label string. Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and
+cargo installs) are literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest`
+(`tests/unit/ci-runner-variable.test.mjs` pins the list).
 
-**Ubicloud is removed (Bryce, 2026-12-29: "Let's fix by removing ubicloud").** The Node matrix and guard shards ran
-there on this repo's own PRs from 2026-12-01. On 2026-12-29 from 21:54Z it almost stopped starting jobs (83 queued at
-22:02Z, its status page green), which held every open PR. No variable routes those jobs off GitHub now.
+**Ubicloud, literal label (Bryce, 2026-12-30: "Let's try ubicloud directly").** The pure Node matrix (`node-suites`)
+runs on `ubicloud-standard-4` for this repo's own
+`pull_request`, and on `ubuntu-latest` for a merge-train head (`train/*`, `train-next/*`), a fork, the nightly and
+every pages.yml call. The label is written in `ci.yml`; no repository variable routes these jobs. Ubicloud was removed
+on 2026-12-29 (it stopped starting jobs from 21:54Z and held every open PR) and retried the next day because GitHub's
+40-slot pool tripled green CI wall time (retro #15683 Q1). **Rollback:** if those jobs sit queued again, revert the
+commit that added the label. The guard shards (`guards-a`…`guards-d`) tried the same label for one
+ready run (52732221392) and went back to `ubuntu-latest`: tooling C redded a load-scaled bench there
+(`car-detail-tiers.test.mjs` refine, 485.9 against 450 ms scaled), so timing benches stay on GitHub-hosted runners.
 
 **Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a managed leg (no apt mirror
 answered), so the train and the nightly no longer read the variable. Bryce deleted `APEX_CI_BROWSER_RUNNER` as a

@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { ghExecAsync } from "../lib/gh-cli.mjs";
 import { REPO } from "./github-api.mjs";
-import { trainManifest, trainResult, TRAIN_PREFIX, TRAIN_MAX } from "./merge-train.mjs";
+import { trainManifest, trainResult, TRAIN_PREFIX, TRAIN_BASE } from "./merge-train.mjs";
 import { PATH_CLASSES, carClass, carRisk, fitStats, packTrain, DEFAULT_BUDGET } from "./train-size.mjs";
 
 // ---- fetch ------------------------------------------------------------------------------------------------
@@ -186,8 +186,8 @@ export function arrivals(data) {
  *  car in C is bad. A red: `eject` with exactly one bad car rebuilds at once without it (cycle × rerunShare);
  *  otherwise the red closes and the next train takes half the cars (the bisect), the bad cars leaving the queue once
  *  ridden alone. `depth` > 1 stacks speculative trains; a red under them restarts each one above (time lost).
- *  `pack`: "fixed" (TRAIN_MAX) or "risk" (packTrain). Pure. */
-export function simulate(cars, { pack = "fixed", max = TRAIN_MAX, depth = 1, eject = false, cycleMs, rerunShare = 1, stats, budget = DEFAULT_BUDGET, min = 2, hardMax = 20 }) {
+ *  `pack`: "fixed" (TRAIN_BASE, the default train size) or "risk" (packTrain). Pure. */
+export function simulate(cars, { pack = "fixed", max = TRAIN_BASE, depth = 1, eject = false, cycleMs, rerunShare = 1, stats, budget = DEFAULT_BUDGET, min = 2, hardMax = 20 }) {
   const queue = [], landed = [], ejected = [];
   let i = 0, now = cars.length ? cars[0].at : 0, bisect = 0;
   const admit = (t) => { while (i < cars.length && cars[i].at <= t) queue.push(cars[i++]); };
@@ -250,12 +250,12 @@ export function replay(data, { rerunShare = 0.6 } = {}) {
   const cycleMs = s.cycleMin.p50 * 60_000;
   const base = { cycleMs, stats };
   const policies = {
-    "fixed 8 (model of now)": { pack: "fixed", max: TRAIN_MAX },
+    "fixed 8 (model of now)": { pack: "fixed", max: TRAIN_BASE },
     "risk-budget packing": { pack: "risk" },
     "risk + eject": { pack: "risk", eject: true, rerunShare },
     "risk + eject + stack 2": { pack: "risk", eject: true, rerunShare, depth: 2 },
     "risk + eject + stack 3": { pack: "risk", eject: true, rerunShare, depth: 3 },
-    "fixed 8 + eject + stack 2": { pack: "fixed", max: TRAIN_MAX, eject: true, rerunShare, depth: 2 },
+    "fixed 8 + eject + stack 2": { pack: "fixed", max: TRAIN_BASE, eject: true, rerunShare, depth: 2 },
   };
   return { cars: cars.length, bad: cars.filter((c) => c.bad).length, cycleMin: s.cycleMin.p50, rerunShare, stats,
     actual: actual(data, cars), policies: Object.fromEntries(Object.entries(policies).map(([k, o]) => [k, simulate(cars, { ...base, ...o })])) };

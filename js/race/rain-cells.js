@@ -12,8 +12,8 @@
  * same cell with no lobby change. Solo, `dur` is drawn from the sim seed (WeatherArc.planFor), so the cell is
  * deterministic per seed too. A third of MIXED plans that WET the road go local (LOCAL_ODDS); the rest stay global.
  *
- * THE ROAD per SEGMENT keeps WeatherArc's exact closed-form first-order lag (τ 8 s wetting / 36 s drying): a
- * segment under the cell chases the arc's linear target ramp, one outside it chases the dry base. The cell's edges
+ * THE ROAD per SEGMENT keeps WeatherArc's exact closed-form first-order lag (τ 8 s wetting / the arc's own drying lag,
+ * 36 s in a short race): a segment under the cell chases the arc's linear target ramp, one outside it chases the dry base. The cell's edges
  * move linearly, so the instants a segment's centre enters or leaves the window are solved exactly and the lag is
  * integrated piecewise in closed form between them — a pure function of the clock, identical on every peer and at
  * every frame rate. With the cell covering the whole lap (h ≥ 0.5) it is one piece and equals wetAt to rounding.
@@ -130,6 +130,42 @@ const RainCells = (function () {
     return w;
   }
 
+  // WETTING, for the drying line (WeatherArc.grooveOf): a segment under the rain whose target is wetter, until its
+  // water is within STEADY_W of that target. A ramp slower than STEADY_RATE (1/s) is a road held steady.
+  const STEADY_W = 0.005, STEADY_RATE = 1e-5;
+  const _wcuts = [];
+  /** ln x for x > 1, by Newton on exp from above: exact over the few seconds of a window (x < 2). Past that it reads
+   *  high, which puts the instant before the window, where it is anyway. */
+  const lnUp = (x) => { let y = x - 1; for (let i = 0; i < 6; i++) y += x * Math.exp(-y) - 1; return y; };
+  /** Seconds of the last `win`, up to `t` s into the arc, in which `frac` was getting wetter. Exact, and continuous
+   *  in t. The arc's own start bounds the window. */
+  function wettingS(p, frac, t, win) {
+    if (!(t > 0) || !((p.w1 - p.rs) / p.dur >= STEADY_RATE)) return 0;
+    const cuts = _wcuts, lo = Math.max(0, t - win);
+    let n = flips(p.cell, frac, t, cuts, 0), m = 0;
+    for (let i = 0; i < n; i++) {   // keep the window's own flips, ascending
+      const v = cuts[i];
+      if (!(v > lo)) continue;
+      let j = m++ - 1;
+      while (j >= 0 && cuts[j] > v) { cuts[j + 1] = cuts[j]; j--; }
+      cuts[j + 1] = v;
+    }
+    cuts[m++] = p.cell ? Math.min(t, Math.max(lo, p.cell.life)) : t;   // past the shower's life nothing wets
+    let sum = 0, ta = lo;
+    for (let i = 0; i < m; i++) {
+      const tb = cuts[i];
+      if (tb > ta && covered(p.cell, frac, (ta + tb) / 2)) {
+        let end = tb;
+        // Past the ramp the gap decays by exp(-t / tauW): solve for the second it reached STEADY_W.
+        const gap = tb > p.dur ? p.w1 - segWet(p, frac, tb) : STEADY_W;
+        if (gap < STEADY_W) end = gap > 0 ? Math.max(p.dur, tb - p.tauW * lnUp(STEADY_W / gap)) : p.dur;
+        if (end > ta) sum += end - ta;
+      }
+      ta = Math.max(ta, tb);
+    }
+    return sum;
+  }
+
   /** The centre of segment i as a lap fraction. */
   const segFrac = (i, n) => (i + 0.5) / (n || SEGS);
 
@@ -154,7 +190,7 @@ const RainCells = (function () {
     }
     // Rain covers a continuous interval. Use the nearest periodic copy of the
     // cell centre to each sector's midpoint, including across start/finish.
-    if (cell && t < cell.life && cell.h > 0) {
+    if (cell && t >= 0 && t < cell.life && cell.h > 0) {   // t < 0: the shower has not started
       const centre = cell.c0 + cell.v * t / cell.total;
       const edges = [0, b[0], b[1], 1];
       for (let k = 0; k < out.length; k++) {
@@ -167,6 +203,6 @@ const RainCells = (function () {
     return out;
   }
 
-  return { SEGS, forPlan, strength, segWet, segFrac, sample, sectors, h01 };
+  return { SEGS, forPlan, strength, segWet, wettingS, segFrac, sample, sectors, h01 };
 })();
 Object.freeze(RainCells);

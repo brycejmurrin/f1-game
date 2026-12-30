@@ -12,18 +12,21 @@ import { ROOT } from "../helpers/root.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const WEATHERS = ["dry", "wet", "rain", "storm", "fog", "overcast"];
-const TODS = ["day", "default", "night"];
+const TODS = ["day", "default", "night", "dawn", "dusk"];
 
-function boot(flood = false) {
+/** @param {{ flood?: boolean, gfx?: object, files?: string[], stubs?: object }} [opts]
+ *  files: extra real scripts loaded ahead of atmosphere.js; stubs: extra or replacement globals. */
+function boot({ flood = false, gfx = null, files = [], stubs = {} } = {}) {
   const sandbox = {
     console,
     Assets: { env: () => null },
     LampBake: { prebake: () => null, budget: () => 0, forTrack: () => null },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     window: {}, document: { getElementById: () => null },
+    ...stubs,
   };
   vm.createContext(sandbox);
-  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/lighting/knobs.js", "js/lighting/presets.js", "js/lighting/atmosphere.js"])
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/lighting/knobs.js", "js/lighting/presets.js", ...files, "js/lighting/atmosphere.js"])
     vm.runInContext(read(f), sandbox, { filename: absSrc(f) });
   vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
   vm.runInContext(read("js/lighting/profiles.js"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
@@ -37,14 +40,14 @@ function boot(flood = false) {
     applyLightTune: (f, o) => ltStore.apply(f, o),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
-    gfx: null, state: "menu", raceTimeOfDay: "day", raceWeather: "dry",
+    gfx, state: "menu", raceTimeOfDay: "day", raceWeather: "dry",
     track: { def: { id: "spa", night: false, palette: { sunDir: [0.4, 0.7, 0.3], sunColor: [1, 0.95, 0.9], sun: [1, 0.95, 0.9],
       ambientSky: [0.26, 0.33, 0.50], ambientGround: [0.24, 0.19, 0.12], zenith: [0.1, 0.3, 0.8], horizon: [0.7, 0.8, 0.9],
       fog: [0.66, 0.74, 0.88], fogDensity: 0.0012, cloud: 0.4 } } },
   });
   const ltStore = vm.runInContext("LightStore", sandbox).create(G);
   const atmo = vm.runInContext("Atmosphere", sandbox).create(G);
-  return { G, atmo };
+  return { G, atmo, sandbox };
 }
 
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -802,6 +805,486 @@ const PIN = {
       0.012
     ],
     "base": 0.72
+  },
+  "dawn|dry": {
+    "sun": [
+      0.9841740000000001,
+      0.8438516000000001,
+      0.555864
+    ],
+    "fog": [
+      0.5710000000000001,
+      0.445,
+      0.459
+    ],
+    "fogD": 0.0019485,
+    "exp": 1.08,
+    "mist": 0.52,
+    "amb": [
+      0.2625,
+      0.3025,
+      0.42550000000000004
+    ],
+    "gnd": [
+      0.17450000000000002,
+      0.14700000000000002,
+      0.134
+    ],
+    "cloud": 0.56,
+    "zenith": [
+      0.14650000000000002,
+      0.1965,
+      0.30400000000000005
+    ],
+    "horizon": [
+      0.659,
+      0.449,
+      0.502
+    ],
+    "moon": 0.3,
+    "stars": 0,
+    "glow": null,
+    "base": 0.56
+  },
+  "dawn|wet": {
+    "sun": [
+      0.6501990000000001,
+      0.5757866,
+      0.40004400000000007
+    ],
+    "fog": [
+      0.38224956159999995,
+      0.3208760704,
+      0.33128570879999997
+    ],
+    "fogD": 0.00433,
+    "exp": 1.08,
+    "mist": 0.52,
+    "amb": [
+      0.27825000000000005,
+      0.32065,
+      0.4510300000000001
+    ],
+    "gnd": [
+      0.18497000000000002,
+      0.15582000000000004,
+      0.14204000000000003
+    ],
+    "cloud": 0.8800000000000001,
+    "zenith": [
+      0.17362,
+      0.20298,
+      0.2656
+    ],
+    "horizon": [
+      0.467,
+      0.35612,
+      0.38536000000000004
+    ],
+    "moon": 0.3,
+    "stars": 0,
+    "glow": null,
+    "base": 0.8800000000000001
+  },
+  "dawn|rain": {
+    "sun": [
+      0.40259999999999996,
+      0.37444,
+      0.27984
+    ],
+    "fog": [
+      0.35421326080000004,
+      0.3024391552,
+      0.31231549440000006
+    ],
+    "fogD": 0.00433,
+    "exp": 1.08,
+    "mist": 0.52,
+    "amb": [
+      0.28350000000000003,
+      0.3267,
+      0.45954000000000006
+    ],
+    "gnd": [
+      0.18846000000000002,
+      0.15876000000000004,
+      0.14472000000000002
+    ],
+    "cloud": 0.96,
+    "zenith": [
+      0.18717999999999999,
+      0.20622,
+      0.2464
+    ],
+    "horizon": [
+      0.37100000000000005,
+      0.30968,
+      0.32704
+    ],
+    "moon": 0.3,
+    "stars": 0,
+    "glow": null,
+    "base": 0.96
+  },
+  "dawn|storm": {
+    "sun": [
+      0.17714399999999997,
+      0.16475359999999997,
+      0.12312959999999998
+    ],
+    "fog": [
+      0.30462340428800005,
+      0.26009767347199997,
+      0.26859132518400003
+    ],
+    "fogD": 0.011257999999999999,
+    "exp": 1.08,
+    "mist": 0.52,
+    "amb": [
+      0.22680000000000003,
+      0.26136,
+      0.36763200000000007
+    ],
+    "gnd": [
+      0.150768,
+      0.12700800000000004,
+      0.11577600000000002
+    ],
+    "cloud": 0.98,
+    "zenith": [
+      0.16874920000000002,
+      0.17920679999999997,
+      0.20089599999999996
+    ],
+    "horizon": [
+      0.26402,
+      0.23969919999999997,
+      0.24781759999999997
+    ],
+    "moon": 0.3,
+    "stars": 0,
+    "glow": null,
+    "base": 0.98
+  },
+  "dawn|fog": {
+    "sun": [
+      0.563823,
+      0.5090682000000001,
+      0.364428
+    ],
+    "fog": [
+      0.55400719,
+      0.4869743338,
+      0.5152250495
+    ],
+    "fogD": 0.00335,
+    "exp": 1.08,
+    "mist": 0.9,
+    "amb": [
+      0.275625,
+      0.317625,
+      0.4467750000000001
+    ],
+    "gnd": [
+      0.18322500000000003,
+      0.15435000000000001,
+      0.14070000000000002
+    ],
+    "cloud": 0.85,
+    "zenith": [
+      0.49288111149999997,
+      0.44340318373,
+      0.483541292075
+    ],
+    "horizon": [
+      0.55400719,
+      0.4869743338,
+      0.5152250495
+    ],
+    "moon": 0.3,
+    "stars": 0,
+    "glow": null,
+    "base": 0.56
+  },
+  "dawn|overcast": {
+    "sun": [
+      0.61305,
+      0.57017,
+      0.42611999999999994
+    ],
+    "fog": [
+      0.5710000000000001,
+      0.445,
+      0.459
+    ],
+    "fogD": 0.0073609999999999995,
+    "exp": 1.08,
+    "mist": 0.52,
+    "amb": [
+      0.27825000000000005,
+      0.32065,
+      0.4510300000000001
+    ],
+    "gnd": [
+      0.18497000000000002,
+      0.15582000000000004,
+      0.14204000000000003
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.14650000000000002,
+      0.1965,
+      0.30400000000000005
+    ],
+    "horizon": [
+      0.659,
+      0.449,
+      0.502
+    ],
+    "moon": 0.3,
+    "stars": 0,
+    "glow": null,
+    "base": 0.9
+  },
+  "dusk|dry": {
+    "sun": [
+      1.0014496,
+      0.6456288,
+      0.27391200000000004
+    ],
+    "fog": [
+      0.512,
+      0.331,
+      0.21900000000000003
+    ],
+    "fogD": 0.0015255,
+    "exp": 1.03,
+    "mist": 0.28600000000000003,
+    "amb": [
+      0.35655600000000004,
+      0.252984,
+      0.298928
+    ],
+    "gnd": [
+      0.2451,
+      0.167826,
+      0.09758
+    ],
+    "cloud": 0.58,
+    "zenith": [
+      0.14800000000000002,
+      0.168,
+      0.30550000000000005
+    ],
+    "horizon": [
+      0.5499999999999999,
+      0.35700000000000004,
+      0.199
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.58
+  },
+  "dusk|wet": {
+    "sun": [
+      0.6546060800000001,
+      0.44116224000000004,
+      0.20285760000000003
+    ],
+    "fog": [
+      0.3458816,
+      0.2621872,
+      0.2141616
+    ],
+    "fogD": 0.00339,
+    "exp": 1.03,
+    "mist": 0.28600000000000003,
+    "amb": [
+      0.3756054880000001,
+      0.26837843200000006,
+      0.32005894400000007
+    ],
+    "gnd": [
+      0.25819480000000006,
+      0.17803844800000002,
+      0.10447784000000002
+    ],
+    "cloud": 0.8999999999999999,
+    "zenith": [
+      0.1744,
+      0.18816,
+      0.26638
+    ],
+    "horizon": [
+      0.41031999999999996,
+      0.30828,
+      0.2278
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.8999999999999999
+  },
+  "dusk|rain": {
+    "sun": [
+      0.46678040000000004,
+      0.32556120000000005,
+      0.158313
+    ],
+    "fog": [
+      0.3299698304,
+      0.25559591680000004,
+      0.2136981504
+    ],
+    "fogD": 0.00339,
+    "exp": 1.03,
+    "mist": 0.28600000000000003,
+    "amb": [
+      0.3731400000000001,
+      0.27432,
+      0.3391200000000001
+    ],
+    "gnd": [
+      0.25650000000000006,
+      0.18198000000000003,
+      0.11070000000000002
+    ],
+    "cloud": 0.96,
+    "zenith": [
+      0.1876,
+      0.19824,
+      0.24681999999999998
+    ],
+    "horizon": [
+      0.34048,
+      0.28392,
+      0.2422
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.96
+  },
+  "dusk|storm": {
+    "sun": [
+      0.23339020000000002,
+      0.16278060000000003,
+      0.0791565
+    ],
+    "fog": [
+      0.283774054144,
+      0.21981248844800003,
+      0.183780409344
+    ],
+    "fogD": 0.008813999999999999,
+    "exp": 1.03,
+    "mist": 0.39,
+    "amb": [
+      0.29851200000000006,
+      0.219456,
+      0.2712960000000001
+    ],
+    "gnd": [
+      0.20520000000000005,
+      0.14558400000000002,
+      0.08856000000000003
+    ],
+    "cloud": 0.98,
+    "zenith": [
+      0.168904,
+      0.1762656,
+      0.20105079999999997
+    ],
+    "horizon": [
+      0.25277120000000003,
+      0.23020480000000001,
+      0.21654800000000002
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.98
+  },
+  "dusk|fog": {
+    "sun": [
+      0.5581967999999999,
+      0.3908304,
+      0.19119599999999998
+    ],
+    "fog": [
+      0.44380572999999995,
+      0.3812818446,
+      0.3335210165
+    ],
+    "fogD": 0.002887931034482759,
+    "exp": 1.03,
+    "mist": 0.9,
+    "amb": [
+      0.36277500000000007,
+      0.2667,
+      0.32970000000000005
+    ],
+    "gnd": [
+      0.24937500000000004,
+      0.17692500000000003,
+      0.10762500000000001
+    ],
+    "cloud": 0.85,
+    "zenith": [
+      0.3994348705,
+      0.34928956791,
+      0.329317864025
+    ],
+    "horizon": [
+      0.44380572999999995,
+      0.3812818446,
+      0.3335210165
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.58
+  },
+  "dusk|overcast": {
+    "sun": [
+      0.6444407199999999,
+      0.45651815999999995,
+      0.2273334
+    ],
+    "fog": [
+      0.512,
+      0.331,
+      0.21900000000000003
+    ],
+    "fogD": 0.005763,
+    "exp": 1.03,
+    "mist": 0.44200000000000006,
+    "amb": [
+      0.36623000000000006,
+      0.26924000000000003,
+      0.3328400000000001
+    ],
+    "gnd": [
+      0.25175000000000003,
+      0.17861000000000002,
+      0.10865000000000001
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.14800000000000002,
+      0.168,
+      0.30550000000000005
+    ],
+    "horizon": [
+      0.5499999999999999,
+      0.35700000000000004,
+      0.199
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.9
   }
 };
 
@@ -822,8 +1305,51 @@ test("VM apply + tick snapshot per weather is unchanged", () => {
 
 test("a settings apply asks for one frame that builds the switch-on's lamp table, on a flood-lit session only (#14720)", () => {
   for (const flood of [true, false]) {
-    const { G, atmo } = boot(flood);
+    const { G, atmo } = boot({ flood });
     atmo.applyRaceSettings();
     assert.equal(G.frame.lampPrime, flood);
+  }
+});
+
+test("a lamp bake blocks only before the race: the countdown and the race slice it over frames (#15405)", () => {
+  for (const [state, sync] of [["menu", true], ["count", false], ["race", false]]) {
+    const calls = [];
+    const { G, atmo, sandbox } = boot({
+      flood: true, gfx: { hasLampBake: true },
+      stubs: { LampBake: { prebake: () => null, budget: () => 7, forTrack: (...a) => { calls.push(a); }, release() {} } },
+    });
+    G.state = state;
+    vm.runInContext("LightKnobs.LT.lampBake = 1", sandbox);
+    atmo.applyRaceSettings();
+    assert.equal(calls.length, 1, `${state}: one bake`);
+    assert.equal(calls[0][0], G.track);
+    assert.equal(calls[0][4], sync, `${state}: the sync argument`);
+  }
+});
+
+test("a snow race gets the snow sky from the settings pass (#15405)", () => {
+  for (const [tod, scale] of [["day", () => 1], ["dusk", (S) => S.DUSK], ["night", (S) => S.NIGHT]]) {
+    const { G, atmo, sandbox } = boot({ files: ["js/fx/snow.js"] });
+    G.raceTimeOfDay = tod;
+    G.raceWeather = "snow";
+    atmo.applyRaceSettings();
+    const S = host(vm.runInContext("Snow.K.SKY", sandbox)), k = scale(S);
+    const { zenith, horizon, cloud } = host(G.frameSky);
+    assert.deepEqual({ zenith, horizon, cloud },
+      { zenith: S.zenith.map((v) => v * k), horizon: S.horizon.map((v) => v * k), cloud: S.CLOUD }, tod);
+  }
+});
+
+test("a storm race sets the storm's heavier rain, and plain rain after it sets it back (#15405)", () => {
+  const seen = [];
+  const { G, atmo, sandbox } = boot({ files: ["js/race/storm.js"], stubs: { Particles: { rainIntensity: (k) => { seen.push(k); } } } });
+  const Storm = vm.runInContext("Storm", sandbox);
+  assert.notDeepEqual(host(Storm.rainK("storm")), host(Storm.rainK("rain")));
+  for (const w of ["storm", "rain"]) {
+    seen.length = 0;
+    G.raceWeather = w;
+    atmo.applyRaceSettings();
+    assert.equal(seen.length, 1, w);
+    assert.equal(seen[0], Storm.rainK(w), w);
   }
 });

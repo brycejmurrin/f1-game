@@ -2135,6 +2135,18 @@ test("RESOLUTION MAX: a missed budget sheds the DPR boost first, once, before an
   assert.deepEqual([boost(), calls], [0, [0]], "never restored by the governor: the player re-picks MAX");
 });
 
+test("RESOLUTION MAX: a tier hold keeps the DPR boost over budget; released, the same load sheds it (#15642)", () => {
+  const { PerfGov, boost, calls } = makeGovMax();
+  PerfGov.setTierHold(true);
+  feed(PerfGov, () => 16.7, 600);
+  feed(PerfGov, () => 26, 3000);
+  assert.deepEqual([boost(), calls], [3, []]);
+  PerfGov.setTierHold(false);
+  feed(PerfGov, () => 16.7, 600);
+  feed(PerfGov, () => 26, 3000);
+  assert.equal(boost(), 0);
+});
+
 test("RESOLUTION MAX: a thermal drift step takes the DPR boost back before resolution or features", () => {
   const { PerfGov, scale, boost, calls } = makeGovMax({ thermal: true });
   const used = feedUntilDriftStep(PerfGov, 20, 6000);

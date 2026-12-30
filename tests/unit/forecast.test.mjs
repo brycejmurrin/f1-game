@@ -302,7 +302,7 @@ test("the real derived local-shower preview counts from lap 1 without arming rac
   for (const file of ["js/core/hash32.js", "js/race/rain-cells.js"])
     vm.runInContext(read(file).replace(/^const\b/gm, "var"), local, { filename: absSrc(file) });
   local.Career = { inCareer: () => false, hash: local.Hash32.unit };
-  const G = { state: "menu", raceT: 0, raceWeather: "dry", raceRound: 0, raceLaps: 10, lapsTarget: 10,
+  const G = { state: "menu", raceT: 0, raceWeather: "dry", raceRound: 0, raceLaps: 5, lapsTarget: 5,
     track: { total: 7004 }, simSeed: () => 20, netPlay: { active: () => false },
     announce() {}, applyRaceSettings() {}, soundOn: false };
   const wa = local.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
@@ -346,6 +346,9 @@ test("#14764: a local shower with no tyre event is still forecast as rain while 
       bare++;
       assert.equal(f.text, `Local shower — ${from === "wet" ? "heavier rain" : "rain"} on part of the lap`, at);
     }
+    // Before a late change (#15545) the shower is still to come.
+    const early = F.compute({ arc: { ...a, t: -300, start: 400 }, lapS: 90 });
+    if (!early.events.length) assert.match(early.text, /^Local shower expected — /, `${from}->${to} ${dur} s before it`);
     // Once it has passed it is not forecast any more.
     assert.doesNotMatch(F.compute({ arc: { ...a, t: a.cell.life + 1 }, lapS: 90 }).text, /shower/);
   }
@@ -441,7 +444,7 @@ test("#15234: a car on inters hears IT'S DRYING once, after the shower has ended
   assert.ok(best && best.gap > 5, "a shower that dries back");
   const r = race({ arc: false, tread: 1 });
   r.wa.changeable = true; r.wa.plan = { to: best.to, dur: best.dur };
-  const a = r.wa.startChangeable(0), { life } = a.cell, { dryIn } = a;
+  const a = r.wa.startChangeable(0), life = a.start + a.cell.life, dryIn = a.start + a.dryIn;   // on the race clock
   r.run(Math.ceil(dryIn) + 30);
   const dry = r.calls.filter((x) => /^IT'S DRYING/.test(x.msg));
   assert.equal(dry.length, 1, r.said().join(" | "));
@@ -472,4 +475,45 @@ test("#15234: the pre-race rain line says when a local shower is over; a lap-wid
 test("#15234: a computed forecast carries only the fields something reads", () => {
   assert.deepEqual(Object.keys(F.compute({ arc: { from: "dry", to: "rain", dur: 300, t: 0 }, lapS: 90 })).sort(),
     ["events", "from", "text", "to", "wetNow", "where"]);
+});
+
+test("#15545: a late change is forecast from the green, counted to its real onset, and never called as here", () => {
+  const G = { raceWeather: "dry", raceLaps: 40, lapsTarget: 40, track: { total: 5793 }, simSeed: () => 1, raceRound: 0, netPlay: { active: () => false } };
+  const wa = weatherArc(G); wa.changeable = true;
+  let a, dur = 150;   // a lap-wide plan with a long wait
+  do { wa.arc = null; G.raceWeather = "dry"; wa.plan = { to: "rain", dur: ++dur }; a = wa.startChangeable(0); } while (a.cell || a.start < 900);
+  const lead = (t) => { G.raceT = t; wa.tick(0); return F.compute({ arc: wa.arc, raceT: t, lapS: 90 }).events[0]; };
+  assert.ok(Math.abs(F.compute({ arc: { ...a, t: -a.start }, lapS: 90 }).events[0].at - (a.start + a.wetIn)) <= F.errBound(a.start + a.wetIn) + 1, "a preview states it from the green");
+  // The drying crossings follow the arc's own lag, on one road value and on a per-segment start.
+  for (const extra of [{}, { w0s: [1, 1] }]) {
+    const T3 = [36, 108].map((tauD) => F.timeline({ from: "rain", to: "dry", dur: 200, w0: 1, t: 0, tauD, ...extra }).at(-1).T);
+    assert.ok(T3[1] > T3[0] + 40, `${T3}`);
+  }
+  const long = F.timeline({ from: "rain", to: "dry", dur: 1, w0: 1, t: 0, tauD: 1e4 }).at(-1).T;
+  assert.ok(long > 1e4, `the search window follows the lag: ${long}`);
+  for (const t of [0, 300, a.start, a.start + 10]) {
+    const e = lead(t), left = a.start + a.wetIn - t;
+    assert.equal(e.kind, "rain"); assert.ok(Math.abs(e.in - left) <= F.errBound(left) + 1, `at ${t}: ${e.in} for ${left}`);
+  }
+});
+
+test("#15545: the engineer calls late rain at its distance, and IT'S DRYING only once a late change has started", () => {
+  for (const [from, to, tread, re] of [["dry", "rain", 0, /^RAIN IN (\d+) LAP/], ["wet", "dry", 1, /^IT'S DRYING/]]) {
+    const r = race({ from, to, tread, arc: false, laps: 40 });
+    r.wa.changeable = true;
+    let a, dur = 150;
+    do { r.wa.arc = null; r.wa.restoreBase(); r.wa.plan = { to, dur: ++dur }; a = r.wa.startChangeable(0); } while (a.cell || a.start < 700 || a.start > 1100);
+    r.run(a.start + a.dur + 200);
+    const hit = r.calls.filter((x) => re.test(x.msg));
+    assert.ok(hit.length, r.said().join(" | "));
+    if (from === "wet") assert.ok(hit.every((x) => x.t >= a.start), `drying called at ${hit[0].t}, starts ${a.start}`);
+    else assert.ok(hit[0].t < 100 && +re.exec(hit[0].msg)[1] >= 5, `the first call counts the wait: ${hit[0].msg}`);
+  }
+  // A road already wet has no onset to wait for: heavier rain to come is not "RAIN IN n LAPS".
+  const r = race({ from: "wet", to: "rain", tread: 1, arc: false, laps: 40 });
+  r.wa.changeable = true;
+  let a, dur = 150;
+  do { r.wa.arc = null; r.wa.restoreBase(); r.wa.plan = { to: "rain", dur: ++dur }; a = r.wa.startChangeable(0); } while (a.cell || a.start < 300);
+  r.run(200);
+  assert.ok(!r.calls.some((x) => /^RAIN IN/.test(x.msg)), r.said().join(" | "));
 });

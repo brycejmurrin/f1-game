@@ -484,6 +484,20 @@ test("cockpit decal: no CPU build while lost, one per window, mesh after restore
 
 // #13098 m1: a null while ctxLost() still reads false (GLX's createMesh tests gl.isContextLost() first) was held
 // as `false`, and `false === _lostNow()` answered the cached null forever if no getter ran during the loss.
+test("cockpit decal: a repeat is the same mesh; another team or body frees it and builds its own (#15551)", () => {
+  const P = loadReal(), { team, parts } = factoryParts(P), other = P.Teams.LIST[1].id;
+  const get = (id, body) => P.CarMesh.getCockpitDecalMesh(parts, id, body);
+  let prev = get(team.id);
+  assert.equal(get(team.id), prev);
+  for (const [id, body] of [[other], [team.id], [team.id, other], [team.id]]) {
+    const next = get(id, body);
+    assert.notEqual(next, prev, `${id}/${body}: its own mesh`);
+    assert.equal(P.freed.at(-1), prev, "the old mesh is the one freed");
+    assert.equal(get(id, body), next, "and is the hit from then on");
+    prev = next;
+  }
+});
+
 test("mirror fallback and cockpit decal: a not-lost null is retried, not held (#13098 m1)", () => {
   const { CarMesh } = load();
   const { st, gfx } = lossGfx();

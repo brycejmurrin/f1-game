@@ -149,7 +149,7 @@
   }
 
   // #13908, carved out of tlx-post.js warm(): the jobs warm() queues after present()'s own, last, so a deadline drops
-  // these first. env = { P, fixedMats, rts: () => ({ godrayRT, ssaoRT, ssaoBlurRT }) at call time, photoGi: () => the
+  // these first. env = { P, rts: () => ({ godrayRT, ssaoRT, ssaoBlurRT }) at call time, photoGi: () => the
   // photo-focus graph to prebuild or null, warmRTs: () => its two 1x1 targets }. Returns queue(jobs).
   function warmTwins(env) {
     const P = env.P;
@@ -159,9 +159,9 @@
       const has = (m) => jobs.some((j) => j.mat === m), add = (m, t) => { if (m && !has(m)) jobs.push({ mat: m, target: t }); };
       const { godrayRT, ssaoRT, ssaoBlurRT } = env.rts();
       if (P.godrayHi && has(P.godrayHi.mat)) add(P.godray.mat, godrayRT);
-      const gt = !!(P.gi?.gtao && has(P.gi.gtao.mat)), fx = env.fixedMats && P.blurAOH;
+      const gt = !!(P.gi?.gtao && has(P.gi.gtao.mat));
       if (!gt && !(P.ssaoHi && has(P.ssaoHi.mat))) return;
-      if (gt) { add(P.ssaoHi?.mat, ssaoRT); add(fx ? P.blurAOH.mat : P.blurAO.mat, ssaoBlurRT); if (fx) add(P.blurAOV.mat, ssaoRT); }
+      if (gt) { add(P.ssaoHi?.mat, ssaoRT); add(P.blurAOH.mat, ssaoBlurRT); add(P.blurAOV.mat, ssaoRT); }
       add(P.ssao.mat, ssaoRT);
     }
     // m2: the photo-focus graph and its 2 programs, built here, not on the first Photo Studio / Free Camera DoF

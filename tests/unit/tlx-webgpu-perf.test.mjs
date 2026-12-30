@@ -6,6 +6,7 @@
  *       visible set uploads ITS indices — unmarked, three swapped in a Uint32 copy and every later set re-sent the first
  *   W2  a widening view regrows the merge index O(log) times with headroom and releases each outgrown one
  *   W3  the sun/lamp passes cast a chunked record's visible chunks as ONE merged caster (tlx.js castShadowChunked)
+ *       and the sun's own pass casts it cell by cell (#15631)
  *   W4  setSsrMrt with an unchanged state walks no material (tsl-lit, tsl-fx)
  *   W5  frame-varying uniforms nothing reads skip their write: hazeTime with no haze, godray time on a clear sky
  *   (round 3, three r187, docs/notes/TLX-WEBGPU-PERF-3-2026-10-30.md)
@@ -15,6 +16,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { vendorModule, bindImports } from "../helpers/vendor-class.mjs";
@@ -23,6 +25,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 
 
@@ -135,8 +138,8 @@ function gpu() {
   return out;
 }
 
-function chunkedSys(over = {}) {
-  const sandbox = { window: {}, localStorage: { getItem: () => null }, Frustum: {},
+function chunkedSys(over = {}, Frustum = {}) {
+  const sandbox = { window: {}, localStorage: { getItem: () => null }, Frustum,
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Array, Map, Math };
   vm.createContext(sandbox);
   seedLog(sandbox);
@@ -231,6 +234,59 @@ test("W3: castShadowChunked casts the visible chunks as one merged caster, with 
   casts.length = 0;
   shadowChunkCaster(shadowSys, chunked, false)(mesh, null, null);
   assert.equal(casts.length, 10, "apex26.tlxChunkMerge=0: a caster per chunk, as before");
+});
+
+test("W3: the sun pass casts monza's 72 m cells, never dropping a triangle with a corner in the light box (#15631)", () => {
+  const { buildContext } = createRequire(import.meta.url)(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
+  const T = buildContext().Tracks, track = T.build(T.LIST.find((d) => d.id === "monza"));
+  const Frustum = vm.runInNewContext(read("js/render/shared/frustum.js") + "\nFrustum", {}, { filename: absSrc("js/render/shared/frustum.js") });
+  const M4 = vm.runInContext("M4", withM4({}));
+  const sys = chunkedSys({}, Frustum), { pos, idx } = track.meshes.props.__cap, nv = pos.length / 3;
+  const mesh = sys.build({ pos, idx, nrm: new Float32Array(nv * 3), col: new Float32Array(nv * 3), mat: new Float32Array(nv), _keepPositions: true }, 72);
+  const casts = [], S = { depthPassOn: true, lightVP: null, castCullVP: null };
+  const cast = shadowChunkCaster({ S, castShadow: (w) => casts.push(w.geo) }, sys, true);
+  const indices = (g) => g.index.array.subarray(g.drawRange.start, g.drawRange.start + g.drawRange.count);
+  const planes = Array.from({ length: 6 }, () => new Float32Array(4));
+  const sd = [0.4, 0.6, 0.3].map((v) => v / Math.hypot(0.4, 0.6, 0.3));
+  let cells = 0, blocks = 0;
+  for (const at of [0, 0.3, 0.6]) {
+    // shadow-pass.js's default sun box: 160 m wide, looking down the sun at a point on the lap.
+    const i = Math.floor(at * track.n), ctr = [track.px[i], track.py[i], track.pz[i]];
+    const V = new Float32Array(16), P = new Float32Array(16), VP = new Float32Array(16);
+    M4.lookAtTo(V, ctr.map((c, k) => c + sd[k] * 150), ctr, [0, 1, 0]);
+    M4.orthoTo(P, -80, 80, -80, 80, 1, 320); M4.mulTo(VP, P, V);
+    S.lightVP = VP; S.castCullVP = null; casts.length = 0;
+    cast(mesh, null, null);
+    assert.equal(casts.length, 1, "one merged caster");
+    const got = indices(casts[0]);
+    Frustum.extractPlanes(VP, planes);
+    const inBox = (c) => Frustum.aabbInFrustum(planes, c.min, c.max);
+    const count = (list) => list.filter(inBox).reduce((n, c) => n + c.count, 0);
+    assert.equal(got.length, count(sys.fineCells(mesh).chunks), "exactly the cells that touch the light box");
+    cells += got.length; blocks += count(mesh.chunks);
+    const have = new Set();
+    for (let k = 0; k < got.length; k += 3) have.add(`${got[k]},${got[k + 1]},${got[k + 2]}`);
+    const inside = (v) => [0, 1, 2].every((r) =>
+      Math.abs(VP[r] * pos[v * 3] + VP[4 + r] * pos[v * 3 + 1] + VP[8 + r] * pos[v * 3 + 2] + VP[12 + r]) < 0.9999);
+    let need = 0, lost = 0;
+    for (let k = 0; k < idx.length; k += 3) {
+      if (!inside(idx[k]) && !inside(idx[k + 1]) && !inside(idx[k + 2])) continue;
+      need++;
+      if (!have.has(`${idx[k]},${idx[k + 1]},${idx[k + 2]}`)) lost++;
+    }
+    assert.ok(need > 100, `the box at ${at} holds casters (${need})`);
+    assert.equal(lost, 0, "every triangle with a corner in the light box is cast");
+    // A lamp or cascade pass (castCullVP up) keeps the blocks, in its own slot: the sun's resident window survives it.
+    S.castCullVP = VP; casts.length = 0;
+    const sunGeo = sys.fineCells(mesh)._tlxMv[2].geo;
+    cast(mesh, null, null);
+    assert.equal(casts.reduce((n, g) => n + (g.drawRange.count === Infinity ? g.index.count : g.drawRange.count), 0), count(mesh.chunks));
+    assert.ok(casts.every((g) => g !== sunGeo), "not the sun's merge geometry");
+  }
+  assert.ok(cells < 0.75 * blocks, `cells cast ${cells} indices, blocks ${blocks}`);
+  S.castCullVP = null; S.lightVP = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e6, 0, 0, 1); casts.length = 0;
+  cast(mesh, null, null);
+  assert.equal(casts.length, 0, "no cell in the box: nothing is cast");
 });
 
 test("the CSM lab isolates the first static cascade's index uploads and releases its slot on free", () => {

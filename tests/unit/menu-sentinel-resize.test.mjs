@@ -1,12 +1,14 @@
 /* menu-sentinel-resize.test.mjs — loadTrack must not arm the crash sentinel on
  * a menu/flyby build, and a window-resize burst must call gfx.resize once per
  * frame. menuKey is circuit/time/weather/grid, never a pane rect (resize cannot
- * rebuild the track through scheduleFlybyTrack's identity).
+ * rebuild the track through scheduleFlybyTrack's identity). A resize clears the
+ * canvas, so a frame that is not otherwise redrawn owes one repaint (#15544).
  *
  * Run: node --test tests/unit/menu-sentinel-resize.test.mjs
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 
 const SRC = gameSource();   // game.js + the modules carved from it (tests/helpers/game-source.mjs)
@@ -132,4 +134,89 @@ test("menuKey has no pane rect, so a resize cannot rebuild through the flyby gat
   assert.match(SRC, /addEventListener\("resize",\s*scheduleGfxResize\)/);
   const boot = SRC.slice(SRC.indexOf("function scheduleGfxResize()"), SRC.indexOf("window.addEventListener(\"resize\""));
   assert.match(boot, /scheduleGfxResize/, "boot binds the coalesced listener, not a raw gfx.resize");
+});
+
+// #15544: gfx.resize() clears the canvas. The plain pause card and the settled results sheet redraw nothing, so the
+// race behind them stayed black. Counts gfx.present in the real frame loop.
+async function resizeRig() {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  const gfx = g.G.gfx, present = gfx.present;
+  let draws = 0, now = 100000;
+  gfx.present = (...a) => { draws++; return present && present(...a); };
+  g.G.daily.stop();
+  g.apex.go();
+  const pump = (n, ms = 1000 / 60) => { const from = draws; for (let i = 0; i < n; i++) { now += ms; g.pumpFrame(now); } return draws - from; };
+  const resize = () => g.ctx.window.dispatchEvent({ type: "resize" });
+  assert.equal(pump(5), 5, "a live race draws every frame");
+  /** Moves the player, resizes twice, and says whether the camera eye crept between the two repaints. */
+  const cameraMoves = () => {
+    const eyes = [], begin = gfx.begin;
+    gfx.begin = (f, ...a) => { eyes.push(String([...f.eye])); return begin(f, ...a); };
+    g.G.player.px += 40;
+    for (let i = 0; i < 2; i++) { resize(); pump(3); }
+    gfx.begin = begin;
+    assert.equal(eyes.length, 2, "one repaint per resize");
+    return eyes[0] !== eyes[1];
+  };
+  return { g, gfx, pump, resize, cameraMoves };
+}
+
+test("a resize behind the pause card draws the race once, and only once", async () => {
+  const { g, gfx, pump, resize, cameraMoves } = await resizeRig();
+  try {
+    g.G.cmd.pause(true, "test");
+    assert.equal(pump(5), 0, "a plain pause card redraws nothing");
+    resize();
+    assert.equal(pump(2), 1, "one draw after the resize");
+    assert.equal(pump(10), 0, "no more draws on later paused frames");
+    resize(); resize();
+    assert.equal(pump(12), 1, "a burst owes one draw");
+    // A present that only starts a program warm paints nothing: the repaint stays owed.
+    const warming = gfx.warming, present = gfx.present;
+    let warm = false;
+    gfx.warming = () => warm;
+    gfx.present = (...a) => { warm = true; return present(...a); };
+    resize();
+    assert.equal(pump(4), 1, "the present that starts the warm");
+    gfx.warming = warming; gfx.present = present;
+    assert.equal(pump(6), 1, "drawn once the warm ends");
+    assert.equal(cameraMoves(), false, "a repaint is not a step: the camera holds");
+  } finally { g.close(); }
+});
+
+test("a resize with SETTINGS over the pause, or on a skipped frame, draws at once", async () => {
+  const { g, pump, resize } = await resizeRig();
+  try {
+    g.apex.renderRate("half");
+    for (let i = 0; i < 4 && pump(1); i++);   // stop on a skipped frame: the next one draws, the one after is a skip
+    resize();   // its rAF runs after the drawn frame's tick, so the canvas is cleared just before the skip
+    assert.equal(pump(2), 2, "half rate: the cleared canvas is drawn at once");
+    pump(2);
+    assert.equal(pump(8), 4, "then half rate again");
+    g.apex.renderRate("auto");
+    g.G.cmd.pause(true, "test");
+    g.G.els.pmsettings.hidden = false;
+    pump(2);   // SETTINGS draws its first frames, then holds for 20 Hz
+    assert.equal(pump(2), 0, "a held stretch: these two frames are skipped");
+    pump(1);
+    resize();
+    // The resize runs in the first pump's rAF queue, before or after that frame's tick.
+    assert.ok(pump(2) >= 1, "the owed frame does not wait for the 20 Hz tick");
+  } finally { g.close(); }
+});
+
+test("a resize behind the settled results sheet draws the world once", async () => {
+  const { g, gfx, pump, resize, cameraMoves } = await resizeRig();
+  try {
+    gfx.isMobile = true;   // the results orbit is off on phones (ResultsCam.enabled)
+    g.apex.finishRace();
+    pump(20);
+    assert.equal(g.G.state, "results");
+    assert.equal(pump(10), 0, "the settled sheet redraws nothing");
+    resize();
+    assert.equal(pump(2), 1, "one draw after the resize");
+    assert.equal(pump(10), 0, "then frozen again");
+    assert.equal(cameraMoves(), false, "the camera damping does not creep toward the car with each resize");
+  } finally { g.close(); }
 });

@@ -164,7 +164,7 @@ test("physics is untouched: the fixed-step loop runs before the gate and the gat
   assert.equal(g.split("RenderRate.gate(").length - 1, 1, "only the racing render gate");
   assert.equal(g.split("RenderRate.settle(").length - 1, 1, "only the paused Settings cadence");
   const block = body.slice(gate, body.indexOf("\n}\n", gate));
-  assert.ok(!/update\(|physAcc|stepPhys/.test(block), "gated block holds no physics");
+  assert.ok(!/update\(|physAcc|physStep|fixedStep\(/.test(block), "gated block holds no physics");
   assert.match(block, /render\(/);
   assert.match(block, /updateHud\(/);
 });

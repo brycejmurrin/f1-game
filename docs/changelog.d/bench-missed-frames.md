@@ -1,0 +1,1 @@
+Improved: BENCHMARK and GPU TEST now count every missed frame, hold graphics quality and resolution steady while they run, and lead their results with missed frames per minute and hitch time (#15642).

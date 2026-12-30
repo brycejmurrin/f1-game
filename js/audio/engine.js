@@ -1892,13 +1892,14 @@ var GameAudio = (function () {
     if (!engineOn) startEngine();
     const gear = _scrubGear ? _scrubGear(Math.max(0, player.speed || 0)) : (player.gear || 1);
     _scrubArg.wet = _scrubSfx.wet = isWet();
-    _scrubArg.energy = player.energy ?? 1; _scrubArg.otOn = player.otT > 0; _scrubArg.regen = player.ersRegen ?? 0.5;
+    _scrubArg.deploy = player.deploying ? 1 : 0; _scrubArg.energy = player.energy ?? 1; _scrubArg.otOn = player.otT > 0;
+    _scrubArg.ersDeploy = player.ersDeploy ?? 0.5; _scrubArg.regen = player.ersRegen ?? 0.5;
     _scrubArg.throttle = player.throttleDemand ?? 0; _scrubArg.brake = player.brakeDemand ?? 0;   // applyPose put the recorded pedals on the car
     // Surface and slide come from the recorded row: the live car keeps the paused frame's.
     const row = typeof ReplayBuf !== "undefined" ? ReplayBuf.audioPose(player) : null;
     const off = row ? row.offroad > 0.5 : !!player.offroad;
     const v01 = clamp01(player.speed / vTop());
-    setEngine(revOf(player), 0, off, v01, gear, _scrubArg);
+    setEngine(revOf(player), _scrubArg.deploy, off, v01, gear, _scrubArg);
     _scrubSfx.surface = off ? (0.25 + 0.75 * v01) * clamp01((v01 - 0.04) / 0.10) : 0;   // CarSfx.levels' surface curve
     setCarSfx(_scrubSfx);   // the other levels go to 0; before setSkid, which reads the lock level: the paused frame's must not tint the squeal
     setSkid(row ? row.skidIntensity : 0, _scrubArg.wet);
