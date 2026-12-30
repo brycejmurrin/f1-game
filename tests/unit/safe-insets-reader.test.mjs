@@ -64,3 +64,29 @@ test("source guard: no js/ file parses a --sa* token outside js/ui/dom.js", () =
   walk("js");
   assert.deepEqual(hits, [], "parse --sal/--sar/--sat/--sab with Dom.safeInsets(root)");
 });
+
+// #15641: one computed-style read per hold, never past it.
+test("holdInsets reuses one read per root until dropInsets or the end, with each caller's own fallback", () => {
+  let reads = 0, sal = "47px";
+  const Dom = domWith(() => { reads++; return { getPropertyValue: (n) => (n === "--sal" ? sal : "env(x)") }; });
+  const root = {};
+  const out = Dom.holdInsets(() => {
+    assert.equal(Dom.safeInsets(root).l, 47);
+    sal = "59px";
+    assert.equal(Dom.safeInsets(root).l, 47, "held");
+    assert.ok(Number.isNaN(Dom.safeInsets(root, NaN).r), "NaN fallback on a held read");
+    assert.equal(Dom.safeInsets(root).r, 0, "and 0 for the next caller");
+    assert.equal(reads, 1);
+    Dom.dropInsets();
+    assert.equal(Dom.safeInsets(root).l, 59, "a drop reads again");
+    Dom.safeInsets({});
+    assert.equal(reads, 3, "another root is its own read");
+    return "ret";
+  });
+  assert.equal(out, "ret");
+  sal = "0px";
+  assert.equal(Dom.safeInsets(root).l, 0, "nothing is held after the pass: a notch swap is seen");
+  assert.throws(() => Dom.holdInsets(() => { Dom.safeInsets(root); throw new Error("fit"); }));
+  sal = "12px";
+  assert.equal(Dom.safeInsets(root).l, 12, "a throwing pass releases the hold");
+});
