@@ -47,6 +47,9 @@ const DesignerCanvas = (function () {
   const PTS_MAX = typeof CustomTracks !== "undefined" && CustomTracks.LIMITS ? CustomTracks.LIMITS.ptsMax : 200;
   const place = (x, z) => [clamp(snap(x), -COORD, COORD), clamp(snap(z), -COORD, COORD)];
 
+  // The canvas box in the pointer's px: Safari < 26.4 reports it without the UI SIZE zoom.
+  const viewRect = (canvas) => (window.CssZoom && CssZoom.viewportRect(canvas)) || canvas.getBoundingClientRect();
+
   /** World ↔ screen, fit / zoom / pan, and the dpr resize. `deps` supplies the loop, the gesture count, a dead flag and the paint. */
   function createViewTransform(canvas, hooks, deps) {
     let W = 1, H = 1, dpr = 1;
@@ -90,7 +93,7 @@ const DesignerCanvas = (function () {
     function holdFit(on) { if (on) fitHeld++; else fitHeld = Math.max(0, fitHeld - 1); }
     function resize() {
       if (deps.dead()) return;
-      const r = canvas.getBoundingClientRect();
+      const r = viewRect(canvas);
       const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
       /* Flex/grid can report a 0–2px box before the stage row earns height (layout-audit 2026-10-07). */
       if (h < 8 && resizeRetry < 4) {
@@ -208,7 +211,7 @@ const DesignerCanvas = (function () {
     }
 
     // ── pointer ─────────────────────────────────────────────────────────────
-    function local(ev) { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    function local(ev) { const r = viewRect(canvas); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
     function dragThresh() { return (ptype === "touch" || (press && press.touch)) ? DRAG_TOUCH : DRAG_MOUSE; }
     function beginDrag(i, isInsert) {
       work = base.map((p) => [p[0], p[1]]);
