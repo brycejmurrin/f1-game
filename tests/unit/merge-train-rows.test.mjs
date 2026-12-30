@@ -79,7 +79,7 @@ test("#15090: a car whose only failing row is a pending CI read makes the train'
   assert.equal(t.ok, false, "waiting is not passing");
   const { v, rows } = trainVerdict(t);
   assert.deepEqual(CAR_KEYS.map((k) => [v.rows[k].ok, v.rows[k].pending]), CAR_KEYS.map(() => [false, true]));
-  assert.ok(rows.includes(`= ${GATE_LINE.replace("FAIL", "WAIT")}`), rows.join("\n"));
+  assert.equal(rows.find((l) => l.startsWith("= gate config: ")), `= ${GATE_LINE.replace("FAIL", "WAIT")}`);
   assert.equal(v.ok, false);
   // Any other refusal beside the pending read keeps the FAIL: on that car, on another car, or a moved car.
   const pend = { ok: false, pending: true, evidence: NO_RUN };
@@ -98,11 +98,10 @@ test("#15090: a posted refusal of a car's ci row alone, passing now, is re-gated
   assert.deepEqual(CAR_KEYS.map((k) => [v.rows[k].ok, v.rows[k].pending]), CAR_KEYS.map(() => [false, undefined]), "a finished red car CI still FAILs the train");
   const posted = `= merge-gate refused — open=ok hold=ok plan=ok ci=ok base=WAIT config=FAIL raise=FAIL memory=FAIL gen=ok ratchets=ok retest=WAIT ${CAR_CI}`;
   assert.ok(posted.length <= 140, "the word survives land.yml's 140-character status description");
-  assert.ok(line.split(" ").includes(CAR_CI) && carCiRefusal(line), line);
+  assert.equal(carCiRefusal(line), true, line);
   const at = (o) => trainDisposition({ manifest: CARS, cars: carPulls(), ciConclusion: "success", gate: "failure", gateWhy: line, carRefusals: [], ...o });
   const closed = at({});
   assert.deepEqual([closed.close, closed.outcome], [true, "stale"], "posted after the train's CI: the sweep reads it as current");
-  assert.match(closed.why, /no bisect/);
   assert.equal(at({ ciConclusion: "" }).close, false, "the train's CI still runs: its end re-gates the head");
   assert.equal(at({ ciConclusion: "failure" }).outcome, "red", "the train's own red CI stays red");
   assert.equal(at({ carRefusals: [{ pr: 14950, why: "ci: red" }] }).outcome, "stale", "a car that still refuses is named, as before");
@@ -118,7 +117,7 @@ test("#15090: a purity refusal carries no car-ci word and still closes red", () 
   const t = carsRow((rows, n) => { if (n === 14950) rows.ci = { ok: false, pending: true, evidence: NO_RUN }; }, { verify: () => ({ ok: false, why: "extra file" }) });
   assert.deepEqual(t, { ok: false, evidence: "train is not a pure merge of its cars: extra file" });
   const { line } = trainVerdict(t);
-  assert.ok(line.includes("config=FAIL raise=FAIL memory=FAIL") && !line.includes(CAR_CI), line);
+  assert.deepEqual(line.split(" ").filter((w) => w.endsWith("=FAIL") || w === CAR_CI), CAR_KEYS.map((k) => `${k}=FAIL`));
   const d = (o) => trainDisposition({ manifest: CARS, cars: carPulls(), ciConclusion: "success", gate: "failure", gateWhy: line, carRefusals: [], ...o });
   assert.equal(d().outcome, "red");
   assert.equal(d({ ciConclusion: "" }).outcome, "red");

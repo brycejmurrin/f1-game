@@ -102,7 +102,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { memoryVerdict, planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow, shadowComment } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { CI_PAUSE, ciEvidenceKey, draftRunEvidence, failedSteps, infraTimeout, isRedJob, landCiEvidence, OK_JOB, pausedAttempt, redLabel, retriedRun } from "./lib/land-ci-evidence.mjs";
@@ -315,7 +315,10 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
     return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was ${last ? `last ${last.event === "labeled" ? "added" : "removed"} by ${describeActor(last)}` : "found but its label event was not"} — only his own click, or an agent's (${AGENT_APP_SLUG} app) on routine paths, counts (the diff edits ${shown}${protNote})`);
   }
   if (kind !== "owner") {
-    if (prot.length) return row(false, `needs ${CONFIG_LABEL} from ${owner} himself: an agent's label (${describeActor(last)}) covers routine config paths only, and the diff edits protected path(s) ${list(prot)}`);
+    // CONFIG-SHADOWED (#13459): his tap, read as an agent's for a comment beside it. It still does not count; the row
+    // names the comment so rowLines can say at once that a re-tap is needed.
+    const near = byOwner(last, owner) ? shadowComment(last, ctx?.comments) : null;
+    if (prot.length) return { ...row(false, `needs ${CONFIG_LABEL} from ${owner} himself: an agent's label (${describeActor(last)}) covers routine config paths only, and the diff edits protected path(s) ${list(prot)}`), ...(near ? { shadowedBy: near.id ?? "?" } : {}) };
     const veto = ownerVeto(events, CONFIG_LABEL, owner);
     if (veto) return row(false, `needs ${CONFIG_LABEL} from ${owner}: he removed it himself at ${veto.created_at || "?"}, so an agent's re-add does not count until his own (the diff edits ${shown})`);
   }
@@ -1752,11 +1755,13 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   return { ok, waiting, rows: ordered, pr, head, base, tip, ciProof, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
 }
 
-/** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
+/** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Before the summary (land.yml
+ *  reads that one), `CONFIG-SHADOWED #<pr> <comment id>` when an agent's comment voided his config-ok tap. Pure. */
 export function rowLines(v) {
   // `TRAIN` (D-061): a deferral is a wait that only a train ends; land.yml's late-WAIT re-gate keys on ` ci=WAIT `.
   const mark = (r) => (r.ok ? "ok" : r.deferred ? "TRAIN" : r.pending ? "WAIT" : "FAIL");
   const lines = ROWS.filter((k) => v.rows?.[k]).map((k) => `= gate ${k}: ${mark(v.rows[k])} ${v.rows[k].evidence}`);
+  if (v.rows?.config?.shadowedBy && !v.rows.config.ok) lines.push(`CONFIG-SHADOWED #${v.pr} ${v.rows.config.shadowedBy}`);
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
   const proof = v.trusted && v.ok && v.ciProof ? ` ci-proof=${v.ciProof}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";

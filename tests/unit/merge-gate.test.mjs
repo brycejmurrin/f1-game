@@ -5414,6 +5414,31 @@ test("provenance corroboration: shadowed owner-looking escape, hold lift and con
 });
 
 // #9703: a train's blanket shadow voided his own lift too, so a train hold could never clear.
+test("#13459: a config-ok tap an agent's comment voids prints CONFIG-SHADOWED with that comment's id; which taps count is unchanged", () => {
+  const T = "2026-11-03T10:00:00Z", at = (sec) => new Date(Date.parse(T) + sec * 1000).toISOString();
+  const com = (sec, body = "orchestrator: an unrelated note") => ({ id: 7834191814, created_at: at(sec), updated_at: at(sec), user: { login: "brycejmurrin" }, performed_via_github_app: null, body });
+  const read = (comments, file = "tools/ci/merge-gate.mjs") => {
+    const f = fakes();
+    f.files.splice(0, f.files.length, { filename: file });
+    f.pull.labels = [{ name: CONFIG_LABEL }]; f.events.push(ev(CONFIG_LABEL, T)); f.comments.push(...comments);
+    const v = evaluate({ pr: 7, ...f.deps });
+    assert.equal(v.error, undefined, v.error);
+    return { ok: v.rows.config.ok, lines: rowLines(v), said: rowLines(v).filter((l) => l.includes("SHADOWED")) };
+  };
+  // The wide window stays: any agent comment from 10 s before to 120 s after the tap voids it on a protected path.
+  for (const sec of [-10, 0, 30, 120]) {
+    const r = read([com(sec)]);
+    assert.deepEqual([r.ok, r.said], [false, ["CONFIG-SHADOWED #7 7834191814"]], `${sec} s`);
+    assert.equal(r.lines.findIndex((l) => l.startsWith("= merge-gate refused — ")), r.lines.length - 1, "the summary stays the last line, which land.yml posts");
+  }
+  for (const sec of [-80, -11, 121]) assert.deepEqual([read([com(sec)]).ok, read([com(sec)]).said], [true, []], `${sec} s`);
+  assert.deepEqual([read([com(30, "looks good to me")]).ok, read([com(30, "looks good to me")]).said], [true, []], "his own comment voids nothing");
+  // No lost tap, no line: a routine path passes on the shadowed label, and an agent's own label was never his tap.
+  const routine = read([com(30)], "tools/ci/pr-board.mjs");
+  assert.deepEqual([routine.ok, routine.said], [true, []]);
+  assert.equal(configVerdict(["tools/ci/merge-gate.mjs"], [CONFIG_LABEL], [ev(CONFIG_LABEL, T, { app: APP })], "brycejmurrin", null, { comments: [com(30)] }).shadowedBy, undefined);
+});
+
 test("owner train hold lift clears; builder/app hold changes cannot clear it", () => {
   const train = { number: 9669, body: `x\n${TRAIN_BODY_MARK}\n`, created_at: "2026-11-03T09:00:00Z", performed_via_github_app: null };
   const ctx = (over = {}) => ({ comments: [], issue: train, ...over });
