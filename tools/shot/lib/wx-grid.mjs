@@ -260,9 +260,14 @@ export function gridViews(turns, frac, angles = "0") {
  * lateral colour transitions for kerbs. These regions can also contain
  * reflections, grass or walls, so a flag always needs a visual check.
  */
-export function roadVisibility(rgb, width, height) {
+export function roadVisibility(rgb, width, height, camera = {}) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       rgb.length !== width * height * 3) throw Error("Expected packed RGB pixels");
+  // The default Hockenheim T5 camera looks across a traffic island. Only
+  // shift the pavement sample for the verified framing, not the edge checks.
+  const island = camera.track === "hockenheim" && camera.turn === 5 && camera.angle === 0 &&
+    camera.eye === DEFAULT_EYE_H && camera.fov === DEFAULT_FOV && width * 9 === height * 16;
+  const pavementX = island ? 0.275 : 0.5;
   const road = [], stripes = [], sides = [];
   const step = Math.max(1, Math.round(width / 64));
   const luma = i => luma709(rgb[i], rgb[i + 1], rgb[i + 2]);
@@ -271,7 +276,7 @@ export function roadVisibility(rgb, width, height) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 3;
       const centre = Math.abs((x + 0.5) / width - 0.5);
-      if (centre <= 0.065 && y >= Math.floor(height * 0.77)) road.push(luma(i));
+      if (Math.abs((x + 0.5) / width - pavementX) <= 0.065 && y >= Math.floor(height * 0.77)) road.push(luma(i));
       if (x < step || x + step >= width) continue;
       const left = i - step * 3, right = i + step * 3;
       if (centre < 0.15) stripe = Math.max(stripe, luma(i) - Math.max(luma(left), luma(right)));
@@ -293,6 +298,13 @@ export function roadVisibility(rgb, width, height) {
   if (kerb < 20) flags.push("weak edges");
   if (clipped >= 5) flags.push("glare");
   return { brightness, marking, kerb, clipped, flags };
+}
+
+/** Keep local weather matches visible even when other turns are very different. */
+export function weatherMatchesByView(samples, count, limit = 8) {
+  if (samples.some(s => s.views.length !== count)) throw Error("Mismatched view count");
+  return Array.from({ length: count }, (_, i) =>
+    weatherMatches(samples.map(s => ({ ...s, views: [s.views[i]] })), limit));
 }
 
 /** Compare only matching views from the same circuit. Distance is in RGB byte levels. */

@@ -33,7 +33,7 @@ import { applyCaptureProfile } from "./capture-options.mjs";
 import { pixelEvidence } from "./capture-contract.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, gridViews, roadVisibility, weatherMatches, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
+  gridGallery, gridViews, roadVisibility, weatherMatches, weatherMatchesByView, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
 } from "./lib/wx-grid.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -292,10 +292,10 @@ async function packageViews(reports, dir, { TRACK, views, multi }) {
   return [...files, "index.html"];
 }
 
-async function statsFromPng(buf) {
+async function statsFromPng(buf, track, view) {
   const { data, info } = await sharp(buf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   return { ...luminanceStats(data, info.width, info.height, info.channels),
-    visibility: roadVisibility(data, info.width, info.height) };
+    visibility: roadVisibility(data, info.width, info.height, { track, turn: view.turn, angle: view.angle, eye: EYE_H, fov: FOV }) };
 }
 
 async function composeSheet(cellBufs, meta) {
@@ -447,7 +447,11 @@ async function shootAll(backend, destination, { TRACK, views, multi, total, base
           const src = path.join(dir, file);
           if (!fs.lstatSync(src).isFile()) throw Error("invalid baseline file " + src);
           fs.copyFileSync(src, path.join(run.dir, file));
-          run.stats[cell.key] = { ...row, fromBaseline: row.fromBaseline ?? report.capturedAt };
+          // Older reports may have sampled the island. Remeasure the copied pixels.
+          const visibility = TRACK === "hockenheim" && run.view.turn === 5
+            ? (await statsFromPng(fs.readFileSync(path.join(run.dir, file)), TRACK, run.view)).visibility
+            : row.visibility;
+          run.stats[cell.key] = { ...row, visibility, fromBaseline: row.fromBaseline ?? report.capturedAt };
           thumbnails.push(await sharp(path.join(run.dir, file)).removeAlpha().resize(80, 45, { fit: "fill" }).raw().toBuffer());
         }
         samples.push({ ...cell, views: thumbnails });
@@ -478,7 +482,7 @@ async function shootAll(backend, destination, { TRACK, views, multi, total, base
       if (!pix.meaningful) throw Error(cell.key + ": " + pix.classification);
       fs.writeFileSync(path.join(run.dir, `${cell.key}.png`), shot.buf);
       completed++;
-      const stats = await statsFromPng(shot.buf);
+      const stats = await statsFromPng(shot.buf, TRACK, run.view);
       run.thumbnail = await sharp(shot.buf).removeAlpha().resize(80, 45, { fit: "fill" }).raw().toBuffer();
       if (stats.visibility.flags.length)
         console.log("Review", run.view.id, cell.key, stats.visibility.flags.join(", "));
@@ -504,7 +508,12 @@ async function shootAll(backend, destination, { TRACK, views, multi, total, base
     }
 
     const reports = [];
-    for (const run of runs) reports.push(await writeReport(run, backend, actualBackend, profile, TRACK));
+    const matches = weatherMatchesByView(samples, runs.length);
+    for (const [i, run] of runs.entries()) {
+      for (const pair of matches[i])
+        console.log("Review weather", run.view.id, pair.first, pair.second, "RGB difference", pair.distance);
+      reports.push(await writeReport(run, backend, actualBackend, profile, TRACK, matches[i]));
+    }
     return reports;
   } finally {
     if (shared) await page?.context().close();
@@ -512,7 +521,7 @@ async function shootAll(backend, destination, { TRACK, views, multi, total, base
   }
 }
 
-async function writeReport({ view: placed, dir: destination, stats: cellStats, camera }, backend, actualBackend, profile, TRACK) {
+async function writeReport({ view: placed, dir: destination, stats: cellStats, camera }, backend, actualBackend, profile, TRACK, similarWeather) {
   const ratios = lightingRatios(cellStats);
   const cellBufs = Object.fromEntries(cells.map(c => [c.key, fs.readFileSync(path.join(destination, c.key + ".png"))]));
   const sheetBuf = await composeSheet(cellBufs, { track: TRACK + " " + placed.id });
@@ -535,6 +544,7 @@ async function writeReport({ view: placed, dir: destination, stats: cellStats, c
     backend: actualBackend,
     sheet: sheetName,
     cells: cellStats,
+    similarWeather,
     ratios: {
       stormVsRainDay: +ratios.stormVsRainDay.toFixed(4),
       fogNightVsDryNight: +ratios.fogNightVsDryNight.toFixed(4),
