@@ -1145,7 +1145,7 @@ function listsDataDir(code, dir, from) {
 }
 
 /** Map tests/data file → the `files` that read it (see above). `dataFiles` defaults to what is on disk. */
-export function buildDataFileReaders(files, root = ROOT, { dataFiles = null } = {}) {
+function buildDataFileReaders(files, root = ROOT, { dataFiles = null } = {}) {
   const data = dataFiles || (function walk(dir) {
     let ents = [];
     try { ents = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (_) { return []; }
@@ -1185,11 +1185,12 @@ function namesFile(lit, base) {
 /** Readers outside the floor and the topical pool: the geometry sweeps and the gate-only VM suites. One of them runs
  *  with a data-file selection only when no floor test reads the file, and only up to this many measured seconds: the
  *  gate's estimate has no timing for a sweep, so the uncounted cost must stay small. */
-export const OFF_FLOOR_READER_MAX_SEC = 60;
+const OFF_FLOOR_READER_MAX_SEC = 60;
 let _dataIndexes = null;
 function dataIndexes(opts, universe) {
   if (opts.dataIndexes) return opts.dataIndexes;
-  if (opts.allFiles || opts.pinIndex) return { floor: new Map(), off: new Map(), tools: new Map(), offPins: new Map() };
+  if (opts.allFiles || opts.pinIndex) return {
+    floor: opts.root ? buildDataFileReaders(universe, opts.root) : new Map(), off: new Map(), tools: new Map(), offPins: new Map() };
   if (!_dataIndexes) {
     const have = new Set(universe);
     const offFiles = [...new Set([...sweepFiles(path.join(ROOT, GROUPS_JSON)), ...gateVmPool()])].filter((f) => !have.has(f));

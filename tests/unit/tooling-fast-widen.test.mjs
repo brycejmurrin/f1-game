@@ -11,8 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { helperRoute, groupsRowDelta, guardsRanFiles, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
-  selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster,
-  buildDataFileReaders, OFF_FLOOR_READER_MAX_SEC } from "../../tools/ci/tooling-fast-select.mjs";
+  selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
@@ -495,7 +494,9 @@ test("#15890: a data path in join() pieces, or a subdirectory plus a quoted name
   };
   const files = Object.keys(src).map((n) => `${U}${n}.test.mjs`);
   for (const [n, text] of Object.entries(src)) write(`${U}${n}.test.mjs`, text);
-  const got = Object.fromEntries([...buildDataFileReaders(files, root)].map(([f, t]) => [f.slice(TDATA.length), [...t].map((x) => path.basename(x, ".test.mjs"))]));
+  const pick = (f) => selectToolingFastChanged([f], { allFiles: files, pinIndex: new Map(), root });
+  const got = Object.fromEntries(data.map((f) => [f, pick(f)]).filter(([, s]) => s.reason !== "tests-data-unpinned")
+    .map(([f, s]) => [f.slice(TDATA.length), s.files.map((x) => path.basename(x, ".test.mjs"))]));
   assert.deepEqual(got, { "a.json": ["pieces"], "b.json": ["pieces"], "sub/x.json": ["sub"], "sub/worker-1.jsonl": ["sub"], "all/y.json": ["list"] },
     "c.json (an array or a comment), lone.json (named by nobody) and the root listing vouch for nothing");
 });
@@ -524,6 +525,6 @@ test("#15890: an off-floor reader is run, named as not run, or (too slow) left t
   assert.deepEqual(both.files, [floor]);
   assert.deepEqual(both.routes, [`${d} is also read by some-sweep.test.mjs (off the floor, NOT RUN here)`]);
   const wide = pick([slow]);
-  assert.equal(wide.reason, "tests-data-unpinned", `over ${OFF_FLOOR_READER_MAX_SEC} s`);
+  assert.equal(wide.reason, "tests-data-unpinned", "over the 60 s cap");
   assert.equal(wide.widened, `${d} is read only by festive-lights.test.mjs (~241 s, off the floor, NOT RUN here)`);
 });
