@@ -292,6 +292,7 @@ test('a RESOLUTION pick made while the garage is up is what the race gets (#1576
 // The loader block runs here with import() replaced, so a load can be made to fail.
 test("a failed model-picker import is retried when the browser comes back online", async () => {
   let online = false, installs = 0;
+  const failed = new Set();
   const listeners = [];
   const bay = { hidden: false, ownerDocument: { baseURI: "http://apex.test/" } };
   const ctx = vm.createContext({
@@ -301,8 +302,11 @@ test("a failed model-picker import is retried when the browser comes back online
     ScriptLoader: { create: () => ({ load: async () => 1 }) },
     MutationObserver: class { observe() {} disconnect() {} },
     addEventListener: (type, fn) => listeners.push({ type, fn }),
-    load: async () => {
-      if (!online) throw new TypeError("Failed to fetch dynamically imported module");
+    navigator: { get onLine() { return online; } },
+    fetch: async () => { if (!online) throw new TypeError("Failed to fetch"); return { ok: true }; },
+    // An engine that keeps a failed import in its module map: the same URL never succeeds again.
+    load: async (url) => {
+      if (!online || failed.has(url)) { failed.add(url); throw new TypeError("Failed to fetch dynamically imported module"); }
       return { installFrom: () => { installs++; return () => null; }, raceModel: null, handling: null };
     },
   });
@@ -311,6 +315,7 @@ test("a failed model-picker import is retried when the browser comes back online
   vm.runInContext(block.replaceAll("import(new URL(", "load(new URL("), ctx, { filename: absSrc(REL) });
   await tick();
   assert.equal(installs, 0);
+  assert.equal(failed.size, 0, "offline never poisons the module map");
   assert.deepEqual(listeners.map((l) => l.type), ["online"]);
   online = true;
   listeners[0].fn();
