@@ -38,19 +38,8 @@ function create(G, deps) {
   const { photoState } = (deps = deps || {});
   const root = G.$("photo-studio");
   if (!root) return null;
-  // PHOTO LIGHTING writes the live store only (deps.ltStore.set, or deps.ltSet), into the
-  // session's cloned profiles. Never G.setLightTune: its rising edge clears the renderer-recovery
-  // latches (apex26.perChunkOff / envProbeOff), a race setting a photo must not touch (#5040).
-  // Without the dep the sliders do nothing.
-  const ltWrite = (id, v) => {
-    if (deps.ltStore && typeof deps.ltStore.set === "function") return deps.ltStore.set(id, v);
-    if (typeof deps.ltSet === "function") return deps.ltSet(id, v);
-    return false;
-  };
-  const ltApply = () => {
-    if (typeof deps.ltApply === "function") deps.ltApply();
-    else if (typeof LightStore !== "undefined" && LightStore.reapply) LightStore.reapply();
-  };
+  // Photo edits never go through G.setLightTune, which clears race recovery latches.
+  const { ltStore } = deps;
   // Photo looks mount once, from the PhotoStudio stub (js/ui/photo-studio.js create), before this body loads (#7678).
   const st = { open: false, source: "race", aspect: "wide", highRes: false, samples: 1, grid: "thirds", postcard: false, busy: false, closing: false, metadata: {}, back: null, snapshot: null, borrowed: null, generation: 0, subject: null };
   let cameraView = null, cameraScroll = 0;
@@ -213,10 +202,10 @@ function create(G, deps) {
   // CONDITIONS: the SESSION's time of day and weather through the lighting tuner's own seam (G.setTimeOfDay /
   // G.weather → Atmosphere.applyRaceSettings). A preview only: open() records what the session had, RESET and
   // every close put it back, so a photo never leaks into a race, a career or a result.
-  const cond = { tod: null, wx: null, arc: null, touched: false };
+  const cond = { tod: null, wx: null, savedWeather: null };
   const pick = (label, list, read, run, id) => select(label, list, read, (v) => { run(v); paintCond(); paintLight(); }, id);
-  const setTod = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; cond.touched = true; G.setTimeOfDay(v, { defer: true }); };   // a day<->dark world: one deferred stepped build, never this frame (#7059, #6896)
-  const setWx = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; cond.touched = true; G.weather(v); };
+  const setTod = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; G.setTimeOfDay(v, { defer: true }); };   // a day<->dark world: one deferred stepped build, never this frame (#7059, #6896)
+  const setWx = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; cond.savedWeather ??= G.wxArc.swapLive(); G.weather(v); };
   const todRow = pick("Time of day", TODS, () => G.setTimeOfDay(), setTod, "ps-tod");
   const wxRow = pick("Weather", WXS, () => G.weather(), setWx, "ps-weather");
   const condReset = button("RESET CONDITIONS", () => resetCond(), "ps-cond-reset");
@@ -237,9 +226,12 @@ function create(G, deps) {
   function resetCond() {
     if (cond.tod == null || G.netPlay?.active?.()) return;
     if (G.setTimeOfDay() !== cond.tod) G.setTimeOfDay(cond.tod, { defer: true });   // a tap back before the build ran builds nothing (#7059)
-    if (G.weather() !== cond.wx || cond.touched) { G.weather(cond.wx); }
-    if (cond.touched) G.weatherArc = cond.arc;   // a MIXED race's arc, dropped by weather()
-    cond.touched = false;
+    if (cond.savedWeather) {
+      // Restore the drying line and local showers before repainting the sky.
+      G.wxArc.swapLive(cond.savedWeather);
+      G.wxArc.setWeatherLive(cond.wx);
+      cond.savedWeather = null;
+    }
     if (st.open) { paintCond(); paintLight(); }
   }
   // GARAGE LOOKS: in the garage the bay's own room, crew and lighting stand in for TIME & WEATHER. The rows are the
@@ -268,10 +260,8 @@ function create(G, deps) {
     }
     looksGroup.hidden = !specs.length;
   }
-  // PHOTO LIGHTING: lazy controls from LightTune.TUNE_DEFS (~191 knobs). Open clones
-  // G._ltStore into an isolated map; close restores the exact original reference
-  // (never persist). Circuit / race shoots only — the garage uses GARAGE & LIGHTING.
-  const lightSess = { saved: null, clone: null, snap: null, active: false, built: false, tab: null };
+  // Circuit and race photos start from the shipped conditions on every visit.
+  const lightSess = { active: false, built: false, tab: null };
   const fmtPsTune = (d, v) => {
     if (d.fmt === "auto" && v < 0) return "AUTO";
     const dec = (String(d.step).split(".")[1] || "").length;
@@ -283,7 +273,7 @@ function create(G, deps) {
   const ltRows = mk("div", { id: "ps-lt-rows" });
   const ltReset = button("RESET LIGHTING", () => resetLight(), "ps-lt-reset");
   const lightGroup = fold("lighting", "PHOTO LIGHTING", [
-    mk("p", { className: "adv-help", textContent: "Full lighting knobs for this photo only. Closing restores the race lighting exactly." }),
+    mk("p", { className: "adv-help", textContent: "Starts with the track’s default lighting. Edits last for this photo only." }),
     ltTabs, ltRows, ltReset,
   ]);
   lightGroup.hidden = true;
@@ -326,14 +316,17 @@ function create(G, deps) {
       lab.appendChild(out);
       const inp = mk("input", { id: "ps-lt-in-" + d.id, type: "range", min: String(d.min), max: String(d.max),
         step: String(d.step), value: String(LT[d.id]), attrs: { "aria-label": d.label } });
-      if (d.desktopOnly && typeof GLX !== "undefined" && GLX.isMobile) {
+      if (d.id === "festive") {
+        inp.disabled = true;
+        lab.appendChild(mk("span", { textContent: " (TUNER ONLY · NEXT TRACK LOAD)" }));
+      } else if (d.desktopOnly && typeof GLX !== "undefined" && GLX.isMobile) {
         inp.disabled = true;
         lab.appendChild(mk("span", { textContent: " (DESKTOP ONLY)" }));
         inp.setAttribute("aria-label", d.label + " (desktop only)");
       }
       const read = () => LightTune.LT[d.id];
       const write = (value) => {
-        if (inp.disabled || st.busy || st.closing || !lightSess.active || !ltWrite(d.id, value)) return;
+        if (inp.disabled || st.busy || st.closing || !lightSess.active || !ltStore.setPhoto(d.id, value)) return;
         const applied = read();
         inp.value = String(applied);
         exact.value = String(applied);
@@ -386,46 +379,26 @@ function create(G, deps) {
   }
   function paintLtReset() {
     if (!E["ps-lt-reset"]) return;
-    let dirty = false;
-    if (lightSess.active && lightSess.clone && lightSess.snap) {
-      dirty = JSON.stringify(lightSess.clone) !== JSON.stringify(lightSess.snap);
-    }
-    E["ps-lt-reset"].disabled = st.busy || !dirty;
+    E["ps-lt-reset"].disabled = st.busy || !lightSess.active || !ltStore.photoDirty();
   }
   function beginLight() {
     if (lightSess.active) endLight();
-    if (!buildLight()) { lightGroup.hidden = true; return; }
-    let saved;
-    try { saved = G._ltStore; } catch (_) { saved = null; }
-    if (saved == null || typeof saved !== "object") { lightGroup.hidden = true; return; }
-    try {
-      lightSess.saved = saved;
-      lightSess.snap = JSON.parse(JSON.stringify(saved));
-      lightSess.clone = JSON.parse(JSON.stringify(saved));
-      G._ltStore = lightSess.clone;
-      lightSess.active = true;
-      lightGroup.hidden = false;
-      setLtTab(lightSess.tab || (LightTune.TUNE_DEFS[0] && LightTune.TUNE_DEFS[0].group));
-      paintLight();
-    } catch (_) {
-      G._ltStore = saved;
-      lightSess.saved = lightSess.clone = lightSess.snap = null;
-      lightSess.active = false; lightGroup.hidden = true;
-    }
+    if (!ltStore || !buildLight()) { lightGroup.hidden = true; return; }
+    ltStore.beginPhoto();
+    lightSess.active = true;
+    lightGroup.hidden = false;
+    if (st.source === "home-track") G.applyRaceSettings?.();
+    setLtTab(lightSess.tab || LightTune.TUNE_DEFS[0]?.group);
+    paintLight();
   }
   function resetLight() {
-    if (!lightSess.active || !lightSess.clone || !lightSess.snap) return;
-    for (const k of Object.keys(lightSess.clone)) delete lightSess.clone[k];
-    Object.assign(lightSess.clone, JSON.parse(JSON.stringify(lightSess.snap)));
-    ltApply();
+    if (!lightSess.active || st.busy || st.closing) return;
+    ltStore.resetPhoto();
     paintLight();
   }
   function endLight() {
-    if (!lightSess.active) { lightGroup.hidden = true; return; }
-    G._ltStore = lightSess.saved;
+    if (lightSess.active) ltStore.endPhoto();
     lightSess.active = false;
-    lightSess.saved = lightSess.clone = lightSess.snap = null;
-    ltApply();
     lightGroup.hidden = true;
   }
   const placement = (label, id, min, max, step, unit) => {
@@ -765,9 +738,7 @@ function create(G, deps) {
     if (!isGarage()) SettingRow.paint(lineRow, DrivingLine.shown() ? "on" : "off");
     looksChanged = false; paintLooks();
     if (!isGarage()) {
-      cond.tod = online ? null : G.setTimeOfDay(); cond.wx = G.weather(); cond.arc = G.weatherArc; cond.touched = false; paintCond();
-      // Home flybys start with the track palette, not the selected tuner profile.
-      if (st.source === "home-track") G.applyRaceSettings?.();
+      cond.tod = online ? null : G.setTimeOfDay(); cond.wx = G.weather(); cond.savedWeather = null; paintCond();
       beginLight();
     } else { endLight(); }
     subjectGroup.hidden = !st.subject;

@@ -41,6 +41,9 @@
       //    hedgerow much darker than the open slope. Nothing here is glossy:
       //    the facility is spartan and everything else is farmland.
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): French blue, white and red, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.12, 0.26, 0.60], [0.93, 0.92, 0.90], [0.80, 0.16, 0.16], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
       const LIME   = [0.82, 0.78, 0.66];   // exposed limestone cutting
       const LIME2  = [0.86, 0.82, 0.70];   // fresh spoil, brighter
       const GRAVEL = [0.74, 0.71, 0.61];   // hardstanding / run-off
@@ -306,7 +309,7 @@
           stage._mat = 0;
         }, { required: true });
       }
-      sponsorHoarding(0.000, 0.046, 1, 12.2, { h: 1.6, step: 7 });  // fascia
+      sponsorHoarding(0.000, 0.046, 1, 12.2, { h: 1.6, step: 12, palette: BOARDS });  // fascia
       guardrail(0.972, 1.000, 1, 8.5, ARMCO);                      // pit wall
       guardrail(0.000, 0.064, 1, 8.5, ARMCO);
       marshalPost(K(0.060), 1, 12);                                // exit end
@@ -323,7 +326,7 @@
       //    commentary boxes sit behind it, then the spectator car park.
       grandstandEx(0.020, -1, 12, 132, null, null,
         { livery: "steel", endWalls: false });
-      sponsorHoarding(0.000, 0.056, -1, 10.4, { h: 1.5, step: 8 });
+      sponsorHoarding(0.000, 0.056, -1, 10.4, { h: 1.5, step: 12, palette: BOARDS });
       cameraTower(K(0.004), -1, 18, { h: 13, col: STEEL });        // start line
       buildAt(0.012, -1, 34, 8, 4.4, 10,
         { kind: "hall", wall: WALL, window: GLASS, floor: 1 });
@@ -401,6 +404,8 @@
       marshalPost(K(0.192), 1, 13);
       billboard(K(0.218), 1, 16, 8, 2.8, STEEL);
       guardrail(0.182, 0.244, 1, 11, ARMCO);
+      sponsorHoarding(0.190, 0.201, 1, 11, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.2125, 0.2225, 1, 11, RAIL_ADS);
       tyreWall(0.236, 0.244, 1, 11, CAP);
       groundPatch(K(0.212), 1, 17, [14, 0.14, 62], GRAVEL);
       fenceRun(0.180, 0.248, 1, 20, 1.4, WOOD);
@@ -604,6 +609,7 @@
       //     boundary hedge give the inside some depth without clutter.
       tyreWall(0.632, 0.660, 1, 10, CAP);
       guardrail(0.612, 0.686, 1, 11, ARMCO);
+      sponsorHoarding(0.612, 0.660, 1, 11, RAIL_ADS);
       cameraTower(K(0.650), 1, 20, { h: 15, col: STEEL });
       marshalPost(K(0.666), 1, 14);
       tyreWall(0.664, 0.678, 1, 11, CAP);
@@ -629,7 +635,7 @@
       guardrail(0.684, 0.796, -1, 12, ARMCO);
       guardrail(0.838, 0.852, -1, 12, ARMCO);
       tyreWall(0.830, 0.862, -1, 14, CAP);
-      sponsorHoarding(0.806, 0.886, -1, 18, { h: 1.7, step: 8 });
+      sponsorHoarding(0.806, 0.886, -1, 18, { h: 1.7, step: 12, palette: BOARDS });
       {
         const side = -1;
         const a = anchor(K(0.830), side, 27);
@@ -701,7 +707,7 @@
         { livery: "steel", endWalls: false });
       // Gap 10.9 (was 11): the lap-wide gap-12 marshal chain hangs its flag panel
       // at 11.0 m; at 11 the board stood 2 cm off it, fighting from 174 m at near 0.09 (#12290).
-      sponsorHoarding(0.900, 0.986, -1, 10.9, { h: 1.5, step: 8 });
+      sponsorHoarding(0.900, 0.986, -1, 10.9, { h: 1.5, step: 12, palette: BOARDS });
       cameraTower(K(0.964), -1, 20, { h: 13, col: STEEL });
       marshalPost(K(0.994), -1, 13);
       field(0.944, -1, 40, 30, 58, GRAVEL);

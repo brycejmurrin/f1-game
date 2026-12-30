@@ -40,6 +40,21 @@
 // overlapping walls step MIN_SEP apart, rail faces stand clear of each other and of a hoarding, signBoard faces the
 // approaching car, and a guardrail skips the pit complex: verts and inst on all six keys, models (the light-occluder
 // boxes) on cota; lamps unchanged.
+// Re-pinned 2026-12-29 #15315 (PR #15336): cota's walls and boards take circuit colours. verts: six new board runs. inst: the
+// pit wall's 68 slabs split into four colour groups (15 + 22 + 19 + 12). models: only the light-occluder boxes the
+// new boards add; no model moved (the hash without the occluder feed is equal before and after). lamps, monza and
+// singapore unchanged; restoring js/circuits/scenery/cota.js alone restores the old pins (7/7).
+// Same day and PR: the boards moved out of a car's reach and off the tight bends. verts and models (their occluder boxes) only.
+// Re-pinned on the merge with PR #15324 (2026-12-30): both changes together; cota only.
+// Re-pinned 2026-12-29 #15323 (PR #15335): the catch fences on open run-off stand behind the driving limit (gap 10.3:
+// monza from 8; cota from 5, 6 and 8). `inst`: the fence mesh and post copies move, counts unchanged. `lamps`: the
+// start-line floodlight masts behind them step out 10.86 -> 12.36 m, monza 5 and cota 4, none added or lost. `verts`:
+// those masts (and the soup copies on |copy), vertex count unchanged. `models`: cota only, light-occluder boxes move.
+// barL/barR and the post limits are identical; restoring scenery/monza.js and scenery/cota.js alone restores the old pins (7/7).
+// Measured again on the merge with #15324, #15334 and #15336 (2026-12-30): the same change on top of theirs, monza and cota only.
+// Re-pinned 2026-12-30 #15283 (PR #15348): light posts all round the lap, with lenses painted lit by day. monza and cota:
+// `lamps` (the added posts) and `verts` (their poles and heads); inst and models unchanged. singapore day: `verts` only, the
+// colour of the floodMast() heads; singapore night unchanged. The old lamps.js and identity.js alone restore the old pins.
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -61,13 +76,13 @@ const PINS = {
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
   // #15316: six sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
   // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
-  "monza|inst": { verts: "d5635a103f2655b2", inst: "0a402665f326aa7e", models: "05b9ecf80cfb76e5", lamps: "0dd39bf2aa0c7096" },
-  "monza|copy": { verts: "c3804b604003626c", inst: "bf915772d488ebd5", models: "d919d5308349c235", lamps: "0dd39bf2aa0c7096" },
-  "cota|inst": { verts: "67a9371102f5ec7c", inst: "8993edd2b07576bc", models: "94c2b17c636b586f", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "0d28976d94035fea", inst: "8993edd2b07576bc", models: "94c2b17c636b586f", lamps: "19531eed7326e25e" },
+  "monza|inst": { verts: "0d008453f9dfb2a4", inst: "f174988ca8833cf2", models: "05b9ecf80cfb76e5", lamps: "0572c8aa30e40a7e" },
+  "monza|copy": { verts: "f017cd69856372ef", inst: "adc5ee49d0e27a7b", models: "d919d5308349c235", lamps: "0572c8aa30e40a7e" },
+  "cota|inst": { verts: "c0166f3f6796b6f0", inst: "fd153d2fca25e73b", models: "1b78b59367009bb1", lamps: "bd0c6cfe907c0dbb" },
+  "cota|copy": { verts: "d565349d113bedf3", inst: "fd153d2fca25e73b", models: "1b78b59367009bb1", lamps: "bd0c6cfe907c0dbb" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "3204c18eb3a7c86b", inst: "57316924a30084e4", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "e28dc1e95b28c226", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "d1f9794b1e387650", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();

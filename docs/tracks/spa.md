@@ -96,8 +96,8 @@ the current placement; the remaining visual brief is not a surveyed map.
 
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.00 | L | near | Modern pit/paddock: long low white-grey box, repeated garage bays |
-| 0.00 | R | mid | Main grandstand: tiered grey slab box facing pit straight |
+| 0.00 | R | near | Modern pit/paddock: long low white-grey box, repeated garage bays |
+| 0.00 | L | mid | Main grandstand: tiered grey slab box facing pit straight |
 | 0.02 | R | near | La Source hairpin grandstand: short steep stack of seat-boxes |
 | 0.05 | both | far | Forest ridgelines: jagged green box silhouettes rising on both sides |
 | 0.172–0.192 | L | near | Eau Rouge valley wall, brook and service crossing |

@@ -15,13 +15,13 @@ Clear, bright midday sun, sharp shadows, warm Riviera glow. Minimal fog — just
 - Armco/barriers: galvanized grey `[0.70, 0.72, 0.74]`
 
 ## 3. Elevation
-~42 m total change. Racing-lap fractions of THIS centreline (`def.turns`): the
+~41 m total change. Racing-lap fractions of THIS centreline (`def.turns`): the
 line and **Sainte Devote** (T1, 0.067) sit at harbour level; a strong climb up
-**Beau Rivage** to the crest at **Massenet / Casino Square** (T3–T6, 0.21–0.27,
-~+41 m); the descent down **Mirabeau** and the **Fairmont hairpin** (0.34–0.41)
-to **Portier** (T11, 0.434, ~+5 m); the tunnel at harbour level; the low point at
-the **harbour chicane** (T12, 0.641, ~-4 m) and Tabac; flat harbour level round
-the pool and Rascasse back to the line.
+**Beau Rivage** to the crest at **Massenet / Casino Square** (T3–T4, 0.21–0.27,
+~+38 m); the descent down **Mirabeau** and the **Fairmont hairpin** (T5–T7,
+0.34–0.41) to **Portier** (T8, 0.434, ~+5 m); the tunnel; down to the **harbour
+chicane** (T10–T11, 0.632–0.641, ~-1 m) and **Tabac** (T12, 0.717); the low point
+at the pool (s≈0.80, ~-3 m); harbour level past Rascasse back to the line.
 
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Dist | Landmark — box-modelling note |

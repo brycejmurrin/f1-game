@@ -56,9 +56,13 @@
         bush, guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
         grandstandEx, sponsorHoarding, billboard, building, motorhome, tower,
         groundPatch, runoffApron, waterBand, fence,
-        place, prop, backdrop, modelGroup, overheadSpan, vadd, seat, MAT, track, ds, addBox } = api;
+        place, prop, backdrop, modelGroup, overheadSpan, vadd, seat, MAT, track, ds, addBox, wall } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): taegeuk red and blue with white, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.78, 0.14, 0.20], [0.93, 0.93, 0.94], [0.10, 0.24, 0.56]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       // 1. PALETTE — flat coastal light, low contrast, nothing saturated.
       //    Reclaimed fill and salt-bleached grass; concrete left unfinished.
@@ -127,8 +131,7 @@
       // Everything in the complex below stands on PS, the side the def puts the
       // pits on (track.pit.side, +1), so the two can never disagree again.
       const PS = track.pit.side;
-      guardrail(0.000, 0.040, PS, 5.5, RAIL);          // pit wall, start->exit
-      guardrail(0.962, 1.000, PS, 5.5, RAIL);
+      wall(0.962, 0.040, PS, 5.5, 1.0, RAIL, 0.4, 0, WRAPS);   // pit wall, to the pit exit
       {
         const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
         const arc = (s) => ((s % L) + L) % L;
@@ -256,7 +259,7 @@
           center: vadd(pad, a.u, 5), size: [18, 14, LEN + 8], basis: b,
         }, emitStand, { required: true });
       }
-      sponsorHoarding(0.002, 0.050, GS, 18);
+      sponsorHoarding(0.002, 0.050, GS, 18, { step: 12, palette: BOARDS });
       // The estuary stays on the outfield (+1), now behind the paddock.
       waterBand(0.0, 0.10, 1, 300, 640, 26, ESTUARY);
       place(K(0.020), GS, 70, [40, 6, 14], STEEL);   // low support shed behind
@@ -379,7 +382,7 @@
       //     hoarding across its front, mostly empty seats, no back wall — so
       //     the scaffold legs and the access track behind it are in full view.
       grandstandEx(0.589, -1, 16, 58, null, null);
-      sponsorHoarding(0.576, 0.604, -1, 13);
+      sponsorHoarding(0.576, 0.604, -1, 13, { step: 12, palette: BOARDS });
       marshalPost(K(0.600), -1, 17);
       groundPatch(K(0.589), -1, 40, [70, 0.28, 90], LOT, { samples: 4 });
       place(K(0.578), -1, 38, [6, 3.0, 8], STEEL);      // stand plant / cabins
@@ -456,6 +459,8 @@
       //     close enough to read the empty window openings. A second rank
       //     stands behind them so the wall of shells has thickness.
       guardrail(0.735, 0.800, -1, 8, RAIL);
+      sponsorHoarding(0.750, 0.795, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.960, 0.055, -1, 13, RAIL_ADS);   // opposite the pits
       for (let i = 0; i < 8; i++) {                     // blank frontage, no glazing
         const h = hash(i * 41 + 7);
         prop(K(0.738 + i * 0.0078), -1, 14 + h * 6,
@@ -476,7 +481,7 @@
       //     hoarding running its full length; water glimpsed over the top of
       //     the barrier line.
       tyreWall(0.778, 0.818, 1, 11, TYRE_K);
-      sponsorHoarding(0.778, 0.818, 1, 12.5);
+      sponsorHoarding(0.778, 0.818, 1, 12.5, { step: 12, palette: BOARDS });
       guardrail(0.770, 0.826, 1, 9, RAIL);
       fence(0.768, 0.828, 1, 14, 4.0, MESH);
       waterBand(0.75, 0.85, 1, 90, 420, 24, ESTUARY);

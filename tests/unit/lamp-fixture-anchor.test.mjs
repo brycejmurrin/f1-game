@@ -486,3 +486,21 @@ test("R10: a lamp beside an upper deck resolves to the upper deck's node, not th
   const want = -13 / Math.hypot(3.5 - 13, 13);   // aim at the upper deck, 13 m below the lens
   assert.ok(Math.abs(ay / len - want) < 1e-6, `aim ay ${ay / len} should point at the upper deck (${want})`);
 });
+
+test("one fill light stands between two sparse posts, so the night road keeps its ~22 m lights", () => {
+  for (const id of ["spa", "silverstone"]) {
+    const { track: t, L } = nightLights(id);
+    const ks = [];
+    for (let o = 0; o < L.length; o += STRIDE) {
+      let best = Infinity, bk = 0;
+      for (let k = 0; k < t.n; k++) {
+        const d = (L[o] - t.px[k]) ** 2 + (L[o + 1] - t.py[k]) ** 2 + (L[o + 2] - t.pz[k]) ** 2;
+        if (d < best) { best = d; bk = k; }
+      }
+      ks.push(bk);
+    }
+    ks.sort((a, b) => a - b);
+    const gap = Math.max(...ks.map((k, i) => (i + 1 < ks.length ? ks[i + 1] : ks[0] + t.n) - k)) * t.total / t.n;
+    assert.ok(gap <= 38, `${id}: ${gap.toFixed(0)} m between two night lights`);   // posts alone: ~44 m and more
+  }
+});

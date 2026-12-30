@@ -32,8 +32,8 @@ Peraltada line survives as real **banking** into the final corners (6° at
 
 | s | Side | Distance | Box-model description |
 |------|------|----------|-----------------------|
-| 0.00 | R | near | Main grandstand: long tall stepped box, grey seats + festive banner trim |
-| 0.02 | L | near | Pit/paddock block: low wide white box with flat roof slab |
+| 0.00 | L | near | Main grandstand: long tall stepped box, grey seats + festive banner trim |
+| 0.02 | R | near | Pit/paddock block: low wide white box with flat roof slab |
 | 0.06 | both | mid | **DRS Mixhuca park corridor**: dense forestEdge / hedge — park before city |
 | 0.248 | L | near | Turn 1 right-hander grandstand (outside; built T1 0.257): stepped seating box, big red/white kerb |
 | 0.58–0.60 | R | mid | Moises Solana Esses stands (terrace on the outside of T7; Esses are T7–T11, 0.58–0.69): low thin seating boxes flanking flat infield |

@@ -197,6 +197,29 @@ test("every decision id cited anywhere exists in docs/DECISIONS.md, ids are uniq
   assert.deepEqual([...new Set(missing)], [], "a decision id is cited that the ledger does not hold");
 });
 
+/** One line per one-way link: a row whose text says it supersedes or amends D-X, while D-X's `superseded by` cell does
+ *  not name it, or while its own cell names D-X (the arrow reversed). Pure. */
+function oneWayLinks(ledger) {
+  const rows = new Map(ledger.split("\n").filter((l) => /^\| D-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim())).map((c) => [c[0], c]));
+  const idsIn = (s) => (s || "").match(DECISION_ID) || [];
+  const ID = "D-(?:\\d{3}|#\\d+[a-z]?)";
+  const CLAIM = new RegExp(`\\b(?:supersedes|amends)\\s+(${ID}(?:(?:,\\s*(?:and\\s+)?|\\s+and\\s+)${ID})*)`, "gi");
+  const bad = [];
+  for (const [id, c] of rows) for (const m of c[3].matchAll(CLAIM)) for (const old of idsIn(m[1])) {
+    if (!idsIn(rows.get(old)?.[6]).includes(id)) bad.push(`${id} replaces ${old}, whose \`superseded by\` does not name it`);
+    if (idsIn(c[6]).includes(old)) bad.push(`${id} replaces ${old} but says it is superseded by it`);
+  }
+  return bad;
+}
+
+test("a decision row that supersedes or amends D-X is named in D-X's `superseded by` cell, never the reverse (#15366)", () => {
+  const row = (id, scope, by) => `| ${id} | d | w | ${scope} | v | f | ${by} |`;
+  assert.deepEqual(oneWayLinks([row("D-001", "a", "D-#13836 (in part: x)"), row("D-002", "b", "D-#13836"), row("D-#13836", "Supersedes D-001 and D-002's cap", "—")].join("\n")), []);
+  assert.deepEqual(oneWayLinks([row("D-001", "a", "—"), row("D-#13836", "amends D-001's cap", "D-001")].join("\n")), [
+    "D-#13836 replaces D-001, whose `superseded by` does not name it", "D-#13836 replaces D-001 but says it is superseded by it"]);
+  assert.deepEqual(oneWayLinks(read("docs/DECISIONS.md")), [], "name the new row in the old row's `superseded by` cell, as `D-#<issue> (in part: …)` when some of it stands");
+});
+
 // ---------------------------------------------------------------------------
 // The pure core, on fixtures with a pinned clock
 

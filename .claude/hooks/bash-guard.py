@@ -127,7 +127,8 @@ def gh_split(argv):
 
 def write_targets(c):
     """Paths this simple command writes: redirection targets and the file arguments of the write verbs."""
-    out = [t for op, t in c.redirs if op in (">", ">>", ">|", "&>", "&>>", "<>") and t and not t.startswith("/dev/")]
+    out = [t for op, t in c.redirs if op in (">", ">>", ">|", "&>", "&>>", "<>", ">&") and t and not t.startswith("/dev/")
+           and not (op == ">&" and re.fullmatch(r"\d*-?", t))]
     a, p = c.argv, c.prog
     args = [x for x in a[1:] if not x.startswith("-")]
     if p in ("touch", "tee", "rm", "unlink", "truncate", "shred", "rmdir", "mkdir"):
@@ -1442,6 +1443,9 @@ def main():
     rule_gh_write(cmds)
     rule_poll(cmds, cmd)
     rule_push_alone(cmds)
+    if d.get("agent_type"):   # a read-only card's Bash scope (#15217); no type or an unlisted one: nothing runs
+        from agent_rules import enforce
+        enforce(d, "Bash")
     if sub:
         rule_marker(cmd, cmds)
     hint = hint_pr_line(cmd)

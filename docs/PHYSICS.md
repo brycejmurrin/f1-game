@@ -249,9 +249,9 @@ real trade, and the reason the two ends are worth choosing between.
 That is the PLAYER's trade: the base top-speed cost is the aero part's
 `mods.speed`, and AI cars carry no part mods. So an AI car's X-mode reads the
 NEUTRAL wing (`xLoadOf` in `js/race/pace-math.js`: `human === false` → 0.5), and
-its wing buys only the `AI_WING_GRIP` corner share, sized so the same car alone at
-Monza is about 0.7 s a lap quicker at wing 1 than at wing 0 (it was 5.9 s, the
-whole field 4-6 s wide from wing alone; #5791, Bryce's `decision: b`).
+its wing buys only the `AI_WING_GRIP` corner share (#5791, Bryce's `decision: b`: the
+wing alone had made the field 4-6 s wide at Monza) and pays for it in top speed
+through one rule, `AiDrive.wingDrag` (#15215; §AI aero grip).
 `physState()` reports `aeroLoad`, `xVmaxGain`, `xDfLoss`, `vmaxNow`, `aeroGrip`
 and `aeroDf`, so none of this has to be read out of `updateCar` again.
 
@@ -269,6 +269,20 @@ The player and the AI read a wing's grip through DIFFERENT rules, and that is a 
   `AiDrive.lateralScale`), so the planner (`brakeTarget`, `cornerSpeed`) and the lateral
   step read one envelope. `aeroGrip()` is the rule's one home; `lateralScale`,
   `lateralScales` and `brakeTarget` call it (#7258).
+- **The AI wing's price** (`AiDrive.wingDrag(load)`, #15215, Bryce's `14936-G1 A`):
+  `1 − (aeroLoad − 0.5)·WING_DRAG_K` on the AI's top speed, `WING_DRAG_K` 0.03 (±1.5 % at the
+  catalog ends, 1 at the neutral wing). The race (`vmax` in `js/game.js`) and qualifying
+  (`Quali.carLap`) both call it, and `BAND_CEIL` still caps the product. On track the player
+  never reads it: a human pays through the part's `mods.speed`. A human seat's SIMULATED
+  qualifying time reads its seat's works wing, for grip and drag alike.
+
+The wing is a circuit trade for the AI, close to neutral over the calendar. Wing 0 → 1 on one
+car (Gasly's), NORMAL, all 52 circuits, as lap time gained (+) or lost (−):
+
+| | calendar mean | Monza | Monaco | circuits where wing costs time |
+|---|---|---|---|---|
+| qualifying model | +0.2 % (was +1.3 %) | −0.3 % | +1.1 % | 14 (was 0) |
+| driven solo lap | +0.8 % (was +2.0 %) | −1.2 % | +1.3 % | 7 (was 0) |
 
 Folding the player's rule into the AI (or back) changes every AI lap time and the field
 spread calibration (#5791); either change is its own decision.
@@ -656,6 +670,7 @@ give the AI a per-lap budget now.
 | Difference | AI | Player | Home |
 |---|---|---|---|
 | Corner grip from the wing | setup-only, `1 + (aeroLoad − 0.5)·AI_WING_GRIP` (§AI aero grip) | speed-dependent downforce in the slip model | `js/physics/ai-drive.js` `AiDrive.aeroGrip` |
+| Top speed the wing costs | setup-only, `1 − (aeroLoad − 0.5)·0.03` (§AI aero grip) | the aero part's `mods.speed` | `js/physics/ai-drive.js` `AiDrive.wingDrag` |
 | Driver ratings | racecraft axes and style traits steer attack, defence, ERS and strategy | never read on the force path | `js/data/driver-ratings.js` `DriverRatings.toTraits` |
 | Pace and stat mods | no mods (`NEUTRAL_MODS` in game.js): `tierV × skill × DIFF.ai`, skill ~0.90–1.0 | `modsFor`: the garage build over the works car | `js/data/driver-ratings.js` `DriverRatings.skill` |
 | Catch-up band | opt-in `catchup` raises AI vmax and corner authority | never | `js/physics/ai-band.js` `AiBand.applyVmax` |
@@ -1406,8 +1421,10 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   cooling coefficient is *solved* so each compound equilibrates near its own
   window — scaling only the heating made a soft both warm faster and want less
   heat, so it sat 19 °C above its window permanently. What still differs
-  between compounds is the time constant: softs switch on in about a lap, hards
-  in two or three.
+  between compounds is the time constant: straight off the blankets, at load 1.1
+  and 0.75 of top speed in the dry, a soft (life 0.67) reaches its window in
+  5.5 s, a medium (0.88) in 12 s and a hard (1.05) in 21 s
+  (`tests/unit/tyre-model.test.mjs` "#15382").
   Heating follows oxiphysics (`Q_gen = slip_force · slip_speed`): `HEAT_ROLL`
   is the clean-lap load·speed term the equilibrium solve targets; `HEAT_SLIP`
   adds slide·load·v on top. Cooling is toward a blend of **ambient** and
@@ -1419,10 +1436,25 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   (wet, rain), so in rain they sit on their window and out-grip a slick, and on
   a dry track they run hot. Slicks settle 2-5 °C under their optimum because the
   cooling solve omits the surface-to-carcass drain (`EXCH`).
-- **A fresh slick comes out of blankets at 70 °C, an intermediate at 60 °C, and a wet at ambient (no blanket).** The slick and the intermediate both start below their windows. That is the
-  out-lap, and it is the counterweight the undercut needs — without it a stop is
-  free and therefore always correct, which is a worse game than the one with the
-  trade in it. FIA C10.8.4 says what a blanket may be, not the set-point; the
+- **A fresh slick comes out of blankets at 70 °C, an intermediate at 60 °C, and a wet at ambient (no blanket).** All three slicks below start under their windows: a soft (life 0.67) 0.7 % of grip
+  down, a medium 2.2 %, a hard 4.0 %. The intermediate starts INSIDE its window
+  (60 °C against a 57 °C floor); the wet starts below it. The slick's deficit is
+  the out-lap cost, and it depends on the compound. Measured from the tyre fit to
+  the end of the first full lap, against the same car on the same set held at
+  or above its optimum (#15382):
+
+  | Set (life) | Grip lost leaving the lane | Time to reach the window | Time lost, mean (range) |
+  |---|---|---|---|
+  | Soft (0.67) | 1.8-2.6 % | 10-30 s | 0.13 s (0.02-0.23) |
+  | Medium (0.88) | 3.2-4.2 % | 14-105 s | 0.27 s (0.12-0.53) |
+  | Hard (1.05) | 4.8-6.0 % | 24-92 s, once not within the lap | 0.49 s (0.27-0.80) |
+
+  Conditions: dry, wear `real`, 20-lap race, one AI car alone, one stop at the
+  end of lap 2, three cars at each of Monza, Red Bull Ring, Suzuka and Bahrain;
+  no player lap was driven. So the warm-up takes the edge off an undercut on a
+  hard and hardly touches one on a soft; the pit loss is what makes a stop
+  expensive. The real-world 0.4-0.6 s (`docs/research/TYRE-STRATEGY-DESIGN.md` §2.8)
+  is met on the hard only. FIA C10.8.4 says what a blanket may be, not the set-point; the
   60 °C intermediate and the unblanketed wet are the 2026 tyre-supplier practice
   the rules batch adopted. A qualifying set is still put on at its optimum.
 - **Wear is per-axle, as a bias on one integration.** Braking loads the front
