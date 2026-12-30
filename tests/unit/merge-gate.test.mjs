@@ -5284,9 +5284,30 @@ test("retestBound (#6686 finding 5): the gate's own plan with the tip side unkno
   assert.deepEqual([wide.ms, wide.files], [10_000, [U("x")]], "a widened selection re-tests only the touched tests/unit files (retestPlan)");
   assert.deepEqual(retestBound(["docs/notes/MERGE-TRAIN-2026-11-18.md"], { select: () => ({ files: [] }), estimate: () => assert.fail("nothing to estimate") }).ms, 0);
   assert.deepEqual(retestBound(["js/a.js"], { select: () => ({ error: "selection failed" }) }), { error: "selection failed" });
-  // The real selection and the committed timings: a docs-only fold is cheap and finite.
-  const real = retestBound(["docs/notes/MERGE-TRAIN-2026-11-18.md"]);
-  assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, JSON.stringify(real));
+});
+
+test("retestBound on the real selection and the committed timings ignores this machine's own timing cache (#15415)", () => {
+  // tooling-fast lays artifacts/logs/tooling-fast-timings.json over the committed table, so one slow run on a box
+  // used to turn this red for good. The child that estimates is handed the committed table alone.
+  const committed = path.join(ROOT, "tests/data/tooling-fast-timings.json");
+  const pinned = (src) => {
+    const out = src.replace("m.loadTimings()", `m.loadTimings(${JSON.stringify([committed])})`);
+    assert.notEqual(out, src, "gateEstimate's child no longer calls m.loadTimings(): pin its table another way");
+    return out;
+  };
+  // Stands in for a slow box without writing its real cache: the child reads the committed times x 5 there.
+  const slowBox = (src) => `import fs from "node:fs";
+const read = fs.readFileSync;
+fs.readFileSync = (f, ...a) => String(f) !== ${JSON.stringify(committed)} && String(f).endsWith("tooling-fast-timings.json")
+  ? JSON.stringify({ ms: Object.fromEntries(Object.entries(JSON.parse(read(${JSON.stringify(committed)}, "utf8")).ms).map(([k, v]) => [k, v * 5])) })
+  : read(f, ...a);
+${src}`;
+  const estimateWith = (edit) => (files) => gateEstimate(files, { run: (cmd, [flag, e, src, json], o) => spawnSync(cmd, [flag, e, edit(src), json], o) });
+  const fold = ["docs/notes/MERGE-TRAIN-2026-11-18.md"];
+  const real = retestBound(fold, { estimate: estimateWith(pinned) });
+  assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, `a docs-only fold is cheap and finite: ${JSON.stringify(real)}`);
+  assert.ok(retestBound(fold, { estimate: estimateWith(slowBox) }).ms > RETEST_REFUSE_MS, "control: the unpinned estimate does read the slow box's cache");
+  assert.equal(retestBound(fold, { estimate: estimateWith((src) => slowBox(pinned(src))) }).ms, real.ms, "the same result on a slow box");
 });
 
 test("retestBound with a tip side (merge-train-throughput): the screen's bound IS the retest row's plan for the same tip and PR paths, so the screen never accepts a car the row then refuses for breadth", () => {
