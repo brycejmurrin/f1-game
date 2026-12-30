@@ -1771,6 +1771,7 @@
     "tests/unit/so-close.test.mjs",
     "// SoakRun (AUTO SOAK): idle until start, input-only driver, soak-gated, ends and hands the input back. VM, < 0.5 s.",
     "tests/unit/soak-run.test.mjs",
+    "tests/unit/sochi-pit-side.test.mjs",
     "tests/unit/soft-waiters.test.mjs",
     "// Round-2: removeTrack frees its MUSIC_CACHE slot.",
     "tests/unit/soundtrack-cache.test.mjs",
