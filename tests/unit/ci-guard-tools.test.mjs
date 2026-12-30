@@ -46,6 +46,22 @@ test("ci-rerun: a run with a failed job is refused and names ci-pr-<n>; a zero-f
   assert.equal(prNumberOf(run({ pull_requests: [] })), null);
 });
 
+test("ci-rerun: a run that ci-freeze only paused is refused, never re-run by hand (#15689)", () => {
+  // The paused shape: ci-freeze green with its paused step, `CI` red at the refusal step alone, every other job skipped.
+  const paused = [
+    { name: "ci-freeze", conclusion: "success", steps: [{ name: "Paused: CI held (resumes automatically)", conclusion: "success" }] },
+    { name: "unit", conclusion: "skipped", steps: [] },
+    { name: "CI", conclusion: "failure", steps: [{ name: "Not paused by ci-freeze", conclusion: "failure" }] },
+  ];
+  const v = decide(run(), "aaaa1111", { latestRunId: 1, jobs: paused });
+  assert.equal(v.ok, false, "a failed-jobs re-run would copy the paused verdict and fail at the same step");
+  assert.ok(v.reason.includes("ci-resume.yml") && v.reason.includes("paused by ci-freeze") && !v.failed, v.reason);
+  // One real failure beside the pause is a red, refused by the failed-job rule and not by this one.
+  const real = decide(run(), "aaaa1111", { latestRunId: 1, jobs: [...paused.slice(0, 1), { name: "unit", conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] }, paused[2]] });
+  assert.equal(real.ok, false);
+  assert.ok(real.failed?.includes("unit"), real.reason);
+});
+
 test("ci-rerun: a runner-setup timeout and the aggregators that restate it are infra, not failed jobs (#13780)", () => {
   const step = (name, conclusion) => ({ name, conclusion });
   const freeze = { name: "ci-freeze", conclusion: "cancelled", started_at: "2026-12-18T21:23:23Z", completed_at: "2026-12-18T21:26:24Z",

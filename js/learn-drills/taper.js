@@ -100,6 +100,7 @@ const TaperDrill = (function () {
     player.boostOn = false;
     RealRace.seatOnRoad(track, player);
     if (!G.goRolling()) return false;
+    G.sectorIdx = player._secIdx = 0; G.sectorStartT = player._secT0 = player.lapTime || 0;   // grid was S3; START_M is S1 (#15661)
     G.snapGameCam();
     G.coach.setPracticeGoal("taper");
     return G.coach.mark();
