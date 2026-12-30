@@ -862,6 +862,27 @@ test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing si
   assert.notEqual(s, o); assert.equal(s.coalesce, true); assert.equal(o.coalesce, undefined, "the caller's bag is never mutated");
   o.emissive = 0.12;
   assert.equal(co(o), s, "one sibling per bag"); assert.equal(s.emissive, 0.12, "refreshed per call");
+  o.doubleSided = true; assert.equal(co(o).doubleSided, true, "a field the caller adds later shows too");
+  assert.deepEqual(o, { roughness: 0.55, emissive: 0.12, doubleSided: true }, "the caller's bag is never modified");
+  // #15551: the refresh is a fixed list of names, so it must hold every field TLX reads off a draw's options, and the
+  // sibling must OWN them: materialFor mints a material from Object.assign({ instanced: true }, o).
+  assert.ok(Object.hasOwn(s, "roughness"));
+  const lit = read("js/render/three/tsl-lit.js"), reads = new Set(["surfaceId"]);
+  const cut = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, `${from} moved`); return src.slice(a, b); };
+  for (const src of [cut(TLX, "      const drawEm = (o)", "      // THE KEY IS REBUILT"), cut(TLX, "      function buildMatKey(", "      // instanced: falsy"),
+    cut(TLX, "      function matKeyFor(", "\n      }\n"), cut(lit, "    function makeMaterial(", "\n    }\n"),
+    cut(TLX, "      function _coAppend(", "\n      }\n"), cut(TLX, "        draw(mesh, model, opts) {", "\n        },\n")])
+    for (const m of src.matchAll(/\b(?:o|opts)\.(\w+)/g)) reads.add(m[1]);
+  for (const own of ["chunked", "instanced", "finishX", "crowd", "coalesce"]) reads.delete(own);   // set by materialFor or coOpt, never by a caller
+  assert.ok(reads.size >= 15, `read ${[...reads]}`);
+  const bag = { carFinish: true }, sib = co(bag);   // a paint bag: clearcoat, carPaint and sparkle go by name, not through the keyed fallback
+  for (const k of reads) {
+    bag[k] = k === "alpha" ? 1 : k === "depthBias" ? [1, 2] : 0.25;
+    assert.equal(co(bag)[k], bag[k], `coOpt does not refresh ${k}, which TLX reads`);
+  }
+  assert.equal(co(bag), sib);
+  const plain = { roughness: 0.5, clearcoat: 0.2 }; co(plain); plain.clearcoat = 0.6;
+  assert.equal(co(plain).clearcoat, 0.6, "a bag with a paint field and no carFinish still follows");
   const ring = { alpha: 0.5 };
   assert.equal(co(ring), ring, "alpha < 1 stays per record");
   const body = fnSource(cd, "    function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {");

@@ -5,14 +5,22 @@
  *   - TLX poolModelMat returns null for an identity model matrix
  *   - GLX shadow cull does not allocate/upload shadowCbo / _shadowColors
  *   - GLX begin caches uPitLane/uPitBox via uf4 and uTime via uf1
+ * Measured in a child process (this file again, CAR_DRAW_ALLOC_CHILD=1): the car-drawing cache hits
+ * of #15551 make no garbage once warm.
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { carDrawVm } from "../helpers/car-draw-vm.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
+
+const CHILD = !!process.env.CAR_DRAW_ALLOC_CHILD, test = CHILD ? () => {} : nodeTest;   // the census child registers no test
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
@@ -349,4 +357,64 @@ test("Collide relaxation stops after a pass that reached no contact (hunt-2 P6)"
   const body = lift(src, "resolveCollisions");
   assert.match(body, /if \(pass > 0 && !_colTouched\) break;/);
   assert.match(lift(src, "_colResolvePair"), /if \(!ct\) return;\s*_colTouched = true;/);
+});
+
+/* #15551. Bytes per warm call of the cache hits on the car-drawing path. As camera-alloc-7678's census: the
+ * optimiser is on, a 64 MB new space holds a whole window, and the lowest of 5 windows drops a late compile.
+ * Whole-number clock and colours: a real performance.now() returns one boxed double (16 B) that no caller can
+ * avoid, and the interpreter boxes fractional colours. Run optimised AND with --no-opt: the flap set's per-entry
+ * closure context (72 B) is only visible before the optimiser removes it, which is how a race starts.
+ * Before (2026-12-30, Node 22), B a call, optimised / --no-opt: wheel bag 64 / 64, paint bag 112 / 112,
+ * flap set 0 / 72, anchors 880 / 1112, cockpit decal 1008 / 1240. After: 0 everywhere but coOpt under --no-opt
+ * (unchanged: the interpreter boxes a fractional number to read it at all), so those rows are held in --opt only. */
+function carDrawCensus() {
+  const M = loadParts(), res = {};
+  const g = M.CarMesh.init.constructor("return globalThis")();   // the VM realm's own global: loadParts gives no handle
+  const clock = new Int32Array([1000]);
+  g.performance = { now: () => (clock[0] += 1) };
+  let made = 0;
+  const mesh = () => ({ id: made++ });
+  M.CarMesh.init({ createMesh: mesh, createTexMesh: mesh, freeMesh() {} });
+  const team = M.Teams.LIST[0], parts = M.Parts.getVisualTiers(M.Parts.getFactorySetup(team), team);
+  const style = M.Car3D.aeroStyleOf(parts), lvl = M.Car3D.aeroLevelOf(parts), col = [1, 0, 0], rear = [0, 1, 0];
+  const v = carDrawVm(), coOpt = v.carDraw.coOpt;
+  v.G.gfx.coalesce = true;
+  const wheelBag = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0.12, doubleSided: true };
+  const paintBag = { roughness: 0.3, metalness: 0.1, specular: 0.5, clearcoat: 0.4, emissive: 0.3, carPaint: 0.7, sparkle: 0.9, carFinish: true, doubleSided: true };
+  const sink = [null];
+  const calls = {
+    "coOpt wheel bag": () => { sink[0] = coOpt(wheelBag); },
+    "coOpt paint bag": () => { sink[0] = coOpt(paintBag); },
+    "coOpt both bags": () => { sink[0] = coOpt(wheelBag); sink[0] = coOpt(paintBag); },
+    "getAeroFlapSet hit": () => { sink[0] = M.CarMesh.getAeroFlapSet(lvl, col, style, "satin", false, undefined, "paint", rear); },
+    "bodyAnchors hit": () => { sink[0] = M.Car3D.bodyAnchors(parts, team.id); },
+    "getCockpitDecalMesh hit": () => { sink[0] = M.CarMesh.getCockpitDecalMesh(parts, team.id); },
+  };
+  for (const [name, call] of Object.entries(calls)) {
+    // One shared coOpt, both bag shapes: measured apart, each inlines into its own loop and hides its boxes.
+    const run = (n) => { for (let i = 0; i < n; i++) call(); };
+    for (let w = 0; w < 4; w++) run(20000);
+    const built = made;
+    let best = Infinity;
+    for (let k = 0; k < 5; k++) {
+      globalThis.gc();
+      const h0 = process.memoryUsage().heapUsed;
+      run(20000);
+      best = Math.min(best, (process.memoryUsage().heapUsed - h0) / 20000);
+    }
+    assert.ok(sink[0] && made === built, `${name}: a hit, nothing rebuilt`);
+    res[name] = Math.round(best * 10) / 10;
+  }
+  process.stdout.write(JSON.stringify(res) + "\n");
+}
+if (CHILD) carDrawCensus();
+
+for (const mode of ["--opt", "--no-opt"]) test(`#15551: the warm car-drawing cache hits (coOpt, flap set, anchors, cockpit decal) allocate nothing (${mode})`, () => {
+  const r = spawnSync(process.execPath, [mode, "--expose-gc", "--min-semi-space-size=64", "--max-semi-space-size=64", fileURLToPath(import.meta.url)],
+    { env: cleanEnv({ CAR_DRAW_ALLOC_CHILD: "1" }), encoding: "utf8", timeout: 120000 });
+  assert.equal(r.status, 0, r.stderr);
+  const bytes = JSON.parse(r.stdout.trim().split("\n").pop());
+  assert.equal(Object.keys(bytes).length, 6);
+  // Under one object a call: V8's smallest is 12-16 B; the census itself (memoryUsage) costs < 1 B a call.
+  for (const [name, b] of Object.entries(bytes)) if (mode === "--opt" || !name.startsWith("coOpt")) assert.ok(b < 4, `${name}: ${b} B a call (${JSON.stringify(bytes)})`);
 });

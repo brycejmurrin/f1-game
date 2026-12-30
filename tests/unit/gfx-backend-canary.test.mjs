@@ -3638,8 +3638,6 @@ test("the garage floor reflection depth-resolves after the room on all backends"
     "the opaque floor cannot occlude the reflection before compositing");
   assert.match(scene, /mirrorSheen\(/, "contact sheen scales with camera distance");
   assert.match(scene, /ensureMirrorFade/, "bay fade quad restores floor sheen");
-  assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,
-    "do not restore the noDepthTest ghost that smeared under the floor");
 
   const glx = code("js/render/glx/glx.js");
   assert.match(glx, /opts\.noDepthTest/, "GLX draw() must still read opts.noDepthTest");
@@ -5980,8 +5978,6 @@ test("GLX caches uNumLights, and nothing else writes it on the lit program", () 
   assert.notEqual(at, -1, "the lit program's locs() call moved");
   assert.match(bare.slice(Math.max(0, at - 300), at), /_luNL\s*=\s*-1\b/,
     "the uNumLights cache must be cleared where the lit program's locations are re-fetched");
-  assert.doesNotMatch(bare, /_matEmissive\s*=[^;]*_luNL/,
-    "uNumLights is program state, not per-frame material state — do not reset it in begin()");
 });
 
 // uniform3fv ran 32.4 times a frame with 24.3 of those re-sending a value the

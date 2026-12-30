@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { readHarnessInbox } from "../../tools/mcp/apex-harness-inbox.mjs";
+import { BUS_KINDS, readHarnessInbox } from "../../tools/mcp/apex-harness-inbox.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { restoreBus } from "../../tools/ci/orch-restore.mjs";
 import { rpc } from "../helpers/apex-tools-mcp.mjs";
@@ -43,8 +43,10 @@ console.log(JSON.stringify(pages[args.at(-1)]));
   assert.equal(result.ok, true);
   assert.equal(result.lastCommentId, 52);
   assert.equal(result.scanned, 2);
-  assert.deepEqual(result.malformed, [{ id: 51, url: `${issueUrl}#issuecomment-51`, reason: "invalid_body" }]);
-  assert.deepEqual(result.items, [{ id: 52, url: `${issueUrl}#issuecomment-52`, createdAt: "2026-12-07T12:00:00Z",
+  assert.deepEqual(result.malformed, []);
+  assert.deepEqual([result.items[0].id, result.items[0].formatWarnings, result.items[0].message.length],
+    [51, ["message_truncated"], 1800], "an over-long body comes back cut, not refused (#15580)");
+  assert.deepEqual(result.items.slice(1), [{ id: 52, url: `${issueUrl}#issuecomment-52`, createdAt: "2026-12-07T12:00:00Z",
     from: "claude:session-1", to: "codex", kind: "ASK", reference: 42, message: "Please check the change." }]);
 });
 
@@ -69,14 +71,17 @@ const fence = ["\`\`\`bus", "FROM: claude:session-1", "TO: codex", "KIND: ASK", 
 if (!url.endsWith("per_page=50&page=1")) { process.stdout.write("[]"); process.exit(0); }
 const rows = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, html_url: "${issueUrl}#issuecomment-" + (i + 1),
   created_at: "2026-12-07T12:00:00Z", author_association: "OWNER", reactions: { total_count: 0 },
-  body: i === 0 ? fence + "\\nPlease check the change." : "x".repeat(64 * 1024) }));
+  body: i === 0 ? fence + "\\nPlease check the change." : fence + "\\n" + "x".repeat(64 * 1024) }));
 process.stdout.write(JSON.stringify(rows));
 `, { mode: 0o755 });
   const result = await readHarnessInbox({ recipient: "codex" }, { origin });
   assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
-  assert.deepEqual(result.items.map(({ id, message }) => ({ id, message })), [{ id: 1, message: "Please check the change." }]);
-  assert.ok(result.malformed.length > 0);
-  assert.ok(result.malformed.every(row => row.reason === "invalid_body"), "each 64 KiB body arrives cut to 4097 chars");
+  assert.deepEqual(result.malformed, []);
+  assert.equal(result.items[0].message, "Please check the change.");
+  assert.equal(result.items[0].formatWarnings, undefined);
+  assert.equal(result.items.length, 20);
+  assert.ok(result.items.slice(1).every(row => row.formatWarnings[0] === "message_truncated" && row.message.length === 1800),
+    "each 64 KiB body comes back cut and flagged");
 });
 
 test("a host with neither gh nor curl names both in the ENOENT text (#11518)", async (t) => {
@@ -126,6 +131,46 @@ test("inbox reads the ordered GitHub pages without exposing invalid comment text
   ]);
   assert.equal(result.lastCommentId, 155);
   assert.equal(result.nextCursor, null);
+});
+
+test("inbox returns the shapes hosts really send: STATUS, a long body, an in-fence ACK-ID, a TO list (#15580)", async () => {
+  const six = "one\ntwo\nthree\nfour\nfive\nsix";
+  const inFence = (body, ...lines) => body.replace("\n```\n", ["", ...lines, "```", ""].join("\n"));
+  const rows = [
+    comment(301, message({ kind: "STATUS" })),
+    comment(302, message({ text: six })),
+    comment(303, inFence(message({ from: "grok:DAD", kind: "ACK", text: "Acked." }), "ACK-ID: 301")),
+    comment(304, inFence(message({ kind: "ACK", text: "ACK-ID: 303\nSeen." }), "ACK-ID: 301", "ACK-ID: 302")),
+    comment(305, message({ to: "codex:task-1, claude:session_Next" })),
+    comment(306, message({ to: "codex:task-1, nobody" })),
+    comment(307, inFence(message(), "NOTE: an unknown header")),
+  ];
+  const deps = { origin, commentsRead: commentsRead(rows) };
+  const result = await readHarnessInbox({}, deps);
+  assert.deepEqual(result.items.map(({ id, from, kind, message: text }) => [id, from, kind, text]), [
+    [301, "claude:session-1", "STATUS", "Please check the change."],
+    [302, "claude:session-1", "ASK", six],
+    [303, "grok:DAD", "ACK", "Acked."],
+    [304, "claude:session-1", "ACK", "ACK-ID: 303\nSeen."],
+    [305, "claude:session-1", "ASK", "Please check the change."],
+  ]);
+  assert.deepEqual(result.items.map(({ replyToCommentId, replyToCommentIds }) => [replyToCommentId, replyToCommentIds]), [
+    [undefined, undefined], [undefined, undefined], [301, undefined], [301, [301, 302, 303]], [undefined, undefined],
+  ]);
+  assert.ok(result.items.every(row => row.reference === 42 && row.formatWarnings === undefined));
+  assert.deepEqual(result.malformed.map(({ id, reason }) => [id, reason]),
+    [[306, "invalid_bus_headers"], [307, "invalid_bus_headers"]]);
+  for (const successor of ["codex:task-1", "claude:session_Next"]) {
+    const [routed] = (await readHarnessInbox({ successor, cursor: 304 }, deps)).items;
+    assert.deepEqual([routed.id, routed.to], [305, "codex:task-1, claude:session_Next"]);
+  }
+  assert.deepEqual((await readHarnessInbox({ successor: "claude:session_Other", cursor: 304 }, deps)).items, []);
+});
+
+test("other-hosts.md lists exactly the KINDs the inbox accepts (#15580)", () => {
+  const page = readFileSync(new URL("../../.claude/skills/dispatcher/references/other-hosts.md", import.meta.url), "utf8");
+  const line = page.split("\n").find(row => row.startsWith("- `KIND:`"));
+  assert.deepEqual([...line.split("(")[0].matchAll(/`([A-Z]+)`/g)].map(m => m[1]), BUS_KINDS);
 });
 
 test("inbox parses a spaced harness name on FROM and rejects bad separators", async () => {
