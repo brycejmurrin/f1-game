@@ -338,7 +338,8 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 #cr-inner[data-density="compact"] .cr-record {
   padding: calc(var(--pad) * 0.45); gap: 2px;
 }
-#cr-inner[data-density="compact"] .cr-record-line { display: none; }
+/* On a card that spends credits this line is the only name it has: it stays (#15754). */
+#cr-inner[data-density="compact"] .cr-record:not(#cr-facility, #cr-budget, #cr-rehire) > .cr-record-line { display: none; }
 #cr-inner[data-density="compact"] #cr-header {
   grid-template-columns: minmax(0, 1fr); gap: var(--gap);
 }
