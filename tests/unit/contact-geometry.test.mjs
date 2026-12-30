@@ -337,7 +337,7 @@ test("AI aim stays a pad inside the pit / exit wall line the contact clamp uses 
   for(let k=10;k<20;k++)v[k]=1;                       // the pit wall beside the lane
   for(let k=20;k<30;k++){v[k]=.5;w[k]=1;}             // the exit road: wall still standing
   for(let k=30;k<40;k++){v[k]=.2;w[k]=.5;}            // the wall has ended
-  const tr={total:1000,n,hw,pit:{painted:false,side:1,v,w,sOut:200,exitRoadM:150,bands:{verge:2},off:{fastIn:1}}};
+  const tr={total:1000,n,hw,pit:{side:1,v,w,sOut:200,exitRoadM:150,bands:{verge:2},off:{fastIn:1}}};
   const lim={r:0,l:0,laneMin:0,side:0};
   for(const s of [150,250]){
     CG.wallLimits(tr,s,0,lim,null);
@@ -350,7 +350,7 @@ test("AI aim stays a pad inside the pit / exit wall line the contact clamp uses 
   close(CG.pitWallAim(tr,350,250,5.9),CG.pitWallX(tr,250)-.35);   // the wall a lead ahead counts
   tr.pit.side=-1;CG.wallLimits(tr,150,0,lim,null);
   close(CG.pitWallAim(tr,150,150,-9),-(lim.l-.35));    // mirrored on a left-hand pit
-  tr.pit.painted=true;assert.equal(CG.pitWallAim(tr,150,150,5.9),5.9);   // painted lane: no wall
+  tr.pit=null;assert.equal(CG.pitWallAim(tr,150,150,5.9),5.9);   // no pit model: no wall
 });
 // Design checks moved with the functions from ai-drive.test.mjs (#6503).
 test("rubDecel is a small absolute deceleration, a touch firmer on streets", () => {

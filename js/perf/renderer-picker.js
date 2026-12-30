@@ -424,18 +424,25 @@ function applyThreePath(next, opts) {
 // Reloads like THREE PATH: tlx.js reads the flag once when the backend is
 // created, so a live toggle would paint a state the renderer is not in.
 const ENV_PROBES = ["off", "on"];
-// THE ONE RULE for whether the race probe runs; tlx.js asks it at create and the
-// button paints it. A Graphics details choice wins, then the stored key, then the
-// preset. `soft` = the renderer is a software rasterizer.
-function envProbeOn(soft) {
+// THE ONE RULE for whether the race probe runs; tlx.js asks it at create, glx.js through
+// glxProbeOn, and the button paints it. A Graphics details choice wins, then the stored key,
+// then the default: always on for GLX (`glx`), else the preset. `soft` = a software rasterizer.
+function envProbeOn(soft, glx) {
+  return GfxQuality.option("envProbe", envProbeStored(glx || (!soft && GfxQuality.detail() > 0)));
+}
+// The stored CAR REFLECTIONS pick, or `byDefault` when there is none.
+function envProbeStored(byDefault) {
   const ep = GameStore.store.raw("apex26.tlxEnvProbe");
-  return GfxQuality.option("envProbe", ep === "1" || (ep !== "0" && !soft && GfxQuality.detail() > 0));
+  return ep === "1" || (ep !== "0" && byDefault);
 }
 // The pick made since this page loaded: GfxQuality reads its overrides once per
 // boot, so without a reload (another backend is live) the rule still answers for the old ones.
 let envPick = null;
+// GLX asks every frame, so the stored answer is read once; a tap (envPick) applies without a reload.
+let glxProbe;
+function glxProbeOn() { return envPick ? envPick === "on" : (glxProbe ??= envProbeOn(false, true)); }
 function readEnvProbe() {
-  try { return envPick || (envProbeOn(PerfGov.softwareRaster()) ? "on" : "off"); } catch (_) { return "off"; /* a harness without the preset module */ }
+  try { return envPick || (envProbeOn(PerfGov.softwareRaster(), liveBackend() === "webgl2") ? "on" : "off"); } catch (_) { return "off"; /* a harness without the preset module */ }
 }
 function envProbeLabel(v) { return v === "on" ? "ON" : "OFF"; }
 function applyEnvProbe(next, opts) {
@@ -702,7 +709,7 @@ function initPresentControls() {
   const pathBtn = backendTools ? addBtn("pm-three-path",
     "three.js GPU path. AUTO can be WebGPU or three WebGL2. It tries WebGPU when navigator.gpu exists (Safari/iOS included) and falls back to three WebGL2 after a WebGPU failure. WEBGL2 / WEBGPU pin one path.") : null;
   const envBtn = hasBackendFiles("three") ? addBtn("pm-car-reflect",
-    "Mirror the real surroundings in the car paint on the three.js backend. On by default at desktop ULTRA and above. It can lower frame rate and resolution, and can darken the scene on three-WebGPU. OFF falls back to the analytic mirror.") : null;
+    "Mirror the real surroundings in the car paint. On by default at desktop ULTRA and above, and with WEBGL2. It can lower frame rate and resolution, and can darken the scene on three-WebGPU. OFF falls back to the analytic mirror.") : null;
   const shotBtn = backendTools ? addBtn("pm-screenshots",
     "WebGPU / three-WebGPU screenshot path. AUTO = 2D blit on software GPUs. 2D BLIT = copy the frame onto #game (WGX soft-present / TLX readRenderTargetPixelsAsync). NATIVE = swapchain only — black on software GPUs.") : null;
   const saveBtn = addBtn("pm-save-shot",
@@ -914,7 +921,7 @@ return { init,
   clearGfxBootRecovery: (o) => GfxRecovery.clearGfxBootRecovery(o),
   RENDERER_LS_KEYS, RENDERER_SS_KEYS,
   readThreePath, applyThreePath, threePathLabel, liveThreeApi,
-  envProbeOn,
+  envProbeOn, envProbeStored, glxProbeOn, applyEnvProbe,
   readShotMode, applyShotMode, presentStatus, ARM_MS,
   // The shared settings-reload helpers GfxQuality (loaded earlier) calls at tap time.
   reloadSoon, uiSelect, RELOAD_DELAY_MS };

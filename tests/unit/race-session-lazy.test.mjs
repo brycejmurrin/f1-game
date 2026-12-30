@@ -51,7 +51,6 @@ test("session stub installs PitLane/Reliability and create() is inert", () => {
   assert.equal(sb.Reliability.isLevel("nope"), false);
   const pits = sb.PitLane.create({});
   assert.equal(pits.inLane({}), false);
-  assert.equal(pits.laneUniform(), null);
   // RaceSettings.buildRaceSettings / wireRaceSettings (menu, before ensure).
   assert.equal(pits.pinnedStops(), null);
   assert.equal(typeof pits.setPinnedStops, "function");

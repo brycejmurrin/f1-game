@@ -5,7 +5,7 @@
 Status: OPEN. Built from the second, from-scratch Opus pass (R2):
 [notes/review-2026-10-27/r2/](../notes/review-2026-10-27/r2/) — 36 skill reviews, 9 code hunts, 6 domain reviews
 (workflows, relay/fleet leftovers, agents + hooks, docs, dead tools, landing design). The first pass
-([skills/](../notes/review-2026-10-27/skills/), [hunts/](../notes/review-2026-10-27/hunts/),
+(its per-skill reviews, now in git history only, [hunts/](../notes/review-2026-10-27/hunts/),
 [rulebook.md](../notes/review-2026-10-27/rulebook.md)) is kept as corroboration: a row both passes found
 independently is marked **2×**.
 

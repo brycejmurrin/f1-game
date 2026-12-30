@@ -122,6 +122,42 @@
       "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
     },
     {
+      "file": "tests/specs/appearance-orientation.spec.js",
+      "line": "await expect(page.locator(\".screen-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: .screen-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "await expect(page.locator(\"#race-settings-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "expect(all).not.toContain(\"#race-settings-arrange-entry\");",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-team-card\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-team-card has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-setup\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-setup has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-diff\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-diff has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
       "file": "tests/unit/track-editor-geometry.test.mjs",
       "line": "for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 25) < 3); }",
       "removed": true,
@@ -204,6 +240,16 @@
       "line": "assert.deepEqual(ls.reads, [], \"an XR pick does not read the saved renderer\");",
       "removed": true,
       "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/agent-inbox.test.mjs",
+      "deletedFile": true,
+      "reason": "#15581, PR #15614: deleted with its subject. The SQLite inbox (tools/agent/inbox.mjs, inbox-store.mjs) has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/agent-message-contract.test.mjs",
+      "deletedFile": true,
+      "reason": "#15581, PR #15614: deleted with its subject. tools/agent/message.mjs has no caller, so the PR removes it. The merge train's check sees no tools/ files, so it needs this row"
     },
     {
       "file": "tests/unit/audio-mix-improvements.test.mjs",
@@ -510,6 +556,66 @@
       "line": "\"floor:style_floor_tray\": 9734,",
       "to": 9734,
       "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_tray option census is a measured triangle count whose key contains the budget word floor, so the drop 9742 -> 9734 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: \\$\\{\\{ inputs\\.fast_tier_run == '' && /m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/deploy-tool.test.mjs",
+      "line": "assert.ok(!/^    if: .*fast_tier_run/m.test(job),",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: the fast_tier_run input is gone (2026-11-10), so this negative could not fail; ci-ship-filter-geometry.test.mjs pins the census job's whole `if:` by assert.equal"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(wf, /ship_only|smoke_only/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs refuses ship_only|smoke_only in the same pages.yml"
+    },
+    {
+      "file": "tests/unit/tools-a12-guards.test.mjs",
+      "line": "assert.doesNotMatch(verdict, /ship_only=|SHIP_ONLY|fast_run=|FAST_RUN/, \"the verdict emits reuse/source/run only\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: a duplicate; ci-pages-train.test.mjs runs pages-reuse-verdict.sh and deep-equals its output to reuse, source and run"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.equal(report.ok, true, `missing from sweeps-parts hash: ${report.missing.join(\", \")}`);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(ere, /js\\/car\\//);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(ere, /parts-sweep/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.notEqual(a, parts, \"different jobs must not share a hash accidentally\");",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.ok(JOB_INPUTS[\"sweeps-parts\"].length > 0);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/inputs-hash.test.mjs",
+      "line": "assert.match(CI_YML, /inputs-hash\\.mjs sweeps-parts/);",
+      "removed": true,
+      "reason": "#15592 C2, PR #15629: deleted with its subject. No workflow reads the sweeps-parts input hash, so the PR removes it from tools/ci/inputs-hash.mjs. The merge train's check sees no tools/ files, so it needs this row"
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",

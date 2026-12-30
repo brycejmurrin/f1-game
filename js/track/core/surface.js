@@ -433,7 +433,7 @@ const TrackSurface = (function () {
     // at 14 and 25 m only, a circuit that falls 3 m beside its pit straight
     // (Catalunya) drew the ease as one chord and every prop grounded on the
     // closed form beside it floated 2 m over the mesh.
-    const pit = track && track.pit && !track.pit.painted ? track.pit : null;
+    const pit = track && track.pit || null;
     const pitRails = pit ? [pit.off.outer + 0.3, pit.off.outer + 8.3,
                             pit.off.outer + 0.3 + pit.bay.depth + 3, pit.off.outer + 8.3 + pit.bay.depth + 3] : null;
     // The gravel band ends at the rail 22% of the way out the BASE rails (the

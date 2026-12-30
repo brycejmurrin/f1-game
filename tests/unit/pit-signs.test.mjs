@@ -208,10 +208,8 @@ test("the approach boards walk back past the circuit's own scenery instead of st
   }
 });
 
-test("a painted lane has no signs; a street complex signs its bays like any other", () => {
-  const T = ctxOnce().Tracks;
-  const narrow = built(Object.assign({}, T.LIST.find((d) => d.id === STREET), { pit: { mode: "narrow" } }));
-  assert.equal(narrow.pitSigns, undefined, "no bays, no signs");
+test("no bays, no signs; a street complex signs its bays like any other", () => {
+  assert.equal(buildOnce("jeddah").pitSigns.cells.length, 0, "Jeddah authors bays: false");
   assert.equal(buildOnce(STREET).pitSigns.cells.length, 12, "Monaco's STREET complex has twelve bays to sign");
 });
 

@@ -203,7 +203,7 @@ const UiScale = (() => {
     function applyBtnScale() { applyScale("hudBtnScale", "--hud-btn-scale", "pm-btnscale"); }
     // fitHud publishes --hud-cap on its own schedule: both race rows follow <html>'s inline style.
     function refreshFit() { applyHudScale(); applyBtnScale(); }
-    // BUTTON OPACITY has its OWN clamp, not applyScale's 40..200 (wrong bounds for a 0-100 % control).
+    // BUTTON OPACITY has its OWN clamp, not applyScale's size bounds (wrong for a 0-100 % control).
     const OPACITY_MIN = 20, OPACITY_MAX = 100;   // floor: a dock you cannot see is a dock you cannot aim at
     const opacityIn = (n) => Math.max(OPACITY_MIN, Math.min(OPACITY_MAX, Math.round(isFinite(n) ? n : 100)));
     const opacityPct = (key) => { const v = store.get(key, null); return opacityIn(typeof v === "number" ? v : 100); };
@@ -335,7 +335,7 @@ const UiScale = (() => {
       // MAX (#5222): HIGH + device DPR (≤3); opt-in. PerfGov sheds it first (GOVERNOR-RATIONALE §gov-39).
       { id: "max",  label: "MAX",  v: 1.0, dpr: 3 },
     ];
-    // Every device ships at AUTO; a phone's AUTO is capped at MED's 0.75 buffer
+    // Devices ship at AUTO, iPhone at HIGH (defaultResMode); a phone's AUTO is capped at MED's 0.75 buffer
     // (PHONE_AUTO_CEIL, above). "Phone" is the question Input.touchControlsNeeded()
     // asks, asked directly (coarseUi, above) so this module keeps no dependency
     // on the input stack.

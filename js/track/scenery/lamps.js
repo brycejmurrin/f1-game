@@ -239,7 +239,7 @@ const SceneryLamps = (function () {
     // The pit window on the pit side becomes pit lane (openBoundary runs after props, as post()
     // knows); the pit complex lights its own lane. An exclusion closes its stretch too.
     const pit = track.pit;
-    const closed = (k, side) => (pit && !pit.painted && side === pit.side && pit.keep[k] > 0) || dressingExcluded("lamps", k, side);
+    const closed = (k, side) => (pit && side === pit.side && pit.keep[k] > 0) || dressingExcluded("lamps", k, side);
     let own = null;   // the circuit's own fixtures speak for the lap: its fill-in posts take their kind
     const standMast = (k, side, spot, kind) => {
       const dist = spot.d;

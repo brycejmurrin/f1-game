@@ -67,7 +67,7 @@ var PitGeom = (function () {
   // top of the range and well above the lap average (0.56 at Monaco to 0.64 at
   // Spa, from the pole model) — see lossS().
   const STRAIGHT_V = 0.85;
-  const LIMIT_FRAC_STREET = 16.7 / 72;   // 60 km/h — the PAINTED street lane's fallback; a built complex carries its own limitKph (TrackPit)
+  const LIMIT_FRAC_STREET = 16.7 / 72;   // 60 km/h — the fallback for a street track without a pit model; a built complex carries its own limitKph (TrackPit)
 
   // How long the car is held in the box. Real stationary time is 2.0-2.5 s
   // (record 1.80 s); this is deterministic on purpose — a random stop time
@@ -121,20 +121,17 @@ var PitGeom = (function () {
   // (TrackPit, js/track/core/pit.js): a ribbon beside the road behind a real
   // pit wall, bays on the row — the FULL set on permanent circuits, the
   // STREET set between a street circuit's walls (docs/research/
-  // STREET-PIT-LANES-PLAN-2026-09.md). laneUniform() is null there; the road
-  // carries the geometry. What follows describes the PAINTED strip that a
-  // `def.pit.mode: "narrow"` opt-out keeps, and a track built without a model:
+  // STREET-PIT-LANES-PLAN-2026-09.md). What follows describes the
+  // fallback for a track built without a model (test fixtures; nothing is
+  // painted for it):
   //
-  // THE PAINTED LANE IS THE OUTERMOST STRIP OF THE ROAD across the window,
-  // separated from the racing surface by a painted line — not a separate road
-  // behind the wall. Two earlier attempts at a driveable lane out beyond the
+  // THE LANE IS THEN THE OUTERMOST STRIP OF THE ROAD across the window — not a
+  // separate road behind the wall. Two earlier attempts at a driveable lane out beyond the
   // road edge died (see the header); on-road costs no geometry, moves no
   // boundary and leaves the car on tarmac, so neither failure can return.
   //
-  // MUST MATCH PIT_LANE_W in the three shader homes (glsl-lit.js, wgsl-chunks.js,
-  // tsl-road-marks.js) — the painted line IS the lane edge, and a driver steering at
-  // what they can see has to land inside what the model calls the lane.
-  // tests/unit/pit-lane.test.mjs asserts all four agree.
+  // MUST MATCH PIT_LANE_W in the one shader that can still paint it
+  // (wgsl-chunks.js, frozen: D-049); tests/unit/pit-lane.test.mjs asserts it.
   // A FLAT 3.2 m LANE IS WRONG ON THE NARROWEST CIRCUIT, and that was measured
   // rather than guessed: across all 52 built circuits the pit-window half-width
   // runs 4.93 m (Monaco) to 8.0 m (Spa/Silverstone/Shanghai). At Monaco a flat
@@ -170,7 +167,7 @@ var PitGeom = (function () {
     const id = typeof t === "object" ? t.id : t;
     return Teams.LIST.findIndex(function (x) { return x.id === id; });
   }
-  // HOW FAR OUT OF THE LANE A CAR MAY BE AND STILL STOP. The painted line is the
+  // HOW FAR OUT OF THE LANE A CAR MAY BE AND STILL STOP. The line is the
   // lane's INNER EDGE, so a 2.0 m car parked with its centre exactly on it is
   // half in; asking for the centre would be asking for a metre of precision the
   // camera cannot show. A metre of tolerance means "most of the car is in the
