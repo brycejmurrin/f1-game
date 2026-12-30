@@ -48,7 +48,7 @@ test("rain settles frame.wetness to 1 with the same grip ladder", async () => {
   settleWetness();
   assert.equal(g.G.trackWetness(), 1);
   assert.equal(g.G.frame.wetness, 1);
-  assert.equal(g.G.gripMult({ tread: 0 }), 0.72);
+  assert.equal(g.G.gripMult({ tread: 0 }), 0.52);   // WET_GRIP.rain[0], re-recorded for #15216 (was 0.72)
 });
 
 test("a weather arc keeps look and grip on the continuous lerp", async () => {
@@ -68,7 +68,7 @@ test("a weather arc keeps look and grip on the continuous lerp", async () => {
     "grip and frame.wetness agree at the same (s, x)");
   const grip = g.G.gripMult({ tread: 0 });
   const want = g.ctx.TyreModel.weatherGrip(0, g.G.trackWetness());
-  assert.ok(Math.abs(grip - want) < 1e-6 && grip > 0.82 && grip < 1, "grip at mid-arc wetness is the continuous slick value, got " + grip);
+  assert.ok(Math.abs(grip - want) < 1e-6 && grip > g.ctx.PhysicsConsts.WET_GRIP.wet[0] && grip < 1, "grip at mid-arc wetness is the continuous slick value, got " + grip);
   g.apex.weather("dry");
 });
 
@@ -93,7 +93,7 @@ test("A2: mid-arc enum flip cannot force rain FX or wet tread while lerp is dry"
 
 // #5253 (Bryce 2026-11-11, "Automatic set"): CHANGEABLE weather with TYRE WEAR off
 // has no pit lane, and a player on their own garage slick stayed on it when the
-// rain came — 0.72 grip against a field at 0.97, for the rest of the race. The set
+// rain came — a slick's grip against a field on full wets, for the rest of the race. The set
 // now follows the weather the way the AI field's does (TyreModel treadOf /
 // followWeather), and back to the garage slick when the road dries. c.tread and
 // c.mods do not move: they are the session-record key (session-records.js).
@@ -111,7 +111,7 @@ test("wear OFF: a player on the garage slick drives on the weather's tyre as the
     assert.ok(!P.retired, "the player is still racing");
     assert.equal(P.tyre.code, "W", "the HUD letter follows the weather");
     assert.equal(G.gripMult(P), G.gripMult(ai), `player ${G.gripMult(P)} vs the field ${G.gripMult(ai)}`);
-    assert.ok(G.gripMult(P) > 0.9, `full wets in the rain: ${G.gripMult(P)} (a slick reads 0.72)`);
+    assert.equal(G.gripMult(P), 0.75, "full wets in the rain: WET_GRIP.rain[2] (a slick reads 0.52)");
     w.apex.weatherArc("rain", "dry", 20); drive(240);
     assert.equal(P.tyre.tread, 0, "back on the garage slick on a dry road");
     assert.equal(P.tyre.id, P.tyreOpt.id);
@@ -168,4 +168,57 @@ test("local shower strategy charges only the stops the car still has to make", (
   assert.equal(strategy.showerStopPays(arc, 1, 150, 280, 22.5, false), false);
   assert.equal(strategy.showerStopPays(arc, 1, 150, 280, 22.5, true), true);
   assert.equal(strategy.showerStopPays(arc, 1, 150, 600, 22.5, true), false, "the return to slicks still costs a stop");
+});
+
+// #15216: braking carried the ratio to a slick on the SAME wet road, so a full wet in rain out-braked a dry slick.
+test("a standing start is slower on a wet road, for the player and for an AI-driven car", async () => {
+  const w = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, storage: { tyreWear: "off", wind: "off" } });
+  try {
+    const { G, apex } = w; let pull = 0;
+    const launch = async (wx, tread, human) => {
+      await w.race("monza", "day", wx, { laps: 3 }); apex.headless(true); apex.go();
+      const c = G.player;
+      if (!human) { G.setCarRole(c, false, true); for (const o of G.cars) if (o !== c) o.retired = true; }
+      apex.jump(0.02, 0, 0); apex.setInput({ throttle: human, brake: false, steer: 0 });
+      for (let i = 0; i < 120; i++) { c.wxFollow = false; c.tread = tread; c.energy = 0; w.step(1); if (i === 20) pull = c.axEstSm; }
+      return c.speed;
+    };
+    for (const human of [true, false]) {
+      const who = human ? "player" : "AI", dry = await launch("dry", 0, human), dryPull = pull;
+      assert.ok(dry > 8, `${who}: pulled away in the dry, got ${dry}`);
+      for (const [wx, tread] of [["wet", 1], ["rain", 2], ["rain", 0]]) {
+        const wet = await launch(wx, tread, human);
+        if (human) assert.ok(pull > 0 && pull < dryPull * 0.97, `${who}, ${wx}: the load transfer feels the weaker pull too, ${pull} against ${dryPull}`);
+        assert.ok(wet > 3 && wet < dry * 0.97, `${who}, ${wx}, tread ${tread}: ${wet.toFixed(2)} m/s after 2 s against ${dry.toFixed(2)} dry`);
+      }
+    }
+  } finally { w.close(); }
+});
+
+test("every tread brakes softer on a wet road than a slick does in the dry, for the player and for an AI-driven car", async () => {
+  const w = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, storage: { tyreWear: "off", wind: "off" } });
+  try {
+    const { G, apex } = w;
+    // The hardest one-step speed loss: a held pedal (player), and T1's braking zone taken by the AI driver.
+    const brake = async (wx, tread, human) => {
+      await w.race("monza", "day", wx, { laps: 3 }); apex.headless(true); apex.go();
+      const c = G.player; c.mods = { ...c.mods, braking: 1 };
+      if (!human) G.setCarRole(c, false, true);
+      apex.jump(human ? 0.02 : 0.09, 60, 0); apex.setInput({ brake: human, steer: 0 });
+      let most = 0;
+      for (let i = 0; i < (human ? 10 : 240); i++) {
+        c.wxFollow = false; c.tread = tread;
+        const v = c.speed; w.step(1); if (v > 15) most = Math.max(most, (v - c.speed) * 60);
+      }
+      return most;
+    };
+    for (const human of [true, false]) {
+      const who = human ? "player" : "AI", dry = await brake("dry", 0, human);
+      assert.ok(dry > 15, `${who}: a real stop in the dry, got ${dry}`);
+      for (const [wx, tread] of [["wet", 0], ["wet", 1], ["wet", 2], ["rain", 0], ["rain", 1], ["rain", 2], ["snow", 2]]) {
+        const wet = await brake(wx, tread, human);
+        assert.ok(wet > 3 && wet < dry * 0.9, `${who}, ${wx}, tread ${tread}: ${wet.toFixed(1)} m/s2 against ${dry.toFixed(1)} dry`);
+      }
+    }
+  } finally { w.close(); }
 });

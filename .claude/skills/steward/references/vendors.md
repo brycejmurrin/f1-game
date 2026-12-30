@@ -180,13 +180,24 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
 
 DAD launches Cursor agents and writes only through Bryce's connected GitHub account: issue and PR comments (it posts
 a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` before the launch, never after it: §Every non-Claude host, D-085) and `land` once
-`ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
-pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
+`ready-gate` passes (a standing grant). On green Cursor PRs only, Bryce's Dec 17, 2026 5:22 PM PT grant lets DAD add or
+re-tap routine `config-ok` after it verifies 0 protected paths with `node tools/ci/config-paths.mjs --pr <N>` and after a
+quiet window of at least 125 seconds with no PR comment. It never merges, cancels Actions, adds PROTECTED `config-ok` or
+`ratchet-raise`, or pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
 `owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
 reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
 issue and for OWNED-path overlap and prefers replying to the live owner over a second launch. DAD asks Bryce only on GitHub (`needs-decision` + one comment), never in its own chat, even when he opens one; the
 Claude orchestrator relays it (D-076, D-085). It never runs `gh pr ready` itself: the ready flip is the PR owner's
 `ship-pr` route.
+
+### GitHub rate-limit backoff (canonical; DAD skills point here)
+
+Before any GitHub API call or launch, DAD checks `/workspace/apex-status/gh-backoff.json` with
+`node /workspace/apex-orchestrator/launch-gate.mjs backoff-check`. While backoff is active (`until` in the future), hold
+GitHub REST calls and launches; skip GitHub polling entirely and do not re-poll the same data repeatedly in one check.
+On a secondary or rate-limit 403, run `backoff-set 300 <reason>` and hold writes and launches. Hold launches when core
+quota is below 200; run only tip and bus reads when core is below 500. This repo documents the rule here only; the
+backoff file stays on DAD's host. DAD's out-of-repo skills link to this subsection instead of repeating it.
 
 ## Every non-Claude host
 

@@ -3,6 +3,7 @@
 // — shared CI coverage is native GLX; TLX product coverage lives in tlx-probes.
 import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
+import { brycePhone, seedStoreInPage } from "../../tools/lib/bryce-phone.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 import fs from "node:fs";
 // BUDGETS, FROM A MEASUREMENT. Every wait below was under the worst case this
@@ -388,8 +389,8 @@ for (const tier of PHONE_TUNER_TIERS) test.describe("tuners on a landscape phone
     expect(got.one, "RESET").toBe(true);
   });
 
-  // #14017 N3: the compact flyby rail sat in a 35% disclosure and showed 77 of its 295 px; the sheet is now the one
-  // scroller and only DONE is pinned.
+  // #14017 N3: the compact flyby rail sat in a 35% disclosure and showed 77 of its 295 px; the drawer now gets all space
+  // between the toolbar and DONE.
   test("the flyby editor shows its rail with DONE pinned", async ({ page }) => {
     await boot(page);
     await page.evaluate(() => { window.__apex.go(); window.__apex.park(0.1); });
@@ -450,41 +451,115 @@ for (const name of ["safari-short", "portrait"]) test.describe("the tools drawer
   });
 });
 
-// #14347: FLY in compact landscape scrolls its whole sheet under a pinned DONE, so its cue is painted off the foot, not masked.
-test.describe("the flyby sheet in the standalone window", () => {
-  const { width, height } = WINDOWS.standalone;
-  test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
+// #15767. Check the range AND its label inside the row scrollport before any scroll.
+function visibleSliders(id) {
+  const sheet = document.getElementById(id + "-inner");
+  const rows = sheet.querySelector(":scope > [id$='-rows']");
+  const box = rows.getBoundingClientRect(), foot = sheet.querySelector(".sheet-foot").getBoundingClientRect();
+  return [...rows.querySelectorAll("input[type=range]")].filter(input => {
+    const r = input.closest(".tune-row").getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.top >= Math.max(0, box.top) - 1 &&
+      r.bottom <= Math.min(innerHeight, foot.top, box.bottom) + 1 && r.left >= box.left - 1 && r.right <= box.right + 1;
+  }).map(el => el.id);
+}
 
-  test("an open drawer cues the hidden rows and leaves DONE clear", async ({ page }) => {
-    await bootMonza(page);
-    await page.evaluate(() => { window.__apex.go(); window.__apex.park(0.1); });
-    await page.waitForFunction(() => { const b = document.getElementById("pausebtn"); return !!b && !b.hidden; }, null, { polling: 100, timeout: BOOT_MS });
-    await page.evaluate(() => { for (const id of ["pausebtn", "pm-settings", "pm-open-visual", "pm-flyby"]) document.getElementById(id).click(); });
-    await page.waitForFunction(() => !document.getElementById("flyby").hidden && !!document.getElementById("flyby-inner").dataset.density,
-      null, { polling: 100, timeout: BOOT_MS });
-    await page.evaluate(() => {
-      const tools = document.querySelector("#flyby-inner > .ew-tools");
-      if (!tools.open) tools.querySelector("summary").click();
-    });
-    const read = () => page.evaluate(() => {
-      const sheet = document.getElementById("flyby-inner"), foot = sheet.querySelector(":scope > .sheet-foot"), done = document.getElementById("fb-close");
-      const cue = getComputedStyle(foot, "::after"), top = getComputedStyle(sheet, "::before"), d = done.getBoundingClientRect();
-      const left = sheet.scrollHeight - sheet.clientHeight - sheet.scrollTop;
-      const painted = (cs) => cs.content !== "none" && parseFloat(cs.height) > 2 && cs.backgroundImage.includes("gradient");
+async function openWorkspace(page, id) {
+  await bootMonza(page);
+  await page.evaluate(() => { window.__apex.go(); window.__apex.park(0.1); });
+  await page.waitForFunction(() => !document.getElementById("pausebtn")?.hidden, null, { polling: 100, timeout: BOOT_MS });
+  await page.evaluate(name => {
+    for (const key of ["pausebtn", "pm-settings", "pm-open-visual", "pm-" + name]) document.getElementById(key).click();
+  }, id);
+  await page.waitForFunction(name => !document.getElementById(name).hidden && !!document.getElementById(name + "-inner").dataset.density,
+    id, { polling: 100, timeout: BOOT_MS });
+}
+
+test.describe("lighting in a portrait tablet bottom sheet", () => {
+  test.use({ ...uiTestOptions({ touch: true, viewport: { width: 834, height: 1194 }, deviceScaleFactor: 1 }) });
+  test("each category returns to its first whole sliders", async ({ page }) => {
+    await openWorkspace(page, "lighting");
+    const drawer = page.locator("#lighting-inner > .ew-tools");
+    const tabs = await page.locator("#lt-tabs [role=tab]").evaluateAll(items => items.map(el => el.id));
+    expect(tabs).toHaveLength(11);
+    await drawer.locator("summary").click();
+    const footer = await page.locator("#lighting-inner > .sheet-foot").boundingBox();
+    for (const action of ["lt-reset", "lt-copy"]) {
+      const button = page.locator("#" + action);
+      await button.scrollIntoViewIfNeeded();
+      await button.click({ trial: true });
+      const box = await button.boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(footer.y + 1);
+    }
+    await drawer.locator("summary").click();
+    for (const tab of tabs) {
+      await drawer.locator("summary").click();
+      await page.locator("#" + tab).click();
+      await expect(drawer).not.toHaveAttribute("open", "");
+      await expect(page.locator("#" + tab)).toHaveAttribute("aria-selected", "true");
+      const sliders = await page.evaluate(visibleSliders, "lighting");
+      // FX defines just one knob in js/lighting/knobs.js.
+      if (tab === "lt-tab-fx") expect(sliders).toEqual(["lt-in-particleMul"]);
+      else expect(sliders.length, tab).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
+test.describe("standalone phone editors", () => {
+  const { width, height, insets } = WINDOWS.standalone;
+  test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
+  for (const id of ["lighting", "camtune", "flyby"]) test(id + " opens on sliders and the drawer clears DONE", async ({ page }) => {
+    await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await page.addInitScript(({ left, right, bottom }) => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.documentElement.style;
+        style.setProperty("--sal", left + "px"); style.setProperty("--sar", right + "px"); style.setProperty("--sab", bottom + "px");
+      });
+    }, insets);
+    await openWorkspace(page, id);
+    const drawer = page.locator("#" + id + "-inner > .ew-tools");
+    await expect(drawer).not.toHaveAttribute("open", "");
+    expect((await page.evaluate(visibleSliders, id)).length).toBeGreaterThanOrEqual(1);
+    if (id === "flyby") {
+      await expect(page.locator('#loading[data-phase="hold"] #ld-card')).toBeVisible();
+      expect(await page.evaluate(() => document.getElementById("ld-card").getBoundingClientRect().right <=
+        document.getElementById("flyby-inner").getBoundingClientRect().left)).toBe(true);
+    }
+    await drawer.locator("summary").click();
+    await expect(drawer).toHaveAttribute("open", "");
+    expect(await drawer.evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement.querySelector(".sheet-foot").getBoundingClientRect().top + 1)).toBe(true);
+    if (id === "camtune") {
+      await expect(drawer.locator("#ct-scope")).toBeVisible();
+      const copy = page.locator("#ct-copy-from");
+      await copy.focus();
+      for (const size of [{ width: 1280, height: 900 }, { width, height }]) {
+        await page.setViewportSize(size);
+        await expect(page.locator("#camtune-inner")).toHaveAttribute("data-density", size.height === height ? "compact" : "normal");
+        await expect(copy).toBeFocused();
+        await expect(copy).toBeVisible();
+      }
+    }
+    if (id !== "flyby") return;
+    expect(await page.locator("#fb-ops button").evaluateAll(buttons => buttons.filter(b => {
+      const r = b.getBoundingClientRect();
+      return !r.height || r.bottom > document.getElementById("fb-close").getBoundingClientRect().top ||
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== b;
+    }).map(b => b.id))).toEqual([]);
+    // #14347. The scroller now ends above the foot. Its fades must follow
+    // the scroll position without masking the pinned button.
+    const read = () => drawer.evaluate(el => {
+      const sheet = el.parentElement, done = document.getElementById("fb-close"), d = done.getBoundingClientRect();
+      const left = el.scrollHeight - el.clientHeight - el.scrollTop;
       return {
-        clips: sheet.scrollHeight > sheet.clientHeight + 2,
-        below: left > 2 === painted(cue), above: sheet.scrollTop > 2 === painted(top),
-        // The cue reaches a row's height above the foot, under its buttons, and takes no tap.
-        reach: left <= 2 || (parseFloat(cue.height) >= foot.offsetHeight + 34 && cue.zIndex === "-1" && cue.pointerEvents === "none"),
+        clips: el.scrollHeight > el.clientHeight + 2,
+        below: (left > 2) === el.classList.contains("sf-b"), above: (el.scrollTop > 2) === el.classList.contains("sf-t"),
         mask: getComputedStyle(sheet).maskImage,
         done: d.top >= 0 && d.bottom <= innerHeight && document.elementFromPoint((d.left + d.right) / 2, (d.top + d.bottom) / 2) === done,
       };
     });
-    const cued = { clips: true, below: true, above: true, reach: true, mask: "none", done: true };
-    await expect.poll(read, { message: "at the top", timeout: BOOT_MS }).toEqual(cued);
-    for (const [message, y] of [["part way", 150], ["scrolled to the end", 1e6]]) {
-      await page.evaluate((v) => { document.getElementById("flyby-inner").scrollTop = v; }, y);
-      await expect.poll(read, { message, timeout: BOOT_MS }).toEqual(cued);
+    const cued = { clips: true, below: true, above: true, mask: "none", done: true };
+    for (const y of [0, 150, 1e6]) {
+      await drawer.evaluate((el, v) => { el.scrollTop = v; }, y);
+      await expect.poll(read, { timeout: BOOT_MS }).toEqual(cued);
     }
   });
 });

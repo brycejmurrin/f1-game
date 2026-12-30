@@ -350,12 +350,12 @@
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
       }
       wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
-      sponsorHoarding(0.186, 0.20, -1, 7, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
-      sponsorHoarding(0.395, 0.43, -1, 7, RAIL_ADS);
-      sponsorHoarding(0.47, 0.50, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.188, 0.20, -1, 7.05, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.395, 0.427, -1, 7.06, RAIL_ADS);
+      sponsorHoarding(0.47, 0.50, -1, 7.16, RAIL_ADS);
       sponsorHoarding(0.63, 0.66, 1, 7, RAIL_ADS);
-      sponsorHoarding(0.72, 0.76, 1, 7, RAIL_ADS);
-      sponsorHoarding(0.85, 0.89, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.722, 0.76, 1, 7.1, RAIL_ADS);
+      sponsorHoarding(0.85, 0.89, -1, 7.05, RAIL_ADS);
       fence(0.95, 0.08, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       fence(0.13, 0.17, -1, 9, 4, [0.74, 0.76, 0.80]);
       fence(0.67, 0.71, -1, 9, 4, [0.74, 0.76, 0.80]);

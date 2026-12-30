@@ -387,6 +387,10 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // measured 40.5 s alongside other VM files versus 8.03 s alone. Run these
   // performance contracts exclusively; assertions, deadlines and pool limits stay intact.
   const isolated = new Set((opts.isolatedFiles || loadGroups().isolatedFiles || []).map(rel));
+  const loadSensitive = new Set((opts.loadSensitiveFiles || LOAD_SENSITIVE_FILES).map(rel));
+  const readLoad = opts.readLoad1 || readLoad1;
+  const skipLoadBackoff = opts.skipLoadBackoff ?? Boolean(process.env.CI || process.env.GITHUB_ACTIONS);
+  const pickJobs = () => effectiveJobs(jobs, readLoad(), JOBS_BACKOFF_LOAD, { skipBackoff: skipLoadBackoff });
   const preflight = new Set((opts.preflightFiles || []).map(rel));
   // GUARDS FIRST (#8584 row 2): the guards tier runs as its own phase and a red there stops the run before the rest
   // start, so a structural red on a widened floor reports in ~1 min instead of after ~1150 more files. Only when
@@ -425,6 +429,8 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   if (preflightFiles.length) emit(`preflight prefix=${preflightFiles.map(rel).join(",")} node=${process.version}`);
   if (guardFirstFiles.length) emit(`guards-first: ${guardFirstFiles.length} guards file(s) before the other ${files.length - preflightFiles.length - guardFirstFiles.length}; a red there stops the run`);
   if (isolatedFiles.length) emit(`isolated prefix=${isolatedFiles.map(rel).join(",")} before parallel pool; order applies within each phase`);
+  const loadSensitiveInRun = files.filter((f) => loadSensitive.has(rel(f)));
+  if (loadSensitiveInRun.length) emit(`load-sensitive serial: ${loadSensitiveInRun.map(rel).join(",")} each run alone; jobs back off to 1 when 1-min loadavg > ${JOBS_BACKOFF_LOAD}`);
 
   const results = [];
   let passed = 0;
@@ -594,25 +600,55 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
       await runOne(entry.file, entry.index + 1);
     }
   };
-  const pool = async (list) => {
-    let next = 0;
-    const worker = async () => {
-      while (true) {
-        if (halt()) return;
-        const entry = list[next++];
-        if (!entry) return;
-        started++;
-        await runOne(entry.file, entry.index + 1);
-      }
+  let lastBackoffLine = null;
+  const logBackoff = (pick) => {
+    if (!pick.backedOff || pick.requested <= 1) return;
+    const line = `jobs=1 (load backoff: 1-min loadavg ${pick.load1.toFixed(2)} > ${pick.maxLoad}; --jobs=${pick.requested} requested)`;
+    if (line !== lastBackoffLine) { emit(line); lastBackoffLine = line; }
+  };
+  const runEntries = async (list) => {
+    let cursor = 0;
+    const inFlight = new Set();
+    const waitEmpty = async () => {
+      while (inFlight.size > 0) await Promise.race(inFlight);
     };
-    await Promise.all(Array.from({ length: Math.min(jobs, list.length) }, worker));
+    const startEntry = (entry) => {
+      started++;
+      const run = runOne(entry.file, entry.index + 1).finally(() => inFlight.delete(run));
+      inFlight.add(run);
+      return run;
+    };
+    while (cursor < list.length || inFlight.size > 0) {
+      if (halt()) break;
+      if (cursor >= list.length) {
+        await Promise.race(inFlight);
+        continue;
+      }
+      const pick = pickJobs();
+      logBackoff(pick);
+      const entry = list[cursor];
+      if (loadSensitive.has(rel(entry.file))) {
+        await waitEmpty();
+        if (halt()) break;
+        cursor++;
+        await startEntry(entry);
+        continue;
+      }
+      if (inFlight.size >= pick.jobs) {
+        await Promise.race(inFlight);
+        continue;
+      }
+      cursor++;
+      startEntry(entry);
+    }
+    await waitEmpty();
   };
   await serial(preflightEntries);
-  await pool(guardEntries);
+  await runEntries(guardEntries);
   const guardsRed = guardEntries.length > 0 && failed > 0;
   if (guardsRed) stopped = true;
   await serial(isolatedEntries);
-  await pool(parallelEntries);
+  await runEntries(parallelEntries);
   const notStarted = halt() ? files.length - started : 0;
   if (progressTimer) clearInterval(progressTimer);
   if (guardsRed) {
@@ -710,6 +746,33 @@ export const DEFAULT_JOBS = 1;
  *  runToolingFast() default are unchanged. */
 export const AUTO_JOBS = 2;
 export const AUTO_JOBS_MAX_LOAD = 2;
+
+/** Unit suites that time out under floor parallelism and must run with no other selected file in flight. */
+export const LOAD_SENSITIVE_FILES = Object.freeze([
+  "tests/unit/test-groups-generated.test.mjs",
+  "tests/unit/change-driver-tools.test.mjs",
+  "tests/unit/apex-tools-mcp-args.test.mjs",
+  "tests/unit/merge-gate.test.mjs",
+  "tests/unit/lsp-mcp.test.mjs",
+  "tests/unit/lazy-audio-yield.test.mjs",
+  "tests/unit/cli-args.test.mjs",
+]);
+
+/** Above this 1-min loadavg, an explicit `--jobs=N` backs off to 1 (checked before each file starts). */
+export const JOBS_BACKOFF_LOAD = 6;
+
+/** Default reader for effectiveJobs / the floor scheduler (injectable in tests). */
+export const readLoad1 = () => os.loadavg()[0];
+
+/** Cap requested width when the box is hot; at or below JOBS_BACKOFF_LOAD the requested jobs are kept. */
+export function effectiveJobs(requested, load1, maxLoad = JOBS_BACKOFF_LOAD, { skipBackoff = false } = {}) {
+  const want = Math.max(1, Number(requested) || 1);
+  const load = Number(load1);
+  if (!skipBackoff && Number.isFinite(load) && load > maxLoad && want > 1) {
+    return { jobs: 1, backedOff: true, load1: load, requested: want, maxLoad };
+  }
+  return { jobs: want, backedOff: false, load1: load, requested: want, maxLoad };
+}
 
 /** Pick the CLI width from the box's state: `{ busy, load1 }` → `{ jobs, why }`. Unknown state is treated as busy. */
 export function autoJobs({ busy, load1 } = {}) {

@@ -3,12 +3,13 @@ name: Perf census (TLX WebGPU)
 # Advisory: runs the pass, render-scale and GPU-memory censuses on three's WebGPU backend (Bryce's iPhone path) on
 # SOFTWARE WebGPU, which the other censuses pin away from (apex26.tlxForceGL=1). The launch asks for Mesa lavapipe, but
 # Dawn hands it the google/swiftshader fallback adapter (#5450, run 42979924558); every tool records the adapter and
-# exits 1 on any other (adapterMismatch in tools/lib/webgpu-chrome-args.cjs). Dispatch only: it never runs on a
-# push except a PR touching the census tools, so it costs no CI minutes otherwise. Counts are exact for the deterministic jump scenario;
+# exits 1 on any other (adapterMismatch in tools/lib/webgpu-chrome-args.cjs). It runs on merge trains whose cars
+# touch track, car or render code (#15811: 8 days of frame growth went unseen without that), on a ready PR touching the
+# census tools, and on dispatch; never on a draft. Counts are exact for the deterministic jump scenario;
 # software skips batches, so they are NOT hardware numbers. Issue #4783.
 on:
   # A new workflow file cannot be dispatched until it is on the default branch, so the PR that adds it runs it
-  # too, only when the census tools or this file change.
+  # too. The js/ paths count on train/ heads only: the scope job below.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
@@ -21,6 +22,10 @@ on:
       - "tools/gfx/gpu-mem-census.mjs"
       - "tools/gfx/gpu-mem-webgpu.mjs"
       - "tests/data/pass-census-park.json"
+      - "js/track/**"
+      - "js/circuits/**"
+      - "js/car/**"
+      - "js/render/**"
   workflow_dispatch:
     inputs:
       track:
@@ -32,8 +37,32 @@ permissions:
   contents: read
 
 jobs:
-  census:
+  # A train always runs. A ready PR runs only when it touches the census tools: its js/ changes are counted on its train.
+  scope:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || startsWith(github.head_ref, 'train/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'train/') }}
+        with:
+          persist-credentials: false
+          fetch-depth: 2   # the merge ref and its first parent, the base
+      - id: scope
+        env:
+          READ_DIFF: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'train/') }}
+        run: |
+          run=true
+          # An unreadable diff runs the census: a skipped count is what #15811 was about.
+          if [ "$READ_DIFF" = true ] && files=$(git diff --name-only HEAD^1 HEAD); then
+            grep -qE '^(\.github/workflows/perf-census-webgpu\.yml|tools/gfx/(pass-census|pass-census-lib|res-scale-census|gpu-mem-census|gpu-mem-webgpu)\.mjs|tests/data/pass-census-park\.json)$' <<< "$files" || run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+  census:
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
     # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
     runs-on: ubuntu-24.04
     # 4.3-7.4 min a run (the last 15 non-skipped runs, 2026-12-08); 10 caps a hang instead of burning 25 (#9371).
@@ -76,6 +105,13 @@ jobs:
               --baseline tests/data/pass-census-park.json --json "artifacts/census/park-$track-$cam-$tier.json" || fail=1
           done; done; done
           exit $fail
+      # #15811: one warning and one summary table with every changed count, old and new, and the train's cars. The PR body
+      # is untrusted text: it goes in through env, and only PR numbers and plain branch names come out of it.
+      - name: Name the changed counts and the train's cars
+        if: ${{ !cancelled() }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node tools/gfx/pass-census-lib.mjs --report artifacts/census --baseline tests/data/pass-census-park.json
       # #4783 row 3: requested WebGPU bytes by format (createTexture / createBuffer minus destroy), desktop and phone tier.
       - name: GPU memory census (WebGPU)
         if: ${{ !cancelled() }}
@@ -95,5 +131,5 @@ jobs:
       - name: Advisory census failed or timed out
         if: ${{ failure() || cancelled() }}
         run: |
-          echo "::warning title=WebGPU perf census did not finish::The advisory census failed, hit its 10 min cap (it takes ~5 min) or was cancelled. It blocks nothing; see this job's log."
+          echo "::warning title=WebGPU perf census did not pass::The advisory census failed (a changed count is named in its own warning), hit its 10 min cap (it takes ~5 min) or was cancelled. It blocks nothing; see this job's log."
           echo "**WebGPU perf census: failed, timed out or cancelled (advisory)** — see the job log." >> "$GITHUB_STEP_SUMMARY"

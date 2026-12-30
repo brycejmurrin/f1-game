@@ -82,7 +82,7 @@ test("short screens collapse tools without dropping them; wide screens expand th
 // and the summary is display:none: every tab, scope, RESET and COPY behind a door with no handle.
 test("tools fold on the sheet's own density, never on window height alone", () => {
   const h = boot(true), tools = h.sheet.querySelector("details");
-  assert.equal(h.query(), "(max-width: 600px)", "the only window fact is the narrow width the CSS also reads");
+  assert.equal(h.query(), "(max-width: 600px), (orientation: portrait)", "narrow windows and portrait bottom sheets expose the summary");
   h.media.matches = false; h.resize();
   assert.equal(tools.open, true, "a short window whose sheet is not compact keeps its tools open");
   h.sheet.dataset.density = "compact"; h.density();
@@ -92,6 +92,18 @@ test("tools fold on the sheet's own density, never on window height alone", () =
   assert.equal(tools.open, false, "reopening a compact editor starts folded");
   h.sheet.dataset.density = "normal"; h.density();
   assert.equal(tools.open, true, "leaving compact hides the summary, so the tools must be open");
+});
+
+test("opening with focus in the tools folds on entry even if density arrives late", () => {
+  for (const late of [false, true]) {
+    const h = boot(true, false, true), tools = h.sheet.querySelector("details");
+    h.media.matches = false; h.resize();
+    if (!late) h.sheet.dataset.density = "compact";
+    h.action.focus(); h.root.hidden = false; h.observe();
+    if (late) { h.sheet.dataset.density = "compact"; h.density(); }
+    assert.equal(tools.open, false);
+    assert.equal(h.doc.activeElement, tools.querySelector("summary"));
+  }
 });
 
 test("a tool keeps focus and stays visible when the sheet becomes compact", () => {
@@ -289,7 +301,7 @@ test("a portrait window docks the editor workspace as a bottom sheet", async () 
   const { cssRules } = await import("../helpers/css-rules.mjs");
   const css = fs.readFileSync(new URL("../../css/tuner.css", import.meta.url), "utf8");
   const sel = ":is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]";
-  const rule = cssRules(css).find((r) => r.selector === sel && r.context.some((c) => /orientation:\s*portrait/.test(c)));
+  const rule = cssRules(css).find((r) => r.selector === sel && r.decls.has("height") && r.context.some((c) => /orientation:\s*portrait/.test(c)));
   assert.ok(rule, "the portrait block targets the four editor workspaces");
   assert.equal(rule.decls.get("bottom"), "0");
   assert.equal(rule.decls.get("top"), "auto");

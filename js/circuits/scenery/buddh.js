@@ -495,7 +495,7 @@
       //     barrier, marshal post, low sponsor hoarding along the inside kerb.
       tyreWall(0.496, 0.536, 1, 13, TYRECAP);
       marshalPost(K(0.515), 1, 24);
-      sponsorHoarding(0.498, 0.534, 1, 10, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.498, 0.534, 1, 10.45, { step: 12, palette: BOARDS });
 
       // 13. TURN 12, CLIMBING OUT OF THE BOWL (0.565 / +1 / 28) — camera tower
       //     on the infield covering the whole complex, tree pair behind it.

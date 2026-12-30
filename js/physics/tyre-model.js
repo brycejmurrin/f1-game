@@ -680,6 +680,12 @@ const TyreModel = (function () {
     if (Number.isFinite(wetness)) return wetness >= RAIN ? 2 : wetness >= WET_ROAD ? 1 : 0;
     return weather === "rain" || weather === "storm" || weather === "snow" ? 2 : weather === "wet" ? 1 : 0;
   }
+  // WET TRACTION (#15216): the whole grip loss at a standstill, none by TRACTION_V (vStd), exactly 1 in the dry (docs/PHYSICS.md).
+  const TRACTION_V = 40;
+  function tractionMul(grip, wetness, speedStd) {
+    if (!(wetness > 0) || !(speedStd < TRACTION_V)) return 1;
+    return 1 - clamp(1 - grip, 0, 1) * Math.min(1, wetness / WET_ROAD) * (1 - speedStd / TRACTION_V);
+  }
   function classForTread(tread) { return tread === 2 ? "wet" : tread === 1 ? "inter" : null; }
   function bestTread(w) {
     const g0 = weatherGrip(0, w), g1 = weatherGrip(1, w), g2 = weatherGrip(2, w);
@@ -1159,7 +1165,7 @@ const TyreModel = (function () {
     // A WET ROAD AT THE LIGHTS FITS THE WEATHER'S TREAD to a car that carries its
     // own garage slick (the player, a MY TEAM mate), as the field is fitted. The
     // garage does not show the race's weather when the set is chosen, and a slick
-    // on a wet road is 0.72 grip against a field at 0.97: with wear off there is
+    // on a wet road is 0.52 grip against a field at 0.75: with wear off there is
     // no pit lane at all, and with wear on it was a forced stop on lap 1 that a
     // 3-lap race never recovers (Bryce's decision, #5251). A treaded set of their
     // own stays theirs; the garage slick comes back at a stop on a dry road.
@@ -1199,7 +1205,7 @@ const TyreModel = (function () {
   return {
     isLevel, lateralCurve, CURVE_PEAK_X, CURVE_PEAK_X_F, CURVE_FLOOR_R, CURVE_FALL_W_R, CURVE_HOLD_R, MIN_LIFE_LAPS,
     freeze, thaw, optTemp, brakeBeta, brakeFront, arcTemps, T_WINDOW, BLIST_OVER,
-    classRecord, optionRecord, startRecord, AI_CLASS, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, RAIN,
+    classRecord, optionRecord, startRecord, AI_CLASS, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, tractionMul, RAIN,
     aquaInto, DROP_LIN, DROP_CLIFF, LONG_SHARE, FUEL_LOAD,
     create,
     _t: Object.freeze({

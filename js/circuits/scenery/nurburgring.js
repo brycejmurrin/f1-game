@@ -291,7 +291,7 @@
         h: 1.25, step: 10,
         palette: [[0.78, 0.10, 0.12], [0.92, 0.92, 0.90], [0.08, 0.20, 0.46]].flatMap((c) => [c, c, c]),
       });
-      sponsorHoarding(0.105, 0.200, 1, 10.1, { h: 1.2, step: 10,
+      sponsorHoarding(0.105, 0.200, 1, 10.13, { h: 1.2, step: 10,
         palette: [[0.95, 0.78, 0.10], [0.92, 0.92, 0.90], [0.78, 0.10, 0.12]].flatMap((c) => [c, c, c]) });
       // Sponsor boards in 36 m one-colour blocks (#15316): the ring's red and white, with yellow and dark blue.
       {
