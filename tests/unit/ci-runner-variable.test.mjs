@@ -1,5 +1,5 @@
 // ci-runner-variable — the runner label as a repo variable (D-RUNNER): which jobs may read it, the fork fallback,
-// and that with no variable set every job still resolves to `ubuntu-latest`. docs/TESTING.md §CI runners.
+// the Node suites on a literal Ubicloud label, and that every other job resolves to a GitHub-hosted runner. docs/TESTING.md §CI runners.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,8 @@ const workflows = fs.readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
   .map((f) => ({ file: f, doc: parseYAML(fs.readFileSync(path.join(WF_DIR, f), "utf8")) }));
 
 // The ONLY jobs whose runner may come from a repo variable, and the variable each reads. Land, the gate, Pages, the
-// deploy, the Node suites, the guards and the lints are not here: they stay literal `ubuntu-latest`.
+// deploy, the guards and the lints are not here: they stay literal `ubuntu-latest`. Nor are the Node suites:
+// their Ubicloud label is a literal in the expression (UBICLOUD below), read from no variable.
 const ALLOWED = {
   "browser-group.yml:group": "APEX_BROWSER_RUNNER",
   "ci.yml:selected": "APEX_CI_BROWSER_RUNNER",
@@ -26,6 +27,11 @@ const EXPR = {
   "browser-group.yml:group": "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-24.04' }}",
   "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}",
 };
+
+// The Node suites on Ubicloud (2026-12-30, Bryce "Let's try ubicloud directly"). The guard shards tried it for one
+// ready run (52732221392) and came back: tooling C redded a load-scaled bench there.
+const UBICLOUD_JOBS = ["ci.yml:node-suites"];
+const UBICLOUD = "${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}";
 
 function jobs() {
   const out = [];
@@ -40,11 +46,14 @@ function resolve(expr, ctx) {
     .replace(/\bvars\.(\w+)/g, (_, n) => JSON.stringify(ctx.vars[n] ?? ""))
     .replace(/\bgithub\.event\.pull_request\.head\.repo\.full_name\b/g, JSON.stringify(ctx.headRepo ?? ""))
     .replace(/\binputs\.concurrency_key\b/g, JSON.stringify(ctx.inputs?.concurrency_key ?? ""))
+    .replace(/\bgithub\.head_ref\b/g, JSON.stringify(ctx.headRef ?? ""))
+    .replace(/\bstartsWith\(/g, "__startsWith(")
     .replace(/\bgithub\.event_name\b/g, JSON.stringify(ctx.event))
     .replace(/\bgithub\.repository\b/g, JSON.stringify("brycejmurrin/f1-game"))
     .replace(/[!=]=/g, (op) => (op === "!=" ? "!==" : "==="));
   // A context left unsubstituted is an undeclared name: strict-mode Function throws a ReferenceError on it.
-  return Function(`"use strict"; return (${body});`)();
+  // GitHub's startsWith is case-insensitive.
+  return Function("__startsWith", `"use strict"; return (${body});`)((a, b) => String(a).toLowerCase().startsWith(String(b).toLowerCase()));
 }
 
 test("only the two browser jobs read a runner variable", () => {
@@ -61,10 +70,10 @@ test("only the two browser jobs read a runner variable", () => {
   }
 });
 
-test("land, gate, Pages, deploy, the Node suites, the guards and the lints stay on literal ubuntu-latest", () => {
+test("land, gate, Pages, deploy, the guards and the lints stay on literal ubuntu-latest", () => {
   // lints installs apt packages (glslang, shellcheck), go and cargo binaries: it stays GitHub-hosted.
   const must = ["ci.yml:guards", "ci.yml:lints", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select",
-    "ci.yml:node-suites", "ci.yml:guards-a", "ci.yml:guards-b", "ci.yml:guards-c", "ci.yml:guards-d"];
+    "ci.yml:guards-a", "ci.yml:guards-b", "ci.yml:guards-c", "ci.yml:guards-d"];
   // (No other job reads a variable at all: the first test's reader map is exact.)
   for (const f of ["land.yml", "pages.yml"]) {
     const wf = workflows.find((w) => w.file === f);
@@ -88,10 +97,31 @@ test("unset browser variables use ubuntu-24.04 for every event", () => {
   }
 });
 
-// Ubicloud stopped starting jobs on 2026-12-29 and held every PR's Node and guard jobs; Bryce: "fix by removing ubicloud".
-test("no workflow names Ubicloud as a runner", () => {
-  assert.ok(jobs().length > 0);
-  for (const { key, job } of jobs()) assert.doesNotMatch(JSON.stringify(job["runs-on"] ?? ""), /ubicloud/i, key);
+// Ubicloud was removed on 2026-12-29 (it stopped starting jobs) and retried on 2026-12-30 with a literal label.
+test("the Node suites, and no other job, carry the literal Ubicloud expression", () => {
+  const named = jobs().filter(({ job }) => /ubicloud/i.test(JSON.stringify(job["runs-on"] ?? ""))).map((j) => j.key).sort();
+  assert.deepEqual(named, [...UBICLOUD_JOBS].sort());
+  for (const key of UBICLOUD_JOBS) assert.equal(jobs().find((j) => j.key === key)?.job["runs-on"], UBICLOUD, key);
+});
+
+test("no repo variable can route the Ubicloud jobs: APEX_CI_NODE_RUNNER is nowhere in ci.yml", () => {
+  assert.doesNotMatch(fs.readFileSync(path.join(WF_DIR, "ci.yml"), "utf8"), /APEX_CI_NODE_RUNNER/);
+  assert.doesNotMatch(UBICLOUD, /\bvars\./);
+  const own = { event: "pull_request", headRepo: "brycejmurrin/f1-game", headRef: "claude/some-topic" };
+  for (const vars of [{}, { APEX_CI_NODE_RUNNER: "ubuntu-latest" }, { APEX_CI_NODE_RUNNER: "ubicloud-standard-2" }]) {
+    assert.equal(resolve(UBICLOUD, { ...own, vars }), "ubicloud-standard-4");
+  }
+});
+
+test("the Ubicloud expression is GitHub-hosted for a fork, a train call, every non-PR event and a merge-train head", () => {
+  const own = { event: "pull_request", headRepo: "brycejmurrin/f1-game", headRef: "claude/some-topic", vars: {} };
+  assert.equal(resolve(UBICLOUD, own), "ubicloud-standard-4", "a normal same-repository PR runs on Ubicloud");
+  for (const ctx of [
+    { ...own, headRepo: "someone/fork" }, { ...own, inputs: { concurrency_key: "pages-1" } },
+    ...["workflow_dispatch", "workflow_call", "push", "pull_request_target", "schedule"].map((event) => ({ ...own, event })),
+    // Bryce 2026-12-01, "Trains on GitHub runners": train #8084 lost node-suites to a Ubicloud checkout network drop.
+    ...["train/8084", "train-next/8085", "Train/8084"].map((headRef) => ({ ...own, headRef })),
+  ]) assert.equal(resolve(UBICLOUD, ctx), "ubuntu-latest", JSON.stringify(ctx));
 });
 
 test("set variable: own code gets the label, fork code falls back", () => {
