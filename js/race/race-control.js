@@ -861,13 +861,21 @@ const RaceControl = (function () {
       st.held = Math.max(st.scriptHeld, st.wxHeld);
       st.heldCause = !st.held ? "" : st.scriptHeld >= st.wxHeld ? st.scriptCause : "STORM";
       if (st.holdOwned && st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
-        if (!endLeadClear(st.held)) return st.held;
-        if (st.held === LEVEL.GREEN) dropToGreen();
+        // A lower hazard can outlive the hold: hand off to it directly, with no green gap until the next query (#15457).
+        const pic = enabled && port.ownsRaceControl()
+          ? resolveHazards(DebrisWorld.active() ? DebrisWorld.hazards() : NO_HAZARDS, st.stopPic, port.networkActive()) : null;
+        const hazard = pic && pic.level > st.held && !(st.capHoldT > 0 && pic.level <= st.capHoldLevel) ? pic : null;
+        // Never up from here: a picture that outgrew the flag keeps it, and the hazard loop escalates.
+        const next = hazard ? Math.min(hazard.level, st.caution.level) : st.held;
+        if (next < LEVEL.VSC && !endLeadClear(st.held)) return st.held;
+        if (next === LEVEL.GREEN) dropToGreen();
         else {
           const prev = st.caution.level;
-          st.caution.level = st.held; st.caution.sector = -1; st.caution.frac = 0;
-          st.caution.cause = st.heldCause; st.caution.sinceT = 0; st.caution.phase = "";
-          flag(prev, st.held);
+          st.caution.level = next; st.caution.sector = hazard ? hazard.sector : -1; st.caution.frac = hazard ? hazard.frac : 0;
+          st.caution.cause = !hazard ? st.heldCause : hazard.level > next ? LABEL[next] : hazard.cause; st.caution.sinceT = 0; st.caution.phase = "";
+          // A new episode, as the green drop made it: the hold is exempt from the cap, so its time is not the hazard's.
+          if (hazard) { st.holdOwned = false; st.stopOwned = hazard.fromStop; st.flagAgeT = 0; st.flagPeak = next; }
+          flag(prev, next);
         }
         publish();
       }

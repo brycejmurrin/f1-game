@@ -98,7 +98,14 @@ const DesktopGraphics = (() => {
     if (!panel || typeof GLX === "undefined" || panel.querySelector("[data-desktop-graphics]")) return;
     // "Use preset" names what the CURRENT preset gives (GfxQuality.presetDefault), so the rules live in one place. A phone's
     // 90 px stepper cell fits "Preset" (every phone row is off by preset); the option's aria-label keeps the full value.
-    const presetOn = effect => GfxQuality.presetDefault(effect, GfxQuality.current()) ? "On" : "Off";
+    const presetOn = effect => (effect === "envProbe" ? probeOn() : GfxQuality.presetDefault(effect, GfxQuality.current())) ? "On" : "Off";
+    // What RendererPicker.envProbeOn answers with no Graphics details choice: the saved CAR REFLECTIONS pick, then the
+    // preset. Asked here because envProbeOn reads the choices once per boot, so a choice just cleared still counts there.
+    function probeOn() {
+      const saved = GameStore.store.raw("apex26.tlxEnvProbe");
+      if (saved === "1") return !GfxQuality.tvTier();
+      return saved !== "0" && !PerfGov.softwareRaster() && GfxQuality.presetDefault("envProbe", GfxQuality.current());
+    }
     const values = effect => [["", presetLabel(presetOn(effect), GLX.isMobile, window.innerWidth)], ["on", "On"], ["off", "Off"]];
     const nameOption = (sel, effect) => sel.options[0]?.setAttribute("aria-label", `Use preset (${presetOn(effect)})`);
     const RULES = { high: "on from HIGH", ultra: "on from ULTRA", extreme: "EXTREME and APEX", apex: "APEX only", cinema: "EXTREME and APEX, in garage, photo and replay" };

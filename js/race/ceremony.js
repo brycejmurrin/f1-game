@@ -324,7 +324,10 @@ var RaceCeremony = (function () {
       phase = "classified";
       publish();
       const pl = G.player;
-      const skipCool = !!(pl && (pl.retired || pl.dsq));
+      // The race time limit can end it with the player still on the road: a frozen car has no lap to drive (#15457).
+      // LAST OUT's winner is marked `finished` only after settlement, so it is not one of those.
+      const unfinished = pl?.finished === false && !(typeof LastOut !== "undefined" && LastOut.run?.survivor() === pl);
+      const skipCool = !!(pl && (pl.retired || pl.dsq || unfinished));
       if (skipCool) skipped = true;
       enter(skipCool ? "parcFerme" : "cooldown");
       return true;

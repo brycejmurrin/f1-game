@@ -50,6 +50,8 @@ A Codex thread may orchestrate in parallel with Claude or as the fallback when C
 - **Launch a worker that owns a PR** only under D-#14153. Unattended launches stay off. The authorized primary
   verifies the no-bypass deletion and rewrite rules on `claude/codex-admission-ledger` and records initialization
   and read-back separately. Never initialize a missing ledger as part of a launch.
+  One yes from Bryce, in the Codex chat or the Claude chat, quoted with its time, covers one named launch (its issue
+  number): nobody asks again in the other chat. It covers no other launch, no relaunch and no wider wave.
   Use `node tools/ci/codex-launch.mjs` for each step. A live Codex orchestrator uses its own runtime
   `CODEX_THREAD_ID` and connector ACTIVE or FALLBACK on #8679, which must be the newest Codex seat there. The issue
   carries `lane:codex` and no other lane, at reserve and at deliver. No launch on an unread or stale board or ledger.
