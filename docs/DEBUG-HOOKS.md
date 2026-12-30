@@ -3157,11 +3157,10 @@ without a pit model, cross the strip's inner edge.
 every circuit carries the built complex (`TrackPit`, `js/track/core/pit.js`):
 a lane beside the road behind the pit wall and the bays on the row — the FULL
 set on permanent circuits, the STREET set between a street circuit's walls
-(10.6 m; Jeddah paints its row without bays). `lane` is `null` there because the
-road carries the geometry. The PAINTED strip on the road — the outermost strip
-across the window — survives only for a def that opts into `pit.mode: "narrow"`
-and for a track built without a model; `js/race/pit-lane.js` records the two
-earlier driveable-lane attempts that motivated it.
+(10.6 m; Jeddah paints its row without bays). Only a track built without a model
+(a test fixture) falls back to the outermost strip of the road across the window,
+and nothing is painted for it; `js/race/pit-lane.js` records the two earlier
+driveable-lane attempts that motivated that strip.
 
 So the limiter applies to a car that has CALLED a stop and is in the window —
 an unarmed car never sees a speed cap, and a car beached off the road never
