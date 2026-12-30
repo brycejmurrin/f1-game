@@ -311,8 +311,10 @@ var AiPitWall = (function () {
     rampMemo.set(arc, r);
     return r;
   }
-  /** A table read at `t` seconds. Past its end the road is settled, so the last step's rate holds. */
+  /** A table read at `t` seconds. Past its end the road is settled, so the last step's rate holds; before the change
+   *  starts (t < 0, a late MIXED start) the road is the one it starts from, so the first step's does. */
   function rampAt(table, t) {
+    if (t < 0) return t / RAMP_STEP * table[1];
     const k = Math.max(0, Math.round(t / RAMP_STEP)), n = table.length - 1;
     return k <= n ? table[k] : table[n] + (k - n) * (table[n] - table[n - 1]);
   }
