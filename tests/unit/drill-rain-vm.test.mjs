@@ -83,15 +83,20 @@ async function rainDrill() {
   };
   const host = G.drills();
   /** One rep (until "rep") or the settled set (until "set"); an array of [mode, off] gives each rep its own driver. */
-  function drive(mode, off, { until = "rep", maxS = 120 } = {}) {
+  function drive(mode, off, { until = "rep", maxS = 120, park = 0 } = {}) {
     const before = host.lastResult(), watch = repWatch(host, until);
-    let k = 0, rep = host.state()?.rep?.i;
+    let parked = 0, stopping = false, k = 0, rep = host.state()?.rep?.i;
     for (let i = 0; i < 60 * maxS; i++) {
       const [m, o] = Array.isArray(mode) ? mode[k] : [mode, off];
-      g.apex.act(pursue(m, o), 1 / 60, 1);   // game.js ticks its host inside act()
+      // park (s): the first time the groove is under the car, brake to rest in it and stand there that long.
+      const p = G.player;
+      if (parked < park * 60 && !stopping) stopping = WA.dryLine(p.s / G.track.total, p.x) >= 0.9;
+      const rest = stopping && p.speed < 0.5;   // off the pedals at rest: a held brake is reverse, which fails the run
+      if (rest && ++parked >= park * 60) stopping = false;
+      g.apex.act(stopping ? { ...pursue(m, o), throttle: false, brake: !rest } : pursue(m, o), 1 / 60, 1);   // game.js ticks its host inside act()
       const last = host.lastResult();
       const r = watch(last && last !== before ? last : null);
-      if (r) return r;
+      if (r) return Object.assign(r, { parkedS: parked / 60 });
       if (host.state()?.rep?.i !== rep) { rep = host.state()?.rep?.i; k++; }
     }
     return null;
@@ -143,7 +148,7 @@ test("Wet Weather Lines: a deterministic score over two reps on one seed, tiers 
       const refs = JSON.parse(readFileSync(REFS, "utf8"));
       refs.rain = {
         how: "WRITE_REFS=1 node --test tests/unit/drill-rain-vm.test.mjs: 10 runs of the Monza sector-3 Wet Weather Lines drill (road held at 0.18, slicks), one boot, RETRY between runs, a pure-pursuit driver at 34-37 m/s aimed at the groove offset by 0, ±1..±4 m, and one at the centreline",
-        metric: "% of the sector's frames with WeatherArc.dryLine >= 0.5 under the car (js/learn-drills/rain-groove.js score)",
+        metric: "% of the sector's metres with WeatherArc.dryLine >= 0.5 under the car (js/learn-drills/rain-groove.js score)",
         rule: "bronze = the centreline driver's share; gold = the on-groove driver's share - 5; silver = halfway; whole %, floored; gold needs a clean run",
         runs,
         tiers: deriveRainTiers(runs),
@@ -184,6 +189,27 @@ test("Wet Weather Lines: RETRY restarts the set at rep 1; 3 reps settle on the m
   const saved = rows[key];
   assert.equal(saved.medal, "silver");
   assert.equal(saved.best, round2(r.value), "the store keeps the best to 0.01");
+});
+
+test("Wet Weather Lines: 60 s parked in the groove moves the centreline driver's share by under 3 points (#15388)", { timeout: 600000 }, () => {
+  const ref = JSON.parse(readFileSync(REFS, "utf8")).rain, centre = ref.runs.find((x) => x.mode === "centre" && x.off === 0).share;
+  run.retry();
+  const r = run.drive("centre", 0, { park: 60, maxS: 240 });
+  assert.ok(r, "the rep finished");
+  assert.ok(r.clean, r.reason);
+  assert.ok(r.parkedS >= 60, "the car stood in the groove: " + r.parkedS + " s");
+  assert.ok(Math.abs(r.value - centre) < 3, `parked ${r.value.toFixed(2)} % vs ${centre} %`);
+});
+
+test("sample() weighs new metres: standing, or backing up and re-driving, adds nothing (#15388)", () => {
+  const ctx = vm.createContext({ DrillRegistry: undefined, WeatherArc: { grooveX: () => 0, dryLine: (f, x) => (x === 0 ? 1 : 0) } });
+  vm.runInContext(readFileSync(absSrc("js/learn-drills/rain-groove.js"), "utf8") + ";globalThis.RainDrill = RainDrill;", ctx, { filename: absSrc("js/learn-drills/rain-groove.js") });
+  const player = { s: 0, x: 0, prog: 0 }, G = { player, track: { total: 1000 }, gripMult: () => 0.9 }, acc = {};
+  const at = (prog, x) => { player.s = player.prog = prog; player.x = x; ctx.RainDrill.sample(G, acc); };
+  at(0, 0); at(10, 0); for (let i = 0; i < 500; i++) at(10, 0);
+  at(5, 0); at(10, 0); at(40, 5);
+  assert.deepEqual([acc.n, acc.inG, acc.nOut], [40, 10, 30]);
+  assert.equal(ctx.RainDrill.score(G, { clean: true, seconds: 20 }, acc).value, 25);
 });
 
 test("a failed run (clean:false) scores value 0 and earns no medal, a clean one scores its share (#7713)", () => {

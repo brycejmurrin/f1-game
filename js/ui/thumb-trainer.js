@@ -232,7 +232,8 @@ const ThumbTrainer = (function () {
     const sx = sketch.getContext("2d"), tx = time.getContext("2d");
     let name = corner && CORNERS.some(c => c.name === corner) ? corner : (best.last && CORNERS.some(c => c.name === best.last) ? best.last : "T6");
     let running = false, countdown = 0, t0 = 0, lastNow = 0, raf = 0, timer = 0, rec = [], colors = {}, preset = "yours";
-    const keys = { left: false, right: false, brake: false, gas: false };
+    const input = typeof Input !== "undefined" ? Input : null;
+    const heldKeys = new Map();   // physical key -> "left" | "right" | "brake" | "gas"
     pick.value = name;
     const SPEEDS = [[0.5, "½×"], [0.75, "¾×"], [1, "1×"]];
     let speed = SPEEDS.some(s => s[0] === best.speed) ? best.speed : 0.5;
@@ -248,11 +249,12 @@ const ThumbTrainer = (function () {
       colors = { fs: Math.max(0.8, (parseFloat(getComputedStyle(scoreEl).fontSize) || 15) / 15), bg: css("--surf-1") || css("--bg"), text: css("--text"), dim: css("--dim"), line: css("--card-line"), target: css("--surf-3"),
         brake: css("--red"), gas: css("--faster"), right: css("--zone"), left: css("--spark"), font: css("--font-ui") || "system-ui" };
     }
-    // The drill reads the buttons the race reads. Keys are the desktop fallback (← → steer, ↓ brake, ↑ gas).
+    // The drill reads the buttons the race reads. Keys are the desktop fallback: the player's bindings (onKey).
     function sample() {
-      const lv = typeof Input !== "undefined" && Input.touchLevels ? Input.touchLevels() : { brake: 0, gas: 0, left: 0, right: 0 };
-      const left = Math.max(lv.left, keys.left ? 1 : 0), right = Math.max(lv.right, keys.right ? 1 : 0);
-      return { s: left && !right ? -left : right && !left ? right : 0, b: Math.max(lv.brake, keys.brake ? 1 : 0), g: Math.max(lv.gas, keys.gas ? 1 : 0) };
+      const lv = input?.touchLevels ? input.touchLevels() : { brake: 0, gas: 0, left: 0, right: 0 };
+      const key = action => { for (const a of heldKeys.values()) if (a === action) return 1; return 0; };
+      const left = Math.max(lv.left, key("left")), right = Math.max(lv.right, key("right"));
+      return { s: left && !right ? -left : right && !left ? right : 0, b: Math.max(lv.brake, key("brake")), g: Math.max(lv.gas, key("gas")) };
     }
 
     // Size the panel to the free screen between the real buttons: the column between the two docks, or the band above
@@ -602,11 +604,32 @@ const ThumbTrainer = (function () {
         ` Red brake, green gas; amber is a coast (${COAST} of ${BRAKE_MAX} m/s² full brake), and a live brake never slows less.`;
     }
 
+    // The player's own key bindings (SETTINGS › CONTROLS) drive the drill. An arrow bound to nothing keeps its plain meaning.
+    const DRIVE = { left: "left", right: "right", brake: "brake", throttle: "gas" };
+    const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowDown: "brake", ArrowUp: "gas" };
+    const keyCode = e => {
+      const c = e.code && e.code !== "Unidentified" ? e.code : e.key;   // a TV remote sends no code
+      return c === "ShiftRight" ? "ShiftLeft" : c;                      // either Shift is one key, as in js/input/bindings.js
+    };
+    function keyDrives(e) {
+      const code = keyCode(e), rows = input?.keyBindings?.() || [];
+      const row = rows.find(a => a.codes.includes(code));
+      return row ? DRIVE[row.id] : ARROWS[e.key];
+    }
+    const dropKeys = () => heldKeys.clear();
     function onKey(e) {
-      const on = e.type === "keydown", k = e.key;
-      const map = { ArrowLeft: "left", ArrowRight: "right", ArrowDown: "brake", ArrowUp: "gas" };
-      if (!map[k] || e.target?.tagName === "SELECT") return;
-      keys[map[k]] = on;
+      const code = keyCode(e);
+      if (e.type === "keyup") {
+        if (!heldKeys.delete(code)) return;   // a release always lands, wherever focus went, so no key sticks
+      } else {
+        if (/^(Alt|Meta)/.test(code)) dropKeys();   // the OS can eat the releases that follow (js/input/input.js onKey)
+        const tag = e.target?.tagName;
+        // The corner picker keeps its arrows and type-ahead, a focused button its Space, and the browser its chords.
+        if (tag === "SELECT" || (tag === "BUTTON" && e.code === "Space") || e.ctrlKey || e.metaKey || e.altKey) return;
+        const action = keyDrives(e);
+        if (!action) return;
+        heldKeys.set(code, action);
+      }
       e.preventDefault();
       e.stopPropagation();
     }
@@ -628,6 +651,7 @@ const ThumbTrainer = (function () {
       stop();
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKey, true);
+      window.removeEventListener("blur", dropKeys);
       window.removeEventListener("resize", queue);
       document.removeEventListener("visibilitychange", onVis);
       cue.hidden = false; nodes["tt-explore"].hidden = true; nodes["tt-drill"].hidden = false; nodes["tt-view"].textContent = "PEDALS";
@@ -643,7 +667,7 @@ const ThumbTrainer = (function () {
       preview?.(false);
       // A thumb still down on a button that just hid may never send its lift (WebKit): release every hold here,
       // as a blur does, so nothing pressed in the drill is held into the next race.
-      if (typeof Input !== "undefined" && Input.reset) Input.reset();
+      input?.reset?.();
       if (hud) hud.hidden = was.hud;
       if (overlay) overlay.hidden = was.overlay;
       session = null;
@@ -662,11 +686,12 @@ const ThumbTrainer = (function () {
     if (hud) hud.hidden = false;
     preview?.(true);
     if (G?.getSteerMode && G.getSteerMode() !== "buttons") {
-      cue.textContent = "Your STEERING INPUT is not BUTTONS, so no arrows show. Use ← → on a keyboard, or set BUTTONS in SETTINGS › CONTROLS.";
+      cue.textContent = "Your STEERING INPUT is not BUTTONS, so no arrows show. Use your steering keys (← →) on a keyboard, or set BUTTONS in SETTINGS › CONTROLS.";
     } else idle();
     root.hidden = false;
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKey, true);
+    window.addEventListener("blur", dropKeys);
     window.addEventListener("resize", queue);
     document.addEventListener("visibilitychange", onVis);
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(queue) : null;

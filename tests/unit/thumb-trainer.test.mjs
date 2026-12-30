@@ -133,15 +133,16 @@ test("Escape and BACK are one door, and closing puts the title, HUD and dock bac
 
 // #7406: a run cut short by a frame gap (the app backgrounded) scored only the samples before it and saved a false best.
 // `held` is what the thumbs hold (Input.touchLevels), changeable mid-run: a run with no input saves nothing (#14493).
-function runHarness(ctx2d, seed, held = { brake: 0, gas: 1, left: 0, right: 0 }) {
+function runHarness(ctx2d, seed, held = { brake: 0, gas: 1, left: 0, right: 0 }, keyBindings) {
+  const listeners = {}, key = (e) => listeners[e.type]?.(e);
   const dom = makeDom(), store = new Map(seed ? [["apex26.thumbTrainer.best", seed]] : []), frames = [], clock = { now: 1000 };
   let timeouts = [];
   const sb = { Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document, devicePixelRatio: 1, innerWidth: 852, innerHeight: 393,
     Log: { info() {}, warn() {} }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
-    addEventListener() {}, removeEventListener() {}, performance: { now: () => clock.now },
+    addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener() {}, performance: { now: () => clock.now },
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; }, cancelAnimationFrame() {},
     setTimeout: (fn) => { timeouts.push(fn); return timeouts.length; }, clearTimeout() {}, queueMicrotask() {},
-    getComputedStyle: () => ({ getPropertyValue: () => "", fontSize: "15px" }), Dom: { safeInsets: () => ({ l: 0, r: 0, t: 0, b: 0 }), paintPressed() {} }, Input: { reset() {}, touchLevels: () => ({ ...held }) } };
+    getComputedStyle: () => ({ getPropertyValue: () => "", fontSize: "15px" }), Dom: { safeInsets: () => ({ l: 0, r: 0, t: 0, b: 0 }), paintPressed() {} }, Input: { reset() {}, touchLevels: () => ({ ...held }), keyBindings } };
   sb.window = sb;
   vm.runInNewContext(src("js/ui/thumb-trainer.js"), sb, { filename: absSrc("js/ui/thumb-trainer.js") });
   const TT = vm.runInNewContext("ThumbTrainer", sb);
@@ -153,7 +154,7 @@ function runHarness(ctx2d, seed, held = { brake: 0, gas: 1, left: 0, right: 0 })
   frames.length = 0;
   const go = () => { dom.byId("tt-go").click(); while (timeouts.length) { const t = timeouts; timeouts = []; t.forEach((fn) => fn()); } };
   const frame = (dt) => { clock.now += dt; const fn = frames.shift(); fn(clock.now); };
-  return { TT, s, dom, go, frame, frames, clock, store };
+  return { TT, s, dom, go, frame, frames, clock, store, key };
 }
 
 test("a run interrupted by a frame gap is dropped unscored; a full run still saves its best (#7406)", () => {
@@ -354,4 +355,68 @@ test("START from PEDALS returns to the corner view, and a run with no input save
   run();
   assert.equal(h.TT.readBest().T6, earned, "an idle run leaves the earned best alone");
   h.s.close();
+});
+
+// #15433: the page read the four arrow keys only, so A/D and rebound keys did nothing.
+test("the player's key bindings drive the trainer, the arrows still do, and the corner picker keeps its keys (#15433)", () => {
+  const ctx = vm.createContext({ Log: { info() {}, warn() {} } });
+  vm.runInContext(src("js/input/bindings.js"), ctx, { filename: absSrc("js/input/bindings.js") });
+  const InputBindings = vm.runInContext("InputBindings", ctx);
+  // The arrow a key gives is the timeline's one -1/0/+1 read, so score a whole run held on that key.
+  const run = (binds, press, target = { tagName: "BUTTON" }, corner = "T6") => {
+    const bindings = InputBindings.create({ onKeysChanged() {}, onPadBindingChanged() {}, activePad: () => null, tv: false });
+    binds(bindings);
+    const h = runHarness(null, null, { brake: 0, gas: 0, left: 0, right: 0 }, bindings.keyBindings);
+    h.s.choose(corner);
+    let used = 0;
+    const send = (type, key) => h.key({ type, target, preventDefault: () => used++, stopPropagation() {}, ...key });
+    h.go();
+    press(send);
+    let n = 0;
+    while (h.s.state().running && n++ < 2000) h.frame(16);
+    const parts = Object.fromEntries(h.dom.byId("tt-score").textContent.split(" · ").map(p => p.split(" ")).map(([k, v]) => [k, parseInt(v, 10)]));
+    h.s.close();
+    return { ...parts, saved: h.store.size > 0, used };
+  };
+  const K = (code, key, more) => ({ code, key, ...more }), none = () => {}, down = k => send => send("keydown", k);
+  const idle = run(none, none);
+  assert.equal(idle.saved, false);
+  const same = (got, want, what) => assert.deepEqual([got.Match, got.arrow, got.brake, got.gas], [want.Match, want.arrow, want.brake, want.gas], what);
+
+  const arrows = { left: K("ArrowLeft", "ArrowLeft"), right: K("ArrowRight", "ArrowRight"), brake: K("ArrowDown", "ArrowDown"), gas: K("ArrowUp", "ArrowUp") };
+  const letters = { left: K("KeyA", "a"), right: K("KeyD", "d"), brake: K("KeyS", "s"), gas: K("KeyW", "w") };
+  const want = Object.fromEntries(Object.entries(arrows).map(([id, k]) => [id, run(none, down(k))]));
+  for (const id of Object.keys(arrows)) {
+    assert.ok(want[id].saved && want[id].used, id + ": the arrow key is input");
+    const got = run(none, down(letters[id]));
+    assert.ok(got.saved, id + ": the letter is input");
+    same(got, want[id], id + ": the letter does what the arrow does");
+  }
+  assert.ok(want.right.arrow > want.left.arrow, "T6 turns right, so the two arrows score apart");
+
+  const rebind = b => b.setKeyBinding("right", 1, "KeyL");
+  same(run(rebind, down(K("KeyL", "l"))), want.right, "a rebound key steers");
+  assert.equal(run(rebind, down(letters.right)).saved, false, "the key it replaced does not");
+  const moved = b => { b.setKeyBinding("right", 0, "KeyJ"); b.setKeyBinding("right", 1, "KeyL"); };
+  same(run(moved, down(arrows.right)), want.right, "an arrow bound to nothing still steers");
+  same(run(b => b.setKeyBinding("brake", 0, "ArrowRight"), down(arrows.right)), want.brake, "an arrow bound elsewhere follows its binding");
+  same(run(b => b.setKeyBinding("right", 1, "ShiftLeft"), down(K("ShiftRight", "Shift"))), want.right, "either Shift is the one bound key");
+
+  for (const k of [letters.right, arrows.right]) {
+    const got = run(none, down(k), { tagName: "SELECT" });
+    assert.deepEqual([got.saved, got.used], [false, 0], k.code + " belongs to the corner picker");
+  }
+  assert.equal(run(none, down(K("KeyD", "d", { ctrlKey: true }))).used, 0, "a browser chord is left alone");
+  const space = b => b.setKeyBinding("brake", 1, "Space");
+  assert.equal(run(space, down(K("Space", " "))).used, 0, "Space still presses a focused button");
+  same(run(space, down(K("Space", " ")), { tagName: "BODY" }), want.brake, "and brakes otherwise");
+
+  // Two keys on one action: letting one go keeps the other; a release lands even from the picker.
+  same(run(none, send => { send("keydown", letters.right); send("keydown", arrows.right); send("keyup", arrows.right); }), want.right, "D still held");
+  const target = { tagName: "BUTTON" };
+  const let1 = run(none, send => { send("keydown", letters.right); target.tagName = "SELECT"; send("keyup", letters.right); }, target);
+  assert.equal(let1.saved, false, "no key sticks when focus moves to the picker");
+  for (const lost of [["blur", {}], ["keydown", K("AltLeft", "Alt", { altKey: true })], ["keydown", K("MetaLeft", "Meta", { metaKey: true })]]) {
+    assert.equal(run(none, send => { send("keydown", letters.right); send(...lost); }).saved, false, lost[0] + " " + (lost[1].code || "") + " lets go of a held key");
+  }
 });

@@ -35,7 +35,8 @@ radio with synthetic voice, custom teams and liveries, track-designer share link
 (`docs/TRACK-DESIGNER.md`), friend racing (WebRTC, 2-4 players), a 20-second
 instant-replay ring, 20 camera modes, rumble and vibration, wake lock, the share
 sheet, an installable offline PWA, phone-as-controller, 52 circuits including
-Madrid, and a full career mode (`docs/CAREER.md`).
+Madrid, and a full career mode (`docs/CAREER.md`). The camera, photo and comfort
+kit is recorded in `docs/notes/CAMERA-BROADCAST-KIT-2026-10-01.md`.
 
 ## Tier 1: the plans in this PR
 
@@ -43,12 +44,12 @@ Madrid, and a full career mode (`docs/CAREER.md`).
 |---|---|---|---|
 | 1 | Result and share image cards | Share text exists but images are what spread; pairs with Photo Studio and the daily challenge | share cards (`2026-10-04-share-cards.md`, archived) |
 | 2 | Stream overlay mode | Nothing exists; DOM-only, low risk, opens the game to streamers | stream overlay (`2026-10-04-stream-overlay.md`, archived) |
-| 3 | Highlight reel and clip export | Larger follow-up that reuses the replay and highlight systems | [highlight reel and clip export](2026-10-04-highlight-reel-clip-export.md) |
+| 3 | Highlight reel and clip export | Dropped: #1554 closed as not planned | highlight reel and clip export (`2026-10-04-highlight-reel-clip-export.md`, archived) |
 | 4 | Install shortcuts and an `.ics` race-weekend calendar | The manifest has no shortcuts; the calendar gives a reminder without Web Push, which needs a server | PWA shortcuts and calendar (`2026-10-04-pwa-shortcuts-calendar.md`, archived) |
 | 5 | Extend the colour-vision mode, and a captions pass | A colour-vision mode already ships (`cvdMode`: deutan, protan, tritan token remaps), but the plan's audit found 9 of 22 colour-coded meanings with no non-colour cue, and spotter calls with no caption | colour-blind and captions (`2026-10-04-colourblind-captions.md`, archived) |
 | 6 | Localisation | No i18n exists at all; the biggest plan here | [localisation](2026-10-04-localisation.md) |
 
-Suggested order: 1, 2, then 3 (it builds on 1). Plans 4 and 5 are independent and can
+Suggested order: 1, then 2 (3 is dropped). Plans 4 and 5 are independent and can
 interleave. Plan 6 touches the most files and should not run in parallel with
 other large UI work.
 
@@ -56,13 +57,13 @@ other large UI work.
 
 | Idea | Existing material to start from |
 |---|---|
-| Pit strategy panel and rival windows | [pit guidance plan](../research/PIT-GUIDANCE-STRATEGY-PLAN-2026-09.md): written, unbuilt. Tyre severity is authored for only ~7 of 52 circuits ([strategy and career depth](2026-09-30-strategy-career-depth.md)), which caps how good strategy can be |
+| Pit strategy panel and rival windows | [pit guidance plan](../research/PIT-GUIDANCE-STRATEGY-PLAN-2026-09.md): §2 to §4 are built (the plan's header records what shipped). Tyre severity is authored for only ~7 of 52 circuits ([strategy and career depth](2026-09-30-strategy-career-depth.md)), which caps how good strategy can be |
 | Mechanics backlog: brake temperature and fade, true lock-up and wheelspin, handling damage | [mechanics survey](../research/MECHANICS-OPPORTUNITY-SURVEY-2026-09-14.md), racing depth (`2026-09-15-racing-depth.md`, archived) |
 | Distinct AI personalities and visible mistakes | [AI personality plan](2026-09-30-ai-personality.md). Check what already merged before planning |
 | Manual pit-stop mini-game; cooldown lap, parc fermé and podium flow | Cooldown / parc fermé / podium plan: [2026-10-27-cooldown-podium.md](2026-10-27-cooldown-podium.md) (#1584). Manual pit-stop mini-game stays deferred (separate later issue). Wishlist origin: EA F1 25 forum (search snippet only). |
 | Spectate a friend's race | Send only car state over the existing friend connection and render locally |
 | Online play on track-designer circuits | Documented as unsupported in `docs/TRACK-DESIGNER.md` ("Limits", may be stale) |
-| Fair-play online: reduced collisions and a clean-racing score | F1 25's online collisions are a top complaint (secondary source). Plan: [fair-play online](2026-10-19-fair-play-online.md) (#1588) |
+| Fair-play online: reduced collisions and a clean-racing score | F1 25's online collisions are a top complaint (secondary source). Not built and not scheduled: #1588 was closed after the plan only ([fair-play online](2026-10-19-fair-play-online.md)) |
 | 2026 rules explainer ("why did I slow on the straight?") | Super-clipping and Overtake Mode already exist, so this is UI and onboarding |
 
 ## Tier 3: bigger bets and risks

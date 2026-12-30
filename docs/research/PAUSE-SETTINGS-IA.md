@@ -1,7 +1,9 @@
 # Pause + settings information architecture
 
-Updated 2026-09-15 after the code and rendered UI audit. Scope is the pause
-and settings sheets; the shared help page follows the same names and paths.
+Updated 2026-12-30: the page, door and pause-tile lists were re-read from
+`index.html` and `js/ui/settings-tabs.js` (the registry is the truth). Scope is
+the pause and settings sheets; the shared help page follows the same names and
+paths.
 
 Cited from `js/ui/settings-tabs.js`.
 
@@ -25,31 +27,40 @@ destinations are peers you bounce between).
 
 ## Locked decisions
 
-**Pause keeps RESUME in the fixed header.** RESTART | SETTINGS share the
-first scrolling row. HOW TO PLAY stays one tap away; STANDINGS is
-championship-only. Driving tools live together in Settings › Driving: coach,
-practice goals, pit strategy and session review. Pause has no duplicate Driving
-shortcut or practice controls.
-QUIT stays the final destructive action, followed by playback and build info.
+**Pause keeps RESUME first.** RESTART RACE and SETTINGS follow. A race-tools
+tray (`#pm-quick-doors`) holds STRATEGY, REVIEW, PRACTICE, PHOTO, HOW TO PLAY and
+REWIND & RETRY (REPLAY joins it from the replay buffer). STRATEGY, REVIEW and
+PRACTICE open their own session pages. STANDINGS and SKIP TO RESULTS are
+conditional. QUIT TO MENU stays the final destructive action, followed by
+playback and build info.
 
 **Settings is a drill-down stack, not tabs, not one long scroll.**
 
-Pages: `home` | `controls` | `driving` | `display` | `appearance` | `advanced` | `audio`.
+Pages: `home` | `controls` | `driving` | `display` | `appearance` | `a11y` |
+`advanced` | `audio` | `files` | `graphics` | `visual` | `progress` | `credits` |
+`practice` | `strategy` | `review`. `advanced` sits under `controls`; the last
+three have no home door and open from the pause tray.
 
 Settings home (`#pm-settings-index`, `.pm-doors`) is a door list:
 
-1. CONTROLS… — input, pedals and bindings.
-2. DRIVING… — coach, practice and strategy.
-3. DISPLAY… — interface, HUD and graphics.
-4. APPEARANCE… — theme, menu accent and HUD accent.
-5. STEERING & ASSISTS… — presets, response and aids.
-6. MUSIC & SOUND… — playback, effects and volume.
+1. CONTROLS… — steering, pedals and bindings.
+2. DRIVING AIDS… — presets, assistance, gears and coaching.
+3. HUD & CAMERA… — readouts, map and camera views.
+4. SCREEN LAYOUTS… — a jump into APPEARANCE's screen arranger.
+5. APPEARANCE… — themes, text size and backgrounds.
+6. ACCESSIBILITY… — motion, focus and colour cues.
+7. MUSIC & SOUND… — music, radio, spotter and voices.
+8. GRAPHICS… — renderer, resolution and effects.
+9. VISUAL STUDIO… — camera tuning, lighting and flybys.
+10. PROGRESS… — licence badges.
+11. SAVES & DATA… — preferences, storage and restore points.
+12. ABOUT & CREDITS… — data sources, licences and notices.
 
-STEERING & ASSISTS and MUSIC are in-sheet pages, with the same chrome as
-DISPLAY (`#advanced` / `#audioset` inside `.pm-groups`). Lighting and camera
-tuners open from DISPLAY › ADVANCED VISUALS. Their explanatory note says a
+ADVANCED INPUT & HANDLING and MUSIC & SOUND are in-sheet pages, with the same
+chrome as the others (`#advanced` / `#audioset` inside `.pm-groups`). Lighting
+and camera tuners open from VISUAL STUDIO › ADVANCED VISUALS. Their explanatory note says a
 race is required for the live preview; unavailable buttons stay disabled.
-BACK from a tuner returns to DISPLAY. BACK from a settings page returns to
+BACK from a tuner returns to VISUAL STUDIO. BACK from a settings page returns to
 home and restores focus to its originating door. BACK on home closes settings
 to pause or title. Escape follows the same visible BACK control.
 
@@ -57,31 +68,33 @@ Each settings visit starts at home. Entering a page focuses its first visible,
 enabled control after page updates. Hidden input sections and controls inside
 closed disclosures are skipped; the disclosure summary itself is reachable.
 
-**STEERING & ASSISTS is presets + OVERALL SPEED, then three stacked folds.** Presets
-are the always-visible primary (set everything). PACE is the field-wide
-slider, same heading + bare range as UI SIZE — it is not a handling feel
-and does not live inside a fold. FEEL holds tilt sensitivity and the
-four-way STEERING steps. AIDS holds driving help, racing line, adaptive
-buttons, and brake cue. ADVANCED stays the granular knobs (`#adv-extra`).
-Folds start closed. Summaries are disclosures (steel + rule + left
-chevron) and carry the live choice (`FEEL · NORMAL · TILT 6`). No intro
-paragraph — How to Play already covers this. Control ids stay.
+**STEERING & ASSISTS is presets + stacked folds** (the rule for what was one
+page, now spread over three). Presets are the always-visible primary (set
+everything) and head DRIVING AIDS, above the AIDS fold (driving help, racing
+line, adaptive buttons and haptics). CONTROLS holds the FEEL fold (the four-way
+STEERING steps and tilt sensitivity) and the door to ADVANCED INPUT & HANDLING.
+That page leads with OVERALL SPEED — the field-wide slider, same heading + bare
+range as UI SIZE; it is not a handling feel and does not live inside a fold — and
+keeps the granular knobs in `#adv-extra`. Folds start closed. Summaries are
+disclosures (steel + rule + left chevron) and carry the live choice
+(`FEEL · NORMAL`). No intro paragraph — How to Play already covers this. Control
+ids stay.
 
-**DRIVING starts with the coach setting and its latest tip.** PRACTICE A SECTION
-groups the goal picker, saved starting point and retry action. PIT STRATEGY
+**Session pages come from the pause tray.** PRACTICE groups the goal picker,
+saved starting point and retry action; practice stays limited to solo Time Trial
+and marks the session unscored after saving a starting point. PIT STRATEGY
 contains next tyres and stint/energy estimates. SESSION REVIEW groups tip counts
-and incidents; TECHNICAL DATA is a nested optional disclosure. The page refreshes
-availability on entry, including from title. Practice stays limited to solo Time
-Trial and marks the session unscored after saving a starting point.
+and incidents; TECHNICAL DATA is a nested optional disclosure. Availability
+refreshes on entry.
 
-**MUSIC is five closed folds.** MUSIC / SOUND / ENGINE TONE / YOUR TRACKS
-/ SPOTIFY. Summaries carry state (`MUSIC · ON · ALL`). ON/OFF lives
+**MUSIC & SOUND is closed folds.** MUSIC / SOUND / TEAM RADIO / ANNOUNCER /
+ENGINE TONE / YOUR TRACKS / SPOTIFY. Summaries carry state (`MUSIC · ON · ALL`). ON/OFF lives
 inside the fold body so a summary tap only opens. MUSIC and SOUND start
 closed, same as ENGINE TONE — the 2026-08 “leave the two most-used
 open” default was the DISPLAY wall again. Control ids stay.
 
-**DISPLAY starts with UI SIZE and groups the HUD, metrics, cockpit, renderer
-and advanced visual tuners in disclosures.** No reprint
+**HUD, renderer and visual tuners stay in disclosures** (HUD & CAMERA, GRAPHICS
+and VISUAL STUDIO; UI SIZE moved to APPEARANCE). No reprint
 HUD / RENDERER headings — the fold summaries are disclosures (steel +
 rule + left chevron, same language as COCKPIT). A plate made them copies
 of HALO / TURN CHASING. HUD fold: ON/OFF,
@@ -134,9 +147,8 @@ plate + `…`. Heading = steel + `--grad-rule`, not clickable. Disclosure
 = steel + rule + left chevron. Picker = `‹ value ›`.
 
 **No new class families.** Index reuses `.pm-doors`. Panels stay
-`.pm-group`. Sheet `h2#dlg-settings` reads SETTINGS / CONTROLS / DRIVING / DISPLAY /
-STEERING & ASSISTS / MUSIC & SOUND so the first-child `.pm-group-h` on those pages
-stays hidden.
+`.pm-group`. Sheet `h2#dlg-settings` reads the route title (breadcrumbed from
+SETTINGS), so the first-child `.pm-group-h` on those pages stays hidden.
 
 ## Rejected
 
@@ -155,7 +167,7 @@ Keyboard and controller prompts come from the same live binding tables as
 CONTROLS, including references within the racing and settings help.
 
 The driving coach explains its advisory role and shows its latest tip with a
-reason under SETTINGS › DRIVING. It never changes steering, throttle or brakes. Track-limit
+reason under SETTINGS › DRIVING AIDS. It never changes steering, throttle or brakes. Track-limit
 warnings and WRONG WAY remain visible across driving camera modes. Overtake
 reports the reason it cannot activate; automatic aero has an explicit HUD state.
 
