@@ -26,7 +26,7 @@ PR's tiers run the groups `pick-tests` names; a whole group (`remote-group.mjs <
 | change touches | verify with |
 |---|---|
 | docs or skills only | the docs-only fast path (AGENTS.md §The loop) |
-| the shell: `index.html`, `sw.js`, `version.json`, `manifest.json` | the floor (`tooling-fast --changed`) plus `npm run test:service-worker` and the read-only cache check `node tools/ci/bump-cache.mjs --check --json`; the PR runs the browser groups `pick-tests` names (`sw.js`: `offline-precache`, `stall-reload-sw`; `index.html`: `tiny`, `ui`, `baseline`; `version.json` and `manifest.json` route to `service-worker` only); skill `pwa-cache-service-worker` |
+| the shell: `index.html`, `sw.js`, `version.json`, `manifest.json` | the floor (`tooling-fast --changed`) plus `npm run test:service-worker` and the read-only cache check `node tools/ci/bump-cache.mjs --check --json`; the PR runs the browser groups `pick-tests` names (`sw.js`: `offline-precache`, `stall-reload-sw`; `index.html`: `tiny`, `ui`, `baseline`; `version.json` routes to `tooling-fast`; `manifest.json` to `service-worker` only); skill `pwa-cache-service-worker` |
 | tools, tests | `tooling-fast --changed` plus the touched test file; the full suite runs on the PR as `Structural guards` |
 | one circuit (`js/circuits/<id>.js`) | `node tools/track/verify-track.cjs <id>`; that circuit's foundation cases run on the PR (`tests/specs/circuit-foundation.spec.js` under APEX_CIRCUITS=<id>, or its ADAPTED spec) |
 | one subsystem with its own spec | the floor (`tooling-fast --changed`); the spec `select-specs` names runs on the PR |
@@ -230,8 +230,8 @@ screenshot, no DOM) spends SwiftShader minutes on physics the Node VM
 4. **Evidence in the PR:** the twin's pass line, the spec's per-test seconds
    from `tests/data/spec-timings.json` before and after, and the cases moved.
 
-Next, one per PR: `active-aero`, `aero-zones`, `parts-physics`, `new-hooks`,
-`collisions-deep`, `collision-ai-fixes`, `debris`. Whether a twin exists
+Next, one per PR: `active-aero`, `aero-zones`, `parts-physics`,
+`collisions-deep`, `collision-ai-fixes` (`new-hooks` and `debris` are ruled out: `NOT_PORTABLE` in `tools/ci/twinned-specs.mjs`). Whether a twin exists
 already: `TWINNED`; where one does, the port is step 3 alone.
 
 ## 5. Flaky tests

@@ -352,7 +352,7 @@ Measured on Node v22 in `docs/notes/NODE-DEBUGGING-2026-10-19.md`; skill `js-deb
 
 Run with `npm run test:<group>`. Every group below names an intentional set of
 specs; `npm run test:audit` fails if any test file belongs to none of them, and
-`tests/unit/test-groups.test.mjs` fails if this table and `package.json` disagree
+`tests/unit/test-groups.test.mjs` fails if this table's group names and `package.json`'s disagree (names only)
 — or if a spec lands in two topical browser groups (the 2026-09 regroup folded
 the browser groups into a DISJOINT partition, so `pick-tests` can never
 run a spec twice; the spec union was compared file for file before and after; `tests/groups.json` holds the current groups).
@@ -373,7 +373,7 @@ SIZES are not written into any doc: `node tools/gen/gen-ladder-figures.mjs`
 digits made every two PRs that added a test file conflict on the same lines.
 
 **Adding a test file — the checklist.** A new `tests/specs/*.spec.js` or
-`tests/unit/*.test.{mjs,cjs}` is registered in four places, and `test:guards`
+`tests/unit/*.test.{mjs,cjs}` is registered in three places, and `test:guards`
 (the commit hook) fails until all of them hold — group membership moved into it on
 2026-09-24 (`test-coverage-audit`, `prepush-gate-coverage`); before that a test
 nothing ran could be committed and fail only at tooling-fast or the deploy gate.
@@ -384,7 +384,8 @@ nothing ran could be committed and fail only at tooling-fast or the deploy gate.
    `physics-*` already covers it); a unit file joins `toolingFast` or a node group
    ci.yml's "Pure-node unit suites" step runs. This is what makes CI, `pick-tests`,
    `select-specs` and the nightly rota see it — none of them has a per-file list.
-2. **A row in the §5 coverage table** below: what it covers.
+2. **A header comment** saying what it covers (or a note above its path in
+   `tests/groups.json`); the §5 coverage page is generated from it.
 3. **Nothing to regenerate for the counts** — no doc quotes the ladder sizes or an exact spec count (floors like "120+" only; `gen-ladder-figures.mjs` measures).
 4. **A spec only:** add it to `RENDER_SPECS` in `playwright.config.js` if it is
    GL-heavy, and declare the `test.setTimeout` it really needs if it boots a
@@ -422,7 +423,7 @@ runner comfortably and `pick-tests` can name the narrow one: an AI change needs
 
 | Group | What it runs |
 |---|---|
-| `tiny` | boot-guard, smoke, dev-tools, logging — page loads, `__apex` present, dev hooks respond. The CI push gate runs `smoke` alone; `tiny` is the wide smoke job's fallback group (`GROUP:-tiny` in `ci.yml`, when `nightly-group.mjs` names none) |
+| `tiny` | boot-guard, smoke, logging — page loads, `__apex` present, dev hooks respond. The CI push gate runs `smoke` alone; `tiny` is the wide smoke job's fallback group (`GROUP:-tiny` in `ci.yml`, when `nightly-group.mjs` names none) |
 | `smoke` | page load + `__apex` available — the one spec the CI push gate runs |
 | `audit` | coverage guard — every test file must belong to ≥1 topical group (`tools/ci/test-coverage-audit.mjs`) |
 
@@ -437,7 +438,7 @@ tools directly.)
 | `physics-core` | the driving model proper: physics-boot (the cheap selected-gate pin), physics-characterization, physics-fixes, physics-hotpath, longitudinal, world-physics, off-track, the Rapier debris side-world and race control. Nearly all FAST. `physics-characterization` also runs in Node as `game-vm` in seconds — run that first |
 | `collisions` | car-to-car and wall contact: `collision*.spec.js` (collisions, collisions-deep, collision-ai-fixes). The SLOWEST set in the suite (26–34 s each) — the multi-car pack separation runs a whole race |
 | `aero` | the aero and handling model: aero-zones (the slowest single spec at ~48 s/test), active-aero, drift, understeer-cue |
-| `hooks` | the `__apex` contract end to end: dev-tools, headless, obs/act, data lifecycle, telemetry compare, assets, logging, persistence, the race wake lock, output paths, the map + new hook contracts, and the agent world view (world, trackInfo, scene, rollout, determinism, the drive bench). Union of the old `api` + `hooks` + `agent` + `map` + `paths` |
+| `hooks` | the `__apex` contract end to end: the dev-tools and persistence DOM halves (`dev-tools-dom`, `persistence-dom`), headless, obs/act, data lifecycle, telemetry compare, assets, logging, the race wake lock, output paths, the map + new hook contracts, and the agent world view (world, trackInfo, scene, rollout, determinism, the drive bench). Union of the old `api` + `hooks` + `agent` + `map` + `paths` |
 | `circuits` | walls + autopilot + elevation + the codebase-audit edge cases; the circuit foundations (`tests/specs/circuit-foundation.spec.js`, one case module per circuit in `tests/specs/foundation/<id>.js`, plus the ADAPTED `albert-park`/`cota`/`imola-foundation.spec.js` — required models present, props clear of the racing surface, terrain grounded, water safe, walls sane); props/terrain over road, F1 track accuracy, scenery kits. Union of the old `circuit` + `foundation` + `scenery`. Routed from `js/circuits/` and the track engine; a one-circuit edit runs `verify-track.cjs <id>` then THAT circuit's foundation cases alone (APEX_CIRCUITS=<id>), not this group |
 | `car` | catalog, budget, persistence, recipes (inside `parts-physics`), factory presets, mesh caches, liveries, ERS, car effects, the custom team, the car viewer, garage aero (the old `parts`) |
 | `input` | presets, sliders, steering modes, gamepad, touch steer, the tilt pipeline, the steer-schema migration; the camera modes, camera + driving hooks, the camera tuner. Union of the old `steering` + `camera` |
@@ -480,7 +481,7 @@ tools directly.)
 | `vm-page` | local compatibility alias: runs both vm-page partitions serially through `tests/unit/adapted-specs.test.mjs` |
 | `vm-page-a` | adapted specs, partition `a` of `ADAPTED_PAGE_GROUPS` in `tools/ci/twinned-specs.mjs`, each as its own `APEX_VM_PAGE=1 node --test` child; CI slice `page-a` |
 | `vm-page-b` | partition `b` of `ADAPTED_PAGE_GROUPS`, each as its own child; CI slice `page-b` |
-| `mcp` | The bounded workflow harness (`workflow-harness`) covers frozen source, tool conditions, schemas, probes, budgets and transcripts. The listing-cost meter and the per-tool bound on what the output-level gateway adds to `tools/list` (`mcp-listing-cost`, docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md). Server defect regressions (`lsp-mcp` real-tree MCP client, `lsp-mcp-fixture` scratch workspaces (helper `tests/helpers/lsp-fixture.mjs`), `lsp-reference-fixes`, `lsp-tool-correctness`, `lsp-config-freshness`, `lsp-caller-fixes`, `lsp-navigation-efficiency`, `lsp-workflow-fixes`, `apex-server-fixes`, `js-debugger-lifecycle-fixes`, `chrome-server-fixes`); the debugger session, transport and T-series suites (`js-debugger-mcp`, `js-debugger-transport`, `js-debugger-tracks`; fixtures `tests/helpers/js-debugger-rig.mjs`); debugger primitive exceptions, reserved-name counts and trace regressions (`js-debugger-trace`); Node targets, `debugger_node_test` (probes, captures, parallel files, child auto-attach, `node --test` runner, timeout) and the `debugger_break`/`debugger_collect` workflows against live Node inspectors (`js-debugger-node`, ~6 s, no browser); schema-vs-handler agreement (`mcp-schema-handler-agree`: job_cancel dryRun, ui-tools args, lsp `symbols` paging, probe --json, browser-http eval); [UI explorer](UI-MAP.md) replay, navigation graph, reduction, fault adapters and offline evidence contracts; plus the `.cursor/environment.json` bootstrap pins (`environment-json`) — CI's node suites always, locally when touching `tools/*-mcp.*` or `.cursor/environment.json`. Runs with `--test-concurrency=1` so parallel `tsc --lsp` cold starts cannot starve the MCP client case (docs/notes/LSP-MCP-TIMEOUT-2026-10-19.md). The two CLI-only MCP wrapper suites (`tinyfish-mcp`, `probe-mcp`: spawn-heavy, not MCP-attached) moved to `tests/manual/` on 2026-09-10 and are run by path; their fast-gate half is `mcp-cli.test.mjs` |
+| `mcp` | The bounded workflow harness (`workflow-harness`) covers frozen source, tool conditions, schemas, probes, budgets and transcripts. The listing-cost meter and the per-tool bound on what the output-level gateway adds to `tools/list` (`mcp-listing-cost`, docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md). Server defect regressions (`lsp-mcp` real-tree MCP client, `lsp-mcp-fixture` scratch workspaces (helper `tests/helpers/lsp-fixture.mjs`), `lsp-reference-fixes`, `lsp-tool-correctness`, `lsp-config-freshness`, `lsp-caller-fixes`, `lsp-navigation-efficiency`, `lsp-workflow-fixes`, `apex-server-fixes`, `js-debugger-lifecycle-fixes`, `chrome-server-fixes`); the debugger session, transport and T-series suites (`js-debugger-mcp`, `js-debugger-transport`, `js-debugger-tracks`; fixtures `tests/helpers/js-debugger-rig.mjs`); debugger primitive exceptions, reserved-name counts and trace regressions (`js-debugger-trace`); Node targets, `debugger_node_test` (probes, captures, parallel files, child auto-attach, `node --test` runner, timeout) and the `debugger_break`/`debugger_collect` workflows against live Node inspectors (`js-debugger-node`, ~6 s, no browser); schema-vs-handler agreement (`mcp-schema-handler-agree`: job_cancel dryRun, ui-tools args, lsp `symbols` paging, probe --json, browser-http eval); [UI explorer](UI-MAP.md) replay, navigation graph, reduction, fault adapters and offline evidence contracts; plus the `.cursor/environment.json` bootstrap pins (`environment-json`) — CI's node suites always, locally when touching `tools/*-mcp.*` or `.cursor/environment.json`. Runs with `--test-concurrency=1` so parallel `tsc --lsp` cold starts cannot starve the MCP client case (docs/notes/LSP-MCP-TIMEOUT-2026-10-19.md). The two CLI-only MCP wrapper suites (`tinyfish-mcp`, `probe-mcp`: spawn-heavy, not MCP-attached) left the gate on 2026-09-10; `tests/manual/probe-mcp.test.mjs` is run by path; their fast-gate half is `mcp-cli.test.mjs` |
 | `docs-guards` | the unit files that READ the prose trees ci.yml's `paths-ignore` skips (`docs/**`, `**/*.md`, `.claude/**`, `.cursor/**`, `.codex/**`): docs-integrity, generated-docs, agent-config, skill-progressive, hooks-documented, F1 Dev Tools scene/preset/replay helper contracts and the rest of `tests/groups.json`'s list. `.github/workflows/docs-guards.yml` ran this group on every pull request from 2026-09-25 until 2026-10-15, when its required context was removed and the workflow retired (every file is in `tooling-fast`, so ci.yml's guards job already covered a prose PR; the second workflow was one job start per PR event — `docs/notes/CI-CLOG-SURVEY-2026-10-15.md`). The group remains the local alias the docs-only fast path and the agent-config skill call. |
 | `node-slow` | the raster/spawn-heavy car files (`cockpit-pale-surfaces`, `crest-marks`, `slider-effect`; 152 s of the old 315 s loop) plus `cover-legibility` (every pickable cover design on every car, ~160 s locally, moved here from `garage-unit` 2026-10-19) plus `flyby-fleet` (the flyby's multi-circuit audit, ~1 min), `barrier-panel-gaps` (every wall, fence and rail panel meets its neighbour, every board faces the driver, no rail in the pits; all 52 circuits, ~1 min), `foundation-core-vm` (~26 s, builds every foundation circuit) and the car-mesh sweeps `car-mesh-anchors` / `cockpit-crest-stripe` (moved out of `tooling-fast`, audit4 E1) — CI's `slow` node slice (ready PRs, nightly, dispatch), locally when pick-tests names it |
 | `sweeps` | the full-fleet geometry audits (`package.json` `test:sweeps` IS the list; the enumeration that used to stand here had drifted four files behind it, so read the script). Most rebuild every circuit through `tools/lib/track-build-vm.cjs`; a few build no circuit at all (driving-line's synthetic stadium, driving-line-opts' store round-trip, track-build-vm-release.test.mjs's two-circuit harness check) and ride here beside the geometry they serve. `coplanar-faces` is the z-fighting ratchet that `clip-audit` structurally cannot see. Runs `--test-concurrency=1` **on purpose** — see below |
@@ -598,7 +599,7 @@ Import `test` and `expect` from `./fixtures.js` instead of `@playwright/test`:
 | `context` (auto) | injects `window.__TEST_MODE = true` and the `APEX_LOG` level; mocks all Jolpica + OpenF1 calls with stub JSON so runs are offline and deterministic; starts console capture on every page |
 | `pageErrors` | `string[]` of uncaught JS exceptions — assert `toHaveLength(0)` after exercising game logic |
 | `consoleLines` | `string[]` of every console line and page error, type-prefixed, favicon noise stripped. Prefer this to a hand-rolled `page.on("console", …)` — the hand-rolled ones drifted into a dozen slightly different filters |
-| `racePage` | navigates to `/` and waits for `window.__apex` (`BOOT_MS`, 45 s — see §A boot is 45 s now) |
+| `racePage` | navigates to `/` and waits for `window.__apex` (`BOOT_MS`, 45 s) |
 | `loadTrack` | `loadTrack(id, tod, wx, { headless })` — the goto → wait → `race()` → wait built → `go()` block, with unified timeouts. `headless: true` stops `render()` BEFORE the build and the countdown: a spec that reads hooks and never a pixel otherwise pays a SwiftShader frame per evaluate round trip (projection 145 → 25 s, physics-hotpath 86 → 23 s, both boot timeouts on the deploy gate until then). **Adoption is broad**: most specs import `tests/helpers/fixtures.js` (`node tools/ci/fixture-consumer-audit.mjs` prints the current ratio); the rest still hand-roll a near-identical helper (`load`, `waitReady`, `startRace`, `boot`) and therefore get NO failure attachments. `tools/ci/fixture-consumer-audit.mjs` ratchets the count so it cannot go backwards — migrate a spec, then raise its `FLOOR` |
 
 `tools/ci/fixture-consumer-audit.mjs` enforces the import for the specs that depend
@@ -806,16 +807,15 @@ so a unit file that reads history skips there.
 
 ### CI runners: one repo variable per browser lane (D-RUNNER)
 
-Most Linux jobs run on GitHub-hosted `ubuntu-latest`. On this public repo that is 4 vCPU and 16 GB
+Most Linux jobs run on GitHub-hosted runners (`ubuntu-latest`; the two browser lanes below fall back to `ubuntu-24.04`). On this public repo that is 4 vCPU and 16 GB
 ([GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)),
 inside the account's 40-concurrent-job pool. Two browser lanes can take their runner from a repository variable
-(Settings → Secrets and variables → Actions → Variables). Unset or empty, they resolve to `ubuntu-latest` exactly as
-before:
+(Settings → Secrets and variables → Actions → Variables). Unset or empty, they resolve to `ubuntu-24.04`:
 
 | variable | job | events that read it |
 |---|---|---|
-| `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` (its only trigger) |
-| `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-latest` so a managed-runner outage never blocks a deploy |
+| `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` only (the weekly `schedule` run never reads it) |
+| `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-24.04` so a managed-runner outage never blocks a deploy |
 
 The value is ONE `runs-on` label string. The pure Node matrix (`node-suites`), the structural guard shards
 (`guards-a`…`guards-d`), Land, the gate, Pages, the deploy, the guards roll-up and `lints` (apt, go and cargo installs)

@@ -74,13 +74,13 @@ surface without hand-wiring:
 | Claude stub | `CLAUDE.md` | A short stub (7 lines on 2026-10-26: a pointer plus the `@AGENTS.md` import); never duplicate rules. |
 | Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Exception: `.cursor/skills/steward/SKILL.md` is the Cursor fast path (#13524). |
 | Skills (Codex mirror) | `.agents/skills/<name>` → `../../.claude/skills/<name>` | Yes. Codex scans `.agents/skills` (symlinks OK — OpenAI docs). Keep lockstep; never fork bodies. |
-| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the read-only cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (8: the verifiers, triage, review, and the hunt and survey cards); never hand-edit or fork a Codex persona. |
+| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (10: six read-only; `ci-red-triage`, `pr-reviewer` and `verify-agent` with no sandbox set; `worker`, which can write); never hand-edit or fork a Codex persona. |
 | MCP catalog | `.mcp.json` + `.cursor/mcp.json` | Lockstep (unit-tested). Desktop Cursor loads them; Cloud often does not. |
 | Codex MCP | `.codex/config.toml` | Project `[mcp_servers.*]` lockstepped to `.mcp.json`. Loads only when the project is **trusted**; user overrides may live in `~/.codex/config.toml`. |
 | Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the five catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |
 | Cloud VM | `.cursor/environment.json` | `install` + `start` (`node tools/serve.mjs` on :3456) + allowlist of the five catalog commands (each row needs a `name`). Cursor ignores `terminals` when `start` is absent. |
 | Cursor entry | `.cursor/rules/apex-shared.mdc` | Always-on pointer at AGENTS / skills / MCP. |
-| Guard hooks | `.claude/settings.json` hooks; `.cursor/hooks.json`; `.codex/hooks.json` | Yes. (Not `docs/AGENT-HOOKS.md`: that generated file indexes the game's `__apex` hooks; these Claude Code hooks are listed in `.claude/rules/claude-config.md`.) The git pre-commit hook owns `test:guards` for every host; PreToolUse guards make fast, fail-closed refusals. One rule set, two doors: Claude runs `.claude/hooks/bash-guard.sh` and `protect-files.sh`; Cursor reaches the same scripts through `.cursor/hooks/shell-guard.sh` (`beforeShellExecution`), `edit-guard.sh` (`preToolUse` with no matcher: the script picks the file writes and deletes, since Cursor's edit tool names are undocumented) and `mcp-guard.sh`, each answering in Cursor's `permission` JSON ([hooks](https://cursor.com/docs/agent/hooks), [tool map](https://cursor.com/docs/reference/third-party-hooks)). The shared safety bans (2026-10-22): no hand ratchet raise, no edit to another branch's `tests/data/ratchets.d` fragment, no push over a foreign pusher, no `pkill -f` (`tests/unit/cross-tool-guards.test.mjs`). |
+| Guard hooks | `.claude/settings.json` hooks; `.cursor/hooks.json`; `.codex/hooks.json` | Yes. (Not `docs/AGENT-HOOKS.md`: that generated file indexes the game's `__apex` hooks; these Claude Code hooks are listed in `.claude/rules/claude-config.md`.) The git pre-commit hook owns `test:guards` for every host; PreToolUse guards make fast, fail-closed refusals. One rule set, three doors: Claude runs `.claude/hooks/bash-guard.sh` and `protect-files.sh`; Codex reaches them through `.codex/hooks.json`; Cursor reaches the same scripts through `.cursor/hooks/shell-guard.sh` (`beforeShellExecution`), `edit-guard.sh` (`preToolUse` with no matcher: the script picks the file writes and deletes, since Cursor's edit tool names are undocumented) and `mcp-guard.sh`, each answering in Cursor's `permission` JSON ([hooks](https://cursor.com/docs/agent/hooks), [tool map](https://cursor.com/docs/reference/third-party-hooks)). The shared safety bans (2026-10-22): no hand ratchet raise, no edit to another branch's `tests/data/ratchets.d` fragment, no push over a foreign pusher, no `pkill -f` (`tests/unit/cross-tool-guards.test.mjs`). |
 
 **Codex collaboration adapter.** When the Codex host exposes collaboration
 agents, read the named `.claude/agents/<persona>.md` and its skill, then launch
@@ -353,9 +353,9 @@ input contract, with the provider, source, mode, or operation schemas under
 
 | Workflow | Tool | Inputs |
 | --- | --- | --- |
-| Harness reads | `apex_harness_sessions` | Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key (or `account:"a"`/`"b"`). `provider:"grok-bot"` with an `account` reads that account's Grok Bot bots (§Grok Build and Grok Bot accounts). Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. Cursor cloud VMs lack `CURSOR_API_KEY`: `operation:"list"` for `cursor-cloud` fails; `operation:"capabilities"` works. |
-| Harness sign-in | `apex_harness_auth` | `provider`, `account`, and `operation`. Claude sign-in uses `provider:"claude-code"`. |
-| Hosted harness control | `apex_harness_control` | `provider:"claude-code"`, `"cursor-cloud"`, or `"grok-cloud"` and an operation supported by that provider. Use `dryRun:true` for a scoped preview. |
+| Harness reads | `apex_harness` | `op:"sessions"` (the old name `apex_harness_sessions` still works). Scoped reads by default. Select `source:"claude-cli"` for Claude CLI reads or `source:"cursor-api"` for all agents visible to the server's default Cursor API key (or `account:"a"`/`"b"`). `provider:"grok-bot"` with an `account` reads that account's Grok Bot bots (§Grok Build and Grok Bot accounts). Use the native read verb as `operation`, the native ID as `sessionId`, and native filters under `options`. Cursor cloud VMs lack `CURSOR_API_KEY`: `operation:"list"` for `cursor-cloud` fails; `operation:"capabilities"` works. |
+| Harness sign-in | `apex_harness` | `op:"auth"` (the old name `apex_harness_auth` still works). `provider`, `account`, and `operation`. Claude sign-in uses `provider:"claude-code"`. |
+| Hosted harness control | `apex_harness` | `op:"control"` (the old name `apex_harness_control` still works). `provider:"claude-code"`, `"cursor-cloud"`, or `"grok-cloud"` and an operation supported by that provider. Use `dryRun:true` for a scoped preview. |
 | Capture | `apex_capture` | `mode` is `track_frame`, `durable_frame`, `track_survey`, `capture_set`, `hud_mock`, `hud_frame`, `hud_survey`, or `menu_frame`. Common fields are typed directly. Additional native fields go under `options`. Pass each field once. |
 | Verification | `apex_verify` | `operation` is `pick_tests`, `select_specs`, `unit_test`, `cache_check`, or `fast`. |
 | Evidence | `apex_evidence` | `operation` is `read` for retained MCP output, `compare` for pinned PNGs, or `pack` for pinned evidence. Use `format:"original", outputLevel:"full"` to replay an original MCP response. No list mode — list jobs with `apex_job_status {kind,limit}`. |
@@ -400,7 +400,7 @@ the claude-cli and cursor-api reads; `apex_harness_auth`: Claude sign-in;
 `apex_harness_control`: the three providers) left `tools/list` (54,993 → 46,152 B;
 instructions 3,242 → 2,134 chars). Each stays callable by its name (`tools/call`,
 `apex-tools-mcp.sh call <name>`), keeps its row below and its full schema in
-`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51.
+`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes them all.
 Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
 **38 → 31 listed on 2026-12-12 (#11184; 32 through the gateway with `output_read`)**:
 the seven capture routes behind `apex_capture` (`apex_shot`, `apex_shot_survey`,
@@ -841,8 +841,9 @@ read-only.
   them was a second copy of the bus (`docs/notes/AGENT-INBOX.md` is the record).
 - Hook side (`.claude/hooks/`, not this doc's to edit): with the write verbs
   gone from the MCP surface, the remaining door to those actions is a shell
-  (`claude -p --cloud`, `node tools/ci/cursor-agents.mjs launch|followup|cancel|archive|delete`),
-  which the bash guard may refuse inside an agent session as a fallback.
+  (`claude -p --cloud`, `node tools/ci/cursor-agents.mjs launch|followup|cancel|archive|delete`).
+  No hook refuses these: the bash guard allows them, and no settings rule or
+  Cursor or Codex hook names them, so the rule in §Per vendor is the only control.
 
 `apex_catalog` retains its general response when `section` is omitted. Focused
 sections include `parts`, `liveries`, `garage`, `locations`, and `missions`, with
@@ -861,7 +862,7 @@ Use `apex_agent {vm:true}` for structured local game data such as track corners,
 
 Use `apex_sim_trace {op:"record",track,seed,ticks,input}` to save up to 300 fixed VM ticks with checkout and runtime provenance. Pass two returned `receipt` objects as `before` and `after` to `apex_sim_trace {op:"compare",before,after}`. The offline comparison checks the SHA-256 pins and reports the first differing tick and fields for matching recipes. The trace keeps timer cadence and omits deadlines tied to host wall-clock time.
 
-For fresh job history, `apex_job_status` combines `state` and `kind` filters. The local tool accepts exact `starting` and `running` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. When the wait expires with a job still starting, running, or cleaning up, `stillRunning: true` tells you to keep observing the same job ID. Cancelling the wait leaves the job in place. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
+For fresh job history, `apex_job_status` combines `state` and `kind` filters. The local tool accepts exact `starting` and `running` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 45 seconds (a larger value is refused with `bad_args`). When the wait expires with a job still starting, running, or cleaning up, `stillRunning: true` tells you to keep observing the same job ID. Cancelling the wait leaves the job in place. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
 Concurrent status waits for the same job share backend polling. Each request retains its own deadline and cancellation.
 
