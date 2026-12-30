@@ -42,8 +42,9 @@
     pal: { zenith: [0.35, 0.50, 0.70], horizon: [0.74, 0.74, 0.8], grass: [0.2, 0.44, 0.2], sunDir: [0.8846517369293829, 0.44232586846469146, 0.14744195615489716], sun: [1, 0.90, 0.65], sunColor: [1, 0.82, 0.55] },
     // FIGURE-8 crossing, measured (both roads within 7 m in XZ): racing
     // s = 0.437 (Degner to the hairpin, the LOWER road) and s = 0.845 (the back
-    // straight, which flies over). Both the lift here and the scenery deck are
-    // racing-frame (no `sceneryStartFrac`): lift at 0.845, deck at 0.437.
+    // straight, which flies over). The scenery deck is racing-frame (0.437);
+    // the lift's `s` is a SOURCE fraction: 0.845 builds at racing 0.8508, 28 m
+    // past the crossing, which costs ~0.35 m of the 9.3 m rise there.
     //
     // The lift is a BRIDGE, not an elevation, on purpose: tracks.js raises the
     // road for `bridges` and leaves ground level alone, which is what a flyover

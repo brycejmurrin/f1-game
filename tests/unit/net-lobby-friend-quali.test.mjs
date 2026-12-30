@@ -475,7 +475,7 @@ test("the host drops a guest's QUALI/QLIVE flood past a small per-second cap", a
 
 // Flow B item 1 + ship NP-2: an AFK rival must not trap the sheet; after
 // GATE_TIMEOUT_MS the gate opens (NO LAP FROM THEM). MENU leave uses canLeave.
-function timedQualiNet(peers) {
+function timedQualiNet(peers, role) {
   const QualiNet = eval(src("js/race/quali-net.js") + ";QualiNet");
   const btn = { disabled: false, textContent: "" };
   let clock = 1000;
@@ -484,7 +484,7 @@ function timedQualiNet(peers) {
     getPlayer: () => ({ driverId: "alpha:0", lastLap: 70, best: 70 }), getCars: () => [],
     openQuali: () => {}, applyPeerQuali: () => {},
     getNetPlay: () => ({ rivalDriverIds: () => [] }),
-    getNetLobby: () => ({ roomState: () => ({ peers }) }),
+    getNetLobby: () => ({ roomState: () => ({ peers, role }) }),
     now: () => clock, setTimer: () => 0, clearTimer: () => {},
   });
   return { q, btn, tick: (ms) => { clock += ms; q.refreshQualiGate(); } };
@@ -508,6 +508,33 @@ test("friend quali: after the bounded wait TO THE GRID opens (NO LAP FROM THEM)"
   assert.match(btn.textContent, /NO LAP FROM THEM|TO THE GRID/);
   // Seat absent from driven() (model fills it) — not a fake/Infinity lap (NP-2).
   assert.equal(q.driven(70).has("bravo:1"), false);
+});
+
+// #15603: the hidden grid button is polled through our own lap, which used to spend the whole wait.
+test("friend quali: the wait starts at our own result, and keeps what already arrived", () => {
+  const peers = [{ team: "bravo", driver: 1 }, { team: "haas", driver: 0 }];
+  for (const role of ["host", "guest"]) {
+    const { q, btn, tick } = timedQualiNet(peers, role);
+    q.arm(() => {});
+    q.refreshQualiGate();
+    tick(20000);
+    q.onPeerQuali({ driverId: "haas:0", t: 81 });
+    tick(70000);                        // 90 s of our own driving
+    q.markDone(85);
+    q.refreshQualiGate();
+    assert.equal(btn.disabled, true, role + ": still waiting for the silent rival");
+    assert.equal(btn.textContent, "WAITING FOR THEIR LAP…", role + ": one lap outstanding, the other kept");
+    assert.equal(q.driven(85).get("haas:0"), 81);
+    assert.equal(q.canLeave(), false);
+    tick(14999);
+    assert.equal(btn.disabled, true, role + ": 15 s not up");
+    tick(2);
+    assert.equal(btn.textContent, role === "host" ? "START ANYWAY" : "WAITING FOR THEIR LAP…");
+    assert.equal(btn.disabled, role !== "host");
+    tick(q.WAIT_MS - 15001);
+    assert.equal(btn.textContent, "NO LAP FROM THEM — TO THE GRID", role);
+    assert.equal(q.canLeave(), true);
+  }
 });
 
 test("friend quali: the rival's live row ages on the injected clock, not performance.now (#12892)", () => {

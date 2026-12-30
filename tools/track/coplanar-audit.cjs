@@ -40,6 +40,10 @@
 // adds over the default mode. Ratcheted per circuit by tools/track/ground-audit.cjs
 // against tests/data/scenery-audit-baseline.json (`flatCoplanar`).
 //
+// No plane is skipped for its size (stats.swept counts the ones paired by a sweep).
+// A DOWNWARD pair with solid terrain over one whole face is dropped and counted in
+// stats.buriedUnder: no camera is under the ground (#15396).
+//
 // --overhead: ONLY the horizontal faces of OVERHEAD structures (bridges, gates,
 // gantries, tunnel roofs) — faces whose centre stands more than OVERHEAD_CLEAR
 // above the road and within hw + OVERHEAD_LAT of it, up- or down-facing. The
@@ -124,6 +128,8 @@ const OVERHEAD_AREA = 0.25;
 const MAX_DIM = 220;
 const MAX_FACES = 64;        // per primitive — cones/spheres must not dominate
 const PLANAR_TOL = 0.020;    // reject non-planar vertex fans (m)
+const SWEEP_ABOVE = 500;     // a bucket past this many faces pairs by a sweep, not all-pairs (never skipped)
+const BURIED_MIN = 0.05;     // terrain this far over a downward face hides it (m)
 const SPOT = 40;             // spot clustering cell (m), same as clip-audit
 
 // Depth-buffer resolution. 24-bit non-reversed; the cockpit/helmet near plane is
@@ -293,9 +299,73 @@ function planeGap(a, b) {
                   Math.abs(b.n[0] * a.c[0] + b.n[1] * a.c[1] + b.n[2] * a.c[2] - b.d));
 }
 
+// Highest terrain-mesh point over (x, z), or null off the mesh / with no mesh.
+function terrainOf(track) {
+  const m = track.meshes && track.meshes.terrain && track.meshes.terrain.__cap;
+  if (!m || !m.idx) return () => null;
+  const { pos, idx } = m, C = 8, grid = new Map();
+  for (let t = 0; t + 2 < idx.length; t += 3) {
+    const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
+    const x1 = Math.max(pos[a], pos[b], pos[c]), z1 = Math.max(pos[a + 2], pos[b + 2], pos[c + 2]);
+    for (let gx = Math.floor(Math.min(pos[a], pos[b], pos[c]) / C); gx <= Math.floor(x1 / C); gx++)
+      for (let gz = Math.floor(Math.min(pos[a + 2], pos[b + 2], pos[c + 2]) / C); gz <= Math.floor(z1 / C); gz++) {
+        const k = ck(gx, gz), arr = grid.get(k);
+        if (arr) arr.push(a, b, c); else grid.set(k, [a, b, c]);
+      }
+  }
+  return (x, z) => {
+    const arr = grid.get(ck(Math.floor(x / C), Math.floor(z / C))) || [];
+    let best = null;
+    for (let i = 0; i < arr.length; i += 3) {
+      const a = arr[i], b = arr[i + 1], c = arr[i + 2];
+      const ux = pos[b] - pos[a], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vz = pos[c + 2] - pos[a + 2];
+      const den = ux * vz - uz * vx;
+      if (Math.abs(den) < 1e-9) continue;
+      const px = x - pos[a], pz = z - pos[a + 2];
+      const s = (px * vz - pz * vx) / den, t = (ux * pz - uz * px) / den;
+      if (s < -1e-6 || t < -1e-6 || s + t > 1 + 1e-6) continue;
+      const y = pos[a + 1] + s * (pos[b + 1] - pos[a + 1]) + t * (pos[c + 1] - pos[a + 1]);
+      if (best === null || y > best) best = y;
+    }
+    return best;
+  };
+}
+
+// World points covering a face: its centroid, and rings of its vertices and edge
+// midpoints at 1/3, 2/3 and the full outline, so a dip inside a slab is seen.
+function undersideSamples(f) {
+  const v = [], out = [f.c];
+  for (let i = f.start; i < f.end; i += 3) v.push([f.pos[i], f.pos[i + 1], f.pos[i + 2]]);
+  v.forEach((p, i) => {
+    const n = v[(i + 1) % v.length], mid = p.map((c, k) => (c + n[k]) / 2);
+    for (const q of [p, mid]) for (const s of [1 / 3, 2 / 3, 1]) out.push(q.map((c, k) => f.c[k] + (c - f.c[k]) * s));
+  });
+  return out;
+}
+
+// Call visit(a, b) for every pair in one bucket whose boxes meet along the
+// bucket's longest world axis. The pad keeps it lossless against all-pairs:
+// overlapArea projects along the normal, so overlapping points may stand apart by
+// the gap, both faces' PLANAR_TOL, and the tilt between two normals that share a
+// 0.01 bin (at most 0.0174 rad) over the face's own size.
+function sweepPairs(arr, gap, visit) {
+  let axis = 0, longest = -1;
+  for (let k = 0; k < 3; k++) {
+    let lo = Infinity, hi = -Infinity;
+    for (const f of arr) { lo = Math.min(lo, f.mn[k]); hi = Math.max(hi, f.mx[k]); }
+    if (hi - lo > longest) { longest = hi - lo; axis = k; }
+  }
+  const items = arr.map((f) => {
+    const pad = gap + PLANAR_TOL + 0.02 * Math.hypot(f.mx[0] - f.mn[0], f.mx[1] - f.mn[1], f.mx[2] - f.mn[2]);
+    return { f, lo: f.mn[axis] - pad, hi: f.mx[axis] + pad };
+  }).sort((p, r) => p.lo - r.lo);
+  for (let i = 0; i < items.length; i++)
+    for (let j = i + 1; j < items.length && items[j].lo <= items[i].hi; j++) visit(items[i].f, items[j].f);
+}
+
 function analyse(track, prims, opt) {
   const stats = { prims: prims.length, faces: 0, buckets: 0, antiParallel: 0,
-                  tooFar: 0, tooSmall: 0, notFighting: 0 };
+                  tooFar: 0, tooSmall: 0, notFighting: 0, buriedUnder: 0, swept: 0 };
 
   // Centreline proximity — a coarse grid over the track nodes, same idea as
   // clip-audit's NEAR_TRACK gate but wider (a skyline is still on camera).
@@ -365,35 +435,55 @@ function analyse(track, prims, opt) {
 
   const hits = [];
   const seen = new Set();
+  // A downward face with terrain over ALL of it cannot be drawn: every camera is
+  // above the ground, and the ground writes depth over it (madrid and miami slab
+  // undersides 0.3 m down, #15396). Counted, never silent. Off the terrain mesh
+  // (null) it stays a finding.
+  let ground = null;
+  const buried = new Set();   // prim pairs, as `seen`
+  const buriedUnderside = (f) => {
+    ground ||= terrainOf(track);
+    return undersideSamples(f).every(([x, y, z]) => { const g = ground(x, z); return g !== null && g > y + BURIED_MIN; });
+  };
+  const consider = (a, b) => {
+    if (a.pi === b.pi) return;                         // same primitive
+    const dot = a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2];
+    if (dot < SAME_FACING) { stats.antiParallel++; return; }
+    if (!opt.horizontal && !opt.overhead && Math.abs(a.n[1]) >= 0.5) return;   // vertical only
+    // flat: the HORIZONTAL faces alone — what --horizontal adds over the
+    // default mode, without re-counting the vertical pairs the default
+    // baseline already ratchets. tools/track/ground-audit.cjs gates it.
+    if (opt.flat && Math.abs(a.n[1]) < 0.5) return;
+    const gap = planeGap(a, b);
+    if (gap > opt.gap) return;
+    const area = overlapArea(a, b);
+    if (area < opt.area) { stats.tooSmall++; return; }
+    const fd = fightDist(gap, opt.near);
+    if (fd > opt.fight) { stats.notFighting++; return; }
+    const cx = (Math.max(a.mn[0], b.mn[0]) + Math.min(a.mx[0], b.mx[0])) / 2;
+    const cz = (Math.max(a.mn[2], b.mn[2]) + Math.min(a.mx[2], b.mx[2])) / 2;
+    if (!near(cx, cz)) { stats.tooFar++; return; }
+    const key = a.pi < b.pi ? `${a.pi}:${b.pi}` : `${b.pi}:${a.pi}`;
+    if (seen.has(key)) return;
+    // Before seen.add: the same two prims may also share a visible top plane.
+    if (a.n[1] <= -0.5 && (buriedUnderside(a) || buriedUnderside(b))) { buried.add(key); return; }
+    seen.add(key);
+    hits.push({ a: prims[a.pi], b: prims[b.pi], gap, area, fight: fd, x: cx, z: cz });
+  };
+  // No bucket is skipped (#15396: `> 500 -> continue` hid the largest flat areas,
+  // uncounted). A small one is all-pairs; a large one sweeps along its longest
+  // world axis, so only faces whose padded boxes meet on that axis are compared.
   for (const [, arr] of bucket) {
-    if (arr.length < 2 || arr.length > 500) continue;
-    for (let i = 0; i < arr.length; i++) {
-      for (let j = i + 1; j < arr.length; j++) {
-        const a = arr[i], b = arr[j];
-        if (a.pi === b.pi) continue;                       // same primitive
-        const dot = a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2];
-        if (dot < SAME_FACING) { stats.antiParallel++; continue; }
-        if (!opt.horizontal && !opt.overhead && Math.abs(a.n[1]) >= 0.5) continue;   // vertical only
-        // flat: the HORIZONTAL faces alone — what --horizontal adds over the
-        // default mode, without re-counting the vertical pairs the default
-        // baseline already ratchets. tools/track/ground-audit.cjs gates it.
-        if (opt.flat && Math.abs(a.n[1]) < 0.5) continue;
-        const gap = planeGap(a, b);
-        if (gap > opt.gap) continue;
-        const area = overlapArea(a, b);
-        if (area < opt.area) { stats.tooSmall++; continue; }
-        const fd = fightDist(gap, opt.near);
-        if (fd > opt.fight) { stats.notFighting++; continue; }
-        const cx = (Math.max(a.mn[0], b.mn[0]) + Math.min(a.mx[0], b.mx[0])) / 2;
-        const cz = (Math.max(a.mn[2], b.mn[2]) + Math.min(a.mx[2], b.mx[2])) / 2;
-        if (!near(cx, cz)) { stats.tooFar++; continue; }
-        const key = a.pi < b.pi ? `${a.pi}:${b.pi}` : `${b.pi}:${a.pi}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        hits.push({ a: prims[a.pi], b: prims[b.pi], gap, area, fight: fd, x: cx, z: cz });
-      }
+    if (arr.length <= SWEEP_ABOVE) {
+      for (let i = 0; i < arr.length; i++)
+        for (let j = i + 1; j < arr.length; j++) consider(arr[i], arr[j]);
+      continue;
     }
+    stats.swept++;
+    sweepPairs(arr, opt.gap, consider);
   }
+
+  stats.buriedUnder = buried.size;
 
   // Cluster into 40 m spots so one grandstand is one finding, not forty.
   const spots = new Map();

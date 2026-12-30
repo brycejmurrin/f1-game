@@ -188,6 +188,10 @@ const DrillRegistry = (function () {
       return [rival, ...others, player].filter(Boolean);
     }
 
+    // Share the condition setters between launch and rollback, keeping each independently restorable.
+    function setWeather(weather) { G.raceWeather = weather; }
+    function setTimeOfDay(time) { G.raceTimeOfDay = time; }
+
     // Use the production race, wind, aero and checkpoint code. These settings
     // belong to the drill and are restored when its race ends or cannot start.
     /** opts.reopen(lesson, result, notice) (optional) replaces the LEARN lesson reopen at end(): BEAT THE STEWARD returns
@@ -202,7 +206,8 @@ const DrillRegistry = (function () {
       const track = Tracks.LIST.findIndex(def => def.id === s.track);
       if (track < 0) return refuse("NO TRACK " + s.track);
       const previous = {
-        flow: G.flow, session: G.session, track: G.trackIdx, weather: G.raceWeather, changeable: G.raceChangeable, grid: G.raceGrid,
+        flow: G.flow, session: G.session, track: G.trackIdx, weather: G.raceWeather, timeOfDay: G.raceTimeOfDay,
+        changeable: G.raceChangeable, grid: G.raceGrid,
         duel: G.duel, dirtyAir: G.raceDirtyAir, wind: Wind.level(), goal: G.coach.practiceGoal(),
       };
       // The quit tail runs after restore(): it gets the player's flow (#6713).
@@ -262,13 +267,14 @@ const DrillRegistry = (function () {
         },
         restore() {
           // Each write on its own (#11663 H2, SimDrill.teardown's shape): a throw in GameModes.restore must not leave
-          // the track, weather, grid, duel, dirty air, wind or goal at the drill's. The first throw is rethrown below.
+          // any of the player's settings at the drill's values. The first throw is rethrown below.
           let err = null;
           const steps = [
             () => { if (guide) guide.remove(); },
             () => GameModes.restore(G, previous),   // through the setter: re-engages Career and SeasonCal for the player's own flow
             () => { G.trackIdx = previous.track; },
-            () => { G.raceWeather = previous.weather; },
+            () => setWeather(previous.weather),
+            () => setTimeOfDay(previous.timeOfDay),
             () => { G.raceChangeable = previous.changeable; },
             () => { G.raceGrid = previous.grid; },
             () => { G.duel = previous.duel; },
@@ -292,7 +298,8 @@ const DrillRegistry = (function () {
         UiExperience.leavePracticePick();
         GameModes.restore(G, s);   // the drill's own {flow, session}
         G.trackIdx = track;
-        G.raceWeather = s.weather;
+        setWeather(s.weather);
+        setTimeOfDay("day");   // LEARN and Beat the Steward share the same lighting, even after Evening Run.
         G.raceChangeable = s.changeable;
         G.raceGrid = s.grid;
         G.duel = s.duel;
