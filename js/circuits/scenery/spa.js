@@ -372,7 +372,21 @@
         grass: [0.22, 0.36, 0.18], riser: [0.34, 0.33, 0.30] });
       // Gap 2.9 (was 3): the gap-4 marshal posts hang their flag panel at 3.0 m, so a
       // board at 3 stood 2 cm off it and fought from 174 m at near 0.09 (#12290).
-      sponsorHoarding(0.10, 0.18, -1, 2.9, { h: 1.2 });
+      sponsorHoarding(0.10, 0.18, -1, 2.9, { h: 1.2, step: 12,
+        palette: [[0.93, 0.93, 0.92], [0.03, 0.36, 0.24], [0.82, 0.10, 0.12]].flatMap((c) => [c, c, c]) });
+      // Sponsor boards in 36 m one-colour blocks (#15316): Belgian black, yellow and red with white, behind the corner tyres; the forest stretches stay bare.
+      {
+        const BLK = [0.12, 0.12, 0.13], YEL = [0.97, 0.80, 0.08], RED = [0.82, 0.10, 0.12], WHT = [0.93, 0.93, 0.92], GRN = [0.03, 0.36, 0.24];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.064, 0.094, -1, 10.3, YEL, RED],   // T1, outside
+          [0.356, 0.386, -1, 10.3, RED, WHT],   // T5, outside
+          [0.45, 0.47, -1, 6.6, BLK, YEL],   // T8, outside
+          [0.556, 0.608, 1, 10.3, WHT, RED],   // T11, outside
+          [0.716, 0.742, -1, 10.3, GRN, WHT],   // T14, outside
+          [0.852, 0.904, 1, 9.8, YEL, BLK],   // T16, outside
+          [0.972, 0.989, -1, 10.3, RED, YEL],   // T18, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       ardennesTerrace("spa-terrace-kemmel", K(0.135), -1, 14, 6, { rows: 5 });
       // La Source exit stand (authored 0.068 = racing 0.026); was 0.16, where
       // the Gold-3 row now overlooks the Eau Rouge compression.
@@ -424,7 +438,8 @@
       // The wall IS the thickening. Two bare place() slabs (28 m and 24 m) used
       // to sit behind it and read as loose grey blocks in the run-off from the
       // Raidillon side, the same defect the Gold-3 bank below was rebuilt for.
-      wall(0.172, 0.192, -1, 3.6, 1.8, [0.55, 0.55, 0.52], 1.2);
+      wall(0.172, 0.192, -1, 3.6, 1.8, [0.55, 0.55, 0.52], 1.2, 0,
+        { wraps: [[0.97, 0.80, 0.08], [0.82, 0.10, 0.12]], wrapM: 30, bare: 2 });   // painted blocks on bare concrete (#15316)
       {
         const BROOK = [0.18, 0.28, 0.22];
         // OSM ways 77352254/77352255 locate the culvert at racing fraction
@@ -463,7 +478,7 @@
       // 3b. Paul Frère inside (authored 0.75-0.81 R): Armco against the treeline.
       // The run-off and tyre wall that stood here were on the INSIDE of the
       // right-handers; Stavelot's gravel and wall are now on the outside (below).
-      guardrail(0.748, 0.810, 1, 3.5, [0.84, 0.85, 0.88]);
+      guardrail(0.748, 0.800, 1, 3.5, [0.84, 0.85, 0.88]);   // ends where the Blanchimont rail starts: the two overlapped 10 cm apart (#15321)
 
       // Keep the original floor unless the uphill part of this footprint
       // reaches above it. Account for the building's tilted local floor,
@@ -829,7 +844,7 @@
       guardrail(0.80, 0.90,  1, 3.4, [0.84, 0.85, 0.88]);     // Blanchimont
       tyreWall(0.015, 0.03, STAND, 4.4, [0.78, 0.12, 0.12]);  // straight, stand side
       tyreWall(0.155, 0.175, 1, 4.6, [0.20, 0.36, 0.62]);     // Eau Rouge, outside of the left
-      tyreWall(0.46, 0.49,  -1, 4.6, [0.55, 0.55, 0.52]);     // Bruxelles, outside of the right
+      tyreWall(0.46, 0.49,  -1, 4.6, [0.97, 0.80, 0.08]);     // Bruxelles, outside of the right
       tyreWall(0.912, 0.925, 1, 4.4, [0.78, 0.12, 0.12]);     // Blanchimont exit
 
       // Run-off and barriers on each corner's OUTSIDE, in the real surface.
@@ -861,7 +876,7 @@
         [0.070, 0.092, -1, [0.78, 0.12, 0.12]],          // La Source
         [0.193, 0.214, -1, TECPRO],                       // Raidillon top
         [0.362, 0.382, -1, TECPRO],                       // Les Combes
-        [0.560, 0.606, 1, [0.55, 0.55, 0.52]],           // Pouhon
+        [0.560, 0.606, 1, [0.97, 0.80, 0.08]],           // Pouhon
         [0.720, 0.740, -1, [0.20, 0.36, 0.62]],          // Stavelot
         [0.852, 0.906, 1, [0.78, 0.12, 0.12]],           // Blanchimont
         [0.977, 0.992, -1, TECPRO],                       // Bus Stop (ends short of the main-straight stand)

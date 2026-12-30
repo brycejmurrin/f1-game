@@ -1094,9 +1094,10 @@
       const BANK   = [0.34, 0.42, 0.24];   // packed-earth spectator mound
       const BANK2  = [0.20, 0.44, 0.20];   // grassed terrace tread
       const SPONSOR = [
-        [0.85, 0.16, 0.14], [0.12, 0.36, 0.70], [0.94, 0.76, 0.10],
-        [0.10, 0.52, 0.30], [0.92, 0.92, 0.94], [0.16, 0.18, 0.22],
-      ];
+        // Navy, white, red and green, each held for three 12 m panels: the runs already
+        // line the lap, and one colour a panel read as confetti (#15316).
+        [0.07, 0.16, 0.38], [0.92, 0.92, 0.94], [0.82, 0.11, 0.14], [0.92, 0.92, 0.94], [0.03, 0.36, 0.26],
+      ].flatMap((c) => [c, c, c]);
 
       function marshalBay(id, s, side, gap) {
         const a = anchor(k(s), side, gap), b = [a.r, a.u, a.t];

@@ -81,6 +81,7 @@
     sectors: [0.3517, 0.6462],   // those FIA lines on the built lap (#14782)
     turns: [0.1157, 0.1588, 0.2077, 0.2782, 0.3168, 0.3665, 0.4332, 0.4659, 0.5067, 0.5445, 0.6046, 0.6610, 0.6981, 0.7374, 0.7967, 0.8887],
     furniture: { tree: "palm",  fol: [0.28, 0.40, 0.18], lamp: "arm",   lc: [0.90, 0.95, 1.0], sparse: true },
+    barrier: { tyre: [0.50, 0.06, 0.20] },   // maroon airfence at the corners (#15316)
     kit: { marshal: "container", rail: "wArmco",      fence: "panelled",  tyre: "airfence", board: "monopole", gantry: "portal",     camera: "monopole",  hoarding: "led" },
     standSet: ["sandstone", "steel", "concrete"],
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
