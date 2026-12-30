@@ -620,7 +620,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `hazeWetShare` | WET HAZE SHARE | 0 … 0.55 | 0.22 | — |   | game.js×2 |
 | `hazeCloudShare` | CLOUD HAZE SHARE | 0 … 0.3 | 0.12 | — |   | game.js×2 |
 | `fogClip` | FOG GLOW CLIP | 0 … 1.75 | 0.7 | `uLampFogClip` | ✓ | — |
-| `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` |   | — |
+| `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` | ✓ | — |
 | `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — |   | atmosphere.js×2 |
 | `fogWxMul` | FOG BOOST | 1 … 2.75 | 1.5 | — |   | atmosphere.js×2 |
 | `lampVolBase` | BEAMS (CLEAR) | 0 … 0.7 | 0.05 | — | ✓ | game.js |
