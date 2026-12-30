@@ -108,6 +108,8 @@ node <script> <args>
 
 A complete report, filled (the `branch:` sha is digits and a-f, 7 or more; `none` only when BLOCKED before any commit):
 
+**Your last lines, always:** `branch:`, `verified:`, then `next:`; the contract hook refuses a report missing any of them.
+
 ```
 WORKER B1: DONE
 branch: claude/x-1234 @ 0123abc   (worktree /w)

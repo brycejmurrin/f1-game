@@ -12,6 +12,8 @@ const MirrorPass = (function () {
   const MODES = ["auto", "on", "off"];
   // AUTO's views: the ones with no view of the road behind at all.
   const ONBOARD = { cockpit: 1, hood: 1, tcam: 1, helmet: 1 };
+  // The views that already look back (CamFeel's LOOKBACK_SKIP): no mirror in any mode, countdown included (#15253).
+  const AFT = { rear: 1, reverse: 1 };
   const H_FOV = 56 * Math.PI / 180;   // horizontal; the vertical follows the rect's aspect
   const NEAR = 0.5, FAR = 700;
   // QUALITY LADDER. The mirror is never hidden for performance — a player
@@ -304,8 +306,8 @@ const MirrorPass = (function () {
     }
     // Is the mirror wanted this frame? The race only — the countdown's start
     // lights hang in the same centre column — never under a debug / photo
-    // camera, with the HUD hidden, or while LOOK BACK already shows the road
-    // behind full-screen. Never for performance (QUALITY scales it instead);
+    // camera, with the HUD hidden, or while LOOK BACK, REAR CAM or REVERSE
+    // already shows the road behind full-screen. Never for performance (QUALITY scales it instead);
     // AUTO alone skips a SOFTWARE renderer, where a second world pass is
     // seconds a frame (and every CI run would pay it in the cockpit default).
     // An immersive XR session: presentXR drops the post chain that composites the
@@ -325,11 +327,10 @@ const MirrorPass = (function () {
       if (mode === "off" || xrOn()) return false;
       if (bcOn()) return false;   // a WATCH: the TV picture has no mirror (T-CAM is one of the director's shots); the PiP owns the target
       if (!secondPassOk(preparing) || !G.player) return false;
-      if (typeof CamFeel !== "undefined" ? CamFeel.shouldLookBack(camId(),
-            !!(typeof Input !== "undefined" && Input.lookingBack && Input.lookingBack()))
-          : (typeof Input !== "undefined" && Input.lookingBack && Input.lookingBack())) return false;
+      const cam = camId(), held = typeof Input !== "undefined" && !!Input.lookingBack && Input.lookingBack();
+      if (AFT[cam] || (typeof CamFeel !== "undefined" ? CamFeel.shouldLookBack(cam, held) : held)) return false;
       if (mode === "on") return true;
-      return !!ONBOARD[camId()] && !softGpu();
+      return !!ONBOARD[cam] && !softGpu();
     }
 
     // The PiP is wanted: a WATCH with a subject still running, the race, no debug
@@ -619,6 +620,13 @@ const MirrorPass = (function () {
     function reuseInset(w, h, q) {
       return _frame % (q || _q).every !== 0 && !G.frozen && w === _lastW && h === _lastH;
     }
+    function show(on) {
+      _shown = on;
+      const e = el(), cl = document.body.classList;
+      if (e) e.hidden = !on;
+      cl.toggle("hud-mirror-on", on);   // the radio card and flag clear it (css/hud.css)
+      if (!on) { cl.toggle("hud-mirror-side", false); _sideFits = false; }
+    }
     function render(frame, frameSky, night, wet, floodEmit) {
       if (G.state === "race" && typeof Input !== "undefined" && Input.consumeMirror && Input.consumeMirror()) toggle();
       const g = G.gfx;
@@ -632,13 +640,11 @@ const MirrorPass = (function () {
         const c = chip();
         if (c) c.hidden = !chipOn;
       }
-      if (want !== _shown) {
-        _shown = want;
-        const e = el();
-        if (e) e.hidden = !want;
-        document.body.classList.toggle("hud-mirror-on", want);   // the radio card and flag clear it (css/hud.css)
-        if (!want) { document.body.classList.toggle("hud-mirror-side", false); _sideFits = false; }
-        else _lastW = 0;   // the first look back draws: a cadence skip would composite the texture left from before it was hidden
+      const e = el();
+      // HudLayout.revealMirror() shows the frame itself after a MOVE & SIZE place: take it down where the view has no mirror.
+      if (want !== _shown || (!want && e && !e.hidden && !document.body.hasAttribute("data-hud-arrange"))) {
+        show(want);
+        if (want) _lastW = 0;   // the first look back draws: a cadence skip would composite the texture left from before it was hidden
         _measureAt = -Infinity;
       }
       const pip = pipWanted();
@@ -816,8 +822,8 @@ const MirrorPass = (function () {
       _measureAt = -Infinity;
       if (onModeChange) onModeChange(mode);
     }
-    // The MIRROR key: whatever is showing now goes off, anything else goes ON.
-    function toggle() { const on = _shown; _collapsed = false; setMode(on ? "off" : "on"); }
+    // The MIRROR key: whatever is showing now goes off, anything else goes ON. An AFT view never shows it: the setting flips.
+    function toggle() { const on = _shown || (mode === "on" && !!AFT[camId()]); _collapsed = false; setMode(on ? "off" : "on"); }
     /** The PiP subject (broadcast.js via G.setPip): a car and a CamModes id, or null. */
     function setSubject(c, camMode) {
       _sub = c || null;
@@ -831,7 +837,7 @@ const MirrorPass = (function () {
     function standDown() {
       cancelPreparation();
       _run = 0;   // no render() slot during the interruption: the next full pass must refresh its instance pack
-      if (_shown) { _shown = false; const e = el(); if (e) e.hidden = true; document.body.classList.toggle("hud-mirror-on", false); document.body.classList.toggle("hud-mirror-side", false); _sideFits = false; }
+      if (_shown) show(false);
       if (_chipShown) { _chipShown = false; const c = chip(); if (c) c.hidden = true; }
       if (_pipShown) { _pipShown = false; const e = pipEl(); if (e) e.hidden = true; }
       _measureAt = -Infinity;

@@ -148,6 +148,9 @@ const RaceControl = (function () {
   // count is stamped on the CARS, because endRace resets race control before
   // shortRun's readers run. A lap is green when it began and ended at the same
   // seq with no flag out; a lap begun neutralised never is (_glSeq -1).
+  // Only a race that never saw the flag is judged on it: one that reaches the
+  // chequered flag pays full points by design, however few laps were green
+  // (Bryce, 2026-12-29, #15212); shortRun returns null for it.
   let neutralNow = false, neutralSeq = 0;
   function noteLevel(level) {
     const n = isNeutral(level);
@@ -858,13 +861,21 @@ const RaceControl = (function () {
       st.held = Math.max(st.scriptHeld, st.wxHeld);
       st.heldCause = !st.held ? "" : st.scriptHeld >= st.wxHeld ? st.scriptCause : "STORM";
       if (st.holdOwned && st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
-        if (!endLeadClear(st.held)) return st.held;
-        if (st.held === LEVEL.GREEN) dropToGreen();
+        // A lower hazard can outlive the hold: hand off to it directly, with no green gap until the next query (#15457).
+        const pic = enabled && port.ownsRaceControl()
+          ? resolveHazards(DebrisWorld.active() ? DebrisWorld.hazards() : NO_HAZARDS, st.stopPic, port.networkActive()) : null;
+        const hazard = pic && pic.level > st.held && !(st.capHoldT > 0 && pic.level <= st.capHoldLevel) ? pic : null;
+        // Never up from here: a picture that outgrew the flag keeps it, and the hazard loop escalates.
+        const next = hazard ? Math.min(hazard.level, st.caution.level) : st.held;
+        if (next < LEVEL.VSC && !endLeadClear(st.held)) return st.held;
+        if (next === LEVEL.GREEN) dropToGreen();
         else {
           const prev = st.caution.level;
-          st.caution.level = st.held; st.caution.sector = -1; st.caution.frac = 0;
-          st.caution.cause = st.heldCause; st.caution.sinceT = 0; st.caution.phase = "";
-          flag(prev, st.held);
+          st.caution.level = next; st.caution.sector = hazard ? hazard.sector : -1; st.caution.frac = hazard ? hazard.frac : 0;
+          st.caution.cause = !hazard ? st.heldCause : hazard.level > next ? LABEL[next] : hazard.cause; st.caution.sinceT = 0; st.caution.phase = "";
+          // A new episode, as the green drop made it: the hold is exempt from the cap, so its time is not the hazard's.
+          if (hazard) { st.holdOwned = false; st.stopOwned = hazard.fromStop; st.flagAgeT = 0; st.flagPeak = next; }
+          flag(prev, next);
         }
         publish();
       }
@@ -955,7 +966,8 @@ const RaceControl = (function () {
     // of a race and enabled once the leader has crossed the Detection Line for
     // the first time after it (b); disabled while the SAFETY CAR is deployed and
     // enabled after all cars have crossed the Control Line once it has entered
-    // the pit entry (c). A local yellow or a VSC does not take it away. THE
+    // the pit entry (c). A local yellow or a VSC does not take it away
+    // (game.js holds the CAR's use of it under a VSC, as BOOST is held). THE
     // GAME'S SIMPLIFICATION: the timing line stands in for both lines — the
     // start enables it once the leader is past lap 1, and both holds (a red
     // flag's resumption and the safety car) end at the leader's next crossing

@@ -745,8 +745,10 @@ test("HUD viewport cache: a resize re-fits from the new size, and fit results ma
   assert.equal(decls(cached), decls(live), "same published fit with the cache as with live reads");
   // A real resize event: the cached path re-reads and re-fits.
   cached.resize(932, 430); live.state.vw = 932; live.state.vh = 430; live.paint();
-  assert.ok(cached.frame().vpReads > 0, "the resize re-reads the viewport");
-  live.frame();
+  // The next HUD tick re-reads it: at most one 100 ms period away, whatever the tick's phase (#15341).
+  const after = [];
+  for (let i = 0; i < 6; i++) { after.push(cached.frame().vpReads); live.frame(); }
+  assert.ok(after.some((n) => n > 0), "the resize re-reads the viewport within one tick: " + after);
   run(30);
   assert.equal(decls(cached), decls(live), "same published fit after the resize");
   // Past the iOS settle window the cache stops reading again.

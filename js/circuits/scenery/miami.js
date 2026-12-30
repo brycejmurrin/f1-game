@@ -8,7 +8,7 @@
   function (api) {
       const {
         K, out, MAT, COL, n, pyMin, backdrop, grandstandEx,
-        building, billboard, palm, bush, fence, wall, guardrail, tyreWall,
+        building, billboard, palm, bush, fence, wall, guardrail, tyreWall, sponsorHoarding,
         bankedKerbStrip, marshalPost, gantry, anchor, addBox, addCyl,
         addCone, addFrustum, vadd, hash, onTrack, every, along, cityFront,
         runoffApron, modelGroup, overheadSpan, waterSurface, groundPatch, recordBarrier,
@@ -892,6 +892,14 @@
       }
       guardrail(0.005, 0.05,  1, 3, GREYWHITE);
       guardrail(0.72,  0.80, -1, 3, GREYWHITE);
+      // Navy / teal / white / pink boards where the edge had only a rail or lawn
+      // (#15314): two boards a colour. Behind the gap-3 rail where there is one;
+      // elsewhere past 10 m, beyond the car's reach (a board books no limit).
+      const BOARDS = [[0.10, 0.16, 0.36], [0.08, 0.62, 0.70], [0.93, 0.94, 0.95], [0.92, 0.30, 0.54]].flatMap((c) => [c, c]);
+      for (const [s0, s1, side, gap] of [
+        [0.008, 0.045, 1, 3.7], [0.725, 0.80, -1, 3.7], [0.26, 0.31, 1, 10.2], [0.45, 0.50, -1, 10.2],
+      ])
+        sponsorHoarding(s0, s1, side, gap, { h: 1.1, step: 14, style: "panel", palette: BOARDS });
       // Tyre walls at the chicane apexes, clear of the backing wall.
       tyreWall(0.6040, 0.6160,  1, 2.4, CORAL);   // Turnpike chicane T14 (left)
       tyreWall(0.6130, 0.6250, -1, 2.4, TEAL);    // Turnpike chicane T15 (right)
@@ -899,7 +907,7 @@
       every(180, (k) => marshalPost(k, 1, 5));
       // Low shrubs
       for (let i = 0; i < 10; i++) {
-        bush(K(0.72 + i * 0.006), -1, 6 + (i % 2) * 3, PALM_GREEN);
+        bush(K(0.72 + i * 0.006), -1, 7 + (i % 2) * 3, PALM_GREEN);
         bush(K(0.05 + i * 0.005),  1, 6 + (i % 2) * 3, PALM_DARK);
       }
       // Scatter palms on infield-adjacent edges (DETAIL: more + colour variety)

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { liveRunNotice, lookup, LIVE_STATES, holdOf, boardHold, holdNotice, trainCars, trainNotice } from "../../tools/ci/prepush-live-run.mjs";
+import { liveRunNotice, lookup, LIVE_STATES, holdOf, boardHold, boardHoldRead, holdNotice, trainCars, trainNotice } from "../../tools/ci/prepush-live-run.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const SHA = "a".repeat(40), OTHER = "b".repeat(40);
@@ -70,6 +70,20 @@ test("boardHold: reads the newest page (and the one before a near-empty page); a
   assert.equal(boardHold({ get }).id, 98);
   assert.deepEqual(asked.slice(1).map((p) => /&page=(\d+)/.exec(p)[1]), ["2", "1"]);
   assert.equal(boardHold({ get: () => ({ error: "no token" }) }), null);
+});
+
+// #15019 R11: a failed Board GET is its own state; only a read Board with no standing marker is "no hold".
+test("boardHoldRead: a failed issue or page GET is unread, never no-hold", () => {
+  assert.deepEqual(boardHoldRead({ get: () => ({ error: "no token" }) }), { hold: null, unread: "issue #1780: no token" });
+  assert.deepEqual(boardHoldRead({ get: () => ({ json: {} }) }), { hold: null, unread: "issue #1780: no comment count" });
+  const pageFails = (p) => (p === "issues/1780" ? { json: { comments: 7 } } : { error: "HTTP 502" });
+  assert.deepEqual(boardHoldRead({ get: pageFails }), { hold: null, unread: "comments page 1: HTTP 502" });
+  const prevFails = (p) => (p === "issues/1780" ? { json: { comments: 101 } } : /&page=2$/.test(p) ? { json: [c(100, "n")] } : { error: "HTTP 502" });
+  assert.deepEqual(boardHoldRead({ get: prevFails }), { hold: null, unread: "comments page 1: HTTP 502" });
+  assert.deepEqual(boardHoldRead({ get: (p) => (p === "issues/1780" ? { json: { comments: 0 } } : { error: "unasked" }) }), { hold: null, unread: null });
+  const held = boardHoldRead({ get: (p) => (p === "issues/1780" ? { json: { comments: 1 } } : { json: [c(4, "hold-all: x")] }) });
+  assert.deepEqual([held.hold.id, held.unread], [4, null]);
+  assert.equal(boardHold({ get: pageFails }), null, "the pre-push notice stays warn-only");
 });
 
 test("trainCars and trainNotice: a car of an open train/ PR gets the notice; the -on<N> stack base is no car", () => {

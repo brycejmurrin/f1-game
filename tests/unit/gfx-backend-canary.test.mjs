@@ -2446,6 +2446,8 @@ function bootPicker(opts) {
   });
   seedLog(ctx);
   seedStore(ctx);
+  ctx.PerfGov.softwareRaster = () => !!opts.softwareRaster;
+  if (opts.quality) vm.runInContext(read("js/perf/quality-preset.js"), ctx, { filename: absSrc("js/perf/quality-preset.js") });
   vm.runInContext(read("js/perf/gfx-escalation.js"), ctx, { filename: absSrc("js/perf/gfx-escalation.js") });
   vm.runInContext(src, ctx, { filename: absSrc("js/perf/renderer-picker.js") });
   const G = vm.runInContext("RendererPicker", ctx);
@@ -2853,6 +2855,64 @@ test("THREE PATH and SCREENSHOTS are injected, and only reload when live", () =>
   assert.equal(e.reloaded(), 1, "SCREENSHOTS reloads when THREE AUTO actually bound WebGPU");
 });
 
+// #15367: the button said OFF at desktop ULTRA while the probe ran, and OFF deleted the key, which is the default: ON.
+// `runs` is RendererPicker.envProbeOn, the rule tlx.js boots on (tlx-hunt3.test.mjs R4 executes that call).
+function bootReflect(preset, { key, details, backend = "three", mobile = false, soft = false } = {}) {
+  const ls = { "apex26.gfxBackend": backend, "apex26.gfxPreset": JSON.stringify(preset) };
+  if (key != null) ls["apex26.tlxEnvProbe"] = key;
+  if (details) ls["apex26.gfxFeatureOverrides"] = JSON.stringify(details);
+  return reflectState(ls, { mobile, soft });
+}
+function reflectState(ls, { mobile = false, soft = false } = {}) {
+  const p = bootPicker({ ls, quality: true, softwareRaster: soft, glx: { isMobile: mobile } });
+  return { ...p, label: () => p.byId["pm-car-reflect"].textContent.replace("CAR REFLECTIONS: ", ""), runs: p.G.envProbeOn(soft) };
+}
+const lsDump = (ls) => Object.fromEntries(["gfxBackend", "gfxPreset", "tlxEnvProbe", "gfxFeatureOverrides"]
+  .map((k) => ["apex26." + k, ls.getItem("apex26." + k)]).filter(([, v]) => v != null));
+
+test("CAR REFLECTIONS shows what the renderer runs: details choice, then stored key, then preset", () => {
+  for (const [name, preset, opts, on] of [
+    ["ULTRA, no key", "ultra", {}, true],
+    ["EXTREME, no key", "extreme", {}, true],
+    ["HIGH, no key", "high", {}, false],
+    ["ULTRA, stored 0", "ultra", { key: "0" }, false],
+    ["HIGH, stored 1", "high", { key: "1" }, true],
+    ["ULTRA, details Off beats stored 1", "ultra", { key: "1", details: { envProbe: false } }, false],
+    ["HIGH, details On beats stored 0", "high", { key: "0", details: { envProbe: true } }, true],
+    ["ULTRA on a software rasterizer", "ultra", { soft: true }, false],
+    ["a phone, no key", "high", { mobile: true }, false],
+    ["a phone ignores a desktop details choice", "high", { mobile: true, details: { envProbe: true } }, false],
+  ]) {
+    const s = bootReflect(preset, opts);
+    assert.equal(s.label(), on ? "ON" : "OFF", name + ": button");
+    assert.equal(s.runs, on, name + ": renderer");
+  }
+});
+
+test("CAR REFLECTIONS: a tap changes what the next boot runs, over a details choice too", () => {
+  for (const [name, preset, opts, next] of [
+    ["ULTRA default to OFF", "ultra", {}, false],
+    ["HIGH default to ON", "high", {}, true],
+    ["ULTRA details On to OFF", "ultra", { details: { envProbe: true, msaa: false } }, false],
+    ["HIGH details Off to ON", "high", { details: { envProbe: false, msaa: false } }, true],
+  ]) {
+    const a = bootReflect(preset, opts);
+    a.byId["pm-car-reflect"].onclick();
+    assert.equal(a.ls.getItem("apex26.tlxEnvProbe"), next ? "1" : "0", name + ": stored");
+    assert.equal(a.label(), (next ? "ON" : "OFF") + " — RELOADING…", name);
+    const b = reflectState(lsDump(a.ls));
+    assert.equal(b.label(), next ? "ON" : "OFF", name + ": button after the reload");
+    assert.equal(b.runs, next, name + ": renderer after the reload");
+    if (opts.details) assert.deepEqual(JSON.parse(a.ls.getItem("apex26.gfxFeatureOverrides")), { msaa: false }, name + ": other rows are kept");
+  }
+  // On another backend nothing reloads; the label still follows each tap.
+  const g = bootReflect("ultra", { backend: "webgl2", details: { envProbe: true } });
+  g.byId["pm-car-reflect"].onclick();
+  assert.equal(g.label(), "OFF");
+  g.byId["pm-car-reflect"].onclick();
+  assert.equal(g.label(), "ON");
+});
+
 test("presentStatus names the three screenshot paths in plain language", () => {
   const src = read("js/perf/renderer-picker.js");
   const ctx = vm.createContext({
@@ -2997,7 +3057,7 @@ test("WGX remaps off-axis proj (garage lens shift) with Z01·P before V", () => 
 
 test("setup preview passes explicit view for garage off-axis backends", () => {
   const cam = code("js/garage/setup-camera.js");
-  assert.match(cam, /viewProj:\s*_spVP,\s*view:\s*_spView/);
+  assert.match(cam, /F\.viewProj\s*=\s*_spVP;\s*F\.view\s*=\s*_spView;/);
 });
 
 test("TLX WebGPU path never claims #game as WebGL2 after renderer.init()", () => {
@@ -5110,9 +5170,9 @@ test("boot audit: scenery loads are memoised, car assets warm in startRace, deca
   // decal key: the livery half is memoised on store.rev, the teamMeshKey pattern.
   // …and each FULL key (prefix + seat [+ ":P"]) is memoised on that entry, so a hit concatenates nothing.
   assert.match(cd, /const key = decalKeyFor\(team, num, isPlayer\);/, "getCarDecalTexture builds its key from the memoised prefix");
-  assert.match(cd, /k = e\.val \+ \(num == null \? "_" : num\) \+ \(isPlayer \? ":P" : ""\)/, "the full key is the prefix + seat (+ :P), as before");
+  assert.match(cd, /k = e\.val \+ \(num == null \? "_" : num\) \+ ":" \+ LiveryTex\.driverCode\?\.\(team\.id, num\) \+ \(isPlayer \? ":P" : ""\)/, "the full key is the prefix + seat + painted driver code (+ :P)");
   // A live paint draft swaps the livery id for its own tag (B·H13 hunter finding 3), memoised the same way.
-  assert.match(cd, /if \(c && c\.rev === G\.store\.rev && c\.tag === tag\) return c;[\s\S]{0,200}team\.id \+ ":" \+ \(tag \|\| livTag\(team\)\) \+ ":"/, "decalKeyEntry invalidates on store.rev and on the draft tag");
+  assert.match(cd, /if \(c && c\.rev === G\.store\.rev && c\.tag === tag && c\.car === car\) return c;[\s\S]{0,200}team\.id \+ ":" \+ \(tag \|\| livTag\(team\)\) \+ ":"/, "decalKeyEntry invalidates on store.rev, the draft tag and the live career");
 });
 
 test("GLX links its core programs as one parallel batch when KHR_parallel_shader_compile exists", () => {
@@ -8542,4 +8602,17 @@ test("lens-flare ghosts: smoothstep edges in order, the same three discs on GLX,
     [f, [...code(f).matchAll(/(1\.0 - |float\(1\.0\)\.sub\()?smoothstep\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*(d[012])\s*\)/g)]
       .map((m) => [!!m[1], m[2], m[3], m[4]])]);
   assert.deepEqual(got, got.map(([f]) => [f, want]), "every backend's ghost discs: 1 - smoothstep(lo < hi, d)");
+});
+
+// #15277: the tool lifts packIndex out of tlx-chunked.js, and packIndex reads ChunkBins at call time. Nothing ran the
+// tool's real check, so it died with "ChunkBins is not defined" unseen. Run it on a real build, to its verdict.
+test("tlx-pack-check runs a real track build through TLX's packers to a PASS verdict (#15277)", () => {
+  const r = spawnSync(process.execPath, ["tools/gfx/tlx-pack-check.cjs", "montreal"],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 120000 });
+  assert.equal(r.status, 0, `exit ${r.status} ${r.signal || ""}\n${r.stdout}\n${r.stderr}`);
+  const idx = /index narrowed to Uint16\s*: (\d+) of (\d+) meshes, (\d+) values, (\d+) altered/.exec(r.stdout);
+  assert.ok(idx, `the index check must report:\n${r.stdout}`);
+  assert.ok(+idx[1] > 0 && +idx[3] > 0, `the index check must read real narrowed indices: ${idx[0]}`);
+  assert.equal(+idx[4], 0, idx[0]);
+  assert.equal(r.stdout.trim().split("\n").pop().slice(0, 5), "PASS:", r.stdout);
 });

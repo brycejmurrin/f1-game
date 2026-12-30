@@ -1149,6 +1149,7 @@ function drawDepartureReflection(matrix, material) {
 }
 // THE HOME FRAMING RIG: one, refilled per frame; fitHome's memo keys on values (#13028).
 const _homeRig = {};
+const _bayFrame = {};   // the one frame object gfx.begin gets (#15231)
 function homeRig(fov, maxDist) {
   const r = _homeRig;
   r.az = setupPreviewAz; r.el = setupPreviewEl; r.center = setupPreviewTgt; r.aspect = gfx.aspect;
@@ -1191,9 +1192,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   else pinGarageRes();
   gfx.resize();
   // An arrival waits on its first pose for the circuit outside (#5660); `typeof`: the tick harness runs this dispatch alone.
-  let heldCtx = null;   // the ctx an arrival frame's hold check built: reused below, one garageCtx (one moodCtx) per frame
-  const arrivalHeld = () => !!(arrival.state && arrival.state.active) && !exteriorSettled(heldCtx = garageCtx());
-  const arriving = home.active ? null : driveOut ? stepDriveOut(holdDriveOut) : preview ? stepPreview(dt) : arrival.step(dt, arrivalHeld());
+  // The hold check's ctx is reused below: one garageCtx (one moodCtx) per frame.
+  const heldCtx = !home.active && !driveOut && !preview && arrival.state && arrival.state.active ? garageCtx() : null;
+  const arriving = home.active ? null : driveOut ? stepDriveOut(holdDriveOut) : preview ? stepPreview(dt) : arrival.step(dt, !!heldCtx && !exteriorSettled(heldCtx));
   if (handoff && !driveOut && !preview && !home.active && !(arriving && arriving.active)) fireHandoff();   // the show ended or was skipped
   const context = heldCtx || garageCtx();
   const photoSample = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null;
@@ -1276,10 +1277,11 @@ function renderSetupPreview(dt, holdDriveOut = false) {
       _covPanel = panelEl; _covCanvas = canvasEl; _covCam = cam;
       const pr = _stampRect(_covPr, (window.CssZoom && CssZoom.viewportRect(panelEl)) || panelEl.getBoundingClientRect());
       const cr = _stampRect(_covCr, canvasEl.getBoundingClientRect());
+      const ch = canvasEl.clientHeight;   // block-local: camTop capturing canvasEl gave every frame a scope
       const camTop = () => camOn
         ? ((window.CssZoom && CssZoom.viewportRect(cam)) || cam.getBoundingClientRect()).top
-        : canvasEl.clientHeight;
-      const cover = panelCover(pr, cr, canvasEl.clientWidth, canvasEl.clientHeight, camTop, !home.active && window.ScreenPlacement?.garagePanelMoved);
+        : ch;
+      const cover = panelCover(pr, cr, canvasEl.clientWidth, ch, camTop, !home.active && window.ScreenPlacement?.garagePanelMoved);
       _covX = cover.x; _covY = cover.y;
       _covPane = home.active ? GarageExperience.freePane(_covPr, _covCr) : null;
     }
@@ -1375,26 +1377,28 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     const tune = typeof LightStore !== "undefined" && exteriorRequested ? LightStore.garageLamps(exteriorRequested, exteriorLamps) : liveTune();
     exterior.appendLights(lightsRig, _tuneNum(tune, "lampLevel", .26), _tuneNum(tune, "poolEnergy", .55));
   }
-  if (gfx.begin({
-    // Sun with NO sideways component. The shark fin is a thin blade whose two
-    // flanks carry opposite normals (+X and -X), so any X in the sun direction
-    // lights one face and leaves the other on ambient — the same badge came out
-    // two different shades depending on which side you orbited to. On a thick
-    // body that asymmetry is correct; on a blade being inspected in a showroom
-    // it just reads as a bug. Front-and-above keeps the modelling (the ring of
-    // studio lamps below is already symmetric) without favouring a side.
-    // The sun is now a SKYLIGHT — a soft roof fill, not the key. See
-    // GarageScene.SKYLIGHT: no lamp can contribute more than 1/17 of albedo, so
-    // as long as the sun stayed at full white it owned the picture and the bay's
-    // ten fixtures were decoration. proj/invProj are what unlock SSAO in
-    // present(), and an interior lives or dies on its corner darkening.
-    viewProj: _spVP, view: _spView, eye, sunDir: outside ? outside.sunDir : (GarageScene.moodDef && GarageScene.moodDef().sun) || _spSun, sunColor: outside ? outside.sunColor : GarageScene.SKYLIGHT,
-    ambientSky: outside ? outside.ambientSky : GarageScene.AMB_SKY, ambientGround: outside ? outside.ambientGround : GarageScene.AMB_GROUND,
-    fogColor: outside ? outside.fogColor : GarageScene.BACKDROP, fogDensity: outside ? outside.fogDensity : 0, lights: lightsRig,
-    proj: _spProj, invProj: _spInvProj,
-    noEnv: true,   // keep the garage post path and exclude the race cube
-    garageProbe: gfx.garageProbeEnabled === true ? GarageScene.reflectionProbe(Teams.LIST[G.teamIdx], liv, getTeamParts, G.driverIdx, context) : null,
-  }) === false) { refusal = "present"; return false; }
+  // One frame object, refilled whole just before begin: WGX keeps it until the next begin.
+  // Sun with NO sideways component. The shark fin is a thin blade whose two
+  // flanks carry opposite normals (+X and -X), so any X in the sun direction
+  // lights one face and leaves the other on ambient — the same badge came out
+  // two different shades depending on which side you orbited to. On a thick
+  // body that asymmetry is correct; on a blade being inspected in a showroom
+  // it just reads as a bug. Front-and-above keeps the modelling (the ring of
+  // studio lamps below is already symmetric) without favouring a side.
+  // The sun is now a SKYLIGHT — a soft roof fill, not the key. See
+  // GarageScene.SKYLIGHT: no lamp can contribute more than 1/17 of albedo, so
+  // as long as the sun stayed at full white it owned the picture and the bay's
+  // ten fixtures were decoration. proj/invProj are what unlock SSAO in
+  // present(), and an interior lives or dies on its corner darkening.
+  const garageProbe = gfx.garageProbeEnabled === true ? GarageScene.reflectionProbe(Teams.LIST[G.teamIdx], liv, getTeamParts, G.driverIdx, context) : null;
+  const F = _bayFrame;
+  F.viewProj = _spVP; F.view = _spView; F.eye = eye; F.proj = _spProj; F.invProj = _spInvProj;
+  F.sunDir = outside ? outside.sunDir : (GarageScene.moodDef && GarageScene.moodDef().sun) || _spSun; F.sunColor = outside ? outside.sunColor : GarageScene.SKYLIGHT;
+  F.ambientSky = outside ? outside.ambientSky : GarageScene.AMB_SKY; F.ambientGround = outside ? outside.ambientGround : GarageScene.AMB_GROUND;
+  F.fogColor = outside ? outside.fogColor : GarageScene.BACKDROP; F.fogDensity = outside ? outside.fogDensity : 0; F.lights = lightsRig;
+  F.noEnv = true;   // keep the garage post path and exclude the race cube
+  F.garageProbe = garageProbe;
+  if (gfx.begin(F) === false) { refusal = "present"; return false; }
   if (context.realExterior) exteriorDrawn = exterior.draw(context.showLaneBays);
   const spMat = carPaintMat(PAINT_DRY_DAY);
   spMat.sparkle = 0.12;   // near-kill the metallic-flake glitter so the slow turntable doesn't "twinkle"

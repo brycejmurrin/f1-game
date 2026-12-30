@@ -46,8 +46,8 @@ async function settledLight(page) {
 // loudly here (with that scene) instead of becoming a wrong baseline.
 const waitDay = (page, what) => expect.poll(() => page.evaluate(() => {
   const l = __apex.lightState();
-  return { tod: __apex.setTimeOfDay(), night: l.builtNight, high: l.sunY > 0.5 };
-}), { message: what, timeout: 30000 }).toEqual({ tod: "day", night: false, high: true });
+  return { tod: __apex.setTimeOfDay(), night: l.builtNight, liveNight: l.trackNight, high: l.sunY > 0.5 };
+}), { message: what, timeout: 30000 }).toEqual({ tod: "day", night: false, liveNight: false, high: true });
 const phys = (page) => page.evaluate(() => {
   const p = __apex.physState();
   return { s: p.s, x: p.x, px: p.px, pz: p.pz, speed: p.speed, head: p.head, lap: __apex.cars().length };
@@ -66,9 +66,10 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   const exposure = await page.evaluate(() => {
     const base = LightTune.LT.exposureMul;
     const tuned = base === 1.2 ? 1.4 : 1.2;
-    __apex.lightTune({ exposureMul: tuned });
-    return { base, tuned };
+    const applied = __apex.lightTune({ exposureMul: tuned }).exposureMul;
+    return { base, tuned, applied };
   });
+  expect(exposure.applied).toBe(exposure.tuned);
   const before = await phys(page);
   await clickLive(page, "pausebtn");
   await clickLive(page, "pm-photo");
@@ -144,8 +145,9 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   await expect(page.locator("#photo-studio")).toBeHidden();
   expect(await page.evaluate(() => [__apex.setTimeOfDay(), __apex.weather()])).toEqual(["day", "dry"]);
   await waitDay(page, "DONE restores the day world");
+  // DONE rebuilds the track asynchronously. Until it exists the tuner has no profile key.
+  await settledLight(page);
   expect(await page.evaluate(() => LightTune.LT.exposureMul)).toBe(exposure.tuned);
-  await settledLight(page);   // DONE's night->day put-back is a deferred rebuild: physState is empty until the world is back
   expect(await phys(page)).toEqual(before);
   // A second visit must retain the same full lighting panel, with fresh session values.
   await clickLive(page, "pm-photo");

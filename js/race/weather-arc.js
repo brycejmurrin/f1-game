@@ -264,7 +264,7 @@ const WeatherArc = (function () {
     function plannedArc(from, p, len) {
       const a = { from, to: p.to, dur: Math.max(1, p.dur || 60), t: 0, w0: wetOf(from) };
       if (hasRC() && len > 0) a.cell = RainCells.forPlan(from, a.to, a.dur, len, wetOf);
-      a.wetIn = wetInOf(a);
+      a.wetIn = wetInOf(a); a.dryIn = dryInLocal(a);
       return a;
     }
     function previewArc(o) {
@@ -281,8 +281,11 @@ const WeatherArc = (function () {
       // A LOCAL SHOWER (js/race/rain-cells.js): drawn from the start weather, the plan and the track length —
       // what both peers of a friend race already hold — so host and guest derive the same cell.
       if (a) {
+        // RESTART seeds static drizzle before the arc exists. If the first tick sees rain already on,
+        // reserve the full field now so an increasing rainfall can grow without restarting the audio.
+        if (a.wet && a.from === "wet" && wetOf(a.to) > a.w0) reseedRain(a.i0);
         const preview = plannedArc(a.from, p, G.track && G.track.total);
-        a.cell = preview.cell; a.wetIn = preview.wetIn;
+        a.cell = preview.cell; a.wetIn = preview.wetIn; a.dryIn = preview.dryIn;
         if (a.cell && a.w0 < 0.25 && hasTM()) { showerForecast(a, 1); showerForecast(a, 2); }   // the only arcs recommendedTread prices
         Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s" + (a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
       }
@@ -290,7 +293,7 @@ const WeatherArc = (function () {
     }
     /** Back to the chip's pick, not where the arc ended. */
     function dropBase() {
-      if (base != null && G.raceWeather !== base) G.raceWeather = base;
+      if (base != null && G.raceWeather !== base) swapLive({ arc, grooveEnd, w: base });
       base = null;
     }
     function endChangeable(keepPlan) {
@@ -308,6 +311,7 @@ const WeatherArc = (function () {
      *  would throw it away. startChangeable() re-arms after. */
     function restoreBase() {
       dropBase();
+      if (G._ltFlash > 0) G._ltFlash = 0;   // a strike from the old race must not light the new grid
       arc = null; grooveEnd = null;
     }
     /** The flag, or a quit to the menu: an arc that outlived the race would
@@ -511,13 +515,19 @@ const WeatherArc = (function () {
       const def = G.track && G.track.def;
       return RainCells.sectors(segs(a), a.cell, a.t, def && def.sectors);
     }
+    /** The LAP MEAN of a local arc's segments, `t` s in. */
+    function meanAt(a, t) {
+      const n = a.w0s ? a.w0s.length : RainCells.SEGS;
+      let m = 0;
+      for (let i = 0; i < n; i++) m += segAt(a, i, n, t);
+      return m / n;
+    }
     /** wetInOf for a local arc: the first second the LAP MEAN turns inter-wet
      *  (treadFor's crossing — when the tread advice flips), null if a narrow
      *  shower never wets enough of the lap. The mean rises then falls (the
      *  shower passes), so a 2 s scan finds the bracket and bisection the edge. */
     function wetInLocal(a) {
-      const n = a.w0s ? a.w0s.length : RainCells.SEGS;
-      const mean = (t) => { let m = 0; for (let i = 0; i < n; i++) m += segAt(a, i, n, t); return m / n; };
+      const mean = (t) => meanAt(a, t);
       if (treadOf(mean(0)) >= 1) return 0;
       const end = (a.cell ? a.cell.life : a.dur) + 10 * TAU_WET;
       for (let t = 2; t <= end; t += 2) {
@@ -529,9 +539,20 @@ const WeatherArc = (function () {
       }
       return null;
     }
+    /** When a shower's road is back to slicks: the second the LAP MEAN falls below inter-wet for good. Null with no
+     *  cell, on a wet start, or when the mean never turned. Read after a.wetIn. The mean can dip and rise again under
+     *  the cloud; past cell.life every segment only dries, so an inter-wet road there has one crossing. */
+    function dryInLocal(a) {
+      if (!a.cell || !hasRC() || !(a.wetIn > 0) || treadOf(a.w0) >= 1) return null;
+      const wet = (t) => treadOf(meanAt(a, t)) >= 1;
+      let lo = a.cell.life, hi = lo + 10 * TAU_DRY;
+      if (!wet(lo)) { do { hi = lo; lo = Math.max(a.wetIn, lo - 2); } while (lo > a.wetIn && !wet(lo)); }
+      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (wet(m)) lo = m; else hi = m; }
+      return hi;
+    }
     // An arc assigned from outside (G.weatherArc = a restored tuner snapshot).
     function adopt(a) {
-      a.w0 = wetOf(a.from); a.seq = a.seq || arcSeq(a.from, a.to); a.wetIn = wetInOf(a);
+      a.w0 = wetOf(a.from); a.seq = a.seq || arcSeq(a.from, a.to); a.wetIn = wetInOf(a); a.dryIn = dryInLocal(a);
       if (typeof a.i0 !== "number") a.i0 = intOf(a.from);
     }
     /** The arc's atmospheric intensity at progress f (0..1). */
@@ -576,7 +597,7 @@ const WeatherArc = (function () {
       arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, t0, _tt: 0, wet: live && arc.wet, ...temps };   // the rain on show: tick 1 never restarts it (#11574 H6)
       if (w0s) arc.w0s = w0s;
       if (r0s) arc.r0s = r0s;
-      arc.wetIn = wetInOf(arc);
+      arc.wetIn = wetInOf(arc); arc.dryIn = dryInLocal(arc);
       // A bare arc IN A RACE (the agent's weatherArc, real-race's rain call) has
       // no chip pick recorded: keep the weather it replaced, so endSession() puts
       // it back instead of leaving the next race at a mid-arc stage (#6881 R11).

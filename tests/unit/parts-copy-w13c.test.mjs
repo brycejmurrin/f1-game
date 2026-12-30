@@ -133,3 +133,32 @@ test("#14968 R6: Hydro-Synth admits its top speed is above baseline but below Cu
   assert.ok(/less top end than Custom Formula/i.test(hydro.desc), hydro.desc);
   assert.ok(!/without the top end/i.test(hydro.desc), hydro.desc);
 });
+
+// #15383: fuel burn, brake temperature and kerb grip read no part, so no desc may sell them. Stint
+// life reads only a tyre's own `life`, so only a tyre with life > 1 may claim it.
+const UNREAD_EFFECTS = [
+  ["fuel saving", /\bfuel[- ]?(?:sav|econom|efficien)|\bsav\w* fuel|\btop up\b/i],
+  ["stint life", /\bstint|\btyre (?:life|wear)|\bwear(?:s|ing)?\b/i],
+  ["brake heat", /\bfade\b|\bheat management|\bbrake cooling|\bbrakes? (?:run\w* )?(?:hot|cool)|\bcooling that\b|\bthermal limits?\b/i],
+  ["kerb behaviour", /\bkerbs?\b(?! spec performance)/i],
+];
+const unreadClaims = (desc) => UNREAD_EFFECTS.filter(([, rx]) => rx.test(desc || "")).map(([name]) => name);
+
+test("#15383: no part desc promises an effect that reads no part", () => {
+  const liars = [];
+  for (const c of M.Parts.CATALOG) {
+    for (const o of c.options) {
+      for (const claim of unreadClaims(o.desc)) if (!(claim === "stint life" && c.id === "tyres" && o.life > 1)) liars.push(`${c.id}/${o.id} (${claim}): ${o.desc}`);
+    }
+  }
+  assert.deepEqual(liars, []);
+});
+
+test("#15383: the guard catches the four old descriptions", () => {
+  for (const [claim, old] of [
+    ["fuel saving", "Efficiency-tuned mapping — fuel saving with surprising torque"],
+    ["stint life", "Torsion-bar springing — compact, consistent response over a long stint"],
+    ["brake heat", "Cross-drilled steel discs — improved heat management"],
+    ["kerb behaviour", "Thicker plank on a stepped reference — kinder to a bumpy kerb, a touch of drag"],
+  ]) assert.deepEqual(unreadClaims(old), [claim], old);
+});

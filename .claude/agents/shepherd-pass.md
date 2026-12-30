@@ -93,6 +93,8 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
+**Your last lines, always:** `gates:`, `VERDICT SHIP|NO-SHIP`, then `tools used:`; the contract hook refuses a report missing any of them.
+
 ```
 SHEPHERD-PASS #10230 @ 89abcdef · files 3 · review: own
 FINDING 1 | nit | css/hud.css:7 — dead rule — nothing matches it — test: none

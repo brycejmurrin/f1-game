@@ -9,6 +9,9 @@
     // OSM pit-lane way 187123422 measures 9.5-11.8 m right of the built
     // centreline, the main grandstand (way 187123419) 39 m left.
     pit: { side: 1 },
+    // The scenery's two main tribunas are the pit-straight stands on -1; the
+    // engine's generic 7-box stand stood in front and hid their seats (#15311).
+    ownPitStraight: true,
     reverse: false,  // driving direction flipped (manual override of the GPS-trace auto-audit)
     // Start/finish on the real pit straight (docs/tracks/START-LINES.md, bahrain):
     // the start coordinate 26.0325N 50.5106E snaps 3.8 m off the trace's own
@@ -75,6 +78,7 @@
     turns: [0.1038, 0.1213, 0.1413, 0.2503, 0.2992, 0.3244, 0.3474, 0.3875, 0.4573, 0.4744, 0.6073, 0.6652, 0.7313, 0.8783, 0.8938],
     // Sakhir: sparse desert — cool-white lamps, thin palm line (not oasis green)
     furniture: { tree: "palm",  fol: [0.30, 0.40, 0.18], lamp: "arm",   lc: [0.88, 0.94, 1.0], sparse: true },
+    barrier: { a: [0.78, 0.10, 0.16], b: [0.94, 0.93, 0.90], c: [0.80, 0.62, 0.26], night: [0.18, 0.18, 0.22], tyre: [0.78, 0.10, 0.16] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "container", rail: "wArmco",      fence: "panelled",  tyre: "stack",   board: "monopole",  gantry: "portal",     camera: "monopole",  hoarding: "panel" },
     standSet: ["sandstone", "steel", "alu"],
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

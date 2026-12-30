@@ -88,6 +88,7 @@
     sectors: [0.374, 0.671],
     turns: [0.1447, 0.1967, 0.2187, 0.3002, 0.3187, 0.3857, 0.4109, 0.476, 0.518, 0.5927, 0.6162, 0.6982, 0.7552, 0.7732, 0.8572],
     furniture: { tree: "cypress", fol: [0.20, 0.44, 0.20], lamp: "none" },  // Tuscan broadleaf behind the cypress ranks
+    barrier: { tyre: [0.82, 0.09, 0.10] },   // red belts on the corner tyre stacks (#15316)
     kit: { marshal: "cabin",     rail: "armco",       fence: "leaning",   tyre: "stack",   board: "arched",    gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["crimson", "terracotta", "concrete"],  // Ferrari red over Tuscan clay
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

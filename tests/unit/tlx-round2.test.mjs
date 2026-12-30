@@ -78,7 +78,7 @@ test("TLX-06: the instanced caster draws its own shallow geometry, one caster me
   assert.equal(castOnce(h, b)[0], m, "the same caster is reused while the geometry is unchanged");
   assert.equal(resets, 0, "moving instance rows needs no object transform reset");
   assert.ok(m.matrix.equals(identity) && m.matrixWorld.equals(identity));
-  assert.equal(h.childLists.at(-1).length, 0, "the temporary render list releases its caster references after the draw");
+  assert.deepEqual([...h.childLists.at(-1)], [null], "the reused render list releases its caster references after the draw, and keeps its length (#15221)");
   let disposed = 0;
   m.geometry.addEventListener("dispose", () => disposed++);
   h.sys.freeInstanced(b);
@@ -540,7 +540,7 @@ test("soft blit: three dark reads in a row present and notify; a bright read pre
 });
 
 test("TLX direct soft present matches the overlay during garage and post recovery (#9692)", async () => {
-  const blitSize = TLX.indexOf("      function _ensureBlitRT(");
+  const blitSize = TLX.indexOf("      function _blitAsked(");
   const blitEnd = TLX.indexOf("      // three pads copyTextureToBuffer", blitSize);
   const paint = TLX.indexOf("      const paintCanvas =");
   const paintEnd = TLX.indexOf("      const dropTo =", paint);
@@ -573,7 +573,7 @@ test("TLX direct soft present matches the overlay during garage and post recover
     _soft.setEnabled(true);
     const _displayCanvas = _soft.mount({ parentNode: { insertBefore() {} } });
     const nullMirrorSkip = () => false, persistFail = (e) => errors.push(e.message), postFailure = () => {};
-    let _blitRT, _gpuLastOperation, _captureSource, _postRetryAt, _postRebuild, _postStrikes = 0, _postCleanN = 0;
+    let _blitRT, _blitIdle, _blitT, _gpuLastOperation, _captureSource, _postRetryAt, _postRebuild, _postStrikes = 0, _postCleanN = 0;
     const postClean = () => {};   // the strike reset (gap-tlx F4): render-final-contracts runs the real one
     let _softBlit = true, _captureDraw = false, post = null;
     ${TLX.slice(blitSize, blitEnd)}

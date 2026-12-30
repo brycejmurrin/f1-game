@@ -503,7 +503,8 @@ test("a rider's source path selects the row that runs the rider (2026-10-15)", (
 
 // ---- #5241 G3 / G4: the 20 merged PRs before e808230 (tests/data/gate-sample-2026-11-09.json) ----
 import { select } from "../../tools/ci/select-specs.mjs";
-import { plan as nodePlan } from "../../tools/ci/node-plan.mjs";
+import { plan as nodePlan, SCOPED } from "../../tools/ci/node-plan.mjs";
+import { guardsRanFiles } from "../../tools/ci/tooling-fast-select.mjs";
 import { twinHosts, droppedTwins } from "../../tools/ci/pick-unit-slices.mjs";
 const SAMPLE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/gate-sample-2026-11-09.json"), "utf8"));
 
@@ -602,6 +603,49 @@ test("F4 of #3117: the slow guests run on exactly one row whenever slow is sched
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+// #15407: a tool-only diff ran `guards` alone, so the VM and slow tests importing the tool first ran in the nightly.
+// Importers that live only in ci.yml's sweeps jobs, which this node matrix does not schedule.
+const SWEEPS_ONLY = { "tests/unit/parts-visual-distinctness.test.mjs": "test:sweeps-parts", "tests/unit/lod-census.test.mjs": "test:sweeps" };
+
+test("#15407: every test importing a check/car/perf/shot tool runs when that tool alone changes", () => {
+  const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups;
+  const byTool = new Map();
+  for (const name of fs.readdirSync(path.join(ROOT, "tests/unit")).filter((f) => /\.test\.(mjs|cjs|js)$/.test(f))) {
+    const src = fs.readFileSync(path.join(ROOT, "tests/unit", name), "utf8");
+    for (const [, tool] of src.matchAll(/(?:from\s*|import\s*\(?\s*|require\(\s*)["']\.\.\/\.\.\/(tools\/(?:check|car|perf|shot)\/[^"']+)["']/g)) {
+      byTool.set(tool, (byTool.get(tool) || new Set()).add(`tests/unit/${name}`));
+    }
+  }
+  assert.ok(byTool.size > 50, `the walk found ${byTool.size} tools`);
+  const holes = [], sweeps = new Set();
+  for (const [tool, tests] of byTool) {
+    const p = nodePlan([tool], "", undefined, { event: "pull_request" });
+    const { slices } = pick([tool], { planRun: p.all ? [] : p.run });
+    const ran = new Set(guardsRanFiles([tool], "pull_request").files);
+    for (const t of tests) {
+      if (ran.has(t)) continue;
+      if (SWEEPS_ONLY[t]) { assert.ok(groups[SWEEPS_ONLY[t]].files.includes(t), t); sweeps.add(t); continue; }
+      // Both halves: a runner on the matrix whose arm holds the script, and a plan that does not skip the script.
+      const runs = [...slices.keys()].some((s) => SLICE_SCRIPTS[s].some((sc) => groups[sc]?.files?.includes(t)
+        && (!(sc in SCOPED) || p.run.includes(sc))));
+      if (!runs) holes.push(`${tool} → ${t}`);
+    }
+  }
+  assert.deepEqual(holes, []);
+  assert.deepEqual([...sweeps].sort(), Object.keys(SWEEPS_ONLY).sort(), "a SWEEPS_ONLY row no import needs is stale");
+});
+
+test("#15407: a changed tool spins only the slices that own its importing tests", () => {
+  const at = (tool) => {
+    const p = nodePlan([tool]);
+    // pick() reaches the slice from its own list, not only through node-plan's `run`.
+    return { run: p.run, slices: [...pick([tool], { planRun: [] }).slices.keys()].sort() };
+  };
+  assert.deepEqual(at("tools/check/player-dyn.mjs"), { run: ["test:game-vm-b1"], slices: ["guards", "vm-b1"] });
+  assert.deepEqual(at("tools/perf/vm-alloc-census.mjs"), { run: ["test:game-vm-b3"], slices: ["guards", "vm-b3"] });
+  assert.deepEqual(at("tools/check/ratchets.mjs"), { run: [], slices: ["guards"] });
+});
+
 // Hunt #7147 findings 2 and 3.
 test("a changed tests/unit helper selects the slices of the tests that load it", async () => {
   const { pick, helperConsumers } = await import("../../tools/ci/pick-unit-slices.mjs");
@@ -625,4 +669,33 @@ test("changedFiles refuses when no deploy merge-base resolves (never HEAD)", asy
   const got = changedFiles([], { resolveBase: () => ({ sha: "abc" }), changedWithUntracked: (b) => { seen.push(b); return ["x.js"]; } });
   assert.deepEqual(got, ["x.js"]);
   assert.deepEqual(seen, ["abc"]);
+});
+
+// #15439: a changed circuit meets its limits on the draft, not first on the ready run or in the train.
+test("#15439: a draft runs the limit suites for its changed circuits, and nothing without a circuit or engine change", async () => {
+  const { draftCircuitPlan } = await import("../../tools/ci/pick-unit-slices.mjs");
+  const { DRAFT_CIRCUIT_SUITES } = await import("../../tools/ci/geometry-paths.mjs");
+  const plan = (...files) => {
+    const p = draftCircuitPlan(files);
+    return [p.circuits.join(), p.suites.map((s) => s.replace(/^tests\/unit\/|\.test\.mjs$/g, "")).join()];
+  };
+  assert.deepEqual(plan("js/circuits/scenery/spa.js"), ["spa", "props-tri-ratchet,lod-census,props-hi-detail,track-detail"], "facade-surface and the road guard build no spa");
+  assert.deepEqual(plan("js/circuits/monza.js"), ["monza", "props-tri-ratchet,lod-census,baked-model-road-guard,props-hi-detail,track-detail"]);
+  assert.deepEqual(plan("js/circuits/scenery/monaco.js"), ["monaco", "props-tri-ratchet,lod-census,facade-surface,props-hi-detail,track-detail"]);
+  // A mixed diff still names its circuits (#15327 also edited tests).
+  assert.equal(plan("js/circuits/jeddah.js", "js/ui/hud.js", "tests/unit/flyby-shots.test.mjs")[0], "jeddah");
+  // The engine moves every circuit (#15324 redded track-detail's monza pin with no circuit file changed): the fixed pins only.
+  assert.deepEqual(plan("js/track/scenery/structures.js"), ["", "baked-model-road-guard,facade-surface,props-hi-detail,track-detail"]);
+  for (const files of [["js/ui/hud.js"], ["docs/TESTING.md"], ["tools/ci/pick-unit-slices.mjs"], ["tools/track/props-tris.cjs"], []])
+    assert.deepEqual(plan(...files), ["", ""], `${files} changes no circuit`);
+  // A deleted circuit has nothing to build, and APEX_CIRCUITS naming only it makes the audit CLIs throw.
+  assert.deepEqual(draftCircuitPlan(["js/circuits/spa.js"], undefined, { roster: ["monza"] }), { circuits: [], suites: [] });
+  // run-group refuses a name outside its group.
+  const sweeps = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups["test:sweeps"].files;
+  assert.deepEqual([...DRAFT_CIRCUIT_SUITES.scoped, ...DRAFT_CIRCUIT_SUITES.fixed].filter((f) => !sweeps.includes(f)), []);
+});
+
+test("#15439: the CLI prints the draft plan as job outputs", () => {
+  const out = execFileSync("node", ["tools/ci/pick-unit-slices.mjs", "--draft-circuits", "js/circuits/spa.js"], { cwd: ROOT, encoding: "utf8" });
+  assert.deepEqual(out.split("\n").map((l) => l.split(",")[0]), ["circuit_suites=tests/unit/props-tri-ratchet.test.mjs", "circuit_ids=spa", ""]);
 });

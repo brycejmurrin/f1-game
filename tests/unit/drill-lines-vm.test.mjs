@@ -42,6 +42,22 @@ test("stages: bronze = all three counted, silver = the right answer, gold = a la
     "the gold run comes after the answer");
 });
 
+test("later gate times cannot change the answer or the line to beat for gold (#15477)", () => {
+  for (const pick of ["early", "late"]) {
+    const LD = vm.runInContext("LinesDrill", pure());
+    const drive = (variant, gateS) => LD.score({}, { clean: true }, { variant, gateS, miss: 0.3 });
+    drive("early", 25);
+    drive("geometric", 24.5);
+    drive("late", 24);
+    assert.ok(LD.answer(pick));
+    const before = drive("late", 24.5).verdict, faster = drive("early", 23);
+    assert.equal(LD.winner(LD.book().runs), "early", "EARLY is now the quickest apex in the book");
+    assert.equal(faster.value, pick === "early" ? 1 : 2, "the answer is judged on the runs it was asked about");
+    assert.equal(faster.verdict, before, "the card still names LATE");
+    assert.equal(drive("late", 23.5).value, pick === "early" ? 1 : 3);
+  }
+});
+
 test("#11792: an uncounted run earns no medal, though the book already reads silver", () => {
   const ctx = pure();
   vm.runInContext(readFileSync(absSrc("js/learn-drills/drill-card.js"), "utf8"), ctx, { filename: absSrc("js/learn-drills/drill-card.js") });

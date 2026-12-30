@@ -317,6 +317,8 @@ test("the real derived local-shower preview counts from lap 1 without arming rac
   const grid = local.Forecast.compute({ arc: armed, seed: 20, lapS, lap: 0 });
   assert.deepEqual(plain(before.events), plain(openingLap.events));
   assert.equal(before.text, openingLap.text);
+  const again = /, dry again ~lap (\d+) — \d+%$/.exec(before.text);
+  assert.ok(preview.dryIn > preview.cell.life && again && +again[1] >= before.events[0].lap, `the preview says when it is over (#15234): ${before.text}`);
   assert.equal(before.events.length, 1, "local shower never promises global full wets");
   const [rain] = before.events;
   assert.equal(rain.kind, "rain");
@@ -385,4 +387,89 @@ test("#14849: statedArc reads the STATED onsets, never the true ramp length", ()
   assert.ok(read(200, { in: 400 }).arc.dur > s.arc.dur, "a later flood is a longer ramp");
   assert.equal(E.statedArc({ from: "dry", to: "wet", dur: 200, w0: 0 }, rain, undefined), null, "no heavy rain stated");
   assert.equal(E.statedArc({ from: "dry", to: "rain", dur: 200, w0: 0, cell: {} }, rain, heavy), null, "a local shower");
+});
+
+// ── 6. a local shower ends (#15234) ─────────────────────────────────────────
+
+// Arm the MIXED plan {to, dur} the way a race does; the arc is local when RainCells draws a cell for it.
+function armShower(from, to, dur, total = 5793) {
+  const G = { raceWeather: from, raceLaps: 10, lapsTarget: 10, track: { total }, simSeed: () => 1, raceRound: 0, netPlay: { active: () => false } };
+  const wa = weatherArc(G);
+  wa.changeable = true; wa.plan = { to, dur };
+  return { wa, a: wa.startChangeable(0) };
+}
+
+test("#15234: once a local shower has passed, the forecast counts down to slicks, never before", () => {
+  let turned = 0, drying = 0;
+  for (const from of ["dry", "wet"]) for (const to of ["wet", "rain", "storm"]) for (let dur = 90; dur <= 420; dur += 6) {
+    if (from === to) continue;
+    const { wa, a } = armShower(from, to, dur), life = a.cell && a.cell.life;
+    if (!a.cell) continue;
+    const at = (t) => { a.t = t; const wetNow = wa.wetness(); return { wetNow, f: F.compute({ arc: a, lapS: 90, seed: 5, wetNow }) }; };
+    const kinds = (t) => plain(at(t).f.events.map((e) => e.kind)), label = `${from}->${to} ${dur} s`;
+    for (let t = 0; t < life; t += 15) assert.ok(!kinds(t).includes("drying"), `${label}: drying stated at ${t}, rain until ${life}`);
+    assert.ok(!kinds(life - 0.01).includes("drying"), label);
+    if (from === "wet" || a.wetIn == null) {
+      assert.equal(a.dryIn, null, label);
+      for (let t = life; t < life + 120; t += 10) assert.deepEqual(kinds(t), [], label);
+      continue;
+    }
+    turned++;
+    assert.ok(a.dryIn > a.wetIn, label);
+    assert.ok(at(a.dryIn - 0.1).wetNow >= 0.25 && at(a.dryIn + 0.1).wetNow < 0.25, `${label}: dryIn is the lap mean's crossing`);
+    for (let t = Math.max(life, a.dryIn); t < life + 200; t += 5) assert.ok(at(t + 0.1).wetNow < 0.25, `${label}: slicks for good`);
+    if (a.dryIn <= life) continue;
+    drying++;
+    for (const t of [life, (life + a.dryIn) / 2, a.dryIn - 0.1]) {
+      const { f } = at(t);
+      assert.deepEqual(plain(f.events.map((e) => e.kind)), ["drying"], `${label} at ${t}`);
+      assert.match(f.text, /^Track drying — slicks in /, label);
+      assert.doesNotMatch(f.text, /no change expected/, label);
+    }
+    assert.deepEqual(kinds(a.dryIn + 0.1), [], label);
+  }
+  assert.ok(turned > 20 && drying > 20, `the sweep met showers that turned the lap: ${turned}, ${drying}`);
+});
+
+test("#15234: a car on inters hears IT'S DRYING once, after the shower has ended", () => {
+  // The shower with the longest drying phase on this lap length, so the call has room.
+  let best = null;
+  for (const to of ["wet", "rain", "storm"]) for (let dur = 90; dur <= 420; dur += 6) {
+    const { a } = armShower("dry", to, dur, LEN), gap = a.cell && a.dryIn != null ? a.dryIn - a.cell.life : 0;
+    if (gap > (best ? best.gap : 0)) best = { to, dur, gap };
+  }
+  assert.ok(best && best.gap > 5, "a shower that dries back");
+  const r = race({ arc: false, tread: 1 });
+  r.wa.changeable = true; r.wa.plan = { to: best.to, dur: best.dur };
+  const a = r.wa.startChangeable(0), { life } = a.cell, { dryIn } = a;
+  r.run(Math.ceil(dryIn) + 30);
+  const dry = r.calls.filter((x) => /^IT'S DRYING/.test(x.msg));
+  assert.equal(dry.length, 1, r.said().join(" | "));
+  assert.match(dry[0].msg, /^IT'S DRYING — SLICKS IN ~1 LAP/);
+  assert.ok(dry[0].t >= life && dry[0].t < dryIn, `said at ${dry[0].t}; rain to ${life}, slicks at ${dryIn}`);
+});
+
+test("#15234: the pre-race rain line says when a local shower is over; a lap-wide arc has no such clause", () => {
+  let n = 0;
+  for (const to of ["wet", "rain", "storm"]) for (let dur = 90; dur <= 420; dur += 6) {
+    const { a } = armShower("dry", to, dur);
+    if (!a.cell || a.dryIn == null) continue;
+    n++;
+    for (let seed = 0; seed < 5; seed++) {
+      const text = F.compute({ arc: a, lapS: 90, seed }).text;
+      const m = /^Rain expected in .* \(lap (\d+)\), dry again ~lap (\d+) — \d+%$/.exec(text);
+      assert.ok(m, text);
+      assert.ok(+m[2] >= +m[1], text);
+      assert.equal(F.compute({ arc: a, lapS: 90, seed }).text, text, "one seed, one line");
+      assert.match(F.compute({ arc: a, seed }).text, /, dry again in ~[\d.]+ (min|s) — \d+%$/, "no lap length: the lead time");
+    }
+  }
+  assert.ok(n > 20, `previewed showers: ${n}`);
+  for (const to of ["wet", "rain", "storm"])
+    assert.doesNotMatch(F.compute({ arc: { from: "dry", to, dur: 300, t: 0 }, lapS: 90 }).text, /dry again/);
+});
+
+test("#15234: a computed forecast carries only the fields something reads", () => {
+  assert.deepEqual(Object.keys(F.compute({ arc: { from: "dry", to: "rain", dur: 300, t: 0 }, lapS: 90 })).sort(),
+    ["events", "from", "text", "to", "wetNow", "where"]);
 });

@@ -1,8 +1,8 @@
 # Scheduled-run delay and queue quiet hours, 2026-11-20
 
 Summary: GitHub's scheduled-run delay (median about 8 h in November) ended on 2026-12-01; daily crons now start
-within minutes. The nightly and the ratchets fold, moved to 16:17 and 17:13 UTC to absorb that delay, now start at
-about 16:25 and 17:17 UTC. Those are still light hours of the queue, so the crons stay.
+within minutes. The nightly, moved to 16:17 UTC to absorb that delay, then started in Bryce's morning (08:21-08:27
+Pacific), so on 2026-12-29 it moved to 12:17 UTC, the queue's quietest hours (#15330). The ratchets fold stays at 17:13.
 
 Kind: measurement · Re-measure-by: 2027-01-31 (check the delay has not come back: the crons assume on-time starts now).
 
@@ -34,8 +34,9 @@ by UTC hour, 2026-12-08 to 12-21 (6,537 runs, same 3 h cap; ci.yml only, and 12-
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1.88 | 1.24 | 0.92 | 0.72 | 2.32 | 2.57 | 3.07 | 3.50 | 3.47 | 3.90 | 3.22 | 3.28 |
 
-The quietest hours are now 12-15 UTC and the busiest 07-09. A cron move is optional, not needed. Comments in ci.yml,
-ratchets-fold.yml and two unit tests still describe the old ~8 h delay. Everything below is the November record.
+The quietest hours are now 12-15 UTC and the busiest 07-09. The nightly moved into that window on
+2026-12-29 (`17 12 * * *`, 04:17 Pacific in winter, 05:17 in summer; #15330), and the comments that described the old
+~8 h delay were corrected. Everything below is the November record.
 
 ## Method (2026-11-20)
 Actions REST API, read-only, 2026-11-06 to 2026-11-20. Delay = `created_at` minus that day's cron time, for

@@ -278,10 +278,11 @@ const DataSessionSelect = (function () {
             // weekend) the latest session that has, so RESULTS and WATCH open on
             // data rather than "no classification yet" (hunt #5694 B4).
             const now = Date.now(), begun = function (s) { const t = Date.parse(s.dateStart); return !(t > now); };
-            const race = ss.filter(function (s) { return (s.type || "").toLowerCase() === "race"; });
+            // By name first: OpenF1 types the Sprint "Race" too (#15377).
+            const race = ss.filter(function (s) { return (s.name || s.type || "").toLowerCase() === "race"; });
             const startedRace = race.filter(begun), started = ss.filter(begun);
             const def = startedRace.length ? startedRace[startedRace.length - 1]
-              : started.length && race.length ? started[started.length - 1]
+              : started.length ? started[started.length - 1]
               : race.length ? race[race.length - 1] : ss[ss.length - 1];
             sel.sessionKey = def.sessionKey; sel.meta = def;
           }

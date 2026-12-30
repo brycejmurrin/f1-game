@@ -383,6 +383,7 @@ test("an exhausted feature probe rolls back the entire trial on a capped clock",
 test("a futility verdict from the previous race does not carry into the next (sentinelArm)", () => {
   // A dry race on a capped clock latches _tierFutile; the next race may be WET, where tier 2 now
   // keeps the wet-road SSR march (game.js _ssrTier), so a carried latch would block that shed.
+  // Only the 30 Hz BUDGET is kept (#15211, Bryce's pick A, §gov-44): a race slower than it still sheds.
   const gov = makeGovAtFloor();
   gov.setAutoRes(false);
   feed(gov, () => 1000 / 30, 600);
@@ -390,7 +391,141 @@ test("a futility verdict from the previous race does not carry into the next (se
   gov.sentinelArm(true);
   assert.equal(gov.tierFutile(), false, "race start clears the tier verdict");
   assert.equal(gov.scaleFutile(), false, "race start clears the scale verdict");
+  feed(gov, () => (gov.autoTier() >= 2 ? 34 : 50), 600);
+  assert.ok(gov.autoTier() >= 2, "a wet race slower than 30 fps still sheds");
   gov.sentinelArm(false);
+});
+
+// #15211: the per-race probe runs once per session on a display held at 30 Hz (§gov-44).
+const CAP = 1000 / 30;
+function race(g, dtFn, n = 1500) {
+  const gov = g.PerfGov || g, tiers = new Set(), scales = new Set();
+  gov.sentinelArm(true);
+  for (let i = 0; i < n; i++) { gov.tick(dtFn(i)); tiers.add(gov.autoTier()); if (g.scale) scales.add(g.scale()); }
+  gov.sentinelArm(false);
+  return { tiers: [...tiers], scales: [...scales] };
+}
+
+test("30 Hz display: the probe runs in race 1 and race 2 changes no tier or scale (#15211)", () => {
+  const jitter = (i) => CAP + [0, 0.7, -0.7, 0][i % 4];
+  for (const dt of [() => 33.3, jitter]) {
+    const auto = makeGov();
+    assert.ok(race(auto, dt).scales.length > 1, "race 1 probes the resolution");
+    for (let n = 2; n < 4; n++) assert.deepEqual(race(auto, dt), { tiers: [0], scales: [1] }, "race " + n);
+    for (const user of [0, 2]) {
+      const pinned = makeGovAtFloor();
+      pinned.setAutoRes(false); pinned.setUserTier(user);
+      assert.equal(Math.max(...race(pinned, dt).tiers), 4, "race 1 probes the features");
+      assert.equal(race(pinned, dt).tiers.length, 1, "race 2 holds, user tier " + user);
+    }
+  }
+});
+
+test("a rise above 30 Hz re-arms the probe, in that race and the next (#15211)", () => {
+  const g = makeGov();
+  race(g, () => CAP);
+  race(g, () => 16.7, 200);   // Low Power Mode off
+  assert.ok(race(g, () => CAP).scales.length > 1, "the next capped race probes again");
+  // Off, but the device only manages 25 ms: judged against 60 fps at once, not against 30.
+  const slow = makeGovAtFloor();
+  slow.setAutoRes(false);
+  race(slow, () => CAP);
+  assert.ok(race(slow, () => 25 - slow.autoTier()).tiers.length > 1, "a slow race after the cap sheds");
+});
+
+test("after the 30 Hz verdict a slower race sheds as deep as a first race (#15211)", () => {
+  for (const ms of [36, 38, 45, 50]) {
+    const depth = (capped, auto) => {
+      const g = auto ? makeGov() : { PerfGov: makeGovAtFloor() };
+      if (!auto) g.PerfGov.setAutoRes(false);
+      if (capped) race(g, () => CAP);
+      const r = race(g, () => ms - 2 * g.PerfGov.autoTier() - 10 * (1 - (g.scale ? g.scale() : 1)));
+      return [Math.max(...r.tiers), +Math.min(...r.scales, 1).toFixed(2)];
+    };
+    for (const auto of [false, true]) {
+      const [tier, scale] = depth(true, auto), [tier0, scale0] = depth(false, auto);
+      assert.ok((tier0 > 0 || scale0 < 1) && tier >= tier0 && scale <= scale0, `${ms} ms auto ${auto}: tier ${tier} vs ${tier0}, scale ${scale} vs ${scale0}`);
+    }
+  }
+});
+
+test("Low Power Mode off in the menus re-arms the probe though the race still presents at 33.3 ms (#15211)", () => {
+  const RR = fs.readFileSync(path.join(ROOT, "js/perf/render-rate.js"), "utf8");
+  const vsync = (cost) => Math.ceil(cost / (1000 / 60) - 1e-9) * (1000 / 60);
+  try {
+    for (const cost of [18, 20, 24]) {
+      for (const before of [0, 600]) {   // capped menu frames before race 1
+        globalThis.localStorage = { getItem: () => null };
+        const rr = globalThis.RenderRate = eval(RR + ";RenderRate");
+        rr.init({ isMobile: true });
+        const menu = (ms, n) => { for (let i = 0; i < n; i++) { rr.observe(ms); rr.gate(ms / 1000, ms, false, false); } };
+        const g = makeGov();
+        menu(1000 / 60, 60);
+        menu(CAP, before);
+        race(g, () => CAP);
+        assert.deepEqual(race(g, () => CAP).scales, [1], "a restart with no menu frame keeps the verdict");
+        menu(CAP, 300);
+        assert.deepEqual(race(g, () => CAP).scales, [1], "capped menus keep the verdict");
+        menu(1000 / 60, 120);
+        let last = 0;
+        race(g, () => (last = vsync(cost * (0.2 + 0.8 * g.scale() ** 2))));
+        assert.ok(last < 17, `${cost} ms after the cap reaches 60 fps, got ${last}`);
+      }
+    }
+  } finally { delete globalThis.RenderRate; }
+});
+
+test("Low Power Mode switched on mid-race costs one probe, not two (#15211)", () => {
+  const g = makeGov();
+  g.PerfGov.sentinelArm(true);
+  let moves = 0, was = g.scale();
+  for (let i = 0; i < 2500; i++) {
+    g.PerfGov.tick(i < 200 ? 16.7 : CAP);
+    if (g.scale() !== was) { moves++; was = g.scale(); }
+  }
+  assert.equal(moves, 3, "small cut, big cut, revert");
+});
+
+test("a few fast frames do not drop the 30 Hz verdict (#15211)", () => {
+  const g = makeGov();
+  race(g, () => CAP);
+  assert.deepEqual(race(g, (i) => (i % 300 < 2 ? 16.7 : CAP)).scales, [1]);
+  assert.deepEqual(race(g, () => CAP).scales, [1]);
+});
+
+test("a changed graphics setting forgets the 30 Hz verdict; an undone one keeps it (#15211)", () => {
+  const probes = (change) => {
+    const gov = makeGovAtFloor();
+    gov.setAutoRes(false);
+    race(gov, () => CAP);
+    change(gov);
+    return race(gov, () => CAP).tiers.length > 1;
+  };
+  assert.equal(probes(() => {}), false);
+  assert.equal(probes((g) => g.setUserTier(2)), true, "GRAPHICS");
+  assert.equal(probes((g) => g.setAutoRes(true)), true, "RESOLUTION");
+  assert.equal(probes((g) => g.setDprBoostWant(3)), true, "RESOLUTION MAX");
+  assert.equal(probes((g) => { g.setAutoRes(true); g.setAutoRes(false); }), false, "a photo-mode round trip");
+});
+
+test("a 30 fps race with cheap moments is load, not a 30 Hz display (#15211)", () => {
+  const g = makeGov();
+  const load = (i) => (i % 20 === 0 ? 12 : CAP);
+  race(g, load);
+  assert.ok(race(g, load).scales.length > 1, "race 2 still probes");
+});
+
+test("a genuinely slow device still sheds in every race (#15211)", () => {
+  // Each race starts from the full stack: a GRAPHICS round trip clears the earlier sheds.
+  const gov = makeGovAtFloor();
+  gov.setAutoRes(false);
+  race(gov, () => CAP);   // a capped race first: its verdict must not mute the load
+  for (let n = 1; n < 4; n++) {
+    gov.setUserTier(1); gov.setUserTier(0);
+    assert.equal(gov.autoTier(), 0, "race " + n + " starts unshed");
+    const { tiers } = race(gov, (i) => (i % 20 === 0 ? 12 : 33.3 - gov.autoTier() * 4));
+    assert.equal(Math.max(...tiers), 4, "race " + n + " sheds, got " + tiers);
+  }
 });
 
 test("the two futility latches are inspectable, and start clear", () => {
@@ -695,8 +830,11 @@ test("sentinelResume() re-arms the crash sentinel on a tab return without the ra
   assert.equal(resume.active, "1", "a kill after the return must count as a crash");
   assert.equal(resume.after, resume.before, "the derived frame floor survives the return");
   assert.equal(resume.minScale, 1, "the same capped frames still cost no resolution");
-  // The contrast: a race start forgets the floor, and the same frames then read as an overload.
-  const arm = hideAndReturn((g) => g.sentinelArm(true));
+  // The contrast: a race start resets the floor, and the same frames then read as an overload. Since #15211 it reopens
+  // at the 30 Hz verdict (§gov-44) unless a graphics setting changed, so change one.
+  const kept = hideAndReturn((g) => g.sentinelArm(true));
+  assert.ok(Math.abs(kept.after - 33.3) < 0.1 && kept.minScale === 1, "the 30 Hz verdict survives a race start");
+  const arm = hideAndReturn((g) => { g.setDprBoostWant(3); g.sentinelArm(true); });
   assert.equal(arm.active, "1");
   assert.equal(arm.after, 16.7, "sentinelArm(true) resets the floor");
   assert.ok(arm.minScale < 1, "and the governor cuts resolution on the capped clock");

@@ -51,19 +51,20 @@ import { aeroDrill } from "../helpers/learn-drill-vm.mjs";
 // steps 51 → 52 (#13573): js/fx/visor-grime.js joined LAZY_RACE_SESSION, one more load tick (local VM);
 // every row and `ended` unchanged (only `steps` differed).
 // rows re-recorded for #14132 (grip split and AI retune, APEX_PRINT_GOLDEN=1): the leader's line moves by millimetres (tow and wake, 0.005 at most).
+// rows re-recorded for #15215 (APEX_PRINT_GOLDEN=1): the AI leader pays for its wing in top speed (AiDrive.wingDrag), 0.08 m/s and 0.09 m at most; `steps` and `ended` held.
 const GOLDEN = {
   steps: 53,
   rows: [
     ["start", "race", 2, 100, 56.825, 124, 48.362, 0, 0, 0, "slipstream"],
-    ["t1", "race", 2, 114.006, 55.315, 136.16, 48.888, 0.38, 0.38, 0, "slipstream"],
-    ["t2", "race", 2, 127.634, 53.805, 148.459, 49.463, 0.304, 0.304, 0, "slipstream"],
-    ["t3", "race", 2, 140.886, 52.294, 160.902, 50.035, 0.134, 0.134, 0, "slipstream"],
-    ["t4", "race", 2, 153.758, 50.782, 173.485, 50.592, 0.011, 0.011, 0, "slipstream"],
-    ["t5", "race", 2, 166.253, 49.27, 186.206, 51.136, 0, 0, 0, "slipstream"],
-    ["t6", "race", 2, 178.369, 47.757, 199.061, 51.668, 0.01, 0.01, 0, "slipstream"],
-    ["t7", "race", 2, 190.106, 46.244, 212.048, 52.188, 0.059, 0.059, 0, "slipstream"],
-    ["t8", "race", 2, 201.466, 44.732, 225.163, 52.698, 0.088, 0.088, 0, "slipstream"],
-    ["quit", "menu", 2, 201.466, 44.732, 225.163, 52.698, 0.088, 0.088, 0, "free"],
+    ["t1", "race", 2, 114.006, 55.315, 136.159, 48.877, 0.38, 0.38, 0, "slipstream"],
+    ["t2", "race", 2, 127.634, 53.805, 148.453, 49.442, 0.304, 0.304, 0, "slipstream"],
+    ["t3", "race", 2, 140.886, 52.294, 160.89, 50.004, 0.134, 0.134, 0, "slipstream"],
+    ["t4", "race", 2, 153.758, 50.782, 173.464, 50.551, 0.011, 0.011, 0, "slipstream"],
+    ["t5", "race", 2, 166.253, 49.27, 186.173, 51.086, 0, 0, 0, "slipstream"],
+    ["t6", "race", 2, 178.369, 47.757, 199.015, 51.608, 0.01, 0.01, 0, "slipstream"],
+    ["t7", "race", 2, 190.106, 46.244, 211.985, 52.119, 0.059, 0.059, 0, "slipstream"],
+    ["t8", "race", 2, 201.466, 44.732, 225.081, 52.619, 0.089, 0.089, 0, "slipstream"],
+    ["quit", "menu", 2, 201.466, 44.732, 225.081, 52.619, 0.089, 0.089, 0, "free"],
   ],
   ended: {"ok": true, "id": "aero", "reason": "quit", "state": "menu"},
 };

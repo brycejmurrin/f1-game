@@ -154,6 +154,8 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
+**Your last lines, always:** `collisions:`, then `cycles:` (`none` is a value); the contract hook refuses a report missing any of them.
+
 ```
 VERDICT FIX — one stale pointer | report: scratch/review/agents.md
 CLAIM 1 | AGENTS.md:12 | .claude/skills/check-changes/SKILL.md | stale | grep -n "triage.md" rc=1

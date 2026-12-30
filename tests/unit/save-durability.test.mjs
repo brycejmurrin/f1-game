@@ -1334,3 +1334,106 @@ test("#9049 D2 a capture keeps a stored restore point from a newer build", async
   assert.ok((await p.capture("driver", 0, save(3), { reason: "round" })).durable);
   assert.deepEqual(history().map((x) => x.json === newer), [false, true]);
 });
+
+test("refusing a newer restore point leaves even the oldest point in a full history intact", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  const history = () => h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items;
+  for (const round of [1, 2, 3]) assert.ok((await p.capture("driver", 0, save(round), { reason: "round" })).durable);
+  history()[2].json = JSON.stringify({ ...save(1), v: vm.runInContext("SaveMigrate.CAREER_V", h.c) + 1 });
+  const before = structuredClone(history());
+  h.store.write("career.driver.0", save(4));
+  const token = await p.preview("driver", 0, before[2].id);
+  assert.equal((await p.restore(token)).reason, "invalid-point");
+  assert.equal(h.store.get("career.driver.0").season.round, 4);
+  assert.deepEqual(history(), before);
+  // Unreadable setup sheets are refused earlier, at the preview, and change nothing either.
+  history()[2].json = JSON.stringify(save(1)); history()[2].setups = "{broken";
+  const badSheets = structuredClone(history());
+  assert.equal((await p.preview("driver", 0, before[2].id)).ok, false);
+  assert.equal(h.store.get("career.driver.0").season.round, 4);
+  assert.deepEqual(history(), badSheets);
+  delete history()[2].setups;
+  // A valid point still restores, and still keeps the replaced save as an undo.
+  assert.equal((await p.restore(await p.preview("driver", 0, before[1].id))).ok, true);
+  assert.equal(h.store.get("career.driver.0").season.round, 2);
+  assert.equal(history()[0].reason, "before-restore");
+  assert.equal(JSON.parse(history()[0].json).season.round, 4);
+});
+
+test("#15494 a restore that writes nothing leaves a full history as it was; a successful one keeps the undo copy", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  let engaged = false;
+  const p = points(h, { inCareer: () => engaged });
+  const slot = "career.driver.0";
+  const history = () => h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items;
+  const rounds = () => history().map((x) => JSON.parse(x.json).season.round);
+  for (const round of [1, 2, 3]) assert.ok((await p.capture("driver", 0, save(round), { reason: "round" })).durable);
+  h.store.write(slot, save(4));
+  const before = structuredClone(history());
+  const preview = () => p.preview("driver", 0, before[1].id);
+
+  h.block(true);
+  let result = await p.restore(await preview());
+  assert.equal(result.ok, false);
+  assert.equal(result.reloadRequired, false);
+  assert.equal(h.store.get(slot).season.round, 4);
+  assert.deepEqual(history(), before, "refused slot write");
+  h.block(false);
+
+  // A career entered while the undo copy commits refuses the restore too.
+  let pending = p.restore(await preview());
+  engaged = true;
+  assert.equal((await pending).reason, "leave-career-first");
+  engaged = false;
+  assert.deepEqual(history(), before, "career entered");
+
+  // The current save is already the newest point: the capture adds nothing, so nothing is taken back.
+  h.store.write(slot, save(3));
+  h.block(true);
+  assert.equal((await p.restore(await preview())).ok, false);
+  h.block(false);
+  assert.deepEqual(history(), before, "duplicate capture");
+
+  // A round captured between the two writes stays; only the unneeded undo copy goes.
+  h.store.write(slot, save(4));
+  h.block(true);
+  pending = p.restore(await preview());
+  await p.capture("driver", 0, save(6), { reason: "round" });
+  assert.equal((await pending).ok, false);
+  h.block(false);
+  assert.deepEqual(rounds(), [6, 3, 2], "newer capture kept over the points before the restore");
+
+  // When taking the copy back fails as well, the undo copy and the newer points are still there.
+  const kept = rounds();
+  h.block(true);
+  const write = h.store.write.bind(h.store);
+  h.store.write = (...args) => { h.idb.failNext(); return write(...args); };
+  result = await p.restore(await p.preview("driver", 0, history()[1].id));
+  h.store.write = write;
+  h.block(false);
+  assert.equal(result.ok, false);
+  assert.deepEqual(rounds(), [4, ...kept.slice(0, 2)]);
+
+  h.store.write(slot, save(7));
+  result = await p.restore(await p.preview("driver", 0, history()[1].id));
+  assert.equal(result.ok, true);
+  assert.equal(h.store.get(slot).season.round, kept[0]);
+  assert.equal(history()[0].reason, "before-restore");
+  assert.equal(rounds()[0], 7);
+  await h.store.mirrorFlush();
+});
+
+test("#15494 a slot replaced while its undo copy commits refuses the restore and keeps that copy", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  const history = () => h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items;
+  for (const round of [1, 2, 3]) await p.capture("driver", 0, save(round), { reason: "round" });
+  h.store.write("career.driver.0", save(4));
+  const pending = p.restore(await p.preview("driver", 0, history()[1].id));
+  h.store.write("career.driver.0", save(8));
+  assert.equal((await pending).reason, "slot-changed");
+  assert.equal(h.store.get("career.driver.0").season.round, 8);
+  assert.equal(history()[0].reason, "before-restore");
+  assert.equal(JSON.parse(history()[0].json).season.round, 4);
+  await h.store.mirrorFlush();
+});

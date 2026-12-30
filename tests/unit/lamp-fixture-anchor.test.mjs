@@ -175,7 +175,30 @@ function throwToRoad(L, o, track) {
 // the DARK-GAP FILL knob's own default threshold for a single unlit run.
 const MIN_LIT = 95, MAX_DARK_M = 60;
 
-/** ONE fleet pass, three verdicts.
+// The hues (RGB over its sum) of a circuit's ordinary masts and fill lights, outside the start
+// straight (its cool flood banks). Left out: hand-placed, pit and stadium fixtures (a kind of their
+// own), the pastel wall washers (radius 16, 4.5 m up) and the three gantry downlights at node 0.
+const I_VOL = 13, NEON_R = 16;
+function mainLampHues(L, track) {
+  const hues = new Map();
+  for (let o = 0; o < L.length; o += STRIDE) {
+    const post = track.lampPosts.find((p) => Math.hypot(p.x - L[o], p.y - L[o + 1], p.z - L[o + 2]) <= 0.01);
+    if (post ? post.custom : L[o + I_GLARE] > 0) continue;
+    if (!post && L[o + I_RAD] === NEON_R && Math.abs(L[o + I_VOL] - 0.35) < 1e-6) continue;
+    let k = 0, best = Infinity;
+    for (let j = 0; j < track.n; j++) {
+      const d = Math.hypot(L[o] - track.px[j], L[o + 1] - track.py[j], L[o + 2] - track.pz[j]);
+      if (d < best) { best = d; k = j; }
+    }
+    if (k / track.n < 0.05 || k / track.n > 0.98) continue;
+    const sum = L[o + 3] + L[o + 4] + L[o + 5];
+    const h = [3, 4, 5].map((c) => (L[o + c] / sum).toFixed(3)).join(",");
+    hues.set(h, (hues.get(h) || 0) + 1);
+  }
+  return hues;
+}
+
+/** ONE fleet pass, one verdict per guard.
  *
  * The three whole-field guards below each walked `Tracks().LIST` and called
  * nightLights() themselves, so this file rebuilt the fleet THREE TIMES over:
@@ -191,7 +214,7 @@ const survey = (() => {
   let out = null;
   return () => {
     if (out) return out;
-    out = { orphans: [], shortPools: [], darkRuns: [], startLamps: [], startGantry: [], lampHosts: { gantry: [], gate: [] }, scoped: 0, total: 0 };
+    out = { orphans: [], mixedHues: [], shortPools: [], darkRuns: [], startLamps: [], startGantry: [], lampHosts: { gantry: [], gate: [] }, scoped: 0, total: 0 };
     // process.env.APEX_CIRCUITS narrows the pass to the circuits a circuit-only
     // pull request touched (tools/lib/circuit-scope.cjs); unset = every circuit.
     const { scope } = require("../../tools/lib/circuit-scope.cjs");
@@ -256,6 +279,10 @@ const survey = (() => {
                           `${Math.round(darkM)} m at frac ${(worstAt / track.n).toFixed(3)}`);
       }
 
+      // 3b. One lamp colour per circuit (#15282).
+      const hues = mainLampHues(L, track);
+      if (hues.size !== 1) out.mixedHues.push(`${def.id}: ${hues.size} hues: ${[...hues].map(([h, c]) => `${h} x${c}`).join(" | ")}`);
+
       // 4. The five countdown lamps (js/race/start-lights.js) hang over the
       //    grid, on a structure: the scenery gantry at the line, or the
       //    engine's start gate. And a circuit that dresses gantries stands one
@@ -287,6 +314,54 @@ test("no circuit paints a lens halo with no fixture under it", () => {
     "a light with glareW > 0 draws a halo billboard, so it MUST sit on a drawn " +
     "fixture. Give the light a fixture, or push it with glareW 0:\n  " +
     survey().orphans.join("\n  "));
+});
+
+test("a circuit's ordinary masts and fill lights share one lamp colour", () => {
+  // Each mast rolled sodium / halogen / halide / LED / fluorescent / work, and each fill light
+  // orange, yellow or white: 14 circuits showed three or more kinds along one lap (#15282).
+  // Singapore's stadium ring leaves no gap, so it has no ordinary lamp to judge.
+  assert.deepEqual(survey().mixedHues.filter((m) => !m.startsWith("singapore: 0 hues")), [],
+    "one main lamp per circuit (SceneryLamps.lampMain, read off track.lampMain):\n  " + survey().mixedHues.join("\n  "));
+});
+
+test("fills between hand-placed fixtures match them", () => {
+  // Jeddah declares a warm lc but models LED posts; Albert Park's are sodium, Hungaroring's halogen.
+  for (const [id, kind] of [["jeddah", "led"], ["albert_park", "sodium"], ["hungaroring", "halogen"]]) {
+    const { track, L } = nightLights(id);
+    const hand = new Set();
+    for (let o = 0; o < L.length; o += STRIDE) {
+      const p = track.lampPosts.find((q) => Math.hypot(q.x - L[o], q.y - L[o + 1], q.z - L[o + 2]) <= 0.01);
+      if (!p || !p.custom || p.pit || p.mast) continue;
+      const sum = L[o + 3] + L[o + 4] + L[o + 5];
+      assert.equal(p.kind, kind);
+      hand.add([3, 4, 5].map((c) => (L[o + c] / sum).toFixed(3)).join(","));
+    }
+    assert.equal(hand.size, 1, `${id}: one hand-placed hue`);
+    assert.deepEqual([...mainLampHues(L, track).keys()], [...hand], `${id}: the fills carry the ${kind} posts' hue`);
+  }
+});
+
+test("furniture.lc is the colour of the lamps, lens and light", () => {
+  const T = Tracks(), def = T.LIST.find((d) => d.id === "istanbul");
+  const run = (lc) => {
+    const track = T.build({ ...def, furniture: { ...def.furniture, lc } }, { night: true });
+    const col = track.propsGeo.col._data || track.propsGeo.col;
+    // Over-white vertices in the hue of `lc`: the painted lenses.
+    let lens = 0;
+    const m = Math.max(...lc);
+    for (let i = 0; i < col.length; i += 3) {
+      const v = Math.max(col[i], col[i + 1], col[i + 2]);
+      if (v > 1 && lc.every((c, j) => Math.abs(col[i + j] / v - c / m) < 0.01)) lens++;
+    }
+    return { hues: [...mainLampHues(LightTune().buildTrackLights(track), track).keys()], lens };
+  };
+  const blue = run([0.3, 0.5, 1.0]), amber = run([1.0, 0.6, 0.2]);
+  for (const r of [blue, amber]) {
+    assert.equal(r.hues.length, 1);
+    assert.ok(r.lens > 1000, `the mast lenses are painted in lc (${r.lens} vertices)`);
+  }
+  const [rb, , bb] = blue.hues[0].split(",").map(Number), [ra, , ba] = amber.hues[0].split(",").map(Number);
+  assert.ok(bb > rb && ra > ba, `lc drives the light: blue ${blue.hues[0]}, amber ${amber.hues[0]}`);
 });
 
 test("every registered fixture's pool reaches the road", () => {

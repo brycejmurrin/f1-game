@@ -37,17 +37,67 @@ exitIfHelp(process.argv[1]?.endsWith("/shell-ids.mjs") ? process.argv.slice(2) :
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-/** Lookup helpers that take an id. `el(` is deliberately NOT here: several
- *  files use `el("div")` as a createElement wrapper, which would read as a
- *  lookup of an id called "div". */
-const READ_RE = /(?:document\.getElementById|(?<![.\w$])\$)\(\s*(["'])((?:(?!\1)[^\\\n])+)\1\s*\)/g;
+/** Direct lookups: `document.getElementById("x")`, `$("x")` and the façade's `G.$("x")`.
+ *  A helper with any other name (`el`, `byId`) is matched by how the file DEFINES it
+ *  (helperReads): several files use `el("div")` as a createElement wrapper. */
+const READ_RE = /(?:document\.getElementById|(?<![\w$])\$)\(\s*(["'])((?:(?!\1)[^\\\n])+)\1\s*\)/g;
 const QS_RE = /querySelector(?:All)?\(\s*(["'])#([A-Za-z0-9_-]+)/g;   // either quote (#10918); the id is group 2
 /** A lookup whose argument is not a string literal — unknowable statically. */
 const DYNAMIC_RE = /(?:document\.getElementById|(?<![.\w$])\$)\(\s*(?!["'])([^)]{1,60})\)/g;
+
+const isNode = (v) => !!v && typeof v === "object" && typeof v.type === "string";
+const kids = (n) => Object.entries(n).filter(([k]) => k !== "loc" && k !== "range").flatMap(([, v]) => Array.isArray(v) ? v : [v]).filter(isNode);
+const someNode = (n, hit) => hit(n) || kids(n).some((k) => someNode(k, hit));
+const isFn = (n) => /^(?:ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(n?.type || "");
+
+/** True for a function that only returns `….getElementById(<its first parameter>)`, guards allowed. */
+function isLookupFn(fn) {
+  const id = isFn(fn) && fn.params[0]?.type === "Identifier" ? fn.params[0].name : null;
+  if (!id) return false;
+  const only = fn.body.type === "BlockStatement" ? (fn.body.body.length === 1 ? fn.body.body[0] : null) : fn.body;
+  if (!only || (fn.body.type === "BlockStatement" && only.type !== "ReturnStatement")) return false;
+  return someNode(only, (n) => n.type === "CallExpression" && n.callee.type === "MemberExpression"
+    && n.callee.property.name === "getElementById" && n.arguments[0]?.type === "Identifier" && n.arguments[0].name === id);
+}
+
+/** Literal ids passed to a lookup helper the file defines, e.g. `const el = (id) => document.getElementById(id)`:
+ *  [{ id, line }]. Scope-aware, so a creator `el(tag)` in the same file is not a lookup. */
+export function helperReads(src, file = "<src>") {
+  if (!/getElementById\(\s*[\w$]+\s*\)/.test(src)) return [];
+  const out = [];
+  const walk = (n, outer) => {
+    let scope = outer;
+    if (isFn(n) || n.type === "Program" || n.type === "BlockStatement" || /^For/.test(n.type) || n.type === "CatchClause") {
+      scope = new Map([["", outer]]);
+      for (const p of n.params || []) someNode(p, (x) => { if (x.type === "Identifier") scope.set(x.name, false); return false; });
+      const decls = Array.isArray(n.body) ? n.body : [n.init, n.left].filter(isNode);
+      for (const d of decls) {
+        if (d.type === "FunctionDeclaration") scope.set(d.id.name, isLookupFn(d));
+        if (d.type === "VariableDeclaration") for (const v of d.declarations) {
+          if (v.id.type === "Identifier") scope.set(v.id.name, isLookupFn(v.init));
+          else someNode(v.id, (x) => { if (x.type === "Identifier") scope.set(x.name, false); return false; });   // const { el } = G
+        }
+      }
+    }
+    if (n.type === "CallExpression" && n.callee.type === "Identifier" && n.callee.name !== "$"
+      && n.arguments[0]?.type === "Literal" && typeof n.arguments[0].value === "string") {
+      let s = scope;
+      while (s && !s.has(n.callee.name)) s = s.get("");
+      if (s && s.get(n.callee.name)) out.push({ id: n.arguments[0].value, line: n.loc.start.line });
+    }
+    for (const k of kids(n)) walk(k, scope);
+  };
+  let ast;
+  try { ast = espree.parse(src, { ecmaVersion: "latest", loc: true }); }
+  catch (e) { throw new Error(`shell-ids: cannot parse ${file}: ${e.message}`); }
+  walk(ast, null);
+  return out;
+}
 
 // These literal reads run in the isolated preview document, never index.html.
 // Verify against that actual host rather than treating its IDs as exemptions.
@@ -63,6 +113,11 @@ const AUXILIARY_HOSTS = {
  *  KNOWN_EXTERNAL_READS in tests/unit/global-registry.test.mjs: every entry is a
  *  decision with its reason, and the list may only shrink without a note here. */
 export const RUNTIME_IDS = {
+  "pm-cvd": "appearance-opts SettingRow.build COLOUR VISION; byId is the mount-once guard and the paint reads are null-guarded.",
+  "pm-appicon": "appearance-opts SettingRow.build APP ICON; byId is the mount-once guard and the paint reads are null-guarded.",
+  "pm-captions": "captions.js SettingRow.build CAPTIONS; byId is the mount-once guard.",
+  "freecam-inner": "free-cam.js mk() builds the free camera sheet; both photo-studio-ui reads are null-guarded.",
+  "fc-rows": "free-cam.js mk() builds the pane inside #freecam-inner; photo-studio.js reads it once the panel exists.",
   "pm-recover": "js/game.js builds the pause card's RECOVER CAR tile in #pm-quick-doors with Object.assign; refreshPause hides it in a replay, null-guarded (#14478).",
   "pm-padgasdz": "SteerTuning mounts the controller pedal dead-zone rows beside Stick Saturation. This lookup prevents mounting the rows twice.",
   "pm-assists": "SteerTuning mounts the ASSISTS ADAPTIVE/MANUAL row under DRIVING HELP with SettingRow.build (#13580); the lookup prevents mounting the row twice.",
@@ -176,21 +231,19 @@ export function scan(root = ROOT) {
       const html = fs.existsSync(hostPath) ? fs.readFileSync(hostPath, "utf8") : "";
       return { shell, ids: new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1])) };
     });
-    fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
-      for (const re of [READ_RE, QS_RE]) {
-        re.lastIndex = 0;
-        let m;
-        while ((m = re.exec(line))) {
-          const id = m[2];
-          const site = `${rel}:${i + 1}`;
-          if (!read.has(id)) read.set(id, site);
-          if (auxiliary && auxiliary.ids.includes(id)) {
-            const absent = hosts.filter(host => !host.ids.has(id));
-            if (absent.length && !auxiliaryMissing.some(v => v.id === id && v.site === site))
-              auxiliaryMissing.push({ id, site, hosts: absent.map(host => host.shell) });
-          } else if (!mainReads.has(id)) mainReads.set(id, site);
-        }
-      }
+    const note = (id, line) => {
+      const site = `${rel}:${line}`;
+      if (!read.has(id)) read.set(id, site);
+      if (auxiliary && auxiliary.ids.includes(id)) {
+        const absent = hosts.filter(host => !host.ids.has(id));
+        if (absent.length && !auxiliaryMissing.some(v => v.id === id && v.site === site))
+          auxiliaryMissing.push({ id, site, hosts: absent.map(host => host.shell) });
+      } else if (!mainReads.has(id)) mainReads.set(id, site);
+    };
+    const src = fs.readFileSync(f, "utf8");
+    for (const r of helperReads(src, rel)) note(r.id, r.line);
+    src.split("\n").forEach((line, i) => {
+      for (const re of [READ_RE, QS_RE]) for (const m of line.matchAll(re)) note(m[2], i + 1);
       DYNAMIC_RE.lastIndex = 0;
       let d;
       while ((d = DYNAMIC_RE.exec(line))) dynamic.push({ file: rel, line: i + 1, expr: d[1].trim() });

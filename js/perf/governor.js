@@ -104,6 +104,32 @@ let _floorMs = 16.7;
 const FLOOR_DOWN_A = 0.3;
 const FLOOR_UP_A = 0.02;
 const FLOOR_UP_A_BOUND = 0.002;   // §2au: the creep rate while _computeBound holds (see below)
+// THE 30 HZ VERDICT, kept for the session (#15211). Why: docs/GOVERNOR-RATIONALE.md §gov-44.
+const CAP_MS = 1000 / 30, CAP_NEAR = 1.5, CAP_OFF_RUN = 30, CAP_AHEAD_MS = 80;
+let _capKey = null, _capDev = 20, _capOff = 0, _capAhead = 0, _capMenuMs = 0;   // _capKey: the settings a futile probe was measured under, or null
+function _settingsKey() {
+  let x = "";
+  try { x = GfxQuality.detail() + Object.keys(GfxQuality.FEATURES).map(n => GfxQuality.option(n, "")).join(); } catch (_) { /* no upper ladder */ }
+  return [_userTier, _autoRes ? "auto" + _resCeil : _gfx?.getRenderScale?.(), _dprBoostWant, x].join("|");
+}
+// True when the menus ran faster than 30 Hz since the last look: displayMs() only creeps UP at 30 (it holds still with no menu frame).
+function _menusFaster() {
+  const was = _capMenuMs;
+  _capMenuMs = typeof RenderRate !== "undefined" && RenderRate.displayMs ? +RenderRate.displayMs() || 0 : 0;
+  return _capMenuMs !== was && _capMenuMs <= Math.max(was, 17);
+}
+// Open the evaluation window at a budget (60 fps, or 30 while the verdict stands) with no step pending and no lever spent.
+function _openWindow(ms) {
+  _frameEMA = _evEMA = _floorMs = _floorMinMs = _floorShadowMs = ms;
+  _capDev = 20; _capOff = _capAhead = 0;
+  _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _stallsTrimmed = 0;
+  _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
+  _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
+  // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
+  _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
+  _computeBound = false; _cheapSeen = false;
+  _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
+}
 // Why: docs/GOVERNOR-RATIONALE.md §gov-11.
 const SPIKE_MS = 100;
 const SPIKE_RUN = 3;
@@ -297,6 +323,7 @@ function _floorTier() { return Math.max(_perfTierFloor, _userTier); }
 function _floorStep(x) {
   _floorShadowMs += (x - _floorShadowMs) * (x < _floorShadowMs ? FLOOR_DOWN_A : FLOOR_UP_A);
   _floorMs += (x - _floorMs) * (x < _floorMs ? FLOOR_DOWN_A : (_computeBound ? FLOOR_UP_A_BOUND : FLOOR_UP_A));
+  if (_capKey !== null && _floorMs < CAP_MS) _floorMs = CAP_MS;   // §gov-44: a catch-up frame is not a faster display
   if (_floorMs < _floorMinMs) _floorMinMs = _floorMs;
 }
 // §2au evidence arrived: judge the rest of this episode against the budget the
@@ -377,22 +404,18 @@ function sentinelArm(on) {
   if (on) _payCleanTime();
   if (on && _forcedFrom !== null) setUserTier(_forcedFrom);   // before the cooldown reset below
   // Why: docs/GOVERNOR-RATIONALE.md §gov-22.
-  if (on) { _frameEMA = _floorMs = 16.7; _slowRun = 0; _openN = 0; _openMax = 0; _openSlow = 0;
+  if (on) { if (_menusFaster() || _capKey !== _settingsKey()) _capKey = null;
+            _slowRun = 0; _openN = 0; _openMax = 0; _openSlow = 0;
             // Evaluation and verification state is race-local too. A quality
             // change late in the previous race can leave a five-second
             // cooldown behind; carrying it across the menu spends the next
             // race's only opening window while the derived floor catches the
             // slow frame cost. A provisional verdict from the previous circuit is
             // equally invalid against the new race's reset averages.
-            _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _evEMA = 16.7; _stallsTrimmed = 0;
-            _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
-            _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
-            // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
-            _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
+            _openWindow(_capKey === null ? 16.7 : CAP_MS);
             // A short LOD reach and a refused drift step's retry wait are last race's verdicts too (#12609 G1).
             _lodShort = false; _driftRetryMs = 0;
-            _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; _tierClimbTried = false;
-            _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
+            _phoneSlowLatch = false; _tierClimbTried = false;
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
   } else { _live = false; _syncGpuTimer(); }   // §2au verdicts are race-local too
   if (!_gfx || !_gfx.isMobile) return;
@@ -528,6 +551,13 @@ function tick(dtMs, drawn) {
     const ev = fed > _floorMs * 2.5 && _stallsTrimmed < STALL_TRIM ? (_stallsTrimmed++, _floorMs * 2) : fed;
     _evEMA += (ev - _evEMA) * 0.1;
     _floorStep(fed);
+    // A frame faster than the cap restarts the evidence: a capped display shows none.
+    if (fed < CAP_MS * 0.85) _capDev = 20;
+    else _capDev += (Math.min(20, Math.abs(fed - CAP_MS)) - _capDev) * 0.05;
+    // Sustained slower, or ahead of a 30 Hz schedule: the verdict is spent, so this race opens again against 60.
+    _capOff = _frameEMA > CAP_MS + DEGRADE_OVER ? _capOff + 1 : 0;
+    _capAhead = Math.max(-100, _capAhead * 0.99 + CAP_MS - fed);   // a stall pays for its catch-up frames
+    if (_capKey !== null && (_capOff >= CAP_OFF_RUN || _capAhead > CAP_AHEAD_MS)) { _capKey = null; _openWindow(16.7); }
   }
   if (_ageClocks(stepMs)) return;
   if (_govCool > 0) { _govCool--; return; }   // a verify window: frames, so the EMA has its samples
@@ -580,6 +610,7 @@ function tick(dtMs, drawn) {
       else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
       else { _perfTier = v.prev; _autoShed = v.shed; if (!v.up) _tierFutile = true; }
       _govCoolMs = VERIFY_COOL;
+      if (!v.up && _capDev < CAP_NEAR && Math.abs(v.ema - CAP_MS) < CAP_NEAR) { _capKey = _settingsKey(); _capAhead = 0; }   // §gov-44
       // A failed UP step is the device saying "no headroom". Without a hold
       // the restore gate (EMA under the floor, _downHold 0) was true again
       // one cooldown later, so restore → verify-fail → revert cycled every

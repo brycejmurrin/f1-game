@@ -74,7 +74,7 @@ var PitLane = (function () {
     // handed over here, and its members are this instance's (the return below), unchanged for every caller.
     // The tyre own/pick half (ownedTyres, pickFor, aiClassFor: #9280) went with it.
     const { planFor, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue, pinnedStops, setPinnedStops, lossS, lossAt,
-      planInfo, nextCode, windowOf, replan, stepBegin, stepEnd, flagNow, recommendedTread, think,
+      cheapStop, planInfo, nextCode, windowOf, replan, stepBegin, stepEnd, flagNow, recommendedTread, think,
       ownedTyres, ownedRecords, pickFor, aiClassFor } = PitStrategy.create(G,
       { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, toService, cautionLevel });
 
@@ -342,7 +342,7 @@ var PitLane = (function () {
       return Math.max(1, zz.lenM - boxThroughFor(c, zz, t.total) + exitRoadM());
     }
     /** Is a stop worth making for this car right now — any ONE of a used set,
-     *  the wrong tread for the conditions, a free stop under caution, or the
+     *  the wrong tread for the conditions, a cheaper stop under caution (PitStrategy.cheapStop), or the
      *  second dry compound still owed in the last COMPOUND_WARN_LAPS (#5775 R1).
      *  The cue's own gate, and the minimap's (js/ui/hud.js): one function, so the
      *  marker on the map and the words on the HUD can never disagree. */
@@ -350,9 +350,8 @@ var PitLane = (function () {
       if (!enabled() || !c || RaceControl.isOut(c)) return false;
       const wear = G.tyres.spent(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
-      // #11847 P1: the allocation-free level read (cautionInfo builds objects every HUD frame).
-      const free = RaceControl.pitWindowOpen(cautionLevel()) && wear >= 0.35;
-      return wear >= CUE_WEAR || wrongTread || free || compoundDue(c);
+      // cheapStop last: it reads the level first (allocation-free, #11847 P1) and scans the field only when the rest holds.
+      return wear >= CUE_WEAR || wrongTread || compoundDue(c) || cheapStop(c);
     }
     // `frac` is the distance BAR's fill (js/ui/hud.js --pit-dist): 0 at the
     // start of a countdown, 1 at its end. The last cue given to the local car
@@ -1261,7 +1260,7 @@ var PitLane = (function () {
     return { zoneOf: () => z(), releaseTrack, limit, approachV, entryV, exitV, stopAnim, inLane, onClosedLane, held, outsideQueue,
              arm, update, reset, clearArm, info, serviceCar, planFor, think, stepBegin, stepEnd,
              pickFor, recommendedTread, ownedTyres, choices, selectNext, estimate, commitFrac, toEntry, cue,
-             worthStopping, canWork, addWork, workS: WORK_S,
+             worthStopping, cheapStop, canWork, addWork, workS: WORK_S,
              cueM: CUE_M, boxCueM: BOX_CUE_M, moveM: MOVE_M,
              boxTol: BOX_TOL, squareByM: SQUARE_BY_M, squareLat: BOX_SQUARE_LAT,
              servedS: SERVED_S, lastCue: () => _lastCue,

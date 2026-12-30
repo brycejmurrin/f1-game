@@ -77,6 +77,20 @@ test("post: the terrain chunk option crosses to the worker apart from the ribbon
   assert.equal(await built, null);
 });
 
+// A night switch mid-race rebuilds in the worker: a dropped field builds the wrong track unseen (#15404).
+test("post: night, grid size and the gfx tier and track-coords flags cross with the build (#15404)", async () => {
+  const p = page();
+  const built = p.client.build(1, { id: "monza" }, { night: true, gridSlots: 24 }, { chunkedTrackCoords: false, mobileTier: true }, null);
+  await up(p);
+  const m = p.workers[0].posts.find((x) => x.type === "build");
+  assert.equal(m.opts.night, true, "night");
+  assert.equal(m.opts.gridSlots, 24, "gridSlots");
+  assert.equal(m.mobileTier, true, "mobileTier");
+  assert.equal(m.chunkedTrackCoords, false, "chunkedTrackCoords");
+  p.fire();
+  assert.equal(await built, null);
+});
+
 test("post: a preview answer timeout settles false and keeps the worker (the no-drop case)", async () => {
   const p = page();
   const prev = p.client.previewMap(p.def);

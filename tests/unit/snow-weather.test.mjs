@@ -201,12 +201,21 @@ test("the quali reference prices snow's own grip: the reference pole in snow is 
   assert.ok(snow > rain * 1.005, "a lower reference grip is a slower reference lap: snow " + snow + " vs rain " + rain);
 });
 
-test("a setup trial reads snow as stable weather even with MIXED on: snow never arcs", () => {
-  const fake = (weather) => ({ flow: "gp", session: "tt", state: "menu", duel: false, netRoom: null, realRace: null,
-    daily: { isActive: () => false }, netPlay: { active: () => false }, raceChangeable: true, weatherArc: null, raceWeather: weather });
-  const issue = (weather) => glob("SetupTrialSession").create(fake(weather)).admissionIssue();
-  assert.equal(issue("snow"), null, "stable(\"snow\") is true");
-  assert.equal(issue("rain"), "Setup trials require stable selected weather.", "a MIXED rain race can still walk");
+test("a setup trial reads snow as stable weather even with MIXED on: snow never arcs", async () => {
+  const { G } = g, trial = G.setupTrialSession, teamId = glob("Teams").LIST[G.teamIdx].id;
+  const launched = async (weather) => {
+    G.quitToMenu(); G.raceWeather = weather; G.raceChangeable = true;
+    const res = await trial.restart({ mode: "launch", teamId, tune: glob("SetupTune").get(teamId), isCurrent: () => true });
+    assert.equal(res.ok, true, res.reason);
+    const raced = G.raceWeather;
+    G.quitToMenu();
+    assert.equal(G.raceWeather, weather, "the pick is back after the trial");
+    return raced;
+  };
+  try {
+    assert.equal(await launched("snow"), "snow", "stable(\"snow\") is true: the pick is driven");
+    assert.equal(await launched("rain"), "dry", "a MIXED rain race can still walk: the trial runs dry (#15386)");
+  } finally { G.raceChangeable = false; G.raceWeather = "dry"; }
 });
 
 test("the wet lists know snow: a wet road with no rainfall", async () => {

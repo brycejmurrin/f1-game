@@ -206,7 +206,7 @@ non-blocking, like "Golden menus on a runner".
 ## 2b. Next campaign — designed 2026-09-24 (four read-only investigations)
 
 Scripts and raw output: `scratch/roadfold/`, `scratch/terrainz/`, `scratch/guards/`,
-`scratch/perf/`. Nothing below is shipped yet.
+`scratch/perf/`. Designed before any of it shipped; §3 records what has landed since.
 
 ### R. Road ribbon (mesh.js buildRoad)
 - **R1 — duplicate kerbs (the whole "road folding" signal).** `findCorners`
@@ -437,9 +437,10 @@ T1, T2, T4 (fight window 300 m, fleet 584 -> 287), P1 (-2.33 M props tris,
 - **groundPatch tops at groundY** — overlapping patches shared a plane; per-call
   MIN_SEP slots.
 
-Batch 2 — order:
+Batch 2 — order (checked 2026-12-30: items 1, 5 and 6 are no longer to do):
 
-1. **V1 run-off shelf** (NEW, highest visible value). The terrain starts 0.30 m
+1. **V1 run-off shelf** — SHIPPED (`js/track/core/surface.js`, RUN-OFF SHELF).
+   As designed: the terrain starts 0.30 m
    under the verge edge (surface.js `base - 0.3 - dist*0.018`) behind a vertical
    skirt, and cars off the tarmac ride the ROAD PLANE (game.js, render-only),
    so a car in the gravel hovers 0.35 m at 2 m out, 0.6 m at 12 m, 0.85 m at
@@ -461,8 +462,10 @@ Batch 2 — order:
    jitter.
 4. **P1 speed** — strip costs ~300 ms/circuit (vegas 790 ms): test each box's
    corners once, cheaper box recognition; target < 200 ms.
-5. **P3** vertex compaction + a per-circuit props-triangle ratchet.
-6. **G2** flicker gate as a non-blocking CI job, calibrated on fixed sites.
+5. **P3** vertex compaction. The per-circuit props-triangle ratchet SHIPPED
+   (`tests/unit/props-tri-ratchet.test.mjs`).
+6. **G2** flicker gate as a CI job — built, then removed; do not re-add from
+   this list. `tools/shot/flicker-gate.mjs` still runs by hand.
 7. **P4** detail LOD (designed in §2b P, renderer work on all three
    backends), T3 groundPatch tessellation (done 2026-09-24).
 

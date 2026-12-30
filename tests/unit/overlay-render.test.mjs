@@ -387,3 +387,16 @@ test("#11563 X3-2: a watch started with no options withholds a first patch until
   const open = Render.watch(Render.create(overlayRoot(makeDom()).root, {}), { waiting: false, now: () => 0, setInterval() {} });
   assert.notEqual(open.frame(Feed.frame({ seq: 1, state: "race", ranked: [{ code: "VER", pos: 1 }] })), false, "waiting: false opts out");
 });
+
+test("a row whose interval alone changed is repainted: the shown gap moves (#15392)", () => {
+  const dom = makeDom();
+  const { Render, Feed } = load({ document: dom.document });
+  const { root } = overlayRoot(dom);
+  const painter = Render.create(root, {});
+  const paint = (seq, interval) => painter.paint(Feed.frame({ seq, state: "race", ranked: [
+    { code: "LEC", pos: 1, intervalS: null }, { code: "VER", pos: 2, intervalS: interval }] }));
+  paint(1, 0.5);
+  assert.equal(painter.rows[1].gap.textContent, "+0.50");
+  paint(2, 1.25);
+  assert.equal(painter.rows[1].gap.textContent, "+1.25", "position, tyre and pit state are unchanged; the gap still moves");
+});

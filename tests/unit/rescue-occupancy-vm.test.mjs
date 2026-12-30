@@ -130,3 +130,23 @@ test("red-flag re-grid clears offCut and cools the brake discs (#6877 P5, P6)", 
   assert.equal(c.brakeFade, 1);
   assert.equal(typeof T.resetThermal, "function");
 });
+
+test("an AI rescue leaves room for a sideways player at the same arc (#15453)", async () => {
+  const { apex: A, G } = g;
+  await g.race("monza");
+  for (const yaw of [0, Math.PI / 2, -Math.PI / 2]) {
+    A.reset(0.3, 0, 2.65, 1); A.headless(true); A.go();
+    const p = G.player, i = G.cars.findIndex(c => !c.human && !c.isPlayer);
+    const ai = G.cars[i];
+    p.head += yaw;
+    A.step(1 / 60, 1);   // let the game derive contact yaw from the player's heading
+    assert.ok(Math.abs(Math.abs(p.yawVis) - Math.abs(yaw)) < 1e-6);
+    A.aiPlace(i, 0.3, 0, -5);
+    ai.rescueT = 99;   // force the road rescue this tick
+    A.step(1 / 60, 1);
+    assert.equal(ai.rescueT, 0, "rescue fired");
+    assert.equal(p.contactT, 0, "rescue caused contact at yaw " + yaw);
+    assert.ok(Math.abs(p.x - 2.65) < 1e-6, "player was shoved");
+    assert.equal(ai.x, yaw ? -3 : 0, "centre only when the player fits beside it");
+  }
+});

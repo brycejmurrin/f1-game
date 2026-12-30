@@ -245,40 +245,48 @@ const FlybySight = (function () {
   /** How much of the segment eye → p survives (the product of 1 - op over the
    *  boxes it crosses, 0 if the terrain rises over it), and how much of the
    *  loss is a box within NEAR_M of the eye (nearest first, as the report
-   *  attributes it). `skip(box)` never occludes (the subject's own boxes). */
+   *  attributes it). `skip(box)` never occludes (the subject's own boxes).
+   *  Optional `out` ({ T, near, Tdrawn }) is filled and returned; without it
+   *  every call returns a new object. */
   const NEAR_M = 30;
   const _d = [0, 0, 0];
-  function transmit(track, eye, p, skip) {
+  // One cast's working set, reused (#15232): the hits nearest first, and what
+  // castBox reads. The references are dropped when the cast ends.
+  const _hitT = [], _hitOp = [], _ray = new Float64Array(2);   // [length, held]
+  let _hits = 0, _rayEye = null, _rayP = null, /** @type {any} */ _raySkip = null;
+  function castBox(b) {
+    const eye = _rayEye, p = _rayP, L = _ray[0];
+    const bx = b.x - eye[0], by = b.y - eye[1], bz = b.z - eye[2];
+    const tc = bx * _d[0] + by * _d[1] + bz * _d[2];
+    if (tc < -b._r || tc > L + b._r || bx * bx + by * by + bz * bz - tc * tc > b._r * b._r) return;
+    if (_raySkip && _raySkip(b)) return;
+    if (inBox(eye, b, 0)) return;   // the eye's own box is reported, not cast
+    // A box the target sits IN does not hide it (a car on a kerb box)…
+    // except from the frame: a raster ray meets that box before the road
+    // inside it (a mountain tier's AABB over the tarmac), so the DRAWN
+    // share — what a frame's coverage counts — pays for it.
+    if (inBox(p, b, 0.05)) { if (rayBox(eye, _d, b) < L - 0.5) _ray[1] *= 1 - b.op; return; }
+    const t = rayBox(eye, _d, b);
+    if (!(t < L - 0.5)) return;
+    let k = _hits++;   // insertion sort; equal distances keep the walk's order
+    for (; k > 0 && _hitT[k - 1] > t; k--) { _hitT[k] = _hitT[k - 1]; _hitOp[k] = _hitOp[k - 1]; }
+    _hitT[k] = t; _hitOp[k] = b.op;
+  }
+  function transmit(track, eye, p, skip, out) {
+    const o = out || { T: 1, near: 0, Tdrawn: 1 };
     const sc = sceneOf(track);
     const vx = p[0] - eye[0], vy = p[1] - eye[1], vz = p[2] - eye[2], L = Math.hypot(vx, vy, vz);
-    if (!(L > 0)) return { T: 1, near: 0, Tdrawn: 1 };
+    if (!(L > 0)) { o.T = 1; o.near = 0; o.Tdrawn = 1; return o; }
     _d[0] = vx / L; _d[1] = vy / L; _d[2] = vz / L;
-    const hits = [];
-    let held = 1;
-    walk(sc, eye, _d, L, (b) => {
-      const bx = b.x - eye[0], by = b.y - eye[1], bz = b.z - eye[2];
-      const tc = bx * _d[0] + by * _d[1] + bz * _d[2];
-      if (tc < -b._r || tc > L + b._r || bx * bx + by * by + bz * bz - tc * tc > b._r * b._r) return;
-      if (skip && skip(b)) return;
-      if (inBox(eye, b, 0)) return;   // the eye's own box is reported, not cast
-      // A box the target sits IN does not hide it (a car on a kerb box)…
-      // except from the frame: a raster ray meets that box before the road
-      // inside it (a mountain tier's AABB over the tarmac), so the DRAWN
-      // share — what a frame's coverage counts — pays for it.
-      if (inBox(p, b, 0.05)) { if (rayBox(eye, _d, b) < L - 0.5) held *= 1 - b.op; return; }
-      const t = rayBox(eye, _d, b);
-      if (t < L - 0.5) hits.push(t, b.op);
-    });
+    _ray[0] = L; _ray[1] = 1; _hits = 0;
+    _rayEye = eye; _rayP = p; _raySkip = skip;
+    try { walk(sc, eye, _d, L, castBox); }
+    finally { _rayEye = _rayP = _raySkip = null; }
     let T = 1, near = 0;
-    if (hits.length) {
-      const order = [];
-      for (let i = 0; i < hits.length; i += 2) order.push(i);
-      order.sort((a, b) => hits[a] - hits[b]);
-      for (let k = 0; k < order.length; k++) {
-        const take = T * hits[order[k] + 1];
-        if (hits[order[k]] < NEAR_M) near += take;
-        T -= take;
-      }
+    for (let k = 0; k < _hits; k++) {
+      const take = T * _hitOp[k];
+      if (_hitT[k] < NEAR_M) near += take;
+      T -= take;
     }
     const N = clamp(Math.ceil(L / 20), 6, 30);
     for (let i = 1; i < N && T > 0; i++) {
@@ -287,7 +295,8 @@ const FlybySight = (function () {
       if (y - 0.3 > sc.maxT) continue;
       if (y < terrainAt(track, eye[0] + _d[0] * t, eye[2] + _d[2] * t) - 0.3) { T = 0; break; }
     }
-    return { T: Math.max(0, T), near, Tdrawn: Math.max(0, T) * held };
+    o.T = Math.max(0, T); o.near = near; o.Tdrawn = o.T * _ray[1];
+    return o;
   }
 
   /** A look-at pinhole camera, +Y up, no roll, VERTICAL fov in degrees. With no aspect it frames at the

@@ -249,9 +249,9 @@ real trade, and the reason the two ends are worth choosing between.
 That is the PLAYER's trade: the base top-speed cost is the aero part's
 `mods.speed`, and AI cars carry no part mods. So an AI car's X-mode reads the
 NEUTRAL wing (`xLoadOf` in `js/race/pace-math.js`: `human === false` → 0.5), and
-its wing buys only the `AI_WING_GRIP` corner share, sized so the same car alone at
-Monza is about 0.7 s a lap quicker at wing 1 than at wing 0 (it was 5.9 s, the
-whole field 4-6 s wide from wing alone; #5791, Bryce's `decision: b`).
+its wing buys only the `AI_WING_GRIP` corner share (#5791, Bryce's `decision: b`: the
+wing alone had made the field 4-6 s wide at Monza) and pays for it in top speed
+through one rule, `AiDrive.wingDrag` (#15215; §AI aero grip).
 `physState()` reports `aeroLoad`, `xVmaxGain`, `xDfLoss`, `vmaxNow`, `aeroGrip`
 and `aeroDf`, so none of this has to be read out of `updateCar` again.
 
@@ -269,6 +269,20 @@ The player and the AI read a wing's grip through DIFFERENT rules, and that is a 
   `AiDrive.lateralScale`), so the planner (`brakeTarget`, `cornerSpeed`) and the lateral
   step read one envelope. `aeroGrip()` is the rule's one home; `lateralScale`,
   `lateralScales` and `brakeTarget` call it (#7258).
+- **The AI wing's price** (`AiDrive.wingDrag(load)`, #15215, Bryce's `14936-G1 A`):
+  `1 − (aeroLoad − 0.5)·WING_DRAG_K` on the AI's top speed, `WING_DRAG_K` 0.03 (±1.5 % at the
+  catalog ends, 1 at the neutral wing). The race (`vmax` in `js/game.js`) and qualifying
+  (`Quali.carLap`) both call it, and `BAND_CEIL` still caps the product. On track the player
+  never reads it: a human pays through the part's `mods.speed`. A human seat's SIMULATED
+  qualifying time reads its seat's works wing, for grip and drag alike.
+
+The wing is a circuit trade for the AI, close to neutral over the calendar. Wing 0 → 1 on one
+car (Gasly's), NORMAL, all 52 circuits, as lap time gained (+) or lost (−):
+
+| | calendar mean | Monza | Monaco | circuits where wing costs time |
+|---|---|---|---|---|
+| qualifying model | +0.2 % (was +1.3 %) | −0.3 % | +1.1 % | 14 (was 0) |
+| driven solo lap | +0.8 % (was +2.0 %) | −1.2 % | +1.3 % | 7 (was 0) |
 
 Folding the player's rule into the AI (or back) changes every AI lap time and the field
 spread calibration (#5791); either change is its own decision.
@@ -594,6 +608,9 @@ read it:
   on his profile, and a works McLaren laps Monza in 135.7 s against 143.9 s neutral and 111.3 s for the raw kit
   (`docs/notes/BRAKE-GRIP-AB-2026-11-25.md`). A part above the works one multiplies in as before: upgrades and
   career R&D (`Career.teamStats` → `statMult`) stack unchanged.
+- **The works bonus does not follow team tier.** It comes from the parts each team is fitted with: cornering is
+  McLaren (tier 1) ×1.662, Aston Martin (tier 4) ×1.581, Mercedes (tier 0) ×1.379 (`Parts.worksMods`, 2026-12-29).
+  Bryce kept the numbers (#15213). Only the chassis line below is tier-ordered.
 - **Team character stays** in `statMult(team.stats)`, the tier-ordered chassis line the field is built from, and in
   `aeroLoad` / `ersProfile`, which read the fitted wing and ERS unit themselves.
 - **No works build (MY TEAM) divides by 1**, so it is unchanged.
@@ -653,6 +670,7 @@ give the AI a per-lap budget now.
 | Difference | AI | Player | Home |
 |---|---|---|---|
 | Corner grip from the wing | setup-only, `1 + (aeroLoad − 0.5)·AI_WING_GRIP` (§AI aero grip) | speed-dependent downforce in the slip model | `js/physics/ai-drive.js` `AiDrive.aeroGrip` |
+| Top speed the wing costs | setup-only, `1 − (aeroLoad − 0.5)·0.03` (§AI aero grip) | the aero part's `mods.speed` | `js/physics/ai-drive.js` `AiDrive.wingDrag` |
 | Driver ratings | racecraft axes and style traits steer attack, defence, ERS and strategy | never read on the force path | `js/data/driver-ratings.js` `DriverRatings.toTraits` |
 | Pace and stat mods | no mods (`NEUTRAL_MODS` in game.js): `tierV × skill × DIFF.ai`, skill ~0.90–1.0 | `modsFor`: the garage build over the works car | `js/data/driver-ratings.js` `DriverRatings.skill` |
 | Catch-up band | opt-in `catchup` raises AI vmax and corner authority | never | `js/physics/ai-band.js` `AiBand.applyVmax` |
@@ -974,6 +992,24 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   stop when the set reaches the flag, otherwise one midway between the first
   lap a fresh wet would reach it and the lap this one is gone. `tools/check/ai-strategy-census.mjs` runs
   full races and reports stops, reasons, re-cuts and strategies.
+- **Tyre lives** (`js/physics/tyre-model.js`), as a fraction of the race distance before the circuit is priced:
+
+  | | soft | medium | hard |
+  |---|---|---|---|
+  | AI (`AI_CLASS`) | 0.48 | 0.74 | 1.05 |
+  | Player (the `js/car/parts.js` row's `life`) | 0.67 | 0.88 | 1.06 |
+
+  The gap is deliberate: the AI's pit strategy is tuned on its own lives, so
+  matching them to the player's would move every AI stop count. Each side plans
+  on the lives it wears by (`PitLane.planFor`, `replan`).
+  A set then lasts that fraction ÷ `severity()`, which is the circuit's
+  `tyreSeverity` over its `LIFE_SCALE` (`tyre-model.js`). The scale applies to every car
+  alike and exists so a full-distance dry AI field plans the stop count of the
+  2025 race: Singapore 1.7, COTA 1.3, Mexico 1.3, Miami 1.55 and Abu Dhabi 1.2
+  plan one stop, Interlagos 0.75 plans two (#15255; counts from OpenF1 stints, checked against
+  formula1.com pit-stop summaries). Every other circuit is 1: it already
+  matched, or 2025 gave no clean pattern (a wet race, a mid-race safety car, a
+  mandated stop count, unusable data, or no race).
 - **Mistakes, under pressure most of all** (`AiDrive.mistakeChance`). Once per
   braking point a car may miss it: `MISTAKE_BASE` (≈ 2.27%) × (1 + 2 ×
   pressure) × (1.3 − consistency) × `err`, pressure being the share of the last
@@ -1327,13 +1363,17 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
 `off` and measure the driving model rather than the wear default.
 `js/race/reliability.js` ships off.
 
+- **Fuel is a small effect, on purpose.** A full tank costs about 0.3 to 0.7 s a lap at the start: the fuel-only
+  slopes in `tests/data/learn-drill-refs.json` (`stint`) are −0.034 to −0.071 s a lap over 10 laps. A real 2026
+  tank is worth about 2.1 to 2.8 s, 3 to 8 times more. It slows acceleration and top speed only (`FUEL_ACCEL`,
+  `FUEL_VMAX`); braking and cornering feel it only through extra tyre wear (`FUEL_LOAD`): a design shortcut Bryce kept (#15213).
 - **Life is a fraction of the SCHEDULED distance, not a lap count.** Real
   degradation over a 25-lap stint accumulates ~1.5 s against a ~21 s pit loss,
   so a literal port of real rates means no stop is ever worth making at any
   distance the lap ladder offers (3 / 5 / 10 / 25 / FULL). A 0.5-life compound
   is spent halfway through a 5-lap race and halfway through a 50-lap race alike,
   and `MIN_LIFE_LAPS` keeps a 3-lap blast off the cliff — applied AFTER the
-  circuit's `tyreSeverity` (`effLifeLaps`, read by both the wear and the plan),
+  circuit's `tyreSeverity` (`effLifeLapsAt`, read by both the wear and the plan),
   so a severe circuit cannot divide the floor away.
 - **Wear reads the forces the car made, never the arc.** Lateral and
   longitudinal friction-circle use, body slip, kerbs, off-track — no curvature
@@ -1482,7 +1522,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/game.js` | `updateCar` AI `yawTarget` (`steerVis·0.35 + clamp(-k·v·0.14)`) → `c.yawVis` | **broadcast-only** | the `else` arm of `if (c.human && c.head != null)`; writes the DRAWN heading only, never a force or steer input (swept 2026-10-05) |
 | `js/game.js` | `updateCar` RACING LINE assist | **assist-gated** | inside `if (raceLineAssist !== 0)`; slider def 0 |
 | `js/game.js` | `drivingLineApi` (feeds `js/render/shared/driving-line.js`) | **surface** | the DRIVING LINE ribbon: the adapter hands the builder the static curvature LUT, read once per circuit to place the line and shade its braking zones; a picture on the road, no car reads it. Same lateral formula as the assist-gated `lineX` so the two agree. The builder it feeds ALSO derives an audible cue — see the `driving-line.js` row |
-| `js/render/shared/driving-line.js` | ribbon `build`/`speedAt`, plus `cue()` | **assist-gated** | the ribbon itself is surface; `cue()` turns the LUT's cornering speed into a brake-urgency ramp that `js/game.js` hands to `GameAudio.brakeCue` — AUDIBLE TO THE PLAYER, but gated by `DrivingLineOpts.brakeCue()` and audio-only: no force, torque or steer path. Escaped this table until 2026-09-22 because it reads an INJECTED `api.curvature(s)`, which the guard's alias test could not see |
+| `js/render/shared/driving-line.js` | ribbon `build`/`speedAt`, plus `cue()` | **assist-gated** | the ribbon itself is surface; `cue()` turns the LUT's cornering speed into a brake-urgency ramp that `js/game.js` hands to `GameAudio.brakeCue` — AUDIBLE TO THE PLAYER, but gated by `DrivingLineOpts.brakeCue()` and audio-only: no force, torque or steer path. The one-time brake coach mark also reads it, as text (the `brake-cue.js` row). Escaped this table until 2026-09-22 because it reads an INJECTED `api.curvature(s)`, which the guard's alias test could not see |
 | `js/garage/exterior-geometry.js` | `TrackSpline.curvature(track, s)` passed to detached pit scenery | **surface** | build-time placement of static garage-exterior geometry; owned mesh slice only, never read by a car or physics |
 | `js/track/scenery/pits.js` | `ctx.curvature(box.s)` at the pit-box rows | **surface** | static dressing: each box's yaw follows the pit-lane arc, resolved once per circuit at build time and never read back by a car |
 | `js/race/real-race-boot.js` | `dropSpeed()` (`AiDrive.cornerSpeed`) at a mid-race JUMP IN (the eager RealRace stub; the body reads it) | **AI-only** | the speed a car is DROPPED IN at without a real trace: the AI's own corner model and entry budget (`AiDrive.cornerSpeed`, `BRAKE`) over the next 220 m, read once at the drop for cars the AI drives — the seat car is handed to the AI (`setCarRole(me, false)`) BEFORE the drop and stays its for the 4 s hand-over, so no player-driven car ever takes the value; with the positions loaded the speed is the real car's instead. `FlyingStart.place()` (`js/race/flying-start.js`) reads the same value under the same rule: the car is the AI's for the run-up hand-over before the wheel passes |
@@ -1496,7 +1536,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/camera/flyby-seq.js` | `buildLine` (`Tracks.curvature`), `driveHero` (`TrackLine.at`) | **broadcast-only** | the Flyby hero car, below: a speed profile for the POSED menu car, held apart from the `DrivingLine` cache and dropped when the loading screen hands the cars back; no driving happens in that state |
 | `js/camera/extra-rigs.js` | `droneFollow` | **broadcast-only** | optional `Tracks.curvature` read for drone side sway only; never reaches the car |
 | `js/race/quali-model.js` | `lapTime` | **AI-only** | offline lap-time model for the simulated field, its corner speeds from the AI's own `AiDrive.cornerSpeed`; a player-driven lap always overrides it. Its corner samples read the road opened by half of the AI's `TrackLine.pathK` gain through linked fast esses (#8470), the same AI-only channel. A second read samples the road 60 m ahead for `AiDrive.wantBoost`, the driven AI's own ERS gate (#14433) |
-| `js/physics/brake-cue.js` | `tick` | **assist-gated** | behind the BRAKE CUE slider (notch 1 = OFF); audio/haptic pulse only, no force path. Ships OFF: the store fallback is notch 1 (`store.get("brakeCue", 1)` in `js/input/steer-tuning.js` `applySteerTuning`, matched by the STANDARD preset); only picking a preset that writes a higher notch (ROOKIE 9, RELAX 8, PRO 4) or moving the slider turns it on. Its condition-aware estimate (`conditionCues`, default ON since #2177) scales the cue's grip by weather/tread and solves the corner speed with the car's aero load; still no force path (docs/notes/BRAKE-CUE-CALIBRATION-2026-10-27.md) |
+| `js/physics/brake-cue.js` | `tick` | **assist-gated** | behind the BRAKE CUE slider (notch 1 = OFF); audio/haptic pulse only, no force path. Ships OFF: the store fallback is notch 1 (`store.get("brakeCue", 1)` in `js/input/steer-tuning.js` `applySteerTuning`, matched by the STANDARD preset); only picking a preset that writes a higher notch (ROOKIE 9, RELAX 8, PRO 4) or moving the slider turns it on. Its condition-aware estimate (`conditionCues`, default ON since #2177) scales the cue's grip by weather/tread and solves the corner speed with the car's aero load; still no force path (docs/notes/BRAKE-CUE-CALIBRATION-2026-10-27.md). **One exception, granted by Bryce (#15213):** with the cue OFF, the ONE-TIME brake coach mark (`lineUrgency` in `js/ui/onboard.js`) still reads the corner, as `DrivingLine.speedAt` / `cue` one second ahead (the `driving-line.js` row), until it has been shown once. It is text only (**broadcast-only**): no sound, no vibration, no force, and the cue setting stays off |
 | `js/audio/driving-cues.js` | `tick` | **assist-gated** | behind the AUDIO DRIVING CUES slider (`audioCues`, notch 1 = OFF, STANDARD/PRO stay OFF; ROOKIE/RELAX bundle mid notches); braking tone + L/R corner calls via `GameAudio.driveBrakeTone` / `cornerCall` — audio-only, no force/steer path, never `G.announce` / race radio. Early-returns before any `Tracks.curvature` read when OFF |
 | `js/agent/apex.js` | probe/scan/cinematic/tourShots/corners/obs/trackShape/trackProfile, the `def.turns` count in `info` | **broadcast-only** | `__apex` dev/telemetry reads; nothing writes into the driving model |
 | `js/agent/agentview.js` | state dump, corner table (its `def.turns` source label) | **broadcast-only** | agent telemetry output |

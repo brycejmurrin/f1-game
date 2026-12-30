@@ -96,21 +96,14 @@ const LiveryTex = (function () {
     noseTip: { x: 1360, y: 2420, w: 608, h: 120 },
   };
 
-  // Primary driver number per team.
-  const NUMBERS = {
-    mercedes: 63, ferrari: 16, mclaren: 1, redbull: 3, alpine: 10,
-    racingbulls: 30, haas: 31, williams: 55, audi: 27, astonmartin: 14,
-    cadillac: 11,
-  };
-  // buildAtlas's override, else the team's own number, else 0 (custom team).
-  function resolveRaceNumber(numberOverride, teamId) {
-    if (numberOverride != null) return numberOverride;
-    return NUMBERS[teamId] != null ? NUMBERS[teamId] : 0;
+  const teamRow = (id) => (typeof Teams !== "undefined" && Teams.LIST || []).find((x) => x.id === id);
+  // buildAtlas's override, else the team's first driver number, else 0 (unknown team).
+  function resolveRaceNumber(num, id) {
+    return num ?? teamRow(id)?.drivers?.[0]?.num ?? 0;
   }
 
   const teamShort = (id) => {
-    const t = (typeof Teams !== "undefined" && Teams.LIST || []).find((x) => x.id === id);
-    return (t && t.short) || String(id || "").slice(0, 3).toUpperCase();
+    return teamRow(id)?.short || String(id || "").slice(0, 3).toUpperCase();
   };
 
   const SPONSORS = {
@@ -1097,11 +1090,14 @@ const LiveryTex = (function () {
   // requires on external bodywork at 150 mm anyway (Autosport / FIA); the fin
   // is where most teams put it.
   const FIN_BADGE_IDS = ["logo", "number", "code", "none"];
+  // A career moves drivers without touching Teams.LIST, so its seats answer first
+  // (the order seatDriverAt in js/garage/scene-dress.js uses), then the shipped row.
   function driverCode(teamId, num) {
-    const t = typeof Teams !== "undefined" && Teams.LIST && Teams.LIST.find((x) => x.id === teamId);
+    const n = resolveRaceNumber(num, teamId);
+    const over = typeof Career !== "undefined" ? [0, 1].map((i) => Career.driverOverride(teamId, i)) : [];
     // A string override ("63") must still match the numeric drivers[].num (#4651).
-    const d = t && t.drivers && t.drivers.find((x) => x.num == num);
-    return (d && d.code) || teamShort(teamId);
+    const d = over.concat(teamRow(teamId)?.drivers).find((x) => x?.num == n);
+    return d?.code || teamShort(teamId);
   }
   // Whether the crest is also drawn on the engine-cover spine. With the badge
   // on the fin AND the spine the same mark reads twice from a chase camera.
@@ -2709,7 +2705,7 @@ const LiveryTex = (function () {
            FILL_SURFACES, fillInert,
            airboxMeshColour, resolveFinPaint, driverCode,
            // Test-only seams (#10147): no js/ reader outside this file.
-           _t: Object.freeze({ numCrestBox, FLANK_H, FLANK_MARK, flankMarkStation,
+           _t: Object.freeze({ numCrestBox, resolveRaceNumber, FLANK_H, FLANK_MARK, flankMarkStation,
                                hasFlankBull: (teamId) => !!bullPath(teamId) }) };
 })();
 if (typeof window !== "undefined") window.LiveryTex = LiveryTex;

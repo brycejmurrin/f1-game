@@ -987,7 +987,7 @@ function buildTTResults() {
   }
 
   // Ghost clear link
-  if (guestGhost || Ghost.hasGhost()) {
+  if (guestGhost || (!weekend && Ghost.hasGhost())) {   // an event did not set the saved lap
     const clrBtn = document.createElement("button");
     clrBtn.type = "button";
     clrBtn.className = "sel-chip";
@@ -1064,8 +1064,13 @@ function buildStandings() {
     rankRow(driverRanking, i, color, `${code}${c ? `  ${c.name}` : ""}`,
       ptsLabel(season, driverId), c && c.isPlayer ? " you" : "");
   });
-  const standChips = dep.ShareCardChips; if (standChips) standChips.append(body, "standings-card",
-    () => ShareCardData.fromSeason(cardRows, { round, rounds }), "standings-round-" + round);
+  const standChips = dep.ShareCardChips; if (standChips) {
+    // The card stands where the title above stands: after the sprint, or at the season's end (#15380).
+    const cardOpts = { round, rounds, sprint: midWeekend };
+    if (round >= rounds && cardRows[0]) cardOpts.headline = tr("results.championHeadline", { code: cardRows[0].code }, "{code} IS WORLD CHAMPION");
+    standChips.append(body, "standings-card", () => ShareCardData.fromSeason(cardRows, cardOpts),
+      midWeekend ? "standings-sprint-" + (round + 1) : "standings-round-" + round);
+  }
 
   appendConstructorStandings(G, body, season);
   appendRoundInfo(body, season, rounds, midWeekend);

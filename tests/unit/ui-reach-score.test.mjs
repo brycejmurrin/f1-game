@@ -10,6 +10,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const FIX = path.join(ROOT, "tests/fixtures/ui-reach");
 const CLI = path.join(ROOT, "tools/ui/reach-score.mjs");
+const { collectDomInfo } = await import("../../tools/ui/css-play.mjs");
 const R = await import("../../tools/ui/reach-score.mjs");
 const VP = { w: 844, h: 390 };
 
@@ -80,6 +81,44 @@ test("audit dir: proposed-shape dumps score fully, today's shape is partial, ski
   assert.equal(settings.primary, null);
   assert.equal(settings.tapFloor, 52);
   assert.ok(settings.deadSpace > 0.25 && settings.deadSpace < 0.35, String(settings.deadSpace));
+});
+
+// One zoomed menu as css-play's collector sees it: painted rects in, a dump in CSS px out.
+function collect(zoom, painted) {
+  const el = (id, [x, y, w, h], z, kids = []) => ({
+    id, tagName: kids.length ? "DIV" : "BUTTON", className: "", currentCSSZoom: z, innerText: id, textContent: id, children: kids,
+    getBoundingClientRect: () => ({ x, y, width: w, height: h }), getAttribute: () => null, hasAttribute: () => false,
+    querySelectorAll: () => kids,
+  });
+  // As captured on settings and pause: the menu root is unzoomed, the controls inside its sheet are not.
+  const root = el("menu", painted.root, 1, [el("mid", painted.button, zoom)]);
+  const style = { getPropertyValue: (k) => (k === "--tap" ? "52px" : "") };
+  const page = { innerWidth: 852, innerHeight: 393, devicePixelRatio: 3, window: {}, getComputedStyle: () => style,
+    document: { querySelector: () => root, querySelectorAll: () => [], body: { className: "" }, documentElement: {} } };
+  return new Function(...Object.keys(page), `return (${collectDomInfo.toString()})({ root: "#menu" })`)(...Object.values(page));
+}
+
+test("a menu at zoom 0.7 is scored where it is painted, its taps sized in CSS px (#15400)", () => {
+  // Painted 70x36.4 centred at (430,218); 100x52 CSS px, so it meets the 52 px floor.
+  const dom = collect(0.7, { root: [0, 0, 852, 393], button: [395, 199.8, 70, 36.4] });
+  assert.deepEqual([dom.taps[0].w, dom.taps[0].h, dom.taps[0].zoom], [100, 52, 0.7]);
+  const near = (got, want) => assert.ok(Math.abs(got - want) < 0.75, `${got} vs ${want}`);
+  const check = (d) => {
+    const r = R.scoreScreen(R.fromDomDump(d, { screen: "menu" }));
+    const t = r.rects.taps[0];
+    near(t.x + t.w / 2, 430); near(t.y + t.h / 2, 218);
+    assert.equal(t.zone, "ok");
+    assert.equal(r.underFloor, 0);
+    near(r.rects.root.w, 852);
+    assert.ok(Math.abs(r.deadSpace - (1 - (70 * 36.4) / (852 * 393))) < 0.003, String(r.deadSpace));
+  };
+  check(dom);
+  // A dump written before taps carried a zoom cannot be placed: it says so.
+  const { zoom: _t, ...tap } = dom.taps[0];
+  assert.deepEqual(R.fromDomDump(dom).missing, []);
+  assert.deepEqual(R.fromDomDump({ ...dom, taps: [tap] }).missing, ["zoom"]);
+  // root.kids only (partial input): the kid box names its own zoom.
+  check({ ...dom, taps: undefined, content: undefined });
 });
 
 test("explorer inspection: controls as taps, root from layoutContexts, focus as primary", () => {

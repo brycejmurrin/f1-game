@@ -30,6 +30,20 @@ test("locales/en.json carries every CATALOG label under its parts.<cat>.<opt>.la
   assert.ok(/I18n\.t\("parts\." \+ catId \+ "\." \+ opt\.id \+ "\.label", null, opt\.label\)/.test(fs.readFileSync("js/car/parts.js", "utf8")));
 });
 
+test("2026 garage names match the Red Bull aero concept and Ferrari power unit", () => {
+  const { Parts } = loadParts();
+  const en = JSON.parse(fs.readFileSync("locales/en.json", "utf8"));
+  const part = (cat, id) => Parts.CATALOG.find(c => c.id === cat).options.find(o => o.id === id);
+  for (const [cat, id, label] of [
+    ["aero", "sig_redbull_concept", "Milton Keynes Concept"],
+    ["engine", "manu_ferrari", "Ferrari 067/6"],
+  ]) {
+    assert.equal(part(cat, id).label, label);
+    assert.equal(en[`parts.${cat}.${id}.label`], label);
+  }
+  assert.ok(part("engine", "sig_cadillac_pu").desc.includes("Ferrari 067/6"));
+});
+
 test("API names in schedule.js / hub.js are never routed through I18n.t; dates use I18n.date", () => {
   for (const f of ["js/data/schedule.js", "js/data/hub.js"]) {
     const s = fs.readFileSync(f, "utf8");

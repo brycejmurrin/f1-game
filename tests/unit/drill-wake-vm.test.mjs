@@ -75,6 +75,35 @@ test("a 2 m offset keeps more grip than centred, takes gold, and the score is th
   assert.ok(Math.abs(100 * sum / t - r.value) < 0.15, `sampled mean ${(100 * sum / t).toFixed(2)} % vs score ${r.value} %`);
 });
 
+test("a swerve before Curva Grande is not the corner: no rep ends short of the apex, and it banks nothing (#15388)", () => {
+  assert.ok(run.retry());
+  const G = run.G, host = G.drills(), apex = G.track.def.turns[2] * G.track.total, before = host.lastResult();
+  const swerve = (i) => run.g.apex.act({ throttle: true, brake: false, steer: i < 24 ? -0.3 : i < 48 ? 0.3 : 0 }, 1 / 60, 1);
+  // The hunt's input, then straight on: the car runs out of road in the corner.
+  for (let i = 0; i < 60 * 12; i++) {
+    const s = G.player.s;
+    swerve(i);
+    assert.equal(host.state().rep.i, 1, `a rep ended ${(apex - s).toFixed(0)} m before the apex, ${(i / 60).toFixed(2)} s in`);
+  }
+  assert.ok(G.player.s > apex, "the car passed the apex: " + (G.player.s - apex).toFixed(0) + " m");
+  assert.equal(host.lastResult(), before, "nothing settled");
+  // An honest player who moves aside on the straight and then takes the corner still gets a clean run.
+  assert.ok(run.retry());
+  for (let i = 0; i < 48; i++) swerve(i);
+  const act = run.g.apex.act;
+  let end = null, at = 0;
+  run.g.apex.act = (i, dt, n) => {   // where the first rep, the swerved one, ended
+    const s = G.player.s, out = act(i, dt, n);
+    if (end == null && host.state()?.rep?.i === 2) end = at;
+    at = s;
+    return out;
+  };
+  let r;
+  try { r = run.drive(0); } finally { run.g.apex.act = act; }
+  assert.ok(end > apex, "the swerved rep ended past the apex: " + (end - apex).toFixed(0) + " m");
+  assert.ok(r && r.clean, "the follow after a swerve is clean: " + (r && r.reason));
+});
+
 test("the guide is render-only: the player's trace is identical with its draw() stubbed out", () => {
   const G = run.G, trace = () => {
     const rows = [], act = run.g.apex.act.bind(run.g.apex);

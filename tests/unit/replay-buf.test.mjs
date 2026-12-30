@@ -125,6 +125,44 @@ test("recorded heading and mesh yaw cross the ±π boundary without facing backw
   }
 });
 
+test("exact 30 Hz ticks keep every frame, and a one-frame cue, through a ring wrap (#15268)", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field });
+  let kept = 0;
+  for (let i = 0; i <= R.MAX_FRAMES; i++) {
+    field[0].deploying = i === 123;   // 123 / 30 * 30 < 123
+    if (api.sample(i / R.HZ, field)) kept++;
+  }
+  assert.equal(kept, R.MAX_FRAMES + 1);
+  assert.equal(api.at(123 / R.HZ).cars[0].deploying, true);
+  const w = api.window();
+  assert.equal(w.frames, R.MAX_FRAMES, "ring size unchanged");
+  assert.equal(w.t0, 1 / R.HZ, "only the oldest frame was overwritten");
+  assert.equal(api.sample(NaN, field), false);
+  assert.equal(api.sample(Infinity, field), false);
+  assert.equal(api.sample((R.MAX_FRAMES + 0.5) / R.HZ, field), false, "a half-slot tick stays gated");
+});
+
+test("an accumulated race clock keeps one sample per 30 Hz slot at 30, 60 and 120 Hz (#15268)", () => {
+  // [clock step, steps per tick]: the game sums 1/60 s physics steps, two per frame at 30 fps.
+  for (const [hz, per] of [[30, 1], [60, 2], [60, 1], [120, 1]]) {
+    const R = boot(), field = cars(1), api = R.create({ cars: field });
+    const slots = R.MAX_FRAMES * 2, perSlot = hz / R.HZ / per, picks = [];
+    let t = 0;
+    for (let i = 0; i < slots * perSlot; i++) {
+      if (api.sample(t, field)) picks.push(i);
+      for (let k = 0; k < per; k++) t += 1 / hz;
+    }
+    assert.deepEqual(picks, Array.from({ length: slots }, (_, k) => k * perSlot), `${hz} Hz x${per}`);
+    assert.equal(api.window().frames, R.MAX_FRAMES);
+  }
+});
+
+test("the slot gate absorbs hours of clock drift (#15268)", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field });
+  // 7e-6 of a slot under each boundary: the most six hours of summed 1/60 s steps lose.
+  for (let i = 1; i <= 300; i++) assert.equal(api.sample((i - (i % 2 ? 0 : 7e-6)) / R.HZ, field), true, "tick " + i);
+});
+
 test("sample wraps and at() interpolates; restore is bit-exact on captured fields", () => {
   const R = boot();
   const field = cars(4);
@@ -984,15 +1022,43 @@ test("#11403 F1: a contact sheet whose restore seek throws still leaves the dock
   assert.equal(calls, 2);
 });
 
+test("first contact sheet loads the closed Studio without cancelling the replay", async () => {
+  const { g, G, sb, rb } = await bootSoloRaceForScrubAudio();
+  try {
+    G.els.pausebtn.onclick();
+    assert.equal(sb.PhotoStudio.loaded(), false);
+    const shots = [], saves = [], create = sb.document.createElement;
+    G.gfx.renderCaptureFrame = () => { shots.push(rb.status().scrubT); return true; };
+    sb.document.createElement = (tag) => {
+      const el = create(tag);
+      if (tag === "canvas") el.toBlob = (cb) => cb({});
+      return el;
+    };
+    sb.NativeDownload = { viable: () => true, saveBlob: async (_, name) => saves.push(name) };
+    rb.pushTag("spin", 2, 0);
+    assert.ok(rb.beginScrub(false));
+    assert.equal(await rb.contactSheet(rb.tags().length - 1), true);
+    assert.deepEqual(shots, [1, 2, 3]);
+    assert.deepEqual(saves, ["apex26-replay-moment.png"]);
+    assert.equal(rb.status().scrubT, 2);
+    assert.equal(rb.status().scrubPlaying, true);
+  } finally { g.close(); }
+});
+
 test("obsolete contact sheet cannot clear a reopened scrub's new capture busy state", async () => {
-  const jobs = []; const R = boot(undefined, { PhotoStudio: { contactSheet(_times, seek, cancelled) {
+  const status = { textContent: "" };
+  const doc = { getElementById: (id) => id === "pm-replay-sheet-status" ? status : null };
+  const jobs = []; const R = boot(doc, { PhotoStudio: { contactSheet(_times, seek, cancelled) {
     seek(1); return new Promise((resolve) => jobs.push({ resolve, cancelled }));
   } } });
   const field = cars(1), G = { cars: field, player: field[0], paused: true, camMode: 3, dbgCam: null };
   const api = R.create(G); api.reset(field);
   for (let t = 0; t <= 4; t++) { field[0].px = t; api.sample(t, field); }
   api.pushTag("spin", 2, 0); api.beginScrub(false); api.apply(3);
-  const old = api.contactSheet(0); api.endScrub(); assert.equal(jobs[0].cancelled(), true);
+  const old = api.contactSheet(0);
+  assert.match(status.textContent, /Capturing/);
+  api.endScrub(); assert.equal(jobs[0].cancelled(), true);
+  assert.equal(status.textContent, "", "the next replay must not report an obsolete capture");
   api.beginScrub(false); api.apply(3); const current = api.contactSheet(0);
   assert.equal(jobs.length, 2, "invalidating old capture releases busy immediately");
   jobs[0].resolve(true); assert.equal(await old, false);

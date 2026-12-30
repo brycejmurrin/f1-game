@@ -165,6 +165,16 @@ test("Trackside rejects blocked sight lines and caches visibility while the subj
   assert.equal(shot.eye[2], 100, "clear fixed camera is restored");
 });
 
+test("the sight test fills one pooled result over many samples (#15232)", () => {
+  const outs = [];
+  const TS = load({ FlybySight: { transmit: (_t, _e, _p, _skip, out) => { outs.push(out); out.Tdrawn = 1; return out; } } });
+  const track = { total: 5000 };
+  for (let z = 500; z <= 600; z += 5) TS.pose(track, z, 0, { carPos: [0, z] });
+  assert.ok(outs.length >= 20, `${outs.length} samples`);
+  assert.ok(outs[0] && typeof outs[0] === "object");
+  assert.equal(new Set(outs).size, 1, "one result object, not one per sample");
+});
+
 test("sight hysteresis: a flickering ray (0.2 / 0.9 every 5 m) cuts at most once over 100 m (#9432)", () => {
   let n = 0;
   const TS = load({ FlybySight: { transmit: () => ({ Tdrawn: n++ % 2 ? 0.9 : 0.2 }) } });
