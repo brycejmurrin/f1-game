@@ -596,8 +596,8 @@ const RaceControl = (function () {
       if (lv < LEVEL.VSC || lv > LEVEL.SC) return;
       if (lv === LEVEL.SC && st.wxR > 0) return;
       // A hold is exempt from the cap, so nothing ends under it, whoever owns the flag (#15501).
-      if (st.held && lv <= st.held) { st.caution.endCued = false; st.caution.endNotBefore = 0; return; }
-      const age = Math.max(st.flagAgeT, st.caution.sinceT);
+      if (covered()) { st.caution.endCued = false; st.caution.endNotBefore = 0; return; }
+      const age = st.flagAgeT;
       const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
       const capLead = age >= cap - END_LEAD_S;
       // A sample that wanted out, then a picture that is still a VSC or a
@@ -613,14 +613,14 @@ const RaceControl = (function () {
         // Past the hold the lead runs from the call (#14989).
         if (st.caution.sinceT >= hold) cueEnd(lv, st.caution.sinceT + END_LEAD_S);
         else if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, hold);
-        else if (capLead) cueEnd(lv, cap);
-      } else if (capLead) cueEnd(lv, cap);
+        else if (capLead) cueEnd(lv, st.caution.sinceT + cap - age);
+      } else if (capLead) cueEnd(lv, st.caution.sinceT + cap - age);
     }
     function endLeadClear(next) {
       const lv = st.caution.level;
       if (next >= LEVEL.VSC || lv < LEVEL.VSC || lv > LEVEL.SC) return true;
       if (lv === LEVEL.SC && st.wxR > 0) return true;
-      const age = Math.max(st.flagAgeT, st.caution.sinceT);
+      const age = st.flagAgeT;
       const cap = isNeutral(Math.max(st.flagPeak, lv)) ? SC_MAX : YELLOW_MAX;
       if (age >= cap || (st.holdOwned && next <= st.held)) {
         if (!st.caution.endCued) cueEnd(lv, age);
@@ -638,6 +638,8 @@ const RaceControl = (function () {
       if (port.practice && pic.level === LEVEL.SC) { pic.level = LEVEL.VSC; pic.cause = "VSC"; }
       return pic;
     }
+    // Does a hold fly at least this flag? Nothing caps or ends it then.
+    const covered = () => st.held > LEVEL.GREEN && st.caution.level <= st.held;
     // Is this level still under the re-arm hold a capped flag left?
     const masked = (level) => st.capHoldT > 0 && level <= st.capHoldLevel;
 
@@ -648,7 +650,7 @@ const RaceControl = (function () {
       // The episode's PEAK sets the cap: an SC stepping down to a VSC is still
       // one neutralisation, capped at SC_MAX from when it was raised.
       const cap = isNeutral(Math.max(st.flagPeak, st.caution.level)) ? SC_MAX : YELLOW_MAX;
-      if (Math.max(st.flagAgeT, st.caution.sinceT) < cap) return false;
+      if (st.flagAgeT < cap) return false;
       if (!endLeadClear(LEVEL.GREEN)) return false;
       st.capHoldLevel = Math.max(st.flagPeak, st.caution.level);   // the episode's peak capped — see the re-raise gate below
       dropToGreen();
@@ -686,7 +688,8 @@ const RaceControl = (function () {
         if (st.lowGripNoted) Log.info("race", "Overtake disabled why=low-grip raceT=" + (+port.raceT || 0).toFixed(1));
       }
       // Aged on a guest too (#7077 K6): apply() lands only on a change.
-      if (st.caution.level !== LEVEL.GREEN) { st.caution.sinceT += dt; st.flagAgeT += dt; }
+      // The hold is exempt from the cap: its time is not the hazard's (#15501).
+      if (st.caution.level !== LEVEL.GREEN) { st.caution.sinceT += dt; if (!covered()) st.flagAgeT += dt; }
       // Same reason for the re-arm hold (#7077 K5, #8342 row 1). It is not in
       // the publish key, so the peer who has been in the session already holds
       // the host's remainder when race control changes hands.
@@ -734,7 +737,7 @@ const RaceControl = (function () {
       // applied before the guest took race control back on a disconnect) must
       // still age out at the hard cap, or its safety car stays out forever.
       if (!enabled) {
-        if (!(st.held && st.caution.level <= st.held)) capDropIfExpired();
+        if (!covered()) capDropIfExpired();
         return;
       }
       st.stopQueryT += dt;
@@ -744,7 +747,7 @@ const RaceControl = (function () {
         // Debris inactive mid-flag: the LEVEL freezes (test-asserted), counts clear (#11612),
         // it keeps AGEING, so the hard cap fires (a trapped Rapier world pinned an SC).
         if (st.caution.total) { st.caution.total = 0; st.caution.sectors = [0, 0, 0]; publish(); }
-        if (!(st.held && st.caution.level <= st.held)) capDropIfExpired();
+        if (!covered()) capDropIfExpired();
         return;
       }
       st.queryT += dt;
@@ -766,7 +769,7 @@ const RaceControl = (function () {
       // hazards re-arm after it expires.
       const lifted = st.held > LEVEL.GREEN && desired < st.held;
       if (lifted) { desired = st.held; dsector = -1; dfrac = 0; dcause = st.heldCause; }
-      if (!(st.held && st.caution.level <= st.held) && capDropIfExpired()) return;
+      if (!covered() && capDropIfExpired()) return;
       preemptEnd(desired);
 
       if (desired > st.caution.level) {
@@ -801,7 +804,7 @@ const RaceControl = (function () {
         if (desired === LEVEL.YELLOW && dsector >= 0) { st.caution.sector = dsector; st.caution.frac = dfrac; }   // track the worst sector
       }
       // A masked picture carries nothing, even at the hold's own level (#15501).
-      st.holdOwned = st.held > LEVEL.GREEN && st.caution.level <= st.held && (lifted || masked(pic.level));
+      st.holdOwned = covered() && (lifted || masked(pic.level));
       publish();
       syncScSkill();
     }
@@ -814,7 +817,7 @@ const RaceControl = (function () {
       if (!d || typeof d !== "object") return false;
       st.replayOwned = d.replay === true;   // an ordinary apply releases recorded ownership
       st.holdOwned = false;   // the host's flag, not a local hold's
-      const prev = st.caution.level;
+      const prev = st.caution.level, since = st.caution.sinceT;
       st.caution.level = Math.max(0, Math.min(4, d.level | 0));
       st.caution.sector = Number.isInteger(d.sector) && d.sector >= -1 ? d.sector : -1;
       st.caution.frac = num(d.frac);
@@ -827,7 +830,10 @@ const RaceControl = (function () {
       // (a guest that takes race control over keeps capping from there).
       if (st.caution.level === LEVEL.GREEN || prev === LEVEL.GREEN) { st.flagAgeT = 0; st.flagPeak = 0; }
       if (st.caution.level > st.flagPeak) { st.flagPeak = st.caution.level; st.flagAgeT = 0; }
-      st.flagAgeT = Math.max(st.flagAgeT, st.caution.sinceT);
+      // Not the time under a hold, which sinceT counts too: at an unchanged level only the drift is added (#15501).
+      if (!covered() && !((d.wxHeld | 0) >= st.caution.level)) {
+        st.flagAgeT = prev === st.caution.level ? st.flagAgeT + Math.max(0, st.caution.sinceT - since) : Math.max(st.flagAgeT, st.caution.sinceT);
+      }
       flag(prev, st.caution.level);
       // Same snapshot (#8342 row 1). A field that is absent leaves the local
       // clock alone, so an older payload cannot wipe a storm this peer seeded.
@@ -869,18 +875,10 @@ const RaceControl = (function () {
       const prevHeld = st.held;
       st.held = Math.max(st.scriptHeld, st.wxHeld);
       st.heldCause = !st.held ? "" : st.scriptHeld >= st.wxHeld ? st.scriptCause : "STORM";
-      if (st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
-        const owns = port.ownsRaceControl();
+      if (st.holdOwned && st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
         // A lower hazard can outlive the hold: hand off to it directly, with no green gap until the next query (#15457).
-        const pic = enabled && owns ? picture(DebrisWorld.active() ? DebrisWorld.hazards() : NO_HAZARDS) : null;
+        const pic = enabled && port.ownsRaceControl() ? picture(DebrisWorld.active() ? DebrisWorld.hazards() : NO_HAZARDS) : null;
         const hazard = pic && pic.level > st.held && !masked(pic.level) ? pic : null;
-        if (!st.holdOwned) {
-          // The hazard already carries the flag at the hold's level: same flag, new episode (#15501).
-          // A guest takes the host's clock for it.
-          if (hazard) st.caution.sinceT = 0;
-          if (hazard || !owns) { st.flagAgeT = st.caution.sinceT; st.flagPeak = st.caution.level; }
-          return st.held;
-        }
         // Never up from here: a picture that outgrew the flag keeps it, and the hazard loop escalates.
         const next = hazard ? Math.min(hazard.level, st.caution.level) : st.held;
         if (next < LEVEL.VSC && !endLeadClear(st.held)) return st.held;
