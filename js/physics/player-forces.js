@@ -83,6 +83,7 @@ const PlayerForces = (function () {
   //   long. accel for the WheelState shortfall back-force, non-finite = 0)
   //   classBraking (optional: class braking factor, as brakeFade; bad = 1)
   //   pedalWet (optional: the tyre's grip on a wet road, 1 in the dry; bad = 1)
+  //   thrustWet (optional: the wet share of the drive axTarget already carries, 1 in the dry; bad = 1)
   //   drive (optional: a car-studio class's handling bag; coast scales COAST_DRAG,
   //   inertia scales YAW_INERTIA; null = F1)
   //   — every ctx.<name> read in this file is listed here (tests/unit/player-forces.test.mjs)
@@ -329,6 +330,12 @@ const PlayerForces = (function () {
         const f = pedal * bF * longBudget, r = (pedal * bR + engine) * longBudget;
         const peak = Math.min(f, Math.max(f * pedalWet, capG * tyreAx.f)) + Math.min(r, Math.max(r * pedalWet, capG * tyreAx.r));
         q = peak > 1e-6 ? clamp(1 - (1 - q) * (f + r) / peak, 0, 1) : 0;
+      }
+      // The throttle likewise (#15851): the wet launch loss is in aT, so a spinning slick pays the spin alone.
+      const thrustWet = ctx.thrustWet > 0 ? ctx.thrustWet : 1;
+      if (thrOn && thrustWet !== 1) {
+        const want = ow.aReqR, peak = Math.min(want, Math.max(want * thrustWet, ow.muLongR));
+        q = peak > 1e-6 ? clamp(1 - (1 - q) * want / peak, 0, 1) : 0;
       }
       const fwd = clamp(c.speed / 0.5, 0, 1);
       const back = fwd * (braking ? Math.max(0, -aT) * q : (thrOn ? -Math.max(0, aT) * q : 0));

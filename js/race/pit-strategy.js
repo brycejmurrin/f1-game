@@ -108,16 +108,17 @@ var PitStrategy = (function () {
     /** The lane's net cost in seconds at racing speed, the figure the STRATEGY row shows; `estimate` refines it under a
      *  caution. The limiter bleeds speed at BRAKE * 0.5 (game.js CAUTION_BRAKE): the brake-down is priced at that rate. */
     const LIMITER_BRAKE = 0.5;
+    /** What a wet road leaves of the brakes on the tread it calls for (game.js wetBr), 1 in the dry; 0.05 steps, so a drying road re-walks rarely. */
+    const wetBrake = (w = Math.round((G.trackWetness ? G.trackWetness() : 0) * 20) / 20) => w > 0 ? TyreModel.tractionMul(TyreModel.weatherGrip(TyreModel.treadFor(G.raceWeather, w), w, G.raceWeather), w, 0) : 1;
     function lossS() { return lossAt(STRAIGHT_V); }
-    /** THE ROAD THE CAR WOULD BE ON INSTEAD, walked once per track, pace and `frac` from LEAD_M before the slow span to
-     *  LEAD_M past it with the AI's own corner speeds, a pull fading as 1 - v/vTop, and full braking: `v` where the span
-     *  starts, `spanS` the seconds staying out takes over it, `climbS` what a car leaving it at the limit then loses. A
-     *  caution caps it at `frac` of the envelope, and with no corner model (stubs) it is a flat `frac`. Prices the stop
-     *  only: no car's speed, force or steering reads it (docs/PHYSICS.md §Curvature channels). */
+    /** THE ROAD THE CAR WOULD BE ON INSTEAD, walked once per track, pace and `frac` from LEAD_M before the slow span to LEAD_M past it with the AI's
+     *  own corner speeds, a pull fading as 1 - v/vTop, and full braking: `v` where the span starts, `spanS` the seconds staying out takes over it,
+     *  `climbS` what a car leaving it at the limit then loses. A caution caps it at `frac` of the envelope, and with no corner model (stubs) it is a
+     *  flat `frac`. Prices the stop only: no car's speed, force or steering reads it (docs/PHYSICS.md §Curvature channels). */
     const ROAD_STEP = 8, LEAD_M = 1200;
     const _road = { t: null, vT: 0, aUp: 0, lim: 0, brake: 0, slowM: 0, by: new Map() };
-    function roadWalk(from, slowM, frac, vT, aUp, lim) {
-      const t = G.track, brake = G.BRAKE || 35, m = _road;
+    function roadWalk(from, slowM, frac, vT, aUp, lim, wet) {
+      const t = G.track, brake = (G.BRAKE || 35) * wet, m = _road;
       if (!m.t || m.t.deref() !== t || m.vT !== vT || m.aUp !== aUp || m.lim !== lim || m.brake !== brake || m.slowM !== slowM) {
         m.t = t ? new WeakRef(t) : null; m.vT = vT; m.aUp = aUp; m.lim = lim; m.brake = brake; m.slowM = slowM; m.by.clear();   // weak: never pins the track
       }
@@ -141,13 +142,12 @@ var PitStrategy = (function () {
     }
     /** …at a given fraction of the envelope for the road outside the lane: a caution is the SAME formula, a slower road. */
     function lossAt(roadFrac) {
-      const zz = z();
-      if (!zz) return 0;
+      const zz = z(); if (!zz) return 0;
       // THE WHOLE COMPLEX IS DRIVEN AT THE LIMIT, not just the lane: game.js clamps the entry and exit roads off it too.
       const p = G.track && G.track.pit, built = !!p;
       const slowM = built ? p.lenM + p.entryRoadM + p.exitRoadM : zz.lenM, lim = Math.max(1, limit());
-      const aUp = G.aTop ? Math.max(1, G.aTop()) : 12, aDn = G.BRAKE ? Math.max(1, G.BRAKE * LIMITER_BRAKE) : 35;
-      const road = roadWalk(zz.sIn - (built ? p.entryRoadM : 0), slowM, roadFrac, Math.max(1, G.vTop()), aUp, lim);
+      const aUp = G.aTop ? Math.max(1, G.aTop()) : 12, wet = wetBrake(), aDn = G.BRAKE ? Math.max(1, G.BRAKE * Math.min(LIMITER_BRAKE, wet)) : 35;
+      const road = roadWalk(zz.sIn - (built ? p.entryRoadM : 0), slowM, roadFrac, Math.max(1, G.vTop()), aUp, lim, wet);
       // Down to the limit: a speed change loses the integral of (1 - v / V) / a against a car holding V.
       const dv = Math.max(0, road.v - lim), down = (dv * dv) / (2 * road.v * aDn);
       // Into the box (the AI's envelope) and out: in the lane the limit IS top speed, so the pull fades as 1 - v/lim.

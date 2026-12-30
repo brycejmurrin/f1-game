@@ -1827,6 +1827,21 @@ test("#14895 R1: the climb back to speed is priced only as far as the next corne
   assert.ok(none < some && some < whole, `0 m ${none.toFixed(2)} < 160 m ${some.toFixed(2)} < open road ${whole.toFixed(2)}`);
 });
 
+test("#15851: the road a wet stop is priced against brakes at the wet rate; dry is unchanged", () => {
+  const loss = (weather, wetness) => {
+    const { pits, G, ctx } = commitSession(), out = pits.zoneOf().sOut, L = G.track.total;
+    ctx.Tracks.curvature = (t, s) => { const d = ((s - out) % L + L) % L; return d >= 500 && d < 600 ? 0.02 : 0; };
+    ctx.AiDrive = { cornerSpeed: (k) => (k > 0 ? 25 : 1e3) }; ctx.PhysicsConsts = { ...ctx.PhysicsConsts, VMAX: G.vTop() };
+    G.LAT_MAX = 30; G.pace = { k: 1 }; G.BRAKE = 22;
+    ctx.TyreModel = vm.runInContext("TyreModel", realTyreContext());   // the real wet-grip rows
+    if (weather) { G.raceWeather = weather; G.trackWetness = () => wetness; }
+    return pits.lossS();
+  };
+  const bare = loss(), dry = loss("dry", 0), rain = loss("rain", 1), snow = loss("snow", 1);
+  assert.equal(dry, bare, "dry: the same number to the bit");
+  assert.ok(rain < dry && snow < rain, `earlier braking on the road costs the stop less: dry ${dry.toFixed(3)}, rain ${rain.toFixed(3)}, snow ${snow.toFixed(3)}`);
+});
+
 test("a caution makes the same stop cheaper, by the same formula", () => {
   const { pits, car, G } = commitSession();
   const green = pits.lossS();
