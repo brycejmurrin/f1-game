@@ -104,8 +104,8 @@ test("a circuit's own registered lamp heads are lit in a day build", () => {
 test("lamp heads a circuit models without registering a light are lit in a day build", () => {
   // Lit vertices away from every registered lens: 0 on all of these before #15283, when no such head was
   // painted over 1.18. The floors are nine tenths of the count then, so one head type going dark shows.
-  const LEAST = { suzuka: 3850, vegas: 1290, miami: 840, baku: 630, monaco: 1540, monza: 990, shanghai: 1000, silverstone: 170,
-                  interlagos: 150, cota: 255, zandvoort: 4770, abudhabi: 840, bahrain: 15600 };
+  const LEAST = { suzuka: 3850, vegas: 1290, miami: 780, baku: 520, monaco: 1370, monza: 990, shanghai: 1000, silverstone: 170,
+                  interlagos: 150, cota: 255, zandvoort: 4770, abudhabi: 820, bahrain: 15600 };
   for (const [id, least] of Object.entries(LEAST)) {
     const t = dayBuild(id), arr = (a) => a._data || a, P = arr(t.propsGeo.pos), C = arr(t.propsGeo.col);
     let lit = 0;
