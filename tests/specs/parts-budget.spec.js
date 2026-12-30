@@ -103,6 +103,26 @@ async function openSetup(page, team = "mclaren") {
   await page.evaluate(() => window.__apex.headless(true));
 }
 
+// Spend on `team`'s open sheet, at normal prices, until the dearest engine no
+// longer fits: richest category first, the dearest row in it that still fits.
+// Rows are read from the ladder, so they move with it. Ends on the engine
+// category, so the over-budget rows are the ones in #cs-options.
+async function spendPastEngine(page, team) {
+  const cats = await upgradeRows(page, team);
+  const engineMax = cats.find((c) => c.cat === "engine").rows[0].d;
+  let left = (await budgetOf(page, team)).allowance;
+  for (const c of cats) {
+    if (left < engineMax) break;
+    if (c.cat === "engine") continue;
+    const r = c.rows.find((x) => x.d > 0 && x.d <= left);
+    if (!r) continue;
+    await pickOpt(page, r.cat, r.id);
+    left -= r.d;
+  }
+  expect(left, "the picks leave less than the dearest engine upgrade").toBeLessThan(engineMax);
+  await pickGarageCategory(page, "engine");
+}
+
 // A gallery capture, with a car in it.
 //
 // TWO problems, one helper. The loop is stopped above, and an undrawn canvas
@@ -203,23 +223,7 @@ test.describe("Budget system — part selection", () => {
     // Four swaps at SwiftShader speed: the same budget as the 'over' test below.
     test.setTimeout(240_000);
     await openSetup(page, "haas");
-    // Spend, at normal prices, until the dearest engine no longer fits: richest
-    // category first, the dearest row in it that still fits. Rows are read from
-    // the ladder, so they move with it.
-    const cats = await upgradeRows(page, "haas");
-    const engineMax = cats.find((c) => c.cat === "engine").rows[0].d;
-    let left = (await budgetOf(page, "haas")).allowance;
-    for (const c of cats) {
-      if (left < engineMax) break;
-      if (c.cat === "engine") continue;
-      const r = c.rows.find((x) => x.d > 0 && x.d <= left);
-      if (!r) continue;
-      await pickOpt(page, r.cat, r.id);
-      left -= r.d;
-    }
-    expect(left, "the picks leave less than the dearest engine upgrade").toBeLessThan(engineMax);
-    // Switch to engine so over-budget options are visible in #cs-options
-    await pickGarageCategory(page, "engine");
+    await spendPastEngine(page, "haas");
     const overBudgetCount = await page.locator("#cs-options .cs-opt.over-budget").count();
     expect(overBudgetCount).toBeGreaterThan(0);
     await shot(page, "budget-over-budget.png");
@@ -291,16 +295,18 @@ test.describe("Budget system — unlimited toggle", () => {
   });
 
   test("unlimited mode removes over-budget option classes", async ({ page }) => {
-    await openSetup(page);
-    // First fill up the budget so something is over-budget
-    await pickOpt(page, "ers", "overcharge");
-    await pickOpt(page, "gearbox", "f1_spec");
-    await pickOpt(page, "fuel", "custom_formula");
-    // Now enable unlimited
+    // HAAS, as in the over-budget test above: no McLaren build can exceed its cap,
+    // so there this would pass with nothing to remove. Same swaps, same budget.
+    test.setTimeout(240_000);
+    await openSetup(page, "haas");
+    await spendPastEngine(page, "haas");
+    const over = page.locator("#cs-options .cs-opt.over-budget");
+    expect(await over.count(), "an engine is over budget before FREE BUILD").toBeGreaterThan(0);
     await page.locator("#cs-unlimited").click();
-    await pickGarageCategory(page, "engine");
-    const overBudgetCount = await page.locator("#cs-options .cs-opt.over-budget").count();
-    expect(overBudgetCount).toBe(0);
+    await expect(page.locator("#cs-unlimited")).toHaveClass(/\bon\b/);
+    // The same engine rows are still listed; only the class is gone.
+    await expect(page.locator('#cs-options .cs-opt[data-cs-cat="engine"]')).not.toHaveCount(0);
+    await expect(over).toHaveCount(0);
     await shot(page, "budget-unlimited-no-over.png");
   });
 
