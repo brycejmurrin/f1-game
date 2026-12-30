@@ -470,13 +470,14 @@ non-zero exit — and the ratchet pattern already used by
 today's per-circuit counts, fail on regression, let a deliberate increase be a
 visible edit to the baseline.
 
-**Recommended follow-up, in order:**
-1. Add the budget gate as a ratchet (cheap, no behaviour change, catches the next
-   circuit that doubles).
-2. Measure real device memory before optimising — `__apex.diag()` already
+**Since done:** the budget gate exists, as one fleet cap (`PROP_VERT_CAP` in
+`tools/track/verify-track.cjs`). The paragraphs above are the record of why.
+
+**Remaining follow-up, in order:**
+1. Measure real device memory before optimising — `__apex.diag()` already
    reports GL capabilities; a page that dies without an exception needs the
    sentinel, not a try/catch.
-3. Only then consider reducing Vegas. `js/track/scenery/graph.js`'s `batches()` already
+2. Only then consider reducing Vegas. `js/track/scenery/graph.js`'s `batches()` already
    returns instanced draws (canonical mesh + per-instance mat4), and
    `docs/research/SCENE-GRAPH-PLAN.md` measured 383,402 of 383,403 nodes as
    instanceable — so the mechanism to stop uploading a million duplicated

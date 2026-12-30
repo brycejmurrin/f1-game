@@ -4,6 +4,10 @@ How to close the live gaps between the shipped WebGL2 renderer (`js/render/glx/g
 + `js/render/shaders/` + `js/render/glx/`) and the opt-in native WebGPU backend
 (`js/render/webgpu/wgx.js` + `wgsl-*.js`).
 
+**WGX is frozen (D-049, 2026-11-25).** It stays opt-in and takes only crash and
+validation fixes: no parity ports from TLX or GLX. Nothing below is a work item
+unless it is one of those; see §Frozen shader gaps.
+
 **Status (2026-08): most of the §3 inventory is implemented** in
 `js/render/webgpu/wgx.js` + `wgsl-*.js`, including lacquer ENV absorb,
 screen sun-shaft, flare depth occlusion, car SSR, bilateral AO upsample,
@@ -690,6 +694,9 @@ validation, ~5 s) runs on every `js/render/webgpu/` change.
 ---
 
 ## 6. Recommended order
+
+**History only: D-049 froze this work, so do not start a slice from this table.**
+Row 7 says MSAA 2×, which WebGPU does not allow (`sampleCount` is 1 or 4, see §1).
 
 Cost is shader/port size, not calendar. Each slice should land behind the
 existing opt-in and keep GLX untouched.

@@ -651,3 +651,38 @@ test("#14019: a career-locked driver row gets ONE seat reason line, and GEARS na
   const gears = h.Deps.EXPLAIN.find((r) => r.key === "why-gears");
   assert.equal(gears.why, "Needs tilt, keyboard or pad");
 });
+
+// Values written out here: the walk above derives ON/OFF from the rule, so a
+// swapped values/except would flip the rule and its expectation together.
+test("PREDICTIVE CUE and TITLE ART rules grey on the right values", () => {
+  for (const [target, parent, live, inert] of [
+    ["pm-linebrakecue", "pm-brakecue", ["1"], ["5"]],
+    ["pm-condition-cues", "pm-brakecue", ["5"], ["1"]],
+    ["pm-tl-art-size", "pm-titleart", ["on", "soft"], ["off"]],
+    ["pm-tl-art-x", "pm-titleart", ["on", "soft"], ["off"]],
+    ["pm-tl-art-y", "pm-titleart", ["on", "soft"], ["off"]],
+  ]) {
+    const h = boot();
+    const controls = buildTarget(h, target);
+    for (const [values, disabled] of [[live, false], [inert, true], [live, false]]) {
+      for (const value of values) {
+        setParent(h, { id: parent, want: value }, true);
+        h.Deps.refresh();
+        for (const c of controls) assert.equal(c.disabled, disabled, `#${target} with ${parent}=${value}`);
+      }
+    }
+  }
+});
+
+test("a blocked TEST MIX says SOUND is off only when it is", () => {
+  for (const [pressed, text] of [["false", "Turn SOUND on"], ["true", "Test already playing"]]) {
+    const h = boot();
+    h.el("button", "soundbtn").setAttribute("aria-pressed", pressed);
+    const [test] = buildTarget(h, "as-mix-test");
+    test.disabled = true; // the owner greyed it
+    h.Deps.refresh();
+    const reasons = (test.getAttribute("aria-describedby") || "").split(" ")
+      .map((id) => h.d.getElementById(id)?.textContent);
+    assert.deepEqual(reasons, [text], `SOUND aria-pressed=${pressed}`);
+  }
+});
