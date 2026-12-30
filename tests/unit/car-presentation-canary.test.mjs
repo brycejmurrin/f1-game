@@ -100,8 +100,8 @@ test("the draw loop draws body + planted wheels for every procedural car", () =>
   const draw = game.slice(start, end);
   // Which body each car gets (shared / team / player / model) runs as
   // behaviour in field-lod.test.mjs; this pins only what is drawn with it.
-  assert.match(draw, /gfx\.draw\(body, tmpMat, sharedBody \? carDraw\.coOpt\(paint\) : paint\);[\s\S]*drawPlayerWheels\(c, _groundMat, fxDt, _wheelOpts\);/,
-    "only shared bodies coalesce paint (others keep it, all keep chassis attitude), then wheels plant on the ground matrix");
+  assert.match(draw, /gfx\.draw\(body, tmpMat, sharedBody \? carDraw\.coOpt\(paint\) : carDraw\.bodyOpt\(body, paint\)\);[\s\S]*drawPlayerWheels\(c, _groundMat, fxDt, _wheelOpts\);/,
+    "shared bodies coalesce paint, a near body asks bodyOpt (its teammate's pair, or the paint itself; all keep chassis attitude), then wheels plant on the ground matrix");
   assert.match(game, /gfx\.draw\(teamMesh\(player\.team, player\), tmpMat, _ghostOpts\)/);
   const cd = read("js/car/car-wheels.js");   // the field wheel cache: CarWheels.createRaceWheels (#9284 m3)
   assert.match(cd, /putBoundedMesh\(fieldWheelCache, fieldWheelOrder/,

@@ -1,0 +1,16 @@
+{
+  "files": {
+    "js/render/three/tlx.js": {
+      "lines": 21
+    },
+    "js/render/three/tsl-lit.js": {
+      "lines": 10
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 3,
+    "eagerCodeBytes": 1396,
+    "jsSourcePins": -1
+  }
+}

@@ -623,7 +623,7 @@ async function r1Rig(t, ls = {}) {
     function resetRecs() { for (let i = 0; i < drawList.n; i++) drawList[i].instanced = null; drawList.n = 0; }
     const cache = new Map();
     const fxFor = (geo, opts) => !!(opts && opts.carFinish && geo && geo.userData.tlxFx);
-    const matKeyFor = (o, chunked, instanced) => JSON.stringify(o) + instanced;   // the key materialFor below caches by
+    const matKeyFor = (o, chunked, instanced) => JSON.stringify(o.fade ? Object.assign({}, o, { emissive: 0, alpha: 0 }) : o) + instanced;   // the key materialFor below caches by (a fade run's two are per instance)
     let _mfN = 0;
     function materialFor(o, chunked, instanced) {
       _mfN++;
@@ -632,7 +632,7 @@ async function r1Rig(t, ls = {}) {
       return cache.get(k);
     }
     function buildGeometry() { return new THREE.BoxGeometry(); }
-    let _warmPending = null, _presentN = 0;
+    let _warmPending = null, _presentN = 0; const _sceneRenders = 0;
     const post = { velocityOn: () => !!env.vel };   // #14446
     ${DROP}
     ${H1_USAGE}
@@ -786,6 +786,89 @@ test("#7420 row 9 (#7601): a live run's reused draws skip materialFor; a new key
   assert.equal(R.drawList[0].mat, R.materialFor(o, false, 2), "the reopened record holds the cached material");
 });
 
+// #15701 member 1: a derived teammate's body is its base in every stream but colour, so both seats are one draw.
+function pairGeos() {
+  const base = r1Geo(), alt = r1Geo();
+  alt.attributes.color.array.fill(0.25);
+  const bag = { roughness: 0.3, specular: 0.8, carFinish: true, carPaint: 1, doubleSided: true, coalesce: true, pairBase: { geo: base }, pairAlt: { geo: alt } };
+  return { base, alt, bag };
+}
+const litVs = (fg, re) => fg.shaders.find((s) => re.test(s) && /gl_Position/.test(s));
+test("#15701: two teammates' bodies are one draw, each seat picks its own colours, and no vertex data is copied", async (t) => {
+  const { fg, renderer, scene, camera, R } = await r1Rig(t);
+  const { base, alt, bag } = pairGeos();
+  // The alternate first: the run still sits on the base's buffers.
+  assert.equal(R.append(alt, carWheel(0), bag), true); assert.equal(R.append(base, carWheel(1), bag), true);
+  assert.equal(R.drawList.n, 1, "two bodies, one record");
+  const b = R.drawList[0].instanced, v = b.imesh.geometry;
+  assert.deepEqual([b.ib.array[16], b.ib.array[19 + 16]], [Math.fround(0.999), 1], "tint.x names the seat");
+  for (const k of Object.keys(base.attributes)) assert.equal(v.attributes[k], base.attributes[k], k + ": the base's own buffer");
+  assert.equal(v.index, base.index); assert.equal(v.attributes.color2, alt.attributes.color, "the teammate's own colour buffer");
+  assert.ok(b.ib.array.length <= 8 * 19, "a pair holds a few instances, not CO_CAP");
+  R.show(); fg.reset(); renderer.render(scene, camera);
+  assert.equal(fg.counts.drawElementsInstanced, 1);
+  assert.match(litVs(fg, /\bcolor2\b/), /instanceTint\.x < 1\.0/, "the vertex stage picks a stream; it never blends them");
+  const pair = R.materialFor(bag, false, 2), plain = R.materialFor({ carFinish: true, carPaint: 1 }, false, false), inst = R.materialFor({ carFinish: true, carPaint: 1 }, false, 2);
+  assert.equal(new Set([pair, plain, inst].map((m) => m.customProgramCacheKey())).size, 3, "a program of its own");
+  // The fragment is the plain body's, not the instanced one's (which drops the car-surface prologue).
+  const fsOf = (m, g) => { const s = new THREE.Scene(), o = new THREE.Mesh(g, m); o.frustumCulled = false; s.add(o); fg.shaders.length = 0; renderer.render(s, camera); return fg.shaders.filter((x) => !/gl_Position/.test(x)).sort((x, y) => y.length - x.length)[0]; };
+  const fPlain = fsOf(plain, r1Geo()); fg.shaders.length = 0;
+  const { R: R2, scene: s2, camera: c2, renderer: r2, fg: f2 } = await r1Rig(t), q = pairGeos();
+  R2.append(q.base, carWheel(0), q.bag); R2.show(); r2.render(s2, c2);
+  const fPair = f2.shaders.filter((x) => !/gl_Position/.test(x)).sort((x, y) => y.length - x.length)[0];
+  assert.equal(fPair.split("\n").length, fPlain.split("\n").length, "same fragment, statement for statement");
+});
+
+test("#15701: freeing either seat ends the pair run and leaves the survivor's GPU buffers alone", async (t) => {
+  for (const which of ["base", "alt"]) {
+    const { fg, renderer, scene, camera, R } = await r1Rig(t), p = pairGeos(), live = which === "base" ? p.alt : p.base;
+    R.append(p.base, carWheel(0), p.bag); R.append(p.alt, carWheel(1), p.bag);
+    R.show(); renderer.render(scene, camera);
+    const has = (g) => [g.index, ...Object.values(g.attributes)].filter((a) => renderer._attributes.has(a)).length, n0 = has(live);
+    assert.ok(n0 >= 1, "the survivor has buffers up");
+    const gone = [], del = renderer._attributes.delete; renderer._attributes.delete = function (a) { if (this.has(a)) gone.push(a); return del.call(this, a); };
+    const stream = R.runs.get(p.base)[3].ib;
+    R.drop(p[which]);
+    assert.equal(R.runs.size, 0, which + ": the run is gone");
+    assert.equal(has(live), n0, which + ": the survivor keeps every buffer");
+    assert.ok(gone.length === 1 && gone[0] === stream, which + ": the only vertex stream deleted is the run's own");
+    R.resetRecs();
+    assert.equal(R.append(live, carWheel(2), { roughness: 0.3, doubleSided: true, coalesce: true }), true, "the survivor still draws");
+    R.show(); renderer.render(scene, camera);
+  }
+  assert.match(fnSource(TLX, "function releaseGeometry(geo) {"), /if \(geo\.__tlxPair\) \{ if \(geo\.index\) releaseAttribute\(geo\.index\); for \(const k in geo\.attributes\) releaseAttribute/, "a body three never drew alone still gives its buffers back");
+});
+
+test("#15701: a new partner replaces the pair run; a finish body and a full run fall back to records", async (t) => {
+  const { R } = await r1Rig(t), p = pairGeos(), next = r1Geo();
+  R.append(p.base, carWheel(0), p.bag);
+  const old = R.runs.get(p.base)[3], bag2 = Object.assign({}, p.bag, { pairAlt: { geo: next } });
+  R.resetRecs();
+  assert.equal(R.append(next, carWheel(0), bag2), true);
+  assert.notEqual(R.runs.get(p.base)[3], old); assert.equal(R._instRegistry.includes(old.imesh), false);
+  p.base.userData.tlxFx = true;
+  assert.equal(R.append(p.base, carWheel(1), bag2), false, "an fx finish keeps its own material path");
+  delete p.base.userData.tlxFx;
+  for (let i = 1; i < 8; i++) assert.equal(R.append(p.base, carWheel(i), bag2), true);
+  assert.equal(R.append(p.base, carWheel(0), bag2), false, "past the pair's room: per record");
+});
+
+// #15701 member 2: rings and discs blend, and each wheel has its own heat, so both ride the instance.
+test("#15701: a fade run carries each instance's emissive and alpha, alpha 1 included, on the blended plain fragment", async (t) => {
+  const { fg, renderer, scene, camera, R } = await r1Rig(t);
+  const geo = r1Geo(), bag = { coalesce: true, fade: true, emissive: 0, roughness: 0.9, specular: 0, alpha: 1, noAlphaWrite: true };
+  const heat = [[1, 1], [0.48, 0.43], [0, 0.72]];
+  heat.forEach(([em, al], i) => { bag.emissive = em; bag.alpha = al; assert.equal(R.append(geo, carWheel(i), bag), true); });
+  assert.equal(R.drawList.n, 1);
+  const b = R.drawList[0].instanced;
+  heat.forEach(([em, al], i) => assert.deepEqual([...b.ib.array.subarray(i * 19 + 16, i * 19 + 18)], [Math.fround(em), Math.fround(al)]));
+  const m = R.drawList[0].mat, one = R.materialFor({ emissive: 0.5, roughness: 0.9, specular: 0, alpha: 0.5, noAlphaWrite: true }, false, false);
+  for (const k of ["transparent", "depthWrite", "depthTest", "side", "blending", "blendSrc", "blendDst", "blendSrcAlpha", "blendDstAlpha"]) assert.equal(m[k], one[k], k + ": the per-record ring's");
+  R.show(); fg.reset(); renderer.render(scene, camera);
+  assert.equal(fg.counts.drawElementsInstanced, 1);
+  assert.ok(fg.shaders.some((s) => /gl_Position/.test(s) && /instanceTint/.test(s)), "the instance feeds emissive and alpha");
+});
+
 test("R1: shared body transforms, finish fallback and warm remain bounded", async (t) => {
   const { R, renderer } = await r1Rig(t);
   const geo = r1Geo(), paint = { carFinish: true, carPaint: 1, doubleSided: true, coalesce: true };
@@ -813,18 +896,19 @@ test("R1: shared body transforms, finish fallback and warm remain bounded", asyn
   const warm = [];
   renderer.compileAsync = async (m) => warm.push({ side: m.material.side, sign: Math.sign(m.matrixWorld.determinant()), na: m.material.blending === THREE.CustomBlending });
   await R.warm();
-  assert.deepEqual(warm, [{ side: THREE.DoubleSide, sign: -1, na: false }, { side: THREE.FrontSide, sign: -1, na: true }],
-    "visible runs cannot skip the reflected paint warm; the rear-light run's pipeline is warmed too (#14441)");
+  assert.deepEqual(warm, [{ side: THREE.DoubleSide, sign: -1, na: false }, { side: THREE.FrontSide, sign: -1, na: true },
+    { side: THREE.DoubleSide, sign: -1, na: false }, { side: THREE.FrontSide, sign: -1, na: true }, { side: THREE.FrontSide, sign: -1, na: true }],
+    "visible runs cannot skip the reflected paint warm; the rear-light run's pipeline is warmed too (#14441); then the pair run and the ring and disc runs (#15701)");
   assert.equal(run.imesh.visible, true, "warm never hides a submitted body");
   const probes = [...R.runs.keys()].filter(g => g !== geo);
-  assert.equal(probes.length, 2);
-  for (const p of probes) assert.equal(R.runs.get(p)[1].imesh.visible, false);
+  assert.equal(probes.length, 5);
+  for (const p of probes) for (const b of R.runs.get(p)) if (b) assert.equal(b.imesh.visible, false);
   await R.warm();
-  assert.equal(R.runs.size, 3, "re-entry reuses the warm geometry");
+  assert.equal(R.runs.size, 6, "re-entry reuses the warm geometry");
   warm.length = 0;
   await R.warm(true);
   assert.deepEqual(warm, [{ side: THREE.FrontSide, sign: 1, na: false }], "#14451: the garage crew's run is single-sided and not reflected");
-  assert.equal(R.runs.size, 3, "on the same probe geometry");
+  assert.equal(R.runs.size, 6, "on the same probe geometry");
   assert.equal(R.runs.get(probes[0])[0].imesh.visible, false, "hidden again after its warm");
   R.resetRecs();
   assert.equal(R.append(geo, model, paint), true);
@@ -853,7 +937,7 @@ test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing si
   // coOpt and drawPlayerWheels live in CarWheels.createRaceWheels (#9284 m3) and draw through V, car-draw's render view.
   const cd = read("js/car/car-wheels.js");
   const fn = cd.slice(cd.indexOf("    const _coSib = new WeakMap();"), cd.indexOf("    // Player wheel meshes, keyed"));
-  assert.match(fn, /function coOpt\(o\)/, "coOpt moved — check this test, not the code");
+  assert.match(fn, /function coOpt\(o, per\)/, "coOpt moved — check this test, not the code");
   const mk = (gfx) => new Function("V", `"use strict"; ${fn} return coOpt;`)({ gfx });
   const o = { roughness: 0.55, emissive: 0 };
   assert.equal(mk({})(o), o, "GLX / WGX: the caller's own bag, untouched");
@@ -873,7 +957,7 @@ test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing si
     cut(TLX, "      function matKeyFor(", "\n      }\n"), cut(lit, "    function makeMaterial(", "\n    }\n"),
     cut(TLX, "      function _coAppend(", "\n      }\n"), cut(TLX, "        draw(mesh, model, opts) {", "\n        },\n")])
     for (const m of src.matchAll(/\b(?:o|opts)\.(\w+)/g)) reads.add(m[1]);
-  for (const own of ["chunked", "instanced", "finishX", "crowd", "coalesce"]) reads.delete(own);   // set by materialFor or coOpt, never by a caller
+  for (const own of ["chunked", "instanced", "finishX", "crowd", "coalesce", "fade", "pairBase", "pairAlt"]) reads.delete(own);   // set by materialFor, coOpt, bodyOpt or _ringRun, never by a caller
   assert.ok(reads.size >= 15, `read ${[...reads]}`);
   const bag = { carFinish: true }, sib = co(bag);   // a paint bag: clearcoat, carPaint and sparkle go by name, not through the keyed fallback
   for (const k of reads) {
@@ -890,7 +974,7 @@ test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing si
   assert.match(body, /V\.gfx\.draw\(wd\.rear \? wm\.R : wm\.F, _wheelWorld, wo\);/);
   assert.match(body, /V\.gfx\.draw\(_wqMesh\[i\], _wq\[i\], wo\);/);
   assert.match(body, /V\.gfx\.draw\(compoundRing, _cq\[i\], wo\);/);
-  assert.match(body, /V\.gfx\.draw\(_rqMesh\[i\] \|\| getBrakeRing\(\), _rq\[i\], ro\);/, "rings and discs: the plain blended bag");
+  assert.match(fnSource(cd, "    function flushRings() {"), /ro = run \? _ringRun : _ringOpts;[\s\S]*V\.gfx\.draw\(_rqMesh\[i\] \|\| getBrakeRing\(\), _rq\[i\], ro\);/, "rings and discs: the blended bag, or its run");
 });
 
 // B14 / R2 (lane TLX-2): the lit textures in three's renderGroup through vendor patch §13, on the REAL
@@ -1230,7 +1314,7 @@ test("R1: production body coalescing selects only distant procedural shared riva
     [true, true, 2, false, 'player'], [true, false, 1, false, 'team'], [false, false, 2, false, 'team'], [true, false, 2, true, null]]) {
     const calls = [];
     submit({ on, farBody: () => true }, { isPlayer: player }, lod,
-      { modelBuf: glb, sharedRivalBodyMesh: () => 'shared', coOpt: o => { assert.equal(o, paint); return coPaint; } },
+      { modelBuf: glb, sharedRivalBodyMesh: () => 'shared', coOpt: o => { assert.equal(o, paint); return coPaint; }, bodyOpt: (body, o) => { assert.equal(body, 'team' === body ? 'team' : 'player'); return o; } },
       () => 'player', () => 'team', { draw: (...args) => calls.push(args) }, matrix, paint);
     assert.deepEqual(calls, expected ? [[expected, matrix, expected === 'shared' ? coPaint : paint]] : []);
   }

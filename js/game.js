@@ -8258,7 +8258,7 @@ function render(dt) {
       : (sharedBody ? carDraw.sharedRivalBodyMesh(FieldLod.farBody(_lodD2, fovY, c), c) : teamBodyMesh(c.team, c)));
     if (body) {
       // Distant rivals with the same silhouette and paint can share a batch; keep chassis attitude.
-      gfx.draw(body, tmpMat, sharedBody ? carDraw.coOpt(paint) : paint);
+      gfx.draw(body, tmpMat, sharedBody ? carDraw.coOpt(paint) : carDraw.bodyOpt(body, paint));
       if (_lod < 2) queueCarDecals(pt, tmpMat, carDecalNum(c.team, c), false, c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp);   // FieldLod: no decal past 120 m
       _wheelOpts.emissive = night ? 0.12 : 0;
       drawPlayerWheels(c, _groundMat, fxDt, _wheelOpts);
@@ -8353,7 +8353,7 @@ function render(dt) {
     // within 60 m, FieldLod): js/car/car-draw.js drawExhaustFx.
     carDraw.drawExhaustFx(c, tmpMat, c.isPlayer && isErsDeploying(c), FieldLod.flame(_lodD2, fovY));
   }
-  CarMesh.flushMirrorLights(); CarMesh.flushRearLights(); CarMesh.flushTailGlows();   // the rear lights and night tail glows queued above, one run each (TLX instances them; #14441, hunt 2 F3)
+  carDraw.flushRings(); CarMesh.flushMirrorLights(); CarMesh.flushRearLights(); CarMesh.flushTailGlows();   // the rear lights and night tail glows queued above, one run each (TLX instances them; #14441, hunt 2 F3)
   // Flush all accumulated car decals in one decal-program block — not
   // interleaved with the lit body draws (~2 program+state flips per car).
   carDraw.flushDecals(night);

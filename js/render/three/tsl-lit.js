@@ -1511,7 +1511,7 @@
       return wL;
     }
 
-    function buildFragment(matU, chunked, instanced, fx) {
+    function buildFragment(matU, chunked, instanced, fx, pair) {
       return Fn(() => {
         // STANDING-RULE ANCHORS: unconditional Fn-body .toVar() on every
         // shared varying-derived node BEFORE any conditional use.
@@ -1524,7 +1524,11 @@
         // world normal carried as a varying, unflipped, normalized once.
         const Nvary = vec3(normalWorldGeometry).toVar();
         const objP = vec3(positionGeometry).toVar();          // vObjPos
-        const vertexColor = vec3(attribute("color", "vec3")).toVar();
+        // PAIR (#15701): two teammates' bodies differ in colour alone, so the instance picks its stream. Chosen per
+        // vertex and by select(), never a blend: each seat gets its own floats.
+        const vertexColor = vec3(pair
+          ? varying(select(attribute("instanceTint", "vec3").x.lessThan(1.0), attribute("color2", "vec3"), attribute("color", "vec3")))
+          : attribute("color", "vec3")).toVar();
         const albedoIn = instanced
           ? vertexColor.mul(attribute("instanceTint", "vec3")).toVar()
           : vertexColor;                                             // vCol
@@ -3133,7 +3137,8 @@
       });
       return { draw, pA, pB };
     }
-    const _sharedGraph = [null, null, null, null, null, null]; // [plain, chunked, instanced] x [base, fx]
+    // [plain, chunked, instanced] x [base, fx], then the two car runs (#15701): 6 pair, 7 fade.
+    const _sharedGraph = [null, null, null, null, null, null, null, null];
     // The receiver lives in attachment R, not scene alpha. Keeping only A on
     // translucent/noAlphaWrite materials does not protect this metadata.
     const _tagKeep = {
@@ -3144,8 +3149,10 @@
     };
     const _mats = [];
     let _sharedPos = null;
-    function sharedFragment(chunked, instanced, fx) {
-      const idx = (instanced ? 2 : (chunked ? 1 : 0)) + (fx ? 3 : 0);
+    // `kind`: 1 = pair, 2 = fade (emissive and alpha per instance, from instanceTint.xy). Both are the PLAIN fragment
+    // on the instance step, not the instanced one, so a car keeps every plain-only term (carSurf).
+    function sharedFragment(chunked, instanced, fx, kind) {
+      const idx = kind ? 5 + kind : (instanced ? 2 : (chunked ? 1 : 0)) + (fx ? 3 : 0);
       let g = _sharedGraph[idx];
       if (!g) {
         // The seven surface scalars ride two packed vec4s (makeMaterial fills
@@ -3158,7 +3165,8 @@
         matU.roughness = pA.x; matU.metalness = pA.y;
         matU.specular = pA.z;  matU.detail = pA.w;
         matU.clearcoat = pB.x; matU.carPaint = pB.y; matU.sparkle = pB.z; matU.carFinish = pB.w;
-        const packed = buildFragment(matU, chunked, instanced, fx);
+        if (kind === 2) { const t = attribute("instanceTint", "vec3"); matU.emissive = t.x; matU.alpha = t.y; }
+        const packed = buildFragment(matU, chunked, instanced && !kind, fx, kind === 1);
         // Swizzle ONCE: packed.rgb mints a new wrapper node per access, and a
         // fresh wrapper is a fresh cache key — the whole point is one graph.
         // `opacity` is the REAL material alpha (never the 0.35 SSR tag).
@@ -3188,9 +3196,11 @@
     function makeMaterial(opts) {
       const o = opts || {};
       const val = (v, d) => (v !== undefined ? v : d);
-      const alpha = val(o.alpha, 1);
+      const kind = !o.instanced || o.chunked ? 0 : o.pairBase ? 1 : o.fade ? 2 : 0;   // sharedFragment's car runs
+      const alpha = kind === 2 ? 0.5 : val(o.alpha, 1);   // a fade run blends whatever its first instance's alpha is
       const m = new THREE.MeshBasicNodeMaterial();
       const ud = m.userData;
+      ud.tlxKind = kind;
       ud.tlxEmissive  = val(o.emissive, 0);
       ud.tlxAlpha     = alpha;
       ud.tlxLgRoad    = 0;
@@ -3207,7 +3217,7 @@
       ud.tlxInstanced = !!o.instanced;
       ud.tlxFx = !!o.finishX && !o.chunked;   // finishes on demand: the 60-85 tint graph (tlx.js materialFor fx)
       ud.tlxKeepSsrTag = alpha < 1 || !!o.noAlphaWrite;
-      const packed = sharedFragment(!!o.chunked, !!o.instanced, ud.tlxFx);
+      const packed = sharedFragment(!!o.chunked, !!o.instanced, ud.tlxFx, kind);
       _mats.push(m);
       m.colorNode = packed.rgb;
       // Coverage only. packed.a is the SSR tag (0.35 on paint) — putting it
@@ -3216,9 +3226,9 @@
       m.outputNode = packed.out;
       const crowd = !!o.crowd && !!o.instanced && !o.chunked;   // CROWD LIFE: the seated-figure batches only
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
-        : (o.instanced && !o.chunked) ? (_instPos || (_instPos = vertexMotionNode(true)))   // + the plain crowd boxes' hop
+        : (o.instanced && !o.chunked && !kind) ? (_instPos || (_instPos = vertexMotionNode(true)))   // + the plain crowd boxes' hop
           : (_sharedPos || (_sharedPos = vertexMotionNode(false)));
-      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
+      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : "") + (kind ? kind === 1 ? "-pair" : "-fade" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to
       // compile the single-target key, then the MRT key on the next present.
@@ -3350,7 +3360,7 @@
       _ssrOn = !!on;
       for (let i = 0; i < _mats.length; i++) {
         const m = _mats[i];
-        const g = sharedFragment(!!m.userData.tlxChunked, !!m.userData.tlxInstanced, !!m.userData.tlxFx);
+        const g = sharedFragment(!!m.userData.tlxChunked, !!m.userData.tlxInstanced, !!m.userData.tlxFx, m.userData.tlxKind);
         m.mrtNode = on ? (m.userData.tlxKeepSsrTag ? g.mrtKeep : g.mrt) : null;
       }
     }
