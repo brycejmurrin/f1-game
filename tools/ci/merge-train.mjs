@@ -4109,12 +4109,12 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
     const lateVerdicts = [];
     let lateSf = null;
     const w = voidWatch({ request, ontoPr: live[0].number, plain: false, known, clock, log });
-    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = fold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+    const latePlan = await planTrain({ request, cwd, max, foldMax: TRAIN_BASE, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = fold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     lateSf?.cleanup();
     if (w.why) return voided(w);
     const lateCars = latePlan?.cars || [];
     if (latePlan?.error || (!lateCars.length && !latePlan?.lane)) return skip(late.stacked);
-    const full = late.sr.stack.cars.length + lateCars.length > max;
+    const full = late.sr.stack.cars.length + lateCars.length > TRAIN_BASE; // the stack bound stackPlan and absorbLate use, not the grown size
     const hold = late.started || Boolean(latePlan.lane) || full || !lateCars.length;
     write({ tip: late.x.sha, onto: { pr: live[0].number, head: late.x.base }, cars: lateVerdicts, ...(latePlan.lane ? { lane: latePlan.lane } : {}), ...(hold ? { next: late.x.ref } : { join: late.x.ref }) });
     const ids = (lateCars.length ? lateCars.map((c) => `#${c.pr}`) : [`#${latePlan.lane}`]).join(",");
