@@ -21,3 +21,9 @@ test("CAR WEIGHT help says a touch screen starts at 10", () => {
 test("TILT help says partial GAS under BRAKE skips coast drag", () => {
   assert.equal(para(/<p><b>TILT:<\/b>[\s\S]*?<\/p>/).includes("partial GAS under BRAKE skips coast drag"), true);
 });
+
+test("touch help treats rotating as the default and names RACE IN PORTRAIT (#15801)", () => {
+  assert.equal(para(/<p>Choose SETTINGS › CONTROLS › STEERING INPUT\.[\s\S]*?<\/p>/),
+    "<p>Choose SETTINGS › CONTROLS › STEERING INPUT. Landscape is the default: rotate your phone to drive. " +
+    "To drive upright, turn on SETTINGS › GRAPHICS › RACE IN PORTRAIT. Stuck or facing the wrong way? Tap PAUSE, then RECOVER CAR.</p>");
+});
