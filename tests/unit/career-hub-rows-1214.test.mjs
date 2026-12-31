@@ -151,3 +151,26 @@ test("#12468 P1: building the hub never calls Career.slots() to count saves", ()
   assert.equal(card.querySelector(".cr-record-line").textContent, "Driver career · slot 1 of 3 · 1 career saved",
     "it shows the one used slot");
 });
+
+import { loadCareerUi, hubCareer } from "../helpers/career-ui-vm.mjs";
+/* #16081 K1: YOUR CONTRACT prints the place the goal was judged on. */
+function contractCard(type, withPast = true) {
+  const career = {
+    ...hubCareer(),
+    history: withPast ? [{ year: 2025, team: "haas", pos: 12, pts: 10, cPos: 6, cPts: 90, wins: 0, podiums: 0, champion: "X" }] : [],
+    goalResult: { type, value: 6, pos: 12, met: true, ambition: 1 },
+  };
+  const h = loadCareerUi({ data: career });
+  h.Career.setCareer(career);
+  h.ui.openOffers();
+  const all = [];
+  const walk = (n) => { all.push(n); (n.children || []).forEach(walk); };
+  walk(h.$("co-body"));
+  const text = all.map((n) => n.textContent || "").join("|");
+  return (text.slice(text.indexOf("You promised")).match(/(Team|You) finished\|P\d+/) || [""])[0];
+}
+
+test("a team goal prints the team's place (none when unknown); a championship goal keeps the driver's", () => {
+  assert.deepEqual([contractCard("teamPos"), contractCard("teamPos", false), contractCard("champPos")],
+    ["Team finished|P6", "", "You finished|P12"]);
+});

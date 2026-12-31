@@ -1409,7 +1409,12 @@ function create(G) {
         Career.AMBITION[Career.ambitionOf({ ambition: c.goalResult.ambition })].name
         + " · " + (c.goalResult.label
           || Career.goalLabel({ type: c.goalResult.type, value: c.goalResult.value }))));
-      g.appendChild(row("You finished", "P" + c.goalResult.pos));
+      // A team goal is judged on the constructors' place (career.js), so say that
+      // place: the year card's past.cPos. Never the driver's; no figure if it is missing.
+      if (c.goalResult.type === "teamPos") {
+        if (past && Number.isInteger(past.cPos) && past.cPos > 0)
+          g.appendChild(row("Team finished", "P" + past.cPos));
+      } else g.appendChild(row("You finished", "P" + c.goalResult.pos));
       g.appendChild(el("div", "cg-p", c.goalResult.met
         ? "Target met. Your reputation is up, and the paddock noticed."
         : "Target missed. Your reputation is down, and the seats that will talk "
