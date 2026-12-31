@@ -407,15 +407,15 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     const heroDarkInk = decls(dialogs, `:root[data-ui-theme="dark"]${DARK_INK}${HERO}`);
     const heroWhiteDark = decls(dialogs, `:root[data-ui-theme="dark"]${WHITE_INK}${HERO}`);
     assert.ok(heroDarkInk.size && heroWhiteDark.size, "dark hero overrides are declared in deferred dialogs.css");
-    assert.ok(decls(dialogs, `${SYSTEM}${DARK_INK}${HERO}`, OS_DARK).size, "system+dark OS warm heroes inherit fill-x");
+    assert.ok(decls(dialogs, `${SYSTEM}${DARK_INK}${HERO}`, OS_DARK).size, "system+dark OS warm heroes use --fill-dark");
     const menuInkDark = menuInkIn(new Map([...DARK]));
     const { bad, see } = collect();
     const heroGet = (accent, hero, accentInk) => (name) => {
+      if (name === "--menu-accent-ink") return accentInk;
       if (hero.has(name)) return hero.get(name);
       if (fillRamps.has(name)) return fillRamps.get(name);
       if (menuRamps.has(name)) return menuRamps.get(name);
       if (name === "--red") return ACCENTS[accent];
-      if (name === "--menu-accent-ink") return accentInk;
       assert.ok(DARK.has(name), `undeclared ${name}`);
       return DARK.get(name);
     };
@@ -433,6 +433,25 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
       }
     }
     assert.deepEqual(bad, [], "a dark-theme hero stop is under AA 4.5:1 against its ink");
+  });
+
+  test("dark warm --fill-dark keeps tokens.css light (0%) stops (#16082)", () => {
+    const ramps = new Map([
+      ...decls(sheet("css/dialogs.css"), FILLED),
+      ...decls(sheet("css/dialogs.css"), FILLED, "@supports (color: oklch(from red l c h))"),
+    ]);
+    assert.equal(ramps.get("--fill-dark-0"), "color-mix(in oklab, var(--red-fill) 76%, #fff)", "primary light stop");
+    assert.equal(ramps.get("--fill-dark-0-hot"), "color-mix(in oklab, var(--red-fill) 58%, #fff)", "hot light stop");
+    const shipped = decls(TOKENS, ":root");
+    const ember = new Map([["--red", ACCENTS.ember], ["--menu-accent-ink", "var(--text)"]]);
+    const get = getter(ramps, ember, DARK);
+    const same0 = (grad, ref) => {
+      assert.deepEqual(stops(grad, get)[0].c, paint(ref, get).c);
+    };
+    same0(shipped.get("--grad-primary"), ramps.get("--fill-dark-0"));
+    same0(shipped.get("--grad-primary-hot"), ramps.get("--fill-dark-0-hot"));
+    same0(ramps.get("--fill-dark"), ramps.get("--fill-dark-0"));
+    same0(ramps.get("--fill-dark-hot"), ramps.get("--fill-dark-0-hot"));
   });
 
   test("dark theme: filled primary buttons read at both ends of their ramp, any accent (#16082)", () => {

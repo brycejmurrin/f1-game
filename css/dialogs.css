@@ -221,6 +221,11 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
   --fill-x-base: color-mix(in oklab, var(--red-fill) 76%, var(--ink-on-accent));
   --fill-x: linear-gradient(135deg in oklab, color-mix(in oklab, var(--fill-x-base) 78%, var(--fill-away)), color-mix(in oklab, var(--fill-x-base) 90%, var(--fill-away)));
   --fill-x-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--fill-x-base) 66%, var(--fill-away)), color-mix(in oklab, var(--fill-x-base) 80%, var(--fill-away)));
+  /* Dark warm (#16082): keep tokens.css light (0%) stops; lift only the dark end for 4.5:1. Pinned: light-title-contrast-11125.test.mjs. */
+  --fill-dark-0: color-mix(in oklab, var(--red-fill) 76%, #fff);
+  --fill-dark-0-hot: color-mix(in oklab, var(--red-fill) 58%, #fff);
+  --fill-dark: linear-gradient(135deg in oklab, var(--fill-dark-0), color-mix(in oklab, var(--red-fill) 74%, var(--fill-away)));
+  --fill-dark-hot: linear-gradient(135deg in oklab, var(--fill-dark-0-hot), color-mix(in oklab, var(--red-fill) 84%, var(--fill-away)));
 }
 @supports (color: oklch(from red l c h)) {
   :where(.bigbtn:not(.alt), #pm-resume) { --fill-away: oklch(from var(--menu-accent-ink, var(--ink-on-accent)) clamp(0, (0.5 - l) * 1000, 1) 0 0); }
@@ -243,11 +248,12 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
   :root[data-ui-theme="system"] .bigbtn.armed:not(.alt) { --menu-accent-ink: var(--text); }
   :root[data-ui-theme="system"] .bigbtn:disabled:not(.alt):where(:not(#menu-buttons *)) { --menu-accent-ink: var(--dim); --grad-primary: var(--surf-1); --grad-primary-hot: var(--surf-1); opacity: 1; box-shadow: none; }
 }
-/* Dark theme (#16082): filled primaries, same ink/ramp split as light (#15797). */
+/* Dark theme (#16082): default ramp like light (custom accents); warm named accents override to --fill-dark. */
 :root[data-ui-theme="dark"] :where(.bigbtn:not(.alt), #pm-resume) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
 :root[data-ui-theme="dark"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
 :root[data-ui-theme="dark"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
-:root[data-ui-theme="dark"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+:root[data-ui-theme="dark"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--text); --grad-primary: var(--fill-dark); --grad-primary-hot: var(--fill-dark-hot); }
+:root[data-ui-theme="dark"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--text); --grad-primary: var(--fill-dark); --grad-primary-hot: var(--fill-dark-hot); }
 :root[data-ui-theme="dark"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
 :root[data-ui-theme="dark"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
 :root[data-ui-theme="dark"] #pm-resume { color: var(--menu-accent-ink); }
@@ -255,7 +261,8 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
   :root[data-ui-theme="system"] :where(.bigbtn:not(.alt), #pm-resume) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
   :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
   :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
-  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--text); --grad-primary: var(--fill-dark); --grad-primary-hot: var(--fill-dark-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--text); --grad-primary: var(--fill-dark); --grad-primary-hot: var(--fill-dark-hot); }
   :root[data-ui-theme="system"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
   :root[data-ui-theme="system"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
   :root[data-ui-theme="system"] #pm-resume { color: var(--menu-accent-ink); }
