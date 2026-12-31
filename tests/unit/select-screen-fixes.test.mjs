@@ -1098,3 +1098,26 @@ test("#14213 f33: the select foot stretches its buttons and CHANGE CAR's team li
   const comp = await cssOf("css/components.css");
   assert.equal(decl(comp, ".sheet-foot", "align-items"), "center", "the global foot rule is unchanged");
 });
+
+test("#16042: a staged challenge's own hour decides the moon and the NIGHT RACE badge", () => {
+  const h = boot({}, { timeTrial: true });
+  h.LIST[1].night = true;   // Spa stands in for a floodlit circuit
+  h.G.daily = dailyStub(h.G);
+  const plan = { trackId: "spa", trackName: "Spa", weather: "dry", class: "open", laps: 3 };
+  h.G.daily.current = () => plan;
+  const seen = (tod) => {
+    plan.tod = tod; h.dom.byId("sel-preview-facts").children.length = 0; h.menus.updateTrackPreview();
+    return [h.dom.byId("sel-preview-name").textContent.includes("☾"),
+      Array.from(h.dom.byId("sel-preview-facts").children).some((b) => b.textContent === "NIGHT RACE")];
+  };
+  assert.deepEqual(seen("dawn"), [false, false], "a DAWN challenge is no night race");
+  assert.deepEqual(seen("night"), [true, true]);
+  assert.deepEqual(seen("default"), [true, true], "the circuit's own hour is night");
+  h.LIST[1].night = false;
+  assert.deepEqual(seen("night"), [true, true], "a night challenge on a daytime circuit says so");
+  plan.trackId = "monza";
+  assert.deepEqual(seen("night"), [false, false], "another circuit's challenge says nothing about this one");
+  h.LIST[1].night = true;
+  h.G.daily.current = () => null;
+  assert.deepEqual(seen("dawn"), [true, true], "no challenge: the circuit speaks for itself");
+});
