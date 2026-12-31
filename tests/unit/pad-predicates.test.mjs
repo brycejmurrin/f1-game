@@ -201,6 +201,21 @@ test("REMOTE_EDGES: the phone's edge names, in order, and each driving one fires
   assert.deepEqual(got, Object.fromEntries(driving.map((k) => [k, [k]])));
 });
 
+test("REMOTE_EDGES: the phone's CALIBRATE makes the lean it is held at the new straight", () => {
+  const h = boot(); h.step();
+  const hold = (roll, n = 60) => {
+    let v;
+    for (let i = 0; i < n; i++) { h.step(); h.Input.remoteSample({ source: "phone", roll, thr: 0, brk: 0 }); v = h.Input.steer(1 / 60); }
+    return v;
+  };
+  const before = hold(12);
+  assert.ok(before > 0.1, "12° off neutral steers: " + before);
+  h.Input.remoteEvent("calib");
+  assert.equal(h.Input.steer(1 / 60), 0, "straight at once");
+  assert.equal(hold(12), 0, "and it stays the neutral");
+  assert.ok(hold(24) > 0.1, "a lean past the new neutral still steers");
+});
+
 test("the three tables are not one table: the differences, recorded (unify only where identical)", () => {
   // Driving edges each device can fire with one press, from the rows above.
   const KEY = ["overtake", "aero", "shiftUp", "shiftDown", "camera", "recover", "radio", "mirror", "boost"];

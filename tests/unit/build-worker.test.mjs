@@ -689,7 +689,7 @@ test("build postMessage failure clears pending timers, falls back and permits a 
   const workers = [], timers = new Map();
   let nextTimer = 0;
   const c = smallClient({
-    setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; },
+    setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, ms); return id; },
     clearTimeout(id) { timers.delete(id); },
     Worker: class {
       constructor() { workers.push(this); }
@@ -709,7 +709,7 @@ test("build postMessage failure clears pending timers, falls back and permits a 
   assert.equal(answer.type, "built", "later request uses a fresh worker");
   assert.equal(workers.length, 2);
   assert.equal(c.busy(), false);
-  assert.equal(timers.size, 0);
+  assert.deepEqual([...timers.values()], [60000], "only the idle stop is left (#15623 T9)");
   workers[0].onmessage({ data: { type: "built", seq: 1 } });
   workers[0].onerror({ message: "late failed worker error" });
   assert.equal(workers[1].terminated, undefined, "old worker events cannot disturb the replacement");

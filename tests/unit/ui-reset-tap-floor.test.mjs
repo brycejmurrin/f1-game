@@ -206,6 +206,17 @@ test("the survey loading card releases its controller without a forced hide", as
   assert.deepEqual(result.fallbackIds, []);
 });
 
+test("the saving-unavailable banner leaves by RETRY SAVE, and stays when saving still fails (#13736 T5)", async () => {
+  for (const lands of [true, false]) {
+    const page = fakePage({ open: [], extraEls: ["save-warning", "save-retry"] }), banner = page.els.get("save-warning");
+    banner.hidden = false;
+    page.els.get("save-retry").onclick = () => { banner.hidden = lands; };
+    const r = await runReset(page, resetConfig(OVERLAY_IDS, { settleMs: 0, waitMs: 0, plateMs: 0 }));
+    assert.deepEqual(page.clicks, ["save-retry"]);
+    assert.deepEqual([banner.hidden, r.closed, r.fallbackIds], [lands, lands ? [{ id: "save-warning", how: "save-retry" }] : [], []]);
+  }
+});
+
 test("a gate with no door is stuck: hidden=true fallback, named; DataHub closed by its module", async () => {
   let hubOpen = true;
   const page = fakePage({ open: ["loading"], gates: ["loading"] });

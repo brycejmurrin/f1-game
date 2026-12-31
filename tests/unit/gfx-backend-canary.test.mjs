@@ -236,14 +236,16 @@ test("Gfx.create discards a backend whose init owner was revoked and logs why it
   seedLog(ctx);
   vm.runInContext(read("js/render/gfx.js"), ctx, { filename: absSrc("js/render/gfx.js") });
   const G = vm.runInContext("Gfx", ctx);
-  const owner = G.createInitOwner({ getContext: () => null });
-  // The boot timeout fires in the gap between TLX resolving and the owner check.
-  ctx.TLX = { async create() { owner.abort(); return { name: "tlx" }; } };
-  assert.equal(await G.create({}, { initOwner: owner }), null, "a revoked init never binds");
+  // The boot timeout fires in the gap between the backend resolving and the owner check, on either seam (#14934 A9).
+  for (const [backend, seam] of [["three", "TLX"], ["webgpu", "WGX"]]) {
+    const owner = G.createInitOwner({ getContext: () => null });
+    ctx[seam] = { async create() { owner.abort(); return { name: seam }; } };
+    assert.equal(await G.create({}, { backend, initOwner: owner }), null, `a revoked ${seam} init never binds`);
+  }
   // No backend exposes dispose/destroy and TLX/WGX already return null on a revoked owner (#11886): no dead probe.
   assert.doesNotMatch(read("js/render/gfx.js"), /backend\.(dispose|destroy)\b/, "gfx.js carries no dispose/destroy probe");
   const bind = Array.from(ctx.Log.records(), (r) => r.msg).filter((m) => m.startsWith("Gfx.bind"));   // test-realm array
-  assert.deepEqual(bind, ["Gfx.bind fallback webgl2 (Renderer initialization cancelled)"], "the fallback line carries the exception text");
+  assert.deepEqual(bind, Array(2).fill("Gfx.bind fallback webgl2 (Renderer initialization cancelled)"), "each fallback line carries the exception text");
 });
 
 // tools/check/dup-functions.mjs (audit4 B1): car-body-geom.js carried two `function fitBodyDetails(` in one
@@ -8123,6 +8125,13 @@ test("GLX decals: premultiplied upload, premultiplied blend restored after, shad
   const blends = h.calls.filter((c) => c[0] === "blendFunc").map((c) => c[1]);
   assert.deepEqual(blends[0], [gl.ONE, gl.ONE_MINUS_SRC_ALPHA], "premultiplied blend for the decal");
   assert.deepEqual(blends.at(-1), [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA], "the frame's blend invariant comes back");
+  // #14934 E6: the state above is worth nothing without the draw, and the draw must land inside the premultiplied window.
+  const decalDraws = () => h.calls.filter((c) => c[0] === "drawElements").map((c) => c[1]);
+  assert.deepEqual(decalDraws(), [[gl.TRIANGLES, 3, mesh.indexType, 0]], "one draw of the decal's own triangles");
+  const iDraw = h.calls.findIndex((c) => c[0] === "drawElements");
+  assert.deepEqual(h.calls.slice(0, iDraw).findLast((c) => c[0] === "blendFunc")[1], [gl.ONE, gl.ONE_MINUS_SRC_ALPHA], "drawn premultiplied");
+  assert.equal(h.calls.slice(0, iDraw).findLast((c) => c[0] === "bindVertexArray")[1][0], mesh.vao, "from the decal mesh");
+  assert.ok(h.calls.slice(0, iDraw).some((c, i, a) => c[0] === "bindTexture" && c[1][1] === tex && a[i - 1][1][0] === gl.TEXTURE5), "with its atlas on unit 5");
   const named = (fn, name) => h.calls.filter((c) => c[0] === fn && c[1][0] && c[1][0].name === name).map((c) => c[1].slice(1));
   assert.deepEqual(named("uniform1i", "uShadowMap"), [[0]], "the sun map stays on unit 0");
   assert.deepEqual(named("uniform1i", "uLampBake"), [[12]]);
@@ -8134,6 +8143,7 @@ test("GLX decals: premultiplied upload, premultiplied blend restored after, shad
   h.reset();
   h.GLX.drawDecal(mesh, model, tex, {});
   assert.equal(named("uniform4fv", "uShadowP").length, 0, "frame-constant: once per frame token");
+  assert.equal(decalDraws().length, 1, "the second decal of a frame draws too");
   assert.equal(h.count("uniform1i"), 0, "another decal uses the same sampler units");
   assert.deepEqual(named("uniform1f", "uGlow"), [], "unchanged glow stays on the decal program");
   h.GLX.begin(h.frame());

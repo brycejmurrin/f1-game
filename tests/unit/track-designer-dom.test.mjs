@@ -3294,19 +3294,20 @@ test("an autosaved draft over 20 km restores red and unbuilt, and stays the stor
   }
 });
 
-test("MY CIRCUITS and HOW TO hide the draft's SAVE / RACE / TIME TRIAL behind BACK TO DRAFT (#15803)", () => {
+test("MY CIRCUITS and HOW TO hide every action on the draft behind BACK TO DRAFT (#15803, #15958)", () => {
   const b = bootScreen(); openGreen(b);
   const foot = b.root.querySelector(".td-foot"), one = (label) => chipsIn(foot, label)[0];
-  const shown = () => ["SAVE", "RACE", "TIME TRIAL", "BACK TO DRAFT"].filter((label) => !one(label).hidden);
-  assert.deepEqual(shown(), ["SAVE", "RACE", "TIME TRIAL"]);
+  const all = ["SAVE", "RACE", "TIME TRIAL", "SHARE", "CARD", "EXPORT"];
+  const shown = () => [...all, "IMPORT", "BACK TO DRAFT"].filter((label) => !one(label).hidden);
+  assert.deepEqual(shown(), [...all, "IMPORT"]);
   const saved = b.D.save(); b.D.randomise(11); b.D.preview();
   const draft = plain(b.D.state().design);
   for (const pane of ["library", "howto"]) {
     b.D.showPane(pane);
-    assert.deepEqual(shown(), ["BACK TO DRAFT"], pane);
+    assert.deepEqual(shown(), ["IMPORT", "BACK TO DRAFT"], pane);
     one("BACK TO DRAFT").click();
     assert.equal(b.root.dataset.pane, "design");
-    assert.deepEqual(shown(), ["SAVE", "RACE", "TIME TRIAL"], pane + ": the draft's actions are back");
+    assert.deepEqual(shown(), [...all, "IMPORT"], pane + ": the draft's actions are back");
   }
   assert.deepEqual(plain(b.D.state().design), draft, "the draft is untouched");
   assert.equal(b.C.list().length, 1, "and nothing was saved"); assert.deepEqual(b.clicks, []);
@@ -3386,12 +3387,18 @@ test("the autosave warns by itself; a replaced or recovered draft is never calle
   b.D.close();
 });
 
-test("a design safe in MY CIRCUITS raises no draft warning when only the draft copy is refused (#15804)", () => {
+test("a design safe in MY CIRCUITS: a refused draft copy is told at SAVE, without the lost-work card (#15804, #15958)", () => {
   const b = bootScreen(); openGreen(b);
   const custom = Object.assign({}, b.C, { setDraft: () => false });
   b.D.init(b.G, { custom, root: b.root });
   assert.equal(b.D.save().ok, true);
-  assert.ok(!draftCard(b));
+  assert.equal(msgText(b), "Saved to MY CIRCUITS. Storage refused the draft copy: after a reload, open it from MY CIRCUITS, not the older draft");
+  assert.equal(b.root.querySelector(".td-msg").dataset.warn, "1");
+  assert.ok(!draftCard(b)); custom.setDraft = b.C.setDraft;
+  assert.equal(b.D.save().ok, true); assert.equal(msgText(b), "Saved to MY CIRCUITS", "a stored copy says no more");
+  custom.setDraft = () => false;
+  chipsIn(b.root.querySelector(".td-foot"), "RACE")[0].click(); assert.equal(b.D.isOpen(), false, "RACE leaves at once");
+  b.D.open(); assert.ok(msgText(b).startsWith("Saved to MY CIRCUITS. Storage refused the draft copy"), "so the next visit says it");
   b.D.setWidth(5.5); b.D.preview(); b.dom.byId("td-close").click();
   assert.ok(draftCard(b), "an edit after the save is unsaved work"); assert.equal(b.D.isOpen(), true);
   b.D.close();
@@ -4401,4 +4408,37 @@ test("a second SAVE reuses the open label dialog; close() removes it (#11028 G43
   asks()[0].querySelector("#td-label-keep").click();
   assert.equal(asks().length, 0);
   assert.equal(b.C.get(shared.id).name, "MY RING");
+});
+
+// #15374 A9: the elevation strip checked the screen's selection against the LAST BUILT lap's
+// point count, then reported its own "nothing selected" back, so a new end point lost its selection.
+const selectedAtLoopEnd = () => {
+  const b = bootScreen();
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.D.open(); b.D.load(design()); b.D.preview();
+  const N = b.D.state().design.pts.length;
+  b.D.selectRange(2, -1);
+  assert.equal(b.D.state().sel, 2, "a point is selected before the edit");
+  return { b, N };
+};
+test("a corner stamped near the end of the loop keeps its new point selected (#15374 A9)", () => {
+  const { b, N } = selectedAtLoopEnd();
+  assert.equal(b.D.applyStamp(N - 2, N - 2, "corner"), true, "the stamp takes");
+  const n = b.D.state().design.pts.length, sel = b.D.state().sel;
+  assert.ok(sel >= N && sel < n, `the stamp's own point stays selected (sel ${sel}, was ${N} points, now ${n})`);
+  b.D.preview();
+  assert.equal(b.D.state().sel, sel, "and the rebuilt preview keeps it");
+});
+test("a point dragged out of the closing segment stays selected when it lands (#15374 A9)", () => {
+  const { b, N } = selectedAtLoopEnd();
+  const p = b.D.state().design.pts, v = b.D.state().view, a = p[N - 1], z = p[0];
+  const mid = [(a[0] + z[0]) / 2, (a[1] + z[1]) / 2];
+  const at = { clientX: (v.cx - mid[0]) * v.scale + v.w / 2, clientY: (v.cz - mid[1]) * v.scale + v.h / 2, pointerId: 1, pointerType: "mouse" };
+  // Zoomed in on the road, clear of the handles either side (as the zones insert test above).
+  const fire = (type, extra) => b.dom.dispatch(b.root.querySelector("canvas"), Object.assign({ type }, at, extra));
+  fire("wheel", { deltaY: -2000 }); fire("pointerdown"); fire("pointerup");
+  assert.equal(b.D.state().design.pts.length, N + 1, "the closing segment took a new point");
+  assert.equal(b.D.state().sel, N, "and it is the selected one");
+  b.D.preview();
+  assert.equal(b.D.state().sel, N, "after the preview is rebuilt too");
 });

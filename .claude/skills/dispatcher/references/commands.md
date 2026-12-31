@@ -69,7 +69,7 @@ Typed in the NEW seat, once. Run the whole set-up in order, then print one line
 2. Post the block: `node tools/ci/brief.mjs lineage --next` for `lineage:`; carry `anchor:`, `asks:`, `sentinel:`,
    `shepherd:` and `launch:` unchanged (rotation.md §Orchestrator rotation).
 3. `node tools/ci/orch-restore.mjs --sessions <each saved list_sessions {mine:true} page>`.
-4. `ORCH <this session id>` to the sentinel and the shepherd (`brief.mjs send sentinel|shepherd`).
+4. `ORCH <this session id>` to the sentinel only (`brief.mjs send sentinel`; the shepherd looks it up).
 5. Create the FULL, LIGHT and REQUESTS routines (routines.md), disable the predecessor's (`update_trigger enabled=false`,
    never `delete_trigger`), record the new ids in the block's `triggers:`.
 6. Re-ask the open `asks:` ledger ONCE (orchestrator-brief §Durable state), as /needs does.

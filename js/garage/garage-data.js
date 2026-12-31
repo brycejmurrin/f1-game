@@ -1,13 +1,14 @@
 /* Apex 26 — GarageData: the garage's Blender-authored tables, loaded LAZY.
  * The camera rigs' packed samples (GarageArrival's GARAGE ANGLE rigs) and the
  * crew clips' key tables (GarageCrewChoreo: ENTER / LEAVE / AFTER THE RACE crews
- * and the in-race pit crew), ~48 KB the title never reads. Their ids, labels and
+ * and the in-race pit crew), which the title never reads. Their ids, labels and
  * timings stay eager in the index blocks of js/garage/arrival.js and
  * js/garage/crew-choreo.js, so a saved angle or crew survives boot and every
  * picker lists them; until this file lands a rig angle plays the "cut" cameras
  * and a Blender crew plays the shipped one (LazyBundles.ensureGarageData: idle
- * prefetch, garage entry, SETTINGS, RACE!). Both blocks are generated: rerun
- * tools/gen/blender/garage-camera-rigs.py and crew-choreo.py --write-runtime. */
+ * prefetch, garage entry, SETTINGS, RACE!). The two @blender blocks are generated: rerun
+ * tools/gen/blender/garage-camera-rigs.py and crew-choreo.py --write-runtime. The clip
+ * playback after them (makeCrew: poses, support crew, props) is hand code. */
 const GarageData = (function () {
   "use strict";
   // @blender-rigs:start
@@ -139,7 +140,7 @@ const GarageData = (function () {
         o.hipLean = -.045 * load + .032 * drive;
         o.lean += .025*drive;
         const catchStep = ramp((t-3.7-.06*i)/.32)*(1-ramp((t-4.04-.06*i)/.38));
-        o.transfer = lead * (.019 * load + .023 * Math.sin(9*d) + .037*catchStep);
+        o.transfer = lead * (.019 * load + (o.calm ? 0 : .023 * Math.sin(9*d) + .037*catchStep));
         o.turn = lead * (.065 + .12 * release) + .032 * beat;
         o.nod = -.22 * load + .022 * beat;
         if (t >= 3.7) {
@@ -499,16 +500,19 @@ const GarageData = (function () {
       const mirror=side<0?-1:1, enter=id==="inspect";
 
       for(let i=0;i<2;i++){
-        const a=p.staff[i], sign=(i?1:-1)*mirror;
+        const a=p.staff[i], sign=(i && enter?1:-1)*mirror;
+        // Rest marks keep 0.8 m from every camera rig (DOLLY runs down one side aisle, STEADICAM the other):
+        // the blower works the far side of a departure, and SEND-OFF's trolley starts nearer the car.
+        const rest=i ? (enter?3.32:3.42) : id==="sendoff" ? 3.61 : 3.91, path=i ? rest-1.92 : rest-2.79;
         const start=enter?(i?8.94:8.41):id==="pushout"?(i ? .10:.32):id==="check"?(i?1.64:1.23):(i?1.89:1.54);
         const u=ramp((t-start)/(i?1.52:1.83)), near=enter?u:1-u;
         const work=enter?ramp((t-10.22)/.56):1-ramp((t-start+.28)/.52);
-        const travel=(i?1.50:1.12)*near;
-        a.x=sign*((i?3.42:3.91)-travel);
-        a.z=i ? .02:id==="sendoff"?1.71:3.06;
+        const travel=path*near;
+        a.x=sign*(rest-travel);
+        a.z=i ? (enter?-.58:id==="check"?-.68:.02) : id==="sendoff"?1.71:3.06;
         a.yaw=-sign*Math.PI/2;
         a.seconds=t;a.calm=calm;a.prop="none";a.hipLean=0;
-        stride(a,travel,i?1.50:1.12,i?6:4,sign,0,sign*.075,.166,.188);
+        stride(a,travel,path,i?6:4,sign,0,sign*.075,.166,.188);
         const weight=(a.steps[4]-a.steps[1])/.056;
         a.perform=!calm;
         a.transfer=calm?0:.033*weight;

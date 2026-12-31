@@ -843,6 +843,10 @@ test("private tokens fail closed without cryptographic randomness", () => {
   const sandbox = vm.createContext({ TextEncoder, URL, crypto: {}, localStorage: { getItem: () => "https://private.test" } });
   const rv = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/rendezvous.js"), "utf8") + ";NetRendezvous", sandbox, { filename: absSrc("js/net/rendezvous.js") });
   assert.equal(rv.makeCode(), null, "Math.random is never a private-token fallback");
+  // A CSPRNG that refuses must not reach NetBytes.randomBytes, whose fallback IS Math.random.
+  sandbox.NetBytes = globalThis.NetBytes;
+  sandbox.crypto.getRandomValues = () => { throw new Error("no entropy"); };
+  assert.throws(() => rv.makeCode(), /no entropy/);
 });
 
 test("an old Worker requires an upgrade, never a six-character or plaintext downgrade", async () => {

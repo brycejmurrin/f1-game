@@ -79,6 +79,12 @@ test("#5004: every rung above the file's version runs, only over keys the file c
   assert.deepEqual(JSON.parse(JSON.stringify(b.ST.migrateValues(1, { drivingHelp: 6, raceLine: 2 }))), { drivingHelp: 1, raceLine: 0 });
 });
 
+test("#14935: a schema-3 file with ADAPTIVE BUTTONS off (0) loads as OFF (1), not as a strength", () => {
+  const b = boot();
+  b.load({ steering: { steerSchema: 3, adaptiveButtons: 0 } });
+  assert.equal(b.disk.get("apex26.adaptiveButtons"), "1");
+});
+
 // #9466: the file ladder logged "key: (unset) -> value" for rungs whose key the file lacks, which it never wrote.
 test("#9466: migrateValues logs only the migrations it applied to keys the file carries", () => {
   const b = boot();
@@ -244,6 +250,24 @@ test("Bryce's real phone export loads on a phone with nothing skipped, failed or
     "driving.raceGrid"];           // #6564: the default grid is QUALIFYING now; his saved RANDOM loads unchanged (checked above)
   const expected = file.changed.filter(k => !nowDefault.includes(k)).concat(newlyDifferent).sort();
   assert.deepEqual(b.collect("all").changed.sort(), expected);
+});
+
+// #14935 D6: every real export is stamped schema 5, so none runs a rung. This hand-made file is a whole steering group
+// from schema 1 (before GRIP STEER existed): the ladder rewrites its four keys and must leave the rest as saved.
+test("#14935: a whole schema-1 steering group loads with only the ladder's own keys rewritten", () => {
+  const file = JSON.parse(read("tests/data/steering-export-schema1.json"));
+  const { steerSchema, ...saved } = file.settings.steering;
+  assert.equal(steerSchema, 1);
+  // The phone already holds other choices: the import replaces them.
+  const seed = { "apex26.steerSchema": "5", "apex26.gripSteer": "8" };
+  for (const k of Object.keys(saved)) seed["apex26." + k] = k === "preset" ? '"pro"' : "10";
+  const b = boot({ mobile: true, disk: seed });
+  const r = b.loadFile(file);
+  assert.deepEqual({ ok: r.ok, skipped: r.skipped, failed: r.failed }, { ok: true, skipped: 0, failed: 0 });
+  const got = Object.fromEntries(Object.keys(saved).map((k) => [k, JSON.parse(b.disk.get("apex26." + k))]));
+  assert.deepEqual(got, { ...saved, drivingHelp: 1, raceLine: 0, pace: 12, adaptiveButtons: 1 });
+  assert.equal(b.disk.get("apex26.gripSteer"), "8", "a key the file lacks stays the device's own");
+  assert.equal(b.disk.get("apex26.steerSchema"), "5", "the device keeps its own stamp");
 });
 
 test("a malformed favourites list cannot erase the device's circuits on import", () => {

@@ -123,6 +123,71 @@ test("two clipped viewports do not clear each other on the direct path", () => {
   assert.deepEqual(lastScissor[1], [100, 0, 100, 80]);
 });
 
+// #14934 E2 / E5: a missing clear leaves last frame's colour and depth under this one.
+const IDENT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+const TRI = { pos: [0, 0, 0, 1, 0, 0, 0, 0, 1], nrm: [0, 1, 0, 0, 1, 0, 0, 1, 0], col: [1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2] };
+/** From call `from` on, the clears that precede the first draw: mask, bound framebuffer, depth-write state, clear colour;
+ *  plus the draw's framebuffer. State is walked since boot: glx.js caches depthMask, so an unchanged value is not re-sent. */
+function clearsBeforeDraw(h, from) {
+  const g = h.gl, clears = [];
+  let fb = null, depthWrite = true, color = null;
+  for (const [i, [name, a]] of h.calls.entries()) {
+    if (name === "bindFramebuffer" && a[0] === g.FRAMEBUFFER) fb = a[1];
+    else if (name === "depthMask") depthWrite = a[0];
+    else if (name === "clearColor") color = a.slice();
+    else if (i < from) continue;
+    else if (name === "clear") clears.push({ mask: a[0], fb, depthWrite, color });
+    else if (/^draw(Arrays|Elements)/.test(name)) return { clears, drawFb: fb };
+  }
+  assert.fail("no draw recorded");
+}
+
+for (const post of [true, false]) {
+  test(`begin() clears colour and depth of the target the scene draws into, post ${post ? "on" : "off"}`, () => {
+    const h = bootGlx({ extensions: ["EXT_color_buffer_float"] });
+    if (!post) {
+      h.answers.checkFramebufferStatus = () => 0;
+      h.sandbox.innerWidth = 1400; h.canvas.clientWidth = 800;
+      h.GLX.resize();
+    }
+    assert.equal(h.GLX.hdrMode(), post);
+    const mesh = h.GLX.createMesh(TRI);
+    for (const n of [1, 2]) {   // every frame, not only the first
+      const from = h.calls.length;
+      h.GLX.begin(h.frame({ fogColor: [0.5, 0.25, 0.125] }));
+      h.GLX.draw(mesh, IDENT, {});
+      const { clears, drawFb } = clearsBeforeDraw(h, from);
+      assert.equal(clears.length, 1, `frame ${n}: one clear before the first draw`);
+      const [c] = clears;
+      assert.equal(c.mask, h.gl.COLOR_BUFFER_BIT | h.gl.DEPTH_BUFFER_BIT, "colour AND depth");
+      assert.equal(c.fb, drawFb, "the cleared target is the one drawn into");
+      assert.equal(drawFb !== null, post, "post draws the scene offscreen, the direct path on the canvas");
+      assert.equal(c.depthWrite, true, "depth writes are on, or the depth clear is a no-op");
+      assert.deepEqual(c.color, [0.5, 0.25, 0.125, 1], "cleared to the fog colour");
+      h.GLX.present({});
+    }
+  });
+}
+
+test("the sun, car and lamp shadow passes each clear their own depth map before casting", () => {
+  const h = bootGlx();
+  const mesh = h.GLX.createMesh(TRI);
+  const passes = [["shadowBegin", "shadowEnd"], ["carShadowBegin", "carShadowEnd"], ["lampShadowBegin", "lampShadowEnd"]];
+  const maps = passes.map(([begin, end]) => {
+    const from = h.calls.length;
+    h.GLX[begin](IDENT, 0);
+    h.GLX.castShadow(mesh, IDENT);
+    const { clears, drawFb } = clearsBeforeDraw(h, from);
+    assert.equal(clears.length, 1, begin + ": one clear before the first caster");
+    assert.equal(clears[0].mask, h.gl.DEPTH_BUFFER_BIT, begin + ": the depth buffer");
+    assert.ok(drawFb && clears[0].fb === drawFb, begin + ": the cleared map is the one cast into");
+    assert.equal(clears[0].depthWrite, true, begin + ": depth writes are on, or the clear is a no-op");
+    h.GLX[end]();
+    return drawFb;
+  });
+  assert.equal(new Set(maps).size, 3, "three separate maps");
+});
+
 test("setRenderSizeOverride changes getSize via resize", () => {
   const h = bootGlx();
   h.GLX.setRenderSizeOverride({ width: 512, height: 256 });
@@ -216,6 +281,70 @@ function fboDraws(h) {
   return out;
 }
 const steps = (h, name) => h.calls.filter((c) => c[0] === "uniform2f" && c[1][0] && c[1][0].name === name).map((c) => [c[1][1], c[1][2]]);
+
+// #14934 E3 / E7: what each pass draws INTO and what it SAMPLES, from the whole call stream since boot (sampler
+// uniforms and texture units persist, and the uniform caches skip a repeat upload).
+function drawLog(h) {
+  const g = h.gl, attached = new Map(), unitTex = [], uniforms = new Map(), out = [];
+  let prog = null, fb = null, unit = 0;
+  for (const [name, a] of h.calls) {
+    if (name === "useProgram") prog = a[0];
+    else if (name === "bindFramebuffer" && (a[0] === g.FRAMEBUFFER || a[0] === g.DRAW_FRAMEBUFFER)) fb = a[1];
+    else if (name === "framebufferTexture2D" && a[1] === g.COLOR_ATTACHMENT0) attached.set(fb, a[3]);
+    else if (name === "activeTexture") unit = a[0] - g.TEXTURE0;
+    else if (name === "bindTexture" && a[0] === g.TEXTURE_2D) unitTex[unit] = a[1];
+    else if (name.startsWith("uniform") && a[0]) {
+      if (!uniforms.has(prog)) uniforms.set(prog, {});
+      uniforms.get(prog)[a[0].name] = a.slice(1);
+    } else if (/^draw(Arrays|Elements)/.test(name)) {
+      const u = { ...uniforms.get(prog) }, tex = unitTex.slice();
+      out.push({ fb, into: attached.get(fb), u, sampled: (n) => tex[u[n][0]] });
+    }
+  }
+  return out;
+}
+/** One frame's draws; `using(name)` picks those of the program that was sent the uniform `name`. */
+function postFrame(opts) {
+  const h = bootGlx({ userAgent: CHROME_UA, extensions: ["EXT_color_buffer_float"] });
+  h.GLX.begin(h.frame());
+  h.GLX.present(opts);
+  const draws = drawLog(h);
+  return { draws, using: (name) => draws.filter((d) => name in d.u) };
+}
+
+test("present() draws the composite once, and FXAA resolves that image to the canvas (#14934 E3)", () => {
+  const { draws, using } = postFrame({ ssao: 0.5, bloom: 0.5 });
+  const comp = using("uHaveGodray");
+  assert.equal(comp.length, 1, "one composite draw");
+  assert.ok(comp[0].fb && comp[0].into, "into the LDR target");
+  const last = draws.at(-1);
+  assert.equal(last.fb, null, "the last draw lands on the canvas");
+  assert.equal(draws.at(-2), comp[0], "straight after the composite");
+  assert.equal(last.sampled("uTex"), comp[0].into, "and samples what the composite wrote");
+});
+
+test("the composite samples the SSAO and god-ray results when they ran, neutral textures when they did not (#14934 E7)", () => {
+  const on = postFrame({ ssao: 0.5, godray: 0.5, bloom: 0 });
+  const [comp] = on.using("uHaveGodray");
+  const [ao] = on.using("uSunVS"), [gr] = on.using("uHgAniso");
+  assert.ok(ao && ao.into, "the SSAO pass drew into a texture");
+  assert.ok(gr && gr.into, "the god-ray pass drew into a texture");
+  assert.equal(comp.sampled("uSSAO"), ao.into, "SSAO reaches the image");
+  assert.ok(comp.u.uAOTexel.every((v) => v > 0), "a zero texel makes the shader skip the AO fetch");
+  assert.equal(comp.sampled("uGodray"), gr.into, "god rays reach the image");
+  assert.deepEqual(comp.u.uHaveGodray, [1], "and the shader is told to read them");
+
+  const off = postFrame({ ssao: 0, contact: 0, godray: 0, bloom: 0 });
+  assert.equal(off.using("uSunVS").length + off.using("uHgAniso").length, 0, "neither pass ran");
+  const [plain] = off.using("uHaveGodray");
+  const targets = new Set(off.draws.map((d) => d.into));
+  for (const n of ["uSSAO", "uGodray"]) {
+    assert.ok(plain.sampled(n), n + " still has a complete texture");
+    assert.equal(targets.has(plain.sampled(n)), false, n + " is not a render target");
+  }
+  assert.notEqual(plain.sampled("uSSAO"), plain.sampled("uGodray"), "white (no occlusion) and black (no light) differ");
+  assert.deepEqual([plain.u.uAOTexel, plain.u.uHaveGodray], [[0, 0], [0]]);
+});
 
 test("phone cover targets are cleared, never DontCare'd, so the area outside the w×h rect is defined", () => {
   // A square max(w,h)² cover is drawn only inside its viewport, while the next pass's taps cross the

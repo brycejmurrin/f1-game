@@ -54,6 +54,12 @@ test("every configured MCP server uses the common output gateway and retains its
     assert.match(block, /^command = "bash"$/m);
     assert.deepEqual(JSON.parse(block.match(/^args = (.*)$/m)?.[1] ?? "null"), row.args, name);
   }
+  const agy = JSON.parse(read(".agents/mcp_config.json"));
+  assert.deepEqual(Object.keys(agy.mcpServers).sort(), Object.keys(expected).sort());
+  for (const [name, row] of Object.entries(cfg.mcpServers)) {
+    assert.equal(agy.mcpServers[name].command, row.command, `${name}: .agents/mcp_config.json command`);
+    assert.deepEqual(agy.mcpServers[name].args, row.args, `${name}: .agents/mcp_config.json args`);
+  }
 });
 
 test("native pin inspection rejects a malformed or substituted gateway route", () => {

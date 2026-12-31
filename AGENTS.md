@@ -45,7 +45,7 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
 13. Watch CI only while you own the head. Claude calls `subscribe_pr_activity` and ends the turn.
     No timed check-ins while it works. Set one `send_later` (≤50 min) per push or awaited `workflow_dispatch`
     (no PR wake), re-armed only after a state change. No sleep or shell-poll loops. A red head blocks completion.
-    End at `land`. See [host-watch](.claude/skills/steward/references/host-watch.md) for Codex and Cursor.
+    End at `land`. See [host-watch](.claude/skills/steward/references/host-watch.md) for other hosts.
 
 ## Seeing the game (cheapest first)
 0. A UI screenshot: `apex-shot.mjs` fetches it first (`docs/DEBUG-HOOKS.md` §UI screenshots 2a; manifest `brycejmurrin.github.io/f1-game-ui-archive/latest/index.json`).
@@ -107,7 +107,7 @@ Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + commen
 `.cursor/rules/apex-shared.mdc`
 
 ## Agent extensions
-Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
+Available workflows are skills (index `.claude/skills/README.md`; shared mirror `.agents/skills`); subagents
 (`.claude/agents/`; Cursor overrides: `ls .cursor/agents`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
 Cursor: `GetDynamicTools`, not `get_mcp_tools`. Read skill pages with Read (not shell `cat`/`sed`). A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`. Decisions:

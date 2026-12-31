@@ -75,10 +75,11 @@ surface without hand-wiring:
 | Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Exception: `.cursor/skills/steward/SKILL.md` is the Cursor fast path (#13524). |
 | Skills (Codex mirror) | `.agents/skills/<name>` → `../../.claude/skills/<name>` | Yes. Codex scans `.agents/skills` (symlinks OK — OpenAI docs). Keep lockstep; never fork bodies. |
 | Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (10: six read-only; `ci-red-triage`, `pr-reviewer` and `verify-agent` with no sandbox set; `worker`, which can write); never hand-edit or fork a Codex persona. |
-| MCP catalog | `.mcp.json` + `.cursor/mcp.json` | Lockstep (unit-tested). Desktop Cursor loads them; Cloud often does not. |
+| MCP catalog | `.mcp.json` + `.cursor/mcp.json` + `.agents/mcp_config.json` | Lockstep (`tools/gen/gen-mcp-configs.mjs`, unit-tested). Desktop Cursor and local Antigravity load them; Cloud / Remote Agents often do not. |
 | Codex MCP | `.codex/config.toml` | Project `[mcp_servers.*]` lockstepped to `.mcp.json`. Loads only when the project is **trusted**; user overrides may live in `~/.codex/config.toml`. |
 | Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the five catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |
-| Cloud VM | `.cursor/environment.json` | `install` + `start` (`node tools/serve.mjs` on :3456) + allowlist of the five catalog commands (each row needs a `name`). Cursor ignores `terminals` when `start` is absent. |
+| Cloud VM (Cursor) | `.cursor/environment.json` | `install` + `start` (`node tools/serve.mjs` on :3456) + allowlist of the five catalog commands (each row needs a `name`). Cursor ignores `terminals` when `start` is absent. |
+| Cloud VM (Antigravity) | `.agents/environment.json` | `install` (`.claude/hooks/session-start.sh` + `tools/env/ensure-mcp-ready.sh`) + `terminals` (`node tools/serve.mjs` on :3456). |
 | Cursor entry | `.cursor/rules/apex-shared.mdc` | Always-on pointer at AGENTS / skills / MCP. |
 | Guard hooks | `.claude/settings.json` hooks; `.cursor/hooks.json`; `.codex/hooks.json` | Yes. (Not `docs/agent-index.json`: that generated file indexes the game's `__apex` hooks; these Claude Code hooks are listed in `.claude/rules/claude-config.md`.) The git pre-commit hook owns `test:guards` for every host; PreToolUse guards make fast, fail-closed refusals. One rule set, three doors: Claude runs `.claude/hooks/bash-guard.sh` and `protect-files.sh`; Codex reaches them through `.codex/hooks.json`; Cursor reaches the same scripts through `.cursor/hooks/shell-guard.sh` (`beforeShellExecution`), `edit-guard.sh` (`preToolUse` with no matcher: the script picks the file writes and deletes, since Cursor's edit tool names are undocumented) and `mcp-guard.sh`, each answering in Cursor's `permission` JSON ([hooks](https://cursor.com/docs/agent/hooks), [tool map](https://cursor.com/docs/reference/third-party-hooks)). The shared safety bans (2026-10-22): no hand ratchet raise, no edit to another branch's `tests/data/ratchets.d` fragment, no push over a foreign pusher, no `pkill -f` (`tests/unit/cross-tool-guards.test.mjs`). |
 
@@ -172,6 +173,15 @@ and no self-made plugins, so the shell route (`bash tools/mcp/apex-tools-mcp.sh 
 is the default there, not a fallback. A tool counts as exposed only when it is in the
 HOST's own tool list: a local bridge or `mcp-smoke` answering proves the VM, not the
 host (one batch made 0 of 6,118 MCP calls to apex-tools; #12740).
+
+**Antigravity cloud (Remote Agents):** cloud VMs load `AGENTS.md`, `.agents/skills/*`,
+and the repo environment setup, while Antigravity's workspace MCP stdio config loads
+only in local trusted workspaces. Cloud VMs ship the built-in `chrome-devtools-plugin`
+MCP plus connected Marketplace remote plugins (`github`, `modern-web-guidance-plugin`),
+and invoke `apex-lsp` / `apex-tools` through the VM shell wrappers below
+(`node tools/mcp/lsp-mcp.mjs …`, `bash tools/mcp/apex-tools-mcp.sh call …`). CI
+wakes and PR lane rules: `.claude/skills/steward/references/host-watch.md` and
+`vendors.md` (§Antigravity cloud).
 
 When the host catalog is empty, use the Fallback column below (and
 `./tools/mcp/apex-tools-mcp.sh call …`). Repo `mcpServerAllowlist` rows name only

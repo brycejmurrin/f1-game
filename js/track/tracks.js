@@ -470,19 +470,14 @@ const Tracks = (function () {
   function buildPaced(def, opts, alive, onAbandon, budgetMs, pace) { return run().buildPaced(def, opts, alive, onAbandon, budgetMs, pace); }
   const building = () => !!_run && _run.building();
   function free(t, gfx) {   // every GPU resource build() uploaded; null-safe (a partial track too)
-    const m = t && t.meshes, ck = !!gfx.freeChunkedMesh;
+    const m = t && t.meshes, ck = gfx.freeChunkedMesh;
     if (!m) return;
-    for (const h of [m.floor, m.road, m.terrain, m.gate, m.startline]) gfx.freeMesh(h);
+    if (t._terrGrid) TrackTerrainQuery.retainGrid(t);   // for a return to this circuit
+    for (const h of [m.floor, m.road, m.terrain, m.gate, m.startline, m.water]) gfx.freeMesh(h);
     if (ck) {
-      gfx.freeChunkedMesh(m.props);
-      if (m.bays) gfx.freeChunkedMesh(m.bays);
-      if (m.roadChunked) gfx.freeChunkedMesh(m.roadChunked);
-      if (m.terrainChunked) gfx.freeChunkedMesh(m.terrainChunked);
-      if (m.glass) gfx.freeChunkedMesh(m.glass);
-      if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership();
-    } else { gfx.freeMesh(m.props); if (m.bays) gfx.freeMesh(m.bays); }
-    if (m.glass && !ck) { gfx.freeMesh(m.glass); }
-    if (m.water) gfx.freeMesh(m.water);
+      for (const h of [m.props, m.bays, m.roadChunked, m.terrainChunked, m.glass]) if (h) gfx.freeChunkedMesh(h);
+      gfx.flushChunkedOwnership?.();
+    } else for (const h of [m.props, m.bays, m.glass]) if (h) gfx.freeMesh(h);
     if (m.propBatches && gfx.freeInstancedBatch) { for (const b of m.propBatches) gfx.freeInstancedBatch(b); m.propBatches = null; }
   }
 

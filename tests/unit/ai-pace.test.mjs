@@ -66,10 +66,14 @@ test("the catch-up band keeps the trimmed AI pace at or under BAND_CEIL (#7882)"
   assert.ok(checked >= 60);
 });
 
+// #14976 R20: this ran on inputs with v0 === CEIL, behind an `if (v0 < CEIL)`, so it asserted nothing.
 test("the band cap uses base()'s trimmed scale: a trim-lifted car is banded to exactly the ceiling", () => {
-  const dd = PC.DIFF.easy || Object.values(PC.DIFF)[0];
-  const tier = 0, skill = 1.05;
+  const tier = 0, skill = 0.97;
   assert.ok(AiDrive.paceTrim(Teams.TIER_V[tier] * skill) > 1, "this car is trim-lifted");
-  const r = banded(dd, tier, skill);
-  if (r.v0 < CEIL) assert.ok(Math.abs(r.v - Math.min(CEIL, r.v0 * (1 + r.band))) < 1e-12, `${r.v} vs ${r.v0}`);
+  for (const [level, dd] of Object.entries(PC.DIFF)) {
+    const r = banded(dd, tier, skill);
+    assert.ok(r.v0 < CEIL, `control, ${level}: the trimmed pace ${r.v0} has room below the ceiling`);
+    assert.ok(r.v0 * (1 + r.band) > CEIL, `control, ${level}: the band (${r.band}) would carry it past the ceiling`);
+    assert.ok(Math.abs(r.v - CEIL) < 1e-12, `${level}: banded to ${r.v}, want exactly ${CEIL}`);
+  }
 });

@@ -36,7 +36,7 @@ function boot() {
     .forEach((f) => f({ key: code, code, repeat: false, preventDefault() {}, target: { tagName: "BODY" } }));
   const connect = () => { state.pads = [pad]; (listeners.gamepadconnected || []).forEach((fn) => fn({ gamepad: pad })); step(); };
   const AX = Input.getPadAxisMap();
-  return { Input, pad, step, key, connect, AX, state };
+  return { Input, pad, step, key, connect, AX, state, sb };
 }
 
 const SHAPE = ["steer", "throttle", "brake", "throttleLevel", "brakeLevel"];
@@ -267,4 +267,66 @@ test("#14483 T2: a GAS tap cancelled without its pointercancel undoes the latch 
     assert.equal(h.Input.throttleLatched(), latched, type);
     assert.equal(h.held().left, true, type + ": the other thumb still steers");
   }
+});
+
+// #14965 R5: held keys are levels read once per step, so a press and release between two steps steered nothing.
+test("a key tapped between two samples drives exactly one of them (#14965 R5)", () => {
+  const h = boot(), tap = (code) => { h.key(code, true); h.key(code, false); };
+  tap("ArrowRight");
+  assert.equal(h.Input.debugState().key.right, false, "outside a sample the key reads released");
+  const one = h.Input.sample(1 / 60).steer;
+  assert.ok(one > 0, "the tap turns the wheel (" + one + ")");
+  assert.ok(h.Input.sample(1 / 60).steer < one, "and the next step already returns");
+  tap("ArrowDown");
+  assert.equal(h.Input.sample(1 / 60).brake, true);
+  assert.equal(h.Input.sample(1 / 60).brake, false);
+  tap("ArrowUp");
+  assert.equal(h.Input.sample(1 / 60).throttleLevel, 1);
+  assert.equal(h.Input.sample(1 / 60).throttleLevel, 0);
+});
+
+test("a tap never outlives its step: the held arrow takes over again, and a held key gains nothing (#14965 R5)", () => {
+  const h = boot();
+  h.key("ArrowRight", true);
+  for (let i = 0; i < 4; i++) h.Input.sample(1 / 60);
+  const before = h.Input.sample(1 / 60).steer;
+  h.key("ArrowLeft", true); h.key("ArrowLeft", false);
+  const during = h.Input.sample(1 / 60).steer;
+  assert.ok(during < before, "the tapped arrow wins its one step");
+  assert.ok(h.Input.sample(1 / 60).steer > during, "then the held arrow steers on");
+  h.key("ArrowRight", false);
+  let v = 1;
+  for (let i = 0; i < 60; i++) v = h.Input.sample(1 / 60).steer;
+  assert.equal(v, 0, "nothing is left latched");
+});
+
+test("taps are dropped by pause, restart, lost focus and resume (#14965 R4, R5)", () => {
+  for (const clear of ["clearEdges", "clearDriveEdges", "reset", "clearReleasedSteering"]) {
+    const h = boot();
+    h.key("ArrowRight", true); h.key("ArrowRight", false);
+    for (let i = 0; i < 3; i++) { h.key("KeyE", true); h.key("KeyE", false); }
+    h.Input[clear]();
+    assert.equal(h.Input.sample(1 / 60).steer, 0, clear + " drops the steering tap");
+    if (clear !== "clearReleasedSteering") assert.equal(h.Input.consumeShiftUp(), false, clear + " drops the gear taps");
+  }
+});
+
+test("gear taps queue in press order, one consume each, capped at eight (#14965 R4)", () => {
+  const h = boot(), tap = (code) => { h.key(code, true); h.key(code, false); }, I = h.Input;
+  tap("KeyQ"); tap("KeyQ"); tap("KeyE");
+  assert.deepEqual([I.consumeShiftUp(), I.consumeShiftDown(), I.consumeShiftUp(), I.consumeShiftDown(), I.consumeShiftDown(), I.consumeShiftUp(), I.consumeShiftUp()],
+    [false, true, false, true, false, true, false], "an up waits behind the two downs pressed first");
+  for (let i = 0; i < 20; i++) tap("KeyE");
+  let n = 0;
+  while (I.consumeShiftUp()) n++;
+  assert.equal(n, 8);
+});
+
+test("a menu opening drops queued gear taps: an online pause keeps the car stepping (#14965 R4)", () => {
+  const h = boot(); let open = false;
+  h.sb.UiLayers = { anyOpen: () => open, navOpen: () => false, inRace: () => true, top: () => null };
+  h.step(); h.key("KeyE", true); h.key("KeyE", false); h.key("KeyE", true); h.key("KeyE", false);
+  h.step(); assert.equal(h.Input.consumeShiftUp(), true, "racing: the first tap is there");
+  open = true; h.step();
+  assert.equal(h.Input.consumeShiftUp(), false, "the second went with the menu");
 });

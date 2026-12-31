@@ -47,6 +47,8 @@ var VoicePack = (() => {
   const CACHE_MAX = 80;          // decoded clips kept (second bound)
   // #4274 item 9: a held pack is a Blob where the browser can read a slice back (Safari 14+, Chrome 76+).
   const BLOB_OK = typeof Blob === "function" && !!Blob.prototype && typeof Blob.prototype.arrayBuffer === "function";
+  const isBlob = (b) => BLOB_OK && b instanceof Blob;   // a streamed pack is a Blob from the start, any other an ArrayBuffer
+  const sizeOf = (b) => (isBlob(b) ? b.size : b.byteLength);
   // DECODED SECONDS kept in TOTAL across every voice pack (perf-memory M-5, #4676):
   // 80 clips had no size cap, and an announcer clip averages ~2 s (up to 6.5 s), so
   // a voice could pin ~160 s ≈ 30 MB of PCM; a budget per voice multiplied by the
@@ -223,6 +225,8 @@ var VoicePack = (() => {
           if (done) break;
           arm(); parts.push(value); n += value.byteLength;
         }
+        // The Blob takes the chunks as they came: joining 4-8 MB by hand was one long main-thread copy on the grid (#15620 A3).
+        if (BLOB_OK) return new Blob(parts);
         const out = new Uint8Array(n);
         n = 0;
         for (const c of parts) { out.set(c, n); n += c.byteLength; }
@@ -245,9 +249,9 @@ var VoicePack = (() => {
       // stays written instead of playing unrelated bytes at the new offsets.
       const verify = async (bin, meta) => {
         arm();   // the hash gets its own window
-        if (!meta || !/^[0-9a-f]{64}$/.test(meta.sha256) || !bin || meta.bytes !== bin.byteLength || !bin.byteLength) throw new Error("voice binary integrity metadata missing or invalid");
+        if (!meta || !/^[0-9a-f]{64}$/.test(meta.sha256) || !bin || meta.bytes !== sizeOf(bin) || !sizeOf(bin)) throw new Error("voice binary integrity metadata missing or invalid");
         if (typeof crypto === "undefined" || !crypto.subtle) throw new Error("voice binary integrity verification unavailable");
-        const digest = await crypto.subtle.digest("SHA-256", bin);
+        const digest = await crypto.subtle.digest("SHA-256", isBlob(bin) ? await bin.arrayBuffer() : bin);
         const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
         if (hex !== meta.sha256) throw new Error("voice binary integrity mismatch");
         return bin;
@@ -286,11 +290,11 @@ var VoicePack = (() => {
         });
       v.loading = Promise.race([timeout, pair])
         .then(([man, bin, fmt]) => {
-          if (!man || !man.clips || !(bin && bin.byteLength)) throw new Error("empty pack");
+          if (!man || !man.clips || !(bin && sizeOf(bin))) throw new Error("empty pack");
           // #4274 item 9: the verified pack leaves the JS heap. A Blob holds the same bytes outside it (2.5-6.6 MB
           // a pack) and decode() reads one clip's slice back; without Blob.arrayBuffer the ArrayBuffer stays.
-          v.bytes = bin.byteLength;
-          v.man = man; v.bin = BLOB_OK ? new Blob([bin]) : bin; v.fmt = fmt; v.state = "ready";
+          v.bytes = sizeOf(bin);
+          v.man = man; v.bin = BLOB_OK && !isBlob(bin) ? new Blob([bin]) : bin; v.fmt = fmt; v.state = "ready";
           Log.info("audio", "VoicePack " + id + " ready: " + Object.keys(man.clips).length + " clips (" + fmt + ")");
         })
         .catch((e) => { v.state = "failed"; v.failedAt = Date.now(); Log.info("audio", "VoicePack " + id + " unavailable: " + (e && e.message)); })

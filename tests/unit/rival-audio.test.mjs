@@ -634,7 +634,7 @@ test("aimParam allocates no opts object per call (setMix over the pass-by pool)"
     RivalAudio.attach(ctx, ctx.destination);
     return (i) => { ctx.currentTime = i * 0.016; RivalAudio.setMix(1 + (i & 1)); };
   })()`, { prelude: [path.join(ROOT, "js/audio/signal.js"), path.join(ROOT, "js/audio/rivals.js")] });
-  assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+  assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `setMix allocates ${r.bytes} B over 20000 calls`);
 });
 

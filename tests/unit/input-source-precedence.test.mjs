@@ -25,13 +25,14 @@ const read = (f) => fs.readFileSync(new URL(f, root), "utf8").replace(/^const\b/
 
 function boot() {
   const listeners = {}, clock = { t: 100 }, state = { pads: [] };
-  const el = () => ({ addEventListener() {}, removeEventListener() {}, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }), setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false });
+  const els = new Map(), byId = (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
+  const el = () => ({ on: {}, addEventListener(t, f) { (this.on[t] ||= []).push(f); }, removeEventListener() {}, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }), setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false });
   const sb = { Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, Event,
     performance: { now: () => clock.t }, navigator: { getGamepads: () => state.pads }, screen: {},
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 0, clearTimeout() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
-    document: { addEventListener(t, f) { (listeners[t] ||= []).push(f); }, removeEventListener() {}, getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false, body: el() } };
+    document: { addEventListener(t, f) { (listeners[t] ||= []).push(f); }, removeEventListener() {}, getElementById: byId, querySelector: el, querySelectorAll: () => [], hidden: false, body: el() } };
   sb.window = sb;
   const ctx = vm.createContext(sb);
   for (const f of ["js/core/mat4.js", "js/input/tilt-roll.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
@@ -44,8 +45,11 @@ function boot() {
     .forEach((f) => f({ key: code, code, repeat: false, preventDefault() {}, target: { tagName: "BODY" } }));
   const connect = () => { state.pads = [pad]; (listeners.gamepadconnected || []).forEach((fn) => fn({ gamepad: pad })); step(); };
   const phone = (o) => { clock.t += 17; Input.remoteSample({ source: "phone", thr: 0, brk: 0, ...o }); };
+  // A finger landing on (or leaving) an on-screen button, through the button's own listeners.
+  const touch = (id, down) => (byId(id).on[down ? "pointerdown" : "pointerup"] || [])
+    .forEach((f) => f({ pointerId: 5, pointerType: "touch", clientX: 150, clientY: 150, preventDefault() {} }));
   const AX = Input.getPadAxisMap();
-  return { Input, pad, step, key, connect, phone, AX, state };
+  return { Input, pad, step, key, connect, phone, touch, AX, state };
 }
 
 // Pad: a stick deflection and a trigger, through the pad's own axis map. The pad is polled between writes.
@@ -89,6 +93,17 @@ test("steer: a centered phone stick does not hide a deflected pad", () => {
   padStick(h, 0);
   h.phone({ steer: 0 });
   assert.ok(Math.abs(h.Input.steer(0.016)) < 0.05, "with the pad quiet the resting phone still claims the wheel");
+});
+
+test("steer: a centered phone keeps the wheel from a held on-screen arrow (#14935 C4)", () => {
+  const h = boot();
+  h.Input.setSteerMode("buttons");
+  h.touch("btn-steer-right", true);
+  const settle = (sample) => { let s = 0; for (let i = 0; i < 60; i++) { h.step(); if (sample) h.phone(sample); s = h.Input.steer(0.016); } return s; };
+  const arrow = settle(null);
+  assert.ok(arrow > 0.5, "precondition: the arrow alone steers right (" + arrow + ")");
+  assert.equal(settle({ steer: 0 }), 0, "the resting phone claims the wheel over the arrow");
+  assert.ok(settle({ steer: -0.8 }) < -0.3, "and steers once it moves");
 });
 
 test("steer: a releasing key still beats an engaged phone while the pad is quiet", () => {

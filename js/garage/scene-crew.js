@@ -19,7 +19,7 @@ const GarageCrew = (function () {
   let gfx = null, key = null, mechMesh = null, bodyMesh = null, poleMesh = null;
   const _m = new Float32Array(16);
 
-  // The full-face shell every crew style wears (GarageCrewDraw.body's Blender-authored
+  // The full-face shell every posed crew style wears; choreographed and service crews add bare-faced radio staff (GarageCrewDraw.body's Blender-authored
   // loft: chin bar, visor, crown stripe, trim neck roll); +z is forward.
   function helmet(out, H, c1, c2) { return GarageCrewDraw.body.helmet(out, H, c1, c2); }
 

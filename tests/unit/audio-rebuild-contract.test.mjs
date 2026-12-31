@@ -296,7 +296,7 @@ function load(opts = {}) {
   const layers = {};
   const ga = { registerLayer(name, hooks) { layers[name] = hooks; return true; } };
   const timers = new Map(); let tid = 0;
-  const sandbox = { GameAudioSignal: { audio: () => ga }, Math, Number, WeakMap, Object,
+  const sandbox = { GameAudioSignal: { publishLayer: ga.registerLayer }, Math, Number, WeakMap, Object,
     setTimeout: (fn, ms) => { timers.set(++tid, { fn, ms }); return tid; }, clearTimeout: (id) => { timers.delete(id); } };
   /** Run every timer due within `ms`. */
   const fade = (ms = 600) => { ctx.currentTime += ms / 1000; for (const [id, t] of [...timers]) if (t.ms <= ms) { timers.delete(id); t.fn(); } };
@@ -540,6 +540,23 @@ test("#15228: a context rebuild while idled wakes one graph on the new context, 
   assert.equal(next.made.convolver, 1, "one graph on the new context");
   assert.equal(into(next, buses.master), 1);
   assert.ok(T.inspect().wet > 0);
+});
+
+test("#15620 A5: the engine start builds the tunnel graph, so the first race frame builds nothing", () => {
+  const { T, ctx, hooks, buses } = load();
+  const made = () => Object.values(ctx.made).reduce((a, b) => a + b, 0);
+  hooks.idle(true); T.setDef(MONACO); T.bind(raceG(100));
+  assert.equal(made(), 0, "picking Monaco with the engine off builds nothing");
+  hooks.idle(false);
+  const built = made();
+  assert.ok(built > 0 && T.inspect().attached, "built at race entry");
+  assert.equal(T.inspect().wet, 0, "and silent");
+  assert.equal(buses.sfx.edges.length, 1);
+  frames(hooks, ctx, 3);
+  assert.equal(made(), built, "no node or source in the first race frames");
+  const dry = load();
+  dry.hooks.idle(true); dry.T.setDef(NO_TUNNEL); dry.hooks.idle(false);
+  assert.equal(dry.T.inspect().attached, false, "a circuit without a tunnel builds none");
 });
 
 test("#15228: the engine idles the tunnel layer with the others", async () => {

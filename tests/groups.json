@@ -1916,6 +1916,8 @@
     "tests/unit/three-inspector.test.mjs",
     "// Round 7: actual vendor binding/index updates and generated post/lamp shader contracts.",
     "tests/unit/three-shared-binding-update.test.mjs",
+    "tests/unit/three-weather-road.test.mjs",
+    "tests/unit/three-weather-sky.test.mjs",
     "tests/unit/thumb-drill.test.mjs",
     "tests/unit/thumb-publisher-10876.test.mjs",
     "tests/unit/thumb-trainer.test.mjs",
