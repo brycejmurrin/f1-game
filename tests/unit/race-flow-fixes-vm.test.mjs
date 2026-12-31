@@ -320,6 +320,8 @@ test("every gear tap in one long frame, and one tapped inside the shift lock, ch
     step(30); assert.equal(P.gear, 4, "nothing is left queued");
     P.gear = 8; tap("shiftUp", 3); step(5); tap("shiftDown"); step(1);
     assert.equal(P.gear, 7, "taps past top gear are spent, not stored against the next downshift");
+    step(20); P.gear = 5; tap("shiftDown", 3); P._incidentOwned = true; step(1); P._incidentOwned = false; step(30);
+    assert.equal(P.gear, 5, "a crash takeover drops the queue: nothing shifts at the hand-back");
   } finally { g.close(); }
 });
 

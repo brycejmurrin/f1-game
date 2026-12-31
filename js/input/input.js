@@ -1341,7 +1341,7 @@ const Input = (function () {
     keyThrottle = throttleIsToggle() ? keyThrottleToggle : !!on.throttle;
     keyLookBack = lookBackIsToggle() ? keyLookBackToggle : !!on.lookBack;
   }
-  function setHeldKeys(codes) { heldKeys.clear(); for (const code of codes) heldKeys.add(code); syncHeldKeys(); }
+  function setHeldKeys(codes) { heldKeys.clear(); for (const c of codes) heldKeys.add(c); syncHeldKeys(); }
   // A remote press whose e.code is empty or an alias, re-presented under the code the bindings know.
   function remoteKey(e, code) {
     return /** @type {KeyboardEvent} */ (/** @type {unknown} */ ({ code, key: e.key, repeat: e.repeat, isTrusted: e.isTrusted,
@@ -2450,7 +2450,7 @@ const Input = (function () {
     const wasMenu = _navLatch === 1;
     const menu = !!(_navLatch = window.UiLayers?.anyOpen()?1:0);
     if (menu !== _menuWasOpen && activeTouch) { dragFilterClear(); updateDragAnchor(activeTouch); }
-    if (menu && !_menuWasOpen) clearDriveToggles();
+    if (menu && !_menuWasOpen) { clearDriveToggles(); clearShifts(); }   // an online pause never reaches the paused gate
     _menuWasOpen = menu;
     const inRace = !!window.UiLayers?.inRace?.();
     if (_wasInRace && !inRace) clearDriveToggles();
@@ -2516,7 +2516,7 @@ const Input = (function () {
   function sample(stepDt) {
     // Taps count as held for this one sample, newest last; then back to the keys that are really down.
     const held = keyTaps.size ? [...heldKeys] : null;
-    if (held) { setHeldKeys([...held.filter((code) => !keyTaps.has(code)), ...keyTaps]); keyTaps.clear(); }
+    if (held) { setHeldKeys([...held.filter((c) => !keyTaps.has(c)), ...keyTaps]); keyTaps.clear(); }
     const thr = Input.throttleLevel();
     _sample.steer = Input.steer(stepDt); _sample.throttle = Input.throttle(); _sample.brake = Input.braking();
     _sample.throttleLevel = clamp(thr, 0, 1); _sample.brakeLevel = clamp(Input.brakeLevel(), 0, 1);

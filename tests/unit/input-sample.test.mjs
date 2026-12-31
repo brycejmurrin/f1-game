@@ -36,7 +36,7 @@ function boot() {
     .forEach((f) => f({ key: code, code, repeat: false, preventDefault() {}, target: { tagName: "BODY" } }));
   const connect = () => { state.pads = [pad]; (listeners.gamepadconnected || []).forEach((fn) => fn({ gamepad: pad })); step(); };
   const AX = Input.getPadAxisMap();
-  return { Input, pad, step, key, connect, AX, state };
+  return { Input, pad, step, key, connect, AX, state, sb };
 }
 
 const SHAPE = ["steer", "throttle", "brake", "throttleLevel", "brakeLevel"];
@@ -320,4 +320,13 @@ test("gear taps queue in press order, one consume each, capped at eight (#14965 
   let n = 0;
   while (I.consumeShiftUp()) n++;
   assert.equal(n, 8);
+});
+
+test("a menu opening drops queued gear taps: an online pause keeps the car stepping (#14965 R4)", () => {
+  const h = boot(); let open = false;
+  h.sb.UiLayers = { anyOpen: () => open, navOpen: () => false, inRace: () => true, top: () => null };
+  h.step(); h.key("KeyE", true); h.key("KeyE", false); h.key("KeyE", true); h.key("KeyE", false);
+  h.step(); assert.equal(h.Input.consumeShiftUp(), true, "racing: the first tap is there");
+  open = true; h.step();
+  assert.equal(h.Input.consumeShiftUp(), false, "the second went with the menu");
 });
