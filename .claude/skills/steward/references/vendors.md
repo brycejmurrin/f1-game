@@ -217,7 +217,8 @@ A scoped parallel orchestrator or worker running in an Antigravity remote VM (`a
   `ensure-mcp-ready.sh`, arming `.githooks/` (`pre-commit` / `pre-push`). On a bare checkout without `node_modules`,
   run `bash .claude/hooks/session-start.sh` once (AGENTS.md rule 1).
 - **Branch, lane & lease:** use `antigravity/<slug>` (or the assigned branch). Open draft PRs with
-  `node tools/ci/open-pr.mjs --no-issue` (or `--issue <n>`); scoped orchestrator work uses `lane:antigravity` (see
+  `node tools/ci/open-pr.mjs --issue <n> --owner antigravity:<session-id>`, which claims the issue and refuses one
+  already taken (without `--owner` it posts no claim); use `--no-issue` only when no issue exists. Scoped orchestrator work uses `lane:antigravity` (see
   §Antigravity session), other work keeps `lane:claude` so existing shepherds and sentinels watch the PR. Record `owner: antigravity:<session-id> until <ISO UTC>` (and
   `owner: landing antigravity:<session-id> until <ISO UTC>` at `land`) in the Hand-off fence. `gh-body.mjs` `--footer`
   accepts `<claude|cursor|codex|grok|antigravity>`; use it, or `gh api repos/brycejmurrin/f1-game/pulls/<n> -X PATCH -F body=@<file>` if `gh-post.mjs --edit-body` returns 403 on a PR.

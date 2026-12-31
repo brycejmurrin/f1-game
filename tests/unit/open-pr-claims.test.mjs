@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, claimState, claimPrs, launchingHost, pendingLaunch, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, namedIssues, claimState, claimPrs, launchingHost, pendingLaunch, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
 
 const c = (body, url = "") => ({ body, html_url: url });
 const owners = (s) => [s.blocking?.owner ?? null, s.scoped.map((x) => x.owner), s.released.map((x) => x.owner)];
@@ -290,7 +290,7 @@ test("call sequence with an issue: read the claim, find no PR, no other PR closi
 test("call sequence with no issue (--no-issue, or no --issue): find no PR, open, lane label; no claim", () => {
   for (const argv of [["--no-issue", "--title", "T"], ["--title", "T"], ["--no-issue", "--title", "T", "--body-file", "b"]]) {
     const f = fixture();
-    const { code, out } = runOpen(argv, f);
+    const { code, out } = runOpen(argv, f, { readFile: () => "no issue named" });
     assert.equal(code, 0, out.join("\n"));
     assert.deepEqual(f.calls, ["GET pulls", "POST pulls", "POST issues/99/labels"], argv.join(" "));
     assert.equal(out[0], "open-pr: no issue: the draft PR and its lane label only; no claim (#9589 m2)");
@@ -300,6 +300,48 @@ test("call sequence with no issue (--no-issue, or no --issue): find no PR, open,
   assert.equal(runOpen(["--no-issue", "--member", "3", "--title", "T"], f).code, 1);
   assert.equal(runOpen(["--issue", "42", "--body-init", "--body-file", "b", "--title", "T"], f).code, 1);
   assert.deepEqual(f.calls, [], "usage refusals reach no API");
+});
+
+// #16210 m2 (retro #16195 row 3): #16187 and #16192 opened with --no-issue on issues other sessions had claimed.
+test("--no-issue refuses a body naming a claimed issue or one another open PR names; tracking, own and free pass (#16210)", () => {
+  const go = ({ body = "Refs #42", issue = {}, comments = [], open = [], mine = [], fail = null }) => {
+    const posts = [];
+    const call = (p, o = {}) => {
+      if (o.method === "POST") { posts.push(p); return { json: p === "pulls" ? { number: 99, html_url: "u/99", labels: [] } : {} }; }
+      if (fail && p.startsWith(fail) && !p.includes("head=")) return { error: "HTTP 502" };
+      if (p === "issues/42") return issue.error ? issue : { json: { labels: [], state: "open", ...issue } };
+      if (p.startsWith("issues/42/comments")) return { json: comments };
+      if (p.startsWith("pulls?")) return { json: p.includes("head=") ? mine : open };
+      return { json: [] };
+    };
+    const { code, out } = runOpen(["--no-issue", "--title", "T", "--body-file", "b"], { call }, { readFile: () => body });
+    return { code, posts, out: out.join("\n") };
+  };
+  const theirs = [c("claims #42 — cloud:session_B", "c/1")], opened = ["pulls", "issues/99/labels"];
+  const other = (body, ref = "antigravity/y") => [{ number: 7, html_url: "u/7", head: { ref }, body }];
+  const refused = (o, why) => { const r = go(o); assert.deepEqual([r.code, r.posts], [1, []], `${why}: ${r.out}`); return r.out; };
+  const passes = (o, why) => { const r = go(o); assert.deepEqual([r.code, r.posts], [0, opened], `${why}: ${r.out}`); };
+
+  assert.match(refused({ comments: theirs }, "Refs"), /#42 was claimed first by cloud:session_B c\/1/);
+  refused({ comments: theirs, body: "Closes #42" }, "Closes");
+  assert.match(refused({ open: other("Refs #42") }, "another open PR"), /#42 is already named by open PR #7 \(antigravity\/y\)/);
+  for (const body of ["Refs #41, Refs #42", "Refs #41, #42", "Closes #41 and #42"]) refused({ comments: theirs, body }, body);
+  for (const fail of ["issues/42", "issues/42/comments", "pulls?"]) {
+    const r = go({ fail });
+    assert.deepEqual([r.code, r.posts], [3, []], `an unread ${fail} opens nothing`);
+  }
+
+  for (const label of ["epic", "tracking"]) passes({ issue: { labels: [{ name: label }] }, comments: theirs, open: other("Refs #42") }, label);
+  passes({ comments: [c("claims #42 — cloud:session_A")] }, "its own claim");
+  passes({ comments: [...theirs, c("releases #42")] }, "a released claim");
+  passes({}, "unclaimed");
+  passes({ open: other("Refs #42", "claude/x") }, "the open list's row for this branch is not another PR");
+  passes({ issue: { state: "closed" }, comments: theirs }, "a closed issue");
+  passes({ issue: { pull_request: {} }, open: other("Refs #42") }, "a PR number");
+  assert.deepEqual(namedIssues("Refs #1, #2, and #3\nFixes #4 & #5\nsee #6\n`Refs #7, #8`"), [1, 2, 3, 4, 5]);
+  passes({ comments: theirs, body: "see `Refs #42`" }, "a code example links nothing");
+  const again = go({ comments: theirs, mine: [{ number: 99, html_url: "u/99", labels: ["lane:claude"] }] });
+  assert.deepEqual([again.code, again.posts], [0, []], "the branch's own open PR is reported, never refused");
 });
 
 test("open-pr --dry-run --body-init prints the filled body and writes nothing; a real run opens that body", () => {
