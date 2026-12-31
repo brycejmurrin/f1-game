@@ -345,3 +345,41 @@ test("the results pane pins 4, 2 or 1 rows by its height, and holds the count in
   assert.deepEqual([[6.1, "4"], [6.4, "2"], [4.1, "2"], [4.4, "1"]].map((a) => pinsAt(...a)), ["4", "2", "2", "1"], "held");
   assert.deepEqual([[5.9, "4"], [6.6, "2"], [3.9, "2"], [4.6, "1"]].map((a) => pinsAt(...a)), ["2", "4", "1", "2"], "moved");
 });
+
+// #16098 D3: the stint bar is coloured by its compound LETTER, for every car. A team's own factory tyre carries its
+// sidewall band (a Haas HARD is red, a Ferrari SOFT is gold) and that read as a rival's soft / medium.
+test("every factory tyre's stint bar takes its compound letter's colour, not the team's sidewall colour (#16098 D3)", async () => {
+  const pctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  seedLog(pctx); pctx.window = pctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"]) {
+    vm.runInContext(src(f), pctx, { filename: absSrc(f) });
+  }
+  const Parts = vm.runInContext("Parts", pctx), TyreModel = vm.runInContext("TyreModel", pctx);
+  const presets = Object.entries(Parts.FACTORY_PRESETS);
+  assert.ok(presets.length >= 11, "all the factory teams");
+  const cars = ["a", "b"].map((id, i) => ({ driverId: id, code: id.toUpperCase(), name: id, team, isPlayer: i === 0, finished: true, best: 90 + i, finishTime: 100 + i }));
+  let stints = [];
+  const h = boot({ cars, globals: { TyreModel } });
+  h.G.player = cars[0]; h.G.tyres = { on: () => true, stints: () => stints };
+  const colourOf = (rec) => h.G.cssCol(rec.colour);
+  const bars = () => {
+    h.els.resultsTable.children.length = 0; h.api.buildResults(cars.slice());
+    const out = [];
+    (function walk(el) { for (const c of el.children || []) { if ((c.className || "").includes("res-stint") && !(c.className || "").includes("res-stints")) out.push(c); walk(c); } })(h.els.resultsTable);
+    return out;
+  };
+  for (const [teamId, preset] of presets) {
+    const opt = Parts.CATALOG.find((c) => c.id === "tyres").options.find((o) => o.id === preset.tyres);
+    assert.ok(opt, teamId + " has a factory tyre");
+    const rec = TyreModel.optionRecord(opt);
+    stints = [{ code: rec.code, id: rec.id, colour: rec.colour, lap0: 0, lap1: 10, laps: 10 }];
+    const seg = bars()[0];
+    const klass = Object.values(TyreModel.AI_CLASS).find((k) => k.code === rec.code);
+    assert.ok(klass, teamId + ": letter " + rec.code + " is a class");
+    assert.equal(seg.style.background, colourOf(klass), teamId + " " + rec.code);
+  }
+  // A real-race (class-coloured) stint is unchanged.
+  const soft = TyreModel.classRecord("soft");
+  stints = [{ code: soft.code, colour: soft.colour, lap0: 0, lap1: 5, laps: 5 }];
+  assert.equal(bars()[0].style.background, colourOf(soft));
+});

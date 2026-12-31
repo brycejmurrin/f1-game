@@ -8,7 +8,7 @@ const tr = (dep = Object.freeze({
   get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get DailyGrid() { return typeof DailyGrid !== "undefined" ? DailyGrid : null; }, get Dom() { return typeof Dom !== "undefined" ? Dom : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
   get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; }, get RealRace() { return typeof RealRace !== "undefined" ? RealRace : null; }, get RealWeekend() { return typeof RealWeekend !== "undefined" ? RealWeekend : null; }, get ResultsStory() { return typeof ResultsStory !== "undefined" ? ResultsStory : null; },
   get ShareCardChips() { return typeof ShareCardChips !== "undefined" ? ShareCardChips : null; }, get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get SheetShape() { return typeof SheetShape !== "undefined" ? SheetShape : null; },
-  get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; },
+  get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; }, get TyreModel() { return typeof TyreModel !== "undefined" ? TyreModel : null; },
 }), (key, vars, def) => { const i18n = dep.I18n; return i18n ? i18n.t(key, vars, def) : String(def).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? vars[k] : m)); });
 const trN = (x) => { const i18n = dep.I18n; return i18n ? i18n.n(x) : x.toLocaleString(); };   // prose numbers localise; lap times and gaps stay "."-formatted
 
@@ -362,7 +362,10 @@ function stintStrip(c) {
     // An equal split while total is 0 (every car on lap 0 — a race abandoned
     // before a lap was completed) rather than a division by zero.
     seg.style.flex = String(total > 0 ? s.laps : 1);
-    seg.style.background = G.cssCol(s.colour);
+    // The COMPOUND's colour, from its letter, for every car: s.colour is the fitted tyre's sidewall band, and a team's own
+    // tyre (a Haas HARD is red) would read as a rival's soft. The 3D tyre keeps the team colour; this bar names the compound.
+    const cls = dep.TyreModel && Object.values(dep.TyreModel.AI_CLASS).find((k) => k.code === s.code);
+    seg.style.background = G.cssCol(cls ? cls.colour : s.colour);
     seg.title = tr("results.stints.tooltip", { code: s.code, from: trN(s.lap0), to: trN(s.lap1) }, "{code} — laps {from}-{to}");
     strip.appendChild(seg);
   });

@@ -1449,3 +1449,24 @@ test("garage return: software GL lowers the Returning plate it raised; a GPU kee
   assert.deepEqual(run({ gpu: false, from: "pit" }), [], "the pit garage raises no plate");
   assert.deepEqual(run({ gpu: false, phase: "run" }), [], "a plate already up is left to its owner");
 });
+
+// D1 (#16098): the card, the announcer and the race share ONE distance. loadingInfo() gives the distance THIS
+// session runs: a sprint leg divides (SeasonCal.lapsFor, as the race start does), nothing else changes.
+test("loadingInfo().laps is the distance this session runs: the sprint leg divides, everything else is raceLaps", () => {
+  const mk = (o) => {
+    const ctx = vm.createContext({
+      realRace: { intro: () => null }, Tracks: { LIST: [{ name: "Shanghai" }] }, trackIdx: 0, drills: null, raceLaps: 56,
+      SeasonCal: { gpName: () => "x", lapsFor: (n, s) => (s.stage === "sprint" ? Math.max(5, Math.round(n * 0.34)) : n) },
+      season: { stage: "sprint" }, isQuali: () => false, isTimeTrial: () => false, duelOn: () => false, isPractice: () => false,
+      session: "race", flow: "season", raceWeather: "dry", raceTimeOfDay: "day", menuWorld: () => true, flybyShots: [], cars: [],
+      player: null, FlybySeq: { slotKnown: () => false }, announcer: {}, duelLegend: null, ...o,
+    });
+    vm.runInContext(symbolSource("function loadingInfo("), ctx, { filename: absSrc(GAME_REL) });
+    return vm.runInContext("loadingInfo().laps", ctx);
+  };
+  assert.equal(mk({}), 19, "sprint leg: the divided distance");
+  assert.equal(mk({ season: { stage: "race" } }), 56, "Grand Prix leg");
+  assert.equal(mk({ isTimeTrial: () => true }), 56, "time trial");
+  assert.equal(mk({ duelOn: () => true }), 56, "duel");
+  assert.equal(mk({ isQuali: () => true }), 56, "the qualifying card is left as it is");
+});

@@ -214,8 +214,7 @@ var Announcer = (function () {
       if (season && race && typeof SeasonCal !== "undefined") {
         // THE SPRINT, and its real distance.
         if (SeasonCal.stage && SeasonCal.stage(season) === "sprint") {
-          extra.sprint = true;
-          if (SeasonCal.lapsFor && info.laps > 0) extra.laps = SeasonCal.lapsFor(info.laps, season);
+          extra.sprint = true;   // info.laps is already the sprint distance (game.js loadingInfo)
         }
         const ids = new Set(Object.keys(season.pts || {}));
         for (const c of cars) if (c.driverId) ids.add(c.driverId);
