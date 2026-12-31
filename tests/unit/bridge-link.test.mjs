@@ -66,7 +66,7 @@ test("the issue field takes a number, with or without #, and nothing else", () =
   assert.equal(api.parseIssue("5168"), 5168);
   assert.equal(api.parseIssue(" #5168 "), 5168);
   for (const bad of ["", "0", "abc", "51 68", "5168&x=1", "-3", "1e3", null, undefined]) assert.equal(api.parseIssue(bad), 0, String(bad));
-  assert.ok(api.DEFAULT_ISSUE > 0);
+  assert.equal("DEFAULT_ISSUE" in api, false, "no fixed issue to go stale (#15635 M14)");
 });
 
 test("the link address carries the issue only, keeps other parameters and drops a spent ?b= shell bust", () => {

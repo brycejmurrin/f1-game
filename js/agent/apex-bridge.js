@@ -104,7 +104,21 @@ const ApexBridge = (function () {
   const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
 
   // rAF interval stats over `seconds` (clamped 1–60): what the page really gets, unlike the governor's smoothed fps.
+  // `start` / `end` hold the governor at each end and `renderRate` the draw cadence: under a 45 / 30 / half mode, or a
+  // scale that moved, the rAF rate alone is not the drawn rate (#15635 M4). `drawn`: frames the render gate let through.
   function frames(args) {
+    const before = gov(), rate0 = renderRate();
+    return sampleFrames(args).then((out) => {
+      const rate = renderRate();
+      const drawn = rate && rate0 && rate.drawn >= rate0.drawn ? rate.drawn - rate0.drawn : null;   // the count restarts with init()
+      return Object.assign(out, { drawn, start: before, end: gov(), labs: activeLabs(),
+        renderRate: rate && { mode: rate.mode, tier: rate.tier, active: rate.active, changed: !rate0 || rate0.mode !== rate.mode || rate0.active !== rate.active } });
+    });
+  }
+  function renderRate() {
+    try { return RenderRate.state(); } catch (_) { return null; }   // absent or throwing: this build cannot say
+  }
+  function sampleFrames(args) {
     const secs = Math.max(1, Math.min(60, Number(args && args.seconds) || 5));
     const run = _run;
     const capMs = secs * 1000 + 2000;
@@ -174,6 +188,21 @@ const ApexBridge = (function () {
     };
   }
 
+  // The `?lab=` experiment flags this page booted with, so an A/B's two arms never read the same (#15635 M8). Only names
+  // the code knows are posted; any other text in the parameter reads "unlisted". A new lab adds its name here
+  // (tests/unit/phone-readings-honest.test.mjs).
+  const LABS = new Set(["aiLod", "bloomUpPairs", "coldBuild", "csmIndexSlot", "dpr2", "dpr3",
+    "hdrPeakEarly", "instCellGroups", "mainRecCull", "noAudioIdle", "noRivalEps", "postSubmit", "qualiPacedBuild", "skyCacheExactWarm",
+    "ssrReceiverEarly", "tlxLite", "traaRejectEarly", "uboRangeMerge", "velocityStoreDiscard"]);
+  function activeLabs() {
+    const m = /[?&]lab=([^&#]*)/.exec(String(location.search || ""));
+    if (!m) return [];
+    let text = m[1];
+    try { text = decodeURIComponent(text); } catch (_) { /* a bad escape: read it raw */ }
+    const names = text.split(",").map((s) => s.trim()).filter(Boolean);
+    return [...new Set(names.map((n) => (LABS.has(n) || /^fxaaSub\d{1,2}$/.test(n) ? n : "unlisted")))];
+  }
+
   // Hello facts: never post invite hashes or unrelated query params (#7490).
   function safeHref() {
     const raw = String(location.href || "");
@@ -209,7 +238,7 @@ const ApexBridge = (function () {
     let info = null;
     try { info = window.__apex && window.__apex.info ? window.__apex.info() : null; } catch (e) { info = { error: String(e && e.message) }; }
     return {
-      v: V, sha: meta ? meta.content : null, href: safeHref(),
+      v: V, sha: meta ? meta.content : null, href: safeHref(), labs: activeLabs(),
       ua: nav.userAgent || null, dpr: window.devicePixelRatio, w: window.innerWidth, h: window.innerHeight,
       gpu: !!nav.gpu, cores: nav.hardwareConcurrency || null, mem: nav.deviceMemory || null,
       apex: !!window.__apex, info, render: pathState(), wakeLock: wakeState(_run),
@@ -396,6 +425,29 @@ const ApexBridge = (function () {
     return mod[op](args.opts);
   }
 
+  // PHONE TEST recorder. A recording too long for one comment comes back in pages (#15635 M13): `{op:"json"}` answers
+  // page 0 of `pages`, `{op:"json", page:n}` the rest, all cut from the text page 0 read, so a recording still running
+  // cannot shift under them. Joined in order the `text`s are the JSON. A short one is the plain string, as before.
+  const PAGE_CHARS = 28000;   // a quote or backslash doubles inside the reply's own JSON: still under MAX_REPLY
+  let _pagedJson = null;
+  function recorder(args) {
+    const PR = typeof PhoneRecorder !== "undefined" ? PhoneRecorder : null;
+    const ops = ["start", "stop", "isOn", "json"];
+    if (!args || args.op !== "json") return perfModule("PhoneRecorder", PR, ops, args);
+    const page = args.page == null ? 0 : Number(args.page);
+    if (!(Number.isInteger(page) && page >= 0)) throw new Error("recorder.page must be a whole number from 0");
+    if (page === 0) {
+      const text = perfModule("PhoneRecorder", PR, ops, args);
+      _pagedJson = null;
+      if (args.page == null && (typeof text !== "string" || JSON.stringify(text).length <= MAX_REPLY)) return text;
+      _pagedJson = String(text);
+    }
+    if (_pagedJson == null) throw new Error("no paged recording: ask for page 0 first");
+    const pages = Math.max(1, Math.ceil(_pagedJson.length / PAGE_CHARS));
+    if (page >= pages) throw new Error("recorder.page must be under " + pages);
+    return { page, pages, chars: _pagedJson.length, text: _pagedJson.slice(page * PAGE_CHARS, (page + 1) * PAGE_CHARS) };
+  }
+
   // apex26.* storage through GameStore when it is up (its broken-storage bookkeeping), else localStorage.
   const gs = () => (typeof GameStore !== "undefined" && GameStore.store ? GameStore.store : null);
   function raw(k) { try { const s = gs(); return s ? s.raw(k) : localStorage.getItem(k); } catch (_) { return null; } }
@@ -471,11 +523,12 @@ const ApexBridge = (function () {
     try { plan = JSON.parse(raw(BR.KEY) || "null"); } catch (_) { plan = null; }
     if (op === "status") {
       return plan && { test: plan.test, state: plan.state, i: plan.i, startedAt: plan.startedAt, finishedAt: plan.finishedAt,
-        legs: (plan.legs || []).map((l) => ({ label: l.label, state: l.state, reason: l.reason || null })) };
+        legs: (plan.legs || []).map((l) => ({ label: BenchSummary.legLabel(l), state: l.state, reason: l.reason || null })) };
     }
     if (op === "result") {
       return plan && { test: plan.test, state: plan.state, startedAt: plan.startedAt, finishedAt: plan.finishedAt,
-        facts: plan.facts || null, summary: plan.summary || null, scenes: plan.scenes || null };
+        facts: plan.facts || null, summary: plan.summary || null, scenes: plan.scenes || null,
+        pageLabs: activeLabs() };   // the page answering now: the run itself stores no lab flags
     }
     if (op === "leg") return plan && plan.legs ? plan.legs[Number(args.i) || 0] || null : null;
     throw new Error("bench.op must be tests, start, stop, status, result or leg");
@@ -1298,7 +1351,7 @@ const ApexBridge = (function () {
     gov,
     call,
     gpuTest: (a) => perfModule("GpuTestRun", typeof GpuTestRun !== "undefined" ? GpuTestRun : null, ["start", "stop", "status", "active"], a),
-    recorder: (a) => perfModule("PhoneRecorder", typeof PhoneRecorder !== "undefined" ? PhoneRecorder : null, ["start", "stop", "isOn", "json"], a),
+    recorder,
     ledger,
     reload: () => { laterReload(() => location.reload()); return { reloading: true }; },
     wait: (a) => new Promise((res) => { const ms = Math.max(0, Math.min(30000, Number(a && a.ms) || 0)); setTimeout(() => res({ waited: ms }), ms); }),

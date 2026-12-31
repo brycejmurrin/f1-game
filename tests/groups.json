@@ -1357,6 +1357,8 @@
     "tests/unit/perf-spans.test.mjs",
     "tests/unit/perf-strict-lanes.test.mjs",
     "tests/unit/perf-try.test.mjs",
+    "// Phone readings name what drew them: frames carries scale, tier and render mode, active ?lab= flags, fallback legs, recorder paging (#15635). VM, ~0.2 s.",
+    "tests/unit/phone-readings-honest.test.mjs",
     "tests/unit/phone-recorder.test.mjs",
     "tests/unit/phone-shipped-defaults.test.mjs",
     "tests/unit/phone-tap-floor-6600.test.mjs",

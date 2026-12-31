@@ -377,7 +377,7 @@ test("#5555: bench, a path pin, gpuTest and recorder wait for the lazy perf rig 
 
 test("bench starts a known BenchRun test and reads its plan back", async () => {
   const bench = fakeBench();
-  const b = load({ search: "", extra: { BenchRun: bench } });
+  const b = load({ search: "", extra: { BenchRun: bench, BenchSummary: { legLabel: (l) => l.label } } });
   assert.deepEqual((await b.api.handle({ cmd: "bench", args: { op: "start", test: "quick" } })).value, { started: "quick" });
   assert.deepEqual(bench.runs, ["quick"]);
   assert.equal((await b.api.handle({ cmd: "bench", args: { op: "start", test: "nope" } })).error, "unknown bench test: nope");
