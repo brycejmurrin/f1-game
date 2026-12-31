@@ -593,9 +593,9 @@ const PIN = {
       0.1496
     ],
     "fog": [
-      0.015518016,
-      0.0174962048,
-      0.03611782400000001
+      0.015,
+      0.017,
+      0.035
     ],
     "fogD": 0.004,
     "exp": 0.9,
@@ -610,7 +610,7 @@ const PIN = {
       0.00159,
       0.00477
     ],
-    "cloud": 0.54,
+    "cloud": 0.48200000000000004,
     "zenith": [
       0.01,
       0.02,
@@ -786,7 +786,7 @@ const PIN = {
       0.00159,
       0.00477
     ],
-    "cloud": 1,
+    "cloud": 0.972,
     "zenith": [
       0.01,
       0.02,
@@ -1287,6 +1287,27 @@ const PIN = {
     "base": 0.9
   }
 };
+
+test("clearing skies and stratus crossfade and release their weights on a weather change", () => {
+  const { G, atmo } = boot();
+  G.raceTimeOfDay = "night";
+  G.raceWeather = "wet";
+  atmo.applyRaceSettings();
+  const weights = () => [G.frameSky.dampAir, G.frameSky.stratus];
+  assert.deepEqual(weights(), [1, 0]);
+  G.raceWeather = "overcast";
+  atmo.applyRaceSettings(2);
+  assert.deepEqual(weights(), [1, 0]);
+  atmo.tick(1);
+  assert.deepEqual(weights(), [0.5, 0.5]);
+  atmo.tick(1);
+  assert.deepEqual(weights(), [0, 1]);
+  for (const wx of ["dry", "rain", "storm", "fog"]) {
+    G.raceWeather = wx;
+    atmo.applyRaceSettings();
+    assert.deepEqual(weights(), [0, 0], wx);
+  }
+});
 
 test("VM apply + tick snapshot per weather is unchanged", () => {
   const got = {};

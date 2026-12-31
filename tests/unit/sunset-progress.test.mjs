@@ -173,6 +173,24 @@ async function bootAtmo(opts = {}) {
 }
 const lapTo = (b, laps) => { b.player.prog = laps * b.G.track.total; b.atmo.tick(1 / 60); };
 
+test("a moving sunset keeps the new cloud deck as the weather fade destination", async () => {
+  const b = await bootAtmo();
+  b.G.raceWeather = "wet";
+  b.atmo.applyRaceSettings();
+  assert.equal(b.G.frameSky.dampAir, 1);
+  b.G.raceWeather = "overcast";
+  b.atmo.applyRaceSettings(2);
+  for (let i = 1; i <= 4; i++) {
+    b.player.prog = i * b.G.track.total;
+    b.atmo.tick(0.5);
+    if (i === 2) assert.equal(b.G.frameSky.stratus, 0.5);
+  }
+  assert.equal(b.G.frameSky.stratus, 1);
+  assert.equal(b.G.frameSky.dampAir, 0);
+  lapTo(b, 30);
+  assert.equal(b.G.frameSky.lastLight, 0);
+});
+
 test("Atmosphere: SUNSET → NIGHT runs dusk to night, floods switch on partway, only the frame moves", async () => {
   const b = await bootAtmo();
   b.atmo.applyRaceSettings();

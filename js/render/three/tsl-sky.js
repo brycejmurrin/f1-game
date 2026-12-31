@@ -293,7 +293,7 @@
       goldenK: uniform(0.0), goldenColor: v3(), lowK: uniform(0.0), lowColor: v3(),
       drift1: v2(), drift2: v2(), bankDrift: v2(), thickOff: v2(),
       covLo: uniform(0.0), cloudRich: uniform(0.0), defMix: uniform(0.0),
-      bankThresh: uniform(0.0), bankK: uniform(0.0),
+      bankThresh: uniform(0.0), bankK: uniform(0.0), deckShape: v2(),
       topK: uniform(0.0), topTint: v3(), topWarm: uniform(0.0), cloudBot: v3(),
       silverK: uniform(0.0), silverCol: v3(), washCol: v3(),
       mieK: uniform(0.0),
@@ -773,6 +773,16 @@
       s1(U.cloudSilver, sky.cloudSilver, 1);
       s1(U.coronaAureole, sky.coronaAureole, 1);
       s1(U.sunDiscSize, skySize(sky.sunDiscSize), 1);
+      // Equal cloud amounts can be a clearing shower or an unbroken sheet.
+      // Carry both blend weights through the fade, including the clock-only
+      // path. Respect a lowered cloud slider and reset when the profile leaves.
+      const deck = sstep(0.04, 0.50, U.cloud.value);
+      // The billow octave sleeps at night. Higher definition opens more
+      // wet gaps and softens the sheet's fill, exposing the deck beneath.
+      // At the slider extremes gap × 0.90 and sheet × 0.78 both stay below 1.
+      const detail = clamp01(+(sky.stars || 0)) * (Math.min(1.2, Math.max(0, sky.cloudDef ?? 1)) - 1);
+      D.deckShape.value.set(deck * clamp01(sky.dampAir || 0) * (1 + 0.50 * detail),
+        deck * clamp01(sky.stratus || 0) * (1 - 0.25 * detail));
       U.starSize.value = skySize(sky.starSize);
       U.starTwinkle.value = sky.starTwinkle !== undefined ? sky.starTwinkle : 1;
       U.moonDiscSize.value = skySize(sky.moonDiscSize);
@@ -1117,6 +1127,28 @@
           // Second FBM gives per-cloud thickness (thin = backlit, thick = dark).
           const thick = clamp((C ? thickN : fbm(cp2.mul(0.55).add(D.thickOff)))
             .mul(2.0).sub(0.55), 0.0, 1.0).toVar();
+          // Join thin tufts into a continuous stratus sheet. Reuse the
+          // existing samples inside the coverage gate, so clear rays still
+          // skip the thickness and self-shadow reads.
+          If(D.deckShape.y.greaterThan(0.001), () => {
+            const sheet = smoothstep(0.035, 0.21, up.add(f.sub(0.47).mul(0.11)));
+            const veil = sheet.mul(smoothstep(0.0, 0.11, cov)).mul(D.deckShape.y);
+            cov.addAssign(cov.oneMinus().mul(veil).mul(0.76));
+          });
+          // After a shower the thinner, diffuse parts open first. Cut the
+          // volume as well as the flat deck so stars and the sun appear only
+          // through the same holes. Keep the bank at the horizon intact.
+          If(D.deckShape.x.greaterThan(0.001), () => {
+            const breaks = smoothstep(0.36, 0.65, f.mul(0.72).add(thick.mul(0.28))).oneMinus();
+            const gap = breaks.mul(smoothstep(0.03, 0.16, up)).mul(D.deckShape.x);
+            // A wet day can have full cover. The gradient underneath has
+            // already gone grey, so restore the authored sky through breaks.
+            // Retain the horizon, direct sun and the existing night sky.
+            const blue = mix(U.horizon, U.zenith, smoothstep(0.03, 0.38, up));
+            const clear = gap.mul(overcast).mul(daytime.add(twilight)).mul(sd.mul(sd).oneMinus());
+            c.assign(mix(c, blue, clear.mul(0.84)));
+            cov.mulAssign(gap.mul(0.90).oneMinus());
+          });
           // SKY ATMO cloud self-shadow: the coverage one step toward the sun on the cloud plane (A.shOff),
           // Beer-attenuated, darkens the body of a cloud whose sunward side is deep. From the cache when
           // its window holds (the same texel channel as f), else one more per-pixel FBM.
@@ -1158,6 +1190,13 @@
             const hgN = pow(max(sd.mul(-1.5).add(1.5625), 1e-4), -1.5).mul(0.015625);
             lit.addAssign(D.silverCol.mul(hgN.mul(cov.mul(cov.oneMinus()).mul(4.0)).mul(thick.oneMinus()).mul(A.silK)));
           }
+          // A stratus ceiling has broad soft shading, with the densest
+          // underside above the horizon. Keep the dark moonlit deck dark.
+          If(D.deckShape.y.greaterThan(0.001), () => {
+            const edge = smoothstep(0.04, 0.18, up).mul(smoothstep(0.18, 0.56, up).oneMinus());
+            const ceiling = mix(cloudBot, cloudTop, thick.mul(-0.24).add(0.51));
+            lit.assign(mix(lit, ceiling.mul(edge.mul(0.31).oneMinus()), D.deckShape.y.mul(0.78)));
+          });
           // Twilight: broad warm wash. twilight is a uniform — 0 on default
           // day / night (GLX SKY_FS). Dawn/dusk still enter.
           If(twilight.greaterThan(0.001), () => {
