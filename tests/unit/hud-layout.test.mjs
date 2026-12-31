@@ -3635,3 +3635,79 @@ test("a second clearance pass on an unchanged HUD looks up no ELEMENTS row and n
   assert.deepEqual(pass(), ["#hud-limits"], "only the replaced node is asked again");
   assert.notEqual(next.props["--hud-clear-x"], "9px", "and the pass places the new node");
 });
+
+// #15620 H5: each displaced readout was written and read back on its own, one forced layout per piece.
+/** One clearReadouts over `boxes` ({ sel: [left, top, width, height, px per corrected px] }) and `obst`. `piecewise` is the reference walk. */
+function clearRun(boxes, obst, piecewise, collapsed = false) {
+  const one = "let placed = run(plan);";
+  assert.equal(SRC.split(one).length, 2, "the batched walk has one entry");
+  const els = {}, n = { forced: 0, dirty: false };
+  const rect = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h });
+  for (const [sel, [l, t, w, h, k = 1]] of Object.entries(boxes)) {
+    const el = els[sel] = fakeEl(); el.id = sel.slice(1);
+    const set = el.style.setProperty.bind(el.style), rm = el.style.removeProperty.bind(el.style);
+    el.style.setProperty = (p, v) => { n.dirty = true; set(p, v); };
+    el.style.removeProperty = (p) => { if (p in el.props) n.dirty = true; rm(p); };
+    el.getBoundingClientRect = () => {
+      if (n.dirty) { n.forced++; n.dirty = false; }
+      return rect(l + k * (parseFloat(el.props["--hud-clear-x"]) || 0), t + k * (parseFloat(el.props["--hud-clear-y"]) || 0), w, h);
+    };
+  }
+  const blocks = obst.map((r) => ({ id: "", hidden: false, getBoundingClientRect: () => rect(...r) }));
+  const ctx = { console, window: { innerWidth: 852, innerHeight: 393 },
+    document: { readyState: "loading", addEventListener() {}, getElementById: () => null,
+      body: { classList: { contains: () => false }, setAttribute() {}, getAttribute: () => null, hasAttribute: () => false },
+      querySelector: (sel) => els[sel] || null, querySelectorAll: (sel) => (sel.includes("#game-metrics") ? blocks : []) },
+    GameStore: { store: { get: (k, d) => d, set() { throw new Error("clearance must not save"); } } } };
+  if (els["#minimap"]) ctx.HudRelative = { phoneStackMap: () => els["#minimap"] };
+  loadDom(ctx);
+  vm.createContext(ctx); loadUiShape(ctx);
+  vm.runInContext((piecewise ? SRC.replace(one, "let placed = false;") : SRC) + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  ctx.HudLayout.clearReadouts();
+  if (collapsed) els["#announce"].setAttribute("data-lane-collapsed", "");
+  Object.assign(n, { forced: 0, dirty: true });   // measured: a repeat pass on a page this tick has written to
+  ctx.HudLayout.clearReadouts();
+  return { forced: n.forced, moved: Object.values(els).filter((el) => parseFloat(el.props["--hud-clear-x"]) || parseFloat(el.props["--hud-clear-y"])).length,
+    out: JSON.stringify(Object.entries(els).map(([sel, el]) => [sel, el.props, el.hasAttribute("data-col-drop"), el.hasAttribute("data-col-compact"), el.hasAttribute("data-lane-collapsed")])) };
+}
+const CLEARED = ["#hud-flag", "#announce", "#hud-limits", "#hud-strat", "#hud-rel", "#hud-inputs", "#hud-damage"];
+
+test("clearReadouts: displaced readouts share one read-back, at the spots the piece-by-piece walk gives (#15620 H5)", () => {
+  const boxes = Object.fromEntries(CLEARED.map((sel, i) => [sel, [20.3 + i * 7.77, 20.1 + i * 3.3, 90 + i, 24 + i]]));
+  const was = clearRun(boxes, [[0, 0, 150, 60]], true), now = clearRun(boxes, [[0, 0, 150, 60]], false);
+  assert.equal(now.out, was.out);
+  assert.ok(was.moved >= 5, "precondition: most pieces are displaced, " + was.moved);
+  assert.equal(was.forced, was.moved + 1, "before: the first read, then one forced layout per displaced piece");
+  assert.equal(now.forced, 2, "after: the first read, then one for all of them");
+});
+
+test("clearReadouts: RELATIVE's slot by the map reads the flag and radio where the batched walk puts them (#15620 H5)", () => {
+  const at = { "#minimap": [20, 12, 130, 90], ".hud-gaps": [160, 12, 80, 40], ".hud-top": [276, 8, 300, 50], "#hud-rel": [500, 200, 120, 60] };
+  const obst = [at["#minimap"], at[".hud-gaps"], at[".hud-top"]];
+  let under = 0;
+  for (let x = 0; x < 300; x += 12) {
+    const boxes = { ...at, "#hud-flag": [x, 60, 110, 26], "#announce": [x / 2, 80, 140, 30] };
+    for (const collapsed of [false, true]) {
+      const was = clearRun(boxes, obst, true, collapsed), now = clearRun(boxes, obst, false, collapsed);
+      assert.equal(now.out, was.out, `flag at ${x}, radio ${collapsed ? "collapsed" : "open"}`);
+      if (was.moved > 1) under++;
+      if (!collapsed) assert.ok(now.forced <= 2, `flag at ${x}: no fallback, the dry walk saw where they will paint (${now.forced} layouts)`);
+    }
+  }
+  assert.ok(under > 20, "precondition: the flag or radio and RELATIVE both move, " + under);
+});
+
+test("clearReadouts: the batched walk and the piece-by-piece walk agree on random layouts (#15620 H5)", () => {
+  let seed = 7, moved = 0, batched = 0, fell = 0;
+  const rnd = (lo, hi) => { seed = (seed * 16807) % 2147483647; return lo + (hi - lo) * (seed / 2147483647); };
+  for (let i = 0; i < 400; i++) {
+    const boxes = {};
+    // Every fourth layout has a piece whose correction does not paint 1:1 (a zoom or a saved scale).
+    for (const sel of CLEARED) if (rnd(0, 1) > .15) boxes[sel] = [rnd(-30, 700), rnd(-20, 330), rnd(40, 260), rnd(14, 90), i % 4 === 0 && rnd(0, 1) > .7 ? 1.4 : 1];
+    const obst = Array.from({ length: Math.floor(rnd(1, 9)) }, () => [rnd(0, 700), rnd(0, 320), rnd(40, 240), rnd(30, 130)]);
+    const was = clearRun(boxes, obst, true), now = clearRun(boxes, obst, false);
+    assert.equal(now.out, was.out, `layout ${i}: ${JSON.stringify({ boxes, obst })}`);
+    if (was.moved > 1) { moved++; if (now.forced <= 2) batched++; else fell++; }
+  }
+  assert.ok(batched > 100 && fell > 10, `both paths ran: ${batched} batched, ${fell} fell back, of ${moved}`);
+});
