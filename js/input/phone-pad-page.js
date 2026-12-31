@@ -63,7 +63,9 @@ const PhonePadPage = (function () {
     const text = (n, v) => { if (el[n] && el[n].textContent !== v) el[n].textContent = v; };
     const inRace = h.state === "race" || h.state === "count";
     text("gear", h.gear === 0 ? "N" : h.gear < 0 ? "R" : String(h.gear));
-    text("speed", inRace ? String(h.kmh) : "---");
+    const mph = h.mph !== undefined, unit = el.speed && el.speed.nextElementSibling;   // the <small> beside #h-speed
+    text("speed", inRace ? String(mph ? h.mph : h.kmh) : "---");
+    if (unit && unit.textContent !== (mph ? "MPH" : "KM/H")) unit.textContent = mph ? "MPH" : "KM/H";
     text("lap", h.flags & DASH.timeTrial ? "TT" : h.laps ? "LAP " + Math.min(Math.max(h.lap, 1), h.laps) + "/" + h.laps : "");
     text("pos", h.flags & DASH.retired ? "DNF" : h.flags & DASH.timeTrial ? "" : h.flags & DASH.quali ? "Q" : h.flags & DASH.practice ? "PRAC" : h.pos ? "P" + h.pos + "/" + h.cars : "");
     text("last", h.lastLapMs ? "LAST " + PhonePadCodec.fmtLap(h.lastLapMs) : "");
