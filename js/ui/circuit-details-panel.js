@@ -36,6 +36,10 @@ function paintMedal(t) {
   el.style.color = medal ? `var(--${medal}, var(--silver))` : "";
 }
 
+// The picker's rule (select-screen.js): a Season names the round the calendar does (SeasonCal.gpName: the 2026 real calendar
+// renames Barcelona's and Sepang's rounds), anywhere else the circuit's own name. One rule, so both screens say one name.
+function gpLabel(t) { return G.flow === "season" ? SeasonCal.gpName(t) : t.gp || ""; }
+
 function openTrackDetail() {
   const t = Tracks.LIST[G.trackIdx];
   if (!t) return;
@@ -44,7 +48,7 @@ function openTrackDetail() {
   // A meta stub reads "0 turns", blank map: repaint when it lands (#5890).
   whenCircuit(t, () => { if (!modal.hidden) openTrackDetail(); });
   const crns = TrackMaps.corners(t);
-  document.getElementById("track-detail-name").textContent = t.name + (t.gp ? "  ·  " + t.gp : "");
+  document.getElementById("track-detail-name").textContent = t.name + (gpLabel(t) ? "  ·  " + gpLabel(t) : "");
   // Canvas labels name this circuit, so each map reads distinctly to a screen reader.
   const mapCanvas = document.getElementById("track-detail-canvas");
   if (mapCanvas) mapCanvas.setAttribute("aria-label", t.name + " circuit layout diagram");

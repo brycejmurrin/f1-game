@@ -294,3 +294,18 @@ test("far terrain: the neighbour-bound shortcut emits the brute-force scan's flo
     assert.ok(hills > 100, "the fixture reaches the ramp and beyond");
   }
 });
+
+// #16098 D2: Circuit Details names the Grand Prix by the picker's rule: SeasonCal.gpName in a Season, the circuit's own name elsewhere.
+test("Circuit Details' GP name matches the picker in and out of a Season (#16098 D2)", () => {
+  const panel = readFileSync(path.join(ROOT, "js/ui/circuit-details-panel.js"), "utf8");
+  const fn = panel.match(/^function gpLabel\(t\) \{.*\}$/m);
+  if (!fn) throw new Error("circuit-details-panel.js lost its gpLabel rule");
+  const real = { sepang: "Bahrain GP", catalunya: "Barcelona-Catalunya GP" };
+  const SeasonCal = { gpName: (t) => real[t.id] || t.gp || "" };
+  const tracks = [{ id: "catalunya", gp: "Spanish GP" }, { id: "sepang", gp: "Malaysian GP" }, { id: "monza", gp: "Italian GP" }];
+  for (const flow of ["season", "gp"]) {
+    const ctx = vm.createContext({ G: { flow }, SeasonCal });
+    vm.runInContext(fn[0] + "\nglobalThis.gpLabel = gpLabel;", ctx, { filename: path.join(ROOT, "js/ui/circuit-details-panel.js") });
+    for (const t of tracks) assert.equal(ctx.gpLabel(t), flow === "season" ? SeasonCal.gpName(t) : t.gp, flow + " " + t.id);
+  }
+});
