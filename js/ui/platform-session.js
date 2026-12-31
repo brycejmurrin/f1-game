@@ -307,7 +307,7 @@ function wirePhone() {
     history.replaceState(history.state, "", url.href);
     queueMicrotask(() => openSettingsPage("appearance"));
   }
-  $("mb-steerphone").onclick = () => { openSettingsPage("controls"); if (!active()) button.onclick(); };
+  $("mb-steerphone").onclick = () => { active() || button.onclick(); openSettingsPage("controls"); const s = () => button.scrollIntoView?.(); typeof setTimeout < "u" ? setTimeout(s) : s(); };
 }
 
 const live = () => G.state === "race" || G.state === "count";

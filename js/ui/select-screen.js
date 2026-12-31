@@ -189,11 +189,9 @@ if (!ctxLostNotice) {
   dismiss.setAttribute("aria-expanded", "true");
   ctxLostNotice.append(title, detail, retry, dismiss);
   els.overlay.appendChild(ctxLostNotice);
-  // Match #save-warning placement when overlays.css has no dedicated rule yet.
   Object.assign(ctxLostNotice.style, {
-    position: "fixed", zoom: "normal", zIndex: "8500", top: "max(8px, env(safe-area-inset-top, 0px))", left: "50%",
-    transform: "translateX(-50%)", width: "min(48rem, calc(100vw - 16px))", display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: "8px", padding: "8px",
+    position: "fixed", top: "max(8px, env(safe-area-inset-top, 0px))", left: "50%",
+    transform: "translateX(-50%)", width: "min(48rem, calc(100vw - 16px))", display: "grid", gap: "8px", padding: "8px",
     border: "1px solid rgba(255, 209, 128, 0.72)", borderRadius: "8px",
     background: "rgba(25, 18, 8, 0.96)", color: "#fff3d6", fontSize: "12px",
   });

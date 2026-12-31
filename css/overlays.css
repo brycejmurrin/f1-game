@@ -496,7 +496,7 @@ body.in-race #save-warning,
 body:has(> dialog[open]) #save-warning,
 body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 /* The words stack in the first column; the three buttons span both rows. */
-#save-warning strong { grid-column: 1; color: #ffd180; letter-spacing: var(--ls-2); }
+#save-warning strong, #ctx-lost-notice strong { grid-column: 1; color: #ffd180; letter-spacing: var(--ls-2); }
 #save-warning-detail { grid-column: 1; min-width: 0; }
 /* --tap, the house comfort floor (44 px, 52 on touch) — not --tap-min, the
    24 px WCAG minimum: these are the only way to keep a session's progress. */
@@ -505,7 +505,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   border-radius: var(--r-pill); background: var(--plate-hover); color: var(--ink-on-accent);
   font: inherit; font-weight: 800;
   grid-row: 1 / span 2;
-}
+} #ctx-lost-notice { align-items: center; grid-template-columns: minmax(0, 1fr) auto auto; zoom: normal; z-index: var(--z-save-warning); } #ctx-lost-notice span { grid-column: 1; min-width: 0; } #ctx-lost-notice button { grid-row: 1 / span 2; }
 /* DISMISSED: the banner folds to its own toggle (#save-dismiss, now reading
    NOT SAVING, aria-expanded=false) in the same top-centre spot, so the warning
    and the way back to RETRY / EXPORT stay one tap away without the full bar. */

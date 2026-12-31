@@ -163,6 +163,8 @@
 #sel-inner[data-shape="tall"] #sel-track-search {
   flex: 1 0 100%; min-width: 0; width: 100%;
 }
+/* Wide/desktop sheets wrap when the Daily + Steward chips exceed --sheet-w; compact phone keeps nowrap pan-x. */
+#sel-inner:not([data-density="compact"]) #sel-track-filter { flex-wrap: wrap; }
 
 /* THE STRIP. One .track-row per circuit — a flag over a name — in a single
    row that pans sideways; snap so a flick settles on whole tiles. Group
@@ -895,6 +897,7 @@
 #sel-preview-rec:empty { display: none; }
 #sel-preview-elev {
   display: block; width: 100%;
+  flex: 0 0 auto;
   height: calc(var(--chip-h) * 0.9);
   border-radius: var(--r-sm);
   background: var(--plate);
