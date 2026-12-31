@@ -1,0 +1,1 @@
+Fixed: in the wet, AI cars brake for corners in time at the highest pace settings, and slow for the pits and the safety car within what their tyres can hold. The pit-stop time estimate and the trail-braking tip allow for a wet road, cars dropped into a wet race start at a speed the road can take, and slicks no longer lose twice from wheelspin off a wet line.
