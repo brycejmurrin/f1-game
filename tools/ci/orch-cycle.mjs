@@ -49,6 +49,7 @@ import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { mergeLabel } from "./lib/merge-status.mjs";
 import { fleetRole } from "./lib/roles.mjs";
 import { api } from "./github-api.mjs";
+import { DEPLOY_JOB } from "./lib/deploy-tip.mjs";
 import { readPages } from "./pr-review-read.mjs";
 
 export const DEFAULT_DIR = "artifacts/logs/orch-cycle";
@@ -110,16 +111,21 @@ export function readDeployTipCheckRuns(request, { sha, maxPages = TIP_CHECK_MAX_
   };
   const { items, error: readError } = readPages(checked, `commits/${sha}/check-runs?filter=latest`, { pick: (j) => j?.check_runs, total: (j) => j?.total_count, max: maxPages });
   const error = readError || (items.length !== count ? `read ${items.length} of ${count} check run(s)` : count ? "" : "no check run on the tip yet");
-  const bad = items.filter(tipRunActs);
+  // A new tip's checks register one by one: until pages.yml's `deploy` job has one, "all green" is only "so far".
+  const bad = [...items.filter(tipRunActs), ...(items.some((r) => r.name === DEPLOY_JOB) ? [] : [{ name: DEPLOY_JOB, status: "unregistered", conclusion: null }])]
+    .sort((a, b) => TIP_WAIT(a) - TIP_WAIT(b));
   const act = bad.map((r) => `${r.name.replace(/\s+/g, " ")} ${r.status} ${r.conclusion ?? "null"}`);
   return { act, bad, truncated: Boolean(error), error };
 }
 
-/** `2 failure, 7 cancelled, 1 running`: failures first. Every other conclusion keeps its own word. Pure. */
+/** Is this check only unfinished or cancelled (a wait), not a check that ended badly (a red)? Pure. */
+const TIP_WAIT = (r) => Number(r.status !== "completed" || r.conclusion === "cancelled");
+
+/** `2 failure, 7 cancelled, 1 running`: reds first, as `bad` is sorted. Every other conclusion keeps its own word. Pure. */
 function tipTally(bad) {
   const n = new Map();
   for (const r of bad) { const k = r.status === "completed" ? r.conclusion : r.status === "in_progress" ? "running" : r.status; n.set(k, (n.get(k) || 0) + 1); }
-  return [...n].sort(([a], [b]) => (b === "failure") - (a === "failure")).map(([k, c]) => `${c} ${k}`).join(", ");
+  return [...n].map(([k, c]) => `${c} ${k}`).join(", ");
 }
 
 /** The tip step's last line after a COMPLETE read of a tip that is not green; `failed` accepts exit 1 only with it. */
@@ -217,7 +223,7 @@ export function trainCard(results) {
   // #15021 R25: green is a tip step that RAN and printed nothing; a timeout or failure with empty stdout is unread.
   const tipRes = results.find((r) => r.name === "tip");
   const cut = !tipRes || (tipRes.code !== undefined && failed(tipRes));
-  const checks = tip.filter((l) => !l.startsWith("= "));
+  const checks = tip.filter((l, i) => !(i === tip.length - 1 && TIP_HOLD.test(l)));
   // #16207: only a check that ended badly is RED; a tip whose checks are all running or cancelled is a HOLD.
   const waiting = checks.length && checks.every((l) => / (completed cancelled|\S+ null)$/.test(l));
   const tipLine = !cut && tip.length ? `tip ${waiting ? "HOLD" : "RED"}: ${checks.slice(0, 2).join("; ")}${checks.length > 2 ? ` (+${checks.length - 2})` : ""}`
@@ -276,6 +282,8 @@ export function routineActs(results, kind = "full") {
   if (kind === "full") {
     if (gone("sweep")) acts.push(`ready-sweep ${gone("sweep")}`);
     else if (lines("sweep", /^= ready-sweep: hold\b/).length) acts.push("launch nothing: ready-sweep reads a queue hold");
+    else if (tip === "unread") acts.push("launch nothing: the deploy tip is unread");
+    else if (tip === "hold") { const n = lines("sweep", /^LAUNCHABLE #\d+/).length; if (n) acts.push(`${n} issue(s) held by the tip above: orchestrator-brief §Launch precedence row 1 (a red: its fixer and nothing else; a building tip: wait)`); }
     else { const n = lines("sweep", /^LAUNCHABLE #\d+/).length; if (n) acts.push(`${n} launchable issue(s): launch per orchestrator-brief §Launch precedence, each logged with board-log.mjs --launch`); }
   }
   const q = lines("queue", /^= queue (hold|unknown)\b/)[0];
@@ -325,6 +333,7 @@ export function codexActions(results) {
   out.push(tip === "unread" ? "3. launch nothing: the deploy tip is unread"
     : tip === "hold" ? `3. launch nothing: ${tipHoldLine(results)}`
     : hold ? "3. launch nothing: ready-sweep reads a queue hold"
+    : results.some((r) => r.name === "sweep" && failed(r)) ? "3. launch nothing: ready-sweep failed"
     : launch.length ? `3. ${launch.length} launchable issue(s): unattended launches off. For an authorized attended launch use \`${CODEX_LAUNCH} reserve\`, park, bind and deliver once. Verify before edits and pushes`
       : "3. launch: no launchable issue");
   out.push(needs.length ? `4. ${needs.length} Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact \`decision:\` line), else \`needs-decision\` + one comment`
@@ -469,6 +478,13 @@ export function saveSessions(files, { now = new Date(), outDir = path.resolve(RO
   return 0;
 }
 
+/** The cycle's last line and exit code: 3 a step failed, 1 the tip is held, 0 neither. Pure. */
+export function cycleVerdict(results, secs = 0) {
+  const bad = results.filter(failed), held = tipState(results) === "hold";
+  return { code: bad.length ? 3 : held ? 1 : 0,
+    line: `= orch-cycle ${results.length} step(s) in ${secs}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}${held ? `; ${tipHoldLine(results)}` : ""}` };
+}
+
 export async function main(argv) {
   const sessions = [], save = [];
   let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S, host = "claude", list = false, routine = "", triggers = "", blocks = "", train = false;
@@ -526,9 +542,9 @@ export async function main(argv) {
   if (host === "codex") console.log(codexActions(results).join("\n"));
   if (train) console.log(["### train card", ...trainCard(results)].join("\n"));
   if (routine) console.log(routineActs(results, routine).join("\n"));
-  const bad = results.filter(failed), held = tipState(results) === "hold";
-  console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}${held ? `; ${tipHoldLine(results)}` : ""}`);
-  return bad.length ? 3 : held ? 1 : 0;
+  const { code, line } = cycleVerdict(results, Math.round((Date.now() - t0) / 1000));
+  console.log(line);
+  return code;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

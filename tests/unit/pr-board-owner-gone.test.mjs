@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, needsOrchUnread, MAX_BOARD_COMMENT_PAGES, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr, parseArgs, coverageRecorded } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, needsOrchUnread, printedExit, MAX_BOARD_COMMENT_PAGES, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr, parseArgs, coverageRecorded } from "../../tools/ci/pr-board.mjs";
 import { blockScope } from "../../tools/ci/lib/roles.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
@@ -273,7 +273,7 @@ test("measureNeedsOrch keeps requests on earlier pages and degrades on an unread
 
 // #16207: the Board (#1780) carries needs-orchestrator and 2,402 comments; ordinary histories keep the 10-page cap.
 /** A fake snapshot of one labelled item with `total` comments: comment 5 asks, the newest acks it. */
-function boardSnap(total, { number = 1780, over = {}, recount = total, tail = null, pr = false } = {}) {
+function boardSnap(total, { number = 1780, over = {}, recount = total, tail = null, pr = false, listedAt } = {}) {
   const at = (id) => new Date(Date.parse("2026-10-14T00:00:00Z") + id * 60_000).toISOString();
   const body = (id) => (id === 5 ? "request-id: old-ask-1" : id === total ? "orchestrator-ack: old-ask-1" : "orchestrator: note");
   const calls = [], warmed = [];
@@ -281,7 +281,7 @@ function boardSnap(total, { number = 1780, over = {}, recount = total, tail = nu
     prefetch: (urls) => warmed.push(...urls),
     get: (p) => {
       calls.push(p);
-      if (p.startsWith("issues?")) return { json: [{ number, comments: total, title: "Board", created_at: at(0), ...(pr ? { pull_request: {} } : {}) }] };
+      if (p.startsWith("issues?")) return { json: [{ number, comments: total, title: "Board", created_at: at(0), updated_at: listedAt ?? at(total), ...(pr ? { pull_request: {} } : {}) }] };
       if (p === `issues/${number}`) return typeof recount === "object" ? recount : { json: { comments: recount } };
       return tail || { error: `unexpected ${p}` };
     },
@@ -328,14 +328,37 @@ test("#16207: an incomplete Board history is unknown, and the scan says so", () 
     [{ recount: 2403, tail: { error: "HTTP 502" } }, "comments added during the read: HTTP 502"],
     [{ recount: 2403, tail: { json: [{ id: 2403 }] } }, "comments added during the read: malformed comment data"],
     [{ recount: 2403, tail: { json: [] } }, "comments: read 2402, GitHub now counts 2403"],
+    [{ listedAt: "soon" }, "comments: the listing has no updated_at to check the read against"],
   ]) {
     const scan = boardSnap(2402, opts).scan();
     assert.equal(scan.rows[0].readError, error);
     assert.deepEqual(needsOrchUnread(scan), [`#1780: ${error}`]);
+    assert.equal(printedExit({ rows: [] }, scan), 4);
     assert.match(needsOrchLines(scan.rows)[0], /^NEEDS-ORCH #1780 .* unknown /);
   }
   assert.deepEqual(needsOrchUnread({ error: "HTTP 401", rows: [] }), ["HTTP 401"]);
   assert.deepEqual(needsOrchUnread(null), [], "--pr runs no scan");
+  assert.deepEqual([printedExit({ rows: [] }), printedExit({ rows: [{ number: 1, readError: "x" }] }), printedExit({ rows: [] }, { rows: [] })], [0, 4, 0]);
+});
+
+test("#16207: a deletion hidden by an addition is an incomplete read, not a full count", () => {
+  // Comment 5 goes after page 12 is read and one arrives: pages 13+ shift, 1201 is never seen, and 2402 still equals 2402.
+  const at = (id) => new Date(Date.parse("2026-10-14T00:00:00Z") + id * 60_000).toISOString();
+  const over = {};
+  for (let page = 13; page <= 25; page++) over[page] = (rows) => ({ json: rows.map((c) => C(c.id + 1, at(c.id + 1), "orchestrator: note")) });
+  const scan = boardSnap(2402, { over }).scan();
+  assert.equal(scan.rows[0].readError, "comments: 2401 of the 2402 listed were read (one was deleted during the read)");
+});
+
+test("#16207: an open PR the unlabelled scan cannot read makes the scan incomplete", () => {
+  const scan = (snap) => measureNeedsOrch({ get: () => ({ json: [] }), ...snap }, NOW);
+  const prs = { openPrs: () => ({ json: [{ number: 8 }] }) };
+  const many = scan({ ...prs, pr: () => ({ json: { number: 8, comments: 1001 } }) });
+  assert.deepEqual(needsOrchUnread(many), ["#8: comments: 11 pages exceed the 10-page limit"]);
+  assert.equal(printedExit({ rows: [] }, many), 4);
+  assert.deepEqual(needsOrchUnread(scan({ ...prs, pr: () => ({ error: "HTTP 502" }) })), ["#8: HTTP 502"]);
+  assert.deepEqual(needsOrchUnread(scan({ openPrs: () => ({ error: "HTTP 503" }), pr: () => null })), ["open PRs: HTTP 503"]);
+  assert.deepEqual(needsOrchUnread(scan({ openPrs: () => ({ json: [], truncated: true }), pr: () => null })), ["open PRs: only the first 0 were listed"]);
 });
 
 test("#16207: a comment added while the Board is read is still seen", () => {
