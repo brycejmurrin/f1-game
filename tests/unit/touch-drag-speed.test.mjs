@@ -102,6 +102,20 @@ test("at rest the drag range is the old fixed fraction, with the assist on or of
   assert.equal(knobOnly, off, "ADAPTIVE BUTTONS off keeps the static range at rest");
 });
 
+test("TOUCH SENSITIVITY: the same finger travel steers twice as much at 0.06 and half as much at 0.24", () => {
+  const steerAt = (frac) => {
+    const { Input, onCanvas } = arm(0);
+    if (frac !== undefined) Input.setTouchRange(frac);
+    onCanvas("touchstart", { changedTouches: [{ identifier: 1, clientX: 200, clientY: 40 }] });
+    onCanvas("touchmove", { changedTouches: [{ identifier: 1, clientX: 200 + DEAD + BASE * 0.4, clientY: 40 }] });
+    return Input.steer(1);
+  };
+  const base = steerAt();
+  assert.ok(Math.abs(base - 0.4) < 1e-9, "0.4 of the default range is 0.4 lock: " + base);
+  assert.ok(Math.abs(steerAt(0.06) - base * 2) < 1e-9, "0.06 is a flick: " + steerAt(0.06));
+  assert.ok(Math.abs(steerAt(0.24) - base / 2) < 1e-9, "0.24 is a sweep: " + steerAt(0.24));
+});
+
 test("mid speed doubles the range when the assist is full on, high speed widens it further", () => {
   const rest = rangeAt(0, { adapt: 1, touch: 1 });
   const mid = rangeAt(REF, { adapt: 1, touch: 1 });
