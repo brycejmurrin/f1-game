@@ -201,6 +201,7 @@ const SettingsNav = (function () {
 
   function create(_store, onSelect) {
     Log.info("game", "SettingsNav.create");
+    const d = document;
     let current = "home", generation = 0, /** @type {ReturnType<typeof SettingsSearch.create> | null} */ search = null;
     // The index door that opened a page. A dialog does not know about focus
     // changes inside its own sheet, so keep this explicitly and restore it on
@@ -241,11 +242,11 @@ const SettingsNav = (function () {
         // SheetShape and rotation can reflow this page after focus returns.
         // Follow those size changes only until the player's next interaction.
         const observer = new ResizeObserver(() => {
-          if (request !== generation || document.activeElement !== el || !visible(el)) { stopRestore(); return; }
+          if (request !== generation || d.activeElement !== el || !visible(el)) { stopRestore(); return; }
           // The sheet can change WIDTH between pages (a phone at 70 %): the saved offset only fits the settled one (#5358).
           // Null-guard: a missing body must not throw — that would skip stop() and leave the window capture listeners.
           if (scroll != null) {
-            const body = document.getElementById("pm-settings-body");
+            const body = d.getElementById("pm-settings-body");
             if (body) body.scrollTop = scroll;
           }
           el.scrollIntoView({ block: "nearest" });
@@ -258,8 +259,8 @@ const SettingsNav = (function () {
         };
         stopRestore = stop;
         for (const type of events) window.addEventListener(type, stop, { capture: true, passive: true });
-        observer.observe(panel(current) || document.getElementById("pm-settings-index"));
-        const body = document.getElementById("pm-settings-body");
+        observer.observe(panel(current) || d.getElementById("pm-settings-index"));
+        const body = d.getElementById("pm-settings-body");
         if (body) observer.observe(body);
       }
       return placed;
@@ -273,7 +274,7 @@ const SettingsNav = (function () {
       return null;
     }
     function focusPage(id) {
-      if (id === "home") return quietFocus(originDoor) || quietFocus(firstIn(document.getElementById("pm-settings-index")));
+      if (id === "home") return quietFocus(originDoor) || quietFocus(firstIn(d.getElementById("pm-settings-index")));
       const pages = panels();
       return quietFocus(firstIn(pages[id]));
     }
@@ -295,8 +296,8 @@ const SettingsNav = (function () {
       // paints every region during boot. In-sheet page changes do not flip
       // hidden, so they still arm the timer. querySelector, not getElementById:
       // the unit DOM creates missing ids.
-      const sheet = typeof document !== "undefined" && document.querySelector
-        ? document.querySelector("#pmsettings") : null;
+      const sheet = typeof document !== "undefined" && d.querySelector
+        ? d.querySelector("#pmsettings") : null;
       if (!sheet || sheet.hidden) return;
       if (typeof window === "undefined" || !window.ScrollFade) return;
       if (scrollFadeTimer) clearTimeout(scrollFadeTimer);
@@ -340,7 +341,7 @@ const SettingsNav = (function () {
         asked.then((ok) => ok, () => false).then((ok) => {
           // Closing hides this sheet; reopening calls showCurrent and owns a
           // new generation, even if the old audio request is still loading.
-          const settings = document.getElementById("pmsettings");
+          const settings = d.getElementById("pmsettings");
           if (request === generation && !(settings && settings.hidden)) show(want, focus, after, ok === false ? "failed" : "ok", isCurrent);
           // A stale completion must not drop pendingEnter; a newer show() for the same page still owns the frame.
         });
@@ -348,27 +349,30 @@ const SettingsNav = (function () {
       }
       if (pendingEnter?.target === id && pendingEnter.frame) stack.push(pendingEnter.frame);
       if (pendingEnter?.target === id) pendingEnter = null;
-      const index = document.getElementById("pm-settings-index");
+      const index = d.getElementById("pm-settings-index");
       if (id === "home") {
         for (const [door, field, hint] of [
           ["controls", "steer", "Pedals, bindings · Steering"],
           ["driving", "coach", "Gears, assists · Coach"],
           ["display", "hudprofile", "Map, views · HUD"],
         ]) {
-          const small = document.getElementById("pm-open-" + door)?.querySelector("small");
-          const option = document.getElementById("pm-" + field + "-sel")?.selectedOptions?.[0];
-          if (small && option) small.textContent = hint + ": " + option.textContent.trim();
+          const small = d.getElementById("pm-open-" + door)?.querySelector("small");
+          if (small && door === "controls" && d.body?.classList?.contains("desktop")) small.textContent = "Pedals, bindings";
+          else if (small) {
+            const option = d.getElementById("pm-" + field + "-sel")?.selectedOptions?.[0];
+            if (option) small.textContent = hint + ": " + option.textContent.trim();
+          }
         }
       }
       // Capture the door before it is hidden. This also makes a programmatic
       // SettingsNav.show("audio") behave like a click when called from home.
       if (id !== "home" && current === "home" && index && !originDoor) {
-        const active = document.activeElement;
+        const active = d.activeElement;
         originDoor = active && index.contains && index.contains(active) ? active : null;
       }
       if (current !== "home" && current !== id) fireLeave(current);
       current = id;
-      const title = document.getElementById("dlg-settings");
+      const title = d.getElementById("dlg-settings");
       if (title) title.textContent = breadcrumb(id);
       if (index) index.hidden = id !== "home";
       const pages = panels();
@@ -393,7 +397,7 @@ const SettingsNav = (function () {
       if (id === "progress" && badges) badges.render();
       fireEnter(id);
       mountReset(id, pages[id]);
-      const body = document.getElementById("pm-settings-body");
+      const body = d.getElementById("pm-settings-body");
       if (body) body.scrollTop = 0;
       // A callback may disable/reflow controls (KeyBinds and audio do this),
       // so run it before resolving the page's focus target.
@@ -409,7 +413,7 @@ const SettingsNav = (function () {
     function mountReset(id, panel) {
       if (!panel || !dep.SettingsExport || !["controls", "advanced", "driving", "display", "appearance", "a11y", "audio", "graphics", "files"].includes(id)) return;
       if (panel.querySelector("[data-reset-settings]")) return;
-      const button = document.createElement("button"); button.type = "button";
+      const button = d.createElement("button"); button.type = "button";
       button.setAttribute("data-reset-settings", id);
       const label = id === "files" ? "RESET ALL PREFERENCES…" : "RESET " + routes[id].title + "…";
       button.textContent = label;
@@ -421,8 +425,8 @@ const SettingsNav = (function () {
           const before = dep.SettingsExport;
           if (before && await before.ready()) {
             // #6263: a late bundle must not pull focus off a newer control.
-            const ae = document.activeElement, moved = !!ae && ae !== button && ae !== document.body;
-            if (request === generation && !panel.hidden && !document.getElementById("pmsettings")?.hidden) dep.SettingsExport.resetRow(id, button, { focus: !moved });
+            const ae = d.activeElement, moved = !!ae && ae !== button && ae !== d.body;
+            if (request === generation && !panel.hidden && !d.getElementById("pmsettings")?.hidden) dep.SettingsExport.resetRow(id, button, { focus: !moved });
           } else button.textContent = retry;
         } catch (_) { button.textContent = retry; }
         finally { button.disabled = false; }
@@ -437,8 +441,8 @@ const SettingsNav = (function () {
       let n = panel?.querySelector("#" + noteId);
       if (!failed && !n) return;
       if (!n) {
-        if (!panel || typeof document.createElement !== "function") return;
-        n = document.createElement("p"); n.id = noteId;
+        if (!panel || typeof d.createElement !== "function") return;
+        n = d.createElement("p"); n.id = noteId;
         n.className = "adv-help"; n.setAttribute("role", "status");
         panel.insertBefore(n, panel.firstChild);
       }
@@ -460,7 +464,7 @@ const SettingsNav = (function () {
         const parent = stack.pop();
         show(parent.page, false);
         originDoor = parent.origin;
-        const body = document.getElementById("pm-settings-body");
+        const body = d.getElementById("pm-settings-body");
         if (body) body.scrollTop = parent.scroll;
         // A rotation or scale change can move the launcher beyond its saved
         // offset. Keep the returning control visible in the current layout.
@@ -480,7 +484,7 @@ const SettingsNav = (function () {
         show(id, true, () => { if (onSelect) onSelect(id); return typeof after === "function" && after(); });
         return;
       }
-      const frame = current !== "home" ? { page: current, door, origin: originDoor, scroll: document.getElementById("pm-settings-body")?.scrollTop || 0 } : null;
+      const frame = current !== "home" ? { page: current, door, origin: originDoor, scroll: d.getElementById("pm-settings-body")?.scrollTop || 0 } : null;
       pendingEnter = { target: id, frame };
       originDoor = door;
       // LAZY_AUDIO: MUSIC & SOUND's SettingRows demote the static ‹ › chevrons.
@@ -493,10 +497,10 @@ const SettingsNav = (function () {
       if (search) search.cancel();
       enter(id, door);
     };
-    const index = document.getElementById("pm-settings-index");
+    const index = d.getElementById("pm-settings-index");
     if (index && !index.querySelector("h3")) {
       for (const first of index.querySelectorAll("[data-settings-category]")) {
-        const heading = document.createElement("h3");
+        const heading = d.createElement("h3");
         heading.className = "pm-group-h";
         heading.textContent = first.dataset.settingsCategory;
         index.insertBefore(heading, first);
@@ -508,7 +512,7 @@ const SettingsNav = (function () {
     show("home", false);
     const searchMod = dep.SettingsSearch;
     if (searchMod) search = searchMod.create({
-      host: document.getElementById("pm-settings-index"), show, onSelect,
+      host: d.getElementById("pm-settings-index"), show, onSelect,
       onLeave: (fn) => leaveFns.push(fn),
     });
     // One setting, one home (UI audit 2026-10-18): a second mention elsewhere is
@@ -517,12 +521,12 @@ const SettingsNav = (function () {
     // the way a search result does.
     if (!jumpWired && typeof document !== "undefined") {
       jumpWired = true;
-      document.addEventListener("click", (e) => {
+      d.addEventListener("click", (e) => {
         const b = e.target && e.target.closest ? e.target.closest("[data-settings-jump]") : null;
         if (!b || !live) return;
         const target = b.getAttribute("data-jump-target");
         enterLive(b.getAttribute("data-settings-jump"), b,
-          () => { const searchMod = dep.SettingsSearch; return searchMod ? searchMod.reveal(document.querySelector("#" + target)) : false; });
+          () => { const searchMod = dep.SettingsSearch; return searchMod ? searchMod.reveal(d.querySelector("#" + target)) : false; });
       });
     }
     enterLive = enter;

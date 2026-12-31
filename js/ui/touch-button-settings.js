@@ -165,8 +165,8 @@ const TouchButtonSettings = (() => {
     scope.className = "adv-help"; scope.id = host.id + "-scope";
     button.setAttribute("aria-describedby", scope.id); section.appendChild(scope);
     const palette = [["default", "DEFAULT"], ...Object.keys(PedalTravel.colors).map(k => [k, k.toUpperCase()])];
-    const idle = choice("idleColor", "IDLE BORDER COLOR", palette);
-    const pressed = choice("pressedColor", "PRESSED COLOR", palette);
+    const idle = choice("idleColor", "IDLE BORDER COLOUR", palette);
+    const pressed = choice("pressedColor", "PRESSED COLOUR", palette);
     // PRESS MODE (#6365): the paired phone's BOOST / OVERTAKE / AERO. TOGGLE is the race HUD's tap.
     const latch = choice("latch", "PRESS MODE", [["toggle", "TOGGLE"], ["hold", "HOLD"]]);
     const latchHelp = node("p"); latchHelp.className = "adv-help"; latchHelp.id = host.id + "-latch-help";

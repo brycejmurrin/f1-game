@@ -237,8 +237,8 @@ const HudArrange = (() => {
     function paintColor() {
       const value = HudLayout.colors.read()[colorPart.value];
       colorInput.value = value || "#ffffff";
-      colorInput.title = value ? "Custom color " + value : "Using the default color";
-      colorInput.setAttribute("aria-label", value ? "Custom color for the selected part" : "Choose color. The selected part uses its default color.");
+      colorInput.title = value ? "Custom colour " + value : "Using the default colour";
+      colorInput.setAttribute("aria-label", value ? "Custom colour for the selected part" : "Choose colour. The selected part uses its default colour.");
       colorReset.disabled = !value;
     }
     function selectColors() {

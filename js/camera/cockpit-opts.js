@@ -441,7 +441,7 @@ function initUI() {
     "Apply a coordinated cockpit, or mix individual options below. HISTORIC uses leather, gauges, a round wheel and no halo.", preset, setPreset);
   const C = CHOICES;
   row("pm-helmet-visor", "HELMET VISOR", C.visor.values, C.visor.labels,
-    "Optional see-through shield in HELMET camera only. CLEAR adds a curved rim and faint reflections; TINTED adds your chosen lens color and intensity. OFF removes the visor and its frame: a plain, unframed helmet view. In helmet view, tap TEAR on the visor edge to peel one clear film; the number is how many films remain. Hold TEAR to toggle AUTO tear-off when grime builds up.", visor, setVisor);
+    "Optional see-through shield in HELMET camera only. CLEAR adds a curved rim and faint reflections; TINTED adds your chosen lens colour and intensity. OFF removes the visor and its frame: a plain, unframed helmet view. In helmet view, tap TEAR on the visor edge to peel one clear film; the number is how many films remain. Hold TEAR to toggle AUTO tear-off when grime builds up.", visor, setVisor);
   row("pm-helmeteye", "HELMET EYE POSITION", C.helmetEye.values, C.helmetEye.labels,
     "Tucked moves your eyes down and forward. Upright moves them up and back. Forward keeps your usual eye height. Fine-tune the field of view in Camera Tuner.", helmetEye, setHelmetEye);
   row("pm-helmetmount", "CAMERA MOUNT", C.helmetMount.values, C.helmetMount.labels,
@@ -470,10 +470,10 @@ function initUI() {
   row("pm-visorshape", "VISOR OPENING", C.visorShape.values, C.visorShape.labels,
     "Choose how much of the road is visible through a clear or tinted visor.", visorShape, setVisorShape);
   section = subgroup(optics, () => visor() === "smoke");
-  row("pm-visor-color", "TINT COLOR", C.visorColor.values, C.visorColor.labels,
-    "Choose the lens color for a tinted visor.", visorColor, setVisorColor);
+  row("pm-visor-color", "TINT COLOUR", C.visorColor.values, C.visorColor.labels,
+    "Choose the lens colour for a tinted visor.", visorColor, setVisorColor);
   row("pm-visor-intensity", "TINT INTENSITY", C.visorIntensity.values, C.visorIntensity.labels,
-    "Choose how much lens color covers the road, from a trace to a deep tint.", visorIntensity, setVisorIntensity);
+    "Choose how much lens colour covers the road, from a trace to a deep tint.", visorIntensity, setVisorIntensity);
   section = optics;
   row("pm-visor-refraction", "VISOR REFRACTION", C.visorRefraction.values, C.visorRefraction.labels,
     "Distortion through the shield in HELMET camera with CLEAR or TINTED visor. OFF keeps the road undistorted.", visorRefraction, setVisorRefraction);
