@@ -82,8 +82,11 @@ The `retest` row re-runs only the unit
 files BOTH the newer tip merges and the PR select, plus the touched `tests/unit` files (#5597), so "too broad to re-test
 at merge" now means the two sides really share that much; one PR's own wide selection no longer refuses it.
 
-The fixer is never held, and needs no click from Bryce: branch from the red tip (or `sync-pr --onto-red-tip`) so the
-head CONTAINS the red commit, add `deploy:red` to the PR, then flip ready and add `land` in that order. `base` passes
+The fixer is never held, and needs no click from Bryce. Its PR holds ONLY the repair: no other flaky test, timing entry
+or test change (those go in a second PR), and it opens ready, so one CI run counts (#16007 row 1: #15902 carried three
+extras and ran CI twice, about 50 min). Branch from the red tip (or `sync-pr --onto-red-tip`) so the head CONTAINS the
+red commit; after `open-pr.mjs`, add `deploy:red`, flip ready at once (steward §Land 3's call, no wait for draft CI),
+then add `land`, in that order. `base` passes
 on the label plus that ancestry, and the PR's own green CI on top of the red is the proof. An infrastructure red (a
 runner, mirror or setup failure) holds the same way and clears on a re-run of the train, on the daily `pages.yml`
 cron, or through that same route with any PR whose CI is green on the tip.

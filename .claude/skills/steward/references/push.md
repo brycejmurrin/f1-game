@@ -51,8 +51,8 @@ Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the com
   a refusal is classifier-denied as routing around it.
 - After each push, `subscribe_pr_activity` on the PR you own and arm ONE `send_later` of ≤ 50 minutes as the backstop
   for a missed CI wake (AGENTS.md rule 13); re-arm only after a state change. Ignore `subscription.created`
-  and per-job `check_run` events. A `workflow_dispatch` run or a dependency's merge wakes no PR subscription:
-  [host-watch.md](host-watch.md).
+  and per-job `check_run` events. A `workflow_dispatch` run wakes no PR subscription, and another PR's
+  merge wakes only a subscription to that PR or its train: [host-watch.md](host-watch.md).
 
 ## Red reads
 
