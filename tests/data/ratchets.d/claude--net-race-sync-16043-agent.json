@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/net/lobby.js": {
+      "lines": -11
+    }
+  },
+  "tree": {
+    "assertPinsAll": 1,
+    "eagerCodeBytes": -16
+  }
+}

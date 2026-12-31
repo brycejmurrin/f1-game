@@ -9,6 +9,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 
 const SOURCE = await readFile(new URL("../../js/net/lobby.js", import.meta.url), "utf8");
 const LOBBY_CODES = await readFile(new URL("../../js/net/lobby-codes.js", import.meta.url), "utf8");
@@ -34,7 +35,7 @@ function deferred() {
 }
 
 function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transportStatus, handshake, parts,
-                   rendezvous, net = { raceSettings: {}, qualiNet: {} }, gProps, href = "https://x.test/play?renderer=glx#keep=1&vs=invite" } = {}) {
+                   rendezvous, net = { raceSettings: {}, qualiNet: {}, driveTune: {} }, gProps, href = "https://x.test/play?renderer=glx#keep=1&vs=invite" } = {}) {
   const elements = new Map();
   const element = (id) => {
     const kids = [];
@@ -4347,6 +4348,83 @@ test("a room carries the host's WIND: applied for the room, never saved, the gue
   } finally { h.lobby.cancel(); }
   assert.equal(level, "real", "the guest's own level is restored");
   assert.ok(!writes.includes("wind"), "the room never touches the saved WIND");
+});
+
+// ── OVERALL SPEED (#16043 N1): the host's pace rules the room ─────────────────
+// G.PACE here is game.js's own accessor, run in the lobby's realm: the setter is what a slider or a preset hits mid-race.
+function livePace(h, own) {
+  const accessor = gameSource().split("\n").find((l) => l.startsWith("  get PACE() ") && l.includes("set PACE(v)"));
+  h.context.driveTune = Object.assign(h.net.driveTune, { PACE: own }); h.context.GameCams = { init() {} }; h.context.vTop = () => 1;
+  const g = vm.runInContext("({ " + accessor + " })", h.context, { filename: absSrc(GAME_REL) });
+  Object.defineProperty(h.G, "PACE", Object.assign(Object.getOwnPropertyDescriptor(g, "PACE"), { configurable: true }));
+  h.elements.set("pm-pace", { id: "pm-pace", disabled: false });
+  return h.elements.get("pm-pace");
+}
+
+test("#16043 N1: a guest races at the host's OVERALL SPEED and gets its own back on leave", async () => {
+  const { h, s } = await connectedGuest({ receiveSettings: false });
+  const slider = livePace(h, 1.2), writes = [];
+  h.G.store = { get: (k, d) => d, set: (k) => writes.push(k), rawDel() {} };
+  try {
+    s.deliver("settings", initialGuestSettings({ pace: 0.84 }));
+    assert.equal(h.G.PACE, 0.84, "the host's pace moves the guest's car");
+    assert.equal(slider.disabled, true, "the slider is off while the room rules it");
+    h.G.PACE = 1.26;   // a driving preset re-applies the saved slider
+    assert.equal(h.G.PACE, 0.84, "nothing on this phone moves the room's pace");
+    s.deliver("settings", initialGuestSettings({ pace: 1, revision: 1 }));
+    assert.equal(h.G.PACE, 1);
+    assert.ok(h.elements.get("vs-race-note").textContent.startsWith("Host changed Overall speed."), "the room names the change");
+    for (const bad of ["1", 0, -1, 9, true]) {
+      s.deliver("settings", initialGuestSettings({ pace: bad, laps: 9, revision: 2 }));
+      assert.equal(h.G.raceLaps, 3, `pace ${JSON.stringify(bad)} rejects the payload whole`);
+      assert.equal(h.G.PACE, 1);
+    }
+  } finally { h.lobby.cancel(); }
+  assert.equal(h.G.PACE, 1.26, "the guest's own latest value is back");
+  assert.equal(slider.disabled, false);
+  assert.equal(writes.indexOf("pace"), -1, "the room never touches the saved slider");
+  h.G.PACE = 1.1;
+  assert.equal(h.G.PACE, 1.1, "and the slider is the player's again");
+});
+
+test("#16043 N1: an older host sends no pace, and the guest keeps its own", async () => {
+  const { h, s } = await connectedGuest({ receiveSettings: false });
+  const slider = livePace(h, 1.2);
+  try {
+    s.deliver("settings", initialGuestSettings());
+    h.lobby.setReady(true);
+    assert.equal(h.lobby.roomState().selfReady, true, "the room still works without the field");
+    assert.equal(h.G.PACE, 1.2);
+    assert.equal(slider.disabled, false);
+    h.G.PACE = 1.1;
+    assert.equal(h.G.PACE, 1.1);
+  } finally { h.lobby.cancel(); }
+});
+
+test("#16043 N1: the host publishes its pace, a change clears READY, and the race holds it", async () => {
+  const h = await readyHostRoom();
+  const slider = livePace(h, 0.84);
+  let stop = null;
+  h.G.startRace = async () => ({ ok: true });
+  h.G.netPlay = { start: (o) => { stop = o.onStop; return { ok: true }; }, hostStart() {} };
+  const settings = () => h.fixtureSession.sent.filter((m) => m.t === "settings").at(-1).d;
+  const ready = () => { h.fixtureSession.deliver("ready", { ready: true, revision: settings().revision }); h.lobby.setReady(true); };
+  try {
+    h.lobby.roomChanged("rules"); ready();
+    assert.equal(settings().pace, 0.84);
+    h.G.PACE = 1;   // the host may still move it in the room
+    assert.equal(h.lobby.startFromRoom(), false, "guests must see the new speed first");
+    assert.equal(settings().pace, 1);
+    ready();
+    assert.equal(h.lobby.startFromRoom(), true);
+    await settle(h);
+    h.G.PACE = 1.3;
+    assert.equal(h.G.PACE, 1, "the host cannot speed up its own car mid-race either");
+    assert.equal(slider.disabled, true);
+    stop();
+    assert.equal(h.G.PACE, 1.3, "its own value rules again after the race");
+    assert.equal(slider.disabled, false);
+  } finally { h.lobby.cancel(); }
 });
 
 test("the host publishes its WIND level (#14495)", async () => {
