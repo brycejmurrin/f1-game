@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
+import { GAME_PATH, GAME_REL } from "../helpers/game-source.mjs";
 
 // THE ARC MUST NOT REACH THE DRIVER (AGENTS.md §Physics). Nothing derived from
 // track curvature may affect the player with assists off, and every consumer
@@ -107,7 +108,99 @@ test("every curvature call site is on the ledger: a new read in a classified fil
   }
   assert.deepEqual(found, SITES,
     "curvature call-site counts changed — classify the new/removed site in docs/PHYSICS.md §Curvature channels, then update SITES");
-  assert.equal(found["js/game.js"], 10, "game.js: 1 driving-line adapter + the player-path/AI-only reads, all classified");
+});
+
+// GAME.JS BY FUNCTION (#14929). SITES and TOKENS total a whole file, so in js/game.js — player path and AI path in
+// one file — deleting an AI-only read and adding a player-path one kept both totals and passed. GAME_SITES pins each
+// `.curvature(` call by enclosing function AND argument text; GAME_TOKENS pins the token count per function. Both also
+// see the curvature under its short name: `S.k`, and a bare `k` in any function that takes it from the step bag
+// (`const { …, k, … } = S`) or binds it to a curvature read. A function missing here must have none: that is
+// updateCarLongitudinal and every other player-path helper.
+const GAME_SITES = [
+  "coast: Tracks.curvature(track, wrapS(c.s + 30))",                              // a finished car's kinematic cruise
+  "drivingLineApi: Tracks.curvature(trk, s)",                                     // broadcast-only: the drawn line
+  "updateCar: Tracks.curvature(track, c.s)",                                      // S.k / kCur: AI, the drawn body, assists
+  "updateCar: Tracks.curvature(track, wrapS(c.s + 40))",                          // AI-only: ERS boost
+  "updateCar: Tracks.curvature(track, wrapS(c.s + 60))",                          // AI-only: overtake fire
+  "updateCarBrakePlan: Tracks.curvature(track, ss)",                              // AI-only: the brake look
+  "updateCarLateral: Tracks.curvature(track, wrapS(c.s + _atk.toTurnIn + 10))",   // AI-only: the next corner (kTurn)
+  "updateCarLateral: Tracks.curvature(track, wrapS(c.s + _atk.toTurnIn + 30))",
+  "updateCarLateral: Tracks.curvature(track, wrapS(c.s + _atk.toTurnIn + 55))",
+  "updateCarLateral: Tracks.curvature(track, wrapS(c.s + clamp(c.speed * 0.7, 18, 70)))", // AI-only: lane target
+];
+const GAME_TOKENS = {
+  "<top>": 9, frenetH: 1, freeTrackMeshes: 1, drivingLineApi: 4,   // wiring, geometry, the drawn line
+  updateCar: 11, updateCarBrakePlan: 8, updateCarLateral: 32,      // AI arms and the kCur cache
+  updateCarBicycle: 8,                                             // kPath: multiplied by ROAD_FOLLOW (ships 0)
+  updateCarAdvance: 1, coast: 1,
+};
+// js/game.js declares its functions at column 0 and closes them with a column-0 brace; what is outside one is "<top>".
+function byFunction(code) {
+  const out = [];
+  let cur = null;
+  for (const line of code.split("\n")) {
+    const m = /^(?:async )?function\*? *([\w$]+)/.exec(line);
+    if (m) out.push(cur = { name: m[1], text: "" });
+    else if (!cur) out.push(cur = { name: "<top>", text: "" });
+    cur.text += line + "\n";
+    if (cur.name !== "<top>" && (/^\}/.test(line) || (m && /\}\s*;?\s*$/.test(line)))) cur = null;
+  }
+  return out;
+}
+const HOLDS_K = /\{[^{}]*\bk\b[^{}]*\}\s*=\s*S\b|\bk\s*=\s*(?:S\.k\b|Tracks\.curvature\s*\()/;
+function gameLedger(src) {
+  const sites = [], tokens = {};
+  for (const { name, text } of byFunction(codeOnly(src))) {
+    for (const m of text.matchAll(/\b[A-Za-z_$][\w$]*\.curvature\s*\(/g)) {
+      let i = m.index + m[0].length, depth = 1;
+      while (i < text.length && depth) { if (text[i] === "(") depth++; else if (text[i] === ")") depth--; i++; }
+      sites.push(`${name}: ${text.slice(m.index, i).replace(/\s+/g, " ")}`);
+    }
+    const n = tokenHits(text) + (text.match(/\bS\.k\b/g) || []).length
+      + (HOLDS_K.test(text) ? (text.match(/(?<![.\w$])k\b/g) || []).length : 0);
+    if (n) tokens[name] = (tokens[name] || 0) + n;
+  }
+  return { sites: sites.sort(), tokens };
+}
+const gameSrc = () => fs.readFileSync(GAME_PATH, "utf8");
+
+test("js/game.js: every curvature read is classified by the function it sits in, not only counted", () => {
+  const { sites, tokens } = gameLedger(gameSrc());
+  assert.equal(sites.length, SITES[GAME_REL], "the per-function split lost or invented a call site");
+  assert.deepEqual(sites, GAME_SITES.slice().sort(),
+    "a curvature read moved, changed or appeared in js/game.js — classify it in docs/PHYSICS.md §Curvature channels, then update GAME_SITES");
+  assert.deepEqual(tokens, GAME_TOKENS,
+    "a function of js/game.js reads curvature (or the racing line, or the step bag's k) a different number of times — classify it, then update GAME_TOKENS");
+});
+
+test("fixture: a read swapped from the AI path to the player path is red though the file totals stay equal (#14929)", () => {
+  const src = gameSrc(), base = gameLedger(src);
+  const into = "function updateCarLongitudinal(c, dt, S) {\n";
+  const inject = (text, add) => {
+    const out = text.replace(into, () => into + add);
+    assert.notEqual(out, text, "updateCarLongitudinal moved — update this fixture");
+    return out;
+  };
+  const without = src.replace("Tracks.curvature(track, wrapS(c.s + 60))", "0");
+  assert.notEqual(without, src, "the AI's overtake-fire read moved — update this fixture");
+  const call = inject(without, "  const bend = Tracks.curvature(track, c.s);\n");
+  assert.equal(callSites(call), callSites(src), "the file total cannot see the swap");
+  assert.equal(tokenHits(call), tokenHits(src), "nor can the token total");
+  assert.notDeepEqual(gameLedger(call).sites, base.sites);
+  assert.notDeepEqual(gameLedger(call).tokens, base.tokens);
+  // The same function keeps its count, but not its argument: an AI-only look-ahead turned into a read at the car.
+  const here = src.replace("Tracks.curvature(track, wrapS(c.s + 60))", "Tracks.curvature(track, c.s)");
+  assert.deepEqual(gameLedger(here).tokens, base.tokens);
+  assert.notDeepEqual(gameLedger(here).sites, base.sites);
+  // The curvature under its short name, and the racing-line LUTs.
+  for (const add of ["  const bend = S.k;\n", "  const { k } = S; c.speed -= k;\n", "  const w = track.lineW[0];\n",
+    "  const x = track.line[0];\n", "  const x = G.track.lineIn[0] - track.lineOut[0];\n"]) {
+    assert.notDeepEqual(gameLedger(inject(src, add)).tokens, base.tokens, `missed ${add.trim()}`);
+  }
+  // Moving a `k` use inside updateCarBicycle itself: one more read is one more count.
+  const more = src.replace("const kPath = k / hFrenet;", "const kPath = k / hFrenet; steer += k;");
+  assert.notEqual(more, src, "kPath's line moved — update this fixture");
+  assert.notDeepEqual(gameLedger(more).tokens, base.tokens);
 });
 
 test("no table row names a file that no longer reads curvature (no ghosts)", () => {
@@ -129,13 +222,15 @@ test("no table row names a file that no longer reads curvature (no ghosts)", () 
 // quality (`attackQ`). #10399 (X1) widened it: a destructured `pathK`, an aliased LUT (`const cv = track.curv;
 // cv[i]` — `.curv` bare, not only `.curv[`), the baked distance to the next turn-in (`toTurnIn`), the TLX line
 // corners (`lineCorners`), the AI corner-speed model (`cornerSpeed`) and the curated apex fractions (`def.turns`).
+// #14929 added the racing-line LUTs themselves (`track.line`, `.lineW`, `.lineIn`, `.lineOut`). `.line` counts on a
+// track only: telemetry-replay's `lap.line[i]` and the scripts' `.line` strings are other things.
 // TOKENS pins the bare-token count per file on comment-stripped source; every
 // file with hits must be a table row or a bullet of docs/PHYSICS.md §Curvature channels "Token ledger",
 // and a raised count is a red test until the new hit is classified there and the number raised HERE.
-const TOKEN_RE = /\bkCur\b|\bkPath\b|\bpathK\b|\blineRoadK\b|\blineK\b|\bTrackLine\.|\.curv\b|\bcurvature\b|\bbankAngle\b|\bfrenetH\b|\bkTurn\b|\battackQ\b|\btoTurnIn\b|\blineCorners\b|\bcornerSpeed\b|\bdef\.turns\b/g;
+const TOKEN_RE = /\bkCur\b|\bkPath\b|\bpathK\b|\blineRoadK\b|\blineK\b|\bTrackLine\.|\.curv\b|\bcurvature\b|\bbankAngle\b|\bfrenetH\b|\bkTurn\b|\battackQ\b|\btoTurnIn\b|\blineCorners\b|\bcornerSpeed\b|\bdef\.turns\b|\b(?:track|trk|tr)\.line\b|\.lineW\b|\.lineIn\b|\.lineOut\b/g;
 const tokenHits = (src) => (codeOnly(src).match(TOKEN_RE) || []).length;
 const TOKENS = {
-  "js/agent/agentview-corners.js": 4, "js/agent/agentview.js": 6, "js/agent/apex.js": 12,
+  "js/agent/agentview-corners.js": 4, "js/agent/agentview.js": 6, "js/agent/apex.js": 13,
   "js/audio/driving-cues.js": 3, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 4,
   "js/camera/vantage.js": 3, "js/car/car-wheels.js": 1,
   "js/circuits/scenery/abudhabi.js": 3, "js/circuits/scenery/bahrain.js": 4, "js/circuits/scenery/baku.js": 1,
@@ -144,7 +239,7 @@ const TOKENS = {
   "js/circuits/scenery/kyalami.js": 1, "js/circuits/scenery/qatar.js": 1, "js/circuits/scenery/singapore.js": 1,
   "js/circuits/scenery/suzuka.js": 1, "js/circuits/scenery/vegas.js": 1, "js/data/telemetry-view.js": 1,
   "js/editor/designer.js": 2, "js/editor/followup-tools.js": 1, "js/editor/insight.js": 8, "js/editor/randomise.js": 2,
-  "js/editor/scenery-preview.js": 2, "js/editor/track-themes.js": 1, "js/editor/validate.js": 9, "js/game.js": 65,
+  "js/editor/scenery-preview.js": 2, "js/editor/track-themes.js": 1, "js/editor/validate.js": 9, "js/game.js": 67,
   "js/garage/exterior-geometry.js": 3, "js/input/adaptive-assists.js": 1, "js/learn-drills/aero.js": 3, "js/learn-drills/charge.js": 1, "js/learn-drills/dive.js": 1,
   "js/learn-drills/grip.js": 2, "js/learn-drills/harvest.js": 1, "js/learn-drills/lines.js": 8,
   "js/learn-drills/sim-drill.js": 1,
@@ -154,10 +249,10 @@ const TOKENS = {
   "js/physics/collide.js": 2, "js/physics/debris-world.js": 4, "js/race/car-fields.js": 11, "js/race/coach-lap-tracker.js": 1,
   "js/race/driving-coach.js": 2, "js/race/pit-geom.js": 2, "js/race/pit-strategy.js": 2, "js/race/quali-model.js": 8, "js/race/race-insights.js": 1,
   "js/race/flying-start.js": 2, "js/race/real-race-boot.js": 3, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
-  "js/render/three/tlx.js": 1, "js/render/three/tsl-fx.js": 3, "js/render/three/tsl-surface.js": 1, "js/track/build-worker.js": 1,
-  "js/track/core/line.js": 35, "js/track/core/mesh.js": 1, "js/track/core/pit.js": 13, "js/track/core/spline.js": 3, "js/track/core/surface.js": 9,
+  "js/render/three/tlx.js": 1, "js/render/three/tsl-fx.js": 3, "js/render/three/tsl-surface.js": 4, "js/track/build-worker.js": 1,
+  "js/track/core/line.js": 50, "js/track/core/mesh.js": 4, "js/track/core/pit.js": 13, "js/track/core/spline.js": 3, "js/track/core/surface.js": 9,
   "js/track/scenery/build-props.js": 13, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4,
-  "js/track/scenery/structures.js": 3, "js/track/tracks.js": 9,
+  "js/track/scenery/structures.js": 3, "js/track/tracks.js": 10,
   "js/ui/circuit-details-panel.js": 1, "js/ui/loading-screen.js": 1, "js/ui/track-maps.js": 11,
 };
 const ledgerBullets = () => {
@@ -177,7 +272,7 @@ test("token ledger: every file's curvature-token count is pinned and classified"
   }
   assert.ok(Object.keys(found).length >= 30, "token extraction looks broken");
   assert.deepEqual(found, TOKENS,
-    "curvature-token counts (kCur/kPath/pathK/lineRoadK/lineK/TrackLine./.curv/curvature/bankAngle/frenetH/kTurn/attackQ/toTurnIn/lineCorners/cornerSpeed/def.turns) changed — classify the " +
+    "curvature-token counts (kCur/kPath/pathK/lineRoadK/lineK/TrackLine./.curv/curvature/bankAngle/frenetH/kTurn/attackQ/toTurnIn/lineCorners/cornerSpeed/def.turns/track.line/lineW/lineIn/lineOut) changed — classify the " +
     "new hit in docs/PHYSICS.md §Curvature channels (a table row or a Token ledger bullet), then update TOKENS");
   const classified = new Set([...tableRows(), ...ledgerBullets()]);
   const unclassified = Object.keys(found).filter((f) => !classified.has(f));
@@ -222,6 +317,10 @@ test("fixture: each curvature route injected into player-forces.js is red on bot
     lineCorners: "\nconst __lc = track.lineCorners;\n",
     cornerSpeed: "\nconst __v = AiDrive.cornerSpeed(k, 30);\n",
     defTurns: "\nconst __t = G.track.def.turns[0];\n",
+    // #14929: the racing-line LUTs read directly.
+    lineLut: "\nconst __x = G.track.line[i];\n",
+    lineW: "\nconst __w = trk.lineW[i];\n",
+    lineInOut: "\nconst __d = track.lineIn[i] - track.lineOut[i];\n",
   };
   for (const [name, inj] of Object.entries(ROUTES)) {
     const src = base + inj;   // appended: always code, never inside a block comment

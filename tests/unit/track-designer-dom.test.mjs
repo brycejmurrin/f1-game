@@ -1825,6 +1825,16 @@ test("START FROM… cards hydrate a metadata-only circuit before drawing its out
   b.D.close();
 });
 
+test("SPAN WIDTH with no range never says shift-click to a touch player (#15718)", () => {
+  for (const coarse of [false, true]) {
+    const b = bootScreen();
+    b.ctx.matchMedia = b.ctx.window.matchMedia = (q) => ({ matches: coarse && q === "(pointer: coarse)", addEventListener() {} });
+    openGreen(b); b.D.setMode("edit");
+    walk(b.root).find((e) => e.id === "td-spanw-up").click();
+    assert.match(msgText(b), coarse ? /tap RANGE, then two points/ : /shift-click a second/);
+  }
+});
+
 // ── Authoring: SPIRAL m, SPAN WIDTH m, the SELECTED TURN's BANK ° ──
 const rowOf = (root, label) => walk(root).find((e) => e.classList.contains("td-row") && e.children[0] && e.children[0].textContent === label);
 const stepBy = (row, n) => { const b = row.children[n > 0 ? 3 : 1]; for (let i = 0; i < Math.abs(n); i++) b.click(); };

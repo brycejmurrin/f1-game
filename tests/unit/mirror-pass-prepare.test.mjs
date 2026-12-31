@@ -189,3 +189,18 @@ test("race preparation reports frames, gaps, refusals and pass time after the wa
   assert.ok(p.passMs >= 80 && p.lastPassMs >= 40, `the passes' own time: ${p.passMs} / ${p.lastPassMs}`);
   assert.equal(p.endMs, Math.round(h.clock.t - 1000), "ended when the drawn pass finished");
 });
+
+// R16 (#15357): a backend that loses its mirror target says so through mirrorState().dead.
+test("a mirror that fails comes down and is not drawn again", () => {
+  const h = boot({ mode: "on", cam: "cockpit" });
+  for (let i = 0; i < 4; i++) h.render();
+  assert.equal(h.frameEl.hidden, false, "the mirror is up before the failure");
+  h.gfx.mirrorState = () => ({ dead: true, ready: false });
+  for (let i = 0; i < 8; i++) { h.clock.t += 500; h.render(); }
+  assert.equal(h.frameEl.hidden, true, "no empty frame stays on screen");
+  assert.equal(h.mp.state().shown, false);
+  const begins = () => h.calls.filter((c) => c[0] === "begin").length;
+  const after = begins();
+  for (let i = 0; i < 4; i++) { h.clock.t += 500; h.render(); }
+  assert.equal(begins(), after, "no more passes into the dead target");
+});

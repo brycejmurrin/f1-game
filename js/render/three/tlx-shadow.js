@@ -768,7 +768,12 @@
         for (let i = 0; i < iCast.length; i++) kids[k++] = iCast[i];
         kids.length = k;   // exact: three walks every entry
         castScene.children = kids;
+        // Depth only: draw order cannot change the map. With sorting off three skips the per-caster depth, the list sort
+        // and the position scan for a missing boundingSphere. Never global: the lit scene relies on order (#15619 R3).
+        const sort0 = renderer.sortObjects;
+        renderer.sortObjects = false;
         try { renderer.render(castScene, shadowCam); } finally {
+          renderer.sortObjects = sort0;
           if (depth0 !== undefined) renderer._callDepth = depth0;
           castScene.children = all;
           kids.fill(null);   // release loaned casters even if this is the track's last pass; length = 0 would regrow it every pass

@@ -12,9 +12,10 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 
-function panel() {
+function panel(coarse = false) {
   const { document } = makeDom();
-  const ctx = vm.createContext({ document, TrackShape: { spanIndices: (a, b, n) => (b < 0 ? [a] : Array.from({ length: ((b - a + n) % n) + 1 }, (_, i) => (a + i) % n)) } });
+  const window = { matchMedia: (q) => ({ matches: coarse && q === "(pointer: coarse)" }) };
+  const ctx = vm.createContext({ document, window, TrackShape: { spanIndices: (a, b, n) => (b < 0 ? [a] : Array.from({ length: ((b - a + n) % n) + 1 }, (_, i) => (a + i) % n)) } });
   loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext(fs.readFileSync(absSrc("js/editor/selection-panel.js"), "utf8"), ctx, { filename: absSrc("js/editor/selection-panel.js") });
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -45,4 +46,15 @@ test("THROUGH POINT with a start extends the range from it", () => {
   end.value = "10";
   end.dispatchEvent({ type: "change" });
   assert.deepEqual(calls, [[4, 9]]);
+});
+
+test("the POINT hint names Shift-click with a mouse only; touch is told about RANGE (#15718)", () => {
+  const text = (coarse) => {
+    const { p, state } = panel(coarse);
+    p.refresh({ ...state(-1, -1), selectionMode: "point" });
+    return p.root.children.map((c) => c.textContent).join(" ");
+  };
+  assert.match(text(false), /Shift-click another point for a range/);
+  assert.doesNotMatch(text(true), /shift-click/i);
+  assert.match(text(true), /Use RANGE for a section/);
 });

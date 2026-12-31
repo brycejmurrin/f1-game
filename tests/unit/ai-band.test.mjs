@@ -102,6 +102,13 @@ test("applyVmax is a no-op at factor 0", () => {
   assert.equal(r.bandNow, 0);
 });
 
+// #14976 R19: every other check is an upper bound, which a band that adds nothing also passes.
+test("applyVmax raises vmax by the factor, up to the ceiling", () => {
+  assert.ok(Math.abs(AiBand.applyVmax(70, 0.05, 0.9, 1).vmax - 73.5) < 1e-9, "below the ceiling: the whole 5 %");
+  assert.ok(Math.abs(AiBand.applyVmax(70, 0.18, 0.9, 1).vmax - 70 / 0.9) < 1e-9, "18 % is cut to the 1 / 0.9 the ceiling leaves");
+  assert.equal(AiBand.applyVmax(70, 0.18, 1, 1).vmax, 70, "a car already at the ceiling gains nothing");
+});
+
 test("applyVmax caps a banded easy car at BAND_CEIL", () => {
   const paceScale = 0.95 * 0.96;   // the easy row's ai x corner (#6565 AI1; was 0.851 x 0.97)
   const r = AiBand.applyVmax(70, 0.18, paceScale, 1);

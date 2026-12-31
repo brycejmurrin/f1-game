@@ -599,7 +599,7 @@ test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => s
     const short1 = mk("short-1", 80);
     const short2 = mk("short-2", 80);
     const logPath = path.join(dir, "suite.log");
-    const result = await runToolingFast([long, short1, short2], { jobs: 2, order: "list", logPath });
+    const result = await runToolingFast([long, short1, short2], { jobs: 2, order: "list", logPath, readLoad1: () => 0 });
     assert.equal(result.ok, true);
     const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
     const idx = (name, action) => history.findIndex((e) => e.name === name && e.action === action);
@@ -1433,7 +1433,7 @@ assert.ok(fs.existsSync(${JSON.stringify(other)}), "ordinary files must run conc
     const a = mk("ordinary-a", rendezvous(markerA, markerB));
     const b = mk("ordinary-b", rendezvous(markerB, markerA));
     const logPath = path.join(dir, "suite.log");
-    const result = await runToolingFast([a, isolatedA, b, isolatedB], { jobs: 2, order: "list", isolatedFiles: [isolatedA, isolatedB], logPath });
+    const result = await runToolingFast([a, isolatedA, b, isolatedB], { jobs: 2, order: "list", isolatedFiles: [isolatedA, isolatedB], logPath, readLoad1: () => 0 });
     assert.equal(result.ok, true);
     assert.equal(result.passed, 4); assert.equal(result.failed, 0); assert.equal(result.notStarted, 0);
     const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);

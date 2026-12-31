@@ -1,5 +1,5 @@
 // #15322 fleet check, on what the emitters actually place, all 52 circuits:
-//   1. wall / fence / guardrail panels meet their neighbours. Each panel used to be
+//   1. wall / fence / guardrail / catchFence (#15499) panels meet their neighbours. Each panel used to be
 //      as long as the centreline stride while standing further out, so the outside of
 //      a bend opened up: 1 m or more on 44 circuits, 10.6 m at Korea, 16.2 m at Baku.
 //   2. every braking, corner-number and speed board faces the approaching car and
@@ -20,12 +20,14 @@ const { scope } = require(path.join(ROOT, "tools/lib/circuit-scope.cjs"));
 
 const GAP_MAX = 0.3;      // metres between two neighbouring panels, along the run
 const NEAR_ROAD = 20;     // metres: a run further out is scenery, not trackside
-const STRIDE = { wall: 6, fence: 5, guardrail: 4 };   // each emitter's nominal walk
+const STRIDE = { wall: 6, fence: 5, guardrail: 4, catchFence: 12 };   // each emitter's nominal walk
 // The widest stride any of them walks is 15 m (the strided street fence). Two panels of
 // one call further apart than this have stations between them that an earlier run laid.
 const NEXT = 16;
+// Pairs the fleet must measure per kind; a stand's catch fence is short, so it has few (411).
+const PAIRS_MIN = { wall: 1000, fence: 1000, guardrail: 1000, catchFence: 350 };
 const CULLED_MAX = 223;   // fleet count 2026-12-29; 255 before #15322
-const PANEL = /^(wall\||fence-mesh\||guardrail-rail\|)/;
+const PANEL = /^(wall\||fence-mesh\||guardrail-rail\||catch-fence\|)/;
 
 /** Build `id`, recording each barrier call's panels (null = refused) and each board's parts. */
 function record(env, id) {
@@ -94,8 +96,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const DIGIT = (p) => Math.max(...p.col) < 0.2;   // the black segments
 
-const bad = { gap: [], sign: [], pit: [] };
-const seen = { pairs: { wall: 0, fence: 0, guardrail: 0 }, culled: 0, signs: 0, pitRuns: 0, tens: 0 };
+const bad = { gap: [], end: [], sign: [], pit: [] };
+const seen = { pairs: { wall: 0, fence: 0, guardrail: 0, catchFence: 0 }, culled: 0, signs: 0, pitRuns: 0, tens: 0, ends: 0 };
 const IDS = scope(MANIFEST.CIRCUITS), FLEET = IDS.length === MANIFEST.CIRCUITS.length;
 
 before(() => {
@@ -107,6 +109,19 @@ before(() => {
     for (const { c, k, g } of openings(calls, n, track.total / n)) {
       seen.pairs[c.kind]++;
       if (g >= GAP_MAX) bad.gap.push(`${id} ${c.kind} gap=${c.gap} side=${c.side} at ${(k / n).toFixed(3)}: ${g.toFixed(2)} m`);
+    }
+    // A catch fence's outer ends stay put: half a stride past the first and last station (#15499).
+    for (const c of calls) {
+      if (c.kind !== "catchFence" || c.panels.length < 2) continue;
+      const half = Math.max(1, Math.round(STRIDE.catchFence * n / track.total)) * track.total / n / 2;
+      for (const [p, dir] of [[c.panels[0], -1], [c.panels.at(-1), 1]]) {
+        if (!p) continue;
+        seen.ends++;
+        const r = [track.rx[p.k], track.rz[p.k]], w = track.hw[p.k] + c.gap;   // the station: the anchor on the fence line
+        const at = [track.px[p.k] + r[0] * c.side * w, track.pz[p.k] + r[1] * c.side * w];
+        const reach = dir * ((p.o[0] - at[0]) * p.t[0] + (p.o[2] - at[1]) * p.t[2]) + p.len / 2;
+        if (Math.abs(reach - half) > 0.1) bad.end.push(`${id} gap=${c.gap} side=${c.side} at ${(p.k / n).toFixed(3)}: ${(reach - half).toFixed(2)} m`);
+      }
     }
     for (const s of signs) {
       seen.signs++;
@@ -139,11 +154,16 @@ before(() => {
 
 const list = (rows) => `${rows.length}: ${rows.slice(0, 8).join("; ")}`;
 
-test(`no wall, fence or guardrail within ${NEAR_ROAD} m of the road opens a ${GAP_MAX} m gap (#15322)`, () => {
+test(`no wall, fence, guardrail or catch fence within ${NEAR_ROAD} m of the road opens a ${GAP_MAX} m gap (#15322)`, () => {
   const counts = JSON.stringify(seen.pairs);
-  if (FLEET) for (const kind of Object.keys(STRIDE)) assert.ok(seen.pairs[kind] > 1000, `too few ${kind} pairs measured: ${counts}`);
+  if (FLEET) for (const kind of Object.keys(STRIDE)) assert.ok(seen.pairs[kind] > PAIRS_MIN[kind], `too few ${kind} pairs measured: ${counts}`);
   else assert.ok(Object.values(seen.pairs).some((v) => v > 50), `too few pairs measured: ${counts}`);
   assert.equal(bad.gap.length, 0, list(bad.gap));
+});
+
+test("a catch fence's outer ends stay where they stood (#15499)", () => {
+  if (FLEET) assert.ok(seen.ends > 100, `measured ${seen.ends} run ends`);
+  assert.equal(bad.end.length, 0, list(bad.end));
 });
 
 // A longer panel can reach over a road and be culled whole, which reads as a deliberate

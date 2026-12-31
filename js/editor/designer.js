@@ -2127,7 +2127,7 @@ const TrackDesigner = (function () {
    *  the rest of the lap); the base width clears the span. The engine only ever
    *  narrows (def.js applyHwZones keeps the smaller), so the base is the top. */
   function setSpanWidth(hw) {
-    if (!hasSpan()) { message("Select a span first: click a point, then shift-click a second (or click a row under TURNS)", true); return false; }
+    if (!hasSpan()) { message(window.matchMedia?.("(pointer: coarse)").matches ? "Select a span first: tap RANGE, then two points (or a row under TURNS)" : "Select a span first: click a point, then shift-click a second (or click a row under TURNS)", true); return false; }
     const LIM = CustomTracks.LIMITS, base = design.baseHW;
     hw = Math.round(Math.min(base, Math.max(LIM.hwMin, Number.isFinite(+hw) ? +hw : base)) * 10) / 10;
     const [s0, s1] = spanFracs(), had = design.hwZones || [];

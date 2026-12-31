@@ -1866,9 +1866,7 @@ body.lt-open:not(.pc-nopanel) .pc-move-wrap { left: calc(10px + var(--sal) / var
    converts it back into this element's own space. Kept as `--dock-px / scale`
    rather than re-spelling `(--dock-w + 8px + --sar)`, so the formula still
    lives in exactly one place. */
-body.lt-open:not(.pc-nopanel) .pc-altcol {
-  left: auto; right: calc(var(--dock-px) / var(--ui-scale) + 14px);
-}
+body.lt-open:not(.pc-nopanel) .pc-altcol { left: auto; right: calc(var(--dock-px) / var(--ui-scale) + 14px); }
 body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* 14px air + the climb/dive column (`--steer`) + 8px gap before LOOK. */
   left: auto; right: calc(var(--dock-px) / var(--ui-scale) + 14px + var(--steer) + 8px);
@@ -1883,21 +1881,25 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
 @media (orientation: portrait) {
   /* The column must stop under the fly-cam bar (#pc-bar, top-left, wraps to rows in this strip): without this
      reserve the climb/dive row sat 53 % under EXIT at 393x852 (#14169). --pc-bar-space = the bar's top offset
-     plus --pc-bar-rows rows of touch buttons and its padding, in the cluster's units. */
+     plus its height --pc-bar-h (measured, photo-cam.js: 2-6 rows, #15849), or --pc-bar-rows rows until then, in the cluster's units. */
   body.lt-open:not(.pc-nopanel) #photo-controls {
     --pc-bar-rows: 2; --pc-bar-vw: 100;   /* the sheet is below, so the bar may span: at 70 it wrapped to 3 rows (#15763) */
-    --pc-bar-space: calc(14px + var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + (var(--pc-bar-rows) + 1) * var(--gap));
-    --pc-max-diameter: min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
-      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space)));
+    --pc-bar-space: calc(14px + var(--pc-bar-h, calc(var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + var(--pc-bar-rows) * var(--gap))) + var(--gap));
+    /* The EDIT sheet (--dock-pb > 0) leaves ~200px of height but the whole width: MOVE, LOOK and climb/dive share one row
+       on it (#15849). --pc-row is 0 for the rail and for PREVIEW (a row would cover its toolbar), else longer than any offset. */
+    --pc-row: calc(99 * var(--dock-pb)); --pc-strip: calc((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - var(--pc-bar-space));
+    --pc-max-diameter: max(min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
+      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space))),
+      min(var(--pc-row), calc(var(--pc-strip) - 10px - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * max(56px, var(--tap-paint))) / 2)));
   }
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
-  body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale)); }
-  body.lt-open:not(.pc-nopanel) :is(.pc-look-wrap, .pc-altcol) { left: calc(10px + var(--sal) / var(--ui-scale)); right: auto; }
-  body.lt-open:not(.pc-nopanel) .pc-look-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-label-space)); }
-  body.lt-open:not(.pc-nopanel) .pc-altcol {
-    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) + var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space)); flex-direction: row;
-  }
+  body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row))); }
+  body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row)));
+    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), 16px + max(var(--pc-move-space), 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
+  body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row; right: auto;
+    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * max(56px, var(--tap-paint))));
+    bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space) - var(--pc-row))); }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
      pads (84px) came to 267px there against a 204px strip. 56px is 84 on
      screen at 150%, still well over the tap floor. */
@@ -1919,8 +1921,7 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
 .pc-altcol {
   position: fixed; bottom: calc(20px + var(--sab) / var(--ui-scale)); left: calc(64px + var(--pc-move-space) + var(--pc-look-space) + var(--sal) / var(--ui-scale));
   zoom: var(--ui-scale);
-  display: flex; flex-direction: column; gap: 10px;
-}
+  display: flex; flex-direction: column; gap: 10px; }
 .pc-btn {
   /* Same diameter as `.steerbtn` (`--steer`: 84px). The old 64×58 / 46×42
      pads read as a different, smaller control family next to the driving
@@ -1971,13 +1972,7 @@ body.lt-open:not(.pc-nopanel) #pc-bar {
 body.lt-open:not(.pc-nopanel) .pc-hint { display: none; }
 body.lt-open:not(.pc-nopanel) .pc-fovlab { font-size: var(--fs-micro); }
 body.lt-open:not(.pc-nopanel) .pc-fovlab input[type="range"] { width: 70px; }
-body.lt-open:not(.pc-nopanel) #pc-exit,
-body.lt-open:not(.pc-nopanel) #pc-panel,
-body.lt-open:not(.pc-nopanel) #pc-hud,
-body.lt-open:not(.pc-nopanel) #pc-focus-camera,
-body.lt-open:not(.pc-nopanel) #pc-line {
-  padding: 5px 10px; font-size: var(--fs-micro);
-}
+body.lt-open:not(.pc-nopanel) :is(#pc-exit, #pc-panel, #pc-hud, #pc-focus-camera, #pc-line) { padding: 5px 10px; }
 .pc-hint { font-size: var(--fs-micro); color: rgba(255,255,255,0.66); letter-spacing: 0.02em; }
 .pc-fovlab { display: flex; align-items: center; font-size: var(--fs-micro); font-weight: 700; color: var(--dim); }
 /* Free-cam FOV — same painted --slider hit as every menu range, so UI SIZE

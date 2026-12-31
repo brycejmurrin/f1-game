@@ -81,3 +81,21 @@ test("H8: an arc carrying trk0 without amb0 still gives a finite track temperatu
   assert.equal(tm.trackTemp(), tm.ambient() + TM._t.T_TRACK_DELTA.dry + (TM._t.T_TRACK_DELTA.rain - TM._t.T_TRACK_DELTA.dry) * 0.5,
     "falls back to the from/to deltas");
 });
+
+test("#15546: at night a re-target steps neither temperature, and the ramp ends at the night figures", () => {
+  const { G, wa, TM } = boot();
+  const tm = TM.create({ raceTyreWear: "real", night: true, get weatherArc() { return wa.arc; }, get raceWeather() { return G.raceWeather; } });
+  wa.setWeatherLive("dry");
+  const [a0, k0] = temps(tm);
+  wa.startArc("dry", "rain", 100);
+  assert.deepEqual(temps(tm), [a0, k0], "arming the arc steps nothing");
+  for (let t = 0; t < 50 - 1e-9; t += 0.1) wa.tick(0.1);
+  const [aBefore, kBefore] = temps(tm);
+  wa.startArc("wet", "dry", 60);
+  const [aAfter, kAfter] = temps(tm);
+  assert.ok(Math.abs(aBefore - aAfter) < 1e-6, `air ${aBefore} -> ${aAfter}`);
+  assert.ok(Math.abs(kBefore - kAfter) < 1e-6, `asphalt ${kBefore} -> ${kAfter}`);
+  for (let t = 0; t < 60; t += 0.5) wa.tick(0.5);
+  const [aEnd, kEnd] = temps(tm);
+  assert.ok(Math.abs(aEnd - a0) < 1e-6 && Math.abs(kEnd - k0) < 1e-6, `ends at the dry night figures: ${aEnd}/${kEnd}`);
+});
