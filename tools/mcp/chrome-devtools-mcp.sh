@@ -200,8 +200,8 @@ run_mcp() {
     if [[ -z "$npx_bin" ]]; then
       local timeout_s="${APEX_MCP_NPX_TIMEOUT_S:-45}"
       local npm_cmd=(npm exec --yes --prefer-offline --package="$MCP_NPM_PACKAGE" -- bash -c 'command -v chrome-devtools-mcp')
-      if ! compgen -G "${npm_config_cache:-$HOME/.npm}/_npx/*/node_modules/${MCP_NPM_PACKAGE%@*}" >/dev/null 2>&1 \
-        && [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
+      # Bounded for a copy at another version too: resolving the pin then downloads (#16086).
+      if [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
         echo "chrome-devtools-mcp: $MCP_NPM_PACKAGE not in npx cache; resolve bounded to ${timeout_s}s" >&2
         npx_bin="$(timeout "$timeout_s" "${npm_cmd[@]}" || true)"
       else

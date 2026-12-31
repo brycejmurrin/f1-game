@@ -418,7 +418,7 @@ const TLXUtil = (function () {
   // Extra return between lamp pools, calibrated from the two corner views.
   const pavementReturn = {
     baku: { nightFog: 0.018 },
-    monaco: { nightWet: 0.112, nightFog: 0.024, dusk: 0.047, duskOvercast: 0.080 },
+    monaco: { nightWet: 0.086, nightFog: 0.024, dusk: 0.047, duskOvercast: 0.080 },
     monza: { nightWet: 0.108 },
     paul_ricard: { nightWet: 0.090, nightOvercast: 0.055, nightFog: 0.014 },
     vegas: { nightWet: 0.032, nightFog: 0.018 },

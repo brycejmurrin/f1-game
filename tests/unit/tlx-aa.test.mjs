@@ -383,6 +383,27 @@ test("velocity reject: a vector far from the camera's answer is a teleport or a 
   assert.equal(A.VEL_MAX_PX, 96);
 });
 
+test("#16056 disocclusion: a car keeping pace with the camera at 80 m/s and 6 m keeps its history", () => {
+  // The camera and the car both moved 80/60 m forward; the car's point is off the view axis, so the world streams past.
+  const step = 80 / 60, P = persp(1.0, 2, 0.1, 1500), W = 1920, H = 1080;
+  const cur = viewProj([0, 1, 0], [0, 1, -10], P), prev = viewProj([0, 1, step], [0, 1, step - 10], P);
+  const w = [1, 0.5, -6], n = toNdc(cur.vp, w);
+  const r = A.reproject(cur.inv, prev.vp, n[0] * 0.5 + 0.5, n[1] * 0.5 + 0.5, n[2] * 0.5 + 0.5, 0, 0);
+  const camV = [n[0] - (r.u * 2 - 1), n[1] - (r.v * 2 - 1)];
+  const car = A.objMotionPx(0, 0, camV[0], camV[1], W, H);              // rides with the camera: a zero vector
+  assert.ok(car > A.OBJ_MOVE_PX && car < A.VEL_MAX_PX, `object motion ${car} px`);
+  assert.ok(near(r.wCur, 6, 1e-2) && near(r.wPrev, 6 + step, 1e-2));
+  assert.equal(A.disoccluded(6, r.wPrev, r.wCur, car), false, "its own surface, 6 m away in both frames");
+  assert.equal(A.disoccluded(6 + step / 2, r.wPrev, r.wCur, car), false, "a car at half the camera's speed");
+  assert.equal(A.disoccluded(r.wPrev, r.wPrev, r.wCur, car), false, "a car barely moving");
+  assert.equal(A.disoccluded(40, r.wPrev, r.wCur, car), true, "the background it uncovered");
+  assert.equal(A.disoccluded(3, r.wPrev, r.wCur, car), true, "a nearer car that was there");
+  // The static world still answers to its own previous depth alone.
+  assert.equal(A.disoccluded(6, r.wPrev, r.wCur, 0), true, "a static pixel: the car that stood there is not its history");
+  assert.equal(A.disoccluded(r.wPrev, r.wPrev, r.wCur, 0), false);
+  assert.equal(A.disoccluded(6, -1, r.wCur, car), true, "behind the old camera");
+});
+
 test("AgX (the JS twin of three's agxToneMapping): black to black, white to white, monotone, the bundle's constants", () => {
   const g = (x) => A.agx([x, x, x], 1);
   assert.ok(g(0).every((v) => v >= 0 && v < 1e-3), "black point");
@@ -404,6 +425,7 @@ test("AgX (the JS twin of three's agxToneMapping): black to black, white to whit
   assert.equal(typeof THREE.TSL.agxToneMapping, "function", "tsl-post.js uses the bundle's own function");
 });
 
+const depthSpans = (shader) => (shader.match(/clamp\( ?\w+\.[aw], min\(/g) || []).length;
 for (const language of ["WGSL", "GLSL"]) test(`TRAA with the velocity attachment compiles (${language}); velocityMrt adds the output`, async () => {
   const fake = makeFakeGL(64, 32);
   const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
@@ -426,6 +448,8 @@ for (const language of ["WGSL", "GLSL"]) test(`TRAA with the velocity attachment
     });
     assert.equal(src.length, 2);
     assert.ok(src[1].length > src[0].length, "the velocity resolve samples one more texture");
+    // #16056: the history's own depth clamped into [static world, current] on pixels past OBJ_MOVE_PX.
+    assert.deepEqual(src.map(depthSpans), [0, 1], "only the velocity resolve widens the depth test");
     const proj = new THREE.Matrix4();
     const node = A.velocityMrt(THREE, THREE.TSL, proj);
     assert.ok(node && node.has("velocity") && node.has("ssrTag") && node.has("output"), "output + ssrTag + velocity");
@@ -478,6 +502,7 @@ test("TRAA early rejection lab guards existing filtered reads without replacing 
           .map((line) => line.search(/\S/));
         const implicitReads = wgsl.match(/\btextureSample\(/g)?.length || 0;
         assert.equal(implicitReads, lab ? 1 : velocity ? 11 : 10);
+        assert.equal(depthSpans(wgsl), velocity ? 1 : 0, "#16056: both branches widen the depth test for moving objects");
         if (lab) {
           // One optional velocity read after the reset gate, one history read after
           // projection acceptance, and eight neighboring reads after depth acceptance.

@@ -259,3 +259,21 @@ test("a headless AI shoved along s into a wall end face keeps its pre-shove s (#
   assert.ok(ds < 0.05, "kept pre-shove s, moved " + ds.toFixed(3) + " m to " + victim.s.toFixed(2));
   assert.ok(Math.abs(victim.x - x0) < 0.5, "kept x " + victim.x.toFixed(2) + " vs " + x0.toFixed(2));
 });
+
+// #16055: Collide.shiftLong banks a shove in both s and prog. The hold restored s alone, and game.js
+// unbanks _pushD only for the human, so every held AI car drifted ahead of its own arc.
+test("an AI car held at the face gets its shove back out of prog as well as s (#16055)", () => {
+  const tr = g.G.track;
+  const face = widestFace(tr);
+  const CG = vm.runInContext("ContactGeometry", g.ctx), WEF = vm.runInContext("WallEndFace", g.ctx);
+  const x0 = face.side * (face.prev - 0.5), shove = 0.5, prog0 = 2 * tr.total + face.s - shove;
+  const hold = (human) => {
+    const c = { human, _prevS: face.s - shove, s: face.s, x: x0, speed: 20, prog: prog0 + shove, _pushD: shove };
+    const lim = CG.wallLimits(tr, c.s, c.x, { r: 0, l: 0, laneMin: 0, side: 0 }, { r: 99, l: 99, minOut: 0, side: 0 });
+    assert.equal(WEF.apply(c, tr, lim, 1 / 60), true, "held at the face");
+    assert.equal(c.s, face.s - shove, "s restored");
+    return c;
+  };
+  assert.ok(Math.abs(hold(false).prog - prog0) < 1e-6, "AI prog restored with s");
+  assert.equal(hold(true).prog, prog0 + shove, "the human's prog is left to game.js's _pushD unbank");
+});

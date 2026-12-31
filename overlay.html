@@ -19,10 +19,14 @@
   html[data-chroma="blue"], html[data-chroma="blue"] body { background: #0047bb; }
   html[data-chroma="magenta"], html[data-chroma="magenta"] body { background: #ff00ff; }
   body { color: var(--ov-ink); font: 700 15px/1.15 system-ui, sans-serif; letter-spacing: .04em; }
-  #overlay { position: fixed; inset: 0; pointer-events: none; transform: scale(var(--ov-scale)); transform-origin: left top; }
-  body[data-side="right"] #overlay { transform-origin: right top; }
-  .ov-tower { position: absolute; left: 2.2vw; top: 7vh; width: 250px; height: 748px; }
-  body[data-side="right"] .ov-tower { left: auto; right: 2.2vw; }
+  /* ?scale= paints this box at --ov-scale, so it is laid out at 1/scale of the viewport and fills it
+     exactly once scaled. Widgets size against the box (% and @container), never vw/vh/@media. */
+  #overlay { position: fixed; top: 0; left: 0; width: calc(100% / var(--ov-scale)); height: calc(100% / var(--ov-scale));
+    container-type: size; pointer-events: none; transform: scale(var(--ov-scale)); transform-origin: left top; }
+  body[data-side="right"] #overlay { left: auto; right: 0; transform-origin: right top; }
+  .ov-tower { position: absolute; left: 2.2%; top: 7%; width: 250px; height: 748px;
+    max-height: calc(93% - 8px); overflow: hidden; }
+  body[data-side="right"] .ov-tower { left: auto; right: 2.2%; }
   .ov-row { position: absolute; inset: 0 auto auto 0; width: 100%; height: 31px; display: grid;
     grid-template-columns: 31px 5px 1fr 70px 24px; align-items: center; gap: 7px; padding: 0 8px 0 0;
     background: linear-gradient(90deg, rgba(7,8,13,.97), rgba(7,8,13,.82)); border-bottom: 1px solid var(--ov-line);
@@ -35,20 +39,20 @@
   .ov-tyre { width: 20px; height: 20px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%;
     font: 800 10px/1 system-ui; color: #ffd52e; }
   .ov-row[data-you="1"] { outline: 2px solid #fff; outline-offset: -2px; }
-  .ov-battle { position: absolute; top: 5vh; left: 50%; translate: -50% 0; min-width: 300px; display: grid;
+  .ov-battle { position: absolute; top: 5%; left: 50%; translate: -50% 0; min-width: 300px; display: grid;
     grid-template-columns: 1fr auto; border-top: 4px solid var(--ov-red); background: var(--ov-panel); text-align: center;
     padding: 10px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
   .ov-battle[hidden] { display: none; }
   .ov-battle::before { content: "BATTLE"; position: absolute; left: 0; top: -18px; padding: 3px 8px; background: var(--ov-red);
     font-size: 10px; letter-spacing: .16em; }
   .ov-battle span { margin-left: 18px; color: #ffe338; font-variant-numeric: tabular-nums; }
-  .ov-sectors { position: absolute; right: 3vw; top: 7vh; display: flex; gap: 5px; }
-  body[data-side="right"] .ov-sectors { right: auto; left: 3vw; }
+  .ov-sectors { position: absolute; right: 3%; top: 7%; display: flex; gap: 5px; }
+  body[data-side="right"] .ov-sectors { right: auto; left: 3%; }
   .ov-sectors span { min-width: 86px; padding: 8px 10px; background: var(--ov-panel); text-align: center; font-variant-numeric: tabular-nums; }
   .ov-sectors [data-tone="purple"] { color: #d76cff; border-bottom: 3px solid #b94cff; }
   .ov-sectors [data-tone="green"] { color: #5ef08a; border-bottom: 3px solid #37d96b; }
   .ov-sectors [data-tone="yellow"] { color: #ffe338; border-bottom: 3px solid #f4cf00; }
-  .ov-caption { position: absolute; left: 50%; bottom: 7vh; translate: -50% 0; width: min(680px, 86vw);
+  .ov-caption { position: absolute; left: 50%; bottom: 7%; translate: -50% 0; width: min(680px, 86%);
     display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; padding: 12px 18px;
     border-left: 5px solid var(--ov-red); background: var(--ov-panel); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
   .ov-caption[hidden] { display: none; }
@@ -69,26 +73,36 @@
   }
   /* Narrow broadcasts use a second row for the battle card, below the sectors
      and opposite the timing tower. Keep the centered desktop composition. */
-  @media (max-width: 1100px) {
-    .ov-battle { top: calc(7vh + 64px); left: auto; right: 3vw; translate: none; }
-    body[data-side="right"] .ov-battle { left: 3vw; right: auto; }
+  @container (max-width: 1100px) {
+    .ov-battle { top: calc(7% + 64px); left: auto; right: 3%; translate: none; }
+    body[data-side="right"] .ov-battle { left: 3%; right: auto; }
   }
   /* Phone portrait (≈393×852): a 250px tower + right-side battle/sectors all
      claimed the same band. Stack sectors on top, clip the tower above the
      bottom chrome, and pin battle above the caption. */
-  @media (max-width: 700px) {
+  @container (max-width: 700px) {
     .ov-sectors { top: 12px; left: 12px; right: 12px; justify-content: flex-end; }
-    .ov-tower { top: 56px; left: 12px; width: min(250px, calc(100vw - 24px));
-      max-height: calc(100vh - 196px); overflow: hidden; }
-    .ov-caption { bottom: 12px; width: min(680px, calc(100vw - 24px)); }
+    body[data-side="right"] .ov-sectors { left: 12px; right: 12px; justify-content: flex-start; }
+    .ov-tower { top: 56px; left: 12px; width: min(250px, calc(100% - 24px)); max-height: calc(100% - 196px); }
+    .ov-caption { bottom: 12px; width: min(680px, calc(100% - 24px)); }
     .ov-battle { top: auto; bottom: 76px; left: 12px; right: 12px; translate: none;
       min-width: 0; width: auto; }
     body[data-side="right"] .ov-battle { left: 12px; right: 12px; }
   }
   /* Phone landscape (≈852×393): fixed tower height 748 spills over the
      caption. Clip the tower to the band above the lower-third. */
-  @media (max-height: 480px) {
-    .ov-tower { max-height: calc(100vh - 14vh - 64px); overflow: hidden; }
+  @container (max-height: 480px) {
+    .ov-tower { max-height: calc(86% - 64px); }
+  }
+  /* Narrow and short (720p at ?scale=2): the battle card spans the box again, so stop above it. */
+  @container (max-width: 700px) and (min-height: 320px) and (max-height: 480px) {
+    .ov-tower { max-height: calc(100% - 196px); }
+  }
+  /* Phone portrait at ?scale=1.5 or 2 (a box ≈196-262px wide): three 86px sector cells no longer fit. */
+  @container (max-width: 300px) {
+    .ov-sectors span { flex: 1; min-width: 0; padding: 6px 2px; font-size: 11px; letter-spacing: 0; }
+    .ov-caption { grid-template-columns: 1fr; gap: 4px; padding: 8px 12px; }
+    .ov-row { grid-template-columns: 26px 4px 1fr 48px 20px; gap: 4px; padding-right: 4px; }
   }
 </style>
 <link rel="stylesheet" href="css/screen-arranger.css?v=dev">

@@ -1090,9 +1090,12 @@ window.LightPresets = {
     "roadRough": 0.85,
     "shadowStr": 0.88,
     "ssrWetMul": 0.46,
-    "wetDark": 0.68,
+    "wetDark": 0.32,
     "lampFogHaze": 0.62,
-    "shadows": 0.1,
+    "shadows": 0.397,
+    "blacks": 0.33,
+    "toe": -0.405,
+    "highlights": -0.15,
     "gradeStr": 1.33
   },
   "baku|dawn|dry": {
@@ -5807,9 +5810,9 @@ window.LightPresets = {
   "monaco|night|storm": {"tint":-3.13,"shadowHue":50,"saturation":0.87,"fogTint":-2.97},
   "monaco|night|wet": {
     "contrast": 1.02,
-    "blacks": 0.03,
-    "shadows": 0.16,
-    "toe": -0.14,
+    "blacks": 0.245,
+    "shadows": 0.326,
+    "toe": -0.368,
     "bounceK": 0.28325,
     "carClearcoat": 0.86,
     "carEnvCube": 0,
@@ -5840,7 +5843,7 @@ window.LightPresets = {
     "surfDetail": 2.09,
     "twilightFloor": 0.06,
     "ssrWetMul": 0.75,
-    "wetDark": 0.68,
+    "wetDark": 0.45,
     "windowSunFlash": 2.136,
     "lampTemp": -0.33,
     "tint": -0.49,
@@ -7996,7 +7999,7 @@ window.LightPresets = {
     "starBright": 0.12,
     "fogDensityMul": 1.5,
     "mistDensity": 1.45,
-    "lampFogBase": 0.7,
+    "lampFogBase": 0.48,
     "tint": -0.18,
     "gradeStr": 1.24,
     "shadows": 0.18,
@@ -8030,15 +8033,16 @@ window.LightPresets = {
   },
   "sepang|night|storm": {"tint":-2.54,"shadowHue":56,"saturation":0.78,"fogTint":-2.388},
   "sepang|night|wet": {
-    "fogDensityMul": 1.45,
-    "lampFogBase": 0.72,
-    "lampFogHaze": 0.95,
-    "mistDensity": 1.5,
+    "fogDensityMul": 1.12,
+    "lampFogBase": 0.36,
+    "lampFogHaze": 0.42,
+    "mistDensity": 1.1,
+    "roadRough": 0.78,
     "gradeStr": 1.61,
-    "ssrWetMul": 0.67,
+    "ssrWetMul": 0.94,
     "wetDark": 0.62,
     "shadows": 0.19,
-    "lampTemp": 0.24,
+    "lampTemp": -0.28,
     "blacks": 0.041
   },
   // Keep the low sun clear of the Turn 1 apex in every dawn weather.
@@ -9438,11 +9442,11 @@ window.LightPresets = {
     "poolEnergy": 0.6,
     "ssrWetMul": 0.56,
     "tint": -0.77,
-    "wetDark": 0.65,
+    "wetDark": 0.48,
     "gradeStr": 1.38,
-    "shadows": 0.25,
-    "blacks": 0.15,
-    "toe": -0.16,
+    "shadows": 0.366,
+    "blacks": 0.284,
+    "toe": -0.39,
     "lampVolHaze": 0.4,
     "highlights": -0.16
   },
@@ -9739,13 +9743,13 @@ window.LightPresets = {
   "suzuka|night|wet": {
     "ssrWetMul": 0.52,
     "starBright": 0.7,
-    "wetDark": 0.61,
+    "wetDark": 0.47,
     "lampTemp": 0.67,
     "gradeStr": 1.5,
     "tint": -0.94,
-    "shadows": 0.275,
-    "blacks": 0.19,
-    "toe": -0.22,
+    "shadows": 0.355,
+    "blacks": 0.28,
+    "toe": -0.36,
     "contrast": 0.99,
     "lampWallSpill": 0.58,
     "lampVolHaze": 0.33
@@ -11252,6 +11256,11 @@ window.LightPresets = {
   const round = value => Math.round(value * 1000) / 1000;
   const skyStep = value => Math.round(value * 500) / 500;
   const discStep = value => Math.round(value * 200) / 200;
+  // Differentiate the light sources as well as the air. A wet street catches
+  // the skyline. Floodlit desert asphalt needs a broader, dimmer reflection.
+  const floodlit = new Set(["abudhabi", "bahrain", "jeddah", "qatar"]);
+  const street = new Set(["baku", "madrid", "miami", "monaco", "singapore", "sochi", "vegas"]);
+  const humid = new Set(["fuji", "interlagos", "jacarepagua", "korea", "sepang", "shanghai", "suzuka"]);
   for (const [key, row] of Object.entries(presets)) {
     const [track, time, weather] = key.split("|");
     const look = looks[track];
@@ -11393,6 +11402,42 @@ window.LightPresets = {
     }
     if (night || time === "dusk") {
       row.saturation = round((row.saturation ?? shared?.saturation ?? 1) + mix * chroma * 0.08);
+    }
+    if (night && (weather === "wet" || weather === "overcast")) {
+      const city = street.has(track), desert = floodlit.has(track), humidAir = humid.has(track);
+      const ceiling = desert ? 0.19 : city ? 0.215 : humidAir ? 0.25 : 0.235;
+      const air = round(ceiling + haze * 0.018);
+      if (weather === "overcast") {
+        // Night starts at .22 and overcast adds .50. Above .28 all circuits
+        // had identical solid cover. Keep some texture in the lower deck.
+        row.cloudCover = air;
+        row.cloudDef = skyStep(0.44 + 0.26 * clouds);
+        row.hiHue += Math.round(10 + 5 * warmth);
+        row.saturation = round(row.saturation * (0.91 + 0.025 * chroma));
+        row.fogColorSat = skyStep(0.78 + 0.16 * chroma);
+        row.cityGlowReach = skyStep(reach * 0.69);
+        row.lampTemp ??= round(0.33 - 0.41 * warmth);
+        row.mistHeight ??= round(0.43 + 0.1 * haze);
+      } else {
+        // Breaks between banks reveal blue sky and the moon. Keep the mist
+        // close to the ground and let the lamp colour survive in the film.
+        row.cloudCover = round(air - 0.31);
+        row.cloudDef = skyStep(0.7 + clouds * 0.38);
+        row.hiHue -= Math.round(12 + 7 * warmth);
+        row.saturation = round(row.saturation * (1.08 + 0.04 * chroma));
+        row.moonHalo = skyStep(0.91 + 0.32 * haze);
+        row.skyColorSat = skyStep(1.24 + 0.28 * chroma);
+        row.mistHeight = round(0.18 + 0.06 * haze);
+        row.lampVolHaze ??= discStep((desert ? 0.23 : humidAir ? 0.47 : 0.34) + 0.07 * haze);
+        row.lampFogHaze = Math.min(row.lampFogHaze ?? 0.6, round((desert ? 0.29 : humidAir ? 0.46 : 0.39) + 0.06 * haze));
+        row.roadRough ??= discStep((desert ? 0.9 : city ? 0.82 : humidAir ? 0.8 : 0.87) + warmth * 0.05);
+        const reflection = desert ? 0.6 : city ? 0.86 : humidAir ? 0.81 : 0.69;
+        // At these two turns dark buildings reflect across the racing line.
+        if (track !== "bahrain" && track !== "monaco") {
+          row.ssrWetMul = Math.max(row.ssrWetMul, Math.round(100 * (reflection + 0.06 * chroma)) / 100);
+        }
+        if (desert) row.lampTemp = round(0.76 + 0.36 * warmth);
+      }
     }
   }
 })(window.LightPresets);

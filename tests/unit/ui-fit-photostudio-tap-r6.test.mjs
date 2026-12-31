@@ -103,3 +103,41 @@ test("#14169 f11: HIDE folds the side sheet in landscape / desktop too; DOCK sta
   }
   assert.equal(decl(rules, "#ps-panel .sheet-head", "flex-wrap"), "wrap", "title, MOVE CAMERA and HIDE may wrap in 340 px");
 });
+
+test("#16162 portrait ▲/▼ paint >= 44 px at UI SIZE 70 / 100 / 115 and stay centred, clear of both sticks", () => {
+  const BODY = "body.photo-studio-open", CLUSTER = "body.photo-mode.photo-studio-open";
+  const BTN = `${CLUSTER} .pc-altcol .pc-btn`;
+  const get = (sel, prop) => {
+    const value = decl(rules, sel, prop, phone);
+    assert.ok(value, `${sel} { ${prop} } at the upright-phone query`);
+    return value;
+  };
+  const own = rulesFor(rules, BODY).filter((r) => r.context.some((c) => phone.context.test(c)));
+  for (const w of [393, 360]) for (const size of [0.7, 1, 1.15]) {
+    // Own (zoomed) px throughout; no side insets upright, 8 px phone --gap, --tap-min as in css/tokens.css.
+    const vars = { "--ui-scale": String(size), "--tap-min": `max(24px, calc(24px / ${size}))`, "--gap": "8px",
+      "--safe-w": `${w}px`, "--safe-l": "0px", "--safe-t": "59px", "--safe-b": "34px", "--pc-label-space": "32px" };
+    for (const r of own) for (const [k, v] of r.decls) if (k.startsWith("--")) vars[k] = v;
+    vars["--pc-control-z"] = "var(--ps-touch-z)";
+    const px = (expr) => {
+      let s = expr;
+      for (let i = 0; i < 20 && s.includes("var("); i++) {
+        s = s.replace(/var\((--[\w-]+)\)/g, (_, k) => { assert.ok(k in vars, `${k} is known`); return `(${vars[k]})`; });
+      }
+      s = s.replace(/([\d.]+)svh/g, (_, n) => String(n * 7.8)).replace(/px/g, "").replace(/calc\(/g, "(").replace(/\b(min|max)\(/g, "Math.$1(");
+      return Function(`"use strict"; return (${s});`)();
+    };
+    const at = `${w} px wide, UI SIZE ${size * 100}`;
+    const z = px("var(--ps-touch-z)");
+    const width = px(get(BTN, "width")), height = px(get(BTN, "height"));
+    assert.ok(width * z >= 44, `${at}: button paints ${width * z} wide`);
+    assert.ok(height * z >= 44, `${at}: button paints ${height * z} tall`);
+    const left = px(get(`${CLUSTER} .pc-altcol`, "left"));
+    assert.ok(Math.abs((left + width / 2) * z - w / 2) < 0.01, `${at}: column centre ${(left + width / 2) * z}`);
+    // The widest stick the cap allows, MOVE from the left edge and LOOK from the right, keeps a --gap to the column.
+    const stick = px(get(`${BODY} #photo-controls`, "--pc-max-diameter"));
+    assert.ok(stick * z >= 44, `${at}: the sticks keep a usable size`);
+    assert.ok(stick <= left - 8 + 0.01, `${at}: MOVE ends ${stick}, column starts ${left}`);
+    assert.ok(w / z - stick >= left + width + 8 - 0.01, `${at}: LOOK clears the column`);
+  }
+});

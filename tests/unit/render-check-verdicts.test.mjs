@@ -6,7 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
-import { drawingEvidence, readState, rebuildVerdict } from "../../tools/perf/live-render-matrix.mjs";
+import { browserPath, drawingEvidence, fallbackReason, readState, rebuildVerdict, summarize } from "../../tools/perf/live-render-matrix.mjs";
 
 const probe = fs.readFileSync(path.join(ROOT, "tools/gfx/gfx-probe.mjs"), "utf8");
 const assertProbePayload = new Function(fnSource(probe, "function assertProbePayload(payload, opts)") + "\nreturn assertProbePayload;")();
@@ -31,6 +31,16 @@ test("gfx-probe still refuses the wrong backend and a software fallback under --
 test("gfx-probe does not retry GPU errors away", () => {
   const mayRetry = new Function(fnSource(probe, "function mayRetry(error, attempt, retries)") + "\nreturn mayRetry;")();
   assert.deepEqual([mayRetry(new Error("timeout"), 1, 2), mayRetry({ final: true }, 1, 2), mayRetry(new Error("timeout"), 2, 2)], [true, false, false]);
+});
+
+test("gfx-probe gives native WebGPU on a software adapter the long picture budget (#16104)", () => {
+  // The lines the probe itself runs: parse the argv, then fill the budget it was not given.
+  const wiring = probe.match(/^const opts = parseArgs\(process\.argv\.slice\(2\)\);\n[\s\S]*?^if \(!opts\.presentMs\).*$/m)[0];
+  const budget = new Function("process", "join", `${fnSource(probe, "function parseArgs(argv)")}\n${wiring}\nreturn opts.presentMs;`);
+  const ms = (...args) => budget({ argv: ["node", "gfx-probe.mjs", ...args] }, path.join);
+  assert.equal(ms("--backend", "webgpu"), 180000, "software adapter");
+  assert.equal(ms("--backend", "webgpu", "--hardware"), 60000, "hardware");
+  assert.equal(ms("--backend", "webgpu", "--present-timeout", "90000"), 90000, "an explicit budget wins");
 });
 
 const gl = (n) => ({ VertexArray: n, Program: n, Shader: n, Buffer: n, Texture: n, Framebuffer: n, Renderbuffer: n });
@@ -78,4 +88,46 @@ test("live-render-matrix: readState reads TLX memory without window.renderer", (
   const tlx = read({ backendState: () => ({ api: "webgpu" }), gpuErrors: () => 0, __tlx: { memState: () => ({ rGeo: 7, rTex: 4, presents: 9 }) } });
   assert.deepEqual([tlx.api, tlx.tlxMem, tlx.presents, tlx.gpuErrors], ["webgpu", { geometries: 7, textures: 4 }, 9, 0]);
   assert.equal(read({ backendState: () => ({ api: "webgl2" }) }).tlxMem, undefined);
+});
+
+test("live-render-matrix: the fallback reason is the renderer's own (#16107)", () => {
+  const ok = { pin: null, hasGpu: true, gpuAdapterOk: true, gpuCanvasOk: true, autoStayGL: false, webkitStayGL: false, initSwapGL: false, forceWebGL: true };
+  const why = (bind, extra = {}) => fallbackReason({ api: "webgl2", bind: { ...ok, ...bind }, ...extra });
+  assert.equal(fallbackReason({ api: "webgpu" }), null);
+  assert.equal(fallbackReason({ api: null }), null, "nothing bound yet is not a fallback");
+  assert.deepEqual([
+    why({ pin: "1", hasGpu: false }), why({ hasGpu: false, gpuAdapterOk: false, gpuCanvasOk: false }),
+    why({ gpuAdapterOk: false, gpuCanvasOk: false }), why({ gpuCanvasOk: false }),
+    why({ autoStayGL: true }), why({ webkitStayGL: true }), why({ initSwapGL: true }),
+  ], [
+    "pinned to WebGL2 (apex26.tlxForceGL=1)", "no navigator.gpu in this browser",
+    "requestAdapter() gave no adapter", "no webgpu canvas context",
+    "this tab lost WebGPU earlier (session tlxAutoGL)", "this device failed WebGPU earlier (tlxWebKitGL)", "three swapped in its WebGL2 backend during init",
+  ]);
+  assert.equal(why({}, { gfxWarn: "[TLX] AUTO WebGPU init failed" }), "WebGPU init failed | [TLX] AUTO WebGPU init failed");
+  assert.equal(fallbackReason({ api: null, tlxFail: "no THREE" }), "TLX unavailable, the game bound GLX | no THREE");
+  const r = rebuildVerdict(visits(() => ({ api: "webgl2", gl: gl(5), bind: { ...ok, hasGpu: false } })), ["a", "b"], "webgpu");
+  assert.equal(r.skipWhy, "a: this leg measures webgpu, the renderer ran on webgl2 (no navigator.gpu in this browser)");
+});
+
+test("live-render-matrix: readState carries the bind facts, and the summary line the reason (#16107)", () => {
+  const st = { api: "webgl2", pin: null, hasGpu: false, forceWebGL: true };
+  const GLX = { backendState: () => st };
+  const run = () => JSON.parse(JSON.stringify(vm.runInNewContext(`(${readState})()`, {
+    window: { GLX, __lrm: { gl: {}, frames: 1, nan: { count: 0 }, uploads: 0, ctxs: [] } }, GLX,
+    localStorage: { getItem: (k) => (k === "apex26.gfxTlxFail" ? "context lost x3" : null) },
+    Log: { records: () => [{ msg: "WebGPU rejected" }, { msg: "a texture is late" }] },
+  }, { filename: path.join(ROOT, "tools/perf/live-render-matrix.mjs") })));
+  const s = run();
+  assert.deepEqual([s.bind.hasGpu, s.tlxFail, s.gfxWarn], [false, "context lost x3", "WebGPU rejected"]);
+  const fallback = fallbackReason(s);
+  assert.equal(fallback, "no navigator.gpu in this browser | context lost x3 | WebGPU rejected");
+  assert.deepEqual(summarize({ backend: "three", glFallback: false, leg: "tlx-native" }, { rows: { rebuild: { verdict: "skip" } }, errors: [], fallback }),
+    { backend: "three", glFallback: false, verdicts: { rebuild: "skip" }, leg: "tlx-native", fallback, pageErrors: 0, fatal: false });
+  st.api = "webgpu";
+  assert.deepEqual([run().bind, run().tlxFail, run().gfxWarn], [undefined, undefined, undefined]);
+});
+
+test("live-render-matrix: an unknown Chromium layout takes Playwright's own path, not the shell (#16107)", () => {
+  assert.deepEqual([browserPath(() => null, () => "/pw/full"), browserPath(() => "/known", () => "/pw/full")], ["/pw/full", "/known"]);
 });

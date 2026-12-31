@@ -25,10 +25,15 @@ const SunsetProgress = (function () {
    * SWITCH_OFF_SUN_Y (hysteresis: a sun that never rises never flickers them). */
   const SWITCH_ON_SUN_Y = 0.04;
   const SWITCH_OFF_SUN_Y = 0.07;
+  // The weather fade samples its destination after each moving sunset tick.
+  // Restore these weights from the arc, never from the last partial fade.
+  const skyWeights = ["rainBand", "stormFront", "dampAir", "stratus", "fogBank", "firstLight", "lastLight"];
+  const skyFields = ["zenith", "horizon", "stars", "moon", "cloud", "cityGlow", ...skyWeights];
   /** Frame fields blended between the two snapshots (scalars or RGB arrays). */
   const FIELDS = Object.freeze([
     "zenith", "horizon", "sunColor", "skySunColor", "ambientSky", "ambientGround",
     "fogColor", "fogDensity", "exposure", "stars", "moon", "cloud", "cityGlow", "groundMist",
+    ...skyWeights,
   ]);
 
   const { clamp01, lerp } = M4, smooth = M4.smoothstep;
@@ -124,9 +129,11 @@ const SunsetProgress = (function () {
     const racing = () => G.state === "race" || G.state === "count";
     const snap = () => {
       const f = G.frame, s = G.frameSky, c = (v) => (Array.isArray(v) ? v.slice() : v);
-      return { zenith: c(s.zenith), horizon: c(s.horizon), sunColor: c(f.sunColor), skySunColor: c(s.sunColor), ambientSky: c(f.ambientSky),
+      const snapshot = { zenith: c(s.zenith), horizon: c(s.horizon), sunColor: c(f.sunColor), skySunColor: c(s.sunColor), ambientSky: c(f.ambientSky),
         ambientGround: c(f.ambientGround), fogColor: c(f.fogColor), fogDensity: f.fogDensity, exposure: f.exposure, stars: s.stars, moon: s.moon,
         cloud: s.cloud, groundMist: f.groundMist, cityGlow: c(s.cityGlow) || [0, 0, 0] };   // no dome at dusk: black, so it fades in, not pops (#14646)
+      for (const k of skyWeights) snapshot[k] = s[k];
+      return snapshot;
     };
     const arcT = () => {   // 0 outside a race: a menu or flyby never reads the last race's distance
       const p = G.player, tr = G.track;
@@ -135,7 +142,7 @@ const SunsetProgress = (function () {
     function write(t) {
       const b = blend(st.dusk, st.night, t), f = G.frame, s = G.frameSky;
       for (const k of ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure", "groundMist"]) if (b[k] !== undefined) f[k] = b[k];
-      for (const k of ["zenith", "horizon", "stars", "moon", "cloud", "cityGlow"]) if (b[k] !== undefined) s[k] = b[k];
+      for (const k of skyFields) if (b[k] !== undefined) s[k] = b[k];
       if (b.skySunColor) s.sunColor = b.skySunColor;
       f.skyZenith = s.zenith; f.skyHorizon = s.horizon;
       const d = st.dir, y = b.sunY, h = Math.sqrt(1 - y * y), l = Math.hypot(d[0], d[2]) || 1;   // the dusk azimuth at the arc's height
