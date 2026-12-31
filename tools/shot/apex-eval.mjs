@@ -44,7 +44,7 @@ import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
 const OWNER_VIEWPORT = { width: VW, height: VH };
 import { isMain } from "../lib/is-main.mjs";
-import { raceTrack, waitForApex } from "./probe-page.mjs";
+import { chromiumLaunchOptionsForBackend, installProbeInit, raceTrack, waitForApex } from "./probe-page.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
@@ -99,6 +99,16 @@ export function exprsVerdict(results) {
   return { out, code: out.every((r) => r.ok) ? 0 : 1 };
 }
 
+/** Launch Chromium with the probes' shared flags for `backend` and pin it in the page (#16051). Motion stays on, so
+ *  the expr reads what a player's page has. `launch` is a parameter so a unit test holds this without a browser. */
+export async function openEvalPage(backend, launch = launchChromium) {
+  const { args, ...opts } = chromiumLaunchOptionsForBackend(backend);
+  const browser = await launch({ ...opts, args: [...args, "--disable-background-timer-throttling"] });
+  const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
+  await installProbeInit(page, { backend, motion: true });
+  return page;
+}
+
 export function evalVerdict(result) {
   if (result && result.ok) return { out: result.val === undefined ? null : result.val, code: 0 };
   return { out: result && result.err != null ? result : { err: "no result from the page" }, code: 1 };
@@ -130,9 +140,10 @@ for (let i = 0; i < argv.length; i++) {
     try { exprs = parseExprs(x[1] != null ? x[1] : argv[++i]); } catch (e) { console.error(`apex-eval: ${e.message}`); process.exit(2); }
     continue;
   }
+  if (a === "--") { if (i + 1 < argv.length) rest.push(argv[++i]); continue; }   // the next argument is a value, never a flag
   const m = /^--backend(?:=(.*))?$/.exec(a);
   if (m) { backend = m[1] != null ? m[1] : argv[++i]; backendPinned = true; continue; }
-  if (a.startsWith("--") && a !== "--") {
+  if (a.startsWith("--")) {
     console.error(`apex-eval: unknown flag ${a.split("=")[0]} (accepts --raw --vm --serve --backend --exprs)`);
     process.exit(2);
   }
@@ -246,17 +257,7 @@ async function serveVm(trackId) {
   const srv = await startStaticServer(ROOT);
 
   try {
-    const browser = await launchChromium({
-      args: ["--use-angle=swiftshader", "--enable-unsafe-webgpu", "--disable-background-timer-throttling"],
-    });
-    const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
-    await page.addInitScript((be) => {
-      try {
-        localStorage.setItem("apex26.gfxBackend", be);
-        if (be === "three") localStorage.setItem("apex26.tlxForceGL", "1");
-        if (be === "webgpu") localStorage.setItem("apex26.gfxWgxAllowSoftware", "1");
-      } catch (_) { /* blocked storage: the page falls back to its own default */ }
-    }, backend);
+    const page = await openEvalPage(backend);
     console.error(`apex-eval: backend=${backend} track=${track}`);
     await page.goto(srv.url);
     await waitForApex(page);

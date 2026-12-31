@@ -19,7 +19,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { parseCaptureOptions, assertCaptureFlagsSupported, splitTrackAndDir } from "../../tools/shot/capture-options.mjs";
-import { evalVerdict } from "../../tools/shot/apex-eval.mjs";
+import { evalVerdict, openEvalPage } from "../../tools/shot/apex-eval.mjs";
+import { chromiumArgsForBackend } from "../../tools/shot/probe-page.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -261,6 +262,24 @@ test("capture-options helper refuses a flag the tool does not read", () => {
   const o = parseCaptureOptions(["--ultra"]);
   assert.throws(() => assertCaptureFlagsSupported(o, "x", ["ultra"]), /--ultra/);
   assert.doesNotThrow(() => assertCaptureFlagsSupported(parseCaptureOptions([]), "x", ["ultra", "tlxWebgpu"]));
+});
+
+test("apex-eval: each backend launches with the probes' shared Chromium flags and pins itself in the page (#16051)", async () => {
+  for (const backend of ["three", "webgl2", "webgpu"]) {
+    let args = null, pinned = null;
+    await openEvalPage(backend, async (o) => {
+      args = o.args;
+      return { newPage: async () => ({ addInitScript: async (_fn, arg) => { pinned = arg; } }) };
+    });
+    assert.deepEqual(chromiumArgsForBackend(backend).filter((a) => !args.includes(a)), [], backend);
+    assert.deepEqual([pinned.be, pinned.keepMotion], [backend, true]);
+  }
+});
+
+test("apex-eval: a bare -- ends the options, so the next argument is the expression (#16051)", () => {
+  const r = run("apex-eval.mjs", ["monza", "--", "6 * 7", "--vm"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout), 42);
 });
 
 test("apex-eval: unknown flag exits non-zero; undefined result prints null", () => {
