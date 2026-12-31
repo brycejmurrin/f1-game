@@ -46,7 +46,7 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   assert.equal(vecs(0.6, -0.8).length + vecs(0, -1).length, 0);
 });
 
-for (const vol of [false, true]) test("weather sky builds for both backends, volumetric = " + vol, async (t) => {
+for (const vol of [false, true]) test(`weather sky builds for both backends, volumetric = ${vol}`, async (t) => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
   await renderer.init();
