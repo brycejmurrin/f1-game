@@ -10,7 +10,8 @@
  *     the kerb at s 1226 x 6.81 under 3 m/s from 40.7 s to 45.4 s (4.7 s, every
  *     frame on the kerb) until its rescue fired.
  * The fix fades the cut in below vStd 10 m/s; at speed it is the same cut, so
- * the at-speed kerb penalty below is pinned unchanged (characterization).
+ * the at-speed kerb penalty below is pinned unchanged (characterization), and the
+ * fade itself is driven below vStd 10 at four paces (#14929).
  * Run: node --test tests/unit/kerb-drive-from-rest-vm.test.mjs   (~1 min, two boots)
  */
 import { test, before, after } from "node:test";
@@ -66,6 +67,28 @@ test("at speed the kerb costs the same speed as before #6481", () => {
     const penalty = road.dv - kerb.dv;
     assert.ok(Math.abs(penalty - pinned) < 1e-2, `${v} m/s: kerb penalty ${penalty.toFixed(4)} m/s, pinned ${pinned}`);
   }
+});
+
+// One coasting step with the kerb grip already settled at 0.7, so the kerb step loses exactly the cut more than
+// the road step: 6 m/s² x min(1, vStd / 10), the same share at every PACE for the same STANDARD speed.
+test("below vStd 10 the kerb's cut fades in with the standard speed, at any PACE (#14929)", () => {
+  const phys0 = { ...g.apex.tuning() }, p = g.G.player;
+  const step = (x, v, grip) => {
+    g.apex.jump(S_KERB / g.G.track.total, v, x); p.kerbGripSm = grip;
+    g.apex.act({ steer: 0, throttle: false, brake: false }, DT, 1);
+    assert.equal(!!p.onKerb, grip < 1, `x ${x}: on the kerb only in the kerb trial`);
+    return p.speed;
+  };
+  try {
+    for (const pace of [0.5, 0.84, 1, 1.3]) {
+      g.apex.setPhysics({ ...phys0, pace });
+      for (const std of [2, 5, 8, 12]) {
+        const road = step(X_ROAD, std * pace, 1), cut = (road - step(X_KERB, std * pace, 0.7)) / DT;
+        const want = 6 * Math.min(1, road / pace / 10);   // the cut acts after the coast drag, on the speed the road step ends at
+        assert.ok(Math.abs(cut - want) < 1e-3, `PACE ${pace}, vStd ${std}: cut ${cut.toFixed(3)} m/s², want ${want.toFixed(3)}`);
+      }
+    }
+  } finally { g.apex.setPhysics(phys0); }
 });
 
 test("Suzuka seed 5, AI-only: no car stalls on a kerb (ANT sat at 0 for 4.7 s before #6481)", async () => {
