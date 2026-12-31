@@ -797,6 +797,22 @@ test("MY CIRCUITS deletion reports whether the removal was saved", () => {
   }
 });
 
+test("the first DELETE tap arms only that circuit's button (#16216)", () => {
+  const b = bootScreen();
+  openGreen(b, 7); assert.equal(b.D.save().ok, true);
+  b.D.randomise(11); b.D.preview(); assert.equal(b.D.save().ok, true);
+  b.D.showPane("library");
+  const library = panes(b)[1];
+  const armed = () => walk(library).filter((e) => e.classList && e.classList.contains("armed")).map((e) => e.getAttribute("aria-label"));
+  assert.equal(chipsIn(library, "DELETE").length, 2, "two saved circuits");
+  assert.deepEqual(armed(), [], "nothing is armed before a tap");
+  const second = chipsIn(library, "DELETE")[1], name = second.getAttribute("aria-label").replace("Delete ", "");
+  second.click();
+  assert.deepEqual(armed(), [`Confirm delete ${name}`], "only the tapped circuit's button");
+  assert.ok(chipsIn(library, "DELETE?")[0].classList.contains("sel-chip"), "still a chip");
+  assert.equal(b.C.list().length, 2, "the first tap deletes nothing");
+});
+
 test("recovering after reload keeps a name-only edit to a saved circuit in undo", () => {
   const b = bootScreen(); openGreen(b);
   b.D.setName("Previous A"); b.D.setTheme("alpine");
