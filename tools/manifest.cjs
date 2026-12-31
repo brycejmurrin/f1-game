@@ -1344,6 +1344,9 @@ const LAZY_AUDIO = [
 const LAZY_AUDIO_EDGES = [
   ["js/audio/spotify-auth.js", "js/audio/spotify.js"], // eval-time destructure of SpotifyAuth
   ["js/audio/signal.js", "js/audio/engine.js"],
+  ["js/audio/signal.js", "js/audio/tunnel-send.js"],
+  ["js/audio/signal.js", "js/audio/ers-layer.js"],
+  ["js/audio/signal.js", "js/audio/rivals.js"],
   ["js/audio/soundtrack.js", "js/audio/engine.js"],
   ["js/audio/radio-fx.js", "js/audio/engine.js"],
   ["js/audio/tone-model.js", "js/audio/engine.js"],

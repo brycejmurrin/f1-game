@@ -169,8 +169,8 @@ function choreoDraws(Arrival, Crew, Choreo) {
   for (let t = 0; t < end; t += 1 / 60) poses.push(Arrival.pose(t, cfg));
   return { gfx, liv: { c1: [0.2, 0.3, 0.9], c2: [0.9, 0.9, 0.9] }, poses, parts };
 }
-// Includes the revised shoulder and wrist frames, six-step approach and radio crew.
-const SERVICE_STREAM = "8fdd7820311165a3", CHOREO_STREAM = "899deaf3c4d469d9";
+// Includes the airborne boot roll, braced gaze and blanket handlers’ counter-swing.
+const SERVICE_STREAM = "6dd98c6684d76d53", CHOREO_STREAM = "0b6d2e50d03c45bc";
 
 it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the shipped ones, bit for bit", () => {
   const got = {};
