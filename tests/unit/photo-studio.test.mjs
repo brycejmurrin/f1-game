@@ -1899,6 +1899,21 @@ test("a finished photo leads with DOWNLOAD and SAVE, above the picture and frame
   assert.equal(narrow?.decls.get("grid-template-columns"), "minmax(0, 1fr)", "a narrow dock is one column");
 });
 
+test("an imported photo that cannot be composed leaves the frame as it was (#15805)", async () => {
+  let fail = false;
+  const b = boot({ bitmap: async () => ({ width: 800, height: 1000, close() {} }),
+    thumbnail: () => { if (fail) throw new Error("No memory"); return "data:image/jpeg;base64,ZmFrZQ=="; } });
+  b.win.innerWidth = 852; b.win.innerHeight = 393; b.api.open({ source: "garage" });
+  const before = b.api.state().aspect;
+  fail = true;
+  const file = b.dom.byId("ps-import"); file.files = [{ type: "image/jpeg", size: 1000 }]; file.dispatchEvent({ type: "change" });
+  await new Promise((r) => setImmediate(r));
+  assert.match(b.dom.byId("ps-message").textContent, /could not be opened.*No memory/);
+  assert.equal(b.api.state().aspect, before);
+  assert.equal(b.dom.byId("ps-aspect").value, before);
+  assert.equal(b.dom.byId("photo-studio").dataset.aspect, before);
+});
+
 test("coaching is optional DOM content; presets cannot move a pending capture", async () => {
   let resolve; const b = boot({ readback: new Promise((r) => { resolve = r; }) });
   b.api.open({ source: "garage" }); const pending = b.api.capture();
