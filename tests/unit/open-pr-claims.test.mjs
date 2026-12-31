@@ -80,8 +80,8 @@ test("open-pr reads the PRs a claim names and opens past one that merged", () =>
 });
 
 // #13442 m3: no --lane infers the lane from the branch prefix; claude/ (and anything else) stays lane:claude.
-test("open-pr with no --lane labels lane:cursor on cursor/, lane:codex on codex/, lane:claude on claude/", () => {
-  for (const [branch, lane] of [["cursor/x", "lane:cursor"], ["codex/x", "lane:codex"], ["claude/x", "lane:claude"]]) {
+test("open-pr with no --lane labels lane:cursor on cursor/, lane:codex on codex/, lane:antigravity on antigravity/, lane:claude on claude/", () => {
+  for (const [branch, lane] of [["cursor/x", "lane:cursor"], ["codex/x", "lane:codex"], ["antigravity/x", "lane:antigravity"], ["claude/x", "lane:claude"]]) {
     const posts = [];
     const call = (p, o = {}) => {
       if (o.method === "POST") posts.push([p, o.body]);

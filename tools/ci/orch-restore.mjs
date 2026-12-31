@@ -241,12 +241,14 @@ function busMessage(comment) {
     kind: fields.KIND?.toUpperCase(), replyTo: explicit.length ? explicit : [Number(legacy)], explicit: explicit.length > 0 };
 }
 
-/** The bus identity of an orchestrator session (D-083): a `codex:<id>` reads as host codex, that address; anything
- *  else as host claude, `claude:<session>` (none: the bare host). Pure. */
+/** The bus identity of an orchestrator session (D-083): `codex:<id>` / `antigravity:<id>` read as that host and address;
+ *  anything else as host claude, `claude:<session>` (none: the bare host). Pure. */
 export function busSelf(session) {
   const s = String(session || "");
   if (s === "codex") return { host: "codex", actor: undefined };
   if (sessionHost(s) === "codex") return { host: "codex", actor: s };
+  if (s === "antigravity") return { host: "antigravity", actor: undefined };
+  if (sessionHost(s) === "antigravity") return { host: "antigravity", actor: s };
   return { host: "claude", actor: s ? busActorKey(`claude:${s}`) : undefined };
 }
 
@@ -364,13 +366,19 @@ export function startBoard(dir, { timeoutMs = 600000, script = path.join(path.di
 }
 
 /** Who reads the bus: for `--host codex` APEX_CODEX_SESSION (a `codex:<id>`), else the newest Codex block on the Board
- *  (read here when --bus-only skipped it), else the bare host `codex`; otherwise the Claude session env, else the newest
- *  Claude block. */
+ *  (read here when --bus-only skipped it), else the bare host `codex`; for `--host antigravity` APEX_ANTIGRAVITY_SESSION
+ *  (an `antigravity:<id>`), else the newest Antigravity block, else `antigravity`; otherwise the Claude session env, else
+ *  the newest Claude block. */
 function busReader(host, { env, boardComments, get, now }) {
   if (host === "codex") {
     if (sessionHost(env.APEX_CODEX_SESSION) === "codex") return env.APEX_CODEX_SESSION;
     const board = boardComments ?? issueComments(BOARD_ISSUE, { get, now });
     return newestRotation(board, blockScope({ env }), { host: "codex" })?.block.session || "codex";
+  }
+  if (host === "antigravity") {
+    if (sessionHost(env.APEX_ANTIGRAVITY_SESSION) === "antigravity") return env.APEX_ANTIGRAVITY_SESSION;
+    const board = boardComments ?? issueComments(BOARD_ISSUE, { get, now });
+    return newestRotation(board, blockScope({ env }), { host: "antigravity" })?.block.session || "antigravity";
   }
   return env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments, blockScope({ env }))?.block.session;
 }
@@ -426,7 +434,7 @@ export const needsLine = (n) => `NEEDS ${n.what} ${n.link}${n.decision ? ` — $
 export const busPendingLine = (m) => `BUS-PENDING ${m.id} ${m.kind || "?"} ${m.from} → ${m.to} ${m.url}`;
 
 const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return fallback; } };
-const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--host claude|codex] [--needs-only] [--asks [--taps <file>] [--carry <file>]] [--list]
+const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--host claude|codex|antigravity] [--needs-only] [--asks [--taps <file>] [--carry <file>]] [--list]
 Rebuilds ${ORCH_WRITES.slice(0, 5).map((p) => path.basename(p)).join(", ")} in --dir from #${BOARD_ISSUE}, #${NEEDS_ISSUE} and saved pages. Exit 0 written, 2 bad args, 3 GitHub read failed.`;
 
 export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now(), env = process.env,
@@ -445,7 +453,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     else if (a === "--needs-only") opt.needsOnly = true;
     else if (a === "--asks") opt.asks = true;
     else if (a === "--taps" || a === "--carry") { opt[a.slice(2)] = argv[++i]; if (!opt[a.slice(2)]) { warn(USAGE); return 2; } }
-    else if (a === "--host") { opt.host = argv[++i]; if (!["claude", "codex"].includes(opt.host)) { warn(`orch-restore: --host claude|codex\n${USAGE}`); return 2; } }
+    else if (a === "--host") { opt.host = argv[++i]; if (!["claude", "codex", "antigravity"].includes(opt.host)) { warn(`orch-restore: --host claude|codex|antigravity\n${USAGE}`); return 2; } }
     else if (a === "--bus") { opt.bus = argv[++i]; if (!opt.bus) { warn(USAGE); return 2; } }
     else { warn(`orch-restore: unknown arg ${a}\n${USAGE}`); return 2; }
   }
@@ -505,7 +513,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   }
   if (opt.busOnly) {
     bus.pending.forEach((m) => log(busPendingLine(m)));
-    log(`= orch-restore: ${at("bus.json")}; ${bus.pending.length} unmatched bus request(s)${opt.host === "codex" ? ` for ${bus.reader || "codex"}` : ""}`);
+    log(`= orch-restore: ${at("bus.json")}; ${bus.pending.length} unmatched bus request(s)${opt.host === "codex" || opt.host === "antigravity" ? ` for ${bus.reader || opt.host}` : ""}`);
     return 0;
   }
   const prev = readJson(at("state.json"), {});

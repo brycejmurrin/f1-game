@@ -95,8 +95,8 @@ each owns what it claimed, and a `HANDOFF` or `FALLBACK` on the bus moves the re
 
 One comment = one message. Put a ` ```bus ` fenced block first (`FROM`, `TO`, `KIND`, optional `RE`), then the body: aim for one to five lines; link the PR or comment, do not paste logs. `apex_harness {op:"inbox"}` returns a longer body cut at 1800 characters and flagged `message_truncated`. Fields:
 
-- `FROM:` `claude:<session id>` | `codex:<task id>` | `grok:<chat or routine>`
-- `TO:` `all` | `claude` | `codex` | `grok`, or one exact `<host>:<id>`. Post one comment per address: `op inbox` reads a comma list, `orch-restore.mjs` skips it
+- `FROM:` `claude:<session id>` | `codex:<task id>` | `grok:<chat or routine>` | `antigravity:<session id>`
+- `TO:` `all` | `claude` | `codex` | `grok` | `antigravity`, or one exact `<host>:<id>`. Post one comment per address: `op inbox` reads a comma list, `orch-restore.mjs` skips it
 - `KIND:` `HELLO` | `ACTIVE` | `FALLBACK` | `HANDBACK` | `HANDOFF` | `ASK` | `ACK` | `DONE` | `ROTATE` | `REPORT` | `STATUS` | `REQUEST` | `QUESTION` | `NOTICE` | `FYI` (one home: `BUS_KINDS` in `tools/mcp/apex-harness-inbox.mjs`)
 - `RE:` `#<issue or PR>` (optional)
 
@@ -113,6 +113,7 @@ Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 | Claude | FULL and LIGHT standing routines ([§Standing routines](orchestrator-brief.md#standing-routines)) | 30 min |
 | Grok | DAD scheduled task ([#8676](https://github.com/brycejmurrin/f1-game/issues/8676)), for its Cursor lanes too; it reports a red deploy tip through the P1 route | to fill |
 | Codex | Read [#8679][Bus issue], send `REPORT` for self-reports, acknowledge reports addressed to Codex or all, and edit the `codex-heartbeat:` comment each cycle (below) | On launch / checkpoint; a scheduled task only when Bryce authorizes one; heartbeat older than 30 min while `active` → `CODEX-SILENT` (land-stall) |
+| Antigravity | Scoped parallel orchestrator (`lane:antigravity`, `antigravity/<slug>`); reads [#8679][Bus issue], [#1780](https://github.com/brycejmurrin/f1-game/issues/1780) and [#7148](https://github.com/brycejmurrin/f1-game/issues/7148) via `orch-restore.mjs --host antigravity --bus-only` | 30 min trigger (`:14`, `:44` PT, resuming its conversation); `launch: on-ask` outside its lane |
 
 **Codex heartbeat** (#12860): each Codex orchestrator cycle edits ONE comment on [#8679][Bus issue] whose first line is
 `codex-heartbeat: <ISO UTC> codex:<task id> active`. Post it once at launch; write `stopped` when the orchestrator ends.

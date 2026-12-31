@@ -221,15 +221,15 @@ test("#13316 A3: launchableReady sorts priority, then highest member sev, then g
   assert.deepEqual(launchableReady(issues, []).map((i) => i.number), [3, 4, 1, 2]);
 });
 
-test("#10803: lane:cursor/codex/grok on an issue reserves it for that host: never LAUNCHABLE for Claude, printed RESERVED", () => {
-  const issues = [issue(50, ["ready"]), issue(51, ["ready", "lane:cursor"]), issue(52, ["ready", "lane:codex"]), issue(53, ["ready", "lane:grok"]), issue(54, ["ready", "lane:claude"])];
+test("#10803: lane:cursor/codex/grok/antigravity on an issue reserves it for that host: never LAUNCHABLE for Claude, printed RESERVED", () => {
+  const issues = [issue(50, ["ready"]), issue(51, ["ready", "lane:cursor"]), issue(52, ["ready", "lane:codex"]), issue(53, ["ready", "lane:grok"]), issue(54, ["ready", "lane:claude"]), issue(55, ["ready", "lane:antigravity"])];
   assert.deepEqual(launchableReady(issues, []).map((i) => i.number), [50, 54]);
   const r = sweep({ issues, prs: [], landed: 5 }, tree);
   assert.deepEqual(r.launchable.map((u) => u.number), [50, 54]);
   const out = render(r);
   assert.deepEqual(out.filter((l) => /^(?:RESERVED|LAUNCHABLE) /.test(l)), ["LAUNCHABLE #50 — Task 50", "LAUNCHABLE #54 — Task 54",
     "RESERVED #51 lane:cursor (that host launches it, not Claude) — Task 51", "RESERVED #52 lane:codex (that host launches it, not Claude) — Task 52",
-    "RESERVED #53 lane:grok (that host launches it, not Claude) — Task 53"]);
+    "RESERVED #53 lane:grok (that host launches it, not Claude) — Task 53", "RESERVED #55 lane:antigravity (that host launches it, not Claude) — Task 55"]);
 });
 
 // #13116 m1: the landed window is a full UTC timestamp on the deploy base, and a train PR is not counted.
