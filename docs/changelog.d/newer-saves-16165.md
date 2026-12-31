@@ -1,0 +1,1 @@
+Fixed: a career, season, licence or drill record saved by a newer version of the game is no longer locked or cut down when an older open tab reads it. Parts and offers the older version does not know are kept and come back after the update.
