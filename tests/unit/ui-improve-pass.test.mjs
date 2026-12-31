@@ -1082,6 +1082,22 @@ function bootCamModes(camMode = 2, extra = {}) {
   return { dom, G, sb, api, store, trigger, open, runTimers: () => sb.__timers.splice(0).forEach((fn) => fn()), key: (el, k) => dom.dispatch(el, { type: "keydown", key: k }), active: () => dom.document.activeElement };
 }
 
+test("camera picker: the groups are tabs on their own rows, the cameras start under a rule (#16168 D2)", () => {
+  const tc = css("css/touch-controls.css"), n = (sel, prop) => Number(decl(tc, sel, prop) || 0);
+  const tab = "#campicker button[data-category]", cam = "#campicker button[data-group]", rule = "#campicker::before";
+  assert.equal(decl(tc, rule, "flex"), "0 0 100%", "a full-width item always breaks the row");
+  assert.ok(n(tab, "order") < n(rule, "order") && n(rule, "order") < n(cam, "order"), "groups, rule, cameras");
+  assert.equal(n("#campicker [data-wheel]", "order"), n(cam, "order"), "the wheel choices sit with the cameras");
+  assert.equal(decl(tc, tab, "background"), "none", "a group has no camera plate");
+  assert.notEqual(decl(tc, tab + '[aria-expanded="true"]', "border-color"), "var(--red)", "the open group is not outlined like the active camera");
+  assert.match(decl(tc, tab + '[aria-expanded="true"]', "box-shadow"), /^inset 0 -\d+px 0 var\(--red\)$/, "it is underlined");
+  assert.equal(decl(tc, '#campicker button[data-idx="auto"]', "flex"), "1 1 100%", "AUTO has its own row above the groups");
+  // The arrow keys walk DOM order, so DOM order must be the painted order: every group before every camera.
+  const kids = bootCamModes(2).open().children;
+  const lastTab = kids.findLastIndex((b) => b.dataset.category), firstCam = kids.findIndex((b) => b.dataset.group);
+  assert.ok(lastTab >= 0 && lastTab < firstCam, `tabs end at ${lastTab}, cameras start at ${firstCam}`);
+});
+
 test("camera picker is a keyboard radio menu and cannot outlive the race layer", () => {
   const h = bootCamModes(2);
   assert.deepEqual(Object.keys(h.api).sort(), ["cycleCam", "hideCamPicker", "refreshCamBtn", "setCamMode", "showCamPicker"], "CamModes.create surface");

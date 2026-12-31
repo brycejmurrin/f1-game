@@ -148,6 +148,10 @@ body { font-variant-numeric: tabular-nums; }
   width: min(56ch, 92vw);
   max-height: var(--gm-cap);
 }
+/* 28svh is 110 px on a 393 px sideways phone: the page chips and two and a half lines (#16168 D3). The px floor takes
+   over under ~640 px of height. LEFT ONLY: there --gm-cap holds the free height fitHud measured down to the steering
+   buttons; on the right it is a guess, and a taller panel reached AERO and GAS. */
+#game-metrics[data-size="s"][data-pos="left"] { max-height: min(max(28svh, 180px), var(--gm-cap)); }
 #game-metrics[data-pos="right"] {
   right: calc(8px + var(--sar, 0px));
   left: auto;
@@ -211,7 +215,12 @@ body { font-variant-numeric: tabular-nums; }
   padding: 0;
   font: inherit;
   color: inherit;
-  background: none;
+  /* THE "MORE BELOW" CUE, with no script: the text is rewritten 4 times a second, so ScrollFade would re-measure on
+     each one (#16168 D3). A glow is pinned to the bottom edge of the box; a cover in the panel's own colour is pinned
+     to the END of the text (attachment: local), so it hides the glow only when the last line is on screen. */
+  background:
+    linear-gradient(var(--plate-strong), var(--plate-strong)) bottom / 100% 12px no-repeat local,
+    linear-gradient(to top, var(--faster) 2px, color-mix(in oklab, var(--faster) 35%, transparent) 2px, transparent) bottom / 100% 12px no-repeat scroll;
   border: none;
   white-space: pre;
   overflow-y: auto;
