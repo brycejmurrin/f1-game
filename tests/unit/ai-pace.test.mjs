@@ -45,7 +45,7 @@ test("BAND_CEIL is finite and at or under the player's own scale", () => {
 });
 
 test("the catch-up band keeps the trimmed AI pace at or under BAND_CEIL (#7882)", () => {
-  let checked = 0, liftedByTrim = 0;
+  let checked = 0, liftedByTrim = 0, liftedByBand = 0;
   for (const [level, dd] of Object.entries(PC.DIFF)) {
     for (let tier = 0; tier < Teams.TIER_V.length; tier++) {
       for (const skill of SKILLS) {
@@ -53,12 +53,16 @@ test("the catch-up band keeps the trimmed AI pace at or under BAND_CEIL (#7882)"
         assert.ok(r.band > 0, `${level} t${tier} s${skill}: the band engaged`);
         assert.ok(r.v <= CEIL + 1e-12, `${level} t${tier} s${skill}: banded ${r.v} > BAND_CEIL ${CEIL}`);
         assert.ok(r.v >= r.v0, "the band never slows a car");
+        const want = Math.min(CEIL, r.v0 * (1 + r.band));   // #14976 R19: and it does lift one with room below the ceiling
+        assert.ok(Math.abs(r.v - want) < 1e-9, `${level} t${tier} s${skill}: banded ${r.v}, expected ${want}`);
+        if (want > r.v0 + 1e-6) liftedByBand++;
         if (AiDrive.paceTrim(Teams.TIER_V[tier] * skill) > 1) liftedByTrim++;
         checked++;
       }
     }
   }
   assert.ok(liftedByTrim > 0, "the sweep includes cars the #5330 trim lifts (the case the bug let past the ceiling)");
+  assert.ok(liftedByBand > 0, "the sweep includes cars with room for the band to lift them");
   assert.ok(checked >= 60);
 });
 
