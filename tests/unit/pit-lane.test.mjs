@@ -302,7 +302,7 @@ function commitSession({ hw = 7, vTop = 60, total = 5386, weather = "dry", real 
   ] }] };
   // The AI's planner, for think(): the plan fires on its lap and not before.
   ctx.AiStrategy = { pitNow: (x) => (x.wrongTread ? "weather" : x.wear >= 1 ? "worn" : x.lapsToStop <= 0 && x.stopsLeft > 0 ? "plan" : ""),
-                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22 }, wornPays: realWornPays,
+                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22, get TEMPER() { return realStrategy().STRAT.TEMPER; } }, wornPays: realWornPays,
                   // The reach gates are the REAL ones: pitNow's own rule, which think() asks first (#7896).
                   cautionWindow: (l) => realStrategy().cautionWindow(l),
                   cautionReach: (l, n, k) => realStrategy().cautionReach(l, n, k),
@@ -1348,8 +1348,10 @@ test("planInfo reads the plan for the HUD: the stops, the next box lap, and the 
   assert.equal(i.state, "now"); assert.match(i.text, /^BOX BOX BOX/);
   c.pitArmed = true; i = pits.planInfo(c);
   assert.equal(i.state, "", "a called stop carries no urgency of its own");
-  assert.equal(i.text, "BOX L12 · " + i.code, "a called stop reads lap and tyre alone, short enough for the phone chip");
-  c.pitArmed = false; c.pitStops = 1; i = pits.planInfo(c);
+  assert.equal(i.text, "BOX THIS LAP · " + i.code, "a called stop names this lap");
+  c.lap = 11; i = pits.planInfo(c);
+  assert.deepEqual([i.text, i.next, i.lapsToStop], ["BOX THIS LAP · " + i.code, 11, 0], "…also when the plan said the next one (#16039)");
+  c.lap = 12; c.pitArmed = false; c.pitStops = 1; i = pits.planInfo(c);
   assert.match(i.text, /DONE/, "the plan is served");
   c.pitPlan = { stops: 0, seq: ["hard"], stints: [25], lapsAt: [] }; c.pitStops = 0;
   assert.match(pits.planInfo(c).text, /NO STOP/);
@@ -1488,7 +1490,8 @@ test("a skipped recorded stop leaves the HUD, green or under a safety car", () =
     assert.equal(on(6).state, due, `caution ${level}: due on its lap`);
     assert.equal(on(7).state, due, "still offered a lap late");
     c.pitArmed = true;
-    assert.equal(on(8).next, 6, "a stop already called holds its slot");
+    assert.deepEqual([on(8).text.slice(0, 12), on(8).next], ["BOX THIS LAP", 8], "a stop already called is this lap's");
+    assert.equal(c.pitPlan.lapsAt[0], 6, "and holds its slot");
     c.pitArmed = false;   // aborted, or the entry was missed: read again on the same lap
     const i = on(8);
     assert.equal(i.state, "", `caution ${level}: missed, so the call is gone: ${i.text}`);
@@ -1916,6 +1919,7 @@ test("stuck is the nearest car ahead, not any car inside the window", () => {
   const ai = (prog, pitStops) => ({ human: false, local: false, speed: 40, lap: 8, prog, pitStops,
     pitState: "none", tyre: { code: "M", tread: 0 }, tyreWear: 0.5, lapsOnSet: 8 });
   const c = ai(1000, 0);
+  c.craft = 0.9;   // a driver who may undercut: the wall reads the field, and latches, for no other (#15005 R1-7)
   c.pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [10, 10], lapsAt: [10], pitLossLaps: 0.2 };
   const near = ai(1020, 0);    // 0.5 s up the road
   const far = ai(1036, 0);     // 0.9 s: still inside the window, but not the car in front

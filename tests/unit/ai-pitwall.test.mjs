@@ -53,7 +53,7 @@ test("the module names no façade member", () => {
 test("pit-lane.js and pit-strategy.js only get shorter", () => {
   const n = (f) => readFileSync(join(ROOT, f), "utf8").split("\n").length;
   // #9280 carve: the tyre own/pick half (110 lines) moved pit-lane.js → pit-strategy.js; shrink-only from here.
-  assert.equal(n("js/race/pit-lane.js"), 1247);   // #15586 painted lane (-39), #14993 (-1), #14136 arm/disarm edges (-2) + #14137 estimate floor (-1), was 1290
+  assert.equal(n("js/race/pit-lane.js"), 1246);   // #15005 boxBusy is boxHeld (-1), #15586 painted lane (-39), #14993 (-1), #14136 arm/disarm edges (-2) + #14137 estimate floor (-1), was 1290
   assert.equal(n("js/race/pit-strategy.js"), 407);   // #14766 tread carve + #14776 final-lap no-BOX (was 412, #10867)
 });
 
@@ -96,6 +96,18 @@ test("a player replan on the wrong tread leaves the plan alone", () => {
   const before = c.pitPlan.stops;
   assert.equal(W.replan(c, world({ persona: "player", wantTread: 2 })), false);
   assert.equal(c.pitPlan.stops, before);
+});
+
+test("a called stop holds the player's plan: no plan B over BOX BOX (#16039)", () => {
+  const said = [], mk = (over) => car({ tyre: { tread: 0, code: "S", life: 10 }, lap: 8, ...over });
+  const w = () => world({ persona: "player", nextTyre: () => ({ code: "M", life: 20 }), compoundRule: () => false, announce: (l) => said.push(l) });
+  const open = mk();
+  W.replan(open, w());
+  assert.notEqual(open.pitPlan.lapsAt[0], 8, "uncalled, these tyres re-cut the plan");
+  const n = said.length, called = mk({ pitArmed: true }), before = JSON.stringify(called.pitPlan);
+  assert.equal(W.replan(called, w()), false);
+  assert.equal(JSON.stringify(called.pitPlan), before);
+  assert.equal(said.length, n, "and nothing is announced");
 });
 
 // #10145 m1: the per-tick scratch record is born with every field think() writes, so the first call adds none.

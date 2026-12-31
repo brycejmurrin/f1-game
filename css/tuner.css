@@ -1488,6 +1488,10 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
 .editor-workspace .ew-tools { display: contents; }
 .editor-workspace [data-editor-sequences] { --balance-basis: 0px; --balance-min: 0px; flex-wrap: nowrap; gap: calc(var(--gap) * .5); flex: 0 0 auto; }   /* one row: the angle map below keeps its height on a short phone */
 .editor-workspace .ew-tools > summary { display: none; cursor: pointer; align-content: center; }
+/* The folded drawer names what is being edited (#16015 R1), then what opening it offers. The tab strips inside it drop their
+   side bleed below: the drawer clips sideways, so a bleed it cannot show became a hidden 14px scroll that cut labels (R5). */
+.editor-workspace .ew-tools > summary > b { overflow-wrap: anywhere; }
+.editor-workspace .ew-tools > summary > b:not(:empty) + span { display: block; padding-left: 1.4em; color: var(--dim); font-size: var(--fs-micro); line-height: 1.2; }
 :is(#lighting-inner, #camtune-inner, #flyby-inner).editor-workspace[data-editor-view] :is(#lt-rail, #ct-rail, #fb-rail) {
   display: flex; flex-direction: column; max-height: none; overflow: visible;
 }
@@ -1508,6 +1512,8 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   .ew-tools { display: block; flex: 0 0 auto; }
   .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .ew-tools[open] > summary { list-style-type: disclosure-open; }
+  &:is(#lighting-inner, #camtune-inner, #flyby-inner)[data-editor-view] .ew-tools :is(#lt-tabs, #ct-modes, #fb-shots) { margin-inline: 0; padding-left: 0; }
+  &:is(#lighting-inner, #camtune-inner, #flyby-inner)[data-editor-view] .ew-tools > :is(#lt-rail, #ct-rail, #fb-rail) { overflow-x: clip; }
   .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
@@ -1524,6 +1530,8 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   .editor-workspace .ew-tools { display: block; flex: 0 0 auto; }
   .editor-workspace .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .editor-workspace .ew-tools[open] > summary { list-style-type: disclosure-open; }
+  :is(#lighting-inner, #camtune-inner, #flyby-inner).editor-workspace[data-editor-view] .ew-tools :is(#lt-tabs, #ct-modes, #fb-shots) { margin-inline: 0; padding-left: 0; }
+  :is(#lighting-inner, #camtune-inner, #flyby-inner).editor-workspace[data-editor-view] .ew-tools > :is(#lt-rail, #ct-rail, #fb-rail) { overflow-x: clip; }
   .editor-workspace .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
@@ -1575,4 +1583,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   @container sheet (max-width: 220px) {
     :is(#lighting-inner, #camtune-inner) #pc-toggle { width: 100%; min-width: 0; }
   }
+  /* A docked editor judges the picture: the helmet's TEAR button stands down with the race HUD (#16015 R2). By visibility:
+     its display rules are in hud.css's `layout` layer, which outranks this one. The touch editor's stand-in stays. */
+  body.lt-open:not([data-dock-edit]) #tear-off-btn { visibility: hidden; }
 }

@@ -88,8 +88,8 @@ serialized writes and a separate recovery plan for interrupted transitions.
 
 ## Report lines
 
-To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on a cycle where nothing happened. An
-`ORCH <id>` message re-points it; an inactive-session error: dispatcher
+To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on a cycle where nothing happened. It
+resolves at each send, so no `ORCH` message comes here; an inactive-session error: dispatcher
 [`rotation.md`](../../dispatcher/references/rotation.md) §Orchestrator rotation step 1, Stale target.
 
 | When | Line |
@@ -120,8 +120,13 @@ messages while they run, and act on each result when its completion notification
 ## Health
 
 `node tools/ci/child-health.mjs --triggers <list_triggers>` prints `SHEPHERD-IDLE <id>` for a live
-`apex:task-pr-shepherd*` session that is disconnected or quiet over 60 min with no pending `send_later` or routine:
-send it `SHEPHERD cycle` (wakes it; a seat with no pending timer is normal, since it is message-woken, so a reported idle seat with no `REVIEW` owed needs nothing); no turn within 10 min → relaunch from §Launch. `SHEPHERD-NONE` (an open draft and
+`apex:task-pr-shepherd*` session that is disconnected or quiet over 60 min with no pending `send_later` or routine.
+A seat with no pending timer is normal, since it is message-woken: with no `REVIEW` owed it needs nothing, whatever the
+line's `→` says. With one owed, read its `context_usage` (its `list_sessions` row): idle over 1 h and past 100k tokens,
+replace it, never wake it (six such wakes re-read 210k–245k tokens each for $17.72, #16007 row 2): launch the next slug
+from §Launch, point the block's `shepherd:` line at it, archive the old seat, and send the `REVIEW` to the new one.
+Otherwise the `REVIEW` itself wakes it; no turn within 10 min → replace it the same way. Exactly ONE backup shepherd
+stands per account (Bryce): never two, never none. `SHEPHERD-NONE` (an open draft and
 no live shepherd): launch the SESSION from §Launch, never agent `shepherd-pass` in its place. Record its id as a
 `shepherd: session_…` line in your ```orchestrator block. Until 2026-12-26 the tools also read the old tag
 `apex:task-pr-review-ship` and a `reviewer:` line (the 2026-12-12 rename's one rotation of back-compat).

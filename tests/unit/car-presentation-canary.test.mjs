@@ -181,7 +181,7 @@ test("the mirror's wheel material is the main pass's, night term included", () =
 test("makeCars and the menu prep stamp cars through the one carVisual helper", () => {
   const cd = read("js/car/car-draw.js"), game = read("js/game.js");
   const prep = cd.slice(cd.indexOf("async function prepareMenuCarAssets("), cd.indexOf("function drawCarDecals("));
-  assert.match(game, /\.\.\.CarDraw\.carVisual\(team, d\.num, isP \|\| mate, getTeamParts\),/, "makeCars stamps through the shared helper");
+  assert.match(game, /\.\.\.CarDraw\.carVisual\(team, d\.num, isP \|\| mate \|\| RealRace\.isWatch\(\), getTeamParts\),/, "makeCars stamps through the shared helper");
   assert.match(prep, /carVisual\(team, d\.num, ti === teamPick && \(isPlayer \|\| !!team\.custom\), G\.getTeamParts\)/, "…and so does the menu prep");
   assert.match(game, /const mate = !isP && ti === teamIdx && !!team\.custom;/, "the prep's own rule is makeCars' mate rule");
   const stampExpr = 'Parts.CATALOG.map((cat) => setup[cat.id] || "").join(",")';

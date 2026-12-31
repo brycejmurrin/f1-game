@@ -169,7 +169,6 @@ var GameAudio = (function () {
   // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers, kerb, tunnel.
   // A name replaces its previous hooks. order defaults: rivals 10, crowd 20, ers 30.
   const LAYER_ORDER = { rivals: 10, crowd: 20, ers: 30 };
-  const LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
   /**
    * @typedef {{ order?: number, idle?: (on: boolean) => void, before?: Record<string, Function>, after?: Record<string, Function> }} AudioLayerHooks
    * @type {{ name: string, order: number, hooks: AudioLayerHooks }[]}
@@ -225,13 +224,6 @@ var GameAudio = (function () {
     if (q && q.length) {
       for (let i = 0; i < q.length; i++) if (q[i] && q[i].hooks) registerLayer(q[i].name, q[i].hooks);
       q.length = 0;
-    }
-    if (!LAYER_KEY) return;
-    const names = ["rivals", "crowd", "ers"];
-    for (let i = 0; i < names.length; i++) {
-      const mod = layerMod(names[i]);
-      const hooks = mod && mod[LAYER_KEY];
-      if (hooks && typeof hooks === "object") registerLayer(names[i], hooks);
     }
   }
   function scheduleLayerIdle() {
@@ -819,7 +811,9 @@ var GameAudio = (function () {
     // sample upgrade, whose 0.35 s synth fade IS the crossfade (queueDying's own
     // 450 ms timer buries it).
     if (!keepFade) flushDying();
-    if (sfxOk()) noisePool();   // existing one-shot buffer, prepared before green
+    // Both long noise buffers are filled here, at race entry: a shower that starts mid-race must not fill 4 s of rain
+    // PCM in that frame (#15620 A4). Cached per context.
+    if (sfxOk()) { noisePool(); loopNoise("rain", RAIN_LOOP_S); }
 
     // shared lowpass + master gain for the engine core (samples or synth).
     // The per-manufacturer voice inserts one peaking EQ (its formant) between
@@ -1770,11 +1764,6 @@ var GameAudio = (function () {
       k.vTopMps = ph.vTop;   // m/s behind speed01; only the race step sends it, else KerbRumble takes its 85
       KerbRumble.update(k);   // one record rewritten in place (the _scrubArg pattern): every frame
       kerbLive = !!KerbRumble.live();
-    } else {
-      kerbLive = onKerb && layers.kerb && tune.kerb > 0;
-      if (kerbGain) {
-        aimGain(kerbGain, kerbLive ? tune.kerb * (0.010 + 0.070 * s) : 0, t, 0.05);
-      }
     }
 
     // WET TYRE SPRAY. Gain ~ speed² (capped); dry is exactly 0. A quieter wake
@@ -1907,6 +1896,7 @@ var GameAudio = (function () {
   }
 
   let rainSrc = null, rainGain = null, rainHp = null, rainLp = null, rainStopping = false;
+  const RAIN_LOOP_S = 4;       // seconds of noise in the seamless rain loop
   const RAIN_STOP_TAU = 0.2;   // stopRain's fade: 6 tau inside its 1.2 s teardown
   let rainPending = null;   // gain a start asked for while stopRain's teardown was running
   let rainWanted = false;   // wanted even when nodes are torn down (rebuildCtx / tab hide)
@@ -1931,7 +1921,7 @@ var GameAudio = (function () {
     // whole wet session with nothing to retry it. Queue it for the teardown callback.
     if (rainStopping) { rainPending = g; return; }
     rainSrc = ctx.createBufferSource();
-    rainSrc.buffer = loopNoise("rain", 4);   // cached per context: a pause/resume or weather flip regenerated 4 s of PCM
+    rainSrc.buffer = loopNoise("rain", RAIN_LOOP_S);   // cached per context, filled by startEngineBody
     rainSrc.loop = true;
     rainHp = ctx.createBiquadFilter();
     rainHp.type = "highpass";

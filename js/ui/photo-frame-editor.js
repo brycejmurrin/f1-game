@@ -103,7 +103,10 @@ const PhotoFrameEditor = (function () {
       "aria-roledescription": "framing area", "aria-label": "Background photo. Arrow keys move it; plus and minus zoom; Enter goes to Done." });
     const bar = el("div", { id: "pfe-bar" }), head = el("div", { id: "pfe-head" });
     const title = el("h2", { id: "pfe-title" }, "ADJUST BACKGROUND"), slotTag = el("span", { id: "pfe-slot", "aria-live": "polite" });
-    const help = el("p", { id: "pfe-help" }, "Drag to move · pinch or scroll to zoom · arrows move, + and − zoom.");
+    let touch = false;
+    try { touch = matchMedia("(hover: none) and (pointer: coarse)").matches; } catch (_) { /* no media queries: keep the full help */ }
+    const help = el("p", { id: "pfe-help" }, touch ? "Drag to move · pinch or use the ZOOM slider"
+      : "Drag to move · pinch or scroll to zoom · arrows move, + and − zoom.");
     const zoomLabel = el("label", { for: "pfe-zoom" }, "ZOOM");
     const slider = el("input", { id: "pfe-zoom", type: "range", min: "100", max: String(P.ZOOM_MAX * 100), step: "5" });
     zoomLabel.appendChild(slider);

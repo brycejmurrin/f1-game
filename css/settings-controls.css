@@ -1009,6 +1009,16 @@ body.desktop:not([data-phone-tilt]) #pm-calib-help { display: none !important; }
 /* One piece that moves to its own line, and wraps only when it is wider than the row (#5452: GEARS' reason ran
    63 px out of the 320 px Driving pane at UI SIZE 50 %, whose text rung is 12px / --ui-scale). */
 [data-dep-reason="label"] { display: inline-block; max-width: 100%; white-space: normal; }
+/* GRAPHICS labels size to their text (settings.css), so there the note asks only for its longest word, then fills the
+   label under the name (#16080: UPSCALE's arrows left the column on an upright phone). break-word, unlike the label's
+   anywhere, keeps that word whole. */
+#pm-panel-graphics .set-row > .tune-label > [data-dep-reason]:not([hidden]) {
+  display: block;
+  width: min-content;
+  min-width: 100%;
+  margin-left: 0;
+  overflow-wrap: break-word;
+}
 [data-dep-reason="line"] { display: block; margin: 0.25em 0 0.5em; }
 }
 

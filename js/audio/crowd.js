@@ -56,19 +56,6 @@ var CrowdAudio = (function () {
   let standTrack = null;
   let wrapped = false;
   let idled = false;             // audio idle (#5053): bed + cheers unplugged from the bus
-  const AUDIO_LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
-  function publishAudioLayer(name, hooks) {
-    const ga = gameAudio();
-    if (ga && typeof ga.registerLayer === "function") ga.registerLayer(name, hooks);
-    else if (ga) {
-      const q = ga._layerQueue || (ga._layerQueue = []);
-      let at = -1;
-      for (let i = 0; i < q.length; i++) if (q[i].name === name) { at = i; break; }
-      const row = { name: name, hooks: hooks };
-      if (at >= 0) q[at] = row; else q.push(row);
-    }
-    return hooks;
-  }
 
   function gameAudio() {
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
@@ -525,7 +512,7 @@ var CrowdAudio = (function () {
   function wrapGameAudio() {
     if (wrapped) return;
     const ga = gameAudio();
-    publishAudioLayer("crowd", crowdHooks);
+    globalThis.GameAudioSignal?.publishLayer?.("crowd", crowdHooks);
     if (ga && !ga._stub && typeof ga.registerLayer === "function") wrapped = true;
   }
 
@@ -562,7 +549,6 @@ var CrowdAudio = (function () {
     _setPos(p) { heard.car = new WeakRef(G.player); heard.place = p | 0; heard.gainT = NaN; },
     _cheerPool() { return cheers ? cheers.length : 0; },
   };
-  if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: crowdHooks });
   return api;
 })();
 Object.freeze(CrowdAudio);

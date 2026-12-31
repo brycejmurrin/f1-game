@@ -167,6 +167,45 @@ test("resetRace clears the spotter caption strip", () => {
   assert.equal(cleared, 1);
 });
 
+// #15390 U16: RESTART calls resetRace (js/game.js); without its LiveRegion.reset the last race's line stays in browse mode.
+test("RESTART clears the last spoken line and the one still queued", () => {
+  const { sb, hud, els, timers } = boot();
+  sb.LiveRegion.say("RACE CONTROL: SAFETY CAR", "flag");
+  timers.shift()();   // the 60 ms beat
+  assert.equal(els.announceLive.textContent, "RACE CONTROL: SAFETY CAR");
+  sb.LiveRegion.say("SPOTTER: Car left", "spotter");
+  hud.resetRace();
+  assert.equal(els.announceLive.textContent, "", "nothing from the last race is left to read");
+  sb.LiveRegion.say("P3", "hud");
+  timers.at(-1)();
+  assert.equal(els.announceLive.textContent, "P3", "the new race speaks at once, not after the old queue");
+});
+
+// #15005 R2-36 / R3-47: BB, BEST and the sector rows are spelled when their value changes, not ten times a second.
+test("BEST, the sector rows and a touch BRAKE BIAS are spelled once per value and still follow a change", () => {
+  const { G, els, player, dom, tick } = boot();   // no body.desktop: touch
+  const bb = dom.byId("hud-bb"), text = (i) => els.hudSectors.children[i].children[1].textContent;
+  let looks = 0, times = 0;
+  const label = bb.getAttribute.bind(bb), fmt = G.fmtTime;
+  bb.getAttribute = (k) => { if (k === "aria-label") looks++; return label(k); };
+  G.fmtTime = (t) => { if (t === player.best || t === G.sectorLast[1]) times++; return fmt(t); };
+  player.brakeBias = 0.57; player.best = 81.5; G.sectorLast = [25.1234, 61.5, null];
+  G.sectorBests = [25, 61, 30]; G.fieldSectorBests = [20, 20, 20];
+  for (let i = 0; i < 5; i++) tick();
+  assert.equal(bb.textContent, "BB 57%"); assert.equal(els.best.textContent, "81.50");
+  assert.deepEqual([0, 1, 2].map(text), ["▲25.123", "▲61.50", "--"]);
+  assert.equal(looks, 1, "the hidden touch chip is spelled once");
+  assert.equal(times, 2, "BEST and S2 are formatted once each");
+  player.brakeBias = 0.585; player.best = 80.25; G.sectorBests = [25.1234, 61, 30]; G.sectorLast = [25.1234, 61.5, 31];
+  tick();
+  assert.equal(bb.textContent, "BB 58.5%"); assert.equal(els.best.textContent, "80.25");
+  assert.deepEqual([0, 1, 2].map(text), ["▼25.123", "▲61.50", "▲31.000"], "a glyph change alone repaints too");
+  bb.setAttribute("data-hl-user", ""); bb.setAttribute("aria-label", "stale"); tick();
+  assert.equal(label("aria-label"), "Brake bias 58.5% front", "a chip the player placed is kept fresh every tick (a language catalog can land late)");
+  bb.removeAttribute("data-hl-user"); dom.document.body.classList.add("desktop"); bb.setAttribute("aria-label", "stale"); tick();
+  assert.equal(label("aria-label"), "Brake bias 58.5% front", "and so is the desktop chip");
+});
+
 test("the tach redline latches with hysteresis instead of flickering on the 92 % line", () => {
   const { els, player, tick } = boot();
   const on = () => els.tach.classList.contains("redline");
@@ -1039,6 +1078,49 @@ test("a red-flag standing restart keeps the RED FLAG banner through the countdow
   G.practice = true; G.feel.restartPending = true; tick();
   assert.equal(els.flag.textContent, "RED FLAG", "practice can be stopped and re-gridded too");
   assert.equal(els.flag.hidden, false);
+});
+
+test("OT is dimmed on a red-flag restart grid, not on a first start (#16039)", () => {
+  const { els, G, tick } = boot();
+  G.otEnabled = () => true; G.cautionInfo = () => ({ level: 0 });
+  G.state = "count"; G.feel = { restartPending: false }; tick();
+  assert.equal(els.btnOT.classList.contains("dead"), false, "the first start is as it was");
+  G.feel.restartPending = true; tick();
+  assert.equal(els.btnOT.classList.contains("dead"), true);
+  assert.equal(els.btnOT.getAttribute("data-state"), "caution", "it waits for race control");
+  G.state = "race"; tick();
+  assert.equal(els.btnOT.classList.contains("dead"), false, "lights out: the race's own gate decides");
+});
+
+test("the pit cue takes the bottom strip's empty mark with it, both ways (#16039)", () => {
+  const { sb, els, G, dom, tick } = boot();
+  for (const key of ["tyre", "tyreCode", "tyreFill", "pitCue", "pitCueText", "pitCueArrow", "workBtn", "plan"]) els[key] = dom.byId("test-" + key);
+  let cue = null, syncs = 0;
+  sb.HudLayout = { ...sb.HudLayout, syncBottomStrip() { syncs++; } };
+  G.tyres = { on: () => true, spent: () => 0.2, lapsLeft: () => 8 };
+  G.pits = { commitFrac: () => 0, cue: () => cue, canWork: () => false, planInfo: () => null, info: () => ({ side: 1 }), windowOf: () => "" };
+  const strip = dom.document.createElement("div"); strip.appendChild(els.pitCue);
+  els.pitCue.hidden = true; tick(); syncs = 0;
+  cue = { text: "PIT 300m", phase: "near", frac: 0 }; tick(); tick();
+  assert.deepEqual([els.pitCue.hidden, syncs], [false, 1], "shown: one check, not one a tick");
+  assert.equal(strip.dataset.cue, "1", "the strip's plate goes to the cue");
+  cue = null; tick(); tick();
+  assert.deepEqual([els.pitCue.hidden, syncs, strip.dataset.cue], [true, 2, undefined]);
+  cue = { text: "PIT 300m", phase: "near", frac: 0 }; tick();
+  G.tyres.on = () => false; tick();
+  assert.deepEqual([els.pitCue.hidden, syncs], [true, 4], "wear off takes it down too");
+});
+
+test("the pit cue adds no width to the cluster, and END SESSION is not WORK ON CAR's twin (#16039)", () => {
+  const rules = cssRules(read("css/hud.css"));
+  assert.equal(decl(rules, "#hud-pit", "margin-inline"), "-50vw");
+  assert.equal(decl(rules, "#hud-pit", "grid-column"), "1 / -1");
+  assert.equal(decl(rules, "body.desktop #hud-pit", "grid-column"), "auto");
+  const end = "#hud-pit-actions > #hud-end-session";
+  assert.equal(decl(rules, end, "background"), "var(--panel)");
+  assert.equal(decl(rules, end, "animation"), "none");
+  assert.equal(decl(rules, end + ".armed", "border-color"), "var(--red)");
+  assert.equal(decl(rules, "#hud-pit-actions > button", "min-height"), "max(44px, calc(44px / var(--hud-z, 1)))", "both keep the touch floor");
 });
 
 test("the restart's RED FLAG chip and radio card clear the start-light plate; the phone fixes keep their CSS (#15752)", () => {

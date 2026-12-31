@@ -316,6 +316,7 @@
     if (ctx.circuitSurfaces) U.silverstoneSurface = uniform(0.0);
     if (ctx.weatherStyle) {
       U.deckDrift = uniform(new THREE.Vector4(0, 0, 0, 0)); // sky xy, cheaper deck zw
+      U.nightSpill = uniform(new THREE.Vector2(0, 0)); // scenery shoulder, extra haze compression
       U.aerosol = uniform(new THREE.Vector4(1, 1, 1, 0)); // air tint, low-light road fill
       U.hazeFlow = uniform(new THREE.Vector4(0, 0, 0, 0)); // front xz × strength, humidity, dry dust
       U.weatherAir = uniform(new THREE.Vector4(0, 0, 0, 0)); // mist, shaft, basin y, enabled
@@ -564,7 +565,7 @@
     }
 
     const { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow,
-      updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight } =
+      updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight, scenerySpill } =
       window.TLXShaders.pbr({ TSL, U, PI, vnoise });
 
     /* M4 sun-shadow sampling (sampleShadow in js/render/glx/shaders/glsl-lit.js)
@@ -2859,6 +2860,7 @@
           color.mulAssign(mix(float(0.12).mul(U.ambContactDark).oneMinus(), float(1.0), ao));
         }
 
+        const fogClip = U.weatherAir ? scenerySpill(color, surfaceId, matU.carMesh, emissive, trkA, Ngeo) : U.lampFogClip;
         // emissive + over-white hdrTag glow (js/render/glx/shaders/glsl-lit.js). The hdrTag
         //    push is computed NOW so >1 albedos (neon/lenses) carry HDR energy;
         // bloom consumes it in M8.
@@ -2887,7 +2889,7 @@
           const lampFogC = vec3(0.0).toVar();
           If(U.lampFog.greaterThan(0.0), () => {
             const lf = lampFogAcc.mul(U.lampFog);
-            lampFogC.assign(lf.div(max(max(lf.r, lf.g), lf.b).mul(U.lampFogClip).add(1.0)));
+            lampFogC.assign(lf.div(max(max(lf.r, lf.g), lf.b).mul(fogClip).add(1.0)));
           });
           If(U.fogDensity.greaterThan(0.0), () => {
             // squared-exponential height fog

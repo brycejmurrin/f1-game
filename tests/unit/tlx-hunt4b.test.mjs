@@ -1123,6 +1123,51 @@ test("TLX sky floors a 0 / negative size knob at 1e-3 and keeps the shipped 1 wh
   assert.equal(U.moonDiscSize.value, 1);
 });
 
+test("sunset keeps fractional starlight, fades solar bands and hands off the shared disc smoothly", () => {
+  const { U, D, update } = skyUniformHarness();
+  const frame = { sunDir: [0.96, 0.18, 0.21], cloud: 0.65, moon: 0.85 };
+  update({ ...frame, stars: false });
+  const solar = [D.twilight, D.goldenK, D.lowK, D.mieK, D.bankK].map(u => u.value);
+  assert.ok(solar.every(v => v > 0));
+  for (const stars of [0.001, 0.25, 0.49999, 0.5, 0.50001, 0.75, 1, 0.33, 0]) {
+    update({ ...frame, stars });
+    assert.equal(U.stars.value, stars);
+    assert.equal(D.nightSky.value, stars);
+    for (const [i, u] of [D.twilight, D.goldenK, D.lowK, D.mieK, D.bankK].entries())
+      assert.ok(Math.abs(u.value - solar[i] * (1 - stars)) < 1e-12);
+    if (stars >= 0.5) assert.equal(D.coronaDamp.value, 0);
+    if (stars <= 0.5) assert.equal(D.moonFade.value, 0);
+    if (Math.abs(stars - 0.5) < 0.00002) assert.ok(D.coronaDamp.value + D.moonFade.value < 1e-8);
+  }
+  update({ ...frame, stars: true });
+  assert.equal(D.moonFade.value, 1);
+  update(frame);
+  assert.equal(D.nightSky.value, 0);
+  assert.equal(D.moonFade.value, 0);
+});
+
+test("fog-only changes restore the twilight horizon and reset without changing a day or night lid", () => {
+  const { U, D, update } = skyUniformHarness();
+  const frame = { sunDir: [0.96, 0.18, 0.21], cloud: 0.85, horizon: [0.82, 0.44, 0.34], zenith: [0.12, 0.16, 0.28] };
+  update(frame);
+  const base = D.horizonO.value.clone(), high = D.zenithO.value.clone();
+  update({ ...frame, fogBank: 0.5 });
+  const halfway = D.horizonO.value.clone();
+  update({ ...frame, fogBank: 1 });
+  assert.deepEqual(D.horizonO.value.toArray(), frame.horizon);
+  assert.ok(halfway.distanceTo(base.clone().lerp(D.horizonO.value, 0.5)) < 1e-12);
+  assert.ok(D.zenithO.value.distanceTo(U.zenith.value) < high.distanceTo(U.zenith.value));
+  update(frame);
+  assert.deepEqual(D.horizonO.value, base);
+  assert.deepEqual(D.zenithO.value, high);
+  for (const state of [{ stars: 1 }, { sunDir: [0.6, 0.8, 0] }]) {
+    update({ ...frame, ...state });
+    const lid = D.horizonO.value.clone();
+    update({ ...frame, ...state, fogBank: 1 });
+    assert.deepEqual(D.horizonO.value, lid);
+  }
+});
+
 test("sky derivation suppresses solar scattering for low and high night moon keys", () => {
   const derive = skyDeriveHarness();
   const low = derive(1, 0.214), high = derive(1, 0.8);

@@ -1092,7 +1092,10 @@ const LiveryTex = (function () {
   const FIN_BADGE_IDS = ["logo", "number", "code", "none"];
   // A career moves drivers without touching Teams.LIST, so its seats answer first
   // (the order seatDriverAt in js/garage/scene-dress.js uses), then the shipped row.
+  // A legend is named by the entry, never the number: ten of the twelve share the neutral 1 (#16097).
   function driverCode(teamId, num) {
+    const legend = legendOf(teamId);
+    if (legend) return legend.code;
     const n = resolveRaceNumber(num, teamId);
     const over = typeof Career !== "undefined" ? [0, 1].map((i) => Career.driverOverride(teamId, i)) : [];
     // A string override ("63") must still match the numeric drivers[].num (#4651).

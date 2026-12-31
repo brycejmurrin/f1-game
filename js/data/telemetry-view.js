@@ -829,8 +829,10 @@ const DataTelemetryView = (function () {
             : (s.compound || "—").slice(0, 4);
           const chip = el("span", "dh-codechip", label);
           if (s.compound) chip.setAttribute("data-compound", String(s.compound));
-          chip.style.background = COMPOUND[s.compound] || "#888";
-          chip.style.color = (s.compound === "HARD") ? "#111" : "#fff";
+          const bg = COMPOUND[s.compound] || "#888";
+          const n = parseInt(bg.slice(1).replace(/^(.)(.)(.)$/, "$1$1$2$2$3$3"), 16);
+          chip.style.background = bg;
+          chip.style.color = textColorOn([((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]);
           row.appendChild(chip);
           row.appendChild(el("span", "dh-name", "Laps " + (s.lapStart || "?") + "–" + (s.lapEnd || "?")));
           if (s.age != null) row.appendChild(el("span", "dh-wins", "age " + s.age));

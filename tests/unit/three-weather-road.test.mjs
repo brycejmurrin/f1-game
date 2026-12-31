@@ -34,7 +34,7 @@ test("two cloud-shadow projections share the regional wind, freeze, and clear on
 });
 
 test("directional air follows the shower, dust washes out, and road fill clears between views", () => {
-  const lit = makeLit(), { aerosol, hazeFlow } = lit.uniforms;
+  const lit = makeLit(), { aerosol, hazeFlow, nightSpill } = lit.uniforms;
   const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1] };
   const weatherStyle = { windX: 0, windZ: 0, offsetX: 0, offsetZ: 0, mist: 1, shaft: 0, mistBase: 0,
     tintR: 1.2, tintG: 1, tintB: 0.8, dust: 0.5, humidity: 0.75, front: 0.5, night: 0,
@@ -42,6 +42,7 @@ test("directional air follows the shower, dust washes out, and road fill clears 
   lit.updateFrame({ ...frame, weatherStyle });
   assert.deepEqual(hazeFlow.value.toArray(), [0.25, -0.25, 0.75, 0.5]);
   assert.deepEqual(aerosol.value.toArray(), [1.2, 1, 0.8, 0]);
+  assert.deepEqual(nightSpill.value.toArray(), [0, 0]);
   const base = Object.freeze([1, 1, 1]);
   for (let i = 0; i < 2; i++) {
     lit.updateFrame({ ...frame, ambientSky: base, skyHorizon: base, cloud: 1, weatherStyle });
@@ -51,11 +52,14 @@ test("directional air follows the shower, dust washes out, and road fill clears 
   lit.updateFrame({ ...frame, rain: 1, weatherStyle: { ...weatherStyle, night: 1, roadFill: 0.034, curtainX: -1, curtainZ: 0 } });
   assert.deepEqual(hazeFlow.value.toArray(), [-0.25, 0, 0.75, 0]);
   assert.equal(aerosol.value.w, 0.034);
+  assert.deepEqual(nightSpill.value.toArray(), [0.76 + 0.55 * 0.5, 1.75 + 0.85 * 0.5]);
   lit.updateFrame({ ...frame, rain: 1, weatherStyle: { ...weatherStyle, night: 1, front: 0, curtain: 0 } });
   assert.equal(hazeFlow.value.lengthSq(), 0.75 ** 2);
+  assert.deepEqual(nightSpill.value.toArray(), [0.76, 1.75]);
   assert.equal(aerosol.value.w, 0);
   lit.updateFrame(frame);
   assert.deepEqual(aerosol.value.toArray(), [1, 1, 1, 0]);
+  assert.deepEqual(nightSpill.value.toArray(), [0, 0]);
   assert.deepEqual(hazeFlow.value.toArray(), [0, 0, 0, 0]);
 });
 
@@ -113,7 +117,7 @@ test("regional wet road, mist and cloud shadows build in GLSL and WGSL with eith
       b.scene = new THREE.Scene();
       b.camera = new THREE.PerspectiveCamera();
       b.build();
-      for (const uniform of [lit.uniforms.weatherAir, lit.uniforms.deckDrift, lit.uniforms.hazeFlow, lit.uniforms.aerosol])
+      for (const uniform of [lit.uniforms.weatherAir, lit.uniforms.deckDrift, lit.uniforms.hazeFlow, lit.uniforms.aerosol, lit.uniforms.nightSpill])
         assert.ok(b.uniforms.fragment.some((entry) => entry.node === uniform), "weather input bound to fragment shader");
       assert.doesNotMatch(b.fragmentShader, /NaN|undefined/);
       m.dispose();
@@ -140,4 +144,21 @@ test("rain suppresses lamp scatter without changing the fog palette or accumulat
   assert.equal(lampFog.value, 1);
   assert.equal(groundMist.value, base);
   assert.deepEqual(fogColor.value.toArray(), fog);
+});
+
+test("ground bounce is independent of zenith light and clears for the next unstyled view", () => {
+  const lit = makeLit(), u = lit.uniforms, neutral = Object.freeze([1, 1, 1]);
+  const frame = { sunDir: [0, 1, 0], sunColor: neutral, ambientSky: neutral, ambientGround: neutral, skyZenith: neutral, skyHorizon: neutral };
+  const weatherStyle = { windX: 0, windZ: 0, offsetX: 0, offsetZ: 0, mist: 0, shaft: 0, mistBase: 0,
+    highR: 0.8, highG: 1, highB: 1.1, lowR: 1.2, lowG: 0.9, lowB: 1, earthR: 1, earthG: 1.1, earthB: 0.8 };
+  for (let i = 0; i < 2; i++) {
+    lit.updateFrame({ ...frame, weatherStyle });
+    assert.deepEqual(u.ambGround.value.toArray(), [1, 1.1, 0.8]);
+    assert.deepEqual(u.skyZenith.value.toArray(), [0.8, 1, 1.1]);
+    assert.deepEqual(u.skyHorizon.value.toArray(), [1.2, 0.9, 1]);
+    assert.ok(u.ambSky.value.z > 1 && u.ambSky.value.x < 1);
+    assert.deepEqual(u.sunColor.value.toArray(), neutral);
+  }
+  lit.updateFrame(frame);
+  for (const v of [u.skyZenith, u.skyHorizon, u.ambSky, u.ambGround]) assert.deepEqual(v.value.toArray(), neutral);
 });

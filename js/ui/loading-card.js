@@ -282,12 +282,19 @@ const LoadingCard = (function () {
     if (lum < 0.18) { const k = 0.45; r += (1 - r) * k; g += (1 - g) * k; b += (1 - b) * k; }
     return "rgb(" + [r, g, b].map((v) => Math.round(v * 255)).join(",") + ")";
   }
-  /** Text on the player's chip, which is filled with their team colour: dark
-   *  on a light livery (white on a yellow chip could not be read), else white. */
+  /** Text on the player's chip, which is filled with their team colour: white
+   *  where it reads at 4.5:1 on the fill AS PAINTED (after gridColour's lift),
+   *  else dark, else black (the few mid fills the soft dark misses). Reads
+   *  rgb() and #hex; any other CSS string keeps white. */
   function gridInk(col) {
-    if (!isRgb(col)) return "#ffffff";
-    const [r, g, b] = col.slice(0, 3).map((v) => Math.max(0, Math.min(1, +v)));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? "#0a0a10" : "#ffffff";
+    const css = gridColour(col), hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(css);
+    const rgb = hex ? hex[1].match(hex[1].length > 3 ? /../g : /./g).map((h) => parseInt(h.length > 1 ? h : h + h, 16))
+      : /^rgb\((\d+),(\d+),(\d+)\)$/.exec(css)?.slice(1);
+    if (!rgb) return "#ffffff";
+    const [r, g, b] = rgb.map((v) => CvdPalette.srgbToLinear(v / 255));
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (1.05 / (lum + 0.05) >= 4.5) return "#ffffff";
+    return (lum + 0.05) / (0.0032 + 0.05) >= 4.5 ? "#0a0a10" : "#000000";   // 0.0032: #0a0a10's luminance
   }
   return {
     FLY_MS, isAutomation, CARD_MS, SHORT_FLY_MS, SKIP_GRACE_MS, SKIP_STREAK, FLY_MAX_MS,

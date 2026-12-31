@@ -509,7 +509,7 @@ test("a warm getLiveryId allocates no string (#15553)", () => {
       const ids = ["ferrari", "mclaren", "mercedes", "custom"];
       for (const id of ids) api.saveLiveryId(id, "red");
       return (i) => { if (api.getLiveryId(ids[i & 3]) !== "red") throw new Error("wrong livery"); }; })()`, { prelude: [path.join(ROOT, "js/car/custom-liveries.js")] });
-    assert.equal(r.gcInside, false);
+    assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
     assert.equal(r.bytesPerCall, 0, `getLiveryId (model "${model}") allocates ${r.bytes} B over 20000 calls`);
   }
 });

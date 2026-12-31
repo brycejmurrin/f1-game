@@ -226,7 +226,7 @@ function buildTools(host) {
   host.appendChild(comfortHead);
   const comfortHelp = document.createElement("p");
   comfortHelp.className = "adv-help";
-  comfortHelp.textContent = "Independent of MOTION: REDUCED. Reduced motion still zeroes shake, buzz and lean; these knobs scale the same effects when motion is on, and FOV bias always applies.";
+  comfortHelp.textContent = "Independent of REDUCE MOTION (SETTINGS → ACCESSIBILITY). Reduced motion still zeroes shake, buzz and lean; these knobs scale the same effects when motion is on, and FOV bias always applies.";
   host.appendChild(comfortHelp);
   for (const d of COMFORT) {
     const item = document.createElement("div");
@@ -380,6 +380,10 @@ function updateCtProfileLabel(tick) {
   } else {
     const n = CamTune.count(curMode());
     host.textContent = curLabel() + (n ? "  (" + n + " tuned)" : "  (default framing)");
+  }
+  // The folded drawer hides the camera strip and this line, so its label names both (#16015 R1).
+  if (typeof EditorWorkspace !== "undefined") {
+    EditorWorkspace.setNow($("camtune"), curLabel() + (_scope === "mode" ? "" : " · " + host.textContent.split("  (")[0]));
   }
   const modes = $("ct-modes");
   if (modes) for (const b of modes.children) {
