@@ -247,6 +247,7 @@ var RaceEngineer = (function () {
       if (s.planned && s.setLaps != null && s.stintLeft != null && s.stintLeft >= 2 && s.setLaps + 0.5 < s.stintLeft && s.lapsToStop == null
         && take("MANAGE THE TYRES — " + s.stintLeft + " LAPS TO THE FLAG ON THAT SET", "manage")) return;
       if (s.planned && s.setLaps != null && s.stintLeft != null && s.setLaps >= s.stintLeft + PUSH_SPARE && s.ahead
+        && !(s.lapsToStop < 0)   // an overdue stop: the set is past its plan, not to spare (#16150)
         && take("TYRES ARE GOOD — PUSH, " + s.ahead + " IS " + s.aheadGap.toFixed(1) + "s AHEAD", "push")) return;
       // WIND (js/race/wind.js): a strong gust is worth a word, below everything a driver can act on in the pits.
       if (s.gust != null) {
@@ -423,7 +424,9 @@ var RaceEngineer = (function () {
       out.ahead = noStop ? null : ahead; out.aheadGap = ahead ? aheadGap : null;
       out.setLaps = tyres.lapsLeft ? tyres.lapsLeft(c) : null;
       // + this lap: the stop ends lap nextAt, BOX BOX BOX at lapsToStop 0 (#10306)
-      out.stintLeft = noStop ? null : lapsToStop != null ? lapsToStop + 1 : Math.max(0, (lapsTarget || 0) - Math.max(1, lap) + 1);
+      // toFlag: a lapped car's count ends at the leader's flag (#16150); on the grid (lap 0) it is the race, not one more.
+      const toFlag = Math.min(lapsTarget || 0, AiPitWall.lapsRemaining(c, lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total));
+      out.stintLeft = noStop ? null : lapsToStop != null ? Math.min(lapsToStop + 1, toFlag) : toFlag;
       out.marginS = pit ? pit.marginS : null;
       out.axle = wear >= AXLE_MIN_WEAR && c.tyreWearF != null ? Math.abs(c.tyreWearF - c.tyreWearR) / wear : 0;
       out.front = c.tyreWearF != null ? c.tyreWearF > c.tyreWearR : ax.f < ax.r;
@@ -445,8 +448,8 @@ var RaceEngineer = (function () {
       // …and a stop still to make: a planned one, or a set that cannot reach
       // the flag. With neither, "box under the caution" is a stop the race
       // does not need, however cheap.
-      const stopDue = lapsToStop != null
-        || (out.setLaps != null && lapsTarget > 0 && out.setLaps + 0.5 < lapsTarget - Math.max(1, lap) + 1);
+      const stopDue = (lapsToStop != null && lapsToStop + 1 < toFlag)   // a stop at or past the flag is never made
+        || (out.setLaps != null && lapsTarget > 0 && out.setLaps + 0.5 < toFlag);
       out.cheapStop = !noStop && stopDue && b.cheap;
       out.wet = wantTread > 0;
       out.noStop = noStop; out.finalLap = finalLap;

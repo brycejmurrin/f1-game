@@ -705,6 +705,17 @@ test("the home page keeps task hints alongside live settings", () => {
   assert.deepEqual(hints, ["Pedals, bindings · Steering: CUSTOM", "Gears, assists · Coach: CUSTOM", "Map, views · HUD: CUSTOM"]);
 });
 
+test("the CONTROLS hint names no steering mode on a desktop, which has no steering row", () => {
+  const { nav, dom } = boot({ stub: false, prepare(dom) {
+    dom.byId("pm-open-controls").appendChild(dom.document.createElement("small"));
+    dom.byId("pm-steer-sel").selectedOptions = [{ textContent: "TILT" }];
+  } });
+  const hint = () => dom.byId("pm-open-controls").querySelector("small").textContent;
+  dom.document.body.classList.add("desktop");
+  nav.show("home", false);
+  assert.equal(hint(), "Pedals, bindings");
+});
+
 // #14658: HUD ELEMENTS › VIEW REQUIREMENT cannot open Race Settings mid-race. The refused jump must leave
 // the page history alone: BACK goes to the Settings home (false), it does not close Settings (true).
 test("VIEW REQUIREMENT: a refused jump keeps the page, so BACK reaches the Settings home; an arrival resets it", () => {

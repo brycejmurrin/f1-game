@@ -1,0 +1,1 @@
+Fixed: your Driver Rating keeps the wins and podiums of past career seasons, a points objective reads ON TARGET from the first lap while you are in the points, and the RE-SIGN card shows your driver's PACE and CRAFT.

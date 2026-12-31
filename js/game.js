@@ -4187,10 +4187,10 @@ function raceIntro(go) {
  *  the same object to preview the card against — and a second literal there
  *  would be a second description of the same race, free to drift from this one
  *  the next time a row is added to the card. */
-function loadingInfo() {
-  const t = Tracks.LIST[trackIdx]; const real = realRace.intro();
+function loadingInfo(q) {
+  const t = Tracks.LIST[trackIdx], real = realRace.intro();
   const out = {
-    track: t, laps: drills?.laps() || (isQuali() || gridFromQuali() && !quali.results() ? raceLaps : SeasonCal.lapsFor(raceLaps, season)),   // makeCars' lapsTarget (a sprint leg is shorter); a qualifying card keeps raceLaps, and openQuali() builds it before it sets `session`
+    track: t, laps: drills?.laps() || (q || isQuali() || gridFromQuali() && !quali.results() ? raceLaps : SeasonCal.lapsFor(raceLaps, season)),   // makeCars' lapsTarget (a sprint leg is shorter); a qualifying card keeps raceLaps; openQuali() passes `q`: it builds the card before it sets `session`, a spent classification still held
     gp: real ? real.title : SeasonCal.gpName(t),   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
     real,   // the Data Hub's real race (RealRace.intro): the event, whose car, from which lap — the announcer reads it
     weather: raceWeather, tod: raceTimeOfDay,
@@ -9173,7 +9173,7 @@ function openQuali(fresh, netDone) {
   const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.
-  if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
+  if (!loadingScreen.phase()) loadingScreen.building(loadingInfo(!0));
   // Peer times clear in prepare (a NEW request only): a rival's one-shot QUALI
   // that lands during the scenery load must survive to the sheet.
   return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return paced ? null : ensureScenery(idx); },

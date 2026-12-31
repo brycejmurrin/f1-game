@@ -263,7 +263,7 @@ sync_deploy_tip() {
 }
 
 # True when something already accepts TCP on host:port. A listener is enough:
-# the port is served, so this must not start a second http.server.
+# the port is served, so this must not start a second server.
 static_port_open() {
   python3 -c 'import socket, sys
 s = socket.socket()
@@ -276,10 +276,10 @@ finally:
     s.close()' "$1" "$2"
 }
 
-# AGENTS.md loop step 0. Starts `python3 -m http.server -b 127.0.0.1 3456`
-# only when that port is unserved. A process started during the environment
-# build does not survive into a session (the snapshot drops it); a session
-# runs `--ensure-static-server`. Skips a tree with no index.html so the
+# AGENTS.md loop, first line. Starts `node tools/serve.mjs` (it also builds
+# BUILT_PATHS) on 127.0.0.1:3456 only when that port is unserved. A process
+# started during the environment build does not survive into a session (the
+# snapshot drops it); a session runs `--ensure-static-server`. Skips a tree with no index.html so the
 # install fixture never binds the host port.
 ensure_static_server() {
   local host="127.0.0.1"
@@ -308,9 +308,9 @@ ensure_static_server() {
   rm -f "$pidfile"
   # Double-fork and exec. A background job of this script dies with it
   # (measured: setsid/nohup still left the port closed once bash exited).
-  python3 - "$host" "$port" "$log" "$pidfile" <<'PY'
+  python3 - "$host" "$port" "$log" "$pidfile" "$ROOT/tools/serve.mjs" <<'PY'
 import os, sys
-host, port, log, pidfile = sys.argv[1:5]
+host, port, log, pidfile, serve = sys.argv[1:6]
 if os.fork() > 0:
     os._exit(0)
 os.setsid()
@@ -325,15 +325,20 @@ os.dup2(dn, 0)
 os.close(dn)
 with open(pidfile, "w") as f:
     f.write(str(os.getpid()))
-os.execvp("python3", ["python3", "-m", "http.server", "-b", host, port])
+os.execvp("node", ["node", serve, "--host", host, "--port", port])
 PY
+  # serve.mjs builds missing generated files before it binds: allow ~10 s, but
+  # stop at once when the process has already died.
   local pid="" i
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  for ((i = 0; i < 100; i++)); do
     if [[ -f "$pidfile" ]]; then
       pid="$(tr -cd '0-9' < "$pidfile")"
       if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && static_port_open "$host" "$port"; then
         echo "static server started on ${host}:${port} pid ${pid}"
         return 0
+      fi
+      if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+        break
       fi
     fi
     sleep 0.1
@@ -359,8 +364,8 @@ Idempotent. Exit 0 when the snapshot already has usable deps.
                       fast-forward a deploy-branch or detached older deploy
                       checkout, then exit. Never resets a topic branch.
   --ensure-static-server
-                      start python3 -m http.server -b 127.0.0.1 3456 when
-                      that port is not already listening, then exit.
+                      start node tools/serve.mjs on 127.0.0.1:3456 when that
+                      port is not already listening, then exit.
                       Idempotent: a port that is already served is left alone.
 EOF
   exit 0
