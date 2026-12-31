@@ -107,7 +107,7 @@
         if (onTrack(p.c[0], p.c[2], 1.5)) return;
         addCyl(out, p.c, 0.14, 8.0, [0.50, 0.50, 0.52], 5, [p.r, p.u, p.t]);
         const head = vadd(p.c, p.u, 8.2);
-        addBox(out, head, [1.0, 0.5, 0.6], [0.98, 0.94, 0.74], [p.r, p.u, p.t]);
+        addBox(out, head, [1.0, 0.5, 0.6], SceneryLamps.lit([0.98, 0.94, 0.74], api.night), [p.r, p.u, p.t]);
         if (typeof apiLampPost === "function") {
           apiLampPost({ pos: head, k, side, kind: "sodium" });
         }

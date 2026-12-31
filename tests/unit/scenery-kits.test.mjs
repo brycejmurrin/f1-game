@@ -1132,7 +1132,7 @@ test("short terrace chords support the entire crowd footprint at both jitter ext
 
 test("Sector M fascia attaches to track-facing walls and canopy fits its declared envelope", () => {
   const Geom = load("js/track/core/geom.js", "TrackGeom");
-  const circuits = load("js/circuits/scenery/interlagos.js", "TrackScenery");
+  const circuits = load("js/circuits/scenery/interlagos.js", "TrackScenery", { SceneryLamps: { lit: (c) => c } });
   const n = 100, parts = [], stage = {}, anchors = [];
   let spec;
   const api = new Proxy({

@@ -145,7 +145,7 @@
       const WIN_LIT   = [0.96, 0.92, 0.78];  // warm cream for prominent buildings
       const WIN_TOWER = [0.88, 0.90, 0.96];  // cooler blue-white for glass towers
       // Lamp post warm sodium glow (very bright amber for day-lit contrast)
-      const LAMP_GLOW = [0.98, 0.86, 0.52];
+      const LAMP_GLOW = SceneryLamps.lit([0.98, 0.86, 0.52], api.night);
 
       // RACING-frame fractions. This file's s = 0 is the scenery origin
       // (sceneryStartFrac), not the start line: sl(r) maps a racing-lap

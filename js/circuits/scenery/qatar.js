@@ -145,7 +145,7 @@
       floodMastRing(80, { h: MAST_H, dist: 34, cool: true, pool: false });
       // Start/finish densification: ~every 55 m along the pit straight.
       along(sl(0.89), sl(0.09), 55, (k) => {
-        floodMast(k, pitSide, 32, { h: MAST_H_SF, cool: true, pool: false });
+        floodMast(k, pitSide, 36, { h: MAST_H_SF, cool: true, pool: false });
         floodMast(k, STAND, 36, { h: MAST_H_SF, cool: true, pool: false });
       });
 

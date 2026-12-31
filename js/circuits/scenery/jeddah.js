@@ -22,8 +22,7 @@
       const SEA     = [0.02, 0.04, 0.08];   // deep black-mirror water
       const SPANGLE = [1.0,  0.80, 0.40];   // warm amber reflections
       const LED     = [0.92, 0.96, 1.0 ];   // cool-white LED
-      // A lamp head by day: its own hue over white, so it reads as switched on (lamps.js dayLens, #15283).
-      const lit = (c) => (api.night ? c : c.map((v) => 5 * v / Math.max(...c)));
+      const lit = (c) => SceneryLamps.lit(c, api.night);
       const WINWARM = [1.0,  0.84, 0.48];   // warm interior windows
       const WINCOOL = [0.58, 0.82, 1.0 ];   // cool glass tower windows
       const WINGOLD = [1.0,  0.76, 0.28];   // deep sodium glow
@@ -52,7 +51,7 @@
         const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
         if (onTrack(a.c[0], a.c[2], 5)) return;
         addCyl(out, a.c, 0.65, 38, DARKPOLE, 6, b);
-        addBox(out, vadd(a.c, a.u, 35.5), [8.0, 1.6, 1.0], LED, b);
+        addBox(out, vadd(a.c, a.u, 35.5), [8.0, 1.6, 1.0], lit(LED), b);
         addBox(out, vadd(a.c, a.u, 0.20), [5.0, 0.28, 5.0], POOLAMB, b);
       };
 
@@ -78,7 +77,7 @@
           [0.08, 5.2, 0.08], [1.05, 0.12, 0.18], b);
         if (lamp && typeof lampPost === "function") {
           const head = yoke;   // same point as before: 7.2 m up, 0.9 m toward the road
-          lampPost({ pos: head, k, side, kind: "led" });
+          lampPost({ pos: head, k, side, kind: "led", spill: true });
         }
       };
 
@@ -184,7 +183,7 @@
           const accent = (poleI % 5 === 2) ? [0.24, 1.10, 0.48]
                        : (poleI % 5 === 4) ? [1.10, 0.88, 0.18] : LED;
           ledHead(k, side, (side > 0 ? 4.6 : 4.9) + hash(k * 1.7 + side) * 1.0, accent,
-                  poleI % 7 === 0);
+                  (poleI >> 1) % 2 === (side > 0 ? 0 : 1));   // one lit post per station, sides alternating
           poleI++;
         }
       });

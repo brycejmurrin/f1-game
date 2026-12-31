@@ -80,7 +80,7 @@
       const litWin    = [0.68, 0.72, 0.50];
       // lamp-post colours
       const lampPost  = [0.36, 0.36, 0.40];
-      const lampHead  = [0.98, 0.94, 0.78];   // warm white sodium
+      const lampHead  = SceneryLamps.lit([0.98, 0.94, 0.78], api.night);   // warm white sodium
 
       grandstandEx(0.00, 1, 8, 150, null, null,
         { livery: "darkSteel", tiers: 2, roof: "cantilever", suites: true, endWalls: true, pylons: true });

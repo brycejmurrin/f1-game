@@ -15,17 +15,6 @@ const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
 
 const MAX_GAP_M = 200;
-// Stretches over MAX_GAP_M that stay, as the longest gap allowed (m) and why. All but the last
-// are the circuit file's own "lighting" / "lamps" dressingExclusions.
-const EXCEPT = {
-  imola: [820, "excluded: the parkland's hand-placed lamp runs own the stretch"],
-  baku: [1220, "excluded: the old-city section keeps generic furniture out on both sides"],
-  suzuka: [430, "excluded: two windows, 0.19-0.26 and 0.79-0.85"],
-  silverstone: [610, "excluded: 0.18-0.28 authored frame"],
-  redbull: [340, "excluded: clean sightlines to the Wing, the bull plaza and the pit gantries"],
-  abudhabi: [360, "excluded: 0.44-0.50 and 0.855-0.895 authored frame"],
-  mont_tremblant: [370, "no clear ground: the scenery reserves both verges (indexSolid)"],
-};
 
 // The neon street circuits stand different BUILDINGS at night: build-props.js swaps a retail block
 // for a neon sign (`NIGHT && style.bias > 0.3`), so the few masts beside one find other clear
@@ -56,17 +45,9 @@ function measure(def) {
 }
 
 test("no circuit has a stretch over 200 m without a light post", () => {
-  const bad = [];
-  for (const def of T.LIST) {
-    const { gap } = measure(def), max = EXCEPT[def.id] ? EXCEPT[def.id][0] : MAX_GAP_M;
-    if (gap > max) bad.push(`${def.id}: ${Math.round(gap)} m (allowed ${max})`);
-  }
-  assert.deepEqual(bad, []);
-});
-
-test("the named exceptions still need their row", () => {
-  const stale = Object.keys(EXCEPT).filter((id) => measure(T.LIST.find((d) => d.id === id)).gap <= MAX_GAP_M);
-  assert.deepEqual(stale, [], "a circuit under 200 m needs no exception: delete its row");
+  // No exceptions: a "lamps" exclusion thins a stretch, it does not empty it (lamps.js MAX_HOLE).
+  const bad = [...T.LIST].map((def) => [def.id, measure(def).gap]).filter(([, gap]) => gap > MAX_GAP_M);
+  assert.deepEqual(bad.map(([id, gap]) => `${id}: ${Math.round(gap)} m`), []);
 });
 
 test("the posts stand in the same places by day and by night, bar the neon swap", () => {
@@ -79,14 +60,20 @@ test("the posts stand in the same places by day and by night, bar the neon swap"
   }
 });
 
-// The brightest colour channel of the props geometry around each lens, in a day build.
-function lensPeaks(id, pick) {
-  const t = T.build(T.LIST.find((d) => d.id === id), { night: false });
+const dayBuilds = new Map();
+function dayBuild(id) {
+  if (!dayBuilds.has(id)) dayBuilds.set(id, T.build(T.LIST.find((d) => d.id === id), { night: false }));
+  return dayBuilds.get(id);
+}
+// The brightest colour channel of the props geometry around each lens, in a day build. `half` is
+// the half-width (m) of the box searched: a wide floodlight bank has its corners far from its lens.
+function lensPeaks(id, pick, half = 1.4) {
+  const t = dayBuild(id);
   const arr = (a) => a._data || a, P = arr(t.propsGeo.pos), C = arr(t.propsGeo.col), N = t.propsGeo.pos.length;
   return t.lampPosts.filter(pick).map((p) => {
     let peak = 0;
     for (let i = 0; i < N; i += 3) {
-      if (Math.abs(P[i] - p.x) > 1.4 || Math.abs(P[i + 1] - p.y) > 0.8 || Math.abs(P[i + 2] - p.z) > 1.4) continue;
+      if (Math.abs(P[i] - p.x) > half || Math.abs(P[i + 1] - p.y) > 0.8 || Math.abs(P[i + 2] - p.z) > half) continue;
       peak = Math.max(peak, C[i], C[i + 1], C[i + 2]);
     }
     return { k: p.k, peak };
@@ -108,6 +95,37 @@ test("a floodMast() head is lit in a day build", () => {
   for (const [id, least] of [["bahrain", 100], ["singapore", 200], ["albert_park", 4]]) allLit(id, lensPeaks(id, (p) => p.mast), least);
 });
 
-test("Jeddah's own twin LED heads are lit in a day build", () => {
-  allLit("jeddah", lensPeaks("jeddah", (p) => p.custom && !p.mast && !p.pit), 60);   // pit = the red entry signals
+const hand = (p) => p.custom && !p.mast && !p.pit && !p.always;   // pit = the red entry signals
+test("a circuit's own registered lamp heads are lit in a day build", () => {
+  for (const [id, least, half] of [["jeddah", 240], ["albert_park", 60], ["imola", 60], ["hungaroring", 100], ["mexico", 25], ["redbull", 30, 2.6]])
+    allLit(id, lensPeaks(id, hand, half), least);
+});
+
+test("lamp heads a circuit models without registering a light are lit in a day build", () => {
+  // Lit vertices away from every registered lens: 0 on all of these before #15283, when no such head was
+  // painted over 1.18. The floors are nine tenths of the count then, so one head type going dark shows.
+  const LEAST = { suzuka: 3850, vegas: 1290, miami: 780, baku: 520, monaco: 1370, monza: 990, shanghai: 1000, silverstone: 170,
+                  interlagos: 150, cota: 255, zandvoort: 4770, abudhabi: 820, bahrain: 15600 };
+  for (const [id, least] of Object.entries(LEAST)) {
+    const t = dayBuild(id), arr = (a) => a._data || a, P = arr(t.propsGeo.pos), C = arr(t.propsGeo.col);
+    let lit = 0;
+    for (let i = 0; i < t.propsGeo.pos.length; i += 3) {
+      if (Math.max(C[i], C[i + 1], C[i + 2]) < LIT) continue;
+      if (!t.lampPosts.some((p) => Math.hypot(p.x - P[i], p.y - P[i + 1], p.z - P[i + 2]) < 3)) lit++;
+    }
+    assert.ok(lit >= least, `${id}: ${lit} lit vertices away from the registered lamps (at least ${least})`);
+  }
+});
+
+test("a post never stands without its head", () => {
+  // Miami and Suzuka stood a bare pole whose head the road guard refused; Qatar's pit-side floods lost theirs to the pit.
+  for (const id of ["miami", "suzuka", "qatar"]) allLit(id, lensPeaks(id, (p) => !p.pit && !p.always), 100);
+});
+
+test("Jeddah's night lights stand on its own posts", () => {
+  // It draws a twin-head post every 22 m a side; 1 in 7 was registered, so ~200 lights had no post under them.
+  const t = dayBuild("jeddah");
+  assert.ok(t.lampPosts.filter(hand).length >= t.total / 22 * 0.8, `${t.lampPosts.filter(hand).length} posts carry a light`);
+  // `spill` keeps the coloured wall wash a street circuit has at night, which hand-placed lamps otherwise lose.
+  assert.ok(t.lampPosts.filter(hand).every((p) => p.spill), "every street post may wash the wall beside it");
 });

@@ -31,6 +31,7 @@
       const TARMAC_AD   = [0.85, 0.20, 0.18];        // red ad accent
       const AZ_BLUE     = [0.10, 0.45, 0.78];        // Azerbaijan flag blue
       const LAMP_WARM   = [1.00, 0.96, 0.70];        // sodium lamp glow
+      const LAMP_HEAD   = SceneryLamps.lit(LAMP_WARM, api.night);
       const AZ_TEAL     = [0.06, 0.66, 0.62];
       const AZ_ORANGE   = [0.94, 0.42, 0.10];
 
@@ -96,7 +97,7 @@
         // Lamp head housing; the bulb hangs from it, so a rejected head takes
         // the bulb with it (one bulb hovered alone 9.8 m up, ground-audit).
         if (addBox(out, vadd(vadd(a.c, a.u, 12.0), a.r, side * 2.0), [1.4, 0.5, 1.4], [0.26, 0.26, 0.30], b) !== false)
-          addBox(out, vadd(vadd(a.c, a.u, 11.8), a.r, side * 2.0), [1.2, 0.25, 1.2], LAMP_WARM, b);
+          addBox(out, vadd(vadd(a.c, a.u, 11.8), a.r, side * 2.0), [1.2, 0.25, 1.2], LAMP_HEAD, b);
         // Small ground-level light-pool: low flat slab simulating spill, laid on
         // the ground under ITSELF — the pole's anchor sat up to 0.4 m below it.
         const pool = vadd(a.c, a.r, side * 1.0), pg = groundAt(pool[0], pool[2]);
@@ -112,7 +113,7 @@
         addCyl(out, a.c, 0.16, 10, [0.22, 0.22, 0.25], 5, b);
         addBox(out, vadd(vadd(a.c, a.u, 9.7), a.r, side * 0.8), [1.6, 0.2, 0.4], [0.24, 0.24, 0.28], b);
         addBox(out, vadd(vadd(a.c, a.u, 9.6), a.r, side * 1.6), [1.2, 0.4, 1.2], [0.26, 0.26, 0.30], b);
-        addBox(out, vadd(vadd(a.c, a.u, 9.4), a.r, side * 1.6), [1.0, 0.2, 1.0], LAMP_WARM, b);
+        addBox(out, vadd(vadd(a.c, a.u, 9.4), a.r, side * 1.6), [1.0, 0.2, 1.0], LAMP_HEAD, b);
       }
 
       // Marshal posts spaced around the lap

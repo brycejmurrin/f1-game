@@ -314,7 +314,7 @@
       // Lit-window yellow (simulates emissive glow; bright warm amber)
       const LIT_WIN = [0.98, 0.90, 0.38];
       // Dim lamp-head colour (warm white)
-      const LAMP    = [0.96, 0.96, 0.82];
+      const LAMP    = SceneryLamps.lit([0.96, 0.96, 0.82], api.night);
 
       // Pit side: the FIA 2026 pit-lane drawing puts the lane and garages on
       // the INSIDE of the anticlockwise lap — the driver's LEFT on the main
