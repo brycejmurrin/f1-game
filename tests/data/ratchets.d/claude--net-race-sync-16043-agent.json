@@ -5,7 +5,7 @@
     }
   },
   "tree": {
-    "assertPinsAll": 1,
-    "eagerCodeBytes": -16
+    "assertPins": -1,
+    "eagerCodeBytes": -25
   }
 }
