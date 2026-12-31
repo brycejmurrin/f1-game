@@ -302,6 +302,7 @@ test("a networked race clock is anchored to the SHARED green, so a peer that los
   // 0.25 s (the dt clamp); wall time since green is 65 s.
   let raceT = 60, dt = 0.25, now = 1000 + 65000, live = true;
   let watching = false;
+  const _stepOwed = 0, cars = [];   // one step a frame, nothing owed after it
   const player = {}, realRace = { owns: (c) => watching && c === player };
   const netPlay = { active: () => live };
   let netGreen = { base: 1000, now: () => now };

@@ -703,7 +703,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `rainShearWind` | RAIN SPEED SLANT | 0 … 2.25 | 0.9 | — |   | particles.js×2 |
 | `rainShearLen` | RAIN SPEED STRETCH | 0 … 5 | 2 | — |   | particles.js×2 |
 | `windSpeed` | WIND | 0 … 3 | 1 | `uWind` |   | live.js×2 |
-| `windDir` | WIND DIRECTION | -180 … 180 | 35 | — |   | particles.js×2 |
+| `windDir` | WIND DIRECTION | -180 … 180 | 35 | — |   | particles.js×3 |
 | `lightning` | LIGHTNING FREQ | 0 … 2.75 | 1 | — | ✓ | game.js, storm-flash.js×3, glx.js×2 |
 | `lightningFlash` | LIGHTNING FLASH | 0 … 2 | 1 | — |   | storm-flash.js×2 |
 | `lightningDecay` | LIGHTNING DECAY | 0.4 … 19.35 | 8 | — |   | storm-flash.js×2 |
@@ -720,7 +720,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `highlights` | HIGHLIGHTS | -1 … 1.5 | 0 | — | ✓ | post-common.js |
 | `whites` | WHITES | -1.8 … 3 | 0 | — | ✓ | post-common.js |
 | `toe` | TOE | -1 … 1 | 0 | — | ✓ | car3d.js, post-common.js |
-| `shoulder` | SHOULDER | -1 … 1 | 0 | — | ✓ | car-body-geom.js, car-mesh.js, car-wheels.js, post-common.js |
+| `shoulder` | SHOULDER | -1 … 1 | 0 | — | ✓ | car-body-geom.js, car-mesh.js, car-wheels.js, game.js, post-common.js |
 | `liftG` | LIFT · GREEN | -0.3 … 0.3 | 0 | — | ✓ | post-common.js |
 | `liftB` | LIFT · BLUE | -0.3 … 0.3 | 0 | — | ✓ | post-common.js |
 | `gammaR` | GAMMA · RED | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |

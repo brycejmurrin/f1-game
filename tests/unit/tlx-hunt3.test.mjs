@@ -581,7 +581,7 @@ test("R6: every acquire site opens its kid list after its _poolBatch++ and close
 });
 
 test("R5: tlx.js passes no cloud-cache size, and the sky factory then builds its own 768", () => {
-  assert.match(TLX, /TLXShaders\.sky\(THREE, TSL, \{ chunks, cache: _skyCacheOn, vp: vport, sceneView \}\)/);
+  assert.match(TLX, /TLXShaders\.sky\(THREE, TSL, \{ weatherStyle: true, chunks, cache: _skyCacheOn, vp: vport, sceneView \}\)/);
   // The real sky factory honours the size (its NUMBERS block derives W and the texel from S).
   vm.runInThisContext(read("js/render/three/tsl-sky.js"), { filename: absSrc("js/render/three/tsl-sky.js") });
   for (const [cacheSize, want] of [[undefined, 768], [512, 512], [0, 768]]) {
