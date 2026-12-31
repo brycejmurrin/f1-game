@@ -364,7 +364,7 @@ test("the layout editors spend no film and toggle no AUTO; play still taps and h
   // #16060: the ways a press ends other than a lift, a second finger, and the keyboard.
   const ev = (pointerId, detail) => ({ pointerId, detail, stopPropagation() {}, preventDefault() { this.stopped = true; } });
   const now = () => [V.stats().layers, V.stats().auto];
-  tick(); t.mock.timers.tick(1000);
+  document.createElement = () => ({ getContext: () => null });
   for (let i = 0; i < 40; i++) tick();   // the last film's peel ends
   on.pointerdown(ev(1)); on.pointerleave(ev(1)); t.mock.timers.tick(700); on.pointerup(ev(1));
   assert.deepEqual(now(), [2, true], "a drag off the button neither toggles AUTO nor tears");
