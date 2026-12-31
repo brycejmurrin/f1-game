@@ -23,6 +23,10 @@ function boot(perfTier = 0) {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  for (const file of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js",
+    "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/scene-crew.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  }
   vm.runInContext(src("js/camera/results-cam.js"), ctx, { filename: absSrc("js/camera/results-cam.js") });
   vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
   return vm.runInContext("ParcFerme", ctx);
@@ -201,6 +205,10 @@ test("ensureHost registers #ceremony-parc with TopModal.wireLayer", () => {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  for (const file of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js",
+    "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/scene-crew.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  }
   vm.runInContext(src("js/camera/results-cam.js"), ctx, { filename: absSrc("js/camera/results-cam.js") });
   vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
   const PF = vm.runInContext("ParcFerme", ctx);
@@ -217,6 +225,10 @@ test("parkAnchor frames the car where it stands; the pit box only when the car i
     Tracks: { sample: (_t, s, o) => { o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } },
     PitGeom: { zoneOf: () => ({ sIn: 900, sOut: 1000, sBox: 950 }), inWindow: (z, s) => s >= z.sIn && s <= z.sOut } };
   const ctx = vm.createContext(sb);
+  for (const file of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js",
+    "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/scene-crew.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  }
   vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
   const PF = vm.runInContext("ParcFerme", ctx);
   const G = { track: { total: 3000 } };
@@ -235,6 +247,10 @@ test("poseNow reuses one pooled anchor and one sample scratch across calls", () 
     Tracks: { banking(_t, _s, _x, out) { banks.push(out); return out; },
       sample: (_t, s, o) => { scratches.push(o); o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } } };
   const ctx = vm.createContext(sb);
+  for (const file of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js",
+    "js/garage/scene-prims.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js", "js/garage/scene-crew.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  }
   vm.runInContext(src("js/race/parc-ferme.js"), ctx, { filename: absSrc("js/race/parc-ferme.js") });
   const PF = vm.runInContext("ParcFerme", ctx);
   const player = car({ s: 400, x: 2 });
@@ -273,4 +289,90 @@ test("live tick updates G.dbgCam in place: same object, finite eye, no per-tick 
   const out = { eye: [0, 0, 0], target: [0, 0, 0], fov: 0 };
   assert.equal(PF.parkPose(2, 1, -3, 0.5, out), out, "parkPose writes into out");
   assert.equal(JSON.stringify(PF.parkPose(2, 1, -3, 0.5)), JSON.stringify({ eye: out.eye, target: out.target, fov: 52 }), "same pose without out");
+});
+
+// Capture the real crew rig's draw stream in the grounded car frame.
+function rehearsal(finPos, mobile = false, others = []) {
+  const player = car({ px: 0, py: 0, pz: 0, finPos, team: { color: [.82,.04,.02], color2: [.12,.12,.14] } });
+  let parts;
+  const meshes = new Set();
+  const gfx = {
+    isMobile: mobile,
+    createMesh(d) { meshes.add(d); return d; },
+    draw(d, m) { assert.ok(meshes.has(d)); parts.push(Array.from(m)); },
+    freeMesh(d) { assert.ok(meshes.delete(d)); },
+  };
+  const G = { player, cars: [player, ...others], gfx };
+  const scene = boot().create(G);
+  scene.start();
+  const camera = G.dbgCam;
+  const ground = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  function frame(width = 7, subject = player) {
+    parts = [];
+    camera.drawPark(subject, ground, width);
+    return parts;
+  }
+  return { frame, scene, meshes };
+}
+
+test("parc crew: both flanks keep a support foot and continuous joints through contact and release", () => {
+  for (const sign of [1,-1]) {
+    const { frame, scene, meshes } = rehearsal(1, false, [car({ px: -sign*4, pz: 0 })]);
+    assert.deepEqual(frame(7, car()), []);
+    let prev, count;
+    for (let f = 0; f < 480; f++) {
+      const parts = frame();
+      assert.equal(parts.length, 24);
+      count ??= meshes.size;
+      assert.equal(meshes.size, count);
+      assert.ok(parts[0][12]*sign > 1.6);
+      for (const start of [0,12]) {
+        assert.ok(Math.abs(Math.min(parts[start+4][13],parts[start+9][13])-.08) < .0001);
+      }
+      for (let i = 0; i < parts.length; i++) {
+        const m = parts[i];
+        assert.ok(m.every(Number.isFinite));
+        assert.ok(Math.abs(Math.hypot(...m.slice(4,7))-1) < .0001);
+        if (prev) assert.ok(Math.hypot(...[12,13,14].map(k => m[k]-prev[i][k])) < .055, `jump at ${f} part ${i}`);
+      }
+      if (f === 88) {
+        const [a,b] = sign > 0 ? [parts[11],parts[18]] : [parts[6],parts[23]];
+        const wrist = (m,k) => m[k+12]+.30*m[k+4];
+        assert.ok(Math.abs(wrist(a,1)-1.66) < .001);
+        assert.ok(Math.abs(wrist(a,2)-wrist(b,2)-(-.072)) < .001);
+      }
+      prev = parts;
+      scene.tick(1/60);
+    }
+    scene.tick(.1);
+    assert.equal(meshes.size, 0);
+    assert.deepEqual(frame(), []);
+  }
+});
+
+test("parc crew: suppress obstructed or narrow staging, hold mobile pose and clean up on skip", () => {
+  const blocked = rehearsal(2, false, [car({ px: 0, pz: 3 })]);
+  assert.deepEqual(blocked.frame(), []);
+  assert.equal(blocked.meshes.size, 0);
+  assert.deepEqual(rehearsal(2).frame(2.5), []);
+  const { frame, scene, meshes } = rehearsal(3, true);
+  const pose = frame();
+  assert.equal(pose.length, 24);
+  scene.tick(.8);
+  assert.deepEqual(frame(), pose);
+  scene.skip();
+  assert.equal(meshes.size, 0);
+  assert.deepEqual(frame(), []);
+});
+
+test("parc crew: non-podium finish gets a low debrief gesture without a step or high five", () => {
+  const { frame, scene, meshes } = rehearsal(7);
+  const initial = frame();
+  scene.tick(2.6);
+  const talk = frame();
+  assert.deepEqual(talk[4], initial[4]);
+  assert.notDeepEqual(talk[11], initial[11]);
+  for (const j of [6,11,18,23]) assert.ok(talk[j][13]+.30*talk[j][5] < 1.4);
+  scene.reset();
+  assert.equal(meshes.size, 0);
 });
