@@ -170,7 +170,7 @@ const SettingDeps = (function () {
     { key: "why-gears", ids: ["pm-gears"], why: "Needs tilt, keyboard or pad" },
     { key: "why-padreset", ids: ["pm-pad-profile-reset"], why: "Connect a controller first" },
     // SETTINGS › HUD & CAMERA, SESSION REVIEW
-    { key: "why-race-only", ids: ["pm-hidehud", "pm-lighting", "pm-camtune", "pm-flyby"], why: "Only during a race" },
+    { key: "why-race-only", ids: ["pm-hidehud", "pm-lighting", "pm-camtune", "pm-flyby"], why: "Start a race first" },
     { key: "why-rec-share", ids: ["pm-phonerec-share", "pm-phonerec-copy"], why: "RECORD a run first" },
     { key: "why-rec", ids: ["pm-phonerec-rec"], why: "Stop AUTO SOAK first" },
     { key: "why-rec-quick", ids: ["pm-phonerec-quick"], why: "Already recording" },

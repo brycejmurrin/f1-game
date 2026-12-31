@@ -281,6 +281,16 @@ test("an owner-greyed control shows its reason (or links the owner's status) and
   }
 });
 
+test("#15651: a race-only control greyed in the menu says how to reach it", () => {
+  for (const id of ["pm-hidehud", "pm-lighting", "pm-camtune", "pm-flyby"]) {
+    const h = boot(), [b] = buildTarget(h, id);
+    b.disabled = true;
+    h.Deps.refresh();
+    const why = (b.getAttribute("aria-describedby") || "").split(" ").map((x) => h.d.getElementById(x)).filter((r) => r && !r.hidden).map((r) => r.textContent);
+    assert.deepEqual(why, ["Start a race first"], id);
+  }
+});
+
 test("Spotify shares one account hint and follows saved state while a client ID is being edited", () => {
   const h = boot(), wrap = h.el("details", "as-sp-wrap"), input = h.el("input", "as-sp-id", wrap);
   const group = h.el("div", "", wrap);
