@@ -714,6 +714,7 @@
 #trackdesigner [data-role="theme-summary"] [data-role="theme-blurb"] { min-height: 0; }
 #trackdesigner [data-role="look-summary"] { overflow-wrap: anywhere; }
 #trackdesigner .td-foot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: calc(var(--gap) / 2); }
+#trackdesigner [data-role="to-draft"] { grid-column: 1 / -2; }   /* the SAVE / RACE / TT cells: SHARE & FILES keeps the last one */
 #trackdesigner [data-role="file-menu"] { position: relative; min-width: 0; }
 #trackdesigner [data-role="file-menu"] > summary { cursor: pointer; text-align: center; width: 100%; }
 #trackdesigner [data-role="file-menu"] [data-role="file-actions"] { position: absolute; bottom: calc(100% + var(--gap)); right: 0; width: min(80vw, 28em); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--gap); background: var(--bg); border: 1px solid var(--plate-line); border-radius: var(--r-md); z-index: 5; box-sizing: border-box; }

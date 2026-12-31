@@ -32,8 +32,9 @@ const CustomTracks = (function () {
     // road it makes, so 2x that cap is generous for a sound design. Without a
     // ceiling a share code / import / autosaved draft of a 2,000 km star made
     // validate.check build and scan a half-million-node centreline on open (7 s,
-    // 388 MB). The loose ceiling lets a red work-in-progress draft restore while
-    // still refusing the tab-freezing ones.
+    // 388 MB). The loose ceiling lets a red work-in-progress build while still
+    // refusing the tab-freezing ones. The player's OWN draft has no ceiling (draft).
+    // validate.check now calls an over-long loop red from its polygon, building nothing.
     loopMax: 14000, loopMaxLoose: 20000,
     // Steepest chord a stored design keeps (capGrade, #12607): the validator's
     // red, 15 % over 40 m, allows at most 6 m on one 8 m chord, so a sound
@@ -227,16 +228,18 @@ const CustomTracks = (function () {
    *  opts.loose: a WORK IN PROGRESS — the designer's autosaved draft, and the
    *  validator's preview build — may have two points too close or a loop too
    *  small (the CHECKS list says so in red); restoring or judging it must not
-   *  throw it away. Never for storage or a share code. */
+   *  throw it away. Never for storage or a share code.
+   *  opts.draft: loose, and of any length — the editor lets a drag pass the ceiling,
+   *  so reopening must hand that design back (#15374 A10). */
   function sanitize(raw, opts) {
     if (!raw || typeof raw !== "object") return null;
     const pts = sanitizePts(raw.pts);
     if (!pts) return null;
-    const loose = !!(opts && opts.loose);
+    const draft = opts?.draft, loose = draft || opts?.loose;
     const L = loopLength(pts), perimeter = polyLength(pts);
     if (!loose && L < LIMITS.loopMin) return null;
     // Before anything walks this design: a loop thousands of km long is refused here.
-    if (perimeter > (loose ? LIMITS.loopMaxLoose : LIMITS.loopMax)) return null;
+    if (!draft && perimeter > (loose ? LIMITS.loopMaxLoose : LIMITS.loopMax)) return null;
     const rawHeights = sanitizeHeights(pts, raw.heights);
     // Grade-capped like BUMP: a share code or lobby design goes from here to
     // TrackDef.fromRaw unvalidated (#12607). Loose (draft, validator preview)
@@ -579,10 +582,12 @@ const CustomTracks = (function () {
     return idx;
   }
 
+  /** Both writers answer whether the change is on disk; false = this visit only (#15804). */
+  const putDraft = (key, d) => (d == null ? store.rawDel(key) : store.set(key, d)) !== false;
   function draft() { return store.get(DRAFT_KEY, null); }
-  function setDraft(d) { if (d == null) store.rawDel(DRAFT_KEY); else store.set(DRAFT_KEY, d); }
+  function setDraft(d) { return putDraft(DRAFT_KEY, d); }
   function draftPrev() { return store.get(DRAFT_PREV_KEY, null); }
-  function setDraftPrev(d) { if (d == null) store.rawDel(DRAFT_PREV_KEY); else store.set(DRAFT_PREV_KEY, d); }
+  function setDraftPrev(d) { return putDraft(DRAFT_PREV_KEY, d); }
 
   /** game.js hands the façade + the lazy loader; the designer screen (PR4) and
    *  the #track= share link (PR5) hang off this. Idempotent, DOM-optional. */

@@ -83,7 +83,7 @@ const TrackDesigner = (function () {
   let /** @type {ReturnType<typeof DesignerCanvas.create> | null} */ cv = null, canvas = null;
   const ui = {};                       // named nodes, built once
   let lineage = 0;   // which loaded design a history entry belongs to (restore)
-  let labelAsk = null;   // the open KEEP MINE / USE THEIRS dialog (one at a time; close() drops it)
+  let labelAsk = null;   // the open SAME CIRCUIT dialog (one at a time; close() drops it)
   let design = null, verdict = null, sel = -1, span = -1, tool = "select", mode = "edit";
   // spanArm: next pick sets the span end (touch-friendly stand-in for shift-tap).
   let spanArm = false, selectionMode = "point", /** @type {ReturnType<typeof DesignerSelection.create> | null} */ selectionPanel = null, heightStep = 1;
@@ -101,6 +101,8 @@ const TrackDesigner = (function () {
   // ctxAt: the point the canvas's press-and-hold row acts on (-1 = hidden).
   // randomisedOnOpen: this visit began on a fresh RANDOMISE (the coach card says so).
   let ctxAt = -1, randomisedOnOpen = false;
+  // Storage refused the last write of the draft / of the design stash() replaced (#15804).
+  let draftRefused = false, prevRefused = false;
 
   // ── helpers ───────────────────────────────────────────────────────────────
   const tick = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiTick) GameAudio.uiTick(); };
@@ -261,7 +263,37 @@ const TrackDesigner = (function () {
     return verdict;
   }
   function scheduleDraft() { ++replacementGeneration; clearTimeout(draftT); draftT = setTimeout(saveDraft, DRAFT_MS); }
-  function saveDraft() { clearTimeout(draftT); draftT = 0; if (design && custom && design.pts.length) custom.setDraft(design); }
+  /** Write the draft; false when it lives in this visit only. A design already safe in MY CIRCUITS is no loss. */
+  function saveDraft() {
+    clearTimeout(draftT); draftT = 0;
+    if (!design || !custom || !design.pts.length) return true;
+    const was = draftRefused;
+    draftRefused = custom.setDraft(design) === false && snapshot() !== savedSnap;
+    if (draftRefused !== was) paintDraftWarn();
+    if (draftRefused && !was && openFlag) message("Draft NOT saved — storage refused it. It lasts this visit only", true);
+    return !draftRefused;
+  }
+  /** The standing warning at the top of the tools while the draft is unsaved: EXPORT it or RETRY. */
+  function paintDraftWarn() {
+    if (!ui.paneDesign) return;
+    if (!draftRefused) {
+      if (!ui.draftWarn) return;
+      const held = ui.draftWarn.contains(document.activeElement);
+      ui.draftWarn.remove(); ui.draftWarn = ui.draftRetry = null;
+      if (held && openFlag) workspaceControl(ui.tabDesign).focus();
+      return;
+    }
+    const card = el("div", "td-group"), row = el("div", "td-chips");
+    card.dataset.role = "draft-warning"; card.setAttribute("role", "group"); card.setAttribute("aria-label", "Draft not saved");
+    const text = el("div", "td-issue", "DRAFT NOT SAVED — storage is full or blocked, so a reload may lose this design. EXPORT a copy, or free some space and RETRY.");
+    text.dataset.level = "amber";
+    ui.draftRetry = btn("RETRY", "sel-chip", () => { const ok = saveDraft(); message(ok ? "Draft saved" : "Storage still refuses the draft — EXPORT it to keep it", !ok); });
+    ui.draftRetry.setAttribute("aria-label", "Retry saving the draft");
+    const out = btn("EXPORT", "sel-chip", () => exportFile()); out.setAttribute("aria-label", "Export this draft");
+    row.append(out, ui.draftRetry); card.append(text, row);
+    ui.draftWarn = card;
+    ui.paneDesign.insertBefore(card, ui.paneDesign.firstChild);
+  }
   /** The CHECKS list is not a live region (it is rebuilt every preview); the
    *  status line says only when the red / amber counts change. */
   function announceChecks() {
@@ -652,13 +684,13 @@ const TrackDesigner = (function () {
   }
   /** Unsaved work about to be replaced → one UNDO away, and kept under
    *  apex26.customTrackDraftPrev so the new design's autosave cannot clobber
-   *  it. True when something was kept. */
+   *  it. True when something was kept; prevRefused when only UNDO holds it. */
   function stash() {
     if (!design || !design.pts || !design.pts.length) return false;
     const snap = snapshot();
     if (snap === savedSnap) return false;
     pushUndo(snap);
-    if (custom && custom.setDraftPrev) custom.setDraftPrev(JSON.parse(snap));
+    prevRefused = !!(custom && custom.setDraftPrev) && custom.setDraftPrev(JSON.parse(snap)) === false;
     return true;
   }
   /** Replace the design. `origin`: the MY CIRCUITS id it was opened from, which
@@ -689,11 +721,11 @@ const TrackDesigner = (function () {
     if (cv) cv.fit();
     return kept;
   }
-  const keptNote = (kept) => (kept ? " · UNDO brings back the design you had" : "");
-  /** The autosaved draft, sanitized loosely (a work in progress may be red). */
+  const keptNote = (kept) => (kept ? " · UNDO brings back the design you had" + (prevRefused ? ", this visit only (storage refused the copy)" : "") : "");
+  /** The autosaved draft, whatever its length: a work in progress may be red. */
   function draftItem(previous) {
     const d = previous ? (custom.draftPrev && custom.draftPrev()) : custom.draft();
-    const it = d && custom.sanitize(d, { loose: true });
+    const it = d && custom.sanitize(d, { draft: true });
     if (!it || !it.pts.length) return null;
     if (typeof d.originId === "string") it.originId = d.originId;
     return it;
@@ -706,9 +738,9 @@ const TrackDesigner = (function () {
     savedSnap = null;
     const kept = load(previous, "recover", previous.originId);
     savedSnap = null;
-    saveDraft();
+    const ok = saveDraft();
     showPane("design");
-    message("Previous draft recovered" + keptNote(kept));
+    message("Previous draft recovered" + (ok ? "" : " for this visit only — storage refused it") + keptNote(kept), !ok);
     return true;
   }
 
@@ -728,8 +760,9 @@ const TrackDesigner = (function () {
     if (dlg.open && typeof dlg.close === "function") dlg.close();
     dlg.remove();
   }
-  /** Ask before a shared copy of your own circuit renames it: KEEP MINE / USE THEIRS. The house modal (a
-   *  `dialog.screen` sheet, like the share-card preview) over the designer; Escape keeps yours. Each door paints
+  /** Ask before a shared copy of your own circuit relabels it. The track shape is the same either way, so the
+   *  sheet shows both labels and each door names the one it keeps (#15784). The house modal (a `dialog.screen`
+   *  sheet, like the share-card preview) over the designer; Escape keeps the saved label. Each door paints
    *  at least 44 px at any UI SIZE (the pause menu's floor, css/dialogs.css #3274). */
   function askLabel(mine, done) {
     if (labelAsk) return labelAsk;   // a second SAVE while it is open asks nothing new (G431)
@@ -741,7 +774,11 @@ const TrackDesigner = (function () {
     const head = el("div", "sheet-head"), title = el("h2", "", "SAME CIRCUIT");
     title.id = "td-label-ask-title"; head.appendChild(title);
     const body = el("div", "sheet-body pane");
-    body.appendChild(el("p", "", "You already have this circuit as " + mine.name + "."));
+    const country = (it) => it.country || "no country", named = mine.name !== design.name;
+    const differs = named && (mine.country || "") !== (design.country || "") ? "name and country" : named ? "name" : "country";
+    const why = el("p", "", "MY CIRCUITS already has this exact track shape under a different " + differs + ". The track does not change — pick the label to keep.");
+    why.id = "td-label-ask-why"; dlg.setAttribute("aria-describedby", why.id);
+    body.append(why, el("p", "", "SAVED LABEL: " + mine.name + " · " + country(mine)), el("p", "", "NEW LABEL: " + design.name + " · " + country(design)));
     const foot = el("div", "sheet-foot");
     const finish = (keep) => {
       if (labelAsk !== dlg) return;
@@ -754,8 +791,8 @@ const TrackDesigner = (function () {
       foot.appendChild(b);
       return b;
     };
-    const keepBtn = door("td-label-keep", "KEEP MINE", "bigbtn", true);
-    door("td-label-theirs", "USE THEIRS", "bigbtn alt", false);
+    const keepBtn = door("td-label-keep", "KEEP SAVED LABEL", "bigbtn", true);
+    door("td-label-theirs", "USE NEW LABEL", "bigbtn alt", false);
     sheet.append(head, body, foot);
     dlg.appendChild(sheet);
     dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); finish(true); });
@@ -795,8 +832,8 @@ const TrackDesigner = (function () {
     design.id = r.id; design.originId = r.id;
     // The draft may already be on disk: a reload must edit this saved id,
     // rather than add a duplicate through the old, now-replaced library link.
+    savedSnap = r.durable ? snapshot() : null;
     saveDraft();
-    savedSnap = snapshot();
     message(r.durable ? "Saved to MY CIRCUITS" : "Saved — but storage is full, so it may not survive a reload", !r.durable);
     Log.info("track", "designer saved " + r.id + " (" + design.name + ", " + design.lengthM + " m)");
     renderLibrary();
@@ -824,7 +861,7 @@ const TrackDesigner = (function () {
     if (built || !root) return;
     built = true;
     const closeBtn = document.getElementById("td-close");
-    if (closeBtn) { closeBtn.hidden = false; closeBtn.addEventListener("click", close); }
+    if (closeBtn) { closeBtn.hidden = false; closeBtn.addEventListener("click", leave); }
 
     const body = el("div", "td-body");
     // stage
@@ -920,6 +957,9 @@ const TrackDesigner = (function () {
     ui.save = btn("SAVE", "sel-edit", () => save(false));
     ui.race = btn("RACE", "sel-edit", () => race("gp"));
     ui.tt = btn("TIME TRIAL", "sel-edit", () => race("tt"));
+    // MY CIRCUITS and HOW TO hide the draft, so there the three give way to the road back to it (#15803).
+    ui.toDraft = btn("BACK TO DRAFT", "sel-edit", () => { showPane("design"); workspaceControl(ui.tabDesign).focus(); });
+    ui.toDraft.dataset.role = "to-draft"; ui.toDraft.hidden = true;
     ui.share = btn("SHARE", "sel-chip", () => share());
     ui.card = btn("CARD", "sel-chip", () => shareCard());
     ui.card.setAttribute("aria-label", "Share a picture card of this circuit");
@@ -933,7 +973,7 @@ const TrackDesigner = (function () {
     ui.msg = el("div", "td-msg"); ui.msg.setAttribute("role", "status"); ui.msg.setAttribute("aria-live", "polite");
     const files = el("div", "td-chips"); files.dataset.role = "file-actions";
     files.append(ui.share, ui.card, ui.export, ui.import);
-    foot.append(ui.save, ui.race, ui.tt, files, ui.file, ui.msg);
+    foot.append(ui.save, ui.race, ui.tt, ui.toDraft, files, ui.file, ui.msg);
     root.append(body, foot);
     // The compact header is zero-height; the designer reserves a grid cell by its footer for this action.
     // Short landscape phone: the foot rides under the rail (inside the body) so the dialog never scrolls.
@@ -1061,6 +1101,8 @@ const TrackDesigner = (function () {
       b.tabIndex = on ? 0 : -1;
       p.setAttribute("aria-labelledby", b.id);
     }
+    for (const b of [ui.save, ui.race, ui.tt]) b.hidden = pane !== "design";
+    ui.toDraft.hidden = pane === "design";
     if (pane === "library") renderLibrary();
     if (workspace) workspace.navigate(pane === "design" ? "design:" + mode : pane);
   }
@@ -1803,9 +1845,19 @@ const TrackDesigner = (function () {
       const first = (ui.modes && ui.modes.firstChild) || (ui.coach && ui.coachFirst) || (ui.tools && ui.tools.firstChild);
       if (first) first.focus();
     });
+    if (draftRefused) saveDraft();   // storage may have room again since the last visit
     schedulePreview();
     if (opts && opts.resume) resume(opts.resume);
     return true;
+  }
+  /** The close button and Escape. A draft first refused here holds the screen open once, so the player can
+   *  EXPORT or RETRY; leaving again closes it. */
+  function leave() {
+    const known = draftRefused;
+    if (saveDraft() || known) { close(); return; }
+    showPane("design");
+    message("Draft NOT saved — EXPORT it or RETRY. Close again to leave without saving", true);
+    ui.draftRetry.focus();
   }
   function close(starting = false) {
     if (!root || !openFlag) return;
@@ -1823,7 +1875,7 @@ const TrackDesigner = (function () {
     if (cv) cv.reset();
     if (prof) prof.reset();
     hideCtx();
-    // An unanswered KEEP MINE / USE THEIRS sheet is fixed to body: leaving drops the save (G431).
+    // An unanswered SAME CIRCUIT sheet is fixed to body: leaving drops the save (G431).
     dismissLabel();
     // The card is a one-time note: seen for one visit is enough (GOT IT also stores it).
     if (ui.coach) dismissCoach(false);
