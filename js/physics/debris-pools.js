@@ -167,7 +167,7 @@ function build(track, cars) {
       col.setContactForceEventThreshold(W.FORCE_MIN);
       _furnHandles.add(col.handle);
       _v.x = _smp.p[0] + _smp.r[0] / rl * f.x;
-      _v.y = _smp.p[1] + CONE_HY + 0.02;
+      _v.y = _smp.p[1] + bankDy(track, f.s, f.x) + CONE_HY + 0.02;
       _v.z = _smp.p[2] + _smp.r[2] / rl * f.x;
       body.setTranslation(_v, true);
       _furn.push({ body, s: f.s, x: f.x, home: { x: _v.x, y: _v.y, z: _v.z } });
@@ -373,7 +373,7 @@ function spawnMarble(c, m, r) {
   const b = slot.body;
   b.setEnabled(true);
   _v.x = _smp.p[0] + rx * lat + fx * back;
-  _v.y = _smp.p[1] + 0.12;
+  _v.y = _smp.p[1] + bankDy(track, c.s, lat) + 0.12;
   _v.z = _smp.p[2] + rz * lat + fz * back;
   b.setTranslation(_v, true);
   const vf = (m.speed || 0) * (0.02 + r() * 0.05);             // tiny forward carry
@@ -396,7 +396,7 @@ function spawnImpact(imp, track) {
   const tl = Math.hypot(_smp.t[0], _smp.t[2]) || 1;
   const fx = _smp.t[0] / tl, fz = _smp.t[2] / tl;              // track forward (planar)
   const cx = _smp.p[0] + rx * imp.x, cz = _smp.p[2] + rz * imp.x;
-  const cy = _smp.p[1] + 0.35;
+  const cy = _smp.p[1] + bankDy(track, imp.s, imp.x) + 0.35;
   if (imp.kind !== "burst" && imp.mi != null && imp.mi >= 0 &&
       imp.mi < _carForce.length && _carForce[imp.mi] > 0) {
     const fsev = _carForce[imp.mi] / FORCE_SEV_SCALE;
@@ -697,7 +697,7 @@ function projectHazard(track, x, y, z, hint) {
   if (hint != null) {
     const pr = Tracks.project(track, x, z, hint);
     Tracks.sample(track, pr.s, _smp);
-    if (pr.dist <= (_smp.hw || 6) && Math.abs(y - _smp.p[1]) <= HAZARD_Y_TOL) return pr;
+    if (pr.dist <= (_smp.hw || 6) && Math.abs(y - (_smp.p[1] + bankDy(track, pr.s, pr.lat))) <= HAZARD_Y_TOL) return pr;
   }
   // The fallback now passes the body's HEIGHT. Without it this search is purely
   // XZ, so on the one circuit that crosses itself it was a coin toss between the
@@ -739,7 +739,7 @@ function hazards() {
     const t = body.translation();
     const pr = projectHazard(track, t.x, t.y, t.z, hint);
     const hw = _smp.hw || 6;
-    if (Math.abs(t.y - _smp.p[1]) > HAZARD_Y_TOL) return;   // airborne / sunk
+    if (Math.abs(t.y - (_smp.p[1] + bankDy(track, pr.s, pr.lat))) > HAZARD_Y_TOL) return;   // airborne / sunk
     if ((pr.dist != null ? pr.dist : Math.abs(pr.lat)) > hw) return;                      // off the racing surface
     const frac = (((pr.s / total) % 1) + 1) % 1;
     const si = frac < splits[0] ? 0 : frac < splits[1] ? 1 : 2;

@@ -259,3 +259,28 @@ test("a headless AI shoved along s into a wall end face keeps its pre-shove s (#
   assert.ok(ds < 0.05, "kept pre-shove s, moved " + ds.toFixed(3) + " m to " + victim.s.toFixed(2));
   assert.ok(Math.abs(victim.x - x0) < 0.5, "kept x " + victim.x.toFixed(2) + " vs " + x0.toFixed(2));
 });
+
+test("#16055: WallEndFace.apply unwinds AI c.prog when holding c.s at c._prevS", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    const ai = g.G.cars.find((c) => !c.human);
+    assert.ok(ai);
+    const L = g.G.track.total;
+    const _prev = { r: 0, l: 0, laneMin: 0, side: 0 }, _post = { r: 0, l: 0, minOut: 0, side: 0 };
+    let preS = 0, s = 0, x0 = 0;
+    for (let probe = 5; probe < L - 5; probe += 1) {
+      g.ctx.ContactGeometry.wallLimits(g.G.track, probe - 2, 0, _prev, _post);
+      g.ctx.ContactGeometry.wallLimits(g.G.track, probe, 0, _post, { r: 0, l: 0, minOut: 0, side: 0 });
+      if (_prev.r - _post.r > 1.5) { preS = probe - 2; s = probe; x0 = (_prev.r + _post.r) / 2; break; }
+    }
+    assert.ok(s > 0, "found inward wall-end face on monza");
+    ai._prevS = preS; ai.s = s; ai.x = x0; ai.prog = s; ai.speed = 25;
+    g.ctx.ContactGeometry.wallLimits(g.G.track, s, x0, _post, _prev);
+    const held = g.ctx.WallEndFace.apply(ai, g.G.track, _post, 1 / 60);
+    assert.equal(held, true);
+    assert.equal(ai.s, preS);
+    assert.equal(ai.prog, preS, "AI c.prog must unwind alongside c.s");
+  } finally {
+    g.close();
+  }
+});

@@ -128,3 +128,43 @@ test("those counts, handed to RaceControl, raise a yellow in that sector", () =>
   assert.equal(flag.sector, 1);
   assert.equal(flag.total, 5);
 });
+
+test("#16055: debris-pools includes bankDy() when spawning and counting hazards on banked turns", () => {
+  const zand = Tracks.build(Tracks.LIST.find((d) => d.id === "zandvoort"));
+  let bankS = 0, bankX = 6, dy = 0;
+  for (let s = 0; s < zand.total; s += 20) {
+    const b = Tracks.banking(zand, s, bankX);
+    if (b && Math.abs(b.dy) > 1.8) { bankS = s; dy = b.dy; break; }
+  }
+  assert.ok(Math.abs(dy) > 1.8, `zandvoort has steep bank > 1.8m (got ${dy})`);
+  const bodies = [];
+  const world = {
+    createRigidBody() {
+      const b = { p: { x: 0, y: 0, z: 0 }, asleep: true, on: false, translation: () => b.p, isSleeping: () => b.asleep,
+        setTranslation(v) { b.p = { x: v.x, y: v.y, z: v.z }; }, setEnabled(on) { b.on = on; },
+        setLinvel() {}, setAngvel() {}, setRotation() {} };
+      bodies.push(b);
+      return b;
+    },
+    createCollider: () => ({ handle: 0, setActiveEvents() {}, setContactForceEventThreshold() {} }),
+  };
+  const cars = [{ num: 0, s: bankS, x: bankX, speed: 30 }];
+  const G = { track: zand, cars, player: cars[0] };
+  const P = vm.runInContext("DebrisPools", load("js/physics/debris-pools.js", { Tracks })).create({
+    G, world, RAPIER: {
+      RigidBodyDesc: { dynamic: desc }, ColliderDesc: { cuboid: desc },
+      ActiveEvents: { CONTACT_FORCE_EVENTS: 1 },
+    },
+    tick: 1, capFor: () => 16, marbleCapFor: () => 4, furnCapFor: () => 0,
+    furnList: [{ s: bankS, x: bankX }], furnTrack: "zandvoort", FORCE_MIN: 1,
+  });
+  P.build(zand, cars);
+  Tracks.sample(zand, bankS, smp);
+  assert.ok(Math.abs(bodies[0].p.y - (smp.p[1] + dy + 0.30)) < 0.2, `cone Y includes bankDy (${bodies[0].p.y} vs ${smp.p[1] + dy})`);
+  P.wallImpact(cars[0], 1, 25);
+  P.spawnQueued(zand, 1 / 60);
+  const shards = bodies.filter((b) => b.on);
+  assert.ok(shards.length >= 2);
+  for (const b of shards) b.p.y = smp.p[1] + dy + 0.05;
+  assert.equal(P.hazards().total, shards.length, "hazards() counts settled shards resting on banked surface");
+});

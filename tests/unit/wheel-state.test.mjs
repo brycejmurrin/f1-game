@@ -498,3 +498,17 @@ test("G471: from a standstill a reverse drive demand still turns the rim backwar
   assert.ok(o.vw < 0, `reverse pull-away: vw ${o.vw}`);
   assert.equal(o.locked, 0, "and it does not read as a lock");
 });
+
+test("#16055: demandOver bounds vw runaway under sustained wheelspin and rejects opposite-sign o.ach", () => {
+  const { WheelState } = load();
+  const st = { vw: 20, kappa: 0 }, o = {};
+  for (let i = 0; i < 60; i++) {
+    WheelState.axleStep(st, { dt: DT, vx: 20, aReq: 25, muLong: 12, rear: true }, o);
+    st.vw = o.vw; st.kappa = o.kappa;
+  }
+  assert.ok(st.vw <= 40 + 1e-9, `vw bounded to vx*(1+KAPPA_MAX)=40, got ${st.vw}`);
+  // Next tick: braking demand while rim is still spinning forward -> fx > 0 opposes aReq < 0, so ach === 0.
+  WheelState.axleStep(st, { dt: DT, vx: 20, aReq: -15, muLong: 12, rear: true }, o);
+  assert.ok(o.fx > 0, "spinning rim still pulls forward on first brake tick");
+  assert.equal(o.ach, 0, "opposite-sign fx must not count as achieved braking");
+});
