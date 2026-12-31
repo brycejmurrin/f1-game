@@ -1029,3 +1029,26 @@ test("SHARE DESIGN CARD reports a failed load or preview, one sheet at a time", 
   chip.onclick(); await tick();
   assert.equal(status.textContent, "Design card unavailable on this device.");
 });
+
+test("#16098 D4: the shared card prints each finish by the name the editor gives it", async () => {
+  const { root, draft, ctx } = editorFixture(), { CarMaterials } = loadParts();
+  const chip = root.querySelectorAll("button").find((b) => b.id === "cs-liv-design-card"), label = vm.runInContext("GarageLiveryDesignEditor", ctx).label;
+  vm.runInContext(source("js/share/share-card-data.js"), ctx, { filename: absSrc("js/share/share-card-data.js") });
+  let model = null;
+  Object.assign(ctx, {
+    Teams: { LIST: [{ id: "mclaren", name: "Papaya" }] }, ShareCode: { encode: () => ({ ok: false }) },
+    GameResults: { ensureLoaded: () => Promise.resolve(true) }, ShareCardChips: { preview: (build) => { model = build(); } },
+  });
+  const finishes = ["gloss", ...Object.keys(CarMaterials.FINISH_SURFACE)];
+  assert.ok(finishes.length > 30, "the whole FINISH row");
+  for (const id of finishes) {
+    draft.finish = id;
+    chip.onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(model.rows.find((r) => r.name === "FINISH").value, label(id).toUpperCase(), id);
+    assert.equal(draft.finish, id, "the draft keeps the id");
+  }
+  draft.finish = "goldplate"; chip.onclick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(model.visual.finish, "GOLD PLATE");
+});
