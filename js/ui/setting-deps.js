@@ -69,6 +69,7 @@ const SettingDeps = (function () {
   const layer = (slider, toggle, name) => ({ key: "layer-" + toggle, ids: [slider], parent: toggle, reason: name + " layer is off" });
   const touchDriving = () => typeof Input === "undefined" ? null : Input.touchDrivingControls?.() ?? null;
   const phoneTilt = () => typeof Input !== "undefined" && !!Input.phoneTiltAvailable?.();
+  const phoneTouch = () => typeof Input !== "undefined" && !!Input.phoneTouchSteerAvailable?.();
   const padAvailable = () => typeof Input === "undefined" ? null : Input.physicalPadAvailable?.() ?? null;
   const motionAllowed = () => (typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() !== "reduce" : null);
   const CALMED = ["pm-helmetshake", "pm-helmetheadmotion", "pm-helmetimpact", "pm-helmetkerb", "pm-helmetbuzz", "pm-turnchase", "pm-impacthold", "pm-speedvig"];
@@ -94,8 +95,9 @@ const SettingDeps = (function () {
     { key: "steer-touch-speed", ids: ["pm-touchdragspeed", "pm-touch-steering-guide"], runtime: true,
       when: (s) => (touchDriving() === false ? null : s.is("pm-steer", "touch")), reason: "TOUCH steering only" },
     { key: "steer-pad", ids: ["pm-paddz", "pm-padsat"], when: padAvailable, reason: "Connect a controller" },
+    // The curve also shapes a paired phone's TOUCH steering (#16099).
     { key: "steer-pad-curve", ids: ["pm-padcurve"],
-      when: (s) => (s.is("pm-xr-mode", "on") && s.is("pm-xr-input", "controllers")) || padAvailable(),
+      when: (s) => phoneTouch() || (s.is("pm-xr-mode", "on") && s.is("pm-xr-input", "controllers")) || padAvailable(),
       reason: "Connect a controller" },
     // Drag steering uses AUTO gas only while driving by touch.
     { key: "throttle-touch", ids: ["pm-throttlemode"],

@@ -124,7 +124,7 @@ const WakeDrill = (function () {
       if (now < next || !p || !r) return false;
       next = now + 100;
       const gap = r.prog - p.prog, dx = (p.x || 0) - (r.x || 0), grip = PlayerForces.wakeGripRatio(p, G.vTop(), G.aeroDfMult(p));
-      paint(gap, -dx);   // +x is LEFT: draw the player on the screen side he sits
+      paint(gap, dx);   // +x is RIGHT, on the road and on the scope
       readout.textContent = "Wake " + (p.wake || 0).toFixed(2) + " · grip −" + Math.max(0, Math.round(100 * (1 - grip)))
         + " % · tow " + (p.towing || 0).toFixed(2) + " · gap " + gap.toFixed(0) + " m";
       root.hidden = false;

@@ -1,18 +1,22 @@
 /* Touch appearance and action gestures mount with the race HUD or the paired phone. */
 const TouchButtonActions = (() => {
   "use strict";
-  const activePresses = new Set();
-  const cancelAll = () => { for (const cancel of activePresses) cancel(); };
+  const activePresses = new Map();   // cancelPress -> strayLift, one entry per control mid-gesture
+  const cancelAll = () => { for (const cancel of activePresses.keys()) cancel(); };
   if (typeof document !== "undefined" && document.addEventListener) {
     // WebKit can finish every contact without delivering pointerup or cancel.
     const noFingers = e => {
-      if (e.touches?.length === 0) for (const cancel of activePresses) cancel(true);
+      if (e.touches?.length === 0) for (const cancel of activePresses.keys()) cancel(true);
     };
     document.addEventListener("touchend", noFingers, { capture: true, passive: true });
     document.addEventListener("touchcancel", e => { if (e.touches?.length === 0) cancelAll(); }, { capture: true, passive: true });
     document.addEventListener("visibilitychange", () => { if (document.hidden) cancelAll(); });
   }
   if (typeof window !== "undefined") {
+    // A press whose capture was stolen can end off its button, where the control never hears it (#16091).
+    const stray = e => { for (const lift of activePresses.values()) lift(e); };
+    window.addEventListener?.("pointerup", stray, true);
+    window.addEventListener?.("pointercancel", stray, true);
     window.addEventListener?.("blur", cancelAll);
     window.addEventListener?.("pagehide", cancelAll);
     window.addEventListener?.("resize", cancelAll);
@@ -31,6 +35,10 @@ const TouchButtonActions = (() => {
       activePresses.delete(cancelPress);
       picker?.cancel(); picker = null;
       pointer = null; previous = -Infinity;
+    }
+    const gone = () => el.isConnected === false || el.hidden || el.checkVisibility?.({ visibilityProperty: true }) === false;
+    function strayLift(e) {
+      if (e.pointerId === pointer && e.target !== el && !el.contains?.(e.target)) cancel(e);
     }
     PedalTravel.watchButtonProfile(id, profile => {
       for (const [field, attribute] of [["idleColor", "idle"], ["pressedColor", "pressed"]]) {
@@ -85,7 +93,7 @@ const TouchButtonActions = (() => {
       if (pointer === e.pointerId || el.hasPointerCapture?.(pointer) === false) cancelPress(true);
       if (pointer !== null || el.disabled || el.getAttribute?.("aria-disabled") === "true") return;
       pointer = e.pointerId; began = e.timeStamp;
-      activePresses.add(cancelPress);
+      activePresses.set(cancelPress, strayLift);
       if (id === "camera" && typeof CamPicker !== "undefined") {
         picker = CamPicker.touchHold(el);
         if (picker && picker.screenGeneration !== pickerGeneration) {
@@ -105,7 +113,7 @@ const TouchButtonActions = (() => {
       pointer = null; activePresses.delete(cancelPress);
       const r = el.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom ||
-          el.disabled || el.hidden || el.checkVisibility?.({ visibilityProperty: true }) === false || el.getAttribute?.("aria-disabled") === "true") { cancelPress(); return; }
+          el.disabled || gone() || el.getAttribute?.("aria-disabled") === "true") { cancelPress(); return; }
       if (picker) {
         const opened = picker.finish(e);
         picker = null;
@@ -117,12 +125,17 @@ const TouchButtonActions = (() => {
         ((mode === "hold" || mode === "long") && elapsed >= timingMs) ||
         (shortTap && e.timeStamp - previous <= timingMs);
       previous = shortTap && !fire ? e.timeStamp : -Infinity;
-      if (previous !== -Infinity) activePresses.add(cancelPress);
+      if (previous !== -Infinity) activePresses.set(cancelPress, strayLift);
       if (fire) el.click();
     }, true);
-    const cancel = e => { touches.delete(e.pointerId); if (e.pointerId === pointer) cancelPress(); };
+    function cancel(e) { touches.delete(e.pointerId); if (e.pointerId === pointer) cancelPress(); }
     el.addEventListener("pointercancel", cancel, true);
-    el.addEventListener("lostpointercapture", cancel, true);
+    // WebKit keeps one capture slot, so a second finger steals it: only a button that went away
+    // loses its press. The CAM button's own listener would cancel the borrowed picker hold.
+    el.addEventListener("lostpointercapture", e => {
+      if (e.pointerId !== pointer || gone()) cancel(e);
+      else if (picker) e.stopImmediatePropagation();
+    }, true);
     el.addEventListener("click", e => { if (touchClick && e.detail > 0) consume(e); }, true);
     el.addEventListener("contextmenu", e => { if (touchClick && pointer !== null) consume(e); }, true);
   }

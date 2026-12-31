@@ -454,7 +454,7 @@ export class Lsp {
   constructor({ root = ROOT, src = SRC, anchor = ANCHOR, cmd = process.env.APEX_LSP_TSC || path.join(ROOT, "node_modules/.bin/tsc"), timeout = 30000,
     idleMs = +(process.env.APEX_LSP_IDLE_MS || 10 * 60000) } = {}) {
     this.root = root; this.src = src; this.anchor = anchor; this.cmd = cmd; this.timeout = timeout; this.idleMs = idleMs; this.idle = null; this.proc = null; this.ready = null;
-    this.open = new Map(); this.mtimes = new Map(); this.lines = new Map(); this.syms = new Map(); this.configs = null; this.generation = 0;
+    this.open = new Map(); this.mtimes = new Map(); this.lines = new Map(); this.outside = new Map(); this.syms = new Map(); this.configs = null; this.generation = 0;
     this.memberSummaries = new Map();
   }
   start() {
@@ -579,6 +579,16 @@ export class Lsp {
       this.mtimes.delete(f); this.lines.delete(f); this.syms.delete(f); this.memberSummaries.delete(f);
       if (this.open.has(f)) { this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(f) } }); this.open.delete(f); }
       changes.push({ uri: this.uriOf(f), type: 3 });
+    }
+    // Files a query read outside the walk (tools/, tests/) go stale the same way (#16086). They stay out of
+    // `mtimes`, which lists the project's own files.
+    for (const f of new Set([...this.lines.keys(), ...this.open.keys()])) if (!seen.has(f)) {
+      let m = null;
+      try { m = sourceStamp(fs.statSync(path.join(this.root, f))); } catch { /* deleted: drop the cached copy */ }
+      if (m !== null && this.outside.get(f) === m) continue;
+      if (m === null) this.outside.delete(f); else this.outside.set(f, m);
+      this.lines.delete(f); this.memberSummaries.delete(f);
+      if (this.open.delete(f)) this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(f) } });
     }
     if (changes.length) this.notify("workspace/didChangeWatchedFiles", { changes });
   }
@@ -2538,9 +2548,7 @@ export const LISTED_TOOLS = ROUTERS.map(tool => ({ ...tool, inputSchema: publish
  *  (only on `line` when one is given). Throws when the file does not name it. */
 export function fileScopedSymbol(lsp, a) {
   const names = a.symbol.split("."), leaf = names.at(-1), esc = leaf.replace(/[$]/g, "\\$");
-  const file = path.relative(lsp.root, path.resolve(lsp.root, a.file));
-  if (file.startsWith("..") || path.isAbsolute(file)) throw Error(`file must be inside the workspace: ${a.file}`);
-  if (!fs.existsSync(path.join(lsp.root, file))) throw Error(`no file ${a.file} in the workspace`);
+  const file = lsp.inRoot(a.file);
   const lines = lsp.textLines(file), source = lines.join("\n"), mask = codeMask(source), starts = [0];
   for (const line of lines) starts.push(starts.at(-1) + line.length + 1);
   const locate = (line, column) => {
@@ -2749,7 +2757,12 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
     if (a.symbol !== undefined && !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(a.symbol)) throw Error("symbol must be Name or Head.member");
     // symbol + file (#8055 S7): a file-scoped lookup, not an error. Anchor on the symbol's declaration in that file
     // (else its first use there; on `line` when given) and answer as file+line+column.
-    if (a.symbol && a.file && name !== "lsp_outline") a = fileScopedSymbol(lsp, a);
+    if (a.symbol && a.file && name !== "lsp_outline") {
+      // The lookup reads cached lines, so refresh them from disk first (#16086); the query below reuses that pass.
+      await prepare();
+      prepare = async () => {};
+      a = fileScopedSymbol(lsp, a);
+    }
     if ((a.line !== undefined || a.column !== undefined) && !a.file) throw Error("line and column need file");
     if (!["lsp_symbols", "lsp_diagnostics", "lsp_outline"].includes(name) && !a.file && !a.symbol) throw Error("pass symbol (Name or Head.member) or file+line[+column]");
     if (a.file && a.line == null && !["lsp_diagnostics", "lsp_outline"].includes(name)) throw Error("file needs line");

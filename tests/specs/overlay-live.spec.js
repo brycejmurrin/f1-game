@@ -111,3 +111,26 @@ test("broadcast tower Width reflows a painted timing row", async ({ page }) => {
   await page.reload();
   await expect.poll(width).toBeGreaterThan(shipped);
 });
+
+test("?scale= keeps every visible widget inside the viewport, on both sides (#16093)", async ({ page }) => {
+  for (const [width, height] of [[1920, 1080], [1280, 720], [852, 393], [393, 852]]) {
+    await page.setViewportSize({ width, height });
+    for (const side of ["left", "right"]) for (const scale of [0.5, 1, 1.5, 2]) {
+      await page.goto(`/overlay.html?arrange=broadcast&side=${side}&scale=${scale}`);
+      const got = await page.evaluate(() => {
+        const outside = [], seen = [];
+        for (const el of document.querySelectorAll(".ov-tower, .ov-battle, .ov-sectors, .ov-sectors span, .ov-caption")) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          if (el.classList.length) seen.push(el.classList[0]);   // the editor adds its own class to the selected one
+          if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)
+            outside.push([el.className || el.textContent, r.left, r.top, r.right, r.bottom].join(" "));
+        }
+        return { outside, seen: seen.sort() };
+      });
+      const at = `${width}x${height} side=${side} scale=${scale}`;
+      expect(got.outside, at).toEqual([]);
+      expect(got.seen, at).toEqual(["ov-battle", "ov-caption", "ov-sectors", "ov-tower"]);
+    }
+  }
+});

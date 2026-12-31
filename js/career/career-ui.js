@@ -1013,6 +1013,13 @@ function create(G) {
 
     if (st.hire) {
       const h = st.hire;
+      const custom = teamById("custom");
+      // Asked with the team's tier, as the race and NEW CAREER ask (career-setup-ui.js).
+      // `dev`: the sitting driver's winters, which a new signing starts without (Career.hireDriver).
+      const ratingLine = (code, dev) => {
+        const r = DriverRatings.get(code, custom ? custom.tier : 2, dev);
+        return el("span", "cr-seat-who", I18n.t("career.hire.rating", {pace: r.pace, craft: r.craft}, "PACE {pace} · CRAFT {craft}"));
+      };
       const hireHeading = head(!h.name ? "YOUR SECOND SEAT IS EMPTY" : h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT");
       hireHeading.id = "cr-hire-heading";
       hireHeading.tabIndex = -1;
@@ -1031,6 +1038,7 @@ function create(G) {
         keep.id = "cr-rehire";
         keep.append(
           el("span", "cr-record-line", "Keep " + h.name + " · " + I18n.n(h.ask) + " cr / round"),
+          ratingLine(h.code, Career.devFor?.(c.team, 1)),
           el("span", "cr-record-cta", "RE-SIGN"));
         if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.cashNote(keep, 0, h.ask);
         keep.onclick = () => {
@@ -1043,14 +1051,11 @@ function create(G) {
 
       right.appendChild(head(h.kind === "left" ? "THE MARKET" : "OR SIGN SOMEBODY ELSE"));
       const seats = el("div", "cr-seats");
-      const custom = teamById("custom");
       for (const a2 of Career.freeAgents()) {
         if (a2.code === h.code) continue;   // renew through the offer; a poached driver has left
-        // Asked with the team's tier, as the race and NEW CAREER ask (career-setup-ui.js).
-        const r = DriverRatings.get(a2.code, custom ? custom.tier : 2);
         const b2 = el("button", "cr-seat");
         b2.append(el("span", "cr-seat-role", a2.name),
-          el("span", "cr-seat-who", I18n.t("career.hire.rating", {pace: r.pace, craft: r.craft}, "PACE {pace} · CRAFT {craft}")),
+          ratingLine(a2.code),
           el("span", "cr-seat-who", I18n.n(a2.ask) + " cr / round"));
         if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.cashNote(b2, 0, a2.ask);
         b2.onclick = () => {

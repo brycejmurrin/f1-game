@@ -19,13 +19,18 @@
 //   5 night     race(…, "night") with mirror on/off and matTex(0/1).
 // --max-frames N caps every frames-advance wait (the 15- and 20-frame waits shrink to N; a value above a
 // wait raises nothing). --min-frames is its old name, kept as an alias (gpu-census.yml passes it as a cap).
+// The browser is FULL Chromium, as in gpu-census.mjs: harness.mjs's default does not know the Mac layout of Chrome for
+// Testing and fell through to the headless shell there (#16107). When the native leg still binds WebGL2, `fallback` in
+// the JSON and the `=` line is the renderer's own reason.
 // Every row ends in a verdict: pass | fail | skip (with why). A scenario that throws is a fail with the
 // error, never silently dropped. The JSON is checkpointed after every row so a CI timeout keeps the rest.
 // No js/ edit: this only drives __apex and wraps WebGL2 at the prototype, before any page script runs.
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, sleep } from "../lib/harness.mjs";
+import { fullChromiumPath } from "../lib/chromium-path.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -100,12 +105,46 @@ export const readState = () => {
     // window.renderer exists only under ?three-devtools=1; __tlx.memState() reads the same info.memory without it.
     const st = GLX.backendState ? GLX.backendState() : null, m = GLX.__tlx ? GLX.__tlx.memState() : null;
     out.api = st ? st.api : null;
+    if (st && st.api !== "webgpu") {   // the renderer's own decision inputs: tlx-debug.js backendState()
+      out.bind = {};
+      for (const k of ["pin", "hasGpu", "gpuAdapterOk", "gpuCanvasOk", "autoStayGL", "webkitStayGL", "initSwapGL", "forceWebGL"]) out.bind[k] = st[k];
+    }
     if (m && Number.isFinite(m.rGeo) && Number.isFinite(m.rTex)) out.tlxMem = { geometries: m.rGeo, textures: m.rTex };
     if (m && Number.isFinite(m.presents)) out.presents = m.presents;
   } catch (_) { /* no renderer yet: the fields stay absent, and rebuildVerdict skips on that */ }
+  if (out.api !== "webgpu") {
+    try { out.tlxFail = localStorage.getItem("apex26.gfxTlxFail") || undefined; } catch (_) { /* storage blocked */ }
+    try { const w = Log.records({ ns: "gfx", level: "warn" }).map((x) => String(x.msg)).filter((x) => /WebGPU|WebGL2|GPU error/.test(x)); if (w.length) out.gfxWarn = w[w.length - 1].slice(0, 300); } catch (_) { /* no Log */ }
+  }
   try { out.gpuErrors = window.GLX && GLX.gpuErrors ? GLX.gpuErrors() : undefined; } catch (_) { /* no GLX */ }
   return out;
 };
+
+// Why the renderer is not on WebGPU, from one readState() sample: tlx.js's forceWebGL decision in its own order, then what
+// it recorded (gfxTlxFail, the last gfx warning). null = it is on WebGPU, or no renderer has bound and none has failed.
+export function fallbackReason(s) {
+  if (s.api === "webgpu" || (!s.api && !s.tlxFail)) return null;
+  const b = s.bind || {};
+  const why = !s.api ? "TLX unavailable, the game bound GLX"
+    : b.pin === "1" ? "pinned to WebGL2 (apex26.tlxForceGL=1)"
+    : b.hasGpu === false ? "no navigator.gpu in this browser"
+    : b.gpuAdapterOk === false ? "requestAdapter() gave no adapter"
+    : b.gpuCanvasOk === false ? "no webgpu canvas context"
+    : b.autoStayGL ? "this tab lost WebGPU earlier (session tlxAutoGL)"
+    : b.webkitStayGL ? "this device failed WebGPU earlier (tlxWebKitGL)"
+    : b.initSwapGL ? "three swapped in its WebGL2 backend during init"
+    : b.forceWebGL ? "WebGPU init failed" : "no reason reported";
+  return [why, s.tlxFail, s.gfxWarn].filter(Boolean).join(" | ");
+}
+
+// Full Chromium: a known layout, else the path Playwright itself installs to. Never the headless shell.
+export const browserPath = (known = fullChromiumPath, bundled = () => createRequire(import.meta.url)("playwright").chromium.executablePath()) => known() || bundled();
+
+// The `=` line's payload, saved as report.summary.
+export const summarize = (o, report) => ({
+  backend: o.backend, glFallback: o.glFallback, verdicts: Object.fromEntries(Object.entries(report.rows).map(([k, v]) => [k, v.verdict])),
+  leg: o.leg, fallback: report.fallback, pageErrors: report.errors.length, fatal: !!report.fatal,
+});
 
 // Row 1's verdict. Visit 1 pays one-time caches, so visits 2..N are compared with visit 2. "Nothing changed" is a pass
 // only when something that can leak was read (#15401): the GL counters see nothing on WebGPU, so there it takes tlxMem.
@@ -116,7 +155,7 @@ export function rebuildVerdict(visits, tracks, wantApi = null) {
     const vs = visits.filter((v) => v.track === id).slice(1);
     if (vs.length < 2) return skip(id + ": needs 3 visits, visit 1 is not compared");
     const other = wantApi && vs.find((v) => v.api !== wantApi);
-    if (other) return skip(`${id}: this leg measures ${wantApi}, the renderer ran on ${other.api || "unknown"}`);
+    if (other) return skip(`${id}: this leg measures ${wantApi}, the renderer ran on ${other.api || "unknown"} (${fallbackReason(other) || "no reason reported"})`);
     const mem = vs.every((v) => v.tlxMem), gl = vs.every((v) => v.api !== "webgpu" && KINDS.some((k) => v.gl[k] > 0));
     if (!mem && !gl) return skip(id + ": no renderer memory figures and no live GL objects to compare");
     if (gl) basis.add("gl-live-objects");
@@ -141,9 +180,16 @@ async function main() {
   const srv = await startStaticServer(ROOT);
   const args = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--enable-precise-memory-info"];
   if (process.platform === "linux") args.push("--use-angle=swiftshader");
-  const browser = await launchChromium({ args });
-  const report = { backend: o.backend, glFallback: o.glFallback, platform: process.platform, rows: {}, errors: [] };
+  const executablePath = browserPath();
+  const browser = await launchChromium({ args, executablePath });
+  const wantApi = o.backend === "three" && !o.glFallback ? "webgpu" : null;
+  const report = { backend: o.backend, glFallback: o.glFallback, platform: process.platform, chromium: { version: browser.version(), exe: executablePath.split("/").pop() }, fallback: null, rows: {}, errors: [] };
   const save = () => { if (o.json) { mkdirSync(dirname(o.json), { recursive: true }); writeFileSync(o.json, JSON.stringify(report, null, 2)); } };
+  const read = async (page) => {
+    const s = await page.evaluate(readState);
+    if (wantApi && !report.fallback) report.fallback = fallbackReason(s);   // the first one: a later boot can only repeat it
+    return s;
+  };
   const frames = (page) => page.evaluate(() => window.__lrm.frames);
   const framesAdvance = async (page, n = 20, ms = 90000) => {
     n = Math.min(n, o.maxFrames); ms *= o.capScale;
@@ -152,9 +198,9 @@ async function main() {
   };
   const drawing = async (page) => {
     try {
-      const before = await page.evaluate(readState);
+      const before = await read(page);
       await framesAdvance(page, 3, 30000);
-      return drawingEvidence(before, await page.evaluate(readState));
+      return drawingEvidence(before, await read(page));
     } catch (e) { return { drawing: false, drawingBasis: "unreadable: " + String(e && e.message || e).slice(0, 120) }; }
   };
   const mkPage = async () => {
@@ -224,7 +270,7 @@ async function main() {
   let ctx, page;
   try {
     ({ ctx, page } = await mkPage());
-    report.boot = await page.evaluate(readState);
+    report.boot = await read(page);
     const [A, B] = o.tracks;
 
     await row(1, "rebuild", async () => {
@@ -232,9 +278,8 @@ async function main() {
       for (let c = 1; c <= o.cycles; c++) for (const id of [A, B]) {
         await raceTo(page, id);
         await sleep(2000);
-        visits.push({ cycle: c, track: id, ...(await page.evaluate(readState)) });
+        visits.push({ cycle: c, track: id, ...(await read(page)) });
       }
-      const wantApi = o.backend === "three" && !o.glFallback ? "webgpu" : null;
       return { ...rebuildVerdict(visits, [A, B], wantApi), visits };
     });
 
@@ -276,9 +321,9 @@ async function main() {
 
     await row(3, "tiers", async () => {
       await raceTo(page, A);
-      const before = await page.evaluate(readState);
+      const before = await read(page);
       const seq = [];
-      const step = async (label, fn) => { tr("tiers: " + label); await page.evaluate(fn); await framesAdvance(page, 20, 90000); seq.push({ label, ...(await page.evaluate(readState)) }); };
+      const step = async (label, fn) => { tr("tiers: " + label); await page.evaluate(fn); await framesAdvance(page, 20, 90000); seq.push({ label, ...(await read(page)) }); };
       await page.evaluate(() => { try { window.__apex.mirror && window.__apex.mirror("on"); } catch (_) { /* hook absent */ } });
       await step("renderScale 0.6", () => window.__apex.renderScale(0.6));
       await step("govHold on", () => window.__apex.govHold(true));
@@ -330,7 +375,7 @@ async function main() {
         await resume();
         const adv = await framesAdvance(page, 4, 90000);
         const drew = await drawing(page);
-        out.cycles.push({ i, pausedAfterShow, framesAdvance: adv, drawingAfterResume: drew.drawing, drawingBasis: drew.drawingBasis, ...(await page.evaluate(readState)) });
+        out.cycles.push({ i, pausedAfterShow, framesAdvance: adv, drawingAfterResume: drew.drawing, drawingBasis: drew.drawingBasis, ...(await read(page)) });
       }
       tr("visibility: rotate while paused");
       await hide(); await sleep(1000); await show();
@@ -347,7 +392,7 @@ async function main() {
       for (const [w, h] of [[844, 390], [390, 844], [844, 390]]) {
         await page.setViewportSize({ width: w, height: h });
         const adv = await framesAdvance(page, 4, 90000);
-        out.resizeResume.push({ w, h, framesAdvance: adv, ...(await drawing(page)), ...(await page.evaluate(readState)) });
+        out.resizeResume.push({ w, h, framesAdvance: adv, ...(await drawing(page)), ...(await read(page)) });
       }
       out.canvasLumaAfterResume = await luma();
       const ok = out.cycles.every((c) => c.pausedAfterShow && c.framesAdvance && c.drawingAfterResume && !c.lost.some(Boolean) && none(c.gpuErrors))
@@ -363,7 +408,7 @@ async function main() {
         tr("night: " + label);
         if (fn) await page.evaluate(fn);
         const adv = await framesAdvance(page, 20, 90000);
-        out.toggles.push({ label, framesAdvance: adv, ...(await drawing(page)), lights: await page.evaluate(() => { try { return window.__apex.lightState(); } catch (_) { return null; } }), ...(await page.evaluate(readState)) });
+        out.toggles.push({ label, framesAdvance: adv, ...(await drawing(page)), lights: await page.evaluate(() => { try { return window.__apex.lightState(); } catch (_) { return null; } }), ...(await read(page)) });
       };
       await snap("night baseline");
       await snap("mirror off", () => window.__apex.mirror("off"));
@@ -381,8 +426,7 @@ async function main() {
     await srv.close?.();
     shutdown();
   }
-  const verdicts = Object.fromEntries(Object.entries(report.rows).map(([k, v]) => [k, v.verdict]));
-  report.summary = { backend: o.backend, glFallback: o.glFallback, verdicts, leg: o.leg, pageErrors: report.errors.length, fatal: !!report.fatal };
+  report.summary = summarize(o, report);
   save();
   console.log("= live-render-matrix " + JSON.stringify(report.summary));
   process.exit(report.fatal ? 2 : 0);

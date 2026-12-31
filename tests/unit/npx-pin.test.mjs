@@ -27,13 +27,12 @@ echo SERVER
 cat > /dev/null
 `;
 
-function setup({ cached = false } = {}) {
+function setup() {
   const dir = mkTmpDir("npx-pin-");
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "npx"), FAKE_NPX, { mode: 0o755 });
   const cache = path.join(dir, "cache");
-  if (cached) fs.mkdirSync(path.join(cache, "_npx", "abc", "node_modules", "@scope", "fake-mcp"), { recursive: true });
   return { bin, cache, log: path.join(dir, "npx.log") };
 }
 
@@ -80,9 +79,11 @@ test("a download that overruns the bound exits 124 with the lever named, and nev
   assert.equal(calls(fx).length, 1);
 });
 
-test("a cached pin, or APEX_MCP_NPX_TIMEOUT_S=0, execs the server with no warm-up", async () => {
-  for (const [fx, extra] of [[setup({ cached: true }), {}], [setup(), { APEX_MCP_NPX_TIMEOUT_S: "0" }]]) {
-    const run = launch(fx, extra);
+test("APEX_MCP_NPX_TIMEOUT_S=0 execs the server with no warm-up, cold or stale", async () => {
+  for (const stale of [false, true]) {
+    const fx = setup();
+    if (stale) cachePkg(fx, { version: "1.2.2" });
+    const run = launch(fx, { APEX_MCP_NPX_TIMEOUT_S: "0" });
     run.child.stdin.end();
     assert.equal(await run.exited, 0);
     assert.equal(run.out.stdout, "SERVER\n");
@@ -112,7 +113,7 @@ test("a cached pin with the pinned version execs its bin with node, never npx", 
   }
 });
 
-test("a cached dir at another version, or with no bin npx would pick, falls back to npx", async () => {
+test("a cached dir at another version, or with no bin npx would pick, gets the timed warm-up, then npx (#16086)", async () => {
   for (const opts of [{ version: "1.2.2" }, { version: "1.2.3", bin: { a: "./cli.js", b: "./cli.js" } }]) {
     const fx = setup();
     cachePkg(fx, opts);
@@ -120,6 +121,17 @@ test("a cached dir at another version, or with no bin npx would pick, falls back
     run.child.stdin.end();
     assert.equal(await run.exited, 0);
     assert.equal(run.out.stdout, "SERVER\n", JSON.stringify(opts));
-    assert.deepEqual(calls(fx), [`--yes --prefer-offline ${PKG} --flag`]);
+    assert.equal(run.out.stderr, `${COLD}warm-noise\n`);
+    assert.deepEqual(calls(fx), [`--yes --prefer-offline --package=${PKG} -- true`, `--yes --prefer-offline ${PKG} --flag`]);
   }
+});
+
+test("a stale cached version whose download hangs exits 124 at the bound (#16086)", async () => {
+  const fx = setup();
+  cachePkg(fx, { version: "1.2.2" });
+  const run = launch(fx, { FAKE_WARM_HANG: "1" });
+  const code = await Promise.race([run.exited, after(10000).then(() => "hung")]);
+  if (code === "hung") run.child.kill("SIGKILL");
+  assert.equal(code, 124);
+  assert.equal(calls(fx).length, 1, "the server never starts");
 });

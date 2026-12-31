@@ -165,8 +165,8 @@ const TouchButtonSettings = (() => {
     scope.className = "adv-help"; scope.id = host.id + "-scope";
     button.setAttribute("aria-describedby", scope.id); section.appendChild(scope);
     const palette = [["default", "DEFAULT"], ...Object.keys(PedalTravel.colors).map(k => [k, k.toUpperCase()])];
-    const idle = choice("idleColor", "IDLE BORDER COLOR", palette);
-    const pressed = choice("pressedColor", "PRESSED COLOR", palette);
+    const idle = choice("idleColor", "IDLE BORDER COLOUR", palette);
+    const pressed = choice("pressedColor", "PRESSED COLOUR", palette);
     // PRESS MODE (#6365): the paired phone's BOOST / OVERTAKE / AERO. TOGGLE is the race HUD's tap.
     const latch = choice("latch", "PRESS MODE", [["toggle", "TOGGLE"], ["hold", "HOLD"]]);
     const latchHelp = node("p"); latchHelp.className = "adv-help"; latchHelp.id = host.id + "-latch-help";
@@ -257,9 +257,9 @@ const TouchButtonSettings = (() => {
     const feedback = choice("feedback", "ON-BUTTON FEEDBACK", [["on", "ON"], ["off", "OFF"]]);
     const feedbackHelp = node("p"); feedbackHelp.className = "adv-help"; feedbackHelp.id = host.id + "-feedback-help";
     feedback.setAttribute("aria-describedby", feedbackHelp.id); section.appendChild(feedbackHelp);
-    const indicator = choice("indicator", "PRESSURE INDICATOR", [["color", "COLOR"], ["percent", "COLOR + PERCENTAGE"], ["bar", "FILL BAR"]]);
+    const indicator = choice("indicator", "PRESSURE INDICATOR", [["color", "COLOUR"], ["percent", "COLOUR + PERCENTAGE"], ["bar", "FILL BAR"]]);
     const fillDirection = choice("fillDirection", "FILL DIRECTION", [["top", "BOTTOM TO TOP"], ["bottom", "TOP TO BOTTOM"], ["left", "RIGHT TO LEFT"], ["right", "LEFT TO RIGHT"]]);
-    const brightness = choice("brightness", "FULL-INPUT COLOR INTENSITY", [["25", "SUBTLE · 25%"], ["46", "STANDARD · 46%"], ["70", "STRONG · 70%"], ["100", "VIVID · 100%"]]);
+    const brightness = choice("brightness", "FULL-INPUT COLOUR INTENSITY", [["25", "SUBTLE · 25%"], ["46", "STANDARD · 46%"], ["70", "STRONG · 70%"], ["100", "VIVID · 100%"]]);
     const reset = node("button"), note = node("p");
     reset.type = "button"; reset.dataset.field = "reset";
     note.className = "adv-help"; note.setAttribute("role", "status");

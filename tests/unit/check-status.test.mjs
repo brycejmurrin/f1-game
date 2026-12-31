@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gateStatus, ciLine, newestRun, runVerdict, shape, liveVerdict } from "../../tools/ci/check-status.mjs";
+import { gateStatus, ciLine, newestRun, runVerdict, shape, liveVerdict, main } from "../../tools/ci/check-status.mjs";
 
 test("gateStatus takes the newest gate context, with its age and the STALE flag", () => {
   const now = Date.parse("2026-12-02T00:20:00Z");
@@ -90,4 +90,18 @@ test("liveVerdict falls back to compare when shallow git ancestry is inconclusiv
     `no (${live.slice(0, 7)})`);
   assert.match(liveVerdict(sha, live, { isAncestor: () => 128, isShallow: true, compare: () => null }),
     /^unknown \(bbbbbbb; shallow clone or missing commit: fetch and retry\)$/);
+});
+
+test("a failed PR or status read prints the error and exits 1, never `PR none` with 0 (#16087)", () => {
+  const run = (argv, request) => { const out = []; const code = main(argv, { request, log: (l) => out.push(l) }); return { code, text: out.join("\n") }; };
+  const denied = { error: "HTTP 403", status: 403, message: "Resource not accessible" };
+  const pr = run(["--pr", "7"], () => denied);
+  assert.deepEqual(pr, { code: 1, text: "= check-status error — reading PR #7: HTTP 403 (Resource not accessible)" });
+  const list = run([], () => ({ error: "HTTP 403" }));
+  assert.equal(list.code, 1);
+  assert.match(list.text, /^= check-status error — reading the PRs of .*: HTTP 403$/);
+  const statuses = run(["7"], (p) => (p.startsWith("pulls/") ? { json: { number: 7, state: "open", head: { sha: "a".repeat(40) } } } : denied));
+  assert.equal(statuses.code, 1);
+  assert.match(statuses.text, /reading the commit statuses of PR #7: HTTP 403/);
+  assert.deepEqual(JSON.parse(run(["7", "--json"], () => ({ error: "HTTP 403" })).text), { error: "PR #7: HTTP 403" });
 });

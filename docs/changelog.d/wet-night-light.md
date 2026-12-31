@@ -1,0 +1,1 @@
+Improved: Wet skies open between showers while overcast skies form a lower ceiling. Night races have circuit-specific mist and reflections, with longer lamp streaks on damp roads and softer reflections in rain.

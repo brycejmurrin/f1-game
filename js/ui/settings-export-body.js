@@ -373,7 +373,7 @@ function applySettings(file, G) {
   if (!file || file.format !== FORMAT) return { ok: false, reason: `not an ${FORMAT} file`, applied: 0, skipped: 0 };
   // A file is player input: a non-object `settings` or group is "nothing here",
   // never a value to assign into (strict mode throws on a primitive, #2191).
-  const groups = SaveFile.migrate("settings", 1, file.settings).data;   // legacy shapes + steerSchema (#7933 m1)
+  const groups = SaveFile.migrate("settings", 1, file.settings, file).data;   // legacy shapes + steerSchema (#7933 m1)
   // A FILE FROM THE OTHER KIND OF DEVICE (#5005): a desktop's renderer, quality and resolution pinned on the
   // phone boot desktop graphics. Every perDevice row stays this device's own; the receipt counts them skipped.
   const device = isObj(file.device) ? file.device : null;
@@ -960,6 +960,7 @@ function create(G) {
   const loadBtn = (id, label, title, apply, what, snapshot) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
+    let box = null;
     b.onclick = () => {
       if (reloading || transfer.applying) return;
       const settingsFile = id === "pm-settings-load";
@@ -1013,7 +1014,9 @@ function create(G) {
           receipt("Review this file: " + settingsScope(scope) + ".");
           b.textContent = "APPLY SETTINGS FILE";
           cancel.hidden = false;
-          review = { button: b, label, cancel, apply: perform };
+          box?.remove(); box = SaveFileUI.reloadWarning();
+          b.parentNode.insertBefore(box, b);   // beside APPLY: the pane's own warning can be scrolled off (#16041)
+          review = { button: b, label, cancel, box, apply: perform };
           b.focus();
         } else perform();
       }, SaveFile.MAX_BYTES);

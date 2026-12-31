@@ -18,6 +18,37 @@ function makeLit(options = {}) {
   return lit(THREE, THREE.TSL, { chunks: chunks(THREE, THREE.TSL), weatherStyle: true, maxLights: 16, sharedUniforms: true, ...options });
 }
 
+test("humid hollows collect mist below the circuit reference and leave the approach clear", () => {
+  // Run the shader helpers on one colour channel with a neutral sky tint.
+  const n = v => ({
+    valueOf: () => v, toVar() { return this; },
+    mul: b => n(v * b), add: b => n(v + +b), sub: b => n(v - b), oneMinus: () => n(1 - v),
+  });
+  function sample(y, { base = 0, humidity = 1, mist = 1, distance = 200, dust = 0, wind = 1 } = {}) {
+    const TSL = {
+      ...THREE.TSL, cameraPosition: { y: n(y) }, vec3: n,
+      max: (a, b) => n(Math.max(a, b)), dot: (a, b) => n(a * b),
+      mix: (a, b, t) => n(THREE.MathUtils.lerp(+a, +b, +t)),
+      smoothstep: (a, b, t) => n(THREE.MathUtils.smoothstep(+t, +a, +b)),
+    };
+    const U = { weatherAir: { x: mist, z: base }, hazeFlow: { z: n(humidity), w: n(dust), xy: wind }, aerosol: { xyz: 1 } };
+    const { valleyLayer, airLight } = globalThis.TLXShaders.pbr({ TSL, U });
+    return { density: +valleyLayer(n(y), distance), glow: +airLight(n(1), { xz: 1 }, distance) };
+  }
+  for (const distance of [0, 55, 75])
+    assert.deepEqual(sample(-10, { distance }), { density: 0, glow: 1 });
+  const hollow = sample(-8), level = sample(0), slope = sample(8), ridge = sample(30);
+  assert.ok(hollow.density > level.density && level.density > slope.density && slope.density > 0);
+  assert.ok(hollow.density <= 0.46 && ridge.density === -0.28);
+  assert.ok(hollow.glow < level.glow && level.glow < ridge.glow);
+  assert.equal(sample(-8, { wind: -1 }).glow, 1);
+  assert.equal(sample(-8, { humidity: 0 }).density, sample(0, { humidity: 0 }).density);
+  assert.ok(sample(-8, { distance: 120 }).density < level.density);
+  assert.ok(sample(30, { dust: 1 }).density > ridge.density);
+  assert.deepEqual(sample(912, { base: 920 }), hollow);
+  assert.equal(sample(-8, { mist: 0 }).density, 0);
+});
+
 test("two cloud-shadow projections share the regional wind, freeze, and clear on leaving the track", () => {
   const lit = makeLit(), { deckDrift, weatherAir } = lit.uniforms;
   const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1], time: 125, cloudSpeed: 0.8 };

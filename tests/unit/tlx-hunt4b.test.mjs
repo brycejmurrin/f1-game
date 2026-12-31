@@ -1058,6 +1058,44 @@ function skyDeriveHarness() {
   };
 }
 
+test("wet breaks and overcast sheets crossfade independently at the same cloud amount", () => {
+  const { U, D, update } = skyUniformHarness();
+  const shape = D.deckShape.value;
+  for (const stars of [0, 1]) {
+    for (const [dampAir, stratus] of [[1, 0], [0.75, 0.25], [0, 1]]) {
+      update({ stars, cloud: 0.7, dampAir, stratus });
+      assert.deepEqual(shape.toArray(), [dampAir, stratus]);
+      assert.equal(U.cloud.value, 0.7);
+    }
+    update({ stars, cloud: 0.7 });
+    assert.equal(shape.lengthSq(), 0, "dry has no residual sheet");
+    update({ stars, cloud: 0.25, dampAir: 1 });
+    assert.ok(shape.x > 0 && shape.x < 1);
+    update({ stars, cloud: 0, stratus: 1 });
+    assert.equal(shape.lengthSq(), 0, "clear sky wins");
+  }
+});
+
+test("night cloud definition opens wet gaps and reveals detail under stratus without adding cloud", () => {
+  const { U, D, update } = skyUniformHarness();
+  for (const frame of [{ stars: 1, cloud: 0.7, dampAir: 1 }, { stars: 1, cloud: 0.7, stratus: 1 }]) {
+    const channel = frame.dampAir ? "x" : "y";
+    update({ ...frame, cloudDef: 0 });
+    const soft = D.deckShape.value[channel];
+    update({ ...frame, cloudDef: 1.2 });
+    const sharp = D.deckShape.value[channel];
+    assert.ok(frame.dampAir ? sharp > soft : sharp < soft);
+    assert.equal(D.defMix.value, 0);
+    assert.equal(U.cloud.value, 0.7);
+    update({ ...frame, cloud: 0, cloudDef: 1.2 });
+    assert.equal(D.deckShape.value.lengthSq(), 0);
+    update({ ...frame, stars: 0.5, cloudDef: 0 });
+    assert.equal(D.deckShape.value[channel], (soft + 1) / 2);
+    update({ ...frame, stars: 0, cloudDef: 0 });
+    assert.equal(D.deckShape.value[channel], 1);
+  }
+});
+
 test("clock-only sky updates advance clouds and dither while reusing lighting", () => {
   const { U, D, update } = skyUniformHarness();
   const frame = { time: 1, zenith: [0.2, 0.3, 0.6], cloudDef: 0.5 };

@@ -1908,6 +1908,7 @@ function awaitStub({ logs, pids = [null], startedAt = 0 }) {
       livePid: () => pids[Math.min(p++, pids.length - 1)],
       mtime: () => 0,
       start: (argv) => { calls.start.push(argv); return { pid: 77 }; },
+      alive: () => true,
       sleep: async () => { t += 1000; },
       now: () => t,
       timeoutMs: 10_000,
@@ -1953,6 +1954,38 @@ test("a second --await while a run is live attaches to it and never starts anoth
   const f = await awaitFloor(["--await"], fg.deps);
   assert.deepEqual(fg.calls.start, []);
   assert.equal(f.code, 2);
+});
+
+// #16087: a group kill or a container restart takes the runner and its `= bg exit` wrapper: no verdict will ever come.
+test("--await fails early when the run's pid is gone with no verdict, with and without a log", async () => {
+  const { awaitFloor, AWAIT_GONE_MS } = await import("../../tools/ci/tooling-fast.mjs");
+  const head = "[tooling-fast] --bg start at=x progress=00000000-0000-0000-0000-000000000000 argv=--changed\n";
+  const early = async (s, limit) => {
+    const t0 = s.deps.now();
+    s.deps.timeoutMs = 45 * 60_000;
+    const r = await awaitFloor(["--await"], s.deps);
+    assert.equal(r.code, 1, r.lines.join("\n"));
+    assert.match(r.lines.at(-1), /the run is gone \(no live pid\) and left no verdict/);
+    assert.ok(!r.lines.some((l) => l.includes("still running")), r.lines.join("\n"));
+    assert.ok(s.deps.now() - t0 <= limit, `waited ${s.deps.now() - t0} ms`);
+    return r;
+  };
+  for (const log of [head, null]) {
+    const attached = awaitStub({ logs: [log], pids: [55, 55, 55, null] });
+    assert.equal((await early(attached, AWAIT_GONE_MS + 5000)).attached, true);
+    assert.deepEqual(attached.calls.start, []);
+    const started = awaitStub({ logs: [null, log] });
+    let polls = 0;
+    started.deps.alive = (pid) => { assert.equal(pid, 77); return ++polls < 3; };
+    assert.equal((await early(started, AWAIT_GONE_MS + 5000)).attached, false);
+  }
+  // Attached to a just-started run that never registers a pid: bounded by the start window, not 45 min.
+  const never = awaitStub({ logs: [head], startedAt: 5000 });
+  never.deps.mtime = () => 4000;
+  assert.equal((await early(never, 35_000)).attached, true);
+  // The trailer that lands just after the pid goes still wins.
+  const late = awaitStub({ logs: [head, head, head, `${head}= tooling-fast passed (2 files, 0 failed)\n`], pids: [55, null] });
+  assert.equal((await awaitFloor(["--await"], late.deps)).code, 0);
 });
 
 // ── #12857 m1: a repeat --last on the same live run names only the --await one-call form, not the waiter ────────

@@ -326,6 +326,65 @@ situation('victory','WINNING RETURN','in', ('fistpump',1,1.64), ('cheer',-1,.08)
 situation('retirement','RETIREMENT DEBRIEF','in', ('slump',1,.23), ('console',-1,.09),
           ('sigh',1,-1.72), ('clipboard',-1,-1.7,'tablet'), result='dnf')
 
+
+# Special calls use the same approach distance as the crew's planted stride.
+# Set separate clocks for the mechanics who work, check, and finally wave clear.
+def call(name, label, direction, actors):
+    CLIPS[name] = dict(dir=direction, extra=4.6 if direction=='in' else 2.9,
+                       mix=False, label=label, actors=actors)
+
+# Brake temperatures first. Run the opposite-corner fans on overlapping shifts.
+# The sensor comes off the rear as the tablet operator closes on the cockpit.
+call('cooling', 'BRAKE COOLING', 'in', [
+    job('blower', 1, 1.70, 9.42, 2.64),
+    job('blower', -1, -1.70, 9.77, 2.19),
+    job('sensor', 1, -1.70, 9.35, 1.37),
+    job('clipboard', -1, .2, 10.73, 1.32, 'tablet'),
+])
+
+# The jack rolls up the centreline after the car stops. Keep both gloves
+# on its handle through two strokes and the pull back off the rear crash box.
+rear = walker(0, -4.84, 0, K(0, **JACK), K(8.55), K(9.33, z=-4.16),
+              K(9.61, **PUMP, nod=.2), K(9.99, **JACK, nod=.09),
+              K(10.26, **PUMP, nod=.17), K(10.71, **JACK, nod=.07),
+              K(11.24, turn=.29), K(11.75, turn=0, nod=0),
+              K(12.58, z=-4.84), prop='jack')
+rear['express'] = True
+call('jackin', 'REAR JACK', 'in', [
+    rear, job('guide', -1, 2.54, 8.43, 1.55),
+    job('jackkneel', 1, -1.68, 9.68, 2.12),
+    job('inspect', -1, -1.68, 10.15, 1.78),
+])
+
+# The chief keeps the driver on hold until the rear is clear. Give the
+# marshal's release enough room to read after the last check and before launch.
+call('releasepit', 'PIT RELEASE', 'out', [
+    job('hold', -1, 2.57, 1.05, 2.48),
+    job('cable', 1, -1.89, 1.10, 1.12),
+    job('watch', -1, .1, 1.68, 1.54),
+    job('clear', 1, 2.78, 3.33, 1.21),
+])
+
+# Work front to rear in diagonal pairs. Start down at the tread; the hands
+# follow the blanket up to the chest and stay there throughout withdrawal.
+def uncover(side, z, at):
+    a = job('tyreopen', side, z, at, 1.2)
+    a['keys'] = a['keys'][:4] + [
+        K(at, **HUB, nod=.19, grip=.95),
+        K(at+.37, crouch=.28, lean=.23, handY=.64, reach=.53, grip=.91),
+        K(at+.79, crouch=.15, lean=.09, handY=.91, reach=.39, nod=.08),
+        K(at+1.07, crouch=.04, lean=-.04, handY=1.1, reach=.29, turn=side*.21),
+        K(at+1.75, x=side*2.12, lean=.02, crouch=0, handY=1.03, nod=0),
+        K(at+2.28, turn=0, handY=.95),
+    ]
+    return a
+
+call('tyrepull', 'BLANKETS OFF', 'out', [
+    uncover(1, 1.7, 1.09), uncover(-1, -1.7, 1.29),
+    uncover(-1, 1.7, 1.74), uncover(1, -1.7, 1.96),
+    job('signal', -1, .06, 3.40, 1.25),
+])
+
 def clip_len(name, c):
     if 'len' in c: return c['len']
     if 'result' in c: return home_tl(c['result'])['base'] + c['extra']
