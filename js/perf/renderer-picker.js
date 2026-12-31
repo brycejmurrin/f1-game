@@ -246,7 +246,7 @@ function uiSelect() {
 const RELOAD_DELAY_MS = 350;
 function reloadSoon() {
   try { if (typeof PerfGov !== "undefined" && PerfGov.sentinelArm) PerfGov.sentinelArm(false); } catch (_) { /* no governor in a harness */ }
-  setTimeout(() => { try { location.reload(); } catch (_) { /* file:// / test host */ } }, RELOAD_DELAY_MS);
+  setTimeout(() => { try { if (typeof PlatformSession === "object") PlatformSession.allowLeave(); location.reload(); } catch (_) { /* file:// / test host */ } }, RELOAD_DELAY_MS);
 }
 
 const RENDERER_LS_KEYS = [

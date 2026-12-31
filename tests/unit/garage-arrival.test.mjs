@@ -2148,6 +2148,10 @@ test('noteResult carries the race to the way home: driver, fastest lap, wet, nig
   G.raceWeather = 'dry'; G.raceTimeOfDay = 'day'; rival.best = 80;
   const d = note([rival, player], {});
   assert.deepEqual([d.fastest, d.wet, d.night], [false, false, false]);
+  // #16046 L2: snow is bad weather too, so the car comes home under the wet race's light.
+  for (const [wx, wet] of [['snow', true], ['wet', true], ['storm', true], ['fog', false], ['overcast', false]]) {
+    G.raceWeather = wx; assert.equal(note([rival, player], {}).wet, wet, `${wx}: wet ${wet}`);
+  }
   // #6885 1B (Bryce's pick, 2026-11-28): dusk and dawn light the way home as night, like exteriorPick.
   for (const tod of ['dusk', 'dawn']) { G.raceTimeOfDay = tod; assert.equal(note([rival, player], {}).night, true, `${tod} is night in the garage`); }
 });

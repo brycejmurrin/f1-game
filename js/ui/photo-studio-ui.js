@@ -13,7 +13,7 @@ const nextFrame = () => new Promise(resolve => {
 });
 // TIME and WEATHER are the engine's own discrete sets (js/race/weather-arc.js IDS, setTimeOfDay): no continuous clock exists.
 const TODS = [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"], ["default", "Track default"]];
-const WXS = [["dry", "Dry"], ["overcast", "Overcast"], ["fog", "Fog"], ["wet", "Wet"], ["rain", "Rain"], ["storm", "Storm"]];
+const WXS = [["dry", "Dry"], ["overcast", "Overcast"], ["fog", "Fog"], ["wet", "Wet"], ["rain", "Rain"], ["storm", "Storm"], ["snow", "Snow"]];
 let live = null, samplePass = null;
 // TRACK POSITION: the slider stays percent of the lap; ◀ ▶, held, and ←/→ step in metres
 // along the lap, wrapping at the line. A held press steps 1 m a tick, then 5 m, then 25 m.
@@ -205,7 +205,10 @@ function create(G, deps) {
   const cond = { tod: null, wx: null, savedWeather: null };
   const pick = (label, list, read, run, id) => select(label, list, read, (v) => { run(v); paintCond(); paintLight(); }, id);
   const setTod = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; G.setTimeOfDay(v, { defer: true }); };   // a day<->dark world: one deferred stepped build, never this frame (#7059, #6896)
-  const setWx = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; cond.savedWeather ??= G.wxArc.swapLive(); G.weather(v); };
+  // Flakes and ground cover ease over seconds (js/fx/snow.js). A photo cuts: into snow it stands covered at once, out of it
+  // none is left on the road the race resumes on. Raised AFTER the settings pass, so Snow.frame hands the field to the new rain.
+  const cutSnow = (was) => { if (G.frame && (was === "snow" || G.weather() === "snow")) G.frame.snowNew = 1; };
+  const setWx = (v) => { if (st.busy || st.closing || isGarage() || G.netPlay?.active?.()) return; const was = G.weather(); cond.savedWeather ??= G.wxArc.swapLive(); G.weather(v); if (v !== was) cutSnow(was); };
   const todRow = pick("Time of day", TODS, () => G.setTimeOfDay(), setTod, "ps-tod");
   const wxRow = pick("Weather", WXS, () => G.weather(), setWx, "ps-weather");
   const condReset = button("RESET CONDITIONS", () => resetCond(), "ps-cond-reset");
@@ -228,8 +231,10 @@ function create(G, deps) {
     if (G.setTimeOfDay() !== cond.tod) G.setTimeOfDay(cond.tod, { defer: true });   // a tap back before the build ran builds nothing (#7059)
     if (cond.savedWeather) {
       // Restore the drying line and local showers before repainting the sky.
+      const was = G.weather();
       G.wxArc.swapLive(cond.savedWeather);
       G.wxArc.setWeatherLive(cond.wx);
+      if (was !== cond.wx) cutSnow(was);
       cond.savedWeather = null;
     }
     if (st.open) { paintCond(); paintLight(); }
