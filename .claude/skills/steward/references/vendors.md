@@ -6,6 +6,7 @@
 - Cursor cloud agent (`lane:cursor`, self-contained issues only)
 - Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 - Grok launcher (DAD)
+- Antigravity cloud (Remote Agents)
 - Every non-Claude host
 - Hook refusals
 - `LAND_TOKEN` and the ruleset
@@ -198,6 +199,31 @@ GitHub REST calls and launches; skip GitHub polling entirely and do not re-poll 
 On a secondary or rate-limit 403, run `backoff-set 300 <reason>` and hold writes and launches. Hold launches when core
 quota is below 200; run only tip and bus reads when core is below 500. This repo documents the rule here only; the
 backoff file stays on DAD's host. DAD's out-of-repo skills link to this subsection instead of repeating it.
+
+## Antigravity cloud (Remote Agents)
+
+- **Rules & skills:** loads root `AGENTS.md` and `.agents/skills/*` automatically. Read matching `.claude/rules/`
+  `paths:` files before editing (cloud VMs do not evaluate Claude path-scoped rules or `.agents/hooks.json`).
+- **Bootstrap:** `.agents/environment.json` runs `.claude/hooks/session-start.sh`, `ensure-built.mjs` and
+  `ensure-mcp-ready.sh`, arming `.githooks/` (`pre-commit` / `pre-push`). On a bare checkout without `node_modules`,
+  run `bash .claude/hooks/session-start.sh` once (AGENTS.md rule 1).
+- **Branch, lane & lease:** use `antigravity/<slug>` (or the assigned branch). Open draft PRs with
+  `node tools/ci/open-pr.mjs --no-issue` (or `--issue <n>`); keep `lane:claude` so existing shepherds and sentinels
+  watch the PR. Record `owner: antigravity:<session-id> until <ISO UTC>` (and
+  `owner: landing antigravity:<session-id> until <ISO UTC>` at `land`) in the Hand-off fence. `gh-body.mjs` `--footer`
+  accepts only `<claude|cursor|codex|grok>` today, so use the default footer or `gh-post.mjs` for body updates.
+- **GitHub writes & shipping:** `gh api` REST runs through the connected `github` plugin (D-063). Verify local checks
+  per AGENTS.md rule 3. Once draft CI is green and `node tools/ci/ship-pr.mjs --pr <n>` (without `--apply`, §Floor
+  waits and ship-pr off Claude) exits 0 on that exact head, flip ready
+  (`gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review`), add `land` in a separate one-label call
+  (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`), delete any pending
+  `create_trigger` ([`host-watch.md`](host-watch.md) §Antigravity cloud), and stop.
+- **MCP & subagents:** `.agents/mcp_config.json` loads in local trusted workspaces only; in cloud VMs use the CLI
+  wrappers (`docs/AGENT-SURFACE.md` §Bootstrap) and the built-in `chrome-devtools-plugin` MCP. For parallel read-only
+  reviews within one PR, use `define_subagent` (`enable_write_tools: false`) seeded from `.claude/agents/<card>.md`
+  (or `/swarm` when Bryce invokes it).
+- **Asking Bryce:** in an interactive Antigravity chat Bryce started, answer directly (or `ask_question`); in an
+  unattended `/automation` run or when handing off a PR, record asks on GitHub (`needs-decision` + one comment).
 
 ## Every non-Claude host
 

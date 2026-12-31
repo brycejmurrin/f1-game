@@ -173,6 +173,15 @@ is the default there, not a fallback. A tool counts as exposed only when it is i
 HOST's own tool list: a local bridge or `mcp-smoke` answering proves the VM, not the
 host (one batch made 0 of 6,118 MCP calls to apex-tools; #12740).
 
+**Antigravity cloud (Remote Agents):** cloud VMs load `AGENTS.md`, `.agents/skills/*`,
+and the repo environment setup, while Antigravity's workspace MCP stdio config loads
+only in local trusted workspaces. Cloud VMs ship the built-in `chrome-devtools-plugin`
+MCP plus connected Marketplace remote plugins (`github`, `modern-web-guidance-plugin`),
+and invoke `apex-lsp` / `apex-tools` through the VM shell wrappers below
+(`node tools/mcp/lsp-mcp.mjs …`, `bash tools/mcp/apex-tools-mcp.sh call …`). CI
+wakes and PR lane rules: `.claude/skills/steward/references/host-watch.md` and
+`vendors.md` (§Antigravity cloud).
+
 When the host catalog is empty, use the Fallback column below (and
 `./tools/mcp/apex-tools-mcp.sh call …`). Repo `mcpServerAllowlist` rows name only
 the five `.mcp.json` servers. Optional Cursor **plugin** MCPs (e.g. **browser-use**
