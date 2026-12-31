@@ -712,12 +712,13 @@ const NetPlay = (function () {
     }
     function onPeerBye(d, id, s) {   // EV.BYE
       lastReason = "bye";
-      // A clean leave is one rival, not the session — same as onClose.
+      // A clean leave is one rival, not the session — same as onClose. The
+      // host's LAST friend too: it races on alone, as after a lost link.
       // Close the leaver's session NOW rather than waiting for the
       // ICE-level close to land: that wait left the departed rival's
       // car a frozen human slot for seconds. onClose owns the
       // hand-back + cleanup, so this stays a single path.
-      if (role === "host" && sessions.size > 1) {
+      if (role === "host") {
         closeWhy.set(id, "bye");
         try { s.close(); } catch (e) { /* already gone */ }
         closeWhy.delete(id);
@@ -843,7 +844,7 @@ const NetPlay = (function () {
         remotes.delete(d.wire);
         r.hostAi = true; r.stale = false;
         aiRemotes.set(d.wire, r);
-        if (deps.announce) deps.announce("RIVAL DISCONNECTED", 2);
+        if (deps.announce) deps.announce(goneText(d.why), 2);
       } else handBackToAI(d.why || "peer_closed", d.wire);
     }
     function onPeerCaution(d, id, s) {   // EV.CAUTION
@@ -907,6 +908,8 @@ const NetPlay = (function () {
     });
 
 
+    // A friend who quit is not a fault: say which it was.
+    const goneText = (why) => (why === "bye" ? "RIVAL LEFT THE RACE" : "RIVAL DISCONNECTED");
     function handBackToAI(reason, id) {
       if (id == null) {
         // Whole session over: the host's AI poses stop coming, the local AI
@@ -925,7 +928,7 @@ const NetPlay = (function () {
       if (reason && gone.length && deps.announce) {
         deps.announce(role === "guest" && id == null
           ? "HOST LEFT — RIVALS NOW AI"
-          : "RIVAL DISCONNECTED", 2);
+          : goneText(reason), 2);
       }
     }
 

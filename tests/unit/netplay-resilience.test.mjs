@@ -300,3 +300,39 @@ test("a guest whose host goes quiet hears RIVAL SIGNAL LOST once, not once per r
   assert.equal(net.status().stale.length, 2, "precondition: both rivals went quiet");
   assert.deepEqual(said, ["RIVAL SIGNAL LOST"]);
 });
+
+// #16213 m4: the last friend's QUIT ended the host's session, so its pause menu read "Disconnected", again after RESTART.
+test("the last friend quits: the host races on alone, is told once that they left, and RESTART shows no old reason", () => {
+  const said = [];
+  const G = stubG(3, 0); G.announce = (m) => said.push(m);
+  const net = NetPlay.create(G), a = fakeSession(), b = fakeSession();
+  let restored = 0;
+  assert.equal(net.start({ role: "host", session: a, onStop: () => { restored++; },
+    sessions: [{ id: "a", session: a, kind: "driver" }, { id: "b", session: b, kind: "driver" }],
+    peers: [{ id: "a", kind: "driver" }, { id: "b", kind: "driver" }] }).ok, true);
+  net.tick(1000);
+  a.deliver("bye", {});
+  assert.deepEqual(said, ["RIVAL LEFT THE RACE"]);
+  b.deliver("bye", {});
+  assert.deepEqual(said, ["RIVAL LEFT THE RACE", "RIVAL LEFT THE RACE"], "one word per friend");
+  assert.equal(net.status().active, true, "the race is still the host's");
+  assert.equal(net.active(), false, "and nobody else's");
+  assert.equal(net.status().reason, "bye");
+  assert.ok(G.cars.slice(1).every((c) => !c.human), "the AI covers both cars");
+  assert.equal(restored, 0, "the race goes on under its own rules");
+  net.stop("local");   // what RESTART does for a host left alone
+  assert.equal(restored, 1);
+  assert.equal(net.status().reason, "local", "a local stop, which the pause menu does not report");
+  assert.equal(said.length, 2, "and nothing more is said");
+});
+
+test("a guest whose host quits still loses the session and hears HOST LEFT", () => {
+  const said = [];
+  const G = stubG(3, 1); G.announce = (m) => said.push(m);
+  const net = NetPlay.create(G), s = fakeSession();
+  assert.equal(net.start({ role: "guest", session: s }).ok, true);
+  s.deliver("bye", {});
+  assert.equal(net.status().active, false);
+  assert.equal(net.status().reason, "bye");
+  assert.deepEqual(said, ["HOST LEFT — RIVALS NOW AI"]);
+});
