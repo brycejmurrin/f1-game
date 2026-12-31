@@ -677,6 +677,10 @@ test("jumpStart: throttle at green and a launch inside the reaction window", () 
   assert.equal(R.jumpStartEarlyThrottle(0, false), false);
   assert.equal(R.jumpStartEarlyThrottle(R.JUMP_START_THROTTLE, false), false, "at the gate");
   assert.equal(R.jumpStartEarlyThrottle(R.JUMP_START_THROTTLE + 0.01, false), true);
+  // Fixed throttle levels, not the constant: the gate itself must stay at a resting foot.
+  assert.equal(R.jumpStartEarlyThrottle(0.1, false), false, "a resting foot is no jump start");
+  assert.equal(R.jumpStartEarlyThrottle(0.2, false), true, "a light but real press is");
+  assert.equal(R.jumpStartEarlyThrottle(0.5, false), true, "half throttle is");
   assert.equal(R.jumpStartEarlyThrottle(1, true), false, "auto-throttle is exempt");
   assert.equal(R.jumpStartFastLaunch(0.1, vRef * R.JUMP_START_SPEED_VREF + 0.1, vRef), true);
   assert.equal(R.jumpStartFastLaunch(0.1, vRef * R.JUMP_START_SPEED_VREF, vRef), false, "at the speed gate");
