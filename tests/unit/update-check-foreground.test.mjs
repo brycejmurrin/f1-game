@@ -253,6 +253,27 @@ test('L2: pageshow(persisted) and focus poll; a fresh pageshow does not', async 
   }
 });
 
+// #14975 B7: visibilitychange ALONE. An ordinary return to an installed app fires it, and only it (or a
+// bfcache restore) asks about the worker: focus is a throttled version.json read and nothing else.
+test('L2: visibilitychange alone offers a newer worker and re-registers past an older one (#14975 B7)', async () => {
+  for (const [controller, chipHidden, urls] of [[105, false, []], [99, true, ['sw.js?v=100']]]) {
+    const reg = fakeRegister();
+    const h = harness({ build: 100, controller, register: reg.fn });
+    const win = target(), doc = target();
+    h.U.listen(h.api, win, doc);
+    win.fire('focus'); await flush();
+    assert.equal(h.chip.hidden, true, 'focus asks nothing about the worker');
+    assert.deepEqual(reg.urls, []);
+    doc.fire('visibilitychange'); await flush();
+    assert.equal(h.chip.hidden, chipHidden, 'controller ' + controller);
+    assert.deepEqual(reg.urls, urls, 'controller ' + controller);
+    assert.equal(h.calls(), 0, 'inside the read throttle: the worker alone was enough');
+    h.advance(h.U._test.THROTTLE_MS); doc.fire('visibilitychange'); await flush();
+    assert.equal(h.calls(), 1, 'past the throttle it reads version.json too');
+    h.api.stop();
+  }
+});
+
 test('L2: focus + visibilitychange together read version.json once; the throttle still holds', async () => {
   const h = harness();
   const win = target(), doc = target();
