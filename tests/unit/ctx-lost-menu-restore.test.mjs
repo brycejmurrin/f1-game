@@ -139,7 +139,8 @@ function harness({ steps = 40, stepMs = 5 } = {}) {
        },
        free: () => { calls.freed++; },
      });
-     const Tracks = { LIST: [def], buildPaced: run.buildPaced };
+     let _introSheet = null, phase = null, pace = null;
+     const Tracks = { LIST: [def], buildPaced: (...a) => { pace = a[5]; return run.buildPaced(...a); } };
      const sessionDarkFor = () => dark, fieldSize = () => 22, gfxContextLost = () => false;
      const builtWorldFits = () => !!track && track.dark === dark;
      const trackBuildOpts = (d) => ({ dark: d, gfx: {} });
@@ -149,9 +150,9 @@ function harness({ steps = 40, stepMs = 5 } = {}) {
      const _loadTrackBody = (_i, _d, built) => { track = built; builtTrackId = built.id; };
      const applyRaceSettings = () => { calls.settings++; };
      const quitToMenuAfterCtxLost = () => { calls.ctxQuits++; };
-     const loadingScreen = { phase: () => null }, PerfGov = { sentinelArm() {} }, gfx = null;
+     const loadingScreen = { phase: () => phase }, PerfGov = { sentinelArm() {} }, gfx = null;
      this.h = {
-       setDark: (v) => { dark = v; }, setState: (v) => { state = v; }, world: () => track, pending: () => _wr.p,
+       setDark: (v) => { dark = v; }, setState: (v) => { state = v; }, setCover: (sheet, ph) => { _introSheet = sheet; phase = ph; }, pace: () => pace && pace(), world: () => track, pending: () => _wr.p,
        rebuild: rebuildWorldDeferred, restart: () => raceTrackStepped(trackIdx, () => false),
      };`,
   ].join("\n");
@@ -198,4 +199,20 @@ test("quit and a new race while the deferred rebuild is in flight commits its wo
   assert.equal(h.pending(), null);
   assert.equal(h.calls.built, 1, "the abandoned rebuild built nothing; the new race built once");
   assert.equal(h.calls.sync, 0, "no sync fallback over the new race's world");
+});
+
+// #15623 E1: START on RACE SETTINGS covers its own preparation (the sheet reads PREPARING…, no loading phase), and the
+// build ran at the picker's 8 ms a frame there. pace is read before every slice, so a joined menu build moves over too.
+test("the build takes the cover's pace under a loading phase or the PREPARING sheet, the picker's otherwise", async () => {
+  const h = harness({ steps: 2, stepMs: 0 });
+  h.setDark(true);
+  await h.rebuild();
+  const cover = { budgetMs: 16, rafEvery: 3 }, now = () => h.pace() && { ...h.pace() };
+  assert.equal(now(), null, "no cover: the menu picker's default");
+  h.setCover({ sheet: {} }, null);
+  assert.deepEqual(now(), cover, "RACE SETTINGS preparing, no loading phase");
+  h.setCover(null, "build");
+  assert.deepEqual(now(), cover, "a loading cover");
+  h.setCover(null, null);
+  assert.equal(now(), null, "the sheet released: back to the picker's");
 });

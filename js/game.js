@@ -2024,7 +2024,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     if (msg) try { built = await TrackBuildClient.replay(msg, def, gfx, undefined, live); } catch (e) { Log.warn("track", "build worker replay failed (" + (e && e.message) + "); building in steps"); }
     if (msg && built && (track !== null || !live())) { freeTrackMeshes(built); return false; }   // superseded during the replay
     // Read before every slice (a function): a menu build RACE! joins takes the cover's pace at its next slice.
-    const pace = () => (loadingScreen.phase() ? RACE_BUILD_PACE : null);   // a cover is up: nobody taps the picker mid-build
+    const pace = () => (loadingScreen.phase() || _introSheet ? RACE_BUILD_PACE : null);   // a cover is up (or RACE SETTINGS reads PREPARING…): nobody taps the picker mid-build
     if (!built) { if (track !== null || !live()) return false; aw("Tracks.buildPaced"); built = await Tracks.buildPaced(def, opts, live, freeTrackMeshes, undefined, pace); }
   } finally {
     try { if (!raceArmedSentinel()) PerfGov.sentinelArm(false); } catch (_) { /* as above */ }
@@ -2731,8 +2731,8 @@ async function startRaceBody() {
   // game-vm pumps no timers: an endless slice there never yields (like yieldMain above).
   // A frame drawn between steps built the not-yet-warmed cars itself (census 502/503: GLX ~1 s tasks, steps <= 199 ms).
   // deferRear: the cars behind the player hand their atlas upload and caster to the lights (car-draw.js
-  // drainDeferredCarWarm, one piece a countdown frame below); headless has no frames to drain them in.
-  await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })));
+  // drainDeferredCarWarm, one piece a countdown frame below); headless has no frames to drain them in. noLights: a flying lap or a driven JUMP IN goes green on the first countdown frame (goRolling).
+  await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode, noLights: isTimeTrial() || isQuali() || ((r) => !r.watch && r.startLap > 1)(realRace.status()) })));
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (drill) drill.staging = true;
