@@ -243,6 +243,23 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
   :root[data-ui-theme="system"] .bigbtn.armed:not(.alt) { --menu-accent-ink: var(--text); }
   :root[data-ui-theme="system"] .bigbtn:disabled:not(.alt):where(:not(#menu-buttons *)) { --menu-accent-ink: var(--dim); --grad-primary: var(--surf-1); --grad-primary-hot: var(--surf-1); opacity: 1; box-shadow: none; }
 }
+/* Dark theme (#16082): filled primaries, same ink/ramp split as light (#15797). */
+:root[data-ui-theme="dark"] :where(.bigbtn:not(.alt), #pm-resume) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+:root[data-ui-theme="dark"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+:root[data-ui-theme="dark"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+:root[data-ui-theme="dark"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+:root[data-ui-theme="dark"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+:root[data-ui-theme="dark"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+:root[data-ui-theme="dark"] #pm-resume { color: var(--menu-accent-ink); }
+@media (prefers-color-scheme: dark) {
+  :root[data-ui-theme="system"] :where(.bigbtn:not(.alt), #pm-resume) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+  :root[data-ui-theme="system"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+  :root[data-ui-theme="system"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+  :root[data-ui-theme="system"] #pm-resume { color: var(--menu-accent-ink); }
+}
 #pm-quit {
   color: color-mix(in oklab, var(--red) 62%, var(--ink-on-accent));
   border-top-color: var(--plate-line);

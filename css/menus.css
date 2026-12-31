@@ -214,7 +214,8 @@
 :is(#mb-career, #mb-continue):is(:active, :focus-visible)::before { opacity: 1; }
 /* Light theme (#11125): no one ink clears 4.5:1 at both ends of the shared
    ramp, so each accent takes pickInk's ink and a ramp on that ink's side.
-   Custom/team keep pickInk. Pinned: light-title-contrast-11125.test.mjs. */
+   Custom/team keep pickInk. Pinned: light-title-contrast-11125.test.mjs.
+   Dark title heroes live in css/dialogs.css (deferred, #16082). */
 :is(#mb-career, #mb-continue, #fl-quick) {
   --hero-w: linear-gradient(135deg in oklab, var(--red-fill), color-mix(in oklab, var(--red-fill) 74%, var(--ink-black)));
   --hero-w-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red-fill) 94%, var(--ink-on-accent)), color-mix(in oklab, var(--red-fill) 84%, var(--ink-black)));

@@ -119,12 +119,12 @@ function stops(gradient, get) {
 const ACCENTS = { brand: "#e10600", ember: "#ff4d1a", amber: "#ffb000", cyan: "#00a3e0", violet: "#7a5cff", lime: "#b7e11b" };
 const WHITE_INK = ["brand", "violet"];
 const DARK_INK = ["ember", "amber", "cyan", "lime"];
-const HERO_TARGETS = "#mb-career, #mb-continue, #fl-quick";
-const HERO_WHITE = `:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(${HERO_TARGETS})`;
-const HERO_DARK = `:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(${HERO_TARGETS})`;
+const HERO_TARGETS = "#mb-career,#mb-continue,#fl-quick";
+const HERO_WHITE = `:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue, #fl-quick)`;
+const HERO_DARK = `:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue, #fl-quick)`;
 
 // The ramps are declared once on each hero fill (#mb-career, #mb-continue, #fl-quick #14591); the theme rules pick one.
-const RAMPS = new Map(menuRules.filter((x) => x.selector === `:is(${HERO_TARGETS})` && conds(x) === "").flatMap((x) => [...x.decls]));
+const RAMPS = new Map(menuRules.filter((x) => x.selector === ":is(#mb-career, #mb-continue, #fl-quick)" && conds(x) === "").flatMap((x) => [...x.decls]));
 
 /** Custom-property lookup: theme override, the #mb-career ramps, the light block (with the accent's --red), :root. */
 const lookup = (hero, accent) => (name) => {
@@ -379,13 +379,86 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     assert.deepEqual(bad, []);
   });
 
-  test("the shipped ramp fails dark ink, and only light themes replace it (#15797)", () => {
+  test("the shipped ramp fails dark ink, and themed overrides replace it (#15797, #16082)", () => {
     const { bad, see } = collect();
     const get = getter(new Map([["--red", ACCENTS.ember]]), decls(TOKENS, LIGHT), DARK);
     for (const stop of stops("var(--grad-primary)", get)) see("ember", paint("var(--text)", get).c, stop.c);
-    assert.equal(bad.length, 1, "the light override is load-bearing");
-    const reached = sheet("css/dialogs.css").filter((r) => r.selector.includes(FILLED) && r.decls.has("--grad-primary")).map((r) => r.selector.slice(0, 28));
-    assert.ok(reached.length && reached.every((s) => s === LIGHT || SYSTEM.startsWith(s)), `a dark theme gets the light ramp: ${reached}`);
+    assert.equal(bad.length, 1, "the override is load-bearing");
+    const themedGrad = sheet("css/dialogs.css").filter((r) => r.selector.includes(FILLED) && r.decls.has("--grad-primary"));
+    assert.ok(themedGrad.some((r) => r.selector.includes(LIGHT)), "light theme overrides filled primaries");
+    assert.ok(themedGrad.some((r) => r.selector.includes('data-ui-theme="dark"')), "dark theme overrides filled primaries");
+    assert.ok(!themedGrad.some((r) => r.selector === `:where(${FILLED})` && conds(r) === ""), "the base ramp is not used without a theme gate");
+  });
+
+  const DARK_THEME = ':root[data-ui-theme="dark"]';
+  const OS_DARK = "@media (prefers-color-scheme: dark)";
+  const darkThemes = (rules, selector) => [[DARK_THEME, ""], [SYSTEM, OS_DARK]].map(([root, cond]) => {
+    const own = decls(rules, `${root}${selector}`, cond);
+    assert.ok(own.size, `missing ${root}${selector}`);
+    return { name: root, own, tokens: new Map([...DARK]) };
+  });
+
+  test("dark theme: hero fills (#mb-career, #mb-continue, #fl-quick) ink clears 4.5:1 at both gradient stops, every accent (#16082)", () => {
+    const menus = sheet("css/menus.css");
+    const dialogs = sheet("css/dialogs.css");
+    const fillRamps = new Map([...decls(dialogs, FILLED), ...decls(dialogs, FILLED, "@supports (color: oklch(from red l c h))")]);
+    const menuRamps = new Map([...decls(menus, ":is(#mb-career, #mb-continue, #fl-quick)")]);
+    const HERO = " :is(#mb-career, #mb-continue, #fl-quick)";
+    const heroDarkInk = decls(dialogs, `:root[data-ui-theme="dark"]${DARK_INK}${HERO}`);
+    const heroWhiteDark = decls(dialogs, `:root[data-ui-theme="dark"]${WHITE_INK}${HERO}`);
+    assert.ok(heroDarkInk.size && heroWhiteDark.size, "dark hero overrides are declared in deferred dialogs.css");
+    assert.ok(decls(dialogs, `${SYSTEM}${DARK_INK}${HERO}`, OS_DARK).size, "system+dark OS warm heroes inherit fill-x");
+    const menuInkDark = menuInkIn(new Map([...DARK]));
+    const { bad, see } = collect();
+    const heroGet = (accent, hero, accentInk) => (name) => {
+      if (hero.has(name)) return hero.get(name);
+      if (fillRamps.has(name)) return fillRamps.get(name);
+      if (menuRamps.has(name)) return menuRamps.get(name);
+      if (name === "--red") return ACCENTS[accent];
+      if (name === "--menu-accent-ink") return accentInk;
+      assert.ok(DARK.has(name), `undeclared ${name}`);
+      return DARK.get(name);
+    };
+    for (const accent of ["ember", "amber", "cyan", "lime"]) {
+      const ink = menuInkDark(ACCENTS[accent]);
+      const get = heroGet(accent, heroDarkInk, ink);
+      for (const g of ["--grad-primary", "--grad-primary-hot"]) {
+        for (const stop of stops(`var(${g})`, get)) see(`dark ${accent} ${g}`, paint(ink, get).c, stop.c);
+      }
+    }
+    for (const accent of ["brand", "violet"]) {
+      const get = heroGet(accent, heroWhiteDark, "var(--ink-on-accent)");
+      for (const g of ["--grad-primary", "--grad-primary-hot"]) {
+        for (const stop of stops(`var(${g})`, get)) see(`dark ${accent} ${g}`, paint("var(--ink-on-accent)", get).c, stop.c);
+      }
+    }
+    assert.deepEqual(bad, [], "a dark-theme hero stop is under AA 4.5:1 against its ink");
+  });
+
+  test("dark theme: filled primary buttons read at both ends of their ramp, any accent (#16082)", () => {
+    const css = sheet("css/dialogs.css");
+    const ramps = new Map([...decls(css, FILLED), ...decls(css, FILLED, "@supports (color: oklch(from red l c h))")]);
+    const base = darkThemes(css, ` ${FILLED}`);
+    const { bad, see } = collect();
+    base.forEach(({ name, own, tokens }, i) => {
+      const menuInk = menuInkIn(tokens);
+      const check = (id, red, extra) => {
+        const jsInk = new Map([["--red", red], ["--menu-accent-ink", menuInk(red)]]);
+        const get = getter(extra, own, ramps, jsInk, tokens);
+        for (const fill of ["--grad-primary", "--grad-primary-hot"]) {
+          for (const stop of stops(`var(${fill})`, get)) see(`${name} ${id} ${fill}`, paint("var(--menu-accent-ink)", get).c, stop.c);
+        }
+      };
+      const whiteOwn = darkThemes(css, `${WHITE_INK} ${FILLED}`)[i].own;
+      for (const accent of ["ember", "amber", "cyan", "lime"]) check(accent, ACCENTS[accent], own);
+      for (const accent of ["brand", "violet"]) check(accent, ACCENTS[accent], whiteOwn);
+      const cvdRed = decls(TOKENS, ':root[data-cvd="deutan"], :root[data-cvd="protan"]').get("--red");
+      const cvd = darkThemes(css, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${FILLED}`)[i].own;
+      for (const accent of ["ember", "amber", "cyan", "lime"]) check(`${accent} cvd`, cvdRed, cvd);
+      for (const accent of ["brand", "violet"]) check(`${accent} cvd`, cvdRed, whiteOwn);
+      for (const red of ANY) check(`custom ${red}`, red, new Map());
+    });
+    assert.deepEqual(bad, []);
   });
 
   test("the circuit name and type badges read on the preview photo, whatever the photo (#15808)", () => {
@@ -434,10 +507,10 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
   });
 
   test("Career, Continue and Quick Lap read on their light ramp in every COLOUR VISION mode (#15935)", () => {
-    const menus = sheet("css/menus.css"), dialogs = sheet("css/dialogs.css"), HERO = ":is(#mb-career, #mb-continue, #fl-quick)";
+    const menus = sheet("css/menus.css"), dialogs = sheet("css/dialogs.css"), HERO = " :is(#mb-career, #mb-continue, #fl-quick)";
     const { bad, see } = collect();
-    const white = lightThemes(menus, `${WHITE_INK} ${HERO}`), dark = lightThemes(menus, `${DARK_INK} ${HERO}`);
-    const cvd = lightThemes(dialogs, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${HERO}`);
+    const white = lightThemes(menus, `${WHITE_INK}${HERO}`), dark = lightThemes(menus, `${DARK_INK}${HERO}`);
+    const cvd = lightThemes(dialogs, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK}${HERO}`);
     const unfixed = [];
     white.forEach(({ name, tokens }, i) => {
       for (const [id, accent] of Object.entries(ACCENTS)) for (const [mode, vision] of Object.entries(VISION)) {
@@ -445,7 +518,7 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
         const own = named === dark[i].own && vision.has("--red") ? cvd[i].own : named;
         for (const fill of ["--grad-primary", "--grad-primary-hot"]) {
           for (const [rule, report] of [[own, see], [named, (_, ink, ground) => unfixed.push(ratio(ink, ground))]]) {
-            const get = getter(rule, decls(menus, HERO), decls(dialogs, FILLED), vision, new Map([["--red", accent]]), tokens);
+            const get = getter(rule, decls(menus, ":is(#mb-career, #mb-continue, #fl-quick)"), decls(dialogs, FILLED), vision, new Map([["--red", accent]]), tokens);
             for (const stop of stops(`var(${fill})`, get)) report(`${name} ${id} ${mode} ${fill}`, paint("var(--menu-accent-ink)", get).c, stop.c);
           }
         }
