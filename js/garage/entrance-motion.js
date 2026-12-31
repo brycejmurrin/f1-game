@@ -95,12 +95,16 @@ const GarageEntranceMotion = (function () {
     }
     return true;
   }
-  // The nominal fit endpoint (the default setup eye).
+  // Setup hides the facade, but a live arrival still draws its outside face.
+  // Keep the final dolly on the authored doorway line while easing down to
+  // setup height. Moving the final control pair together preserves the stop.
   function endpoint(out) {
     const c = cameraData();
     if (!c || !out) return false;
-    const p = c.segments[c.segments.length - 1].points[3];
-    for (let j = 0; j < 3; j++) out[j] = p[j];
+    const points = c.segments[c.segments.length - 1].points;
+    out[0] = points[0][0];
+    out[1] = points[3][1];
+    out[2] = points[3][2];
     return true;
   }
   /** Horizontal-only travel so ground heave cannot spin the rims; seek-safe once `travel.primed` is cleared.
