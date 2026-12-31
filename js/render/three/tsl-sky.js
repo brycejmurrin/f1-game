@@ -327,6 +327,7 @@
       wT: 0, sunSet: false, sun: uniform(new THREE.Vector3(0, 1, 0)), az: uniform(new THREE.Vector2(1, 0)), azB: uniform(new THREE.Vector2(1, 0)) };
     let L = null;   // the sky-view LUT, built beside atmoFn below (ATMO only)
     const C = ctx && ctx.cache ? makeCache() : null;
+    const sunBreak = W ? v2() : null;   // deck erosion and backlit edge strength
     const sstep = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -835,6 +836,10 @@
       // Fog and regional air can change without invalidating solar lighting.
       // Keep layer weights on the CPU and clear all four on an unstyled view.
       if (W) {
+        // The same broken-cover envelope feeds the aerial shafts. A live
+        // profile can change while the light itself is held (e.g. a front).
+        const open = clamp01(W.style?.shaft ?? 0) * D.defMix.value * (1 - (W.front.value ?? 0)) * (1 - 0.86 * (sky.fogBank ?? 0));
+        sunBreak.value.set(open * (0.46 + 0.48 * W.bank.value.y), open * (0.14 + 0.26 * D.twilight.value));
         if (W.bank.value.x > 0) {
           const air = W.bank.value, clear = (1 - D.overcast.value) * (1 - clamp01(sky.fogBank || 0));
           const high = sstep(0, 0.22, U.cloud.value) * D.cloudRich.value * clear * clamp01(U.cloudDef.value);
@@ -1168,6 +1173,7 @@
         // Cloudscape enrichments — bright DAY *and* TWILIGHT; night untouched.
         const cirrus = W ? float(0).toVar() : null;
         const cloudRich = D.cloudRich;
+        const rift = W ? float(0.0).toVar() : null;
         If(cloudRich.greaterThan(0.001), () => {
           // Billow: higher-frequency octave carves lumpy cumulus definition.
           if (C) If(useC.not(), () => { billowN.assign(fbm(cp1.mul(2.3).add(vec2(11.7, 4.3)))); });
@@ -1189,6 +1195,15 @@
             .mul(smoothstep(0.013, 0.05, up));
           // CLOUD DEFINITION knob (0.85 = as-shipped blend).
           cov.assign(mix(cov, max(cov, defined), D.defMix));
+          // Broad breaks in flat sheets fragment into finer gaps in towering
+          // clouds. The two scales share the deck wind clock and its cache
+          // compensation, without a third noise sample or timer.
+          if (W) If(sunBreak.x.greaterThan(0.001), () => {
+            const density = mix(f, billow, W.bank.y.mul(0.42).add(0.11));
+            const gap = smoothstep(0.29, 0.61, density).oneMinus();
+            const lee = sector.mul(0.52).oneMinus().mul(smoothstep(0.05, 0.17, up));
+            rift.assign(gap.mul(lee));
+          });
           // Horizon cloud-bank on the compressed *0.16 plane, banded ~1-9°.
           // The upper fade reaches zero at 0.26. Skip the four-octave noise or
           // the explicit-LOD cache tap above it; coverage is already nonnegative.
@@ -1218,6 +1233,14 @@
           if (VOL_SKIP) If(up.lessThan(VOL_SKIP_UP).or(cov.greaterThan(0.0)).or(f.greaterThanEqual(D.covLo.sub(VOL_SKIP_M))), march);
           else march();
         }
+        // Open the column after the volumetric maximum and before the lower
+        // cloud banks, so nearby towers can block a distant sunlit opening.
+        if (W) If(sunBreak.x.greaterThan(0.001), () => {
+          const rim = rift.mul(rift.oneMinus()).mul(4.0).mul(cov).toVar();
+          cov.mulAssign(rift.mul(sunBreak.x).oneMinus());
+          const beam = smoothstep(0.48, 0.99, sd).mul(rim).mul(sunBreak.y);
+          c.addAssign(D.silverCol.mul(beam).mul(W.tint));
+        });
         // Cut the shelf AFTER the volume maximum so the slab cannot refill its opening.
         // Only the low deck changes silhouette. This also drives star/disc occlusion.
         const shelf = W ? float(0.0).toVar() : null;
@@ -1342,7 +1365,15 @@
           // LIGHTNING: the deck flares — thick bellies brightest (bolt inside/
           // behind the deck), cool blue-white, HDR >1 so it blooms.
           If(U.lightning.greaterThan(0.001), () => {
-            const ltFlash = vec3(0.82, 0.94, 1.30).mul(thick.mul(1.2).add(1.0));
+            let ltFlash = vec3(0.82, 0.94, 1.30).mul(thick.mul(1.2).add(1.0));
+            if (W) {
+              // The existing strike lights individual billows inside the front.
+              // Use the deck's own drifting noise, preserving the original peak
+              // in dense cores and attenuating only added light on the fringes.
+              const core = smoothstep(0.31, 0.67, f.mul(0.72).add(thick.mul(0.28)));
+              const loss = core.oneMinus().mul(W.front).mul(0.72);
+              ltFlash = ltFlash.sub(max(ltFlash.sub(lit), 0.0).mul(loss));
+            }
             lit.assign(mix(lit, ltFlash, clamp(flash.mul(thick.mul(0.60).add(0.40)), 0.0, 1.0)));
           });
           c.assign(mix(c, lit, cov));
@@ -1464,6 +1495,15 @@
         const pickup = cityCov.mul(cityThick.mul(0.65).add(0.35))
           .mul(clamp(dir.y.mul(1.6).oneMinus(), 0.0, 1.0));
         c.addAssign(glow.mul(pickup).mul(0.45));
+        // Low clouds reflect a tighter pool of light than the clear-air dome.
+        // Keep it fixed to the circuit bearing as the thick lobes drift through
+        // it. Humid air spreads the pool, while the far side stays moonlit.
+        if (W) If(nightSky.greaterThan(0.001).and(W.bank.x.greaterThan(0)), () => {
+          const pool = smoothstep(mix(0.78, 0.43, W.bank.w), 0.99, along);
+          const belly = smoothstep(0.18, 0.82, cityThick).mul(pickup);
+          const bounce = pool.mul(nightSky).mul(W.glow).mul(belly).mul(smoothstep(0.01, 0.09, up));
+          c.addAssign(glow.mul(W.tint).mul(bounce).mul(0.78));
+        });
       });
 
       // A translucent sheet and darker slanted shafts share one noise

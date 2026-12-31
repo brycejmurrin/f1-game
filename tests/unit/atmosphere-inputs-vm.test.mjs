@@ -1373,11 +1373,36 @@ test("a storm race sets the storm's heavier rain, and plain rain after it sets i
   }
 });
 
-test("every shipped circuit has a distinct, stable wind and cloud field in all 24 conditions", () => {
-  const { G, atmo } = boot({ files: ["js/render/three/tlx-util.js"] });
-  const seen = new Set(), palettes = new Set();
+// See docs/notes/circuit-atmosphere.md for the paired corner checks that complement this model.
+// A black, unlit road gets only roadFill (tsl-pbr), at minimum sheen even
+// during a shower. Probe the low end of hdrGradeT before the display curve.
+// This checks the available signal, not the contrast of a rendered corner.
+function gradedFill(s, exposure, lt, paint) {
+  const base = s.roadFill * 0.84 * (paint ? 1.4 : 0.8) * exposure * lt.exposureMul;
+  const channel = k => {
+    const lift = lt["lift" + k];
+    return lift + (lt["gain" + k] - lift) * (base * s["tint" + k]) ** (1 / lt["gamma" + k]);
+  };
+  const y = 0.2126 * channel("R") + 0.7152 * channel("G") + 0.0722 * channel("B");
+  const ramp = (a, b) => {
+    const t = Math.min(1, Math.max(0, (Math.log2(y / 0.18) - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const black = lt.blacks * (1 - ramp(-4, -0.75));
+  const shadow = lt.shadows * ramp(-4, -1.5) * (1 - ramp(-1, 0.75));
+  const stops = 3 * black + 2 * shadow + lt.midtones * ramp(-2.5, -0.5);
+  const lifted = y * 2 ** stops + 0.05 * black + 0.025 * shadow;
+  return 0.18 * (Math.max(0, lifted) / 0.18) ** (2 ** lt.toe);
+}
+
+test("all 24 conditions retain distinct regional air, stable wind and graded road fill across camera positions", () => {
+  const { G, atmo, sandbox } = boot({ files: ["js/render/three/tlx-util.js"] });
+  const lt = vm.runInContext("LightKnobs.LT", sandbox);
+  const seen = new Set(), regions = new Set(), palettes = new Set();
+  // The same synthetic lap isolates each circuit's climate from its geometry.
+  const lap = { n: 4, total: 4000, px: [0, 1000, 1000, 0], pz: [0, 0, 1000, 1000], py: [15, -10, 40, 15] };
   for (const file of fs.readdirSync(path.join(ROOT, "js/circuits")).filter(f => f.endsWith(".js"))) {
-    G.track = { ...G.track, def: { ...G.track.def, id: file.slice(0, -3) } };
+    G.track = { ...G.track, ...lap, def: { ...G.track.def, id: file.slice(0, -3) } };
     const style = atmo.weatherStyle();
     const signature = () => [style.windX, style.windZ, style.offsetX, style.offsetZ, style.form].join("/");
     const key = signature(), air = new Set();
@@ -1406,6 +1431,26 @@ test("every shipped circuit has a distinct, stable wind and cloud field in all 2
       assert.equal(style.front > 0, weather === "storm");
       assert.equal(style.curtain > 0, weather === "rain" || weather === "storm");
       if (tod === "night") assert.equal(style.shaft, 0);
+      const label = [file, tod, weather].join("/");
+      const [grid, low, high, far] = lap.py.map((y, i) => {
+        G.camEye = [lap.px[i], y + 2, lap.pz[i]];
+        const s = atmo.weatherStyle();
+        assert.equal(signature(), key, label);
+        if (tod === "day") assert.equal(s.roadFill, 0, label);
+        else {
+          const road = gradedFill(s, G.frame.exposure, lt, false);
+          const paint = gradedFill(s, G.frame.exposure, lt, true);
+          assert.ok(road > 0.003 && road < paint && paint < 0.18, `${label} camera ${i} road ${road} paint ${paint}`);
+        }
+        return { ...s }; // the next camera reuses the live record
+      });
+      assert.ok(low.mist > high.mist && low.humidity > high.humidity, label);
+      assert.ok(low.tintB - low.tintR > high.tintB - high.tintR, label);
+      assert.ok(grid.glow > far.glow || grid.glow === 1, label);
+      const palette = [grid.glow, far.glow, high.mist, low.tintB, high.tintR, far.dust].map(v => v.toFixed(2));
+      const region = [tod, weather, ...palette].join("/");
+      assert.ok(!regions.has(region), label + " duplicates " + region);
+      regions.add(region);
     }
     assert.equal(air.size, 24, file);
   }

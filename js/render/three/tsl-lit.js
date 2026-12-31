@@ -2597,8 +2597,13 @@
           const R = reflect(V.negate(), N).toVar();
           const skyT = pow(max(R.y, 1e-4), 0.40);
           const envColor = mix(vec3(U.skyHorizon), vec3(U.skyZenith), skyT).toVar();
-          // the live env probe replaces the gradient near the car (GLX; faded
-          // with eye distance — one cube is parallax-wrong far from its centre)
+          // Wet asphalt mirrors the tinted upper sky and a softer, darker rain curtain. The horizon already carries tint.
+          if (U.weatherAir && trkA) If(wetSheen.greaterThan(0.001).and(trkA.z.greaterThan(0.5)).and(abs(trkA.y).lessThan(trkA.z)), () => {
+            const veil = clamp(dot(R.xz, U.hazeFlow.xy), 0.0, 1.0);
+            const tint = mix(vec3(1.0), U.aerosol.xyz, skyT.mul(0.72));
+            envColor.mulAssign(mix(vec3(1.0), tint.mul(veil.mul(0.22).oneMinus()), wetSheen));
+          });
+          // Fade the live probe with eye distance since one cube is parallax-wrong far from its centre.
           if (envCubeNode) {
             // envAll: a world pixel takes the probe at full strength (envWorld, not the CAR knob), out to 240 m,
             // and a roughness-aware mip; a car pixel keeps today's weight and LOD.
