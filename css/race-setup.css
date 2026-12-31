@@ -86,6 +86,10 @@
   padding-bottom: calc(var(--pad) * 0.75);
   scroll-padding-bottom: calc(var(--pad) * 0.75);
 }
+/* Paired, .sheet-body is display:contents and drops its side padding, so the
+   panes restate it on their outer edges (#15708). */
+#ss-inner[data-pair="on"] #ss-cal { padding-left: var(--pad); }
+#ss-inner[data-pair="on"] #ss-pool { padding-right: var(--pad); }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)::-webkit-scrollbar { width: 8px; }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)::-webkit-scrollbar-track { background: transparent; }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)::-webkit-scrollbar-thumb {

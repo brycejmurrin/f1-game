@@ -1641,6 +1641,12 @@ test("#14216 f39: rail-mode contents links (How to Play, Guide, History) are fla
   ];
   const got = rail.map(([rules, sel]) => [decl(rules, sel, "border-radius"), decl(rules, sel, "min-height")]);
   assert.deepEqual(got, [["var(--r-sm)", "var(--tap-min)"], ["var(--r-sm)", "var(--tap-min)"]], "rail corners and height");
+  // #15708: the 24px floor is for a mouse; a finger gets --tap on the same three rails.
+  const touch = [
+    [overlays, /^body:not\(\.desktop\) #howtoplay-inner\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #htp-contents a$/],
+    [career, /^body:not\(\.desktop\) #career-guide \.sheet\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #cg-contents a,\s*body:not\(\.desktop\) #career-history \.sheet\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #ch-contents a$/],
+  ];
+  assert.deepEqual(touch.map(([rules, sel]) => decl(rules, sel, "min-height")), ["var(--tap)", "var(--tap)"], "touch rail height");
   // Compact density turns a wide sheet back into a strip: no --r-sm contents-link rule may reach it.
   const leaks = [...overlays, ...career].filter((r) => /contents a\b/.test(r.selector) && /--r-sm/.test(r.decls.get("border-radius") || "") && !/:not\(\[data-density="compact"\]\)/.test(r.selector));
   assert.deepEqual(leaks.map((r) => r.selector), []);

@@ -58,7 +58,7 @@
   "hud.inputs.left": "left",
   "hud.inputs.neutral": "neutral",
   "hud.inputs.review": "Last continuous {dur} s · lap {lap} · gear {gear}. T: throttle · B: brake · S: steering (+ right). Reading does not resume or change driving.",
-  "hud.inputs.reviewEmpty": "No continuous input samples. Enable INPUTS in Settings → Display → HUD and drive in Standard view, then pause to review.",
+  "hud.inputs.reviewEmpty": "No continuous input samples. Enable INPUTS in Settings → HUD & CAMERA and drive in Standard view, then pause to review.",
   "hud.inputs.reviewTitle": "REVIEW INPUTS",
   "hud.inputs.right": "right",
   "hud.overtake.active": "Overtake active, {time} left",
