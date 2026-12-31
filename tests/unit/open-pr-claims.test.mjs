@@ -309,6 +309,7 @@ test("--no-issue refuses a body naming a claimed issue or one another open PR na
     const call = (p, o = {}) => {
       if (o.method === "POST") { posts.push(p); return { json: p === "pulls" ? { number: 99, html_url: "u/99", labels: [] } : {} }; }
       if (fail && p.startsWith(fail) && !p.includes("head=")) return { error: "HTTP 502" };
+      if (p === "issues/40") return { json: { labels: ["tracking"], state: "open" } };
       if (p === "issues/42") return issue.error ? issue : { json: { labels: [], state: "open", ...issue } };
       if (p.startsWith("issues/42/comments")) return { json: comments };
       if (p.startsWith("pulls?")) return { json: p.includes("head=") ? mine : open };
@@ -325,7 +326,8 @@ test("--no-issue refuses a body naming a claimed issue or one another open PR na
   assert.match(refused({ comments: theirs }, "Refs"), /#42 was claimed first by cloud:session_B c\/1/);
   refused({ comments: theirs, body: "Closes #42" }, "Closes");
   assert.match(refused({ open: other("Refs #42") }, "another open PR"), /#42 is already named by open PR #7 \(antigravity\/y\)/);
-  for (const body of ["Refs #41, Refs #42", "Refs #41, #42", "Closes #41 and #42"]) refused({ comments: theirs, body }, body);
+  for (const body of ["Refs #41, Refs #42", "Refs #41, #42", "Closes #41 and #42", "Refs #40, #42"]) refused({ comments: theirs, body }, body);
+  refused({ open: other("Refs #41, #42") }, "second in another open PR's list");
   for (const fail of ["issues/42", "issues/42/comments", "pulls?"]) {
     const r = go({ fail });
     assert.deepEqual([r.code, r.posts], [3, []], `an unread ${fail} opens nothing`);
@@ -339,6 +341,7 @@ test("--no-issue refuses a body naming a claimed issue or one another open PR na
   passes({ issue: { state: "closed" }, comments: theirs }, "a closed issue");
   passes({ issue: { pull_request: {} }, open: other("Refs #42") }, "a PR number");
   assert.deepEqual(namedIssues("Refs #1, #2, and #3\nFixes #4 & #5\nsee #6\n`Refs #7, #8`"), [1, 2, 3, 4, 5]);
+  assert.deepEqual(namedIssues("Refs #1 (m1, see #9), #2; #3 / #4 (m4) and #5"), [1, 2, 3, 4, 5]);
   passes({ comments: theirs, body: "see `Refs #42`" }, "a code example links nothing");
   const again = go({ comments: theirs, mine: [{ number: 99, html_url: "u/99", labels: ["lane:claude"] }] });
   assert.deepEqual([again.code, again.posts], [0, []], "the branch's own open PR is reported, never refused");

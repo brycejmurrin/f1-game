@@ -98,11 +98,11 @@ export function duplicateFor(prs, n, branch) {
 }
 /** Labels of an issue many PRs may name at once, so a link to it takes nothing (#16210). */
 export const TRACKING_LABELS = ["epic", "tracking"];
-/** The issues a body links, lists included: `Refs #1, #2 and #3` names three here, where linkedIssues (GitHub's keyword
+/** The issues a body links, lists included: `Refs #1 (m1), #2 and #3` names three here, where linkedIssues (GitHub's keyword
  *  rule) reads only the first. Pure. */
 export function namedIssues(body) {
-  const lists = proseLines(body).join("\n").matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\b:?[ \t]+(#\d+(?:(?:[ \t]*(?:,|&|\+)[ \t]*(?:and[ \t]+)?|[ \t]+(?:and[ \t]+)?)#\d+)+)/gi);
-  return [...new Set([...linkedIssues(body), ...[...lists].flatMap((m) => m[1].match(/\d+/g).map(Number))])].sort((a, b) => a - b);
+  const lists = proseLines(body).join("\n").matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\b:?[ \t]+(#\d+(?:(?:[ \t]*\([^)\n]*\))?(?:[ \t]*[,&+;/][ \t]*(?:and[ \t]+)?|[ \t]+(?:and[ \t]+)?)#\d+)+)/gi);
+  return [...new Set([...linkedIssues(body), ...[...lists].flatMap((m) => [...m[1].replace(/\([^)]*\)/g, "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])))])].sort((a, b) => a - b);
 }
 /** --no-issue (#16210): the code to exit with when an issue the body links is taken, else null. Taken: another owner's live
  *  claim (readClaim's rules, so a scoped claim passes) or another branch's open PR linking it. A tracking issue, a

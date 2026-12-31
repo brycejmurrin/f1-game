@@ -286,8 +286,8 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
 /** D-#13312 (#13312): the verdict line for hunters, surveyors and planners, which the queue level never launches. */
 export const ON_REQUEST = "Hunters, surveyors, planners: on request (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-#13312); hunters and planners also from the night list, 22:00 to 07:00 Pacific (D-#16076)";
 export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
-/** An owner value quietDraft can judge: none (`-`, `none`, `released …`, the template's unfilled `<…>`) or `<host>:<id>`. */
-const READABLE_OWNER = /^(?:-$|<|(?:none|released)\b|(?:landing\s+)?[a-z][a-z-]*:[\w-]+(?=\s|$))/i;
+/** An owner value quietDraft can judge: none (`-`, `none`, `released …`, the template's unfilled `<host>:<…>`) or `<host>:<id>`. */
+const READABLE_OWNER = /^(?:-$|<host>:|(?:none|released)\b|(?:landing\s+)?[a-z][a-z-]*:[\w-]+(?=\s|$))/i;
 /**
  * True when nobody works on this draft (#16210: nine such drafts held `admit 0` for 1 h 40 min on 2026-12-31): its head
  * commit is at least OWNER_LEASE_QUIET_MIN old and its owner reads gone, by sessionDeath for a listed Claude session,
@@ -298,13 +298,15 @@ export function quietDraft(r, { sessions = [], now = Date.now() } = {}) {
   const head = Date.parse(r?.headAt || "");
   if (!r?.draft || !r.owner || r.readError || r.ownershipReadError || r.lease === "unknown" || r.adoptedUnleased) return false;
   if (!READABLE_OWNER.test(r.owner) && !ownerSession(r.owner)) return false;
-  if (r.owner.startsWith("<")) r = { ...r, owner: "-" };
+  if (/^<host>:/i.test(r.owner)) r = { ...r, owner: "-" };
   if (!Number.isFinite(head) || now - head < OWNER_LEASE_QUIET_MIN * 60e3 || !Array.isArray(r.comments)) return false;
   const id = ownerSession(r.owner);
   const row = id ? sessions.find((x) => x?.id && sessionKey(x.id) === sessionKey(id)) : null;
   if (sessionDeath(row)) return true;
   const sessionStatus = row && bucketOf(row) !== "unknown" ? bucketOf(row) : undefined;
-  return ownerLiveness({ owner: r.owner, until: r.leaseUntil, headAt: r.headAt, comments: r.comments, sessionStatus }, now).verdict === "gone";
+  // ownerSession reads every Claude host spelling, leaseOwnerKey not all: hand ownerLiveness the canonical one.
+  const owner = id && !/^(?:landing|released)\b/i.test(r.owner) ? `cloud:${id}` : r.owner;
+  return ownerLiveness({ owner, until: r.leaseUntil, headAt: r.headAt, comments: r.comments, sessionStatus }, now).verdict === "gone";
 }
 /** `, 2 quiet drafts skipped: #1 #2`, or "" with none. Pure. */
 const skippedNote = (skipped) => skipped.length ? `, ${skipped.length} quiet draft${skipped.length === 1 ? "" : "s"} skipped: ${skipped.map((n) => `#${n}`).join(" ")}` : "";

@@ -126,7 +126,7 @@ test("admitOf: nine quiet drafts, 6 landing and 6.8 merges/h admit 5 and are nam
   const cloud = { owner: "cloud:session_quiet01", lease: "live", leaseUntil: iso(-60) };
   const listed = (o) => [{ id: "session_quiet01", ...o }];
   assert.deepEqual(nineAdmit(), { admit: 5, rate: 6.8, landQ: 6, activeDrafts: 0, skipped: numbers });
-  for (const owner of ["-", "none", "released cloud:session_quiet01", "<host>:<session>"]) assert.equal(nineAdmit({ owner, leaseUntil: null }).admit, 5, `no owner: ${owner}`);
+  for (const owner of ["-", "none", "released cloud:session_quiet01", "<host>:<session id>"]) assert.equal(nineAdmit({ owner, leaseUntil: null }).admit, 5, `no owner: ${owner}`);
   assert.equal(nineAdmit({ lease: "live", leaseUntil: iso(-60) }).admit, 5, "a foreign lease ahead, but quiet an hour (#11975)");
   assert.equal(nineAdmit(cloud, listed({ status: "archived" })).admit, 5, "a dead Claude owner");
   assert.equal(nineAdmit({ ...cloud, leaseUntil: iso(5) }, listed({ status_bucket: "completed" })).admit, 5, "an idle Claude owner whose lease lapsed");
@@ -134,9 +134,12 @@ test("admitOf: nine quiet drafts, 6 landing and 6.8 merges/h admit 5 and are nam
     ["a live lease", cloud, listed({ status_bucket: "completed" })],
     ["a working session", { ...cloud, leaseUntil: iso(5) }, listed({ status_bucket: "working" })],
     ["a session not in the saved list", { ...cloud, leaseUntil: iso(5) }],
+    ["another Claude host spelling, working", { owner: "claude-code-cloud:session_quiet01" }, listed({ status_bucket: "working" })],
+    ["another Claude host spelling, not listed", { owner: "claude-code-cloud:session_quiet01" }],
     ["a session whose status was not saved", { ...cloud, leaseUntil: iso(5) }, listed({ status_bucket: "" })],
     ["an adoption the owner line does not show yet", { adoptedUnleased: "cloud:session_new01" }],
     ["an owner line that does not parse", { owner: "`cloud:session_quiet01`" }],
+    ["an owner line in angle brackets", { owner: "<cloud:session_quiet01>" }],
     ["a recent owner comment", { comments: [{ body: "codex:t1 still on it", created_at: iso(10) }] }],
     ["a head under an hour old", { headAt: iso(59) }],
     ["an unread head", { headAt: null }],
