@@ -5,7 +5,9 @@
  * think(), by hand. Here nothing is armed by hand: 22 AI cars race 10 laps of Bahrain with TYRE WEAR on until the
  * whole field has stopped once, and the tests read what they did.
  *
- * Run: node --test tests/unit/ai-pits-vm.test.mjs   (~20 s, one race)
+ * R33 runs a second race with a safety car out before the planned stops.
+ *
+ * Run: node --test tests/unit/ai-pits-vm.test.mjs   (~30 s, two races)
  */
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +17,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
+const SC_LAP = 3, SC_FRAC = 0.6;   // R33: the safety car comes out with the leader here, a lap before the first planned stops
 const LAPS = 10, CAP_S = 760;   // the last planned stop is served near 680 s
 const CODE = { soft: "S", medium: "M", hard: "H" }, CLASS = { S: "soft", M: "medium", H: "hard" };
 let rows = [], limit = 0;
@@ -85,4 +88,39 @@ test("#14976 R26: an AI fits its plan's compound, also where the no-plan rule wo
   assert.ok(differs.length >= 3, `control: ${differs.length} cars planned a compound the fallback would not pick`);
   const wrong = served.filter((r) => r.arm.next !== CODE[r.arm.planned] || r.fitted !== CODE[r.arm.planned]);
   assert.equal(wrong.length, 0, `not the planned compound:\n${show(wrong)}`);
+});
+
+test("#14976 R33: a safety car brings an AI in before its planned lap, and that stop is served", async () => {
+  const g = await createGame({ track: "bahrain", carMeshes: false, storage: { tyreWear: "real" } });
+  try {
+    await g.race("bahrain", "day", "dry", { laps: LAPS });
+    const { apex: a, G } = g;
+    a.headless(true);
+    a.carRole(G.cars.findIndex((c) => c.isPlayer), { human: false });
+    a.go();
+    const cars = G.cars.filter((c) => c.pitPlan && c.pitPlan.stops > 0);
+    for (const c of cars) c.dnfAt = null;
+    const calls = new Map();
+    const watch = () => {
+      for (const c of cars) {
+        if (c.pitArmed && !calls.has(c)) {
+          calls.set(c, { code: c.code, lap: c.lap, due: c.pitPlan.lapsAt[0], why: c.pitWhy, from: c.tyre.code, planned: CODE[c.pitPlan.seq[1]], boxed: false, out: false });
+        }
+        const r = calls.get(c);
+        if (!r || r.out) continue;
+        if (r.inLap == null && G.pits.inLane(c)) r.inLap = c.lap;
+        if (c.pitState === "box") r.boxed = true;
+        else if (r.boxed && !G.pits.inLane(c)) { r.out = true; r.fitted = c.tyre.code; r.stops = c.pitStops; }
+      }
+    };
+    for (let i = 0; i < 400 * 60 && !cars.some((c) => c.lap >= SC_LAP && c.s > SC_FRAC * G.track.total); i++) { a.step(1 / 60, 1); watch(); }
+    assert.equal(calls.size, 0, `control: nobody was called in on green: ${show([...calls.values()])}`);
+    G.holdCaution(3, "SAFETY CAR");
+    const early = () => [...calls.values()].filter((r) => r.why === "caution" && r.lap < r.due);
+    for (let i = 0; i < 180 * 60 && !(early().length && early().every((r) => r.out)); i++) { a.step(1 / 60, 1); watch(); }
+    assert.equal(G.cautionLevel(), 3, "control: the safety car is still out");
+    assert.ok(early().length >= 3, `${early().length} cars were called in early by the safety car:\n${show([...calls.values()])}`);
+    const unserved = early().filter((r) => !r.out || !(r.inLap < r.due) || r.stops !== 1 || r.fitted !== r.planned || r.fitted === r.from);
+    assert.equal(unserved.length, 0, `called in early but not served as planned:\n${show(unserved)}`);
+  } finally { g.close(); }
 });
