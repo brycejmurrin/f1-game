@@ -505,3 +505,23 @@ test("one fill light stands between two sparse posts, so the night road keeps it
     assert.ok(gap <= 38, `${id}: ${gap.toFixed(0)} m between two night lights`);   // posts alone: ~44 m and more
   }
 });
+
+test("Jeddah's own posts keep the coloured wall wash a street circuit has at night", () => {
+  // A hand-placed lamp has no edge washer unless it opts in with `spill`; Jeddah's posts all do (#15283).
+  const { track, L } = nightLights("jeddah");
+  const washers = (lights) => {
+    let count = 0;
+    for (let o = 0; o < lights.length; o += 15) {
+      for (const p of track.lampPosts) {
+        if (!p.spill) continue;
+        const k = p.k, w = (track.hw[k] + 2.5) * p.side;
+        if (Math.hypot(lights[o] - track.px[k] - track.rx[k] * w, lights[o + 1] - track.py[k] - 4.5,
+          lights[o + 2] - track.pz[k] - track.rz[k] * w) < 0.05) { count++; break; }
+      }
+    }
+    return count;
+  };
+  const without = { ...track, lampPosts: track.lampPosts.map((p) => ({ ...p, spill: false })) };
+  assert.ok(washers(L) >= 10, `${washers(L)} washers beside Jeddah's own posts`);
+  assert.equal(washers(LightTune().buildTrackLights(without)), 0, "no washer without the opt-in");
+});
