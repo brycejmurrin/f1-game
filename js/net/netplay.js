@@ -607,6 +607,9 @@ const NetPlay = (function () {
           // slot stayed net-owned — updateCar never simulated it and the car
           // sat frozen on the track for the rest of the race. Say so.
           if (carFor != null) { startSync.leftWires.set(carFor, why || "peer_closed"); broadcast(EV.LEFT, { wire: carFor, why: why || "peer_closed" }); }
+          // Nobody left to share a moment with: the lights go solo, as stop() leaves them (a pause would jump the
+          // shared clock past the green, #16043 N4).
+          if (!sessions.size) { startSync.deadline = 0; deps.netStart = null; }
           // Still worth asking: a slotless peer leaving can be the one the
           // arm deadline was waiting on.
           if (startSync.deadline && startSync.allArmed()) nameTheMoment();
@@ -1674,7 +1677,9 @@ const NetPlay = (function () {
       // Test-only: the scratch snapshots' total length (0 after stop(): nothing retained).
       _scratchSize: () => _pumpBuf.length + _sessBuf.length + _remoteBuf.length,
       rivalDriverIds: () => remoteList().map((r) => r.car.driverId).filter((x) => x != null),
-      active: () => active,
+      // "Is this race shared?": every pause, restart and garage gate asks. A host whose last friend dropped races on alone,
+      // so false (#16043 N4); status().active still says NetPlay holds the race until a local stop.
+      active: () => active && sessions.size > 0,
       role: () => role,
       predict: (c, now) => {
         if (!active) return null;
