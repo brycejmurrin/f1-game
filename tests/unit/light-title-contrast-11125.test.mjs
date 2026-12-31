@@ -263,16 +263,14 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
   /** The sheet's own ground: --panel over --bg. */
   const panel = (get) => over(paint("var(--panel)", get), paint("var(--bg)", get).c);
 
-  test("the YOU row reads on its light row in every list, reduced transparency included (#15771)", () => {
+  test("the YOU row reads on its light row in every list (#15771; reduced transparency: #15935 below)", () => {
     const career = sheet("css/career.css"), overlays = sheet("css/overlays.css");
     const { bad, see } = collect();
     for (const { name, own, tokens } of lightThemes(career, " .res-row.you")) {
       const get = getter(tokens);
-      for (const cond of ["", "@media (prefers-reduced-transparency: reduce)"]) {
-        const ground = paint(decls(overlays, ".res-row.you", cond).get("background"), get);
-        assert.equal(ground.a, 1, "the sticky row stays opaque");
-        see(`${name} ${cond}`, paint(own.get("color"), get).c, ground.c);
-      }
+      const ground = paint(decls(overlays, ".res-row.you").get("background"), get);
+      assert.equal(ground.a, 1, "the sticky row stays opaque");
+      see(name, paint(own.get("color"), get).c, ground.c);
     }
     assert.deepEqual(bad, []);
     assert.equal(decls(overlays, ".res-row.you").get("color"), "var(--you)", "the other themes keep the lime ink");
@@ -470,6 +468,7 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
       for (const ground of [plate[1], "var(--surf-1)"]) see(`${name} tile on ${ground}`, paint(own.get("color"), get).c, paint(ground, get).c);
     }
     for (const { name, own } of lightThemes(sheet("css/experience.css"), `${tile} .mb-sub`)) assert.equal(own.get("color"), "inherit", name);
+    for (const { name, own } of lightThemes(sheet("css/experience.css"), `${tile}::before`)) assert.equal(own.get("opacity"), "0", `${name}: the hover tint darkens the plate under the grey ink`);
 
     const refused = '#vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"]';
     for (const [root, cond] of [[LIGHT, ""], [SYSTEM, OS_LIGHT]]) {
