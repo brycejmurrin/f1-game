@@ -173,6 +173,8 @@ test("#16081 K1: a team goal shows the team's place, never the driver's", () => 
   assert.ok(!Object.values(card).includes("P12"), JSON.stringify(card));
   assert.equal(card["You finished"], undefined);
   assert.deepEqual(Object.keys(contractCard(goal, [])), ["You promised"], "no archived season: no place at all");
+  assert.deepEqual(Object.keys(contractCard(goal, [YEAR, { ...YEAR, year: 2027, cPos: 9 }])), ["You promised"],
+    "retired after a finished 2027: the goal was 2026's, so 2027's place is not shown");
 });
 
 test("#16081 K1: every other goal kind keeps the driver's place", () => {

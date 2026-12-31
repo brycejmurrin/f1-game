@@ -1414,8 +1414,9 @@ function create(G) {
         + " · " + (c.goalResult.label
           || Career.goalLabel({ type: c.goalResult.type, value: c.goalResult.value }))));
       // A team goal is judged on the team's place (career.js GOAL_KINDS.teamPos), so that is the place shown.
+      // Retiring after a finished year archives it but keeps the older goalResult: then `past` is not the goal's year.
       if (c.goalResult.type !== "teamPos") g.appendChild(row("You finished", "P" + c.goalResult.pos));
-      else if (past && past.cPos) g.appendChild(row(I18n.t("career.contract.teamFinished", null, "Team finished"), "P" + past.cPos));
+      else if (past && past.cPos && past.year < c.year) g.appendChild(row(I18n.t("career.contract.teamFinished", null, "Team finished"), "P" + past.cPos));
       g.appendChild(el("div", "cg-p", c.goalResult.met
         ? "Target met. Your reputation is up, and the paddock noticed."
         : "Target missed. Your reputation is down, and the seats that will talk "
