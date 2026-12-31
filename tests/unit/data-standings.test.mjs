@@ -118,8 +118,8 @@ test("a team with two drivers gets a head-to-head bar ordered by points", async 
   const wrap = await boot([DRIVERS[3], DRIVERS[2], DRIVERS[1], DRIVERS[0]], CONS).loadStandings();
   const crows = rowsIn(cols(wrap)[1]);
   const labels = (row) => find(row, has("dh-h2h-labels"))[0].children.map((c) => c.textContent);
-  assert.deepEqual(labels(crows[0]), ["NOR", "PIA"]);
-  assert.deepEqual(labels(crows[1]), ["TST", "—"], "a nameless, codeless driver abbreviates to —");
+  assert.deepEqual(labels(crows[0]), ["NOR 120", "PIA 101"]);
+  assert.deepEqual(labels(crows[1]), ["TST 88", "— 40"], "a nameless, codeless driver abbreviates to —");
   assert.equal(find(crows[1], has("dh-h2h-fill"))[1].title, "—: 40 pts");
   const fills = find(crows[0], has("dh-h2h-fill")).map((f) => f.style.width);
   assert.equal(fills.length, 2);
@@ -278,4 +278,20 @@ test("api.js forgets an empty standings answer: the next call refetches and retu
   // A full table is kept: a third call is a cache hit.
   await api.driverStandings();
   assert.equal(fetched.length, 4, "a full table stays cached");
+});
+
+// #15792: driver points are whole-season totals (a transfer carries the old team's),
+// so a pair that does not add up to the constructor's total gets no share bar.
+test("a driver pair that does not add up to the team total is labelled, with no share bar", async () => {
+  for (const total of [116, 300, 210]) {  // a third driver, points from elsewhere, a penalty
+    const wrap = await boot(DRIVERS.slice(0, 2), [{ ...CONS[0], points: total }]).loadStandings();
+    const [row] = rowsIn(cols(wrap)[1]);
+    assert.equal(textOf(row, "dh-pts"), String(total), "the official total stands");
+    assert.equal(find(row, has("dh-h2h-bar")).length, 0);
+    assert.equal(textOf(row, "dh-lr-meta"), "CURRENT DRIVERS’ SEASON POINTS, ALL TEAMS — NOT THE TEAM TOTAL");
+  }
+  const wrap = await boot(DRIVERS.slice(0, 2), [CONS[0]]).loadStandings();
+  const [row] = rowsIn(cols(wrap)[1]);
+  assert.equal(find(row, has("dh-h2h-bar")).length, 1);
+  assert.equal(textOf(row, "dh-lr-meta"), "CURRENT DRIVERS’ SEASON POINTS");
 });
