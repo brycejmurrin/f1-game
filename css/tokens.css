@@ -636,7 +636,7 @@
   --scroll-thumb: color-mix(in oklab, var(--text) 34%, transparent);
   --grad-primary:     linear-gradient(135deg in oklab,
                         color-mix(in oklab, var(--red-fill) 76%, #fff) 0%,
-                        color-mix(in oklab, var(--red-fill) 74%, #000) 100%);
+                        color-mix(in oklab, var(--red-fill) 90%, #000) 100%);
   --grad-primary-hot: linear-gradient(135deg in oklab,
                         color-mix(in oklab, var(--red-fill) 58%, #fff) 0%,
                         color-mix(in oklab, var(--red-fill) 84%, #000) 100%);

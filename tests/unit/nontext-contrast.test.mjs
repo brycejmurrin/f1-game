@@ -675,7 +675,9 @@ test("the GAS pedal label reads at 4.5:1 on its idle and lit fills", () => {
   assert.equal(ink, "var(--hud-ink-dark)", "#btn-throttle names its dark label ink (white failed 4.5:1)");
   const black = { rgb: [0, 0, 0], a: 1 };
   for (const [name, fill] of [["idle", idle], ["lit", "var(--gas-lit)"]]) {
-    const r = ratio(over(resolve(ink), black), over(resolve(fill), black));
+    // idle is painted at --btn-a (the shared see-through, #16012 row 1); the lit fill is opaque
+    const f = resolve(fill), a = name === "idle" ? +read("css/touch-controls.css").match(/--btn-a:\s*([\d.]+)/)[1] : 1;
+    const r = ratio(over(resolve(ink), black), over({ ...f, a: f.a * a }, black));
     assert.ok(r >= 4.5, `GAS ${name}: ${r.toFixed(2)}:1`);
   }
 });
