@@ -428,3 +428,35 @@ test("Kerb pitch persists independently of level and resets with the sound profi
   assert.equal(h.stored.get("sndTune").kerbPitch, 1);
   assert.equal(h.stored.get("sndLayers").kerb, true);
 });
+
+test("a muted or switched-off group says why and never writes a preference (#15783)", () => {
+  const h = bootPanelOnAudioInner();
+  const inner = h.dom.byId("audioset-inner");
+  for (const id of ["as-music", "as-sound"]) inner.appendChild(h.dom.byId(id));
+  for (const id of ["as-mvol", "as-svol", "as-rvol", "as-rfx"]) {
+    const row = h.dom.makeElement("label"); row.className = "tune-row"; inner.appendChild(row); row.appendChild(h.dom.byId(id));
+  }
+  const box = (id) => inner.children.find((c) => c.id === id + "-why");
+  const why = (id) => (box(id).hidden ? "" : box(id).children[0].textContent);
+  const sync = () => h.dom.dispatch(h.dom.byId("pm-audio"), { type: "click", bubbles: true });
+  sync();
+  assert.equal(why("as-music"), "");
+  assert.equal(why("as-sound"), "");
+  h.G.musicEnabled = false; sync();
+  assert.equal(why("as-music"), "MUSIC is OFF, so MUSIC VOLUME cannot change.");
+  assert.equal(box("as-music").children[1].hidden, true);
+  assert.equal(why("as-sound"), "");
+  h.G.soundOn = false; sync();
+  const muted = "Muted: MASTER SOUND is OFF. ";
+  assert.equal(why("as-music"), muted + "MUSIC stays OFF and its volume is kept.");
+  assert.equal(why("as-sound"), muted + "SOUND EFFECTS stays ON and its volume is kept.");
+  assert.equal(h.dom.byId("as-svol").getAttribute("aria-describedby"), "as-sound-why-text");
+  assert.equal(h.dom.byId("as-ui-sel").getAttribute("aria-describedby"), "as-sound-why-text");
+  h.G.musicEnabled = true; sync();
+  assert.equal(why("as-music"), muted + "MUSIC stays ON and its volume is kept.");
+  const go = box("as-music").children[1];
+  assert.equal(go.hidden, false);
+  go.onclick();
+  assert.equal(h.G.soundOn, false, "the shortcut only moves focus");
+  assert.equal(h.G.musicEnabled, true);
+});

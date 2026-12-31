@@ -615,3 +615,9 @@ test("a second status flash is not wiped by the first flash's timer", () => {
   advance(3000);                                 // past flash B's 4 s
   assert.equal(status.dataset.msg, undefined, "flash B releases after its own 4 s");
 });
+
+test("phone test steps name the live settings pages and options (#15800)", () => {
+  const PR = load();
+  assert.equal(PR.HOWTO[2], "3. Pause > SETTINGS > HUD & CAMERA > METRICS > RECORD. Resume and race 15 min.");
+  assert.equal(PR.HOWTO[4], "5. Optional repeats (SETTINGS > GRAPHICS): GRAPHICS MEDIUM; RESOLUTION MED with UPSCALE ON.");
+});
