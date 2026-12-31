@@ -386,3 +386,66 @@ test("#14965 R2: an online lap clock keeps the time the step cap and a hidden ta
     assert.ok(Math.abs(G.player.lapTime - s0 - 5 * STEP_S) < 1e-9, "solo: five capped steps, no wall time");
   });
 });
+
+// #16043 N3: a finish taken during a 5-25 s dropout. Last heard at race time 300, 90 m short of the last line; the
+// owner crosses at 301.5; its link is back at 312. The host filed 312.05.
+function finishInDropout(first, fin = 301.5) {
+  const { G, net, a, b } = hostWith2();
+  const w = net.status().remotes[0].wire, car = G.cars[w];
+  car.lap = 5; G.raceT = 260;
+  a.feed(500, w, pose(2500, 5), 500);     // seen mid-lap, so the host counts the crossing
+  net.tick(500); net.tick(600);
+  G.raceT = 300;
+  a.feed(1000, w, pose(4910, 5), 1000);
+  net.tick(1000); net.tick(1100);
+  net.tick(3300);
+  assert.equal(car.human, false, "precondition: the silent rival is the local AI's");
+  car.s = 1500; car.lap = 6;            // the local AI's own drive across the line is no evidence
+  const lap = () => a.deliver("lap", { lap: 6, time: null, best: null, code: car.code, driverId: car.driverId, fin });
+  const drive = (t0) => { for (let i = 0; i < 5; i++) { const t = t0 + i * 50; a.feed(t, w, pose(600 + i, 6), t); net.tick(t); } };
+  G.raceT = 312;
+  if (first === "lap") { lap(); assert.equal(!!car.finished, false, "no finish before the pose is past the line"); drive(13000); }
+  else { drive(13000); assert.equal(car.finishT, 312, "precondition: the pose alone can only say now"); lap(); }
+  return { G, net, a, b, w, car, lap, drive };
+}
+
+test("#16043 N3: a finish taken in a 12 s dropout keeps the owner's time, whichever message is first back", () => {
+  for (const first of ["lap", "pose"]) {
+    const { net, b, car } = finishInDropout(first);
+    assert.equal(car.finished, true, first);
+    assert.equal(car.finishT, 301.5, first + " first: the owner's own crossing");
+    assert.equal(b.sent.filter((m) => m.type === "lap").at(-1).data.fin, 301.5, "and the other guests are told the same");
+    net.stop();
+  }
+});
+
+test("#16043 N3: a dropout is no licence: an impossible, future or too late claim is still refused", () => {
+  for (const [why, fin] of [["90 m in 0.2 s", 300.2], ["before it was last heard", 250], ["after now", 340]]) {
+    const { net, car } = finishInDropout("lap", fin);
+    assert.equal(car.finishT, 312, why);
+    net.stop();
+  }
+  // And the window closes.
+  const { G, net, car, w, a } = finishInDropout("pose", 250);
+  G.raceT = 340;   // past 312 + 12 + 5
+  a.feed(13300, w, pose(700, 6), 13300); net.tick(13300);
+  const late = { lap: 6, time: null, best: null, code: car.code, driverId: car.driverId, fin: 301.5 };
+  a.deliver("lap", late);
+  assert.equal(car.finishT, 312, "a claim long after the reconnect");
+  net.stop();
+});
+
+test("#16043 N3: a guest cut off from the host keeps the host's finish time too", () => {
+  const G = stubG(3, 1); G.lapsTarget = 5;
+  const net = NetPlay.create(G), s = fakeSession();
+  assert.equal(net.start({ role: "guest", session: s }).ok, true);
+  const w = net.status().remotes[0].wire, car = G.cars[w];
+  G.raceT = 300;
+  s.feed(1000, w, pose(4910, 5), 1000);
+  net.tick(1000); net.tick(1100); net.tick(3300);
+  G.raceT = 312;
+  s.deliver("lap", { lap: 6, time: null, best: null, code: car.code, driverId: car.driverId, fin: 301.5 });
+  for (let t = 13000; t < 13250; t += 50) { s.feed(t, w, pose(600, 6), t); net.tick(t); }
+  assert.equal(car.finishT, 301.5);
+  net.stop();
+});
