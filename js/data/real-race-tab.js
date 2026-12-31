@@ -211,7 +211,7 @@ const DataRealRace = (function () {
       const seated = script.drivers.filter((d) => !seats || seats.has(d.num));
       if (!seated.some((d) => d.code === seatCode)) seatCode = seated.length ? seated[0].code : null;
       seated.forEach((d) => {
-        const op = el("option", null, (d.grid != null ? "P" + d.grid + " · " : "") + d.code + " · " + d.name);
+        const op = el("option", null, (d.grid != null ? "GRID P" + d.grid + " · " : "") + d.code + " · " + d.name);
         op.value = d.code;
         if (d.code === seatCode) op.selected = true;
         pick.appendChild(op);
