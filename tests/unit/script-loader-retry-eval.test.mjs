@@ -12,6 +12,7 @@ import * as espree from "espree";
 import * as eslintScope from "eslint-scope";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const loader = readFileSync(new URL("../../js/core/script-loader.js", import.meta.url), "utf8");
@@ -267,8 +268,9 @@ function deployRig({ live, probe = 409, reads = [] }) {
     navigator: { serviceWorker: { controller: worker, register: async () => ({}) } },
     MessageChannel: class { constructor() { this.port1 = { close() {} }; this.port2 = { close() {}, reply: (data) => this.port1.onmessage({ data }) }; } },
   });
-  vm.runInContext(readFileSync(new URL("../../js/ui/update-check.js", import.meta.url), "utf8") + "\nthis.UpdateCheck = UpdateCheck;", r.ctx,
-    { filename: absSrc("js/ui/update-check.js") });
+  // A relative URL, not a repo path: the floor selector would read that as a pin on the whole ui folder.
+  const file = new URL("../../js/ui/update-check.js", import.meta.url);
+  vm.runInContext(readFileSync(file, "utf8") + "\nthis.UpdateCheck = UpdateCheck;", r.ctx, { filename: fileURLToPath(file) });
   const chip = { hidden: true, setAttribute() {} };
   // guardOk: the boot guard read version.json a minute ago, so the ten-minute throttle is running.
   let clock = 1e9;
