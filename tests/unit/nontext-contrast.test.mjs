@@ -666,18 +666,28 @@ test("LIGHT and SYSTEM-light: car setup's UNLIMITED button (on) clears 4.5:1 thr
   assert.ok(ratio(resolve(dark), ground) < 3, "anti-vacuity: the dark ink #0c8 fails LIGHT (~1.6:1)");
 });
 
-/* ── 5. the GAS pedal's LABEL on its own fill (#13926, archive#76 finding 6) ──
- * Text, so 1.4.3's 4.5:1. White (--text) on --gas-lit was 2.25:1 and ~3.1:1 on the idle green; the label now
- * wears --hud-ink-dark. Each fill is composited over BLACK, the darkest backdrop and so the worst one for dark ink. */
-test("the GAS pedal label reads at 4.5:1 on its idle and lit fills", () => {
-  const throttle = read("css/touch-controls.css").match(/^#btn-throttle \{[^}]*\}/m)?.[0] || "";
-  const ink = throttle.match(/(?:^|[;{\s])color:\s*(var\(--[\w-]+\))/)?.[1], idle = throttle.match(/--idle:\s*(rgba\([^)]*\))/)?.[1];
-  assert.equal(ink, "var(--hud-ink-dark)", "#btn-throttle names its dark label ink (white failed 4.5:1)");
+/* ── 5. the touch buttons' LABELS on their own fills (#13926, archive#76 finding 6; #16040) ──
+ * Text, so 1.4.3's 4.5:1. An idle fill is painted at --btn-a (the see-through every action button shares), so that is
+ * in the sum. Each fill is composited over BLACK, the darkest backdrop and so the worst one for dark ink. */
+test("GAS, BOOST, OT and AERO labels read at 4.5:1 on their idle fills as painted, and GAS on its lit one", () => {
+  const sheet = cssRules(read("css/touch-controls.css"));
+  const btnA = parseFloat(decl(sheet, ":root", "--btn-a"));
+  assert.ok(btnA > 0 && btnA < 1, "anti-vacuity: idle buttons are see-through");
   const black = { rgb: [0, 0, 0], a: 1 };
-  for (const [name, fill] of [["idle", idle], ["lit", "var(--gas-lit)"]]) {
-    const r = ratio(over(resolve(ink), black), over(resolve(fill), black));
-    assert.ok(r >= 4.5, `GAS ${name}: ${r.toFixed(2)}:1`);
-  }
+  const label = (id, fill, a) => {
+    const f = resolve(fill), ink = resolve(decl(sheet, id, "color"));
+    return ratio(ink, over({ rgb: f.rgb, a: f.a * a }, black));
+  };
+  const bad = [], need = (name, r) => { if (!(r >= 4.5)) bad.push(`${name}: ${r.toFixed(2)}:1`); };
+  need("GAS idle", label("#btn-throttle", decl(sheet, "#btn-throttle", "--idle"), btnA));
+  need("GAS lit", label("#btn-throttle", "var(--gas-lit)", 1));
+  for (const id of ["#btn-ot", "#btn-aero"]) need(id, label(id, decl(sheet, id, "--btn-fill"), btnA));
+  // BOOST's fill follows the battery: --e is 0 (empty) to 1 (full).
+  const boost = decl(sheet, "#btn-boost", "--btn-fill");
+  assert.equal(boost.split("calc(var(--e) * 100%)").length, 2, "one battery share to substitute");
+  for (const e of [0, 25, 50, 75, 100]) need(`BOOST ${e}%`, label("#btn-boost", boost.replace("calc(var(--e) * 100%)", e + "%"), btnA));
+  assert.deepEqual(bad, []);
+  assert.ok(label("#btn-throttle", "rgba(0, 170, 70, 0.85)", btnA) < 3, "anti-vacuity: the old GAS green fails");
 });
 
 /* ── 6. the timing tower's digits and tyre letters, and POSITION on a plate the player coloured (#15764) ── */

@@ -191,7 +191,7 @@ body:not(.hud-prof-broadcast) #hud-best { color: var(--hud-glance); }
 }
 /* ALL BOTTOM CHIPS MOVED OUT: the flex home paints nothing (#15082). Occupancy
    flips in js/ui/hud-layout.js bottomStripEmptySync — not a root :has() probe. */
-.hud-bottom[data-empty] { display: none; }
+.hud-bottom[data-empty] { display: none; --strip-display: none; }   /* the sideways grid (css/touch-controls.css, a later layer) reads the token */
 /* WHO is ahead/behind: a 3px bar in that car's team colour, written by hud.js
    as an element-local --gap-team (child selector: this file spells the chip
    class nowhere, see the ratchet note below). */
@@ -916,7 +916,7 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
   }
   /* Compose the temporary portrait fit with any saved translation and the
      ordinary screen bounds correction. The arranger shows the saved anchors. */
-  body[data-hl-set="helmet"]:not(.desktop, [data-hud-arrange]) :is(#minimap, .hud-gaps)[data-hl-portrait-fit] {
+  body[data-hl-set="helmet"]:not(.desktop, [data-hud-arrange]) :is(#minimap, .hud-gaps, #hud-mirror)[data-hl-portrait-fit] {
     translate:
       calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hud-portrait-x, 0px)) / var(--hud-z, 1))
       calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px) + var(--hud-portrait-y, 0px)) / var(--hud-z, 1));
@@ -1022,7 +1022,8 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
 #hud-mirror {
   --mir-w: clamp(120px, min(calc(18 * var(--vwzh)), calc(36svh / var(--hud-z))), 300px);
   position: absolute;
-  top: calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px);
+  /* --visor-top (js/ui/hud-layout.js, screen px, HELMET only): below it the visor no longer covers the picture. */
+  top: max(calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px), calc(var(--visor-top, 0px) / var(--hud-z)));
   left: 50%; transform: translateX(-50%);
   width: var(--mir-w); height: calc(var(--mir-w) * 2 / 7);
   box-sizing: border-box;
@@ -1049,7 +1050,7 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
   pointer-events: auto; visibility: var(--replay-hides, inherit);
 }
 body.hud-prof-broadcast #hud-mirror-chip { top: calc(8px + var(--sat)); }
-body.hud-prof-broadcast #hud-mirror { top: calc(8px + var(--sat) / var(--hud-z)); }
+body.hud-prof-broadcast #hud-mirror { top: max(calc(8px + var(--sat) / var(--hud-z)), calc(var(--visor-top, 0px) / var(--hud-z))); }
 /* THE CENTRE COLUMN CLEARS THE MIRROR. --mir-bot is the bottom edge of
    whatever the mirror leaves at the top (the frame, or its chip), in the
    zoom units of the element that reads it — #announce and #hud-flag share the
@@ -1062,11 +1063,16 @@ body.hud-prof-broadcast #hud-mirror { top: calc(8px + var(--sat) / var(--hud-z))
    0 unless it crosses this centre column): MOVE & SIZE can grow or lower the
    mirror past its shipped box, and the max() follows it down, never up. */
 body.hud-mirror-on :is(#announce, #hud-flag) {
-  --mir-top: calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px);
+  --mir-top: max(calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px), calc(var(--visor-top, 0px) / var(--hud-z)));
   --mir-bot: max(calc(var(--mir-top) + clamp(120px, min(calc(18 * var(--vwzh)), calc(36svh / var(--hud-z))), 300px) * 2 / 7),
     calc(var(--mir-paint-b, 0px) / var(--hud-z)));
 }
-body.hud-prof-broadcast.hud-mirror-on :is(#announce, #hud-flag) { --mir-top: calc(8px + var(--sat) / var(--hud-z)); }
+body.hud-prof-broadcast.hud-mirror-on :is(#announce, #hud-flag) { --mir-top: max(calc(8px + var(--sat) / var(--hud-z)), calc(var(--visor-top, 0px) / var(--hud-z))); }
+/* Upright, the visor opening starts far below the top readouts: the card, the flag and the gaps keep their
+   place above it instead of following the mirror down onto the road. */
+@media (orientation: portrait) {
+  body[data-hl-set="helmet"]:not([data-helmet-visor="off"]) :is(#announce, #hud-flag, .hud-gaps) { --visor-top: 0px; --mir-paint-b: 0px; }
+}
 /* BESIDE THE MIRROR where there is room — the card shares the mirror's row
    instead of stacking under it. js/render/shared/mirror-pass.js measures the
    strip right of the frame (up to the cam/pause column) and sets the class
@@ -1599,7 +1605,7 @@ html[data-caption-pos="bottom"] #captions.cap-strip {
    the vw/svh terms of --mir-w already divide by it, so they appear bare. */
 html[data-caption-pos="mirror"] #captions.cap-strip {
   --cap-mz: var(--hud-z-top, var(--hud-scale, 1));
-  --cap-mir-top: calc(var(--sat, 0px) + (8px + var(--hud-top-h, var(--hud-top-h-0)) + 8px) * var(--cap-mz));
+  --cap-mir-top: max(calc(var(--sat, 0px) + (8px + var(--hud-top-h, var(--hud-top-h-0)) + 8px) * var(--cap-mz)), var(--visor-top, 0px));
   --cap-mir-half: calc(clamp(calc(120px * var(--cap-mz)), min(18vw, 36svh), calc(300px * var(--cap-mz))) / 2);
   top: var(--cap-mir-top);
   bottom: auto;
@@ -2745,5 +2751,5 @@ body[data-dock-edit] #tear-off-btn { touch-action: none; cursor: grab; }
 }
 #tear-off-btn:active { filter: brightness(0.9); }
 #tear-off-btn:disabled { opacity: .35; }
-body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn { display: none; }
+body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn, body.lt-open #tear-off-btn { display: none; }
 } /* @layer layout */
