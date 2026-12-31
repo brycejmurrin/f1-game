@@ -1053,12 +1053,12 @@ test("#5215: sheet titles and foot buttons floor on the TEXT SIZE ladder, never 
 
 test("#5215: on a short landscape window a lone foot button takes the head's row and the body gets the foot's row", () => {
   const css = read("css/components.css");
-  const at = css.indexOf("@media (orientation: landscape) and (max-height: 500px) {\n  .sheet:has(> .sheet-foot > :is(button, a):only-child)");
+  const at = css.indexOf("@media (orientation: landscape) and (max-height: 500px) {\n  .sheet:has(> .sheet-foot > :is(button, a):not([hidden]):where(");
   assert.ok(at > 0, "the short-window block exists");
   const block = css.slice(at, css.indexOf("/* ---------- pane: a scroll region", at));
   assert.match(block, /grid-template-columns: minmax\(0, 1fr\) auto; grid-template-rows: auto minmax\(0, 1fr\);/);
   assert.match(block, /> \.sheet-head \{ grid-column: 1; grid-row: 1; \}/);
-  assert.match(block, /> \.sheet-body \{ grid-column: 1 \/ -1; grid-row: 2; \}/);
+  assert.match(block, /> \.sheet-body \{\s*grid-column: 1 \/ -1; grid-row: 2;/);
   assert.match(block, /> \.sheet-foot \{\s*grid-column: 2; grid-row: 1;/);
   assert.match(block, /:not\(:has\(> :nth-child\(4 of :not\(nav\)\)\)\)/, "only a plain head / body / foot sheet");
 });
