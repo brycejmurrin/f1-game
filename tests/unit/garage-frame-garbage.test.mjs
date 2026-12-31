@@ -202,18 +202,34 @@ async function sampled(post, fn) {
 /* One census window (#16125). prepare() warms the code, then returns the frames to sample. A major GC clears V8's
  * megamorphic stub cache; the next frame refills it with one 32 B handler per (pose field, pose shape), about 100 in
  * crew-motion.js draw(), once and not once a frame. So a window that saw a major GC since its warm-up measured V8, not
- * the garage: it is thrown away, clean or not, and measured again. The limit on a window that counts is zero. */
+ * the garage: it is thrown away, clean or not, and measured again. The same cache can also drop ONE entry with no GC (likely two
+ * keys on one slot): 1 run in about 100 showed one 32 B sample, gone in each of the next three windows. So a window that
+ * is not clean is measured again at once, and a site counts when it is in both. An object made every frame is in every
+ * window, hundreds of times. The limit is zero. */
 const WINDOW_TRIES = 8;
 async function gcFreeCensus(post, box, prepare, mine) {
+  let first = null;
   for (let i = 0; i < WINDOW_TRIES; i++) {
     const gc = new GCProfiler();
     let gcs = null;
     gc.start();
     const run = prepare();
     const c = census(await sampled(post, () => { run(); gcs = gc.stop().statistics; }), box, mine);   // stopSampling forces a GC of its own
-    if (!gcs.some((g) => g.gcType === "MarkSweepCompact")) return c;
+    if (gcs.some((g) => g.gcType === "MarkSweepCompact")) continue;
+    if (!c.owned) return c;
+    if (first) return inBoth(first, c);
+    first = c;
   }
   throw new Error(`a major GC landed in each of ${WINDOW_TRIES} census windows`);
+}
+/** The second window's census, holding only the sites the first one saw too. */
+function inBoth(a, b) {
+  const out = { ...b, owned: 0, ownedBytes: 0, sites: new Map() };
+  for (const [k, n] of b.sites) {
+    if (!a.sites.has(k)) continue;
+    out.sites.set(k, n); out.owned += n; out.ownedBytes += n * Number(k.match(/\((\d+) B\)$/)[1]);
+  }
+  return out;
 }
 // The sample size of one HeapNumber: the modal size of a loop that only boxes doubles.
 async function boxedSize(post) {
