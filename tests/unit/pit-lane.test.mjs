@@ -302,7 +302,7 @@ function commitSession({ hw = 7, vTop = 60, total = 5386, weather = "dry", real 
   ] }] };
   // The AI's planner, for think(): the plan fires on its lap and not before.
   ctx.AiStrategy = { pitNow: (x) => (x.wrongTread ? "weather" : x.wear >= 1 ? "worn" : x.lapsToStop <= 0 && x.stopsLeft > 0 ? "plan" : ""),
-                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22 }, wornPays: realWornPays,
+                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22, get TEMPER() { return realStrategy().STRAT.TEMPER; } }, wornPays: realWornPays,
                   // The reach gates are the REAL ones: pitNow's own rule, which think() asks first (#7896).
                   cautionWindow: (l) => realStrategy().cautionWindow(l),
                   cautionReach: (l, n, k) => realStrategy().cautionReach(l, n, k),
@@ -1916,6 +1916,7 @@ test("stuck is the nearest car ahead, not any car inside the window", () => {
   const ai = (prog, pitStops) => ({ human: false, local: false, speed: 40, lap: 8, prog, pitStops,
     pitState: "none", tyre: { code: "M", tread: 0 }, tyreWear: 0.5, lapsOnSet: 8 });
   const c = ai(1000, 0);
+  c.craft = 0.9;   // a driver who may undercut: the wall reads the field, and latches, for no other (#15005 R1-7)
   c.pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [10, 10], lapsAt: [10], pitLossLaps: 0.2 };
   const near = ai(1020, 0);    // 0.5 s up the road
   const far = ai(1036, 0);     // 0.9 s: still inside the window, but not the car in front

@@ -87,7 +87,7 @@ test("--review alone writes `review: REVIEW <sha7> blockers=N nits=M agents=K` i
   const f = fixture();
   let ran = 0;
   f.deps.run = () => { ran++; return 0; };
-  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=2 agents=1"], f.deps), 0, f.out.join("\n"));
+  assert.equal(ship(["--pr", "7", "--review", "commit=abcdef1 blockers=0 nits=2 agents=1"], f.deps), 0, f.out.join("\n"));
   assert.equal(ran, 0, "no gate run");
   const body = f.deps.getPr().json.body;
   const fence = /```handoff\n([\s\S]*?)```/.exec(body)[1].split("\n");
@@ -100,32 +100,32 @@ test("--review alone writes `review: REVIEW <sha7> blockers=N nits=M agents=K` i
   let patches = 0;
   const patch = f.deps.patch;
   f.deps.patch = (...a) => { patches++; return patch(...a); };
-  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=2 agents=1"], f.deps), 0);
+  assert.equal(ship(["--pr", "7", "--review", "commit=abcdef1 blockers=0 nits=2 agents=1"], f.deps), 0);
   assert.equal(patches, 0, "same verdict on the same head: no PATCH");
-  assert.equal(ship(["--pr", "7", "--review", "blockers=1 nits=0 agents=2"], f.deps), 0);
+  assert.equal(ship(["--pr", "7", "--review", "commit=abcdef1 blockers=1 nits=0 agents=2"], f.deps), 0);
   const b2 = f.deps.getPr().json.body;
   assert.equal(b2.match(/^review:/gm).length, 1, b2);
   assert.equal(reviewCovers(b2, HEAD), false, "a blocker is never covered");
 });
 
 test("--review refuses a malformed spec, a non-owner, and --apply without --handoff", () => {
-  for (const bad of ["blockers=0 nits=2", "blockers=x nits=0 agents=1", ""]) {
+  for (const bad of ["blockers=0 nits=2 agents=1", "commit=abcdef1 blockers=0 nits=2", "commit=abcdef1 blockers=x nits=0 agents=1", "commit=abc blockers=0 nits=0 agents=1", ""]) {
     const f = fixture();
     assert.equal(ship(["--pr", "7", "--review", bad], f.deps), 1, bad);
     assert.equal(f.deps.getPr().json.body, BODY);
   }
   const other = fixture();
   other.deps.env = { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01OTHER" };
-  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=0 agents=1"], other.deps), 1);
+  assert.equal(ship(["--pr", "7", "--review", "commit=abcdef1 blockers=0 nits=0 agents=1"], other.deps), 1);
   assert.equal(other.deps.getPr().json.body, BODY, "a non-owner writes nothing");
   const mixed = fixture();
-  assert.equal(ship(["--pr", "7", "--review", "blockers=0 nits=0 agents=1", "--apply", "--unsubscribed"], mixed.deps), 1);
+  assert.equal(ship(["--pr", "7", "--review", "commit=abcdef1 blockers=0 nits=0 agents=1", "--apply", "--unsubscribed"], mixed.deps), 1);
 });
 
 test("#15417: --review on Codex: the thread on the owner: line writes it; another, malformed or empty id is refused; --apply stays Claude-only", () => {
   const thread = "6b277325-7010-83e8-a18c-bfc9e4f7f0f0", body = BODY.replace("cloud:session_01ME", `codex:${thread}`);
   const at = (CODEX_THREAD_ID) => { const f = fixture(body); f.deps.env = { CODEX_THREAD_ID }; return f; };
-  const argv = ["--pr", "7", "--review", "blockers=0 nits=1 agents=1"];
+  const argv = ["--pr", "7", "--review", "commit=abcdef1 blockers=0 nits=1 agents=1"];
   const own = at(thread);
   assert.equal(ship(argv, own.deps), 0, own.out.join("\n"));
   assert.ok(reviewCovers(own.deps.getPr().json.body, HEAD));
@@ -147,10 +147,26 @@ test("--review with --apply --handoff joins the one hand-off PATCH", () => {
   let patches = 0;
   const patch = f.deps.patch;
   f.deps.patch = (...a) => { patches++; return patch(...a); };
-  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "blockers=0 nits=1 agents=1"], f.deps), 0, f.out.join("\n"));
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "commit=abcdef1 blockers=0 nits=1 agents=1"], f.deps), 0, f.out.join("\n"));
   assert.equal(patches, 1);
-  assert.equal(reviewLine("blockers=0 nits=1 agents=1", HEAD).line, "REVIEW abcdef1 blockers=0 nits=1 agents=1");
+  assert.equal(reviewLine("commit=abcdef1 blockers=0 nits=1 agents=1", HEAD).line, "REVIEW abcdef1 blockers=0 nits=1 agents=1");
   assert.ok(reviewCovers(f.deps.getPr().json.body, HEAD));
+});
+
+// #16030 R5: the stamp names the commit the reviewer read; a review of an older commit never stamps the head.
+test("--review with a commit that is not the head is refused, alone and with --apply, and writes nothing", () => {
+  const stale = "commit=1234567 blockers=0 nits=1 agents=1";
+  assert.match(reviewLine(stale, HEAD).error, /the review read 1234567, but the head is abcdef1: .* read 1234567\.\.abcdef1/);
+  assert.equal(reviewLine(`commit=${HEAD.toUpperCase()} blockers=0 nits=1 agents=1`, HEAD).line, "REVIEW abcdef1 blockers=0 nits=1 agents=1", "the full sha of the head matches");
+  assert.equal(reviewRefusal(7, BODY, HEAD, [{ filename: "js/core/log.js" }], { pending: stale }).code, 1);
+  for (const extra of [[], ["--apply", "--unsubscribed", "--handoff"]]) {
+    const f = fixture();
+    let ran = 0;
+    f.deps.run = () => { ran++; return 0; };
+    assert.equal(ship(["--pr", "7", "--review", stale, ...extra], f.deps), 1, f.out.join("\n"));
+    assert.match(f.out.join("\n"), /the review read 1234567, but the head is abcdef1/);
+    assert.deepEqual([ran, f.deps.getPr().json.body, f.deps.getPr().json.draft], [0, BODY, true], "no gate, no write, no flip");
+  }
 });
 
 // #12652 (D-080): a --foreign-green adopt pins the head in the body's adoption marker; ship-pr --apply stands down when
@@ -250,11 +266,11 @@ test("reviewRefusal: code files need a same-head blockers=0 line; docs-only, cov
   const none = reviewRefusal(7, BODY, HEAD, code);
   assert.equal(none.code, 1);
   assert.match(none.lines[0], /touches 1 code file\(s\) \(js\/core\/log\.js\) and the PR has no `review:` Hand-off line/);
-  assert.match(none.lines[1], /--review "blockers=0/);
+  assert.match(none.lines[1], /--review "commit=abcdef1 blockers=0/);
   assert.match(reviewRefusal(7, hand("review: REVIEW 1234567 blockers=0 nits=0 agents=1"), HEAD, code).lines[0], /a review of 1234567, not the head abcdef1/);
   assert.match(reviewRefusal(7, hand("review: REVIEW abcdef1 blockers=2 nits=0 agents=1"), HEAD, code).lines[0], /blockers=2/);
-  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "blockers=0 nits=2 agents=1" }), null, "--review rides the --handoff PATCH");
-  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "blockers=1 nits=0 agents=1" }).code, 1);
+  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "commit=abcdef1 blockers=0 nits=2 agents=1" }), null, "--review rides the --handoff PATCH");
+  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "commit=abcdef1 blockers=1 nits=0 agents=1" }).code, 1);
   assert.equal(reviewRefusal(7, BODY, HEAD, null).code, 3, "an unreadable file list cannot judge");
   for (const f of ["css/hud.css", "index.html", "sw.js"]) assert.equal(reviewRefusal(7, BODY, HEAD, [{ filename: f }]).code, 1, f);
 });
@@ -267,7 +283,7 @@ test("main: an unreviewed code diff exits 1 before ready-gate, and --apply flips
   assert.equal(ran, 0);
   assert.ok(f.out.some((l) => /nothing flipped/.test(l)), f.out.join("\n"));
   const g = fixture();
-  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "blockers=0 nits=0 agents=1"], { ...g.deps, getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) }), 0, g.out.join("\n"));
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "commit=abcdef1 blockers=0 nits=0 agents=1"], { ...g.deps, getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) }), 0, g.out.join("\n"));
 });
 
 test("nextCallsLandOnly on Claude omits the off-host --apply refusal (#13041 R25)", () => {

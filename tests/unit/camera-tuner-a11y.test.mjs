@@ -266,3 +266,14 @@ test("COPY VALUES and IMPORT hold their flash the full 1.8 s after a second clic
   assert.equal(copy.textContent, "COPY VALUES", "close restores the label");
   assert.equal(timers.size, 0, "and leaves no label timer behind");
 });
+
+test("the camera tuner names the camera, and any wider scope, on the folded drawer (#16015 R1)", () => {
+  const named = [];
+  const { dom } = bootPanel(undefined, { EditorWorkspace: { setNow: (root, text) => named.push([root.id, text]) } });
+  assert.deepEqual(named.at(-1), ["camtune", "CHASE"]);
+  const scope = (id) => dom.byId("ct-scope").children.find((b) => b.dataset?.scope === id).onclick();
+  scope("global");
+  assert.deepEqual(named.at(-1), ["camtune", "CHASE \u00b7 ALL CAMERAS"]);
+  scope("track");
+  assert.deepEqual(named.at(-1), ["camtune", "CHASE \u00b7 TRACK SPA"]);
+});

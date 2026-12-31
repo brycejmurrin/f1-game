@@ -44,6 +44,17 @@ const TrackBuildClient = (function () {
   // reload, so a deterministic init failure is not paid again on every build and preview.
   const FAIL_CAP = 2;
   let _fails = 0;
+  // A worker nobody has asked for anything in IDLE_MS is stopped: it holds a whole TRACK_VM heap (~20 MB, #15623 T9).
+  // Long enough that a run of TIME chips or a quick second switch still finds it warm; the next build spawns a new one.
+  const IDLE_MS = 60000;
+  let _idle = null;
+  function idleStop() {
+    if (_idle) clearTimeout(_idle);
+    _idle = _w ? setTimeout(() => {
+      if (_pending.size || _inflight) idleStop(); else drop("idle", false, "info");
+    }, IDLE_MS) : null;
+    _idle?.unref?.();   // Node harness: never hold the process open
+  }
 
   // Explicit "1"/"0" wins; unset → ON when a Worker exists and there is a spare
   // core (MULTITHREADING-PLAN §3: single-core phones can lose on worker parse).
@@ -124,8 +135,8 @@ const TrackBuildClient = (function () {
   }
 
   // `fault`: the worker itself failed (counts toward FAIL_CAP); "turned off",
-  // "superseded" and a wedged build's answer cap do not count.
-  function drop(why, fault) {
+  // "superseded", an idle stop and a wedged build's answer cap do not count.
+  function drop(why, fault, level = "warn") {
     for (const p of _pending.values()) p.resolve(null);
     _pending.clear();
     try { if (_w) _w.terminate(); } catch (_) { /* already gone */ }
@@ -134,7 +145,8 @@ const TrackBuildClient = (function () {
     // hang on a promise nothing can resolve any more.
     if (_readyRes) _readyRes(false);
     _w = null; _ready = null; _readyRes = null;
-    Log.warn("track", "build worker off: " + why);
+    idleStop();   // no worker: only clears the clock the settles above armed
+    Log[level]("track", "build worker off: " + why);
     if (fault && ++_fails === FAIL_CAP) Log.warn("track", "build worker: " + FAIL_CAP + " failures, off for this session (building in steps)");
   }
 
@@ -200,7 +212,7 @@ const TrackBuildClient = (function () {
     worker.onmessage = (e) => {
       if (_w !== worker) return;
       const m = e.data || {};
-      if (m.type === "ready") { _fails = 0; ok(true); return; }   // only consecutive faults trip FAIL_CAP
+      if (m.type === "ready") { _fails = 0; ok(true); idleStop(); return; }   // only consecutive faults trip FAIL_CAP
       // importScripts failures are caught by the worker before a build has a
       // seq. Settle readiness too, so the caller can fall back to paced builds.
       if (m.type === "error" && m.seq == null) { failed("init " + m.message); return; }
@@ -307,25 +319,24 @@ const TrackBuildClient = (function () {
     if (!r) return null;
     let initTimer = null, timedOut = false;
     const up = await Promise.race([r, new Promise((res) => {
-      if (typeof setTimeout === "function") initTimer = setTimeout(() => { timedOut = true; res(false); }, left(deadline));
+      initTimer = setTimeout(() => { timedOut = true; res(false); }, left(deadline));
     })]);
-    if (initTimer != null) clearTimeout(initTimer);
+    clearTimeout(initTimer);
     if (timedOut && _ready === r) drop("worker init gave no answer in " + ANSWER_MS / 1000 + " s", !!_w);
     return up && _w && _ready === r ? _w : null;
   }
   // THE post path for both message kinds (#9287 m1): a pending entry, one answer timer, one send.
   // A silent answer settles null, then runs `late` (a build drops the wedged worker; a preview
-  // keeps it, D8). `make` builds the message inside the try, so a throw there (or a structured-clone
+  // keeps it, D8, and restarts the idle clock). `make` builds the message inside the try, so a throw there (or a structured-clone
   // failure) drops the worker: drop() settles every pending caller in seq order, this one last.
   function post(worker, kind, seq, entry, ms, late, make) {
     return new Promise((resolve) => {
-      let timer = null;
-      if (typeof setTimeout === "function") timer = setTimeout(() => {
+      const timer = setTimeout(() => {
         if (!_pending.delete(seq)) return;
         resolve(null);
-        if (late) late();
+        late();
       }, ms);
-      const settle = entry.resolve = (m) => { if (timer != null) clearTimeout(timer); resolve(m); };
+      const settle = entry.resolve = (m) => { clearTimeout(timer); resolve(m); idleStop(); };
       _pending.set(seq, entry);
       try { worker.postMessage(make()); }
       catch (e) {
@@ -589,7 +600,7 @@ const TrackBuildClient = (function () {
     if (ms <= 0) return false;
     const seq = ++_seq;
     // A shorter cap, and a silent preview never drops the worker (D8): the build behind it may still answer.
-    const msg = await post(worker, "preview", seq, { def, live: null }, ms, null,
+    const msg = await post(worker, "preview", seq, { def, live: null }, ms, idleStop,
       () => ({ type: "preview", seq, idx, id: def.id, banking: false, circuit: circuitUrl(def) }));
     if (!msg || msg.type !== "preview" || !msg.track) return false;
     // The adopted centreline never derives the shift here: carry the worker's (#5081).

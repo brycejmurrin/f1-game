@@ -216,8 +216,9 @@ const ShareCode = (function () {
   }
 
   function messageFor(result) {
+    const AT = "SETTINGS › SAVES & DATA";
     if (result && result.ok) {
-      const undo = " Your previous one is kept: paste UNDO in SETTINGS › FILES to restore it.";
+      const undo = " Your previous one is kept: paste UNDO in " + AT + " to restore it.";
       if (result.kind === "setup") return "Setup loaded — " + result.team.toUpperCase() + "." + undo;
       if (result.kind === "livery" && result.career) return "Livery loaded into your MY TEAM career. Your quick-race livery is unchanged.";
       if (result.kind === "livery") return "Livery loaded — " + result.team.toUpperCase() + "." + undo;
@@ -233,11 +234,11 @@ const ShareCode = (function () {
       + " is at the " + LIVERY_CAP + "-livery limit for share codes. Delete one in GARAGE › TEAM first.";
     if (result && result.reason === "career-save-failed") return "Livery not loaded — your MY TEAM career save could not be written. Nothing changed.";
     if (result && result.reason === "nothing-to-undo") return "There is no share code import to undo.";
-    if (result && result.reason === "recovery-pending") return "Finish restoring your previous import first: paste UNDO in SETTINGS › FILES, then try the new code again.";
+    if (result && result.reason === "recovery-pending") return "Finish restoring your previous import first: paste UNDO in " + AT + ", then try the new code again.";
     if (result && result.reason === "undo-save-failed") return "Import stopped — your recovery copy could not be saved. Free browser storage, then try the code again.";
-    if (result && result.reason === "import-save-failed") return "Import could not be saved completely. Your recovery copy is kept: free browser storage, then paste UNDO in SETTINGS › FILES before trying again.";
-    if (result && result.reason === "undo-restore-failed") return "Restore could not be saved completely. Your recovery copy is kept: free browser storage, then paste UNDO again in SETTINGS › FILES.";
-    if (result && result.reason === "undo-cleanup-failed") return "Your previous setup / livery was restored, but recovery cleanup failed. Free browser storage, then paste UNDO again in SETTINGS › FILES to finish.";
+    if (result && result.reason === "import-save-failed") return "Import could not be saved completely. Your recovery copy is kept: free browser storage, then paste UNDO in " + AT + " before trying again.";
+    if (result && result.reason === "undo-restore-failed") return "Restore could not be saved completely. Your recovery copy is kept: free browser storage, then paste UNDO again in " + AT + ".";
+    if (result && result.reason === "undo-cleanup-failed") return "Your previous setup / livery was restored, but recovery cleanup failed. Free browser storage, then paste UNDO again in " + AT + " to finish.";
     return "That share code is incomplete or corrupt.";
   }
 
