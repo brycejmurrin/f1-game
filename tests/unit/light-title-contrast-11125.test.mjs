@@ -439,10 +439,10 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
       ...decls(sheet("css/dialogs.css"), FILLED),
       ...decls(sheet("css/dialogs.css"), FILLED, "@supports (color: oklch(from red l c h))"),
     ]);
-    assert.equal(ramps.get("--fill-dark-0"), "color-mix(in oklab, var(--red-fill) 76%, #fff)", "primary light stop");
-    assert.equal(ramps.get("--fill-dark-0-hot"), "color-mix(in oklab, var(--red-fill) 58%, #fff)", "hot light stop");
+    assert.equal(ramps.get("--fill-dark-0"), "color-mix(in oklab, var(--red-fill) 76%, var(--ink-on-accent))", "primary light stop");
+    assert.equal(ramps.get("--fill-dark-0-hot"), "color-mix(in oklab, var(--red-fill) 58%, var(--ink-on-accent))", "hot light stop");
     assert.equal(ramps.get("--fill-dark"), "linear-gradient(135deg in oklab, var(--fill-dark-0), var(--red-fill))");
-    assert.equal(ramps.get("--fill-dark-hot"), "linear-gradient(135deg in oklab, var(--fill-dark-0-hot), color-mix(in oklab, var(--red-fill) 90%, #fff))");
+    assert.equal(ramps.get("--fill-dark-hot"), "linear-gradient(135deg in oklab, var(--fill-dark-0-hot), color-mix(in oklab, var(--red-fill) 90%, var(--ink-on-accent)))");
     const shipped = decls(TOKENS, ":root");
     const warmFilled = decls(sheet("css/dialogs.css"), `:root[data-ui-theme="dark"]${DARK_INK} ${FILLED}`);
     assert.equal(warmFilled.get("--menu-accent-ink"), "var(--bg)");
