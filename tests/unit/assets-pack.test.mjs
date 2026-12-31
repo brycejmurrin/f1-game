@@ -2892,12 +2892,24 @@ test("GLX material ownership preserves reused textures and releases aliases once
 // ---------------------------------------------------------------------------
 // Pack hygiene (front half, adjacent to #4028 — does not touch the GPU load
 // path). data/packs/model-index.json classifies every committed model key;
-// js/assets/pack-index.mjs exports diffRoleIndex (test-only diff against a live
-// manifest); rememberPack in js/render/shared/assets.js prunes dead keys / stale md5s.
+// diffRoleIndex below diffs it against a live manifest; rememberPack in js/render/shared/assets.js prunes dead keys / stale md5s.
 // ---------------------------------------------------------------------------
 const ROLE_INDEX_PATH = path.join(ROOT, "data", "packs", "model-index.json");
-const { diffRoleIndex } =
-  await import(pathToFileURL(path.join(ROOT, "js/assets/pack-index.mjs")).href);
+function diffRoleIndex(roleIndex, live, roles = ["placed", "kit_catalog", "nature_bake"]) {
+  const roleSet = new Set(roles);
+  const idxModels = (roleIndex && roleIndex.models) || {};
+  const liveModels = (live && live.models) || {};
+  const indexIds = Object.keys(idxModels);
+  const liveIds = Object.keys(liveModels);
+  const indexOnly = indexIds.filter((id) => !Object.prototype.hasOwnProperty.call(liveModels, id));
+  const liveOnly = liveIds.filter((id) => !Object.prototype.hasOwnProperty.call(idxModels, id));
+  const badRole = [];
+  for (const id of indexIds) {
+    const role = idxModels[id] && idxModels[id].role;
+    if (!roleSet.has(role)) badRole.push(`${id}:${role}`);
+  }
+  return { indexOnly, liveOnly, badRole };
+}
 
 function sceneryPlacedModelIds() {
   const ids = new Set();
