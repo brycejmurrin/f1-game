@@ -192,6 +192,23 @@ test("the pause card's career brief reads Career.objectiveMet on settleRound's c
   assert.equal(career.objectiveStatus(G), "", "a loaded save that is not being raced shows nothing");
 });
 
+test("#16090: a points brief reads ON TARGET from lap 1, never the shortened-race table", () => {
+  // What the real pair answers on lap 1 of a live race: a run under two laps, which pays nothing.
+  const { career } = boot({
+    Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
+    RaceControl: { shortRun: () => ({ laps: 0, of: 20 }) },
+    SeasonCal: { payTable: (table, _scoring, run) => (run ? [] : table) },
+    Career: { scored: SCORED, inCareer: () => true, data: () => ({ team: "haas", season: { round: 1 } }),
+      objectiveFor: () => ({ type: "points", value: 1 }), objectiveLabel: () => "Score championship points", objectiveMet: (_o, ctx) => ctx.pts > 0 },
+  });
+  const p = { team: { id: "haas" }, lap: 1 };
+  const field = Array.from({ length: 11 }, () => ({ team: { id: "ferrari" }, lap: 1 }));
+  const G = { player: p, session: "race", lapsTarget: 20, cars: [p, ...field], ranked: [p, ...field] };
+  assert.equal(career.objectiveStatus(G), "OBJECTIVE · SCORE CHAMPIONSHIP POINTS · ON TARGET");
+  G.ranked = [...field, p];
+  assert.equal(career.objectiveStatus(G), "OBJECTIVE · SCORE CHAMPIONSHIP POINTS · NOT YET", "P12 is out of the points");
+});
+
 test("pause-card brief keeps a retired team-mate in order (not last-by-absence)", async () => {
   const careerSrc = fs.readFileSync(new URL("../../js/career/career.js", import.meta.url), "utf8");
   const objectiveMet = objectiveMetOf(careerSrc);

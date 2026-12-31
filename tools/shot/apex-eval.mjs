@@ -137,6 +137,7 @@ for (let i = 0; i < argv.length; i++) {
     try { exprs = parseExprs(x[1] != null ? x[1] : argv[++i]); } catch (e) { console.error(`apex-eval: ${e.message}`); process.exit(2); }
     continue;
   }
+  if (a === "--") { if (i + 1 < argv.length) rest.push(argv[++i]); continue; }   // the next argument is a value, never a flag
   const m = /^--backend(?:=(.*))?$/.exec(a);
   if (m) { backend = m[1] != null ? m[1] : argv[++i]; backendPinned = true; continue; }
   if (a.startsWith("--")) {

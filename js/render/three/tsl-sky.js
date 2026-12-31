@@ -309,7 +309,7 @@
     const W = typeof ctx !== "undefined" && ctx && ctx.weatherStyle ? {
       style: null, bearing: v2(), rainDir: v2(), front: uniform(0), curtain: uniform(0), glow: uniform(0), form: uniform(0),
       deckSky: uniform(new THREE.Vector3(1, 1, 1)), deckBase: uniform(new THREE.Vector3(1, 1, 1)),
-      layers: uniform(new THREE.Vector4(0, 0, 0, 0)),
+      downpour: uniform(0), layers: uniform(new THREE.Vector4(0, 0, 0, 0)),
       bank: uniform(new THREE.Vector4(0, 0, 0, 0)), tint: uniform(new THREE.Vector3(1, 1, 1)),
     } : null;
     /* SKY ATMO switch, decided once at factory time (a compile-time branch: off, the graph below is
@@ -819,6 +819,7 @@
         const style = W.style = sky.weatherStyle || null;
         W.bearing.value.set(style ? style.bearingX : 0, style ? style.bearingZ : 0);
         W.rainDir.value.set(style ? (style.curtainX ?? style.bearingX) : 0, style ? (style.curtainZ ?? style.bearingZ) : 0);
+        W.downpour.value = style?.downpour ?? 0;
         W.front.value = style ? style.front : 0;
         W.curtain.value = style ? style.curtain : 0;
         W.glow.value = style ? style.glow : 0;
@@ -1367,6 +1368,15 @@
             // Keep moonlight and the flash independent of this colour split.
             lit.mulAssign(mix(W.deckSky, W.deckBase, thick.mul(0.82).add(0.10)));
             lit.mulAssign(shelf.mul(0.47).oneMinus().mul(bank.sub(crown).mul(0.43).oneMinus()));
+            // Separate the rain core from the brighter trailing edge. The
+            // same cloud field drives both so the break travels with the deck.
+            If(W.downpour.greaterThan(0.001), () => {
+              const core = smoothstep(0.24, 0.76, f.add(sector.sub(0.5).mul(0.26)));
+              const depth = W.bank.y.mul(0.22).add(W.front.mul(0.21)).add(0.19);
+              const edge = smoothstep(0.03, 0.26, up).oneMinus().mul(sector.oneMinus());
+              const relief = edge.mul(0.48).add(0.19).sub(core.mul(depth.add(0.19)));
+              lit.mulAssign(relief.mul(W.downpour).add(1.0));
+            });
             const capLight = sd.mul(sd).mul(nightSky.oneMinus()).mul(overcast.mul(0.77).oneMinus());
             lit.addAssign(D.silverCol.mul(crown).mul(capLight).mul(0.46));
           }
@@ -1529,14 +1539,27 @@
         c.assign(mix(c, sand, bank.mul(smoothstep(0.12, 0.85, along)).mul(optics.x).mul(0.77)));
       });
 
-      // Wind-slanted virga at a distance. A single angular noise tap keeps the shafts
-      // vertically coherent; the foreground, road and cockpit never receive this veil.
+      // A translucent sheet and darker slanted shafts share one noise
+      // sample. Keep the angular envelope on the local cell, even when it
+      // crosses the prevailing front. No samples below the horizon or at zero.
       const rainAlong = W ? dot(dir.xz, W.rainDir).toVar() : null;
-      if (W) If(W.curtain.greaterThan(0.001).and(up.greaterThan(0.0)).and(up.lessThan(0.26)).and(rainAlong.greaterThan(0.3)), () => {
-        const streak = vnoise(dir.xz.add(vec2(W.rainDir.y, W.rainDir.x.negate()).mul(up.mul(0.19)))
-          .mul(32.0).add(D.drift1.mul(4.0)));
-        const fall = smoothstep(0.0, 0.032, up).mul(smoothstep(0.08, 0.26, up).oneMinus());
-        const veil = W.curtain.mul(smoothstep(0.3, 0.94, rainAlong)).mul(fall).mul(streak.mul(0.48).add(0.32));
+      if (W) If(W.curtain.greaterThan(0.0).and(up.greaterThan(0.0)).and(up.lessThan(0.36)).and(rainAlong.greaterThan(0.12)), () => {
+        const across = vec2(W.rainDir.y, W.rainDir.x.negate());
+        // Flatten the projection at height to keep the shafts coherent.
+        // Long, wind-stretched banks lean farther than compact tropical cells.
+        const lean = W.form.mul(-0.27).add(0.44);
+        const uv = normalize(dir.xz).add(across.mul(up.mul(lean)));
+        const streak = vnoise(uv.mul(W.bank.x.mul(3.0).add(10.0)).add(D.drift1.mul(4.0))).toVar();
+        const plume = smoothstep(0.21, 0.80, streak).toVar();
+        const height = W.bank.y.mul(0.095).add(0.18).add(plume.mul(0.08)).toVar();
+        const rise = smoothstep(0.0, 0.032, up);
+        const sheet = smoothstep(0.12, 0.90, rainAlong).mul(smoothstep(0.055, height, up).oneMinus());
+        const shaft = smoothstep(0.34, 0.94, rainAlong).mul(smoothstep(0.10, height, up).oneMinus());
+        // Mean opacity near the cell centre stays about 0.56. Denser
+        // convective rain gets deeper gaps without brightening the veil.
+        const contrast = W.form.mul(0.21).add(0.41);
+        const core = plume.sub(0.5).mul(contrast).add(0.35);
+        const veil = W.curtain.mul(rise).mul(sheet.mul(0.21).add(shaft.mul(core)));
         c.assign(mix(c, D.horizonO.mul(0.53).add(vec3(0.12, 0.14, 0.18).mul(flash)), veil));
         // Red on the outside (~42 degrees), violet inside (~40 degrees).
         // Measure from the antisolar direction and reveal only wet segments.

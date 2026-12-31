@@ -260,6 +260,72 @@ CLIPS['console'] = dict(dir='in', extra=3.6, label='CONSOLATION CREW', result='f
            K(p + 1.8, lean=.30, handY=.98, reach=.30), K(p + 2.9, lean=.30), K(p + 3.2, lean=.06, handY=1.12, reach=.32), prop='tablet'),
 ])
 
+# Optional job sequences. Bake only used controls into the lazy scene table.
+library = json.loads(Path(__file__).with_name('crew-actions.json').read_text())
+EXPRESS = ['nod', 'turn', 'transfer', 'grip']
+DEF.update(dict.fromkeys(EXPRESS, 0))
+
+def job(action, side, z, start, duration, prop='none', distance=1.44):
+    name = action + ('.L' if side > 0 else '.R')
+    rows = library['clips'][name]
+    yaw = -side * PI / 2
+    ready = TABLET if prop == 'tablet' else dict(STAND, handY=.97, reach=.29, hold=1) if prop == 'gun' else STAND
+    keys = [K(0, **ready), K(start-.91), K(start-.37, x=side*distance)]
+    for j in range(0, 25, 3):
+        pose = dict(zip(library['channels'], rows[j]))
+        # Project onto the rigid arm's reachable disc, including the low work poses.
+        dy, dz = pose['handY'] + pose['crouch'] - 1.38, pose['reach'] - pose['lean']
+        scale = min(1, .592 / max(.001, math.hypot(dy, dz)))
+        pose['handY'] -= dy * (1-scale)
+        pose['reach'] -= dz * (1-scale)
+        keys.append(K(start + duration*j/24, **pose))
+    end = start + duration
+    keys.extend([K(end+.39, **ready, **dict.fromkeys(EXPRESS, 0)), K(end+1.04, x=side*2.12)])
+    a = walker(side*2.12, z, yaw, *keys, prop=prop)
+    if action in ('pushback', 'brace'):
+        # Set hands on the rears as the car slows. Track its last 65 cm
+        # with a lateral step before bracing it on the parking marks.
+        a['keys'] = [K(0, x=side*2.12, z=z+.65, yaw=yaw), K(6.85),
+                     K(7.55, x=side*distance), K(7.96, **HUB),
+                     *[K(t, z=z+car_in(t)[1]) for t in (7.97,8.07,8.18,8.29,8.4)],
+                     K(8.62, **HUB)] + keys[3:]
+    a['express'] = True
+    return a
+
+# Stagger anticipation, work and withdrawal across the two sides of the car.
+# Each slot is (task, side, longitudinal station, optional equipment).
+def situation(name, label, direction, *roles, result=None):
+    start = home_tl(result)['park'] if result else (8.4 if direction=='in' else .45)
+    actors = [job(task, side, z, start + 1 + lag, span, *equipment)
+              for (task, side, z, *equipment), lag, span in
+              zip(roles, (.05,.31,.14,.44,.23,.51), (2.13,1.78,2.27,1.62,1.88,1.97))]
+    c = dict(dir=direction, extra=4.6 if direction=='in' else 2.9, mix=False, label=label, actors=actors)
+    if result: c['result'] = result
+    CLIPS[name] = c
+
+situation('coldstart','COLD START','out', ('starter',1,-1.85), ('blower',-1,-1.45),
+          ('headset',1,.24), ('clear',-1,2.44))
+situation('practice','PRACTICE RETURN','in', ('tyrecheck',1,1.7), ('inspect',-1,-1.72),
+          ('clipboard',-1,.35,'tablet'), ('sensor',1,-1.6))
+situation('qualifying','QUALIFYING RELEASE','out', ('radio',1,.12), ('signal',-1,2.65),
+          ('tyreopen',-1,-1.74), ('clear',1,1.84))
+situation('wingtrim','FRONT WING TRIM','out', ('wingadjust',1,2.59,'gun'), ('wingkneel',-1,2.59),
+          ('measure',1,1.35), ('nod',-1,.1))
+situation('repair','DAMAGE ASSESSMENT','in', ('floorcheck',-1,.05), ('winglift',1,2.56),
+          ('lowbolt',1,-1.71,'gun'), ('point',-1,2.3), ('clipboard',1,.12,'tablet'))
+situation('rainchange','WET TYRE SERVICE','in', ('torque',-1,1.7,'gun'), ('tyreplace',1,1.7),
+          ('drill',1,-1.7,'gun'), ('tyrebrake',-1,-1.7), ('guide',1,.18))
+situation('pushback','PUSH BACK','in', ('pushback',1,-1.7), ('brace',-1,-1.7),
+          ('stop',1,2.6), ('slow',-1,2.6))
+situation('scales','WEIGHBRIDGE CHECK','in', ('measure',1,1.75), ('clipboard',-1,.23,'tablet'),
+          ('cable',-1,-1.75), ('hold',1,-.32))
+situation('doublebay','DOUBLE STACK HOLD','out', ('stop',-1,2.65), ('tyrecarry',1,-1.6),
+          ('radio',-1,-.4), ('come',1,2.62), ('watch',1,.13))
+situation('victory','WINNING RETURN','in', ('fistpump',1,1.64), ('cheer',-1,.08),
+          ('clap',1,-1.6), ('wave',-1,1.78), ('cheer',1,.15), ('clap',-1,-1.72), result='win')
+situation('retirement','RETIREMENT DEBRIEF','in', ('slump',1,.23), ('console',-1,.09),
+          ('sigh',1,-1.72), ('clipboard',-1,-1.7,'tablet'), result='dnf')
+
 def clip_len(name, c):
     if 'len' in c: return c['len']
     if 'result' in c: return home_tl(c['result'])['base'] + c['extra']
@@ -305,7 +371,7 @@ for name, c in CLIPS.items():
             elif k == 'yaw': e.rotation_euler = (0, 0, state['yaw']); e.keyframe_insert('rotation_euler', index=2, frame=f)
             else: e[k] = float(state[k]); e.keyframe_insert(data_path='["%s"]' % k, frame=f)
             last[k] = t
-        for k in ['loc', 'yaw'] + CH: key(k, 0.0)
+        for k in ['loc', 'yaw'] + CH + (EXPRESS if a.get('express') else []): key(k, 0.0)
         for t, ch in sorted(a['keys'], key=lambda kc: kc[0]):
             if 'car' in ch: segments.append(t)   # the attached member's release time
             groups = {('loc' if k in ('x', 'z') else k) for k in ch if k != 'car'}
@@ -323,9 +389,7 @@ def r(v, n=3): return round(float(v), n)
 def world_of(c, a, t):
     """World (x, z, yaw) at t: the Empty's evaluated transform, carried by the car
     proxy until its release key when it is attached (the PUSH-OUT crew)."""
-    scene.frame_set(int(math.floor(1 + t * FPS)), subframe=(1 + t * FPS) % 1)
-    e = a['_obj']; lx, ly = e.matrix_world.translation.x, e.matrix_world.translation.y
-    x, z, yaw = lx, -ly, e.matrix_world.to_euler().z
+    x, z, yaw = a['_sample'][t][:3]
     if a['car'] == 'local':   # car-frame keys (nose +Z), the car frozen at its release pose after it
         cx, cz, cy = car_pose(c, min(t, a['_release'])); co, si = math.cos(cy), math.sin(cy)
         return cx + x * co + z * si, cz - x * si + z * co, yaw + cy
@@ -348,6 +412,23 @@ def thin(pairs, tol=.01):
             j += 1
         out.append(pairs[j]); i = j
     return out
+
+# One scene evaluation services every actor at each shared 60 Hz mark.
+# Preserve Blender's evaluated transforms, including subframe rounding.
+timeline = {}
+for name, c in CLIPS.items():
+    length = clip_len(name, c)
+    for a in c['actors']:
+        a['_sample'] = {}
+        for j in range(int(length * 60) + 2):
+            timeline.setdefault(min(length, j / 60), []).append(a)
+for t, cast in timeline.items():
+    scene.frame_set(int(math.floor(1 + t * FPS)), subframe=(1 + t * FPS) % 1)
+    for a in cast:
+        e = a['_obj']
+        m = e.matrix_world
+        a['_sample'][t] = (m.translation.x, -m.translation.y, m.to_euler().z,
+                           e['crouch'], e['lean'], e['handY'], e['reach'])
 
 clips_out = {}; max_reach = 0.0; worst = ''
 for name, c in CLIPS.items():
@@ -373,7 +454,7 @@ for name, c in CLIPS.items():
                 dx, dz = x - prev[0], z - prev[1]; walk -= dx * math.sin(yaw) + dz * math.cos(yaw)
             prev = (x, z, yaw); wt[t] = walk
         def nearest(t): return min(keys_t, key=lambda k: abs(k - t))
-        for k in ['x', 'z', 'yaw', 'walk'] + CH:
+        for k in ['x', 'z', 'yaw', 'walk'] + CH + (EXPRESS if a.get('express') else []):
             seq = []
             for t in (times if k in ('x', 'z', 'yaw', 'walk') else
                       sorted({(kp.co.x - 1) / FPS for fc in e.animation_data.action.fcurves if fc.data_path == '["%s"]' % k for kp in fc.keyframe_points})):
@@ -390,8 +471,7 @@ for name, c in CLIPS.items():
             ch[k] = [v for p in keep for v in p]
         # Validation: every hand target within the two-bone arm span (0.6 m).
         for t in keys_t[::6]:
-            scene.frame_set(int(math.floor(1 + t * FPS)), subframe=(1 + t * FPS) % 1)
-            crouch, lean, hy, hz = e['crouch'], e['lean'], e['handY'], e['reach']
+            crouch, lean, hy, hz = a['_sample'][t][3:]
             sy = .95 + .43 - crouch
             d = math.hypot(hy - sy, hz - lean)
             if d > max_reach: max_reach, worst = d, '%s actor %d t=%.2f (crouch %.2f lean %.2f handY %.2f reach %.2f)' % (name, len(actors), t, crouch, lean, hy, hz)
@@ -401,7 +481,7 @@ for name, c in CLIPS.items():
         if k in c: clips_out[name][k] = c[k]
 assert max_reach < .66, 'a hand target exceeds the arm span: %.3f at %s' % (max_reach, worst)
 
-source_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+source_hash = hashlib.sha256(Path(__file__).read_bytes() + Path(__file__).with_name('crew-actions.json').read_bytes()).hexdigest()
 blend = out / 'crew-choreo.blend'; scene.frame_set(1); bpy.ops.wm.save_as_mainfile(filepath=str(blend))
 meta = dict(authoring='Blender ' + bpy.app.version_string, sourceSHA256=source_hash, maxHandTarget=r(max_reach),
             clips={k: dict(len=v['len'], actors=len(v['actors'])) for k, v in clips_out.items()})
@@ -433,7 +513,13 @@ def splice(rel, marker, block):
 if opts.write_runtime:   # the key tables are lazy (js/garage/garage-data.js); the eager crew-choreo.js keeps the index
     splice('js/garage/garage-data.js', 'blender-choreo', '  // @blender-choreo:start\n  // ' + meta['authoring'] + '; tools/gen/blender/crew-choreo.py; SINE ease-in-out keys.\n'
            '  // Source SHA256: ' + source_hash + '\n  const CLIPS = ' + json.dumps(clips_out, separators=(',', ':')) + ';\n')
-    index = {cid: {k: v for k, v in c.items() if k != 'actors'} for cid, c in clips_out.items()}
-    splice('js/garage/crew-choreo.js', 'blender-choreo-index', "  // @blender-choreo-index:start\n  // tools/gen/blender/crew-choreo.py: each clip's direction, timing and label; the key tables are js/garage/garage-data.js (lazy).\n"
-           '  const CLIPS = ' + json.dumps(index, separators=(',', ':')) + ';\n')
+    # Delimited rows avoid repeating the field names on the boot path.
+    rows = []
+    for cid, c in clips_out.items():
+        row = [cid, c['dir'], c['extra'], c['len'], c['label']]
+        if c.get('mix') is False: row.append(c.get('result', '-'))
+        assert all(',' not in str(v) and '|' not in str(v) for v in row)
+        rows.append(','.join(map(str, row)))
+    splice('js/garage/crew-choreo.js', 'blender-choreo-index', "  // @blender-choreo-index:start\n"
+           '  const ROWS = ' + json.dumps('|'.join(rows)) + ';\n')
 print(json.dumps(dict(blend=str(blend), clips=meta['clips'], maxHandTarget=meta['maxHandTarget'])))

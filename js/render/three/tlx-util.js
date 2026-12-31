@@ -527,6 +527,18 @@ const TLXUtil = (function () {
       s.tintR = clamp(1 + warmth, 0.6, 1.4);
       s.tintG = 0.93 + 0.12 * s.humidity + 0.05 * dawn - 0.13 * dusk - 0.09 * s.night * s.glow;
       s.tintB = clamp(1 - warmth + 0.11 * storm, 0.6, 1.4);
+      // The leading edge scatters blue-green light in deep, humid columns.
+      // Low desert sheets retain suspended ochre. Rain adds no low-sun
+      // or lamp hue here: warmth above and the lobes below already carry it.
+      s.downpour = rain;
+      if (rain > 0) {
+        const mineral = climate[8] * (1 - 0.44 * storm);
+        const canopy = s.tower * s.humidity;
+        const heat = 0.29 * mineral - 0.17 * canopy;
+        s.tintR = clamp(s.tintR + rain * heat, 0.6, 1.4);
+        s.tintG = clamp(s.tintG + rain * (0.24 * canopy - 0.12 * s.mist - 0.13 * storm), 0.6, 1.4);
+        s.tintB = clamp(s.tintB - rain * (heat + 0.14 * canopy), 0.6, 1.4);
+      }
       // Preserve the hue separation between sky, horizon and ground. Fog
       // desaturates these lobes. Pavement water replaces diffuse ground
       // bounce with sky light. Never write back into a shared preset vector.
