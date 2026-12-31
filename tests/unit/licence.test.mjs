@@ -262,3 +262,18 @@ test("the Trophy Cabinet lists keep room for a two-digit marker", () => {
   assert.ok(pad(":is(#trophy-cabinet-ladder, #trophy-cabinet-list)") >= 2, "both ordered lists: two digits and the dot fit");
   assert.ok(pad("#trophy-cabinet-ladder ul") > 0, "the nested checklist is indented too");
 });
+
+test("Trophy Cabinet omits redundant dash prefixes and uses a paragraph for empty state (#16203)", () => {
+  const doc = fakeDoc();
+  const Dom = { el: (tag, cls, text) => { const n = doc.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; } };
+  const { L } = load(null, { Dom });
+  L.openCabinet(doc);
+  const ladder = doc.getElementById("trophy-cabinet-ladder");
+  assert.ok(ladder && ladder.children.length > 0, "ladder populated");
+  for (const li of ladder.children) {
+    assert.ok(!li.textContent.startsWith("– "), "tier item should not prepend dash: " + li.textContent);
+  }
+  assert.equal(doc.getElementById("trophy-cabinet-list"), null, "no <ol> when no trophies earned");
+  const empty = doc.getElementById("trophy-cabinet-empty");
+  assert.ok(empty && String(empty.tagName).toUpperCase() === "P" && /No trophies yet/.test(empty.textContent), "empty state is a <p>");
+});
