@@ -4373,8 +4373,9 @@ function livePace(h, own) {
   h.context.driveTune = Object.assign(h.net.driveTune, { PACE: own }); h.context.GameCams = { init() {} }; h.context.vTop = () => 1;
   const g = vm.runInContext("({ " + accessor + " })", h.context, { filename: absSrc(GAME_REL) });
   Object.defineProperty(h.G, "PACE", Object.assign(Object.getOwnPropertyDescriptor(g, "PACE"), { configurable: true }));
-  h.elements.set("pm-pace", { id: "pm-pace", disabled: false });
-  return h.elements.get("pm-pace");
+  const slider = { disabled: false };   // the slider itself: steer-presets.test.mjs
+  h.context.SteerTuning = { roomPace(v) { slider.disabled = !!v; } };
+  return slider;
 }
 
 test("#16043 N1: a guest races at the host's OVERALL SPEED and gets its own back on leave", async () => {

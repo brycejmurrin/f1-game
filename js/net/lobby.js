@@ -889,8 +889,8 @@ const NetLobby = (function () {
     // set, game.js's PACE setter keeps a slider or preset write in ownPace, which comes back when it is cleared (0).
     const tune = deps.driveTune || {}, paceOk = (v) => Number.isFinite(v) && v >= 0.05 && v <= 3;
     function holdPace(v) {
-      const mine = tune.roomPace ? tune.ownPace : G.PACE, slider = $("pm-pace");
-      tune.roomPace = v; G.PACE = mine; if (slider) slider.disabled = !!v;   // a drag would move nothing
+      const mine = tune.roomPace ? tune.ownPace : G.PACE;
+      tune.roomPace = v; G.PACE = mine; SteerTuning.roomPace(v);   // its slider shows the room's value, and a drag would move nothing
     }
     const freePace = () => { if (tune.roomPace) holdPace(0); };
 
