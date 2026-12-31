@@ -345,3 +345,30 @@ test("the results pane pins 4, 2 or 1 rows by its height, and holds the count in
   assert.deepEqual([[6.1, "4"], [6.4, "2"], [4.1, "2"], [4.4, "1"]].map((a) => pinsAt(...a)), ["4", "2", "2", "1"], "held");
   assert.deepEqual([[5.9, "4"], [6.6, "2"], [3.9, "2"], [4.6, "1"]].map((a) => pinsAt(...a)), ["2", "4", "1", "2"], "moved");
 });
+
+test("#16098 D3: every stint bar wears the colour of its compound letter, never the team's sidewall", () => {
+  const h = boot();
+  ensureM4(h.ctx);
+  for (const f of ["js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"]) vm.runInContext(src(f), h.ctx, { filename: absSrc(f) });
+  const { Parts, TyreModel } = h.ctx, options = Parts.CATALOG.find((c) => c.id === "tyres").options;
+  const classes = Object.values(TyreModel.AI_CLASS), colourOf = (code) => h.G.cssCol(classes.find((t) => t.code === code).colour);
+  const bar = (rec) => {
+    const c = { driverId: "p", code: "PPP", name: "P", team, isPlayer: true, finished: true, lap: 6, finishT: 400, penalty: 0, gridPos: 1, best: 80 };
+    h.G.player = c; h.G.cars = [c]; h.els.resultsTable.children.length = 0;
+    h.G.tyres = { on: () => true, stints: () => [{ code: rec.code, id: rec.id, colour: rec.colour, lap0: 0, lap1: 5, laps: 5 }] };
+    h.api.buildResults([c]);
+    return h.els.resultsTable.querySelectorAll(".res-stint")[0].style.background;
+  };
+  const teams = Object.entries(Parts.FACTORY_PRESETS);
+  assert.equal(teams.length, 11);
+  let painted = 0;
+  for (const [id, preset] of teams) {
+    const rec = TyreModel.optionRecord(options.find((o) => o.id === preset.tyres));
+    if (h.G.cssCol(rec.colour) !== colourOf(rec.code)) painted++;
+    assert.equal(bar(rec), colourOf(rec.code), id + ": " + rec.code);
+  }
+  assert.ok(painted > 0, "the 3D tyre still carries the team's band");
+  // A rival's set, and a real race's stint, are class records already: unchanged.
+  for (const cls of Object.keys(TyreModel.AI_CLASS)) assert.equal(bar(TyreModel.classRecord(cls)), h.G.cssCol(TyreModel.classRecord(cls).colour), cls);
+  assert.equal(bar({ code: "HS", colour: [1, 0, 1] }), "rgb(1,0,1)", "a letter with no class keeps its own colour");
+});

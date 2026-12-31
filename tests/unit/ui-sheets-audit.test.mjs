@@ -1522,7 +1522,8 @@ test("a career round whose save was refused says so, with the reason and the rac
   assert.ok(refused.text.startsWith("ROUND " + (refused.round + 1) + " NOT SAVED | This career changed in another tab. No points or credits"), refused.text);
   assert.ok(refused.title.startsWith("ROUND " + (refused.round + 1) + " "), "the rolled-back season still names the raced round: " + refused.title);
   assert.equal(refused.box.getAttribute("data-say"), "", "spoken with the sheet");
-  assert.ok(build({ ok: false, reason: "newer-version" }).text.includes("This career could not be saved."));
+  assert.ok(build({ ok: false, reason: "newer-version" }).text.includes("A newer version of the game saved this career. Reload to update."));
+  assert.ok(build({ ok: false, reason: "quota" }).text.includes("This career could not be saved."));
   assert.ok(build({ ok: false, reason: "writer-elsewhere" }).text.includes("Another tab or window is saving"));
   assert.ok(refused.labels.includes("DRIVERS — THIS ROUND NOT COUNTED"), "the standings below exclude this race: " + refused.labels);
   const saved = build({ ok: true, durable: true, reason: null });

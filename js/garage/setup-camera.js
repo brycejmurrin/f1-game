@@ -552,7 +552,7 @@ function noteResult(order, meta) {
   // A season may pay a shorter table (10-6-4: six places); a sprint and a one-off race keep resultKind's default.
   const paid = G.seasonMode && !meta?.sprint && typeof SeasonCal !== "undefined" ? SeasonCal.pointsTable().length : undefined;
   return pendingHome = { result: GarageArrival.resultKind(pos, pl.dsq || pl.retired && !ResultsStory.placeLabel(pl, pl.dnf, 0), meta?.sprint, paid), pos, at: performance.now(),
-    driver: String(pl.name || pl.code || ""), fastest: fast === pl, wet: /rain|wet|storm/.test(G.raceWeather), night,
+    driver: String(pl.name || pl.code || ""), fastest: fast === pl, wet: /rain|wet|storm|snow/.test(G.raceWeather), night,
     grid: Number.isFinite(pl.gridPos) ? pl.gridPos : null, sprint: !!meta?.sprint,
     scene: { track: t, weather: G.raceWeather || "dry", tod: G.raceTimeOfDay || "default" } };
 }
@@ -1481,7 +1481,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // Rolling in or out at NIGHT or in the WET, the rain light is on, as it is on
   // the grid (js/game.js drawRearLights); parked in the bay it stays dark. The
   // tuner's REAR LIGHT can force it on, off or flashing (GarageArrival.rearLightOn).
-  if (!concept && arriving && arriving.active && GarageArrival.rearLightOn(arriving, context.night || /rain|wet|storm/.test(String(context.weather || ""))) && CarMesh.drawRearLights)
+  if (!concept && arriving && arriving.active && GarageArrival.rearLightOn(arriving, context.night || /rain|wet|storm|snow/.test(String(context.weather || ""))) && CarMesh.drawRearLights)
     CarMesh.drawRearLights(arrivalCar, 1);
   // The moveable wings, so a player can watch active aero work before ever
   // driving — and see what their own AERO parts choice did to the flap size.

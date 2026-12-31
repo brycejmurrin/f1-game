@@ -98,7 +98,7 @@ function create(G) {
   function saveRefused() {   // a decision Career put back (#5657)
     const st = Career.saveStatus ? Career.saveStatus() : {};
     if (st.ok !== false && st.durable !== false) return false;
-    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : "STORAGE FULL") + " — NOT SAVED");
+    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : st.reason === "newer-version" ? "UPDATE REQUIRED" : "STORAGE FULL") + " — NOT SAVED");
     return true;
   }
 
@@ -1199,9 +1199,9 @@ function create(G) {
     body.appendChild(head(preview.moving ? "COMPARE YOUR MOVE" : "COMPARE YOUR RENEWAL"));
     const card = el("div", "cr-card");
     card.append(row("Team", preview.teamName), row("Teammate", preview.teammate ? preview.teammate.name + " · " + preview.teammate.code : "No second seat"),
-      row("Term", preview.deal.years + " seasons"), row("Salary / point bonus", preview.deal.salary + " / " + preview.deal.bonusPt + " cr"),
-      row("Goal", Career.goalLabel(preview.deal.goal)), row("Fitted budget cap", preview.currentCap + " → " + preview.cap + " cr"),
-      row("Retained credits / facility", preview.retained.money + " cr / level " + preview.retained.facility));
+      row("Term", preview.deal.years + " seasons"), row("Salary / point bonus", I18n.n(preview.deal.salary) + " / " + I18n.n(preview.deal.bonusPt) + " cr"),
+      row("Goal", Career.goalLabel(preview.deal.goal)), row("Fitted budget cap", I18n.n(preview.currentCap) + " → " + I18n.n(preview.cap) + " cr"),
+      row("Retained credits / facility", I18n.n(preview.retained.money) + " cr / level " + preview.retained.facility));
     card.appendChild(el("p", "cg-p", "Your personal driver development is retained. " + (preview.moving ? "The destination works build replaces your researched and fitted parts." : "Your researched and fitted parts are retained.")));
     // An option id is only unique inside its category ("sport" is brakes AND suspension, #8399): scope the lookup.
     const catOf = (catId) => Parts.CATALOG.find((c) => c.id === catId);
@@ -1323,7 +1323,7 @@ function create(G) {
         el("span", "co-offer-tag", staying ? "REVIEW RENEWAL" : "REVIEW MOVE"),
         el("span", "co-offer-terms",
           o.years + (o.years === 1 ? " season" : " seasons") + " · " +
-          o.salary + " cr / round"),
+          I18n.n(o.salary) + " cr / round"),
         el("span", "co-offer-terms", Career.goalLabel(o.goal)));
       b.onclick = () => {
         if (G.soundOn) GameAudio.uiSelect();

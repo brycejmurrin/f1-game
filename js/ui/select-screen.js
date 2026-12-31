@@ -98,7 +98,7 @@ store.subscribe((change) => {
 });
 
 const retrySave = () => {
-  const readOnlySave = (r) => r && (r.reason === "ended" || r.reason === "calendar-unavailable" || r.reason === "unknown circuit");
+  const readOnlySave = (r) => r && (r.reason === "ended" || r.reason === "newer-version" || r.reason === "calendar-unavailable" || r.reason === "unknown circuit");
   const saves = [];
   const career = typeof Career === "undefined" ? null : Career;
   if (career?.data?.() &&

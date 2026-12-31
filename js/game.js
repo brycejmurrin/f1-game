@@ -2857,7 +2857,7 @@ function startRace() {
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
   const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
     (current) => startRaceBody(current, room), () => key === entrySettings(),
-    (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
+    (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce(UpdateCheck.blocksLazyLoad({ quiet: true }) ? "UPDATE READY — RELOAD TO CONTINUE" : "COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
   // those callers do not raise an unhandledrejection overlay; an awaiting agent
   // still receives the original rejecting promise and its original error.
@@ -4188,10 +4188,10 @@ function raceIntro(go) {
  *  would be a second description of the same race, free to drift from this one
  *  the next time a row is added to the card. */
 function loadingInfo() {
-  const real = realRace.intro();
+  const t = Tracks.LIST[trackIdx]; const real = realRace.intro();
   const out = {
-    track: Tracks.LIST[trackIdx], laps: drills?.laps() || raceLaps,
-    gp: real ? real.title : SeasonCal.gpName ? SeasonCal.gpName(Tracks.LIST[trackIdx]) : undefined,   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
+    track: t, laps: drills?.laps() || (isQuali() || gridFromQuali() && !quali.results() ? raceLaps : SeasonCal.lapsFor(raceLaps, season)),   // makeCars' lapsTarget (a sprint leg is shorter); a qualifying card keeps raceLaps, and openQuali() builds it before it sets `session`
+    gp: real ? real.title : SeasonCal.gpName(t),   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
     real,   // the Data Hub's real race (RealRace.intro): the event, whose car, from which lap — the announcer reads it
     weather: raceWeather, tod: raceTimeOfDay,
     // WHAT SESSION THIS IS, for the announcer (js/audio/announcer.js). It read
@@ -5959,7 +5959,7 @@ function updateCarLateral(c, dt, S) {
     // Slice 4: easy/normal visibility lift lives in AiDrive.mistakeChance (DIFF.err frozen).
     // seconds with a car within 0.6 s behind; the roll is once per braking
     // point, from a hash (never simRnd), and never while alongside a car.
-    _aiDefend.lapped = !!chaser && chaser._snapProg - c.prog < -track.total / 2;   // a chaser a lap down: no pressure (#14775), no cover
+    _aiDefend.lapped = Math.abs(chaser?._snapProg - c.prog) > track.total / 2;   // a lap apart, either way: no pressure (#14775), no cover; no chaser: NaN, false
     c.pressT = clamp((c.pressT || 0) + (!_aiDefend.lapped && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
     c.errT = Math.max(0, (c.errT || 0) - dt);
     if (_atk.toTurnIn < Math.max(c.speed, 10) * 1.2) {
@@ -8941,8 +8941,8 @@ const { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCar
     seasonUi.refreshTitle(); titleMenu.refresh();
   },
   selectCareer: () => {
-    const c = Career.data() || Career.load();
-    if (!c) return;
+    const c = Career.data() || Career.load(); if (!c) return;
+    if (Career.newerSave()) announce("UPDATE REQUIRED", 4, "info");
     season = c.season; trackIdx = Career.trackIndex();   // season: the SAME object — see endRace()
     const ti = Teams.LIST.findIndex((t) => t.id === c.team); if (ti >= 0) teamIdx = ti;   // the shared car UI shows the contract; GP preferences stay stored
     driverIdx = c.seat; careerSeat = true; clampDriverIdx();   // a hand-edited or imported save can carry any seat

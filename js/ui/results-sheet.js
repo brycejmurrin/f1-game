@@ -8,7 +8,7 @@ const tr = (dep = Object.freeze({
   get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get DailyGrid() { return typeof DailyGrid !== "undefined" ? DailyGrid : null; }, get Dom() { return typeof Dom !== "undefined" ? Dom : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
   get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; }, get RealRace() { return typeof RealRace !== "undefined" ? RealRace : null; }, get RealWeekend() { return typeof RealWeekend !== "undefined" ? RealWeekend : null; }, get ResultsStory() { return typeof ResultsStory !== "undefined" ? ResultsStory : null; },
   get ShareCardChips() { return typeof ShareCardChips !== "undefined" ? ShareCardChips : null; }, get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get SheetShape() { return typeof SheetShape !== "undefined" ? SheetShape : null; },
-  get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; },
+  get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; }, get TyreModel() { return typeof TyreModel !== "undefined" ? TyreModel : null; },
 }), (key, vars, def) => { const i18n = dep.I18n; return i18n ? i18n.t(key, vars, def) : String(def).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? vars[k] : m)); });
 const trN = (x) => { const i18n = dep.I18n; return i18n ? i18n.n(x) : x.toLocaleString(); };   // prose numbers localise; lap times and gaps stay "."-formatted
 
@@ -334,6 +334,13 @@ function badgeCard(ids) {
   return card;
 }
 
+// A set's bar wears its COMPOUND's colour, for every car: a catalogue tyre's own `colour` is the
+// team's sidewall band (a Haas HARD is red, a rival's SOFT), which belongs on the 3D tyre only.
+function stintColour(s) {
+  const model = dep.TyreModel, cls = model && Object.values(model.AI_CLASS).find((t) => t.code === s.code);
+  return cls ? cls.colour : s.colour;
+}
+
 // The car's race as a proportional bar: one segment per set, width = its share
 // of the laps that car ran. Returns NULL when TYRE WEAR is off or the car never
 // got a set, so the row keeps its exact old shape — the strip is a thing the
@@ -363,7 +370,7 @@ function stintStrip(c) {
     // An equal split while total is 0 (every car on lap 0 — a race abandoned
     // before a lap was completed) rather than a division by zero.
     seg.style.flex = String(total > 0 ? s.laps : 1);
-    seg.style.background = G.cssCol(s.colour);
+    seg.style.background = G.cssCol(stintColour(s));
     seg.title = tr("results.stints.tooltip", { code: s.code, from: trN(s.lap0), to: trN(s.lap1) }, "{code} — laps {from}-{to}");
     strip.appendChild(seg);
   });
@@ -701,6 +708,7 @@ function buildResults(order, race) {
     const r = unsavedWhy.reason;
     why.textContent = (r === "conflict" ? tr("results.notSavedConflict", null, "This career changed in another tab.")
       : /^writer-/.test(r) ? tr("results.notSavedWriter", null, "Another tab or window is saving this career.")
+      : r === "newer-version" ? tr("results.notSavedNewer", null, "A newer version of the game saved this career. Reload to update.")
       : tr("results.notSavedOther", null, "This career could not be saved."))
       + " " + tr("results.notSavedEffect", null, "No points or credits were paid; the round is still to race.");
     box.append(h, why);

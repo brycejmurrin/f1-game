@@ -336,6 +336,7 @@ const updates = UpdateCheck.create({
   safe: (asked) => G.state === "menu" && !G.netPlay.active() && !G.netLobby?.screenOpen?.()
     && !MenuSheetGate.garageOpen() && !(typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen())
     && (UiLayers.top()?.id === "overlay" || (asked && !!navigator.userActivation?.isActive)),
+  unsaved: () => MenuSheetGate.garageOpen(),   // the livery draft, under Photo Studio too (#16044 V2)
   persist: () => { Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush(); return store.mirrorFlush && store.mirrorFlush(); },
 });
 const chip = $("update-chip");
