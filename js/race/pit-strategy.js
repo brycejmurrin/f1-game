@@ -393,7 +393,7 @@ var PitStrategy = (function () {
       if (wetCls) return wetCls;
       if (!wrongTread && planned && !TyreModel.AI_CLASS[planned]?.tread) return planned;
       const dry = AiStrategy.compoundFor(lapsLeft, lifeLaps);
-      if (planned && classOfCode(c.tyre?.code) === dry && owesCompound(c)) return dry === "medium" ? "hard" : "medium";
+      if (owesCompound(c) && classOfCode(c.tyre?.code) === dry) return dry === "medium" ? "hard" : "medium";
       return dry;
     }
 
