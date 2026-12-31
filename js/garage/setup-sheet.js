@@ -456,11 +456,12 @@ function csTabKey(id, e) {
    ellipsises the subtitle kept exactly that word: a full signature build read
    "Kannapolis…" under every tab (layout audit, desktop-narrow / iPad
    landscape, 2026-09-30). The rail shows the part; the tab's aria-label and
-   the option list keep the full name. */
+   the option list keep the full name. Only a whole works name goes: dropping
+   the first word made "Keynes Floor" and "PU" (#16029 R11). */
+const WORKS = /^(Milton Keynes|Brackley|Maranello|Woking|Enstone|Viry|Faenza|Kannapolis|Grove|Silverstone|Lagonda|Neuburg|Detroit|Cadillac) /;
 function tabSub(opt) {
   if (!opt) return "";
-  const words = String(opt.label || "").split(" ");
-  return opt.tag === "SIGNATURE" && words.length > 1 ? words.slice(1).join(" ") : opt.label;
+  return opt.tag === "SIGNATURE" ? String(opt.label || "").replace(WORKS, "") : opt.label;
 }
 
 function pseudoTab(id, label, sub, flagged, spoken) {
@@ -1050,7 +1051,7 @@ function ersBatteryChipData(opt, team) {
 function statDeltaChips(opt, catId, team) {
   const wrap = document.createElement("div");
   wrap.className = "cs-opt-deltas";
-  let any = false;
+  let any = false, versus = false;
   if (catId === "ers" && team) {
     const { boostSec, otSec, regenRate } = ersBatteryChipData(opt, team);
     for (const { text, cls } of [
@@ -1068,7 +1069,7 @@ function statDeltaChips(opt, catId, team) {
   for (const d of CS_DELTA_DEFS) {
     const v = opt[d.key];
     if (v == null || v === 1) continue;
-    any = true;
+    any = versus = true;
     const chip = document.createElement("span");
     chip.className = "cs-delta " + (v > 1 ? "up" : "down");
     // The magnitude, not just the direction. `tyres/branded_wall` (+2% grip,
@@ -1090,7 +1091,12 @@ function statDeltaChips(opt, catId, team) {
     chip.className = "cs-delta up";
     chip.textContent = "▲RAIN +" + Math.round((rain[opt.wetTread] / rain[0] - 1) * 100) + "%";
     wrap.appendChild(chip);
-    any = true;
+    any = versus = true;
+  }
+  // The percentages are against the stock part; the comparison panel above the list is against the fitted one.
+  if (versus) {
+    const base = document.createElement("span"); base.className = "cs-delta"; base.textContent = "vs stock";
+    wrap.appendChild(base);
   }
   return any ? wrap : null;
 }
@@ -1471,14 +1477,21 @@ function buildLiveryCreator(container, team) {
   // event (applyPreview without defer3d) rebuilds once. A tick names its slot
   // (`dragKey`): only that row's marks can move, so only its chips are read (#13027 m1).
   const refreshPalettes = (drag, dragKey) => {
+    // The picked swatch: a white ring with a black one inside it reads on any colour. Writes only on a change.
+    const markChip = (chip, on) => {
+      if (on !== chip.classList.contains("active")) {
+        chip.classList.toggle("active", on);
+        chip.style.boxShadow = on ? "inset 0 0 0 3px #fff, inset 0 0 0 5px #000" : "";
+      }
+      attrIf(chip, "aria-pressed", String(on));
+    };
     const dragRow = drag && paletteKey !== null && dragKey != null && palRows.find((pr) => pr.key === dragKey);
     if (dragRow) {
       dragRow.sync();
       const want = (d[dragRow.key] || "").toLowerCase();
       for (const chip of dragRow.el.children) {
         const on = want === chip.dataset.csColour;
-        if (on === chip.classList.contains("active")) continue;
-        chip.classList.toggle("active", on); attrIf(chip, "aria-pressed", String(on));
+        if (on !== chip.classList.contains("active")) markChip(chip, on);
       }
       return null;
     }
@@ -1493,7 +1506,7 @@ function buildLiveryCreator(container, team) {
         const on = (d[pr.key] || "").toLowerCase() === hex;
         if (drag && on === chip.classList.contains("active")) continue;   // a drag tick moves only the old and new mark (#12477 R7)
         if (!drag) attrIf(chip, "aria-label", chipLabel(hex, pr.label));
-        chip.classList.toggle("active", on); attrIf(chip, "aria-pressed", String(on));
+        markChip(chip, on);
       }
       return null;   // unchanged chips keep their handlers and keyboard focus
     }
@@ -1512,8 +1525,7 @@ function buildLiveryCreator(container, team) {
         chip.dataset.csColour = cols[c];
         chip.title = "Use " + cols[c];
         chip.setAttribute("aria-label", chipLabel(cols[c], pr.label));
-        if ((d[pr.key] || "").toLowerCase() === cols[c]) chip.classList.add("active");
-        Dom.paintPressed(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
+        markChip(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
         chip.onclick = () => { pr.set(cols[c]); };
         pr.el.appendChild(chip);
         if (ownedFocus && (cols[c] === focusColour || (!cols.includes(focusColour) && cols[c] === (d[pr.key] || "").toLowerCase()))) replacement = chip;
@@ -1547,7 +1559,7 @@ function buildLiveryCreator(container, team) {
     const sync = () => {
       const inherited = allowNone && !d[key];
       attrIf(inp, "aria-description", inherited ? "Inherited colour" : "Custom colour " + inp.value);
-      if (off) attrIf(off, "aria-pressed", String(inherited));
+      if (off) { off.classList.toggle("active", inherited); attrIf(off, "aria-pressed", String(inherited)); }
     };
     sync();
     palRows.push({ el: pal, key, label, sync,
@@ -1620,7 +1632,7 @@ function buildLiveryCreator(container, team) {
   // ADVISE, NEVER OVERRIDE. The colour you pick for the mark is painted as
   // picked, with no hidden re-pick to a readable colour, so this note is the
   // only thing between a pale pick on a
-  // pale cover and a car with no visible mark. It names the surface, the ratio
+  // pale cover and a car with no visible mark. It names the row, the surface
   // and the fix (an OUTLINE, the same row team data uses for the same job).
   const markNote = document.createElement("div");
   markNote.className = "cs-opt-desc";   // the sheet's existing small-text style (no new class)
@@ -1637,9 +1649,9 @@ function buildLiveryCreator(container, team) {
     const weak = ratio < (LTn.MARK_FLOOR || 4.2) && rim < (LTn.MARK_FLOOR || 4.2);
     propIf(markNote, "hidden", !weak);
     if (weak) {
-      propIf(markNote, "textContent", "TEAM LOGO reads " + ratio.toFixed(1) + ":1 on ENGINE COVER — it is painted as picked. "
-        + (d.logo3 ? "The OUTLINE does not separate either; pick a darker or lighter one."
-                   : "Add an OUTLINE to keep it legible."));
+      propIf(markNote, "textContent", mSlots[0].label + " is hard to see on ENGINE COVER. It is painted as picked. "
+        + (d.logo3 ? "The OUTLINE is hard to see there too; pick a darker or lighter one."
+                   : "Add an OUTLINE to make it stand out."));
     }
   };
   wrap.appendChild(section("COCKPIT"));
@@ -1655,7 +1667,7 @@ function buildLiveryCreator(container, team) {
   const lidBaseRow = colorRow("HELMET BASE", "helmetBase", true), lidAccentRow = colorRow("HELMET ACCENT", "helmetAccent", true);
   wrap.appendChild(lidBaseRow); wrap.appendChild(lidAccentRow);
   deps.push({ row: lidBaseRow, when: lidStyled, why: NO_LID });
-  deps.push({ row: lidAccentRow, when: () => lidStyled() && d.helmetStyle !== "solid", why: "Needs a HELMET style with a stripe, cap, band or chevron" });
+  deps.push({ row: lidAccentRow, when: () => lidStyled() && d.helmetStyle !== "solid", why: "Needs a HELMET style other than TEAM or SOLID" });
   // One pill row per single-choice field: FINISH (Car3D's surface set — this
   // array and FINISH_SURFACE were two copies and the specs held a third),
   // NUMBER FONT and SPONSORS (LiveryTex's id lists). Same nodes and classes.

@@ -13,7 +13,12 @@ const GarageLiveryDesignEditor = (function () {
     pinstripes: "Pinstripes", dots: "Rivet dots", lightning: "Lightning bolts", waves: "Wave bands", sunburst: "Sunburst rays", scallops: "Scallop scales",
     herringbone: "Herringbone weave", circuit: "Circuit traces", shards: "Angular shards", pixelFade: "Pixel fade", speedlines: "Speed lines",
     // KEYLINE colour slots (LiveryDesign.KEY_SLOTS); "second" stays SECOND.
-    design: "Design", body: "Body" };
+    design: "Design", body: "Body",
+    // Ids that ran together in capitals (#16029 R6): FINISH_SURFACE, SPINE TOP, COVER BIND, FIN HANDOFF, BODY.
+    goldplate: "Gold plate", oilslick: "Oil slick", rawcarbon: "Raw carbon", carbonfade: "Carbon fade", silverfade: "Silver fade",
+    metalflop: "Metal flop", truematte: "True matte", pearlwhite: "Pearl white", jpsgold: "JPS gold", ghostpearl: "Ghost pearl",
+    midnightpurple: "Midnight purple", ultrablack: "Ultra black", alubare: "Bare aluminium", flovis: "Flow-vis", bigmark: "Big mark",
+    saddleWrap: "Saddle wrap", spineOnly: "Spine only", hardCut: "Hard cut", highnose: "High nose", stepnose: "Step nose" };
   function attach(root, draft, api) {
     let h = sessions.get(draft);
     if (!h) { h = LiveryDesign.history(draft); sessions.set(draft, h); }
@@ -163,7 +168,7 @@ const GarageLiveryDesignEditor = (function () {
       }
     }
     section("COLOUR PALETTE", "Changes body primary, accent and adjustable-pattern colours. Other painted surfaces keep their colours.", [], [palettes]);
-    section("BODY PAINT & BASE FINISH", "Body silhouette, cooling-package style, fuel details, nose and sidepods. FINISH is the whole-car default; regional INHERIT buttons use it.",
+    section("BODY SHAPE & PAINT", "Body silhouette, cooling-package style, fuel details, nose and sidepods. FINISH (in QUICK START) is the whole-car default; INHERIT uses it.",
       ["bodyStyle", "engineShape", "fuelShape", "finish", "c1", "c2", "stripe", "noseStripe", "accent", "nose", "noseFinish", "pod", "podFinish", "lower", "upper", "bodySplit"]);
     section("ENGINE COVER — SHAPE & PAINT", "The raised cover behind the cockpit. Shape, vents, base colour and finish.",
       ["cover", "coverFinish", "spineHeight", "coverVents"]);
@@ -234,7 +239,7 @@ const GarageLiveryDesignEditor = (function () {
     // handlers, dependency rules and the draft are untouched by a tab switch.
     const AREAS = [
       ["quick", "QUICK START", ["COLOUR PALETTE"]],
-      ["body", "BODY", ["BODY PAINT & BASE FINISH"]],
+      ["body", "BODY", ["BODY SHAPE & PAINT"]],
       ["cover", "ENGINE COVER", ["ENGINE COVER — SHAPE & PAINT", "SPINE TOP — ARTWORK & COLOURS", "SPINE PATTERN — SIZE & PLACEMENT", "COVER SIDES & TAIL LINK"]],
       ["wings", "WINGS", ["WINGS"]], ["fin", "TAIL FIN", ["TAIL FIN"]], ["marks", "MARKS & NUMBERS", ["TEAM MARKS & NUMBERS"]],
       ["cockpit", "COCKPIT", ["COCKPIT & CAMERA"]], ["wheels", "WHEELS", ["WHEELS & BRAKES"]],

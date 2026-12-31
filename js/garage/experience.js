@@ -141,11 +141,11 @@ const GarageExperience = (function () {
   }
 
   const signed = (v) => (v > 0 ? "+" : "") + v;
-  // "+12 cr vs fitted · 340 cr remaining · Downforce +2 / Drag -1"
+  // "+12 cr vs fitted · 340 cr remaining · ACCEL +2 / CORNERING -1 pts vs fitted"
   function comparisonText(c, cap) {
     const stats = c.deltas.filter((d) => d.value).map((d) => d.label + " " + signed(d.value));
     return signed(c.cost) + " cr vs fitted · " + (Number.isFinite(cap) ? c.remaining + " cr remaining" : "Free build")
-      + (stats.length ? " · " + stats.join(" / ") : " · Same displayed performance");
+      + (stats.length ? " · " + stats.join(" / ") + " pts vs fitted" : " · Same displayed performance");
   }
 
   function partSummary(container, team, parts, cat, current, tune, cap, frame) {
