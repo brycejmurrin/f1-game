@@ -12,7 +12,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 function load(conflicted) {
   const bag = { fitted: { aero: "a1", ers: "e1" } };
   let saves = 0;
-  const ctx = vm.createContext({ bag, careerFitted: () => bag, setupTrialSession: null, store: { get: () => ({}), set() {} },
+  const ctx = vm.createContext({ bag, careerFitted: () => bag, setupTrialSession: null, RealRace: { isWatch: () => false }, store: { get: () => ({}), set() {} },
     Career: { conflicted: () => conflicted, save: () => { saves++; } } });
   vm.runInContext(symbolSource("function getTeamParts(teamId)") + "\n" + symbolSource("function saveTeamParts(teamId, parts)")
     + "\nglobalThis.get = getTeamParts; globalThis.save = saveTeamParts;", ctx, { filename: absSrc(GAME_REL) });
@@ -49,7 +49,7 @@ test("free-play class fits survive model changes and leave the fixed daily and o
   const data = new Map();
   const ctx = vm.createContext({
     garageBuild: { model: "" }, teamIdx: 0, Teams: { LIST: [{ id: "ferrari" }, { id: "mercedes" }] },
-    careerFitted: () => null, classOn: () => true, setupTrialSession: null,
+    careerFitted: () => null, classOn: () => true, setupTrialSession: null, RealRace: { isWatch: () => false },
     store: { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) },
     Parts: { getFactorySetup: () => ({ aero: "factory" }) }
   });

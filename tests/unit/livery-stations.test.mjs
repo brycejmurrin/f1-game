@@ -229,3 +229,18 @@ test("on sculpted bodies the sidepod-top band drapes the roof's channel and crow
     }
   }
 });
+
+test("every legend's car carries that legend's own code, picked or on the grid (#16097)", () => {
+  const { ctx, T, Teams } = load();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/legends.js"), "utf8"), ctx, { filename: path.join(ROOT, "js/data/legends.js") });
+  const Legends = vm.runInContext("Legends", ctx);
+  assert.equal(Legends.LIST.length, 12);
+  for (const l of Legends.LIST) {
+    // The picker's shared slot: customTeam.syncLegendsTeam swaps the entry for the picked driver.
+    const at = Teams.LIST.findIndex((t) => t.id === "legends"), team = Legends.team(l.id);
+    if (at < 0) Teams.LIST.push(team); else Teams.LIST[at] = team;
+    assert.equal(T.driverCode("legends", l.num || 1), l.code, l.name + ", picked");
+    const rival = Legends.raceTeam(l.id);
+    assert.equal(T.driverCode(rival.id, rival.drivers[0].num), l.code, l.name + ", as a rival");
+  }
+});

@@ -368,3 +368,75 @@ test("#14984: past the class cap an unknown tier is not the one evicted", () => 
   assert.equal(next.NEWER, "diamond");
   assert.equal(next.c47, "bronze");
 });
+
+// #16044 V4: the wet grip cut (#15835) left the record key alone, so a wet best from the grippier road sat on the board
+// and could not be beaten. A wet session's key now names the wet physics too. Real store, Ghost, records and constants.
+function wetBench() {
+  const map = new Map();
+  const sb = { Math, Object, Array, Number, JSON, Map, Set, Date, String, TextEncoder, setTimeout: () => 0, clearTimeout() {},
+    localStorage: { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => { map.delete(k); } },
+    Input: { setSteerSpeedRef() {} }, Teams: { LIST: [{ id: "mclaren" }] } };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  seedLog(ctx); seedSaveMigrate(ctx);
+  for (const f of ["js/physics/consts.js", "js/core/store.js", "js/car/ghost.js", "js/race/quali-model.js", "js/race/session-phys.js"]) loadJs(ctx, f);
+  ensureM4(ctx); loadJs(ctx, "js/race/session-records.js");
+  const GameStore = vm.runInContext("GameStore", ctx), store = GameStore.store, said = [];
+  const G = { player: { team: { id: "mclaren" }, tierV: 1, code: "NOR", name: "Norris" },
+    track: { def: { id: "monza" }, n: 1, total: 5000 }, session: "tt", raceWeather: "dry", weatherArc: null, difficulty: "normal",
+    raceTimeOfDay: "day", store, PACE: 0.84, ttRecord: Infinity, fmtTime: (t) => t.toFixed(3),
+    recordControls: () => "keys", announce: (m) => said.push(m), daily: { current: () => null, isActive: () => false, record() {} } };
+  const rec = vm.runInContext("SessionRecords", ctx).create(G);
+  const Ghost = vm.runInContext("Ghost", ctx);
+  /** The key this session had before the change. */
+  const oldKey = () => { const c = plain(rec.config()); delete c.wetPhysics; return Ghost.contextKey(c); };
+  const drive = (time) => { for (let i = 0; i <= 40; i++) Ghost.record(time * i / 40, 125 * i, 0); };
+  return { ctx, G, rec, Ghost, said, store, oldKey, drive, PC: vm.runInContext("PhysicsConsts", ctx),
+    board: () => plain(GameStore.ttBoard("monza")),
+    addRow: (t, context) => GameStore.ttBoardAdd("monza", { t, context, ts: 1 }) };
+}
+
+test("#16044 V4: a wet session's record key names the wet physics; every dry key stays exactly as it was", () => {
+  const h = wetBench();
+  const { PC } = h;
+  loadJs(h.ctx, "js/physics/tyre-model.js"); loadJs(h.ctx, "js/race/weather-arc.js");
+  const TM = vm.runInContext("TyreModel", h.ctx), ids = plain(vm.runInContext("WeatherArc.IDS", h.ctx));
+  const isOld = () => h.rec.current() === h.oldKey();
+  for (const id of ids) {
+    h.G.raceWeather = id;
+    assert.equal(isOld(), TM.wetness(id, null) === 0, `${id}: only a wet road moves the key`);
+  }
+  assert.deepEqual(ids.filter((id) => { h.G.raceWeather = id; return isOld(); }), ["dry", "overcast", "fog"]);
+  h.G.raceWeather = "dry";
+  for (const [from, to, wet] of [["dry", "rain", true], ["wet", "dry", true], ["fog", "storm", true], ["dry", "overcast", false]]) {
+    h.G.weatherArc = { from, to, dur: 90 };
+    assert.equal(isOld(), !wet, `${from} to ${to}`);
+  }
+  h.G.weatherArc = null; h.G.raceWeather = "rain";
+  // A changed wet, rain or snow row needs a new WET_REVISION, then this row; the dry row is dry physics: bump REVISION.
+  assert.deepEqual(plain([h.rec.config().wetPhysics, PC.WET_GRIP.wet, PC.WET_GRIP.rain, PC.WET_GRIP.snow]),
+    ["2026-12-wet-grip-2", [0.70, 0.80, 0.76], [0.52, 0.66, 0.75], [0.42, 0.58, 0.68]]);
+  assert.deepEqual(plain([PC.REVISION, PC.WET_GRIP.dry]), ["2026-12-snow-grip-1", [1.00, 0.92, 0.90]]);
+});
+
+test("#16044 V4: a wet best from the old grip no longer blocks a new record, and nothing old is deleted", () => {
+  for (const [weather, wet] of [["rain", true], ["dry", false]]) {
+    const h = wetBench();
+    h.G.raceWeather = weather;
+    // What the device held before the change: a 70 s best on the board, its ghost and its medal, under the old key.
+    const old = h.oldKey();
+    h.addRow(70, old);
+    h.store.set("ttMedals.v1", { monza: { [old]: "gold" } });
+    h.Ghost.setTrack("monza", old); h.Ghost.startLap(); h.drive(70);
+    assert.ok(h.Ghost.finishLap(70, { medal: "gold", context: old }));
+    h.rec.begin(true); h.Ghost.startLap(); h.drive(75);
+    assert.equal(h.G.ttRecord, wet ? Infinity : 70, `${weather}: the time to beat`);
+    assert.equal(h.rec.finish(75, [], 74), true);
+    assert.equal(h.G.ttNewRecord, wet, weather);
+    assert.equal(h.said.some((m) => m.includes("NEW RECORD")), wet, weather);
+    assert.deepEqual(h.board().filter((e) => e.context === old).map((e) => e.t), wet ? [70] : [70, 75], "the old row stays");
+    assert.equal(h.store.get("ttMedals.v1", {}).monza[old], "gold", "the old medal stays");
+    h.Ghost.setTrack("monza", old);
+    assert.equal(h.Ghost.bestTime(), 70, "the old ghost stays");
+  }
+});

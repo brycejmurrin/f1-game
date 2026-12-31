@@ -57,6 +57,7 @@ branch's fragment as the branch had it: finish that merge with `APEX_RATCHET_BRA
 
 ## Tip fixes
 
-A red deploy branch is claimed through the Board and fixed by a PR; the deploy branch is never pushed to. Before
+A red deploy branch is claimed through the Board and fixed by a PR that holds only the repair and opens ready
+([cancelled-and-sync.md](cancelled-and-sync.md) §When to sync, the fixer); the deploy branch is never pushed to. Before
 opening a tip fix, list the open PRs of the last hour that name the failing test or carry `deploy:red`; if one exists,
 comment there instead of opening a second.

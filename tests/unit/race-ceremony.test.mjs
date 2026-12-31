@@ -15,16 +15,18 @@ import { screensStub } from "../helpers/screens-stub.mjs";
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
 function boot() {
+  const clock = { t: 0 }, clicks = [];
   const results = {
     hidden: true,
     dataset: {},
   };
   const sb = {
-    Math, console, Object, Array, Number, String, JSON,
+    Math, console, Object, Array, Number, String, JSON, performance: { now: () => clock.t },
     isFinite, parseFloat, parseInt,
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
     document: {
       getElementById(id) { return id === "results" ? results : null; },
+      addEventListener(type, fn, capture) { if (type === "click" && capture === true) clicks.push(fn); },
     },
     ResultsStory: {
       summary(order) {
@@ -38,7 +40,7 @@ function boot() {
   sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   const ctx = vm.createContext(sb);
   vm.runInContext(src("js/race/ceremony.js"), ctx, { filename: absSrc("js/race/ceremony.js") });
-  return { R: vm.runInContext("RaceCeremony", ctx), results, sb };
+  return { R: vm.runInContext("RaceCeremony", ctx), results, sb, clock, clicks };
 }
 
 function cars(n, extras = {}) {
@@ -94,6 +96,32 @@ test("start → cooldown; seek chain → results shows sheet + data-ceremony-pha
   assert.equal(results.hidden, false);
   assert.equal(results.dataset.ceremonyPhase, "results");
   assert.equal(api.status().live, false);
+});
+
+// #16039 P6: CONTINUE comes up where SKIP was, so the second tap of a double tap pressed it and the podium never showed.
+test("a double tap on SKIP presses one button: CONTINUE hears nothing for 400 ms, then works", () => {
+  const { R, results, clock, clicks } = boot();
+  const G = Gbase({ els: { results } }), api = R.create(G, {});
+  const press = (id, o = {}) => {
+    let stopped = false;
+    const ev = { isTrusted: true, timeStamp: clock.t, target: { closest: (sel) => sel.split(", ").includes("#" + id) ? {} : null },
+      stopImmediatePropagation() { stopped = true; }, preventDefault() {}, ...o };
+    for (const fn of clicks) fn(ev);
+    if (!stopped) api.skip();   // what the beat's own handler does
+    return stopped;
+  };
+  clock.t = 5000; api.start(G.cars, {});
+  clock.t = 9000; api.seek("parcFerme");
+  clock.t = 9500; assert.equal(press("ceremony-parc-skip"), false);
+  assert.equal(api.status().phase, "podium");
+  clock.t = 9620; assert.equal(press("ceremony-continue"), true);
+  assert.equal(api.status().phase, "podium", "the podium stays");
+  assert.equal(press("some-other-button"), false, "no other button is held");
+  api.seek("podium"); clock.t = 9700;
+  assert.equal(press("ceremony-continue", { isTrusted: false }), false, "Escape and a pad press the door themselves");
+  api.seek("podium"); clock.t = 10101;
+  assert.equal(press("ceremony-continue"), false, "a later tap works");
+  assert.equal(api.status().phase, "results");
 });
 
 test("cooldown renders live and parc fermé presents one static frame before giving ResultsCam the view", () => {
@@ -232,7 +260,7 @@ test("#7321 M2: the podium phase ends through RacePodium's own timer, not the ce
   dom.document.body.appendChild(results);
   const ctx = vm.createContext({
     Math, console, Object, Array, Number, String, JSON, isFinite, parseFloat, parseInt,
-    document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)),
+    document: dom.document, performance, Screens: screensStub((id) => dom.document.getElementById(id)),
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
   });
   for (const rel of ["js/ui/dom.js", "js/ui/results-story.js", "js/ui/podium-beat.js", "js/race/podium-beat.js"]) {

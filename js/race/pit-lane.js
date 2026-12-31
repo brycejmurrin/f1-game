@@ -740,27 +740,22 @@ var PitLane = (function () {
      *  is on the BOX ARC rather than on the team so a future row that shares a
      *  bay any other way is covered by construction. A car on the jacks holds
      *  it; a car merely queueing does not, or two waiting cars would deadlock. */
-    function boxBusy(c) {
-      const zz = z(), t = G.track;
-      if (!zz || !t || !c) return false;
-      const cars = G.cars;
-      if (!cars || cars.length < 2) return false;
-      const mine = boxThroughFor(c, zz, t.total);
-      for (let i = 0; i < cars.length; i++) {
-        const o = cars[i];
-        if (o === c || !o || o.retired || o.pitState !== "box") continue;
-        if (Math.abs(boxThroughFor(o, zz, t.total) - mine) < 1e-6) return true;
-      }
-      return false;
-    }
+    function boxBusy(c) { return boxHeld(c, -Infinity); }   // nothing in the lane is ahead of -Infinity
 
     /** #10711 P1: held for an AI's approach by a mate on the jacks, or one ahead in the lane for this box (past the centre: only while rolling). */
     function boxHeld(c, togo) {
       const cars = G.cars, zz = z(), t = G.track;
-      const busy = boxBusy(c); if (busy || !cars || !zz || !t) return busy; // #11847 P2: one field walk
-      for (let i = 0; i < cars.length; i++) {   // indexed, no closure: runs per step (#15550)
-        const o = cars[i], g = o && o !== c && !o.retired && o.pitState === "lane" ? toBox(o) : NaN;   // NaN: not coming in
-        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo && Math.abs(boxThroughFor(o, zz, t.total) - boxThroughFor(c, zz, t.total)) < 1e-6) return true;
+      if (!cars || !zz || !t) return false;
+      // One walk for both answers, indexed with no closure: runs per step (#15550). `mine`: looked up once, if anyone is in the lane.
+      for (let i = 0, L = t.total, mine = NaN; i < cars.length; i++) {
+        const o = cars[i], st = o && o !== c && !o.retired ? o.pitState : "";
+        if (st !== "box" && st !== "lane") continue;
+        if (mine !== mine) mine = boxThroughFor(c, zz, L);
+        const at = boxThroughFor(o, zz, L);
+        if (!(Math.abs(at - mine) < 1e-6)) continue;
+        if (st === "box") return true;
+        const g = inWindow(zz, o.s, L) ? at - throughM(zz, o.s, L) : -1;   // toBox(o), on the box already in hand
+        if ((g >= 0 || (g >= -BOX_TOL * 2 && Math.abs(o.speed || 0) > G.vTop() * BOX_SPEED_FRAC * 0.05)) && g < togo) return true;
       }
       return false;
     }
@@ -809,6 +804,9 @@ var PitLane = (function () {
     function laneX(c, hw, want) {
       const zz = z();
       if (!zz || !c) return want;
+      // Racing, and not an armed AI: nothing below can apply, so the road is not looked up.
+      const st = c.pitState;
+      if (st !== "lane" && st !== "box" && st !== "out" && (c.human || !c.pitArmed)) return want;
       // GUIDED: a car serving a stop (the limiter's own set), a serviced car
       // still on the EXIT ROAD, and an armed AI on the ENTRY ROAD — the lane
       // peels off the racing surface there, and an AI that only turned in at
@@ -1014,13 +1012,14 @@ var PitLane = (function () {
       // the first (6-lap Bahrain: Audi and Cadillac pairs). A busy box misses the
       // latch below: an AI queues short of the bay (approachV, #10711 P1) and rolls
       // in once it is free, a real double stack; a human is told to wait.
-      if (boxBusy(c)) return;
+      // Asked only where a car could latch: the walk decides nothing anywhere else in the lane.
       // The box: reached when the car has driven far enough in — and not too
       // far: a car halted two garages down is not at its crew — and only once
       // slow enough to have actually STOPPED there. Blowing through the box at
       // the limit misses the stop, exactly as it would in the real thing.
       // BOX_SHORT_M (#8345 F1): a car braked to a halt just short of the window counts.
       if (at >= boxAt - BOX_TOL - BOX_SHORT_M && at <= boxAt + BOX_TOL * 2 && Math.abs(c.speed) < G.vTop() * BOX_SPEED_FRAC) {
+        if (boxBusy(c)) return;
         // AND IN THE LANE. Sampled only here, after the two cheap tests, so the
         // spline read costs one car for one tick per stop. A car stopped on the
         // racing line has not reached its box — the crew is not standing there

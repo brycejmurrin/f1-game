@@ -197,10 +197,11 @@ const SettingDeps = (function () {
     // The sheet's device row is REMOTE-only: IN BROWSER plays in this tab.
     { key: "why-sp-device", ids: ["sp-refresh2", "sp-device2"],
       why: s => spState(s) === "connected" ? "Only in REMOTE mode" : CONNECT, link: "sp-status2" },
-    // RACE SETTINGS (race-settings.js locks these for a DAILY race / SEASON quali)
+    // RACE SETTINGS (race-settings.js locks these for a DAILY race / SEASON or career quali)
     { key: "why-daily", ids: ["rs-laps", "rs-weather", "rs-time"],
       why: (s) => "Set by " + (s.data("dlg-racesettings", "eventName") || "DAILY CHALLENGE") },
-    { key: "why-season-quali", ids: ["rs-quali"], why: "Set by SEASON SETUP" },
+    { key: "why-season-quali", ids: ["rs-quali"],
+      why: (s) => (s.data("dlg-racesettings", "flow") === "career" ? "Career races always use qualifying" : "Set by SEASON SETUP") },
     // PHOTO STUDIO, APPEARANCE
     { key: "why-photo", ids: ["ps-save", "ps-export", "ps-background"], why: "CAPTURE a photo first", link: "ps-message" },
     { key: "why-ap-profile", ids: ["ap-profile-apply", "ap-profile-delete"], why: "Pick a saved PROFILE first" },

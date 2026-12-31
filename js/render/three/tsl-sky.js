@@ -10,10 +10,9 @@
  * horizon glow, corona + aureole + squashed HDR disc, the round-point star
  * field (spawn window, giants, twinkle, cloud occlusion), moon disc + halo,
  * the city light-pollution dome with cloud-belly pickup, and the 1/255
- * time-stepped IGN output dither. Constants verbatim from glsl-sky.js — the
- * structural gates included: nightSky = step(0.5, uStars) zeroes daytime/
- * twilight AND damps the corona (at night uSunDir is the MOON key pointing
- * high — without the gate a daytime sun disc paints among the stars).
+ * time-stepped IGN output dither. Static endpoints use the GLX night gate.
+ * SunsetProgress drives a continuous stars fraction. The solar disc fades
+ * out before the shared key takes over as the moon.
  *
  * DELIVERY: tlx.js nulls scene.backgroundNode; the sky is a scene mesh at
  * renderOrder 1e6 (far-plane depth, no depth write) AFTER the opaque world —
@@ -253,6 +252,7 @@
       sunDir:        uniform(new THREE.Vector3(0.4, 0.8, 0.4)),
       sunColor:      uniform(new THREE.Vector3(1.0, 0.98, 0.9)),
       stars:         uniform(0.0),
+      fogBank:       uniform(0.0),
       cloud:         uniform(0.0),
       time:          uniform(0.0),
       moon:          uniform(0.0),
@@ -288,7 +288,7 @@
     const v2 = () => uniform(new THREE.Vector2());
     const D = {
       sunE: uniform(0.0), daytime: uniform(0.0), twilight: uniform(0.0),
-      nightSky: uniform(0.0), overcast: uniform(0.0),
+      nightSky: uniform(0.0), overcast: uniform(0.0), moonFade: uniform(0.0),
       zenithO: v3(), horizonO: v3(), dayClear: uniform(0.0),
       goldenK: uniform(0.0), goldenColor: v3(), lowK: uniform(0.0), lowColor: v3(),
       drift1: v2(), drift2: v2(), bankDrift: v2(), thickOff: v2(),
@@ -308,6 +308,8 @@
     // Unstyled factories retain the original graph. The isolated CPU harness has no ctx.
     const W = typeof ctx !== "undefined" && ctx && ctx.weatherStyle ? {
       style: null, bearing: v2(), rainDir: v2(), front: uniform(0), curtain: uniform(0), glow: uniform(0), form: uniform(0),
+      deckSky: uniform(new THREE.Vector3(1, 1, 1)), deckBase: uniform(new THREE.Vector3(1, 1, 1)),
+      layers: uniform(new THREE.Vector4(0, 0, 0, 0)),
       bank: uniform(new THREE.Vector4(0, 0, 0, 0)), tint: uniform(new THREE.Vector3(1, 1, 1)),
     } : null;
     /* SKY ATMO switch, decided once at factory time (a compile-time branch: off, the graph below is
@@ -334,9 +336,11 @@
     // update()'s frameSky readers, hoisted: update runs every frame, so
     // no closure or array is minted per call (#3115 F8/F9).
     let lightingChanged = false;
-    const s3 = (u, a, derived = true) => {
-      if (a && (u.value.x !== a[0] || u.value.y !== a[1] || u.value.z !== a[2])) {
-        u.value.set(a[0], a[1], a[2]);
+    const s3 = (u, a, derived = true, r = 1, g = 1, b = 1) => {
+      if (!a) return;
+      const x = a[0] * r, y = a[1] * g, z = a[2] * b;
+      if (u.value.x !== x || u.value.y !== y || u.value.z !== z) {
+        u.value.set(x, y, z);
         if (derived) lightingChanged = true;
       }
     };
@@ -353,7 +357,7 @@
       const cloud = U.cloud.value;
       // Sun elevation, the day / twilight / night gates and overcast (SKY_FS head).
       const sunE = clamp01(sd.y * 1.4);
-      const night = U.stars.value >= 0.5 ? 1 : 0;   // step(0.5, uStars)
+      const night = U.stars.value;   // SunsetProgress supplies the eased fraction
       const day0 = sstep(0.35, 0.60, sunE);
       const daytime = day0 * (1 - night);
       const twilight = sstep(0.02, 0.22, sunE) * (1 - day0) * (1 - night);
@@ -361,10 +365,13 @@
       D.sunE.value = sunE; D.daytime.value = daytime; D.twilight.value = twilight;
       D.nightSky.value = night; D.overcast.value = overcast;
       // Gradient: the overcast-flattened zenith / horizon (night lid = (z+h)*1.25).
-      const kz = overcast * 0.75, kh = overcast * 0.60;
+      // Twilight fog already follows the horizon. Avoid covering that
+      // match with a second grey lid. Cloud occlusion stays independent.
+      const fog = U.fogBank.value * twilight;
+      const kz = overcast * 0.75 * (1 - 0.72 * fog), kh = overcast * 0.60 * (1 - fog);
       // Match atmosphere's grey deck/fog target: heavy cloud loses solar colour
       // at twilight without inheriting the full daylight grey radiance.
-      const greyLight = 0.35 + 0.65 * daytime;
+      const greyLight = 0.35 + 0.65 * day0;   // night weight is applied once by lerp below
       const lx = lid(ze.x, ho.x), ly = lid(ze.y, ho.y), lz = lid(ze.z, ho.z);
       set3(D.zenithO,
         lerp(ze.x, lerp(0.55 * greyLight, lx, night), kz),
@@ -376,10 +383,10 @@
         lerp(ho.z, lerp(0.60 * greyLight, lz, night), kh));
       D.dayClear.value = daytime * (1 - overcast);
       // Golden hour + low-sun band: the sun-only factors and colours.
-      D.goldenK.value = (1 - sstep(0.0, 0.72, sunE)) * (1 - overcast * 0.9);
+      D.goldenK.value = (1 - sstep(0.0, 0.72, sunE)) * (1 - overcast * 0.9) * (1 - night);
       const gc = clamp01(sunE * 2.5);
       set3(D.goldenColor, lerp(0.70, 0.92, gc), lerp(0.22, 0.55, gc), lerp(0.04, 0.16, gc));
-      D.lowK.value = (1 - sstep(0.0, 0.60, sunE)) * (1 - overcast * 0.85);
+      D.lowK.value = (1 - sstep(0.0, 0.60, sunE)) * (1 - overcast * 0.85) * (1 - night);
       const lc = clamp01(sunE * 3.0);
       set3(D.lowColor, lerp(0.90, 1.0, lc), lerp(0.26, 0.66, lc), lerp(0.03, 0.12, lc));
       // Clouds: coverage window, enrichment gates, the lit model's colours.
@@ -416,7 +423,10 @@
       const hk = 0.22 * hLen * mieDamp;
       set3(D.hGlowCol, sc.x * hk, sc.y * hk, sc.z * hk);
       // Corona, aureole and disc.
-      const cd = (1 - overcast * 0.92) * (1 - night);
+      // Disc and halo share an axis. Fade them to black at their respective
+      // branch boundaries so the midpoint never swaps two visible discs.
+      const cd = (1 - overcast * 0.92) * (1 - sstep(0, 0.5, night));
+      D.moonFade.value = sstep(0.5, 1, night);
       D.coronaDamp.value = cd;
       const sw0 = lerp(sc.x, sc.x * 1.18, golden), sw1 = lerp(sc.y, sc.y * 0.52, golden), sw2 = lerp(sc.z, sc.z * 0.24, golden);   // locals: no per-frame array
       set3(D.sunWarm, sw0, sw1, sw2);
@@ -429,15 +439,15 @@
       set3(D.discCore, lerp(2.3, sw0 * 2.8, golden), lerp(2.2, sw1 * 2.8, golden), lerp(1.9, sw2 * 2.8, golden));
       // Star spawn window.
       D.starThresh.value = Math.min(0.9994, 1.0 - U.starDensity.value * (1.0 - 0.9968));
-      if (A.on) atmoDerive(night, overcast, rich);
+      if (A.on) atmoDerive(night, overcast, rich, fog);
     }
     // SKY ATMO's per-frame uniforms. The exposure march (SkyAtmo.exposure, ~50 exp) re-runs only when
     // the sun direction or the authored zenith moved; the painted solar lobes (Mie mix, compass glow,
     // aureole) step aside by the atmosphere weight, because the model already draws its own Mie lobe.
     let _atX = NaN, _atY = NaN, _atZ = NaN, _atR = NaN, _atG = NaN, _atB = NaN;
-    function atmoDerive(night, overcast, rich) {
+    function atmoDerive(night, overcast, rich, fog) {
       const sd = U.sunDir.value, ze = U.zenith.value;
-      const w = (1 - night) * (1 - overcast);
+      const w = (1 - night) * (1 - overcast) * (1 - fog);
       A.wT = w;
       A.w.value = L && L.ready && !L.dead ? w : 0;
       if (w > 0 && (sd.x !== _atX || sd.y !== _atY || sd.z !== _atZ || ze.x !== _atR || ze.y !== _atG || ze.z !== _atB)) {
@@ -767,21 +777,24 @@
 
     /** drawSky(frameSky) -> uniform values. Field names + defaults mirror the
      * js/render/glx/glx.js upload exactly (each frameSky field maps to the same-
-     * named uniform; stars is the bool->float night flag). Takes whatever
+     * named uniform; stars can be a boolean or an eased night fraction). Takes whatever
      * invViewProj the frame carries — the env-probe pass (M9) swaps it. */
     function update(sky) {
       if (!sky) return;
       if (sky.invViewProj) U.invViewProj.value.fromArray(sky.invViewProj);
-      s3(U.zenith, sky.zenith);
-      s3(U.horizon, sky.horizon);
+      // Compare the final colours so a stable regional palette leaves the
+      // solar LUT cached. Mirror and env faces use exactly the same inputs.
+      const air = W ? sky.weatherStyle : null;
+      s3(U.zenith, sky.zenith, true, air?.highR, air?.highG, air?.highB);
+      s3(U.horizon, sky.horizon, true, air?.lowR, air?.lowG, air?.lowB);
       s3(U.sunDir, sky.sunDir);
       s3(U.sunColor, sky.sunColor);
-      s1(U.stars, sky.stars ? 1 : 0, 0);
+      s1(U.stars, clamp01(+sky.stars || 0), 0);
       s1(U.cloud, sky.cloud, 0);
       U.time.value = sky.time !== undefined ? sky.time : 0;
       // Only controls read by derive() invalidate its lighting colors and factors.
       U.moon.value = sky.moon !== undefined ? sky.moon : 0;
-      s3(U.cityGlow, sky.cityGlow || NO_GLOW, false);
+      s3(U.cityGlow, sky.cityGlow || NO_GLOW, false, air?.lowR, air?.lowG, air?.lowB);
       U.starBright.value = sky.starBright !== undefined ? sky.starBright : 1;
       U.cloudSpeed.value = sky.cloudSpeed !== undefined ? sky.cloudSpeed : 1;
       U.skyGrad.value = sky.skyGrad !== undefined ? sky.skyGrad : 0.35;
@@ -795,6 +808,7 @@
       U.starTwinkle.value = sky.starTwinkle !== undefined ? sky.starTwinkle : 1;
       U.moonDiscSize.value = skySize(sky.moonDiscSize);
       U.moonHalo.value = sky.moonHalo !== undefined ? sky.moonHalo : 1;
+      s1(U.fogBank, clamp01(+sky.fogBank || 0), 0);
       U.sunCorona.value = sky.sunCorona !== undefined ? sky.sunCorona : 1;
       s1(U.sunSquash, sky.sunSquash, 1);
       U.cityGlowReach.value = sky.cityGlowReach !== undefined ? sky.cityGlowReach : 1;
@@ -811,16 +825,28 @@
         // Angular cell count, convective height, airborne dust and moisture. An
         // absent regional profile leaves this layer off, even after a track swap.
         W.bank.value.set(style?.stretch ? 3 / Math.sqrt(style.stretch) : 0, style?.tower ?? 0, style?.dust ?? 0, style?.humidity ?? 0);
+        W.deckSky.value.set(style?.highR ?? 1, style?.highG ?? 1, style?.highB ?? 1);
+        W.deckBase.value.set(style?.lowR ?? 1, style?.lowG ?? 1, style?.lowB ?? 1);
         W.tint.value.set(style?.tintR ?? 1, style?.tintG ?? 1, style?.tintB ?? 1);
       }
       updateClock();
       A.sunSet = true;   // a real frame sun: the factory's derive() ran on the default one
       if (lightingChanged) { derive(); lightingChanged = false; }
+      // Fog and regional air can change without invalidating solar lighting.
+      // Keep layer weights on the CPU and clear all four on an unstyled view.
       if (W) {
         // The same broken-cover envelope feeds the aerial shafts. A live
         // profile can change while the light itself is held (e.g. a front).
         const open = clamp01(W.style?.shaft ?? 0) * D.defMix.value * (1 - (W.front.value ?? 0)) * (1 - 0.86 * (sky.fogBank ?? 0));
         sunBreak.value.set(open * (0.46 + 0.48 * W.bank.value.y), open * (0.14 + 0.26 * D.twilight.value));
+        if (W.bank.value.x > 0) {
+          const air = W.bank.value, clear = (1 - D.overcast.value) * (1 - clamp01(sky.fogBank || 0));
+          const high = sstep(0, 0.22, U.cloud.value) * D.cloudRich.value * clear * clamp01(U.cloudDef.value);
+          W.layers.value.set(0.085 + 0.065 * air.w + 0.04 * air.z,
+            clear * D.twilight.value * (0.88 - 0.30 * air.z),
+            clear * clamp01(+(sky.stars || 0)) * (0.20 + 0.21 * W.glow.value),
+            high * (0.34 + 0.18 * air.w - 0.16 * air.z));
+        } else W.layers.value.set(0, 0, 0, 0);
       }
     }
 
@@ -1034,7 +1060,7 @@
         });
         // Golden-hour + low-sun band: both amounts are 0 when sunE >= 0.72
         // (GLX SKY_FS). A low moon key must never activate sunset bands.
-        If(D.nightSky.lessThan(0.5).and(sunE.lessThan(0.72)), () => {
+        If(D.nightSky.lessThan(1.0).and(sunE.lessThan(0.72)), () => {
         // Golden-hour: warm overlay near the horizon when the sun is low.
         const goldenAmt = D.goldenK.mul(smoothstep(0.0, 0.32, up).oneMinus());
         const goldenColor = D.goldenColor;
@@ -1084,6 +1110,27 @@
         c.addAssign(U.sunColor.mul(W.tint).mul(scatter).mul(sunward).mul(twilight.mul(0.36).add(0.16)));
       });
 
+      // Earth shadow and the rose anti-twilight arch opposite the sun.
+      // No longitude seam. Anchor the low edge to the fog horizon and let
+      // the higher, sun-facing sky keep its original radiance.
+      if (W) {
+        If(W.layers.y.greaterThan(0.001).and(up.greaterThan(0)).and(up.lessThan(0.55)), () => {
+          const away = smoothstep(-0.12, 0.92, dot(dir.xz, D.sunHn).negate()).mul(W.layers.y);
+          const h = up.div(max(W.layers.x, 0.05)).toVar();
+          const shade = smoothstep(0.0, 0.32, h).mul(smoothstep(0.5, 1.24, h).oneMinus());
+          const arch = smoothstep(0.67, 1.25, h).mul(smoothstep(1.25, 2.70, h).oneMinus());
+          c.assign(mix(c, D.zenithO, shade.mul(away).mul(0.83)));
+          const rose = mix(D.zenithO, D.horizonO, vec3(0.94, 0.45, 0.53));
+          c.assign(mix(c, rose, arch.mul(away).mul(0.82)));
+        });
+        // Nightfall darkens gaps above the lamp dome. Preserve the horizon,
+        // stars, moon, city glow and all cloud / lightning contributions.
+        If(W.layers.z.greaterThan(0.001), () => {
+          const height = smoothstep(0.035, W.layers.x.add(0.32), up);
+          c.mulAssign(height.mul(W.layers.z).oneMinus());
+        });
+      }
+
       // --- Procedural cloud layer ---
       // A world-space lobe (no atan seam or zenith divide). A flash only narrows the
       // existing seeded strike: no extra pulses or energy when flashes are disabled.
@@ -1123,12 +1170,26 @@
         const cov = smoothstep(D.covLo, 0.84, f)
           .mul(smoothstep(0.013, 0.05, up)).toVar();
         // Cloudscape enrichments — bright DAY *and* TWILIGHT; night untouched.
+        const cirrus = W ? float(0).toVar() : null;
         const cloudRich = D.cloudRich;
         const rift = W ? float(0.0).toVar() : null;
         If(cloudRich.greaterThan(0.001), () => {
           // Billow: higher-frequency octave carves lumpy cumulus definition.
           if (C) If(useC.not(), () => { billowN.assign(fbm(cp1.mul(2.3).add(vec2(11.7, 4.3)))); });
           const billow = C ? billowN : fbm(cp1.mul(2.3).add(vec2(11.7, 4.3))).toVar();
+          // Filaments high above the deck. Shear the two existing noise
+          // samples around the circuit bearing, with no extra noise or LUT
+          // reads. Drift and softening use the same clock as the low deck.
+          if (W) If(W.layers.w.greaterThan(0.001).and(up.greaterThan(0.105)), () => {
+            const shear = along.mul(0.13).add(up).add(f.sub(0.45).mul(0.17));
+            const phase = shear.mul(5.3).add(D.drift2.x.mul(0.39)).add(billow.mul(0.38));
+            const gap = abs(fract(phase).sub(0.5));
+            const thread = smoothstep(0.02, 0.27, gap).oneMinus();
+            const patch = smoothstep(0.30, 0.65, billow).mul(smoothstep(0.105, 0.29, up));
+            cirrus.assign(thread.mul(patch).mul(W.layers.w));
+            const ice = mix(D.topTint.mul(0.48), D.horizonO, sd.mul(0.35).oneMinus().mul(0.60));
+            c.assign(mix(c, ice, cirrus));
+          });
           const defined = smoothstep(0.42, 0.80, f.mul(0.6).add(billow.mul(0.45)))
             .mul(smoothstep(0.013, 0.05, up));
           // CLOUD DEFINITION knob (0.85 = as-shipped blend).
@@ -1278,6 +1339,10 @@
             // Keep the base dark through overcast, where the standard deck
             // otherwise tends to a common grey. Warm caps only on sunlit edges.
             lit.mulAssign(mix(vec3(1.0), W.tint, overcast.mul(0.44).add(0.35)));
+            // Even a fully opaque deck picks up regional light. Thin edges
+            // receive skylight, thick undersides catch the low sun or city.
+            // Keep moonlight and the flash independent of this colour split.
+            lit.mulAssign(mix(W.deckSky, W.deckBase, thick.mul(0.82).add(0.10)));
             lit.mulAssign(shelf.mul(0.47).oneMinus().mul(bank.sub(crown).mul(0.43).oneMinus()));
             const capLight = sd.mul(sd).mul(nightSky.oneMinus()).mul(overcast.mul(0.77).oneMinus());
             lit.addAssign(D.silverCol.mul(crown).mul(capLight).mul(0.46));
@@ -1304,7 +1369,7 @@
           c.assign(mix(c, lit, cov));
           cityThick.assign(thick);
         });
-        cityCov.assign(cov);
+        cityCov.assign(W ? cov.add(cov.oneMinus().mul(cirrus)) : cov);
       });
 
       // LIGHTNING sky-gradient lift: the clear dome between the clouds picks
@@ -1334,10 +1399,8 @@
 
       // --- Sun corona + disc (damped under overcast; nightSky gate folded in
       //     so a night session can never paint a sun disc among the stars) ---
-      // SKIP THE WHOLE BLOCK ON A NIGHT FRAME (GLX SKY_FS). coronaDamp's
-      // second factor is (1 - nightSky), so every addAssign below is * 0
-      // when nightSky == 1. 2 pow + length + smoothstep on every uncovered
-      // sky pixel. nightSky is a uniform (uStars) — no divergence.
+      // All solar radiance here reaches zero at the midpoint. Skip the
+      // whole block from then on, including every static night frame.
       If(nightSky.lessThan(0.5), () => {
         const coronaDamp = D.coronaDamp;   // golden, sunWarm and the aureole's colour too: derive()
         const sunWarm = D.sunWarm;
@@ -1364,7 +1427,7 @@
 
       // --- Stars (night tracks): round anti-aliased point discs, brightness
       //     capped below the bloom threshold (no streak smear) ---
-      If(U.stars.greaterThan(0.5).and(up.greaterThan(0.05)), () => {
+      If(U.stars.greaterThan(0.0).and(up.greaterThan(0.05)), () => {
         const SC = 180.0;
         const cell = floor(dir.mul(SC)).toVar();
         const h = hash3(cell).toVar();
@@ -1382,7 +1445,7 @@
           const star = smoothstepDown(srad, srad.mul(0.35), d)
             .mul(min(0.88, bright.mul(twinkle).mul(giant.mul(0.6).add(1.0))));
           // Cloud occlusion: stars sit BEHIND the deck (cityCov hoisted above).
-          c.addAssign(vec3(star).mul(U.starBright).mul(cityCov.oneMinus()));
+          c.addAssign(vec3(star).mul(U.starBright).mul(U.stars).mul(cityCov.oneMinus()));
         });
       });
 
@@ -1403,7 +1466,7 @@
           // stars do (SKY_FS in js/render/glx/shaders/glsl-sky.js). Without this a
           // stormy/foggy night painted a crisp moon ON TOP of the clouds
           // while the stars behind it were correctly hidden.
-          c.addAssign(moonCol.mul(moonDisc.mul(1.10).add(moonHalo)).mul(cityCov.oneMinus()));
+          c.addAssign(moonCol.mul(moonDisc.mul(1.10).add(moonHalo)).mul(D.moonFade).mul(cityCov.oneMinus()));
         });
       });
 

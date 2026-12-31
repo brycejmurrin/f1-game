@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { Session } from "node:inspector";
+import { GCProfiler } from "node:v8";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -75,11 +76,11 @@ const SCENARIOS = (Choreo) => {
   };
 };
 const POSE_STREAM = {
-  "in-current": "9e429ec3f5c3c8ed",
-  "in-service": "eb66b2c0b900eb36",
+  "in-current": "8173be793f6e28ac",
+  "in-service": "22c314b63d149564",
   "in-director-push": "48ffc6fe136bdc79",
   "in-drift-custom": "b3612fe19e8f647d",
-  "in-crane-choreo": "9e79e2a5a1e3568a",
+  "in-crane-choreo": "8bdac4f9c3339023",
   "in-orbit-slowmo": "4159dc459c28ad85",
   "in-procedural": "4462eb11af1c3f65",
   "home-win": "d77986aa114bf485",
@@ -104,7 +105,7 @@ it("WORK ON CAR / AFTER THE RACE: the stepped pose stream is the shipped one, bi
 // THE DRIVE-OUT (every RACE!): the pure poseOut stream, 60 fps past its end into the empty-lane hold.
 const OUT_SCENARIOS = { "out-cut": {}, "out-service": { leaveCrew: "service" }, "out-director-push": { angle: "director", move: "push", zoom: 6, height: -0.3 },
   "out-crane": { angle: "crane", fov: 50 }, "out-slowmo-drift": { angle: "low", move: "drift", slowmo: 0.25, carSpeed: 1.4, hold: 0.5 } };
-const OUT_STREAM = "8a4fcb1f54227b6a";   // includes eased shot boundaries
+const OUT_STREAM = "7a51418ab1da139b";   // The service caption ends at the actual release.
 it("THE DRIVE-OUT: the pure poseOut stream is the shipped one, bit for bit (eased and calm)", () => {
   const { Arrival } = load();
   const parts = [];
@@ -168,9 +169,8 @@ function choreoDraws(Arrival, Crew, Choreo) {
   for (let t = 0; t < end; t += 1 / 60) poses.push(Arrival.pose(t, cfg));
   return { gfx, liv: { c1: [0.2, 0.3, 0.9], c2: [0.9, 0.9, 0.9] }, poses, parts };
 }
-// Recorded on the deploy tip (79bfd4b) before #5462: the crew's lengths moved from Math.hypot to
-// Math.sqrt of the squares (within an ulp in double); the Float32 matrices come out identical.
-const SERVICE_STREAM = "c8084924247b8774", CHOREO_STREAM = "a8447b8e1f2a18a7";
+// Includes the revised shoulder and wrist frames, six-step approach and radio crew.
+const SERVICE_STREAM = "8fdd7820311165a3", CHOREO_STREAM = "899deaf3c4d469d9";
 
 it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the shipped ones, bit for bit", () => {
   const got = {};
@@ -189,7 +189,7 @@ it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the 
  * builtin's sample, e.g. Math.hypot's argument array, goes to its caller). scene-crew.js's
  * own build / layout / noseTip garbage is PR #5464's (#5116) and is reported, not gated. */
 const OWNED = ["js/garage/arrival.js", "js/garage/entrance-motion.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js",
-  "js/garage/crew-service.js", "js/garage/crew-choreo.js"];
+  "js/garage/crew-service.js", "js/garage/crew-choreo.js", "js/garage/garage-data.js"];
 function sessionPost() {
   const session = new Session(); session.connect();
   return (m, p) => new Promise((res, rej) => session.post(m, p || {}, (e, v) => (e ? rej(e) : res(v))));
@@ -198,6 +198,38 @@ async function sampled(post, fn) {
   await post("HeapProfiler.startSampling", { samplingInterval: 8, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
   fn();
   return (await post("HeapProfiler.stopSampling")).profile;
+}
+/* One census window (#16125). prepare() warms the code, then returns the frames to sample. A major GC clears V8's
+ * megamorphic stub cache; the next frame refills it with one 32 B handler per (pose field, pose shape), about 100 in
+ * crew-motion.js draw(), once and not once a frame. So a window that saw a major GC since its warm-up measured V8, not
+ * the garage: it is thrown away, clean or not, and measured again. The same cache can also drop ONE entry with no GC (likely two
+ * keys on one slot): 2 runs in 500 showed one 32 B sample, gone in each of the next three windows. So a window that
+ * is not clean is measured again at once, and a site counts when it is in both. An object made every frame is in every
+ * window, hundreds of times. The limit is zero. */
+const WINDOW_TRIES = 8;
+async function gcFreeCensus(post, box, prepare, mine) {
+  let first = null;
+  for (let i = 0; i < WINDOW_TRIES; i++) {
+    const gc = new GCProfiler();
+    let gcs = null;
+    gc.start();
+    const run = prepare();
+    const c = census(await sampled(post, () => { run(); gcs = gc.stop().statistics; }), box, mine);   // stopSampling forces a GC of its own
+    if (gcs.some((g) => g.gcType === "MarkSweepCompact")) continue;
+    if (!c.owned) return c;
+    if (first) return inBoth(first, c);
+    first = c;
+  }
+  throw new Error(`a major GC landed in each of ${WINDOW_TRIES} census windows`);
+}
+/** The second window's census, holding only the sites the first one saw too. */
+function inBoth(a, b) {
+  const out = { ...b, owned: 0, ownedBytes: 0, sites: new Map() };
+  for (const [k, n] of b.sites) {
+    if (!a.sites.has(k)) continue;
+    out.sites.set(k, n); out.owned += n; out.ownedBytes += n * Number(k.match(/\((\d+) B\)$/)[1]);
+  }
+  return out;
 }
 // The sample size of one HeapNumber: the modal size of a loop that only boxes doubles.
 async function boxedSize(post) {
@@ -249,21 +281,23 @@ async function childCensus() {
   const post = sessionPost(), box = await boxedSize(post), res = { box, arrival: {}, crew: {} };
   const { Arrival, Choreo } = load();
   for (const [name, [saved, opts]] of Object.entries(SCENARIOS(Choreo))) {
-    playback(Arrival, saved, opts, () => {});   // feedback vectors and the pins' WeakMap tables
-    let clock = 1000, frames = 0;
-    const arrival = Arrival.create(harness(), () => false, () => saved, () => clock);
-    arrival.start(opts);
-    for (let i = 0; i < 2; i++) { clock += 1 / 60; arrival.step(1 / 60); }   // the playback's first reads: its pins and its one pose
-    const c = census(await sampled(post, () => {
-      while (arrival.state.active && frames < 3000) { clock += 1 / 60; arrival.step(1 / 60); frames++; }
-    }), box);
+    let frames = 0;
+    const c = await gcFreeCensus(post, box, () => {
+      playback(Arrival, saved, opts, () => {});   // feedback vectors and the pins' WeakMap tables
+      let clock = 1000;
+      const arrival = Arrival.create(harness(), () => false, () => saved, () => clock);
+      arrival.start(opts);
+      for (let i = 0; i < 2; i++) { clock += 1 / 60; arrival.step(1 / 60); }   // the playback's first reads: its pins and its one pose
+      frames = 0;
+      return () => { while (arrival.state.active && frames < 3000) { clock += 1 / 60; arrival.step(1 / 60); frames++; } };
+    });
     res.arrival[name] = { frames, owned: c.owned, ownedBytes: c.ownedBytes, boxedPerFrame: Math.round(c.boxed / frames), endBytes: c.end, sites: report(c) };
   }
   for (const make of [serviceDraws, choreoDraws]) {
     const { Arrival: A, Crew, Choreo: C } = load();
     const { liv } = make(A, Crew, C), poses = make(A, Crew, C).poses.filter((_, i) => i % 20 === 0);   // every 20th frame (~4,000 rig draws): the census stays ~6 s
-    for (const p of poses) Crew.draw(liv, p.eye, p, null, "ferrari");
-    const c = census(await sampled(post, () => { for (const p of poses) Crew.draw(liv, p.eye, p, null, "ferrari"); }), box);
+    const frames = () => { for (const p of poses) Crew.draw(liv, p.eye, p, null, "ferrari"); };
+    const c = await gcFreeCensus(post, box, () => { frames(); return frames; });
     res.crew[make.name] = { frames: poses.length, owned: c.owned, ownedBytes: c.ownedBytes, boxedPerFrame: Math.round(c.boxed / poses.length),
       sceneCrewPerFrame: Math.round(c.other / poses.length), sites: report(c) };
   }
@@ -272,10 +306,11 @@ async function childCensus() {
     Scene.draw(team, liv, [0, 1.6, 0], null, 0, ctx);
     let ready = 0;
     const frame = (i) => { const rig = Scene.live(liv, 1000 + i * 16, ctx); for (let k = 0; k < 15; k++) rig.push(spare[k]); if (Scene.prepared(team, liv, null, 0, ctx)) ready++; };
-    for (let i = 0; i < 60; i++) frame(i);
-    ready = 0;
-    const c = census(await sampled(post, () => { for (let i = 0; i < 600; i++) frame(i); }), box,
-      (fn, url) => url.endsWith("js/garage/scene.js") && ROOM_OWNED.includes(fn));
+    const c = await gcFreeCensus(post, box, () => {
+      for (let i = 0; i < 60; i++) frame(i);
+      ready = 0;
+      return () => { for (let i = 0; i < 600; i++) frame(i); };
+    }, (fn, url) => url.endsWith("js/garage/scene.js") && ROOM_OWNED.includes(fn));
     res.room = { frames: 600, ready, owned: c.owned, ownedBytes: c.ownedBytes, sites: report(c) };
   }
   process.stdout.write(JSON.stringify(res) + "\n");

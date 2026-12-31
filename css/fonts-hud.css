@@ -71,6 +71,7 @@ body { font-variant-numeric: tabular-nums; }
   --gm-top: calc(12px + var(--sat, 0px) + min(120px, calc(80px * var(--hud-z-top, var(--hud-scale, 1)))));
   /* -l: the steer dock's cap (>= --hud-z-dock, published with it) — the tallest dock either side. */
   --gm-dock: max(120px, calc(80px * var(--hud-z-dock-l, var(--hud-z-dock, var(--hud-scale, 1))) + var(--sab, 0px)));
+  --gm-cap: calc(100svh - var(--gm-top) - var(--gm-dock));
   /* THE BAND SCALE THIS PANEL LIVES IN — the same expression --gm-top above
      already uses to POSITION itself, and the same one metricsRatio() reads in
      js/perf/metrics-overlay.js to choose the narrow vs wide layout. Sharing it
@@ -132,7 +133,7 @@ body { font-variant-numeric: tabular-nums; }
      js/perf/metrics-overlay.js must also decide on FIT rather than on a
      viewport proxy — the two halves only work together. */
   width: min(28ch, 92vw);
-  max-height: min(28svh, calc(100svh - var(--gm-top) - var(--gm-dock)));
+  max-height: min(28svh, var(--gm-cap));
   overflow: hidden;
   resize: both;
   overscroll-behavior-y: contain;
@@ -141,11 +142,11 @@ body { font-variant-numeric: tabular-nums; }
 }
 #game-metrics[data-size="m"] {
   width: min(42ch, 92vw);
-  max-height: calc(100svh - var(--gm-top) - var(--gm-dock));
+  max-height: var(--gm-cap);
 }
 #game-metrics[data-size="l"] {
   width: min(56ch, 92vw);
-  max-height: calc(100svh - var(--gm-top) - var(--gm-dock));
+  max-height: var(--gm-cap);
 }
 #game-metrics[data-pos="right"] {
   right: calc(8px + var(--sar, 0px));
@@ -153,7 +154,10 @@ body { font-variant-numeric: tabular-nums; }
   top: calc(12px + var(--tap, 44px) + var(--sat, 0px) + min(120px, calc(80px * var(--hud-z-top, var(--hud-scale, 1)))));
 }
 #game-metrics[data-pos="left"] {
-  left: calc(8px + var(--sal, 0px));
+  /* fitHud's spot (#15782): beside a map with no room under it, and stopped short of the next control. */
+  left: var(--hud-metrics-x, calc(8px + var(--sal, 0px)));
+  max-width: var(--hud-metrics-w, none);
+  --gm-cap: min(calc(100svh - var(--gm-top) - var(--gm-dock)), var(--hud-metrics-h, 100svh));
   right: auto;
   /* CLEAR THE MAP, MEASURED. --gm-top guesses `80px * --hud-z-top` capped at
      120, which is 92px at HUD SIZE 100 — while #minimap's real bottom is

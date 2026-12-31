@@ -79,7 +79,7 @@ const photoState = Photomode.createState();   // photo mode + pose: one owner, a
 const lazyBundles = LazyBundles.create({ photoState,
   els, loadBackendScripts, getContext: () => G,
   applyLightTuneIfReady: () => { if (ltStore) applyLightTune(); },
-  createNetwork: () => { netPlay = NetPlay.create(netPlayDeps()); netLobby = NetLobby.create(G, { raceSettings, qualiNet }); return netLobby; },
+  createNetwork: () => { netPlay = NetPlay.create(netPlayDeps()); netLobby = NetLobby.create(G, { raceSettings, qualiNet, driveTune }); return netLobby; },
   bindAgent: () => { if (typeof ApexApi !== "undefined") { window.__apex = ApexApi.create(G, restoreFreePlaySelection); } },
   // Adopt the real audio instances onto the boot handles once LAZY_AUDIO reinjects the `var` globals (#6952); `once` latches each part (a retry re-runs only the one that threw).
   onAudioReady: (once = (k, f) => f()) => {
@@ -1231,7 +1231,7 @@ function partsOwner(teamId) {
   return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
 }
 function getTeamParts(teamId) {
-  const pre = setupTrialSession?.partsFor(teamId);   // a career PRE-SEASON TEST's new-era build, only while it runs (#13578)
+  const pre = setupTrialSession?.partsFor(teamId) || (RealRace.isWatch() && { ...Parts.getFactorySetup(Teams.byId(teamId)) });   // a career PRE-SEASON TEST's new-era build, only while it runs (#13578); a WATCH races the works parts (CarDraw.watchPaint)
   if (pre) return pre;
   const c = careerFitted(teamId);
   if (c) return { ...c.fitted };   // a COPY: the garage edits it, and a conflicted save must not mutate the live build (#5044)
@@ -1251,7 +1251,7 @@ const customLiv = CustomLiveries.create({ store });
 const {
   getLiveryId, saveLiveryId, getCustomLiveries,
   getLiveries, resolveLivery, factoryLivery, wingColorOfLivery,
-} = customLiv;
+} = CarDraw.watchPaint(customLiv, () => RealRace.isWatch());
 
 // Draw a car's MOVEABLE wing elements (active aero) at flap blend `blend`
 // (0 = Z-mode, 1 = X-mode), given that car's world model matrix. Shared by the
@@ -1620,7 +1620,7 @@ function makeCars() {
         tyre: null, tyreWear: 0, tyreLap0: 0, tyreLapAdj: 0, tyrePhysicalOffset: null, tyreStints: 0,
         fuelId: resolvedParts.ids.fuel,
         fuelVisual: resolvedParts.visual.fuel,
-        ...CarDraw.carVisual(team, d.num, isP || mate, getTeamParts),   // visualSetup/visStamp/visPaint/visSh: the menu prep's cache keys too
+        ...CarDraw.carVisual(team, d.num, isP || mate || RealRace.isWatch(), getTeamParts),   // visualSetup/visStamp/visPaint/visSh: the menu prep's cache keys too
         s: 0, x: 0, speed: 0, prog: 0, lap: 0,
         gear: 1, rpm: IDLE_RPM, shiftT: 0, boostOn: false,
         energy: 1, otT: 0, otE: 0, deploying: false,
@@ -2857,7 +2857,7 @@ function startRace() {
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
   const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
     (current) => startRaceBody(current, room), () => key === entrySettings(),
-    (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
+    (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce(UpdateCheck.blocksLazyLoad({ quiet: true }) ? "UPDATE READY — RELOAD TO CONTINUE" : "COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
   // those callers do not raise an unhandledrejection overlay; an awaiting agent
   // still receives the original rejecting promise and its original error.
@@ -3211,7 +3211,7 @@ const G = {
   get FRONT_GRIP() { return driveTune.FRONT_GRIP; }, set FRONT_GRIP(v) { driveTune.FRONT_GRIP = v; },
   // Cameras normalise speed against an injected vmax, so re-inject on every pace
   // change — otherwise the FOV/shake speed feel would stay pinned to pace 5.
-  get PACE() { return driveTune.PACE; }, set PACE(v) { driveTune.PACE = v; GameCams.init({ vmax: vTop() }); },
+  get PACE() { return driveTune.PACE; }, set PACE(v) { driveTune.ownPace = v; driveTune.PACE = driveTune.roomPace || v; GameCams.init({ vmax: vTop() }); },
   get PLAYER_GRIP() { return driveTune.PLAYER_GRIP; }, set PLAYER_GRIP(v) { driveTune.PLAYER_GRIP = v; },
   get ROAD_FOLLOW() { return driveTune.ROAD_FOLLOW; }, set ROAD_FOLLOW(v) { if (Number.isFinite(v) && v >= 0) driveTune.ROAD_FOLLOW = v; },
   get STEER_EXPO() { return driveTune.STEER_EXPO; }, set STEER_EXPO(v) { driveTune.STEER_EXPO = v; },
@@ -3418,7 +3418,7 @@ const G = {
   get loadingScreen() { return loadingScreen; },   // js/ui/loading-screen.js — the editor drives the card's geometry
   setCarRole, modsFor,                  // multiplayer seam — see setCarRole
   wireId,                               // stable cross-peer car identity
-  followCar: (c) => { cars.forEach((o) => setCarRole(o, false, o === c)); player = c; },   // a replay: the camera, HUD and audio move to this car; nobody drives (js/race/real-replay.js)
+  followCar: (c) => { cars.forEach((o) => setCarRole(o, false, o === c)); player = c; if (RealRace.isWatch()) carDraw.setPlayerParts(Parts.getVisualTiers(getTeamParts(c.team.id), c.team), partsVisualKey(c.team.id)); },   // a replay: the camera, HUD and audio move to this car; nobody drives (js/race/real-replay.js)
   setPip: (c, m) => mirrorPass.setSubject(c, m),   // the broadcast PiP's car and shot (js/race/broadcast.js → js/render/shared/mirror-pass.js)
   goRolling: () => { if (state !== "count") return false; GfxEscalation.resetReloadBudget(); setState("race", "rolling-start"); launchT0 = raceT; els.lights.hidden = true; for (const l of els.lights.children) l.classList.remove("on"); lightsLit = COUNTDOWN_S; cars.forEach((c) => { c.launchOn = false; }); return true; },   // a mid-race jump-in: green at once, no gantry, no launch model — the field is already at speed (js/race/real-race.js)
   // …and its hand-over counts on the gantry's plate (4, 3, 2, 1, GO; null clears): a big number where the lights are, not a queued radio card.
@@ -3437,7 +3437,7 @@ const G = {
   // that is taken. An array today of at most one entry; up to three when the
   // room grows past two. Empty off-line, which is what keeps every solo mode
   // exactly as it was.
-  peerSeats: () => (netLobby && netLobby.peerSeats ? netLobby.peerSeats() : []),
+  peerSeats: () => netLobby.peerSeats(),
   // raceQuali is a VIEW of the grid rule (quali | rev10). The setter keeps an
   // older peer's boolean meaningful: it only moves the rule across the
   // qualifying line, never off a finer rule that already agrees with it.
@@ -3560,8 +3560,8 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // F2/F3/GT race only in solo free play: Time Trial (records, ghosts), championships, daily and netplay (room, qualifying, race) stay F1 (#12672 pick A, #14495).
 const classOn = () => !(realRace.isWatch() || garageBuild.friend || netPlay.active() || qualiNet?.hasArmed() || raceSettings?.netRoom || daily.isActive() || isTimeTrial() || isChampionship());
 function raceModel() { return classOn() ? setupCam.raceModel?.() : null; }
-const carDraw = CarDraw.create(G, { raceModel, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
-const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
+const carDraw = CarDraw.create(G, { raceModel, classGrid: () => garageBuild.grid, isWatch: () => RealRace.isWatch(), photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
+const { teamMesh, classModel, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
         drawCarDecals, queueCarDecals, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig,
         warmCarAssetsAsync, prepareMenuCarAssets } = carDraw;
 _pitCrewDrawn = pitCrewDrawn;   // __apex.pit() reads G.pitCrewDrawn to prove the crew mesh submitted
@@ -4188,10 +4188,10 @@ function raceIntro(go) {
  *  would be a second description of the same race, free to drift from this one
  *  the next time a row is added to the card. */
 function loadingInfo() {
-  const real = realRace.intro();
+  const t = Tracks.LIST[trackIdx]; const real = realRace.intro();
   const out = {
-    track: Tracks.LIST[trackIdx], laps: drills?.laps() || raceLaps,
-    gp: real ? real.title : SeasonCal.gpName ? SeasonCal.gpName(Tracks.LIST[trackIdx]) : undefined,   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
+    track: t, laps: drills?.laps() || (isQuali() || gridFromQuali() && !quali.results() ? raceLaps : SeasonCal.lapsFor(raceLaps, season)),   // makeCars' lapsTarget (a sprint leg is shorter); a qualifying card keeps raceLaps, and openQuali() builds it before it sets `session`
+    gp: real ? real.title : SeasonCal.gpName(t),   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
     real,   // the Data Hub's real race (RealRace.intro): the event, whose car, from which lap — the announcer reads it
     weather: raceWeather, tod: raceTimeOfDay,
     // WHAT SESSION THIS IS, for the announcer (js/audio/announcer.js). It read
@@ -4607,7 +4607,7 @@ function update(dt) {
     if (netStart) {
       feel.startHold = netStart.hold;
       countT = (COUNTDOWN_S + feel.startHold) - (netStart.at - netStart.now()) / 1000 - _stepOwed;   // THIS step's moment: green on a multi-step frame's first step put raceT ahead
-    } else if (netPlay && netPlay.awaitingStart && netPlay.awaitingStart()) {
+    } else if (netPlay.awaitingStart()) {
       // NOBODY COUNTS DOWN UNTIL THE MOMENT IS NAMED.
       //
       // Falling through to `countT += dt` here meant a peer ran an entirely
@@ -5959,7 +5959,7 @@ function updateCarLateral(c, dt, S) {
     // Slice 4: easy/normal visibility lift lives in AiDrive.mistakeChance (DIFF.err frozen).
     // seconds with a car within 0.6 s behind; the roll is once per braking
     // point, from a hash (never simRnd), and never while alongside a car.
-    _aiDefend.lapped = !!chaser && chaser._snapProg - c.prog < -track.total / 2;   // a chaser a lap down: no pressure (#14775), no cover
+    _aiDefend.lapped = Math.abs(chaser?._snapProg - c.prog) > track.total / 2;   // a lap apart, either way: no pressure (#14775), no cover; no chaser: NaN, false
     c.pressT = clamp((c.pressT || 0) + (!_aiDefend.lapped && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
     c.errT = Math.max(0, (c.errT || 0) - dt);
     if (_atk.toTurnIn < Math.max(c.speed, 10) * 1.2) {
@@ -8266,7 +8266,7 @@ function render(dt) {
       }
       continue;
     }
-    const model = c.isPlayer ? raceModel() : garageBuild.grid?.model(c);
+    const model = classModel(c);
     if (model) {
       model.draw(gfx, c, tmpMat, _groundMat, fxDt, paint, false, c.isPlayer ? resolveLivery(c.team) : factoryLivery(c.team));
       if (model.decals) queueCarDecals(c.team, model.transform(tmpMat), carDecalNum(c.team, c), false, true, model.decals);
@@ -8453,8 +8453,8 @@ function render(dt) {
   marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null, frame);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
-  Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode && !dbgCam, motionReduced());   // a parked camera (flyby editor, #16015 R3) is outside the helmet; shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  Droplets.tick(fxDt, onboard && !photoState.mode && !dbgCam, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
   // bloom ONLY on genuinely bright sources (floodlights, sun disc, neon) against
@@ -8941,8 +8941,8 @@ const { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCar
     seasonUi.refreshTitle(); titleMenu.refresh();
   },
   selectCareer: () => {
-    const c = Career.data() || Career.load();
-    if (!c) return;
+    const c = Career.data() || Career.load(); if (!c) return;
+    if (Career.newerSave()) announce("UPDATE REQUIRED", 4, "info");
     season = c.season; trackIdx = Career.trackIndex();   // season: the SAME object — see endRace()
     const ti = Teams.LIST.findIndex((t) => t.id === c.team); if (ti >= 0) teamIdx = ti;   // the shared car UI shows the contract; GP preferences stay stored
     driverIdx = c.seat; careerSeat = true; clampDriverIdx();   // a hand-edited or imported save can carry any seat
@@ -9591,8 +9591,7 @@ addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paus
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
 function endTimeTrialFromBox() {
   if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active() || !garageWarm()) return;
-  paused = true;
-  GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
+  paused = true; GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
   openGarage("pit"); $("cs-done").textContent = "SKIP TO GARAGE";   // DONE/BACK/Escape skip the drive-in here, not return to the run (#6390)
   setupCam.startPitIn((to) => {
     setupCam.cancelArrival();
@@ -9609,7 +9608,8 @@ function ttGarageDoor(on) { $("res-garage").hidden = !on; els.results.setAttribu
 { const b = document.createElement("button"); b.id = "res-garage"; Object.assign(b, { type: "button", className: "bigbtn alt", hidden: true, textContent: "GARAGE" }); els.resMenu.parentNode?.insertBefore(b, els.resMenu); }   // built here: shellNodes
 $("res-garage").onclick = () => { ttGarageDoor(false); Screens.go("results", true); openGarage("tt-results"); $("cs-done").textContent = "VIEW RESULTS"; };
 els.workBtn.onclick = openPitWork;
-els.endSessionBtn.onclick = endTimeTrialFromBox;
+{ const b = els.endSessionBtn, arm = Dom.armSlot({ ms: 4000, cls: "armed" }), now = () => performance.now();   // it cannot be undone and sits beside WORK ON CAR: two presses, and a double tap is one (#16039)
+  b.onclick = (e) => { const a = arm.armed(); if (!a) arm.arm(b, "CONFIRM END", { aria: "Confirm: end session. Press again", data: { at: now() } }); else if (!e?.isTrusted || !e.detail || now() - a.at >= 350) { arm.disarm(); endTimeTrialFromBox(); } }; }
 
 // ---- Hide-HUD (clean-screen) mode ----
 // HUD: OFF (DISPLAY ▸ HUD fold) strips every overlay via a body class

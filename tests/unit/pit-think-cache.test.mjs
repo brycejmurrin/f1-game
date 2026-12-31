@@ -200,3 +200,22 @@ test("SimState's pitStep part round-trips the live memo record and stays neutral
   assert.equal(SS.capture(s.G).parts.pitStep.reads, 0);
   assert.equal(SS.capture(s.G).parts.pitStep.tread, 0);
 });
+
+test("the pit loss is priced once a step, afresh the next step, and live outside the bracket (#15005 R1-17)", () => {
+  const { pits, G } = session();
+  let v = 60;
+  G.vTop = () => v;
+  const slow = pits.lossS();
+  v = 80;
+  const fast = pits.lossS();
+  assert.notEqual(fast, slow, "outside the bracket: live");
+  pits.stepBegin();
+  assert.equal(pits.lossS(), fast);
+  v = 60;
+  assert.equal(pits.lossS(), fast, "one price for the step");
+  pits.stepEnd();
+  assert.equal(pits.lossS(), slow, "the bracket is closed: live again");
+  pits.stepBegin();
+  assert.equal(pits.lossS(), slow, "the next step prices it again");
+  pits.stepEnd();
+});

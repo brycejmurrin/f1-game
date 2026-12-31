@@ -291,7 +291,7 @@ test("integrated adjustments disable only controls unused by the current spine d
 test("surface sections and spine families preserve one button per choice and label their scope", () => {
   const { root, spineRow, D } = editorFixture();
   const headings = root.querySelectorAll('[role="heading"]').map((el) => el.textContent);
-  for (const title of ["BODY PAINT & BASE FINISH", "ENGINE COVER — SHAPE & PAINT", "SPINE TOP — ARTWORK & COLOURS", "WINGS", "TAIL FIN", "TEAM MARKS & NUMBERS", "COCKPIT & CAMERA"]) assert.ok(headings.includes(title), title);
+  for (const title of ["BODY SHAPE & PAINT", "ENGINE COVER — SHAPE & PAINT", "SPINE TOP — ARTWORK & COLOURS", "WINGS", "TAIL FIN", "TEAM MARKS & NUMBERS", "COCKPIT & CAMERA"]) assert.ok(headings.includes(title), title);
   assert.equal(spineRow.getAttribute("data-liv-section"), "SPINE TOP — ARTWORK & COLOURS");
   assert.equal(spineRow.querySelector('[role="group"]').getAttribute("aria-label"), "SPINE TOP");
   assert.deepEqual(spineRow.querySelectorAll(".cs-liv-ed-sec").map((el) => el.textContent), ["MARKS & IDENTITY", "FIXED GRAPHICS", "ADJUSTABLE PATTERNS"]);
@@ -1028,4 +1028,27 @@ test("SHARE DESIGN CARD reports a failed load or preview, one sheet at a time", 
   ctx.ShareCardChips = { preview: () => { throw new Error("boom"); } };
   chip.onclick(); await tick();
   assert.equal(status.textContent, "Design card unavailable on this device.");
+});
+
+test("#16098 D4: the shared card prints each finish by the name the editor gives it", async () => {
+  const { root, draft, ctx } = editorFixture(), { CarMaterials } = loadParts();
+  const chip = root.querySelectorAll("button").find((b) => b.id === "cs-liv-design-card"), label = vm.runInContext("GarageLiveryDesignEditor", ctx).label;
+  vm.runInContext(source("js/share/share-card-data.js"), ctx, { filename: absSrc("js/share/share-card-data.js") });
+  let model = null;
+  Object.assign(ctx, {
+    Teams: { LIST: [{ id: "mclaren", name: "Papaya" }] }, ShareCode: { encode: () => ({ ok: false }) },
+    GameResults: { ensureLoaded: () => Promise.resolve(true) }, ShareCardChips: { preview: (build) => { model = build(); } },
+  });
+  const finishes = ["gloss", ...Object.keys(CarMaterials.FINISH_SURFACE)];
+  assert.ok(finishes.length > 30, "the whole FINISH row");
+  for (const id of finishes) {
+    draft.finish = id;
+    chip.onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(model.rows.find((r) => r.name === "FINISH").value, label(id).toUpperCase(), id);
+    assert.equal(draft.finish, id, "the draft keeps the id");
+  }
+  draft.finish = "goldplate"; chip.onclick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(model.visual.finish, "GOLD PLATE");
 });

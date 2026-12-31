@@ -68,7 +68,7 @@ function contextNotice(recorded, current) {
     const groups = [
       ["weather", ["weather", "weatherPlan", "tod", "wind"]],
       ["car setup", ["car", "vehicle"]],
-      ["driving model", ["physics", "tune", "difficulty", "tyreWear", "damage"]],
+      ["driving model", ["physics", "wetPhysics", "tune", "difficulty", "tyreWear", "damage"]],
       ["controls", ["controls"]],
       ["circuit version", ["layout"]],
     ];
@@ -77,8 +77,8 @@ function contextNotice(recorded, current) {
     for (const [label, keys] of groups) {
       let missing = false, differs = false;
       for (const k of keys) {
-        // SessionRecords omits REAL wind, disabled damage and the default F1 car.
-        if (k === "wind" || k === "damage" || k === "vehicle") {
+        // SessionRecords omits REAL wind, disabled damage, the default F1 car and, in the dry, wetPhysics.
+        if (k === "wind" || k === "damage" || k === "vehicle" || k === "wetPhysics") {
           if (a[k] !== b[k]) differs = true;
           continue;
         }

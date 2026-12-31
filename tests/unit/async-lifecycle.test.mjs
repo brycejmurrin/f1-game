@@ -910,9 +910,9 @@ test("a COMPLETED session's first LIVE build reads the cached snapshots, and the
   const h = dataApiHarness([
     [{ driver_number: 44, position: 1, date: older }, { driver_number: 4, position: 2, date: newer }],
     [{ driver_number: 44, gap_to_leader: 0, date: older }, { driver_number: 4, gap_to_leader: 1.5, date: newer }],
-    [], [], [], [], [],   // weather (each build: an uncached delta), then the two position/interval deltas
+    [], [], [], [], [], [],   // weather (each build: an uncached delta), the published result, then the two position/interval deltas
   ]);
-  const feedCalls = () => h.calls.filter((u) => !/\/weather\?/.test(u));
+  const feedCalls = () => h.calls.filter((u) => !/\/(weather|session_result)\?/.test(u));
   const live = liveMergeHelpers();
   const state = { positionCursor: null, intervalCursor: null, positions: new Map(), intervals: {} };
   let feed = live._liveFeedRequests(h.api, 7, state, "COMPLETED");
@@ -928,6 +928,8 @@ test("a COMPLETED session's first LIVE build reads the cached snapshots, and the
   const again = live._liveFeedRequests(h.api, 7, { positionCursor: null, intervalCursor: null }, "COMPLETED");
   await again.position; await again.interval; await again.weather;
   assert.equal(feedCalls().length, 2, "a second build of a finished session does not re-download the whole session");
+  await again.result;
+  assert.equal(h.calls.filter((u) => /\/session_result\?/.test(u)).length, 1, "nor its published result (#16042)");
   // Later refreshes are deltas from the seeded cursor.
   feed = live._liveFeedRequests(h.api, 7, state, "COMPLETED");
   await feed.position; await feed.interval; await feed.weather;

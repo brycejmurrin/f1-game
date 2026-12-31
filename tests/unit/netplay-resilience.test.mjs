@@ -93,12 +93,48 @@ test("a dropped driver hands its car to AI while the host race stays live", () =
 
   firstGuest.close();
   for (let i = 0; i < 5; i++) { t += 25; host.tick(t); guest.tick(t); }
-  assert.equal(host.active(), true, "the host race keeps running when its last driver drops");
+  assert.equal(host.status().active, true, "the host race keeps running when its last driver drops");
+  assert.equal(host.active(), false, "but it is nobody else's race now (#16043 N4)");
   assert.equal(guest.active(), false, "the dropped side leaves its old session");
   assert.equal(car.human, false, "AI covers the disconnected car");
   // H3-9 (2026-10-22): rejoin() had no production caller (the lobby never
   // re-adopts a race connection), so it and its REJOIN event were removed.
   assert.equal(host.rejoin, undefined, "NetPlay exposes no dead rejoin()");
+});
+
+test("#16043 N4: a host whose last friend's link drops is offline: pause, restart and the garage work again", () => {
+  const G = stubG(3, 0), net = NetPlay.create(G), a = fakeSession(), b = fakeSession();
+  let restored = 0;
+  assert.equal(net.start({ role: "host", session: a, onStop: () => { restored++; },
+    sessions: [{ id: "a", session: a, kind: "driver" }, { id: "b", session: b, kind: "driver" }],
+    peers: [{ id: "a", kind: "driver" }, { id: "b", kind: "driver" }] }).ok, true);
+  net.tick(1000);
+  assert.equal(net.hostStart(), true);
+  a.deliver("armed", {}); b.deliver("armed", {});
+  assert.ok(G.netStart, "precondition: a shared start is named");
+  a.drop();
+  assert.equal(net.active(), true, "one friend is still racing");
+  assert.ok(G.netStart, "on the shared start");
+  b.drop();
+  assert.equal(net.active(), false, "no friend left: the race is the host's own");
+  assert.equal(G.netStart, null, "and so are the lights: a pause on the grid must not jump them");
+  assert.equal(net.awaitingStart(), false);
+  assert.equal(net.ownsRaceControl() && net.ownsClassification(), true, "it still runs the race and its result");
+  assert.equal(net.status().reason, "transport", "the pause menu may say why");
+  assert.equal(restored, 0, "the race goes on under its own rules");
+  net.stop("local");
+  assert.equal(restored, 1, "and the quit still ends it once");
+});
+
+test("#16043 N4: a host waiting for its only friend to build starts at once when that friend drops", () => {
+  const G = stubG(3, 0), net = NetPlay.create(G), a = fakeSession();
+  assert.equal(net.start({ role: "host", session: a, sessions: [{ id: "a", session: a, kind: "driver" }], peers: [{ id: "a", kind: "driver" }] }).ok, true);
+  net.tick(1000);
+  net.hostStart();
+  assert.equal(net.awaitingStart(), true);
+  a.drop();
+  assert.equal(net.awaitingStart(), false, "nothing holds the lights");
+  assert.equal(G.netStart, null, "and they count down on the host's own clock");
 });
 
 test("a spectator consumes no grid seat, receives field state, and cannot publish inputs", () => {

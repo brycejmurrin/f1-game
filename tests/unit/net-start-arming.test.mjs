@@ -197,3 +197,45 @@ test("a guest keeps the host's RESULT when the host quits before the guest's res
   Gg.cars = stubG(2).cars;
   assert.equal(ng.lastResult(), null, "no stale verdict for the next race");
 });
+
+// #16043 N2: after friend qualifying the guest can leave the sheet a minute or more before the host does. Its own
+// HOLD_MAX backstop (55 s) used to run out meanwhile, so it raced alone against a host still driving its lap.
+function guestAheadOfHost() {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 20 });
+  const hs = NetSession.create({ transport: ta }), gs = NetSession.create({ transport: tb });
+  const Gg = stubG(3), ng = NetPlay.create(Gg);
+  const w = { t: 0, hs, gs, Gg, ng, said: [],
+    lobbyFor(ms) { for (const end = w.t + ms; w.t < end;) { w.t += 25; hs.pump(w.t); ng.tick(w.t); } } };
+  Gg.announce = (m) => { w.said.push(m); return true; };
+  for (let i = 0; i < 20; i++) { w.t += 25; hs.pump(w.t); gs.pump(w.t); }
+  assert.equal(ng.start({ role: "guest", session: gs, hostAi: false, awaitHost: true }).ok, true);
+  return w;
+}
+
+test("#16043 N2: a guest off the qualifying sheet first waits for a host that starts 70 s later", () => {
+  const w = guestAheadOfHost();
+  w.lobbyFor(70000);
+  assert.equal(w.ng.awaitingStart(), true, "still holding the lights 70 s on");
+  assert.equal(w.ng.owns(w.Gg.cars[1]), true, "the host's car is still the host's, not a local AI");
+  const Gh = stubG(3), nh = NetPlay.create(Gh);
+  Gh.netNow = w.t;
+  nh.start({ role: "host", session: w.hs, sessions: [{ id: 1, session: w.hs }], peers: [{ id: 1, profile: null }] });
+  nh.hostStart();
+  for (let i = 0; i < 200 && !(Gh.netStart && w.Gg.netStart); i++) { w.t += 25; nh.tick(w.t); w.ng.tick(w.t); }
+  assert.ok(Gh.netStart && w.Gg.netStart, "both count down");
+  assert.ok(Math.abs(Gh.netStart.at - w.Gg.netStart.at) < 40, "to the same moment");
+});
+
+test("#16043 N2: the wait is still bounded once the host is up, or has gone back to its room", () => {
+  for (const type of ["model", "qabort"]) {
+    const w = guestAheadOfHost();
+    w.lobbyFor(60000);
+    if (type === "qabort") w.hs.sendEvent("qabort", null);
+    else NetPlay.create(stubG(3)).start({ role: "host", session: w.hs, sessions: [{ id: 1, session: w.hs }], peers: [{ id: 1, profile: null }] });
+    w.lobbyFor(50000);
+    assert.equal(w.ng.awaitingStart(), true, type + ": the full backstop runs from that moment");
+    w.lobbyFor(6000);
+    assert.equal(w.ng.awaitingStart(), false, type + ": and then the guest races alone rather than freeze");
+    assert.equal(w.said.some((m) => /HOST LEFT QUALIFYING/.test(m)), type === "qabort", "it is told when no host is coming");
+  }
+});

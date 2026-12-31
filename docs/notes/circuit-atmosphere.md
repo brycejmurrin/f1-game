@@ -1,5 +1,7 @@
 # Circuit atmosphere roadmap
 
+Kind: design · Re-measure-by: 2027-06-30
+
 Keep the road, painted edges and braking markers legible in every view. Build on the Three.js weather profile shared by the sky, scenery and surface shaders. Preserve physics, replay timing, independent tuner and photo controls, and reduced motion settings.
 
 ## First playable pass

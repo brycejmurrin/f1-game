@@ -280,8 +280,18 @@ const DockLayout = (function () {
     if (cutout === "right" || cutout === "both") range.right = Math.min(range.right, ISLAND_EDGE.right - home.right);
     return { z, anchor: ZERO, controls: { [TEAR]: { el, z, range, home } } };
   }
-  // A saved spot is the player's. Without one the button keeps its CSS home, moved the
-  // shortest way off the track map and the dock buttons when either reaches it.
+  // The readouts an unplaced TEAR also keeps off. The radio card comes and goes: its last place on this screen stays
+  // reserved, so the button steps aside once and does not jump with every message (#16040).
+  const tearNodes = () => [document.getElementById?.("hud-inputs"), document.getElementById?.("announce")];
+  let radioSpot = null;
+  function tearReadouts(pad) {
+    const rects = tearNodes().map(el => el && !el.hidden ? viewRect(el) : null);
+    const key = pad.vw + "x" + pad.vh, radio = rects[1];
+    if (radio?.width > 0 && radio.height > 0) radioSpot = { key, r: radio };
+    return [rects[0], radioSpot?.key === key ? radioSpot.r : null].filter(r => r?.width > 0 && r.height > 0);
+  }
+  // A saved spot is the player's. Without one the button keeps its CSS home, moved the shortest way off the track
+  // map, the dock buttons and the readouts above; with no such place it still clears the map and the buttons.
   function paintTear(scheme, pad, dragging) {
     const b = pad.T?.controls[TEAR], saved = scheme.controls?.[TEAR];
     if (!b) return;
@@ -293,17 +303,19 @@ const DockLayout = (function () {
     if (dragging) return;   // reads every button rect: the editor calls placeTear() on release instead
     const taken = Array.from(document.querySelectorAll?.(".dock-grp .touchbtn") || [], el => viewRect(el)).concat(mapRect() || [])
       .filter(r => r.width > 0 && r.height > 0);
-    const free = ([x, y]) => !taken.some(r => hit(shifted(b.home, x, y), r));
     let to = [0, 0];
-    if (!free(to)) {
+    for (const block of [taken.concat(tearReadouts(pad)), taken]) {
+      const free = ([x, y]) => !block.some(r => hit(shifted(b.home, x, y), r));
+      if (free(to)) break;
       const xs = [0], ys = [0], R = b.range, h = b.home;
-      for (const r of taken) {
+      for (const r of block) {
         xs.push(r.right + TEAR_GAP - h.left, r.left - TEAR_GAP - h.right);
         ys.push(r.bottom + TEAR_GAP - h.top, r.top - TEAR_GAP - h.bottom);
       }
-      to = xs.flatMap(x => ys.map(y => [x, y]))
+      const spot = xs.flatMap(x => ys.map(y => [x, y]))
         .filter(([x, y]) => x >= R.left && x <= R.right && y >= R.top && y <= R.bottom && free([x, y]))
-        .sort((p, q) => Math.hypot(...p) - Math.hypot(...q))[0] || to;
+        .sort((p, q) => Math.hypot(...p) - Math.hypot(...q))[0];
+      if (spot) { to = spot; break; }
     }
     translate(b.el, to[0] / b.z, to[1] / b.z, true);
   }
@@ -313,6 +325,14 @@ const DockLayout = (function () {
     if (!el) return;
     applyControl(el, painted.controls?.[TEAR]);
     paintTear(painted, measurePad(null, null));
+    watchTear();
+  }
+  let tearWatch = null;
+  /** The input trace or the radio card appeared or changed size: step TEAR aside again. */
+  function watchTear() {
+    if (tearWatch || typeof ResizeObserver !== "function") return;
+    tearWatch = new ResizeObserver(() => { if (tearButton()?.hidden === false) placeTear(); });
+    for (const el of tearNodes()) if (el) tearWatch.observe(el);
   }
   // #minimap is an obstacle: a control under it cannot be pressed (#13929).
   function mapRect() {

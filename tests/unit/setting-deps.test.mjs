@@ -727,3 +727,21 @@ test("a blocked TEST MIX says SOUND is off only when it is", () => {
     assert.deepEqual(reasons, [text], `SOUND aria-pressed=${pressed}`);
   }
 });
+
+test("#16081 K2: a locked GRID row names the career's rule in a career, SEASON SETUP in a Season", () => {
+  const h = boot(), title = h.el("h2", "dlg-racesettings");
+  const [control] = buildTarget(h, "rs-quali");
+  const why = () => h.d.getElementById("rs-quali-why");
+  control.disabled = true;
+  for (const [flow, text] of [["career", "Career races always use qualifying"], ["season", "Set by SEASON SETUP"]]) {
+    title.dataset.flow = flow;
+    h.Deps.refresh();
+    assert.equal(why().textContent, text, flow);
+    assert.ok(control.getAttribute("aria-describedby").split(" ").includes(why().id), `${flow}: the reason is read with the control`);
+  }
+  title.dataset.flow = "gp";
+  control.disabled = false;   // a one-off race: race-settings.js leaves the row unlocked
+  h.Deps.refresh();
+  assert.equal(why().hidden, true);
+  assert.equal(control.getAttribute("aria-describedby"), null);
+});

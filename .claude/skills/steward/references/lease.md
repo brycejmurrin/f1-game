@@ -33,6 +33,7 @@ ownership rules skill `steward` §Lane 3 points at.
   only test); else gone. **Non-cloud quiet rule (#11975):** a Codex, Cursor or Grok owner has no `get_session`, so its
   lease ahead keeps it live only while the head commit or an owner comment is under `OWNER_LEASE_QUIET_MIN` (60) min
   old; past that it reads gone (`lease until <t> but quiet <N> min (non-cloud)`) and its green draft is shipped. A
+  non-cloud owner line with no until-time (the unfilled template too) is gone after 2 h with no commit or comment. A
   `cloud:` (Claude) lease ahead is live as before. A live owner on any host gets a review comment, not a takeover,
   except under **Bryce's standing grant (D-080, #12325)**: a green Codex or Cursor DRAFT is taken even from a live,
   active owner with `gh-body.mjs --adopt --foreign-green --pr <n>`, which refuses unless the head's check runs are

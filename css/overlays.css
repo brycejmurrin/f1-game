@@ -52,7 +52,7 @@ body:not(.desktop) :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, 
   left: calc(50% - var(--dock-r-w, 0px) / 2);
   max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
 }
-body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide) {
+body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide, #learn-lines-guide) {
   left: calc(50% - var(--dock-r-w, 0px) / 2);
   max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
 }
@@ -1264,8 +1264,10 @@ body:has(> :where(#datahub) > dialog:modal) :is(#update-chip, #install-chip) { d
    div.screen layers (no top layer), so z 9000 put the chips over their
    bottom-right primary (#sel-go, #cs-done): a mis-tap on START reloaded the
    game mid-setup. They stand down while one of those screens is shown and
-   come back on the title. All three are body's children (index.html). */
-body:has(> :is(#select, #career, #carsetup):not([hidden])) :is(#update-chip, #install-chip) { display: none; }
+   come back on the title. #photo-studio too: opened from the garage it hides
+   #carsetup, and a tap on the chip lost the unsaved livery and the framing
+   (#16044 V2). All four are body's children (index.html). */
+body:has(> :is(#select, #career, #carsetup, #photo-studio):not([hidden])) :is(#update-chip, #install-chip) { display: none; }
 
 /* ===== Boot-critical-path trim (from css/responsive.css) =====
    Same @layer overlays. These rules style title-hidden or in-race UI only,

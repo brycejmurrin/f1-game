@@ -29,6 +29,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 /** Declarations of every rule whose selector LIST holds `sel` exactly (reformat- and reorder-proof). */
@@ -1448,4 +1449,37 @@ test("garage return: software GL lowers the Returning plate it raised; a GPU kee
   assert.deepEqual(run({ gpu: true }), ["busy:Returning"], "a GPU keeps the Returning plate up");
   assert.deepEqual(run({ gpu: false, from: "pit" }), [], "the pit garage raises no plate");
   assert.deepEqual(run({ gpu: false, phase: "run" }), [], "a plate already up is left to its owner");
+});
+
+test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint leg and everywhere else", () => {
+  const defs = [{ id: "shanghai", name: "Shanghai", gp: "Chinese GP", lengthKm: 5.451 }];
+  const ctx = vm.createContext({
+    GameStore: { store: { get: (k, d) => (k === "seasonCfg" ? { sprint: true } : d), set: () => true, subscribe: () => () => {} } },
+    Tracks: { LIST: defs, SEASON: defs }, Teams: { POINTS: [25] }, Log: { info() {}, warn() {}, debug() {}, error() {} }, console,
+    realRace: { intro: () => null }, announcer: {}, FlybySeq: { slotKnown: () => false }, menuWorld: () => true, isPractice: () => false,
+    trackIdx: 0, raceLaps: 56, raceWeather: "dry", raceTimeOfDay: "default", session: "race", duelLegend: null, flow: "season",
+    flybyShots: [], cars: [], player: null, drills: null, season: null, onQuali: false, grid: [],
+    quali: { results: () => ctx.grid }, gridFromQuali: () => ctx.flow === "season",
+  });
+  seedSaveMigrate(ctx);
+  vm.runInContext(read("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
+  vm.runInContext("function isQuali() { return onQuali; } function duelOn() { return false; }\n"
+    + symbolSource("function loadingInfo()"), ctx, { filename: absSrc(GAME_REL) });
+  const card = (over) => {
+    Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null }, over);
+    const laps = vm.runInContext("loadingInfo()", ctx).laps;
+    assert.equal(LC.metaRows({ track: defs[0], laps, weather: "dry", tod: "default" }, 16).find((r) => r[0] === "LAPS")[1], String(laps));
+    return laps;
+  };
+  vm.runInContext('SeasonCal.engage("season")', ctx);
+  assert.equal(card(), 19, "the sprint leg");
+  // The field's own distance: makeCars' last branch is the same call.
+  assert.equal(vm.runInContext("SeasonCal.lapsFor(raceLaps, season)", ctx), 19);
+  assert.equal(card({ season: { round: 0, stage: "race" } }), 56, "the Grand Prix leg");
+  assert.equal(card({ onQuali: true }), 56, "the qualifying DRIVE card is as it was");
+  // openQuali() and startRace() build the card while `session` still reads "race".
+  assert.equal(card({ grid: null }), 56, "on the way to qualifying: no classification yet");
+  assert.equal(card({ drills: { laps: () => 4 } }), 4, "a LEARN drill sets its own");
+  vm.runInContext('SeasonCal.engage("gp")', ctx);
+  assert.equal(card(), 56, "a one-off race, a duel, a time trial: no sprint leg to divide by");
 });

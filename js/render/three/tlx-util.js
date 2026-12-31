@@ -347,6 +347,74 @@ const TLXUtil = (function () {
     zolder: [285, 210, 0.95, 0.55, 0.74, 0.48, 1.17, 0.56, 0.12, 0.77, 0.21],
   };
 
+  // Hue angles for high sky, ground return, low sun and city/valley glow.
+  // Art direction, not geographic measurements. Separate bounced light lets
+  // adjacent circuits share a weather forecast without sharing a colour wash.
+  const lightHues = {
+    abudhabi: [209, 36, 312, 185],
+    albert_park: [197, 108, 22, 287],
+    anderstorp: [216, 135, 329, 177],
+    bahrain: [228, 31, 16, 35],
+    baku: [196, 51, 11, 244],
+    brands_hatch: [199, 98, 33, 46],
+    buddh: [234, 44, 2, 8],
+    buenos_aires: [218, 82, 343, 45],
+    catalunya: [202, 55, 29, 15],
+    cota: [221, 29, 355, 298],
+    dijon: [227, 76, 23, 32],
+    donington: [208, 95, 352, 195],
+    estoril: [184, 49, 17, 213],
+    fuji: [248, 147, 334, 272],
+    hockenheim: [212, 124, 35, 203],
+    hungaroring: [217, 68, 6, 29],
+    imola: [201, 87, 32, 21],
+    indianapolis: [230, 73, 19, 225],
+    interlagos: [246, 103, 327, 304],
+    istanbul: [207, 58, 354, 239],
+    jacarepagua: [187, 127, 27, 342],
+    jeddah: [188, 38, 349, 276],
+    jerez: [222, 43, 21, 33],
+    korea: [192, 100, 333, 260],
+    kyalami: [252, 27, 8, 18],
+    madrid: [215, 36, 11, 337],
+    magny_cours: [232, 86, 26, 199],
+    mexico: [249, 48, 351, 321],
+    miami: [184, 143, 319, 330],
+    monaco: [191, 46, 358, 32],
+    mont_tremblant: [237, 112, 12, 186],
+    montreal: [204, 122, 336, 216],
+    monza: [227, 96, 34, 54],
+    mosport: [225, 131, 16, 173],
+    mugello: [206, 76, 15, 39],
+    nurburgring: [206, 135, 332, 225],
+    okayama: [222, 124, 7, 43],
+    paul_ricard: [201, 61, 302, 257],
+    portimao: [198, 31, 352, 22],
+    qatar: [225, 42, 338, 206],
+    redbull: [207, 114, 28, 247],
+    sepang: [192, 135, 14, 179],
+    shanghai: [228, 106, 352, 303],
+    silverstone: [219, 92, 345, 210],
+    singapore: [254, 164, 12, 25],
+    sochi: [204, 154, 323, 290],
+    spa: [204, 142, 35, 169],
+    suzuka: [238, 98, 345, 8],
+    vegas: [267, 28, 311, 325],
+    watkins_glen: [221, 67, 5, 31],
+    zandvoort: [185, 53, 42, 199],
+    zolder: [195, 106, 27, 49],
+  };
+
+  // Make three signed linear-light offsets with zero Rec.709 luminance
+  // on a neutral input. Limit each channel to keep authored colours stable.
+  function pigment(angle) {
+    const a = angle * Math.PI / 180;
+    const r = Math.cos(a), g = Math.cos(a - 2 * Math.PI / 3), b = Math.cos(a + 2 * Math.PI / 3);
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const scale = Math.max(Math.abs(r - y), Math.abs(g - y), Math.abs(b - y));
+    return [(r - y) / scale, (g - y) / scale, (b - y) / scale];
+  }
+
   function createWeather(G) {
     const { clamp } = G;
     // The view and all probe faces read one record. No uniforms, tuner slots or
@@ -368,8 +436,8 @@ const TLXUtil = (function () {
       if (!track || !track.def) return null;
       const climate = horizons[track.def.id] || neutral;
       const cached = styles.get(track);
-      if (style !== cached) adapted = 1;
-      if (cached) style = cached;
+      if (!cached || style !== cached.style) adapted = 1;
+      if (cached) style = cached.style;
       else {
         const row = climate;
         const angle = row[0] * Math.PI / 180, wind = row[1] * Math.PI / 180;
@@ -389,7 +457,9 @@ const TLXUtil = (function () {
           mistBase: heights[heights.length >> 2] || 0, mist: row[4], glow: row[5], form: row[3],
           shaft: 0, front: 0, curtain: 0, curtainX: 0, curtainZ: 0, shoulder: 0,
         };
-        styles.set(track, style);
+        const hues = lightHues[track.def.id] || [215, 70, 21, 221];
+        styles.set(track, { style, high: pigment(hues[0]), ground: pigment(hues[1]),
+          low: pigment(hues[2]), night: pigment(hues[3]) });
       }
       const s = style, sky = G.frameSky;
       // Humid hollows and exposed ridges blend over several hundred metres.
@@ -407,7 +477,8 @@ const TLXUtil = (function () {
       // scavenges dust, post-rain humidity hangs low, a storm builds vertically.
       const wet = sky.dampAir || 0, fog = sky.fogBank || 0, sheet = sky.stratus || 0;
       const dawn = sky.firstLight || 0, dusk = sky.lastLight || 0;
-      s.night = sky.stars >= 0.5 ? 1 : 0;
+      // Solo sunset blends this flag continuously between the two presets.
+      s.night = clamp(+(sky.stars || 0), 0, 1);
       s.dust = climate[8] * (1 - 0.58 * rain - 0.18 * storm - 0.33 * wet - 0.60 * fog);
       const moisture = 0.32 * basin + 0.20 * dawn + 0.32 * wet + 0.48 * rain + 0.26 * storm + 0.72 * fog;
       s.humidity = clamp(climate[9] + (1 - climate[9]) * (moisture - 0.12 * dusk), 0, 1);
@@ -419,15 +490,45 @@ const TLXUtil = (function () {
       // Linear RGB multipliers for scattered light only. Warm particulate
       // extinction and the hue of reflected city lights can vary independently.
       const warmth = 0.25 * s.dust + 0.15 * climate[8] - 0.22 * s.humidity + 0.19 * dusk - 0.06 * dawn
-        - 0.16 * basin * s.humidity
         + s.night * ((0.22 + 0.20 * grid) * climate[10] - 0.07 * storm);
       s.tintR = clamp(1 + warmth, 0.6, 1.4);
       s.tintG = 0.93 + 0.12 * s.humidity + 0.05 * dawn - 0.13 * dusk - 0.09 * s.night * s.glow;
       s.tintB = clamp(1 - warmth + 0.11 * storm, 0.6, 1.4);
+      // Preserve the hue separation between sky, horizon and ground. Fog
+      // desaturates these lobes. Pavement water replaces diffuse ground
+      // bounce with sky light. Never write back into a shared preset vector.
+      const palette = cached || styles.get(track);
+      // Apply the local cast after weather tinting. A saturated storm can
+      // otherwise clip the valley and ridge to the same blue. Interpolate
+      // within the channel limits, with clear air warmer on exposed ridges.
+      const pool = Math.abs(basin) * (0.12 + 0.22 * s.humidity);
+      s.tintR += pool * ((basin > 0 ? 0.6 : 1.4) - s.tintR);
+      s.tintB += pool * ((basin > 0 ? 1.4 : 0.6) - s.tintB);
+      const high = palette.high, ground = palette.ground, low = palette.low, city = palette.night;
+      const twilight = dawn + dusk, haze = 1 - 0.6 * fog;
+      const skyK = (0.25 + 0.13 * twilight + 0.16 * s.night - 0.09 * sheet) * haze;
+      const glowK = s.night * (0.23 + 0.27 * s.glow);
+      const sunK = (0.14 + 0.25 * dawn + 0.34 * dusk) * (1 - s.night) * haze;
+      const earthK = 0.28 * (1 - 0.63 * (rain + wet)) * haze;
+      s.highR = 1 + skyK * high[0];
+      s.highG = 1 + skyK * high[1];
+      s.highB = 1 + skyK * high[2];
+      s.lowR = 1 + sunK * low[0] + glowK * city[0];
+      s.lowG = 1 + sunK * low[1] + glowK * city[1];
+      s.lowB = 1 + sunK * low[2] + glowK * city[2];
+      s.earthR = 1 + earthK * ground[0] + (0.28 - earthK) * high[0];
+      s.earthG = 1 + earthK * ground[1] + (0.28 - earthK) * high[1];
+      s.earthB = 1 + earthK * ground[2] + (0.28 - earthK) * high[2];
+      // Water streaks and tyre spray pick up the sky and the distant
+      // horizon. Local lamp beams are added separately at the drop.
+      const water = 0.93 - 0.28 * s.night;
+      s.waterR = water * (0.52 * s.highR + 0.48 * s.lowR);
+      s.waterG = water * (0.52 * s.highG + 0.48 * s.lowG);
+      s.waterB = water * (0.52 * s.highB + 0.48 * s.lowB);
       s.front = storm * (0.55 + 0.45 * s.form);
       // Low-angle and night return on the ribbon. The shader removes this
       // contribution in direct light. The fog, car and lamps keep their grade.
-      s.roadFill = 0.026 * dawn + 0.018 * dusk + s.night * (0.016 + 0.010 * rain + 0.008 * storm);
+      s.roadFill = 0.026 * dawn + 0.018 * dusk + s.night * (0.016 + 0.010 * rain + 0.008 * storm + 0.013 * s.mist * (1 - s.glow));
       s.curtain = rain * (0.26 + 0.19 * s.mist + 0.48 * s.front);
       s.curtainX = s.bearingX;
       s.curtainZ = s.bearingZ;
@@ -444,7 +545,7 @@ const TLXUtil = (function () {
         s.curtain *= RainCells.strength(cell, f, arc.t) * clamp((dist - 40) / 220, 0, 1);
       }
       const cover = sky.cloud || 0;
-      s.shaft = s.night ? 0 : (0.4 + 0.6 * s.mist) * 4 * cover * (1 - cover);
+      s.shaft = (1 - s.night) * (0.4 + 0.6 * s.mist) * 4 * cover * (1 - cover);
       s.shoulder = 0.035 * s.form + 0.045 * rain + 0.035 * s.front;
       return s;
     }

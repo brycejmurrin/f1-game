@@ -103,6 +103,8 @@ export const ARCHIVE_NAMES = Object.freeze({
   "racehud-pit-box": "race-hud-pit-box", "pause-replay": "pause-replay", "pause-tt": "pause-time-trial",
   "watch-broadcast": "watch-broadcast", "metrics-gov": "metrics-gov", "metrics-car": "metrics-car", "metrics-phys": "metrics-phys",
   "metrics-log": "metrics-log", "trackdesigner-label": "track-designer-label",
+  paddock: "paddock", "vsfriend-room": "vs-friend-room", "telemetry-lap": "telemetry-lap", "telemetry-replay": "telemetry-replay",
+  "standings-title": "standings-title", "save-warning": "save-warning",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
