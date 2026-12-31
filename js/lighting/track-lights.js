@@ -255,10 +255,12 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
   // opts.light:false). Fill lights get no lens halo (glareW 0). Never runs for
   // the always-on subset (tunnel soffits etc.).
   if (posts && LT.lampGapFill > 0 && !onlyAlways) {
-    const sorted = posts.slice().sort((a, b) => a.k - b.k);
     // A daylight circuit's posts stand SPARSE strides apart (lamps.js track.mastStrides): one fill
     // between two of them, opposite the first, keeps the 22 m alternating road light.
     const thin = (track.mastStrides || 1) > 1, ordinary = (p) => !p.custom && Number.isFinite(p.dist);
+    // There a pit lamp (it throws at the pit lane) between two road posts must not hide their gap (#16102).
+    const offRoad = (p) => thin && !!p.pit;
+    const sorted = posts.filter((p) => !offRoad(p)).sort((a, b) => a.k - b.k);
     const fill = [];
     for (let i = 0; i < sorted.length; i++) {
       const a = sorted[i], bN = sorted[(i + 1) % sorted.length];
@@ -278,7 +280,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
         });
       }
     }
-    if (fill.length) posts = sorted.concat(fill);
+    if (fill.length) posts = sorted.concat(fill, posts.filter(offRoad));
   }
   const nPosts = posts ? posts.length : Math.ceil(n / stride);
   for (let i = 0; i < nPosts; i++) {
