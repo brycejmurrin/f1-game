@@ -1247,9 +1247,9 @@ body.hud-hidden #hud-restore::after {
    under the button (top-right), thumb-reachable in landscape. */
 #campicker {
   position: fixed;
-  /* Same derivation as #btn-cam above — 52 was 8 + --tap at 44px, so the
-     picker overlapped #pausebtn by 8px on touch. */
-  top: calc(8px + var(--tap-hud) + var(--sat));
+  /* Same derivation as #btn-cam above: --hud-chrome-h is 44px in landscape and
+     --tap-hud in portrait, so the picker sits flush under #btn-cam without a dead gap (#16249). */
+  top: calc(8px + var(--hud-chrome-h) + var(--sat));
   right: calc(10px + var(--hud-chrome-h) + var(--hud-chrome-gap) + var(--sar));
   z-index: var(--z-transport);
   display: flex; flex-wrap: wrap;
@@ -1258,7 +1258,7 @@ body.hud-hidden #hud-restore::after {
   width: min(360px, calc(100vw - var(--sal) - var(--sar) - 20px - var(--hud-chrome-h) - var(--hud-chrome-gap)));
   /* Every view stays reachable: on a 390 px landscape the grid ran to y 461
      and HELMET (the default cam) was offscreen (UI hunt 2026-10-29 row 1). */
-  max-height: calc(100dvh - 8px - var(--tap-hud) - var(--sat) - var(--sab) - 8px);
+  max-height: calc(100svh - 8px - var(--hud-chrome-h) - var(--sat) - var(--sab) - 8px);
   overflow-y: auto;
   overscroll-behavior: contain;
   gap: calc(var(--gap) * 0.5);
@@ -1273,6 +1273,9 @@ body.hud-hidden #hud-restore::after {
      At rgba(8,8,14,0.92) only 8 % of the backdrop came through anyway, so the
      blur cost a per-frame readback to tint an almost-opaque panel. */
 }
+/* Unzoomed HUD chrome: pin both --chip-h and --tap (css/components.css sets min-height: var(--tap))
+   to 52px on touch so 3 rows fit on safari-short 852x283 instead of inflating to 63px (#16249). */
+@media (pointer: coarse) { #campicker { --chip-h: 52px; --tap: 52px; } }
 /* The photo / dim-sheet / off-race hides in css/hud.css are normal declarations in an EARLIER layer, so the
    display:flex above beat them (#7497 row 8). Same hides, restated here after it (same layer, higher
    specificity wins) — no !important, which hud.css's ratchet forbids. */

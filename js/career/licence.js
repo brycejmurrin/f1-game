@@ -383,32 +383,33 @@ const DriverLicence = (function () {
     ladder.id = "trophy-cabinet-ladder";
     for (const step of list.snap.checklist) {
       const li = doc.createElement("li");
-      li.textContent = (step.held ? "✓ " : "– ") + step.label
+      li.textContent = (step.held ? "✓ " : "") + step.label
         + (step.reward ? " — " + step.reward.label : "");
       const ul = doc.createElement("ul");
       for (const item of step.items) {
         const row = doc.createElement("li");
-        row.textContent = (item.ok ? "✓ " : "– ") + item.label;
+        row.textContent = (item.ok ? "✓ " : "") + item.label;
         ul.appendChild(row);
       }
       li.appendChild(ul);
       ladder.appendChild(li);
     }
     body.appendChild(ladder);
-    const earned = doc.createElement("ol");
-    earned.id = "trophy-cabinet-list";
     if (!list.items.length) {
-      const li = doc.createElement("li");
-      li.textContent = "No trophies yet. Race, chase medals, and keep a daily streak to fill the cabinet.";
-      earned.appendChild(li);
+      const empty = doc.createElement("p");
+      empty.id = "trophy-cabinet-empty";
+      empty.textContent = "No trophies yet. Race, chase medals, and keep a daily streak to fill the cabinet.";
+      body.appendChild(empty);
     } else {
+      const earned = doc.createElement("ol");
+      earned.id = "trophy-cabinet-list";
       for (const item of list.items) {
         const li = doc.createElement("li");
         li.textContent = item.label;
         earned.appendChild(li);
       }
+      body.appendChild(earned);
     }
-    body.appendChild(earned);
   }
 
   async function shareCabinet() {
