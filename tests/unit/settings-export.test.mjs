@@ -443,7 +443,10 @@ test("leaving Restore discards the selected file without changing settings", asy
   b.choose(Promise.resolve(volumeFile(0.5)), false);
   await Promise.resolve();
   assert.equal(b.button.textContent, "APPLY SETTINGS FILE");
+  const row = [...b.button.parentNode.children], warning = row[row.indexOf(b.button) - 1];
+  assert.equal(warning.textContent, "Restoring reloads the game and ends any race in progress.", "beside APPLY (#16041)");
   b.dom.byId("pm-files-show-save").click();
+  assert.equal(warning.hidden, true, "the warning clears with the review");
   assert.equal(b.button.textContent, "LOAD SETTINGS FILE");
   b.dom.byId("pm-files-show-restore").click();
   assert.equal(b.disk.has("apex26.volMusic"), false);
