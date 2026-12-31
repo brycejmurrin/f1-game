@@ -50,6 +50,7 @@ const WallEndFace = (function () {
           || !ContactGeometry.pitWallX(track, c.s)) return false;
     }
     c.s = c._prevS;                                       // the face stops the car where it was
+    if (!c.human && Number.isFinite(c.prog)) c.prog -= ds;   // AI prog moved with the shove; the human's is compensated in game.js (_pushD)
     c.speed *= Number.isFinite(dt) && dt > 0 ? Math.pow(FACE_KEEP, dt / FIXED_DT) : FACE_KEEP;   // pow(x, 1) === x: 60 Hz bit-identical
     c.wallT = 0.35;
     c.wasOnWall = true;                                   // on a wall: a side wall next tick is not a second first strike

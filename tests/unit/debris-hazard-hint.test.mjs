@@ -52,10 +52,11 @@ const env = buildContext();
 const Tracks = env.Tracks;
 
 // The shipped function, given the three names it closes over.
+const _bankScratch = { dy: 0, roll: 0 };
 const projectHazard = new Function(
-  "Tracks", "_smp", "HAZARD_Y_TOL",
-  `${extractFn(SRC, "projectHazard")}; return projectHazard;`,
-)(Tracks, _smp, HAZARD_Y_TOL);
+  "Tracks", "_smp", "HAZARD_Y_TOL", "_bankScratch",
+  `${extractFn(SRC, "bankDy")}; ${extractFn(SRC, "projectHazard")}; return projectHazard;`,
+)(Tracks, _smp, HAZARD_Y_TOL, _bankScratch);
 
 // Two deliberately-broken variants, to prove each half of the guard is what the
 // assertions below are actually detecting.
