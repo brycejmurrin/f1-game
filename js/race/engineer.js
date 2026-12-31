@@ -380,7 +380,7 @@ var RaceEngineer = (function () {
       const vg = Math.max(c.speed || 0, (G.vTop?.() ?? 80) * .26);
       // toFlag: a lapped car's count ends at the leader's flag (#16150); on the grid (lap 0) it is the race, not one more.
       const toFlag = Math.min(lapsTarget || 0, AiPitWall.lapsRemaining(c, lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total));
-      // A stop on or past that last lap is never made (#16161, PitStrategy.pastFlag), unless the car owes its second compound.
+      // A stop on or past that last lap is never made (#16161, as PitStrategy.planInfo), unless the car owes its second compound.
       const pastFlag = nextAt != null && lapsTarget > 0 && Math.max(0, nextAt - Math.max(1, lap)) + 1 >= toFlag
         && !(pits && pits.twoCompoundApplies && pits.twoCompoundApplies() && SportingRegs.compoundShort(c.tyreLog));
       const lapsToStop = !noStop && nextAt != null && !pastFlag ? nextAt - lap : null;
