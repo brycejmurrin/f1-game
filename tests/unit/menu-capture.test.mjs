@@ -26,7 +26,7 @@ const {
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
 const { armCircuitDelete, askSameCircuit, backupFileText, dropPreset, dropSession, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, keepMetrics, metricsShown, prepareCareerOffers,
-  restoreMenuPhotoOnClose, restoreMetrics, sessionLeft, tunerRowFramed, cameraTabFramed } = await import("../../tools/ui/menu-screens.mjs");
+  restoreMenuPhotoOnClose, restoreMetrics, sessionLeft, tunerRowFramed, cameraTabFramed, fakeLaps, fakeRival, pressPainted, realLaps, realLapsOnClose, refuseSave, scoreSeason, undoSeason } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -1038,6 +1038,143 @@ test("photostudio-frame puts the menu photo and Home scene back when its dialog 
     assert.deepEqual([bg, frames.landscape, scene], [{ landscape: "his photo", portrait: "" }, { zoom: 2 }, { mode: "garage", motion: "still" }]);
     assert.equal(writes, 2, "the untouched slot is not written");
   } finally { Object.assign(globalThis, had); }
+});
+
+// #13736 V2 H2 H3 T1 T5, #15708 A7: the screens the archive never showed.
+/** Run `fn` with these globals, then put back the ones that were there. */
+async function withGlobals(set, fn) {
+  const had = Object.keys(set).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const [k, value] of Object.entries(set)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  try { return await fn(); } finally {
+    for (const [k, was] of had) { if (was) Object.defineProperty(globalThis, k, was); else delete globalThis[k]; }
+  }
+}
+
+test("paddock opens by its own title button and waits for the sheet (#15708 A7)", async () => {
+  const page = recordingPage();
+  await getScreen("paddock").open(page);
+  assert.deepEqual(page.calls.map((c) => c.what), ["#mb-paddock", "#paddock-sheet[open]"]);
+});
+
+test("vsfriend-room hosts on a loopback peer, and the lobby drops the peer when it closes (#13736 V2)", async () => {
+  const page = recordingPage({ fakeRival: true });
+  await getScreen("vsfriend-room").open(page);
+  assert.deepEqual(page.calls.map((c) => c.what).filter((w) => ["#mb-vs", "fakeRival", "#vs-host"].includes(w)), ["#mb-vs", "fakeRival", "#vs-host"]);
+  assert.equal(page.calls.at(-1).kind, "waitForFunction", "ends on the paired roster");
+  const refused = recordingPage({ fakeRival: false });
+  await assert.rejects(getScreen("vsfriend-room").open(refused), /no loopback peer/);
+  assert.ok(!refused.calls.some((c) => c.what === "#vs-host"), "no real room is asked for");
+
+  const lobby = { hidden: false }, fakes = [];
+  let changed = null, watching = true;
+  await withGlobals({
+    window: { __apex: { lobbyFake: (on) => { fakes.push(on); return true; } } },
+    document: { getElementById: () => lobby },
+    MutationObserver: class { constructor(fn) { changed = fn; } observe() {} disconnect() { watching = false; } },
+  }, () => {
+    assert.equal(fakeRival(), true);
+    changed();
+    assert.deepEqual(fakes, [true], "still up while the lobby is");
+    lobby.hidden = true;
+    changed();
+    assert.deepEqual([fakes, watching], [[true, false], false]);
+  });
+});
+
+test("the made-up laps outrank the hub's kept session, and feed and clock go back (#13736 H2)", async () => {
+  const real = async () => "live", api = { latestSession: real, carData: real, untouched: real }, now = Date.now, popup = new EventTarget();
+  await withGlobals({ window: {}, F1API: api, document: { querySelector: () => popup } }, async () => {
+    try {
+      fakeLaps();
+      assert.ok(Date.now() - now() > 120000, "a session the hub kept is stale");
+      const session = await api.latestSession();
+      assert.ok(now() - Date.now() > 120000, "and the made-up one is stale once the clock is back");
+      const [driver] = await api.sessionDrivers(session.sessionKey);
+      const lap = await api.fastestLap(session.sessionKey, driver.num), car = await api.carData(session.sessionKey, driver.num);
+      assert.ok(Math.abs(lap.s1 + lap.s2 + lap.s3 - lap.lapDuration) < 1e-6);
+      assert.ok(Math.abs(car.at(-1).t - lap.lapDuration) < 0.2, "the trace runs the whole lap");
+      fakeLaps();   // a second call keeps the first one's originals
+      realLaps();
+      assert.deepEqual([Date.now === now, api.latestSession === real, api.carData === real, api.untouched === real, window.__mmF1], [true, true, true, true, undefined]);
+      fakeLaps();
+      Date.now = window.__mmF1.now;
+      realLapsOnClose("popup");
+      assert.notEqual(api.carData, real, "the open lap view keeps its laps");
+      popup.dispatchEvent(new Event("close"));
+      assert.deepEqual([api.carData === real, window.__mmF1], [true, undefined]);
+    } finally { Date.now = now; }
+  });
+  await withGlobals({ window: {} }, () => { fakeLaps(); assert.equal(window.__mmF1, undefined, "nothing before the hub's scripts are in"); });
+});
+
+test("telemetry-lap refuses another session's picture and puts the feed back; telemetry-replay goes by Track Replay (#13736 H2 H3)", async () => {
+  const pageWith = (sub, answers) => Object.assign(recordingPage(answers), { textContent: async () => sub });
+  const names = (page) => page.calls.map((c) => c.what);
+  const lap = pageWith("Race · Singapore");
+  await getScreen("telemetry-lap").open(lap);
+  assert.equal(names(lap).at(-1), "realLapsOnClose");
+  assert.ok(!names(lap).includes("realLaps"));
+  const other = pageWith("Race · Yas Marina Circuit");
+  await assert.rejects(getScreen("telemetry-lap").open(other), /kept another session/);
+  assert.equal(names(other).at(-1), "realLaps");
+
+  const replay = pageWith("Race · Singapore", { pressPainted: true });
+  await getScreen("telemetry-replay").open(replay);
+  assert.deepEqual(replay.calls.filter((c) => c.what === "pressPainted").map((c) => c.arg[1]), ["Track Replay", "EXPAND"]);
+  await assert.rejects(getScreen("telemetry-replay").open(pageWith("Race · Singapore", { pressPainted: false })), /has no Track Replay/);
+
+  const pressed = [], button = (textContent, shown) => ({ textContent, checkVisibility: () => shown, click: () => pressed.push(textContent) });
+  await withGlobals({ document: { querySelectorAll: () => [button("Track Replay", true), button("EXPAND", false)] } }, () => {
+    assert.deepEqual([pressPainted(["x", "Track Replay"]), pressPainted(["x", "EXPAND"]), pressPainted(["x", "none"])], [true, false, false]);
+  });
+  assert.deepEqual(pressed, ["Track Replay"], "a hidden EXPAND is not pressed");
+});
+
+test("standings-title scores two rounds and leaves the season and its save as they were (#13736 T1)", async () => {
+  const page = recordingPage({ scoreSeason: true });
+  await getScreen("standings-title").open(page);
+  assert.deepEqual(page.calls.slice(-3).map((c) => c.what), ["#mb-standings", "#standings:not([hidden]) .res-row", "undoSeason"], "undone after the table is painted");
+  const failed = recordingPage({ scoreSeason: false });
+  await assert.rejects(getScreen("standings-title").open(failed), /not scored/);
+  assert.equal(failed.calls.at(-1).what, "undoSeason", "undone on failure too");
+
+  for (const [saved, round] of [[false, 0], [true, 0], [true, 5]]) {
+    const season = { round, points: {} }, before = structuredClone(season);
+    let live = null, store = saved ? structuredClone(season) : null, awards = 0;
+    const load = () => season, text = { nodeValue: "SEASON " }, table = { hidden: true }, label = { now: "Season" };
+    const door = { querySelector: () => ({ firstChild: text }), getAttribute: () => label.now, setAttribute: (k, v) => { label.now = v; },
+      click: () => { live = cal.load(); text.nodeValue = label.now = "SEASON R3"; table.hidden = false; } };
+    const cal = { load, hasProgress: (s) => s.round > 0, clear: () => { store = null; },
+      save: (s) => { store = structuredClone(s); return { ok: true }; },
+      award: (s, seats) => { awards++; s.round++; s.points[seats[0].driverId] = 25; } };
+    await withGlobals({
+      window: {}, SeasonCal: cal,
+      document: { getElementById: (id) => (id === "mb-season" ? door : table) },
+      GameStore: { store: { get: () => store }, seasonDriverId: (team, seat) => team + seat },
+      Teams: { LIST: ["a", "b", "c"].map((id) => ({ id, drivers: [{ code: id + "0" }].concat(id === "b" ? [] : [{ code: id + "1" }]) })) },
+    }, () => {
+      assert.equal(scoreSeason(), true);
+      assert.equal(cal.load, load, "the loader is put back");
+      assert.deepEqual([awards, live.round], round ? [0, round] : [2, 2], "a season under way is shown as it is");
+      undoSeason();
+      assert.equal(live, season, "the game's own object, not a copy");
+      assert.deepEqual([season, store], [before, saved ? before : null]);
+      assert.deepEqual([text.nodeValue, label.now, table.hidden], ["SEASON ", "Season", true], "Home's doors read as before");
+      undoSeason();   // nothing left to undo
+    });
+  }
+});
+
+test("save-warning refuses one write, then storage works again (#13736 T5)", async () => {
+  await getScreen("save-warning").open(recordingPage({ refuseSave: true }));
+  await assert.rejects(getScreen("save-warning").open(recordingPage({ refuseSave: false })), /banner did not show/);
+  class Storage { setItem() { return "set"; } removeItem() { return "removed"; } }
+  const { setItem, removeItem } = Storage.prototype, banner = { hidden: true }, disk = new Storage();
+  await withGlobals({
+    Storage, document: { getElementById: () => banner },
+    GameStore: { store: { write() { assert.throws(() => disk.removeItem("x")); try { disk.setItem("x", "1"); } catch (e) { banner.hidden = e.name !== "QuotaExceededError"; } } } },
+  }, () => assert.equal(refuseSave(), true));
+  assert.deepEqual([Storage.prototype.setItem, Storage.prototype.removeItem], [setItem, removeItem]);
 });
 
 // #13770: the UI archive profile. The id map covers every SCREENS id, one-to-one; the matrix is screens × 2 × 3.
