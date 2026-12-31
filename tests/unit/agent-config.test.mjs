@@ -990,7 +990,7 @@ test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBA
   const src = read(".claude/agents/conflict-resolver.md");
   const meta = parseYAML(stripFrontmatter(src).fm);
   assert.deepEqual([meta.name, meta.model, meta.isolation, meta.maxTurns], ["conflict-resolver", "sonnet", "worktree", 40]);
-  assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "Read", "Edit", "Bash", "Grep", "Glob"]);
+  assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "ToolSearch", "Read", "Edit", "Bash", "Grep", "Glob"]);
   // One table, not one pin per phrase: the report shapes, the no-push line, the guard hand-back (#13548).
   const want = ["`RESOLVED #<n> @ <sha> · files <k> · floor <verdict>`", "`HANDBACK #<n> · <file> · <why>`", "Never push", "a guard path is always a hand-back (#13428)"];
   assert.deepEqual(want.filter((x) => !src.includes(x)), []);
