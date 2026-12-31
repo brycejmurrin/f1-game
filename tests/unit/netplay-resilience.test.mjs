@@ -336,3 +336,15 @@ test("a guest whose host quits still loses the session and hears HOST LEFT", () 
   assert.equal(net.status().reason, "bye");
   assert.deepEqual(said, ["HOST LEFT — RIVALS NOW AI"]);
 });
+
+test("a guest is told whether the other friend quit or dropped", () => {
+  for (const [why, text] of [["bye", "RIVAL LEFT THE RACE"], ["transport", "RIVAL DISCONNECTED"]]) for (const hostAi of [true, false]) {
+    const said = [];
+    const G = stubG(4, 0); G.announce = (m) => said.push(m);
+    const net = NetPlay.create(G), s = fakeSession();
+    assert.equal(net.start({ role: "guest", session: s, peers: [{ id: "h" }, { id: "c" }], hostAi }).ok, true);
+    s.deliver("left", { wire: net.status().remotes[1].wire, why });
+    assert.deepEqual(said, [text], `${why}, hostAi ${hostAi}`);
+    assert.equal(net.status().active, true, "the race with the host goes on");
+  }
+});
