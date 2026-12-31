@@ -25,7 +25,7 @@ function careerReady() {
 // The last line before an APPLY button. The pane's help says it too, but focus on the review scrolls that away (#16041).
 function reloadWarning() {
   const p = document.createElement("p");
-  p.className = "pm-restore-warning"; p.setAttribute("data-help", "keep");
+  p.setAttribute("data-help", "keep");
   p.textContent = "Restoring reloads the game and ends any race in progress.";
   return p;
 }
