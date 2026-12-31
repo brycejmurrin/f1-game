@@ -2,6 +2,7 @@
   "tree": {
     "assertPins": 1,
     "assertPinsAll": 1,
-    "typeofGuards": 1
+    "eagerCodeBytes": 318,
+    "typeofGuards": 2
   }
 }
