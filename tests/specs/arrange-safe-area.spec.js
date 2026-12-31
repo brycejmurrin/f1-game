@@ -159,7 +159,7 @@ test.describe("#12992 Arrange HUD drag — Chromium", () => {
       // The finger lands on a real child of the piece and that child leaves mid-drag, so the browser fires its own
       // lostpointercapture (at the document) if the drag captured the leaf and not the piece root (#16046 L7).
       const at = await page.evaluate(() => {
-        const root = document.querySelector(".hud-gaps"), leaf = document.createElement("span");
+        const root = document.querySelector(".hud-top"), leaf = document.createElement("span");
         leaf.id = "h9-leaf";
         leaf.style.cssText = "position:absolute;inset:0;pointer-events:auto";
         root.appendChild(leaf);
@@ -171,7 +171,7 @@ test.describe("#12992 Arrange HUD drag — Chromium", () => {
         return { x, y, hit: document.elementFromPoint(x, y) === leaf };
       });
       expect(at.hit, "the leaf is what the finger lands on").toBe(true);
-      const x0 = await page.evaluate(() => HudLayout.get("gaps").x);
+      const x0 = await page.evaluate(() => HudLayout.get("tower").x);
       const pointerId = 41;
       const { x: cx, y: cy } = at;
       const cdp = await context.newCDPSession(page);
@@ -181,20 +181,20 @@ test.describe("#12992 Arrange HUD drag — Chromium", () => {
       });
       await touch("touchStart", cx, cy);
       await touch("touchMove", cx + 80, cy + 20);
-      await page.waitForFunction(() => HudLayout.get("gaps").x > 1, null, { polling: 50, timeout: BOOT_MS });
-      const mid = await page.evaluate(() => HudLayout.get("gaps").x);
+      await page.waitForFunction(() => HudLayout.get("tower").x > 1, null, { polling: 50, timeout: BOOT_MS });
+      const mid = await page.evaluate(() => HudLayout.get("tower").x);
       expect(mid).toBeGreaterThan(x0 + 1);
       expect(await page.evaluate(() => window.__h9), "the piece root holds the capture").toEqual([["gotpointercapture", "root"]]);
       await page.evaluate(() => {
         document.getElementById("h9-leaf").remove();
         if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
       });
-      const afterLoss = await page.evaluate(() => HudLayout.get("gaps").x);
+      const afterLoss = await page.evaluate(() => HudLayout.get("tower").x);
       expect(afterLoss).toBeCloseTo(mid, 1);
       await touch("touchMove", cx + 140, cy + 20);
       await touch("touchEnd", cx + 140, cy + 20);
-      await page.waitForFunction((prev) => HudLayout.get("gaps").x > prev, mid, { polling: 50, timeout: BOOT_MS });
-      const settled = await page.evaluate(() => HudLayout.get("gaps").x);
+      await page.waitForFunction((prev) => HudLayout.get("tower").x > prev, mid, { polling: 50, timeout: BOOT_MS });
+      const settled = await page.evaluate(() => HudLayout.get("tower").x);
       expect(settled).toBeGreaterThan(mid);
       await expect(page.locator("#hud-arrange-undo")).not.toBeDisabled();
     });
