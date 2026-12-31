@@ -1,7 +1,7 @@
 # Watching without a subscription
 
 A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
-Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
+Before ending a turn waiting on another PR, arm its merge wake and record it in your Hand-off (§Dependency merge wakes).
 
 ## Contents
 
@@ -25,11 +25,13 @@ The SKILL.md verbs, as Claude Code tools:
 
 ## Dependency merge wakes
 
-Keep the subscription on the PR you own. Record the dependency PR and its wake route in your Hand-off.
-For a dependency with a live owner, use a merge receipt relayed by that owner or the orchestrator.
-Ask the orchestrator to add a confirmed ownerless dependency to the
-[PR sentinel](../../fleet/references/sentinel.md).
-If ownership is unknown or a relay is unavailable, use a read-only checkpoint to confirm the merge.
+Keep the subscription on the PR you own, and also `subscribe_pr_activity` on the PR you wait for, or on the open
+train that carries it: its merge then wakes you. The `send_later` is only the backup (#15874 row 4: a worker on its
+timer alone woke 43 min after the merge). Record the dependency and its wake route in your Hand-off; unsubscribe once
+it merges.
+A PR's events reach one session. Never subscribe to one with a live owner, and expect none when the result says another
+agent (the [PR sentinel](../../fleet/references/sentinel.md)) holds it: ask that owner or the orchestrator for a merge
+receipt instead. If neither route works, use a read-only checkpoint to confirm the merge.
 
 ## When the host has no subscription
 
