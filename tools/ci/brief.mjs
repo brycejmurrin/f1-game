@@ -215,6 +215,12 @@ export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted t
 export const GUARD_LINE = "GUARD PATHS (.claude/hooks/, .claude/settings*.json, .githooks/, tools/hooks/, .mcp.json, .cursor/hooks*, .codex/hooks*): never edit one yourself. Write the change as a unified diff against your head, post it on your PR as a comment in a ```diff block with the unit tests that cover it already committed (they may fail until it lands; say so), add needs-decision and send the orchestrator `GUARD-PATCH #<pr> <comment id>`, then carry on with the rest of the PR; the orchestrator reviews it and relays it to Bryce, who applies it or allows the push himself (D-084).";
 /** #12302: the tail of an attended brief, addressed to its reader. Pure. */
 export const attendedTail = (paths = []) => `ATTENDED:${paths.length ? ` ${paths.join(", ")}.` : ""} You are Bryce's attended session: make this edit yourself; Bryce taps config-ok on the PR.`;
+/** True only for an attended render: ATTENDED_HEADER, an ATTENDED: tail, and config-ok. A worker HUMAN STEPS
+ *  config-ok line is not this marker. Pure. */
+export function attendedBriefMayNameHatch(text) {
+  const t = String(text || "");
+  return t.includes(ATTENDED_HEADER) && /^ATTENDED:/m.test(t) && /config-ok/.test(t);
+}
 /** #12302: an attended brief's STOP AND TELL ME: the default stop loses its PROTECTED clause (the brief owns a
  *  PROTECTED path, so the clause fired every time); any other stop text is kept. Pure. */
 export const attendedStop = (stop) => (stop === DEFAULT_STOP ? ATTENDED_STOP : stop);
@@ -888,7 +894,7 @@ export function domainSkillWarning(s) {
 }
 
 /** Validate a spec; returns the problems (empty = good). Pure given `now` (epoch ms; the default is the clock). */
-export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) {
+export function specProblems(s, roles = loadRoles(), { now = Date.now(), attended = false } = {}) {
   const p = [];
   if (!s || typeof s !== "object") return ["spec is not an object"];
   const shape = specShapeProblems(s);
@@ -930,7 +936,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
     else if (futureAsk(s.grant.at, now)) p.push(ASK_FUTURE(s.grant.at).replace("askAt", "grant.at"));
     if (String(s.ask || "").trim()) p.push("one ASK line: a spec carries ask (Bryce's words for this task) or grant (the standing grant it launches under), not both");
   }
-  if (/allow-protected/.test(JSON.stringify(s))) p.push(NO_HATCH);
+  if (/allow-protected/.test(JSON.stringify(s))) {
+    let rendered = "";
+    if (attended) { try { rendered = renderBrief(s, roles, { attended: true }); } catch { rendered = ""; } }
+    if (!(attended && attendedBriefMayNameHatch(rendered))) p.push(NO_HATCH);
+  }
   if (LAND_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
   const carve = carveRatchetProblem(s);
   if (carve) p.push(carve);
@@ -1165,7 +1175,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   }
   const ask = /^ASK \(([^)\n]*)\)/m.exec(t), askAt = ask ? ask[1].split(",").slice(1).join(",").trim() : "";
   if (futureAsk(askAt, now)) missing.push(`no future ASK time: ${ASK_FUTURE(askAt)}`);
-  if (/allow-protected/.test(t)) missing.push(`no ${NO_HATCH}`);
+  if (/allow-protected/.test(t) && !attendedBriefMayNameHatch(t)) missing.push(`no ${NO_HATCH}`);
   const bad = BAD_ADOPT_RE.exec(t);
   if (bad) missing.push(`an adoption line ADOPT_RE reads: \`${adoptLine(/\d+/.exec(bad[0])[0])}\` (owner right after the dash, sha after it; #8584 B2)`);
   const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
@@ -2089,7 +2099,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const shell = unexpandedShellFields(spec);
     if (shell.length) { log(`= brief spec-refused — unexpanded \`$(\` in ${shell.join(", ")}: run the substitution and paste its output`); return 1; }
     spec = stampAskAt(spec, now());
-    const p = specProblems(spec, undefined, { now: now() });
+    const attended = rest.includes("--attended");
+    const p = specProblems(spec, undefined, { now: now(), attended });
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
     if (!namesModel(spec, roleEnv(envRoleOf(spec)))) { log(NO_MODEL); return 1; }
     // #13441 B2: rows × rowK past the role's budget refuses with the split; --oversize "<why>" launches it whole.
@@ -2103,7 +2114,6 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
       d.notes.forEach((x) => log(`warning: ${x}`));
       if (d.wait.length) { d.wait.forEach((x) => log(x)); log(`= brief waiting — ${d.wait.length} dependsOn PR(s) still open; ready-sweep lists the unit as WAITING`); return 2; }
     }
-    const attended = rest.includes("--attended");
     if (attended) {
       emit(renderBrief(spec, undefined, { attended }));
       return linted;
