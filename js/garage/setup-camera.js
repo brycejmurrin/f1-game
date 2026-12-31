@@ -1117,10 +1117,20 @@ if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined")
     bayWatch.disconnect();
     const base = new URL("car-studio/", document.baseURI);
     // The per-class cockpit scope (#12898, js/camera/cockpit-class.js) lands beside the class picker; a miss keeps F1's.
-    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href),
-      import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], [], { strict: true }).catch(() => 0)])
-      .then(([m, race, hand, ok]) => { if (ok) CockpitClass.bind(G, hand.handling); pickCar = m.installFrom(modelBay, G, deps, { previewKey, garageSeat, getTeamParts, raceModel: race.raceModel }); })
+    // Some engines cache a failed import() until reload, so offline asks fetch() first (the SW cache still answers).
+    const reach = globalThis.navigator?.onLine === false
+      ? Promise.all(["garage.mjs", "race.mjs", "handling.mjs"].map(f => fetch(new URL(f, base).href).then(r => { if (!r.ok) throw new Error(f + " " + r.status); })))
+      : Promise.resolve();
+    reach.then(() => Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href),
+      import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], [], { strict: true }).catch(() => 0)]))
+      // A failed load is tried again when the network returns; a throwing install is not.
+      .then(([m, race, hand, ok]) => { if (ok) CockpitClass.bind(G, hand.handling); pickCar = m.installFrom(modelBay, G, deps, { previewKey, garageSeat, getTeamParts, raceModel: race.raceModel }); },
+        err => { globalThis.addEventListener?.("online", retryPicker, { once: true }); throw err; })
       .catch(err => Log.warn("game", "Model picker unavailable", err));
+  };
+  const retryPicker = () => {
+    for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });
+    loadPicker();
   };
   const bayWatch = new MutationObserver(loadPicker);
   for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });

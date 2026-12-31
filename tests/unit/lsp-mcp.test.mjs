@@ -18,6 +18,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol, installCloudCwdShim, shellQuote } from "../../tools/mcp/lsp-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { scaledMs } from "../helpers/load-scale.mjs";
 
 
 function client(env = process.env) {
@@ -80,7 +81,7 @@ test("argument errors come back as tool errors before tsc starts", async () => {
   }
 });
 
-test("MCP client: manifest edges page in both directions without a TypeScript worker", { timeout: 30000 }, async t => {
+test("MCP client: manifest edges page in both directions without a TypeScript worker", { timeout: scaledMs(30000) }, async t => {
   const c = client(cleanEnv({ APEX_LSP_TSC: path.join(ROOT, "scratch", "missing-edge-test-tsc") }));
   t.after(() => c.close());
   await c.req("initialize", { protocolVersion: "2025-06-18" });
@@ -231,7 +232,7 @@ test("script edge evidence follows edits, keeps ambiguous providers visible and 
   }
 });
 
-test("MCP client: a batch preserves standalone results and reports errors by item", { timeout: 60000 }, async () => {
+test("MCP client: a batch preserves standalone results and reports errors by item", { timeout: scaledMs(60000) }, async () => {
   const c = await sharedMcp();
   const queries = [
     { id: "definition", tool: "lsp_definition", args: { symbol: "Liveries.forTeam" } },
@@ -278,7 +279,7 @@ test("a batch refreshes once and clips aggregate output without retrying actions
   assert.equal(lookups, 6);
 });
 
-test("MCP client: definition, references and symbols on the real tree", { timeout: 60000 }, async () => {
+test("MCP client: definition, references and symbols on the real tree", { timeout: scaledMs(60000) }, async () => {
   const c = await sharedMcp();
   const list = await c.req("tools/list", {});
   assert.deepEqual(list.result.tools.map(t => t.name), ["lsp", "lsp_diagnostics"], "#12228: the listing is the two routers; the lsp_* calls below go by their unlisted names");
@@ -341,7 +342,7 @@ test("MCP client: definition, references and symbols on the real tree", { timeou
 // Split from the case above: same warmed MCP child, separate timeout budget.
 // These assertions landed on the ship tip after the 90 s failure and must not
 // re-inflate that single case.
-test("MCP client: pipeline isolation and freeze/assign exports", { timeout: 60000 }, async () => {
+test("MCP client: pipeline isolation and freeze/assign exports", { timeout: scaledMs(60000) }, async () => {
   const c = await sharedMcp();
   // Pipelined requests must keep the diagnostic overlay isolated and recover
   // after an invalid tool argument without dropping the next response.
@@ -368,7 +369,7 @@ test("MCP client: pipeline isolation and freeze/assign exports", { timeout: 6000
 
 // Field test 2026-10-30 regressions on the real tree (scratch/mcp-field-lsp-debugger-gateway.md A).
 // Rows are parsed, not regex-pinned: the checker's own answers are the ground truth.
-test("MCP client: wrapS callers keep same-file uses, bounds-checked positions, Tracks.curvature [def]", { timeout: 60000 }, async () => {
+test("MCP client: wrapS callers keep same-file uses, bounds-checked positions, Tracks.curvature [def]", { timeout: scaledMs(60000) }, async () => {
   const c = await sharedMcp();
   // The game-loop wrapS (exported as G.wrapS), located through the checker, not a source read.
   const sym = (await c.call("lsp_symbols", { query: "wrapS", limit: 50 })).content[0].text;
@@ -400,7 +401,7 @@ test("MCP client: wrapS callers keep same-file uses, bounds-checked positions, T
   assert.equal(/; declared at ([^\s;)]+):\d+:\d+[;)]/.exec(refs.content[0].text.split("\n")[0])?.[1], "js/track/core/spline.js");
 });
 
-test("tsc --lsp starts on the first call, exits when idle, and restarts on demand", { timeout: 60000 }, async () => {
+test("tsc --lsp starts on the first call, exits when idle, and restarts on demand", { timeout: scaledMs(60000) }, async () => {
   const lsp = new Lsp({ idleMs: 300 });
   try {
     assert.equal(lsp.proc, null, "nothing spawned before a tool call");
@@ -425,7 +426,7 @@ test("tsc --lsp starts on the first call, exits when idle, and restarts on deman
 // edge cases hermetically: edits on disk are seen without a restart, comments
 // and strings never become query positions, window.X globals fall back to text,
 // and a member the checker can see is never confused with a same-named local.
-test("real tree: PhysicsConsts.VMAX refs include PC.VMAX behind guarded aliases", { timeout: 90000 }, async () => {
+test("real tree: PhysicsConsts.VMAX refs include PC.VMAX behind guarded aliases", { timeout: scaledMs(90000) }, async () => {
   const lsp = new Lsp({ idleMs: 0 });
   try {
     const r = await callTool(lsp, "lsp_references", { symbol: "PhysicsConsts.VMAX", limit: 2000 });
@@ -489,7 +490,7 @@ test("lsp-hint.py (PostToolUse) names the apex-lsp call after a symbol search, a
   assert.equal(spawnSync("python3", [hook], { input: "not json", encoding: "utf8" }).stdout, "", "fails open");
 });
 
-test("lsp-eval: every pinned question answered correctly on the real tree", { timeout: 90000 }, async () => {
+test("lsp-eval: every pinned question answered correctly on the real tree", { timeout: scaledMs(90000) }, async () => {
   const { run } = await import("../../tools/mcp/lsp-eval.mjs");
   const rows = await run();
   assert.deepEqual(rows.filter(r => !r.ok).map(r => r.q), []);
@@ -509,7 +510,7 @@ test("codeMask carries comment, template and regex state across a file", () => {
   assert.equal(code('u = "https://a.b/c"; Tracks.y', "Tracks"), true, "// inside a string opens no comment");
 });
 
-test("process lifecycle: a failed start is not cached; stop() and a tsc crash both recover", { timeout: 60000 }, async () => {
+test("process lifecycle: a failed start is not cached; stop() and a tsc crash both recover", { timeout: scaledMs(60000) }, async () => {
   const bad = new Lsp({ cmd: "/nonexistent/tsc", timeout: 3000, idleMs: 0 });
   for (let i = 0; i < 2; i++) {
     const r = await callTool(bad, "lsp_symbols", { query: "X" });
@@ -892,7 +893,7 @@ test("installCloudCwdShim single-quotes the target: `$`, backticks and quotes st
 
 test("the CLI exits 2 on an unknown -- flag instead of dropping it and answering (#10980)", () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, "tools/mcp/lsp-mcp.mjs"), "edges", "js/core/log.js", "--totally-unknown-flag"],
-    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 15000 });
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: scaledMs(15000) });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.equal(r.stdout, "", "no query ran");
   assert.equal(r.stderr, "apex-lsp: unknown flag --totally-unknown-flag for edges (run with --help)\n");

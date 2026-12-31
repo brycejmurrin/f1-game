@@ -65,6 +65,12 @@ let _overRun = 0;
 let _scaleMoves = 0;
 // Why: docs/GOVERNOR-RATIONALE.md §gov-8.
 let _scaleFutile = false;
+// A phone on RESOLUTION AUTO (#15620 G1, G2). Why: docs/GOVERNOR-RATIONALE.md §gov-47.
+function _phoneAuto() { return _autoRes && !!_gfx?.isMobile; }
+const LOOK_FRAMES = 20;       // from the first miss to the second look
+const LOAD_OVER = 1.2;        // ms over the 60 fps (or slower chosen) budget that make a frame slow; whole-ms stamps read 17, or 34 at 30 fps
+const LOAD_SHARE = 0.5;       // share of recent drawn frames that are slow: at or above is load, below is a hitch
+let _slowShare = 0;
 // Same idea for the FEATURE ladder, after ALL remaining rungs were tested.
 // A failed rung alone says nothing about later, independent features. Without
 // a latch after exhaustion, the same ineffective ladder is retried forever and
@@ -130,6 +136,7 @@ function _openWindow(ms) {
   _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
   _computeBound = false; _cheapSeen = false;
   _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
+  _slowShare = 0;
 }
 // Why: docs/GOVERNOR-RATIONALE.md §gov-11.
 const SPIKE_MS = 100;
@@ -368,7 +375,7 @@ function _latchBound() {
 
 // GRAPHICS HIGH (tier 0, no crash floor) lifts a phone's DPR cap 1.5 -> 2 (#5222). Confirmed misses take it back,
 // one step, once a race (#15770). Why: docs/GOVERNOR-RATIONALE.md §gov-46.
-let _dprKey = null, _dprSpent = false, _dprWait = false;   // settings the drop was made under or null; used this race; first miss seen
+let _dprKey = null, _dprSpent = false, _dprWait = false;   // settings the drop was made under or null; used this race; first miss seen (DPR or first scale cut)
 function _syncPresetDpr() {
   return !!_gfx && typeof _gfx.setDprPreset === "function" && _gfx.setDprPreset(_floorTier() === 0 && _dprKey === null ? 2 : 0);
 }
@@ -540,7 +547,7 @@ function _ageClocks(stepMs) {
     // "still missing" forever and the ceiling could never age out.
     if (_frameEMA < Math.max(_drawBudgetMs(), _floorShadowMs) + RESTORE_WITHIN) {
       if ((_capProbeMs -= stepMs) <= 0) { _scaleCap = Infinity; _armCapProbe(); }
-    } else _armCapProbe();
+    } else if (!_phoneAuto() || _slowShare >= LOAD_SHARE) _armCapProbe();   // a hitch only pauses it (§gov-47)
   }
   if (_govCoolMs <= 0) return false;
   _govCoolMs = Math.max(0, _govCoolMs - stepMs);
@@ -603,6 +610,7 @@ function tick(dtMs, drawn) {
     const ev = fed > _floorMs * 2.5 && _stallsTrimmed < STALL_TRIM ? (_stallsTrimmed++, _floorMs * 2) : fed;
     _evEMA += (ev - _evEMA) * 0.1;
     _floorStep(fed);
+    _slowShare += ((fed > Math.max(LADDER_60, _targetMs()) + LOAD_OVER ? 1 : 0) - _slowShare) * 0.05;   // 14 in a row reach LOAD_SHARE
     // A frame faster than the cap restarts the evidence: a capped display shows none.
     if (fed < CAP_MS * 0.85) _capDev = 20;
     else _capDev += (Math.min(20, Math.abs(fed - CAP_MS)) - _capDev) * 0.05;
@@ -740,6 +748,10 @@ function tick(dtMs, drawn) {
     if (_canDropDpr()) {
       if (_overRun < DEGRADE_CONFIRM) { _dprWait = true; return; }   // one miss is not confirmed; the budget holds still until the next look
       if (_dropDpr()) { _pendingVerify = { kind: "dpr", ema: ev }; _degradeArm = 0; return; }
+    }
+    // §gov-47: past the opening, the first cut waits for a second look, with the budget held still like the DPR drop's.
+    if (_phoneAuto() && _scaleMoves === 0 && _openN >= OPEN_FRAMES && _overRun < DEGRADE_CONFIRM && cur > 0.5 && !_scaleFutile) {
+      _dprWait = true; _govT = 45 - LOOK_FRAMES; return;
     }
     // Why: docs/GOVERNOR-RATIONALE.md §gov-29.
     let stepped = false;

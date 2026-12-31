@@ -5,7 +5,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
-import { gameSource } from "../helpers/game-source.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (name) => fs.readFileSync(new URL("../../" + name, import.meta.url), "utf8");
 // SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
@@ -199,6 +199,29 @@ test("race transcript includes delivered race/count cards only, bounds20 and cle
   assert.equal(history.rows().length, 20); assert.equal(history.rows()[0].text, "Message 5"); assert.equal(history.rows()[19].time, 12.3); assert.equal(history.rows()[19].lap, 2);
   const copy = history.rows(); copy.length = 0; assert.equal(history.rows().length, 20);
   history.clear(); assert.equal(history.rows().length, 0); G.state = "count"; assert.equal(history.delivered("Lights soon"), true);
+});
+// #15390 U13: the transcript is only as good as game.js's wiring, so this runs game.js's own two statements.
+test("a card announced through game.js's banner is listed under RACE MESSAGES", () => {
+  const src = gameSource(), cut = (re, what) => { const m = re.exec(src); assert.ok(m, what + " is wired"); return m[0]; };
+  const banner = cut(/^const banner = AnnounceBanner\.create\(\{[\s\S]*?^\}\);$/m, "the banner");
+  const wire = cut(/^raceMessageHistory = .*$/m, "the history");
+  const h = host(), el = h.el, node = (id) => el("div", id);
+  const doors = el("div", "pm-quick-doors", el("div", "pausemenu")), query = h.dom.document.querySelector;
+  h.dom.document.querySelector = (s) => query(s.replace(/^#pausemenu /, ""));   // the mini DOM has no descendant selector
+  const G = h.sb.G = { state: "race", raceT: 75, player: { lap: 4, name: "A Driver", num: 7 } };
+  Object.assign(h.sb, { els: { announce: node("announce"), announceText: node("announce-text"), announceWho: node("announce-who"), announceNum: node("announce-num") },
+    hudPrefs: { hudProfile: "full" }, camMode: 0, CAM_MODES: [{ id: "chase" }], RadioVoice: { SPEAKERS: {} }, radioVoice: { say() {} }, GameAudio: { radioLeadS: () => 0, radioSting() {} } });
+  h.run("js/ui/race-message-history.js", "RaceMessageHistory");
+  h.run("js/race/announce-banner.js", "AnnounceBanner");
+  vm.runInContext(`let raceMessageHistory = null;\nconst player = G.player, state = G.state;\n${banner}\n${wire}`, h.sb, { filename: absSrc(GAME_REL) });
+  vm.runInContext('banner.announce("BOX THIS LAP", 4, "box")', h.sb);
+  assert.equal(h.sb.els.announceText.textContent, "BOX THIS LAP", "the card was shown");
+  const fold = doors.children.find((c) => c.id === "pm-message-history");
+  assert.ok(fold, "RACE MESSAGES is on the pause menu");
+  fold.open = true; fold.dispatchEvent({ type: "toggle" });
+  const rows = fold.children.find((c) => c.className === "race-message-list").children;
+  assert.equal(rows.length, 1, "the shown card is listed");
+  assert.equal(rows[0].children[1].textContent, "BOX THIS LAP");
 });
 test("race mix UI reports a refused sample and STOP cancels an active one", async () => {
   const h = host(), panel = h.el("section", "audioset"); let playing = false, stops = 0, enabled = false;

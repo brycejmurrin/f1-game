@@ -257,3 +257,14 @@ test("TT entries key the drive-out exterior on the TT session: picker → SESSIO
     assert.equal(atStart, day.trackId + "/" + day.weather + "/" + day.tod, "the DAILY drive-out picks the day's circuit, weather and hour");
   } finally { h.close(); }
 });
+
+// #15651 G11: the TT picker's foot says SESSION SETUP, so the garage's forward button must too.
+test("TT: the garage opened from the circuit picker names SESSION SETUP", async () => {
+  await freshTT();
+  const done = g.sandbox.document.getElementById("cs-done");
+  done.textContent = "";
+  g.G.openGarageFrom("select");
+  assert.ok(await g.settle(() => done.textContent !== ""), "the garage opened");
+  assert.equal(done.textContent, "SESSION SETUP");
+  assert.equal(g.sandbox.document.getElementById("carsetup").getAttribute("data-cs-exit"), null, "BACK stays beside the forward button");
+});
