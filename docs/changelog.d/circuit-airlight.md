@@ -1,0 +1,1 @@
+Improved: Three.js circuits have distinct sky and ground lighting, high clouds, twilight bands and rain that catches local light. Night floodlights preserve more scenery detail, and Sepang's distant hills now meet at Turn 1.

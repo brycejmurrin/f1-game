@@ -456,7 +456,7 @@ test("wet twilight balances city reflections, open-track texture and low sun gla
   const forest = resolveLive("mosport", "dusk", "wet").LT;
   assert.ok(city.ssrWetMul > forest.ssrWetMul && city.surfDetail < forest.surfDetail);
   assert.ok(forest.wetDark <= 0.76);
-  for (const [id, mirror, absorption] of [["baku", 0.43, 0.62], ["vegas", 1.38, 0.58], ["mugello", 1.55, 1.04]]) {
+  for (const [id, mirror, absorption] of [["baku", 0.43, 0.62], ["vegas", 1.19, 0.58], ["mugello", 1.55, 1.04]]) {
     const row = P[id + "|dusk|wet"];
     assert.equal(row.ssrWetMul, mirror);
     assert.equal(row.wetDark, absorption);

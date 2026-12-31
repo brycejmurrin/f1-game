@@ -769,6 +769,12 @@ test("MY CIRCUITS recovers the previous unsaved draft after a fresh-page reload"
   next.D.close();
 });
 
+test("both designer canvases take the keyboard, so a screen reader hands them the keys", () => {
+  const b = bootScreen(); openGreen(b);
+  const roles = walk(b.root).filter((e) => e.tagName === "CANVAS" && e.tabIndex === 0).map((e) => e.getAttribute("role"));
+  assert.deepEqual(roles, ["application", "application"]);
+});
+
 test("MY CIRCUITS deletion reports whether the removal was saved", () => {
   for (const durable of [false, true]) {
     const b = bootScreen(); openGreen(b);
@@ -779,7 +785,11 @@ test("MY CIRCUITS deletion reports whether the removal was saved", () => {
       return { ok: true, durable, reason: durable ? null : "quota" };
     };
     const library = panes(b)[1];
+    const name = walk(library).find((e) => e.tagName === "STRONG").textContent;
+    const said = (text) => chipsIn(library, text)[0].getAttribute("aria-label");
+    assert.deepEqual([said("EDIT"), said("RACE"), said("DELETE")], [`Edit ${name}`, `Race ${name}`, `Delete ${name}`]);
     chipsIn(library, "DELETE")[0].click();
+    assert.equal(said("DELETE?"), `Confirm delete ${name}`);
     chipsIn(library, "DELETE?")[0].click();
     assert.equal(b.C.list().length, 0, "the circuit disappears in this session");
     assert.match(msgText(b), durable ? /^Deleted / : /could not be saved.*return after reload/i);
