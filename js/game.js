@@ -3560,8 +3560,8 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // F2/F3/GT race only in solo free play: Time Trial (records, ghosts), championships, daily and netplay (room, qualifying, race) stay F1 (#12672 pick A, #14495).
 const classOn = () => !(realRace.isWatch() || garageBuild.friend || netPlay.active() || qualiNet?.hasArmed() || raceSettings?.netRoom || daily.isActive() || isTimeTrial() || isChampionship());
 function raceModel() { return classOn() ? setupCam.raceModel?.() : null; }
-const carDraw = CarDraw.create(G, { raceModel, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
-const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
+const carDraw = CarDraw.create(G, { raceModel, classGrid: () => garageBuild.grid, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
+const { teamMesh, classModel, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
         drawCarDecals, queueCarDecals, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig,
         warmCarAssetsAsync, prepareMenuCarAssets } = carDraw;
 _pitCrewDrawn = pitCrewDrawn;   // __apex.pit() reads G.pitCrewDrawn to prove the crew mesh submitted
@@ -8266,7 +8266,7 @@ function render(dt) {
       }
       continue;
     }
-    const model = c.isPlayer ? raceModel() : garageBuild.grid?.model(c);
+    const model = classModel(c);
     if (model) {
       model.draw(gfx, c, tmpMat, _groundMat, fxDt, paint, false, c.isPlayer ? resolveLivery(c.team) : factoryLivery(c.team));
       if (model.decals) queueCarDecals(c.team, model.transform(tmpMat), carDecalNum(c.team, c), false, true, model.decals);

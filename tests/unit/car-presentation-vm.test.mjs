@@ -1434,3 +1434,54 @@ test("a persistently failing far rival build stops retrying after a few tries", 
   await Promise.resolve();
   assert.equal(v.carDraw.farRivalBodyReady(), true, "a new cache generation gets fresh tries");
 });
+
+// #16097 C3: an F2 / F3 / GT race drew the class model in the main view and an F1 car in the mirror.
+test("a car with a class model is that model in the mirror and the PiP, never an F1 body", () => {
+  const calls = [];
+  const model = { id: "GT", draw: (...a) => { calls.push(a); } };
+  const run = (pick) => {
+    const v = carDrawVm({ deps: pick ? { raceModel: pick, classGrid: () => ({ model: pick, get: () => null }) } : {} });
+    v.field((c, i) => (c.isPlayer ? 1000 : 1000 - 9 * i));
+    v.carDraw.warmCarAssets();
+    v.rec.draws.length = 0; v.rec.flaps.length = 0; v.rec.mats.length = 0;
+    return v;
+  };
+  const v = run(() => model), mp = v.mirror();
+  v.draw(mp);
+  assert.equal(calls.length, mp.state().cars, "one class model per mirrored car");
+  assert.ok(calls.length > 1);
+  assert.deepEqual(v.rec.draws.map((m) => m.kind), [], "no F1 body, wheel or whole car");
+  assert.deepEqual(v.rec.flaps, [], "no F1 flap set");
+  for (const [, c, base, , dt, , inside, livery] of calls) {
+    assert.ok(!c.isPlayer);
+    assert.equal(base.length, 16);
+    assert.equal(dt, 0, "the main view turns the wheels, not the second camera");
+    assert.equal(inside, false);
+    assert.equal(livery.c1, c.team.color, "a rival wears its factory paint");
+  }
+  calls.length = 0;
+  v.classes.add("bc-on"); mp.setSubject(v.G.player, "tcam"); v.draw(mp);
+  const mine = calls.find((a) => a[1] === v.G.player);
+  if (mine) assert.deepEqual(Array.from(mine[7].c1), [1, 0, 0], "the player's own car wears the fitted livery");
+  // An F1 race: a class grid that answers null draws exactly what no grid does.
+  const f1 = run(() => null), base = run(null);
+  f1.draw(f1.mirror()); base.draw(base.mirror());
+  assert.ok(base.rec.draws.length > 0);
+  assert.deepEqual(f1.rec.draws, base.rec.draws);
+  assert.deepEqual(f1.rec.mats, base.rec.mats);
+  assert.deepEqual(f1.rec.flaps, base.rec.flaps);
+});
+
+test("a rival of the player's class casts that class's shadow; another class and an F1 race cast the F1 one", () => {
+  const caster = { kind: "gt-shadow" };
+  let race = { id: "GT", shadow: () => caster };
+  const v = carDrawVm({ deps: { raceModel: () => race, classGrid: () => ({ get: (c) => c.cls && { id: c.cls } }) } });
+  v.field((_c, i) => i * 10);
+  const [a, b] = v.G.cars.filter((c) => !c.isPlayer);
+  a.cls = "GT"; b.cls = "F3";
+  assert.equal(v.carDraw.teamMesh(a.team, a, true), caster);
+  assert.equal(v.carDraw.teamMesh(v.G.player.team, v.G.player, true), caster);
+  assert.equal(v.carDraw.teamMesh(b.team, b, true).kind, "sh");
+  race = null;
+  assert.equal(v.carDraw.teamMesh(a.team, a, true).kind, "sh");
+});

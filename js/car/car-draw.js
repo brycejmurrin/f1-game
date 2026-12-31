@@ -99,6 +99,8 @@ const CarDraw = (function () {
     const PEER_TAG = "~p";
     const FACTORY_TAG = "default";   // the store's own id for factory paint: a factory stand-in shares those builds
     const _paintTeams = new WeakMap();
+    // The F2 / F3 / GT model a car is drawn with, null = F1.
+    const classModel = (c) => (c.isPlayer ? deps.raceModel?.() : deps.classGrid?.()?.model(c));
     let _aiRev = -1;
     const _aiCustom = new Map();   // team id -> this phone's stored livery for it is not the factory one
     function storeCustom(team) {
@@ -312,8 +314,10 @@ const CarDraw = (function () {
     // stamp (catalog ids, once, on the car) joins the suffix, including ":sh".
     // Null visualSetup keeps the factory suffix, so the key does not move.
     function teamMesh(team, car, silhouette) {
-      const model = silhouette && car?.isPlayer && deps.raceModel?.();
-      if (model) return model.shadow(V.gfx);
+      const model = silhouette && car && deps.raceModel?.();
+      // A rival of the player's own class casts that class's silhouette. Rival models carry no caster of
+      // their own, so another class (MULTICLASS) keeps the F1 one.
+      if (model && (car.isPlayer || deps.classGrid?.()?.get(car)?.id === model.id)) return model.shadow(V.gfx);
       team = carTeam(team, car);
       const sil = silhouette === true || (car == null && silhouette !== false);
       const num = carDecalNum(team, car);
@@ -1858,6 +1862,12 @@ const CarDraw = (function () {
           bodyMat = _mirrorLiftedBody;
         }
       }
+      // An F2 / F3 / GT car is its class model here too, in the main view's paint. dt 0: that view turns the wheels.
+      const model = classModel(c);
+      if (model) {
+        model.draw(V.gfx, c, bodyMat, mat, 0, paint, false, c.isPlayer ? deps.resolveLivery(c.team) : deps.factoryLivery(c.team));
+        return;
+      }
       const body = carModelBuf ? null : (c.isPlayer ? playerBodyMesh(c.team, c) : teamBodyMesh(c.team, c));
       if (!body) { V.gfx.draw(teamMesh(c.team, c), bodyMat, paint); return; }
       const context = _mirrorBodies && !c.isPlayer && FieldLod.on ? mirrorBodyContext() : null;
@@ -2005,7 +2015,7 @@ const CarDraw = (function () {
 
     let _menuCarPrep = null;   // the last prepareMenuCarAssets that ran to its end (menuCarAssets)
     return (_instance = {
-      teamMesh, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
+      teamMesh, classModel, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
       teamDecalState, carDecalNum, getCarDecalTexture, paintTeam, livOf, invalidateDecalTextures, sweepStaleDecals, decalBytes,
       drawCarDecals, queueCarDecals, beginDecals, flushDecals,
       advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig: drawCockpitRigHud, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, deferredCarWarm: () => _deferredCarWarm.length, drawExhaustFx, glassState, drawMirrorCar,
