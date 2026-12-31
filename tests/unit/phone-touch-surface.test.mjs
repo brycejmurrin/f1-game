@@ -521,7 +521,7 @@ test("non-HUD menu hosts pad with the safe-area tokens", () => {
 /* ── the tilt prompt and the input.js fixes it must keep ─────────────────── */
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
-function bootInput({ DeviceOrientationEvent, pads, console: con = console, debug = false }) {
+function bootInput({ DeviceOrientationEvent, pads, console: con = console, debug = false, elements = {} }) {
   const clock = { t: 0 }, intervals = [], nodes = [];
   const listeners = new Map();
   const on = (type, fn) => { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); };
@@ -530,14 +530,14 @@ function bootInput({ DeviceOrientationEvent, pads, console: con = console, debug
     Math, console: con, Object, Array, Number, String, JSON, Map, Set, Promise, Date, Error, parseFloat, parseInt, isFinite,
     performance: { now: () => clock.t },
     document: {
-      addEventListener: on, removeEventListener: off, getElementById: () => null, activeElement: null, readyState: "complete", hidden: false,
+      addEventListener: on, removeEventListener: off, getElementById: (id) => elements[id] || null, activeElement: null, readyState: "complete", hidden: false,
       body: { classList: { contains: () => false }, appendChild(node) { nodes.push(node); } }, createElement: () => ({ style: {} }),
     },
     navigator: { getGamepads: () => pads(), maxTouchPoints: 5, userAgent: "node" },
     addEventListener: on, removeEventListener: off,
     matchMedia: () => ({ matches: true, addEventListener() {} }),
     setTimeout: () => 0, clearTimeout() {}, setInterval: fn => { intervals.push(fn); return intervals.length; }, requestAnimationFrame: () => 0,
-    screen: { orientation: { type: "landscape-primary", angle: 0, addEventListener() {} } },
+    screen: { orientation: { type: "landscape-primary", angle: 0, addEventListener: (type, fn) => on("screen.orientation:" + type, fn) } },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     location: { search: debug ? "?inputdebug=1" : "" },
   };
@@ -575,6 +575,71 @@ test("local tilt releases on blur and hide until a fresh reading, preserving its
     assert.ok(Math.abs(roll(10, 1)) < 1e-10, "fresh level sample uses the previous calibrated centre");
     assert.ok(roll(30) > 0.2, "fresh leaning input resumes normally");
   }
+});
+
+// The two live tilt paths into Input.steer(): this phone's own sensor, and a paired phone's samples.
+async function tiltPath(path, opts = {}) {
+  const h = bootInput({ DeviceOrientationEvent: {}, pads: () => [], ...opts });
+  if (path === "local") { h.Input.setSteerMode("tilt"); await h.Input.requestGyro(); }
+  const lean = (deg, steps = 1) => {
+    let steer;
+    for (let i = 0; i < steps; i++) {
+      h.clock.t += 16;
+      if (path === "local") h.fire("deviceorientation", { beta: 0, gamma: deg });
+      else h.Input.remoteSample({ source: "phone", roll: deg, thr: 0, brk: 0 });
+      steer = h.Input.steer(1 / 60);
+    }
+    return steer;
+  };
+  return { ...h, lean };
+}
+
+test("SMOOTHING filters the first samples of a lean on both live tilt paths, and only delays the settled value", async () => {
+  for (const path of ["local", "phone"]) {
+    // 4° is small enough that the slew limit never binds, so the filter alone shapes the step.
+    const step = async (cutoff) => {
+      const { Input, lean } = await tiltPath(path);
+      Input.setTiltDeadzone(0); Input.setTiltSmoothing(cutoff);
+      lean(0, 5);
+      return { first: lean(4), settled: lean(4, 300), full: 4 / Input.maxTilt };
+    };
+    const smooth = await step(0.3), quick = await step(4);
+    assert.ok(smooth.first > 0, `${path}: the first sample already moves the wheel: ${smooth.first}`);
+    assert.ok(smooth.first < quick.first * 0.7, `${path}: heavy smoothing answers later: ${smooth.first} vs ${quick.first}`);
+    assert.ok(quick.first < quick.full * 0.7, `${path}: light smoothing still filters: ${quick.first} of ${quick.full}`);
+    for (const r of [smooth, quick]) assert.ok(Math.abs(r.settled - r.full) < 0.002, `${path}: settles on the lean: ${r.settled}`);
+  }
+});
+
+test("the TILT curve shapes the steer on both live tilt paths", async () => {
+  for (const path of ["local", "phone"]) {
+    const { Input, lean } = await tiltPath(path);
+    const half = Input.steerToTilt(0.5);
+    assert.ok(Math.abs(lean(half, 300) - 0.5) < 0.002, path + ": the default trim is linear");
+    Input.setAnalogTrim("tilt", 2);
+    const right = lean(half, 5), left = lean(-half, 300);
+    assert.ok(Math.abs(right - 0.25) < 0.002, `${path}: trim 2 squares a half lean: ${right}`);
+    assert.ok(Math.abs(left + 0.25) < 0.002, `${path}: and keeps its side: ${left}`);
+  }
+});
+
+test("screen.orientation \"change\" mid-lean restarts the tilt filter, keeps the zero and lets go of a held GAS", async () => {
+  const on = {};
+  const gas = { id: "btn-throttle", style: {}, dataset: {}, isConnected: true, setAttribute() {}, removeAttribute() {}, getAttribute: () => null,
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setPointerCapture() {}, contains: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }),
+    addEventListener: (type, fn) => { (on[type] ||= []).push(fn); } };
+  const { Input, lean, fire, count } = await tiltPath("local", { elements: { "btn-throttle": gas } });
+  lean(10, 5); Input.calibrate();
+  const leaning = lean(30, 60);
+  assert.ok(leaning > 0.2, "a 20° lean past neutral steers: " + leaning);
+  for (const fn of on.pointerdown) fn({ pointerId: 1, pointerType: "touch", isTrusted: true, clientX: 50, clientY: 50, preventDefault() {} });
+  assert.equal(Input.throttle(), true, "GAS is held");
+  assert.equal(count("orientationchange"), 0, "the window event is only the fallback");
+  fire("screen.orientation:change", {});
+  assert.equal(Input.throttle(), false, "the dock moves under the thumb, so the hold lets go");
+  const after = lean(10);
+  assert.ok(Math.abs(after) < 0.02, `the calibrated neutral reads level at once, not eased from ${leaning}: ${after}`);
 });
 
 test("a stalled local sensor expires even when invalid events keep arriving, and restarts on a fresh sample", async () => {
