@@ -1152,7 +1152,7 @@
             const lip = W.form.mul(0.115).add(0.085).add(across.mul(0.045)).add(f.sub(0.5).mul(0.08));
             const edge = up.sub(lip).toVar();
             shelf.assign(smoothstep(-0.024, 0.016, edge).mul(low).mul(sector).mul(W.front));
-            const opening = smoothstep(-0.08, 0.0, edge).oneMinus().mul(sector).mul(W.front);
+            const opening = smoothstep(0.0, 0.08, edge.negate()).mul(sector).mul(W.front);
             cov.assign(mix(cov.mul(opening.mul(0.56).oneMinus()), 1.0, shelf.mul(0.91)));
           });
         }
