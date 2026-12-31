@@ -415,6 +415,15 @@ const TLXUtil = (function () {
     return [(r - y) / scale, (g - y) / scale, (b - y) / scale];
   }
 
+  // Extra return between lamp pools, calibrated from the two corner views.
+  const pavementReturn = {
+    baku: { nightFog: 0.018 },
+    monaco: { nightWet: 0.086, nightFog: 0.024, dusk: 0.047, duskOvercast: 0.080 },
+    monza: { nightWet: 0.108 },
+    paul_ricard: { nightWet: 0.090, nightOvercast: 0.055, nightFog: 0.014 },
+    vegas: { nightWet: 0.032, nightFog: 0.018 },
+  };
+
   function createWeather(G) {
     const { clamp } = G;
     // The view and all probe faces read one record. No uniforms, tuner slots or
@@ -430,6 +439,29 @@ const TLXUtil = (function () {
       const x = eye[0] - track.px[i], z = eye[2] - track.pz[i];
       const w = Math.max(0, 1 - (x * x + z * z) / (radius * radius));
       return w * w;
+    }
+    // FIA apexes in the racing frame. Signed exposure to open sky: a shaded
+    // approach hands off to a warm opening without a time-based camera ramp.
+    function apex(track, eye, turn, radius) {
+      const f = track.def.turns[turn - 1];
+      return Number.isFinite(f) ? influence(track, eye, Math.round(f * track.n) % track.n, radius) : 0;
+    }
+    function opening(track, eye, sheet) {
+      if (!eye || !track.def.turns || !track.n || !track.px || !track.pz) return 0;
+      switch (track.def.id) {
+        case "spa": // Eau Rouge hollow to Raidillon crest
+          return apex(track, eye, 4, 245) - 0.8 * apex(track, eye, 2, 175);
+        case "suzuka": // Alternating tree cover through the Esses
+          return 0.78 * (apex(track, eye, 3, 130) - apex(track, eye, 4, 125)
+            + apex(track, eye, 5, 145) - apex(track, eye, 6, 160));
+        case "zandvoort": // Skylight over the lip of both banks
+          return apex(track, eye, 3, 120) + 0.7 * apex(track, eye, 14, 200);
+        case "monza": // Dense canopy at both Lesmos
+          return -0.85 * apex(track, eye, 6, 235) - apex(track, eye, 7, 210);
+        case "silverstone": // Bright gap at Chapel after the Becketts shadow
+          return (0.48 + 0.52 * sheet) * (apex(track, eye, 13, 285) - 0.65 * apex(track, eye, 11, 195));
+        default: return 0;
+      }
     }
     function weatherStyle(localShowers) {
       const track = G.track;
@@ -450,6 +482,8 @@ const TLXUtil = (function () {
         }
         heights.sort((a, b) => a - b);
         style = {
+          boreStart: (track.def.rainShelter?.start || 0) * (track.total || 0),
+          boreEnd: (track.def.rainShelter?.end || 0) * (track.total || 0),
           low, high, relief: heights.length ? Math.min(1, (track.py[high] - track.py[low]) / 42) : 0,
           bearingX: Math.cos(angle), bearingZ: Math.sin(angle),
           windX: 0.003 * row[2] * Math.cos(wind), windZ: 0.003 * row[2] * Math.sin(wind),
@@ -518,10 +552,20 @@ const TLXUtil = (function () {
       s.tintB += pool * ((basin > 0 ? 1.4 : 0.6) - s.tintB);
       const high = palette.high, ground = palette.ground, low = palette.low, city = palette.night;
       const twilight = dawn + dusk, haze = 1 - 0.6 * fog;
-      const skyK = (0.25 + 0.13 * twilight + 0.16 * s.night - 0.09 * sheet) * haze;
+      // The brightest piece of the overcast deck acts like a broad side
+      // light. Fade the directional return into mist and diffuse rain.
+      const daylight = (1 - s.night) * haze * (1 - 0.8 * rain) * (1 - 0.6 * wet);
+      s.side = daylight * (0.17 + 0.27 * sheet + 0.13 * twilight) * (0.7 + 0.3 * s.form);
+      // Vary only the weights of zero-luminance pigments. Shade favours
+      // scattered skylight and leaf bounce, openings favour the low sun.
+      const gap = clamp(opening(track, G.camEye, sheet), -1, 1) * daylight;
+      s.side += gap * (gap > 0 ? 0.6 - s.side : s.side) * 0.58;
+      const skyK = (0.25 + 0.13 * twilight + 0.16 * s.night - 0.09 * sheet) * haze
+        + daylight * (1 - twilight) * (0.09 + 0.13 * sheet) - 0.085 * gap;
       const glowK = s.night * (0.23 + 0.27 * s.glow);
-      const sunK = (0.14 + 0.25 * dawn + 0.34 * dusk) * (1 - s.night) * haze;
-      const earthK = 0.28 * (1 - 0.63 * (rain + wet)) * haze;
+      const sunK = (0.14 + 0.25 * dawn + 0.34 * dusk) * (1 - s.night) * haze
+        + daylight * (1 - twilight) * (0.11 + 0.12 * sheet) + gap * (0.12 - 0.10 * twilight);
+      const earthK = 0.28 * (1 - 0.63 * (rain + wet)) * haze - 0.085 * gap;
       s.highR = 1 + skyK * high[0];
       s.highG = 1 + skyK * high[1];
       s.highB = 1 + skyK * high[2];
@@ -541,6 +585,9 @@ const TLXUtil = (function () {
       // Low-angle and night return on the ribbon. The shader removes this
       // contribution in direct light. The fog, car and lamps keep their grade.
       s.roadFill = 0.026 * dawn + 0.018 * dusk + s.night * (0.016 + 0.010 * rain + 0.008 * storm + 0.013 * s.mist * (1 - s.glow));
+      const fill = pavementReturn[track.def.id];
+      if (fill) s.roadFill += dusk * ((fill.dusk || 0) + (fill.duskOvercast || 0) * sheet) * (1 - rain)
+        + s.night * ((fill.nightWet || 0) * wet + (fill.nightFog || 0) * fog + (fill.nightOvercast || 0) * sheet);
       s.curtain = rain * (0.26 + 0.19 * s.mist + 0.48 * s.front);
       s.curtainX = s.bearingX;
       s.curtainZ = s.bearingZ;
@@ -558,6 +605,7 @@ const TLXUtil = (function () {
       }
       const cover = sky.cloud || 0;
       s.shaft = (1 - s.night) * (0.4 + 0.6 * s.mist) * 4 * cover * (1 - cover);
+      s.shaft += gap * (gap > 0 ? 1 - s.shaft : s.shaft) * 0.65 * 4 * cover * (1 - cover);
       s.shoulder = 0.035 * s.form + 0.045 * rain + 0.035 * s.front;
       return s;
     }

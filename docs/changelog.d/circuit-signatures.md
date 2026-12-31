@@ -1,0 +1,1 @@
+Improved: Three.js gives dry and overcast days more directional light, with layered hills at Spa, wind-shaped dunes in Bahrain and lit office floors in Singapore. Watch for mountain cloud caps and fragments of rainbow under passing showers. On wet laps, spray drifts with the wind, kerbs catch broken highlights and sky reflections fade inside Monaco’s tunnel.
