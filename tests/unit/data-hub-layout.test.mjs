@@ -265,3 +265,12 @@ test("#14168: driver chip parts are spaced by a gap and constructor H2H bars own
   assert.equal(h2h.decls.get("flex-basis"), "100%", "constructor rows are uniform: bars always on their own line");
   // The tab strip's saved-height opt-out: tests/unit/appearance-studio.test.mjs (ScreenRegions in its VM).
 });
+
+// #15790: `.dh-table thead th { text-align: left }` outranked the bare th[data-col]
+// rules, so numeric headers sat left of their right-aligned values.
+test("numeric table headers align with their cells", () => {
+  const head = (attr) => rules.find((r) => r.selector.trim().startsWith(".dh-table thead th") && r.selector.includes(attr) && r.decls.has("text-align"))?.decls.get("text-align");
+  const cell = (cls) => rules.find((r) => r.selector.trim() === `.dh-td-${cls}, th[data-col="${cls}"]`).decls.get("text-align");
+  for (const col of ["pos", "time", "pts", "grid"]) assert.equal(head(`[data-col="${col}"]`), cell(col), col);
+  assert.equal(head('[data-align="right"]'), "right");
+});

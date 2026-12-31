@@ -372,3 +372,34 @@ test("positions that could not be saved are ready, and the status says they were
   assert.deepEqual(text(), ["REAL POSITIONS READY · NOT SAVED ON THIS DEVICE · 3 CARS"]);
   full = false;
 });
+
+// #15791: a bare "P1" under the winner's name read as a finishing place.
+test("the DRIVER picker labels its number as the grid position", async () => {
+  const script = gapScript();
+  script.v = 6;
+  script.drivers[0].grid = 2;   // STL won from P2
+  script.drivers[1].grid = 1;
+  script.drivers[2].grid = null;
+  const store = new Map();
+  const { D, F } = load({
+    indexedDB: idb(new Map()),
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k), key: () => null, length: 0 },
+    Tracks: { LIST: [{ id: "monza", name: "MONZA" }] },
+    RealRace: { replay() {}, mapField: () => [{ num: 1 }, { num: 2 }, { num: 3 }] },
+    F1API: { locationData: async () => [], cancelAll() {} },
+  });
+  F.remember(script);
+  const ui = dom();
+  const tab = D.create({
+    el: ui.el, clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
+    sel: { meta: { sessionKey: script.sessionKey, name: "Race", type: "Race" } },
+    ensureSession: () => Promise.resolve(), buildPicker: () => ui.el("div"),
+    teamChip: (c) => ui.el("span", null, c), fmtDateTime: (v) => String(v), isOpen: () => true, close() {},
+  });
+  const tree = await tab.loadRealRace();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  const pick = ui.walk(tree).find((n) => n.tag === "select" && n["aria-label"] === "DRIVER");
+  const options = ui.walk(pick).filter((n) => n.tag === "option");
+  assert.deepEqual(options.map((o) => o.textContent), ["GRID P2 · STL · Stale", "GRID P1 · PIT · Pit", "RED · Red"]);
+  assert.deepEqual(options.map((o) => o.value), ["STL", "PIT", "RED"], "the seat values are unchanged");
+});
