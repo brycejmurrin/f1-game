@@ -64,6 +64,11 @@
 // Re-pinned 2026-12-30 #15283 (PR #15879): monza's and cota's own lamp heads painted lit by day. verts only, on the four
 // monza and cota keys: colours alone, compared buffer by buffer with c79dd061 (inst, models, lamps and singapore unchanged).
 // Measured again on the merge with #15730 (2026-12-31): `verts` on those four keys; inst, models and lamps are its values.
+// Re-pinned 2026-12-31 #15926 (PR #15941): venue.js folds the shelter, awning and shade roofs, tapers their posts, hangs fabric
+// screens and recesses the concession booth's glazing. verts on all six keys (six fewer vertices each, triangle count equal).
+// models on monza and singapore: only the light-occluder boxes of the booth's plinth and header, 3.40 -> 3.60 m wide on the
+// same centres; no placement, record, transform or tint moved. inst and lamps unchanged, cota models unchanged.
+// Restoring js/track/scenery/venue.js alone restores the old pins (7/7).
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -85,13 +90,13 @@ const PINS = {
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
   // #15316: six sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
   // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
-  "monza|inst": { verts: "f59d2584cc1ab0fa", inst: "b7e8ada5859160bf", models: "05b9ecf80cfb76e5", lamps: "0572c8aa30e40a7e" },
-  "monza|copy": { verts: "9fc62f9070a89e67", inst: "6962a022097668f1", models: "d919d5308349c235", lamps: "0572c8aa30e40a7e" },
-  "cota|inst": { verts: "25421eec553bf892", inst: "d1d3716f5759df4d", models: "5b1690629a48ca4a", lamps: "bd0c6cfe907c0dbb" },
-  "cota|copy": { verts: "6861002f95eb1606", inst: "d1d3716f5759df4d", models: "5b1690629a48ca4a", lamps: "bd0c6cfe907c0dbb" },
+  "monza|inst": { verts: "d55062697b2e6a81", inst: "b7e8ada5859160bf", models: "20ac2127fdcbdf62", lamps: "0572c8aa30e40a7e" },
+  "monza|copy": { verts: "9d0b3fbbd2e66883", inst: "6962a022097668f1", models: "c6a97caa34f1571e", lamps: "0572c8aa30e40a7e" },
+  "cota|inst": { verts: "66e640bcdd42e3d3", inst: "d1d3716f5759df4d", models: "5b1690629a48ca4a", lamps: "bd0c6cfe907c0dbb" },
+  "cota|copy": { verts: "2389afc073a910fd", inst: "d1d3716f5759df4d", models: "5b1690629a48ca4a", lamps: "bd0c6cfe907c0dbb" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
-  "singapore|inst|night": { verts: "3204c18eb3a7c86b", inst: "57316924a30084e4", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "d1f9794b1e387650", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
+  "singapore|inst|night": { verts: "47d233a0418b10a6", inst: "57316924a30084e4", models: "0fa931b3eac40308", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "cb5e06b84608c8c6", inst: "3ff1acc67295e373", models: "b7f3eff5bb09a3f5", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();

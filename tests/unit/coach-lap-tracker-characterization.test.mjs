@@ -130,7 +130,7 @@ test("cornerBounds: repeated calls on one track allocate no string (#15553)", ()
   const r = allocPerCall(`(() => { const t = CoachLapTracker.create({ track: { total: 5793.25, def: { id: "monza", turns: [0.1, 0.5, 0.98] } } });
     return () => { if (t.cornerBounds().length !== 3) throw new Error("wrong corners"); }; })()`,
     { prelude: [new URL("../../" + TRACKER, import.meta.url).pathname] });
-  assert.equal(r.gcInside, false);
+  assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `cornerBounds allocates ${r.bytes} B over 20000 calls`);
 });
 test("cornerBounds: the id, the length and the corner count each rebuild the list (#15553)", () => {

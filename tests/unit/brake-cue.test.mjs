@@ -105,6 +105,15 @@ test("#2177 row 2: at top speed a corner the car takes flat on its aero load sta
   assert.ok(BrakeCue.urgencyOf(vTop, 1 / 40, d, 0, rain.lat, rain.brake, rain.df, vTop) >= BrakeCue.URGENCY_GATE);
 });
 
+test("the estimate carries the car class's own aero, so a low-downforce car is called earlier in a fast corner", () => {
+  const withAero = (aero) => settle({ ...DRY, tyreBaseMods: { drive: { aero } } });
+  const std = settle(DRY), low = withAero(0.5), high = withAero(1.2);
+  assert.equal(withAero(1).df, std.df, "aero 1 is the standard car");
+  assert.ok(Math.abs(low.df - std.df * 0.5) < 1e-12 && Math.abs(high.df - std.df * 1.2) < 1e-12, `df ${low.df} / ${std.df} / ${high.df}`);
+  const u = (c) => BrakeCue.urgencyOf(60, 1 / 90, 60, 0, c.lat, c.brake, c.df, 60.5);
+  assert.ok(u(low) > u(std) && u(std) > u(high), `urgency low ${u(low)} > standard ${u(std)} > high ${u(high)}`);
+});
+
 test("#2177: aero corner speed is the bare sqrt(lat·R) at df 0 and the AI envelope otherwise", () => {
   for (const R of [20, 80, 300, 5000]) {
     assert.equal(BrakeCue.urgencyOf(50, 1 / R, 60, 0, 22, 22, 0, 60), BrakeCue.urgencyOf(50, 1 / R, 60, 0, 22, 22), "df 0 is bit-identical");

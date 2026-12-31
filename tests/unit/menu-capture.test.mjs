@@ -621,19 +621,40 @@ test("the ended career is retired, then opened by its own summary button (#13736
   assert.deepEqual(await run(false), ["season", "retire"]);
 });
 
-test("a camera tuner row is framed only with the tools fold shut (#13734)", () => {
+test("camera tuner rows: the fold opens for Presets, shuts for Comfort, and a covered row is refused (#13734, #15750)", () => {
   const had = { document: globalThis.document, innerHeight: globalThis.innerHeight };
   try {
     globalThis.innerHeight = 393;
-    let open = true, top = 40;
-    const row = { getClientRects: () => [1], scrollIntoView() {}, getBoundingClientRect: () => ({ height: 60, top }) };
-    const tools = { contains: () => false, querySelector: () => ({ click() { open = false; } }) };
-    globalThis.document = { querySelector: (sel) => (sel === "#row" ? row : sel.includes("ew-tools") && open ? tools : null) };
-    assert.equal(tunerRowFramed("#row"), false);
-    assert.equal(open, false, "the open fold was pressed shut");
-    assert.equal(tunerRowFramed("#row"), true);
-    top = 380;
-    assert.equal(tunerRowFramed("#row"), false, "below the fold line");
+    let top = 40, covered = false, fold = null;
+    // A row in a shut <details> keeps its box in Chromium: only the hit test tells it from a painted one.
+    const row = () => ({ getClientRects: () => [1], scrollIntoView() {}, contains(x) { return x === this; },
+      getBoundingClientRect: () => ({ left: 0, width: 300, height: 60, top }) });
+    const rows = { "#ct-presets": row(), "#ct-comfort-head": row() }, slider = {};
+    const inFold = (el) => el === rows["#ct-presets"];
+    const makeFold = (open) => ({ open, contains: inFold, querySelector: () => ({ click() { fold.open = !fold.open; } }) });
+    const FOLD = "#camtune details.ew-tools";
+    let wanted;
+    globalThis.document = {
+      querySelector: (sel) => ({ ...rows, [FOLD]: fold, [FOLD + (fold?.open ? "[open]" : ":not([open])")]: fold })[sel] || null,
+      elementFromPoint: () => (covered || (fold && fold.open !== inFold(wanted)) ? slider : wanted),
+    };
+    for (const [id, folded] of [["presets", true], ["comfort", false]]) {
+      const cell = getScreen("cameratuner-" + id), framed = () => cell.shown(cell.shownArg);
+      assert.equal(cell.shown, tunerRowFramed, "asked again just before the shot");
+      wanted = rows[cell.view];
+      fold = makeFold(!folded);
+      assert.equal(framed(), false, `${id}: the fold is in the wrong state`);
+      assert.equal(fold.open, folded, `${id}: the fold was pressed`);
+      assert.equal(framed(), true, id);
+      assert.equal(fold.open, folded, `${id}: a second look leaves the fold alone`);
+      covered = true;
+      assert.equal(framed(), false, `${id}: covered`);
+      covered = false; top = 380;
+      assert.equal(framed(), false, `${id}: below the screen's edge`);
+      top = 40;
+    }
+    fold = null;
+    assert.equal(tunerRowFramed("#ct-comfort-head"), true, "no fold at all");
     assert.equal(tunerRowFramed("#gone"), false);
   } finally { Object.assign(globalThis, had); }
 });

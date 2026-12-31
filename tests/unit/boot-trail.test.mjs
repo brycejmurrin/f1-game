@@ -71,6 +71,47 @@ test("a shell tag that fails keeps stage, first error and missing global across 
     + "Module failed to load: https://x.test/js/data/season-cal.js?v=1. Missing global: SeasonCal.");
 });
 
+// #14975 B11: the Settings row itself, run from js/ui/platform-session.js against the real bootReport.
+const session = await readFile(new URL("../../js/ui/platform-session.js", import.meta.url), "utf8");
+const rowAt = session.indexOf("(function bootDiagnostics()");
+const rowSource = session.slice(rowAt, session.indexOf("\n})();", rowAt) + 6);
+function diagRow(trail) {
+  const timers = [], placed = [];
+  const anchor = { parentNode: { insertBefore: (el, before) => placed.push({ el, before }) } };
+  vm.runInNewContext(rowSource, {
+    $: (id) => (id === "pm-install" ? anchor : null),
+    document: { createElement: () => ({ hidden: false, textContent: "" }) },
+    window: { __apexBoot: trail }, UpdateCheck,
+    setTimeout: (f) => timers.push(f),
+  }, { filename: absSrc("js/ui/platform-session.js") });
+  assert.equal(placed.length, 1);
+  assert.equal(placed[0].before, anchor, "the row sits above INSTALL APP");
+  return { row: placed[0].el, timers };
+}
+
+test("the Settings boot-diagnostics row shows a boot error, and only then (#14975 B11)", () => {
+  const store = {};
+  const a = boot(store);
+  const live = diagRow(a.win.__apexBoot);
+  assert.equal(live.row.id, "pm-boot-diag");
+  assert.equal(live.row.hidden, true, "a clean boot so far: no row");
+  a.fire("error", { message: "boom", error: new Error("boom") });
+  live.timers.shift()();
+  assert.equal(live.row.hidden, false, "an error before the title is painted on the next pass");
+  assert.equal(live.row.textContent, "This boot: stopped at loading scripts, first error (error) boom.");
+  a.mark("title:shown");
+  live.timers.shift()();
+  assert.equal(live.timers.length, 0, "the closed trail ends the repaint");
+  assert.equal(live.row.hidden, false);
+  // The next boot is clean, but still reports the one before it.
+  const next = diagRow(boot(store).win.__apexBoot);
+  assert.equal(next.row.hidden, false);
+  assert.equal(next.row.textContent, "Previous boot: stopped at loading scripts, first error (error) boom.");
+  const clean = diagRow(boot({}).win.__apexBoot);
+  assert.equal(clean.row.hidden, true);
+  assert.equal(clean.row.textContent, "");
+});
+
 test("Safari's wording names the missing global; stages only advance and close at title", () => {
   const a = boot({});
   a.mark("backend:bound");

@@ -1,24 +1,32 @@
 # Gate provenance: unmarked agent writes (2026-12-03)
 
-Kind: measurement · Re-measure-by: 2027-01-03
+Kind: measurement · Re-measure-by: 2027-01-31
 
 Ask: Bryce, 2026-12-03 ~09:40Z (orchestrator chat), "Launch a fix worker" for the merge-gate label-provenance gap.
 The gate read a label event as Bryce's own click when its actor is `brycejmurrin` and `performed_via_github_app` is
 null (`tools/ci/lib/provenance.mjs` `byOwner`). That marker alone does not prove a human.
 
-## Measurement (repo issue events 2026-12-01T09:40Z..2026-12-03T09:40Z, 2600 events)
+## Measurement (repo issue events 2026-12-29T08:20Z..2026-12-31T08:20Z, 5283 events)
 
-Owner-login label events by app: `claude` 677, none 368, `cursor` 100, `chatgpt-codex-connector` 69.
+Re-measured 2026-12-31 with GETs (`issues/events`, `issues/comments?since=`). The 2026-12-03 baseline (2600 events)
+was: owner-login label events `claude` 677, none 368, `cursor` 100, `chatgpt-codex-connector` 69; 110 of 110
+owner-login `unlabeled` events unmarked.
 
-| Unmarked write path | Evidence | Writer |
-|---|---|---|
-| every `unlabeled` event | 110 of 110 owner-login `unlabeled` events carry no app, while `labeled` POSTs through the same apps are marked | GitHub records no app on an unlabel: every agent DELETE (`claimed` unlabels on #8188 #7932 at 09:23Z by the issue-hygiene session; `needs-owner`, `needs-decision`, `hold` ×2 on #8209/#8211) reads as his |
-| `land` + `train` | #8375 at 09:31:17Z, 69 `train` and 90 `land` adds unmarked | land.yml's train builder (LAND_TOKEN, an owner PAT); Cursor's `land` (#8300 21:26:53Z) |
-| labels at an app-made create | #8037: PR created via the `cursor` app 18:07:51Z, then `deploy:red`, `lane:cursor`, `run-ci`, `lane:platform` unmarked at 18:08:23Z | Cursor's gh (owner token) |
-| issue creates + labels | hunt/gardener issues #8327..#8346 created unmarked (Claude Code footer), `tracking` + `source:*` unmarked | a Claude session holding an owner token |
-| comments | #7854 c7373806826, c7373860781 ("Grok/DAD → orchestrator", "DAD receipt") | Grok/DAD connector |
-| `priority` | #8226, #8063, #8074 (Claude-created PRs), #8316 (Cursor PR) | undetermined: Bryce or the orchestrator's logged act |
-| `config-ok` | 49 unmarked adds, mostly batches | mostly Bryce's taps; not separable from a PAT write by the marker |
+Owner-login label events by app: `claude` 2376, `chatgpt-codex-connector` 323, none 209, `cursor` 16.
+
+| Unmarked write path | 2026-12-31 window |
+|---|---|
+| every `unlabeled` event | still 149 of 149 owner-login `unlabeled` events carry no app (`blocked` 47, `needs-decision` 45, `claimed` 24, `needs-owner` 10, `config-ok` 3, `land` 2) |
+| `labeled`, unmarked | 60 adds: `config-ok` 22, `needs-decision` 7, `claimed` 7, `land` 3 (#15703 logged by a `DAD:` comment), `ratchet-raise` 1 (#15714), 20 others |
+| `land` + `train` on train PRs | none under the owner login: the builder now writes as `apex26-ci-7341[bot]`, so `byOwner`'s actor check separates them |
+| labels within 120 s of an app-made create | 2 (`lane:codex` on #15733, #15828), down from a burst per create |
+| comments | 100 unmarked owner-login comments, 96 carry an agent signature; of the other 4, three are `grok:DAD` ```` ```bus ```` blocks on #8679 (`AGENT_SIGNATURE_RE` does not match a body opening with a fence) and one is a `decision:` on #7148 |
+| `priority` | 17 adds, all marked `claude` |
+| `hold` | no events |
+| `config-ok` | 22 unmarked adds: `scriptedShadow` marks 4 (#15850, #15857, #15899, #15916) as agent-shadowed, 18 read as his |
+
+Of all 60 unmarked adds, `scriptedShadow` marks 26. A second login, `brycejmurrincursor-ctrl`, made 35 `labeled`
+events (`claimed`, `lane:cursor`, `needs-decision`, `land` on #15850); they never read as the owner's.
 
 ## Fix
 
@@ -50,3 +58,6 @@ stands. The option on record: a machine account (e.g. `apex-agents-bot`) holding
 repository, used by DAD's `gh`, Cursor's fallback writes and `LAND_TOKEN`. Every agent write would then have an actor
 other than `brycejmurrin`, so `byOwner`'s actor check alone would separate his clicks. Identity setup is his alone
 (Needs list #7148); no agent creates the account or the token.
+
+2026-12-31: the train builder now writes as `apex26-ci-7341[bot]` (the table above); `DAD` comments still arrive unmarked under
+the owner login, so the residual risk stands.

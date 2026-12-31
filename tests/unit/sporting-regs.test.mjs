@@ -677,6 +677,10 @@ test("jumpStart: throttle at green and a launch inside the reaction window", () 
   assert.equal(R.jumpStartEarlyThrottle(0, false), false);
   assert.equal(R.jumpStartEarlyThrottle(R.JUMP_START_THROTTLE, false), false, "at the gate");
   assert.equal(R.jumpStartEarlyThrottle(R.JUMP_START_THROTTLE + 0.01, false), true);
+  // Fixed throttle levels, not the constant: the gate itself must stay at a resting foot.
+  assert.equal(R.jumpStartEarlyThrottle(0.1, false), false, "a resting foot is no jump start");
+  assert.equal(R.jumpStartEarlyThrottle(0.2, false), true, "a light but real press is");
+  assert.equal(R.jumpStartEarlyThrottle(0.5, false), true, "half throttle is");
   assert.equal(R.jumpStartEarlyThrottle(1, true), false, "auto-throttle is exempt");
   assert.equal(R.jumpStartFastLaunch(0.1, vRef * R.JUMP_START_SPEED_VREF + 0.1, vRef), true);
   assert.equal(R.jumpStartFastLaunch(0.1, vRef * R.JUMP_START_SPEED_VREF, vRef), false, "at the speed gate");
@@ -1201,4 +1205,45 @@ test("#14990 game.js: retiring with a yellow-flag place owed clears the debt and
     assert.equal(apex.caution().owed, 0, "retirement clears the yellow debt the HUD chip reads");
     assert.equal(apex.caution().owedT, 0);
   } finally { game.close(); }
+});
+
+// The old gate is spliced back in and both watches judge the same seeded races (#15005 R1-6).
+test("the pass watch skips an unchanged field and still gives every verdict", () => {
+  const src = readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), gate = "if (primed && caution && !sameField()) {";
+  assert.equal(src.split(gate).length, 2, "one gate to splice out");
+  const old = vm.createContext({});
+  vm.runInContext(src.replace(gate, "if (primed && caution) {"), old, { filename: absSrc("js/race/sporting-regs.js#spliced") });
+  const always = vm.runInContext("SportingRegs", old);
+  const run = (S, seed) => {
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296), trace = [];
+    const watch = S.createPassWatch(1, (o) => o.stricken), yellow = S.createYellowWatch(1, (o) => o.stricken);
+    const cars = Array.from({ length: 22 }, (_, i) => ({ code: "C" + i, prog: 1000 - i * 6, lap: 2, retired: false, finished: false, pitState: "none", stricken: false }));
+    const p = cars[14];
+    let level = 0, T = 0;
+    for (let step = 0; step < 500; step++) {
+      T += 1 / 60;
+      if (rnd() < 0.02) level = Math.floor(rnd() * 5);
+      for (const c of cars) {
+        if (c.finished || c.retired) continue;
+        c.prog += 1;
+        if (rnd() < 0.004) c.prog += (rnd() - 0.5) * 24;
+        if (rnd() < 0.002) c.pitState = c.pitState === "none" ? "lane" : "none";
+        if (rnd() < 0.002) c.stricken = !c.stricken;
+        if (step > 400 && rnd() < 0.01) { c.finished = true; c.finishT = T; }
+        else if (c !== p && rnd() < 0.0004) c.retired = true;
+      }
+      const ranked = cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog);
+      for (const dt of [0, 1 / 60]) {
+        trace.push(watch.tick(p, ranked, level, dt), watch.info(), yellow.tick(p, ranked, level === 1, dt, level), yellow.info());
+      }
+    }
+    return JSON.parse(JSON.stringify(trace));
+  };
+  const seen = new Set();
+  for (let seed = 1; seed <= 60; seed++) {
+    const was = run(always, seed);
+    assert.deepEqual(run(R, seed), was, `seed ${seed}`);
+    for (const e of was) if (e?.type) seen.add(e.type);
+  }
+  assert.deepEqual([...seen].sort(), ["cleared", "penalty", "warn"], "anti-vacuity: every verdict was reached");
 });
