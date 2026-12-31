@@ -183,13 +183,12 @@ test("RESTART clears the last spoken line and the one still queued", () => {
 
 // #15005 R2-36 / R3-47: BB, BEST and the sector rows are spelled when their value changes, not ten times a second.
 test("BEST, the sector rows and a touch BRAKE BIAS are spelled once per value and still follow a change", () => {
-  const { sb, G, els, player, dom, tick } = boot();
+  const { G, els, player, dom, tick } = boot();   // no body.desktop: touch
   const bb = dom.byId("hud-bb"), text = (i) => els.hudSectors.children[i].children[1].textContent;
   let looks = 0, times = 0;
   const label = bb.getAttribute.bind(bb), fmt = G.fmtTime;
   bb.getAttribute = (k) => { if (k === "aria-label") looks++; return label(k); };
   G.fmtTime = (t) => { if (t === player.best || t === G.sectorLast[1]) times++; return fmt(t); };
-  sb.Dom = { ...sb.Dom, isDesktop: () => false };
   player.brakeBias = 0.57; player.best = 81.5; G.sectorLast = [25.1234, 61.5, null];
   G.sectorBests = [25, 61, 30]; G.fieldSectorBests = [20, 20, 20];
   for (let i = 0; i < 5; i++) tick();
@@ -203,6 +202,8 @@ test("BEST, the sector rows and a touch BRAKE BIAS are spelled once per value an
   assert.deepEqual([0, 1, 2].map(text), ["▼25.123", "▲61.50", "▲31.000"], "a glyph change alone repaints too");
   bb.setAttribute("data-hl-user", ""); bb.setAttribute("aria-label", "stale"); tick();
   assert.equal(label("aria-label"), "Brake bias 58.5% front", "a chip the player placed is kept fresh every tick (a language catalog can land late)");
+  bb.removeAttribute("data-hl-user"); dom.document.body.classList.add("desktop"); bb.setAttribute("aria-label", "stale"); tick();
+  assert.equal(label("aria-label"), "Brake bias 58.5% front", "and so is the desktop chip");
 });
 
 test("the tach redline latches with hysteresis instead of flickering on the 92 % line", () => {
