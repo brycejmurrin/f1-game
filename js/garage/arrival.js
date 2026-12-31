@@ -423,6 +423,7 @@ const GarageArrival = (function () {
     // Rows not loaded yet (a tap before the idle prefetch): fetch them, then open; the shipped form opens if that fails.
     const live = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
     if (panel && openBtn) openBtn.onclick = () => {
+      live?.ensureRaceSession?.();   // PREVIEW OUT's motion files ride that bundle; not awaited
       if (rowsReady() || typeof GarageArrivalRows !== "undefined" || !live || !live.ensureGarageData) { open(); return; }
       live.ensureGarageData().then(open, open);
     };
