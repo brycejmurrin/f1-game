@@ -381,7 +381,7 @@ function wetBench() {
   seedLog(ctx); seedSaveMigrate(ctx);
   for (const f of ["js/physics/consts.js", "js/core/store.js", "js/car/ghost.js", "js/race/quali-model.js", "js/race/session-phys.js"]) loadJs(ctx, f);
   ensureM4(ctx); loadJs(ctx, "js/race/session-records.js");
-  const store = vm.runInContext("GameStore.store", ctx), said = [];
+  const GameStore = vm.runInContext("GameStore", ctx), store = GameStore.store, said = [];
   const G = { player: { team: { id: "mclaren" }, tierV: 1, code: "NOR", name: "Norris" },
     track: { def: { id: "monza" }, n: 1, total: 5000 }, session: "tt", raceWeather: "dry", weatherArc: null, difficulty: "normal",
     raceTimeOfDay: "day", store, PACE: 0.84, ttRecord: Infinity, fmtTime: (t) => t.toFixed(3),
@@ -392,8 +392,8 @@ function wetBench() {
   const oldKey = () => { const c = plain(rec.config()); delete c.wetPhysics; return Ghost.contextKey(c); };
   const drive = (time) => { for (let i = 0; i <= 40; i++) Ghost.record(time * i / 40, 125 * i, 0); };
   return { ctx, G, rec, Ghost, said, store, oldKey, drive, PC: vm.runInContext("PhysicsConsts", ctx),
-    board: () => plain(vm.runInContext('GameStore.ttBoard("monza")', ctx)),
-    addRow: (t, context) => vm.runInContext("GameStore", ctx).ttBoardAdd("monza", { t, context, ts: 1 }) };
+    board: () => plain(GameStore.ttBoard("monza")),
+    addRow: (t, context) => GameStore.ttBoardAdd("monza", { t, context, ts: 1 }) };
 }
 
 test("#16044 V4: a wet session's record key names the wet physics; every dry key stays exactly as it was", () => {

@@ -82,10 +82,9 @@ test("garageOpen reads #carsetup only", () => {
 });
 
 test("#16044 V2: a garage covered by Photo Studio still reads open until the cover is lifted", () => {
-  const { Gate, garage } = makeGate();
-  let cover = true;
-  garage.hasAttribute = (name) => name === "data-photo-cover" && cover;
+  const { Gate } = makeGate();
+  Gate.coverGarage(true);
   assert.equal(Gate.garageOpen(), true, "hidden, but the livery draft is live");
-  cover = false;
+  Gate.coverGarage(false);
   assert.equal(Gate.garageOpen(), false);
 });
