@@ -12,7 +12,8 @@
 // status GET, the newest log's verdict, the live merge-base) was re-derived on every /check. This composes them:
 // session-status's collect() and parseVerdict(), ci-watch's own `--once` line (spawned, so the verdict word is the
 // one ci-watch prints), and the newest `context: gate` commit status. The live sha comes from agent deploy-research
-// (never curl github.io here): without --live-sha the live line says unknown. Read-only. Exit 0, 2 usage.
+// (never curl github.io here): without --live-sha the live line says unknown. Read-only. Exit 0, 1 when the PR
+// or its commit statuses cannot be read (#16087: a 403 used to print `PR none` and exit 0), 2 usage.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -108,16 +109,27 @@ export function main(argv, { request = api, log = console.log } = {}) {
   const s = collect();
   const head = git("rev-parse", "HEAD").out;
   const push = s.dirty.length ? `dirty (${s.dirty.length})` : s.unpushed == null ? "no upstream" : s.unpushed ? `unpushed (${s.unpushed})` : "pushed";
+  const failed = (what, r) => {
+    const error = `${what}: ${r.error}${r.message ? ` (${r.message})` : ""}`;
+    log(argv.includes("--json") ? JSON.stringify({ error }, null, 1) : `= check-status error — reading ${error}`);
+    return 1;
+  };
   let pr = null;
-  if (prNum) pr = request(`pulls/${prNum}`).json || null;
-  else {
+  if (prNum) {
+    const r = request(`pulls/${prNum}`);
+    if (r.error) return failed(`PR #${prNum}`, r);
+    pr = r.json || null;
+  } else {
     const l = request(`pulls?state=all&head=${encodeURIComponent(`brycejmurrin:${s.branch}`)}&per_page=5`);
+    if (l.error) return failed(`the PRs of ${s.branch}`, l);
     pr = Array.isArray(l.json) && l.json.length ? l.json[0] : null;
   }
   const sha = pr?.head?.sha || head;
+  const st = pr ? request(`commits/${sha}/statuses?per_page=100`) : null;
+  if (st?.error) return failed(`the commit statuses of PR #${pr.number}`, st);
+  const gate = st ? gateStatus(st.json) : null;
   const cw = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ci-watch.mjs"), "--sha", sha, "--once"], { cwd: ROOT, encoding: "utf8", timeout: 90_000 });
   const ci = ciLine(`${cw.stdout}\n${cw.stderr}`) || "unknown (ci-watch printed no `= ci` line)";
-  const gate = pr ? gateStatus(request(`commits/${sha}/statuses?per_page=100`).json) : null;
   const headMs = Number(git("log", "-1", "--format=%ct", head).out) * 1000 || 0;
   const dir = path.join(ROOT, "artifacts/logs");
   // Only logs newer than the head are read: an older one cannot take the run line.
