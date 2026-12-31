@@ -20,6 +20,7 @@ const { sky, chunks } = globalThis.TLXShaders;
 const weatherStyle = {
   windX: -0.003, windZ: 0.002, offsetX: 2, offsetZ: 7, bearingX: 0.6, bearingZ: -0.8,
   stretch: 2, tower: 0.88, dust: 0.11, humidity: 0.94, tintR: 0.8, tintG: 1.1, tintB: 1.2,
+  highR: 0.79, highG: 1.08, highB: 1.22, lowR: 1.38, lowG: 0.92, lowB: 0.87,
   front: 0.93, curtain: 0.73, form: 0.59, glow: 0.63,
 };
 
@@ -39,6 +40,8 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   const tint = nodes.find(({ value: v }) => v?.isVector3 && v.x === 0.8 && v.z === 1.2);
   assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(2), 0.88, 0.11, 0.94]);
   assert.deepEqual(tint.value.toArray(), [0.8, 1.1, 1.2]);
+  const deck = nodes.map(n => n.value).filter(v => v?.isVector3 && (v.x === 0.79 || v.x === 1.38));
+  assert.deepEqual(deck.map(v => v.toArray()), [[0.79, 1.08, 1.22], [1.38, 0.92, 0.87]]);
   const [drift] = vecs(2 + 20 * weatherStyle.windX, 7 + 20 * weatherStyle.windZ);
   assert.ok(drift, "wind and phase share the cloud plane units");
   assert.equal(vecs(0.6, -0.8).length, 2, "curtain begins at the front");
@@ -51,8 +54,44 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   dome.update({ time: 10 });
   assert.deepEqual(bank.value.toArray(), [0, 0, 0, 0]);
   assert.deepEqual(tint.value.toArray(), [1, 1, 1]);
+  assert.deepEqual(deck.map(v => v.toArray()), [[1, 1, 1], [1, 1, 1]]);
   assert.deepEqual(drift.value.toArray(), [10 * 0.0028, 10 * 0.0011]);
   assert.equal(vecs(0.6, -0.8).length + vecs(0, -1).length, 0);
+});
+
+test("twilight arch, upper night gradient and cirrus obey the sky, fog and cloud controls", (t) => {
+  const vectors = [];
+  const tsl = { ...THREE.TSL, uniform(value) {
+    if (value?.isVector4) vectors.push(value);
+    return THREE.TSL.uniform(value);
+  } };
+  const dome = sky(THREE, tsl, { weatherStyle: true, chunks: chunks(THREE, tsl) });
+  t.after(() => dome.dispose());
+  const frame = { sunDir: [0.98, 0.18, 0], stars: 0, cloud: 0.35, weatherStyle };
+  dome.update(frame);
+  const layers = vectors.find(v => v.y > 0 && v.z === 0 && v.w > 0);
+  assert.ok(layers, "low sun over broken clouds");
+  const arch = layers.y, high = layers.w;
+  dome.update({ ...frame, fogBank: 0.5 });
+  assert.equal(layers.y, arch / 2);
+  assert.equal(layers.w, high / 2);
+  dome.update({ ...frame, stars: 1 });
+  assert.equal(layers.y + layers.w, 0);
+  assert.ok(layers.z > 0);
+  const fullNight = layers.z;
+  dome.update({ ...frame, stars: 0.5 });
+  assert.equal(layers.z, fullNight / 2);
+  dome.update({ ...frame, cloud: 1 });
+  assert.equal(layers.y + layers.z + layers.w, 0);
+  dome.update({ ...frame, cloud: 0 });
+  assert.equal(layers.w, 0);
+  dome.update({ ...frame, cloudDef: 0 });
+  assert.equal(layers.w, 0);
+  dome.update({ ...frame, sunDir: [0, 1, 0] });
+  assert.equal(layers.y + layers.z, 0);
+  assert.ok(layers.w > 0);
+  dome.update({ ...frame, weatherStyle: null });
+  assert.equal(layers.lengthSq(), 0);
 });
 
 for (const vol of [false, true]) test(`weather sky builds for both backends, volumetric = ${vol}`, async (t) => {

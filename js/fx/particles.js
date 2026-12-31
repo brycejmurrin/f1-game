@@ -513,13 +513,21 @@ const Particles = (function () {
     waterRGB[0] = r * gain; waterRGB[1] = g * gain; waterRGB[2] = b * gain;
     return waterRGB;
   }
-  let lastWaterSet;
+  let lastWaterSet, rainPaused, waterR = 1, waterG = 1, waterB = 1;
   function draw(nearPlane, frame) {
     const styled = frame && frame.weatherStyle;
     const lamps = styled && frame.lights && frame.lights.length ? frame.lights : null;
     // A paused tuner edit can move a lamp's level without moving the eye.
     const set = lamps ? frame.lampSetGen ?? 0 : null;
+    const r = styled?.waterR ?? 1, g = styled?.waterG ?? 1, b = styled?.waterB ?? 1;
     if (set !== lastWaterSet) { lastWaterSet = set; _dirty = _rainDirty = true; }
+    // Moving spray already expands on its simulation tick. Let colour
+    // drift ride the existing 30 Hz rain latch, except on a paused edit.
+    if (r !== waterR || g !== waterG || b !== waterB) {
+      waterR = r; waterG = g; waterB = b;
+      if (_n && !_rainSnow) _dirty = true;
+      if (_rainFed && rainPaused && !_rainSnow) _rainDirty = true;
+    }
     _draw(nearPlane, lamps, styled, frame && frame.eye);
     if (!_prime || !_gfx || !_gfx.drawParticles || !MAX) return;
     _prime = false;
@@ -593,9 +601,10 @@ const Particles = (function () {
         const size = _sz[i] + _grw[i] * _age[i];
         if (behindNear(nearPlane, _px[i], _py[i], _pz[i], size)) continue;
         if (_add[i]) pb = quad(_vertB, pb, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
-        else if (_spr[i] && lamps) {
-          const l = waterLight(lamps, _px[i], _py[i], _pz[i], false);
-          pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i] + l[0], _cg[i] + l[1], _cb[i] + l[2], size, alpha);
+        else if (_spr[i] && styled) {
+          const l = lamps && waterLight(lamps, _px[i], _py[i], _pz[i], false);
+          pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i] * waterR + (l ? l[0] : 0),
+            _cg[i] * waterG + (l ? l[1] : 0), _cb[i] * waterB + (l ? l[2] : 0), size, alpha);
         } else pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
       }
       for (let f = 0; f < _flN; f++) {
@@ -812,6 +821,7 @@ const Particles = (function () {
     const shape = rate == null ? (_rainDrizzle ? 0 : 1) : _rainTone;
     const dzSpeed = LT.drizzleSpeed ?? 0.6, dzLen = LT.drizzleLen ?? 0.5;
     _rainSpeedScale = dzSpeed + (1 - dzSpeed) * shape; _rainLenScale = dzLen + (1 - dzLen) * shape;
+    rainPaused = dt === 0;
     _rainFed = true;
     if (cut || camera !== _rainCamera) { _rainEyeOk = false; _rainDirty = true; }
     _rainCamera = camera;
@@ -883,7 +893,9 @@ const Particles = (function () {
     const cvx = _camVel[0] * shearW, cvy = _camVel[1] * shearW, cvz = _camVel[2] * shearW;
     const camSpeed = len3(_camVel[0], _camVel[1], _camVel[2]) * shearL;
     const ex = _rainEye[0], ey = _rainEye[1], ez = _rainEye[2];
-    const col = _rainSnow ? SNOW_COL : RAIN_COL, cr = col[0], cg = col[1], cb = col[2];
+    const cr = _rainSnow ? SNOW_COL[0] : RAIN_COL[0] * waterR;
+    const cg = _rainSnow ? SNOW_COL[1] : RAIN_COL[1] * waterG;
+    const cb = _rainSnow ? SNOW_COL[2] : RAIN_COL[2] * waterB;
     const shown = _rainLastShown;
     for (let i = 0; i < shown; i++) {
       const s = _rspd[i] * _rainSpeedScale;
