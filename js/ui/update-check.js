@@ -99,6 +99,7 @@ const UpdateCheck = (function () {
     let refusedFor = 0;   // the build a refused lazy load was last explained for (once per build)
     let refusedSaid = "";  // …and the build + line the screen reader has been given
     const safe = o.safe || (() => false);   // reloadIfSafe: may a refused load reload now?
+    const unsaved = o.unsaved || (() => false);   // an editor holds work no flush covers: even a tap may not reload
     let applying = null, tapped = false, reloadedAt = -Infinity;   // one apply() at a time; tapped: the player asked during it
     let autoFor = 0;   // the build reloadIfSafe last reloaded into (once per build)
 
@@ -282,14 +283,14 @@ const UpdateCheck = (function () {
     }
 
     async function reload(asked) {
-      if (!ready || busy()) return false;
+      if (!ready || busy() || unsaved()) return false;
       if (o.persist) {
         try {
           await Promise.race([Promise.resolve().then(o.persist),
             new Promise((r) => setTimeout(r, PERSIST_WAIT_MS))]);
         } catch (e) { /* a failed flush is retried by pagehide on the way out */ }
       }
-      if (busy()) { render(); return false; } // a race may have started while persistence was pending
+      if (busy() || unsaved()) { render(); return false; } // a race may have started while persistence was pending
       // Only automatic recovery must still be safe after the flush (e.g. Garage opened).
       if (!tapped && !safe(asked)) return false;
       const loc = o.location || location;

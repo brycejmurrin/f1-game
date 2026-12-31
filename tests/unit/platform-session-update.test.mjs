@@ -8,16 +8,17 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT, read } from "../helpers/root.mjs";
 
-const SOURCES = ["js/ui/update-check.js", "js/ui/platform-session.js"];
+const SOURCES = ["js/core/menu-sheet-gate.js", "js/ui/update-check.js", "js/ui/platform-session.js"];
 const settle = () => new Promise((r) => setImmediate(r));
 
-/** Both real modules, wired as a player's boot does it: build 100 running, a build 101 worker in control. */
-async function boot({ state = "menu", inRace = false, mirrorFlush } = {}) {
+/** The real modules, wired as a player's boot does it: build 100 running, a build 101 worker in control. */
+async function boot({ state = "menu", inRace = false, mirrorFlush, garage = null } = {}) {
   const win = new EventTarget();
   const doc = new EventTarget();
   doc.hidden = false;
   doc.hasFocus = () => true;
   doc.querySelector = (sel) => (sel === 'meta[name="apex-build"]' ? { content: "100" } : null);
+  doc.getElementById = (id) => (id === "carsetup" ? garage : null);
   const chip = Object.assign(new EventTarget(), { hidden: true, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
   const serviceWorker = Object.assign(new EventTarget(), {
     controller: { scriptURL: "https://x.test/sw.js?v=101" },
@@ -86,5 +87,16 @@ test("a tap flushes the ghosts and the store mirror, and reloads only once the m
   assert.deepEqual(h.reloads, [], "the reload waits for the mirror flush");
   landed();
   await settle();
+  assert.deepEqual(h.reloads, ["/apex/?b=101"]);
+});
+
+test("#16044 V2: a tap over Photo Studio does not reload away the garage's unsaved livery", async () => {
+  // Photo Studio hides #carsetup and marks it; the livery draft is still being edited.
+  const garage = { hidden: true, cover: true, hasAttribute(n) { return n === "data-photo-cover" && this.cover; } };
+  const h = await boot({ garage });
+  await h.tap();
+  assert.deepEqual([h.reloads, h.flushed], [[], []], "the tap is refused");
+  garage.cover = false;   // DONE, then out of the garage
+  await h.tap();
   assert.deepEqual(h.reloads, ["/apex/?b=101"]);
 });
