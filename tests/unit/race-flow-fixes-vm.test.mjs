@@ -338,6 +338,37 @@ test("a car that reverses over a sector line never records the fragment as a fie
   } finally { g.close(); }
 });
 
+test("a sector from a deleted lap is never a field sector best; the same drive on a clean lap is", async () => {
+  const g = await freshRace();
+  try {
+    const a = g.apex, G = g.G;
+    g.step(60);
+    const ai = G.cars.filter((c) => !c.human);
+    const c = ai[0];
+    for (const o of ai.slice(1)) a.retire(G.cars.indexOf(o));
+    const L = G.track.total, sec = G.track.def.sectors;
+    const b1 = (sec && sec.length === 2 ? sec[0] : 1 / 3) * L;
+    const best = G.fieldSectorBests;
+    // Over the line into S1 (the new lap starts clean), then from rest to the S1/S2 line.
+    const driveS1 = (deleted) => {
+      c.lap = 2; c.s = L - 30; c.x = 0; c.pitState = null; c.speed = 50;
+      for (let i = 0; i < 120 && c._secIdx !== 0; i++) g.step(1);
+      assert.equal(c._secIdx, 0, "crossed the line into S1");
+      assert.equal(c.incidentInvalidLap, false, "on a clean lap");
+      best[0] = Infinity;
+      c.incidentInvalidLap = deleted;
+      c.s = b1 - 60; c.speed = 0;
+      for (let i = 0; i < 60 * 10 && c._secIdx !== 1; i++) g.step(1);
+      assert.equal(c._secIdx, 1, "drove forward into S2");
+      assert.equal(c.incidentInvalidLap, deleted, "the lap's status held to the sector line");
+      return best[0];
+    };
+    assert.equal(driveS1(true), Infinity, "the deleted lap's S1 sets no session best");
+    const clean = driveS1(false);
+    assert.ok(clean >= 2 && clean < 12, `the clean lap's S1 does (${clean})`);
+  } finally { g.close(); }
+});
+
 test("a backlogged frame reports only the whole steps it drops, never the remainder it carries", async () => {
   const g = await freshRace();
   try {
