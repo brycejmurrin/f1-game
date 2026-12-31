@@ -104,8 +104,8 @@ top-down and stops at the first row the counts refuse; the status page prints th
    whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
    `admitOverride {words, at}` (his N wins) and launch, never ask again. `brief.mjs render --admit 0` refuses the rest.
 4. **Hunters**: on request (D-#13312), or at night from [routines.md](routines.md) §NIGHT within its caps
-   (D-#16076). By day: Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
-   flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
+   (D-#16076), sized and priced by [hunter.md](../../fleet/references/hunter.md) §Wave size. By day:
+   Bryce asks, or you cite a signal (a confirmed tip red, a quarantined flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
    The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`
    [hunter.md](../../fleet/references/hunter.md) §Slice kind). The newest escape trace (`TASK retro-escape-<window>`,
    fleet retro.md §Escape trace) names which kinds come first.
