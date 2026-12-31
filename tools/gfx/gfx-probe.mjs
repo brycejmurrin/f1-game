@@ -123,7 +123,7 @@ function parseArgs(argv) {
     retries: 2,
     retryDelayMs: 3000,
     ls: [],
-    presentMs: 0,   // 0 = default: 60 s, 180 s for the SwiftShader WebGL2 pin (seconds per frame)
+    presentMs: 0,   // 0 = default: 60 s, 180 s for software WebGL2 or --backend webgpu (seconds per frame)
   };
   const skip = new Set();
   for (let i = 0; i < argv.length; i++) {
@@ -162,7 +162,8 @@ function parseArgs(argv) {
   --hardware    use full Chromium with platform-native GPU flags; require identifiable, non-fallback WebGPU hardware
   --ls k=v      set a localStorage key before boot (repeatable)
   --viewport WxH page size (default 1280x720, TLX WebGL2 640x360, GLX 320x180)
-  --present-timeout MS   total attempt page-operation wall budget (default 60000; 180000 for the SwiftShader WebGL2 pin)
+  --present-timeout MS   total attempt page-operation wall budget (default 60000; 180000 for the SwiftShader WebGL2 pin
+                         and for --backend webgpu without --hardware)
   --no-stale-check       skip the second capture (a soft-present frame that does not
                          change across a camera move is STALE and fails the run —
                          on llvmpipe a phone-resolution three-WebGPU lit frame reads
@@ -186,7 +187,9 @@ function parseArgs(argv) {
 const opts = parseArgs(process.argv.slice(2));
 const glx = opts.backend === "webgl2";
 const softGl = glx || (!opts.hardware && !opts.lavapipe && opts.backend === "three" && !opts.tlxWebgpu);
-if (!opts.presentMs) opts.presentMs = softGl ? 180000 : 60000;
+// Native WebGPU on a software adapter: soft-present 30-50 s plus the stale check 13-20 s (#16104).
+const softWgx = opts.backend === "webgpu" && !opts.hardware;
+if (!opts.presentMs) opts.presentMs = softGl || softWgx ? 180000 : 60000;
 if (glx && (opts.tlxWebgpu || opts.lavapipe || opts.hardware || opts.lite)) {
   console.error("gfx-probe: --backend webgl2 cannot use --tlx-webgpu, --lavapipe, --hardware or --lite");
   process.exit(2);
