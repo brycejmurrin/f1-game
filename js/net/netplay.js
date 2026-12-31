@@ -532,28 +532,10 @@ const NetPlay = (function () {
     }
 
     function bindSession(id, s) {
-      // A host session made with `role` (NetSession wireRole "host") already
-      // applies every row's host RATES bucket at ingress, QUALI included. These
-      // buckets are only the fallback for a role-less session (test doubles,
-      // legacy byte sessions): a second gate on the same row never rejects (#12890).
-      const ingressGated = role === "host" && s.wireRole === "host";
-      const hostGate = ingressGated ? null : NetWire.gate("quali", "host"), guestGate = NetWire.gate("quali", "guest");
-      const qualiGate = () => role === "host" ? (ingressGated || hostGate.take()) : guestGate.take();
-      // The host relays a guest's LAP and STRATEGY to every other guest, and a
-      // receiver closes its link at EVENT_INBOX_CAP queued events (transport.js):
-      // ungated, one guest's burst got the others disconnected. Per connection,
-      // like QUALI; a real client sends one LAP a lap and STRATEGY at ~1 Hz plus
-      // a few phase changes in a pit stop.
-      // MODEL can reset lastStrategy, i.e. a full AI strategy rebroadcast to every guest (#6623).
-      // ONE bucket per row with a host rate (lap, strategy, model), from NetWire's table.
-      const hostBuckets = ingressGated ? null : new Map();
-      const underHostRate = (name) => {
-        if (!hostBuckets) return true;   // session.js admit() gated it before decode
-        const key = NetWire.row(name).rate;
-        if (!key || !NetWire.RATES[key].host || key === "quali") return true;   // quali: bindQuali's shared bucket
-        if (!hostBuckets.has(key)) hostBuckets.set(key, NetWire.gate(key, "host"));
-        return hostBuckets.get(key).take();
-      };
+      // A host session applies every row's host RATES bucket at ingress, QUALI
+      // included (session.js admit()): no second gate here (#12890). A guest's
+      // one link has none there, so its QUALI bucket is this one.
+      const guestGate = role === "host" ? null : NetWire.gate("quali", "guest");
       s.clearHandlers();
       digestGates.set(id, NetWire.gate("digest", role === "host" ? "host" : "guest"));
       // The session already validated and decoded this frame once.
@@ -628,7 +610,6 @@ const NetPlay = (function () {
           // A spectator may negotiate protocol compatibility, but never owns a
           // car, race control or a result. Ignore every gameplay declaration.
           if (role === "host" && sessionKinds.get(id) === SpectatePolicy.SPECTATOR && name !== EV.MODEL) return;
-          if (role === "host" && (name === EV.LAP || name === EV.STRATEGY || name === EV.MODEL) && !underHostRate(name)) return;
           const handle = PEER_HANDLERS[name];
           if (handle) handle(d, id, s);
         });
@@ -637,7 +618,7 @@ const NetPlay = (function () {
       // in it: an unknown id would grow qualiLive / qualiPeers forever (#5012).
       const seated = (d) => role === "host"
         || remoteList().some((r) => r.car && r.car.driverId === d.driverId);
-      bindQuali(s, (d) => qualiGate() && sendersOwnDriver(id, d) && seated(d), deps.qualiNet);
+      bindQuali(s, (d) => (!guestGate || guestGate.take()) && sendersOwnDriver(id, d) && seated(d), deps.qualiNet);
     }
 
     // Does connection `id` speak for the driver `d` names? A host binds each
@@ -654,7 +635,7 @@ const NetPlay = (function () {
     }
 
     // ONE NAMED HANDLER PER EVENT, keyed by EV (#7929). bindSession owns the
-    // gates every event passes first (event log, spectator, host rate); a
+    // gates every event passes first (event log, spectator); a
     // handler owns what its one event does. `d` is NetWire-decoded, `id` the
     // connection it came on, `s` that session. An EV with no row (HELLO,
     // SETTINGS, READY, GO, QUALI, QLIVE) is still bound, logged and gated, and
