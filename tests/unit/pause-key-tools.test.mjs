@@ -116,6 +116,15 @@ test("pre-race #loading on top: pause key is a no-op while already paused", () =
   assert.deepEqual(r.clicks, []);
 });
 
+test("the phone-pairing card on top: the pause key neither pauses, resumes nor answers it (#16091)", () => {
+  for (const paused of [false, true]) {
+    const r = rig({ paused, top: { id: "phonepad-confirm", dataset: {} } });
+    r.fn();
+    assert.deepEqual(r.toggles, [], "paused: " + paused);
+    assert.deepEqual(r.clicks, []);
+  }
+});
+
 test("a tool setPaused(false) closes itself (the lighting tuner) still resumes on the key", () => {
   // ui-button-touch.spec.js "pause key leaves tuner-owned photo mode": the
   // lighting tuner has its own Escape door, but unpausing is what closes it.

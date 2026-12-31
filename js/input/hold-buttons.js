@@ -414,13 +414,24 @@ const InputHoldButtons = (function () {
       // Keep this contact's native click from reaching a newly opened modal.
       if (beforeActivate(e) !== false) activate(e);
     });
-    window.addEventListener("pointerup", e => { if (down && e.pointerId === down.id && (down.cancelled || !enabled())) { clear(); remember(e); down = null; } }, true);
-    for (const type of ["pointercancel", "lostpointercapture"]) el.addEventListener(type, e => { if (down && e.pointerId === down.id) clear(); });
+    // Without capture a lift can land off the button, where its own pointerup never runs.
+    const elsewhere = e => e.target !== el && !el.contains?.(e.target);
+    window.addEventListener("pointerup", e => { if (down && e.pointerId === down.id && (down.cancelled || !enabled() || elsewhere(e))) { clear(); remember(e); down = null; } }, true);
+    for (const [target, capture] of [[window, true], [el, false]]) target.addEventListener("pointercancel", e => { if (down && e.pointerId === down.id) clear(); }, capture);
+    // A second finger can steal WebKit's one capture slot: a visible button keeps its press (#16091).
+    // Capture phase, so the CAM button's own listener does not cancel that live press either.
+    el.addEventListener("lostpointercapture", e => {
+      if (!down || e.pointerId !== down.id) return;
+      if (enabled()) e.stopImmediatePropagation(); else clear();
+    }, true);
     if (typeof MutationObserver !== "undefined") new MutationObserver(() => { if (!enabled()) clear(); }).observe(el, { attributes: true, attributeFilter: ["hidden", "style", "class"] });
     window.addEventListener("blur", clear);
     window.addEventListener("resize", clear);
     window.addEventListener("orientationchange", clear);
     document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); });
+    // iOS can drop both pointerup and pointercancel: no finger on the glass ends the press.
+    const noFingers = e => { if (e.touches?.length === 0) clear(); };
+    for (const type of ["touchend", "touchcancel"]) window.addEventListener(type, noFingers, { capture: true, passive: true });
     window.addEventListener("click", e => {
       const c = consumed;
       if (!c || !e.isTrusted || e.detail === 0 || e.timeStamp < c.at || e.timeStamp - c.at > 750) return;
