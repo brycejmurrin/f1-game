@@ -134,3 +134,23 @@ test("HIRES stays out of BASE, so the grid statistics are about the real 22 only
   const { DriverRatings: DR } = load();
   for (const code of Object.keys(DR.HIRES)) assert.equal(DR.BASE[code], undefined, code);
 });
+
+import { loadCareerUi, hubCareer, hubState } from "../helpers/career-ui-vm.mjs";
+
+test("#16081 K3: every MY TEAM market card shows the PACE and CRAFT DriverRatings.get gives", () => {
+  const get = (code, tier) => ({ pace: 70 + code.length + tier, craft: 50 + code.charCodeAt(0) % 9 + tier });
+  const career = { ...hubCareer(), flavour: "myteam" };
+  const h = loadCareerUi({ data: career, state: hubState({ hire: { kind: "left", code: "GONE", name: "Gone Driver", ask: 30, salary: 30 } }) },
+    { DriverRatings: { get, AXES: ["pace"] } });
+  h.Career.setCareer(career);
+  h.ui.openHub();
+  const seats = [];
+  const walk = (n) => {
+    if (/(^|\s)cr-seat-(role|who)(\s|$)/.test(n.className || "")) seats.push(n.textContent);
+    (n.children || []).forEach(walk);
+  };
+  walk(h.$("cr-right"));
+  const tier = h.sb.Teams.byId(career.team).tier;
+  const want = h.Career.freeAgents().map((a) => { const r = get(a.code, tier); return [a.name, "PACE " + r.pace + " · CRAFT " + r.craft + " · " + a.ask + " cr / round"]; }).flat();
+  assert.deepEqual(seats, want);
+});
