@@ -964,6 +964,7 @@
   "results.paddockPost": "POST TO PADDOCK",
   "results.personalBest": "PERSONAL BEST",
   "results.player": "PLAYER",
+  "results.point": "{points} pt",
   "results.points": "{points} pts",
   "results.pointsBonus": "Points bonus — {points} pts",
   "results.poleTime": "POLE {time}",
