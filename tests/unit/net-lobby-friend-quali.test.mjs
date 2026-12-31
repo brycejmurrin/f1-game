@@ -656,6 +656,28 @@ test("an open pause menu enables Restart when the guest becomes solo", async () 
   } finally { game.close(); }
 });
 
+test("#16130: Restart after a host's last friend left starts a solo race, with the friend session ended", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex, sandbox } = game;
+    await game.race("monza", "day", "dry", { grid: "tier", laps: 1 });
+    apex.headless(true);
+    let now = sandbox.performance.now();
+    assert.equal(apex.netLoopback({ role: "host", nowMs: now, seed: 7 }).ok, true);
+    assert.equal(apex.netPeerClose(), true);
+    apex.netTick(now += 25);
+    assert.equal(G.netPlay.status().active, true, "the host still holds the friend session");
+    assert.equal(G.netPlay.active(), false, "with nobody on the line");
+    const old = G.cars;
+    G.els.pausebtn.onclick();
+    G.$("pm-restart").onclick();
+    await game.settle(() => G.cars !== old && G.state === "count", 8000);
+    assert.equal(G.state, "count");
+    assert.equal(G.netPlay.status().active, false, "the new race is a solo race");
+  } finally { game.close(); }
+});
+
 test("#11698 R3: the live-report throttle runs on the injected clock and a new session's first report sends", () => {
   const QualiNet = vm.runInNewContext(src("js/race/quali-net.js") + ";QualiNet", { Log: globalThis.Log, performance, setTimeout, clearTimeout },
     { filename: absSrc("js/race/quali-net.js") });

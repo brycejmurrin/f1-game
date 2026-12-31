@@ -848,7 +848,7 @@ const LoadingScreen = (function () {
    *  .opt-btn and resolves "back" at once when there is no card to put them on. */
   const FAIL_TEXT = "COULD NOT LOAD — check your connection";
   /** What to say for a load that failed: `text`, unless a newer build is out. Then every retry fails and only the
-   *  update helps (#16130). ScriptLoader has already asked version.json by the time its promise settles false. */
+   *  update helps (#16130). ScriptLoader has usually asked version.json by the time its promise settles false; if not, `text` stands. */
   function failText(text, update) {
     const newer = typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad({ quiet: true });
     return newer ? update || "UPDATE READY — RELOAD TO CONTINUE" : text;
