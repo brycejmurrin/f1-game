@@ -88,9 +88,9 @@ function hostRig() {
   const cache = {}, freed = [], idle = [];
   let fails = 0;
   const G = { store: { get: () => 0 }, teamIdx: 0, livDraftOverride: null, gfx: { backend: "glx",
-    createTexture: (c) => (c.bad ? (fails++, null) : { canvas: c }), freeTexture: (t) => freed.push(t) } };
+    createTexture: (c) => (c.bad ? (fails++, null) : { id: c.id }), freeTexture: (t) => freed.push(t) } };
   v.ctx.requestIdleCallback = (cb) => { idle.push(cb); };
-  v.ctx.LiveryTex = { IS_PHONE: false, IS_MOBILE: false, playerHiResDeferred: () => true,
+  v.ctx.LiveryTex = { IS_PHONE: false, IS_MOBILE: false, playerHiResDeferred: () => true, atlasDiv: (p, m, hi) => (hi ? 1 : 2),
     buildAtlas: (id, l, n, p, hi) => ({ id: id + ":hi", width: 2, height: 2, bad: !!(l && l.bad) }) };
   const host = { has: (k) => k in cache, get: (k) => cache[k], set: (k, t) => { cache[k] = t; }, trim() {},
     keyFor: (t) => t.id + ":k", livOf: (t) => t.liv, crisp: (t) => t, atlasBytes: (c) => (c ? c.width * c.height * 4 : 0) };
@@ -101,16 +101,16 @@ function hostRig() {
 
 test("DecalCache: a failed 2048 build is tried twice per key, then left alone", () => {
   const r = hostRig(), t = { id: "me", liv: { bad: true } };
-  r.cache["me:k"] = { canvas: { id: "me:prev", width: 1, height: 1 } };
+  r.cache["me:k"] = { id: "me:prev" };
   for (let i = 0; i < 5; i++) { r.hi.schedule(t, 1, "me:k"); r.flush(); }
   assert.equal(r.fails(), 2, "HIRES_TRIES bounds the retries");
-  assert.equal(r.cache["me:k"].canvas.id, "me:prev", "the preview stays cached over a failed build");
+  assert.equal(r.cache["me:k"].id, "me:prev", "the preview stays cached over a failed build");
   assert.equal(r.hi.pending.size, 0);
 });
 
 test("DecalCache: forget() frees a parked preview, never the live handle, and clears the books", () => {
   const r = hostRig(), t = { id: "me", liv: {} };
-  const prev = { canvas: { id: "me:prev", width: 1, height: 1 } };
+  const prev = { id: "me:prev" };   // as every backend: a handle carries no canvas (#16057)
   r.cache["me:k"] = prev;
   r.hi.schedule(t, 1, "me:k"); r.flush();
   assert.equal(r.hi.done.has("me:k"), true);
