@@ -290,3 +290,15 @@ test("Brands Hatch dawn return fades with clear sky and resets on a circuit chan
   G.track = { def: { id: "spa" } };
   assert.equal(road({ firstLight: 1 }), wet);
 });
+
+test("Baku returns extra pavement light in night fog and releases it when fog clears", () => {
+  const G = { track: { def: { id: "baku" } }, frameSky: { stars: 1 }, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const dry = weatherStyle().roadFill;
+  G.frameSky.fogBank = 1;
+  assert.ok(Math.abs(weatherStyle().roadFill - dry - 0.018) < 1e-8);
+  G.frameSky = { fogBank: 1 };
+  assert.equal(weatherStyle().roadFill, 0);
+  G.frameSky = { stars: 1 };
+  assert.equal(weatherStyle().roadFill, dry);
+});
