@@ -42,10 +42,11 @@ const WHEN = {
   "touch-pedals": (h, on) => { h.mode.touch = on; },
   "line-off": (h, on) => { h.mode.line = on ? "full" : "off"; },
   "intro-motion": (h, on) => { h.mode.motion = on ? "on" : "reduce"; },
-  "vignette-motion": (h, on) => { h.mode.motion = on ? "on" : "reduce"; },
   "touch-dock": (h, on) => { h.mode.touch = on; },
   "panel-contrast": (h, on) => { h.d.documentElement.setAttribute("data-ui-contrast", on ? "normal" : "high"); },
   "turnchase-cam": (h, on) => { h.mode.cam = on ? "cockpit" : "chase"; },
+  "cam-comfort": (h, on) => { h.mode.comfort = !on; },
+  "comfort-switch": (h, on) => { h.mode.choice = on ? "auto" : "off"; },
   "pad-pedal-deadzone": (h, on) => { h.ctx.Input.physicalPadAvailable = () => on; },
 };
 
@@ -54,10 +55,10 @@ function boot(extra = {}) {
   const d = dom.document;
   d.getElementById = (id) => d.querySelector("#" + id);
   const el = (tag, id, parent = dom.body) => { const n = dom.makeElement(tag, id); parent.appendChild(n); return n; };
-  const mode = { line: "full", motion: "on", touch: true, pad: false, phoneTilt: false, cam: "cockpit", scene: "photo" };
+  const mode = { line: "full", motion: "on", touch: true, pad: false, phoneTilt: false, cam: "cockpit", scene: "photo", comfort: false, choice: "auto" };
   const ctx = vm.createContext({
     document: d, setTimeout, Log: { info() {}, warn() {} },
-    DrivingLine: { mode: () => mode.line }, TitleFx: { mode: () => mode.motion },
+    DrivingLine: { mode: () => mode.line }, TitleFx: { mode: () => mode.motion, choice: () => mode.choice }, CamComfort: { active: () => mode.comfort },
     Input: { touchDrivingControls: () => mode.touch, physicalPadAvailable: () => mode.pad, phoneTiltAvailable: () => mode.phoneTilt },
     GameStore: { store: { get: (k, fallback) => (k === "homeScene" ? mode.scene : k === "camMode" ? 0 : fallback) } },
     CamModes: { CAM_MODES: [{ id: "cockpit" }], fromSaved: value => value },

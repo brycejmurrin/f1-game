@@ -28,6 +28,7 @@ const GhostShare = (function () {
   // and a generous average of 120 m/s across the lap, including thinned traces.
   const MAX_X = 60, MAX_T = 600, MAX_SAMPLES = 600 * 20, MAX_S = 60000;
   const MAX_AVG_SPEED = 120;
+  // One rule for a ghost from outside: a share link here, a settings file in js/ui/progress-backup.js (#16069).
   function validGhost(g, def) {
     if (!g || !(g.time > 0) || !Number.isFinite(g.time)) return false;
     const { t, s, x } = g;
@@ -341,7 +342,7 @@ const GhostShare = (function () {
   }
 
   return {
-    encode, decode, fileExport, installGuest, clearGuest, guest, hasGuest,
+    encode, decode, validFor: (g, id) => validGhost(g, trackDef(id)), fileExport, installGuest, clearGuest, guest, hasGuest,
     bestTime, at, timeAt, consumeHash, contextNotice, takeCond, cleanName, setSender: (fn) => { senderOf = fn; },
   };
 })();

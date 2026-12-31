@@ -600,15 +600,17 @@ const NetNostr = (function () {
           if (!Array.isArray(m)) return;
           if (m[0] === "OK" || m[0] === "CLOSED") {
             const who = socketUrl.get(w) || String(opened);
+            // The relay's own words: String() on a hostile object throws out of this handler (#16069).
+            const why = typeof m[3] === "string" ? m[3] : "";
             // OK=false on one of OUR events is a refusal whatever the wording
             // (only "duplicate:" is benign — it means the relay HAS it), and a
             // CLOSED for our REQ means we will never hear the other side here.
             const refused =
-              (m[0] === "OK" && pubIds.has(m[1]) && m[2] === false && !/^duplicate:/i.test(String(m[3] || ""))) ||
+              (m[0] === "OK" && pubIds.has(m[1]) && m[2] === false && !/^duplicate:/i.test(why)) ||
               (m[0] === "CLOSED" && subId && m[1] === subId);
             if (refused) {
               rejectedBy.add(who);
-              if (m[0] === "OK" && CLOCK_REFUSAL.test(String(m[3] || ""))) { clockRefused = true; adviseClock(); }
+              if (m[0] === "OK" && CLOCK_REFUSAL.test(why)) { clockRefused = true; adviseClock(); }
               maybeAdviseRejected();
             }
             return;

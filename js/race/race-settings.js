@@ -832,12 +832,13 @@ const RaceSettings = (function () {
       Promise.resolve().then(() => { const rs = $("race-settings"); for (const b of [rs, ...rs.querySelectorAll(".sheet-body")]) b.scrollTop = 0; });
     }
 
-    // Search reveals the current preferences without staging a new race draft.
-    // The ordinary picker entry still owns defaulting and lap normalization.
+    // Stages like the ordinary entry: after a cold start the sheet showed boot values, and GO saved them over
+    // the player's draft (#16069). Already staged for this circuit = same key = nothing moves.
     function openSettingSearch(back, arrived) {
       if (G.state !== "menu" || netRoom || isTimeTrial() || isChampionship()) return false;
       searchReturn = back;
       rsReturn = "pmsettings";
+      stageDraft();
       buildRaceSettings();
       Screens.go("race-settings", { hide: ["pmsettings"] });
       const sheet = $("race-settings");
