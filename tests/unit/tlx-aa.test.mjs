@@ -92,6 +92,10 @@ test("neighbourhood clamp, disocclusion and camera-cut tests", () => {
   assert.equal(A.disoccluded(20, 20.5), false, "same surface");
   assert.equal(A.disoccluded(4, 20), true, "a car that has left the pixel");
   assert.equal(A.disoccluded(20, -1), true, "behind the old camera");
+  // #16056: a surface moving rigidly with the camera (6 m, 80 m/s at 60 Hz: static-world wPrev ~ 7.33 m, 18% off).
+  assert.equal(A.disoccluded(6, 6 + 80 / 60, 6, 40), false, "moving object: history depth matches wCur");
+  assert.equal(A.disoccluded(6, 6 + 80 / 60, 6, 0), true, "static pixel keeps the static-world compare");
+  assert.equal(A.disoccluded(4, 20, 20, 40), true, "a moving pixel whose history is another surface is still rejected");
   const f = [0, 0, -1];
   assert.equal(A.camCut([0, 2, 0], [0, 2, -1.6], f, f), false, "350 km/h at 60 Hz");
   assert.equal(A.camCut([0, 2, 0], [0, 2, -40], f, f), true, "teleport / replay seek");

@@ -403,15 +403,19 @@
             }
           }
           const h = vec4(histT.sample(TL(pUv)).level(0)).toVar();
-          const wPrev = min(pc.w, float(GI_ACC.wMax));
-          let rej = aU.reset.greaterThan(0.5)
-            .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
-            .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(aU.depthTol));
+          let wRef = min(pc.w, float(GI_ACC.wMax));
+          let velRej = null;
           if (vel) {
             const camV = vUV.mul(2.0).sub(1.0).sub(pc.xy.div(pc.w));
-            const velRej = length(vel.sub(camV).mul(0.5).div(aU.texel)).lessThanEqual(float(96)).not();
-            rej = rej.or(velRej);
+            const objPx = length(vel.sub(camV).mul(0.5).div(aU.texel));
+            velRej = objPx.lessThanEqual(float(96)).not();
+            // Object motion > 1 px: the history holds the object's own depth, not the static world's.
+            wRef = select(objPx.greaterThan(1.0), wCur, wRef);
           }
+          let rej = aU.reset.greaterThan(0.5)
+            .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
+            .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(wRef)).div(max(wRef, 1e-3)).greaterThan(aU.depthTol));
+          if (velRej) rej = rej.or(velRej);
           res.assign(select(rej, c, mix(c, clamp(h.rgb, mn, mx), aU.weight)));
         });
         return vec4(res, wCur);
