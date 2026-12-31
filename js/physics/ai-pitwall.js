@@ -257,8 +257,12 @@ var AiPitWall = (function () {
     if (wetRun && !plan.scripted) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
     const wear = world.tyres.spent(c);
     // Scripted stops ignore rivals and cautions. An ordinary wall can react to a rival only once.
-    const near = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c, world) : null;
-    const temper = near ? AiStrategy.strategyTemper(c) : null;
+    // The temper first: pitNow gives a cover only to react >= REACT_MIN and an undercut only to attack >= ATTACK_MIN, so
+    // a driver with neither skips the field walk (and never latches _stuckFrom, which only the undercut reads).
+    const T = AiStrategy.STRAT.TEMPER;
+    let temper = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? AiStrategy.strategyTemper(c) : null;
+    if (temper && !(temper.react >= T.REACT_MIN || temper.attack >= T.ATTACK_MIN)) temper = null;
+    const near = temper ? rivalsOf(c, world) : null;
     if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
     else c._stuckFrom = null;
     const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * world.track.total;
