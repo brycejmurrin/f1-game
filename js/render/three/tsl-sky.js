@@ -308,6 +308,7 @@
     // Unstyled factories retain the original graph. The isolated CPU harness has no ctx.
     const W = typeof ctx !== "undefined" && ctx && ctx.weatherStyle ? {
       style: null, bearing: v2(), rainDir: v2(), front: uniform(0), curtain: uniform(0), glow: uniform(0), form: uniform(0),
+      bank: uniform(new THREE.Vector4(0, 0, 0, 0)), tint: uniform(new THREE.Vector3(1, 1, 1)),
     } : null;
     /* SKY ATMO switch, decided once at factory time (a compile-time branch: off, the graph below is
      * today's node for node). ctx.atmo === false forces it off (tests, a caller that must not). The
@@ -806,6 +807,10 @@
         W.curtain.value = style ? style.curtain : 0;
         W.glow.value = style ? style.glow : 0;
         W.form.value = style ? style.form : 0;
+        // Angular cell count, convective height, airborne dust and moisture. An
+        // absent regional profile leaves this layer off, even after a track swap.
+        W.bank.value.set(style?.stretch ? 3 / Math.sqrt(style.stretch) : 0, style?.tower ?? 0, style?.dust ?? 0, style?.humidity ?? 0);
+        W.tint.value.set(style?.tintR ?? 1, style?.tintG ?? 1, style?.tintB ?? 1);
       }
       updateClock();
       A.sunSet = true;   // a real frame sun: the factory's derive() ran on the default one
@@ -1062,6 +1067,16 @@
         });
       }
 
+      // Low sun through aerosols. Tie the colour to the authored sky and sun,
+      // and keep the bright lobe off the moon key. Works over the physical LUT too.
+      if (W) If(up.greaterThan(0.0).and(up.lessThan(0.54)), () => {
+        const haze = smoothstep(0.0, 0.54, up).oneMinus().mul(smoothstep(0.0, 0.045, up)).toVar();
+        const scatter = W.bank.z.mul(0.57).add(W.bank.w.mul(0.28)).mul(haze).toVar();
+        c.mulAssign(mix(vec3(1.0), W.tint, haze.mul(0.72)));
+        const sunward = sd.mul(sd).mul(D.coronaDamp).mul(U.mieScatter);
+        c.addAssign(U.sunColor.mul(W.tint).mul(scatter).mul(sunward).mul(twilight.mul(0.36).add(0.16)));
+      });
+
       // --- Procedural cloud layer ---
       // A world-space lobe (no atan seam or zenith divide). A flash only narrows the
       // existing seeded strike: no extra pulses or energy when flashes are disabled.
@@ -1142,8 +1157,27 @@
         // Cut the shelf AFTER the volume maximum so the slab cannot refill its opening.
         // Only the low deck changes silhouette. This also drives star/disc occlusion.
         const shelf = W ? float(0.0).toVar() : null;
+        // A distant bank has a roughly level base but a rising, ragged crown.
+        // A broad angular envelope sets the scale. Bend it with height along
+        // the front and fold in the existing deck FBM so individual noise
+        // peaks cannot project as vertical columns from the horizon.
+        const bank = W ? float(0).toVar() : null;
+        const crown = W ? float(0).toVar() : null;
         if (W) {
           const low = smoothstep(0.25, 0.48, up).oneMinus().toVar();
+          If(W.bank.x.greaterThan(0).and(up.lessThan(0.48)), () => {
+            const bankUV = dir.xz.mul(W.bank.x).add(D.bankDrift).add(W.bearing.mul(up.mul(1.6)));
+            const cell = vnoise(bankUV).mul(0.68).add(f.mul(0.32)).toVar();
+            const plume = smoothstep(0.06, 0.94, cell).toVar();
+            const lift = W.bank.y.mul(0.21).add(0.045).mul(plume.mul(0.72).add(0.28)).mul(sector.mul(0.38).add(0.72));
+            const crest = lift.add(0.075).add(f.sub(0.48).mul(0.22)).sub(up).toVar();
+            const base = smoothstep(0.025, 0.085, up.add(f.sub(0.5).mul(0.036)));
+            const weight = smoothstep(0.0, 0.52, U.cloud).mul(base).mul(low)
+              .mul(W.bank.w.mul(0.25).add(0.53)).mul(plume.mul(0.76).add(0.24));
+            bank.assign(weight.mul(smoothstep(-0.065, 0.052, crest)));
+            crown.assign(bank.mul(smoothstep(0.0, 0.09, crest).oneMinus()));
+            cov.assign(cov.add(cov.oneMinus().mul(bank)));
+          });
           // Vary soft layers versus sharply defined banks even at night, independently
           // of the solar enrichment gate. Reuse the coverage sample on both paths.
           cov.assign(mix(cov, smoothstep(0.15, 0.86, cov), W.form.mul(low).mul(0.60)));
@@ -1215,7 +1249,14 @@
           lit.mulAssign(mix(daytime.mul(0.65).add(0.35), float(1.0), D.nightSky));
           // m8b: the bank keeps this flat grade. The column takes the per-step light and shadow.
           if (CLOUDS_VOL) lit.assign(mix(lit, volCol, clamp(volMean.div(max(cov, 0.001)), 0.0, 1.0)));
-          if (W) lit.mulAssign(shelf.mul(0.47).oneMinus());
+          if (W) {
+            // Keep the base dark through overcast, where the standard deck
+            // otherwise tends to a common grey. Warm caps only on sunlit edges.
+            lit.mulAssign(mix(vec3(1.0), W.tint, overcast.mul(0.44).add(0.35)));
+            lit.mulAssign(shelf.mul(0.47).oneMinus().mul(bank.sub(crown).mul(0.43).oneMinus()));
+            const capLight = sd.mul(sd).mul(nightSky.oneMinus()).mul(overcast.mul(0.77).oneMinus());
+            lit.addAssign(D.silverCol.mul(crown).mul(capLight).mul(0.46));
+          }
           // Moon tints nearby clouds faintly blue-silver.
           If(U.moon.greaterThan(0.0), () => {
             const moonLit = U.moon.mul(cov).mul(thick.mul(0.6).oneMinus()).mul(0.18);
@@ -1341,6 +1382,9 @@
         const horiz = pow(max(clamp(max(dir.y, 0.0).mul(2.4).oneMinus(), 0.0, 1.0), 1e-4),
           U.cityGlowReach.mul(3.0));
         const glow = W ? U.cityGlow.mul(mix(1.0, sector.mul(1.15).add(0.35), W.glow)).toVar() : U.cityGlow;
+        // The light reflected off a moist cloud base also takes on the
+        // spectral bias of the local lamps. Preserve black for unlit circuits.
+        if (W) If(W.bank.x.greaterThan(0), () => { glow.mulAssign(W.tint.mul(W.bank.w.mul(0.36).add(0.84))); });
         c.addAssign(glow.mul(horiz));
         const pickup = cityCov.mul(cityThick.mul(0.65).add(0.35))
           .mul(clamp(dir.y.mul(1.6).oneMinus(), 0.0, 1.0));

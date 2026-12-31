@@ -1,1 +1,1 @@
-Improved: Three.js now gives each circuit its own drifting cloud cover, storm fronts and light on wet roads, with gradual cockpit exposure changes.
+Improved: Each Three.js circuit gets its own cloud shapes, haze, wind and night lighting. Wet roads pick up more light in dark storms, and cockpit exposure adapts gradually while driving.

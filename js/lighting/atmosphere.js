@@ -76,7 +76,8 @@ function eyeGain(dt, active, sunlight, sheltered) {
 // the fade at once rather than being dragged back each frame.
 const WX_BLEND_S = 25;
 const WX_FRAME = ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure", "groundMist"];
-const WX_SKY = ["sunColor", "cloud", "zenith", "horizon", "cityGlow", "moon", "rainBand", "stormFront"];
+const WX_SKY = ["sunColor", "cloud", "zenith", "horizon", "cityGlow", "moon", "rainBand", "stormFront",
+  "dampAir", "stratus", "fogBank", "firstLight", "lastLight"];
 let _wx = null;   // { from, to, t, dur, lt } while a fade is in flight (lt: _ltMoving)
 let _hold = false;   // true while a blended re-apply resolves LT (holds the lamp set)
 const _pick = (o, keys) => { const r = {}; for (const k of keys) { const v = o[k]; r[k] = Array.isArray(v) ? v.slice() : v; } return r; };
@@ -225,6 +226,11 @@ function _applyRaceBody(tune = _tune) {
   const wx = inputs(G);
   G.frameSky.rainBand = wx.rain ? 1 : 0;
   G.frameSky.stormFront = wx.storm ? 1 : 0;
+  G.frameSky.dampAir = wx.wet && !wx.rain ? 1 : 0;
+  G.frameSky.stratus = wx.overcast ? 1 : 0;
+  G.frameSky.fogBank = wx.fog ? 1 : 0;
+  G.frameSky.firstLight = G.raceTimeOfDay === "dawn" ? 1 : 0;
+  G.frameSky.lastLight = G.raceTimeOfDay === "dusk" ? 1 : 0;
   Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + wx.w);
   tune();
   // The storm's heavier rain, for whichever caller reseeds the streaks next (startRace, a knob reinit).

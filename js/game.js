@@ -7213,8 +7213,6 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
     if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
   }
-  frame.weatherStyle = frameSky.weatherStyle = gfx.backend === "three"
-    ? _atmo.weatherStyle(wxArc.arc?.cell && GfxQuality.feature("rainCurtains")) : null;
   // Moon: use the value set by applyRaceSettings; pass through for default
   // night tracks that didn't go through the explicit raceTimeOfDay branch.
   // (frameSky.moon is already set in applyRaceSettings for non-default modes;
@@ -7798,6 +7796,8 @@ function render(dt) {
   frame.sunViewDir = _sunVS;
   frame.upViewDir = _upVS;
   frame.eye = camEye;
+  frame.weatherStyle = frameSky.weatherStyle = gfx.backend === "three"
+    ? _atmo.weatherStyle(wxArc.arc?.cell && GfxQuality.feature("rainCurtains")) : null;
   const _xrEyes = XrBoot.applyEyes(frame, camEye, camTgt, _camUp);   // null when flat
   // Radial draw-distance cull for chunked scenery, in two halves every backend's
   // chunk loop applies together (Frustum.radialCulled, js/render/shared/frustum.js).
@@ -8580,7 +8580,7 @@ function render(dt) {
   po.exposure = frame.exposure * LT.exposureMul;
   const weatherLens = frame.weatherStyle && !photoState.mode && !photoLens && !dbgCam && !_xrEyes && !motionReduced();
   po.weatherShoulder = weatherLens ? frame.weatherStyle.shoulder : 0;
-  const autoEye = weatherLens && onboard && state === "race" && !_skyHold && !rainCameraCut;
+  const autoEye = weatherLens && onboard && els.lighting.hidden && !replayBuf.isScrubbing() && state === "race" && !_skyHold && !rainCameraCut;
   po.exposure *= _atmo.eyeGain(dt, autoEye, _sunGateGR, underCover);
   po.threshold = clamp(_thresh + LT.threshOff, 0.4, 1.2) * frame.exposure; po.grade = _grade;   // exposed units (BRIGHT_FS): x the TOD exposure keeps the shipped bloom; EXPOSURE now moves it
   PostFxOpts.applyLookShed(po, { bloom: _bloom * LT.bloomMul, ssao: _ao, godray: _gr, contact: _cs, lampVol: _lampVol, flareMul: LT.flareMul });

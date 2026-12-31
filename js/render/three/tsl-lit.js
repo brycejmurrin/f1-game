@@ -316,6 +316,8 @@
     if (ctx.circuitSurfaces) U.silverstoneSurface = uniform(0.0);
     if (ctx.weatherStyle) {
       U.deckDrift = uniform(new THREE.Vector4(0, 0, 0, 0)); // sky xy, cheaper deck zw
+      U.aerosol = uniform(new THREE.Vector4(1, 1, 1, 0)); // air tint, low-light road fill
+      U.hazeFlow = uniform(new THREE.Vector4(0, 0, 0, 0)); // front xz × strength, humidity, dry dust
       U.weatherAir = uniform(new THREE.Vector4(0, 0, 0, 0)); // mist, shaft, basin y, enabled
     }
     // PER-SECTOR ROAD WETNESS (#6909 phase 2): frame.wetnessSegs (WeatherArc.WET_SEGS
@@ -562,7 +564,7 @@
     }
 
     const { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow,
-      updateWeather, dryFilm, valleyLayer, scatter } =
+      updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight } =
       window.TLXShaders.pbr({ TSL, U, PI, vnoise });
 
     /* M4 sun-shadow sampling (sampleShadow in js/render/glx/shaders/glsl-lit.js)
@@ -2868,18 +2870,20 @@
           color.addAssign(albedo.mul(glow).mul(U.glowAmp).mul(hdrTag.mul(U.bloomBoost).add(1.0)));
         });
 
+        if (U.weatherAir && trkA) roadFill(color, trkA, wetSheen, albedo);
         // fog stack (js/render/glx/shaders/glsl-lit.js)
         // Skip pow/exp when density and mist are both off (setup / carview / tuner 0).
         If(U.fogDensity.greaterThan(0.0).or(U.groundMist.greaterThan(0.001)), () => {
           const rd = V.negate();
           const sunAmount = max(dot(rd, U.sunDir), 0.0).toVar();
-          const hazeHue = AERIAL_PERSP ? (() => {
+          const hazeBase = AERIAL_PERSP ? (() => {
             const skyT = pow(max(rd.y, 1e-4), 0.40);
             const skyHaze = mix(vec3(U.skyHorizon), vec3(U.skyZenith), skyT);
             const fogLum = max(U.fogColor.x, max(U.fogColor.y, U.fogColor.z));
             const hazeLum = max(max(skyHaze.x, skyHaze.y), skyHaze.z);
             return skyHaze.mul(fogLum.div(max(hazeLum, 1e-4)));
           })() : vec3(U.fogColor);
+          const hazeHue = U.weatherAir && !LITE ? airLight(hazeBase, rd, vd) : hazeBase;
           const lampFogC = vec3(0.0).toVar();
           If(U.lampFog.greaterThan(0.0), () => {
             const lf = lampFogAcc.mul(U.lampFog);
@@ -2901,7 +2905,7 @@
             const fogSun = vec3(U.sunColor).div(max(float(1.0), max(U.sunColor.x, max(U.sunColor.y, U.sunColor.z))));
             const fogCol = mix(hazeHue, fogSun, sunAmt4).toVar();
             fogCol.addAssign(fogSun.mul(sunAmt8.mul(sunAmt8)).mul(U.fogSunCore));
-            if (U.weatherAir) scatter(fogCol, fogSun, sunAmt2, litNoL, vd);
+            if (U.weatherAir) scatter(fogCol, fogSun, sunAmt2, litNoL, vd, LITE);
             // FOG WARM/COOL white-balance matrix
             fogCol.mulAssign(vec3(
               float(1.0).add(max(U.fogTint, 0.0).mul(0.25)).sub(max(U.fogTint.negate(), 0.0).mul(0.12)),

@@ -1362,7 +1362,7 @@ test("every shipped circuit has a distinct, stable wind and cloud field in all 2
     G.track = { ...G.track, def: { ...G.track.def, id: file.slice(0, -3) } };
     const style = atmo.weatherStyle();
     const signature = () => [style.windX, style.windZ, style.offsetX, style.offsetZ, style.form].join("/");
-    const key = signature();
+    const key = signature(), air = new Set();
     assert.ok(!seen.has(key), file);
     seen.add(key);
     for (const tod of TODS.filter(t => t !== "default")) for (const weather of WEATHERS) {
@@ -1371,11 +1371,18 @@ test("every shipped circuit has a distinct, stable wind and cloud field in all 2
       atmo.applyRaceSettings();
       assert.equal(atmo.weatherStyle(), style);
       assert.equal(signature(), key);
+      assert.ok(style.dust >= 0 && style.dust <= 1 && style.humidity >= 0 && style.humidity <= 1);
+      assert.ok(style.stretch >= 0.55 && style.stretch <= 2.2 && style.tower >= 0 && style.tower <= 1);
+      assert.ok([style.tintR, style.tintG, style.tintB].every(n => n >= 0.6 && n <= 1.4));
+      assert.equal(style.night, +(tod === "night"));
+      assert.equal(style.roadFill > 0, tod !== "day");
+      air.add([style.stretch, style.tower, style.dust, style.humidity, style.tintR, style.tintG, style.tintB].join("/"));
       assert.ok(Object.values(style).every(Number.isFinite));
       assert.equal(style.front > 0, weather === "storm");
       assert.equal(style.curtain > 0, weather === "rain" || weather === "storm");
       if (tod === "night") assert.equal(style.shaft, 0);
     }
+    assert.equal(air.size, 24, file);
   }
   assert.ok(seen.size >= 52);
 });
@@ -1426,4 +1433,31 @@ test("a local shower follows the centreline, clears overhead and expires", () =>
   assert.equal(atmo.weatherStyle(true).curtain, 0);
   G.weatherArc.t = 80;
   assert.equal(atmo.weatherStyle(true).curtain, 0);
+});
+
+test("mineral haze, low stratus and tropical crowns ease across weather changes", () => {
+  const { G, atmo } = boot({ files: ["js/render/three/tlx-util.js"] });
+  G.raceTimeOfDay = "day";
+  function at(id, weather, seconds = 0) {
+    G.track = { ...G.track, def: { ...G.track.def, id } };
+    G.raceWeather = weather;
+    atmo.applyRaceSettings(seconds);
+    return { ...atmo.weatherStyle() };
+  }
+  const gulf = at("bahrain", "dry");
+  const coast = at("sepang", "dry");
+  assert.ok(gulf.dust > coast.dust && gulf.stretch > coast.stretch);
+  assert.ok(coast.humidity > gulf.humidity && coast.tower > gulf.tower);
+  const flat = at("bahrain", "overcast");
+  const start = at("bahrain", "fog", 2);
+  assert.equal(start.dust, flat.dust);
+  assert.equal(start.tower, flat.tower);
+  atmo.tick(1);
+  const mid = { ...atmo.weatherStyle() };
+  atmo.tick(1);
+  const fog = atmo.weatherStyle();
+  assert.ok(flat.dust > mid.dust && mid.dust > fog.dust);
+  assert.ok(flat.humidity < mid.humidity && mid.humidity < fog.humidity);
+  assert.equal(flat.stretch, fog.stretch);
+  assert.ok(flat.tower > mid.tower && mid.tower > fog.tower);
 });

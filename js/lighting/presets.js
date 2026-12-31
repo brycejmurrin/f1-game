@@ -807,8 +807,8 @@ window.LightPresets = {
   "bahrain|dawn|dry": {
     "ambTemp": -0.2,
     "exposureMul": 0.9,
-    "shadows": 0.245,
-    "blacks": 0.098,
+    "shadows": 0.29,
+    "blacks": 0.178,
     "gradeStr": 1.31,
     "toe": -0.23,
     "contrast": 0.92,
@@ -995,7 +995,8 @@ window.LightPresets = {
     "saturation": 0.9,
     "wetDark": 0.82,
     "lampFogHaze": 0.63,
-    "shadows": 0.08,
+    "shadows": 0.16,
+    "blacks": 0.068,
     "gradeStr": 1.52
   },
   "bahrain|night|dry":   {
@@ -7972,8 +7973,9 @@ window.LightPresets = {
     "tint": -0.48,
     "ssrWetMul": 0.32,
     "wetDark": 0.22,
-    "shadows": 0.21,
-    "blacks": 0.051,
+    "shadows": 0.295,
+    "blacks": 0.142,
+    "toe": -0.19,
     "lampTemp": 0.25,
     "lampFogHaze": 0.176,
     "lampVolHaze": 0.145,
@@ -8499,7 +8501,10 @@ window.LightPresets = {
     "hiHue": -17,
     "fogTint": -0.36,
     "saturation": 1.08,
-    "shadows": 0.11
+    "shadows": 0.3,
+    "blacks": 0.19,
+    "contrast": 0.94,
+    "toe": -0.16
   },
   "singapore|dawn|fog": {
     "toe": -0.065,
@@ -8703,8 +8708,8 @@ window.LightPresets = {
   "singapore|dusk|storm": {"tint": -1.76, "shadowHue": 44, "saturation": 0.69, "fogTint": -1.25},
   "singapore|dusk|wet": {
     "toe": -0.103,
-    "blacks": 0.025,
-    "shadows": 0.125,
+    "blacks": 0.075,
+    "shadows": 0.18,
     "sunTemp": -0.22,
     "ssrWetMul": 0.82,
     "fogDensityMul": 1.45,
