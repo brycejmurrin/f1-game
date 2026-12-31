@@ -272,3 +272,21 @@ test("Paul Ricard fills gaps between lamps only under the selected night skies",
   assert.equal(road({ dampAir: 1, stratus: 1, fogBank: 1 }), road({}));
   assert.equal(road({ stars: 1 }), dry);
 });
+
+test("Brands Hatch dawn return fades with clear sky and resets on a circuit change", () => {
+  const G = { track: { def: { id: "brands_hatch" } }, frameSky: {}, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const road = (sky) => {
+    G.frameSky = sky;
+    return weatherStyle().roadFill;
+  };
+  const clear = road({ firstLight: 1 });
+  const wet = road({ firstLight: 1, dampAir: 1 });
+  assert.ok(clear > wet);
+  assert.ok(Math.abs(road({ firstLight: 1, dampAir: 0.5 }) - (clear + wet) / 2) < 1e-8);
+  assert.equal(road({ firstLight: 1, rainBand: 0.5, stratus: 0.5 }), wet);
+  assert.equal(road({ firstLight: 1, rainBand: 1, stormFront: 1 }), wet);
+  assert.equal(road({}), 0);
+  G.track = { def: { id: "spa" } };
+  assert.equal(road({ firstLight: 1 }), wet);
+});
