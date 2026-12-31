@@ -445,8 +445,8 @@ const SettingsNav = (function () {
       // A role=status filled as it is inserted is not announced: say it once (uihunt4 #2).
       const liveRegion = dep.LiveRegion;
       const say = failed && (n.hidden || !n.textContent) && liveRegion;
-      n.textContent = page === "audio" ? "AUDIO ENGINE DID NOT LOAD — CHECK YOUR CONNECTION OR RELOAD" :
-        page === "appearance" ? "Appearance editor could not load. Reopen Appearance to retry." : "Touch button settings could not load. Reopen Controls to retry.";
+      n.textContent = LoadingScreen.failText(page === "audio" ? "AUDIO ENGINE DID NOT LOAD — CHECK YOUR CONNECTION OR RELOAD" :
+        page === "appearance" ? "Appearance editor could not load. Reopen Appearance to retry." : "Touch button settings could not load. Reopen Controls to retry.");
       n.hidden = !failed;
       if (say) liveRegion.say(n.textContent, "hud");
     }

@@ -15,13 +15,14 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 const source = fs.readFileSync(new URL("../../js/ui/settings-tabs.js", import.meta.url), "utf8").replace(/^const SettingsNav/m, "var SettingsNav");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function boot({ ensure, stub = true, onSelect = () => {}, prepare = () => {} }) {
+function boot({ ensure, stub = true, onSelect = () => {}, prepare = () => {}, newer = false }) {
   const dom = makeDom();
   const audio = dom.byId("audioset"); audio.hidden = true;
   dom.byId("pm-audio"); dom.byId("pm-settings-index"); dom.byId("dlg-settings");
   const calls = { ensure: 0 }, said = [];
   const GameAudio = { _stub: stub };
   const ctx = vm.createContext({ document: dom.document, window: {}, Log: { info() {}, warn() {} }, GameAudio,
+    LoadingScreen: { failText: (text) => (newer ? "UPDATE READY" : text) },
     LiveRegion: { say: (text, kind) => said.push([text, kind]) },
     AudioPanel: { _ensure: () => { calls.ensure++; return ensure(GameAudio); } } });
   loadDom(ctx);
@@ -104,6 +105,15 @@ test("MUSIC & SOUND: a bundle that fails to load is asked once per click and the
   dom.byId("pm-audio").onclick();
   await tick(); await tick(); await tick();
   assert.equal(calls.ensure, 2);
+});
+
+test("#16130: under a newer build the MUSIC & SOUND note says UPDATE READY, not the connection", async () => {
+  const { dom, said } = boot({ ensure: () => Promise.resolve(false), newer: true });
+  dom.byId("pm-audio").onclick();
+  await tick(); await tick(); await tick();
+  assert.equal(dom.byId("audioset-offline").textContent, "UPDATE READY");
+  assert.ok(said.some(([t]) => t === "UPDATE READY"), JSON.stringify(said));
+  assert.ok(!said.some(([t]) => /CONNECTION/.test(t)));
 });
 
 // uihunt4-flows-1030 #2: a role=status note filled in the same step it is inserted is

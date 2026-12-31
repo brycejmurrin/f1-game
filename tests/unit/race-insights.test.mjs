@@ -349,6 +349,8 @@ test('network status reports measured values and clear disconnected guidance', (
   const { api, G } = fixture(); assert.equal(api.network(), null);
   G.netPlay = { status: () => ({ active: true, net: { alive: true, rtt: 60 }, remotes: [{ timing: { delayMs: 130 } }] }) };
   assert.equal(api.network().rttMs, 60); assert.equal(api.network().delayMs, 130);
+  // #16130: a host whose last friend dropped still holds the race (status().active) with nobody on the line.
+  Object.assign(G.netPlay, { active: () => false }); assert.equal(api.network().connected, false); assert.equal(api.network().text, 'Your friend has left. You race on alone.');
   G.netPlay.status = () => ({ active: false, reason: 'closed' }); assert.equal(api.network().connected, false);
 });
 test('ghost speed derives from recorded arc samples and refuses time outside the lap', () => {

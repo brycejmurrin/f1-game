@@ -449,7 +449,8 @@ function buildResults(order, race) {
   // RACE AGAIN is a solo race and MENU drops the connection (game.js resNext/resMenu stop NetPlay).
   // Name both, and offer a fresh room. The click reads dataset.friend, never the live peer, so the
   // label and the action agree even after the guest leaves.
-  const friend = !!(G.netPlay && G.netPlay.active && G.netPlay.active());
+  // status().active: a host whose last friend dropped has no live peer (active() false), and still came from a room (#16130).
+  const net = G.netPlay, friend = !!(net && ((net.active && net.active()) || (net.status && net.status().active)));
   if (els.resMenu) {
     els.resMenu.textContent = friend ? tr("results.newFriendRoom", null, "NEW FRIEND ROOM") : tr("results.menu", null, "MENU");
     els.resMenu.dataset.friend = friend ? "1" : "";

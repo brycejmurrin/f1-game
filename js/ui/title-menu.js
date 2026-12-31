@@ -325,7 +325,7 @@ const TitleMenu = (function () {
         ready = ok && typeof LearnDoor !== "undefined";
         if (!titleReady()) return;
         if (!ready) {
-          G.announce("COULD NOT LOAD LEARN — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
+          G.announce(LoadingScreen.failText("COULD NOT LOAD LEARN — CHECK YOUR CONNECTION OR RELOAD"), 4, "warning");
           return;
         }
       }

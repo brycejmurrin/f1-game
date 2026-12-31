@@ -8963,7 +8963,7 @@ function openDataHub(tab, options) {
   return ensureDataHub({ onSlow: () => { if (current()) announce("STILL LOADING…", 4, "info"); } }).then((ok) => {
     if (!current() || (options?.isCurrent && !options.isCurrent())) return false;
     if (ok) return DataHub.open(tab, options);
-    if (!options) announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning");
+    if (!options) announce(LoadingScreen.failText("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD"), 4, "warning");
     return false;
   });
 }

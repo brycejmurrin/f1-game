@@ -614,6 +614,8 @@ const RaceInsights = (function () {
       const n = G.netPlay && G.netPlay.status ? G.netPlay.status() : null;
       if (!n) return null;
       if (!n.active) return n.reason && n.reason !== "local" ? { text: "Disconnected — return to the lobby to reconnect", connected: false } : null;
+      // A host whose last friend dropped races on alone (#16043 N4): NetPlay still holds the race, nobody is on the line.
+      if (G.netPlay.active && !G.netPlay.active()) return { text: "Your friend has left. You race on alone.", connected: false };
       const timing = (n.remotes || []).map(r=>r.timing).filter(Boolean);
       const delay = timing.length ? Math.max(...timing.map(t=>t.delayMs || 0)) : null;
       const rtt = n.net && n.net.rtt;

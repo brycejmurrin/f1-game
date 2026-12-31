@@ -7,7 +7,7 @@ import { fileURLToPath } from "url";
 import path from "path";
 import vm from "vm";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { gameSource, symbolSource } from "../helpers/game-source.mjs";
+import { GAME_REL, gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
@@ -358,4 +358,37 @@ test("ensureRaceSession evaluates its wave one file at a time, a yield between, 
   assert.deepEqual(ev, ["preload js/race/duel.js,js/race/spotter.js,js/race/pit-lane.js",
     "load js/race/spotter.js", "yield", "load js/race/pit-lane.js", "yield", "load js/race/duel.js"],
     "one preload, then one eval per task; pit-lane before duel (its edge)");
+});
+
+// #16130: after a deploy every retry of a refused file fails, so a door that says "check your connection" is a dead end.
+// The real failText over an UpdateCheck that has (or has not) seen a newer build, at each door that uses it.
+function failDoor(newer) {
+  const els = {}, mkEl = () => ({ children: [], textContent: "", appendChild(c) { this.children.push(c); }, remove() {}, addEventListener() {} });
+  els.loading = { hidden: false }; els["ld-gp"] = mkEl(); els["ld-text"] = mkEl();
+  const asked = [];
+  const ctx = vm.createContext({ document: { getElementById: (i) => els[i] || null, createElement: mkEl }, Log: { info() {}, warn() {} },
+    UpdateCheck: { blocksLazyLoad: (o) => { asked.push(o && o.quiet); return newer; } } });
+  for (const rel of ["js/ui/loading-card.js", "js/ui/loading-screen.js"]) vm.runInContext(src(rel), ctx, { filename: absSrc(rel) });
+  vm.runInContext("this.LoadingScreen = LoadingScreen;", ctx);
+  return { ctx, els, asked };
+}
+test("#16130: the loading card's failure names a newer build when there is one", () => {
+  const old = failDoor(true);
+  old.ctx.LoadingScreen.failed();
+  assert.equal(old.els["ld-gp"].textContent, "UPDATE READY — go back to the menu to reload");
+  assert.deepEqual(old.asked, [true], "asked quietly: the refusal was already spoken");
+  const cur = failDoor(false);
+  cur.ctx.LoadingScreen.failed();
+  assert.equal(cur.els["ld-gp"].textContent, cur.ctx.LoadingScreen.FAIL_TEXT);
+});
+test("#16130: a refused Data Hub says UPDATE READY under a newer build, else names the connection", async () => {
+  for (const [newer, want] of [[true, "UPDATE READY — RELOAD TO CONTINUE"], [false, "COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD"]]) {
+    const { ctx } = failDoor(newer), said = [];
+    Object.assign(ctx, { said, titleVisit: 1, homeDataHubActivation: 0, state: "menu", announce: (t) => said.push(t), ensureDataHub: async () => false });
+    const game = gameSource(), body = game.match(/\nfunction openDataHub\([\s\S]*?\n\}\n/);
+    assert.ok(body, "game.js declares openDataHub");
+    vm.runInContext(body[0] + "\nthis.openDataHub = openDataHub;", ctx, { filename: absSrc(GAME_REL) });
+    assert.equal(await ctx.openDataHub("home"), false);
+    assert.deepEqual(said, [want]);
+  }
 });

@@ -1297,6 +1297,16 @@ test("friend-race results are honest: RACE AGAIN (SOLO), a NEW FRIEND ROOM door,
   assert.equal(solo.els.resultsTable.children.find((c) => c.getAttribute("data-results-part") === "room"), undefined);
 });
 
+test("#16130: a host whose last friend dropped mid-race still gets the NEW FRIEND ROOM door", () => {
+  const { cars } = tiedSeason();
+  const h = bootResults({ season: null, cars, seasonMode: false,
+    netPlay: { active: () => false, status: () => ({ active: true }), ownsClassification: () => false, peerResult: () => null } });
+  h.api.buildResults(cars.slice());
+  assert.equal(h.els.resMenu.textContent, "NEW FRIEND ROOM");
+  assert.equal(h.els.resMenu.dataset.friend, "1");
+  assert.equal(h.els.resNext.textContent, "RACE AGAIN (SOLO)", "game.js drops what is left of the room first");
+});
+
 // #5739 row 1: the guest's BYE can land after the sheet is built. NEW FRIEND ROOM must still open a room,
 // so the click reads what buildResults painted (dataset.friend), never netPlay.active() at click time.
 test("#5739 row 1: NEW FRIEND ROOM opens VS FRIEND even after the guest leaves; MENU stays MENU", () => {
