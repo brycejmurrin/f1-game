@@ -112,8 +112,50 @@ test("the flat-game particle plane clips the same boundary on GL and WebGPU", ()
     assert.equal(inside, clipZ >= -w, "GL near");
     assert.equal(inside, (clipZ + w) * 0.5 >= 0, "the WGX Z01 remap");
   }
-  assert.match(gameSource(), /Particles\.draw\(!_xrEyes && _carCullPlanes \? _carCullPlanes\[4\] : null\)/,
+  assert.match(gameSource(), /Particles\.draw\(!_xrEyes && _carCullPlanes \? _carCullPlanes\[4\] : null, frame\)/,
     "XR uses the unclipped stream for every eye");
+});
+
+test("Three weather lights spray and rain only inside a lamp beam, without thickening the plume", () => {
+  const weatherStyle = { windX: 0.003, windZ: 0 };
+  function draw(aim, unsorted = false) {
+    const uploads = [], P = make(uploads);
+    const eye = [200, 0, 0];
+    const lights = aim ? [200, 20, 0, 8, 3, 1, 60, 0, aim, 0, 0.65, 0.4, 0, 1, 1] : [];
+    if (unsorted) for (let i = 0; i < 18; i++) lights.unshift(i, 10, 0, 4, 4, 4, 30, 0, -1, 0, 0.7, 0.4, 0, 1, 1);
+    const records = lights.slice();
+    P.rainSeed(false); P.rainShow(true);
+    P.spray(200, 0, 1, 0, 0, 1, 12); P.update(0.05);
+    P.rainUpdate(1 / 60, eye, 1, 1, false, weatherStyle);
+    P.draw(null, { lights, weatherStyle, eye });
+    assert.deepEqual(lights, records, "particle selection preserves the renderer's light order");
+    assert.deepEqual(uploads.map(u => u.stream), [0, 2]);
+    return uploads.map(u => Array.from(u.data.subarray(0, u.floats)));
+  }
+  const base = draw(0), lit = draw(-1);
+  assert.deepEqual(draw(-1, true), lit, "a nearby lamp after both budgets still lights spray and streaks");
+  assert.deepEqual(draw(1), base, "above the beam falloff there is no spill");
+  for (let k = 0; k < 2; k++) {
+    assert.equal(lit[k].length, base[k].length);
+    assert.ok(lit[k][5] - base[k][5] > lit[k][7] - base[k][7], "warm source adds more red than blue");
+    for (let i = 9; i < lit[k].length; i += 10) assert.equal(lit[k][i], base[k][i]);
+  }
+  assert.ok(lit[1][9] < lit[1][29], "transverse streak has a softer trailing end");
+});
+
+test("Three rain follows the cloud drift unless the race supplies wind or the tuner sets the bearing", () => {
+  function field(windX, wind, windDir) {
+    const uploads = [], P = make(uploads, wind, { lt: { rainCount: 8, rainWind: 0.2, windDir } });
+    const weatherStyle = { windX, windZ: 0 };
+    P.rainSeed(false); P.rainShow(true);
+    P.rainUpdate(1 / 60, [0, 0, 0], 1, 1, false, weatherStyle);
+    P.draw(null, { weatherStyle });
+    return uploads[0].data.slice(0, uploads[0].floats);
+  }
+  assert.notDeepEqual(field(0.003), field(-0.003));
+  const wind = { on: true, wx: 4, wz: -5 };
+  assert.deepEqual(field(0.003, wind), field(-0.003, wind));
+  assert.deepEqual(field(0.003, null, 90), field(-0.003, null, 90));
 });
 
 test("rain ignores eye displacement across player and director camera cuts", () => {
@@ -706,4 +748,39 @@ test("spray and mist fade to nothing in the last metre before the lens; ≥ 3 m 
   const smokeBase = run(null, true), smokeNear = run([1, 0, 0, 0.3 - x0], true);
   assert.ok(smokeNear.quads.length > near.quads.length, "smoke quads at the lens still draw");
   assert.ok(smokeBase.quads.length >= smokeNear.quads.length);
+});
+
+test("a parked view updates rain and spray colours when skylight changes and clears on renderer switch", () => {
+  const uploads = [], P = make(uploads), eye = [0, 0, 0];
+  P.rainSeed(false); P.rainShow(true);
+  P.spray(0, 0, 2, 0, 0, 1, 12); P.update(0.05);
+  function frame(weatherStyle) {
+    uploads.length = 0;
+    P.rainUpdate(0, eye, 1, 1, false, weatherStyle);
+    P.draw(null, { eye, weatherStyle });
+    return uploads.map(u => Array.from(u.data.subarray(0, u.floats)));
+  }
+  const sky = { waterR: 1, waterG: 1, waterB: 1, windX: 0, windZ: 0 };
+  const neutral = frame(sky);
+  const styled = frame({ ...sky, waterR: 0.5 });
+  assert.equal(styled.length, 2);
+  for (const [k, data] of styled.entries()) {
+    assert.equal(data.length, neutral[k].length);
+    for (let i = 0; i < data.length; i++)
+      assert.equal(data[i], neutral[k][i] * (i % 10 === 5 ? 0.5 : 1));
+  }
+  // The unstyled renderer has no trailing alpha taper. RGB must still reset.
+  for (const [k, data] of frame(null).entries())
+    for (let i = 5; i < data.length; i += 10) assert.deepEqual(data.slice(i, i + 3), neutral[k].slice(i, i + 3));
+});
+
+test("a continuous sky fade preserves the rain stream's 30 Hz upload budget", () => {
+  const uploads = [], P = make(uploads), eye = [0, 0, 0];
+  P.rainSeed(false); P.rainShow(true);
+  for (let i = 0; i < 5; i++) {
+    const weatherStyle = { waterR: 1 - i / 10, waterG: 1, waterB: 1, windX: 0, windZ: 0 };
+    P.rainUpdate(1 / 120, eye, 1, 1, false, weatherStyle);
+    P.draw(null, { eye, weatherStyle });
+  }
+  assert.deepEqual(uploads.map(u => u.dirty), [true, false, false, true, false]);
 });

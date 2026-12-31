@@ -53,6 +53,22 @@ test("fog is calm, a storm gusty; exposed circuits windier than sheltered street
   assert.ok(avg("dry", "bahrain") > avg("dry", "monaco") * 1.5, "Bahrain's desert vs Monaco's walls");
 });
 
+test("a weather change mid-race eases the mean wind over: no step, most of the way in a minute, there in the end", () => {
+  const W = load(), p = W.plan(42, "dry", "silverstone");
+  const dry = W.meanOf(p, "dry"), storm = W.meanOf(p, "storm");
+  assert.ok(storm > dry * 1.3, `the two weathers differ (${dry.toFixed(2)} vs ${storm.toFixed(2)} m/s)`);
+  // state().mean carries at()'s slow swell; divide it out to read the eased mean itself.
+  const meanAt = (wx, t) => W.sync(42, wx, "silverstone", t).mean / W.at(p, t, 1, wx).mean;
+  const gone = (t) => (meanAt("storm", t) - dry) / (storm - dry);   // 0 = still dry, 1 = the storm's mean
+  assert.ok(Math.abs(meanAt("dry", 100) - dry) < 1e-9, "settled in the dry");
+  const step = gone(100 + 1 / 60);
+  assert.ok(step > 0 && step < 0.01, `one step after the change the wind has barely moved (${step})`);
+  const s10 = gone(110), s60 = gone(160), s600 = gone(700);
+  assert.ok(s10 > step && s10 < 0.5, `10 s on: under way, not there (${s10})`);
+  assert.ok(s60 > 0.5 && s60 < 1, `a minute on: most of the way (${s60})`);
+  assert.ok(s600 > 0.99, `ten minutes on: the storm's wind (${s600})`);
+});
+
 test("gusts are bounded: total speed ≤ MAX_SPEED, side force ≤ LAT_CAP, and a strong gust is reachable", () => {
   const W = load();
   let top = 0, gusty = 0;

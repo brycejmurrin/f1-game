@@ -355,8 +355,18 @@ var GameAudioSignal = (function () {
   function audio() {
     return typeof GameAudio !== "undefined" && GameAudio ? GameAudio : null;
   }
+  /** Hand a layer's hooks to the engine, or queue them on the stub for adoptAudioLayers() at engine eval. One row per
+   *  name. radio-voice.js keeps its own copy: it queues on the stub only, never on a plain fake. */
+  function publishLayer(name, hooks) {
+    const ga = audio();
+    if (!ga) return;
+    if (typeof ga.registerLayer === "function") { ga.registerLayer(name, hooks); return; }
+    const q = ga._layerQueue || (ga._layerQueue = []), row = { name, hooks };
+    const at = q.findIndex((r) => r && r.name === name);
+    if (at >= 0) q[at] = row; else q.push(row);
+  }
   return {
-    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim, audio,
+    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim, audio, publishLayer,
     blipFireTotal() { return blipFireTotal; },
   };
 })();

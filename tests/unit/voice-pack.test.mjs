@@ -1302,6 +1302,31 @@ test("#4274 item 9: a ready pack is held as a Blob outside the JS heap; each cli
   }
 });
 
+test("#15620 A3: a streamed pack goes into its Blob chunk by chunk, with no joined copy on the main thread", async () => {
+  const body = new Uint8Array(160).map((_, i) => i);
+  const seen = [], sized = [];
+  const Counting = class extends Uint8Array { constructor(...a) { super(...a); if (typeof a[0] === "number") sized.push(a[0]); } };
+  const stream = () => { let at = 0; return { getReader: () => ({ read: () => Promise.resolve(at < 160 ? { done: false, value: body.slice(at, at += 40) } : { done: true }) }) }; };
+  const mk = (extra, sha) => sandbox(["js/audio/voice-pack.js"], Object.assign({
+    Uint8Array: Counting,
+    GameAudio: { now: () => 0, ctxGen: () => 1, decodeClip: (ab) => { seen.push(Array.from(new Uint8Array(ab))); return Promise.resolve({ duration: 1 }); },
+      radioVoice: (parts, at) => ({ end: at, stop() {} }) },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ binary: { sha256: sha, bytes: 160 }, clips: { a: [36, 8, 1] } }), body: stream() }),
+  }, extra)).VoicePack.create({});
+  const good = createHash("sha256").update(body).digest("hex");
+  for (const [label, extra, joins] of [["Blob", { Blob }, 0], ["no Blob", {}, 1]]) {
+    seen.length = sized.length = 0;
+    const P = mk(extra, good);
+    assert.equal(await P.load("george"), true, label + ": the digest still passes");
+    assert.equal(sized.filter((n) => n === 160).length, joins, label + ": whole-pack arrays joined by hand");
+    assert.equal(J(P.debug().formats).george.bytes, 160, label);
+    assert.equal(P.speak("george", "a", { channel: "radio" }), true);
+    for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(seen, [Array.from(body.slice(36, 44))], label + ": a clip across a chunk edge decodes its exact bytes");
+  }
+  assert.equal(await mk({ Blob }, "0".repeat(64)).load("george"), false, "a wrong digest is still refused");
+});
+
 // THE PIT GARAGE STOPS THE RADIO. openPitWork freezes the race behind
 // #carsetup WITHOUT the pause card, so the #pausemenu observer that halts the
 // radio never fires, and the frozen card never ages out: an engineer line, a

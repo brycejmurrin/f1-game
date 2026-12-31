@@ -147,6 +147,34 @@ test.describe("livery editor area tabs, landscape 852x393", () => {
   });
 });
 
+// #16029 R1, R7: four chrome rows left the list 189 of 393 px (one whole card); two rows leave 243 (two).
+test.describe("garage list room, landscape 852x393", () => {
+  test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+  // 100: stacked compact sheet; 70: the paired sheet a clean phone opens with.
+  for (const scale of [100, 70]) test(`the list gets most of the sheet, no control is lost, and nothing shows under the editor's buttons (UI SIZE ${scale})`, async ({ page }) => {
+    await page.goto("/");
+    await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate((s) => { window.__apex.headless(true); window.__apex.uiScale(s); }, scale);
+    await page.locator("#mb-garage").tap();
+    await expect(page.locator("#cs-model-tiles")).toBeVisible();
+    await pickGarageCategory(page, "engine");
+    const m = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const sheet = box("#cs-inner"), list = box("#cs-options");
+      const inside = (r) => r.left >= sheet.left - 1 && r.right <= sheet.right + 1 && r.top >= sheet.top - 1 && r.bottom <= list.top + 1;
+      const small = ["#cs-done", "#cs-unlimited", "#cs-category"].filter((s) => { const r = box(s); return r.width < 43.5 || r.height < 43.5 || !inside(r); });
+      return { share: list.height / sheet.height, name: box("#cs-team").width, small };
+    });
+    expect(m.share, JSON.stringify(m)).toBeGreaterThan(0.58);
+    expect(m.name).toBeGreaterThan(40);
+    expect(m.small).toEqual([]);
+    await pickGarageCategory(page, "livery");
+    await page.locator(".cs-liv-create").evaluate((b) => b.click());
+    await expect(page.locator('.cs-liv-editor [role="tablist"]')).toBeVisible();
+    expect(await page.locator("#cs-options").evaluate((e) => getComputedStyle(e).paddingBottom)).toBe("0px");
+  });
+});
+
 test.describe("garage TEAM fit, portrait 390x844 @75%", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("#cs-options children stay inside content edge", async ({ page }) => {

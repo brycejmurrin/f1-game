@@ -41,6 +41,9 @@ var SessionRecords = (function () {
     return top;
   }
   const tape = () => (typeof InputGhost !== "undefined" ? InputGhost : null);   // absent in a build or harness without it
+  // The wet physics (PhysicsConsts.WET_GRIP): kept here, not in consts.js, because the boot shell has no byte to spare.
+  const WET_REVISION = "2026-12-wet-grip-2";
+  const WET_WEATHER = ["wet", "rain", "storm", "snow"];   // the ids TyreModel.wetness() prices above 0
   function create(G) {
     let key = null, revision = -1, spoiled = false, dailyRestore = null, assistRestore = null;
     let comparedGuest = null, comparedKey = null;
@@ -83,7 +86,14 @@ var SessionRecords = (function () {
         tyreWear: G.session === "tt" ? "off" : G.raceTyreWear, difficulty: G.difficulty, tod: G.raceTimeOfDay,
         // #5895: WIND OFF is its own class; the default REAL adds no field, so every older key stays valid.
         wind: typeof Wind !== "undefined" && Wind.level() === "off" ? "off" : undefined,
-        ...(G.raceDamage ? { damage: true } : null) };   // only when ON: every existing ghost key stays valid (#3971)
+        ...(G.raceDamage ? { damage: true } : null),   // only when ON: every existing ghost key stays valid (#3971)
+        // #16044: wet laps from before the wet grip cut are another class. No field in the dry, so dry keys stay valid.
+        ...(wetSession() ? { wetPhysics: WET_REVISION } : null) };
+    }
+    /** A wet road at any time in the session: a MIXED plan counts by both of its ends. */
+    function wetSession() {
+      const a = G.weatherArc;
+      return a ? WET_WEATHER.includes(a.from) || WET_WEATHER.includes(a.to) : WET_WEATHER.includes(G.raceWeather);
     }
     function current() { return Ghost.contextKey(config()); }
     // Only the hidden GP wear preference differed in these historical TT keys.

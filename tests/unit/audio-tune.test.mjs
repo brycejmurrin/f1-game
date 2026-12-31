@@ -2976,6 +2976,17 @@ test("rain restarts (pause/resume, weather flips) reuse one 4 s loop buffer inst
   assert.equal(rainBufs(), 1, "three rain starts generated the 4 s buffer once");
 });
 
+test("the engine start fills the rain loop, so the first shower generates no noise in its own frame (#15620 A4)", () => {
+  const { GameAudio: A, ctx } = boot();
+  const { buffers } = observeBuffers(ctx);
+  A.init(); A.startEngine();
+  assert.equal(buffers.filter((b) => b.length === SR * 4).length, 1, "filled at race entry");
+  const before = buffers.length;
+  A.startRain(0.1);
+  assert.equal(buffers.length, before, "the first rain start allocates no buffer");
+  assert.ok([...live].some((n) => n.kind === "src" && n.loop && n.buffer && n.buffer.length === SR * 4), "and the rain plays");
+});
+
 test("stopRain fades the bed to under 1e-3 before its teardown disconnects it (#12602 R1)", () => {
   const { GameAudio: A, vctx, flushTimers } = boot();
   A.init(); A.startEngine();

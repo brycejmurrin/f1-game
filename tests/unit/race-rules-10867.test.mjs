@@ -146,6 +146,16 @@ test("G020: the same debt re-arms a lapped car once the leader has taken the fla
   assert.equal(lapped.pitArmed, true);
 });
 
+test("#16068: a lapped player hears the second-compound warning on the leader's count", () => {
+  const { pits, G, car } = bootPits(), L = G.track.total;
+  G.lapsTarget = 60;
+  const p = car({ human: true, local: true, lap: 54, prog: 53.5 * L, lastLap: 95 });
+  G.ranked.push({ lap: 58, prog: 57.5 * L, lastLap: 92 }, p);
+  assert.equal(pits.compoundDue(p), true, "leader on 58 of 60: three or four laps are left, not seven");
+  G.ranked.shift();
+  assert.equal(pits.compoundDue(p), false, "leading on lap 54 of 60, seven laps are left");
+});
+
 test("G020: a human plan is still advice, and a red flag is still not a pit window", () => {
   const { pits, G, car } = bootPits();
   const human = car({ human: true, local: true, isPlayer: true, lap: 6 });

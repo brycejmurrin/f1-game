@@ -111,8 +111,21 @@ const DataLive = (function () {
         : api.liveIntervals(sessionKey, intervalCursor
           || (seed ? null : new Date(at - LIVE_SEED_MS).toISOString())),
       // A delta too (#12554 A2): never the whole session's weather, never cached.
-      weather: api.liveWeather(sessionKey, state.weatherCursor)
+      weather: api.liveWeather(sessionKey, state.weatherCursor),
+      // The feeds stop at the last on-track order: penalties, DSQ and DNF live only in the published result (#16042).
+      result: seed && api.sessionResult ? api.sessionResult(sessionKey) : null
     };
+  }
+
+  /** The published result as LIVE rows, in RESULTS' order and with its status words; null when nothing is published. */
+  function officialOrder(rows) {
+    if (!Array.isArray(rows) || !rows.length) return null;
+    const at = (p) => p.pos == null ? Infinity : p.pos;
+    return rows.map((r) => {
+      const status = r.dsq ? "DSQ" : r.dns ? "DNS" : r.dnf ? "DNF" : null;
+      // Qualifying sends its gaps as a [Q1,Q2,Q3] triple: no one gap to draw.
+      return { num: r.num, pos: r.pos, timeDiff: status || (r.gap == null || Array.isArray(r.gap) ? undefined : r.gap) };
+    }).sort((a, b) => at(a) === at(b) ? 0 : at(a) - at(b));
   }
 
   function create({
@@ -302,15 +315,18 @@ const DataLive = (function () {
           settle(feed.weather),
           settle(positionReq),
           settle(F1API.sessionDrivers(meta.sessionKey)),
-          settle(intervalReq)
-        ]).then(batch => {
+          settle(intervalReq),
+          settle(feed.result || Promise.resolve(null))
+        ]).then(answers => {
           if (myGen !== liveRefreshGen) return;
           paintPhase();
           dataEl.setAttribute("aria-busy", "false");
+          // The result is extra: without it the track order still paints, under its own heading.
+          const batch = answers.slice(0, 4), official = answers[4].ok ? officialOrder(answers[4].value) : null;
           const failed = batch.filter((x) => !x.ok);
           const staleAt = stale.since();
           const gate = failed.find((x) => DataTabUtils.liveLockout(x.error));
-          if (failed.length === batch.length || gate) {
+          if ((failed.length === batch.length && (hadData || !official)) || gate) {
             if (!hadData) clear(dataEl);
             else {
               const oldFailure = dataEl.querySelector && dataEl.querySelector(".dh-error[data-refresh-error]");
@@ -359,22 +375,24 @@ const DataLive = (function () {
             dataEl.appendChild(partial);
           }
           const res = batch.map((x) => x.ok ? x.value : null);
-          const positions = mergePositionBatch(liveState, res[1]);
+          const track = mergePositionBatch(liveState, res[1]);
           const gaps = mergeIntervalBatch(liveState, res[3]);
-          if (positions && gaps) {
-            positions.forEach(p => {
+          if (track && gaps) {
+            track.forEach(p => {
               if (p.num != null && Object.prototype.hasOwnProperty.call(gaps, p.num)) {
                 p.timeDiff = gaps[p.num];
               }
             });
           }
-          sortControls = fillLive(dataEl, mergeWeatherBatch(liveState, res[0]), positions, res[2]) || {};
+          const positions = official || track;
+          sortControls = fillLive(dataEl, mergeWeatherBatch(liveState, res[0]), positions, res[2],
+            !official && phase === "COMPLETED" ? "LAST TRACK ORDER" : "CLASSIFICATION") || {};
           if (focusedSort && sortControls[focusedSort]) sortControls[focusedSort].focus({ preventScroll: true });
           dataEl.setAttribute("data-state", failed.length ? "partial" : staleAt != null ? "stale"
             : (positions && positions.length ? "ready" : "empty"));
           // A lockout discards the whole batch, even its successful requests.
           // Weather or drivers alone must keep the last accepted timing stamp.
-          const timed = batch[1].ok || batch[3].ok;
+          const timed = batch[1].ok || batch[3].ok || !!official;
           if (timed && staleAt == null) liveState.okAt = Date.now();
           if (liveState.okAt) {
             stamp.textContent = "updated " + new Date(liveState.okAt)
@@ -438,7 +456,7 @@ const DataLive = (function () {
       return refresh();
     }
 
-    function fillLive(body, weather, positions, drivers) {
+    function fillLive(body, weather, positions, drivers, heading) {
       if (weather) {
         const wx = el("div", "dh-livecard dh-weather");
         wx.appendChild(el("h3", "dh-section", "WEATHER"));
@@ -469,7 +487,7 @@ const DataLive = (function () {
 
       const sec = el("div", "dh-livecard");
       const head = el("div", "dh-class-head");
-      head.appendChild(el("h3", "dh-section", "CLASSIFICATION"));
+      head.appendChild(el("h3", "dh-section", heading));
       const sorts = el("div", "dh-sorts");
       const sortBtns = {};
       [["pos", "POS"], ["team", "TEAM"]].forEach(s => {
@@ -556,7 +574,8 @@ const DataLive = (function () {
     _mergeWeatherBatch: mergeWeatherBatch,
     _sessionStatus: sessionStatus,
     _sessionTimeLabel: sessionTimeLabel,
-    _liveFeedRequests: liveFeedRequests
+    _liveFeedRequests: liveFeedRequests,
+    _officialOrder: officialOrder
   };
 })();
 Object.freeze(DataLive);

@@ -15,6 +15,9 @@ import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
 
+// The idle stop (#15623 T9) runs on the same clock: fire() and liveTimers() mean the init and answer caps, fire(true) the idle one.
+const IDLE_MS = 60000;
+
 function page({ throwOn = null, clock = { t: 0 } } = {}) {
   const workers = [], timers = [], warns = [];
   const store = new Map([["apex26.buildWorker", "1"]]);
@@ -42,8 +45,8 @@ function page({ throwOn = null, clock = { t: 0 } } = {}) {
   });
   ctx.window = ctx;
   vm.runInContext(src, ctx, { filename: absSrc("js/track/build-client.js") });
-  const liveTimers = () => timers.filter((t) => t.live).map((t) => t.ms);
-  const fire = () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } };
+  const liveTimers = () => timers.filter((t) => t.live && t.ms !== IDLE_MS).map((t) => t.ms);
+  const fire = (idle = false) => { for (const t of [...timers]) if (t.live && (t.ms === IDLE_MS) === idle) { t.live = false; t.fn(); } };
   return { client: ctx.TrackBuildClient, workers, warns, liveTimers, fire, def };
 }
 const opts = { night: false, gridSlots: 20 }, gfx = {};

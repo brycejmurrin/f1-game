@@ -247,6 +247,33 @@ test("--adopt reads the head commit time: a quiet Cursor owner is adopted, a 59-
   assert.equal(g.out.at(-1), `gh-body refused: PR #7 lease is live (owner: ${owner}); the lease runs until 2026-12-09T05:00:00Z and the owner is quiet 59 min, under 60 (non-cloud). Nothing written.`);
 });
 
+test("an owner line with no until-time adopts after 2 h with no commit or comment, the unfilled template too", () => {
+  const ago = (min) => new Date(NOW - min * 60e3).toISOString();
+  const blank = "<host>:<session or agent id> until <ISO UTC, ≤ 4 h ahead: skill steward §Lane 3>";
+  const chk = (owner, headAt, { labels = [], comments = [] } = {}) => adoptCheck({ body: body(owner), labels, comments, number: 7, self: ME, headAt }, NOW);
+  for (const owner of [blank, "cursor:bc-8"]) {
+    assert.equal(chk(owner, ago(120)).quiet, "no until-time and no commit or comment for 120 min", owner);
+    const near = chk(owner, ago(119));
+    assert.equal(near.error, `refused: PR #7 lease is open (owner: ${near.owner}); no until-time: a commit or comment under 2 h old means the owner is alive (lease.md), and the newest is 119 min old. Nothing written.`);
+    assert.equal(chk(owner, null).ok, undefined, "no head time: nothing measures the quiet");
+    assert.equal(chk(owner, ago(300), { comments: [{ body: "still on it", created_at: ago(20) }] }).ok, undefined, "any comment counts");
+    assert.equal(chk(owner, ago(300), { labels: ["land"] }).ok, undefined, "landing still refuses");
+    assert.equal(chk(owner, ago(300), { labels: ["needs-decision"] }).ok, undefined, "parked still refuses");
+  }
+  assert.equal(chk("cloud:session_old", ago(300)).ok, undefined, "a cloud owner is asked with get_session");
+});
+
+test("--adopt reads the head commit time for the unfilled template owner line", () => {
+  const ago = (min) => new Date(NOW - min * 60e3).toISOString();
+  const blank = "<host>:<session or agent id> until <ISO UTC, ≤ 4 h ahead: skill steward §Lane 3>";
+  const f = fixture(blank, { headAt: ago(121) });
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.ok(f.out.some((l) => /open lease taken from a quiet non-cloud owner: no until-time .* 121 min/.test(l)), f.out.join("\n"));
+  const g = fixture(blank, { headAt: ago(119) });
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 1);
+  assert.deepEqual(g.writes, []);
+});
+
 // #12141: train #12174 kept leaving a green landing car out; the CI bot's left-out comment at the current head is a red car.
 const BOT = { login: "apex26-ci-7341[bot]", type: "Bot" };
 const leftOut = (head, { user = BOT, at = "2026-12-09T01:30:00Z", pr = 7, mark = "contextual" } = {}) => ({ user, created_at: at,

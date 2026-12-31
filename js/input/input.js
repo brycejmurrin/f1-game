@@ -45,13 +45,23 @@ const Input = (function () {
   const pushBoostToggle = () => { if (boostTogglePending.length < 8) boostTogglePending.push(1); };
   // Boolean edges shared by key, pad, remote and tap. camera is the cycle; cameraMenu is the hold.
   const edgeLatch = {
-    overtake: false, aero: false, shiftUp: false, shiftDown: false,
+    overtake: false, aero: false,
     camera: false, cameraMenu: false, recover: false, radio: false, mirror: false,
   };
-  const fireEdge = (id) => { edgeLatch[id] = true; };
+  // Gear taps in press order (cap 8): each tap is one gear, taken when the shift lock is clear (#14965 R4).
+  const shiftPending = [];
+  const clearShifts = () => { shiftPending.length = 0; };
+  const fireEdge = (id) => {
+    if (id !== "shiftUp" && id !== "shiftDown") edgeLatch[id] = true;
+    else if (shiftPending.length < 8) shiftPending.push(id);
+  };
+  const fire = (id) => () => fireEdge(id);
+  // Codes pressed since the last sample(), in press order: a press and release between two steps still drives one (#14965 R5).
+  const keyTaps = new Set();
+  const takeShift = (id) => shiftPending[0] === id && !!shiftPending.shift();
   const takeEdge = (id) => { const v = edgeLatch[id]; edgeLatch[id] = false; return v; };
   const clearEdge = (ids) => { for (let i = 0; i < ids.length; i++) edgeLatch[ids[i]] = false; };
-  const DRIVE_EDGE_IDS = ["overtake", "aero", "shiftUp", "shiftDown", "recover", "mirror"];
+  const DRIVE_EDGE_IDS = ["overtake", "aero", "recover", "mirror"];
   const VIEW_EDGE_IDS = ["camera", "cameraMenu", "radio"];   // clearEdges() runs every warming/paused frame: no per-call array
   const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1 };
   const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];
@@ -488,16 +498,16 @@ const Input = (function () {
   }
   // A button EDGE from the phone; the names are the pad's own action names.
   const REMOTE_EDGES = {
-    shiftUp: () => fireEdge("shiftUp"),
-    shiftDown: () => fireEdge("shiftDown"),
-    overtake: () => fireEdge("overtake"),
+    shiftUp: fire("shiftUp"),
+    shiftDown: fire("shiftDown"),
+    overtake: fire("overtake"),
     boost: pushBoostToggle,
-    aero: () => fireEdge("aero"),
-    camera: () => fireEdge("camera"),
-    cameraMenu: () => fireEdge("cameraMenu"),   // the phone's long-pressed CAM (#6271)
-    recover: () => fireEdge("recover"),
-    radio: () => fireEdge("radio"),
-    mirror: () => fireEdge("mirror"),
+    aero: fire("aero"),
+    camera: fire("camera"),
+    cameraMenu: fire("cameraMenu"),   // the phone's long-pressed CAM (#6271)
+    recover: fire("recover"),
+    radio: fire("radio"),
+    mirror: fire("mirror"),
     calib: () => { calibrate(); },
     pause: () => { const c = window.RaceCeremony?.get(); if (c?.playerDrives()) c.skip(); else if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
@@ -719,6 +729,7 @@ const Input = (function () {
   } = InputBindings.create({
     onKeysChanged() {
       heldKeys.clear();
+      keyTaps.clear();
       keyThrottleToggle = keyLookBackToggle = false;
       syncHeldKeys();
       // KeyBinds.create loads saved keys after CamModes.create painted titles (#14951).
@@ -1319,20 +1330,18 @@ const Input = (function () {
   function syncHeldKeys() {
     // Set iteration preserves press order, even across repeated keydowns. Releasing
     // one of two LEFT bindings must not give its priority to the older LEFT key.
-    keyLeft = keyRight = keyBrake = false;
-    let throttleKeyHeld = false, lookBackHeld = false;
+    const on = {};
     for (const code of heldKeys) {
-      switch (keyAction(code)) {
-        case "left": keyLeft = true; lastHeldSteer = -1; break;
-        case "right": keyRight = true; lastHeldSteer = 1; break;
-        case "brake": keyBrake = true; break;
-        case "throttle": throttleKeyHeld = true; break;
-        case "lookBack": lookBackHeld = true; break;
-      }
+      const act = keyAction(code);
+      on[act] = true;
+      if (act === "left") lastHeldSteer = -1;
+      if (act === "right") lastHeldSteer = 1;
     }
-    keyThrottle = throttleIsToggle() ? keyThrottleToggle : throttleKeyHeld;
-    keyLookBack = lookBackIsToggle() ? keyLookBackToggle : lookBackHeld;
+    keyLeft = !!on.left; keyRight = !!on.right; keyBrake = !!on.brake;
+    keyThrottle = throttleIsToggle() ? keyThrottleToggle : !!on.throttle;
+    keyLookBack = lookBackIsToggle() ? keyLookBackToggle : !!on.lookBack;
   }
+  function setHeldKeys(codes) { heldKeys.clear(); for (const c of codes) heldKeys.add(c); syncHeldKeys(); }
   // A remote press whose e.code is empty or an alias, re-presented under the code the bindings know.
   function remoteKey(e, code) {
     return /** @type {KeyboardEvent} */ (/** @type {unknown} */ ({ code, key: e.key, repeat: e.repeat, isTrusted: e.isTrusted,
@@ -1401,9 +1410,9 @@ const Input = (function () {
        Meta is in KEY_RESERVED so it can never be a binding, which makes
        treating it as "let go of everything" free of side effects. Alt gets the
        same treatment for Alt+Tab on Windows, for the same reason. */
-    if (down && (e.code === "MetaLeft" || e.code === "MetaRight" || e.code === "AltLeft" || e.code === "AltRight")) {
+    if (down && /^(Meta|Alt)(Left|Right)$/.test(e.code)) {
       heldKeys.clear();
-      keyLeft = keyRight = keyThrottle = keyBrake = keyLookBack = false;
+      keyTaps.clear();
       clearDriveToggles();
     }
     /* PAUSE AND BACK ARE COMMANDS, NOT DRIVING CONTROLS, so they sit ABOVE the
@@ -1484,7 +1493,10 @@ const Input = (function () {
       if (down && act === "brake" && TV.on) keyThrottleToggle = false;
       if (down) {
         // Only a fresh press latches: a repeat must not revive a hold a menu refused or a blur cleared (#14904).
-        if (!e.repeat) heldKeys.add(e.code);
+        if (!e.repeat) {
+          heldKeys.add(e.code);
+          keyTaps.delete(e.code); keyTaps.add(e.code);
+        }
         e.preventDefault();
       } else heldKeys.delete(e.code);
       syncHeldKeys();
@@ -1725,6 +1737,7 @@ const Input = (function () {
   // Physics does not unwind the ramps under Pause or its Resume countdown.
   // Centre released steering at hand-back while keeping any live contact.
   function clearReleasedSteering() {
+    keyTaps.clear();   // a tap made under the menu or the countdown is not a press on the track
     if (keySteerVal === 0 || (keySteerVal < 0 ? !keyLeft : !keyRight)) { keySteerVal = 0; keySteerT = 0; }
     if (!activeTouch) { touchSteerVal = 0; touchSteerT = 0; }
     if (!btnSteerLeft && !btnSteerRight) { btnSteerVal = 0; btnSteerT = 0; }
@@ -2437,7 +2450,7 @@ const Input = (function () {
     const wasMenu = _navLatch === 1;
     const menu = !!(_navLatch = window.UiLayers?.anyOpen()?1:0);
     if (menu !== _menuWasOpen && activeTouch) { dragFilterClear(); updateDragAnchor(activeTouch); }
-    if (menu && !_menuWasOpen) clearDriveToggles();
+    if (menu && !_menuWasOpen) { clearDriveToggles(); clearShifts(); }   // an online pause never reaches the paused gate
     _menuWasOpen = menu;
     const inRace = !!window.UiLayers?.inRace?.();
     if (_wasInRace && !inRace) clearDriveToggles();
@@ -2501,25 +2514,16 @@ const Input = (function () {
   // it across calls (game.js updateCar re-assigns S.drive every step; cooldownDrive reads it locally).
   const _sample = { steer: 0, throttle: false, brake: false, throttleLevel: 0, brakeLevel: 0 };
   function sample(stepDt) {
+    // Taps count as held for this one sample, newest last; then back to the keys that are really down.
+    const held = keyTaps.size ? [...heldKeys] : null;
+    if (held) { setHeldKeys([...held.filter((c) => !keyTaps.has(c)), ...keyTaps]); keyTaps.clear(); }
     const thr = Input.throttleLevel();
     _sample.steer = Input.steer(stepDt); _sample.throttle = Input.throttle(); _sample.brake = Input.braking();
     _sample.throttleLevel = clamp(thr, 0, 1); _sample.brakeLevel = clamp(Input.brakeLevel(), 0, 1);
+    if (held) setHeldKeys(held);
     return _sample;
   }
 
-  function consumeBoostToggle() {
-    return boostTogglePending.shift() === 1;
-  }
-
-  function consumeOvertake() { return takeEdge("overtake"); }
-  function consumeAeroToggle() { return takeEdge("aero"); }
-  function consumeShiftUp() { return takeEdge("shiftUp"); }
-  function consumeShiftDown() { return takeEdge("shiftDown"); }
-  function consumeCameraCycle() { return takeEdge("camera"); }
-  function consumeCameraMenu() { return takeEdge("cameraMenu"); }
-  function consumeRecover() { return takeEdge("recover"); }
-  function consumeRadio() { return takeEdge("radio"); }
-  function consumeMirror() { return takeEdge("mirror"); }
 
   /* HELD, not edged: the mirror is only up while the control is down.
      KEY AND PAD ONLY. There was an on-screen LOOK button in the tap column too;
@@ -2917,10 +2921,10 @@ const Input = (function () {
     }, function (l) { btnThrottleVal = l; noteTouchDrive(l); }, { button: "gas", sibling: "btn-brake" });
     wireHold("btn-brake", function (v) { btnBrake = v; }, function (l) { btnBrakeVal = l; noteTouchDrive(l); }, { button: "brake", sibling: "btn-throttle" });
     wireTap("btn-boost", pushBoostToggle);
-    wireTap("btn-ot", () => fireEdge("overtake"));
-    wireTap("btn-aero", () => fireEdge("aero"));
-    wireTap("shift-up", () => fireEdge("shiftUp"));
-    wireTap("shift-down", () => fireEdge("shiftDown"));
+    wireTap("btn-ot", fire("overtake"));
+    wireTap("btn-aero", fire("aero"));
+    wireTap("shift-up", fire("shiftUp"));
+    wireTap("shift-down", fire("shiftDown"));
     InputHoldButtons.hudTouchTap(document.getElementById("hud-restore"));
     wireHold("btn-steer-left", function (v) {
       if (v && !btnSteerLeft) btnSteerLeftSeq = ++btnSteerSeq;
@@ -3039,7 +3043,6 @@ const Input = (function () {
     btnSteerVal = 0; btnSteerT = 0;
     btnSteerSeq = btnSteerLeftSeq = btnSteerRightSeq = 0;
     // speedStdOverride stays: only setSpeedStd(null) unpins (#12884).
-    keyLeft = keyRight = keyBrake = keyThrottle = false;
     keySteerVal = 0;
     keySteerT = 0;
     tiltSteerVal = 0;
@@ -3048,8 +3051,7 @@ const Input = (function () {
     oeInit = false; oePrev = 0; oeDPrev = 0;
     clearEdges();
     releasePadDrive();
-    keyLookBack = false;
-    clearDriveToggles();
+    clearDriveToggles();   // syncs the key flags to the emptied heldKeys
     haptics.stop();   // else rumble runs on up to 5 s (#11002)
     lookMouseOff();
     clearRemoteControls();   // paired remotes may take control again with their next fresh sample
@@ -3079,6 +3081,8 @@ const Input = (function () {
      it is only consumed in state "race", so a grid press waited for green. */
   function clearDriveEdges() {
     boostTogglePending.length = 0;
+    clearShifts();
+    keyTaps.clear();
     // Mirror is only consumed once the race is running, so a grid press would toggle it at green.
     clearEdge(DRIVE_EDGE_IDS);
   }
@@ -3164,17 +3168,17 @@ const Input = (function () {
     brakeLevel,
     // Raw on-screen button levels, ungated by menus: the LEARN thumb trainer reads the race buttons over its own layer.
     touchLevels: () => ({ brake: btnBrake ? btnBrakeVal : 0, gas: touchThrottleLevel(), left: btnSteerLeft ? btnSteerLeftVal : 0, right: btnSteerRight ? btnSteerRightVal : 0 }),
-    consumeBoostToggle,
-    consumeOvertake,
-    consumeAeroToggle,
-    consumeShiftUp,
-    consumeShiftDown,
-    consumeCameraCycle,
-    consumeCameraMenu,
-    consumeRecover,
-    requestRecover: () => fireEdge("recover"),   // pause card RECOVER CAR: touch has no R key
-    consumeRadio,
-    consumeMirror,
+    consumeBoostToggle: () => boostTogglePending.shift() === 1,
+    consumeOvertake: () => takeEdge("overtake"),
+    consumeAeroToggle: () => takeEdge("aero"),
+    consumeShiftUp: () => takeShift("shiftUp"),
+    consumeShiftDown: () => takeShift("shiftDown"),
+    consumeCameraCycle: () => takeEdge("camera"),
+    consumeCameraMenu: () => takeEdge("cameraMenu"),
+    consumeRecover: () => takeEdge("recover"),
+    requestRecover: fire("recover"),   // pause card RECOVER CAR: touch has no R key
+    consumeRadio: () => takeEdge("radio"),
+    consumeMirror: () => takeEdge("mirror"),
     lookingBack,
     lookStick,
     lookMouseHeld,
@@ -3250,7 +3254,7 @@ const Input = (function () {
     physicalPadAvailable: () => physicalPadAvailable,
     pickPad,
     onPointerKindChange,
-    clearEdges, clearDriveEdges,
+    clearEdges, clearDriveEdges, clearShifts,
     get padConnected() { return padConnected; },
     get gyroSeen() { return localTiltFresh(); },
     get gyroDenied() { return gyroDenied; },

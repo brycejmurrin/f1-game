@@ -67,16 +67,17 @@ test("control: with no latch the same chaser IS covered against (the probe can s
 // Judged by the lateral bias, against the same run with nobody behind. The chaser is 12 m back, outside the
 // separation scan's push, and a slower car, so the defender never concedes the cover to a pace edge.
 const DEFEND_M = 0.26;   // about 70 % of the 0.38 m measured; unchased the bias is 0
-async function defendBias(dx, chased) {
+async function defendBias(dx, chased, traits = {}, back = 12) {
   const A = g.apex;
   await g.race("monza");
   A.jump(0.1, 40, 0);
   A.headless(true);
   A.reset(0.3, 0, 0);
   const sp = 60;
-  const [si, ci] = A.rivals([{ dProg: -400, dx: 0, speed: sp }, { dProg: chased ? -412 : -800, dx, speed: sp }]);
+  const [si, ci] = A.rivals([{ dProg: -400, dx: 0, speed: sp }, { dProg: chased ? -400 - back : -800, dx, speed: sp }]);
   const S = g.G.cars[si], C = g.G.cars[ci];
   C.phaseRoll = S.phaseRoll; C.tierV = S.tierV; C.skill = S.skill * 0.93;
+  Object.assign(S, traits);
   for (let i = 0; i < 20; i++) {
     A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
     S.speed = sp; C.speed = sp;
@@ -94,6 +95,23 @@ for (const dx of [1.5, -1.5]) {
     assert.ok(moved > DEFEND_M, `moved ${moved.toFixed(3)} m toward side ${r.side} (chased ${r.bias}, unchased ${free.bias})`);
   });
 }
+
+// ── #14976 R8: one driver's own craft and awareness change what the car does ──
+test("#14976 R8: in the same duel a crafty defender covers further than a clumsy one", async () => {
+  const move = async (craft) => {
+    const r = await defendBias(1.5, true, { craft }), free = await defendBias(1.5, false, { craft });
+    return r.bias - free.bias;
+  };
+  const clumsy = await move(0.2), crafty = await move(1);
+  assert.ok(clumsy > 0, `precondition: the clumsy driver still covers (${clumsy} m)`);
+  assert.ok(crafty > clumsy * 1.5, `craft 1 moved ${crafty.toFixed(3)} m, craft 0.2 ${clumsy.toFixed(3)} m`);
+});
+
+test("#14976 R8: an aware defender covers a chaser half a second back, a dull one does not", async () => {
+  const at = (awareness) => defendBias(1.5, true, { awareness }, 30);   // 30 m at 60 m/s
+  assert.equal((await at(1)).side, 1, "awareness 1 (0.7 s window) covers");
+  assert.equal((await at(0)).side, 0, "awareness 0 (0.35 s window) has not reacted yet");
+});
 
 // ── #5557 finding 5: a blue-flagged AI steps AWAY from the car lapping it ────
 // game.js picked the yield side from room alone. A lapper 6 m back is outside
@@ -212,4 +230,31 @@ test("#14775: a car a lap down held 15 m behind builds no pressure; one on the l
   assert.equal(lapped.near, 180, "the lapped car was held 15 m behind");
   assert.ok(lead.pressT > 2.5, `lead-lap chaser: pressT ${lead.pressT}`);
   assert.equal(lapped.pressT, 0, `lapped chaser: pressT ${lapped.pressT}`);
+});
+
+// ── #16068: the car lapping us is no pressure and gets no cover ──────────────
+test("#16068: an AI a lap down does not cover the line against the car lapping it", async () => {
+  const cover = async (lapsUp) => {
+    const A = g.apex, AD = g.sandbox.AiDrive, pull = AD.defendPull;
+    await g.race("monza");
+    A.jump(0.1, 40, 0);
+    A.headless(true);
+    A.reset(0.3, 0, 0);
+    const [li, ci] = A.rivals([{ dProg: -400, dx: 0, speed: 60 }, { dProg: -415, dx: 1.2, speed: 60 }]);
+    const L = g.G.cars[li], C = g.G.cars[ci], T = g.G.track.total;
+    let asked = 0, covered = 0;
+    AD.defendPull = (q) => { const out = pull(q); if (q.other === C) { asked++; if (out) covered++; } return out; };
+    try {
+      for (let i = 0; i < 60; i++) {   // 1 s: inside the shortest let-pass patience
+        L.speed = 60; C.speed = 64; C.x = L.x + 1.2;
+        C.prog = L.prog - 15 + lapsUp * T; C.s = ((L.s - 15) % T + T) % T;
+        A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+      }
+    } finally { AD.defendPull = pull; A.headless(false); }
+    return { asked, covered, side: L.defendSide || 0, pressT: L.pressT };
+  };
+  const lead = await cover(0), lapper = await cover(1);
+  assert.ok(lead.covered > 0, `control: a rival for position is covered (${JSON.stringify(lead)})`);
+  assert.ok(lapper.asked > 0, "the lapper was the car behind");
+  assert.deepEqual([lapper.covered, lapper.side, lapper.pressT], [0, 0, 0], JSON.stringify(lapper));
 });

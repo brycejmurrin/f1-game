@@ -37,18 +37,6 @@ var RivalAudio = (() => {
   function gameAudio() {
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
   }
-  const AUDIO_LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
-  function publishAudioLayer(name, hooks) {
-    const ga = gameAudio();
-    if (ga && typeof ga.registerLayer === "function") ga.registerLayer(name, hooks);
-    else if (ga) {
-      const q = ga._layerQueue || (ga._layerQueue = []);
-      let at = -1;
-      for (let i = 0; i < q.length; i++) if (q[i].name === name) { at = i; break; }
-      const row = { name: name, hooks: hooks };
-      if (at >= 0) q[at] = row; else q.push(row);
-    }
-  }
   function engineVoiceCap() {
     try {
       const ga = gameAudio();
@@ -993,9 +981,8 @@ var RivalAudio = (() => {
   }
 
   const layerHooks = { order: 10, idle(on) { idle(on); } };
-  publishAudioLayer("rivals", layerHooks);
+  globalThis.GameAudioSignal?.publishLayer?.("rivals", layerHooks);
   const api = { create, attach, detach, silence, setMix, sprayAhead, idle, engineVoices,
     _test: Object.freeze({ passByState, passByVoices, rearCutoff, trackPlayer, playerPass: () => pass }) };
-  if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
   return api;
 })();

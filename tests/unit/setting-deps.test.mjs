@@ -281,6 +281,16 @@ test("an owner-greyed control shows its reason (or links the owner's status) and
   }
 });
 
+test("#15651: a race-only control greyed in the menu says how to reach it", () => {
+  for (const id of ["pm-hidehud", "pm-lighting", "pm-camtune", "pm-flyby"]) {
+    const h = boot(), [b] = buildTarget(h, id);
+    b.disabled = true;
+    h.Deps.refresh();
+    const why = (b.getAttribute("aria-describedby") || "").split(" ").map((x) => h.d.getElementById(x)).filter((r) => r && !r.hidden).map((r) => r.textContent);
+    assert.deepEqual(why, ["Start a race first"], id);
+  }
+});
+
 test("Spotify shares one account hint and follows saved state while a client ID is being edited", () => {
   const h = boot(), wrap = h.el("details", "as-sp-wrap"), input = h.el("input", "as-sp-id", wrap);
   const group = h.el("div", "", wrap);
@@ -716,4 +726,22 @@ test("a blocked TEST MIX says SOUND is off only when it is", () => {
       .map((id) => h.d.getElementById(id)?.textContent);
     assert.deepEqual(reasons, [text], `SOUND aria-pressed=${pressed}`);
   }
+});
+
+test("#16081 K2: a locked GRID row names the career's rule in a career, SEASON SETUP in a Season", () => {
+  const h = boot(), title = h.el("h2", "dlg-racesettings");
+  const [control] = buildTarget(h, "rs-quali");
+  const why = () => h.d.getElementById("rs-quali-why");
+  control.disabled = true;
+  for (const [flow, text] of [["career", "Career races always use qualifying"], ["season", "Set by SEASON SETUP"]]) {
+    title.dataset.flow = flow;
+    h.Deps.refresh();
+    assert.equal(why().textContent, text, flow);
+    assert.ok(control.getAttribute("aria-describedby").split(" ").includes(why().id), `${flow}: the reason is read with the control`);
+  }
+  title.dataset.flow = "gp";
+  control.disabled = false;   // a one-off race: race-settings.js leaves the row unlocked
+  h.Deps.refresh();
+  assert.equal(why().hidden, true);
+  assert.equal(control.getAttribute("aria-describedby"), null);
 });

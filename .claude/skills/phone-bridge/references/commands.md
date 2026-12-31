@@ -177,7 +177,7 @@ assist: it starts only from this command and lets go on `stop`, a pause, a quit,
 END TIME TRIAL, no human (Bryce on the title screen; one comment, ~2-3 min to the reply):
 
 ```apex-cmd
-{"cmd":"batch","args":{"steps":[{"cmd":"nav","args":{"flow":"tt","track":"monza"}},{"cmd":"drive","args":{"to":"box"}},{"cmd":"tap","args":{"id":"hud-end-session","waitMs":3000,"until":"garage","ms":10000}},{"cmd":"tap","args":{"id":"cs-arrival-skip","waitMs":5000}},{"cmd":"wait","args":{"ms":1000}},{"cmd":"screen"},{"cmd":"snap","args":{"w":320}}]}}
+{"cmd":"batch","args":{"steps":[{"cmd":"nav","args":{"flow":"tt","track":"monza"}},{"cmd":"drive","args":{"to":"box"}},{"cmd":"tap","args":{"id":"hud-end-session","waitMs":3000}},{"cmd":"tap","args":{"id":"hud-end-session","until":"garage","ms":10000}},{"cmd":"tap","args":{"id":"cs-arrival-skip","waitMs":5000}},{"cmd":"wait","args":{"ms":1000}},{"cmd":"screen"},{"cmd":"snap","args":{"w":320}}]}}
 ```
 
 From ANY screen (a race running, the pause menu, a sheet open), the same check with no human at all. First, back
@@ -214,8 +214,8 @@ is a PR, never a comment). It is an ACTION, ≤ 40 steps and 10 min, and answers
 `{plan, args, ok, failed, ms, steps:[{i, cmd, ok, ms, value|error|skipped}]}`. It stops at the first failing step
 (`failed` = its index). A big step value is cut to `{cut, head}` so the summary fits `MAX_REPLY`. The deny-lists hold
 inside a plan; `plan batch reload path bench` cannot be steps.
-- `ttEndGarage {track="monza"}`: nav tt → drive to box → when `hud-end-session` visible → tap it → when screen
-  garage → tap `cs-arrival-skip` if shown → screen → snap w 320.
+- `ttEndGarage {track="monza"}`: nav tt → drive to box → when `hud-end-session` visible → tap it, then tap again to confirm
+  → when screen garage → tap `cs-arrival-skip` if shown → screen → snap w 320.
 - `raceSample {track="monza", seconds=10 (1-60)}`: display → geom → call race → when screen race → call go → wait
   3000 → frames → call perf.
 - `soakRestarts {track="monza", cycles=3 (1-5)}`: per cycle call race → when screen race → call go → wait 3000 →

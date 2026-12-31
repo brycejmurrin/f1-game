@@ -2,9 +2,14 @@
 // One of five per-tool files split from capture-tools-regressions.test.mjs (T1-10, #3043); no browser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import vm from 'node:vm';
-import { screenshotPresentedCanvas, awaitCaptureReady, mutateCaptureScene, withCaptureRendering, screenshotNativeCanvas } from '../../tools/shot/probe-page.mjs';
+import sharp from 'sharp';
+import { absSrc } from '../helpers/abs-src.mjs';
+import { glxSoftHarness } from '../helpers/glx-soft-harness.mjs';
+import { mkTmpDir } from '../helpers/tmp-dir.mjs';
+import { crossTrackFrameWriter, screenshotPresentedCanvas, awaitCaptureReady, mutateCaptureScene, withCaptureRendering, screenshotNativeCanvas } from '../../tools/shot/probe-page.mjs';
 import { waitCaptureFrame } from '../../tools/shot/apex-capture.mjs';
 
 test('successful and rejected CDP capture clear deadline and detach session', async () => {
@@ -234,4 +239,49 @@ test('timed-out native presentation cannot later start a readback or pause its o
   assert.equal(paused, false); complete('frame');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(reads, 0); assert.equal(paused, false);
+});
+
+// #15923: the REAL js/render/glx/soft.js behind a fake page. `cover` is the race-entry cover that defers a passive readback.
+for (const frameBetweenCalls of [true, false]) {
+  test(`GLX: the first shot after a warm track switch reads the new track (frame between calls: ${frameBetweenCalls})`, async () => {
+    const ABU_DHABI = 60, ALBERT_PARK = 180;
+    let cover = false, overlay = null;
+    const scene = { pixel: ABU_DHABI, defer: () => cover };
+    const { soft, display } = glxSoftHarness(scene);
+    display.getContext().putImageData = (img) => { overlay = img.data[0]; };
+    const context = vm.createContext({ GLX: { ...soft, softPresent: soft.isEnabled }, window: {}, setTimeout, clearTimeout, Date, scene });
+    const present = () => { soft.blitIfDue(); cover = false; };   // a presented race frame lowers the cover
+    const page = { evaluate: async (fn, arg) => {
+      context.payload = arg;
+      const loop = setInterval(present, 1);
+      try { return await vm.runInContext('(' + fn.toString() + ')(payload)', context, { filename: absSrc('tools/shot/probe-page.mjs') }); }
+      finally { clearInterval(loop); if (frameBetweenCalls) present(); }
+    } };
+    const moveTo = (pixel) => { scene.pixel = pixel; GLX.invalidateSoftPresent(); };   // snapCam()'s passive arm
+    await mutateCaptureScene(page, moveTo, ABU_DHABI);
+    await awaitCaptureReady(page, { timeoutMs: 1000 });
+    assert.equal(overlay, ABU_DHABI);
+    cover = true;
+    await mutateCaptureScene(page, moveTo, ALBERT_PARK);
+    assert.equal((await awaitCaptureReady(page, { timeoutMs: 1000 })).mode, 'synchronous-generation');
+    assert.equal(overlay, ALBERT_PARK, 'ready means the overlay holds the requested scene');
+  });
+}
+
+test('a frame pixel-identical to the previous track\'s last frame is refused before it is written (#15923)', async () => {
+  const dir = mkTmpDir('stale-track-frame-');
+  const file = (name) => join(dir, name);
+  const image = (r, compressionLevel = 6) => sharp({ create: { width: 8, height: 8, channels: 3, background: { r, g: 9, b: 9 } } }).png({ compressionLevel }).toBuffer();
+  const save = crossTrackFrameWriter();
+  await save(file('abu-10'), await image(50), { track: 'abudhabi', name: 'landmark-10' });
+  const stale = await image(50, 0);
+  assert.notDeepEqual(stale, await image(50), 'same pixels, other bytes');
+  for (const name of ['landmark-01', 'landmark-01']) {   // a retry of the same stale canvas is refused again
+    await assert.rejects(save(file('albert-01'), stale, { track: 'albert_park', name }), { code: 'stale_track_frame', message: /abudhabi\/landmark-10/ });
+  }
+  assert.equal(existsSync(file('albert-01')), false);
+  await save(file('albert-01'), await image(90), { track: 'albert_park', name: 'landmark-01' });
+  await assert.rejects(save(file('albert-02'), stale, { track: 'albert_park', name: 'landmark-02' }), /abudhabi/);
+  await save(file('albert-03'), await image(90), { track: 'albert_park', name: 'landmark-03' });   // one track may repeat a view
+  await assert.rejects(save(file('and-01'), await image(90), { track: 'anderstorp', name: 'landmark-01' }), /albert_park\/landmark-03/);
 });

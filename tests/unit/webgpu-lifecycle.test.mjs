@@ -1205,6 +1205,52 @@ test("WebGPU packed uniforms expose tuner defaults, offsets, and extreme uploads
   assert.ok(Math.abs(composite[55]) < 1e-6, "gain.w is carReflect, gated to 0 with the SSR pass skipped");
 });
 
+// The WGX half of glx-tlx-knob-defaults.test.mjs: wgx.js restates each default as a literal, so only the packed
+// numbers can be compared with TUNE_DEFS. Float lanes of the frame uniform, per knob id.
+const FRAME_KNOB_LANES = {
+  ambientMul: [28, 29, 30, 32, 33, 34], fogDensityMul: [48], keyMul: [52], glowAmp: [53], shadowStr: [73], moonShadow: [73],
+  shadowBias: [75], bounceK: [76], fogTint: [77], mistDensity: [78], mistHeight: [79], pcssPen: [80], shadowTintAmt: [81],
+  specKnee: [83], cloudShadowDim: [86], mistShare: [87], shadowRange: [91], wetDark: [92], carSparkle: [94], fogSunCore: [95],
+  fogClip: [112], carSunGlint: [113], neonBoost: [114], lampNearClamp: [115], matTexMix: [135], ambContactDark: [136],
+  lampWallSpill: [137], windowSunFlash: [138], skyRimGlow: [139], puddles: [141], windDir: [142, 143], windSpeed: [150],
+};
+
+test("WGX packs every shared lit knob at its own lanes, and its TUNE_DEFS def when frame.tune lacks it", async () => {
+  const DEFS = Object.fromEntries(vm.runInNewContext(`${KNOBS_SOURCE}\n;LightKnobs`, {}, { filename: absSrc("js/lighting/knobs.js") }).TUNE_DEFS.map((d) => [d.id, d.def]));
+  const h = makeGpuHarness();
+  const gfx = await h.create();
+  gfx.resize();
+  const pack = () => gfx.createTextureArray(1, [new Uint8Array([128, 128, 128, 255])], 17);
+  gfx.setMaterialMaps({ albedo: pack(), normal: pack(), scales: new Float32Array(17).fill(2) });
+  // Unit amounts under the multipliers and a full key light; MOON SHADOWS shows on a dim clear night instead.
+  const day = { ambientSky: [1, 1, 1], ambientGround: [1, 1, 1], fogDensity: 1, groundMist: 1, sunColor: [1, 1, 1] };
+  const night = { ...day, sunColor: [0, 0, 0], moonGate: 1 };
+  const packed = (frame) => {
+    assert.equal(gfx.begin(frame), true);
+    gfx.present({});
+    return h.writes.filter((w) => w.buffer.desc.size === 672).at(-1).values;
+  };
+  const rad = Math.PI / 180;
+  const lanesFor = {
+    moonShadow: (v) => [DEFS.shadowStr * v],
+    windDir: (v) => [Math.cos(v * rad), Math.sin(v * rad)],
+  };
+  const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+  for (const [id, lanes] of Object.entries(FRAME_KNOB_LANES)) {
+    const frame = id === "moonShadow" ? night : day;
+    const want = lanesFor[id] || ((v) => lanes.map(() => v));
+    const probe = DEFS[id] * 0.5 + 0.2;
+    const base = packed({ ...frame, tune: {} }), moved = packed({ ...frame, tune: { [id]: probe } });
+    for (const [got, v, what] of [[base, DEFS[id], "no tune"], [moved, probe, `tune.${id} = ${probe}`]])
+      want(v).forEach((w, i) => assert.ok(near(got[lanes[i]], w), `WGX ${id}, ${what}: float ${lanes[i]} is ${got[lanes[i]]}, expected ${w}`));
+    const changed = moved.map((v, i) => (near(v, base[i]) ? -1 : i)).filter((i) => i >= 0);
+    assert.deepEqual(changed, lanes, `WGX: ${id} moves another knob's lane`);
+  }
+  // With no pack bound the baked mix is 0 whatever the knob says (GLX: matAlbedoTex ? mix : 0).
+  gfx.setMaterialMaps(null);
+  assert.equal(packed({ ...day, tune: { matTexMix: 0.75 } })[135], 0, "no albedo array, no baked mix");
+});
+
 test("WebGPU SkyU packs GLX-parity sky knobs at the expected lanes", async () => {
   // SkyU grew from 224 → 240 (mat4 64 + 11 vec4 176) for the p5 cloudDef lane.
   assert.match(CHUNKS_SOURCE, /SKY_UNIFORM_BYTES:\s*240/);

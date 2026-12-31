@@ -98,7 +98,7 @@ store.subscribe((change) => {
 });
 
 const retrySave = () => {
-  const readOnlySave = (r) => r && (r.reason === "ended" || r.reason === "calendar-unavailable" || r.reason === "unknown circuit");
+  const readOnlySave = (r) => r && (r.reason === "ended" || r.reason === "newer-version" || r.reason === "calendar-unavailable" || r.reason === "unknown circuit");
   const saves = [];
   const career = typeof Career === "undefined" ? null : Career;
   if (career?.data?.() &&
@@ -565,6 +565,11 @@ const leavePracticePick = () => {
 };
 const ttChrome = () => G.timeTrial && !practicePick();
 const dailyCur = () => G.daily?.current();
+/** Will this pick race at night? A staged challenge brings its own hour (#16042); "default" keeps the circuit's. */
+const nightPick = (t) => {
+  const p = ttChrome() ? dailyCur() : null;
+  return p && p.trackId === t.id && p.tod && p.tod !== "default" ? p.tod === "night" : !!t.night;
+};
 // The circuit whose ♥ the player just cleared while it was the selected one. It
 // stays on the strip, and selected, until another is picked or the chip changes:
 // snapping off it moved the selection under the CIRCUIT DETAIL sheet still
@@ -1345,12 +1350,13 @@ function updateTrackPreview() {
       }
     }
   }
-  els.selPreviewName.textContent = t.name + (t.night ? " ☾" : "");
+  const night = nightPick(t);
+  els.selPreviewName.textContent = t.name + (night ? " ☾" : "");
   els.selPreviewGp.textContent = G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
   const factsEl = document.getElementById("sel-preview-facts");
   if (factsEl) {
     const kinds = [];
-    if (t.night) kinds.push(["trb trb-night", "NIGHT RACE"]);
+    if (night) kinds.push(["trb trb-night", "NIGHT RACE"]);
     if (t.street) kinds.push(["trb trb-street", "STREET CIRCUIT"]);
     if (classicBadge(t, seasonIds())) kinds.push(["trb trb-classic", "CLASSIC"]);
     if (t.custom) kinds.push(["trb trb-custom", "CUSTOM CIRCUIT"]);

@@ -419,10 +419,20 @@ export function readMain(v, ops, { get, log }) {
 export const ADOPTABLE = ["lapsed", "released", "none"];
 /** A Codex owner's lease may also be taken while live or open: subject to the scoped takeover authority in vendors.md §Codex. */
 export const ADOPTABLE_CODEX = ["live", "open"];
+/** Minutes without a commit or any comment after which an owner line with no until-time (the unfilled template too) is
+ *  gone. A `cloud:` owner is asked with get_session instead (lease.md §When to adopt). */
+export const OPEN_QUIET_MIN = 120;
+const openQuietMin = (headAt, comments, now) => {
+  const head = Date.parse(headAt || "");
+  if (!Number.isFinite(head)) return null;
+  const times = comments.map((c) => Date.parse(c?.created_at || "")).filter(Number.isFinite);
+  return Math.floor((now - Math.max(head, ...times)) / 60e3);
+};
 
 /** Whether `self` may adopt PR `number`: { ok, state, owner, until, mine?, quiet? } or { error }. `headAt` is the head
  *  commit's ISO time: a live non-`cloud:` lease whose owner is quiet OWNER_LEASE_QUIET_MIN min (ownerLiveness, #11975)
- *  is adoptable, `quiet` naming why. `ownerArchived` (#13401 R6) is the `cloud:` session the adopter's get_session read
+ *  is adoptable, `quiet` naming why; so is a non-`cloud:` owner line with no until-time after OPEN_QUIET_MIN min with
+ *  no commit or comment. `ownerArchived` (#13401 R6) is the `cloud:` session the adopter's get_session read
  *  archived or ended: when it is the lease's own owner, the lease is void whatever its state or until-time (nothing
  *  can resume an archived session), `void` naming why; a park label or a green `land` car still refuses later in
  *  adoptMain. `hostOut` (#14319) is Bryce's `host-out:<host>` event (hostOutEvent): a live or open lease of that host
@@ -444,10 +454,12 @@ export function adoptCheck({ body, labels = [], comments = [], number, self, hea
   // lease.md non-cloud quiet rule: the one liveness test decides a live Cursor or Grok lease (#11975).
   const live = state === "live" ? ownerLiveness({ owner, until, headAt, comments }, now) : null;
   if (live?.verdict === "gone") return { ...base, ok: true, quiet: live.why };
+  const openQuiet = state === "open" && !/^cloud:/i.test(key) && !labels.some((l) => PARK_LABELS.includes(l)) ? openQuietMin(headAt, comments, now) : null;
+  if (openQuiet !== null && openQuiet >= OPEN_QUIET_MIN) return { ...base, ok: true, quiet: `no until-time and no commit or comment for ${openQuiet} min` };
   const quiet = live && live.host !== "cloud" ? ownerQuietMin({ owner, headAt, comments }, now) : undefined;
   const why = state === "parked" ? "a park label (needs-decision / blocked) still stands"
     : state === "landing" ? "it carries `land`: re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land)"
-    : state === "open" ? "no until-time: a commit or comment under 2 h old means the owner is alive (lease.md)"
+    : state === "open" ? `no until-time: a commit or comment under 2 h old means the owner is alive (lease.md)${openQuiet === null ? "" : `, and the newest is ${openQuiet} min old`}`
     : quiet === null ? `the lease runs until ${until} and no head time or owner comment measures its quiet (non-cloud)`
     : quiet !== undefined ? `the lease runs until ${until} and the owner is quiet ${quiet} min, under ${OWNER_LEASE_QUIET_MIN} (non-cloud)`
     : `the lease runs until ${until}`;
@@ -723,11 +735,12 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   if (c.error || !Array.isArray(c.json)) return log(`gh-body: reading #${n} comments failed: ${c.error || "not a list"}`), 3;
   const labels = prLabels(r.json);
   const sha = r.json.head?.sha;
-  // The head commit's time feeds the non-cloud quiet rule (#11975); read only for a foreign non-cloud lease.
+  // The head commit's time feeds the non-cloud quiet rules (#11975); read only for a foreign non-cloud owner line.
   const { owner: held } = handoffLease(cur);
   const foreign = /^[a-z][a-z-]*:/i.test(leaseOwnerKey(held) || "") && !/^cloud:/i.test(leaseOwnerKey(held)) && !sameOwner(leaseOwnerKey(held), owner);
+  const blank = !/^(-|none\b)/i.test(held) && !/^cloud:/i.test(leaseOwnerKey(held)) && !sameOwner(leaseOwnerKey(held), owner);
   let headAt = null;
-  if (foreign && /^[a-f0-9]{7,40}$/.test(sha || "")) {
+  if ((foreign || blank) && /^[a-f0-9]{7,40}$/.test(sha || "")) {
     const hc = commit(sha);
     if (hc.error) return log(`gh-body: reading #${n} head commit failed: ${hc.error}; nothing written`), 3;
     headAt = hc.json?.commit?.committer?.date || null;
@@ -749,7 +762,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     log(`gh-body: #${n} ${held} lease taken under ${grant}: draft, head ${sha.slice(0, 7)} checks green, ready-gate 0`);
   }
   if (chk.hostOut) log(`gh-body: #${n} ${chk.state} lease taken: ${chk.hostOut}`);
-  if (chk.quiet) log(`gh-body: #${n} live lease taken from a quiet non-cloud owner: ${chk.quiet}`);
+  if (chk.quiet) log(`gh-body: #${n} ${chk.state} lease taken from a quiet non-cloud owner: ${chk.quiet}`);
   const existing = ADOPTION.exec(cur);
   // Steward §After land: a `landing` lease is re-owned before its until-time only on a red car (#10559).
   let red = chk.mine ? redReasonOf(existing) : null;

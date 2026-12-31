@@ -126,8 +126,17 @@ test("TT: END SESSION is visible in the box and returns to the garage before res
   assert.equal(p.pitT, held + G.pits.workS, "the same stop charges for changed parts");
   G.refreshHud(true);
   assert.equal(btn.hidden, false, "ending is still available on return to the box");
+  const doc = g.sandbox.document, name = btn.textContent;
   btn.onclick();
-  const doc = g.sandbox.document;
+  assert.equal(btn.textContent, "CONFIRM END", "one press only asks (#16039)");
+  assert.ok(btn.classList.contains("armed"));
+  assert.equal(doc.getElementById("carsetup").hidden, true, "the run goes on");
+  btn.onclick({ isTrusted: true, detail: 1 });
+  assert.equal(doc.getElementById("carsetup").hidden, true, "a double tap is one press");
+  g.flushTimers();
+  assert.equal(btn.textContent, name, "left alone, it stops asking");
+  btn.onclick(); btn.onclick();
+  assert.equal(btn.textContent, name, "and the next stop starts unarmed");
   assert.equal(doc.getElementById("carsetup").hidden, false, "the pit drive-in plays in the garage");
   assert.equal(G.paused, true, "the run is frozen under it");
   assert.equal(G.state, "race", "the session ends when the drive-in hands back, not before");
@@ -153,12 +162,13 @@ function garageDraws() {
   return out;
 }
 const pump = (n) => { const t0 = performance.now(); for (let i = 0; i < n; i++) g.pumpFrame(t0 + (i + 1) * 100); };
+const pressEnd = (n) => { for (; n > 0; n--) g.sandbox.document.getElementById("hud-end-session").onclick(); };   // it asks first (#16039)
 async function endInBox() {
   const a = await freshTT();
   const seen = creepToBox(a, 60 * 12);
   assert.equal(seen[seen.length - 1], "box", "reached the box");
   g.G.refreshHud(true);
-  g.sandbox.document.getElementById("hud-end-session").onclick();
+  pressEnd(2);
   return g.sandbox.document;
 }
 

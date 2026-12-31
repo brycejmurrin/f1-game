@@ -249,6 +249,8 @@ const TLXDebug = (function () {
           // three's own object block. The draw count is still the CPU
           // lever on a phone; reported so the GOV `tlx` row shows it (`dc N`).
           calls: (S.renderer && S.renderer.info && S.renderer.info.render) ? (S.renderer.info.render.drawCalls | 0) : null,
+          // The same number under the one name every record shares: memState().calls is a different count (#15635 M34).
+          drawCallsPerFrame: (S.renderer && S.renderer.info && S.renderer.info.render) ? (S.renderer.info.render.drawCalls | 0) : null,
           arrayNearest: S._arrayNearest,
           hasMaterialMaps: !!(S.lit && S.lit.hasMaterialMaps),
           packLive: !!S.matOwnedAlbedo,
@@ -305,7 +307,8 @@ const TLXDebug = (function () {
               const ro = S.renderer._objects && S.renderer._objects._renderObjects;
               o.rObj = ro && typeof ro.size === "number" ? ro.size : null;
             }
-            if (inf.render) { o.calls = inf.render.calls; }
+            // `calls` is render() invocations since boot, not backendState().calls' draws in one frame: both by name (#15635 M34).
+            if (inf.render) { o.calls = o.renderCallsTotal = inf.render.calls; o.drawCallsPerFrame = inf.render.drawCalls; }
           }
         } catch (_) { /* three's info shape is version-dependent; absent is reported as absent */ }
         // The render group's version must advance once per renderer.render():

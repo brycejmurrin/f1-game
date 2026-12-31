@@ -404,8 +404,14 @@ const HudRelative = (function () {
       + (laps > 0 ? ", " + I18n.t("hud.rel.up", { laps: lapWord(laps) }, "{laps} up") : laps < 0 ? ", " + I18n.t("hud.rel.down", { laps: lapWord(-laps) }, "{laps} down") : "");
   }
 
-  /** Re-fit only when something fitKey sees moved since the last fit (or when forced). */
-  function refit(force) { if (isOn() && (force || fitKey() !== fitSeen)) fitRows(); }
+  /** Re-fit only when something fitKey sees moved since the last fit (or when forced). Returns the live fitKey; undefined while off. */
+  function refit(force) {
+    if (!isOn()) return undefined;
+    const key = fitKey();
+    if (!force && key === fitSeen) return key;
+    fitRows();
+    return fitKey();   // the re-fit's clearance pass can change what the key reads
+  }
   // Test seams (read only by tests/unit): ROWS, relDist, lapsApart, lapText, rowLabel.
   return Object.freeze({ ROWS, SELF, relDist, lapsApart, select, fmtGap, lapText, rowLabel, tick, fitRows, refit, fitKey, rows, phoneStackMap });
 })();

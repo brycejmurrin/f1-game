@@ -535,6 +535,24 @@ test("wall scrubs bleed the same fraction of vStd at any PACE", () => {
 
 // #8343 row 1: the debris hook gets the lateral speed into the wall (this step's overrun / dt),
 // so a 30, 60 or 120 Hz step at the same lateral speed hands DebrisWorld the same number.
+test("wall debris: shards fly on first contact only, not on every step of a scrape; leaving the wall re-arms it", () => {
+  const { ctx, WallClamp } = load();
+  const seen = { impact: 0, barrier: 0, notify: 0 };
+  ctx.DebrisWorld = { active: () => true, wallImpact: () => { seen.impact++; }, promoteBarrier: () => { seen.barrier++; } };
+  const cx = baseCtx({ incidentSim: { notifyWall: () => { seen.notify++; } } });
+  const c = { s: 10, x: 5.1, human: false, isPlayer: false, speed: 40,
+    vLat: 0, head: 0, wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 };
+  for (let i = 0; i < 30; i++) {   // half a second pushed against the wall
+    c.x = 5.1;
+    WallClamp.apply(c, cx);
+    assert.equal(c.x, 5, "still held by the wall");
+  }
+  assert.deepEqual(seen, { impact: 1, barrier: 1, notify: 1 }, "one contact, one burst");
+  c.x = 0; WallClamp.apply(c, cx);
+  c.x = 5.1; WallClamp.apply(c, cx);
+  assert.deepEqual(seen, { impact: 2, barrier: 2, notify: 2 }, "a second, separate contact throws again");
+});
+
 test("#8343: wall debris gets the same lateral speed at 30, 60 and 120 Hz", () => {
   for (const lat of [3, 9]) {
     const got = [30, 60, 120].map((hz) => {

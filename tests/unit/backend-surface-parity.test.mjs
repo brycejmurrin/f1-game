@@ -39,7 +39,9 @@ import { ROOT } from "../helpers/root.mjs";
 // the member whose absence from TLX is what prompted this file.)
 const ANCHOR = "makeFrustumPlanes";
 
-function surfaceOf(relPath) {
+const surfaceOf = (relPath) => scanSurface(relPath, keysOnLine);
+
+function scanSurface(relPath, readLine) {
   const lines = fs.readFileSync(path.join(ROOT, relPath), "utf8").split("\n");
   const anchorRe = new RegExp(`^\\s+${ANCHOR}\\s*[:(]`);
   const i = lines.findIndex((l) => anchorRe.test(l));
@@ -56,7 +58,7 @@ function surfaceOf(relPath) {
   for (const dir of [1, -1]) {
     for (let j = i; j >= 0 && j < lines.length; j += dir) {
       if (j !== i && closeRe.test(lines[j])) break;
-      for (const k of keysAt(lines[j], ind)) out.add(k);
+      for (const k of keysAt(lines[j], ind, readLine)) out.add(k);
     }
   }
   return out;
@@ -64,9 +66,9 @@ function surfaceOf(relPath) {
 
 // The object keys on one source line at exactly indentation `ind` (a deeper or
 // shallower line yields none).
-function keysAt(line, ind) {
+function keysAt(line, ind, readLine) {
   if (!line.startsWith(ind) || /^\s/.test(line.slice(ind.length))) return [];
-  return keysOnLine(line.slice(ind.length));
+  return readLine(line.slice(ind.length));
 }
 
 // Keys declared on one line of an object literal: the line is split at its
@@ -75,6 +77,21 @@ function keysAt(line, ind) {
 // comma, bare `name` shorthand. `a, b, c() {},` → [a, b, c];
 // `foo: f(a, b),` → [foo].
 export function keysOnLine(text) {
+  const keys = [];
+  for (const { s, comma } of segmentsOf(text)) {
+    const m = /^\s*([A-Za-z_$][\w$]*)\s*([:(]|$)/.exec(s);
+    if (m && (m[2] || comma)) keys.push(m[1]);
+  }
+  return keys;
+}
+
+// The keys on one line whose value is nothing: `name: undefined` (also `null` and `void 0`).
+export function gapsOnLine(text) {
+  return segmentsOf(text).map(({ s }) => /^\s*([A-Za-z_$][\w$]*)\s*:\s*(?:undefined|null|void 0)\s*$/.exec(s))
+    .filter(Boolean).map((m) => m[1]);
+}
+
+function segmentsOf(text) {
   const segs = [];
   let depth = 0, quote = "", cur = "";
   for (let k = 0; k < text.length; k++) {
@@ -93,12 +110,7 @@ export function keysOnLine(text) {
     cur += ch;
   }
   segs.push({ s: cur, comma: false });
-  const keys = [];
-  for (const { s, comma } of segs) {
-    const m = /^\s*([A-Za-z_$][\w$]*)\s*([:(]|$)/.exec(s);
-    if (m && (m[2] || comma)) keys.push(m[1]);
-  }
-  return keys;
+  return segs;
 }
 
 const LIST = fs.readFileSync(path.join(ROOT, "docs/backend-surface.txt"), "utf8")
@@ -108,6 +120,14 @@ const BACKENDS = [
   ["WGX (WebGPU)", "js/render/webgpu/wgx.js"],
   ["TLX (three.js/TSL)", "js/render/three/tlx.js"],
 ];
+// Every name a backend declares but does not implement. The name check alone reads `castShadowInstanced: undefined`
+// as declared, and the callers feature-test, so the feature vanishes in silence. GLX is the fallback: no gap at all.
+const RENDER_TARGET_GAPS = ["clearOutputTarget", "drainGpuErrors", "outputTargetState", "setOutputTarget", "setRenderSizeOverride"];
+const KNOWN_GAPS = {
+  [GLX_FILE]: [],
+  "js/render/three/tlx.js": RENDER_TARGET_GAPS,
+  "js/render/webgpu/wgx.js": [...RENDER_TARGET_GAPS, "getDprBoost", "refillTexture", "setDprBoost", "setDprPreset", "texCensus"].sort(),
+};
 
 test("keysOnLine reads every key on a packed line, and only keys", () => {
   assert.deepEqual(keysOnLine("freeTexture, flushTexPool() {},   // note, with a comma"), ["freeTexture", "flushTexPool"]);
@@ -117,6 +137,11 @@ test("keysOnLine reads every key on a packed line, and only keys", () => {
   assert.deepEqual(keysOnLine("lastKey"), [], "a bare name with no comma is not shorthand");
   assert.deepEqual(keysOnLine("get width() { return w; },"), [], "getters are not scanned");
   assert.deepEqual(keysOnLine("// a, b,"), []);
+});
+
+test("gapsOnLine reads only the keys whose value is nothing", () => {
+  assert.deepEqual(gapsOnLine("a: undefined, b, c: null, d: void 0,   // e: undefined"), ["a", "c", "d"]);
+  assert.deepEqual(gapsOnLine("a: f(undefined), b() { return undefined; }, c: undefinedThing, d: x ?? null,"), []);
 });
 
 test("the scanner actually finds a surface in each backend", () => {
@@ -153,6 +178,14 @@ test("every BACKEND_SURFACE name is declared by GLX, TLX and WGX", () => {
       `Fix it in ${file} by either implementing the member, or declaring it\n` +
       `absent — \`${missing[0] || "name"}: undefined,\` — which is a real fix, not\n` +
       `a silencer: it makes \`if (gfx.${missing[0] || "name"})\` answer honestly.`);
+  }
+});
+
+test("each backend leaves undefined exactly the names on its recorded gap list", () => {
+  for (const [file, known] of Object.entries(KNOWN_GAPS)) {
+    assert.deepEqual([...scanSurface(file, gapsOnLine)].sort(), known,
+      `${file}: a BACKEND_SURFACE name became undefined (its feature is silently off on this backend) or a gap closed.\n` +
+      `Implement it, or record the decision: KNOWN_GAPS here and docs/ARCHITECTURE.md §Backend gap table.`);
   }
 });
 

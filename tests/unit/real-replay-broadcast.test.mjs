@@ -132,6 +132,9 @@ test("WATCH retains a classified finisher through a missing position tail; a tim
   const plate = document.getElementById("bc-viewer");
 
   replay.seek(12);
+  const head = tower.querySelector(".bc-head");
+  assert.equal(head.getAttribute("aria-label"), head.textContent + ". Timing tower: show intervals between drivers");
+  assert.match(head.textContent, /^LAP \d+\/\d+ · GAP$/);
   assert.equal(label("BBB"), "P2 BBB +1.00, on camera");
   replay.seek(14);
   assert.equal(label("BBB"), "P2 BBB NO FEED, on camera");
