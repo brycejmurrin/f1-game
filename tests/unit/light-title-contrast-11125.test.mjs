@@ -17,6 +17,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import * as css from "./css-contrast.mjs";
@@ -325,5 +327,66 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
       see(name, paint(own.get(line[1]), get).c, paint(ground, get).c);
     }
     assert.deepEqual(bad, []);
+  });
+
+  const FILLED = ":where(.bigbtn:not(.alt), #pm-resume)";
+  const WHITE_INK = ':is([data-menu-accent="brand"], [data-menu-accent="violet"])';
+  const DARK_INK = ':is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"])';
+  /** The real AppearanceOpts over a light root: menuInk(hex) is the ink it writes for that accent. */
+  function menuInkIn(tokens) {
+    const root = { dataset: {}, className: "", style: { setProperty() {}, removeProperty() {} }, getAttribute: () => null };
+    const sb = vm.createContext({
+      window: {}, GameStore: { store: { get: (_, d) => d, set() {} } }, Dom: { oneOf: (v, list, d) => (list.includes(v) ? v : d) },
+      document: { documentElement: root, readyState: "loading", addEventListener() {}, getElementById: () => null },
+      getComputedStyle: () => ({ getPropertyValue: (k) => tokens.get(k) }),
+    });
+    for (const f of ["js/ui/cvd-palette.js", "js/ui/appearance-opts.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
+    const A = sb.AppearanceOpts;
+    return (hex) => A.inkOn(A.gradLightStop(hex));
+  }
+
+  test("filled primary buttons read at both ends of their light ramp, any accent (#15797)", () => {
+    const css = sheet("css/dialogs.css");
+    const ramps = new Map([...decls(css, FILLED), ...decls(css, FILLED, "@supports (color: oklch(from red l c h))")]);
+    const base = lightThemes(css, ` ${FILLED}`), armed = lightThemes(css, " .bigbtn.armed:not(.alt)"), off = lightThemes(css, " .bigbtn:disabled:not(.alt):where(:not(#menu-buttons *))");
+    // .bigbtn labels read --menu-accent-ink (css/experience.css); RESUME must take the same ink.
+    for (const { name, own } of lightThemes(css, " #pm-resume")) assert.equal(own.get("color"), "var(--menu-accent-ink)", name);
+    const { bad, see } = collect();
+    base.forEach(({ name, own, tokens }, i) => {
+      const menuInk = menuInkIn(tokens);
+      const check = (id, red, extra) => {
+        const jsInk = new Map([["--red", red], ["--menu-accent-ink", menuInk(red)]]);
+        const get = getter(extra, own, ramps, jsInk, tokens);
+        for (const fill of ["--grad-primary", "--grad-primary-hot"]) {
+          for (const stop of stops(`var(${fill})`, get)) see(`${name} ${id} ${fill}`, paint("var(--menu-accent-ink)", get).c, stop.c);
+        }
+        const a = getter(armed[i].own, jsInk, tokens);
+        see(`${name} ${id} armed`, paint("var(--menu-accent-ink)", a).c, over(paint("var(--armed-fill)", a), panel(a)));
+        const d = getter(off[i].own, jsInk, tokens);
+        assert.equal(off[i].own.get("opacity"), "1", "a faded disabled label cannot reach AA");
+        see(`${name} ${id} disabled`, paint("var(--menu-accent-ink)", d).c, stops("var(--grad-primary)", d)[0].c);
+      };
+      const named = new Map([WHITE_INK, DARK_INK].flatMap((sel) => {
+        const map = lightThemes(css, `${sel} ${FILLED}`)[i].own;
+        return [...sel.matchAll(/accent="(\w+)"/g)].map((m) => [m[1], map]);
+      }));
+      assert.deepEqual([...named.keys()].sort(), Object.keys(ACCENTS).sort(), "every named accent has a ramp");
+      for (const [id, map] of named) check(id, ACCENTS[id], map);
+      // COLOUR VISION deutan/protan repaints every named accent's --red (css/tokens.css).
+      const cvdRed = decls(TOKENS, ':root[data-cvd="deutan"], :root[data-cvd="protan"]').get("--red");
+      const cvd = lightThemes(css, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${FILLED}`)[i].own;
+      for (const [id, map] of named) check(`${id} cvd`, cvdRed, DARK_INK.includes(`"${id}"`) ? cvd : map);
+      for (const red of ANY) check(`custom ${red}`, red, new Map());
+    });
+    assert.deepEqual(bad, []);
+  });
+
+  test("the shipped ramp fails dark ink, and only light themes replace it (#15797)", () => {
+    const { bad, see } = collect();
+    const get = getter(new Map([["--red", ACCENTS.ember]]), decls(TOKENS, LIGHT), DARK);
+    for (const stop of stops("var(--grad-primary)", get)) see("ember", paint("var(--text)", get).c, stop.c);
+    assert.equal(bad.length, 1, "the light override is load-bearing");
+    const reached = sheet("css/dialogs.css").filter((r) => r.selector.includes(FILLED) && r.decls.has("--grad-primary")).map((r) => r.selector.slice(0, 28));
+    assert.ok(reached.length && reached.every((s) => s === LIGHT || SYSTEM.startsWith(s)), `a dark theme gets the light ramp: ${reached}`);
   });
 }
