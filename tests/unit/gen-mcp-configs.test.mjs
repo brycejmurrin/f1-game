@@ -13,7 +13,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import {
-  CODEX_CLOSE, CODEX_OPEN, CODEX_OUT, CURSOR_ANCHOR, CURSOR_OUT, GEN, SRC, renderCodex, renderCodexBlock, renderCursor, run,
+  AGENTS_OUT, CODEX_CLOSE, CODEX_OPEN, CODEX_OUT, CURSOR_ANCHOR, CURSOR_OUT, GEN, SRC, renderAgents, renderCodex, renderCodexBlock, renderCursor, run,
 } from "../../tools/gen/gen-mcp-configs.mjs";
 
 const quietly = (fn) => {
@@ -28,7 +28,7 @@ const SAMPLE = { mcpServers: {
   b: { type: "stdio", command: "bash", args: ["w.sh", "b"] },
 } };
 
-test("both generated MCP configs are fresh: --check is clean", () => {
+test("all generated MCP configs are fresh: --check is clean", () => {
   const { code, printed } = quietly(() => run(["--check"]));
   assert.equal(code, 0, `run \`node ${GEN}\`:\n${printed}`);
 });
@@ -39,6 +39,15 @@ test("Cursor: only args[0] gets the ${workspaceFolder}/ anchor; everything else 
   assert.equal(out.mcpServers.a.timeout, 900000);
   assert.deepEqual(Object.keys(out.mcpServers), ["a", "b"]);
   assert.equal(renderCursor(SAMPLE).at(-1), "\n");
+});
+
+test("Antigravity: omits type:stdio and converts timeout ms to timeoutSeconds", () => {
+  const out = JSON.parse(renderAgents(SAMPLE));
+  assert.deepEqual(out.mcpServers.a, { command: "bash", args: ["w.sh", "--", "bash", "a.sh"], timeoutSeconds: 900 });
+  assert.deepEqual(out.mcpServers.b, { command: "bash", args: ["w.sh", "b"] });
+  assert.equal(renderAgents(SAMPLE).at(-1), "\n");
+  assert.throws(() => renderAgents({ mcpServers: { a: { type: "http", url: "u" } } }), /Antigravity mapping/);
+  assert.throws(() => renderAgents({ mcpServers: { a: { command: "x", timeout: 1500 } } }), /not whole seconds/);
 });
 
 test("Codex: timeout ms becomes tool_timeout_sec; startup timeout and comment are per-host options", () => {
@@ -73,10 +82,11 @@ test("the committed Codex file keeps its hand-written header outside the generat
   assert.deepEqual(outside.filter((l) => l.startsWith("[mcp_servers.")), [], "no MCP table outside the block");
 });
 
-test("run writes both files in a temp tree and exits 2 when the markers are missing", () => {
+test("run writes all MCP configs in a temp tree and exits 2 when the markers are missing", () => {
   const root = mkTmpDir("gen-mcp-configs-");
   try {
     fs.mkdirSync(path.join(root, ".cursor"));
+    fs.mkdirSync(path.join(root, ".agents"));
     fs.mkdirSync(path.join(root, ".codex"));
     fs.writeFileSync(path.join(root, SRC), JSON.stringify(SAMPLE));
     fs.writeFileSync(path.join(root, CODEX_OUT), "# header\n");
@@ -88,5 +98,6 @@ test("run writes both files in a temp tree and exits 2 when the markers are miss
     assert.equal(quietly(() => run([], { root, options: {} })).code, 0);
     assert.equal(quietly(() => run(["--check"], { root, options: {} })).code, 0);
     assert.equal(fs.readFileSync(path.join(root, CURSOR_OUT), "utf8"), renderCursor(SAMPLE));
+    assert.equal(fs.readFileSync(path.join(root, AGENTS_OUT), "utf8"), renderAgents(SAMPLE));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

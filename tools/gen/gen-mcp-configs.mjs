@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * gen-mcp-configs.mjs — emit `.cursor/mcp.json` and the `[mcp_servers.*]` block of `.codex/config.toml` from `.mcp.json`.
- * @doc Emit `.cursor/mcp.json` and `.codex/config.toml`'s `[mcp_servers.*]` block from `.mcp.json`; `--check`.
+ * gen-mcp-configs.mjs — emit `.cursor/mcp.json`, `.agents/mcp_config.json`, and `.codex/config.toml`'s `[mcp_servers.*]` block from `.mcp.json`.
+ * @doc Emit `.cursor/mcp.json`, `.agents/mcp_config.json` & `.codex/config.toml` from `.mcp.json`; `--check`.
  * @skill agent-config
  *
  * `.mcp.json` (Claude Code) is the one source (the harness divergence plan (PR #12025) §4 rank 6):
@@ -11,11 +11,12 @@
  * - Cursor: `args[0]` (the output-level wrapper) is anchored at `${workspaceFolder}/`, because Cursor does not
  *   start the server in the project root. JSON holds no comment, so this file carries no marker: `--check` and
  *   the lockstep tests are what own it.
+ * - Antigravity (`.agents/mcp_config.json`): omits `"type": "stdio"` and maps `timeout` (ms) to `timeoutSeconds`.
  * - Codex: `timeout` (ms) becomes `tool_timeout_sec`; `startup_timeout_sec` and a comment are per-server options
  *   (CODEX_OPTIONS). Only the text between `# GENERATED: mcp_servers` and `# /GENERATED` is rewritten; the
  *   hand-written header and any other table (e.g. `[features]`) outside the markers stay verbatim.
  *
- *   node tools/gen/gen-mcp-configs.mjs            # write both
+ *   node tools/gen/gen-mcp-configs.mjs            # write all
  *   node tools/gen/gen-mcp-configs.mjs --check    # exit 1 on any drift
  */
 import fs from "node:fs";
@@ -24,6 +25,7 @@ import { argGate, emitAll, isMain, ROOT, spliceMarked } from "./gen-lib.mjs";
 
 export const SRC = ".mcp.json";
 export const CURSOR_OUT = ".cursor/mcp.json";
+export const AGENTS_OUT = ".agents/mcp_config.json";
 export const CODEX_OUT = ".codex/config.toml";
 export const GEN = "tools/gen/gen-mcp-configs.mjs";
 export const CURSOR_ANCHOR = "${workspaceFolder}/";
@@ -55,6 +57,24 @@ export function renderCursor(cfg) {
     ...(row.args ? { args: row.args.map((a, i) => (i === 0 && !a.startsWith("/") && !a.startsWith("$") ? CURSOR_ANCHOR + a : a)) } : {}),
   }]));
   return JSON.stringify({ ...cfg, mcpServers }, null, 2) + "\n";
+}
+
+/** `.agents/mcp_config.json` (Antigravity): stdio servers omit `type` and convert `timeout` ms to `timeoutSeconds`. */
+export function renderAgents(cfg) {
+  const mcpServers = Object.fromEntries(Object.entries(cfg.mcpServers).map(([name, row]) => {
+    const extra = Object.keys(row).filter((k) => !["type", "command", "args", "env", "timeout"].includes(k));
+    if (extra.length) throw new Error(`${SRC} ${name}: ${extra.join(", ")} has no Antigravity mapping in ${GEN} — add one`);
+    if ((row.type || "stdio") !== "stdio") throw new Error(`${SRC} ${name}: type ${row.type} has no Antigravity mapping in ${GEN}`);
+    const out = { command: row.command };
+    if (row.args) out.args = row.args;
+    if (row.env) out.env = row.env;
+    if (row.timeout != null) {
+      if (!Number.isInteger(row.timeout / 1000)) throw new Error(`${SRC} ${name}: timeout ${row.timeout} ms is not whole seconds`);
+      out.timeoutSeconds = row.timeout / 1000;
+    }
+    return [name, out];
+  }));
+  return JSON.stringify({ mcpServers }, null, 2) + "\n";
 }
 
 /** The `[mcp_servers.*]` tables, one per source server in source order. Throws on a key Codex cannot take. */
@@ -91,7 +111,7 @@ export function renderCodex(current, cfg, options = CODEX_OPTIONS) {
 export function plannedOutputs(root = ROOT, options = CODEX_OPTIONS) {
   const cfg = JSON.parse(fs.readFileSync(path.join(root, SRC), "utf8"));
   const codex = fs.readFileSync(path.join(root, CODEX_OUT), "utf8");
-  return [[CURSOR_OUT, renderCursor(cfg)], [CODEX_OUT, renderCodex(codex, cfg, options)]];
+  return [[CURSOR_OUT, renderCursor(cfg)], [AGENTS_OUT, renderAgents(cfg)], [CODEX_OUT, renderCodex(codex, cfg, options)]];
 }
 
 /** Write or check both files. Exit: 0 clean, 1 drift, 2 bad argv or an unmappable source. `root` is for tests. */

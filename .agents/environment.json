@@ -1,0 +1,9 @@
+{
+  "install": "mkdir -p artifacts/logs && if [ ! -f node_modules/.package-lock.json ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund; fi && if [ -f .githooks/pre-commit ] && [ \"$(git config --get core.hooksPath 2>/dev/null || true)\" != \".githooks\" ]; then git config core.hooksPath .githooks; fi && node tools/gen/ensure-built.mjs --quiet && CHROMIUM=\"$(node tools/lib/chromium-path.mjs --path 2>/dev/null || true)\"; if [ -z \"$CHROMIUM\" ] || [ ! -x \"$CHROMIUM\" ]; then bash tools/env/install-browsers.sh; fi",
+  "terminals": [
+    {
+      "name": "serve",
+      "command": "node tools/serve.mjs --host 127.0.0.1 --port 3456"
+    }
+  ]
+}
