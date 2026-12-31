@@ -582,12 +582,11 @@ const CustomTracks = (function () {
     return idx;
   }
 
-  /** Both writers answer whether the change is on disk; false = this visit only (#15804). */
-  const putDraft = (key, d) => (d == null ? store.rawDel(key) : store.set(key, d)) !== false;
+  // Both draft writers answer whether the change is on disk; false = this visit only (#15804).
   function draft() { return store.get(DRAFT_KEY, null); }
-  function setDraft(d) { return putDraft(DRAFT_KEY, d); }
+  function setDraft(d) { return (d == null ? store.rawDel(DRAFT_KEY) : store.set(DRAFT_KEY, d)) !== false; }
   function draftPrev() { return store.get(DRAFT_PREV_KEY, null); }
-  function setDraftPrev(d) { return putDraft(DRAFT_PREV_KEY, d); }
+  function setDraftPrev(d) { return (d == null ? store.rawDel(DRAFT_PREV_KEY) : store.set(DRAFT_PREV_KEY, d)) !== false; }
 
   /** game.js hands the façade + the lazy loader; the designer screen (PR4) and
    *  the #track= share link (PR5) hang off this. Idempotent, DOM-optional. */
