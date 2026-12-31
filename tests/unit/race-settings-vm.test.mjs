@@ -170,7 +170,7 @@ function sheet(o = {}, stepperCapabilities = null, reuse = null) {
   const dom = makeDom();
   const screens = screensStub((id) => dom.document.getElementById(id));
   if (reuse) Object.assign(reuse.ctx, { document: dom.document, Screens: screens });
-  const ctx = reuse ? reuse.ctx : vm.createContext({ document: dom.document, Screens: screens, Log: { info() {}, warn() {} }, queueMicrotask });
+  const ctx = reuse ? reuse.ctx : vm.createContext({ document: dom.document, Screens: screens, Log: { info() {}, warn() {} }, queueMicrotask, I18n: { t: (_k, _v, d) => d } });
   if (o.beforeCreate) { o.beforeCreate(ctx, dom); delete o.beforeCreate; }
   const dynamicRows = ["rs-aipace", "rs-damage", "rs-wind"];
   if (reuse) { /* loaded once already */ } else if (stepperCapabilities) {

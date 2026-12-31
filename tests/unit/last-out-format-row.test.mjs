@@ -108,7 +108,7 @@ test("no run, no reorder: a stale hook leaves the classification alone", () => {
 // ── The FORMAT row on the mini DOM: the real SettingRow builds and wires it (the game VM's inert DOM cannot) ──
 function sheet() {
   const dom = makeDom();
-  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), Log: { info() {}, warn() {} }, queueMicrotask });
+  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), Log: { info() {}, warn() {} }, queueMicrotask, I18n: { t: (_k, _v, d) => d } });
   ctx.window = ctx;
   seedDom(ctx);
   for (const file of ["js/ui/setting-row.js", "js/race/weather-arc.js"]) vm.runInContext(readFileSync(new URL("../../" + file, import.meta.url), "utf8"), ctx, { filename: absSrc(file) });
