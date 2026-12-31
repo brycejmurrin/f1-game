@@ -617,7 +617,6 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
     }
     if (precheckOnly) {
       const ok = { state: "precheck-passed", code: 0, evidence: "open draft, mergeable, Plan closed, memory ok — re-run without --precheck when Structural guards is green on the tip", sha: resolved.sha, source: "shape" };
-      record(resolved.pr, resolved.sha, true, "");
       if (asJson) log(JSON.stringify({ ...ok, pr: resolved.pr }, null, 2));
       else {
         say("note: --precheck only; draft CI not read — run without --precheck (or with --wait) when the draft run is green");

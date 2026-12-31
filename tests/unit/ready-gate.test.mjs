@@ -325,6 +325,18 @@ test("main --pr --precheck: shape ok exits 0 without calling judge; plan-open ex
   assert.equal(judged.length, 0, "plan-open must short-circuit before judge");
 });
 
+test("main --pr --precheck: a clean shape writes no pass receipt", () => {
+  const receipts = [];
+  const logs = [];
+  assert.equal(main(["--pr", "7", "--precheck"], {
+    request: github(),
+    judge: (a) => evaluate({ ...a, localOpts: { exists: () => false } }),
+    receipt: (d) => receipts.push(d),
+    log: (...a) => logs.push(a.join(" ")),
+  }), 0);
+  assert.equal(receipts.length, 0, "precheck pass must not write a ready-gate receipt");
+});
+
 test("main --pr: green draft + closed Plan exits 0 and writes an ok receipt; each refusal exits 1 with a refused receipt; unknown re-reads; API error exits 3", () => {
   const s = stamp("rg-main-");
   const receipts = [], logs = [], slept = [], judged = [];
