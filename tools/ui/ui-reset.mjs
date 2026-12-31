@@ -133,6 +133,13 @@ export async function resetOverlays(cfg) {
     closed.push({ id, how });
   }
 
+  // The saving-unavailable banner is no layer: its own RETRY clears it once a save lands again, and keeps it when none does.
+  const unsaved = doc.getElementById("save-warning");
+  if (unsaved && !unsaved.hidden && press("save-retry")) {
+    if (unsaved.hidden) closed.push({ id: "save-warning", how: "save-retry" });
+    await tick();
+  }
+
   // A race left running under a closed photo / tuner stack: the doors above
   // close the stack but not the session, and a live session keeps the title's
   // doors from opening their screens (the four data* cells timed out after
