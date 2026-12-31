@@ -703,6 +703,7 @@ globalThis.ApexClipboard = eval(src("js/core/clipboard.js") + ";ApexClipboard");
 globalThis.NetQr = globalThis.NetQr || { draw: () => false };
 globalThis.NetScan = globalThis.NetScan || { supported: () => false, create: () => ({ start: async () => ({ ok: false }), stop() {} }) };
 globalThis.LobbyCodes = eval(src("js/net/lobby-codes.js") + ";LobbyCodes");
+globalThis.CarDraw = globalThis.CarDraw || { carVisual: () => ({}) };   // the parts stamp (#16097); net-roster.test.mjs drives the real one
 globalThis.LobbyRoster = eval(src("js/net/lobby-roster.js") + ";LobbyRoster");
 globalThis.LobbySettings = eval(src("js/net/lobby-settings.js") + ";LobbySettings");
 gameModesGlobal();   // lobby.js writes flow/session through GameModes (#9562 m2)

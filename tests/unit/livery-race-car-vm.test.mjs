@@ -14,11 +14,15 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import vm from "node:vm";
+import { evalRealRace } from "../helpers/eval-real-race.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
-let g = null, liv = null;
+let g = null, liv = null, draw = null;
 const builds = [], atlases = [];
 function trap(sb, name, wrap) {
   let v;
@@ -31,6 +35,7 @@ before(async () => {
     onSandbox: (sb) => {
       // game.js's own CustomLiveries.create({ store }) — the instance the setup sheet saves through.
       trap(sb, "CustomLiveries", (C) => Object.assign({}, C, { create(...a) { const r = C.create(...a); if (!liv) liv = r; return r; } }));
+      trap(sb, "CarDraw", (C) => Object.assign({}, C, { create(...a) { return (draw = C.create(...a)); } }));
       trap(sb, "Car3D", (C) => {
         const build = C.build;
         C.build = function (c1, c2, o) { builds.push({ team: o && o.teamId, c1, c2, field: !!(o && o.field) }); return build.apply(this, arguments); };
@@ -80,4 +85,57 @@ test("a livery saved through the garage store paints the player's race car; riva
   const theirs = builds.filter((b) => b.team === rival.id);
   assert.ok(theirs.length > 0, "a rival car was built");
   for (const b of theirs) assert.notDeepEqual(b.c1, SAVED.c1, "rival keeps its own paint");
+});
+
+// #16097 C4: resolveLivery and getTeamParts answer from this phone's garage by TEAM, so the followed car of a
+// replay put on that team's saved paint and parts, and took them off again when the camera moved on.
+test("WATCH: following a car never changes any car's paint or parts, whatever this phone has saved", async () => {
+  g.G.quitToMenu();
+  evalRealRace(g.ctx);
+  const { S, Teams, Tracks, RR } = vm.runInContext("({ S: DataRealRaceScript, Teams, Tracks, RR: RealRace })", g.ctx);
+  const byName = (n) => Teams.LIST.find((t) => t.name === n) || null;
+  const script = S.build(JSON.parse(fs.readFileSync(`${ROOT}/tests/fixtures/openf1-baku-2026-race.json`, "utf8")), byName, Tracks.LIST);
+  const mercedes = Teams.LIST.find((t) => t.drivers.some((d) => d.code === "RUS")), ferrari = Teams.LIST.find((t) => t.drivers.some((d) => d.code === "LEC"));
+  const PAINT = { [mercedes.id]: [0.9, 0.05, 0.6], [ferrari.id]: [0.05, 0.9, 0.7] };
+  for (const t of [mercedes, ferrari]) {
+    assert.equal(liv.saveAndFitLivery(t.id, null, { id: "c_w_" + t.id, name: "W", c1: PAINT[t.id], c2: [0.2, 0.2, 0.2] }).ok, true);
+    g.G.store.set("parts." + t.id, { aero: "low" });
+  }
+  const line = (p, x) => ({ t: [-5, 0, 200], prog: [p, p, p + 10000], x: [x, x, x] });
+  const prev = g.G.cars;
+  builds.length = 0; atlases.length = 0;
+  assert.ok(RR.launch(script, { seat: "RUS", watch: true, camera: "heli", startLap: 1, traces: { frame: "track", cars: { 63: line(-14, 0), 16: line(-24, 2) } } }));
+  assert.equal(await g.settleAsync(() => g.G.cars !== prev && g.G.state === "count", 8000), true);
+  g.step(2); g.apex.go(); g.G.headlessMode = false;
+  let at = 1e5;
+  const frames = () => { for (let i = 0; i < 3; i++) g.pumpFrame(at += 16); };
+  const looks = () => Object.fromEntries([mercedes, ferrari].map((t) => [t.id, JSON.stringify([g.G.getLiveryId(t.id), g.G.getTeamParts(t.id)])]));
+  const stamps = () => g.G.cars.map((c) => c.code + c.visStamp);
+  const car = (code) => g.G.cars.find((c) => c.code === code);
+  frames();
+  const first = looks(), firstStamps = stamps();
+  const Parts = vm.runInContext("Parts", g.ctx), setParts = draw.setPlayerParts;
+  let worn = null;
+  draw.setPlayerParts = (vt, key) => { worn = vt; return setParts(vt, key); };
+  for (const code of ["LEC", "RUS", "LEC"]) {
+    worn = null;
+    g.G.followCar(car(code));
+    assert.deepEqual({ ...worn?._ids }, { ...Parts.getFactorySetup(car(code).team) }, "the followed car's wheels are its own works set, not the last car's: " + code);
+    frames();
+    assert.equal(g.G.player.code, code);
+    assert.deepEqual(looks(), first, "following " + code);
+    assert.deepEqual(stamps(), firstStamps, "no car's parts stamp moves, following " + code);
+  }
+  draw.setPlayerParts = setParts;
+  assert.ok(firstStamps.every((s) => s.length === 3), "every car is a factory build: " + firstStamps);
+  assert.ok(builds.length > 0 && atlases.some((a) => a.isP), "the followed cars were built");
+  for (const t of [mercedes, ferrari]) {
+    const factory = Array.from(liv.factoryLivery(t).c1);
+    for (const b of builds.filter((x) => x.team === t.id).concat(atlases.filter((x) => x.id === t.id)))
+      assert.deepEqual(Array.from(b.c1), factory, t.id + " is in factory paint");
+  }
+  g.G.quitToMenu();
+  assert.equal(g.G.getLiveryId(ferrari.id), "c_w_" + ferrari.id, "the garage has its saved paint back");
+  assert.equal(g.G.getTeamParts(ferrari.id).aero, "low", "and its saved parts");
+  assert.equal(draw.teamDecalState(ferrari, true).parts._ids.aero, "low", "the garage car wears them again, not the replay's works build");
 });
