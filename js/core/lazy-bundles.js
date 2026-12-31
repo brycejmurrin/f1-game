@@ -1174,7 +1174,7 @@ function scheduleIdle(fn, timeoutMs) {
   const call = fn;
   fn = () => { try { call(); } finally { idleQueued--; } };
   if (typeof requestIdleCallback === "function") requestIdleCallback(fn, { timeout: ms });
-  else setTimeout(fn, Math.min(ms, 800));
+  else setTimeout(fn, ms);   // Safari: each slot at its own time, never all in one burst
 }
 
 function raceAssets() {

@@ -17,8 +17,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import * as css from "./css-contrast.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const tokenRules = cssRules(read("css/tokens.css"));
@@ -219,3 +222,194 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     assert.ok(r >= 4.5, `${sel}: --text on ${bg} is ${r.toFixed(2)}:1`);
   }
 });
+
+/* Light-theme text on the other screens that shipped under 4.5:1 (#15771 and siblings). Each test reads
+   the real pair from css/ through css-contrast.mjs, in LIGHT and in SYSTEM on a light OS, for every named
+   accent plus a grid of CUSTOM/TEAM colours, and checks that the dark theme kept its value. */
+{
+  const { over, paint, ratio, stops } = css;
+  const sheet = (name) => cssRules(read(name));
+  const conds = (r) => r.context.filter((c) => !c.startsWith("@layer")).join("|");
+  /** Declarations of every rule with exactly this selector (and at-rule), later wins. */
+  const decls = (rules, selector, cond = "") =>
+    new Map(rules.filter((r) => r.selector === selector && conds(r) === cond).flatMap((r) => [...r.decls]));
+
+  const TOKENS = sheet("css/tokens.css");
+  const DARK = decls(TOKENS, ":root");
+  const OS_LIGHT = "@media (prefers-color-scheme: light)";
+  const LIGHT = ':root[data-ui-theme="light"]';
+  const SYSTEM = ':root[data-ui-theme="system"]';
+  const ACCENTS = { brand: "#e10600", ember: "#ff4d1a", amber: "#ffb000", cyan: "#00a3e0", violet: "#7a5cff", lime: "#b7e11b" };
+  /** CUSTOM and TEAM can be any colour: every channel at 0, 51 … 255. */
+  const STEPS = [0, 51, 102, 153, 204, 255];
+  const ANY = STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`)));
+
+  /** [theme name, declarations of `selector` under that theme, the theme's token lookup]. */
+  const lightThemes = (rules, selector) => [[LIGHT, ""], [SYSTEM, OS_LIGHT]].map(([root, cond]) => {
+    const own = decls(rules, `${root}${selector}`, cond);
+    assert.ok(own.size, `missing ${root}${selector}`);
+    return { name: root, own, tokens: new Map([...DARK, ...decls(TOKENS, root, cond)]) };
+  });
+  const getter = (...maps) => (name) => {
+    for (const m of maps) if (m.has(name)) return m.get(name);
+    assert.fail(`undeclared ${name}`);
+  };
+  const AA = 4.5;
+  /** Collects "label ratio" rows under AA. */
+  const collect = () => {
+    const bad = [];
+    return { bad, see: (label, ink, ground) => { const r = ratio(ink, ground); if (r < AA) bad.push(`${label} ${r.toFixed(2)}:1`); } };
+  };
+  /** The sheet's own ground: --panel over --bg. */
+  const panel = (get) => over(paint("var(--panel)", get), paint("var(--bg)", get).c);
+
+  test("qualifying YOU row reads on its light row, reduced transparency included (#15771)", () => {
+    const career = sheet("css/career.css"), overlays = sheet("css/overlays.css");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(career, " #quali .res-row.you")) {
+      const get = getter(tokens);
+      for (const cond of ["", "@media (prefers-reduced-transparency: reduce)"]) {
+        const ground = paint(decls(overlays, ".res-row.you", cond).get("background"), get);
+        assert.equal(ground.a, 1, "the sticky row stays opaque");
+        see(`${name} ${cond}`, paint(own.get("color"), get).c, ground.c);
+      }
+    }
+    assert.deepEqual(bad, []);
+    assert.equal(decls(overlays, ".res-row.you").get("color"), "var(--you)", "the other themes keep the lime ink");
+  });
+
+  test("Home career doors read on the FLAT skin's light fill, any accent (#15777)", () => {
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(sheet("css/title.css"), " :is(#mb-career, #mb-continue)")) {
+      // `var(--home-flat) X` is X when the Flat skin is on, and invalid (so the Racing fallback) when it is off.
+      const flat = (prop) => {
+        const m = own.get(prop).match(/^var\(--home-flat\) (.+)$/);
+        assert.ok(m, `${prop} must stay switched by --home-flat`);
+        return m[1];
+      };
+      for (const red of [...Object.values(ACCENTS), ...ANY]) {
+        const get = getter(new Map([["--red", red]]), tokens);
+        see(`${name} ${red}`, paint(flat("--flat-ink"), get).c, paint(flat("--flat-hero"), get).c);
+      }
+    }
+    assert.deepEqual(bad, []);
+    const base = decls(sheet("css/menu-destinations.css"), "#menu-buttons");
+    assert.equal(base.get("--flat-ink"), "var(--home-flat) var(--hud-ink-light)", "the dark theme's ink is untouched");
+  });
+
+  test("pause QUIT TO MENU reads on its plate, resting, hovered, pressed and armed (#15794)", () => {
+    const dialogs = sheet("css/dialogs.css");
+    const armed = decls(dialogs, "#pausemenu .sheet-body.stack > button:is(#pm-quit, #pm-restart):not(#pm-resume).armed");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(dialogs, " #pm-quit")) {
+      for (const red of [...Object.values(ACCENTS), ...ANY]) {
+        const get = getter(new Map([["--red", red]]), tokens);
+        const ink = paint(own.get("color"), get).c;
+        // Reduced transparency swaps the glass sheet for a solid --surf-1 (css/components.css).
+        for (const [glass, sheetBg] of [["glass", panel(get)], ["solid", paint("var(--surf-1)", get).c]]) {
+          for (const plate of ["--plate", "--plate-hover", "--plate-press"]) see(`${name} ${red} ${glass} ${plate}`, ink, over(paint(`var(${plate})`, get), sheetBg));
+          see(`${name} ${red} ${glass} armed`, paint(armed.get("color"), get).c, over(paint(armed.get("background"), get), sheetBg));
+        }
+      }
+    }
+    assert.deepEqual(bad, []);
+    assert.equal(decls(dialogs, "#pm-quit").get("color"), "color-mix(in oklab, var(--red) 62%, var(--ink-on-accent))", "the dark theme's ink is untouched");
+  });
+
+  test("the standings' round line reads on the light sheet and keeps its grey elsewhere (#15795)", () => {
+    const line = read("js/ui/results-sheet.js").match(/info\.style\.cssText = "[^"]*color:var\((--[\w-]+),(#\w+)\)/);
+    assert.ok(line, "the round line takes its ink from a property with the shipped grey as fallback");
+    assert.equal(line[2], "#9a9aa5");
+    const ground = decls(sheet("css/dialogs.css"), "#standings .sheet").get("background");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(sheet("css/career.css"), " #standings")) {
+      const get = getter(tokens);
+      see(name, paint(own.get(line[1]), get).c, paint(ground, get).c);
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  const FILLED = ":where(.bigbtn:not(.alt), #pm-resume)";
+  const WHITE_INK = ':is([data-menu-accent="brand"], [data-menu-accent="violet"])';
+  const DARK_INK = ':is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"])';
+  /** The real AppearanceOpts over a light root: menuInk(hex) is the ink it writes for that accent. */
+  function menuInkIn(tokens) {
+    const root = { dataset: {}, className: "", style: { setProperty() {}, removeProperty() {} }, getAttribute: () => null };
+    const sb = vm.createContext({
+      window: {}, GameStore: { store: { get: (_, d) => d, set() {} } }, Dom: { oneOf: (v, list, d) => (list.includes(v) ? v : d) },
+      document: { documentElement: root, readyState: "loading", addEventListener() {}, getElementById: () => null },
+      getComputedStyle: () => ({ getPropertyValue: (k) => tokens.get(k) }),
+    });
+    for (const f of ["js/ui/cvd-palette.js", "js/ui/appearance-opts.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
+    const A = sb.AppearanceOpts;
+    return (hex) => A.inkOn(A.gradLightStop(hex));
+  }
+
+  test("filled primary buttons read at both ends of their light ramp, any accent (#15797)", () => {
+    const css = sheet("css/dialogs.css");
+    const ramps = new Map([...decls(css, FILLED), ...decls(css, FILLED, "@supports (color: oklch(from red l c h))")]);
+    const base = lightThemes(css, ` ${FILLED}`), armed = lightThemes(css, " .bigbtn.armed:not(.alt)"), off = lightThemes(css, " .bigbtn:disabled:not(.alt):where(:not(#menu-buttons *))");
+    // .bigbtn labels read --menu-accent-ink (css/experience.css); RESUME must take the same ink.
+    for (const { name, own } of lightThemes(css, " #pm-resume")) assert.equal(own.get("color"), "var(--menu-accent-ink)", name);
+    const { bad, see } = collect();
+    base.forEach(({ name, own, tokens }, i) => {
+      const menuInk = menuInkIn(tokens);
+      const check = (id, red, extra) => {
+        const jsInk = new Map([["--red", red], ["--menu-accent-ink", menuInk(red)]]);
+        const get = getter(extra, own, ramps, jsInk, tokens);
+        for (const fill of ["--grad-primary", "--grad-primary-hot"]) {
+          for (const stop of stops(`var(${fill})`, get)) see(`${name} ${id} ${fill}`, paint("var(--menu-accent-ink)", get).c, stop.c);
+        }
+        const a = getter(armed[i].own, jsInk, tokens);
+        see(`${name} ${id} armed`, paint("var(--menu-accent-ink)", a).c, over(paint("var(--armed-fill)", a), panel(a)));
+        const d = getter(off[i].own, jsInk, tokens);
+        assert.equal(off[i].own.get("opacity"), "1", "a faded disabled label cannot reach AA");
+        see(`${name} ${id} disabled`, paint("var(--menu-accent-ink)", d).c, stops("var(--grad-primary)", d)[0].c);
+      };
+      const named = new Map([WHITE_INK, DARK_INK].flatMap((sel) => {
+        const map = lightThemes(css, `${sel} ${FILLED}`)[i].own;
+        return [...sel.matchAll(/accent="(\w+)"/g)].map((m) => [m[1], map]);
+      }));
+      assert.deepEqual([...named.keys()].sort(), Object.keys(ACCENTS).sort(), "every named accent has a ramp");
+      for (const [id, map] of named) check(id, ACCENTS[id], map);
+      // COLOUR VISION deutan/protan repaints every named accent's --red (css/tokens.css).
+      const cvdRed = decls(TOKENS, ':root[data-cvd="deutan"], :root[data-cvd="protan"]').get("--red");
+      const cvd = lightThemes(css, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${FILLED}`)[i].own;
+      for (const [id, map] of named) check(`${id} cvd`, cvdRed, DARK_INK.includes(`"${id}"`) ? cvd : map);
+      for (const red of ANY) check(`custom ${red}`, red, new Map());
+    });
+    assert.deepEqual(bad, []);
+  });
+
+  test("the shipped ramp fails dark ink, and only light themes replace it (#15797)", () => {
+    const { bad, see } = collect();
+    const get = getter(new Map([["--red", ACCENTS.ember]]), decls(TOKENS, LIGHT), DARK);
+    for (const stop of stops("var(--grad-primary)", get)) see("ember", paint("var(--text)", get).c, stop.c);
+    assert.equal(bad.length, 1, "the light override is load-bearing");
+    const reached = sheet("css/dialogs.css").filter((r) => r.selector.includes(FILLED) && r.decls.has("--grad-primary")).map((r) => r.selector.slice(0, 28));
+    assert.ok(reached.length && reached.every((s) => s === LIGHT || SYSTEM.startsWith(s)), `a dark theme gets the light ramp: ${reached}`);
+  });
+
+  test("the circuit name and type badges read on the preview photo, whatever the photo (#15808)", () => {
+    const css = sheet("css/race-setup.css");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(css, " #sel-preview-name")) {
+      const ground = paint(own.get("background"), getter(tokens));
+      assert.equal(ground.a, 1, "the name's plate must hide the photo");
+      see(`${name} name`, paint("var(--text)", getter(tokens)).c, ground.c);
+    }
+    const base = lightThemes(css, " #sel-preview-facts .trb");
+    for (const kind of ["", "-night", "-street", "-classic", "-custom", "[data-stale]"]) {
+      const kinds = kind ? lightThemes(css, ` #sel-preview-facts .trb${kind}`) : base;
+      kinds.forEach(({ name, own }, i) => {
+        for (const red of [...Object.values(ACCENTS), ...ANY]) {
+          const get = getter(new Map([["--red", red]]), own, base[i].own, base[i].tokens);
+          const ground = paint(base[i].own.get("background"), get);
+          assert.equal(ground.a, 1, "a badge plate must hide the photo");
+          see(`${name} trb${kind} ${red}`, paint(base[i].own.get("color"), get).c, ground.c);
+        }
+      });
+    }
+    assert.deepEqual(bad, []);
+  });
+}

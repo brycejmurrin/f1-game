@@ -453,6 +453,34 @@ var AudioPanel = (() => {
       if (pmCard && pmCard.hidden === show) pmCard.hidden = !show;
     }
 
+    /* A greyed group says why (#15783): MASTER SOUND off, or the group's own
+       switch. Reads only; the shortcut moves focus and never unmutes. */
+    const gates = new Map();
+    function paintGate(row, on, offText, keptText, ...controls) {
+      const rowId = row?.id, host = row && row.parentNode;
+      if (!host?.insertBefore || !document.createElement) return;
+      let gate = gates.get(rowId);
+      if (!gate) {
+        const box = document.createElement("div"); box.id = rowId + "-why";
+        const p = document.createElement("p"); p.id = rowId + "-why-text"; p.className = "as-note";
+        const go = document.createElement("button"); go.id = rowId + "-why-go"; go.type = "button"; go.className = "sel-chip";
+        go.textContent = "GO TO MASTER SOUND";
+        go.style.width = "fit-content"; go.style.marginBottom = "8px";
+        go.onclick = () => $("as-master")?.querySelector?.("[data-setting-cycle],select")?.focus();
+        box.append(p, go);
+        host.insertBefore(box, row.nextSibling);
+        gates.set(rowId, gate = { box, p, go });
+      }
+      const why = !G.soundOn ? "Muted: MASTER SOUND is OFF. " + keptText : on ? "" : offText;
+      gate.box.hidden = !why;
+      setText(gate.p, why);
+      gate.go.hidden = !!G.soundOn;
+      for (const c of controls) {
+        if (why) setAttr(c, "aria-describedby", rowId + "-why-text");
+        else c?.removeAttribute?.("aria-describedby");
+      }
+    }
+
     function syncAudioPanel() {
       const musicLive = G.musicEnabled && G.soundOn;
       const sfxLive = sfxOn && G.soundOn;
@@ -460,6 +488,10 @@ var AudioPanel = (() => {
       SettingRow.paint($("as-sound"), sfxOn ? "on" : "off", ONOFF);
       SettingRow.paint($("as-ui"), menuSfxOn ? "on" : "off", ONOFF);
       SettingRow.disable($("as-ui"), !sfxLive);
+      paintGate($("as-music"), G.musicEnabled, "MUSIC is OFF, so MUSIC VOLUME cannot change.",
+        "MUSIC stays " + (G.musicEnabled ? "ON" : "OFF") + " and its volume is kept.", $("as-mvol"));
+      paintGate($("as-sound"), sfxOn, "SOUND EFFECTS is OFF, so EFFECTS VOLUME and MENU SOUNDS cannot change.",
+        "SOUND EFFECTS stays " + (sfxOn ? "ON" : "OFF") + " and its volume is kept.", $("as-svol"), $("as-ui-sel"));
       SettingRow.paint($("as-mix"), mixOtherOn ? "on" : "off", ONOFF);
       const mixHint = $("as-mix-hint");
       if (mixHint) mixHint.hidden = !mixOtherOn;

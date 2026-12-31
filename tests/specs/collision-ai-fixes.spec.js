@@ -234,9 +234,10 @@ test.describe("rear-end collision contactT", () => {
       window.__apex.headless(true);
       // Place player at 20 m/s; rival 0.5 m behind going 30 m/s (closing fast)
       window.__apex.reset(0.3, 20, 0);
-      const r = window.__apex.rival(-0.5, 0);
-      if (!r) return null;
-      const rivalIdx = r.rival;
+      // rivals() sets the closing speed; rival() would match the player's, and a pair with none is no hit (#15123).
+      const used = window.__apex.rivals([{ dProg: -0.5, dx: 0, speed: 30 }]);
+      if (!used || !used.length) return null;
+      const rivalIdx = used[0];
       // Step a few frames for the rear-end contact to be detected
       for (let i = 0; i < 6; i++) {
         window.__apex.act({ steer: 0, throttle: false, brake: false }, 1 / 60, 1);
