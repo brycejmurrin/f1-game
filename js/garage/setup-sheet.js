@@ -1525,7 +1525,8 @@ function buildLiveryCreator(container, team) {
         chip.dataset.csColour = cols[c];
         chip.title = "Use " + cols[c];
         chip.setAttribute("aria-label", chipLabel(cols[c], pr.label));
-        markChip(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
+        Dom.paintPressed(chip, (d[pr.key] || "").toLowerCase() === cols[c]);
+        markChip(chip, chip.getAttribute("aria-pressed") === "true");
         chip.onclick = () => { pr.set(cols[c]); };
         pr.el.appendChild(chip);
         if (ownedFocus && (cols[c] === focusColour || (!cols.includes(focusColour) && cols[c] === (d[pr.key] || "").toLowerCase()))) replacement = chip;
