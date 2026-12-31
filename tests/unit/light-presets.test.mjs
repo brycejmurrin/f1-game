@@ -437,6 +437,32 @@ test("shared *|dawn|wet stamp supplies the fleet wet-dawn look", () => {
   assert.deepEqual(pinned, [], "unexpected override of the shared wet-dawn settings");
 });
 
+test("wet twilight balances city reflections, open-track texture and low sun glare", () => {
+  const P = presets(), dawn = P["*|dawn|wet"];
+  for (const id of circuits) {
+    for (const time of ["dawn", "dusk"]) {
+      const row = P[id + "|" + time + "|wet"];
+      assert.ok(row.specKnee >= 1.5 && row.specKnee <= 5, id + " " + time);
+      assert.equal(row.specKnee, Math.round(20 * row.specKnee) / 20);
+    }
+  }
+  for (const id of ["suzuka", "silverstone"]) {
+    const { LT } = resolveLive(id, "dawn", "wet");
+    assert.ok(LT.specKnee < 2);
+    assert.equal(LT.ssrWetMul, dawn.ssrWetMul);
+    assert.equal(LT.wetDark, dawn.wetDark);
+  }
+  const city = resolveLive("monaco", "dusk", "wet").LT;
+  const forest = resolveLive("mosport", "dusk", "wet").LT;
+  assert.ok(city.ssrWetMul > forest.ssrWetMul && city.surfDetail < forest.surfDetail);
+  assert.ok(forest.wetDark <= 0.76);
+  for (const [id, mirror, absorption] of [["baku", 0.43, 0.62], ["vegas", 1.38, 0.58], ["mugello", 1.55, 1.04]]) {
+    const row = P[id + "|dusk|wet"];
+    assert.equal(row.ssrWetMul, mirror);
+    assert.equal(row.wetDark, absorption);
+  }
+});
+
 test("shared *|day|dry stamp supplies the fleet clear-daylight authenticity knobs", () => {
   const P = presets();
   const shared = P["*|day|dry"];
@@ -684,6 +710,25 @@ test("grades differ across circuits and conditions and storms only override rain
   }
 });
 
+test("twilight separates fog, broken cloud and overcast without saturating the deck", () => {
+  const p = presets();
+  for (const time of ["dawn", "dusk"]) {
+    const shapes = new Set();
+    for (const track of circuits) {
+      const key = track + "|" + time + "|";
+      const sheet = p[key + "overcast"], fog = p[key + "fog"], wet = p[key + "wet"];
+      const wetCloud = (time === "dawn" ? 0.88 : 0.90) + (wet.cloudCover ?? p["*|" + time + "|wet"].cloudCover);
+      const cover = 0.90 + sheet.cloudCover;
+      assert.ok(wetCloud < 0.8 && cover >= 0.9 && cover < 1, key);
+      assert.ok(fog.cloudDef < sheet.cloudDef && sheet.cloudDef < wet.cloudDef, key);
+      assert.equal(fog.skyColorSat, fog.fogColorSat, key);
+      assert.ok(wet.mistHeight < sheet.mistHeight && sheet.mistHeight < fog.mistHeight, key);
+      shapes.add([sheet.cloudCover, fog.mistHeight, wet.cloudDef, sheet.skyColorSat].join("/"));
+    }
+    assert.equal(shapes.size, circuits.length);
+  }
+});
+
 test("night storms retain the circuit skyline and the local rain character", () => {
   const vegas = resolveLive("vegas", "night", "storm").LT;
   const spa = resolveLive("spa", "night", "storm").LT;
@@ -704,5 +749,17 @@ test("Bahrain lifts the shadowed T1 approach while keeping the shared night pool
     assert.equal(LT.lampBehindBias, 2.5);
     assert.equal(LT.lampRadiusMul, 0.8);
     assert.equal(LT.poolEnergy, 0.6);
+  }
+});
+
+test("twilight storms keep the rain trails and separate cool morning fronts from evening fronts", () => {
+  const P = presets();
+  for (const track of circuits) {
+    const am = P[track + "|dawn|rain"], pm = P[track + "|dusk|rain"];
+    assert.ok(am.rainStreak < pm.rainStreak && am.rainOpacity > pm.rainOpacity, track);
+    assert.ok(am.cloudDef < pm.cloudDef, track);
+    const morning = P[track + "|dawn|storm"], evening = P[track + "|dusk|storm"];
+    assert.ok(evening.fogTint > morning.fogTint + 0.5 && evening.shadowHue > morning.shadowHue, track);
+    for (const row of [morning, evening]) assert.ok(Math.abs(row.fogTint) < 2.5, track);
   }
 });
