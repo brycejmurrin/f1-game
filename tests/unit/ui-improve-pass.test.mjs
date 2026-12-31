@@ -760,6 +760,10 @@ test("high-scale settings and Last Race retain useful local width", () => {
   assert.ok(desk, "desktop hub card has a pinned height");
   assert.equal(desk.decls.get("min-height"), "var(--dh-desk-h)");
   assert.equal(desk.decls.get("max-height"), "var(--dh-desk-h)");
+  assert.match(desk.decls.get("--dh-desk-h"), /^min\(max\(880px, calc\(880px \/ var\(--sheet-scale, var\(--ui-scale\)\)\)\),/,
+    "UI SIZE below 100% keeps the painted height; above it the cap stays 880px (#16012 row 13)");
+  const finish = ruleFor(css("css/race-setup.css"), /#cz-paint-rows > \.cz-row:has\(\.cz-finish\)$/);
+  assert.equal(finish?.decls.get("grid-column"), "1 / -1", "FINISH takes its own row, clear of its label (#16012 row 10)");
   assert.equal(decl(data, ".dh-export-status", "font-family"), "inherit",
     "export status is the hub face, not a monospace dump");
   assert.equal(decl(data, ".dh-tabs", "overflow-x"), "auto",

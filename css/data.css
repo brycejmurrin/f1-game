@@ -118,7 +118,7 @@ body[data-width="wide"][data-density="normal"] .dh-card {
   /* Seven destinations at normal tab padding need ~900px; 760 wrapped WATCH &
      DRIVE + EXPORT onto a second row at 1280×800 (layout-audit 2026-10-06). */
   --dh-card-w: 920px;
-  --dh-desk-h: min(calc(880px / var(--sheet-scale, var(--ui-scale))), calc(100 * var(--svhz) - (var(--safe-t) + var(--safe-b)) / var(--ui-scale)));
+  --dh-desk-h: min(max(880px, calc(880px / var(--sheet-scale, var(--ui-scale)))), calc(100 * var(--svhz) - (var(--safe-t) + var(--safe-b)) / var(--ui-scale)));
   min-height: var(--dh-desk-h);
   max-height: var(--dh-desk-h);
   height: var(--dh-desk-h);
