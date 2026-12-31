@@ -400,10 +400,11 @@ test("#16243: a car due to be lapped counts to the leader's flag before it is a 
   const L = 5000, at = (lap, into, lastLap) => ({ lap, prog: (lap - 1 + into) * L, lastLap });
   const togo = (c, leader) => W.lapsRemaining(c, 60, leader, L);
   assert.equal(togo(at(57, 0.52, 91.6), at(58, 0.5, 90)), 3, "0.98 of a lap down and losing 2 % a lap: laps 57, 58 and 59");
-  assert.equal(togo(at(49, 0.2, 92), at(50, 0.1, 90)), 11, "0.9 of a lap down with 10.9 to run at 2 %: one lap short of its own 12");
+  assert.equal(togo(at(57, 0.02, 92), at(58, 0, 90)), 3, "the same with exactly three laps to run");
   assert.equal(togo(at(50, 0.6, 90), at(50, 0.9, 90)), 11, "on the pace: its own count");
   assert.equal(togo(at(20, 0.4, 115), at(20, 0.7, 90)), 41, "one slow lap (a stop) writes nothing off");
-  assert.equal(togo(at(5, 0.1, 112), at(5, 0.5, 90)), 55, "a slow lap early on costs one lap of the count at most, not its share of the race");
+  assert.equal(togo(at(5, 0.1, 112), at(5, 0.5, 90)), 56, "a slow lap early on writes nothing off");
+  assert.equal(togo(at(4, 0.5, 105), at(5, 0, 94)), 57, "half a lap down and 11 s a lap slower, the leader's stop to come: too soon to call");
   assert.equal(togo(at(50, 0.9, 92), at(50, 0.6, 90)), 11, "ahead of the leader on the road: its own count");
 });
 

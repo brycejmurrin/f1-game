@@ -9,8 +9,9 @@ var AiPitWall = (function () {
 
   /** Racing laps still owed, including the lap the car is on. A car a lap down on the ROAD takes the flag at its first
    *  crossing after the leader's, so its count ends there, at both cars' last-lap pace (as RaceFacts' toGo). A car not
-   *  yet a lap down is due to be lapped only if its share of the leader's distance so far says so too, and then only
-   *  once: a slow lap (a stop, a spin) must not write off the rest of its race (#16243). */
+   *  yet a lap down is due to be lapped only inside the leader's last DUE_LAPS (sooner, a slow lap or the leader's own
+   *  stop to come upsets it), if its share of the leader's distance so far says so too, and then only once (#16243). */
+  const DUE_LAPS = 3;
   function lapsRemaining(c, laps, leader, lapM) {
     const own = Math.max(0, (laps || 0) - (c.lap || 0) + 1), prog = c.prog || 0;
     if (!(own > 1) || !(lapM > 0) || !leader || leader === c || c.finished) return own;
@@ -18,7 +19,7 @@ var AiPitWall = (function () {
     if (!(leader.lastLap > 0) || !(c.lastLap > 0)) return own;
     const lead = leader.prog || 0;
     let at = prog + Math.max(0, laps * lapM - lead) * leader.lastLap / c.lastLap;
-    if (lead - prog < lapM) { if (!(lead > prog)) return own; at = Math.max(at, prog * laps * lapM / lead, (laps - 2) * lapM); }
+    if (lead - prog < lapM) { if (!(lead > prog) || laps * lapM - lead > DUE_LAPS * lapM) return own; at = Math.max(at, prog * laps * lapM / lead, (laps - 2) * lapM); }
     return Math.max(1, Math.min(own, Math.floor(at / lapM) - Math.floor(prog / lapM) + 1));
   }
 
