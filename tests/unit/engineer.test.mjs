@@ -620,6 +620,15 @@ test("pace calls: manage a set short of the flag, push one with laps to spare an
   assert.equal(line({ setLaps: 4, stintLeft: 7, lapsToStop: null }), "");
 });
 
+// #16150 E1: past the box lap stintLeft is lapsToStop + 1 <= 0, which any set "outlasts".
+test("an overdue stop never reads as a push call", () => {
+  const near = { planned: true, setLaps: 3, ahead: "PIA", aheadGap: 0.8 };
+  for (const lapsToStop of [-1, -5]) {
+    assert.equal(line({ ...near, lapsToStop, stintLeft: lapsToStop + 1 }), "", `lapsToStop ${lapsToStop}`);
+  }
+  assert.match(line({ ...near, setLaps: 12, lapsToStop: 2, stintLeft: 3 }), /PUSH/, "a stop still ahead keeps the call");
+});
+
 test("senseOf reads the cars around the player: the threat, the car ahead, and the rejoin", () => {
   const { eng, tyres, G } = sessionFor();
   const c = carOn(tyres, { wear: 0.6, prog: 100000, speed: 70, lastLap: 90 });
@@ -999,6 +1008,32 @@ test("#14876: the advance tread is for the first pit entry after the rain starts
     const { G, c, F } = rainScene({ to: "rain", dur, laps: 60 });
     assert.equal(G.pits.recommendedTread(c, statedIn(F, dur, lead)), 2, `${dur} s ramp, rain in ${lead} s`);
   }
+});
+
+// #16150 E2: a lapped car takes the flag at its first crossing after the leader's, so its stint and its stop
+// are counted to THAT line (AiPitWall.lapsRemaining, #16068), not to lap 50 of its own.
+test("a car two laps down on lap 48 of 50 counts the laps it will really run", () => {
+  const T0 = 5386;
+  const read = (down, over = {}) => {
+    const s = sessionFor({ cautionLevel: 3, laps: 50 });
+    const c = carOn(s.tyres, { life: 0.7, lap: 45, prog: 47.2 * T0, ...over });   // carOn: lap 48
+    const leader = { code: "VER", lap: 48 + down, prog: (47.5 + down) * T0, lastLap: 90, speed: 60 };
+    s.G.track = { total: T0, def: {} };
+    s.G.cars = s.G.ranked = [leader, c];
+    s.G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), cheapStop: () => true, lastCue: () => null };
+    s.G.tyres = Object.assign({}, s.tyres, { lapsLeft: () => 2 });   // two laps in the set: enough for one, not for three
+    return s.eng.senseOf(c);
+  };
+  assert.equal(read(0).stintLeft, 3, "on the lead lap: 48, 49 and 50");
+  assert.equal(read(0).cheapStop, true, "the set is a lap short: a stop is due");
+  assert.equal(read(2).stintLeft, 1, "the leader finishes on this lap");
+  assert.equal(read(2).cheapStop, false, "the set reaches the car's own flag: nothing to box for");
+  // A plan's stop past that flag is never made.
+  const pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [49, 1], lapsAt: [49] };
+  assert.equal(read(0, { pitPlan }).stintLeft, 2);
+  assert.equal(read(0, { pitPlan }).cheapStop, true);
+  assert.equal(read(2, { pitPlan }).stintLeft, 1);
+  assert.equal(read(2, { pitPlan }).cheapStop, false);
 });
 
 // #16161: a stop planned on or past a lapped car's real last lap is never made, so it is never called.

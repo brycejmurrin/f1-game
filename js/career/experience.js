@@ -114,7 +114,8 @@ const CareerExperience = (function () {
   // "OBJECTIVE · TARGET P6 · NOW P8". The verdict is Career.objectiveMet on the
   // ctx settleRound builds — the live order for the finish order — so the card
   // and the results sheet cannot disagree about what the brief asks. A points
-  // brief reads the full points table (a shortened race pays SeasonCal's).
+  // brief reads the full points table; a race that ends short settles on
+  // SeasonCal's shortened one, so a low points place can still miss there.
   // objectiveFor(round) is the pure draw (no save write), and "" outside a
   // career race, quali reading the brief alone.
   //
@@ -142,13 +143,10 @@ const CareerExperience = (function () {
     const order = raceOrder(G), at = (car) => order.indexOf(car) + 1 || order.length + 1;
     const pos = at(p), mate = (G.cars || []).find((car) => car !== p && car.team && car.team.id === c.team);
     // Same scored gate as settleRound: a stamped classified DNF keeps points;
-    // mid-race (classified unset) a retirement scores nothing. Shortened races
-    // use SeasonCal.payTable the way scoreRound does.
-    const run = (typeof RaceControl !== "undefined" && RaceControl.shortRun && G.lapsTarget)
-      ? RaceControl.shortRun(G.cars || [], G.lapsTarget) : null;
-    const base = (typeof Teams !== "undefined" && Teams.POINTS) || [];
-    const table = (typeof SeasonCal !== "undefined" && SeasonCal.payTable)
-      ? SeasonCal.payTable(base, "race", run) : base;
+    // mid-race (classified unset) a retirement scores nothing. The full table:
+    // every live race is "short" of its flag, so SeasonCal.payTable's shortened
+    // columns are settlement's alone (#16090).
+    const table = (typeof Teams !== "undefined" && Teams.POINTS) || [];
     const pts = Career.scored(p) ? (table[pos - 1] || 0) : 0;
     const met = Career.objectiveMet(o, { pos, pts, player: p, mate, matePos: mate ? at(mate) : 0 });
     if (o.type === "finish") return "OBJECTIVE · TARGET P" + o.value + " · NOW P" + pos + (met ? " ✓" : "");

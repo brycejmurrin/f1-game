@@ -357,7 +357,9 @@ const SettingsNav = (function () {
         ]) {
           const small = document.getElementById("pm-open-" + door)?.querySelector("small");
           const option = document.getElementById("pm-" + field + "-sel")?.selectedOptions?.[0];
-          if (small && option) small.textContent = hint + ": " + option.textContent.trim();
+          if (!small) continue;
+          if (field === "steer" && Dom.isDesktop()) small.textContent = "Pedals, bindings"; // no steering row there
+          else if (option) small.textContent = hint + ": " + option.textContent.trim();
         }
       }
       // Capture the door before it is hidden. This also makes a programmatic

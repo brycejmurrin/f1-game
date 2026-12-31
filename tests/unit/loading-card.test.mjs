@@ -989,7 +989,7 @@ test("FlybySeq.shotAt names the shot solve() cuts to, without planning it", () =
 test("game.js hands the card its field in grid order, the flyby's shots, and the radio", () => {
   const game = gameSource();
   assert.match(game, /LoadingScreen\.create\(\{[^}]*radio: \(\) => radioVoice/);
-  const at = game.indexOf("function loadingInfo()");
+  const at = game.indexOf("function loadingInfo(q)");
   const li = game.slice(at, at + 2500);
   assert.match(li, /shots: flybyShots, grid:/, "the list the screen plays is the flyby as it is: the garage drive-out is its own phase, before it");
   assert.match(li, /isPlayer: c === player && FlybySeq\.slotKnown\(\)/, "an unknown slot (random grid) must flag no player");
@@ -1034,10 +1034,10 @@ test("flyMsFor(skips, wantMs): a real race's read stretches the flyby up to FLY_
   assert.equal(flyMsFor(3, 50000), SHORT_FLY_MS, "three skips in a row: they have told us what they think of waiting");
   // game.js asks with the read, before the shots are planned, and the screen runs the same budget.
   const game = gameSource();
-  const intro = game.slice(game.indexOf("function raceIntro(go)"), game.indexOf("function loadingInfo()"));
+  const intro = game.slice(game.indexOf("function raceIntro(go)"), game.indexOf("function loadingInfo(q)"));
   assert.match(intro, /const flyMs = loadingScreen\.nextFlyMs\(info\.readMs, info\.warmReady = !\(gfx && gfx\.warming && gfx\.warming\(\)\)\);[\s\S]{0,300}FlybySeq\.setDuration\(flyMs\);/);
   assert.match(intro, /loadingScreen\.run\(info,[\s\S]{0,120}go\(\)/, "flyby run still hands off to the same go() after profiling wrap");
-  const li = game.slice(game.indexOf("function loadingInfo()"), game.indexOf("function loadingInfo()") + 2000);
+  const li = game.slice(game.indexOf("function loadingInfo(q)"), game.indexOf("function loadingInfo(q)") + 2000);
   assert.match(li, /if \(real && announcer\.readMs\) out\.readMs = announcer\.readMs\(out\);/, "only a real race stretches it");
   assert.match(read("js/ui/loading-screen.js"), /flyMsFor\(readSkips\(\), info\.readMs, info\.warmReady\)/);
 });
@@ -1112,7 +1112,7 @@ test("a skip ends the announcer with the flyby, not when startRace reaches clear
 
 test("RACE! over a pending warm holds the card until it ends; the sheets that skip the flyby still get the card and the handoff", () => {
   const game = gameSource();
-  const intro = game.slice(game.indexOf("function introWarm(go)"), game.indexOf("function loadingInfo()"));
+  const intro = game.slice(game.indexOf("function introWarm(go)"), game.indexOf("function loadingInfo(q)"));
   assert.match(intro, /if \(!gfx\.warm \|\| \(_warmKey === key && !\(gfx\.warming && gfx\.warming\(\)\)\)\) return false;/, "warmed and no warm pending: fly at once");
   assert.match(intro, /loadingScreen\.building\(loadingInfo\(\)\);/, "the card holds over the warm");
   assert.match(intro, /await introPrepare\(live, key, info, n, true\)/, "a built but unwarmed world joins planning and warm under the card before motion");
@@ -1464,7 +1464,7 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   seedSaveMigrate(ctx);
   vm.runInContext(read("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
   vm.runInContext("function isQuali() { return onQuali; } function duelOn() { return false; }\n"
-    + symbolSource("function loadingInfo()"), ctx, { filename: absSrc(GAME_REL) });
+    + symbolSource("function loadingInfo(q)"), ctx, { filename: absSrc(GAME_REL) });
   const card = (over) => {
     Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null }, over);
     const laps = vm.runInContext("loadingInfo()", ctx).laps;
@@ -1480,6 +1480,13 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   // openQuali() and startRace() build the card while `session` still reads "race".
   assert.equal(card({ grid: null }), 56, "on the way to qualifying: no classification yet");
   assert.equal(card({ drills: { laps: () => 4 } }), 4, "a LEARN drill sets its own");
+  // #16150 Q1: RACE AGAIN on an unscored sprint keeps its classification until openQualiBody clears it, so
+  // openQuali() asks for the qualifying card itself.
+  const shown = [];
+  Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null, garageBuild: {}, state: "menu", qualiPacedBuild: false,
+    entrySettings: () => "k", sessionEntry: { begin: async () => true }, loadingScreen: { phase: () => "", building: (i) => shown.push(i) } });
+  vm.runInContext(symbolSource("function openQuali(fresh, netDone)") + "\nopenQuali();", ctx, { filename: absSrc(GAME_REL) });
+  assert.deepEqual(shown.map((i) => i.laps), [56], "openQuali's card with the sprint's classification still held");
   vm.runInContext('SeasonCal.engage("gp")', ctx);
   assert.equal(card(), 56, "a one-off race, a duel, a time trial: no sprint leg to divide by");
 });

@@ -288,9 +288,9 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     cam: flag("camera", null),
     out: flag("out", null),
     id: flag("id", null),                 // describe: prop:12 | corner:T3 | car:4
-    nearM: has("near") ? num("near", 150) : null,   // query: radius around the car
-    fromS: has("from") ? num("from", 0) : null,     // query: arc window start (m)
-    toS: has("to") ? num("to", 0) : null,           // query: arc window end (m)
+    nearM: flag("near", null) != null ? num("near", 150) : null,   // query: radius around the car
+    fromS: flag("from", null) != null ? num("from", 0) : null,     // query: arc window start (m)
+    toS: flag("to", null) != null ? num("to", 0) : null,           // query: arc window end (m)
   };
 
   if (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 0xffffffff) { console.error("seed must be a uint32"); process.exit(2); }
@@ -298,8 +298,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   // `car` is carView() JSON (measured geometry, no frame), so it runs in the VM too.
   // main() returns runVm()'s promise or the browser route's, so a caller can await the whole command.
   async function runVm() {
-    if (AGENT_FRAME_COMMANDS.includes(cmd)) {
-      console.error(`agent: "${cmd}" reads the last drawn frame — there is none in the Node VM; drop --vm for it`);
+    if (AGENT_FRAME_COMMANDS.includes(cmd) || (cmd === "scene" && opts.visibleFlag)) {
+      console.error(`agent: "${cmd}${cmd === "scene" ? " --visible" : ""}" reads the last drawn frame — there is none in the Node VM; drop --vm for it`);
       process.exit(2);
     }
     const { createGame } = createRequire(ROOT + "/package.json")("./tools/lib/game-vm.cjs");
