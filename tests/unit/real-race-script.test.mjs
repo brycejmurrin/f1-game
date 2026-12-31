@@ -960,6 +960,68 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
   assert.equal(launches[1].opts.seat, "RUS");
 });
 
+// #16083 D2: upright, css/data.css hid distance, driver, camera and the pit duel outright.
+test("an upright phone reaches distance, driver, camera and pit duel in one fold, and JUMP IN runs the picked distance", async () => {
+  const launches = [], observers = [];
+  const page = { dataset: { shape: "tall", width: "narrow" } };
+  class MutationObserver {
+    constructor(fn) { this.fn = fn; this.on = false; observers.push(this); }
+    observe(node, opts) { assert.equal(node, page); assert.deepEqual(host(opts.attributeFilter), ["data-shape", "data-width"]); this.on = true; }
+    disconnect() { this.on = false; }
+  }
+  const { D, S, F, findTeam } = load({ Tracks: { LIST: TRACKS }, localStorage: makeStorage(new Map()), F1API: { cancelAll() {} },
+    document: { body: page }, MutationObserver,
+    RealRace: { replay: () => null, launch: (script, opts) => { launches.push(opts); return true; } } });
+  const script = S.build(rawBaku(), findTeam, TRACKS);
+  F.remember(script);
+  const dom = makeDom();
+  // appendChild MOVES a node, as the real one does.
+  const el = (...args) => {
+    const n = dom.el(...args), add = n.appendChild;
+    n.appendChild = (c) => { if (c.parent) c.parent.children = c.parent.children.filter((x) => x !== c); return add(c); };
+    return n;
+  };
+  const tab = D.create({ el, clear: (n) => { n.children = []; }, emptyMsg: (t) => el("div", null, t), spinner: () => el("div"),
+    sel: { meta: { sessionKey: script.sessionKey, name: "Race", type: "Race" } }, ensureSession: () => Promise.resolve(), buildPicker: () => el("div"),
+    teamChip: (c) => el("span", null, c), fmtDateTime: (v) => v, findTeam, close() {} });
+  const tree = await tab.loadRealRace();
+  await new Promise((resolve) => setImmediate(resolve));
+  const part = (name) => find(tree, (n) => n.dataset.hubPart === name)[0];
+  const lapPills = (root) => find(root, (n) => n.tag === "button" && / LAPS/.test(n.text || ""));
+  const reach = (root) => ({ distance: lapPills(root).length, driver: find(root, (n) => n["aria-label"] === "DRIVER").length,
+    camera: find(root, (n) => n["aria-label"] === "WATCH CAMERA").length, duel: find(root, (n) => n.dataset.hubPart === "pit-duel").length });
+  const all = { distance: 4, driver: 1, camera: 1, duel: 1 }, none = { distance: 0, driver: 0, camera: 0, duel: 0 };
+
+  const fold = part("race-options");
+  assert.ok(fold, "the MORE OPTIONS fold exists");
+  assert.equal(fold.tag, "details");
+  assert.equal(fold.children[0].tag, "summary");
+  assert.deepEqual([fold.hidden, fold.open], [false, false], "shown, and closed at first");
+  assert.deepEqual(reach(fold), all);
+  assert.deepEqual(reach(tree), all, "moved, not copied");
+  assert.equal(find(fold, (n) => n.dataset.hubPart === "replay").length, 0, "WATCH stays outside the fold");
+
+  fold.open = true; fold.fire("toggle");
+  lapPills(fold).find((b) => b.text === "10 LAPS").fire("click");
+  assert.notEqual(part("race-options"), fold, "picking a distance redraws the card");
+  assert.equal(part("race-options").open, true, "the redraw keeps the fold open");
+  assert.equal(lapPills(tree).find((b) => b.text === "10 LAPS")["aria-pressed"], "true");
+  find(part("drive-race"), (n) => n.cls === "dh-livebtn")[0].fire("click");
+  assert.equal(launches.at(-1).laps, 10, "JUMP IN races the chosen distance");
+
+  assert.equal(observers.filter((o) => o.on).length, 1, "a redraw replaces its observer");
+  page.dataset.shape = "wide"; page.dataset.width = "wide"; observers.at(-1).fn();
+  assert.equal(part("race-options").hidden, true, "no fold outside the narrow upright layout");
+  assert.deepEqual(reach(part("race-options")), none);
+  assert.equal(reach(part("drive-race")).distance, 4, "distance is back in the DRIVE card");
+  assert.deepEqual(reach(part("watch-race")), { ...none, driver: 1, camera: 1 }, "driver and camera are back in the WATCH card");
+  assert.deepEqual(reach(tree), all);
+  page.dataset.shape = "tall"; page.dataset.width = "narrow"; observers.at(-1).fn();
+  assert.deepEqual(reach(part("race-options")), all, "turning the phone back folds them again");
+  tab.cancel();
+  assert.equal(observers.filter((o) => o.on).length, 0, "leaving the tab stops the observer");
+});
+
 test("the passes, the lap board and the race book read straight off the real timing", () => {
   const { D, S, F, findTeam, ctx } = load();
   ensureM4(ctx);
