@@ -5171,3 +5171,9 @@ Fragment: `ratchets.d/claude--garage-room-16029.json`.
 `js/ui/photo-studio-ui.js lines` 1232 → **1248** (+16). Deliberate raise past the absorb: frameFovY (focal-length render match), frameAimPane (export crop ∩ free pane), paintedRect helper and GarageExperience.freePane wiring for car side offset.
 `(tree) typeofGuards` 2409 → **2412** (+3). Deliberate raise past the absorb: CssZoom, GarageExperience, and PhotoStudio guards on the framing helpers.
 Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
+## 2026-12-31 — PR #16151 (cursor/learn-hint-contrast-16082-00ee): #16082 M1 LEARN scroll hint without scrolling
+
+`(tree) eagerCodeBytes` 4162396 → **4162403** (+7). Deliberate raise past the absorb: js/ui/scroll-fade.js watches #learn; js/ui/learn-door.js calls ScrollFade.refresh on open and lesson list ↔ lesson.
+`(tree) jsSourcePins` 3109 → **3110** (+1). Deliberate raise past the absorb: tests/unit/scroll-fade-scoped.test.mjs pins #learn in SCREENS with assert.ok (repo pin policy).
+Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.
+

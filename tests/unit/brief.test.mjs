@@ -5,12 +5,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { main, sendNotes, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, attendedBriefMayNameHatch, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS, HELPER_RULES, HELPER_RULES_LEAD } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
+import { blockFields } from "../../tools/ci/orch-successor.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -284,6 +286,34 @@ test("render: the sent brief pastes each named subagent card's first report row 
   assert.ok(splitLaunch(renderBrief({ ...SPEC, subagents: uncarded })).brief.endsWith(`\nSUBAGENTS: ${uncarded}`));
   const annotated = renderBrief({ ...SPEC, subagents: "session-reader (worker status, then `finding-verifier`)" });
   assert.deepEqual(annotated.split("\n").filter((line) => line.includes("first report row")).map((line) => line.trim().split(" — ")[0]), ["session-reader", "finding-verifier"]);
+});
+
+test("#16121: a brief with helpers prints the three helper rules, and the hooks allow each form they name", () => {
+  const lines = splitLaunch(renderBrief(KIND_SPECS.TASK)).brief.split("\n");
+  const at = lines.indexOf(HELPER_RULES_LEAD);
+  assert.deepEqual(lines.slice(at + 1, at + 5), [...HELPER_RULES.map((r) => `  ${r}`), lineOf(lines.join("\n"), "SUBAGENTS:")], "the three rules, right above the helpers");
+  assert.deepEqual(lintBrief(lines.join("\n")), []);
+  assert.equal(renderBrief(SPEC).split("\n").indexOf(HELPER_RULES_LEAD), -1, "no helpers named, no rules");
+
+  const hook = (file, command) => spawnSync("python3", [file], { cwd: ROOT, encoding: "utf8",
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, agent_id: "a1", agent_type: "session-reader" }) }).status;
+  const both = (c) => [hook(".claude/hooks/readonly_bash.py", c), hook(".claude/hooks/bash-guard.py", c)];
+  // The commands come from the rules' own text, so a rule that names a refused form fails here.
+  const code = (rule, i) => [...rule.matchAll(/`([^`]+)`/g)][i][1].replace("<dir>", "pages").replace("<file>", "a.json");
+  const [write, marker, loops] = HELPER_RULES;
+  assert.deepEqual(both(`${code(write, 0)} /x/tool-results/a.txt scratch/pages/a.txt`), [2, 2], "cp");
+  assert.deepEqual(both(`${code(write, 1)} scratch/pages/a.txt scratch/pages/b.txt`)[0], 2, "mv");
+  assert.deepEqual(both(code(write, 2)), [0, 0], "mkdir");
+  assert.deepEqual(both(`${code(write, 3)}\n{}\nEOF`), [0, 0], "the heredoc");
+  const run = "node tools/ci/session-transcript.mjs /x/tool-results/a.txt --digest";
+  assert.equal(both(run)[1], 2, "no marker");
+  assert.deepEqual(both(`${code(marker, 0)}\n${run}`), [0, 0], "the marker line, then the command");
+  assert.equal(both(`${code(loops, 1)} test -f scratch/x; do ${code(loops, 0)} 5; done`)[1], 2, "a wait loop");
+});
+
+test("#16121: the session-reader card names no copy step, and rotation.md's example block carries a goal: line", () => {
+  assert.match(read(".claude/agents/session-reader.md").replace(/\s+/g, " "), /Never copy a page the harness already saved: pass its `tool-results\/\*\.txt` path as it is/);
+  assert.equal(typeof blockFields(read(".claude/skills/dispatcher/references/rotation.md")).goal, "string");
 });
 
 // ── launch provenance and lint (131 launches measured 2026-12-03) ──

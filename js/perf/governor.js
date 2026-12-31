@@ -831,7 +831,9 @@ function tick(dtMs, drawn) {
       // needs recovery. tier() keeps the preset and crash floors intact.
       if (_perfTier > _floorTier()) {
         _perfTier--; if (_autoShed > 0) _autoShed--;
-      } else { _perfTier = _perfTierFloor; _autoShed = 0; }
+      } else _autoShed = 0;
+      // A shed starts from _floorTier(), so with none left the preset's part must go too (#16185).
+      if (_autoShed === 0) _perfTier = _perfTierFloor;
       _govCoolMs = 4000; _sinceUp = 0;
     }
     if (!stepped && !_tierHold && _lodShort) {

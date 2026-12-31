@@ -10,19 +10,29 @@
 // agent footer anywhere in it. Mirrors .claude/hooks/github_rules.py HOST_TOKEN once its guard patch lands
 // (tests/unit/host-token.test.mjs checks parity then). Pure.
 
-/** A host token at the start of a line: `DAD:`, or `<host>:<id>` for cursor / codex / grok (`cursor:bc-…`). */
-export const HOST_TOKEN_SRC = String.raw`^[ \t>]*(?:DAD:|(?:cursor|codex|grok):[A-Za-z0-9])`;
+/** The non-Claude hosts, read by lease.mjs, child-health.mjs, pr-ci-relay.mjs and open-pr.mjs (#15967); pr-board.mjs
+ *  keeps its own copy. */
+export const FOREIGN_HOSTS = ["cursor", "codex", "grok", "antigravity"];
+const HOSTS = FOREIGN_HOSTS.join("|");
+
+const FOREIGN_OWNER_RE = new RegExp(String.raw`^(?:(?:landing|released)\s+)?(?:${HOSTS}):`, "i");
+/** Is this Hand-off `owner` on a non-Claude host, bare or behind a `landing` / `released` word? Pure. */
+export const isForeignOwner = (owner) => FOREIGN_OWNER_RE.test(String(owner ?? ""));
+
+/** A host token at the start of a line: `DAD:`, or `<host>:<id>` for cursor / codex / grok / antigravity (`cursor:bc-…`). */
+export const HOST_TOKEN_SRC = String.raw`^[ \t>]*(?:DAD:|(?:${HOSTS}):[A-Za-z0-9])`;
 export const HOST_TOKEN_RE = new RegExp(HOST_TOKEN_SRC, "im");
 /** `(posted by grok:DAD)` and the like: DAD's relays name the writer mid-line. */
-const POSTED_BY_RE = /\bposted by (?:DAD|(?:cursor|codex|grok):[A-Za-z0-9])/i;
+const POSTED_BY_RE = new RegExp(String.raw`\bposted by (?:DAD|(?:${HOSTS}):[A-Za-z0-9])`, "i");
 /** A request line (other-hosts.md §Cross-host requests): an ask, never an answer. */
-const REQUEST_LINE_RE = /^[ \t>]*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?request[ -]id[ \t]*:/im;
+const REQUEST_LINE_RE = new RegExp(String.raw`^[ \t>]*(?:(?:DAD:|(?:${HOSTS}):\S+)[ \t]+)?request[ -]id[ \t]*:`, "im");
 /** Any host's footer (write-guard.mjs FOOTER_HOSTS; provenance.mjs AGENT_SIGNATURE_RE's footer arm). */
-const FOOTER_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)/i;
+const FOOTER_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok|Antigravity)/i;
 
+const LEADING_RE = new RegExp(String.raw`^\s*(DAD:|(?:${HOSTS}):[^\s·,;]+)`, "i");
 /** The host token a body starts with (`DAD`, `cursor:bc-12`, …), else null. Pure. */
 export function leadingHostToken(body) {
-  const m = /^\s*(DAD:|(?:cursor|codex|grok):[^\s·,;]+)/i.exec(String(body ?? ""));
+  const m = LEADING_RE.exec(String(body ?? ""));
   return m ? m[1].replace(/:$/, "") : null;
 }
 

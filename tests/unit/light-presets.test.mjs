@@ -729,6 +729,25 @@ test("twilight separates fog, broken cloud and overcast without saturating the d
   }
 });
 
+test("wet nights reveal the sky and hold mist below the overcast deck across the calendar", () => {
+  const p = presets();
+  const decks = new Set();
+  for (const track of circuits) {
+    const wet = p[track + "|night|wet"], sheet = p[track + "|night|overcast"];
+    const cover = 0.22 + 0.50 + sheet.cloudCover;
+    assert.ok(cover < 1 && cover > 0.85, track);
+    assert.ok(0.22 + 0.32 + wet.cloudCover < 0.55, track);
+    assert.ok(wet.mistHeight < sheet.mistHeight && wet.cloudDef > sheet.cloudDef, track);
+    assert.notEqual(wet.hiHue, sheet.hiHue, track);
+    decks.add([sheet.cloudCover, sheet.cloudDef, wet.skyColorSat].join("/"));
+  }
+  assert.equal(decks.size, circuits.length);
+  const { LT } = resolveLive("sepang", "night", "wet", {
+    saved: { "sepang|night|wet": { cloudCover: 0, lampFogHaze: 0, ssrWetMul: 0 } },
+  });
+  assert.deepEqual([LT.cloudCover, LT.lampFogHaze, LT.ssrWetMul], [0, 0, 0]);
+});
+
 test("night storms retain the circuit skyline and the local rain character", () => {
   const vegas = resolveLive("vegas", "night", "storm").LT;
   const spa = resolveLive("spa", "night", "storm").LT;

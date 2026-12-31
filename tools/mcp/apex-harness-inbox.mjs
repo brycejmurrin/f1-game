@@ -76,6 +76,7 @@ function readReference(value) {
   return numbers.length === 1 ? { reference: numbers[0] } : { references: numbers };
 }
 
+const busFromRe = new RegExp(`^FROM:[ \\t]*(${BUS_HARNESSES.join("|")}):((?:[^\\s\`()]+)(?: [^\\s\`()]+){0,10})[ \\t]*$`);
 /** One comment as a message, or `{ reason }`. Lenient on what the hosts really send (#15580): a long body is cut and
  *  flagged `message_truncated`, never refused; `TO:` may list addresses; `ACK-ID:` may sit inside or after the fence. */
 function parseMessage(body) {
@@ -85,7 +86,7 @@ function parseMessage(body) {
   const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === "```");
   if (end === -1) return { reason: "unclosed_bus_fence" };
   if (lines.slice(end + 1).some(line => line.trim() === "```bus")) return { reason: "multiple_bus_fences" };
-  const from = /^FROM:[ \t]*(claude|codex|grok):((?:[^\s`()]+)(?: [^\s`()]+){0,10})[ \t]*$/.exec(lines[1]);
+  const from = busFromRe.exec(lines[1]);
   const to = /^TO:[ \t]*(\S+(?:[ \t]*,[ \t]*\S+)*)[ \t]*$/.exec(lines[2])?.[1].split(/[ \t]*,[ \t]*/) ?? [];
   const kind = /^KIND:[ \t]*([A-Z]+)[ \t]*$/.exec(lines[3]);
   const extras = lines.slice(4, end).filter(line => !busAckIds(line).length);

@@ -526,5 +526,5 @@ test("#15890: an off-floor reader is run, named as not run, or (too slow) left t
   assert.deepEqual(both.routes, [`${d} is also read by some-sweep.test.mjs (off the floor, NOT RUN here)`]);
   const wide = pick([slow]);
   assert.equal(wide.reason, "tests-data-unpinned", "over the 60 s cap");
-  assert.equal(wide.widened, `${d} is read only by festive-lights.test.mjs (~241 s, off the floor, NOT RUN here)`);
+  assert.equal(wide.widened, `${d} is read only by festive-lights.test.mjs (~162 s, off the floor, NOT RUN here)`);
 });

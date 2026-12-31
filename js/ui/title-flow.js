@@ -60,7 +60,7 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
   const request = ++lobbyRequest;
   Promise.resolve(ensureNet()).catch(() => false).then((ok) => {
     if (request !== lobbyRequest || navigation !== titleTransitionSerial || !titleIsLive()) return;
-    if (!ok) { G.announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning"); return; }
+    if (!ok) { G.announce(LoadingScreen.failText("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD"), 4, "warning"); return; }
     GameModes.enter(G, "race");
     restoreFreePlaySelection();
     G.netLobby.open();

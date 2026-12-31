@@ -1600,6 +1600,24 @@ test("an unknown stored points, laps or drop value makes lastLoadLossy true and 
   assert.equal(whole.S.lastLoadLossy(), false, "offered laps, points and drop stay a clean read");
 });
 
+// #16165: normalize() returns a fixed key set, so the boot save dropped a rule only a newer build knows.
+test("a stored season keeps a config key this build does not know, and can still be cleared", () => {
+  const config = { trackIds: ["monza", "monaco"], laps: 5, points: "classic", drop: 2, reverseGrid: { top: 10 } };
+  const { S, stored } = load({ season: { round: 1, pts: { d0: 25 }, teamPts: {}, driverCodes: {}, config } });
+  S.engage("season");
+  for (let i = 0; i < 3; i++) {
+    const season = S.load();
+    assert.equal(S.lastLoadLossy(), false);
+    assert.equal(S.save(season).ok, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(stored.get("season").config.reverseGrid)), { top: 10 });
+  }
+  assert.equal(stored.get("season").config.laps, 5);
+  assert.equal("reverseGrid" in S.restart().config, false, "a new championship runs the setup's own rules");
+  S.load();
+  assert.equal(S.clear().ok, true);
+  assert.equal(stored.get("season"), null);
+});
+
 test("a lossy season announces UPDATE REQUIRED on entry and SESSION ONLY after a refused round save", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const lossy = { round: 0, pts: {}, teamPts: {}, driverCodes: {},

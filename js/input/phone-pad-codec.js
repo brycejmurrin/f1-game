@@ -126,9 +126,20 @@ const PhonePadCodec = (function () {
   // STATE channel, desktop → phone: the dash, ["H", gear, kmh, rpmFrac, lap,
   // laps, pos, cars, ers, flags, caution, lastLapMs, state, teamHex].
   // Negotiated extensions append grip, surface and the host's HUD sequence.
+  // MPH rides in the kmh slot's thousandths as (mph + 1) / 1000 (#16099): 241 km/h shown as
+  // 150 mph is 241.151. Every older page reads the slot `| 0`, so it still shows km/h; a whole
+  // number means km/h. A flags bit or an 18th field would break those pages.
+  function speedSlot(h) {
+    const kmh = Math.round(+h.kmh || 0);
+    return Number.isFinite(h.mph) ? +(Math.max(0, kmh) + (Math.round(num(h.mph, 0, 998)) + 1) / 1000).toFixed(3) : kmh;
+  }
+  function mphOf(slot) {
+    const n = Number.isFinite(slot) && slot > 0 ? Math.round((slot % 1) * 1000) : 0;
+    return n > 0 ? { mph: n - 1 } : null;
+  }
   function encodeHud(h, gripFeedback, surfaces, hudSeq) {
     if (!h) return null;
-    const fields = ["H", h.gear | 0, Math.round(+h.kmh || 0), round2(h.rpm), h.lap | 0, h.laps | 0,
+    const fields = ["H", h.gear | 0, speedSlot(h), round2(h.rpm), h.lap | 0, h.laps | 0,
       h.pos | 0, h.cars | 0, round2(h.ers), h.flags | 0, h.caution | 0, Math.round(+h.lastLapMs || 0),
       String(h.state || "").slice(0, 8), /^#[0-9a-f]{6}$/i.test(h.team || "") ? h.team : ""];
     const grip = gripFeedback ? h.grip : "";
@@ -143,7 +154,7 @@ const PhonePadCodec = (function () {
     if (!Array.isArray(a) || a.length < 14 || a.length > 17 || a[0] !== "H") return null;
     if (a.length === 17 && (!Number.isSafeInteger(a[16]) || a[16] < 0)) return null;
     return {
-      gear: num(a[1], -1, 9) | 0, kmh: num(a[2], 0, 999) | 0, rpm: num(a[3], 0, 1),
+      gear: num(a[1], -1, 9) | 0, kmh: num(a[2], 0, 999) | 0, ...mphOf(a[2]), rpm: num(a[3], 0, 1),
       lap: num(a[4], 0, 999) | 0, laps: num(a[5], 0, 999) | 0, pos: num(a[6], 0, 99) | 0, cars: num(a[7], 0, 99) | 0,
       ers: num(a[8], 0, 1), flags: num(a[9], 0, 65535) | 0, caution: num(a[10], 0, 4) | 0,
       lastLapMs: num(a[11], 0, 3.6e6) | 0, state: String(a[12] || "").slice(0, 8),

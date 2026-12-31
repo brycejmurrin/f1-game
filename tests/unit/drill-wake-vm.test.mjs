@@ -6,6 +6,7 @@
  * - one seed, two runs (RETRY, and a second boot): the same score and medal, to the bit;
  * - centred scores below a 2 m offset, and the score IS the time-weighted mean of the grip kept (PlayerForces.wakeGripRatio, #12434) sampled;
  * - the guide is render-only: the player's trace is identical with its draw() stubbed out;
+ * - the scope draws the player on the side he sits (+x is screen right, #16092);
  * - drillEnd restores the player's dirty air and practice goal.
  *
  * Run: node --test tests/unit/drill-wake-vm.test.mjs
@@ -14,6 +15,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { wakeDrill, deriveWakeTiers, OFFSETS, REFS } from "../helpers/wake-drill-vm.mjs";
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).wake;
@@ -119,6 +121,26 @@ test("the guide is render-only: the player's trace is identical with its draw() 
   try { assert.ok(run.retry()); without = trace(); } finally { guide.draw = draw; }
   assert.ok(withGuide.length > 300);
   assert.deepEqual(without, withGuide);
+});
+
+test("the scope draws the player on the side he sits: +x is screen right (#16092)", () => {
+  const fills = [];
+  const scope2d = { clearRect() { fills.length = 0; }, fillRect(x, y, w) { fills.push({ style: this.fillStyle, mid: x + w / 2 }); } };
+  const node = () => ({ dataset: {}, append() {} });
+  const ctx = vm.createContext({
+    M4: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)) },
+    PhysicsConsts: { DirtyAir: { wakeOf: () => 0 } }, PlayerForces: { wakeGripRatio: () => 1 },
+    DrillCard: { liveCard: () => ({ root: node(), scope: { width: 280, height: 148 }, ctx: scope2d, task: {}, readout: {}, retry: {} }) },
+  });
+  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/wake.js"]) vm.runInContext(readFileSync(absSrc(rel), "utf8"), ctx, { filename: absSrc(rel) });
+  const mid = (px, rx) => {
+    const player = { x: px, prog: 0 }, G = { state: "race", player, cars: [player, { x: rx, prog: 18 }], vTop: () => 90, aeroDfMult: () => 1 };
+    vm.runInContext("DrillRegistry.get('wake')", ctx).guide(G, null).draw();
+    return fills.find((f) => f.style === "#fff").mid;
+  };
+  assert.ok(mid(3, 1) > 140, "2 m to the rival's right is drawn right of him");
+  assert.ok(mid(-1, 1) < 140, "2 m to his left is drawn left");
+  assert.ok(Math.abs(mid(1, 1) - 140) < 1e-9, "in line is centred");
 });
 
 test("a second boot on the same seed gives the same centred score; drillEnd restores dirty air and the goal", async () => {
