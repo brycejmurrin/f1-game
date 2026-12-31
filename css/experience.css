@@ -264,6 +264,19 @@
     border-top: 0; border-bottom: 1px solid var(--plate-line); border-radius: 0 0 var(--r-md) var(--r-md);
   }
   #pfe-bar[data-pd-fold] { flex-wrap: nowrap; }
+  /* A phone on its side: one line of words over one line of controls, so the bar leaves the car in view (#16042). */
+  @media (max-height: 500px) and (orientation: landscape) {
+    #pfe-bar:not([data-pd-fold]) {
+      width: 100%; display: grid; grid-template: "head head help help" auto "tools zoom zoom done" auto / auto auto minmax(0, 1fr) auto;
+      gap: calc(var(--gap) / 3) var(--gap);
+    }
+    #pfe-bar:not([data-pd-fold]) > [data-pd="tools"] { grid-area: tools; }
+    #pfe-bar:not([data-pd-fold]) > #pfe-head { grid-area: head; }
+    #pfe-bar:not([data-pd-fold]) > #pfe-help { grid-area: help; text-align: end; }
+    #pfe-bar:not([data-pd-fold]) > label { grid-area: zoom; }
+    #pfe-bar:not([data-pd-fold]) > #pfe-actions { grid-area: done; }
+    #pfe-bar:not([data-pd-fold]) #pfe-zoom { flex: 1; width: auto; min-width: 0; }
+  }
   #pfe-bar[data-pd-fold] > :not([data-pd="tools"], label, #pfe-actions), #pfe-bar[data-pd-fold] #pfe-actions > :not(#pfe-done) { display: none; }
 }
 /* 12 PAINTED px DISCLAIMER FLOOR (#6434 row 5). At UI SIZE 70 it painted 8.9 px. The brand zooms by TITLE SIZE x fit

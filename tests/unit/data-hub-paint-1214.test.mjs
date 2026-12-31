@@ -121,7 +121,7 @@ function harness() {
   docRoot.appendChild(root); byId.datahub = root;
   DataHub.init(root);
   const content = () => root.find((n) => n.id === "dh-panel");
-  return { DataHub, root, content, settle, drain, flush, document, pending, setLive: (v) => { live = v; },
+  return { DataHub, F1API, root, content, settle, drain, flush, document, pending, setLive: (v) => { live = v; },
     hold: () => { let open; gate = new Promise((r) => { open = r; }); return () => { gate = null; open(); }; } };
 }
 
@@ -209,4 +209,43 @@ test("#13999: a failed first LIVE batch still clears #dh-panel aria-busy", async
   await h.drain();
   assert.equal(h.content().getAttribute("aria-busy"), "false", "a settled failure is a settled tab");
   h.DataHub.close();
+});
+
+test("#16042: a finished session shows the published result, else LAST TRACK ORDER", async () => {
+  const track = { values: [{ num: 1, pos: 1 }, { num: 44, pos: 2 }, { num: 4, pos: 3 }], cursor: "2026-10-04T14:00:00Z" };
+  const paint = async (result) => {
+    const h = harness();
+    h.F1API.isoMicros = (iso) => Date.parse(iso) * 1000;
+    h.F1API.livePositions = () => Promise.resolve(track);
+    h.F1API.sessionResult = result;
+    h.DataHub.open("live");
+    await h.drain();
+    const rows = h.content().findAll((n) => n.classList.contains("dh-row"));
+    const text = (r, cls) => r.find((n) => n.classList.contains(cls))?.textContent || "";
+    const out = { heading: h.content().findAll((n) => n.classList.contains("dh-section")).map((n) => n.textContent).pop(),
+      rows: rows.map((r) => [text(r, "dh-pos"), text(r, "dh-codechip"), text(r, "dh-live-gaplbl")].join(" ").trim()),
+      errors: h.content().findAll((n) => n.classList.contains("dh-error")).length };
+    h.DataHub.close();
+    return out;
+  };
+  const row = (o) => ({ pos: null, num: 0, dnf: false, dns: false, dsq: false, duration: null, gap: null, ...o });
+  const done = await paint(() => Promise.resolve([row({ num: 1, dsq: true }), row({ num: 4, pos: 2, gap: 5.5 }), row({ num: 44, pos: 1, gap: 0 })]));
+  assert.equal(done.heading, "CLASSIFICATION");
+  assert.deepEqual(done.rows.map((r) => r.replace(/#/g, "")), ["1 44", "2 4 +5.500", "— 1 DSQ"], "the stewards' order, not the last one on track");
+  for (const [why, result] of [["not published yet", () => Promise.resolve([])], ["the request failed", () => Promise.reject(new Error("429"))]]) {
+    const raw = await paint(result);
+    assert.equal(raw.heading, "LAST TRACK ORDER", why);
+    assert.deepEqual(raw.rows.map((r) => r.replace(/#/g, "")), ["1 1", "2 44", "3 4"], why);
+    assert.equal(raw.errors, 0, why + ": the heading says it, no error card");
+  }
+});
+
+test("#16042: the official order keeps every status word and drops a qualifying triple", () => {
+  const ctx = vm.createContext({ console, DataTabUtils: {} });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/live.js"), "utf8") + ";globalThis.L = DataLive", ctx, { filename: absSrc("js/data/live.js") });
+  const order = (rows) => JSON.parse(JSON.stringify(ctx.L._officialOrder(rows)));
+  assert.equal(order([]), null);
+  assert.equal(order(null), null);
+  assert.deepEqual(order([{ num: 9, pos: null, dnf: true }, { num: 8, pos: null, dns: true }, { num: 7, pos: 2, gap: "+1 LAP" }, { num: 6, pos: 1, gap: [0.1, 0, 0] }]),
+    [{ num: 6, pos: 1 }, { num: 7, pos: 2, timeDiff: "+1 LAP" }, { num: 9, pos: null, timeDiff: "DNF" }, { num: 8, pos: null, timeDiff: "DNS" }]);
 });

@@ -4007,6 +4007,18 @@ test("re-seating the foot on a short-landscape resize keeps focus on the control
   assert.ok(document.activeElement === draw, "focus outside the foot is left alone");
 });
 
+test("#16042: a small UI SIZE still seats the foot on a sideways phone", () => {
+  const b = bootScreen();
+  b.ctx.getComputedStyle = () => ({ getPropertyValue: () => "" });
+  b.ctx.UiScale = { ...b.ctx.UiScale, current: () => 0.525 };   // 393 / 0.525 = 749 effective px: past the 600 line
+  b.ctx.innerWidth = 852; b.ctx.innerHeight = 393;
+  b.D.open();
+  assert.equal(b.root.dataset.foot, "in", "the glass is short whatever the zoom");
+  b.ctx.innerWidth = 1440; b.ctx.innerHeight = 900; b.fire("resize");
+  assert.equal(b.root.dataset.foot, "out", "a desktop keeps the foot under the body");
+  b.D.close();
+});
+
 // #5947 A: a circuit's id is a hash of its SHAPE, so saving a friend's shared copy of your own layout used to
 // replace your name and country without a word. SAVE now asks first, showing both labels (#15784).
 test("saving a shared copy of a circuit you already have asks first: KEEP SAVED LABEL / USE NEW LABEL (#5947, #15784)", () => {

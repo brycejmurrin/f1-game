@@ -227,6 +227,7 @@ async function pickInLive(h) {
 test("a pending GP pick survives its detached picker and the next tab waits for that session", async () => {
   const h = harness();
   await pickInLive(h);
+  h.resultKeys.length = 0;                         // LIVE read the finished latest session's own result (#16042)
   h.tab("results"); await h.flush();               // explicit pending intent suppresses a new latest request
   assert.equal(h.pending.some((p) => p.name === "latestSession"), false);
   await h.settle("sessions(40)");                  // LIVE's detached picker answers
