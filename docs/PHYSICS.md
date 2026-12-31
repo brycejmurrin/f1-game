@@ -1645,6 +1645,7 @@ into a copy of `player-forces.js` and require red). Files with hits that are not
 - `js/track/build-worker.js` — **surface** — posts the built `curv` LUT back from the track-build worker; the producer's transport.
 - `js/track/core/mesh.js` — **surface** — kerb rows anchored at the `def.turns` apexes, baked into the road mesh once per circuit.
 - `js/track/scenery/structures.js` — **surface** — wall-height rows anchored at a `def.turns` apex; static scenery.
+- `js/render/three/tlx-util.js` — **surface** — uses `def.turns` to centre smooth lighting changes on apexes. Camera position controls the blend. No input reaches vehicle physics.
 - `js/render/three/tlx.js` — **surface** — sets the DRIVING LINE's `lineCorners` uniform (fade the straights); a picture on the road.
 - `js/render/three/tsl-fx.js` — **surface** — declares that `lineCorners` uniform for the line shader; a picture on the road.
 - `js/render/three/tsl-surface.js` — **surface** — reads `track.lineCorners` to shade the line's corner zones; a picture on the road.

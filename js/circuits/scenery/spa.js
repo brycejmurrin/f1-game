@@ -36,7 +36,7 @@
           opts: { seg: 7, rough: 0.14, forest: [0.06, 0.18, 0.13], rock: [0.10, 0.26, 0.16], snowline: 2 } },
         // mid forested wall — offset to fill the seams of the near ring
         { extra: 290, wMin: 340, hMin: 73, hVar: 46, wVar: 150, count: 26, phase: 0.5,
-          opts: { seg: 7, rough: 0.17, forest: [0.12, 0.26, 0.21], rock: [0.19, 0.34, 0.25], snowline: 2 } },
+          opts: { seg: 6, rough: 0.17, forest: [0.12, 0.26, 0.21], rock: [0.19, 0.34, 0.25], snowline: 2 } },
         // far hazed range — paler damp grey-green (no snow)
         { extra: 450, wMin: 380, hMin: 122, hVar: 58, wVar: 150, count: 22, phase: 0.0,
           opts: { seg: 7, rough: 0.20, forest: [0.22, 0.33, 0.34], rock: [0.30, 0.42, 0.41], snowline: 2 } },
