@@ -34,6 +34,8 @@ const UpdateCheck = (function () {
   // this — once per loader call, and never waiting longer than FRESH_WAIT_MS.
   const FRESH_MS = 60 * 1000;
   const FRESH_WAIT_MS = 1500;
+  // After a pinned file fails its hash the last read proves nothing; this only joins a bundle's failures into one read.
+  const FAILED_FRESH_MS = 5 * 1000;
   const NO = Promise.resolve(false);
 
   function bootedBuild() {
@@ -316,8 +318,8 @@ const UpdateCheck = (function () {
     function tick() { if (!busy()) check(false); }
 
     // A lazy load with no controller: a forced read when the last one is stale.
-    function freshen() {
-      const read = now() - since() > FRESH_MS ? check(true) : inflight;
+    function freshen(maxAge = FRESH_MS) {
+      const read = now() - since() > maxAge ? check(true) : inflight;
       if (!read) return NO;
       let t;
       return Promise.race([read, new Promise((r) => { t = setTimeout(r, FRESH_WAIT_MS, false); })]).then((r) => { clearTimeout(t); return r; });
@@ -349,6 +351,12 @@ const UpdateCheck = (function () {
     const b = !!_active?.blocked();
     if (b && !o?.quiet) _active.noteRefused();
     return b;
+  }
+
+  // For js/core/script-loader.js: a pinned file came back as other bytes. After a deploy that is the new build's file,
+  // refused for good; asking version.json now brings the chip and the reload instead of ten minutes of failed doors (#16044 V3).
+  async function lazyFailed() {
+    if (_active && await _active.freshen(FAILED_FRESH_MS)) blocksLazyLoad();
   }
 
   async function prepareLazyLoad(scope) {
@@ -393,7 +401,7 @@ const UpdateCheck = (function () {
     const poll = () => api.onVisible();
     // FIRST VISIT (#7075): read version.json at idle so `inflight` is settled when the first lazy
     // load asks; freshen() then rarely waits. Never when a worker controls the tab or the read is fresh.
-    if (win && !controller()) setTimeout(api.freshen, 3000);
+    if (win && !controller()) setTimeout(() => api.freshen(), 3000);
     doc?.addEventListener?.("visibilitychange", poll);
     if (typeof setInterval === "function") setInterval(() => { if (!doc?.hidden) api.tick(); }, TICK_MS);
     if (win?.addEventListener) {
@@ -431,6 +439,6 @@ const UpdateCheck = (function () {
   }
 
   // controllerBuild and THROTTLE_MS have no reader outside this file: tests reach them through _test (#12511).
-  return { create, listen, blocksLazyLoad, prepareLazyLoad, bootReport, registerWorker, _test: Object.freeze({ controllerBuild, THROTTLE_MS }) };
+  return { create, listen, blocksLazyLoad, prepareLazyLoad, lazyFailed, bootReport, registerWorker, _test: Object.freeze({ controllerBuild, THROTTLE_MS }) };
 })();
 Object.freeze(UpdateCheck);

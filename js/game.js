@@ -2857,7 +2857,7 @@ function startRace() {
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
   const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
     (current) => startRaceBody(current, room), () => key === entrySettings(),
-    (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
+    (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce(UpdateCheck.blocksLazyLoad({ quiet: true }) ? "UPDATE READY — RELOAD TO CONTINUE" : "COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
   // those callers do not raise an unhandledrejection overlay; an awaiting agent
   // still receives the original rejecting promise and its original error.
