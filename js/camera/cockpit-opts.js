@@ -450,8 +450,14 @@ function initUI() {
     slider("pm-" + key.toLowerCase(), label.toUpperCase(), label, helpText,
       max, 1, () => motionAmount(key), value => setMotionAmount(key, value));
   }
+  const comfortSlot = document.createElement("div");   // cam-comfort.js fills it with the CAMERA COMFORT switch
+  comfortSlot.id = "pm-camcomfort-cockpit";
+  place(comfortSlot);
   motionSlider("helmetShake", "Vibration", "Overall strength of impacts, kerb ribs and speed vibration. 100% is standard.", 150);
   motionSlider("helmetHeadMotion", "Head lean & nod", "How far your head leans in corners and nods under braking, even at zero vibration.");
+  slider("pm-turnchase", "TURN CHASING", "Turn chasing",
+    "How far the cockpit view glances into the corner ahead. 0% stays locked to the car's nose; 100% aims 30 m down the road.",
+    100, 5, turnChaseLead, setTurnChaseLead);
   const fine = document.createElement("details");
   fine.id = "pm-helmet-vibration-details";
   const fineLabel = document.createElement("summary");
@@ -544,10 +550,6 @@ function initUI() {
     "The halo's front post on every hoop. SINGLE is the real car's one centre post; V splits it into two legs that keep the middle of the screen clear.", pillar, setPillar);
   row("pm-ckint", "INTERIOR", C.interior.values, C.interior.labels,
     "The cockpit trim: carbon, team padding, suede, ribbed pads, or a 1960s cockpit with an aeroscreen and round gauges.", interior, setInterior);
-
-  slider("pm-turnchase", "TURN CHASING", "Turn chasing",
-    "How far the cockpit view glances into the corner ahead. 0% stays locked to the car's nose; 100% aims 30 m down the road.",
-    100, 5, turnChaseLead, setTurnChaseLead);
   if (typeof CockpitPreview !== "undefined") CockpitPreview.mount(content);
 }
 

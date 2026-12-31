@@ -847,6 +847,12 @@ const LoadingScreen = (function () {
    *  "retry" | "back" (the card stays up for the caller to stop() or reuse). Uses the menu's
    *  .opt-btn and resolves "back" at once when there is no card to put them on. */
   const FAIL_TEXT = "COULD NOT LOAD — check your connection";
+  /** What to say for a load that failed: `text`, unless a newer build is out. Then every retry fails and only the
+   *  update helps (#16130). ScriptLoader has usually asked version.json by the time its promise settles false; if not, `text` stands. */
+  function failText(text, update) {
+    const newer = typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad({ quiet: true });
+    return newer ? update || "UPDATE READY — RELOAD TO CONTINUE" : text;
+  }
   // Open prompts (#11166): stop() removes their rows and settles them "back".
   const failOpen = new Set();
   function settleFail(f, choice) {
@@ -857,7 +863,7 @@ const LoadingScreen = (function () {
     const r = typeof document !== "undefined" && document.getElementById ? document.getElementById("loading") : null;
     const gp = r && document.getElementById("ld-gp"), host = r && document.getElementById("ld-text");
     if (!r || r.hidden || !gp || !host) return Promise.resolve("back");
-    gp.textContent = FAIL_TEXT;
+    gp.textContent = failText(FAIL_TEXT, "UPDATE READY — go back to the menu to reload");
     return new Promise((resolve) => {
       const row = document.createElement("div"), f = { row, resolve };
       row.id = "ld-fail";
@@ -904,7 +910,7 @@ const LoadingScreen = (function () {
       },
     };
   })();
-  return { create, slowNotice, failed, FAIL_TEXT, curtain, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
+  return { create, slowNotice, failed, FAIL_TEXT, failText, curtain, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
     packSettled, warmPresentReady,
     gridLayout, gridField, gridColour, gridInk, isGridShot, GRID_ROW_MIN };
 })();

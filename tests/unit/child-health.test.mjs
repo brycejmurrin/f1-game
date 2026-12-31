@@ -200,6 +200,7 @@ test("LAND-RED (#8075 row 1): a lapsed land PR with a refused gate or red CI is 
     pr(7, `claude:session_failedBBBB until ${past}`),
     pr(8, `landing claude:session_missingHHHH until ${past}`, ["land"]),
     pr(9, `landing claude:session_archivedHHHH until ${past}`, ["land"]),
+    pr(10, `landing antigravity:e7 until ${past}`, ["land"]),
   ];
   assert.deepEqual(lapsedLandPrs(prs).map((p) => p.number), [1, 2, 4, 8, 9]);
   const board = [
@@ -308,6 +309,7 @@ test("unownedDeadPrs: any ready PR whose owner is dead or archived and unwatched
     pr(13, "cloud:session_aliveCCCC until 2099-01-01T00:00Z"),           // live owner
     { ...pr(14, "cloud:session_failedBBBB"), draft: true },               // a draft is not watched
     pr(15, "cursor:bc-1"),                                                // another host: FOREIGN-LAPSED's
+    pr(17, "landing antigravity:e7", ["land"]),                           // the same (#15967)
     pr(16, "cloud:session_neverHHHH"),                                    // unlisted: OWNER-GONE / UNOWNED-UNWATCHED
   ];
   const rows = unownedDeadPrs(kids, prs);
@@ -664,8 +666,9 @@ test("R4: an ownerless or red-alone draft prints STRANDED; a live, dead, held or
   const prs = [draft(1, "none"), draft(2, "cloud:session_aliveCCCC until 2026-12-17T16:00Z"), draft(3, "released cloud:session_x1 at 2026-12-17T10:00Z"),
     draft(4, "cloud:session_endDDDD until 2026-12-17T16:00Z"), draft(5, "cloud:session_unlistedEEEE until 2026-12-17T10:00Z"),
     draft(6, "cloud:session_unlisted2FFF until 2026-12-17T16:00Z"), draft(7, "none", { labels: [{ name: "hold" }] }),
-    draft(8, "none", { updated_at: new Date(NOW - (STRANDED_MIN - 5) * 60e3).toISOString() }), { ...pr(9, "none"), draft: false, updated_at: old }];
-  const board = [{ number: 1, ci: "failure" }, { number: 5, ci: "failure" }];
+    draft(8, "none", { updated_at: new Date(NOW - (STRANDED_MIN - 5) * 60e3).toISOString() }), { ...pr(9, "none"), draft: false, updated_at: old },
+    draft(10, "antigravity:e7 until 2026-12-17T16:00Z"), draft(11, "released antigravity:e7 at 2026-12-17T10:00Z")]; // #15967: pr-board's rows
+  const board = [{ number: 1, ci: "failure" }, { number: 5, ci: "failure" }, { number: 10, ci: "failure" }];
   const rows = strandedDrafts([live, ended], prs, { board, now: NOW });
   assert.deepEqual(rows.map((r) => r.pr), [1, 3, 4, 5], JSON.stringify(rows));
   const lines = strandedLines(rows);

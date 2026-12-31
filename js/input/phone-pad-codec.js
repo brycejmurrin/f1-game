@@ -16,7 +16,7 @@ const PhonePadCodec = (function () {
   // The edges the phone may send; each is a name Input.remoteEvent knows, and
   // the two lists are one set (input.js REMOTE_EDGES; phone-pad-codec.test.mjs).
   const EVENTS = Object.freeze(["shiftUp", "shiftDown", "overtake", "boost", "aero",
-    "camera", "cameraMenu", "recover", "radio", "mirror", "calib", "pause",
+    "camera", "cameraMenu", "recover", "radio", "mirror", "tearOff", "calib", "pause",
     // The menu pad (desktop: input.js REMOTE_EDGES → the gamepad's nav seam).
     "navUp", "navDown", "navLeft", "navRight", "navSelect", "navBack"]);
   // A held direction repeats like a keyboard's (OS-style delay, then rate) so a
@@ -38,7 +38,11 @@ const PhonePadCodec = (function () {
     quali: 8192, practice: 16384,
     // OT switched on (#6365). otActive is only "deploying now" and drops under braking; a host
     // without this bit leaves the phone on otActive.
-    otOn: 32768 });
+    otOn: 32768,
+    // TEAR-OFF (#16174): the helmet view is live with a visor, and its films are spent. Only to a
+    // page whose hello said `tear`: hudOf on an older page clamps flags to 16 bits, all set.
+    tear: 65536, tearEmpty: 131072 });
+  const FLAGS_MAX = 262143;
 
   const round2 = (v) => Math.round((+v || 0) * 100) / 100;
   const round3 = (v) => Math.round(v * 1000) / 1000;
@@ -126,9 +130,20 @@ const PhonePadCodec = (function () {
   // STATE channel, desktop → phone: the dash, ["H", gear, kmh, rpmFrac, lap,
   // laps, pos, cars, ers, flags, caution, lastLapMs, state, teamHex].
   // Negotiated extensions append grip, surface and the host's HUD sequence.
+  // MPH rides in the kmh slot's thousandths as (mph + 1) / 1000 (#16099): 241 km/h shown as
+  // 150 mph is 241.151. Every older page reads the slot `| 0`, so it still shows km/h; a whole
+  // number means km/h. A flags bit or an 18th field would break those pages.
+  function speedSlot(h) {
+    const kmh = Math.round(+h.kmh || 0);
+    return Number.isFinite(h.mph) ? +(Math.max(0, kmh) + (Math.round(num(h.mph, 0, 998)) + 1) / 1000).toFixed(3) : kmh;
+  }
+  function mphOf(slot) {
+    const n = Number.isFinite(slot) && slot > 0 ? Math.round((slot % 1) * 1000) : 0;
+    return n > 0 ? { mph: n - 1 } : null;
+  }
   function encodeHud(h, gripFeedback, surfaces, hudSeq) {
     if (!h) return null;
-    const fields = ["H", h.gear | 0, Math.round(+h.kmh || 0), round2(h.rpm), h.lap | 0, h.laps | 0,
+    const fields = ["H", h.gear | 0, speedSlot(h), round2(h.rpm), h.lap | 0, h.laps | 0,
       h.pos | 0, h.cars | 0, round2(h.ers), h.flags | 0, h.caution | 0, Math.round(+h.lastLapMs || 0),
       String(h.state || "").slice(0, 8), /^#[0-9a-f]{6}$/i.test(h.team || "") ? h.team : ""];
     const grip = gripFeedback ? h.grip : "";
@@ -143,9 +158,9 @@ const PhonePadCodec = (function () {
     if (!Array.isArray(a) || a.length < 14 || a.length > 17 || a[0] !== "H") return null;
     if (a.length === 17 && (!Number.isSafeInteger(a[16]) || a[16] < 0)) return null;
     return {
-      gear: num(a[1], -1, 9) | 0, kmh: num(a[2], 0, 999) | 0, rpm: num(a[3], 0, 1),
+      gear: num(a[1], -1, 9) | 0, kmh: num(a[2], 0, 999) | 0, ...mphOf(a[2]), rpm: num(a[3], 0, 1),
       lap: num(a[4], 0, 999) | 0, laps: num(a[5], 0, 999) | 0, pos: num(a[6], 0, 99) | 0, cars: num(a[7], 0, 99) | 0,
-      ers: num(a[8], 0, 1), flags: num(a[9], 0, 65535) | 0, caution: num(a[10], 0, 4) | 0,
+      ers: num(a[8], 0, 1), flags: num(a[9], 0, FLAGS_MAX) | 0, caution: num(a[10], 0, 4) | 0,
       lastLapMs: num(a[11], 0, 3.6e6) | 0, state: String(a[12] || "").slice(0, 8),
       team: typeof a[13] === "string" && /^#[0-9a-f]{6}$/i.test(a[13]) ? a[13] : "",   // test() coerces: ["#aabbcc"] is not a colour (#7322 B4)
       ...(["spin", "slip", "lock"].includes(a[14]) ? { grip: a[14] } : {}),
@@ -182,7 +197,7 @@ const PhonePadCodec = (function () {
       ...(camera ? { camera: CAMERA_SAMPLE } : {}),
       ...(hudOrder ? { hudOrder: true } : {}),
       ...(driveFence && { driveFence }),
-      ...(extended && side === "pad" ? { grip: true } : {}),
+      ...(extended && side === "pad" ? { grip: true, tear: true } : {}),
       ...(extended && side === "host" ? { calibratedPedals: true } : {}),
       ...(typeof id === "string" && PEER_ID_RE.test(id) ? { id } : {}),
       ...(hidden === true ? { hidden: true } : {}),
@@ -203,6 +218,7 @@ const PhonePadCodec = (function () {
       ...(o.hudOrder === true ? { hudOrder: true } : {}),
       ...(o.driveFence === true && { driveFence: true }),
       ...(o.grip === true ? { grip: true } : {}),
+      ...(o.tear === true ? { tear: true } : {}),
       ...(o.calibratedPedals === true ? { calibratedPedals: true } : {}),
       ...(typeof o.id === "string" && PEER_ID_RE.test(o.id) ? { id: o.id } : {}),
       ...(o.hidden === true ? { hidden: true } : {}),

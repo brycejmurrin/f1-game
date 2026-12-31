@@ -89,6 +89,8 @@ test("the committed Codex file keeps its hand-written header outside the generat
   assert.ok(a > 0, "the header comes first");
   const outside = (toml.slice(0, a) + toml.slice(toml.indexOf(CODEX_CLOSE))).split("\n");
   assert.deepEqual(outside.filter((l) => l.startsWith("[mcp_servers.")), [], "no MCP table outside the block");
+  const apexTools = toml.slice(toml.indexOf("[mcp_servers.apex-tools]"), toml.indexOf("[mcp_servers.", toml.indexOf("[mcp_servers.apex-tools]") + 1));
+  assert.notEqual(apexTools.indexOf("startup_timeout_sec = 60"), -1, "apex-tools sets startup_timeout_sec = 60 (#16054)");
 });
 
 test("run writes all three files in a temp tree and exits 2 when the markers are missing", () => {

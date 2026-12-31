@@ -318,7 +318,7 @@ const LS = vm.runInThisContext("LampStreak");
 const LSK = LS.K;
 
 // A stride-15 light record (js/lighting/frame-lights.js): pos, rgb, radius, then aim/cone fields.
-const rec = (x, y, z, r, g, b, rad = 40) => [x, y, z, r, g, b, rad, 0, -1, 0, 0.8, 0.5, 0, 0, 0];
+const rec = (x, y, z, r, g, b, rad = 40, glareW = 1) => [x, y, z, r, g, b, rad, 0, -1, 0, 0.8, 0.5, 0, 0, glareW];
 const gov = (tier, autoTier = tier, floor = 0) => ({ tier: () => tier, autoTier: () => autoTier, tierFloor: () => floor });
 
 test("fade vs SSR strength: full wet march → 0 (desktop ULTRA unchanged); shed budgets → streaks", () => {
@@ -356,6 +356,32 @@ test("shape: tight across the view, long along it; roughness widens both", () =>
   assert.equal(LS.lobe(0, 0, 0.1), 1);
 });
 
+test("rain broadens the reflection and softens its peak without adding energy", () => {
+  // Sample a fixed angular patch on an independent grid, well beyond both skirts.
+  const energy = (rain, pool) => {
+    let e = 0;
+    for (let x = -60; x <= 60; x++) for (let y = -60; y <= 60; y++)
+      e += LS.lobe(x * 0.002, y * 0.02, 0.04, rain, pool);
+    return e;
+  };
+  const dryFilm = energy(0, 0);
+  for (const pool of [0, 0.6, 1]) {
+    let peak = 1, side = 0;
+    for (const rain of [0, 0.25, 0.5, 1]) {
+      assert.ok(Math.abs(energy(rain, pool) / dryFilm - 1) < 1e-5);
+      const centre = LS.lobe(0, 0, 0.04, rain, pool);
+      const edge = LS.lobe(0.035, 0, 0.04, rain, pool);
+      assert.ok(centre <= peak && edge > side);
+      assert.equal(edge, LS.lobe(-0.035, 0, 0.04, rain, pool));
+      peak = centre;
+      side = edge;
+    }
+  }
+  assert.ok(LS.lobe(0, 0.17, 0.04, 0) > LS.lobe(0, 0.17, 0.04, 1));
+  assert.ok(LS.lobe(0, 0.17, 0.04, 0.5) > LS.lobe(0, 0.17, 0.04, 1), "wet retains a longer streak than rain");
+  assert.equal(LS.lobe(0, 0, 0.04, 2), LS.lobe(0, 0, 0.04, 1));
+});
+
 const lampSet = () => { const a = []; for (let i = 0; i < 12; i++) a.push(...rec(i * 5, 8, 30, 0.5 + i * 0.1, 0.5, 0.4)); return a; };
 const tailRecs = (k) => { const a = []; for (let i = 0; i < k; i++) a.push(...rec(0, 0.6, 5 + i * 10, 2, 0.1, 0.1, 6)); return a; };
 const spillRecs = () => [...rec(0, 0.3, 1, 4, 0.8, 0.1, 2.6), ...rec(0.5, 0.3, 1, 4, 0.8, 0.1, 2.6)];
@@ -370,6 +396,18 @@ test("selection: at most LAMPS brightest lamps plus TAILS nearest tail-lights (e
   assert.deepEqual([out[(n - 2) * 8 + 2], out[(n - 1) * 8 + 2]], [5, 15], "the two nearest tails, after the lamps");
   for (let k = 0; k < LSK.LAMPS_MOBILE; k++) assert.equal(out[k * 8 + 1], 8, "lamps come from before tailStart");
   assert.equal(LS.select({ lights: rec(0, 8, 0, 0.001, 0.001, 0.001) }, [0, 0, 0], 4, 2, out), 0, "dim records skipped");
+});
+
+test("pick: lamp streaks skip glareW 0 (no visible lamp); a dimmer real lamp and tail-lights still pick", () => {
+  const out = new Float32Array(LSK.MAX * 8);
+  const fill = rec(0, 8, 25, 100, 50, 40, 40, 0);
+  const real = rec(5, 8, 30, 0.5, 0.5, 0.4, 40, 0.8);
+  const tails = [0, 1].flatMap((i) => rec(0, 0.6, 5 + i * 10, 2, 0.1, 0.1, 6, 0));
+  const L = [...fill, ...real, ...tails];
+  const n = LS.select({ lights: L, glowLights: L, tailStart: 2, tailCount: 2 }, [0, 1, 0], LSK.LAMPS_MOBILE, LSK.TAILS, out);
+  assert.equal(n, 1 + LSK.TAILS, "one real lamp and both tails; the bright fill is not a lamp streak");
+  assert.equal(out[0], 5, "the picked lamp is the real post, not the fill");
+  assert.deepEqual([out[8 + 2], out[16 + 2]], [5, 15], "tail-lights with glareW 0 still streak");
 });
 
 test("selection: the player's brake spill is never a tail streak; paint-mode tails still streak", () => {
@@ -599,6 +637,22 @@ test("node(): run on numbers, a lamp ahead adds what streak() says and one behin
   assert.ok(want > 0 && Math.abs(front.out / want - 1) < 1e-5, `node ${front.out} vs streak() ${want}`);
   assert.ok(back.packed > 0, "the lamp behind is packed (no view matrix here), so facing() decides");
   assert.equal(back.out, 0);
+});
+
+test("the numeric TSL core and skirt track the reference off axis as rain starts and stops", () => {
+  const U = { rain: num(0) }, bind = LS.tslBind(THREE, numTSL, U, true);
+  const c = Math.cos(0.12), s = Math.sin(0.12), D = 30;
+  const lat = 0.027, vert = 0.095, facing = Math.sqrt(1 - lat * lat - vert * vert);
+  const lights = rec(-D * lat, D * (s * facing + c * vert), D * (c * facing - s * vert), LAMP_L, LAMP_L, LAMP_L);
+  bind.sync({ lights, eye: [0, 1, 0], wetness: 1, time: 0 });
+  for (const rain of [0, 0.35, 1, 0]) for (const puddle of [0, 0.8]) {
+    U.rain.value = rain;
+    const out = bind.node({ V: num([0, s, -c]), N: num([0, 1, 0]), NoV: num(s), wp: num([0, 0, 0]),
+      rough: num(0.06), wetSheen: num(0.7), puddle: num(puddle) }).v[0];
+    const want = bind.state.buf[4] * LS.streak({ lat, vert, facing, rough: 0.06, nov: s, dist: D, wetSheen: 0.7,
+      rain, puddle, ssr: 1 - bind.state.fade });
+    assert.ok(want > 0 && Math.abs(out / want - 1) < 1e-5, `rain ${rain} pool ${puddle}: ${out} vs ${want}`);
+  }
 });
 
 test("TLX lit: the streak uniform nodes are registered, follow the wet-night input, skip a mirror frame, and the program builds", async () => {

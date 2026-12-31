@@ -39,11 +39,12 @@ const NetSnapshot = (function () {
   const encH = (h) => (Math.round((((h % TAU) + TAU) % TAU) / TAU * U16) % U16) & 0xffff;
   const decH = (v) => (v / U16) * TAU;
 
-  function writeCar(dv, off, id, c) {
+  // `head` (optional): the heading to send when the car's own c.head is not one (an AI car, netplay.js relayPush).
+  function writeCar(dv, off, id, c, head) {
     dv.setUint8(off, id & 0xff);
     dv.setUint32(off + 1, encS(c.s || 0));
     dv.setInt16(off + 5, encX(c.x || 0));
-    dv.setUint16(off + 7, encH(c.head || 0));
+    dv.setUint16(off + 7, encH((head == null ? c.head : head) || 0));
     dv.setInt16(off + 9, encV(c.speed || 0));
     let gf = clamp(i32(c.gear || 1), 0, 15);
     if (c.deploying) gf |= F_DEPLOY;
@@ -123,7 +124,7 @@ const NetSnapshot = (function () {
     for (let i = 0, w = 0; w < n; i++) {
       const e = src[i];
       if (!validAged(e)) continue;
-      off = writeCar(dv, off, e.id, e.car);
+      off = writeCar(dv, off, e.id, e.car, e.head);
       dv.setUint16(off, clamp(Math.round(t - e.at), 0, MAX_AGE_MS)); off += 2; w++;
     }
     return new Uint8Array(buf);

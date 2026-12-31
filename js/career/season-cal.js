@@ -133,8 +133,11 @@ function setConfig(next) {
   return cfg;
 }
 
+// A rule only a newer build knows is carried as it was stored (#16165): the season stays savable and clearable here.
 function frozenConfig(raw) {
   const out = normalize(raw);
+  if (raw && typeof raw === "object" && !Array.isArray(raw))
+    for (const k of Object.keys(raw)) if (k !== "__proto__" && !Object.hasOwn(out, k)) out[k] = raw[k];
   out.trackIds = Object.freeze(out.trackIds);
   out.sprintIds = Object.freeze(out.sprintIds);
   return Object.freeze(out);

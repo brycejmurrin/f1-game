@@ -80,8 +80,8 @@ test("open-pr reads the PRs a claim names and opens past one that merged", () =>
 });
 
 // #13442 m3: no --lane infers the lane from the branch prefix; claude/ (and anything else) stays lane:claude.
-test("open-pr with no --lane labels lane:cursor on cursor/, lane:codex on codex/, lane:claude on claude/", () => {
-  for (const [branch, lane] of [["cursor/x", "lane:cursor"], ["codex/x", "lane:codex"], ["claude/x", "lane:claude"]]) {
+test("open-pr with no --lane labels lane:cursor on cursor/, lane:codex on codex/, lane:antigravity on antigravity/, lane:claude on claude/", () => {
+  for (const [branch, lane] of [["cursor/x", "lane:cursor"], ["codex/x", "lane:codex"], ["antigravity/x", "lane:antigravity"], ["claude/x", "lane:claude"]]) {
     const posts = [];
     const call = (p, o = {}) => {
       if (o.method === "POST") posts.push([p, o.body]);
@@ -372,6 +372,9 @@ test("open-pr: a launcher's hop claim yields to a worker on the named host only 
   const HOP = "claims #42 — grok:DAD (launching cursor)";
   assert.equal(launchingHost(HOP, 42), "cursor");
   assert.equal(launchingHost("claims #42 — grok:DAD", 42), null);
+  const AG = "claims #42 — grok:DAD (launching antigravity)";
+  assert.equal(launchingHost(AG, 42), "antigravity");
+  assert.equal(claimState([c(AG)], 42, { owner: "antigravity:e7" }).blocking, null, "the antigravity worker adopts it");
   assert.equal(claimState([c(HOP)], 42, { owner: "cursor:bc-123" }).blocking, null, "the cursor worker adopts it");
   assert.equal(claimState([c(HOP)], 42, { owner: "cloud:session_A" }).blocking.owner, "grok:DAD", "another host still stands down");
   assert.equal(claimState([c(HOP), c("claims #42 — cursor:bc-999")], 42, { owner: "cursor:bc-123" }).blocking.owner, "cursor:bc-999", "a real claim behind the hop still wins");

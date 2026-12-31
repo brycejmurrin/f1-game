@@ -699,6 +699,15 @@ test("Learn opens a named modal and returns focus to the selected lesson after u
   const replies = [];
   const queue = [];
   const origin = "https://apex.example";
+  let scrollFadeRefreshes = 0;
+  const stampPaneOverflow = () => {
+    const pane = dom.byId("learn")?.querySelector?.(".pane");
+    if (!pane || pane._learnHintStamped) return;
+    Object.defineProperty(pane, "scrollHeight", { value: 800 });
+    Object.defineProperty(pane, "clientHeight", { value: 200 });
+    Object.defineProperty(pane, "scrollTop", { value: 0, writable: true });
+    pane._learnHintStamped = true;
+  };
   const sb = sandbox(dom, {
     Career: { data: () => null },
     ApexRoster: { LAZY_LEARN: ["js/learn-drills/registry.js", "js/learn-drills/aero.js", "js/ui/learn-door.js"] },
@@ -715,6 +724,15 @@ test("Learn opens a named modal and returns focus to the selected lesson after u
     addEventListener: (type, cb) => { if (type === "message") onMessage = cb; },
     location: { origin },
     queueMicrotask: (cb) => queue.push(cb),
+    ScrollFade: {
+      refresh() {
+        scrollFadeRefreshes++;
+        stampPaneOverflow();
+        const pane = dom.byId("learn")?.querySelector?.(".pane");
+        if (pane && pane.scrollTop === 0 && pane.scrollHeight > pane.clientHeight + 2) pane.classList.add("sf-b");
+      },
+      paintAll() { this.refresh(); },
+    },
   });
   vm.runInNewContext(src("js/ui/dom.js"), sb, { filename: absSrc("js/ui/dom.js") });
   dom.byId("menu-buttons").dataset.destinations = "true";
@@ -740,6 +758,16 @@ test("Learn opens a named modal and returns focus to the selected lesson after u
   assert.equal(dialog.tagName, "DIALOG");
   assert.equal(dialog.hidden, false);
   assert.equal(dom.byId(dialog.getAttribute("aria-labelledby")).textContent, "LEARN");
+  assert.ok(scrollFadeRefreshes >= 1, "first open calls ScrollFade.refresh()");
+  assert.ok(dialog.querySelector(".pane").classList.contains("sf-b"), "index shows a scroll hint before any scroll");
+  const opens = scrollFadeRefreshes;
+  dialog.hidden = true;
+  top = "overlay";
+  door.click();
+  await new Promise(setImmediate);
+  top = "learn";
+  assert.ok(scrollFadeRefreshes > opens, "second open calls ScrollFade.refresh() again");
+  assert.ok(dialog.querySelector(".pane").classList.contains("sf-b"), "second open still shows the hint");
   const close = dom.byId(dialog.getAttribute("data-esc-close"));
   const lesson = dom.byId("learn-open-aero");
   assert.equal(lesson.autofocus, true);

@@ -511,6 +511,24 @@ test("a load cancelled while another tab is on screen waits for the next visit, 
   h.DataHub.close();
 });
 
+// #16185 m3: off season, STANDINGS' last-season request is dropped the same way.
+test("a last-season STANDINGS request cancelled mid-load is asked again on the next visit; a failed one is not", async () => {
+  for (const [err, asks, want] of [[cancelledError(), 2, /LAST SEASON · 2026 FINAL/], [new Error("offline"), 1, /season hasn.t started/]]) {
+    const h = harness(), calls = [];
+    Object.assign(h.api, { season: () => "2027", constructorStandings: () => Promise.resolve([]),
+      driverStandings: (y) => (y == null ? Promise.resolve([]) : new Promise((res, reject) => calls.push({ res, reject }))) });
+    h.DataHub.open("standings"); await h.flush();
+    assert.equal(calls.length, 1, "the empty current year asks for last season");
+    h.tab("schedule"); calls[0].reject(err); await h.flush(); await h.flush();
+    h.tab("standings"); await h.flush();
+    assert.equal(calls.length, asks, err.message);
+    if (calls[1]) { calls[1].res([{ pos: 1, points: 9, wins: 1, name: "A B", code: "AAB", team: "T" }]); await h.flush(); await h.flush(); }
+    assert.match(h.content().textContent, want);
+    assert.equal(h.content().querySelector(".dh-error"), null);
+    h.DataHub.close();
+  }
+});
+
 // #15377 A2: the second tap raised telGen, so the finished load was thrown away under its own spinner.
 for (const outcome of ["success", "failure"]) test(`tapping TELEMETRY again mid-COMPARE keeps the load: ${outcome}`, async () => {
   const h = harness({ realTelemetry: true, drivers: TWO });

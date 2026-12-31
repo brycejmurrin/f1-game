@@ -247,3 +247,50 @@ test("#12883: a query pad= never beats the fragment's code", () => {
   assert.equal(Codec.pairingFromUrl("https://x/controller.html?x&pad=EVIL#other=1"), null, "a fragment without pad= has no code");
   assert.equal(Codec.pairingFromUrl("https://x/controller.html?a=1&pad=ABC234").code, "ABC234", "no #: the whole link, as before");
 });
+
+/* #16099 P1: the paired phone's LCD shows the laptop's SPEED UNITS. The real pairing UI samples the car, the
+ * real HudReadouts gives the laptop's digits, and the real encoder and painter carry them to the phone. */
+test("#16099: the phone's speed and label match the laptop's in both units", () => {
+  const { Codec, Page } = loadPhone();
+  const KPH_PER_MPH = +read("js/ui/appearance-opts.js").match(/KPH_PER_MPH = ([\d.]+)/)[1];
+  let units = "kmh";
+  const AppearanceOpts = { KPH_PER_MPH, units: () => units, speed: (v) => Math.round(units === "mph" ? v / KPH_PER_MPH : v) };
+  const ctx = vm.createContext({ AppearanceOpts, PhonePad: { DASH: Codec.DASH, teamHex: Codec.teamHex },
+    PhysicsConsts: { MAX_RPM: 12000, IDLE_RPM: 4000 } });
+  for (const f of ["js/ui/hud-readouts.js", "js/net/phone-pairing-ui.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [Hud, UI] = vm.runInContext("[HudReadouts, PhonePairingUI]", ctx);
+  const player = { gear: 3, speed: 0, rpm: 6000, lap: 1, rank: 1, energy: 0.5, team: null, lastLap: 0 };
+  const G = { player, state: "race", cars: [], lapsTarget: 5, aeroZones: [1], raceAeroMode: "manual",
+    recordControls: () => ({ gearsManual: true, autoThrottle: false }), dashKph: (v) => v, cautionLevel: () => 0 };
+  const el = { speed: { textContent: "---", nextElementSibling: { textContent: "KM/H" } } };
+  const wire = () => JSON.parse(Codec.encodeHud(UI.dash(G), true, true, 7));
+  for (const u of ["kmh", "mph", "kmh"]) {   // the unit can change mid-race, both ways
+    units = u;
+    for (let kph = -30; kph <= 420; kph += 0.37) {
+      player.speed = kph;
+      const packet = wire();
+      Page.paintHud(el, Codec.hudOf(packet));
+      const at = `${kph.toFixed(2)} km/h in ${u}`;
+      assert.equal(el.speed.textContent, String(Hud.spdDigits(Math.max(0, kph))), at);
+      assert.equal(el.speed.nextElementSibling.textContent, u === "mph" ? "MPH" : "KM/H", at);
+      // An older phone page reads the slot `num(v, 0, 999) | 0` and accepts no field past the 17th.
+      assert.equal(Codec.num(packet[2], 0, 999) | 0, Math.max(0, Math.round(kph)), `${at}: an older page still reads km/h`);
+      assert.equal(packet.length, 17);
+    }
+  }
+  // No player yet (a menu before the first race): the label already follows the setting.
+  units = "mph"; G.player = null;
+  Page.paintHud(el, Codec.hudOf(wire()));
+  assert.equal(el.speed.nextElementSibling.textContent, "MPH");
+});
+
+test("#16099: a dash without a unit (an older game) reads as km/h", () => {
+  const { Codec, Page } = loadPhone();
+  const el = { speed: { textContent: "", nextElementSibling: { textContent: "MPH" } } };
+  const h = Codec.hudOf(["H", 7, 241, 0.5, 1, 5, 1, 2, 0.5, 0, 0, 0, "race", ""]);
+  assert.equal("mph" in h, false);
+  Page.paintHud(el, h);
+  assert.deepEqual([el.speed.textContent, el.speed.nextElementSibling.textContent], ["241", "KM/H"]);
+  // paintHud finds the label as the element right after #h-speed.
+  assert.match(read("controller.html"), /<span id="h-speed">[^<]*<\/span><small>KM\/H<\/small>/);
+});

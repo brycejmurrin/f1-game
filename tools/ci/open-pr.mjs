@@ -4,9 +4,9 @@
 // @section runner
 // @skill steward
 //
-//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
+//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex|antigravity] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
 //   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim
-//   --footer <claude|cursor|codex|grok>: the host named in the claim comment's footer (default: the lane host, so the branch prefix's; #10801, #13442)
+//   --footer <claude|cursor|codex|grok|antigravity>: the host named in the claim comment's footer (default: the lane host, so the branch prefix's; #10801, #13442)
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
 // Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it),
@@ -35,12 +35,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath, closingIssues, getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { FOREIGN_HOSTS } from "./lib/host-token.mjs";
 import { LEASE_MAX_H } from "./gh-body.mjs";
 import { FOOTER_HOSTS, bodyRefusal, footerFor, isClaudeOwner, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 /** The PR template --body-init fills (#9589 m1). */
 export const TEMPLATE = ".github/pull_request_template.md";
-const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--footer claude|cursor|codex|grok] [--owner <host>:<id>] [--member <k>] [--goal <text>] [--plan "a;b"] [--dry-run]
+const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex|antigravity] [--footer claude|cursor|codex|grok|antigravity] [--owner <host>:<id>] [--member <k>] [--goal <text>] [--plan "a;b"] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
   --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and the issue link filled.
   --body-file <file>: the body as written (Hand-off placeholders filled); it must carry \`Closes #<n>\` or \`Refs #<n>\` for --issue, else refused.
@@ -48,7 +49,7 @@ const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --tit
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
   --goal <text> / --plan "a;b" (default body only): fill ## Goal and the Plan (first item = **now:**) in the same call.
   --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line.
-  --lane: default from the branch prefix: cursor/… → lane:cursor, codex/… → lane:codex, else lane:claude.
+  --lane: default from the branch prefix: cursor/… → lane:cursor, codex/… → lane:codex, antigravity/… → lane:antigravity, else lane:claude.
   --member <k>: claim only member k and insert Refs #<n> in the default body. To close the umbrella on the final member, supply Closes #<n> in --body-file.`;
 
 /** The template's `## ` headings in order. A unit test pins this against the file, and initBody refuses a template
@@ -168,9 +169,10 @@ export const claimPrs = (body) => [...String(body || "").matchAll(/\bPR\s+#(\d+)
 export const claimTags = (body, n) => [...claimLine(body, n).matchAll(/\bPR\s+([A-Z]\d?)\b(?![-\w])/g)].map((m) => m[1]);
 /** The tag a PR title carries for issue n: "… (#7928 B)" → "B"; null when none. Pure. */
 export const titleTag = (title, n) => { const m = new RegExp(`\\(#${n}\\s+([A-Z]\\d?)\\)\\s*$`).exec(String(title || "")); return m ? m[1] : null; };
+const LAUNCHING_RE = new RegExp(String.raw`\(launching\s+(claude|${FOREIGN_HOSTS.join("|")})\b[^)]*\)`, "i");
 /** The host a launcher's claim hands the issue to: `claims #n — grok:DAD (launching cursor)` → "cursor"; null otherwise
  *  (#10802). Read on the claim line only. Pure. */
-export const launchingHost = (body, n) => { const m = /\(launching\s+(claude|cursor|codex|grok)\b[^)]*\)/i.exec(claimLine(body, n)); return m ? m[1].toLowerCase() : null; };
+export const launchingHost = (body, n) => { const m = LAUNCHING_RE.exec(claimLine(body, n)); return m ? m[1].toLowerCase() : null; };
 /** The host an owner token names: any Claude cloud spelling → "claude", else its `<host>:` prefix. Pure. */
 export const ownerHost = (owner) => (isClaudeOwner(owner) ? "claude" : (/^([a-z][a-z-]*):/i.exec(ownerKey(owner))?.[1] || "").toLowerCase() || null);
 /**
@@ -269,9 +271,9 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
   const branch = v["--branch"] || branchOf();
   if (!branch || branch === DEPLOY) { log(`open-pr refused: branch ${branch || "(detached HEAD)"} — work on your own branch, never the deploy branch`); return 1; }
-  // #13442 m3: no --lane reads the branch prefix (cursor/… → cursor, codex/… → codex), else claude.
-  const lane = `lane:${v["--lane"] || (/^(cursor|codex)\//.exec(branch)?.[1] ?? "claude")}`;
-  if (!/^lane:(claude|cursor|codex)$/.test(lane)) { log(`open-pr refused: --lane ${v["--lane"]} (claude, cursor or codex)`); return 1; }
+  // #13442 m3: no --lane reads the branch prefix (cursor/… → cursor, codex/… → codex, antigravity/… → antigravity), else claude.
+  const lane = `lane:${v["--lane"] || (/^(cursor|codex|antigravity)\//.exec(branch)?.[1] ?? "claude")}`;
+  if (!/^lane:(claude|cursor|codex|antigravity)$/.test(lane)) { log(`open-pr refused: --lane ${v["--lane"]} (claude, cursor, codex or antigravity)`); return 1; }
   const host = String(v["--footer"] ?? lane.slice("lane:".length)).trim().toLowerCase();
   if (!footerFor(host)) { log(`open-pr refused: --footer ${v["--footer"]} (one of ${Object.keys(FOOTER_HOSTS).join(", ")})`); return 1; }
   const owner = v["--owner"] ? ownerKey(v["--owner"]) : sessionOwner(env);

@@ -55,7 +55,8 @@
 // survey or planner TASK reads the open `batch` count on every render and fails closed (D-#13312, #13312): exit 2 on an
 // unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
 // other TASKs never wait.
-// Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
+// Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1), under the three
+// HELPER RULES to paste at its top (#16121).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
 // quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
@@ -1009,6 +1010,15 @@ export function adoptBriefLine(s) {
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
 export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
+/** Retro #16116 row 5 (193 refused calls, about 3 a session): the three commonest refusals of a helper (a subagent),
+ *  each with the form the hooks allow. Printed above SUBAGENTS, to paste at the top of every helper prompt. */
+export const HELPER_RULES = Object.freeze([
+  "1. Read-only helper: write no file outside scratch/ or artifacts/, and never `cp` or `mv`. Allowed: `mkdir -p scratch/<dir>`, then in the next call `cat > scratch/<dir>/<file> <<'EOF'`; a file already saved is read at its own path.",
+  "2. A node, npm, python3, bash or script command has `export APEX_SUBAGENT=1` alone on its first line. Allowed: that line, then the command on the next line.",
+  "3. No wait loops: no `sleep`, `until`, `while` or `--watch` polling. Allowed: read the state once and report it as pending; the parent waits.",
+]);
+export const HELPER_RULES_LEAD = "HELPER RULES: paste these three lines at the top of every helper (subagent) prompt you write:";
+
 /** Quote the report example from the card itself so the spawn prompt can use the current format. */
 function subagentReportRows(subagents) {
   // Role lists put prose such as "worker status" in parentheses and use backticks for card names there.
@@ -1087,7 +1097,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
-    ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
+    ...(s.subagents ? [HELPER_RULES_LEAD, ...HELPER_RULES.map((r) => `  ${r}`), `SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
   ];

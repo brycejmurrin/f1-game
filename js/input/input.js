@@ -46,7 +46,7 @@ const Input = (function () {
   // Boolean edges shared by key, pad, remote and tap. camera is the cycle; cameraMenu is the hold.
   const edgeLatch = {
     overtake: false, aero: false,
-    camera: false, cameraMenu: false, recover: false, radio: false, mirror: false,
+    camera: false, cameraMenu: false, recover: false, radio: false, mirror: false, tearOff: false
   };
   // Gear taps in press order (cap 8): each tap is one gear, taken when the shift lock is clear (#14965 R4).
   const shiftPending = [];
@@ -61,10 +61,10 @@ const Input = (function () {
   const takeShift = (id) => shiftPending[0] === id && !!shiftPending.shift();
   const takeEdge = (id) => { const v = edgeLatch[id]; edgeLatch[id] = false; return v; };
   const clearEdge = (ids) => { for (let i = 0; i < ids.length; i++) edgeLatch[ids[i]] = false; };
-  const DRIVE_EDGE_IDS = ["overtake", "aero", "recover", "mirror"];
+  const DRIVE_EDGE_IDS = ["overtake", "aero", "recover", "mirror", "tearOff"];
   const VIEW_EDGE_IDS = ["camera", "cameraMenu", "radio"];   // clearEdges() runs every warming/paused frame: no per-call array
-  const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1 };
-  const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];
+  const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1, tearOff: 1 };
+  const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror", "tearOff"];
   // The contact whose press armed the GAS latch, until it lifts: a cancel before then undoes the latch (#8168).
   let latchArmPid = null;
   function undoLatchArm() { latchArmPid = null; if (throttleLatched) { throttleLatched = false; btnThrottle = false; paintLatch(); } }
@@ -420,6 +420,7 @@ const Input = (function () {
   function remoteSteers() { return remoteActive() && (remRoll || remStick); }
   // Settings follow the paired phone's steering mode across brief sample gaps.
   function phoneTiltAvailable() { return remoteOwner === "phone" && remRoll; }
+  function phoneTouchSteerAvailable() { return remoteOwner === "phone" && remStick; }   // STICK CURVE shapes it
   // One sample from the phone: {roll (deg, may be null), thr, brk, held}.
   // Remote driving follows the physical pad's ownership: title/navigation,
   // settings and capture tools own the controls. Menu edges remain available.
@@ -442,7 +443,7 @@ const Input = (function () {
   }
   function remoteSample(s) {
     if (!s) return false;
-    const hadPhoneTilt = phoneTiltAvailable();
+    const hadPhoneTilt = phoneTiltAvailable(), hadPhoneTouch = phoneTouchSteerAvailable();
     const owner = typeof s.source === "string" ? s.source.slice(0, 32) : "remote";
     if (owner !== remoteOwner) { remSeq = null; remoteOwnsDrive = false; }
     remoteOwner = owner;
@@ -486,7 +487,7 @@ const Input = (function () {
       remoteDriveReady = !remoteDrivingBlocked();
     }
     remoteMs = n;
-    if (hadPhoneTilt !== phoneTiltAvailable()) onPhoneTiltChange?.();
+    if (hadPhoneTilt !== phoneTiltAvailable() || hadPhoneTouch !== phoneTouchSteerAvailable()) onPhoneTiltChange?.();
     if (remoteDriveReady && (remoteDriveEngaged() || remHeld)) {
       if (remoteDriveEngaged() && !localDriveEngaged()) remoteOwnsDrive = true;
       // Dock ownership: pedals clear a driving pad; a phone stick does not
@@ -508,6 +509,7 @@ const Input = (function () {
     recover: fire("recover"),
     radio: fire("radio"),
     mirror: fire("mirror"),
+    tearOff: fire("tearOff"),
     calib: () => { calibrate(); },
     pause: () => { const c = window.RaceCeremony?.get(); if (c?.playerDrives()) c.skip(); else if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
@@ -541,14 +543,14 @@ const Input = (function () {
   // control again, while a real link loss additionally clears remoteOwner below.
   function clearRemoteControls(clearSequence, k) {
     remoteDriveReady = false;
-    const hadPhoneTilt = phoneTiltAvailable();
+    const hadPhoneSteer = phoneTiltAvailable() || phoneTouchSteerAvailable();
     remoteMs = 0; remThr = remBrk = 0; remHeld = 0; remSteer = 0;
     if (!k) remRoll = remStick = false;   // k: a fenced sample, whose roll/stick remoteSample kept
     remCamera = null;
     if (clearSequence) remSeq = null;
     if (tiltRemote || !gyroAttached) { tiltSeen = remRoll; if (remRoll) { tiltRaw = k.roll; tiltRemote = true; } }   // a local gyro keeps its tilt
     if (tiltRemote) tiltFilterClear();
-    if (hadPhoneTilt && !k) onPhoneTiltChange?.();
+    if (hadPhoneSteer && !k) onPhoneTiltChange?.();
   }
   // Resume requires a new driving sample. Keep the live link and its sensor
   // capability available to the menu, but start the steering filter fresh.
@@ -752,8 +754,8 @@ const Input = (function () {
   }
   refreshHudChromeTitlesFromKeys = () => {
     refreshPauseBtnTitle();
-    if (typeof CamModes !== "undefined" && typeof CamModes.refreshHudChromeTitles === "function") CamModes.refreshHudChromeTitles();
-    if (typeof MirrorPass !== "undefined" && typeof MirrorPass.refreshMirrorTitle === "function") MirrorPass.refreshMirrorTitle();
+    if (typeof CamModes !== "undefined") CamModes.refreshHudChromeTitles?.();
+    if (typeof MirrorPass !== "undefined") MirrorPass.refreshMirrorTitle?.();
   };
   let padCaptureCb = null;   // set while a CONTROLS slot waits for a button
   // While a callback is armed the next rising edge on ANY button goes to it
@@ -1012,7 +1014,7 @@ const Input = (function () {
     padRestMap.delete(id);
     if (!legacyWheelPending()) padRestLegacy = null;
     padRestOffset = 0;
-    if (typeof GameStore !== "undefined" && GameStore.store) GameStore.store.set("padRest", padRestStore());
+    if (typeof GameStore !== "undefined") GameStore.store?.set("padRest", padRestStore());
   }
   function legacyWheelPending() {
     return legacyWheel && !deviceProfiles?.legacyClaimed();
@@ -2279,7 +2281,7 @@ const Input = (function () {
     triggerRumbleSupported, primeHaptics, vibrate, rumble: rumbleHap } = haptics;
   function rumble(intensity, ms, channel) {
     rumbleHap(intensity, ms, channel);
-    if (typeof VisualShiftCues !== "undefined" && VisualShiftCues.onRumble) VisualShiftCues.onRumble(intensity, ms, channel);
+    if (typeof VisualShiftCues !== "undefined") VisualShiftCues.onRumble?.(intensity, ms, channel);
   }
 
   /* ONE CURVE FOR EVERY DEVICE WAS THE DEFECT, and it is worth being exact
@@ -3179,6 +3181,7 @@ const Input = (function () {
     requestRecover: fire("recover"),   // pause card RECOVER CAR: touch has no R key
     consumeRadio: () => takeEdge("radio"),
     consumeMirror: () => takeEdge("mirror"),
+    consumeTearOff: () => takeEdge("tearOff"),
     lookingBack,
     lookStick,
     lookMouseHeld,
@@ -3188,7 +3191,7 @@ const Input = (function () {
     REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD, DEVICE_CHANNELS,
     // remoteCamera is a TEST SEAM (no production reader; poll() feeds photoCamera.setRemoteCameraInput itself):
     // tests/unit/phone-pad.test.mjs reads the held camera contacts through it (#12629).
-    remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, setRemoteHaptics,
+    remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, phoneTouchSteerAvailable, setRemoteHaptics,
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,
     simTiltReset,

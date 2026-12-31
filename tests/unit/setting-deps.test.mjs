@@ -42,10 +42,11 @@ const WHEN = {
   "touch-pedals": (h, on) => { h.mode.touch = on; },
   "line-off": (h, on) => { h.mode.line = on ? "full" : "off"; },
   "intro-motion": (h, on) => { h.mode.motion = on ? "on" : "reduce"; },
-  "vignette-motion": (h, on) => { h.mode.motion = on ? "on" : "reduce"; },
   "touch-dock": (h, on) => { h.mode.touch = on; },
   "panel-contrast": (h, on) => { h.d.documentElement.setAttribute("data-ui-contrast", on ? "normal" : "high"); },
   "turnchase-cam": (h, on) => { h.mode.cam = on ? "cockpit" : "chase"; },
+  "cam-comfort": (h, on) => { h.mode.comfort = !on; },
+  "comfort-switch": (h, on) => { h.mode.choice = on ? "auto" : "off"; },
   "pad-pedal-deadzone": (h, on) => { h.ctx.Input.physicalPadAvailable = () => on; },
 };
 
@@ -54,10 +55,10 @@ function boot(extra = {}) {
   const d = dom.document;
   d.getElementById = (id) => d.querySelector("#" + id);
   const el = (tag, id, parent = dom.body) => { const n = dom.makeElement(tag, id); parent.appendChild(n); return n; };
-  const mode = { line: "full", motion: "on", touch: true, pad: false, phoneTilt: false, cam: "cockpit", scene: "photo" };
+  const mode = { line: "full", motion: "on", touch: true, pad: false, phoneTilt: false, cam: "cockpit", scene: "photo", comfort: false, choice: "auto" };
   const ctx = vm.createContext({
     document: d, setTimeout, Log: { info() {}, warn() {} },
-    DrivingLine: { mode: () => mode.line }, TitleFx: { mode: () => mode.motion },
+    DrivingLine: { mode: () => mode.line }, TitleFx: { mode: () => mode.motion, choice: () => mode.choice }, CamComfort: { active: () => mode.comfort },
     Input: { touchDrivingControls: () => mode.touch, physicalPadAvailable: () => mode.pad, phoneTiltAvailable: () => mode.phoneTilt },
     GameStore: { store: { get: (k, fallback) => (k === "homeScene" ? mode.scene : k === "camMode" ? 0 : fallback) } },
     CamModes: { CAM_MODES: [{ id: "cockpit" }], fromSaved: value => value },
@@ -676,6 +677,34 @@ test("#15421: real phone samples on a desktop host: a level phone and Pause keep
   expectLive(true, "tilt again");
   Input.remoteLost();
   expectLive(false, "disconnected");
+});
+
+test("#16099: STICK CURVE is live while a paired phone steers by TOUCH, and greyed for a tilting phone, a pedals-only phone or none", () => {
+  const h = boot();
+  const Input = h.ctx.Input = bootDesktopInput({ onPhoneTiltChange: () => h.Deps.refresh() });
+  const [curve] = buildTarget(h, "pm-padcurve");
+  h.Deps.refresh();
+  let seq = 0;
+  const send = (s, source = "phone") => Input.remoteSample({ source, thr: 0, brk: 0, held: 0, seq: ++seq, ...s });
+  // No refresh here: connect, leave and a mode change must each reach the row by themselves.
+  const expectLive = (live, step) => { assert.equal(curve.disabled, !live, step); assert.equal(curve.value, "7", step); };
+  expectLive(false, "no phone");
+  send({ steer: 0 });
+  expectLive(true, "touch phone connects, strip centred");
+  send({ steer: 0.4, driveFenced: true });
+  h.Deps.refresh();   // Pause > Settings opens on fenced samples
+  expectLive(true, "touch phone under Pause");
+  send({ roll: 5 });
+  expectLive(false, "switched to tilt");
+  send({ steer: 0.4 });
+  expectLive(true, "back to touch");
+  send({ thr: 1 });
+  expectLive(false, "pedals only");
+  send({ steer: 0.4 });
+  Input.remoteLost("phone");
+  expectLive(false, "phone left");
+  send({ steer: 0.4 }, "xr");
+  expectLive(false, "an XR stick is not a phone");
 });
 
 test("#14019: a career-locked driver row gets ONE seat reason line, and GEARS names every way to drive MANUAL", () => {

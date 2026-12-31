@@ -271,8 +271,9 @@ body[data-shape="tall"][data-width="narrow"] .dh-tab {
 }
 
 /* WATCH & DRIVE portrait (#13412): the session picker + summary ate the first
-   screen and buried HIGHLIGHTS / WATCH. Tighten chrome, surface replay actions
-   above the driver/camera fields (DOM order), tuck pit-duel below the fold. */
+   screen and buried HIGHLIGHTS / WATCH. Tighten chrome and pin the replay
+   actions; distance, driver, camera and the pit duel sit in one MORE OPTIONS
+   fold (real-race-tab.js placeOptions, #16083). */
 body[data-shape="tall"][data-width="narrow"] #datahub:has(#dh-tab-race[aria-selected="true"]) {
   .dh-picker {
     margin-bottom: calc(var(--gap) * 0.5);
@@ -284,8 +285,6 @@ body[data-shape="tall"][data-width="narrow"] #datahub:has(#dh-tab-race[aria-sele
   [data-hub-part="watch-race"] { gap: calc(var(--gap) * 0.35); }
   [data-hub-part="watch-race"] > .dh-live-sub { display: none; }
   [data-hub-part="watch-race"] > .dh-section { margin-bottom: calc(var(--gap) / 3); }
-  /* Defaults are fine for a first tap; scrolling still reaches camera/seat. */
-  [data-hub-part="watch-race"] .dh-pick-fields { display: none; }
   [data-hub-part="replay"] {
     position: sticky;
     bottom: 0;
@@ -295,10 +294,10 @@ body[data-shape="tall"][data-width="narrow"] #datahub:has(#dh-tab-race[aria-sele
     background: var(--panel);
     box-shadow: 0 -6px 16px color-mix(in oklab, var(--bg) 55%, transparent);
   }
-  [data-hub-part="pit-duel"] { display: none; }
+  [data-hub-part="race-options"] { margin-block: calc(var(--gap) * 0.5); }
+  [data-hub-part="race-options"][open] > :not(summary) { margin-block: calc(var(--gap) * 2 / 3); }
   [data-hub-part="drive-race"] { gap: calc(var(--gap) * 0.35); }
   [data-hub-part="drive-race"] > .dh-live-sub { display: none; }
-  [data-hub-part="drive-race"] .dh-rounds { display: none; }
   [data-hub-part="drive-race"] .dh-livebtn { margin-top: 0; }
   [data-hub-part="drive-race"] .dh-livebtn[data-block] { margin-top: calc(var(--gap) / 2); }
 }

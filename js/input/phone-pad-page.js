@@ -57,13 +57,37 @@ const PhonePadPage = (function () {
     if (h.surface) return h.surface;
     return (h.state === "race" || h.state === "count") && !(h.flags & DASH.paused) ? "drive" : "menu";
   }
+  // TEAR (#16174) is built here, not in controller.html: a page cached with an older shell still gets it.
+  // It opens at the left of the pad bar, where only CENTRE TILT gives up width and no key moves.
+  let tearBtn = null;
+  function buildTear(center) {
+    const doc = center && center.ownerDocument, bar = center && center.parentNode;
+    if (!doc || !bar) return null;
+    const b = doc.createElement("button");
+    b.type = "button"; b.textContent = "TEAR"; b.hidden = true;
+    b.setAttribute("aria-label", "Tear-off");
+    b.style.flex = "none"; b.style.fontWeight = "800";
+    // The page's `on` colours name #keys, the grips and #b-center: in the bar the press is lit here.
+    for (const t of ["pointerdown", "pointerup", "pointercancel"]) b.addEventListener(t, () => { b.style.color = b.style.borderColor = t === "pointerdown" ? "var(--team-c)" : ""; });
+    bar.insertBefore(b, bar.firstChild);
+    return b;
+  }
+  // Shown only with a visor in view; MOVE & SIZE shows it always, live, so it can be placed.
+  function paintTear(b, body, flags) {
+    if (flags !== undefined) b.dataset.tear = flags & DASH.tearEmpty ? "empty" : flags & DASH.tear ? "on" : "";
+    const arranging = !!body?.classList?.contains("arranging"), hidden = !b.dataset.tear && !arranging, spent = b.dataset.tear === "empty" && !arranging;
+    if (b.hidden !== hidden) b.hidden = hidden;
+    if (b.disabled !== spent) b.disabled = spent;
+  }
   const painted = new WeakMap();   // el -> the last ers width, LED key and team paintHud wrote
   function paintHud(el, h) {
     if (!el || !h) return;
     const text = (n, v) => { if (el[n] && el[n].textContent !== v) el[n].textContent = v; };
     const inRace = h.state === "race" || h.state === "count";
     text("gear", h.gear === 0 ? "N" : h.gear < 0 ? "R" : String(h.gear));
-    text("speed", inRace ? String(h.kmh) : "---");
+    const mph = h.mph !== undefined, unit = el.speed && el.speed.nextElementSibling;   // the <small> beside #h-speed
+    text("speed", inRace ? String(mph ? h.mph : h.kmh) : "---");
+    if (unit && unit.textContent !== (mph ? "MPH" : "KM/H")) unit.textContent = mph ? "MPH" : "KM/H";
     text("lap", h.flags & DASH.timeTrial ? "TT" : h.laps ? "LAP " + Math.min(Math.max(h.lap, 1), h.laps) + "/" + h.laps : "");
     text("pos", h.flags & DASH.retired ? "DNF" : h.flags & DASH.timeTrial ? "" : h.flags & DASH.quali ? "Q" : h.flags & DASH.practice ? "PRAC" : h.pos ? "P" + h.pos + "/" + h.cars : "");
     text("last", h.lastLapMs ? "LAST " + PhonePadCodec.fmtLap(h.lastLapMs) : "");
@@ -96,6 +120,7 @@ const PhonePadPage = (function () {
       el.screen.classList.toggle("idle", !inRace);
     }
     if (el.team && el.team.style && h.team && last.team !== h.team) { el.team.style.setProperty("--team", h.team); last.team = h.team; }
+    if (el.tear) paintTear(el.tear, el.body, h.flags);
     if (el.body && el.body.classList) {
       el.body.classList.toggle("gears-auto", !!(h.flags & DASH.gearsAuto));
       el.body.classList.toggle("throttle-auto", !!(h.flags & DASH.throttleAuto));
@@ -289,6 +314,8 @@ const PhonePadPage = (function () {
       dom.status.textContent = t;
       dom.status.classList.toggle("bad", !!bad);
     };
+    tearBtn = buildTear(dom.center);
+    if (tearBtn) { dom.buttons = { ...dom.buttons, tearOff: tearBtn }; dom.hud = { ...dom.hud, tear: tearBtn }; }
     // Sensor state — what padSession reads on every send.
     let roll = null, thr = 0, brk = 0, held = 0, steer = 0, steeringMode = "tilt";
     let reconnectSteering = null, surface = null;
@@ -1543,8 +1570,8 @@ const PhonePadPage = (function () {
   // instead of a row above it. Saved on the phone as apex26.padLayout;
   // everything else about the wheel is unchanged, and a moved button is the
   // same element (its listeners move with it).
-  const LAYOUT_KEYS = Object.freeze(["overtake", "boost", "aero", "camera", "radio", "look", "recover", "pause"]);
-  const LAYOUT_LABEL = Object.freeze({ overtake: "OT", boost: "BOOST", aero: "AERO", camera: "CAM", radio: "RADIO", look: "LOOK", recover: "RESET", pause: "PAUSE" });
+  const LAYOUT_KEYS = Object.freeze(["overtake", "boost", "aero", "camera", "radio", "look", "recover", "pause", "tearOff"]);
+  const LAYOUT_LABEL = Object.freeze({ overtake: "OT", boost: "BOOST", aero: "AERO", camera: "CAM", radio: "RADIO", look: "LOOK", recover: "RESET", pause: "PAUSE", tearOff: "TEAR" });
   const UTILITY_KEYS = ["camera", "look", "radio"];
   const LAYOUT_KEY = "apex26.padLayout";
   const zonesWith = (side, keys) => Object.fromEntries(LAYOUT_KEYS.map((k) => [k, keys.includes(k) ? side : "C"]));
@@ -1561,7 +1588,7 @@ const PhonePadPage = (function () {
   function normalisePlace(raw) {
     const out = {};
     if (!raw || typeof raw !== "object") return out;
-    // Filtered by PLACE_IDS (18 ids), so junk keys can't crowd a real entry out.
+    // Filtered by PLACE_IDS (19 ids), so junk keys can't crowd a real entry out.
     for (const id of Object.keys(raw).filter((k) => PLACE_IDS.has(k))) {
       const p = raw[id];
       if (!p || typeof p !== "object") continue;
@@ -1611,6 +1638,7 @@ const PhonePadPage = (function () {
     for (const k of LAYOUT_KEYS) {
       const el = dom.keys && dom.keys[k];
       const to = n.utility && UTILITY_KEYS.includes(k) && dom.utilityStore ? dom.utilityStore : box[n.zone[k]];
+      if (k === "tearOff" && n.zone[k] === "C") { if (el) dom.tearHome.insertBefore(el, dom.tearHome.firstChild); continue; }
       if (el && to && to.appendChild) to.appendChild(el);   // canonical order: appended in LAYOUT_KEYS order
     }
     if (dom.utilityTrigger) dom.utilityTrigger.hidden = !n.utility;
@@ -1644,6 +1672,8 @@ const PhonePadPage = (function () {
    *  swapBtn, pedalsBtn, stripBtn (toggles), doc (document, to build the per-key rows), store (localStorage-like). */
   function layout(dom, opts) {
     const store = (opts && opts.store) || null;
+    const tear = tearBtn;
+    if (tear) dom = { ...dom, tearHome: tear.parentNode, keys: { ...dom.keys, tearOff: tear }, arrange: { ...dom.arrange, tearOff: tear } };
     let cur;
     try { cur = normaliseLayout(store && JSON.parse(store.getItem(LAYOUT_KEY) || "null")); } catch (e) { cur = normaliseLayout(null); }
     const picks = {};
@@ -1782,6 +1812,7 @@ const PhonePadPage = (function () {
       }
       else { stopDrag(true); if (accept && cur !== baseline) set(cur); else restore(baseline); }
       dom.body.classList.toggle("arranging", on);
+      if (tear) paintTear(tear, dom.body);
       if (dom.bar) dom.bar.hidden = !on;
       history.length = 0;
       if (on) {

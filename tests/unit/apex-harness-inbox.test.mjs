@@ -173,6 +173,14 @@ test("other-hosts.md lists exactly the KINDs the inbox accepts (#15580)", () => 
   assert.deepEqual([...line.split("(")[0].matchAll(/`([A-Z]+)`/g)].map(m => m[1]), BUS_KINDS);
 });
 
+test("inbox accepts antigravity as FROM harness and recipient", async () => {
+  const rows = [comment(401, message({ from: "antigravity:orch-1", to: "antigravity", kind: "REPORT", text: "Hello from antigravity." }))];
+  const result = await readHarnessInbox({ recipient: "antigravity" }, { origin, commentsRead: commentsRead(rows) });
+  assert.deepEqual(result.malformed, []);
+  assert.deepEqual(result.items.map(({ id, from, to, kind }) => ({ id, from, to, kind })),
+    [{ id: 401, from: "antigravity:orch-1", to: "antigravity", kind: "REPORT" }]);
+});
+
 test("inbox parses a spaced harness name on FROM and rejects bad separators", async () => {
   const rows = [
     comment(201, message({ from: "grok:Apex PR Sentinel", to: "claude" })),

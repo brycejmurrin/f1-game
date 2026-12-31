@@ -74,8 +74,12 @@ const SceneryFestive = (function () {
   const STAND_SHARE = 0.3;           // of the budget: the grandstands' part
   const STAND_ID = /stand|tribun|bleacher|deck/i, PIT_ID = /pit-building|control|garage/i, STAND_SPAN = { bleacher: 1, scaffoldStand: 1, terrace: 1, tieredBowl: 1 };
 
+  // The pass runs in steps (hangSteps), so a paced build paints between them: one yield per this many soup indices or
+  // instance corners walked, and per PUT_STEP strings tried.
+  const TRI_STEP = 3 * 16384, PUT_STEP = 24;
+
   /** Measure every window's roof edge: w.best[segment * CUTS.length + cut] = [out, y], or null where nothing stands. */
-  function skylines(ctx, wins) {
+  function* skylines(ctx, wins) {
     const { px, py, pz, track, out } = ctx, P = out.pos._data || out.pos, I = out.idx._data || out.idx, count = out.idx.length;
     let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
     for (const w of wins) {
@@ -138,16 +142,25 @@ const SceneryFestive = (function () {
         }
       }
     };
-    for (let i = 0; i < count; i += 3) tri(P, I[i] * 3, I[i + 1] * 3, I[i + 2] * 3);
+    for (let i = 0; i < count;) {
+      for (const end = __M.min(count, i + TRI_STEP); i < end; i += 3) tri(P, I[i] * 3, I[i + 1] * 3, I[i + 2] * 3);
+      yield;
+    }
     // In the game the seated crowd, its risers and the other instanced props are not in the soup: they are batches.
-    for (const { geo, matrices: M } of track.graph.batches({ instancedOnly: true }).batches) {
+    const { batches } = track.graph.batches({ instancedOnly: true });
+    yield;
+    let walked = 0;
+    for (const { geo, matrices: M } of batches) {
       const L = geo.pos, J = geo.idx, V = new Float64Array(L.length);
       let far = 0;
       for (let v = 0; v < L.length; v += 3) far = __M.max(far, __M.hypot(L[v], L[v + 1], L[v + 2]));
       for (let m = 0; m < M.length; m += 16) {
         const R = far * __M.sqrt(__M.max(M[m] ** 2 + M[m + 1] ** 2 + M[m + 2] ** 2, M[m + 4] ** 2 + M[m + 5] ** 2 + M[m + 6] ** 2, M[m + 8] ** 2 + M[m + 9] ** 2 + M[m + 10] ** 2));
         const x = M[m + 12], y = M[m + 13], z = M[m + 14];
-        if (!at0(x - R, x + R, z - R, z + R).length) continue;
+        // One window at least has to be in reach: at0 answers a box wider than a cell with every window there is.
+        if ((walked += 16) > TRI_STEP) { walked = 0; yield; }
+        if (!at0(x - R, x + R, z - R, z + R).some((w) => x + R >= w.x0 && x - R <= w.x1 && z + R >= w.z0 && z - R <= w.z1)) continue;
+        walked += J.length;
         for (let v = 0; v < L.length; v += 3) {
           const lx = L[v], ly = L[v + 1], lz = L[v + 2];
           V[v] = M[m] * lx + M[m + 4] * ly + M[m + 8] * lz + x;
@@ -222,8 +235,8 @@ const SceneryFestive = (function () {
     return wins;
   }
 
-  // The pass. env: { ctx, night, mobile, detail }. Records what it hung on track.festive.
-  function hang(env) {
+  // The pass, as steps. env: { ctx, night, mobile, detail }. Records what it hung on track.festive once it is whole.
+  function* hangSteps(env) {
     const ctx = env.ctx, track = ctx.track, n = ctx.n, hw = ctx.hw;
     const total = budget(!!env.mobile, env.detail | 0), maxSegs = Math.floor(total / BULBS);
     const key = "festive|" + (env.night ? "n" : "d"), build = model(env.night ? NIGHT_COL : DAY_COL);
@@ -307,12 +320,16 @@ const SceneryFestive = (function () {
     try {
       // 1. The pit building, then the grandstands nearest the start line, each from its end nearest the line.
       const standSegs = Math.floor(maxSegs * STAND_SHARE), wins = edgeWindows(ctx, standSegs);
-      skylines(ctx, wins);
+      yield;
+      yield* skylines(ctx, wins);
+      let tried = 0;
+      const due = (k) => (tried += k) >= PUT_STEP && !(tried = 0);
       for (const w of wins) {
         const far = (j) => Math.abs((w.k > n / 2 ? w.k - n : w.k) * ds + w.a0 + (j + 0.5) * w.step);
         for (const j of Array.from({ length: w.m }, (_, i) => i).sort((a, b) => far(a) - far(b) || a - b))
-          if (w.on === "pit" || hung.stand < standSegs) edge(w, j);
+          if (w.on === "pit" || hung.stand < standSegs) { edge(w, j); if (due(1)) yield; }
       }
+      yield;
       // 2. The start gantry and footbridges: up each leg that stands (track.posts is what was built).
       const posts = track.posts || [];
       for (const rec of track.props.list) {
@@ -326,6 +343,7 @@ const SceneryFestive = (function () {
           wind("g" + k + "|" + side, p, 1.0, top - p.c[1] - 0.8, 0.45, { kind: "festive", k, side });
         }
       }
+      yield;
       // 3. Fences, the ones nearest the start line first.
       const cands = [], seen = new Set();
       track.props.spans.forEach((sp, i) => {
@@ -348,12 +366,14 @@ const SceneryFestive = (function () {
         const p = ctx.anchor(c.k, c.side, c.gap), off = -c.side * 0.16;
         const o = [p.c[0] + p.u[0] * c.y + p.r[0] * off, p.c[1] + p.u[1] * c.y + p.r[1] * off, p.c[2] + p.u[2] * c.y + p.r[2] * off];
         if (laid < lineSegs && put("s" + c.i, o, p.r, p.u, p.t, c.len, { kind: "festive", k: c.k, side: c.side })) laid++;
+        if (due(1)) yield;
       }
       // 4. Floodlight masts, wound from head height down, with whatever the budget has left.
       for (const { l } of masts) {
         if (segs >= maxSegs) break;
         const p = ctx.anchor(l.k, l.side, l.dist);
         wind("m" + l.k + "|" + l.side, p, 2.0, l.y - p.c[1] - 1.2, 0.42, { kind: "festive", k: l.k, side: l.side });
+        if (due(3)) yield;   // a mast takes up to three
       }
     } finally { out._geomOnly = geomOnly; }
     track.festive = { night: !!env.night, strings: sources.size, segs, bulbs: segs * BULBS, hung, budget: total, cap: CAP, pos: new Float32Array(pos) };
@@ -361,5 +381,5 @@ const SceneryFestive = (function () {
     return track.festive;
   }
 
-  return Object.freeze({ CAP, MODES, force, mode, resolve, wanted, inSeason, budget, hang });
+  return Object.freeze({ CAP, MODES, force, mode, resolve, wanted, inSeason, budget, hangSteps, _test: Object.freeze({ skylines }) });
 })();

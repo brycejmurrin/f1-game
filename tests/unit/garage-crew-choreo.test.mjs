@@ -842,8 +842,9 @@ test("trolley axles roll with the chassis on both aisles and release their share
   }
   const freed = [];
   gfx.freeMesh = m => freed.push(m);
-  assert.equal(Choreo.freeProps(props, gfx), 9);
-  assert.equal(new Set(freed).size, 9);
+  assert.equal(Choreo.freeProps(props, gfx), 10);
+  assert.equal(new Set(freed).size, 10);
+  assert.equal(freed.filter(m => m === props.blanket).length, 1);
   assert.equal(freed.filter(m => m === props.axle).length, 1);
 });
 
@@ -884,4 +885,64 @@ test("the race pit crew never carries the bare-faced radio heads", () => {
   const { Motion, Body, gfx } = load();
   const rig = Motion.create(gfx, [.7, .1, .2], [.1, .2, .3], Body.helmet);
   assert.ok(!rig.engineer && !rig.chief);
+});
+
+test("pit release: free hands signal independently while each gun stays in its lower hand", () => {
+  const { Motion, Body, Choreo, gfx, draws, meshes } = load();
+  const rig = Motion.create(gfx, [.8, .1, .1], [.2, .2, .2], Body.helmet);
+  const props = Choreo.createProps(gfx, [1, 0, 0]), built = meshes.length;
+  const wrist = m => [0, 1, 2].map(k => m[12+k] + .30*m[4+k]);
+  for (const side of [1, -1]) {
+    let last;
+    for (let f = 0; f <= 44; f++) {
+      const t = 2.2 - (44-f)/120;
+      draws.length = 0;
+      assert.equal(Choreo.draw(rig, props, gfx, "pit", t, side, t, false, {}), 10);
+      assert.equal(draws.length, 130);
+      const signals = [];
+      for (let j = 0; j < draws.length; j++) {
+        if (draws[j].mesh !== props.gun) continue;
+        const gun = draws[j].m;
+        const right = gun[12] > 0;
+        const low = wrist(draws[j-(right ? 1 : 6)].m);
+        const high = wrist(draws[j-(right ? 6 : 1)].m);
+        assert.ok(Math.abs(low[1]-gun[13]) < .0001);
+        assert.ok(Math.hypot(low[0]-gun[12], low[2]-gun[14]) < .095);
+        assert.ok(gun[13] < .88);
+        if (t <= 1.848) assert.ok(Math.abs(high[1]-low[1]) < .0001);
+        if (f === 44) assert.ok(high[1] > 1.6 && Math.abs(low[2]-gun[14]) < .001);
+        for (const k of [j-1, j-6]) {
+          const m = draws[k].m;
+          assert.ok(Math.abs(Math.hypot(...m.slice(4,7))-1) < .0001, "forearm stays rigid");
+          if (last) assert.ok(Math.hypot(...[12,13,14].map(n => m[n]-last[k].m[n])) < .05, "smooth elbow");
+        }
+        signals.push(high[1]);
+      }
+      assert.equal(signals.length, 4);
+      if (f === 18) assert.equal(new Set(signals.map(y => y.toFixed(2))).size, 4);
+      last = draws.slice();
+    }
+  }
+  assert.equal(meshes.length, built);
+});
+
+test("pit release: fastening stays on the authored clock and re-sampling clears gestures", () => {
+  const { Choreo, CLIPS } = load(), out = Choreo.actors();
+  Choreo.sample("pit", 2.2, 1, out);
+  for (const i of [2,4,6,8]) assert.ok(out[i].turn * out[i].x > 0);
+  for (const t of [0, .3, 1.56, 1.848]) {
+    Choreo.sample("pit", t, 1, out);
+    for (const i of [2,4,6,8]) {
+      const c = CLIPS.pit.actors[i].ch;
+      assert.ok(!out[i].offset && !out[i].swing);
+      assert.equal(out[i].crouch, Choreo.value(c.crouch, t, false));
+      assert.equal(out[i].lean, Choreo.value(c.lean, t, false));
+    }
+  }
+  Choreo.sample("pit", 1.98, 1, out, 1.98, true);
+  for (const i of [2,4,6,8]) {
+    assert.equal(out[i].turn, 0);
+    assert.equal(out[i].nod, 0);
+    assert.equal(out[i].handY, out[2].handY);
+  }
 });

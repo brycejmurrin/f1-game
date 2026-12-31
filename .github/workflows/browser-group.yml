@@ -108,7 +108,8 @@ jobs:
   queue:
     name: Check browser queue capacity
     runs-on: ubuntu-latest
-    if: vars.APEX_BROWSER_RUNNER == '' || vars.APEX_BROWSER_RUNNER == 'ubuntu-latest'
+    # Follows the group job's runs-on: only a dispatch can leave the shared Linux pool, so a schedule is always checked.
+    if: github.event_name != 'workflow_dispatch' || vars.APEX_BROWSER_RUNNER == '' || vars.APEX_BROWSER_RUNNER == 'ubuntu-latest'
     timeout-minutes: 5
     permissions:
       contents: read
@@ -126,7 +127,7 @@ jobs:
     needs: queue
     # A configured runner is outside the shared Linux pool. A failed admission
     # leaves this dispatch red and every shard skipped, so it cannot count as a test pass.
-    if: ${{ !cancelled() && (needs.queue.result == 'success' || (vars.APEX_BROWSER_RUNNER != '' && vars.APEX_BROWSER_RUNNER != 'ubuntu-latest' && needs.queue.result == 'skipped')) }}
+    if: ${{ !cancelled() && (needs.queue.result == 'success' || (github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER != '' && vars.APEX_BROWSER_RUNNER != 'ubuntu-latest' && needs.queue.result == 'skipped')) }}
     name: "${{ github.event_name == 'schedule' && 'webkit' || inputs.group }} (${{ matrix.shard }}/${{ matrix.total }})"
     # THE RUNNER IS A REPO VARIABLE (D-RUNNER, 2026-11-20). Unset or empty, the shard runs on `ubuntu-latest` exactly as
     # before; set `APEX_BROWSER_RUNNER` to a managed provider's single `runs-on` label to trial it, delete it to roll

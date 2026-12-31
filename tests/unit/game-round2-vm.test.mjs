@@ -298,13 +298,13 @@ test("M5: a refused Data Hub bundle announces it (door and WATCH)", async () => 
   try {
     const G = g.G;
     g.patchGlobal("UpdateCheck");
-    ev(g, `UpdateCheck = Object.assign({}, UpdateCheck, { blocksLazyLoad: () => true })`);   // every lazy load is refused
+    ev(g, `UpdateCheck = Object.assign({}, UpdateCheck, { blocksLazyLoad: () => true })`);   // a newer build is out: every lazy load is refused
     G.quitToMenu();
     const said = () => ev(g, `document.getElementById("announce-text").textContent`);
     const settle = async () => { for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 10)); g.flushTimers(); } };
     ev(g, `document.getElementById("mb-data")`).onclick();
     await settle();
-    assert.match(said(), /COULD NOT LOAD/, "the DATA door says why nothing opened");
+    assert.equal(said(), "UPDATE READY — RELOAD TO CONTINUE", "the DATA door says why nothing opened: a newer build is out (#16130)");
   } finally { g.close(); }
 });
 

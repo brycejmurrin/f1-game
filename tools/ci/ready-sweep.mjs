@@ -22,7 +22,7 @@
 // The cap row is one line, the same on every surface: launchable `ready` units against PRs merged into the repository in
 // the last `--days` (7). A unit is what one worker launch would take, by the launch rule (skill `dispatcher`): `ready`
 // without `claimed`, `blocked`, `needs-decision`, `epic`, `tracking` or `needs-device` (no worker can do a tracker or
-// a device step, #8022 m-a), not waiting on an open PR its body names in `dependsOn: #<pr>` (WAITING, #13441 B3), not reserved for another host by `lane:cursor|codex|grok` (`RESERVED #n`, #10803), not a
+// a device step, #8022 m-a), not waiting on an open PR its body names in `dependsOn: #<pr>` (WAITING, #13441 B3), not reserved for another host by `lane:cursor|codex|grok|antigravity` (`RESERVED #n`, #10803), not a
 // batch member, and with no open PR that closes it. Each one prints `LAUNCHABLE #n`
 // (`--json`: `launchable: [{number, title}]`; `counts.launchable` stays the count).
 //
@@ -99,7 +99,7 @@ export function sweepIssue(issue, tree) {
 /** Labels that keep a `ready` issue out of the launch list (skill `dispatcher` launch rule; #8022 m-a). */
 export const LAUNCH_SKIP = ["claimed", "blocked", "needs-decision", "epic", "batched", "tracking", "needs-device"];
 
-/** The other host an issue's `lane:<host>` label reserves it for (`lane:cursor`, `lane:codex`, `lane:grok`), else null:
+/** The other host an issue's `lane:<host>` label reserves it for (`lane:cursor`, `lane:codex`, `lane:grok`, `lane:antigravity`), else null:
  *  `lane:*` on an issue is a host reservation, so the Claude orchestrator never launches it (#10803; labels.md). Pure. */
 export const laneReserved = (i) => labelsOf(i).map((l) => /^lane:([a-z]+)$/.exec(l)?.[1]).find((h) => h && h !== "claude") || null;
 

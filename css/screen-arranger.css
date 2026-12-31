@@ -185,7 +185,9 @@ body:has(> main#overlay[role="region"]) {
   min-height: 0;
   max-height: 100%;
 }
-#datahub > .dh-card { height: min(880px, 100%); }
+/* 880px is before UI SIZE, so it left an upright phone's card short (#16083): only a mouse keeps a limit. */
+#datahub > .dh-card { height: 100%; }
+@media (pointer: fine) { #datahub > .dh-card { height: min(880px, 100%); } }
 @media (orientation: portrait) {
   #screen-arranger .arrange-tools {
     left: var(--safe-l);

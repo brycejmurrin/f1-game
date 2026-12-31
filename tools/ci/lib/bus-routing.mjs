@@ -1,7 +1,7 @@
 // @doc Validate orchestrator bus destinations and match exact successor addresses.
 import { ownerKey } from "./write-guard.mjs";
 
-export const BUS_HARNESSES = ["claude", "codex", "grok"];
+export const BUS_HARNESSES = ["claude", "codex", "grok", "antigravity"];
 const harness = BUS_HARNESSES.join("|");
 /** Single-space-separated harness name suffix; length capped in isBusActor / isBusDestination. */
 const qualifiedName = `[\\w.-]+(?: [\\w.-]+){0,10}`;

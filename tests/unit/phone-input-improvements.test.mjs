@@ -263,7 +263,7 @@ test('an old cancelled camera start cannot hide or stop the newer scan panel', a
 });
 test('WHEEL LAYOUT (#5801): presets and per-key picks move the face keys between grips, persist, and mirror', () => {
   const h = boot(), L = vm.runInContext('PhonePadPage', h.ctx);
-  const box = () => { const e = element(); e.appendChild = (c) => { if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1); e.children.push(c); c.parent = e; }; return e; };
+  const box = () => { const e = element(); e.appendChild = (c) => { if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1); e.children.push(c); c.parent = e; }; e.insertBefore = (c) => { e.appendChild(c); e.children.unshift(e.children.pop()); }; return e; };
   assert.deepEqual(plain(L.normaliseLayout({ zone: { overtake: 'R', boost: 'X' }, swap: 'yes' })).zone.boost, 'C', 'an unknown zone is the face');
   assert.equal(L.layoutPreset({ zone: { overtake: 'R', boost: 'R', aero: 'R' } }), 'right');
   for (const [id, left, right, pedals] of [
@@ -281,13 +281,13 @@ test('WHEEL LAYOUT (#5801): presets and per-key picks move the face keys between
     const keys = Object.fromEntries(L.LAYOUT_KEYS.map((k) => [k, element()])), home = box();
     for (const k of L.LAYOUT_KEYS) home.appendChild(keys[k]);
     const presets = ['classic', 'right', 'left', 'mirror'].map((p) => { const e = element(); e.dataset.preset = p; return e; });
-    const dom = { body: element(), keys, home, grips: { L: box(), R: box() }, sheet: Object.assign(element(), { showModal() { this.open = true; }, close() { this.open = false; } }), open: element(), done: element(), rows: box(),
+    const dom = { body: element(), keys, home, tearHome: box(), grips: { L: box(), R: box() }, sheet: Object.assign(element(), { showModal() { this.open = true; }, close() { this.open = false; } }), open: element(), done: element(), rows: box(),
       swapBtn: element(), utilityBtn: element(), utilityTrigger: element(), utilityStore: box(), presets, doc: { createElement: () => box() } };
     return { dom, api: L.layout(dom, { store }) };
   };
   const ids = (dom, el) => el.children.map((c) => L.LAYOUT_KEYS.find((k) => dom.keys[k] === c));
   const a = mk();
-  assert.equal(a.dom.rows.children.length, 8, 'one pick row per face key');
+  assert.equal(a.dom.rows.children.length, 9, 'one pick row per face key, TEAR included');
   emit(a.dom.presets[1], 'click');
   assert.deepEqual([ids(a.dom, a.dom.grips.R), ids(a.dom, a.dom.home).length, a.dom.presets[1]['aria-pressed'], JSON.parse(saved['apex26.padLayout']).zone.aero],
     [['overtake', 'boost', 'aero'], 5, 'true', 'R'], 'RIGHT THUMB: OT/BOOST/AERO by the pedals, saved');
@@ -317,7 +317,7 @@ test('WHEEL LAYOUT (#5801): presets and per-key picks move the face keys between
   const phoneBtn = element(); phoneBtn.dataset.preset = 'phone';
   // PHONE STYLE: tall BRAKE | GAS side by side, OT/BOOST/AERO in a column beside them.
   const e2 = (() => { const keys = Object.fromEntries(L.LAYOUT_KEYS.map((k) => [k, element()])), home = box(); for (const k of L.LAYOUT_KEYS) home.appendChild(keys[k]);
-    const dom = { body: element(), keys, home, grips: { L: box(), R: box() }, presets: [phoneBtn], pedalsBtn: element(), stripBtn: element() };
+    const dom = { body: element(), keys, home, tearHome: box(), grips: { L: box(), R: box() }, presets: [phoneBtn], pedalsBtn: element(), stripBtn: element() };
     return { dom, api: L.layout(dom, { store }) }; })();
   emit(phoneBtn, 'click');
   assert.deepEqual([e2.dom.body.dataset.pedals, e2.dom.body.dataset.strip, ids(e2.dom, e2.dom.grips.R), e2.dom.pedalsBtn['aria-pressed'], L.layoutPreset(e2.api.get())],
@@ -661,4 +661,40 @@ test("MOVE & SIZE (#10227 m1): a resize mid-drag keeps the moved Gas; a blur sti
   assert.equal(gas.style.translate, "10vw 0vh", "a blur cancels back to before the drag");
   parts.arrangeDone.click();
   assert.equal(saved.at(-1).place.gas.x, 10);
+});
+test('TEAR (#16174): shown only with a visor, dimmed when spent, sends one edge, and an old saved layout keeps its keys', async () => {
+  const h = boot(), L = vm.runInContext('PhonePadPage', h.ctx), D = h.P.DASH;
+  const ui = makeDom(), bar = ui.makeElement('div', 'bar'), center = ui.makeElement('button', 'center'), body = ui.body;
+  bar.appendChild(center); body.appendChild(bar);
+  center.ownerDocument = { createElement: (tag) => Object.assign(ui.makeElement(tag), { getClientRects: () => [{}] }) };
+  const p = await page(h, { center, body, hud: { body } }), tear = bar.children[0];
+  assert.equal(tear.textContent, 'TEAR');
+  assert.notEqual(tear, center, 'it sits before CENTRE TILT in the pad bar');
+  const dash = (flags) => { h.P.paintHud({ body, tear }, { state: 'race', flags }); return [tear.hidden, !!tear.disabled]; };
+  assert.equal(tear.hidden, true, 'hidden until a game says there is a visor: an older game never does');
+  assert.deepEqual(dash(D.otOn), [true, false]);
+  assert.deepEqual(dash(D.tear), [false, false]);
+  assert.deepEqual(dash(D.tear | D.tearEmpty), [false, true], 'no films left');
+  assert.deepEqual(dash(0), [true, false], 'gone again off the helmet view');
+
+  for (const [type, lit] of [['pointerdown', 'var(--team-c)'], ['pointerup', ''], ['pointerdown', 'var(--team-c)'], ['pointercancel', '']]) {
+    ui.dispatch(tear, { type, pointerId: 3, cancelable: true });
+    assert.equal(tear.style.color, lit, type);
+  }
+
+  // A layout saved before TEAR: every pick it holds survives and TEAR opens in the bar.
+  const old = { zone: { overtake: 'R', radio: 'L' }, place: { gas: { x: 5, y: 0, s: 120 } } };
+  const n = L.normaliseLayout(plain(old));
+  assert.deepEqual([n.zone.overtake, n.zone.radio, n.zone.tearOff, plain(n.place)], ['R', 'L', 'C', { gas: { x: 5, y: 0, s: 120 } }]);
+  assert.deepEqual(plain(L.normaliseLayout({ place: { tearOff: { x: 4, y: -3, s: 150 } } }).place), { tearOff: { x: 4, y: -3, s: 150 } }, 'movable and sizable');
+  const keys = Object.fromEntries(L.LAYOUT_KEYS.filter((k) => k !== 'tearOff').map((k) => [k, ui.makeElement('button', k)]));
+  const box = (id) => ui.makeElement('div', id), grips = { L: box('gl'), R: box('gr') };
+  const api = L.layout({ body, doc: ui.document, keys, home: box('home'), grips }, { store: { getItem: () => JSON.stringify(old), setItem() {} } });
+  assert.deepEqual([bar.children[0] === tear, grips.R.children[0] === keys.overtake, grips.L.children[0] === keys.radio], [true, true, true]);
+  api.set({ ...plain(api.get()), zone: { ...plain(api.get()).zone, tearOff: 'L' } });
+  assert.equal(tear.parentNode, grips.L, 'a pick moves it to a grip');
+  api.arrange(true);
+  assert.deepEqual([tear.hidden, !!tear.disabled], [false, false], 'MOVE & SIZE shows it so it can be placed');
+  api.arrange(false);
+  assert.equal(tear.hidden, true);
 });

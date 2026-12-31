@@ -57,6 +57,11 @@ A worker reads its own brief's `STOP AT` line; it never opens this page for the 
 
 ## Orchestrator rotation
 
+**A `/goal` never delays a rotation** (retro #16116 row 2: one seat stayed about 8 compactions past its limit because the
+night goal was attached to it). The goal moves with the seat: the hand-off comment and the successor's block carry a
+`goal:` line with its text word for word, its end time and what is left of it, and every later block carries it until
+it is met or its time passes. The goal check itself stays on the old session, so that session tells Bryce once (step 5).
+
 Retro 2026-11-25 (one orchestrator held 594M of 1,901M cache-read tokens) and #8019 (7 of 7 rotations). Write the
 hand-off as a comment on the Board issue (#1780): open PRs, live sessions, decisions pending, Bryce's grants quoted
 with their times, held items, the full task list, the status-page URL the successor republishes to, and the PR
@@ -101,6 +106,10 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 5. **No message to Bryce** (D-089, #13183 C5/C6): a rotation is routine progress; the status page and the Board
    show the new seat. Once the successor is launched act on no further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
    successor also held them): a late ask is answered by the successor, which reads the same Board.
+   **One exception, a `/goal` on the old session:** once the successor's block lands, one PushNotification and the same
+   line in chat: `Goal handed to <successor link>, <what is left>. The check stays on this session: run /goal clear
+   here, and /goal <text> there to keep it checked.` Then answer each further goal check here with that line only, no
+   new work, and end as below.
    An edit he approved in chat is done in that seat where the rules allow it (a guard file: D-084), never handed back
    to him as a paste.
 
@@ -135,6 +144,7 @@ anchor: session_01ExampleAnchor (depth 1); backup session_01ExampleBackup
 watch: #7971, #7958
 asks: #11148 config-ok
 grants: "push-and-go on A rows" 2026-11-27T06:40Z
+goal: "<Bryce's /goal text, word for word>" until 2026-11-27T14:00Z; left: <what is not done yet> (no goal: drop this line)
 sentinel: session_01ExampleSentinel
 shepherd: session_01ExampleShepherd
 predecessor: session_01ExamplePredecessor

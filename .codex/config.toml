@@ -13,6 +13,7 @@
 [mcp_servers.apex-tools]
 command = "bash"
 args = ["tools/mcp/output-level-mcp.sh", "--server", "apex-tools", "--", "bash", "tools/mcp/apex-tools-mcp.sh", "serve"]
+startup_timeout_sec = 60
 # apex_verify_change_fast runs the whole fast gate; the default 60 s per-tool
 # timeout would abort it.
 tool_timeout_sec = 900
