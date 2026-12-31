@@ -234,6 +234,9 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 }
 /* Each item one hit box tall, or a one-line item's link sits under the NEXT link's padding (layout-audit blocked it). */
 #pm-panel-credits li { min-height: var(--tap-floor44); }
+/* Room for the first link's padding: it reached up over the section heading, so closing a section could open a website
+   (#16041). The pad above the 1.45em line box is half the target less about .47em. */
+#pm-panel-credits ul { padding-block-start: max(0em, calc(max(var(--tap-floor44), var(--tap-min)) / 2 - 0.4em)); }
 /* Live data has a single link per row. Give it the same target as the
    section heading on roomy desktops without widening inline licence links. */
 @media (pointer: fine) and (min-height: 700px) {

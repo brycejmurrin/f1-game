@@ -502,6 +502,7 @@ test("gesture timing follows the active mode and is saved independently per butt
   const events = new Map();
   button.addEventListener = (type, fn) => events.set(type, fn);
   button.click = () => activations++;
+  dom.document.body.appendChild(button);
   actions.bindControl(button, "boost");
   const send = (type, timeStamp) => events.get(type)({ type, timeStamp, pointerId: 1, pointerType: "touch",
     clientX: 5, clientY: 5, preventDefault() {}, stopImmediatePropagation() {} });
@@ -624,6 +625,19 @@ test("custom camera gestures share the picker hold and cancel with the camera sc
   send("pointerdown", 14000); send("pointerup", 14350);
   assert.equal(el.getAttribute("aria-expanded"), "true", "a 350 ms press opens the picker even if the timer has not run");
   assert.equal(cycles, 6);
+  camera.hide();
+
+  // #16091: a stolen capture must not reach the picker's own cancel, or the lift is swallowed.
+  dom.document.body.appendChild(el);
+  model.setButtonProfile("camera", { activation: "tap" });
+  const steal = () => {
+    let stopped = false;
+    const e = { type: "lostpointercapture", pointerId: 3, pointerType: "touch", target: el, stopImmediatePropagation() { stopped = true; } };
+    handlers.get(e.type)(e);
+    if (!stopped) dom.dispatch(el, e);
+  };
+  send("pointerdown", 15000); steal(); send("pointerup", 15080); steal();
+  assert.equal(cycles, 7, "a tap whose capture was stolen still switches camera once");
 });
 
 test("custom touch actions cancel on viewport changes and still accept the next gesture", () => {
@@ -671,6 +685,43 @@ test("a tap button whose pointerup iOS dropped takes the next press while anothe
   // A live first contact (capture still held) keeps the button: a second finger does not double-fire.
   send("pointerdown", 400, 4); send("pointerdown", 410, 5); send("pointerup", 420, 5); send("pointerup", 450, 4);
   assert.equal(clicks, 3, "one press per live contact, as before");
+});
+
+test("a capture steal drops a gesture button's press only when the button went away (#16091)", () => {
+  const win = new Map();
+  const { model, actions } = boot({ window: { addEventListener: (type, fn) => win.set(type, fn) } });
+  const handlers = new Map(); let clicks = 0;
+  const el = { hidden: false, isConnected: true, style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {},
+    getAttribute: () => null, getBoundingClientRect: () => ({ left: 0, right: 20, top: 0, bottom: 20 }),
+    addEventListener: (type, fn) => handlers.set(type, fn), setPointerCapture() {}, click: () => clicks++ };
+  actions.bindControl(el, "boost");
+  const event = (timeStamp, extra) => ({ pointerType: "touch", pointerId: 1, timeStamp, target: el,
+    clientX: 10, clientY: 10, preventDefault() {}, stopImmediatePropagation() {}, ...extra });
+  const send = (type, timeStamp) => { const e = event(timeStamp); win.get(type)?.(e); handlers.get(type)(e); };
+  for (const [mode, lift] of [["tap", 50], ["quick", 50], ["hold", 900], ["long", 1500]]) {
+    model.setButtonProfile("boost", { activation: mode });
+    clicks = 0;
+    send("pointerdown", 0); send("lostpointercapture", 20); send("pointerup", lift); send("lostpointercapture", lift);
+    assert.equal(clicks, 1, mode + ": a visible button fires exactly once");
+    for (const gone of ["hidden", "isConnected"]) {
+      send("pointerdown", 5000); el[gone] = !el[gone]; send("lostpointercapture", 5020);
+      el[gone] = !el[gone]; send("pointerup", 5000 + lift);
+      assert.equal(clicks, 1, mode + ": never after " + gone + " changed");
+      send("pointerdown", 6000); el[gone] = !el[gone]; send("pointerup", 6000 + lift); el[gone] = !el[gone];
+      assert.equal(clicks, 1, mode + ": nor when it is gone at the lift: " + gone);
+    }
+    send("pointerdown", 8000); send("lostpointercapture", 8020);
+    win.get("pointerup")(event(8000 + lift, { target: { id: "game" } }));
+    send("pointerup", 8000 + lift);
+    assert.equal(clicks, 1, mode + ": a lift elsewhere ends the press");
+    send("pointerdown", 9000); send("pointerup", 9000 + lift);
+    assert.equal(clicks, 2, mode + ": the next press works");
+  }
+  model.setButtonProfile("boost", { activation: "double" });
+  clicks = 0;
+  send("pointerdown", 20000); send("lostpointercapture", 20010); send("pointerup", 20050);
+  send("pointerdown", 20150); send("lostpointercapture", 20160); send("pointerup", 20200);
+  assert.equal(clicks, 1, "both taps of a double count through a steal");
 });
 
 test("a mouse press during a held touch leaves exactly one activation for that touch (#9465)", () => {

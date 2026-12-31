@@ -39,7 +39,7 @@ function load({ appearance = false, extra = [] } = {}) {
     seedDom(ctx);   // appearance-opts reads speed units through Dom.oneOf at eval
   }
   for (const f of ["js/core/mat4.js", ...(appearance ? ["js/ui/appearance-opts.js"] : []), "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js",
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-pitwall.js", "js/race/race-control.js",
                    "js/ui/hud-strategy.js", "js/race/engineer.js", ...extra]) {   // HudStrategy: the shared threat predicate (#14135 P6)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
@@ -565,7 +565,7 @@ test("no 'take a lap' for cold tyres on the only lap there is (qualifying, a one
 test("our own stop answers a rival's latched undercut: no BOX NOW on the out-lap", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx); ctx.window = ctx;
-  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/race/race-control.js","js/ui/hud-strategy.js","js/race/engineer.js"])
+  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/physics/ai-pitwall.js","js/race/race-control.js","js/ui/hud-strategy.js","js/race/engineer.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const E = vm.runInContext("RaceEngineer", ctx), T = vm.runInContext("TyreModel", ctx);
   const said = [];
@@ -618,6 +618,15 @@ test("pace calls: manage a set short of the flag, push one with laps to spare an
   assert.equal(line({ ...planned, setLaps: 6, stintLeft: 6, lapsToStop: 5, ahead: "PIA", aheadGap: 0.8 }), "", "not enough spare to push");
   // No plan, no pace call: the plan is what says a stop is still coming.
   assert.equal(line({ setLaps: 4, stintLeft: 7, lapsToStop: null }), "");
+});
+
+// #16150 E1: past the box lap stintLeft is lapsToStop + 1 <= 0, which any set "outlasts".
+test("an overdue stop never reads as a push call", () => {
+  const near = { planned: true, setLaps: 3, ahead: "PIA", aheadGap: 0.8 };
+  for (const lapsToStop of [-1, -5]) {
+    assert.equal(line({ ...near, lapsToStop, stintLeft: lapsToStop + 1 }), "", `lapsToStop ${lapsToStop}`);
+  }
+  assert.match(line({ ...near, setLaps: 12, lapsToStop: 2, stintLeft: 3 }), /PUSH/, "a stop still ahead keeps the call");
 });
 
 test("senseOf reads the cars around the player: the threat, the car ahead, and the rejoin", () => {
@@ -698,8 +707,8 @@ test("the cheap stop under caution is offered only when a stop is still due", ()
   const sa = short.eng.senseOf(a);
   assert.ok(sa.setLaps != null && sa.setLaps + 0.5 >= 9 - a.lap + 1, `the set reaches the flag (setLaps ${sa.setLaps}, lap ${a.lap})`);
   assert.equal(sa.cheapStop, false);
-  // A planned stop still to make: offered.
-  a.pitPlan = { lapsAt: [a.lap + 1], seq: ["M", "H"] };
+  // A planned stop still to make (end of this lap, 8 of 9; one on lap 9 would be at the flag): offered.
+  a.pitPlan = { lapsAt: [a.lap], seq: ["M", "H"] };
   assert.equal(short.eng.senseOf(a).cheapStop, true);
   // No plan, but a set that cannot reach the flag: offered.
   const long = sessionFor({ cautionLevel: 3, laps: 80 });
@@ -999,4 +1008,30 @@ test("#14876: the advance tread is for the first pit entry after the rain starts
     const { G, c, F } = rainScene({ to: "rain", dur, laps: 60 });
     assert.equal(G.pits.recommendedTread(c, statedIn(F, dur, lead)), 2, `${dur} s ramp, rain in ${lead} s`);
   }
+});
+
+// #16150 E2: a lapped car takes the flag at its first crossing after the leader's, so its stint and its stop
+// are counted to THAT line (AiPitWall.lapsRemaining, #16068), not to lap 50 of its own.
+test("a car two laps down on lap 48 of 50 counts the laps it will really run", () => {
+  const T0 = 5386;
+  const read = (down, over = {}) => {
+    const s = sessionFor({ cautionLevel: 3, laps: 50 });
+    const c = carOn(s.tyres, { life: 0.7, lap: 45, prog: 47.2 * T0, ...over });   // carOn: lap 48
+    const leader = { code: "VER", lap: 48 + down, prog: (47.5 + down) * T0, lastLap: 90, speed: 60 };
+    s.G.track = { total: T0, def: {} };
+    s.G.cars = s.G.ranked = [leader, c];
+    s.G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), cheapStop: () => true, lastCue: () => null };
+    s.G.tyres = Object.assign({}, s.tyres, { lapsLeft: () => 2 });   // two laps in the set: enough for one, not for three
+    return s.eng.senseOf(c);
+  };
+  assert.equal(read(0).stintLeft, 3, "on the lead lap: 48, 49 and 50");
+  assert.equal(read(0).cheapStop, true, "the set is a lap short: a stop is due");
+  assert.equal(read(2).stintLeft, 1, "the leader finishes on this lap");
+  assert.equal(read(2).cheapStop, false, "the set reaches the car's own flag: nothing to box for");
+  // A plan's stop past that flag is never made.
+  const pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [49, 1], lapsAt: [49] };
+  assert.equal(read(0, { pitPlan }).stintLeft, 2);
+  assert.equal(read(0, { pitPlan }).cheapStop, true);
+  assert.equal(read(2, { pitPlan }).stintLeft, 1);
+  assert.equal(read(2, { pitPlan }).cheapStop, false);
 });

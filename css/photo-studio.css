@@ -248,9 +248,10 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
     overflow-x: hidden;
     overscroll-behavior: contain;
   }
-  body.photo-studio-open { --ps-touch-z: min(var(--ui-scale), 1); }
+  /* --ps-alt: the ▲/▼ side in the column's own px. Divided by the zoom, so 56 PAINTS as 56 (it was 39 at UI SIZE 70, #16162). */
+  body.photo-studio-open { --ps-touch-z: min(var(--ui-scale), 1); --ps-alt: max(calc(56px / var(--ps-touch-z)), var(--tap-min)); }
   body.photo-studio-open #photo-controls {
-    --pc-max-diameter: min(calc((var(--safe-w) / var(--pc-control-z) - max(56px, var(--tap-min))) / 2 - var(--gap)),
+    --pc-max-diameter: min(calc((var(--safe-w) / var(--pc-control-z) - var(--ps-alt)) / 2 - var(--gap)),
       calc((58svh - var(--safe-t) - var(--safe-b) - var(--gap)) / var(--pc-control-z) - var(--pc-label-space)));
   }
   /* Put the full touch row above the bottom sheet, with room for both thumbs.
@@ -263,8 +264,8 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   body.photo-mode.photo-studio-open[data-ps-dock="top"] :is(.pc-stickwrap, .pc-altcol) { bottom: calc((var(--safe-b) + var(--gap)) / var(--ps-touch-z)); }
   body.photo-mode.photo-studio-open .pc-move-wrap { left: calc(var(--safe-l) / var(--ps-touch-z)); }
   body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc(var(--safe-r) / var(--ps-touch-z)); }
-  body.photo-mode.photo-studio-open .pc-altcol { left: calc((var(--safe-l) + var(--safe-w) / 2) / var(--ps-touch-z) - max(56px, var(--tap-min)) / 2); right: auto; flex-direction: column; }
-  body.photo-mode.photo-studio-open .pc-altcol .pc-btn { width: max(56px, var(--tap-min)); height: max(56px, var(--tap-min)); }
+  body.photo-mode.photo-studio-open .pc-altcol { left: calc((var(--safe-l) + var(--safe-w) / 2) / var(--ps-touch-z) - var(--ps-alt) / 2); right: auto; flex-direction: column; }
+  body.photo-mode.photo-studio-open .pc-altcol .pc-btn { width: var(--ps-alt); height: var(--ps-alt); }
 }
 #photo-studio[data-review="true"] { pointer-events: auto; }
 /* #10906 landscape review: Frame and Caption move into #ps-review-frame, in the

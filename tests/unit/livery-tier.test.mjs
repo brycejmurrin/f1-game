@@ -156,8 +156,8 @@ test("desktop player hi-res atlas upload is deferred off boot and garage-open", 
     "a timed-out or long-starved idle callback must run the kick, not re-queue it");
   assert.match(src, /getCarDecalTexture\(team, num, true, false\)/,
     "photo rivals mint the player-tier preview with allowHiRes=false");
-  assert.match(src, /_hiResGrave\.push\(\{\s*key:\s*key,\s*tex:\s*prev\s*\}\)/,
-    "grave entries are keyed so dropDecalTexture can free a parked preview");
+  assert.match(src, /_hiResGrave\.push\(\{\s*key:\s*key,\s*tex:\s*prev,\s*bytes:\s*previewBytes\(canvas, rival\)\s*\}\)/,
+    "grave entries are keyed so dropDecalTexture can free a parked preview, and carry its bytes (#16057)");
   assert.match(src, /g\.key !== key/,
     "invalidate/LRU/photo-release walk the grave by cache key");
   const tex = fs.readFileSync(path.join(ROOT, "js/car/liverytex.js"), "utf8");

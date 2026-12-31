@@ -853,6 +853,11 @@
 #customize .sheet[data-shape="wide"] #cz-body .cz-sep,
 #customize .sheet[data-shape="wide"] #cz-body #cz-preview,
 #customize .sheet[data-shape="wide"] #cz-body #cz-paint { grid-column: 1 / -1; }
+/* FINISH holds three pill buttons (GLOSS / SATIN / CHROME) that overflow a 205px auto-fill track onto the label.
+   Scoped above short landscape so phone layout stays untouched (#16012 row 10). */
+@media (min-height: 501px) {
+  #customize .sheet[data-shape="wide"] #cz-paint-rows > .cz-row:has(.cz-finish) { grid-column: 1 / -1; }
+}
 /* #14213 (archive#117 f29): SHORT LANDSCAPE — TWO FIXED COLUMNS. At 852x393 the auto-fill grid
    above fitted three 205px tracks, so ACCENT sat alone on its row beside ~300px of empty space.
    Two columns (TEAM | DRIVER pairs). #15753: the controls paint 44px on touch (--tap-floor44; the

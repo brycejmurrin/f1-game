@@ -93,7 +93,7 @@ function secondaryRig() {
   helper.hudTouchTap(el, { activate: () => actions++, cancel: () => cancelled++, beforeActivate: e => { before = e; return allowed; } });
   const event = extra => ({ pointerType: "touch", pointerId: 2, isPrimary: false, isTrusted: true,
     clientX: 20, clientY: 20, timeStamp: 100, target: el, ...extra });
-  const emit = (type, extra) => { const e = event(extra); if (type === "pointerdown" || type === "pointerup") fire(type, e); for (const fn of events.get(type) || []) fn(e); return e; };
+  const emit = (type, extra) => { const e = event(extra); if (["pointerdown", "pointerup", "pointercancel"].includes(type)) fire(type, e); for (const fn of events.get(type) || []) fn(e); return e; };
   return { sb, fire, el, emit, event, actions: () => actions, cancelled: () => cancelled, before: () => before, block: () => { allowed = false; } };
 }
 
@@ -122,18 +122,52 @@ test("secondary touch activates once and deduplicates a native click retargeted 
 });
 
 test("secondary touch cancellation, movement, hidden controls and interruptions never activate", () => {
-  for (const ending of ["pointercancel", "lostpointercapture", "move", "outside", "blur", "resize", "orientationchange", "hidden", "disabled", "visibility", "blocked"]) {
+  for (const ending of ["pointercancel", "lostcapture-hidden", "lostcapture-removed", "move", "outside", "blur", "resize", "orientationchange", "hidden", "disabled", "visibility", "blocked"]) {
     const h = secondaryRig(); h.emit("pointerdown");
     if (ending === "move") h.emit("pointermove", { clientX: 40 });
     else if (["blur", "resize", "orientationchange"].includes(ending)) h.fire(ending);
     else if (ending === "visibility") { h.sb.document.hidden = true; h.fire("visibilitychange"); }
     else if (ending === "hidden") h.el.hidden = true;
+    else if (ending.startsWith("lostcapture")) {
+      if (ending.endsWith("hidden")) h.el.hidden = true; else h.el.isConnected = false;
+      h.emit("lostpointercapture");
+      h.el.hidden = false; h.el.isConnected = true;   // back before the lift: the press is still dead
+    }
     else if (ending === "disabled") h.el.disabled = true;
     else if (ending === "blocked") h.block();
     else if (ending !== "outside") h.emit(ending);
     h.emit("pointerup", ending === "outside" ? { clientX: 100 } : {});
     assert.equal(h.actions(), 0, ending);
   }
+});
+
+
+test("a capture steal keeps a visible button's press: one activation on the lift, none when it lifts elsewhere (#16091)", () => {
+  const h = secondaryRig();
+  let stopped = 0;
+  h.emit("pointerdown");
+  h.emit("lostpointercapture", { stopImmediatePropagation() { stopped++; } });
+  assert.equal(stopped, 1, "the CAM button's own listener does not cancel the live press");
+  h.emit("pointerup", { timeStamp: 150 });
+  h.emit("lostpointercapture", { stopImmediatePropagation() { stopped++; } });
+  assert.equal(h.actions(), 1); assert.equal(h.cancelled(), 0);
+  assert.equal(stopped, 1, "the ordinary implicit release after a lift passes through");
+
+  h.emit("pointerdown"); h.emit("lostpointercapture", { stopImmediatePropagation() {} });
+  h.fire("pointerup", h.event({ target: { id: "game" }, clientX: 300 }));
+  assert.equal(h.cancelled(), 1, "a lift the button never hears still ends the press");
+  h.emit("pointerup");
+  assert.equal(h.actions(), 1);
+
+  const steal = () => { h.emit("pointerdown"); h.emit("lostpointercapture", { stopImmediatePropagation() {} }); };
+  steal(); h.fire("touchend", { touches: [{ identifier: 1 }] });
+  assert.equal(h.cancelled(), 1, "another finger's lift leaves the press live");
+  h.fire("touchend", { touches: [] });
+  assert.equal(h.cancelled(), 2, "a lift iOS dropped ends the press with the last finger");
+  steal(); h.fire("pointercancel", h.event({ target: { id: "game" } }));
+  assert.equal(h.cancelled(), 3, "a cancel the button never hears ends it too");
+  h.emit("pointerup");
+  assert.equal(h.actions(), 1);
 });
 
 
@@ -154,12 +188,12 @@ test("secondary actions preserve an independent held pedal and its matching rele
 
 
 test("cancelled secondary contacts suppress their eventual native click even after retargeting", () => {
-  for (const ending of ["move", "resize", "hidden", "lostpointercapture"]) {
+  for (const ending of ["move", "resize", "hidden", "pointercancel"]) {
     const h = secondaryRig(); h.emit("pointerdown");
     if (ending === "move") h.emit("pointermove", { clientX: 33 });
     else if (ending === "resize") h.fire("resize");
     else if (ending === "hidden") h.el.hidden = true;
-    else h.emit("lostpointercapture");
+    else h.emit("pointercancel");
     const target = ending === "move" ? h.el : { id: "retargeted-layer" };
     if (ending === "hidden") h.emit("pointerup", { clientX: 33, timeStamp: 200, target });
     else h.fire("pointerup", h.event({ clientX: 33, timeStamp: 200, target }));

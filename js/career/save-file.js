@@ -37,7 +37,8 @@ const SaveFile = (function () {
   // ── THE LADDER ─────────────────────────────────────────────────────────
   // SETTINGS FILE legacy shapes (moved from applySettings). The file is `v:1` forever, so these rungs sniff
   // the shape; each one is idempotent and leaves a current file unchanged.
-  function settingsGroups(settings) {
+  // `file` is the envelope the groups came from; only its `mode` and `build` are read.
+  function settingsGroups(settings, file) {
     const groups = isObj(settings) ? Object.assign({}, settings) : {};
     // REDUCE MOTION lived under appearance before ACCESSIBILITY.
     if (isObj(groups.appearance) && has(groups.appearance, "motion")
@@ -58,6 +59,11 @@ const SaveFile = (function () {
     // is 0.750 of ground speed there and would read as 0.527 on today's grid.
     const ST = steer();
     if (isObj(groups.steering) && ST && ST.migrateValues) {
+      // A CHANGES export left the stamp out until #14139, though its `build` says the game wrote it from migrated
+      // values: read it as current, or the ladder rewrites PACE, DRIVING HELP and RACE LINE (#16041).
+      if (groups.steering.steerSchema === undefined && file?.mode === "changes" && str(file.build)) {
+        groups.steering = Object.assign({}, groups.steering, { steerSchema: ST.STEER_SCHEMA });
+      }
       groups.steering = ST.migrateValues(groups.steering.steerSchema, groups.steering);
     }
     return groups;
@@ -65,17 +71,17 @@ const SaveFile = (function () {
   const clone = (d) => SaveMigrate.cloneJson(d);
   const LADDER = Object.freeze({
     career: { v: () => SaveMigrate.CAREER_V, up: (d, v) => (isObj(d) ? SaveMigrate.migrateCareer(Object.assign(clone(d), { v })) : null) },
-    settings: { v: () => 1, up: (d) => settingsGroups(d) },
+    settings: { v: () => 1, up: (d, _v, file) => settingsGroups(d, file) },
     // v1 = the bare lap array (store.js reads both; its next write stores v2); a v2 board comes back as it was.
     ttlb: { v: () => 2, up: (d, v) => (v === 2 ? d : Array.isArray(d) ? GameStore.ttPackBoard(GameStore.ttParseBoard(d)) : null) },
   });
-  function migrate(section, fromV, data) {
+  function migrate(section, fromV, data, file) {
     const rung = has(LADDER, section) ? LADDER[section] : null;
     const v = SaveMigrate.careerVersion(fromV);
     if (!rung || v === null) return { invalid: true };
     const top = rung.v();
     if (v > top) return { newer: true };
-    const out = rung.up(data, v);
+    const out = rung.up(data, v, file);
     return out == null ? { invalid: true } : { data: out, v: top };
   }
   // The marker a ttlb record carries: a bare array is v1, else its own `v`.
@@ -118,7 +124,7 @@ const SaveFile = (function () {
       const sections = {};
       // The legacy shapes and the steerSchema rung run here (the ladder above): data is current-shape.
       sections.settings = { v: 1, mode: f.mode === "changes" ? "changes" : "all",
-        data: settingsGroups(f.settings),
+        data: settingsGroups(f.settings, f),
         markers: { buttonResponseSchema: f.buttonResponseSchema } };
       const progress = {};
       if (f.ttlb !== undefined) progress.ttlb = f.ttlb;

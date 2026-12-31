@@ -610,14 +610,14 @@ test("advertised argument constraints and JSON-RPC envelopes fail before startin
 });
 
 test("fileScopedSymbol: a declaration beats a bare call above it; method shorthand beats a call (#8079 review F5)", () => {
-  const at = (src) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") }, { symbol: "go", file: "package.json" });
+  const at = (src) => fileScopedSymbol({ root: ROOT, inRoot: Lsp.prototype.inRoot, textLines: () => src.split("\n") }, { symbol: "go", file: "package.json" });
   assert.deepEqual(at("go(1);\nfunction go(x) { return x; }"), { file: "package.json", line: 2, column: 10 });
   assert.deepEqual(at("go(1);\nconst o = {\n  go(x) { return x; },\n};"), { file: "package.json", line: 3, column: 3 });
   assert.deepEqual(at("go(1);\nif (go === 2) go(3);"), { file: "package.json", line: 1, column: 1 }, "no declaration: the first use");
 });
 
 test("fileScopedSymbol resolves the exact receiver and keeps the requested member line", () => {
-  const at = (src, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n"), moduleDeclarations: () => [] },
+  const at = (src, options = {}) => fileScopedSymbol({ root: ROOT, inRoot: Lsp.prototype.inRoot, textLines: () => src.split("\n"), moduleDeclarations: () => [] },
     { symbol: "Alpha.ping", file: "package.json", ...options });
   assert.deepEqual(at("const ping = 1;\nBeta.ping(); Alpha.ping();"), { file: "package.json", line: 2, column: 20 });
   assert.deepEqual(at("/*\nAlpha.ping();\n*/\nAlpha?.\n  ping();", { line: 5 }), { file: "package.json", line: 5, column: 3 });
@@ -626,7 +626,7 @@ test("fileScopedSymbol resolves the exact receiver and keeps the requested membe
 });
 
 test("file-scoped symbol matching skips non-code and accepts quoted access", () => {
-  const at = (src, symbol, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n"), moduleDeclarations: () => [] },
+  const at = (src, symbol, options = {}) => fileScopedSymbol({ root: ROOT, inRoot: Lsp.prototype.inRoot, textLines: () => src.split("\n"), moduleDeclarations: () => [] },
     { symbol, file: "package.json", ...options });
   assert.deepEqual(at("/*\nfunction go() {}\n*/\nconst sample = `\nfunction go() {}\n`;\ngo();", "go"),
     { file: "package.json", line: 7, column: 1 });
@@ -634,6 +634,30 @@ test("file-scoped symbol matching skips non-code and accepts quoted access", () 
     { file: "package.json", line: 5, column: 4 });
   assert.deepEqual(at('const x = Alpha["ping"]();', "Alpha.ping", { line: 1 }), { file: "package.json", line: 1, column: 18 });
   assert.throws(() => at("", "go", { file: "../outside.js" }), { message: "file must be inside the workspace: ../outside.js" });
+});
+
+test("a file-scoped symbol lookup reads the file as it is after an edit, and refuses an escaping symlink (#16086)", async () => {
+  const { dir, w } = lspFixture("lsp-scoped-fresh-");
+  w("jsconfig.json", jsconfig());
+  w("src/core.js", "function go() {}\ngo();\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/core.js", idleMs: 0 });
+  const at = async file => (await callTool(lsp, "lsp_definition", { symbol: "go", file })).content[0].text;
+  try {
+    // lib/ is outside the walked source directory, so it takes the other refresh path.
+    for (const file of ["src/core.js", "lib/side.mjs"]) {
+      w(file, "function go() {}\ngo();\n");
+      assert.ok((await at(file)).includes(`${file}:1:10`), file);
+      w(file, "// one\n// two\nfunction go() {}\ngo();\n");
+      assert.ok((await at(file)).includes(`${file}:3:10`), `${file} after the edit`);
+    }
+    fs.symlinkSync(path.join(ROOT, "package.json"), path.join(dir, "src/escape.js"));
+    const escaped = await callTool(lsp, "lsp_definition", { symbol: "name", file: "src/escape.js" });
+    assert.equal(escaped.isError, true);
+    assert.ok(escaped.content[0].text.includes("(a symlink resolves outside it)"), escaped.content[0].text);
+  } finally {
+    lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("bracket positions reach an untyped façade and the body uses the selected column", async () => {

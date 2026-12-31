@@ -309,6 +309,7 @@ jobs:
           console.log(`census inputs ok: track=${tracks.join(",")}`);
           JS
       - id: split
+        if: ${{ steps.gate.outputs.run != 'false' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os

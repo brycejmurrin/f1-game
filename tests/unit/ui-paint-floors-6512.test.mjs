@@ -42,6 +42,10 @@ test("text floors at UI SIZE 70 (#6512)", () => {
 test("backup choices and Data Hub retry text meet the sheet's painted text floor", () => {
   has("css/save-health.css", "#pm-file-save-parts > :is(p, label)", "font-size",
     "max(1em, var(--fs-floor))", "legend and four backup choices");
+  has("css/save-health.css", "#pm-file-preview > :is(p, label)", "font-size", "max(1em, var(--fs-floor))", "restore choices (#16041)");
+  has("css/save-health.css", ':is(#pm-file-save-parts, #pm-file-preview) input[type="checkbox"]', "min-height",
+    "calc(20px / var(--ui-scale))", "tick boxes 9.8 px at UI SIZE 70 (#16041)");
+  has("css/hud.css", "#pm-phonerec button", "min-height", "var(--tap)", "PHONE TEST buttons 36.5 px at UI SIZE 70 (#16041)");
   has("css/data.css", ".dh-retry", "font-size", "max(1em, var(--dh-text-floor))", "Schedule and Telemetry Retry");
 });
 

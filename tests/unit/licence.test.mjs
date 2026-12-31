@@ -277,3 +277,14 @@ test("Trophy Cabinet omits redundant dash prefixes and uses a paragraph for empt
   const empty = doc.getElementById("trophy-cabinet-empty");
   assert.ok(empty && String(empty.tagName).toUpperCase() === "P" && /No trophies yet/.test(empty.textContent), "empty state is a <p>");
 });
+
+// #16090: rollover moves career.results into career.tally; the real rollover is driven in career-round2.test.mjs.
+test("race facts add the closed seasons' tally to this season's results", () => {
+  const { L, store } = load();
+  const races = (career) => host(L.collect(store, { career }).races);
+  assert.deepEqual(races({ tally: { wins: 1, podiums: 2 }, results: [{ p: 1 }, { p: 9 }, { p: 2, dnf: "engine" }] }),
+    { wins: 2, podiums: 4, finishes: 2, points: 6 }, "a classified DNF keeps its place, as the tally counts it");
+  assert.equal(races({ history: [{ wins: 2, podiums: 3 }], results: [] }).points, 5, "a career with no tally sums its history");
+  assert.equal(races({ tally: { wins: NaN }, results: [{ p: 1 }] }).points, 2, "a broken tally field counts 0");
+  assert.equal(races(null).points, 0);
+});

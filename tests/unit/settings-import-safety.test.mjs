@@ -59,7 +59,7 @@ function boot({ disk: seed = {}, mobile = false, refuseAt = 0 } = {}) {
   const SE = vm.runInContext("SettingsExport", ctx), ST = vm.runInContext("SteerTuning", ctx), Body = vm.runInContext("SettingsExportBody", ctx);
   const G = { gfx: { isMobile: mobile } };
   const plain = (v) => JSON.parse(JSON.stringify(v));
-  return { disk, logs, ST, SE, Body, loadFile: (file) => plain(SE.applySettings(file, G)), load: (settings, extra = {}) => plain(SE.applySettings({ format: FORMAT, settings, ...extra }, G)),
+  return { disk, logs, ST, SE, Body, SF: vm.runInContext("SaveFile", ctx), G, loadFile: (file) => plain(SE.applySettings(file, G)), load: (settings, extra = {}) => plain(SE.applySettings({ format: FORMAT, settings, ...extra }, G)),
     collect: (mode) => plain(SE.collect(mode, G)) };
 }
 
@@ -141,6 +141,25 @@ test("#14139: a CHANGES export carries steerSchema, so its pace and driving help
   assert.deepEqual(fresh.changed, [], "the stamp is never a change");
   assert.deepEqual(fresh.settings, { steering: { steerSchema: src.ST.STEER_SCHEMA } }, "a no-change file is the stamp alone");
   assert.equal(src.Body._data.settingsScope(fresh), "No supported settings or progress", "the stamp is not counted as a setting");
+});
+
+// #16041 S6: a CHANGES file saved before #14139 has no stamp, but its `build` says the game wrote it.
+test("#16041: an unstamped CHANGES file that carries a build is current; one without a build still migrates", () => {
+  const steering = { pace: 3, drivingHelp: 6, raceLine: 2, adaptiveButtons: 1 };
+  const load = (extra, via) => {
+    const b = boot();
+    const file = { format: FORMAT, mode: "changes", build: "abc1234", settings: { steering: { ...steering } }, ...extra };
+    if (via) assert.equal(b.SF.applyDoor("settings", file, { G: b.G }).ok, true);
+    else b.loadFile(file);
+    assert.equal(b.disk.has("apex26.steerSchema"), false, "the stamp is context, never written");
+    return Object.fromEntries(Object.keys(steering).map((k) => [k, JSON.parse(b.disk.get("apex26." + k))]));
+  };
+  for (const via of [false, true]) {
+    assert.deepEqual(load({}, via), steering, "kept as saved");
+    for (const old of [{ build: null }, { mode: "all" }, { settings: { steering: { ...steering, steerSchema: 2 } } }]) {
+      assert.equal(load(old, via).pace, 9, "the ladder still runs for " + JSON.stringify(old));
+    }
+  }
 });
 
 const DESKTOP_DISPLAY = { gfxPreset: "high", gfxBackend: "wgx", tlxForceGL: "1", xrBackend: "webgpu" };

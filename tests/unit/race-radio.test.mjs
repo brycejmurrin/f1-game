@@ -1756,7 +1756,7 @@ function loadEngineer() {
   seedLog(ectx);
   ectx.window = ectx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/ui/hud-strategy.js", "js/race/engineer.js"]) {
+    "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-pitwall.js", "js/race/race-control.js", "js/ui/hud-strategy.js", "js/race/engineer.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ectx, { filename: absSrc(f) });
   }
   return vm.runInContext("RaceEngineer", ectx);
