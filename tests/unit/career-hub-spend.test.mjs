@@ -781,3 +781,20 @@ test("#14947 a storage-full factory or cap refusal announces STORAGE FULL — NO
     assert.deepEqual(said, ["STORAGE FULL — NOT SAVED"], id);
   }
 });
+
+// #16046 L5: the contract preview printed its money bare ("12500 cr") where every other career row groups digits.
+test("the contract offer and its preview group the digits of every amount", () => {
+  const preview = {
+    moving: true, teamName: "Audi", teammate: null, deal: { years: 1, salary: 12500, bonusPt: 1250, goal: OFFERS[0].goal },
+    currentCap: 1170, cap: 11700, retained: { money: 1234567, facility: 2 },
+    resolvedFitted: {}, currentFitted: {}, fitted: {}, lostResearch: [],
+  };
+  const { ui, $, career } = loadCareerUi(hubState(), { career: { offerPreview: () => preview } });
+  if (career) career.offers[0].salary = 12500;
+  ui.openOffers();
+  $("co-body").querySelectorAll(".co-offer")[0].onclick();
+  const rows = Object.fromEntries($("co-body").querySelectorAll(".cr-row").map((r) => [r.children[0].textContent, r.children[1].textContent]));
+  assert.equal(rows["Salary / point bonus"], "12,500 / 1,250 cr");
+  assert.equal(rows["Fitted budget cap"], "1,170 → 11,700 cr");
+  assert.equal(rows["Retained credits / facility"], "1,234,567 cr / level 2");
+});

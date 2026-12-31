@@ -156,12 +156,24 @@ test.describe("#12992 Arrange HUD drag — Chromium", () => {
       await bootApex(page, { pre: async (p) => p.addInitScript(() => localStorage.removeItem("apex26.hudLayout")) });
       await page.waitForFunction(() => document.documentElement.hasAttribute("data-booted"), null, { polling: 100, timeout: BOOT_MS });
       await openArrangeHud(page);
-      const box = await page.locator("#minimap").boundingBox();
-      expect(box).not.toBeNull();
-      const x0 = await page.evaluate(() => HudLayout.get("map").x);
+      // The finger lands on a real child of the piece and that child leaves mid-drag, so the browser fires its own
+      // lostpointercapture (at the document) if the drag captured the leaf and not the piece root (#16046 L7).
+      const at = await page.evaluate(() => {
+        const root = document.querySelector(".hud-gaps"), leaf = document.createElement("span");
+        leaf.id = "h9-leaf";
+        leaf.style.cssText = "position:absolute;inset:0;pointer-events:auto";
+        root.appendChild(leaf);
+        window.__h9 = [];
+        for (const type of ["gotpointercapture", "lostpointercapture"]) {
+          document.addEventListener(type, (e) => window.__h9.push([type, e.target === root ? "root" : "other"]), true);
+        }
+        const r = leaf.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y) === leaf };
+      });
+      expect(at.hit, "the leaf is what the finger lands on").toBe(true);
+      const x0 = await page.evaluate(() => HudLayout.get("gaps").x);
       const pointerId = 41;
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
+      const { x: cx, y: cy } = at;
       const cdp = await context.newCDPSession(page);
       const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", {
         type,
@@ -169,25 +181,20 @@ test.describe("#12992 Arrange HUD drag — Chromium", () => {
       });
       await touch("touchStart", cx, cy);
       await touch("touchMove", cx + 80, cy + 20);
-      await page.waitForFunction(() => HudLayout.get("map").x > 1, null, { polling: 50, timeout: BOOT_MS });
-      const mid = await page.evaluate(() => HudLayout.get("map").x);
+      await page.waitForFunction(() => HudLayout.get("gaps").x > 1, null, { polling: 50, timeout: BOOT_MS });
+      const mid = await page.evaluate(() => HudLayout.get("gaps").x);
       expect(mid).toBeGreaterThan(x0 + 1);
-      await page.evaluate((pid) => {
-        const root = document.getElementById("minimap");
-        const leaf = document.createElement("span");
-        leaf.textContent = " ";
-        root.appendChild(leaf);
-        const gone = leaf;
-        gone.remove();
-        gone.dispatchEvent(new PointerEvent("lostpointercapture", { bubbles: true, cancelable: true, pointerId: pid }));
+      expect(await page.evaluate(() => window.__h9), "the piece root holds the capture").toEqual([["gotpointercapture", "root"]]);
+      await page.evaluate(() => {
+        document.getElementById("h9-leaf").remove();
         if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
-      }, pointerId);
-      const afterLoss = await page.evaluate(() => HudLayout.get("map").x);
+      });
+      const afterLoss = await page.evaluate(() => HudLayout.get("gaps").x);
       expect(afterLoss).toBeCloseTo(mid, 1);
       await touch("touchMove", cx + 140, cy + 20);
       await touch("touchEnd", cx + 140, cy + 20);
-      await page.waitForFunction((prev) => HudLayout.get("map").x > prev, mid, { polling: 50, timeout: BOOT_MS });
-      const settled = await page.evaluate(() => HudLayout.get("map").x);
+      await page.waitForFunction((prev) => HudLayout.get("gaps").x > prev, mid, { polling: 50, timeout: BOOT_MS });
+      const settled = await page.evaluate(() => HudLayout.get("gaps").x);
       expect(settled).toBeGreaterThan(mid);
       await expect(page.locator("#hud-arrange-undo")).not.toBeDisabled();
     });

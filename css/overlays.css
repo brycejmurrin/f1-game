@@ -52,7 +52,7 @@ body:not(.desktop) :is(#learn-aero-guide, #learn-wake-guide, #learn-grip-guide, 
   left: calc(50% - var(--dock-r-w, 0px) / 2);
   max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
 }
-body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide) {
+body:not(.desktop) :is(#learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide, #learn-tyre-heat-guide, #learn-lines-guide) {
   left: calc(50% - var(--dock-r-w, 0px) / 2);
   max-width: min(52vw, 30rem, calc(100vw - var(--sal) - var(--sar) - var(--dock-r-w, 0px) - 3 * var(--gap)));
 }
