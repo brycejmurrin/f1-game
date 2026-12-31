@@ -791,6 +791,16 @@ test("a node entry that fails to load still gets the npm install hint", () => {
   assert.match(r.stderr, /apex-tools-mcp: node entry crashed .*npm install/);
 });
 
+test("apex-tools-mcp.sh resolves symlinks when launched from another directory", () => {
+  const dir = mkTmpDir("apex-sym-");
+  const link = path.join(dir, "apex-tools-mcp.sh");
+  fs.symlinkSync(SH, link);
+  const r = spawnSync("bash", [link, "help"], {
+    cwd: dir, encoding: "utf8", timeout: 30_000, env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
 // SKIP-OK: the test uses Linux ps to identify the wrapper's direct child.
 test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: process.platform !== "linux" }, async () => {
   // stdin is a FIFO this test holds open: a spawn "pipe" is a socketpair that

@@ -387,3 +387,15 @@ test("--guard exits 1 for every listed label that loses data-i18n or its id (#15
     assert.equal(exit(page.replace(tag, tag.replace(sel.slice(1), "renamed"))), 1, `${sel} renamed away`);
   }
 });
+
+test("gen-locales generate(root) reads radio pools from root rather than repo ROOT", (t) => {
+  const tmp = mkTmpDir("apex-gen-locales-radio-");
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const radioDir = path.join(tmp, "js/race");
+  fs.mkdirSync(radioDir, { recursive: true });
+  fs.writeFileSync(path.join(radioDir, "radio-lines.js"), 'const RadioLines = { POOLS: { testPool: ["Box now"] }, WHY: { testWhy: "Safety car" } };\n');
+  const en = JSON.parse(generate(tmp)["locales/en.json"]);
+  assert.deepEqual(en["radio.testPool"], ["Box now"]);
+  assert.equal(en["radio.why.testWhy"], "Safety car");
+  assert.equal(en["radio.box"], undefined, "must not leak radio pools from repo ROOT");
+});

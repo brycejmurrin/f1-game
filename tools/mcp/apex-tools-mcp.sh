@@ -5,7 +5,17 @@
 # .mcp.json → command tools/mcp/apex-tools-mcp.sh args ["serve"]
 # Cloud without auto-loaded .mcp.json: ./tools/mcp/apex-tools-mcp.sh call …
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# Resolve through symlinks so a Cursor Cloud /agent/tools/mcp shim still finds the repo root.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in
+    /*) ;;
+    *) SOURCE="$DIR/$SOURCE" ;;
+  esac
+done
+ROOT="$(cd "$(dirname "$SOURCE")/../.." && pwd)"
 # Cloud agents may spawn the wrapper with cwd=/agent (multi-root). Always run
 # from the repo so relative child paths and scratch/artifacts resolve.
 cd "$ROOT"
@@ -20,10 +30,16 @@ mcp_preflight
 # Node runs as a background child so the wrapper can forward TERM/INT/HUP to it;
 # a signal to the bash pid alone used to orphan node (#8565 row 1). `<&0` keeps
 # the JSON-RPC stdin (a non-interactive `&` would read /dev/null).
-node "$ROOT/tools/mcp/apex-tools-mcp.mjs" "$@" <&0 2> >(awk '
+err_dir="$(mktemp -d)"
+err_fifo="$err_dir/stderr.fifo"
+mkfifo "$err_fifo"
+trap 'rm -rf "$err_dir"' EXIT
+awk '
   { print; fflush() }
   /^Node\.js v[0-9]/ { print "apex-tools-mcp: node entry crashed (error above; ERR_MODULE_NOT_FOUND means run: npm install)"; fflush() }
-' >&2) &
+' <"$err_fifo" >&2 &
+awk_pid=$!
+node "$ROOT/tools/mcp/apex-tools-mcp.mjs" "$@" <&0 2>"$err_fifo" &
 child=$!
 for sig in TERM INT HUP; do
   # shellcheck disable=SC2064  # bind $sig now
@@ -36,4 +52,5 @@ while (( rc > 128 )) && kill -0 "$child" 2>/dev/null; do
   rc=0
   wait "$child" || rc=$?
 done
+wait "$awk_pid" 2>/dev/null || true
 exit "$rc"

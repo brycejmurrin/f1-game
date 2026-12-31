@@ -279,10 +279,16 @@ test("track audit CLIs exit 2 on an unknown flag or a non-numeric threshold (#11
     ["props-tris.cjs", ["monaco", "--bogus"]],
     ["clip-audit.cjs", ["monaco", "--depth", "abc"]],
     ["clip-audit.cjs", ["monaco", "--adj", "abc"]],
+    ["clip-audit.cjs", ["monaco", "--depth=abc"]],
+    ["clip-audit.cjs", ["monaco", "--adj=abc"]],
+    ["clip-audit.cjs", ["monaco", "--depth="]],
+    ["clip-audit.cjs", ["monaco", "--baseline="]],
+    ["clip-audit.cjs", ["monaco", "--baseline"]],
+    ["clip-audit.cjs", ["monaco", "-x"]],
   ];
   for (const [tool, args] of rows) {
     const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", tool), ...args], { encoding: "utf8", timeout: 60000 });
     assert.equal(r.status, 2, `${tool} ${args.join(" ")} exited ${r.status}, want 2\n${r.stderr}`);
-    assert.match(r.stderr, /unknown flag|needs a non-negative number/, `${tool} ${args.join(" ")} names no reason`);
+    assert.match(r.stderr, /unknown flag|needs a non-negative number|needs a file path/, `${tool} ${args.join(" ")} names no reason`);
   }
 });
