@@ -18,7 +18,6 @@ import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const CROWD = read("js/audio/crowd.js");
-const LAYER_KEY = Symbol.for("apex.audioLayer");
 
 function param(v) {
   return {
@@ -162,12 +161,15 @@ test("idle stays rivals, crowd, ers and a registered hook replaces that global",
   assert.deepEqual(calls.idle, ["rivals:true", "hook:true", "ers:true"]);
 });
 
-test("a layer that evaluated before the engine is adopted from its symbol", () => {
+test("a layer that evaluated before the engine is adopted from the stub's queue, one row per name", () => {
   const seen = [];
   const { A, calls, flush } = boot({
     before(sb) {
-      const hooks = { order: 30, idle(on) { seen.push(on); } };
-      Object.defineProperty(sb.ErsLayer, LAYER_KEY, { value: hooks });
+      sb.GameAudio = { _stub: true };
+      const v = vm.createContext(sb);
+      vm.runInContext(read("js/audio/signal.js"), v, { filename: absSrc("js/audio/signal.js") });
+      sb.GameAudioSignal.publishLayer("ers", { idle() { seen.push("stale"); } });
+      sb.GameAudioSignal.publishLayer("ers", { order: 30, idle(on) { seen.push(on); } });
     },
   });
   A.init();
