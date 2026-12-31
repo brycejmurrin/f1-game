@@ -7698,14 +7698,14 @@ function render(dt) {
   // the live screen and the preview have to do IDENTICALLY — that is the whole
   // point of the flag, and the reason it is widened here rather than read as two
   // separate conditions at four sites that can drift apart one at a time.
-  if (dbgCam?.cine) cine = true;
+  if (dbgCam && dbgCam.cine) cine = true;
   // Car-follow cameras counter-rotate by the road bank so the car and asphalt
   // read level while the horizon carries the banking cue. Slip adds a small
   // dynamic lean on top; broadcast/debug and cinematic cameras stay world-level
   // (the flyby's own roll would otherwise be whatever the last race left behind,
   // decaying over the first half-second of a shot the editor showed level).
   if (dbgCam || cine || comfort || fixedEye) {
-    feel.camRoll = dbgCam?.roll || 0;   // level unless the FREE CAMERA's ROLL dial set one; XR: HMD owns roll
+    feel.camRoll = (dbgCam && dbgCam.roll) || 0;   // level unless the FREE CAMERA's ROLL dial set one; XR: HMD owns roll
   } else {
     // Slip source smoothed at λ10 (τ≈0.1 s): vLat/speed are RAW 60 Hz-stepped
     // physics values, and feeding them straight into screen roll printed every
@@ -7728,7 +7728,7 @@ function render(dt) {
   // RENDER DISTANCE knob: scales the far clip plane (and, below, the chunked-
   // scenery draw-distance cull that derives from it). dbgCam overwrites
   // farPlane with its own value right below, so debug/photo-mode is untouched.
-  let fovY, farPlane = cine ? FlybySeq.FAR : 900 * (LT.renderDistMul ?? 1);   // fixed distance for cinematic previews
+  let fovY, farPlane = 900 * (LT.renderDistMul ?? 1); if (cine) farPlane = FlybySeq.FAR;   // flat, not scaled by RENDER DISTANCE: the editor previews ONE number
   if (dbgCam?.onboard && player) {   // Photo Studio POV seat (FreeCam {pov}): the race rig's own eye, att-seated like the rig below; the photo lens stays
     const pa = playerAnchor(player), rp = renderPosOf(player), bk = Tracks.banking(track, pa.cS, pa.cX, _bankScratchCam, true);
     _povExtra.att = player; _povExtra.bankDy = bk ? bk.dy : 0; _povExtra.carPos = rp.world ? (_povCarPos[0] = rp.x, _povCarPos[1] = rp.z, _povCarPos) : null; _povExtra.carHead = headInterp(player);
@@ -7837,7 +7837,7 @@ function render(dt) {
   const _fogMul = cine ? FlybySeq.FOG
     : (dbgCam ? (dbgCam.fog ?? 0.15) : null);
   const _cullFog = frame.cullFog || (frame.cullFog = [0, 0]);
-  _cullFog[0] = (frame.fogDensity || 0) * (LT.fogDensityMul != null ? LT.fogDensityMul : 1) * (_fogMul ?? 1);   // dbgCam/cine too, at the thinned density they draw (#14453; no longer off)
+  _cullFog[0] = (frame.fogDensity || 0) * (LT.fogDensityMul ?? 1) * (_fogMul ?? 1);   // dbgCam/cine too, at the thinned density they draw (#14453; no longer off)
   _cullFog[1] = LT.fogHeight != null ? LT.fogHeight : (frame.fogHeight || 0);   // uFogHeight's own fallback
   const _farCull = farPlane * Math.hypot(1, Math.tan(fovY * 0.5) * Math.hypot(1, gfx.aspect || 1));
   frame.cullDist = (dbgCam || cine) ? (gfx.isMobile ? 700 : 0) : (PerfGov.tier() >= 3 ? farPlane : _farCull);
