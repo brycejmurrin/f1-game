@@ -137,6 +137,8 @@
 #carsetup:has(.cs-liv-editor) #cs-inner #cs-options {
   grid-column: 1 / -1;
   padding-inline: var(--pad);
+  /* CANCEL / SAVE & FIT stick to the content edge: any end pad is a strip under them where half-rows show (#16029 R7). */
+  padding-block-end: 0;
 }
 #cs-inner {
   pointer-events: auto;
@@ -2204,6 +2206,58 @@ body[data-ga-bars]::after { bottom: 0; }
     grid-template-rows: auto auto minmax(0, 1fr);
   }
   #carsetup #cs-inner[data-pair="on"]:has(#cs-category) > .sheet-foot { grid-row: 1; }
+}
+/* A PHONE ON ITS SIDE: TWO CHROME ROWS, NOT FOUR (#16029 R1). Title, class tiles and CLOSE share the first, the category
+   menu and the budget the second; the list takes the rest. The head dissolves into the sheet's grid. A sheet the player
+   shrank to a tall sliver (PANEL WIDTH 60) has no width to share, so it keeps the stacked rows. Not gated on #cs-category:
+   that menu arrives two frames after the sheet, and CLOSE jumped from under the first tap. The :not() only
+   adds its id's weight, to outrank the paired rows above. */
+@media (max-height: 430px) and (orientation: landscape) {
+  #carsetup:not(:has(.cs-liv-editor)) #cs-inner:is([data-pair="on"], :not([data-shape="tall"])):not(#cs-category) {
+    display: grid; row-gap: calc(var(--gap) * 0.5);
+    grid-template: auto auto auto minmax(0, 1fr) / minmax(calc(128px / var(--ui-scale, 1)), 1fr) auto auto;
+    & > #cs-header, & #cs-budget-wrap, & > #cs-body { display: contents; }
+    /* One opaque plate behind every band above the list: PANEL: GLASS thins the sheet and the dissolved head paints nothing. */
+    & > #cs-header::before { content: ""; grid-area: 1 / 1 / 4 / -1; background: var(--carbon); }
+    & > #cs-header::after, & > .sheet-foot::before, & #cs-budget-bar { display: none; }
+    & #cs-titlebar {
+      grid-area: 1 / 1 / 2 / 3; row-gap: calc(var(--gap) * 0.3);
+      padding: calc(var(--pad) * 0.28) 0 calc(var(--pad) * 0.2) var(--pad);
+      background: var(--grad-head); box-shadow: inset 3px 0 0 var(--red);
+    }
+    /* Large UI SIZE: the name goes under the heading; beside the tiles it had shrunk to nothing. */
+    &:not([data-pair="on"]) #cs-titlebar {
+      display: grid; place-content: center stretch; align-items: center; gap: 0 calc(var(--gap) * 0.6);
+      grid-template-columns: minmax(0, 1fr) calc(4 * max(44px, 44px / var(--ui-scale, 1)) + 1.8 * var(--gap));
+      & > h2 { align-self: end; }
+      & > #cs-team { align-self: start; white-space: normal; }
+      & > #cs-model-tiles, &::after { grid-area: 1 / 2 / 3 / 3; }
+    }
+    & > .sheet-foot {
+      grid-area: 1 / 3; align-self: start; display: flex; flex-flow: row wrap; justify-content: flex-end;
+      gap: calc(var(--gap) * 0.45); padding: calc(var(--pad) * 0.28) var(--pad) 0 calc(var(--gap) * 0.5);
+      & > .bigbtn { flex: 0 0 auto; width: min-content; min-width: max(44px, 44px / var(--ui-scale, 1)); min-height: var(--tap-paint, var(--tap)); padding-inline: calc(var(--gap) * 0.65); overflow-wrap: normal; }
+    }
+    & #cs-category { grid-area: 2 / 1; margin-inline: var(--pad) calc(var(--gap) * 0.6); }
+    & #cs-budget-row { grid-area: 2 / 2 / 3 / -1; flex-wrap: wrap; justify-content: flex-end; row-gap: calc(var(--gap) * 0.3); max-width: none; padding-inline-end: var(--pad); }
+    & #cs-unlimited { padding-inline: calc(var(--gap) * 0.6); }
+    & #cs-budget { flex: 0 1 auto; max-width: 15em; line-height: 1.2; }
+    & #cs-budget-row:has(> #cs-unlimited:not([hidden])) > #cs-budget { max-width: 7em; }
+    & #cs-budget.unlimited { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    & #cs-stats-inner { grid-area: 3 / 1 / 4 / -1; }
+    /* UI SIZE 50 with BACK + RACE SETUP: no width for four 44 px tiles beside two exits, so the tiles take a full line. */
+    &[data-shape="tall"]:is(#carsetup:not([data-cs-exit="one"]) *) {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      & #cs-titlebar {
+        display: grid; grid-area: 1 / 1 / 2 / -1; padding-inline-end: var(--pad);
+        grid-template: repeat(2, minmax(calc(var(--tap-paint, var(--tap)) * 0.5), auto)) auto / minmax(0, 1fr);
+        & > :is(h2, #cs-team) { grid-area: auto; justify-self: start; max-width: calc(100% - 128px / var(--ui-scale, 1)); }
+        & > #cs-model-tiles, &::after { grid-area: 3 / 1; max-width: none; min-width: 0; }
+      }
+      & > .sheet-foot { flex-wrap: nowrap; }
+    }
+    & #cs-options { grid-area: 4 / 1 / 5 / -1; margin-block-start: calc(var(--gap) * -0.5); }
+  }
 }
 #carsetup::before {
   content: "";
