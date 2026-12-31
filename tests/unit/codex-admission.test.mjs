@@ -75,9 +75,10 @@ const until = async (f, what) => {
   assert.fail(`timed out: ${what}`);
 };
 
-/** The first two pushes wait for each other inside the remote, before either ref update: both started from one tip. */
+/** The first two pushes wait for each other inside the remote, before either ref update: both started from one tip.
+ *  Up to 60 s: a slow runner can start the second process over 10 s after the first. */
 const meet = (w) => w.hook("pre-receive", `cd "${w.dir}"; if mkdir p1 2>/dev/null; then me=p2; elif mkdir p2 2>/dev/null; then me=p1; else exit 0; fi
-i=0; while [ ! -d $me ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; exit 0`);
+i=0; while [ ! -d $me ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; exit 0`);
 const met = (w) => assert.ok(fs.existsSync(path.join(w.dir, "p2")), "both pushes met at the remote");
 
 test("two processes reserving the last slot from one tip: exactly one wins", async () => {
