@@ -1,0 +1,1 @@
+Fixed: Wet-night road light streaks on phone now come only from lights with a visible lamp, not invisible fill lighting (#16103).
