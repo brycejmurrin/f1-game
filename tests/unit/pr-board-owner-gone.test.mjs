@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr, parseArgs, coverageRecorded } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, needsOrchUnread, MAX_BOARD_COMMENT_PAGES, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr, parseArgs, coverageRecorded } from "../../tools/ci/pr-board.mjs";
 import { blockScope } from "../../tools/ci/lib/roles.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
@@ -269,6 +269,80 @@ test("measureNeedsOrch keeps requests on earlier pages and degrades on an unread
   assert.equal(measureNeedsOrch(snap, NOW).rows[0].at, request.created_at);
   pages[101] = { error: "HTTP 503" };
   assert.equal(measureNeedsOrch(snap, NOW).rows[0].readError, "comments page 2: HTTP 503");
+});
+
+// #16207: the Board (#1780) carries needs-orchestrator and 2,402 comments; ordinary histories keep the 10-page cap.
+/** A fake snapshot of one labelled item with `total` comments: comment 5 asks, the newest acks it. */
+function boardSnap(total, { number = 1780, over = {}, recount = total, tail = null, pr = false } = {}) {
+  const at = (id) => new Date(Date.parse("2026-10-14T00:00:00Z") + id * 60_000).toISOString();
+  const body = (id) => (id === 5 ? "request-id: old-ask-1" : id === total ? "orchestrator-ack: old-ask-1" : "orchestrator: note");
+  const calls = [], warmed = [];
+  const snap = {
+    prefetch: (urls) => warmed.push(...urls),
+    get: (p) => {
+      calls.push(p);
+      if (p.startsWith("issues?")) return { json: [{ number, comments: total, title: "Board", created_at: at(0), ...(pr ? { pull_request: {} } : {}) }] };
+      if (p === `issues/${number}`) return typeof recount === "object" ? recount : { json: { comments: recount } };
+      return tail || { error: `unexpected ${p}` };
+    },
+    comments: (n, count) => {
+      const page = Math.ceil(count / 100);
+      calls.push(`page ${page}`);
+      const rows = Array.from({ length: Math.min(100, total - (page - 1) * 100) }, (_, i) => C((page - 1) * 100 + i + 1, at((page - 1) * 100 + i + 1), body((page - 1) * 100 + i + 1)));
+      return over[page] ? over[page](rows) : { json: rows };
+    },
+  };
+  return { snap, calls, warmed, scan: () => measureNeedsOrch(snap, NOW) };
+}
+
+test("#16207: the Board's whole history is read past 10 pages, so an old request meets its new ack", () => {
+  const b = boardSnap(2402), scan = b.scan();
+  assert.deepEqual([scan.rows[0].readError, scan.rows[0].state], [undefined, "acked"]);
+  assert.equal(b.calls.filter((c) => c.startsWith("page ")).length, 25);
+  assert.equal(b.warmed.length, 25, "the prefetch warms the same pages");
+  assert.deepEqual(needsOrchUnread(scan), []);
+  assert.equal(boardSnap(2500).scan().rows[0].readError, undefined, "an exact multiple of 100 has no short page");
+});
+
+test("#16207: the Board cap is finite, and no other item gets it", () => {
+  const max = MAX_BOARD_COMMENT_PAGES;
+  const over = boardSnap(max * 100 + 1);
+  assert.equal(over.scan().rows[0].readError, `comments: ${max + 1} pages exceed the ${max}-page limit`);
+  assert.equal(over.calls.length, 1, "refused before any comment page");
+  for (const opts of [{ number: 7854 }, { number: 7854, pr: true }, { pr: true }])
+    assert.equal(boardSnap(1001, opts).scan().rows[0].readError, "comments: 11 pages exceed the 10-page limit");
+});
+
+test("#16207: an incomplete Board history is unknown, and the scan says so", () => {
+  const swap = (change) => (rows) => ({ json: rows.map((c, i) => (i === 7 ? { ...c, ...change } : c)) });
+  for (const [opts, error] of [
+    [{ over: { 12: () => ({ error: "HTTP 503" }) } }, "comments page 12: HTTP 503"],
+    [{ over: { 12: (rows) => ({ json: rows.slice(1) }) } }, "comments page 12: short page for 2402 comments"],
+    [{ over: { 12: () => ({ json: { message: "x" } }) } }, "comments page 12: malformed comment data"],
+    [{ over: { 12: swap({ id: 3 }) } }, "comments: duplicate comment id across pages"],
+    [{ over: { 12: swap({ id: "x" }) } }, "comments: malformed comment id or date"],
+    [{ over: { 12: swap({ created_at: "soon" }) } }, "comments: malformed comment id or date"],
+    [{ recount: { error: "HTTP 500" } }, "comments recount: HTTP 500"],
+    [{ recount: { json: {} } }, "comments recount: invalid comment count"],
+    [{ recount: 2401 }, "comments: read 2402, GitHub now counts 2401"],
+    [{ recount: 2403, tail: { error: "HTTP 502" } }, "comments added during the read: HTTP 502"],
+    [{ recount: 2403, tail: { json: [{ id: 2403 }] } }, "comments added during the read: malformed comment data"],
+    [{ recount: 2403, tail: { json: [] } }, "comments: read 2402, GitHub now counts 2403"],
+  ]) {
+    const scan = boardSnap(2402, opts).scan();
+    assert.equal(scan.rows[0].readError, error);
+    assert.deepEqual(needsOrchUnread(scan), [`#1780: ${error}`]);
+    assert.match(needsOrchLines(scan.rows)[0], /^NEEDS-ORCH #1780 .* unknown /);
+  }
+  assert.deepEqual(needsOrchUnread({ error: "HTTP 401", rows: [] }), ["HTTP 401"]);
+  assert.deepEqual(needsOrchUnread(null), [], "--pr runs no scan");
+});
+
+test("#16207: a comment added while the Board is read is still seen", () => {
+  const ask = C(2403, "2026-12-03T08:55:00Z", "request-id: brand-new-ask");
+  const b = boardSnap(2402, { recount: 2403, tail: { json: [ask] } }), row = b.scan().rows[0];
+  assert.deepEqual([row.readError, row.pending.map((r) => r.nonce)], [undefined, ["brand-new-ask"]]);
+  assert.match(b.calls.at(-1), /^issues\/1780\/comments\?since=2026-10-15T16:02:00Z&per_page=100&page=1$/);
 });
 
 // R10 E2 (#13426): 11 of 13 DAD asks led with `DAD:` or had no label, and 4 answered items kept the label.

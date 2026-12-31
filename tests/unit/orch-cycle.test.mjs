@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
-import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions, readDeployTipCheckRuns, tipReadMain } from "../../tools/ci/orch-cycle.mjs";
+import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions, readDeployTipCheckRuns, tipReadMain, tipState } from "../../tools/ci/orch-cycle.mjs";
 
 test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
@@ -91,23 +91,103 @@ test("main: unknown --only names and a missing --dir value exit 2 with a named e
   } finally { console.error = err; }
 });
 
-test("readDeployTipCheckRuns pages past 100 and prints a failure on page 3 red (#13085 m1)", () => {
-  const good = (i) => ({ name: `ok${i}`, status: "completed", conclusion: "success" });
-  const runs = [...Array(200)].map((_, i) => good(i)).concat([{ name: "land-gate", status: "completed", conclusion: "failure" }]);
-  const ref = "claude/f1-game-project-26h3ng";
-  const seen = [];
+const TIP = "a".repeat(40);
+const tipRun = (id, extra = {}) => ({ id, name: `check${id}`, head_sha: TIP, status: "completed", conclusion: "success", ...extra });
+/** A fake GitHub: the deploy ref (`heads` in turn, the last one repeating) and its check-run pages. */
+function tipApi(runs, { heads = [TIP], page = null } = {}) {
+  const calls = [];
   const request = (p) => {
-    seen.push(p);
-    const page = Number(p.match(/page=(\d+)$/)?.[1] || 1);
-    return { json: { total_count: runs.length, check_runs: runs.slice((page - 1) * 100, page * 100) } };
+    calls.push(p);
+    if (p.startsWith("git/ref/heads/")) return { json: { object: { sha: heads.length > 1 ? heads.shift() : heads[0] } } };
+    const n = Number(/[?&]page=(\d+)$/.exec(p)[1]);
+    return page?.(n, calls) || { json: { total_count: runs.length, check_runs: runs.slice((n - 1) * 100, n * 100) } };
   };
-  const { act, truncated } = readDeployTipCheckRuns(request, { ref, maxPages: 10 });
+  return { request, calls };
+}
+/** The tip step as run() returns it, from a fake GitHub. */
+function tipStep(runs, opts) {
+  const out = [], api = tipApi(runs, opts);
+  const code = tipReadMain({ request: api.request, log: (l) => out.push(l) });
+  return { name: "tip", code, timedOut: false, secs: 1, text: out.map((l) => `${l}\n`).join(""), err: "", log: "d/tip.log", out, calls: api.calls };
+}
+
+test("readDeployTipCheckRuns pages past 100 and prints a failure on page 3 red (#13085 m1)", () => {
+  const runs = Array.from({ length: 200 }, (_, i) => tipRun(i + 1)).concat([tipRun(201, { name: "land-gate", conclusion: "failure" })]);
+  const { request, calls } = tipApi(runs);
+  const { act, truncated } = readDeployTipCheckRuns(request, { sha: TIP, maxPages: 10 });
   assert.equal(truncated, false);
   assert.deepEqual(act, ["land-gate completed failure"]);
-  assert.equal(seen.length, 3, "three pages for 201 runs");
-  const out = [];
-  assert.equal(tipReadMain({ request, log: (l) => out.push(l) }), 1);
-  assert.deepEqual(out, ["land-gate completed failure"]);
+  assert.equal(calls.length, 3, "three pages for 201 runs");
+  assert.ok(calls.every((c) => c.startsWith(`commits/${TIP}/check-runs?filter=latest&`)), "exact head, latest attempts");
+  assert.equal(readDeployTipCheckRuns(request, { sha: TIP, maxPages: 2 }).error, "read 200 of 201 check run(s)", "a capped read is cut");
+  const tip = tipStep(runs);
+  assert.equal(tip.code, 1);
+  assert.deepEqual(tip.out, ["land-gate completed failure", "= tip HOLD aaaaaaaa: 1 not green (1 failure)"]);
+});
+
+test("#16207: a complete tip read with cancelled, running or failed checks is a hold: not a failed step, never green", () => {
+  const cancelled = { conclusion: "cancelled" }, running = { status: "in_progress", conclusion: null }, queued = { status: "queued", conclusion: null };
+  for (const [runs, tally, card] of [
+    [[tipRun(1), tipRun(2, cancelled), tipRun(3, running), tipRun(4, queued)], "3 not green (1 cancelled, 1 running, 1 queued)", "HOLD"],
+    [[tipRun(1, cancelled), tipRun(2, { conclusion: "failure" })], "2 not green (1 failure, 1 cancelled)", "RED"],
+    [[tipRun(1, { conclusion: "timed_out" })], "1 not green (1 timed_out)", "RED"],
+    [[tipRun(1, { status: "waiting", conclusion: null })], "1 not green (1 waiting)", "HOLD"],
+    // Another suite's green under the same name hides neither its cancel nor a run in progress.
+    [[tipRun(1, { name: "CI", ...cancelled }), tipRun(2, { name: "CI" })], "1 not green (1 cancelled)", "HOLD"],
+  ]) {
+    const tip = tipStep(runs);
+    assert.equal(tip.code, 1);
+    assert.equal(tip.out.at(-1), `= tip HOLD aaaaaaaa: ${tally}`);
+    assert.equal(failed(tip), false, tally);
+    assert.equal(tipState([tip]), "hold");
+    assert.doesNotMatch(summarize(tip), /tip green|tip unread/);
+    assert.match(trainCard([tip])[1], new RegExp(`^tip ${card}: `));
+    const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
+    assert.equal(codexActions([tip, sweep])[3], `3. launch nothing: tip HOLD aaaaaaaa: ${tally}`);
+    assert.ok(routineActs([tip], "light").some((l) => l.includes(`tip HOLD aaaaaaaa: ${tally}`)));
+  }
+  const green = tipStep([tipRun(1), tipRun(2, { conclusion: "skipped" }), tipRun(3, { conclusion: "neutral" })]);
+  assert.deepEqual([green.code, green.out, tipState([green]), trainCard([green])[1]], [0, [], "green", "tip green"]);
+});
+
+test("#16207: a tip read that fails, is cut or is malformed is a failed step, whatever it did read", () => {
+  const red = tipRun(1, { conclusion: "failure" }), full = Array.from({ length: 101 }, (_, i) => tipRun(i + 1));
+  const cancel = [tipRun(1, { conclusion: "cancelled" }), ...full.slice(1)];
+  const one = (json) => ({ page: () => ({ json }) });
+  for (const [why, runs, opts] of [
+    ["HTTP 503", [], { page: () => ({ error: "HTTP 503" }) }],
+    ["HTTP 502", cancel, { page: (n) => (n === 2 ? { error: "HTTP 502" } : null) }],
+    ["read 1 of 2", [], one({ total_count: 2, check_runs: [red] })],
+    ["malformed check-run page", [], one({ check_runs: [red] })],
+    ["malformed check-run page", [], one(null)],
+    ["twice", [], one({ total_count: 2, check_runs: [red, red] })],
+    ["is not on aaaaaaaa", [tipRun(1, { head_sha: "b".repeat(40) })], {}],
+    ["without an id", [{ name: "x", head_sha: TIP, status: "completed", conclusion: "success" }], {}],
+    ["completed with conclusion null", [tipRun(1, { conclusion: null })], {}],
+    ["no check run on the tip yet", [], {}],
+    ["total moved from 101 to 102", full, { page: (n) => (n === 2 ? { json: { total_count: 102, check_runs: [tipRun(101)] } } : null) }],
+    ["the deploy ref has no sha", [tipRun(1)], { heads: [undefined] }],
+  ]) {
+    const tip = tipStep(runs, opts);
+    assert.equal(tip.code, 1, why);
+    assert.match(tip.out.at(-1), /^= tip unknown: /);
+    assert.ok(tip.out.at(-1).includes(why), `${tip.out.at(-1)} names ${why}`);
+    assert.equal(failed(tip), true, why);
+    assert.equal(tipState([tip]), "unread");
+    assert.equal(trainCard([tip])[1], "tip unread (exit 1)");
+    assert.equal(codexActions([tip, { name: "sweep", text: "LAUNCHABLE #7\n" }])[3], "3. launch nothing: the deploy tip is unread");
+  }
+});
+
+test("#16207: the tip read starts over when the list or the head moves under it", () => {
+  const next = "c".repeat(40), runs = Array.from({ length: 101 }, (_, i) => tipRun(i + 1));
+  let once = true;
+  const shifted = tipStep(runs, { page: (n) => { if (n !== 2 || !once) return null; once = false; return { json: { total_count: 101, check_runs: [tipRun(100)] } }; } });
+  assert.deepEqual([shifted.code, shifted.out], [0, []], "the second read is whole");
+  const moved = tipStep([tipRun(1, { head_sha: next })], { heads: [TIP, next] });
+  assert.deepEqual([moved.code, moved.out], [0, []], "judged on the new head");
+  const racing = tipStep([tipRun(1)], { heads: [TIP, next, TIP, next, TIP, next] });
+  assert.deepEqual([racing.code, racing.out], [1, ["= tip unknown: the tip moved from aaaaaaaa to cccccccc"]]);
 });
 
 test("cycleSteps: the tip step pages check-runs via --tip-read", () => {
@@ -116,11 +196,15 @@ test("cycleSteps: the tip step pages check-runs via --tip-read", () => {
 });
 
 // #12081 shepherd blockers: a failed spawn resolves once (error and close both fire); exit 1 with no verdict line fails.
-test("failed: exit 1 counts as act lines only with a verdict line; tip fails on any non-zero exit", () => {
+test("failed: exit 1 counts as act lines only with a verdict line; tip only with its HOLD line, last", () => {
   assert.equal(failed({ name: "stall", code: 0, timedOut: false, text: "" }), false);
   assert.equal(failed({ name: "stall", code: 1, timedOut: false, text: "LAND-STALL #1\n= land-stall: 1\n" }), false);
   assert.equal(failed({ name: "stall", code: 1, timedOut: false, text: "TypeError: x is undefined\n    at main" }), true);
   assert.equal(failed({ name: "tip", code: 1, timedOut: false, text: "= x\n" }), true);
+  const holdLine = "= tip HOLD aaaaaaaa: 1 not green (1 cancelled)";
+  assert.equal(failed({ name: "tip", code: 1, timedOut: false, text: `x completed cancelled\n${holdLine}\n` }), false);
+  assert.equal(failed({ name: "tip", code: 1, timedOut: false, text: `${holdLine}\n= tip unknown: HTTP 502\n` }), true);
+  assert.equal(failed({ name: "tip", code: 1, timedOut: true, text: `${holdLine}\n` }), true);
   assert.equal(failed({ name: "sync", code: 2, timedOut: false, text: "= x\n" }), true);
   assert.equal(failed({ name: "sync", code: 0, timedOut: true, text: "" }), true);
 });

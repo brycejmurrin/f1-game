@@ -37,8 +37,9 @@
 // output to `<dir>/<step>.log` and prints only the lines a routine acts on. Run it with Bash `run_in_background`
 // and act on its completion notice. Read-only: every step is a read (orch-restore --bus-only writes only its
 // scratch/ cache, status-board its scratch/ page).
-// Exit: 0 every step ran (exit 0, or 1 with its `= ` verdict line: "lines to act on"), 2 usage, 3 a step failed
-// (exit > 1, exit 1 with no verdict line: a crash or a gh HTTP error, or the gh tip read exiting non-zero) or timed out.
+// Exit: 0 every step ran (exit 0, or 1 with its `= ` verdict line: "lines to act on") and the deploy tip is green,
+// 1 every step ran and the tip was read whole but holds a check that is not green (`= tip HOLD …`), 2 usage, 3 a step
+// failed (exit > 1, exit 1 with no verdict line: a crash or a gh HTTP error, or a tip read that was cut) or timed out.
 // Steps run from the repo root whatever the cwd; a relative --dir is under the repo root too.
 import fs from "node:fs";
 import path from "node:path";
@@ -62,7 +63,7 @@ export const ROUTINES = Object.freeze(["full", "light"]);
 export const SESSIONS_DIR = "artifacts/tmp/orch/launch";
 const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex | --routine full|light [--triggers <page>] [--blocks <file>] | --train] [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list [--host codex | --routine full|light] | --save-sessions <page>… | --help\n" +
   "  runs the orchestrator cycle reads in parallel (run it with Bash run_in_background); one log per step under --dir,\n" +
-  "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 2 usage, 3 a step failed.";
+  "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 1 ran but the deploy tip is not green, 2 usage, 3 a step failed.";
 const DEPLOY = DEPLOY_BRANCH;
 /** Deploy-tip check-runs: page with per_page=100 until short or total_count (#13085 m1: one page hid failures past 100). */
 export const TIP_CHECK_MAX_PAGES = 50;
@@ -73,25 +74,89 @@ export function tipRunActs(r) {
   return c !== "success" && c !== "skipped" && c !== "neutral";
 }
 
-/** Page every check-run on the deploy ref; `request` matches pr-review-read (tests inject a stub). Pure aside from I/O. */
-export function readDeployTipCheckRuns(request, { ref = DEPLOY, maxPages = TIP_CHECK_MAX_PAGES } = {}) {
-  const path = `commits/${encodeURIComponent(ref)}/check-runs`;
-  const { items, total, error } = readPages(request, path, { pick: (j) => j?.check_runs, total: (j) => j?.total_count, max: maxPages });
-  const read = items.length;
-  const truncated = Boolean(error) || (total !== undefined && read < total);
-  const act = items.filter(tipRunActs).map((r) => `${r.name} ${r.status} ${r.conclusion ?? "null"}`);
-  if (truncated) {
-    act.push(error ? `= tip unknown: ${error}` : `= tip unknown: read ${read} of ${total} check run(s); more remain`);
-  }
-  return { act, truncated, error };
+/** Whole-read attempts for the tip: a check that starts between two pages shifts them, and the tip can move. */
+export const TIP_READ_TRIES = 3;
+const SHA40 = /^[0-9a-f]{40}$/;
+
+/** Why a check-run cannot be judged, or "". An off-head, unnamed or status-less run is no evidence for `sha`. Pure. */
+function badRun(r, sha, seen) {
+  if (!Number.isSafeInteger(r?.id)) return "a check run without an id";
+  if (seen.has(r.id)) return `check run ${r.id} twice (the list moved)`;
+  if (r.head_sha !== sha) return `check run ${r.id} is not on ${sha.slice(0, 8)}`;
+  if (typeof r.name !== "string" || !r.name.trim() || typeof r.status !== "string" || !r.status) return `check run ${r.id} has no name or status`;
+  if (r.status === "completed" ? typeof r.conclusion !== "string" : r.conclusion != null) return `check run ${r.id} is ${r.status} with conclusion ${r.conclusion}`;
+  return "";
 }
 
-/** Print deploy-tip check lines to stdout; exit 1 when anything acts or the list was truncated. Injectable for tests. */
+/** Page every check-run on commit `sha`; `request` matches pr-review-read (tests inject a stub). `filter=latest` leaves
+ *  re-run selection to GitHub, per suite: two suites that share a name both count, so a green one never hides the
+ *  other's cancel. Any doubt (an error, a moved total, a duplicate, no check at all) is `truncated`. Pure aside from I/O. */
+export function readDeployTipCheckRuns(request, { sha, maxPages = TIP_CHECK_MAX_PAGES } = {}) {
+  const seen = new Set();
+  let count;
+  const checked = (p) => {
+    const r = request(p);
+    if (r?.error) return { error: r.error };
+    const { total_count: total, check_runs: runs } = r?.json || {};
+    if (!Number.isSafeInteger(total) || !Array.isArray(runs)) return { error: "malformed check-run page" };
+    count ??= total;
+    if (total !== count) return { error: `the check-run total moved from ${count} to ${total}` };
+    for (const run of runs) {
+      const why = badRun(run, sha, seen);
+      if (why) return { error: why };
+      seen.add(run.id);
+    }
+    return r;
+  };
+  const { items, error: readError } = readPages(checked, `commits/${sha}/check-runs?filter=latest`, { pick: (j) => j?.check_runs, total: (j) => j?.total_count, max: maxPages });
+  const error = readError || (items.length !== count ? `read ${items.length} of ${count} check run(s)` : count ? "" : "no check run on the tip yet");
+  const bad = items.filter(tipRunActs);
+  const act = bad.map((r) => `${r.name.replace(/\s+/g, " ")} ${r.status} ${r.conclusion ?? "null"}`);
+  return { act, bad, truncated: Boolean(error), error };
+}
+
+/** `2 failure, 7 cancelled, 1 running`: failures first. Every other conclusion keeps its own word. Pure. */
+function tipTally(bad) {
+  const n = new Map();
+  for (const r of bad) { const k = r.status === "completed" ? r.conclusion : r.status === "in_progress" ? "running" : r.status; n.set(k, (n.get(k) || 0) + 1); }
+  return [...n].sort(([a], [b]) => (b === "failure") - (a === "failure")).map(([k, c]) => `${c} ${k}`).join(", ");
+}
+
+/** The tip step's last line after a COMPLETE read of a tip that is not green; `failed` accepts exit 1 only with it. */
+const TIP_HOLD = /^= tip HOLD [0-9a-f]{8}: [1-9]\d* not green \(.+\)$/;
+/** The tip step's verdict: "" (not run), "unread", "hold" (read whole, not green) or "green". Pure. */
+export function tipState(results) {
+  const r = results.find((x) => x.name === "tip");
+  if (!r) return "";
+  if (failed(r)) return "unread";
+  return r.code || String(r.text || "").trim() ? "hold" : "green";
+}
+const tipHoldLine = (results) => String(results.find((r) => r.name === "tip")?.text || "").trimEnd().split("\n").at(-1).slice(2);
+
+/** Print the deploy tip's check lines. Exit 0 with no line: green. Exit 1: one line per check that is not green, then
+ *  `= tip HOLD …` when the read was complete, or `= tip unknown: …` when it was not. Injectable for tests. */
 export function tipReadMain({ request = api, log = console.log } = {}) {
-  const { act, truncated } = readDeployTipCheckRuns(request);
-  for (const line of act) log(line);
-  const hasBad = act.some((l) => !l.startsWith("= "));
-  return hasBad || truncated ? 1 : 0;
+  const head = () => {
+    const r = request(`git/ref/heads/${DEPLOY}`);
+    const sha = r?.json?.object?.sha;
+    return r?.error ? { error: r.error } : SHA40.test(sha) ? { sha } : { error: "the deploy ref has no sha" };
+  };
+  let read, sha;
+  for (let i = 0; i < TIP_READ_TRIES; i++) {
+    const at = head();
+    if (at.error) { read = { act: [], error: at.error }; continue; }
+    sha = at.sha;
+    read = readDeployTipCheckRuns(request, { sha });
+    if (read.error) continue;
+    const now = head();
+    if (now.sha === sha) break;
+    read = { ...read, error: now.error || `the tip moved from ${sha.slice(0, 8)} to ${now.sha.slice(0, 8)}` };
+  }
+  for (const line of read.act) log(line);
+  if (read.error) { log(`= tip unknown: ${read.error}`); return 1; }
+  if (!read.bad.length) return 0;
+  log(`= tip HOLD ${sha.slice(0, 8)}: ${read.bad.length} not green (${tipTally(read.bad)})`);
+  return 1;
 }
 
 /** The steps, in routines.md order. `sessions` are saved list_sessions pages; every pr-board read gets all of them
@@ -151,8 +216,12 @@ export function trainCard(results) {
   const url = num ? `${REPO_URL}/pull/${num}` : `${REPO_URL}/commits/${DEPLOY}`;
   // #15021 R25: green is a tip step that RAN and printed nothing; a timeout or failure with empty stdout is unread.
   const tipRes = results.find((r) => r.name === "tip");
-  const tipLine = tip.length ? `tip RED: ${tip.slice(0, 2).join("; ")}${tip.length > 2 ? ` (+${tip.length - 2})` : ""}`
-    : !tipRes || failed(tipRes) ? `tip unread${tipRes ? ` (exit ${tipRes.timedOut ? "TIMEOUT" : tipRes.code})` : ""}` : "tip green";
+  const cut = !tipRes || (tipRes.code !== undefined && failed(tipRes));
+  const checks = tip.filter((l) => !l.startsWith("= "));
+  // #16207: only a check that ended badly is RED; a tip whose checks are all running or cancelled is a HOLD.
+  const waiting = checks.length && checks.every((l) => / (completed cancelled|\S+ null)$/.test(l));
+  const tipLine = !cut && tip.length ? `tip ${waiting ? "HOLD" : "RED"}: ${checks.slice(0, 2).join("; ")}${checks.length > 2 ? ` (+${checks.length - 2})` : ""}`
+    : cut ? `tip unread${tipRes ? ` (exit ${tipRes.timedOut ? "TIMEOUT" : tipRes.code})` : ""}` : "tip green";
   const head = train.find((l) => /^(train #|no train)/.test(l)) || "train: unread";
   const ci = train.find((l) => /^CI on head:/.test(l));
   const probes = train.find((l) => l.startsWith("probes ["));
@@ -199,6 +268,9 @@ export function routineActs(results, kind = "full") {
       if (lines("reap", /^candidate trig_/).length) acts.push("reap printed only candidates: save list_triggers {enabled:true} and pass --triggers");
     }
   }
+  const tip = tipState(results);
+  if (tip === "unread") acts.push(`deploy tip ${gone("tip")}: unknown, not green`);
+  else if (tip === "hold") acts.push(`${tipHoldLine(results)}: routines.md step 4 (a red gets one fixer; running or cancelled is not green)`);
   if (gone("health")) acts.push(`child-health ${gone("health")}`);
   else for (const l of lines("health", HEALTH_ACT)) acts.push(l);
   if (kind === "full") {
@@ -249,7 +321,10 @@ export function codexActions(results) {
     : "1. bus #8679: no request to codex awaits an ACK");
   out.push(prs.size || gated.length ? `2. ${prs.size + gated.length} PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an \`orchestrator:\` PR comment or the Hand-off \`next:\`), adopt only by steward lease.md`
     : "2. PRs: nothing to act on");
-  out.push(hold ? "3. launch nothing: ready-sweep reads a queue hold"
+  const tip = tipState(results);
+  out.push(tip === "unread" ? "3. launch nothing: the deploy tip is unread"
+    : tip === "hold" ? `3. launch nothing: ${tipHoldLine(results)}`
+    : hold ? "3. launch nothing: ready-sweep reads a queue hold"
     : launch.length ? `3. ${launch.length} launchable issue(s): unattended launches off. For an authorized attended launch use \`${CODEX_LAUNCH} reserve\`, park, bind and deliver once. Verify before edits and pushes`
       : "3. launch: no launchable issue");
   out.push(needs.length ? `4. ${needs.length} Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact \`decision:\` line), else \`needs-decision\` + one comment`
@@ -305,13 +380,14 @@ export function summarize(r) {
   return [head, ...(body.length ? body : name === "tip" ? [tipNote] : []), ...tail].join("\n");
 }
 
-/** Did a step fail? Exit 1 is "lines to act on" only when the step printed its `= ` verdict line; the gh tip read
- *  has no verdict line, so any non-zero exit fails it. Pure. */
+/** Did a step fail? Exit 1 is "lines to act on" only when the step printed its `= ` verdict line; for the
+ *  tip read that line is `= tip HOLD …`, printed last and only after a complete read (#16207). Pure. */
 export function failed({ name, code, timedOut, text, err = "" }) {
   if (timedOut || code > 1) return true;
   if (name === "gates") return code !== 0 || /^= gates unreadable/.test(gateLines(text).at(-1));
   if (code !== 1) return false;
-  return name === "tip" || !/^= /m.test(`${text}\n${err}`);
+  if (name === "tip") return !TIP_HOLD.test(String(text).trimEnd().split("\n").at(-1));
+  return !/^= /m.test(`${text}\n${err}`);
 }
 
 /** Run one step, its stdout to `<dir>/<name>.log` and its stderr to `<dir>/<name>.err.log` (R10 B8); resolves
@@ -450,9 +526,9 @@ export async function main(argv) {
   if (host === "codex") console.log(codexActions(results).join("\n"));
   if (train) console.log(["### train card", ...trainCard(results)].join("\n"));
   if (routine) console.log(routineActs(results, routine).join("\n"));
-  const bad = results.filter(failed);
-  console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}`);
-  return bad.length ? 3 : 0;
+  const bad = results.filter(failed), held = tipState(results) === "hold";
+  console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}${held ? `; ${tipHoldLine(results)}` : ""}`);
+  return bad.length ? 3 : held ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
