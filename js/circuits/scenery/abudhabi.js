@@ -27,6 +27,7 @@
       const WIN_WARM  = [1.00, 0.86, 0.58];    // warm lit windows
       const WIN_EMI   = [0.92, 0.96, 1.00];    // bright emissive window highlight
       const FLOOD     = [1.00, 0.97, 0.84];    // floodlight cap — warm white
+      const FLOOD_HEAD = SceneryLamps.lit(FLOOD, api.night);
       const POOL      = [0.98, 0.95, 0.78];    // light pool on ground under masts
       const POOL_SOFT = [0.82, 0.78, 0.55];    // softer secondary light spill
       // Yas Island: pale sand + paved apron (SkySat / hotel refs), not muddy brown.
@@ -267,7 +268,7 @@
       for (let i = 0; i < 13; i++) {
         const side = (i % 2) ? 1 : -1;
         const tk = K(0.34 + i * 0.006);
-        tower(tk, side, 16, 4, 34, { col: DARK, seg: 4, cap: true, capCol: FLOOD });
+        tower(tk, side, 16, 4, 34, { col: DARK, seg: 4, cap: true, capCol: FLOOD_HEAD });
       }
       // Floodlights ringing the pit straight on the grandstand side (the pits
       // are +1). Shared floodMast: it REGISTERS its lens, so these light the
@@ -381,7 +382,7 @@
         const lampK = K(0.69 + i * 0.005);
         const a = anchor(lampK, 1, 24);
         addCyl(out, a.c, 0.14, 5.5, [0.28, 0.24, 0.17], 4, [a.r, a.u, a.t]);
-        addBox(out, vadd(a.c, a.u, 5.5), [1.4, 1.2, 1.4], WARM, [a.r, a.u, a.t]);
+        addBox(out, vadd(a.c, a.u, 5.5), [1.4, 1.2, 1.4], SceneryLamps.lit(WARM, api.night), [a.r, a.u, a.t]);
         // Pool raised to 0.14 (was 0.08): new gap-24 verge buried the old disc.
         addCyl(out, vadd(a.c, a.u, 0.14), 3.5, 0.28, [0.96, 0.82, 0.44], 8, [a.r, a.u, a.t]);
       }
@@ -712,7 +713,7 @@
       for (let i = 0; i < 8; i++) {
         const side = (i % 2) ? 1 : -1;
         const tk = K(0.42 + i * 0.007);
-        tower(tk, side, 18, 4, 32, { col: DARK, seg: 4, cap: true, capCol: FLOOD });
+        tower(tk, side, 18, 4, 32, { col: DARK, seg: 4, cap: true, capCol: FLOOD_HEAD });
         const pa = anchor(tk, side, 18);
         addCyl(out, vadd(pa.c, pa.u, 0.1), 8, 0.25, POOL, 10, [pa.r, pa.u, pa.t]);
         addCyl(out, vadd(pa.c, pa.u, 0.04), 14, 0.10, POOL_SOFT, 10, [pa.r, pa.u, pa.t]);
@@ -720,7 +721,7 @@
       // Marina-side light towers: fewer + further out (f67 camera corridor).
       for (let i = 0; i < 3; i++) {
         const tk = K(0.57 + i * 0.014);
-        tower(tk, 1, 28, 4, 30, { col: DARK, seg: 4, cap: true, capCol: FLOOD });
+        tower(tk, 1, 28, 4, 30, { col: DARK, seg: 4, cap: true, capCol: FLOOD_HEAD });
         const pa = anchor(tk, 1, 28);
         addCyl(out, vadd(pa.c, pa.u, 0.1), 8, 0.25, POOL, 10, [pa.r, pa.u, pa.t]);
       }
@@ -878,7 +879,7 @@
         // Paddock floodlight masts
         for (let i = 0; i < 7; i++) {
           const tk = R(0.010 + i * 0.010 + (i >= 4 ? 0.010 : 0));
-          tower(tk, 1, 50, 5, 32, { col: DARK, seg: 4, cap: true, capCol: FLOOD });
+          tower(tk, 1, 50, 5, 32, { col: DARK, seg: 4, cap: true, capCol: FLOOD_HEAD });
         }
       }
 

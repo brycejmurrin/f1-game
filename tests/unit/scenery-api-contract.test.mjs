@@ -224,7 +224,7 @@ test("api.K wraps negative and over-lap fracs into [0, n)", () => {
 
 test("Silverstone camping preserves every object on grounded running gear and flags meet their poles", () => {
   const vm = require("node:vm");
-  const sandbox = { Math, Number }; sandbox.window = sandbox;
+  const sandbox = { Math, Number, SceneryLamps: { lit: (c) => c } }; sandbox.window = sandbox;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/track/core/geom.js"), "utf8").replace(/^const\b/gm, "var"), sandbox, { filename: absSrc("js/track/core/geom.js") });
   const Geom = sandbox.TrackGeom, groups = [], stageGroups = new Map(), flags = [], poles = [];
   const buffer = () => ({ pos: [], nrm: [], col: [], idx: [], mat: [], _mat: 0 });

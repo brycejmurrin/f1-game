@@ -72,6 +72,9 @@ const SWEEP_TIMINGS_SEC = Object.freeze({
 // test (a local run, or a caller's own `timings`); it keeps one shard from swallowing it meanwhile.
 const UNKNOWN_SWEEP_SEC = 27.821;
 
+/** One suite's measured seconds, or the fallback weight for an unmeasured one. */
+export const sweepSeconds = (file) => Number(SWEEP_TIMINGS_SEC[file]) || UNKNOWN_SWEEP_SEC;
+
 export function planSweepShards(files, { shards = 4, timings = SWEEP_TIMINGS_SEC } = {}) {
   if (!Number.isInteger(shards) || shards < 1) throw new Error(`invalid shard count: ${shards}`);
   const names = [...files].map(String);
@@ -92,7 +95,7 @@ export function planSweepShards(files, { shards = 4, timings = SWEEP_TIMINGS_SEC
 }
 
 /** test:sweeps' suites, from tests/groups.json (package.json's line is a wrapper since #5427). */
-function sweepFiles(groupsPath = "tests/groups.json") {
+export function sweepFiles(groupsPath = "tests/groups.json") {
   return groupFiles("test:sweeps", loadGroups(groupsPath));
 }
 
