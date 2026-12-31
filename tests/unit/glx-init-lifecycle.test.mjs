@@ -31,6 +31,19 @@ test("present() on a lost context resolves a frame waiter (row 4)", async () => 
   assert.ok(Date.now() - t0 < 1000);
 });
 
+test("every webglcontextlost is cancelled, or the browser never fires restore (#14934 A10)", () => {
+  const h = bootGlx(), on = {};
+  // The mock's loseContext() hands over a no-op preventDefault and restores regardless: take the handler and send
+  // it real cancelable events. A repeat init attaches a fresh set through the spy.
+  h.canvas.addEventListener = (type, fn) => { on[type] = fn; };
+  assert.equal(h.GLX.init(h.canvas), true);
+  for (const which of ["first", "repeat"]) {
+    const e = new Event("webglcontextlost", { cancelable: true });
+    on.webglcontextlost(e);
+    assert.equal(e.defaultPrevented, true, `the ${which} loss event is cancelled`);
+  }
+});
+
 test("Gfx logs backend=webgl2 for pref webgl2 with no navigator.gpu (row 5)", async () => {
   const lines = [];
   const ctx = vm.createContext({ Log: { info: (_t, m) => lines.push(m), warn() {} }, navigator: {}, localStorage: { getItem: () => null }, Promise, Reflect, Proxy });

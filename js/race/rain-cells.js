@@ -49,14 +49,17 @@ const RainCells = (function () {
     };
   }
 
-  /** Is lap fraction `frac` under the cell `t` s into the arc? No cell = the whole lap (global rain). */
+  /** A distance in laps, the short way round. */
+  const near = (d) => Math.abs(d - Math.round(d));
+  /** How far lap fraction `frac` is from the cell's centre, `t` s into the arc. */
+  const dist = (cell, frac, t) => near(frac - (cell.c0 + cell.v * t / cell.total));
+
+  const NONE = { c0: 0, h: 1, v: 0, life: 1e99, total: 1 };   // no cell = global rain: the whole lap, for good
+  /** Is lap fraction `frac` under the cell `t` s into the arc? */
   function covered(cell, frac, t) {
-    if (!cell) return true;
     if (t >= cell.life) return false;
     if (cell.h >= 0.5) return true;
-    let d = frac - (cell.c0 + cell.v * t / cell.total);
-    d -= Math.round(d);
-    return Math.abs(d) <= cell.h;
+    return dist(cell, frac, t) <= cell.h;
   }
 
   /** Falling rain has a soft fringe and eases away as the cloud dissipates.
@@ -65,69 +68,71 @@ const RainCells = (function () {
     if (!cell) return 1;
     if (t >= cell.life) return 0;
     let edge = 1;
-    if (cell.h < 0.5) {
-      let d = frac - (cell.c0 + cell.v * t / cell.total);
-      d -= Math.round(d);
-      edge = M4.smoothstep((cell.h - Math.abs(d)) / Math.max(0.001, Math.min(0.02, cell.h * 0.2)));
-    }
+    if (cell.h < 0.5) edge = M4.smoothstep((cell.h - dist(cell, frac, t)) / Math.max(0.001, Math.min(0.02, cell.h * 0.2)));
     return edge * M4.smoothstep((cell.life - t) / Math.max(1, Math.min(10, cell.life * 0.1)));
+  }
+
+  /** Insert v into the ascending a[0..n), by index: length = 0 plus Array#sort allocated on every segment (#15031). */
+  function insert(a, n, v) {
+    let j = n;
+    while (j > 0 && a[j - 1] > v) a[j] = a[--j];
+    a[j] = v;
+    return n + 1;
   }
 
   /** The instants in (0, min(T, life)) at which `frac` enters or leaves the cell, ascending. The window's
    *  edges move linearly, so q(t) = frac − c0 + h − r·t is covered iff frac(q) < 2h; the flips are where q
-   *  crosses an integer or an integer + 2h. */
-  function flips(cell, frac, T, out, n) {
-    if (!cell || cell.h >= 0.5) return n;
+   *  crosses an integer or an integer + 2h. _edge: the first b not reached yet (what a later T would add first). */
+  const _edge = [0];
+  function flips(cell, frac, T, out) {
+    let n = 0;
+    if (cell.h >= 0.5) return n;
     const r = cell.v / cell.total, end = Math.min(T, cell.life);
     if (!r || !(end > 0)) return n;
     const q0 = frac - cell.c0 + cell.h, q1 = q0 - r * end;
     const lo = Math.min(q0, q1), hi = Math.max(q0, q1);
+    let e = hi + 9;
     for (let k = Math.floor(lo) - 1; k <= Math.ceil(hi); k++) {
       for (let j = 0; j < 2; j++) {
         const b = k + j * 2 * cell.h;
-        if (b > lo && b < hi) out[n++] = (q0 - b) / r;
+        if (b > lo && b < hi) n = insert(out, n, (q0 - b) / r);
+        else if (r > 0 ? b <= lo : b >= hi && b < e) e = b;
       }
     }
+    _edge[0] = e;
     return n;
   }
 
   /** Road wetness at lap fraction `frac`, `t` s into an arc. p = { rs (this segment's wetness at the arc's
    *  start), w1 (the destination's wetness), dur, wOut (what an uncovered segment chases), cell, tauW, tauD }.
    *  Under the cell the target is the arc's ramp rs → w1 over dur (then w1); outside it, wOut. Each piece is
-   *  the exact solution of dw/dt = (target − w)/τ, wetting at tauW and drying at tauD — WeatherArc.wetAt's rule. */
+   *  the exact solution of dw/dt = (target − w)/τ, wetting at tauW and drying at tauD — WeatherArc.wetAt's rule.
+   *  `m` at `o` (grid's memo, optional) receives [ta, w] at the last cut, the next edge, the t solved at and rs. */
   const _cuts = [];
-  function segWet(p, frac, t) {
-    if (!(t > 0)) return p.rs;
-    const cuts = _cuts;
-    // Write by index and keep the backing store: length = 0 plus Array#sort allocated on every segment (#15031).
-    let n = flips(p.cell, frac, t, cuts, 0);
-    if (p.dur < t) cuts[n++] = p.dur;
-    if (p.cell && p.cell.life < t) cuts[n++] = p.cell.life;
-    for (let i = 1; i < n; i++) {
-      const v = cuts[i];
-      let j = i - 1;
-      while (j >= 0 && cuts[j] > v) { cuts[j + 1] = cuts[j]; j--; }
-      cuts[j + 1] = v;
-    }
-    cuts[n++] = t;
-    const s = (p.w1 - p.rs) / p.dur;
+  function segWet(p, frac, t, m, o) {
     let w = p.rs, ta = 0;
+    if (!(t > 0)) return w;
+    const cuts = _cuts, c = p.cell || NONE;
+    let n = flips(c, frac, t, cuts);
+    if (p.dur < t) n = insert(cuts, n, p.dur);
+    if (c.life < t) n = insert(cuts, n, c.life);
     for (let i = 0; i < n; i++) {
       const tb = cuts[i];
-      if (!(tb > ta)) continue;
-      const mid = (ta + tb) / 2;
-      const cov = covered(p.cell, frac, mid);
-      if (cov && mid < p.dur) {
-        const tau = s >= 0 ? p.tauW : p.tauD;
-        const Ra = p.rs + s * ta, Rb = p.rs + s * tb;
-        w = Rb - s * tau + (w - Ra + s * tau) * Math.exp(-(tb - ta) / tau);
-      } else {
-        const T = cov ? p.w1 : p.wOut, tau = T >= w ? p.tauW : p.tauD;
-        w = T + (w - T) * Math.exp(-(tb - ta) / tau);
-      }
-      ta = tb;
+      if (tb > ta) { w = piece(p, frac, w, ta, tb); ta = tb; }
     }
-    return w;
+    if (m) m.set([ta, w, _edge[0], t, p.rs], o);
+    return t > ta ? piece(p, frac, w, ta, t) : w;
+  }
+  /** One piece of it: the road at `tb` from `w` at `ta`, with no cut between them. */
+  function piece(p, frac, w, ta, tb) {
+    const mid = (ta + tb) / 2, cov = covered(p.cell || NONE, frac, mid), s = (p.w1 - p.rs) / p.dur;
+    if (cov && mid < p.dur) {
+      const tau = s >= 0 ? p.tauW : p.tauD;
+      const Ra = p.rs + s * ta, Rb = p.rs + s * tb;
+      return Rb - s * tau + (w - Ra + s * tau) * Math.exp(-(tb - ta) / tau);
+    }
+    const T = cov ? p.w1 : p.wOut, tau = T >= w ? p.tauW : p.tauD;
+    return T + (w - T) * Math.exp(-(tb - ta) / tau);
   }
 
   // WETTING, for the drying line (WeatherArc.grooveOf): a segment under the rain whose target is wetter, until its
@@ -141,20 +146,13 @@ const RainCells = (function () {
    *  in t. The arc's own start bounds the window. */
   function wettingS(p, frac, t, win) {
     if (!(t > 0) || !((p.w1 - p.rs) / p.dur >= STEADY_RATE)) return 0;
-    const cuts = _wcuts, lo = Math.max(0, t - win);
-    let n = flips(p.cell, frac, t, cuts, 0), m = 0;
-    for (let i = 0; i < n; i++) {   // keep the window's own flips, ascending
-      const v = cuts[i];
-      if (!(v > lo)) continue;
-      let j = m++ - 1;
-      while (j >= 0 && cuts[j] > v) { cuts[j + 1] = cuts[j]; j--; }
-      cuts[j + 1] = v;
-    }
-    cuts[m++] = p.cell ? Math.min(t, Math.max(lo, p.cell.life)) : t;   // past the shower's life nothing wets
+    const cuts = _wcuts, lo = Math.max(0, t - win), c = p.cell || NONE;
+    let n = flips(c, frac, t, cuts);
+    cuts[n++] = Math.min(t, Math.max(lo, c.life));   // past the shower's life nothing wets
     let sum = 0, ta = lo;
-    for (let i = 0; i < m; i++) {
-      const tb = cuts[i];
-      if (tb > ta && covered(p.cell, frac, (ta + tb) / 2)) {
+    for (let i = 0; i < n; i++) {
+      const tb = cuts[i];   // one before the window is never > ta
+      if (tb > ta && covered(c, frac, (ta + tb) / 2)) {
         let end = tb;
         // Past the ramp the gap decays by exp(-t / tauW): solve for the second it reached STEADY_W.
         const gap = tb > p.dur ? p.w1 - segWet(p, frac, tb) : STEADY_W;
@@ -168,6 +166,23 @@ const RainCells = (function () {
 
   /** The centre of segment i as a lap fraction. */
   const segFrac = (i, n) => (i + 0.5) / (n || SEGS);
+
+  /** segWet of every segment at `t` into `out`, bit for bit, cheap while the clock moves forward (#15005 R2-20).
+   *  `rs` = per-segment starts, or null for p.rs. `m` = the caller's Float64Array(9 + 5n): the arc it was solved for
+   *  (every p but tauW, a constant), then segWet's five per segment. The solve is a fold over the cuts before t, then one piece to t, and the float
+   *  tests that admit a cut are monotone in t: while t has not gone back and the same tests admit no further cut, the
+   *  fold up to the last cut is the one already done. Otherwise segWet solves it in full. */
+  function grid(p, rs, t, out, m) {
+    const n = out.length, c = p.cell || NONE, key = [p.w1, p.wOut, p.dur, p.tauD, c.c0, c.h, c.v, c.life, c.total];
+    for (let i = 0; i < 9; i++) if (m[i] !== key[i]) { m.fill(1e99, 9); m[i] = key[i]; }   // 1e99: solved at no t yet
+    for (let i = 0; i < n; i++) {
+      if (rs) p.rs = rs[i];
+      const o = 9 + i * 5, frac = segFrac(i, n), ta = m[o], at = m[o + 3];
+      out[i] = at <= t && t > ta && m[o + 4] === p.rs && p.dur < t === p.dur < at && c.life < t === c.life < at &&
+        !((m[o + 2] - (frac - c.c0 + c.h - c.v / c.total * Math.min(t, c.life))) * c.v > 0)
+        ? piece(p, frac, m[o + 1], ta, t) : segWet(p, frac, t, m, o);
+    }
+  }
 
   /** Linear read of a segment grid at lap fraction `frac` (between segment centres, wrapping), so grip has no
    *  step at a segment edge. */
@@ -195,14 +210,13 @@ const RainCells = (function () {
       const edges = [0, b[0], b[1], 1];
       for (let k = 0; k < out.length; k++) {
         const start = edges[k], end = edges[k + 1];
-        const distance = centre - (start + end) / 2;
-        out[k].raining = Math.abs(distance - Math.round(distance)) < cell.h + (end - start) / 2;
+        out[k].raining = near(centre - (start + end) / 2) < cell.h + (end - start) / 2;
       }
     }
     for (const o of out) { o.wet = o.n ? o.wet / o.n : 0; delete o.n; }
     return out;
   }
 
-  return { SEGS, forPlan, strength, segWet, wettingS, segFrac, sample, sectors, h01 };
+  return { SEGS, forPlan, strength, segWet, wettingS, segFrac, grid, sample, sectors, h01 };
 })();
 Object.freeze(RainCells);

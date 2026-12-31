@@ -36,6 +36,15 @@ function paintMedal(t) {
   el.style.color = medal ? `var(--${medal}, var(--silver))` : "";
 }
 
+// The circuit picker's own two rules (js/ui/select-screen.js updateTrackPreview, nightPick), so the
+// caption and this sheet agree: a Season's 2026 calendar renames two rounds, and a staged
+// challenge brings its own hour ("default" keeps the circuit's).
+const gpOf = (t) => G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
+function nightOf(t) {
+  const p = G.timeTrial && G.daily && !UiExperience.isPracticePick() ? G.daily.current() : null;
+  return p && p.trackId === t.id && p.tod && p.tod !== "default" ? p.tod === "night" : !!t.night;
+}
+
 function openTrackDetail() {
   const t = Tracks.LIST[G.trackIdx];
   if (!t) return;
@@ -44,7 +53,7 @@ function openTrackDetail() {
   // A meta stub reads "0 turns", blank map: repaint when it lands (#5890).
   whenCircuit(t, () => { if (!modal.hidden) openTrackDetail(); });
   const crns = TrackMaps.corners(t);
-  document.getElementById("track-detail-name").textContent = t.name + (t.gp ? "  ·  " + t.gp : "");
+  document.getElementById("track-detail-name").textContent = [t.name, gpOf(t)].filter(Boolean).join("  ·  ");
   // Canvas labels name this circuit, so each map reads distinctly to a screen reader.
   const mapCanvas = document.getElementById("track-detail-canvas");
   if (mapCanvas) mapCanvas.setAttribute("aria-label", t.name + " circuit layout diagram");
@@ -68,7 +77,7 @@ function openTrackDetail() {
   const nightEl = document.getElementById("tdf-night");
   const streetEl = document.getElementById("tdf-street");
   const bankedEl = document.getElementById("tdf-banked");
-  if (nightEl) nightEl.hidden = !t.night;
+  if (nightEl) nightEl.hidden = !nightOf(t);
   if (streetEl) streetEl.hidden = !t.street;
   if (bankedEl) bankedEl.hidden = !t.banked;
 

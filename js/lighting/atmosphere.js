@@ -40,6 +40,17 @@ const FOG_WX_MIN_DENSITY = 0.006;
 const FOG_WX_MAX_DENSITY = 0.0067;
 const FOG_WX_DEF_BOOST = 1.5;
 
+// The Three bundle arrives after Atmosphere.create. Never load it for GLX/WGX.
+let weatherView;
+function weatherStyle(localShowers) {
+  if (typeof TLXUtil === "undefined") return null;
+  if (!weatherView) weatherView = TLXUtil.createWeather(G);
+  return weatherView.weatherStyle(localShowers);
+}
+function eyeGain(dt, active, sunlight, sheltered) {
+  return weatherView ? weatherView.eyeGain(dt, active, sunlight, sheltered) : 1;
+}
+
 // ── Blended weather ──────────────────────────────────────────────────────────
 // applyRaceSettings(blendS) cross-fades the session lighting from what the
 // frame showed to what it computes, over blendS seconds, instead of cutting.
@@ -65,7 +76,8 @@ const FOG_WX_DEF_BOOST = 1.5;
 // the fade at once rather than being dragged back each frame.
 const WX_BLEND_S = 25;
 const WX_FRAME = ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure", "groundMist"];
-const WX_SKY = ["sunColor", "cloud", "zenith", "horizon", "cityGlow", "moon"];
+const WX_SKY = ["sunColor", "cloud", "zenith", "horizon", "cityGlow", "moon", "rainBand", "stormFront",
+  "dampAir", "stratus", "fogBank", "firstLight", "lastLight"];
 let _wx = null;   // { from, to, t, dur, lt } while a fade is in flight (lt: _ltMoving)
 let _hold = false;   // true while a blended re-apply resolves LT (holds the lamp set)
 const _pick = (o, keys) => { const r = {}; for (const k of keys) { const v = o[k]; r[k] = Array.isArray(v) ? v.slice() : v; } return r; };
@@ -212,6 +224,14 @@ function _tune(opts) { if (typeof applyLightTune === "function") applyLightTune(
 // tune: how the knobs resolve; the arc's night pass brings its own (SunsetProgress).
 function _applyRaceBody(tune = _tune) {
   const wx = inputs(G);
+  const twilightDeck = (G.raceTimeOfDay === "dusk" || G.raceTimeOfDay === "dawn") && (wx.wet || wx.overcast);
+  G.frameSky.rainBand = wx.rain ? 1 : 0;
+  G.frameSky.stormFront = wx.storm ? 1 : 0;
+  G.frameSky.dampAir = wx.wet && !wx.rain ? 1 : 0;
+  G.frameSky.stratus = wx.overcast ? 1 : 0;
+  G.frameSky.fogBank = wx.fog ? 1 : 0;
+  G.frameSky.firstLight = G.raceTimeOfDay === "dawn" ? 1 : 0;
+  G.frameSky.lastLight = G.raceTimeOfDay === "dusk" ? 1 : 0;
   Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + wx.w);
   tune();
   // The storm's heavier rain, for whichever caller reseeds the streaks next (startRace, a knob reinit).
@@ -513,7 +533,7 @@ function _applyRaceBody(tune = _tune) {
     // left fogColor at the TOD's clear value, so wet/rain terrain faded to a
     // blue (or dusk-orange) haze that met a grey horizon in a seam. Same grey,
     // same weight, same cloud value the sky uploads.
-    if (G.frame.fogColor) {
+    if (G.frame.fogColor && !twilightDeck) {
       const _ov = _smooth(0.5, 1.0, clamp(G.frameSky.cloud + (LT.cloudCover || 0), 0, 1)) * 0.60;   // + the CLOUD COVER offset applied below
       const _gH = isNightSession && G.frameSky.zenith && G.frameSky.horizon
         ? G.frameSky.zenith.map((v, i) => (v + G.frameSky.horizon[i]) * 1.25)
@@ -727,6 +747,16 @@ function _applyRaceBody(tune = _tune) {
       G.frame.skyZenith  = G.frameSky.zenith;
       G.frame.skyHorizon = G.frameSky.horizon;
     }
+    // At low sun the sky can be orange behind an almost grey cloud bank.
+    // Use the final deck after storm darkening, solar rotation and cloud
+    // offsets, so distant silhouettes fade toward the visible horizon.
+    // FOG COLOUR SATURATION and the shader's fog tint still apply on top.
+    if (twilightDeck && G.frameSky.horizon && G.frame.fogColor) {
+      const day = _smooth(0.35, 0.60, G.frameSky.sunDir[1] * 1.4);
+      const light = 0.35 + 0.65 * day;
+      const sheet = 0.60 * _smooth(0.5, 1, G.frameSky.cloud);
+      G.frame.fogColor = G.frameSky.horizon.map((v, i) => v + ((i === 2 ? 0.60 : 0.58) * light - v) * sheet);
+    }
     const _fsat = LT.fogColorSat != null ? LT.fogColorSat : 1;
     if (_fsat !== 1 && G.frame.fogColor) G.frame.fogColor = satAdjust(G.frame.fogColor, _fsat);
   }
@@ -890,7 +920,7 @@ function prebakeLamps() {
   if (!G.track._lights || !G.track._lights.length) G.track._lights = buildTrackLights(G.track);
   return LampBake.prebake(G.track, G.track._lights, LT.lampNearClamp, LampBake.budget(G.gfx));
 }
-return { applyRaceSettings, prebakeLamps, floodEmit, tick, wxBlend, arcState: () => _arc && _arc.state(), WX_BLEND_S };
+return { applyRaceSettings, weatherStyle, eyeGain, prebakeLamps, floodEmit, tick, wxBlend, arcState: () => _arc && _arc.state(), WX_BLEND_S };
 }
 
 return { create };

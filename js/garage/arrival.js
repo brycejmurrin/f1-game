@@ -608,7 +608,7 @@ const GarageArrival = (function () {
     }
     o.fov = PREVIOUS_SHOT.fov + (o.fov - PREVIOUS_SHOT.fov) * w;
   }
-  // #13090: shots 2 and 3 on RIGHT (CUT) dolly along GarageEntranceMotion.camera() to the setup eye;
+  // #13090: shots 2 and 3 on RIGHT (CUT) dolly along GarageEntranceMotion.camera() to the doorway line at setup height;
   // a move, reduce motion, a rig or no camera data keeps the fixed eye.
   const ENTRANCE_EYE = [0, 0, 0], ENTRANCE_FIT = [0, 0, 0];
   function entranceEye(config, cams, u) {

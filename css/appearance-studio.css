@@ -237,8 +237,8 @@
 #appearance-studio [data-as="preview-content"] { max-width: 80%; border: 1px solid var(--plate-line); background: var(--plate-strong); color: var(--text); }
 #appearance-studio [data-as="preview-wrap"][data-shape="phone"] [data-as="preview-content"] { max-width: 100%; }
 #appearance-studio [data-as="preview-door"] { border-inline-start: 3px solid var(--red); background: var(--surf-3); font-size: var(--fs-2); font-weight: 700; }
-#appearance-studio [data-as="preview-content"] h3 { margin: 0 0 var(--gap); font-size: var(--fs-4); }
-#appearance-studio [data-as="preview-content"] p { font-size: var(--fs-micro); margin: var(--gap) 0; }
+#appearance-studio [data-as="preview-content"] h3 { margin: 0 0 calc(var(--gap) * var(--preview-density, 1)); font-size: var(--fs-4); }
+#appearance-studio [data-as="preview-content"] p { font-size: var(--fs-micro); margin: calc(var(--gap) * var(--preview-density, 1)) 0; }
 #appearance-studio [data-screen="hud"] { --text: var(--look-hud-ink); --dim: var(--look-hud-dim); background-color: var(--hud-ink-dark); }
 #appearance-studio [data-screen="hud"] [data-as="preview-content"] { color: var(--text); border-color: color-mix(in oklab, var(--look-hud-ink) 16%, transparent); background: color-mix(in oklab, var(--look-hud-bg) calc(var(--preview-panel-opacity, 1) * 100%), transparent); }
 #appearance-studio [data-screen="hud"] [data-as="preview-door"] { border-inline-start-color: var(--preview-hud-accent); background: color-mix(in oklab, var(--look-hud-bg) calc(var(--preview-panel-opacity, 1) * 100%), transparent); }
@@ -251,8 +251,8 @@
 #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"] { flex: 1 1 100%; }
 #appearance-studio [data-as="preview-toolbar"] button { padding: calc(var(--gap) * .4) calc(var(--gap) * .5); }
 #appearance-studio [data-as="preview"] { min-height: calc(var(--tap) * 3); aspect-ratio: 16 / 9; }
-#appearance-studio [data-as="preview-content"] { padding: calc(var(--pad) * .5); }
-#appearance-studio [data-as="preview-door"] { padding: calc(var(--gap) * .35) calc(var(--gap) * .5); margin-block: calc(var(--gap) * .25); }
+#appearance-studio [data-as="preview-content"] { padding: calc(var(--pad) * .5 * var(--preview-density, 1)); }
+#appearance-studio [data-as="preview-door"] { padding: calc(var(--gap) * .35 * var(--preview-density, 1)) calc(var(--gap) * .5); margin-block: calc(var(--gap) * .25 * var(--preview-density, 1)); }
 #appearance-studio [data-as="preview-wrap"][data-shape="phone"] [data-as="preview"] { max-height: calc(var(--tap) * 10); min-height: 0; }
 /* WIDE IN ITS OWN PX (≥ 52rem = 832 own; the laptop Settings sheet): preview
    beside the controls, pinned while the controls scroll; rows of
@@ -340,13 +340,13 @@
 #pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="preview-door"],
 #pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-door"] {
   font-size: var(--fs-micro);
-  padding: calc(var(--gap) * .15) calc(var(--gap) * .5);
-  margin-block: calc(var(--gap) * .1);
+  padding: calc(var(--gap) * .15 * var(--preview-density, 1)) calc(var(--gap) * .5);
+  margin-block: calc(var(--gap) * .1 * var(--preview-density, 1));
 }
 #pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="preview-content"],
 #pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-content"] {
   max-width: 100%;
-  padding: calc(var(--pad) * .2);
+  padding: calc(var(--pad) * .2 * var(--preview-density, 1));
 }
 /* #3307: Appearance SettingRow ‹ › steppers (#pm-uitheme-prev/next, menu/HUD
    accent, CVD, app-icon, …) lived on .pm-group button { min-height: var(--tap) }.

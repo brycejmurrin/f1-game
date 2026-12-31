@@ -39,7 +39,7 @@ function boot(opts = {}) {
   dom.document.body.appendChild(results);
   const swells = [];
   const ctx = vm.createContext({
-    document: dom.document,
+    document: dom.document, performance,
     Math: seededMath,
     Float32Array, Uint8Array, Array, Object, Number, String,
     matchMedia: opts.matchMedia,

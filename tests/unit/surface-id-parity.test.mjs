@@ -389,6 +389,7 @@ test("no material pack means no baked mix on WGX, as on GLX", () => {
   assert.match(code("js/render/glx/materials.js"), /"matTexMix", matAlbedoTex \? mix : 0\)/, "GLX reference moved — re-point this pin");
   const d135 = code("js/render/webgpu/wgx.js").match(/d\[135\] = ([^;]+);/);
   assert.ok(d135, "WGX: the params8.w (matTexMix) write moved — re-point this pin");
+  // The gate only; the packed value itself is run in webgpu-lifecycle.test.mjs ("WGX packs every shared lit knob").
   assert.match(d135[1], /^_matAlbedoOn \?[\s\S]*: 0$/,
     `WGX: d[135] = ${d135[1]} — it must be 0 unless a baked albedo array is bound`);
   // ...and a MAT with no baked layer (scale 0) keeps its procedural look on the

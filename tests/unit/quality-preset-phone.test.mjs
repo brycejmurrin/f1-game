@@ -394,10 +394,12 @@ test("TrackModels.HI_NEAR: the worker / VM fallback equals LodLadder.nearM[2] an
 test("#12623: GRAPHICS and RENDERER both disarm the sentinel and reload through RendererPicker.reloadSoon", () => {
   const arms = [], timers = [], store = new Map();
   let reloads = 0;
+  const leave = [];   // #16046 L3: the leave prompt is stood down right before the reload, never when the timer is set
   const rawStore = { raw: (k) => store.get(k) ?? null, rawSet: (k, v) => store.set(k, v), rawDel: (k) => store.delete(k),
     get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) };
   const ctx = vm.createContext({
     console, Log: { info() {}, warn() {} }, GameStore: { store: rawStore },
+    PlatformSession: { allowLeave: () => leave.push(reloads) },
     PerfGov: { sentinelArm: (on) => arms.push(on) },
     navigator: { userAgent: "Macintosh" },
     document: { readyState: "loading", body: { dataset: {} }, getElementById: () => null, addEventListener() {} },
@@ -417,9 +419,11 @@ test("#12623: GRAPHICS and RENDERER both disarm the sentinel and reload through 
     assert.deepEqual(arms, [false], label + ": the crash sentinel is disarmed first");
     assert.equal(timers.length, 1, label + ": one reload timer");
     assert.equal(timers[0].ms, RP.RELOAD_DELAY_MS, label + ": the shared delay");
+    assert.deepEqual(leave, [], label + ": the leave prompt still guards until the reload");
     timers[0].fn();
     assert.equal(reloads, 1, label + ": the timer reloads");
-    arms.length = 0; timers.length = 0; reloads = 0;
+    assert.deepEqual(leave, [0], label + ": allowLeave() runs once, before the reload");
+    arms.length = 0; timers.length = 0; reloads = 0; leave.length = 0;
   };
 
   // GRAPHICS: HIGH -> ULTRA on a desktop crosses the boot-time detail and reloads.

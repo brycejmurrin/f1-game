@@ -1,7 +1,7 @@
 # Watching without a subscription
 
 A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
-Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
+Before ending a turn waiting on another PR, arm its merge wake and record it in your Hand-off (§Dependency merge wakes).
 
 ## Contents
 
@@ -10,6 +10,7 @@ Before ending a turn waiting on a dependency, record its merge wake in your Hand
 - When the host has no subscription
 - A refused subscription
 - Codex and Cursor
+- Antigravity cloud (Remote Agents)
 
 ## Claude cloud
 
@@ -25,11 +26,13 @@ The SKILL.md verbs, as Claude Code tools:
 
 ## Dependency merge wakes
 
-Keep the subscription on the PR you own. Record the dependency PR and its wake route in your Hand-off.
-For a dependency with a live owner, use a merge receipt relayed by that owner or the orchestrator.
-Ask the orchestrator to add a confirmed ownerless dependency to the
-[PR sentinel](../../fleet/references/sentinel.md).
-If ownership is unknown or a relay is unavailable, use a read-only checkpoint to confirm the merge.
+Keep the subscription on the PR you own, and also `subscribe_pr_activity` on the PR you wait for, or on the open
+train that carries it: its merge then wakes you. The `send_later` is only the backup (#15874 row 4: a worker on its
+timer alone woke 43 min after the merge). Record the dependency and its wake route in your Hand-off; unsubscribe once
+it merges.
+A PR's events reach one session. Never subscribe to one with a live owner, and expect none when the result says another
+agent (the [PR sentinel](../../fleet/references/sentinel.md)) holds it: ask that owner or the orchestrator for a merge
+receipt instead. If neither route works, use a read-only checkpoint to confirm the merge.
 
 ## When the host has no subscription
 
@@ -115,3 +118,17 @@ Before acting, confirm the live Codex lease on the PR, the current full PR head,
 If the lease belongs to another owner or either SHA differs from the relay, leave the event for the current owner
 or discard it as superseded. For a matching head, verify the verdict with one
 `node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once` checkpoint and follow Steward's CI rules.
+
+## Antigravity cloud (Remote Agents)
+
+- **CI wake:** Antigravity has no PR-subscription tool. Use `create_trigger` (`schedule_type: "one_off"`,
+  `resume_current_conversation: true`) for the one ≤ 50 min timed check-in per push or awaited dispatch (AGENTS.md
+  rule 13), re-armed only after a state change and removed with `delete_trigger` at `land`.
+- **Per-wake checkpoint:** run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` once (step 3
+  above); never run a shell poll loop or `sleep`.
+- **Background runs:** `run_command` with `WaitMsBeforeAsync` wakes the turn automatically when the background task
+  exits, so no polling or `wait-for.mjs` loop is needed while the local floor runs; use `manage_task` only for
+  `status`, `send_input` or `kill`.
+- **Tools in cloud VMs:** `.agents/mcp_config.json` stdio servers load only in local trusted workspaces. In cloud VMs
+  use the shell wrappers (`node tools/mcp/lsp-mcp.mjs …`, `bash tools/mcp/apex-tools-mcp.sh call …`) and the built-in
+  `chrome-devtools-plugin` MCP (one browser at a time, AGENTS.md rule 5).

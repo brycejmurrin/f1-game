@@ -1,0 +1,1 @@
+Fixed: on a phone held sideways, the garage lists get much more room, so whole part cards show under a slimmer header. The team name no longer disappears there. Saved setups are named in the apply and delete questions. The camera drawer shows when there is more below. Half-words no longer show under CANCEL and SAVE & FIT in the livery editor.

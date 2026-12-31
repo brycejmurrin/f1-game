@@ -180,7 +180,7 @@ window.ScreenRegions = (function () {
     help: part("#td-pane-howto", "Designer guide"), actions: part(".td-foot", "Circuit actions"),
     files: part('[data-role="file-menu"]', "Share and files"), status: part('[data-role="workspace-status"]', "Checks and status") });
   screen("td-label-ask", "Track Designer · Same circuit", { heading, content, actions,
-    keep: part("#td-label-keep", "Keep mine"), replace: part("#td-label-theirs", "Use theirs") });
+    keep: part("#td-label-keep", "Keep saved label"), replace: part("#td-label-theirs", "Use new label") });
   // The guide belongs to the export crop. Only the UI in front of it moves.
   screen("photo-studio", "Photo Studio", { panel: part("#ps-panel", "Studio panel"), ...parts("ps-group-", { subject: "Subject", car: "Car placement", conditions: "Time and weather", line: "Driving line",
       garage: "Garage lighting", lighting: "Photo lighting", composition: "Composition", photo: "Your photo" }),

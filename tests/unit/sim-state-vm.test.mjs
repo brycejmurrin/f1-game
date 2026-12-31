@@ -75,6 +75,43 @@ test("restore at t=20 s, run 10 s: byte-identical to the first run, every field 
   });
 });
 
+// #15005 R3-37: a capture copies the values and builds `fields` on its first read. eagerFields is the loop it replaced.
+function eagerFields(c, cars) {
+  const PRIM = (v) => v == null || ["number", "boolean", "string"].includes(typeof v);
+  const fields = {}, refs = {};
+  for (const k of Object.keys(c)) {
+    const v = c[k];
+    if (PRIM(v)) { if (!glob("SimState").RUNTIME.has(k)) fields[k] = v; }
+    else if (cars.includes(v)) refs[k] = v;
+  }
+  return { fields, refs };
+}
+test("a capture read after the race has run on holds the old eager loop's keys, order and values (#15005 R3-37)", () => {
+  const SS = glob("SimState");
+  episode(() => {
+    const taken = [];
+    for (let i = 0; i < 40; i++) {
+      run(0.5);
+      const cars = g.G.cars;
+      taken.push({ want: cars.map((c) => eagerFields(c, cars)), got: SS.capture(g.G).parts.cars });
+    }
+    run(5);
+    assert.equal(typeof Object.getOwnPropertyDescriptor(taken[0].got[0], "fields").get, "function", "fields must be built on read, not in the capture");
+    let refs = 0, checked = 0;
+    for (const { want, got } of taken) want.forEach((w, i) => {
+      for (const part of ["fields", "refs"]) {
+        const a = Object.keys(w[part]), b = Object.keys(got[i][part]);
+        assert.equal(b.join(), a.join(), `car ${i} ${part}: keys or their order changed`);
+        for (const k of a) { checked++; if (!Object.is(w[part][k], got[i][part][k])) assert.fail(`car ${i} ${part}.${k}: ${got[i][part][k]}, was ${w[part][k]}`); }
+      }
+      refs += Object.keys(w.refs).length;
+      assert.equal(got[i].fields, got[i].fields, "fields is built once, then kept");
+    });
+    assert.ok(checked > 40 * 22 * 200, `only ${checked} fields compared`);
+    assert.ok(refs > 0, "no car held another car: the refs half went untested");
+  });
+});
+
 test("the digest sees a missing part: restoring without the pace profile diverges", () => {
   const SS = glob("SimState");
   episode(() => {

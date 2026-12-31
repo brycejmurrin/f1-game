@@ -98,7 +98,7 @@ function create(G) {
   function saveRefused() {   // a decision Career put back (#5657)
     const st = Career.saveStatus ? Career.saveStatus() : {};
     if (st.ok !== false && st.durable !== false) return false;
-    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : "STORAGE FULL") + " — NOT SAVED");
+    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : st.reason === "newer-version" ? "UPDATE REQUIRED" : "STORAGE FULL") + " — NOT SAVED");
     return true;
   }
 
@@ -493,6 +493,10 @@ function create(G) {
     const chip = el("button", "sel-chip", on ? "HIDE RECOVER" : "RECOVER A SLOT");
     chip.type = "button"; chip.id = "cr-recover-" + flavour;
     chip.setAttribute("data-cr-act", "recover-open");
+    const mode = flavour === "myteam" ? "myTeam" : "career";
+    chip.setAttribute("aria-label", on
+      ? (mode === "myTeam" ? I18n.t("career.saves.hideRecoverMyTeam", null, "Hide recover — My Team") : I18n.t("career.saves.hideRecoverCareer", null, "Hide recover — Driver career"))
+      : (mode === "myTeam" ? I18n.t("career.saves.recoverMyTeam", null, "Recover a slot — My Team") : I18n.t("career.saves.recoverCareer", null, "Recover a slot — Driver career")));
     chip.setAttribute("aria-expanded", on ? "true" : "false");
     chip.onclick = (ev) => {
       ev.stopPropagation();
@@ -1039,10 +1043,14 @@ function create(G) {
 
       right.appendChild(head(h.kind === "left" ? "THE MARKET" : "OR SIGN SOMEBODY ELSE"));
       const seats = el("div", "cr-seats");
+      const custom = teamById("custom");
       for (const a2 of Career.freeAgents()) {
         if (a2.code === h.code) continue;   // renew through the offer; a poached driver has left
+        // Asked with the team's tier, as the race and NEW CAREER ask (career-setup-ui.js).
+        const r = DriverRatings.get(a2.code, custom ? custom.tier : 2);
         const b2 = el("button", "cr-seat");
         b2.append(el("span", "cr-seat-role", a2.name),
+          el("span", "cr-seat-who", I18n.t("career.hire.rating", {pace: r.pace, craft: r.craft}, "PACE {pace} · CRAFT {craft}")),
           el("span", "cr-seat-who", I18n.n(a2.ask) + " cr / round"));
         if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.cashNote(b2, 0, a2.ask);
         b2.onclick = () => {
@@ -1191,9 +1199,9 @@ function create(G) {
     body.appendChild(head(preview.moving ? "COMPARE YOUR MOVE" : "COMPARE YOUR RENEWAL"));
     const card = el("div", "cr-card");
     card.append(row("Team", preview.teamName), row("Teammate", preview.teammate ? preview.teammate.name + " · " + preview.teammate.code : "No second seat"),
-      row("Term", preview.deal.years + " seasons"), row("Salary / point bonus", preview.deal.salary + " / " + preview.deal.bonusPt + " cr"),
-      row("Goal", Career.goalLabel(preview.deal.goal)), row("Fitted budget cap", preview.currentCap + " → " + preview.cap + " cr"),
-      row("Retained credits / facility", preview.retained.money + " cr / level " + preview.retained.facility));
+      row("Term", preview.deal.years + " seasons"), row("Salary / point bonus", I18n.n(preview.deal.salary) + " / " + I18n.n(preview.deal.bonusPt) + " cr"),
+      row("Goal", Career.goalLabel(preview.deal.goal)), row("Fitted budget cap", I18n.n(preview.currentCap) + " → " + I18n.n(preview.cap) + " cr"),
+      row("Retained credits / facility", I18n.n(preview.retained.money) + " cr / level " + preview.retained.facility));
     card.appendChild(el("p", "cg-p", "Your personal driver development is retained. " + (preview.moving ? "The destination works build replaces your researched and fitted parts." : "Your researched and fitted parts are retained.")));
     // An option id is only unique inside its category ("sport" is brakes AND suspension, #8399): scope the lookup.
     const catOf = (catId) => Parts.CATALOG.find((c) => c.id === catId);
@@ -1315,7 +1323,7 @@ function create(G) {
         el("span", "co-offer-tag", staying ? "REVIEW RENEWAL" : "REVIEW MOVE"),
         el("span", "co-offer-terms",
           o.years + (o.years === 1 ? " season" : " seasons") + " · " +
-          o.salary + " cr / round"),
+          I18n.n(o.salary) + " cr / round"),
         el("span", "co-offer-terms", Career.goalLabel(o.goal)));
       b.onclick = () => {
         if (G.soundOn) GameAudio.uiSelect();
@@ -1409,7 +1417,10 @@ function create(G) {
         Career.AMBITION[Career.ambitionOf({ ambition: c.goalResult.ambition })].name
         + " · " + (c.goalResult.label
           || Career.goalLabel({ type: c.goalResult.type, value: c.goalResult.value }))));
-      g.appendChild(row("You finished", "P" + c.goalResult.pos));
+      // A team goal is judged on the team's place (career.js GOAL_KINDS.teamPos), so that is the place shown.
+      // Retiring after a finished year archives it but keeps the older goalResult: then `past` is not the goal's year.
+      if (c.goalResult.type !== "teamPos") g.appendChild(row("You finished", "P" + c.goalResult.pos));
+      else if (past && past.cPos && past.year < c.year) g.appendChild(row(I18n.t("career.contract.teamFinished", null, "Team finished"), "P" + past.cPos));
       g.appendChild(el("div", "cg-p", c.goalResult.met
         ? "Target met. Your reputation is up, and the paddock noticed."
         : "Target missed. Your reputation is down, and the seats that will talk "

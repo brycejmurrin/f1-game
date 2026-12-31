@@ -13,7 +13,13 @@ const GarageLiveryDesignEditor = (function () {
     pinstripes: "Pinstripes", dots: "Rivet dots", lightning: "Lightning bolts", waves: "Wave bands", sunburst: "Sunburst rays", scallops: "Scallop scales",
     herringbone: "Herringbone weave", circuit: "Circuit traces", shards: "Angular shards", pixelFade: "Pixel fade", speedlines: "Speed lines",
     // KEYLINE colour slots (LiveryDesign.KEY_SLOTS); "second" stays SECOND.
-    design: "Design", body: "Body" };
+    design: "Design", body: "Body",
+    // Ids that ran together in capitals (#16029 R6): FINISH_SURFACE, SPINE TOP, COVER BIND, FIN HANDOFF, BODY.
+    goldplate: "Gold plate", oilslick: "Oil slick", rawcarbon: "Raw carbon", carbonfade: "Carbon fade", silverfade: "Silver fade",
+    metalflop: "Metal flop", truematte: "True matte", pearlwhite: "Pearl white", jpsgold: "JPS gold", ghostpearl: "Ghost pearl",
+    midnightpurple: "Midnight purple", ultrablack: "Ultra black", alubare: "Bare aluminium", flovis: "Flow-vis", bigmark: "Big mark",
+    saddleWrap: "Saddle wrap", spineOnly: "Spine only", hardCut: "Hard cut", highnose: "High nose", stepnose: "Step nose", sharkfin: "Shark fin" };
+  const nameOf = (id) => LABELS[id] || LiveryDesign.LABELS[id] || id;
   function attach(root, draft, api) {
     let h = sessions.get(draft);
     if (!h) { h = LiveryDesign.history(draft); sessions.set(draft, h); }
@@ -163,7 +169,7 @@ const GarageLiveryDesignEditor = (function () {
       }
     }
     section("COLOUR PALETTE", "Changes body primary, accent and adjustable-pattern colours. Other painted surfaces keep their colours.", [], [palettes]);
-    section("BODY PAINT & BASE FINISH", "Body silhouette, cooling-package style, fuel details, nose and sidepods. FINISH is the whole-car default; regional INHERIT buttons use it.",
+    section("BODY SHAPE & PAINT", "Body silhouette, cooling-package style, fuel details, nose and sidepods. FINISH (in QUICK START) is the whole-car default; INHERIT uses it.",
       ["bodyStyle", "engineShape", "fuelShape", "finish", "c1", "c2", "stripe", "noseStripe", "accent", "nose", "noseFinish", "pod", "podFinish", "lower", "upper", "bodySplit"]);
     section("ENGINE COVER — SHAPE & PAINT", "The raised cover behind the cockpit. Shape, vents, base colour and finish.",
       ["cover", "coverFinish", "spineHeight", "coverVents"]);
@@ -198,7 +204,9 @@ const GarageLiveryDesignEditor = (function () {
         const id = liv.id = "card_" + (h >>> 0).toString(36);
         const enc = ShareCode.encode("livery", { team: api.teamId, id, livery: liv });
         code = enc.ok ? enc.code : "";
-        return ShareCardData.fromDesign(ShareCardData.designOf(team, draft, code), { link: enc.ok ? enc.url : null });
+        // The card prints the finish by the name its pill wears here, not by its id.
+        const shown = draft.finish ? { ...draft, finish: nameOf(draft.finish) } : draft;
+        return ShareCardData.fromDesign(ShareCardData.designOf(team, shown, code), { link: enc.ok ? enc.url : null });
       };
       // ensureLoaded resolves false (never rejects) on a failed bundle; one sheet at a time.
       if (sharing) return;
@@ -234,7 +242,7 @@ const GarageLiveryDesignEditor = (function () {
     // handlers, dependency rules and the draft are untouched by a tab switch.
     const AREAS = [
       ["quick", "QUICK START", ["COLOUR PALETTE"]],
-      ["body", "BODY", ["BODY PAINT & BASE FINISH"]],
+      ["body", "BODY", ["BODY SHAPE & PAINT"]],
       ["cover", "ENGINE COVER", ["ENGINE COVER — SHAPE & PAINT", "SPINE TOP — ARTWORK & COLOURS", "SPINE PATTERN — SIZE & PLACEMENT", "COVER SIDES & TAIL LINK"]],
       ["wings", "WINGS", ["WINGS"]], ["fin", "TAIL FIN", ["TAIL FIN"]], ["marks", "MARKS & NUMBERS", ["TEAM MARKS & NUMBERS"]],
       ["cockpit", "COCKPIT", ["COCKPIT & CAMERA"]], ["wheels", "WHEELS", ["WHEELS & BRAKES"]],
@@ -298,7 +306,7 @@ const GarageLiveryDesignEditor = (function () {
     // like every other dependent row instead of looking broken. (HALO FINISH is not one: since #2829 it
     // lands on an unset or grey halo too, car3d.js haloOn.)
     const rules = [
-      { pill: "coverBind:spineOnly", when: () => draft.spineLogo === "cap", why: "SPINE ONLY changes only the CAP design in SPINE TOP" },
+      { pill: "coverBind:spineOnly", when: () => draft.spineLogo === "cap", why: "Changes only the CAP design in SPINE TOP" },
       { pill: "finHandoff:contrast", when: () => (draft.finShape || "standard") !== "none", why: "Needs a tail fin — pick a FIN SHAPE other than NONE" },
     ];
     const pills = Array.from(root.querySelectorAll("button"));
@@ -369,5 +377,5 @@ const GarageLiveryDesignEditor = (function () {
       dirty: (o = h.original()) => Object.keys({ ...draft, ...o }).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(o[k])),
     });
   }
-  return Object.freeze({ attach, attrIf, propIf, label: (id) => LABELS[id] || (typeof LiveryDesign !== "undefined" && LiveryDesign.LABELS && LiveryDesign.LABELS[id]) || id });
+  return Object.freeze({ attach, attrIf, propIf, label: nameOf });
 })();

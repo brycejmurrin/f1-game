@@ -624,7 +624,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `hazeCloudShare` | CLOUD HAZE SHARE | 0 … 0.3 | 0.12 | — |   | game.js×2 |
 | `fogClip` | FOG GLOW CLIP | 0 … 1.75 | 0.7 | `uLampFogClip` | ✓ | — |
 | `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` | ✓ | — |
-| `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — |   | atmosphere.js×2 |
+| `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — | ✓ | atmosphere.js×2 |
 | `fogWxMul` | FOG BOOST | 1 … 2.75 | 1.5 | — |   | atmosphere.js×2 |
 | `lampVolBase` | BEAMS (CLEAR) | 0 … 0.7 | 0.05 | — | ✓ | game.js |
 | `lampVolHaze` | BEAMS (HAZE) | 0 … 1.5 | 0.65 | — | ✓ | game.js |
@@ -638,7 +638,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `ssrWetMul` | WET MIRROR | 0 … 2.4 | 1 | — | ✓ | game.js |
 | `ssrDryNight` | DRY NIGHT SHEEN | 0 … 1 | 0.08 | — | ✓ | game.js×2 |
 | `ssrDryDay` | DRY DAY SHEEN | 0 … 0.6 | 0.07 | — | ✓ | game.js |
-| `specKnee` | SUN GLINT RANGE | 1 … 8 | 4 | `uSpecKnee` |   | — |
+| `specKnee` | SUN GLINT RANGE | 1 … 8 | 4 | `uSpecKnee` | ✓ | — |
 | `roadRough` | TARMAC ROUGHNESS | 0.05 … 1.175 | 1 | — | ✓ | game.js×2 |
 | `surfDetail` | SURFACE DETAIL | 0 … 2.5 | 1 | — | ✓ | game.js×2 |
 | `matTexMix` | BAKED MATERIALS | 0 … 1 | 1 | `uMatTexMix` |   | apex.js×2 |
@@ -703,7 +703,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `rainShearWind` | RAIN SPEED SLANT | 0 … 2.25 | 0.9 | — |   | particles.js×2 |
 | `rainShearLen` | RAIN SPEED STRETCH | 0 … 5 | 2 | — |   | particles.js×2 |
 | `windSpeed` | WIND | 0 … 3 | 1 | `uWind` |   | live.js×2 |
-| `windDir` | WIND DIRECTION | -180 … 180 | 35 | — |   | particles.js×2 |
+| `windDir` | WIND DIRECTION | -180 … 180 | 35 | — |   | particles.js×3 |
 | `lightning` | LIGHTNING FREQ | 0 … 2.75 | 1 | — | ✓ | game.js, storm-flash.js×3, glx.js×2 |
 | `lightningFlash` | LIGHTNING FLASH | 0 … 2 | 1 | — |   | storm-flash.js×2 |
 | `lightningDecay` | LIGHTNING DECAY | 0.4 … 19.35 | 8 | — |   | storm-flash.js×2 |
@@ -720,7 +720,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `highlights` | HIGHLIGHTS | -1 … 1.5 | 0 | — | ✓ | post-common.js |
 | `whites` | WHITES | -1.8 … 3 | 0 | — | ✓ | post-common.js |
 | `toe` | TOE | -1 … 1 | 0 | — | ✓ | car3d.js, post-common.js |
-| `shoulder` | SHOULDER | -1 … 1 | 0 | — | ✓ | car-body-geom.js, car-mesh.js, car-wheels.js, post-common.js |
+| `shoulder` | SHOULDER | -1 … 1 | 0 | — | ✓ | car-body-geom.js, car-mesh.js, car-wheels.js, game.js, post-common.js |
 | `liftG` | LIFT · GREEN | -0.3 … 0.3 | 0 | — | ✓ | post-common.js |
 | `liftB` | LIFT · BLUE | -0.3 … 0.3 | 0 | — | ✓ | post-common.js |
 | `gammaR` | GAMMA · RED | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |

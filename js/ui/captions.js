@@ -157,6 +157,8 @@ const Captions = (function () {
     if (!stripVisible()) clear();
   }
 
+  // TEST SEAM ONLY (#15390 U17): push() records nothing without a unit test's hook, so in the shipped game a
+  // radio line paints and speaks nothing here; its caption is the #announce card (js/race/announce-banner.js).
   function onRadio(meta) {
     if (!meta || meta.quiet) return;
     push({ who: meta.who, text: meta.text, kind: meta.kind || "radio" });

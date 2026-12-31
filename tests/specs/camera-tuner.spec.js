@@ -307,7 +307,7 @@ test("the pause-menu panel edits the camera you are looking through", async ({ p
 
   // ALL CAMS scope writes the global baseline, not the live mode.
   const scope = page.locator("#ct-scope");
-  if (!(await scope.isVisible())) await page.locator("#camtune").getByText("Scope, presets and preview tools", { exact: true }).click();
+  if (!(await scope.isVisible())) await page.locator("#camtune details.ew-tools:not([open]) > summary").first().click();
   await scope.locator('button[data-scope="global"]').click();
   await expect(page.locator("#ct-profile")).toContainText("ALL CAMERAS");
   await page.evaluate(() => {

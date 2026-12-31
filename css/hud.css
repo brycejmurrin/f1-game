@@ -186,12 +186,14 @@ body:not(.hud-prof-broadcast) #hud-best { color: var(--hud-glance); }
   box-shadow: inset 0 0 0 6px var(--hud-ink-dark);
 }
 @media (orientation: landscape) {
-  body:not(.desktop) .hud-bottom { background: var(--hud-strip-bg); border-radius: var(--r-xs);
+  body:not(.desktop) .hud-bottom, body:not(.desktop) #hud-pit { background: var(--hud-strip-bg); border-radius: var(--r-xs);
     padding: calc(var(--gap) / 3) calc(var(--gap) * 5 / 6); box-shadow: inset 0 2px 0 var(--accent); }
+  /* The plate goes with the pit cue while it shows: the strip behind it may be empty (gear, speed and the rest ship off). */
+  body:not(.desktop) .hud-bottom[data-cue] { background: none; box-shadow: none; }   /* js/ui/hud.js showCue */
 }
 /* ALL BOTTOM CHIPS MOVED OUT: the flex home paints nothing (#15082). Occupancy
    flips in js/ui/hud-layout.js bottomStripEmptySync — not a root :has() probe. */
-.hud-bottom[data-empty] { display: none; }
+.hud-bottom[data-empty] { display: none; --strip-display: none; }   /* the sideways grid (css/touch-controls.css, a later layer) reads the token */
 /* WHO is ahead/behind: a 3px bar in that car's team colour, written by hud.js
    as an element-local --gap-team (child selector: this file spells the chip
    class nowhere, see the ratchet note below). */
@@ -741,7 +743,11 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   display: flex; align-items: center; gap: calc(var(--gap) / 3);
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 800;
   letter-spacing: 0.08em; color: var(--text); text-shadow: var(--hud-halo);
+  /* NO WIDTH IN THE CLUSTER'S SUM (#16039): the words widened one column and threw the gear and the energy bar
+     sideways. The negative margins cancel the box's share of the track; it keeps its width, centred on the row. */
+  grid-column: 1 / -1; justify-self: center; white-space: nowrap; margin-inline: -50vw;
 }
+body.desktop #hud-pit { grid-column: auto; }   /* the free cell in the tyre's row: the cluster does not rise */
 #hud-pit-arrow { color: var(--you); }
 /* WORK ON CAR — only up while the car is on the jacks, so it is a REAL button
    rather than a cue: big enough to hit on a phone with a thumb that is already
@@ -760,11 +766,12 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   min-height: max(44px, calc(44px / var(--hud-z, 1))); padding: 0 calc(var(--gap) * 0.9);
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 800;
   letter-spacing: 0.08em; color: var(--bg); background: var(--you);
-  border: 0; border-radius: var(--r-xs);
-  box-shadow: var(--lift-2);
-  animation: pulse var(--hud-pulse) infinite;
-  pointer-events: auto; cursor: pointer;
+  border: 0; border-radius: var(--r-xs); box-shadow: var(--lift-2);
+  animation: pulse var(--hud-pulse) infinite; pointer-events: auto; cursor: pointer;
 }
+/* END SESSION throws the run away, so it is the quiet one, a thumb's slip from WORK ON CAR; armed, it asks (#16039). */
+#hud-pit-actions > #hud-end-session { margin-inline-start: calc(var(--gap) * 1.5); color: var(--text); background: var(--panel); border: 1px solid var(--hairline); animation: none; }
+#hud-pit-actions > #hud-end-session.armed { border-color: var(--red); background: var(--armed-fill); }
 @media (prefers-reduced-motion: reduce) { #hud-pit-actions > button { animation: none; } }
 #hud-pit[data-phase="enter"] #hud-pit-arrow,
 #hud-pit[data-phase="armed"] #hud-pit-arrow { animation: pulse var(--hud-pulse) infinite; }
@@ -774,21 +781,13 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
    phase it runs into, so the cue does not change colour at the moment it
    matters most. */
 #hud-pit[data-phase="stop"] { color: var(--you); }
-/* KEEP LEFT/RIGHT — the loudest thing the cue ever says, and it earns it: the
-   driver has committed, the limiter is on, the box is 90 m away and the stop is
-   about to silently NOT happen because the car is on the racing line.
-   --you, the same token the box phase uses, and NOT --accent: an accent that
-   carries state is a WCAG 1.4.11 failure on the dark team skins (racingbulls
-   2.21:1 over --bg), which is what nontext-contrast.test.mjs exists to catch —
-   it caught this exact line. The URGENCY is carried by the second channel
-   instead: the whole cue pulses, where the earlier phases pulse only the arrow.
-   A static sign is the one a driver at the pit limit reads last. */
+/* KEEP LEFT/RIGHT — the loudest thing the cue says: the box is 90 m away and the stop is about to silently NOT
+   happen because the car is on the racing line. --you, NOT --accent (2.21:1 on the dark team skins,
+   nontext-contrast.test.mjs); the urgency is the pulse, on the whole cue and not only its arrow. */
 #hud-pit[data-phase="keep"],
 /* MERGE — the exit road's own KEEP LEFT: a serviced car at the limit with a
    car closing at racing speed. Same treatment, for the same reasons. */
-#hud-pit[data-phase="merge"] {
-  color: var(--you); animation: pulse var(--hud-pulse) infinite;
-}
+#hud-pit[data-phase="merge"] { color: var(--you); animation: pulse var(--hud-pulse) infinite; }
 /* THE DISTANCE BAR. "PIT 320m" is a number; at 300 km/h a driver reads a bar
    faster. A thin line under the cue fills as the distance runs out — to the
    entry from CUE_M, to the box over the last BOX_CUE_M (in --you: the stretch
@@ -916,7 +915,7 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
   }
   /* Compose the temporary portrait fit with any saved translation and the
      ordinary screen bounds correction. The arranger shows the saved anchors. */
-  body[data-hl-set="helmet"]:not(.desktop, [data-hud-arrange]) :is(#minimap, .hud-gaps)[data-hl-portrait-fit] {
+  body[data-hl-set="helmet"]:not(.desktop, [data-hud-arrange]) :is(#minimap, .hud-gaps, #hud-mirror)[data-hl-portrait-fit] {
     translate:
       calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hud-portrait-x, 0px)) / var(--hud-z, 1))
       calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px) + var(--hud-portrait-y, 0px)) / var(--hud-z, 1));
@@ -1022,7 +1021,8 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
 #hud-mirror {
   --mir-w: clamp(120px, min(calc(18 * var(--vwzh)), calc(36svh / var(--hud-z))), 300px);
   position: absolute;
-  top: calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px);
+  /* --visor-top (js/ui/hud-layout.js, screen px, HELMET only): below it the visor no longer covers the picture. */
+  top: max(calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px), calc(var(--visor-top, 0px) / var(--hud-z)));
   left: 50%; transform: translateX(-50%);
   width: var(--mir-w); height: calc(var(--mir-w) * 2 / 7);
   box-sizing: border-box;
@@ -1046,10 +1046,10 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
   border-radius: var(--r-md);
   background: var(--plate-strong);
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-3);
-  pointer-events: auto;
+  pointer-events: auto; visibility: var(--replay-hides, inherit);
 }
 body.hud-prof-broadcast #hud-mirror-chip { top: calc(8px + var(--sat)); }
-body.hud-prof-broadcast #hud-mirror { top: calc(8px + var(--sat) / var(--hud-z)); }
+body.hud-prof-broadcast #hud-mirror { top: max(calc(8px + var(--sat) / var(--hud-z)), calc(var(--visor-top, 0px) / var(--hud-z))); }
 /* THE CENTRE COLUMN CLEARS THE MIRROR. --mir-bot is the bottom edge of
    whatever the mirror leaves at the top (the frame, or its chip), in the
    zoom units of the element that reads it — #announce and #hud-flag share the
@@ -1062,11 +1062,16 @@ body.hud-prof-broadcast #hud-mirror { top: calc(8px + var(--sat) / var(--hud-z))
    0 unless it crosses this centre column): MOVE & SIZE can grow or lower the
    mirror past its shipped box, and the max() follows it down, never up. */
 body.hud-mirror-on :is(#announce, #hud-flag) {
-  --mir-top: calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px);
+  --mir-top: max(calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px), calc(var(--visor-top, 0px) / var(--hud-z)));
   --mir-bot: max(calc(var(--mir-top) + clamp(120px, min(calc(18 * var(--vwzh)), calc(36svh / var(--hud-z))), 300px) * 2 / 7),
     calc(var(--mir-paint-b, 0px) / var(--hud-z)));
 }
-body.hud-prof-broadcast.hud-mirror-on :is(#announce, #hud-flag) { --mir-top: calc(8px + var(--sat) / var(--hud-z)); }
+body.hud-prof-broadcast.hud-mirror-on :is(#announce, #hud-flag) { --mir-top: max(calc(8px + var(--sat) / var(--hud-z)), calc(var(--visor-top, 0px) / var(--hud-z))); }
+/* Upright, the visor opening starts far below the top readouts: the card, the flag and the gaps keep their
+   place above it instead of following the mirror down onto the road. */
+@media (orientation: portrait) {
+  body[data-hl-set="helmet"]:not([data-helmet-visor="off"]) :is(#announce, #hud-flag, .hud-gaps) { --visor-top: 0px; --mir-paint-b: 0px; }
+}
 /* BESIDE THE MIRROR where there is room — the card shares the mirror's row
    instead of stacking under it. js/render/shared/mirror-pass.js measures the
    strip right of the frame (up to the cam/pause column) and sets the class
@@ -1145,11 +1150,9 @@ body:is(.hud-radio-top, [data-radio-corner]) #announce-body {
 }
 /* The chip is unzoomed (screen px): its bottom edge divided into this zoom. */
 body:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) :is(#announce, #hud-flag) {
-  --mir-bot: calc((var(--sat) + (16px + var(--hud-top-h, var(--hud-top-h-0))) * var(--hud-z-top, var(--hud-scale)) + var(--tap)) / var(--hud-z));
+  --mir-bot: calc((var(--sat) + var(--mir-chip-y, (16px + var(--hud-top-h, var(--hud-top-h-0))) * var(--hud-z-top, var(--hud-scale))) + var(--tap)) / var(--hud-z));
 }
-body.hud-prof-broadcast:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) :is(#announce, #hud-flag) {
-  --mir-bot: calc((8px + var(--sat) + var(--tap)) / var(--hud-z));
-}
+body.hud-prof-broadcast { --mir-chip-y: 8px; }
 #hud-flag {
   /* --hud-gaps-b: broadcast gaps strip bottom (fitHud). Without it the flag sat
      on PER / gapAhead at phoneL HUD 150% (survey 2026-10-14). */
@@ -1601,7 +1604,7 @@ html[data-caption-pos="bottom"] #captions.cap-strip {
    the vw/svh terms of --mir-w already divide by it, so they appear bare. */
 html[data-caption-pos="mirror"] #captions.cap-strip {
   --cap-mz: var(--hud-z-top, var(--hud-scale, 1));
-  --cap-mir-top: calc(var(--sat, 0px) + (8px + var(--hud-top-h, var(--hud-top-h-0)) + 8px) * var(--cap-mz));
+  --cap-mir-top: max(calc(var(--sat, 0px) + (8px + var(--hud-top-h, var(--hud-top-h-0)) + 8px) * var(--cap-mz)), var(--visor-top, 0px));
   --cap-mir-half: calc(clamp(calc(120px * var(--cap-mz)), min(18vw, 36svh), calc(300px * var(--cap-mz))) / 2);
   top: var(--cap-mir-top);
   bottom: auto;
@@ -1722,7 +1725,6 @@ body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-
   position: fixed; inset: 0; z-index: var(--z-photo-controls);   /* above the docked tuner panel (42) so sticks stay tappable */
   pointer-events: none;
   touch-action: none;
-  font-family: inherit;
 }
 /* ...but NOT above a modal. z-index 44 clears the docked panel on purpose, and
    that also put the thumbsticks and the climb/dive column on top of the PAUSED
@@ -1871,13 +1873,10 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* 14px air + the climb/dive column (`--steer`) + 8px gap before LOOK. */
   left: auto; right: calc(var(--dock-px) / var(--ui-scale) + 14px + var(--steer) + 8px);
 }
-/* PORTRAIT: ONE COLUMN. With the tuner docked, an upright phone's free strip
-   is ~200px (the panel takes x 204-385 of 393), and three controls laid out
-   side by side against its edge put LOOK 20px off the left of the screen and
-   over MOVE (136px off at UI SIZE 150%; survey-ui-matrix, 2026-09-24). The
-   strip is tall, so they stack up the left edge instead: MOVE at the foot,
-   LOOK above it, the climb/dive pair as a row on top. Each stacked offset
-   includes the actual diameter beneath it and space for its label. */
+/* PORTRAIT: ONE COLUMN. With the tuner docked, an upright phone's free strip is ~200px (the panel takes x 204-385 of
+   393): side by side, LOOK ran 20px off the left of the screen and over MOVE (survey-ui-matrix, 2026-09-24). The strip
+   is tall, so they stack up the left edge: MOVE at the foot, LOOK above it, the climb/dive pair as a row on top. Each
+   stacked offset includes the actual diameter beneath it and space for its label. */
 @media (orientation: portrait) {
   /* The column must stop under the fly-cam bar (#pc-bar, top-left, wraps to rows in this strip): without this
      reserve the climb/dive row sat 53 % under EXIT at 393x852 (#14169). --pc-bar-space = the bar's top offset
@@ -1885,14 +1884,16 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   body.lt-open:not(.pc-nopanel) #photo-controls {
     --pc-bar-rows: 2;
     --pc-bar-space: calc(14px + var(--pc-bar-h, calc(var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + var(--pc-bar-rows) * var(--gap))) + var(--gap));
-    /* The EDIT sheet (--dock-pb > 0) leaves ~200px of height but the whole width: MOVE, LOOK and climb/dive share one row
-       on it (#15849). --pc-row is 0 for the rail and for PREVIEW (a row would cover its toolbar), else longer than any offset. */
+    /* The EDIT sheet (--dock-pb > 0) leaves ~200px of height but the whole width: MOVE, LOOK and climb/dive share one row (#15849). --pc-row: 0 for the rail, else longer than any offset. */
     --pc-row: calc(99 * var(--dock-pb)); --pc-strip: calc((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - var(--pc-bar-space));
     --pc-pad: min(max(56px, var(--tap-paint)), max(var(--tap-paint), calc(min(56px, var(--pc-strip) - 20px - 2 * var(--pc-label-space) - 88px / var(--pc-control-z)) - var(--pc-row)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 54px - 6.8 * var(--fs-micro)) / 2)));   /* climb/dive's side: what 44px sticks and their labels leave of a small screen (#15876) */
     --pc-max-diameter: max(min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
       calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space))),
       min(var(--pc-row), calc(var(--pc-strip) - 10px - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * var(--pc-pad)) / 2)));
   }
+  /* PREVIEW publishes no height (#15958): the row clears its tallest toolbar, 350px, or 193px + the home bar when compact (its row stands 10px+ higher). Its sticks take the row's width, never the column's. */
+  body.lt-open:not(.pc-nopanel):has(> :where(#lighting, #camtune):not([hidden]) > :is(#lighting-inner, #camtune-inner)[data-editor-view="preview"]) #photo-controls { --dock-pb: 40svh; --pc-max-diameter: min(calc(var(--pc-strip) - 10px - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * var(--pc-pad)) / 2)); }
+  body.lt-open:not(.pc-nopanel):has(> :where(#lighting, #camtune):not([hidden]) > :is(#lighting-inner, #camtune-inner)[data-editor-view="preview"][data-density="compact"]) #photo-controls { --dock-pb: calc(190px + var(--sab)); }
   /* The rail's edge is the bar's only limit: the 160px floor below ran it into FREE CAMERA. Tighter sides keep its rows few at UI SIZE 150 (#15876). */
   body.lt-open:not(.pc-nopanel) #photo-controls > #pc-bar { left: calc(10px + var(--sal) / var(--ui-scale)); padding-inline: calc(var(--gap) / 2); row-gap: calc(var(--gap) / 3); max-width: min(720px, calc(100 * var(--vwz) - var(--dock-w) - 24px - var(--sar) - var(--sal) / var(--ui-scale))); }
   body.lt-open:not(.pc-nopanel) #pc-bar > button { padding-inline: calc(var(--gap) / 3); }
@@ -1900,10 +1901,8 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
   body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row))); }
-  body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row)));
-    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), 16px + max(var(--pc-move-space), 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
-  body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row; right: auto;
-    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * var(--pc-pad)));
+  body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row))); left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), max(16px + var(--pc-move-space), 10px + 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
+  body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row; right: auto; left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * var(--pc-pad)));
     bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space) - var(--pc-row))); }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
      pads (84px) came to 267px there against a 204px strip. 56px is 84 on
@@ -1931,7 +1930,7 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* Same diameter as `.steerbtn` (`--steer`: 84px). The old 64×58 / 46×42
      pads read as a different, smaller control family next to the driving
      arrows the player just came from. */
-  width: var(--steer); height: var(--steer); border-radius: var(--r-lg); margin: 0;
+  width: var(--steer); height: var(--steer); border-radius: var(--r-lg); margin: 0; padding: 0;   /* the UA padding outgrew a 52px pad at UI SIZE 175+ (#15983) */
   min-width: var(--tap-min); min-height: var(--tap-min);
   font-size: 22px; font-weight: 800;
   background: rgba(20,20,30,0.5); color: var(--ink-on-accent); border: 1px solid rgba(255,255,255,0.25);
@@ -1975,9 +1974,21 @@ body.lt-open:not(.pc-nopanel) #pc-bar {
    drop the keyboard hint and shrink the FOV slider/buttons — a compact bar
    reads cleaner next to the panel than the full touch-sized controls. */
 body.lt-open:not(.pc-nopanel) .pc-hint { display: none; }
-body.lt-open:not(.pc-nopanel) .pc-fovlab { font-size: var(--fs-micro); }
 body.lt-open:not(.pc-nopanel) .pc-fovlab input[type="range"] { width: 70px; }
 body.lt-open:not(.pc-nopanel) :is(#pc-exit, #pc-panel, #pc-hud, #pc-focus-camera, #pc-line) { padding: 5px 10px; }
+/* SIDEWAYS PREVIEW on a short screen (#15983): the panel is only a toolbar (230px at most), so LOOK and climb/dive move to the
+   screen's right edge under it, and both sticks take the height the bar (--pc-bar-h) leaves. CAMERA CONTROLS last saves the bar a row at UI SIZE 150. */
+@media (orientation: landscape) {
+  body.lt-open:not(.pc-nopanel):has(> :where(#lighting, #camtune):not([hidden]) > :is(#lighting-inner, #camtune-inner)[data-editor-view="preview"][data-density="compact"]) {
+    & #photo-controls { --pc-h: calc((100svh - var(--sat) - var(--sab)) / var(--pc-control-z) - 8px); --pc-pad: max(56px, min(var(--steer), calc(var(--pc-h) - 230px / var(--pc-control-z))));
+      --pc-max-diameter: min(calc(var(--pc-h) - 8px - var(--pc-bar-h, 120px) - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 54px - 2 * var(--pc-pad)) / 2)); }
+    & #pc-bar { top: calc(8px + var(--sat) / var(--ui-scale)); left: calc(10px + var(--sal) / var(--ui-scale)); padding-inline: calc(var(--gap) / 2); row-gap: calc(var(--gap) / 3); max-width: min(720px, calc(100 * var(--vwz) - var(--dock-w) - 26px - (var(--sal) + var(--sar)) / var(--ui-scale))); }
+    & #pc-bar > button { padding-inline: calc(var(--gap) / 3); } & #pc-focus-camera { order: 1; }
+    & :is(.pc-move-wrap, .pc-look-wrap, .pc-altcol) { bottom: calc(8px + var(--sab) / var(--ui-scale)); }
+    & .pc-look-wrap { right: calc(38px + 2 * var(--pc-pad) + var(--sar) / var(--ui-scale)); }
+    & .pc-altcol { flex-direction: row; right: calc(10px + var(--sar) / var(--ui-scale)); } & .pc-btn { width: var(--pc-pad); height: var(--pc-pad); }
+  }
+}
 .pc-hint { font-size: var(--fs-micro); color: rgba(255,255,255,0.66); letter-spacing: 0.02em; }
 .pc-fovlab { display: flex; align-items: center; font-size: var(--fs-micro); font-weight: 700; color: var(--dim); }
 /* Free-cam FOV — same painted --slider hit as every menu range, so UI SIZE
@@ -2042,8 +2053,6 @@ body.pc-nopanel .pc-altcol   { left: auto; right: calc(34px + var(--pc-look-spac
 body.pc-uihidden #photo-controls > :not(#pc-restore, #pc-scene) { display: none !important; }
 body.pc-uihidden :is(#lighting-inner, #freecam-inner) { display: none !important; }
 body.pc-uihidden #game-metrics { display: none; }
-body.pc-uihidden #fc-comp-grid,
-body.pc-uihidden #fc-dof { display: none; }
 /* THE PANEL IS HUD CHROME AND FOLLOWS THE HUD. It is created at runtime with no
    index.html node, so it inherited none of the rules that clear the screen for a
    menu: it painted over the title screen, the garage and every sheet, and the
@@ -2052,14 +2061,8 @@ body.pc-uihidden #fc-dof { display: none; }
    drives at race start and race end, rather than a list of screen ids that would
    go stale the next time one is added. The .screen.dim arm is the same idiom
    #photo-controls and #campicker use for a sheet opened OVER a live race. */
-body:has(> #hud[hidden]) #game-metrics,
-body:has(> .screen.dim:not([hidden])) #game-metrics { display: none; }
-body.pc-uihidden #hud,
-body.pc-uihidden #lights,
-body.pc-uihidden #announce,
-body.pc-uihidden #campicker,
-body.pc-uihidden #btn-cam,
-body.pc-uihidden #pausebtn { display: none; }
+body:has(> :is(#hud[hidden], .screen.dim:not([hidden]))) #game-metrics { display: none; }
+body.pc-uihidden :is(#hud, #lights, #announce, #campicker, #btn-cam, #pausebtn, #fc-comp-grid, #fc-dof) { display: none; }
 #pc-restore {
   position: fixed;
   zoom: var(--ui-scale);
@@ -2314,8 +2317,8 @@ body[data-helmet-cam]:not([data-helmet-visor="off"]) #hud::before {
    limits chip crossed left (data-limits-left) still reserves its slot here, as
    INPUTS always did. */
 body:not([data-hud-hide~="limits"]) #hud-limits:not([hidden]) ~ :is(#hud-damage, #hud-rel) { --rc-limits-h: 2.6em; }
-body:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(2.6em + 3px); }
-body.desktop:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(3.9em + 3px); }
+body:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(var(--rc-inputs-em, 2.6em) + 3px); }
+body.desktop { --rc-inputs-em: 3.9em; }
 body:not([data-hud-hide~="damage"]) #hud-damage:not([hidden]) ~ #hud-rel { --rc-damage-h: 3.3em; }
 #hud-damage svg { font-size: var(--fs-micro); width: 1.6em; height: 2.9em; flex: none; }
 #hud-damage [data-part] { fill: color-mix(in srgb, var(--text) 18%, transparent); stroke: color-mix(in srgb, var(--text) 55%, transparent); stroke-width: 0.6; }
@@ -2703,6 +2706,8 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
    #announce[data-hl-v4] stays in hud: #announce[data-lane-collapsed]'s width !important must keep its order with it.
    tests/unit/hud-important-budget.test.mjs pins the counts and this layer membership. */
 @layer layout {
+/* The strip's plate is off while the pit cue wears its own: the gear keeps one (#16039). */
+@media (orientation: landscape) { body:not(.desktop) .hud-bottom[data-cue] > #hud-gearbox { background: var(--hud-strip-bg); border-radius: var(--r-xs); } }
 :is(.hud-top, .hud-gaps, #hud-sectors, #hud-limits, #hud-damage, #hud-rel, #hud-strat, #hud-inputs, #hud-flag)[data-hl-v4] { width: var(--hl-width, max-content); }
 .hud-top[data-hl-v4] { top: calc(8px + var(--sat) / var(--hud-z)); left: 50%; transform: translateX(-50%); }
 body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / var(--hud-z)); transform: none; }
@@ -2747,5 +2752,5 @@ body[data-dock-edit] #tear-off-btn { touch-action: none; cursor: grab; }
 }
 #tear-off-btn:active { filter: brightness(0.9); }
 #tear-off-btn:disabled { opacity: .35; }
-body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn { display: none; }
+body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn, body.lt-open #tear-off-btn { display: none; }
 } /* @layer layout */

@@ -92,6 +92,11 @@ export function readProbeReceipt(pr, root = ROOT) {
   try { return JSON.parse(fs.readFileSync(path.join(root, PROBE_DIR, `${pr}.json`), "utf8")); } catch (_) { return null; }
 }
 
+/** A green receipt for the same head and deploy tip needs no worktree re-run (#W23-E95). Pure. */
+export function receiptCovers(receipt, head, tip) {
+  return !!(receipt?.ok && receipt.head === head && receipt.tip === tip && receipt.state === "passed");
+}
+
 const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
 
 /**
@@ -160,15 +165,29 @@ function main(argv) {
     return 0;
   }
   // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, anything else is refused.
-  const parsed = prArg(argv, { bools: ["--skip-units", "--keep", "--json"] });
+  const parsed = prArg(argv, { bools: ["--skip-units", "--keep", "--json", "--force"] });
   if (parsed.error) { console.error(parsed.error); return 2; }
   argv = parsed.argv;
   const pr = parsed.pr;
   if (pr != null && !/^[1-9]\d*$/.test(pr)) { console.error("--pr expects a positive integer"); return 2; }
   let r;
-  console.error(`[preflip] start: ${bgHint({ pr, skipUnits: argv.includes("--skip-units") })[0]}`);
+  const skipUnits = argv.includes("--skip-units");
+  if (pr && !argv.includes("--force")) {
+    const gitHead = sh("git", ["fetch", "-q", "origin", `refs/pull/${pr}/head`], { cwd: ROOT });
+    if (gitHead.status === 0) {
+      const head = String(sh("git", ["rev-parse", "FETCH_HEAD"], { cwd: ROOT }).stdout || "").trim();
+      const tipFetch = sh("git", ["fetch", "-q", "origin", DEPLOY_BRANCH], { cwd: ROOT });
+      const tip = tipFetch.status === 0 ? String(sh("git", ["rev-parse", `origin/${DEPLOY_BRANCH}`], { cwd: ROOT }).stdout || "").trim() : "";
+      const prev = readProbeReceipt(pr);
+      if (head && tip && receiptCovers(prev, head, tip)) {
+        console.error(`[preflip] reuse: artifacts/preflip/${pr}.json (${head.slice(0, 8)} + tip ${tip.slice(0, 8)}); pass --force to re-run`);
+        r = prev;
+      }
+    }
+  }
+  if (!r) console.error(`[preflip] start: ${bgHint({ pr, skipUnits })[0]}`);
   try {
-    r = runProbe({ pr, skipUnits: argv.includes("--skip-units"), keep: argv.includes("--keep"), log: (m) => console.error(m) });
+    if (!r) r = runProbe({ pr, skipUnits, keep: argv.includes("--keep"), log: (m) => console.error(m) });
   } catch (e) {
     console.error(`= preflip unknown - ${e.message}`);
     return 3;

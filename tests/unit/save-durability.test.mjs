@@ -974,6 +974,18 @@ function installSaveRetry(h) {
   vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", h.c, { filename: absSrc("js/ui/select-screen.js") });
 }
 
+test("SAVE RETRY leaves a career a newer build saved out of its verdict (#16044 V1)", async () => {
+  const h = boot({ navigator: {} });
+  await h.store.mirror.ready;
+  const notices = [];
+  h.c.G = { announce: message => notices.push(message) };
+  h.c.hideSaveWarning = () => {}; h.c.showSaveWarning = () => {};
+  h.c.Career = { data: () => ({}), save() {}, inCareer: () => true, saveStatus: () => ({ ok: false, durable: false, reason: "newer-version" }) };
+  installSaveRetry(h);
+  h.c.retrySaveAction();
+  assert.deepEqual(notices, ["SAVE RESTORED"], "storage works; the career waits for the update");
+});
+
 test("SAVE RETRY rebases a refused ghost before a queued storage event", async () => {
   const key = "apex26.ghost.v1";
   for (const navigator of [{}, { locks: { request: (_n, _o, cb) => Promise.resolve().then(() => cb(null)) } }]) {

@@ -29,7 +29,7 @@ Pointer card: hard rules only; prose lives in [`.claude/skills/steward/SKILL.md`
 
 ## Land (Cursor)
 
-Tick every Plan item before ready. On a draft: `node tools/ci/closing-refs.mjs --pr <n>`; `node tools/ci/ship-pr.mjs --pr <n>` (exit 0); `ManagePullRequest` `update_pr` `draft:false`; then `EditPullRequestLabels` add `land` only after `ready-gate` would pass. On already-ready: `node tools/ci/ready-gate.mjs --pr <n>` then `land`. Never `gh pr ready`, REST draft flip, or `land` before the gate.
+Back half order: (1) tick every `## Plan` item (`**now:**` too); (2) wait until draft CI / Structural guards is green on the head — do not re-run full `tooling-fast` first (steward §Push); (3) `node tools/ci/ready-gate.mjs --pr <n> --precheck` — fix plan/memory in seconds, no CI poll; (4) once green, `node tools/ci/preflip-probe.mjs --pr <n> --skip-units` once per head (full probe only if advisory says so); (5) `node tools/ci/closing-refs.mjs --pr <n>`; (6) `node tools/ci/ship-pr.mjs --pr <n>` (exit 0); (7) `update_pr` `draft:false`; (8) `EditPullRequestLabels` add `land`. On already-ready: `node tools/ci/ready-gate.mjs --pr <n>` then `land`. Never flip ready, REST draft flip, or `land` before `ready-gate` (full run) exits 0.
 
 ## Gotchas
 

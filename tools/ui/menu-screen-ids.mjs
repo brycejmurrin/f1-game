@@ -37,6 +37,7 @@ export const SCREEN_IDS = Object.freeze([
   "garagetune-presets", "garage-camera", "customize-paint", "trackdesigner-library", "trackdesigner-howto",
   "trackdesigner-scenery", "trackdesigner-delete", "trackdesigner-label", "settingsappearance-arrange",
   "photostudio-review", "photostudio-frame",
+  "paddock", "vsfriend-room", "telemetry-lap", "telemetry-replay", "standings-title", "save-warning",
   "settingsfiles-load", "careerhub-hire", "career-slots-filled", "career-import", "career-ended", "careerhistory-filled", "careeroffers-preview",
 ]);
 

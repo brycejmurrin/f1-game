@@ -1,5 +1,6 @@
 // Shared Playwright probe helpers for menu/garage capture tools.
 // @doc Probe helpers: reduced-motion init, backend pick, garage open/settle, soft/#game CDP shot.
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { WEBGPU_CHROMIUM_ARGS } from "../lib/harness.mjs";
 import chromeArgs from "../lib/webgpu-chrome-args.cjs";
@@ -421,6 +422,10 @@ function captureTokenInPage() {
     return { ...token, mode: "copy-generation", submitted: first.seq, required: first.seq + 1 };
   }
   if (soft && "maxPx" in first && "post" in first && Number.isFinite(first.gen)) {
+    // GLX: snapCam()/park() leave a PASSIVE arm, and under the race-entry cover softBlit() answers one with a
+    // generation bump and no pixels. Ready then read the previous track's overlay (#15923). An explicit capture
+    // is never deferred, so the next generation carries a drawn frame.
+    gfx.invalidateSoftPresent?.({ capture: true });
     return { ...token, mode: "synchronous-generation", submitted: first.gen, required: first.gen + 1 };
   }
   if (soft) return { ...token, mode: "legacy-two-presents", required: 2, before: Number.isFinite(first.gen) ? first.gen : 0 };
@@ -971,4 +976,22 @@ export async function screenshotGameCanvas(page, outPath, opts = {}) {
     ...(exactSize ? { clip: { x: 0, y: 0, ...exactSize } } : {}),
   });
   return { bytes: shot.bytes, clip: shot.clip, via: shot.via || shot.id || "cdp" };
+}
+
+/** Saves the frames of one page that shoots several tracks (#15923). Two circuits never share an exact frame, so pixels
+ * equal to the previous track's last frame are a stale canvas: throw and write nothing. The digest is of decoded pixels,
+ * so the encoder cannot make one frame look like two. */
+export function crossTrackFrameWriter() {
+  let last = null, previous = null;
+  return async (file, buf, { track, name }) => {
+    const { default: sharp } = await import("sharp");
+    const digest = createHash("sha256").update(await sharp(buf).removeAlpha().raw().toBuffer()).digest("hex");
+    if (last && last.track !== track) previous = last;
+    if (previous?.track !== track && previous?.digest === digest) {
+      throw Object.assign(new Error(`stale frame: ${track}/${name} is pixel-identical to ${previous.track}/${previous.name}`),
+        { code: "stale_track_frame" });
+    }
+    writeFileSync(file, buf);
+    last = { track, name, digest };
+  };
 }

@@ -44,7 +44,7 @@ import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
 const OWNER_VIEWPORT = { width: VW, height: VH };
 import { isMain } from "../lib/is-main.mjs";
-import { raceTrack, waitForApex } from "./probe-page.mjs";
+import { chromiumArgsForBackend, installProbeInit, raceTrack, waitForApex } from "./probe-page.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
@@ -104,6 +104,11 @@ export function evalVerdict(result) {
   return { out: result && result.err != null ? result : { err: "no result from the page" }, code: 1 };
 }
 
+/** Chromium flags of the browser route: the shared set for the backend, plus unthrottled timers. */
+export function evalLaunchArgs(backend) {
+  return [...chromiumArgsForBackend(backend), "--disable-background-timer-throttling"];
+}
+
 async function main() {
 const argv = process.argv.slice(2);
 exitIfHelp(argv, `usage: node tools/shot/apex-eval.mjs <trackId> "<expr>" [--raw] [--backend three|webgl2|webgpu] [--vm]
@@ -124,6 +129,8 @@ const rest = [];
 let exprs = null;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
+  // A bare `--` makes the next argument positional whatever it starts with; this tool's own flags still read after it.
+  if (a === "--") { if (i + 1 < argv.length) rest.push(argv[++i]); continue; }
   if (a === "--raw" || a === "--vm" || a === "--serve") continue;
   const x = /^--exprs(?:=(.*))?$/.exec(a);
   if (x) {
@@ -132,7 +139,7 @@ for (let i = 0; i < argv.length; i++) {
   }
   const m = /^--backend(?:=(.*))?$/.exec(a);
   if (m) { backend = m[1] != null ? m[1] : argv[++i]; backendPinned = true; continue; }
-  if (a.startsWith("--") && a !== "--") {
+  if (a.startsWith("--")) {
     console.error(`apex-eval: unknown flag ${a.split("=")[0]} (accepts --raw --vm --serve --backend --exprs)`);
     process.exit(2);
   }
@@ -247,16 +254,10 @@ async function serveVm(trackId) {
 
   try {
     const browser = await launchChromium({
-      args: ["--use-angle=swiftshader", "--enable-unsafe-webgpu", "--disable-background-timer-throttling"],
+      args: evalLaunchArgs(backend),
     });
     const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
-    await page.addInitScript((be) => {
-      try {
-        localStorage.setItem("apex26.gfxBackend", be);
-        if (be === "three") localStorage.setItem("apex26.tlxForceGL", "1");
-        if (be === "webgpu") localStorage.setItem("apex26.gfxWgxAllowSoftware", "1");
-      } catch (_) { /* blocked storage: the page falls back to its own default */ }
-    }, backend);
+    await installProbeInit(page, { backend, motion: true });   // motion as the page has it: an expr may read it
     console.error(`apex-eval: backend=${backend} track=${track}`);
     await page.goto(srv.url);
     await waitForApex(page);

@@ -176,7 +176,7 @@ function decalRig(opts = {}) {
   // The car's-own-paint one-liners the decal section reads (#5037), from the same source.
   // The deferred 2048 upgrade (LAZY_DECAL_CACHE) evaluates inside the rig, so it sees the rig's idle queue.
   const decalCacheSrc = fs.readFileSync(path.join(ROOT, "js/car/decal-cache.js"), "utf8");
-  const paintHelpers = ["PEER_TAG", "FACTORY_TAG", "livOf", "kid", "livTag"].map((n) => src.match(new RegExp("    (?:const " + n + " =|function " + n + "\\().*\\n"))[0]).join("");
+  const paintHelpers = ["PEER_TAG", "FACTORY_TAG", "drawRev", "livOf", "kid", "livTag"].map((n) => src.match(new RegExp("    (?:const " + n + " =|function " + n + "\\().*\\n"))[0]).join("");
   const built = [], freed = [], idle = [], hiLiveries = [];
   const live = { id: "std" };   // the livery the garage has selected NOW
   const photoState = { mode: false, cam: {} };

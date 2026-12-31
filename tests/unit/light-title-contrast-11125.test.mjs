@@ -478,7 +478,16 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
       assert.equal(own.get("filter"), "none", root);
       for (const ink of ["var(--menu-accent-ink)", own.get("color")]) see(`${root} vs`, paint(ink, get).c, paint(own.get("background"), get).c);
     }
+    // #15958: busy file buttons, and VS FRIEND's native :disabled ones; SHARE / COPY own a plate in the overlays layer.
+    const busy = ':is(#pm-panel-files, .save-health-panel, #cs-garage-file, #cr-career-file) button[aria-disabled="true"]';
+    const native = "#vsfriend button:disabled", code = "#vsfriend :is(#vs-code-share, #vs-code-copy):disabled";
+    for (const [root, cond] of [[LIGHT, ""], [SYSTEM, OS_LIGHT]]) for (const [rules, sel] of [[files, [busy, native]], [sheet("css/dialogs.css"), [code]]]) {
+      const own = decls(rules, sel.map((s) => `:where(${root}) ${s}`).join(", "), cond), get = getter(own, decls(TOKENS, root, cond), DARK);
+      if (rules === files) assert.equal(own.get("opacity"), "1", `${root} ${sel}`);
+      see(`${root} ${sel}`, paint(own.get("color"), get).c, paint(own.get("background"), get).c);
+    }
     assert.deepEqual(bad, []);
+    assert.equal(decls(files, busy).get("opacity"), "0.55", "the dark themes keep the fade");
     assert.equal(decls(files, refused).get("opacity"), "0.4", "the dark themes keep the fade");
   });
 }
