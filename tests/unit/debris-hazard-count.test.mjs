@@ -34,7 +34,7 @@ function load(file, globals) {
 /** A desc whose builder calls all chain. */
 const desc = () => new Proxy({}, { get: (_t, _k, self) => () => self });
 
-function rig() {
+function rig({ track: tr = track, marbles = 0, cones = null } = {}) {
   const bodies = [];
   const world = {
     createRigidBody() {
@@ -44,23 +44,25 @@ function rig() {
       bodies.push(b);
       return b;
     },
-    createCollider: () => ({ handle: 0 }),
+    createCollider: () => ({ handle: 0, setActiveEvents() {}, setContactForceEventThreshold() {} }),
   };
   const cars = [0, 1, 2].map((num) => ({ num, s: 0, x: 0, speed: 0 }));
-  const G = { track, cars, player: cars[0] };
+  const G = { track: tr, cars, player: cars[0] };
   const P = vm.runInContext("DebrisPools", load("js/physics/debris-pools.js", { Tracks })).create({
-    G, world, RAPIER: { RigidBodyDesc: { dynamic: desc }, ColliderDesc: { cuboid: desc } },
-    tick: 1, capFor: () => 48, marbleCapFor: () => 0, furnCapFor: () => 0, furnList: null });
-  P.build(track, cars);
+    G, world, RAPIER: { RigidBodyDesc: { dynamic: desc }, ColliderDesc: { cuboid: desc }, ActiveEvents: {} },
+    tick: 1, capFor: () => 48, marbleCapFor: () => marbles,
+    furnCapFor: () => (cones ? cones.length : 0), furnList: cones, furnTrack: tr.def.id, FORCE_MIN: 1, posed() {} });
+  P.build(tr, cars);
+
   /** Spawn what `hit` queues at arc s, and return the bodies it woke. */
   const shed = (s, hit) => {
     for (const c of cars) c.s = s;
     const before = new Set(bodies.filter((b) => b.on));
     hit(P, cars);
-    P.spawnQueued(track, 1 / 60);
+    P.spawnQueued(tr, 1 / 60);
     return bodies.filter((b) => b.on && !before.has(b));
   };
-  return { P, shed };
+  return { P: Object.assign({}, P, { bodies }), shed };
 }
 
 const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
@@ -127,4 +129,48 @@ test("those counts, handed to RaceControl, raise a yellow in that sector", () =>
   assert.equal(flag.label, "YELLOW");
   assert.equal(flag.sector, 1);
   assert.equal(flag.total, 5);
+});
+
+// #16055: Tracks.sample's p[1] is the centreline. Zandvoort's banking lifts the road edge about 2 m off it, more
+// than HAZARD_Y_TOL: bodies spawned under (or over) the road, and a shard at rest near the edge raised no flag.
+test("on a banked corner every pool spawns on the road under it, and a resting shard is counted (#16055)", () => {
+  const banked = Tracks.build(Tracks.LIST.find((d) => d.id === "zandvoort"));
+  const L = banked.total;
+  const roadY = (s, lat) => { Tracks.sample(banked, s, smp); return smp.p[1] + (Tracks.banking(banked, s, lat)?.dy || 0); };
+  let s = 0, best = 0;
+  for (let q = 0; q < L; q += 5) {
+    Tracks.sample(banked, q, smp);
+    const dy = Math.abs(Tracks.banking(banked, q, smp.hw * 0.9)?.dy || 0);
+    if (dy > best) { best = dy; s = q; }
+  }
+  assert.ok(best > 1.6, `anti-vacuity: the bank lifts the edge ${best.toFixed(2)} m`);
+  Tracks.sample(banked, s, smp);
+  const edge = smp.hw * 0.9;
+  for (const x of [edge, -edge]) {
+    const { P, shed } = rig({ track: banked, marbles: 8, cones: [{ s, x }] });
+    const height = (b) => {   // above the road at the body's own lateral, at the arc it was placed from
+      Tracks.sample(banked, s, smp);
+      const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
+      const lat = ((b.p.x - smp.p[0]) * smp.r[0] + (b.p.z - smp.p[2]) * smp.r[2]) / rl;
+      return b.p.y - roadY(s, lat);
+    };
+    const cone = P.bodies[P.bodies.length - 1];
+    assert.ok(Math.abs(height(cone) - 0.24) < 0.02, `cone at x ${x.toFixed(1)}: ${height(cone)}`);
+    const shards = shed(s, (p, cars) => { cars[0].x = x; p.wallImpact(cars[0], Math.sign(x), 20); });
+    assert.ok(shards.length >= 2);
+    for (const b of shards) assert.ok(height(b) > 0.3 && height(b) < 0.9, `shard at x ${x.toFixed(1)}: ${height(b)}`);
+    const marbles = shed(s, (p, cars) => {
+      cars[0].x = x;
+      for (let i = 0; i < 200; i++) p.tyreMarble(cars[0], { lock: 1, slip: 0, speed: 40 });
+    });
+    assert.ok(marbles.length >= 2);
+    for (const b of marbles) assert.ok(Math.abs(height(b) - 0.12) < 0.02, `marble at x ${x.toFixed(1)}: ${height(b)}`);
+    for (const b of shards) {   // come to rest on the road where the impact was
+      Tracks.sample(banked, s, smp);
+      const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
+      b.setTranslation({ x: smp.p[0] + smp.r[0] / rl * x, y: roadY(s, x) + 0.05, z: smp.p[2] + smp.r[2] / rl * x });
+      b.asleep = true;
+    }
+    assert.equal(P.hazards().total, shards.length, `resting shards at x ${x.toFixed(1)} count`);
+  }
 });
