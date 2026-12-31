@@ -415,12 +415,13 @@ const TLXUtil = (function () {
     return [(r - y) / scale, (g - y) / scale, (b - y) / scale];
   }
 
-  // Extra return between lamp pools, calibrated from the two corner
-  // views. Wet night, foggy night, dusk and the overcast dusk increment.
+  // Extra return between lamp pools, calibrated from the two corner views.
   const pavementReturn = {
-    monaco: [0.112, 0.024, 0.047, 0.080],
-    monza: [0.108, 0, 0, 0],
-    vegas: [0.032, 0.018, 0, 0],
+    baku: { nightFog: 0.018 },
+    monaco: { nightWet: 0.112, nightFog: 0.024, dusk: 0.047, duskOvercast: 0.080 },
+    monza: { nightWet: 0.108 },
+    paul_ricard: { nightWet: 0.090, nightOvercast: 0.055, nightFog: 0.014 },
+    vegas: { nightWet: 0.032, nightFog: 0.018 },
   };
 
   function createWeather(G) {
@@ -585,8 +586,8 @@ const TLXUtil = (function () {
       // contribution in direct light. The fog, car and lamps keep their grade.
       s.roadFill = 0.026 * dawn + 0.018 * dusk + s.night * (0.016 + 0.010 * rain + 0.008 * storm + 0.013 * s.mist * (1 - s.glow));
       const fill = pavementReturn[track.def.id];
-      if (fill) s.roadFill += dusk * (fill[2] + fill[3] * sheet) * (1 - rain)
-        + s.night * (fill[0] * wet + fill[1] * fog);
+      if (fill) s.roadFill += dusk * ((fill.dusk || 0) + (fill.duskOvercast || 0) * sheet) * (1 - rain)
+        + s.night * ((fill.nightWet || 0) * wet + (fill.nightFog || 0) * fog + (fill.nightOvercast || 0) * sheet);
       s.curtain = rain * (0.26 + 0.19 * s.mist + 0.48 * s.front);
       s.curtainX = s.bearingX;
       s.curtainZ = s.bearingZ;

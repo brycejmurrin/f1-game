@@ -256,3 +256,19 @@ test("Monaco returns wet-night light to the road and clears it on weather and tr
   G.frameSky.dampAir = 1;
   assert.equal(weatherStyle().roadFill, street);
 });
+
+test("Paul Ricard fills gaps between lamps only under the selected night skies", () => {
+  const G = { track: { def: { id: "paul_ricard" } }, frameSky: {}, clamp: (x, a, b) => Math.max(a, Math.min(b, x)) };
+  const { weatherStyle } = tlxUtil().createWeather(G);
+  const road = (sky) => {
+    G.frameSky = sky;
+    return weatherStyle().roadFill;
+  };
+  const dry = road({ stars: 1 });
+  const wet = road({ stars: 1, dampAir: 1 });
+  const overcast = road({ stars: 1, stratus: 1 });
+  const fog = road({ stars: 1, fogBank: 1 });
+  assert.ok(wet > overcast && overcast > fog && fog > dry);
+  assert.equal(road({ dampAir: 1, stratus: 1, fogBank: 1 }), road({}));
+  assert.equal(road({ stars: 1 }), dry);
+});
