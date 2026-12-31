@@ -508,6 +508,24 @@ test("a relay refusing our event as too old says the clock is off, not the code"
   room.stop();
 });
 
+test("#16069: a refusal whose reason is not text never throws and still counts", async () => {
+  const h = boot({ relays: ["wss://a.test"] });
+  const advised = [];
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {},
+    onFail: (r) => advised.push(r) });
+  await h.untilSockets(1);
+  const [a] = h.sockets;
+  a.open();
+  const published = () => a.sent.find((f) => f.startsWith('["EVENT"'));
+  for (let i = 0; i < 300 && !published(); i++) await h.tick();
+  try {
+    const id = JSON.parse(published())[1].id;
+    // String() of this object throws: neither member is callable.
+    assert.doesNotThrow(() => a.onmessage({ data: JSON.stringify(["OK", id, false, { toString: 1, valueOf: 1 }]) }));
+    assert.equal(advised.length, 1, "the only relay refused, so the host is told");
+  } finally { room.stop(); }
+});
+
 // #11168: `rejectedBy` only grew, so a refuser that then closed still counted
 // against the smaller live set and one more refusal raised "every relay".
 test("a rejecting relay that closes no longer counts toward the all-rejected advice", async () => {
