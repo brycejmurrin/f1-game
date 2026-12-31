@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-31 — PR #<n> (cursor/photo-studio-fit-16188): Photo Studio panel-aware car frame offset (#16188 P2)
+
+`js/ui/photo-studio-ui.js lines` 1198 → **1232** (+34). Deliberate raise past the absorb: `viewRect`, `frameFreePane`, and `carFrameSideMeters` for circuit framing against the live panel (#16188).
+`(tree) typeofGuards` 2408 → **2409** (+1). Deliberate raise past the absorb: export the frame helpers on `PhotoStudioBody` for unit tests (#16188).
+Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
+
 ## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once
 
 `(tree) assertPins` 8960 → **8962** (+2). Deliberate raise past the absorb: brief-sizing ROOM/orchestrator-brief pins for `--once --failures-only --tests` (#15756 review).

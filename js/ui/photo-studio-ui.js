@@ -31,6 +31,38 @@ function visorOptions(garage, pov, v) {
   return !garage && POV_SHOTS[pov] && POV_SHOTS[pov].visor ? { ...v, helmet: true } : { level: "off", frame: "off", helmet: false };
 }
 const positionLabel = (pct, total) => (total > 0 ? Math.round((+pct || 0) / 100 * total) + " m" : (+pct || 0).toFixed(1) + "%");
+const CAR_FRAME_DEPTH = 9;   // setShot eye offset behind the car along its heading
+function viewRect(el) {
+  if (!el) return null;
+  const r = typeof CssZoom !== "undefined" && CssZoom.viewportRect ? CssZoom.viewportRect(el) : el.getBoundingClientRect?.();
+  if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+  const left = r.left ?? r.x ?? 0, top = r.top ?? r.y ?? 0;
+  return { left, top, right: left + r.width, bottom: top + r.height, width: r.width, height: r.height };
+}
+/** Fraction of the canvas the panel leaves open (same branches as GarageExperience.freePane). */
+function frameFreePane(panel, canvas) {
+  const w = canvas.width, h = canvas.height, unit = (v) => Math.max(0, Math.min(1, v));
+  if (w - panel.width >= h - panel.height) {
+    return panel.left + panel.right < canvas.left + canvas.right
+      ? { left: unit((panel.right - canvas.left) / w), right: 1, top: 0, bottom: 1 }
+      : { left: 0, right: unit((panel.left - canvas.left) / w), top: 0, bottom: 1 };
+  }
+  return panel.top + panel.bottom < canvas.top + canvas.bottom
+    ? { left: 0, right: 1, top: unit((panel.bottom - canvas.top) / h), bottom: 1 }
+    : { left: 0, right: 1, top: 0, bottom: unit((panel.top - canvas.top) / h) };
+}
+/** Lateral world metres toward the free side so the car centres in the space the sheet leaves. */
+function carFrameSideMeters({ fovDeg, aspect, panelEl, canvasEl, sheetBelow, collapsed }) {
+  if (sheetBelow || collapsed) return 0;
+  const panel = viewRect(panelEl), canvas = viewRect(canvasEl);
+  if (!panel || !canvas) return 0;
+  const pane = frameFreePane(panel, canvas);
+  if (pane.top > 0 || pane.bottom < 1) return 0;   // bottom / top sheet: lift handles vertical framing
+  const panelFrac = 1 - pane.left - pane.right;
+  if (!(panelFrac > 0)) return 0;
+  const halfH = Math.tan((fovDeg || 60) * Math.PI / 360) * Math.max(aspect || 1, 0.05);
+  return panelFrac * CAR_FRAME_DEPTH * halfH;
+}
 // Dismissing the native share sheet is the player's choice, not a failure (#5040; same test as
 // settings-export.js and results-sheet.js). PhotoStudio is read at call time (a harness may stub it).
 const downloadError = (e) => PhotoStudio.shareCancelled(e) ? "Download cancelled." : "Download failed: " + PhotoStudio.text(e && e.message);
@@ -676,7 +708,9 @@ function create(G, deps) {
         const bank = Tracks.banking ? Tracks.banking(G.track, c.s, c.x) : null;
         const y = sample.p[1] + (bank ? bank.dy : 0), fx = Math.sin(c.head), fz = Math.cos(c.head);
         // Same gate as the CSS bottom sheet: a tall window over 640 px keeps the side sheet and its offset.
-        const sheetBelow = (G.gfx?.aspect || 16 / 9) < 1 && window.innerWidth <= 640, side = sheetBelow ? 0 : 3;
+        const sheetBelow = (G.gfx?.aspect || 16 / 9) < 1 && window.innerWidth <= 640;
+        const side = carFrameSideMeters({ fovDeg: fov, aspect: G.gfx?.aspect || window.innerWidth / window.innerHeight,
+          panelEl: panel, canvasEl: G.canvas, sheetBelow, collapsed: st.collapsed });
         const lift = !sheetBelow || st.collapsed ? .5 : st.dock === "top" ? 2.2 : -1.6;
         fc.cmd({ eye: [c.px - fx * 9, y + 3.2, c.pz - fz * 9],
           target: [c.px - fz * side, y + lift, c.pz + fx * side], fov, preserveInput });
@@ -1192,6 +1226,6 @@ function create(G, deps) {
   live = api; busy(false); paintSheet(); return api;
 }
 // LIMIT lives on PhotoLibrary; text/shareCancelled/crop/filename/background/setBackground/slotFor live on the stub (PhotoStudio.*, read at call time).
-return Object.freeze({ get sampling() { return samplePass; }, create, stepPosition, holdMetres, positionLabel, POV_SHOTS, visorOptions, get shareCancelled() { return PhotoStudio.shareCancelled; }, album: () => live ? live.album() : Promise.reject(new Error("Photo library unavailable")), contactSheet: (times, seek, cancelled) => live ? live.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")), state: () => live ? live.state() : { open: false } });
+return Object.freeze({ get sampling() { return samplePass; }, create, stepPosition, holdMetres, positionLabel, POV_SHOTS, visorOptions, frameFreePane, carFrameSideMeters, get shareCancelled() { return PhotoStudio.shareCancelled; }, album: () => live ? live.album() : Promise.reject(new Error("Photo library unavailable")), contactSheet: (times, seek, cancelled) => live ? live.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")), state: () => live ? live.state() : { open: false } });
 })();
 Object.freeze(PhotoStudioBody);
