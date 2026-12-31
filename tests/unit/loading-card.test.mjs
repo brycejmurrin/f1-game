@@ -667,11 +667,37 @@ test("grid colours: a black car is lifted to be visible, junk falls back to the 
   // The player's chip is filled with that colour: its text goes dark on a light livery.
   assert.equal(gridInk([1, 0.95, 0.2]), "#0a0a10", "yellow chip, dark code");
   assert.equal(gridInk([0.9, 0, 0.1]), "#ffffff", "red chip, white code");
-  for (const junk of [null, "#fff", [NaN, 0, 0]]) assert.equal(gridInk(junk), "#ffffff");
+  assert.equal(gridInk("#fff"), "#0a0a10", "a white CSS chip takes dark text");
+  for (const junk of [null, "rebeccapurple", [NaN, 0, 0]]) assert.equal(gridInk(junk), "#ffffff");
   const m = gridColour([0.045, 0.055, 0.065]).match(/\d+/g).map(Number);
   assert.ok(m.every((v) => v > 100), `Mercedes black must be lifted, got ${m}`);
   for (const junk of [null, undefined, [], [NaN, 0, 0], {}]) assert.equal(gridColour(junk), "#e10600");
   assert.ok(isGridShot("grid-mine") && isGridShot("grid-crane") && !isGridShot("wide") && !isGridShot(undefined));
+});
+
+/** WCAG contrast of the player's ink on the fill as the canvas paints it. */
+const inkRatio = (col) => {
+  const lum = (css) => {
+    const rgb = css[0] === "#"
+      ? css.slice(1).match(css.length > 4 ? /../g : /./g).map((h) => parseInt(h.length > 1 ? h : h + h, 16))
+      : css.match(/\d+/g).map(Number);
+    const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [lo, hi] = [lum(gridInk(col)), lum(gridColour(col))].sort((a, b) => a - b);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("#15955: the player's code and slot read at 4.5:1 on every team colour as painted", () => {
+  const sb = { Math };
+  withM4(sb);
+  vm.runInNewContext(read("js/data/teams.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/data/teams.js") });
+  const colours = sb.Teams.LIST.map((t) => t.color);
+  assert.ok(colours.length >= 10, "every team");
+  for (const col of [...colours, [0.5, 0.5, 0.5], "#fff", "#FF8000"]) assert.ok(inkRatio(col) >= 4.5, `${col}: ${inkRatio(col).toFixed(2)}`);
+  let min = Infinity;
+  for (let r = 0; r <= 255; r += 5) for (let g = 0; g <= 255; g += 5) for (let b = 0; b <= 255; b += 5) min = Math.min(min, inkRatio([r / 255, g / 255, b / 255]));
+  assert.ok(min >= 4.5, `worst fill reads ${min.toFixed(3)}`);
 });
 
 /** A LoadingScreen over the REAL FlybySeq and RadioLines, with fake timers
