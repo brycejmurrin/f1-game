@@ -7,7 +7,7 @@ const SceneryVenue = (function () {
                  "medicalVan", "spectatorShade"];
 
   function build(ctx, theme, excluded) {
-    const { track, def, n, ds, hw, anchor, terrainYAt, barrierClear,
+    const { track, def, n, ds, hw, anchor, terrainYAt, groundAt, barrierClear,
             massBlocked, massAdd, indexSolidAt, models, RAW, MAT, note } = ctx;
     const palette = theme && theme.palette || {};
     const shell = palette.shell || [0.72, 0.74, 0.78];
@@ -56,15 +56,18 @@ const SceneryVenue = (function () {
           }
         };
         const ink = [0.032, 0.063, 0.094], trim = [0.90, 0.91, 0.84];
-        // Reuse the covered post tops for a folded roof. Keep each foot seated on
-        // the original pad, flare the shoulders, and colour the narrow returns.
+        // Reuse the covered post tops for a folded roof. Seat each foot on the
+        // original pad, or on ground that crowns above it between the pad's
+        // corners; flare the shoulders, and colour the narrow returns.
         const post = (x, z, h, lean, flare) => {
-          const ref = point(x, 0.12, z);
+          const at = point(x, 0, z);
+          const ground = groundAt(at[0], at[2], { size: [0.12, 0.12], basis, pick: "lo", fallback: at[1] });
+          const lift = Math.max(0, ground - at[1]), ref = point(x, lift + 0.12, z);
           const ring = (y, offset, width) => [
             point(x - width, y, z - 0.06 + offset), point(x + width, y, z - 0.06 + offset),
             point(x + width, y, z + 0.06 + offset), point(x - width, y, z + 0.06 + offset),
           ];
-          const foot = ring(0, 0, 0.06), top = ring(h, lean, flare);
+          const foot = ring(lift, 0, 0.06), top = ring(h, lean, flare);
           skin(ref, foot, dark);
           for (let i = 0; i < 4; i++) {
             const j = (i + 1) % 4;
