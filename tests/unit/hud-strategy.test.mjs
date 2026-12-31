@@ -710,6 +710,56 @@ test("STRATEGY + PitDelta: the reply strip shows only while a delta is live, 3 b
   assert.equal(strip.hidden, true, "a stop under way: nothing to answer");
 });
 
+test("#15945: a paused race (Instant Replay) takes no reply from a live strip, and answers again after resume", () => {
+  const r = stratRig();
+  r.S.tick(r.G, r.p);
+  assert.equal(r.row("reply").hidden, false);
+  r.G.paused = true;
+  for (const act of ["box", "stay", "cover"]) {
+    r.p.pitArmed = act === "stay";
+    r.btn(act).onclick();
+    assert.equal(r.p.pitArmed, act === "stay", act);
+  }
+  assert.deepEqual(r.calls, []);
+  assert.deepEqual(r.said, []);
+  r.G.paused = false;
+  r.btn("box").onclick();
+  assert.deepEqual(r.calls, [["arm", true]]);
+  assert.deepEqual(r.said, [["box", "", 0]]);
+});
+
+test("#15945: a forced tick over replayed poses leaves the strip as the pause found it", () => {
+  const r = stratRig();
+  r.S.tick(r.G, r.p);
+  const shot = () => JSON.stringify([r.root.attrs["aria-label"], ["tyre", "loss", "next", "ucd", "ocd"].map((k) => [r.row(k).hidden, r.val(k)]), r.row("reply").hidden]);
+  const before = shot();
+  r.G.paused = true;
+  r.p.pitState = "box"; r.p.speed = 2;   // the replayed moment: our car in its box
+  r.S.tick(r.G, r.p);
+  assert.equal(shot(), before, "during the replay");
+  r.p.pitState = "none"; r.p.speed = 50;
+  r.G.paused = false;
+  r.S.tick(r.G, r.p);
+  assert.equal(shot(), before, "same sector after resume");
+});
+
+test("#15945: a strip switched on during a pause still paints", () => {
+  const r = stratRig();
+  r.G.paused = true;
+  r.S.tick(r.G, r.p);
+  assert.notEqual(r.val("tyre"), "");
+  assert.equal(r.row("reply").hidden, false);
+});
+
+test("#15945: an online race runs on behind the pause card, so its strip keeps up", () => {
+  const r = stratRig();
+  r.G.netPlay = { active: () => true };
+  r.S.tick(r.G, r.p);
+  r.G.paused = true; r.p.pitState = "lane";
+  r.S.tick(r.G, r.p);
+  assert.equal(r.row("reply").hidden, true);
+});
+
 test("STRATEGY + PitDelta: BOX / STAY OUT / COVER apply the pit/plan act and the engineer confirms", () => {
   const r = stratRig();
   r.S.tick(r.G, r.p);
