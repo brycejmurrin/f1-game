@@ -139,8 +139,9 @@ const HudElements = (function () {
   function isOn(id) { return state[id] !== "off"; }
   /** Does piece `wid` show in session `s` (default: the live one; null before a session = yes)? */
   function sessionShows(wid, s = session) {
-    const only = SHOW_IN.find((m) => m[0] === modes[wid])?.[2];
-    return !s || !only || only.includes(s);
+    const key = modes[wid];   // per painted frame, twice (GameHud): no closure
+    if (s && key) for (let i = 0; i < SHOW_IN.length; i++) if (SHOW_IN[i][0] === key) return !SHOW_IN[i][2] || SHOW_IN[i][2].includes(s);
+    return true;
   }
   const showIn = (wid) => showInIds(wid).length ? modes[wid] || "all" : null;
   function setShowIn(wid, key) {

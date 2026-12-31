@@ -102,6 +102,16 @@ test("each source emits one caption record with its speaker and kind", () => {
   assert.equal("ring" in C || "RING_MAX" in C || "push" in C, false, "no caption history is kept in production");
 });
 
+// #15390 U17: the announce card already shows and speaks a radio line; a second copy here would double it.
+test("a radio line paints no strip and speaks nothing: the announce card owns it", () => {
+  const said = [];
+  const C = loadCaptions(memStore({ captions: "on" }), { LiveRegion: { say: (t) => said.push(t) } });
+  C.onSpotter("Car left", "car left");
+  C.onRadio({ who: "COACH", text: "Box this lap", kind: "coach" });
+  assert.equal(C.__strip.parts[".cap-text"].textContent, "Car left", "the spotter call keeps the strip");
+  assert.deepEqual(said, ["SPOTTER: Car left"]);
+});
+
 test("settings keys round-trip through the store API", () => {
   const store = memStore();
   const C = loadCaptions(store);

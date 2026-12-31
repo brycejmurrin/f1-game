@@ -354,9 +354,9 @@ test("a graphics check survives the reload it initiated, and backgrounding a new
   assert.equal(ls.getItem("apex26.phoneRec"), null);
 });
 
-test("graphics check times 30 FPS draws on a 120 Hz display while the advanced race measures callbacks", async () => {
+test("graphics check times 30 FPS draws on a 120 Hz display and so does an advanced race, which keeps the callback rate beside it (#15635 M11)", async () => {
   async function measureLeg(id, prefs = {}) {
-    const game = { state: "menu" }, timers = new Map(), data = new Map();
+    const game = { state: "menu", player: { lastLap: 0 } }, timers = new Map(), data = new Map(), lap = id === "lap";
     let raf, now = 0;
     const ctx = vm.createContext({
       performance: { now: () => now }, setTimeout: (cb, ms) => timers.set(ms, cb),
@@ -379,21 +379,23 @@ test("graphics check times 30 FPS draws on a 120 Hz display while the advanced r
     plan.legs = plan.legs.slice(0, 1);
     plan.legs[0].state = "booting";
     data.set(B.KEY, JSON.stringify(plan));
-    B.create(game);
-    timers.get(0)();
-    await new Promise(resolve => setImmediate(resolve));
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < 600; i++) {   // the rate gate has learned the screen's rate
       now += 1000 / 120;
       rate.gate(1 / 120, 1000 / 120, false, true);
     }
-    timers.get(5000)();
+    B.create(game);
+    timers.get(0)();
+    await new Promise(resolve => setImmediate(resolve));
+    if (!lap) timers.get(5000)();
     await new Promise(resolve => setImmediate(resolve));
     for (let i = 0; i < 2400; i++) {
+      if (lap && i === 1200) { game.paused = true; raf(now += 2500); raf(now += 2500); game.paused = false; }
       now += 1000 / 120;
       rate.gate(1 / 120, 1000 / 120, false, true);
       raf(now);
     }
-    timers.get(20000)();
+    game.player.lastLap = 80;
+    timers.get(lap ? 100 : 20000)();
     await new Promise(resolve => setImmediate(resolve));
     const leg = JSON.parse(data.get(B.KEY)).legs[0];
     assert.equal(leg.backend, "three");
@@ -405,8 +407,14 @@ test("graphics check times 30 FPS draws on a 120 Hz display while the advanced r
   assert.equal(graphics.p95, 33.33);
   assert.equal(graphics.fps, 30);
   assert.equal(graphics.n33, graphics.frames);
-  assert.equal(advanced.p95, 8.33);
-  assert.equal(advanced.fps, 120);
+  assert.equal(advanced.p95, 33.33);
+  assert.equal(advanced.fps, 30, "frames drawn, not the screen's 120 callbacks");
+  assert.equal(advanced.frameBasis, "drawn");
+  assert.deepEqual(advanced.callbacks, { n: 2400, fps: 120 });
+  assert.deepEqual([advanced.renderRate.start.mode, advanced.renderRate.end.mode, advanced.renderRate.start.tier], ["30", "30", 30]);
+  assert.deepEqual([advanced.renderRate.drawn, advanced.renderRate.skipped], [600, 1800]);
+  const lap = (await measureLeg("lap")).steps[0];
+  assert.deepEqual([lap.lapS, lap.frameBasis, lap.fps, lap.max], [80, "drawn", 30, 33.33], "a 5 s pause mid-lap is not a frame");
 });
 
 test("Graphics opens the real Benchmark dialog for arrangement without running a test", () => {
@@ -855,4 +863,14 @@ test("benchmark phase statistics use nearest rank at exact percentile boundaries
   vm.runInContext(readFileSync(absSrc(path), "utf8"), ctx, { filename: absSrc(path) });
   const stats = vm.runInContext("GpuTestRun", ctx).phaseStats(Array.from({ length: 100 }, (_, i) => 100 - i), [], {});
   assert.deepEqual([stats.p50, stats.p95, stats.p99], [50, 95, 99]);
+});
+
+test("BenchRun.create gives GPU TEST a live reader of the car's place on the lap (#15635 M10)", () => {
+  let read = null;
+  const game = { state: "menu", player: null, track: null };
+  benchIn({ performance: { now: () => 0 }, GpuTestRun: { locate: (f) => { read = f; } } }).create(game);
+  assert.throws(() => read(), "no race yet: GpuTestRun reads that as no position");
+  Object.assign(game, { player: { s: 120 }, track: { total: 5793 } });
+  assert.deepEqual(J(read()), { s: 120, total: 5793, paused: false });
+  assert.equal(Object.assign(game, { paused: true }) && read().paused, true);
 });

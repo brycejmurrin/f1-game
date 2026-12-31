@@ -1,0 +1,82 @@
+// Real TSL graphs on the Node builders. These check the shader and CPU uploads, not GPU pixels.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { pathToFileURL } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
+import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+
+seedTlxUtil();
+installThreeGlobals();
+const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
+for (const src of ["js/render/three/tsl-chunks.js", "js/render/three/tsl-sky.js"]) {
+  vm.runInThisContext(fs.readFileSync(path.join(ROOT, src), "utf8"), { filename: absSrc(src) });
+}
+const { sky, chunks } = globalThis.TLXShaders;
+const weatherStyle = {
+  windX: -0.003, windZ: 0.002, offsetX: 2, offsetZ: 7, bearingX: 0.6, bearingZ: -0.8,
+  stretch: 2, tower: 0.88, dust: 0.11, humidity: 0.94, tintR: 0.8, tintG: 1.1, tintB: 1.2,
+  front: 0.93, curtain: 0.73, form: 0.59, glow: 0.63,
+};
+
+test("sky phase tracks the shadow field, separates local showers and clears the preceding track", (t) => {
+  const nodes = [];
+  const tsl = { ...THREE.TSL, uniform(value) {
+    const u = THREE.TSL.uniform(value);
+    nodes.push(u);
+    return u;
+  } };
+  const dome = sky(THREE, tsl, { weatherStyle: true, chunks: chunks(THREE, tsl) });
+  t.after(() => dome.dispose());
+  const vecs = (x, y) => nodes.filter(({ value: v }) => v?.isVector2 && v.x === x && v.y === y);
+  const frame = { time: 10, cloudSpeed: 2, cloud: 0.84, stars: 1, weatherStyle };
+  dome.update(frame);
+  const bank = nodes.find(({ value: v }) => v?.isVector4 && v.y === 0.88);
+  const tint = nodes.find(({ value: v }) => v?.isVector3 && v.x === 0.8 && v.z === 1.2);
+  assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(2), 0.88, 0.11, 0.94]);
+  assert.deepEqual(tint.value.toArray(), [0.8, 1.1, 1.2]);
+  const [drift] = vecs(2 + 20 * weatherStyle.windX, 7 + 20 * weatherStyle.windZ);
+  assert.ok(drift, "wind and phase share the cloud plane units");
+  assert.equal(vecs(0.6, -0.8).length, 2, "curtain begins at the front");
+  dome.update({ ...frame, cloudSpeed: 0, weatherStyle: { ...weatherStyle, curtainX: 0, curtainZ: -1 } });
+  assert.deepEqual(drift.value.toArray(), [2, 7]);
+  assert.equal(vecs(0.6, -0.8).length, 1);
+  assert.equal(vecs(0, -1).length, 1);
+  dome.update({ ...frame, weatherStyle: { ...weatherStyle, stretch: 0.8, tower: 0.19 } });
+  assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(0.8), 0.19, 0.11, 0.94]);
+  dome.update({ time: 10 });
+  assert.deepEqual(bank.value.toArray(), [0, 0, 0, 0]);
+  assert.deepEqual(tint.value.toArray(), [1, 1, 1]);
+  assert.deepEqual(drift.value.toArray(), [10 * 0.0028, 10 * 0.0011]);
+  assert.equal(vecs(0.6, -0.8).length + vecs(0, -1).length, 0);
+});
+
+for (const vol of [false, true]) test(`weather sky builds for both backends, volumetric = ${vol}`, async (t) => {
+  const fg = makeFakeGL();
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
+  await renderer.init();
+  t.after(() => renderer.dispose());
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const prev = globalThis.GfxQuality;
+  globalThis.GfxQuality = { feature: (key) => vol && (key === "skyAtmo" || key === "cloudsVol") };
+  t.after(() => { if (prev === undefined) delete globalThis.GfxQuality; else globalThis.GfxQuality = prev; });
+  for (const Builder of [THREE.WGSLNodeBuilder, THREE.GLSLNodeBuilder]) {
+    // Three caches parsed layout functions on the graph. Give each language a fresh factory.
+    const dome = sky(THREE, THREE.TSL, { chunks: chunks(THREE, THREE.TSL), cache: vol, cacheSize: 64, weatherStyle: true });
+    const material = new THREE.MeshBasicNodeMaterial(), geometry = new THREE.PlaneGeometry();
+    t.after(() => { dome.dispose(); material.dispose(); geometry.dispose(); });
+    material.fragmentNode = dome.node;
+    const builder = new Builder(new THREE.Mesh(geometry, material), renderer);
+    builder.camera = new THREE.PerspectiveCamera();
+    builder.scene = new THREE.Scene();
+    builder.build();
+    assert.equal(builder.fragmentShader.includes("apexSkyCloudVol"), vol);
+    assert.match(builder.fragmentShader, /0\.024/, "shelf edge");
+    assert.match(builder.fragmentShader, /0\.032/, "rain veil");
+    assert.doesNotMatch(builder.fragmentShader, /NaN|undefined/);
+  }
+});

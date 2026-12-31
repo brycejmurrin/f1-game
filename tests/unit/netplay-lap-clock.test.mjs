@@ -315,3 +315,74 @@ test("#10206 m7: a backwards tick-clock step moves netGreen.base with netStart.a
   assert.equal(scope.netNow, null, "precondition: stop nulls the session clock");
   assert.equal(scope.netGreen.base, 4_000, "a stop's null write is not a backwards step");
 });
+
+// #14965 R1/R2: the REAL frame loop (game-vm: tickBody, the 5-step cap, update()) under a shared green, one pumped
+// frame at a time. `now` is the frame stamp, as netPlay.tick publishes it.
+async function sharedGreenRace(run) {
+  const { createRequire } = await import("node:module");
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza" });
+  const { G } = g, active = G.netPlay.active, tick = G.netPlay.tick;
+  try {
+    await G.startRace();
+    g.apex.headless(true);
+    let now = 100000;
+    G.netPlay.active = () => true;
+    G.netPlay.tick = () => {};
+    g.pumpFrame(now);   // seeds tickBody's lastFrame
+    const at = now + 1000;
+    G.netStart = { at, hold: 0.2, now: () => now };
+    const frame = (ms) => { now += ms; g.pumpFrame(now); };
+    const wall = () => (now - at) / 1000;
+    const toGreen = (ms) => { for (let i = 0; i < 400 && G.state === "count"; i++) frame(ms); assert.equal(G.state, "race", "the shared green came"); };
+    await run({ G, frame, wall, toGreen });
+  } finally { G.netPlay.active = active; G.netPlay.tick = tick; g.close(); }
+}
+const STEP_S = 1 / 60;
+const onClock = (G, wall, why) => {
+  if (!(G.raceT > 0)) return;   // no step since the green
+  const ahead = G.raceT - wall();
+  assert.ok(ahead < 1e-6, `${why}: raceT ${(ahead * 1000).toFixed(1)} ms ahead of the shared clock`);
+  assert.ok(ahead > -STEP_S - 1e-6, `${why}: raceT ${(-ahead * 1000).toFixed(1)} ms behind, more than the unspent step`);
+};
+
+for (const hz of [60, 30, 144, 20]) test(`#14965 R1: at ${hz} Hz the online race clock never runs ahead of the shared clock`, async () => {
+  await sharedGreenRace(async ({ G, frame, wall, toGreen }) => {
+    toGreen(1000 / hz);
+    for (let i = 0; i < hz * 2; i++) { frame(1000 / hz); onClock(G, wall, `frame ${i}`); }
+  });
+});
+
+test("#14965 R1: a hitch, at the green or in the race, leaves the online race clock on the shared clock", async () => {
+  await sharedGreenRace(async ({ G, frame, wall, toGreen }) => {
+    toGreen(1000 / 60 * 4.5);
+    onClock(G, wall, "a multi-step green");
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    for (const ms of [70, 100, 400, 5000]) {
+      frame(ms); onClock(G, wall, `the ${ms} ms frame`);
+      for (let i = 0; i < 20; i++) { frame(1000 / 60); onClock(G, wall, `after ${ms} ms`); }
+    }
+  });
+});
+
+test("#14965 R2: an online lap clock keeps the time the step cap and a hidden tab drop; solo it still counts steps", async () => {
+  await sharedGreenRace(async ({ G, frame, wall, toGreen }) => {
+    toGreen(1000 / 60);
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    const lap = G.cars.map((c) => c.lapTime), t0 = G.raceT, w0 = wall();
+    frame(5000);
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    assert.ok(Math.abs(wall() - w0 - 5.5) < 1e-6, "precondition: 5.5 s of wall time");
+    G.cars.forEach((c, i) => assert.ok(Math.abs((c.lapTime - lap[i]) - (G.raceT - t0)) < 1e-6,
+      `car ${i}: lap +${(c.lapTime - lap[i]).toFixed(3)} s, race clock +${(G.raceT - t0).toFixed(3)} s`));
+    const done = G.cars.find((c) => c !== G.player), kept = done.lapTime;
+    done.finished = true;
+    frame(5000);
+    assert.equal(done.lapTime, kept, "a finished car's lap clock is stopped: lost time is not added");
+    // The rival left: solo again, so a hitch costs the lap only its simulated steps.
+    G.netPlay.active = () => false;
+    const s0 = G.player.lapTime;
+    frame(5000);
+    assert.ok(Math.abs(G.player.lapTime - s0 - 5 * STEP_S) < 1e-9, "solo: five capped steps, no wall time");
+  });
+});

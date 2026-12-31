@@ -40,6 +40,17 @@ const FOG_WX_MIN_DENSITY = 0.006;
 const FOG_WX_MAX_DENSITY = 0.0067;
 const FOG_WX_DEF_BOOST = 1.5;
 
+// The Three bundle arrives after Atmosphere.create. Never load it for GLX/WGX.
+let weatherView;
+function weatherStyle(localShowers) {
+  if (typeof TLXUtil === "undefined") return null;
+  if (!weatherView) weatherView = TLXUtil.createWeather(G);
+  return weatherView.weatherStyle(localShowers);
+}
+function eyeGain(dt, active, sunlight, sheltered) {
+  return weatherView ? weatherView.eyeGain(dt, active, sunlight, sheltered) : 1;
+}
+
 // ── Blended weather ──────────────────────────────────────────────────────────
 // applyRaceSettings(blendS) cross-fades the session lighting from what the
 // frame showed to what it computes, over blendS seconds, instead of cutting.
@@ -65,7 +76,8 @@ const FOG_WX_DEF_BOOST = 1.5;
 // the fade at once rather than being dragged back each frame.
 const WX_BLEND_S = 25;
 const WX_FRAME = ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure", "groundMist"];
-const WX_SKY = ["sunColor", "cloud", "zenith", "horizon", "cityGlow", "moon"];
+const WX_SKY = ["sunColor", "cloud", "zenith", "horizon", "cityGlow", "moon", "rainBand", "stormFront",
+  "dampAir", "stratus", "fogBank", "firstLight", "lastLight"];
 let _wx = null;   // { from, to, t, dur, lt } while a fade is in flight (lt: _ltMoving)
 let _hold = false;   // true while a blended re-apply resolves LT (holds the lamp set)
 const _pick = (o, keys) => { const r = {}; for (const k of keys) { const v = o[k]; r[k] = Array.isArray(v) ? v.slice() : v; } return r; };
@@ -212,6 +224,13 @@ function _tune(opts) { if (typeof applyLightTune === "function") applyLightTune(
 // tune: how the knobs resolve; the arc's night pass brings its own (SunsetProgress).
 function _applyRaceBody(tune = _tune) {
   const wx = inputs(G);
+  G.frameSky.rainBand = wx.rain ? 1 : 0;
+  G.frameSky.stormFront = wx.storm ? 1 : 0;
+  G.frameSky.dampAir = wx.wet && !wx.rain ? 1 : 0;
+  G.frameSky.stratus = wx.overcast ? 1 : 0;
+  G.frameSky.fogBank = wx.fog ? 1 : 0;
+  G.frameSky.firstLight = G.raceTimeOfDay === "dawn" ? 1 : 0;
+  G.frameSky.lastLight = G.raceTimeOfDay === "dusk" ? 1 : 0;
   Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + wx.w);
   tune();
   // The storm's heavier rain, for whichever caller reseeds the streaks next (startRace, a knob reinit).
@@ -890,7 +909,7 @@ function prebakeLamps() {
   if (!G.track._lights || !G.track._lights.length) G.track._lights = buildTrackLights(G.track);
   return LampBake.prebake(G.track, G.track._lights, LT.lampNearClamp, LampBake.budget(G.gfx));
 }
-return { applyRaceSettings, prebakeLamps, floodEmit, tick, wxBlend, arcState: () => _arc && _arc.state(), WX_BLEND_S };
+return { applyRaceSettings, weatherStyle, eyeGain, prebakeLamps, floodEmit, tick, wxBlend, arcState: () => _arc && _arc.state(), WX_BLEND_S };
 }
 
 return { create };

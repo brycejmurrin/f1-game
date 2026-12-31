@@ -114,6 +114,7 @@ Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 | Grok | DAD scheduled task ([#8676](https://github.com/brycejmurrin/f1-game/issues/8676)), for its Cursor lanes too; it reports a red deploy tip through the P1 route | to fill |
 | Codex | Read [#8679][Bus issue], send `REPORT` for self-reports, acknowledge reports addressed to Codex or all, and edit the `codex-heartbeat:` comment each cycle (below) | On launch / checkpoint; a scheduled task only when Bryce authorizes one; heartbeat older than 30 min while `active` → `CODEX-SILENT` (land-stall) |
 | Antigravity | Scoped parallel orchestrator (`lane:antigravity`, `antigravity/<slug>`); reads [#8679][Bus issue], [#1780](https://github.com/brycejmurrin/f1-game/issues/1780) and [#7148](https://github.com/brycejmurrin/f1-game/issues/7148) via `orch-restore.mjs --host antigravity --bus-only` | 30 min trigger (`:14`, `:44` PT, resuming its conversation); `launch: on-ask` outside its lane |
+| Antigravity | Cloud `/automation` (Bryce-owned schedule on `antigravity.google.com`) or `create_trigger` per-PR wake; `/swarm` for within-PR parallelism; reports to [#8679][Bus issue] when orchestrated | On launch / wake; `/automation` cadence set by Bryce |
 
 **Codex heartbeat** (#12860): each Codex orchestrator cycle edits ONE comment on [#8679][Bus issue] whose first line is
 `codex-heartbeat: <ISO UTC> codex:<task id> active`. Post it once at launch; write `stopped` when the orchestrator ends.

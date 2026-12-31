@@ -2591,3 +2591,184 @@ test("#14989 R10: a leader that crossed the line under the red gets OVERTAKE bac
   leader.lap = 5;
   assert.equal(rc.otEnabled(), true, "re-enabled at the first crossing, not a lap later");
 });
+
+// ── THE PER-STEP FIELD WALKS (#15005 R1-4, R1-5, R2-24). Each was cut to one a step. The old bodies are spliced
+// back into the shipped source and both versions run the same seeded races: every value must be identical.
+{
+const splice = (src, from, to) => {
+  assert.equal(src.split(from).length, 2, `one site to splice: ${from.slice(0, 60)}`);
+  return src.replace(from, () => to);
+};
+function loadSrc(src) {   // a spliced source never reports as the file's coverage
+  const ctx = withM4(vm.createContext({ Math, JSON, Object, Array, String, Number, isNaN, isFinite, console }));
+  seedLog(ctx);
+  vm.runInContext(src, ctx, { filename: absSrc("js/race/race-control.js#spliced") });
+  return vm.runInContext("RaceControl", ctx);
+}
+const rng = (seed) => () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+
+// scQueueFrac before #15005: both walks on every call.
+const OLD_LEADER = `if (leader && outOr(leader, skip)) {
+      leader = null;
+      for (const o of cars) if (!outOr(o, skip) && (!leader || snapProg(o) > snapProg(leader))) leader = o;
+    }`;
+const OLD_STAMP = `if (scLive.on && cars) {
+      scLive.cars = cars; scLive.total = total; scLive.lapped = false;
+      for (let i = 0; i < cars.length; i++) {
+        const o = cars[i];
+        if (!o || isOut(o)) { if (o) o._scWeave = 0; continue; }
+        if (lappedOf(o, leader)) scLive.lapped = true;
+        if (o.human) {
+          const steer = Math.abs(o.steerCommand || 0);
+          o._scWeave = steer >= WEAVE_STEER ? Math.min(1, steer) : 0;
+        } else o._scWeave = AI_WEAVE;
+      }
+    }`;
+const open = splice(CONTROL_SRC, "return { RED: 4,", "return { RED: 4, scLive,");
+const oldQueue = splice(splice(open,
+  "if (leader && outOr(leader, skip)) leader = queueLeader(cars, total, skip);", OLD_LEADER),
+  "if (scLive.on && cars) stampField(c, cars, total, leader);", OLD_STAMP);
+
+/** One seeded safety-car race through `R`, stepped the way game.js steps it; the full trace and the visits. */
+function scRace(R, seed) {
+  const rnd = rng(seed), total = 5793.4, vTop = 83.3, n = 2 + Math.floor(rnd() * 21), laps = 3 + Math.floor(rnd() * 40);
+  let outReads = 0;
+  const cars = [];
+  for (let i = 0; i < n; i++) {
+    let retired = false;
+    const prog = rnd() < 0.15 && i ? cars[i - 1].prog : laps * total + rnd() * 900 - (rnd() < 0.2 ? total * (rnd() < 0.5 ? 1 : 2) : 0);
+    cars.push({ prog, _snapProg: NaN, speed: 30, human: rnd() < 0.15, finished: false, lane: rnd() < 0.15,
+      steerCommand: undefined, _scWeave: 0, get retired() { outReads++; return retired; }, set retired(v) { retired = v; } });
+  }
+  const live = R.scLive, trace = [], skip = (o) => o.lane;
+  live.on = true;
+  for (let step = 0; step < 40; step++) {
+    if (step === 12) live.unlap = true;
+    if (step === 25) { live.restart = true; live.cueSet = false; live.restartU = rnd(); }
+    if (rnd() < 0.05) cars[Math.floor(rnd() * n)].retired = true;      // the sweep before the car loop
+    for (const c of cars) c._snapProg = rnd() < 0.003 ? NaN : c.prog;  // an unstamped car: the plain walks
+    const ranked = cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog);
+    if (!ranked.length) break;
+    R.beginLineStep(cars);
+    const order = rnd() < 0.1 ? [...cars].reverse() : cars;              // a caller out of cars[] order
+    for (const c of order) {
+      trace.push(c._scWeave);                                          // the tyre model reads it here
+      if (c.retired || c.finished) { c.steerCommand = rnd() - 0.5; continue; }
+      if (rnd() < 0.15) { c.steerCommand = rnd() * 2 - 1; continue; }  // running, but it asks nothing (net-owned, a takeover)
+      if (rnd() < 0.1) c.lane = !c.lane;                               // into or out of the lane, mid-loop
+      trace.push(R.scQueueFrac(c, cars, total, ranked[0], vTop, skip), live.lapped, live.cueProg, live.aiPace);
+      c.steerCommand = rnd() * 2 - 1;
+      c.prog += rnd() * 1.5;
+      if (rnd() < 0.004) c.retired = true;                             // out in its own update, after its call
+      if (rnd() < 0.004) c.finished = true;
+    }
+    trace.push(live.lapped, ...cars.map((c) => c._scWeave));           // what syncScSkill and the next step see
+  }
+  return { trace, outReads };
+}
+
+test("scQueueFrac: one field stamp and one leader order a step answer exactly what a walk per call did", () => {
+  const old = loadSrc(oldQueue), now = loadSrc(open);
+  let before = 0, after = 0, lapped = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    const was = scRace(old, seed), is = scRace(now, seed);
+    // The two modules' live bags start each race alike.
+    for (const R of [old, now]) Object.assign(R.scLive, { on: false, unlap: false, restart: false, cueSet: false, cueProg: 0, lapped: false });
+    assert.deepEqual(is.trace, was.trace, `seed ${seed}`);
+    before += was.outReads; after += is.outReads;
+    if (was.trace.includes(true)) lapped++;
+  }
+  assert.ok(lapped > 50, `anti-vacuity: races with a lapped car: ${lapped}`);
+  assert.ok(after < before * 0.6, `out() reads ${before} -> ${after}`);
+});
+
+test("scQueueFrac: a full field is stamped about three times a step, not once per car", () => {
+  const writes = (src) => {
+    const R = loadSrc(src), total = 5000;
+    let n = 0;
+    const cars = Array.from({ length: 22 }, (_, i) => ({ prog: 20000 - i * 12, _snapProg: 20000 - i * 12, human: i === 8,
+      retired: false, finished: false, get _scWeave() { return 0; }, set _scWeave(v) { n++; } }));
+    R.scLive.on = true;
+    R.beginLineStep(cars);
+    for (const c of cars) R.scQueueFrac(c, cars, total, cars[0], 83);
+    return n;
+  };
+  assert.equal(writes(oldQueue), 22 * 22);
+  assert.ok(writes(open) <= 3 * 22, `${writes(open)} stamps`);
+});
+
+// finishDelay and finishPending before #15005: two walks.
+const O = (() => {
+  const CAP = 75, isOut = (c) => !!(c.finished || c.retired);
+  const classifiedT = (c, at) => (at === undefined ? c.finishT : at) + (c.penalty || 0);
+  function finishPending(cars, raceT, lapsTarget, raceT0) {
+    if (raceT - (raceT0 > 0 ? raceT0 : 0) > 360 * lapsTarget) return false;
+    let running = false, pending = false;
+    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
+      const c = cars[i]; if (!c) continue;
+      if (!isOut(c)) running = true;
+      if (c.finished && !c.retired && raceT < classifiedT(c, c.finishT || 0)) pending = true;
+    }
+    return running && pending;
+  }
+  function finishDelay(cars, raceT, lapsTarget, raceT0, post) {
+    const ran = raceT - (raceT0 > 0 ? raceT0 : 0);
+    let anyHuman = false, humansDone = true, anyFinished = false, running = false, humanFinished = false;
+    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
+      const c = cars[i]; if (!c) continue;
+      if (c.finished) anyFinished = true;
+      else if (!c.retired) running = true;
+      if (!c.human && !c._nHuman) continue;
+      anyHuman = true;
+      if (c.finished && !c.retired) humanFinished = true;
+      if (!isOut(c)) humansDone = false;
+    }
+    const pending = finishPending(cars, raceT, lapsTarget, raceT0);
+    const done = anyHuman && humansDone;
+    if (post && (post.solo || !pending)) {
+      if (!done) post.since = -1;
+      else if (post.since < 0) post.since = raceT;
+    }
+    if (post?.net) {
+      if (!humanFinished) post.first = -1;
+      else if (!(post.first >= 0)) post.first = raceT;
+    }
+    if (pending) return 0;
+    if (done && post?.solo && running) return raceT - post.since < CAP ? 0 : 0.1;
+    if (humanFinished && !done && post?.net) return raceT - post.first < CAP ? 0 : 0.1;
+    if (done) return 2.2;
+    if (!anyHuman && anyFinished) return 3.5;
+    if (ran > 360 * lapsTarget) return 0.1;
+    return 0;
+  }
+  return { finishPending, finishDelay };
+})();
+
+test("finishDelay settles in one walk with the two-walk answer, post bag included", () => {
+  const R = load({ active: () => false });
+  const seen = new Set();
+  for (let seed = 1; seed <= 3000; seed++) {
+    const rnd = rng(seed), laps = 1 + Math.floor(rnd() * 2), T0 = rnd() < 0.2 ? 500 : 0;
+    const cars = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => rnd() < 0.03 ? null
+      : { human: rnd() < 0.25, _nHuman: rnd() < 0.1, finished: false, retired: false, penalty: rnd() < 0.3 ? 5 : undefined });
+    const mode = rnd(), post = mode < 0.2 ? undefined : { solo: mode < 0.6, net: mode >= 0.6 && mode < 0.9, since: -1 };
+    const a = post && { ...post }, b = post && { ...post };
+    for (let step = 0, t = T0 + rnd() * 330 * laps; step < 25; step++, t += rnd() * 12) {
+      for (const c of cars) {
+        if (c && !c.finished && rnd() < 0.08) { c.finished = true; if (rnd() < 0.95) c.finishT = t; }
+        if (c && rnd() < 0.02) c.retired = true;
+      }
+      const want = O.finishDelay(cars, t, laps, T0, a);
+      assert.equal(R.finishDelay(cars, t, laps, T0, b), want, `seed ${seed} step ${step}`);
+      assert.equal(R.finishPending(cars, t, laps, T0), O.finishPending(cars, t, laps, T0));
+      assert.deepEqual(b, a, `post, seed ${seed} step ${step}`);
+      seen.add(want);
+    }
+  }
+  assert.deepEqual([...seen].sort(), [0, 0.1, 2.2, 3.5], "anti-vacuity: every answer was reached");
+  let visits = 0;
+  const field = new Proxy(Array.from({ length: 22 }, () => ({})), { get: (t, k) => { if (/^\d+$/.test(String(k))) visits++; return t[k]; } });
+  R.finishDelay(field, 10, 3, 0, { solo: true, since: -1 });
+  assert.equal(visits, 22, "one walk of the field");
+});
+}

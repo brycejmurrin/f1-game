@@ -67,6 +67,7 @@ const WeatherArc = (function () {
     P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = w1Of(a); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null; P.tauD = tauDOf(a);
     return P;
   }
+  const segN = (a) => a.w0s ? a.w0s.length : RainCells.SEGS;
   function segAt(a, i, n, t) { return RainCells.segWet(segP(a, i), RainCells.segFrac(i, n), t); }
 
   // Price a move off slicks using the wetness of each segment. Grip-limited
@@ -81,7 +82,7 @@ const WeatherArc = (function () {
     if (!forecast) { forecast = []; showerTyreForecast.set(arc, forecast); }
     let gain = forecast[tread];
     if (!gain) {
-      const n = arc.w0s ? arc.w0s.length : RainCells.SEGS;
+      const n = segN(arc);
       gain = new Float64Array(Math.ceil((arc.cell.life + 3 * tauDOf(arc)) / TYRE_FORECAST_STEP) + 1);
       for (let bin = 1; bin < gain.length; bin++) {
         const t = (bin - 0.5) * TYRE_FORECAST_STEP;
@@ -406,7 +407,7 @@ const WeatherArc = (function () {
       }
       if (!a.cell || !hasRC()) return peak;
       const len = G.track && G.track.total;
-      const baseRain = typeof a.i0 === "number" ? a.i0 : intOf(a.from);
+      const baseRain = i0Of(a);
       const frac = Number.isFinite(s) && len > 0 ? s / len : a.cell.c0 + a.cell.v * a.t / a.cell.total;
       return baseRain + (peak - baseRain) * RainCells.strength(a.cell, frac, a.t);
     }
@@ -424,10 +425,9 @@ const WeatherArc = (function () {
     function viewRainfall() { return rainfallAt(G.player && G.player.s); }
     /** The largest |segment − target| of a local arc (the scalar's own gap otherwise). */
     function maxDev(a, target) {
-      if (!(local(a) && hasRC())) return Math.abs(wetness() - target);
-      const g = segs(a);
+      if (!local(a)) return Math.abs(wetness() - target);
       let m = 0;
-      for (let i = 0; i < g.length; i++) m = Math.max(m, Math.abs(g[i] - target));
+      for (const w of segs(a)) m = Math.max(m, Math.abs(w - target));
       return m;
     }
     // What a weather means as wetness, and the tread ladder that splits it:
@@ -450,10 +450,14 @@ const WeatherArc = (function () {
       if (local(a)) return wetInLocal(a);
       if (treadOf(a.w0) >= 1) return 0;
       if (treadOf(w1Of(a)) < 1) return null;
-      let lo = 0, hi = a.dur + 20 * TAU_WET;
-      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (treadOf(wetAt(a, m)) >= 1) hi = m; else lo = m; }
+      return bisect(0, a.dur + 20 * TAU_WET, 40, (t) => treadOf(wetAt(a, t)) >= 1);
+    }
+    /** The instant in (lo, hi] from which `is(t)` holds, by n halvings. */
+    function bisect(lo, hi, n, is) {
+      while (n--) { const m = (lo + hi) / 2; if (is(m)) hi = m; else lo = m; }
       return hi;
     }
+    const meanWet = (a, t) => treadOf(meanAt(a, t)) >= 1;   // the LAP MEAN is inter-wet
     /** game.js trackWetness(): the live road wetness — the LAP MEAN under a
      *  local shower (what tread advice and pit calls read, so a half-wet lap is
      *  a dilemma, not a verdict). No arc → the weather's own value. Cached per
@@ -466,10 +470,10 @@ const WeatherArc = (function () {
         if (w !== _sw) { _sv = wetOf(w); _sw = w; }
         return _sv;
       }
-      if (typeof a.w0 !== "number") adopt(a);
+      own(a);
       if (a._wt !== a.t) {
         a._wt = a.t;
-        if (local(a)) { const g = segs(a); let m = 0; for (let i = 0; i < g.length; i++) m += g[i]; a._w = m / g.length; }
+        if (local(a)) { let m = 0; for (const w of segs(a)) m += w; a._w = m / a._sg.length; }   // a loop: reduce cost 10x, per step
         else a._w = wetAt(a, a.t);
       }
       return a._w;
@@ -481,15 +485,15 @@ const WeatherArc = (function () {
     // not flattened to its mean). Then the road is a grid of RainCells.SEGS
     // segments, each with WeatherArc's exact closed-form lag; otherwise every
     // position reads the one scalar above, exactly as before.
-    const local = (a) => !!a && (!!a.cell || !!a.w0s);
+    const local = (a) => !!(a && (a.cell || a.w0s)) && hasRC();
     /** The segment grid at the arc's own clock, cached per arc.t.
      *  Without the memo, wetnessAt rebuilt SEGS per car; netplay shares raceT +
-     *  plan only, never `_sg` (#4270). */
+     *  plan only, never `_sg` (#4270). `_sm` is RainCells.grid's memo, sized with the grid. */
     function segs(a) {
       if (a._st !== a.t || !a._sg) {
-        const n = a.w0s ? a.w0s.length : RainCells.SEGS;
-        const g = a._sg && a._sg.length === n ? a._sg : new Float64Array(n);
-        for (let i = 0; i < n; i++) g[i] = segAt(a, i, n, a.t);
+        const n = segN(a);
+        const g = a._sg?.length === n ? a._sg : (a._sm = new Float64Array(9 + n * 5), new Float64Array(n));
+        RainCells.grid(segP(a, 0), a.w0s, a.t, g, a._sm);
         a._sg = g; a._st = a.t;
       }
       return a._sg;
@@ -499,8 +503,8 @@ const WeatherArc = (function () {
     function wetnessAt(s, x) {
       const a = arc, len = G.track && G.track.total;
       let w = wetness();
-      if (local(a) && hasRC() && len > 0 && Number.isFinite(s)) {
-        if (typeof a.w0 !== "number") adopt(a);
+      if (local(a) && len > 0 && Number.isFinite(s)) {
+        own(a);
         w = RainCells.sample(segs(a), s / len);
       }
       const k = grooveK(s);
@@ -523,10 +527,10 @@ const WeatherArc = (function () {
     function grooveOf(a, s) {
       const len = G.track && G.track.total;
       if (!hasRC()) return 0;
-      const n = a.w0s ? a.w0s.length : local(a) ? RainCells.SEGS : 1;
-      if (a._kt !== a.t || !a._kg || a._kg.length !== n) {
-        if (typeof a.w0 !== "number") adopt(a);
-        const g = a._kg && a._kg.length === n ? a._kg : new Float64Array(n), t = Math.max(0, a.t), run = Math.min(t, DRYLINE_FADE_S);
+      const n = local(a) ? segN(a) : 1;
+      if (a._kt !== a.t || a._kg?.length !== n) {
+        own(a);
+        const g = a._kg?.length === n ? a._kg : new Float64Array(n), t = Math.max(0, a.t), run = Math.min(t, DRYLINE_FADE_S);
         for (let i = 0; i < n; i++) {
           const k0 = a.k0s ? a.k0s[i % a.k0s.length] : a.k0 ?? 1;
           g[i] = Math.min(1, Math.max(0, (k0 * (DRYLINE_FADE_S - run) + run - RainCells.wettingS(segP(a, i), RainCells.segFrac(i, n), t, DRYLINE_FADE_S)) / DRYLINE_FADE_S));
@@ -548,26 +552,18 @@ const WeatherArc = (function () {
       const p = G.player;
       return p && Number.isFinite(p.s) ? wetnessAt(p.s, p.x) : wetness();
     }
-    /** The wettest segment: what the SKY shows (a shower anywhere darkens the
-     *  circuit's one sky) and what ends a local arc once it has dried. */
-    function wetMax(a) {
-      const g = segs(a);
-      let m = 0;
-      for (let i = 0; i < g.length; i++) if (g[i] > m) m = g[i];
-      return m;
-    }
     /** Per-sector picture for the engineer / forecast: [{sector, wet, raining}],
      *  1-based on the circuit's own splits. null when the rain is lap-wide. */
     function rainSectors() {
       const a = arc;
-      if (!local(a) || !hasRC()) return null;
-      if (typeof a.w0 !== "number") adopt(a);
+      if (!local(a)) return null;
+      own(a);
       const def = G.track && G.track.def;
-      return RainCells.sectors(segs(a), a.cell, a.t, def && def.sectors);
+      return RainCells.sectors(segs(a), a.cell, a.t, def?.sectors);
     }
     /** The LAP MEAN of a local arc's segments, `t` s in. */
     function meanAt(a, t) {
-      const n = a.w0s ? a.w0s.length : RainCells.SEGS;
+      const n = segN(a);
       let m = 0;
       for (let i = 0; i < n; i++) m += segAt(a, i, n, t);
       return m / n;
@@ -577,15 +573,10 @@ const WeatherArc = (function () {
      *  shower never wets enough of the lap. The mean rises then falls (the
      *  shower passes), so a 2 s scan finds the bracket and bisection the edge. */
     function wetInLocal(a) {
-      const mean = (t) => meanAt(a, t);
-      if (treadOf(mean(0)) >= 1) return 0;
+      if (meanWet(a, 0)) return 0;
       const end = (a.cell ? a.cell.life : a.dur) + 10 * TAU_WET;
       for (let t = 2; t <= end; t += 2) {
-        if (treadOf(mean(t)) >= 1) {
-          let lo = t - 2, hi = t;
-          for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (treadOf(mean(m)) >= 1) hi = m; else lo = m; }
-          return hi;
-        }
+        if (meanWet(a, t)) return bisect(t - 2, t, 30, (m) => meanWet(a, m));
       }
       return null;
     }
@@ -594,20 +585,20 @@ const WeatherArc = (function () {
      *  the cloud; past cell.life every segment only dries, so an inter-wet road there has one crossing. */
     function dryInLocal(a) {
       if (!a.cell || !hasRC() || !(a.wetIn > 0) || treadOf(a.w0) >= 1) return null;
-      const wet = (t) => treadOf(meanAt(a, t)) >= 1;
       let lo = a.cell.life, hi = lo + 10 * tauDOf(a);
-      if (!wet(lo)) { do { hi = lo; lo = Math.max(a.wetIn, lo - 2); } while (lo > a.wetIn && !wet(lo)); }
-      for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (wet(m)) lo = m; else hi = m; }
-      return hi;
+      if (!meanWet(a, lo)) { do { hi = lo; lo = Math.max(a.wetIn, lo - 2); } while (lo > a.wetIn && !meanWet(a, lo)); }
+      return bisect(lo, hi, 30, (m) => !meanWet(a, m));
     }
     // An arc assigned from outside (G.weatherArc = a restored tuner snapshot).
-    function adopt(a) {
+    function own(a) {
+      if (typeof a.w0 === "number") return;
       a.w0 = wetOf(a.from); a.seq = a.seq || arcSeq(a.from, a.to); a.wetIn = wetInOf(a); a.dryIn = dryInLocal(a);
-      if (typeof a.i0 !== "number") a.i0 = intOf(a.from);
+      a.i0 = i0Of(a);
     }
+    const i0Of = (a) => typeof a.i0 === "number" ? a.i0 : intOf(a.from);
     /** The arc's atmospheric intensity at progress f (0..1). */
     const intAt = (a, f) => {
-      const i0 = typeof a.i0 === "number" ? a.i0 : intOf(a.from);
+      const i0 = i0Of(a);
       if (a.cell && a.t >= a.cell.life) return i0;   // the shower has passed: no cloudburst over a drying road
       return i0 + (intOf(a.to) - i0) * f;
     };
@@ -639,7 +630,7 @@ const WeatherArc = (function () {
         return null;
       }
       const t0 = (typeof G.raceT === "number" && G.state !== "race") ? 0 : now();
-      const w0s = live && local(arc) && hasRC() ? Float64Array.from(segs(arc)) : null;
+      const w0s = live && local(arc) ? Float64Array.from(segs(arc)) : null;
       // Keep a bounded snapshot of the cloud as well as the surface on a local
       // re-target, so rain does not suddenly appear over the dry sectors.
       const r0s = w0s && G.track ? Float64Array.from({ length: 128 }, (_, i) => rainfallAt(RainCells.segFrac(i, 128) * G.track.total)) : null;
@@ -670,14 +661,14 @@ const WeatherArc = (function () {
       if (dt > 0) ownT += dt;
       if (G.headlessMode) syncWetness(dt, !dt);   // headless step(0) is the agent's explicit settle
       if (!arc) return;
-      if (typeof arc.w0 !== "number") adopt(arc);
+      own(arc);
       // Progress is READ off the shared clock, never summed. A written arc.t
       // (a test, the tuner, a seek) re-bases t0 so the poke sticks.
       if (arc.t0 == null || arc.t !== arc._tt) arc.t0 = now() - (arc.t || 0);
       arc.t = arc._tt = Math.max(-(arc.start || 0), now() - arc.t0);
       const f = progress(arc);
-      const loc = local(arc) && hasRC();
-      const w = loc ? wetMax(arc) : wetness();   // a local shower: the sky shows its wettest segment
+      const loc = local(arc);
+      const w = maxDev(arc, 0);   // the road's wetness; a local shower's WETTEST segment (a shower anywhere darkens the one sky)
       const want = stageFor(arc, w, f);
       if (G.raceWeather !== want) { setWeatherLive(want, true); G.announce("WEATHER: " + want.toUpperCase(), 2, "info"); }
       // Drops and audio follow the cloud; the wet road and spray persist.
@@ -763,8 +754,8 @@ const WeatherArc = (function () {
     function sectorWetness(out) {
       out = out || new Float64Array(WET_SEGS);
       const a = arc;
-      if (local(a) && hasRC()) {
-        if (typeof a.w0 !== "number") adopt(a);
+      if (local(a)) {
+        own(a);
         const g = segs(a);
         for (let i = 0; i < WET_SEGS; i++) out[i] = g.length === WET_SEGS ? g[i] : RainCells.sample(g, (i + 0.5) / WET_SEGS);
       } else {

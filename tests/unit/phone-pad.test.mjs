@@ -2411,7 +2411,7 @@ function wakePad(over = {}, extra = {}) {
   };
   sb.window = sb;
   if (extra.location) sb.location = extra.location;
-  if (extra.sensor) { sb.DeviceOrientationEvent = {}; sb.TiltRoll = TiltRoll; }
+  if (extra.sensor) { sb.DeviceOrientationEvent = extra.sensor === true ? {} : extra.sensor; sb.TiltRoll = TiltRoll; }
   const ctx = vm.createContext(sb);
   // controller.html's order: NetBytes first (PhonePadCodec.makePeerId binds it at call time).
   for (const f of ["js/net/bytes.js", "js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
@@ -2432,7 +2432,7 @@ function wakePad(over = {}, extra = {}) {
     return { releases: 0, addEventListener(_t, fn) { onRelease = fn; },
       release() { this.releases++; return Promise.resolve(); }, signal() { if (onRelease) onRelease(); } };
   };
-  return { ctl, dom, requests, transports, timeouts, lock, doc: sb.document, fire: (t, e) => { for (const fn of events[t] || []) fn(e); } };
+  return { ctl, dom, requests, transports, timeouts, lock, doc: sb.document, count: (t) => (events[t] || []).length, fire: (t, e) => { for (const fn of events[t] || []) fn(e); } };
 }
 
 test("phone wake lock is released on pairing failure, including acquisition arriving after failure", async () => {
@@ -2731,6 +2731,23 @@ test("requestSensor attaches deviceorientation once across arm + connect (D·W18
     for (const [key, old] of Object.entries(previous)) {
       if (old === undefined) delete globalThis[key]; else globalThis[key] = old;
     }
+  }
+});
+
+test("a refused motion permission leaves the phone page without a sensor listener, and a later grant attaches one", async () => {
+  const refusals = {
+    denied: () => Promise.resolve("denied"),
+    rejected: () => Promise.reject(new Error("NotAllowedError")),
+    thrown: () => { throw new Error("NotAllowedError"); },
+  };
+  for (const [name, refuse] of Object.entries(refusals)) {
+    let answer = refuse;
+    const h = wakePad({}, { sensor: { requestPermission: () => answer() } });
+    assert.equal(await h.ctl.armSensor(), false, name + ": no data to expect");
+    assert.equal(h.count("deviceorientation"), 0, name + ": nothing attached");
+    answer = () => Promise.resolve("granted");
+    assert.equal(await h.ctl.armSensor(), true, name + ": the next tap can still grant it");
+    assert.equal(h.count("deviceorientation"), 1, name + ": and attaches once");
   }
 });
 

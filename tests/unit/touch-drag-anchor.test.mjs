@@ -95,10 +95,15 @@ function boot({ dragAnchor = true } = {}) {
   const Input = vm.runInContext("Input", ctx);
   const canvasL = {};
   const canvas = Object.assign(mkEl("game"), {
-    addEventListener: (t, f) => { (canvasL[t] ||= []).push(f); },
+    addEventListener: (t, f, opts) => { (canvasL[t] ||= []).push({ f, passive: !!(opts && opts.passive) }); },
   });
   Input.init(canvas);
-  const onCanvas = (t, e) => (canvasL[t] || []).forEach((f) => f(Object.assign({ preventDefault() {} }, e)));
+  // As in a browser, preventDefault() from a passive listener does nothing. Returns whether the default was cancelled.
+  const onCanvas = (t, e) => {
+    let prevented = false;
+    for (const { f, passive } of canvasL[t] || []) f({ cancelable: true, preventDefault() { if (!passive) prevented = true; }, ...e });
+    return prevented;
+  };
   return { Input, onCanvas, dragEl, classOn, sb, listeners, clock };
 }
 
@@ -115,6 +120,16 @@ test("anchor sits at touch-down X and Y", () => {
   assert.ok(classOn.has("on"));
   assert.equal(dragEl.style.left, "220px");
   assert.equal(dragEl.style.top, "410px");
+});
+
+test("a steering drag cancels the page's own scroll and zoom on every touch event (#14935 B5)", () => {
+  const { Input, onCanvas } = boot();
+  Input.setSteerMode("touch");
+  const at = (clientX) => ({ changedTouches: [{ identifier: 1, clientX, clientY: 200 }] });
+  assert.equal(onCanvas("touchmove", at(150)), false, "a move that is not a steering drag is left alone");
+  assert.equal(onCanvas("touchstart", at(180)), true, "touchstart");
+  assert.equal(onCanvas("touchmove", at(260)), true, "touchmove");
+  assert.equal(onCanvas("touchend", at(260)), true, "touchend");
 });
 
 test("offset dot tracks horizontal drag and clamps at full lock", () => {

@@ -240,13 +240,18 @@ test("a source file's own unit test is in a group that editing it selects", () =
       home.get(b).push(name.replace(/^test:/, ""));
     }
   }
-  const walk = (d, out = []) => {
-    for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
+  // Every module kind counts, not only .js (deep-test-truth R4). js/ ships no .mjs today, so a fixture tree proves the walk.
+  const walk = (d, root = ROOT, out = []) => {
+    for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) {
       const p2 = `${d}/${e.name}`;
-      if (e.isDirectory()) walk(p2, out); else if (/\.[cm]?js$/.test(e.name)) out.push(p2);
+      if (e.isDirectory()) walk(p2, root, out); else if (/\.[cm]?js$/.test(e.name)) out.push(p2);
     }
     return out;
   };
+  const fixture = mkTmpDir("pick-walk-");
+  fs.mkdirSync(path.join(fixture, "src/sub"), { recursive: true });
+  for (const f of ["a.js", "sub/b.mjs", "sub/c.cjs", "sub/d.json"]) fs.writeFileSync(path.join(fixture, "src", f), "");
+  assert.deepEqual(walk("src", fixture).sort(), ["src/a.js", "src/sub/b.mjs", "src/sub/c.cjs"], "the walk skips a module kind");
   // A basename can COLLIDE without being a claim, and one does:
   // tests/specs/presets.spec.js is the STEERING presets (RELAX/STANDARD/PRO,
   // owned by js/input/steer-tuning.js, which has no same-named source file at
@@ -257,8 +262,6 @@ test("a source file's own unit test is in a group that editing it selects", () =
   // another domain is not, and the difference has to be written down somewhere.
   const HOMONYMS = new Set(["js/lighting/presets.js"]);
   const sources = walk("js");
-  // The walk reads every module kind under js/, not only .js (deep-test-truth R4): pack-index.mjs was skipped.
-  assert.notEqual(sources.filter((f) => /\.mjs$/.test(f)).length, 0, "the js/ walk skipped .mjs sources (js/assets/pack-index.mjs)");
   const bad = [];
   for (const src of sources) {
     if (src.includes("/vendor/") || HOMONYMS.has(src)) continue;

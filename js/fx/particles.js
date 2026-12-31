@@ -471,8 +471,56 @@ const Particles = (function () {
     return d >= LENS_FADE_FAR ? 1 : d <= LENS_FADE_NEAR ? 0 : (d - LENS_FADE_NEAR) / (LENS_FADE_FAR - LENS_FADE_NEAR);
   }
   const unclipped = [0, 0, 0, 0], lastPlane = new Float64Array(4);
-  function draw(nearPlane) {
-    _draw(nearPlane);
+  // Sample the nearest floodlights on expansion, once per water quad. Reuse
+  // frame-lights' already scaled RGB, range and cone (15 floats per light).
+  // The rain box is only 18 m wide; spray reaches farther down the road.
+  // Keep the shader's hemisphere and fog, and never add opacity or a pass.
+  const waterRGB = [0, 0, 0];
+  // A sparse track can fit every lamp in the frame and bypass the renderer's
+  // distance sort. Rank offsets once per expansion, leaving frame.lights intact.
+  const waterOffsets = new Uint32Array(16), waterDist = new Float64Array(16);
+  function rankWaterLights(lamps, eye) {
+    let n = 0;
+    for (let i = 0; i < lamps.length; i += 15) {
+      const x = lamps[i] - eye[0], y = lamps[i + 1] - eye[1], z = lamps[i + 2] - eye[2];
+      const d = x * x + y * y + z * z;
+      if (n === waterOffsets.length && d >= waterDist[n - 1]) continue;
+      let j = Math.min(n, waterOffsets.length - 1);
+      while (j > 0 && d < waterDist[j - 1]) {
+        waterDist[j] = waterDist[j - 1]; waterOffsets[j] = waterOffsets[j - 1]; j--;
+      }
+      waterDist[j] = d; waterOffsets[j] = i;
+      if (n < waterOffsets.length) n++;
+    }
+  }
+  function waterLight(lamps, x, y, z, streak) {
+    let r = 0, g = 0, b = 0;
+    const end = Math.min(lamps.length / 15, streak ? 6 : waterOffsets.length);
+    for (let j = 0; j < end; j++) {
+      const i = waterOffsets[j];
+      const dx = x - lamps[i], dy = y - lamps[i + 1], dz = z - lamps[i + 2];
+      const d2 = dx * dx + dy * dy + dz * dz, range = lamps[i + 6];
+      if (d2 >= range * range || !(range > 0)) continue;
+      const cos = (dx * lamps[i + 7] + dy * lamps[i + 8] + dz * lamps[i + 9]) / Math.sqrt(d2 + 0.01);
+      const outer = lamps[i + 11];
+      const beam = _clamp01((cos - outer) / Math.max(0.01, lamps[i + 10] - outer));
+      const edge = 1 - d2 / (range * range);
+      const k = beam * beam * (3 - 2 * beam) * edge * edge;
+      r += lamps[i + 3] * k; g += lamps[i + 4] * k; b += lamps[i + 5] * k;
+    }
+    // Preserve fixture colour under a dense bank with a common soft cap.
+    const gain = (streak ? 0.72 : 0.38) / (4 + Math.max(r, g, b));
+    waterRGB[0] = r * gain; waterRGB[1] = g * gain; waterRGB[2] = b * gain;
+    return waterRGB;
+  }
+  let lastWaterSet;
+  function draw(nearPlane, frame) {
+    const styled = frame && frame.weatherStyle;
+    const lamps = styled && frame.lights && frame.lights.length ? frame.lights : null;
+    // A paused tuner edit can move a lamp's level without moving the eye.
+    const set = lamps ? frame.lampSetGen ?? 0 : null;
+    if (set !== lastWaterSet) { lastWaterSet = set; _dirty = _rainDirty = true; }
+    _draw(nearPlane, lamps, styled, frame && frame.eye);
     if (!_prime || !_gfx || !_gfx.drawParticles || !MAX) return;
     _prime = false;
     if (!_lastPa) { _vertA.fill(0, 0, 60); _gfx.drawParticles(_vertA, 60, false, true); }
@@ -485,7 +533,7 @@ const Particles = (function () {
     for (let i = 0; i < n; i++) if (_curtain[i] !== prev[i]) return true;
     return false;
   }
-  function _draw(nearPlane) {
+  function _draw(nearPlane, lamps, styled, eye) {
     // The shower draws only on a frame its owner advanced it (rainUpdate, which
     // game.js calls only while the road is wet): a field nobody updates is a
     // frozen box of streaks at a stale eye — what a drying weather arc left
@@ -525,6 +573,8 @@ const Particles = (function () {
     // pool under a live shower has nothing to expand either).
     const clean = !_dirty && !_flareDirty && (_lastPa || _lastPb || (!_n && !_flN));
     const alphaDirty = !clean && _dirty;
+    if (lamps && ((alphaDirty && _n) || (_rainDirty && hasRain && !_rainSnow)))
+      rankWaterLights(lamps, eye || _rainEye);
     if (clean) _statSkip++;
     else {
       _statExpand++;
@@ -543,7 +593,10 @@ const Particles = (function () {
         const size = _sz[i] + _grw[i] * _age[i];
         if (behindNear(nearPlane, _px[i], _py[i], _pz[i], size)) continue;
         if (_add[i]) pb = quad(_vertB, pb, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
-        else pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
+        else if (_spr[i] && lamps) {
+          const l = waterLight(lamps, _px[i], _py[i], _pz[i], false);
+          pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i] + l[0], _cg[i] + l[1], _cb[i] + l[2], size, alpha);
+        } else pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
       }
       for (let f = 0; f < _flN; f++) {
         const o = f * 8;
@@ -567,7 +620,7 @@ const Particles = (function () {
       _rainDirty = false; _statRx++;
       if (_vertR.length < cf + _rainN * FLOATS_PER) _vertR = new Float32Array(cf + _rainN * FLOATS_PER);
       if (cf) _vertR.set(_curtain.subarray(0, cf));
-      _lastPr = rainLive ? rainFill(_vertR, cf) : cf;
+      _lastPr = rainLive ? rainFill(_vertR, cf, lamps, styled) : cf;
       _statUpload += _lastPr;
     }
     if (_lastPr) _gfx.drawParticles(_vertR, _lastPr, false, rd, 2);
@@ -743,7 +796,7 @@ const Particles = (function () {
   // velocity is its finite difference, and a cut (> 40 m in one frame) resets
   // it rather than painting one frame of 4 km/h streaks. Render-only: reads the
   // handed-in eye, never writes physics state.
-  function rainUpdate(dt, eye, raining, camera, cut = false) {
+  function rainUpdate(dt, eye, raining, camera, cut = false, style) {
     if (!_rainN || !_rainOn || !eye) return;
     if (!(dt > 0)) dt = 0;
     if (dt > 0.1) dt = 0.1;      // tab-back / hitch: don't teleport the field
@@ -781,6 +834,12 @@ const Particles = (function () {
     _windX = Math.cos(wd) * wk; _windZ = Math.sin(wd) * wk;
     const wind = typeof Wind !== "undefined" && Wind.state ? Wind.state() : null;
     if (wind && wind.on) { _windX = wind.wx / 8 * wk / 0.18; _windZ = wind.wz / 8 * wk / 0.18; }
+    // Surface wind and the tuner's explicit bearing take priority. Without
+    // either, follow the sky (positive texture drift moves clouds backwards).
+    else if (style && !_rainSnow && (LT.windDir ?? 35) === 35) {
+      const speed = Math.hypot(style.windX, style.windZ);
+      if (speed > 0) { _windX = -wk * style.windX / speed; _windZ = -wk * style.windZ / speed; }
+    }
     const shown = _rainShown();
     // Hidden drops do not advance while shedding; re-scatter only the returning
     // tail on a shed transition so stale offsets never pop into view.
@@ -808,7 +867,7 @@ const Particles = (function () {
   // velocity (half-length) and across it (half-width, facing the eye).
   // No 3-argument Math.hypot in here: it allocates per call in V8 (#7478; source-pinned).
   const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
-  function rainFill(out, p) {
+  function rainFill(out, p, lamps, styled) {
     if (!_rainN || !_rainOn || !_rainEyeOk) return p;
     const LT = _lt();
     // APEX rainHi: each streak 1.6x wider, 1.3x longer and denser; the drop count, wetCap and MAX are untouched. Off,
@@ -848,14 +907,20 @@ const Particles = (function () {
       // TypedArray OOB stores are silent no-ops — refuse rather than corrupt.
       if (p + FLOATS_PER > out.length) break;
       const cx = ex + tx, cy = ey + ty, cz = ez + tz;
+      const water = styled && !_rainSnow;
+      const l = water && lamps ? waterLight(lamps, cx, cy, cz, true) : null;
+      // Use the projection of the apparent velocity across the eye ray.
+      // A long transverse streak has less dwell time per pixel, so taper
+      // the trailing end more than on a nearly head-on or drizzling drop.
+      const taper = water ? rl / dist * (0.10 + 0.16 * _rainTone) : 0;
       for (let v = 0; v < 12; v += 2) {
         const kx = _CORNERS[v], ky = _CORNERS[v + 1];
         out[p++] = kx; out[p++] = ky;
         out[p++] = cx + dx * hl * ky + rx * hw * kx;
         out[p++] = cy + dy * hl * ky + ry * hw * kx;
         out[p++] = cz + dz * hl * ky + rz * hw * kx;
-        out[p++] = cr; out[p++] = cg; out[p++] = cb;
-        out[p++] = 0; out[p++] = a;                            // size 0: the shader adds nothing to the expanded corner
+        out[p++] = cr + (l ? l[0] : 0); out[p++] = cg + (l ? l[1] : 0); out[p++] = cb + (l ? l[2] : 0);
+        out[p++] = 0; out[p++] = ky < 0 ? a * (1 - taper) : a;  // size 0: pre-expanded corner
       }
     }
     return p;

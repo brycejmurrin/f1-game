@@ -10,6 +10,7 @@ Before ending a turn waiting on a dependency, record its merge wake in your Hand
 - When the host has no subscription
 - A refused subscription
 - Codex and Cursor
+- Antigravity cloud (Remote Agents)
 
 ## Claude cloud
 
@@ -115,3 +116,17 @@ Before acting, confirm the live Codex lease on the PR, the current full PR head,
 If the lease belongs to another owner or either SHA differs from the relay, leave the event for the current owner
 or discard it as superseded. For a matching head, verify the verdict with one
 `node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once` checkpoint and follow Steward's CI rules.
+
+## Antigravity cloud (Remote Agents)
+
+- **CI wake:** Antigravity has no PR-subscription tool. Use `create_trigger` (`schedule_type: "one_off"`,
+  `resume_current_conversation: true`) for the one ≤ 50 min timed check-in per push or awaited dispatch (AGENTS.md
+  rule 13), re-armed only after a state change and removed with `delete_trigger` at `land`.
+- **Per-wake checkpoint:** run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` once (step 3
+  above); never run a shell poll loop or `sleep`.
+- **Background runs:** `run_command` with `WaitMsBeforeAsync` wakes the turn automatically when the background task
+  exits, so no polling or `wait-for.mjs` loop is needed while the local floor runs; use `manage_task` only for
+  `status`, `send_input` or `kill`.
+- **Tools in cloud VMs:** `.agents/mcp_config.json` stdio servers load only in local trusted workspaces. In cloud VMs
+  use the shell wrappers (`node tools/mcp/lsp-mcp.mjs …`, `bash tools/mcp/apex-tools-mcp.sh call …`) and the built-in
+  `chrome-devtools-plugin` MCP (one browser at a time, AGENTS.md rule 5).
