@@ -3054,7 +3054,7 @@ test("fix 70: a newer local season survives an older file's season", async () =>
 
 // #5992: the settings file's `progress` section (js/ui/progress-backup.js rides LAZY_SAVES_DATA before the body).
 function loadProgressBackup(ctx) {
-  for (const path of ["js/race/mastery-store.js", "js/ui/progress-backup.js"]) {
+  for (const path of ["js/car/ghost-share.js", "js/race/mastery-store.js", "js/ui/progress-backup.js"]) {
     vm.runInContext(read(path), ctx, { filename: absSrc(path) });
   }
 }
@@ -3157,7 +3157,7 @@ test("retrying a mixed settings and progress backup saves cache-only merges befo
   const samples = [0, 1, 2, 3, 4, 5, 6, 7];
   const progress = {
     circuitMastery: { version: 1, entries: [{ key: "monza:lap:all", best: 81, completed: 2 }] },
-    ghosts: { monza: { time: 80, t: samples, s: samples, x: samples.map(() => 0) } },
+    ghosts: { monza: { time: 7, t: samples, s: samples, x: samples.map(() => 0) } },
     onboardRaces: 4,
   };
   const file = { format: b.SettingsExport.FORMAT, settings: { audio: { volMusic: 0.8 } }, progress };
