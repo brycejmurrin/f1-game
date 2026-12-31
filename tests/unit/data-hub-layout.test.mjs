@@ -194,11 +194,21 @@ test("gap 23: SETTINGS › HIGH CONTRAST solidifies the hub card, as the OS pref
   assert.ok(!inGame.context.some((c) => /^@media/.test(c)), "unconditional: the setting, not a media query, decides: " + JSON.stringify(inGame.context));
 });
 
-test("tall-narrow WATCH & DRIVE tab compacts picker and pins replay actions (#13412)", () => {
-  assert.match(
-    DATA_CSS,
-    /body\[data-shape="tall"\]\[data-width="narrow"\]\s+#datahub:has\(#dh-tab-race\[aria-selected="true"\]\)\s*\{[\s\S]*?\[data-hub-part="replay"\]\s*\{[^}]*position:\s*sticky[\s\S]*?\[data-hub-part="pit-duel"\]\s*\{[^}]*display:\s*none/,
-  );
+test("tall-narrow WATCH & DRIVE pins the replay actions and hides no race choice (#13412, #16083)", () => {
+  const block = DATA_CSS.match(/body\[data-shape="tall"\]\[data-width="narrow"\]\s+#datahub:has\(#dh-tab-race\[aria-selected="true"\]\)\s*\{[\s\S]*?\n\}/)?.[0];
+  assert.ok(block, "the narrow upright block");
+  assert.match(block, /\[data-hub-part="replay"\]\s*\{[^}]*position:\s*sticky/);
+  const hidden = [...block.matchAll(/([^{};]+)\{[^{}]*display:\s*none[^{}]*\}/g)].map((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, "").trim());
+  assert.deepEqual(hidden, [".dh-lr-meta", '[data-hub-part="watch-race"] > .dh-live-sub', '[data-hub-part="drive-race"] > .dh-live-sub'],
+    "only descriptions are hidden, never a control");
+});
+
+// #16083 D1: the card is zoomed, so 880px painted 616px at UI SIZE 70 on an 852px phone.
+test("the hub card has no fixed pixel height on a touch screen; a mouse keeps its 880px limit", () => {
+  const heights = cssRules(fs.readFileSync(path.join(ROOT, "css/screen-arranger.css"), "utf8"))
+    .filter((r) => r.selector.trim() === "#datahub > .dh-card" && r.decls.has("height"));
+  const mouse = (r) => r.context.some((c) => /\(pointer:\s*fine\)/.test(c));
+  assert.deepEqual(heights.map((r) => [mouse(r), r.decls.get("height")]), [[false, "100%"], [true, "min(880px, 100%)"]]);
 });
 
 test("mobile-ui: ICS row share in data.css; the howto/quali/install overrides are NOT in route-loaded data.css", () => {
