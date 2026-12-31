@@ -91,8 +91,8 @@ var PitStrategy = (function () {
       if (live) _cmp.held.add(c); return live || _cmp.held.has(c);
     }
     /** Racing laps still owed including the lap the car is ON: `c.lap` counts S/F crossings (grid 0; the winner
-     *  flags at lapsTarget+1). lapsTarget - lap was one short of the flag; think's fits guard adds this lap only when a stop is pulled forward of the plan. */
-    function lapsToFlag(c) { return Math.max(0, (G.lapsTarget || 0) - ((c && c.lap) || 0) + 1); }
+     *  flags at lapsTarget+1). A lapped car's count ends at its first crossing after the leader's flag (AiPitWall.lapsRemaining, #16068). */
+    function lapsToFlag(c) { return c ? AiPitWall.lapsRemaining(c, G.lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total) : 0; }
     /** The player still owes the second compound with the race nearly run. */
     function owesCompound(c) {
       // The log is the cheap half: a car that has already run two drys (or a boot with no SportingRegs) must not sample the flag or the weather.
@@ -166,7 +166,7 @@ var PitStrategy = (function () {
     function nextSetFits(c) {
       const next = nextFor(c), plan = c.pitPlan, lap = c.lap || 0, due = plan ? plan.lapsAt[c.pitStops || 0] : null;
       const after = plan && next && !(next.tread > 0) ? plan.lapsAt[(c.pitStops || 0) + 1] : null;
-      const need = after != null ? after - lap : (G.lapsTarget || 0) - lap + (due == null || due > lap ? 1 : 0);
+      const need = after != null ? after - lap : lapsToFlag(c) - 1 + (due == null || due > lap ? 1 : 0);
       return !next || !(next.life > 0) || need <= G.tyres.planLaps(next.life, G.lapsTarget) / ((plan && plan.loadK) || 1) * 1.1;
     }
     /** The player's plan, read for the HUD: the stops, the next box lap and how the race stands against it. Pure of the DOM; hud.js paints it. */
@@ -214,7 +214,7 @@ var PitStrategy = (function () {
       return AiPitWall.replan(c, {
         persona: c.human ? "player" : "ai", lifeOf: catalogueLife,
         wantTread: recommendedTread(c),
-        laps: G.lapsTarget,
+        laps: G.lapsTarget, leader: G.ranked && G.ranked[0], track: G.track,
         tyres: G.tyres,
         nextTyre: (car) => nextFor(car) || car.tyre,
         compoundRule: (n) => twoCompoundRule(n),
@@ -257,7 +257,7 @@ var PitStrategy = (function () {
       return AiPitWall.treadAhead(arc, c.tyre.tread || 0, want, entry, finish, lossS(), entryPaid);
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
-      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null, arc: null, refLapS: referenceLapS };
+      track: null, cars: null, leader: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null, arc: null, refLapS: referenceLapS };
     function think(c) {
       const plan = c && c.pitPlan;
       if (c && c.pitNext && !c.human && !c.local) refreshAiNext(c);   // armed, before the early return below
@@ -274,7 +274,7 @@ var PitStrategy = (function () {
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
       const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
       w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _sm.wetLast;
-      w.track = G.track; w.cars = G.cars; w.tyres = G.tyres; w.arc = G.weatherArc;
+      w.track = G.track; w.cars = G.cars; w.leader = G.ranked && G.ranked[0]; w.tyres = G.tyres; w.arc = G.weatherArc;
       const trackM = w.track && w.track.total;
       w.treadLapsLeft = wrongTread && trackM > 0
         ? Math.max(0, lapsToFlag(c) - (clamp(c.s, 0, trackM) + (toService ? toService(c) : 0)) / trackM) : null;
