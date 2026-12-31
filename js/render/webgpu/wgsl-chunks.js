@@ -112,18 +112,18 @@ fn matWallLike(mid: i32) -> bool {
 fn matBumpHeight(mid: i32, uv: vec2<f32>) -> f32 {
   let hc = uv.x; let y = uv.y;
   if (mid == 1) {
-    let seam = smoothstep(0.05, 0.0, abs(fract(y / 1.25) - 0.5) - 0.46);
+    let seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(y / 1.25) - 0.5) - 0.46);
     return svnoise(uv * 6.0) * 0.6 - seam * 0.5;
   } else if (mid == 2) {
     let ch = 0.20; let bl = 0.42; let mort = 0.06;
     let row = floor(y / ch); let off = (row % 2.0) * 0.5 * bl;
     let bx = fract((hc + off) / bl); let by = fract(y / ch);
-    let joint = max(smoothstep(mort, 0.0, min(bx, 1.0 - bx) * bl),
-                    smoothstep(mort, 0.0, min(by, 1.0 - by) * ch));
+    let joint = max(1.0 - smoothstep(0.0, mort, min(bx, 1.0 - bx) * bl),
+                    1.0 - smoothstep(0.0, mort, min(by, 1.0 - by) * ch));
     return (1.0 - joint) * 0.5 + svnoise(vec2<f32>(floor((hc + off) / bl), row) * 4.0) * 0.10;
   } else if (mid == 4) { return svnoise(vec2<f32>(hc * 55.0, y * 3.0)) * 0.3;
   } else if (mid == 5) {
-    let seam = smoothstep(0.05, 0.0, abs(fract(hc / 0.35) - 0.5) - 0.46);
+    let seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(hc / 0.35) - 0.5) - 0.46);
     return (1.0 - seam) * 0.4 + svnoise(vec2<f32>(hc * 3.0, y * 22.0)) * 0.16;
   } else if (mid == 6) { return svnoise(uv * 3.2) * 0.5 + svnoise(uv * 11.0) * 0.3;
   } else if (mid == 7) { return sin(hc * 38.0) * 0.15 + sin(y * 38.0) * 0.15;
@@ -276,7 +276,7 @@ fn applyMaterial(mid: i32, albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<
     if (near > 0.0) {
       albedo = albedo * (1.0 + (svnoise(vec2<f32>(hc, y) * 6.0) - 0.5) * 0.10 * near);
       if (wall) {
-        albedo = albedo * (1.0 - smoothstep(max(0.05, fwY / 1.25), 0.0, abs(fract(y / 1.25) - 0.5) - 0.46) * 0.14 * near);
+        albedo = albedo * (1.0 - (1.0 - smoothstep(0.0, max(0.05, fwY / 1.25), abs(fract(y / 1.25) - 0.5) - 0.46)) * 0.14 * near);
       }
     }
     rough = min(1.0, rough + 0.08 * far);
@@ -288,8 +288,8 @@ fn applyMaterial(mid: i32, albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<
     if (near > 0.0) {
       let bx = fract((hc + off) / bl); let by = fract(y / ch);
       let mortAA = max(mort, max(fwHc, fwY));
-      let joint = max(smoothstep(mortAA, 0.0, min(bx, 1.0 - bx) * bl),
-                      smoothstep(mortAA, 0.0, min(by, 1.0 - by) * ch));
+      let joint = max(1.0 - smoothstep(0.0, mortAA, min(bx, 1.0 - bx) * bl),
+                      1.0 - smoothstep(0.0, mortAA, min(by, 1.0 - by) * ch));
       let mortar = mix(albedo, vec3<f32>(0.60, 0.58, 0.55), 0.6);
       albedo = mix(brick, mortar, joint * near);
     } else {
@@ -302,8 +302,8 @@ fn applyMaterial(mid: i32, albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<
     if (near > 0.0) {
       let gx = fract(hc / pw); let gy = fract(y / ph);
       let mullAA = max(mull, max(fwHc / pw, fwY / ph));
-      let bar = max(smoothstep(mullAA, 0.0, min(gx, 1.0 - gx)),
-                    smoothstep(mullAA, 0.0, min(gy, 1.0 - gy)));
+      let bar = max(1.0 - smoothstep(0.0, mullAA, min(gx, 1.0 - gx)),
+                    1.0 - smoothstep(0.0, mullAA, min(gy, 1.0 - gy)));
       albedo = mix(albedo, albedo * 0.32, bar * near);
       rough = mix(rough, min(rough, 0.12), near);
     }
@@ -316,7 +316,7 @@ fn applyMaterial(mid: i32, albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<
   } else if (mid == 5) {
     if (near > 0.0) {
       albedo = albedo * (1.0 + (svnoise(vec2<f32>(hc * 3.0, y * 22.0)) - 0.5) * 0.18 * near);
-      albedo = albedo * (1.0 - smoothstep(max(0.05, fwHc / 0.35), 0.0, abs(fract(hc / 0.35) - 0.5) - 0.46) * 0.16 * near);
+      albedo = albedo * (1.0 - (1.0 - smoothstep(0.0, max(0.05, fwHc / 0.35), abs(fract(hc / 0.35) - 0.5) - 0.46)) * 0.16 * near);
     }
   } else if (mid == 6) {
     var d = svnoise(wpos.xz * 2.4 + wpos.y * 1.6) * 0.6;

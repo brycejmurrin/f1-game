@@ -85,6 +85,18 @@ test("glslang FAILS a defect injected into the real SKY_FS", { skip: glslang.ski
   assert.match(r.output, /plantedUndefined/);
 });
 
+test("WGX cited shaders rewrite descending smoothstep to ascending edges (#16219 U1)", () => {
+  const post = fs.readFileSync(path.join(ROOT, "js/render/webgpu/wgsl-post.js"), "utf8");
+  const chunks = fs.readFileSync(path.join(ROOT, "js/render/webgpu/wgsl-chunks.js"), "utf8");
+  const leftover = [];
+  if (post.indexOf("smoothstep(radius, radius * 0.4, len)") !== -1) leftover.push("wgsl-post descending SSAO range");
+  if (post.indexOf("1.0 - smoothstep(radius * 0.4, max(radius, 1e-4), len)") === -1) leftover.push("wgsl-post missing ascending SSAO range");
+  if (/smoothstep\([^,\n]+,\s*0\.0,/.test(chunks)) leftover.push("wgsl-chunks descending smoothstep(..., 0.0, ...)");
+  if (chunks.indexOf("1.0 - smoothstep(0.0, 0.05, abs(fract(y / 1.25) - 0.5) - 0.46)") === -1) leftover.push("wgsl-chunks concrete seam");
+  if (chunks.indexOf("1.0 - smoothstep(0.0, mort, min(bx, 1.0 - bx) * bl)") === -1) leftover.push("wgsl-chunks brick joint");
+  assert.deepEqual(leftover, []);
+});
+
 test("naga FAILS the planted bad WGSL and passes the good one (advisory on the tree)", { skip: naga.skip() }, () => {
   const good = validateWgsl(naga.bin, { id: "fixture-good", source: fx("good.wgsl") });
   assert.equal(good.ok, true, good.output);
