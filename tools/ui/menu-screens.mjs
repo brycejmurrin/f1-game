@@ -1027,16 +1027,18 @@ async function openLightingTuner(p, slug = "sun-moon") {
 }
 const CAMERA_TABS = ["chase", "cockpit", "tcam"];
 
-/** In-page: scroll the tuner row to the top of its pane; true when its first line is on screen.
- *  The tools fold above the rows is closed first: open, it leaves a landscape phone one line of them. */
+/** In-page: scroll the tuner row to the top of its pane; true when its first line is really painted there.
+ *  The tools fold is opened for a row inside it (upright and short sheets move Presets there) and shut for any other:
+ *  open, it leaves a landscape phone one line of rows. A row in a shut fold still has a box, so a box proves nothing. */
 export function tunerRowFramed(sel) {
   const el = document.querySelector(sel);
-  if (!el || !el.getClientRects().length) return false;
-  const tools = document.querySelector("#camtune details.ew-tools[open]");
-  if (tools && !tools.contains(el)) { tools.querySelector("summary").click(); return false; }
+  if (!el) return false;
+  const fold = document.querySelector("#camtune details.ew-tools");
+  if (fold && fold.open !== fold.contains(el)) { fold.querySelector("summary").click(); return false; }
   el.scrollIntoView({ block: "start", behavior: "instant" });
-  const r = el.getBoundingClientRect();
-  return r.height > 0 && r.top >= -1 && r.top + Math.min(r.height, 24) <= innerHeight;
+  const r = el.getBoundingClientRect(), line = Math.min(r.height, 24);
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + line / 2);
+  return r.height > 0 && r.top >= -1 && r.top + line <= innerHeight && !!hit && el.contains(hit);
 }
 
 /** In-page: put a camera tab's strip AND the first row that camera owns on screen; true when both really are.
@@ -1567,7 +1569,8 @@ export const SCREENS = [
       await settle(p); } })),
 
   ...[["presets", "presets", "#ct-presets"], ["comfort", "comfort", "#ct-comfort-head"]].map(([id, label, row]) => ({
-    id: "cameratuner-" + id, race: "live", view: row, name: "Camera tuner — " + label, root: "#camtune", open: async (p) => {
+    id: "cameratuner-" + id, race: "live", view: row, name: "Camera tuner — " + label, root: "#camtune",
+    shown: tunerRowFramed, shownArg: row, open: async (p) => {
       await openTuner(p, "pm-camtune", "#camtune");
       await p.waitForFunction(tunerRowFramed, row, { polling: 100, timeout: 15000 }); } })),
 
