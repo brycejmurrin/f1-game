@@ -14,7 +14,7 @@ import {
 import {
   NEW_MODULE_CHECKLIST, addedGlobals, assetSpecs, extraSpecs, newModuleTriggers, sharedUiSpecs, standaloneSpecs,
 } from "../../tools/ci/pick-tests.mjs";
-import { bgHint, preflipAdvisory, probeState, probeSteps, probeVerdictLine, runProbe, stepTimedOut } from "../../tools/ci/preflip-probe.mjs";
+import { bgHint, preflipAdvisory, probeState, probeSteps, probeVerdictLine, receiptCovers, runProbe, stepTimedOut } from "../../tools/ci/preflip-probe.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 
@@ -320,6 +320,14 @@ test("preflip: a step at its own cap with no FAIL line reads timeout, not failed
   assert.equal(r.ok, false, "a capped step is never a pass");
   assert.equal(r.steps.at(-1).timedOut, true);
   assert.equal(r.steps.at(-1).capS, 900);
+});
+
+test("receiptCovers: a green receipt for the same head and deploy tip is reusable", () => {
+  const head = "a".repeat(40), tip = "b".repeat(40);
+  const ok = { ok: true, state: "passed", head, tip, steps: [] };
+  assert.equal(receiptCovers(ok, head, tip), true);
+  assert.equal(receiptCovers(ok, head, "c".repeat(40)), false);
+  assert.equal(receiptCovers({ ...ok, state: "failed", ok: false }, head, tip), false);
 });
 
 test("preflipAdvisory: absent, stale and current receipts are one advisory line each, never an error", () => {
