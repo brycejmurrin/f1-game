@@ -307,7 +307,19 @@ function wirePhone() {
     history.replaceState(history.state, "", url.href);
     queueMicrotask(() => openSettingsPage("appearance"));
   }
-  $("mb-steerphone").onclick = () => { active() || button.onclick(); openSettingsPage("controls"); const s = () => button.scrollIntoView?.(); typeof setTimeout < "u" ? setTimeout(s) : s(); };
+  // The CONTROLS page may lazy-load before it shows, and showing it resets the scroll: wait for its enter hook, then a task.
+  let seek = null;
+  const onEnter = (id) => {
+    if (id === "home") return;   // opening SETTINGS enters its index first
+    if (seek && id === "controls") setTimeout(() => button.scrollIntoView());
+    seek = false;
+  };
+  $("mb-steerphone").onclick = () => {
+    active() || button.onclick();
+    if (seek === null) SettingsNav.onEnter(onEnter);
+    seek = true;
+    openSettingsPage("controls");
+  };
 }
 
 const live = () => G.state === "race" || G.state === "count";

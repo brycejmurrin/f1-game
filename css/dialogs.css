@@ -446,8 +446,9 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
 }
 #pausemenu .sheet:not([data-density="compact"]) .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) {
   font-size: max(var(--fs-micro), var(--fs-floor));
-  white-space: nowrap;
 }
+/* One-line labels, except in COMPACT: its three-to-a-row cells are narrower than RESTART TIME TRIAL. */
+:root:not([data-pause-layout="compact"]) #pausemenu .sheet:not([data-density="compact"]) .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) { white-space: nowrap; }
 #pausemenu .bigbtn.alt {
   background: var(--plate-strong);
   color: var(--text);

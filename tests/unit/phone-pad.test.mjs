@@ -3738,10 +3738,11 @@ test("the phone's surface follows the game's screen from the first frame it is a
 
 test("PlatformSession: the desktop's title door PHONE CONTROLLER opens Settings › CONTROLS and starts the pairing once", async () => {
   const elements = new Map(), hosts = [], pages = [];
+  let enter = null;
   const G = { els: {}, store: {}, camMode: 1, announce() {}, setCamMode(i) { this.camMode = i; },
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
   const context = vm.createContext({ G, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
-    openSettingsPage: (p) => pages.push(p),
+    openSettingsPage: (p) => pages.push(p), setTimeout, SettingsNav: { onEnter: (fn) => { enter = fn; } },
     PhonePad: { padUrl: () => "https://apex.test/controller.html", host(options) { const h = { cancelled: 0, options, cancel() { h.cancelled++; } }; hosts.push(h); return h; } },
   });
   loadPairingUI(context);
@@ -3749,14 +3750,22 @@ test("PlatformSession: the desktop's title door PHONE CONTROLLER opens Settings 
   vm.runInContext("PlatformSession.create(G, { ensureNet: () => Promise.resolve(true), openSettingsPage }).wirePhone();", context);
   const door = G.$("mb-steerphone");
   assert.equal(typeof door.onclick, "function", "the title door is wired");
+  let scrolls = 0;
+  const task = () => new Promise((r) => setTimeout(r));
+  G.$("pm-phonepad").scrollIntoView = () => { scrolls++; };
   door.onclick(); await settle();
+  enter("home"); await task();
+  assert.equal(scrolls, 0, "no scroll while the CONTROLS page is still loading");
+  enter("controls"); await task();
+  assert.equal(scrolls, 1, "it scrolls the pairing button into view once the page has entered");
+  enter("controls"); await task();
+  assert.equal(scrolls, 1, "a later visit to CONTROLS keeps its own scroll");
   assert.deepEqual(pages, ["controls"], "it opens the CONTROLS page");
   assert.equal(hosts.length, 1, "and starts the pairing: the code and QR are up");
   assert.equal(G.$("pm-phonepad").textContent, "STOP PAIRING");
   door.onclick(); await settle();
   assert.equal(hosts.length, 1, "a second click shows the running pairing, it does not restart it");
   assert.equal(hosts[0].cancelled, 0);
-
 });
 
 test("host(): decision B — the first phone on a code this screen just minted steers with no ALLOW; an old code still asks", async () => {
