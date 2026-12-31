@@ -108,7 +108,7 @@ var DrivingCues = (function () {
       }
     }
 
-    // Inject ADVANCED row (keeps shellNodes flat). Sits after PREDICTIVE CUE.
+    // Inject the row (keeps shellNodes flat). Sits after PREDICTIVE CUE and its help (#15786).
     // Under LAZY_AUDIO this runs long after steer-tuning's boot wiring, so the
     // row paints and wires ITSELF (store, live level, label). steer-tuning only
     // adds the preset-chip clear, by delegation on #advanced-inner.
@@ -123,8 +123,14 @@ var DrivingCues = (function () {
         lab.className = "tune-row";
         lab.innerHTML = '<span class="tune-label">AUDIO DRIVING CUES <b id="pm-audiocues-v">OFF</b></span>'
           + '<input id="pm-audiocues" type="range" min="1" max="10" step="1" value="1" '
-          + 'aria-label="Audio driving cues: braking tone and left right corner calls">';
-        host.insertBefore(lab, row.nextSibling);
+          + 'aria-label="Audio driving cues: braking tone and left right corner calls" aria-describedby="pm-audiocues-help">';
+        const help = row.nextElementSibling;
+        const after = help && help.classList && help.classList.contains("adv-help") ? help : row;
+        const note = document.createElement("p");
+        note.id = "pm-audiocues-help"; note.className = "adv-help";
+        note.textContent = "A braking tone and LEFT / RIGHT corner calls ahead of each bend. 1 is OFF; higher means earlier. It never steers or brakes for you.";
+        host.insertBefore(lab, after.nextSibling);
+        host.insertBefore(note, lab.nextSibling);
       }
       const el = G.$("pm-audiocues"), out = G.$("pm-audiocues-v");
       if (!el) return;
