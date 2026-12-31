@@ -22,7 +22,7 @@ import { ROOT } from "../helpers/root.mjs";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
-let g = null, liv = null;
+let g = null, liv = null, draw = null;
 const builds = [], atlases = [];
 function trap(sb, name, wrap) {
   let v;
@@ -35,6 +35,7 @@ before(async () => {
     onSandbox: (sb) => {
       // game.js's own CustomLiveries.create({ store }) — the instance the setup sheet saves through.
       trap(sb, "CustomLiveries", (C) => Object.assign({}, C, { create(...a) { const r = C.create(...a); if (!liv) liv = r; return r; } }));
+      trap(sb, "CarDraw", (C) => Object.assign({}, C, { create(...a) { return (draw = C.create(...a)); } }));
       trap(sb, "Car3D", (C) => {
         const build = C.build;
         C.build = function (c1, c2, o) { builds.push({ team: o && o.teamId, c1, c2, field: !!(o && o.field) }); return build.apply(this, arguments); };
@@ -98,7 +99,7 @@ test("WATCH: following a car never changes any car's paint or parts, whatever th
   const PAINT = { [mercedes.id]: [0.9, 0.05, 0.6], [ferrari.id]: [0.05, 0.9, 0.7] };
   for (const t of [mercedes, ferrari]) {
     assert.equal(liv.saveAndFitLivery(t.id, null, { id: "c_w_" + t.id, name: "W", c1: PAINT[t.id], c2: [0.2, 0.2, 0.2] }).ok, true);
-    g.G.store.set("parts." + t.id, { aero: "low-df" });
+    g.G.store.set("parts." + t.id, { aero: "low" });
   }
   const line = (p, x) => ({ t: [-5, 0, 200], prog: [p, p, p + 10000], x: [x, x, x] });
   const prev = g.G.cars;
@@ -129,5 +130,6 @@ test("WATCH: following a car never changes any car's paint or parts, whatever th
   }
   g.G.quitToMenu();
   assert.equal(g.G.getLiveryId(ferrari.id), "c_w_" + ferrari.id, "the garage has its saved paint back");
-  assert.equal(g.G.getTeamParts(ferrari.id).aero, "low-df", "and its saved parts");
+  assert.equal(g.G.getTeamParts(ferrari.id).aero, "low", "and its saved parts");
+  assert.equal(draw.teamDecalState(ferrari, true).parts._ids.aero, "low", "the garage car wears them again, not the replay's works build");
 });

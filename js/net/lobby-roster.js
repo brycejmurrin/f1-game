@@ -178,8 +178,8 @@ const LobbyRoster = (function () {
     }
     for (const { car, profile } of remotes) if (car && car.team && profile) {
       car.netPaint = peerPaint(profile);
-      const ids = peerParts(profile, car.team);
-      if (ids) { fit(car, ids); _fitted.add(car); }
+      fit(car, peerParts(profile, car.team));   // null too: a MY TEAM teammate seat was built with MY parts
+      _fitted.add(car);
     }
   }
   // The parts a friend sent, or null. Resolved through Parts first (an unknown or locked id becomes a real

@@ -172,10 +172,12 @@ const CarDraw = (function () {
     // so the render loop reads a cached string instead of rebuilding it via
     // partsVisualKey() → getVisualTiers() every frame. Overwritten before the first
     // race render by startRace()'s recomputePlayerMods() call.
+    // Whose recipe playerParts is. A WATCH captures works parts: they must not dress the garage car after it.
+    const recipeTeam = (team) => (deps.isWatch?.() ? "watch:" : "") + team.id;
     let playerVisualKey = "111111111111", playerParts = null, playerPartsTeam = "";
     function playerPartsFor(team, visualKey) {
       // Menu prep can request another team/key before recomputePlayerMods.
-      return playerParts && playerPartsTeam === team.id && visualKey === playerVisualKey
+      return playerParts && playerPartsTeam === recipeTeam(team) && visualKey === playerVisualKey
         ? playerParts : Parts.getVisualTiers(G.getTeamParts(team.id), team);
     }
 
@@ -895,7 +897,7 @@ const CarDraw = (function () {
       if (c && c.rev === rev && c.leg === leg && c.vk === vk && samePartStyles(c, liv)) return c;
       // Prefer the recipe setPlayerParts captured (factory under STANDARD Daily);
       // fall back to the garage save only before recomputePlayerMods has run.
-      const parts = usePlayerSetup && playerParts && playerPartsTeam === team.id
+      const parts = usePlayerSetup && playerParts && playerPartsTeam === recipeTeam(team)
         ? Car3D.appearanceParts(playerParts, liv)
         : Car3D.appearanceParts(Parts.getVisualTiers(
             usePlayerSetup ? G.getTeamParts(team.id) : Parts.getFactorySetup(team), team), liv);
@@ -1972,7 +1974,7 @@ const CarDraw = (function () {
       // parts even when the ordinary garage still has a custom setup saved.
       // Car3D.build applies the current livery's appearance to these fitted parts.
       playerParts = vt;
-      playerPartsTeam = team ? team.id : "";
+      playerPartsTeam = team ? recipeTeam(team) : "";
       if (team) vt = Car3D.appearanceParts(vt, deps.resolveLivery(team));
       _wheels.setPlayer(vt);
       playerVisualKey = visualKey;

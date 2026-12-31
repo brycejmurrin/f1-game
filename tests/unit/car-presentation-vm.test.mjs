@@ -1462,7 +1462,8 @@ test("a car with a class model is that model in the mirror and the PiP, never an
   calls.length = 0;
   v.classes.add("bc-on"); mp.setSubject(v.G.player, "tcam"); v.draw(mp);
   const mine = calls.find((a) => a[1] === v.G.player);
-  if (mine) assert.deepEqual(Array.from(mine[7].c1), [1, 0, 0], "the player's own car wears the fitted livery");
+  assert.ok(mine, "the PiP draws the player's own class car");
+  assert.deepEqual(Array.from(mine[7].c1), [1, 0, 0], "the player's own car wears the fitted livery");
   // An F1 race: a class grid that answers null draws exactly what no grid does.
   const f1 = run(() => null), base = run(null);
   f1.draw(f1.mirror()); base.draw(base.mirror());

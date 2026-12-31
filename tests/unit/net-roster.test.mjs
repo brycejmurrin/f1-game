@@ -854,6 +854,8 @@ test("a friend's fitted parts are stamped on their car; a refused set stays fact
   fit({ aero: "low-df" }, cars.find((c) => c.team !== team && c.team !== me.team).team.id); factory("parts for another team");
   fit({ aero: "low-df" });
   R.paintField(cars, []); factory("a second race without the friend");
+  Object.assign(friend, { visualSetup: mine.setup, visStamp: mine.stamp, visPaint: mine.stamp + ":1", visSh: mine.stamp + ":sh" });
+  fit({ aero: "gold" }); factory("a refused set on a MY TEAM teammate seat, built with my parts");
   assert.deepEqual({ setup: me.visualSetup, stamp: me.visStamp }, mine, "clearing never touches my own build");
 });
 
