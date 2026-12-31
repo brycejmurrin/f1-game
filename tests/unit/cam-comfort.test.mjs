@@ -247,11 +247,11 @@ test("a touch boot greys every row CAMERA COMFORT silences; its switch frees the
   loadJs(ctx, "js/ui/a11y-opts.js");
   assert.ok(d.getElementById("pm-motion-help").textContent.includes("touch screens also start with CAMERA COMFORT on"), "AUTO's help says so");
   // Nothing stored: Settings built before the first race makes the same pick as boot().
-  for (const f of ["js/camera/cam-comfort.js", "js/camera/cockpit-opts.js", "js/camera/feel.js"]) loadJs(ctx, f);
+  for (const f of ["js/camera/cockpit-opts.js", "js/camera/feel.js", "js/camera/cam-comfort.js"]) loadJs(ctx, f);
   loadJs(ctx, "js/ui/setting-deps.js", { tail: "\nthis.SettingDeps = SettingDeps;" });
   assert.equal(disk.get("camComfortPref"), "on");
   const $ = (id) => d.getElementById(id), refresh = () => ctx.SettingDeps.refresh();
-  const ROWS = ["pm-helmetshake", "pm-helmetheadmotion", "pm-turnchase", "pm-helmetimpact", "pm-helmetkerb", "pm-helmetbuzz", "pm-impacthold-sel"];
+  const ROWS = ["pm-helmetshake", "pm-helmetheadmotion", "pm-turnchase", "pm-helmetimpact", "pm-helmetkerb", "pm-helmetbuzz", "pm-impacthold-sel", "pm-speedvig-sel"];
   const greyed = () => ROWS.filter((id) => $(id).disabled);
   const why = (id) => ($(id).getAttribute("aria-describedby") || "").split(" ").map((x) => $(x)?.textContent).join("");
   const values = ROWS.map((id) => $(id).value);
@@ -260,10 +260,10 @@ test("a touch boot greys every row CAMERA COMFORT silences; its switch frees the
   for (const id of ROWS) assert.equal(why(id), "CAMERA COMFORT is ON", id);
   assert.deepEqual([$("pm-camcomfort-sel").value, $("pm-camcomfort-sel").disabled], ["on", false]);
   const kids = $("pm-cockpit-body").children, at = (id) => kids.findIndex((n) => n.querySelector("#" + id) || n.id === id);
-  assert.equal(at("pm-helmetshake") - at("pm-camcomfort"), 2, "the switch and its help sit right above the first slider");
+  assert.equal(at("pm-helmetshake") - at("pm-camcomfort"), 1, "the switch and its help sit right above the first slider");
   assert.ok(at("pm-turnchase") - at("pm-camcomfort") <= 6, "TURN CHASING is in the same group");
   const feel = $("pm-camfeel-body").children;
-  assert.equal(feel.indexOf($("pm-impacthold")) - feel.indexOf($("pm-camcomfort-feel")), 2, "IMPACT HOLD has the switch beside it too");
+  assert.equal(feel.indexOf($("pm-impacthold")) - feel.indexOf($("pm-camcomfort-camfeel")), 1, "IMPACT HOLD has the switch beside it too");
 
   const pick = (id, v) => { $(id).value = v; dom.dispatch($(id), { type: "change" }); refresh(); };
   pick("pm-camcomfort-feel-sel", "off");
@@ -275,6 +275,8 @@ test("a touch boot greys every row CAMERA COMFORT silences; its switch frees the
   assert.deepEqual(greyed(), ROWS);
 
   const reduceMotion = (v) => { motion = v; store.rev = ++rev; for (const fn of subs) fn({ key: "motion" }); refresh(); };
+  reduceMotion("reduce");
+  assert.equal(why("pm-helmetshake"), "Off under REDUCE MOTION", "straight from comfort ON, the reason follows");
   reduceMotion("off");
   assert.deepEqual(greyed(), [], "REDUCE MOTION OFF keeps the motion");
   assert.deepEqual([$("pm-camcomfort-sel").value, $("pm-camcomfort-sel").disabled], ["off", true]);
@@ -282,4 +284,10 @@ test("a touch boot greys every row CAMERA COMFORT silences; its switch frees the
   reduceMotion("reduce");
   assert.deepEqual(greyed(), ROWS);
   assert.deepEqual([$("pm-camcomfort-sel").value, $("pm-camcomfort-sel").disabled], ["on", true]);
+
+  // Another tab switches comfort off.
+  reduceMotion(null);
+  disk.set("camComfortPref", "off"); store.rawRev = ++rev;
+  for (const fn of subs) fn({ key: "camComfortPref", foreign: true });
+  assert.equal($("pm-camcomfort-sel").value, "off");
 });

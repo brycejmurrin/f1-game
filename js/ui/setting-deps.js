@@ -71,7 +71,7 @@ const SettingDeps = (function () {
   const phoneTilt = () => typeof Input !== "undefined" && !!Input.phoneTiltAvailable?.();
   const padAvailable = () => typeof Input === "undefined" ? null : Input.physicalPadAvailable?.() ?? null;
   const motionAllowed = () => (typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() !== "reduce" : null);
-  const CALMED = ["pm-helmetshake", "pm-helmetheadmotion", "pm-helmetimpact", "pm-helmetkerb", "pm-helmetbuzz", "pm-turnchase", "pm-impacthold"];
+  const CALMED = ["pm-helmetshake", "pm-helmetheadmotion", "pm-helmetimpact", "pm-helmetkerb", "pm-helmetbuzz", "pm-turnchase", "pm-impacthold", "pm-speedvig"];
   const RULES = Object.freeze([
     // A container rule first: its re-enable runs before a narrower rule re-greys a control inside it.
     // SOUND EFFECTS row AND the master speaker button (engine.js sfxOk).
@@ -122,8 +122,6 @@ const SettingDeps = (function () {
     { key: "metrics-off", ids: ["pm-metrics-page", "pm-metrics-pos", "pm-metrics-size"], runtime: true,
       parent: "pm-metrics", reason: "OVERLAY is OFF" },
     { key: "xr-off", ids: ["pm-xr-backend", "pm-xr-input", "pm-xr-vignette"], runtime: true, parent: "pm-xr-mode", reason: "VR MODE is OFF" },
-    { key: "vignette-motion", ids: ["pm-speedvig"], runtime: true, reason: "Off under REDUCE MOTION",
-      when: motionAllowed },
     // The intro never plays under REDUCE MOTION (title-fx.js); the effective mode folds in the OS setting.
     { key: "intro-motion", ids: ["pm-titleintro", "pm-replay-intro"], reason: "Off under REDUCE MOTION",
       when: motionAllowed },
@@ -155,9 +153,9 @@ const SettingDeps = (function () {
         return id === "cockpit" || id === "helmet";
       } },
     // CAMERA COMFORT (cam-comfort.js, on by default on touch) and REDUCE MOTION zero these (game.js camComfort).
-    { key: "motion-comfort", ids: CALMED, runtime: true, reason: "Off under REDUCE MOTION", when: motionAllowed },
-    { key: "cam-comfort", ids: CALMED, runtime: true, reason: "CAMERA COMFORT is ON",
-      when: () => (typeof CamComfort !== "undefined" ? !CamComfort.active() : null) },
+    { key: "cam-comfort", ids: CALMED, runtime: true,
+      get reason() { return motionAllowed() === false ? "Off under REDUCE MOTION" : "CAMERA COMFORT is ON"; },
+      when: () => (motionAllowed() === false ? false : typeof CamComfort !== "undefined" ? !CamComfort.active() : motionAllowed()) },
     { key: "comfort-switch", ids: ["pm-camcomfort", "pm-camcomfort-feel"], runtime: true, reason: "Set by REDUCE MOTION",
       when: () => (typeof TitleFx !== "undefined" && TitleFx.choice ? TitleFx.choice() === "auto" && motionAllowed() : null) },
   ]);

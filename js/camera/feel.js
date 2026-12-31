@@ -465,7 +465,9 @@ const CamFeel = (function () {
       "ON = a called stop's entry road cuts for about 2 s to a trackside camera that follows your car; you keep driving, and a tap, brake or steer cuts back.",
       () => (store && store.get("pitEntryShot", true) === false ? "off" : "on"),
       (v) => { if (store) store.set("pitEntryShot", v === "on"); });
-    if (typeof CamComfort !== "undefined") CamComfort.mountSwitch("pm-camcomfort-feel", (el) => body.appendChild(el));
+    const comfortSlot = document.createElement("div");   // cam-comfort.js fills it with the CAMERA COMFORT switch
+    comfortSlot.id = "pm-camcomfort-camfeel";
+    body.appendChild(comfortSlot);
     row("pm-impacthold", "IMPACT HOLD",
       "ON = a hard hit freezes the chase camera for a blink and flashes. Picture only.",
       () => (store && store.get("impactHold", true) === false ? "off" : "on"),

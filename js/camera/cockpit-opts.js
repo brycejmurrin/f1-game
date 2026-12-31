@@ -450,7 +450,9 @@ function initUI() {
     slider("pm-" + key.toLowerCase(), label.toUpperCase(), label, helpText,
       max, 1, () => motionAmount(key), value => setMotionAmount(key, value));
   }
-  if (typeof CamComfort !== "undefined") CamComfort.mountSwitch("pm-camcomfort", place);
+  const comfortSlot = document.createElement("div");   // cam-comfort.js fills it with the CAMERA COMFORT switch
+  comfortSlot.id = "pm-camcomfort-cockpit";
+  place(comfortSlot);
   motionSlider("helmetShake", "Vibration", "Overall strength of impacts, kerb ribs and speed vibration. 100% is standard.", 150);
   motionSlider("helmetHeadMotion", "Head lean & nod", "How far your head leans in corners and nods under braking, even at zero vibration.");
   slider("pm-turnchase", "TURN CHASING", "Turn chasing",
