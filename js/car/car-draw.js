@@ -709,9 +709,11 @@ const CarDraw = (function () {
     function decalKeyEntry(team) {
       const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag && !team.classPaint ? "" : draftTag(team);
       const car = Career.inCareer() && Career.data();
-      if (c && c.rev === G.store.rev && c.tag === tag && c.car === car) return c;
+      // Which legend the shared slot holds: a new pick need not write the store, and ten share num 1.
+      const legend = team.id === "legends" ? LiveryTex.driverCode?.(team.id) : undefined;
+      if (c && c.rev === G.store.rev && c.tag === tag && c.car === car && c.legend === legend) return c;
       const val = team.id + ":" + (tag || livTag(team)) + ":";
-      const e = { val, tag, car, rev: G.store.rev, full: new Map(), fullP: new Map() };
+      const e = { val, tag, car, legend, rev: G.store.rev, full: new Map(), fullP: new Map() };
       _decalPrefixCache.set(kid(team), e);
       return e;
     }
