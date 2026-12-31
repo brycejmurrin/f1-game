@@ -3682,6 +3682,15 @@ test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the
   cue.document.body.classList.add("hud-hidden");
   watch.run([]);
   assert.equal(cue.bottom.hasAttribute("data-empty"), false, "HIDE HUD does not mark the strip empty");
+  // A strip that was already empty still opens for a pit button while the HUD is hidden.
+  phone.document.body.classList.remove("hud-hidden");
+  for (const el of phone.bottom.children) el.hidden = el.id !== "hud-pit-actions";
+  phone.H.syncBottomStrip();
+  assert.equal(phone.bottom.hasAttribute("data-empty"), true);
+  phone.document.body.classList.add("hud-hidden");
+  phone.byId("hud-work").hidden = false;
+  phone.H.syncBottomStrip();
+  assert.equal(phone.bottom.hasAttribute("data-empty"), false, "WORK ON CAR shows under HIDE HUD");
 });
 
 test("#14985 m3: ARRANGE endArrangeDraft refuses a newer-version blob", () => {

@@ -394,7 +394,7 @@ const HudLayout = (function () {
   // occupancy-flip contract as gapsEmptySync in js/ui/hud.js (data-empty, not :has).
   function bottomStripEmptySync() {
     const strip = doc && doc.querySelector && doc.querySelector(".hud-bottom");
-    if (!strip || !strip.children || doc.body?.classList?.contains("hud-hidden")) return;   // HIDE HUD: hidden chips, not an empty strip
+    if (!strip || !strip.children) return;
     const view = doc.defaultView;
     const styleOf = view && typeof view.getComputedStyle === "function"
       ? (el) => view.getComputedStyle(el) : () => ({ display: "", visibility: "" });
@@ -412,7 +412,7 @@ const HudLayout = (function () {
       strip.removeAttribute("data-empty");
       return;
     }
-    strip.setAttribute("data-empty", "");
+    if (!doc.body?.classList?.contains("hud-hidden")) strip.setAttribute("data-empty", "");   // HIDE HUD: hidden chips, not an empty strip
   }
 
   function apply(paintOnly) {
@@ -1325,7 +1325,7 @@ const HudLayout = (function () {
   // iOS can fire resize with the old sizes and nothing once they land (sheet-shape.js SETTLE_MS): ask once more, one timer.
   let wasPortrait = null, rotateTimer = 0;
   const onRotate = () => { const p = portraitPhone(); if (wasPortrait !== null && p !== wasPortrait && phoneStandard()) apply(); wasPortrait = p; };
-  const rotated = () => { onRotate(); refitBrow(); clearTimeout(rotateTimer); rotateTimer = setTimeout(onRotate, 1500); };
+  const rotated = () => { onRotate(); refitBrow(); clearTimeout(rotateTimer); rotateTimer = setTimeout(() => { onRotate(); refitBrow(); }, 1500); };
   function init(gate) { apply(); onRotate(); if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", rotated, { passive: true }); UiShape.orientationMedia?.addEventListener?.("change", rotated); } if (gate) gate(build); else build(); watchPackUnhide(); watchReadoutSizes(); watchStrip(); if (typeof Input !== "undefined") Input.onPointerKindChange(() => setTimeout(apply, 0)); }
   apply();
   _pub = true;
