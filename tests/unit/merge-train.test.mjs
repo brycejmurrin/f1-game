@@ -815,7 +815,7 @@ test("DYNAMIC SIZE: no growth when a train was not full", () => {
   const ten = [green(1, 8, 10), green(2, 8, 20)];
   assert.equal(trainSize([...ten, green(3, 10, 30), green(4, 9, 40)], { now: sizeAt }).size, 10, "9 of 10 does not grow");
   assert.equal(trainSize([...ten, green(3, 9, 30), green(4, 9, 40)], { now: sizeAt }).size, 10, "nor do two of them");
-  assert.equal(trainSize([...ten, green(3, 8, 30)], { now: sizeAt }).size, 10, "a STACK_MAX train (a promoted stack carries no more) keeps the size");
+  assert.equal(trainSize([...ten, green(3, 8, 30)], { now: sizeAt }).size, 10, "a train built before the size grew keeps the size");
   assert.deepEqual(trainSize([...ten, green(3, 3, 30)], { now: sizeAt }), { size: 8, why: "reset: train #3 merged with 3 cars, was 10" });
 });
 
@@ -1307,6 +1307,26 @@ test("SCREEN MEMO + LATE GREEN (#9340 rows C, D): screenMain re-polls the queue;
   } finally { f.rm(); }
 });
 
+test("RED MEMO round trip (#16031 M2): the next screen reads the last file's red, runs no check for it and says so; the build still leaves the car out", async () => {
+  const f = stackFixture();
+  try {
+    let checks = 0;
+    const check = ({ cwd }) => (checks++, fs.existsSync(path.join(cwd, "c4.txt")) ? { ok: false, evidence: "over: c4.txt" } : { ok: true });
+    const screen = async () => { const logs = []; assert.equal(await screenMain({ out: f.screenFile, memoFile: f.screenFile, request: f.request, cwd: f.dir, log: (l) => logs.push(l), check, gen: () => ({ ok: true }), carGate: () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) }) }), 0, logs.join("\n")); return logs; };
+    const verdicts = () => readScreen(fs.readFileSync(f.screenFile, "utf8")).cars.map((c) => [c.pr, c.ok]);
+    await screen();
+    const n = checks, first = verdicts(), kept = () => JSON.parse(fs.readFileSync(f.screenFile, "utf8")).reds, was = kept();
+    assert.deepEqual(first, [[3, true], [4, false], [5, true]]);
+    const logs = await screen();
+    assert.equal(checks, n, "zero checks on the second screen");
+    assert.deepEqual([kept().length, kept()], [1, was], "a re-read red keeps its first time, so it still expires");
+    assert.deepEqual(verdicts(), first);
+    assert.ok(logs.includes("  screen memo: 1 red fold(s) read from the last screen (each under 60 min old)"), logs.join("\n"));
+    const r = await f.build();
+    assert.equal(f.stacks()[0][0], `${STACK_PREFIX}${f.N.head}-3-5`, r.logs.join("\n"));
+  } finally { f.rm(); }
+});
+
 test("SCREEN ON OPEN (#9340 row B): a build that opens or promotes a train dispatches the next stack's screen", async () => {
   const { parse } = await import("yaml");
   const wf = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8"));
@@ -1682,11 +1702,67 @@ test("#6584: the screen stacks on the one open train: it folds onto that head an
   } finally { f.rm(); }
 });
 
+// #16031 M3: most trains are stacked, and at STACK_MAX 8 the DYNAMIC SIZE (10 after two full green trains) never showed.
+test("STACK SIZE: a stacked screen folds 10 cars once the size has grown, and 8 before", async () => {
+  const f = stackFixture({ count: 14 });
+  try {
+    const at = "2026-11-25T12:00:00Z";
+    const full = (number, min) => ({ number, state: "closed", head: { sha: sha("c"), ref: `train/x-${number}`, repo: { full_name: REPO } }, base: deployBase, labels: [{ name: TRAIN_LABEL }],
+      merged_at: `2026-11-25T11:${min}:00Z`, closed_at: `2026-11-25T11:${min}:00Z`, updated_at: `2026-11-25T11:${min}:00Z`, body: renderManifest({ base: sha("d"), cars: Array.from({ length: 8 }, (_, i) => ({ pr: number * 100 + i, head: sha("e"), ref: `z${i}` })) }) });
+    const screened = async (closed) => {
+      const out = path.join(f.root, "size.json"), logs = [];
+      const request = (p, o) => (!o?.method && p.startsWith("pulls?state=closed") ? { json: closed } : f.request(p, o));
+      const code = await screenMain({ out, request, cwd: f.dir, now: Date.parse(at), log: (l) => logs.push(l), check: () => ({ ok: true }), gen: () => ({ ok: true }), carGate: () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) }) });
+      assert.equal(code, 0, logs.join("\n"));
+      const s = readScreen(fs.readFileSync(out, "utf8"));
+      assert.deepEqual(s.stack, { pr: 100, head: f.N.head });
+      return s.cars.filter((c) => c.ok).length;
+    };
+    assert.equal(await screened([]), 8, "no grown size: the base");
+    assert.equal(await screened([full(1, 10), full(2, 20)]), 10, "two full green trains: ten");
+  } finally { f.rm(); }
+});
+
+// #16031 M1: #15892, stacked on #15884's head 988555e9, proved a base red; #15884 merged as eec43175 (the same tree) and
+// eight cars left on #15925 to the same red.
+test("SAME TREE HOLD: a base red proved on the head below holds every PR once that head merged, lets the repair board, and lifts when the content moves", async () => {
+  const okGate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+  const f = stackFixture();
+  try {
+    const now = Date.parse("2026-11-25T12:00:00Z"), spec = "tests/specs/camera-tuner.spec.js";
+    const redStack = { number: 90, state: "closed", head: { sha: sha("c"), ref: "train/n-9", repo: { full_name: REPO } }, base: deployBase, labels: [{ name: TRAIN_LABEL }], merged_at: null, closed_at: "2026-11-25T11:40:00Z", updated_at: "2026-11-25T11:40:00Z",
+      body: `${renderManifest({ base: f.N.head, cars: [{ pr: 9, head: sha("e"), ref: "nine" }] })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "stale", why: "base red", cause: "base", sig: [spec] })} -->` };
+    const request = (p, o) => (!o?.method && p.startsWith("pulls?state=closed") ? { json: [redStack] } : f.request(p, o));
+    const plan = async (o = {}) => { const logs = []; const r = await planTrain({ request, cwd: f.dir, now, log: (l) => logs.push(l), carGate: okGate, tipCheck: () => ({ state: "green" }), ...o }); assert.equal(r.error, undefined, r.error); return { r, logs, aboard: r.cars.map((c) => c.pr), held: r.dropped.filter((d) => /^tip red: /.test(d.why)) }; };
+    // the head below is still running: nothing stacks on it
+    const onto = { number: 100, head: { sha: f.N.head }, body: renderManifest({ base: f.base, cars: [1, 2].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) };
+    const stacked = await plan({ onto });
+    assert.deepEqual({ aboard: stacked.aboard, held: stacked.held.map((d) => d.pr) }, { aboard: [], held: [3, 4, 5] });
+    assert.ok(stacked.held[0].why.startsWith(`tip red: train #100's head ${f.N.head.slice(0, 8)} is red on its own base (${spec}; train #90's base run)`), stacked.held[0].why);
+    // it merged: another commit, the same tree
+    const tip = f.merge();
+    assert.notEqual(tip, f.N.head);
+    const held = await plan();
+    assert.deepEqual({ aboard: held.aboard, held: held.held.map((d) => d.pr) }, { aboard: [], held: [3, 4, 5] }, held.logs.join("\n"));
+    assert.ok(held.logs.some((l) => l.startsWith(`  base red on the tip ${tip.slice(0, 8)} (train #90: ${spec})`)), held.logs.join("\n"));
+    // the repair boards, alone
+    f.state.pulls[4].labels = [{ name: "land" }, { name: "deploy:red" }];
+    const fix = await plan();
+    assert.deepEqual({ aboard: fix.aboard, held: fix.held.map((d) => d.pr) }, { aboard: [4], held: [3, 5] }, fix.logs.join("\n"));
+    // the content moved: everyone boards
+    f.g("switch", "-q", "--detach", tip); fs.writeFileSync(path.join(f.dir, "fix.txt"), "x\n"); f.g("add", "."); f.g("commit", "-qm", "fix");
+    f.state.tip = f.g("rev-parse", "HEAD"); f.g("push", "-q", "origin", `${f.state.tip}:refs/heads/${DEPLOY}`); f.g("switch", "-q", DEPLOY);
+    f.state.pulls[4].labels = [{ name: "land" }];
+    assert.deepEqual((await plan()).aboard, [3, 4, 5]);
+  } finally { f.rm(); }
+});
+
 test("BOUNDED STACK SCREEN (#9503 rec 3): a screen stacked on train N folds at most STACK_MAX cars; the rest wait; onto the tip the cap is TRAIN_MAX", async () => {
   const f = stackFixture();
   try {
     // STACK_MAX ≤ TRAIN_MAX: equal since #10815 (TRAIN_MAX 20→8), so a stack folds a full train; the cap below is injected.
     assert.ok(STACK_MAX >= 1 && STACK_MAX <= TRAIN_MAX && STACK_BUDGET_MS < SCREEN_BUDGET_MS);
+    assert.equal(STACK_MAX, TRAIN_BASE + TRAIN_STEP, "one growth step fits a stack (#16031 M3)");
     const out = path.join(f.root, "s.json"), logs = [];
     let checks = 0;
     const gate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
