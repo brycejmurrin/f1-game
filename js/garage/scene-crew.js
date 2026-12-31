@@ -19,7 +19,7 @@ const GarageCrew = (function () {
   let gfx = null, key = null, mechMesh = null, bodyMesh = null, poleMesh = null;
   const _m = new Float32Array(16);
 
-  // The full-face shell every crew style wears (GarageCrewDraw.body's Blender-authored
+  // The full-face shell every posed crew style wears; choreographed and service crews add bare-faced radio staff (GarageCrewDraw.body's Blender-authored
   // loft: chin bar, visor, crown stripe, trim neck roll); +z is forward.
   function helmet(out, H, c1, c2) { return GarageCrewDraw.body.helmet(out, H, c1, c2); }
 
@@ -253,9 +253,9 @@ const GarageCrew = (function () {
         poleMesh = gfx.createMesh(p);
       }
       if (style !== "classic" && style !== "welcome" && typeof GarageCrewMotion !== "undefined")
-        motionRig = GarageCrewMotion.create(gfx, c1, c2, helmet);
-      if (style === "service" && typeof GarageCrewService !== "undefined") serviceRig = GarageCrewService.create(gfx, nose, frontJack, c2);
-      if (style === "choreo" && typeof GarageCrewChoreo !== "undefined") choreoProps = GarageCrewChoreo.createProps(gfx, c2);
+        motionRig = GarageCrewMotion.create(gfx, c1, c2, helmet, style);
+      if (style === "service") serviceRig = GarageCrewDraw.service.create(gfx, nose, frontJack, c2);
+      if (style === "choreo") choreoProps = GarageCrewChoreo.createProps(gfx, c2, c1);
     }, free);
     key = [...c1, ...c2, style, nose];
   }
@@ -265,7 +265,7 @@ const GarageCrew = (function () {
     let n = lookMesh ? (gfx.freeMesh(lookMesh), 1) : 0;
     // A rig is non-null only if its module was loaded when build made it.
     if (motionRig) n += GarageCrewMotion.free(motionRig, gfx);
-    if (serviceRig) n += GarageCrewService.free(serviceRig, gfx);
+    if (serviceRig) n += GarageCrewDraw.service.free(serviceRig, gfx);
     if (choreoProps) n += GarageCrewChoreo.freeProps(choreoProps, gfx);
     motionRig = serviceRig = choreoProps = lookMesh = null;
     if (key) key[6] = null;   // a throw before the rebuild finishes must not read as this look built
@@ -327,7 +327,10 @@ const GarageCrew = (function () {
     if (!gfx || !pose || pose.crew === "none") return;
     const o = opts || OPTS;
     const choreo = typeof GarageCrewChoreo !== "undefined" && GarageCrewChoreo.has(pose.crew);
-    const style = choreo ? "choreo" : POSE_STYLE[pose.crew] || look;
+    // Keep the guides visible on a cold load. A separate cache key makes
+    // the service rig build as soon as the retry succeeds.
+    const pending = pose.crew === "service" && !GarageCrewDraw.service;
+    const style = pending ? "sculpted" : choreo ? "choreo" : POSE_STYLE[pose.crew] || look;
     build(liv, teamId, style);
     const L = layout(pose, eye && eye[0] > 0 ? 1 : -1, _layout);
     // A Blender variant (GarageCrewChoreo) is the whole crew bar the lollipop.
@@ -343,7 +346,7 @@ const GarageCrew = (function () {
           if (motionRig) GarageCrewMotion.draw(motionRig, gfx, p[0], p[1], p[2], pose, i, o);
           else gfx.draw(mechMesh, mk(p[0], 0, p[1], p[2], 0), o);
         }
-      if (serviceRig && motionRig) GarageCrewService.draw(serviceRig, motionRig, gfx, pose, o);
+      if (serviceRig && motionRig) GarageCrewDraw.service.draw(serviceRig, motionRig, gfx, pose, o);
       if (lookMesh && !guides) gfx.draw(lookMesh, mk(0, 0, 0, 0, 0), o);
     }
     const lp = L.lollipop;

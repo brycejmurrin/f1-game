@@ -24,7 +24,6 @@
     "js/fx/grade-tint.js",
     "js/garage/crew-draw.js",
     "js/garage/crew-motion.js",
-    "js/garage/crew-service.js",
     "js/garage/pit-crew.js",
     "js/garage/pit-signs.js",
     "js/garage/scene-dress.js",
