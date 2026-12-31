@@ -19,6 +19,9 @@ import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
 
+// The idle stop (#15623 T9) runs on the same clock: fire() and liveTimers() mean the init and answer caps, fire(true) the idle one.
+const IDLE_MS = 60000;
+
 function page(globals = {}) {
   const workers = [], timers = [], warns = [];
   const store = new Map([["apex26.buildWorker", "1"]]);
@@ -42,7 +45,7 @@ function page(globals = {}) {
   });
   ctx.window = ctx;
   vm.runInContext(src, ctx, { filename: absSrc("js/track/build-client.js") });
-  const fire = () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } };
+  const fire = (idle = false) => { for (const t of [...timers]) if (t.live && (t.ms === IDLE_MS) === idle) { t.live = false; t.fn(); } };
   return { client: ctx.TrackBuildClient, workers, warns, fire };
 }
 
@@ -288,8 +291,8 @@ function readyPage({ adopt = () => true } = {}) {
   });
   ctx.window = ctx;
   vm.runInContext(src, ctx, { filename: absSrc("js/track/build-client.js") });
-  const liveTimers = () => timers.filter((t) => t.live).map((t) => t.ms);
-  const fire = () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } };
+  const liveTimers = () => timers.filter((t) => t.live && t.ms !== IDLE_MS).map((t) => t.ms);
+  const fire = (idle = false) => { for (const t of [...timers]) if (t.live && (t.ms === IDLE_MS) === idle) { t.live = false; t.fn(); } };
   return { client: ctx.TrackBuildClient, workers, warns, timers, liveTimers, fire, def, adopted };
 }
 
@@ -620,4 +623,63 @@ test("the quiet synchronous gate still refuses first, without a read", () => {
   assert.equal(client.spawn(), null);
   assert.equal(workers.length, 0);
   assert.deepEqual(calls, ["blocks:quiet"]);
+});
+
+// ---- idle stop (#15623 T9): a finished worker keeps a ~20 MB heap for nothing ----
+async function answered(p) {
+  p.client.spawn();
+  p.workers[0].onmessage({ data: { type: "ready" } });
+  const built = p.client.build(0, def, opts, gfx, null);
+  await settle();
+  p.workers[0].onmessage({ data: { type: "built", seq: p.workers[0].posts.at(-1).seq, id: "monza", models: [] } });
+  assert.equal((await built).type, "built");
+}
+
+test("idle: a worker with nothing left to do is stopped without a warning, and the next build spawns one", async () => {
+  const p = page();
+  await answered(p);
+  assert.equal(p.workers[0].terminated, false, "still warm for a quick second switch");
+  p.fire(true);
+  assert.equal(p.workers[0].terminated, true);
+  assert.deepEqual(p.warns, [], "an expected stop is no warning");
+  const again = p.client.build(0, def, opts, gfx, null);
+  assert.equal(p.workers.length, 2);
+  p.workers[1].onmessage({ data: { type: "ready" } });
+  await settle();
+  p.workers[1].onmessage({ data: { type: "built", seq: p.workers[1].posts.at(-1).seq, id: "monza", models: [] } });
+  assert.equal((await again).type, "built");
+});
+
+test("idle: the clock never stops a worker that owes an answer", async () => {
+  const p = page();
+  await answered(p);
+  const built = p.client.build(0, def, opts, gfx, null);
+  await settle();
+  p.fire(true);
+  assert.equal(p.workers[0].terminated, false, "a build is out: the idle clock starts again");
+  p.workers[0].onmessage({ data: { type: "built", seq: p.workers[0].posts.at(-1).seq, id: "monza", models: [] } });
+  assert.equal((await built).type, "built");
+  p.fire(true);
+  assert.equal(p.workers[0].terminated, true);
+});
+
+test("idle: a dropped worker leaves no idle clock behind for its replacement", async () => {
+  const p = page();
+  await answered(p);
+  const lost = p.client.build(0, def, opts, gfx, null);
+  await settle();
+  p.client.set(false);   // drop() settles the pending build itself
+  assert.equal(await lost, null);
+  p.client.set(true);
+  assert.equal(p.workers.length, 2);
+  p.fire(true);
+  assert.equal(p.workers[1].terminated, false);
+});
+
+test("idle: a worker that came up and was never asked for anything is stopped too", async () => {
+  const p = page();
+  p.client.spawn();
+  p.workers[0].onmessage({ data: { type: "ready" } });
+  p.fire(true);
+  assert.equal(p.workers[0].terminated, true);
 });
