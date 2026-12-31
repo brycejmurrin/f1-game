@@ -13,7 +13,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
-function boot(perfTier = 0, motion = "on") {
+function boot(perfTier = 0, motion = "on", globals = {}) {
   const sb = {
     Math, console, Object, Array, Number, String, JSON,
     isFinite, parseFloat, parseInt,
@@ -21,6 +21,7 @@ function boot(perfTier = 0, motion = "on") {
     PerfGov: { tier: () => perfTier },
     document: undefined,
     TitleFx: { mode: () => motion },
+    ...globals,
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
@@ -110,6 +111,7 @@ for (const hz of [30, 60, 120]) {
     const api = boot().create(G);
     api.start();
     let elapsed = 0, moves = 0, previousX = G.dbgCam.eye[0];
+    const start = Math.atan2(previousX - G.player.px, G.dbgCam.eye[2] - G.player.pz);
     for (let i = 0; i < 8 * hz + 1; i++) {
       const dt = 1 / hz + (i % 2 ? 0.001 : -0.001);
       elapsed += dt;
@@ -121,7 +123,7 @@ for (const hz of [30, 60, 120]) {
       if (i === hz - 1) assert.ok(moves >= 29, `${moves} camera moves in the first second`);
       if (i >= hz - 1) {
         const angle = Math.atan2(x - G.player.px, z - G.player.pz);
-        assert.ok(Math.abs(angle - elapsed * 2 * Math.PI / 22) < 1e-9, "22 s orbit period");
+        assert.ok(Math.abs(angle - start - elapsed * 2 * Math.PI / 22) < 1e-9, "22 s orbit period");
       }
     }
     assert.equal(api.live(), false);
@@ -178,9 +180,6 @@ test("parkAnchor falls back to car world pose without a track", () => {
   assert.equal(a.car, c);
 });
 
-// #5557: nothing moves the car to its box before parc fermé, so the anchor is
-// the pit box only for a subject inside the pit window. Tracks: a straight road
-// along +x (p = [s, 0, 0], right = +z); the pit window is s 900..1000, box 950.
 test("ensureHost registers #ceremony-parc with TopModal.wireLayer", () => {
   const wired = [];
   class El {
@@ -221,7 +220,9 @@ test("ensureHost registers #ceremony-parc with TopModal.wireLayer", () => {
   assert.deepEqual(wired, ["ceremony-parc", "ceremony-parc"], "an existing host is wired idempotently");
 });
 
-test("parkAnchor frames the car where it stands; the pit box only when the car is in the pit window", () => {
+// #5557, #16215: nothing moves the car to its box before parc fermé, so the anchor is always the car. Tracks: a
+// straight road along +x (p = [s, 0, 0], right = +z); the pit window is s 900..1000, box 950.
+test("parkAnchor frames the car where it stands, inside the pit window too", () => {
   const sb = { Math, Object, Number, Log: { info() {}, debug() {} }, PerfGov: { tier: () => 0 }, document: undefined,
     Tracks: { sample: (_t, s, o) => { o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } },
     PitGeom: { zoneOf: () => ({ sIn: 900, sOut: 1000, sBox: 950 }), inWindow: (z, s) => s >= z.sIn && s <= z.sOut } };
@@ -236,15 +237,13 @@ test("parkAnchor frames the car where it stands; the pit box only when the car i
   const mid = PF.parkAnchor(G, car({ s: 2000, x: 3 }));
   assert.equal(mid.x, 2000, "mid-circuit: the orbit is on the car, not 1050 m away at the box");
   assert.equal(mid.z, 3);
-  assert.equal(PF.parkAnchor(G, car({ s: 920, x: 3 })).x, 950, "in the pit window: the box");
+  assert.equal(PF.parkAnchor(G, car({ s: 920, x: 3 })).x, 920, "in the pit window: still the car, not the box 30 m away");
 });
 
 // #11574 H8: poseNow runs every live frame for the whole PARC_S window; its anchor and the Tracks.sample scratch are pooled.
 test("poseNow reuses one pooled anchor and one sample scratch across calls", () => {
   const scratches = [], banks = [];
-  let zones = 0;
   const sb = { Math, Object, Number, Log: { info() {}, debug() {} }, PerfGov: { tier: () => 0 }, document: undefined,
-    PitGeom: { zoneOf() { zones++; return null; } },
     Tracks: { banking(_t, _s, _x, out) { banks.push(out); return out; },
       sample: (_t, s, o) => { scratches.push(o); o.p[0] = s; o.p[1] = 0; o.p[2] = 0; o.r[0] = 0; o.r[2] = 1; } } };
   const ctx = vm.createContext(sb);
@@ -266,10 +265,24 @@ test("poseNow reuses one pooled anchor and one sample scratch across calls", () 
   assert.equal(a0.x, 420, "filled in place from the latest sample");
   assert.equal(a0.car, player);
   assert.ok(scratches.length >= 2 && scratches.every((o) => o === scratches[0]), "one Tracks.sample scratch");
-  assert.equal(zones, 1, "one pit zone lookup per beat");
   assert.ok(banks[0] && banks.every(b => b === banks[0]), "one banking scratch");
   api.reset();
   assert.equal(api.anchor().car, null, "reset drops the car reference");
+});
+
+test("the orbit stays on one side of the car for the whole beat, at any road heading", () => {
+  for (const heading of [0, 0.7, 1.6, 3, -2.2]) {
+    const PF = boot(0, "on", { Tracks: { sample: (_t, s, o) => { o.p[0] = o.p[1] = o.p[2] = 0; o.t[0] = Math.sin(heading); o.t[2] = Math.cos(heading); } } });
+    const player = car({ s: 10, x: 0 });
+    const G = { player, cars: [player], dbgCam: null, gfx: { isMobile: false }, track: { total: 3000 } };
+    const api = PF.create(G);
+    api.start();
+    for (let i = 0; i < 30 * PF.PARC_S - 2; i++) {
+      const [x, , z] = G.dbgCam.eye;
+      assert.ok(x * Math.cos(heading) - z * Math.sin(heading) > 0, `heading ${heading}, tick ${i}: crossed to the far side`);
+      api.tick(1 / 30);
+    }
+  }
 });
 
 test("live tick updates G.dbgCam in place: same object, finite eye, no per-tick pose (#12506 R4)", () => {

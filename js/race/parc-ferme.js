@@ -1,5 +1,5 @@
 /* Apex 26 — PARC FERMÉ beat (ceremony plan slice 3 / #4069).
- * Park poses / pit subject, aimed orbit (or one frozen park pose on mobile /
+ * Park poses on the parked car, aimed orbit (or one frozen park pose on mobile /
  * PerfGov.tier() >= 2), dim "PARC FERMÉ" caption, wall timer + SKIP.
  *
  * RaceCeremony (slice 1 / #4067) owns phase transitions and calls this module
@@ -42,8 +42,8 @@ var ParcFerme = (function () {
   }
 
   /**
-   * Pure: world anchor for the park orbit. The pit-box sample for a subject in
-   * the pit window; otherwise where the subject stands. Fills `out`/`scratch` if given (#11574 H8).
+   * Pure: world anchor for the park orbit: where the subject stands. Nothing drives the car to its pit box before this
+   * beat, so aiming at the box framed empty road (#5557, #16215). Fills `out`/`scratch` if given (#11574 H8).
    */
   function parkAnchor(G, car, out, scratch) {
     const c = car || pitSubject(G);
@@ -52,19 +52,7 @@ var ParcFerme = (function () {
     const anchor = scratch || { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     let x = c.px, y = c.py || 0, z = c.pz;
     if (track && typeof Tracks !== "undefined" && Tracks.sample) {
-      let s = c.s;
-      const L = track.total;
-      // The pit-box arc only for a car that IS in the pit window: nothing moves
-      // the car there, so mid-circuit the orbit framed an empty box (#5557).
-      if (L > 0 && s != null && typeof PitGeom !== "undefined" && PitGeom.zoneOf) {
-        // The pit window is fixed for the beat. zoneOf builds a new object on each call.
-        if (anchor.zoneTrack !== track) {
-          anchor.zone = PitGeom.zoneOf(track);
-          anchor.zoneTrack = track;
-        }
-        const zz = anchor.zone;
-        if (zz && zz.sBox != null && PitGeom.inWindow(zz, s, L)) s = zz.sBox;
-      }
+      const s = c.s;
       if (s != null) {
         Tracks.sample(track, s, anchor);
         const lat = (c.x != null ? c.x : 0);
@@ -108,8 +96,7 @@ var ParcFerme = (function () {
     let subjectCar = null;
     let /** @type {null | (() => void)} */ skipFn = null;
     const anchorOut = { x: 0, y: 0, z: 0, car: null };
-    const sampleScratch = { bank: { dy: 0, roll: 0 }, zoneTrack: null, zone: null,
-      p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const sampleScratch = { bank: { dy: 0, roll: 0 }, p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const poseScratch = { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
 
     // The field is stationary during this beat. Reserve the whole swept
@@ -297,8 +284,11 @@ var ParcFerme = (function () {
       skipFn = typeof o.onSkip === "function" ? o.onSkip : () => skip();
       phase = "parcFerme";
       age = 0; orbitYaw = 0;
-      sampleScratch.zoneTrack = null;
       showHost(true);
+      // Start from the road's heading (this sample fills t). The 131° sweep then stays on one side of the car, the
+      // crew's; the still view sits at three-quarters, where neither of them hides the other.
+      poseNow();
+      orbitYaw = Math.atan2(sampleScratch.t[0], sampleScratch.t[2]) + (frozen ? 0.9 : 0.43);
       const pose = poseNow();
       if (pose) publish(pose);
       // Frozen path: one static park pose (or keep prior dbgCam if pose failed).
@@ -329,7 +319,6 @@ var ParcFerme = (function () {
       age = 0; orbitYaw = 0;
       frozen = false; subjectCar = null; skipFn = null;
       anchorOut.car = null;
-      sampleScratch.zoneTrack = sampleScratch.zone = null;
       showHost(false);
       clearCam();
     }
