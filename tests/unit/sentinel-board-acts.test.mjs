@@ -12,9 +12,16 @@ const rows = [
 
 test("boardActs: subscribe, hand back, report a draft once per head, leave null rows", () => {
   const acts = boardActs(rows, new Set([2, 4, 5]), new Set());
-  assert.deepEqual(acts.map((a) => a.line), ["SUBSCRIBE #1 aaaaaaaa ci=passed", "SENTINEL #2 handed to cloud:session_x",
+  assert.deepEqual(acts.map((a) => a.line), ["LIST #1 aaaaaaaa ci=passed", "SENTINEL #2 handed to cloud:session_x",
     "SENTINEL #3 cccccccc: ownerless draft (owner archived) ci=failed"]);
-  assert.deepEqual(boardActs(rows, new Set([2]), sentDrafts("#3 cccccccc\n")).map((a) => a.act), ["SUBSCRIBE", "UNWATCH", "SUBSCRIBE"]);
+  assert.deepEqual(boardActs(rows, new Set([2]), sentDrafts("#3 cccccccc\n")).map((a) => a.act), ["LIST", "UNWATCH", "LIST"]);
+});
+
+test("#16030 R3: SUBSCRIBE only a train or a running CI; every other new row is still listed", () => {
+  const row = (number, ci, branch = "claude/x") => ({ number, sha: "ffffffff00", ownerless: true, ci, branch });
+  const board = [row(1, "success"), row(2, "queued"), row(3, "in_progress"), row(4, "failure"), row(5, "success", "train/20261231-1"), row(6)];
+  assert.deepEqual(boardActs(board).map((a) => `${a.act} #${a.number}`),
+    ["LIST #1", "SUBSCRIBE #2", "SUBSCRIBE #3", "LIST #4", "SUBSCRIBE #5", "LIST #6"]);
 });
 
 test("--board reads files only", async () => {

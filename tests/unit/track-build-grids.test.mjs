@@ -239,3 +239,66 @@ test("buildRoad reuses one rise row and one offset row across nodes", async () =
   assert.equal(shaOf(built.nrm, Float64Array), ROAD_NRM_SHA);
   assert.equal(shaOf(built.idx, Uint32Array), ROAD_IDX_SHA);
 });
+
+// ---- the hidden-face strip's cross-build memo (js/track/core/hidden-faces.js, #15008 X1, X3) ----
+// It keeps one bit per source triangle for the last two circuits, not a copy of the kept index buffer,
+// and one row per key, so a circuit rebuilt straight away cannot push the other one out.
+// A hit never samples the ground, which is how these tests tell a hit from a miss.
+// n small triangles in a row, every third one 5 m under the ground at y = 0 (buried, so stripped).
+function stripSoup(n) {
+  const pos = [], nrm = [], col = [], mat = [], idx = [];
+  for (let t = 0; t < n; t++) {
+    const y = t % 3 === 0 ? -5 : 5;
+    pos.push(t * 2, y, 0, t * 2 + 1, y, 0, t * 2, y, 1);
+    for (let k = 0; k < 3; k++) { nrm.push(0, 1, 0); col.push(0.5, 0.5, 0.5); mat.push(0); idx.push(t * 3 + k); }
+  }
+  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), col: new Float32Array(col), mat: new Float32Array(mat), idx: new Uint32Array(idx) };
+}
+const STRIP_GROUND = { pos: [-10, 0, -10, 5000, 0, -10, 5000, 0, 10, -10, 0, 10], idx: [0, 1, 2, 0, 2, 3] };
+function stripHarness(H = require("../../tools/lib/track-build-vm.cjs").buildContext().sandbox.TrackHiddenFaces) {
+  return (key, n, cache = true) => {
+    let samples = 0;
+    const geo = stripSoup(n);
+    const stats = H.strip(geo, { groundY: () => { samples++; return 0; }, terrain: STRIP_GROUND, buildMemoKey: key, buildMemoCache: cache });
+    return { hit: samples === 0, idx: Array.from(geo.idx), stats };
+  };
+}
+const sameStrip = (a, b) => {
+  assert.deepEqual(a.idx, b.idx);
+  for (const k of ["trisBefore", "trisAfter", "enclosed", "buried", "bottom", "boxes"]) assert.equal(a.stats[k], b.stats[k], k);
+};
+
+test("A, B, A: the return is a hit with the same kept triangles and stats", () => {
+  const strip = stripHarness();
+  const a = strip("A", 100), b = strip("B", 61), back = strip("A", 100);
+  assert.equal(a.hit, false); assert.equal(b.hit, false); assert.equal(back.hit, true);
+  assert.equal(a.stats.trisAfter, 66, "every third triangle of 100 is buried");
+  sameStrip(back, a);
+  sameStrip(strip("B", 61), b);
+});
+
+test("the memo holds two circuits", () => {
+  const strip = stripHarness();
+  strip("A", 100); strip("B", 61); strip("C", 40);
+  assert.equal(strip("B", 61).hit, true);
+  assert.equal(strip("A", 100).hit, false, "the third circuit pushed the oldest out");
+});
+
+test("A, B, B leaves one row each: A is still a hit", () => {
+  const strip = stripHarness();
+  strip("A", 100); strip("B", 61);
+  assert.equal(strip("B", 61, false).hit, false, "a straight rebuild skips the lookup");
+  assert.equal(strip("A", 100).hit, true);
+  assert.equal(strip("B", 61).hit, true);
+});
+
+test("a row costs one bit per source triangle", () => {
+  const made = [];
+  class Counted extends Uint8Array { constructor(n) { super(n); made.push(this.byteLength); } }
+  const ctx = vm.createContext({ Uint8Array: Counted, MAT_FLAG: 15 });
+  const src = readFileSync(new URL("../../js/track/core/hidden-faces.js", import.meta.url), "utf8");
+  vm.runInContext(src + "\nthis.H = TrackHiddenFaces;", ctx, { filename: absSrc("js/track/core/hidden-faces.js") });
+  const strip = stripHarness(ctx.H);
+  strip("A", 1001);
+  assert.equal(made.at(-1), 126, "ceil(1001 / 8) bytes, the last array the strip makes");
+});

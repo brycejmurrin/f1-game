@@ -17,7 +17,7 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
   `land` PR), on a schedule, and on a PR-body edit that changes a Plan checklist line, a heading or the train manifest.
   A Hand-off or prose edit re-gates nothing, and no edit cancels a gate already running (#6536 R3).
 - Route: ONE call after `unsubscribe_pr_activity`:
-  `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=0 nits=<n> agents=<k>" --apply --unsubscribed --handoff`
+  `node tools/ci/ship-pr.mjs --pr <n> --review "commit=<sha7> blockers=0 nits=<n> agents=<k>" --apply --unsubscribed --handoff`
   (#9585; `--review` per §Review, dropped on a diff with no code file or a head that already carries the line), sent bare. Each of the four classifier ship denials of 2026-12-17 was `… --handoff 2>&1 | tail -N`: a pipe
   makes the call a compound that `Bash(node tools/ci/ship-pr.mjs:*)` does not cover, so the classifier judges it
   ("Undermining Oversight"), and the identical resend that passed at 18:33:25 shows it was a coin flip (retro #13401
@@ -54,9 +54,9 @@ local diff (`git diff origin/claude/f1-game-project-26h3ng...`; with no PR yet i
 (#13790 R5: inline 72 s and 2/2 reviews returned vs 152 s and 1/2), so accepted findings join the first push (retro r2 row 9: a
 review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
 push, whose draft run then gates the flip (steward §Land 1). After the push that carries the reviewed diff, record the verdict in the
-Hand-off with `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=N nits=M agents=K"` (one fixed line,
-`review: REVIEW <sha7> …`, on the live head; #10558): the PR shepherd then skips a second review of that head. Or pass that `--review` on the ship call itself (§Land). Once a
-fix moves the head, review the pushed head while its draft CI runs, so a blocker costs no extra CI cycle; the ready flip
+Hand-off with `node tools/ci/ship-pr.mjs --pr <n> --review "commit=<sha7> blockers=N nits=M agents=K"` (one fixed line,
+`review: REVIEW <sha7> …`; #10558; `commit=` is the commit the reviewer read, and `ship-pr` refuses one that is not the live head): the PR shepherd then skips a second review of that head. Or pass that `--review` on the ship call itself (§Land). Once a
+fix moves the head, have the reviewer read `<reviewed sha>..<head>` while its draft CI runs and stamp the head only then, so a blocker costs no extra CI cycle; the ready flip
 still needs green draft CI. `merge-gate.mjs` has no review row and there is no label (Bryce's `decision: A1`, PR #6377), but
 `ship-pr` refuses (exit 1) a diff touching those paths without a `blockers=0` line for the current head (R10 C1, #13426). Bryce's own `land` skips it: when the PR timeline has a `labeled land` event
 whose actor is `brycejmurrin` with no `performed_via_github_app` (his click, not an app's or an agent's), do not run

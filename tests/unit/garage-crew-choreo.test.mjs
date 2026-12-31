@@ -34,7 +34,7 @@ function load(extra = {}, files = FILES) {
   get("GarageCrew").init(gfx);
   // CLIPS: the lazy key tables (js/garage/garage-data.js) when loaded, the eager index's entries otherwise.
   const Data = get("typeof GarageData !== 'undefined' ? GarageData : null");
-  return { Choreo: get("GarageCrewChoreo"), Data, CLIPS: Data ? Data.CLIPS : {}, Crew: get("GarageCrew"), Arrival: get("GarageArrival"), Pit: get("PitCrewAnim"), Prims: get("GaragePrims"), gfx, draws, meshes };
+  return { Motion: get("GarageCrewMotion"), Body: get("GarageCrewDraw.body"), Choreo: get("GarageCrewChoreo"), Data, CLIPS: Data ? Data.CLIPS : {}, Crew: get("GarageCrew"), Arrival: get("GarageArrival"), Pit: get("PitCrewAnim"), Prims: get("GaragePrims"), gfx, draws, meshes };
 }
 
 test("runtime key tables match the current Blender authoring source", () => {
@@ -533,4 +533,193 @@ test("pit-crew warm releases partial body and prop uploads before a successful r
     assert.equal(Pit.warm({ gfx }, car), true);
     assert.equal(live.size, 12, "successful retry is cached");
   }
+});
+
+test("pushers and tyre handlers keep a clear knee gap under load and a supporting boot", () => {
+  const ctx = vm.createContext({});
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [motion, body, clips, service] = vm.runInContext(
+    "[GarageCrewMotion, GarageCrewDraw.body, GarageCrewChoreo, GarageCrewService]", ctx);
+  const draws = [], gfx = { createMesh: d => d, draw: (d, m) => draws.push([d.pos, Array.from(m)]) };
+  const rig = motion.create(gfx, [.8, .1, .1], [.1, .1, .1], body.helmet, "choreo");
+  const actors = clips.actors(12), crew = service.layout({});
+  for (const role of ["pushout", "in", "out"]) for (const calm of [true, false]) {
+    const push = role === "pushout";
+    for (const side of push ? [-1, 1] : [1]) {
+      const loaded = new Array(push ? 2 : 4).fill(0);
+      for (let frame = 0; frame <= 120; frame++) {
+        const t = frame / 20;
+        if (push) clips.sample(role, t, side, actors, t, calm);
+        else service.layout({ serviceTime: t, seconds: t, direction: role, calm }, crew);
+        for (let i = 0; i < loaded.length; i++) {
+          const p = (push ? actors : crew)[i];
+          if (p.crouch < (push ? .09 : .14)) continue;
+          loaded[i]++;
+          draws.length = 0;
+          motion.draw(rig, gfx, p.x, p.z, p.yaw, p, i, {});
+          // Project the last 7 cm of each thigh and the top of each shin
+          // onto the actor's lateral axis. Joint centres alone miss bulky pads.
+          const edges = [Infinity, Infinity];
+          let floor = Infinity;
+          for (const leg of [0, 1]) for (const part of [2, 3, 4]) {
+            const [v, m] = draws[part + leg * 5];
+            if (part !== 4) assert.ok(Math.abs(Math.hypot(m[4], m[5], m[6]) - 1) < .001);
+            for (let j = 0; j < v.length; j += 3) {
+              const x = v[j], y = v[j + 1], z = v[j + 2];
+              if (part === 4) {
+                floor = Math.min(floor, m[13] + m[1] * x + m[5] * y + m[9] * z);
+                continue;
+              }
+              if (part === 2 ? y < .36 : y > .08) continue;
+              const dx = m[12] - p.x + m[0] * x + m[4] * y + m[8] * z;
+              const dz = m[14] - p.z + m[2] * x + m[6] * y + m[10] * z;
+              edges[leg] = Math.min(edges[leg], (leg ? -1 : 1) * (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)));
+            }
+          }
+          const gap = edges[0] + edges[1];
+          assert.ok(Number.isFinite(gap) && gap > (push ? .23 : .29), role + " knee gap " + gap);
+          assert.ok(Math.abs(floor) < .001, role + " supporting sole " + floor);
+        }
+      }
+      assert.ok(loaded.every(n => n > 0), role + " exercises each actor under load");
+    }
+  }
+});
+
+test("service shoulders follow torso sway and tyre handlers brake into pickup", () => {
+  const ctx = vm.createContext({});
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [motion, body, service] = vm.runInContext("[GarageCrewMotion, GarageCrewDraw.body, GarageCrewService]", ctx);
+  const draws = [], gfx = { createMesh: d => d, draw: (d, m) => draws.push(Array.from(m)) };
+  const rig = motion.create(gfx, [.8, .1, .1], [.1, .1, .1], body.helmet, "service");
+  const crew = service.layout({}), last = [];
+  for (let f = 0; f <= 180; f++) {
+    const t = f / 60;
+    service.layout({ serviceTime: t, seconds: t, direction: "out", calm: false }, crew);
+    for (let i = 0; i < 7; i++) {
+      const p = crew[i];
+      draws.length = 0;
+      motion.draw(rig, gfx, p.x, p.z, p.yaw, p, i, {});
+      for (const axis of [0, 2]) {
+        const mid = (draws[5][12 + axis] + draws[10][12 + axis]) / 2;
+        const shoulder = draws[0][12 + axis] + 1.38 * draws[0][4 + axis];
+        assert.ok(Math.abs(mid - shoulder) < .001, "shoulder drift at " + t);
+      }
+      if (i >= 4 || f > 66) continue;
+      if (f) assert.ok(Math.abs(p.x - last[i]) * 60 < 1.6, "approach speed");
+      last[i] = p.x;
+      if (f === 66) assert.ok(Math.abs(Math.abs(p.x) - 1.45) < 1e-6 && p.coverAttached);
+    }
+  }
+});
+
+test("arm frames stay continuous through horizontal reaches and radio gestures", () => {
+  const ctx = vm.createContext({});
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [motion, body, clips] = vm.runInContext("[GarageCrewMotion, GarageCrewDraw.body, GarageCrewChoreo]", ctx);
+  const draws = [], gfx = { createMesh: d => d, draw: (d, m) => draws.push(Array.from(m)) };
+  const rig = motion.create(gfx, [.8, .1, .1], [.1, .1, .1], body.helmet, "choreo");
+  for (const clip of ["sendoff", "pushout"]) {
+    const actors = clips.actors(12), last = [];
+    for (let f = 0; f <= 360; f++) {
+      const n = clips.sample(clip, f / 60, 1, actors, f / 60, false);
+      assert.ok(n > 0);
+      for (let i = 0; i < n; i++) {
+        const p = actors[i];
+        draws.length = 0;
+        motion.draw(rig, gfx, p.x, p.z, p.yaw, p, i, {});
+        for (const j of [5, 6, 10, 11]) {
+          const m = draws[j], key = 12 * i + j, prev = last[key];
+          if (prev) assert.ok(m[0] * prev[0] + m[1] * prev[1] + m[2] * prev[2] > 0,
+            clip + " arm flip at " + f + " actor " + i + " part " + j);
+          last[key] = m;
+        }
+      }
+    }
+  }
+});
+
+test("a delayed service script replaces the temporary guides on the next draw", () => {
+  const ctx = vm.createContext({});
+  const file = "js/garage/crew-service.js";
+  for (const f of FILES) if (f !== file) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [crew, arrival] = vm.runInContext("[GarageCrew, GarageArrival]", ctx);
+  const liv = { c1: [.8, .1, .1], c2: [.1, .1, .1] };
+  const pose = arrival.poseOut(1.2, arrival.settings({ leaveCrew: "service" }), true);
+  let count = 0;
+  crew.init({ createMesh: d => d, freeMesh() {}, draw() { count++; } });
+  const frame = () => { count = 0; crew.draw(liv, [-3, 2, -4], pose); return count; };
+  const guides = frame();
+  assert.ok(guides >= 24);
+  vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  assert.equal(pose.crew, "service");
+  assert.equal(guides, 26);
+  assert.equal(frame(), 121, "builds all service actors and tools after a retry");
+});
+
+test("trolley axles roll with the chassis on both aisles and release their shared mesh once", () => {
+  const { Choreo, Motion, Body, gfx, draws } = load();
+  const c1 = [.7, .1, .2], c2 = [.1, .2, .3], props = Choreo.createProps(gfx, c2, c1);
+  const body = Motion.create(gfx, c1, c2, Body.helmet, "choreo");
+  for (const side of [-1, 1]) {
+    let last;
+    for (let frame = 0; frame <= 144; frame++) {
+      draws.length = 0;
+      Choreo.draw(body, props, gfx, "pushout", frame / 60, side, frame / 60, false, {});
+      const axles = draws.filter(d => d.mesh === props.axle);
+      assert.equal(axles.length, 2);
+      const [a, b] = axles.map(d => d.m);
+      assert.ok(Math.abs(a[13] - .068) < 1e-6 && Math.abs(b[13] - .068) < 1e-6);
+      assert.ok(Math.abs(Math.abs(a[12] - b[12]) - .585) < 1e-6);
+      if (last) {
+        const angle = Math.atan2(a[4] * last[5] - a[5] * last[4], a[5] * last[5] + a[4] * last[4]);
+        assert.ok(Math.abs(a[12] - last[12] - .068 * angle) < 1e-6, "no sliding at the floor");
+      }
+      last = a;
+    }
+  }
+  const freed = [];
+  gfx.freeMesh = m => freed.push(m);
+  assert.equal(Choreo.freeProps(props, gfx), 9);
+  assert.equal(new Set(freed).size, 9);
+  assert.equal(freed.filter(m => m === props.axle).length, 1);
+});
+
+test("the trolley and blower crew keep off the car, their crewmates and every camera lens", () => {
+  const { Arrival, Choreo, Motion, Body, gfx } = load(), out = Choreo.actors(12);
+  const c1 = [.7, .1, .2], c2 = [.1, .2, .3], props = Choreo.createProps(gfx, c2, c1);
+  const body = Motion.create(gfx, c1, c2, Body.helmet, "choreo");
+  for (const id of ["inspect", "check", "pushout", "sendoff"]) for (const angle of ["left", "right", "cut", ...Arrival.RIG_IDS]) {
+    const dir = Choreo.CLIPS[id].dir, cfg = Arrival.settings({ angle, sway: 0, [dir === "in" ? "enterCrew" : "leaveCrew"]: id });
+    for (let t = 0, end = Arrival.duration(cfg, dir); t <= end; t += .05) {
+      const pose = (dir === "in" ? Arrival.pose : Arrival.poseOut)(t, cfg, true);
+      Choreo.draw(body, props, gfx, id, t, pose.side, t, true, {});
+      const n = Choreo.sample(id, t, pose.side, out, t, true);
+      props.staff.forEach((a, k) => {
+        const at = `${id} ${k ? "blower" : "trolley"} (${angle}) t=${t.toFixed(2)} at ${a.x.toFixed(2)},${a.z.toFixed(2)}`;
+        assert.ok(!inCar(a.x, a.z, pose), `${at}: inside the car`);
+        assert.ok(eyeGap(pose.eye, a.x, a.z) >= 0.8, `${at}: ${eyeGap(pose.eye, a.x, a.z).toFixed(2)} m from the lens`);
+        for (let i = 0; i < n; i++) assert.ok(Math.hypot(a.x - out[i].x, a.z - out[i].z) >= 0.95, `${at}: in member ${i}`);
+      });
+    }
+  }
+});
+
+test("reduce motion stills the pushers' walking sway", () => {
+  const { Choreo } = load(), calm = Choreo.actors(12), live = Choreo.actors(12);
+  let swayed = false;
+  for (let t = .1; t < 1.3; t += .05) {
+    Choreo.sample("pushout", t, 1, calm, t, true); Choreo.sample("pushout", t, 1, live, t, false);
+    for (let i = 0; i < 2; i++) {
+      assert.ok(Math.abs(calm[i].transfer) <= .0191, `t=${t.toFixed(2)}: ${calm[i].transfer}`);
+      swayed ||= Math.abs(live[i].transfer) > .0191;
+    }
+  }
+  assert.ok(swayed, "full motion still sways");
+});
+
+test("the race pit crew never carries the bare-faced radio heads", () => {
+  const { Motion, Body, gfx } = load();
+  const rig = Motion.create(gfx, [.7, .1, .2], [.1, .2, .3], Body.helmet);
+  assert.ok(!rig.engineer && !rig.chief);
 });
