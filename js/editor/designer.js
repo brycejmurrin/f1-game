@@ -874,7 +874,7 @@ const TrackDesigner = (function () {
     const stage = el("div", "td-stage");
     canvas = el("canvas");
     canvas.tabIndex = 0;
-    canvas.setAttribute("role", "img");
+    canvas.setAttribute("role", "application");
     canvas.setAttribute("aria-label", "Circuit design. POINT selects one point; RANGE selects a section on this map or the elevation strip. Switch to POINT to move the selected group. OUTLINE and LIVE SCENERY change the view. Arrow keys nudge the selection.");
     ui.stats = el("div", "td-stats");
     ui.hint = el("div", "td-hint", "Click to select · SELECT END / shift-click a SPAN · drag moves the group · click the road to add one");
@@ -2279,7 +2279,7 @@ const TrackDesigner = (function () {
     if (typeof DesignerProfile === "undefined" || !stage) return;
     ui.profile = el("canvas");
     ui.profile.setAttribute("data-role", "profile"); // queryable in tests + CSS
-    ui.profile.setAttribute("role", "img");
+    ui.profile.setAttribute("role", "application");
     ui.profile.setAttribute("aria-label", "Elevation profile");
     // Under the main canvas, above stats — always mounted (CSS keeps it on phone).
     stage.insertBefore(ui.profile, ui.stats);
