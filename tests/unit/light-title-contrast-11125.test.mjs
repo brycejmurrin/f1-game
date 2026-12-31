@@ -434,10 +434,10 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
   });
 
   test("Career, Continue and Quick Lap read on their light ramp in every COLOUR VISION mode (#15935)", () => {
-    const menus = sheet("css/menus.css"), HERO = ":is(#mb-career, #mb-continue, #fl-quick)";
+    const menus = sheet("css/menus.css"), dialogs = sheet("css/dialogs.css"), HERO = ":is(#mb-career, #mb-continue, #fl-quick)";
     const { bad, see } = collect();
     const white = lightThemes(menus, `${WHITE_INK} ${HERO}`), dark = lightThemes(menus, `${DARK_INK} ${HERO}`);
-    const cvd = lightThemes(menus, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${HERO}`);
+    const cvd = lightThemes(dialogs, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${HERO}`);
     const unfixed = [];
     white.forEach(({ name, tokens }, i) => {
       for (const [id, accent] of Object.entries(ACCENTS)) for (const [mode, vision] of Object.entries(VISION)) {
@@ -445,7 +445,7 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
         const own = named === dark[i].own && vision.has("--red") ? cvd[i].own : named;
         for (const fill of ["--grad-primary", "--grad-primary-hot"]) {
           for (const [rule, report] of [[own, see], [named, (_, ink, ground) => unfixed.push(ratio(ink, ground))]]) {
-            const get = getter(rule, decls(menus, HERO), vision, new Map([["--red", accent]]), tokens);
+            const get = getter(rule, decls(menus, HERO), decls(dialogs, FILLED), vision, new Map([["--red", accent]]), tokens);
             for (const stop of stops(`var(${fill})`, get)) report(`${name} ${id} ${mode} ${fill}`, paint("var(--menu-accent-ink)", get).c, stop.c);
           }
         }
