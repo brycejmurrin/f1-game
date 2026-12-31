@@ -232,3 +232,15 @@ test("a cast that throws mid-pass clears the lamp keys: the next frame rebuilds,
   assert.deepEqual(r.built, [0.5], "the next lampPass calls lampShadowBegin");
   assert.equal(r.kept.length, 0, "not lampShadowKeep");
 });
+
+// R17 (#15357): the key light's brightest channel decides who owns the shadows.
+test("the lamp shadow map is drawn only while the key light is at most 0.30", () => {
+  const drawn = (key) => {
+    const r = rig(LAYOUTS["aging pair"]);
+    r.frame.sunColor = [key * 0.5, key * 0.6, key];
+    r.step(0);
+    return r.built.length;
+  };
+  assert.equal(drawn(0.29), 1, "night: a flood takes the map");
+  for (const key of [0.31, 0.8, 1.3]) assert.equal(drawn(key), 0, `key ${key}: the sun map owns the shadows`);
+});
