@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HOST_TOKEN_SRC, HOST_TOKEN_RE, carriesHostToken, leadingHostToken } from "../../tools/ci/lib/host-token.mjs";
+import { HOST_TOKEN_SRC, HOST_TOKEN_RE, carriesHostToken, leadingHostToken, FOREIGN_HOSTS, isForeignOwner } from "../../tools/ci/lib/host-token.mjs";
 import { isDecision } from "../../tools/ci/gh-comments.mjs";
 
 const bryce = (body) => ({ user: { login: "brycejmurrin" }, body });
@@ -18,6 +18,14 @@ test("leadingHostToken names the stamp a non-Claude writer leads with", () => {
   assert.equal(leadingHostToken("antigravity:orch-1 · ready"), "antigravity:orch-1");
   assert.equal(leadingHostToken("decision: land it"), null);
   assert.equal(leadingHostToken("Discord: not a host"), null);
+});
+
+test("FOREIGN_HOSTS / isForeignOwner: every non-Claude host, bare, landing or released; never a Claude owner", () => {
+  assert.deepEqual([...FOREIGN_HOSTS].sort(), ["antigravity", "codex", "cursor", "grok"]);
+  for (const h of FOREIGN_HOSTS) for (const word of ["", "landing ", "released "])
+    assert.equal(isForeignOwner(`${word}${h}:a1 until 2099-01-01T00:00Z`), true, `${word}${h}`);
+  for (const o of ["cloud:session_a", "landing claude:session_a", "none", "-", "", null, undefined, "antigravity"])
+    assert.equal(isForeignOwner(o), false, String(o));
 });
 
 test("carriesHostToken: a line-start token, posted-by, request-id: or a footer marks an agent body", () => {

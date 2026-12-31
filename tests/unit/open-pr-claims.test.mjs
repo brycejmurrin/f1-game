@@ -372,6 +372,9 @@ test("open-pr: a launcher's hop claim yields to a worker on the named host only 
   const HOP = "claims #42 — grok:DAD (launching cursor)";
   assert.equal(launchingHost(HOP, 42), "cursor");
   assert.equal(launchingHost("claims #42 — grok:DAD", 42), null);
+  const AG = "claims #42 — grok:DAD (launching antigravity)";
+  assert.equal(launchingHost(AG, 42), "antigravity");
+  assert.equal(claimState([c(AG)], 42, { owner: "antigravity:e7" }).blocking, null, "the antigravity worker adopts it");
   assert.equal(claimState([c(HOP)], 42, { owner: "cursor:bc-123" }).blocking, null, "the cursor worker adopts it");
   assert.equal(claimState([c(HOP)], 42, { owner: "cloud:session_A" }).blocking.owner, "grok:DAD", "another host still stands down");
   assert.equal(claimState([c(HOP), c("claims #42 — cursor:bc-999")], 42, { owner: "cursor:bc-123" }).blocking.owner, "cursor:bc-999", "a real claim behind the hop still wins");
