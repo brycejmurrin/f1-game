@@ -618,6 +618,11 @@ const NetPlay = (function () {
       // in it: an unknown id would grow qualiLive / qualiPeers forever (#5012).
       const seated = (d) => role === "host"
         || remoteList().some((r) => r.car && r.car.driverId === d.driverId);
+      // The host went back to its room from the sheet: no race is coming, so the bounded wait begins.
+      if (role === "guest") NetWire.on(s, NetWire.LOBBY_EV.QABORT, () => {
+        if (startSync.waitHost && deps.announce) deps.announce("THE HOST LEFT QUALIFYING — STARTING WITHOUT THEM SOON", 4, "info");
+        startSync.waitHost = false;
+      });
       bindQuali(s, (d) => (!guestGate || guestGate.take()) && sendersOwnDriver(id, d) && seated(d), deps.qualiNet);
     }
 
@@ -644,6 +649,7 @@ const NetPlay = (function () {
     // it is keyed by the same driverId — unbound, the same spoof paints a
     // lap-in-progress over another driver's name on the host's screen.)
     function onPeerModel(d, id, s) {   // EV.MODEL
+      startSync.waitHost = false;      // the host's race is up: from here its own ARM_WAIT_MS bounds the start
       if (d.physics !== modelRevision() || d.strategy !== STRATEGY_VERSION) {
         // ONE INCOMPATIBLE PEER IS ONE RIVAL, NOT THE SESSION — the rule
         // onClose and BYE below already follow. A bare stop() here ended
@@ -1027,6 +1033,7 @@ const NetPlay = (function () {
       lastPhaseA = lastPhaseB = lastPhaseC = lastFitted = lastNext = lastCompound = null;
       lastReason = null;
       startSync.reset();
+      startSync.waitHost = role === "guest" && opts.awaitHost === true;
       deps.netNow = null;
       active = true;
       broadcast(EV.MODEL, { physics: modelRevision(), strategy: STRATEGY_VERSION, epoch });
@@ -1066,6 +1073,7 @@ const NetPlay = (function () {
     const startSync = {
       since: 0, saidAt: 0,          // host: when the ARMED wait began / last said who it waits for
       holdUntil: 0,                 // both roles: when we count down alone
+      waitHost: false,              // guest: the host is still on the qualifying sheet, so holdUntil has not begun (#16043 N2)
       deadline: 0,                  // host: when to stop waiting for ARMED
       armedSentAt: -Infinity,       // guest: when ARMED last went out (re-sent until START lands)
       // Guest: a START has been ACCEPTED this race. Keying the re-send below on
@@ -1087,7 +1095,7 @@ const NetPlay = (function () {
         startSync.armedPeers.clear(); startSync.leftWires.clear(); startSync.startToldAt.clear();
         startSync.since = startSync.saidAt = startSync.deadline = startSync.holdUntil = 0;
         startSync.armedSentAt = -Infinity;
-        startSync.seen = false;
+        startSync.seen = startSync.waitHost = false;
         startSync.named = startSync.held = null;
       },
       allArmed: () => startSync.armedPeers.size >= remotes.size,
@@ -1357,7 +1365,9 @@ const NetPlay = (function () {
       if (tickGap < 0) rebaseTickClock(tickGap);
       lastTickAt = now;
       deps.netNow = now;
-      if (!startSync.holdUntil) startSync.holdUntil = now + HOLD_MAX_MS;
+      // A guest that left the qualifying sheet first waits for as long as the host's link lives: the backstop
+      // would start it alone while the host was still driving its lap (#16043 N2).
+      if (!startSync.holdUntil && !startSync.waitHost) startSync.holdUntil = now + HOLD_MAX_MS;
       // pump() can deliver the close that ends a session — onClose removes it
       // from the map and may call stop() — so iterate a SNAPSHOT and re-check
       // afterwards rather than dereferencing again. Found by the first real
@@ -1406,7 +1416,7 @@ const NetPlay = (function () {
         // A human rival that has never spoken stays posed where it is (it is
         // still building its circuit); a host AI car the host never names (a
         // grid the two screens disagree on) is the local AI's after STALE_MS.
-        if (r.heardAt == null) r.heardAt = now;
+        if (r.heardAt == null || (startSync.waitHost && !r.everHeard)) r.heardAt = now;
         // …but not for ever: a human that is gone (its LEFT reached nobody, this guest still building)
         // would hold finishDelay to the 360 s/lap cap. Past the same bound as the start's own backstop
         // it is the local AI's, and a packet still brings it back.

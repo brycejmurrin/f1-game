@@ -78,7 +78,7 @@ const NetLobby = (function () {
     const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
     const { TEAM_OF, span, replace, summaryRow } = LobbyRoster;
     let friendQualifying = false;
-    let buildGen = 0, hostGrid = null;   // finishStart's build (inRace() is false until the countdown); the grid of a host that started while we qualify (#14496)
+    let buildGen = 0, hostGrid = null, hostGoing = false;   // finishStart's build (inRace() is false until the countdown); the grid of a host that started while we qualify (#14496)
     const building = () => buildGen !== 0 && operationCurrent(buildGen);
     const racingNow = () => friendQualifying || building() || !!(typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace());
     const sessions = new Map();
@@ -729,6 +729,7 @@ const NetLobby = (function () {
       });
       // A guest that left the quali sheet never reaches finishStart on its own; the host's qgo is its GO.
       onGuestStart(QGO, (d) => {
+        hostGoing = true;   // its race is built: our start no longer waits on its sheet (#16043 N2)
         if (!settingsCurrent() || settingsNeedsReady) return;
         if (d.grid && d.revision !== settingsRevision) return;
         if (!qualiAborted) {   // still on the sheet: not a start, but the grid comes once, so keep it for TO THE GRID
@@ -889,8 +890,7 @@ const NetLobby = (function () {
     const tune = deps.driveTune || {}, paceOk = (v) => Number.isFinite(v) && v >= 0.05 && v <= 3;
     function holdPace(v) {
       const mine = tune.roomPace ? tune.ownPace : G.PACE, slider = $("pm-pace");
-      tune.roomPace = v; G.PACE = mine;
-      if (slider) slider.disabled = !!v;   // a drag would move nothing
+      tune.roomPace = v; G.PACE = mine; if (slider) slider.disabled = !!v;   // a drag would move nothing
     }
     const freePace = () => { if (tune.roomPace) holdPace(0); };
 
@@ -1350,7 +1350,7 @@ const NetLobby = (function () {
       if (soloDuel === null) soloDuel = !!G.duel;
       G.duel = false;   // qualifying and the race both use the full room grid
       if (role === "host" && paceOk(G.PACE)) holdPace(G.PACE);   // what the guests were just sent
-      qualiAborted = false; hostGrid = null;
+      qualiAborted = hostGoing = false; hostGrid = null;
       if (G.raceQuali && qn().openQualiForNet) {
         friendQualifying = true;
         say("Qualifying…");
@@ -1446,7 +1446,7 @@ const NetLobby = (function () {
         peerProfile: firstPeer(),
         peerMods: modsFromProfile(firstPeer()),
         peers: [..._peers.entries()].map(([id, p]) => ({ id, profile: p, mods: modsFromProfile(p) })),
-        onStop: restoreOwnRules,   // the guest's own rules come back when the race ends
+        awaitHost: role === "guest" && friendQualifying && !hostGoing, onStop: restoreOwnRules,   // the guest's own rules come back when the race ends
       });
       friendQualifying = false;
       clearInterval(pumpTimer);          // the game loop pumps it from here on

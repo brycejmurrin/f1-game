@@ -3438,6 +3438,22 @@ test("a guest that backed out of quali joins the race when the host sends qgo (a
   } finally { h.lobby.cancel(); }
 });
 
+test("#16043 N2: only a guest that leaves the sheet before the host's race is up waits for the host", async () => {
+  for (const [how, waits] of [["guest first", true], ["host first", false], ["backed out", false]]) {
+    const { h, made } = await guestInQuali();
+    const starts = [];
+    h.G.startRace = async () => ({ ok: true });
+    h.G.netPlay = { start: (o) => { starts.push(o.awaitHost); return { ok: true }; }, hostStart() {} };
+    try {
+      if (how === "backed out") h.lobby.abortQuali();
+      if (how !== "guest first") made[0].deliver("qgo", { revision: 0, grid: ["beta:0", "alpha:0"] });
+      if (how !== "backed out") await h.G._qualiDone();   // TO THE GRID
+      await new Promise((r) => setImmediate(r));
+      assert.deepEqual(starts, [waits], how);
+    } finally { h.lobby.cancel(); }
+  }
+});
+
 test("TO THE GRID after the host started builds the host's grid, not this guest's own sheet (#14496 B)", async () => {
   const { h, made } = await guestInQuali();
   const entries = [], said = [];
@@ -4341,7 +4357,7 @@ test("a room carries the host's WIND: applied for the room, never saved, the gue
     assert.equal(level, "off", "the guest races in the host's still air");
     s.deliver("settings", initialGuestSettings({ wind: "real", revision: 1 }));
     assert.equal(level, "real");
-    assert.match(h.elements.get("vs-race-note").textContent, /^Host changed Wind\./, "the room names the change");
+    assert.ok(h.elements.get("vs-race-note").textContent.startsWith("Host changed Wind."), "the room names the change");
     s.deliver("settings", initialGuestSettings({ wind: "off", revision: 2 }));
     s.deliver("settings", initialGuestSettings({ revision: 3 }));
     assert.equal(level, "off", "a payload without wind keeps the current level");
