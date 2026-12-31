@@ -34,7 +34,7 @@ function load(file, globals) {
 /** A desc whose builder calls all chain. */
 const desc = () => new Proxy({}, { get: (_t, _k, self) => () => self });
 
-function rig() {
+function rig(T = Tracks) {
   const bodies = [];
   const world = {
     createRigidBody() {
@@ -48,7 +48,7 @@ function rig() {
   };
   const cars = [0, 1, 2].map((num) => ({ num, s: 0, x: 0, speed: 0 }));
   const G = { track, cars, player: cars[0] };
-  const P = vm.runInContext("DebrisPools", load("js/physics/debris-pools.js", { Tracks })).create({
+  const P = vm.runInContext("DebrisPools", load("js/physics/debris-pools.js", { Tracks: T })).create({
     G, world, RAPIER: { RigidBodyDesc: { dynamic: desc }, ColliderDesc: { cuboid: desc } },
     tick: 1, capFor: () => 48, marbleCapFor: () => 0, furnCapFor: () => 0, furnList: null });
   P.build(track, cars);
@@ -60,7 +60,7 @@ function rig() {
     P.spawnQueued(track, 1 / 60);
     return bodies.filter((b) => b.on && !before.has(b));
   };
-  return { P, shed };
+  return { P, shed, cars };
 }
 
 const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
@@ -127,4 +127,30 @@ test("those counts, handed to RaceControl, raise a yellow in that sector", () =>
   assert.equal(flag.label, "YELLOW");
   assert.equal(flag.sector, 1);
   assert.equal(flag.total, 5);
+});
+
+// #16055 row 2: spawn Y and the hazard height check must include the bank lift at the body's own lateral.
+const banked = { ...Tracks, banking: (_t, _s, x) => ({ dy: 0.5 * x, roll: 0 }) };
+test("shards spawn at or above the banked road at their own lateral (#16055)", () => {
+  const { shed, cars } = rig(banked);
+  const s = midOf(1);
+  for (const c of cars) c.x = 5;
+  const pile = shed(s, (p, cs) => p.carImpact(cs[0], cs[1], 40));
+  assert.ok(pile.length > 0);
+  Tracks.sample(track, s, smp);
+  const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
+  for (const b of pile) {
+    const lat = ((b.p.x - smp.p[0]) * smp.r[0] + (b.p.z - smp.p[2]) * smp.r[2]) / rl;
+    assert.ok(lat > 4, "anti-vacuity: lateral " + lat);
+    assert.ok(b.p.y >= smp.p[1] + 0.5 * lat - 0.3, `shard y ${b.p.y} under the road ${smp.p[1] + 0.5 * lat}`);
+  }
+});
+
+test("a body resting on a banked road, more than the tolerance above the centreline, is a hazard (#16055)", () => {
+  const { P, shed } = rig(banked);
+  const s = midOf(1);
+  const pile = shed(s, (p, cars) => p.wallImpact(cars[0], 1, 20));
+  pile.forEach((b, i) => seat(b, s + i * 0.3, { lat: 5, up: 0.5 * 5 + 0.05 }));
+  assert.ok(pile.length >= 2);
+  assert.equal(P.hazards().total, pile.length, "|dy| 2.5 m above the centreline but on the road");
 });

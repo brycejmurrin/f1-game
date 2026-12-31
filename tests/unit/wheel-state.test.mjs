@@ -498,3 +498,18 @@ test("G471: from a standstill a reverse drive demand still turns the rim backwar
   assert.ok(o.vw < 0, `reverse pull-away: vw ${o.vw}`);
   assert.equal(o.locked, 0, "and it does not read as a lock");
 });
+
+// #16055 row 1: over-demand must not run the rim away; braking afterwards must not credit an opposing force.
+test("#16055: 5 s of over-demand keeps vw within the κ range; a following brake gets ach 0 from an opposing fx", () => {
+  const { WheelState } = load();
+  const st = { vw: 20, kappa: 0 }, out = {};
+  for (let i = 0; i < 300; i++) {
+    WheelState.axleStep(st, { dt: DT, vx: 20, aReq: 25, muLong: 12 }, out);
+    st.vw = out.vw; st.kappa = out.kappa;
+  }
+  assert.ok(out.vw <= 20 + Math.max(20, 3) + 1e-9, `vw ${out.vw}`);
+  WheelState.axleStep(st, { dt: DT, vx: 20, aReq: -15, muLong: 12 }, out);
+  if (out.fx * -1 < 0) assert.equal(out.ach, 0, "fx opposes the brake demand: nothing achieved");
+  assert.ok(out.fx > 0, "anti-vacuity: fx still opposes the brake");
+  assert.equal(out.ach, 0);
+});

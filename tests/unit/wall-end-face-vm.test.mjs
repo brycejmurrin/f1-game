@@ -259,3 +259,19 @@ test("a headless AI shoved along s into a wall end face keeps its pre-shove s (#
   assert.ok(ds < 0.05, "kept pre-shove s, moved " + ds.toFixed(3) + " m to " + victim.s.toFixed(2));
   assert.ok(Math.abs(victim.x - x0) < 0.5, "kept x " + victim.x.toFixed(2) + " vs " + x0.toFixed(2));
 });
+
+test("a held AI car gets its prog back with s (#16055)", () => {
+  const tr = g.G.track;
+  const face = widestFace(tr);
+  const CG = vm.runInContext("ContactGeometry", g.ctx), WEF = vm.runInContext("WallEndFace", g.ctx);
+  const mk = (human) => ({ human, _prevS: face.s - 0.5, s: face.s, prog: 1000.5, x: face.side * (face.prev - 0.5), speed: 50, wasOnWall: false });
+  const run = (c) => {
+    const lim = CG.wallLimits(tr, c.s, c.x, { r: 0, l: 0, laneMin: 0, side: 0 }, { r: 99, l: 99, minOut: 0, side: 0 });
+    assert.equal(WEF.apply(c, tr, lim, 1 / 60), true);
+    return c;
+  };
+  const ai = run(mk(false));
+  assert.equal(ai.s, face.s - 0.5);
+  assert.ok(Math.abs(ai.prog - 1000) < 1e-9, "AI prog unwound: " + ai.prog);
+  assert.equal(run(mk(true)).prog, 1000.5, "the human's prog is compensated elsewhere (_pushD)");
+});

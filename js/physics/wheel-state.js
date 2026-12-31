@@ -261,6 +261,9 @@ const WheelState = (function () {
       // A brake stops the rim; it never spins it backwards under a forward-rolling body (#11033 G471).
       // vx > 0: from a standstill the same sign is a reverse drive demand.
       if (vx > 0 && aReq < 0 && vw1 < 0) vw1 = 0;
+      // Bound the rim to the κ range so over-demand cannot run it away (heat and fx stay sane on the next brake).
+      const vSpan = KAPPA_MAX * Math.max(Math.abs(vx), KAPPA_VMIN);
+      vw1 = clamp(vw1, vx - vSpan, vx + vSpan);
       vw = vw1;
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
     }
@@ -270,7 +273,7 @@ const WheelState = (function () {
     o.fx = fx;
     // What the tyre actually delivered toward the demand (accel units, ≥ 0):
     // all of it while torque-limited, the sliding force once it ran away.
-    o.ach = demandOver ? Math.min(Math.abs(aReq), Math.abs(fx)) : Math.abs(aReq);
+    o.ach = demandOver ? Math.min(Math.abs(aReq), Math.max(0, fx * Math.sign(aReq))) : Math.abs(aReq);
     const knAbs = Math.abs(kappa) / KAPPA_PEAK;
     // Lock/spin follow the travel direction: in reverse a rim slower than the body has κ > 0.
     const kDir = vx < 0 ? -kappa : kappa;
