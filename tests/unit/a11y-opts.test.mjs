@@ -226,6 +226,14 @@ test("#16212 P2: a screen swap follows REDUCE MOTION, and OFF wins over the devi
   }
 });
 
+test("#16212 P3: LOOK BACK help says what it does and names the latch that replaces it", () => {
+  const { panel, A } = load();
+  A.mountPanel();
+  const help = panel.children.find((n) => n.id === "pm-hold-lookback-help");
+  const has = (s) => help.textContent.includes(s);
+  assert.deepEqual([has("mirror"), has("look behind"), has("LOOK BACK LATCH")], [false, true, true], help.textContent);
+});
+
 test("REDUCE MOTION exposes its current choice on a button and repaints with TitleFx", () => {
   const { A, T, dom } = load({ realRows: true });
   const cycle = dom.byId("pm-motion-sel");

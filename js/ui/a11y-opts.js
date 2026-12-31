@@ -169,7 +169,7 @@ const A11yOpts = (function () {
     if (lbSel) lbSel.setAttribute("aria-describedby", "pm-hold-lookback-help");
     panel.appendChild(lb.row);
     panel.appendChild(help("pm-hold-lookback-help",
-      tr("settings.a11y.holdLookbackHelp", "HOLD shows the mirror while held. TOGGLE flips look-back on each press (clears on pause, race end, rebinding).")));
+      tr("settings.a11y.holdLookbackHelp", "Turns the camera to look behind your car. HOLD looks while held. TOGGLE flips it on each press (clears on pause, race end, rebinding). Ignored while LOOK BACK LATCH (CAMERA FEEL) is ON.")));
   }
 
   function wireRows() {
