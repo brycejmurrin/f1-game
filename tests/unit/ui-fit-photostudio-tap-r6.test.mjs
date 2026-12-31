@@ -104,6 +104,14 @@ test("#14169 f11: HIDE folds the side sheet in landscape / desktop too; DOCK sta
   assert.equal(decl(rules, "#ps-panel .sheet-head", "flex-wrap"), "wrap", "title, MOVE CAMERA and HIDE may wrap in 340 px");
 });
 
+test("#16188 short landscape keeps MOVE CAMERA and HIDE on one row by hiding only the sheet title visually", () => {
+  const shortLandscape = { context: /max-height:\s*430px.*orientation:\s*landscape/ };
+  const sel = "#ps-panel .sheet-head > h2";
+  assert.equal(decl(rules, sel, "clip-path", shortLandscape), "inset(50%)", "screen-reader-only clip on short landscape");
+  assert.equal(decl(rules, sel, "position", shortLandscape), "absolute");
+  assert.equal(decl(rules, sel, "width", shortLandscape), "1px");
+});
+
 test("#16162 portrait ▲/▼ paint >= 44 px at UI SIZE 70 / 100 / 115 and stay centred, clear of both sticks", () => {
   const BODY = "body.photo-studio-open", CLUSTER = "body.photo-mode.photo-studio-open";
   const BTN = `${CLUSTER} .pc-altcol .pc-btn`;
