@@ -211,6 +211,8 @@ test("#16069: an imported ghost meets the share link's bounds, or the player's o
   const b = device({ "ghost.v1": { monza: mine } }, { Tracks: { LIST } });
   assert.equal(b.P.apply(viaFile({ ghosts: { monza: lap(81) } })).applied, 1);
   assert.equal(b.disk("ghost.v1").monza.time, 81, "a real faster lap still wins");
+  const out = device({ "ghost.v1": { monza: mine, [cls]: lap(20) } }, { Tracks: { LIST } }).P.collect();
+  assert.deepEqual(Object.keys(out.ghosts), ["monza"], "a file never carries a ghost an import refuses");
 });
 
 test("imported ghosts never push the store past the 512 KiB ghost budget", () => {

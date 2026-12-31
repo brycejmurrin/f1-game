@@ -568,7 +568,9 @@ const DockLayout = (function () {
         if (side) root.setAttribute("data-hud-island", side);
         else root.removeAttribute("data-hud-island");
       }
-      apply(schemeOf(), bag, docks(), options, preview ?? (savedSide(side) || side));
+      // ARRANGE HUD opens on "off" there; the docks behind its panels stay on the bank racing shows.
+      const auto = preview == null || (preview === "off" && !editing);
+      apply(schemeOf(), bag, docks(), options, (auto && savedSide(side)) || (preview ?? side));
       if ((changed || updateHud) && typeof HudLayout !== "undefined") HudLayout.apply();
     }
     let shape = applyShape(store && store.get ? store.get(SHAPE_KEY, null) : null);
@@ -677,7 +679,7 @@ const DockLayout = (function () {
       if (!on) cancelPending();
       const was = editing;
       // Open on the bank racing shows, or a first edit of the untouched shared layout would replace it.
-      const shown = on && !was && entry?.side == null && savedSide(document.documentElement?.getAttribute?.("data-hud-island"));
+      const shown = on && !was && (entry?.side ?? "off") === "off" && savedSide(document.documentElement?.getAttribute?.("data-hud-island"));
       if (shown) entry = { ...entry, side: shown };
       if (on && !draftOpen) {
         draftOpen = true;
@@ -730,6 +732,7 @@ const DockLayout = (function () {
     const arrange = arrangeDoor(G, (switchToButtons, close) => HudArrange.create(G, { previewControls, switchToButtons, close }), {
       ready: readyTouch, loaded: () => typeof DockToolbar !== "undefined",
       setEditing, finishDraft,
+      isSavedSide: side => !!side && savedSide(document.documentElement?.getAttribute?.("data-hud-island")) === side,
     });
     arrangeController = arrange;
     raceStartOffer(G, () => arrange?.recover?.());
@@ -919,7 +922,8 @@ const DockLayout = (function () {
       const from = session?.mode;
       const loaded = await (mode === "hud" ? loadHud() : touch.ready());
       if (!loaded || !session || session.mode !== from || !active()) return false;
-      const { side } = readEntry();
+      let { side } = readEntry();
+      if (mode === "hud" && touch.isSavedSide?.(side)) side = "off";   // no notch here: the HUD keeps its own layout
       setMode(from, false, false, { suspend: true });
       const resume = session.visited.has(mode);
       session.mode = mode;
