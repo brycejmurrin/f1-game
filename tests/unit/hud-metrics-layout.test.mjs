@@ -685,13 +685,14 @@ test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change
 });
 
 /** The phone HUD at 852x393 (or W x H) with a map the player placed at `map` [left, top, width, height]. */
-function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, sectors = null, ...o }) {
+function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, dockL = null, sectors = null, ...o }) {
   const h = bootHudPhone({ scale: 1, ...o });
   const { R, els, root } = h, doc = h.sb.document;
   h.top._rect = R(h.W / 2 - 150, 8, 300, 50);
   h.gaps._rect = R(140, 8, 80, 40);
   h.dockL._rect = R(0, h.H - 110, 140, 110); h.dockR._rect = R(h.W - 140, h.H - 110, 140, 110);
   if (dockR) h.dockR._rect = R(...dockR);
+  if (dockL) h.dockL._rect = R(...dockL);
   if (sectors) els.hudSectors._rect = R(...sectors);
   h.tyre._rect = R(20, h.H - 160, 90, 40);
   els.minimap._rect = R(...map); els.minimap.hidden = hidden;
@@ -724,6 +725,14 @@ test("the developer panel ignores a hand-placed map outside its corner, and an a
   assert.equal(panelRun({ map: [20, 230, 130, 130] }).px, none, "a map in the lower half");
   assert.equal(panelRun({ map: [20, 12, 320, 320] }).px, none, "a map so tall that no panel fits under it");
   assert.ok(panelRun({ map: [10, 8, 130, 130], manual: false }).px >= 138, "the automatic map still pushes the panel down");
+});
+
+test("a hand-placed map never pushes the developer panel onto the steering buttons (#15782)", () => {
+  // Measured in Chromium on HELMET at 852x393: map 59,7 174x174, steering buttons from y 257, panel 110 px (28svh).
+  const o = { map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 }, run = panelRun(o);
+  assert.ok(run.px + 8 + 110 <= 257, "the panel ends above the buttons: " + (run.px + 118));
+  assert.ok(run.px > panelRun({ ...o, hidden: true }).px, "and still uncovers what it can of the map");
+  assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0] }).px, 181, "no dock: the map is cleared whole");
 });
 
 test("LIMITS pushed right by a lowered panel stays on screen, clear of the right column and the panel (#15782)", () => {

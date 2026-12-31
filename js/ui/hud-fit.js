@@ -431,9 +431,11 @@ const HudFit = (function () {
     const gmEl = document.getElementById("game-metrics");
     // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): mmR is null for that map, so leftBot, which places TYRES and
     // LIMITS, never sees it; its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
-    // and only while a small panel (28svh, css/fonts-hud.css) still fits under it.
+    // and never so far down that the panel (its CSS max-height; 28svh at S) reaches the left dock: it takes taps, so it
+    // would block steering. A map with no room under it then stays partly covered, and a full-height one changes nothing.
     const manR = els.minimap && !mmR && !els.minimap.hidden ? els.minimap.getBoundingClientRect() : null;
-    const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72 ? manR.bottom : 0;
+    const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72
+      ? Math.max(0, Math.min(manR.bottom, (dockL && dockL.width ? dockL.top : vpH()) - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
     const leftPx = () => hStyle(root, "--hud-left-px", Math.max(leftBot, manBot).toFixed(1) + "px");
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
       dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
