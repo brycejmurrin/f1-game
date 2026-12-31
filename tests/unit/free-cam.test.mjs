@@ -275,6 +275,8 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
     location: { search: "" }, performance: { now: () => 0 }, innerWidth: 1000, innerHeight: 600,
     GameAudio: { uiSelect() {}, uiTick() {} }, PerfGov: { tier: () => 0, setAutoRes() {} }, FlybySeq, Tracks,
   };
+  const watched = [];   // [element, callback] of every ResizeObserver the modules start
+  sb.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe(el) { watched.push([el, this.cb]); } };
   Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
@@ -289,6 +291,14 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
   const photoState = Photomode.createState();
   photoState.cam = { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 };
   const pm = Photomode.create(G, { photoState });
+  // #15849: the bar's own height reaches the upright column's reserve (css/hud.css --pc-bar-space).
+  const bar = dom.byId("pc-bar"), barH = () => dom.byId("photo-controls").style.getPropertyValue("--pc-bar-h");
+  const barFit = watched.find(([el]) => el === bar)?.[1];
+  assert.ok(barFit, "photo mode watches #pc-bar's size");
+  Object.defineProperty(bar, "offsetHeight", { value: 0, writable: true, configurable: true });
+  barFit(); assert.equal(barH() || "", "", "a hidden bar measures 0 and keeps the CSS fallback");
+  bar.offsetHeight = 186; barFit(); assert.equal(barH(), "186px");
+  bar.offsetHeight = 0; barFit(); assert.equal(barH() || "", "", "hidden again (Photo Studio): no stale height");
   const fc = pm.freeCam;
   fc.open();
   assert.equal(fc.isOpen(), true); assert.equal(photoState.mode, true);
