@@ -98,6 +98,18 @@ test("a player replan on the wrong tread leaves the plan alone", () => {
   assert.equal(c.pitPlan.stops, before);
 });
 
+test("a called stop holds the player's plan: no plan B over BOX BOX (#16039)", () => {
+  const said = [], mk = (over) => car({ tyre: { tread: 0, code: "S", life: 10 }, lap: 8, ...over });
+  const w = () => world({ persona: "player", nextTyre: () => ({ code: "M", life: 20 }), compoundRule: () => false, announce: (l) => said.push(l) });
+  const open = mk();
+  W.replan(open, w());
+  assert.notEqual(open.pitPlan.lapsAt[0], 8, "uncalled, these tyres re-cut the plan");
+  const n = said.length, called = mk({ pitArmed: true }), before = JSON.stringify(called.pitPlan);
+  assert.equal(W.replan(called, w()), false);
+  assert.equal(JSON.stringify(called.pitPlan), before);
+  assert.equal(said.length, n, "and nothing is announced");
+});
+
 // #10145 m1: the per-tick scratch record is born with every field think() writes, so the first call adds none.
 test("the pit-call scratch keeps its key shape across the first think", () => {
   const fresh = load();

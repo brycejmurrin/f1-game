@@ -188,6 +188,9 @@ body:not(.hud-prof-broadcast) #hud-best { color: var(--hud-glance); }
 @media (orientation: landscape) {
   body:not(.desktop) .hud-bottom { background: var(--hud-strip-bg); border-radius: var(--r-xs);
     padding: calc(var(--gap) / 3) calc(var(--gap) * 5 / 6); box-shadow: inset 0 2px 0 var(--accent); }
+  /* The plate goes with the pit cue while it shows: the strip behind it may be empty (gear, speed and the rest ship off). */
+  body:not(.desktop) .hud-bottom:has(> #hud-pit:not([hidden])) { background: none; box-shadow: none; }
+  body:not(.desktop) #hud-pit { background: var(--hud-strip-bg); border-radius: var(--r-xs); padding: calc(var(--gap) / 3) calc(var(--gap) * 5 / 6); box-shadow: inset 0 2px 0 var(--accent); }
 }
 /* ALL BOTTOM CHIPS MOVED OUT: the flex home paints nothing (#15082). Occupancy
    flips in js/ui/hud-layout.js bottomStripEmptySync — not a root :has() probe. */
@@ -741,7 +744,11 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   display: flex; align-items: center; gap: calc(var(--gap) / 3);
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 800;
   letter-spacing: 0.08em; color: var(--text); text-shadow: var(--hud-halo);
+  /* NO WIDTH IN THE CLUSTER'S SUM (#16039): the words widened one column and threw the gear and the energy bar
+     sideways. The negative margins cancel the box's share of the track; it keeps its width, centred on the row. */
+  grid-column: 1 / -1; justify-self: center; white-space: nowrap; margin-inline: -50vw;
 }
+body.desktop #hud-pit { grid-column: auto; }   /* the free cell in the tyre's row: the cluster does not rise */
 #hud-pit-arrow { color: var(--you); }
 /* WORK ON CAR — only up while the car is on the jacks, so it is a REAL button
    rather than a cue: big enough to hit on a phone with a thumb that is already
@@ -760,11 +767,12 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   min-height: max(44px, calc(44px / var(--hud-z, 1))); padding: 0 calc(var(--gap) * 0.9);
   font-family: var(--font-hud); font-size: var(--fs-micro); font-weight: 800;
   letter-spacing: 0.08em; color: var(--bg); background: var(--you);
-  border: 0; border-radius: var(--r-xs);
-  box-shadow: var(--lift-2);
-  animation: pulse var(--hud-pulse) infinite;
-  pointer-events: auto; cursor: pointer;
+  border: 0; border-radius: var(--r-xs); box-shadow: var(--lift-2);
+  animation: pulse var(--hud-pulse) infinite; pointer-events: auto; cursor: pointer;
 }
+/* END SESSION throws the run away, so it is the quiet one, a thumb's slip from WORK ON CAR; armed, it asks (#16039). */
+#hud-pit-actions > #hud-end-session { margin-inline-start: calc(var(--gap) * 1.5); color: var(--text); background: var(--panel); border: 1px solid var(--hairline); animation: none; }
+#hud-pit-actions > #hud-end-session.armed { border-color: var(--red); background: var(--armed-fill); }
 @media (prefers-reduced-motion: reduce) { #hud-pit-actions > button { animation: none; } }
 #hud-pit[data-phase="enter"] #hud-pit-arrow,
 #hud-pit[data-phase="armed"] #hud-pit-arrow { animation: pulse var(--hud-pulse) infinite; }
@@ -774,21 +782,13 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
    phase it runs into, so the cue does not change colour at the moment it
    matters most. */
 #hud-pit[data-phase="stop"] { color: var(--you); }
-/* KEEP LEFT/RIGHT — the loudest thing the cue ever says, and it earns it: the
-   driver has committed, the limiter is on, the box is 90 m away and the stop is
-   about to silently NOT happen because the car is on the racing line.
-   --you, the same token the box phase uses, and NOT --accent: an accent that
-   carries state is a WCAG 1.4.11 failure on the dark team skins (racingbulls
-   2.21:1 over --bg), which is what nontext-contrast.test.mjs exists to catch —
-   it caught this exact line. The URGENCY is carried by the second channel
-   instead: the whole cue pulses, where the earlier phases pulse only the arrow.
-   A static sign is the one a driver at the pit limit reads last. */
+/* KEEP LEFT/RIGHT — the loudest thing the cue says: the box is 90 m away and the stop is about to silently NOT
+   happen because the car is on the racing line. --you, NOT --accent (2.21:1 on the dark team skins,
+   nontext-contrast.test.mjs); the urgency is the pulse, on the whole cue and not only its arrow. */
 #hud-pit[data-phase="keep"],
 /* MERGE — the exit road's own KEEP LEFT: a serviced car at the limit with a
    car closing at racing speed. Same treatment, for the same reasons. */
-#hud-pit[data-phase="merge"] {
-  color: var(--you); animation: pulse var(--hud-pulse) infinite;
-}
+#hud-pit[data-phase="merge"] { color: var(--you); animation: pulse var(--hud-pulse) infinite; }
 /* THE DISTANCE BAR. "PIT 320m" is a number; at 300 km/h a driver reads a bar
    faster. A thin line under the cue fills as the distance runs out — to the
    entry from CUE_M, to the box over the last BOX_CUE_M (in --you: the stretch
@@ -2701,6 +2701,8 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
    #announce[data-hl-v4] stays in hud: #announce[data-lane-collapsed]'s width !important must keep its order with it.
    tests/unit/hud-important-budget.test.mjs pins the counts and this layer membership. */
 @layer layout {
+/* The strip's plate is off while the pit cue wears its own: the gear keeps one (#16039). */
+@media (orientation: landscape) { body:not(.desktop) .hud-bottom:has(> #hud-pit:not([hidden])) > #hud-gearbox { background: var(--hud-strip-bg); border-radius: var(--r-xs); } }
 :is(.hud-top, .hud-gaps, #hud-sectors, #hud-limits, #hud-damage, #hud-rel, #hud-strat, #hud-inputs, #hud-flag)[data-hl-v4] { width: var(--hl-width, max-content); }
 .hud-top[data-hl-v4] { top: calc(8px + var(--sat) / var(--hud-z)); left: 50%; transform: translateX(-50%); }
 body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / var(--hud-z)); transform: none; }

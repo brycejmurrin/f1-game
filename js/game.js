@@ -9591,8 +9591,7 @@ addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paus
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
 function endTimeTrialFromBox() {
   if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active() || !garageWarm()) return;
-  paused = true;
-  GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
+  paused = true; GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
   openGarage("pit"); $("cs-done").textContent = "SKIP TO GARAGE";   // DONE/BACK/Escape skip the drive-in here, not return to the run (#6390)
   setupCam.startPitIn((to) => {
     setupCam.cancelArrival();
@@ -9609,7 +9608,8 @@ function ttGarageDoor(on) { $("res-garage").hidden = !on; els.results.setAttribu
 { const b = document.createElement("button"); b.id = "res-garage"; Object.assign(b, { type: "button", className: "bigbtn alt", hidden: true, textContent: "GARAGE" }); els.resMenu.parentNode?.insertBefore(b, els.resMenu); }   // built here: shellNodes
 $("res-garage").onclick = () => { ttGarageDoor(false); Screens.go("results", true); openGarage("tt-results"); $("cs-done").textContent = "VIEW RESULTS"; };
 els.workBtn.onclick = openPitWork;
-els.endSessionBtn.onclick = endTimeTrialFromBox;
+{ const b = els.endSessionBtn, arm = Dom.armSlot({ ms: 4000, cls: "armed" }), now = () => performance.now();   // it cannot be undone and sits beside WORK ON CAR: two presses, and a double tap is one (#16039)
+  b.onclick = (e) => { const a = arm.armed(); if (!a) arm.arm(b, "CONFIRM END", { aria: "Confirm: end session. Press again", data: { at: now() } }); else if (!e?.isTrusted || !e.detail || now() - a.at >= 350) { arm.disarm(); endTimeTrialFromBox(); } }; }
 
 // ---- Hide-HUD (clean-screen) mode ----
 // HUD: OFF (DISPLAY ▸ HUD fold) strips every overlay via a body class

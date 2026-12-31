@@ -21,8 +21,9 @@ function session(over = {}) {
   ctx.window = ctx;
   ctx.M4 = { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };
   ctx.PitGeom = { STRAIGHT_V: 0.9 };
-  ctx.TyreModel = { AI_CLASS: { medium: { code: "M" }, hard: { code: "H" }, soft: { code: "S" } } };
+  ctx.TyreModel = { treadFor: () => 0, AI_CLASS: { medium: { code: "M" }, hard: { code: "H" }, soft: { code: "S" } } };
   ctx.AiStrategy = { cautionWindow: () => false, STRAT: { CAUTION_REACH: 6 } };
+  ctx.AiPitWall = { looksAhead: () => false };
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   if (over.cautionWindow) ctx.AiStrategy.cautionWindow = over.cautionWindow;
   const G = { cautionInfo: () => ({ level: 0 }), vTop: () => 60, track: { total: 5000 }, ...over.G };
@@ -43,7 +44,7 @@ test("in the box before the fit, planInfo reads the stop in progress, not the on
   let i = pits.planInfo(c);
   assert.equal(i.code, "M", "nextCode names the set this stop fits");
   assert.equal(i.next, 10, "…and the lap is the same stop's, not the second stop's lap 20");
-  assert.match(i.text, /^BOX L10 · M$/);
+  assert.match(i.text, /^BOX THIS LAP · M$/);
   assert.equal(i.lapsToStop, 0);
   // The set is on: from here the plan looks ahead to the second stop.
   c.pitFitted = true; i = pits.planInfo(c);
@@ -57,6 +58,22 @@ test("the last stop is not DONE until its set is fitted", () => {
   assert.doesNotMatch(pits.planInfo(c).text, /DONE/, "the crew is still fitting it");
   c.pitFitted = true;
   assert.match(pits.planInfo(c).text, /DONE/);
+});
+
+// #16039 P4: in the rain the engineer said "box for inters" while the chip said NO STOP.
+test("the wrong tread for the road is BOX NOW whatever the plan says, until the last lap or a called stop", () => {
+  const pits = session({ G: { lapsTarget: 25, wxArc: null }, lane: { nextFor: () => ({ code: "I" }) } });
+  const want = pits.recommendedTread;
+  const c = { local: true, lap: 5, pitStops: 0, pitState: "none", tyre: { code: "M", tread: 0 }, pitPlan: { stops: 0, seq: ["hard"], lapsAt: [] } };
+  c.tyre.tread = want(c);
+  assert.match(pits.planInfo(c).text, /NO STOP/, "the right tread keeps the plan");
+  c.tyre.tread = want(c) + 1;
+  const i = pits.planInfo(c);
+  assert.deepEqual([i.text, i.state, i.next, i.lapsToStop], ["BOX NOW · I", "now", 5, 0]);
+  c.pitArmed = true;
+  assert.equal(pits.planInfo(c).text, "BOX THIS LAP · I", "called: the crew's set, this lap");
+  c.pitArmed = false; c.lap = 25;
+  assert.match(pits.planInfo(c).text, /NO STOP/, "no stop is worth making on the last lap");
 });
 
 // #11847 P1: planInfo ran on every HUD tick and built cautionInfo() objects just to read .level.
@@ -107,6 +124,7 @@ function session14776(over = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), ctx, { filename: absSrc("js/race/race-control.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });
+  ctx.AiPitWall = { looksAhead: () => false };
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   if (over.cautionWindow) ctx.AiStrategy.cautionWindow = over.cautionWindow;
   const G = {
