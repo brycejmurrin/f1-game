@@ -7,7 +7,7 @@
  * Why (#13328; Bryce re-explained new-orchestrator set-up 8 times in 6 h: "Give me a copy paste prompt for a new
  * orchestrator on the correct env", "No I already launched it"): the successor prompt was hand-written each seat.
  * This reads the newest ```orchestrator block on the Board issue (#1780) and prints ONE paste block: the hand-off
- * URL, the next lineage depth, the account and env role, the carried lines (anchor, asks, sentinel, shepherd, launch)
+ * URL, the next lineage depth, the account and env role, the carried lines (anchor, asks, goal, sentinel, shepherd, launch)
  * and Bryce's grants quoted with their times from the hand-off comment. skill dispatcher references/commands.md
  * §/new-orch and §/seat are the one home of what the two commands do with it; rotation.md is the procedure.
  *
@@ -23,8 +23,9 @@ import { strictFlags } from "../lib/cli-args.mjs";
 import { BOARD_ISSUE, issueComments, newestRotation } from "./orch-restore.mjs";
 
 /** The lines a successor carries forward unchanged (rotation.md; `launch:` is #13328's "no new launches unless Bryce
- *  asks" home; `grants:` is orchestrator-brief.md §Durable state "Grants carry forward", #15020 R18). */
-export const CARRY_KEYS = Object.freeze(["anchor", "asks", "grants", "sentinel", "shepherd", "launch", "watch"]);
+ *  asks" home; `grants:` is orchestrator-brief.md §Durable state "Grants carry forward", #15020 R18;
+ *  `goal:` is rotation.md §Orchestrator rotation, a `/goal` moves with the seat, #16121). */
+export const CARRY_KEYS = Object.freeze(["anchor", "asks", "grants", "goal", "sentinel", "shepherd", "launch", "watch"]);
 /** A grant line in a hand-off: `grant: …`, `- grant …`, or a line quoting Bryce with a time (`Bryce, 2026-12-17 …`). */
 const GRANT_RE = /^\s*[-*]?\s*(?:\*\*)?(?:grants?\b\s*[:—-]?|Bryce(?:'s)?\b[^\n]*\b20\d\d-\d\d-\d\d)/i;
 

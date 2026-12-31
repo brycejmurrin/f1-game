@@ -28,6 +28,9 @@ test("successorPrompt: hand-off, anchor lineage, carried lines, grants, never-li
   const bare = successorPrompt({ kv: blockFields(BLOCK), handoffUrl: "https://h", grants: [] });
   assert.deepEqual(grantsLine(bare), ['  grants: "push-and-go on A rows" 2026-11-27T06:40Z', "GRANTS: the carried `grants:` line above (none quoted in the hand-off's prose)"]);
   assert.deepEqual(grantsLine(successorPrompt({ kv: { session: "session_01Old" } })), ["GRANTS: none quoted in the hand-off"]);
+  const goal = 'goal: "ship the wave" until 2026-11-27T14:00Z; left: #7971';
+  const withGoal = successorPrompt({ kv: blockFields(BLOCK.replace("asks:", `${goal}\nasks:`)) });
+  assert.deepEqual(withGoal.filter((l) => /^\s*goal:/.test(l)), [`  ${goal}`], "#16121: the goal: line is carried unchanged");
   assert.match(p.at(-1), /^NEVER: add or lift hold/);
   assert.match(successorPrompt({ block: { lineage: { depth: 3, cap: 8 } } })[2], /^LINEAGE: 4\/8/);
 });
