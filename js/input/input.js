@@ -73,7 +73,8 @@ const Input = (function () {
   let padThrottleToggle = false, padLookBackToggle = false, padThrottleAxisHigh = false;
   let _menuWasOpen = false, _wasInRace = false;
   const throttleIsToggle = () => holdMode.throttle === "toggle";
-  const lookBackIsToggle = () => holdMode.lookBack === "toggle";
+  // CAMERA FEEL's LOOK BACK LATCH is the one toggle while it is on: it counts presses, so give it the plain hold (#15798).
+  const lookBackIsToggle = () => holdMode.lookBack === "toggle" && !(typeof CamFeel !== "undefined" && CamFeel.lookBackLatch());
   // Keyboard / pad TOGGLE state only — never the on-screen pedal latch (touch).
   function clearDriveToggles() {
     keyThrottleToggle = keyLookBackToggle = false;
