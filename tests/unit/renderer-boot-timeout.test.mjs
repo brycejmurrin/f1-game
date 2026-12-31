@@ -23,6 +23,7 @@ const gfxSeam = vm.runInNewContext(readFileSync(new URL("../../js/render/gfx.js"
 function boot({ stored = "three", gfxCreate, tlxCreate, wgxCreate, loadBackend, xrDetect, noGLX = false, ownerProtocol = false, requestAdapter,
   ls = new Map(stored ? [["apex26.gfxBackend", stored]] : []), ss = new Map(), onReload, build } = {}) {
   const timers = [], warns = [], calls = [];
+  let now = 0;
   const ctx = vm.createContext({
     console, Promise,
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
@@ -37,7 +38,7 @@ function boot({ stored = "three", gfxCreate, tlxCreate, wgxCreate, loadBackend, 
     RendererPicker: { showUnavailable() { calls.push("unavailable"); } },
     Log: { warn: (_ns, ...m) => warns.push(m.join(" ")), info() {} },
     // Manual clock: the 8 s caps are fired by the test.
-    setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, at: now + ms, live: true }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
   });
   ctx.window = ctx;
@@ -64,7 +65,9 @@ function boot({ stored = "three", gfxCreate, tlxCreate, wgxCreate, loadBackend, 
     loadBackendScripts: loadScripts,
   });
   const fire = (ms) => { for (const t of timers) if (t.live && t.ms === ms) { t.live = false; t.fn(); } };
-  return { rb, ls, ss, warns, calls, fire, timers, page };
+  // Moves the clock: every live timer due by then fires, so a re-armed one waits for its new deadline.
+  const advance = (ms) => { now += ms; for (const t of [...timers]) if (t.live && t.at <= now) { t.live = false; t.fn(); } };
+  return { rb, ls, ss, warns, calls, fire, advance, timers, page, ctx };
 }
 
 test("a Gfx.create() that never settles resolves start() with GLX, canary left armed", async () => {
@@ -160,6 +163,59 @@ test("missing GLX fallback script is bounded and failed fetch resolves unavailab
     assert.equal(await started, null);
     assert.equal(h.timers.filter((t) => t.live && t.ms >= 1000).length, 0);
   }
+});
+
+// #14934 A2-A4: the fetch wait is progress-aware (#3587). `group` is the script whose fetch the test holds open;
+// each h.step() is one more script evaluated 10 s after the last.
+function slowFetch(stored, group) {
+  let onSettled, finish;
+  const h = boot({ stored, noGLX: true, gfxCreate: async () => ({ api: "three" }),
+    loadBackend: (files, _edges, opts) => files.includes(group)
+      ? new Promise((r) => { onSettled = opts.onSettled; finish = r; }) : Promise.resolve() });
+  h.step = async () => { h.advance(10000); onSettled(); await settle(); };
+  h.finish = async () => { h.ctx.GLX.init = () => { h.calls.push("GLX.init"); return true; }; finish(); await settle(); };
+  return h;
+}
+for (const [stored, group] of [["webgl2", "glx.js"], ["three", "tlx.js"]]) {
+  test(`a slow ${group} fetch that keeps making progress outlives the idle cap`, async () => {
+    const h = slowFetch(stored, group);
+    const started = h.rb.start();
+    await settle();
+    for (let i = 0; i < 4; i++) await h.step();
+    assert.ok(40000 > BOOT_STEP_MS, "premise: the fetch ran past one idle window");
+    await h.finish();
+    const r = await started;
+    assert.ok(r, "the boot bound a renderer");
+    assert.equal(r.bound, stored === "three", "the picked backend bound, not a fallback");
+    assert.deepEqual(h.calls, stored === "three" ? [] : ["GLX.init"], "GLX starts only when picked, and no unavailable panel");
+    assert.deepEqual(h.warns, []);
+  });
+}
+
+test("a GLX fetch that trickles forever is stopped by the hard wall cap", async () => {
+  const h = slowFetch("webgl2", "glx.js");
+  let done = false;
+  const started = h.rb.start().then((r) => { done = true; return r; });
+  await settle();
+  for (let i = 0; i < 5; i++) await h.step();
+  assert.equal(done, false, "still waiting at 50 s: progress holds the idle cap off");
+  await h.step();
+  assert.equal(done, true, "60 s is the wall, progress or not");
+  assert.equal(await started, null);
+  assert.deepEqual(h.calls, ["unavailable"], "the player gets the panel, not a dead title");
+  assert.equal(h.warns.filter((m) => m.startsWith("GLX boot exceeded 60 s")).length, 1);
+  assert.deepEqual(h.timers.filter((t) => t.live && t.ms >= 1000), [], "no cap left live");
+});
+
+test("a GLX script that lands after the boot gave up builds no context behind the panel", async () => {
+  const h = slowFetch("webgl2", "glx.js");
+  const started = h.rb.start();
+  await settle();
+  h.advance(BOOT_STEP_MS);
+  assert.equal(await started, null);
+  assert.deepEqual(h.calls, ["unavailable"], "premise: the idle cap fired first");
+  await h.finish();
+  assert.deepEqual(h.calls, ["unavailable"], "GLX.init never runs on the late script");
 });
 
 for (const claimed of [false, true]) test(`timed-out alternate relinquishes publication and prevents competing claim (alreadyClaimed=${claimed})`, async () => {
@@ -341,19 +397,23 @@ test("a known WebGPU failure is claimed in capture so the raw overlay does not a
   });
   context.window = context;
   vm.runInContext(readFileSync(new URL("../../js/render/shared/compatibility-recovery.js", import.meta.url), "utf8"), context, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
-  const hook = listeners.find((l) => l.type === "unhandledrejection" && l.capture === true);
-  assert.ok(hook, "the recovery hook listens in the capture phase");
-  let stopped = false;
-  hook.fn({
-    reason: { message: "Instance dropped in popErrorScope", stack: "at vendor/three-0.187.0/three.webgpu.min.js:2:10" },
-    preventDefault() {},
-    stopImmediatePropagation() { stopped = true; },
-  });
-  assert.equal(stopped, true, "a known failure stops the shell's bubble overlay");
-  assert.equal(context.__apexErrors.length, 1, "the diagnostic ring still records the failure");
-  stopped = false;
-  hook.fn({ reason: new Error("ordinary rejection"), preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
-  assert.equal(stopped, false, "an unrelated rejection still reaches the shell");
+  // A thrown error arrives as `error`, a rejected promise as `unhandledrejection` (#14934 A11): both are claimed.
+  let claimed = 0;
+  for (const [type, field] of [["error", "error"], ["unhandledrejection", "reason"]]) {
+    const hook = listeners.find((l) => l.type === type && l.capture === true);
+    assert.ok(hook, `the recovery hook listens for ${type} in the capture phase`);
+    let stopped = false;
+    hook.fn({
+      [field]: { message: "Instance dropped in popErrorScope", stack: "at vendor/three-0.187.0/three.webgpu.min.js:2:10" },
+      preventDefault() {},
+      stopImmediatePropagation() { stopped = true; },
+    });
+    assert.equal(stopped, true, "a known failure stops the shell's bubble overlay");
+    assert.equal(context.__apexErrors.length, ++claimed, "the diagnostic ring still records the failure");
+    stopped = false;
+    hook.fn({ [field]: new Error("ordinary rejection"), preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+    assert.equal(stopped, false, `an unrelated ${type} still reaches the shell`);
+  }
 });
 
 // #2285: a WGX/TLX pick that lands on GLX must say WHY, on the console and in
