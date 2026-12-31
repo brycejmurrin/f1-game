@@ -339,6 +339,24 @@ test("Screen profile scope covers pause layout keys and HUD style (#4920)", () =
   assert.equal(values.uiTheme, "light");
 });
 
+test("#16041: the theme in use is read from the saved look, and the preview starts from the device in hand", () => {
+  const marked = h => h.nodes.filter(n => n.dataset.preset && n.getAttribute("aria-pressed") === "true").map(n => n.dataset.preset);
+  const h = loadStudioRenderCounts();
+  for (const id of ["classic", "paddock", "broadcast", "focus", "sunlight", "endurance", "drafting"]) {
+    h.studio.applyPreset(id);
+    assert.deepEqual(marked(h), [id]);
+    const again = loadStudioRenderCounts(plain(h.values));
+    assert.deepEqual(marked(again), [id], id + " is still marked after a reload");
+  }
+  h.studio.applyPreset("broadcast"); h.studio.setHomeCamera("rear");
+  assert.deepEqual(marked(h), [], "a changed look is no preset");
+  h.studio.undo();
+  assert.deepEqual(marked(h), ["broadcast"], "Undo back to a preset marks it again");
+  const shape = x => x.nodes.filter(n => ["Desktop", "Phone"].includes(n.textContent) && n.getAttribute("aria-pressed") === "true").map(n => n.textContent);
+  assert.deepEqual(shape(loadStudioRenderCounts({}, { desktop: true })), ["Desktop"]);
+  assert.deepEqual(shape(loadStudioRenderCounts({}, { desktop: false })), ["Phone"]);
+});
+
 test("every ScreenLooks page has a screen scope and a preview entry", () => {
   const { studio, dom } = loadStudioRenderCounts();
   const keys = id => Array.from(studio.SCREEN_KEYS[id]);
@@ -800,11 +818,12 @@ test("saved photo refresh ignores superseded responses and responses after Appea
 
 // Count real Studio DOM rebuilds, while keeping timers deterministic and avoiding
 // scene rendering. The assertions also check the state those renders must show.
-function loadStudioRenderCounts() {
+function loadStudioRenderCounts(saved = {}, { desktop = false } = {}) {
   const dom = makeDom(), panel = dom.byId("pm-panel-appearance");
   panel.prepend = node => panel.insertBefore(node, panel.firstChild);
   const advanced = dom.document.createElement("input"); panel.appendChild(advanced);
-  const values = { homeScene: "static" }, subscribers = [], timers = new Map(), microtasks = [];
+  if (desktop) dom.document.body.classList.add("desktop");
+  const values = { homeScene: "static", ...saved }, subscribers = [], timers = new Map(), microtasks = [];
   let timerId = 0;
   const store = { get: (key, fallback) => key in values ? values[key] : fallback,
     set(key, value) { values[key] = value; for (const fn of subscribers) fn({ key }); return true; },

@@ -10,10 +10,6 @@
 # 1.8 s and died at the bound with exit 124 — the "Connection closed" a fresh session's first browser_* call saw.
 # stdout stays clean for JSON-RPC: every line of ours, and the warm-up's own output, goes to stderr.
 
-npx_pin_cached() {
-  compgen -G "${npm_config_cache:-$HOME/.npm}/_npx/*/node_modules/${1%@*}" >/dev/null 2>&1
-}
-
 # A warm start skips npx itself (#13910): npx spends ~550-650 ms resolving a pin that is already on disk. Print
 # the cached package's bin path when a cached dir's package.json carries exactly the pinned version, else nothing
 # (a miss, a version mismatch or a bin we cannot pick all fall back to npx). The bin is picked as npx picks it: the
@@ -40,15 +36,17 @@ exec_npx_pin() {
   local label="$1" pkg="$2"
   shift 2
   local timeout_s="${APEX_MCP_NPX_TIMEOUT_S:-45}"
-  if ! npx_pin_cached "$pkg" && [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
+  # An empty bin is a cold cache or a copy at another version (#16086): both may download, so both are bounded.
+  local bin=""
+  bin="$(npx_pin_bin "$pkg")"
+  if [[ -z "$bin" ]] && [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
     echo "$label: $pkg not in npx cache; download bounded to ${timeout_s}s (APEX_MCP_NPX_TIMEOUT_S)" >&2
     if ! timeout "$timeout_s" npx --yes --prefer-offline --package="$pkg" -- true >&2; then
       echo "$label: $pkg did not download within ${timeout_s}s (network? APEX_MCP_NPX_TIMEOUT_S=0 lifts the bound)" >&2
       exit 124
     fi
+    bin="$(npx_pin_bin "$pkg")"
   fi
-  local bin=""
-  bin="$(npx_pin_bin "$pkg")"
   [[ -n "$bin" ]] && exec node "$bin" "$@"
   exec npx --yes --prefer-offline "$pkg" "$@"
 }

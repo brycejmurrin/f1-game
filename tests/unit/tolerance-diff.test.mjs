@@ -143,6 +143,29 @@ test("a removed row expires: stale while its line is in the file and the diff do
   }
 });
 
+// #16084 R5: a used row was never checked against the copies its `kept` promises.
+test("a removed row with kept: N excuses only while N copies stay: deleting the last copy fails", () => {
+  const F = "tests/unit/gen-agent-index-order.test.mjs", LINE = 'assert.equal(m.ab.text, fresh, "A lands first");';
+  const one = [`diff --git a/${F} b/${F}`, `--- a/${F}`, `+++ b/${F}`, "@@ -9 +8,0 @@", `-  ${LINE}`].join("\n");
+  const run = (kept, left) => {
+    const r = check(one, { exceptions: [{ file: F, line: LINE, removed: true, kept, reason: "r" }], readSource: () => `  ${LINE} // a note\n`.repeat(left) });
+    return [r.fail, r.findings.length, r.excepted.length];
+  };
+  assert.deepEqual(run(1, 0), [true, 1, 0], "kept 1, zero left: the assertion is gone and the row does not cover it");
+  assert.deepEqual(run(2, 1), [true, 1, 0], "kept 2, one left");
+  assert.deepEqual([run(1, 1), run(0, 0), run(undefined, 0)], [[false, 0, 1], [false, 0, 1], [false, 0, 1]], "the promised copies are there");
+});
+test("each live row with kept > 0 fails the deletion of every copy of its line", () => {
+  const rows = loadExceptions().filter((e) => e.removed === true && e.kept > 0);
+  for (const e of rows) {
+    const src = fs.readFileSync(path.join(ROOT, e.file), "utf8").split("\n");
+    const hit = src.filter((l) => normLine(l) === normLine(e.line));
+    const d = [`diff --git a/${e.file} b/${e.file}`, `--- a/${e.file}`, `+++ b/${e.file}`, "@@ -9 +8,0 @@", ...hit.map((l) => `-${l}`)].join("\n");
+    const r = check(d, { exceptions: [e], readSource: () => src.filter((l) => !hit.includes(l)).join("\n") });
+    assert.deepEqual([r.fail, r.findings.length], [true, hit.length], `${e.file}: ${e.line}`);
+  }
+});
+
 // #10271 member 1: a row is the WHOLE line plus the excused value, never a substring of a later widening.
 test("a row excuses only its whole line and value: a later digit-append widening is a new finding, the old row stale", () => {
   const F = "tests/unit/ai-teammate-gap-pool-vm.test.mjs";
@@ -348,6 +371,45 @@ test("the CLI: --diff-file exits 1 on a finding, 0 once excepted via --advisory,
     const moved = check(diff(section(PROD, [DEAD_FN]), section(["js", "core", "assets2.js"].join("/"), [{ added: ["async function awaitPackSettled(opts) {"] }]),
       section(TF, [DEAD_TESTS])), { readSource: tree(AFTER) });
     assert.equal(moved.findings.length, 2, "moved to another file, so its tests still guard it");
+  });
+
+  // #16084 R6: any removed declaration counted, a function's locals included.
+  test("a local removed from a kept function is no dead subject: the assertion removed with it is a finding", () => {
+    const GAP_TEST = { removed: ["  assert.ok(gap < 0.5);"] };
+    const HEAD_FN = "const Bundles = (function () {\n  function raceAssets() {\n    return [];\n  }\n  return { raceAssets };\n})();\n";
+    /** `at` is git's `+N,0`: the line before the deletion. */
+    const run = (removed, at, prod) => check(diff(section(PROD, [{ removed }]).replace("@@ -1 +1 @@", `@@ -${at + 1} +${at},0 @@`), section(TF, [GAP_TEST])),
+      { readSource: tree({ ...AFTER, [PROD]: prod }) });
+    for (const [why, r] of [
+      ["in a file-level function", run(["  const gap = 1;"], 1, "function raceAssets() {\n  return [];\n}\n")],
+      ["in a function of an IIFE module", run(["    const gap = 1;"], 2, HEAD_FN)],
+      ["in an arrow callback", run(["  const gap = 1;"], 1, 'bus.on("lap", (e) => {\n  go();\n});\n')],
+      ["in a function removed whole", run(["function other() {", "  const gap = 1;", "}"], 0, HEAD_FN)],
+      ["a local value a result object carries", run(["    const gap = 1;", "    return { gap };"], 2, HEAD_FN)],
+    ]) assert.deepEqual([r.fail, r.findings.map((f) => f.line), r.deletedWithSubject], [true, ["assert.ok(gap < 0.5);"], []], why);
+    for (const [why, r] of [
+      ["at column 0", run(["const gap = 1;"], 0, HEAD_FN)],
+      ["directly in an IIFE module's body", run(["  const gap = 1;"], 1, HEAD_FN)],
+    ]) assert.deepEqual([r.fail, r.deletedWithSubject.length], [false, 1], why);
+  });
+
+  test("a removed exported function stays a dead subject, nested in create(G) included", () => {
+    const FN = ["    async function awaitPackSettled(opts) {", "      return settled(getState());", "    }"];
+    const HEAD = (api) => `const LazyBundles = (function () {\n  function create(G) {\n    const n = 1;\n${api}\n  }\n  return { create };\n})();\n`;
+    const run = (hunks, api) => {
+      const at = [3, 4], sec = section(PROD, hunks).split("@@ -1 +1 @@");
+      const text = sec[0] + sec.slice(1).map((s, k) => `@@ -9 +${at[k]}${hunks[k].added ? "" : ",0"} @@${s}`).join("");
+      return check(diff(text, section(TF, [DEAD_TESTS])), { readSource: tree({ ...AFTER, [PROD]: HEAD(api) }) });
+    };
+    const oneLine = "    return { raceAssets };", many = "    return {\n      raceAssets,\n    };";
+    const pass = [
+      run([{ removed: FN }, { removed: ["    return { raceAssets, awaitPackSettled };"], added: [oneLine] }], oneLine),
+      run([{ removed: FN }, { removed: ["      awaitPackSettled,"] }], many),
+      run([{ removed: [...FN, "    G.awaitPackSettled = awaitPackSettled;"] }], oneLine),
+      run([{ removed: ["    const awaitPackSettled = async (opts) => {", "    };"] }, { removed: ["      awaitPackSettled,"] }], many),
+    ];
+    for (const r of pass) assert.deepEqual([r.findings, r.deletedWithSubject.length], [[], 2]);
+    assert.equal(run([{ removed: FN }], oneLine).findings.length, 2, "control: nested and never handed out is private");
   });
 
   test("a deleted file is a dead subject; a test helper or import removed with it dies too", () => {

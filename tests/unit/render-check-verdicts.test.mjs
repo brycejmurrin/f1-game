@@ -33,6 +33,16 @@ test("gfx-probe does not retry GPU errors away", () => {
   assert.deepEqual([mayRetry(new Error("timeout"), 1, 2), mayRetry({ final: true }, 1, 2), mayRetry(new Error("timeout"), 2, 2)], [true, false, false]);
 });
 
+test("gfx-probe gives native WebGPU on a software adapter the long picture budget (#16104)", () => {
+  // The lines the probe itself runs: parse the argv, then fill the budget it was not given.
+  const wiring = probe.match(/^const opts = parseArgs\(process\.argv\.slice\(2\)\);\n[\s\S]*?^if \(!opts\.presentMs\).*$/m)[0];
+  const budget = new Function("process", "join", `${fnSource(probe, "function parseArgs(argv)")}\n${wiring}\nreturn opts.presentMs;`);
+  const ms = (...args) => budget({ argv: ["node", "gfx-probe.mjs", ...args] }, path.join);
+  assert.equal(ms("--backend", "webgpu"), 180000, "software adapter");
+  assert.equal(ms("--backend", "webgpu", "--hardware"), 60000, "hardware");
+  assert.equal(ms("--backend", "webgpu", "--present-timeout", "90000"), 90000, "an explicit budget wins");
+});
+
 const gl = (n) => ({ VertexArray: n, Program: n, Shader: n, Buffer: n, Texture: n, Framebuffer: n, Renderbuffer: n });
 const visits = (make) => [1, 2, 3].flatMap((cycle) => ["a", "b"].map((track) => ({ cycle, track, ...make(cycle) })));
 const native = (mem) => visits((c) => ({ api: "webgpu", gl: gl(0), tlxMem: mem && mem(c) }));
