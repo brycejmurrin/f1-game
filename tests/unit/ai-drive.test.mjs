@@ -295,6 +295,18 @@ test("OT fire rate rises with craft and a clean window", () => {
   assert.ok(r > 0.25 && r < 1.8, `mid-open rate ${r} out of band`);
 });
 
+// #14976 R10: one trait at a time in ONE window, so each multiplier must do its own work (the ace/rookie pair above
+// differs in the window too, which alone separates them).
+test("OT fire rate: craft, awareness and experience each move it on their own", () => {
+  const rate = (t) => A._t.otFireRate({
+    traits: { ...mid, ...t }, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
+    speed: 58, aheadSpeed: 54, kAhead: 0.002, street: false,
+  });
+  assert.ok(rate({ craft: 1 }) > rate({ craft: 0 }) * 2, "a crafty driver fires far more often");
+  assert.ok(rate({ awareness: 0 }) > rate({ awareness: 1 }) * 1.3, "a careful driver is slower to pull the trigger");
+  assert.ok(rate({ experience: 1 }) > rate({ experience: 0 }) * 1.3, "a rookie hesitates");
+});
+
 test("otShouldFire respects the roll and dt (deterministic)", () => {
   const ctx = {
     traits: mid, blockerGap: 5, gapAhead: 5, roomL: 3, roomR: 2,
@@ -331,6 +343,23 @@ test("wantBoost catches and defends; banks when aware and rich-not-needed", () =
   assert.equal(A.wantBoost({
     traits: mid, energy: 0.05, kAhead60: 0.02, otActive: true,
   }), true);
+});
+
+// #14976 R11: the bank clause only shows where "rich" would otherwise deploy: an attacking team (rich above 0.47) with a
+// driver who likes to spend (ersBias 1: above 0.41; overcharge deploy map: above 0.36). Neutral hold banks below 0.40,
+// and the harvest map moves that line to 0.44.
+test("wantBoost: an aware driver alone on the straight banks charge a rich map would spend, and harvest banks more", () => {
+  const attack = { speed: 110, accel: 110, cornering: 85, braking: 85 };
+  const alone = (o) => A.wantBoost({
+    traits: { ...mid, awareness: 0.92, ersBias: 1 }, stats: attack, kAhead60: 0.001, otActive: false, ...o,
+  });
+  const low = { energy: 0.38, ersDeploy: 1 };
+  assert.equal(alone({ ...low, traits: { ...mid, awareness: 0.75, ersBias: 1 } }), true, "control: a less aware driver spends it");
+  assert.equal(alone(low), false, "the aware driver banks it");
+  assert.equal(alone({ ...low, towCar: true, towGap: 12, towSpeed: 55, speed: 57 }), true, "but not while catching");
+  assert.equal(alone({ energy: 0.42 }), true, "midpoint harvest map: above its 0.40 bank line");
+  assert.equal(alone({ energy: 0.42, ersRegen: 1 }), false, "full harvest map: still banking up to 0.44");
+  assert.equal(alone({ energy: 0.38, ersDeploy: 1, ersRegen: 0 }), true, "no-harvest map: its bank line drops to 0.36");
 });
 
 test("wantBoost keeps a reserve when defending: no defence at or below 0.12 charge (#6546 P1)", () => {
@@ -682,6 +711,25 @@ test("otPull: a queue-limited car pulls out even though it is slower", () => {
   assert.notEqual(A.otPull({ ...base, speed: 46, freeSpeed: 0 }), 0);
 });
 
+// #14976 R8: craft alone, same gap and road. Attack: 0.75..1.3 of the pull; defence: 0.2..1.1 m of cover.
+test("craft widens the attacking pull and strengthens the cover", () => {
+  const at = (craft) => ({ ...mid, craft });
+  const ot = (craft, street) => Math.abs(A.otPull({
+    traits: at(craft), street, speed: 58, blockerSpeed: 52, blockerGap: 8, roomL: 1.2, roomR: 3.4,
+  }));
+  assert.ok(ot(0, false) > 0, "precondition: the weakest attacker still pulls out");
+  assert.ok(ot(1, false) > ot(0.5, false) * 1.1 && ot(0.5, false) > ot(0, false) * 1.1,
+    `permanent pull rises with craft: ${ot(0, false)} / ${ot(0.5, false)} / ${ot(1, false)}`);
+  const cover = (craft, kA) => Math.abs(A.defendPull({
+    traits: at(craft), speed: 50, chaser: true, chaserGap: 6, chaserSpeed: 54, kA, x: 0, other: { x: 1.5 }, roomL: 3, roomR: 3, street: false,
+  }));
+  for (const [where, kA] of [["corner", 0.01], ["straight", 0]]) {
+    assert.ok(cover(0, kA) > 0, `precondition: the weakest defender still covers (${where})`);
+    assert.ok(cover(1, kA) > cover(0.5, kA) * 1.3 && cover(0.5, kA) > cover(0, kA) * 1.3,
+      `${where} cover rises with craft: ${cover(0, kA)} / ${cover(0.5, kA)} / ${cover(1, kA)}`);
+  }
+});
+
 test("letPass: awareness commits earlier, yield fits a permanent lane", () => {
   const shy = { craft: 0.5, awareness: 0.2, experience: 0.2 };
   const alert = { craft: 0.5, awareness: 0.95, experience: 0.9 };
@@ -691,6 +739,9 @@ test("letPass: awareness commits earlier, yield fits a permanent lane", () => {
   for (const t of [shy, alert]) {
     assert.ok(A.letPassPull(t, false) > 0 && A.letPassPull(t, false) < 1.6);
     assert.ok(A.letPassPull(t, true) < A.letPassPull(t, false), "streets yield less");
+  }
+  for (const street of [false, true]) {   // #14976 R17
+    assert.ok(A.letPassPull(alert, street) > A.letPassPull(shy, street) * 1.2, `the experienced driver moves further over (street ${street})`);
   }
   // The ease is a nudge off the throttle, not a lift.
   for (const t of [shy, alert]) {
@@ -2195,6 +2246,10 @@ test("row 5: a stopped car is a hazard, a moving or retired or pitting one is no
   assert.equal(A.stoppedHazard({ speed: 0, finished: true }, vT), true, "#5979 stopped finisher is a hazard");
   assert.equal(A.stoppedHazard(null, vT), false);
   assert.ok(A.hazardReach(50) > 30 + 1.5 * 50, "reacts from further back than the parked-car reach");
+  // #14976 R16: the reach itself. The floor above is 80 m short of it.
+  assert.equal(A.hazardReach(0), 60, "60 m of look-ahead at rest");
+  assert.equal(A.hazardReach(50), 185, "plus 2.5 s of road at speed");
+  assert.equal(A.hazardReach(-50), 185, "reversing reads the same");
 });
 
 // #5979: a coasting/crawling finisher after the flag is still on track — AI must treat it as a
