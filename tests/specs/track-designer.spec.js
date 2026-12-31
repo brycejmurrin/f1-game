@@ -206,6 +206,8 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   }
   await chooseWorkspace(root, "library");
   await expect(root.locator(".td-stage")).toBeHidden();
+  // #15803: the draft is hidden here, so its SAVE / RACE / TIME TRIAL give way to one labelled way back.
+  await expect(root.locator(".td-foot > .sel-edit:visible")).toHaveText(["BACK TO DRAFT"]);
   await expect(root.locator(".td-card > strong").first()).toHaveText("ABCDEFGHIJKLMNOPQRSTUVWX");
   await page.screenshot({ path: testInfo.outputPath(`workspace-${viewport.width}-${viewport.scale || 1}-library.jpg`) });
   await chooseWorkspace(root, "howto");
@@ -224,18 +226,18 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   }
   await expect.poll(() => rail.evaluate((e) => e.scrollTop), { message: `${viewport.width}x${viewport.height}@${viewport.scale || 1}: HOW TO scroll survives a tab round trip` }).toBe(helpScroll);
   await root.locator('[data-role="file-menu"] > summary').click();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "EXPORT", exact: true }), "the draft is hidden here (#15958)").toBeHidden();
   await page.keyboard.press("Escape");
   await expect(root).toBeVisible();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeHidden();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeHidden();
   await root.locator('[data-role="file-menu"] > summary').click();
   await root.dispatchEvent("cancel", { bubbles: true, cancelable: true });
   await expect(root).toBeVisible();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeHidden();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeHidden();
   await root.locator('[data-role="checks-summary"]').click();
   await expect(root).toHaveAttribute("data-pane", "design");
   await expect(root).toHaveAttribute("data-mode", "test");
-  await chooseWorkspace(root, "library");
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("clipboard blocked for regression test"); } } });
     document.execCommand = () => false;

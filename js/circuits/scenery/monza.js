@@ -424,7 +424,7 @@
                  [0.18, 0.18, 0.20], [ap.r, ap.u, ap.t]) === false) continue;
           // Lamp head — warm white, slightly yellow-tinted
           addBox(out, vadd(vadd(ap.c, ap.r, side * 0.9), ap.u, 9.65),
-                 [1.0, 0.45, 0.55], [0.98, 0.94, 0.72], [ap.r, ap.u, ap.t]);
+                 [1.0, 0.45, 0.55], SceneryLamps.lit([0.98, 0.94, 0.72], api.night), [ap.r, ap.u, ap.t]);
         }
       });
 
@@ -794,7 +794,7 @@
         // Pole
         addCyl(out, ap.c, 0.14, 11, [0.18, 0.18, 0.20], 6, [ap.r, ap.u, ap.t]);
         // Lamp head — warm white
-        addBox(out, vadd(ap.c, ap.u, 10.7), [1.1, 0.5, 0.6], [0.98, 0.94, 0.72], [ap.r, ap.u, ap.t]);
+        addBox(out, vadd(ap.c, ap.u, 10.7), [1.1, 0.5, 0.6], SceneryLamps.lit([0.98, 0.94, 0.72], api.night), [ap.r, ap.u, ap.t]);
       }
 
       const CYP = [0.12, 0.29, 0.16];

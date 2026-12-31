@@ -696,6 +696,74 @@ test.describe("camera picker on an upright phone", () => {
   });
 });
 
+// #15849: the free-camera bar wraps to more rows as UI SIZE grows, and EXIT landed on the climb button.
+test.describe("free camera on an upright phone", () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test("the bar and EXIT cover no camera control at any UI SIZE", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("apex26.portraitOk", "1"));
+    await bootApex(page);
+    await page.evaluate(() => { window.__apex.headless(true); window.__apex.race("bahrain"); });
+    await waitApex(page, () => window.__apex.info().track != null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => {
+      window.__apex.go();
+      for (const [k, v] of [["--sat", "59px"], ["--sab", "34px"]]) document.documentElement.style.setProperty(k, v);
+      for (const id of ["pausebtn", "pm-settings", "pm-open-visual"]) document.getElementById(id).click();
+    });
+    await page.waitForFunction(() => !document.getElementById("pm-lighting").disabled, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => document.getElementById("pm-lighting").click());
+    await page.waitForFunction(() => document.querySelector('#lighting:not([hidden]) > [data-editor-view="edit"]'),
+      null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => document.getElementById("pc-toggle").click());
+    // The tuner is a bottom sheet with two views; #freecam is a right rail, seen only once the tuner is closed.
+    for (const panel of ["edit", "preview", "freecam"]) {
+      await page.evaluate((panel) => {
+        if (panel === "preview") document.querySelector("#lighting .ew-preview").click();
+        if (panel !== "freecam") return;
+        for (const id of ["pc-exit", "lt-close"]) document.getElementById(id).click();
+        window.__apex.freeCam(true);
+      }, panel);
+      await page.waitForFunction((panel) => {
+        const lighting = document.getElementById("lighting"), rail = document.getElementById("freecam");
+        const shown = panel === "freecam" ? lighting.hidden && !rail.hidden
+          : !lighting.hidden && rail.hidden && lighting.querySelector("[data-editor-view]").dataset.editorView === panel;
+        return shown && document.body.classList.contains("photo-mode") && document.getElementById("pc-bar").getClientRects().length > 0;
+      }, panel, { polling: 100, timeout: BOOT_MS });
+      // #15876: narrower phones at UI SIZE 150, and the bar against the #freecam rail.
+      for (const [width, height, ui] of [[393, 852, 85], [393, 852, 100], [393, 852, 115], [393, 852, 150], [360, 800, 150], [344, 882, 150]]) {
+        await page.setViewportSize({ width, height });
+        const clashes = () => page.evaluate(([ui, panel]) => {
+          window.__apex.uiScale(ui);
+          const box = (id) => document.getElementById(id).getBoundingClientRect();
+          const ids = ["pc-up", "pc-down", "pc-look", "pc-move"], bad = [];
+          const cross = (a, b) => {
+            const p = box(a), q = box(b);
+            if (!p.width || !q.width) bad.push(a + " or " + b + " is not painted");
+            else if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 0.5
+              && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 0.5) bad.push(a + " x " + b);
+          };
+          if (panel === "freecam") cross("pc-bar", "freecam-inner");
+          const bar = box("pc-bar");   // a control wider than the bar would spill out of it unseen by the line above
+          for (const el of document.querySelectorAll("#pc-bar > *, #pc-fov")) {
+            const r = el.getBoundingClientRect();
+            if (r.width && (r.left < bar.left || r.right > bar.right + 0.5)) bad.push((el.id || el.className) + " spills out of the bar");
+          }
+          ids.forEach((id, i) => {
+            cross("pc-exit", id); cross("pc-bar", id);
+            if (panel === "preview") cross(id, "lighting-inner");   // #15958: MOVE sat on the toolbar
+            for (const other of ids.slice(i + 1)) cross(id, other);
+            const r = box(id);
+            if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(id + " is off screen");
+          });
+          if (Number(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) !== ui / 100) bad.push("UI SIZE not applied");
+          return bad;
+        }, [ui, panel]);
+        await expect.poll(clashes, { message: `${panel} at ${width}x${height}, UI SIZE ${ui}`, timeout: 10_000 }).toEqual([]);
+      }
+    }
+  });
+});
+
 // REMOVING A WIDGET MUST NEVER SHRINK THE HUD.
 //
 // fitHud() reads the safe-area insets off the two elements that carry them —

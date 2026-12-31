@@ -900,16 +900,40 @@ test("a layout revision segregates saved laps: a revision-1 ghost is not the rev
 });
 
 // #13723: trimStore already serialised the store; the write reuses that JSON instead of a second full stringify.
-test("saving a PB lap under budget serialises the ghost store once (#13723)", () => {
-  const seen = [];
-  const json = { parse: JSON.parse, stringify: (...a) => { const out = JSON.stringify(...a); seen.push(out); return out; } };
-  const h = createHarness({ json });
+test("a PB save serialises its own lap, never the other circuits' (#13723, #15620 A2)", () => {
+  const seen = [], parsed = [];
+  const json = { parse: (t) => { parsed.push(t); return JSON.parse(t); }, stringify: (...a) => { const out = JSON.stringify(...a); seen.push(out); return out; } };
+  const key = "apex26.ghost.v1", t = Array.from({ length: 400 }, (_, i) => i / 20);
+  const other = (n) => ({ time: 90 + n, t, s: t.map((v) => v * 60), x: t.map(() => n), _used: n });
+  const disk = { [key]: JSON.stringify({ spa: other(1), imola: other(2), 'a "b" é': other(3) }) };
+  const h = createHarness({ json, disk });
+  h.Ghost.setTrack("monza"); h.flushMicrotasks();   // the budget check at load reads each entry once
+  for (const lap of [2.0, 1.0]) {
+    seen.length = parsed.length = 0;
+    assert.equal(recordLap(h.Ghost, lap), true);
+    h.flushMicrotasks();
+    const raw = h.disk.get(key), saved = JSON.parse(raw);
+    assert.equal(saved.monza.time, lap);
+    assert.equal(raw, JSON.stringify(saved), "the joined text is what JSON.stringify writes");
+    assert.deepEqual(Object.keys(saved), ["spa", "imola", 'a "b" é', "monza"]);
+    assert.equal(parsed.length, 0, "an unchanged store is not parsed again");
+    const big = seen.filter((s) => s && s.length > 5000);
+    assert.equal(big.length, 0, `no other circuit is serialised again (${big.length} long texts)`);
+  }
+  // Another tab's write is still read back before ours lands on top.
+  const foreign = JSON.parse(h.disk.get(key)); foreign.suzuka = other(4); h.disk.set(key, JSON.stringify(foreign));
+  assert.equal(recordLap(h.Ghost, 0.9), true); h.flushMicrotasks();
+  const last = JSON.parse(h.disk.get(key));
+  assert.equal(last.suzuka.time, 94); assert.equal(last.monza.time, 0.9);
+});
+
+test("a foreign lap written before our first read of the disk survives a cached store.get (#15620 A2)", () => {
+  const key = "apex26.ghost.v1", h = createHarness();
+  const lap = (time) => ({ time, t: [0, 1, 2, 3, 4, 5, 6, 7], s: [0, 1, 2, 3, 4, 5, 6, 7], x: Array(8).fill(0), _used: 1 });
+  h.disk.set(key, JSON.stringify({ spa: lap(80) }));
+  h.GameStore.store.get("ghost.v1", null);   // another reader fills GameStore's cache
+  h.disk.set(key, JSON.stringify({ spa: lap(80), suzuka: lap(90) }));   // the other tab writes; its event is still queued
   h.Ghost.setTrack("monza");
-  seen.length = 0;
-  assert.equal(recordLap(h.Ghost, 1.0), true);
-  h.flushMicrotasks();
-  const key = [...h.disk.keys()].find((k) => /ghost/i.test(k));
-  assert.ok(key, "the PB reached disk");
-  const full = seen.filter((s) => s === h.disk.get(key)).length;
-  assert.equal(full, 1, "one full serialisation of the stored ghost blob per saved lap");
+  assert.equal(recordLap(h.Ghost, 1.0), true); h.flushMicrotasks();
+  assert.deepEqual(Object.keys(JSON.parse(h.disk.get(key))).sort(), ["monza", "spa", "suzuka"]);
 });

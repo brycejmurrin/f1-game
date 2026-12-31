@@ -647,7 +647,10 @@ const DataHub = (function () {
       if (n.classList?.contains?.("dh-footnote") || n.dataset?.feed) split.removeChild(n);
     });
     if (!shown) return;
-    host.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
+    const dated = footnote(st.dataAt || st.at, st.offlineCopy);
+    // #15793: EXPORT loads nothing until Gather, so hide its date. Hidden, not dropped: the credit line's styles hang off it.
+    if (id === "export") dated.hidden = true;
+    host.appendChild(dated);
     host.appendChild(sourceLine(id, st.node && st.node.feed));
   }
 

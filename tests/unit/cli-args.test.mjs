@@ -5,9 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import os from "node:os";
 import { argReader, makeFlags, parseFlags, exitIfHelp, strictFlags, CliArgError } from "../../tools/lib/cli-args.mjs";
 import { gitRun, gitMust, gitTry, gitOut } from "../../tools/lib/git-run.mjs";
+import { scaledMs } from "../helpers/load-scale.mjs";
 
 const KNOWN = ["--team", "--out", "--help"];
 
@@ -42,7 +42,7 @@ test("has() sees both the bare and the = spelling; list() drops empty entries", 
 
 test("--help: exitIfHelp prints the text and exits 0; a CLI built on parseFlags exits 1 with the message, no stack", () => {
   const run = (code) => spawnSync(process.execPath, ["--input-type=module", "-e", code],
-    { encoding: "utf8", cwd: new URL("../..", import.meta.url).pathname, timeout: 10000 });
+    { encoding: "utf8", cwd: new URL("../..", import.meta.url).pathname, timeout: scaledMs(10000) });
   const help = run(`import {exitIfHelp} from "./tools/lib/cli-args.mjs"; exitIfHelp(["--help"], "usage: x\\n"); console.log("not reached")`);
   assert.equal(help.status, 0);
   assert.equal(help.stdout.trim(), "usage: x");
@@ -86,10 +86,10 @@ const RULEBOOK = ["deploy", "session-status", "test-bg", "ci-watch", "wait-for",
   "verify-change", "pick-tests", "bump-cache", "junit-failed", "queue-depth", "verify-live"];
 test("rulebook CLIs: --help exits 0 within 10 s; --definitely-not-a-flag exits 2", () => {
   const cwd = new URL("../..", import.meta.url).pathname;
-  // 10 s each. sync-pr / remote-group / verify-change pay ~1 s of select-specs import before their
-  // argv check; at loadavg 33 that measured 3-4.5 s alone and > 10 s beside seven other test files,
-  // so a busy box gets 3x (AGENTS.md rule 8: a timeout on a busy box measures the machine).
-  const budget = os.loadavg()[0] > 8 ? 30000 : 10000;
+  // 10 s each on a quiet box. sync-pr / remote-group / verify-change pay ~1 s of select-specs
+  // import before their argv check; scale by loadavg per core so a busy box does not trip the
+  // spawn timeout (AGENTS.md rule 8: a timeout on a busy box measures the machine).
+  const budget = scaledMs(10000);
   const run = (file, arg) => spawnSync(process.execPath, [file, arg], { encoding: "utf8", cwd, timeout: budget });
   const bad = [];
   for (const name of RULEBOOK) {

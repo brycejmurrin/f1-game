@@ -597,3 +597,29 @@ test("#12602 R3 a spaced tick reads at most nS + 1 curvatures: the side comes fr
   }
   assert.equal(ctx._calls.length, 0, "a straight calls nothing");
 });
+
+test("AUDIO DRIVING CUES goes in after the predictive cue's help, with its own help, once (#15786)", () => {
+  const kids = [], byId = {};
+  const node = (id, cls) => ({
+    id, className: cls || "", value: "", textContent: "", oninput: null, html: "",
+    classList: { contains: (c) => (cls || "").split(" ").includes(c) },
+    set innerHTML(v) { this.html = v; byId["pm-audiocues"] = node("pm-audiocues"); },
+    get nextSibling() { return kids[kids.indexOf(this) + 1] || null; },
+    get nextElementSibling() { return this.nextSibling; },
+  });
+  const host = { insertBefore(n, ref) { kids.splice(ref ? kids.indexOf(ref) : kids.length, 0, n); if (n.id) byId[n.id] = n; } };
+  const row = node("predictive-row"), help = node("pm-brakecue-help", "adv-help"), line = node("pm-linebrakecue");
+  kids.push(row, help, line);
+  row.parentNode = host;
+  byId["pm-brakecue"] = { closest: () => row };
+  const ctx = load();
+  ctx.document = { createElement: () => node("") };
+  const G = { paused: false, state: "menu", soundOn: false, store: { get: (_k, d) => d, set() {} }, $: (id) => byId[id] || null, vTop: () => 72 };
+  ctx.DrivingCues.create(G);
+  ctx.DrivingCues.create(G);
+  assert.equal(kids.length, 5, "a second create inserts nothing");
+  assert.deepEqual(kids.slice(0, 2), [row, help], "the predictive help stays under its control");
+  assert.equal(kids[2].className, "tune-row");
+  assert.equal(kids[3].id, "pm-audiocues-help");
+  assert.equal(kids[4], line);
+});

@@ -104,11 +104,11 @@ test("over the cap: always-on lamps survive, the rest thin, one warning", () => 
   // The circuit's own count is measured, not hard-coded: it moves with the
   // scenery (127 before the 2026-11-11 pit-side flip), the extras must not.
   const own = buildWrapped("hungaroring").calls.length;
-  assert.ok(own + EXTRA + ALWAYS > 160, `the test must overflow the cap (own ${own})`);
+  assert.ok(own + EXTRA + ALWAYS > 320, `the test must overflow the cap (own ${own})`);
   assert.equal(calls.length, own + EXTRA + ALWAYS, `the extras were registered too (${calls.length} calls, own ${own})`);
-  assert.equal(custom.length, 160, "the cap is the cap");
+  assert.equal(custom.length, 320, "the cap is the cap");
   assert.equal(custom.filter((p) => p.always).length, ALWAYS, "always-on lamps are never the ones thinned");
   assert.equal(track.hasAlwaysLamps, true);
   assert.equal(warns.length, 1, "exactly one Log.warn for the whole build");
-  assert.match(warns[0], /hungaroring: \d+ lamp posts registered, cap 160 - dropped \d+/);
+  assert.match(warns[0], /hungaroring: \d+ lamp posts registered, cap 320 - dropped \d+/);
 });

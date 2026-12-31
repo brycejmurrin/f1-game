@@ -54,25 +54,28 @@ const DataStandings = (function () {
       return sec;
     }
 
-    function h2hBar(d1, d2) {
-      const h2h = el("div", "dh-h2h-bar");
-      const denom = (d1.points + d2.points) || 1;
-
-      function appendDriver(d, cls) {
-        const fill = el("div", cls);
-        fill.style.width = `${(d.points / denom) * 100}%`;
-        fill.title = `${d.code || d.name || "—"}: ${d.points} pts`;
-        h2h.appendChild(fill);
+    // #15792: the feed's driver points are whole-season totals, so points scored for
+    // an earlier team (and any other driver or penalty) make them differ from the
+    // constructor's total. The share bar is drawn only when the two add up to it.
+    function h2hBar(d1, d2, teamPoints) {
+      const shares = d1.points + d2.points === teamPoints;
+      const h2hWrap = el("div", "dh-h2h-wrap");
+      h2hWrap.appendChild(el("div", "dh-lr-meta", shares ? "CURRENT DRIVERS’ SEASON POINTS"
+        : "CURRENT DRIVERS’ SEASON POINTS, ALL TEAMS — NOT THE TEAM TOTAL"));
+      if (shares) {
+        const h2h = el("div", "dh-h2h-bar");
+        for (const [d, cls] of [[d1, "dh-h2h-fill"], [d2, "dh-h2h-fill dh-h2h-alt"]]) {
+          const fill = el("div", cls);
+          fill.style.width = `${(d.points / teamPoints) * 100}%`;
+          fill.title = `${d.code || d.name || "—"}: ${d.points} pts`;
+          h2h.appendChild(fill);
+        }
+        h2hWrap.appendChild(h2h);
       }
-      appendDriver(d1, "dh-h2h-fill");
-      appendDriver(d2, "dh-h2h-fill dh-h2h-alt");
 
       const labels = el("div", "dh-h2h-labels");
-      labels.appendChild(el("span", null, abbr(d1)));
-      labels.appendChild(el("span", null, abbr(d2)));
-
-      const h2hWrap = el("div", "dh-h2h-wrap");
-      h2hWrap.appendChild(h2h);
+      labels.appendChild(el("span", null, `${abbr(d1)} ${d1.points}`));
+      labels.appendChild(el("span", null, `${abbr(d2)} ${d2.points}`));
       h2hWrap.appendChild(labels);
       return h2hWrap;
     }
@@ -111,7 +114,7 @@ const DataStandings = (function () {
         const myDrivers = teamDrivers.get(s.name) || [];
         if (myDrivers.length >= 2 && s.points > 0) {
           myDrivers.sort((a, b) => b.points - a.points);
-          row.appendChild(h2hBar(myDrivers[0], myDrivers[1]));
+          row.appendChild(h2hBar(myDrivers[0], myDrivers[1], s.points));
         }
 
         sec.appendChild(row);

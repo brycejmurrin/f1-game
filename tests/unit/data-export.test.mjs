@@ -209,15 +209,15 @@ async function runExport(fetchImpl, onBoot) {
   const year = Number(find(wrap, "dh-pick-years").children[0].textContent);
   gather.click();
   try {
-    await harness.pump(() => gather.textContent === "Gather" && status.textContent.includes("ERROR")
-      || (!download.disabled && gather.textContent === "Gather"));
+    await harness.pump(() => /^Gather \d/.test(gather.textContent) && status.textContent.includes("ERROR")
+      || (!download.disabled && /^Gather \d/.test(gather.textContent)));
   } catch (error) {
     error.message += "\nstatus: " + status.textContent;
     throw error;
   }
   if (!download.disabled) {
     download.click();
-    await harness.pump(() => harness.blob() && download.textContent === "Download");
+    await harness.pump(() => harness.blob() && /^Download \d/.test(download.textContent));
   }
   return {
     year,
@@ -327,7 +327,7 @@ test("native ZIP download waits for sharing and never reports a cancelled or fai
     const [gather, download] = find(wrap, "dh-export-row").children;
     const status = find(wrap, "dh-export-status");
     gather.click();
-    await h.pump(() => !download.disabled && gather.textContent === "Gather");
+    await h.pump(() => !download.disabled && /^Gather \d/.test(gather.textContent));
     download.click();
     await h.pump(() => !!saved);
     assert.equal(saved.name, "apex-startlines-2026.zip");
@@ -494,13 +494,13 @@ test("export instances keep independent UI state while producing identical archi
     const [gather, download] = find(view, "dh-export-row").children;
     assert.equal(download.disabled, true, "another instance must not unlock Download");
     gather.click();
-    await h.pump(() => !download.disabled && gather.textContent === "Gather");
+    await h.pump(() => !download.disabled && /^Gather \d/.test(gather.textContent));
     download.click();
-    await h.pump(() => download.textContent === "Download");
+    await h.pump(() => /^Download \d/.test(download.textContent));
     const bytes = Buffer.from(await h.blob().arrayBuffer());
     assert.equal(unzip(bytes).length, 1);
     archives.push(bytes);
-    assert.equal(find(views[1 - i], "dh-export-row").children[0].textContent, "Gather");
+    assert.equal(find(views[1 - i], "dh-export-row").children[0].textContent, "Gather 2026");
   }
   assert.deepEqual(archives[0], archives[1]);
 });
@@ -568,7 +568,7 @@ test("Cancel stops the gather with the hub open and makes no further request", a
   await h.pump(() => requests >= 3);
   cancel.click();
   const atCancel = requests;
-  await h.pump(() => gather.textContent === "Gather");
+  await h.pump(() => /^Gather \d/.test(gather.textContent));
   assert.equal(requests, atCancel, "no OpenF1 request after Cancel");
   assert.equal(download.disabled, true, "a cancelled gather unlocks no Download");
   assert.equal(cancel.disabled, true);
@@ -591,7 +591,7 @@ test("Cancel during the 90 s rate-limit wait stops within a second", async () =>
   await h.pump(() => status.textContent.includes("waiting 90 s"));
   const at = h.context.Date.now();
   cancel.click();
-  await h.pump(() => gather.textContent === "Gather");
+  await h.pump(() => /^Gather \d/.test(gather.textContent));
   assert.ok(h.context.Date.now() - at <= 1000, `stopped ${h.context.Date.now() - at} ms after Cancel`);
   assert.ok(status.textContent.endsWith("Cancelled — press Gather to start again."), status.textContent);
 });
@@ -705,7 +705,7 @@ for (const endpoint of ["/meetings", "/location"]) {
     const count = requests.length;
     cancel.click();
     release();
-    await h.pump(() => gather.textContent === "Gather");
+    await h.pump(() => /^Gather \d/.test(gather.textContent));
     assert.equal(requests.length, count, requests.join(", "));
     const status = find(wrap, "dh-export-status").textContent;
     assert.equal(status.split("\n").at(-1), "Cancelled — press Gather to start again.", status);
@@ -715,3 +715,24 @@ for (const endpoint of ["/meetings", "/location"]) {
     assert.equal(cancel.disabled, true);
   });
 }
+
+// #15793: Download saves the GATHERED year, so both buttons name theirs.
+test("Gather and Download name their years when the pick moves mid-gather and after", async () => {
+  const harness = boot(openF1Fetch((url) => (url.includes("/meetings") ? { body: [] } : undefined)));
+  const wrap = await harness.context.DataExport.create({
+    el: (tag, cls, text) => new El(tag, cls, text), clear() {}, isOpen: () => true,
+  }).loadExport();
+  const years = find(wrap, "dh-pick-years").children;
+  const [gather, download] = find(wrap, "dh-export-row").children;
+  assert.deepEqual([gather.textContent, download.textContent], ["Gather 2026", "Download"]);
+  gather.click();
+  assert.equal(gather.textContent, "Gathering 2026…");
+  years[1].click();
+  assert.equal(gather.textContent, "Gathering 2026…", "the running gather keeps its year");
+  await harness.pump(() => !download.disabled && /^Gather \d/.test(gather.textContent));
+  assert.deepEqual([gather.textContent, download.textContent], ["Gather 2025", "Download 2026"]);
+  download.click();
+  await harness.pump(() => harness.blob() && /^Download \d/.test(download.textContent));
+  assert.equal(harness.downloadName(), "apex-startlines-2026.zip");
+  assert.equal(download.textContent, "Download 2026");
+});

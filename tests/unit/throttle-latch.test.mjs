@@ -1268,3 +1268,68 @@ test("#14564: a drag whose lift is lost lets go while a pedal is held; a live dr
     assert.equal(Input.throttle(), true, type + ": the held pedal stays on");
   }
 });
+
+/* LOOK BACK has two independent toggles: Accessibility's holdMode (Input latches
+ * the key / pad) and CAMERA FEEL's LOOK BACK LATCH (CamFeel latches the view).
+ * With both on, CamFeel edge-detected Input's already-latched bool, so four
+ * presses read rear, rear, front, front (#15798). While the camera latch
+ * is on it is the one toggle: Input hands it the plain hold. */
+function bootLook({ latch, toggle }) {
+  const h = bootPad(), { Input, sb, clock, listeners, poll, button } = h;
+  sb.KeyboardEvent = sb.Event = class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
+  sb.dispatchEvent = sb.document.dispatchEvent = () => true;
+  sb.GameStore = { store: { get: (_, d) => d, set: () => true, raw: () => null, rawSet: () => true } };
+  for (const f of ["offsets.js", "fov-mode.js", "feel.js"])
+    vm.runInContext(read("js/camera/" + f), sb, { filename: absSrc("js/camera/" + f) });
+  const CamFeel = vm.runInContext("CamFeel", sb);
+  CamFeel.setLookBackLatch(latch);
+  Input.setHoldMode({ throttle: "hold", lookBack: toggle ? "toggle" : "hold" });
+  const key = (down, repeat = false) => (listeners[down ? "keydown" : "keyup"] || [])
+    .forEach((f) => f({ key: "b", code: "KeyB", repeat, preventDefault() {}, target: { tagName: "BODY" } }));
+  let seq = 0, held = 0, phoneOn = false;
+  const frame = (racing = true) => {
+    poll();
+    if (phoneOn) Input.remoteSample({ source: "phone", seq: ++seq, steer: 0, thr: 0, brk: 0, held });
+    CamFeel.tickRace("chase", 0.016, false, racing, 0);
+    return CamFeel.lookingBackNow();
+  };
+  const set = {
+    keyboard: (down) => { key(down); if (down) key(true, true); },
+    gamepad: (down) => button(11, down),
+    touch: (down) => { phoneOn = true; held = down ? Input.REMOTE_HELD.lookBack : 0; },   // the phone page's held LOOK button
+  };
+  const press = (src) => { set[src](true); const d = [frame(), frame()]; set[src](false); const u = [frame(), frame()];
+    assert.equal(d[0], d[1], "a held button is one edge"); assert.equal(u[0], u[1]); return [d[0], u[0]]; };
+  frame();
+  return { ...h, CamFeel, frame, set, press, clock };
+}
+
+const ALTERNATE = [[true, true], [false, false], [true, true], [false, false]];
+const HOLD = Array(4).fill([true, false]);
+for (const src of ["keyboard", "gamepad", "touch"]) {
+  for (const [latch, toggle] of [[true, true], [true, false], [false, true], [false, false]]) {
+    test(`#15798: LOOK BACK over four presses — ${src}, camera latch ${latch ? "on" : "off"}, Accessibility ${toggle ? "TOGGLE" : "HOLD"}`, () => {
+      const { press } = bootLook({ latch, toggle });
+      const want = latch || (toggle && src !== "touch") ? ALTERNATE : HOLD;   // a phone's LOOK is a physical hold to Input
+      assert.deepEqual([1, 2, 3, 4].map(() => press(src)), want);
+    });
+  }
+}
+
+test("#15798: with both settings on, mixed devices share one toggle and blur, pause and pad loss never flip it", () => {
+  const { press, frame, set, blur, menu, CamFeel, sb } = bootLook({ latch: true, toggle: true });
+  assert.deepEqual(press("keyboard"), [true, true]);
+  assert.deepEqual(press("gamepad"), [false, false], "the pad releases what the key latched");
+  assert.deepEqual(press("gamepad"), [true, true]);
+  blur(); assert.equal(frame(), true, "a blur is not a press");
+  menu.open = true; frame(false); menu.open = false;
+  assert.equal(frame(), true, "Pause and Resume are not presses");
+  assert.deepEqual(press("keyboard"), [false, false]);
+  set.gamepad(true); assert.equal(frame(), true);
+  sb.navigator.getGamepads = () => []; assert.equal(frame(), true, "losing the pad mid-press leaves the view");
+  assert.deepEqual(press("keyboard"), [false, false]);
+  // Turning the latch off hands the toggle back to Accessibility, facing forward.
+  press("keyboard"); menu.open = true; frame(false); CamFeel.setLookBackLatch(false); menu.open = false;
+  assert.equal(frame(), false, "no stale view after the latch goes off");
+  assert.deepEqual([press("keyboard"), press("keyboard")], [[true, true], [false, false]]);
+});

@@ -1825,6 +1825,16 @@ test("START FROM… cards hydrate a metadata-only circuit before drawing its out
   b.D.close();
 });
 
+test("SPAN WIDTH with no range never says shift-click to a touch player (#15718)", () => {
+  for (const coarse of [false, true]) {
+    const b = bootScreen();
+    b.ctx.matchMedia = b.ctx.window.matchMedia = (q) => ({ matches: coarse && q === "(pointer: coarse)", addEventListener() {} });
+    openGreen(b); b.D.setMode("edit");
+    walk(b.root).find((e) => e.id === "td-spanw-up").click();
+    assert.match(msgText(b), coarse ? /tap RANGE, then two points/ : /shift-click a second/);
+  }
+});
+
 // ── Authoring: SPIRAL m, SPAN WIDTH m, the SELECTED TURN's BANK ° ──
 const rowOf = (root, label) => walk(root).find((e) => e.classList.contains("td-row") && e.children[0] && e.children[0].textContent === label);
 const stepBy = (row, n) => { const b = row.children[n > 0 ? 3 : 1]; for (let i = 0; i < Math.abs(n); i++) b.click(); };
@@ -2198,7 +2208,7 @@ test("CARD: a 640×360 PNG to the share sheet when canShare({files}) allows, els
   let canShare = true, shareErr = null;
   b.ctx.navigator = { canShare: (d) => canShare && Array.isArray(d.files) && d.files.every((f) => f instanceof File), share: async (d) => { if (shareErr) throw shareErr; shared.push(d); } };
   const foot = b.root.querySelector(".td-foot");
-  assert.deepEqual(chipsIn(foot).map((c) => c.textContent).slice(3, 6), ["SHARE", "CARD", "EXPORT"], "CARD sits after SHARE in the foot");
+  assert.deepEqual(chipsIn(foot).filter((c) => !c.hidden).map((c) => c.textContent).slice(3, 6), ["SHARE", "CARD", "EXPORT"], "CARD sits after SHARE in the foot");
   assert.equal(await b.D.shareCard(), true);
   const c = canvases[canvases.length - 1];
   assert.deepEqual([c.width, c.height], [640, 360], "an offscreen 640×360 card");
@@ -3265,18 +3275,150 @@ test("a refused SAVE leaves the draft's persisted library identity unchanged", (
   b.D.close();
 });
 
-test("an autosaved draft of an oversize loop is rejected on open instead of freezing the tab (13-F1)", () => {
-  const pts = [];
-  for (let i = 0; i < 40; i++) pts.push(i % 2 ? [-9000 + (i % 7) * 100, 9000 - i * 10] : [9000 - (i % 5) * 100, -9000 + i * 10]);
-  const b = bootScreen({ customTrackDraft: { name: "HOSTILE", seed: 7, theme: "parkland", baseHW: 7, pts } });
+// 13-F1 refused this draft because building it froze the tab; validate.check now judges the polygon first and
+// builds nothing. Refusing it put a random track in its place, and autosave then overwrote it (#15374 A10).
+test("an autosaved draft over 20 km restores red and unbuilt, and stays the stored draft (#15374 A10, 13-F1)", () => {
+  const zigzag = [];
+  for (let i = 0; i < 40; i++) zigzag.push(i % 2 ? [-9000 + (i % 7) * 100, 9000 - i * 10] : [9000 - (i % 5) * 100, -9000 + i * 10]);
+  for (const [name, pts] of [["LONG LOOP", ellipse(36, 4000, 3200)], ["ZIGZAG", zigzag]]) {
+    const b = bootPersistedScreen(new Map([["apex26.customTrackDraft", JSON.stringify({ name, seed: 7, theme: "parkland", baseHW: 7, pts })]]));
+    b.D.init(b.G, { custom: b.C, root: b.root });
+    b.D.open();
+    const verdict = b.D.preview(), st = b.D.state();
+    assert.equal(st.design.name, name, "the player's own draft, not a random track");
+    assert.deepEqual(plain(st.design.pts), plain(b.C.sanitize({ pts }, { draft: true }).pts));
+    assert.equal(verdict.tr, null, "nothing is built for an over-long loop");
+    assert.deepEqual(plain(verdict.issues.map((i) => [i.code, i.level])), [["length", "red"]], "CHECKS says why");
+    b.D.close();
+    assert.equal(JSON.parse(b.disk.get("apex26.customTrackDraft")).name, name, "closing keeps it on disk");
+  }
+});
+
+test("MY CIRCUITS and HOW TO hide every action on the draft behind BACK TO DRAFT (#15803, #15958)", () => {
+  const b = bootScreen(); openGreen(b);
+  const foot = b.root.querySelector(".td-foot"), one = (label) => chipsIn(foot, label)[0];
+  const all = ["SAVE", "RACE", "TIME TRIAL", "SHARE", "CARD", "EXPORT"];
+  const shown = () => [...all, "IMPORT", "BACK TO DRAFT"].filter((label) => !one(label).hidden);
+  assert.deepEqual(shown(), [...all, "IMPORT"]);
+  const saved = b.D.save(); b.D.randomise(11); b.D.preview();
+  const draft = plain(b.D.state().design);
+  for (const pane of ["library", "howto"]) {
+    b.D.showPane(pane);
+    assert.deepEqual(shown(), ["IMPORT", "BACK TO DRAFT"], pane);
+    one("BACK TO DRAFT").click();
+    assert.equal(b.root.dataset.pane, "design");
+    assert.deepEqual(shown(), [...all, "IMPORT"], pane + ": the draft's actions are back");
+  }
+  assert.deepEqual(plain(b.D.state().design), draft, "the draft is untouched");
+  assert.equal(b.C.list().length, 1, "and nothing was saved"); assert.deepEqual(b.clicks, []);
+  // A card's own RACE starts the circuit on the card, not the hidden draft.
+  b.D.showPane("library"); chipsIn(panes(b)[1], "RACE")[0].click();
+  assert.equal(b.Tracks.LIST[b.G.trackIdx].id, saved.id); assert.deepEqual(b.clicks, ["mb-race"]);
+});
+
+const draftCard = (b) => walk(b.root).find((e) => e.dataset && e.dataset.role === "draft-warning");
+test("a draft storage refuses is reported, held once at close, and RETRY clears it (#15804)", () => {
+  const b = bootPersistedScreen();
   b.D.init(b.G, { custom: b.C, root: b.root });
+  b.D.open({ design: design() }); b.D.preview(); b.flushDraft();
+  assert.ok(!draftCard(b), "no warning while the draft is stored");
+  const before = b.disk.get("apex26.customTrackDraft"), door = b.dom.byId("td-close");
+
+  b.blockWrites(true);
+  b.D.setWidth(6);
+  door.click();   // before the autosave ran: the refusal is first met here
+  assert.equal(b.D.isOpen(), true, "the first close holds, so the work can be exported");
+  const card = draftCard(b);
+  assert.equal(msgText(b), "Draft NOT saved — EXPORT it or RETRY. Close again to leave without saving");
+  assert.deepEqual(chipsIn(card).map((c) => c.textContent), ["EXPORT", "RETRY"]);
+  assert.equal(b.dom.document.activeElement, chipsIn(card, "RETRY")[0]);
+  assert.equal(b.disk.get("apex26.customTrackDraft"), before);
+  chipsIn(card, "RETRY")[0].click();
+  assert.equal(msgText(b), "Storage still refuses the draft — EXPORT it to keep it"); assert.equal(draftCard(b), card);
+
+  door.click();
+  assert.equal(b.D.isOpen(), false, "the second close leaves");
   b.D.open();
-  const st = b.D.state();
-  assert.ok(st.design && st.design.name !== "HOSTILE", "the oversize draft was not restored");
-  const per = st.design.pts.reduce((s, p, i) => { const q = st.design.pts[(i + 1) % st.design.pts.length]; return s + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
-  assert.ok(per <= b.C.LIMITS.loopMaxLoose, "the opened design is a sane loop: " + Math.round(per) + " m");
-}
-);
+  assert.equal(b.D.state().design.baseHW, 6, "the visit keeps the work"); assert.ok(draftCard(b), "and the warning");
+  b.blockWrites(false);
+  chipsIn(draftCard(b), "RETRY")[0].click();
+  assert.equal(msgText(b), "This design is saved"); assert.ok(!draftCard(b));
+  assert.equal(JSON.parse(b.disk.get("apex26.customTrackDraft")).baseHW, 6, "on disk for the next page");
+  door.click(); assert.equal(b.D.isOpen(), false, "a stored draft closes at once");
+});
+
+test("the draft warning exports a red design IMPORT can read back, and says so when it cannot (#15804)", async () => {
+  const b = bootPersistedScreen(), files = [];
+  b.ctx.Blob = Blob;
+  b.ctx.NativeDownload = { viable: () => true, saveBlob: async (blob, name) => { files.push([JSON.parse(await blob.text()), name]); } };
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.blockWrites(true);
+  const press = async () => { b.dom.byId("td-close").click(); chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30)); };
+  b.D.open({ design: design({ name: "RED", pts: ellipse(36, 1600, 1100) }) });
+  assert.equal(b.D.preview().ok, false, "over 7 km: red, and the normal EXPORT refuses it");
+  assert.equal(await b.D.exportEnvelope(), null);
+  await press();
+  assert.deepEqual(files.map(([env, name]) => [env.design.name, name]), [["RED", "apex26-track-red.apextrack.json"]]);
+  const pts = plain(b.D.state().design.pts);
+  b.D.randomise(5); assert.equal(await b.D.loadFrom(JSON.stringify(files[0][0])), true);
+  assert.deepEqual(plain(b.D.state().design.pts), pts, "the file brings the work back");
+  b.D.load(design({ pts: ellipse(36, 4000, 3200) }), "import"); b.D.preview();
+  chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30));
+  assert.equal(files.length, 1);
+  assert.equal(msgText(b), "IMPORT could not read this design back — fix the red issues, then EXPORT");
+  b.D.close();
+});
+
+test("the autosave warns by itself; a replaced or recovered draft is never called kept when storage refused it (#15804)", () => {
+  const b = bootPersistedScreen();
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.D.open({ design: design({ name: "FIRST" }) }); b.D.preview(); b.flushDraft();
+  assert.equal(b.C.setDraftPrev(plain(b.D.state().design)), true, "a durable write says so");
+  b.blockWrites(true);
+  b.D.setWidth(6); b.flushDraft();
+  assert.equal(msgText(b), "Draft NOT saved — storage refused it. It lasts this visit only"); assert.ok(draftCard(b));
+  assert.equal(b.C.setDraft(plain(b.D.state().design)), false); assert.equal(b.C.setDraftPrev(plain(b.D.state().design)), false);
+  b.D.open({ design: design({ name: "SHARED", baseHW: 5.5 }), shared: true });
+  const kept = " · UNDO brings back the design you had, this visit only (storage refused the copy)";
+  assert.equal(msgText(b), "Shared circuit loaded — SAVE to keep it in MY CIRCUITS" + kept);
+  b.D.showPane("library"); chipsIn(b.root, "RECOVER PREVIOUS DRAFT")[0].click();
+  assert.equal(msgText(b), "Previous draft recovered for this visit only — storage refused it" + kept);
+  assert.equal(b.root.querySelector(".td-msg").dataset.warn, "1");
+  b.D.close();
+});
+
+test("a design safe in MY CIRCUITS: a refused draft copy is told at SAVE, without the lost-work card (#15804, #15958)", () => {
+  const b = bootScreen(); openGreen(b);
+  const custom = Object.assign({}, b.C, { setDraft: () => false });
+  b.D.init(b.G, { custom, root: b.root });
+  assert.equal(b.D.save().ok, true);
+  assert.equal(msgText(b), "Saved to MY CIRCUITS. Storage refused the draft copy: after a reload, open it from MY CIRCUITS, not the older draft");
+  assert.equal(b.root.querySelector(".td-msg").dataset.warn, "1");
+  assert.ok(!draftCard(b)); custom.setDraft = b.C.setDraft;
+  assert.equal(b.D.save().ok, true); assert.equal(msgText(b), "Saved to MY CIRCUITS", "a stored copy says no more");
+  custom.setDraft = () => false;
+  chipsIn(b.root.querySelector(".td-foot"), "RACE")[0].click(); assert.equal(b.D.isOpen(), false, "RACE leaves at once");
+  b.D.open(); assert.ok(msgText(b).startsWith("Saved to MY CIRCUITS. Storage refused the draft copy"), "so the next visit says it");
+  b.D.setWidth(5.5); b.D.preview(); b.dom.byId("td-close").click();
+  assert.ok(draftCard(b), "an edit after the save is unsaved work"); assert.equal(b.D.isOpen(), true);
+  b.D.close();
+});
+
+test("the label question names a country-only difference, and Escape keeps the saved label (#15784)", () => {
+  const b = bootScreen(); openGreen(b); b.D.setName("MY RING");
+  const mine = b.D.save();
+  const shared = Object.assign(b.C.sanitize(b.D.state().design), { country: "Italy" });
+  const ask = () => b.dom.document.body.children.find((n) => n.id === "td-label-ask");
+  b.D.open({ design: shared, shared: true }); b.D.preview();
+  assert.equal(b.D.save().reason, "ask");
+  const lines = ask().querySelector(".sheet-body").children.map((p) => p.textContent);
+  assert.deepEqual(lines, ["MY CIRCUITS already has this exact track shape under a different country. The track does not change — pick the label to keep.",
+    "SAVED LABEL: MY RING · no country", "NEW LABEL: MY RING · Italy"]);
+  ask().dispatchEvent({ type: "cancel" });
+  assert.equal(ask(), undefined); assert.equal(b.C.get(mine.id).country || "", "");
+  b.D.open({ design: b.C.get(mine.id), shared: true }); b.D.preview();
+  assert.equal(b.D.save().ok, true, "the same label asks nothing"); assert.equal(ask(), undefined);
+});
 
 test("DELETE POINT 0 and a stamp over the start line keep every surviving point's own height (13-F2)", () => {
   const b = bootScreen();
@@ -3856,8 +3998,8 @@ test("re-seating the foot on a short-landscape resize keeps focus on the control
 });
 
 // #5947 A: a circuit's id is a hash of its SHAPE, so saving a friend's shared copy of your own layout used to
-// replace your name and country without a word. SAVE now asks first: KEEP MINE / USE THEIRS.
-test("saving a shared copy of a circuit you already have asks first: KEEP MINE / USE THEIRS (#5947)", () => {
+// replace your name and country without a word. SAVE now asks first, showing both labels (#15784).
+test("saving a shared copy of a circuit you already have asks first: KEEP SAVED LABEL / USE NEW LABEL (#5947, #15784)", () => {
   const b = bootScreen();
   openGreen(b);
   b.D.setName("MY RING");
@@ -3874,9 +4016,12 @@ test("saving a shared copy of a circuit you already have asks first: KEEP MINE /
   assert.ok(dlg, "the house modal opens over the designer");
   assert.equal(dlg.tagName.toLowerCase(), "dialog");
   assert.equal(dlg.className, "screen dim", "the house .screen sheet");
-  assert.equal(dlg.querySelector(".sheet-body").children[0].textContent, "You already have this circuit as MY RING.");
+  assert.deepEqual(dlg.querySelector(".sheet-body").children.map((p) => p.textContent), [
+    "MY CIRCUITS already has this exact track shape under a different name and country. The track does not change — pick the label to keep.",
+    "SAVED LABEL: MY RING · no country", "NEW LABEL: THEIR NAME · Italy"], "both labels, and the shape is the same");
+  assert.equal(dlg.getAttribute("aria-describedby"), dlg.querySelector(".sheet-body").children[0].id);
   const keep = dlg.querySelector("#td-label-keep"), theirs = dlg.querySelector("#td-label-theirs");
-  assert.equal(keep.textContent, "KEEP MINE"); assert.equal(theirs.textContent, "USE THEIRS");
+  assert.equal(keep.textContent, "KEEP SAVED LABEL"); assert.equal(theirs.textContent, "USE NEW LABEL");
   const window = {};
   vm.runInNewContext(read("js/ui/screen-regions.js"), { window }, { filename: absSrc("js/ui/screen-regions.js") });
   const target = window.ScreenRegions["td-label-ask"];
@@ -3889,14 +4034,14 @@ test("saving a shared copy of a circuit you already have asks first: KEEP MINE /
   assert.equal(b.dom.document.activeElement, keep, "focus lands on the safe answer");
   keep.click();
   assert.equal(ask(), undefined, "the modal closes");
-  assert.equal(b.C.get(mine.id).name, "MY RING", "KEEP MINE keeps your name…");
+  assert.equal(b.C.get(mine.id).name, "MY RING", "KEEP SAVED LABEL keeps your name…");
   assert.equal(b.C.get(mine.id).country || "", "", "…and your country");
   assert.equal(b.D.state().design.name, "MY RING", "the designer shows the kept name");
 
   b.D.open({ design: shared, shared: true }); b.D.preview();
   assert.equal(b.D.save().reason, "ask");
   ask().querySelector("#td-label-theirs").click();
-  assert.equal(b.C.get(mine.id).name, "THEIR NAME", "USE THEIRS takes their name…");
+  assert.equal(b.C.get(mine.id).name, "THEIR NAME", "USE NEW LABEL takes their name…");
   assert.equal(b.C.get(mine.id).country, "Italy", "…and their country");
   assert.equal(b.C.list().length, 1, "still one circuit either way");
 
@@ -4242,7 +4387,7 @@ for (const [seed, turn, i, dx, dz] of [[7, 2, 150, 80, 28], [23, 5, 12, -40, -14
   });
 }
 
-// #11028 G431: the KEEP MINE / USE THEIRS sheet is fixed to body; close() must drop it, and a second SAVE adds none.
+// #11028 G431: the SAME CIRCUIT sheet is fixed to body; close() must drop it, and a second SAVE adds none.
 test("a second SAVE reuses the open label dialog; close() removes it (#11028 G431)", () => {
   const b = bootScreen();
   openGreen(b);

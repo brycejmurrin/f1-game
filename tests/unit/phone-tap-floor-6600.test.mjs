@@ -22,6 +22,8 @@ test("portrait photo altitude discs (#pc-up / #pc-down) floor at --tap-paint", (
     assert.ok(has(hud, "body.lt-open:not(.pc-nopanel) .pc-altcol .pc-btn", prop, /max\(56px, var\(--tap-paint\)\)/, /portrait/),
       `${prop}: 56 own px painted 39.2 under the 0.7 zoom`);
   }
+  assert.ok(has(hud, "body.lt-open:not(.pc-nopanel) #photo-controls", "--pc-pad", /, max\(var\(--tap-paint\), /, /portrait/),
+    "a small screen shrinks the discs (#15876), never under the tap floor");
 });
 
 test("#pc-exit has a --tap-paint min-width (42.1 painted wide before)", () => {

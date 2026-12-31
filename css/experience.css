@@ -12,6 +12,15 @@
   #menu-garage .bigbtn,
   #menu-explore .bigbtn,
   #menu-create .bigbtn { color: var(--text); }
+  /* Light theme: a disabled tile (Photo Studio while its scene loads) greys its ink; the fade put it under 4.5:1 (#15935). */
+  :root[data-ui-theme="light"] #menu-buttons .bigbtn:disabled:not(#mb-career, #mb-continue) { opacity: 1; color: color-mix(in oklab, var(--text) 30%, var(--dim)); }
+  :root[data-ui-theme="light"] #menu-buttons .bigbtn:disabled:not(#mb-career, #mb-continue) .mb-sub { color: inherit; }
+  :root[data-ui-theme="light"] #menu-buttons .bigbtn:disabled:not(#mb-career, #mb-continue)::before { opacity: 0; }
+  @media (prefers-color-scheme: light) {
+    :root[data-ui-theme="system"] #menu-buttons .bigbtn:disabled:not(#mb-career, #mb-continue) { opacity: 1; color: color-mix(in oklab, var(--text) 30%, var(--dim)); }
+    :root[data-ui-theme="system"] #menu-buttons .bigbtn:disabled:not(#mb-career, #mb-continue) .mb-sub { color: inherit; }
+    :root[data-ui-theme="system"] #menu-buttons .bigbtn:disabled:not(#mb-career, #mb-continue)::before { opacity: 0; }
+  }
   #pm-race-context { grid-column: 1 / -1; display: grid; gap: 0; line-height: 1.25; padding: calc(var(--gap) / 2) var(--gap); background: var(--carbon); border-bottom: 1px solid var(--plate-line); }
   #pm-race-context strong { font-size: var(--fs-5); }
   #pm-race-context :is(span, small) { color: var(--dim); font-size: var(--fs-micro); }

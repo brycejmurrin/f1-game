@@ -8,7 +8,7 @@ const BACKEND_KEY = "apex26.gfxBackend";
 const DEFAULT_BACKEND = "three";
 let _unknownBackendWarned = false;
 function repairUnknownBackendPref(pref) {
-  if (pref == null || pref === "webgl2" || pref === "three" || pref === "webgpu") return pref == null ? null : pref;
+  if (pref == null || pref === "webgl2" || pref === "three" || pref === "webgpu") return pref;
   try { localStorage.setItem(BACKEND_KEY, DEFAULT_BACKEND); } catch (_) { /* blocked storage */ }
   if (!_unknownBackendWarned) {
     _unknownBackendWarned = true;
@@ -21,7 +21,7 @@ function repairUnknownBackendPref(pref) {
 // ~735 KB modulepreload hints do not fight the last FULL scripts / title CSS for
 // bandwidth on the same turn as start(). Eval-time guess no longer calls this (#3515):
 // a wrong guess must not spend island bandwidth before the pick is known. `low` remains
-// for a speculative caller; start() uses the default (high) priority after the pick.
+// for a caller ahead of the pick (preloadFirstVisitThree); start() uses the default (high) priority after it.
 function preloadThreeVendor(low) {
   const kick = () => {
     try {
@@ -69,7 +69,6 @@ function storedBackendPreference() {
   try {
     const pref = readBackendPref();
     if (pref == null) return { pref: DEFAULT_BACKEND, unset: true };
-    if (pref === "webgl2" || pref === "three" || pref === "webgpu") return { pref, unset: false };
     return { pref: repairUnknownBackendPref(pref), unset: false };
   } catch (_) {
     return { pref: DEFAULT_BACKEND, unset: true };
@@ -544,14 +543,25 @@ function guessBackend() { return guess().pick; }
 let _earlyAdapterP = null;
 function kickEarlyAdapter() {
   try {
-    const pick = guess().pick;
-    if (pick !== "three" && pick !== "webgpu") return null;
-    if (typeof navigator === "undefined" || !navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") return null;
-    const p = Promise.resolve(navigator.gpu.requestAdapter());
-    p.catch(() => {});   // start() reads the rejection; unread, it must not surface as unhandled
-    _earlyAdapterP = p;
-    return p;
-  } catch (_) { return null; }
+    const { pick, sure } = guess();
+    if (pick !== "three" && pick !== "webgpu") return;
+    if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") return;
+    const p = _earlyAdapterP = Promise.resolve(navigator.gpu.requestAdapter());
+    // Only the unset default guesses THREE unsurely; a stored pick or a last bound backend is sure.
+    // start() reads the rejection; unread, it must not surface as unhandled.
+    p.then((ad) => { if (ad && pick === "three" && !sure && _earlyAdapterP === p) preloadFirstVisitThree(); }, () => {});
+  } catch (_) { /* no navigator (a harness) or a throwing request: start() asks again */ }
+}
+// FIRST VISIT (#15623 B2): with nothing stored the guess alone fetches nothing (#3515, #3536: the adapter may be
+// null, and GLX then paid for ~1 MB of TLX). A resolved non-null adapter is what start() itself picks THREE on, so the
+// roster and the vendor island go out then, at low priority behind the eager scripts still loading. Once start() has
+// taken the adapter it does its own fetch. Offline there is nothing to fetch ahead of start().
+function preloadFirstVisitThree() {
+  try {
+    if (navigator.onLine === false) return;
+    ScriptLoader.preload(ApexRoster.DEFERRED.three, { low: true });
+    preloadThreeVendor(true);
+  } catch (_) { /* an optimisation only */ }
 }
 function takeEarlyAdapter() { const p = _earlyAdapterP; _earlyAdapterP = null; return p; }
 // The early adapter for an explicit pick: never a fresh request, null after the probe's own 4 s cap or on a rejection.
@@ -569,8 +579,6 @@ function preloadLikelyBackend() {
     if (typeof ScriptLoader === "undefined" || !ScriptLoader.preload || typeof ApexRoster === "undefined") return 0;
     const g = guess();
     const low = !g.sure;
-    let unsetPick = false;
-    try { unsetPick = localStorage.getItem(BACKEND_KEY) == null; } catch (_) { /* blocked storage: treat like unset */ unsetPick = true; }
     // The UNSET default read off navigator.gpu is not a pick: start() may still bind
     // GLX after a null or slow requestAdapter() (SwiftShader often needs the full
     // 4 s cap). The eval-time TLX prefetch plus the ~735 KB three vendor island
@@ -579,7 +587,8 @@ function preloadLikelyBackend() {
     // with an installed SW (#3536). Explicit THREE/WGX picks still prefetch the
     // roster here; the vendor island waits for start() once the pick is known
     // (#3515 item 12) so a guess miss never spends ~735 KB of boot bandwidth.
-    if (unsetPick && !g.sure && g.pick === "three") return 0;
+    // The unset default waits for a resolved adapter instead: preloadFirstVisitThree.
+    if (low && g.pick === "three") return 0;   // only the unset default guesses THREE unsurely
     const files = ApexRoster.DEFERRED && ApexRoster.DEFERRED[g.pick];
     return files ? ScriptLoader.preload(files, { low }) : 0;
   } catch (_) { return 0; /* an optimisation only */ }

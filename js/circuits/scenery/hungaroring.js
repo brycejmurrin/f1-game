@@ -146,7 +146,7 @@
       const STEEL  = [0.66, 0.68, 0.72];
       const PADDOCK = [0.55, 0.55, 0.57];
       const LAMP_POST = [0.28, 0.29, 0.30];
-      const LAMP_HEAD = [0.96, 0.94, 0.84];
+      const LAMP_HEAD = SceneryLamps.lit([0.96, 0.94, 0.84], api.night);
       const LAMP_ARM  = [0.34, 0.35, 0.36];
       const CROWD = [[0.55, 0.32, 0.30], [0.50, 0.52, 0.58], [0.62, 0.58, 0.40], [0.48, 0.50, 0.54]];
       const WIN_WARM = [0.92, 0.78, 0.42];
@@ -359,7 +359,7 @@
           // cantilever() emits the arm with the head, so the head can never be
           // left hovering beside a bare pole (it was, 168 times).
           const headBase = vadd(a.c, a.u, 9.2);
-          cantilever(out, headBase, 1.8, side, [1.0, 0.3, 0.7], LAMP_HEAD, LAMP_POST, b);
+          cantilever(out, headBase, 1.8, -side, [1.0, 0.3, 0.7], LAMP_HEAD, LAMP_POST, b);
           const headC = vadd(headBase, a.r, -side * 1.8);
           if (typeof lampPost === "function")
             lampPost({ pos: headC, k: kk, side, kind: "halogen" });

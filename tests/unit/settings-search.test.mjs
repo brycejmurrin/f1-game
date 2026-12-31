@@ -647,3 +647,18 @@ test("track and circuit name searches lead with TILE NAMES and keep the saved ch
     assert.equal(h.search.value, query);
   }
 });
+
+test("brake, line-speed and target speed queries find LINE-SPEED CUE and focus it without writing (#15799)", () => {
+  for (const query of ["brake", "braking", "line-speed", "line speed", "target speed", "brake warning"]) {
+    const h = boot(), select = h.el("select", "pm-linebrakecue-sel", h.dom.document.querySelector("#pm-panel-driving"));
+    select.value = "off";
+    const row = h.ctx.Search.find(query).find((r) => r.target === "pm-linebrakecue-sel");
+    assert.ok(row, query);
+    assert.equal(row.label, "Line-speed cue");
+    h.search.value = query; h.search.oninput();
+    const button = [...h.index.querySelectorAll("button")].find((b) => b.dataset.settingResult === "brake-cue");
+    button.focus(); button.onclick();
+    assert.equal(h.dom.document.activeElement, select, query);
+    assert.equal(select.value, "off");
+  }
+});

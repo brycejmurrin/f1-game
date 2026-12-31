@@ -1,6 +1,7 @@
-/* tools/shot/steer-triage.mjs: which source Input.steer() picks from one __apex.inputState() readout. Pins the code's
-   order (key > phone > pad > buttons / tilt / drag, js/input/input.js DEVICE_SOURCES + steerNow), the menu gate, and
-   the symptom notes (ramp vs latch, typing gate, uncalibrated pad). No browser. */
+/* tools/shot/steer-triage.mjs: which source it names from one __apex.inputState() readout. Pins the TOOL's hand copy of
+   the order (key > phone > pad > buttons / tilt / drag), the menu gate, and the symptom notes (ramp vs latch, typing
+   gate, uncalibrated pad). It never loads js/input/input.js, so a reordered DEVICE_SOURCES stays green here: the
+   game's real order is input-source-precedence.test.mjs's. No browser. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { triage, formatTriage, parseArgs, main } from "../../tools/shot/steer-triage.mjs";
@@ -11,7 +12,7 @@ const S = (o = {}) => ({
   pad: { connected: false, steer: 0 }, padRestOffset: 0, touchSteer: 0, touchActive: false,
   remote: { active: false, steers: false, stick: null, ageMs: null }, ...o });
 
-test("the source order follows steerNow", () => {
+test("the tool's source order: key, phone, pad, then the on-screen source", () => {
   assert.equal(triage(S({ key: { left: true }, pad: { connected: true, steer: 0.5 } })).source, "key");
   assert.equal(triage(S({ key: { right: true } })).value, 1);
   assert.equal(triage(S({ remote: { steers: true, stick: 0.4 }, pad: { connected: true, steer: 0.5 } })).source, "phone", "an engaged phone outranks the pad");

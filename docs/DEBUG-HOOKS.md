@@ -1296,6 +1296,16 @@ Both new plans run bridge verb `gov` (a READ) at each end of the frames: `{state
 `scaleMoves` counts governor resolution moves since the race began; `warmQueue` is the car pieces still to warm. If
 either end shows a move or a queue, the sample is not one steady state.
 
+What a phone bridge reading says about itself (#15635):
+- **`frames`** adds `start` and `end` (each a `gov` read: `scale`, `tier`, …), `renderRate` `{mode, tier, active, changed}`,
+  `drawn` (frames the render gate let through; `fps` counts rAF callbacks, so a 30 Hz cap still reads 60) and `labs`.
+- **`labs`** (`facts`, `frames`) names the active `?lab=` flags; a name the bridge does not know reads `unlisted`.
+  `bench {op:"result"}` gives `pageLabs`: the flags of the page answering, not a record of the run's own.
+- **Benchmark rows** name the renderer that drew: `Lap WEBGL2 (planned WEBGPU)`, `Monza dry (ran GLX/WEBGL2)`.
+- **`recorder {op:"json"}`** is the plain string when it fits one comment, else `{page, pages, chars, text}`: ask
+  `{op:"json", page:1}` and on, then join the `text`s in order. Every page is cut from the text page 0 read; a
+  reload drops it.
+
 `physics` contains `ai` (the per-car `updateCar` loop, AI and player) and `collide`.
 Spans run on rendered frames (`tickBody`); `step()` only fills `ai`/`collide`. SwiftShader:
 CPU numbers are real, `render`/GPU are not. CLI: `node tools/perf/profile.mjs <track> --mode spans

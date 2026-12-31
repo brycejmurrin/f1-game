@@ -112,6 +112,7 @@ test("every scoped :has(> …) chain is the shell's real parent chain, step by s
     for (const step of steps) {
       if (/^\.screen\b|^dialog\.screen\b/.test(step) && up === body) break;   // pinned by the .screen test below
       if (/^dialog\b/.test(step) && (up === body || up.id === "datahub")) break;   // pinned by the <dialog> test below
+      if (step.startsWith("#pm-replay-dock") && up === body) break;   // built by js/camera/replay-buf.js; replay-buf.test.mjs runs the builder and pins its parent
       const el = stepEl(step, up);
       if (!el || el.up !== up) { bad.push(`${file}: ${m[0]} — "${step}" is not a child of ${up.id ? "#" + up.id : up.tag} in index.html`); break; }
       up = el;

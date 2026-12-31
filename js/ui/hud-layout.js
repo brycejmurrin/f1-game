@@ -908,8 +908,12 @@ const HudLayout = (function () {
       }
       return cost === Infinity ? null : { left: bx, top: by, right: bx + r.width, bottom: by + r.height, width: r.width, height: r.height };
     };
+    // ONE READ-BACK FOR ALL DISPLACED PIECES (#15620 H5). A dry walk predicts each painted box, then every correction is
+    // written and read back in one layout; unless the real boxes give the same ones again, the piece-by-piece walk decides.
+    const correct = (el, css) => ["x", "y"].forEach((k, i) => css ? el.style.setProperty("--hud-clear-" + k, css[i]) : el.style.removeProperty("--hud-clear-" + k));
+    let dry = null; const base = blocks.length, seen = (el) => (dry && dry.at.get(el)) || box(el);
     const relativeSlot = (r) => {
-      const map = box(HudRelative.phoneStackMap?.());
+      const map = seen(HudRelative.phoneStackMap?.());
       if (!map || map.left < 0) return null;
       const at = (left, top, inset = 0) => {
         const right = left + r.width, bottom = top + r.height;
@@ -918,15 +922,16 @@ const HudLayout = (function () {
           ? { left, top, right, bottom } : null;
       };
       // Reuse the cutout clearance of the painted map's left edge.
-      const flag = box(nodes.get("#hud-flag")), radio = box(nodes.get("#announce"));
+      const flag = seen(nodes.get("#hud-flag")), radio = seen(nodes.get("#announce"));
       const top = [flag, radio].reduce((y, card) => card && card.left < map.right && card.right > map.left
         ? Math.max(y, card.bottom) : y, map.bottom);
       const under = r.width <= map.width && (at(map.left, top + EDGE) || at(map.left, top + EDGE / 2, EDGE / 2));
       if (under) return under;
-      const gaps = box(nodes.get(".hud-gaps")), tower = box(nodes.get(".hud-top"));
+      const gaps = seen(nodes.get(".hud-gaps")), tower = seen(nodes.get(".hud-top"));
       const left = Math.max(map.right + EDGE, gaps?.left || 0), beside = Math.max(map.top, gaps?.bottom || 0);
       return at(left, beside + EDGE) || at(left, Math.max(beside, tower?.bottom || 0) + EDGE);
     };
+    const run = (plan) => { dry = plan; blocks.length = base; synced = Math.min(synced, base);
     for (const id of CLEAR_READOUTS) {
       const row = rows.find((e) => e[0] === id), el = nodes.get(row[2]);
       if (fixedReadout(el)) continue;
@@ -934,10 +939,11 @@ const HudLayout = (function () {
       // A stale lane collapse has no rectangle to place after rotation or a
       // camera switch. Reopen it locally; the lane producer owns the next reset.
       if (id === "announce" && el && el.hasAttribute("data-lane-collapsed")) {
+        if (dry) return false;
         el.style.setProperty("--announce-lane-w", Math.max(0, bounds.right - bounds.left) + "px");
         el.removeAttribute("data-lane-collapsed");
       }
-      let r = box(el); if (!r) continue;
+      let r = dry && dry.home.get(el) || box(el); if (r) dry?.home.set(el, r); else continue;
       // Only the shipped broadcast map yields to controls; custom maps remain
       // fixed obstacles, retaining their saved offset and dimensions.
       if (id === "map" && !autoMap) continue;
@@ -947,6 +953,7 @@ const HudLayout = (function () {
       // BUTTON SIZE widens the row (UI-HUNT-2-HUD). Everywhere else it has priority.
       if (id === "speed" && shown() !== "helmet") { blocks.push(r); continue; }
       let best = (id === "rel" && typeof HudRelative !== "undefined" ? relativeSlot(r) : null) || findSlot(r);
+      if (!best && dry) return false;
       // A narrow dock lane can wrap a long call beyond the available height.
       // Let placement try the card's normal width before accepting a collision.
       if (!best && id === "announce") {
@@ -993,14 +1000,26 @@ const HudLayout = (function () {
         // writing zero offsets and forcing another painted-box read.
         blocks.push(r);
       } else if (best) {
-        el.style.setProperty("--hud-clear-x", (best.left - r.left).toFixed(2) + "px");
-        el.style.setProperty("--hud-clear-y", (best.top - r.top).toFixed(2) + "px");
+        const x = (best.left - r.left).toFixed(2), y = (best.top - r.top).toFixed(2), css = [x + "px", y + "px"];
+        if (!dry) correct(el, css);
         // Read the actual painted box: zoom, saved scale and platform layout
         // can change the relationship between a CSS correction and its pixels.
-        const painted = box(el);
-        if (painted) blocks.push(painted);
+        const to = !dry ? box(el) : dry.real ? dry.real.get(el) : { left: r.left + +x, right: r.right + +x, top: r.top + +y, bottom: r.bottom + +y, width: r.width, height: r.height };
+        if (dry) { if (!to) return false; dry.css.set(el, css); dry.at.set(el, to); }
+        if (to) blocks.push(to);
       } else blocks.push(r);
     }
+    return true; };
+    const plan = { home: new Map(), at: new Map(), css: new Map(), real: null }; let placed = run(plan);
+    if (placed && plan.css.size) {
+      plan.css.forEach((css, el) => correct(el, css));
+      // One layout. A piece walked before the first correction was measured without it in either walk: not read again.
+      const walked = [...plan.home.keys()], real = new Map(walked.slice(walked.findIndex((el) => plan.css.has(el))).map((el) => [el, box(el)]));
+      const again = { home: plan.home, at: new Map(), css: new Map(), real };
+      placed = [...real].every(([el, r]) => { const p = plan.at.get(el) || plan.home.get(el); return r && ["left", "top", "right", "bottom"].every((k) => Math.abs(r[k] - p[k]) <= (plan.css.has(el) ? .05 : 0)); })
+        && run(again) && again.css.size === plan.css.size && [...again.css].every(([el, css]) => String(css) === String(plan.css.get(el)));
+    }
+    if (!placed) { plan.css.forEach((_, el) => correct(el)); run(null); }
     clearMemo.mark(W, H);
   }
 

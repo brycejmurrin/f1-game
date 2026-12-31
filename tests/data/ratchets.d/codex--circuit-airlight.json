@@ -1,5 +1,8 @@
 {
   "files": {
+    "js/render/three/tlx-post.js": {
+      "lines": 3
+    },
     "js/render/three/tsl-lit.js": {
       "lines": 2
     }

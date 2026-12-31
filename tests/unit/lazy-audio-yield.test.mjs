@@ -10,6 +10,7 @@ import path from "path";
 import vm from "vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { scaledMs } from "../helpers/load-scale.mjs";
 
 const src = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 
@@ -493,6 +494,10 @@ test("ensureAudio.ready() is false until onAudioReady returns, true for a pre-re
 // ── batch #9138 (hunt #9078 rows 6-9): M1 ready-hook cooldown, M3 bootPerfRig return + ensureScenery header.
 // (M2, the failed audio prefetch latch, is in lazy-bundles-prefetch.test.mjs.)
 const settle = () => new Promise((r) => setTimeout(r, 40));   // the 16 ms paint yield + the script onload
+const waitUntil = async (pred, ms = 2000) => {
+  const end = Date.now() + scaledMs(ms);
+  while (!pred() && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+};
 
 function bootTaps() {
   const bag = { errors: 0, hooks: 0, now: 1000 };
@@ -541,6 +546,7 @@ function bootTaps() {
     assert.ok(fn, "the activation listener is armed");
     fn({ isTrusted: true, type: "pointerup" });
     await settle();
+    await waitUntil(() => bag.hooks > 0 || bag.errors > 0);
   };
   return { bag, tap };
 }
@@ -552,6 +558,7 @@ test("a throwing audio ready hook is retried at most once per cooldown: 10 taps,
   assert.ok(bag.errors < 3, "Log.error calls: " + bag.errors);
   bag.now += 5000;   // AUDIO_RETRY_MS later the next tap is the cooled-down retry
   await tap();
+  await waitUntil(() => bag.hooks >= 2);
   assert.equal(bag.hooks, 2, "the retry after the cooldown re-runs the part that threw");
   assert.equal(bag.errors, 2);
 });

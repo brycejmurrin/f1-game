@@ -9,6 +9,7 @@
  *  5. the REAL lit shader: no extras = the same WGSL as a shadow system without the seam; extras add 4 maps
  *     (the car decals 2: the cascades); the far car layer and the extra lamps' static caches (planner, driver,
  *     the real shadow-pass casts and the real shadowSys counters).
+ *  6. the near car and lamp maps' arming, keep and copied-depth pass (#15357 R11, R12, R14).
  * No browser, no GPU: how the cascades and extra lamps LOOK is unverified here (a real-GPU census is). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -784,6 +785,72 @@ test("shadowSys first builds: a never-rendered live map casts the props once (ca
   assert.deepEqual([n.props, n.lampCast, n.lampCars], [2, 0, 2], "each extra lamp: props once into its cache, copy + cars, no full pass");
   st = sys.x.state();
   assert.ok(st.lampX.slots.every((s) => s.staticBuilds === 1 && s.carOnly === 1 && s.builds === 1));
+});
+
+// ── #15357 R11, R12, R14: the near car and lamp maps' own seam (Begin / End / Keep / clearArmed), no extras ──
+const vpAt = (x) => { const m = new Float32Array(16); m[0] = m[5] = m[10] = 0.02; m[12] = x; m[15] = 1; return m; };
+const nearSys = (renderer) => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL,
+  { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false });
+
+test("car shadow: a drawn pass and a kept one both arm the map for the frame, present() disarms it (#15357 R11)", async (t) => {
+  const sys = nearSys(await rig(t)), S = sys.S;
+  assert.equal(sys.carShadowKeep(), false, "nothing drawn yet: nothing to keep");
+  assert.equal(S.carArmed, false);
+  sys.carShadowBegin(vpAt(0), 1); sys.carShadowEnd();
+  assert.equal(S.carArmed, true, "the frame that draws the map shows it");
+  // the low-speed cadence: draw, keep, keep. A keep that does not arm strobes the shadow.
+  for (let f = 0; f < 2; f++) {
+    sys.clearArmed();
+    assert.equal(S.carArmed, false, "present() clears it every frame");
+    assert.equal(sys.carShadowKeep(), true);
+    assert.equal(S.carArmed, true, "a skipped frame still shows the kept map");
+  }
+  assert.equal(S.carArms, 1, "keeping draws nothing");
+  S.carEnabled = false; sys.clearArmed();
+  assert.equal(sys.carShadowKeep(), false);
+  assert.equal(S.carArmed, false, "a failed car map is not re-armed");
+});
+
+test("lamp shadow: a car-only refresh copies the static props and draws over them without a clear (#15357 R12)", async (t) => {
+  const renderer = await rig(t), sys = nearSys(renderer), log = [];
+  const render = renderer.render.bind(renderer), copy = renderer.copyTextureToTexture.bind(renderer);
+  renderer.render = (...a) => { log.push([renderer.getRenderTarget().depthTexture, renderer.autoClear ? "clear" : "over"]); return render(...a); };
+  renderer.copyTextureToTexture = (src, dst, ...a) => { log.push([dst, "copy", src]); return copy(src, dst, ...a); };
+  const vp = vpAt(3);
+  assert.equal(sys.lampCarsBegin(vp, 0), false, "no static map yet: the caller runs the full pass");
+  assert.equal(sys.lampStaticBegin(vp), true); sys.lampStaticEnd();
+  sys.lampShadowBegin(vp, 0); sys.lampShadowEnd();
+  const [[props, first], [live, second]] = log;
+  assert.notEqual(props, live);
+  assert.deepEqual([log.length, first, second], [2, "clear", "clear"], "the full passes clear their own maps");
+  log.length = 0;
+  assert.equal(sys.lampCarsBegin(vp, 0), true);
+  sys.lampShadowEnd();
+  assert.deepEqual(log.map((e) => e[1]), ["copy", "over"], "a clear here would wipe the copied props");
+  assert.ok(log[0][0] === live && log[0][2] === props && log[1][0] === live, "static map -> live map, cars into the live map");
+  assert.equal(renderer.autoClear, true, "put back for the next pass");
+  assert.equal(sys.S.lampCarOnly, 1);
+  log.length = 0;
+  sys.lampShadowBegin(vp, 0); sys.lampShadowEnd();
+  assert.deepEqual(log.map((e) => e[1]), ["clear"], "the next full pass clears again");
+  assert.equal(sys.lampCarsBegin(vpAt(4), 0), false, "another lamp view needs its own static map");
+});
+
+test("lamp shadow: a kept map follows its lamp to this frame's slot (#15357 R14)", async (t) => {
+  const sys = nearSys(await rig(t)), S = sys.S;
+  assert.equal(sys.lampShadowKeep(1), false, "nothing drawn yet: nothing to keep");
+  assert.deepEqual([S.lampIdx, S.lampArmed], [-1, false]);
+  sys.lampShadowBegin(vpAt(0), 2); sys.lampShadowEnd();
+  assert.deepEqual([S.lampIdx, S.lampArmed], [2, true]);
+  for (const slot of [5, 0]) {   // frame.lights is re-sorted every frame: the same lamp, another slot
+    sys.clearArmed();
+    assert.equal(sys.lampShadowKeep(slot), true);
+    assert.deepEqual([S.lampIdx, S.lampArmed], [slot, true]);
+  }
+  sys.clearArmed();
+  assert.equal(sys.lampShadowKeep(-1), false, "the lamp left the list");
+  assert.deepEqual([S.lampIdx, S.lampArmed], [0, false]);
+  assert.equal(S.lampArms, 1, "keeping draws nothing");
 });
 
 async function fragFor(renderer, shadow) {

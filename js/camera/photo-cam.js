@@ -151,6 +151,9 @@ function updatePhotoCam(dt) {
   G.dbgCam = c;
   if (freeCam) freeCam.decorate(G.dbgCam, dt);   // roll, lens, status line — inert unless its panel is open
 }
+/** Photo mode's window listeners, on at enter and off at exit: [type, handler, capture]. */
+const photoEvents = () => /** @type {[string, (e: any) => void, boolean][]} */ ([["keydown", photoKeyHandler, true], ["keyup", photoKeyHandler, true],
+  ["blur", releasePhotoInput, false], ["focusin", photoEditorFocus, false], ["resize", releasePhotoPointers, false]]);
 /** @param {number} [initialFov] Vertical degrees from an already drawn view. */
 function enterPhotoMode(opener = null, initialFov) {
   if (photoState.mode) return;
@@ -168,12 +171,8 @@ function enterPhotoMode(opener = null, initialFov) {
   $("photo-controls").hidden = false;
   paintPhotoLine();
   const t = $("pc-toggle"); if (t) { t.classList.add("on"); t.innerHTML = "● FREE CAMERA"; }
-  window.addEventListener("keydown", photoKeyHandler, true);
-  window.addEventListener("keyup", photoKeyHandler, true);
-  window.addEventListener("blur", releasePhotoInput);
-  window.addEventListener("focusin", photoEditorFocus);
+  for (const [type, fn, capture] of photoEvents()) window.addEventListener(type, fn, capture);
   document.addEventListener?.("visibilitychange", photoVisibilityChanged);
-  window.addEventListener("resize", releasePhotoPointers);
   window.visualViewport?.addEventListener("resize", releasePhotoPointers);
   if (opener) focusScene(opener);
 }
@@ -192,12 +191,8 @@ function exitPhotoMode() {
   $("lighting-inner").hidden = false;     // un-hide the tuner if it was tucked away
   const pb = $("pc-panel"); if (pb) pb.textContent = "HIDE PANEL";
   const t = $("pc-toggle"); if (t) { t.classList.remove("on"); t.innerHTML = "📷 FREE CAMERA"; }
-  window.removeEventListener("keydown", photoKeyHandler, true);
-  window.removeEventListener("keyup", photoKeyHandler, true);
-  window.removeEventListener("blur", releasePhotoInput);
-  window.removeEventListener("focusin", photoEditorFocus);
+  for (const [type, fn, capture] of photoEvents()) window.removeEventListener(type, fn, capture);
   document.removeEventListener?.("visibilitychange", photoVisibilityChanged);
-  window.removeEventListener("resize", releasePhotoPointers);
   window.visualViewport?.removeEventListener("resize", releasePhotoPointers);
   if (gfx.setRenderScale) gfx.setRenderScale(prevScale || 1);
   applyResMode();
@@ -417,6 +412,12 @@ $("pc-hud").onclick = () => setPhotoUiHidden(true);
   focusButton.textContent = "CAMERA CONTROLS";
   focusButton.onclick = (event) => focusScene(event.currentTarget);
   $("pc-bar").insertBefore(focusButton, lb);
+  // The upright stick column stands clear of the bar at whatever height it wraps to (css/hud.css --pc-bar-space, #15849).
+  // offsetHeight is the bar's own unzoomed px, the unit that rule uses; 0 = hidden: back to the CSS fallback.
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => {
+    const h = $("pc-bar").offsetHeight;
+    $("photo-controls").style.setProperty("--pc-bar-h", h ? h + "px" : "");
+  }).observe($("pc-bar"));
 }
 $("pc-restore").onclick = () => setPhotoUiHidden(false);
 $("pc-fov").oninput = (e) => {

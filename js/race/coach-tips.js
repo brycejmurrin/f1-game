@@ -9,7 +9,9 @@ const CoachTips = (function () {
   // brakeFade/brakeYawDamp use. NOT c.axFrac: that is the friction-circle share,
   // and full braking in the dry plateaus at BRAKE/LONG_GRIP ≈ 0.64 (measured),
   // so an axFrac > 0.8 gate meant the braking tip could only ever fire in the wet.
-  const brakeUse = c => Math.min(1, Math.max(0, -(c.axEstSm || 0) / PhysicsConsts.BRAKE));
+  // With the façade `g` the ceiling is the wet road's (game.js wetBr, #15851), 1 in the dry: a full wet stop is full effort.
+  const wetBrake = (c, g) => { const w = g && g.gripMult && g.trackWetness ? g.trackWetness() : 0; return w > 0 ? TyreModel.tractionMul(g.gripMult(c), w, 0) : 1; };
+  const brakeUse = (c, g) => Math.min(1, Math.max(0, -(c.axEstSm || 0) / (PhysicsConsts.BRAKE * wetBrake(c, g))));
   const loaded = (c, g) => (c.brakeDemand || 0) > 0.15 || Math.abs(c.lateralAccel || 0) > (g.LAT_MAX || 30) * 0.15;
   function following(c, g) {
     const total = g.track && g.track.total;
@@ -33,7 +35,7 @@ const CoachTips = (function () {
     const rearSliding = (c.rearUtil || 0) > 0.9 && Math.abs(c.slipRear || 0) > 0.06
       && (c.rearUtil || 0) > (c.frontUtil || 0) + 0.08;
     if (rearSliding) return brake > 0.1 ? "rearBrake" : throttle > 0.1 ? "power" : "rearCoast";
-    if (brake > 0.1 && brakeUse(c) > 0.8 && Math.abs(c.steerAngle || 0) > 0.025) return "trail";
+    if (brake > 0.1 && brakeUse(c, g) > 0.8 && Math.abs(c.steerAngle || 0) > 0.025) return "trail";
     // Explain measured wake loss only; assisted lock cannot establish driver error.
     if (!c._coachAssisted && !c.incidentInvalidLap && c.dnf !== "dns" && c.dnfWhy !== "dns"
         && brake <= .02 && throttle > .1 && (c.wake || 0) > .5 && c._dirtyAirMul < .98

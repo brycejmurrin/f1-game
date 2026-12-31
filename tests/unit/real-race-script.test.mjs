@@ -874,7 +874,7 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
   assert.equal(buttons[1]["aria-label"], "JUMP IN — race as Charles LECLERC");
   // DRIVE AS: the seated drivers, grid order.
   const picker = find(tree, (n) => n.tag === "select" && n["aria-label"] === "DRIVER")[0];
-  assert.deepEqual(picker.children.map((o) => o.text), ["P1 · RUS · George RUSSELL", "P2 · LEC · Charles LECLERC"]);
+  assert.deepEqual(picker.children.map((o) => o.text), ["GRID P1 · RUS · George RUSSELL", "GRID P2 · LEC · Charles LECLERC"]);
   const camera = find(tree, (n) => n.tag === "select" && n["aria-label"] === "WATCH CAMERA")[0];
   assert.ok(camera, "WATCH camera has an accessible label");
   assert.deepEqual(camera.children.map((o) => o.value), ["auto", "side", "heli", "tcam", "chase"]);

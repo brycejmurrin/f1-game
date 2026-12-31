@@ -3701,10 +3701,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (lit && lit.setSsrMrt) lit.setSsrMrt(false);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(false);
           renderer.setMRT(null);
-          renderer.setRenderTarget(softOutRT());
+          const bay = baySmooth();
+          renderer.setRenderTarget(bay ? bayTarget() : softOutRT());
           _gpuLastOperation = "compile-garage-scene";
           warmShowSky();
           await renderer.compileAsync(scene, camera); await _coWarm(true);   // no crew stands in this frame
+          if (bay) await post.warmBay();
           return;
         }
         pinSkyMaterial();
@@ -4855,6 +4857,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         try { localStorage.setItem("apex26.gfxTlxFail", reason); } catch (_) { /* blocked storage */ }
         try { if (!_presentWarned) { _presentWarned = true; Log.warn("gfx", "TLX: present failed —", e); } } catch (_) { /* Log absent in the node harness */ }
       };
+      // #15769: a phone's canvas has no MSAA (antialias above), so its garage frames end in the post chain's FXAA pass.
+      // They draw into the 8-bit capture target, not post.sceneTarget(): that one is rg11b10 on a phone, 6/6/5 bits for
+      // colour the bay writes display-ready, and unclamped under the glass and glare blends. Software GL stays direct.
+      const baySmooth = () => _tier.mobile && _postF.noEnv && !softGpu() && !softwareGL && !_xrActive && !vizMat && !!post?.resolveBay;
+      const bayTarget = () => _ensureBlitRT(renderer.domElement.width, renderer.domElement.height);
       const paintCanvas = (self) => {
         _gpuLastOperation = "render-canvas";
         pinSkyMaterial();
@@ -4865,6 +4872,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _renderTimed(scene, camera);
         }, W, H)) {
           _captureSource = null;
+          return;
+        }
+        if (baySmooth()) {
+          const rt = bayTarget();
+          renderer.setRenderTarget(rt);
+          _renderTimed(scene, camera);
+          _gpuLastOperation = "render-bay-fxaa";
+          post.resolveBay(rt);
+          _captureSource = "post";   // captureTarget() replays the same resolve
           return;
         }
         if (_softBlit || _captureDraw) {

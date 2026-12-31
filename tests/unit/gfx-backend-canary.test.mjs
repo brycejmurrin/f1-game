@@ -4605,7 +4605,8 @@ test("the strike ledger is per backend: one death each on two backends retires n
 
 test("eval-time preload skips TLX on unset navigator.gpu hunch (#3536 Graphics unavailable)", () => {
   const src = code("js/render/renderer-boot.js");
-  assert.ok(src.includes('unsetPick && !g.sure && g.pick === "three") return 0'),
+  // Behaviour (null, refused, slow adapter): renderer-boot-island-preload.test.mjs.
+  assert.ok(src.includes('if (low && g.pick === "three") return 0'),
     "first boot must not prefetch TLX before the adapter probe commits");
 });
 
@@ -7218,6 +7219,7 @@ test("selector car assets yield for costly work, skip cached waits, and cancel s
     const menuStepYield = eval("(" + fnSource(read("js/car/car-draw.js"), "function menuStepYield(") + ")");
     // The first-person camera test, the real one (#9284 m3 named the four copies fpCam).
     const fpCam = eval(read("js/car/car-draw.js").match(/const fpCam = (\(\) => [^;]+);/)[1]);
+    const warmAtlas = eval("(" + fnSource(read("js/car/car-draw.js"), "function warmAtlas(") + ")");
     const prepare = eval("(async function(current){" + fnBody(read("js/car/car-draw.js"), "prepareMenuCarAssets") + "})");
     await prepare(current);
     assert.equal(_mirrorWarmAllowed, false, "default settings keep experimental mirror warming off");

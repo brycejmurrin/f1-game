@@ -1,6 +1,6 @@
 /* Apex 26 — PhoneRecorder: a phone-only soak recorder (issue #1633).
 
-   SETTINGS > DISPLAY > METRICS > PHONE TEST: RECORD / STOP, SHARE, COPY and the
+   SETTINGS > HUD & CAMERA > METRICS > PHONE TEST: RECORD / STOP, SHARE, COPY and the
    six-line how-to. Nothing runs until RECORD is tapped. On start it captures
    the device FACTS once (UA, DPR, navigator.gpu, backend path/pin, the WebGL2
    extensions the perf plan asks about, the rAF cadence the page really gets),
@@ -41,15 +41,15 @@ const PhoneRecorder = (function () {
   const HOWTO = [
     "1. Low Power Mode OFF, brightness fixed, note charging and case.",
     "2. Start a race: ONE fixed circuit, WET weather, FULL grid, CHASE camera.",
-    "3. Pause > SETTINGS > DISPLAY > METRICS > RECORD. Resume and race 15 min.",
+    "3. Pause > SETTINGS > HUD & CAMERA > METRICS > RECORD. Resume and race 15 min.",
     "4. Pause again, tap STOP, then SHARE (Files / AirDrop / Messages) or COPY.",
-    "5. Optional repeats: GRAPHICS MEDIUM, and SGSR on. Same circuit each time.",
+    "5. Optional repeats (SETTINGS > GRAPHICS): GRAPHICS MEDIUM; RESOLUTION MED with UPSCALE ON.",
     "6. Send every file back; it holds device facts plus a sample every 2 min.",
   ];
   // Renderer A/B (three short runs, one per path). Shown as a second block.
   const HOWTO_AB = [
     "A/B: three 5-min runs, same circuit and settings, one per renderer path:",
-    "default, then SETTINGS > GRAPHICS > THREE PATH: WEBGPU, then the WEBGL2 pick.",
+    "default, then SETTINGS > GRAPHICS > THREE PATH: WEBGPU, then THREE PATH: WEBGL2.",
     "At each start grid take a screenshot (power + volume up) before RECORD.",
     "Each file records its renderer path in every sample. Quick facts: QUICK 30s.",
   ];

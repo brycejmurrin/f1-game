@@ -683,7 +683,15 @@
         waterBand(0.400, 0.520, -1, 92, 310, 16, LAKE, {
           id: "tremblant-lac-ouimet",
         });
-        indexSolid(0.400, 0.520, -1, 88, 230);
+        // Keep the treelines out of the lake, not the light posts off the road: a record is a round-ended capsule,
+        // and one 230 m deep swallowed the verges of the infield loop too, so no post could stand there (#15283).
+        for (let i = 0; i < 5; i++) for (let s = 0.400; s < 0.519; s += 0.005) {
+          const c = anchor(K(s + 0.0025), -1, 111 + i * 46).c;
+          if (minEdge(c[0], c[2]) > 31) indexSolid(s, s + 0.005, -1, 88 + i * 46, 46);
+        }
+        // Behind the posts those verges stay clear of trees, as they were: planting them costs a phone 1.9 %.
+        for (const [s0, s1, side] of [[0.17, 0.24, -1], [0.69, 0.82, 1]])
+          for (let s = s0; s < s1; s += 0.005) indexSolid(s, s + 0.005, side, 14, 40);
       }
 
       // --------------------------------------------------------------- 14.
