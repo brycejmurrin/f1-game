@@ -45,6 +45,11 @@ let _capProbeMs = CLIMB_SURVIVE_MS;
 // Re-measuring the same ceiling is itself a hitch, so the probe is never more
 // frequent than the backoff those refusals have already bought.
 function _armCapProbe() { _capProbeMs = Math.max(CLIMB_SURVIVE_MS, _upBackoff); }
+// A heavy section every lap, phone on RESOLUTION AUTO (#15624 G5). Why: docs/GOVERNOR-RATIONALE.md §gov-49.
+const FUTILE_LOCK = 2;     // refused cuts before calm frames stop re-opening the scale lever
+let _futileCuts = 0, _loadMs = 0;
+function _resetTierWait() { _tierWaitMs = 0; _tierRetryMs = TIER_RETRY_MS; }
+function _scaleLocked() { return _futileCuts >= FUTILE_LOCK && _phoneAuto(); }
 let _sinceUp = -1;   // ms since the last accepted up-step; -1 when none is on probation
 // The hold a cut earns. 10 s normally — enough for the EMA to settle before the
 // restore gate can reopen. When the cut UNDOES a climb still on probation the
@@ -88,9 +93,16 @@ let _tierFutile = false;
 // RAISES GRAPHICS (setUserTier to a lower rung) to opt back in, and at race
 // start (sentinelArm): a slowdown measured on one circuit (heat, weather, a
 // heavy scene) is not evidence about the next, so each race gets ONE climb
-// back. A refused tier climb sets the latch again, so a still-hot phone is
-// probed once per race, not every cooldown (clean-room fix 38).
+// back at once. A refused tier climb sets the latch again, so a still-hot phone is
+// probed after 2, 4, 8 minutes, not every cooldown (clean-room fix 38, §gov-48).
 let _phoneSlowLatch = false;
+// A latched phone tries one climb again after this wait (#15624 G4). Why: docs/GOVERNOR-RATIONALE.md §gov-48.
+const TIER_RETRY_MS = 120000;
+let _tierWaitMs = 0, _tierRetryMs = TIER_RETRY_MS;
+function _latchPhone() {
+  _phoneSlowLatch = true;
+  if ((_tierClimbTried || _perfTier <= _floorTier()) && _tierWaitMs <= 0) { _tierWaitMs = _tierRetryMs; _tierRetryMs *= 2; }
+}
 // #7501: the latch blocks restore only once this race tried a tier climb (§gov-22).
 // #7500 row 7: the player's RESOLUTION MAX boost, given back at race start (§gov-39).
 let _tierClimbTried = false, _dprBoostWant = 0;
@@ -137,6 +149,7 @@ function _openWindow(ms) {
   _computeBound = false; _cheapSeen = false;
   _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
   _slowShare = 0;
+  _futileCuts = _loadMs = 0;
 }
 // Why: docs/GOVERNOR-RATIONALE.md §gov-11.
 const SPIKE_MS = 100;
@@ -362,7 +375,7 @@ function _tierStep(ema, confirmed) {
 }
 // Both ladders answered "no help": the scale is refused, at its floor or pinned, and no effects rung is left.
 function _leversSpent() {
-  const scaleSpent = !_autoRes || _scaleFutile || !(_gfx?.getRenderScale?.() > 0.52);
+  const scaleSpent = !_autoRes || (_scaleFutile && !(_scaleLocked() && _loadMs >= 0)) || !(_gfx?.getRenderScale?.() > 0.52);
   return scaleSpent && !_tierHold && (_tierFutile || _perfTier >= 4 || _perfTierFloor >= 4);
 }
 // §2au evidence arrived: judge the rest of this episode against the budget the
@@ -473,7 +486,7 @@ function sentinelArm(on) {
             _openWindow(_capKey === null ? 16.7 : CAP_MS);
             // A short LOD reach and a refused drift step's retry wait are last race's verdicts too (#12609 G1).
             _lodShort = false; _driftRetryMs = 0;
-            _phoneSlowLatch = false; _tierClimbTried = false;
+            _phoneSlowLatch = false; _tierClimbTried = false; _resetTierWait();
             _dprSpent = _dprWait = false; _presetDprBack();
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
   } else { _live = false; _syncGpuTimer(); }   // §2au verdicts are race-local too
@@ -532,6 +545,7 @@ function _ageClocks(stepMs) {
   // Clamped at 0: the restore gate below tests `_downHold === 0`, and a ms
   // decrement overshoots where a frame count landed exactly.
   if (_downHold > 0) _downHold = Math.max(0, _downHold - stepMs);   // recovery hold runs down in wall time
+  if (_tierWaitMs > 0) _tierWaitMs = _slowShare < LOAD_SHARE ? _tierWaitMs - stepMs : _tierRetryMs / 2;   // load restarts the whole wait
   // The survival clock runs on the same wall time as the holds, and for the
   // same reason: a promise made in seconds must not run twice as fast on a
   // 120 Hz display. Before the cooldown returns below, so a climb keeps ageing
@@ -611,6 +625,7 @@ function tick(dtMs, drawn) {
     _evEMA += (ev - _evEMA) * 0.1;
     _floorStep(fed);
     _slowShare += ((fed > Math.max(LADDER_60, _targetMs()) + LOAD_OVER ? 1 : 0) - _slowShare) * 0.05;   // 14 in a row reach LOAD_SHARE
+    _loadMs = _frameEMA < Math.max(LADDER_60, _targetMs()) + RESTORE_WITHIN ? 0 : _loadMs + stepMs;
     // A frame faster than the cap restarts the evidence: a capped display shows none.
     if (fed < CAP_MS * 0.85) _capDev = 20;
     else _capDev += (Math.min(20, Math.abs(fed - CAP_MS)) - _capDev) * 0.05;
@@ -627,6 +642,12 @@ function tick(dtMs, drawn) {
   _dprWait = false;
   if (_autoShed === 0) _keptUnproven = false;   // the sheds it spoke for are back
   if (_dprKey !== null && _dprKey !== _settingsKey()) _presetDprBack();
+
+  // §gov-49: slow for longer than a heavy section is a new load, so a locked scale lever gets one more try, against the refresh.
+  if (_loadMs >= CLIMB_SURVIVE_MS && _scaleLocked() && !_pendingVerify && _capKey === null && _gfx?.getRenderScale?.() > 0.52) {
+    _loadMs = -Infinity; _futileCuts = FUTILE_LOCK - 1; _scaleFutile = false; _degradeArm = DEGRADE_CONFIRM;
+    _floorMs = Math.min(_floorMs, Math.max(LADDER_60, _targetMs()));
+  }
 
   // Verify the last step before taking a new one.
   let latchV = null;   // a passed phone shed: latched once this evaluation's _overRun is known (#7885)
@@ -666,7 +687,7 @@ function tick(dtMs, drawn) {
         // so stepping the scale again would revert again. Go on to the feature
         // ladder at once, against the reading from before the cut (§gov-45). (An UP step failing says the
         // opposite — there was no headroom — and implies nothing about fill.)
-        if (!v.up) _scaleFutile = true;
+        if (!v.up) { _scaleFutile = true; _futileCuts++; }
         if (v.chase && !v.up) _chaseGiveUp();
         else if (!v.up) { if (_tierStep(v.ema, true)) { _computeBound = false; return; } _keepOverload(v.ema); }
       } else if (v.kind === "dpr") {   // §gov-46: never taken back in the race; on to the next cut, against the same reading
@@ -695,7 +716,7 @@ function tick(dtMs, drawn) {
       // final indifference clears the latch. See _computeBound.
       if (v.kind === "scale" || v.kind === "tier") { if (v.up) _latchBound(); else _computeBound = false; }
       // A refused TIER climb on a phone is the same evidence a verified shed is.
-      if (v.up && v.kind === "tier" && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
+      if (v.up && v.kind === "tier" && _gfx && _gfx.isMobile) _latchPhone();
       return;
     }
     // Confirmed shed on a phone: latch so headroom cannot restore full effects
@@ -704,13 +725,14 @@ function tick(dtMs, drawn) {
     // over the line, its proof is a refused climb.
     if (v.kind === "tier" && !v.up && _gfx && _gfx.isMobile) latchV = v;
     if (v.kind === "tier" && v.up) _phoneSlowLatch = false;
+    if (v.kind === "scale" && !v.up) _futileCuts = 0;   // this one helped
     if (v.kind === "tier" && !v.up) {
       _keptUnproven = false;
       // A shed rung that helped changes what the frame is bound BY, so let the
       // scale lever prove itself again from the new baseline rather than
       // staying latched off on one old measurement. The measured ceiling was
       // taken against the OLD feature set and stops meaning anything here too.
-      _scaleFutile = false; _scaleCap = Infinity; _armCapProbe();
+      _scaleFutile = _scaleLocked(); _scaleCap = Infinity; _armCapProbe();
     }
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
@@ -734,7 +756,7 @@ function tick(dtMs, drawn) {
   const chaseAt = chase && cur > chaseFloor + 1e-9 ? chase + DEGRADE_OVER : Infinity;
   // Why: docs/GOVERNOR-RATIONALE.md §gov-28.
   _overRun = ev > degradeAt + boundOver ? _overRun + 1 : 0;
-  if (latchV && (latchV.confirmed || _overRun > 0)) _phoneSlowLatch = true;
+  if (latchV && (latchV.confirmed || _overRun > 0 || _tierRetryMs > TIER_RETRY_MS)) _latchPhone();   // §gov-48: a cut after a waited climb needs no second look
   if (ev <= Math.min(degradeAt, chaseAt)) _degradeArm = 0;
   else if (_scaleMoves > 0 && ++_degradeArm < DEGRADE_CONFIRM) return;
   if (ev > degradeAt + boundOver) {                 // meaningfully slower than THIS device's own floor: degrade PROMPTLY
@@ -770,7 +792,7 @@ function tick(dtMs, drawn) {
       _govCool = 30; _downHold = _chargeCut(); _scaleMoves++; _degradeArm = 0;
     } else _chaseGiveUp();
   } else if (_frameEMA < restoreAt && _downHold === 0) {   // clear, SETTLED headroom (~10 s since the last cut): restore slowly
-    _scaleFutile = false;   // headroom is back — nothing about the old verdict still applies
+    _scaleFutile = _scaleLocked();   // headroom is back — nothing about the old verdict still applies, unless it keeps repeating (§gov-49)
     _xFutile = _lodFutile = false;
     // Futility may clear (a later wet race can use a rung that was useless dry),
     // but a phone that already measured a helpful shed stays latched — calm EMA
@@ -799,7 +821,7 @@ function tick(dtMs, drawn) {
     // Features come back only at full res under the same sustained headroom,
     // one per ~4 s. tier() retains both floors even when a measured post cut
     // taken AT the user's floor is released; the crash floor is never lifted.
-    if (!stepped && (!chase || cur >= ceil - 0.03) && !_tierHold && !_floorHold() && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
+    if (!stepped && (!chase || cur >= ceil - 0.03) && !_tierHold && !_floorHold() && (!_phoneSlowLatch || _tierWaitMs <= 0) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
       stepped = true; _tierClimbTried = true;
       _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, up: true };
       // LOW starts at its preset floor: its measured cut still
@@ -861,12 +883,14 @@ function setUserTier(n) {
   _lodShort = _lodFutile = false;
   // A new preset changes what a step means, so every futile latch it measured expires (#12609 G2).
   _tierFutile = false; _chaseFutile = false; _xFutile = false; _scaleFutile = false;
+  _futileCuts = 0;
   _scaleCap = Infinity; _armCapProbe();   // ...and what the frame costs, so the measured ceiling expires with it
   // Why: docs/GOVERNOR-RATIONALE.md §gov-36.
   if (t < prev) {
-    _phoneSlowLatch = false;
+    _phoneSlowLatch = false; _resetTierWait();
     if (_perfTier > _floorTier()) { _perfTier = _floorTier(); _autoShed = 0; }
   }
+  if (_phoneSlowLatch && _tierRetryMs === TIER_RETRY_MS) _latchPhone();   // a cut now inside the new floor waits like a refused climb (§gov-48)
   // Why: docs/GOVERNOR-RATIONALE.md §gov-37.
   _pendingVerify = null; _overRun = 0;
   if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
@@ -879,7 +903,7 @@ function clearStrikes() {
   // after __apex.safeMode(false) until a reload. Drop to the new floor so the device
   // can prove itself again (governor may re-shed if frames still miss).
   _setCrashFloor();
-  _phoneSlowLatch = false; _overRun = 0;   // safeMode(false) / clearStrikes: prove the device again
+  _phoneSlowLatch = false; _resetTierWait(); _overRun = 0;   // safeMode(false) / clearStrikes: prove the device again
   GameStore.store.rawSet(SENT_STRIKES, "0"); GameStore.store.rawDel(SENT_ACTIVE);
   GameStore.store.rawDel(SENT_TICKED);
 }
@@ -956,7 +980,7 @@ return {
   // only the scale kind is dropped. The cooldown gives the EMA time to settle
   // at the new scale before stage 2 judges anything against it.
   setAutoRes: (on) => {
-    _autoRes = !!on; _chaseFutile = false;
+    _autoRes = !!on; _chaseFutile = false; _futileCuts = 0;
     if (_pendingVerify && (_pendingVerify.kind === "scale" || _pendingVerify.kind === "dpr")) _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
   },

@@ -749,7 +749,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
    and pulsing so it reads as an offer with a clock on it. */
 .hud-bottom:has(> #hud-pit-actions > button:not([hidden])) { --pit-actions-display: flex; }
 #hud-pit-actions {
-  display: var(--pit-actions-display, none); grid-column: 1 / -1; justify-content: center; gap: var(--gap);
+  display: var(--pit-actions-display, none); grid-column: 1 / -1; justify-content: center; gap: var(--gap); visibility: var(--replay-hides, inherit);
 }
 #hud-pit-actions > button[hidden] { display: none; }
 #hud-pit-actions > button {
@@ -1883,27 +1883,32 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
      reserve the climb/dive row sat 53 % under EXIT at 393x852 (#14169). --pc-bar-space = the bar's top offset
      plus its height --pc-bar-h (measured, photo-cam.js: 2-6 rows, #15849), or --pc-bar-rows rows until then, in the cluster's units. */
   body.lt-open:not(.pc-nopanel) #photo-controls {
-    --pc-bar-rows: 2; --pc-bar-vw: 100;   /* the sheet is below, so the bar may span: at 70 it wrapped to 3 rows (#15763) */
+    --pc-bar-rows: 2;
     --pc-bar-space: calc(14px + var(--pc-bar-h, calc(var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + var(--pc-bar-rows) * var(--gap))) + var(--gap));
     /* The EDIT sheet (--dock-pb > 0) leaves ~200px of height but the whole width: MOVE, LOOK and climb/dive share one row
        on it (#15849). --pc-row is 0 for the rail and for PREVIEW (a row would cover its toolbar), else longer than any offset. */
     --pc-row: calc(99 * var(--dock-pb)); --pc-strip: calc((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - var(--pc-bar-space));
+    --pc-pad: min(max(56px, var(--tap-paint)), max(var(--tap-paint), calc(min(56px, var(--pc-strip) - 20px - 2 * var(--pc-label-space) - 88px / var(--pc-control-z)) - var(--pc-row)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 54px - 6.8 * var(--fs-micro)) / 2)));   /* climb/dive's side: what 44px sticks and their labels leave of a small screen (#15876) */
     --pc-max-diameter: max(min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
       calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - max(56px, var(--tap-paint)) - var(--pc-bar-space)) / 2 - var(--pc-label-space))),
-      min(var(--pc-row), calc(var(--pc-strip) - 10px - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * max(56px, var(--tap-paint))) / 2)));
+      min(var(--pc-row), calc(var(--pc-strip) - 10px - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 62px - 2 * var(--pc-pad)) / 2)));
   }
+  /* The rail's edge is the bar's only limit: the 160px floor below ran it into FREE CAMERA. Tighter sides keep its rows few at UI SIZE 150 (#15876). */
+  body.lt-open:not(.pc-nopanel) #photo-controls > #pc-bar { left: calc(10px + var(--sal) / var(--ui-scale)); padding-inline: calc(var(--gap) / 2); row-gap: calc(var(--gap) / 3); max-width: min(720px, calc(100 * var(--vwz) - var(--dock-w) - 24px - var(--sar) - var(--sal) / var(--ui-scale))); }
+  body.lt-open:not(.pc-nopanel) #pc-bar > button { padding-inline: calc(var(--gap) / 3); }
+  body.lt-open:not(.pc-nopanel) #pc-bar > .pc-fovlab input[type="range"] { width: 56px; }
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
   body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row))); }
   body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row)));
     left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), 16px + max(var(--pc-move-space), 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
   body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row; right: auto;
-    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * max(56px, var(--tap-paint))));
+    left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * var(--pc-pad)));
     bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space) - var(--pc-row))); }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
      pads (84px) came to 267px there against a 204px strip. 56px is 84 on
-     screen at 150%, still well over the tap floor. */
-  body.lt-open:not(.pc-nopanel) .pc-altcol .pc-btn { width: max(56px, var(--tap-paint)); height: max(56px, var(--tap-paint)); } /* 56 painted 39.2 at UI SIZE 70 (#6600) */
+     screen at 150%; --pc-pad takes less on a small screen, never under the tap floor. */
+  body.lt-open:not(.pc-nopanel) .pc-altcol .pc-btn { width: min(var(--pc-pad), max(56px, var(--tap-paint))); height: min(var(--pc-pad), max(56px, var(--tap-paint))); } /* 56 painted 39.2 at UI SIZE 70 (#6600) */
 }
 .pc-lbl { font-size: var(--fs-micro); font-weight: 800; letter-spacing: 0.14em; color: rgba(255,255,255,0.72); text-shadow: 0 1px 3px var(--ink-black); }
 .pc-stick {
@@ -1962,7 +1967,7 @@ body.lt-open:not(.pc-nopanel) #pc-bar {
      round trip: Chromium resolved `calc(1000px - var(--dock-px) / var(--ui-scale))`
      110px short (min() inside the product), so at 844x390 + insets the bar
      ran 59px into the panel and EXIT sat on FREE CAMERA (#2159). */
-  max-width: max(160px, min(calc(var(--pc-bar-vw, 70) * var(--vwz)), 720px,
+  max-width: max(160px, min(calc(70 * var(--vwz)), 720px,
     calc(100 * var(--vwz) - var(--dock-w) - 8px - var(--sar) - 40px - var(--sal) / var(--ui-scale))));
   gap: calc(var(--gap) * 2 / 3); padding: calc(var(--gap) * 0.5) 10px;
 }
@@ -2407,7 +2412,7 @@ body:not([data-hud-arrange]) #hud-rel[data-fit-drop]:not([data-hl-user]) { displ
   left: calc(10px + var(--sal) / var(--hud-z));
   top: calc(40svh / var(--hud-z));
   border-left: 3px solid var(--plate-line);
-  min-width: 15ch;
+  min-width: 15ch; visibility: var(--replay-hides, inherit);
 }
 #hud-inputs { box-shadow: inset 3px 0 0 var(--plate-line); }
 #hud-rel > div + div, #hud-strat > div + div { box-shadow: inset 0 1px 0 var(--plate-line); }

@@ -729,8 +729,10 @@ test.describe("free camera on an upright phone", () => {
           : !lighting.hidden && rail.hidden && lighting.querySelector("[data-editor-view]").dataset.editorView === panel;
         return shown && document.body.classList.contains("photo-mode") && document.getElementById("pc-bar").getClientRects().length > 0;
       }, panel, { polling: 100, timeout: BOOT_MS });
-      for (const ui of [85, 100, 115, 150]) {
-        const clashes = () => page.evaluate((ui) => {
+      // #15876: narrower phones at UI SIZE 150, and the bar against the #freecam rail.
+      for (const [width, height, ui] of [[393, 852, 85], [393, 852, 100], [393, 852, 115], [393, 852, 150], [360, 800, 150], [344, 882, 150]]) {
+        await page.setViewportSize({ width, height });
+        const clashes = () => page.evaluate(([ui, panel]) => {
           window.__apex.uiScale(ui);
           const box = (id) => document.getElementById(id).getBoundingClientRect();
           const ids = ["pc-up", "pc-down", "pc-look", "pc-move"], bad = [];
@@ -740,6 +742,12 @@ test.describe("free camera on an upright phone", () => {
             else if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 0.5
               && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 0.5) bad.push(a + " x " + b);
           };
+          if (panel === "freecam") cross("pc-bar", "freecam-inner");
+          const bar = box("pc-bar");   // a control wider than the bar would spill out of it unseen by the line above
+          for (const el of document.querySelectorAll("#pc-bar > *, #pc-fov")) {
+            const r = el.getBoundingClientRect();
+            if (r.width && (r.left < bar.left || r.right > bar.right + 0.5)) bad.push((el.id || el.className) + " spills out of the bar");
+          }
           ids.forEach((id, i) => {
             cross("pc-exit", id); cross("pc-bar", id);
             for (const other of ids.slice(i + 1)) cross(id, other);
@@ -748,8 +756,8 @@ test.describe("free camera on an upright phone", () => {
           });
           if (Number(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) !== ui / 100) bad.push("UI SIZE not applied");
           return bad;
-        }, ui);
-        await expect.poll(clashes, { message: panel + " at UI SIZE " + ui, timeout: 10_000 }).toEqual([]);
+        }, [ui, panel]);
+        await expect.poll(clashes, { message: `${panel} at ${width}x${height}, UI SIZE ${ui}`, timeout: 10_000 }).toEqual([]);
       }
     }
   });

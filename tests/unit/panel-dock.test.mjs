@@ -247,9 +247,13 @@ test("wiring: both panels attach through PanelDock, lazy, and their CSS folds to
 
 test("#15779: while the replay dock is up no driving control can be hit, and none of them moves", () => {
   const rules = cssRules(read("css/touch-controls.css"));
-  const [gate, ...more] = rulesFor(rules, /^body:has\(> #pm-replay-dock:not\(\[hidden\]\)\)/);
+  const [gate, flag, ...more] = rulesFor(rules, /^body:has\(> #pm-replay-dock:not\(\[hidden\]\)\)/);
   assert.ok(gate, "a rule keyed on the shown dock");
   assert.equal(more.length, 0);
+  // WORK ON CAR, END SESSION and the strategy reply live in css/hud.css: they read the flag body carries meanwhile.
+  assert.deepEqual([...flag.decls], [["--replay-hides", "hidden"]]);
+  const hud = cssRules(read("css/hud.css"));
+  for (const sel of ["#hud-pit-actions", "#hud-strat"]) assert.ok(declares(hud, sel, "visibility", "var(--replay-hides, inherit)"), sel);
   // Visibility alone: display, position or size here would change what BACK TO PAUSE restores.
   assert.deepEqual([...gate.decls], [["visibility", "hidden"]]);
   const covered = gate.selector.match(/:is\((.*)\)$/)[1].split(",").map((x) => x.trim());

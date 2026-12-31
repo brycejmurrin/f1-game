@@ -1163,5 +1163,54 @@ versions were replayed and dropped. Remembering a cut for longer than a lap took
 20-22 resizes in 10 laps to 6, but the picture stayed at 0.55 instead of coming
 back to 0.75. Waiting longer after a refused cut took 27-30 to 12, but a real
 overload after three refusals was then never cut (22 ms a frame instead of 20).
+The second came back in §gov-49 with that fault cured.
+All figures are replays of this module in Node, none is from a phone.
+```
+
+### gov-48
+
+Above `_latchPhone()`, in `_ageClocks()`, `setUserTier()` and the restore gate in `tick()` (#15624 G4, 2026-12-31).
+
+```text
+ONE REFUSED CLIMB IS NOT A VERDICT ON THE RACE. A phone that was hot for the
+first 120 s had its one tier climb refused at 17-20 s and then kept the lower
+effects for the remaining 13 minutes at a clean 16.7 ms. The latch now ends:
+after a wait of 2 minutes, then 4, then 8, one climb is tried again. The first
+climb of a race still needs no wait (§gov-22). GRAPHICS LOW, whose measured cut
+sits at its own floor, had no climb at all under the latch and gets the same
+wait.
+THE WAIT NEEDS CALM. Load (_slowShare, §gov-47) restarts it, so a section that
+is slow every lap keeps it from ending.
+A CUT AFTER A WAITED CLIMB LATCHES AT ONCE. Where a cut cures the heavy section
+completely nothing looks slow, so the wait does end; the climb passes in the
+light part and the next lap undoes it. Without this the unconfirmed-cut rule
+(#7885) let that repeat every lap: 21 tier changes in 900 s, 6 before.
+A phone held at 30 Hz from outside (Low Power Mode) reads as load, so its wait
+never ends and it keeps the old behaviour.
+Cost: a phone that stays hot spends about 5 s over budget per retry, three
+retries in 15 minutes.
+```
+
+### gov-49
+
+Above `_scaleLocked()` and before the verify in `tick()` (#15624 G5, 2026-12-31). A phone on RESOLUTION AUTO only.
+
+```text
+A CUT THAT WAS REFUSED TWICE IS NOT NEWS THE THIRD TIME. Where fewer pixels do
+not help, each refused cut is three resizes (down, further down, back), each a
+rebuild of the canvas and its targets. Calm frames re-opened the lever at once
+(§gov-31), so a section that is heavy once a lap bought all three again on
+nearly every lap: 24-48 resizes in 10 laps with a 30-36 ms section, now 6-10.
+After FUTILE_LOCK refusals with no cut that helped in between, calm frames no
+longer re-open it (thermal drift's step skips the scale then too). A GRAPHICS or
+RESOLUTION change ends the lock.
+A LOCK MUST NOT OUTLIVE ITS EVIDENCE. An average over the budget for 30 s, longer
+than a heavy section, re-opens the lever for one try. That try is judged against the refresh,
+because the floor has crept up to the slow frames by then; without that a real
+overload after the lock was never cut (§gov-47, last paragraph).
+NOT DONE: the same section where fewer pixels DO help. There the 30 s ceiling
+(§gov-6) is climbed out of and back into every lap, 16-28 resizes. Holding the
+ceiling for longer than a lap takes that to 5-9 and costs sharpness for the
+whole lap (mean scale 0.70 to 0.59-0.65 with a 30 ms section).
 All figures are replays of this module in Node, none is from a phone.
 ```
