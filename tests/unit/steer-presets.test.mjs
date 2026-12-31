@@ -181,7 +181,8 @@ function bootTuning(input = {}, disk = {}, g = {}, initStore) {
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), ...g };
   const api = vm.runInContext("SteerTuning", ctx).create(G);
   const move = (id, v) => $(id).oninput({ target: { value: String(v) } });
-  return { $, disk, G, move, wires, fire: (t) => { for (const f of listeners[t] || []) f(); }, apply: api.applySteerTuning };
+  const tuning = vm.runInContext("SteerTuning", ctx);
+  return { $, disk, G, move, wires, fire: (t) => { for (const f of listeners[t] || []) f(); }, apply: api.applySteerTuning, room: (v) => tuning.roomPace(v) };
 }
 
 test("steering sliders and labels show their fresh-store values in the HTML shell", () => {
@@ -193,6 +194,19 @@ test("steering sliders and labels show their fresh-store values in the HTML shel
     assert.equal(value, String($(id).value), id);
     assert.equal(label, String($(id + "-v").textContent), id + " label");
   }
+});
+
+test("#16043 N1: an online room's pace takes the OVERALL SPEED slider and hands it back", () => {
+  const t = bootTuning();
+  const seen = () => [t.$("pm-pace").value, t.$("pm-pace-v").textContent, t.$("pm-pace").getAttribute("aria-valuetext"), !!t.$("pm-pace").disabled];
+  t.move("pm-pace", 14);
+  t.room(Math.pow(1.06, -3));
+  assert.deepEqual(seen(), [11, "84%", "84%", true], "the room's value shows and the slider is off");
+  t.apply();   // a driving preset or an import repaints the page
+  assert.deepEqual(seen(), [11, "84%", "84%", true]);
+  assert.equal(t.disk.pace, 14, "the player's own choice is not touched");
+  t.room(0);
+  assert.deepEqual(seen(), [14, "100%", "100%", false], "and it comes back after the room");
 });
 
 test("overall speed defaults to notch 11 (84% of reference) and reads each notch's physical pace", () => {

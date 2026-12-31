@@ -514,8 +514,10 @@ function paintRow(id, v, label) {
 // During input, these sliders already own their thumb position.
 function paintTuneReadout(id, v, label = v) { tuneReadout(id).textContent = label; }
 function paintPace(v) {
-  const input = $("pm-pace"), label = paceLabel(v);
-  input.value = v;
+  // An online room rules the speed (#16043 N1): show its value, not the player's own, which the store keeps.
+  const input = $("pm-pace"), label = _roomPace ? Math.round(_roomPace * 100) + "%" : paceLabel(v);
+  input.value = _roomPace ? clamp(Math.round(PACE_REF + Math.log(_roomPace) / Math.log(PACE_STEP)), PACE_MIN, PACE_MAX) : v;
+  input.disabled = !!_roomPace;
   input.setAttribute("aria-valuetext", label);
   $("pm-pace-v").textContent = label;
 }
@@ -1048,16 +1050,18 @@ for (const event of ["gamepadconnected", "gamepaddisconnected", "apexcontrollerp
   window.addEventListener(event, paintPadDeadzone);
 }
 applySteerTuning();
-return { applySteerTuning };
+return { applySteerTuning, paintPace: () => paintPace(clamp(numStore.get("pace", PACE_DEF), PACE_MIN, PACE_MAX)) };
 }
 
-let liveApply = function () {};
+let liveApply = function () {}, livePace = function () {}, _roomPace = 0;
 const createAndBind = create;
 function createBound(G) {
   const out = createAndBind(G);
-  if (out && typeof out.applySteerTuning === "function") liveApply = out.applySteerTuning;
+  if (out && typeof out.applySteerTuning === "function") { liveApply = out.applySteerTuning; livePace = out.paintPace; }
   return out;
 }
-return { create: createBound, migrateValues, STEER_SCHEMA, defaultPace: paceFromSlider(PACE_DEF), apply() { liveApply(); } };
+return { create: createBound, migrateValues, STEER_SCHEMA, defaultPace: paceFromSlider(PACE_DEF), apply() { liveApply(); },
+  /** js/net/lobby.js: the room's pace takes the OVERALL SPEED slider; 0 hands it back. */
+  roomPace(v) { _roomPace = v; livePace(); } };
 })();
 Object.freeze(SteerTuning);
