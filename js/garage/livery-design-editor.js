@@ -18,7 +18,7 @@ const GarageLiveryDesignEditor = (function () {
     goldplate: "Gold plate", oilslick: "Oil slick", rawcarbon: "Raw carbon", carbonfade: "Carbon fade", silverfade: "Silver fade",
     metalflop: "Metal flop", truematte: "True matte", pearlwhite: "Pearl white", jpsgold: "JPS gold", ghostpearl: "Ghost pearl",
     midnightpurple: "Midnight purple", ultrablack: "Ultra black", alubare: "Bare aluminium", flovis: "Flow-vis", bigmark: "Big mark",
-    saddleWrap: "Saddle wrap", spineOnly: "Spine only", hardCut: "Hard cut", highnose: "High nose", stepnose: "Step nose" };
+    saddleWrap: "Saddle wrap", spineOnly: "Spine only", hardCut: "Hard cut", highnose: "High nose", stepnose: "Step nose", sharkfin: "Shark fin" };
   function attach(root, draft, api) {
     let h = sessions.get(draft);
     if (!h) { h = LiveryDesign.history(draft); sessions.set(draft, h); }
@@ -303,7 +303,7 @@ const GarageLiveryDesignEditor = (function () {
     // like every other dependent row instead of looking broken. (HALO FINISH is not one: since #2829 it
     // lands on an unset or grey halo too, car3d.js haloOn.)
     const rules = [
-      { pill: "coverBind:spineOnly", when: () => draft.spineLogo === "cap", why: "SPINE ONLY changes only the CAP design in SPINE TOP" },
+      { pill: "coverBind:spineOnly", when: () => draft.spineLogo === "cap", why: "Changes only the CAP design in SPINE TOP" },
       { pill: "finHandoff:contrast", when: () => (draft.finShape || "standard") !== "none", why: "Needs a tail fin — pick a FIN SHAPE other than NONE" },
     ];
     const pills = Array.from(root.querySelectorAll("button"));

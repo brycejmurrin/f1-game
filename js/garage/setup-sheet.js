@@ -1095,7 +1095,7 @@ function statDeltaChips(opt, catId, team) {
   }
   // The percentages are against the stock part; the comparison panel above the list is against the fitted one.
   if (versus) {
-    const base = document.createElement("span"); base.className = "cs-delta"; base.textContent = "vs stock";
+    const base = document.createElement("span"); base.className = "cs-delta"; base.textContent = "vs stock"; base.style.color = "var(--dim)";
     wrap.appendChild(base);
   }
   return any ? wrap : null;
@@ -1197,7 +1197,7 @@ function makeLiveryRow(team, liv, cur, isCustom) {
   const dot = mk("span", "cs-opt-dot"); row.appendChild(dot);
   const tags = [];
   if (isCustom) tags.push("MINE");
-  if (liv.finish && liv.finish !== "gloss") tags.push(liv.finish.toUpperCase());
+  if (liv.finish && liv.finish !== "gloss") tags.push((typeof GarageLiveryDesignEditor !== "undefined" ? GarageLiveryDesignEditor.label(liv.finish) : liv.finish).toUpperCase());
   row.appendChild(livSwatch(team, liv, tags));
 
   const main = mk("div", "cs-opt-main");
@@ -1649,7 +1649,7 @@ function buildLiveryCreator(container, team) {
     const weak = ratio < (LTn.MARK_FLOOR || 4.2) && rim < (LTn.MARK_FLOOR || 4.2);
     propIf(markNote, "hidden", !weak);
     if (weak) {
-      propIf(markNote, "textContent", mSlots[0].label + " is hard to see on ENGINE COVER. It is painted as picked. "
+      propIf(markNote, "textContent", "Hard to see on ENGINE COVER: " + mSlots[0].label + ". Painted as picked. "
         + (d.logo3 ? "The OUTLINE is hard to see there too; pick a darker or lighter one."
                    : "Add an OUTLINE to make it stand out."));
     }
