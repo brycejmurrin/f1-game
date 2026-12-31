@@ -236,12 +236,14 @@ const WheelState = (function () {
     const room = Math.sqrt(Math.max(0.0025, 1 - Math.min(1, alphaN * alphaN)));
     const demandOver = Math.abs(aReq) > muLong * room * 0.98;
 
+    const vRef = Math.max(Math.abs(vx), KAPPA_VMIN);   // κ's own reference speed (kappaOf)
+
     if (!demandOver) {
       // Relax the SLIP (not the rim speed: that read a phantom lock under full throttle) toward κ*.
-      const travel = Math.max(Math.abs(vx), KAPPA_VMIN) * dt;
+      const travel = vRef * dt;
       const a = 1 - Math.exp(-travel / KAPPA_RELAX_M);
       const k0 = Number.isFinite(state.kappa) ? clamp(state.kappa, -KAPPA_MAX, KAPPA_MAX) : kappa;
-      vw = vx + (k0 + (kStar - k0) * a) * Math.max(Math.abs(vx), KAPPA_VMIN);
+      vw = vx + (k0 + (kStar - k0) * a) * vRef;
       if (vx > 0 && aReq < 0 && vw < 0) vw = 0;   // the KAPPA_VMIN floor must not push a braked rim below 0 (G471)
       // Recompute Fx at the relaxed state for telemetry.
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
@@ -254,14 +256,12 @@ const WheelState = (function () {
       // Runaway: integrate I·ω̇ = (aReq − Fx)·m·R², clamped so vw never crosses vx in one step.
       const dv = ((aReq - fx) / WHEEL_J) * dt;
       let vw1 = vw + dv;
-      if (vx >= 0 && vw > vx && vw1 < vx) vw1 = vx;
-      if (vx >= 0 && vw < vx && vw1 > vx) vw1 = vx;
-      if (vx < 0 && vw < vx && vw1 > vx) vw1 = vx;
-      if (vx < 0 && vw > vx && vw1 < vx) vw1 = vx;
+      if ((vw > vx && vw1 < vx) || (vw < vx && vw1 > vx)) vw1 = vx;
       // A brake stops the rim; it never spins it backwards under a forward-rolling body (#11033 G471).
       // vx > 0: from a standstill the same sign is a reverse drive demand.
       if (vx > 0 && aReq < 0 && vw1 < 0) vw1 = 0;
-      vw = vw1;
+      // κ saturates at KAPPA_MAX, so the rim stops there too: past it, vw only stores spin a later brake must shed (#16055).
+      vw = clamp(vw1, vx - KAPPA_MAX * vRef, vx + KAPPA_MAX * vRef);
       kappa = clamp(kappaOf(vw, vx), -KAPPA_MAX, KAPPA_MAX);
     }
 
@@ -269,8 +269,8 @@ const WheelState = (function () {
     o.kappa = kappa;
     o.fx = fx;
     // What the tyre actually delivered toward the demand (accel units, ≥ 0):
-    // all of it while torque-limited, the sliding force once it ran away.
-    o.ach = demandOver ? Math.min(Math.abs(aReq), Math.abs(fx)) : Math.abs(aReq);
+    // all of it while torque-limited, the sliding force once it ran away, none while that force opposes the demand.
+    o.ach = demandOver ? Math.min(Math.abs(aReq), Math.max(0, fx * Math.sign(aReq))) : Math.abs(aReq);
     const knAbs = Math.abs(kappa) / KAPPA_PEAK;
     // Lock/spin follow the travel direction: in reverse a rim slower than the body has κ > 0.
     const kDir = vx < 0 ? -kappa : kappa;

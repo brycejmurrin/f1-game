@@ -498,3 +498,48 @@ test("G471: from a standstill a reverse drive demand still turns the rim backwar
   assert.ok(o.vw < 0, `reverse pull-away: vw ${o.vw}`);
   assert.equal(o.locked, 0, "and it does not read as a lock");
 });
+
+// #16055: under over-demand the rim integrated without a bound (243 m/s after 5 s), so the next brake
+// application met a tyre still driving forwards and billed that force as braking delivered.
+test("#16055: 5 s of over-demand keeps the rim within κ = ±1 of the body, in every direction", () => {
+  const { WheelState } = load();
+  for (const [vx, aReq] of [[20, 25], [20, -25], [1, 25], [0, 25], [0, -25], [-10, 25], [-10, -25]]) {
+    const st = { vw: vx, kappa: 0 }, o = {}, span = Math.max(Math.abs(vx), 3);
+    for (let i = 0; i < 300; i++) {
+      WheelState.axleStep(st, { dt: DT, vx, aReq, muLong: 12, rear: true }, o);
+      st.vw = o.vw; st.kappa = o.kappa;
+      assert.ok(Math.abs(o.vw - vx) <= span + 1e-9, `vx ${vx} aReq ${aReq} step ${i}: vw ${o.vw}`);
+    }
+    assert.ok(Math.abs(o.kappa) > 0.9, `anti-vacuity: the axle ran away (κ ${o.kappa})`);
+  }
+});
+
+test("#16055: a force that opposes the demand is not credited as delivered", () => {
+  const { WheelState } = load();
+  const o = {};
+  // Spinning forwards (κ > 0), then a brake demand above capacity: the tyre still pushes forwards.
+  WheelState.axleStep({ vw: 40, kappa: 1 }, { dt: DT, vx: 20, aReq: -15, muLong: 12, rear: true }, o);
+  assert.ok(o.fx > 0, `anti-vacuity: fx ${o.fx} opposes the brake`);
+  assert.equal(o.ach, 0);
+  // Aligned force still counts in full.
+  WheelState.axleStep({ vw: 10, kappa: -0.5 }, { dt: DT, vx: 20, aReq: -15, muLong: 12, rear: true }, o);
+  assert.ok(o.fx < 0 && o.ach === Math.min(15, -o.fx), `fx ${o.fx} ach ${o.ach}`);
+});
+
+test("#16055: a brake after 1 s of wheelspin bills the forward-driving rear as undelivered, then grips again", () => {
+  const { WheelState } = load();
+  WheelState.setEnabled(true);
+  const c = { speed: 20, vwF: 20, vwR: 20, kappaF: 0, kappaR: 0 };
+  for (let i = 0; i < 60; i++) WheelState.stepPlayer(c, opts({ thrOn: true, aReqR: 25, muLongR: 12 }));
+  assert.ok(c.vwR > 30 && c.vwR <= 40 + 1e-9, `spun up, bounded at 2 × body speed: ${c.vwR}`);
+  const brake = () => WheelState.stepPlayer(c, opts({ braking: true, aReqR: -15, muLongR: 12 }));
+  const first = brake();
+  assert.ok(first.fxR > 0, `anti-vacuity: the rear still drives (fxR ${first.fxR})`);
+  assert.equal(first.shortfall, 1, "none of the rear brake demand was delivered");
+  let r = first, n = 0;
+  while (r.fxR >= 0 && n < 60) { r = brake(); n++; }
+  assert.ok(n < 15, `the rim sheds its spin within 0.25 s, took ${n} steps`);
+  assert.ok(r.fxR < 0, "and then brakes");
+  r = brake();
+  assert.ok(r.shortfall < 1, `delivering again: shortfall ${r.shortfall}`);
+});
