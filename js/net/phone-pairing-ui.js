@@ -3,6 +3,11 @@
 const PhonePairingUI = (function () {
   "use strict";
 
+  // SPEED UNITS reach the phone as the laptop's own digits, so the two screens cannot round apart (#16099).
+  function speedOf(kmh) {
+    return typeof HudReadouts !== "undefined" && HudReadouts.spdUnits?.() === "mph" ? { kmh, mph: HudReadouts.spdDigits(kmh) } : { kmh };
+  }
+
   function dash(G) {
     const { MAX_RPM, IDLE_RPM } = PhysicsConsts;
     const p = G.player;
@@ -14,7 +19,7 @@ const PhonePairingUI = (function () {
       (!cooling && G.state !== "race" && G.state !== "count") ? "menu" : "drive";
     // NO PLAYER IS A DASH TOO (menus before a first race): the phone shows its MENU PAD only on a
     // dash packet (!inRace || paused), and a null sends nothing, so it stayed on the wheel.
-    if (!p) return { gear: 0, kmh: 0, rpm: 0, lap: 0, laps: 0, pos: 0, cars: 0, ers: 0,
+    if (!p) return { gear: 0, ...speedOf(0), rpm: 0, lap: 0, laps: 0, pos: 0, cars: 0, ers: 0,
       flags: G.paused ? D.paused : 0, caution: 0, lastLapMs: 0, state: G.state, surface, team: "" };
     const xOpen = (p.aeroX || 0) > 0.05;
     const controls = G.recordControls();
@@ -25,7 +30,7 @@ const PhonePairingUI = (function () {
       // The control modes, so the wheel offers only what the driver operates.
       | (controls.gearsManual ? 0 : D.gearsAuto) | (controls.autoThrottle ? D.throttleAuto : 0)
       | (G.raceAeroMode === "auto" ? D.aeroAuto : 0) | (G.aeroZones.length ? 0 : D.aeroNone);
-    return { gear: p.gear, kmh: G.dashKph(p.speed), rpm: (p.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), lap: p.lap, laps: G.lapsTarget,
+    return { gear: p.gear, ...speedOf(G.dashKph(p.speed)), rpm: (p.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), lap: p.lap, laps: G.lapsTarget,
       pos: p.rank, cars: G.cars.length, ers: p.energy, flags, caution: G.cautionLevel(), lastLapMs: (p.lastLap || 0) * 1000,
       state: G.state, surface, team: PhonePad.teamHex(p.team && p.team.color),
       grip: typeof HudReadouts === "undefined" ? "" : HudReadouts.pedalGrip(p, typeof WheelState !== "undefined" && WheelState.enabled()) };
