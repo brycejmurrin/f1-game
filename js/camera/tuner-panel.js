@@ -381,6 +381,10 @@ function updateCtProfileLabel(tick) {
     const n = CamTune.count(curMode());
     host.textContent = curLabel() + (n ? "  (" + n + " tuned)" : "  (default framing)");
   }
+  // The folded drawer hides the camera strip and this line, so its label names both (#16015 R1).
+  if (typeof EditorWorkspace !== "undefined") {
+    EditorWorkspace.setNow($("camtune"), curLabel() + (_scope === "mode" ? "" : " · " + host.textContent.split("  (")[0]));
+  }
   const modes = $("ct-modes");
   if (modes) for (const b of modes.children) {
     const on = b.dataset.mode === curMode();
