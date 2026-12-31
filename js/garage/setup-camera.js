@@ -620,6 +620,8 @@ const SP_FIT_DIST_MAX = 11;
 // frame clear colour too: every surface in there fades to exactly BACKDROP at
 // its far edge, so the room has no silhouette against the void.
 let setupPreviewEl = SP_EL_DEF, setupPreviewDist = SP_DIST_DEF;
+// PHOTO STUDIO backs a whole-car view off once, to fit beside its panel (#16042); after that the zoom is the player's.
+let _photoFit = false;
 let setupPreviewSpin = true;
 // GARAGE active-aero demo. `setupPreviewXOn` is the button; `setupPreviewAeroX`
 // is the flap TRAVEL that the draw reads, eased toward it at the same rates the
@@ -691,6 +693,7 @@ function setSetupView(name) {
     setupPreviewOrbit = SP_ORBIT_DEF.slice(); setupPreviewTgt = SP_TGT_DEF.slice();
     setupPreviewMinDist = 0;
   }
+  _photoFit = !v.aim;   // a close-up keeps its own distance
   // Picking a view means "hold it there" — leaving the turntable running would
   // immediately rotate away from the angle that was just asked for.
   setSetupSpin(false);
@@ -1041,13 +1044,13 @@ function garageCtx(asSetup = false) {
 function captureCamera() {
   return { az: setupPreviewAz, el: setupPreviewEl, dist: setupPreviewDist, spin: setupPreviewSpin,
     orbit: setupPreviewOrbit.slice(), target: setupPreviewTgt.slice(), pan: setupPreviewPan.slice(),
-    minDist: setupPreviewMinDist, free: setupPreviewFree, xOn: setupPreviewXOn, aeroX: setupPreviewAeroX, view: setupPreviewView };
+    minDist: setupPreviewMinDist, photoFit: _photoFit, free: setupPreviewFree, xOn: setupPreviewXOn, aeroX: setupPreviewAeroX, view: setupPreviewView };
 }
 function restoreCamera(s) {
   if (!s) return;
   setupPreviewAz = s.az; setupPreviewEl = s.el; setupPreviewDist = s.dist;
   setupPreviewOrbit = s.orbit.slice(); setupPreviewTgt = s.target.slice(); setupPreviewPan = s.pan.slice();
-  setupPreviewMinDist = s.minDist; setupPreviewFree = s.free; setupPreviewAeroX = s.aeroX;
+  _photoFit = !!s.photoFit; setupPreviewMinDist = s.minDist; setupPreviewFree = s.free; setupPreviewAeroX = s.aeroX;
   setSetupAero(s.xOn);   // through the button: its label and aria-pressed follow the flaps (#5045)
   setupPreviewView = s.view; GarageScene.spot(s.view); setSetupSpin(s.spin);
 }
@@ -1174,6 +1177,15 @@ function homeRig(fov, maxDist) {
   r.fov = fov; r.minDist = SP_DIST_MIN; r.maxDist = maxDist;
   return r;
 }
+/** PHOTO STUDIO's open space: what its panel leaves of the canvas, inside the photo's own crop while the two still overlap. */
+function photoPane(studio, panel, canvas) {
+  const free = studio.dataset.sheet === "collapsed" && canvas.width > canvas.height
+    ? { left: 0, right: 1, top: 0, bottom: 1 } : GarageExperience.freePane(panel, canvas);
+  const c = PhotoStudio.crop(canvas.width, canvas.height, studio.dataset.aspect);
+  const crop = { left: Math.max(free.left, c.x / canvas.width), right: Math.min(free.right, (c.x + c.width) / canvas.width),
+    top: Math.max(free.top, c.y / canvas.height), bottom: Math.min(free.bottom, (c.y + c.height) / canvas.height) };
+  return crop.right - crop.left > 0.2 && crop.bottom - crop.top > 0.2 ? crop : free;
+}
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
@@ -1269,7 +1281,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // below it. Measure both and shift along the axis that actually has the room;
   // shifting the wrong one is what left the car invisible behind a full-width
   // sheet in portrait.
-  const canvasEl = $("game"), panelEl = home.active ? home.panel : $("cs-inner");
+  const canvasEl = $("game"), panelEl = (home.active && studio && !studio.hidden && $("ps-panel")) || (home.active ? home.panel : $("cs-inner"));
   const photoOpen = home.active && studio && !studio.hidden;
   const autoFrame = !photoOpen && (setupPreviewSpin || home.active);
   let homePane = null;
@@ -1288,9 +1300,13 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     st[4] = camOn ? cam.clientWidth : -1; st[5] = camOn ? cam.clientHeight : -1; st[6] = zP; st[7] = zC; st[8] = home.active;
     st[9] = document.documentElement.getAttribute("data-look-garage-side");
     st[10] = home.active ? 0 : window.ScreenPlacement?.garageRevision || 0;
+    const shot = photoOpen ? studio.dataset : null;
+    st[11] = shot && shot.aspect; st[12] = shot && shot.sheet; st[13] = shot && shot.dock;
+    st[14] = shot && panelEl.offsetLeft; st[15] = shot && panelEl.offsetTop;   // a safe-area change moves the dock at one size
     let same = _covWas.length === st.length;
     for (let i = 0; same && i < st.length; i++) if (st[i] !== _covWas[i]) same = false;
-    if (!same || panelEl !== _covPanel || canvasEl !== _covCanvas || cam !== _covCam) {
+    // YOUR PHOTO widens the panel over the finished shot: the framing under it holds still.
+    if ((!same || panelEl !== _covPanel || canvasEl !== _covCanvas || cam !== _covCam) && !(shot && shot.review && panelEl === _covPanel)) {
       for (let i = 0; i < st.length; i++) _covWas[i] = st[i];
       _covPanel = panelEl; _covCanvas = canvasEl; _covCam = cam;
       const pr = _stampRect(_covPr, (window.CssZoom && CssZoom.viewportRect(panelEl)) || panelEl.getBoundingClientRect());
@@ -1301,7 +1317,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
         : ch;
       const cover = panelCover(pr, cr, canvasEl.clientWidth, ch, camTop, !home.active && window.ScreenPlacement?.garagePanelMoved);
       _covX = cover.x; _covY = cover.y;
-      _covPane = home.active ? GarageExperience.freePane(_covPr, _covCr) : null;
+      _covPane = !home.active ? null : shot ? photoPane(studio, _covPr, _covCr) : GarageExperience.freePane(_covPr, _covCr);
+      if (shot) { _covX = 1 - _covPane.left - _covPane.right; _covY = _covPane.top + _covPane.bottom - 1; }
     }
     if (home.active) homePane = _covPane;
     panelFrac = _covX; panelFracY = _covY;
@@ -1333,6 +1350,23 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   const spFitD = Math.min(SP_FIT_DIST_MAX,
     SP_FIT_HALF_W / Math.max(Math.tan(18 * Math.PI / 180) * gfx.aspect * (1 - Math.abs(panelFrac)), 0.05));
   const homeFov = homePane && gfx.aspect < 1 ? 72 : (home.lens && home.lens.fov) || 36;
+  const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
+  const photoFov = photoLens?.mm ? PhotoStudio.focalFov(photoLens.mm, gfx.aspect) : null;
+  // Upright keeps the view's distance: a whole car needs more room than the bay has, and the eye went through its wall.
+  const backOff = photoOpen && homePane && _spHull && _photoFit;
+  if (backOff) _photoFit = false;
+  if (backOff && gfx.aspect >= 1) {
+    // The car's middle, not the default look-at ahead of it: a side view otherwise runs its tail under the panel.
+    for (const a of [0, 2]) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = a; i < _spHull.length; i += 3) { lo = Math.min(lo, _spHull[i]); hi = Math.max(hi, _spHull[i]); }
+      if (hi >= lo) setupPreviewPan[a] = (lo + hi) / 2 - setupPreviewTgt[a];
+    }
+    const rig = homeRig(photoFov ? photoFov * 180 / Math.PI : homeFov, home.lens.maxDist || SP_FIT_DIST_MAX);
+    rig.center = setupPreviewTgt.map((v, i) => v + setupPreviewPan[i]);
+    const fit = GarageExperience.fitHome(_spHull, rig, homePane);
+    if (fit) setupPreviewDist = Math.max(setupPreviewDist, fit.dist);
+  }
   const homeFit = !photoOpen && homePane && GarageExperience.fitHome(_spHull, homeRig(homeFov, home.lens.maxDist || SP_FIT_DIST_MAX), homePane);
   const spDist = homeFit ? homeFit.dist : autoFrame
     ? clamp(Math.max(setupPreviewDist, spFitD), SP_DIST_MIN, SP_DIST_MAX) : setupPreviewDist;
@@ -1353,8 +1387,6 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     _spEffDist *= keepInsideDoor(eye, setupPreviewOrbit[0] + setupPreviewPan[0], setupPreviewOrbit[1] + setupPreviewPan[1],
       setupPreviewOrbit[2] + setupPreviewPan[2], GaragePrims.Z_DOOR);
   _spStockFov = lens && lens.fov || homeFov;
-  const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
-  const photoFov = photoLens?.mm ? PhotoStudio.focalFov(photoLens.mm, gfx.aspect) : null;
   M4.perspectiveTo(_spProj, photoFov ?? _spStockFov * Math.PI / 180, gfx.aspect, 0.1, 800);
   // An on-axis camera centers the car behind the panel, half-cropped. Shift the
   // frustum (off-axis / "lens shift") so the car renders centered in the VISIBLE
