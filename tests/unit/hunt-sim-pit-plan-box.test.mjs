@@ -211,3 +211,32 @@ test("#14776: last lap under caution does not paint CHEAPER STOP when no compoun
   const i = pits.planInfo(c);
   assert.deepEqual({ next: i.next, state: i.state }, { next: null, state: "" });
 });
+
+// #16161: a lapped car is flagged laps before its own count reaches the distance, so a stop planned on or past that lap is never made.
+test("#16161: planInfo calls no stop on or past a lapped car's own last lap", () => {
+  const T0 = 5000;
+  const at = ({ lap, stop, down = 2, compounds = ["M", "H"] }) => {
+    const leader = { lap: lap + down, prog: (lap - 0.5 + down) * T0, lastLap: 90 };
+    const c = { local: true, lap, prog: (lap - 0.8) * T0, lastLap: 90, pitStops: 0, pitState: "none",
+      tyreLog: compounds.map((code) => ({ code, lap0: 0, lap1: null })), tyre: { code: "M", tread: 0 },
+      pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [stop] } };
+    const { pits } = session14776({ G: { lapsTarget: 50, cars: [leader, c], ranked: [leader, c] } });
+    const i = pits.planInfo(c);
+    return { left: pits.lapsToFlag(c), state: i.state, next: i.next, text: i.text };
+  };
+  // Two laps down: the leader's lap 50 is this car's lap 48.
+  assert.equal(at({ lap: 47, stop: 49 }).left, 2, "anti-vacuity: laps 47 and 48");
+  for (const [lap, stop] of [[47, 48], [48, 48], [48, 49], [48, 46], [46, 49]]) {
+    const i = at({ lap, stop });
+    assert.deepEqual([i.state, i.next], ["", null], `lap ${lap}, stop ${stop}: ${i.text}`);
+    assert.match(i.text, /DONE/);
+  }
+  // A stop before that lap keeps both calls, and so does the lead lap.
+  assert.equal(at({ lap: 46, stop: 47 }).state, "soon");
+  assert.equal(at({ lap: 47, stop: 47 }).state, "now");
+  assert.equal(at({ lap: 47, stop: 48, down: 0 }).state, "soon");
+  assert.equal(at({ lap: 48, stop: 48, down: 0 }).state, "now");
+  // A second dry compound still owed: the stop is worth its call to the flag.
+  assert.equal(at({ lap: 47, stop: 48, compounds: ["M"] }).state, "soon");
+  assert.equal(at({ lap: 48, stop: 48, compounds: ["M"] }).state, "now");
+});

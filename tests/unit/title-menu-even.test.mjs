@@ -723,6 +723,24 @@ test("LEARN hands the thumb trainer the race-dock preview it was created with", 
   assert.deepEqual(shown, [[true, false, true], [true, false, true]], "and each shows the race buttons as a preview");
 });
 
+test("#16130: a LEARN bundle that fails names a newer build when there is one, else the connection", async () => {
+  for (const newer of [true, false]) {
+    const dom = makeDom(), menu = dom.makeElement("div", "menu-buttons"), door = dom.makeElement("button", "mb-learn"), said = [];
+    dom.body.appendChild(menu); menu.appendChild(door);
+    const ctx = vm.createContext({ document: dom.document, Log: { info() {}, warn() {} }, titleMenu: null, openDataHub() {}, showTouchControls() {},
+      G: { $: (id) => (id === "menu-buttons" ? menu : id === "mb-learn" ? door : null),
+        state: "menu", soundOn: false, store: { raw: () => null }, announce: (t) => said.push(t) },
+      UiLayers: { top: () => ({ id: "overlay" }) }, ApexRoster: { LAZY_LEARN: [] }, ScriptLoader: { create: () => ({ load: async () => false }) },
+      LoadingScreen: { failText: (text) => (newer ? "UPDATE READY" : text) } });
+    vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+    const src = gameSource(), at = src.indexOf("titleMenu = TitleMenu.create(");
+    vm.runInContext(src.slice(at, src.indexOf("\nconst onboard", at)), ctx, { filename: absSrc(GAME_REL) });
+    door.dispatchEvent({ type: "click" });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(said, [newer ? "UPDATE READY" : "COULD NOT LOAD LEARN — CHECK YOUR CONNECTION OR RELOAD"]);
+  }
+});
+
 // #14215: a subtitle's " · " parts become nowrap .mb-seg spans, so a tile breaks between parts, never
 // inside "ALBERT PARK"; the joined text (aria-label source) is unchanged and an unchanged write is a no-op.
 test("setSub wraps each · segment in a .mb-seg span and keeps the joined text", () => {

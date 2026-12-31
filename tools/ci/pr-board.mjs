@@ -771,10 +771,10 @@ export function coverageLines(cov) {
     `= coverage ${cov.length} open: owner ${n("owner")}, sentinel ${n("sentinel")}, shepherd ${n("shepherd")}, foreign ${n("foreign")}, unlisted ${n("unlisted")}; uncovered ${bad.length}${bad.length ? `: ${bad.map((c) => `#${c.number}`).join(" ")}` : ""}`];
 }
 
-/** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
-const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
+/** A Hand-off owner on another host (cursor:, codex:, grok:, antigravity:), with or without the `landing` word. */
+const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok|antigravity):/i;
 /** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
-export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "scoped takeover" };
+export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "scoped takeover", antigravity: "scoped takeover" };
 
 /** How long a foreign-owned head may sit red on ci.yml before FOREIGN-LAPSED lists it whatever its lease (#10510 F2-3). */
 export const FOREIGN_RED_HOURS = 2;
@@ -841,10 +841,10 @@ export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
 // A request may follow the writer's host token on the same line (`DAD: request-id: dad-13164-hook`; R10 E2, #13426:
 // 11 of 13 DAD asks led with `DAD:` and were invisible to this scan). lib/host-token.mjs is the token grammar.
-const REQUEST_COMMENT = /^\s*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
+const REQUEST_COMMENT = /^\s*(?:(?:DAD:|(?:cursor|codex|grok|antigravity):\S+)[ \t]+)?(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 // A later line may carry the nonce too, but only in the `request-id:` / `nonce:` colon form, at the line's start
 // (#13465: the DAD hand-back on #13171 put `request-id: dad-13171-hook-…` on its LAST line and stayed STALE).
-const REQUEST_LINE = /^[ \t]*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request[ -]id|nonce)[ \t]*:[ \t]*([A-Za-z0-9][\w.-]*)(?=[ \t:\r]|$)/im;
+const REQUEST_LINE = /^[ \t]*(?:(?:DAD:|(?:cursor|codex|grok|antigravity):\S+)[ \t]+)?(?:request[ -]id|nonce)[ \t]*:[ \t]*([A-Za-z0-9][\w.-]*)(?=[ \t:\r]|$)/im;
 // Examples are not a legacy unmarked ask, even if they're the sole comment: a marker inside a code fence, an inline
 // code span or a `>` quote (#13465: prose outside those is a live line, never an example).
 const REQUEST_EXAMPLE = /(?:request(?:[ -]id)?|nonce)(?:[ \t]*:|[ \t]+[A-Za-z0-9])/i;

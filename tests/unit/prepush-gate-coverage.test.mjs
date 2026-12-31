@@ -60,7 +60,7 @@ const UNIT = path.join(ROOT, "tests/unit");
 const SWEEPS_ONLY = new Map([
   ["props-hi-detail.test.mjs", "test:sweeps — per-circuit geometry (EXTREME propsHi: detail-0 hashes and detail-2 builds, #5951)"],
   ["facade-surface.test.mjs", "test:sweeps — Monaco facade surface id (#7875 m4): phone + detail-0 scenery byte pins and the EXTREME mat-only diff"],
-  ["festive-lights.test.mjs", "test:sweeps — every circuit built three times, lights ON twice and OFF once (#15115), ~4 min"],
+  ["festive-lights.test.mjs", "test:sweeps — every circuit built with lights ON and OFF, two again at the phone budget (#15115, #16130), ~3 min of CPU"],
   ["track-detail.test.mjs", "test:sweeps — per-circuit geometry (detail tiers: builds monza, monaco, spa three times each, #5951)"],
   ["chunked-surface-ids.test.mjs", "test:sweeps — every circuit built twice (detail 0, and detail 2 with baked models): chunked meshes carry surface ids 0-16 only, the premise of the TLX chunked shader without car branches (#15678), ~2 min"],
   ["coplanar-faces.test.mjs", "test:sweeps — per-circuit geometry"],
