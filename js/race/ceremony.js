@@ -15,6 +15,8 @@ var RaceCeremony = (function () {
   // Most wall time one frame may hand a beat, as StartLights' CATCHUP_S: a tab hidden for 10 s must not skip parc
   // fermé or the podium (#14652). A frame under 1 s still counts in full.
   const CATCHUP_S = 1;
+  // A tap this soon after a beat came up was aimed at the last beat's SKIP, which sat in the same place (#16039).
+  const DOUBLE_TAP_MS = 400;
   const NOTE_S = 6;   // how long the speed plate shows the lost-controller note
   // An unloaded beat is a ReferenceError here, read as BARE.
   const own = (mod, bare) => { let s = NaN; try { s = Number(mod()); } catch (_) { /* not loaded */ } return s > 0 ? s : bare; };
@@ -154,6 +156,14 @@ var RaceCeremony = (function () {
     let order = null;
     let meta = null;
     let sessionEligible = false, parkPainted = false, speedEl = null, noteUntil = 0;
+    let enteredAt = -Infinity;
+    // Caught before the button: its handler is one-shot, so a press it saw and ignored would leave a dead button.
+    // Only a real press; Escape and __apex use click() and skip as fast as they like.
+    if (typeof document !== "undefined") document.addEventListener?.("click", (ev) => {
+      if (!ev.isTrusted || !(ev.timeStamp - enteredAt < DOUBLE_TAP_MS) || !live()) return;
+      if (!ev.target?.closest?.("#ceremony-parc-skip, #ceremony-continue")) return;
+      ev.stopImmediatePropagation(); ev.preventDefault();
+    }, true);
     let lastFrame = false;   // one more world frame before the sheet freezes it
 
     function liveMeta() {
@@ -247,7 +257,7 @@ var RaceCeremony = (function () {
       lastFrame = false;
       endBeats();
       if (p !== "results" && G.els && G.els.results) Screens.go("results", true);   // a seek back from the sheet re-runs a beat over a clear screen (G332)
-      phase = p;
+      phase = p; enteredAt = performance.now();
       age = 0; parkPainted = false;
       publish();
       const camera = resultsCamera();

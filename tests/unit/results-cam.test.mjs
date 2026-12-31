@@ -269,7 +269,7 @@ function throughPodium({ frames = 4, isMobile = false, tier = 0, leave = "skip" 
   const sheet = document.createElement("dialog"), menu = document.createElement("button");
   sheet.id = "results"; menu.id = "res-menu"; sheet.hidden = true;
   sheet.appendChild(menu); document.body.appendChild(sheet);
-  const R = boot({ document, Screens: screensStub(byId) }, tier);
+  const R = boot({ document, performance, Screens: screensStub(byId) }, tier);
   for (const rel of ["js/ui/dom.js", "js/ui/results-story.js", "js/ui/podium-beat.js", "js/race/podium-beat.js", "js/race/ceremony.js"]) {
     vm.runInContext(src(rel), R.ctx, { filename: absSrc(rel) });
   }
