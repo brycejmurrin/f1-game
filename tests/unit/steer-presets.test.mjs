@@ -697,3 +697,13 @@ test("a non-numeric steerSchema stamp runs the whole migration ladder from v1, t
     assert.deepEqual({ ...disk, preset: undefined }, { ...fromInt, preset: undefined }, "same as an integer v1 store");
   }
 });
+
+test("only the preset with the most help is called easiest (#15651)", () => {
+  const html = readFileSync(join(ROOT, "index.html"), "utf8");
+  const note = (id) => html.match(new RegExp(`id="pm-preset-${id}"[^>]*>[^<]*<small>([^<]*)</small>`))[1];
+  assert.deepEqual(Object.keys(PRESETS).filter((id) => /easiest/i.test(note(id))), ["rookie"]);
+  for (const [id, p] of Object.entries(PRESETS)) {
+    if (id === "rookie") continue;
+    for (const k of ["drivingHelp", "raceLine", "brakeCue"]) assert.ok(PRESETS.rookie[k] > p[k], `ROOKIE ${k} beats ${id}`);
+  }
+});

@@ -1244,6 +1244,35 @@ test("#14564: a toggled keyboard or gamepad throttle on the grid is told to tap 
   }
 });
 
+test("a controller taking over lets go of a held GAS and a live drag (#14935 B3)", () => {
+  for (const route of ["the pad connects", "a connected pad is used"]) {
+    const { Input, canvas, pedal, sb, listeners, clock } = boot();
+    sb.matchMedia = () => ({ matches: true, addEventListener() {} });
+    Input.setSteerMode("touch");
+    const pad = { index: 0, id: "Xbox Wireless Controller", connected: true, mapping: "standard", axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    const connect = () => { sb.navigator.getGamepads = () => [pad]; for (const f of listeners.gamepadconnected) f({ gamepad: pad }); };
+    const poll = () => { clock.t += 16; Input.poll(); };
+    if (route !== "the pad connects") { connect(); poll(); }
+    canvas.fire("touchstart", { changedTouches: [{ identifier: 0, clientX: 200, clientY: 40, target: canvas }] });
+    canvas.fire("touchmove", { changedTouches: [{ identifier: 0, clientX: 700, clientY: 40, target: canvas }] });
+    pedal.fire("pointerdown", { pointerId: 9, pointerType: "touch" });
+    for (let i = 0; i < 60; i++) { clock.t += 16; Input.steer(0.016); }
+    assert.equal(Input.controlDevice(), "touch", route);
+    assert.equal(Input.throttleLevel(), 1, route + ": precondition, GAS is held");
+    assert.ok(Input.steer(0.016) > 0.5, route + ": precondition, the drag steers");
+
+    if (route === "the pad connects") connect();
+    else { pad.buttons[3] = { pressed: true, value: 1 }; poll(); }   // a face button: neither a pedal nor steering
+    assert.equal(Input.controlDevice(), "controller", route);
+    assert.equal(Input.throttleLevel(), 0, route + ": the thumb's GAS lets go");
+    assert.equal(Input.steer(0.016), 0, route + ": the wheel centres");
+    const state = Input.debugState();
+    assert.ok(state.holdPointers.every((n) => n === 0), route + ": held pointers " + state.holdPointers);
+    assert.equal(state.canvasTouches, 0, route + ": the drag is forgotten");
+  }
+});
+
 test("#14564: a drag whose lift is lost lets go while a pedal is held; a live drag is not cut", () => {
   for (const type of ["touchmove", "touchstart", "touchend", "touchcancel"]) {
     const { Input, canvas, pedal, listeners, clock } = boot();

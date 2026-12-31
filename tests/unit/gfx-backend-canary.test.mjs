@@ -236,14 +236,16 @@ test("Gfx.create discards a backend whose init owner was revoked and logs why it
   seedLog(ctx);
   vm.runInContext(read("js/render/gfx.js"), ctx, { filename: absSrc("js/render/gfx.js") });
   const G = vm.runInContext("Gfx", ctx);
-  const owner = G.createInitOwner({ getContext: () => null });
-  // The boot timeout fires in the gap between TLX resolving and the owner check.
-  ctx.TLX = { async create() { owner.abort(); return { name: "tlx" }; } };
-  assert.equal(await G.create({}, { initOwner: owner }), null, "a revoked init never binds");
+  // The boot timeout fires in the gap between the backend resolving and the owner check, on either seam (#14934 A9).
+  for (const [backend, seam] of [["three", "TLX"], ["webgpu", "WGX"]]) {
+    const owner = G.createInitOwner({ getContext: () => null });
+    ctx[seam] = { async create() { owner.abort(); return { name: seam }; } };
+    assert.equal(await G.create({}, { backend, initOwner: owner }), null, `a revoked ${seam} init never binds`);
+  }
   // No backend exposes dispose/destroy and TLX/WGX already return null on a revoked owner (#11886): no dead probe.
   assert.doesNotMatch(read("js/render/gfx.js"), /backend\.(dispose|destroy)\b/, "gfx.js carries no dispose/destroy probe");
   const bind = Array.from(ctx.Log.records(), (r) => r.msg).filter((m) => m.startsWith("Gfx.bind"));   // test-realm array
-  assert.deepEqual(bind, ["Gfx.bind fallback webgl2 (Renderer initialization cancelled)"], "the fallback line carries the exception text");
+  assert.deepEqual(bind, Array(2).fill("Gfx.bind fallback webgl2 (Renderer initialization cancelled)"), "each fallback line carries the exception text");
 });
 
 // tools/check/dup-functions.mjs (audit4 B1): car-body-geom.js carried two `function fitBodyDetails(` in one

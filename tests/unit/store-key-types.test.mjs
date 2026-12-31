@@ -279,7 +279,7 @@ test("a warm store.get allocates no string (#15553)", () => {
   const r = allocPerCall(`(() => { const s = GameStore.store, keys = ["adaptiveAssist", "shiftCue", "spotter", "colorCues"];
     for (const k of keys) s.set(k, "off");
     return (i) => { const k = keys[i & 3]; if (s.get(k, "x") !== "off" || s.getStored(k) !== "off") throw new Error("wrong value"); }; })()`, { prelude: files });
-  assert.equal(r.gcInside, false);
+  assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `store.get + getStored allocate ${r.bytes} B over 20000 calls`);
 });
 

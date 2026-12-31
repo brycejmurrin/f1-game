@@ -542,6 +542,25 @@ test("Alt+Left keeps browser Back available while driving", () => {
   assert.equal(Input.debugState().key.left, false);
 });
 
+test("driving keys cancel the browser default, so arrows and Space never scroll the page (#14935 C6)", () => {
+  const cancels = (fire, type, code) => {
+    let prevented = false;
+    fire(type, { code, key: code, repeat: false, target: { tagName: "BODY" }, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  for (const mode of ["hold", "toggle"]) {
+    const { Input, fire } = boot();
+    Input.setHoldMode({ throttle: mode, lookBack: mode });
+    Input.setKeyBinding("lookBack", 0, "PageDown");   // a key that scrolls
+    for (const code of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageDown", "Space"]) {
+      assert.equal(cancels(fire, "keydown", code), true, `${mode}: ${code}`);
+      const up = cancels(fire, "keyup", code);
+      if (code === "Space") assert.equal(up, true, "Space also cancels its key-up, which would click a focused button");
+    }
+    assert.equal(cancels(fire, "keydown", "End"), false, "an unbound key keeps its default");
+  }
+});
+
 // ---- key repeat (#14904) ---------------------------------------------------
 // The OS keeps sending keydown{repeat:true} for a key still down, so a repeat
 // is not evidence of a new press: only a fresh keydown may latch a hold.

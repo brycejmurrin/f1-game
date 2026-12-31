@@ -5011,7 +5011,7 @@ function updateCar(c, dt, ranked) {
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
   // fallback-guarded; outside the window this early-out is never taken.
-  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
+  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); if (c.local) Input.clearShifts(); c._prevS = c.s; return; }
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
@@ -5374,8 +5374,8 @@ function updateCar(c, dt, ranked) {
   if (c.human || drive) c.shiftT = Math.max(0, c.shiftT - dt);
   if (c.human) {
     const gears = drive ? 6 : GEARS;
-    const up = c.local ? Input.consumeShiftUp() : !!inp.shiftUp,
-          down = c.local ? Input.consumeShiftDown() : !!inp.shiftDown;
+    const ok = c.shiftT <= 0 || !gearsManual(), up = c.local ? ok && Input.consumeShiftUp() : !!inp.shiftUp,   // a tap in the shift lock waits it out (#14965 R4)
+          down = c.local ? ok && !up && Input.consumeShiftDown() : !!inp.shiftDown;
     if (S.recordInput) { S.recordInput.shiftUp = !!up; S.recordInput.shiftDown = !!down; }
     if (gearsManual()) {
       if (up && c.gear < gears && c.shiftT <= 0) {
