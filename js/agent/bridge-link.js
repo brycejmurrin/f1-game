@@ -22,7 +22,6 @@ const BridgeLink = (function () {
   "use strict";
 
   const TOKEN_KEY = "apex26.bridgeToken";   // apex-bridge.js TOKEN_KEY: the same device-only slot
-  const DEFAULT_ISSUE = 5168;               // the open bridge thread; the field is editable
 
   let _dlg = null, _ui = null, _timer = null, _loading = false, _note = "", _deps = null;
 
@@ -148,7 +147,7 @@ const BridgeLink = (function () {
     const fields = mk("div", "display:flex;gap:8px");
     const issue = mk("input", FIELD + ";flex:0 0 96px;width:96px");
     issue.type = "text"; issue.inputMode = "numeric"; issue.autocomplete = "off"; issue.id = "bridge-link-issue";
-    issue.setAttribute("aria-label", "Bridge issue number");
+    issue.placeholder = "Issue"; issue.setAttribute("aria-label", "Bridge issue number");
     const token = mk("input", FIELD + ";flex:1 1 0");
     token.type = "password"; token.autocomplete = "off"; token.id = "bridge-link-token"; token.placeholder = "GitHub token";
     token.setAttribute("aria-label", "GitHub token");
@@ -213,7 +212,8 @@ const BridgeLink = (function () {
     _deps = deps || _deps;
     if (!_dlg) _dlg = build();
     _note = "";
-    if (!_ui.issue.value) _ui.issue.value = String(issueInSearch(location.search) || DEFAULT_ISSUE);
+    // Empty unless the address names one: a fixed default outlives its issue (#15635 M14).
+    if (!_ui.issue.value) _ui.issue.value = String(issueInSearch(location.search) || "");
     paint();
     try { if (!_dlg.open) _dlg.showModal(); } catch (_) { _dlg.setAttribute("open", ""); }
     if (!_timer) _timer = setInterval(paint, 500);
@@ -234,6 +234,6 @@ const BridgeLink = (function () {
     }, true);
   } catch (_) { /* no document (unit VM) */ }
 
-  return { TOKEN_KEY, DEFAULT_ISSUE, parseIssue, linkedSearch, unlinkedSearch, issueInSearch, phaseOf, view, link, unlink, forget, open, close };
+  return { TOKEN_KEY, parseIssue, linkedSearch, unlinkedSearch, issueInSearch, phaseOf, view, link, unlink, forget, open, close };
 })();
 Object.freeze(BridgeLink);
