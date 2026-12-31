@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  function pbr({ TSL, U, PI, vnoise }) {
+  function pbr({ TSL, U, PI, vnoise, lite: liteTier }) {
     const { Fn, max, sqrt, float, vec2, vec3, If, fract, dot, floor, mix, cameraPosition, smoothstep } = TSL;
     /* BRDF leaves (js/render/glx/shaders/glsl-lit.js) — plain node composition, inlined */
     // LAYOUT, not style. Each lobe (lamp, lamp clearcoat, sun, sun clearcoat)
@@ -108,14 +108,17 @@
         return;
       }
       // Compress the lamp halo inside rain without dimming direct light
-      // on the road. Tint the distant veil, leaving the frame untouched.
+      // on the road. The lite tier has no airLight, so its veil takes the
+      // rain hue here. Other tiers tint distant haze once, in airLight.
       if (style.downpour > 0) {
         const rain = style.downpour;
         U.lampFog.value *= 1 - rain * (0.18 + 0.24 * style.front + 0.18 * style.glow);
         U.groundMist.value *= 1 - rain * (0.15 * style.mist + 0.27 * style.front);
-        const veil = U.fogColor.value, k = rain * (0.48 + 0.23 * style.front);
-        veil.set(veil.x * (1 + k * (style.tintR - 1)), veil.y * (1 + k * (style.tintG - 1)),
-          veil.z * (1 + k * (style.tintB - 1)));
+        if (liteTier) {
+          const veil = U.fogColor.value, k = rain * (0.48 + 0.23 * style.front);
+          veil.set(veil.x * (1 + k * (style.tintR - 1)), veil.y * (1 + k * (style.tintG - 1)),
+            veil.z * (1 + k * (style.tintB - 1)));
+        }
       }
       const night = style.night || 0, front = style.front || 0, humidity = style.humidity || 0;
       U.nightSpill.value.set(night * (0.76 + 0.55 * front), night * (1 + humidity + 0.85 * front));

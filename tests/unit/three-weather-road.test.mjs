@@ -125,8 +125,8 @@ test("regional wet road, mist and cloud shadows build in GLSL and WGSL with eith
   }
 });
 
-test("rain suppresses lamp scatter without changing the fog palette or accumulating on re-upload", () => {
-  const lit = makeLit(), { lampFog, fogColor, groundMist } = lit.uniforms;
+for (const lite of [false, true]) test(`rain suppresses lamp scatter and tints the veil only without airLight, lite=${lite}`, () => {
+  const lit = makeLit({ lite }), { lampFog, fogColor, groundMist } = lit.uniforms;
   const fog = Object.freeze([0.3, 0.2, 0.4]);
   const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1], lampFog: 1, groundMist: 1, fogColor: fog };
   const style = { windX: 0, windZ: 0, offsetX: 0, offsetZ: 0, shaft: 0, mistBase: 0, mist: 1,
@@ -137,7 +137,8 @@ test("rain suppresses lamp scatter without changing the fog palette or accumulat
     lit.updateFrame({ ...frame, weatherStyle: style });
     assert.ok(Math.abs(lampFog.value - 0.4) < 1e-6);
     assert.ok(Math.abs(groundMist.value - base * 0.58) < 1e-6);
-    assert.ok(fogColor.value.x < fog[0] && fogColor.value.z > fog[2]);
+    if (lite) assert.ok(fogColor.value.x < fog[0] && fogColor.value.z > fog[2]);
+    else assert.deepEqual(fogColor.value.toArray(), fog);
     assert.equal(fogColor.value.y, fog[1]);
   }
   lit.updateFrame({ ...frame, weatherStyle: { ...style, downpour: 0 } });

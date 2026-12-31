@@ -160,7 +160,7 @@ test("every circuit has a distinct downpour palette at each time and resets on c
   }
 });
 
-test("rain shifts the tint by the same amount by day and night, so lamp hue has one source", () => {
+test("rain adds no lamp hue to the tint, warms dusty circuits and greens humid ones", () => {
   const G = { clamp: (x, a, b) => Math.max(a, Math.min(x, b)), frameSky: {} };
   const { weatherStyle } = globalThis.TLXUtil.createWeather(G);
   let compared = 0;
@@ -175,4 +175,15 @@ test("rain shifts the tint by the same amount by day and night, so lamp hue has 
     }
   }
   assert.ok(compared >= 10, `${compared} unclamped channels`);
+  const shift = id => {
+    G.track = { def: { id } };
+    G.frameSky = {};
+    const { tintR, tintG } = weatherStyle();
+    G.frameSky = { rainBand: 1 };
+    const s = weatherStyle();
+    return [s.tintR - tintR, s.tintG - tintG];
+  };
+  const desert = shift("bahrain"), forest = shift("sepang");
+  assert.ok(desert[0] > 0, `Bahrain red ${desert[0]}`);
+  assert.ok(forest[0] < 0 && forest[1] > desert[1] + 0.05, `Sepang ${forest}, Bahrain ${desert}`);
 });

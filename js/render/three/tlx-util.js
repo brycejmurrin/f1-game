@@ -470,8 +470,8 @@ const TLXUtil = (function () {
       s.tintG = 0.93 + 0.12 * s.humidity + 0.05 * dawn - 0.13 * dusk - 0.09 * s.night * s.glow;
       s.tintB = clamp(1 - warmth + 0.11 * storm, 0.6, 1.4);
       // The leading edge scatters blue-green light in deep, humid columns.
-      // Low desert sheets retain suspended ochre. Rain-only terms: the low
-      // sun and city lamps colour the deck and horizon through the lobes below.
+      // Low desert sheets retain suspended ochre. Rain adds no low-sun
+      // or lamp hue here: warmth above and the lobes below already carry it.
       s.downpour = rain;
       if (rain > 0) {
         const mineral = climate[8] * (1 - 0.44 * storm);

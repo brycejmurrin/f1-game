@@ -566,7 +566,7 @@
 
     const { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow,
       updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight, scenerySpill } =
-      window.TLXShaders.pbr({ TSL, U, PI, vnoise });
+      window.TLXShaders.pbr({ TSL, U, PI, vnoise, lite: LITE });
 
     /* M4 sun-shadow sampling (sampleShadow in js/render/glx/shaders/glsl-lit.js)
      * Distance fade from eye XZ + look-target Y (yaw-invariant; the box still
