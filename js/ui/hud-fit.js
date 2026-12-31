@@ -1303,7 +1303,7 @@ function canonBoxes(root) {
     out.push([el.id, +!!el.hidden, r.left, r.top, r.width, r.height, el.offsetWidth, el.offsetHeight,
       CANON_ATTRS.map((a) => (el.hasAttribute?.(a) ? 1 : 0)).join(""), CANON_VARS.map((v) => el.style.getPropertyValue(v)).join(",")].join(","));
   }
-  for (const el of [top, gaps, els.hudSectors, bottom]) if (el) out.push(textShape(el));
+  for (const el of [top, gaps, els.hudSectors, bottom, els.flag, els.announce, els.tyre]) if (el) out.push(textShape(el));
   for (const el of [bar, dL, dR, els.tyre]) if (el) { const cs = getComputedStyle(el); out.push(cs.columnGap + "," + cs.rowGap + "," + cs.position); }
   return out.join("|");
 }

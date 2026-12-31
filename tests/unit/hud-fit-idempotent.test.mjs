@@ -1406,7 +1406,9 @@ function costHarness({ cold = false, ...o } = {}) {
   class MockRO { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} disconnect() {} }
   const intrinsic = { ...PHONE.intrinsic };
   const fontCbs = [], fonts = { ready: { then() {} }, addEventListener: (type, cb) => { if (type === "loadingdone") fontCbs.push(cb); } };
-  const h = bootFlipHarness({ ...PHONE, fonts, scale: 1.5, intrinsic, ResizeObserver: MockRO, ...o });
+  const h = bootFlipHarness({ ...PHONE, fonts, tyre: [150, 300, 90, 40], scale: 1.5, intrinsic, ResizeObserver: MockRO, ...o });
+  h.els.announce = h.sb.document.getElementById("announce");
+  Object.defineProperty(h.els.tyre, "hidden", { get: () => false, set() {} });   // no tyre model here: the HUD hides the plate and paintAt shows it, every fit
   const st = h.root.style, decls = st._decls, st0 = { set: st.setProperty, rm: st.removeProperty };
   if (!cold) Object.defineProperty(st, "cssText", { get: () => Object.entries(decls).map(([k, v]) => k + ": " + v).join("; ") });
   const n = { forced: 0, canon: 0, dirty: false };
@@ -1443,6 +1445,9 @@ test("fitHud: every input the cap pass reads drops the held caps, and the result
     "a bottom piece the player placed": (c) => { const e = c.h.sb.document.querySelector(".e"); e.setAttribute("data-hl", ""); e.setAttribute("data-hl-user", ""); },
     "a map the player placed": (c) => { c.h.minimap.setAttribute("data-hl", ""); c.h.minimap.setAttribute("data-hl-user", ""); },
     "a saved SIZE": (c) => { c.h.top.setAttribute("data-hl", ""); c.h.top.style.setProperty("--hl-s", "1.2"); },
+    "a radio call at the same painted box": (c) => { c.h.sb.document.getElementById("announce").textContent = "BOX BOX"; },
+    "a flag at the same painted box": (c) => { c.h.sb.document.getElementById("hud-flag").textContent = "SC"; },
+    "the tyre plate at the same painted box": (c) => { c.h.sb.document.getElementById("hud-tyre").textContent = "HARD"; },
     "a letter in the tower": (c) => { c.h.top.textContent = "WET"; },
     "HUD SIZE": (c) => { c.h.root.style.setProperty("--hud-scale", "0.7"); },
     "BUTTON SIZE": (c) => { c.h.root.style.setProperty("--hud-btn-scale", "1.3"); },

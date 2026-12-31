@@ -685,12 +685,14 @@ test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change
 });
 
 /** The phone HUD at 852x393 (or W x H) with a map the player placed at `map` [left, top, width, height]. */
-function panelRun({ map, manual = true, hidden = false, panel = null, ...o }) {
+function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, sectors = null, ...o }) {
   const h = bootHudPhone({ scale: 1, ...o });
   const { R, els, root } = h, doc = h.sb.document;
   h.top._rect = R(h.W / 2 - 150, 8, 300, 50);
   h.gaps._rect = R(140, 8, 80, 40);
   h.dockL._rect = R(0, h.H - 110, 140, 110); h.dockR._rect = R(h.W - 140, h.H - 110, 140, 110);
+  if (dockR) h.dockR._rect = R(...dockR);
+  if (sectors) els.hudSectors._rect = R(...sectors);
   h.tyre._rect = R(20, h.H - 160, 90, 40);
   els.minimap._rect = R(...map); els.minimap.hidden = hidden;
   if (manual) for (const a of ["data-hl", "data-hl-user"]) els.minimap.setAttribute(a, "");
@@ -701,7 +703,7 @@ function panelRun({ map, manual = true, hidden = false, panel = null, ...o }) {
   }
   for (let i = 0; i < 4; i++) h.refit();
   const v = (k) => root.style.getPropertyValue(k);
-  return { px: parseFloat(v("--hud-left-px")), tyre: [v("--hud-left-h"), v("--hud-tyre-top"), v("--hud-tyre-max-h"), v("--hud-z-top"), v("--hud-z-bot"), root.dataset.limitsLeft],
+  return { v, limitsLeft: "limitsLeft" in root.dataset, W: h.W, H: h.H, px: parseFloat(v("--hud-left-px")), tyre: [v("--hud-left-h"), v("--hud-tyre-top"), v("--hud-tyre-max-h"), v("--hud-z-top"), v("--hud-z-bot"), root.dataset.limitsLeft],
     metricsB: v("--hud-metrics-b"), map: els.minimap.getBoundingClientRect() };
 }
 
@@ -722,6 +724,28 @@ test("the developer panel ignores a hand-placed map outside its corner, and an a
   assert.equal(panelRun({ map: [20, 230, 130, 130] }).px, none, "a map in the lower half");
   assert.equal(panelRun({ map: [20, 12, 320, 320] }).px, none, "a map so tall that no panel fits under it");
   assert.ok(panelRun({ map: [10, 8, 130, 130], manual: false }).px >= 138, "the automatic map still pushes the panel down");
+});
+
+test("LIMITS pushed right by a lowered panel stays on screen, clear of the right column and the panel (#15782)", () => {
+  // The panel under a tall hand-placed map leaves no room on the left; the right column holds sectors and a tall dock.
+  const map = [20, 12, 130, 230], dockR = [665, 150, 140, 222], sectors = [500, 74, 140, 77], panel = 100;
+  const o = { map, dockR, sectors, panel };
+  assert.equal(panelRun({ ...o, hidden: true }).limitsLeft, true, "without the map LIMITS hangs under the panel");
+  const run = panelRun(o), z = +run.v("--hud-z-top") || 1;   // unset: HUD SIZE 100%, no cap
+  assert.equal(run.limitsLeft, false, "the lowered panel fills the left column");
+  // The chip's own CSS box: #hud-limits is hidden until a strike, so it is placed here from its rule and the published vars.
+  const vars = { "--sat": "0px", "--sar": "47px", "--tap-hud": "66px", "--limits-drop": "15px", "--hud-z": String(z), "--hud-sec-h": run.v("--hud-sec-h"), "--dock-r-w": run.v("--dock-r-w") };
+  const px = (prop) => {
+    const css = decl(parseCss(readCssSource("css/hud.css")), "#hud-limits", prop);
+    return Number(vm.runInNewContext(css.replace(/var\((--[\w-]+)(?:,[^)]*)?\)/g, (_, k) => vars[k]).replace(/calc/g, "").replace(/px/g, ""), {}, { filename: "hud-limits-css-expression" }));
+  };
+  assert.ok(parseFloat(vars["--dock-r-w"]) > 0 && parseFloat(vars["--hud-sec-h"]) > 0, "precondition: the stand-off and the sector height are published");
+  const right = run.W - px("right") * z, top = px("top") * z, chip = { left: right - 130 * z, right, top, bottom: top + 26 * z };
+  assert.ok(chip.left >= 0 && chip.right <= run.W && chip.top >= 0 && chip.bottom <= run.H, "on screen: " + JSON.stringify(chip));
+  const box = ([l, t, w, h]) => ({ left: l, top: t, right: l + w, bottom: t + h });
+  for (const [name, b] of Object.entries({ dock: box(dockR), sectors: box(sectors), map: box(map), panel: box([8, run.px + 8, 280, panel]) })) {
+    assert.ok(chip.right <= b.left || chip.left >= b.right || chip.bottom <= b.top || chip.top >= b.bottom, `${name} ${JSON.stringify(b)} is clear of LIMITS ${JSON.stringify(chip)}`);
+  }
 });
 
 test("an open developer panel settles under the map: its own bottom never feeds its top (#15782)", () => {
