@@ -3605,10 +3605,12 @@
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs",
+        "tests/unit/sw-install-fetch-guards.test.mjs",
         "tests/unit/sw-kill-stamp.test.mjs",
         "tests/unit/sw-opaque-redirect-12418.test.mjs",
         "tests/unit/sw-update-machine.test.mjs",
-        "tests/unit/sw-voice-prune-10879.test.mjs"
+        "tests/unit/sw-voice-prune-10879.test.mjs",
+        "tests/unit/update-guard-boot.test.mjs"
       ],
       "kind": "node"
     },
