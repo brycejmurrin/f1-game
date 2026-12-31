@@ -268,7 +268,7 @@ const DriverLicence = (function () {
       if (id === "rookie") continue;
       if (TIERS.indexOf(id) <= rank && !blob.stamped[id]) { blob.stamped[id] = ts; dirty = true; }
     }
-    if (dirty) {
+    if (dirty && !(raw && Number(raw.v) > 1)) {   // a newer build's record is read, never rewritten as v1 (#16165)
       try { s.set(KEY, blob); } catch (e) {
         const Lg = live(() => Log);
         if (Lg) Lg.warn("game", "DriverLicence.stamp write failed: " + e);

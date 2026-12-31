@@ -73,6 +73,7 @@ const MasteryStore = (function () {
   // currency. Returns whether `score` beat a stored best; a non-finite one banks nothing (#12891).
   function bank(store, key, score) {
     if (!Number.isFinite(score)) return false;
+    if (Number(store.get("circuitMastery", null)?.version) > 1) return false;   // a newer build's record: entries() reads it as empty (#16165)
     const all = entries(store), found = all.find(e => e.key === key), had = Number.isFinite(found?.best);
     store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best: had ? Math.min(found.best, score) : score, completed: Math.min(9999, (Number.isFinite(found?.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
     return had && score < found.best;
