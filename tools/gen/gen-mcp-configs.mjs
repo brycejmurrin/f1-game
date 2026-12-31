@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * gen-mcp-configs.mjs — emit `.cursor/mcp.json`, `.codex/config.toml`'s `[mcp_servers.*]` block, and `.agents/mcp_config.json` from `.mcp.json`.
- * @doc Emit .cursor/mcp.json, .codex/config.toml MCP tables, and .agents/mcp_config.json from .mcp.json; --check.
+ * @doc Emit .cursor/mcp.json, .agents/mcp_config.json & .codex/config.toml from .mcp.json; --check.
  * @skill agent-config
  *
  * `.mcp.json` (Claude Code) is the one source (the harness divergence plan (PR #12025) §4 rank 6):
@@ -14,8 +14,8 @@
  * - Codex: `timeout` (ms) becomes `tool_timeout_sec`; `startup_timeout_sec` and a comment are per-server options
  *   (CODEX_OPTIONS). Only the text between `# GENERATED: mcp_servers` and `# /GENERATED` is rewritten; the
  *   hand-written header and any other table (e.g. `[features]`) outside the markers stay verbatim.
- * - Antigravity (`.agents/mcp_config.json`): drops `type: "stdio"` (inferred from `command`) and converts
- *   `timeout` (ms) to `timeoutSeconds` (whole seconds).
+ * - Antigravity (`.agents/mcp_config.json`): drops `type: "stdio"` (inferred from `command`), forwards `env`,
+ *   and converts `timeout` (ms) to `timeoutSeconds` (whole seconds).
  *
  *   node tools/gen/gen-mcp-configs.mjs            # write all three
  *   node tools/gen/gen-mcp-configs.mjs --check    # exit 1 on any drift
@@ -64,11 +64,12 @@ export function renderCursor(cfg) {
 export function renderAntigravity(cfg) {
   const mcpServers = {};
   for (const [name, row] of Object.entries(cfg.mcpServers)) {
-    const extra = Object.keys(row).filter((k) => !["type", "command", "args", "timeout"].includes(k));
+    const extra = Object.keys(row).filter((k) => !["type", "command", "args", "env", "timeout"].includes(k));
     if (extra.length) throw new Error(`${SRC} ${name}: ${extra.join(", ")} has no Antigravity mapping in ${GEN} — add one`);
     if ((row.type || "stdio") !== "stdio") throw new Error(`${SRC} ${name}: type ${row.type} has no Antigravity mapping in ${GEN}`);
     const out = { command: row.command };
     if (row.args) out.args = [...row.args];
+    if (row.env) out.env = { ...row.env };
     if (row.timeout != null) {
       if (!Number.isInteger(row.timeout / 1000)) throw new Error(`${SRC} ${name}: timeout ${row.timeout} ms is not whole seconds`);
       out.timeoutSeconds = row.timeout / 1000;

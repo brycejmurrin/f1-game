@@ -42,7 +42,7 @@ test("Cursor: only args[0] gets the ${workspaceFolder}/ anchor; everything else 
   assert.equal(renderCursor(SAMPLE).at(-1), "\n");
 });
 
-test("Antigravity: drops type, converts timeout ms to timeoutSeconds, and refuses unmapped keys", () => {
+test("Antigravity: drops type, forwards env, converts timeout ms to timeoutSeconds, and refuses unmapped keys", () => {
   const out = JSON.parse(renderAntigravity(SAMPLE));
   assert.deepEqual(out, {
     mcpServers: {
@@ -50,8 +50,11 @@ test("Antigravity: drops type, converts timeout ms to timeoutSeconds, and refuse
       b: { command: "bash", args: ["w.sh", "b"] },
     },
   });
+  assert.deepEqual(JSON.parse(renderAntigravity({ mcpServers: { e: { command: "x", env: { K: "v" } } } })), {
+    mcpServers: { e: { command: "x", env: { K: "v" } } },
+  });
   assert.equal(renderAntigravity(SAMPLE).at(-1), "\n");
-  assert.throws(() => renderAntigravity({ mcpServers: { a: { command: "x", env: { K: "v" } } } }), /env has no Antigravity mapping/);
+  assert.throws(() => renderAntigravity({ mcpServers: { a: { command: "x", headers: { A: "b" } } } }), /headers has no Antigravity mapping/);
   assert.throws(() => renderAntigravity({ mcpServers: { a: { type: "http", url: "u" } } }), /url has no Antigravity mapping|type http/);
   assert.throws(() => renderAntigravity({ mcpServers: { a: { command: "x", timeout: 1500 } } }), /not whole seconds/);
 });
