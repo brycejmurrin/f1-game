@@ -39,6 +39,31 @@ const HudFit = (function () {
     if (next > 0 && dockLeft != null && Number.isFinite(dockLeft)) next = Math.min(next, Math.max(0, dockLeft - air - speed.r));
     return next;
   }
+  // WHERE THE DEVELOPER PANEL GOES (#15782). `hard` (map, camera, pause, touch controls) is never covered; `soft` (tower,
+  // mirror) only costs. The home spot (left, top) wins while it holds most of `want`; else the cheapest free spot beside or
+  // under a box, narrower step last. W and H end at the safe area. Reads no panel box, so the answer cannot follow itself. Null: nothing is free.
+  const PANEL_GAP = 8, PANEL_MIN = 90, PANEL_CH = { s: [28], m: [42, 28], l: [56, 42, 28] };
+  function panelSpot({ W, H, left, top, minY = PANEL_GAP, widths, want, hard, soft }) {
+    const at = (x, y, w) => {
+      if (x + w > W - PANEL_GAP) return null;
+      const col = hard.filter((r) => r.left < x + w && r.right > x && r.bottom > y);
+      const h = Math.min(H, ...col.map((r) => r.top)) - PANEL_GAP - y;   // a box already at y leaves h below the floor
+      return h >= Math.min(want, PANEL_MIN) ? { x, y, w, h } : null;
+    };
+    const home = at(left, top, widths[0]);
+    if (home && home.h >= want * .8) return home;
+    let best = null, low = Infinity;
+    const xs = [left, ...hard.map((r) => r.right + PANEL_GAP)], ys = [minY, top, ...hard.concat(soft).map((r) => r.bottom + PANEL_GAP)];
+    widths.forEach((w, step) => { for (const x of xs) for (const y of ys) {
+      const p = x >= left && y >= minY ? at(x, y, w) : null;
+      if (!p) continue;
+      const tall = Math.min(p.h, want), over = soft.reduce((a, r) => a + Math.max(0, Math.min(r.right, x + w) - Math.max(r.left, x)) *
+        Math.max(0, Math.min(r.bottom, y + tall) - Math.max(r.top, y)), 0);
+      const cost = step * 2 + (1 - tall / want) * 2 + over / (w * tall) * 2 + (x - left + Math.abs(y - top)) / (W + H);
+      if (cost < low - 1e-6) { low = cost; best = p; }
+    } });
+    return best;
+  }
   function clearGearSpeed() {
     if (!globalThis.document || typeof Dom === "undefined") return;
     const gear = document.getElementById("hud-gearbox"), speed = document.getElementById("hud-speed");
@@ -439,11 +464,26 @@ const HudFit = (function () {
       const r = b.hidden ? null : b.getBoundingClientRect();
       return r && r.width && r.left < gmRight && r.bottom > leftBot ? Math.min(y, r.top) : y;
     }, dockL && dockL.width ? dockL.top : vpH());
-    const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72
-      ? Math.max(0, Math.min(manR.bottom, ctlTop() - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
-    const leftPx = () => hStyle(root, "--hud-left-px", Math.max(leftBot, manBot).toFixed(1) + "px");
+    const manUnder = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72 ? manR.bottom : 0;
+    const manBot = manUnder ? Math.max(0, Math.min(manUnder, ctlTop() - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
+    // BESIDE THE MAP WHEN THERE IS NO ROOM UNDER IT (#15782): an open left panel takes panelSpot's place, and its width and
+    // height stop at the next control (the body scrolls; its text never shrinks). The boxes are read once, with manR.
+    const boxes = (list) => list.map((el) => (el && !el.hidden ? el.getBoundingClientRect() : null)).filter((r) => r && r.width && r.height);
+    const gmOpen = gmEl && !gmEl.hidden && gmEl.dataset.pos === "left", hard = gmOpen ? boxes([els.minimap, els.btnCam, els.pausebtn, ...document.querySelectorAll("#tear-off-btn, #hud-pit, #hud-pit-actions > button"), ...dockButtons()]).concat(dockL && dockL.width ? [dockL] : []) : [];
+    const soft = gmOpen ? boxes([fitLets._hudTop, document.getElementById("hud-mirror"), ...[gapsEl, tyreEl, els.hudSectors].filter((el) => el?.hasAttribute?.("data-hl-user") && !el.hasAttribute("data-hl-seed"))]) : [];
+    const gmCh = gmOpen ? (parseFloat(getComputedStyle(gmEl).fontSize) || 14) * .603 : 0, safe = gmOpen ? Dom.safeInsets(root) : { l: 0, r: 0, t: 0, b: 0 }, gmLeft = PANEL_GAP + safe.l, minY = PANEL_GAP + safe.t;
+    const gmWide = (PANEL_CH[gmOpen && gmEl.dataset.size] || PANEL_CH.s).map((n) => Math.min(n * gmCh, vpW() * .92));
+    if (gmOpen && parseFloat(gmEl.style?.width) > 0) gmWide.unshift(parseFloat(gmEl.style.width));   // dragged by its corner
+    const leftPx = () => {
+      const p = gmOpen ? panelSpot({ W: vpW() - safe.r, H: vpH() - safe.b, left: gmLeft, minY, top: Math.max(leftBot + PANEL_GAP, manUnder + PANEL_GAP, minY), widths: gmWide, want: vpH() * .28, hard, soft }) : null;
+      hStyle(root, "--hud-left-px", (p ? p.y - PANEL_GAP : Math.max(leftBot, manBot)).toFixed(1) + "px");
+      if (!p) { for (const k of ["x", "w", "h"]) hUnstyle(root, "--hud-metrics-" + k); return; }
+      if (p.x > gmLeft) hStyle(root, "--hud-metrics-x", p.x.toFixed(1) + "px"); else hUnstyle(root, "--hud-metrics-x");
+      if (p.w < gmWide[0]) hStyle(root, "--hud-metrics-w", p.w.toFixed(1) + "px"); else hUnstyle(root, "--hud-metrics-w");
+      hStyle(root, "--hud-metrics-h", p.h.toFixed(1) + "px");
+    };
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
-      dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
+      dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ, gmWide, ...hard.concat(soft).map((r) => [r.left, r.top, r.right, r.bottom])].join("|");
     const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
     if (restackKey && restackKey === _tyreRestack.key) {
       ({ leftBot, metricsB } = _tyreRestack); tyreStack = limLeft = true;   // every write below is already in place
@@ -484,7 +524,7 @@ const HudFit = (function () {
       // bottom back into --hud-left-px would be a latch — a decision reading its own
       // output — which is the defect shape this file has been bitten by before.
       const gmR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null;
-      const gmBot = gmR && gmR.width ? gmR.bottom : 0;
+      const gmBot = gmR && gmR.width && gmR.left < gmLeft + 150 * chromeZ ? gmR.bottom : 0;   // beside the map it is out of LIMITS' column
       hStyle(root, "--hud-metrics-b", metricsB = (gmBot / chromeZ).toFixed(1) + "px");
       // The metrics panel is part of what fills this column now, so the room test
       // measures from whichever is lower — the map/strip edge or the panel's bottom.
@@ -937,6 +977,7 @@ function rederive() {
 function flagFlip() {
   if (!fitFree(els.flag) || !fitFreeNow()) return false;
   rederive();
+  dropLaneRects();   // this runs at the end of a tick: the next one measures for itself
   return true;
 }
 // THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
@@ -1114,16 +1155,23 @@ function phoneFitStampSync(scale, force) {
   };
   // REL's own tick already re-fit it if its key moved; fitRows writes then reads,
   // so an unconditional call here forced a layout every phone tick (#2151).
-  // refit() returns undefined, so `refit(force) || fitRows()` ran fitRows every tick (#11844).
+  // fitRows never follows refit(): `refit(force) || fitRows()` ran fitRows every tick (#11844).
+  // It hands back the key it checked: the stamp key below is built from the same one (#15005 R3-43).
   const rel = dep.HudRelative;
-  if (rel?.refit) rel.refit(force);
+  let relKey;
+  if (rel?.refit) relKey = rel.refit(force);
   else rel?.fitRows?.();
   // A steady tick (nothing that places a readout moved since the last clear verdict) skips the
   // probe: its rect reads were one forced layout per tick after this tick's writes (#2240). Any key
   // change, a forced sync, a voided stamp or the 3 s backstop probes as before.
-  const sk = radioPaintedKey(root) + "|" + fitLets._fitKey + "|" + (dep.HudRelative?.fitKey?.() || "")
+  const sk = radioPaintedKey(root) + "|" + fitLets._fitKey + "|" + (relKey ?? rel?.fitKey?.() ?? "")
     + "|" + (els.hudSectors ? (els.hudSectors.hidden ? "h" : "v") : "-");
-  if (!force && _fitStamped && !fitLets._fitPending && sk === _stampKey && --_stampWait > 0) return;
+  if (!force && _fitStamped && !fitLets._fitPending && sk === _stampKey) {
+    if (--_stampWait > 0) return;
+    // The backstop is due on a tick whose fitHud already probed the same boxes and found them clear: that was the
+    // probe (#15005 R2-35). A parked gap strip or a nudged AERO still probes: only the pass below can release them.
+    if (_fitProbed && !(root.dataset && "gapMir" in root.dataset) && !els.aero?.style.left) { _stampWait = 30; return; }
+  }
   // A clash that outlived FIT_CLASH_TRIES probes on this key: the stamp stays voided, the verdict and gapMir stand.
   if (!force && !fitLets._fitPending && sk === _stampClashKey && _stampClashRun > FIT_CLASH_TRIES && --_stampWait > 0) return;
   if (els.aero && els.aero.style.left) { els.aero.style.left = ""; els.aero.style.position = ""; }   // a stale #3272 nudge: the probe re-applies it
@@ -1154,7 +1202,9 @@ function phoneFitStampSync(scale, force) {
   else { _stampClashKey = sk; _stampClashRun = 1; }
   _stampWait = 30;
 }
+let _fitProbed = false;   // this tick's fitHud ran the same-key clash probe and it was clear
 function fitHud() {
+  _fitProbed = false;
   // Cinematic HUD: OFF and "any open .screen" hide #hud via display:none.
   // Measuring then is a forced reflow on a 0×0 box (~10 Hz) that cannot
   // change a cap — skip until the HUD is visible again (className is in
@@ -1214,7 +1264,7 @@ function fitHud() {
   for (const b of dockButtons()) dockSig += +b.hidden;   // the list is cached; per tick only `.hidden`
   // The developer panel's state too: its max-height caps --hud-left-px (#15782), and it mounts and resizes on its own.
   const gm = document.getElementById("game-metrics");
-  if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos;
+  if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos + (gm.style?.width || "");
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
@@ -1247,7 +1297,7 @@ function fitHud() {
       }
     }
     if (!clash && phonePaintedClash(boost)) clash = true;
-    if (!clash) { _fitClashRun = 0; return; }
+    if (!clash) { _fitClashRun = 0; _fitProbed = true; return; }
     // A clash the fit cannot resolve (REL x BRAKE when hud-relative's cap guard
     // refuses, S3 x BOOST at high HUD SIZE) re-opened the full fit, up to 8
     // passes of layout reads, on every 10 Hz tick. A few tries per key, then the
@@ -1342,6 +1392,6 @@ if (typeof document !== "undefined" && document.fonts && document.fonts.ready &&
   let _settledRead = null;
   const fitSettled = () => (_settledRead ? _settledRead() : { ok: false, error: "no_hud", settled: false });
 
-  return { create, gearSpeedShift, speedGapNext, clearGearSpeed, fitSettled };
+  return { create, gearSpeedShift, speedGapNext, panelSpot, clearGearSpeed, fitSettled };
 })();
 Object.freeze(HudFit);

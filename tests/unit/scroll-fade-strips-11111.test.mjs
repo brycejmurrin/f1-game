@@ -116,3 +116,25 @@ test("ScrollFade queries the three strips and tags only them [data-sf-strip]", (
   assert.equal(attrs.has("pane.data-sf-strip"), false, "a non-strip region is not");
   assert.equal(classes.get("nav.sf-r"), true, "the clipped strip fades its right edge");
 });
+
+test("the garage camera drawer is a region, and its own [hidden] flip is watched (#16029 R3)", () => {
+  const drawer = { id: "cs-cam-panel" }, regions = [], flips = [];
+  const ctx = {
+    Log: { info() {} }, window: { addEventListener() {} },
+    ResizeObserver: class { observe() {} unobserve() {} },
+    MutationObserver: class { observe(el, o) { if (o.attributeFilter && o.attributeFilter.includes("hidden")) flips.push(el); } disconnect() {} },
+    document: {
+      readyState: "complete", addEventListener() {}, getElementById: () => null, body: {}, documentElement: {},
+      // The regions query runs in paintAll; answer the observer's query with the drawer only when it is asked for.
+      querySelectorAll: (sel) => { regions.push(sel); return sel.includes(".cs-") || sel.includes(".pane") ? [] : sel.split(",").includes("#cs-cam-panel") ? [drawer] : []; },
+    },
+    getComputedStyle: () => ({}), setTimeout: () => 0, clearTimeout() {},
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read("js/ui/scroll-fade.js"), ctx, { filename: absSrc("js/ui/scroll-fade.js") });
+  ctx.window.ScrollFade.paintAll();
+  const painted = new Set(regions[regions.length - 1].split(","));   // paintAll's own query is the last one
+  assert.equal(painted.has("#cs-cam-panel"), true, "the drawer is a scroll region");
+  assert.deepEqual(flips, [drawer], "opening the drawer triggers its first measure");
+});

@@ -254,6 +254,18 @@ test("#15224: dragging GRIP STEER reaches the real GripSteer level", () => {
   assert.equal(b.disk.gripSteer, 7);
 });
 
+test("#14935: a saved GRIP STEER notch reaches the real GripSteer at boot and caps the lock", () => {
+  // Full lock at 45 m/s asks for more than the front tyre holds, so an engaged cap must cut it.
+  const steer = (b) => b.gripSteer.forPlayer(0.7, { speed: 45, vLat: 0, yawRateCur: 0 },
+    { muF: 22, csFront: 130, af: 1.3, ar: 1.5, braking: false, shaped: 1, dt: 1 / 60 });
+  assert.equal(steer(bootTuning({ gripSteer: true })), 0.7, "OFF leaves the driver's lock alone");
+  const b = bootTuning({ gripSteer: true, disk: { steerSchema: 5, gripSteer: 8 } });
+  assert.equal(b.gripSteer.level(), 8, "the reload applies the saved notch");
+  assert.ok(steer(b) < 0.7, "notch 8 caps the lock");
+  b.drag("pm-gripsteer", 1);
+  assert.equal(steer(b), 0.7, "back to OFF");
+});
+
 test("#13580: a pending step holds while the car is mid-corner", () => {
   const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 5 } });
   const cornerLap = () => { h.G.player.kCur = 0.02; h.G.player.lap += 1; h.aa.onLap(h.G.player); };

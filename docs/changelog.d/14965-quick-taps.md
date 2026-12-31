@@ -1,0 +1,1 @@
+Fixed: quick gear taps are no longer lost. Several taps in a row, or a tap made while the last shift is still going in, each change one gear, and a very short tap on a steering, throttle or brake key always registers.

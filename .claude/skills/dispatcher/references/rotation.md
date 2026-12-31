@@ -48,8 +48,8 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
 - **PR shepherd:** the standing gone-owner BACKUP (Bryce 2026-12-18 ~01:57Z, superseding D-089 R1): `STOP AT:
-  start+160k` (the fleet-roles cap) on the inherited model; at it, rotate as skill `fleet`
-  [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
+  start+160k` (the fleet-roles cap) on the inherited model; at it, or when a wake is due
+  after a long idle, replace it as skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md) §Health says.
 - **PR sentinel spend:** besides its `STOP AT`, it rotates at $10, never on age alone (D-089, amended by D-#15299;
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
 
@@ -70,8 +70,9 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    `children:true` loses them at each rotation). Workers need no re-point: their briefs name the session
    `brief.mjs orchestrator` prints, which is the successor's once its block lands. The STANDING sessions do: the
    block's `sentinel:` and `shepherd:` lines carry the live PR sentinel and PR shepherd forward, and once the
-   successor's block lands it sends `ORCH <its session id>` to both (`brief.mjs send sentinel|shepherd`). After the
-   2026-12-14 06:04Z rotation both sent to the archived predecessor and #11863 / #11868 went unwatched (#11894).
+   successor's block lands it sends `ORCH <its session id>` to the sentinel (`brief.mjs send sentinel`), after whose
+   2026-12-14 rotation #11863 / #11868 went unwatched (#11894). Never to the shepherd: it resolves the orchestrator at
+   each send, and the message only wakes it to re-read its history ($2.66–3.65 a wake, #16007 row 2).
    **Stale target:** any session whose `send_message` fails with `Cannot send events to inactive session` re-resolves
    with `node tools/ci/brief.mjs orchestrator` and re-sends the same line once to the id it prints; never a cached id.
 2. **Subscriptions.** Send `WATCH #<n>` to the PR sentinel for every PR you are subscribed to, wait for its

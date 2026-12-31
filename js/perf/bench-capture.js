@@ -133,7 +133,7 @@ const BenchCapture = (function () {
       heapMB: pm ? r2(pm.usedJSHeapSize / 1048576) : "unsupported",
       heapTotalMB: pm ? r2(pm.totalJSHeapSize / 1048576) : undefined,
       heapLimitMB: pm ? r2(pm.jsHeapSizeLimit / 1048576) : undefined,
-      rGeo: m.rGeo, rTex: m.rTex, progs: m.progs, calls: m.calls, draws: m.draws, mats: m.mats, pool: m.pool, geoKeys: m.geoKeys,
+      rGeo: m.rGeo, rTex: m.rTex, progs: m.progs, calls: m.calls, renderCallsTotal: m.renderCallsTotal, drawCallsPerFrame: m.drawCallsPerFrame, draws: m.draws, mats: m.mats, pool: m.pool, geoKeys: m.geoKeys,
       rObj: m.rObj, rUbo: m.rUbo, rUboKB: m.rUboKB, matMiss: m.matMiss, presentMs: m.presentMs,
       res: m.resources ? Object.assign({}, m.resources) : undefined,
       packLive: bs.packLive, gpuErrors: bs.gpuErrors, ctxLost: bs.ctxLost, healed: bs.healed,
@@ -141,7 +141,8 @@ const BenchCapture = (function () {
       errRing: safe(() => w.__apexErrors.length, undefined),
     };
     const ri = safe(() => renderer().info, null);
-    // Three resets drawCalls each frame. render.calls counts render invocations since initialization.
+    // Three resets drawCalls each frame; render.calls counts render invocations since initialization. `calls` above is that
+    // second one, kept for older files: compare runs, and the CI census, by drawCallsPerFrame only (#15635 M34).
     if (ri && ri.render) {
       o.tris = ri.render.triangles;
       o.renderCallsTotal = ri.render.calls;

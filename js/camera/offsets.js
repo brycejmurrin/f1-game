@@ -62,19 +62,19 @@ for (const d of CAM_TUNE_DEFS) DEF_BY_ID[d.id] = d;
 
 const FOV_MIN = 20, FOV_MAX = 110;
 
-// COMFORT — independent of OS prefers-reduced-motion / MOTION: REDUCED.
+// COMFORT — independent of OS prefers-reduced-motion / REDUCE MOTION (ACCESSIBILITY).
 // camComfort() in game.js still hard-gates shake / buzz / roll when motion is
 // reduced; these knobs scale the same effects when motion is allowed, and the
 // FOV bias always applies (FOV was never part of the reduce-motion gate).
 const COMFORT_DEFS = [
   { id: "fovBias",   label: "FOV BIAS",      min: -15, max: 15, step: 0.5, def: 0, unit: "°",
-    help: "Widen (+) or tighten (−) every camera's field of view. Independent of MOTION: REDUCED — a comfort FOV without muting camera motion." },
+    help: "Widen (+) or tighten (−) every camera's field of view. Independent of REDUCE MOTION — a comfort FOV without muting camera motion." },
   { id: "speedFov",  label: "SPEED FOV",     min: 0, max: 1, step: 0.05, def: 1, unit: "",
     help: "How strongly FOV widens with speed. 0 keeps the standing FOV at any pace; 1 is the shipped speed-FOV. Does not touch reduce-motion." },
   { id: "bob",       label: "HEAD BOB",      min: 0, max: 1, step: 0.05, def: 1, unit: "",
-    help: "Strength of onboard speed buzz and collision shake. 0 is still; 1 is shipped. MOTION: REDUCED still zeroes these entirely." },
+    help: "Strength of onboard speed buzz and collision shake. 0 is still; 1 is shipped. REDUCE MOTION still zeroes these entirely." },
   { id: "rollLean",  label: "ROLL LEAN",     min: 0, max: 1, step: 0.05, def: 1, unit: "",
-    help: "How far the horizon leans with bank and slip. 0 stays level; 1 is shipped. MOTION: REDUCED still forces a level horizon." },
+    help: "How far the horizon leans with bank and slip. 0 stays level; 1 is shipped. REDUCE MOTION still forces a level horizon." },
 ];
 const COMFORT_BY_ID = {};
 for (const d of COMFORT_DEFS) COMFORT_BY_ID[d.id] = d;
@@ -113,7 +113,7 @@ const PRESETS = Object.freeze({
   }),
   calm: Object.freeze({
     label: "CALM",
-    help: "Dial back speed-FOV, head bob and roll lean without enabling MOTION: REDUCED.",
+    help: "Dial back speed-FOV, head bob and roll lean without turning on REDUCE MOTION.",
     comfort: { speedFov: 0.35, bob: 0.2, rollLean: 0.25, fovBias: 0 },
   }),
 });

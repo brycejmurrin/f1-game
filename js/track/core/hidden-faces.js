@@ -52,13 +52,20 @@ const TrackHiddenFaces = (function () {
 
   // MEMO-2. The strip scan is pure CPU over sealed props + terrainY; rebuilding
   // after A→B→A repeats the same keep[] and idx (~631 ms over four cold builds).
-  // Only the compact kept index buffer and stats are cached, keyed like line.js.
+  // Only the answer is cached, one BIT per source triangle, and the stats: a hit
+  // rebuilds the kept index buffer from the fresh one. A copy of that buffer was
+  // 1.2-2 MB per circuit, held after quit (#15008 X1); the bits are under 50 KB.
   const STRIP_MEMO_MAX = 2;
   const _stripMemo = [];
-  const cloneIdx = (src, like) => {
-    const s = arr(src);
-    if (Array.isArray(like)) return s.slice();
-    return new like.constructor(s);
+  const packKeep = (keep, T) => {
+    const bits = new Uint8Array((T + 7) >> 3);
+    for (let t = 0; t < T; t++) if (keep[t]) bits[t >> 3] |= 1 << (t & 7);
+    return bits;
+  };
+  const unpackKeep = (bits, T) => {
+    const keep = new Uint8Array(T);
+    for (let t = 0; t < T; t++) keep[t] = (bits[t >> 3] >> (t & 7)) & 1;
+    return keep;
   };
 
   const now = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -546,9 +553,9 @@ const TrackHiddenFaces = (function () {
       if (hit >= 0) {
         const row = _stripMemo.splice(hit, 1)[0];
         _stripMemo.unshift(row);
-        geo.idx = cloneIdx(row.idxOut, geo.idx);
         Object.assign(stats, row.stats);
-        stats.ms = 0;
+        if (stats.trisAfter !== T) geo.idx = keptIndices(idx, unpackKeep(row.keep, T), stats.trisAfter, T);
+        stats.ms = now() - t0;
         return stats;
       }
     }
@@ -575,8 +582,12 @@ const TrackHiddenFaces = (function () {
     stats.trisAfter = kept;
     stats.ms = active + (now() - t0);
     if (memoKey) {
+      // One row per key: a circuit rebuilt straight away skips the lookup above, and a second
+      // row for it would push the other circuit out (#15008 X3).
+      const old = _stripMemo.findIndex((m) => m.key === memoKey);
+      if (old >= 0) _stripMemo.splice(old, 1);
       _stripMemo.unshift({
-        key: memoKey, tris: T, idxOut: cloneIdx(geo.idx, geo.idx),
+        key: memoKey, tris: T, keep: packKeep(keep, T),
         stats: { trisBefore: stats.trisBefore, trisAfter: stats.trisAfter, enclosed: stats.enclosed,
           buried: stats.buried, bottom: stats.bottom, boxes: stats.boxes },
       });

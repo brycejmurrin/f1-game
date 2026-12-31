@@ -220,7 +220,8 @@ test("hood camera: the portrait cap does not change the frame's top or height ra
   const cap = portraitMirror();
   assert.ok(cap, "portrait phone #hud-mirror cap");
   assert.equal(decl(HUD, "#hud-mirror", "top"),
-    "calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px)");
+    // --visor-top is the HELMET opening (#16040): 0 on the hood, so the first term decides there.
+    "max(calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px), calc(var(--visor-top, 0px) / var(--hud-z)))");
   assert.equal(cap.decls.has("top"), false);
   assert.equal(cap.decls.has("height"), false);
   // Height stays width * 2/7, so a narrower frame ends higher. The hood's

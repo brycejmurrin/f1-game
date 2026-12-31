@@ -749,3 +749,79 @@ test("spray and mist fade to nothing in the last metre before the lens; ≥ 3 m 
   assert.ok(smokeNear.quads.length > near.quads.length, "smoke quads at the lens still draw");
   assert.ok(smokeBase.quads.length >= smokeNear.quads.length);
 });
+
+test("Three rain updates a paused field in place for local colour, cloud growth and squalls", () => {
+  const uploads = [], lt = { rainCount: 16, rainWind: 0.2 }, P = make(uploads, null, { lt });
+  const style = { windX: 0.003, windZ: 0, tower: 0, front: 0, waterR: 1, waterG: 1, waterB: 1 };
+  const step = weatherStyle => {
+    P.rainUpdate(0, [0, 0, 0], 1, 1, false, weatherStyle);
+    P.draw(null, { weatherStyle });
+    const u = uploads.at(-1);
+    return u.data.slice(0, u.floats);
+  };
+  P.rainSeed(false); P.rainShow(true);
+  const base = step(style);
+  step({ ...style });
+  assert.equal(uploads.at(-1).dirty, false);
+  style.waterR = 1.3; style.waterB = 0.8;
+  const sunset = step(style);
+  assert.ok(uploads.at(-1).dirty && sunset[5] > base[5] && sunset[7] < base[7]);
+  assert.equal(sunset[9], base[9]);
+  style.tower = 1;
+  const bank = step(style);
+  const width = a => Math.hypot(a[2] - a[12], a[3] - a[13], a[4] - a[14]);
+  assert.notEqual(width(bank), width(base));
+  const slant = a => Math.abs((a[2] - a[52]) / (a[3] - a[53]));
+  style.front = 1;
+  const squall = step(style);
+  assert.ok(slant(squall) > slant(bank));
+  assert.equal(squall.length, base.length);
+  lt.windDir = 90;
+  assert.ok(slant(step(style)) < 1e-5);
+  lt.rainOpacity = 0;
+  uploads.length = 0;
+  P.rainUpdate(0, [0, 0, 0], 1, 1, false, style); P.draw(null, { weatherStyle: style });
+  assert.equal(uploads.length, 0);
+  lt.rainOpacity = 1;
+  P.rainIntensity({ count: 1, speed: 0.2, len: 0.1, alpha: 1, snow: true });
+  P.rainSeed(false);
+  const snow = step(style);
+  assert.deepEqual(step(null), snow);
+  assert.equal(uploads.at(-1).dirty, false);
+});
+
+test("a parked view updates rain and spray colours when skylight changes and clears on renderer switch", () => {
+  const uploads = [], P = make(uploads), eye = [0, 0, 0];
+  P.rainSeed(false); P.rainShow(true);
+  P.spray(0, 0, 2, 0, 0, 1, 12); P.update(0.05);
+  function frame(weatherStyle) {
+    uploads.length = 0;
+    P.rainUpdate(0, eye, 1, 1, false, weatherStyle);
+    P.draw(null, { eye, weatherStyle });
+    return uploads.map(u => Array.from(u.data.subarray(0, u.floats)));
+  }
+  const sky = { waterR: 1, waterG: 1, waterB: 1, windX: 0, windZ: 0 };
+  const neutral = frame(sky);
+  const styled = frame({ ...sky, waterR: 0.5 });
+  assert.equal(styled.length, 2);
+  for (const [k, data] of styled.entries()) {
+    assert.equal(data.length, neutral[k].length);
+    for (let i = 0; i < data.length; i++)
+      assert.equal(data[i], neutral[k][i] * (i % 10 === 5 ? 0.5 : 1));
+  }
+  // The unstyled renderer has no trailing alpha taper. RGB must still reset.
+  for (const [k, data] of frame(null).entries())
+    for (let i = 5; i < data.length; i += 10) assert.deepEqual(data.slice(i, i + 3), neutral[k].slice(i, i + 3));
+});
+
+test("a continuous sky fade preserves the rain stream's 30 Hz upload budget", () => {
+  const uploads = [], P = make(uploads), eye = [0, 0, 0];
+  P.rainSeed(false); P.rainShow(true);
+  for (let i = 0; i < 5; i++) {
+    // A building front also widens the drops and leans the curtain.
+    const weatherStyle = { waterR: 1 - i / 10, waterG: 1, waterB: 1, windX: 0.003, windZ: 0, tower: i / 10, front: i / 10 };
+    P.rainUpdate(1 / 120, eye, 1, 1, false, weatherStyle);
+    P.draw(null, { eye, weatherStyle });
+  }
+  assert.deepEqual(uploads.map(u => u.dirty), [true, false, false, true, false]);
+});

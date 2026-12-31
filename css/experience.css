@@ -248,7 +248,10 @@
     min-height: var(--tap); min-width: var(--tap); padding: 0 var(--gap); border-radius: var(--r-md); font: inherit; font-weight: 700;
     letter-spacing: 0.05em; color: var(--text); background: var(--plate-hover); border: 1px solid var(--plate-line);
   }
-  #pfe-actions #pfe-done { background: var(--red); border-color: var(--red); }
+  /* The fill is --grad-primary's light stop: the colour AppearanceOpts picks --ink-on-red against (#16012 R3). */
+  #pfe-actions #pfe-done {
+    background: color-mix(in oklab, var(--red-fill) 76%, var(--ink-on-accent)); border-color: var(--red); color: var(--ink-on-red);
+  }
   #pfe-actions button:focus-visible { outline: var(--r-xs) solid var(--text); outline-offset: var(--r-xs); }
   /* MOVE / FOLD (#10923, js/ui/panel-dock.js; grip + fold button styles: css/dialogs.css [data-pd]). TOP docks the
      bar under the notch with its rounded edge down; FOLDED keeps grip, fold, ZOOM and DONE on one row. */
@@ -261,6 +264,19 @@
     border-top: 0; border-bottom: 1px solid var(--plate-line); border-radius: 0 0 var(--r-md) var(--r-md);
   }
   #pfe-bar[data-pd-fold] { flex-wrap: nowrap; }
+  /* A phone on its side: one line of words over one line of controls, so the bar leaves the car in view (#16042). */
+  @media (max-height: 500px) and (orientation: landscape) {
+    #pfe-bar:not([data-pd-fold]) {
+      width: 100%; display: grid; grid-template: "head head help help" auto "tools zoom zoom done" auto / auto auto minmax(0, 1fr) auto;
+      gap: calc(var(--gap) / 3) var(--gap);
+    }
+    #pfe-bar:not([data-pd-fold]) > [data-pd="tools"] { grid-area: tools; }
+    #pfe-bar:not([data-pd-fold]) > #pfe-head { grid-area: head; }
+    #pfe-bar:not([data-pd-fold]) > #pfe-help { grid-area: help; text-align: end; }
+    #pfe-bar:not([data-pd-fold]) > label { grid-area: zoom; }
+    #pfe-bar:not([data-pd-fold]) > #pfe-actions { grid-area: done; }
+    #pfe-bar:not([data-pd-fold]) #pfe-zoom { flex: 1; width: auto; min-width: 0; }
+  }
   #pfe-bar[data-pd-fold] > :not([data-pd="tools"], label, #pfe-actions), #pfe-bar[data-pd-fold] #pfe-actions > :not(#pfe-done) { display: none; }
 }
 /* 12 PAINTED px DISCLAIMER FLOOR (#6434 row 5). At UI SIZE 70 it painted 8.9 px. The brand zooms by TITLE SIZE x fit

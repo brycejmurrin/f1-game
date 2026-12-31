@@ -174,10 +174,11 @@ test("picking another saved setup clears the confirm message; a save keeps its o
   const pick = root.querySelector("select"), note = root.querySelector(".player-tool-note"), name = root.querySelector("input");
   const [saveB, applyB, deleteB] = root.querySelectorAll("button");
   const choose = (id) => { pick.value = id; pick.onchange(); };
-  choose(a.id); applyB.onclick(); assert.equal(note.textContent, "Only these mechanical values will change. Confirm to apply.");
+  choose(a.id); applyB.onclick(); assert.equal(note.textContent, "Apply “Alpha”? Only these mechanical values will change.");
   choose(b.id); assert.equal(note.textContent, ""); assert.equal(applyB.textContent, "PREVIEW APPLY");
-  deleteB.onclick(); assert.equal(note.textContent, "Delete this saved preset? Your fitted mechanical setup stays as it is.");
+  deleteB.onclick(); assert.equal(note.textContent, "Delete “Beta”? Your fitted mechanical setup stays as it is.");
   choose(a.id); assert.equal(note.textContent, ""); assert.equal(deleteB.textContent, "DELETE SETUP");
+  choose(b.id); applyB.onclick(); assert.equal(note.textContent, "The car already matches “Beta”. Confirming makes no other changes.");
   name.value = "Gamma"; name.oninput(); saveB.onclick(); assert.equal(note.textContent, "Setup saved");
 });
 test("preset writes disclose session-only durability rather than claiming durable storage", () => {

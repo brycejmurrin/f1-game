@@ -29,6 +29,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 /** Declarations of every rule whose selector LIST holds `sel` exactly (reformat- and reorder-proof). */
@@ -44,6 +45,8 @@ const phaseCard = (phase) => ruleDecls(readCssSource("css/overlays.css"), `#load
 function load() {
   const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console };
   sb.window = sb;
+  vm.runInNewContext(read("js/ui/cvd-palette.js").replace(/^const\b/gm, "var"), sb,
+    { filename: absSrc("js/ui/cvd-palette.js") });
   vm.runInNewContext(read("js/ui/loading-card.js").replace(/^const\b/gm, "var"), sb,
     { filename: absSrc("js/ui/loading-card.js") });
   withM4(sb); loadDom(sb);
@@ -275,6 +278,8 @@ function harness(stored = {}, storeOverride = null, docEl = null, nav = undefine
   };
   if (nav !== undefined) sb.navigator = nav;
   sb.window = sb;
+  vm.runInNewContext(read("js/ui/cvd-palette.js").replace(/^const\b/gm, "var"), sb,
+    { filename: absSrc("js/ui/cvd-palette.js") });
   vm.runInNewContext(read("js/ui/loading-card.js").replace(/^const\b/gm, "var"), sb,
     { filename: absSrc("js/ui/loading-card.js") });
   withM4(sb); loadDom(sb);
@@ -667,11 +672,37 @@ test("grid colours: a black car is lifted to be visible, junk falls back to the 
   // The player's chip is filled with that colour: its text goes dark on a light livery.
   assert.equal(gridInk([1, 0.95, 0.2]), "#0a0a10", "yellow chip, dark code");
   assert.equal(gridInk([0.9, 0, 0.1]), "#ffffff", "red chip, white code");
-  for (const junk of [null, "#fff", [NaN, 0, 0]]) assert.equal(gridInk(junk), "#ffffff");
+  assert.equal(gridInk("#fff"), "#0a0a10", "a white CSS chip takes dark text");
+  for (const junk of [null, "rebeccapurple", [NaN, 0, 0]]) assert.equal(gridInk(junk), "#ffffff");
   const m = gridColour([0.045, 0.055, 0.065]).match(/\d+/g).map(Number);
   assert.ok(m.every((v) => v > 100), `Mercedes black must be lifted, got ${m}`);
   for (const junk of [null, undefined, [], [NaN, 0, 0], {}]) assert.equal(gridColour(junk), "#e10600");
   assert.ok(isGridShot("grid-mine") && isGridShot("grid-crane") && !isGridShot("wide") && !isGridShot(undefined));
+});
+
+/** WCAG contrast of the player's ink on the fill as the canvas paints it. */
+const inkRatio = (col) => {
+  const lum = (css) => {
+    const rgb = css[0] === "#"
+      ? css.slice(1).match(css.length > 4 ? /../g : /./g).map((h) => parseInt(h.length > 1 ? h : h + h, 16))
+      : css.match(/\d+/g).map(Number);
+    const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [lo, hi] = [lum(gridInk(col)), lum(gridColour(col))].sort((a, b) => a - b);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("#15955: the player's code and slot read at 4.5:1 on every team colour as painted", () => {
+  const sb = { Math };
+  withM4(sb);
+  vm.runInNewContext(read("js/data/teams.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/data/teams.js") });
+  const colours = sb.Teams.LIST.map((t) => t.color);
+  assert.ok(colours.length >= 10, "every team");
+  for (const col of [...colours, [0.5, 0.5, 0.5], "#fff", "#FF8000"]) assert.ok(inkRatio(col) >= 4.5, `${col}: ${inkRatio(col).toFixed(2)}`);
+  let min = Infinity;
+  for (let r = 0; r <= 255; r += 5) for (let g = 0; g <= 255; g += 5) for (let b = 0; b <= 255; b += 5) min = Math.min(min, inkRatio([r / 255, g / 255, b / 255]));
+  assert.ok(min >= 4.5, `worst fill reads ${min.toFixed(3)}`);
 });
 
 /** A LoadingScreen over the REAL FlybySeq and RadioLines, with fake timers
@@ -704,7 +735,7 @@ function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = t
   };
   sb.window = sb;
   withM4(sb); loadDom(sb);
-  for (const f of ["js/track/core/space.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
+  for (const f of ["js/track/core/space.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/cvd-palette.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
     vm.runInNewContext(read(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
   }
   const screen = sb.LoadingScreen.create({
@@ -1285,6 +1316,8 @@ function fitHarness({ cap, natural, hidden = false }) {
   const sb = { Math, Object, Array, Number, String, JSON, isFinite, parseFloat, console, Log: { warn() {} },
     getComputedStyle: (el) => ({ maxHeight: el === card ? cap + "px" : "" }), document: { createElement: () => ({}) } };
   sb.window = sb;
+  vm.runInNewContext(read("js/ui/cvd-palette.js").replace(/^const\b/gm, "var"), sb,
+    { filename: absSrc("js/ui/cvd-palette.js") });
   vm.runInNewContext(read("js/ui/loading-card.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/ui/loading-card.js") });
   withM4(sb); loadDom(sb);
   vm.runInNewContext(read("js/ui/loading-screen.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/ui/loading-screen.js") });
@@ -1416,4 +1449,37 @@ test("garage return: software GL lowers the Returning plate it raised; a GPU kee
   assert.deepEqual(run({ gpu: true }), ["busy:Returning"], "a GPU keeps the Returning plate up");
   assert.deepEqual(run({ gpu: false, from: "pit" }), [], "the pit garage raises no plate");
   assert.deepEqual(run({ gpu: false, phase: "run" }), [], "a plate already up is left to its owner");
+});
+
+test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint leg and everywhere else", () => {
+  const defs = [{ id: "shanghai", name: "Shanghai", gp: "Chinese GP", lengthKm: 5.451 }];
+  const ctx = vm.createContext({
+    GameStore: { store: { get: (k, d) => (k === "seasonCfg" ? { sprint: true } : d), set: () => true, subscribe: () => () => {} } },
+    Tracks: { LIST: defs, SEASON: defs }, Teams: { POINTS: [25] }, Log: { info() {}, warn() {}, debug() {}, error() {} }, console,
+    realRace: { intro: () => null }, announcer: {}, FlybySeq: { slotKnown: () => false }, menuWorld: () => true, isPractice: () => false,
+    trackIdx: 0, raceLaps: 56, raceWeather: "dry", raceTimeOfDay: "default", session: "race", duelLegend: null, flow: "season",
+    flybyShots: [], cars: [], player: null, drills: null, season: null, onQuali: false, grid: [],
+    quali: { results: () => ctx.grid }, gridFromQuali: () => ctx.flow === "season",
+  });
+  seedSaveMigrate(ctx);
+  vm.runInContext(read("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
+  vm.runInContext("function isQuali() { return onQuali; } function duelOn() { return false; }\n"
+    + symbolSource("function loadingInfo()"), ctx, { filename: absSrc(GAME_REL) });
+  const card = (over) => {
+    Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null }, over);
+    const laps = vm.runInContext("loadingInfo()", ctx).laps;
+    assert.equal(LC.metaRows({ track: defs[0], laps, weather: "dry", tod: "default" }, 16).find((r) => r[0] === "LAPS")[1], String(laps));
+    return laps;
+  };
+  vm.runInContext('SeasonCal.engage("season")', ctx);
+  assert.equal(card(), 19, "the sprint leg");
+  // The field's own distance: makeCars' last branch is the same call.
+  assert.equal(vm.runInContext("SeasonCal.lapsFor(raceLaps, season)", ctx), 19);
+  assert.equal(card({ season: { round: 0, stage: "race" } }), 56, "the Grand Prix leg");
+  assert.equal(card({ onQuali: true }), 56, "the qualifying DRIVE card is as it was");
+  // openQuali() and startRace() build the card while `session` still reads "race".
+  assert.equal(card({ grid: null }), 56, "on the way to qualifying: no classification yet");
+  assert.equal(card({ drills: { laps: () => 4 } }), 4, "a LEARN drill sets its own");
+  vm.runInContext('SeasonCal.engage("gp")', ctx);
+  assert.equal(card(), 56, "a one-off race, a duel, a time trial: no sprint leg to divide by");
 });

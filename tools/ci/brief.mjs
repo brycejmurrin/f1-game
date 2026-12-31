@@ -1962,7 +1962,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     write(out, h.text);
     log(`= brief handover ${h.entries.length} PR(s) → ${out} (the ${got.sentinel.session} block at ${got.sentinel.at})` +
       (h.skipped.length ? `; poll-only, never subscribed: ${h.skipped.map((n) => `#${n}`).join(" ")}` : ""));
-    log("NEXT: the successor subscribes each line once, copies the file to scratch/sentinel/watch.txt, then runs the board reconcile (skill fleet sentinel.md HOW 0)");
+    log("NEXT: the successor copies the file to scratch/sentinel/watch.txt, subscribes only to the open trains and the PRs whose CI runs, then runs the board reconcile (skill fleet sentinel.md HOW 0)");
     return 0;
   }
   if (cmd === "watch") {

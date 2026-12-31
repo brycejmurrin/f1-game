@@ -56,7 +56,7 @@ Off Claude, `claim.mjs` and `--adopt` take `--owner <host>:<id>` and `--footer <
 
 Commands and detail: [`references/push.md`](references/push.md).
 
-- Edit with Read/Edit and apex-lsp, never `cat`/`sed -i`; `lsp_diagnostics` on each edited `js/` file before the floor.
+- Edit with Read/Edit and apex-lsp, never `cat`/`sed -i`; `lsp_diagnostics {"file": "js/ui/hud.js"}` (`file` is required) on each edited `js/` file before the floor.
 - Floor: AGENTS.md loop step 3, one background `--await` task. While the first floor runs, agent `pr-reviewer` on the local diff for `js/`, `css/`, `index.html`, `sw.js` ([`references/land.md`](references/land.md) §Review).
 - Push once per verified batch with `node tools/ci/push.mjs` (alone; first push may use `--issue <n> --title "…"`). After a refused push, never resend a plain `git push`. Never push on an open train car or force-push.
 - PR body writes only through `gh-body.mjs` / `gh-post.mjs` (never a `for … gh api` write loop). Strike Plan items, never delete them.
@@ -73,8 +73,8 @@ Commands and detail: [`references/push.md`](references/push.md).
 
 ## Land
 
-1. Tick or strike every Plan item except `- [ ] land: …` (open `now:` fails the plan row). Sync CONFLICTING/DIRTY first (§Red 5): a ready flip on a dirty PR starts no CI. Flip only after the draft CI run on this head is green. `pr-reviewer` ran with the first floor (§Push); for a `js/`, `css/`, `index.html` or `sw.js` diff whose pushed head has no verdict yet, run it while draft CI runs, not after.
-2. **Ship your own PR** (shepherd is backup for a gone owner). **Claude cloud:** stop watching first, then `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=0 nits=<n> agents=<k>" --apply --unsubscribed --handoff` (the reviewer's real counts; a diff touching none of those four drops `--review`), bare: no `2>&1 | tail`, `timeout` or `cd … &&` (a compound falls outside the allow rule, so the classifier judges it). **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
+1. Tick or strike every Plan item except `- [ ] land: …` (open `now:` fails the plan row). Sync CONFLICTING/DIRTY first (§Red 5): a ready flip on a dirty PR starts no CI. Flip only after the draft CI run on this head is green (a `deploy:red` repair ships alone and opens ready: [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md)). `pr-reviewer` ran with the first floor (§Push); for a `js/`, `css/`, `index.html` or `sw.js` diff whose pushed head has no verdict yet, run it while draft CI runs, not after.
+2. **Ship your own PR** (shepherd is backup for a gone owner). **Claude cloud:** stop watching first, then `node tools/ci/ship-pr.mjs --pr <n> --review "commit=<sha7> blockers=0 nits=<n> agents=<k>" --apply --unsubscribed --handoff` (the reviewer's real counts and the commit it read, which must be the head; a diff touching none of those four drops `--review`), bare: no `2>&1 | tail`, `timeout` or `cd … &&` (a compound falls outside the allow rule, so the classifier judges it). **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (one-label call).
 4. `--handoff` refreshes the Hand-off block (`land:` tick, `head:`, `owner: landing <host>:<id> until <ISO UTC>`). Send printed `send:` lines (`WATCH` to sentinel, `UNOWNED` to orchestrator). On any later wake, `unsubscribe_pr_activity`, and end: no re-subscribe. Report "land requested"; "merged" only after `merged_at` is read back. Never add `config-ok` yourself ([`references/land.md`](references/land.md)).
 

@@ -73,6 +73,7 @@ function refreshLtPreviewActive() {
 }
 // Show which per-condition profile is being edited, e.g. "MONZA · NIGHT · WET".
 function updateLtProfileLabel() {
+  nameLtEdit();
   const host = $("lt-profile"); if (!host) return;
   const key = ltKey();
   if (!key) { host.textContent = ""; return; }
@@ -226,6 +227,14 @@ function setLtTab(group, focus) {
     }
   }
   if (rows) rows.scrollTop = 0;
+  nameLtEdit();
+}
+// The folded drawer hides the tabs and #lt-profile, so its label carries both, e.g. "ATMOSPHERE · Monza, day, dry" (#16015 R1).
+function nameLtEdit() {
+  if (typeof EditorWorkspace === "undefined") return;
+  const [id, tod, wx] = (ltKey() || "").split("|");
+  const name = (G.track && G.track.def && G.track.def.name) || id;
+  EditorWorkspace.setNow($("lighting"), (_ltActiveGroup || "LIGHTING") + (id ? " · " + [name, tod, wx].join(", ") : ""));
 }
 function ltTabKey(index, groups, e) {
   let next = null;

@@ -147,6 +147,8 @@ const SportingRegs = (function () {
     // a scan over ~21 cars is cheaper than the rehash.
     let ahead = [], now = [], nA = 0, nN = 0, primed = false, finished = false;
     const owed = [], owedT = [], lostTo = [];
+    // The same cars in the same order as the last tick: no place changed hands, so there is nothing to judge.
+    const sameField = () => { if (nA !== nN) return false; for (let i = 0; i < nN; i++) if (ahead[i] !== now[i]) return false; return true; };
     const has = (list, n, o) => { for (let i = 0; i < n; i++) if (list[i] === o) return true; return false; };
     const dropOwed = (i) => { owed.splice(i, 1); owedT.splice(i, 1); };
     const minOwedT = () => { let m = owedT[0]; for (let i = 1; i < owedT.length; i++) if (owedT[i] < m) m = owedT[i]; return m; };
@@ -179,7 +181,7 @@ const SportingRegs = (function () {
       // carried debt for that low-speed "problem" would forgive the place.
       // Retired, finished and pit still end a give-back that cannot happen.
       const dropFair = red ? exempt : fair;
-      if (primed && caution) {
+      if (primed && caution && !sameField()) {
         for (let i = 0; i < nA; i++) {
           const o = ahead[i];
           // Two cars can take the flag in this same sample: the later finisher

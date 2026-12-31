@@ -473,6 +473,48 @@ function _fillAllLights(frame, src, sr, sg, sb, fl, tNow) {
   frame.allLightsGen = _allLightsGen;
 }
 
+// THE PIT CANOPY FIRST, FROM INSIDE THE LANE (#16113). On a 24- or 16-slot budget a canopy lamp over the working
+// lane lost its slot to a road light across the pit wall. An eye between the lane's inner edge and the garage line
+// ranks the canopy lamps near it ahead of everything (in the tail-light eviction too, which cuts the far end).
+// From the road, or from high above, the rank is untouched. Full to 36 m: the 28 m that must stay lit is measured
+// from the car, and a chase camera sits behind it. Gone at 48 m, so a lamp leaves through the guard band.
+const _CANOPY_FULL = 36, _CANOPY_END = 48;
+let _canSrc = null, _canopy = [];   // this source's canopy lamps: record index, height, track node
+function _findCanopy(track, src) {
+  if (src === _canSrc) return;
+  _canSrc = src; _canopy = [];
+  if (!track.pit || !track.lampPosts) return;
+  for (const p of track.lampPosts) {
+    if (!p.pit || p.entry) continue;
+    for (let o = 0; o < src.length; o += 15) {
+      if (src[o] !== p.x || src[o + 1] !== p.y || src[o + 2] !== p.z) continue;
+      _canopy.push({ i: o / 15, y: p.y, k: p.k });
+      break;
+    }
+  }
+}
+function _rankCanopy(src, buf, eye) {
+  if (src !== _canSrc || !_canopy.length) return;
+  let near = _canopy[0];
+  for (const c of _canopy) if (buf[c.i].g < buf[near.i].g) near = c;
+  if (buf[near.i].g >= _CANOPY_END * _CANOPY_END || eye[1] > near.y + 3) return;
+  // The road beside the EYE, not beside the lamp: past the row's end the road can bend across the lane's line.
+  const t = _lampTrackRef && _lampTrackRef.deref();
+  if (!t || !t.pit) return;
+  const span = Math.ceil(_CANOPY_END * t.n / t.total);
+  let k = near.k, best = Infinity;
+  for (let j = near.k - span; j <= near.k + span; j++) {
+    const q = ((j % t.n) + t.n) % t.n, d = (eye[0] - t.px[q]) ** 2 + (eye[2] - t.pz[q]) ** 2;
+    if (d < best) { best = d; k = q; }
+  }
+  const lat = ((eye[0] - t.px[k]) * t.rx[k] + (eye[2] - t.pz[k]) * t.rz[k]) * t.pit.side - t.hw[k];
+  if (lat < t.pit.off.fastIn || lat > t.pit.off.workOut) return;
+  for (const c of _canopy) {
+    const e = buf[c.i], w = _clampNum((_CANOPY_END - Math.sqrt(e.g)) / (_CANOPY_END - _CANOPY_FULL), 0, 1);
+    e.d += (e.g / 16 - e.d) * w;   // squared: ranks as if 4x nearer, with no behind-camera penalty
+  }
+}
+
 const _ENTRY_S = 0.35;   // seconds a lamp takes to ramp in after joining the set
 // THE RANKED SET, for one viewpoint. Everything that persists between frames
 // (the pooled heap, the membership cache, the entry ramp) lives on `S`, so the
@@ -557,6 +599,7 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, limit
       if (e) { e.d = d; e.g = g; e.o = o; } else buf[i] = { d: d, g: g, o: o };
     }
     buf.length = count;
+    if (S === _S_MAIN) _rankCanopy(src, buf, eye);   // the mirror draws 8 lamps: keep those behind the car
     // Partial selection: keep only the nearest CAP in a max-heap instead of sorting
     // all ~count entries every frame (O(count·log CAP) vs O(count·log count)).
     // Refill both heaps by index. Resetting length to zero discards V8's
@@ -718,6 +761,7 @@ function release() {
   _last.src = null; _last.fl = null; _last.ranked = false;
   _lsSrc = null; _lsLen = -1;
   _alSrc = null; _alLen = -1; _alFl = null;
+  _canSrc = null; _canopy = [];
   _litSet = _burnSet = _burnSrc = _burnMap = null;
   for (const S of [_S_MAIN, _S_VIEW]) {
     S.rankSrc = null; S.entrySrc = null; S.entryDense = null; S.heap.length = 0; S.buf.length = 0;
@@ -888,6 +932,7 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
     else if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
     return;
   }
+  _findCanopy(track, src);
   _rankSet(_S_MAIN, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, 0);
   _last.src = src; _last.cap = CAP; _last.sr = sr; _last.sg = sg; _last.sb = sb; _last.fl = fl; _last.tNow = tNow; _last.ranked = true;
   frame.lights = out;

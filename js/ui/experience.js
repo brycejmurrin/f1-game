@@ -195,7 +195,12 @@ const UiExperience = (function () {
     const garage = G.$("carsetup");
     const callers = [G.$("pmsettings"), garage].filter((e) => e && !e.hidden);
     const coveredGarage = callers.includes(garage) ? garage : null;
-    const uncoverGarage = () => coveredGarage?.removeAttribute("data-photo-cover");
+    const setCover = (on) => {
+      if (!coveredGarage) return;
+      coveredGarage.toggleAttribute("data-photo-cover", on);
+      MenuSheetGate.coverGarage(on);
+    };
+    const uncoverGarage = () => setCover(false);
     const unhide = () => {
       for (const e of callers) e.hidden = false;
       if (callers.length) Screens.go("pausemenu", true);
@@ -205,7 +210,7 @@ const UiExperience = (function () {
       unhide();
       if (deps.onDone) deps.onDone();
     };
-    coveredGarage?.setAttribute("data-photo-cover", "");
+    setCover(true);
     for (const e of callers) e.hidden = true;
     if (["race", "watch"].includes(source)) { deps.setPaused(true, "photo-studio"); Screens.go("pausemenu", true); }
     const team = Teams.LIST[G.teamIdx];

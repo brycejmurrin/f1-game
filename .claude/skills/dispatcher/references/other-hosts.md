@@ -113,6 +113,7 @@ Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 | Claude | FULL and LIGHT standing routines ([§Standing routines](orchestrator-brief.md#standing-routines)) | 30 min |
 | Grok | DAD scheduled task ([#8676](https://github.com/brycejmurrin/f1-game/issues/8676)), for its Cursor lanes too; it reports a red deploy tip through the P1 route | to fill |
 | Codex | Read [#8679][Bus issue], send `REPORT` for self-reports, acknowledge reports addressed to Codex or all, and edit the `codex-heartbeat:` comment each cycle (below) | On launch / checkpoint; a scheduled task only when Bryce authorizes one; heartbeat older than 30 min while `active` → `CODEX-SILENT` (land-stall) |
+| Antigravity | Cloud `/automation` (Bryce-owned schedule on `antigravity.google.com`) or `create_trigger` per-PR wake; `/swarm` for within-PR parallelism; reports to [#8679][Bus issue] when orchestrated | On launch / wake; `/automation` cadence set by Bryce |
 
 **Codex heartbeat** (#12860): each Codex orchestrator cycle edits ONE comment on [#8679][Bus issue] whose first line is
 `codex-heartbeat: <ISO UTC> codex:<task id> active`. Post it once at launch; write `stopped` when the orchestrator ends.

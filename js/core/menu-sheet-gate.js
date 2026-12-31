@@ -47,7 +47,10 @@ const MenuSheetGate = (function () {
   const open = (doc) => shown("pmsettings", doc);
   // #carsetup up: a warm started now veils the drawn bay (render()'s garage veil; flake #8238/#8240).
   // Not part of open(): watch() parks on Settings only.
-  const garageOpen = (doc) => shown("carsetup", doc);
+  // Photo Studio opened from the garage hides #carsetup and says so here (experience.js): the livery draft is still live (#16044 V2).
+  let covered = false;
+  const coverGarage = (on) => { covered = on; };
+  const garageOpen = (doc) => covered || shown("carsetup", doc);
 
   function slice(ms) {
     const wait = ms == null ? 32 : ms;
@@ -135,6 +138,6 @@ const MenuSheetGate = (function () {
     };
   }
 
-  return { open, garageOpen, slice, idle, parkWarm, resumeWarm, parkedWarm, watch };
+  return { open, garageOpen, coverGarage, slice, idle, parkWarm, resumeWarm, parkedWarm, watch };
 })();
 Object.freeze(MenuSheetGate);

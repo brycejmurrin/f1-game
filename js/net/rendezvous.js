@@ -6,7 +6,8 @@ const NetRendezvous = (function () {
   const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
   // 8 letters of 31 is ~39.6 bits on the PUBLIC relay (6 was ~29.7, #5313): the QR
   // code and the invite link carry it, so nobody has to type the extra two. A
-  // 6-letter code typed by hand still joins: a friend on an older build hosts one.
+  // 6-letter code from an older build is still accepted, only so the handshake can
+  // name the cause: checkBuild (handshake.js) refuses unequal builds.
   const CODE_LEN = 8;
   const LEGACY_CODE_LEN = 6;
   const PRIVATE_CODE_LEN = 32;   // 32 unbiased base-31 draws: >158 bits, shared out of band
@@ -80,19 +81,15 @@ const NetRendezvous = (function () {
   // measurable bias in the only secret a room code has. Bytes at or above the
   // largest multiple of the alphabet size are thrown away and redrawn.
   const RAND_LIMIT = 256 - (256 % ALPHABET.length);   // 248 for 31 letters
-  function randomBytes(n) {
-    const out = new Uint8Array(n);
-    if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(out);
-    else for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
-    return out;
-  }
   function makeCode() {
     const privateRelay = usingPrivateRelay();
     if (privateRelay && (typeof crypto === "undefined" || !crypto.getRandomValues)) return null;
     const length = privateRelay ? PRIVATE_CODE_LEN : CODE_LEN;
+    // NetBytes.randomBytes may fall back to Math.random; a private token never may.
+    const draw = privateRelay ? (n) => crypto.getRandomValues(new Uint8Array(n)) : NetBytes.randomBytes;
     let out = "";
     while (out.length < length) {
-      const n = randomBytes(length * 2);
+      const n = draw(length * 2);
       for (let i = 0; i < n.length && out.length < length; i++) {
         if (n[i] < RAND_LIMIT) out += ALPHABET[n[i] % ALPHABET.length];
       }

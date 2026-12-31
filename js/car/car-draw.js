@@ -32,6 +32,12 @@ const CarDraw = (function () {
     }
     return { visualSetup: stamp ? setup : null, visStamp: stamp, visPaint: stamp ? stamp + ":" + num : "", visSh: stamp ? stamp + ":sh" : "" };
   }
+  // CustomLiveries for the race: a WATCH / replay is nobody's car, so while it runs every team is in factory
+  // paint, whichever car the camera follows (#16097). game.js getTeamParts does the same for the parts.
+  function watchPaint(liv, isWatch) {
+    return { ...liv, getLiveryId: (id) => (isWatch() ? "default" : liv.getLiveryId(id)),
+      resolveLivery: (team) => (isWatch() ? liv.factoryLivery(team) : liv.resolveLivery(team)) };
+  }
   function create(G, deps) {
     Log.info("game", "CarDraw.create");
     const { photoState } = deps;
@@ -99,10 +105,16 @@ const CarDraw = (function () {
     const PEER_TAG = "~p";
     const FACTORY_TAG = "default";   // the store's own id for factory paint: a factory stand-in shares those builds
     const _paintTeams = new WeakMap();
-    let _aiRev = -1;
+    // The F2 / F3 / GT model a car is drawn with, null = F1.
+    const classModel = (c) => (c.isPlayer ? deps.raceModel?.() : deps.classGrid?.()?.model(c));
+    // The memos' revision. A WATCH / replay resolves every team to factory without a store write, so it has
+    // its own range, clear of the live revs (>= 0) and teamDecalState's factory -1.
+    const drawRev = () => (deps.isWatch?.() ? -2 - G.store.rev : G.store.rev);
+    let _aiRev = null;
     const _aiCustom = new Map();   // team id -> this phone's stored livery for it is not the factory one
     function storeCustom(team) {
-      if (_aiRev !== G.store.rev) { _aiRev = G.store.rev; _aiCustom.clear(); }
+      const rev = drawRev();
+      if (_aiRev !== rev) { _aiRev = rev; _aiCustom.clear(); }
       let v = _aiCustom.get(team.id);
       if (v === undefined) { v = G.getLiveryId(team.id) !== "default"; _aiCustom.set(team.id, v); }
       return v;
@@ -160,10 +172,12 @@ const CarDraw = (function () {
     // so the render loop reads a cached string instead of rebuilding it via
     // partsVisualKey() → getVisualTiers() every frame. Overwritten before the first
     // race render by startRace()'s recomputePlayerMods() call.
+    // Whose recipe playerParts is. A WATCH captures works parts: they must not dress the garage car after it.
+    const recipeTeam = (team) => (deps.isWatch?.() ? "watch:" : "") + team.id;
     let playerVisualKey = "111111111111", playerParts = null, playerPartsTeam = "";
     function playerPartsFor(team, visualKey) {
       // Menu prep can request another team/key before recomputePlayerMods.
-      return playerParts && playerPartsTeam === team.id && visualKey === playerVisualKey
+      return playerParts && playerPartsTeam === recipeTeam(team) && visualKey === playerVisualKey
         ? playerParts : Parts.getVisualTiers(G.getTeamParts(team.id), team);
     }
 
@@ -232,7 +246,7 @@ const CarDraw = (function () {
     function teamMeshEntry(team) {
       // The era moves the factory build without a store write (Career.engage
       // → applyRegs), so the memo is keyed on the ruleset as well as rev.
-      const rev = G.store.rev, leg = Parts.legalityKey();
+      const rev = drawRev(), leg = Parts.legalityKey();
       let c = _teamMeshKeyCache.get(kid(team));
       if (c && c.rev === rev && c.leg === leg) return c;
       const val = team.id + ":" + livTag(team) + ":" + Parts.factoryKey(team);
@@ -312,8 +326,10 @@ const CarDraw = (function () {
     // stamp (catalog ids, once, on the car) joins the suffix, including ":sh".
     // Null visualSetup keeps the factory suffix, so the key does not move.
     function teamMesh(team, car, silhouette) {
-      const model = silhouette && car?.isPlayer && deps.raceModel?.();
-      if (model) return model.shadow(V.gfx);
+      const model = silhouette && car && deps.raceModel?.();
+      // A rival of the player's own class casts that class's silhouette. Rival models carry no caster of
+      // their own, so another class (MULTICLASS) keeps the F1 one.
+      if (model && (car.isPlayer || deps.classGrid?.()?.get(car)?.id === model.id)) return model.shadow(V.gfx);
       team = carTeam(team, car);
       const sil = silhouette === true || (car == null && silhouette !== false);
       const num = carDecalNum(team, car);
@@ -709,9 +725,11 @@ const CarDraw = (function () {
     function decalKeyEntry(team) {
       const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag && !team.classPaint ? "" : draftTag(team);
       const car = Career.inCareer() && Career.data();
-      if (c && c.rev === G.store.rev && c.tag === tag && c.car === car) return c;
+      // Which legend the shared slot holds: a new pick need not write the store, and ten share num 1.
+      const legend = team.id === "legends" ? LiveryTex.driverCode?.(team.id) : undefined;
+      if (c && c.rev === drawRev() && c.tag === tag && c.car === car && c.legend === legend) return c;
       const val = team.id + ":" + (tag || livTag(team)) + ":";
-      const e = { val, tag, car, rev: G.store.rev, full: new Map(), fullP: new Map() };
+      const e = { val, tag, car, legend, rev: drawRev(), full: new Map(), fullP: new Map() };
       _decalPrefixCache.set(kid(team), e);
       return e;
     }
@@ -873,13 +891,13 @@ const CarDraw = (function () {
       // Factory: the ruleset (Parts.setLegality) is the only thing that moves it.
       // Player: also the captured recipe key — STANDARD Daily forces factory parts
       // while getTeamParts still returns the garage save (M27), so rev alone is not enough.
-      const rev = usePlayerSetup ? G.store.rev : -1, leg = Parts.legalityKey();
+      const rev = usePlayerSetup ? drawRev() : -1, leg = Parts.legalityKey();
       const vk = usePlayerSetup ? playerVisualKey : "";
       const c = cache.get(kid(team));
       if (c && c.rev === rev && c.leg === leg && c.vk === vk && samePartStyles(c, liv)) return c;
       // Prefer the recipe setPlayerParts captured (factory under STANDARD Daily);
       // fall back to the garage save only before recomputePlayerMods has run.
-      const parts = usePlayerSetup && playerParts && playerPartsTeam === team.id
+      const parts = usePlayerSetup && playerParts && playerPartsTeam === recipeTeam(team)
         ? Car3D.appearanceParts(playerParts, liv)
         : Car3D.appearanceParts(Parts.getVisualTiers(
             usePlayerSetup ? G.getTeamParts(team.id) : Parts.getFactorySetup(team), team), liv);
@@ -1856,6 +1874,12 @@ const CarDraw = (function () {
           bodyMat = _mirrorLiftedBody;
         }
       }
+      // An F2 / F3 / GT car is its class model here too, in the main view's paint. dt 0: that view turns the wheels.
+      const model = classModel(c);
+      if (model) {
+        model.draw(V.gfx, c, bodyMat, mat, 0, paint, false, c.isPlayer ? deps.resolveLivery(c.team) : deps.factoryLivery(c.team));
+        return;
+      }
       const body = carModelBuf ? null : (c.isPlayer ? playerBodyMesh(c.team, c) : teamBodyMesh(c.team, c));
       if (!body) { V.gfx.draw(teamMesh(c.team, c), bodyMat, paint); return; }
       const context = _mirrorBodies && !c.isPlayer && FieldLod.on ? mirrorBodyContext() : null;
@@ -1950,7 +1974,7 @@ const CarDraw = (function () {
       // parts even when the ordinary garage still has a custom setup saved.
       // Car3D.build applies the current livery's appearance to these fitted parts.
       playerParts = vt;
-      playerPartsTeam = team ? team.id : "";
+      playerPartsTeam = team ? recipeTeam(team) : "";
       if (team) vt = Car3D.appearanceParts(vt, deps.resolveLivery(team));
       _wheels.setPlayer(vt);
       playerVisualKey = visualKey;
@@ -2003,7 +2027,7 @@ const CarDraw = (function () {
 
     let _menuCarPrep = null;   // the last prepareMenuCarAssets that ran to its end (menuCarAssets)
     return (_instance = {
-      teamMesh, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
+      teamMesh, classModel, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
       teamDecalState, carDecalNum, getCarDecalTexture, paintTeam, livOf, invalidateDecalTextures, sweepStaleDecals, decalBytes,
       drawCarDecals, queueCarDecals, beginDecals, flushDecals,
       advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig: drawCockpitRigHud, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, deferredCarWarm: () => _deferredCarWarm.length, drawExhaustFx, glassState, drawMirrorCar,
@@ -2022,6 +2046,6 @@ const CarDraw = (function () {
   let _instance = null;
   // A-H3 (perf hunt 4): game.js drawAeroFlaps routes the opaque flap bag through R1's seam exactly as the
   // wheel layers do; before create() (or on a backend without gfx.coalesce) the bag comes back untouched.
-  return { create, carVisual, instance: () => _instance, coOpt: (o) => (_instance ? _instance.coOpt(o) : o) };
+  return { create, carVisual, watchPaint, instance: () => _instance, coOpt: (o) => (_instance ? _instance.coOpt(o) : o) };
 })();
 Object.freeze(CarDraw);

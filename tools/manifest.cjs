@@ -272,7 +272,6 @@ const FULL = [
   "js/garage/scene-dress.js",
   "js/garage/crew-draw.js",             // GarageCrewDraw: shared crew batch, ease, yaw placement, parent multiply, the Blender-authored body (tools/gen/blender/crew-body.py)
   "js/garage/crew-motion.js",
-  "js/garage/crew-service.js",
   "js/garage/crew-choreo.js",           // GarageCrewChoreo: Blender-authored crew clips (tools/gen/blender/crew-choreo.py)
   "js/garage/scene-crew.js",
   "js/garage/pit-crew.js",              // PitCrewAnim: the crew at the player's in-race pit stop
@@ -664,7 +663,6 @@ const TRACK_VM = [
   "js/garage/scene-dress.js",
   "js/garage/crew-draw.js",
   "js/garage/crew-motion.js",
-  "js/garage/crew-service.js",
   "js/garage/crew-choreo.js",
   "js/garage/scene-crew.js",
   "js/garage/scene.js",
@@ -816,14 +814,9 @@ const HARD_EDGES = [
   ["js/garage/scene-equipment.js", "js/garage/scene.js"],         // ...GarageEquipment (the fan and screen anchors)
   ["js/garage/scene-live.js", "js/garage/scene.js"],              // ...and GarageLive (the atlas size and painters)
   ["js/garage/crew-draw.js", "js/garage/crew-motion.js"],   // binds GarageCrewDraw.acc at eval
-  ["js/garage/crew-draw.js", "js/garage/crew-service.js"],  // binds GarageCrewDraw.acc/ease/place at eval
-  ["js/garage/crew-draw.js", "js/garage/crew-choreo.js"],   // binds GarageCrewDraw.acc/place/mul at eval
   ["js/garage/crew-draw.js", "js/garage/arrival.js"],       // binds GarageCrewDraw.ease at eval
   ["js/garage/scene-prims.js", "js/garage/crew-motion.js"],
   ["js/garage/crew-motion.js", "js/garage/scene-crew.js"],
-  ["js/garage/scene-prims.js", "js/garage/crew-service.js"],
-  ["js/garage/crew-service.js", "js/garage/scene-crew.js"],
-  ["js/garage/scene-prims.js", "js/garage/crew-choreo.js"],      // the choreography's props destructure GaragePrims at eval
   ["js/garage/scene-prims.js", "js/garage/scene-crew.js"],        // the crew destructures GaragePrims at eval
   // The garage preview camera eases its flaps at the car's own X_OPEN_RATE /
   // X_CLOSE_RATE, destructured off PhysicsConsts at EVAL time exactly as
@@ -1220,7 +1213,7 @@ const OVERLAY_ROSTER = [
 // is js/lighting/profiles.js, and that reads window.LightPresets at CALL time
 // (base()/layers()), not at eval — so an absent file resolves to TUNE_DEFS
 // defaults rather than throwing, and game.js re-applies once it lands.
-// js/garage/garage-data.js (~48 KB) is the garage's Blender tables: the camera
+// js/garage/garage-data.js contains clip playback and the garage's Blender tables: the camera
 // rigs' samples and the crew clips' keys. Their ids and labels stay eager
 // (arrival.js / crew-choreo.js index blocks); LazyBundles.ensureGarageData loads
 // it alone (idle, garage entry, SETTINGS, RACE!) and until then a rig angle
@@ -1232,6 +1225,7 @@ const LAZY_RACE = [
   "js/garage/garage-data.js",
   "js/garage/scene-moods.js",    // GarageSceneMoods: the Blender LIGHT CUE tables + sampler (#8015 m2); ids/labels eager in scene.js
   "js/garage/arrival-rows.js",   // the GARAGE ENTER & LEAVE tuner's extra rows (#5660: off the boot wall)
+  "js/garage/crew-service.js",   // Timed service uses the garage prefetch and falls back to guides.
   "js/garage/hi-prims.js",       // GarageHiPrims: EXTREME garage/crew dense primitives (garageHi / crewHi); absent = today's room
 ];
 
@@ -1350,6 +1344,9 @@ const LAZY_AUDIO = [
 const LAZY_AUDIO_EDGES = [
   ["js/audio/spotify-auth.js", "js/audio/spotify.js"], // eval-time destructure of SpotifyAuth
   ["js/audio/signal.js", "js/audio/engine.js"],
+  ["js/audio/signal.js", "js/audio/tunnel-send.js"],
+  ["js/audio/signal.js", "js/audio/ers-layer.js"],
+  ["js/audio/signal.js", "js/audio/rivals.js"],
   ["js/audio/soundtrack.js", "js/audio/engine.js"],
   ["js/audio/radio-fx.js", "js/audio/engine.js"],
   ["js/audio/tone-model.js", "js/audio/engine.js"],
@@ -2130,7 +2127,6 @@ const FULL_TIERS = {
     "js/garage/scene-dress.js": "garage",
     "js/garage/crew-draw.js": "garage",
     "js/garage/crew-motion.js": "garage",
-    "js/garage/crew-service.js": "garage",
     "js/garage/crew-choreo.js": "garage",
     "js/garage/scene-crew.js": "garage",
     "js/garage/pit-crew.js": "race",

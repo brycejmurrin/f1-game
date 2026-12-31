@@ -334,7 +334,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/gen-ladder-figures.mjs** | Prints the gate-ladder sizes (unit files per rung) from tests/groups.json; --json / --table. Writes nothing. | check-changes |
 | **gen/gen-lib.mjs** | Shared writer for the `gen-*.mjs` generators: `--check` vs write, marker-block replacement. | check-changes |
 | **gen/gen-locales.mjs** | Regenerate locales/en.json and manifest hashes from I18n.t / data-i18n call sites. | — |
-| **gen/gen-mcp-configs.mjs** | Emit `.cursor/mcp.json` and `.codex/config.toml`'s `[mcp_servers.*]` block from `.mcp.json`; `--check`. | agent-config |
+| **gen/gen-mcp-configs.mjs** | Emit .cursor/mcp.json, .agents/mcp_config.json & .codex/config.toml from .mcp.json; --check. | agent-config |
 | **gen/gen-output-surface.mjs** | Generates the agent output catalog from tools, npm scripts and configured MCP routes; --check detects drift. | agent-config |
 | **gen/gen-quali-calib.mjs** | Regenerates the qualifying factors in `js/race/quali-model.js` from `tests/data/quali-calibration.json`; `--check`. | race-weekend |
 | **gen/gen-roster.mjs** | Builds js/roster.js (ApexRoster) from tools/manifest.cjs; a gitignored BUILT_PATHS product. | check-changes |
@@ -947,6 +947,7 @@ No header comment in JSON, so the "read by" column is derived from which tools a
 | **assets/procedural-room.example.json** | `tests/unit/free-design-tools.test.mjs` |
 | **check/g-owners.json** | `check/tree-counts.mjs`, `tests/unit/g-writes.test.mjs`, `tests/unit/ratchets.test.mjs` |
 | **ci/worker-prompt.md** | `tests/unit/brief.test.mjs` |
+| **gen/blender/crew-actions.json** | `gen/blender/crew-choreo.py`, `tests/unit/garage-crew-choreo.test.mjs` |
 | **gen/voice-corpus.json** | `gen/voice-corpus.mjs`, `gen/voicepack.mjs`, `tests/unit/voice-pack.test.mjs` |
 | **lighting/look-survey-n10.json** | `lighting/look-survey-n10.mjs`, `tests/unit/cdmcp-measure.test.mjs` |
 | **mcp/apex-tools-mcp.json** | `tests/unit/agent-surface.test.mjs`, `tests/unit/apex-tools-mcp-occupancy.test.mjs`, `tests/unit/apex-tools-mcp.test.mjs` |

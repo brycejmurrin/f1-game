@@ -391,12 +391,17 @@ test("fix 2: tipBaseRed holds non-fixers only while the tip is the base a base r
   const row = (o) => ({ number: 12026, base: tip, closed: "2026-12-14T20:06:28Z", outcome: "stale", cause: "base", sig: ["tests/specs/menu-baseline.spec.js"], tipRed: true, cars: [{ pr: 1, head: "b".repeat(40) }], ...o });
   assert.deepEqual(tipBaseRed([row()], tip, { now }), { train: 12026, specs: ["tests/specs/menu-baseline.spec.js"] });
   assert.equal(tipBaseRed([row()], "c".repeat(40), { now }), null, "a moved tip lifts the hold");
+  // #16031 M1: another commit with the same content is the same base (a stacked train's base is the head below it)
+  const other = "eec43175".padEnd(40, "0"), asked = [];
+  assert.equal(tipBaseRed([row()], other, { now, sameTree: (a, b) => (asked.push([a, b]), true) })?.train, 12026, "the same tree holds");
+  assert.deepEqual(asked, [[tip, other]]);
+  assert.equal(tipBaseRed([row()], other, { now, sameTree: () => false }), null, "other content lifts the hold");
   assert.equal(tipBaseRed([row({ cause: "quarantine" })], tip, { now }), null, "only a base-run cause is a confirmed base red");
   assert.equal(tipBaseRed([row({ cause: undefined, tipRed: true })], tip, { now }), null, "a tip-wide guess is no base run");
   assert.equal(tipBaseRed([row({ closed: "2026-12-12T00:00:00Z" })], tip, { now }), null, "older than HISTORY_H");
   assert.equal(tipBaseRed([row()], "not-a-sha", { now }), null);
   const why = baseRedWait(tipBaseRed([row()], tip, { now }), tip);
-  assert.equal(why, `${TIP_RED}: the deploy tip 50bf00ad is red on its own base (tests/specs/menu-baseline.spec.js; train #12026's base run): only a \`deploy:red\` fixer boards until the tip moves`);
+  assert.equal(why, `${TIP_RED}: the deploy tip 50bf00ad is red on its own base (tests/specs/menu-baseline.spec.js; train #12026's base run): only a \`deploy:red\` fixer boards until the tip's content changes`);
   assert.equal(starvedPrs([`- #4: ${why}`, `- #4: ${why}`, `- #4: ${why}`]).size, 0, "a tip-red hold counts toward no starvation");
   assert.equal(starvedPrs([`- #4: ${WAITING}: x`, `- #4: ${WAITING}: x`, `- #4: ${WAITING}: x`]).has(4), true);
   // fix 5: a stale base-red close halves nothing; a car's red still halves the cap (unchanged).

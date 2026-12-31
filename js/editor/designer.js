@@ -874,6 +874,7 @@ const TrackDesigner = (function () {
     const stage = el("div", "td-stage");
     canvas = el("canvas");
     canvas.tabIndex = 0;
+    canvas.setAttribute("role", "application");
     canvas.setAttribute("aria-label", "Circuit design. POINT selects one point; RANGE selects a section on this map or the elevation strip. Switch to POINT to move the selected group. OUTLINE and LIVE SCENERY change the view. Arrow keys nudge the selection.");
     ui.stats = el("div", "td-stats");
     ui.hint = el("div", "td-hint", "Click to select · SELECT END / shift-click a SPAN · drag moves the group · click the road to add one");
@@ -992,7 +993,7 @@ const TrackDesigner = (function () {
         const k = UiScale.current() * (parseFloat(cs.getPropertyValue("--look-designer-size")) || 1);
         // The layout viewport (UI contract 2026-11-06 rule 1): inner* can still hold the portrait pair on a Home Screen landscape launch.
         const de = document.documentElement, vw = de.clientWidth > 0 ? de.clientWidth : innerWidth, vh = de.clientHeight > 0 ? de.clientHeight : innerHeight;
-        tuck = vw > vh && vh / k <= 600 && vw / k >= 560;
+        tuck = vw > vh && (vh <= 500 || vh / k <= 600) && vw / k >= 560;   // a small UI SIZE makes a phone's effective height tall, never its glass (#16042)
       } catch (_) { /* no layout engine (unit VM): the foot stays under the body */ }
       const home = tuck ? body : root;
       if (foot.parentNode !== home) {   // a no-op re-append can drop focus from SAVE/RACE
@@ -1319,7 +1320,7 @@ const TrackDesigner = (function () {
     }
     ui.elevActions = el("div", "td-chips");
     for (const [id, text] of [["level", "LEVEL"], ["smooth", "SMOOTH"], ["zero", "ZERO"]]) {
-      const b = btn(text, "sel-chip", () => adjustElevation(id)); b.dataset.heightAction = id;
+      const b = btn(text, "sel-chip", () => adjustElevation(id));
       b.title = id === "level" ? "Set selected points to the first point's height" : id === "smooth" ? "Soften selected heights; keep range endpoints" : "Set selected heights to zero"; ui.elevActions.appendChild(b);
     }
     ui.elevGroup.append(ui.elevHint, steps, ui.elevNode, ui.elevActions, el("div", "td-label", "WHOLE CIRCUIT PRESETS"), ui.elevPresets);
@@ -1753,18 +1754,21 @@ const TrackDesigner = (function () {
       const name = el("strong", "", it.name);
       const meta = el("div", "td-card-meta", fmtKm(it.lengthM) + " · " + (TrackThemes.get(it.theme).label || it.theme) + " · " + (it.turns ? it.turns.length : 0) + " corners");
       const row = el("div", "td-chips");
-      row.append(
-        btn("EDIT", "sel-chip", () => { const kept = load(it, "library", it.id); showPane("design"); message("Editing " + it.name + keptNote(kept)); }),
-        btn("RACE", "sel-chip", () => raceId(it.id, "gp")),
-        btn(confirmDel === it.id ? "DELETE?" : "DELETE", "sel-chip", () => {
-          if (confirmDel !== it.id) { confirmDel = it.id; renderLibrary(); return; }
-          confirmDel = null; const removed = custom.remove(it.id);
-          if (design && design.id === it.id) delete design.id;
-          if (design && design.originId === it.id) delete design.originId;
-          renderLibrary();
-          message(removed.durable ? "Deleted " + it.name : "Removed " + it.name + " for now — deletion could not be saved and it may return after reload", !removed.durable);
-        }),
-      );
+      const editB = btn("EDIT", "sel-chip", () => { const kept = load(it, "library", it.id); showPane("design"); message("Editing " + it.name + keptNote(kept)); });
+      editB.setAttribute("aria-label", "Edit " + it.name);
+      const raceB = btn("RACE", "sel-chip", () => raceId(it.id, "gp"));
+      raceB.setAttribute("aria-label", "Race " + it.name);
+      const armed = confirmDel === it.id;
+      const delB = btn(armed ? "DELETE?" : "DELETE", "sel-chip", () => {
+        if (confirmDel !== it.id) { confirmDel = it.id; renderLibrary(); return; }
+        confirmDel = null; const removed = custom.remove(it.id);
+        if (design && design.id === it.id) delete design.id;
+        if (design && design.originId === it.id) delete design.originId;
+        renderLibrary();
+        message(removed.durable ? "Deleted " + it.name : "Removed " + it.name + " for now — deletion could not be saved and it may return after reload", !removed.durable);
+      });
+      delB.setAttribute("aria-label", (armed ? "Confirm delete " : "Delete ") + it.name);
+      row.append(editB, raceB, delB);
       card.append(c, name, meta, row);
       ui.lib.appendChild(card);
     }
@@ -2275,6 +2279,7 @@ const TrackDesigner = (function () {
     if (typeof DesignerProfile === "undefined" || !stage) return;
     ui.profile = el("canvas");
     ui.profile.setAttribute("data-role", "profile"); // queryable in tests + CSS
+    ui.profile.setAttribute("role", "application");
     ui.profile.setAttribute("aria-label", "Elevation profile");
     // Under the main canvas, above stats — always mounted (CSS keeps it on phone).
     stage.insertBefore(ui.profile, ui.stats);

@@ -15,6 +15,7 @@ check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08)
 
 - Both cycles start
 - FULL `34 * * * *`
+- NIGHT, inside FULL, 22:00 to 07:00 Pacific
 - LIGHT `4 * * * *`, no subagent
 - REQUESTS `19 * * * *` and `49 * * * *`
 - Launch, archive and notifications
@@ -88,7 +89,7 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
-   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
+   `→` says (a NONE is a session launch, never the `-pass` agent; an idle shepherd is woken or replaced by its page §Health, not by the line) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
    launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
    failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; archive a
@@ -103,7 +104,8 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
    taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
 4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); a hunt, survey or plan
-   session launches on request only, never on queue level (D-#13312: Bryce's ask, or a cited tip red, quarantined
+   session launches on request, or at night from §NIGHT (D-#16076), never on queue level (D-#13312: Bryce's ask,
+   or a cited tip red, quarantined
    flaky test or phone telemetry), and none while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
@@ -113,6 +115,39 @@ Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --s
    write `[ ]`); `--account <key>` names another account's block, and an unresolvable account is refused.
 5. Context: compact in place; rotate only on a lineage need ([rotation.md](rotation.md) §Threshold).
 6. Rebuild the status page (orchestrator-brief §Status page) and PATCH the playbook mirror.
+
+## NIGHT, inside FULL, 22:00 to 07:00 Pacific
+
+Bryce, 2026-12-31 10:54Z: "update instructions and routines to run over night via scheduled checks to launch groomers
+workers planner" and hunters (D-#16076). Every FULL cycle that starts from 22:00 to 06:59 Pacific runs this list after its
+step 4. His words are the ask for each launch below: quote them on the ASK line. No fifth trigger: the hourly FULL is the check.
+
+**First, stop here** when the tip is red, the newest block says `launch: on-ask`, or your own `get_session` shows a
+`rate_limit_info.status` other than `allowed`. Launch precedence rows 1 to 3 always go first.
+
+Walk the rows top-down. Launch each row that is due, at most 5 sessions a cycle in all. Read-only rows go at
+`admit 0` too: only a worker spends `admit`.
+
+| Row | Due when | Cap a night |
+|---|---|---|
+| Worker | `admit` above 0 and `ready-sweep` lists a `LAUNCHABLE` unit: `priority` first, then `sev:high`, then oldest | `admit` a cycle |
+| Groomer | `ready-sweep` shows drift, or an open bug is unsorted: no `ready`, `claimed`, `batch`, `batched`, `tracking`, `needs-decision` or `blocked`. SCOPE names each `#<n>`, 8 at most | 2 |
+| Planner | a staging issue holds a `sev:high` or `sev:med` row with no batch, PR or ledger line, and under 30 batches are open. One issue each; `--wave <k>` when k start together | 4 |
+| Hunter | nothing red, under 20 batches open, no planner row due. The slice comes from the newest escape trace (skill `fleet` [hunter.md](../../fleet/references/hunter.md) §Slice kind) | 2 |
+| Gardener | launch precedence row 5: one survey, its rows wait for Bryce's pick | 1 |
+| Retro | the first cycle from 05:00, window = this night | 1 |
+
+- **Count from the Board, not from memory:** log each launch with `board-log.mjs --launch <slug> … --why "NIGHT
+  <YYYY-MM-DD> <row>"` (the date the night began, Pacific) and end its slug in that date. Before a launch count those
+  `models:` rows in this seat's block and its predecessor's; a compaction or a rotation never resets a cap.
+- **Reads:** the unsorted list is one paged GET of the open issues. An issue another live session or host claims is not yours.
+- **Task list, always current** (Bryce, 2026-12-31 ~11:00Z: "Make sure you constantly use task lists and update it"): the
+  night starts with one task per row above plus one per open train and per ask; TaskUpdate at each launch, merge, red
+  and hand-back, and no cycle ends with a task that GitHub contradicts. Delete what is done and logged.
+- **Unchanged:** `hold`, merges, PROTECTED `config-ok`, secrets, device checks, ratchet raises over budget and his
+  product picks wait for him. The intake pause at 30 open batches holds; this list is no `admitOverride`.
+- **Morning:** the first cycle from 07:00 sends ONE PushNotification: PRs landed, sessions launched, what is red, and
+  how many asks wait on the status page.
 
 ## LIGHT `4 * * * *`, no subagent
 

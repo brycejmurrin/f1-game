@@ -126,6 +126,12 @@
       "line": "assert.ok(!(legacy.ab.clean && legacy.ab.text === legacyRender(idx.merged, fullRoster, full)), \"the circuit order witness is broken\");",
       "removed": true,
       "reason": "#15573, PR #15861: deleted with its subject. The module and circuit insertion-merge tests went with the modules and circuits tables of docs/agent-index.json; one hook-row test keeps the either-order merge and the order-counter witness. The merge train's check sees no tools/ files, so it needs this row"
+    },
+    {
+      "file": "tests/unit/net-session.test.mjs",
+      "line": "assert.equal(NetSession.create({ transport: td }).wireRole, null, \"a role-less session keeps NetPlay's fallback gate\");",
+      "removed": true,
+      "reason": "#15556 row 21, PR #15971: deleted with its subject. NetPlay's role-less fallback gate and the NetSession.wireRole member it read are gone; both shipped NetSession.create calls pass a role. The same test now checks the behaviour: a host session caps LAP at its RATES row and a guest session passes every frame"
     }
   ]
 }

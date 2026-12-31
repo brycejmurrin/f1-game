@@ -402,10 +402,9 @@ test("host ingress buckets match the handler gates: QUALI+QLIVE share one, each 
   assert.equal(host.stats().wireDrops.rate, 1);
 });
 
-test("a host session alone caps LAP at its RATES row; NetPlay needs no second bucket (#12890 N5)", () => {
+test("a host session alone caps LAP at its RATES row; NetPlay has no second bucket (#12890 N5)", () => {
   const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(8) });
   const host = NetSession.create({ transport: tb, role: "host" });
-  assert.equal(host.wireRole, "host", "NetPlay reads wireRole to skip its role-less fallback gate");
   let laps = 0;
   host.onEvent("lap", () => laps++);
   const limit = NetWire.RATES.lap.host;
@@ -414,8 +413,14 @@ test("a host session alone caps LAP at its RATES row; NetPlay needs no second bu
   host.pump(10);
   assert.equal(laps, limit);
   assert.equal(host.stats().wireDrops.rate, 1);
-  const [, td] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(9) });
-  assert.equal(NetSession.create({ transport: td }).wireRole, null, "a role-less session keeps NetPlay's fallback gate");
+  // Only role "host" gates: a guest's one link is the host relaying the room.
+  const [tc, td] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(9) });
+  const guest = NetSession.create({ transport: td, role: "guest" });
+  let relayed = 0;
+  guest.onEvent("lap", () => relayed++);
+  for (let i = 0; i < 5; i++) tc.send("event", JSON.stringify({ t: "lap", d: { lap: i + 1, time: 80 + i, code: "D1" } }));
+  guest.pump(10);
+  assert.equal(relayed, 5, "no host bucket on a guest's link");
 });
 
 test("events survive a lossy link because they ride the reliable channel", () => {

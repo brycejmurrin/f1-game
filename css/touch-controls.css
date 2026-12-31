@@ -125,8 +125,9 @@ body.lt-open .touchbtn { display: none; }
    as a darker flat colour, which is why they looked like the SOLID pair next to
    OT and AERO rather than the transparent one. */
 /* GAS wears DARK ink, as the pale OT/AERO fills do: white on these greens was 2.25:1 lit and ~3.1:1 idle
-   (#13926; pinned >= 4.5:1 over a black backdrop by tests/unit/nontext-contrast.test.mjs). */
-#btn-throttle { left: calc(16px + var(--sal)); bottom: calc(16px + var(--sab)); --idle: rgba(60, 220, 110, 1); --btn-fill: var(--idle); color: var(--hud-ink-dark); }
+   (#13926). The idle fill is lighter than the lit one because --btn-a darkens it over the road (#16040).
+   All four dark labels are pinned >= 4.5:1 over black, --btn-a included, by tests/unit/nontext-contrast.test.mjs. */
+#btn-throttle { left: calc(16px + var(--sal)); bottom: calc(16px + var(--sab)); --idle: rgba(40, 215, 110, 1); --btn-fill: var(--idle); color: var(--hud-ink-dark); }
 #btn-throttle[data-slid="on"], #btn-throttle:active { background: var(--gas-lit); opacity: 1; }
 /* .on is the LATCH (js/input/input.js paintLatch). Same fill as :active and its
    own rule rather than a grouped selector, because :active follows the THUMB and
@@ -204,10 +205,10 @@ body.lt-open .touchbtn { display: none; }
 #btn-boost { right: calc(16px + var(--sar)); bottom: calc(16px + var(--sab));
              --e: 1;
              --btn-fill: color-mix(in oklab, rgba(96, 232, 130, 0.9) calc(var(--e) * 100%),
-                                             rgba(176, 190, 182, 0.5));
+                                             rgba(178, 192, 184, 1));
              border-color: color-mix(in oklab, rgba(190, 250, 208, 0.85) calc(var(--e) * 100%),
                                                rgba(200, 210, 205, 0.4));
-             color: #04240f; }
+             color: var(--hud-ink-dark); }
 #btn-boost.on { background: rgba(13, 84, 40, 0.96); color: #d8ffe4; border-color: #35c96c;
                 box-shadow: 0 0 20px rgba(40, 200, 100, 0.85); opacity: 1; }
 #btn-boost.on[data-held] { border-style: dashed; box-shadow: none; opacity: 0.55; }   /* ON, nothing deploys: box, limiter, caution (#5783 K3) */
@@ -236,7 +237,7 @@ body.lt-open .touchbtn { display: none; }
    fill, so the idle label stays opaque on the same composite it sat on. Lowering these alphas to match the pedals would have re-run the
    olive/sage arithmetic above AND dropped the dark labels toward 2:1. */
 #btn-ot    { right: calc(16px + var(--sar)); bottom: calc(16px + var(--btn-pitch) + var(--sab));
-             --btn-fill: rgba(251, 241, 186, 0.82); border-color: rgba(255, 251, 220, 0.75); color: #3a3208; }
+             --btn-fill: rgba(251, 241, 186, 0.82); border-color: rgba(255, 251, 220, 0.75); color: var(--hud-ink-dark); }
 #btn-ot.armed { background: #ffd21a; color: #2b2400; border-color: #ffe98a;
                 box-shadow: 0 0 20px rgba(250, 195, 20, 0.85); animation: pulse 0.8s infinite;
                 opacity: 1; }
@@ -249,7 +250,7 @@ body.lt-open .touchbtn { display: none; }
    It sits one slot further along whichever column OT is in — every layout below
    moves the pair together, so the rule is "AERO is above OT". */
 #btn-aero  { right: calc(16px + var(--sar)); bottom: calc(16px + 2 * var(--btn-pitch) + var(--sab)); font-size: max(var(--fs-micro), var(--touch-label-floor));
-             --btn-fill: rgba(200, 230, 252, 0.82); border-color: rgba(233, 245, 255, 0.75); color: #0d2b3d; }
+             --btn-fill: rgba(200, 230, 252, 0.82); border-color: rgba(233, 245, 255, 0.75); color: var(--hud-ink-dark); }
 #btn-aero.armed { background: rgba(38, 165, 245, 1); color: #04202e; border-color: #b3e2ff;
                   box-shadow: 0 0 20px rgba(40, 165, 245, 0.8); opacity: 1; }
 #btn-aero.on { background: rgba(8, 62, 120, 0.96); color: #d6efff; border-color: #3fb6ff;
@@ -761,7 +762,7 @@ body:not(.desktop) #ceremony-cooldown { --cooldown-inset: calc(var(--sat) + 1.5 
      its control are on the same side of the screen. */
   .hud-bottom {
     position: static; transform: none; left: auto; right: auto; bottom: auto;
-    display: grid;
+    display: var(--strip-display, grid);   /* none while empty (css/hud.css, #16040) */
     grid-template-columns: max-content max-content max-content;
     grid-template-areas:
       "gear speed  ot"

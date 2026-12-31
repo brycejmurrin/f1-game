@@ -316,6 +316,7 @@
     if (ctx.circuitSurfaces) U.silverstoneSurface = uniform(0.0);
     if (ctx.weatherStyle) {
       U.deckDrift = uniform(new THREE.Vector4(0, 0, 0, 0)); // sky xy, cheaper deck zw
+      U.nightSpill = uniform(new THREE.Vector2(0, 0)); // scenery shoulder, extra haze compression
       U.aerosol = uniform(new THREE.Vector4(1, 1, 1, 0)); // air tint, low-light road fill
       U.hazeFlow = uniform(new THREE.Vector4(0, 0, 0, 0)); // front xz × strength, humidity, dry dust
       U.weatherAir = uniform(new THREE.Vector4(0, 0, 0, 0)); // mist, shaft, basin y, enabled
@@ -564,8 +565,8 @@
     }
 
     const { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow,
-      updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight } =
-      window.TLXShaders.pbr({ TSL, U, PI, vnoise });
+      updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight, scenerySpill } =
+      window.TLXShaders.pbr({ TSL, U, PI, vnoise, lite: LITE });
 
     /* M4 sun-shadow sampling (sampleShadow in js/render/glx/shaders/glsl-lit.js)
      * Distance fade from eye XZ + look-target Y (yaw-invariant; the box still
@@ -2106,8 +2107,8 @@
           albedo.mulAssign(mix(float(1.0), absorb, wet));
           albedo.mulAssign(mix(float(1.0), float(0.40), puddle));   // standing water: darker than the sheet
           wetSheen.assign(wet.mul(porous.oneMinus()));
-          if (U.weatherAir && trkA) dryFilm(wp, trkA, wetSheen, puddle, vd);
-          rough.assign(mix(rough, filmRough || 0.30, wetSheen));
+          const film = U.weatherAir && trkA ? dryFilm(wp, trkA, wetSheen, puddle, vd, surfaceId, filmRough) : filmRough || 0.30;
+          rough.assign(mix(rough, film, wetSheen));
           rough.assign(mix(rough, 0.02, puddle));   // near-mirror inside the pool
           if (WET_HI) rough.assign(mix(rough, 0.008, puddle));   // wetHi: glassier still
           a.assign(rough.mul(rough));
@@ -2859,6 +2860,7 @@
           color.mulAssign(mix(float(0.12).mul(U.ambContactDark).oneMinus(), float(1.0), ao));
         }
 
+        const fogClip = U.weatherAir ? scenerySpill(color, surfaceId, matU.carMesh, emissive, trkA, Ngeo) : U.lampFogClip;
         // emissive + over-white hdrTag glow (js/render/glx/shaders/glsl-lit.js). The hdrTag
         //    push is computed NOW so >1 albedos (neon/lenses) carry HDR energy;
         // bloom consumes it in M8.
@@ -2887,7 +2889,7 @@
           const lampFogC = vec3(0.0).toVar();
           If(U.lampFog.greaterThan(0.0), () => {
             const lf = lampFogAcc.mul(U.lampFog);
-            lampFogC.assign(lf.div(max(max(lf.r, lf.g), lf.b).mul(U.lampFogClip).add(1.0)));
+            lampFogC.assign(lf.div(max(max(lf.r, lf.g), lf.b).mul(fogClip).add(1.0)));
           });
           If(U.fogDensity.greaterThan(0.0), () => {
             // squared-exponential height fog

@@ -214,7 +214,9 @@ test('the CUT back-in eye follows the authored camera path; every other case kee
   const cut = arrival.settings({ angle: 'cut', enterCrew: 'current', sway: 0 }), T = arrival.timeline(cut);
   const s2 = T.door + T.lane + T.pause, span = T.base - s2, fit = [0, 0, 0], want = [0, 0, 0];
   assert.equal(motion.endpoint(fit), true);
-  assert.deepEqual(fit.map((v) => +v.toFixed(2)), [4.63, 2.04, 7.01], 'nominal fit endpoint is the default setup eye');
+  const raw = vm.runInContext('GarageEntranceMotionData.camera.segments.at(-1).points[3]', ctx);
+  assert.deepEqual(Array.from(raw, v => +v.toFixed(2)), [4.63, 2.04, 7.01], 'preserve the exported setup eye');
+  assert.deepEqual(fit.map(v => +v.toFixed(2)), [1.4, 2.04, 7.01], 'hold the arrival inside the doorway sightline');
   let outside = false;
   for (let k = 0; k <= 1.0001; k += .05) {
     const t = s2 + span * k + 1e-9, p = arrival.pose(t, cut);
@@ -267,4 +269,25 @@ test('both garage wheel-radius exports are 0.34', () => {
   assert.equal(entrance.WHEEL_RADIUS, 0.34);
   assert.equal(departure.WHEEL_RADIUS, 0.34);
   assert.equal(entrance.WHEEL_RADIUS, departure.WHEEL_RADIUS);
+});
+
+test('entry dolly keeps both sides of the car visible through the open bay during crew work', () => {
+  const { arrival } = arrivalContext();
+  const pit = vm.runInNewContext(readFileSync(path.join(ROOT, 'js/track/core/pit.js'), 'utf8') + '; TrackPit.BAY', {}, { filename: absSrc('js/track/core/pit.js') });
+  const door = pit.depth / 2, jamb = pit.doorW / 2;
+  for (const angle of ['right', 'cut']) for (const carSpeed of [.5, 1, 2]) {
+    const cfg = arrival.settings({ angle, carSpeed, enterCrew: 'service', sway: 2 });
+    const T = arrival.timeline(cfg);
+    let outside = 0;
+    for (let t = T.park - T.back; t < arrival.duration(cfg, 'in'); t += 1 / 60) {
+      const { eye: [x, , z] } = arrival.pose(t, cfg);
+      if (z < door) continue;
+      outside++;
+      for (const wheel of [-1, 1]) {
+        const crossing = x + (wheel - x) * (z - door) / (z - 2);
+        assert.ok(Math.abs(crossing) < jamb - .2, angle + ' at ' + t);
+      }
+    }
+    assert.ok(outside > 0);
+  }
 });

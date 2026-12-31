@@ -14,7 +14,6 @@ import path from "node:path";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { allocPerCall, AUDIO_STUB_SRC } from "../helpers/alloc-per-call.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/audio/crowd.js"), "utf8");
