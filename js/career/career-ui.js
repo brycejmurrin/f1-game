@@ -493,6 +493,8 @@ function create(G) {
     const chip = el("button", "sel-chip", on ? "HIDE RECOVER" : "RECOVER A SLOT");
     chip.type = "button"; chip.id = "cr-recover-" + flavour;
     chip.setAttribute("data-cr-act", "recover-open");
+    const mode = flavour === "myteam" ? "My Team" : "Driver career";
+    chip.setAttribute("aria-label", (on ? "Hide recover" : "Recover a slot") + " — " + mode);
     chip.setAttribute("aria-expanded", on ? "true" : "false");
     chip.onclick = (ev) => {
       ev.stopPropagation();
