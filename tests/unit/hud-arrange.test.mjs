@@ -1268,7 +1268,7 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
   const target = e.ids.get('hud-arrange-look-target');
   const raceButtons = target.children.find(el => el.label === 'Race buttons');
   assert.deepEqual(raceButtons.children.map(el => el.value), ['camera', 'pause']);
-  const colors = colorGroup.children.find(el => el.getAttribute('aria-label') === 'Part color for the style target');
+  const colors = colorGroup.children.find(el => el.getAttribute('aria-label') === 'Part colour for the style target');
   for (const id of ['camera', 'pause']) {
     target.value = id;
     target.onchange();

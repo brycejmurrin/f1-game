@@ -112,10 +112,11 @@ function timingSummary(G, order, dnfOf, sourceOf) {
 // SeasonCal.rank, which ranks the counting (net) total when scores are dropped;
 // two of them printed the gross, so a driver could show more points than the
 // one ranked above. The counting total, with the gross beside it when they differ.
+const fmtPts = (n) => n === 1 ? tr("results.point", { points: trN(n) }, "{points} pt") : tr("results.points", { points: trN(n) }, "{points} pts");
 function ptsLabel(season, driverId) {
   const pts = season.pts[driverId] || 0;
   const net = SeasonCal.netPts(season, driverId);
-  return net === pts ? tr("results.points", { points: trN(pts) }, "{points} pts") : tr("results.netPoints", { net: trN(net), points: trN(pts) }, "{net} ({points}) pts");
+  return net === pts ? fmtPts(pts) : tr("results.netPoints", { net: trN(net), points: trN(pts) }, "{net} ({points}) pts");
 }
 // THE CHAMPIONSHIP TABLE, NOT THE GRID. Season points are keyed by seat
 // (team:index) and the grid holds only THIS race's teams, so a Season raced
@@ -195,7 +196,7 @@ function appendConstructorStandings(G, container, season, limit) {
   const ids = Object.keys(points).sort((a, b) => SeasonCal.rankTeams(season, a, b)).slice(0, limit);
   ids.forEach((id, i) => {
     const team = Teams.LIST.find((t) => t.id === id) || { color: [0.5, 0.5, 0.5], name: id };
-    rankRow(ranking, i, G.cssCol(team.color), team.name || id, tr("results.points", { points: trN(points[id]) }, "{points} pts"));
+    rankRow(ranking, i, G.cssCol(team.color), team.name || id, fmtPts(points[id]));
   });
 }
 
@@ -616,7 +617,7 @@ function buildResults(order, race) {
     // NOT CLASSIFIED: still running below 90 % of the winner's laps (RaceControl.classify).
     const paid = c.classified !== false && ((!dnf && !nc) || (c.classified && !c.dsq));
     pt.textContent = G.practice && !watched ? tr("results.unscored", null, "Unscored")
-      : paid ? tr("results.points", { points: trN((table[i] || 0) + fl) }, "{points} pts") + (fl ? " +FL" : "") : nc ? tr("results.points", { points: trN(0) }, "{points} pts") : outOf(dnf);
+      : paid ? fmtPts((table[i] || 0) + fl) + (fl ? " +FL" : "") : nc ? fmtPts(0) : outOf(dnf);
     if (timing && !dnf && c !== timing.winner && typeof carData.lap === "number" &&
         isFinite(carData.lap) && carData.lap === timing.winnerLap) {
       const official = correctedFinish(carData);
