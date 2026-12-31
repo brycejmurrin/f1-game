@@ -1228,6 +1228,7 @@ const ApexBridge = (function () {
       { cmd: "drive", args: { to: "box" } },
       { cmd: "when", args: { visible: "hud-end-session", ms: 30000 } },
       { cmd: "tap", args: { id: "hud-end-session" } },
+      { cmd: "tap", args: { id: "hud-end-session" } },   // the first only asks (#16039)
       { cmd: "when", args: { screen: "garage", ms: 30000 } },
       { cmd: "tap", args: { id: "cs-arrival-skip" }, ifVisible: "cs-arrival-skip" },
       { cmd: "screen" },

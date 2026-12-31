@@ -59,6 +59,7 @@ var AiPitWall = (function () {
     // Only a stop the player has missed leaves it.
     if (plan.scripted) return world.persona !== "ai" && dropMissed(c, world.laps);
     const ai = world.persona === "ai";
+    if (!ai && c.pitArmed) return false;   // the stop is called: no "extend to lap 23" over BOX BOX (#16039)
     const wantTread = world.wantTread;
     const tyres = world.tyres;
     // The weather call owns a tread change; do not price a stint on the wrong set.

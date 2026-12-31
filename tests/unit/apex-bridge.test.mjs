@@ -1617,7 +1617,9 @@ test("#6582 plans: data steps of CMDS only, under the caps; unknown names and ba
       if (s.cmd === "call") assert.ok(api.callAllowed(s.args.method), s.args.method);
     }
   }
-  assert.deepEqual(plain(api.planSteps("ttEndGarage", {})[1].map((s) => s.cmd)), ["nav", "drive", "when", "tap", "when", "tap", "screen", "snap"]);
+  const tt = plain(api.planSteps("ttEndGarage", {})[1]);
+  assert.deepEqual(tt.map((s) => s.cmd), ["nav", "drive", "when", "tap", "tap", "when", "tap", "screen", "snap"]);
+  assert.deepEqual(tt.slice(3, 5).map((s) => s.args.id), ["hud-end-session", "hud-end-session"], "END SESSION asks first (#16039)");
   assert.deepEqual(plain(api.planSteps("raceSample", { track: "spa", seconds: 5 })[0]), { track: "spa", seconds: 5 });
   const soak = api.planSteps("soakRestarts", { track: "spa", cycles: 5 });
   assert.deepEqual(plain(soak[0]), { track: "spa", cycles: 5 });
