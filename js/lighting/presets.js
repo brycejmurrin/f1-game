@@ -3496,8 +3496,9 @@ window.LightPresets = {
     "lampTemp": 0.32,
     "cityGlowWarm": 0.4,
     "vibrance": 0.28,
-    "shadows": 0.13,
-    "toe": -0.07
+    "shadows": 0.205,
+    "blacks": 0.085,
+    "toe": -0.17
   },
   "interlagos|night|fog": {
     "nightAmbLift": 1.04,
