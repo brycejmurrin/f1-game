@@ -51,6 +51,25 @@ test("FULL is the circuit's own distance and differs between circuits", () => {
   assert.ok(full("silverstone") < full("monaco"), `silverstone ${full("silverstone")} < monaco ${full("monaco")}`);
 });
 
+test("TIME OF DAY names what DEFAULT resolves to on the picked circuit, and still stores \"default\" (#16156)", () => {
+  const doc = g.sandbox.document, row = doc.getElementById("rs-time"), sel = doc.createElement("select");
+  row.appendChild(sel);   // the inert DOM indexes the shell's ids without nesting them
+  const was = g.G.raceTimeOfDay, at = g.G.trackIdx;
+  try {
+    g.G.raceTimeOfDay = "default";
+    assert.ok(tracks().LIST.some((t) => t.night) && tracks().LIST.some((t) => !t.night));
+    // The picker runs ahead of the built world, so the label must follow the pick.
+    tracks().LIST.forEach((t, i) => {
+      g.G.trackIdx = i; g.made.RaceSettings.buildRaceSettings();
+      assert.equal(sel.children[0].textContent, t.night ? "DEFAULT (NIGHT)" : "DEFAULT (DAY)", t.id);
+      assert.equal(sel.children[0].value, "default", t.id);
+    });
+    assert.deepEqual([...sel.children].slice(1, 5).map((o) => o.textContent), ["DAWN", "DAY", "DUSK", "NIGHT"]);
+    assert.equal(sel.value, "default");
+    assert.equal(g.G.raceTimeOfDay, "default");
+  } finally { row.removeChild(sel); g.G.raceTimeOfDay = was; g.G.trackIdx = at; }
+});
+
 test("a lap count on the ladder survives a circuit change", () => {
   g.G.timeTrial = false; g.G.seasonMode = false;
   g.G.raceLaps = 25;

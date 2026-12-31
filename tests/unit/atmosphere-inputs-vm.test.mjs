@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
@@ -297,246 +298,6 @@ const PIN = {
       0.736025,
       0.73915,
       0.764
-    ],
-    "moon": 0,
-    "stars": 0,
-    "glow": null,
-    "base": 0.9
-  },
-  "default|dry": {
-    "sun": [
-      1,
-      0.95,
-      0.9
-    ],
-    "fog": [
-      0.66,
-      0.74,
-      0.88
-    ],
-    "fogD": 0.0006776999999999999,
-    "exp": 1.08,
-    "mist": 0,
-    "amb": [
-      0.23296,
-      0.323136,
-      0.5832
-    ],
-    "gnd": [
-      0.21504,
-      0.186048,
-      0.139968
-    ],
-    "cloud": 0.38000000000000006,
-    "zenith": [
-      0.1,
-      0.3,
-      0.8
-    ],
-    "horizon": [
-      0.7,
-      0.8,
-      0.9
-    ],
-    "moon": 0,
-    "stars": 0,
-    "glow": null,
-    "base": 0.5700000000000001
-  },
-  "default|wet": {
-    "sun": [
-      0.68,
-      0.646,
-      0.6120000000000001
-    ],
-    "fog": [
-      0.612,
-      0.644,
-      0.712
-    ],
-    "fogD": 0.0015059999999999997,
-    "exp": 1.08,
-    "mist": 0.156,
-    "amb": [
-      0.2756,
-      0.34980000000000006,
-      0.53
-    ],
-    "gnd": [
-      0.2544,
-      0.20140000000000002,
-      0.1272
-    ],
-    "cloud": 1,
-    "zenith": [
-      0.3304,
-      0.44399999999999995,
-      0.7232000000000001
-    ],
-    "horizon": [
-      0.7192,
-      0.7664,
-      0.8232
-    ],
-    "moon": 0,
-    "stars": 0,
-    "glow": null,
-    "base": 0.8900000000000001
-  },
-  "default|rain": {
-    "sun": [
-      0.5,
-      0.475,
-      0.45
-    ],
-    "fog": [
-      0.612872448,
-      0.645744896,
-      0.7150535680000001
-    ],
-    "fogD": 0.0015059999999999997,
-    "exp": 1.08,
-    "mist": 0.23399999999999999,
-    "amb": [
-      0.28080000000000005,
-      0.35640000000000005,
-      0.54
-    ],
-    "gnd": [
-      0.2592,
-      0.20520000000000002,
-      0.1296
-    ],
-    "cloud": 0.96,
-    "zenith": [
-      0.4456,
-      0.516,
-      0.6848000000000001
-    ],
-    "horizon": [
-      0.7288,
-      0.7496,
-      0.7847999999999999
-    ],
-    "moon": 0,
-    "stars": 0,
-    "glow": null,
-    "base": 0.96
-  },
-  "default|storm": {
-    "sun": [
-      0.25,
-      0.2375,
-      0.225
-    ],
-    "fog": [
-      0.52707030528,
-      0.55534061056,
-      0.6149460684800001
-    ],
-    "fogD": 0.003915599999999999,
-    "exp": 1.08,
-    "mist": 0.39,
-    "amb": [
-      0.22464000000000006,
-      0.28512000000000004,
-      0.43200000000000005
-    ],
-    "gnd": [
-      0.20736,
-      0.16416000000000003,
-      0.10368
-    ],
-    "cloud": 0.98,
-    "zenith": [
-      0.449264,
-      0.48504,
-      0.566912
-    ],
-    "horizon": [
-      0.632272,
-      0.6350239999999999,
-      0.6529119999999999
-    ],
-    "moon": 0,
-    "stars": 0,
-    "glow": null,
-    "base": 0.98
-  },
-  "default|fog": {
-    "sun": [
-      0.6,
-      0.57,
-      0.54
-    ],
-    "fog": [
-      0.74,
-      0.76,
-      0.78
-    ],
-    "fogD": 0.002785515320334262,
-    "exp": 1.08,
-    "mist": 0.9,
-    "amb": [
-      0.273,
-      0.34650000000000003,
-      0.525
-    ],
-    "gnd": [
-      0.252,
-      0.1995,
-      0.126
-    ],
-    "cloud": 0.85,
-    "zenith": [
-      0.508,
-      0.5549999999999999,
-      0.664
-    ],
-    "horizon": [
-      0.74,
-      0.76,
-      0.78
-    ],
-    "moon": 0,
-    "stars": 0,
-    "glow": null,
-    "base": 0.5700000000000001
-  },
-  "default|overcast": {
-    "sun": [
-      0.7,
-      0.6649999999999999,
-      0.63
-    ],
-    "fog": [
-      0.728,
-      0.7315,
-      0.761
-    ],
-    "fogD": 0.0025601999999999995,
-    "exp": 1.08,
-    "mist": 0.44200000000000006,
-    "amb": [
-      0.2756,
-      0.34980000000000006,
-      0.53
-    ],
-    "gnd": [
-      0.2544,
-      0.20140000000000002,
-      0.1272
-    ],
-    "cloud": 1,
-    "zenith": [
-      0.508,
-      0.5549999999999999,
-      0.664
-    ],
-    "horizon": [
-      0.74,
-      0.73,
-      0.74
     ],
     "moon": 0,
     "stars": 0,
@@ -1340,7 +1101,10 @@ test("VM apply + tick snapshot per weather is unchanged", () => {
       got[tod + "|" + weather] = shot(G);
     }
   }
-  assert.deepEqual(got, PIN);
+  // Spa runs by day, so its DEFAULT is the day pin, not a look of its own (#16156).
+  const want = { ...PIN };
+  for (const weather of WEATHERS) want["default|" + weather] = PIN["day|" + weather];
+  assert.deepEqual(got, want);
 });
 
 test("a settings apply asks for one frame that builds the switch-on's lamp table, on a flood-lit session only (#14720)", () => {
@@ -1573,4 +1337,38 @@ test("mineral haze, low stratus and tropical crowns ease across weather changes"
   assert.ok(flat.humidity < mid.humidity && mid.humidity < fog.humidity);
   assert.equal(flat.stretch, fog.stretch);
   assert.ok(flat.tower > mid.tower && mid.tower > fog.tower);
+});
+
+test("DEFAULT lights every shipped circuit exactly like its explicit DAY or NIGHT, in every weather (#16156)", () => {
+  const { CIRCUITS } = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const ctx = vm.createContext({ window: {}, console });
+  for (const f of ["js/track/core/geom.js", "js/track/core/space.js", "js/track/scenery/data.js", "js/track/core/def.js",
+    ...CIRCUITS.map((id) => `js/circuits/${id}.js`)]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const defs = vm.runInContext("window.TrackDefs.map((d) => TrackDef.fromRaw(d))", ctx);
+  assert.equal(defs.length, CIRCUITS.length);
+  assert.ok(defs.length >= 52 && defs.some((d) => d.night) && defs.some((d) => !d.night));
+  // One pack environment per time, exact for Spa and wildcard elsewhere: a lookup by the raw "default" reads another one.
+  const envs = {};
+  const env = (id, tod) => {
+    const n = ["default", "day", "night"].indexOf(tod) + 1, key = (id === "spa" ? "spa|" : "*|") + tod, v = n / 10 + (id === "spa" ? 0.05 : 0);
+    return (envs[key] ||= { ambientSky: [v, v, v], ambientGround: [v, v, v], skyZenith: [v, v, v], skyHorizon: [v, v, v] });
+  };
+  const opts = { files: ["js/fx/snow.js"], stubs: { Assets: { env } } };
+  const state = (G) => host({ frame: G.frame, sky: G.frameSky, cloudBase: G._cloudBase, flood: G._lastFloodEmit, flash: G._ltBase });
+  // The same two sessions walk every circuit, so a value the previous one left behind shows up too.
+  const auto = boot(opts), explicit = boot(opts);
+  for (const x of [auto, explicit]) x.G._nightAmbientBand = () => { x.G.frame.ambientSky = [0.02, 0.03, 0.04]; };
+  const off = [];
+  for (const def of defs) {
+    const time = def.night ? "night" : "day";
+    auto.G.track.def = explicit.G.track.def = def;
+    auto.G.raceTimeOfDay = "default"; explicit.G.raceTimeOfDay = time;
+    for (const weather of [...WEATHERS, "snow"]) {
+      for (const { G, atmo } of [auto, explicit]) { G.raceWeather = weather; atmo.applyRaceSettings(); atmo.applyRaceSettings(); atmo.tick(1 / 60); }
+      try { assert.deepEqual(state(auto.G), state(explicit.G)); } catch { off.push(`${def.id}|${weather}`); }
+      assert.equal(auto.G.frameSky.stars, def.night ? 1 : 0, def.id);
+    }
+    assert.equal(auto.G.raceTimeOfDay, "default", "the saved choice stays DEFAULT");
+  }
+  assert.deepEqual(off, [], "conditions where DEFAULT looks different");
 });

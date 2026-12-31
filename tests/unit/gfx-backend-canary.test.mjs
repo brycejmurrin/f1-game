@@ -7367,6 +7367,7 @@ test("selector retains a different circuit during compilation, then releases it 
   const menuKey = idx => [idx, raceTimeOfDay, raceWeather, 22].join("|"), fieldSize = () => 22;
   const buildKey = idx => [idx, false, 22].join("|");
   const sessionDarkFor = () => false, trackBuildOpts = () => ({}), sceneryResident = () => false, bareStale = () => false;
+  const lit = [], applyRaceSettings = () => { lit.push(track.id); };
   const builtWorldFits = def => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) && builtGridSlots === fieldSize() && !bareStale();
   const PerfGov = { sentinelArm() {} }, Log = { warn() {} }, raceArmedSentinel = () => state === "race" || state === "count";
   const freeTrackMeshes = t => { assert.equal(compiling, false, "compileAsync still owns the old geometries"); freed.push(t); };
@@ -7399,6 +7400,7 @@ test("selector retains a different circuit during compilation, then releases it 
   assert.deepEqual(freed, [previous], "the real stepped loader releases the previous world once");
   assert.equal(photoRaceLens.visit, -1, "the released world cannot supply the starting photo lens");
   assert.deepEqual(builds, ["b"], "the next compile retry starts the stepped build directly");
+  assert.deepEqual(lit, ["b"], "a dry DEFAULT day gets the race's lighting pass once its world lands (#16156)");
   assert.equal(_menuGate.ready, menuKey(1)); assert.strictEqual(_menuGate.track, track);
   assert.equal(track.id, "b"); assert.equal(_menuFly, null, "old flyby plans retire with their circuit");
 });
