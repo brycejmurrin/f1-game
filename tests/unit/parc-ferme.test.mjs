@@ -13,13 +13,14 @@ import { ROOT } from "../helpers/root.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
-function boot(perfTier = 0) {
+function boot(perfTier = 0, motion = "on") {
   const sb = {
     Math, console, Object, Array, Number, String, JSON,
     isFinite, parseFloat, parseInt,
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
     PerfGov: { tier: () => perfTier },
     document: undefined,
+    TitleFx: { mode: () => motion },
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
@@ -292,8 +293,8 @@ test("live tick updates G.dbgCam in place: same object, finite eye, no per-tick 
 });
 
 // Capture the real crew rig's draw stream in the grounded car frame.
-function rehearsal(finPos, mobile = false, others = []) {
-  const player = car({ px: 0, py: 0, pz: 0, finPos, team: { color: [.82,.04,.02], color2: [.12,.12,.14] } });
+function rehearsal(finPos, mobile = false, others = [], { x = 0, yaw = 0, motion = "on" } = {}) {
+  const player = car({ x, px: 0, py: 0, pz: 0, finPos, team: { color: [.82,.04,.02], color2: [.12,.12,.14] } });
   let parts;
   const meshes = new Set();
   const gfx = {
@@ -303,13 +304,14 @@ function rehearsal(finPos, mobile = false, others = []) {
     freeMesh(d) { assert.ok(meshes.delete(d)); },
   };
   const G = { player, cars: [player, ...others], gfx };
-  const scene = boot().create(G);
+  const scene = boot(0, motion).create(G);
   scene.start();
   const camera = G.dbgCam;
-  const ground = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  const c = Math.cos(yaw), n = Math.sin(yaw);
+  const ground = [c,0,-n,0, 0,1,0,0, n,0,c,0, 0,0,0,1];
   function frame(width = 7, subject = player) {
     parts = [];
-    camera.drawPark(subject, ground, width);
+    camera.drawPark(subject, ground, { hw: width, r: [1, 0, 0] });
     return parts;
   }
   return { frame, scene, meshes };
@@ -375,4 +377,23 @@ test("parc crew: non-podium finish gets a low debrief gesture without a step or 
   for (const j of [6,11,18,23]) assert.ok(talk[j][13]+.30*talk[j][5] < 1.4);
   scene.reset();
   assert.equal(meshes.size, 0);
+});
+
+test("parc crew: a car facing backwards at the road edge stages its crew on the tarmac side", () => {
+  for (const yaw of [0, Math.PI]) {
+    const parts = rehearsal(1, false, [], { x: 5, yaw }).frame();
+    assert.equal(parts.length, 24);
+    assert.ok(parts[0][12] < -1.6, `yaw ${yaw}: crew at ${parts[0][12]}, the wall side is +x`);
+  }
+});
+
+test("parc crew: REDUCE MOTION holds the pose, and its Off choice animates", () => {
+  const moves = motion => {
+    const { frame, scene } = rehearsal(1, false, [], { motion });
+    const first = JSON.stringify(frame());
+    scene.tick(.8);
+    return JSON.stringify(frame()) !== first;
+  };
+  assert.equal(moves("reduce"), false);
+  assert.equal(moves("on"), true);
 });

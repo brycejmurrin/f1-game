@@ -97,7 +97,6 @@ var ParcFerme = (function () {
     return o;
   }
 
-  const quiet = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
   function beat(t, a, b, c, d) {
     return M4.smoothstep((t-a)/(b-a)) - M4.smoothstep((t-c)/(d-c));
   }
@@ -127,8 +126,10 @@ var ParcFerme = (function () {
       side = 0;
       attempted = false;
     }
-    function clear(car, base, width, sign) {
-      if (!(Math.abs(car.x + sign*1.96) + .83 < width)) return false;
+    function clear(car, base, road, sign) {
+      // The car can stop at any heading: measure its flank across the road, not along its own axis.
+      const across = base[0]*road.r[0] + base[2]*road.r[2];
+      if (!(Math.abs(car.x + sign*1.96*across) + .83 < road.hw)) return false;
       for (const other of G.cars || []) {
         if (other === car || !other) continue;
         const dx = other.px - base[12] - sign*1.96*base[0];
@@ -137,7 +138,7 @@ var ParcFerme = (function () {
       }
       return true;
     }
-    function drawCrew(car, base, width) {
+    function drawCrew(car, base, road) {
       if (!live() || car !== subjectCar || !car.team || car.retired || car.pitState === "box") return;
       const g = G.gfx;
       if (!g?.createMesh || !g.freeMesh || g.ctxLost?.()) return;
@@ -145,7 +146,7 @@ var ParcFerme = (function () {
         attempted = true;
         const eye = G.dbgCam.eye;
         const near = (eye[0]-base[12])*base[0] + (eye[2]-base[14])*base[2] < 0 ? -1 : 1;
-        side = clear(car, base, width, near) ? near : clear(car, base, width, -near) ? -near : 0;
+        side = clear(car, base, road, near) ? near : clear(car, base, road, -near) ? -near : 0;
         if (!side) return;
         backend = g;
         try {
@@ -157,7 +158,7 @@ var ParcFerme = (function () {
       }
       if (!rig || backend !== g) return;
       const podium = car.finPos > 0 && car.finPos <= 3;
-      const still = frozen || globalThis.document?.documentElement?.dataset?.motion === "reduce" || quiet?.matches;
+      const still = frozen || TitleFx.mode() === "reduce";   // the player's REDUCE MOTION choice, else the OS
       const t = still ? (podium ? 1.48 : 2) : age;
       const press = podium ? beat(t,2.35,3.13,4.46,5.3) : 0;
       rig.parent = base;

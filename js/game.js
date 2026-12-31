@@ -8108,7 +8108,7 @@ function render(dt) {
       tmpR[i] = _groundR[i]; tmpU[i] = _groundU[i]; tmpF[i] = _groundF[i];
     }
     basisMat(_groundR, _groundU, _groundF, tmpP, _groundMat);
-    dbgCam?.drawPark?.(c, _groundMat, smp2.hw);
+    dbgCam?.drawPark?.(c, _groundMat, smp2);
     // C2 visual suspension: advance the cosmetic chassis springs from existing
     // physics state + the road-surface height (tmpP[1]) and read back the small
     // clamped pitch/roll/heave offsets. Render-only — applied to the BODY basis
