@@ -185,6 +185,43 @@ test("GLXPost.uf3/uf4: skip an equal vector, re-upload a changed one", () => {
   assert.deepEqual(up, [["L", 1, 2, 3], ["L", 1, 2, 4], ["T", 1, 2, 3, 4]]);
 });
 
+test("GLX material pack: begin() uploads the per-layer scales and binds the arrays, once per pack (#14934 B2)", () => {
+  const h = bootGlx();
+  const albedo = h.gl.createTexture(), normal = h.gl.createTexture();
+  // uMatTexScale[mid] <= 0 means "layer absent": without this upload every layer renders procedural.
+  const frame = () => {
+    h.reset();
+    h.GLX.begin(h.frame({ tune: { matTexMix: 0.75 } }));
+    const g = h.gl, unitTex = {};
+    let unit = null;
+    for (const [name, a] of h.calls) {
+      if (name === "activeTexture") unit = a[0] - g.TEXTURE0;
+      else if (name === "bindTexture" && a[0] === g.TEXTURE_2D_ARRAY) unitTex[unit] = a[1];
+    }
+    const sent = (fn, u) => h.calls.filter((c) => c[0] === fn && c[1][0]?.name === u).map((c) => c[1][1]);
+    return { unitTex, scales: sent("uniform1fv", "uMatTexScale[0]").map((v) => Array.from(v)), mix: sent("uniform1f", "uMatTexMix"),
+      units: [...sent("uniform1i", "uMatAlbedoTex"), ...sent("uniform1i", "uMatNormalTex")] };
+  };
+  const bare = frame();
+  assert.deepEqual(bare.scales, [Array(17).fill(0)], "no pack: every layer absent");
+  assert.deepEqual(bare.mix, [0], "no pack: the mix is forced to 0");
+  assert.deepEqual(bare.units, [10, 11], "the samplers read units 10 and 11");
+
+  const scales = Array.from({ length: 17 }, (_, i) => (i ? i / 4 : 0));
+  h.GLX.setMaterialMaps({ albedo, normal, scales });
+  const live = frame();
+  assert.deepEqual(live.scales, [scales], "a new pack sends all 17 scales");
+  assert.deepEqual(live.mix, [0.75], "and opens the mix");
+  assert.equal(live.unitTex[10], albedo);
+  assert.equal(live.unitTex[11], normal);
+  assert.deepEqual(frame().scales, [], "the same pack is not re-sent");
+
+  h.GLX.setMaterialMaps(null);
+  const gone = frame();
+  assert.deepEqual([gone.scales, gone.mix], [[Array(17).fill(0)], [0]], "an unloaded pack turns every layer off again");
+  assert.ok(gone.unitTex[10] && gone.unitTex[10] !== albedo, "and a complete dummy replaces the freed array");
+});
+
 test("GLX sky: a 0 / negative size knob uploads 1e-3, an absent one the shipped 1 (#10308)", () => {
   const h = bootGlx();
   h.GLX.begin(h.frame());
