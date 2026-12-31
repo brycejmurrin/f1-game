@@ -606,6 +606,12 @@ test('measured launches require three clean baseline, A/A and candidate repeats;
  const s=h.T.summary();assert.equal(s.comparable,true);assert.equal(s.delta,0);assert.equal(s.groups.control.n,3);assert.ok(Math.abs(s.groups.baseline.spread-.2)<1e-10);
  assert.equal(h.T.record({mode:'launch',clean:true,score:1},h.context()),false,'duplicate settlement ignored');h.T.cancel();
 });
+// #15390 U12: equal scores per arm hide which way the delta subtracts.
+test('the measured delta is candidate minus baseline: a quicker candidate launch reads negative',async()=>{
+ const h=measuredFixture();h.begin();const scores={baseline:3,control:3,candidate:2.5};
+ for(const arm of Object.keys(scores))for(let i=0;i<3;i++){await h.T.attempt(arm);h.T.record({mode:'launch',clean:true,score:scores[arm]},h.context());}
+ const s=h.T.summary();assert.equal(s.comparable,true);assert.equal(s.groups.baseline.median,3);assert.equal(s.groups.candidate.median,2.5);assert.equal(s.delta,-.5);h.T.cancel();
+});
 test('each changed starting condition and missing conditions exclude receipts and suppress comparison',async()=>{
  for(const key of ['physics','car','parts','track','point','weather','tyres','fuel','energy','assists']){
   const h=measuredFixture();let next=h.context();h.begin(async()=>({ok:true,context:next}));await h.T.attempt('baseline');h.T.record({mode:'launch',clean:true,score:3},h.context());
