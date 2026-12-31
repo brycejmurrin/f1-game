@@ -138,6 +138,9 @@ test("gpu-census: the nightly skips an unchanged renderer, fail-safe; legs time 
   assert.match(gate.run, /PATHS="js\/render js\/lighting js\/track js\/circuits tools\/gfx vendor \.github\/workflows\/gpu-census\.yml"/);
   assert.match(gate.run, /event=schedule&status=success&branch=\$BRANCH&per_page=1/, "the base is the last GREEN nightly");
   assert.equal((gate.run.match(/echo "run=false"/g) || []).length, 2, "exactly two paths skip: an inherited push request, an unchanged nightly");
+  for (const id of ["validate", "split"]) {
+    assert.equal(wf.jobs.plan.steps.find((s) => s.id === id).if, "${{ steps.gate.outputs.run != 'false' }}", `${id} is skipped with the gate off`);
+  }
   assert.equal(wf.jobs.plan.permissions.actions, "read");
   assert.equal(wf.jobs.census.if, "${{ needs.plan.outputs.run != 'false' }}", "an empty gate output (dispatch) must run");
   // G3: each leg ends red inside the job's 30-min cap, so a hang names its leg

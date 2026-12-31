@@ -51,11 +51,12 @@ const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 const env = buildContext();
 const Tracks = env.Tracks;
 
-// The shipped function, given the three names it closes over.
+// The shipped functions, given the names they close over.
+const bankDy = new Function("Tracks", "_bankScratch", `${extractFn(SRC, "bankDy")}; return bankDy;`)(Tracks, { dy: 0, roll: 0 });
 const projectHazard = new Function(
-  "Tracks", "_smp", "HAZARD_Y_TOL",
+  "Tracks", "_smp", "HAZARD_Y_TOL", "bankDy",
   `${extractFn(SRC, "projectHazard")}; return projectHazard;`,
-)(Tracks, _smp, HAZARD_Y_TOL);
+)(Tracks, _smp, HAZARD_Y_TOL, bankDy);
 
 // Two deliberately-broken variants, to prove each half of the guard is what the
 // assertions below are actually detecting.
@@ -90,8 +91,9 @@ function build(id) {
 
 // consider()'s verdict, given a projection result and the body's height. Mirrors
 // js/physics/debris-pools.js hazards(): at road height AND inside the half-width.
+let _vt = null;   // the circuit under test
 const verdict = (pr, y) =>
-  Math.abs(y - _smp.p[1]) <= HAZARD_Y_TOL && Math.abs(pr.lat) <= (_smp.hw || 6);
+  Math.abs(y - _smp.p[1] - bankDy(_vt, pr.s, pr.lat)) <= HAZARD_Y_TOL && Math.abs(pr.lat) <= (_smp.hw || 6);
 
 // Place a settled body ON the road at arc sTrue, offset laterally, and ask a
 // policy where it is when seeded with `hint`. Returns {ok, s} plus the truth.
@@ -100,7 +102,8 @@ function probe(track, policy, sTrue, latF, hint) {
   const rl = Math.hypot(_b.r[0], _b.r[2]) || 1;
   const lat = latF * (_b.hw || 6);
   const x = _b.p[0] + _b.r[0] / rl * lat, z = _b.p[2] + _b.r[2] / rl * lat;
-  const y = _b.p[1] + 0.05;                      // resting on the surface
+  _vt = track;
+  const y = _b.p[1] + bankDy(track, sTrue, lat) + 0.05;   // resting on the surface, bank included (#16055)
   const truth = Tracks.project(track, x, z);
   Tracks.sample(track, truth.s, _smp);
   const okTruth = verdict(truth, y);
@@ -156,6 +159,7 @@ function track_sector_floor(track) { return track.total / 30; }   // ~3% of a la
 
 test("suzuka crosses itself, and the height test is what keeps the legs apart", () => {
   const track = build("suzuka");
+  _vt = track;
   const n = track.n, ds = track.total / n;
   // Find the crossover: the closest spatial approach between two points more
   // than one hint window (±16 nodes) apart in arc.
