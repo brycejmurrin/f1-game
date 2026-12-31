@@ -614,8 +614,9 @@ const DrivingCoachBody = (function () {
         : G.state !== "race" ? "Choose your next tyres once the race starts"
         : (pick ? "Next tyres: " + nextName(pick) + (selected && pick.id !== selected.id ? " · AUTO for current conditions" : "") : "Next tyres: Auto")
           + (G.player?.pitState && G.player.pitState !== "none" ? " · follow the pit lane" : " · drive into pit entry");
-      SettingRow.paint($("pm-pit-choice"), G.player && G.player.pitNext ? G.player.pitNext.id : "auto",
-        [["auto", autoLabel], ...G.pits.choices(G.player).map(r => [r.id, r.code + " · " + compoundName(r.id)])]);
+      const pitTyreChoices = G.pits.choices(G.player).reduce((a, r) => { if ("SMHIW".includes(r.code) && !a.seen.has(r.code)) { a.seen.add(r.code); a.out.push(r); } return a; }, { seen: new Set(), out: [] }).out, pitNext = G.player?.pitNext;
+      SettingRow.paint($("pm-pit-choice"), (pitNext && pitTyreChoices.find(r => r.id === pitNext.id || r.code === pitNext.code))?.id || "auto",
+        [["auto", autoLabel], ...pitTyreChoices.map(r => [r.id, r.code + " · " + (PIT_COMPOUND[r.code] && !compoundName(r.id).toLowerCase().startsWith(PIT_COMPOUND[r.code].toLowerCase()) ? PIT_COMPOUND[r.code] : compoundName(r.id))])]);
       SettingRow.disable($("pm-pit-choice"), !(G.player && G.tyres.on() && G.state === "race") || G.player.pitState === "box");
       if (note) {
         const e = G.player && G.tyres.on() && G.pits.estimate(G.player);
