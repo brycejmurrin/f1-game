@@ -7357,7 +7357,7 @@ test("selector preparation rejects stale requests, reuses the world, and waits f
   requests.shift().resolve(); await changed; assert.deepEqual(builds, [0, 0]);
 });
 
-test("selector retains a different circuit during compilation, then releases it and starts the stepped build without an idle wait", async () => {
+for (const dark of [false, true]) test(`selector retains a different circuit during compilation, then releases it and starts the stepped build without an idle wait (${dark ? "dark" : "bright"})`, async () => {
   const src = read("js/game.js"), previous = { id: "a", meshes: {} }, freed = [], builds = [];
   const photoRaceLens = { visit: 1 };
   let track = previous, builtTrackId = "a", builtTrackNight = false, builtGridSlots = 22, compiling = true, _menuFly = {};
@@ -7366,7 +7366,7 @@ test("selector retains a different circuit during compilation, then releases it 
   const gfx = { warming: () => compiling }, els = { select: { hidden: false } }, $ = () => ({ hidden: true });
   const menuKey = idx => [idx, raceTimeOfDay, raceWeather, 22].join("|"), fieldSize = () => 22;
   const buildKey = idx => [idx, false, 22].join("|");
-  const sessionDarkFor = () => false, trackBuildOpts = () => ({}), sceneryResident = () => false, bareStale = () => false;
+  const sessionDarkFor = () => dark, trackBuildOpts = () => ({}), sceneryResident = () => false, bareStale = () => false;
   const lit = [], applyRaceSettings = () => { lit.push(track.id); };
   const builtWorldFits = def => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) && builtGridSlots === fieldSize() && !bareStale();
   const PerfGov = { sentinelArm() {} }, Log = { warn() {} }, raceArmedSentinel = () => state === "race" || state === "count";
@@ -7400,7 +7400,7 @@ test("selector retains a different circuit during compilation, then releases it 
   assert.deepEqual(freed, [previous], "the real stepped loader releases the previous world once");
   assert.equal(photoRaceLens.visit, -1, "the released world cannot supply the starting photo lens");
   assert.deepEqual(builds, ["b"], "the next compile retry starts the stepped build directly");
-  assert.deepEqual(lit, ["b"], "a dry DEFAULT day gets the race's lighting pass once its world lands (#16156)");
+  assert.deepEqual(lit, dark ? [] : ["b"], "a dry DEFAULT day gets the race's lighting pass once its world lands; a dark one waits for its lamp bake (#16156)");
   assert.equal(_menuGate.ready, menuKey(1)); assert.strictEqual(_menuGate.track, track);
   assert.equal(track.id, "b"); assert.equal(_menuFly, null, "old flyby plans retire with their circuit");
 });

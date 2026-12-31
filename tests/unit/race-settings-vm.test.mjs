@@ -54,7 +54,7 @@ test("FULL is the circuit's own distance and differs between circuits", () => {
 test("TIME OF DAY names what DEFAULT resolves to on the picked circuit, and still stores \"default\" (#16156)", () => {
   const doc = g.sandbox.document, row = doc.getElementById("rs-time"), sel = doc.createElement("select");
   row.appendChild(sel);   // the inert DOM indexes the shell's ids without nesting them
-  const was = g.G.raceTimeOfDay, at = g.G.trackIdx;
+  const was = g.G.raceTimeOfDay, at = g.G.trackIdx, tt = g.G.timeTrial;
   try {
     g.G.raceTimeOfDay = "default";
     assert.ok(tracks().LIST.some((t) => t.night) && tracks().LIST.some((t) => !t.night));
@@ -67,7 +67,10 @@ test("TIME OF DAY names what DEFAULT resolves to on the picked circuit, and stil
     assert.deepEqual([...sel.children].slice(1, 5).map((o) => o.textContent), ["DAWN", "DAY", "DUSK", "NIGHT"]);
     assert.equal(sel.value, "default");
     assert.equal(g.G.raceTimeOfDay, "default");
-  } finally { row.removeChild(sel); g.G.raceTimeOfDay = was; g.G.trackIdx = at; }
+    const ids = () => { g.made.RaceSettings.buildRaceSettings(); return sel.children.map((o) => o.value); };
+    assert.equal(g.G.flow, "gp"); assert.equal(ids().at(-1), "sunset", "a solo GP keeps SUNSET → NIGHT");
+    g.G.timeTrial = true; assert.equal(ids().includes("sunset"), false, "a time trial has none");
+  } finally { row.removeChild(sel); g.G.raceTimeOfDay = was; g.G.trackIdx = at; g.G.timeTrial = tt; }
 });
 
 test("a lap count on the ladder survives a circuit change", () => {

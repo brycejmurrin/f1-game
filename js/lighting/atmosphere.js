@@ -227,7 +227,8 @@ function _applyRaceBody(tune = _tune) {
   // DEFAULT is a saved choice, not a look: it resolves here, once, to the circuit's DAY or NIGHT (#16156).
   const isNightSession = M4.isNight(G.raceTimeOfDay, G.track && G.track.def);
   const tod = G.raceTimeOfDay === "default" ? (isNightSession ? "night" : "day") : G.raceTimeOfDay;
-  const twilightDeck = (tod === "dusk" || tod === "dawn") && (wx.wet || wx.overcast);
+  const twilight = tod === "dusk" || tod === "dawn";
+  const twilightDeck = twilight && (wx.wet || wx.overcast);
   G.frameSky.rainBand = wx.rain ? 1 : 0;
   G.frameSky.stormFront = wx.storm ? 1 : 0;
   G.frameSky.dampAir = wx.wet && !wx.rain ? 1 : 0;
@@ -395,7 +396,7 @@ function _applyRaceBody(tune = _tune) {
     if (_env) {
       // Bryce, 2026-11-26 (#6910, "keep warm dusk/dawn"): a WILDCARD env never
       // replaces the warm formula ambient of an explicit dusk/dawn; only an exact key does.
-      const _warm = _env === Assets.env("*", tod) && (tod === "dusk" || tod === "dawn");
+      const _warm = twilight && _env === Assets.env("*", tod);
       if (_env.ambientSky && !_warm)    G.frame.ambientSky = _env.ambientSky.slice();
       if (_env.ambientGround && !_warm) G.frame.ambientGround = _env.ambientGround.slice();
       if (_env.skyZenith)  { G.frameSky.zenith  = _env.skyZenith.slice();  G.frame.skyZenith  = G.frameSky.zenith; }
@@ -512,7 +513,7 @@ function _applyRaceBody(tune = _tune) {
     if (G.frame.exposure == null || G.frame.exposure < _ovcFloor) G.frame.exposure = _ovcFloor;
     // Daytime overcast: grey the whole sky. A clear-sky blue zenith over it read as a
     // saturated blue band on every track (the 52-circuit weather survey).
-    if (tod === "day") {
+    if (!isNightSession && !twilight) {
       _dayWetGreyDeck(G, 0.85);
       // The distance haze must match the grey deck it now meets: the TOD's clear-sky
       // blue fog colour tinted far ground and towers blue under a grey sky.
@@ -553,10 +554,9 @@ function _applyRaceBody(tune = _tune) {
     // density laid a pale daylight wall against an orange or pink horizon. A
     // twilight fog is the horizon's own light, desaturated: its luminance with
     // the slight cool lift of the day grey, keeping 35 % of the horizon's hue.
-    const _twl = tod === "dusk" || tod === "dawn";
     const _hz = G.frameSky.horizon;
     const fc = isNightSession ? [0.09, 0.10, 0.13]
-      : _twl && _hz ? _twilightFog(_hz)
+      : twilight && _hz ? _twilightFog(_hz)
       : [0.74, 0.76, 0.78].map((v) => v * _weatherDaylightScale());
     G.frame.fogColor = fc;
     G.frame.sunColor = G.frame.sunColor.map((v) => v * _mute(0.6));
@@ -568,14 +568,14 @@ function _applyRaceBody(tune = _tune) {
     // the lamp-glow-in-fog mood. Dark sessions get a smaller floor.
     // Twilight keeps its own exposure (dusk 1.03, dawn 1.08): the 1.08 day floor
     // lifted a dusk fog brighter than a clear dusk.
-    const _fogFloor = isNightSession ? 0.95 : _twl ? 1.03 : 1.08;
+    const _fogFloor = isNightSession ? 0.95 : twilight ? 1.03 : 1.08;
     if (G.frame.exposure == null || G.frame.exposure < _fogFloor) G.frame.exposure = _fogFloor;
     // Daytime fog: same -- the zenith stayed clear-sky blue above a grey wall of fog.
-    if (!isNightSession && !_twl) {
+    if (!isNightSession && !twilight) {
       _dayWetGreyDeck(G, 0.85);
       // Seamless: the sky horizon IS the fog colour.
       G.frameSky.horizon = fc.slice(); G.frame.skyHorizon = G.frameSky.horizon;
-    } else if (_twl && G.frameSky.zenith) {
+    } else if (twilight && G.frameSky.zenith) {
       // Twilight fog (#2257): a saturated clear-dawn zenith sat over the pale fog bank
       // with a hard seam. Horizon = fog colour; the zenith keeps 15 % of its hue.
       G.frameSky.zenith = G.frameSky.zenith.map((v, i) => v + (fc[i] - v) * 0.85);

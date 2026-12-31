@@ -16,8 +16,9 @@ const WEATHERS = ["dry", "wet", "rain", "storm", "fog", "overcast"];
 const TODS = ["day", "default", "night", "dawn", "dusk"];
 
 /** @param {{ flood?: boolean, gfx?: object, files?: string[], stubs?: object }} [opts]
- *  files: extra real scripts loaded ahead of atmosphere.js; stubs: extra or replacement globals. */
-function boot({ flood = false, gfx = null, files = [], stubs = {} } = {}) {
+ *  files: extra real scripts loaded ahead of atmosphere.js; stubs: extra or replacement globals;
+ *  nightBand: _nightAmbientBand, which create() takes once, given the frame. */
+function boot({ flood = false, gfx = null, files = [], stubs = {}, nightBand = () => {} } = {}) {
   const sandbox = {
     console,
     Assets: { env: () => null },
@@ -38,7 +39,7 @@ function boot({ flood = false, gfx = null, files = [], stubs = {} } = {}) {
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     store: { get: (_k, d) => d, set() {} },
     satAdjust: (c) => c, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
-    isFloodActiveSession: () => flood, _nightAmbientBand() {},
+    isFloodActiveSession: () => flood, _nightAmbientBand: () => nightBand(G.frame),
     applyLightTune: (f, o) => ltStore.apply(f, o),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
@@ -1353,18 +1354,20 @@ test("DEFAULT lights every shipped circuit exactly like its explicit DAY or NIGH
     const n = ["default", "day", "night"].indexOf(tod) + 1, key = (id === "spa" ? "spa|" : "*|") + tod, v = n / 10 + (id === "spa" ? 0.05 : 0);
     return (envs[key] ||= { ambientSky: [v, v, v], ambientGround: [v, v, v], skyZenith: [v, v, v], skyHorizon: [v, v, v] });
   };
-  const opts = { files: ["js/fx/snow.js"], stubs: { Assets: { env } } };
+  const opts = { files: ["js/fx/snow.js"], stubs: { Assets: { env } }, nightBand: (frame) => { bands++; frame.ambientSky = [0.02, 0.03, 0.04]; } };
+  let bands = 0;
   const state = (G) => host({ frame: G.frame, sky: G.frameSky, cloudBase: G._cloudBase, flood: G._lastFloodEmit, flash: G._ltBase });
   // The same two sessions walk every circuit, so a value the previous one left behind shows up too.
   const auto = boot(opts), explicit = boot(opts);
-  for (const x of [auto, explicit]) x.G._nightAmbientBand = () => { x.G.frame.ambientSky = [0.02, 0.03, 0.04]; };
   const off = [];
   for (const def of defs) {
     const time = def.night ? "night" : "day";
     auto.G.track.def = explicit.G.track.def = def;
     auto.G.raceTimeOfDay = "default"; explicit.G.raceTimeOfDay = time;
     for (const weather of [...WEATHERS, "snow"]) {
+      bands = 0;
       for (const { G, atmo } of [auto, explicit]) { G.raceWeather = weather; atmo.applyRaceSettings(); atmo.applyRaceSettings(); atmo.tick(1 / 60); }
+      assert.equal(bands, def.night ? 4 : 0, `${def.id}|${weather}: the night ambient band runs once per night pass, DEFAULT included`);
       try { assert.deepEqual(state(auto.G), state(explicit.G)); } catch { off.push(`${def.id}|${weather}`); }
       assert.equal(auto.G.frameSky.stars, def.night ? 1 : 0, def.id);
     }
