@@ -2858,3 +2858,16 @@ test("results head pins SHARE CARD beside the headline (grid, not row wrap)", ()
   assert.equal(decl(ov, "#res-race-card", "grid-row"), "1", "SHARE CARD sits on the headline row");
   assert.equal(decl(ov, "#res-race-card", "grid-column"), "2");
 });
+
+test("a GRAPHICS row's grey note does not widen its label, so the arrows stay in the column (#16080)", () => {
+  const label = "#pm-panel-graphics .set-row > .tune-label";
+  const note = `${label} > [data-dep-reason]:not([hidden])`;
+  const settings = css("css/settings.css"), controls = css("css/settings-controls.css");
+  assert.equal(decl(settings, label, "flex-basis"), "max-content", "RESOLUTION still reserves its own text width");
+  assert.equal(decl(settings, label, "display"), "block", "a flex label adds the note's width to the name's");
+  assert.equal(decl(controls, note, "display"), "block", "the note takes its own line under the name");
+  assert.equal(decl(controls, note, "width"), "min-content", "the note asks for its longest word only");
+  assert.equal(decl(controls, note, "min-width"), "100%", "and still wraps across the whole label");
+  assert.equal(decl(controls, note, "overflow-wrap"), "break-word", "anywhere would split RESOLUTION mid-word");
+  assert.equal(decl(controls, "[data-dep-reason][hidden]", "display"), "none", "a hidden note stays hidden");
+});
