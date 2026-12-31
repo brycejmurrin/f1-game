@@ -1042,8 +1042,10 @@ function create(G) {
       for (const a2 of Career.freeAgents()) {
         if (a2.code === h.code) continue;   // renew through the offer; a poached driver has left
         const b2 = el("button", "cr-seat");
+        // The pace the race will use: asked with the team's tier, as NEW CAREER does.
+        const r2 = DriverRatings.get(a2.code, (teamById(c.team) || {}).tier ?? 2);
         b2.append(el("span", "cr-seat-role", a2.name),
-          el("span", "cr-seat-who", I18n.n(a2.ask) + " cr / round"));
+          el("span", "cr-seat-who", "PACE " + r2.pace + " · CRAFT " + r2.craft + " · " + I18n.n(a2.ask) + " cr / round"));
         if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.cashNote(b2, 0, a2.ask);
         b2.onclick = () => {
           if (!Career.hireDriver(a2.code, 1)) { saveRefused(); return; }
@@ -1409,7 +1411,12 @@ function create(G) {
         Career.AMBITION[Career.ambitionOf({ ambition: c.goalResult.ambition })].name
         + " · " + (c.goalResult.label
           || Career.goalLabel({ type: c.goalResult.type, value: c.goalResult.value }))));
-      g.appendChild(row("You finished", "P" + c.goalResult.pos));
+      // A team goal is judged on the constructors' place (career.js), so say that
+      // place: the year card's past.cPos. Never the driver's; no figure if it is missing.
+      if (c.goalResult.type === "teamPos") {
+        if (past && Number.isInteger(past.cPos) && past.cPos > 0)
+          g.appendChild(row("Team finished", "P" + past.cPos));
+      } else g.appendChild(row("You finished", "P" + c.goalResult.pos));
       g.appendChild(el("div", "cg-p", c.goalResult.met
         ? "Target met. Your reputation is up, and the paddock noticed."
         : "Target missed. Your reputation is down, and the seats that will talk "

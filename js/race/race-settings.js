@@ -361,6 +361,7 @@ const RaceSettings = (function () {
       const rsTitle = $("dlg-racesettings");
       if (rsTitle) {
         rsTitle.dataset.eventName = eventName;
+        rsTitle.dataset.flow = G.flow;   // SettingDeps words the GRID lock by it (#16081 K2)
         rsTitle.textContent = dailyLabel || sheetTitle({
           netRoom, practice, timeTrial: tt, matched, qualifies,
         });

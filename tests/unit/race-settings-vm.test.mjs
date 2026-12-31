@@ -1237,3 +1237,12 @@ test("a saved one-off revchamp grid seeds the championship rule and runs as tier
   const h = await createGame({ track: null, storage: { raceGrid: "revchamp", champGrid: null } });
   try { assert.deepEqual([h.G.raceGrid, h.G.champGrid], ["tier", "revchamp"]); } finally { h.close(); }
 });
+
+test("#16081 K2: the sheet is stamped with the flow, so the GRID lock can word itself", () => {
+  const stamped = ["gp", "season", "career"].map((flow) => {
+    const h = sheet({ flow });
+    h.at("spa");
+    return h.G.$("dlg-racesettings").dataset.flow;
+  });
+  assert.deepEqual(stamped, ["gp", "season", "career"]);
+});

@@ -727,3 +727,16 @@ test("a blocked TEST MIX says SOUND is off only when it is", () => {
     assert.deepEqual(reasons, [text], `SOUND aria-pressed=${pressed}`);
   }
 });
+
+test("#16081 K2: the locked GRID row names the career's rule, not a screen a career never uses", () => {
+  const why = (flow) => {
+    const h = boot(), title = h.el("h2", "dlg-racesettings");
+    if (flow) title.dataset.flow = flow;
+    const [c] = buildTarget(h, "rs-quali");
+    c.disabled = true;
+    h.Deps.refresh();
+    return h.d.getElementById(c.getAttribute("aria-describedby")).textContent;
+  };
+  assert.deepEqual([why("career"), why("season"), why("")],
+    ["Career races always use qualifying", "Set by SEASON SETUP", "Set by SEASON SETUP"]);
+});
