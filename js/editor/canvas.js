@@ -444,6 +444,7 @@ const DesignerCanvas = (function () {
           press = null;
           if (out && (moved || inserted)) { if (hooks.onChange) hooks.onChange(out, kind); }
           else if (hooks.onPick) hooks.onPick(dragI, { shiftKey: pickShift, altKey: !!ev.altKey });
+          inserted = false; moved = false; preIns = null;   // finished: a later cancel has no insert to abandon (#16185)
           dragI = -1; dragGroup = null; dragOrigins = null; drag0 = null; render();
           paintCursor();
           return;
@@ -486,7 +487,7 @@ const DesignerCanvas = (function () {
     function reset() {
       cancelHold();
       pointers.clear(); taps = []; last = null; press = null;
-      work = null; path = null; pinch0 = null; mode = "none"; dragI = -1; inserted = false; moved = false; stale = false; hover = -1;
+      work = null; path = null; pinch0 = null; mode = "none"; dragI = -1; inserted = false; moved = false; preIns = null; stale = false; hover = -1;
       dragGroup = null; dragOrigins = null; drag0 = null;
       render();
       notifyIdle();

@@ -260,3 +260,9 @@ test("a closed, fitting or nested tools disclosure gets no fade (#14227)", () =>
   assert.deepEqual(drawerRig({ scrollHeight: 100 }).cue(), [], "every row fits");
   assert.deepEqual(drawerRig({ nested: true }).cue(), [], "Help and reset sits inside the rows, which already fade");
 });
+
+test("SCREENS watches #learn's hidden flip (#16082 M1)", () => {
+  const m = src.match(/const SCREENS = ([\s\S]*?);/);
+  assert.ok(m, "SCREENS");
+  assert.ok(m[1].includes("#learn"), "LEARN is built on first open, so refresh() must stand in for the flip");
+});

@@ -741,7 +741,7 @@ test("#13592 rivalHeat/mateRel/rivalHeatId: absent stays absent, junk clamps, no
 // #14980: a stale cached shell opening a save the current build wrote at the SAME version. The version gate
 // passes, migrateCareer filters the unknown team in memory, and the boot's persistMigrations() wrote that
 // filtered shape back: the player was moved to Haas on disk and an updated build could not bring the team back.
-function bootCareer(raw, extraTeam) {
+function bootCareer(raw, extraTeam, extraPart) {
   const disk = new Map([["apex26.career.driver.0", raw], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
   const ctx = vm.createContext({
     Math, JSON, Object, Array, Number, String, Date, Set, Map, Promise, isNaN, isFinite, parseInt, console,
@@ -754,6 +754,7 @@ function bootCareer(raw, extraTeam) {
     Parts: { CATALOG: [{ id: "engine", options: [{ id: "stock" }] }], getFactorySetup: () => ({}), getCost: () => 0 },
   });
   if (extraTeam) ctx.Teams.LIST.push({ ...ctx.Teams.LIST[0], id: extraTeam });
+  if (extraPart) ctx.Parts.CATALOG[0].options.push({ id: extraPart });
   seedSaveMigrate(ctx);
   for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js",
     "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
@@ -774,16 +775,22 @@ test("a stale build keeps a pending offer from a team it does not know for the n
   assert.deepEqual(newer.ids, ["haas", "newteam27"]);
   assert.deepEqual(stale.ids, ["haas"]);
   assert.deepEqual(boot(stale.bytes, "newteam27").ids, newer.ids);
-  assert.equal(stale.bytes, newer.bytes);
+  assert.deepEqual(JSON.parse(stale.bytes).kept, { offers: [{ teamId: "newteam27", years: 2, salary: 400 }] }, "the stale build carries it");
 });
-test("a current-version save naming an unknown team or part is not rewritten at boot (#14980)", () => {
+test("a current-version save naming an unknown team is not rewritten at boot (#14980); an unknown part is kept in it (#16165)", () => {
   const { V } = bootCareer("null");
   const body = (extra) => JSON.stringify({ ...populatedCareerBody({ v: V }), team: "haas", owned: [], fitted: {}, ...extra }, null, 1);
-  for (const extra of [{ team: "newteam27" }, { owned: ["stock", "part-from-2027"] }, { fitted: { engine: "part-from-2027" } }]) {
-    const raw = body(extra), h = bootCareer(raw);
+  {
+    const raw = body({ team: "newteam27" }), h = bootCareer(raw);
     const c = h.Career.persistMigrations();
     assert.equal(c.team, "haas", "the session still plays a team this build knows");
-    assert.equal(h.disk.get("apex26.career.driver.0"), raw, "disk bytes unchanged: " + JSON.stringify(extra));
+    assert.equal(h.disk.get("apex26.career.driver.0"), raw, "disk bytes unchanged");
+  }
+  for (const extra of [{ owned: ["stock", "part-from-2027"] }, { fitted: { engine: "part-from-2027" } }]) {
+    const h = bootCareer(body(extra));
+    h.Career.persistMigrations();
+    const saved = h.disk.get("apex26.career.driver.0");
+    assert.ok(JSON.stringify(JSON.parse(saved).kept).includes("part-from-2027"), "the id is still on disk: " + saved);
   }
   // Leaving the slot untouched (picking another career) is housekeeping, not the player's change.
   const away = bootCareer(body({ team: "newteam27" })), kept = away.disk.get("apex26.career.driver.0");
@@ -803,9 +810,7 @@ test("a current-version save naming an unknown team or part is not rewritten at 
 test("#16044 V1: a player's own save never overwrites a career a newer build wrote", () => {
   const { V } = bootCareer("null"), key = "apex26.career.driver.0";
   const body = (extra) => JSON.stringify({ ...populatedCareerBody({ v: V }), team: "haas", owned: [], fitted: {}, aiParts: {}, ...extra }, null, 1);
-  for (const extra of [{ team: "newteam27" }, { offers: [{ teamId: "newteam27", years: 1, salary: 9 }] },
-    { owned: ["stock", "part-from-2027"] }, { fitted: { engine: "part-from-2027" } },
-    { aiParts: { haas: { owned: ["part-from-2027"], fitted: null } } }]) {
+  for (const extra of [{ team: "newteam27" }]) {
     const raw = body(extra), label = JSON.stringify(extra), h = bootCareer(raw);
     const c = h.Career.persistMigrations();
     h.Career.engage(true);
@@ -830,6 +835,91 @@ test("#16044 V1: a player's own save never overwrites a career a newer build wro
   h.Career.save();
   assert.equal(h.Career.saveStatus().ok, true);
   assert.equal(JSON.parse(h.disk.get(key)).money, 4321);
+});
+
+// #16165: what this build cannot name is carried in `career.kept` and put back, so nothing is locked and nothing is lost.
+const PART = "part-from-2027", TEAM = "newteam27", SLOT0 = "apex26.career.driver.0";
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const keptBody = (extra) => JSON.stringify({ ...populatedCareerBody({ v: bootCareer("null").V }), team: "haas", owned: [], fitted: {}, aiParts: {}, offers: [], ...extra });
+/** One session of a build: boot, change the career, save. Returns the career and the bytes it left. */
+function session(bytes, { knows = false, play } = {}) {
+  const h = bootCareer(bytes, knows ? TEAM : null, knows ? PART : null);
+  const c = h.Career.persistMigrations();
+  h.Career.engage(true);
+  if (play) play(c, h.Career);
+  h.Career.save();
+  assert.deepEqual({ ...h.Career.saveStatus() }, { ok: true, durable: true, reason: null });
+  assert.equal(h.Career.newerSave(), false);
+  return { c: plain(h.Career.data()), bytes: h.disk.get(SLOT0), Career: h.Career };
+}
+const UNKNOWN = {
+  owned: [{ owned: ["stock", PART] }, (c) => c.owned.includes(PART)],
+  fitted: [{ fitted: { engine: PART } }, (c) => c.fitted.engine === PART],
+  "rival owned": [{ aiParts: { haas: { owned: [PART], fitted: null } } }, (c) => c.aiParts.haas.owned.includes(PART)],
+  "rival fitted": [{ aiParts: { haas: { owned: [], fitted: { engine: PART } } } }, (c) => c.aiParts.haas.fitted?.engine === PART],
+  "rival shelved": [{ aiParts: { haas: { owned: [], fitted: null, shelved: { engine: PART } } } }, (c) => c.aiParts.haas.shelved?.engine === PART],
+  offer: [{ offers: [{ teamId: "haas", years: 1, salary: 5 }, { teamId: TEAM, years: 2, salary: 9 }] },
+    (c) => c.offers.some((o) => o.teamId === TEAM && o.years === 2 && o.salary === 9)],
+};
+
+test("#16165: an unknown part or offer saves normally, and the build that knows it gets it back with the money", () => {
+  for (const [name, [extra, has]] of Object.entries(UNKNOWN)) {
+    const old = session(keptBody(extra), { play: (c) => { c.money = 4321; } });
+    assert.equal(has(old.c), false, name + ": this build does not play an id it cannot name");
+    const back = session(old.bytes, { knows: true });
+    assert.equal(has(back.c), true, name + ": restored");
+    assert.equal(back.c.money, 4321, name);
+    assert.equal("kept" in back.c, false, name + ": nothing left to keep");
+  }
+});
+
+test("#16165: a part fitted since then wins over the kept one, and stays the winner", () => {
+  const old = session(keptBody({ owned: ["stock", PART], fitted: { engine: PART } }), { play: (c) => { c.fitted = { ...c.fitted, engine: "stock" }; } });
+  const back = session(old.bytes, { knows: true });
+  assert.equal(back.c.fitted.engine, "stock");
+  assert.ok(back.c.owned.includes(PART), "the research is still owned");
+  // Seen by the old build again first, with the choice then cleared: the kept fit is gone for good.
+  const again = session(session(old.bytes).bytes, { play: (c) => { delete c.fitted.engine; } });
+  assert.equal(session(again.bytes, { knows: true }).c.fitted.engine, undefined);
+  const rival = session(keptBody(UNKNOWN["rival fitted"][0]), { play: (c) => { c.aiParts.haas.fitted = { engine: "stock" }; } });
+  assert.equal(session(rival.bytes, { knows: true }).c.aiParts.haas.fitted.engine, "stock");
+});
+
+test("#16165: a never-known id survives ten load and save rounds without growing the save", () => {
+  const all = { owned: ["stock", PART, PART], fitted: { engine: PART, wing27: "w1" }, offers: UNKNOWN.offer[0].offers,
+    aiParts: { haas: { owned: [PART], fitted: { engine: PART }, shelved: { engine: PART } } } };
+  const first = session(keptBody(all)).bytes;
+  let bytes = first;
+  for (let i = 0; i < 10; i++) bytes = session(bytes).bytes;
+  assert.equal(bytes, first);
+  assert.deepEqual(JSON.parse(bytes).kept, { owned: [PART], fitted: { engine: PART, wing27: "w1" },
+    aiParts: { haas: { owned: [PART], fitted: { engine: PART }, shelved: { engine: PART } } }, offers: [{ teamId: TEAM, years: 2, salary: 9 }] });
+});
+
+test("#16165: signing a deal ends the kept offers; re-signing with the same team leaves the kept parts", () => {
+  const old = session(keptBody({ ...UNKNOWN.offer[0], owned: [PART] }));
+  assert.deepEqual(Object.keys(old.c.kept).sort(), ["offers", "owned"]);
+  assert.ok(old.Career.acceptOffer(0), "the known offer is signed");
+  assert.deepEqual(plain(old.Career.data().kept), { owned: [PART] });
+  const stale = plain(old.Career.data());
+  load().dropKept(stale, "owned", "fitted");   // what acceptOffer does on a move
+  assert.equal("kept" in stale, false, "an emptied record leaves the save");
+});
+
+test("#16165: a damaged kept record is cleaned, never trusted", () => {
+  for (const kept of ["x", 7, [], null, { owned: "x", fitted: [], aiParts: 3, offers: {} },
+    { owned: [null, 5, "", "x".repeat(65)], fitted: { engine: {} }, aiParts: { haas: null }, offers: [null, {}, { teamId: 4 }] }])
+    assert.equal("kept" in session(keptBody({ kept })).c, false, JSON.stringify(kept));
+  const many = session(keptBody({ owned: Array.from({ length: 2000 }, (_, i) => "p" + i) }));
+  assert.equal(many.c.kept.owned.length, 256);
+});
+
+test("#16165: unknown keys at the top level and in deal, offers, obj and results survive a load", () => {
+  const n = { n27: { a: [1] } };
+  const c = session(keptBody({ ...n, deal: { left: 1, years: 1, salary: 1, bonusPt: 0, ...n }, offers: [{ teamId: "haas", years: 1, salary: 5, ...n }],
+    obj: { type: "finish", value: 3, ...n }, results: [{ r: 0, p: 4, pts: 12, ...n }] })).c;
+  for (const [name, o] of Object.entries({ top: c, deal: c.deal, offer: c.offers[0], obj: c.obj, result: c.results[0] }))
+    assert.deepEqual(o.n27, n.n27, name);
 });
 
 test("#14982: a roster row without a string name and code is no hire; a named row keeps its number", () => {

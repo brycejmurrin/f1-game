@@ -61,3 +61,21 @@ test("banking a non-finite score keeps the saved best and completed count", () =
     assert.deepEqual(JSON.parse(JSON.stringify(MS.read(store, "spa:lap"))), { best: 80, completed: 1 }, `bank(${bad}) keeps the best`);
   }
 });
+
+// #16165: entries() reads an unknown version as empty, so the next drill replaced a newer build's record.
+test("a newer build's mastery record is byte-identical after a finished drill; version 1 still banks", () => {
+  const boot = (raw) => {
+    const data = new Map([["circuitMastery", raw]]);
+    return { data, get: (k, d) => (data.has(k) ? data.get(k) : d), set: (k, v) => data.set(k, v) };
+  };
+  const newer = { version: 2, entries: [{ key: "spa:lap", best: 80, completed: 3, medal: "gold" }], extra: 1 }, before = JSON.stringify(newer);
+  const s2 = boot(newer);
+  assert.equal(MS.bank(s2, "spa:lap", 70), false);
+  assert.equal(JSON.stringify(s2.data.get("circuitMastery")), before);
+  const s1 = boot({ version: 1, entries: [{ key: "spa:lap", best: 80, completed: 3 }] });
+  assert.equal(MS.bank(s1, "spa:lap", 70), true);
+  assert.equal(s1.data.get("circuitMastery").entries[0].best, 70);
+  const s0 = boot({ entries: [{ key: "spa:lap", best: 80, completed: 3 }] });   // unversioned: read as empty, replaced
+  assert.equal(MS.bank(s0, "spa:lap", 90), false);
+  assert.equal(JSON.stringify(s0.data.get("circuitMastery")), JSON.stringify({ version: 1, entries: [{ key: "spa:lap", best: 90, completed: 1 }] }));
+});

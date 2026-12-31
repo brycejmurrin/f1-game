@@ -65,6 +65,9 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
   notification drain go through `tools/ci/orch-launch.mjs` and one subagent ([`routines.md`](routines.md) §Launch,
   archive and notifications): one line per session in your context, never the brief or the session record.
+- **One coding helper beside a local floor** (retro #16116 row 3: four helpers and a floor on the 4-core box, 94 of 307
+  files in 24 min): batch fixes go to separate worker sessions, never to several helpers on your own machine. While a
+  local floor runs there, at most one helper that edits or runs tests runs beside it; read-only helpers do not count.
 - One Claude Link window per wave: ONE bridge `drive` run for every pending device check, every physical step up
   front; post each PR's `device check:` comment yourself (skill `phone-bridge`).
 - A TAKEOVER brief states evidence (lease line, newest commit and comment time), not a verdict; post the `ADOPT:` line
@@ -101,8 +104,8 @@ top-down and stops at the first row the counts refuse; the status page prints th
    whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
    `admitOverride {words, at}` (his N wins) and launch, never ask again. `brief.mjs render --admit 0` refuses the rest.
 4. **Hunters**: on request (D-#13312), or at night from [routines.md](routines.md) §NIGHT within its caps
-   (D-#16076). By day: Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
-   flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
+   (D-#16076), sized and priced by [hunter.md](../../fleet/references/hunter.md) §Wave size. By day:
+   Bryce asks, or you cite a signal (a confirmed tip red, a quarantined flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
    The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`
    [hunter.md](../../fleet/references/hunter.md) §Slice kind). The newest escape trace (`TASK retro-escape-<window>`,
    fleet retro.md §Escape trace) names which kinds come first.
@@ -187,6 +190,7 @@ STOP AT: start+100k (the worker cap, rotation.md §Threshold; start+<N>k: a cont
 ROOM: ~<N>k of work before STOP AT (the fitted cap less the launch: first turn + the skills it loads; retro #13753 R1, `brief.mjs fit`), ~<rows> Plan rows; read a red with ci-watch.mjs --once --failures-only --tests
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]
+HELPER RULES: <printed with SUBAGENTS: the three rules, with the allowed form of each, to paste at the top of every helper prompt>
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
 LAUNCH: (create_session metadata; not part of the sent text)

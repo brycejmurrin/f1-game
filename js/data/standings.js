@@ -135,7 +135,10 @@ const DataStandings = (function () {
       return both().then((cur) => {
         const y = F1API.season ? +F1API.season() : NaN;
         if (any(cur) || !(y > 1950)) return cur;
-        return both(y - 1).then((prev) => (any(prev) ? prev : cur), () => cur);
+        return both(y - 1).then((prev) => (any(prev) ? prev : cur), (err) => {
+          if (err && err.cancelled) throw err;   // not an answer: the hub loads the tab again (#16185)
+          return cur;
+        });
       }).then((t) => {
         const tag = t.year != null ? "LAST SEASON · " + t.year + " FINAL" : "";
         const wrap = el("div", "dh-tabbody dh-standings");
