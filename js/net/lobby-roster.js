@@ -182,11 +182,12 @@ const LobbyRoster = (function () {
       _fitted.add(car);
     }
   }
-  // The parts a friend sent, or null. Resolved through Parts first (an unknown or locked id becomes a real
-  // option); an over-budget set is refused whole, as the lobby's modsFromProfile refuses its numbers.
+  // The parts a friend sent, or null = the works car: an over-budget set, or one naming an option this build does
+  // not have (resolveSetup would fit the catalog DEFAULT, not the works part). A locked id resolves to its equivalent.
+  const known = (parts) => Parts.CATALOG.every((c) => parts[c.id] == null || c.options.some((o) => o.id === parts[c.id]));
   function peerParts({ parts, team: id }, team) {
     try {
-      return parts && id === team.id && Parts.getCost(parts, team) <= Parts.freeBudget(team) ? Parts.resolveSetup(parts, team).ids : null;
+      return parts && id === team.id && known(parts) && Parts.getCost(parts, team) <= Parts.freeBudget(team) ? Parts.resolveSetup(parts, team).ids : null;
     } catch (e) { return null; }
   }
 

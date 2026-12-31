@@ -114,13 +114,19 @@ test("WATCH: following a car never changes any car's paint or parts, whatever th
   const car = (code) => g.G.cars.find((c) => c.code === code);
   frames();
   const first = looks(), firstStamps = stamps();
+  const Parts = vm.runInContext("Parts", g.ctx), setParts = draw.setPlayerParts;
+  let worn = null;
+  draw.setPlayerParts = (vt, key) => { worn = vt; return setParts(vt, key); };
   for (const code of ["LEC", "RUS", "LEC"]) {
+    worn = null;
     g.G.followCar(car(code));
+    assert.deepEqual({ ...worn?._ids }, { ...Parts.getFactorySetup(car(code).team) }, "the followed car's wheels are its own works set, not the last car's: " + code);
     frames();
     assert.equal(g.G.player.code, code);
     assert.deepEqual(looks(), first, "following " + code);
     assert.deepEqual(stamps(), firstStamps, "no car's parts stamp moves, following " + code);
   }
+  draw.setPlayerParts = setParts;
   assert.ok(firstStamps.every((s) => s.length === 3), "every car is a factory build: " + firstStamps);
   assert.ok(builds.length > 0 && atlases.some((a) => a.isP), "the followed cars were built");
   for (const t of [mercedes, ferrari]) {
