@@ -423,7 +423,9 @@
         rings: [
           [130, 50, 130, 34, 12, 4, [0.14, 0.36, 0.16]],   // plantation canopy wall
           [220, 40, 170, 44, 16, 6, [0.12, 0.31, 0.15]],
-          [370, 26, 220, 70, 44, 26, [0.24, 0.34, 0.28]],  // limestone hills
+          // The limestone crests need 243 m at the outer radius plus
+          // overlap for parallax from T1. Shorter spans cut sky wedges.
+          [370, 26, 260, 70, 44, 26, [0.24, 0.34, 0.28]],
         ],
       });
       {
