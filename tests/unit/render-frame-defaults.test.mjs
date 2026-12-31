@@ -86,8 +86,20 @@ test("TLX uploads each frame default to its lit uniform, and its background fall
     const v = lit.uniforms[u[1].toLowerCase() + u.slice(2)].value;
     assert.deepEqual(typeof v === "number" ? [v] : v.toArray(), DEFAULTS[k], `TLX ${u} for a frame without ${k}`);
   }
-  // tlx.js needs a real three renderer to run begin(): its one default (the scene background) stays a source read.
-  assert.match(read("js/render/three/tlx.js"), /PostCommon\.frameDefault\(frame, "fogColor"\)/, "TLX background without skyZenith");
+  // begin() needs a real three renderer, so only its background block runs: the statements down to setRGB, verbatim.
+  const tlx = read("js/render/three/tlx.js");
+  const a = tlx.indexOf("const z = frame && frame.skyZenith;"), end = "scene.background.setRGB(f[0], f[1], f[2]);";
+  const b = tlx.indexOf(end, a);
+  assert.ok(a > 0 && b > a && b - a < 400, "tlx.js begin(): the background block moved; re-pin this slice");
+  const background = (frame) => {
+    let rgb = null;
+    vm.runInNewContext(tlx.slice(a, b + end.length), { frame, PostCommon: P, scene: { background: { setRGB: (...c) => { rgb = c; } } } },
+      { filename: absSrc("js/render/three/tlx.js") });
+    return rgb;
+  };
+  assert.deepEqual(background(OTHER), OTHER.skyZenith, "TLX background is the frame's skyZenith");
+  assert.deepEqual(background({ fogColor: OTHER.fogColor }), OTHER.fogColor, "TLX background without skyZenith is the frame's fog");
+  assert.deepEqual(background(MISSING), DEFAULTS.fogColor, "TLX background without either is the fog default");
 });
 
 test("GLX, TLX and TSL read PostCommon, not their own copies; WGX stays frozen with its own fogColor", () => {

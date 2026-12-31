@@ -679,7 +679,7 @@ test("the sun-glint knee and the world env-probe reflection reach every backend"
   assert.ok(knob && knob.def === 4.0 && knob.min === 1 && knob.u === "uSpecKnee", "specKnee knob: def 4, min 1 (= the old cap), u uSpecKnee");
   assert.match(read("js/render/glx/glx.js"), /uf1\(litU\.uSpecKnee,\s*_litUf,\s*"specKnee",\s*PostCommon\.knob\(T, "specKnee"\)\)/, "GLX uploads uSpecKnee (TUNE_DEFS def 4, #6499)");
   assert.match(tlx, /uf1\(U\.specKnee, k\("specKnee"\)\)/, "TLX updates U.specKnee");
-  // WGX packs params4.w (float 83): webgpu-lifecycle.test.mjs runs it ("WGX packs every shared lit knob").
+  assert.match(read("js/render/webgpu/wgx.js"), /d\[83\] = \(T && T\.specKnee != null\) \? T\.specKnee : 4\.0;/, "WGX packs params4.w");
   // the probe in the world env block, faded over the same 60..150 m on all three
   for (const [name, src, re] of [
     ["GLX", glx, /probeW = clamp\(uEnvStr, 0\.0, 1\.0\) \* clamp\(1\.0 - \(vDist - 60\.0\) \/ 90\.0, 0\.0, 1\.0\)/],
