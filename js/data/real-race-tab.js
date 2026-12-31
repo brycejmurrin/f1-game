@@ -37,6 +37,7 @@ const DataRealRace = (function () {
     let bodyFetch = 0;
     let requestGen = 0, replayUi = null, traceError = "", partialTraces = null, traceWork = Promise.resolve();
     let driveAction = null;
+    let optionsOpen = false, shapeWatch = null;   // MORE OPTIONS: its state outlives a repaint; one observer per painted card
     let queuedGo = null;   // latest playback request for this session, kept through a failed download
     // A download OR the script-body fetch leaves queued OpenF1 requests in the
     // transport's FIFO that every other tab would wait behind (15 s timeouts and
@@ -51,6 +52,7 @@ const DataRealRace = (function () {
       bodyFetch = 0;
       refreshing = null;
       ++bodyGen; ++requestGen;
+      if (shapeWatch) { shapeWatch.disconnect(); shapeWatch = null; }
       loading = queuedGo = replayUi = driveAction = null;
       traceError = "";
       if (!keepTraces) traces = null;
@@ -576,6 +578,7 @@ const DataRealRace = (function () {
       driveCard.appendChild(driveAction);
       // Distance controls belong to driving; WATCH always uses the real race clock.
       const pills = el("div", "dh-rounds");
+      pills.setAttribute("role", "group"); pills.setAttribute("aria-label", "Race distance");
       DISTANCES.forEach((f) => {
         const n = Math.max(1, Math.round(script.laps * f));
         const b = el("button", "dh-pill" + (f === distance ? " active" : ""), f === 1 ? n + " LAPS (FULL)" : n + " LAPS");
@@ -584,7 +587,6 @@ const DataRealRace = (function () {
         b.addEventListener("click", () => { if (f !== distance) { distance = f; clear(slot); paint(script, slot, keepView); } });
         pills.appendChild(b);
       });
-      driveCard.appendChild(pills);
       slot.appendChild(driveCard);
 
       const watchCard = el("section", "dh-livecard");
@@ -594,9 +596,10 @@ const DataRealRace = (function () {
       watchCard.appendChild(replayRow(script, slot));
       const pickRow = el("div", "dh-pick-fields");
       pickRow.appendChild(driverField); pickRow.appendChild(watchCameraPicker());
-      watchCard.appendChild(pickRow);
       slot.appendChild(watchCard);
-      slot.appendChild(pitDuelCard(script, slot, seats));
+      const duelHome = el("div"), duel = pitDuelCard(script, slot, seats);
+      slot.appendChild(duelHome);
+      placeOptions({ pills, pickRow, duel }, { driveCard, watchCard, duelHome });
       const story = el("details"); story.appendChild(el("summary", "adv-more-btn", "RACE STORY · EVERY LAP, PASS & PIT STOP"));
       story.appendChild(lapList(script, slot, bindDrive)); slot.appendChild(story);
 
@@ -662,6 +665,35 @@ const DataRealRace = (function () {
         });
       };
       source.appendChild(refresh); source.appendChild(status); slot.appendChild(source);
+    }
+
+    /** An upright phone keeps only the main buttons on the first screen: distance, driver, camera and
+     *  the pit duel go in one MORE OPTIONS fold. Every other layout keeps each in its own card.
+     *  Follows a rotation; body[data-shape] / [data-width] are the flags css/data.css reads. */
+    function placeOptions(parts, home) {
+      const fold = el("details");
+      fold.dataset.hubPart = "race-options";
+      fold.appendChild(el("summary", "adv-more-btn", "MORE OPTIONS · LAPS, DRIVER, CAMERA"));
+      fold.open = optionsOpen;
+      fold.addEventListener("toggle", () => { optionsOpen = fold.open; });
+      home.duelHome.appendChild(fold);
+      const page = typeof document !== "undefined" ? document.body : null;
+      let folded = null;
+      const place = () => {
+        const next = !!page && page.dataset.shape === "tall" && page.dataset.width === "narrow";
+        if (next === folded) return;
+        folded = next; fold.hidden = !next;
+        (next ? fold : home.driveCard).appendChild(parts.pills);
+        (next ? fold : home.watchCard).appendChild(parts.pickRow);
+        (next ? fold : home.duelHome).appendChild(parts.duel);
+      };
+      place();
+      if (shapeWatch) shapeWatch.disconnect();
+      shapeWatch = null;
+      if (page && typeof MutationObserver === "function") {
+        shapeWatch = new MutationObserver(place);
+        shapeWatch.observe(page, { attributes: true, attributeFilter: ["data-shape", "data-width"] });
+      }
     }
 
     function jumpIn(script, code, lap) {
