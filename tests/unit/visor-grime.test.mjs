@@ -168,7 +168,7 @@ const TEAR_PRESS = {
   phone: () => { const h = boot(); return { h, press() { assert.equal(h.Input.remoteEvent("tearOff"), true); } }; },
 };
 for (const [device, make] of Object.entries(TEAR_PRESS)) {
-  test("one film per press from the " + device + "; a press off the helmet view, paused or in an editor is dropped (#16174)", () => {
+  test(`one film per press from the ${device}; a press off the helmet view, paused or in an editor is dropped (#16174)`, () => {
     const { h, press } = make(), attrs = new Set();
     const document = Object.assign(Object.create(h.sb.document), { body: { hasAttribute: (k) => attrs.has(k) } });
     const { V } = load({ Input: h.Input, document, Droplets: { lookupFxCanvas: () => null } });
