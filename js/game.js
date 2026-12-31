@@ -2024,7 +2024,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     if (msg) try { built = await TrackBuildClient.replay(msg, def, gfx, undefined, live); } catch (e) { Log.warn("track", "build worker replay failed (" + (e && e.message) + "); building in steps"); }
     if (msg && built && (track !== null || !live())) { freeTrackMeshes(built); return false; }   // superseded during the replay
     // Read before every slice (a function): a menu build RACE! joins takes the cover's pace at its next slice.
-    const pace = () => (loadingScreen.phase() ? RACE_BUILD_PACE : null);   // a cover is up: nobody taps the picker mid-build
+    const pace = () => (loadingScreen.phase() || _introSheet ? RACE_BUILD_PACE : null);   // a cover is up (or RACE SETTINGS reads PREPARING…): nobody taps the picker mid-build
     if (!built) { if (track !== null || !live()) return false; aw("Tracks.buildPaced"); built = await Tracks.buildPaced(def, opts, live, freeTrackMeshes, undefined, pace); }
   } finally {
     try { if (!raceArmedSentinel()) PerfGov.sentinelArm(false); } catch (_) { /* as above */ }
