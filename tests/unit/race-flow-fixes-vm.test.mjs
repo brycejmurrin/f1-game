@@ -301,6 +301,28 @@ test("a RECOVER or shift-up tapped during the start lights never fires at green"
   } finally { g.close(); }
 });
 
+// #14965 R4: shift edges were one boolean each, emptied every step before the shift lock was tested.
+test("every gear tap in one long frame, and one tapped inside the shift lock, changes a gear", async () => {
+  const g = await createGame({ track: "monza", storage: { manual: true } });
+  try {
+    await g.race("monza"); const A = g.apex, P = g.G.player;
+    A.headless(true); A.reset(0.02, 70, 0, 7); A.clearInput();
+    const tap = (id, n = 1) => { for (let i = 0; i < n; i++) g.sandbox.Input.remoteEvent(id); };
+    const step = (n) => { for (let i = 0; i < n; i++) A.step(1 / 60); };
+    P.gear = 7; P.shiftT = 0;
+    tap("shiftDown", 3); step(1);
+    assert.equal(P.gear, 6, "the first tap acts on its own step, as before");
+    step(3); assert.equal(P.gear, 6, "the shift lock still holds the second");
+    step(20); assert.equal(P.gear, 4, "all three taps landed");
+    tap("shiftDown"); step(2); assert.equal(P.gear, 3);
+    tap("shiftUp"); step(1); assert.equal(P.gear, 3, "tapped inside the lock: it waits");
+    step(10); assert.equal(P.gear, 4, "and shifts when the lock clears");
+    step(30); assert.equal(P.gear, 4, "nothing is left queued");
+    P.gear = 8; tap("shiftUp", 3); step(5); tap("shiftDown"); step(1);
+    assert.equal(P.gear, 7, "taps past top gear are spent, not stored against the next downshift");
+  } finally { g.close(); }
+});
+
 test("a track build that ends during the countdown leaves the race's crash sentinel armed", async () => {
   const g = await createGame({ track: "monza" });   // own boot: it sets G.gfx.isMobile (the sentinel is mobile-only)
   try {
