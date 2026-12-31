@@ -5153,3 +5153,9 @@ Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.
 
 `(tree) eagerCodeBytes` 4096558 → **4097058** (+500). Deliberate raise past the absorb: setupWheelZoomMul helper and showCtx zoom/offset math in eager js/.
 Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.
+
+## 2026-12-31 — PR #16085 (claude/garage-room-16029): #16029 R1, R2, R3, R7 garage list room on a phone held sideways
+
+`css/carsetup.css lines` 2229 → **2283** (+54). One landscape-phone block folds four chrome rows into two, so the list grows from 189 to 243 px at UI 100.
+`(tree) eagerCodeBytes` 4142048 → **4142252** (+204). Apply and delete questions name the setup; the camera drawer joins ScrollFade.
+Fragment: `ratchets.d/claude--garage-room-16029.json`.

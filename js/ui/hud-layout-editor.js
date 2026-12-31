@@ -38,8 +38,8 @@ const HudLayoutEditor = (() => {
     };
     const HIDE_RULES = Object.freeze([
       [REPLAY_HUD, replayOn, "a real-race watch keeps the driving HUD off"],
-      [["map"], (h) => h("hud-hide-map"), "MAP is off for this camera or style (DISPLAY › HUD › MAP)"],
-      [["gaps"], (h) => h("hud-hide-gaps"), "GAPS is off for this style (DISPLAY › HUD › GAPS)"],
+      [["map"], (h) => h("hud-hide-map"), "MAP is off for this camera or style (HUD & CAMERA › HUD › MAP)"],
+      [["gaps"], (h) => h("hud-hide-gaps"), "GAPS is off for this style (HUD & CAMERA › HUD › GAPS)"],
       [BOTTOM, (h) => h("hud-prof-broadcast") && h("hud-bcam"), "BROADCAST style on a TV camera keeps the frame clean"],
       [CHIPS.concat(["bb", "sectors"], READOUTS), () => profIs("minimal"), "MINIMAL style"],
       [CHIPS.concat(["bb"]), () => metIs("timing"), "LAYOUT is TIMING"],
@@ -49,7 +49,7 @@ const HudLayoutEditor = (() => {
       [["sectors"], (h) => h("hud-bcam") && !h("hud-prof-broadcast"), "TV camera"],
       // css/track-detail.css: body.cockpit-cam hides GEAR + SPEED with no data-hl-user escape.
       [["gearbox", "speed"], (h) => h("cockpit-cam"), "the wheel's display shows it in the cockpit"],
-      [["gearbox", "speed", "energy", "tyre", "ot", "aero", "bb", "sectors", "limits"].concat(READOUTS), (h, a, off) => off, "turned off in the HUD element list (DISPLAY › HUD)"],
+      [["gearbox", "speed", "energy", "tyre", "ot", "aero", "bb", "sectors", "limits"].concat(READOUTS), (h, a, off) => off, "turned off in the HUD element list (HUD & CAMERA › HUD)"],
       [["tyre"], (h, a, off, el, live) => !!(live && el && el.hidden), "TYRE WEAR is off (RACE SETTINGS)"],
       [CHIPS.concat(["tyre", "bb"]), (h, a) => shown() === "cockpit" && !h("desktop") && !a, "touch cockpit: no room beside the wheel — move it to show it", true],
       [["ot", "aero", "bb"], (h, a) => shown() === "helmet" && !h("desktop") && !a, "touch helmet: the OT / AERO buttons carry it — move it to show it", true],
@@ -57,10 +57,10 @@ const HudLayoutEditor = (() => {
       [["flag"], () => true, "shows when a flag is out", true],
       [["limits"], () => true, "shows on a track-limits strike", true],
       [["announce"], () => true, "shows with a race message", true],
-      // MIRROR: DISPLAY › HUD › MIRROR off greys the sliders (hard). AUTO / a
+      // MIRROR: HUD & CAMERA › HUD › MIRROR off greys the sliders (hard). AUTO / a
       // chase cam / a session collapse soft-hides the frame — like SPEED's wheel
       // LCD rule, a place (data-hl-user) turns it ON via revealMirror(). MirrorPass AFT views stay without it (#15253).
-      [["mirror"], (h, a) => !a && mirrorMode() === "off", "MIRROR is off (DISPLAY › HUD › MIRROR)"],
+      [["mirror"], (h, a) => !a && mirrorMode() === "off", "MIRROR is off (HUD & CAMERA › HUD › MIRROR)"],
       [["mirror"], (h, a, off, el) => !a && !!(el && el.hidden), "MIRROR is not needed now — move it to show it (never in REAR CAM or REVERSE)", true],
     ].map(Object.freeze));
     /** Live: is element `el` drawn? (hidden attribute, display none, zero box) */

@@ -4,6 +4,10 @@
 //   * ON hangs at least one string and stays inside the build's budget and the module's CAP,
 //   * no bulb is over the road or in the pit lane (measured here from the centreline, not by the
 //     engine's own guard),
+//   * the pit building carries a string on every garage bay, and the grandstand nearest the start line carries one
+//     (#16045), found by where the strings are, not by what the module says of them,
+//   * every bulb on those roofs is 0.1 to 0.46 m from the OFF build's nearest triangle: on an edge that is there,
+//     neither inside the building nor hanging in the air,
 //   * two ON builds hang the same bulbs,
 //   * OFF hangs none: no festive node or model in the TrackGraph, and the graph's other nodes are
 //     the ON build's, in order (the pass only appends),
@@ -60,6 +64,79 @@ function onRoadOrPit(track, pos) {
   return null;
 }
 
+const M = Math;
+const seg = (p, a, b) => {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  const f = l > 0 ? M.max(0, M.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l)) : 0;
+  return M.hypot(p[0] - a[0] - d[0] * f, p[1] - a[1] - d[1] * f, p[2] - a[2] - d[2] * f);
+};
+// The distance from p to the triangle: to its plane where p is over it, else to the nearest side (a sliver has only sides).
+function triangle(p, a, b, c) {
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], w = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], nn = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+  if (nn > 1e-12) {
+    const cross = (x, y) => (x[1] * y[2] - x[2] * y[1]) * n[0] + (x[2] * y[0] - x[0] * y[2]) * n[1] + (x[0] * y[1] - x[1] * y[0]) * n[2];
+    const s = cross(w, v) / nn, q = cross(u, w) / nn;
+    if (s >= 0 && q >= 0 && s + q <= 1) return M.abs(w[0] * n[0] + w[1] * n[1] + w[2] * n[2]) / M.sqrt(nn);
+  }
+  return M.min(seg(p, a, b), seg(p, b, c), seg(p, c, a));
+}
+
+// Each point's distance to the nearest triangle of a soup, 9 where none is within about a metre.
+function clearance(points, { pos, idx }) {
+  const C = 4, at = new Map(), out = points.map(() => 9), key = (x, z) => x * 100003 + z;
+  points.forEach((p, i) => {
+    for (const k of new Set([-1, 1, -1, 1].map((dx, j) => key(M.floor((p[0] + dx) / C), M.floor((p[2] + (j < 2 ? -1 : 1)) / C))))) at.set(k, [...(at.get(k) || []), i]);
+  });
+  const v = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+  for (let j = 0; j < idx.length; j += 3) {
+    const a = idx[j] * 3, b = idx[j + 1] * 3, c = idx[j + 2] * 3;
+    const x1 = M.floor(M.max(pos[a], pos[b], pos[c]) / C), z0 = M.floor(M.min(pos[a + 2], pos[b + 2], pos[c + 2]) / C), z1 = M.floor(M.max(pos[a + 2], pos[b + 2], pos[c + 2]) / C);
+    for (let x = M.floor(M.min(pos[a], pos[b], pos[c]) / C); x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const near = at.get(key(x, z));
+      if (near) for (const i of near) out[i] = M.min(out[i], triangle(points[i], v(idx[j]), v(idx[j + 1]), v(idx[j + 2])));
+    }
+  }
+  return out;
+}
+
+// The pit building and the start line's grandstand (#16045). `lit` is one graph node a string, in the bulbs' order.
+function checkRoofs(def, on, off, lit) {
+  const { n, px, py, pz, hw, rx, rz, tx, tz, pit, total } = on, ds = total / n;
+  // A string's place beside node k: metres along the road, metres out on `side`, metres over the road.
+  const from = (nd, k, side) => { const x = nd.o[0] - px[k], z = nd.o[2] - pz[k]; return { a: x * tx[k] + z * tz[k], q: (x * rx[k] + z * rz[k]) * side, y: nd.o[1] - py[k] }; };
+  const pits = lit.filter((nd) => nd.meta.on === "pit"), stands = lit.filter((nd) => nd.meta.on === "stand");
+  // Three circuits build no garage row: Jeddah has its own building, Mont-Tremblant a control tower alone and Jerez
+  // that and El Ovni. There the buildings on the pit side carry the strings.
+  if (pit.hasBays) for (const box of pit.row.boxes) {
+    const over = lit.filter((nd) => { const s = from(nd, box.k, pit.side); return M.abs(s.a) <= pit.row.pitch / 2 + ds && s.q > hw[box.k] + pit.off.outer * pit.w[box.k] && s.q < hw[box.k] + 40 && s.y > 4; });
+    assert.ok(over.length >= 1, `${def.id}: no string on the pit building over the bay at ${box.s.toFixed(0)} m`);
+  } else assert.ok(pits.length >= (def.id === "jeddah" ? pit.row.boxes.length : 1), `${def.id}: ${pits.length} strings on the pit side's buildings`);
+
+  // The seat banks (each row a crowdRiser) by their distance from the line: the nearest one's roof carries a string.
+  const s0 = (k) => (k > n / 2 ? k - n : k) * ds, banks = new Map();
+  for (const nd of off.graph.nodes) {
+    if (!nd.meta || nd.meta.kind !== "crowdRiser") continue;
+    const k = ((nd.meta.k % n) + n) % n, side = nd.meta.side, id = k + "|" + side, q = from(nd, k, side).q;
+    const b = banks.get(id) || banks.set(id, { k, side, half: nd.s[2] / 2, front: q, d: M.max(0, M.abs(s0(k)) - nd.s[2] / 2) }).get(id);
+    b.front = M.min(b.front, q);
+  }
+  const [main] = [...banks.values()].sort((a, b) => a.d - b.d || a.front - b.front);
+  if (main && main.d < 200) {
+    const over = lit.filter((nd) => { const s = from(nd, main.k, main.side); return M.abs(s.a) <= main.half + 2 && s.q > main.front - 3.5 && s.q < main.front + 17 && s.y > 2.5; });
+    assert.ok(over.length >= 1, `${def.id}: no string on the grandstand nearest the line (${s0(main.k).toFixed(0)} m, side ${main.side})`);
+  }
+  // A main stand can be the circuit's own model, with no seat rows: every circuit has some 30 m of lit roof near the line.
+  const near = stands.filter((nd) => M.abs(s0(nd.meta.k)) <= 305);
+  assert.ok(near.length >= 8, `${def.id}: ${near.length} strings on the grandstands within 300 m of the line`);
+
+  const bulbs = [], P = on.festive.pos;
+  lit.forEach((nd, i) => { if (nd.meta.on) for (let b = i * 5; b < i * 5 + 5; b++) bulbs.push([P[b * 3], P[b * 3 + 1], P[b * 3 + 2]]); });
+  assert.equal(bulbs.length, (pits.length + stands.length) * 5);
+  clearance(bulbs, off.propsGeo).forEach((d, i) => assert.ok(d >= 0.1 && d <= 0.46,
+    `${def.id}: the bulb at ${bulbs[i].map((v) => v.toFixed(2)).join(", ")} is ${d < 9 ? d.toFixed(3) + " m" : "over a metre"} from the nearest wall or roof`));
+}
+
 // One circuit's whole check: three real builds. Throws the first failed assertion.
 function checkCircuit(def) {
   const on = build(def, "on"), f = on.festive;
@@ -86,6 +163,7 @@ function checkCircuit(def) {
   assert.deepEqual(JSON.parse(JSON.stringify(on.lampPosts)), JSON.parse(JSON.stringify(off.lampPosts)),
     `${def.id}: the lamp registry differs with the lights ON`);
   assert.equal(on.hasAlwaysLamps, off.hasAlwaysLamps);
+  checkRoofs(def, on, off, lit);
   assert.notEqual(on._buildMemoKey, off._buildMemoKey, "the build memo key must tell a lit world from a dark one");
   env.release(on);
   env.release(off);
@@ -139,6 +217,23 @@ if (!isMainThread) {
     assert.equal(pinned(1), true);
     assert.equal(pinned(0, () => new Date(2026, 11, 25)), true);
     assert.equal(pinned(0, () => new Date(2026, 6, 1)), false);
+  });
+
+  // The game withholds instanced props (the seated crowd, its risers) from the soup the roof edges are measured on; a
+  // plain VM build does not. These two hung strings through the crowd until the pass read the batches too (#16045).
+  test("a build that instances its crowd hangs the same roof strings as one that does not", () => {
+    for (const id of ["spa", "watkins_glen"]) {
+      const def = env.Tracks.LIST.find((d) => d.id === id), plain = build(def, "on"), at = Array.from(plain.festive.pos);
+      env.release(plain);
+      env.sandbox.GLX.createInstancedBatch = () => ({});
+      let game;
+      try { game = build(def, "on"); } finally { delete env.sandbox.GLX.createInstancedBatch; }
+      assert.ok(game.graph.nodes.some((nd) => nd.inst && nd.meta && /^crowd/.test(nd.meta.kind)), `${id}: the crowd was not instanced`);
+      const pos = Array.from(game.festive.pos);
+      assert.equal(pos.length, at.length, id);
+      pos.forEach((v, i) => assert.ok(M.abs(v - at[i]) < 0.02, `${id}: bulb ${M.floor(i / 3)} moved ${M.abs(v - at[i]).toFixed(3)} m`));   // the batches' matrices are Float32
+      env.release(game);
+    }
   });
 
   const waits = new Map();

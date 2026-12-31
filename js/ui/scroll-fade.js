@@ -57,6 +57,8 @@ window.ScrollFade = (function () {
     ".editor-workspace > .ew-tools",
     // FLY in compact landscape scrolls its whole sheet (#14347); css/tuner.css paints its cue clear of DONE.
     "#flyby-inner",
+    // The garage camera drawer: its cut fell between two chip rows, so it looked complete (#16029 R3).
+    "#cs-cam-panel",
   ].concat(STRIPS).join(",");
   // Overlays whose [hidden] flip is what first gives their regions a box. The
   // data hub (#datahub) and track detail (#track-detail) are toggled by the
@@ -70,6 +72,8 @@ window.ScrollFade = (function () {
     // same tick. tests/unit/menu-a11y-audit.test.mjs holds this list in step
     // with UiLayers.LAYER_IDS.
     "#overlay,#photo-studio";
+  // Drawers inside a screen, not UiLayers layers: their own [hidden] flip gives them a box (#16029 R3).
+  const DRAWERS = "#cs-cam-panel";
 
   const EDGE = 2;              // px of slack: sub-pixel layout must not flicker
   // Strong Set, pruned in settle(): observers hold strong refs to observed
@@ -372,7 +376,7 @@ window.ScrollFade = (function () {
     window.addEventListener("resize", () => settle(true), { passive: true });
     window.addEventListener("orientationchange", () => settle(true), { passive: true });
     if (screenMo) {
-      document.querySelectorAll(SCREENS).forEach((s) =>
+      document.querySelectorAll(SCREENS + "," + DRAWERS).forEach((s) =>
         screenMo.observe(s, { attributes: true, attributeFilter: ["hidden"] }));
     }
     settle();

@@ -685,7 +685,7 @@ test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change
 });
 
 /** The phone HUD at 852x393 (or W x H) with a map the player placed at `map` [left, top, width, height]. */
-function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, dockL = null, button = null, panelW = 280, sectors = null, ...o }) {
+function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, dockL = null, button = null, cam = null, panelW = 280, sectors = null, ...o }) {
   const h = bootHudPhone({ scale: 1, ...o });
   const { R, els, root } = h, doc = h.sb.document;
   h.top._rect = R(h.W / 2 - 150, 8, 300, 50);
@@ -696,13 +696,15 @@ function panelRun({ map, manual = true, hidden = false, panel = null, dockR = nu
   for (const b of h.dockL.querySelectorAll(".touchbtn, .shiftbtn, .steerbtn")) b._rect = R(0, 0, 0, 0);
   if (button) { const b = doc.createElement("button"); b.className = "steerbtn"; b._rect = R(...button); h.dockL.appendChild(b); }
   if (sectors) els.hudSectors._rect = R(...sectors);
+  if (cam) (els.btnCam || doc.getElementById("btn-cam"))._rect = R(...cam);
   h.tyre._rect = R(20, h.H - 160, 90, 40);
   els.minimap._rect = R(...map); els.minimap.hidden = hidden;
   if (manual) for (const a of ["data-hl", "data-hl-user"]) els.minimap.setAttribute(a, "");
   if (panel) {
     const gm = doc.getElementById("game-metrics");
     gm.hidden = false; gm.dataset.pos = "left";
-    gm.getBoundingClientRect = () => R(8, (parseFloat(root.style.getPropertyValue("--hud-left-px")) || 136) + 8, panelW, panel);
+    const pv = (k) => parseFloat(root.style.getPropertyValue(k));
+    gm.getBoundingClientRect = () => R(pv("--hud-metrics-x") || 8, (pv("--hud-left-px") || 136) + 8, Math.min(panelW, pv("--hud-metrics-w") || panelW), Math.min(panel, pv("--hud-metrics-h") || panel));
   }
   for (let i = 0; i < 4; i++) h.refit();
   const v = (k) => root.style.getPropertyValue(k);
@@ -729,27 +731,81 @@ test("the developer panel ignores a hand-placed map outside its corner, and an a
   assert.ok(panelRun({ map: [10, 8, 130, 130], manual: false }).px >= 138, "the automatic map still pushes the panel down");
 });
 
-test("a hand-placed map never pushes the developer panel onto the steering buttons (#15782)", () => {
+/** The open panel's painted box after a panelRun, and what it covers. */
+const panelBox = (run, h = 110) => { const x = parseFloat(run.v("--hud-metrics-x")) || 8, y = run.px + 8, w = parseFloat(run.v("--hud-metrics-w")) || 28 * 14 * .603; return [x, y, w, Math.min(h, parseFloat(run.v("--hud-metrics-h")) || h)]; };
+const covers = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+
+test("no room under a hand-placed map: the developer panel opens beside it, off the map and the steering buttons (#15782)", () => {
   // Measured in Chromium on HELMET at 852x393: map 59,7 174x174, steering buttons from y 257, panel 110 px (28svh).
-  const o = { map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 }, run = panelRun(o);
-  assert.ok(run.px + 8 + 110 <= 257, "the panel ends above the buttons: " + (run.px + 118));
-  assert.ok(run.px > panelRun({ ...o, hidden: true }).px, "and still uncovers what it can of the map");
-  assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0], button: [71, 257, 94, 94] }).px, run.px, "a control outside the dock's own box counts the same");
-  const boost = { ...o, button: [586, 87, 83, 84] };
-  assert.equal(panelRun(boost).px, run.px, "BOOST is past a small panel's right edge");
-  assert.equal(panelRun({ ...boost, panelW: 636 }).px, panelRun({ ...boost, panelW: 636, hidden: true }).px, "an L panel that reaches BOOST is not pushed further over the right dock");
-  assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0] }).px, 181, "no dock: the map is cleared whole");
+  const map = [59, 7, 174, 174], dock = [71, 257, 194, 94], o = { map, dockL: dock, panel: 110 };
+  for (const [name, extra] of [["dock", {}], ["a control outside the dock's own box", { dockL: [0, 393, 0, 0], button: dock }], ["BOOST beside it", { button: [586, 87, 83, 84] }]]) {
+    const run = panelRun({ ...o, ...extra }), box = panelBox(run);
+    assert.ok(!covers(box, map), `${name}: the map is whole: ${box}`);
+    assert.ok(!covers(box, dock) && !covers(box, [586, 87, 83, 84]), `${name}: the controls are clear: ${box}`);
+    assert.ok(box[3] >= 90 && box[0] + box[2] <= 844 && box[1] >= 8, `${name}: usable and on screen: ${box}`);
+    assert.deepEqual([run.map.left, run.map.top, run.map.width], [59, 7, 174], "the authored map is not moved or resized");
+  }
+  const free = panelRun({ ...o, dockL: [0, 393, 0, 0] });
+  assert.equal(free.px, 181, "no dock: the panel still opens under the map");
+  assert.equal(free.v("--hud-metrics-x"), "", "at the left edge");
+  const shut = panelRun({ ...o, panel: null });
+  assert.equal(shut.v("--hud-metrics-x") + shut.v("--hud-metrics-h"), "", "a closed panel publishes no spot");
 });
 
-test("changing the developer panel's size re-fits it at the next tick, clear of the steering buttons (#15782)", () => {
-  const { h, v } = panelRun({ map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 });
-  const gm = h.sb.document.getElementById("game-metrics"), computed = h.sb.getComputedStyle, tall = { s: 110, m: 181 };
-  h.sb.getComputedStyle = (el) => (el === gm ? { ...computed(el), maxHeight: tall[gm.dataset.size] + "px" } : computed(el));
-  for (const size of ["s", "m", "s"]) {
+test("the open panel clears the camera button and a hand-placed map upright, sideways and on a tablet, map shown or hidden (#15782)", () => {
+  for (const [W, H, map, cam, dockL] of [[393, 852, [2, 117, 136, 136], [20, 262, 122, 57], [16, 715, 186, 87]],
+    [852, 393, [59, 7, 174, 174], [300, 185, 83, 44], [71, 257, 194, 94]], [1024, 768, [20, 12, 300, 300], [20, 330, 90, 44], [20, 600, 200, 120]]])
+    for (const hidden of [false, true]) {
+      const run = panelRun({ W, H, map: hidden ? [0, 0, 0, 0] : map, hidden, cam, dockL, panel: 110 }), box = panelBox(run), at = `${W}x${H} hidden ${hidden}: ${box}`;
+      for (const b of hidden ? [cam, dockL] : [map, cam, dockL]) assert.ok(!covers(box, b), at + " over " + b);
+      assert.ok(box[0] + box[2] <= W && box[3] >= 90, at);
+      const was = ["--hud-left-px", "--hud-metrics-x", "--hud-metrics-w", "--hud-metrics-h"].map(run.v);
+      for (let i = 0; i < 3; i++) { run.h.refit(); assert.deepEqual(["--hud-left-px", "--hud-metrics-x", "--hud-metrics-w", "--hud-metrics-h"].map(run.v), was, at + " holds still"); }
+    }
+});
+
+test("a panel beside the map leaves LIMITS its own column; dragging the panel's corner re-fits at the next tick (#15782)", () => {
+  const map = [59, 7, 174, 174], dock = [71, 257, 194, 94], run = panelRun({ map, dockL: dock, panel: 110 });
+  assert.ok(parseFloat(run.v("--hud-metrics-x")) > 233, "beside the map");
+  assert.equal(parseFloat(run.metricsB), 0, "its bottom is not the left column's");
+  const gm = run.h.sb.document.getElementById("game-metrics"), wide = panelRun({ map: [0, 0, 0, 0], hidden: true, cam: [500, 8, 83, 300], panel: 110 });
+  const g2 = wide.h.sb.document.getElementById("game-metrics");
+  g2.style.width = "600px"; wide.h.hud.updateHud(true);
+  const x = parseFloat(wide.v("--hud-metrics-x")) || 8, y = parseFloat(wide.v("--hud-left-px")) + 8, w = parseFloat(wide.v("--hud-metrics-w")) || 600;
+  assert.ok(!covers([x, y, w, 110], [500, 8, 83, 300]), "a dragged-wide panel stays off the camera button: " + [x, y, w]);
+  gm.dataset.pos = "right"; run.h.hud.updateHud(true);
+  assert.equal(["x", "w", "h"].map((k) => run.v("--hud-metrics-" + k)).join(""), "", "on the right side nothing stays published");
+});
+
+test("changing the developer panel's size re-fits it at the next tick, clear of the map and steering buttons (#15782)", () => {
+  const map = [59, 7, 174, 174], dock = [71, 257, 194, 94], run = panelRun({ map, dockL: dock, panel: 110 });
+  const gm = run.h.sb.document.getElementById("game-metrics"), seen = {};
+  for (const size of ["s", "m", "l", "s"]) {
     gm.dataset.size = size;
-    h.hud.updateHud(true);   // a plain tick: nobody calls invalidateFit
-    assert.equal(parseFloat(v("--hud-left-px")), 257 - 10 - tall[size], size);
+    run.h.hud.updateHud(true);   // a plain tick: nobody calls invalidateFit
+    const px = parseFloat(run.v("--hud-left-px")), box = panelBox({ v: run.v, px }, 300);
+    if (size !== "s" && !run.v("--hud-metrics-w")) box[2] = { m: 42, l: 56 }[size] * 14 * .603;
+    assert.ok(!covers(box, map) && !covers(box, dock), size + ": " + box);
+    if (seen[size]) assert.deepEqual(box, seen[size], "S comes back to the same spot");
+    seen[size] = box;
   }
+});
+
+test("panelSpot: home first, then beside; a narrower step before a covered control; null when nothing is free (#15782)", () => {
+  const r = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h });
+  const h = bootHudPhone({ scale: 1 }), spot = (o) => JSON.parse(JSON.stringify(h.sb.HudFit.panelSpot({ W: 852, H: 393, left: 67, top: 8, widths: [289], want: 110, hard: [], soft: [], ...o })));
+  assert.deepEqual(spot({}), { x: 67, y: 8, w: 289, h: 377 }, "an empty screen: home");
+  const hard = [r(59, 7, 174, 174), r(240, 89, 60, 42), r(71, 257, 94, 94), r(172, 257, 94, 94), r(586, 87, 83, 264), r(662, 8, 83, 44)];
+  const clear = (p) => hard.every((b) => p.x >= b.right || p.x + p.w <= b.left || p.y >= b.bottom || p.y + p.h <= b.top);
+  const s = spot({ hard }), m = spot({ hard, widths: [433, 289] });
+  assert.ok(clear(s) && s.w === 289 && s.h >= 110, JSON.stringify(s));
+  assert.ok(clear(m) && m.w === 289, "M takes S's width there: " + JSON.stringify(m));
+  // Upright: map, camera, pause, tear-off, the button ladder and the steering pair.
+  const up = [r(2, 117, 136, 136), r(198, 128, 122, 57), r(326, 67, 57, 57), r(10, 305, 62, 43), r(298, 359, 79, 443), r(16, 715, 186, 87)];
+  const u = spot({ W: 393, H: 852, left: 8, widths: [289], want: 238, hard: up });
+  assert.ok(up.every((b) => u.x >= b.right || u.x + u.w <= b.left || u.y >= b.bottom || u.y + u.h <= b.top) && u.h >= 238, JSON.stringify(u));
+  assert.equal(spot({ hard: [r(0, 0, 852, 393)] }), null);
+  assert.ok(spot({ W: 393, H: 852, left: 8, top: 700, minY: 67, want: 238, hard: [r(0, 760, 393, 92)] }).y >= 67, "never under the top safe area");
 });
 
 test("LIMITS pushed right by a lowered panel stays on screen, clear of the right column and the panel (#15782)", () => {

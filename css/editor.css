@@ -212,6 +212,7 @@
   min-width: 0;
 }
 .td-card > strong {
+  font-size: var(--fs-3);   /* a bare 16px paints 8 px on a phone at a small UI SIZE (#16042) */
   min-width: 0;
   overflow-wrap: anywhere;
 }

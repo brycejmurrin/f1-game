@@ -517,11 +517,11 @@ test("G5: part comparison rounds both values before subtracting and omits zero c
     speed: engine === "new" ? after : before, accel: 1, cornering: 1, braking: 1,
   }) };
   for (const { speed, mods, delta, text } of [
-    { speed: undefined, mods: [1, 1.1], delta: 8, text: "SPEED +8" },
-    { speed: 0, mods: [1, 1.1], delta: 8, text: "SPEED +8" },
-    { speed: 100, mods: [0.9949, 0.9951], delta: 1, text: "SPEED +1" },
-    { speed: 100, mods: [0.9951, 1.0051], delta: 0, text: "Same displayed performance" },
-    { speed: 100, mods: [1, 1.0066], delta: 1, text: "SPEED +1" },
+    { speed: undefined, mods: [1, 1.1], delta: 8, text: "SPEED +8 pts" },
+    { speed: 0, mods: [1, 1.1], delta: 8, text: "SPEED +8 pts" },
+    { speed: 100, mods: [0.9949, 0.9951], delta: 1, text: "SPEED +1 pts" },
+    { speed: 100, mods: [0.9951, 1.0051], delta: 0, text: "same displayed performance" },
+    { speed: 100, mods: [1, 1.0066], delta: 1, text: "SPEED +1 pts" },
   ]) {
     const team = { ...h.team, stats: speed === undefined ? undefined : { speed } };
     [before, after] = mods;
@@ -529,7 +529,7 @@ test("G5: part comparison rounds both values before subtracting and omits zero c
     assert.equal(comparison.deltas[0].value, delta);
     const panel = h.dom.document.createElement("div");
     E.partSummary(panel, team, { engine: current.id }, cat, current, null, 1000, () => {})(candidate);
-    assert.equal(panel.querySelector("p").textContent, `0 cr vs fitted · 1000 cr remaining · ${text}`);
+    assert.equal(panel.querySelector("p").textContent, `vs fitted: 0 cr, ${text} · 1000 cr remaining`);
   }
 });
 
@@ -759,4 +759,72 @@ test("SHARE DESIGN CARD encodes the same colours and finish as SAVE & FIT", asyn
   const first = await share("#112233");
   assert.notEqual(await share("#445566"), first);
   assert.equal(await share("#112233"), first);
+});
+
+// #16029: labels that misled.
+function openEditor() {
+  const f = paintFixture(), { h, pane } = f.open();
+  h.sb.LiveryTex.contrast = () => 1;
+  pane.querySelector(".cs-liv-edit").onclick();
+  return { h, pane, buttons: () => pane.querySelectorAll("button"),
+    input: (key) => pane.querySelectorAll("input").find((i) => i.dataset.livField === key) };
+}
+
+test("#16029 R4: NONE is lit while a colour is inherited, and only the picked swatch is ringed", () => {
+  const e = openEditor();
+  const none = e.buttons().find((b) => b.getAttribute("aria-label") === "Use inherited colour for HALO");
+  const lit = () => [none.classList.contains("active"), none.getAttribute("aria-pressed")];
+  none.onclick();
+  assert.deepEqual(lit(), [true, "true"]);
+  const halo = e.input("halo"); halo.value = "#3377ff"; halo.oninput();
+  assert.deepEqual(lit(), [false, "false"], "a drag tick puts it out");
+  none.onclick();
+  // Swatches that are already on offer: picking one keeps the strip, so the ring only moves.
+  const chips = e.buttons().filter((b) => / for HALO$/.test(b.getAttribute("aria-label") || "") && b.dataset.csColour);
+  const ringed = () => chips.filter((b) => b.style.boxShadow).map((b) => b.dataset.csColour);
+  assert.ok(chips.length > 1);
+  assert.deepEqual(ringed(), []);
+  chips[1].onclick();
+  assert.deepEqual([ringed(), lit()], [[chips[1].dataset.csColour], [false, "false"]]);
+  chips[0].onclick();
+  assert.deepEqual(ringed(), [chips[0].dataset.csColour]);
+  none.onclick();
+  assert.deepEqual([ringed(), lit()], [[], [true, "true"]]);
+});
+
+test("#16029 R8 / R9: the notes name controls that exist", () => {
+  const e = openEditor();
+  const row = e.input("helmetAccent").parentNode;
+  assert.equal(row.title, "Needs a HELMET style other than TEAM or SOLID");
+  const notes = () => e.pane.querySelectorAll(".cs-opt-desc").map((n) => n.textContent).filter((t) => /^Hard to see/.test(t));
+  const logo = e.input("logo"); logo.value = "#112233"; logo.oninput(); logo.onchange();
+  assert.deepEqual(notes(), ["Hard to see on ENGINE COVER: TEAM LOGO. Painted as picked. Add an OUTLINE to make it stand out."]);
+});
+
+test("#16029 R6: no lower-case id with two words in it prints as one word", () => {
+  const h = harness();
+  const label = h.sb.GarageLiveryDesignEditor.label;
+  for (const [id, text] of [["goldplate", "Gold plate"], ["midnightpurple", "Midnight purple"], ["jpsgold", "JPS gold"],
+    ["saddleWrap", "Saddle wrap"], ["spineOnly", "Spine only"], ["highnose", "High nose"], ["sharkfin", "Shark fin"], ["satin", "satin"]]) assert.equal(label(id), text);
+});
+
+test("#16029 R11: the rail drops a whole works name and nothing else", () => {
+  const sub = (team, cat, id) => {
+    const h = harness({ team, stored: { [cat]: id } });
+    h.ui.buildSetup();
+    return h.dom.byId("cs-tab-" + cat).querySelector(".cs-tab-cur").textContent;
+  };
+  assert.equal(sub("redbull", "suspension", "sig_redbull_pullrod"), "Pullrod");
+  assert.equal(sub("redbull", "brakes", "sig_redbull_brakes"), "Brake Pack");
+  assert.equal(sub("mercedes", "engine", "sig_mercedes_zero"), "Downwash PU");
+  assert.equal(sub("mclaren", "aero", "sig_mclaren_flex"), "Papaya Flex Wing");
+  assert.equal(sub("alpine", "aero", "sig_alpine_wing"), "Aero Kit");
+});
+
+test("#16029 R12: percentage chips say they are against the stock part", () => {
+  const h = harness({ tab: "engine" });
+  h.ui.buildSetup();
+  const chips = (id) => h.dom.byId("cs-options").querySelectorAll("button").find((b) => b.dataset.csOpt === id)
+    .querySelectorAll(".cs-delta").map((c) => c.textContent);
+  assert.deepEqual(chips("lean_burn"), ["▲ACCEL +5%", "▲BRAKE +2%", "vs stock"]);
 });

@@ -104,8 +104,11 @@
         U.weatherAir.value.set(0, 0, 0, 0);
         U.aerosol.value.set(1, 1, 1, 0);
         U.hazeFlow.value.set(0, 0, 0, 0);
+        U.nightSpill.value.set(0, 0);
         return;
       }
+      const night = style.night || 0, front = style.front || 0, humidity = style.humidity || 0;
+      U.nightSpill.value.set(night * (0.76 + 0.55 * front), night * (1 + humidity + 0.85 * front));
       const dx = t * style.windX, dz = t * style.windZ, scale = 360 * 0.0052 / 0.42;
       U.deckDrift.value.set(dx + style.offsetX, dz + style.offsetZ, dx * scale + style.offsetX, dz * scale + style.offsetZ);
       U.weatherAir.value.set(style.mist, style.shaft, style.mistBase, 1);
@@ -115,6 +118,16 @@
       const veil = style.curtain || 0;
       U.hazeFlow.value.set((style.curtainX || 0) * veil + (style.bearingX || 0) * dust * 0.5,
         (style.curtainZ || 0) * veil + (style.bearingZ || 0) * dust * 0.5, style.humidity || 0, dust);
+      // Carry the high sky into upward-facing surfaces, the ground return
+      // into downward-facing ones and the skyline into the specular lookup.
+      if (style.highR != null) {
+        const hi = U.skyZenith.value, lo = U.skyHorizon.value;
+        const up = U.ambSky.value, down = U.ambGround.value;
+        hi.set(hi.x * style.highR, hi.y * style.highG, hi.z * style.highB);
+        lo.set(lo.x * style.lowR, lo.y * style.lowG, lo.z * style.lowB);
+        up.set(up.x * (0.35 + 0.65 * style.highR), up.y * (0.35 + 0.65 * style.highG), up.z * (0.35 + 0.65 * style.highB));
+        down.set(down.x * style.earthR, down.y * style.earthG, down.z * style.earthB);
+      }
       // Diffuse skylight and reflected horizon carry the cloud colour into
       // shaded objects. Rebuilt from the frame every upload, never accumulated
       // on the palette shared by photo mode and the tuner.
@@ -150,6 +163,28 @@
       });
     }
 
+    // Stop overlapping floodlight pools from bleaching distant walls and
+    // foliage. Take one soft knee on scene-linear RGB after all lamp lobes,
+    // before emission and fog. Scale all channels together to preserve hue.
+    // Track coordinates protect kerbs and paint, even on tilted road meshes.
+    function scenerySpill(color, id, carMesh, emissive, trk, normal) {
+      const clip = float(U.lampFogClip).toVar();
+      const enabled = U.nightSpill.x.greaterThan(0).and(carMesh.lessThan(0.5))
+        .and(id.lessThan(15)).and(emissive.lessThan(0.001));
+      If(trk ? enabled.and(dot(trk, trk).equal(0)) : enabled, () => {
+        const leaf = id.equal(6);
+        const face = TSL.select(leaf.or(id.equal(12)), float(1), smoothstep(0.55, 0.96, normal.y).oneMinus());
+        const peak = max(color.r, max(color.g, color.b));
+        const excess = max(peak.sub(0.16), 0);
+        const knee = TSL.select(leaf, float(1.65), float(1));
+        color.divAssign(excess.mul(U.nightSpill.x).mul(knee).mul(face).add(1));
+        // Keep the milky cone from washing out the recovered silhouette.
+        // A zero FOG GLOW CLIP or LAMP FOG still turns the respective effect off.
+        clip.mulAssign(face.mul(U.nightSpill.y).add(1));
+      });
+      return clip;
+    }
+
     // Humid air pools low, dust hangs higher. Both layers clear on ridges.
     // The basin height is the low quartile of the current track's elevation.
     function valleyLayer(y, vd) {
@@ -182,7 +217,7 @@
       const shafts = beam.mul(U.hazeFlow.z.mul(0.45).add(0.32));
       fogCol.addAssign(fogSun.mul(U.aerosol.xyz).mul(halo.add(shafts)).mul(far));
     }
-    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow, updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight };
+    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow, updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight, scenerySpill };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { pbr });

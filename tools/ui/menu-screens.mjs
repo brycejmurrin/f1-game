@@ -754,6 +754,187 @@ async function openSameCircuit(p) {
   } finally { if (asked.id) await p.evaluate((id) => { CustomTracks.remove(id); }, asked.id); }
 }
 
+// SCREENS THE ARCHIVE NEVER SHOWED (#13736 V2 H2 H3 T1 T5, #15708 A7). Each reaches its state by the player's own controls
+// or an existing hook, and puts back what it changed when its layer closes.
+async function openPaddock(p) {
+  await p.click("#mb-paddock");   // the sheet's scripts load on the first tap
+  await p.waitForSelector("#paddock-sheet[open]", { timeout: 15000 });
+}
+
+/** In-page: the next lobby is built on a loopback peer, until #vsfriend closes. The room itself dies with its own CLOSE. */
+export function fakeRival() {
+  const a = window.__apex, lobby = document.getElementById("vsfriend");
+  if (!a.lobbyFake(true)) return false;
+  const seen = new MutationObserver(() => {
+    if (!lobby.hidden) return;
+    seen.disconnect();
+    a.lobbyFake(false);
+  });
+  seen.observe(lobby, { attributes: true, attributeFilter: ["hidden"] });
+  return true;
+}
+
+// The host's waiting room with a friend in it, READY: what both players see once they have paired.
+async function openFriendRoom(p) {
+  await p.click("#mb-vs");
+  await p.waitForSelector("#vsfriend:not([hidden])", { timeout: 15000 });
+  if (await p.evaluate(fakeRival) !== true) throw new Error("vsfriend-room: the lobby has no loopback peer");
+  await p.click("#vs-host");
+  await p.evaluate(() => window.__apex.lobbyWatch());
+  await p.waitForSelector("#vs-room:not([hidden])", { timeout: 15000 });
+  await p.evaluate(() => {
+    window.__apex.lobbyPeerEvent("hello", { team: "ferrari", driver: 0 });
+    window.__apex.lobbyPeerEvent("ready", { ready: true });
+  });
+  await p.waitForFunction(() => window.__apex.lobbyRoom()?.peer?.team === "ferrari"
+    && /FER/.test(document.getElementById("vs-roster").textContent), null, { polling: 100, timeout: 15000 });
+}
+
+/** In-page: F1API answers with one session and two made-up laps, so the telemetry pictures never wait on the live feed.
+ *  The hub keeps its last session for two minutes by Date.now(), so the clock runs ahead until it asks for the latest one,
+ *  then behind: the made-up session is stale as soon as the clock is put back, and the next data screen asks again. */
+export function fakeLaps() {
+  if (window.__mmF1 || typeof F1API === "undefined") return;
+  const T0 = Date.UTC(2026, 6, 5, 14), LAPS = { 1: 95.1, 16: 95.6 }, none = async () => [];
+  const now = Date.now;
+  let skew = 600000;
+  const session = { sessionKey: 9999, meetingKey: 1234, year: 2026, name: "Race", type: "Race", circuit: "Singapore", country: "Singapore" };
+  const at = (dur, step, row) => Array.from({ length: Math.floor(dur / step) + 1 }, (_, i) => row(i * step, (i * step / dur) * 2 * Math.PI));
+  const context = {
+    weather: [{ date: new Date(T0 - 30000).toISOString(), air_temperature: 29, track_temperature: 41, humidity: 60, rainfall: 0, wind_speed: 2 }],
+    stints: Object.keys(LAPS).map((n) => ({ driver_number: Number(n), stint_number: 1, lap_start: 1, lap_end: 30, compound: "MEDIUM", tyre_age_at_start: 0 })),
+  };
+  const fake = {
+    schedule: none, driverStandings: none, constructorStandings: none, sessionResult: none, stints: none, pits: none,
+    latestSession: async () => { skew = -600000; return session; },
+    meetings: async () => [{ meetingKey: 1234, name: "Singapore GP", year: 2026 }],
+    sessionsForMeeting: async () => [session],
+    sessionDrivers: async () => [{ num: 1, code: "VER", name: "Max Verstappen", color: "3671C6", team: "Red Bull" },
+      { num: 16, code: "LEC", name: "Charles Leclerc", color: "E80020", team: "Ferrari" }],
+    fastestLap: async (key, n) => ({ lapNumber: 20, lapDuration: LAPS[n], s1: 28.8, s2: 41.1, s3: LAPS[n] - 69.9, dateStart: new Date(T0).toISOString() }),
+    carData: async (key, n) => at(LAPS[n], 0.1, (t, a) => ({ t, date: T0 + t * 1000, speed: 200 + 90 * Math.sin(a * 3 + n / 40),
+      throttle: Math.sin(a * 3 + n / 40) > -0.3 ? 100 : 0, brake: Math.sin(a * 3 + n / 40) > -0.3 ? 0 : 100, gear: 5 + Math.round(2 * Math.sin(a * 3)), rpm: 11000, drs: 8 })),
+    locationData: async (key, n) => at(LAPS[n], 0.27, (t, a) => ({ date: T0 + t * 1000,
+      x: 3000 + 1600 * Math.cos(a) + 350 * Math.cos(3 * a), y: 4000 + 1100 * Math.sin(a) + 300 * Math.sin(2 * a) })),
+    request: async (url) => context[String(url).split("?")[0].split("/").pop()] || [],
+  };
+  window.__mmF1 = { now, api: Object.fromEntries(Object.keys(fake).map((k) => [k, F1API[k]])) };
+  Object.assign(F1API, fake);
+  Date.now = () => now() + skew;
+}
+/** In-page: put the real feed and clock back. Each function is sent to the page alone, so the close listener repeats it. */
+export function realLaps() {
+  const was = window.__mmF1;
+  if (!was) return;
+  Date.now = was.now;
+  Object.assign(F1API, was.api);
+  delete window.__mmF1;
+}
+export function realLapsOnClose(sel) {
+  document.querySelector(sel).addEventListener("close", () => {
+    if (window.__mmF1) Object.assign(F1API, window.__mmF1.api);
+    delete window.__mmF1;
+  }, { once: true });
+}
+
+// TELEMETRY → two drivers → COMPARE 2 LAPS: the enlarged lap view. The hub drops its telemetry tab when it closes, so the
+// made-up laps go with it.
+const TELEM = ".dh-tpopup:not([data-replay-expanded])[open]", REPLAY = ".dh-tpopup[data-replay-expanded][open]";
+async function openTelemetryLap(p) {
+  try {
+    await p.evaluate(fakeLaps);   // before the hub too: it can reopen on TELEMETRY and load the live feed there
+    await openDataTab(p, null);   // F1API comes in with the first open
+    await p.evaluate(fakeLaps);
+    await p.evaluate(() => document.getElementById("dh-tab-telemetry").click());
+    await p.waitForFunction(() => document.querySelectorAll("#datahub .dh-dchip").length === 2, null, { polling: 100, timeout: 15000 });
+    await p.evaluate(() => {
+      Date.now = window.__mmF1.now;
+      // the hub remembers the drivers picked last time
+      for (const chip of document.querySelectorAll("#datahub .dh-dchip:not(.active)")) chip.click();
+    });
+    await p.waitForFunction(() => {
+      const load = [...document.querySelectorAll("#datahub .dh-livebtn")].find((b) => /COMPARE 2 LAPS/.test(b.textContent));
+      if (!load || load.disabled) return false;
+      load.click();
+      return true;
+    }, null, { polling: 100, timeout: 15000 });
+    await p.waitForSelector(TELEM + " canvas.dh-map", { timeout: 15000 });
+    const session = await p.textContent(TELEM + " .dh-tpopup-sub");
+    if (!/Singapore/.test(session)) throw new Error("telemetry-lap: the hub kept another session: " + session);
+    await p.evaluate(realLapsOnClose, TELEM);
+  } catch (e) { await p.evaluate(realLaps); throw e; }
+}
+async function openTelemetryReplay(p) {
+  await openTelemetryLap(p);
+  for (const label of ["Track Replay", "EXPAND"]) {   // EXPAND is on the replay page: from Charts it opens an empty sheet
+    const pressed = await p.evaluate(pressPainted, [TELEM, label]);
+    if (pressed !== true) throw new Error("telemetry-replay: the lap view has no " + label);
+  }
+  await p.waitForSelector(REPLAY + " [data-replay-map] canvas", { timeout: 15000 });
+}
+/** In-page: press the button with this text under `sel`, if the player can see it. */
+export function pressPainted([sel, label]) {
+  const b = [...document.querySelectorAll(sel + " button")].find((x) => x.textContent === label);
+  if (!b || !b.checkVisibility()) return false;
+  b.click();
+  return true;
+}
+
+/** In-page: SEASON, with two rounds scored. The live season object is caught as the door loads it, and undoSeason() puts
+ *  the object, the save and Home's two season doors back the way they were. */
+export function scoreSeason() {
+  const load = SeasonCal.load, door = document.getElementById("mb-season"), table = document.getElementById("mb-standings");
+  const home = { text: door.querySelector("span").firstChild, label: door.getAttribute("aria-label"), noTable: table.hidden };
+  home.was = home.text.nodeValue;
+  let season = null;
+  SeasonCal.load = () => (season = load());
+  try { door.click(); } finally { SeasonCal.load = load; }
+  if (!season) return false;
+  window.__mmSeason = { season, home, was: JSON.stringify(season), saved: GameStore.store.get("season", null) !== null };
+  if (SeasonCal.hasProgress(season)) return true;   // his own season is under way
+  const seats = [0, 1].flatMap((seat) => Teams.LIST.filter((team) => team.drivers[seat]).map((team) => ({ team, code: team.drivers[seat].code, driverId: GameStore.seasonDriverId(team.id, seat) })));
+  for (const from of [0, 3]) SeasonCal.award(season, [...seats.slice(from), ...seats.slice(0, from)], null, null);
+  return season.round === 2 && SeasonCal.save(season).ok === true;
+}
+export function undoSeason() {
+  const was = window.__mmSeason;
+  if (!was) return;
+  delete window.__mmSeason;
+  for (const k of Object.keys(was.season)) delete was.season[k];
+  Object.assign(was.season, JSON.parse(was.was));
+  if (was.saved) SeasonCal.save(was.season); else SeasonCal.clear();
+  was.home.text.nodeValue = was.home.was;   // "SEASON · R3 OF 23": Home repaints it only on its own way back
+  document.getElementById("mb-season").setAttribute("aria-label", was.home.label);
+  document.getElementById("mb-standings").hidden = was.home.noTable;
+}
+
+// STANDINGS off the title: the door shows only while a standalone season is under way (#13736 T1).
+async function openTitleStandings(p) {
+  const scored = await p.evaluate(scoreSeason);
+  try {
+    if (scored !== true) throw new Error("standings-title: the season was not scored");
+    await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
+    await p.click("#sel-back");
+    await p.waitForSelector("#mb-standings:not([hidden])", { state: "attached", timeout: 15000 });
+    await p.click("#mb-standings");
+    await p.waitForSelector("#standings:not([hidden]) .res-row", { timeout: 15000 });
+  } finally { await p.evaluate(undoSeason); }   // the table is painted once, at open
+}
+
+/** In-page: one save the browser refuses, on the game's own probe key. ui-reset presses the banner's RETRY. */
+export function refuseSave() {
+  const proto = Storage.prototype, { setItem, removeItem } = proto;
+  const refuse = () => { throw new DOMException("refused", "QuotaExceededError"); };
+  proto.setItem = refuse;
+  proto.removeItem = refuse;   // or the store clears its caches to make room
+  try { GameStore.store.write("saveProbe", { at: 0 }); } finally { Object.assign(proto, { setItem, removeItem }); }
+  return !document.getElementById("save-warning").hidden;
+}
+async function openSaveWarning(p) {
+  if (await p.evaluate(refuseSave) !== true) throw new Error("save-warning: the banner did not show");
+  await p.waitForSelector("#save-warning details.save-health", { timeout: 15000 });   // mounted a moment later
+}
+
 // PLACE YOUR CAR's rows, on screen: #14390 folds the group into a closed <details>; before that it is a plain section.
 async function openStudioCarGroup(p) {
   const shut = await p.evaluate(() => { const d = document.getElementById("ps-group-car"); return !!d && d.tagName === "DETAILS" && !d.open; });
@@ -1589,6 +1770,15 @@ export const SCREENS = [
   // canvas: the photo is a picture the DOM hash cannot see.
   { id: "photostudio-review", canvas: true, view: "#ps-group-photo", name: "Photo Studio — your photo", root: "#photo-studio", open: openPhotoReview },
   { id: "photostudio-frame", canvas: true, name: "Photo Studio — adjust background", root: "#photo-frame-editor", open: openPhotoFrame },
+
+  // ---- never in the archive before (#13736, #15708 A7) ----
+  { id: "paddock", name: "Paddock mini-league", root: "#paddock-sheet", open: openPaddock },
+  { id: "vsfriend-room", name: "VS friend — waiting room", root: "#vsfriend", open: openFriendRoom },
+  // canvas: the traces and the track map are pictures the DOM hash cannot see.
+  { id: "telemetry-lap", canvas: true, name: "Telemetry — enlarged lap", root: TELEM, open: openTelemetryLap },
+  { id: "telemetry-replay", canvas: true, name: "Telemetry — expanded track replay", root: REPLAY, open: openTelemetryReplay },
+  { id: "standings-title", name: "Championship standings from the title", root: "#standings", open: openTitleStandings },
+  { id: "save-warning", name: "Title — saving unavailable", root: "#save-warning", open: openSaveWarning },
 
   // ---- filled saves (#14312): the last menu cells, see OFFERS_SLOT ----
   { id: "settingsfiles-load", view: "#pm-panel-files", name: "Saves & Data — restore preview", root: "#pmsettings", open: openRestorePreview },

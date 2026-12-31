@@ -313,7 +313,7 @@ missing class, a file that left, or a file that joined.
 - `.team-tile` — `components` + `select`
 - `.track-row` / `.season-upcoming-row` — `components` + `race-setup` + `select`
 - `.cz-liv-none` — `components` + `race-setup`
-- `.lt-open` — `hud` + `touch-controls`. Lighting tuner open: `hud` clears the race chrome; `touch-controls` restates the `#campicker` hide after that panel's `display:flex` (same layer), as for `.pc-uihidden`.
+- `.lt-open` — `hud` + `touch-controls` + `tuner`. Lighting tuner open: `hud` clears the race chrome; `touch-controls` restates the `#campicker` hide after that panel's `display:flex` (same layer), as for `.pc-uihidden`; `tuner` hides the helmet's TEAR button.
 - `.lt-tab` — `components` + `tuner`
 - `.adv-sec` — `components` + `photo-studio` + `settings-controls` + `tuner`
 - `.adv-help` — `carsetup` + `components` + `overlays` + `photo-studio` + `race-setup` + `settings-controls` + `tuner`

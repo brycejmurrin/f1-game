@@ -151,6 +151,16 @@ test("the exact lighting field commits once through the knob setter and follows 
   assert.equal(field.value, "0");
 });
 
+test("the lighting tuner names the category and condition on the folded drawer (#16015 R1)", () => {
+  const h = bootTuner(), named = [];
+  h.ctx.EditorWorkspace = { setNow: (root, text) => named.push([root === h.$("lighting"), text]) };
+  h.panel.refreshLightTunePanel();
+  assert.deepEqual(named.at(-1), [true, "LAMPS \u00b7 " + ((h.G.track && h.G.track.def.name) || "monaco") + ", dusk, wet"]);
+  const tab = h.$("lt-tabs").children.find((t) => t.dataset.group === "Wet");
+  tab.onclick();
+  assert.equal(named.at(-1)[1].split(" \u00b7 ")[0], "Wet", "picking a category renames it");
+});
+
 test("wetness announces Auto and help after reset, and precise entry retains focus in the row", () => {
   const h = bootTuner(), range = h.$("lt-in-wetOverride"), field = h.$("lt-num-wetOverride");
   assert.equal(range.getAttribute("aria-valuetext"), "AUTO");

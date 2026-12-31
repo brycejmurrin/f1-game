@@ -79,7 +79,7 @@ const photoState = Photomode.createState();   // photo mode + pose: one owner, a
 const lazyBundles = LazyBundles.create({ photoState,
   els, loadBackendScripts, getContext: () => G,
   applyLightTuneIfReady: () => { if (ltStore) applyLightTune(); },
-  createNetwork: () => { netPlay = NetPlay.create(netPlayDeps()); netLobby = NetLobby.create(G, { raceSettings, qualiNet }); return netLobby; },
+  createNetwork: () => { netPlay = NetPlay.create(netPlayDeps()); netLobby = NetLobby.create(G, { raceSettings, qualiNet, driveTune }); return netLobby; },
   bindAgent: () => { if (typeof ApexApi !== "undefined") { window.__apex = ApexApi.create(G, restoreFreePlaySelection); } },
   // Adopt the real audio instances onto the boot handles once LAZY_AUDIO reinjects the `var` globals (#6952); `once` latches each part (a retry re-runs only the one that threw).
   onAudioReady: (once = (k, f) => f()) => {
@@ -3211,7 +3211,7 @@ const G = {
   get FRONT_GRIP() { return driveTune.FRONT_GRIP; }, set FRONT_GRIP(v) { driveTune.FRONT_GRIP = v; },
   // Cameras normalise speed against an injected vmax, so re-inject on every pace
   // change — otherwise the FOV/shake speed feel would stay pinned to pace 5.
-  get PACE() { return driveTune.PACE; }, set PACE(v) { driveTune.PACE = v; GameCams.init({ vmax: vTop() }); },
+  get PACE() { return driveTune.PACE; }, set PACE(v) { driveTune.ownPace = v; driveTune.PACE = driveTune.roomPace || v; GameCams.init({ vmax: vTop() }); },
   get PLAYER_GRIP() { return driveTune.PLAYER_GRIP; }, set PLAYER_GRIP(v) { driveTune.PLAYER_GRIP = v; },
   get ROAD_FOLLOW() { return driveTune.ROAD_FOLLOW; }, set ROAD_FOLLOW(v) { if (Number.isFinite(v) && v >= 0) driveTune.ROAD_FOLLOW = v; },
   get STEER_EXPO() { return driveTune.STEER_EXPO; }, set STEER_EXPO(v) { driveTune.STEER_EXPO = v; },
@@ -3437,7 +3437,7 @@ const G = {
   // that is taken. An array today of at most one entry; up to three when the
   // room grows past two. Empty off-line, which is what keeps every solo mode
   // exactly as it was.
-  peerSeats: () => (netLobby && netLobby.peerSeats ? netLobby.peerSeats() : []),
+  peerSeats: () => netLobby.peerSeats(),
   // raceQuali is a VIEW of the grid rule (quali | rev10). The setter keeps an
   // older peer's boolean meaningful: it only moves the rule across the
   // qualifying line, never off a finer rule that already agrees with it.
@@ -4607,7 +4607,7 @@ function update(dt) {
     if (netStart) {
       feel.startHold = netStart.hold;
       countT = (COUNTDOWN_S + feel.startHold) - (netStart.at - netStart.now()) / 1000 - _stepOwed;   // THIS step's moment: green on a multi-step frame's first step put raceT ahead
-    } else if (netPlay && netPlay.awaitingStart && netPlay.awaitingStart()) {
+    } else if (netPlay.awaitingStart()) {
       // NOBODY COUNTS DOWN UNTIL THE MOMENT IS NAMED.
       //
       // Falling through to `countT += dt` here meant a peer ran an entirely
@@ -8453,8 +8453,8 @@ function render(dt) {
   marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null, frame);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
-  Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode && !dbgCam, motionReduced());   // a parked camera (flyby editor, #16015 R3) is outside the helmet; shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  Droplets.tick(fxDt, onboard && !photoState.mode && !dbgCam, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
   // bloom ONLY on genuinely bright sources (floodlights, sun disc, neon) against
@@ -9591,8 +9591,7 @@ addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paus
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
 function endTimeTrialFromBox() {
   if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active() || !garageWarm()) return;
-  paused = true;
-  GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
+  paused = true; GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
   openGarage("pit"); $("cs-done").textContent = "SKIP TO GARAGE";   // DONE/BACK/Escape skip the drive-in here, not return to the run (#6390)
   setupCam.startPitIn((to) => {
     setupCam.cancelArrival();
@@ -9609,7 +9608,8 @@ function ttGarageDoor(on) { $("res-garage").hidden = !on; els.results.setAttribu
 { const b = document.createElement("button"); b.id = "res-garage"; Object.assign(b, { type: "button", className: "bigbtn alt", hidden: true, textContent: "GARAGE" }); els.resMenu.parentNode?.insertBefore(b, els.resMenu); }   // built here: shellNodes
 $("res-garage").onclick = () => { ttGarageDoor(false); Screens.go("results", true); openGarage("tt-results"); $("cs-done").textContent = "VIEW RESULTS"; };
 els.workBtn.onclick = openPitWork;
-els.endSessionBtn.onclick = endTimeTrialFromBox;
+{ const b = els.endSessionBtn, arm = Dom.armSlot({ ms: 4000, cls: "armed" }), now = () => performance.now();   // it cannot be undone and sits beside WORK ON CAR: two presses, and a double tap is one (#16039)
+  b.onclick = (e) => { const a = arm.armed(); if (!a) arm.arm(b, "CONFIRM END", { aria: "Confirm: end session. Press again", data: { at: now() } }); else if (!e?.isTrusted || !e.detail || now() - a.at >= 350) { arm.disarm(); endTimeTrialFromBox(); } }; }
 
 // ---- Hide-HUD (clean-screen) mode ----
 // HUD: OFF (DISPLAY ▸ HUD fold) strips every overlay via a body class

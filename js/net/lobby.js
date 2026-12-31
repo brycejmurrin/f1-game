@@ -78,7 +78,7 @@ const NetLobby = (function () {
     const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
     const { TEAM_OF, span, replace, summaryRow } = LobbyRoster;
     let friendQualifying = false;
-    let buildGen = 0, hostGrid = null;   // finishStart's build (inRace() is false until the countdown); the grid of a host that started while we qualify (#14496)
+    let buildGen = 0, hostGrid = null, hostGoing = false;   // finishStart's build (inRace() is false until the countdown); the grid of a host that started while we qualify (#14496)
     const building = () => buildGen !== 0 && operationCurrent(buildGen);
     const racingNow = () => friendQualifying || building() || !!(typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace());
     const sessions = new Map();
@@ -211,39 +211,15 @@ const NetLobby = (function () {
     let makeTransport = (o) => NetTransport.rtc(o);
     function setTransportFactory(fn) { makeTransport = fn || ((o) => NetTransport.rtc(o)); }
 
-    // THE RELAY HAS TO ARRIVE BEFORE THE CONNECTION IS BUILT.
-    //
-    // An RTCPeerConnection's iceServers are fixed at construction — gathering
-    // starts immediately and never revisits the list. prefetchIce() is a
-    // FETCH, so open() firing it and codeHost() building the transport
-    // microseconds later is a race the fetch always loses: the connection
-    // gathers with STUN only and relay:0, while fetchedIce lands ~200 ms later
-    // and makes hasRelay() true for everything that asks afterwards.
-    //
-    // That produced the most misleading message the lobby has ever shown — "a
-    // relay was offered and did not carry it" — when the relay had never been
-    // in the connection at all. Every wire dump through this whole
-    // investigation said relay:0 while a perfectly good Metered credentials
-    // endpoint sat there answering in 180 ms. stats().turn is stamped from the
-    // iceServers THIS PC was built with (not live hasRelay()) so failureMsg
-    // cannot lie the other way when credentials arrive after construction.
-    //
-    // So: await it here, at the one choke point every path goes through, and
-    // no call site can forget. It resolves instantly once fetched (memoised),
-    // it never rejects, and no relay configured stays a normal state.
-    // …BUT NEVER AT THE COST OF THE SCREEN OPENING. A relay improves the odds
-    // of connecting; waiting for one must never be why the lobby has not
-    // appeared. The first version of this awaited the fetch outright, and on a
-    // browser with no route to the credentials host — a captive portal, a
-    // blackholing firewall, or a CI browser with no egress — join() simply
-    // never returned and #vs-room never opened. The multiplayer gate caught it
-    // as fourteen failures; a player would have called it "the button does
-    // nothing".
-    //
-    // So it is a RACE, not an await. Whoever wins, the connection is built:
-    // with the relay if it arrived in time, without it if not — which is
-    // exactly the behaviour before the relay existed, and connected fine for
-    // everyone whose network did not need one.
+    // THE RELAY HAS TO ARRIVE BEFORE THE CONNECTION IS BUILT. An RTCPeerConnection's
+    // iceServers are fixed at construction, and prefetchIce() is a FETCH (~200 ms): a
+    // transport built right after open() gathers with STUN only, while hasRelay() turns
+    // true for everything that asks later. stats().turn is stamped from the iceServers
+    // THIS PC was built with, so failureMsg cannot lie either way. Awaited here, the one
+    // choke point every path goes through: memoised, never rejects, and no relay is fine.
+    // …BUT NEVER AT THE COST OF THE SCREEN OPENING: with no route to the credentials host
+    // (a captive portal, a firewall, a CI browser) a bare await left #vs-room unopened. So
+    // it is a RACE: with the relay if it arrived in time, without it if not.
     const ICE_WAIT_MS = 2500;
     function readyIce() {
       let p = null;
@@ -753,6 +729,7 @@ const NetLobby = (function () {
       });
       // A guest that left the quali sheet never reaches finishStart on its own; the host's qgo is its GO.
       onGuestStart(QGO, (d) => {
+        hostGoing = true;   // its race is built: our start no longer waits on its sheet (#16043 N2)
         if (!settingsCurrent() || settingsNeedsReady) return;
         if (d.grid && d.revision !== settingsRevision) return;
         if (!qualiAborted) {   // still on the sheet: not a start, but the grid comes once, so keep it for TO THE GRID
@@ -905,8 +882,17 @@ const NetLobby = (function () {
         : "The host is picking the race. Choose your car.");
     }
 
-    const { raceRuleRows, roomOnly, windLevel, setWind, RULES, own, normaliseSettings, circuitPayload, installCircuit, releaseEphemeral } = LobbySettings;
+    const { roomOnly, windLevel, setWind, RULES, own, normaliseSettings, circuitPayload, installCircuit, releaseEphemeral } = LobbySettings;
     const customPicked = () => LobbySettings.customPicked(G);
+    const raceRuleRows = (g) => LobbySettings.raceRuleRows(g).concat(paceOk(g.PACE) ? [["Overall speed", Math.round(g.PACE * 100) + "%"]] : []);
+    // OVERALL SPEED IN A ROOM (#16043 N1): the host's pace moves every car, as AI PACE does. While driveTune.roomPace is
+    // set, game.js's PACE setter keeps a slider or preset write in ownPace, which comes back when it is cleared (0).
+    const tune = deps.driveTune || {}, paceOk = (v) => Number.isFinite(v) && v >= 0.05 && v <= 3;
+    function holdPace(v) {
+      const mine = tune.roomPace ? tune.ownPace : G.PACE;
+      tune.roomPace = v; G.PACE = mine; SteerTuning.roomPace(v);   // its slider shows the room's value, and a drag would move nothing
+    }
+    const freePace = () => { if (tune.roomPace) holdPace(0); };
 
     function publishSettings() {
       if (!sessions.size || role !== "host") return false;
@@ -935,7 +921,7 @@ const NetLobby = (function () {
         // and the guest's own car could DNF under a level nobody picked.
         tyres: G.raceTyreWear, reliab: G.raceReliability,
         // DIRTY AIR and AI PACE change every AI car's grip and vmax: same argument.
-        dirtyAir: G.raceDirtyAir, aiPace: G.aiPace, damage: !!G.raceDamage, wind: windLevel(),   // DAMAGE: HANDLING (#3971) and WIND (#14495) are race rules too
+        dirtyAir: G.raceDirtyAir, aiPace: G.aiPace, damage: !!G.raceDamage, wind: windLevel(), pace: G.PACE,   // DAMAGE: HANDLING (#3971) and WIND (#14495) are race rules too
         // The SIM seed and race counter every reproducible draw hashes on:
         // reliability DNFs (armReliability), the weather arc, the AI
         // restart/skill rolls and the AI qualifying times that set the grid.
@@ -969,6 +955,7 @@ const NetLobby = (function () {
     function restoreOwnRules() {
       if (G.netPlay && G.netPlay.active && G.netPlay.active()) return false;   // never mid-race
       if (soloDuel !== null) { G.duel = soloDuel; soloDuel = null; }
+      freePace();   // the host's too: it raced on a held pace
       // The host's circuit leaves Tracks.LIST (#7311); ownRules predates the slot, so trackIdx needs no re-clamp.
       const snap = ownRules, released = releaseEphemeral();
       if (!snap) return released;
@@ -982,7 +969,8 @@ const NetLobby = (function () {
     }
 
     function applySettings(d) {
-      const next = normaliseSettings(d);
+      const rules = normaliseSettings(d), next = rules && (d.pace == null || paceOk(d.pace)) ? rules : null;
+      if (next && d.pace != null) next.pace = d.pace;   // absent from an older host: keep ours
       if (!next) {
         settingsAccepted = false; settingsNeedsReady = true; if (selfReady) setReady(false);
         say("The host sent invalid race settings. Your current setup was kept.", true);
@@ -1004,22 +992,22 @@ const NetLobby = (function () {
       const rulesChanged = previousRows !== null && fingerprint !== settingsFingerprint;
       settingsRevision = revision; settingsFingerprint = fingerprint; settingsAccepted = true;
       if (!ownRules) { ownRules = { wind: windLevel() }; for (const [, prop] of RULES) ownRules[prop] = G[prop]; }
+      let idx = own(next, "track") ? next.track : null;
       if (own(next, "circuit")) {
-        const idx = installCircuit(next.circuit);
+        idx = installCircuit(next.circuit);
         if (idx < 0) {
           settingsAccepted = false; settingsNeedsReady = true; if (selfReady) setReady(false);
           say("The host’s custom circuit could not be built. Your current setup was kept.", true);
           return false;
         }
-        G.trackIdx = idx;
-      } else if (own(next, "track")) {
-        G.trackIdx = next.track;
       }
+      if (idx !== null) G.trackIdx = idx;
       // RULES order is the apply order (grid after quali: the rule is the finer statement); the track was set above.
       for (const [name, prop, key] of RULES) {
         if (name === "track" || !own(next, name)) continue;
         if (key) roomOnly(G.store, key, () => { G[prop] = next[name]; }); else G[prop] = next[name];
       }
+      if (next.pace != null) holdPace(next.pace);
       setWind(next.wind); if (own(next, "wxArc")) G.wxArcPlan = next.wxArc;
       if (previousRows) {
         changedRuleNames = raceRuleRows(G).filter(([name, value]) => previousRows.get(name) !== value).map(([name]) => name);
@@ -1361,7 +1349,8 @@ const NetLobby = (function () {
       G.seed = G.seed;
       if (soloDuel === null) soloDuel = !!G.duel;
       G.duel = false;   // qualifying and the race both use the full room grid
-      qualiAborted = false; hostGrid = null;
+      if (role === "host" && paceOk(G.PACE)) holdPace(G.PACE);   // what the guests were just sent
+      qualiAborted = hostGoing = false; hostGrid = null;
       if (G.raceQuali && qn().openQualiForNet) {
         friendQualifying = true;
         say("Qualifying…");
@@ -1448,7 +1437,7 @@ const NetLobby = (function () {
           cancel(); if (G.quitToMenu) G.quitToMenu();
           // say() wrote into the hidden lobby: tell the player on the menu they land on (H30).
           if (G.announce) G.announce("COULD NOT START THE RACE — BACK TO MENU", 4, "info");
-        } else renderRoom();   // room still up: un-grey START (#10474)
+        } else { if (role === "host") freePace(); renderRoom(); }   // room still up: un-grey START (#10474)
         return;
       }
       const started = G.netPlay.start({
@@ -1457,7 +1446,7 @@ const NetLobby = (function () {
         peerProfile: firstPeer(),
         peerMods: modsFromProfile(firstPeer()),
         peers: [..._peers.entries()].map(([id, p]) => ({ id, profile: p, mods: modsFromProfile(p) })),
-        onStop: restoreOwnRules,   // the guest's own rules come back when the race ends
+        awaitHost: role === "guest" && friendQualifying && !hostGoing, onStop: restoreOwnRules,   // the guest's own rules come back when the race ends
       });
       friendQualifying = false;
       clearInterval(pumpTimer);          // the game loop pumps it from here on
@@ -2142,7 +2131,7 @@ const NetLobby = (function () {
     function releaseFriendQualiUI() {
       friendQualifying = false;
       starting = false;
-      qualiAborted = true; hostGrid = null;
+      qualiAborted = true; hostGrid = null; if (role === "host") freePace();   // back in the room: the host may change it
       if (qn().takeGoCallback) qn().takeGoCallback();
       else if (qn().resetSoft) qn().resetSoft();
       try {
