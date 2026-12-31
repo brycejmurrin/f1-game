@@ -391,8 +391,10 @@ test("#6545: in the live game, a real race's GO and startRace() read one grid pr
   }
 });
 
-test("settings search reveals tyre wear without staging or normalizing the race draft and returns to search", () => {
-  const h = sheet({ state: "menu", raceLaps: 7, raceWeather: "storm", raceTimeOfDay: "night", raceChangeable: true });
+test("settings search keeps a race draft already staged for this circuit and returns to search", () => {
+  const h = sheet({ state: "menu" });
+  h.at("spa");
+  Object.assign(h.G, { raceLaps: 7, raceWeather: "storm", raceTimeOfDay: "night", raceChangeable: true });
   const before = JSON.stringify([h.G.raceLaps, h.G.raceWeather, h.G.raceTimeOfDay, h.G.raceChangeable, h.G.wxArcPlan]);
   let arrived = 0, returned = 0;
   assert.equal(h.rs.openSettingSearch(() => returned++, () => arrived++), true);
@@ -405,7 +407,17 @@ test("settings search reveals tyre wear without staging or normalizing the race 
   assert.equal(returned, 1);
   assert.equal(h.G.$("race-settings").hidden, true);
   assert.equal(h.G.$("pmsettings").hidden, false);
-  assert.equal(h.at("spa"), 3, "ordinary entry still stages its normal draft");
+  assert.equal(h.at("monaco"), 3, "ordinary entry on another circuit still stages its normal draft");
+});
+
+test("#16069: a settings search on a cold start shows the saved race setup, and GO keeps it", () => {
+  const h = sheet({ state: "menu" });
+  const saved = { weather: "dry", tod: "dawn", mixed: true, laps: "10" };
+  h.G.store.set("raceDraft", saved);
+  assert.equal(h.rs.openSettingSearch(() => {}, () => {}), true);
+  assert.deepEqual([h.G.raceWeather, h.G.raceTimeOfDay, h.G.raceChangeable, h.G.raceLaps], ["dry", "dawn", true, 10]);
+  h.G.$("rs-go").onclick();
+  assert.deepEqual({ ...h.G.store.get("raceDraft") }, saved);
 });
 
 test("#6267: settings search opens the native Race Settings dialog before focusing its result", () => {
