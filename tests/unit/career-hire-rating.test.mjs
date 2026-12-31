@@ -154,6 +154,35 @@ test("#16081 K3: every card in the hub's hire market shows the PACE and CRAFT th
   }
 });
 
+test("#16090: the RE-SIGN card shows the PACE and CRAFT the driver's hire card shows", () => {
+  const { Career, DriverRatings: DR } = load();
+  const agents = JSON.parse(JSON.stringify(Career.freeAgents()));
+  // The same driver twice: up for renewal, then on the market while another driver is.
+  const hub = (code, dev) => {
+    const { ui, $, Career: stub } = loadCareerUi({
+      career: { ...hubCareer(), flavour: "myteam", team: "custom" },
+      state: hubState({ hire: { kind: "renew", code, name: agents.find((a) => a.code === code).name, salary: 38, ask: 40 } }),
+    }, { DriverRatings: DR });
+    stub.freeAgents = () => agents;
+    stub.devFor = (teamId, seat) => (teamId === "custom" && seat === 1 ? dev : null);
+    $("cr-right").children.length = 0;
+    ui.openHub();
+    return $("cr-right");
+  };
+  for (const a of agents) {
+    const keep = texts(hub(a.code).querySelector("#cr-rehire"), ".cr-seat-who");
+    const other = agents.find((x) => x.code !== a.code).code;
+    const card = hub(other).querySelectorAll(".cr-seat").find((n) => n.querySelector(".cr-seat-role").textContent === a.name);
+    const r = DR.get(a.code, 2);
+    assert.deepEqual(keep, [`PACE ${r.pace} · CRAFT ${r.craft}`], a.code);
+    assert.deepEqual(keep, [texts(card, ".cr-seat-who")[0]], a.code);
+  }
+  // A winter's development races (driverSkill passes Career.devFor), so the card counts it.
+  const dev = { pace: -3, craft: 2 }, r = DR.get("NKM", 2, dev);
+  assert.notEqual(r.pace, DR.get("NKM", 2).pace);
+  assert.deepEqual(texts(hub("NKM", dev).querySelector("#cr-rehire"), ".cr-seat-who"), [`PACE ${r.pace} · CRAFT ${r.craft}`]);
+});
+
 test("HIRES stays out of BASE, so the grid statistics are about the real 22 only", () => {
   const { DriverRatings: DR } = load();
   for (const code of Object.keys(DR.HIRES)) assert.equal(DR.BASE[code], undefined, code);
