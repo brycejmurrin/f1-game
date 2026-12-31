@@ -8,14 +8,27 @@ var AiPitWall = (function () {
   function classOfCode(code) { return CLASS_OF_CODE[code] || null; }
 
   /** Racing laps still owed, including the lap the car is on. A car a lap down on the ROAD takes the flag at its first
-   *  crossing after the leader's, so its count ends there, at both cars' last-lap pace (as RaceFacts' toGo). */
+   *  crossing after the leader's, so its count ends there, at both cars' last-lap pace (as RaceFacts' toGo). A car not
+   *  yet a lap down is due to be lapped only if its share of the leader's distance so far says so too, and then only
+   *  once: a slow lap (a stop, a spin) must not write off the rest of its race (#16243). */
   function lapsRemaining(c, laps, leader, lapM) {
     const own = Math.max(0, (laps || 0) - (c.lap || 0) + 1), prog = c.prog || 0;
-    if (!(own > 1) || !(lapM > 0) || !leader || leader === c || c.finished || (leader.prog || 0) - prog < lapM) return own;
+    if (!(own > 1) || !(lapM > 0) || !leader || leader === c || c.finished) return own;
     if (leader.finished) return 1;
     if (!(leader.lastLap > 0) || !(c.lastLap > 0)) return own;
-    const at = prog + Math.max(0, laps * lapM - leader.prog) * leader.lastLap / c.lastLap;
+    const lead = leader.prog || 0;
+    let at = prog + Math.max(0, laps * lapM - lead) * leader.lastLap / c.lastLap;
+    if (lead - prog < lapM) { if (!(lead > prog)) return own; at = Math.max(at, prog * laps * lapM / lead, (laps - 2) * lapM); }
     return Math.max(1, Math.min(own, Math.floor(at / lapM) - Math.floor(prog / lapM) + 1));
+  }
+
+  /** The lap a planned stop will really be made on, `toFlag` = lapsRemaining. A stop on or past the car's own last lap is
+   *  never made (null), unless `owes(c)`, its second compound: then that last lap is the latest it can be (#16243). */
+  function stopLap(stop, toFlag, c, owes) {
+    if (stop == null) return null;
+    const lap = c.lap || 0, last = lap + Math.max(1, toFlag) - 1;
+    if (Math.max(stop, lap) < last) return stop;
+    return owes && owes(c) ? Math.min(stop, last) : null;
   }
 
   function planBLine(oldNext, newNext) {
@@ -253,7 +266,7 @@ var AiPitWall = (function () {
 
   /**
    * One AI box call. `world`: { persona, laps, leader, flagOut, flyingOwns, caution, wantTread, wetness,
-   * track, cars, isOut, tyres }. Returns the reason string, or "". Arming the stop stays
+   * track, cars, isOut, tyres, owes(car) }. Returns the reason string, or "". Arming the stop stays
    * with the lane. Sets the stuck latch on the car.
    */
   function think(c, world) {
@@ -266,7 +279,12 @@ var AiPitWall = (function () {
     const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
     const wetRun = wantTread > 0 && !wrongTread;
     let stopsLeft = plan.stops - (c.pitStops || 0);
-    const nextAt = plan.lapsAt[c.pitStops || 0];
+    const lapsLeft = lapsRemaining(c, world.laps, world.leader, world.track && world.track.total);
+    let nextAt = plan.lapsAt[c.pitStops || 0];
+    if (!plan.scripted && !wetRun && nextAt != null && world.laps > 0) {   // no caution or rival pulls forward a stop never made
+      nextAt = stopLap(nextAt, lapsLeft, c, world.owes);
+      if (nextAt == null) stopsLeft = 0;
+    }
     let lapsToStop = nextAt == null ? 99 : nextAt - (c.lap || 0);
     if (wetRun && !plan.scripted) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
     const wear = world.tyres.spent(c);
@@ -281,7 +299,6 @@ var AiPitWall = (function () {
     else c._stuckFrom = null;
     const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * world.track.total;
     const caution = world.caution;
-    const lapsLeft = lapsRemaining(c, world.laps, world.leader, world.track && world.track.total);
     let fits = true;
     if (near || (!plan.scripted && AiStrategy.cautionReach(caution, stopsLeft, lapsToStop))) {
       const nextCls = wetRun ? TyreModel.classForTread(wantTread) : plan.seq[(c.pitStops || 0) + 1];
@@ -377,7 +394,7 @@ var AiPitWall = (function () {
     return s === a || (s === 1 && a === 2 && TyreModel.treadFor(weather, wetness) === 1);
   }
 
-  return Object.freeze({ lapsRemaining, replan, think, alignPlan, looksAhead, treadAhead, pickStands,
+  return Object.freeze({ lapsRemaining, stopLap, replan, think, alignPlan, looksAhead, treadAhead, pickStands,
     // test-only pin, not API
     _t: Object.freeze({ pitCtx: _pitCtx }) });
 })();
