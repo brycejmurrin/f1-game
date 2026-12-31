@@ -484,6 +484,10 @@ function refreshChips() {
   // The tabs are rebuilt after add/delete/reorder, so update this relation here
   // instead of leaving it pointing at a removed tab.
   const activeTab = $("fb-tab-" + sel);
+  // The folded drawer hides these chips, so its label names the shot (#16015 R1).
+  if (typeof EditorWorkspace !== "undefined" && list[sel]) {
+    EditorWorkspace.setNow($("flyby"), "SHOT " + (sel + 1) + " of " + list.length + (list[sel].id ? " · " + list[sel].id : ""));
+  }
   const panel = $("fb-rows");
   if (activeTab) {
     panel.setAttribute("aria-labelledby", activeTab.id);

@@ -69,7 +69,7 @@ test("short screens collapse tools without dropping them; wide screens expand th
   const { sheet, media, resize } = boot(true);
   const tools = sheet.querySelector("details");
   assert.equal(tools.open, false);
-  assert.equal(tools.querySelector("summary").textContent, "Scope, presets and preview tools");
+  assert.equal(tools.querySelector("summary").querySelector("span").textContent, "Scope, presets and preview tools");
   assert.ok(tools.querySelector("#ct-rail"));
   media.matches = false; resize();
   assert.equal(tools.open, true);
@@ -347,4 +347,37 @@ test("a portrait bottom sheet publishes --dock-pb, not a right rail", async () =
   assert.equal(pad(""), "40svh"); assert.equal(pad('[data-density="compact"]'), "calc(190px + var(--sab))");
   const hold = read("css/loading.css").find((r) => r.selector === '#loading[data-phase="hold"]' && r.decls.has("padding-bottom"));
   assert.equal(hold?.decls.get("padding-bottom"), "max(var(--safe-b), var(--kb), var(--dock-pb))", "the HOLD card centres above the sheet");
+});
+
+// #16015 R1: #15767 folds the tools by default, and the tabs and profile line are inside them.
+test("the folded drawer names what is being edited", () => {
+  const { sheet, api } = boot(true);
+  const tools = sheet.querySelector("details"), now = tools.querySelector("summary").querySelector("b");
+  assert.equal(tools.open, false, "the tools still fold by default");
+  assert.equal(now.textContent, "", "nothing named until the editor says so");
+  api.setNow("HELMET");
+  assert.equal(now.textContent, "HELMET");
+  assert.equal(tools.querySelector("summary").querySelector("span").textContent, "Scope, presets and preview tools", "the label still says what opening it offers");
+});
+
+// #16015 R4: the strip had no width when the camera tuner picked its tab, so HELMET stayed at x=1812 on an 852 px phone.
+test("opening the editor or its drawer centres the selected tab, sideways only", () => {
+  const { root, sheet, doc, observe } = boot(true);
+  const tools = sheet.querySelector("details"), strip = doc.createElement("div"), tab = doc.createElement("button");
+  tab.setAttribute("role", "tab"); tab.setAttribute("aria-selected", "true");
+  strip.append(tab); tools.append(strip);
+  let hidden = true;
+  Object.assign(strip, { scrollLeft: 0 });
+  Object.defineProperties(strip, { scrollWidth: { get: () => hidden ? 0 : 1000 }, clientWidth: { get: () => hidden ? 0 : 200 }, offsetWidth: { get: () => hidden ? 0 : 200 } });
+  // Painted at half size (UI SIZE zoom 0.5): the strip is 100 px wide on screen, the tab centre 400 px from its left edge.
+  strip.getBoundingClientRect = () => ({ left: 50, width: hidden ? 0 : 100 });
+  tab.getBoundingClientRect = () => ({ left: 430 - strip.scrollLeft / 2, width: 40 });
+  root.hidden = false; observe();
+  assert.equal(strip.scrollLeft, 0, "a strip inside the folded drawer has no width to scroll");
+  hidden = false;
+  tools.open = true;
+  tools.dispatchEvent({ type: "toggle" });
+  assert.equal(strip.scrollLeft, 700, "(400 - 50) painted px is 700 local px");
+  strip.scrollLeft = 0; root.hidden = true; observe(); root.hidden = false; observe();
+  assert.equal(strip.scrollLeft, 700, "a panel that opens unfolded centres it without a toggle");
 });
