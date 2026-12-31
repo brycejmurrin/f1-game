@@ -1344,6 +1344,9 @@ const LAZY_AUDIO = [
 const LAZY_AUDIO_EDGES = [
   ["js/audio/spotify-auth.js", "js/audio/spotify.js"], // eval-time destructure of SpotifyAuth
   ["js/audio/signal.js", "js/audio/engine.js"],
+  ["js/audio/signal.js", "js/audio/tunnel-send.js"], // publishLayer at eval; no retry if signal.js is late
+  ["js/audio/signal.js", "js/audio/ers-layer.js"], // same registration contract as tunnel-send (#15987)
+  ["js/audio/signal.js", "js/audio/rivals.js"], // optional publishLayer still skips when signal.js is late
   ["js/audio/soundtrack.js", "js/audio/engine.js"],
   ["js/audio/radio-fx.js", "js/audio/engine.js"],
   ["js/audio/tone-model.js", "js/audio/engine.js"],

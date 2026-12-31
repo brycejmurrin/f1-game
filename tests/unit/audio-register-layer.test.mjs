@@ -16,6 +16,49 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+const SIGNAL = "js/audio/signal.js";
+
+/** Transitive predecessors from roster edge pairs [before, after]. */
+function predecessorsOf(edges, file) {
+  const direct = new Map();
+  for (const [before, after] of edges) {
+    if (!direct.has(after)) direct.set(after, new Set());
+    direct.get(after).add(before);
+  }
+  const seen = new Set();
+  const stack = [...(direct.get(file) || [])];
+  while (stack.length) {
+    const p = stack.pop();
+    if (seen.has(p)) continue;
+    seen.add(p);
+    for (const q of direct.get(p) || []) stack.push(q);
+  }
+  return seen;
+}
+
+function rosterLazyAudioEdges() {
+  const sb = { self: {} };
+  const roster = "js/roster.js";
+  vm.runInContext(read(roster), vm.createContext(sb), { filename: absSrc(roster) });
+  return sb.self.ApexRoster.LAZY_AUDIO_EDGES;
+}
+
+/** Audio modules that call publishLayer while evaluating (not signal.js itself). */
+function audioEvalPublishLayerFiles() {
+  const dir = path.join(ROOT, "js/audio");
+  const out = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith(".js")) continue;
+    const rel = `js/audio/${name}`;
+    if (rel === SIGNAL) continue;
+    const src = read(rel);
+    if (!/publishLayer\s*\(/.test(src)) continue;
+    if (/function\s+publishLayer\b/.test(src)) continue;
+    out.push(rel);
+  }
+  return out.sort();
+}
+
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const CROWD = read("js/audio/crowd.js");
 
@@ -101,6 +144,16 @@ function boot(extra) {
     flush() { const q = timers.splice(0); for (const fn of q) if (typeof fn === "function") fn(); },
   };
 }
+
+test("every eval-time publishLayer file has signal.js as a roster predecessor (#15987)", () => {
+  const edges = rosterLazyAudioEdges();
+  const missing = [];
+  for (const file of audioEvalPublishLayerFiles()) {
+    const preds = predecessorsOf(edges, file);
+    if (!preds.has(SIGNAL)) missing.push(file);
+  }
+  assert.deepEqual(missing, [], "add LAZY_AUDIO_EDGES so signal.js runs before: " + missing.join(", "));
+});
 
 test("registerLayer is on the engine", () => {
   const { A } = boot();
