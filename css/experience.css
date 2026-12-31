@@ -248,7 +248,10 @@
     min-height: var(--tap); min-width: var(--tap); padding: 0 var(--gap); border-radius: var(--r-md); font: inherit; font-weight: 700;
     letter-spacing: 0.05em; color: var(--text); background: var(--plate-hover); border: 1px solid var(--plate-line);
   }
-  #pfe-actions #pfe-done { background: var(--red); border-color: var(--red); color: var(--ink-on-red); }
+  /* The fill is --grad-primary's light stop: the colour AppearanceOpts picks --ink-on-red against (#16012 R3). */
+  #pfe-actions #pfe-done {
+    background: color-mix(in oklab, var(--red-fill) 76%, var(--ink-on-accent)); border-color: var(--red); color: var(--ink-on-red);
+  }
   #pfe-actions button:focus-visible { outline: var(--r-xs) solid var(--text); outline-offset: var(--r-xs); }
   /* MOVE / FOLD (#10923, js/ui/panel-dock.js; grip + fold button styles: css/dialogs.css [data-pd]). TOP docks the
      bar under the notch with its rounded edge down; FOLDED keeps grip, fold, ZOOM and DONE on one row. */
