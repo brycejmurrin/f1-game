@@ -291,7 +291,7 @@ const LoadingCard = (function () {
     const rgb = hex ? hex[1].match(hex[1].length > 3 ? /../g : /./g).map((h) => parseInt(h.length > 1 ? h : h + h, 16))
       : /^rgb\((\d+),(\d+),(\d+)\)$/.exec(css)?.slice(1);
     if (!rgb) return "#ffffff";
-    const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+    const [r, g, b] = rgb.map((v) => CvdPalette.srgbToLinear(v / 255));
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     if (1.05 / (lum + 0.05) >= 4.5) return "#ffffff";
     return (lum + 0.05) / (0.0032 + 0.05) >= 4.5 ? "#0a0a10" : "#000000";   // 0.0032: #0a0a10's luminance
