@@ -1720,24 +1720,25 @@ test("create(env) reads only the TyreEnv list game.js builds — no G façade me
   const dts = readFileSync(join(ROOT, "types/game-ctx.d.ts"), "utf8");
   const pick = dts.slice(dts.indexOf("type TyreEnv = Pick<GameCtx,"), dts.indexOf("\n};", dts.indexOf("type TyreEnv")));
   const allowed = new Set([...pick.matchAll(/"(\w+)"|readonly (\w+):/g)].map((m) => m[1] || m[2]));
-  assert.equal(allowed.size, 10, "TyreEnv names ten members: " + [...allowed]);
+  assert.equal(allowed.size, 12, "TyreEnv names twelve members: " + [...allowed]);
   const base = {
     raceTyreWear: "real", lapsTarget: 10, session: "race", track: { total: 5386, def: {} }, LAT_REF: 22,
-    aTop: () => 7, vTop: () => 60, raceWeather: "dry", weatherArc: null, trackWetness: () => 0,
+    aTop: () => 7, vTop: () => 60, raceWeather: "dry", weatherArc: null, trackWetness: () => 0, carWet: () => 0, night: false,
   };
   const read = new Set();
   const env = new Proxy(base, { get(t, k) { if (typeof k === "string") read.add(k); return t[k]; } });
   const s = T.create(env);
   const ai = freshCar(s, 0.74), me = freshCar(s, 0.74, { human: true, utilLat: 0.8, utilLong: 0.3 });
   run(s, ai, 3); run(s, me, 3);
-  for (const c of [ai, me]) {
+  const wetSet = { human: false, speed: 60, lap: 0, tread: null }; s.fit(wetSet, T.classRecord("wet")); run(s, wetSet, 1);
+  for (const c of [ai, me, wetSet]) {
     s.gripMul(c); s.tractionMul(c); s.fuelAccelMul(c); s.fuelVmaxMul(c);
     s.lapsLeft(c); s.lapsOn(c); s.spent(c); s.info(c); s.temperatureInfo(c); s.belowWindow(c); s.axleSplit(c);
   }
   s.severity(); s.ambient(); s.trackTemp(); s.planLaps(0.74, 10);
   const stray = [...read].filter((k) => !allowed.has(k));
   assert.deepEqual(stray, [], "TyreModel read env members outside TyreEnv: " + stray);
-  for (const k of ["raceTyreWear", "track", "lapsTarget", "aTop", "vTop", "LAT_REF", "session"]) assert.ok(read.has(k), "the exercise reached " + k);
+  for (const k of ["raceTyreWear", "track", "lapsTarget", "aTop", "vTop", "LAT_REF", "session", "carWet", "night"]) assert.ok(read.has(k), "the exercise reached " + k);
 });
 
 // ── 3c. Counterfactual freezes (the LEARN Stint drill, #6559 step 16) ──────────
@@ -1883,7 +1884,8 @@ function info(s, c) { return s.info(c); }
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
     "T_TRACK_DELTA", "T_BLANKET", "T_INTER_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "LIFE_SCALE", "GRAIN_GRIP",
-    "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",
+    "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD",
+    "dryWear", "DRY_WEAR", "hotWear", "HOT_WEAR", "T_NIGHT_AIR", "NIGHT_TRACK_K", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",
     "AQUA_RAMP", "asRain", "GRIP_FLOOR", "LIFE_MIN", "LIFE_MAX"];
 
   test("TyreModel keeps every export name, in order", () => {
@@ -2004,4 +2006,162 @@ test("optTemp / coolFor build no array literal per call", () => {
     assert.ok(body.length > 0, name + " body sliced");
     assert.doesNotMatch(body.replace(/\/\/.*$/gm, ""), /(?:[(=,|:?]|\breturn)\s*\[/, `${name} builds an array literal`);
   }
+});
+
+// ── #15546: treaded tyres on a dry road, wear from heat, cooler nights ───────────────────────────────────────────
+const CLS = ["wet", "inter", "soft"];
+function wearEnv(over = {}) {
+  const env = { lapsTarget: 25, track: { total: 5386, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60, raceTyreWear: "real",
+    session: "race", raceWeather: "dry", weatherArc: null, night: false, wet: 0, trackWetness: () => env.wet, carWet: () => env.wet, ...over };
+  return env;
+}
+/** One step's wear at a held surface temperature (default: the optimum), per lap of a class set. */
+function rate(env, cls, ts) {
+  const s = T.create(env), c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null };
+  s.fit(c, T.classRecord(cls)); c.tyreTs = c.tyreTb = ts ?? T.optTemp(c.tyre.life, c.tyre.tread);
+  s.update(c, 1 / 60);
+  return c.tyreWear * 5386 / (60 / 60);
+}
+
+test("#15546 W17: on a dry road the full wet goes first, then the inter, then a soft", () => {
+  const laps = CLS.map((cls) => 1 / rate(wearEnv(), cls));
+  assert.ok(laps[0] < laps[1] && laps[1] < laps[2], `laps wet < inter < soft: ${laps.map((n) => n.toFixed(1))}`);
+});
+
+test("#15546 W17: from WET_ROAD up a treaded set wears by its life alone; below it the rate rises to the dry factor", () => {
+  const { dryWear, DRY_WEAR, WET_ROAD } = T._t;
+  for (const w of [WET_ROAD, 0.5, 0.72, 1]) for (const t of [0, 1, 2]) assert.equal(dryWear(t, w), 1, `tread ${t} at ${w}`);
+  assert.equal(dryWear(0, 0), 1, "a slick is never charged");
+  for (const t of [1, 2]) {
+    assert.equal(dryWear(t, 0), DRY_WEAR[t]);
+    let last = 1;
+    for (let w = WET_ROAD - 0.05; w >= 0; w -= 0.05) { assert.ok(dryWear(t, w) > last, `tread ${t} rises as the road dries, at ${w}`); last = dryWear(t, w); }
+  }
+  // Through update(): two wet roads wear alike, and the wet's order against the inter is its life (1.10 / 1.00).
+  const r = (cls, wet) => rate(wearEnv({ wet }), cls);
+  for (const cls of ["inter", "wet"]) assert.equal(r(cls, WET_ROAD), r(cls, 1), `${cls}: no extra wear on a wet road`);
+  assert.ok(Math.abs(r("inter", 1) / r("wet", 1) - 1.1) < 1e-9, "wet-road wear is distance x load / life");
+});
+
+test("#15546 W17: the wear reads the road under the car, not the lap mean", () => {
+  const env = wearEnv({ wet: 1 }); env.carWet = () => 0;
+  assert.ok(Math.abs(rate(env, "inter") / rate(wearEnv({ wet: 1 }), "inter") - T._t.DRY_WEAR[1]) < 1e-9);
+});
+
+test("#15546 W17: lapsLeft follows the road: a set driven in the rain reads the dry rate once the road dries, and back", () => {
+  const env = wearEnv({ wet: 1 }), s = T.create(env);
+  const c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null, prog: 0 };
+  s.fit(c, T.classRecord("inter"));
+  const drive = (laps) => { for (let i = 0, n = Math.round(laps * 5386); i < n; i++) { c.prog += 1; c.lap = 1 + Math.floor(c.prog / 5386); s.update(c, 1 / 60); } };
+  const fresh = s.lapsLeft(c);
+  env.wet = 0;
+  assert.ok(Math.abs(fresh / s.lapsLeft(c) - T._t.DRY_WEAR[1]) < 1e-9, "a fresh set plans the dry road's laps");
+  assert.ok(Math.abs(s.info(c).lifeLaps - 25 / T._t.DRY_WEAR[1]) < 0.01, "and so does its life in laps");
+  env.wet = 1;
+  drive(3); const wetLeft = s.lapsLeft(c);
+  env.wet = 0; const dryLeft = s.lapsLeft(c);
+  assert.ok(Math.abs(wetLeft / dryLeft - T._t.DRY_WEAR[1]) < 1e-9, `${wetLeft} -> ${dryLeft}`);
+  // The promise holds: the rate over the next laps, on a hand-held load, is the one lapsLeft gave (fuel burn aside).
+  const w0 = c.tyreWear; drive(2);
+  const real = (1 - w0) / ((c.tyreWear - w0) / 2);
+  assert.ok(Math.abs(real / dryLeft - 1) < 0.1, `promised ${dryLeft.toFixed(2)}, driven rate gives ${real.toFixed(2)}`);
+  env.wet = 1;
+  assert.ok(s.lapsLeft(c) > s.lapsOn(c) * (1 - c.tyreWear) / c.tyreWear * 1.2, "back in the rain the dry laps no longer set the rate");
+  assert.ok(!Object.keys(c).some((key) => /dry/i.test(key)), "no field is added to the car");
+  // A refit starts the share again: the new set reads its own rate.
+  s.fit(c, T.classRecord("inter")); drive(1.5);
+  const own = 1.5 / c.tyreWear * (1 - c.tyreWear);
+  assert.ok(Math.abs(s.lapsLeft(c) / own - 1) < 0.02, `a refit in the rain: ${s.lapsLeft(c)} against ${own}`);
+});
+
+test("#15546 W17: wear written from outside is priced once, not twice", () => {
+  const env = wearEnv(), s = T.create(env);
+  const c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null, prog: 0 };
+  s.fit(c, T.classRecord("inter"));
+  c.prog = 4 * 5386; c.lap = 5; c.tyreWear = 0.5;   // a drop-in or the host's row: wear, and no share
+  assert.ok(Math.abs(s.lapsLeft(c) - 4) < 1e-9, `4 laps took half the set, so 4 are left: ${s.lapsLeft(c)}`);
+  s.update(c, 1 / 60);
+  assert.ok(Math.abs(s.lapsLeft(c) - 4) < 0.02, `and a tick later: ${s.lapsLeft(c)}`);
+  c.tyreWear = 0.25; c.prog = 2 * 5386; c.lap = 3;   // a rewind
+  assert.ok(Math.abs(s.lapsLeft(c) - 6) < 0.02, `after a rewind: ${s.lapsLeft(c)}`);
+  s.setLevel("off"); assert.equal(s.info(c).lifeLaps, 25, "wear off: the whole race, whatever the road");
+});
+
+test("#15546 W17: a dry line under the car reaches the laps-left figure while the lap mean is still wet", () => {
+  const env = wearEnv({ wet: 0.3, weatherArc: { from: "wet", to: "dry", t: 1, dur: 1e9 } }), s = T.create(env);
+  env.carWet = () => 0.12;
+  const c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null, prog: 0 };
+  s.fit(c, T.classRecord("inter"));
+  for (let i = 0; i < 4 * 5386; i++) { c.prog += 1; c.lap = 1 + Math.floor(c.prog / 5386); s.update(c, 1 / 60); }
+  const own = 4 / c.tyreWear * (1 - c.tyreWear);
+  assert.ok(Math.abs(s.lapsLeft(c) / own - 1) < 0.03, `${s.lapsLeft(c)} against the driven rate's ${own}`);
+});
+
+test("#15546 W17: under a local shower the lap mean cannot hide the dry half of the lap", () => {
+  const env = wearEnv({ wet: 0.5, weatherArc: { cell: { life: 1e9 }, from: "dry", to: "rain", t: 0, dur: 1e9 } }), s = T.create(env);
+  let k = 0; env.carWet = () => (k++ % 2 ? 1 : 0);
+  const c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null, prog: 0 };
+  s.fit(c, T.classRecord("inter"));
+  for (let i = 0; i < 4 * 5386; i++) { c.prog += 1; c.lap = 1 + Math.floor(c.prog / 5386); s.update(c, 1 / 60); }
+  const own = 4 / c.tyreWear * (1 - c.tyreWear);
+  assert.ok(Math.abs(s.lapsLeft(c) / own - 1) < 0.03, `the driven rate, dry half included: ${s.lapsLeft(c)} against ${own}`);
+});
+
+test("#15546 W16: heat wears a set only above its window, and no more than HOT_WEAR", () => {
+  const { hotWear, HOT_WEAR } = T._t;
+  for (const cls of ["soft", "medium", "hard", "inter", "wet"]) {
+    const { life, tread } = T.classRecord(cls), opt = T.optTemp(life, tread), edge = opt + T.T_WINDOW;
+    for (const ts of [-40, opt - 60, opt, edge]) assert.equal(hotWear(ts, life, tread), 1, `${cls} at ${ts}`);
+    assert.ok(hotWear(edge + 10, life, tread) > 1 && hotWear(edge + 20, life, tread) > hotWear(edge + 10, life, tread));
+    assert.equal(hotWear(400, life, tread), 1 + HOT_WEAR, `${cls}: bounded`);
+  }
+  const opt = T.optTemp(0.74, 0), at = (ts) => rate(wearEnv(), "medium", ts);
+  assert.equal(at(opt), at(opt - 30), "below the window: as before");
+  assert.ok(at(opt + T.T_WINDOW + 20) / at(opt) > 1.2, `20 C over: ${at(opt + T.T_WINDOW + 20) / at(opt)}`);
+});
+
+test("#15546 W15: a night race has cooler air and asphalt near it; by day and with wear off nothing moves", () => {
+  for (const raceWeather of ["dry", "overcast", "fog", "wet", "rain", "storm", "snow"]) {
+    const env = wearEnv({ raceWeather }), s = T.create(env), read = () => [s.ambient(), s.trackTemp()];
+    const w = T._t.asRain(raceWeather), day = [T._t.T_AMBIENT[w], T._t.T_AMBIENT[w] + T._t.T_TRACK_DELTA[w]];
+    assert.deepEqual(read(), day, raceWeather);
+    env.night = true;
+    const [a, k] = read();
+    assert.ok(a < day[0] && k < day[1], `${raceWeather}: ${a}/${k} under ${day}`);
+    assert.ok(k - a <= 5, `${raceWeather}: asphalt ${k} close to the air ${a}`);
+    s.setLevel("off"); assert.deepEqual(read(), day, "wear off: unchanged");
+  }
+});
+
+test("#15546 W15: at racing load every slick still reaches its window on a night track", () => {
+  const { T_AMBIENT, T_TRACK_DELTA, T_NIGHT_AIR, NIGHT_TRACK_K, tempGrip } = T._t;
+  const amb = T_AMBIENT.dry - T_NIGHT_AIR, track = amb + T_TRACK_DELTA.dry * NIGHT_TRACK_K;
+  for (const life of [T._t.LIFE_MIN, 0.48, 0.74, 1.05, T._t.LIFE_MAX]) {
+    let ts = 70, tb = 70;
+    for (let i = 0; i < 900 * 60; i++) [ts, tb] = stepTemp(ts, tb, { load: 1.10, vFrac: 0.95, amb, track, life, tread: 0, slide: 0, dt: 1 / 60 });
+    const opt = T.optTemp(life, 0);
+    assert.ok(ts > opt - T.T_WINDOW && ts < opt, `life ${life}: ${ts.toFixed(1)} in the window under ${opt.toFixed(1)}`);
+    assert.equal(tempGrip(ts, life, 0), 1);
+  }
+});
+
+test("#15546 W15: the same laps leave a set cooler at night, and wear it no differently", () => {
+  const after = (night) => {
+    const s = T.create(wearEnv({ night })), c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null };
+    s.fit(c, T.classRecord("medium"));
+    for (let i = 0; i < 60 * 60; i++) s.update(c, 1 / 60);
+    return c;
+  };
+  const day = after(false), night = after(true);
+  assert.ok(night.tyreTs < day.tyreTs - 5, `surface ${night.tyreTs.toFixed(1)} against ${day.tyreTs.toFixed(1)} by day`);
+  assert.equal(night.tyreWear, day.tyreWear);
+});
+
+test("#15546 W17: a fresh set does not inherit the old set's last-lap rate", () => {
+  const env = wearEnv({ weatherArc: { from: "dry", to: "rain", t: 1, dur: 1e9 } }), s = T.create(env);
+  const c = { human: false, speed: 60, consistency: 0.75, accSm: 0, lap: 1, tread: null, prog: 0 };
+  s.fit(c, T.classRecord("inter"));
+  for (let i = 0; i < 5386; i++) { c.prog += 1; s.update(c, 1 / 60); }
+  env.wet = 1; s.fit(c, T.classRecord("inter"));
+  assert.ok(Math.abs(s.lapsLeft(c) - s.planLaps(1, 25)) < 1e-9, `a new inter on a wet road plans its whole life: ${s.lapsLeft(c)}`);
 });
