@@ -2226,18 +2226,20 @@ test("the Weather row offers every WeatherArc id", () => {
 });
 
 test("a snow photo cuts to full snow, and leaving it leaves none on the race's road", () => {
-  const ctx = vm.createContext({});
+  const field = { on: false, flakes: false };
+  const ctx = vm.createContext({ Particles: { rainSnow: () => field.flakes && field.on, rainIntensity: (k) => { field.flakes = !!(k && k.snow); },
+    rainSeed() {}, rainShow: (on) => { field.on = on; } } });
   vm.runInContext(fs.readFileSync(new URL("../../js/fx/snow.js", import.meta.url), "utf8") + "\nthis.Snow = Snow;", ctx, { filename: absSrc("js/fx/snow.js") });
   const { api, G, dom } = boot({});
   G.frame = { rain: 0 };
-  const draw = () => { const s = ctx.Snow.frame(1 / 60, G.raceWeather, false, G.frame); return [s.fall, s.cover]; };
+  const draw = () => { const s = ctx.Snow.frame(1 / 60, G.raceWeather, G.raceWeather === "rain", G.frame); return [s.fall, s.cover]; };
   const pick = (v) => { const sel = dom.byId("ps-weather"); sel.value = v; sel.dispatchEvent({ type: "change" }); };
   assert.deepEqual(draw(), [0, 0]);
   api.open({ source: "race" });
-  pick("snow"); assert.deepEqual(draw(), [1, 1], "flakes and cover on the first frame");
-  pick("rain"); assert.deepEqual(draw(), [0, 0], "none under the next pick");
+  pick("snow"); assert.deepEqual(draw(), [1, 1], "flakes and cover on the first frame"); assert.deepEqual(field, { on: true, flakes: true });
+  pick("rain"); assert.deepEqual(draw(), [0, 0], "none under the next pick"); assert.deepEqual(field, { on: true, flakes: false }, "the rain shows its own drops");
   pick("snow"); draw();
-  dom.byId("ps-cond-reset").click(); assert.deepEqual(draw(), [0, 0], "none after RESET");
+  dom.byId("ps-cond-reset").click(); assert.deepEqual(draw(), [0, 0], "none after RESET"); assert.equal(field.on, false, "nothing falls on a dry road");
   pick("snow"); draw(); api.close(false);
   assert.deepEqual([G.raceWeather, ...draw()], ["dry", 0, 0], "none in the race the photo returns to");
   api.open({ source: "race" }); pick("storm");

@@ -141,7 +141,7 @@ function loadCareerUi(state = hubState(), over = {}) {
   run(sb, "js/career/career-setup-ui.js");
   run(sb, "js/career/career-ui.js");
   const ui = sb.CareerScreen.create(G);
-  return { dom, ui, Career, $: G.$, said, rejects, G };
+  return { dom, ui, Career, career, $: G.$, said, rejects, G };
 }
 
 // mini-dom's `textContent = ""` keeps children; read the NEWEST node with an id.
@@ -790,9 +790,11 @@ test("the contract offer and its preview group the digits of every amount", () =
     resolvedFitted: {}, currentFitted: {}, fitted: {}, lostResearch: [],
   };
   const { ui, $, career } = loadCareerUi(hubState(), { career: { offerPreview: () => preview } });
-  if (career) career.offers[0].salary = 12500;
+  career.offers[0].salary = 12500;
   ui.openOffers();
-  $("co-body").querySelectorAll(".co-offer")[0].onclick();
+  const card = $("co-body").querySelectorAll(".co-offer")[0];
+  assert.equal(card.querySelectorAll(".co-offer-terms")[0].textContent, "1 season · 12,500 cr / round");
+  card.onclick();
   const rows = Object.fromEntries($("co-body").querySelectorAll(".cr-row").map((r) => [r.children[0].textContent, r.children[1].textContent]));
   assert.equal(rows["Salary / point bonus"], "12,500 / 1,250 cr");
   assert.equal(rows["Fitted budget cap"], "1,170 → 11,700 cr");
