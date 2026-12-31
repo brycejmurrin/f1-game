@@ -141,12 +141,15 @@ const DockLayout = (function () {
     if (setting === "safe") return "safe";
     if (preview != null) return preview === "left" || preview === "right" ? preview : "shared";
     if (setting === "iphone15-shared") return "shared";
-    // #8058 measured secondary/270 with the island on the right. This mapping
-    // is specific to the opted-in iPhone profile.
+    return rotationSide(win, setting) || "safe";
+  }
+  // The notch bank an opted-in setting names for the current rotation; "" when none.
+  // #8058 measured secondary/270 with the island on the right (iPhone).
+  function rotationSide(win, setting) {
     const o = win.screen?.orientation;
     if (o?.type === "landscape-secondary" && o.angle === 270 && (setting === "iphone15" || setting === "island-right")) return "right";
     if (o?.type === "landscape-primary" && o.angle === 90 && (setting === "iphone15" || setting === "island-left")) return "left";
-    return "safe";
+    return "";
   }
   function islandBounds(side, pad) {
     if (!side) return null;
@@ -548,6 +551,13 @@ const DockLayout = (function () {
     function docks() {
       return { L: $("dock-left"), R: $("dock-right") };
     }
+    // A Safari tab or another phone size resolves to "safe", which has no bank: with the shared layout untouched,
+    // race on the bank saved for this rotation, not the factory layout (#16069). Only the layout; bounds stay safe.
+    function savedSide(side) {
+      if (side !== "safe" || !isIdentity(bag[schemeOf()])) return "";
+      const saved = rotationSide(window, store?.get(ISLAND_KEY, "off"));
+      return bag.byIsland?.[saved]?.[schemeOf()] ? saved : "";
+    }
     const editPreview = () => document.body?.getAttribute?.("data-hud-edit-island");
     function paint(options, updateHud) {
       const root = document.documentElement;
@@ -558,7 +568,7 @@ const DockLayout = (function () {
         if (side) root.setAttribute("data-hud-island", side);
         else root.removeAttribute("data-hud-island");
       }
-      apply(schemeOf(), bag, docks(), options, preview ?? side);
+      apply(schemeOf(), bag, docks(), options, preview ?? (savedSide(side) || side));
       if ((changed || updateHud) && typeof HudLayout !== "undefined") HudLayout.apply();
     }
     let shape = applyShape(store && store.get ? store.get(SHAPE_KEY, null) : null);
@@ -666,6 +676,9 @@ const DockLayout = (function () {
       }
       if (!on) cancelPending();
       const was = editing;
+      // Open on the bank racing shows, or a first edit of the untouched shared layout would replace it.
+      const shown = on && !was && entry?.side == null && savedSide(document.documentElement?.getAttribute?.("data-hud-island"));
+      if (shown) entry = { ...entry, side: shown };
       if (on && !draftOpen) {
         draftOpen = true;
         uiScale?.arrangeScale?.begin();
