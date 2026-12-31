@@ -1,0 +1,13 @@
+{
+  "files": {
+    "js/ui/photo-studio-ui.js": {
+      "lines": 5
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 76,
+    "typeofGuards": 1
+  }
+}

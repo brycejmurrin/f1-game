@@ -231,3 +231,30 @@ test("#14775: a car a lap down held 15 m behind builds no pressure; one on the l
   assert.ok(lead.pressT > 2.5, `lead-lap chaser: pressT ${lead.pressT}`);
   assert.equal(lapped.pressT, 0, `lapped chaser: pressT ${lapped.pressT}`);
 });
+
+// ── #16068: the car lapping us is no pressure and gets no cover ──────────────
+test("#16068: an AI a lap down does not cover the line against the car lapping it", async () => {
+  const cover = async (lapsUp) => {
+    const A = g.apex, AD = g.sandbox.AiDrive, pull = AD.defendPull;
+    await g.race("monza");
+    A.jump(0.1, 40, 0);
+    A.headless(true);
+    A.reset(0.3, 0, 0);
+    const [li, ci] = A.rivals([{ dProg: -400, dx: 0, speed: 60 }, { dProg: -415, dx: 1.2, speed: 60 }]);
+    const L = g.G.cars[li], C = g.G.cars[ci], T = g.G.track.total;
+    let asked = 0, covered = 0;
+    AD.defendPull = (q) => { const out = pull(q); if (q.other === C) { asked++; if (out) covered++; } return out; };
+    try {
+      for (let i = 0; i < 60; i++) {   // 1 s: inside the shortest let-pass patience
+        L.speed = 60; C.speed = 64; C.x = L.x + 1.2;
+        C.prog = L.prog - 15 + lapsUp * T; C.s = ((L.s - 15) % T + T) % T;
+        A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+      }
+    } finally { AD.defendPull = pull; A.headless(false); }
+    return { asked, covered, side: L.defendSide || 0, pressT: L.pressT };
+  };
+  const lead = await cover(0), lapper = await cover(1);
+  assert.ok(lead.covered > 0, `control: a rival for position is covered (${JSON.stringify(lead)})`);
+  assert.ok(lapper.asked > 0, "the lapper was the car behind");
+  assert.deepEqual([lapper.covered, lapper.side, lapper.pressT], [0, 0, 0], JSON.stringify(lapper));
+});

@@ -769,3 +769,10 @@ test("menu accent ink clears 4.5:1 on the gradient's light stop for every accent
   }
   assert.deepEqual(bad, []);
 });
+test("Photo Studio's DONE is painted with that light stop, so its ink clears 4.5:1 on every accent too (#16012 R3)", () => {
+  const css = fs.readFileSync(new URL("../../css/experience.css", import.meta.url), "utf8");
+  const rule = (css.split("#pfe-actions #pfe-done {")[1] || "").split("}")[0];
+  assert.match(rule, /background: color-mix\(in oklab, var\(--red-fill\) 76%, var\(--ink-on-accent\)\);/);
+  assert.match(rule, /[^-]color: var\(--ink-on-red\);/);
+  assert.match(TOKENS, /--ink-on-accent: #fff;/);
+});

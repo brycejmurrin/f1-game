@@ -141,7 +141,7 @@ function loadCareerUi(state = hubState(), over = {}) {
   run(sb, "js/career/career-setup-ui.js");
   run(sb, "js/career/career-ui.js");
   const ui = sb.CareerScreen.create(G);
-  return { dom, ui, Career, $: G.$, said, rejects, G };
+  return { dom, ui, Career, career, $: G.$, said, rejects, G };
 }
 
 // mini-dom's `textContent = ""` keeps children; read the NEWEST node with an id.
@@ -780,4 +780,23 @@ test("#14947 a storage-full factory or cap refusal announces STORAGE FULL — NO
     $(id).onclick();
     assert.deepEqual(said, ["STORAGE FULL — NOT SAVED"], id);
   }
+});
+
+// #16046 L5: the contract preview printed its money bare ("12500 cr") where every other career row groups digits.
+test("the contract offer and its preview group the digits of every amount", () => {
+  const preview = {
+    moving: true, teamName: "Audi", teammate: null, deal: { years: 1, salary: 12500, bonusPt: 1250, goal: OFFERS[0].goal },
+    currentCap: 1170, cap: 11700, retained: { money: 1234567, facility: 2 },
+    resolvedFitted: {}, currentFitted: {}, fitted: {}, lostResearch: [],
+  };
+  const { ui, $, career } = loadCareerUi(hubState(), { career: { offerPreview: () => preview } });
+  career.offers[0].salary = 12500;
+  ui.openOffers();
+  const card = $("co-body").querySelectorAll(".co-offer")[0];
+  assert.equal(card.querySelectorAll(".co-offer-terms")[0].textContent, "1 season · 12,500 cr / round");
+  card.onclick();
+  const rows = Object.fromEntries($("co-body").querySelectorAll(".cr-row").map((r) => [r.children[0].textContent, r.children[1].textContent]));
+  assert.equal(rows["Salary / point bonus"], "12,500 / 1,250 cr");
+  assert.equal(rows["Fitted budget cap"], "1,170 → 11,700 cr");
+  assert.equal(rows["Retained credits / facility"], "1,234,567 cr / level 2");
 });

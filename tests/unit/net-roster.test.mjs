@@ -827,6 +827,45 @@ test("another team's AI car races in factory paint, not my custom livery for tha
   if (mate) assert.equal(cd.paintTeam(mate), mate.team, "so does my teammate");
 });
 
+// #16097 C5: HELLO carried the parts and nothing drew them, so a friend's low-downforce wing raced as a factory one.
+test("a friend's fitted parts are stamped on their car; a refused set stays factory; the next race has no leftover", () => {
+  const v = liveryVm(), R = v.ctx.LobbyRoster;
+  const cars = v.field((_c, i) => i * 10), me = v.G.player;
+  // The real catalogue: a stub's fallback hid that an unknown id resolves to the catalog default, not the works part.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/car/parts.js"), "utf8").replace(/^const\b/gm, "var"), v.ctx, { filename: absSrc("js/car/parts.js") });
+  const P = v.ctx.Parts;
+  const friend = cars.find((c) => c.team !== me.team), team = friend.team;
+  const mine = { setup: me.visualSetup, stamp: me.visStamp };
+  assert.ok(mine.stamp, "my own car races my build");
+  const fit = (parts, from) => R.paintField(cars, [{ car: friend, profile: R.cleanHello(wire({ team: from || team.id, driver: 0, parts })) }]);
+  const works = wire(P.getFactorySetup(team)), LOW = { ...works, aero: "low" };
+  const DEAR = Object.fromEntries(P.CATALOG.map((c) => [c.id, c.options.filter((o) => P.isOptionAvailable(o, team)).reduce((a, o) => ((o.cost || 0) > (a.cost || 0) ? o : a)).id]));
+  assert.notEqual(works.aero, "low", "the sent wing is not the works one");
+  const cap = P.getCost(LOW, team);
+  v.ctx.Parts = { ...P, freeBudget: () => cap };   // no real set of this team reaches its free-play cap: lower it, keep the real costs
+  assert.ok(P.getCost(DEAR, team) > cap && P.getCost({ aero: "nonsense" }, team) <= cap, "only the dear set is over the cap");
+  fit(LOW);
+  assert.notEqual(friend.visStamp, "");
+  assert.equal(friend.visualSetup.aero, "low");
+  assert.ok(friend.visPaint && friend.visSh, "the paint and shadow keys move with it");
+  const fitted = v.carDraw.teamBodyMesh(team, friend);
+  const factory = (why) => {
+    assert.equal(friend.visStamp, "", why); assert.equal(friend.visualSetup, null, why);
+    assert.equal(friend.visPaint, "", why); assert.equal(friend.visSh, "", why);
+  };
+  fit(DEAR); factory("over budget");
+  assert.notEqual(v.carDraw.teamBodyMesh(team, friend), fitted, "the fitted car was its own build");
+  fit({ aero: "nonsense" }); factory("an unknown part");
+  fit({ ...LOW, floor: "nonsense" }); factory("one unknown part refuses the set");
+  fit(null); factory("no parts sent");
+  fit(LOW, cars.find((c) => c.team !== team && c.team !== me.team).team.id); factory("parts for another team");
+  fit(LOW);
+  R.paintField(cars, []); factory("a second race without the friend");
+  Object.assign(friend, { visualSetup: mine.setup, visStamp: mine.stamp, visPaint: mine.stamp + ":1", visSh: mine.stamp + ":sh" });
+  fit(DEAR); factory("a refused set on a MY TEAM teammate seat, built with my parts");
+  assert.deepEqual({ setup: me.visualSetup, stamp: me.visStamp }, mine, "clearing never touches my own build");
+});
+
 // #7311: cleanHello copied `from`/`rank` with only a != null check, so a
 // string rank failed every seat-clash comparison (the guest never yielded)
 // and an object `from` became a _peers Map key.

@@ -2203,6 +2203,55 @@ test("#8342 row 1: a CAUTION hand-off keeps the storm window and the cap hold", 
   assert.equal(capRc.level, 0, "capHoldT on the snapshot suppresses the same hazard picture");
 });
 
+// #16043 N5: a guest's own CAUTIONS may be OFF while it mirrors the host's storm safety car. When the host drops, that
+// guest owns race control: the storm clock did not run and the cap skips a held flag, so the car stayed out for good.
+function inheritedStorm(caution) {
+  const { RaceControl, Storm } = loadStormControl({ active: () => true, hazards: () => hazards(0, 0) });
+  const notes = [], levels = [0];
+  let owns = false, rc = null;
+  const G = makeCtx({
+    state: "race", ranked: [{ lap: 3 }], raceT: 40, raceWeather: "storm",
+    announce: (text) => { if (/STORM/.test(text)) notes.push([text, rc.level]); return true; },
+    netPlay: { active: () => !owns, ownsRaceControl: () => owns, reportCaution() {} },
+  }, caution);
+  rc = RaceControl.create(G);
+  const adv = (secs) => {
+    for (let i = 0; i < Math.round(secs * 60); i++) {
+      G.raceT += 1 / 60; rc.update(1 / 60);
+      if (rc.level !== levels.at(-1)) levels.push(rc.level);
+    }
+  };
+  assert.equal(rc.apply({ level: 3, cause: "STORM", sinceT: 10, wxHeld: 3, stormSince: 30, stormAtStart: false, stormLastT: 40 }), true);
+  adv(1);
+  assert.equal(rc.level, 3, "precondition: the guest mirrors the host's storm SC");
+  owns = true;   // the host drops
+  return { rc, G, adv, notes, levels, left: 30 + Storm.SC_ROLL_S - G.raceT };
+}
+
+test("#16043 N5: an inherited storm safety car ends once on its own, with the guest's CAUTIONS off or on", () => {
+  for (const caution of [false, true]) {
+    for (const how of ["window", "ease"]) {
+      const r = inheritedStorm(caution), why = `CAUTIONS ${caution ? "on" : "off"}, ${how}`;
+      if (how === "window") {
+        r.adv(r.left - 2);
+        assert.equal(r.rc.level, 3, why + ": out until the host's own window ends");
+        r.adv(4);
+      } else { r.adv(1); r.G.raceWeather = "rain"; r.adv(2); }
+      assert.equal(r.rc.level, 0, why + ": in");
+      assert.deepEqual(r.notes, [[STORM_IN, 3]], why + ": cued once, while it is out, and never deployed again");
+      r.adv(200);
+      assert.deepEqual(r.levels, [0, 3, 0], why + ": and it stays in");
+    }
+  }
+});
+
+test("#16043 N5: with CAUTIONS off the next storm raises nothing", () => {
+  const r = inheritedStorm(false);
+  r.G.raceWeather = "rain"; r.adv(3);
+  r.G.raceWeather = "storm"; r.adv(60);
+  assert.deepEqual(r.levels, [0, 3, 0]);
+});
+
 // The row above hands off a snapshot that was sent because the LEVEL changed.
 // A storm that starts while a debris safety car is already out does not change
 // that key, and capHoldT ages for the whole re-arm with the picture stable.

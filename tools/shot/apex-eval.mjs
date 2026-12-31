@@ -44,7 +44,7 @@ import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
 const OWNER_VIEWPORT = { width: VW, height: VH };
 import { isMain } from "../lib/is-main.mjs";
-import { chromiumLaunchOptionsForBackend, installProbeInit, raceTrack, waitForApex } from "./probe-page.mjs";
+import { chromiumArgsForBackend, installProbeInit, raceTrack, waitForApex } from "./probe-page.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
@@ -99,19 +99,14 @@ export function exprsVerdict(results) {
   return { out, code: out.every((r) => r.ok) ? 0 : 1 };
 }
 
-/** Launch Chromium with the probes' shared flags for `backend` and pin it in the page (#16051). Motion stays on, so
- *  the expr reads what a player's page has. `launch` is a parameter so a unit test holds this without a browser. */
-export async function openEvalPage(backend, launch = launchChromium) {
-  const { args, ...opts } = chromiumLaunchOptionsForBackend(backend);
-  const browser = await launch({ ...opts, args: [...args, "--disable-background-timer-throttling"] });
-  const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
-  await installProbeInit(page, { backend, motion: true });
-  return page;
-}
-
 export function evalVerdict(result) {
   if (result && result.ok) return { out: result.val === undefined ? null : result.val, code: 0 };
   return { out: result && result.err != null ? result : { err: "no result from the page" }, code: 1 };
+}
+
+/** Chromium flags of the browser route: the shared set for the backend, plus unthrottled timers. */
+export function evalLaunchArgs(backend) {
+  return [...chromiumArgsForBackend(backend), "--disable-background-timer-throttling"];
 }
 
 async function main() {
@@ -134,6 +129,8 @@ const rest = [];
 let exprs = null;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
+  // A bare `--` makes the next argument positional whatever it starts with; this tool's own flags still read after it.
+  if (a === "--") { if (i + 1 < argv.length) rest.push(argv[++i]); continue; }
   if (a === "--raw" || a === "--vm" || a === "--serve") continue;
   const x = /^--exprs(?:=(.*))?$/.exec(a);
   if (x) {
@@ -257,7 +254,11 @@ async function serveVm(trackId) {
   const srv = await startStaticServer(ROOT);
 
   try {
-    const page = await openEvalPage(backend);
+    const browser = await launchChromium({
+      args: evalLaunchArgs(backend),
+    });
+    const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
+    await installProbeInit(page, { backend, motion: true });   // motion as the page has it: an expr may read it
     console.error(`apex-eval: backend=${backend} track=${track}`);
     await page.goto(srv.url);
     await waitForApex(page);

@@ -850,6 +850,11 @@ test("CSS: phone drill cards shift left and cap width with --dock-r-w (#15665)",
     assert.ok(r.decls.get("left")?.includes("dock-r-w"), "left uses the published stand-off");
     assert.ok(r.decls.get("max-width")?.includes("dock-r-w"), "width caps before the dock column");
   }
+  // #16046 L4: every on-track LEARN card is in the row, the Racing Lines card included.
+  const covered = shifted.map((r) => r.selector).join(" ");
+  for (const id of ["aero", "wake", "grip", "taper", "torque", "telemetry", "rain", "charge", "harvest", "dive", "tyre-heat", "lines"]) {
+    assert.ok(covered.includes(`#learn-${id}-guide`), `#learn-${id}-guide keeps clear of the touch dock`);
+  }
   const drillOnly = decl(rules, "body:not(.desktop) #drill-card", "max-width");
   assert.ok(drillOnly && drillOnly.includes("26rem") && drillOnly.includes("dock-r-w"),
     "#drill-card keeps the 26rem lane inside the dock cap");
