@@ -1,6 +1,6 @@
 {
   "_comment": "P0 census (tools/perf/p0-census.mjs): eager js/ files the title never ran a function of (definition-only). SHRINK-ONLY: a file may leave (it moved to a lazy group or the title now uses it), none may join. This is the move list for #6609 step 7 (batch #7918 member 6). Regenerate: node tools/perf/p0-census.mjs --write.",
-  "bytes": 1071124,
+  "bytes": 1098192,
   "files": [
     "js/camera/flyby-clear.js",
     "js/camera/flyby-sight.js",
@@ -8,12 +8,10 @@
     "js/camera/fov-mode.js",
     "js/camera/vantage-ride.js",
     "js/car/bounded-cache.js",
-    "js/car/car-materials.js",
     "js/car/car-shade.js",
     "js/car/liveries.js",
     "js/car/livery-design.js",
     "js/car/livery-stations.js",
-    "js/career/badges.js",
     "js/career/career-planning.js",
     "js/career/restore-points.js",
     "js/career/team-identity.js",
@@ -70,7 +68,6 @@
     "js/track/core/surface.js",
     "js/track/scenery/data.js",
     "js/ui/controller-profile-controls.js",
-    "js/ui/css-zoom.js",
     "js/ui/flags.js",
     "js/ui/hud-damage.js",
     "js/ui/hud-rel-energy.js",
