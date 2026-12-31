@@ -342,6 +342,13 @@ var RaceRadio = (function () {
       }
     }
 
+    // The smallest laps-to-go mark (10, 5, 3, 2) the count has reached, or null. Marks at or past
+    // the race length are skipped (a 5-lap race has no "5 TO GO" at the start).
+    function toGoMark(toGo, laps) {
+      for (const x of [2, 3, 5, 10]) if (toGo <= x && x < laps && toGo > 1) return x;
+      return null;
+    }
+
     // ── ENGINEER: events ────────────────────────────────────────────────────
     function engineerEvent(e, f, p) {
       // A driver who has taken the flag or retired is off the radio: only their
@@ -362,8 +369,11 @@ var RaceRadio = (function () {
           if (f.toGo === 1 && f.laps > 1) {
             const lap = e.lap;   // a red flag's rewind takes the lap back: the queued line is no longer true (#14778)
             offer({ id: "last", ch: "eng", tier: 5, chat: 1, once: "last", ttl: 10, still: () => (G.player?.lap || 0) >= lap });
-          } else if (f.toGo != null && [10, 5, 3, 2].indexOf(f.toGo) >= 0 && f.toGo < f.laps) {
-            offer({ id: "toGo", ch: "eng", tier: 3, chat: f.toGo === 10 ? 3 : 2, once: "toGo" + f.toGo,
+          } else if (f.toGo != null && toGoMark(f.toGo, f.laps) != null) {
+            // A lapped player's count can jump past a mark (the flag estimate); the smallest mark already
+            // crossed is the one still true, and `once` keeps it to one call. (#16068 T4)
+            const mark = toGoMark(f.toGo, f.laps);
+            offer({ id: "toGo", ch: "eng", tier: 3, chat: mark === 10 ? 3 : 2, once: "toGo" + mark,
               key: "eng.toGo", vars: { left: f.toGo, pos }, ttl: 15, still: samePos(pos) });
           } else if (e.lap > 2 && f.gapA != null && f.gapB != null) {
             offer({ id: "status", ch: "eng", tier: 1, chat: 3, cd: 50, key: "eng.status",

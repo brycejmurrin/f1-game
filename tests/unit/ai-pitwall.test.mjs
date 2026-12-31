@@ -320,6 +320,17 @@ test("replan reads an unstamped (refit or restored) log entry as logged", () => 
   assert.equal(c.pitPlan.lapsAt[0], 8, `a refit's raw lap is not shifted by the live tyreLapAdj: ${JSON.stringify(c.pitPlan.lapsAt)}`);
 });
 
+// #16068 T1: a player who stays out past the box lap on the same set is not told it is "holding up".
+test("replan never extends a box lap that is now or past on the same set", () => {
+  const c = car({ lap: 10, pitStops: 0, tyre: { tread: 0, code: "M" },
+    pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [8], pitLossLaps: 0.2, loadK: 1, scripted: false } });
+  const said = [], w = world({ persona: "player", laps: 40, announce: (line) => said.push(line) });
+  w.tyres.spent = () => 0.1; w.tyres.lapsOn = () => 5; w.tyres.planLaps = () => 60;
+  assert.equal(W.replan(c, w), false, "the stop stays on lap 8: BOX NOW");
+  assert.equal(c.pitPlan.lapsAt[0], 8);
+  assert.deepEqual(said, []);
+});
+
 // #13060 B1: think() is the only door to rivalsOf and wetLapsToStop.
 test("the export is the plan calls and the tread look-ahead", () => {
   assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);

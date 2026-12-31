@@ -91,8 +91,8 @@ var PitStrategy = (function () {
       if (live) _cmp.held.add(c); return live || _cmp.held.has(c);
     }
     /** Racing laps still owed including the lap the car is ON: `c.lap` counts S/F crossings (grid 0; the winner
-     *  flags at lapsTarget+1). lapsTarget - lap was one short of the flag; think's fits guard adds this lap only when a stop is pulled forward of the plan. */
-    function lapsToFlag(c) { return Math.max(0, (G.lapsTarget || 0) - ((c && c.lap) || 0) + 1); }
+     *  flags at lapsTarget+1). A car a lap down owes the LEADER's count (flagged at its next crossing; #16068 T3). think's fits guard adds this lap only when a stop is pulled forward. */
+    function lapsToFlag(c) { const L = G.lapsTarget || 0, own = Math.max(0, L - ((c && c.lap) || 0) + 1), d = G.ranked && G.ranked[0], n = G.track && G.track.total; return d && c && d !== c && !c.finished && n > 0 && (d.prog || 0) - (c.prog || 0) >= n ? Math.min(own, Math.max(0, L - (d.lap || 0) + 1)) : own; }
     /** The player still owes the second compound with the race nearly run. */
     function owesCompound(c) {
       // The log is the cheap half: a car that has already run two drys (or a boot with no SportingRegs) must not sample the flag or the weather.

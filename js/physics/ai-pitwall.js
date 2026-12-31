@@ -125,6 +125,9 @@ var AiPitWall = (function () {
     const minMove = wetRel ? 1 : !ai ? 2 : AiStrategy.strategyTemper(c).react >= AiStrategy.STRAT.TEMPER.REACT_MIN ? 2 : 3;
     const sameTread = plan.seq[done] === cls && (!wetRel || plan.stops === done + rel.stops);
     if (sameTread && newNext != null && oldNext != null && Math.abs(newNext - oldNext) < minMove) return false;
+    // A box lap that is NOW or past on the same set is not "holding up": no stop has been made (the set is
+    // no fresher), so the call stays BOX NOW rather than extending every second lap (#16068 T1).
+    if (!ai && sameTread && !wetRel && oldNext != null && oldNext <= lap && newNext != null && newNext > oldNext) return false;
     if (sameTread && newNext == null && oldNext == null) return false;
     plan.seq = plan.seq.slice(0, done).concat(cls ? [cls] : plan.seq.slice(done, done + 1)).concat(rel.seq.slice(1));
     const made = log.length === done + 1 ? log.slice(1).map(boxLap) : plan.lapsAt.slice(0, done);

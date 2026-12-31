@@ -75,3 +75,17 @@ test("the planner and endRace agree on every session that settles", () => {
     assert.equal(r.planned, r.warned, `${k.kind}: planned ${r.planned} vs warned ${r.warned}`);
   }
 });
+
+// #16068 T3: a car a lap down is flagged at its first crossing after the leader's, so the compound
+// warning counts the LEADER's laps to the flag (its own count kept the warning silent until far too late).
+test("a lapped player's compound warning counts the leader's laps to the flag", async () => {
+  await g.race("monza", "day", "dry", { laps: 40 });
+  const { G } = g, P = G.player, lead = G.cars.find((c) => c !== P), len = G.track.total;
+  G.ranked.length = 0; G.ranked.push(lead, P);   // empty before the start: put a rival first
+  G.practice = false; G.duel = false; G.seasonMode = false; G.session = "race"; STAGE("race");
+  P.finished = false; P.tyreLog = [{ code: "M", lap: 0 }];
+  lead.lap = 20; lead.prog = len * 20; P.lap = 20; P.prog = len * 20 - 50;   // lead lap: own count, 21 owed
+  assert.equal(G.pits.compoundDue(P), false);
+  lead.lap = 39; lead.prog = len * 39; P.lap = 20; P.prog = len * 20;        // a lap down: 2 owed
+  assert.equal(G.pits.compoundDue(P), true);
+});
