@@ -476,3 +476,55 @@ test("jsScannersFor fails wide for a missing or unreadable js/ file, and an unpi
   assert.equal(unpinned.reason, "no-pin-match", "a scanner never narrows an unpinned edit");
   assert.deepEqual(unpinned.files, opts.allFiles);
 });
+
+// #15890: 54 of 177 data files counted as unread because their reader spells the path in pieces or runs off the floor.
+const TDATA = "tests/data/";
+
+test("#15890: a data path in join() pieces, or a subdirectory plus a quoted name, finds its reader", () => {
+  const root = mkTmpDir("data-readers-");
+  const write = (f, text) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); };
+  const data = ["a.json", "b.json", "c.json", "sub/x.json", "sub/worker-1.jsonl", "sub/lone.json", "all/y.json"].map((f) => TDATA + f);
+  for (const f of data) write(f, "{}");
+  const src = {
+    pieces: 'read(path.join(ROOT, "tests", "data", "a.json")); read(path.resolve(ROOT, "tests/data", "b.json"));',
+    array: 'const name = ["tests/data", "c.json"].join("/"); // path.join(ROOT, "tests", "data", "c.json")',
+    sub: 'const DIR = "tests/data/sub"; read(DIR, "x.json"); read(DIR, `worker-${n}.jsonl`); read(DIR, `${n}.json`);',
+    list: 'const DIR = path.join(ROOT, "tests/data/all"); const at = path.join(DIR); fs.readdirSync(at);',
+    rootDir: 'fs.readdirSync(path.join(ROOT, "tests", "data"));',
+  };
+  const files = Object.keys(src).map((n) => `${U}${n}.test.mjs`);
+  for (const [n, text] of Object.entries(src)) write(`${U}${n}.test.mjs`, text);
+  const pick = (f) => selectToolingFastChanged([f], { allFiles: files, pinIndex: new Map(), root });
+  const got = Object.fromEntries(data.map((f) => [f, pick(f)]).filter(([, s]) => s.reason !== "tests-data-unpinned")
+    .map(([f, s]) => [f.slice(TDATA.length), s.files.map((x) => path.basename(x, ".test.mjs"))]));
+  assert.deepEqual(got, { "a.json": ["pieces"], "b.json": ["pieces"], "sub/x.json": ["sub"], "sub/worker-1.jsonl": ["sub"], "all/y.json": ["list"] },
+    "c.json (an array or a comment), lone.json (named by nobody) and the root listing vouch for nothing");
+});
+
+test("#15890: real data files select their readers, off-floor ones included; an unread one keeps the full suite", () => {
+  for (const [data, readers] of [
+    ["props-hi-detail.json", ["props-hi-detail"]], ["lod-census.json", ["lod-census"]], ["facade-surface.json", ["facade-surface"]],
+    ["drill-seeds.json", ["drill-pit-duel-vm", "drill-stage-wear-vm"]], ["pass-census-park.json", ["pass-census-park"]],
+    ["stuck-runs.json", ["land-stall"]], ["tools-help-offenders.d/ci.json", ["tools-help-ratchet"]],
+    ["impact-map.d/vegas-day-strip.json", ["live-export-resolver"]], ["save-fixtures/career-v1.json", ["save-file-golden"]],
+  ]) {
+    const sel = selectToolingFastChanged([TDATA + data]);
+    assert.equal(sel.widened, undefined, data);
+    assert.deepEqual(readers.map((r) => `${U}${r}.test.mjs`).filter((f) => !sel.files.includes(f)), [], data);
+  }
+  const unread = selectToolingFastChanged([TDATA + "nobody-reads-this-15890.json"]);
+  assert.equal(unread.reason, "tests-data-unpinned");
+});
+
+test("#15890: an off-floor reader is run, named as not run, or (too slow) left to the full suite", () => {
+  const d = TDATA + "thing.json", floor = U + "floor.test.mjs", sweep = U + "some-sweep.test.mjs", slow = U + "festive-lights.test.mjs";
+  const pick = (off, own = []) => selectToolingFastChanged([d], { allFiles: [floor], pinIndex: new Map(),
+    dataIndexes: { floor: new Map([[d, new Set(own)]]), off: new Map([[d, new Set(off)]]), tools: new Map(), offPins: new Map() } });
+  assert.deepEqual(pick([sweep]).files, [sweep]);
+  const both = pick([sweep], [floor]);
+  assert.deepEqual(both.files, [floor]);
+  assert.deepEqual(both.routes, [`${d} is also read by some-sweep.test.mjs (off the floor, NOT RUN here)`]);
+  const wide = pick([slow]);
+  assert.equal(wide.reason, "tests-data-unpinned", "over the 60 s cap");
+  assert.equal(wide.widened, `${d} is read only by festive-lights.test.mjs (~241 s, off the floor, NOT RUN here)`);
+});
