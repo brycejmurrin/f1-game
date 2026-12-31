@@ -773,8 +773,9 @@ const CustomTracks = (function () {
         doc.addEventListener("keydown", cancel, true);
       }
       return ensureEditor().then((ok) => {
-        if (!ok || cancelled || generation !== doorGeneration || typeof TrackDesigner === "undefined") return;
+        if (cancelled || generation !== doorGeneration) return;
         if (layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner))) return;
+        if (!ok || typeof TrackDesigner === "undefined") { say("COULD NOT OPEN TRACK DESIGNER"); return; }
         if (_lostLink && !/[#&]track=/.test(String(location.hash || ""))) {
           const rest = String(location.hash || "").replace(/^#/, ""), link = _lostLink.replace(/^#/, "").split("&").filter((p) => p.startsWith("track="))[0];
           _lostLink = null;
@@ -782,7 +783,10 @@ const CustomTracks = (function () {
           return consumeTrackHash().then((opened) => { if (opened === false) TrackDesigner.open(); });
         }
         TrackDesigner.open();
-      }).catch((e) => { Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
+      }).catch((e) => {
+        Log.warn("track", "the track designer did not open: " + (e && e.message || e));
+        if (!cancelled && generation === doorGeneration) say("COULD NOT OPEN TRACK DESIGNER");
+      }).finally(() => {
         if (doc && doc.removeEventListener) {
           doc.removeEventListener("click", cancel, true);
           doc.removeEventListener("keydown", cancel, true);

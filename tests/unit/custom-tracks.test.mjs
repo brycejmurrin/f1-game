@@ -952,3 +952,18 @@ test("sanitize refuses non-number points: [null, null] and [\"\", \"1\"] are not
   }
   assert.ok(C.sanitize(design()), "a numeric design still sanitizes");
 });
+
+test("#mb-designer announces COULD NOT OPEN TRACK DESIGNER when the bundle fails to load (#16203)", async () => {
+  const notices = [];
+  const door = { onclick: null };
+  const { C } = boot({
+    G: { announce: (msg) => { notices.push(msg); return true; } },
+    ApexRoster: { LAZY_EDITOR: ["js/editor/designer.js"], LAZY_EDITOR_EDGES: [] },
+  });
+  C.create({ announce: (msg) => { notices.push(msg); return true; } }, {
+    door,
+    load: async () => false,
+  });
+  await door.onclick();
+  assert.ok(notices.includes("COULD NOT OPEN TRACK DESIGNER"), "expected failure notice, got: " + JSON.stringify(notices));
+});
