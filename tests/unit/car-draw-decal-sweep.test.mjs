@@ -136,3 +136,16 @@ test("a career that puts another driver code on the same team, livery and number
   assert.equal(draw(), free);
   assert.equal(r.builds(), 3);
 });
+
+test("two legends on the shared slot and the shared number never share an atlas (#16097)", () => {
+  const r = rig(), t = team("legends");
+  let code = "SEN";
+  r.ctx.LiveryTex.driverCode = () => code;
+  const draw = () => r.carDraw.getCarDecalTexture(t, 1, true);
+  const senna = draw();
+  code = "PRO";                                 // another pick: same id, same number, no store write
+  const prost = draw();
+  assert.notEqual(prost, senna);
+  assert.equal(draw(), prost, "a second frame is a cache hit");
+  assert.equal(r.builds(), 2);
+});
