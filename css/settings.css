@@ -118,8 +118,11 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
    native marker so closed folds do not show two conflicting arrows. */
 #pm-throttle-compare > summary, #pm-files-included > summary { min-height: var(--tap); display: block; list-style: none; cursor: pointer; padding-block: 0.5em; box-sizing: border-box; }
 /* Reserve the label's text width before fitting the control cluster. The
-   shared 5rem basis lets RESOLUTION paint over its previous-value button. */
+   shared 5rem basis lets RESOLUTION paint over its previous-value button.
+   A block, not the shared flex row: a flex row ADDS a "why is this grey?" note
+   to the name's width, which pushed the arrows onto their own line (#16080). */
 #pm-panel-graphics .set-row > .tune-label {
+  display: block;
   flex-basis: max-content;
   min-width: 0;
   overflow-wrap: anywhere;
