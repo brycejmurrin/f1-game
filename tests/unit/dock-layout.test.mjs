@@ -2053,3 +2053,31 @@ test("dragging a dock button reads no layout for an unplaced TEAR, which steps a
   const r = el.getBoundingClientRect();
   assert.ok(r.left >= 268 || r.right <= 194 || r.top >= 138 || r.bottom <= 82, JSON.stringify(r));
 });
+
+test("an unplaced TEAR keeps off the input trace and the radio card, and does not jump back when the card goes (#16040)", () => {
+  const { D, nodes } = phoneDock();
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const apart = (r, b) => r.left >= b.right || r.right <= b.left || r.top >= b.bottom || r.bottom <= b.top;
+  const trace = rect(245, 112, 106, 37), card = rect(180, 150, 160, 40);
+  nodes["hud-inputs"] = { hidden: false, getBoundingClientRect: () => trace };
+  nodes.announce = { hidden: true, getBoundingClientRect: () => card };
+  const el = nodes["tear-off-btn"] = tearEl(205, 88);
+  D.placeTear();
+  assert.ok(apart(el.getBoundingClientRect(), trace), "off the trace");
+  nodes.announce.hidden = false;
+  D.placeTear();
+  const moved = el.getBoundingClientRect();
+  assert.ok(apart(moved, trace) && apart(moved, card), JSON.stringify(moved));
+  nodes.announce.hidden = true;
+  D.placeTear();
+  assert.deepEqual(el.getBoundingClientRect(), moved, "the card's place stays reserved");
+  // Readouts everywhere: it still clears the map and the pedals, so it stays at home here.
+  nodes["hud-inputs"].getBoundingClientRect = () => rect(0, 0, 852, 393);
+  D.placeTear();
+  assert.equal(el.getBoundingClientRect().left, 205);
+});
+
+test("the lighting tuner hides TEAR with the other race buttons (#16040)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8"));
+  assert.equal(rules.find(r => r.selector.endsWith("body.lt-open #tear-off-btn"))?.decls.get("display"), "none");
+});

@@ -26,13 +26,14 @@ function loadHudLayout() {
   vm.createContext(ctx);
   loadDom(ctx);
   loadUiShape(ctx);
+  vm.runInContext("UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => true }));", ctx, { filename: "test:ui-shape-phone" });   // the seat is a phone's (#16040)
   vm.runInContext(LAYOUT_SRC + "; this.HudLayout = HudLayout;", ctx);
   return ctx.HudLayout;
 }
 
 test("touch HELMET docks ENERGY in the bottom strip (not mid-visor y:-37)", () => {
   const H = loadHudLayout();
-  const e = H.get("energy", "helmet");   // a fresh touch screen: the shipped touch seat
+  const e = H.get("energy", "helmet", "minimal");   // a fresh phone in a style without its own phone seed: the shipped touch seat
   assert.notEqual(e.y, -37, "y:-37 floated the ERS pill mid-visor (player shots 2026-10-07)");
   assert.ok(e.y >= -10 && e.y <= -2, `ENERGY y=${e.y} should sit in the bottom chip band beside TYRES, not above the wheel`);
   assert.equal(e.x, 0, "touch helmet ENERGY stays centred on the strip anchor until CSS docks it on the left column");

@@ -116,7 +116,7 @@ const HudLayout = (function () {
   };
   // Desktop visor readout measurements: docs/notes/HELMET-VISOR-HUD-2026-10-05.md.
   const HELMET_STRIP = { ...COCKPIT_STRIP, gearbox: { x: -30, y: -20, s: 100 }, speed: { x: -30, y: -30, s: 100 } };
-  // The touch visor keeps gear on the wheel and speed beside it.
+  // A touch PHONE's visor: gear on the wheel, speed beside it. On a tablet these screen shares hit the rev bar (#16040).
   const HELMET_TOUCH = { energy: { x: 0, y: -6, s: 100 }, tyre: { x: 0, y: -2, s: 100 },
     gearbox: { x: 0, y: 0, s: 100 }, speed: { x: 12, y: -5, s: 100 } };
   const shipped = () => ({ cockpit: { ...COCKPIT_STRIP }, helmet: { ...HELMET_STRIP }, other: {} });
@@ -203,7 +203,7 @@ const HudLayout = (function () {
   const touch = () => !!doc?.body?.classList && !Dom.isDesktop(doc);
   /** The shipped {x, y, s} of element `id` in style `pn`, camera set `sn` (a
    *  touch screen takes TOUCH_SHIPPED's for the sets that have one). */
-  const shippedEl = (id, sn, pn) => normEl(touch() && TOUCH_SHIPPED[sn] ? TOUCH_SHIPPED[sn][id] : SHIPPED[pn] && SHIPPED[pn][sn] && SHIPPED[pn][sn][id]);
+  const shippedEl = (id, sn, pn) => normEl(touch() && TOUCH_SHIPPED[sn] ? typeof UiShape !== "undefined" && UiShape.phone() && TOUCH_SHIPPED[sn][id] : SHIPPED[pn] && SHIPPED[pn][sn] && SHIPPED[pn][sn][id]);
   const factoryEl = (id, sn, pn) => factorySet(pn, sn)[id] || shippedEl(id, sn, pn);
   const relativeSize = (size, id, sn, pn) => Number((size / factoryEl(id, sn, pn).s * 100).toPrecision(4));
   /** Explicit entries own their placement, including values equal to shipped. */
@@ -394,7 +394,7 @@ const HudLayout = (function () {
   // occupancy-flip contract as gapsEmptySync in js/ui/hud.js (data-empty, not :has).
   function bottomStripEmptySync() {
     const strip = doc && doc.querySelector && doc.querySelector(".hud-bottom");
-    if (!strip || !strip.children) return;
+    if (!strip || !strip.children || doc.body?.classList?.contains("hud-hidden")) return;   // HIDE HUD: hidden chips, not an empty strip
     const view = doc.defaultView;
     const styleOf = view && typeof view.getComputedStyle === "function"
       ? (el) => view.getComputedStyle(el) : () => ({ display: "", visibility: "" });
@@ -549,6 +549,7 @@ const HudLayout = (function () {
     resetClearance();
     clearPackMarks();
     const box = vp(), W = box[0], H = box[1];
+    paintBrow(W, H);
     const bounds = screenBounds(W, H);
     const a = all()[shown()];
     const groups = new Map();   // "x,y" offset (or "solo:id" at 0,0) -> [{ el, e, r }]
@@ -805,31 +806,43 @@ const HudLayout = (function () {
       }
     }
   }
-  // Portrait can paint a landscape v4 map or gaps over the timing row.
+  let paintedBrow = "0.0";   // --visor-top as last written; css/hud.css reads an unset one as 0
+  /** The y (screen px) where the HELMET visor's opening is clear of its frame and soft rim; 0 with no visor. */
+  function visorTop(W, H) {
+    if (shown() !== "helmet" || typeof VisorPort === "undefined" || typeof CockpitOpts === "undefined" || CockpitOpts.visor() === "off") return 0;
+    return VisorPort.portBox(W, H, CockpitOpts.visorShape()).y0 + Math.max(EDGE, W * .008);
+  }
+  function paintBrow(W, H) {
+    const brow = visorTop(W, H).toFixed(1);
+    if (brow !== paintedBrow) doc.documentElement.style.setProperty("--visor-top", (paintedBrow = brow) + "px");
+  }
+  function refitBrow() {   // the visor, its opening or the window changed under the same camera
+    const [W, H] = doc && typeof window !== "undefined" ? vp() : [0, 0];
+    if (W && H && visorTop(W, H).toFixed(1) !== paintedBrow) apply();
+  }
+  // Portrait can paint a landscape v4 map, gaps or mirror over the timing row; the mirror also belongs inside the visor.
   // Measure after normal placement, including safe-area and control corrections.
   function fitPortraitTiming(W, H, map, box) {
-    const gaps = nodes.get(".hud-gaps");
-    for (const el of [map, gaps]) {
+    const gaps = nodes.get(".hud-gaps"), mirror = nodes.get("#hud-mirror"), pieces = [mirror, map, gaps];
+    for (const el of pieces) {
       if (!el?.hasAttribute("data-hl-portrait-fit")) continue;
       el.removeAttribute("data-hl-portrait-fit");
       el.style.removeProperty("--hud-portrait-x");
       el.style.removeProperty("--hud-portrait-y");
     }
-    if (!(map?.hasAttribute("data-hl-v4") || gaps?.hasAttribute("data-hl-v4"))
+    if (!pieces.some((el) => el?.hasAttribute("data-hl-v4"))
       || shown() !== "helmet" || Dom.isDesktop(doc) || bodyAttr("data-hud-arrange") || !portraitPhone()) return;
     const tower = box(nodes.get(".hud-top"));
     if (!tower) return;
-    const lane = screenBounds(W, H);
-    const controls = ctrlRects();
-    const priority = [tower];
-    for (const el of [map, gaps]) {
-      const r = box(el);
-      if (!r) continue;
-      const hit = priority.some(b => hits(r, b));
+    const lane = screenBounds(W, H), controls = ctrlRects(), priority = [tower], brow = visorTop(W, H);
+    for (const el of pieces) {
+      const r = box(el), low = el === mirror ? brow : 0;
+      if (!r || (el === mirror && !el.hasAttribute("data-hl-v4"))) continue;
+      const hit = r.top < low || priority.some(b => hits(r, b));
       if (hit) {
         // Keep the map near the timing row and away from the driving controls.
         // Gaps may use the space alongside the map, or below it.
-        const bounds = { ...lane, top: Math.max(lane.top, tower.bottom + EDGE) };
+        const bounds = { ...lane, top: Math.max(lane.top, tower.bottom + EDGE, low) };
         const obstacles = [...priority, ...controls];
         const { dx, dy } = keepClear(r, bounds, obstacles);
         const next = { left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy };
@@ -1023,6 +1036,13 @@ const HudLayout = (function () {
     clearMemo.mark(W, H);
   }
 
+  // The pit cue, TYRES and the pit buttons show and hide between layout passes: an "empty" strip would hide them (#16040).
+  let stripObserver = null;
+  function watchStrip() {
+    const strip = doc?.querySelector?.(".hud-bottom");
+    if (strip && !stripObserver && typeof MutationObserver === "function") (stripObserver = new MutationObserver(bottomStripEmptySync)).observe(strip, { attributes: true, subtree: true, attributeFilter: ["hidden"] });
+  }
+
   let clearanceObserver = null;
   function watchReadoutSizes() {
     if (clearanceObserver || !doc || typeof ResizeObserver !== "function") return;
@@ -1209,7 +1229,7 @@ const HudLayout = (function () {
   /** js/ui/hud.js: the race camera (CamModes id) or the HUD style changed. */
   function setCam(modeId) {
     const s = camSet(modeId), p = profile();
-    if (s === cam && p === prof) return;
+    if (s === cam && p === prof) return refitBrow();
     cam = s;
     apply();
     if (onModeChange) onModeChange();
@@ -1305,8 +1325,8 @@ const HudLayout = (function () {
   // iOS can fire resize with the old sizes and nothing once they land (sheet-shape.js SETTLE_MS): ask once more, one timer.
   let wasPortrait = null, rotateTimer = 0;
   const onRotate = () => { const p = portraitPhone(); if (wasPortrait !== null && p !== wasPortrait && phoneStandard()) apply(); wasPortrait = p; };
-  const rotated = () => { onRotate(); clearTimeout(rotateTimer); rotateTimer = setTimeout(onRotate, 1500); };
-  function init(gate) { apply(); onRotate(); if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", rotated, { passive: true }); UiShape.orientationMedia?.addEventListener?.("change", rotated); } if (gate) gate(build); else build(); watchPackUnhide(); watchReadoutSizes(); if (typeof Input !== "undefined") Input.onPointerKindChange(() => setTimeout(apply, 0)); }
+  const rotated = () => { onRotate(); refitBrow(); clearTimeout(rotateTimer); rotateTimer = setTimeout(onRotate, 1500); };
+  function init(gate) { apply(); onRotate(); if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", rotated, { passive: true }); UiShape.orientationMedia?.addEventListener?.("change", rotated); } if (gate) gate(build); else build(); watchPackUnhide(); watchReadoutSizes(); watchStrip(); if (typeof Input !== "undefined") Input.onPointerKindChange(() => setTimeout(apply, 0)); }
   apply();
   _pub = true;
   if (doc) {

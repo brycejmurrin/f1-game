@@ -24,6 +24,7 @@ const ROW = "(function (window) {\n" + fs.readFileSync(path.join(ROOT, "js/ui/se
 const SRC = ROW + "\n" + CAMG + "\n" + PACK + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
 const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
+const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
 
 test("HUD browser helper atomically holds producers, selects camera and refreshes the controlled HUD", async () => {
@@ -1074,7 +1075,7 @@ test("keepUser measures GAPS and then a moved radio card after the corrections t
 // ---- per-style layouts, camera groups, hidden reasons, live origin ----------
 // A harness with a body (classes + data-hud-hide), #hud (hidden = not racing),
 // :root attributes and an optional GameHud.
-function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = {}, bodyAttrs = {}, gameHud = null, mirror = null, hudElements = null, microtasks = null, log = null } = {}) {
+function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = {}, bodyAttrs = {}, gameHud = null, mirror = null, hudElements = null, microtasks = null, log = null, phone = null } = {}) {
   const written = Object.assign({}, stored);
   const els = {};
   const byId = {};
@@ -1128,7 +1129,9 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   loadDom(ctx);
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);
-  loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout; this.CamGroups = CamGroups;", ctx);
+  loadUiShape(ctx);
+  if (phone != null) vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${phone} }));`, ctx, { filename: "test:ui-shape-phone" });
+  vm.runInContext(SRC + "; this.HudLayout = HudLayout; this.CamGroups = CamGroups;", ctx);
   return { H: ctx.HudLayout, CG: ctx.CamGroups, written, els, cls, hud, rootAttrs, bodyAttrs, byId };
 }
 
@@ -1538,25 +1541,89 @@ test("HELMET ships its own layout: the cockpit strip plus GEAR and SPEED on a de
   assert.deepEqual(plain(D.H.get("gearbox", "cockpit")), { x: 0, y: 0, s: 100 }, "the cockpit still leaves gear to the LCD");
   D.H.setCam("helmet");
   assert.equal(D.els["#hud-gearbox"].props["--hl-x"], String(D.H.SHIPPED.standard.helmet.gearbox.x));
-  const T = load3({ classes: [], live: false });   // a touch screen: no body.desktop
-  const touchEnergy = plain(T.H.get("energy", "helmet"));
+  // A touch phone, in a style without the fixed STANDARD seed (which places every piece itself).
+  const T = load3({ classes: [], live: false, phone: true }), get = id => plain(T.H.get(id, "helmet", "minimal"));
+  const touchEnergy = get("energy");
   assert.notDeepEqual(touchEnergy, plain(D.H.get("energy", "helmet")), "touch takes its own helmet strip");
-  assert.ok(T.H.get("energy", "helmet").y >= -10 && T.H.get("energy", "helmet").y <= -2,
-    "ENERGY stays in the bottom strip beside TYRES, not mid-visor over the wheel");
-  assert.ok(T.H.get("tyre", "helmet").x === 0 && T.H.get("tyre", "helmet").y < 0, "TYRES stays in the left corner, lifted off the steer buttons");
-  assert.deepEqual(plain(T.H.get("gearbox", "helmet")), { x: 0, y: 0, s: 100 }, "GEAR takes the LCD's place: the row's own centre");
-  assert.ok(T.H.get("speed", "helmet").x > 0 && T.H.get("speed", "helmet").y < 0,
+  assert.ok(touchEnergy.y >= -10 && touchEnergy.y <= -2, "ENERGY stays in the bottom strip beside TYRES, not mid-visor over the wheel");
+  assert.ok(get("tyre").x === 0 && get("tyre").y < 0, "TYRES stays in the left corner, lifted off the steer buttons");
+  assert.deepEqual(get("gearbox"), { x: 0, y: 0, s: 100 }, "GEAR takes the LCD's place: the row's own centre");
+  assert.ok(get("speed").x > 0 && get("speed").y < 0,
     "SPEED sits right of GEAR and lifted above ENERGY (844x390 survey: y 0 overlapped ENERGY, x 17 the AERO button)");
-  for (const id of ["ot", "aero", "bb"]) assert.deepEqual(plain(T.H.get(id, "helmet")), { x: 0, y: 0, s: 100 }, id + ": shipped on touch");
+  for (const id of ["ot", "aero", "bb"]) assert.deepEqual(get(id), { x: 0, y: 0, s: 100 }, id + ": shipped on touch");
   assert.deepEqual(plain(T.H.get("energy", "cockpit")), plain(D.H.get("energy", "cockpit")), "the cockpit strip is the same on both");
-  assert.equal(T.H.isShipped("helmet"), true);
-  T.H.set("energy", { y: -40 }, "helmet");
-  assert.equal(T.H.isShipped("helmet"), false);
-  T.H.set("energy", touchEnergy, "helmet");
-  assert.deepEqual(plain(T.written.hudLayout.standard.helmet.energy), touchEnergy,
+  assert.equal(T.H.isShipped("helmet", "minimal"), true);
+  T.H.set("energy", { y: -40 }, "helmet", "minimal");
+  assert.equal(T.H.isShipped("helmet", "minimal"), false);
+  T.H.set("energy", touchEnergy, "helmet", "minimal");
+  assert.deepEqual(plain(T.written.hudLayout.minimal.helmet.energy), touchEnergy,
     "writing the touch default retains explicit placement ownership");
-  T.H.resetEl("energy", "helmet");
-  assert.equal(T.written.hudLayout, null, "explicit reset restores automatic placement");
+  T.H.resetEl("energy", "helmet", "minimal");
+  assert.equal(T.H.isShipped("helmet", "minimal"), true, "explicit reset restores automatic placement");
+  // A tablet (#16040): the phone's screen shares put ENERGY on the rev bar and SPEED off its plate.
+  const I = load3({ classes: [], live: false, phone: false });
+  for (const id of ["energy", "tyre", "gearbox", "speed", "ot", "aero", "bb"]) for (const style of ["standard", "minimal", "broadcast"])
+    assert.deepEqual(plain(I.H.get(id, "helmet", style)), { x: 0, y: 0, s: 100 }, id + ": a tablet keeps the strip's own place");
+});
+
+/** The visor modules HudLayout reads, as globals of the layout's context. */
+const visorGlobals = (visor = "clear", shape = "standard") => ({ CockpitOpts: { visor: () => visor, visorShape: () => shape },
+  VisorPort: vm.runInNewContext(read("js/fx/visor-optics-port.js") + "; VisorPort", {}, { filename: absSrc("js/fx/visor-optics-port.js") }) });
+test("HELMET publishes where the visor opening starts, so its mirror sits inside it (#16040)", () => {
+  const top = (cam, viewport, visor, shape) => {
+    const root = { ...fakeEl(), clientWidth: viewport.innerWidth, clientHeight: viewport.innerHeight };
+    const { H } = load({}, { ctx: { window: viewport, ...visorGlobals(visor, shape) }, doc: { documentElement: root } });
+    H.setCam(cam); H.fit();
+    return parseFloat(root.props["--visor-top"] || 0);
+  };
+  const desk = { innerWidth: 1280, innerHeight: 720 };
+  assert.ok(top("helmet", desk) > 86 && top("helmet", desk) < 110, "just under the desktop brow at y 86: " + top("helmet", desk));
+  assert.ok(top("helmet", desk, "clear", "slit") > top("helmet", desk) + 20, "a slit opening starts lower");
+  assert.equal(top("helmet", desk, "off"), 0, "no visor, no frame to clear");
+  assert.equal(top("chase", desk), 0);
+  // The visor, its opening or the window can change while HELMET stays on.
+  const root = { ...fakeEl(), clientWidth: 1280, clientHeight: 720 }, globals = visorGlobals("off");
+  const live = load({}, { ctx: { window: { ...desk }, ...globals }, doc: { documentElement: root } });
+  const now = () => parseFloat(root.props["--visor-top"] || 0);
+  live.H.setCam("helmet");
+  assert.equal(now(), 0);
+  globals.CockpitOpts.visor = () => "clear"; live.H.setCam("helmet");
+  assert.equal(now(), top("helmet", desk), "visor switched on");
+  globals.CockpitOpts.visorShape = () => "slit"; live.H.setCam("helmet");
+  assert.equal(now(), top("helmet", desk, "clear", "slit"), "another opening");
+  globals.CockpitOpts.visor = () => "off"; live.H.setCam("helmet");
+  assert.equal(now(), 0, "and off again");
+  const rules = cssRules(CSS);
+  for (const sel of ["#hud-mirror", "body.hud-prof-broadcast #hud-mirror"]) assert.equal(decl(rules, sel, "top").split(", calc(").pop(), "var(--visor-top, 0px) / var(--hud-z)))", sel);
+  const upright = rules.find(r => r.context.some(c => c.includes("orientation: portrait")) && r.decls.get("--mir-paint-b") === "0px");
+  assert.deepEqual(upright.selector.split(":is(")[1].slice(0, -1).split(", "), ["#announce", "#hud-flag", ".hud-gaps"], "these stay above the opening upright");
+});
+
+test("portrait HELMET moves a placed mirror off the timing row and inside the visor (#16040)", () => {
+  const viewport = { innerWidth: 393, innerHeight: 852 }, elements = {};
+  const make = (selector, left, top, width, height) => {
+    const el = elements[selector] = fakeEl();
+    el.getBoundingClientRect = () => {
+      const x = left + parseFloat(el.props["--hud-clear-x"] || 0) + parseFloat(el.props["--hud-portrait-x"] || 0);
+      const y = top + parseFloat(el.props["--hud-clear-y"] || 0) + parseFloat(el.props["--hud-portrait-y"] || 0);
+      return { left: x, top: y, right: x + width, bottom: y + height, width, height };
+    };
+    return el;
+  };
+  // The upright phone picture in #16013 row 5.
+  make(".hud-top", 89, 63, 215, 34);
+  const mirror = make("#hud-mirror", 126, 84, 141, 40);
+  const before = { v: 4, standard: { helmet: { mirror: { x: 0, y: 0, s: 100 } } } };
+  const { H, written } = load({ hudLayout: before }, { ctx: { window: viewport, ...visorGlobals() }, doc: {
+    readyState: "loading", documentElement: { ...fakeEl(), clientWidth: 393, clientHeight: 852 }, body: { ...fakeEl(), classList: { contains: () => false } },
+    getElementById: id => elements["#" + id] || null, querySelector: q => elements[q] || null, querySelectorAll: () => [],
+  } });
+  H.setCam("helmet");
+  const r = mirror.getBoundingClientRect();
+  assert.ok(r.top >= 324 && r.bottom < 562, "inside the opening (y 324-562): " + JSON.stringify(r));
+  H.keepUser(); H.clearReadouts();
+  assert.deepEqual(mirror.getBoundingClientRect(), r, "a repeat fit does not move it on");
+  assert.deepEqual(written.hudLayout, before, "nothing is saved");
 });
 
 test("touch HELMET hides only what the LCD glyph and the buttons carry; ENERGY and TYRES show (CSS and hiddenReason agree)", () => {
@@ -3529,7 +3596,7 @@ function loadBottomStripDom({ phone = false, desktop = false } = {}) {
     pitActions.appendChild(btn);
   }
   bottom.appendChild(pitActions);
-  const written = {};
+  const written = {}, watches = [];
   const cls = new Set(desktop ? ["desktop"] : []);
   const touchHelmetHidden = new Set(["hud-ot", "hud-aero", "hud-bb", "hud-pit"]);
   const styleOf = (el) => ({
@@ -3545,6 +3612,7 @@ function loadBottomStripDom({ phone = false, desktop = false } = {}) {
       getComputedStyle: styleOf,
     },
     getComputedStyle: styleOf,
+    MutationObserver: class { constructor(run) { watches.push(this); this.run = run; } observe(el, how) { Object.assign(this, { el, how }); } },
     GameStore: { store: { get: (k, d) => (k in written ? written[k] : d), set: (k, v) => { written[k] = v; } } },
   };
   ctx.document.body.classList = {
@@ -3570,13 +3638,17 @@ function loadBottomStripDom({ phone = false, desktop = false } = {}) {
   vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${!!phone} }));`, ctx,
     { filename: "test:ui-shape-phone" });
   vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
-  return { H: ctx.HudLayout, bottom, hud, document, written, ctx, byId: (id) => document.getElementById(id) };
+  return { H: ctx.HudLayout, bottom, hud, document, written, ctx, watches, byId: (id) => document.getElementById(id) };
 }
 
 test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the strip", () => {
   const rules = cssRules(CSS);
   assert.equal(decl(rules, ".hud-bottom[data-empty]", "display"), "none",
     "empty bottom strip hides fully (no plate padding or keyline)");
+  // touch-controls.css sets display: grid from a later layer, so it repeats the hide after it (#16040).
+  const touchRules = cssRules(read("css/touch-controls.css")).filter(r => r.context.some(c => c.includes("orientation: landscape")));
+  const at = (sel, value) => touchRules.findIndex(r => r.selector === sel && r.decls.get("display") === value);
+  assert.ok(at(".hud-bottom", "grid") >= 0 && at(".hud-bottom[data-empty]", "none") > at(".hud-bottom", "grid"), "the sideways strip hides too");
   const desk = loadBottomStripDom({ desktop: true });
   desk.H.setCam("helmet");
   assert.equal(desk.byId("hud-gearbox").parentNode, desk.bottom, "desktop shipped helmet keeps the flex home");
@@ -3595,6 +3667,21 @@ test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the
   pit.byId("hud-work").hidden = false;
   pit.H.syncBottomStrip();
   assert.equal(pit.bottom.hasAttribute("data-empty"), false, "visible pit-action keeps the strip without a full apply");
+  // The pit cue lights between layout passes (#16040): the strip's own observer brings it back.
+  const cue = loadBottomStripDom({ desktop: true });
+  for (const el of cue.bottom.children) el.hidden = true;
+  cue.H.syncBottomStrip();
+  assert.equal(cue.bottom.hasAttribute("data-empty"), true);
+  const watch = cue.watches.find(w => w.el === cue.bottom);
+  assert.ok(watch.how.subtree && watch.how.attributeFilter.includes("hidden"));
+  cue.byId("hud-pit").hidden = false;
+  watch.run([]);
+  assert.equal(cue.bottom.hasAttribute("data-empty"), false, "a lit pit cue un-hides the strip");
+  // HIDE HUD hides every chip by CSS; the strip must still be there when the HUD comes back.
+  cue.byId("hud-pit").hidden = true;
+  cue.document.body.classList.add("hud-hidden");
+  watch.run([]);
+  assert.equal(cue.bottom.hasAttribute("data-empty"), false, "HIDE HUD does not mark the strip empty");
 });
 
 test("#14985 m3: ARRANGE endArrangeDraft refuses a newer-version blob", () => {
