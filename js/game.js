@@ -4190,7 +4190,7 @@ function raceIntro(go) {
 function loadingInfo() {
   const real = realRace.intro();
   const out = {
-    track: Tracks.LIST[trackIdx], laps: drills?.laps() || raceLaps,
+    track: Tracks.LIST[trackIdx], laps: drills?.laps() || (isQuali() || isTimeTrial() || duelOn() ? raceLaps : SeasonCal.lapsFor(raceLaps, season)),   // the distance THIS session runs (the sprint leg divides, as at the start: lapsTarget) — the card, the announcer and the race say one number
     gp: real ? real.title : SeasonCal.gpName ? SeasonCal.gpName(Tracks.LIST[trackIdx]) : undefined,   // the 2026 REAL calendar renames two rounds (season-cal.js); a real race is its own event
     real,   // the Data Hub's real race (RealRace.intro): the event, whose car, from which lap — the announcer reads it
     weather: raceWeather, tod: raceTimeOfDay,
