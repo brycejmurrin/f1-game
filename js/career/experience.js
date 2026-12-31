@@ -142,10 +142,11 @@ const CareerExperience = (function () {
     const order = raceOrder(G), at = (car) => order.indexOf(car) + 1 || order.length + 1;
     const pos = at(p), mate = (G.cars || []).find((car) => car !== p && car.team && car.team.id === c.team);
     // Same scored gate as settleRound: a stamped classified DNF keeps points;
-    // mid-race (classified unset) a retirement scores nothing. Shortened races
-    // use SeasonCal.payTable the way scoreRound does.
-    const run = (typeof RaceControl !== "undefined" && RaceControl.shortRun && G.lapsTarget)
-      ? RaceControl.shortRun(G.cars || [], G.lapsTarget) : null;
+    // mid-race (classified unset) a retirement scores nothing. The live
+    // projection reads the FULL table (run = null): shortRun mid-race pays
+    // nothing under 2 laps and a reduced column up to 75 %, so a P1 on lap 1
+    // would read NOT YET. Settlement (scoreRound) still uses the short table.
+    const run = null;
     const base = (typeof Teams !== "undefined" && Teams.POINTS) || [];
     const table = (typeof SeasonCal !== "undefined" && SeasonCal.payTable)
       ? SeasonCal.payTable(base, "race", run) : base;

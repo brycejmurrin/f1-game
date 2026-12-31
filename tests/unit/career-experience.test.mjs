@@ -170,6 +170,13 @@ test("the pause card's career brief reads Career.objectiveMet on settleRound's c
   assert.equal(career.objectiveStatus(G), "OBJECTIVE · TARGET P6 · NOW P2 ✓");
   obj = { type: "points", value: 1 };
   assert.match(career.objectiveStatus(G), /CHAMPIONSHIP POINTS · ON TARGET$/, "P2 scores");
+  // Lap 1: a shortRun table would be empty; the live projection reads the full one.
+  const shortHost = boot({ Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] }, RaceControl: { shortRun: () => ({ laps: 1, of: 50 }) },
+    SeasonCal: { payTable: (t, s, run) => (run ? [] : t) },
+    Career: { scored: SCORED, inCareer: () => true, data: () => c, objectiveFor: () => obj, objectiveLabel: (o) => labels[o.type](o.value), objectiveMet } }).career;
+  G.lapsTarget = 50; G.ranked = [p, ...field];
+  assert.equal(shortHost.objectiveStatus(G), "OBJECTIVE · SCORE CHAMPIONSHIP POINTS · ON TARGET", "P1 on lap 1 reads ON TARGET");
+  delete G.lapsTarget; G.ranked = [field[0], p, ...field.slice(1)];
   obj = { type: "beatMate", value: 0 };
   assert.equal(career.objectiveStatus(G), "OBJECTIVE · FINISH AHEAD OF YOUR TEAM-MATE · ON TARGET");
   G.ranked = [mate, ...field.filter((f) => f !== mate), p];

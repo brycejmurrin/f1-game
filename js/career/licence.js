@@ -102,7 +102,13 @@ const DriverLicence = (function () {
 
   function raceFacts(career) {
     const rows = career && Array.isArray(career.results) ? career.results : [];
-    let wins = 0, podiums = 0, finishes = 0;
+    // A season rollover clears `results` into `career.tally` (career.js rolloverApply):
+    // archived wins and podiums add to this season's, or the rating would drop at rollover.
+    // The tally keeps no finishes count, so `finishes` stays this season's.
+    const tally = career && isObj(career.tally) ? career.tally : null;
+    let wins = tally && Number.isFinite(tally.wins) ? Math.max(0, tally.wins) : 0;
+    let podiums = tally && Number.isFinite(tally.podiums) ? Math.max(0, tally.podiums) : 0;
+    let finishes = 0;
     for (const r of rows) {
       if (!r || r.dnf) continue;
       finishes++;

@@ -69,6 +69,21 @@ test("rating stays inside 0–99 for empty, corrupt, and stacked facts", () => {
   assert.equal(L.ratingOf(junk), 0);
 });
 
+test("race points are the same before and after a season rollover (career.tally holds the archive)", () => {
+  const { L } = load();
+  const before = { results: [{ p: 1 }, { p: 2 }, { p: 5 }, { p: 1, dnf: true }] };
+  // Rollover: results cleared, wins/podiums moved to the tally.
+  const after = { results: [], tally: { seasons: 1, wins: 1, podiums: 2, titles: 0, cTitles: 0, pts: 40 } };
+  const a = L.collect(fakeStore(), { career: before }).races, b = L.collect(fakeStore(), { career: after }).races;
+  assert.equal(a.points, b.points);
+  assert.equal(b.wins, 1);
+  assert.equal(b.podiums, 2);
+  const c = L.collect(fakeStore(), { career: { results: [{ p: 3 }], tally: after.tally } }).races;
+  assert.equal(c.wins, 1);
+  assert.equal(c.podiums, 3, "tally and this season add, never double-count");
+  assert.equal(c.finishes, 1, "the tally keeps no finishes count");
+});
+
 test("tier thresholds and checklists climb ROOKIE → LEGEND only when every item is met", () => {
   const { L } = load();
   const f = emptyFacts();
