@@ -62,6 +62,15 @@ test("postSubmit / roadSplit write through to the closure; roadSplit persists th
   t.roadSplit(true); assert.equal(vals._roadSplitOn, true); assert.equal("apex26.tlxRoadSplit" in store, false);
 });
 
+test("backendState and memState name their draw counts alike: drawCallsPerFrame is one number, the lifetime count another (#15635 M34)", () => {
+  const info = { render: { calls: 9000, drawCalls: 420 }, memory: {} };
+  const { S } = scope({ isWebGPU: () => true, skipBatches: () => false, _lineDiag: () => null, _forceHw: {}, _fxFrame: {}, renderer: { info }, matCache: new Map(), meshPool: [], drawList: { n: 1 }, meshByGeo: new Map(), _dropLater: [], _dropStat: {}, acquireMesh: {}, prunePool: {},
+    partStreams: [], skidStream: {}, lineStream: {}, glowStream: {}, _mirrorStat: {}, _matMissLog: [], _presentMs: 0, _warmStages: {}, _warmHistory: [], _pinnedPipes: new Map(), _geoReg: [], _gpuRecentErrors: [] });
+  const t = TD.create(S), b = t.backendState(), m = t.memState();
+  assert.deepEqual([b.drawCallsPerFrame, m.drawCallsPerFrame, m.renderCallsTotal], [420, 420, 9000]);
+  assert.deepEqual([b.calls, m.calls], [420, 9000], "older readers' fields are unchanged");
+});
+
 test("state probes read their counters", () => {
   const { S } = scope({ fx: {}, _fxLast: { shadows: 1, marks: 2, skidVerts: 3, glow: 4, particles: 5, decals: 6 }, _meshMade: { mesh: 7, chunked: 8, tex: 9 },
     _texStat: { made: 1, reused: 2, retired: 3, disposed: 4 }, _texPoolM: { size: () => 5 }, matCache: new Map([["k", "m"]]) });

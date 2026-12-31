@@ -2,7 +2,7 @@
 
    Pick a test, tap RUN, put the phone down. Each LEG reloads the page onto the three.js path it measures (THREE PATH:
    WEBGPU / WEBGL2 is only chosen at boot), seeds the sim (SEED), runs GPU TEST (js/perf/gpu-test-run.js: a dry Monza
-   on the helmet camera, driven by SoakRun, through the default / s50 / s75 / s100 / mirrorOff / again phases) and
+   on the helmet camera, driven by SoakRun, through the default / s50 / mirrorOff / s75 / s100 / again phases) and
    times race entry twice: COLD is the first race after the reload, WARM a second start right after. The plan lives in
    localStorage under KEY so it survives every reload; when the last leg ends the player's own renderer settings come
    back, the page reloads once more if they changed, and this page reopens on the results with SAVE FILE and COPY.
@@ -37,13 +37,13 @@ const BenchRun = (function () {
   }
   const TESTS = [
     { id: "paths", label: "WEBGPU vs WEBGL2", legs: [gpu("webgpu"), gpu("webgl2"), gpu("webgl2"), gpu("webgpu")],
-      help: "three.js on both paths, alternating: WebGPU, WebGL2, WebGL2, WebGPU. The game reloads between legs. About 14 min." },
+      help: "three.js on both paths, alternating: WebGPU, WebGL2, WebGL2, WebGPU. The game reloads between legs. About 16 min." },
     { id: "graphics", label: "GRAPHICS CHECK", legs: [
       ...graphicsLegs("dry", "day", "Dry day", ["resolution", "mirror"]),
       ...graphicsLegs("rain", "night", "Wet night", ["mirror", "resolution"]),
     ], help: "Compare your current settings with lower resolution and with the rear-view mirror off. Eight short races reload between samples. Pause to cancel. About 8 min." },
     { id: "current", label: "THIS PATH", legs: [gpu(null)],
-      help: "GPU TEST once on the renderer you have now, plus race entry. About 4 min." },
+      help: "GPU TEST once on the renderer you have now, plus race entry. About 5 min." },
     { id: "races", label: "WEATHER & TRACKS", legs: [race("monza", "dry", "default", "Monza dry"), race("monza", "rain", "default", "Monza rain"),
       race("monza", "dry", "night", "Monza night"), race("singapore", "dry", "night", "Singapore night"), race("spa", "rain", "default", "Spa rain"),
       race("monaco", "dry", "default", "Monaco dry")],
@@ -59,7 +59,7 @@ const BenchRun = (function () {
   ];
   const READY_MS = 60000, COLD_MS = 300000, WARM_MS = 60000, RACE_MS = 20000, SETTLE_MS = 5000, LAP_MS = 240000;
 
-  // The longest test runs ~14 min; a "running" plan older than this was force-quit, not reloaded mid-leg.
+  // The longest test runs ~16 min; a "running" plan older than this was force-quit, not reloaded mid-leg.
   const STALE_PLAN_MS = 60 * 60 * 1000;
   let _G = null, _ui = null, _pick = "graphics", _busy = false, _stopping = false, _reloading = false, _hold = null;
   function r2(n) { return PerfSpans.r2(n); }
@@ -229,7 +229,10 @@ const BenchRun = (function () {
     delete leg._res;
     return leg.state === "done";
   }
-  // rAF intervals over `ms` after `settleMs`, with program links / pipelines counted inside the window (GPU TEST's stats).
+  // Race, lap and GPU TEST legs time frames DRAWN, not rAF callbacks (#15635 M11): at a 30 / 45 render rate the screen still
+  // calls back at 60. Null where nothing counts draws. Garage and livery steps time callbacks; `frameBasis` says which.
+  const drawn = () => (GpuTestRun.drawCount() === null ? null : GpuTestRun.drawCount);
+  // Frame intervals over `ms` after `settleMs`, with program links / pipelines counted inside the window (GPU TEST's stats).
   // record() starts counting; the function it returns stops and gives the stats: missed refreshes, held quality and CPU spans included.
   function record(drawCount) {
     const counts = { links: 0, pipes: 0 }, unhook = GpuTestRun.hookCounts(counts), w = GpuTestRun.watch(), d = [];
@@ -238,7 +241,8 @@ const BenchRun = (function () {
       if (!on) return;
       w.note();
       const draw = drawCount && drawCount();
-      if (!drawCount || draw !== lastDraw) {
+      if (_G && _G.paused) { prev = null; lastDraw = draw; }   // the gap across a pause is not a frame
+      else if (!drawCount || draw !== lastDraw) {
         if (prev !== null) d.push(ts - prev);
         prev = ts;
         lastDraw = draw;
@@ -250,7 +254,7 @@ const BenchRun = (function () {
     return () => {
       if (st) return st;
       on = false; unhook();
-      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d), { n33ThresholdMs: BenchSummary.OVER_MS }, w.end());
+      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d), { n33ThresholdMs: BenchSummary.OVER_MS, frameBasis: drawCount ? "drawn" : "callbacks" }, w.end());
       const cap = BC() && BC().step();
       if (cap) st.cap = cap;
       return st;
@@ -273,7 +277,7 @@ const BenchRun = (function () {
     try {
       if (leg.variant === "resolution") gfx.setRenderScale(scale > 0.76 ? 0.75 : 0.5);
       if (leg.variant === "mirror" && mp) mp.setMode("off", { persist: false });
-      const step = await measure(RACE_MS, SETTLE_MS, RenderRate.drawCount);
+      const step = await measure(RACE_MS, SETTLE_MS, drawn());
       return Object.assign(step, { scale: gfx.getRenderScale(), tier: PerfGov.tier(),
         mirror: !!(mp && mp.drawing()) });
     } finally {
@@ -286,7 +290,7 @@ const BenchRun = (function () {
     const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: 2, cam: "helmet" }), COLD_MS);
     leg.entry = { cold };
     if (!cold.ok) { leg.state = "failed"; leg.reason = "race could not start"; return false; }
-    const st = leg.variant ? await graphicsSample(leg) : await measure(RACE_MS, SETTLE_MS);
+    const st = leg.variant ? await graphicsSample(leg) : await measure(RACE_MS, SETTLE_MS, drawn());
     const alive = SoakRun.active(), why = alive ? null : (SoakRun.status() || {}).reason;
     try { if (alive) SoakRun.stop("bench"); } catch (_) { /* soak gone */ }
     if (!stillRunning()) return "aborted";
@@ -302,7 +306,7 @@ const BenchRun = (function () {
     const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: LAP_MS / 60000 + 1, cam: "helmet" }), COLD_MS);   // the soak outlives the cap, so a slow lap reads as one
     leg.entry = { cold };
     if (!cold.ok) { leg.state = "failed"; leg.reason = "race could not start"; return false; }
-    const end = record(), timed = () => { const P = _G.player; return P && P.lastLap > 0 ? P.lastLap : 0; };
+    const end = record(drawn()), timed = () => { const P = _G.player; return P && P.lastLap > 0 ? P.lastLap : 0; };
     try { await until(() => timed() || !SoakRun.active() || !stillRunning(), LAP_MS); } finally { end(); }
     const st = end(), lapS = timed(), alive = SoakRun.active(), why = alive ? null : (SoakRun.status() || {}).reason;
     try { if (alive) SoakRun.stop("bench"); } catch (_) { /* soak gone */ }
@@ -633,7 +637,7 @@ const BenchRun = (function () {
     const hasSum = !!(plan && plan.summary && Object.keys(plan.summary).length), hasScenes = !!(plan && plan.scenes && plan.scenes.length);
     if (hasSum || hasScenes) {
       body.appendChild(el("p", "adv-help", "Last run: " + plan.test + " · " + plan.state + " · " + String(plan.finishedAt || "").slice(0, 16).replace("T", " ") + " UTC"));
-      if (plan.test === "graphics") body.appendChild(el("p", "adv-help", "FPS and frame intervals count frames drawn by the game. They include the selected frame-rate cap."));
+      if (plan.legs.some((l) => l.kind === "race" || l.kind === "lap" || l.kind === "gpu")) body.appendChild(el("p", "adv-help", "FPS and frame intervals count frames drawn by the game. They include the selected frame-rate cap: at 30 or 45 every frame reads as over budget."));
       if (plan.advice) body.appendChild(el("p", "adv-help", plan.advice));
       if (hasSum) { const wrap = el("div"); wrap.style.overflowX = "auto"; wrap.id = "bench-summary"; wrap.appendChild(summaryTable(plan.summary)); body.appendChild(wrap); }
       if (hasScenes) { const wrap = el("div"); wrap.style.overflowX = "auto"; wrap.id = "bench-scenes"; wrap.appendChild(scenesTable(plan.scenes)); body.appendChild(wrap); }
@@ -691,6 +695,7 @@ const BenchRun = (function () {
     KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs, summaryRows,
     create(G) {
       _G = G;
+      try { GpuTestRun.locate(() => ({ s: _G.player.s, total: _G.track.total, paused: !!_G.paused })); } catch (_) { /* no GPU TEST on this page */ }   // the car's place on the lap (#15635 M10)
       const activeGraphics = () => { const p = load(); return p && p.test === "graphics" && p.state === "running"; };
       try {
         const pause = document.getElementById("pausebtn");
