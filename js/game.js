@@ -5959,7 +5959,7 @@ function updateCarLateral(c, dt, S) {
     // Slice 4: easy/normal visibility lift lives in AiDrive.mistakeChance (DIFF.err frozen).
     // seconds with a car within 0.6 s behind; the roll is once per braking
     // point, from a hash (never simRnd), and never while alongside a car.
-    _aiDefend.lapped = !!chaser && chaser._snapProg - c.prog < -track.total / 2;   // a chaser a lap down: no pressure (#14775), no cover
+    _aiDefend.lapped = Math.abs(chaser?._snapProg - c.prog) > track.total / 2;   // a lap apart, either way: no pressure (#14775), no cover; no chaser: NaN, false
     c.pressT = clamp((c.pressT || 0) + (!_aiDefend.lapped && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
     c.errT = Math.max(0, (c.errT || 0) - dt);
     if (_atk.toTurnIn < Math.max(c.speed, 10) * 1.2) {

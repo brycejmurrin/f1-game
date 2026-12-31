@@ -334,7 +334,7 @@ test("replan reads an unstamped (refit or restored) log entry as logged", () => 
 
 // #13060 B1: think() is the only door to rivalsOf and wetLapsToStop.
 test("the export is the plan calls and the tread look-ahead", () => {
-  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);
+  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["lapsRemaining", "replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);
 });
 
 // #14895 R3: the player's re-cut stays on the catalogue lives planFor used; an AI's stays on AI_CLASS even when offered them.
@@ -349,6 +349,59 @@ test("a player's re-cut prices a medium on the catalogue life, an AI's on its cl
   const player = asked("player"), ai = asked("ai");
   assert.ok(player.has(0.88) && !player.has(0.74), "player: " + [...player]);
   assert.ok(ai.has(0.74) && !ai.has(0.88), "AI: " + [...ai]);
+});
+
+// #16068 T1: a re-cut can never stop before this lap, so a worn set driven past its box lap read as "HOLDING UP".
+function staysOut(rate, { laps = 57, box = 24, to = 50, wet = false } = {}) {
+  const said = [], c = car({ lap: 1, tyreLog: [{ code: "M", lap0: 0, lap1: null }], tyre: { tread: wet ? 2 : 0, code: wet ? "W" : "M", life: 0.88 },
+    pitPlan: { stops: 2, seq: wet ? ["wet", "wet", "wet"] : ["medium", "hard", "medium"], lapsAt: [box, 40], pitLossLaps: 0.2, loadK: 1, scripted: false } });
+  const w = world({ persona: "player", laps, wantTread: wet ? 2 : 0, nextTyre: (o) => o.tyre, compoundRule: () => false, announce: (l) => said.push(l) });
+  w.tyres = { spent: () => Math.min(2, (c.lap - 1) * rate), planLaps: (life) => life * 28, lapsOn: () => c.lap - 1,
+    lapsLeft: () => Math.max(0, 1 / rate - (c.lap - 1)) };
+  const boxAt = [];
+  for (c.lap = box; c.lap <= to; c.lap++) { W.replan(c, w); boxAt.push(c.pitPlan.lapsAt[0] - c.lap); }
+  return { c, w, said, boxAt };
+}
+
+test("#16068: a worn set driven past its box lap keeps the box call and is never told it is holding up", () => {
+  for (const wet of [false, true]) {
+    const { c, said, boxAt } = staysOut(0.043, { wet });
+    assert.deepEqual([...new Set(boxAt)], [0], `wet ${wet}: due this lap, every lap: ${boxAt}`);
+    assert.deepEqual(said.filter((l) => /HOLDING UP/.test(l)), [], `wet ${wet}`);
+    assert.ok(c.pitPlan.lapsAt.slice(1).every((n) => n > 50), `the stops after it still move: ${JSON.stringify(c.pitPlan.lapsAt)}`);
+  }
+});
+
+test("#16068: a set that does reach the new lap may still extend on the box lap, and a fresh one after it", () => {
+  const nursed = staysOut(0.02, { to: 24 });
+  assert.ok(nursed.boxAt[0] > 0, "half worn on lap 24: " + nursed.boxAt);
+  assert.ok(nursed.said.some((l) => /HOLDING UP/.test(l)), nursed.said.join());
+  const { c, w } = staysOut(0.043, { to: 28 });
+  c.lap = 32; w.tyres.lapsOn = () => 3; w.tyres.spent = () => 0.1;   // a red flag's free change on lap 29
+  W.replan(c, w);
+  assert.notEqual(c.pitPlan.lapsAt[0], 32, "a fresh set is planned afresh: " + JSON.stringify(c.pitPlan.lapsAt));
+});
+
+// #16068 T3: a lapped car takes the flag at its first crossing after the leader's.
+test("#16068: laps to go end at the leader's flag for a car a lap down on the road", () => {
+  const L = 5000, at = (lap, into, over = {}) => ({ lap, prog: (lap - 1 + into) * L, lastLap: 90, ...over });
+  const togo = (c, leader) => W.lapsRemaining(c, 60, leader, L);
+  assert.equal(togo(at(54, 0.5), at(58, 0.6)), 3, "the leader has 2.4 laps left: this lap and two more");
+  assert.equal(togo(at(54, 0.5, { lastLap: 180 }), at(58, 0.6)), 2, "half the pace: 1.2 laps");
+  assert.equal(togo(at(57, 0.9), at(58, 0.1)), 4, "one lap number apart on the line, not a lap down");
+  assert.equal(togo(at(54, 0.5), at(61, 0.1, { finished: true })), 1, "the flag is out");
+  assert.equal(togo(at(54, 0.5, { lastLap: 0 }), at(58, 0.6)), 7, "no lap time yet: its own count");
+  assert.equal(togo(at(54, 0.5), null), 7);
+  assert.equal(W.lapsRemaining({ lap: 0 }, 20, null, L), 21);
+});
+
+test("#16068: a lapped AI prices its stop on the laps it will drive", () => {
+  const leader = { lap: 19, prog: 18.5 * 5000, lastLap: 90 }, c = car({ lap: 15, prog: 14.4 * 5000, lastLap: 90, pitPlan: {
+    stops: 1, seq: ["medium", "hard"], lapsAt: [15], pitLossLaps: 0.2, loadK: 1, scripted: false } });
+  W.think(c, world({ leader }));
+  assert.equal(W._t.pitCtx.lapsLeft, 2);
+  W.think(car({ lap: 15 }), world());
+  assert.equal(W._t.pitCtx.lapsLeft, 6);
 });
 
 test("a wet replan announces a change of box lap only when the lap moves", () => {
