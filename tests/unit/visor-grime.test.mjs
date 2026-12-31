@@ -361,4 +361,19 @@ test("the layout editors spend no film and toggle no AUTO; play still taps and h
   assert.equal(V.stats().layers, 2, "a tap tears");
   press(600);
   assert.deepEqual([V.stats().layers, V.stats().auto], [2, true], "a 600 ms hold toggles AUTO and tears nothing");
+  // #16060: the ways a press ends other than a lift, a second finger, and the keyboard.
+  const ev = (pointerId, detail) => ({ pointerId, detail, stopPropagation() {}, preventDefault() { this.stopped = true; } });
+  const now = () => [V.stats().layers, V.stats().auto];
+  tick(); t.mock.timers.tick(1000);
+  for (let i = 0; i < 40; i++) tick();   // the last film's peel ends
+  on.pointerdown(ev(1)); on.pointerleave(ev(1)); t.mock.timers.tick(700); on.pointerup(ev(1));
+  assert.deepEqual(now(), [2, true], "a drag off the button neither toggles AUTO nor tears");
+  on.pointerdown(ev(1)); on.pointerdown(ev(2)); on.pointerup(ev(2)); on.pointercancel(ev(1)); t.mock.timers.tick(700);
+  assert.deepEqual(now(), [2, true], "a second finger leaves no timer behind and ends nothing");
+  on.click(ev(1, 1));
+  assert.deepEqual(now(), [2, true], "the click after a pointer press is not a second tear");
+  const down = ev(1); on.mousedown(down);
+  assert.equal(down.stopped, true, "a press takes no focus");
+  on.click(ev(undefined, 0));
+  assert.deepEqual(now(), [1, true], "Enter on the focused button tears");
 });

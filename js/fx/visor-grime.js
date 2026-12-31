@@ -258,18 +258,23 @@ const VisorGrime = (function () {
       document.body.appendChild(_btn);
     }
     _btn.hidden = !_shown && !sampled();
-    let downAt = 0, held = null;
+    let downAt = 0, held = null, finger = null;
+    // Another finger's lift is not this press ending. Sliding off the button ends it: no film, no AUTO.
+    const drop = (e) => { if (!held || e.pointerId !== finger) return false; clearTimeout(held); held = null; return true; };
     _btn.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
-      if (editing()) return;
-      downAt = Date.now();
+      if (editing() || held) return;
+      finger = e.pointerId; downAt = Date.now();
+      try { _btn.releasePointerCapture?.(finger); } catch { /* not captured */ }   // touch captures itself, and then never leaves
       held = setTimeout(() => { held = null; if (!editing()) setAuto(!model.auto()); }, 600);
     });
     _btn.addEventListener("pointerup", (e) => {
       e.stopPropagation();
-      if (held) { clearTimeout(held); held = null; if (Date.now() - downAt < 600) tearOff(); }
+      if (drop(e) && Date.now() - downAt < 600) tearOff();
     });
-    _btn.addEventListener("pointercancel", () => { if (held) { clearTimeout(held); held = null; } });
+    for (const t of ["pointercancel", "pointerleave"]) _btn.addEventListener(t, drop);
+    _btn.addEventListener("click", (e) => { if (e.detail === 0) tearOff(); });   // Enter or Space on the focused button
+    _btn.addEventListener("mousedown", (e) => e.preventDefault());   // a press takes no focus: Space stays BOOST
     _label();
   }
 
