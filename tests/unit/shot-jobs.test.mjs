@@ -19,7 +19,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { parseCaptureOptions, assertCaptureFlagsSupported, splitTrackAndDir } from "../../tools/shot/capture-options.mjs";
-import { evalVerdict } from "../../tools/shot/apex-eval.mjs";
+import { evalLaunchArgs, evalVerdict } from "../../tools/shot/apex-eval.mjs";
+import { chromiumArgsForBackend } from "../../tools/shot/probe-page.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -269,6 +270,25 @@ test("apex-eval: unknown flag exits non-zero; undefined result prints null", () 
   assert.match(r.stderr, /unknown flag --bogus/);
   assert.equal(run("apex-eval.mjs", ["--seed", "5", "monza", "a.info()"]).status, 2);
   assert.equal(evalVerdict({ ok: true, val: undefined }).out, null);
+});
+
+test("apex-eval: a bare -- is not the track or the expr, and flags after it still read", () => {
+  for (const args of [["monza", "--", "6 * 7", "--vm"], ["--vm", "--", "monza", "6 * 7"]]) {
+    const r = run("apex-eval.mjs", args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout), 42);
+  }
+});
+
+test("apex-eval launches the shared Chromium flags of the backend it was given", () => {
+  for (const backend of ["three", "webgl2", "webgpu"]) {
+    const args = evalLaunchArgs(backend);
+    for (const flag of chromiumArgsForBackend(backend)) assert.ok(args.includes(flag), `${backend} ${flag}`);
+    assert.ok(args.includes("--disable-background-timer-throttling"));
+  }
+  const src = fs.readFileSync(path.join(ROOT, "tools/shot/apex-eval.mjs"), "utf8");
+  assert.match(src, /args: evalLaunchArgs\(backend\)/);
+  assert.match(src, /installProbeInit\(page, \{ backend/);
 });
 
 test("shot-survey: --help ignores a bad --designs; bad --count/--fracs throw; --save-plan covers every track", () => {

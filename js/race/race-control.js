@@ -707,9 +707,9 @@ const RaceControl = (function () {
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
-      // resets wxHeld; this keeps a storm from raising it again.
-      if (enabled) stormTick();
-      else clearScLive();
+      // resets wxHeld; this keeps a storm from raising it again. A hold a dropped host left (apply()) still has to
+      // run out here: nothing else can end it, the hard cap skips a held flag (#16043 N5).
+      if (enabled || st.wxHeld) stormTick();
       // A SCRIPTED held flag flies whether or not the hazard loop is switched
       // on: the player's CAUTIONS setting governs the sim, not a race replayed by script.
       if (st.held > st.caution.level && !isRed(st.caution.level)) {
@@ -917,7 +917,7 @@ const RaceControl = (function () {
     // the race-control owner, so it is deterministic and a guest mirrors it.
     // The existing hold machinery flies it: exempt from the SC cap; the AI
     // queue and the Overtake rule (B7.2.2c) follow the level as for any safety
-    // car. Only with CAUTIONS on (update() gates the call): OFF raises no flag.
+    // car. OFF raises no flag: update() then calls it only to end an inherited hold.
     function stormTick() {
       const S = typeof Storm !== "undefined" ? Storm : null;
       const t = typeof port.raceT === "number" && Number.isFinite(port.raceT) ? port.raceT : 0;

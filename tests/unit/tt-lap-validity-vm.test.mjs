@@ -476,7 +476,7 @@ test("TT ending at the box after an unfinished setup change keeps the accepted l
     g.apex.rollout({ policy: "box", seconds: 120 });
     G.refreshHud(true);
     assert.ok(G.pits.canWork(G.player));
-    G.els.endSessionBtn.onclick();
+    G.els.endSessionBtn.onclick(); G.els.endSessionBtn.onclick();   // it asks first (#16039)
     ctx.document.getElementById("cs-done").onclick();
     assert.equal(G.state, "results");
     assert.equal(G.records.acceptedBest(), accepted);

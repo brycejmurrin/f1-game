@@ -176,17 +176,17 @@ var PitStrategy = (function () {
       // In the box before the fit pitStops already counts THIS stop (PitLane nextSlot, which nextCode reads): same shift here.
       const done = (c.pitStops || 0) - (c.pitState === "box" && !c.pitFitted && c.pitStops > 0 ? 1 : 0), lap = c.lap || 0, stops = plan.stops || 0;
       const next = plan.lapsAt[done], code = nextCode(c), label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), lapsToStop = next - lap;
+      const fit = code ? " " + code : "", box = code ? " · " + code : "", idle = !c.pitState || c.pitState === "none", now = { stops, next: lap, lapsToStop: 0, code };
+      if (c.pitArmed || c.pitState === "lane" || (c.pitState === "box" && !c.pitFitted)) return { text: "BOX THIS LAP" + box, state: "", ...now, called: true };   // the plan until its set is on (#16039)
+      if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lap >= G.lapsTarget) && !flagNow()) return { text: "BOX NOW" + box, state: "now", ...now };   // NO STOP too (#16039)
       if (next == null || (((G.lapsTarget > 0 && lap >= G.lapsTarget) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))
         return { text: label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;   // #11847 P1: only in a caution window, and shared through the HUD tick's optional reads (null is a computed result)
       if (cautionLevel() && AiStrategy.cautionWindow(cautionLevel())) {
-        const own = readouts && readouts.player === c;
-        est = own && readouts.estimate !== undefined ? readouts.estimate : estimate(c);
-        if (own) readouts.estimate = est;
+        const own = readouts && readouts.player === c; est = own && readouts.estimate !== undefined ? readouts.estimate : estimate(c); if (own) readouts.estimate = est;
       }
-      const fit = code ? " " + code : "", box = code ? " · " + code : "";
       let state = "", text = "BOX L" + next + box;   // lap and tyre first: a narrow chip cuts the tail (#15752)
-      if (c.pitArmed || (c.pitState && c.pitState !== "none")) return { text, state, stops, next, lapsToStop, code };
+      if (!idle) return { text, state, stops, next, lapsToStop, code };
       if (lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) { state = "cheap"; text = "CHEAPER STOP · ~" + Math.round(est.lossS) + "s · BOX NOW" + fit; }
       else if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + box; }
       else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + box; } else text += " · " + stops + "-STOP";
