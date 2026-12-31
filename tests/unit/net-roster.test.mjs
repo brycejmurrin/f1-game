@@ -40,6 +40,8 @@ const NetSnapshot = eval(src("js/net/snapshot.js") + ";NetSnapshot");
 globalThis.NetBytes = eval(src("js/net/bytes.js") + ";NetBytes");   // NetPlay's typed failures (#7929 m4)
 globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");   // NetSession / QualiWire / NetPlay read the wire table
 globalThis.NetSpectate = eval(src("js/net/spectate.js") + ";NetSpectate");   // NetPlay reads the spectator policy
+globalThis.NetIce = eval(src("js/net/ice.js") + ";NetIce");   // transport.js reads it at eval
+globalThis.NetTransport = eval(src("js/net/transport.js") + ";NetTransport");   // a real NetSession names its channels from it
 const NetSession = eval(src("js/net/session.js") + ";NetSession");
 globalThis.NetSnapshot = NetSnapshot;
 globalThis.NetSession = NetSession;
@@ -49,6 +51,16 @@ globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");   // r
 const NetPlay = eval(src("js/net/netplay.js") + ";NetPlay");
 // poseRemote samples the track for yawVis; a straight is enough here.
 globalThis.Tracks = { sample: (_t, _s, out) => { out.t[0] = 0; out.t[2] = 1; return out; } };
+
+/** A REAL host NetSession over a stub wire: its ingress applies the host RATES buckets, as in a race. */
+function hostSession() {
+  let onMessage = null;
+  const sent = [];
+  const transport = { send: (ch, b) => { if (ch === "event") sent.push(JSON.parse(b)); return true; },
+    onMessage(fn) { onMessage = fn; }, onStatus() {}, onClose() {}, pump() {}, close() {}, status: "open" };
+  const s = NetSession.create({ transport, role: "host" });
+  return Object.assign(s, { sent, deliver: (t, d) => onMessage("event", JSON.stringify({ t, d })) });
+}
 
 function fakeSession() {
   const handlers = new Map();
@@ -387,10 +399,10 @@ test("predict() and the tick's _n fields are clamped through the same helper as 
 // clampWire caps a wire lap at lapsTarget+1 — exactly "finished" — so one
 // packet used to latch `finished` on the host. The host now lets a remote's
 // lap rise by ONE per crossing (s wrapping), after a mid-lap sighting.
-function hostWithGuest() {
+function hostWithGuest(session = fakeSession) {
   const G = stubG(3);
   const net = NetPlay.create(G);
-  const sA = fakeSession(), sB = fakeSession();
+  const sA = session(), sB = session();
   const r = net.start({ role: "host", session: sA, interpDelayMs: 0,
     sessions: [{ id: "a", session: sA }, { id: "b", session: sB }] });
   assert.equal(r.ok, true, r.error || "");
@@ -541,7 +553,7 @@ test("host: lap times outside what can be driven never reach the car", () => {
 // A guest's burst must not reach the others: each relayed event is one more in
 // their EVENT inbox, and a receiver closes its link past EVENT_INBOX_CAP (256).
 test("host: a guest's LAP and STRATEGY bursts are rate-gated per connection before the relay", () => {
-  const { G, net, sA, sB, carA } = hostWithGuest();
+  const { G, net, sA, sB, carA } = hostWithGuest(hostSession);
   assert.ok(NetWire.RATES.lap.host > 0 && NetWire.RATES.lap.host < 20 && NetWire.RATES.strategy.host > 0 && NetWire.RATES.strategy.host < 20);
   const laps = () => sB.sent.filter((m) => m.t === "lap").length;
   for (let i = 0; i < 300; i++) sA.deliver("lap", { lap: 2, time: 88.1, best: 87.5, code: carA.code });

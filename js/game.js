@@ -5011,7 +5011,7 @@ function updateCar(c, dt, ranked) {
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
   // fallback-guarded; outside the window this early-out is never taken.
-  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
+  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); if (c.local) Input.clearShifts(); c._prevS = c.s; return; }
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
@@ -5374,8 +5374,8 @@ function updateCar(c, dt, ranked) {
   if (c.human || drive) c.shiftT = Math.max(0, c.shiftT - dt);
   if (c.human) {
     const gears = drive ? 6 : GEARS;
-    const up = c.local ? Input.consumeShiftUp() : !!inp.shiftUp,
-          down = c.local ? Input.consumeShiftDown() : !!inp.shiftDown;
+    const ok = c.shiftT <= 0 || !gearsManual(), up = c.local ? ok && Input.consumeShiftUp() : !!inp.shiftUp,   // a tap in the shift lock waits it out (#14965 R4)
+          down = c.local ? ok && !up && Input.consumeShiftDown() : !!inp.shiftDown;
     if (S.recordInput) { S.recordInput.shiftUp = !!up; S.recordInput.shiftDown = !!down; }
     if (gearsManual()) {
       if (up && c.gear < gears && c.shiftT <= 0) {
@@ -8453,8 +8453,8 @@ function render(dt) {
   marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null, frame);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
-  Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode && !dbgCam, motionReduced());   // a parked camera (flyby editor, #16015 R3) is outside the helmet; shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  Droplets.tick(fxDt, onboard && !photoState.mode && !dbgCam, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
   // bloom ONLY on genuinely bright sources (floodlights, sun disc, neon) against

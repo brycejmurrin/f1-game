@@ -624,7 +624,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `hazeCloudShare` | CLOUD HAZE SHARE | 0 … 0.3 | 0.12 | — |   | game.js×2 |
 | `fogClip` | FOG GLOW CLIP | 0 … 1.75 | 0.7 | `uLampFogClip` | ✓ | — |
 | `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` | ✓ | — |
-| `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — |   | atmosphere.js×2 |
+| `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — | ✓ | atmosphere.js×2 |
 | `fogWxMul` | FOG BOOST | 1 … 2.75 | 1.5 | — |   | atmosphere.js×2 |
 | `lampVolBase` | BEAMS (CLEAR) | 0 … 0.7 | 0.05 | — | ✓ | game.js |
 | `lampVolHaze` | BEAMS (HAZE) | 0 … 1.5 | 0.65 | — | ✓ | game.js |
@@ -638,7 +638,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `ssrWetMul` | WET MIRROR | 0 … 2.4 | 1 | — | ✓ | game.js |
 | `ssrDryNight` | DRY NIGHT SHEEN | 0 … 1 | 0.08 | — | ✓ | game.js×2 |
 | `ssrDryDay` | DRY DAY SHEEN | 0 … 0.6 | 0.07 | — | ✓ | game.js |
-| `specKnee` | SUN GLINT RANGE | 1 … 8 | 4 | `uSpecKnee` |   | — |
+| `specKnee` | SUN GLINT RANGE | 1 … 8 | 4 | `uSpecKnee` | ✓ | — |
 | `roadRough` | TARMAC ROUGHNESS | 0.05 … 1.175 | 1 | — | ✓ | game.js×2 |
 | `surfDetail` | SURFACE DETAIL | 0 … 2.5 | 1 | — | ✓ | game.js×2 |
 | `matTexMix` | BAKED MATERIALS | 0 … 1 | 1 | `uMatTexMix` |   | apex.js×2 |

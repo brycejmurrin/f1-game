@@ -21,9 +21,10 @@ const load = () => {
 };
 const J = (x) => JSON.parse(JSON.stringify(x));   // the VM's arrays and objects carry its realm's prototypes
 
-test("gpu-test-run: the plan is default, the first boost, the 0.5/0.75/1.0 sweep, mirror off, default again, under 3 min", () => {
+test("gpu-test-run: the plan is default, the first boost, the 0.5/0.75/1.0 sweep around mirror off, default again, under 3 min", () => {
   const G = load();
-  assert.deepEqual(J(G.PHASES.map((p) => p.id)), ["default", "boost", "s50", "s75", "s100", "mirrorOff", "again"]);
+  assert.deepEqual(J(G.PHASES.map((p) => p.id)), ["default", "boost", "s50", "mirrorOff", "s75", "s100", "again"]);
+  assert.deepEqual(J(G.PHASES.filter((p) => p.stretch).map((p) => p.id)), ["default", "mirrorOff", "again"]);
   assert.deepEqual(J(G.PHASES.filter((p) => p.scale).map((p) => p.scale)), [0.5, 0.75, 1.0]);
   assert.ok(G.PHASES.length * (G.SETTLE_MS + G.MEASURE_MS) <= 180000);
   assert.equal(G.active(), false);
@@ -124,18 +125,23 @@ function lifecycle({ supported = true, initiallyOn = false, queryThrows = false,
     sample(n, age = 0, ms = 4) { samples = n; sampleAt = now - age; gpuMs = ms; } };
 }
 
+// A car on a 5 km lap, for GpuTestRun.locate(): the measured frames of a stretch phase drive the same 600 m.
+const lapCar = () => ({ player: { s: 0 }, track: { total: 5000 } });
+
 // GPU TEST over the real MirrorPass: 20 ms frames, 15 ms with the mirror off.
 async function mirrorRun(rig, { onPhase = () => {}, atFrame = () => {} } = {}) {
-  const m = bootMirror({ mobile: true, ...rig }), h = lifecycle({ mirror: m.mp });
+  const m = bootMirror({ mobile: true, ...rig }), h = lifecycle({ mirror: m.mp }), game = lapCar();
+  h.G.locate(() => ({ s: game.player.s, total: game.track.total }));
   let result;
   assert.equal(await h.G.start({ onDone: (r) => { result = r; } }), true);
   h.frame();
   for (const ph of h.G.PHASES) {
     const ms = ph.id === "mirrorOff" ? 15 : 20;
     onPhase(ph, m);
+    game.player.s = 100;
     m.render(); h.frame(h.G.SETTLE_MS);
-    for (let i = 0; i < 6; i++) { atFrame(ph, i, m); m.render(); h.frame(ms); }
-    m.render(); h.frame(h.G.MEASURE_MS - 6 * ms);
+    for (let i = 0; i < 60; i++) { atFrame(ph, i, m); game.player.s = 100 + i * 10; m.render(); h.frame(ms); }
+    m.render(); h.frame(h.G.MEASURE_MS - 60 * ms);
   }
   assert.equal(result.reason, "complete");
   assert.equal(m.mp.mode(), rig.mode, "the player's mirror mode is restored");
@@ -382,4 +388,84 @@ test("a measured window stores each span's mean and count inside the window, and
   S.on(false);
   h.G.watch().end();
   assert.equal(S.isOn(), false, "spans the window turned on go off again");
+});
+
+test("compareStretch: bins both phases drove, each weighed once; other road, thin bins and no position never count (#15635 M10)", () => {
+  const G = load(), of = (o) => new Map(Object.entries(o).map(([k, [n, ms]]) => [+k, Array(n).fill(ms)]));
+  // Bin 9 is 40 ms in both: the first phase sat there for 200 frames, which must not hide the 4 ms elsewhere.
+  const a = of({ 1: [10, 20], 2: [10, 20], 3: [10, 20], 9: [200, 40], 20: [50, 90] }), b = of({ 1: [10, 16], 2: [10, 16], 3: [10, 16], 9: [10, 40], 30: [50, 5], 20: [2, 1] });
+  assert.deepEqual(J(G.compareStretch(a, b)), { ms: -3, sharedM: 400, frames: [230, 40], why: null });
+  assert.deepEqual(J(G.compareStretch(a, of({ 1: [10, 16], 2: [10, 16] }))), { ms: null, sharedM: 200, frames: [20, 20], why: "too little shared road" });
+  assert.equal(G.compareStretch(a, new Map()).why, "no track position");
+  assert.equal(G.compareStretch(undefined, a).ms, null);
+});
+
+// A whole run at 50 m/s on a 4 km lap whose frames cost 20 ms, 30 ms past the 2 km mark, and 5 ms less with the mirror off.
+async function lapRun({ stuck = false } = {}) {
+  const m = bootMirror({ mobile: true, mode: "auto", cam: "helmet" }), h = lifecycle({ mirror: m.mp }), game = { player: { s: 3900 }, track: { total: 4000 } };
+  h.G.locate(() => ({ s: game.player.s, total: game.track.total }));
+  let result = null, at = 0;
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 60000 && !result; i++) {
+    const cost = (game.player.s > 2000 ? 30 : 20) - (m.mp.mode() === "off" ? 5 : 0);
+    if (!stuck || at < 26000) game.player.s = (game.player.s + 0.05 * cost) % 4000;
+    at += cost; m.render(); h.frame(cost);
+  }
+  return { result, at, h };
+}
+test("GPU TEST: mirror off and the repeat wait for the default phase's stretch, so slow road elsewhere is not a cost or a drift (#15635 M10)", async () => {
+  const { result, h } = await lapRun();
+  assert.equal(result.reason, "complete");
+  const by = Object.fromEntries(result.phases.map((p) => [p.id, p]));
+  assert.equal(by.default.track.waitedMs, 0);
+  for (const id of ["mirrorOff", "again"]) {
+    const gap = (by[id].track.fromM - by.default.track.fromM + 4000) % 4000;
+    assert.ok(gap <= by.default.track.lenM / 4 + 5, id + " starts on the stretch, " + gap + " m in");
+  }
+  assert.ok(by.again.track.waitedMs > 0 || by.mirrorOff.track.waitedMs > 0);
+  assert.equal(result.mirrorMs, 5);
+  assert.equal(result.driftMs, 0);
+  assert.ok(result.mirrorTrack.sharedM >= 600 && result.mirrorTrack.why === null, JSON.stringify(result.mirrorTrack));
+  assert.equal(h.G.active(), false);
+});
+
+test("GPU TEST: a car that never comes round ends the wait and reports no figure, with the reason (#15635 M10)", async () => {
+  const { result, h } = await lapRun({ stuck: true });
+  assert.equal(result.reason, "complete");
+  assert.deepEqual([result.mirrorMs, result.driftMs], [null, null]);
+  assert.equal(result.driftTrack.why, "too little shared road");
+  assert.ok(result.phases.find((p) => p.id === "again").track.waitedMs >= h.G.RETURN_MS);
+});
+
+test("GPU TEST counts frames drawn at a 30 render rate, keeps the callback rate and the mode, and stores draws per frame (#15635 M11, M34)", async () => {
+  const h = lifecycle();
+  vm.runInContext(readFileSync(join(ROOT, "js/perf/render-rate.js"), "utf8"), h.ctx, { filename: absSrc("js/perf/render-rate.js") });
+  const rate = vm.runInContext("RenderRate", h.ctx);
+  rate.setMode("30");
+  h.gfx.__tlx = { renderer: { info: { render: { calls: 9000, drawCalls: 420 } } } };
+  let result = null;
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 20000 && !result; i++) { rate.gate(1 / 60, 1000 / 60, false, true); h.frame(1000 / 60); }
+  assert.equal(result.reason, "complete");
+  for (const p of result.phases) {
+    assert.deepEqual([p.fps, p.p50, p.frameBasis, p.drawCallsPerFrame], [30, 33.33, "drawn", 420], p.id);
+    assert.ok(Math.abs(p.callbacks.fps - 60) < 0.2, String(p.callbacks.fps));
+    assert.deepEqual([p.renderRate.start.mode, p.renderRate.end.tier], ["30", 30]);
+    assert.ok(Math.abs(p.renderRate.drawn - p.renderRate.skipped) <= 2);
+  }
+});
+
+test("GPU TEST: a pause inside a window is not one long frame (#15635 M11)", async () => {
+  const h = lifecycle(), place = { s: 100, total: 5000, paused: false };
+  let result = null, n = 0;
+  vm.runInContext("var RenderRate", h.ctx);
+  h.ctx.RenderRate = { drawCount: () => n, state: () => ({ mode: "60" }) };
+  h.G.locate(() => place);
+  await h.G.start({ onDone: (r) => { result = r; } });
+  for (let i = 0; i < 20000 && !result; i++) {
+    if (i === 600) { place.paused = true; h.frame(2500); h.frame(2500); place.paused = false; }
+    n++; h.frame(20);
+  }
+  assert.equal(result.reason, "complete");
+  for (const p of result.phases) assert.equal(p.max, 20, p.id);
 });

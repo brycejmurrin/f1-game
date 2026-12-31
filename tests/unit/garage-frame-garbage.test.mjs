@@ -79,7 +79,7 @@ const POSE_STREAM = {
   "in-service": "eb66b2c0b900eb36",
   "in-director-push": "48ffc6fe136bdc79",
   "in-drift-custom": "b3612fe19e8f647d",
-  "in-crane-choreo": "9e79e2a5a1e3568a",
+  "in-crane-choreo": "8bdac4f9c3339023",
   "in-orbit-slowmo": "4159dc459c28ad85",
   "in-procedural": "4462eb11af1c3f65",
   "home-win": "d77986aa114bf485",
@@ -168,9 +168,8 @@ function choreoDraws(Arrival, Crew, Choreo) {
   for (let t = 0; t < end; t += 1 / 60) poses.push(Arrival.pose(t, cfg));
   return { gfx, liv: { c1: [0.2, 0.3, 0.9], c2: [0.9, 0.9, 0.9] }, poses, parts };
 }
-// Recorded on the deploy tip (79bfd4b) before #5462: the crew's lengths moved from Math.hypot to
-// Math.sqrt of the squares (within an ulp in double); the Float32 matrices come out identical.
-const SERVICE_STREAM = "c8084924247b8774", CHOREO_STREAM = "a8447b8e1f2a18a7";
+// Includes the revised shoulder and wrist frames, six-step approach and radio crew.
+const SERVICE_STREAM = "8fdd7820311165a3", CHOREO_STREAM = "899deaf3c4d469d9";
 
 it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the shipped ones, bit for bit", () => {
   const got = {};
@@ -189,7 +188,7 @@ it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the 
  * builtin's sample, e.g. Math.hypot's argument array, goes to its caller). scene-crew.js's
  * own build / layout / noseTip garbage is PR #5464's (#5116) and is reported, not gated. */
 const OWNED = ["js/garage/arrival.js", "js/garage/entrance-motion.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js",
-  "js/garage/crew-service.js", "js/garage/crew-choreo.js"];
+  "js/garage/crew-service.js", "js/garage/crew-choreo.js", "js/garage/garage-data.js"];
 function sessionPost() {
   const session = new Session(); session.connect();
   return (m, p) => new Promise((res, rej) => session.post(m, p || {}, (e, v) => (e ? rej(e) : res(v))));

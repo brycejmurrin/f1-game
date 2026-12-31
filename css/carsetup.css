@@ -1642,7 +1642,7 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
 .cs-view-grp { display: contents; }
 /* THE ZOOM PAIR. One step larger, tighter box — a `+` and a `-` are glyphs, not
    words, so they read small at the label size the worded chips use. */
-#cs-view-in, #cs-view-out { --vb-fs: var(--fs-2); --vb-pad: 3px 10px; line-height: 1; }
+#cs-view-in, #cs-view-out { --vb-fs: var(--fs-2); --vb-pad: 3px 10px; line-height: 1; min-width: var(--cs-chip-h); }
 /* THE EIGHT ARROWS. They repeat while held, so they must not start a text
    selection or a long-press context menu under the finger. */
 #cs-view-left, #cs-view-right, #cs-view-up, #cs-view-down,

@@ -131,10 +131,18 @@ test("AGENTS.md emphasises at most one line and CLAUDE.md imports it", () => {
   assert.ok(exists("CLAUDE.md") && /^@AGENTS\.md$/m.test(read("CLAUDE.md")));
 });
 
-test("the three MCP catalogs name the same servers with the same launch lines", () => {
+test("the four MCP catalogs name the same servers with the same launch lines", () => {
   const claude = JSON.parse(read(".mcp.json")).mcpServers;
   const cursor = JSON.parse(read(".cursor/mcp.json")).mcpServers;
   assert.deepEqual(cursorAsRoot({ mcpServers: cursor }).mcpServers, claude, ".cursor/mcp.json must lockstep .mcp.json (after its ${workspaceFolder}/ anchor)");
+  const agy = JSON.parse(read(".agents/mcp_config.json")).mcpServers;
+  assert.deepEqual(Object.keys(agy).sort(), Object.keys(claude).sort(), ".agents/mcp_config.json names a different server set");
+  for (const [name, s] of Object.entries(claude)) {
+    assert.equal(agy[name].command, s.command, `${name}: command differs in .agents/mcp_config.json`);
+    assert.deepEqual(agy[name].args, s.args, `${name}: args differ in .agents/mcp_config.json`);
+    if (s.timeout != null) assert.equal(agy[name].timeoutSeconds, s.timeout / 1000, `${name}: timeoutSeconds differs in .agents/mcp_config.json`);
+  }
+  assert.ok(Number(agy["apex-tools"].timeoutSeconds) >= 600, "apex-tools needs timeoutSeconds >= 600 under Antigravity");
   // Codex: [mcp_servers.<name>] tables with command/args. A minimal TOML read
   // — the file is ours and stays flat.
   const toml = read(".codex/config.toml");
@@ -160,7 +168,8 @@ test("the three MCP catalogs name the same servers with the same launch lines", 
   // timeout is 60 s, which would abort it.
   assert.ok(Number(codex["apex-tools"].tool_timeout_sec) >= 600, "apex-tools needs tool_timeout_sec >= 600 under Codex");
   assert.doesNotMatch(toml, /(api[_-]?key|token|secret)\s*=\s*"[^"$]/i, "no credential literals in .codex/config.toml");
-  assert.doesNotMatch(read(".mcp.json"), /"(env|headers)"\s*:\s*\{[^}]*"[^"$]{16,}"/, "no credential literals in .mcp.json");
+  for (const f of [".mcp.json", ".agents/mcp_config.json"])
+    assert.doesNotMatch(read(f), /"(env|headers)"\s*:\s*\{[^}]*"[^"$]{16,}"/, `no credential literals in ${f}`);
 });
 
 test("tinyfish stays CLI-only: the lockstep guard owns its deliberate non-attachment", () => {
@@ -180,9 +189,11 @@ test("tinyfish stays CLI-only: the lockstep guard owns its deliberate non-attach
   // evidence attached.
   const claude = JSON.parse(read(".mcp.json")).mcpServers;
   const cursor = JSON.parse(read(".cursor/mcp.json")).mcpServers;
+  const agy = JSON.parse(read(".agents/mcp_config.json")).mcpServers;
   assert.equal(claude.tinyfish, undefined, "tinyfish must not be MCP-attached (.mcp.json)");
   assert.equal(cursor.tinyfish, undefined, "tinyfish must not be MCP-attached (.cursor/mcp.json)");
-  for (const f of [".mcp.json", ".cursor/mcp.json", ".codex/config.toml"])
+  assert.equal(agy.tinyfish, undefined, "tinyfish must not be MCP-attached (.agents/mcp_config.json)");
+  for (const f of [".mcp.json", ".cursor/mcp.json", ".codex/config.toml", ".agents/mcp_config.json"])
     assert.doesNotMatch(read(f), /tinyfish/i,
       `${f} must not name tinyfish at all — the catalogs stay silent about a CLI-only tool`);
   const allow = JSON.parse(read(".cursor/environment.json")).mcpServerAllowlist;

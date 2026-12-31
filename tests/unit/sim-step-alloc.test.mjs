@@ -31,6 +31,17 @@ test("allocation probe distinguishes a warm no-op, retained objects and a collec
   // Warmup ends at i = 49, so only the measured loop forces this collection.
   const collected = allocPerCall("i => { if (i === 100) gc(); }", { warm: 50 });
   assert.equal(collected.gcInside, true);
+  assert.equal(collected.windows, 5, "void only after every window was tried");
+});
+
+test("allocation probe re-measures a window a collection voided, and still sees a real allocation (#15986)", () => {
+  // The 100th call lands in the first window only (warm 50); later windows are clean.
+  const once = (body) => allocPerCall(`(() => { let calls = 0; const out = new Array(20000); return (i) => { if (++calls === 100) gc(); ${body} }; })()`, { warm: 50 });
+  const idle = once("");
+  assert.deepEqual([idle.gcInside, idle.windows, idle.bytesPerCall], [false, 2, 0]);
+  const real = once("out[i] = { i };");
+  assert.deepEqual([real.gcInside, real.windows], [false, 2]);
+  assert.ok(real.bytesPerCall > 0, "an allocation on every call is in every window");
 });
 
 test("SportingRegs pass watch: 0 B per tick on a 20-car field, caution on and off (was 201 B: Set#clear + re-grow)", () => {
@@ -40,7 +51,7 @@ test("SportingRegs pass watch: 0 B per tick on a 20-car field, caution on and of
     const p = f[7];
     return (i) => w.tick(p, f, (i >> 6) & 1 ? 2 : 0, 1 / 60);
   })()`, { prelude: [SPORTING] });
-  assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+  assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `pass watch allocates ${r.bytes} B over 20000 ticks`);
 });
 
@@ -51,7 +62,7 @@ test("AiBand catch-up: factor(ctx) + applyVmax(…, out) on a reused ctx allocat
     let last = null;   // the answer escapes, as in updateCar (an unused one is escape-analysed away); a let double would box
     return (i) => { ctx.leadProg = 1200.5 + (i & 255); ctx.carProg = 900.25 + (i & 127); last = AiBand.applyVmax(80.5, AiBand.factor(ctx), 0.9, 1.08, out); };
   })()`, { prelude: [MAT4, BAND] });
-  assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+  assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `catch-up band allocates ${r.bytes} B over 20000 calls`);
   // The per-step caller must take the out path: no ctx literal, the shared out object. The band stage moved from
   // game.js updateCar into AiPace.pre (#7258), which owns the reused ctx (_bc) and out (_out).
@@ -122,13 +133,13 @@ for (const [name, body] of Object.entries(SNAPSHOTS)) {
   test(`the ${name} snapshot of 22 cars boxes no number, on a new grid and after an episode reset (#15550)`, () => {
     for (const episode of [false, true]) {
       const r = run("", episode);
-      assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+      assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
       assert.equal(r.bytesPerCall, 0, `${name} snapshot allocates ${r.bytes} B over 20000 steps (episode reset: ${episode})`);
     }
   });
   test(`control: fields born undefined make the ${name} snapshot box (the measurement discriminates)`, () => {
     const r = run(BOXING, false, 500);   // few steps: ~1 KB each, and a GC inside the window would void it
-    assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+    assert.equal(r.gcInside, false, "a GC landed inside every window: the measurement is void");
     assert.ok(r.bytesPerCall >= 22 * 12, `only ${r.bytesPerCall} B per step: if V8 stopped boxing, retire the NaN seeds`);
   });
 }

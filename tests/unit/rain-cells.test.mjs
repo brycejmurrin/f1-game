@@ -562,3 +562,98 @@ test("#15545 W11: a damp grid has its line at the green and through the wait; a 
   b.wa.startArc(b.G.raceWeather, "dry", 100); b.at(t);
   read().forEach((k, i) => assert.ok(before[i] == null || Math.abs(k - before[i]) < 1e-6, `segment ${i}: ${before[i]} -> ${k}`));
 });
+
+// ── RainCells.grid is segWet, bit for bit (#15005 R2-20) ──
+// Through a shower the 24-segment grid was solved from the arc's start on every physics step. grid() goes on from each
+// segment's last cut, and solves in full where a cut may have been crossed. Peers of a friend race and a replayed seed
+// must read the same floats, so the comparison is Object.is, never a tolerance. segWetLegacy (above) is the solver as it stood
+// before the change, so an edit that moves segWet and grid() together still shows.
+const GRID_DT = 1 / 120, N = 24;
+const lcg = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+/** One seeded arc: mostly a drifting cell, now and then the whole lap or none, with or without per-segment starts. */
+function arcOf(R, i) {
+  const dur = 30 + 120 * R(), total = 3300 + 3700 * R();
+  const cell = i % 7 === 6 ? null : { c0: R(), h: i % 11 === 10 ? 0.5 : 0.11 + 0.1 * R(), v: (R() < 0.5 ? -1 : 1) * (5 + 8 * R()), life: Math.round(dur + 90 + 240 * R()), total };
+  return { p: { rs: 0, w1: 1, dur, wOut: 0, cell, tauW: 8, tauD: 36 * (1 + 2 * R()) }, rs: i % 3 === 0 || !cell ? Float64Array.from({ length: N }, R) : null };
+}
+function compare(RC, m, { p, rs }, t, out, at) {
+  p.rs = 0;
+  RC.grid(p, rs, t, out, m);
+  for (let i = 0; i < N; i++) {
+    p.rs = rs ? rs[i] : 0;
+    const want = segWetLegacy(p, RC.segFrac(i, N), t);
+    if (!Object.is(out[i], want)) assert.fail(`${at} segment ${i} t=${t}: ${out[i]}, the full solve gives ${want}`);
+  }
+}
+
+test("grid equals the full solve on every step of seeded showers, through rewinds and a shared memo", () => {
+  const RC = boot().RC, R = lcg(15005), out = new Float64Array(N), m = new Float64Array(9 + 5 * N);
+  let steps = 0;
+  for (let i = 0; i < 12; i++) {
+    const a = arcOf(R, i), t0 = 1000 * R(), end = (a.p.cell ? a.p.cell.life : a.p.dur) + 30;
+    let raceT = t0 - 1, rewound = false;   // from before the arc starts (t < 0 reads the start)
+    for (; raceT - t0 < end; steps++) {
+      raceT += GRID_DT;
+      if (!rewound && raceT - t0 > end / 2) { rewound = true; raceT -= 10; }
+      compare(RC, m, a, raceT - t0, out, `arc ${i}`);
+    }
+  }
+  assert.ok(steps > 200000, `only ${steps} steps compared`);
+});
+
+test("grid equals the full solve one ulp either side of every cut", () => {
+  const RC = boot().RC, R = lcg(7), out = new Float64Array(N), f = new Float64Array(1), u = new BigInt64Array(f.buffer);
+  const step = (x, d) => { f[0] = x; u[0] += BigInt(d); return f[0]; };
+  for (let i = 0; i < 40; i++) {
+    const a = arcOf(R, i), { cell, dur } = a.p, cuts = [dur];
+    if (cell) {
+      cuts.push(cell.life);
+      if (cell.h < 0.5) for (let s = 0; s < N; s++) for (let k = -3; k <= 3; k++) for (const b of [k, k + 2 * cell.h]) {
+        const t = (RC.segFrac(s, N) - cell.c0 + cell.h - b) / (cell.v / cell.total);
+        if (t > 0 && t < cell.life) cuts.push(t);
+      }
+    }
+    const m = new Float64Array(9 + 5 * N);
+    for (const c of cuts.sort((x, y) => x - y)) for (let d = -3; d <= 3; d++) compare(RC, m, a, step(c, d), out, `arc ${i} cut ${c} ulp ${d}`);
+  }
+});
+
+test("a changed cell, start, ramp or drying lag never reads the old memo", () => {
+  const RC = boot().RC, out = new Float64Array(N), m = new Float64Array(9 + 5 * N);
+  const a = { p: { rs: 0, w1: 1, dur: 60, wOut: 0, cell: { c0: 0.3, h: 0.16, v: 8, life: 260, total: 5800 }, tauW: 8, tauD: 36 }, rs: null };
+  const edits = [() => { a.p.cell.c0 = 0.6; }, () => { a.p.cell.h = 0.2; }, () => { a.p.cell.v = -8; }, () => { a.p.cell.life = 240; },
+    () => { a.p.cell.total = 7000; }, () => { a.p.dur = 90; }, () => { a.p.w1 = 0.5; }, () => { a.p.wOut = 0.1; }, () => { a.p.tauD = 80; },
+    () => { a.rs = Float64Array.from({ length: N }, (_, i) => i / N); }, () => { a.rs[3] = 0.9; }, () => { a.p.cell = null; }];
+  let t = 100;
+  compare(RC, m, a, t, out, "start");
+  edits.forEach((edit, i) => { edit(); compare(RC, m, a, t += GRID_DT, out, `edit ${i}`); });
+});
+
+test("the steady step runs one exp per segment, not one per cut", () => {
+  const { ctx } = boot(), RC = ctx.RainCells, out = new Float64Array(N), m = new Float64Array(9 + 5 * N);
+  const p = { rs: 0, w1: 1, dur: 60, wOut: 0, cell: { c0: 0.3, h: 0.16, v: 8, life: 260, total: 5800 }, tauW: 8, tauD: 36 };
+  const exp = Math.exp;
+  let calls = 0, steps = 0;
+  try {
+    Math.exp = (x) => { calls++; return exp(x); };
+    for (let t = 280; t < 290; t += GRID_DT, steps++) RC.grid(p, null, t, out, m);
+  } finally { Math.exp = exp; }
+  assert.ok(calls <= N * steps + N * 5, `${calls} exp calls for ${steps} steps (want about ${N} a step)`);
+});
+
+test("WeatherArc reads the same floats through a live shower and a re-target", () => {
+  const { ctx, G, wa } = boot();
+  let arc = wa.startArc("dry", "rain", 60), n = 0;
+  arc.cell = { c0: 0.3, h: 0.16, v: 9, life: 250, total: TOTAL };
+  for (let k = 1; k < 200 / GRID_DT; k++) {
+    G.raceT += GRID_DT; wa.tick(GRID_DT);
+    if (k === 12000) { arc = wa.startArc(G.raceWeather, "dry", 45); assert.ok(arc && arc.w0s, "the re-target keeps its segments"); }
+    const mean = wa.wetness(), w1 = ctx.TyreModel.wetness(arc.to, null);
+    let want = 0;
+    for (let i = 0; i < N; i++)
+      want += segWetLegacy({ rs: arc.w0s ? arc.w0s[i] : arc.w0, w1, dur: arc.dur, wOut: arc.w0, cell: arc.cell || null, tauW: 8, tauD: arc.tauD }, ctx.RainCells.segFrac(i, N), arc.t);
+    if (!Object.is(mean, want / N)) assert.fail(`step ${k}: lap mean ${mean}, the full solve gives ${want / N}`);
+    n++;
+  }
+  assert.ok(n > 20000);
+});

@@ -92,7 +92,7 @@ var SimState = (function () {
   // explicit list would rot silently — see the episode op of the RESETS table
   // in js/race/car-fields.js (once apex.js's EPISODE_TRANSIENTS), which had to
   // be built by measurement rather than inspection for exactly that reason. Never a career or a remote car.
-  const PRIM = (v) => v == null || ["number", "boolean", "string"].includes(typeof v);
+  const PRIM = (v) => { const t = typeof v; return v == null || t === "number" || t === "boolean" || t === "string"; };
   // WHICH car fields are which kind is car-state definition, declared once in
   // js/race/car-fields.js (CarFields.SNAPSHOT, beside the per-car reset table;
   // #6945 U1.1): DEEP, STATE, STATIC, RUNTIME (never captured nor deleted) and
@@ -154,18 +154,39 @@ var SimState = (function () {
     for (const k of Object.keys(v)) out[k] = KEEP_BY_IDENTITY.has(k) ? v[k] : cloneState(v[k], cars);
     return out;
   }
-  function captureCar(c, cars) {
+  // THE FIELDS ARE COPIED NOW AND SORTED INTO AN OBJECT LATER (#15005 R3-37). Object.values takes every value at this
+  // instant in one call; building the ~280-key `fields` object was most of a capture, and the rewind buffer drops
+  // nearly every sample unread. The first read of `fields` builds it, same keys, order and values, and keeps it.
+  // `shape` ({ keys }, optional) lets the cars of one capture share a key list; it is compared, never assumed.
+  function captureCar(c, cars, shape) {
     cars = cars || [];
-    const fields = {}, refs = {}, state = {};
-    for (const k of Object.keys(c)) {
-      const v = c[k];
-      if (PRIM(v)) { if (!RUNTIME.has(k)) fields[k] = v; }
-      else if (cars.includes(v)) refs[k] = v;
+    let keys = Object.keys(c), vals = Object.values(c), fields = null;
+    if (shape) { if (shape.keys && sameKeys(shape.keys, keys)) keys = shape.keys; else shape.keys = keys; }
+    const refs = {}, state = {};
+    for (let i = 0; i < vals.length; i++) {
+      const v = vals[i];
+      if (typeof v !== "object" || v === null) continue;
+      if (cars.includes(v)) refs[keys[i]] = v;
+      vals[i] = PRIM;   // not a primitive, so never in `fields`: do not keep the live object for the sample's life
     }
     const objects = {};
     for (const k of DEEP) objects[k] = c[k] == null ? c[k] : jsonClone(c[k]);
     for (const k of STATE) state[k] = cloneState(c[k], cars);
-    return { fields, objects, refs, state };
+    return {
+      get fields() {
+        if (!fields) {
+          fields = {};
+          for (let i = 0; i < keys.length; i++) if (PRIM(vals[i]) && !RUNTIME.has(keys[i])) fields[keys[i]] = vals[i];
+          keys = vals = null;
+        }
+        return fields;
+      },
+      objects, refs, state };
+  }
+  function sameKeys(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
   }
   // PENALTIES, CUTS AND ROLE FLAGS DO NOT REWIND FOR THE PLAYER
   // (`opts.keepForward`, the practice rewind's policy; why: CarFields.SNAPSHOT).
@@ -214,7 +235,7 @@ var SimState = (function () {
   // changes (standings are derived from prog, not by sorting this array), so
   // index i is the same car across the window. Length-guarded anyway.
   register("cars", {
-    capture: (G) => { const cars = G.cars || []; return cars.map((c) => captureCar(c, cars)); },
+    capture: (G) => { const cars = G.cars || [], shape = { keys: null }; return cars.map((c) => captureCar(c, cars, shape)); },
     restore: (d, G, opts) => {
       const cars = G.cars || [];
       for (let i = 0; i < cars.length && i < d.length; i++)

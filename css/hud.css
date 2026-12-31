@@ -1720,7 +1720,6 @@ body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-
   position: fixed; inset: 0; z-index: var(--z-photo-controls);   /* above the docked tuner panel (42) so sticks stay tappable */
   pointer-events: none;
   touch-action: none;
-  font-family: inherit;
 }
 /* ...but NOT above a modal. z-index 44 clears the docked panel on purpose, and
    that also put the thumbsticks and the climb/dive column on top of the PAUSED
@@ -1869,13 +1868,10 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* 14px air + the climb/dive column (`--steer`) + 8px gap before LOOK. */
   left: auto; right: calc(var(--dock-px) / var(--ui-scale) + 14px + var(--steer) + 8px);
 }
-/* PORTRAIT: ONE COLUMN. With the tuner docked, an upright phone's free strip
-   is ~200px (the panel takes x 204-385 of 393), and three controls laid out
-   side by side against its edge put LOOK 20px off the left of the screen and
-   over MOVE (136px off at UI SIZE 150%; survey-ui-matrix, 2026-09-24). The
-   strip is tall, so they stack up the left edge instead: MOVE at the foot,
-   LOOK above it, the climb/dive pair as a row on top. Each stacked offset
-   includes the actual diameter beneath it and space for its label. */
+/* PORTRAIT: ONE COLUMN. With the tuner docked, an upright phone's free strip is ~200px (the panel takes x 204-385 of
+   393): side by side, LOOK ran 20px off the left of the screen and over MOVE (survey-ui-matrix, 2026-09-24). The strip
+   is tall, so they stack up the left edge: MOVE at the foot, LOOK above it, the climb/dive pair as a row on top. Each
+   stacked offset includes the actual diameter beneath it and space for its label. */
 @media (orientation: portrait) {
   /* The column must stop under the fly-cam bar (#pc-bar, top-left, wraps to rows in this strip): without this
      reserve the climb/dive row sat 53 % under EXIT at 393x852 (#14169). --pc-bar-space = the bar's top offset
@@ -1900,7 +1896,7 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
   body.lt-open:not(.pc-nopanel) .pc-move-wrap { bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row))); }
-  body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row))); left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), 16px + max(var(--pc-move-space), 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
+  body.lt-open:not(.pc-nopanel) .pc-look-wrap { right: auto; bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-label-space) - var(--pc-row))); left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), max(16px + var(--pc-move-space), 10px + 3.4 * var(--fs-micro)))); }   /* the MOVE label can be wider than its stick */
   body.lt-open:not(.pc-nopanel) .pc-altcol { flex-direction: row; right: auto; left: calc(10px + var(--sal) / var(--ui-scale) + min(var(--pc-row), (100vw - var(--sal) - var(--sar)) / var(--ui-scale) - 30px - 2 * var(--pc-pad)));
     bottom: calc(20px + max(var(--sab), var(--dock-pb)) / var(--ui-scale) - min(10px, var(--pc-row)) + max(0px, var(--pc-move-space) + var(--pc-look-space) + 2 * var(--pc-label-space) - var(--pc-row))); }
   /* The pair as a ROW has to fit the strip at UI SIZE 150% too: two --steer
@@ -1929,7 +1925,7 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
   /* Same diameter as `.steerbtn` (`--steer`: 84px). The old 64×58 / 46×42
      pads read as a different, smaller control family next to the driving
      arrows the player just came from. */
-  width: var(--steer); height: var(--steer); border-radius: var(--r-lg); margin: 0;
+  width: var(--steer); height: var(--steer); border-radius: var(--r-lg); margin: 0; padding: 0;   /* the UA padding outgrew a 52px pad at UI SIZE 175+ (#15983) */
   min-width: var(--tap-min); min-height: var(--tap-min);
   font-size: 22px; font-weight: 800;
   background: rgba(20,20,30,0.5); color: var(--ink-on-accent); border: 1px solid rgba(255,255,255,0.25);
@@ -1973,9 +1969,21 @@ body.lt-open:not(.pc-nopanel) #pc-bar {
    drop the keyboard hint and shrink the FOV slider/buttons — a compact bar
    reads cleaner next to the panel than the full touch-sized controls. */
 body.lt-open:not(.pc-nopanel) .pc-hint { display: none; }
-body.lt-open:not(.pc-nopanel) .pc-fovlab { font-size: var(--fs-micro); }
 body.lt-open:not(.pc-nopanel) .pc-fovlab input[type="range"] { width: 70px; }
 body.lt-open:not(.pc-nopanel) :is(#pc-exit, #pc-panel, #pc-hud, #pc-focus-camera, #pc-line) { padding: 5px 10px; }
+/* SIDEWAYS PREVIEW on a short screen (#15983): the panel is only a toolbar (230px at most), so LOOK and climb/dive move to the
+   screen's right edge under it, and both sticks take the height the bar (--pc-bar-h) leaves. CAMERA CONTROLS last saves the bar a row at UI SIZE 150. */
+@media (orientation: landscape) {
+  body.lt-open:not(.pc-nopanel):has(> :where(#lighting, #camtune):not([hidden]) > :is(#lighting-inner, #camtune-inner)[data-editor-view="preview"][data-density="compact"]) {
+    & #photo-controls { --pc-h: calc((100svh - var(--sat) - var(--sab)) / var(--pc-control-z) - 8px); --pc-pad: max(56px, min(var(--steer), calc(var(--pc-h) - 230px / var(--pc-control-z))));
+      --pc-max-diameter: min(calc(var(--pc-h) - 8px - var(--pc-bar-h, 120px) - var(--pc-label-space)), calc(((100vw - var(--sal) - var(--sar)) / var(--pc-control-z) - 54px - 2 * var(--pc-pad)) / 2)); }
+    & #pc-bar { top: calc(8px + var(--sat) / var(--ui-scale)); left: calc(10px + var(--sal) / var(--ui-scale)); padding-inline: calc(var(--gap) / 2); row-gap: calc(var(--gap) / 3); max-width: min(720px, calc(100 * var(--vwz) - var(--dock-w) - 26px - (var(--sal) + var(--sar)) / var(--ui-scale))); }
+    & #pc-bar > button { padding-inline: calc(var(--gap) / 3); } & #pc-focus-camera { order: 1; }
+    & :is(.pc-move-wrap, .pc-look-wrap, .pc-altcol) { bottom: calc(8px + var(--sab) / var(--ui-scale)); }
+    & .pc-look-wrap { right: calc(38px + 2 * var(--pc-pad) + var(--sar) / var(--ui-scale)); }
+    & .pc-altcol { flex-direction: row; right: calc(10px + var(--sar) / var(--ui-scale)); } & .pc-btn { width: var(--pc-pad); height: var(--pc-pad); }
+  }
+}
 .pc-hint { font-size: var(--fs-micro); color: rgba(255,255,255,0.66); letter-spacing: 0.02em; }
 .pc-fovlab { display: flex; align-items: center; font-size: var(--fs-micro); font-weight: 700; color: var(--dim); }
 /* Free-cam FOV — same painted --slider hit as every menu range, so UI SIZE
@@ -2040,8 +2048,6 @@ body.pc-nopanel .pc-altcol   { left: auto; right: calc(34px + var(--pc-look-spac
 body.pc-uihidden #photo-controls > :not(#pc-restore, #pc-scene) { display: none !important; }
 body.pc-uihidden :is(#lighting-inner, #freecam-inner) { display: none !important; }
 body.pc-uihidden #game-metrics { display: none; }
-body.pc-uihidden #fc-comp-grid,
-body.pc-uihidden #fc-dof { display: none; }
 /* THE PANEL IS HUD CHROME AND FOLLOWS THE HUD. It is created at runtime with no
    index.html node, so it inherited none of the rules that clear the screen for a
    menu: it painted over the title screen, the garage and every sheet, and the
@@ -2050,14 +2056,8 @@ body.pc-uihidden #fc-dof { display: none; }
    drives at race start and race end, rather than a list of screen ids that would
    go stale the next time one is added. The .screen.dim arm is the same idiom
    #photo-controls and #campicker use for a sheet opened OVER a live race. */
-body:has(> #hud[hidden]) #game-metrics,
-body:has(> .screen.dim:not([hidden])) #game-metrics { display: none; }
-body.pc-uihidden #hud,
-body.pc-uihidden #lights,
-body.pc-uihidden #announce,
-body.pc-uihidden #campicker,
-body.pc-uihidden #btn-cam,
-body.pc-uihidden #pausebtn { display: none; }
+body:has(> :is(#hud[hidden], .screen.dim:not([hidden]))) #game-metrics { display: none; }
+body.pc-uihidden :is(#hud, #lights, #announce, #campicker, #btn-cam, #pausebtn, #fc-comp-grid, #fc-dof) { display: none; }
 #pc-restore {
   position: fixed;
   zoom: var(--ui-scale);

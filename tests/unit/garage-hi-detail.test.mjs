@@ -64,11 +64,14 @@ test("dense crew parts keep the authored silhouette, frames and paint slots", ()
   const B = H.get("GarageCrewDraw").body, P = H.get("GarageHiPrims");
   for (const name of Object.keys(B.PARTS)) {
     const box = (dense) => {
-      const out = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+      const out = { pos: [], nrm: [], col: [], mat: [], idx: [], paintSlots: [] };
       if (dense) P.detail(true, () => B.build(out, name, [1, 0, 0], [0, 1, 0])); else B.build(out, name, [1, 0, 0], [0, 1, 0]);
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], cols = new Set();
       for (let i = 0; i < out.pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], out.pos[i + k]); hi[k] = Math.max(hi[k], out.pos[i + k]); }
-      for (let i = 0; i < out.col.length; i += 3) cols.add(out.col.slice(i, i + 3).join(","));
+      assert.equal(out.paintSlots.length, out.pos.length / 3);
+      assert.equal(out.col.length, out.pos.length);
+      assert.ok(out.col.every(Number.isFinite));
+      for (const slot of out.paintSlots) cols.add(slot);
       return { lo, hi, cols, tris: out.idx.length / 3 };
     };
     const a = box(false), b = box(true);

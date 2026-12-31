@@ -1,0 +1,66 @@
+{
+  "mcpServers": {
+    "apex-tools": {
+      "command": "bash",
+      "args": [
+        "tools/mcp/output-level-mcp.sh",
+        "--server",
+        "apex-tools",
+        "--",
+        "bash",
+        "tools/mcp/apex-tools-mcp.sh",
+        "serve"
+      ],
+      "timeoutSeconds": 900
+    },
+    "playwright-official": {
+      "command": "bash",
+      "args": [
+        "tools/mcp/output-level-mcp.sh",
+        "--server",
+        "playwright-official",
+        "--",
+        "bash",
+        "tools/mcp/playwright-mcp.sh",
+        "run"
+      ]
+    },
+    "chrome-devtools": {
+      "command": "bash",
+      "args": [
+        "tools/mcp/output-level-mcp.sh",
+        "--server",
+        "chrome-devtools",
+        "--",
+        "bash",
+        "tools/mcp/chrome-devtools-mcp.sh",
+        "run"
+      ],
+      "timeoutSeconds": 300
+    },
+    "js-debugger": {
+      "command": "bash",
+      "args": [
+        "tools/mcp/output-level-mcp.sh",
+        "--server",
+        "js-debugger",
+        "--",
+        "bash",
+        "tools/mcp/js-debugger-mcp.sh",
+        "serve"
+      ]
+    },
+    "apex-lsp": {
+      "command": "bash",
+      "args": [
+        "tools/mcp/output-level-mcp.sh",
+        "--server",
+        "apex-lsp",
+        "--",
+        "bash",
+        "tools/mcp/lsp-mcp.sh",
+        "serve"
+      ]
+    }
+  }
+}

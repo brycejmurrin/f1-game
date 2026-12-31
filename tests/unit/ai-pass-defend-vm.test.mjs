@@ -67,16 +67,17 @@ test("control: with no latch the same chaser IS covered against (the probe can s
 // Judged by the lateral bias, against the same run with nobody behind. The chaser is 12 m back, outside the
 // separation scan's push, and a slower car, so the defender never concedes the cover to a pace edge.
 const DEFEND_M = 0.26;   // about 70 % of the 0.38 m measured; unchased the bias is 0
-async function defendBias(dx, chased) {
+async function defendBias(dx, chased, traits = {}, back = 12) {
   const A = g.apex;
   await g.race("monza");
   A.jump(0.1, 40, 0);
   A.headless(true);
   A.reset(0.3, 0, 0);
   const sp = 60;
-  const [si, ci] = A.rivals([{ dProg: -400, dx: 0, speed: sp }, { dProg: chased ? -412 : -800, dx, speed: sp }]);
+  const [si, ci] = A.rivals([{ dProg: -400, dx: 0, speed: sp }, { dProg: chased ? -400 - back : -800, dx, speed: sp }]);
   const S = g.G.cars[si], C = g.G.cars[ci];
   C.phaseRoll = S.phaseRoll; C.tierV = S.tierV; C.skill = S.skill * 0.93;
+  Object.assign(S, traits);
   for (let i = 0; i < 20; i++) {
     A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
     S.speed = sp; C.speed = sp;
@@ -94,6 +95,23 @@ for (const dx of [1.5, -1.5]) {
     assert.ok(moved > DEFEND_M, `moved ${moved.toFixed(3)} m toward side ${r.side} (chased ${r.bias}, unchased ${free.bias})`);
   });
 }
+
+// ── #14976 R8: one driver's own craft and awareness change what the car does ──
+test("#14976 R8: in the same duel a crafty defender covers further than a clumsy one", async () => {
+  const move = async (craft) => {
+    const r = await defendBias(1.5, true, { craft }), free = await defendBias(1.5, false, { craft });
+    return r.bias - free.bias;
+  };
+  const clumsy = await move(0.2), crafty = await move(1);
+  assert.ok(clumsy > 0, `precondition: the clumsy driver still covers (${clumsy} m)`);
+  assert.ok(crafty > clumsy * 1.5, `craft 1 moved ${crafty.toFixed(3)} m, craft 0.2 ${clumsy.toFixed(3)} m`);
+});
+
+test("#14976 R8: an aware defender covers a chaser half a second back, a dull one does not", async () => {
+  const at = (awareness) => defendBias(1.5, true, { awareness }, 30);   // 30 m at 60 m/s
+  assert.equal((await at(1)).side, 1, "awareness 1 (0.7 s window) covers");
+  assert.equal((await at(0)).side, 0, "awareness 0 (0.35 s window) has not reacted yet");
+});
 
 // ── #5557 finding 5: a blue-flagged AI steps AWAY from the car lapping it ────
 // game.js picked the yield side from room alone. A lapper 6 m back is outside
