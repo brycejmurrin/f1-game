@@ -15,6 +15,11 @@ const PitCrewAnim = (function () {
   const NEAR_M = 60;   // past this the static crew mesh (car-draw's 90 m) stands in
   // The stop's steps, on stopAnim's own u boundaries (js/race/pit-lane.js).
   const STEPS = [[0.15, "jack"], [0.27, "off"], [0.68, "swap"], [0.80, "on"], [0.88, "check"], [1.0001, "drop"]];
+  /* REDUCE MOTION: the crew holds ONE pose a step, the clip at this u, and snaps to the next. The jack men are at their
+   * jacks whenever the car is up. The tyre men stand clear until the wheels are home ("on" keeps the "off"
+   * pose), so no wheel slides through them. "drop" stops before the front jack man walks his jack away (0.96). */
+  const HOLD = { jack: 0.13, off: 0.27, swap: 0.27, on: 0.27, check: 0.82, drop: 0.95 };
+  const calmNow = () => typeof TitleFx !== "undefined" && TitleFx.mode() === "reduce";   // the player's choice, else the OS's
   /** Which step of the stop u (stopAnim(c).u) is in, and the clip time it plays, written into `out`. */
   function phaseInto(anim, out) {
     const u = anim && Number.isFinite(anim.u) ? anim.u : -1;
@@ -90,7 +95,8 @@ const PitCrewAnim = (function () {
     if (p.t < 0) return false;
     if (G.gfx !== gfx) { gfx = G.gfx; rigs.clear(); }   // the old backend is gone: its meshes went with it
     const r = rigFor(c);
-    GarageCrewChoreo.draw(r.body, r.props, gfx, "pit", p.t, 1, p.t, false, opts, base, anim.lift || 0);
+    const calm = calmNow(), t = calm ? HOLD[p.step] * GarageCrewChoreo.CLIPS.pit.len : p.t;
+    GarageCrewChoreo.draw(r.body, r.props, gfx, "pit", t, 1, t, calm, opts, base, anim.lift || 0);
     return true;
   }
   /** The A/B switch (perf census, the PR's table): off hands every stop to the static mesh. */
