@@ -678,6 +678,34 @@ test("#15421: real phone samples on a desktop host: a level phone and Pause keep
   expectLive(false, "disconnected");
 });
 
+test("#16099: STICK CURVE is live while a paired phone steers by TOUCH, and greyed for a tilting phone, a pedals-only phone or none", () => {
+  const h = boot();
+  const Input = h.ctx.Input = bootDesktopInput({ onPhoneTiltChange: () => h.Deps.refresh() });
+  const [curve] = buildTarget(h, "pm-padcurve");
+  h.Deps.refresh();
+  let seq = 0;
+  const send = (s, source = "phone") => Input.remoteSample({ source, thr: 0, brk: 0, held: 0, seq: ++seq, ...s });
+  // No refresh here: connect, leave and a mode change must each reach the row by themselves.
+  const expectLive = (live, step) => { assert.equal(curve.disabled, !live, step); assert.equal(curve.value, "7", step); };
+  expectLive(false, "no phone");
+  send({ steer: 0 });
+  expectLive(true, "touch phone connects, strip centred");
+  send({ steer: 0.4, driveFenced: true });
+  h.Deps.refresh();   // Pause > Settings opens on fenced samples
+  expectLive(true, "touch phone under Pause");
+  send({ roll: 5 });
+  expectLive(false, "switched to tilt");
+  send({ steer: 0.4 });
+  expectLive(true, "back to touch");
+  send({ thr: 1 });
+  expectLive(false, "pedals only");
+  send({ steer: 0.4 });
+  Input.remoteLost("phone");
+  expectLive(false, "phone left");
+  send({ steer: 0.4 }, "xr");
+  expectLive(false, "an XR stick is not a phone");
+});
+
 test("#14019: a career-locked driver row gets ONE seat reason line, and GEARS names every way to drive MANUAL", () => {
   const h = boot(), wrap = h.el("div", "cs-wrap"), row = h.el("div", "cs-driver", wrap);
   row.className = "chip-row";
