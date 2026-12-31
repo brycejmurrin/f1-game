@@ -417,5 +417,10 @@ const GarageCrewDraw = (function () {
       throw error;
     }
   }
-  return Object.freeze({ acc, uploadMeshes, ease, place, mul, body });
+  // Service can load before or after the scene. Both read the same binding.
+  let service;
+  return Object.freeze({ acc, uploadMeshes, ease, place, mul, body,
+    get service() { return service; },
+    registerService(api) { service = api; return api; }
+  });
 })();

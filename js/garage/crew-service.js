@@ -284,5 +284,5 @@ const GarageCrewService = (function () {
     for (const mesh of [rig.base, rig.handle, rig.cover, rig.plug, rig.cable, rig.station]) gfx.freeMesh(mesh);
     return 6;
   }
-  return Object.freeze({ create, draw, free, layout });
+  return GarageCrewDraw.registerService(Object.freeze({ create, draw, free, layout }));
 })();

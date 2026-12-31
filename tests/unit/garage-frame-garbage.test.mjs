@@ -169,7 +169,7 @@ function choreoDraws(Arrival, Crew, Choreo) {
   return { gfx, liv: { c1: [0.2, 0.3, 0.9], c2: [0.9, 0.9, 0.9] }, poses, parts };
 }
 // Includes the revised shoulder and wrist frames, six-step approach and radio crew.
-const SERVICE_STREAM = "8fdd7820311165a3", CHOREO_STREAM = "953ca73f562063d5";
+const SERVICE_STREAM = "8fdd7820311165a3", CHOREO_STREAM = "899deaf3c4d469d9";
 
 it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the shipped ones, bit for bit", () => {
   const got = {};
@@ -188,7 +188,7 @@ it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the 
  * builtin's sample, e.g. Math.hypot's argument array, goes to its caller). scene-crew.js's
  * own build / layout / noseTip garbage is PR #5464's (#5116) and is reported, not gated. */
 const OWNED = ["js/garage/arrival.js", "js/garage/entrance-motion.js", "js/garage/crew-draw.js", "js/garage/crew-motion.js",
-  "js/garage/crew-service.js", "js/garage/crew-choreo.js"];
+  "js/garage/crew-service.js", "js/garage/crew-choreo.js", "js/garage/garage-data.js"];
 function sessionPost() {
   const session = new Session(); session.connect();
   return (m, p) => new Promise((res, rej) => session.post(m, p || {}, (e, v) => (e ? rej(e) : res(v))));

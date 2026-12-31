@@ -34,7 +34,7 @@ function load(extra = {}, files = FILES) {
   get("GarageCrew").init(gfx);
   // CLIPS: the lazy key tables (js/garage/garage-data.js) when loaded, the eager index's entries otherwise.
   const Data = get("typeof GarageData !== 'undefined' ? GarageData : null");
-  return { Choreo: get("GarageCrewChoreo"), Data, CLIPS: Data ? Data.CLIPS : {}, Crew: get("GarageCrew"), Arrival: get("GarageArrival"), Pit: get("PitCrewAnim"), Prims: get("GaragePrims"), gfx, draws, meshes };
+  return { Motion: get("GarageCrewMotion"), Body: get("GarageCrewDraw.body"), Choreo: get("GarageCrewChoreo"), Data, CLIPS: Data ? Data.CLIPS : {}, Crew: get("GarageCrew"), Arrival: get("GarageArrival"), Pit: get("PitCrewAnim"), Prims: get("GaragePrims"), gfx, draws, meshes };
 }
 
 test("runtime key tables match the current Blender authoring source", () => {
@@ -637,4 +637,50 @@ test("arm frames stay continuous through horizontal reaches and radio gestures",
       }
     }
   }
+});
+
+test("a delayed service script replaces the temporary guides on the next draw", () => {
+  const ctx = vm.createContext({});
+  const file = "js/garage/crew-service.js";
+  for (const f of FILES) if (f !== file) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [crew, arrival] = vm.runInContext("[GarageCrew, GarageArrival]", ctx);
+  const liv = { c1: [.8, .1, .1], c2: [.1, .1, .1] };
+  const pose = arrival.poseOut(1.2, arrival.settings({ leaveCrew: "service" }), true);
+  let count = 0;
+  crew.init({ createMesh: d => d, freeMesh() {}, draw() { count++; } });
+  const frame = () => { count = 0; crew.draw(liv, [-3, 2, -4], pose); return count; };
+  const guides = frame();
+  assert.ok(guides >= 24);
+  vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  assert.equal(pose.crew, "service");
+  assert.equal(guides, 26);
+  assert.equal(frame(), 121, "builds all service actors and tools after a retry");
+});
+
+test("trolley axles roll with the chassis on both aisles and release their shared mesh once", () => {
+  const { Choreo, Motion, Body, gfx, draws } = load();
+  const c1 = [.7, .1, .2], c2 = [.1, .2, .3], props = Choreo.createProps(gfx, c2, c1);
+  const body = Motion.create(gfx, c1, c2, Body.helmet, "choreo");
+  for (const side of [-1, 1]) {
+    let last;
+    for (let frame = 0; frame <= 144; frame++) {
+      draws.length = 0;
+      Choreo.draw(body, props, gfx, "pushout", frame / 60, side, frame / 60, false, {});
+      const axles = draws.filter(d => d.mesh === props.axle);
+      assert.equal(axles.length, 2);
+      const [a, b] = axles.map(d => d.m);
+      assert.ok(Math.abs(a[13] - .068) < 1e-6 && Math.abs(b[13] - .068) < 1e-6);
+      assert.ok(Math.abs(Math.abs(a[12] - b[12]) - .585) < 1e-6);
+      if (last) {
+        const angle = Math.atan2(a[4] * last[5] - a[5] * last[4], a[5] * last[5] + a[4] * last[4]);
+        assert.ok(Math.abs(a[12] - last[12] - .068 * angle) < 1e-6, "no sliding at the floor");
+      }
+      last = a;
+    }
+  }
+  const freed = [];
+  gfx.freeMesh = m => freed.push(m);
+  assert.equal(Choreo.freeProps(props, gfx), 9);
+  assert.equal(new Set(freed).size, 9);
+  assert.equal(freed.filter(m => m === props.axle).length, 1);
 });
