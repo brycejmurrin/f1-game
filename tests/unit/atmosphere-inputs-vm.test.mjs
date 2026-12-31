@@ -1428,6 +1428,8 @@ test("all 24 conditions retain distinct regional air, stable wind and graded roa
       if (weather === "dry" && tod === "day") palettes.add([style.highR, style.lowG, style.earthB].join("/"));
       air.add([style.stretch, style.tower, style.dust, style.humidity, style.tintR, style.tintG, style.tintB].join("/"));
       assert.ok(Object.values(style).every(Number.isFinite));
+      assert.ok(style.side >= 0 && style.side <= 0.6);
+      if (tod === "night") assert.equal(style.side, 0);
       assert.equal(style.front > 0, weather === "storm");
       assert.equal(style.curtain > 0, weather === "rain" || weather === "storm");
       if (tod === "night") assert.equal(style.shaft, 0);

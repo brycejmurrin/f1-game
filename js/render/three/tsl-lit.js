@@ -315,6 +315,8 @@
     U.lampGeo = uniformArray(lampGeo);
     if (ctx.circuitSurfaces) U.silverstoneSurface = uniform(0.0);
     if (ctx.weatherStyle) {
+      U.bore = uniform(new THREE.Vector2()); // sheltered road interval in metres
+      U.sideLight = uniform(new THREE.Vector2(0, 0)); // horizontal diffuse return
       U.deckDrift = uniform(new THREE.Vector4(0, 0, 0, 0)); // sky xy, cheaper deck zw
       U.nightSpill = uniform(new THREE.Vector2(0, 0)); // scenery shoulder, extra haze compression
       U.aerosol = uniform(new THREE.Vector4(1, 1, 1, 0)); // air tint, low-light road fill
@@ -455,6 +457,7 @@
       }
       U.cloudCover.value = PostCommon.frameDefault(frame, "cloud");
       U.cloudSpeed.value = PostCommon.frameDefault(frame, "cloudSpeed");
+      if (U.bore) U.bore.value.set(frame.weatherStyle?.boreStart || 0, frame.weatherStyle?.boreEnd || 0);
       if (U.weatherAir) updateWeather(frame.weatherStyle);
       uf1(U.bounceK, k("bounceK"));
       uf1(U.specKnee, k("specKnee"));
@@ -1968,12 +1971,17 @@
           });
         }
 
-        // Silverstone pilot. Work in metres along/across the road so the repair seams
-        // follow the bends. Footprints precede the material branch for WebGPU derivatives.
-        const filmRough = U.silverstoneSurface && trkA && !instanced ? float(0.30).toVar() : null;
+        // Road-space wear in metres. Hoist derivatives above the material branch for WebGPU.
+        const filmRough = (U.silverstoneSurface || U.weatherAir) && trkA && !instanced ? float(0.30).toVar() : null;
         if (filmRough) {
           const pixel = fwidth(trkA.xy).toVar();
-          If(U.silverstoneSurface.greaterThan(0.5), () => {
+          // Stable wet paint scuffs on the flat kerb ribbon. Silverstone has its own repair pattern.
+          if (U.weatherAir) If(wL.greaterThan(0.001).and(matA.lessThan(0.5)).and(trkA.z.equal(0)).and(abs(trkA.y).greaterThan(2)), () => {
+            const fade = smoothstep(0.10, 0.52, max(pixel.x, pixel.y)).oneMinus();
+            const scuff = vnoise(trkA.xy.mul(vec2(1.35, 3.5)));
+            filmRough.assign(mix(float(0.30), scuff.mul(0.22).add(0.16), fade.mul(U.weatherAir.w)));
+          });
+          if (U.silverstoneSurface) If(U.silverstoneSurface.greaterThan(0.5), () => {
             const s = trkA.x, x = trkA.y;
             // Use the track vertex material before the car finish remaps.
             const terrainMaterial = floor(matA.add(0.5));
@@ -2028,12 +2036,7 @@
         const a = rough.mul(rough).toVar();
         const f0 = mix(vec3(specular.mul(0.08)), albedo, metalness).toVar();
 
-        // wet surface (rain — js/render/glx/shaders/glsl-lit.js)
-        // wet = "rained on"; wetSheen = the specular WATER FILM. Porous ground
-        // (grass/foliage/rock/sand/snow) drinks the water: it darkens but never
-        // polishes. Reflection-side terms must key off wetSheen, not wet —
-        // otherwise soaked grass mirrors the lamps and the sky (the pre-fix
-        // TLX port).
+        // Porous surfaces darken when wet but have no reflective water film (wetSheen).
         const wet = float(0.0).toVar();
         const puddle = float(0.0).toVar();
         const wetSheen = float(0.0).toVar();
@@ -2048,12 +2051,7 @@
         If(offCar(U.wetMax.greaterThan(0.001)), () => {
           const upFace = smoothstep(0.50, 0.90, N.y);
           wet.assign(wL.mul(upFace));
-          // STANDING-WATER PUDDLES (2026-10-14) — js/render/shared/puddles.js is the
-          // reference; GLX glsl-lit.js constant for constant: two octaves of
-          // world-space surface noise (~7.7 m, ~3.4 m), fixed real locations.
-          // Exact-zero gate (as GLX): puddle = ...*pg*upFace*(1-porous), so the noise, pool and
-          // smoothsteps are skipped where the weight is 0 (wetness < 0.6, PUDDLES 0, walls, porous). pg is
-          // per-fragment (wL); the body has no derivatives (they are hoisted above), so the If may diverge.
+          // Puddles (shared/puddles.js): two fixed world octaves, gated below 0.6 wetness. Derivatives are hoisted.
           const pg = clamp(smoothstep(0.6, 1.0, wL).mul(U.puddles), 0.0, 1.0);
           If(pg.greaterThan(0.0).and(upFace.greaterThan(0.0)).and(porous.lessThan(0.5)), () => {
             const pn = vnoise(wp.xz.mul(0.13).add(4.7)).mul(0.70).add(vnoise(wp.xz.mul(0.29).add(11.3)).mul(0.30));
@@ -2096,12 +2094,7 @@
             const rg = ring(1.7, 0.0, 0.0, 0.8).add(ring(2.9, 7.3, 19.0, 1.3)).toVar();
             N.assign(normalize(N.add(vec3(rg.x, 0.0, rg.y).mul(U.rain.mul(rippleW).mul(0.10)))));
           });
-          // Porous as a FRACTION of the road result — mirrors js/render/glx/shaders/glsl-lit.js.
-          // The two coefficients were transposed here as they were in GLX: mix(a,b,t)
-          // returns a for porous=0 (tarmac) and b for porous=1, so tarmac absorbed
-          // 58% while soaked grass absorbed only 42%, leaving verges BRIGHTER than
-          // the ribbon they border. As a fraction the two saturate together and
-          // porous stays strictly darker across the whole wetDark range.
+          // Keep porous ground darker across the entire wetDark range by scaling the road absorption.
           const absorbRoad = clamp(U.wetDark.mul(0.58).oneMinus(), 0.0, 1.0);
           const absorb = mix(absorbRoad, absorbRoad.mul(0.66), porous);
           albedo.mulAssign(mix(float(1.0), absorb, wet));
@@ -2168,6 +2161,11 @@
 
         // Base diffuse + hemisphere ambient (js/render/glx/shaders/glsl-lit.js).
         const color = albedo.mul(amb.add(vec3(U.sunColor).mul(litNoL).mul(metalness.oneMinus()))).toVar();
+        // Shaded walls catch the open horizon. A flat road receives zero.
+        if (U.sideLight) {
+          const side = max(dot(Ngeo.xz, U.sideLight), 0).mul(smoothstep(0.0, 0.85, litNoL).oneMinus());
+          color.addAssign(albedo.mul(U.ambGround).mul(side).mul(metalness.oneMinus()));
+        }
         // SHADOW COOLNESS (js/render/glx/shaders/glsl-lit.js).
         If(U.shadowTintAmt.greaterThan(0.001), () => {
           color.mulAssign(mix(vec3(1.0), vec3(0.90, 0.96, 1.12),
@@ -2597,8 +2595,10 @@
           const R = reflect(V.negate(), N).toVar();
           const skyT = pow(max(R.y, 1e-4), 0.40);
           const envColor = mix(vec3(U.skyHorizon), vec3(U.skyZenith), skyT).toVar();
-          // Wet asphalt mirrors the tinted upper sky and a softer, darker rain curtain. The horizon already carries tint.
-          if (U.weatherAir && trkA) If(wetSheen.greaterThan(0.001).and(trkA.z.greaterThan(0.5)).and(abs(trkA.y).lessThan(trkA.z)), () => {
+            if (U.weatherAir && trkA) If(wetSheen.greaterThan(0.001).and(trkA.z.greaterThan(0.5)).and(abs(trkA.y).lessThan(trkA.z)), () => {
+            // Fade the analytic sky over 18 m inside each portal. Lamps and live probe reflections remain.
+            const depth = min(trkA.x.sub(U.bore.x), U.bore.y.sub(trkA.x));
+            envColor.mulAssign(smoothstep(0.0, 18.0, depth).mul(0.84).oneMinus());
             const veil = clamp(dot(R.xz, U.hazeFlow.xy), 0.0, 1.0);
             const tint = mix(vec3(1.0), U.aerosol.xyz, skyT.mul(0.72));
             envColor.mulAssign(mix(vec3(1.0), tint.mul(veil.mul(0.22).oneMinus()), wetSheen));
@@ -2865,7 +2865,7 @@
           color.mulAssign(mix(float(0.12).mul(U.ambContactDark).oneMinus(), float(1.0), ao));
         }
 
-        const fogClip = U.weatherAir ? scenerySpill(color, surfaceId, matU.carMesh, emissive, trkA, Ngeo) : U.lampFogClip;
+        const fogClip = U.weatherAir ? scenerySpill(color, surfaceId, matU.carMesh, emissive, trkA, Ngeo, albedo) : U.lampFogClip;
         // emissive + over-white hdrTag glow (js/render/glx/shaders/glsl-lit.js). The hdrTag
         //    push is computed NOW so >1 albedos (neon/lenses) carry HDR energy;
         // bloom consumes it in M8.

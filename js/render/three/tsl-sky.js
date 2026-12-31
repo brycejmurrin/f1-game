@@ -327,6 +327,7 @@
       wT: 0, sunSet: false, sun: uniform(new THREE.Vector3(0, 1, 0)), az: uniform(new THREE.Vector2(1, 0)), azB: uniform(new THREE.Vector2(1, 0)) };
     let L = null;   // the sky-view LUT, built beside atmoFn below (ATMO only)
     const C = ctx && ctx.cache ? makeCache() : null;
+    const optics = W ? v3() : null;   // airborne dust, mountain wave, sunlit shower
     const sunBreak = W ? v2() : null;   // deck erosion and backlit edge strength
     const sstep = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -837,6 +838,15 @@
       if (W) {
         // The same broken-cover envelope feeds the aerial shafts. A live
         // profile can change while the light itself is held (e.g. a front).
+        const air = W.bank.value;
+        const visible = (1 - D.nightSky.value) * (1 - (sky.fogBank ?? 0)) * (1 - (sky.stormFront ?? 0));
+        const dry = visible * (1 - (sky.rainBand ?? 0)) * (1 - (sky.dampAir ?? 0));
+        const sunY = U.sunDir.value.y;
+        optics.value.set(
+          dry * sstep(0.62, 0.96, air.z) * (0.32 + 0.68 * (sky.stratus ?? 0)),
+          dry * sstep(0.43, 0.95, W.style?.relief ?? 0) * sstep(0.55, 0.9, air.w) * D.defMix.value
+            * sstep(0.02, 0.25, U.cloud.value) * (1 - D.overcast.value),
+          W.curtain.value > 0 ? visible * D.coronaDamp.value * sstep(0.015, 0.11, sunY) * (1 - sstep(0.5, 0.67, sunY)) : 0);
         const open = clamp01(W.style?.shaft ?? 0) * D.defMix.value * (1 - (W.front.value ?? 0)) * (1 - 0.86 * (sky.fogBank ?? 0));
         sunBreak.value.set(open * (0.46 + 0.48 * W.bank.value.y), open * (0.14 + 0.26 * D.twilight.value));
         if (W.bank.value.x > 0) {
@@ -1264,6 +1274,19 @@
             crown.assign(bank.mul(smoothstep(0.0, 0.09, crest).oneMinus()));
             cov.assign(cov.add(cov.oneMinus().mul(bank)));
           });
+          // Two stationary lenticular caps in the lee of high terrain. The
+          // deck streams through the wave, feathering its edges without
+          // shifting the entire feature across the mountain bearing.
+          If(optics.y.greaterThan(0.001).and(along.greaterThan(0.74)).and(up.lessThan(0.46)), () => {
+            const x = dir.x.mul(W.bearing.y).sub(dir.z.mul(W.bearing.x)).toVar();
+            const y = up.sub(W.bank.y.mul(0.075).add(0.185)).add(f.sub(0.5).mul(0.029)).toVar();
+            const lower = x.mul(x).mul(5.4).add(abs(y).mul(26.0));
+            const upper = x.sub(0.085).mul(x.sub(0.085)).mul(9.2).add(abs(y.sub(0.055)).mul(40.0));
+            const cap = smoothstep(0.45, 1.04, min(lower, upper)).oneMinus().mul(optics.y);
+            cov.addAssign(cov.oneMinus().mul(cap));
+            crown.addAssign(crown.oneMinus().mul(cap).mul(0.67));
+            bank.addAssign(bank.oneMinus().mul(cap).mul(0.67));
+          });
           // Vary soft layers versus sharply defined banks even at night, independently
           // of the solar enrichment gate. Reuse the coverage sample on both paths.
           cov.assign(mix(cov, smoothstep(0.15, 0.86, cov), W.form.mul(low).mul(0.60)));
@@ -1496,6 +1519,16 @@
         });
       });
 
+      // Wind-driven dust stays on the far horizon, in front of clouds but
+      // behind every track object. Use the sky drift so cloudSpeed=0 holds it.
+      if (W) If(optics.x.greaterThan(0.001).and(up.greaterThan(0)).and(up.lessThan(0.24)).and(along.greaterThan(0.12)), () => {
+        const roll = vnoise(dir.xz.mul(7.0).add(D.drift1.mul(4.0)).add(W.bearing.mul(up.mul(2.7))));
+        const edge = roll.mul(0.105).add(sector.mul(0.058)).sub(up);
+        const bank = smoothstep(-0.048, 0.032, edge).mul(smoothstep(0.0, 0.028, up));
+        const sand = D.horizonO.mul(vec3(1.12, 0.71, 0.39));
+        c.assign(mix(c, sand, bank.mul(smoothstep(0.12, 0.85, along)).mul(optics.x).mul(0.77)));
+      });
+
       // Wind-slanted virga at a distance. A single angular noise tap keeps the shafts
       // vertically coherent; the foreground, road and cockpit never receive this veil.
       const rainAlong = W ? dot(dir.xz, W.rainDir).toVar() : null;
@@ -1505,6 +1538,14 @@
         const fall = smoothstep(0.0, 0.032, up).mul(smoothstep(0.08, 0.26, up).oneMinus());
         const veil = W.curtain.mul(smoothstep(0.3, 0.94, rainAlong)).mul(fall).mul(streak.mul(0.48).add(0.32));
         c.assign(mix(c, D.horizonO.mul(0.53).add(vec3(0.12, 0.14, 0.18).mul(flash)), veil));
+        // Red on the outside (~42 degrees), violet inside (~40 degrees).
+        // Measure from the antisolar direction and reveal only wet segments.
+        If(optics.z.greaterThan(0.001), () => {
+          const angleCos = dot(dir, U.sunDir).negate();
+          const spectrum = abs(vec3(0.743, 0.754, 0.766).sub(angleCos));
+          const bow = smoothstep(vec3(0.0), vec3(0.019), spectrum).oneMinus();
+          c.addAssign(bow.mul(optics.z).mul(veil).mul(0.68));
+        });
       });
 
       // ~1/255 time-stepped IGN dither: the night gradient spans a handful of

@@ -96,7 +96,10 @@
         // clear skies and the unstyled renderer alone.
         if (U.weatherAir) {
           const opening = smoothstep(0.06, 0.58, res).oneMinus().mul(U.weatherAir.y);
-          res.mulAssign(opening.mul(0.62).oneMinus());
+          // Cut a wider penumbra through broken overcast. Both decks
+          // inherit their wind and phase from the visible sky above.
+          const cut = smoothstep(0.25, 0.85, U.cloudCover).mul(U.sideLight.length());
+          res.mulAssign(opening.mul(0.62).add(cut.mul(smoothstep(0.22, 0.78, res).oneMinus())).min(0.92).oneMinus());
         }
       });
       return res;
@@ -106,6 +109,8 @@
     // ratio of frequencies to keep a similar ground speed at sea level.
     function updateWeather(style) {
       const t = U.time.value * U.cloudSpeed.value;
+      const side = style?.side || 0;
+      U.sideLight.value.set(side ? style.bearingX * side : 0, side ? style.bearingZ * side : 0);
       if (!style) {
         U.deckDrift.value.set(t * 0.0028, t * 0.0011, t * 0.012, t * 0.005);
         U.weatherAir.value.set(0, 0, 0, 0);
@@ -164,7 +169,11 @@
     // Track coordinates exclude props. Keep paint lighter than the asphalt.
     function roadFill(color, trk, wetSheen, albedo) {
       If(U.aerosol.w.greaterThan(0.0).and(trk.z.greaterThan(0.5)).and(trk.y.abs().lessThan(trk.z)), () => {
-        const dim = smoothstep(0.008, 0.095, max(color.r, max(color.g, color.b))).oneMinus();
+        // A strong red dusk reflection can hide very dark asphalt from a
+        // peak-channel test. For the extra fill, roll off by luma instead.
+        const peak = max(color.r, max(color.g, color.b));
+        const luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        const dim = smoothstep(0.008, 0.095, mix(peak, luma, smoothstep(0.045, 0.065, U.aerosol.w))).oneMinus();
         const paint = smoothstep(0.08, 0.44, max(albedo.r, max(albedo.g, albedo.b)));
         color.addAssign(U.aerosol.xyz.mul(U.aerosol.w).mul(wetSheen.mul(0.16).add(0.84)).mul(dim).mul(paint.mul(0.6).add(0.8)));
       });
@@ -174,7 +183,7 @@
     // foliage. Take one soft knee on scene-linear RGB after all lamp lobes,
     // before emission and fog. Scale all channels together to preserve hue.
     // Track coordinates protect kerbs and paint, even on tilted road meshes.
-    function scenerySpill(color, id, carMesh, emissive, trk, normal) {
+    function scenerySpill(color, id, carMesh, emissive, trk, normal, albedo) {
       const clip = float(U.lampFogClip).toVar();
       const enabled = U.nightSpill.x.greaterThan(0).and(carMesh.lessThan(0.5))
         .and(id.lessThan(15)).and(emissive.lessThan(0.001));
@@ -185,6 +194,14 @@
         const excess = max(peak.sub(0.16), 0);
         const knee = TSL.select(leaf, float(1.65), float(1));
         color.divAssign(excess.mul(U.nightSpill.x).mul(knee).mul(face).add(1));
+        // Over-white, untextured vertical panels (windows and neon)
+        // retain a warm/cool core through the lamp shoulder. In wet air
+        // return a little more light before fog. Never relight a car.
+        If(id.equal(0).and(normal.y.abs().lessThan(0.22)), () => {
+          const hdr = smoothstep(1.01, 1.25, max(albedo.r, max(albedo.g, albedo.b)));
+          const throughGlass = U.rain.mul(0.09).add(0.18).mul(U.nightSpill.x);
+          color.addAssign(albedo.mul(hdr).mul(throughGlass));
+        });
         // Keep the milky cone from washing out the recovered silhouette.
         // A zero FOG GLOW CLIP or LAMP FOG still turns the respective effect off.
         clip.mulAssign(face.mul(U.nightSpill.y).add(1));
