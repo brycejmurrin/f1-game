@@ -431,11 +431,16 @@ const HudFit = (function () {
     const gmEl = document.getElementById("game-metrics");
     // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): mmR is null for that map, so leftBot, which places TYRES and
     // LIMITS, never sees it; its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
-    // and never so far down that the panel (its CSS max-height; 28svh at S) reaches the left dock: it takes taps, so it
+    // and never so far down that the panel (its CSS max-height; 28svh at S) reaches a control in its width: it takes taps, so it
     // would block steering. A map with no room under it then stays partly covered, and a full-height one changes nothing.
     const manR = els.minimap && !mmR && !els.minimap.hidden ? els.minimap.getBoundingClientRect() : null;
+    const gmRight = gmEl && !gmEl.hidden && manR ? Math.max(vpW() / 2, gmEl.getBoundingClientRect().right) : vpW() / 2;   // L reaches the right dock
+    const ctlTop = () => dockButtons().reduce((y, b) => {   // portrait's ladder buttons stand outside the dock's own box
+      const r = b.hidden ? null : b.getBoundingClientRect();
+      return r && r.width && r.left < gmRight && r.bottom > leftBot ? Math.min(y, r.top) : y;
+    }, dockL && dockL.width ? dockL.top : vpH());
     const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72
-      ? Math.max(0, Math.min(manR.bottom, (dockL && dockL.width ? dockL.top : vpH()) - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
+      ? Math.max(0, Math.min(manR.bottom, ctlTop() - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
     const leftPx = () => hStyle(root, "--hud-left-px", Math.max(leftBot, manBot).toFixed(1) + "px");
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
       dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
@@ -1207,6 +1212,9 @@ function fitHud() {
   // The retired wait takes the whole dock away by CSS, so it is in the key too: the dock's return re-fits.
   let dockSig = "" + retiredWait();
   for (const b of dockButtons()) dockSig += +b.hidden;   // the list is cached; per tick only `.hidden`
+  // The developer panel's state too: its max-height caps --hud-left-px (#15782), and it mounts and resizes on its own.
+  const gm = document.getElementById("game-metrics");
+  if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos;
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;

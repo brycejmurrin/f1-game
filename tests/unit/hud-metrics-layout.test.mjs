@@ -685,7 +685,7 @@ test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change
 });
 
 /** The phone HUD at 852x393 (or W x H) with a map the player placed at `map` [left, top, width, height]. */
-function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, dockL = null, sectors = null, ...o }) {
+function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, dockL = null, button = null, panelW = 280, sectors = null, ...o }) {
   const h = bootHudPhone({ scale: 1, ...o });
   const { R, els, root } = h, doc = h.sb.document;
   h.top._rect = R(h.W / 2 - 150, 8, 300, 50);
@@ -693,6 +693,8 @@ function panelRun({ map, manual = true, hidden = false, panel = null, dockR = nu
   h.dockL._rect = R(0, h.H - 110, 140, 110); h.dockR._rect = R(h.W - 140, h.H - 110, 140, 110);
   if (dockR) h.dockR._rect = R(...dockR);
   if (dockL) h.dockL._rect = R(...dockL);
+  for (const b of h.dockL.querySelectorAll(".touchbtn, .shiftbtn, .steerbtn")) b._rect = R(0, 0, 0, 0);
+  if (button) { const b = doc.createElement("button"); b.className = "steerbtn"; b._rect = R(...button); h.dockL.appendChild(b); }
   if (sectors) els.hudSectors._rect = R(...sectors);
   h.tyre._rect = R(20, h.H - 160, 90, 40);
   els.minimap._rect = R(...map); els.minimap.hidden = hidden;
@@ -700,11 +702,11 @@ function panelRun({ map, manual = true, hidden = false, panel = null, dockR = nu
   if (panel) {
     const gm = doc.getElementById("game-metrics");
     gm.hidden = false; gm.dataset.pos = "left";
-    gm.getBoundingClientRect = () => R(8, (parseFloat(root.style.getPropertyValue("--hud-left-px")) || 136) + 8, 280, panel);
+    gm.getBoundingClientRect = () => R(8, (parseFloat(root.style.getPropertyValue("--hud-left-px")) || 136) + 8, panelW, panel);
   }
   for (let i = 0; i < 4; i++) h.refit();
   const v = (k) => root.style.getPropertyValue(k);
-  return { v, limitsLeft: "limitsLeft" in root.dataset, W: h.W, H: h.H, px: parseFloat(v("--hud-left-px")), tyre: [v("--hud-left-h"), v("--hud-tyre-top"), v("--hud-tyre-max-h"), v("--hud-z-top"), v("--hud-z-bot"), root.dataset.limitsLeft],
+  return { h, v, limitsLeft: "limitsLeft" in root.dataset, W: h.W, H: h.H, px: parseFloat(v("--hud-left-px")), tyre: [v("--hud-left-h"), v("--hud-tyre-top"), v("--hud-tyre-max-h"), v("--hud-z-top"), v("--hud-z-bot"), root.dataset.limitsLeft],
     metricsB: v("--hud-metrics-b"), map: els.minimap.getBoundingClientRect() };
 }
 
@@ -732,7 +734,22 @@ test("a hand-placed map never pushes the developer panel onto the steering butto
   const o = { map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 }, run = panelRun(o);
   assert.ok(run.px + 8 + 110 <= 257, "the panel ends above the buttons: " + (run.px + 118));
   assert.ok(run.px > panelRun({ ...o, hidden: true }).px, "and still uncovers what it can of the map");
+  assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0], button: [71, 257, 94, 94] }).px, run.px, "a control outside the dock's own box counts the same");
+  const boost = { ...o, button: [586, 87, 83, 84] };
+  assert.equal(panelRun(boost).px, run.px, "BOOST is past a small panel's right edge");
+  assert.equal(panelRun({ ...boost, panelW: 636 }).px, panelRun({ ...boost, panelW: 636, hidden: true }).px, "an L panel that reaches BOOST is not pushed further over the right dock");
   assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0] }).px, 181, "no dock: the map is cleared whole");
+});
+
+test("changing the developer panel's size re-fits it at the next tick, clear of the steering buttons (#15782)", () => {
+  const { h, v } = panelRun({ map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 });
+  const gm = h.sb.document.getElementById("game-metrics"), computed = h.sb.getComputedStyle, tall = { s: 110, m: 181 };
+  h.sb.getComputedStyle = (el) => (el === gm ? { ...computed(el), maxHeight: tall[gm.dataset.size] + "px" } : computed(el));
+  for (const size of ["s", "m", "s"]) {
+    gm.dataset.size = size;
+    h.hud.updateHud(true);   // a plain tick: nobody calls invalidateFit
+    assert.equal(parseFloat(v("--hud-left-px")), 257 - 10 - tall[size], size);
+  }
 });
 
 test("LIMITS pushed right by a lowered panel stays on screen, clear of the right column and the panel (#15782)", () => {
