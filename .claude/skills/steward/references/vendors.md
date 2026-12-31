@@ -211,13 +211,13 @@ backoff file stays on DAD's host. DAD's out-of-repo skills link to this subsecti
   `node tools/ci/open-pr.mjs --no-issue` (or `--issue <n>`); keep `lane:claude` so existing shepherds and sentinels
   watch the PR. Record `owner: antigravity:<session-id> until <ISO UTC>` (and
   `owner: landing antigravity:<session-id> until <ISO UTC>` at `land`) in the Hand-off fence. `gh-body.mjs` `--footer`
-  accepts only `<claude|cursor|codex|grok>` today, so use the default footer or `gh-post.mjs` for body updates.
+  accepts only `<claude|cursor|codex|grok>` today, so use the default footer or `gh api repos/brycejmurrin/f1-game/pulls/<n> -X PATCH -F body=@<file>` if `gh-post.mjs --edit-body` returns 403 on a PR.
 - **GitHub writes & shipping:** `gh api` REST runs through the connected `github` plugin (D-063). Verify local checks
   per AGENTS.md rule 3. Once draft CI is green and `node tools/ci/ship-pr.mjs --pr <n>` (without `--apply`, §Floor
   waits and ship-pr off Claude) exits 0 on that exact head, flip ready
-  (`gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review`), add `land` in a separate one-label call
-  (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`), delete any pending
-  `create_trigger` ([`host-watch.md`](host-watch.md) §Antigravity cloud), and stop.
+  (`gh pr ready <n>` — `POST …/pulls/<n>/ccr/ready_for_review` returns 404 on direct user tokens), add `land` in a
+  separate one-label call (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`), delete
+  any pending `create_trigger` ([`host-watch.md`](host-watch.md) §Antigravity cloud), and stop.
 - **MCP & subagents:** `.agents/mcp_config.json` loads in local trusted workspaces only; in cloud VMs use the CLI
   wrappers (`docs/AGENT-SURFACE.md` §Bootstrap) and the built-in `chrome-devtools-plugin` MCP. For parallel read-only
   reviews within one PR, use `define_subagent` (`enable_write_tools: false`) seeded from `.claude/agents/<card>.md`
