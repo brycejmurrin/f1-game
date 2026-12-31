@@ -115,6 +115,8 @@ const SetupPresets = (function () {
     const intent = document.createElement("input"); intent.type = "text"; intent.maxLength = 160; intent.setAttribute("aria-label", "Setup context note"); intent.placeholder = "Optional note, e.g. dry braking practice";
     const context = () => Object.assign({}, o.context ? o.context() : {}, { note: intent.value || "" });
     let pending = null, deleting = null;
+    // On a phone the picker scrolls away before the second press, so the question itself names the setup (#16029 R2).
+    const picked = () => { const item = list(o.store, o.teamId).find((r) => r.id === pick.value); return item ? "“" + item.name + "”" : "this saved setup"; };
     const feedback = (result, success) => { note.textContent = !result.ok ? ({ full: "Twelve setups saved. Delete one before saving another.", name: "That name is already used. Choose a new name.", invalid: "Enter a name for this setup.", incompatible: "This preset library uses an unsupported or damaged format. Export it before replacing anything.", changed: "The setup changed since the preview. Preview it again.", missing: "That saved setup is no longer available." }[result.reason] || "Could not save this setup.")
       : result.durable === false ? success + " — SESSION ONLY. Keep this session open and use SAVE RETRY." : success; };
     function disarm() { pending = null; deleting = null; differences.replaceChildren(); provenance.replaceChildren(); applyButton.textContent = "PREVIEW APPLY"; deleteButton.textContent = "DELETE SETUP"; }
@@ -140,7 +142,7 @@ const SetupPresets = (function () {
         if (!pending) { feedback({ ok: false, reason: "missing" }); return; }
         for (const text of ["Saved " + (pending.at ? new Date(pending.at).toLocaleString() : "date unknown"), ...(pending.context && pending.context.note ? [pending.context.note] : []), ...pending.contextChanges]) { const li = document.createElement("li"); li.textContent = text; provenance.appendChild(li); }
         for (const change of pending.changes) { const li = document.createElement("li"); li.textContent = change.label + ": " + change.before + " → " + change.after + change.unit; differences.appendChild(li); }
-        note.textContent = pending.changes.length ? "Only these mechanical values will change. Confirm to apply." : "This setup already matches. Confirming makes no other changes.";
+        note.textContent = pending.changes.length ? "Apply " + picked() + "? Only these mechanical values will change." : "The car already matches " + picked() + ". Confirming makes no other changes.";
         applyButton.textContent = "CONFIRM APPLY";
         // Put the proposed change in view before offering the second press.
         // Scrolling never moves keyboard focus off the same action button.
@@ -151,7 +153,7 @@ const SetupPresets = (function () {
       const result = apply(o.store, o.teamId, pending); feedback(result, "Mechanical setup applied"); disarm(); if (result.ok && o.refresh) o.refresh();
     });
     const deleteButton = button("DELETE SETUP", () => {
-      if (!deleting || deleting.id !== pick.value) { disarm(); deleting = { id: pick.value, revision: o.store.keyRevision ? o.store.keyRevision(key(o.teamId)) : null }; deleteButton.textContent = "CONFIRM DELETE"; note.textContent = "Delete this saved preset? Your fitted mechanical setup stays as it is."; return; }
+      if (!deleting || deleting.id !== pick.value) { disarm(); deleting = { id: pick.value, revision: o.store.keyRevision ? o.store.keyRevision(key(o.teamId)) : null }; deleteButton.textContent = "CONFIRM DELETE"; note.textContent = "Delete " + picked() + "? Your fitted mechanical setup stays as it is."; return; }
       const result = remove(o.store, o.teamId, deleting.id, deleting.revision); feedback(result, "Saved setup deleted"); disarm(); render();
     });
     pick.onchange = () => { disarm(); note.textContent = ""; applyButton.disabled = deleteButton.disabled = !pick.value; };
