@@ -1,10 +1,10 @@
 {
   "files": {
     "js/ui/photo-studio-ui.js": {
-      "lines": 34
+      "lines": 50
     }
   },
   "tree": {
-    "typeofGuards": 1
+    "typeofGuards": 4
   }
 }

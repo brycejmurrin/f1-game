@@ -5165,3 +5165,9 @@ Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.
 `css/carsetup.css lines` 2229 → **2283** (+54). One landscape-phone block folds four chrome rows into two, so the list grows from 189 to 243 px at UI 100.
 `(tree) eagerCodeBytes` 4142048 → **4142252** (+204). Apply and delete questions name the setup; the camera drawer joins ScrollFade.
 Fragment: `ratchets.d/claude--garage-room-16029.json`.
+
+## 2026-12-31 — PR #16240 (cursor/photo-studio-fit-16188): REVIEW frame FOV/crop framing (#16188)
+
+`js/ui/photo-studio-ui.js lines` 1232 → **1248** (+16). Deliberate raise past the absorb: frameFovY (focal-length render match), frameAimPane (export crop ∩ free pane), paintedRect helper and GarageExperience.freePane wiring for car side offset.
+`(tree) typeofGuards` 2409 → **2412** (+3). Deliberate raise past the absorb: CssZoom, GarageExperience, and PhotoStudio guards on the framing helpers.
+Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.

@@ -421,8 +421,8 @@ test("#14169 f18: FRAME CAR centres the car in portrait (no side shift) and keep
     return b.restored().target;
   };
   b.api.open({ source: "race" });
-  const landW = 852, landH = 393, landSide = carFrameSideMeters({ fovDeg: 60, aspect: landW / landH,
-    panelEl: panelStub(landW, landH, 300), canvasEl: canvasStub(landW, landH), sheetBelow: false, collapsed: false });
+  const landW = 852, landH = 393, fov60 = 60 * Math.PI / 180, landSide = carFrameSideMeters({ fovYRad: fov60, aspect: landW / landH,
+    panelEl: panelStub(landW, landH, 300), canvasEl: canvasStub(landW, landH), sheetBelow: false, collapsed: false, aspectKey: "wide" });
   const wide = aim(landW / landH, landW, landH);
   assert.ok(landSide > 0, "landscape with a side sheet picks a positive offset");
   assert.ok(Math.abs(wide[0] - (100 - landSide)) < 1e-9, "landscape offset is computed from the panel width");
@@ -434,10 +434,13 @@ test("#14169 f18: FRAME CAR centres the car in portrait (no side shift) and keep
   b.dom.byId("ps-dock").click();
   assert.ok(aim(393 / 852, 393, 852, 393)[1] > 2.5, "portrait top sheet: aim above the car so it sits in the band below the sheet");
   b.dom.byId("ps-collapse").click();
-  assert.ok(Math.abs(aim(393 / 852, 393, 852, 393)[1] - 2.5) < 1e-9, "a folded sheet frees the frame: aim at the car");
+  assert.deepEqual([aim(393 / 852, 393, 852, 393)[0], aim(landW / landH, landW, landH)[0]], [100, 100],
+    "a folded portrait sheet centres laterally like a full frame");
+  mountRects(landW, landH, 300);
+  assert.ok(Math.abs(aim(landW / landH, landW, landH)[0] - 100) < 1e-9, "a folded landscape sheet frees the frame");
   b.dom.byId("ps-collapse").click();
-  const tabSide = carFrameSideMeters({ fovDeg: 60, aspect: 0.7, panelEl: panelStub(700, 1000, 340), canvasEl: canvasStub(700, 1000),
-    sheetBelow: false, collapsed: false });
+  const tabSide = carFrameSideMeters({ fovYRad: fov60, aspect: 0.7, panelEl: panelStub(700, 1000, 340), canvasEl: canvasStub(700, 1000),
+    sheetBelow: false, collapsed: false, aspectKey: "wide" });
   const tallTab = aim(0.7, 700, 1000, 340);
   assert.ok(tabSide > 0);
   assert.ok(Math.abs(tallTab[0] - (100 - tabSide)) < 1e-9, "a tall window over 640 px keeps the side sheet and a computed offset");
@@ -445,37 +448,77 @@ test("#14169 f18: FRAME CAR centres the car in portrait (no side shift) and keep
   b.api.close(false);
 });
 
-test("#16188 car frame offset centres the car in the free space for phone, tablet and desktop windows", () => {
-  const { carFrameSideMeters, frameFreePane } = boot().Body;
+test("#16188 car frame offset centres the car in the export crop for phone, tablet and desktop windows", () => {
+  const { carFrameSideMeters, frameFreePane, frameAimPane, frameFovY } = boot().Body;
   const m4 = withM4({ Math, Float32Array });
   const M4 = vm.runInContext("M4", m4);
-  const carScreenX = ({ fovDeg, aspect, side, lift }) => {
+  const carScreenX = ({ fovYRad, aspect, side, lift }) => {
     const py = 2.5, px = 100, pz = 0, fx = 0, fz = 1;
     const eye = [px - fx * 9, py + 3.2, pz - fz * 9];
     const target = [px - fz * side, py + lift, pz + fx * side];
     const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16), clip = new Float32Array(4);
-    M4.perspectiveTo(proj, fovDeg * Math.PI / 180, aspect, 0.1, 800);
+    M4.perspectiveTo(proj, fovYRad, aspect, 0.1, 800);
     M4.lookAtTo(view, eye, target, [0, 1, 0]);
     M4.mulTo(vp, proj, view);
     clip[0] = vp[0] * px + vp[4] * py + vp[8] * pz + vp[12];
     clip[3] = vp[3] * px + vp[7] * py + vp[11] * pz + vp[15];
     return (clip[0] / clip[3] + 1) / 2;
   };
-  const scene = (w, h, panelW, fovDeg = 60) => {
+  const scene = (w, h, panelW, { presetFovDeg = 60, aspectKey = "wide", mm = null } = {}) => {
+    const aspect = w / h;
     const panel = { left: w - panelW, top: 0, right: w, bottom: h, width: panelW, height: h };
     const canvas = { left: 0, top: 0, right: w, bottom: h, width: w, height: h };
-    const pane = frameFreePane(panel, canvas);
-    const freeMid = (pane.left + pane.right) / 2;
-    const sheetBelow = w / h < 1 && w <= 640;
-    const side = carFrameSideMeters({ fovDeg, aspect: w / h, panelEl: { getBoundingClientRect: () => panel },
-      canvasEl: { getBoundingClientRect: () => canvas }, sheetBelow, collapsed: false });
-    const x = carScreenX({ fovDeg, aspect: w / h, side, lift: 0.5 });
-    assert.ok(Math.abs(x - freeMid) <= 0.05, `${w}x${h} panel ${panelW}: car at ${x.toFixed(3)}, free centre ${freeMid.toFixed(3)}`);
+    const pane = frameAimPane(frameFreePane(panel, canvas), w, h, aspectKey);
+    const aimMid = (pane.left + pane.right) / 2;
+    const fovYRad = frameFovY(presetFovDeg, aspect, mm);
+    const side = carFrameSideMeters({ fovYRad, aspect, panelEl: { getBoundingClientRect: () => panel },
+      canvasEl: { getBoundingClientRect: () => canvas }, sheetBelow: aspect < 1 && w <= 640, collapsed: false, aspectKey });
+    const x = carScreenX({ fovYRad, aspect, side, lift: 0.5 });
+    assert.ok(Math.abs(x - aimMid) <= 0.05, `${w}x${h} ${aspectKey} panel ${panelW} mm=${mm}: car ${x.toFixed(3)} aim ${aimMid.toFixed(3)}`);
   };
   scene(852, 393, 300);
+  scene(852, 393, 300, { aspectKey: "portrait" });
+  scene(852, 393, 300, { aspectKey: "square" });
   scene(820, 1180, 340);
   scene(1728, 1117, 340);
-  for (const fovDeg of [60, 80, 35]) scene(852, 393, 300, fovDeg);
+  for (const presetFovDeg of [60, 80, 35]) scene(852, 393, 300, { presetFovDeg });
+  scene(852, 393, 300, { mm: 50 });
+});
+
+test("#16188 review: 50 mm focal length keeps FRAME CAR on screen after a circuit nudge", () => {
+  const { frameFovY } = boot().Body;
+  const player = { s: 100, x: 0, px: 100, pz: 0, head: 0, yawVis: 0, speed: 0 };
+  const b = boot({ player });
+  const w = 852, h = 393, panelW = 300;
+  const panelStub = { getBoundingClientRect: () => ({ left: w - panelW, top: 0, right: w, bottom: h, width: panelW, height: h, x: w - panelW, y: 0 }) };
+  const canvasStub = { getBoundingClientRect: () => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 }) };
+  b.dom.byId("ps-panel").getBoundingClientRect = panelStub.getBoundingClientRect;
+  b.G.canvas.getBoundingClientRect = canvasStub.getBoundingClientRect;
+  b.G.gfx.aspect = w / h;
+  b.win.innerWidth = w;
+  b.G.paused = true;
+  b.api.open({ source: "race" });
+  b.dom.byId("ps-car-frame").click();
+  const slider = b.dom.byId("ps-focal-length");
+  slider.value = "50";
+  b.dom.dispatch(slider, { type: "input" });
+  assert.equal(b.PS.lens().mm, 50);
+  b.dom.byId("ps-car-position-fwd").dispatchEvent({ type: "click", detail: 0 });
+  const tgt = b.restored().target;
+  assert.ok(tgt && Math.abs(tgt[0] - 100) > 0.01, "nudge reframed with preserveInput");
+  const m4 = withM4({ Math, Float32Array }), M4 = vm.runInContext("M4", m4);
+  const fovYRad = frameFovY(60, w / h, 50);
+  const side = 100 - tgt[0], py = tgt[1];
+  const eye = [100, py + 3.2, -9], target = tgt.slice();
+  const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16);
+  M4.perspectiveTo(proj, fovYRad, w / h, 0.1, 800);
+  M4.lookAtTo(view, eye, target, [0, 1, 0]);
+  M4.mulTo(vp, proj, view);
+  const clipX = vp[0] * 100 + vp[4] * py + vp[8] * 0 + vp[12];
+  const clipW = vp[3] * 100 + vp[7] * py + vp[11] * 0 + vp[15];
+  const x = (clipX / clipW + 1) / 2;
+  assert.ok(x > 0.08 && x < 0.92, `50 mm after nudge: car screen x ${x.toFixed(3)} (side ${side.toFixed(3)} m, fovY ${fovYRad.toFixed(3)})`);
+  b.api.close(false);
 });
 
 test("a driver's-eye seat rides the placed car instead of reframing to CHASE", () => {
