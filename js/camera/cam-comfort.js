@@ -1,8 +1,8 @@
 /* Apex 26 — AUTO COMFORT camera preset. On first boot, when a touch screen
  * is detected and nothing is stored, turn comfort ON (shake / kerb shiver /
- * onboard buzz off via the existing camComfort() path). No UI writes the key:
- * a stored "off" always wins, and a stored "on" is the auto pick, so a
- * non-touch boot drops it (#10155). */
+ * onboard buzz off via the existing camComfort() path). The CAMERA COMFORT
+ * switches (mountSwitch, touch only) write the key: a stored "off" always wins,
+ * and a non-touch boot drops a stored "on" (#10155). */
 const CamComfort = (function () {
   "use strict";
 
@@ -115,8 +115,32 @@ const CamComfort = (function () {
     return null;
   }
 
+  // CAMERA COMFORT, beside the rows it silences (#16069): SettingDeps greys those while active(). COCKPIT and CAMERA
+  // FEEL each mount one switch where they build those rows; REDUCE MOTION ON / OFF decides instead of it, so it then
+  // shows the result, greyed. Touch only (boot()).
+  const HELP = "ON calms the cameras: no shake, kerb or speed vibration, head lean, turn chasing or impact hold. "
+    + "Touch screens start with it ON. Your slider settings are kept.";
+  const rows = [];
+  const shown = () => (active() || (typeof TitleFx !== "undefined" && TitleFx.mode?.() === "reduce") ? "on" : "off");
+  const paint = () => { for (const row of rows) SettingRow.paint(row, shown()); };
+  function mountSwitch(id, place) {
+    const s = resolveStore();
+    if (!s) return;
+    boot(s);   // Settings can open before a race boots it: the switch must not paint OFF and then be picked ON
+    if (!detectTouch() && !active(s)) return;
+    const { row } = SettingRow.build(id, "CAMERA COMFORT", [["on", "ON"], ["off", "OFF"]]);
+    const help = document.createElement("p");
+    help.className = "adv-help";
+    help.textContent = row.title = HELP;
+    place(row);
+    place(help);
+    SettingRow.wire(row, { read: shown, write: (v) => { s.rawSet(KEY, v === "off" ? "off" : "on"); paint(); } });
+    // REDUCE MOTION changed here, in another tab or by a loaded settings file.
+    if (rows.push(row) === 1 && s.subscribe) s.subscribe((c) => { if (!c?.key || c.key === "motion") paint(); });
+  }
+
   return Object.freeze({
     KEY, FX_DEFS, detectTouch, reducedMotion, active, boot,
-    fxGet, fxSet, fxValues, applyFx, blurAmount,
+    fxGet, fxSet, fxValues, applyFx, blurAmount, mountSwitch,
   });
 })();

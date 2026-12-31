@@ -8,6 +8,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 function load(globals = { Log: { info() {} } }) {
   const ctx = withM4(globals);
@@ -35,7 +37,7 @@ test("detectTouch reads navigator capabilities", () => {
   assert.equal(CC.detectTouch({ maxTouchPoints: 0 }, { ontouchstart: null }), true);
 });
 
-test("no UI writes the key: the test-only set/choice/detectXr are gone and a non-touch boot drops the auto \"on\" (#10155)", () => {
+test("only the CAMERA COMFORT switch writes the key: the test-only set/choice/detectXr are gone and a non-touch boot drops the auto \"on\" (#10155)", () => {
   const CC = load();
   for (const k of ["set", "choice", "detectXr"]) assert.ok(!(k in CC), k + " is not exported");
   const s = Object.assign(rawStore({ [CC.KEY]: "on" }), { rawDel(k) { this._disk.delete(k); return true; } });
@@ -225,4 +227,59 @@ test("SPEED LINES is hidden from the camera tuner until a backend draws it; its 
   assert.equal(CC.FX_DEFS.find((d) => d.id === "blurNotch").hidden, undefined);
   const s = rawStore({ speedLines: 4 });
   assert.equal(CC.fxGet(s, "speedLines"), 4, "a saved notch is still read (export / import round-trip)");
+});
+
+// #16069: a touch first boot silences seven helmet and camera rows. Drives the real rows, switch and SettingDeps.
+test("a touch boot greys every row CAMERA COMFORT silences; its switch frees them and keeps their values", () => {
+  const dom = makeDom({ readyState: "complete" }), d = dom.document;
+  d.getElementById = (id) => d.querySelector("#" + id);
+  d.createTextNode = (t) => { const n = dom.makeElement("span"); n.textContent = t; return n; };
+  const disk = new Map(), subs = [];
+  let motion = null, rev = 0;
+  const store = { raw: (k) => disk.get(k) ?? null, rawSet(k, v) { disk.set(k, v); this.rawRev = ++rev; return true; }, rev: 0, rawRev: 0,
+    get: (k, def) => (k === "motion" ? motion : def), subscribe: (fn) => subs.push(fn) };
+  const panel = dom.makeElement("div", "pm-panel-display"); dom.body.appendChild(panel);
+  const ctx = vm.createContext({ document: d, navigator: { maxTouchPoints: 5 }, setTimeout, clearTimeout, Log: { info() {}, warn() {} },
+    GameStore: { store }, TitleFx: { choice: () => (motion === "off" || motion === "reduce" ? motion : "auto"), mode: () => (motion === "reduce" ? "reduce" : "on") } });
+  ctx.window = ctx.globalThis = ctx;
+  for (const f of ["js/core/mat4.js", "js/ui/dom.js", "js/ui/setting-row.js"]) loadJs(ctx, f);
+  dom.body.appendChild(dom.makeElement("div", "pm-panel-a11y"));
+  loadJs(ctx, "js/ui/a11y-opts.js");
+  assert.ok(d.getElementById("pm-motion-help").textContent.includes("touch screens also start with CAMERA COMFORT on"), "AUTO's help says so");
+  // Nothing stored: Settings built before the first race makes the same pick as boot().
+  for (const f of ["js/camera/cam-comfort.js", "js/camera/cockpit-opts.js", "js/camera/feel.js"]) loadJs(ctx, f);
+  loadJs(ctx, "js/ui/setting-deps.js", { tail: "\nthis.SettingDeps = SettingDeps;" });
+  assert.equal(disk.get("camComfortPref"), "on");
+  const $ = (id) => d.getElementById(id), refresh = () => ctx.SettingDeps.refresh();
+  const ROWS = ["pm-helmetshake", "pm-helmetheadmotion", "pm-turnchase", "pm-helmetimpact", "pm-helmetkerb", "pm-helmetbuzz", "pm-impacthold-sel"];
+  const greyed = () => ROWS.filter((id) => $(id).disabled);
+  const why = (id) => ($(id).getAttribute("aria-describedby") || "").split(" ").map((x) => $(x)?.textContent).join("");
+  const values = ROWS.map((id) => $(id).value);
+  refresh();
+  assert.deepEqual(greyed(), ROWS, "every silenced row is off");
+  for (const id of ROWS) assert.equal(why(id), "CAMERA COMFORT is ON", id);
+  assert.deepEqual([$("pm-camcomfort-sel").value, $("pm-camcomfort-sel").disabled], ["on", false]);
+  const kids = $("pm-cockpit-body").children, at = (id) => kids.findIndex((n) => n.querySelector("#" + id) || n.id === id);
+  assert.equal(at("pm-helmetshake") - at("pm-camcomfort"), 2, "the switch and its help sit right above the first slider");
+  assert.ok(at("pm-turnchase") - at("pm-camcomfort") <= 6, "TURN CHASING is in the same group");
+  const feel = $("pm-camfeel-body").children;
+  assert.equal(feel.indexOf($("pm-impacthold")) - feel.indexOf($("pm-camcomfort-feel")), 2, "IMPACT HOLD has the switch beside it too");
+
+  const pick = (id, v) => { $(id).value = v; dom.dispatch($(id), { type: "change" }); refresh(); };
+  pick("pm-camcomfort-feel-sel", "off");
+  assert.equal(disk.get("camComfortPref"), "off");
+  assert.equal($("pm-camcomfort-sel").value, "off", "both switches agree");
+  assert.deepEqual(greyed(), []);
+  assert.deepEqual(ROWS.map((id) => $(id).value), values, "the stored strengths are untouched");
+  pick("pm-camcomfort-sel", "on");
+  assert.deepEqual(greyed(), ROWS);
+
+  const reduceMotion = (v) => { motion = v; store.rev = ++rev; for (const fn of subs) fn({ key: "motion" }); refresh(); };
+  reduceMotion("off");
+  assert.deepEqual(greyed(), [], "REDUCE MOTION OFF keeps the motion");
+  assert.deepEqual([$("pm-camcomfort-sel").value, $("pm-camcomfort-sel").disabled], ["off", true]);
+  assert.equal(why("pm-camcomfort-sel"), "Set by REDUCE MOTION");
+  reduceMotion("reduce");
+  assert.deepEqual(greyed(), ROWS);
+  assert.deepEqual([$("pm-camcomfort-sel").value, $("pm-camcomfort-sel").disabled], ["on", true]);
 });
