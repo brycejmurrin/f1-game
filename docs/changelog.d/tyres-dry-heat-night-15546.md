@@ -1,0 +1,1 @@
+Improved: Intermediate and full wet tyres now wear out quickly on a dry road, overheated tyres wear faster, and night races run on cooler air and asphalt, so hard tyres are slower to warm up at night.
