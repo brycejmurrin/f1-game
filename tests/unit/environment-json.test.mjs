@@ -531,3 +531,16 @@ test("cloud-agent-install fast-forwards a stale deploy checkout and leaves every
   assert.equal(skipped.stderr, `WARN: ${nested} is not a git checkout; deploy tip not updated\n`);
   assert.equal(nestedRepo.head(), before);
 });
+
+test(".agents/environment.json bootstraps Antigravity Remote Agents via session-start and serves :3456", () => {
+  const agyEnv = JSON.parse(fs.readFileSync(path.join(ROOT, ".agents/environment.json"), "utf8"));
+  assert.deepEqual(agyEnv.install.split(" && "), [
+    "bash .claude/hooks/session-start.sh </dev/null",
+    "test -f node_modules/.package-lock.json",
+    "node tools/gen/ensure-built.mjs --quiet",
+    "bash tools/env/ensure-mcp-ready.sh",
+  ]);
+  assert.deepEqual(agyEnv.terminals, [
+    { name: "serve", command: "node tools/serve.mjs --host 127.0.0.1 --port 3456" },
+  ]);
+});

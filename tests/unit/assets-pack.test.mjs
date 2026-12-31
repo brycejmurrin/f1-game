@@ -26,6 +26,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { bootGlx } from "../helpers/glx-mock.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
@@ -1351,8 +1352,10 @@ test("the shader's layer count matches the MAT table size", () => {
   const lit = fs.readFileSync(path.join(ROOT, "js", "render", "glx", "shaders", "glsl-lit.js"), "utf8");
   assert.match(lit, new RegExp(`uniform float uMatTexScale\\[${MAT_N}\\];`),
     "lit.js uMatTexScale must be sized for all MAT ids (FLAT..ASPHALT)");
-  const glx = fs.readFileSync(path.join(ROOT, "js", "render", "glx", "glx.js"), "utf8");
-  assert.match(glx, new RegExp(`MAT_TEX_LAYERS = ${MAT_N}\\b`), "glx.js MAT_TEX_LAYERS must equal MAT_LAYERS");
+  // GLX's own count is private to glx/materials.js: hand the real backend one scale too many and read what it kept.
+  const { GLX } = bootGlx();
+  GLX.setMaterialMaps({ albedo: {}, normal: {}, scales: Array(MAT_N + 1).fill(2) });
+  assert.deepEqual([...GLX.materialMapState().scales], Array(MAT_N).fill(2), "GLX must keep a scale for every MAT id, and no more");
   const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tsl-lit.js"), "utf8");
   assert.match(tlx, new RegExp(`U\\.matTexScale = uniformArray\\(Array\\(${MAT_N}\\)\\.fill\\(0\\)\\)`), "TLX material uniforms must cover all MAT ids");
   assert.match(tlx, new RegExp(`for \\(let i = 0; i < ${MAT_N}; i\\+\\+\\)`), "TLX must upload all material scales");

@@ -320,6 +320,27 @@ test("a portrait window docks the editor workspace as a bottom sheet", async () 
 
 // #12141 F1: a bottom sheet publishes no right rail. --dock-w/--dock-px drop to 0 and --dock-pb carries the sheet's
 // painted height, so the preview transport, the photo pad controls and the HOLD card sit above it, not beside a rail.
+// #15983: sideways PREVIEW is only a toolbar, so LOOK and climb/dive stand under it at the screen's right edge, and the
+// sticks take the height the bar leaves. Beside the panel, all four crossed the bar at 852x393 from UI SIZE 130.
+test("a sideways PREVIEW moves the photo pad under the toolbar, clear of the camera bar", async () => {
+  const { cssRules, decl } = await import("../helpers/css-rules.mjs");
+  const css = fs.readFileSync(new URL("../../css/hud.css", import.meta.url), "utf8");
+  const block = css.split("@media (orientation: landscape) {").map((s) => s.split("\n}\n")[0]).find((s) => s.includes('[data-editor-view="preview"][data-density="compact"]')) || "";
+  const pad = cssRules(block.slice(block.indexOf("{") + 1));   // the nested rules, without the host selector
+  const right = (part) => decl(pad, "& " + part, "right");
+  assert.deepEqual({
+    stick: decl(pad, "& #photo-controls", "--pc-max-diameter")?.split(", calc(((")[0], bottom: decl(pad, "& :is(.pc-move-wrap, .pc-look-wrap, .pc-altcol)", "bottom"),
+    look: right(".pc-look-wrap"), climb: right(".pc-altcol"), row: decl(pad, "& .pc-altcol", "flex-direction"),
+    pad: decl(pad, "& #photo-controls", "--pc-pad"), size: decl(pad, "& .pc-btn", "width"),
+    // Upright at UI SIZE 175 and 200: UA padding pushed climb/dive off screen, and LOOK stood on it.
+    padding: decl(cssRules(css), ".pc-btn", "padding"), upright: decl(cssRules(css), "body.lt-open:not(.pc-nopanel) .pc-look-wrap", "left", { context: /portrait/ })?.includes("max(16px + var(--pc-move-space), 10px + 3.4 * var(--fs-micro))"),
+  }, {
+    stick: "min(calc(var(--pc-h) - 8px - var(--pc-bar-h, 120px) - var(--pc-label-space))", bottom: "calc(8px + var(--sab) / var(--ui-scale))",
+    look: "calc(38px + 2 * var(--pc-pad) + var(--sar) / var(--ui-scale))", climb: "calc(10px + var(--sar) / var(--ui-scale))", row: "row",
+    pad: "max(56px, min(var(--steer), calc(var(--pc-h) - 230px / var(--pc-control-z))))", size: "var(--pc-pad)", padding: "0", upright: true,
+  });
+});
+
 test("a portrait bottom sheet publishes --dock-pb, not a right rail", async () => {
   const { cssRules } = await import("../helpers/css-rules.mjs");
   const read = (f) => cssRules(fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8"));
