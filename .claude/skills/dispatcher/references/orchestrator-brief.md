@@ -227,6 +227,8 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   (a nudge woke one mid-floor into a red commit, row 15).
 - Messages reach a busy worker when its turn ends (median 0.3 min, p90 7.5, max 78). Send a hold or stop with
   priority "now", name its exceptions in the same message, and expect a push to cross it.
+- **You route fixes, you do not write them** (#15874 row 3: 14 code pushes and 21 compactions in 9.6 h): one that needs
+  a local floor goes to its live owner by message, otherwise to a worker; a one-commit fix may stay with you.
 - Never push to, flip or label a live owner's PR, nor edit its body beyond ticking a Plan line: message the owner.
   What you may do unasked and report after: AGENTS.md §Coordination.
 - Edit an issue or PR body (a groom, the Plan, the Needs list) only through `node tools/ci/gh-body.mjs` (`--prepend`
