@@ -56,7 +56,7 @@ Off Claude, `claim.mjs` and `--adopt` take `--owner <host>:<id>` and `--footer <
 
 Commands and detail: [`references/push.md`](references/push.md).
 
-- Edit with Read/Edit and apex-lsp, never `cat`/`sed -i`; `lsp_diagnostics` on each edited `js/` file before the floor.
+- Edit with Read/Edit and apex-lsp, never `cat`/`sed -i`; `lsp_diagnostics {"file": "js/ui/hud.js"}` (`file` is required) on each edited `js/` file before the floor.
 - Floor: AGENTS.md loop step 3, one background `--await` task. While the first floor runs, agent `pr-reviewer` on the local diff for `js/`, `css/`, `index.html`, `sw.js` ([`references/land.md`](references/land.md) §Review).
 - Push once per verified batch with `node tools/ci/push.mjs` (alone; first push may use `--issue <n> --title "…"`). After a refused push, never resend a plain `git push`. Never push on an open train car or force-push.
 - PR body writes only through `gh-body.mjs` / `gh-post.mjs` (never a `for … gh api` write loop). Strike Plan items, never delete them.
