@@ -2209,14 +2209,16 @@ body[data-ga-bars]::after { bottom: 0; }
 }
 /* A PHONE ON ITS SIDE: TWO CHROME ROWS, NOT FOUR (#16029 R1). Title, class tiles and CLOSE share the first, the category
    menu and the budget the second; the list takes the rest. The head dissolves into the sheet's grid. A sheet the player
-   shrank to a tall sliver (PANEL WIDTH 60) has no width to share, so it keeps the stacked rows. */
+   shrank to a tall sliver (PANEL WIDTH 60) has no width to share, so it keeps the stacked rows. Not gated on #cs-category:
+   that menu arrives two frames after the sheet, and CLOSE jumped from under the first tap. The :not() only
+   adds its id's weight, to outrank the paired rows above. */
 @media (max-height: 430px) and (orientation: landscape) {
-  #carsetup:not(:has(.cs-liv-editor)) #cs-inner:is([data-pair="on"], :not([data-shape="tall"])):has(#cs-category) {
+  #carsetup:not(:has(.cs-liv-editor)) #cs-inner:is([data-pair="on"], :not([data-shape="tall"])):not(#cs-category) {
     display: grid; row-gap: calc(var(--gap) * 0.5);
     grid-template: auto auto auto minmax(0, 1fr) / minmax(calc(128px / var(--ui-scale, 1)), 1fr) auto auto;
     & > #cs-header, & #cs-budget-wrap, & > #cs-body { display: contents; }
-    /* One opaque plate behind both rows: PANEL: GLASS thins the sheet and the dissolved head paints nothing. */
-    & > #cs-header::before { content: ""; grid-area: 1 / 1 / 3 / -1; background: var(--carbon); margin-block-end: calc(var(--gap) * -0.5); }
+    /* One opaque plate behind every band above the list: PANEL: GLASS thins the sheet and the dissolved head paints nothing. */
+    & > #cs-header::before { content: ""; grid-area: 1 / 1 / 4 / -1; background: var(--carbon); }
     & > #cs-header::after, & > .sheet-foot::before, & #cs-budget-bar { display: none; }
     & #cs-titlebar {
       grid-area: 1 / 1 / 2 / 3; row-gap: calc(var(--gap) * 0.3);
@@ -2232,8 +2234,8 @@ body[data-ga-bars]::after { bottom: 0; }
       & > #cs-model-tiles, &::after { grid-area: 1 / 2 / 3 / 3; }
     }
     & > .sheet-foot {
-      grid-area: 1 / 3; align-self: center; display: flex; flex-flow: row wrap; justify-content: flex-end;
-      gap: calc(var(--gap) * 0.45); padding: 0 var(--pad) 0 calc(var(--gap) * 0.5);
+      grid-area: 1 / 3; align-self: start; display: flex; flex-flow: row wrap; justify-content: flex-end;
+      gap: calc(var(--gap) * 0.45); padding: calc(var(--pad) * 0.28) var(--pad) 0 calc(var(--gap) * 0.5);
       & > .bigbtn { flex: 0 0 auto; width: min-content; min-width: max(44px, 44px / var(--ui-scale, 1)); min-height: var(--tap-paint, var(--tap)); padding-inline: calc(var(--gap) * 0.65); overflow-wrap: normal; }
     }
     & #cs-category { grid-area: 2 / 1; margin-inline: var(--pad) calc(var(--gap) * 0.6); }
@@ -2252,7 +2254,7 @@ body[data-ga-bars]::after { bottom: 0; }
         & > :is(h2, #cs-team) { grid-area: auto; justify-self: start; max-width: calc(100% - 128px / var(--ui-scale, 1)); }
         & > #cs-model-tiles, &::after { grid-area: 3 / 1; max-width: none; min-width: 0; }
       }
-      & > .sheet-foot { align-self: start; flex-wrap: nowrap; padding-block-start: calc(var(--pad) * 0.28); }
+      & > .sheet-foot { flex-wrap: nowrap; }
     }
     & #cs-options { grid-area: 4 / 1 / 5 / -1; margin-block-start: calc(var(--gap) * -0.5); }
   }

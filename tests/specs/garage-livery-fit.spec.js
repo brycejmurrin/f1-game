@@ -147,13 +147,14 @@ test.describe("livery editor area tabs, landscape 852x393", () => {
   });
 });
 
-// #16029 R1, R7: four chrome rows left the list 189 of 393 px (one whole card); two rows leave 245 (two).
+// #16029 R1, R7: four chrome rows left the list 189 of 393 px (one whole card); two rows leave 243 (two).
 test.describe("garage list room, landscape 852x393", () => {
   test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
-  test("the list gets most of the sheet, no control is lost, and nothing shows under the editor's buttons", async ({ page }) => {
+  // 100: stacked compact sheet; 70: the paired sheet a clean phone opens with.
+  for (const scale of [100, 70]) test(`the list gets most of the sheet, no control is lost, and nothing shows under the editor's buttons (UI SIZE ${scale})`, async ({ page }) => {
     await page.goto("/");
     await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
-    await page.evaluate(() => { window.__apex.headless(true); window.__apex.uiScale(100); });
+    await page.evaluate((s) => { window.__apex.headless(true); window.__apex.uiScale(s); }, scale);
     await page.locator("#mb-garage").tap();
     await expect(page.locator("#cs-model-tiles")).toBeVisible();
     await pickGarageCategory(page, "engine");
