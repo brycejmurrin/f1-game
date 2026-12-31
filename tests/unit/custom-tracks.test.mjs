@@ -623,7 +623,8 @@ test("sanitize refuses a loop thousands of km long (13-F1): strict above loopMax
   };
   assert.ok(C.LIMITS.loopMax > 7000 && C.LIMITS.loopMaxLoose >= C.LIMITS.loopMax, "the ceiling clears the 7 km lap cap");
   assert.equal(C.sanitize(design({ pts: star(9000) })), null, "a ~990 km zig-zag is refused");
-  assert.equal(C.sanitize(design({ pts: star(9000) }), { loose: true }), null, "…also as a draft");
+  assert.equal(C.sanitize(design({ pts: star(9000) }), { loose: true }), null, "…also for the preview build");
+  assert.ok(C.sanitize(design({ pts: star(9000) }), { draft: true }), "the player's own draft is handed back whole (#15374 A10)");
   assert.ok(C.sanitize(design()), "a sound 4 km circuit still passes");
   // A loop sized to land between 14 km and 20 km: scale an ellipse by perimeter.
   const e = (k) => ellipse(36, 760 * k, 480 * k);
@@ -631,7 +632,7 @@ test("sanitize refuses a loop thousands of km long (13-F1): strict above loopMax
   let k = 1; while (per(e(k)) < 16000) k += 0.25;
   assert.ok(per(e(k)) > C.LIMITS.loopMax && per(e(k)) < C.LIMITS.loopMaxLoose);
   assert.equal(C.sanitize(design({ pts: e(k) })), null, "over loopMax: refused for storage");
-  assert.ok(C.sanitize(design({ pts: e(k) }), { loose: true }), "…but a red work-in-progress draft restores");
+  assert.ok(C.sanitize(design({ pts: e(k) }), { loose: true }), "…but a red work in progress builds");
 });
 
 // 3-F1 (round-3 hunt): every LAZY_EDITOR file opens with a script-level `const`.

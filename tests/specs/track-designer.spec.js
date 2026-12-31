@@ -206,6 +206,8 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   }
   await chooseWorkspace(root, "library");
   await expect(root.locator(".td-stage")).toBeHidden();
+  // #15803: the draft is hidden here, so its SAVE / RACE / TIME TRIAL give way to one labelled way back.
+  await expect(root.locator(".td-foot > .sel-edit:visible")).toHaveText(["BACK TO DRAFT"]);
   await expect(root.locator(".td-card > strong").first()).toHaveText("ABCDEFGHIJKLMNOPQRSTUVWX");
   await page.screenshot({ path: testInfo.outputPath(`workspace-${viewport.width}-${viewport.scale || 1}-library.jpg`) });
   await chooseWorkspace(root, "howto");
