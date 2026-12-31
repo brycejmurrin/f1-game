@@ -21,11 +21,11 @@ function rig({ legends = false } = {}) {
   v.G.gfx.drawDecal = () => {};
   v.ctx.LiveryTex = {
     IS_MOBILE: false,
-    playerHiResDeferred: () => true,
+    playerHiResDeferred: () => true, atlasDiv: (p, mobile, hi) => (hi ? 1 : p ? 2 : 4),
     buildAtlas: (teamId, _liv, num, isPlayer, hiRes) => {
       if (hiRes) { hiBuilds.push(teamId + "#" + num); if (fail.hi > 0) { fail.hi--; throw new Error("paint failed"); } }
       const side = hiRes ? 2048 : isPlayer ? 1024 : 512;
-      return { id: teamId + "#" + num + (hiRes ? ":hi" : isPlayer ? ":prev" : ":half"), hi: !!hiRes, width: side, height: hiRes ? 2560 : side };
+      return { id: teamId + "#" + num + (hiRes ? ":hi" : isPlayer ? ":prev" : ":half"), hi: !!hiRes, width: side, height: side * 1.25 };
     },
   };
   v.ctx.requestIdleCallback = (cb) => { idle.push(cb); };
@@ -113,7 +113,7 @@ test("C5 (#7343): byte accounting for trim includes preview textures in the hi-r
   r.carDraw.drawCarDecals(t, new Float32Array(16), true, 1, false, true);
   r.drain();
   assert.ok(!names(r.freed).includes("me#1:prev"), "parked preview is not freed yet");
-  const prevB = Math.round(1024 * 1024 * 4 * 4 / 3);
+  const prevB = Math.round(1024 * 1280 * 4 * 4 / 3);
   const hiB = Math.round(2048 * 2560 * 4 * 4 / 3);
   assert.equal(r.carDraw.decalBytes().bytes, hiB + prevB,
     "trim and decalBytes count the grave until the next bind reaps it");

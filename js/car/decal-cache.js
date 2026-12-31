@@ -23,8 +23,15 @@ const DecalCache = (function () {
   function create(opts) {
     const { G, Log, host } = opts;
     const atlasBytes = host.atlasBytes;
-    // A swapped-out preview stays alive until the frame's last bind (reap): gb is its byte share of the trim.
-    const _hiResGrave = []; _hiResGrave.gb = 0;
+    // A swapped-out preview stays alive until the frame's last bind (reap): each entry's bytes are its share of the trim.
+    const _hiResGrave = [];   // { key, tex, bytes }
+    const graveBytes = () => _hiResGrave.reduce((n, g) => n + g.bytes, 0);
+    // The preview's size from the 2048 canvas and the tier it was painted at: no backend's handle carries a canvas (#16057).
+    function previewBytes(canvas, rival) {
+      if (!canvas || !LiveryTex.atlasDiv) return 0;
+      const div = LiveryTex.atlasDiv(!rival, false, false, !!rival && LiveryTex.liveryHi());
+      return atlasBytes({ width: canvas.width / div, height: canvas.height / div });
+    }
     const _hiResPending = new Map(), _hiResDone = new Set();   // pending: key -> the kick that owns it
     // Two tries per key (a failure used to retry, a 2048 paint, every draw); invalidate forgets them.
     const HIRES_TRIES = 2, _hiResFail = new Map();
@@ -35,7 +42,6 @@ const DecalCache = (function () {
         for (let i = 0; i < _hiResGrave.length; i++) G.gfx.freeTexture(_hiResGrave[i].tex);
       }
       _hiResGrave.length = 0;
-      _hiResGrave.gb = 0;
     }
     // C-P3 (perf hunt 4): the idle slot only picked WHEN the 2048x2560 atlas uploaded — the upload itself
     // (WGX copyExternalImageToTexture from a canvas, GLX/TLX texImage2D with UNPACK_FLIP_Y + PREMULTIPLY
@@ -106,7 +112,7 @@ const DecalCache = (function () {
           host.set(key, next, atlasBytes(canvas));
           installed = true;
           _hiResDone.add(key);
-          if (prev && prev !== next) (prev.canvas && (_hiResGrave.gb += atlasBytes(prev.canvas)), _hiResGrave.push({ key: key, tex: prev }));
+          if (prev && prev !== next) _hiResGrave.push({ key: key, tex: prev, bytes: previewBytes(canvas, rival) });
           if (typeof G.gfx.uploadTexture === "function") G.gfx.uploadTexture(next);
           host.trim(key);   // the swap grew this key's bytes
         } catch (e) {
@@ -164,11 +170,10 @@ const DecalCache = (function () {
         const g = _hiResGrave[i];
         if (!g || g.key !== key) continue;
         if (g.tex && g.tex !== tex && G.gfx && G.gfx.freeTexture) G.gfx.freeTexture(g.tex);
-        if (g.tex && g.tex.canvas) _hiResGrave.gb -= atlasBytes(g.tex.canvas);   // its bytes leave the trim's sum too
-        _hiResGrave.splice(i, 1);
+        _hiResGrave.splice(i, 1);   // its bytes leave the trim's sum too
       }
     }
-    return { schedule: schedulePlayerHiRes, forget, reap: reapHiResGrave, graveBytes: () => _hiResGrave.gb, pending: _hiResPending, done: _hiResDone };
+    return { schedule: schedulePlayerHiRes, forget, reap: reapHiResGrave, graveBytes, pending: _hiResPending, done: _hiResDone };
   }
   return { create, liveryBitmapOpts };
 })();
