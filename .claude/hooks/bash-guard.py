@@ -1039,20 +1039,27 @@ def rest_write(path, method, fields, inp):
         return
     if re.search(r"/issues$|/pulls$", p) and method in (None, "POST"):
         # a create that carries labels: the same owner-only and orchestrator-only names as an add (#7854 G1 review)
-        why = create_labels_refusal(field_values(fields, inp, "labels") or [], is_orchestrator())
+        names = field_values(fields, inp, "labels")
+        if names is None:
+            refuse(REST_HOW + "a create whose labels this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
+        why = create_labels_refusal(names, is_orchestrator())
         if why:
             refuse(REST_HOW + why)
     if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
-        if field_values(fields, inp, "labels"):
+        names = field_values(fields, inp, "labels")
+        if names is None:
+            refuse(REST_HOW + "a PATCH whose labels this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
+        if names:
             refuse(REST_HOW + "setting the whole label list through an issue/PR PATCH. Add or remove one label instead.")
-    if re.search(r"/pulls/\d+/reviews$", p) and method in (None, "POST"):
+    # a review is created on /reviews and a pending one is submitted on /reviews/<id>/events: both take `event`
+    if re.search(r"/pulls/\d+/reviews(?:/\d+/events)?$", p) and method in (None, "POST"):
         events = field_values(fields, inp, "event")
         if events is None:
             refuse(REST_HOW + "a review whose event this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
         if any(str(e).strip().upper() == "APPROVE" for e in events):
             refuse(REST_HOW + "approving a pull request (event=APPROVE) is the same act as `gh pr review --approve`. "
                    "Comment instead: `gh api repos/{o}/{r}/issues/<n>/comments -F body=@file`.")
-    if re.search(r"/comments\b", p) or re.search(r"/issues/\d+$|/pulls/\d+$|/issues$|/pulls$", p):
+    if re.search(r"/comments\b", p) or re.search(r"/issues/\d+$|/pulls/\d+$|/issues$|/pulls$|/pulls/\d+/reviews(?:/\d+(?:/events)?)?$", p):
         bodies = field_values(fields, inp, "body")
         if bodies is None:
             refuse(REST_HOW + "a body this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
