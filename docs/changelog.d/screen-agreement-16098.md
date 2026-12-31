@@ -1,0 +1,1 @@
+Fixed: screens no longer disagree. Before a Season sprint the loading card shows the sprint's own laps, CIRCUIT DETAIL uses the same Grand Prix name and night mark as the circuit picker, your tyre stint bar on the results uses the compound colour like every rival's, and a shared livery card names its finish as the editor does.

@@ -19,6 +19,7 @@ const GarageLiveryDesignEditor = (function () {
     metalflop: "Metal flop", truematte: "True matte", pearlwhite: "Pearl white", jpsgold: "JPS gold", ghostpearl: "Ghost pearl",
     midnightpurple: "Midnight purple", ultrablack: "Ultra black", alubare: "Bare aluminium", flovis: "Flow-vis", bigmark: "Big mark",
     saddleWrap: "Saddle wrap", spineOnly: "Spine only", hardCut: "Hard cut", highnose: "High nose", stepnose: "Step nose", sharkfin: "Shark fin" };
+  const nameOf = (id) => LABELS[id] || LiveryDesign.LABELS[id] || id;
   function attach(root, draft, api) {
     let h = sessions.get(draft);
     if (!h) { h = LiveryDesign.history(draft); sessions.set(draft, h); }
@@ -203,7 +204,9 @@ const GarageLiveryDesignEditor = (function () {
         const id = liv.id = "card_" + (h >>> 0).toString(36);
         const enc = ShareCode.encode("livery", { team: api.teamId, id, livery: liv });
         code = enc.ok ? enc.code : "";
-        return ShareCardData.fromDesign(ShareCardData.designOf(team, draft, code), { link: enc.ok ? enc.url : null });
+        // The card prints the finish by the name its pill wears here, not by its id.
+        const shown = draft.finish ? { ...draft, finish: nameOf(draft.finish) } : draft;
+        return ShareCardData.fromDesign(ShareCardData.designOf(team, shown, code), { link: enc.ok ? enc.url : null });
       };
       // ensureLoaded resolves false (never rejects) on a failed bundle; one sheet at a time.
       if (sharing) return;
@@ -374,5 +377,5 @@ const GarageLiveryDesignEditor = (function () {
       dirty: (o = h.original()) => Object.keys({ ...draft, ...o }).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(o[k])),
     });
   }
-  return Object.freeze({ attach, attrIf, propIf, label: (id) => LABELS[id] || (typeof LiveryDesign !== "undefined" && LiveryDesign.LABELS && LiveryDesign.LABELS[id]) || id });
+  return Object.freeze({ attach, attrIf, propIf, label: nameOf });
 })();
