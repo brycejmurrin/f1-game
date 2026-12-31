@@ -585,3 +585,56 @@ test("pushers and tyre handlers keep a clear knee gap under load and a supportin
     }
   }
 });
+
+test("service shoulders follow torso sway and tyre handlers brake into pickup", () => {
+  const ctx = vm.createContext({});
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [motion, body, service] = vm.runInContext("[GarageCrewMotion, GarageCrewDraw.body, GarageCrewService]", ctx);
+  const draws = [], gfx = { createMesh: d => d, draw: (d, m) => draws.push(Array.from(m)) };
+  const rig = motion.create(gfx, [.8, .1, .1], [.1, .1, .1], body.helmet, "service");
+  const crew = service.layout({}), last = [];
+  for (let f = 0; f <= 180; f++) {
+    const t = f / 60;
+    service.layout({ serviceTime: t, seconds: t, direction: "out", calm: false }, crew);
+    for (let i = 0; i < 7; i++) {
+      const p = crew[i];
+      draws.length = 0;
+      motion.draw(rig, gfx, p.x, p.z, p.yaw, p, i, {});
+      for (const axis of [0, 2]) {
+        const mid = (draws[5][12 + axis] + draws[10][12 + axis]) / 2;
+        const shoulder = draws[0][12 + axis] + 1.38 * draws[0][4 + axis];
+        assert.ok(Math.abs(mid - shoulder) < .001, "shoulder drift at " + t);
+      }
+      if (i >= 4 || f > 66) continue;
+      if (f) assert.ok(Math.abs(p.x - last[i]) * 60 < 1.6, "approach speed");
+      last[i] = p.x;
+      if (f === 66) assert.ok(Math.abs(Math.abs(p.x) - 1.45) < 1e-6 && p.coverAttached);
+    }
+  }
+});
+
+test("arm frames stay continuous through horizontal reaches and radio gestures", () => {
+  const ctx = vm.createContext({});
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [motion, body, clips] = vm.runInContext("[GarageCrewMotion, GarageCrewDraw.body, GarageCrewChoreo]", ctx);
+  const draws = [], gfx = { createMesh: d => d, draw: (d, m) => draws.push(Array.from(m)) };
+  const rig = motion.create(gfx, [.8, .1, .1], [.1, .1, .1], body.helmet, "choreo");
+  for (const clip of ["sendoff", "pushout"]) {
+    const actors = clips.actors(12), last = [];
+    for (let f = 0; f <= 360; f++) {
+      const n = clips.sample(clip, f / 60, 1, actors, f / 60, false);
+      assert.ok(n > 0);
+      for (let i = 0; i < n; i++) {
+        const p = actors[i];
+        draws.length = 0;
+        motion.draw(rig, gfx, p.x, p.z, p.yaw, p, i, {});
+        for (const j of [5, 6, 10, 11]) {
+          const m = draws[j], key = 12 * i + j, prev = last[key];
+          if (prev) assert.ok(m[0] * prev[0] + m[1] * prev[1] + m[2] * prev[2] > 0,
+            clip + " arm flip at " + f + " actor " + i + " part " + j);
+          last[key] = m;
+        }
+      }
+    }
+  }
+});

@@ -46,6 +46,16 @@ const GarageCrewService = (function () {
       a.stance[3*k+2]=.225*(from+(to-from)*f)-distance;
     }
   }
+  // The 1.35 m departure approach has six steps in 1.1 seconds. Keep
+  // the middle strides even, braking into the shared blanket pickup.
+  function approachTyre(t, lead) {
+    if (t <= 0) return 0;
+    if (t >= 1.1) return 1;
+    const q = t / 1.1, ramp = .14;
+    const travel = q < ramp ? .5 * q * q / ramp :
+      q > 1 - ramp ? 1 - ramp - .5 * (1 - q) ** 2 / ramp : q - .5 * ramp;
+    return travel / (1 - ramp) + .026 * (lead / .14) * Math.sin(Math.PI * q) ** 2;
+  }
   function layoutBlankets(out, pose, t, leaving) {
     // The midpoint and both ends of travel are double-support marks.
     for (let i = 0; i < 4; i++) {
@@ -57,7 +67,7 @@ const GarageCrewService = (function () {
       const retreat = phase(t, leaving ? 2.6 : 4, leaving ? 4.8 : 5.8);
       const u = approach + slide + retreat + (leaving ? 1-lower : lower);
       const clock = t + .72 * lead * Math.sin(Math.PI * u) ** 2;
-      const arrive = phase(clock, leaving ? 0 : .3, leaving ? 1.1 : 1.9);
+      const arrive = leaving ? approachTyre(t, lead) : phase(clock, .3, 1.9);
       const pull = phase(clock, leaving ? 1.1 : 2.7, leaving ? 1.9 : 3.5);
       const lift = leaving ? 1 - phase(clock, 1.9, 2.6) : phase(clock, 1.9, 2.7);
       const back = phase(clock, leaving ? 2.6 : 4, leaving ? 4.8 : 5.8);
@@ -76,7 +86,9 @@ const GarageCrewService = (function () {
         (1-phase(t,leaving ? 1.5+lead:3.62+lead,leaving ? 2.24+lead:4.21+lead));
       a.nod = .14*grasp + .07*lift + .16*watch;
       a.turn = side * (.29*back + lead*(1-grasp) - .12*watch);
-      a.transfer = lead * .22 * grasp;
+      // Shift toward the planted boot while its partner swings.
+      const weight = pose.calm ? 0 : .016 * (a.stance[4] - a.stance[1]) / .045;
+      a.transfer = lead * .22 * grasp + weight;
       a.coverX = side * wx; a.coverZ = z; a.coverReach = 1.45 - wx;
       a.seconds = pose.seconds; a.calm = pose.calm;
     }

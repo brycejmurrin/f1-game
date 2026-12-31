@@ -9,31 +9,31 @@
     },
     "crew": {
       "classic": {
-        "sha256": "542b342a7dfe2e99f7f84c3e6f749e7eec5829bc34dddd456e3f382f158427ff",
+        "sha256": "5dddfc8dc603629ea91e6d79161624f2c3989a3e6b3aa56d5f4872e606902db6",
         "meshes": 3,
         "verts": 3452,
         "tris": 3560
       },
       "sculpted": {
-        "sha256": "79ceebe36589038957e77f6f54ffe6930066febfb02924ae584d58d2c7d1f91d",
+        "sha256": "cfb610ea31fc803ffc6afaaff781452268107effa6a58647915f8697da795109",
         "meshes": 10,
         "verts": 4769,
         "tris": 4950
       },
       "pitstop": {
-        "sha256": "9f05f4c51c1399b33ab38339ca03d9e2d0d3ddf652405f826c85de876e4c3ef3",
+        "sha256": "90146ff10588944f56f3dc1b13c52e9355dd9210b18da172f6e7205a5a9faa43",
         "meshes": 11,
         "verts": 34521,
         "tris": 35602
       },
       "workshop": {
-        "sha256": "813bddf2b924f36089e0a9533dee2d7437e90383258f77c5c1fa7311de172595",
+        "sha256": "ea278ea449b2ec11ab0d869ded9021392e4677ce220ec1d658dd86052b0dfedd",
         "meshes": 11,
         "verts": 14252,
         "tris": 14734
       },
       "welcome": {
-        "sha256": "d3fc786b5a199075ef0825271ce5d9d88bb96dd9d9f239c3fe88f8154ca4bdbd",
+        "sha256": "e8337100f984d0c8e3dbbca1f33b082dc545cae0a1111b7158f7288da66615dc",
         "meshes": 4,
         "verts": 17524,
         "tris": 18216

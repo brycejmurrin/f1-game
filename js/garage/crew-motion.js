@@ -48,6 +48,7 @@ const GarageCrewMotion = (function () {
     }
     return d;
   }
+  const HANDS = Object.freeze(["fore", "palm1", "palm2", "palm3", "palm4", "palm5", "palm6"]);
   function create(gfx, c1, c2, helmet, style) {
     return GarageCrewDraw.uploadMeshes(gfx, upload => {
       const mesh = {}, pad = [];
@@ -66,7 +67,7 @@ const GarageCrewMotion = (function () {
       if (style === "choreo")
         mesh.chief = upload(GarageCrewDraw.body.radioHead(c1,c2,true));
       if (style==="choreo") for(let i=1;i<=6;i++)
-        mesh["palm"+i]=upload(flex(GarageCrewDraw.body.fittings(GarageCrewDraw.body.build(acc(),"fore",c1,c2),"fore",c2),i/6));
+        mesh[HANDS[i]]=upload(flex(GarageCrewDraw.body.fittings(GarageCrewDraw.body.build(acc(),"fore",c1,c2),"fore",c2),i/6));
       // Scratch buffers reused every frame: matrices, sampled channels, IK outputs.
       return { mesh, pad, m: new Float32Array(16), pm: new Float32Array(16), parent: null, walk: new Float32Array(8), signal: new Float32Array(8),
         joint: new Float32Array(2), knee: new Float32Array(3), x: 0, z: 0, cy: 1, sy: 0 };
@@ -106,9 +107,22 @@ const GarageCrewMotion = (function () {
   // footYaw (a boot) replaces the rotation with a plain yaw.
   function part(rig, gfx, name, x, y, z, dy, dz, length, opts, dx = 0, footYaw = null, pitch = 0, roll = 0) {
     const m = rig.m, cy = rig.cy, sy = rig.sy, d = Math.sqrt(dx * dx + dy * dy + dz * dz), nx = dx / d, ny = dy / d, nz = dz / d;
-    const h = Math.sqrt(dx * dx + dy * dy), xx = h > .00001 ? Math.abs(dy) / h : 1, xy = h > .00001 ? -(dy < 0 ? -1 : 1) * dx / h : 0;
-    const zx = xy * nz, zy = -xx * nz, zz = xx * ny - xy * nx;
-    m[0] = cy * xx; m[1] = xy; m[2] = -sy * xx; m[3] = 0;
+    // Project the actor's lateral axis onto the plane normal to the arm.
+    // A basis built from the sign of dy flips the glove at horizontal reach.
+    const arm = name === "upper" || name === "fore" || name.startsWith("palm");
+    const h = arm ? Math.sqrt(ny * ny + nz * nz) : Math.sqrt(dx * dx + dy * dy);
+    let xx = 1, xy = 0, xz = 0;
+    if (arm) {
+      if (h > .00001) {
+        xx = h; xy = -nx * ny / h; xz = -nx * nz / h;
+      } else {
+        xx = 0; xy = 1;
+      }
+    } else if (h > .00001) {
+      xx = Math.abs(dy) / h; xy = -(dy < 0 ? -1 : 1) * dx / h;
+    }
+    const zx = xy * nz - xz * ny, zy = xz * nx - xx * nz, zz = xx * ny - xy * nx;
+    m[0] = cy * xx + sy * xz; m[1] = xy; m[2] = -sy * xx + cy * xz; m[3] = 0;
     m[4] = (cy * dx + sy * dz) / length; m[5] = dy / length; m[6] = (-sy * dx + cy * dz) / length; m[7] = 0;
     m[8] = cy * zx + sy * zz; m[9] = zy; m[10] = -sy * zx + cy * zz; m[11] = 0;
     m[12] = rig.x + cy * x + sy * z; m[13] = y; m[14] = rig.z - sy * x + cy * z; m[15] = 1;
@@ -217,7 +231,7 @@ const GarageCrewMotion = (function () {
     const extent=radio ? .132 : .121;
     const lift=extent*Math.cos(neckPitch), advance=extent*Math.sin(neckPitch);
     const forward=radio ? .027 : .024;
-    const hx=sway+.53*bs*st+advance*Math.sin(neckYaw)+forward*Math.sin(headYaw);
+    const hx=sway+.53*bs*st+advance*Math.sin(neckYaw)+forward*Math.sin(headYaw)*Math.cos(pitchHead);
     const hyHead=.95+.53*bc+bob-drop+lift-forward*Math.sin(pitchHead);
     const hzHead=hipLean+.53*bs*ct+advance*Math.cos(neckYaw)+forward*Math.cos(headYaw)*Math.cos(pitchHead);
     const bank=pose.calm ? 0 : -.052*Math.sin(relative)*(1-listening) + .024*(pose.ear||0)*listening;
@@ -274,7 +288,7 @@ const GarageCrewMotion = (function () {
         hy += (hyHead - .087 - hy)*listen;
         hz += (hzHead + (pose.closeGrip ? .045 : pose.signalArm ? .065 : .079) - s*.14*Math.sin(headYaw) - hz)*listen + (pose.signalArm || pose.handY<1.1 ? .27 : .06)*Math.sin(Math.PI*listen);
       }
-      const ax = s*.22*ct + (custom && !pose.prop ? 0 : sway) + .43*bs*st;
+      const ax = s*.22*ct + sway + .43*bs*st;
       const shoulder = hipLean + .43*bs*ct - s*.22*st + (live ? .022*(pose.load||0)+.015*s*bias*(pose.settle||0) : 0);
       // Share the inward reach across both arm segments. The wrist
       // stops short of the prop because the glove extends past the joint.
@@ -301,7 +315,7 @@ const GarageCrewMotion = (function () {
       part(rig, gfx, "upper", ax, sy, shoulder, ey - sy, ez - shoulder, ARM, opts, ex);
       const openness=live && (!pose.signalArm || active) && !listen ? pose.open||0 : 0;
       const shape=Math.round(6*openness);
-      const hand=shape && rig.mesh["palm"+shape] ? "palm"+shape : "fore";
+      const key = HANDS[shape], hand = rig.mesh[key] ? key : "fore";
       const pronation=live && !listen && pose.prop==="none" ? s*(.46*openness+.14*(pose.settle||0)) : 0;
       part(rig, gfx, hand, ax + ex, ey, ez, hy - ey, wrist - ez, ARM, opts, 2*dx-ex,null,0,pronation);
     }

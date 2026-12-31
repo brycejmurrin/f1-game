@@ -584,8 +584,8 @@ test("a throw on the 3rd crew-service upload frees the first two", () => {
 
 test("workshop crew uploads ordered geometry with independent arrays in High and Extreme (#9767)", () => {
   const expected = [
-    ["High", false, "a1196f07a4d95653ea4b8b55ed9a393c720d193472aef8925c164538d1266d9c"],
-    ["Extreme", true, "17f990484876b66bd9e319c8a4b003f1974b4109c4cf84b9e0e4860640bc4273"],
+    ["High", false, "dc4470b3dd2cb5ad59d5994381fea1d0b54cdf923ef62811d0205c0697699f03"],
+    ["Extreme", true, "adcbf7929e57986a86e779cc77c7630770207fc1a868a7224951a943e7921f43"],
   ];
   for (const [quality, dense, hash] of expected) {
     const { get, gfx, meshes, warns } = loadGarageHi(read, { features: { crewHi: dense }, hi: true });

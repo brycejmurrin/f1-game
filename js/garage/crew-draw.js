@@ -59,7 +59,9 @@ const GarageCrewDraw = (function () {
     if (part === "thigh") fabric = lower;
     return [fabric, c2, TRIM, lower.map(v => v * .72), VISOR, GLOVE, SOLE];
   }
-  const se = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+  // V8 versions differ by an ulp in pow. Quantize the dimensionless
+  // superellipse factor before scaling so the loft and its normals replay identically.
+  const se = (v, e) => Math.sign(v) * Math.round(Math.pow(Math.abs(v), e) * 1e12) / 1e12;
   // The ring grid of one part: [ring][side] → [x, y, z] in part space.
   function grid(spec) {
     const n = spec.sides, e = 2 / spec.p, g = [];
@@ -360,6 +362,7 @@ const GarageCrewDraw = (function () {
       for (let r=0;r<rows.length;r++) {
         const [y,a,b,z,tint=color,shift=0]=rows[r];
         const below=rows[Math.max(0,r-1)], above=rows[Math.min(rows.length-1,r+1)];
+        const dx=(above[5] || 0)-(below[5] || 0);
         const dy=above[0]-below[0], da=above[1]-below[1], db=above[2]-below[2], dz=above[3]-below[3];
         const row=[];
         for(let i=0;i<(a?n:1);i++){
@@ -367,7 +370,7 @@ const GarageCrewDraw = (function () {
           // Include the loft tangent through the chin and crown. Pure
           // radial normals flatten the face and hide the cap's rounded top.
           const nx=a?u*b:0, front=a?v*a:0;
-          const ny=a ? -(nx*u*da+front*(v*db+dz))/dy : last?1:-1;
+          const ny=a ? -(nx*(u*da+dx)+front*(v*db+dz))/(dy+slope*dz) : last?1:-1;
           const nz=front+slope*ny, len=Math.hypot(nx,ny,nz);
           row.push(d.mat.length);
           d.pos.push((x+shift+a*u)*.001,(y-slope*b*v)*.001,(z+b*v)*.001);
