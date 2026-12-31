@@ -1039,10 +1039,14 @@ function create(G) {
 
       right.appendChild(head(h.kind === "left" ? "THE MARKET" : "OR SIGN SOMEBODY ELSE"));
       const seats = el("div", "cr-seats");
+      const custom = teamById("custom");
       for (const a2 of Career.freeAgents()) {
         if (a2.code === h.code) continue;   // renew through the offer; a poached driver has left
+        // Asked with the team's tier, as the race and NEW CAREER ask (career-setup-ui.js).
+        const r = DriverRatings.get(a2.code, custom ? custom.tier : 2);
         const b2 = el("button", "cr-seat");
         b2.append(el("span", "cr-seat-role", a2.name),
+          el("span", "cr-seat-who", I18n.t("career.hire.rating", {pace: r.pace, craft: r.craft}, "PACE {pace} · CRAFT {craft}")),
           el("span", "cr-seat-who", I18n.n(a2.ask) + " cr / round"));
         if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.cashNote(b2, 0, a2.ask);
         b2.onclick = () => {
