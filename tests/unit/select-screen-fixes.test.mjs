@@ -1086,6 +1086,26 @@ test("#14213 f32: the hero-height container query is gone; CIRCUIT DETAIL is out
   assert.ok(chipAt < shell.indexOf("</section>", infoEnd), "the chip stays in the hero section, a #sel-track-preview item");
 });
 
+test("the beside picker numbers column hides its native bar and keeps the pinned thumb colours (#16191)", async () => {
+  const { decl } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css");
+  const box = '#sel-inner:not([data-shape="tall"]) #sel-preview-info';
+  assert.equal(decl(sel, box, "overflow-y"), "auto");
+  assert.equal(decl(sel, box, "scrollbar-width"), "none", "ScrollFade paints the one thumb");
+  assert.equal(decl(sel, box, "scrollbar-color"), "var(--scroll-thumb) transparent");
+  assert.equal(decl(sel, box, "--scroll-thumb"), "var(--plate-line)");
+  assert.equal(decl(sel, box, "color-scheme"), "dark");
+  assert.equal(decl(sel, box + "::-webkit-scrollbar", "width"), "0");
+  assert.equal(
+    decl(sel, box + ".sf-scroll::before", "margin-bottom"),
+    "calc(-1 * var(--sf-h) - var(--gap) * 0.6)",
+    "the thumb's extra flex gap is cancelled",
+  );
+  assert.equal(decl(sel, "#sel-preview-info", "overflow-y"), null, "shapes that do not scroll the panel stay unscrolled");
+  assert.equal(decl(sel, "#select .pane, #sel-tracks, #sel-preview-info", "scrollbar-width"), "thin",
+    "the base panel keeps its thin native bar");
+});
+
 test("#14213 f33: the select foot stretches its buttons and CHANGE CAR's team line is one ellipsised line", async () => {
   const { decl } = await import("../helpers/css-rules.mjs");
   const sel = await cssOf("css/select.css");
