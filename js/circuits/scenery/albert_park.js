@@ -748,7 +748,7 @@
         addBox(out, vadd(ap.c, ap.u, 18), [3.0, 1.5, 0.3], [0.80, 0.18, 0.18], [ap.r, ap.u, ap.t]);
       }
 
-      const LAMP_COL = [0.96, 0.93, 0.70];
+      const LAMP_COL = SceneryLamps.lit([0.96, 0.93, 0.70], api.night);
       const POLE_COL = [0.35, 0.35, 0.37];
       const parkLamp = (kk, side, poleH, headLift, headSize) => {
         const a = anchor(kk, side, 11);

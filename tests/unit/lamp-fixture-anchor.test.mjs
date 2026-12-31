@@ -319,13 +319,14 @@ test("no circuit paints a lens halo with no fixture under it", () => {
 test("a circuit's ordinary masts and fill lights share one lamp colour", () => {
   // Each mast rolled sodium / halogen / halide / LED / fluorescent / work, and each fill light
   // orange, yellow or white: 14 circuits showed three or more kinds along one lap (#15282).
-  // Singapore's stadium ring leaves no gap, so it has no ordinary lamp to judge.
-  assert.deepEqual(survey().mixedHues.filter((m) => !m.startsWith("singapore: 0 hues")), [],
+  // Singapore's stadium ring and Jeddah's own posts leave no gap, so they have no ordinary lamp to judge.
+  assert.deepEqual(survey().mixedHues.filter((m) => !/^(singapore|jeddah): 0 hues/.test(m)), [],
     "one main lamp per circuit (SceneryLamps.lampMain, read off track.lampMain):\n  " + survey().mixedHues.join("\n  "));
 });
 
 test("fills between hand-placed fixtures match them", () => {
-  // Jeddah declares a warm lc but models LED posts; Albert Park's are sodium, Hungaroring's halogen.
+  // Jeddah declares a warm lc but models LED posts, one a station since #15283, so no fill is left to match;
+  // Albert Park's posts are sodium, Hungaroring's halogen.
   for (const [id, kind] of [["jeddah", "led"], ["albert_park", "sodium"], ["hungaroring", "halogen"]]) {
     const { track, L } = nightLights(id);
     const hand = new Set();
@@ -337,7 +338,7 @@ test("fills between hand-placed fixtures match them", () => {
       hand.add([3, 4, 5].map((c) => (L[o + c] / sum).toFixed(3)).join(","));
     }
     assert.equal(hand.size, 1, `${id}: one hand-placed hue`);
-    assert.deepEqual([...mainLampHues(L, track).keys()], [...hand], `${id}: the fills carry the ${kind} posts' hue`);
+    assert.deepEqual([...mainLampHues(L, track).keys()], id === "jeddah" ? [] : [...hand], `${id}: the fills carry the ${kind} posts' hue`);
   }
 });
 
@@ -503,4 +504,24 @@ test("one fill light stands between two sparse posts, so the night road keeps it
     const gap = Math.max(...ks.map((k, i) => (i + 1 < ks.length ? ks[i + 1] : ks[0] + t.n) - k)) * t.total / t.n;
     assert.ok(gap <= 38, `${id}: ${gap.toFixed(0)} m between two night lights`);   // posts alone: ~44 m and more
   }
+});
+
+test("Jeddah's own posts keep the coloured wall wash a street circuit has at night", () => {
+  // A hand-placed lamp has no edge washer unless it opts in with `spill`; Jeddah's posts all do (#15283).
+  const { track, L } = nightLights("jeddah");
+  const washers = (lights) => {
+    let count = 0;
+    for (let o = 0; o < lights.length; o += 15) {
+      for (const p of track.lampPosts) {
+        if (!p.spill) continue;
+        const k = p.k, w = (track.hw[k] + 2.5) * p.side;
+        if (Math.hypot(lights[o] - track.px[k] - track.rx[k] * w, lights[o + 1] - track.py[k] - 4.5,
+          lights[o + 2] - track.pz[k] - track.rz[k] * w) < 0.05) { count++; break; }
+      }
+    }
+    return count;
+  };
+  const without = { ...track, lampPosts: track.lampPosts.map((p) => ({ ...p, spill: false })) };
+  assert.ok(washers(L) >= 10, `${washers(L)} washers beside Jeddah's own posts`);
+  assert.equal(washers(LightTune().buildTrackLights(without)), 0, "no washer without the opt-in");
 });

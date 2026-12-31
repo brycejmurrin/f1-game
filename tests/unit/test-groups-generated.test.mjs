@@ -19,6 +19,7 @@ import { loadGroups, commandFor, expandedCommand, expandScript, expandScripts, f
 import { parseRunGroupArgs } from "../../tools/ci/run-group.mjs";
 import { TOOLING_FAST_FILES } from "../../tools/ci/tooling-fast.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { scaledMs } from "../helpers/load-scale.mjs";
 
 
 
@@ -144,14 +145,14 @@ if (result.signal) process.kill(process.pid, result.signal); else process.exitCo
     return target;
   };
   const run = (files, isolatedFiles) => spawnSync(process.execPath, [harness(files, isolatedFiles), "--test-name-pattern=selected contract", "--test-reporter=dot"],
-    { cwd: dir, encoding: "utf8", timeout: 20000 });
+    { cwd: dir, encoding: "utf8", timeout: scaledMs(20000) });
   return { dir, events, file, harness, run, history: () => fs.readFileSync(events, "utf8").trim().split("\n") };
 }
 
 test("generated Node phases forward npm filters everywhere, isolate both benchmarks, and preserve ordinary parallelism", t => {
   const f = nodeGroupFixture(t);
   const markerA = path.join(f.dir, "a"), markerB = path.join(f.dir, "b");
-  const rendezvous = (own, other) => `fs.writeFileSync(${JSON.stringify(own)}, "started"); const end = Date.now() + 10000;
+  const rendezvous = (own, other) => `fs.writeFileSync(${JSON.stringify(own)}, "started"); const end = Date.now() + ${scaledMs(10000)};
 while (!fs.existsSync(${JSON.stringify(other)}) && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
 assert.ok(fs.existsSync(${JSON.stringify(other)}), "ordinary pool lost parallelism");`;
   const a = f.file("ordinary-a", rendezvous(markerA, markerB)), b = f.file("ordinary-b", rendezvous(markerB, markerA));
@@ -185,7 +186,7 @@ test("interrupting a Node group forwards the signal and prevents later phases", 
   const child = spawn(process.execPath, [f.harness([ordinary, bench], [bench]), "--test-name-pattern=selected contract"], { cwd: f.dir, stdio: "ignore" });
   t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM"); });
   const exited = new Promise(resolve => child.on("close", (code, signal) => resolve({ code, signal })));
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + scaledMs(10000);
   // Wait for the start LINE, not the file: appendFileSync creates the file before it writes, so a
   // SIGTERM sent on existence alone can land in between and read [""] (CI run 44765026806, load 8.6).
   const started = () => fs.existsSync(f.events) && fs.readFileSync(f.events, "utf8").includes("waiting-bench:start\n");
@@ -200,7 +201,7 @@ test("isolated group wrappers refuse extra paths and separate option values befo
   const f = nodeGroupFixture(t), bench = f.file("bench");
   const harness = f.harness([bench], [bench]);
   for (const extra of [[bench], ["--test-name-pattern", "selected contract"], ["--"]]) {
-    const result = spawnSync(process.execPath, [harness, ...extra], { cwd: f.dir, encoding: "utf8", timeout: 10000 });
+    const result = spawnSync(process.execPath, [harness, ...extra], { cwd: f.dir, encoding: "utf8", timeout: scaledMs(10000) });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /extra test paths and separate option values unsupported; use --option=value/);
     assert.equal(fs.existsSync(f.events), false, "invalid forwarded arguments must launch no test phase");
@@ -275,7 +276,7 @@ test("run-group.mjs: npm-forwarded options reach every phase; the group must com
     [["test:smoke"], "run-group: test group test:smoke is a browser group, not node"],
     [[], "usage: node tools/ci/run-group.mjs test:<group> [--skip-tf] [--opt[=value] …]"]];
   for (const [args, firstLine] of refusals) {
-    const r = spawnSync(process.execPath, ["tools/ci/run-group.mjs", ...args], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+    const r = spawnSync(process.execPath, ["tools/ci/run-group.mjs", ...args], { cwd: ROOT, encoding: "utf8", timeout: scaledMs(60000) });
     assert.equal(r.status, 2, `${args.join(" ")}: ${r.stdout}${r.stderr}`);
     assert.equal(r.stderr.split("\n")[0], firstLine);
   }

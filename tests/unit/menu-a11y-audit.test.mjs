@@ -36,6 +36,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { flatRules } from "./css-flat.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
@@ -1640,6 +1641,12 @@ test("#14216 f39: rail-mode contents links (How to Play, Guide, History) are fla
   ];
   const got = rail.map(([rules, sel]) => [decl(rules, sel, "border-radius"), decl(rules, sel, "min-height")]);
   assert.deepEqual(got, [["var(--r-sm)", "var(--tap-min)"], ["var(--r-sm)", "var(--tap-min)"]], "rail corners and height");
+  // #15708: the 24px floor is for a mouse; a finger gets --tap on the same three rails.
+  const touch = [
+    [overlays, /^body:not\(\.desktop\) #howtoplay-inner\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #htp-contents a$/],
+    [career, /^body:not\(\.desktop\) #career-guide \.sheet\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #cg-contents a,\s*body:not\(\.desktop\) #career-history \.sheet\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #ch-contents a$/],
+  ];
+  assert.deepEqual(touch.map(([rules, sel]) => decl(rules, sel, "min-height")), ["var(--tap)", "var(--tap)"], "touch rail height");
   // Compact density turns a wide sheet back into a strip: no --r-sm contents-link rule may reach it.
   const leaks = [...overlays, ...career].filter((r) => /contents a\b/.test(r.selector) && /--r-sm/.test(r.decls.get("border-radius") || "") && !/:not\(\[data-density="compact"\]\)/.test(r.selector));
   assert.deepEqual(leaks.map((r) => r.selector), []);
@@ -1647,3 +1654,10 @@ test("#14216 f39: rail-mode contents links (How to Play, Guide, History) are fla
 });
 
 registerFinePointerHover14952Tests(test);
+
+test("an open pause fold scrolls inside the tool tray, never under the now-playing card (#15785)", () => {
+  const rule = flatRules(readCssSource("css/overlays.css")).find((r) => String(r[1]).endsWith("#pausemenu #pm-quick-doors:has(> details[open])"));
+  const decls = new Map((rule?.[2] ?? []).map((d) => d.split(/:\s*/)));
+  assert.equal(decls.get("min-height"), "0", "the grid track, not the fold, sizes the tray");
+  assert.equal(decls.get("overflow"), "hidden auto");
+});

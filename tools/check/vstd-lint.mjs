@@ -32,8 +32,8 @@
 //         about this tool: it catches one shape of the class and drags a reader
 //         within a line of the others.
 //
-// THE RULE, in one sentence: a `.speed` read compared with < <= > >= against a
-// numeric literal, an UPPER_SNAKE constant or a file-local `const name = <number>`
+// THE RULE, in one sentence: a `.speed` read (or a local or parameter that holds one, #14929) compared with < <= > >= against a
+// numeric literal, an all-caps constant (dotted or not) or a file-local `const name = <number>`
 // (#3009) is a violation unless the speed is wrapped in `vStd(...)`.
 //
 // Not every hit is a bug — a force, a divide-by-zero floor, a sign test and the
@@ -94,7 +94,8 @@ export function defaultFiles(root = ROOT) {
 export { maskNonCode as stripNonCode };
 
 // ── the matcher ───────────────────────────────────────────────────────────────
-const SPEED = /\.speed\b/g;
+// `.vx` / `.vz` are a body's world velocity: the same raw m/s under another name (#14929).
+const SPEED = /\.(?:speed|vx|vz)\b/g;
 // After the speed read: an optional `|| 0` default, then any closing parens that
 // were actually opened earlier in this statement — so `Math.abs(c.speed) > 8`,
 // `(c.speed || 0) > 8` and `(a.speed - b.speed) > 0.5` all reach the operator.
@@ -104,12 +105,14 @@ const DEFAULTED = /^\s*\|\|\s*0/;
 // with a label on it, and `c.speed > OT_MIN_SPEED` read raw (the A13 shape) went
 // unseen while only digits were matched. A constant that is a SCALE-aware
 // quantity (`REVERSE_MAX`, a flat -5 m/s) is approved in ALLOWED like a literal.
-const THRESHOLD = String.raw`(-?\d+(?:\.\d+)?(?![\w.])|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\w$.]))`;
+// #14929: a dotted path to one (`PC.OT_MIN_SPEED`) and a one-word all-caps name (`VMAX`) are the same number too.
+const THRESHOLD = String.raw`((?<![\w$.])-?\d+(?:\.\d+)?(?![\w.])|(?<![\w$.])(?:[A-Za-z_$][\w$]*\.)*(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z][A-Z0-9]+)(?![\w$.(]))`;
 const CMP_TAIL = String.raw`\s*(>=|<=|>|<)\s*(?:Math\.(?:abs|max|min)\(\s*)?[A-Za-z_$][\w$.]*$`;
 // Literal-first order: `15 < c.speed`.
 const matchers = (threshold) => ({
   fwd: new RegExp(String.raw`^(>=|<=|>|<)\s*` + threshold),
   back: new RegExp(threshold + CMP_TAIL),
+  backLocal: new RegExp(threshold + String.raw`\s*(>=|<=|>|<)\s*(?:Math\.(?:abs|max|min)\(\s*)?$`),
 });
 const BASE = matchers(THRESHOLD);
 
@@ -142,7 +145,66 @@ function fileMatchers(src) {
   const alt = names.map((n) => n.replace(/\$/g, "\\$")).join("|");
   return matchers(THRESHOLD.slice(0, -1) + String.raw`|(?<![\w$.])(?:` + alt + String.raw`)(?![\w$.(]))`);
 }
+
+// #14929 — the speed held in a LOCAL: `const v = c.speed; … v > 60`, `const { speed } = c`, `const { speed: v } = c`.
+// Narrow like numericConsts: the initialiser must be nothing but the raw read (an optional Math.abs / Math.max(0, …)
+// and `|| 0` around it), so `vStd(c.speed)` or any arithmetic on it is not an alias. The alias holds from its
+// declaration to the end of the block it is declared in, and an inner re-declaration of the name ends it.
+const RAW_READ = String.raw`(?:[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*\??\.(?:speed|vx|vz)|speed(?![\w$.(]))(?:\s*\|\|\s*0)?`;
+const RAW_INIT = String.raw`(?:Math\.abs\(\s*${RAW_READ}\s*\)|Math\.max\(\s*0\s*,\s*${RAW_READ}\s*\)|\(\s*${RAW_READ}\s*\)|\+?${RAW_READ})(?:\s*\|\|\s*0)?`;
+const ALIAS_DECL = new RegExp(String.raw`(?<![\w$.])([A-Za-z_$][\w$]*)\s*=\s*${RAW_INIT}\s*(?=[;,\n)])`, "g");
+// A PARAMETER called `speed` carries the caller's raw read into a helper (js/physics/brake-cue.js urgencyOf).
+const SPEED_PARAM = /\(([^()]*(?<![\w$.])speed(?![\w$])[^()]*)\)\s*(?:=>\s*)?\{/g;
+const NOT_A_FUNCTION = /(?<![\w$.])(?:if|while|for|switch|catch|with)\s*$/;
+const DESTRUCTURE = /(?:const|let|var)\s*\{([^{}]*)\}\s*=/g;
+function blockEnd(src, from) {
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth < 0) return i;
+  }
+  return src.length;
+}
+// The statement the name sits in must be a declaration: `v = c.speed` on a property or a plain assignment is not one.
+function isDeclaration(src, at) {
+  let depth = 0;
+  for (let i = at - 1; i >= 0; i--) {
+    const ch = src[i];
+    if (ch === ")" || ch === "]" || ch === "}") depth++;
+    else if (ch === "(" || ch === "[" || ch === "{") { if (depth === 0) return /(?:const|let|var)\s/.test(src.slice(i + 1, at)); depth--; }
+    else if (ch === ";" && depth === 0) return /^\s*(?:const|let|var)\s/.test(src.slice(i + 1, at));
+  }
+  return /^\s*(?:const|let|var)\s/.test(src.slice(0, at));
+}
+/** Every local that holds a raw speed: `{name, start, end}`, the offsets its uses are read in. */
+export function speedAliases(src) {
+  const out = [];
+  const add = (name, at) => {
+    const end = blockEnd(src, at);
+    const again = new RegExp(String.raw`(?:const|let|var)\s+` + name.replace(/\$/g, "\\$") + String.raw`(?![\w$])`, "g");
+    again.lastIndex = at;
+    const m = again.exec(src);
+    out.push({ name, start: at, end: m && m.index < end ? m.index : end });
+  };
+  let m;
+  SPEED_PARAM.lastIndex = 0;
+  while ((m = SPEED_PARAM.exec(src))) if (!NOT_A_FUNCTION.test(src.slice(Math.max(0, m.index - 12), m.index))) add("speed", m.index + m[0].length);
+  const inParam = out.slice();
+  ALIAS_DECL.lastIndex = 0;
+  while ((m = ALIAS_DECL.exec(src))) {
+    const bare = !/\.(?:speed|vx|vz)/.test(m[0]);
+    if (bare && !inParam.some((p) => m.index > p.start && m.index < p.end)) continue;
+    if (isDeclaration(src, m.index)) add(m[1], m.index + m[0].length);
+  }
+  DESTRUCTURE.lastIndex = 0;
+  while ((m = DESTRUCTURE.exec(src))) {
+    const p = /(?:^|,)\s*speed\s*(?::\s*([A-Za-z_$][\w$]*))?\s*(?:=[^,]*)?(?=,|$)/.exec(m[1].trim());
+    if (p) add(p[1] || "speed", m.index + m[0].length);
+  }
+  return out;
+}
 // Already normalised: `vStd(c.speed)` / `vStd(Math.abs(c.speed))`.
+const VSTD_OPEN = /vStd\(\s*(?:Math\.(?:abs|max|min)\(\s*)?$/;
 const VSTD_WRAP = /vStd\(\s*(?:Math\.(?:abs|max|min)\(\s*)?[A-Za-z_$][\w$.]*$/;
 // The property chain the `.speed` hangs off, walking back from it.
 const CHAIN = /[A-Za-z_$][\w$.]*$/;
@@ -174,7 +236,7 @@ export function speedLiteralViolations(files) {
   const hits = [];
   for (const [file, raw] of files) {
     const src = maskNonCode(raw);
-    const { fwd: CMP_NUM, back: NUM_CMP } = fileMatchers(src);
+    const { fwd: CMP_NUM, back: NUM_CMP, backLocal: NUM_CMP_LOCAL } = fileMatchers(src);
     const lines = raw.split("\n");
     const starts = [0];
     for (let i = 0; i < src.length; i++) if (src[i] === "\n") starts.push(i + 1);
@@ -183,12 +245,22 @@ export function speedLiteralViolations(files) {
       while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= idx) lo = mid; else hi = mid - 1; }
       return lo + 1;
     };
-    SPEED.lastIndex = 0;
+    // Every raw-speed read: the property itself, then each use of a local that holds one.
+    const reads = [];
     let m;
-    while ((m = SPEED.exec(src))) {
-      const start = m.index, end = m.index + m[0].length;
+    SPEED.lastIndex = 0;
+    while ((m = SPEED.exec(src))) reads.push({ start: m.index, end: m.index + m[0].length, tail: m[0] });
+    for (const al of speedAliases(src)) {
+      const use = new RegExp(String.raw`(?<![\w$.])` + al.name.replace(/\$/g, "\\$") + String.raw`(?![\w$(.:]|\s*=[^=])`, "g");
+      use.lastIndex = al.start;
+      while ((m = use.exec(src)) && m.index < al.end) {
+        if (/[*\/]\s*$/.test(src.slice(Math.max(0, m.index - 4), m.index))) continue;   // `v * v <= …`: a product, not a speed
+        reads.push({ start: m.index, end: m.index + m[0].length, tail: m[0], local: true });
+      }
+    }
+    for (const { start, end, tail, local } of reads) {
       const before = src.slice(Math.max(0, start - 400), start);
-      if (VSTD_WRAP.test(before)) continue;          // already pace-normalised
+      if ((local ? VSTD_OPEN : VSTD_WRAP).test(before)) continue;          // already pace-normalised
 
       let k = end;
       const dflt = DEFAULTED.exec(src.slice(end, end + 12));
@@ -201,9 +273,9 @@ export function speedLiteralViolations(files) {
         k = j; break;
       }
       const fwd = CMP_NUM.exec(src.slice(k, k + 48));
-      const back = NUM_CMP.exec(before);
+      const back = (local ? NUM_CMP_LOCAL : NUM_CMP).exec(before);
 
-      const chain = (CHAIN.exec(before) || [""])[0];
+      const chain = local ? "" : (CHAIN.exec(before) || [""])[0];
       // Render the whole operand, balancing back over any parens we skipped, so
       // the reported expression is the code a reader can grep for.
       let exprStart = start - chain.length;
@@ -218,7 +290,7 @@ export function speedLiteralViolations(files) {
       const operand = src.slice(exprStart, k).replace(/\s+/g, " ").trim();
       let expr = null;
       if (fwd) expr = `${operand} ${fwd[1]} ${fwd[2]}`;
-      else if (back) expr = `${back[1]} ${back[2]} ${chain}.speed`;
+      else if (back) expr = `${back[1]} ${back[2]} ${chain}${tail}`;
       if (!expr) continue;
 
       const line = lineAt(start);

@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { ROOT } from "./root.mjs";
 import { cleanEnv } from "./clean-env.mjs";
+import { scaledMs } from "./load-scale.mjs";
 export { ROOT };
 
 export const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
@@ -41,7 +42,7 @@ export function rpc(lines, env = {}) {
     input: lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") + "\n",
     env: { ...cleanEnv(), APEX_MCP_MOCK: "1", ...env },
     cwd: ROOT,
-    timeout: 15000,
+    timeout: scaledMs(15000),
     // Batched schema-contract probes publish every tool schema and hundreds
     // of typed refusals; keep the transport fixture bounded above 1 MiB.
     maxBuffer: 8 * 1024 * 1024,
@@ -62,7 +63,7 @@ export function callCli(name, args = {}, extraEnv = {}) {
       encoding: "utf8",
       env: { ...cleanEnv(), APEX_MCP_MOCK: "1", ...extraEnv },
       cwd: ROOT,
-      timeout: 15000,
+      timeout: scaledMs(15000),
     },
   );
   return r;

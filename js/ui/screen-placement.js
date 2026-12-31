@@ -155,8 +155,17 @@ window.ScreenPlacement = (function () {
   // used to drop it and leave max(floor, requested) uncapped.
   const stickCap = requested => 'min(' + requested + ',calc((100vw - var(--sal,0px) - var(--sar,0px)) / var(--pc-control-z,1)),' +
     'calc((100svh - var(--sat,0px) - var(--sab,0px)) / var(--pc-control-z,1) - var(--pc-label-space,0px)))';
-  function clampNode(node, axes, paint) {
+  // Content below a scroller's fold is reached by scrolling, so a scale alone never pulls it over the screen.
+  function scrolls(node, axis) {
+    for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(el)["overflow" + axis]) &&
+        (axis === "Y" ? el.scrollHeight > el.clientHeight + 1 : el.scrollWidth > el.clientWidth + 1)) return true;
+    }
+    return false;
+  }
+  function clampNode(node, moved, paint, scaled) {
     for (const name of SHIFT) node.style.removeProperty(name);
+    const axes = { x: moved.x || (scaled && !scrolls(node, "X")), y: moved.y || (scaled && !scrolls(node, "Y")) };
     for (let pass = 0; pass < 3; pass++) {
       const r = paintedRect(node, paint);
       if (!r.width && !r.height) return;
@@ -183,10 +192,10 @@ window.ScreenPlacement = (function () {
     const entry = clamped.get(id);
     if (!entry) return;
     for (const node of entry.nodes) if (!node.isConnected) { entry.nodes.delete(node); observer?.unobserve(node); }
-    for (const { target, axes, paint } of entry.regions) {
+    for (const { target, axes, paint, scaled } of entry.regions) {
       for (const node of document.querySelectorAll(target)) {
         if (!entry.nodes.has(node)) { entry.nodes.add(node); observer?.observe(node); }
-        clampNode(node, axes, paint);
+        clampNode(node, axes, paint, scaled);
       }
     }
   }
@@ -276,9 +285,10 @@ window.ScreenPlacement = (function () {
         zoom?.set(region, z);
       }
       const declarations = [];
-      if (fields.x || fields.y) {
+      // A scale alone can push a region past the edge too (#15708), so it takes the same shift and clamp as a move.
+      if (fields.x || fields.y || fields.scale) {
         declarations.push('translate:calc(' + ((fields.x || 0) / z) + 'vw + var(--sp-dx,0px)) calc(' + ((fields.y || 0) / z) + 'vh + var(--sp-dy,0px))');
-        moved.push({ target, axes: { x: !!(fields.x || fields.width), y: !!(fields.y || fields.height) },
+        moved.push({ target, axes: { x: !!(fields.x || fields.width), y: !!(fields.y || fields.height) }, scaled: !!fields.scale,
           paint: fields.diameter ? config.regions[region].diameter : null });
       }
       if (fields.diameter) {

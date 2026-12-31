@@ -3,6 +3,7 @@
  * PanelDock (js/ui/panel-dock.js) owns the state (edge top|bottom, folded), its one stored key, the drag clamp and
  * the snap, and the grip / fold buttons. Pins: the pure maths, persistence per panel id, the folded-height budget
  * at 852x393, a grip drag that never leaks a pointer to the stage underneath, and the CSS / caller wiring.
+ * Also the CSS that stands the driving controls down behind the replay dock and sizes its small controls (#15779).
  * No browser: a VM with mini-dom.
  *
  * Run: node --test tests/unit/panel-dock.test.mjs
@@ -14,6 +15,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { cssRules, rulesFor, declares } from "../helpers/css-rules.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const SRC = read("js/ui/panel-dock.js").replace(/^const PanelDock/m, "var PanelDock");
@@ -241,4 +243,32 @@ test("wiring: both panels attach through PanelDock, lazy, and their CSS folds to
   const missing = need.filter(([src, s]) => !src.includes(s)).map(([, s]) => s);
   if (manifest.indexOf('"js/ui/panel-dock.js"') > manifest.indexOf('"js/ui/photo-frame-editor.js",')) missing.push("LAZY_UI_PRESETS: panel-dock before its editor");
   assert.deepEqual(missing, []);
+});
+
+test("#15779: while the replay dock is up no driving control can be hit, and none of them moves", () => {
+  const rules = cssRules(read("css/touch-controls.css"));
+  const [gate, flag, ...more] = rulesFor(rules, /^body:has\(> #pm-replay-dock:not\(\[hidden\]\)\)/);
+  assert.ok(gate, "a rule keyed on the shown dock");
+  assert.equal(more.length, 0);
+  // WORK ON CAR, END SESSION and the strategy reply live in css/hud.css: they read the flag body carries meanwhile.
+  assert.deepEqual([...flag.decls], [["--replay-hides", "hidden"]]);
+  const hud = cssRules(read("css/hud.css"));
+  for (const sel of ["#hud-pit-actions", "#hud-strat"]) assert.ok(declares(hud, sel, "visibility", "var(--replay-hides, inherit)"), sel);
+  // Visibility alone: display, position or size here would change what BACK TO PAUSE restores.
+  assert.deepEqual([...gate.decls], [["visibility", "hidden"]]);
+  const covered = gate.selector.match(/:is\((.*)\)$/)[1].split(",").map((x) => x.trim());
+  const html = read("index.html");
+  const buttons = [...html.matchAll(/<button id="(btn-[a-z-]+|shift-[a-z]+|pausebtn)"( class="touchbtn)?/g)];
+  assert.ok(buttons.length >= 10, "read the shell's race buttons: " + buttons.length);
+  const live = buttons.filter((m) => !(m[2] ? covered.includes(".touchbtn") : covered.includes("#" + m[1]))).map((m) => m[1]);
+  assert.deepEqual(live, ["btn-cam"], "only the camera button stays: it re-frames the replay");
+  for (const sel of [".dock", "#tear-off-btn"]) assert.ok(covered.includes(sel), sel);
+});
+
+test("#15779: the replay dock's rate and moment picker are full targets, and an empty picker is not shown", () => {
+  const rules = cssRules(read("css/dialogs.css"));
+  assert.ok(declares(rules, "#pm-replay-dock #pm-replay-rate", "min-width", "max(44px, var(--tap))"));
+  assert.ok(declares(rules, "#pm-replay-tag", "min-height", "var(--tap-paint)"));
+  assert.ok(declares(rules, "#pm-replay-tag", "min-width", "min(9rem, 100%)"));
+  assert.ok(declares(rules, "#pm-replay-tag:empty", "display", "none"));
 });

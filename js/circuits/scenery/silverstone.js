@@ -129,6 +129,7 @@
       ];
       // emissive-window tones (bright warm amber for lit interiors)
       const LIT_WIN = [0.95, 0.82, 0.40];  // warm amber — Wing/tower lit windows
+      const LAMP_HEAD = SceneryLamps.lit(LIT_WIN, api.night);
       const LIT_COOL = [0.70, 0.85, 0.95]; // cool blue-white — upper control room
       const GLASS_WING = [0.16, 0.24, 0.32], WING_WHITE = [0.94, 0.95, 0.96];
       // Pit keep peaks at 30.1 m beyond the edge on the Hamilton Straight (a1 ≈
@@ -553,8 +554,8 @@
           // lamp column
           addCyl(out, la.c, 0.18, 12, [0.72, 0.74, 0.78], 6, [la.r, la.u, la.t]);
           addBox(out, vadd(la.c, la.u, 11.8), [0.28, 0.28, 5.4], [0.70, 0.72, 0.76], [la.r, la.u, la.t]);
-          addBox(out, vadd(vadd(la.c, la.t, -2.2), la.u, 11.6), [1.8, 0.6, 1.0], LIT_WIN, [la.r, la.u, la.t]);
-          addBox(out, vadd(vadd(la.c, la.t,  2.2), la.u, 11.6), [1.8, 0.6, 1.0], LIT_WIN, [la.r, la.u, la.t]);
+          addBox(out, vadd(vadd(la.c, la.t, -2.2), la.u, 11.6), [1.8, 0.6, 1.0], LAMP_HEAD, [la.r, la.u, la.t]);
+          addBox(out, vadd(vadd(la.c, la.t,  2.2), la.u, 11.6), [1.8, 0.6, 1.0], LAMP_HEAD, [la.r, la.u, la.t]);
         }
         // Copse corner lamp posts (s 0.02–0.07, right side)
         for (const [sLamp, distLamp] of [[0.03, 8], [0.05, 8], [0.07, 8]]) {
@@ -562,8 +563,8 @@
           if (onTrack(la.c[0], la.c[2], 1.2)) continue;
           addCyl(out, la.c, 0.18, 12, [0.72, 0.74, 0.78], 6, [la.r, la.u, la.t]);
           addBox(out, vadd(la.c, la.u, 11.8), [0.26, 0.26, 4.9], [0.70, 0.72, 0.76], [la.r, la.u, la.t]);
-          addBox(out, vadd(vadd(la.c, la.t, -2.0), la.u, 11.6), [1.6, 0.5, 0.9], LIT_WIN, [la.r, la.u, la.t]);
-          addBox(out, vadd(vadd(la.c, la.t,  2.0), la.u, 11.6), [1.6, 0.5, 0.9], LIT_WIN, [la.r, la.u, la.t]);
+          addBox(out, vadd(vadd(la.c, la.t, -2.0), la.u, 11.6), [1.6, 0.5, 0.9], LAMP_HEAD, [la.r, la.u, la.t]);
+          addBox(out, vadd(vadd(la.c, la.t,  2.0), la.u, 11.6), [1.6, 0.5, 0.9], LAMP_HEAD, [la.r, la.u, la.t]);
         }
       }
 

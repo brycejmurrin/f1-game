@@ -90,7 +90,7 @@ export { buildToolingFastPinIndex, guardsRanFiles, NARROWABLE_INFRA, NARROW_INFR
   CSS_SCAN_TEST_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
   buildDataDirReaders, selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster,
   HELPER_ROUTE_MAX, helperRoute, groupsRowDelta, GROUPS_READER_KEYS, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope, testsPinning,
-  PIN_IGNORE_RE, pinIgnorePrefixes } from "./tooling-fast-select.mjs";
+  PIN_IGNORE_RE, pinIgnorePrefixes, PIN_INDEX_CACHE_FILE, pinIndexStamp, loadCachedPinIndex } from "./tooling-fast-select.mjs";
 import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -1152,6 +1152,8 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
 
 /** The one-call floor wait a repeat --last names (#12857 m1). */
 export const AWAIT_COMMAND = "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await";
+/** --await used to poll every 2 s, so a 0-test empty diff still waited ~2 s after the child had already exited. */
+export const AWAIT_POLL_MS = 250;
 /** A second --last on the same live run within this window counts as a repeat. */
 export const LAST_REPEAT_MS = 5 * 60_000;
 
@@ -1186,7 +1188,7 @@ export const AWAIT_WAIT_BANNER = "next: the task notification wakes you; end the
 export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => liveFloorPid(), start = (a) => startBg(a),
   read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } },
   mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } },
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, pollMs = 2000, timeoutMs = 45 * 60_000, out = () => {} } = {}) {
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, pollMs = AWAIT_POLL_MS, timeoutMs = 45 * 60_000, out = () => {} } = {}) {
   const rel = path.isAbsolute(log) ? path.relative(ROOT, log) : log;
   const began = now();
   const first = read(log);

@@ -29,6 +29,7 @@
       const parkCol   = [[0.88, 0.38, 0.36], [0.35, 0.64, 0.86], [0.92, 0.82, 0.32], [0.52, 0.80, 0.50], [0.80, 0.46, 0.84]];
       // Emissive-warm tones for lamp heads and lit windows (reads as glowing at night)
       const lampWarm  = [1.00, 0.95, 0.72];   // warm sodium-lamp white
+      const lampHead  = SceneryLamps.lit(lampWarm, api.night);
       const litWin    = [0.96, 0.92, 0.62];   // lit window amber
       const neonRed   = [1.00, 0.22, 0.18];
       const neonBlue  = [0.18, 0.72, 1.00];
@@ -190,7 +191,7 @@
                     pz[lk] + track.rz[lk] * (-1) * (hw[lk] + ldist), 3)) continue;
         const lp = anchor(lk, -1, ldist), lb = [lp.r, lp.u, lp.t];
         addCyl(out, lp.c, 0.14, 9, steel, 5, lb);                          // pole
-        addBox(out, vadd(lp.c, lp.u, 9.4), [1.6, 0.5, 1.0], lampWarm, lb); // lamp head
+        addBox(out, vadd(lp.c, lp.u, 9.4), [1.6, 0.5, 1.0], lampHead, lb); // lamp head
       }
 
       // ── Amusement-park complex behind the wheel (sparse Motopia) ─────────────
@@ -314,7 +315,7 @@
                     pz[lk2] + track.rz[lk2] * (-1) * (hw[lk2] + ldist2), 3)) continue;
         const lp2 = anchor(lk2, -1, ldist2), lb2 = [lp2.r, lp2.u, lp2.t];
         addCyl(out, lp2.c, 0.12, 8, steel, 5, lb2);
-        addBox(out, vadd(lp2.c, lp2.u, 8.18), [1.4, 0.4, 0.9], lampWarm, lb2);
+        addBox(out, vadd(lp2.c, lp2.u, 8.18), [1.4, 0.4, 0.9], lampHead, lb2);
       }
 
       const RC_GAP = 38, BC_GAP = 46, HOSP_GAP = 58;
@@ -427,7 +428,7 @@
         const lk3 = Math.round(n * (0.97 + i * 0.007)) % n;
         const lp3 = anchor(lk3, STAND, 8), lb3 = [lp3.r, lp3.u, lp3.t];
         addCyl(out, lp3.c, 0.12, 9, steel, 5, lb3);
-        addBox(out, vadd(lp3.c, lp3.u, 9.18), [1.4, 0.4, 0.9], lampWarm, lb3);
+        addBox(out, vadd(lp3.c, lp3.u, 9.18), [1.4, 0.4, 0.9], lampHead, lb3);
       }
 
       // Pit-straight sponsor billboards (grandstand side)
@@ -884,7 +885,7 @@
                     pz[k] + track.rz[k] * side * (hw[k] + ldist), 2)) return;
         const lp4 = anchor(k, side, ldist), lb4 = [lp4.r, lp4.u, lp4.t];
         addCyl(out, lp4.c, 0.13, 9, steel, 5, lb4);
-        addBox(out, vadd(lp4.c, lp4.u, 9.18), [1.6, 0.4, 1.0], lampWarm, lb4);
+        addBox(out, vadd(lp4.c, lp4.u, 9.18), [1.6, 0.4, 1.0], lampHead, lb4);
       });
 
       stand(0.00,  STAND, 15, 52, { livery: "navy", tiers: 2, roof: "cantilever",

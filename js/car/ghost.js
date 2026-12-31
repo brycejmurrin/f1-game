@@ -47,6 +47,7 @@ const Ghost = (function () {
 
   // Browsing circuits reuses the parsed store. Storage notifications replace it.
   let storeCache = null;
+  let diskRaw;                   // the stored text storeForWrite parsed or writeStore wrote; never loadStore's, whose read may be cached
   let accessClock = Date.now();
   let repairQueued = false;
   let needsBudgetCheck = true;
@@ -91,13 +92,21 @@ const Ghost = (function () {
     g.x = indices.map(i => g.x[i]);
     return true;
   }
+  // An entry's text and size are kept until it changes, so a PB saved while driving serialises its own lap
+  // and not every circuit's (#15620 A2). Only touch() and thinTrace() write to a stored entry.
+  const _texts = new WeakMap();
+  function entryText(id, g) {
+    const hit = g && typeof g === "object" ? _texts.get(g) : null;
+    if (hit && hit.id === id && hit.used === g._used && hit.t === g.t) return hit;
+    const json = JSON.stringify(id) + ":" + JSON.stringify(g), text = { id, used: g?._used, t: g?.t, json, bytes: byteLength(json) };
+    if (g && typeof g === "object") _texts.set(g, text);
+    return text;
+  }
+  const storeText = (store) => "{" + Object.keys(store).map((id) => entryText(id, store[id]).json).join(",") + "}";
   function trimStore(store, detachTrace = false) {
-    // The result is write()'s options; with no whole-store `json` here, write() serialises once (#13723).
-    // Each entry is stringified once per call, not the whole store per step (#13695).
-    const sizes = new Map(), k = typeof TextEncoder === "function" ? 1 : 2;
-    // byteLength(JSON.stringify(store)): entries, n - 1 commas and the braces (short by one brace when empty).
-    const total = () => Object.keys(store).reduce((size, id) => size + k + (sizes.get(id)
-      ?? sizes.set(id, byteLength(JSON.stringify(id) + ":" + JSON.stringify(store[id]))).get(id)), k);
+    const k = typeof TextEncoder === "function" ? 1 : 2;
+    // byteLength(storeText(store)): entries, n - 1 commas and the braces (short by one brace when empty).
+    const total = () => Object.keys(store).reduce((size, id) => size + k + entryText(id, store[id]).bytes, k);
     if (total() <= MAX_STORE_BYTES) return { changed: false };
     let changed = false;
     for (const id of Object.keys(store)) {
@@ -112,7 +121,7 @@ const Ghost = (function () {
     const last = oldest[0];
     // A candidate deletion shares the surviving trace with the live cache until the write commits.
     if (detachTrace && last) store[last] = { ...store[last] };
-    while (last && total() > MAX_STORE_BYTES && thinTrace(store[last])) changed = sizes.delete(last);   // thinned: re-measure
+    while (last && total() > MAX_STORE_BYTES && thinTrace(store[last])) changed = true;
     if (last && total() > MAX_STORE_BYTES) {
       delete store[last];
       changed = true;
@@ -129,7 +138,7 @@ const Ghost = (function () {
       needsBudgetCheck = false;
       const repaired = trimStore(store);
       if (!repaired.changed) return;
-      const result = GameStore.store.write(STORE_KEY, store, repaired);
+      const result = writeStore(store);
       if (!result.durable) Log.warn("car", "ghost budget repair is session-only");
     };
     // loadTrack selects the plain circuit first; time-trial records.begin()
@@ -171,6 +180,7 @@ const Ghost = (function () {
     if (change.clear) {
       pending.clear();
       storeCache = null;
+      diskRaw = undefined;
       best = null;
       return;
     }
@@ -179,15 +189,27 @@ const Ghost = (function () {
     queueRepair();
   }
   // A pagehide or idle write can beat another page's queued storage event.
+  // The text is compared first: unchanged, the parsed copy still stands and no circuit is parsed again.
   function storeForWrite() {
-    try { return rebaseStore(JSON.parse(localStorage.getItem(KEY))); }
-    catch { return loadStore(); }
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (storeCache && raw === diskRaw) return storeCache;
+      const fresh = JSON.parse(raw);
+      diskRaw = raw;
+      return rebaseStore(fresh);
+    } catch { return loadStore(); }
+  }
+  function writeStore(store, options) {
+    const json = storeText(store), result = GameStore.store.write(STORE_KEY, store, { ...options, json });
+    if (result.durable) diskRaw = json;
+    return result;
   }
   if (typeof GameStore.store.subscribe === "function") GameStore.store.subscribe(onStoreChange);
   function saveStore(store) {
     storeCache = store;
     needsBudgetCheck = false;
-    return GameStore.store.write(STORE_KEY, store, trimStore(store));
+    trimStore(store);
+    return writeStore(store);
   }
 
   // Canonical JSON is collision-free and stable across object insertion order.
@@ -406,7 +428,8 @@ const Ghost = (function () {
     const matches = key => id == null || key === id || (contextPrefix != null && key.startsWith(contextPrefix));
     const next = id == null ? {} : { ...storeForWrite() };
     for (const key of Object.keys(next)) if (matches(key)) delete next[key];
-    if (!GameStore.store.write(STORE_KEY, next, { ...trimStore(next, true), requireDurable: true }).durable) return false;
+    trimStore(next, true);
+    if (!writeStore(next, { requireDurable: true }).durable) return false;
     storeCache = next;
     for (const key of pending.keys()) if (matches(key)) pending.delete(key);
     if (id == null || (storageId != null && matches(storageId))) best = null;

@@ -15,7 +15,7 @@
  * The P1/P2 tests drive the coach's own mark()/retry(), so they fail on a tree
  * without the registry. The guard fails on a car object field nobody classified.
  *
- * Run: node --test tests/unit/sim-state-vm.test.mjs   (~40 s, one boot)
+ * Run: node --test tests/unit/sim-state-vm.test.mjs   (~50 s: one shared boot, two per warmCarStep circuit)
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -169,3 +169,62 @@ test("the RNG part puts the sim stream back where it was", () => {
     assert.equal(g.G.simSeed(undefined, true), pos);
   });
 });
+
+// ── warmCarStep (js/game.js, #15620 S1) ─────────────────────────────────────
+// The first driven step compiled the whole car model in the frame after green, so copies of the AI field run it once
+// under the entry cover. The same seed with and without that run must hold the same captured state throughout.
+/** Boot, enter a race and drive it from the lights; `warm: false` refuses the copies, so nothing is warmed. */
+async function drive(track, wx, warm) {
+  const g = await createGame({});
+  try {
+    const seen = { copies: 0, warns: [] };
+    g.ctx.__warmSeen = seen; g.ctx.__warmOn = warm;
+    // The first capture in a race entry is the warm's: SimState arrives with the race bundle, so wrap it on assignment.
+    vm.runInContext(`(() => {
+      const warn = Log.warn; Log.warn = function (tag, msg, e) { if (msg === "car step warm") __warmSeen.warns.push(String(e && e.message)); return warn.apply(this, arguments); };
+      let real = typeof SimState !== "undefined" ? SimState : undefined;
+      const wrap = (s) => s && { ...s, captureCar(...a) { __warmSeen.copies++; if (!__warmOn) throw new Error("warm off"); return s.captureCar(...a); } };
+      let cur = wrap(real);
+      Object.defineProperty(globalThis, "SimState", { configurable: true, get: () => cur, set: (v) => { cur = wrap(v); } });
+    })()`, g.ctx);
+    g.apex.race(track, "day", wx);
+    await g.settleAsync(() => g.apex.info().state === "count" && g.apex.info().track === track);
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));   // the entry body runs on past setState("count")
+    const digest = () => {
+      const cars = g.G.cars, snap = vm.runInContext("SimState", g.ctx).capture(g.G), seenObjects = new Set();
+      const plain = (v) => {
+        if (typeof v === "number") return Object.is(v, -0) ? "-0" : Number.isFinite(v) ? v : String(v);
+        if (v == null || typeof v !== "object") return typeof v === "function" ? "fn" : v === undefined ? "undef" : v;
+        if (cars.includes(v)) return "car" + cars.indexOf(v);
+        if (v === g.G.track) return "track";   // built before the race; its build log holds wall-clock times
+        if (seenObjects.has(v)) return "seen";   // shared configuration hangs off every car
+        seenObjects.add(v);
+        if (ArrayBuffer.isView(v) || Array.isArray(v)) return Array.from(v, (x) => plain(x));
+        return Object.fromEntries(Object.keys(v).sort().map((k) => [k, plain(v[k])]));
+      };
+      return JSON.stringify({ parts: plain(snap.parts), info: g.apex.info().state });
+    };
+    const marks = [digest()];
+    let count = 0;
+    while (g.apex.info().state === "count" && count++ < 1200) g.step(1);
+    assert.equal(g.apex.info().state, "race", "the lights went out");
+    marks.push(digest());
+    for (const n of [1, 599]) { g.step(n); marks.push(digest()); }
+    return { marks, count, seen, ai: g.G.cars.filter((c) => !c.human && !c.isPlayer).length };
+  } finally { g.close(); }
+}
+
+for (const [track, wx] of [["monza", "dry"], ["monaco", "rain"]]) {
+  test(`${track} (${wx}): warming the car step under the cover changes no car, clock or random draw`, async () => {
+    const off = await drive(track, wx, false), on = await drive(track, wx, true);
+    assert.deepEqual(off.seen.warns, ["warm off"], "the control run warmed nothing");
+    assert.deepEqual(on.seen.warns, [], "the warm ran to its end");
+    assert.ok(on.ai > 10); assert.equal(on.seen.copies, on.ai, "every AI car was copied, once");
+    assert.equal(on.count, off.count, "the lights held for the same steps");
+    ["under the lights", "at green", "one step in", "ten seconds in"].forEach((when, i) => {
+      if (on.marks[i] === off.marks[i]) return;
+      let at = 0; while (on.marks[i][at] === off.marks[i][at]) at++;
+      assert.fail(`${when}: …${off.marks[i].slice(Math.max(0, at - 120), at + 40)}… became …${on.marks[i].slice(at, at + 40)}…`);
+    });
+  });
+}

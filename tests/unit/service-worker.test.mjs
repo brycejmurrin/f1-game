@@ -406,6 +406,25 @@ test("every LAZY_CAM_EDITOR file is excluded from install or named as allowed", 
   assert.deepEqual(LAZY_CAM_EDITOR.filter((f) => fetched.has(f)), allowed);
 });
 
+// #14975 E2: a wider isRuntimeOnlyOptional dropped js/career/, js/data/ or js/net/ from the offline install unnoticed.
+test("every seeded js file outside the named doors is in the cache after install", async () => {
+  const M = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  // Doors a race session never opens (sw.js isRuntimeOnlyOptional). A new exclusion is a decision: name it here.
+  const doors = new Set([...M.DEFERRED.webgpu, ...M.LAZY_EDITOR, ...M.LAZY_XR,
+    "js/lighting/tuner-panel.js", "js/camera/tuner-panel.js", "js/camera/flyby-editor.js"]);
+  const kept = ["bahrain", "monza"].map((id) => `js/circuits/scenery/${id}.js`);   // no recents: the default and first race
+  const seed = SW_SOURCE.slice(SW_SOURCE.indexOf("const optional = new Set(["), SW_SOURCE.indexOf("/@gen-shell:sw-optional"));
+  const seeded = [...new Set([...seed.matchAll(/^\s*"(js\/[^"?]+\.js)"/gm)].map((m) => m[1]))];
+  for (const dir of ["js/career/", "js/data/", "js/net/", "js/race/", "js/audio/"]) {
+    assert.ok(seeded.some((f) => f.startsWith(dir)), `the seed was read: it lists ${dir}`);
+  }
+  const h = createHarness({ fetchImpl: installFetch() });
+  await h.lifecycleEvent("install").done();
+  const cached = new Set([...h.stores.get("apex26-321").keys()].map((k) => new URL(k, `${ORIGIN}/`).pathname.slice(1)));
+  const skipped = (f) => doors.has(f) || (f.startsWith("js/circuits/scenery/") && !kept.includes(f));
+  assert.deepEqual(seeded.filter((f) => cached.has(f) === skipped(f)), [], "seeded files on the wrong side of the offline install");
+});
+
 test("default-off vendors are omitted from the optional precache seed", () => {
   // Rapier (debris opt-in), jsQR (QR scan), trystero (room code) used to ride
   // the install pool (~2.5 MB). They stay reachable via fetch-miss cache.put.

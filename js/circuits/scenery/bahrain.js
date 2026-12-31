@@ -172,7 +172,7 @@
         for (const y of [2.375, 3.525]) {
           for (const dz of [-1.85, 0, 1.85]) {
             addBox(out, vadd(vadd(vadd(top, a.u, y), a.r, toward * 0.375), a.t, dz),
-              [0.35, 1.05, 1.6], FLOOD, b);
+              [0.35, 1.05, 1.6], SceneryLamps.lit(FLOOD, api.night), b);
           }
         }
       };
@@ -199,7 +199,7 @@
         for (const armOff of [-2.4, 2.4]) {
           const arm = vadd(vadd(top, a.t, armOff), a.r, -side * 2.0);
           addBox(out, arm, [4.2, 0.45, 0.70], STEEL, b);
-          addBox(out, vadd(arm, a.r, -side * 1.5), [2.0, 0.70, 1.4], FLOOD, b);
+          addBox(out, vadd(arm, a.r, -side * 1.5), [2.0, 0.70, 1.4], SceneryLamps.lit(FLOOD, api.night), b);
         }
         addBox(out, top, [1.6, 1.1, 5.2], [0.22, 0.22, 0.26], b);
         if (wantPool) addBox(out, vadd(a.c, a.u, 0.14), [10.0, 0.22, 10.0], POOL, b);
@@ -1184,7 +1184,7 @@
           if (onTrack(fc[0], fc[2], 24)) continue;
           fc[1] = groundAt(fc[0], fc[2], { fallback: fc[1] }) - 0.1;
           addCyl(out, fc, 0.55, 28, [0.72, 0.72, 0.74], 6, pb);
-          addBox(out, vadd(fc, p.u, 28.5), [4.4, 1.0, 1.6], FLOOD, pb);
+          addBox(out, vadd(fc, p.u, 28.5), [4.4, 1.0, 1.6], SceneryLamps.lit(FLOOD, api.night), pb);
         }
       })();
 

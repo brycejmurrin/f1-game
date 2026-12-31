@@ -278,20 +278,11 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   flex-wrap: wrap;
   max-width: 100%;
 }
-/* In the narrow landscape dock, wrapping after the select strands the
-   next arrow below the fold. Keep the two step buttons together. */
-@media (max-width: 640px) and (orientation: landscape) {
-  #ps-review-frame > div > div:has(> select) {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  #ps-review-frame select { grid-area: 1 / 1 / 2 / -1; justify-self: center; }
-  #ps-review-frame button[data-step] { width: 100%; }
-}
 body.photo-mode.photo-studio-open:has(> #photo-studio[data-review="true"]) > #photo-controls { visibility: hidden; }
 @media (max-height: 500px) and (min-width: 641px) {
   #photo-studio[data-review="true"] #ps-panel { width: min(580px, calc(78 * var(--vwz))); }
   #ps-group-photo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
-  #ps-review-title { grid-column: 1 / -1; }
+  #ps-review-title, #ps-export-row { grid-column: 1 / -1; }
   #ps-preview { max-height: 44svh; }
   #ps-panel { width: calc(34 * var(--vwz)); }
   body.photo-studio-open { --ps-dock-px: calc(34vw + var(--safe-r)); }
@@ -305,5 +296,20 @@ body.photo-mode.photo-studio-open:has(> #photo-studio[data-review="true"]) > #ph
      dock reservation the sticks are placed from must be 300 * --ui-scale, or the
      LOOK stick sits 16-24 px under the panel on every touch device (gap 18). */
   body.photo-studio-open { --ps-dock-px: calc(min(300px * var(--ui-scale), 38vw) + var(--safe-r)); }
+}
+/* #15806 a narrow landscape dock (Bryce's UI size on 852 px) is one column:
+   side by side, the photo and the frame row each got half a panel and the
+   ‹ value › arrows stacked. The panel's own width decides, not the window's.
+   Keep the two step buttons together under the value. */
+@media (orientation: landscape) {
+  @container sheet (max-width: 400px) {
+    #ps-group-photo { grid-template-columns: minmax(0, 1fr); }
+    #ps-review-title, #ps-export-row { grid-column: 1; }
+    #ps-review-frame > div > div:has(> select) {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #ps-review-frame select { grid-area: 1 / 1 / 2 / -1; justify-self: center; }
+    #ps-review-frame button[data-step] { width: 100%; }
+  }
 }
 }

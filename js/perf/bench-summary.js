@@ -38,6 +38,17 @@ const BenchSummary = (function () {
     const three = leg.backend ? leg.backend === "three" : /three\.js/i.test(leg.engine || "");
     return (three ? "tlx" : leg.api === "webgpu" ? "wgx" : "glx") + "/" + leg.api;
   }
+  // A leg's name says what DREW it (#15635 M9): "Lap WEBGPU" that fell back reads "Lap WEBGL2 (planned WEBGPU)", and a
+  // leg with no path in its name, or the right API on another engine, gains "(ran GLX/WEBGL2)". No API yet: as planned.
+  function legLabel(leg) {
+    const { label, path, api } = leg;
+    if (!label || !api) return label;
+    if (path && path !== api) {
+      const plan = path.toUpperCase(), ran = api.toUpperCase();
+      return (label.includes(plan) ? label.replace(plan, ran) : label + " " + ran) + " (planned " + plan + ")";
+    }
+    return leg.rendererMismatch || leg.fallbackWhy ? label + " (ran " + rendererKey(leg).toUpperCase() + ")" : label;
+  }
   // Per path: the median over its finished legs of every phase's p50/p95, the fill slope, mirror cost and entry times.
   function summarize(legs) {
     const out = {};
@@ -72,17 +83,18 @@ const BenchSummary = (function () {
     const rows = [];
     for (const leg of legs || []) {
       if (!leg || !SCENE_KINDS.includes(leg.kind)) continue;
-      if (leg.state !== "done") { rows.push({ label: leg.label, state: leg.state, reason: leg.reason || null }); continue; }
+      const label = legLabel(leg);
+      if (leg.state !== "done") { rows.push({ label, state: leg.state, reason: leg.reason || null }); continue; }
       const coldMs = leg.entry && leg.entry.cold ? (leg.entry.cold.buildMs != null ? leg.entry.cold.buildMs : leg.entry.cold.goMs) : null;
       const many = leg.kind === "garage" || leg.kind === "livery";
       for (const st of leg.steps || []) {
-        rows.push({ label: many ? leg.label + " · " + st.id : leg.label, state: "done",
+        rows.push({ label: many ? label + " · " + st.id : label, state: "done",
           p50: st.p50, p95: st.p95, p99: st.p99, fps: st.fps, missedPerMin: st.missedPerMin, hitchMsPerS: st.hitchMsPerS, n33: st.n33, n50: st.n50, links: st.links, pipes: st.pipes, coldMs,
           time: st.lapS != null ? st.lapS + " s" : st.editMs != null ? st.editMs + " ms" : null });
       }
       if (leg.kind === "livery" && leg.mem) {
         const g = leg.mem.growth || {}, f = (k, name) => (g[k] != null ? name + " " + (g[k] > 0 ? "+" : "") + g[k] : null);
-        rows.push({ label: leg.label + " · GPU growth", state: "growth",
+        rows.push({ label: label + " · GPU growth", state: "growth",
           reason: [f("textures", "textures"), f("geometries", "geometries"), f("sticky", "sticky geo"), f("texMB", "texture MB"), f("flapSets", "flap sets")].filter(Boolean).join(" · ") || "no counters on this renderer" });
       }
     }
@@ -126,7 +138,7 @@ const BenchSummary = (function () {
     return setting + ". The 95th-percentile interval between rendered frames improved by " + r2(rows[0]) + " ms in dry daylight and " + r2(rows[1]) + " ms on a wet night.";
   }
 
-  return { OVER_MS, missed, pacing, overs, growth, summarize, scenes, graphicsAdvice };
+  return { OVER_MS, missed, pacing, overs, growth, legLabel, summarize, scenes, graphicsAdvice };
 })();
 
 Object.freeze(BenchSummary);

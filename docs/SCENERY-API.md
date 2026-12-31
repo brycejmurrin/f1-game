@@ -134,7 +134,7 @@ offset band's own clearance — the 4.8 m minimum applies to each band, and the
 prop-over-road audits still ignore anything above 5.0 m.
 
 **`lampPost(spec)`** — `{ pos:[x,y,z], k?, side?, kind?, aim?, energy?, radius?,
-always? }`. The generic mast pass owns every ordinary lamp on every circuit and
+always?, spill? }`. The generic mast pass owns every ordinary lamp on every circuit and
 emits one point light per exported mast lens. `lampPost` covers the case it
 cannot: a luminaire the circuit had to model by hand because no mast could stand
 there (a tunnel soffit, a canopy underside, a portal reveal). Hand back the world
@@ -143,6 +143,8 @@ rule as every other lamp — no light without something visible emitting it.
 
 - `pos` is a RAW WORLD position, like the `px`/`py`/`pz` arrays, and is *not*
   remapped by the reversed-lap wrapper.
+- `spill: true` marks an ordinary street post: on a street circuit one in ten may also
+  wash the wall beside it in signage colour at night, as the shared masts do.
 - `kind` names an entry in track-lights.js's internal `LAMP_KINDS` table (`led`,
   `fluor`, `halide`, `sodium`, …) and
   sets colour, cone and volumetric weight, exactly as for a mast.
@@ -152,12 +154,14 @@ rule as every other lamp — no light without something visible emitting it.
 - `always: true` marks a fixture that burns in daylight. Ordinary lamps only
   reach the shader once the session is dark; these are baked into a separate set
   that a bright session still uploads, for the places the sun cannot reach.
-- Capped at 160 fixtures per circuit (`CUSTOM_LAMP_CAP`, `js/track/scenery/lamps.js`), trimmed
+- Capped at 320 fixtures per circuit (`CUSTOM_LAMP_CAP`, `js/track/scenery/lamps.js`), trimmed
   priority-aware once the scenery has run.
+- Paint the head through `SceneryLamps.lit(colour, api.night)`, registered or not: the colour as given
+  at night, the same hue far over white by day, so it looks switched on in the sun.
 
 **`floodMast` light registration.** Shared `floodMast` / `floodMastRing` register
 a `flood_bank` (cool) or `halogen` (warm) lens into `track.lampPosts` by default,
-on a separate 512-cap mast-lamp budget (not the 160 `lampPost` cap). Pass
+on a separate 512-cap mast-lamp budget (not the 320 `lampPost` cap). Pass
 `opts.light: false` when the mast is accent geometry on top of the generic
 `"lamps"` dressing pass — otherwise the same stretch gets two light
 sources. Circuits that exclude `"lamps"` / `"lighting"` and use `floodMastRing`
@@ -339,7 +343,7 @@ alias; `"lighting"` matches either:
 dressingExclusions: [
   { kinds: ["city", "lamps"], s0: 0.12, s1: 0.24, side: 1 },
   { kind: "foliage", s0: 0.92, s1: 0.08 }, // wraparound, both sides
-  { kind: "lamps", s0: 0, s1: 1 },         // suppress generic night masts
+  { kind: "lamps", s0: 0, s1: 1 },         // no generic masts: this lap hangs its own lamps
   { kind: "lighting", s0: 0.40, s1: 0.55 }, // same family (alias umbrella)
 ]
 ```
@@ -349,9 +353,10 @@ pass draws street-style posts / flood banks (keyed off `fz.lamp`) and fills
 `track.lampPosts`. **Every circuit has posts all round the lap, at every time of
 day**, on one layout: ~22 m apart, or ~44 m on a `lamp: "none"` (daylight)
 circuit, where night adds one fixture-less fill light between two posts. A
-blocked station moves to the other side or a near node; only a `"lamps"` /
-`"lighting"` exclusion or a reserved footprint leaves a gap
-(`tests/unit/lamp-posts-all-round.test.mjs` names the ones over 200 m). The lens
+blocked station moves to the other side or a near node. A `"lamps"` / `"lighting"`
+exclusion keeps the masts off only while the road still has a post, generic or
+hand-placed, every 200 m: a longer empty stretch gets posts anyway
+(`tests/unit/lamp-posts-all-round.test.mjs`, no exceptions). The lens
 is painted over white by day too, so the heads look lit in the sun; the lamps
 throw no road light in full daylight. Bespoke `floodMast` / `lampPost` register into the same list.
 `streetLamp` is engine-internal only — it is NOT on the scenery `api`

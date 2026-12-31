@@ -677,12 +677,12 @@ function buildTeamOptions(optsEl, team) {
   }
 }
 
-// BACK stays only when DONE is a different door (RACE SETUP from #select).
+// BACK stays only when DONE is a different door (the #select picker's forward button, whatever it is labelled).
 // Title / career / pit / lobby: the labelled dismiss is the one foot action.
 function syncGarageExitChrome() {
   const root = $("carsetup"), done = $("cs-done");
   if (!root || !done) return;
-  if (done.textContent === "RACE SETUP") root.removeAttribute("data-cs-exit");
+  if (done.dataset.door === "select") root.removeAttribute("data-cs-exit");
   else root.setAttribute("data-cs-exit", "one");
 }
 

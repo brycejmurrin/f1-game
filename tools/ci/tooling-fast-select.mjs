@@ -8,6 +8,7 @@
 // Carved out of tooling-fast.mjs (#7935 m6, Bryce's `decision:` c7320610047): the runner and the selection had
 // become one 1,900-line file whose two halves change for different reasons.
 import { gitOut, gitRun } from "../lib/git-run.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,7 @@ import { DOCS_FAST_TEST_FILES } from "./docs-fast-tests.mjs";
 import { readImpactPins, pinKeyMatches } from "../lib/impact-map.mjs";
 import { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, shardsCoveringFiles, topicalPool, RATCHET_FRAGMENT, isPlanNeutralData }
   from "./lib/node-floor.mjs";
+import { sweepFiles, sweepSeconds } from "./sweep-shards.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -222,9 +224,70 @@ function impactUnitPins(changed, fragments) {
   return [...hit].sort();
 }
 
+/** Disk cache for the default pin index. `--await` builds the index in the parent and again in the child, and a
+ *  docs-only or leaf `--changed` run otherwise pays ~1 s of source scans before any test starts. Stamp is mtime+size
+ *  of the indexed tests, their helpers, and js/ (module globals). A miss rebuilds; a write failure is ignored. */
+export const PIN_INDEX_CACHE_FILE = path.join(ROOT, "artifacts/cache/tooling-fast-pin-index.json");
+
+function walkRelFiles(root, rel, pred, out = []) {
+  let ents = [];
+  try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return out; }
+  for (const e of ents) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) walkRelFiles(root, r, pred, out);
+    else if (pred(r)) out.push(r);
+  }
+  return out;
+}
+
+/** Content stamp for the pin-index cache. Pure over the tree's stats. */
+export function pinIndexStamp(files, root = ROOT) {
+  const extra = [
+    ...walkRelFiles(root, "tests/helpers", (f) => /\.(?:m?js|cjs)$/.test(f)),
+    ...walkRelFiles(root, "js", (f) => f.endsWith(".js")),
+  ];
+  const all = [...new Set([...files, ...extra])].sort();
+  const h = createHash("sha256");
+  h.update("pin-index-v1\n");
+  for (const f of all) {
+    try {
+      const st = fs.statSync(path.join(root, f));
+      h.update(`${f}\0${st.mtimeMs}\0${st.size}\n`);
+    } catch {
+      h.update(`${f}\0missing\n`);
+    }
+  }
+  return h.digest("hex");
+}
+
+function mapToCache(map) {
+  return Object.fromEntries([...map.entries()].map(([k, set]) => [k, [...set].sort()]));
+}
+
+function cacheToMap(obj) {
+  return new Map(Object.entries(obj).map(([k, arr]) => [k, new Set(arr)]));
+}
+
+/** Load the pin index from `cachePath` when the stamp matches; otherwise build and rewrite the cache. */
+export function loadCachedPinIndex(files, { root = ROOT, cachePath = PIN_INDEX_CACHE_FILE } = {}) {
+  const stamp = pinIndexStamp(files, root);
+  try {
+    const raw = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    if (raw && raw.stamp === stamp && raw.map && typeof raw.map === "object") return cacheToMap(raw.map);
+  } catch { /* miss */ }
+  const map = buildToolingFastPinIndex(files, root);
+  try {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const temp = `${cachePath}.${process.pid}.${randomUUID()}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({ stamp, map: mapToCache(map) }));
+    fs.renameSync(temp, cachePath);
+  } catch { /* a cache; selection still works from the in-memory map */ }
+  return map;
+}
+
 function pinIndex() {
   // The floor plus the always-on topical pool: --changed may select either.
-  if (!_pinIndex) _pinIndex = buildToolingFastPinIndex([...TOOLING_FAST_FILES, ...topicalPool()]);
+  if (!_pinIndex) _pinIndex = loadCachedPinIndex([...TOOLING_FAST_FILES, ...topicalPool()]);
   return _pinIndex;
 }
 
@@ -1094,24 +1157,110 @@ function helpersNaming(rel, root = ROOT) {
   }).map((n) => `tests/helpers/${n}`);
 }
 
-/** The tools/ scripts whose code names `rel` as a quoted literal (`path.join(ROOT, "tests/data/<name>.json")`). */
-function toolsNaming(rel, root = ROOT) {
-  const out = [];
-  const lits = [`"${rel}"`, `'${rel}'`, `\`${rel}\``];
-  const walk = (dir) => {
-    let ents = [];
-    try { ents = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (_) { return; }
-    for (const e of ents) {
-      const p = `${dir}/${e.name}`;
-      if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); continue; }
-      if (!/\.(m?js|cjs)$/.test(e.name)) continue;
-      let src = "";
-      try { src = stripJsComments(fs.readFileSync(path.join(root, p), "utf8")); } catch (_) { continue; }
-      if (lits.some((l) => src.includes(l))) out.push(p);
+/** Every .js/.mjs/.cjs under `dir`, repo-relative. */
+function scriptsUnder(dir, root = ROOT) {
+  let ents = [];
+  try { ents = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (_) { return []; }
+  return ents.flatMap((e) => e.isDirectory() ? (e.name === "node_modules" ? [] : scriptsUnder(`${dir}/${e.name}`, root))
+    : /\.(m?js|cjs)$/.test(e.name) ? [`${dir}/${e.name}`] : []).sort();
+}
+
+/* WHO READS A tests/data FILE (#15890). The pin index only sees a path written as one string, so 54 of 177 data files
+ * counted as unread, ran the whole floor and kept their PR out of every shared train. This index also reads
+ *   - a path in pieces inside ONE join()/resolve() call: path.join(ROOT, "tests", "data", "x.json"). An array's
+ *     ["tests/data", "x.json"].join("/") is no read: selector tests use it to name a file without pinning it;
+ *   - a tests/data SUBdirectory with a file name (or a `worker-${x}.jsonl` template with a fixed prefix) quoted in the
+ *     same source, or listed by that source (readdirSync on the literal or on a const built from it).
+ * The tests/data root by itself never vouches for a file: an unread one must still select the full suite. */
+const STRING_RE = /"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'|`((?:\\.|[^`\\])*)`/g;
+const JOIN_CALL_RE = /\b(?:join|resolve)\(((?:[^()]|\([^()]*\))*)\)/g;
+const LIST_CALL_RE = /\b(?:readdirSync|opendirSync|globSync)\(((?:[^()]|\([^()]*\))*)\)/g;
+const ASSIGN_RE = /\b(?:const|let|var)\s+(\w+)\s*=\s*([^;\n]*)/g;
+const stringsIn = (code) => [...code.matchAll(STRING_RE)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
+
+/** The tests/data paths `code` (in file `from`) spells, whole, relative or as the pieces of one join() call. */
+function dataPathsIn(code, from) {
+  const out = new Set();
+  const add = (p) => { const n = path.posix.normalize(p).replace(/\/+$/, ""); if (n.startsWith("tests/data/")) out.add(n); };
+  for (const s of stringsIn(code)) add(/^\.{1,2}\//.test(s) ? path.posix.join(path.posix.dirname(from), s) : s);
+  for (const [, args] of code.matchAll(JOIN_CALL_RE)) {
+    for (const run of args.matchAll(/(?:(["'`])[^"'`]*\1\s*,?\s*)+/g)) {
+      const parts = stringsIn(run[0]);
+      const at = parts.findIndex((p) => p === "tests" || p === "tests/data" || p.startsWith("tests/data/"));
+      if (at >= 0) for (let n = at + 1; n <= parts.length; n++) add(parts.slice(at, n).join("/"));
     }
-  };
-  walk("tools");
-  return out.sort();
+  }
+  return out;
+}
+
+/** True when `code` lists `dir`: the listing call holds the path, or a const built (in steps) from it. */
+function listsDataDir(code, dir, from) {
+  const holds = (c) => dataPathsIn(c, from).has(dir);
+  const names = new Set();
+  const uses = (c) => holds(c) || [...names].some((n) => new RegExp(`\\b${n}\\b`).test(c));
+  const assigns = [...code.matchAll(ASSIGN_RE)];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [, name, value] of assigns) if (!names.has(name) && uses(value)) { names.add(name); grew = true; }
+  }
+  return [...code.matchAll(LIST_CALL_RE)].some(([, args]) => uses(args));
+}
+
+/** Map tests/data file → the `files` that read it (see above). `dataFiles` defaults to what is on disk. */
+function buildDataFileReaders(files, root = ROOT, { dataFiles = null } = {}) {
+  const data = dataFiles || (function walk(dir) {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (_) { return []; }
+    return ents.flatMap((e) => e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]);
+  })("tests/data");
+  const known = new Set(data), byDir = new Map(), out = new Map();
+  for (const f of data) {
+    const dir = path.posix.dirname(f);
+    if (dir !== "tests/data") byDir.set(dir, [...(byDir.get(dir) || []), f]);
+  }
+  for (const f of files) {
+    let src = "";
+    try { src = fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { continue; }
+    if (!/\bdata\b/.test(src)) continue;
+    const code = stripJsComments(src);
+    const add = (d) => { if (!out.has(d)) out.set(d, new Set()); out.get(d).add(f); };
+    let quoted = null;
+    for (const p of dataPathsIn(code, f)) {
+      if (known.has(p)) add(p);
+      if (!byDir.has(p)) continue;
+      quoted ||= stringsIn(code);
+      const listed = listsDataDir(code, p, f);
+      for (const d of byDir.get(p)) if (listed || quoted.some((q) => namesFile(q, path.posix.basename(d)))) add(d);
+    }
+  }
+  return out;
+}
+
+/** A quoted `lit` names the file `base`: exactly, or as a template with a fixed prefix (`worker-${x}.jsonl`). */
+function namesFile(lit, base) {
+  if (lit === base) return true;
+  if (!/^[\w.-]+\$\{/.test(lit)) return false;
+  const parts = lit.split(/\$\{[^{}]*\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${parts.join("[^/]+")}$`).test(base);
+}
+
+/** Readers outside the floor and the topical pool: the geometry sweeps and the gate-only VM suites. One of them runs
+ *  with a data-file selection only when no floor test reads the file, and only up to this many measured seconds: the
+ *  gate's estimate has no timing for a sweep, so the uncounted cost must stay small. */
+const OFF_FLOOR_READER_MAX_SEC = 60;
+let _dataIndexes = null;
+function dataIndexes(opts, universe) {
+  if (opts.dataIndexes) return opts.dataIndexes;
+  if (opts.allFiles || opts.pinIndex) return {
+    floor: opts.root ? buildDataFileReaders(universe, opts.root) : new Map(), off: new Map(), tools: new Map(), offPins: new Map() };
+  if (!_dataIndexes) {
+    const have = new Set(universe);
+    const offFiles = [...new Set([...sweepFiles(path.join(ROOT, GROUPS_JSON)), ...gateVmPool()])].filter((f) => !have.has(f));
+    _dataIndexes = { floor: buildDataFileReaders(universe), off: buildDataFileReaders(offFiles),
+      tools: buildDataFileReaders(scriptsUnder("tools")),
+      offPins: buildToolingFastPinIndex(offFiles, ROOT, { globals: new Map() }) };
+  }
+  return _dataIndexes;
 }
 
 /* INDIRECT tests/data READERS (orchestrator review of #8526, finding 1, 2026-12-04). The pin index keys a test only
@@ -1455,7 +1604,7 @@ function selectFloorChanged(changed, opts = {}) {
         shards: shardsCoveringFiles(seedFiles, allFiles), changed: changed.length };
     }
     const sub = selectToolingFastChanged(authored, { ...opts, noGeneratedSplit: true });
-    const files = [...allFiles, ...pool].filter((f) => seeds.has(f) || sub.files.includes(f));
+    const files = [...new Set([...allFiles, ...pool, ...sub.files])].filter((f) => seeds.has(f) || sub.files.includes(f));
     return { ...sub, files, genCheck: true, generated: genOnly, changed: changed.length,
       shards: shardsCoveringFiles(files, allFiles) };
   }
@@ -1495,7 +1644,7 @@ function selectFloorChanged(changed, opts = {}) {
   // tests/data/ is TRACKED for the CI browser selector ("no import graph sees these"), but the unit floor has the
   // pin index: a data file widens only when NO unit file names it (fail-safe), else exactly those files run. A
   // one-line flaky-quarantine.json edit selected all 733 files and timed the pre-flip probe out at 900 s.
-  const dataPinned = new Map();
+  const dataPinned = new Map(), offFloor = new Set(), dataNotes = [];
   for (const f of changed) {
     const norm = f.replace(/\\/g, "/");
     if (!TESTS_DATA_RE.test(norm) || circ.dataResolved.includes(f)) continue;
@@ -1510,9 +1659,20 @@ function selectFloorChanged(changed, opts = {}) {
     }
     // A helper that names the file (tests/helpers/flaky-policy.mjs) is imported by relative path: its importers read it too.
     for (const h of helpersNaming(norm, opts.root)) for (const t of (idx.get(h) || [])) hits.add(t);
-    // No test names it, but a tools/ reader does (tolerance-diff.mjs reads tolerance-exceptions.json): its pinners
-    // are the readers (retro R10 A5). Only when unpinned, so a narrow answer never grows; no pinned reader stays full.
-    if (!hits.size) for (const r of toolsNaming(norm, opts.root)) for (const t of (idx.get(r) || [])) hits.add(t);
+    const ix = dataIndexes(opts, [...allFiles, ...pool]);
+    for (const t of ix.floor.get(norm) || []) hits.add(t);
+    // No floor test names it, but a tools/ reader does (tolerance-diff.mjs reads tolerance-exceptions.json): its
+    // pinners are the readers (retro R10 A5). Only when unpinned, so a narrow answer never grows.
+    const off = new Set(ix.off.get(norm) || []);
+    if (!hits.size) for (const r of ix.tools.get(norm) || []) for (const t of (idx.get(r) || [])) hits.add(t);
+    if (!hits.size && !off.size) for (const r of ix.tools.get(norm) || []) for (const t of (ix.offPins.get(r) || [])) off.add(t);
+    if (off.size) {
+      const names = [...off].map((t) => path.posix.basename(t)).join(", ");
+      const sec = [...off].reduce((sum, t) => sum + sweepSeconds(t), 0);
+      if (hits.size) dataNotes.push(`${norm} is also read by ${names} (off the floor, NOT RUN here)`);
+      else if (sec > OFF_FLOOR_READER_MAX_SEC) return full("tests-data-unpinned", { because: norm, widened: `${norm} is read only by ${names} (~${Math.round(sec)} s, off the floor, NOT RUN here)` });
+      else for (const t of off) { hits.add(t); offFloor.add(t); }
+    }
     if (!hits.size) return full("tests-data-unpinned", { because: norm });
     // After the unpinned test: a directory sweep alone never vouches for a file no test names (fail-safe stays full).
     for (const t of dataDirReadersOf(norm, opts, [...allFiles, ...pool])) hits.add(t);
@@ -1535,7 +1695,7 @@ function selectFloorChanged(changed, opts = {}) {
   const runAllCand = changed.filter((f) => TOOLING_FAST_CHANGED_RUN_ALL.some((re) => re.test(f)));
   const groupSeeds = new Set();
   const routedVm = new Set();
-  const routes = [];
+  const routes = [...dataNotes];
   for (const f of runAllCand) {
     const norm = f.replace(/\\/g, "/");
     // A groups.json diff that only ADDS or MOVES file entries: those files run, with the tests that pin groups.json
@@ -1614,7 +1774,7 @@ function selectFloorChanged(changed, opts = {}) {
   // After the no-pin-match test: a generator seed must not turn an unpinned edit's fail-safe full run into a narrow one.
   for (const t of generatorSourceTests(changed.filter((f) => !benignNarrow.has(f.replace(/\\/g, "/"))))) selected.add(t);
 
-  const files = [...allFiles, ...pool].filter((f) => selected.has(f));
+  const files = [...allFiles, ...pool, ...offFloor].filter((f) => selected.has(f));
   if (!files.length) return full("no-listed-match");
   // Directory scans have no per-file pins. Add only after the full-suite fallbacks so a
   // copy guard alone cannot make an otherwise unlisted change look covered (#12008).

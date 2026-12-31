@@ -398,7 +398,9 @@ const SettingDeps = (function () {
       const c = keyControl(el);
       if (!c) return;
       const row = rowOf(el);
-      const greyed = !row.hasAttribute("data-dep-off")
+      // An owner may hide the control alone (TRACK DESIGNER modes, #15718): its line goes with it.
+      const away = el.hidden || groupOf(el).hidden;
+      const greyed = !away && !row.hasAttribute("data-dep-off")
         && ((c.disabled && !c.hasAttribute("data-dep-disabled")) || c.getAttribute("aria-disabled") === "true");
       const ctrls = isRow(el) ? controlsOf(el) : [c];
       // A reason that disappeared still needs its old line and ARIA link cleared.

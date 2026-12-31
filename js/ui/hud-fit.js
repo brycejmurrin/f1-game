@@ -429,13 +429,26 @@ const HudFit = (function () {
     // layout. The outcome is a function of what is read here in the stacked state, so the same read replays it.
     const tyreFree = phone && tyreEl && !tyreEl.hidden && !tyreEl.hasAttribute?.("data-hl-user");
     const gmEl = document.getElementById("game-metrics");
-    const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, tR.left, tR.top, tR.height,
+    // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): mmR is null for that map, so leftBot, which places TYRES and
+    // LIMITS, never sees it; its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
+    // and never so far down that the panel (its CSS max-height; 28svh at S) reaches a control in its width: it takes taps, so it
+    // would block steering. A map with no room under it then stays partly covered, and a full-height one changes nothing.
+    const manR = els.minimap && !mmR && !els.minimap.hidden ? els.minimap.getBoundingClientRect() : null;
+    const gmRight = gmEl && !gmEl.hidden && manR ? Math.max(vpW() / 2, gmEl.getBoundingClientRect().right) : vpW() / 2;   // L reaches the right dock
+    const ctlTop = () => dockButtons().reduce((y, b) => {   // portrait's ladder buttons stand outside the dock's own box
+      const r = b.hidden ? null : b.getBoundingClientRect();
+      return r && r.width && r.left < gmRight && r.bottom > leftBot ? Math.min(y, r.top) : y;
+    }, dockL && dockL.width ? dockL.top : vpH());
+    const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72
+      ? Math.max(0, Math.min(manR.bottom, ctlTop() - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
+    const leftPx = () => hStyle(root, "--hud-left-px", Math.max(leftBot, manBot).toFixed(1) + "px");
+    const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
       dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
     const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
     if (restackKey && restackKey === _tyreRestack.key) {
       ({ leftBot, metricsB } = _tyreRestack); tyreStack = limLeft = true;   // every write below is already in place
       document.body.classList.toggle("hud-tyre-stack", true); hStyle(root, "--hud-metrics-b", metricsB);
-      hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px"); hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
+      hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px"); leftPx();
     } else {
       // Stack TYRES under the map/gaps edge: always when its dock-top anchor would reach that edge, and
       // (force) when LIMITS takes the slot below. Divide by .hud-bottom zoom so painted y == minTopPx.
@@ -464,7 +477,7 @@ const HudFit = (function () {
       // — nothing zooms that subtree (see its own note in css/hud.css) — so handing
       // it the zoomed number would misplace the panel at every HUD SIZE but 100%.
       // Two vars for one edge is cheaper than one var and a unit bug.
-      hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
+      leftPx();
       // …and the panel's OWN bottom, so the track-limits chip can stack BELOW it in
       // left mode instead of under it. One direction only: the map decides where the
       // panel goes, the panel decides where the chip goes. Feeding the panel's own
@@ -484,7 +497,7 @@ const HudFit = (function () {
         tyreStack = restacked = true;
         document.body.classList.toggle("hud-tyre-stack", true);
         hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px");
-        hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
+        leftPx();
       }
       // Stored only when it ENDED re-stacked, keyed on that state (the next fit starts there): one read, on a miss.
       _tyreRestack = restacked ? { key: readRestackKey(), leftBot, metricsB } : null;
@@ -1199,6 +1212,9 @@ function fitHud() {
   // The retired wait takes the whole dock away by CSS, so it is in the key too: the dock's return re-fits.
   let dockSig = "" + retiredWait();
   for (const b of dockButtons()) dockSig += +b.hidden;   // the list is cached; per tick only `.hidden`
+  // The developer panel's state too: its max-height caps --hud-left-px (#15782), and it mounts and resizes on its own.
+  const gm = document.getElementById("game-metrics");
+  if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos;
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
@@ -1248,6 +1264,7 @@ function fitHud() {
   if (key !== fitLets._fitKey) _fitClashRun = 0;
   fitLets._fitKey = key; fitLets._fitWait = 30; _stampKey = ""; _stampWait = 0;   // a full fit ran: the next stamp tick probes (once, for a held clash)
   fitLets._fitPending = false;
+  const moved = _fitObsDirty;   // a watched box resized since the last full fit: the cap pass runs
   fitWatch(); fitRebase(); _fitObsDirty = false; _fitAt = _fitNow(); _fitSkips = 0;
   // CAPS AT A CANONICAL ZOOM, LENGTHS AT THE PAINTED ONE (#2882, #2941). Font metrics
   // quantize with zoom, so caps read at the zoom on screen were path-dependent (844x390:
@@ -1256,10 +1273,64 @@ function fitHud() {
   // --hud-top-h is the painted tower (667x375: 48 px painted vs 46.4 published).
   const zWas = [root.style.getPropertyValue("--hud-z-top"), root.style.getPropertyValue("--hud-z-bot")];
   _fitCanon = null;
-  const laidOut = Dom.holdInsets(() => fitPass(true, scale, btnScale, placedSectors) && (fitPass(false, scale, btnScale, placedSectors), true));
+  const laidOut = Dom.holdInsets(() => {
+    if (!canonHeld(root, key, moved)) {
+      _canonMemo = null;
+      if (!fitPass(true, scale, btnScale, placedSectors)) return false;
+      const base = _fitObs ? canonBase(root, key) : null;
+      if (base) _canonMemo = { base, boxes: canonBoxes(root), canon: _fitCanon, tight: fitLets._gapTight, drop: fitLets._gapDrop };
+    }
+    fitPass(false, scale, btnScale, placedSectors);
+    return true;
+  });
   if (!laidOut) ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
 }
 let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
+// THE CAP PASS RUNS ONLY WHEN SOMETHING IT READS CHANGED (#15620 H2): its zoom 1 and back is two root restyles and a
+// layout of their own. The memo is the page as the last cap pass LEFT it, published band zooms included, so a hit
+// starts the paint pass from the state a fresh cap pass would hand it. A new read in fitPass's cap half belongs in
+// canonBase (no layout) or canonBoxes. Never held: with no ResizeObserver, after it saw a box resize, after late fonts.
+let _canonMemo = null;
+/** Text whose digits rolled over is the same width (tabular figures), at zoom 1 as at the painted one. */
+const textShape = (el) => (el.textContent || "").replace(/\d/g, "0");
+function canonBase(root, key) {
+  const css = root.style.cssText;
+  if (typeof css !== "string") return null;   // no inline style to compare (a bare harness): never held
+  return [key, document.body.className, root.className, JSON.stringify({ ...document.body.dataset }), JSON.stringify({ ...root.dataset }),
+    _gapW[0], _gapW[1], css.split(";").map((d) => d.trim()).filter((d) => d && !d.startsWith("--hud-fit-stamp")).sort().join(";")].join("|");
+}
+const CANON_ATTRS = ["data-hl", "data-hl-user", "data-hl-seed", "data-hl-bottom", "data-dock-custom"];
+const CANON_VARS = ["--hl-x", "--hl-y", "--hl-s", "--hl-o", "--hud-clear-x", "--hud-clear-y", "--hud-clear-s"];   // layoutRect undoes these
+function canonBoxes(root) {
+  pickDocks();
+  const { _hudTop: top, _hudBottom: bottom, _dockL: dL, _dockR: dR } = fitLets, bar = dL && dL.parentNode, gaps = els.gapA && els.gapA.parentNode;
+  const kids = (d) => (d ? [...d.children] : []), out = [JSON.stringify(Dom.safeInsets(root, null))];
+  const seeds = document.querySelectorAll ? document.querySelectorAll("[data-hl-bottom][data-hl-seed]") : [];
+  for (const el of new Set([top, els.minimap, els.hudSectors, gaps, bottom, ...kids(bottom), ...seeds, bar, dL, dR, ...kids(dL), ...kids(dR),
+    ...dockButtons(), els.btnCam, els.pausebtn, els.hudLimits, els.flag, els.announce, els.tyre])) {
+    if (!el) { out.push("-"); continue; }
+    const r = el.getBoundingClientRect();
+    out.push([el.id, +!!el.hidden, r.left, r.top, r.width, r.height, el.offsetWidth, el.offsetHeight,
+      CANON_ATTRS.map((a) => (el.hasAttribute?.(a) ? 1 : 0)).join(""), CANON_VARS.map((v) => el.style.getPropertyValue(v)).join(",")].join(","));
+  }
+  for (const el of [top, gaps, els.hudSectors, bottom, els.flag, els.announce, els.tyre]) if (el) out.push(textShape(el));
+  for (const el of [bar, dL, dR, els.tyre]) if (el) { const cs = getComputedStyle(el); out.push(cs.columnGap + "," + cs.rowGap + "," + cs.position); }
+  return out.join("|");
+}
+function canonHeld(root, key, moved) {
+  const m = _canonMemo;
+  if (!m || moved || !_fitObs || m.base !== canonBase(root, key)) return false;
+  if (els.hudSectors && els.hudSectors.style) els.hudSectors.style.removeProperty("max-width");   // as both passes do first
+  if (m.boxes !== canonBoxes(root)) return false;
+  _fitCanon = m.canon; fitLets._gapTight = m.tight; fitLets._gapDrop = m.drop;
+  return true;
+}
+// hud.js re-fits on these too, but the fit's own inputs can read the same before and after a face swap.
+if (typeof document !== "undefined" && document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+  const drop = () => { _canonMemo = null; };
+  document.fonts.ready.then(drop, () => {});
+  if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", drop);
+}
     // invalidateFit voids a published stamp; the next phoneFitStampSync re-publishes it.
     _settledRead = () => {   // #14061: no re-fit owed
       const pending = !!fitLets._fitPending || !fitLets._fitKey;

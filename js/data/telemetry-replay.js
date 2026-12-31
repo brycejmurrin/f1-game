@@ -90,7 +90,7 @@ const DataTelemetryReplay = (function () {
     if (finite(lane.lap?.lapDuration) && elapsed > lane.lap.lapDuration) return null;
     return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
   }
-  // The one native-sample lookup: the recorded sample at or after the lap time, and the date it was asked for.
+  // The one native-sample lookup: the recorded sample at or before the lap time, and the date it was asked for.
   function rawSampleAt(lane, elapsed) {
     const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
     const samples = lane.nativeCar || lane.car || [];

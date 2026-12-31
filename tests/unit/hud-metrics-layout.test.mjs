@@ -683,3 +683,99 @@ test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change
     assert.deepEqual([P.hudProfile, P.hudMapVis, P.hudGapsVis], ["standard", "on", "on"], "Undo restores the style and both rows");
   } finally { g.close(); }
 });
+
+/** The phone HUD at 852x393 (or W x H) with a map the player placed at `map` [left, top, width, height]. */
+function panelRun({ map, manual = true, hidden = false, panel = null, dockR = null, dockL = null, button = null, panelW = 280, sectors = null, ...o }) {
+  const h = bootHudPhone({ scale: 1, ...o });
+  const { R, els, root } = h, doc = h.sb.document;
+  h.top._rect = R(h.W / 2 - 150, 8, 300, 50);
+  h.gaps._rect = R(140, 8, 80, 40);
+  h.dockL._rect = R(0, h.H - 110, 140, 110); h.dockR._rect = R(h.W - 140, h.H - 110, 140, 110);
+  if (dockR) h.dockR._rect = R(...dockR);
+  if (dockL) h.dockL._rect = R(...dockL);
+  for (const b of h.dockL.querySelectorAll(".touchbtn, .shiftbtn, .steerbtn")) b._rect = R(0, 0, 0, 0);
+  if (button) { const b = doc.createElement("button"); b.className = "steerbtn"; b._rect = R(...button); h.dockL.appendChild(b); }
+  if (sectors) els.hudSectors._rect = R(...sectors);
+  h.tyre._rect = R(20, h.H - 160, 90, 40);
+  els.minimap._rect = R(...map); els.minimap.hidden = hidden;
+  if (manual) for (const a of ["data-hl", "data-hl-user"]) els.minimap.setAttribute(a, "");
+  if (panel) {
+    const gm = doc.getElementById("game-metrics");
+    gm.hidden = false; gm.dataset.pos = "left";
+    gm.getBoundingClientRect = () => R(8, (parseFloat(root.style.getPropertyValue("--hud-left-px")) || 136) + 8, panelW, panel);
+  }
+  for (let i = 0; i < 4; i++) h.refit();
+  const v = (k) => root.style.getPropertyValue(k);
+  return { h, v, limitsLeft: "limitsLeft" in root.dataset, W: h.W, H: h.H, px: parseFloat(v("--hud-left-px")), tyre: [v("--hud-left-h"), v("--hud-tyre-top"), v("--hud-tyre-max-h"), v("--hud-z-top"), v("--hud-z-bot"), root.dataset.limitsLeft],
+    metricsB: v("--hud-metrics-b"), map: els.minimap.getBoundingClientRect() };
+}
+
+test("the developer panel's top edge clears a hand-placed upper-left map; TYRES, LIMITS and the map stay (#15782)", () => {
+  for (const [W, H] of [[852, 393], [393, 852], [1024, 768]]) {
+    const map = [20, 12, 130, 130], at = (o) => panelRun({ W, H, map, ...o });
+    const on = at({}), off = at({ hidden: true, map: [0, 0, 0, 0] });
+    assert.equal(on.px, 142, `${W}x${H}: the edge is the map's painted bottom`);
+    assert.ok(off.px < on.px, `${W}x${H}: a hidden map claims no room`);
+    assert.deepEqual(on.tyre, off.tyre, `${W}x${H}: what places TYRES and LIMITS does not see the hand-placed map`);
+    assert.deepEqual([on.map.left, on.map.top, on.map.width], [20, 12, 130], "the authored map is not moved or resized");
+  }
+});
+
+test("the developer panel ignores a hand-placed map outside its corner, and an automatic map reads as before (#15782)", () => {
+  const none = panelRun({ map: [0, 0, 0, 0], hidden: true }).px;
+  assert.equal(panelRun({ map: [600, 12, 130, 130] }).px, none, "a map on the right");
+  assert.equal(panelRun({ map: [20, 230, 130, 130] }).px, none, "a map in the lower half");
+  assert.equal(panelRun({ map: [20, 12, 320, 320] }).px, none, "a map so tall that no panel fits under it");
+  assert.ok(panelRun({ map: [10, 8, 130, 130], manual: false }).px >= 138, "the automatic map still pushes the panel down");
+});
+
+test("a hand-placed map never pushes the developer panel onto the steering buttons (#15782)", () => {
+  // Measured in Chromium on HELMET at 852x393: map 59,7 174x174, steering buttons from y 257, panel 110 px (28svh).
+  const o = { map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 }, run = panelRun(o);
+  assert.ok(run.px + 8 + 110 <= 257, "the panel ends above the buttons: " + (run.px + 118));
+  assert.ok(run.px > panelRun({ ...o, hidden: true }).px, "and still uncovers what it can of the map");
+  assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0], button: [71, 257, 94, 94] }).px, run.px, "a control outside the dock's own box counts the same");
+  const boost = { ...o, button: [586, 87, 83, 84] };
+  assert.equal(panelRun(boost).px, run.px, "BOOST is past a small panel's right edge");
+  assert.equal(panelRun({ ...boost, panelW: 636 }).px, panelRun({ ...boost, panelW: 636, hidden: true }).px, "an L panel that reaches BOOST is not pushed further over the right dock");
+  assert.equal(panelRun({ ...o, dockL: [0, 393, 0, 0] }).px, 181, "no dock: the map is cleared whole");
+});
+
+test("changing the developer panel's size re-fits it at the next tick, clear of the steering buttons (#15782)", () => {
+  const { h, v } = panelRun({ map: [59, 7, 174, 174], dockL: [71, 257, 194, 94], panel: 110 });
+  const gm = h.sb.document.getElementById("game-metrics"), computed = h.sb.getComputedStyle, tall = { s: 110, m: 181 };
+  h.sb.getComputedStyle = (el) => (el === gm ? { ...computed(el), maxHeight: tall[gm.dataset.size] + "px" } : computed(el));
+  for (const size of ["s", "m", "s"]) {
+    gm.dataset.size = size;
+    h.hud.updateHud(true);   // a plain tick: nobody calls invalidateFit
+    assert.equal(parseFloat(v("--hud-left-px")), 257 - 10 - tall[size], size);
+  }
+});
+
+test("LIMITS pushed right by a lowered panel stays on screen, clear of the right column and the panel (#15782)", () => {
+  // The panel under a tall hand-placed map leaves no room on the left; the right column holds sectors and a tall dock.
+  const map = [20, 12, 130, 230], dockR = [665, 150, 140, 222], sectors = [500, 74, 140, 77], panel = 100;
+  const o = { map, dockR, sectors, panel };
+  assert.equal(panelRun({ ...o, hidden: true }).limitsLeft, true, "without the map LIMITS hangs under the panel");
+  const run = panelRun(o), z = +run.v("--hud-z-top") || 1;   // unset: HUD SIZE 100%, no cap
+  assert.equal(run.limitsLeft, false, "the lowered panel fills the left column");
+  // The chip's own CSS box: #hud-limits is hidden until a strike, so it is placed here from its rule and the published vars.
+  const vars = { "--sat": "0px", "--sar": "47px", "--tap-hud": "66px", "--limits-drop": "15px", "--hud-z": String(z), "--hud-sec-h": run.v("--hud-sec-h"), "--dock-r-w": run.v("--dock-r-w") };
+  const px = (prop) => {
+    const css = decl(parseCss(readCssSource("css/hud.css")), "#hud-limits", prop);
+    return Number(vm.runInNewContext(css.replace(/var\((--[\w-]+)(?:,[^)]*)?\)/g, (_, k) => vars[k]).replace(/calc/g, "").replace(/px/g, ""), {}, { filename: "hud-limits-css-expression" }));
+  };
+  assert.ok(parseFloat(vars["--dock-r-w"]) > 0 && parseFloat(vars["--hud-sec-h"]) > 0, "precondition: the stand-off and the sector height are published");
+  const right = run.W - px("right") * z, top = px("top") * z, chip = { left: right - 130 * z, right, top, bottom: top + 26 * z };
+  assert.ok(chip.left >= 0 && chip.right <= run.W && chip.top >= 0 && chip.bottom <= run.H, "on screen: " + JSON.stringify(chip));
+  const box = ([l, t, w, h]) => ({ left: l, top: t, right: l + w, bottom: t + h });
+  for (const [name, b] of Object.entries({ dock: box(dockR), sectors: box(sectors), map: box(map), panel: box([8, run.px + 8, 280, panel]) })) {
+    assert.ok(chip.right <= b.left || chip.left >= b.right || chip.bottom <= b.top || chip.top >= b.bottom, `${name} ${JSON.stringify(b)} is clear of LIMITS ${JSON.stringify(chip)}`);
+  }
+});
+
+test("an open developer panel settles under the map: its own bottom never feeds its top (#15782)", () => {
+  const run = panelRun({ map: [20, 12, 130, 130], panel: 80 });
+  assert.equal(run.px, 142);
+  assert.equal(parseFloat(run.metricsB), 230, "LIMITS hangs below the panel at its new place");
+});

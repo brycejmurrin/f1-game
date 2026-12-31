@@ -1112,7 +1112,7 @@ function appendRoundInfo(body, season, rounds, midWeekend) {
   const nextTrack = round >= rounds ? null : own ? Tracks.LIST.find((t) => t.id === own[round]) : SeasonCal.track(round);
   if (nextTrack) {
     const info = document.createElement("div");
-    info.style.cssText = "margin-top:12px;font-size:var(--fs-micro);color:#9a9aa5;text-align:center";   // TEXT SIZE reaches it (gap 23)
+    info.style.cssText = "margin-top:12px;font-size:var(--fs-micro);color:var(--round-info-ink,#9a9aa5);text-align:center";   // TEXT SIZE reaches it (gap 23)
     // From the pause menu this round is the one being driven, not the next.
     const live = G.state === "race" || G.state === "count";
     const lead = live ? tr("results.roundInProgress", { round: trN(round + 1) }, "IN PROGRESS: ROUND {round}") : midWeekend ? tr("results.nextGrandPrixRound", { round: trN(round + 1) }, "NEXT: GRAND PRIX, ROUND {round}") : tr("results.nextRoundN", { round: trN(round + 1) }, "NEXT: ROUND {round}");
