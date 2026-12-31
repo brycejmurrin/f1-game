@@ -11,7 +11,8 @@ import { ROOT } from "../helpers/root.mjs";
 const css = fs.readFileSync(path.join(ROOT, "css/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const flat = cssRules(css);
 const LONE_EXIT = ":is(button, a):not([hidden]):where(:nth-child(1 of :not([hidden])):nth-last-child(1 of :not([hidden])))";
-const LONE = `.sheet:has(> .sheet-foot > ${LONE_EXIT}):not(:has(> :nth-child(4 of :not(nav))))`;
+// Not #cr-inner: CAREER MODES hides GO RACING and GARAGE, but it places its own foot (css/career.css).
+const LONE = `.sheet:where(:not(#cr-inner)):has(> .sheet-foot > ${LONE_EXIT}):not(:has(> :nth-child(4 of :not(nav))))`;
 // The lone-exit rule nests its parts ("& > .sheet-body"), which cssRules does not flatten: spell them out under their parent.
 const parent = flat.find((r) => r.selector === LONE);
 const nest = css.slice(css.indexOf(`${LONE} {`) + LONE.length + 2);
@@ -109,8 +110,8 @@ function matches(sel, kids, i) {
 }
 
 test("a lone BACK/CLOSE rides in the head beside a [hidden] sibling, and leaves it when the sibling shows (#16216)", () => {
-  const body = rules.find((r) => r.selector.endsWith("> .sheet-body") && r.decls.get("grid-row") === "2" && r.selector.startsWith(".sheet:has(> .sheet-foot > "));
-  const exit = body.selector.slice(".sheet:has(> .sheet-foot > ".length, body.selector.indexOf("):not(:has("));
+  const body = rules.find((r) => r.selector.endsWith("> .sheet-body") && r.decls.get("grid-row") === "2" && r.selector.includes(":has(> .sheet-foot > "));
+  const exit = body.selector.slice(body.selector.indexOf(":has(> .sheet-foot > ") + ":has(> .sheet-foot > ".length, body.selector.indexOf("):not(:has("));
   const lone = (...kids) => kids.some((_, i) => matches(exit, kids, i));
   const button = { tag: "button", hidden: false }, shut = { tag: "button", hidden: true };
   const notice = { tag: "p", hidden: false }, quiet = { tag: "p", hidden: true };
@@ -122,5 +123,5 @@ test("a lone BACK/CLOSE rides in the head beside a [hidden] sibling, and leaves 
   assert.ok(!lone(shut), "a hidden button is no exit");
   assert.ok(!lone(quiet, notice), "a lone message is no exit");
   // The bottom-row width rule uses the same test, so the two cannot disagree.
-  assert.equal(decl(rules, `.sheet-foot .bigbtn${exit.slice(":is(button, a)".length)}`, "flex"), "0 1 auto");
+  assert.equal(decl(rules, `.sheet-foot:where(:not(#cr-inner > *)) .bigbtn${exit.slice(":is(button, a)".length)}`, "flex"), "0 1 auto");
 });
