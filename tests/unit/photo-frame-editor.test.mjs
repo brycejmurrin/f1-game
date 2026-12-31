@@ -23,7 +23,7 @@ const IMG_L = "data:image/jpeg;base64,TEFORFNDQVBF", IMG_P = "data:image/jpeg;ba
 const KEY = { landscape: "apex26.photoBackground", portrait: "apex26.photoBackgroundPortrait" };
 const FKEY = { landscape: "apex26.photoBackgroundFrame", portrait: "apex26.photoBackgroundPortraitFrame" };
 
-function boot({ w = 852, h = 393, storage = [], aspect = 4 / 3, failDecode = false } = {}) {
+function boot({ w = 852, h = 393, storage = [], aspect = 4 / 3, failDecode = false, media = null } = {}) {
   const dom = makeDom(), store = new Map(storage), winEvents = new Map(), events = [];
   const win = { innerWidth: w, innerHeight: h,
     addEventListener: (t, fn) => { if (!winEvents.has(t)) winEvents.set(t, new Set()); winEvents.get(t).add(fn); },
@@ -31,7 +31,7 @@ function boot({ w = 852, h = 393, storage = [], aspect = 4 / 3, failDecode = fal
     dispatchEvent: (e) => events.push(e) };
   const decodes = { n: 0 };
   class Image { set src(v) { decodes.n++; this._src = v; this.naturalWidth = aspect * 300; this.naturalHeight = 300; queueMicrotask(() => (failDecode ? this.onerror : this.onload)?.()); } get src() { return this._src; } }
-  const ctx = vm.createContext({ window: win, document: dom.document, Image,
+  const ctx = vm.createContext({ window: win, document: dom.document, Image, ...(media && { matchMedia: (q) => ({ matches: media(q) }) }),
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
     localStorage: makeStorage(store),
     GameStore: { store: { rawSet: (k, v) => { store.set(k, String(v)); return true; }, rawDel: (k) => { store.delete(k); return true; } } },
@@ -491,4 +491,14 @@ test("imageAspect caches a failed decode: one Image per source, not one per gest
   await tick();
   for (let i = 0; i < 5; i++) assert.equal(P.imageAspect(IMG_L), 0);
   assert.equal(decodes.n, 1);
+});
+
+test("#16042: the help names keys only where there is a mouse and keyboard", () => {
+  const help = (media) => {
+    const b = boot({ storage: [[KEY.landscape, IMG_L]], media });
+    b.E.open({});
+    return b.dom.byId("pfe-help").textContent;
+  };
+  assert.equal(help((q) => /pointer: coarse/.test(q)), "Drag to move · pinch or use the ZOOM slider");
+  for (const desk of [() => false, null]) assert.equal(help(desk), "Drag to move · pinch or scroll to zoom · arrows move, + and − zoom.");
 });
