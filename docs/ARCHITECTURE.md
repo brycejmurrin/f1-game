@@ -671,7 +671,6 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `scene-dress.js` | `GarageDress` | tag | GarageDress: the team dress of the garage bay. |
 | `crew-draw.js` | `GarageCrewDraw` | tag | Shared pit-crew draw helpers and the crew body. |
 | `crew-motion.js` | `GarageCrewMotion` | tag | Blender-authored guide motion: the KEYS block is written by tools/garage/author-crew-motion.py --write-runtime; the rest is hand code. |
-| `crew-service.js` | `GarageCrewService` | tag | Timed garage service: blanket handlers, a rolling front jack and garage support. |
 | `crew-choreo.js` | `GarageCrewChoreo` | tag | GarageCrewChoreo: Blender-authored crew choreography. |
 | `scene-crew.js` | `GarageCrew` | tag | GarageCrew: the pit crew in the garage on an arrival and the RACE! drive-out. |
 | `pit-crew.js` | `PitCrewAnim` | tag | PitCrewAnim: the garage's crew at the in-race pit stop. |
@@ -687,6 +686,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `garage-data.js` | `GarageData` | LAZY_RACE | GarageData: the garage's Blender-authored tables, loaded LAZY. |
 | `scene-moods.js` | `GarageSceneMoods` | LAZY_RACE | GarageSceneMoods: the garage's Blender LIGHT CUES, loaded LAZY (#8015 m2). |
 | `arrival-rows.js` | `GarageArrivalRows` | LAZY_RACE | the GARAGE ENTER & LEAVE tuner's extra rows (VISUAL STUDIO, #garrival), out of the eager shell (#5660: each PR pays its boot bytes). |
+| `crew-service.js` | `GarageCrewService` | LAZY_RACE | Timed garage service: blanket handlers, a rolling front jack and garage support. |
 | `hi-prims.js` | `GarageHiPrims` | LAZY_RACE | GarageHiPrims: the EXTREME garage's dense primitives (GfxQuality feature "garageHi" / "crewHi", desktop EXTREME only). |
 | `departure-wheels.js` | `GarageDepartureWheels` | LAZY_RACE_SESSION | Cached garage-departure wheel layers; spin is path distance / WHEEL_RADIUS. |
 | `exterior-geometry.js` | `GarageExteriorGeometry` | LAZY_GARAGE_EXTERIOR | Detached circuit pit exterior: build once on selection, never on the render clock. |
