@@ -31,6 +31,12 @@ test('plans pin local CLIs, bounded cycles, modes and real shader-link evidence'
   assert.equal(vm.browser, false); assert.equal(vm.timeoutMs, 120000);
   const r = diagnosticPlan('renderer_probe', {}, { root, knownCircuits: circuits });
   assert.equal(r.argv[r.argv.indexOf('--retries') + 1], '1');
+  // An explicit value beats gfx-probe's own per-backend default (180 s on a software GPU, #16104).
+  for (const backend of ['three', 'webgpu']) {
+    const plan = diagnosticPlan('renderer_probe', { backend }, { root, knownCircuits: circuits });
+    assert.ok(!plan.argv.includes('--present-timeout'), `${backend}: the probe picks its own picture budget`);
+    assert.ok(plan.timeoutMs > 187000, `${backend}: the job outlives one 180 s attempt plus its 7 s grace`);
+  }
   const job = diagnosticsJobSpec('vm_lifecycle', { kind: 'vm_lifecycle', op: 'run', dryRun: true }, { ROOT: root, knownCircuits: circuits });
   assert.equal(job.argv[1], resolve(root, 'tools/perf/diagnostics.mjs'));
   assert.equal(JSON.parse(job.argv[3]).op, undefined);

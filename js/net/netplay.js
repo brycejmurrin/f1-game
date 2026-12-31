@@ -1340,11 +1340,18 @@ const NetPlay = (function () {
     }
 
     const _pubOwn = { id: -1, car: null }, _pubOne = [_pubOwn];   // publish scratch: one entry per packet
-    const _relay = [], _relayPool = [], _forGuest = [];            // host relay scratch: pooled {id, car, at}
+    const _relay = [], _relayPool = [], _forGuest = [];            // host relay scratch: pooled {id, car, at, head}
     const _hostEnt = { id: -1, car: null, at: 0 };                 // the host's own car, folded into each aged packet
-    function relayPush(id, car, at) {
-      const e = _relayPool[_relay.length] || (_relayPool[_relay.length] = { id: -1, car: null, at: 0 });
-      e.id = id; e.car = car; e.at = at; _relay.push(e);
+    function relayPush(id, car, at, head) {
+      const e = _relayPool[_relay.length] || (_relayPool[_relay.length] = { id: -1, car: null, at: 0, head: null });
+      e.id = id; e.car = car; e.at = at; e.head = head; _relay.push(e);
+    }
+    // An AI car never advances c.head (0 from gridUp): it is drawn at the road tangent less yawVis. Send THAT, the
+    // inverse of poseRemote's psi, or a guest draws the field side-on. A crash-owned car's c.head is real.
+    function aiHead(c) {
+      if (c.human || c._incidentOwned) return null;
+      deps.worldFromTrack(c.s, c.x, _smp);
+      return Math.atan2(_smp.t[0], _smp.t[2]) - (c.yawVis || 0);
     }
     const _poseMaps = [remotes, aiRemotes];
     // `poseAt` (optional): when the local car's pose is, on the same clock as
@@ -1567,7 +1574,7 @@ const NetPlay = (function () {
             const id = deps.wireId(r.car), rat = r.interp.presentedAt ? r.interp.presentedAt() : now;
             if (r.stale || id < 0 || !Number.isFinite(rat)) continue;   // nothing posed yet: nothing to relay
             if (r.heardAt != null && now - r.heardAt > RELAY_FRESH_MS) continue;   // silent: not a frozen pose with a fresh stamp
-            relayPush(id, r.car, rat);
+            relayPush(id, r.car, rat, null);
           }
           if (withAi) for (const c of deps.cars || []) {
             if (c === localCar) continue;
@@ -1578,7 +1585,7 @@ const NetPlay = (function () {
             if (c.retired) continue;
             const id = deps.wireId(c), r = id >= 0 ? remotes.get(id) : null;
             if (id < 0 || r) continue;   // human owner poses are relayed above; never fallback motion
-            relayPush(id, c, at);
+            relayPush(id, c, at, aiHead(c));
           }
         }
         // The host's own car rides INSIDE that aged packet at its own stamp (age 0: it is the newest), so a

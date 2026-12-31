@@ -2742,6 +2742,7 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
   border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
   font: 600 calc(var(--fs-micro) * var(--tear-z))/1.2 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
 }
+#tear-off-btn[data-hint]:not([data-hint=""]) { min-width: min-content; min-height: fit-content; padding-inline: .2em; }   /* a long key or pad name grows the box (#16174) */
 /* Landscape: the free strip right of a phone's map (#14937); DockLayout steps it aside if the map or a button reaches it.
    Not keyed on UI SIZE: a saved spot is an offset from this one. */
 @media (orientation: landscape) { #tear-off-btn { left: calc(146px + var(--sal, 0px)); top: 88px; } }
@@ -2753,7 +2754,6 @@ body[data-dock-edit] #tear-off-btn { touch-action: none; cursor: grab; }
 @media (hover: hover) and (pointer: fine) {
   #tear-off-btn:hover { filter: brightness(1.1); border-color: var(--text); }
 }
-#tear-off-btn:active { filter: brightness(0.9); }
-#tear-off-btn:disabled { opacity: .35; }
+#tear-off-btn:active { filter: brightness(0.9); } #tear-off-btn:disabled { opacity: .35; }
 body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn, body.lt-open #tear-off-btn { display: none; }
 } /* @layer layout */

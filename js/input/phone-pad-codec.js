@@ -16,7 +16,7 @@ const PhonePadCodec = (function () {
   // The edges the phone may send; each is a name Input.remoteEvent knows, and
   // the two lists are one set (input.js REMOTE_EDGES; phone-pad-codec.test.mjs).
   const EVENTS = Object.freeze(["shiftUp", "shiftDown", "overtake", "boost", "aero",
-    "camera", "cameraMenu", "recover", "radio", "mirror", "calib", "pause",
+    "camera", "cameraMenu", "recover", "radio", "mirror", "tearOff", "calib", "pause",
     // The menu pad (desktop: input.js REMOTE_EDGES → the gamepad's nav seam).
     "navUp", "navDown", "navLeft", "navRight", "navSelect", "navBack"]);
   // A held direction repeats like a keyboard's (OS-style delay, then rate) so a
@@ -38,7 +38,11 @@ const PhonePadCodec = (function () {
     quali: 8192, practice: 16384,
     // OT switched on (#6365). otActive is only "deploying now" and drops under braking; a host
     // without this bit leaves the phone on otActive.
-    otOn: 32768 });
+    otOn: 32768,
+    // TEAR-OFF (#16174): the helmet view is live with a visor, and its films are spent. Only to a
+    // page whose hello said `tear`: hudOf on an older page clamps flags to 16 bits, all set.
+    tear: 65536, tearEmpty: 131072 });
+  const FLAGS_MAX = 262143;
 
   const round2 = (v) => Math.round((+v || 0) * 100) / 100;
   const round3 = (v) => Math.round(v * 1000) / 1000;
@@ -156,7 +160,7 @@ const PhonePadCodec = (function () {
     return {
       gear: num(a[1], -1, 9) | 0, kmh: num(a[2], 0, 999) | 0, ...mphOf(a[2]), rpm: num(a[3], 0, 1),
       lap: num(a[4], 0, 999) | 0, laps: num(a[5], 0, 999) | 0, pos: num(a[6], 0, 99) | 0, cars: num(a[7], 0, 99) | 0,
-      ers: num(a[8], 0, 1), flags: num(a[9], 0, 65535) | 0, caution: num(a[10], 0, 4) | 0,
+      ers: num(a[8], 0, 1), flags: num(a[9], 0, FLAGS_MAX) | 0, caution: num(a[10], 0, 4) | 0,
       lastLapMs: num(a[11], 0, 3.6e6) | 0, state: String(a[12] || "").slice(0, 8),
       team: typeof a[13] === "string" && /^#[0-9a-f]{6}$/i.test(a[13]) ? a[13] : "",   // test() coerces: ["#aabbcc"] is not a colour (#7322 B4)
       ...(["spin", "slip", "lock"].includes(a[14]) ? { grip: a[14] } : {}),
@@ -193,7 +197,7 @@ const PhonePadCodec = (function () {
       ...(camera ? { camera: CAMERA_SAMPLE } : {}),
       ...(hudOrder ? { hudOrder: true } : {}),
       ...(driveFence && { driveFence }),
-      ...(extended && side === "pad" ? { grip: true } : {}),
+      ...(extended && side === "pad" ? { grip: true, tear: true } : {}),
       ...(extended && side === "host" ? { calibratedPedals: true } : {}),
       ...(typeof id === "string" && PEER_ID_RE.test(id) ? { id } : {}),
       ...(hidden === true ? { hidden: true } : {}),
@@ -214,6 +218,7 @@ const PhonePadCodec = (function () {
       ...(o.hudOrder === true ? { hudOrder: true } : {}),
       ...(o.driveFence === true && { driveFence: true }),
       ...(o.grip === true ? { grip: true } : {}),
+      ...(o.tear === true ? { tear: true } : {}),
       ...(o.calibratedPedals === true ? { calibratedPedals: true } : {}),
       ...(typeof o.id === "string" && PEER_ID_RE.test(o.id) ? { id: o.id } : {}),
       ...(o.hidden === true ? { hidden: true } : {}),

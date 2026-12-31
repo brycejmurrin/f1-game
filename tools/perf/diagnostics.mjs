@@ -80,7 +80,7 @@ export function diagnosticPlan(kind, a = {}, { root = ROOT, knownCircuits = () =
     evidence = `TLX WebGL2 requested allocation estimates, not driver residency or GPU timings. Shader linking ${a.realLink ? 'real' : 'stubbed (default)'}; excludes padding, drawing buffer and compressed formats.`;
   } else if (kind === 'renderer_probe') {
     script = 'gfx/gfx-probe.mjs'; timeoutMs = 360000;
-    args = ['--backend', choice(a.backend, 'three', ['three', 'webgpu'], 'backend'), track(a.track ?? 'monza'), '--cam', choice(a.cam, 'park', ['orbit', 'eye', 'park'], 'cam'), '--retries', '1', '--present-timeout', '60000', '--out', outDir];
+    args = ['--backend', choice(a.backend, 'three', ['three', 'webgpu'], 'backend'), track(a.track ?? 'monza'), '--cam', choice(a.cam, 'park', ['orbit', 'eye', 'park'], 'cam'), '--retries', '1', '--out', outDir];
     if (bool(a.lite, 'lite')) args.push('--lite');
     if (bool(a.iphone, 'iphone')) args.push('--iphone');
     evidence = 'Renderer boot/presentation correctness and validation errors. Software-rendered frames do not measure player GPU performance; backend fallback must be inspected.';

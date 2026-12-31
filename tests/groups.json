@@ -3494,6 +3494,7 @@
         "tests/unit/lobby-answer-flight.test.mjs",
         "tests/unit/lobby-codes.test.mjs",
         "tests/unit/lobby-settings.test.mjs",
+        "tests/unit/net-ai-heading-vm.test.mjs",
         "tests/unit/net-authority.test.mjs",
         "tests/unit/net-core-dedupe.test.mjs",
         "tests/unit/net-differences.test.mjs",
