@@ -15,7 +15,7 @@ const deepLinkSource = fs.readFileSync(new URL("../../js/ui/deep-link.js", impor
 const sessionEntrySource = fs.readFileSync(new URL("../../js/race/session-entry.js", import.meta.url), "utf8");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racing = false, link = false, queuedVt = false, firstLap = null } = {}) {
+function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racing = false, link = false, queuedVt = false, firstLap = null, newer = false } = {}) {
   const hash = { on: link }, transitions = [];
   const captures = [];
   const btns = {}, listeners = {}, log = { announce: [], vt: 0, builds: 0, opened: 0, consumed: 0, restore: 0, flyby: 0, dailySelect: 0 };
@@ -44,6 +44,7 @@ function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racin
   }
   vm.runInContext(sessionEntrySource, ctx, { filename: absSrc("js/race/session-entry.js") });   // GameModes: the door's flow/session writer (#9562)
   vm.runInContext(deepLinkSource, ctx, { filename: absSrc("js/ui/deep-link.js") });   // the real stageChallenge stages a ghost link (#6884 A3)
+  ctx.LoadingScreen = { failText: (text) => (newer ? "UPDATE READY" : text) };
   vm.runInContext(source, ctx);
   const api = ctx.TitleFlow.create(G, { vt: (f) => { log.vt++; if (queuedVt) transitions.push(f); else f(); }, restoreFreePlaySelection: () => { log.restore++; },
     careerUi: { openSlots() {} }, refreshTitle() {}, ensureNet });
@@ -118,6 +119,10 @@ test("M5: VS FRIEND leaves flow/selection alone and announces when the net bundl
   assert.equal(h.log.announce.length, 1);
   assert.match(h.log.announce[0][0], /COULD NOT LOAD/);
   assert.equal(h.log.announce[0][2], "warning");
+  const old = boot({ ensureNet: () => Promise.resolve(false), newer: true });   // #16130
+  old.btns["mb-vs"].onclick();
+  await tick(); await tick();
+  assert.deepEqual(old.log.announce.map((a) => a[0]), ["UPDATE READY"], "a newer build is the reason, not the connection");
 });
 
 test("M5: VS FRIEND sets the gp/race flow and opens the lobby once the bundle lands", async () => {

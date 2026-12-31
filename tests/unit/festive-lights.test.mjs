@@ -1,6 +1,6 @@
 // festive-lights — strings of coloured bulbs on every circuit (#15115, js/track/scenery/festive-lights.js).
 //
-// For EVERY circuit in Tracks.LIST the real track build runs in a VM three times (ON, ON again, OFF):
+// For EVERY circuit in Tracks.LIST the real track build runs in a VM twice (ON, OFF):
 //   * ON hangs at least one string and stays inside the build's budget and the module's CAP,
 //   * no bulb is over the road or in the pit lane (measured here from the centreline, not by the
 //     engine's own guard),
@@ -8,16 +8,18 @@
 //     (#16045), found by where the strings are, not by what the module says of them,
 //   * every bulb on those roofs is 0.1 to 0.46 m from the OFF build's nearest triangle: on an edge that is there,
 //     neither inside the building nor hanging in the air,
-//   * two ON builds hang the same bulbs,
+//   * two ON builds hang the same bulbs (every fourth circuit builds ON again, #16130),
 //   * OFF hangs none: no festive node or model in the TrackGraph, and the graph's other nodes are
 //     the ON build's, in order (the pass only appends),
 //   * the lamp registry (track.lampPosts) is the same ON and OFF.
 // AUTO is the date rule through the injected clock, and never lights a build under automation.
-// ~3 builds a circuit (group node-slow). The circuits are shared out over WORKERS threads, each with its own VM
+// Two circuits do it all again at the phone's budget, 800 bulbs (PHONE, #16130).
+// A build is over 90 % of a circuit's time, so each stops at the last thing read off it (#16130): OFF runs whole, ON
+// ends with the props pass (whole on the fourth circuits), the second ON where the lights hang. The circuits are shared out over WORKERS threads, each with its own VM
 // context; every check runs in a worker and the main thread reports it under the circuit's own test name.
 // The build context is NOT instrumented: the harness's `prims` records pin every build's whole geometry
-// (track-build-vm.cjs trim()), and 156 builds of that thrash the GC (197 s of builds against 103 s on an idle
-// 4-core box). Each build's buffers are released once read. Serial and trimmed the file takes ~100 s there; the
+// (track-build-vm.cjs trim()), which thrashes the GC (156 builds: 197 s against 103 s on an idle
+// 4-core box). Each build's buffers are released once read. The
 // merge train's fold gives a car's own test 180 s (merge-train.mjs foldGuards), which the first version missed.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -38,6 +40,19 @@ const build = (def, mode) => {
   F.force(mode);
   try { return env.Tracks.build(def, { night: true }); } finally { F.force(null); }
 };
+// The same build, abandoned at the first step after which done(track) holds; whole when it never does.
+const buildUntil = (def, mode, done) => {
+  F.force(mode);
+  const it = env.Tracks.buildSteps(def, { night: true });
+  try {
+    for (let track = null; ;) {
+      const r = it.next();
+      track = r.value || track;
+      if (r.done || done(track)) return track;
+    }
+  } finally { it.return(); F.force(null); }
+};
+const propsBuilt = (track) => track.buildProfile.some((p) => p.n === "props" && p.k === "geo");
 const festiveNode = (nd) => !!(nd.meta && nd.meta.kind === "festive");
 const nodeSig = (nd) => nd.model + "@" + nd.o.map((v) => v.toFixed(3)).join(",");
 
@@ -137,10 +152,11 @@ function checkRoofs(def, on, off, lit) {
     `${def.id}: the bulb at ${bulbs[i].map((v) => v.toFixed(2)).join(", ")} is ${d < 9 ? d.toFixed(3) + " m" : "over a metre"} from the nearest wall or roof`));
 }
 
-// One circuit's whole check: three real builds. Throws the first failed assertion.
-function checkCircuit(def) {
-  const on = build(def, "on"), f = on.festive;
+// One circuit's whole check. `again`: ON is a whole build and a second one hangs the same. Throws the first failed assertion.
+function checkCircuit(def, again, budget) {
+  const on = again ? build(def, "on") : buildUntil(def, "on", propsBuilt), f = on.festive;
   assert.ok(f && f.strings >= 1, `${def.id}: ON hung no string`);
+  if (budget) assert.equal(f.budget, budget, `${def.id}: the build ran at another budget`);
   assert.equal(f.bulbs * 3, f.pos.length, "one position a bulb");
   assert.ok(f.bulbs > 0 && f.bulbs <= f.budget && f.budget <= F.CAP, `${def.id}: ${f.bulbs} bulbs, budget ${f.budget}, cap ${F.CAP}`);
   assert.equal(onRoadOrPit(on, f.pos), null);
@@ -148,10 +164,12 @@ function checkCircuit(def) {
   assert.equal(lit.length, f.segs, "every string instance is a graph node");
   assert.equal(new Set(lit.map((nd) => nd.model)).size, 1, "one model, so one instanced batch");
 
-  const twice = build(def, "on"), again = twice.festive;
-  env.release(twice);
-  assert.equal(again.strings, f.strings);
-  assert.deepEqual(Array.from(again.pos), Array.from(f.pos), `${def.id}: two ON builds hung different bulbs`);
+  if (again) {
+    const twice = buildUntil(def, "on", (track) => !!track.festive), g = twice.festive;
+    env.release(twice);
+    assert.equal(g.strings, f.strings);
+    assert.deepEqual(Array.from(g.pos), Array.from(f.pos), `${def.id}: two ON builds hung different bulbs`);
+  }
 
   const off = build(def, "off");
   assert.equal(off.festive, undefined, "OFF records nothing");
@@ -159,7 +177,7 @@ function checkCircuit(def) {
   assert.ok(!Object.keys(off.graph.models).some((key) => key.startsWith("festive")), "OFF has no festive model");
   assert.deepEqual(on.graph.nodes.filter((nd) => !festiveNode(nd)).map(nodeSig), off.graph.nodes.map(nodeSig),
     `${def.id}: the lights changed another prop's graph node`);
-  assert.ok(off.propsGeo.idx.length < on.propsGeo.idx.length, "the VM soup carries the strings only when ON");
+  if (again) assert.ok(off.propsGeo.idx.length < on.propsGeo.idx.length, "the VM soup carries the strings only when ON");
   assert.deepEqual(JSON.parse(JSON.stringify(on.lampPosts)), JSON.parse(JSON.stringify(off.lampPosts)),
     `${def.id}: the lamp registry differs with the lights ON`);
   assert.equal(on.hasAlwaysLamps, off.hasAlwaysLamps);
@@ -169,14 +187,25 @@ function checkCircuit(def) {
   env.release(off);
 }
 
+// The phone's world: the build reads the tier off the backend, for its bulbs and for the scenery they hang on.
+const PHONE = ["silverstone", "singapore"], PHONE_BULBS = 800;
+function checkPhone(def) {
+  env.sandbox.GLX.mobileTier = true;
+  try {
+    checkCircuit(def, false, PHONE_BULBS);
+  } finally { delete env.sandbox.GLX.mobileTier; }
+}
+
 const WORKERS = 3;
 if (!isMainThread) {
   // A worker: check its share of the roster, one message a circuit (null, or the failure's text).
-  for (const def of env.Tracks.LIST.filter((_, i) => i % WORKERS === workerData.slot)) {
+  const run = (id, check) => {
     let err = null;
-    try { checkCircuit(def); } catch (e) { err = String((e && e.stack) || e); }
-    parentPort.postMessage({ id: def.id, err });
-  }
+    try { check(); } catch (e) { err = String((e && e.stack) || e); }
+    parentPort.postMessage({ id, err });
+  };
+  env.Tracks.LIST.forEach((def, i) => { if (i % WORKERS === workerData.slot) run(def.id, () => checkCircuit(def, i % 4 === 0)); });
+  PHONE.forEach((id, i) => { if (i % WORKERS === workerData.slot) run("phone " + id, () => checkPhone(env.Tracks.LIST.find((d) => d.id === id))); });
 } else {
   test("the module is loaded by the track build and is dark by default in a VM", () => {
     assert.ok(F, "SceneryFestive is not on the TRACK_VM list");
@@ -236,19 +265,65 @@ if (!isMainThread) {
     }
   });
 
+  // #16130: `wide` is an instance 40 m across, so the ground grid cannot place it. Its triangles are read only where it
+  // reaches a window.
+  test("an instance wider than a grid cell is measured only against the windows it reaches", () => {
+    const reads = (z) => {
+      let n = 0;
+      const pos = [20, 6, -20, 20, 6, 20, 20, 0, 0], idx = new Proxy([0, 1, 2], { get: (a, k) => { if (/^\d+$/.test(String(k))) n++; return a[k]; } });
+      const at = [0, 0, 0], track = { rx: [1, 1, 1], rz: at, tx: at, tz: [1, 1, 1],
+        graph: { batches: () => ({ batches: [{ geo: { pos, idx }, matrices: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1] }] }) } };
+      const wins = [0, 2].map((k) => ({ k, side: 1, a0: -4, a1: 4, m: 2, lo: 10, hi: 30 }));
+      for (const _ of F._test.skylines({ px: at, py: at, pz: [0, 150, 300], track, out: { pos: [], idx: [] } }, wins)) { /* drain */ }
+      return { n, hit: wins.map((w) => w.best.some(Boolean)) };
+    };
+    assert.deepEqual(reads(150), { n: 0, hit: [false, false] }, "between two windows, in reach of neither");
+    assert.deepEqual(reads(300), { n: 3, hit: [false, true] }, "in the second window");
+  });
+
+  // #16130: one step of up to 350 ms on a busy box was one long frame wherever the main thread builds.
+  test("the pass gives the frame back between its parts, and a paced build still hangs the same bulbs", () => {
+    const def = env.Tracks.LIST.find((d) => d.id === "monza"), whole = build(def, "on"), at = Array.from(whole.festive.pos);
+    env.release(whole);
+    let steps = 0, most = 0;
+    env.sandbox.SceneryFestive = Object.assign({}, F, { *hangSteps(e) {
+      const it = F.hangSteps(e), nodes = e.ctx.track.graph.nodes;
+      for (let n = nodes.length, r; ; n = nodes.length) {
+        r = it.next(); steps++; most = Math.max(most, nodes.length - n);
+        if (r.done) return r.value;
+        yield;
+      }
+    } });
+    let paced;
+    try { paced = buildUntil(def, "on", (track) => !!track.festive); } finally { env.sandbox.SceneryFestive = F; }
+    assert.deepEqual(Array.from(paced.festive.pos), at);
+    assert.ok(steps >= 15, `the pass ran in ${steps} steps`);
+    assert.ok(most <= 40, `one step hung ${most} of ${paced.festive.segs} strings`);
+    env.release(paced);
+  });
+
   const waits = new Map();
-  for (const def of env.Tracks.LIST) { let done; waits.set(def.id, { p: new Promise((r) => { done = r; }), done }); }
+  for (const id of [...env.Tracks.LIST.map((d) => d.id), ...PHONE.map((d) => "phone " + d)]) { let done; waits.set(id, { p: new Promise((r) => { done = r; }), done }); }
   for (let slot = 0; slot < WORKERS; slot++) {
     const w = new Worker(new URL(import.meta.url), { workerData: { slot } });
     w.on("message", (m) => waits.get(m.id).done(m.err));
     // A worker that dies fails every circuit it had not reported (a settled promise ignores the second answer).
-    const lost = (why) => env.Tracks.LIST.forEach((def, i) => { if (i % WORKERS === slot) waits.get(def.id).done(`worker ${slot} ${why} before reporting ${def.id}`); });
+    const lost = (why) => {
+      const mine = (ids) => ids.forEach((id, i) => { if (i % WORKERS === slot) waits.get(id).done(`worker ${slot} ${why} before reporting ${id}`); });
+      mine(env.Tracks.LIST.map((d) => d.id)); mine(PHONE.map((d) => "phone " + d));
+    };
     w.on("error", (e) => lost(`threw ${String((e && e.stack) || e)}`));
     w.on("exit", (code) => lost(`exited ${code}`));
   }
   for (const def of env.Tracks.LIST) {
-    test(`${def.id}: lights ON hang clear of the road, twice the same; OFF is today's build`, async () => {
+    test(`${def.id}: lights ON hang clear of the road; OFF is today's build`, async () => {
       const err = await waits.get(def.id).p;
+      if (err) assert.fail(err);
+    });
+  }
+  for (const id of PHONE) {
+    test(`${id}: at the phone's budget the pit building and the main stand still carry strings, on their edges`, async () => {
+      const err = await waits.get("phone " + id).p;
       if (err) assert.fail(err);
     });
   }
