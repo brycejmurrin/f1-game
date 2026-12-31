@@ -98,7 +98,7 @@ function create(G) {
   function saveRefused() {   // a decision Career put back (#5657)
     const st = Career.saveStatus ? Career.saveStatus() : {};
     if (st.ok !== false && st.durable !== false) return false;
-    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : "STORAGE FULL") + " — NOT SAVED");
+    announce((st.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB" : st.reason === "ended" ? "THIS CAREER IS OVER" : st.reason === "newer-version" ? "UPDATE REQUIRED" : "STORAGE FULL") + " — NOT SAVED");
     return true;
   }
 

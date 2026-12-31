@@ -8941,8 +8941,8 @@ const { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCar
     seasonUi.refreshTitle(); titleMenu.refresh();
   },
   selectCareer: () => {
-    const c = Career.data() || Career.load();
-    if (!c) return;
+    const c = Career.data() || Career.load(); if (!c) return;
+    if (Career.newerSave()) announce("UPDATE REQUIRED", 4, "info");
     season = c.season; trackIdx = Career.trackIndex();   // season: the SAME object — see endRace()
     const ti = Teams.LIST.findIndex((t) => t.id === c.team); if (ti >= 0) teamIdx = ti;   // the shared car UI shows the contract; GP preferences stay stored
     driverIdx = c.seat; careerSeat = true; clampDriverIdx();   // a hand-edited or imported save can carry any seat
