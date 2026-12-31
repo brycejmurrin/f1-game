@@ -204,6 +204,19 @@ const AppearanceStudioBody = (function () {
     for (const [id, name] of values) { const b = button(name, () => { const v = snapshot(); v[key] = id; applySnapshot(v); }); controls.appendChild(b); list.push({ id, b }); }
     row.append(text, controls); host.appendChild(row); ui.choices.push({ key, list }); return row;
   }
+  /** A custom property as the page computes it ("" = unset, or no layout to ask). */
+  const cssVar = (el, name) => (el && typeof getComputedStyle === "function" ? getComputedStyle(el).getPropertyValue(name).trim() : "");
+  // The live sheet each previewed screen stands for; the POPUP card draws the results sheet.
+  const LIVE_SHEET = Object.freeze({ select: "#sel-inner", career: "#cr-inner", race: "#race-settings > .sheet", garage: "#cs-inner", popups: "#results > .sheet" });
+  /** Would the live game lay the previewed screen out compact in this window? Asks the sheet itself: its
+   *  --compact-at already carries the DENSITY choice and every phone rule, open or not (js/ui/sheet-shape.js reads
+   *  the same). The room is the window less the screen's 24 px of gutters, in the sheet's own px. */
+  function previewCompact() {
+    const sel = LIVE_SHEET[previewPage], root = document.documentElement;
+    const at = sel ? parseFloat(cssVar(document.querySelector(sel), "--compact-at")) : NaN;
+    const room = ((root.clientHeight || window.innerHeight) - 24) / (parseFloat(cssVar(root, "--ui-scale")) || 1);
+    return room < at;   // NaN (no such sheet) is never compact
+  }
   function previewContent(s) {
     const body = ui.preview; body.replaceChildren();
     body.appendChild(node("div", "as-preview-brand", "APEX 26"));
@@ -224,10 +237,10 @@ const AppearanceStudioBody = (function () {
     const lookKey = ({ pause: "lookPause", datahub: "lookDatahub", select: "lookSelect", career: "lookCareer", race: "lookRace", garage: "lookGarage", popups: "lookPopups" })[previewPage], look = lookKey && s[lookKey];
     plate.style.borderRadius = look && look.corners === "sharp" ? "0" : look && look.corners === "pill" ? "var(--r-lg)" : "var(--r-md)";
     plate.style.textAlign = look && look.head === "centre" ? "center" : "left";
-    plate.style.setProperty("--preview-density", look && look.density === "tight" ? ".7" : look && look.density === "roomy" ? "1.3" : "1");
+    plate.style.setProperty("--preview-density", previewCompact() ? ".7" : "1");
     body.dataset.scene = s.homeScene; body.dataset.motion = effectiveSceneMotion();
     body.style.setProperty("--preview-panel-opacity", s.uiContrast === "high" ? 1 : (s.hudPanelOpacity || 100) / 100);
-    body.style.setProperty("--preview-hud-accent", typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "var(--accent)" : "var(--accent)");
+    body.style.setProperty("--preview-hud-accent", cssVar(document.documentElement, "--accent") || "var(--accent)");
   }
   function renderScope() {
     const regional = scope === "screen";

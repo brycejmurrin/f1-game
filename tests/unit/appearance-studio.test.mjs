@@ -1290,3 +1290,35 @@ test("normalizeSnapshot hands each titleLayout shape to TitleLayout.normalize (#
   assert.equal(out.wide.sh, "wide");
   assert.equal(out.tall.sh, "tall");
 });
+
+// #15556 row 24: the preview wrote --preview-density and no rule read it. The live sheet's computed
+// --compact-at is the answer: it carries the DENSITY choice and the phone rules (css/overlays.css, css/select.css).
+test("the preview shows DENSITY as the live game lays the screen out in this window (#15556)", () => {
+  const SHEETS = { "TRACK SELECTOR": "sel-inner", CAREER: "cr-inner", GARAGE: "cs-inner" };
+  const spacing = (label, { height, scale = 1, compactAt }) => {
+    const dom = makeDom(), panel = dom.byId("pm-panel-appearance"); panel.prepend = node => panel.insertBefore(node, panel.firstChild);
+    const sheet = SHEETS[label] && dom.byId(SHEETS[label]);
+    load({}, true, false, dom.document, {
+      window: { innerHeight: height, matchMedia: () => ({ matches: false }) },
+      getComputedStyle: el => ({ getPropertyValue: key => key === "--compact-at" && el === sheet ? compactAt : key === "--ui-scale" ? String(scale) : "" }),
+    });
+    const all = () => { const walk = node => [node, ...node.children.flatMap(walk)]; return walk(dom.byId("appearance-studio")); };
+    dom.dispatch(all().find(node => node.tagName === "BUTTON" && node.textContent === label), { type: "click", bubbles: true });
+    return all().find(node => node.dataset.as === "preview-content").style.getPropertyValue("--preview-density");
+  };
+  const AUTO = "480px", ROOMY = "1px", TIGHT = "99999px";   // what css/overlays.css computes for each choice
+  const row = (label, win) => [AUTO, ROOMY, TIGHT].map(compactAt => spacing(label, { ...win, compactAt }));
+  assert.deepEqual(row("TRACK SELECTOR", { height: 1117 }), ["1", "1", ".7"], "a tall window: only TIGHT is compact");
+  assert.deepEqual(row("CAREER", { height: 420 }), [".7", "1", ".7"], "a short window: ROOMY lifts it");
+  assert.deepEqual(row("GARAGE", { height: 393, scale: 0.7 }), ["1", "1", ".7"], "UI SIZE 70 % gives the sheet more room");
+  assert.equal(spacing("DATA HUB", { height: 393 }), "1", "a screen with no DENSITY knob never tightens");
+});
+
+test("every spacing rule of the preview card reads --preview-density (#15556)", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const spaced = cssRules(fs.readFileSync(new URL("../../css/appearance-studio.css", import.meta.url), "utf8"))
+    .filter(({ selector }) => /preview-(content|door)"\](?: h3| p)?$/.test(selector))
+    .flatMap(({ selector, decls }) => [...decls].filter(([prop]) => /^(padding|margin)/.test(prop)).map(([prop, value]) => `${selector} ${prop}: ${value?.value ?? value}`));
+  assert.ok(spaced.length >= 8, `found ${spaced.length} spacing declarations`);
+  assert.deepEqual(spaced.filter(d => !d.includes("var(--preview-density, 1)")), []);
+});

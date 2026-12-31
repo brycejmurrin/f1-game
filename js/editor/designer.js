@@ -1319,7 +1319,7 @@ const TrackDesigner = (function () {
     }
     ui.elevActions = el("div", "td-chips");
     for (const [id, text] of [["level", "LEVEL"], ["smooth", "SMOOTH"], ["zero", "ZERO"]]) {
-      const b = btn(text, "sel-chip", () => adjustElevation(id)); b.dataset.heightAction = id;
+      const b = btn(text, "sel-chip", () => adjustElevation(id));
       b.title = id === "level" ? "Set selected points to the first point's height" : id === "smooth" ? "Soften selected heights; keep range endpoints" : "Set selected heights to zero"; ui.elevActions.appendChild(b);
     }
     ui.elevGroup.append(ui.elevHint, steps, ui.elevNode, ui.elevActions, el("div", "td-label", "WHOLE CIRCUIT PRESETS"), ui.elevPresets);
