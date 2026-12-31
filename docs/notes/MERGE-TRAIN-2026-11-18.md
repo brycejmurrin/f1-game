@@ -119,11 +119,24 @@ for a first train was 35% of PR time. A train now takes `TRAIN_BASE` = 8 cars by
 hard ceiling. `trainSize()` replays the closed trains of the last 24 h, oldest first: two full merged trains in a row
 grow the size to the last one's car count + 2 (8, 8 → 10; 10, 10 → 12); a car red puts it back to 8, and the bisect
 still halves the red train's own cars; a stale close or a base red (no car's red) changes nothing. A merged train
-of 8 or more cars that is under the size is neutral (a promoted stack carries at most `STACK_MAX` = 8); a smaller one
-is back to 8. The size grows only while more than 8 cars wait. `STACK_MAX`, `STACK_BUDGET_MS` and `SCREEN_BUDGET_MS`
-are unchanged (12 cars at 75 s is 15 of the 25 min), so only a train folded onto the tip can exceed 8. The plan line's
+of 8 or more cars that is under the size is neutral (it was built before the size grew); a smaller one is back to 8.
+The size grows only while more than 8 cars wait. `SCREEN_BUDGET_MS` is unchanged (12 cars at 75 s is 15 of the 25 min);
+a stacked train follows the size up to `STACK_MAX` = 10 (§Three fixes of 2026-12-31). The plan line's
 `cap=` is the smaller of the size and the bisect cap; the build logs `train size: cap=10 (2 full green trains: #a, #b)`
 or `cap=8 (reset: train #n red, was 10)` when the size left the base or fell back to it.
+
+## Three fixes of 2026-12-31 (#16031, retro #16007)
+
+- **Same-tree hold (M1).** A stacked train's base is the head of the train below it, and that train merges as another
+  commit with the same tree. Train #15892 proved a base red on 988555e9; the tip was then eec43175 (same tree), the
+  commit ids differed, and #15925 left with 8 cars to the same red (54 min). `tipBaseRed` now matches the tree, and
+  `planTrain` also asks it about the head a fold stacks on. Only `deploy:red` fixers board until the content moves.
+- **Red memo (M2).** The screen file's `reds` keep each red fold's reason beside the green `memo`, under the same key
+  (screener, base tree, parent tree, fold tree). #15815 was measured red at one head in 17 screens in 24 h. A red is
+  never kept when a step hung, was killed or named a machine fault (timeout, disk, network), and is measured again after `RED_MEMO_MS` (60 min) or at any new head.
+- **Ten cars on a stack (M3).** `STACK_MAX` 8 to 10 and `STACK_BUDGET_MS` 12 to 15 min: unmemoised stacked screens
+  reached fold 8 at a median 9.7 min and fold 10 at 11.4 (slowest 14.6). A stack passes 8 only after two full green
+  trains with more than 8 PRs waiting. About 11 to 14 of 17 full screens would still finish before the train below.
 
 ## Re-snap: the train re-counts line-count fragments (#6528)
 

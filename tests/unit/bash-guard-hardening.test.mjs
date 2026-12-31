@@ -617,6 +617,33 @@ test("5e. a label list, a same-command variable, and a cat or $(<file) body are 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("2c2. gh api: labels the guard cannot read, and every review route, are judged like the plain ones (#16049 point 1)", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "guard-rest-"));
+  try {
+    const gone = path.join(dir, "gone.txt"), labels = path.join(dir, "labels.txt");
+    // an unreadable label list is refused on a create and on a PATCH, not read as "no labels"
+    for (const cmd of [`gh api -X POST repos/a/b/issues -f title=t -F labels=@${gone}`, `gh api -X POST repos/a/b/issues -f title=t -F 'labels[]=@${gone}'`,
+      `gh api -X POST repos/a/b/pulls -f title=t -f head=x -f base=y -F labels=@${gone}`,
+      `gh api -X PATCH repos/a/b/issues/7 -F labels=@${gone}`, `gh api -X PATCH repos/a/b/pulls/7 -F 'labels[]=@${gone}'`])
+      refused(cmd, /labels this guard cannot read/);
+    fs.writeFileSync(labels, "bug");
+    allowed(`gh api -X POST repos/a/b/issues -f title=t -F 'labels[]=@${labels}'`);
+    allowed("gh api -X POST repos/a/b/issues -f title=t -f 'labels[]=bug'");
+    allowed("gh api -X PATCH repos/a/b/issues/7 -f state=closed");
+    // submitting a pending review takes `event` too
+    refused("gh api -X POST repos/a/b/pulls/1/reviews/55/events -f event=APPROVE", /event=APPROVE/);
+    refused("gh api -X POST repos/a/b/pulls/1/reviews/55/events -f event=approve -f body=ok", /event=APPROVE/);
+    refused(`gh api -X POST repos/a/b/pulls/1/reviews/55/events -F event=@${gone}`, /event this guard cannot read/);
+    allowed("gh api -X POST repos/a/b/pulls/1/reviews/55/events -f event=COMMENT -f body='looks fine'");
+    // a review body reads as Bryce's decision just as a comment does: create, submit and edit
+    for (const cmd of ["gh api -X POST repos/a/b/pulls/1/reviews -f event=COMMENT -f body='decision: ship it'",
+      "gh api -X POST repos/a/b/pulls/1/reviews/55/events -f event=COMMENT -f body='decision: ship it'",
+      "gh api -X PUT repos/a/b/pulls/1/reviews/55 -f body='decision: ship it'"])
+      refused(cmd, /reads as Bryce's own decision/);
+    allowed("gh api -X PUT repos/a/b/pulls/1/reviews/55 -f body='edited note'");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("2d. no hook in .claude/hooks/ returns updatedInput: hooks allow or refuse, never change an action (#9348)", () => {
   const dir = path.join(ROOT, ".claude/hooks");
   const hits = fs.readdirSync(dir).filter((f) => fs.statSync(path.join(dir, f)).isFile() && fs.readFileSync(path.join(dir, f), "utf8").includes("updatedInput"));

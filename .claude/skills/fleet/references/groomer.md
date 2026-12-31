@@ -4,9 +4,11 @@ Read this page when your brief opens `TASK groom-<scope>` (role `groomer`, `mode
 `tests/data/fleet-roles.json`). The core that every fleet session shares is in [SKILL.md](../SKILL.md). Bryce added
 this role on 2026-12-16 (#12728). The case for it is in `docs/notes/fleet-groomer-retro-roles-2026-12-16.md`.
 
-- **Launch and scope:** the orchestrator launches a groomer only when `ready-sweep.mjs` reports drift > 0. The
+- **Launch and scope:** the orchestrator launches a groomer when `ready-sweep.mjs` reports drift > 0, or at night for
+  unsorted bugs (dispatcher routines.md §NIGHT, D-#16076). An unsorted bug: verify each finding, then add `ready`,
+  split it, or report it. The
   brief's SCOPE is exactly that `#<n>` list (`brief.mjs` refuses a groomer with no list), never "every `ready`
-  issue". Zero drift, no groomer.
+  issue". Zero drift and nothing unsorted, no groomer.
 - **Role:** keep the open issues the brief names (the SCOPE `#<n>` list, the issues `ready-sweep` shows drifted) right-sized and current:
   - re-check each issue's cites on the tip;
   - close what a merged PR already did;
