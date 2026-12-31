@@ -60,6 +60,8 @@ const XrSession = (function () {
   let _anchor = { eye: [0, 1.2, 0], fwd: [0, 0, 1], up: [0, 1, 0] };
   const _eyeFrames = [];          // borrowed until the next eyeFrames call
   let _resetPending = false;      // explicit recenter required after origin loss
+  const RESET_POSE_FRAMES = 60;   // ~0.5-0.8 s of consecutive tracked poses at 72-120 Hz
+  let _resetPoses = 0;            // tracked poses since the reset, with no A/X to press
   let _eyeBags = null;              // reused per-eye compose outputs
   let _lastError = null;
   let _listeners = [];
@@ -328,7 +330,7 @@ const XrSession = (function () {
       _xrRequest = null;
       _xrFrame = frame;
       _xrFrameCount++;
-      if ((!_centered && !_resetPending) || _recenterPending) recenter(frame);
+      if ((!_centered && !_resetPending) || _recenterPending || resetSettled(frame)) recenter(frame);
       try { pollInput(frame); } catch (e) {
         // A controller/injected-input failure must not strand the XR clock or
         // leave its last throttle sample latched while the headset keeps moving.
@@ -359,6 +361,30 @@ const XrSession = (function () {
     emit("start", { backend: _backend, features: _enabledFeatures.slice() });
     try { Log.info("xr", "immersive-vr started backend=" + _backend); } catch (_) { /* */ }
     return session;
+  }
+
+  /** Can any source press A/X (xr-standard button 4)? Mirrors XrInput.mapFrame, which skips gaze sources. */
+  function canPressRecenter(sources) {
+    for (let i = 0; sources && i < sources.length; i++) {
+      const src = sources[i], gp = src && src.targetRayMode !== "gaze" && src.gamepad;
+      if (gp && gp.buttons && gp.buttons.length > 4) return true;
+    }
+    return false;
+  }
+
+  /**
+   * After a reference reset a wheel, keyboard or phone player has no A/X, so the
+   * eyes stayed blank for good (#16093). Without one, a short run of tracked poses
+   * stands in for the press; a source that has A/X always keeps the explicit choice.
+   */
+  function resetSettled(frame) {
+    if (!_resetPending) return false;
+    let pose = null;
+    if (_session.visibilityState === "visible" && !canPressRecenter(_session.inputSources)) {
+      try { pose = frame.getViewerPose(_baseRefSpace); } catch (_) { /* tracking dropout: start over */ }
+    }
+    _resetPoses = pose ? _resetPoses + 1 : 0;
+    return _resetPoses >= RESET_POSE_FRAMES;
   }
 
   function pollInput(frame) {
@@ -518,8 +544,10 @@ const XrSession = (function () {
   function onReferenceReset(event) {
     if (!_session || (event && event.target && event.target !== _baseRefSpace)) return;
     // Runtime transforms may be unavailable. Pause and require deliberate A/X
-    // recenter rather than guessing a transform and rotating the seated driver.
+    // recenter rather than guessing a transform and rotating the seated driver
+    // (no A/X in reach: resetSettled recenters on the settled pose instead).
     _resetPending = true;
+    _resetPoses = 0;
     _recenterPending = false;
     if (typeof Input !== "undefined" && Input.remoteLost) { try { Input.remoteLost("xr"); } catch (_) { /* best effort */ } }
     emit("reset", { recenterRequired: true });
