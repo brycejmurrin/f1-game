@@ -39,6 +39,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { speedLiteralViolations, stripNonCode, readFiles, violationKey, rosterFiles } from "../../tools/check/vstd-lint.mjs";
+import { GAME_REL } from "../helpers/game-source.mjs";
 
 // ── the approved absolute sites ───────────────────────────────────────────────
 // Every row is a speed that is legitimately NOT pace-normalised, and says why.
@@ -257,6 +258,39 @@ const ALLOWED = [
     code: "if (rr && rr.replayEvent && rr.commentates && rr.commentates() && run.speed <= SPOKEN_RATE_MAX) {",
     why: "not a car speed at all: run.speed is the replay playback RATE (1x, 2x), above which the commentator cannot keep up",
   },
+  // ── a raw speed held in a local or a `speed` parameter, and dotted constants (#14929) ──
+  // Unseen until the lint followed the name. `n` = how many byte-identical lines the row covers.
+  {"file": GAME_REL, "expr": "c.speed < Quali.OT_FIRE_V", "code": ": (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; otGate holds the human too)", "why": "already PACE-scaled: OT_FIRE_V is a fraction (0.9) and the expression multiplies it by vT, this car's own top speed"},
+  {"file": GAME_REL, "expr": "vAbs > 1", "code": "c.aiHead = vAbs > 1 ? clamp(Math.asin(clamp(vl / vAbs, -1, 1)), -AI_HEAD_MAX, AI_HEAD_MAX) : 0; c.aiHeadV = vAbs;", "why": "divide-by-zero guard — the same expression divides the lateral speed by vAbs"},
+  {"file": "js/input/adaptive-assists.js", "expr": "(G && G.pace ? G.pace.vStd(v) : v) > ROLLING_V", "code": "return (G && G.pace ? G.pace.vStd(v) : v) > ROLLING_V;", "why": "pace-normalised through G.pace.vStd; the bare v is only the fallback for a caller with no game attached (the module's own unit rig)"},
+  {"file": "js/net/interp.js", "expr": "v > 0", "code": "const a = decelMs2 > 0 && v > 0 ? decelMs2 : 0;", "why": "sign test — a braking rival is extrapolated toward rest only while it rolls forwards"},
+  {"file": "js/physics/ai-drive.js", "expr": "Math.abs(speed || 0) < STALL_V", "code": "return live && Math.abs(speed || 0) < STALL_V ? (t || 0) + dt : 0;", "why": "standstill test for retiring a parked car — a stopped car is stopped at every pace, the same absolute regime as REVERSE_MAX"},
+  {"file": "js/physics/brake-cue.js", "expr": "v < 8", "code": "if (v < 8 || !(dist > 0)) return 0;", "why": "crawl floor for the braking cue — the corner speed it is compared with is grip-limited with no PACE in it, and 8 m/s is walking the car, not a fraction of its top speed"},
+  {"file": "js/physics/grip-steer.js", "expr": "speed > 0", "code": "if (!(speed > 0)) return res(driverDelta, 0);   // rest + reverse", "why": "sign test — GRIP STEER is disengaged at rest and in reverse"},
+  {"file": "js/physics/player-forces.js", "expr": "vAbs >= LOW_YAW_V", "code": "if (vAbs >= LOW_YAW_V) {", "why": "numerical-stability bound — explicit Euler on yaw chatters below a real ground speed, which the time step fixes and the pace setting does not"},
+  {"file": "js/physics/player-forces.js", "expr": "vAbs >= COUPLE_V_MIN", "code": "if (vAbs >= COUPLE_V_MIN) {", "why": "numerical-stability floor — the coupling term is skipped near rest so explicit Euler cannot reverse the car through zero"},
+  {"file": "js/physics/player-forces.js", "expr": "u0 > 0", "code": "if (u0 > 0) u1 = Math.max(0, u1);", "why": "sign test — the coupling term may slow the car to rest but not carry it through zero, from either side"},
+  {"file": "js/physics/player-forces.js", "expr": "u0 < 0", "code": "else if (u0 < 0) u1 = Math.min(0, u1);", "why": "sign test — the coupling term may slow the car to rest but not carry it through zero, from either side"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx > 0", "code": "if (vx > 0 && aReq < 0 && vw < 0) vw = 0;   // the KAPPA_VMIN floor must not push a braked rim below 0 (G471)", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx >= 0", "code": "if (vx >= 0 && vw > vx && vw1 < vx) vw1 = vx;", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx >= 0", "code": "if (vx >= 0 && vw < vx && vw1 > vx) vw1 = vx;", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx < 0", "code": "if (vx < 0 && vw < vx && vw1 > vx) vw1 = vx;", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx < 0", "code": "if (vx < 0 && vw > vx && vw1 < vx) vw1 = vx;", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx > 0", "code": "if (vx > 0 && aReq < 0 && vw1 < 0) vw1 = 0;", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx < 0", "code": "const kDir = vx < 0 ? -kappa : kappa;", "why": "sign test — which way the body rolls decides which way the rim may lock or spin; zero is zero at every pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx > KAPPA_VMIN", "code": "if (aReqF < 0 && vx > KAPPA_VMIN) aReqF = clampDemand(lf, c.kappaF, c.kappaF < 0, aReqF, A.abs, A.cut, dt, +opts.muLongF || 0);", "why": "divide-by-zero floor of the slip ratio (vw - vx) / |vx|: ABS has no usable kappa below it at any pace"},
+  {"file": "js/physics/wheel-state.js", "expr": "vx > KAPPA_VMIN", "code": "if (aReqR < 0 && vx > KAPPA_VMIN) aReqR = clampDemand(lb, c.kappaR, c.kappaR < 0, aReqR, A.abs, A.cut, dt, +opts.muLongR || 0);", "why": "divide-by-zero floor of the slip ratio (vw - vx) / |vx|: ABS has no usable kappa below it at any pace"},
+  {"file": "js/race/damage.js", "expr": "spd < 0", "code": "if (inc > 0.3) apply(r, spd < 0 ? -LCAR : LCAR, side * WCAR * 0.4, part, sev);", "why": "sign test — which end of the car leads into the wall"},
+  {"file": "js/race/race-insights.js", "expr": "v > 1", "code": "if (brake > FIRM_BRAKE && v > 1 && !drill.brakeSeen) { drill.brakeSeen = true; drill.brakeProg = current.prog; drill.brakeSpeed = v; }", "why": "standstill floor of a LEARN drill — braking counts only while the car still moves, the same 1 m/s as the drills' stop test"},
+  {"file": "js/race/race-insights.js", "expr": "v > 1", "code": "if (drill.brakeSeen && v > 1) {", "why": "standstill floor of a LEARN drill — braking counts only while the car still moves, the same 1 m/s as the drills' stop test"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "else if (v < 1) { failDrill(drill.phase ? \"stopped in the corner\" : \"stopped before the corner\"); finishDrill(current, c); }", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "else if (v < 1 && now - drill.time > 6) { failDrill(\"the car never got away\"); finishDrill(current, c); }", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "if (v < 1) {", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "else if (v < 1) { failDrill(\"stopped before releasing the brake\"); finishDrill(current, c); }", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "else if (v < 1) { failDrill(\"stopped before the gate\"); finishDrill(current, c); }", "n": 3, "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "if (v < 1) { if (!drill.brakeSeen) failDrill(\"stopped without firm braking\"); finishDrill(current, c); }", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "else if (v < 1) { failDrill(\"stopped before the taper\"); finishDrill(current, c); }", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
+  {"file": "js/race/race-insights.js", "expr": "v < 1", "code": "else if (v < 1 && now - drill.time > 3) { failDrill(\"the car stopped\"); finishDrill(current, c); }", "why": "standstill test of a LEARN drill — the attempt ends when the car has stopped, which carries no PACE term"},
 ];
 
 // ── open findings ─────────────────────────────────────────────────────────────
@@ -316,9 +350,8 @@ test("flags a raw speed against an UPPER_SNAKE constant — the A13 shape with t
   assert.deepEqual(scan("if (vStd(c.speed) > X_MIN_SPEED) f();"), []);
 });
 
-test("does not flag a division, a shift, a lowercase identifier or a single-word constant", () => {
+test("does not flag a division, a shift, a lowercase identifier or a member of a constant", () => {
   assert.deepEqual(scan("if (c.speed > limit) f();"), []);
-  assert.deepEqual(scan("if (c.speed > MAX) f();"), []);
   assert.deepEqual(scan("if (c.speed > OT_MIN_SPEED.value) f();"), []);
   assert.deepEqual(scan("const spN = clamp(c.speed / vTop(), 0, 1);"), []);
   assert.deepEqual(scan("const n = c.speed >> 2;"), []);
@@ -344,6 +377,37 @@ test("a local threshold that is not a bare numeric const stays unflagged (#3009 
   assert.deepEqual(scan("const lim = 30;\nif (c.speed > limit) f();"), []);           // a different name
   assert.deepEqual(scan("const lim = 30;\nif (c.speed > lim.max) f();"), []);         // a property of it
   assert.deepEqual(scan("const lim = 30;\nif (c.speed > lim(c)) f();"), []);          // a call
+});
+
+test("flags a raw speed against a dotted or one-word constant (#14929)", () => {
+  assert.deepEqual(scan("if (c.speed > PC.OT_MIN_SPEED) f();"), ["c.speed > PC.OT_MIN_SPEED"]);
+  assert.deepEqual(scan("if (c.speed > VMAX) f();"), ["c.speed > VMAX"]);
+  assert.deepEqual(scan("if (c.speed > PhysicsConsts.VMAX) f();"), ["c.speed > PhysicsConsts.VMAX"]);
+  assert.deepEqual(scan("if (PC.X_MIN_SPEED < c.speed) f();"), ["PC.X_MIN_SPEED < c.speed"]);
+  assert.deepEqual(scan("if (vStd(c.speed) > PC.OT_MIN_SPEED) f();"), []);
+  assert.deepEqual(scan("if (c.speed > PC.OT_MIN_SPEED.value || c.speed > PC.MAX(c)) f();"), []);
+});
+
+test("flags a raw speed held in a local, a destructured name or a `speed` parameter (#14929)", () => {
+  assert.deepEqual(scan("const v = c.speed; if (v > 60) f();"), ["v > 60"]);
+  assert.deepEqual(scan("let v = Math.abs(c.speed || 0); if (v > OT_MIN_SPEED) f();"), ["v > OT_MIN_SPEED"]);
+  assert.deepEqual(scan("const a = 1, v = +p?.speed || 0; if (15 < v) f();"), ["15 < v"]);
+  assert.deepEqual(scan("const { gear, speed } = c; if (speed > 60) f();"), ["speed > 60"]);
+  assert.deepEqual(scan("const { speed: v } = c; if (Math.abs(v) >= PC.VMAX) f();"), ["Math.abs(v) >= PC.VMAX"]);
+  assert.deepEqual(scan("function u(speed, k) { const v = Math.abs(speed || 0); if (v < 8) return 0; }"), ["v < 8"]);
+  assert.deepEqual(scan("if (Math.abs(c.vx) > 40) f();"), ["Math.abs(c.vx) > 40"]);
+});
+
+test("a local that is not a raw speed, or is out of scope, stays unflagged (#14929 negatives)", () => {
+  assert.deepEqual(scan("const v = vStd(c.speed); if (v > 60) f();"), []);            // normalised at the declaration
+  assert.deepEqual(scan("const v = c.speed; if (vStd(v) > 60) f();"), []);            // normalised at the use
+  assert.deepEqual(scan("const v = c.speed / vTop(); if (v > 0.5) f();"), []);        // a ratio
+  assert.deepEqual(scan("{ const v = c.speed; g(v); } if (v > 60) f();"), []);        // the block has ended
+  assert.deepEqual(scan("const v = c.speed; { const v = w.gap; if (v > 60) f(); }"), []);   // re-declared
+  assert.deepEqual(scan("const v = c.speed; if (o.v > 60 || v2 > 60) f();"), []);     // other names
+  assert.deepEqual(scan("const v = c.speed; if (v * v > 60) f();"), []);              // a product
+  assert.deepEqual(scan("const v = c.speed; if (v1 < v) f();"), []);                  // a digit that ends a name is no literal
+  assert.deepEqual(scan("o.v = c.speed; if (v > 60) f();"), []);                      // a property, not a local
 });
 
 test("comments and strings are not code", () => {
@@ -392,7 +456,7 @@ test("js/game.js and every manifest module that reads a speed contain only APPRO
   // approved line, so pin the count too. (The `closing` test used to appear
   // twice — once per collision pass — until the passes were deduplicated into
   // pairContact(); every approved expression is unique in the source now.)
-  assert.equal(found.length, APPROVED.length);
+  assert.equal(found.length, APPROVED.reduce((n, a) => n + (a.n || 1), 0));
 });
 
 test("every approved site carries a written justification", () => {

@@ -315,6 +315,26 @@ test("Spotify shares one account hint and follows saved state while a client ID 
   check("off", "", false, false, "Use the web version");
 });
 
+test("an owner-hidden control takes its reason line with it (#15718: TRACK DESIGNER modes)", () => {
+  const h = boot();
+  const box = h.el("div");
+  const row = h.el("div", null, box); row.classList.add("td-row");
+  const btns = ["td-spanw-dn", "td-spanw-up"].map((id) => h.el("button", id, row));
+  for (const b of btns) b.setAttribute("aria-disabled", "true");
+  const shown = () => box.children.filter((n) => n.getAttribute("data-dep-reason") === "line" && !n.hidden).map((n) => n.textContent);
+  h.Deps.refresh();
+  assert.deepEqual(shown(), ["Select a RANGE of points"], "EDIT with no range");
+  for (const mode of ["DRAW", "TEST"]) {
+    row.hidden = true;
+    h.Deps.refresh();
+    assert.deepEqual(shown(), [], mode);
+    assert.ok(btns.every((b) => !b.getAttribute("aria-describedby")), mode + ": no stale ARIA link");
+    row.hidden = false;
+    h.Deps.refresh();
+    assert.deepEqual(shown(), ["Select a RANGE of points"], "back to EDIT");
+  }
+});
+
 test("EXPLAIN never speaks for a control SettingDeps greyed itself", () => {
   const h = boot();
   // pm-smooth: a steer-tilt row (TILT RANGE / pm-tiltdeg left the rule with #2883's jump).

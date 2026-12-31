@@ -86,6 +86,19 @@ for (const [via, open] of Object.entries(DOORS)) {
   });
 }
 
+// #15390 U11: the share link's selectTeam (title-flow.js). Without it the garage opens on the title's team.
+test("a share link opens the garage on the link's team, not the one the title carried", async () => {
+  title();
+  G.flow = "gp"; G.session = "race";
+  const teams = vm.runInContext("Teams.LIST.map((t) => t.id)", g.ctx);
+  const mercedes = teams.indexOf("mercedes");
+  G.teamIdx = (mercedes + 1) % teams.length;
+  assert.notEqual(teams[G.teamIdx], "mercedes", "precondition: another team is picked");
+  DOORS["a share link"]();
+  assert.ok(await opened(), "the garage opened");
+  assert.equal(teams[G.teamIdx], "mercedes");
+});
+
 test("a code imported from a paused season race keeps the season and its F1 car", async () => {
   title();
   G.flow = "gp"; G.session = "race";

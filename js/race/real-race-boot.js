@@ -27,21 +27,25 @@ const RealRace = (function () {
   /** The speed the AI would carry at `s` — a mid-race drop-in without a real trace starts at FULL speed
    *  for that piece of road, not a cruise. AI-ONLY (docs/PHYSICS.md §Curvature channels): the car it
    *  places is the AI's (the seat car too, until the hand-over), and it is the AI's own corner model,
-   *  entry budget and braking credit (AiDrive.brakeTarget), read once at the drop, never per frame. */
+   *  entry budget and braking credit (AiDrive.brakeTarget), read once at the drop, never per frame. A wet road takes
+   *  its share of both on the tread the road calls for (#15851): `wet` is exactly 1 in the dry. */
   function dropSpeed(track, s, vTop, wrapS) {
     const AD = typeof AiDrive !== "undefined" ? AiDrive : null, PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : null;
     if (!AD || !PC || !track || !Tracks.curvature) return V_DROP_MIN * vTop;
+    const wetness = env && env.trackWetness && env.gripMult ? env.trackWetness() : 0;
+    const wet = wetness > 0 ? TyreModel.tractionMul(env.gripMult({ tread: null, s, x: 0 }), wetness, 0) : 1;
     let v = vTop;
-    for (let d = 0; d <= LOOK_M; d += LOOK_STEP) {
+    for (let d = 0; d <= LOOK_M / wet; d += LOOK_STEP) {
       const k = Math.abs(Tracks.curvature(track, wrapS(s + d)));
-      const vC = AD.cornerSpeed(k, PC.LAT_MAX, 1, vTop);
-      v = Math.min(v, Math.sqrt(vC * vC + 2 * PC.BRAKE * 0.85 * d));   // what can still be shed before that node
+      const vC = AD.cornerSpeed(k, PC.LAT_MAX * wet, 1, vTop);
+      v = Math.min(v, Math.sqrt(vC * vC + 2 * PC.BRAKE * wet * 0.85 * d));   // what can still be shed before that node
     }
     return clamp(v, V_DROP_MIN * vTop, vTop);
   }
 
   let live = null;     // the newest façade's body instance — the statics below reach it
   let newest = null;   // that façade's guarded creation
+  let env = null;      // that façade: dropSpeed reads its road
 
   function create(G, deps) {
     Log.info("game", "RealRace.create (boot stub)");
@@ -53,7 +57,7 @@ const RealRace = (function () {
       if (newest === body) live = mine;
       return mine;
     };
-    newest = body; live = null;
+    newest = body; live = null; env = G;
     body();   // a shell or harness that evaluated the body already gets it now
     // Not frozen: the body's instance never was (probes swap a method on it).
     return {

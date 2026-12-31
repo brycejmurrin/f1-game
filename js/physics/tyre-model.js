@@ -11,7 +11,7 @@
  * ONLY that env — the narrow getter object js/game.js builds — never the G
  * façade (#7896): what this module needs from the game is the list below.
  *   env  raceTyreWear  track  session  lapsTarget  raceWeather  weatherArc
- *        trackWetness()  aTop()  vTop()  LAT_REF
+ *        trackWetness()  carWet(c)  night  aTop()  vTop()  LAT_REF
  *
  * THE NUMBER THAT MATTERS MOST IS NOT A PHYSICS NUMBER. Lap options are
  * 3/5/10/25/FULL, and a full Monza is 53 laps of ~124 s — 110 minutes. Real
@@ -395,6 +395,9 @@ const TyreModel = (function () {
   // Degrees Celsius, because that is the unit the research is in and the unit a
   // HUD can show. Everything is 0/no-op while the setting is off.
   const T_AMBIENT = { dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13, snow: -2 };
+  // NIGHT (#15546): the air is cooler and, with no sun on it, the asphalt keeps only a share of its daytime lead over
+  // the air. Applied on top of the day figure, so a weather arc blends as it does by day; coolFor keeps the DAY reference.
+  const T_NIGHT_AIR = 4, NIGHT_TRACK_K = 0.25;
   const T_BLANKET = 70;      // slick blanket. FIA C10.8.4 specifies the heater, not the set-point
   const T_INTER_BLANKET = 60; // intermediates. A wet (tread 2) is not blanketed: it leaves at ambient
   function blanketTemp(tread, amb) { return tread === 2 ? amb : tread === 1 ? T_INTER_BLANKET : T_BLANKET; }
@@ -454,15 +457,19 @@ const TyreModel = (function () {
     return clamp(arc.t / arc.dur, 0, 1);
   }
   // A re-targeted arc starts at amb0/trk0, the temperatures when armed (arcTemps of the arc it replaced, #9140 H3).
-  function ambientAt(arc, weather) {
-    if (!(arc && arc.dur > 0 && arc.from && arc.to)) return tAmb(weather);
+  // An arc's seeds are DAY figures (arcTemps passes no `night`): the night term goes on last, once.
+  function ambientAt(arc, weather, night) {
+    const drop = night ? T_NIGHT_AIR : 0;
+    if (!(arc && arc.dur > 0 && arc.from && arc.to)) return tAmb(weather) - drop;
     const a0 = arc.amb0 ?? tAmb(arc.from);
-    return a0 + (tAmb(arc.to) - a0) * arcFrac(arc);
+    return a0 + (tAmb(arc.to) - a0) * arcFrac(arc) - drop;
   }
-  function trackTempAt(arc, weather, a) {
-    if (!(arc && arc.dur > 0 && arc.from && arc.to)) return a + tTrackDelta(weather);
+  /** `a` is the air temperature ambientAt gave for the same `night`. */
+  function trackTempAt(arc, weather, a, night) {
+    const k = night ? NIGHT_TRACK_K : 1;
+    if (!(arc && arc.dur > 0 && arc.from && arc.to)) return a + tTrackDelta(weather) * k;
     const d0 = arc.trk0 != null && arc.amb0 != null ? arc.trk0 - arc.amb0 : tTrackDelta(arc.from);
-    return a + d0 + (tTrackDelta(arc.to) - d0) * arcFrac(arc);
+    return a + d0 * k + (tTrackDelta(arc.to) - d0) * k * arcFrac(arc);
   }
   const arcTemps = (arc, amb0 = ambientAt(arc)) => ({ amb0, trk0: trackTempAt(arc, 0, amb0) });
   // The carcass follows the surface slowly and sheds heat slowly: a ~35 s time
@@ -536,6 +543,14 @@ const TyreModel = (function () {
     const cold = Math.max(0, (opt - T_WINDOW) - ts) / TEMP_SPAN;
     const hot = Math.max(0, ts - (opt + T_WINDOW)) / TEMP_SPAN;
     return clamp(1 - COLD_PEN * cold * cold - HOT_PEN * hot * hot, TEMP_FLOOR, 1);
+  }
+
+  // HEAT WEARS (#15546): above its window a set wears faster, up to 1 + HOT_WEAR at TEMP_SPAN over the edge and
+  // no more beyond; exactly 1 inside the window and below it.
+  const HOT_WEAR = 0.6;
+  function hotWear(ts, life, tread) {
+    const over = ts - (optTemp(life, tread) + T_WINDOW);
+    return over > 0 ? 1 + HOT_WEAR * Math.min(1, over / TEMP_SPAN) : 1;
   }
 
   // GRAINING accumulates when the SURFACE is below its window and the tyre is
@@ -679,6 +694,14 @@ const TyreModel = (function () {
   function treadFor(weather, wetness) {
     if (Number.isFinite(wetness)) return wetness >= RAIN ? 2 : wetness >= WET_ROAD ? 1 : 0;
     return weather === "rain" || weather === "storm" || weather === "snow" ? 2 : weather === "wet" ? 1 : 0;
+  }
+  // A TREADED TYRE ON A DRY ROAD WEARS OUT (#15546): with no water to cool and float them the tread blocks tear, the
+  // full wet's deeper ones sooner. Extra wear by tread, exactly 1 at WET_ROAD and above, the full factor on a dry
+  // road, linear between. The factors put a dry road's order at full wet, inter, then the AI's soft (docs/PHYSICS.md).
+  const DRY_WEAR = Object.freeze([1, 2.5, 3.8]);
+  function dryWear(tread, wetness) {
+    const k = DRY_WEAR[tread] || 1;
+    return k > 1 && wetness < WET_ROAD ? 1 + (k - 1) * (1 - Math.max(0, wetness) / WET_ROAD) : 1;
   }
   // WET TRACTION (#15216): the whole grip loss at a standstill, none by TRACTION_V (vStd), exactly 1 in the dry (docs/PHYSICS.md).
   const TRACTION_V = 40;
@@ -878,6 +901,7 @@ const TyreModel = (function () {
       c.wxMix = 1; c.wxPrev = null;
       c.tyreWear = 0;
       c.tyreWearF = 0; c.tyreWearR = 0;
+      if (c.tyre && c.tyre.tread > 0) dryLog.set(c, { x: 0, w: 0, k: dryWear(c.tyre.tread, meanWet()) }); else dryLog.delete(c);
       // A FRESH SET COMES OUT OF BLANKETS, not up to temperature. This one line
       // is the out-lap: about 0.1 s lost on a soft, 0.3 s on a medium and 0.5 s
       // on a hard (dry, AI car alone after a real stop; docs/PHYSICS.md, #15382).
@@ -938,9 +962,10 @@ const TyreModel = (function () {
     // more circuits is docs/notes/TYRE-SEVERITY-AUTHORING-2026-09-30.md; do not
     // invent per-track numbers here. SEVERITY_DEFAULT is module-scope (one copy).
     // The *At forms take env values as arguments: update() reads each getter once per car (PERF-HUNT-2 S4/S7).
-    function ambient() { return ambientAt(env.weatherArc, env.raceWeather); }
+    const night = () => on() && !!env.night;   // wear off: the day figures, as before
+    function ambient() { return ambientAt(env.weatherArc, env.raceWeather, night()); }
     /** Asphalt temperature (°C): ambient plus a weather-keyed surface delta. */
-    function trackTemp() { return trackTempAt(env.weatherArc, env.raceWeather, ambient()); }
+    function trackTemp() { return trackTempAt(env.weatherArc, env.raceWeather, ambient(), night()); }
 
     function severity() { return severityAt(env.track); }
     function severityAt(track) {
@@ -988,8 +1013,8 @@ const TyreModel = (function () {
       // parked on the grid must not stay at blanket temperature forever. This
       // ran after the distance early-return at first, which meant a stationary
       // car's tyres never changed temperature at all — measured.
-      const amb = ambientAt(arc, weather);
-      const trk = trackTempAt(arc, weather, amb);
+      const dark = !!env.night, amb = ambientAt(arc, weather, dark);
+      const trk = trackTempAt(arc, weather, amb, dark);
       if (c.tyreTs == null) { c.tyreTs = amb; c.tyreTb = amb; }
       const vFrac = fin(Math.abs(fin(c.speed, 0)) / Math.max(1, env.vTop()), 0);
       // Graining needs a measured slide, which only human cars have (the same
@@ -1007,14 +1032,24 @@ const TyreModel = (function () {
       const lapFrac = Math.abs(fin(c.speed, 0)) * dt / track.total;
       if (!(lapFrac > 0)) return;
       const slipMul = 1 + W_SLIP_SPD * clamp(slide, 0, 1);
-      const dw = lapFrac * load * slipMul * LEVELS[level] / effLifeLapsAt(c.tyre.life, env.lapsTarget, severityAt(track));
+      const dry = tread > 0 ? dryWear(tread, env.carWet ? env.carWet(c) : meanWet()) : 1;   // the road under THIS car
+      const dw = lapFrac * load * slipMul * LEVELS[level] / effLifeLapsAt(c.tyre.life, env.lapsTarget, severityAt(track))
+        * hotWear(c.tyreTs, c.tyre.life, tread) * dry;
       // Finite guard (temperature has one in tempInto): `x + NaN` is NaN and the
       // next tick's `c.tyreWear || 0` reads NaN as 0, so a single bad tick (a
       // NaN accSm through aiLoad) would wipe the set's accumulated wear.
       if (!Number.isFinite(dw)) return;
       const fz = frozenOf(c);
       if (fz && fz.wear) return;   // a drill branch's frozen set: fuel-only
-      c.tyreWear = (c.tyreWear || 0) + dw;
+      const w0 = c.tyreWear || 0;
+      c.tyreWear = w0 + dw;
+      if (tread > 0) {
+        let d = dryLog.get(c);
+        if (!d) dryLog.set(c, d = { x: 0, w: 0, k: dry });
+        d.x = dryShare(d, w0, dry) + dw * (1 - 1 / dry);
+        d.w = c.tyreWear;
+        d.k += (dry - d.k) * Math.min(1, lapFrac);
+      }
       const d0 = axleTilt(c, aTop);
       const d = Number.isFinite(d0) ? d0 : 0;
       c.tyreWearF = (c.tyreWearF || 0) + dw * (1 + d);
@@ -1089,6 +1124,25 @@ const TyreModel = (function () {
         : lapsDone(c.lap) - lapsDone(c.tyreLap0) - (c.tyreLapAdj || 0));
     }
     function spent(c) { return c ? clamp(c.tyreWear || 0, 0, 2) : 0; }
+    const meanWet = () => (env.trackWetness ? env.trackWetness() : wetness(env.raceWeather, env.weatherArc));
+    // THE DRY-ROAD SHARE of a treaded set's wear, kept off the car (a field added mid-race splits the cars' shape):
+    // x = the wear a wet road would not have cost, w = the wear when x was written, k = the dry factor over about
+    // the last lap driven.
+    const dryLog = new WeakMap();
+    /** x for a set now at `wear`. Wear written from outside (a rewind, the host's row, a drop-in) keeps the share in
+     *  proportion, or with none on record counts as driven at the factor `now`. */
+    function dryShare(d, wear, now) {
+      if (d && d.w > 0) return wear === d.w ? d.x : d.x * wear / d.w;
+      return wear * (1 - 1 / now);
+    }
+    /** The factor to PROJECT a set at: the road's (the lap mean, as the laps to come cover the whole lap), and while
+     *  the weather moves never less than the last lap cost: the mean hides a shower's dry half and the dry line. */
+    function dryRate(c) {
+      const tread = c.tyre ? c.tyre.tread : 0;
+      if (!on() || !(tread > 0)) return 1;
+      const now = dryWear(tread, meanWet()), d = dryLog.get(c);
+      return env.weatherArc && d ? Math.max(now, d.k) : now;
+    }
     /** Laps this set has left before the cliff, at the rate THIS car has been
      *  wearing it: wear per completed lap on the set, or — before a lap has
      *  been run on it — the planned life (planLaps, severity included). What
@@ -1108,8 +1162,11 @@ const TyreModel = (function () {
       const f0 = len > 0 && Number.isFinite(c.tyreFitProg) ? c.tyreFitProg / len : NaN, part = at - Math.floor(at);
       const exact = at - f0, same = Math.abs(exact - (n + (c.tyreLapAdj || 0) + part - (f0 - Math.floor(f0)))) < 1e-6;
       const driven = exact >= 0 && same ? exact : n + part;
-      const life = n >= 1 && w > 0.02 ? driven / w : planLaps(c.tyre.life, env.lapsTarget);
-      return Math.max(0, life * (1 - Math.min(1, w)));
+      // The measured rate WITHOUT its dry-road share, then the rate of the road as it is now: a stint that began in
+      // the rain must not promise wet-road laps once the road has dried, nor the reverse (#15546).
+      const k = dryRate(c), base = c.tyre.tread > 0 ? w - dryShare(dryLog.get(c), w, k) : w;
+      const life = n >= 1 && w > 0.02 ? driven / base : planLaps(c.tyre.life, env.lapsTarget);
+      return Math.max(0, life / k * (1 - Math.min(1, w)));
     }
 
     // The engineer needs only the cold-window deficit each physics step.
@@ -1138,7 +1195,8 @@ const TyreModel = (function () {
         code: t ? t.code : null,
         life: t ? t.life : null,
         // The laps this set lasts here: planLaps (level, severity, floor), as STRATEGY plans it (#10142).
-        lifeLaps: t ? +planLaps(t.life, env.lapsTarget).toFixed(2) : null,
+        // A treaded set on a drying road: at that road's rate.
+        lifeLaps: t ? +(planLaps(t.life, env.lapsTarget) / dryRate(c)).toFixed(2) : null,
         wear: +spent(c).toFixed(4),
         wearF: c.tyreWearF != null ? +c.tyreWearF.toFixed(4) : null,
         wearR: c.tyreWearR != null ? +c.tyreWearR.toFixed(4) : null,
@@ -1213,6 +1271,7 @@ const TyreModel = (function () {
       warmRate, coolFor, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
       T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT, LIFE_SCALE,
       GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,
+      dryWear, DRY_WEAR, hotWear, HOT_WEAR, T_NIGHT_AIR, NIGHT_TRACK_K,
       aquaplane, aquaplaneSafeV, AQUA_WET, AQUA_ONSET, AQUA_RAMP, asRain, GRIP_FLOOR, LIFE_MIN, LIFE_MAX,
     }),
   };

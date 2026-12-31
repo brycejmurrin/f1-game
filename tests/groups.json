@@ -1391,6 +1391,8 @@
     "tests/unit/pit-think-cache.test.mjs",
     "tests/unit/platform-css-10868-10878.test.mjs",
     "tests/unit/platform-session-install.test.mjs",
+    "// UPDATE READY wiring: the real PlatformSession options on the real UpdateCheck (#14975 B1 B2 B9); Node VM.",
+    "tests/unit/platform-session-update.test.mjs",
     "// PlayerForces carve (carve-headroom A): combined-slip / Fy / yaw from updateCar.",
     "tests/unit/player-forces.test.mjs",
     "tests/unit/pocket-weekend.test.mjs",

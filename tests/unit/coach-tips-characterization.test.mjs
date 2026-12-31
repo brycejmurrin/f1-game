@@ -35,6 +35,7 @@ function fixture(extra = {}) {
     SettingRow: { paint() {}, disable() {}, wire() {} }, Ghost: { timeAt: () => null, bestTime: () => 60 },
     PhysicsConsts: { BRAKE: 22, REVISION: "test" }, DrivingCoach: { GOALS: [] },
   });
+  for (const f of ["js/core/mat4.js", "js/physics/tyre-model.js"]) vm.runInContext(read(f), Object.assign(ctx, { window: ctx }), { filename: absSrc(f) });
   for (const f of COACH_FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const coach = vm.runInContext("DrivingCoachBody", ctx).create(G);
   return { coach, G, base };
@@ -132,6 +133,16 @@ test("brakeUse: braking effort against the brake ceiling, clamped 0..1", () => {
     return [ax, coach.status().brakeUse];
   });
   assert.deepEqual(got, rows);
+});
+
+test("the trail tip reads braking effort against the wet road's brakes (#15851); dry is the table above", () => {
+  const c = { brakeDemand: 1, axEstSm: -16, steerAngle: 0.1 };   // full pedal on a full wet: 22 x 0.75
+  const tip = (wetness, grip) => {
+    const { coach, G, base } = fixture({ trackWetness: () => wetness, gripMult: () => grip });
+    return ID_OF[coach.advice({ ...base, ...c }, G)];
+  };
+  assert.equal(tip(1, 0.75), "trail", "all the wet tyre holds is full effort");
+  assert.equal(tip(0, 1), "", "the same deceleration in the dry is not");
 });
 
 test("the Charge drill's name and guide are true for every class: energy is only asked of an F1 car (#15498)", () => {
