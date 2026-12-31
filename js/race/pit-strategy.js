@@ -179,7 +179,7 @@ var PitStrategy = (function () {
       const fit = code ? " " + code : "", box = code ? " · " + code : "", idle = !c.pitState || c.pitState === "none", now = { stops, next: lap, lapsToStop: 0, code };
       if (c.pitArmed || c.pitState === "lane" || (c.pitState === "box" && !c.pitFitted)) return { text: "BOX THIS LAP" + box, state: "", ...now, called: true };   // the plan until its set is on (#16039)
       if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lap >= G.lapsTarget) && !flagNow()) return { text: "BOX NOW" + box, state: "now", ...now };   // NO STOP too (#16039)
-      if (next == null || (((G.lapsTarget > 0 && lap >= G.lapsTarget) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))
+      if (next == null || (((G.lapsTarget > 0 && Math.max(0, lapsToStop) + 1 >= lapsToFlag(c)) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))   // a stop on or past this car's own last lap is never made (#16161)
         return { text: label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;   // #11847 P1: only in a caution window, and shared through the HUD tick's optional reads (null is a computed result)
       if (cautionLevel() && AiStrategy.cautionWindow(cautionLevel())) {
