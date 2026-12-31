@@ -263,3 +263,40 @@ test("a forced digest mismatch shows in NetPlay.status(), and a clean field does
   assert.equal(guest.status().digestMismatch, 1, "a second frame inside the same second is not another digest");
   host.stop("local"); guest.stop("local");
 });
+
+// #16213 m1: a rival gone quiet was handed to the AI in silence; the player heard nothing until the link closed.
+test("3 s of silence from a human rival says RIVAL SIGNAL LOST once, again after a return; a host AI car says nothing", () => {
+  const said = [];
+  const G = stubG(4, 0); G.announce = (m) => said.push(m);
+  const net = NetPlay.create(G), s = fakeSession();
+  assert.equal(net.start({ role: "guest", session: s }).ok, true);
+  assert.equal(net.status().hostAi, 2, "precondition: two cars are the host's AI");
+  const human = net.status().remotes[0].wire, ai = [1, 2, 3].find((w) => w !== human);
+  const run = (from, to) => { for (let t = from; t <= to; t += 100) net.tick(t); };
+  net.tick(1000);
+  s.feed(1000, human, pose(100)); s.feed(1000, ai, pose(200));
+  for (let t = 1100; t <= 5000; t += 100) { s.feed(t, human, pose(100 + t / 50)); net.tick(t); }
+  assert.deepEqual(net.status().stale, [1, 2, 3].filter((w) => w !== human), "precondition: only the AI cars are quiet");
+  assert.deepEqual(said, [], "an AI car's silence is not a friend's");
+  run(5100, 8000);
+  assert.equal(net.status().stale.length, 3, "precondition: the friend's car is the local AI's too");
+  assert.deepEqual(said, ["RIVAL SIGNAL LOST"], "once, however long the silence");
+  s.feed(8100, human, pose(400)); net.tick(8100);
+  assert.equal(net.status().stale.length, 2, "precondition: the friend is back");
+  run(8200, 11200);
+  assert.deepEqual(said, ["RIVAL SIGNAL LOST", "RIVAL SIGNAL LOST"], "a second silence is news again");
+});
+
+test("a guest whose host goes quiet hears RIVAL SIGNAL LOST once, not once per rival", () => {
+  const said = [];
+  const G = stubG(3, 0); G.announce = (m) => said.push(m);
+  const net = NetPlay.create(G), s = fakeSession();
+  assert.equal(net.start({ role: "guest", session: s, peers: [{ id: "h" }, { id: "c" }] }).ok, true);
+  const wires = net.status().remotes.map((r) => r.wire);
+  assert.equal(wires.length, 2);
+  net.tick(1000);
+  for (const w of wires) s.feed(1000, w, pose(100 + w));
+  for (let t = 1100; t <= 4000; t += 100) net.tick(t);
+  assert.equal(net.status().stale.length, 2, "precondition: both rivals went quiet");
+  assert.deepEqual(said, ["RIVAL SIGNAL LOST"]);
+});

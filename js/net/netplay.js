@@ -1431,6 +1431,7 @@ const NetPlay = (function () {
       // Pose remotes FIRST. Host relay encodes r.car; if that write runs after
       // the snapshot, guests receive last tick's parked pose (or the grid
       // spawn) while this tick's interp sample sits unused.
+      let lost = false;   // a human rival heard before went quiet on this tick (goWire re-arms it: one word per silence)
       for (const map of _poseMaps) for (const r of map.values()) {
         // SILENCE: past STALE_MS the local AI drives the car (owns() is false
         // for it) instead of it standing on the line; a newer pose brings it back.
@@ -1442,7 +1443,7 @@ const NetPlay = (function () {
         // would hold finishDelay to the 360 s/lap cap. Past the same bound as the start's own backstop
         // it is the local AI's, and a packet still brings it back.
         const quiet = now - r.heardAt > (r.hostAi || r.everHeard ? STALE_MS : HOLD_MAX_MS);
-        if (quiet !== r.stale) { if (quiet) goLocal(r); else goWire(r); }
+        if (quiet !== r.stale) { if (quiet) { goLocal(r); if (!r.hostAi && r.everHeard) lost = true; } else goWire(r); }
         if (r.stale) continue;
         // A retired car stays where retireCar / the LAP event parked it. Posing
         // from a leftover aged packet (or a host that still relays — #4270) would
@@ -1466,6 +1467,8 @@ const NetPlay = (function () {
           c._nOk = false;
         }
       }
+      // After the loop: a guest whose host goes quiet loses every rival on one tick, and hears it once.
+      if (lost && deps.announce) deps.announce("RIVAL SIGNAL LOST", 2);
 
       // Compare scalars before the cadence gate; history is copied only when
       // sending. A fitted set, pending choice or flag verdict is a phase too.
