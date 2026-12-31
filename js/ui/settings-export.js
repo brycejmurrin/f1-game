@@ -296,7 +296,7 @@ const SPEC = [
   { k: "analogSpeedSteer", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js analogSpeedFromSlider (1 = off)", scope: ["input", "advanced"] },
   { k: "haptics", lane: "json", group: "driving", def: 6, src: "js/input/steer-tuning.js (scales Input.vibrate and Input.rumble)", scope: ["input", "advanced"], search: ["haptics", "Haptics strength", "driving", "vibration rumble feedback"] },
   { k: "triggerHaptics", lane: "json", group: "driving", def: true, src: "js/input/steer-tuning.js (L2/R2 trigger-rumble; falls back to dual-rumble when off or unsupported)", scope: ["input", "advanced"], search: ["trigger-haptics", "Trigger haptics", "driving", "controller vibration feedback"] },
-  { k: "visualShiftCues", lane: "json", group: "driving", def: null, src: "js/ui/visual-shift-cues.js (unset = on when haptics unsupported)", scope: ["input", "advanced"], search: ["visual-shift-cues", "Visual shift cues", "driving", "haptic edge screen flash iphone"] },
+  { k: "visualShiftCues", lane: "json", group: "driving", def: null, src: "js/ui/visual-shift-cues.js (unset: on if no haptics)", scope: ["input", "advanced"], search: ["visual-shift-cues", "Visual shift cues", "driving", "haptic edge screen flash iphone"] },
   { k: "padDeadzone", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js (percent of stick travel)", scope: ["input", "advanced"], search: ["stick-deadzone", "Stick dead zone", "advanced", "controller gamepad drift deadzone stick pad wheel centre center"] },
   { k: "padGasDeadzone", lane: "json", group: "driving", def: 12, normalize: pedalDeadzonePercent, src: "js/input/steer-tuning.js (percent of gas trigger or pedal travel)", scope: ["input", "advanced"], search: ["pad-gas-deadzone", "Controller gas dead zone", "advanced", "gamepad trigger throttle pedal calibration wheel"] },
   { k: "padBrakeDeadzone", lane: "json", group: "driving", def: 12, normalize: pedalDeadzonePercent, src: "js/input/steer-tuning.js (percent of brake trigger or pedal travel)", scope: ["input", "advanced"], search: ["pad-brake-deadzone", "Controller brake dead zone", "advanced", "gamepad trigger brake pedal calibration wheel"] },
@@ -338,7 +338,7 @@ const SPEC = [
   // rename carries the slider's number, which driving-line-opts ignores.
   { k: "drivingLinePalette", lane: "json", group: "driving", def: "f1", src: "js/ui/driving-line-opts.js", scope: ["line"], search: ["line-colour", "Driving line colour", "display", "visual guide color"] },
   { k: "drivingLineOpacity", lane: "json", group: "driving", def: "normal", src: "js/ui/driving-line-opts.js", scope: ["line"], search: ["line-opacity", "Driving line opacity", "display", "visual guide transparent"] },
-  { k: "lineBrakeCue", lane: "json", group: "driving", def: "off", src: "js/ui/driving-line-opts.js", scope: ["aids"], search: ["brake-cue", "Braking cue", "driving", "braking beep warning"] },
+  { k: "lineBrakeCue", lane: "json", group: "driving", def: "off", src: "js/ui/driving-line-opts.js", scope: ["aids"], search: ["brake-cue", "Line-speed cue", "driving", "brake braking target beep"] },
   // APPEARANCE (js/ui/appearance-opts.js) — theme + dual accents
   { k: "uiTheme", lane: "json", group: "appearance", def: "dark", src: "js/ui/appearance-opts.js", oneOf: ["dark", "light", "system", "endurance", "drafting"] },
   { k: "menuAccent", lane: "json", group: "appearance", def: "ember", src: "js/ui/appearance-opts.js" },
