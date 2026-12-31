@@ -8123,6 +8123,13 @@ test("GLX decals: premultiplied upload, premultiplied blend restored after, shad
   const blends = h.calls.filter((c) => c[0] === "blendFunc").map((c) => c[1]);
   assert.deepEqual(blends[0], [gl.ONE, gl.ONE_MINUS_SRC_ALPHA], "premultiplied blend for the decal");
   assert.deepEqual(blends.at(-1), [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA], "the frame's blend invariant comes back");
+  // #14934 E6: the state above is worth nothing without the draw, and the draw must land inside the premultiplied window.
+  const decalDraws = () => h.calls.filter((c) => c[0] === "drawElements").map((c) => c[1]);
+  assert.deepEqual(decalDraws(), [[gl.TRIANGLES, 3, mesh.indexType, 0]], "one draw of the decal's own triangles");
+  const iDraw = h.calls.findIndex((c) => c[0] === "drawElements");
+  assert.deepEqual(h.calls.slice(0, iDraw).findLast((c) => c[0] === "blendFunc")[1], [gl.ONE, gl.ONE_MINUS_SRC_ALPHA], "drawn premultiplied");
+  assert.equal(h.calls.slice(0, iDraw).findLast((c) => c[0] === "bindVertexArray")[1][0], mesh.vao, "from the decal mesh");
+  assert.ok(h.calls.slice(0, iDraw).some((c, i, a) => c[0] === "bindTexture" && c[1][1] === tex && a[i - 1][1][0] === gl.TEXTURE5), "with its atlas on unit 5");
   const named = (fn, name) => h.calls.filter((c) => c[0] === fn && c[1][0] && c[1][0].name === name).map((c) => c[1].slice(1));
   assert.deepEqual(named("uniform1i", "uShadowMap"), [[0]], "the sun map stays on unit 0");
   assert.deepEqual(named("uniform1i", "uLampBake"), [[12]]);
@@ -8134,6 +8141,7 @@ test("GLX decals: premultiplied upload, premultiplied blend restored after, shad
   h.reset();
   h.GLX.drawDecal(mesh, model, tex, {});
   assert.equal(named("uniform4fv", "uShadowP").length, 0, "frame-constant: once per frame token");
+  assert.equal(decalDraws().length, 1, "the second decal of a frame draws too");
   assert.equal(h.count("uniform1i"), 0, "another decal uses the same sampler units");
   assert.deepEqual(named("uniform1f", "uGlow"), [], "unchanged glow stays on the decal program");
   h.GLX.begin(h.frame());
