@@ -1,0 +1,1 @@
+Fixed: In the light theme, your row in qualifying, Career Modes on Home, QUIT TO MENU, the next-round line in the standings, the main orange buttons and the circuit name over its photo are now easy to read (#15771, #15777, #15794, #15795, #15797, #15808).

@@ -252,6 +252,26 @@
 .trb-custom { background: color-mix(in oklab, var(--gold) 14%, transparent); color: var(--gold); }
 .trb[data-stale] { background: color-mix(in oklab, var(--red) 16%, transparent); color: var(--red-ink); }
 
+/* Light theme: the caption and the type badges lie ON the preview photo, so each
+   takes an opaque light plate; the row badges' translucent tint let a night still
+   through at 1.1:1 (#15808). The tint is mixed from the badge's own ink. */
+:root[data-ui-theme="light"] #sel-preview-name { width: max-content; max-width: 100%; padding-inline: calc(var(--gap) * 0.4); border-radius: var(--r-xs); background: var(--plate-strong); }
+:root[data-ui-theme="light"] #sel-preview-facts .trb { --trb-ink: var(--text); color: var(--trb-ink); background: color-mix(in oklab, var(--trb-ink) 12%, var(--plate-strong)); }
+:root[data-ui-theme="light"] #sel-preview-facts .trb-night { --trb-ink: var(--trb-night-ink); }
+:root[data-ui-theme="light"] #sel-preview-facts .trb-street { --trb-ink: var(--trb-street-ink); }
+:root[data-ui-theme="light"] #sel-preview-facts .trb-classic { --trb-ink: var(--trb-classic-ink); }
+:root[data-ui-theme="light"] #sel-preview-facts .trb-custom { --trb-ink: var(--gold); }
+:root[data-ui-theme="light"] #sel-preview-facts .trb[data-stale] { --trb-ink: color-mix(in oklab, var(--red) 30%, var(--text)); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #sel-preview-name { width: max-content; max-width: 100%; padding-inline: calc(var(--gap) * 0.4); border-radius: var(--r-xs); background: var(--plate-strong); }
+  :root[data-ui-theme="system"] #sel-preview-facts .trb { --trb-ink: var(--text); color: var(--trb-ink); background: color-mix(in oklab, var(--trb-ink) 12%, var(--plate-strong)); }
+  :root[data-ui-theme="system"] #sel-preview-facts .trb-night { --trb-ink: var(--trb-night-ink); }
+  :root[data-ui-theme="system"] #sel-preview-facts .trb-street { --trb-ink: var(--trb-street-ink); }
+  :root[data-ui-theme="system"] #sel-preview-facts .trb-classic { --trb-ink: var(--trb-classic-ink); }
+  :root[data-ui-theme="system"] #sel-preview-facts .trb-custom { --trb-ink: var(--gold); }
+  :root[data-ui-theme="system"] #sel-preview-facts .trb[data-stale] { --trb-ink: color-mix(in oklab, var(--red) 30%, var(--text)); }
+}
+
 /* ---------- race settings ---------- */
 /* Race Setup owns its bounds and composition. Compact at 480 like its siblings
    (UI contract 2026-11-06 §4.5, #5153 gap 16): a private 260 kept

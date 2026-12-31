@@ -200,10 +200,54 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
     inset 0 -1px 0 rgba(0, 0, 0, 0.32),
     0 6px 20px color-mix(in oklab, var(--red) 42%, transparent);
 }
+/* ---------- light theme: filled primaries (#15797) ----------
+   --grad-primary runs from a light tint to a dark shade, so no ink reads at both
+   ends. As on the Home hero (css/menus.css, #11125) each named accent takes one
+   ink and a ramp on that ink's side. CUSTOM and TEAM keep the ink AppearanceOpts
+   picked for the ramp's light stop, and their ramp moves AWAY from that ink:
+   --fill-away is white under dark ink, black under light ink.
+   COLOUR VISION deutan/protan darkens a named accent's --red, so it takes white ink.
+   A disabled Home plate keeps its fade: its ink is not --menu-accent-ink.
+   Here, not beside .bigbtn: components.css is render-blocking and at its byte cap.
+   Unused outside the light theme. Pinned: light-title-contrast-11125.test.mjs. */
+:where(.bigbtn:not(.alt), #pm-resume) {
+  --fill-w: linear-gradient(135deg in oklab, var(--red-fill), color-mix(in oklab, var(--red-fill) 74%, var(--ink-black)));
+  --fill-w-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red-fill) 94%, var(--ink-on-accent)), color-mix(in oklab, var(--red-fill) 84%, var(--ink-black)));
+  --fill-k: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red) 72%, var(--ink-on-accent)), var(--red));
+  --fill-k-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red) 58%, var(--ink-on-accent)), color-mix(in oklab, var(--red) 90%, var(--ink-on-accent)));
+  --fill-away: var(--ink-on-accent);
+  --fill-x-base: color-mix(in oklab, var(--red-fill) 76%, var(--ink-on-accent));
+  --fill-x: linear-gradient(135deg in oklab, color-mix(in oklab, var(--fill-x-base) 78%, var(--fill-away)), color-mix(in oklab, var(--fill-x-base) 90%, var(--fill-away)));
+  --fill-x-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--fill-x-base) 66%, var(--fill-away)), color-mix(in oklab, var(--fill-x-base) 80%, var(--fill-away)));
+}
+@supports (color: oklch(from red l c h)) {
+  :where(.bigbtn:not(.alt), #pm-resume) { --fill-away: oklch(from var(--menu-accent-ink, var(--ink-on-accent)) clamp(0, (0.5 - l) * 1000, 1) 0 0); }
+}
+:root[data-ui-theme="light"] :where(.bigbtn:not(.alt), #pm-resume) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--text); --grad-primary: var(--fill-k); --grad-primary-hot: var(--fill-k-hot); }
+:root[data-ui-theme="light"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+:root[data-ui-theme="light"] #pm-resume { color: var(--menu-accent-ink); }
+:root[data-ui-theme="light"] .bigbtn.armed:not(.alt) { --menu-accent-ink: var(--text); }
+:root[data-ui-theme="light"] .bigbtn:disabled:not(.alt):where(:not(#menu-buttons *)) { --menu-accent-ink: var(--dim); --grad-primary: var(--surf-1); --grad-primary-hot: var(--surf-1); opacity: 1; box-shadow: none; }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] :where(.bigbtn:not(.alt), #pm-resume) { --grad-primary: var(--fill-x); --grad-primary-hot: var(--fill-x-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--text); --grad-primary: var(--fill-k); --grad-primary-hot: var(--fill-k-hot); }
+  :root[data-ui-theme="system"]:is([data-cvd="deutan"], [data-cvd="protan"]):is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :where(.bigbtn:not(.alt), #pm-resume) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--fill-w); --grad-primary-hot: var(--fill-w-hot); }
+  :root[data-ui-theme="system"] #pm-resume { color: var(--menu-accent-ink); }
+  :root[data-ui-theme="system"] .bigbtn.armed:not(.alt) { --menu-accent-ink: var(--text); }
+  :root[data-ui-theme="system"] .bigbtn:disabled:not(.alt):where(:not(#menu-buttons *)) { --menu-accent-ink: var(--dim); --grad-primary: var(--surf-1); --grad-primary-hot: var(--surf-1); opacity: 1; box-shadow: none; }
+}
 #pm-quit {
   color: color-mix(in oklab, var(--red) 62%, var(--ink-on-accent));
   border-top-color: var(--plate-line);
   position: relative;
+}
+/* Light theme: 62% toward white is 1.74:1 on a light plate; tint the ink instead (#15794). */
+:root[data-ui-theme="light"] #pm-quit { color: color-mix(in oklab, var(--red) 30%, var(--text)); }
+@media (prefers-color-scheme: light) {
+  :root[data-ui-theme="system"] #pm-quit { color: color-mix(in oklab, var(--red) 30%, var(--text)); }
 }
 #pm-quit::before {
   content: ""; position: absolute; left: 10%; right: 10%;
