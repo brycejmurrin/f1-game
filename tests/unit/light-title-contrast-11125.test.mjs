@@ -313,4 +313,17 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     assert.deepEqual(bad, []);
     assert.equal(decls(dialogs, "#pm-quit").get("color"), "color-mix(in oklab, var(--red) 62%, var(--ink-on-accent))", "the dark theme's ink is untouched");
   });
+
+  test("the standings' round line reads on the light sheet and keeps its grey elsewhere (#15795)", () => {
+    const line = read("js/ui/results-sheet.js").match(/info\.style\.cssText = "[^"]*color:var\((--[\w-]+),(#\w+)\)/);
+    assert.ok(line, "the round line takes its ink from a property with the shipped grey as fallback");
+    assert.equal(line[2], "#9a9aa5");
+    const ground = decls(sheet("css/dialogs.css"), "#standings .sheet").get("background");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(sheet("css/career.css"), " #standings")) {
+      const get = getter(tokens);
+      see(name, paint(own.get(line[1]), get).c, paint(ground, get).c);
+    }
+    assert.deepEqual(bad, []);
+  });
 }
