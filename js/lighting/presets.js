@@ -7554,6 +7554,7 @@ window.LightPresets = {
     "highlights": -0.13
   },
   "redbull|dawn|dry": {
+    "sunAzim": 149.5,
     "gradeStr": 1.23,
     "hiHue": -10,
     "shadowHue": 17,
@@ -8544,6 +8545,7 @@ window.LightPresets = {
     "blacks": -0.01
   },
   "singapore|dawn|dry": {
+    "sunAzim": 98.5,
     "cityGlowMul": 0.55,
     "gradeStr": 1.56,
     "shadowHue": 32,
@@ -9568,6 +9570,7 @@ window.LightPresets = {
   "suzuka|day|storm": {"tint": -1.16, "shadowHue": 29, "saturation": 0.81, "fogTint": -1.28},
     "suzuka|day|wet": {"ambTemp": -0.27, "daySkyBlue": 1.22, "gradeStr": 1.3, "vibrance": 0.34, "fogTint": 0.31, "gainR": 1.085, "gainB": 0.93},
   "suzuka|dusk|dry": {
+    "sunAzim": -22.5,
     "sunTemp": -0.51,
     "grMul": 1.3,
     "tint": 0.27,
@@ -10511,6 +10514,7 @@ window.LightPresets = {
     "blacks": 0.036
   },
   "fuji|dawn|dry": {
+    "sunAzim": 164.5,
     "gradeStr": 1.43,
     "hiHue": -27,
     "shadowHue": 35,
