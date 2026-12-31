@@ -203,7 +203,7 @@ async function sampled(post, fn) {
  * megamorphic stub cache; the next frame refills it with one 32 B handler per (pose field, pose shape), about 100 in
  * crew-motion.js draw(), once and not once a frame. So a window that saw a major GC since its warm-up measured V8, not
  * the garage: it is thrown away, clean or not, and measured again. The same cache can also drop ONE entry with no GC (likely two
- * keys on one slot): 1 run in about 100 showed one 32 B sample, gone in each of the next three windows. So a window that
+ * keys on one slot): 2 runs in 500 showed one 32 B sample, gone in each of the next three windows. So a window that
  * is not clean is measured again at once, and a site counts when it is in both. An object made every frame is in every
  * window, hundreds of times. The limit is zero. */
 const WINDOW_TRIES = 8;
