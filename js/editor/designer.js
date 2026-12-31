@@ -64,7 +64,7 @@ const TrackDesigner = (function () {
       { id: "test", title: "Check, save and test drive", mode: "test", steps: [
         "Use the footer CHECKS button to review validation. Fix red issues before saving or racing; FIX and FIX ALL offer repairs when available.",
         "Enter a name and country, then SAVE. RACE and TIME TRIAL open the full circuit; TEST HERE starts from a selected point.",
-        "Open SHARE & FILES for a link, picture card, export or import. MY CIRCUITS contains the saved collection.",
+        "In DESIGN, open SHARE & FILES for a link, picture card, export or import. MY CIRCUITS contains the saved collection.",
       ], note: "Warnings are advice. Red checks block saving and racing; navigation and UNDO remain available." },
     ]),
     GESTURES: Object.freeze([
@@ -103,6 +103,9 @@ const TrackDesigner = (function () {
   let ctxAt = -1, randomisedOnOpen = false;
   // Storage refused the last write of the draft / of the design stash() replaced (#15804).
   let draftRefused = false, prevRefused = false;
+  // The same refusal with the work safe in MY CIRCUITS: the draft on disk is an older one (#15958).
+  let draftStale = false;
+  const STALE_TEXT = "Saved to MY CIRCUITS. Storage refused the draft copy: after a reload, open it from MY CIRCUITS, not the older draft";
 
   // ── helpers ───────────────────────────────────────────────────────────────
   const tick = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiTick) GameAudio.uiTick(); };
@@ -268,7 +271,8 @@ const TrackDesigner = (function () {
     clearTimeout(draftT); draftT = 0;
     if (!design || !custom || !design.pts.length) return true;
     const was = draftRefused;
-    draftRefused = custom.setDraft(design) === false && snapshot() !== savedSnap;
+    draftStale = custom.setDraft(design) === false;
+    draftRefused = draftStale && snapshot() !== savedSnap;
     if (draftRefused !== was) paintDraftWarn();
     if (draftRefused && !was && openFlag) message("Draft NOT saved — storage refused it. It lasts this visit only", true);
     return !draftRefused;
@@ -834,7 +838,9 @@ const TrackDesigner = (function () {
     // rather than add a duplicate through the old, now-replaced library link.
     savedSnap = r.durable ? snapshot() : null;
     saveDraft();
-    message(r.durable ? "Saved to MY CIRCUITS" : "Saved — but storage is full, so it may not survive a reload", !r.durable);
+    message(!r.durable ? "Saved — but storage is full, so it may not survive a reload"
+      : draftStale ? STALE_TEXT
+        : "Saved to MY CIRCUITS", !r.durable || draftStale);
     Log.info("track", "designer saved " + r.id + " (" + design.name + ", " + design.lengthM + " m)");
     renderLibrary();
     return r;
@@ -957,7 +963,7 @@ const TrackDesigner = (function () {
     ui.save = btn("SAVE", "sel-edit", () => save(false));
     ui.race = btn("RACE", "sel-edit", () => race("gp"));
     ui.tt = btn("TIME TRIAL", "sel-edit", () => race("tt"));
-    // MY CIRCUITS and HOW TO hide the draft, so there the three give way to the road back to it (#15803).
+    // MY CIRCUITS and HOW TO hide the draft, so there its actions (SHARE, CARD and EXPORT too) give way to the road back to it (#15803).
     ui.toDraft = btn("BACK TO DRAFT", "sel-edit", () => { showPane("design"); workspaceControl(ui.tabDesign).focus(); });
     ui.toDraft.dataset.role = "to-draft"; ui.toDraft.hidden = true;
     ui.share = btn("SHARE", "sel-chip", () => share());
@@ -1101,7 +1107,7 @@ const TrackDesigner = (function () {
       b.tabIndex = on ? 0 : -1;
       p.setAttribute("aria-labelledby", b.id);
     }
-    for (const b of [ui.save, ui.race, ui.tt]) b.hidden = pane !== "design";
+    for (const b of [ui.save, ui.race, ui.tt, ui.share, ui.card, ui.export]) b.hidden = pane !== "design";
     ui.toDraft.hidden = pane === "design";
     if (pane === "library") renderLibrary();
     if (workspace) workspace.navigate(pane === "design" ? "design:" + mode : pane);
@@ -1848,7 +1854,10 @@ const TrackDesigner = (function () {
       const first = (ui.modes && ui.modes.firstChild) || (ui.coach && ui.coachFirst) || (ui.tools && ui.tools.firstChild);
       if (first) first.focus();
     });
-    if (draftRefused) saveDraft();   // storage may have room again since the last visit
+    if (draftStale) {   // storage may have room again since the last visit
+      saveDraft();
+      if (draftStale && !draftRefused) message(STALE_TEXT, true);   // RACE closed the screen over SAVE's own message
+    }
     schedulePreview();
     if (opts && opts.resume) resume(opts.resume);
     return true;

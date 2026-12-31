@@ -280,6 +280,39 @@ test("#1882: the real solo countdown keeps wall-clock time at any frame rate", a
   } finally { g.close(); }
 });
 
+// #14965 R3: a hitch's credit could carry countT past the hold before lamp 5 lit, so green came with the fifth lamp.
+test("#14965 R3: a hitch around the fifth lamp never eats the hold; the lamp stays lit for the hold it drew", async () => {
+  const require = createRequire(import.meta.url);
+  const { createGame } = require("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza" });
+  const G = g.G, DT = 1000 / 60;
+  // From lamp 5 to green in sim steps' worth of wall time, with one `hitch` ms frame starting at countT >= from.
+  const holdOf = async (seed, from, hitch) => {
+    g.apex.seed(seed);
+    await G.startRace();
+    g.apex.headless(true);
+    let now = 100000, done = false, litAt = null;
+    g.pumpFrame(now);
+    for (let i = 0; i < 1200 && G.state === "count"; i++) {
+      const ms = !done && hitch && G.countT >= from ? (done = true, hitch) : DT;
+      now += ms; g.pumpFrame(now);
+      if (litAt == null && G.lightsLit === 5) litAt = now;
+    }
+    assert.equal(G.state, "race", "green came");
+    assert.ok(litAt != null && litAt < now, `seed ${seed}, ${hitch} ms at ${from}: green in the same frame as lamp 5`);
+    return (now - litAt) / 1000;
+  };
+  try {
+    G.daily.stop();
+    await holdOf(1, 0, 0);   // throwaway: the first frame after a build
+    for (const seed of [1, 2, 3, 4]) for (const from of [4.4, 4.9, 4.97]) for (const hitch of [300, 1000]) {
+      const held = await holdOf(seed, from, hitch);
+      const drawn = G.feel.startHold;
+      assert.ok(held >= drawn - 5 / 60 - 1e-6, `seed ${seed}, ${hitch} ms at ${from}: lamp 5 lit ${held.toFixed(3)} s of a ${drawn.toFixed(3)} s hold`);
+    }
+  } finally { g.close(); }
+});
+
 test("#1882: countCredit gives nothing back at full rate and caps a resumed tab at one lamp", () => {
   const SL = load();
   assert.equal(SL.countCredit(1 / 60, 1 / 60, 0), 0);

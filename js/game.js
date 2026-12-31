@@ -4566,7 +4566,7 @@ function releaseFieldScratch(quit) {
 // js/race/weather-arc.js — WeatherArc.create(G, deps), wired as `wxArc` above.
 
 const _engArg = {};  // setEngine reads synchronously; update() writes every field before each call
-let _audioParamStep = true;   // tickBody clears it on all but a frame's last physics step
+let _audioParamStep = true, _stepOwed = 0;   // tickBody clears it on all but a frame's last physics step; _stepOwed: seconds of this frame still unsimulated after this step
 const _engAcc = { dt: 0 };   // the local car's sim time since the engineer last listened (S8: once per frame)
 // S8 presentation dt; stamp null until first flush (0 would latch harness coach.update loops).
 const _s8Pres = { dt: 0 }; let _s8Stamp = null;
@@ -4606,7 +4606,7 @@ function update(dt) {
     // the exact moment both cars are released. Solo, this branch never runs.
     if (netStart) {
       feel.startHold = netStart.hold;
-      countT = (COUNTDOWN_S + feel.startHold) - (netStart.at - netStart.now()) / 1000;
+      countT = (COUNTDOWN_S + feel.startHold) - (netStart.at - netStart.now()) / 1000 - _stepOwed;   // THIS step's moment: green on a multi-step frame's first step put raceT ahead
     } else if (netPlay && netPlay.awaitingStart && netPlay.awaitingStart()) {
       // NOBODY COUNTS DOWN UNTIL THE MOMENT IS NAMED.
       //
@@ -4636,15 +4636,14 @@ function update(dt) {
       // by more than one second in a frame — a networked countdown is pinned to
       // a shared instant rather than accumulated from dt, so a peer that was
       // busy building its circuit rejoins the sequence part-way through — and
-      // lighting only children[lit-1] left the earlier lamps dark forever. The
-      // guest saw an unlit gantry and then, abruptly, a green track.
+      // lighting only children[lit-1] left the earlier lamps dark until green.
       for (let i = lightsLit; i < lit; i++) { StartLights.tape.lamp(i); if (els.lights.children[i]) els.lights.children[i].classList.add("on"); }   // a harness gantry may be short
       lightsLit = lit;
       if (soundOn) GameAudio.lightOn(lit - 1);
       if (lit === 1) Input.calibrate();
-      // all five lit — hold for a randomised beat, as in real F1, so the
-      // start can't be timed and lights-out is a genuine reaction moment.
-      if (lit === COUNTDOWN_S && !netStart) feel.startHold = 0.2 + simRnd() * 1.8;
+      // all five lit — a randomised hold, as in real F1: lights-out is a genuine reaction moment.
+      // Credit past lamp 5 is time before it showed, never part of the hold (#14965 R3); without credit the min is a no-op.
+      if (lit === COUNTDOWN_S && !netStart) { feel.startHold = 0.2 + simRnd() * 1.8; countT = Math.min(countT, COUNTDOWN_S + dt); }
     }
     if (lightsLit === COUNTDOWN_S && (due ?? countT > COUNTDOWN_S + feel.startHold)) {
       StartLights.tape.green();
@@ -4688,9 +4687,9 @@ function update(dt) {
   if (state !== "race") return;
   if (!realRace.owns(player)) raceT += dt;   // WATCH's transport owns its clock, including paused seeks
   if (netGreen && !netPlay.active()) netGreen = null;   // the rival left: a solo pause must not add its wall time on resume
-  if (netGreen) {   // never runs BEHIND the shared clock; never ahead of it (the sim cannot outrun wall time)
-    const w = (netGreen.now() - netGreen.base) / 1000;
-    if (Number.isFinite(w) && w > raceT) raceT = w;
+  if (netGreen) {   // never BEHIND the shared clock at THIS step's moment, nor ahead: the stamp is the whole frame's (#14965 R1)
+    const lost = (netGreen.now() - netGreen.base) / 1000 - _stepOwed - raceT;
+    if (lost > 0 && lost < Infinity) { raceT += lost; for (let i = 0; i < cars.length; i++) if (!cars[i].finished && !cars[i].retired) cars[i].lapTime += lost; }   // dropped time is lap time too (R2)
   }
   // THE RED PROCEDURE ENDS EXACTLY ONCE, so its clean-up cannot ride on the
   // re-grid alone: takeRestart() consumes the request either way, and
@@ -7816,6 +7815,8 @@ function render(dt) {
   frame.sunViewDir = _sunVS;
   frame.upViewDir = _upVS;
   frame.eye = camEye;
+  frame.weatherStyle = frameSky.weatherStyle = gfx.backend === "three"
+    ? _atmo.weatherStyle(wxArc.arc?.cell && GfxQuality.feature("rainCurtains")) : null;
   const _xrEyes = XrBoot.applyEyes(frame, camEye, camTgt, _camUp);   // null when flat
   // Radial draw-distance cull for chunked scenery, in two halves every backend's
   // chunk loop applies together (Frustum.radialCulled, js/render/shared/frustum.js).
@@ -8443,15 +8444,15 @@ function render(dt) {
   // and the droplets already on this lens continue to run off under cover.
   const rainField = Particles.rainActive();
   const rainfall = rainField ? frame.snow || wxArc.viewRainfall() : 0;   // snow: the flake field's density
-  const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
+  const underCover = (rainfall > 0 || frame.rain > 0 || (frame.weatherStyle && onboard)) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
   // setup preview, net play and a replay scrub keep a live dt, so their rain still falls. The marshal panels + lens drops too (#11414).
-  if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
+  if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut, frame.weatherStyle);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
   marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
-  Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
+  Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null, frame);   // XR replays one packet for both eyes
   if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
   Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
@@ -8596,6 +8597,10 @@ function render(dt) {
   // 0 skips the ~9-pass bright+mip chain — the biggest post-chain saving left
   // after env/SSR/shadows. GRAPHICS: LOW sheds look post via lookPostShed (not autoTier alone).
   po.exposure = frame.exposure * LT.exposureMul;
+  const weatherLens = frame.weatherStyle && !photoState.mode && !photoLens && !dbgCam && !_xrEyes && !motionReduced();
+  po.weatherShoulder = weatherLens ? frame.weatherStyle.shoulder : 0;
+  const autoEye = weatherLens && onboard && els.lighting.hidden && !replayBuf.isScrubbing() && state === "race" && !_skyHold && !rainCameraCut;
+  po.exposure *= _atmo.eyeGain(dt, autoEye, _sunGateGR, underCover);
   po.threshold = clamp(_thresh + LT.threshOff, 0.4, 1.2) * frame.exposure; po.grade = _grade;   // exposed units (BRIGHT_FS): x the TOD exposure keeps the shipped bloom; EXPOSURE now moves it
   PostFxOpts.applyLookShed(po, { bloom: _bloom * LT.bloomMul, ssao: _ao, godray: _gr, contact: _cs, lampVol: _lampVol, flareMul: LT.flareMul });
   // Feature-shedding tiers (see perfGovernor): resolution scaling can't rescue
@@ -8675,11 +8680,12 @@ function render(dt) {
 
 // ---------- main loop ----------
 let physAcc = 0;                 // leftover sim time the render alpha reads
-const _physBank = { get acc() { return physAcc; }, set acc(v) { physAcc = v; } };   // fixedStep's view of physAcc (one object, not one a frame)
+const _physBank = { cap: 5, get acc() { return physAcc; }, set acc(v) { physAcc = v; } };   // fixedStep's view of physAcc (one object, not one a frame)
 // tickBody's fixed step. Render interpolates the last two poses and every rPrev* reader is render-time: only the LAST step snapshots (#9052).
 function physStep(_i, last) {
   if (last) for (let i = 0; i < cars.length; i++) { const c = cars[i]; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevYawVis = c.yawVis; c.rPrevHead = c.head; }
-  _audioParamStep = last;   // this frame's last step
+  // physAcc holds the frame's whole bank until fixedStep returns
+  const due = Math.floor(physAcc / PHYS_DT + 1e-9); _audioParamStep = last; _stepOwed = (Math.min(due, _physBank.cap) - 1 - _i) * PHYS_DT + Math.max(0, physAcc - due * PHYS_DT);
   PerfSpans.begin("update"); update(PHYS_DT); PerfSpans.end("update");
 }
 // When the local car's pose IS, on the frame clock: the end of the last physics
@@ -8814,14 +8820,14 @@ function tickBody(now) {
   // Only where update() advances anyone — elsewhere it returns immediately.
   if (!frozen && track && (state === "race" || state === "count" || (state === "results" && RaceCeremony.get()?.playerDrives()))) {   // track: null mid stepped switch (K1)
     PerfSpans.begin("physics");
-    // PhysicsConsts.fixedStep owns the bank (cap 5, keep the sub-step remainder); _physBank and physStep are module scope (#9052).
-    const stepped = PhysicsConsts.fixedStep(_physBank, simTime, 5, physStep, "keep");
+    // fixedStep owns the bank (cap 5, keep the sub-step remainder); _physBank and physStep are module scope (#9052).
+    const lit0 = lightsLit, stepped = PhysicsConsts.fixedStep(_physBank, simTime, _physBank.cap, physStep, "keep");
     PerfSpans.end("physics");
-    _audioParamStep = true;   // any other update() caller (the __apex step hooks) sets them
+    _audioParamStep = true; _stepOwed = 0;   // any other update() caller (the __apex step hooks) sets them
     const dropped = stepped.dropped;   // whole steps past the cap; the sub-step remainder stays in physAcc
     PerfGov.recordSimulation(stepped.steps, dropped);
     if ((state === "count" || state === "race") && typeof carDraw !== "undefined") carDraw.drainDeferredCarWarm(4, state === "count");   // rear grid atlases + casters, a budget a frame under the lights or after a green that skips them (go, goRolling; #5830); no CarDraw: results-cam.test
-    if (state === "count" && !feel.countHold && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart())) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882)
+    if (state === "count" && !feel.countHold && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart()) && (lightsLit === lit0 || lightsLit < COUNTDOWN_S)) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882); not in the frame lamp 5 lit
     _poseAt = now - physAcc * 1000;   // the stepped pose lags this frame by the unspent remainder
   } else _poseAt = null;
   renderAlpha = clamp(physAcc / PHYS_DT, 0, 1);   // 0..1 leftover fraction for render interp

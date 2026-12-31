@@ -1,0 +1,17 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 6,
+      "lines": 6
+    },
+    "js/render/three/tsl-lit.js": {
+      "lines": 15
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 5,
+    "eagerCodeBytes": 3472,
+    "typeofGuards": 2
+  }
+}

@@ -913,18 +913,18 @@ function venueHarness({ excluded = false, occupied = false, barrier = false, ter
   });
   const out = { pos: [], nrm: [], col: [], idx: [], mat: [], _mat: 0 };
   const diagnostics = { emitted: [], suppressed: [], invalid: [], unsafe: [] };
-  const reservations = [], notes = [];
+  const reservations = [], notes = [], feet = [];
   const track = { barL: Array(100).fill(12), barR: Array(100).fill(12) };
   const ctx = {
     out, track, def: {}, n: 100, ds: 40, hw: Array(100).fill(6),
     anchor: (k, side, dist) => ({ c: [side * (6 + dist), 0, k * 40], r: [1, 0, 0], t: [0, 0, 1] }),
-    terrainYAt: terrain, barrierClear: () => !barrier, massBlocked: () => occupied,
+    terrainYAt: terrain, groundAt: (x, z, opts) => { feet.push(opts); return terrain(x, z); }, barrierClear: () => !barrier, massBlocked: () => occupied,
     massAdd: (...args) => reservations.push(args), indexSolidAt: () => {},
     RAW: Geom, MAT: Geom.MAT, note: (...args) => notes.push(args),
     models: Models.create({ out, diagnostics, emitBox: Geom.addBox, preflight: () => !road }),
   };
   const facilities = Venue.build(ctx, null, () => excluded);
-  return { facilities, out, track, diagnostics, reservations, notes };
+  return { facilities, out, track, diagnostics, reservations, notes, feet };
 }
 
 test("venue facilities are deterministic, bounded, finite and preserve driving limits", () => {
@@ -945,6 +945,25 @@ test("venue facilities are deterministic, bounded, finite and preserve driving l
   assert.deepEqual(a.track.barR, Array(100).fill(12));
   const shifted = venueHarness({ shift: 0.25 });
   assert.deepEqual(Array.from(shifted.facilities, (f) => f.k), Array.from(a.facilities, (f) => (f.k + 25) % 100));
+});
+
+test("venue posts stand on ground that crowns above the pad between its corners", () => {
+  // Flat at the pad's centre and corners, so the pad stays at 0.06; 0.3 under every post.
+  const crown = (x, z) => { const d = Math.abs(z - Math.round(z / 40) * 40); return d > 1 && d < 3.5 ? 0.3 : 0; };
+  const feetAt = ({ out }, y) => {
+    let n = 0;
+    for (let i = 0; i < out.pos.length; i += 3)
+      if (out.nrm[i + 1] < -0.95 && Math.abs(out.pos[i + 1] - y) < 1e-6) n++;
+    return n;
+  };
+  const flat = venueHarness(), risen = venueHarness({ terrain: crown });
+  assert.equal(risen.facilities.length, 6);
+  assert.equal(risen.out.pos.length, flat.out.pos.length);
+  assert.equal(feetAt(flat, 0.3), 0);
+  assert.equal(feetAt(risen, 0.3), 40, "ten posts, four corners each, seated on the crown and facing down");
+  assert.equal(risen.feet.length, 10);
+  assert.ok(risen.feet.every((o) => o.pick === "lo" && o.size[0] === 0.12 && o.size[1] === 0.12 && o.basis && Number.isFinite(o.fallback)));
+  assert.equal(feetAt(flat, 0.06) - feetAt(risen, 0.06), 40, "no post foot is left buried on the pad");
 });
 
 test("venue guards reject excluded, occupied, fenced, unknown, steep and on-road sites atomically", () => {

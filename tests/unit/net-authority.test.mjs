@@ -303,11 +303,20 @@ function stubG(n) {
   return G;
 }
 
+/** A REAL host NetSession over a stub wire: its ingress applies the host RATES buckets, as in a race. */
+function hostSession() {
+  let onMessage = null;
+  const sent = [];
+  const transport = { send: (ch, b) => { if (ch === "event") sent.push(JSON.parse(b)); return true; },
+    onMessage(fn) { onMessage = fn; }, onStatus() {}, onClose() {}, pump() {}, close() {}, status: "open" };
+  const s = NetSession.create({ transport, role: "host" });
+  return Object.assign(s, { sent, deliver: (t, d) => onMessage("event", JSON.stringify({ t, d })) });
+}
+
 /** A started NetPlay in `role`, plus the session its peer speaks over. */
-function started(role) {
+function started(role, s = fakeSession()) {
   const G = stubG();
   const net = netOf(G);
-  const s = fakeSession();
   const r = net.start({ role, session: s });
   assert.equal(r.ok, true, `start() must succeed for a ${role}: ${r.error || ""}`);
   return { G, net, s };
@@ -586,7 +595,7 @@ test("QLIVE is bound to the sender on the host the same way", () => {
 });
 
 test("IN-RACE phase: the host caps one connection's QUALI+QLIVE at the lobby's shared rate (bug-hunt 2)", () => {
-  const { G, s } = started("host");
+  const { G, s } = started("host", hostSession());
   assert.equal(typeof NetWire.RATES.quali.host, "number", "one shared constant with the lobby");
   for (let i = 0; i < 3; i++) s.deliver("qlive", { driverId: "drv1", t: 5 + i, frac: 0.1 });
   assert.equal(rec(G).qLive.length, 3, "a real client's rate passes untouched");
@@ -2096,7 +2105,7 @@ test("a repeated same-epoch MODEL forces no further full strategy rebroadcast (#
 });
 
 test("the host drops a MODEL beyond MODEL_RATE per connection (#6623)", () => {
-  const host = poseG(3), hn = netOf(host), a = stateSession();
+  const host = poseG(3), hn = netOf(host), a = hostSession();
   host.track.def = { id: "monza" };
   assert.equal(hn.start({ role: "host", session: a }).ok, true);
   const mine = a.sent.find((e) => e.t === "model").d;
@@ -2104,7 +2113,7 @@ test("the host drops a MODEL beyond MODEL_RATE per connection (#6623)", () => {
   for (let i = 0; i < 20; i++) a.deliver("model", { physics: mine.physics, strategy: mine.strategy, epoch: "e" + i });
   assert.equal(NetWire.RATES.model.host, 4);
   assert.equal(a.sent.filter((e) => e.t === "model" && e.d.ack).length, NetWire.RATES.model.host, "a MODEL past the cap is dropped, not acked");
-  assert.equal(hn.status().events, 20, "the status log still counts what arrived");
+  assert.equal(hn.status().events, NetWire.RATES.model.host, "the session refuses the rest before NetPlay sees them");
   hn.stop();
 });
 
