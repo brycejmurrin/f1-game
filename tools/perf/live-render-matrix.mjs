@@ -88,16 +88,18 @@ function initScript([kinds]) {
     for (const n of ["uniformMatrix3fv", "uniformMatrix4fv"]) scan(n, 2);
   }
   // WebGPU promises the renderer awaits. A shader warm holds the game until each one settles, so a stuck warm is named by
-  // what is still here (gpuPending, #16190). Counts and labels only: every call goes through unchanged.
-  const G = L.gpu = { open: new Map(), n: 0, settled: 0, rejected: 0, slowest: [0, ""], device: null, lost: null };
+  // what is still here (gpuPending, #16190). Counts and labels only. A rejection
+  // nobody handles counts here (`reasons`) and no longer raises a page error.
+  const G = L.gpu = { open: new Map(), n: 0, settled: 0, rejected: 0, reasons: {}, slowest: [0, ""], device: null, lost: null };
   const track = (proto, name, label) => {
     const f = proto && proto[name]; if (!f) return;
     proto[name] = function (...a) {
-      const r = f.apply(this, a), id = ++G.n, at = performance.now(), what = name + (label ? " " + label(a) : "");
+      const r = f.apply(this, a), id = ++G.n, at = performance.now(), by = name === "getCompilationInfo" && /_reportShaderDiagnostics/.test(new Error().stack) ? " (three, after a failed pipeline)" : "",
+        what = name + by + (label ? " " + label(a) : "");
       if (label && !G.device) { G.device = this; this.lost.then((i) => { G.lost = String(i.reason) + ": " + String(i.message).slice(0, 200); }); }
       G.open.set(id, { what, at });
-      const done = (ok) => { G.open.delete(id); G.settled++; if (!ok) G.rejected++; const ms = Math.round(performance.now() - at); if (ms > G.slowest[0]) G.slowest = [ms, what]; };
-      r.then(() => done(true), () => done(false));
+      const done = (ok, why) => { G.open.delete(id); G.settled++; if (!ok) { G.rejected++; const k = name + ": " + String((why && why.message) || why).slice(0, 300); G.reasons[k] = (G.reasons[k] || 0) + 1; } const ms = Math.round(performance.now() - at); if (ms > G.slowest[0]) G.slowest = [ms, what]; };
+      r.then(() => done(true), (e) => done(false, e));
       return r;
     };
   };
@@ -147,9 +149,10 @@ export const warmDiag = async () => {
   try { out.gpuErrors = GLX.gpuErrors(); } catch (_) { /* no GLX */ }
   try { out.gfxLog = Log.records({ ns: "gfx" }).slice(-8).map((r) => String(r.msg).slice(0, 240)); } catch (_) { /* no Log */ }
   if (!G) return out;
-  out.gpu = { calls: G.n, settled: G.settled, rejected: G.rejected, slowest: G.slowest, lost: G.lost, open: G.open.size,
+  out.gpu = { calls: G.n, settled: G.settled, rejected: G.rejected, reasons: G.reasons, slowest: G.slowest, lost: G.lost, open: G.open.size,
     oldest: [...G.open.values()].slice(0, 12).map((x) => [x.what, Math.round(now - x.at)]) };
   if (G.device) out.queueAnswers = await Promise.race([G.device.queue.onSubmittedWorkDone().then(() => true, (e) => String(e)), new Promise((r) => setTimeout(r, 3000, false))]);
+  if (out.gpu) out.gpu.openAfterProbe = G.open.size - (out.queueAnswers === false ? 1 : 0);   // fewer than `open`: the late answers were waiting for device traffic
   return out;
 };
 
@@ -290,7 +293,8 @@ async function main() {
       Object.assign(r, await Promise.race([fn(r), cap]));
     } catch (e) { r.verdict = e && e.timedOut ? "timeout" : "fail"; r.error = String(e && e.message || e).slice(0, 400); }
     clearTimeout(timer);
-    if (r.verdict === "timeout" || r.verdict === "fail") { r.diag = await diag(page); console.log("= diag " + name + " " + JSON.stringify(r.diag).slice(0, 1500));
+    if (r.verdict === "timeout" || r.verdict === "fail") { r.diag = await diag(page); console.log("= diag " + name + " " + JSON.stringify(r.diag).slice(0, 1500)); }
+    if (wantApi) {   // a finished row says so too: failed pipelines and slow answers are evidence either way
       r.warm = await Promise.race([page.evaluate(warmDiag), sleep(8000).then(() => ({ blocked: true }))]).catch((e) => ({ err: String(e) })); console.log("= warm " + name + " " + JSON.stringify(r.warm).slice(0, 6000)); }
     r.ms = Date.now() - t0;
     { const { diag: _d, warm: _w, ...pub } = r; console.log("= result " + name + " " + JSON.stringify(pub).slice(0, 3500)); }

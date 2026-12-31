@@ -520,6 +520,19 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       const _mirCapW = _mirHi ? 2048 : 1024, _mirCapH = _mirHi ? 1024 : 512;
       let ownGL = null;
       async function bootRenderer(forceWebGL, texAsk) {
+        // After a pipeline fails, three awaits getCompilationInfo() for its console text, inside the promise compileAsync waits
+        // on. Chrome on macos-latest left that call open for 370 s (#16190), so the warm, and the next race behind it, never
+        // ended. The text still prints when it arrives; nothing waits for it. three has marked the pipeline failed before this.
+        function detachShaderDiagnostics(utils) {
+          const report = utils && utils._reportShaderDiagnostics;
+          if (typeof report !== "function") return;
+          utils._reportShaderDiagnostics = function (programs, label) {
+            report.call(this, programs, label).catch((e) => {
+              try { Log.warn("gfx", "TLX shader diagnostics unavailable (" + label + "): " + String((e && e.message) || e).slice(0, 300)); } catch (_) { /* no Log in the node VM harness */ }
+            });
+            return Promise.resolve();
+          };
+        }
         let glCtx = null;
         // hdrOut: ask three for an rgba16float canvas with toneMapping "extended" (WebGPUBackend configure); whether
         // the browser and display honour it is checked after init. Never on WebKit (#269582), a phone or software.
@@ -611,6 +624,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           const _dev = renderer.backend.device;
           installMappedShim(_dev, _softAdapter || _headless);
           if (labOn("uboRangeMerge")) TLXUtil.installUboRangeMerge(renderer.backend, THREE.REVISION);
+          detachShaderDiagnostics(renderer.backend.pipelineUtils);
           // GPU ERROR CAPTURE — the instrument this backend never had. WGX has
           // hooked onuncapturederror since it shipped; TLX hooked nothing, so
           // Dawn could reject work on every frame and say it to nobody. That is
