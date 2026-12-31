@@ -1357,7 +1357,7 @@ test("a storm race sets the storm's heavier rain, and plain rain after it sets i
 
 test("every shipped circuit has a distinct, stable wind and cloud field in all 24 conditions", () => {
   const { G, atmo } = boot({ files: ["js/render/three/tlx-util.js"] });
-  const seen = new Set();
+  const seen = new Set(), palettes = new Set();
   for (const file of fs.readdirSync(path.join(ROOT, "js/circuits")).filter(f => f.endsWith(".js"))) {
     G.track = { ...G.track, def: { ...G.track.def, id: file.slice(0, -3) } };
     const style = atmo.weatherStyle();
@@ -1376,6 +1376,13 @@ test("every shipped circuit has a distinct, stable wind and cloud field in all 2
       assert.ok([style.tintR, style.tintG, style.tintB].every(n => n >= 0.6 && n <= 1.4));
       assert.equal(style.night, +(tod === "night"));
       assert.equal(style.roadFill > 0, tod !== "day");
+      for (const lobe of ["high", "low", "earth"]) {
+        const channels = ["R", "G", "B"].map(c => style[lobe + c]);
+        assert.ok(channels.every(c => c >= 0.5 && c <= 1.5));
+        const [r, g, b] = channels;
+        assert.ok(Math.abs(r * 0.2126 + g * 0.7152 + b * 0.0722 - 1) < 1e-12);
+      }
+      if (weather === "dry" && tod === "day") palettes.add([style.highR, style.lowG, style.earthB].join("/"));
       air.add([style.stretch, style.tower, style.dust, style.humidity, style.tintR, style.tintG, style.tintB].join("/"));
       assert.ok(Object.values(style).every(Number.isFinite));
       assert.equal(style.front > 0, weather === "storm");
@@ -1385,6 +1392,16 @@ test("every shipped circuit has a distinct, stable wind and cloud field in all 2
     assert.equal(air.size, 24, file);
   }
   assert.ok(seen.size >= 52);
+  assert.equal(palettes.size, seen.size);
+});
+
+test("regional light follows fractional night weights during sunset", () => {
+  const { G, atmo } = boot({ files: ["js/render/three/tlx-util.js"] });
+  atmo.applyRaceSettings();
+  for (const stars of [0, 0.25, 0.5, 0.75, 1]) {
+    G.frameSky.stars = stars;
+    assert.equal(atmo.weatherStyle().night, stars);
+  }
 });
 
 test("storm fronts crossfade and the onboard meter ignores a flash and resets on a cut", () => {

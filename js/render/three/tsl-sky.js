@@ -308,6 +308,8 @@
     // Unstyled factories retain the original graph. The isolated CPU harness has no ctx.
     const W = typeof ctx !== "undefined" && ctx && ctx.weatherStyle ? {
       style: null, bearing: v2(), rainDir: v2(), front: uniform(0), curtain: uniform(0), glow: uniform(0), form: uniform(0),
+      deckSky: uniform(new THREE.Vector3(1, 1, 1)), deckBase: uniform(new THREE.Vector3(1, 1, 1)),
+      layers: uniform(new THREE.Vector4(0, 0, 0, 0)),
       bank: uniform(new THREE.Vector4(0, 0, 0, 0)), tint: uniform(new THREE.Vector3(1, 1, 1)),
     } : null;
     /* SKY ATMO switch, decided once at factory time (a compile-time branch: off, the graph below is
@@ -333,9 +335,11 @@
     // update()'s frameSky readers, hoisted: update runs every frame, so
     // no closure or array is minted per call (#3115 F8/F9).
     let lightingChanged = false;
-    const s3 = (u, a, derived = true) => {
-      if (a && (u.value.x !== a[0] || u.value.y !== a[1] || u.value.z !== a[2])) {
-        u.value.set(a[0], a[1], a[2]);
+    const s3 = (u, a, derived = true, r = 1, g = 1, b = 1) => {
+      if (!a) return;
+      const x = a[0] * r, y = a[1] * g, z = a[2] * b;
+      if (u.value.x !== x || u.value.y !== y || u.value.z !== z) {
+        u.value.set(x, y, z);
         if (derived) lightingChanged = true;
       }
     };
@@ -771,8 +775,11 @@
     function update(sky) {
       if (!sky) return;
       if (sky.invViewProj) U.invViewProj.value.fromArray(sky.invViewProj);
-      s3(U.zenith, sky.zenith);
-      s3(U.horizon, sky.horizon);
+      // Compare the final colours so a stable regional palette leaves the
+      // solar LUT cached. Mirror and env faces use exactly the same inputs.
+      const air = W ? sky.weatherStyle : null;
+      s3(U.zenith, sky.zenith, true, air?.highR, air?.highG, air?.highB);
+      s3(U.horizon, sky.horizon, true, air?.lowR, air?.lowG, air?.lowB);
       s3(U.sunDir, sky.sunDir);
       s3(U.sunColor, sky.sunColor);
       s1(U.stars, sky.stars ? 1 : 0, 0);
@@ -780,7 +787,7 @@
       U.time.value = sky.time !== undefined ? sky.time : 0;
       // Only controls read by derive() invalidate its lighting colors and factors.
       U.moon.value = sky.moon !== undefined ? sky.moon : 0;
-      s3(U.cityGlow, sky.cityGlow || NO_GLOW, false);
+      s3(U.cityGlow, sky.cityGlow || NO_GLOW, false, air?.lowR, air?.lowG, air?.lowB);
       U.starBright.value = sky.starBright !== undefined ? sky.starBright : 1;
       U.cloudSpeed.value = sky.cloudSpeed !== undefined ? sky.cloudSpeed : 1;
       U.skyGrad.value = sky.skyGrad !== undefined ? sky.skyGrad : 0.35;
@@ -810,11 +817,25 @@
         // Angular cell count, convective height, airborne dust and moisture. An
         // absent regional profile leaves this layer off, even after a track swap.
         W.bank.value.set(style?.stretch ? 3 / Math.sqrt(style.stretch) : 0, style?.tower ?? 0, style?.dust ?? 0, style?.humidity ?? 0);
+        W.deckSky.value.set(style?.highR ?? 1, style?.highG ?? 1, style?.highB ?? 1);
+        W.deckBase.value.set(style?.lowR ?? 1, style?.lowG ?? 1, style?.lowB ?? 1);
         W.tint.value.set(style?.tintR ?? 1, style?.tintG ?? 1, style?.tintB ?? 1);
       }
       updateClock();
       A.sunSet = true;   // a real frame sun: the factory's derive() ran on the default one
       if (lightingChanged) { derive(); lightingChanged = false; }
+      // Fog and regional air can change without invalidating solar lighting.
+      // Keep layer weights on the CPU and clear all four on an unstyled view.
+      if (W) {
+        if (W.bank.value.x > 0) {
+          const air = W.bank.value, clear = (1 - D.overcast.value) * (1 - clamp01(sky.fogBank || 0));
+          const high = sstep(0, 0.22, U.cloud.value) * D.cloudRich.value * clear * clamp01(U.cloudDef.value);
+          W.layers.value.set(0.085 + 0.065 * air.w + 0.04 * air.z,
+            clear * D.twilight.value * (0.88 - 0.30 * air.z),
+            clear * clamp01(+(sky.stars || 0)) * (0.20 + 0.21 * W.glow.value),
+            high * (0.34 + 0.18 * air.w - 0.16 * air.z));
+        } else W.layers.value.set(0, 0, 0, 0);
+      }
     }
 
     /* SKY ATMO: the TSL twin of SkyAtmo.scatter (top of this file), built only when ATMO is on. One
@@ -1077,6 +1098,27 @@
         c.addAssign(U.sunColor.mul(W.tint).mul(scatter).mul(sunward).mul(twilight.mul(0.36).add(0.16)));
       });
 
+      // Earth shadow and the rose anti-twilight arch opposite the sun.
+      // No longitude seam. Anchor the low edge to the fog horizon and let
+      // the higher, sun-facing sky keep its original radiance.
+      if (W) {
+        If(W.layers.y.greaterThan(0.001).and(up.greaterThan(0)).and(up.lessThan(0.55)), () => {
+          const away = smoothstep(-0.12, 0.92, dot(dir.xz, D.sunHn).negate()).mul(W.layers.y);
+          const h = up.div(max(W.layers.x, 0.05)).toVar();
+          const shade = smoothstep(0.0, 0.32, h).mul(smoothstep(0.5, 1.24, h).oneMinus());
+          const arch = smoothstep(0.67, 1.25, h).mul(smoothstep(1.25, 2.70, h).oneMinus());
+          c.assign(mix(c, D.zenithO, shade.mul(away).mul(0.83)));
+          const rose = mix(D.zenithO, D.horizonO, vec3(0.94, 0.45, 0.53));
+          c.assign(mix(c, rose, arch.mul(away).mul(0.82)));
+        });
+        // Nightfall darkens gaps above the lamp dome. Preserve the horizon,
+        // stars, moon, city glow and all cloud / lightning contributions.
+        If(W.layers.z.greaterThan(0.001), () => {
+          const height = smoothstep(0.035, W.layers.x.add(0.32), up);
+          c.mulAssign(height.mul(W.layers.z).oneMinus());
+        });
+      }
+
       // --- Procedural cloud layer ---
       // A world-space lobe (no atan seam or zenith divide). A flash only narrows the
       // existing seeded strike: no extra pulses or energy when flashes are disabled.
@@ -1116,11 +1158,25 @@
         const cov = smoothstep(D.covLo, 0.84, f)
           .mul(smoothstep(0.013, 0.05, up)).toVar();
         // Cloudscape enrichments — bright DAY *and* TWILIGHT; night untouched.
+        const cirrus = W ? float(0).toVar() : null;
         const cloudRich = D.cloudRich;
         If(cloudRich.greaterThan(0.001), () => {
           // Billow: higher-frequency octave carves lumpy cumulus definition.
           if (C) If(useC.not(), () => { billowN.assign(fbm(cp1.mul(2.3).add(vec2(11.7, 4.3)))); });
-          const billow = C ? billowN : fbm(cp1.mul(2.3).add(vec2(11.7, 4.3)));
+          const billow = C ? billowN : fbm(cp1.mul(2.3).add(vec2(11.7, 4.3))).toVar();
+          // Filaments high above the deck. Shear the two existing noise
+          // samples around the circuit bearing, with no extra noise or LUT
+          // reads. Drift and softening use the same clock as the low deck.
+          if (W) If(W.layers.w.greaterThan(0.001).and(up.greaterThan(0.105)), () => {
+            const shear = along.mul(0.13).add(up).add(f.sub(0.45).mul(0.17));
+            const phase = shear.mul(5.3).add(D.drift2.x.mul(0.39)).add(billow.mul(0.38));
+            const gap = abs(fract(phase).sub(0.5));
+            const thread = smoothstep(0.02, 0.27, gap).oneMinus();
+            const patch = smoothstep(0.30, 0.65, billow).mul(smoothstep(0.105, 0.29, up));
+            cirrus.assign(thread.mul(patch).mul(W.layers.w));
+            const ice = mix(D.topTint.mul(0.48), D.horizonO, sd.mul(0.35).oneMinus().mul(0.60));
+            c.assign(mix(c, ice, cirrus));
+          });
           const defined = smoothstep(0.42, 0.80, f.mul(0.6).add(billow.mul(0.45)))
             .mul(smoothstep(0.013, 0.05, up));
           // CLOUD DEFINITION knob (0.85 = as-shipped blend).
@@ -1253,6 +1309,10 @@
             // Keep the base dark through overcast, where the standard deck
             // otherwise tends to a common grey. Warm caps only on sunlit edges.
             lit.mulAssign(mix(vec3(1.0), W.tint, overcast.mul(0.44).add(0.35)));
+            // Even a fully opaque deck picks up regional light. Thin edges
+            // receive skylight, thick undersides catch the low sun or city.
+            // Keep moonlight and the flash independent of this colour split.
+            lit.mulAssign(mix(W.deckSky, W.deckBase, thick.mul(0.82).add(0.10)));
             lit.mulAssign(shelf.mul(0.47).oneMinus().mul(bank.sub(crown).mul(0.43).oneMinus()));
             const capLight = sd.mul(sd).mul(nightSky.oneMinus()).mul(overcast.mul(0.77).oneMinus());
             lit.addAssign(D.silverCol.mul(crown).mul(capLight).mul(0.46));
@@ -1271,7 +1331,7 @@
           c.assign(mix(c, lit, cov));
           cityThick.assign(thick);
         });
-        cityCov.assign(cov);
+        cityCov.assign(W ? cov.add(cov.oneMinus().mul(cirrus)) : cov);
       });
 
       // LIGHTNING sky-gradient lift: the clear dome between the clouds picks
