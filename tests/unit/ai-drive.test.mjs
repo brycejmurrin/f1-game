@@ -2097,9 +2097,9 @@ for (const p of [1, 0.469]) {
   });
 }
 
-// #14037 (#13128 R3): the envelope game.js hands wantBoost and defendPull, read off the live bags in a VM race at two
-// PACE values (was a source regex on `_aiBoost.vTop = vT`). Dropping or mis-wiring the vTop() feed fails it.
-test("game.js hands wantBoost and defendPull the pace envelope (vTop = PACE·VMAX), VM race at two PACE", async () => {
+// #14037 (#13128 R3), #14976 R14, R15: the envelope game.js hands wantBoost, defendPull, mirrorReach and brakeDecision,
+// read off the live calls in a VM race at two PACE values (was a source regex per feed). Dropping or mis-wiring one fails it.
+test("game.js hands wantBoost, defendPull, mirrorReach and brakeDecision the pace envelope, VM race at two PACE", async () => {
   const h = await createGame({ track: "monza" });
   try {
     const VMAX = h.sandbox.PhysicsConsts.VMAX;
@@ -2107,19 +2107,22 @@ test("game.js hands wantBoost and defendPull the pace envelope (vTop = PACE·VMA
       h.apex.setPhysics({ pace });
       await h.race("monza");
       const A = h.sandbox.AiDrive, wb = A.wantBoost, dp = A.defendPull, boost = [], defend = [];
+      const mr = A.mirrorReach, bd = A.brakeDecision, mirror = [], brake = [];
+      A.mirrorReach = (t, speed, vTop) => { mirror.push(vTop); return mr(t, speed, vTop); };
+      A.brakeDecision = (b) => { brake.push([b.pace, b.vmax]); return bd(b); };
       A.wantBoost = (b) => { boost.push(b.vTop); return wb(b); };
       A.defendPull = (b) => { defend.push(b.vTop); return dp(b); };
-      try { h.step(1200, 1 / 60); } finally { A.wantBoost = wb; A.defendPull = dp; }
+      try { h.step(1200, 1 / 60); } finally { A.wantBoost = wb; A.defendPull = dp; A.mirrorReach = mr; A.brakeDecision = bd; }
       assert.ok(boost.length > 0 && defend.length > 0, `pace ${pace}: wantBoost ${boost.length}, defendPull ${defend.length} calls`);
       for (const v of boost) assert.ok(Math.abs(v - pace * VMAX) < 1e-9, `pace ${pace}: wantBoost vTop ${v}, want ${pace * VMAX}`);
       for (const v of defend) assert.ok(Math.abs(v - pace * VMAX) < 1e-9, `pace ${pace}: defendPull vTop ${v}, want ${pace * VMAX}`);
+      assert.ok(mirror.length > 0 && brake.length > 0, `pace ${pace}: mirrorReach ${mirror.length}, brakeDecision ${brake.length} calls`);
+      const badMirror = mirror.find((v) => !(Math.abs(v - pace * VMAX) < 1e-9));
+      assert.equal(mirror.every((v) => Math.abs(v - pace * VMAX) < 1e-9), true, `pace ${pace}: mirrorReach vTop ${badMirror}, want ${pace * VMAX}`);
+      const badBrake = brake.find(([p, v]) => p !== pace || v !== VMAX);
+      assert.equal(badBrake, undefined, `pace ${pace}: brakeTarget [pace, vmax] ${badBrake}, want ${[pace, VMAX]}`);
     }
   } finally { h.close(); }
-});
-
-test("game.js hands brakeTarget the pace scale", () => {
-  const game = readFileSync(new URL("../../js/game.js", import.meta.url), "utf8");
-  assert.match(game, /_aiBr\.pace = driveTune\.PACE; _aiBr\.vmax = VMAX/, "brakeTarget reads vScale from pace");
 });
 
 test("RaceControl.holdCap finds the car by its rank slot, with a scan fallback (audit4 P6)", () => {
