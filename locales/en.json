@@ -957,6 +957,7 @@
   "results.noValidLap": "NO VALID LAP",
   "results.notSavedConflict": "This career changed in another tab.",
   "results.notSavedEffect": "No points or credits were paid; the round is still to race.",
+  "results.notSavedNewer": "A newer version of the game saved this career. Reload to update.",
   "results.notSavedOther": "This career could not be saved.",
   "results.notSavedWriter": "Another tab or window is saving this career.",
   "results.paddockNoLap": "NO LAP YET",

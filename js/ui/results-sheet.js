@@ -700,6 +700,7 @@ function buildResults(order, race) {
     const r = unsavedWhy.reason;
     why.textContent = (r === "conflict" ? tr("results.notSavedConflict", null, "This career changed in another tab.")
       : /^writer-/.test(r) ? tr("results.notSavedWriter", null, "Another tab or window is saving this career.")
+      : r === "newer-version" ? tr("results.notSavedNewer", null, "A newer version of the game saved this career. Reload to update.")
       : tr("results.notSavedOther", null, "This career could not be saved."))
       + " " + tr("results.notSavedEffect", null, "No points or credits were paid; the round is still to race.");
     box.append(h, why);
