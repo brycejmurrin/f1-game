@@ -937,6 +937,7 @@ function rederive() {
 function flagFlip() {
   if (!fitFree(els.flag) || !fitFreeNow()) return false;
   rederive();
+  dropLaneRects();   // this runs at the end of a tick: the next one measures for itself
   return true;
 }
 // THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
@@ -1114,16 +1115,23 @@ function phoneFitStampSync(scale, force) {
   };
   // REL's own tick already re-fit it if its key moved; fitRows writes then reads,
   // so an unconditional call here forced a layout every phone tick (#2151).
-  // refit() returns undefined, so `refit(force) || fitRows()` ran fitRows every tick (#11844).
+  // fitRows never follows refit(): `refit(force) || fitRows()` ran fitRows every tick (#11844).
+  // It hands back the key it checked: the stamp key below is built from the same one (#15005 R3-43).
   const rel = dep.HudRelative;
-  if (rel?.refit) rel.refit(force);
+  let relKey;
+  if (rel?.refit) relKey = rel.refit(force);
   else rel?.fitRows?.();
   // A steady tick (nothing that places a readout moved since the last clear verdict) skips the
   // probe: its rect reads were one forced layout per tick after this tick's writes (#2240). Any key
   // change, a forced sync, a voided stamp or the 3 s backstop probes as before.
-  const sk = radioPaintedKey(root) + "|" + fitLets._fitKey + "|" + (dep.HudRelative?.fitKey?.() || "")
+  const sk = radioPaintedKey(root) + "|" + fitLets._fitKey + "|" + (relKey ?? rel?.fitKey?.() ?? "")
     + "|" + (els.hudSectors ? (els.hudSectors.hidden ? "h" : "v") : "-");
-  if (!force && _fitStamped && !fitLets._fitPending && sk === _stampKey && --_stampWait > 0) return;
+  if (!force && _fitStamped && !fitLets._fitPending && sk === _stampKey) {
+    if (--_stampWait > 0) return;
+    // The backstop is due on a tick whose fitHud already probed the same boxes and found them clear: that was the
+    // probe (#15005 R2-35). A parked gap strip or a nudged AERO still probes: only the pass below can release them.
+    if (_fitProbed && !(root.dataset && "gapMir" in root.dataset) && !els.aero?.style.left) { _stampWait = 30; return; }
+  }
   // A clash that outlived FIT_CLASH_TRIES probes on this key: the stamp stays voided, the verdict and gapMir stand.
   if (!force && !fitLets._fitPending && sk === _stampClashKey && _stampClashRun > FIT_CLASH_TRIES && --_stampWait > 0) return;
   if (els.aero && els.aero.style.left) { els.aero.style.left = ""; els.aero.style.position = ""; }   // a stale #3272 nudge: the probe re-applies it
@@ -1154,7 +1162,9 @@ function phoneFitStampSync(scale, force) {
   else { _stampClashKey = sk; _stampClashRun = 1; }
   _stampWait = 30;
 }
+let _fitProbed = false;   // this tick's fitHud ran the same-key clash probe and it was clear
 function fitHud() {
+  _fitProbed = false;
   // Cinematic HUD: OFF and "any open .screen" hide #hud via display:none.
   // Measuring then is a forced reflow on a 0×0 box (~10 Hz) that cannot
   // change a cap — skip until the HUD is visible again (className is in
@@ -1247,7 +1257,7 @@ function fitHud() {
       }
     }
     if (!clash && phonePaintedClash(boost)) clash = true;
-    if (!clash) { _fitClashRun = 0; return; }
+    if (!clash) { _fitClashRun = 0; _fitProbed = true; return; }
     // A clash the fit cannot resolve (REL x BRAKE when hud-relative's cap guard
     // refuses, S3 x BOOST at high HUD SIZE) re-opened the full fit, up to 8
     // passes of layout reads, on every 10 Hz tick. A few tries per key, then the
