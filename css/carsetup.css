@@ -2248,7 +2248,7 @@ body[data-ga-bars]::after { bottom: 0; }
       grid-template-columns: minmax(0, 1fr) auto auto;
       & #cs-titlebar {
         display: grid; grid-area: 1 / 1 / 2 / -1; padding-inline-end: var(--pad);
-        grid-template: minmax(calc(var(--tap-paint, var(--tap)) * 0.5), auto) minmax(calc(var(--tap-paint, var(--tap)) * 0.5), auto) auto / minmax(0, 1fr);
+        grid-template: repeat(2, minmax(calc(var(--tap-paint, var(--tap)) * 0.5), auto)) auto / minmax(0, 1fr);
         & > :is(h2, #cs-team) { grid-area: auto; justify-self: start; max-width: calc(100% - 128px / var(--ui-scale, 1)); }
         & > #cs-model-tiles, &::after { grid-area: 3 / 1; max-width: none; min-width: 0; }
       }
