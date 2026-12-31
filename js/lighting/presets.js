@@ -198,7 +198,7 @@ window.LightPresets = {
       "carSparkle": 3.24,
       "carSpecular": 0.686,
       "carSunGlint": 29.05,
-      "cloudCover": 0,
+      "cloudCover": -0.16,
       "cloudSilver": 1.778,
       "contrast": 1.12,
       "coronaAureole": 1.646,
@@ -209,7 +209,7 @@ window.LightPresets = {
       "flareStreak": 3.35,
       "flareStreak2": 0.92,
       "floodEmitMul": 0.22,
-      "fogDensityMul": 1.765,
+      "fogDensityMul": 1.29,
       "fogHeight": 0.0505,
       "gammaB": 1,
       "glareStr": 0.297,
@@ -1070,22 +1070,22 @@ window.LightPresets = {
     "lightning": 1.45,
     "lampTemp": -0.64,
     "lampLevel": 0.35,
-    "lampVolHaze": 0.24,
-    "lampFogHaze": 0.271,
+    "lampVolHaze": 0.16,
+    "lampFogHaze": 0.18,
     "wetDark": 0.25,
     "ssrWetMul": 0.29,
     "shadows": 0.315,
     "blacks": 0.242,
-    "nightAmbLift": 1.22,
+    "nightAmbLift": 1.04,
     "gradeStr": 1.23,
     "toe": -0.275,
-    "contrast": 0.97,
-    "highlights": -0.105,
+    "contrast": 1.035,
+    "highlights": -0.28,
     "fogTint": 0.44,
     "saturation": 1.09,
-    "glareStr": 0.067
+    "glareStr": 0.045
   },
-  "bahrain|night|storm": {"tint":-2.07,"shadowHue":32,"saturation":0.82,"fogTint":-1.946},
+  "bahrain|night|storm": {"tint":-2.07,"shadowHue":32,"saturation":1.08,"fogTint":-1.946},
   "bahrain|night|wet": {
     "roadRough": 0.85,
     "shadowStr": 0.88,
@@ -3496,8 +3496,9 @@ window.LightPresets = {
     "lampTemp": 0.32,
     "cityGlowWarm": 0.4,
     "vibrance": 0.28,
-    "shadows": 0.13,
-    "toe": -0.07
+    "shadows": 0.205,
+    "blacks": 0.085,
+    "toe": -0.17
   },
   "interlagos|night|fog": {
     "nightAmbLift": 1.04,
@@ -3539,9 +3540,13 @@ window.LightPresets = {
     "starBright": 0.25,
     "gradeStr": 1.49,
     "lampTemp": -0.08,
+    "lampFogHaze": 0.165,
+    "lampVolHaze": 0.135,
+    "highlights": -0.19,
+    "lampRadiusMul": 0.92,
     "fogTint": -0.37,
     "ssrWetMul": 0.27,
-    "wetDark": 0.2,
+    "wetDark": 0.35,
     "ambientMul": 1.08,
     "contrast": 0.94,
     "blacks": 0.038,
@@ -5706,9 +5711,9 @@ window.LightPresets = {
   // Keep asphalt visible between street lamps without raising lamp or window emission.
   "monaco|night|dry": {
     "contrast": 1.0,
-    "blacks": 0.012,
-    "shadows": 0.13,
-    "toe": -0.09,
+    "blacks": 0.094,
+    "shadows": 0.204,
+    "toe": -0.14,
     "starBright": 1.6,
     "tint": -0.33,
     "fogTint": 0.06,
@@ -7794,16 +7799,16 @@ window.LightPresets = {
     "flareMul": 0.6
   },
   "sepang|dawn|fog": {
-    "ambTemp": 0.84,
-    "fogDensityMul": 2.15,
-    "mistDensity": 1.68,
+    "ambTemp": 0.42,
+    "fogDensityMul": 1.6,
+    "mistDensity": 1.44,
     "keyMul": 0.68,
-    "saturation": 1.06,
-    "tint": 0.76,
+    "saturation": 0.95,
+    "tint": 0.31,
     "ambientMul": 1.12,
     "grMul": 0.75,
     "gradeStr": 1.37,
-    "fogTint": 1.04,
+    "fogTint": 0.18,
     "mistHeight": 0.23,
     "hiHue": -24
   },
@@ -7935,14 +7940,14 @@ window.LightPresets = {
   },
   "sepang|dusk|storm": {"tint": -1.34, "shadowHue": 45, "saturation": 0.792, "fogTint": -1.17},
   "sepang|dusk|wet": {
-    "fogTint": 0.66,
+    "fogTint": -0.15,
     "lampTemp": -0.28,
     "sunTemp": -0.22,
-    "fogDensityMul": 1.78,
-    "mistDensity": 1.55,
+    "fogDensityMul": 1.21,
+    "mistDensity": 1.1,
     "lampFogHaze": 0.55,
     "saturation": 1.04,
-    "gradeStr": 1.65,
+    "gradeStr": 1.36,
     "tint": 0.29,
     "hiHue": -42,
     "ssrWetMul": 0.86,
@@ -9334,9 +9339,9 @@ window.LightPresets = {
     "lampTemp": 0.42,
     "gradeStr": 1.23,
     "vibrance": 0.24,
-    "shadows": 0.285,
-    "blacks": 0.224,
-    "toe": -0.391,
+    "shadows": 0.328,
+    "blacks": 0.257,
+    "toe": -0.475,
     "highlights": -0.15,
     "lampWallSpill": 0.72
   },
@@ -9920,16 +9925,16 @@ window.LightPresets = {
   "vegas|dusk|storm": {"tint": -2.36, "shadowHue": 66, "saturation": 0.69, "fogTint": -1.87},
   "vegas|dusk|wet": {
     "sunTemp": -0.25,
-    "ssrWetMul": 1.38,
+    "ssrWetMul": 1.19,
     "fogDensityMul": 1.55,
     "cityGlowMul": 0.7,
-    "tint": -0.84,
+    "tint": -0.32,
     "saturation": 0.9,
     "wetDark": 0.58,
-    "gradeStr": 1.9,
-    "hiHue": -29,
-    "shadows": 0.137,
-    "blacks": 0.045,
+    "gradeStr": 1.34,
+    "hiHue": -12,
+    "shadows": 0.182,
+    "blacks": 0.091,
     "toe": -0.09,
     "highlights": -0.065,
     "fogTint": -1.05,
@@ -10425,9 +10430,9 @@ window.LightPresets = {
     "gradeStr": 1.17,
     "shadowHue": 32,
     "tint": -0.45,
-    "shadows": 0.15,
-    "blacks": 0.03,
-    "toe": -0.09
+    "shadows": 0.24,
+    "blacks": 0.115,
+    "toe": -0.165
   },
   "zandvoort|night|fog": {
     "keyMul": 0.1,
@@ -10578,7 +10583,7 @@ window.LightPresets = {
   "fuji|night|overcast": {"nightAmbLift":1.18,"ambientMul":1.05,"moonBright":0.35,"starBright":0.15,"cloudCover":0.45,"tint":-0.2,"fogDensityMul":1.22,"gradeStr":1.21,"shadows":0.17,"blacks":0.037,"fogTint":-0.84,"glowAmp":1.78},
   "fuji|night|rain": {
     "midtones": 0.095,
-    "exposureMul": 1.205,
+    "exposureMul": 1.13,
     "ambientMul": 1.28,
     "nightAmbLift": 1.78,
     "lampRadiusMul": 0.9,
@@ -10598,8 +10603,8 @@ window.LightPresets = {
     "shadows": 0.208,
     "blacks": 0.063,
     "lampTemp": 0.38,
-    "lampFogHaze": 0.22,
-    "lampVolHaze": 0.19,
+    "lampFogHaze": 0.17,
+    "lampVolHaze": 0.155,
     "contrast": 0.956
   },
   "fuji|night|storm": {"tint":-2.56,"shadowHue":35,"saturation":0.87,"fogTint":-2.11},
@@ -11238,6 +11243,7 @@ window.LightPresets = {
     const [shadow, highlight, warmth, chroma, haze, clouds, sun, reach, wind] = look;
     const night = time === "night";
     const mix = night ? 1 : time === "day" ? 0.48 : 0.76;
+    const twilight = time === "dawn" ? -1 : time === "dusk" ? 1 : 0;
     // Storm borrows the rain lamps and road. Keep its four colour controls
     // independent, with the strongest split between circuits after dark.
     if (weather === "storm") {
@@ -11245,6 +11251,13 @@ window.LightPresets = {
       row.tint = round(row.tint + mix * warmth * 0.58);
       row.fogTint = round(row.fogTint + mix * (warmth * 0.64 + haze * 0.32));
       row.saturation = round(row.saturation + mix * chroma * 0.14);
+      // Cool morning rain wall, warmer light leaking below the evening front.
+      // Keep more of the original cast in the shadows than in the distance.
+      if (twilight) {
+        row.fogTint = round(row.fogTint * 0.52 + twilight * 0.62 + warmth * 0.28);
+        row.tint = round(row.tint * 0.77 + twilight * 0.29 - 0.22);
+        row.shadowHue += Math.round(twilight * (14 + haze * 7));
+      }
       continue;
     }
     // Spa's hand-graded wet afternoon already has its own forest cast.
@@ -11256,6 +11269,25 @@ window.LightPresets = {
     const shared = presets["*|" + time + "|" + weather];
     const wetDawn = time === "dawn" && weather === "wet";
     const clear = weather === "dry" || weather === "wet";
+    // A broad sun or humid sky softens the wet glint. At sunrise preserve
+    // the shared mirror and absorption stamp and respect the two reduced
+    // flare profiles where the rising sun falls on the racing line.
+    if (weather === "wet" && (wetDawn || time === "dusk")) {
+      const glint = (wetDawn ? 2.95 : 3.7) - 0.72 * haze - (sun - 1) * 1.25;
+      row.specKnee ??= Math.round(20 * (wetDawn && row.flareMul != null ? 1.75 : glint)) / 20;
+      if (!wetDawn) {
+        // Short reach exponents flag urban circuits. Let their light
+        // ribbons read more clearly, break up the sheen on exposed tracks.
+        // Keep the strong mirrors and visibility corrections at either end.
+        const urban = 1.2 - reach, gust = wind - 0.2;
+        row.surfDetail ??= Math.round(100 * (1.18 - urban * 0.44 + gust * 2.4)) / 100;
+        if (row.ssrWetMul >= 0.84 && row.ssrWetMul <= 1.05) {
+          row.ssrWetMul = Math.round(100 * (row.ssrWetMul + urban * 0.22 - gust * 0.55)) / 100;
+          if (row.wetDark >= 0.74 && row.wetDark <= 0.82)
+            row.wetDark = discStep(row.wetDark - 0.035 * (1 + haze));
+        }
+      }
+    }
     const foggy = weather === "fog";
     // Let sunrise haze spread further than sunset. Keep low clouds soft in
     // fog and give overcast skies a more pronounced lower layer.
@@ -11279,6 +11311,15 @@ window.LightPresets = {
     if (weather === "rain") {
       row.rainWind ??= wind;
       row.rainStreak ??= skyStep(0.95 + haze * 0.26 + wind * 0.31);
+      if (twilight) {
+        // Finer dawn spray, longer driving dusk streaks at exposed circuits.
+        // Ease opacity as trails lengthen so the braking boards stay visible.
+        const length = 1 + twilight * (0.09 + row.rainWind * 0.32);
+        row.rainStreak = skyStep(row.rainStreak * length);
+        row.rainOpacity = skyStep((row.rainOpacity ?? 1) * (1 - 0.6 * (length - 1)));
+        row.cloudDef = skyStep(row.cloudDef + (twilight > 0 ? 1.2 - row.cloudDef : -row.cloudDef) * (0.27 + haze * 0.09));
+        row.hiHue += Math.round(twilight * (12 + warmth * 5));
+      }
     }
     const fog = row.fogTint ?? shared?.fogTint ?? 0;
     row.fogTint = round(fog + mix * (warmth * 0.36 + haze * 0.18));
@@ -11287,6 +11328,52 @@ window.LightPresets = {
     if (weather === "fog" && !spaTwilight) {
       const density = row.fogDensityMul ?? shared?.fogDensityMul ?? 1;
       row.fogDensityMul = round(density * (1 + haze * 0.08));
+    }
+    if (time === "dawn" || time === "dusk") {
+      const morning = time === "dawn";
+      // Mist stays in the hollows after a shower. A higher, diffuse layer
+      // catches the whole sky under stratus. Keep the fog and sky saturation
+      // together when the distant geometry is meant to dissolve into the sky.
+      if (foggy) {
+        row.cloudCover = round(-0.11 + haze * 0.055);
+        row.cloudDef = skyStep(0.24 + 0.22 * clouds);
+        row.mistHeight = round((morning ? 0.43 : 0.37) + 0.09 * haze);
+        const veil = skyStep((morning ? 0.69 : 0.58) + 0.19 * chroma);
+        row.fogColorSat = row.skyColorSat = veil;
+        row.mieScatter = skyStep(0.55 + 0.23 * haze);
+        row.fogTint = round(0.6 * row.fogTint + (morning ? -0.23 : -0.39));
+        row.hiHue += Math.round((morning ? 12 : 6) - 5 * warmth);
+      } else if (weather === "overcast") {
+        // The weather pass already contributes 0.90. Avoid saturating the
+        // cloud slider and obscuring the regional differences in texture.
+        row.cloudCover = round((morning ? 0.032 : 0.045) + haze * 0.031);
+        row.cloudDef = skyStep(0.37 + 0.32 * clouds);
+        row.mistHeight = round((morning ? 0.32 : 0.28) + 0.06 * haze);
+        row.overcastFogMul = discStep((morning ? 1.24 : 1.37) + 0.09 * haze);
+        row.fogColorSat = skyStep(0.59 + 0.16 * chroma);
+        row.skyColorSat = skyStep(0.78 + 0.17 * chroma);
+        row.cloudSilver = skyStep(0.49 + 0.21 * sun);
+        row.hiHue += Math.round(15 + 8 * warmth);
+      } else if (weather === "wet") {
+        // Dawn uses the shared drizzle profile, including the reduced solar
+        // glare at Suzuka and Silverstone. Allow a wider opening at sunset.
+        if (!morning) {
+          row.cloudCover = round(-0.25 + 0.075 * haze);
+          row.cloudSilver = skyStep(0.95 + 0.38 * sun);
+          row.fogDensityMul = round(Math.min(row.fogDensityMul ?? 1, 1.13 + haze * 0.11));
+        }
+        row.cloudDef = skyStep(0.63 + 0.45 * clouds);
+        row.mistHeight = round((morning ? 0.19 : 0.145) + 0.055 * haze);
+        row.fogColorSat = skyStep(0.94 + 0.18 * chroma);
+        row.hiHue -= Math.round((morning ? 8 : 16) + 6 * warmth);
+      } else if (weather === "dry") {
+        // More open desert skylines, taller banks in damp valleys.
+        row.cloudCover = round((morning ? -0.18 : -0.125) + 0.135 * haze);
+        row.cloudSilver = skyStep((morning ? 0.72 : 0.94) + 0.4 * sun);
+        row.skyColorSat = skyStep(row.skyColorSat * (morning ? 1.06 : 1.14));
+        row.sunSquash ??= skyStep((morning ? 0.92 : 1.23) + 0.36 * haze);
+        row.mieScatter ??= skyStep(0.86 + 0.27 * warmth + 0.19 * haze);
+      }
     }
     if (night || time === "dusk") {
       row.saturation = round((row.saturation ?? shared?.saturation ?? 1) + mix * chroma * 0.08);

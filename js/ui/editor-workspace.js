@@ -53,12 +53,16 @@ const EditorWorkspace = (function () {
     sheet.prepend(bar);
     sheet.classList.add("editor-workspace");
     let tools = null;
+    // The folded drawer's label says WHAT the sliders below edit: the tabs and the profile line are inside it (#16015 R1).
+    const now = make("b");
     const rail = options.rail && doc.getElementById(options.rail);
     const foot = sheet.querySelector(".sheet-foot");
     const actions = foot && options.done ? [...foot.querySelectorAll("button")].filter(b => b.id !== options.done) : [];
     if ((rail && rail.parentNode === sheet) || actions.length) {
       tools = make("details", null, "ew-tools");
-      tools.append(make("summary", "Scope, presets and preview tools"));
+      const summary = make("summary");
+      summary.append(now, make("span", options.hint || "Scope, presets and preview tools"));
+      tools.append(summary);
       sheet.insertBefore(tools, rail || sheet.children[2] || foot);
       if (rail && rail.parentNode === sheet) tools.append(rail);
       const help = options.help && sheet.querySelector(options.help);
@@ -100,6 +104,15 @@ const EditorWorkspace = (function () {
     // describes available window height, not the bottom sheet's actual height.
     const media = doc.defaultView && doc.defaultView.matchMedia("(max-width: 600px), (orientation: portrait)");
     const folded = () => sheet.dataset.density === "compact" || (media && media.matches);
+    // A tab strip with no width cannot scroll, so a tab picked while the panel or the drawer was hidden is
+    // centred when the strip appears (#16015 R4). Sideways only: the drawer keeps its own scroll position.
+    const revealTab = () => {
+      const tab = sheet.querySelector('[role="tab"][aria-selected="true"]'), strip = tab && tab.parentNode;
+      if (!strip || !(strip.scrollWidth > strip.clientWidth)) return;
+      const t = tab.getBoundingClientRect(), s = strip.getBoundingClientRect();
+      if (s.width) strip.scrollLeft += (t.left + t.width / 2 - s.left - s.width / 2) * strip.offsetWidth / s.width;   // painted px to local px (UI SIZE zoom)
+    };
+    if (tools) tools.addEventListener("toggle", () => { if (tools.open) revealTab(); });
     let entering = false;
     const fit = () => {
       if (!tools) return;
@@ -152,7 +165,7 @@ const EditorWorkspace = (function () {
       if (!root.hidden) {
         if (!opened) { entering = !suspended; origin = pending || (suspended ? origin : null); pending = null; }
         suspended = false;
-        opened = true; setPreview(false); fit();
+        opened = true; setPreview(false); fit(); revealTab();
       } else if (opened) {
         opened = false;
         // Flyby hands its camera to Free Camera and receives it back on Done.
@@ -177,7 +190,8 @@ const EditorWorkspace = (function () {
       observer.observe(root, { attributes: true, attributeFilter: ["hidden"] });
       if (nested) observer.observe(nested, { attributes: true, attributeFilter: ["hidden"] });
     }
-    const api = Object.freeze({ setPreview, setNote: (text) => { note.textContent = text; } });
+    const api = Object.freeze({ setPreview, setNote: (text) => { note.textContent = text; },
+      setNow: (text) => { if (now.textContent !== text) now.textContent = text; } });
     mounted.set(root, api);
     return api;
   }
@@ -188,7 +202,7 @@ const EditorWorkspace = (function () {
       ["flyby", "fb-rail", "Flyby", "Auto-saved · next race’s flyby"],
       ["garrival", null, "Garage animation", "Changes save automatically."],
     ].map(([id, rail, title, note]) => attach(doc.getElementById(id), {
-      rail, title, note, done: ({ lighting: "lt-close", camtune: "ct-close", flyby: "fb-close", garrival: "ga-close" })[id],
+      rail, title, note, hint: ({ lighting: "Categories, time, weather and tools", camtune: "Cameras, scope, presets and tools", flyby: "Shots, scrub and tools" })[id], done: ({ lighting: "lt-close", camtune: "ct-close", flyby: "fb-close", garrival: "ga-close" })[id],
       previews: id === "camtune" ? "ct-previews" : null,
       entry: ({ lighting: "pc-toggle", flyby: "fb-freecam" })[id] || null,
       rows: id === "garrival" ? "ga-rows" : null, first: "ga-edit-moment", reset: "ga-reset",
@@ -197,5 +211,10 @@ const EditorWorkspace = (function () {
       launcher: "pm-" + id, nested: id === "flyby" ? "freecam" : null,
     }));
   }
-  return Object.freeze({ attach, init });
+  /** Name what the editor `root` is editing on its folded drawer. A no-op before init(). */
+  function setNow(root, text) {
+    const api = mounted.get(root);
+    if (api) api.setNow(text);
+  }
+  return Object.freeze({ attach, init, setNow });
 })();
