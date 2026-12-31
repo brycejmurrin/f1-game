@@ -29,22 +29,26 @@ const RaceControl = (function () {
   // reader's own fallback, e.g. race-facts' observed crossing); guards on a
   // missing or non-finite finishT stay with each reader.
   function classifiedT(c, at) { return (at === undefined ? c.finishT : at) + (c.penalty || 0); }
+  // The hard cap: past it nobody is waited for.
+  const overCap = (raceT, lapsTarget, raceT0) => raceT - (raceT0 > 0 ? raceT0 : 0) > 360 * lapsTarget;
+  // A finisher whose classified time the race clock has not reached yet.
+  const owesClock = (c, raceT) => !!(c.finished && !c.retired && raceT < classifiedT(c, c.finishT || 0));
   function finishPending(cars, raceT, lapsTarget, raceT0) {
-    if (raceT - (raceT0 > 0 ? raceT0 : 0) > 360 * lapsTarget) return false;
+    if (overCap(raceT, lapsTarget, raceT0)) return false;
     let running = false, pending = false;
     for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
       const c = cars[i]; if (!c) continue;
       if (!isOut(c)) running = true;
-      if (c.finished && !c.retired && raceT < classifiedT(c, c.finishT || 0)) pending = true;
+      if (owesClock(c, raceT)) pending = true;
     }
     return running && pending;
   }
   function finishDelay(cars, raceT, lapsTarget, raceT0, post) {
-    const ran = raceT - (raceT0 > 0 ? raceT0 : 0);
-    let anyHuman = false, humansDone = true, anyFinished = false, running = false, humanFinished = false;
+    const capped = overCap(raceT, lapsTarget, raceT0);
+    let anyHuman = false, humansDone = true, anyFinished = false, running = false, humanFinished = false, owes = false;
     for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
       const c = cars[i]; if (!c) continue;
-      if (c.finished) anyFinished = true;
+      if (c.finished) { anyFinished = true; if (owesClock(c, raceT)) owes = true; }
       else if (!c.retired) running = true;
       if (!c.human && !c._nHuman) continue;
       anyHuman = true;
@@ -60,7 +64,8 @@ const RaceControl = (function () {
     // itself; the hard cap below still wins.
     // The penalty window and the wait for the field run concurrently. Only
     // settlement waits on corrected time, even if that exceeds the usual cap.
-    const pending = finishPending(cars, raceT, lapsTarget, raceT0);
+    // finishPending's verdict, from the walk above: this runs every step of the race.
+    const pending = !capped && running && owes;
     const done = anyHuman && humansDone;
     if (post && (post.solo || !pending)) {
       if (!done) post.since = -1;
@@ -75,7 +80,7 @@ const RaceControl = (function () {
     if (humanFinished && !done && post?.net) return raceT - post.first < POST_FINISH_CAP ? 0 : 0.1;
     if (done) return 2.2;
     if (!anyHuman && anyFinished) return 3.5;
-    if (ran > 360 * lapsTarget) return 0.1;
+    if (capped) return 0.1;
     return 0;
   }
 
@@ -92,7 +97,7 @@ const RaceControl = (function () {
   // presentation after every owner has reported its crossings for this step.
   let lineCars = null, flagFell = false, allowFlag = true;   // flagFell: a car took the flag this step (#8139)
   const lineEntries = [];
-  function beginLineStep(cars, canRaiseFlag = true) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; flagFell = false; allowFlag = canRaiseFlag; }
+  function beginLineStep(cars, canRaiseFlag = true) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; scLive.at = -1; scLive.led = false; flagFell = false; allowFlag = canRaiseFlag; }
   function takeFlagFell() { const f = flagFell; flagFell = false; return f; }   // ring*: scQueueFrac's per-step order
   function settleLine(e, canRaiseFlag = true) {
     const { c, cross, time, target, cars } = e;
@@ -1090,6 +1095,8 @@ const RaceControl = (function () {
     aiPace: SC_PACE, seed: 1, restartU: 0, cueProg: 0,
     unlapCued: false, tyreCued: false, leaderLap: 0, cueSet: false,
     total: 0, lapped: false,   // scQueueFrac's: the lap length, and whether a running car is lapped
+    // Per step: cars[] slot of the last scQueueFrac caller (-1 = field not stamped), the leader it was stamped for, byLead built.
+    at: -1, atLeader: null, led: false,
   };
   function hash32(str) {
     let h = 0x811c9dc5;
@@ -1125,7 +1132,7 @@ const RaceControl = (function () {
     scLive.restartU = 0; scLive.cueProg = 0;
     scLive.unlapCued = false; scLive.tyreCued = false; scLive.leaderLap = 0;
     scLive.cueSet = false;
-    scLive.cars = null; scLive.total = 0; scLive.lapped = false;
+    scLive.cars = null; scLive.total = 0; scLive.lapped = false; scLive.at = -1;
     if (cars) for (let i = 0; i < cars.length; i++) if (cars[i]) cars[i]._scWeave = 0;
   }
   function aiRestartPace(leader, vTop) {
@@ -1174,6 +1181,60 @@ const RaceControl = (function () {
     }
     return (ringOk = true);
   }
+  // THE OTHER TWO FIELD WALKS OF scQueueFrac, ONCE PER STEP (#15005 R1-4, R1-5), on the same armed step as the
+  // ring (scLive.at / atLeader / led).
+  const byLead = [], lappedCars = [];
+  // The first car by snapshot progress that is not out, cars[] order on a tie. The order is frozen for the step,
+  // out() is not (a car crosses into the lane mid-loop), so the walk asks it live, front first.
+  function queueLeader(cars, total, skip) {
+    let lead = null;
+    if (!ringFor(cars, total)) {
+      for (const o of cars) if (!outOr(o, skip) && (!lead || snapProg(o) > snapProg(lead))) lead = o;
+      return lead;
+    }
+    if (!scLive.led) {
+      scLive.led = true; byLead.length = 0;
+      for (let i = 0; i < cars.length; i++) {
+        const o = cars[i]; let j = byLead.length;
+        while (j > 0 && byLead[j - 1]._snapProg < o._snapProg) { byLead[j] = byLead[j - 1]; j--; }
+        byLead[j] = o;
+      }
+    }
+    for (let i = 0; i < byLead.length; i++) if (!outOr(byLead[i], skip)) return byLead[i];
+    return null;
+  }
+  function stampWeave(o) {
+    if (isOut(o)) { o._scWeave = 0; return; }
+    if (o.human) {
+      const steer = Math.abs(o.steerCommand || 0);
+      o._scWeave = steer >= WEAVE_STEER ? Math.min(1, steer) : 0;
+    } else o._scWeave = AI_WEAVE;
+  }
+  // Every car's weave, and whether a running car is lapped, as of this call. A car's steer and out flags change
+  // only in its own updateCar, which runs in cars[] order: a later call restamps the slots from the last caller
+  // to this one. A new leader, an out-of-order caller or an unarmed step stamps the whole field.
+  function stampField(c, cars, total, leader) {
+    scLive.cars = cars; scLive.total = total;
+    const armed = ringFor(cars, total);
+    let at = -1;
+    if (armed && scLive.at >= 0 && scLive.atLeader === leader) {
+      for (let i = scLive.at; i < cars.length; i++) if (cars[i] === c) { at = i; break; }
+      if (at >= 0) for (let i = scLive.at; i <= at; i++) stampWeave(cars[i]);
+    }
+    if (at < 0) {
+      lappedCars.length = 0;
+      for (let i = 0; i < cars.length; i++) {
+        const o = cars[i];
+        if (!o) continue;
+        stampWeave(o);
+        if (lappedOf(o, leader)) lappedCars.push(o);
+        if (o === c) at = i;
+      }
+    }
+    scLive.lapped = false;
+    for (let i = 0; i < lappedCars.length; i++) if (!isOut(lappedCars[i])) { scLive.lapped = true; break; }
+    scLive.at = armed ? at : -1; scLive.atLeader = leader;
+  }
   // THE CAUTION RULE PER CAR (#7930 m5, #7506 phase 6): what each flag level asks
   // of a car on track, by level. `cap` is the speed cap as a fraction of vTop
   // (0 = none); `queue` caps through scQueueFrac's SC train instead; `hold` keeps
@@ -1187,23 +1248,9 @@ const RaceControl = (function () {
     // first car still on track by cumulative prog is. Otherwise that car's
     // forward gap search wrapped to the tail of the field a lap away and it
     // ran SC_CATCH while it should be setting the SC pace.
-    if (leader && outOr(leader, skip)) {
-      leader = null;
-      for (const o of cars) if (!outOr(o, skip) && (!leader || snapProg(o) > snapProg(leader))) leader = o;
-    }
+    if (leader && outOr(leader, skip)) leader = queueLeader(cars, total, skip);
     if (!c || !(total > 0)) return SC_PACE;
-    if (scLive.on && cars) {
-      scLive.cars = cars; scLive.total = total; scLive.lapped = false;
-      for (let i = 0; i < cars.length; i++) {
-        const o = cars[i];
-        if (!o || isOut(o)) { if (o) o._scWeave = 0; continue; }
-        if (lappedOf(o, leader)) scLive.lapped = true;
-        if (o.human) {
-          const steer = Math.abs(o.steerCommand || 0);
-          o._scWeave = steer >= WEAVE_STEER ? Math.min(1, steer) : 0;
-        } else o._scWeave = AI_WEAVE;
-      }
-    }
+    if (scLive.on && cars) stampField(c, cars, total, leader);
     // Any caller marks the cue: a guest never asks for a leader the host drives, and cars[] order must not matter.
     if (scLive.restart && !scLive.cueSet && leader) { scLive.cueProg = snapProg(leader) || 0; scLive.cueSet = true; }
     if (c === leader) {
