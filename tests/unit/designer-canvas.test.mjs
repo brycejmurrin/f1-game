@@ -641,6 +641,21 @@ test("a pinch that starts on the closing segment hands the prior selection back,
   assert.ok(h.cv.selection().sel < N);
 });
 
+// #16185 m2: the finished insert left its flag and its saved selection behind.
+test("a second touch cancelled after an insert keeps the new point selected", () => {
+  const h = boot({}, [[0, 0], [400, 0], [400, 400], [200, 500], [0, 400]]);
+  h.cv.setSelection(3, -1);
+  const mid = h.scr([200, 0]), to = h.off(mid, 0, 30);
+  h.fire("pointerdown", mid, 1, { pointerType: "mouse" });
+  h.fire("pointermove", to); h.fire("pointerup", to);
+  assert.equal(h.ev.changes.at(-1).kind, "insert");
+  assert.deepEqual(plain(h.cv.selection()), { sel: 1, span: -1 });
+  const told = h.ev.selects.length, empty = h.scr([200, 250]);
+  h.fire("pointerdown", empty, 2); h.fire("pointercancel", empty, 2);
+  assert.deepEqual(plain(h.cv.selection()), { sel: 1, span: -1 }, "the new point stays selected");
+  assert.equal(h.ev.selects.length, told, "and the panel is not told of a change");
+});
+
 // #9517 m2: a pinch whose two touches start near-coincident (0.5 px) used a
 // sub-pixel baseline, so the first move pinned zoom at MAX_SCALE (40).
 test("a pinch from two touches 0.5 px apart zooms by a floored baseline, not to MAX_SCALE", () => {

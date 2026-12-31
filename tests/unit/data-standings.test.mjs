@@ -295,3 +295,14 @@ test("a driver pair that does not add up to the team total is labelled, with no 
   assert.equal(find(row, has("dh-h2h-bar")).length, 1);
   assert.equal(textOf(row, "dh-lr-meta"), "CURRENT DRIVERS’ SEASON POINTS");
 });
+
+// #16185 m3: a cancel is not an answer. Swallowed, the empty current table was kept until its age ran out.
+test("a cancelled last-season request rejects as a cancel; the next load gets the table", async () => {
+  let cancel = true;
+  const cancelled = Object.assign(new Error("cancelled"), { cancelled: true });
+  const get = (table) => (y) => (y == null ? Promise.resolve([]) : cancel ? Promise.reject(cancelled) : Promise.resolve(table));
+  const tab = boot(null, null, { season: () => "2027", driverStandings: get(DRIVERS), constructorStandings: get(CONS) });
+  await assert.rejects(tab.loadStandings(), (e) => e === cancelled, "the hub reads err.cancelled and loads again");
+  cancel = false;
+  assert.equal(textOf(cols(await tab.loadStandings())[0], "dh-section"), "DRIVERS — LAST SEASON · 2026 FINAL");
+});
