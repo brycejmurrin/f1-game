@@ -65,6 +65,9 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
   notification drain go through `tools/ci/orch-launch.mjs` and one subagent ([`routines.md`](routines.md) §Launch,
   archive and notifications): one line per session in your context, never the brief or the session record.
+- **One coding helper beside a local floor** (retro #16116 row 3: four helpers and a floor on the 4-core box, 94 of 307
+  files in 24 min): batch fixes go to separate worker sessions, never to several helpers on your own machine. While a
+  local floor runs there, at most one helper that edits or runs tests runs beside it; read-only helpers do not count.
 - One Claude Link window per wave: ONE bridge `drive` run for every pending device check, every physical step up
   front; post each PR's `device check:` comment yourself (skill `phone-bridge`).
 - A TAKEOVER brief states evidence (lease line, newest commit and comment time), not a verdict; post the `ADOPT:` line
