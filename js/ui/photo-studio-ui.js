@@ -34,13 +34,11 @@ const positionLabel = (pct, total) => (total > 0 ? Math.round((+pct || 0) / 100 
 const CAR_FRAME_DEPTH = 9;   // setShot eye offset behind the car along its heading
 function paintedRect(el) {
   if (!el) return null;
-  const zoom = typeof CssZoom !== "undefined" && CssZoom.viewportRect;
-  const r = zoom ? CssZoom.viewportRect(el) : el.getBoundingClientRect?.();
+  const r = typeof CssZoom !== "undefined" && CssZoom.viewportRect ? CssZoom.viewportRect(el) : el.getBoundingClientRect?.();
   if (!r || !(r.width > 0) || !(r.height > 0)) return null;
   const left = r.left ?? r.x ?? 0, top = r.top ?? r.y ?? 0;
   return { left, top, right: left + r.width, bottom: top + r.height, width: r.width, height: r.height };
 }
-/** Fraction of the canvas the panel leaves open (GarageExperience when loaded). */
 function frameFreePane(panel, canvas) {
   if (typeof GarageExperience !== "undefined" && GarageExperience.freePane) return GarageExperience.freePane(panel, canvas);
   const w = canvas.width, h = canvas.height, unit = (v) => Math.max(0, Math.min(1, v));
@@ -55,15 +53,16 @@ function frameFreePane(panel, canvas) {
 }
 /** Export crop ∩ panel free space (js/garage/setup-camera.js photoPane). */
 function frameAimPane(pane, canvasW, canvasH, aspect) {
-  if (typeof PhotoStudio === "undefined" || !PhotoStudio.crop || !(canvasW > 0) || !(canvasH > 0)) return pane;
-  const c = PhotoStudio.crop(canvasW, canvasH, aspect);
+  const cropOf = PhotoStudio?.crop;
+  if (!cropOf || !(canvasW > 0) || !(canvasH > 0)) return pane;
+  const c = cropOf(canvasW, canvasH, aspect);
   const crop = { left: Math.max(pane.left, c.x / canvasW), right: Math.min(pane.right, (c.x + c.width) / canvasW),
     top: Math.max(pane.top, c.y / canvasH), bottom: Math.min(pane.bottom, (c.y + c.height) / canvasH) };
   return crop.right - crop.left > 0.2 && crop.bottom - crop.top > 0.2 ? crop : pane;
 }
 /** Vertical field of view in radians for framing (matches render when FOCAL LENGTH is set). */
 function frameFovY(presetFovDeg, aspect, mm) {
-  return mm && typeof PhotoStudio !== "undefined" ? PhotoStudio.focalFov(mm, aspect) : (presetFovDeg || 60) * Math.PI / 180;
+  return mm != null && PhotoStudio?.focalFov ? PhotoStudio.focalFov(mm, aspect) : (presetFovDeg || 60) * Math.PI / 180;
 }
 /** Lateral world metres toward the free side so the car centres in the crop the export uses. */
 function carFrameSideMeters({ fovYRad, aspect, panelEl, canvasEl, sheetBelow, collapsed, aspectKey }) {
@@ -228,7 +227,7 @@ function create(G, deps) {
   function measureSheet() {
     const css = document.body.style;
     if (!st.open || !st.collapsed) { css?.removeProperty?.("--ps-sheet-px"); return; }
-    const r = typeof CssZoom !== "undefined" && CssZoom.viewportRect ? CssZoom.viewportRect(panel) : panel.getBoundingClientRect?.();
+    const r = paintedRect(panel);
     if (r && r.height > 0) css?.setProperty?.("--ps-sheet-px", Math.ceil(r.height) + "px");
   }
   const captureButton = button("CAPTURE", capture, "ps-capture"), done = button("DONE", () => close(true), "ps-close");
