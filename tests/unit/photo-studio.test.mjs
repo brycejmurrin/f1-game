@@ -2215,6 +2215,38 @@ test("Time & weather preview changes the session live and every reset or close r
   assert.deepEqual([G.raceTimeOfDay, G.raceWeather, G.weatherArc], ["day", "dry", arc]);
 });
 
+// #16046 L1: the weather row had no Snow. The row must offer every id the engine takes.
+test("the Weather row offers every WeatherArc id", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8") + "\nthis.IDS = WeatherArc.IDS;", ctx, { filename: absSrc("js/race/weather-arc.js") });
+  const { api, dom } = boot({});
+  api.open({ source: "race" });
+  const offered = dom.byId("ps-weather").children.map((o) => o.value);
+  assert.deepEqual([...offered].sort(), [...ctx.IDS].sort());
+});
+
+test("a snow photo cuts to full snow, and leaving it leaves none on the race's road", () => {
+  const field = { on: false, flakes: false };
+  const ctx = vm.createContext({ Particles: { rainSnow: () => field.flakes && field.on, rainIntensity: (k) => { field.flakes = !!(k && k.snow); },
+    rainSeed() {}, rainShow: (on) => { field.on = on; } } });
+  vm.runInContext(fs.readFileSync(new URL("../../js/fx/snow.js", import.meta.url), "utf8") + "\nthis.Snow = Snow;", ctx, { filename: absSrc("js/fx/snow.js") });
+  const { api, G, dom } = boot({});
+  G.frame = { rain: 0 };
+  const draw = () => { const s = ctx.Snow.frame(1 / 60, G.raceWeather, G.raceWeather === "rain", G.frame); return [s.fall, s.cover]; };
+  const pick = (v) => { const sel = dom.byId("ps-weather"); sel.value = v; sel.dispatchEvent({ type: "change" }); };
+  assert.deepEqual(draw(), [0, 0]);
+  api.open({ source: "race" });
+  pick("snow"); assert.deepEqual(draw(), [1, 1], "flakes and cover on the first frame"); assert.deepEqual(field, { on: true, flakes: true });
+  pick("rain"); assert.deepEqual(draw(), [0, 0], "none under the next pick"); assert.deepEqual(field, { on: true, flakes: false }, "the rain shows its own drops");
+  pick("snow"); draw();
+  dom.byId("ps-cond-reset").click(); assert.deepEqual(draw(), [0, 0], "none after RESET"); assert.equal(field.on, false, "nothing falls on a dry road");
+  pick("snow"); draw(); api.close(false);
+  assert.deepEqual([G.raceWeather, ...draw()], ["dry", 0, 0], "none in the race the photo returns to");
+  api.open({ source: "race" }); pick("storm");
+  assert.equal(G.frame.snowNew, 0, "a change without snow leaves the snow visuals alone");
+  api.close(false);
+});
+
 test("Time & weather group stays out of the garage subject", () => {
   const { api, G, dom } = boot({});
   api.open({ source: "garage" });

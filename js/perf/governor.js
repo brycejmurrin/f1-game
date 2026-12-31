@@ -50,6 +50,9 @@ const FUTILE_LOCK = 2;     // refused cuts before calm frames stop re-opening th
 let _futileCuts = 0, _loadMs = 0;
 function _resetTierWait() { _tierWaitMs = 0; _tierRetryMs = TIER_RETRY_MS; }
 function _scaleLocked() { return _futileCuts >= FUTILE_LOCK && _phoneAuto(); }
+// Infinity (setAutoRes, #16044 V5): a RESOLUTION change or photo mode ended the lock. Calm frames re-open the lever, and
+// tick()'s 30 s retry stays until the next cut is judged. With the count at 0 there was no retry, and _scaleFutile stood.
+function _calmShut() { return _scaleLocked() && _futileCuts < Infinity; }
 let _sinceUp = -1;   // ms since the last accepted up-step; -1 when none is on probation
 // The hold a cut earns. 10 s normally — enough for the EMA to settle before the
 // restore gate can reopen. When the cut UNDOES a climb still on probation the
@@ -687,7 +690,7 @@ function tick(dtMs, drawn) {
         // so stepping the scale again would revert again. Go on to the feature
         // ladder at once, against the reading from before the cut (§gov-45). (An UP step failing says the
         // opposite — there was no headroom — and implies nothing about fill.)
-        if (!v.up) { _scaleFutile = true; _futileCuts++; }
+        if (!v.up) { _scaleFutile = true; _futileCuts = _futileCuts < Infinity ? _futileCuts + 1 : 1; }
         if (v.chase && !v.up) _chaseGiveUp();
         else if (!v.up) { if (_tierStep(v.ema, true)) { _computeBound = false; return; } _keepOverload(v.ema); }
       } else if (v.kind === "dpr") {   // §gov-46: never taken back in the race; on to the next cut, against the same reading
@@ -732,7 +735,7 @@ function tick(dtMs, drawn) {
       // scale lever prove itself again from the new baseline rather than
       // staying latched off on one old measurement. The measured ceiling was
       // taken against the OLD feature set and stops meaning anything here too.
-      _scaleFutile = _scaleLocked(); _scaleCap = Infinity; _armCapProbe();
+      _scaleFutile = _calmShut(); _scaleCap = Infinity; _armCapProbe();
     }
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
@@ -792,7 +795,7 @@ function tick(dtMs, drawn) {
       _govCool = 30; _downHold = _chargeCut(); _scaleMoves++; _degradeArm = 0;
     } else _chaseGiveUp();
   } else if (_frameEMA < restoreAt && _downHold === 0) {   // clear, SETTLED headroom (~10 s since the last cut): restore slowly
-    _scaleFutile = _scaleLocked();   // headroom is back — nothing about the old verdict still applies, unless it keeps repeating (§gov-49)
+    _scaleFutile = _calmShut();   // headroom is back — nothing about the old verdict still applies, unless it keeps repeating (§gov-49)
     _xFutile = _lodFutile = false;
     // Futility may clear (a later wet race can use a rung that was useless dry),
     // but a phone that already measured a helpful shed stays latched — calm EMA
@@ -980,7 +983,7 @@ return {
   // only the scale kind is dropped. The cooldown gives the EMA time to settle
   // at the new scale before stage 2 judges anything against it.
   setAutoRes: (on) => {
-    _autoRes = !!on; _chaseFutile = false; _futileCuts = 0;
+    _autoRes = !!on; _chaseFutile = false; _futileCuts = _futileCuts < FUTILE_LOCK ? 0 : Infinity;
     if (_pendingVerify && (_pendingVerify.kind === "scale" || _pendingVerify.kind === "dpr")) _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
   },

@@ -154,7 +154,7 @@ function paintFixture() {
 
 test("Photo covers Garage with its pending paint draft, and a true exit clears it", () => {
   const { h, pane } = paintFixture().open();
-  vm.runInContext(src("js/ui/experience.js"), h.sb, { filename: absSrc("js/ui/experience.js") });
+  for (const f of ["js/core/menu-sheet-gate.js", "js/ui/experience.js"]) vm.runInContext(src(f), h.sb, { filename: absSrc(f) });
   const garage = h.dom.byId("carsetup"), observe = h.observers.get(garage);
   h.dom.byId("pmsettings").hidden = true;
   pane.querySelector(".cs-liv-create").onclick();
@@ -167,6 +167,7 @@ test("Photo covers Garage with its pending paint draft, and a true exit clears i
   const photoStudio = { open(options) { actions = options; return true; } };
   assert.equal(h.sb.UiExperience.openPhoto(h.G, { source: "garage", photoStudio }), true);
   assert.equal(garage.hidden, true);
+  assert.equal(h.sb.MenuSheetGate.garageOpen(), true, "a covered garage still counts as open: its draft is unsaved (#16044)");
   observe();
   const draft = h.G.livDraftOverride;
   assert.equal(draft.liv.id, "custom_draft");

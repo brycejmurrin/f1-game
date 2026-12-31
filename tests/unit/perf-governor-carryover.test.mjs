@@ -422,6 +422,34 @@ test("#15624 G5: a GRAPHICS change or RESOLUTION re-picked ends the lock", () =>
   }
 });
 
+// #16044 V5: photo mode pins the scale on the way in and hands AUTO back on the way out (js/camera/photo-cam.js, js/ui/scale.js).
+const photoAt = (at, run) => { let done = false; return (s, k, i, G) => { if (!done && s > at) { done = true; G.setAutoRes(false); G.setAutoRes(true); } return run(s, k, i); }; };
+function photoLock(then, seconds, at) {
+  let G = null;
+  const cost = at ? photoAt(at, then) : then;
+  return afterLock((s, k, i) => cost(s, k, i, G), seconds, (PerfGov) => { G = PerfGov; });
+}
+
+test("#16044 V5: photo mode in a slow spell does not stop AUTO from cutting the resolution later", () => {
+  for (const at of [0, 165, 175, 185]) {
+    const { later, scale } = photoLock((s, k) => cured(30, k), 600, at);
+    assert.ok(later.length && later[0] <= 200 && scale() < 0.75, `photo mode at ${at || "no"} s: resizes at ${later.join(", ")} s, ends at ${scale()}`);
+  }
+});
+
+test("#16044 V5: photo mode does not cut a phone that keeps its frame rate, and a later slow spell is still cut", () => {
+  const load = (s, k) => (s > 250 ? cured(30, k) : FRAME);
+  const plain = photoLock(load, 320, 0), trip = photoLock(load, 320, 165);
+  assert.ok(plain.later.length && plain.later[0] > 250, `without photo mode: resizes at ${plain.later.join(", ")} s`);
+  assert.ok(trip.later[0] > 250 && Math.abs(trip.later[0] - plain.later[0]) < 2, `resizes at ${trip.later.join(", ")} s, without ${plain.later.join(", ")} s`);
+  assert.ok(trip.scale() < 0.75 && trip.scale() === plain.scale(), `ends at ${trip.scale()}`);
+});
+
+test("#16044 V5: where fewer pixels do not help, photo mode costs no resize a drive without it does not", () => {
+  const plain = photoLock(() => 30, 600, 0).later, trip = photoLock(() => 30, 600, 165).later;
+  assert.ok(trip.length <= plain.length, `with photo mode ${trip.join(", ")} s, without ${plain.join(", ")} s`);
+});
+
 test("#15624 G5: a cut that helped clears the count, so refusals far apart never lock the lever", () => {
   const at = (s, k) => (s % 85 < 30 || s % 85 >= 50 ? FRAME : Math.floor(s / 85) % 2 ? cured(30, k) : 30);
   const run = autoRun((s, k) => Math.max(FRAME, at(s, k)), 850);
