@@ -384,7 +384,8 @@ const TLXUtil = (function () {
       // scavenges dust, post-rain humidity hangs low, a storm builds vertically.
       const wet = sky.dampAir || 0, fog = sky.fogBank || 0, sheet = sky.stratus || 0;
       const dawn = sky.firstLight || 0, dusk = sky.lastLight || 0;
-      s.night = sky.stars >= 0.5 ? 1 : 0;
+      // Solo sunset blends this flag continuously between the two presets.
+      s.night = clamp(+(sky.stars || 0), 0, 1);
       s.dust = climate[8] * (1 - 0.58 * rain - 0.18 * storm - 0.33 * wet - 0.60 * fog);
       const moisture = 0.20 * dawn + 0.32 * wet + 0.48 * rain + 0.26 * storm + 0.72 * fog;
       s.humidity = clamp(climate[9] + (1 - climate[9]) * (moisture - 0.12 * dusk), 0, 1);
@@ -418,7 +419,7 @@ const TLXUtil = (function () {
         s.curtain *= RainCells.strength(cell, f, arc.t) * clamp((dist - 40) / 220, 0, 1);
       }
       const cover = sky.cloud || 0;
-      s.shaft = s.night ? 0 : (0.4 + 0.6 * s.mist) * 4 * cover * (1 - cover);
+      s.shaft = (1 - s.night) * (0.4 + 0.6 * s.mist) * 4 * cover * (1 - cover);
       s.shoulder = 0.035 * s.form + 0.045 * rain + 0.035 * s.front;
       return s;
     }
