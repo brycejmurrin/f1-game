@@ -1295,10 +1295,19 @@ body.lt-open #campicker { display: none; }
   min-width: max-content;
   white-space: nowrap;
 }
-#campicker button[data-category] { flex: 1 1 18%; font-size: 0.8em; }
-#campicker button[data-category][aria-expanded="true"] { border-color: var(--red); }
-#campicker button[data-group] { flex: 1 1 28%; }
-#campicker [data-wheel] { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
+/* GROUPS ARE TABS, CAMERAS ARE BUTTONS (#16168 D2). They shared rows and one plate, so CHASE read as a camera. The
+   ::before is a full-width rule between them: it always breaks the row, and it is no DOM child, so the arrow keys and
+   the direct-child readers see only buttons. Orders follow DOM order, so focus and picture agree. AUTO (a WATCH only)
+   is inserted first and takes a row of its own above the groups. Fixed light ink: the panel is dark in every theme. */
+#campicker::before { content: ""; order: 1; flex: 0 0 100%; height: 1px; background: color-mix(in oklab, var(--hud-ink-light) 30%, transparent); }
+#campicker button[data-idx="auto"] { flex: 1 1 100%; }
+#campicker button[data-category] {
+  flex: 1 1 18%; font-size: 0.8em;
+  background: none; border-color: transparent; border-radius: 0; color: color-mix(in oklab, var(--hud-ink-light) 76%, transparent);
+}
+#campicker button[data-category][aria-expanded="true"] { color: var(--hud-ink-light); box-shadow: inset 0 -3px 0 var(--red); }
+#campicker button[data-group] { flex: 1 1 28%; order: 2; }
+#campicker [data-wheel] { order: 2; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
 #campicker [data-wheel] span { flex-basis: 100%; }
 #campicker [data-wheel] button { flex: 1 1 22%; }
 #campicker button.active {
