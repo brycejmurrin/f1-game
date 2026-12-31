@@ -172,6 +172,11 @@ test("more lock is more lateral g up to the front's limit, then no more (underst
     const rows = m.skidpad.filter((r) => r.v === v);
     for (let i = 1; i < rows.length - 1; i++) assert.ok(rows[i].ay_g >= rows[i - 1].ay_g - 0.02, `v=${v}: ay must not fall between lock ${rows[i - 1].steer} and ${rows[i].steer}`);
     assert.ok(rows[rows.length - 1].uF >= rows[rows.length - 1].uR, `v=${v}: the front saturates first at full lock`);
+    // Full lock against the row before it: still rising while the front is short of its peak (uF 1), and past
+    // it "no more": the tyre washes out gently (measured 0.91-1.04 of the row before), never a cliff or a gain.
+    const last = rows[rows.length - 1], prev = rows[rows.length - 2], k = last.ay_g / prev.ay_g;
+    if (last.uF < 1) assert.ok(last.ay_g >= prev.ay_g - 0.02, `v=${v}: ay falls at full lock (${prev.ay_g} to ${last.ay_g}) with the front below its peak (uF ${last.uF})`);
+    else assert.ok(k >= 0.85 && k <= 1.1, `v=${v}: ay ${prev.ay_g} to ${last.ay_g} at full lock (x${k.toFixed(3)}), uF ${last.uF}`);
   }
 });
 
