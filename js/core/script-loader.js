@@ -134,11 +134,12 @@ function browserAttempt(src, href, sri, opts, onLoad, probe) {
     const slowMs = (opts && opts.slowMs) || SLOW_MS, deadlineMs = (opts && opts.deadlineMs) || DEADLINE_MS;
     let slowT = null, deadT = null;
     const W = typeof window !== "undefined" ? window : null, timed = !!(W && typeof W.setTimeout === "function");
-    const settle = (ok, retry, late) => {
+    // stale: the pinned file failed and no blip explains it, so its bytes may be another build's.
+    const settle = (ok, retry, late, stale) => {
       if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }
       // Failed registration also retries with a fresh script. Drop the old tag.
       if (!ok) el.remove?.();
-      resolve({ ok, retry: !!retry, late });
+      resolve({ ok, retry: !!retry, late, stale });
     };
     if (timed) {
     slowT = W.setTimeout(() => {
@@ -165,9 +166,9 @@ function browserAttempt(src, href, sri, opts, onLoad, probe) {
     }
     el.onload = () => settle(onLoad(), false);
     el.onerror = () => {
-      if (!sri || !probe) { settle(false, !sri); return; }
+      if (!sri || !probe) { settle(false, !sri, null, !!sri); return; }
       if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }   // the probe is not the file's deadline
-      sriFailureTransient(href, sri, timed ? W : null, deadlineMs).then((t) => settle(false, t));
+      sriFailureTransient(href, sri, timed ? W : null, deadlineMs).then((t) => settle(false, t, null, !t));
     };
     document.head.appendChild(el);
   });
@@ -274,6 +275,8 @@ function loadBackendScripts(files, edges, opts) {
         stranded.set(src, r.late);
         r.late.then(() => { if (stranded.get(src) === r.late) stranded.delete(src); });
       }
+      // The old worker still answers for this page's build, so only version.json can say why (#16044 V3).
+      if (r.stale && typeof UpdateCheck !== "undefined" && UpdateCheck.lazyFailed) return UpdateCheck.lazyFailed().then(() => r, () => r);
       return r;
     });
   };

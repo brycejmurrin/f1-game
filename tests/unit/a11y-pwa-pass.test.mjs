@@ -554,13 +554,13 @@ test("UPDATE READY and the save warning stand down under a modal dialog", () => 
 
 // C1/C2: #select, #career and #carsetup are div screens (no top layer), so the
 // z 9000 chips sat over their bottom-right primary (#sel-go, #cs-done) and a
-// mis-tap on UPDATE READY reloaded the game. Both chips stand down there; the
-// title keeps them (the rule names only those three screens).
-test("UPDATE READY and INSTALL APP stand down over the select, career and garage screens", () => {
+// mis-tap on UPDATE READY reloaded the game. Both chips stand down there, and over
+// Photo Studio (#16044 V2: it hides the garage and its unsaved livery); the title keeps them.
+test("UPDATE READY and INSTALL APP stand down over the select, career, garage and Photo Studio screens", () => {
   const css = read("css/overlays.css");
-  assert.equal(decl(cssRules(css), "body:has(> :is(#select, #career, #carsetup):not([hidden])) :is(#update-chip, #install-chip)", "display"), "none");
+  assert.equal(decl(cssRules(css), "body:has(> :is(#select, #career, #carsetup, #photo-studio):not([hidden])) :is(#update-chip, #install-chip)", "display"), "none");
   const html = read("index.html");
-  for (const id of ["select", "career", "carsetup"]) assert.match(html, new RegExp(`\\n<div id="${id}" class="screen"`), `#${id} is a <body> child, so the :has(> …) scope matches`);
+  for (const id of ["select", "career", "carsetup", "photo-studio"]) assert.match(html, new RegExp(`\\n<div id="${id}" class="screen"`), `#${id} is a <body> child, so the :has(> …) scope matches`);
 });
 
 // #5328: on the title the chip (fixed bottom-right, z 9000) sat ON the last menu

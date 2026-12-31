@@ -246,6 +246,10 @@ const blockedSlot = (f, i) => {
   return v > GameStore.CAREER_V ? "newer" : null;
 };
 const unsupportedSlot = (f, i) => blockedSlot(f, i) != null;
+// #16044 V1: written by a newer build at this version. This build plays its filtered copy but never writes over it.
+const foreignSlot = (f, i) => SaveMigrate.foreignIds(store.get(slotKey(f, i), null));
+const heldSlot = (f, i) => unsupportedSlot(f, i) || foreignSlot(f, i);
+const newerSave = () => !!career && foreignSlot(slotFlavour, slotIdx);
 const blockedReason = (f, i) => (blockedSlot(f, i) === "damaged" ? "damaged" : "newer-version");
 // #3559: only trust a string captured raw — null means cache-only (quota write-back failed).
 const readSlot = (f, i) => { const key = slotKey(f, i); let c = store.get(key, null); const pr = protectedRaw.get(key); if (typeof pr === "string" && store.raw && store.raw(key) === pr) c = JSON.parse(pr); return migrateCareer(c && SaveMigrate.cloneJson(c)); };
@@ -374,7 +378,10 @@ function save(options) {
     return career;
   }
   const auto = options?.migration || options?.leaving;   // not a player's own change
-  if (auto && career && SaveMigrate.foreignIds(store.get(liveSlotKey(), null))) return career;
+  if (newerSave()) {
+    if (!auto) lastSave = { ok: false, durable: false, reason: "newer-version" };
+    return career;
+  }
   const kept = lastSave;
   if (!auto) touched = true;
   if (career) {
@@ -510,7 +517,7 @@ function selectSlot(flavour, i) {
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
     // warning; any other refusal (the writer lock) keeps the switch from happening.
-    if (!saveKept() && !careerConflict && !calendarProtection && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
+    if (!saveKept() && !careerConflict && !calendarProtection && !isEnded() && !heldSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
   }
   slotFlavour = f;
   slotIdx = n;
@@ -586,6 +593,7 @@ function start(opts) {
   // A new career may not overwrite a protected target, even through the public API.
   const target = o.slot != null ? slotIn(o.slot) : firstFree(flavour);
   if (target < 0 || unsupportedSlot(flavour, target)) return null;
+  if (foreignSlot(flavour, target)) { lastSave = { ok: false, durable: false, reason: "newer-version" }; return null; }
   const targetSave = readSlot(flavour, target);
   if (o.newSlotOnly && targetSave) return null;
   if ((calendarProtection && flavour === slotFlavour && target === slotIdx) ||
@@ -596,7 +604,7 @@ function start(opts) {
   if (career && !calendarProtection && (flavour !== slotFlavour || target !== slotIdx)) {
     save({ requireDurable: !!o.newSlotOnly, leaving: true });
     // An ended save is refused by design, not lost (G244).
-    if (o.newSlotOnly && !saveKept() && !careerConflict && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return null;
+    if (o.newSlotOnly && !saveKept() && !careerConflict && !isEnded() && !heldSlot(slotFlavour, slotIdx)) return null;
   }
   const left = { career, flavour: slotFlavour, idx: slotIdx, protection: calendarProtection, revision: careerRevision, conflict: careerConflict };
   calendarProtection = null;
@@ -2254,7 +2262,7 @@ return {
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft, cleanRacingTally,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
-  data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
+  data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, newerSave, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant, partsCount,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,
   FACILITY_MAX, FACILITY_DISCOUNT, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,

@@ -145,6 +145,8 @@ window.PhysicsConsts = {
   // wetness ~0.65, just under TyreModel.treadFor's 0.72 switch; the slick/inter crossover is ~0.22
   // (treadFor: 0.25), set by the dry row below. tests/unit/wet-grip-ladder.test.mjs pins the ordering.
   // dry: a grooved tyre's dry-road cost, paid by player and AI (#5289; docs/PHYSICS.md).
+  // A changed wet, rain or snow row: bump WET_REVISION (js/race/session-records.js), which only wet records carry, so dry
+  // records keep their key (#16044). The dry row, like any dry physics, needs REVISION above.
   WET_GRIP: {
     dry:  [1.00, 0.92, 0.90],
     wet:  [0.70, 0.80, 0.76],
