@@ -5164,6 +5164,5 @@ Fragment: `ratchets.d/claude--garage-room-16029.json`.
 
 `(tree) eagerCodeBytes` 4162396 → **4162403** (+7). Deliberate raise past the absorb: js/ui/scroll-fade.js watches #learn; js/ui/learn-door.js calls ScrollFade.refresh on open and lesson list ↔ lesson.
 `(tree) jsSourcePins` 3109 → **3110** (+1). Deliberate raise past the absorb: tests/unit/scroll-fade-scoped.test.mjs pins #learn in SCREENS with assert.ok (repo pin policy).
-`(tree) rawColor` 235 → **237** (+2). Deliberate raise past the absorb: css/dialogs.css --fill-dark warm ramp uses var(--fill-away) on the dark end (#16082 M2).
 Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.
 

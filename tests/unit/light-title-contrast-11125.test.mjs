@@ -443,7 +443,8 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     assert.equal(ramps.get("--fill-dark-0"), "color-mix(in oklab, var(--red-fill) 76%, #fff)", "primary light stop");
     assert.equal(ramps.get("--fill-dark-0-hot"), "color-mix(in oklab, var(--red-fill) 58%, #fff)", "hot light stop");
     const shipped = decls(TOKENS, ":root");
-    const ember = new Map([["--red", ACCENTS.ember], ["--menu-accent-ink", "var(--text)"]]);
+    const menuInk = menuInkIn(DARK);
+    const ember = new Map([["--red", ACCENTS.ember], ["--menu-accent-ink", menuInk(ACCENTS.ember)]]);
     const get = getter(ramps, ember, DARK);
     const same0 = (grad, ref) => {
       assert.deepEqual(stops(grad, get)[0].c, paint(ref, get).c);
@@ -452,6 +453,25 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     same0(shipped.get("--grad-primary-hot"), ramps.get("--fill-dark-0-hot"));
     same0(ramps.get("--fill-dark"), ramps.get("--fill-dark-0"));
     same0(ramps.get("--fill-dark-hot"), ramps.get("--fill-dark-0-hot"));
+  });
+
+  test("dark warm filled primaries keep AppearanceOpts dark ink, not themed --text (#16082)", () => {
+    const css = sheet("css/dialogs.css");
+    const HERO = " :is(#mb-career, #mb-continue, #fl-quick)";
+    const menuInk = menuInkIn(DARK);
+    const textRgb = resolve("var(--text)", (n) => DARK.get(n));
+    for (const [root, cond, label] of [[DARK_THEME, "", "dark"], [SYSTEM, OS_DARK, "system@dark OS"]]) {
+      for (const accent of ["ember", "amber", "cyan", "lime"]) {
+        for (const [sel, what] of [[`${root}${DARK_INK} ${FILLED}`, "filled"], [`${root}${DARK_INK}${HERO}`, "hero"]]) {
+          const own = decls(css, sel, cond);
+          assert.ok(own.size, `${label} ${accent} ${what}`);
+          assert.ok(!own.has("--menu-accent-ink"), `${label} ${accent} ${what}: css must not force --menu-accent-ink (AppearanceOpts sets dark ink)`);
+        }
+        assert.equal(menuInk(ACCENTS[accent]), "var(--bg)", `${accent} menu ink on dark`);
+        const inkRgb = resolve(menuInk(ACCENTS[accent]), (n) => DARK.get(n));
+        assert.ok(ratio(inkRgb, textRgb) > 4.5, `${accent} dark ink is not the light --text token`);
+      }
+    }
   });
 
   test("dark theme: filled primary buttons read at both ends of their ramp, any accent (#16082)", () => {
@@ -468,9 +488,13 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
           for (const stop of stops(`var(${fill})`, get)) see(`${name} ${id} ${fill}`, paint("var(--menu-accent-ink)", get).c, stop.c);
         }
       };
+      const named = new Map([WHITE_INK, DARK_INK].flatMap((sel) => {
+        const map = darkThemes(css, `${sel} ${FILLED}`)[i].own;
+        return [...sel.matchAll(/accent="(\w+)"/g)].map((m) => [m[1], map]);
+      }));
+      assert.deepEqual([...named.keys()].sort(), Object.keys(ACCENTS).sort());
       const whiteOwn = darkThemes(css, `${WHITE_INK} ${FILLED}`)[i].own;
-      for (const accent of ["ember", "amber", "cyan", "lime"]) check(accent, ACCENTS[accent], own);
-      for (const accent of ["brand", "violet"]) check(accent, ACCENTS[accent], whiteOwn);
+      for (const [id, map] of named) check(id, ACCENTS[id], map);
       const cvdRed = decls(TOKENS, ':root[data-cvd="deutan"], :root[data-cvd="protan"]').get("--red");
       const cvd = darkThemes(css, `:is([data-cvd="deutan"], [data-cvd="protan"])${DARK_INK} ${FILLED}`)[i].own;
       for (const accent of ["ember", "amber", "cyan", "lime"]) check(`${accent} cvd`, cvdRed, cvd);
