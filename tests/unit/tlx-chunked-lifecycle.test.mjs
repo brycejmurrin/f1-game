@@ -1020,3 +1020,26 @@ test("padded colour and material keep the two-step packer's bytes, formats and c
     assert.equal(wide.yields, channel(n * 3) + channel(n * 3, hdr) + channel(n, matStep !== 1) + 1);
   }
 });
+
+// R18 (#15357): ranges three has not uploaded yet stay queued; past four they become one covering span.
+test("mergeVisible folds a long queue of un-uploaded ranges into one span that still covers them", () => {
+  const sys = factory([]);
+  const ids = [...Array(12).keys()];
+  const ch = ids.map((k) => visChunk(new Uint16Array([3 * k, 3 * k + 1, 3 * k + 2]), [k, 0, 0], [k + 1, 1, 1]));
+  const mesh = { chunks: ch };
+  const merge = (set) => { set.forEach((k, i) => { sys.visList[i] = ch[k]; }); return sys.mergeVisible(mesh, set.length, 0); };
+  // Allocate the whole index once, then stand in for three's first upload (the whole array).
+  const g = merge(ids), gpu = Uint16Array.from(g.index.array);
+  g.index.updateRanges.length = 0;
+  let longest = 0, set = null;
+  for (const next of [[2, 3, 4, 5], [1, 3, 4, 6], [0, 3, 4, 7], [2, 3, 4, 8], [1, 3, 4, 9], [0, 3, 4, 10]]) {
+    set = next;
+    assert.equal(merge(set), g, "the buffer is kept: no regrow");
+    longest = Math.max(longest, g.index.updateRanges.length);
+  }
+  assert.ok(longest > 1, "ranges did queue up");
+  assert.ok(longest <= 4, `${longest} ranges queued`);
+  for (const r of g.index.updateRanges) gpu.set(g.index.array.subarray(r.start, r.start + r.count), r.start);
+  assert.deepEqual(Array.from(gpu.subarray(g.drawRange.start, g.drawRange.start + g.drawRange.count)),
+    set.flatMap((k) => [3 * k, 3 * k + 1, 3 * k + 2]), "the upload of what is queued gives the set on screen");
+});

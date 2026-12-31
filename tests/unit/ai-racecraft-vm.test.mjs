@@ -393,6 +393,15 @@ test("scripted AI pace never rubber-bands; catch-up keeps start and lapping guar
   v2.prog = g.G.player.prog - 600;                  // a real chase, well inside half a lap
   a.step(1 / 60, 1);
   assert.ok((v2._bandNow || 0) > 0, "catch-up must still work for a car the player is actually racing");
+
+  // #14976 R19: the flag is not the speed. The same car one tick apart, band on, off, on: only the band moves.
+  const on1 = v2._vmaxNow;
+  g.G.aiPace = "scripted"; a.step(1 / 60, 1);
+  const off = v2._vmaxNow;
+  assert.equal(v2._bandNow || 0, 0, "control: the band is off for this tick");
+  g.G.aiPace = "catchup"; a.step(1 / 60, 1);
+  const lift = Math.min(on1, v2._vmaxNow) / off - 1;
+  assert.ok(lift > 0.0015, `catch-up raised the top-speed target by only ${(lift * 100).toFixed(2)} %`);
 });
 
 // NO OVERTAKING UNDER VSC OR SAFETY CAR (FIA 2026 Sporting Regs). 16217f3c1: the
@@ -547,6 +556,33 @@ test("under a held VSC no AI car fires Overtake, though cars with a usable allow
     g.G.holdCaution(0);
     A.headless(false);
   }
+});
+
+// The positive control for the check above (#14976 R2): with otShouldFire always false, `fires === 0` still held.
+test("#14976 R2: under green AI cars do fire Overtake", async () => {
+  const A = g.apex;
+  await g.race("spa", "day", "dry");
+  A.headless(true);
+  const cars = g.G.cars;
+  A.carRole(cars.findIndex((c) => c.isPlayer), { human: false });
+  restorePace(cars.findIndex((c) => c.isPlayer));
+  A.go();
+  try {
+    const live = new Map(), fired = new Set();
+    let armed = 0;
+    for (let i = 0; i < Math.round(200 / DT) && fired.size < 3; i++) {   // the first activations come near 156 s, on lap 2
+      A.step(DT, 1);
+      for (const c of cars) {
+        if (c.otArmed) armed++;
+        const on = (c.otT || 0) > 0;
+        if (on && !live.get(c)) fired.add(c.code);
+        live.set(c, on);
+      }
+    }
+    assert.equal(A.caution().level, 0, "the track stayed green");
+    assert.ok(armed > 0, "control: cars were armed");
+    assert.ok(fired.size >= 3, `only ${fired.size} AI car(s) fired Overtake in 200 s of green running`);
+  } finally { A.headless(false); }
 });
 
 // ONE YIELDER ALONGSIDE THE PLAYER (2026-10-01). The rule elects the car behind

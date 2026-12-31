@@ -106,6 +106,26 @@ test("row 8: a throwing depth pass leaves three's _callDepth where it found it",
   assert.equal(ok.renderer._callDepth, -1, "control: a clean pass balances on its own");
 });
 
+// #15619 R3: the depth-only cast needs no order, so three must not sort it; the lit scene after it must still sort.
+test("the cast render runs with sorting off and hands the flag back, also after a throw", () => {
+  for (const boom of [false, true]) {
+    for (const [begin, end, args] of [["shadowBegin", "shadowEnd", [new Float32Array(16)]],
+      ["carShadowBegin", "carShadowEnd", [new Float32Array(16), 1]], ["lampShadowBegin", "lampShadowEnd", [new Float32Array(16), 0]]]) {
+      for (const was of [true, false]) {
+        const { sys, state, renderer } = boot();
+        const seen = [], render = renderer.render;
+        renderer.sortObjects = was;
+        renderer.render = function (scene, cam) { seen.push(this.sortObjects); return render.call(this, scene, cam); };
+        state.boom = boom;
+        sys[begin](...args);
+        sys[end]();
+        assert.equal(seen[0], false, `${end}: the cast render does not sort`);
+        assert.equal(renderer.sortObjects, was, `${end}: the caller's flag is back (${boom ? "throw" : "clean"})`);
+      }
+    }
+  }
+});
+
 function bootWgpu(isMobile) {
   const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {},
     render() {}, autoClear: true };

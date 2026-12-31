@@ -88,6 +88,7 @@
     "tests/unit/baku-migration.test.mjs": 5700,
     "tests/unit/baku-night-orbit.test.mjs": 4000,
     "tests/unit/bank-zone-claim.test.mjs": 70,
+    "tests/unit/barrier-panel-gaps.test.mjs": 77000,
     "tests/unit/base-green.test.mjs": 860,
     "tests/unit/bash-guard-hardening.test.mjs": 50900,
     "tests/unit/bash-guard-retro.test.mjs": 3050,

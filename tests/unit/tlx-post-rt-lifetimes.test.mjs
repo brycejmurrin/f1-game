@@ -140,6 +140,34 @@ test("#15222: garage photo-focus presents, and direct garage frames, shed the ca
   } finally { r.post.dispose(); }
 });
 
+test("#15769: resolveBay is one FXAA draw to the canvas from the 8-bit bay target, and a capture replays it", () => {
+  for (const fixedTargets of [false, true]) {
+    const r = postRig({ fixedTargets, isMobile: true, ...(fixedTargets ? {} : { vp: null }) });
+    const rt = new THREE.RenderTarget(844, 390, { type: THREE.UnsignedByteType });
+    try {
+      r.post.resize(422, 195, 844, 390);
+      const mirror = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+      r.post.setMirror(mirror, [20, 10, 80, 48], false, true);
+      r.present();   // a race frame first: its smaller size must not leak into the bay's resolve
+      const P = r.graph(), scene = r.post.sceneTarget();
+      P.fxaa.U.bend.value.x = P.fxaa.U.lightBlend.value = P.fxaa.water.value.x = 0.5;   // a cockpit race frame's visor left on
+      r.draws.length = 0;
+      r.renderer.autoClear = "outer";
+      r.post.resolveBay(rt);
+      assert.deepEqual(r.draws.map((d) => [d.mat, d.rt]), [[P.fxaa.mat, null]], "one full-screen draw");
+      assert.equal(P.fxaa.tex.value, rt.texture);
+      assert.notEqual(rt.texture.type, scene.texture.type, "not the float scene target");
+      assert.deepEqual(P.fxaa.U.texel.value.toArray(), [1 / 844, 1 / 390]);
+      if (fixedTargets) assert.deepEqual(P.fxaa.V.size.value.toArray(), [844, 390]);
+      assert.deepEqual([P.fxaa.U.mir.value, P.fxaa.U.bend.value.x, P.fxaa.U.lightBlend.value, P.fxaa.water.value.x], [0, 0, 0, 0], "no mirror, no visor");
+      assert.equal(r.renderer.autoClear, "outer", "restored");
+      assert.equal(r.post.captureTarget().texture.name, "TLXPostFXAACapture");
+      assert.equal(r.draws.at(-1).mat, P.fxaa.mat, "the race's mirror inset is not drawn over the bay");
+      assert.equal(P.fxaa.tex.value, rt.texture, "the replay reads the bay frame");
+    } finally { rt.dispose(); r.post.dispose(); }
+  }
+});
+
 test("#13513 m2: the real chain sheds the TAA history after SHED_FRAMES presents with TAA off", () => {
   let upscale = false;
   const warns = [];

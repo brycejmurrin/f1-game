@@ -14,6 +14,7 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -1383,4 +1384,15 @@ describe("#14136 pit-lane arm/disarm edges", () => {
       assert.deepEqual(said, []);
     } finally { G.announce = ann; G.pits.clearArm(c); }
   });
+});
+
+// R19 (#15357): HomeWorld aims the pit camera from this span, and its own test stubs it.
+test("the lane is at full width along the whole of pitLaneSpan", () => {
+  const Tracks = vm.runInContext("Tracks", g.ctx), track = g.G.track, L = track.total;
+  const span = Tracks.pitLaneSpan(track);
+  assert.ok(span && span.lenM > 20, "Bahrain has a lane");
+  for (let k = 0; k <= 10; k++) {
+    const lane = Tracks.pitLaneAt(track, (span.sIn + span.lenM * k / 10) % L, {});
+    assert.ok(lane && lane.w > 0.99, `no full lane ${(span.lenM * k / 10).toFixed(0)} m into the span`);
+  }
 });
