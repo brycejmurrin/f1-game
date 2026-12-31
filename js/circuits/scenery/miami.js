@@ -44,8 +44,8 @@
         [0.95, 0.72, 0.78], [0.55, 0.85, 0.90], [0.98, 0.90, 0.70],
       ];
       // Night/emissive colours (HDR >1 so Hard Rock / marina neon reads at night)
-      const LAMP_WARM  = [1.0,  0.92, 0.70];
-      const FLOOD_WH   = [0.98, 0.97, 0.92];
+      const LAMP_WARM  = SceneryLamps.lit([1.0,  0.92, 0.70], api.night);
+      const FLOOD_WH   = SceneryLamps.lit([0.98, 0.97, 0.92], api.night);
       const WIN_AMBER  = [1.0,  0.88, 0.55];
       const WIN_COOL   = [0.68, 0.85, 1.0];
       const NEON_PINK  = [1.55, 0.28, 1.15];

@@ -319,13 +319,14 @@ test("no circuit paints a lens halo with no fixture under it", () => {
 test("a circuit's ordinary masts and fill lights share one lamp colour", () => {
   // Each mast rolled sodium / halogen / halide / LED / fluorescent / work, and each fill light
   // orange, yellow or white: 14 circuits showed three or more kinds along one lap (#15282).
-  // Singapore's stadium ring leaves no gap, so it has no ordinary lamp to judge.
-  assert.deepEqual(survey().mixedHues.filter((m) => !m.startsWith("singapore: 0 hues")), [],
+  // Singapore's stadium ring and Jeddah's own posts leave no gap, so they have no ordinary lamp to judge.
+  assert.deepEqual(survey().mixedHues.filter((m) => !/^(singapore|jeddah): 0 hues/.test(m)), [],
     "one main lamp per circuit (SceneryLamps.lampMain, read off track.lampMain):\n  " + survey().mixedHues.join("\n  "));
 });
 
 test("fills between hand-placed fixtures match them", () => {
-  // Jeddah declares a warm lc but models LED posts; Albert Park's are sodium, Hungaroring's halogen.
+  // Jeddah declares a warm lc but models LED posts, one a station since #15283, so no fill is left to match;
+  // Albert Park's posts are sodium, Hungaroring's halogen.
   for (const [id, kind] of [["jeddah", "led"], ["albert_park", "sodium"], ["hungaroring", "halogen"]]) {
     const { track, L } = nightLights(id);
     const hand = new Set();
@@ -337,7 +338,7 @@ test("fills between hand-placed fixtures match them", () => {
       hand.add([3, 4, 5].map((c) => (L[o + c] / sum).toFixed(3)).join(","));
     }
     assert.equal(hand.size, 1, `${id}: one hand-placed hue`);
-    assert.deepEqual([...mainLampHues(L, track).keys()], [...hand], `${id}: the fills carry the ${kind} posts' hue`);
+    assert.deepEqual([...mainLampHues(L, track).keys()], id === "jeddah" ? [] : [...hand], `${id}: the fills carry the ${kind} posts' hue`);
   }
 });
 

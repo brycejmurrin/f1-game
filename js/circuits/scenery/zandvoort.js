@@ -806,7 +806,7 @@
 
       {
         const lampCol   = [0.28, 0.28, 0.32];   // dark grey pole
-        const lightHead = [1.00, 0.96, 0.82];   // warm-white luminaire (emissive)
+        const lightHead = SceneryLamps.lit([1.00, 0.96, 0.82], api.night);   // warm-white luminaire (emissive)
         const armCol    = [0.32, 0.32, 0.36];
         every(35, (k) => {
           for (const side of [-1, 1]) {

@@ -49,7 +49,7 @@
       const CROWD_B = [0.30, 0.40, 0.66];
       const CROWD_C = [0.70, 0.62, 0.30];
       const WIN_LIT  = [0.94, 0.82, 0.48];
-      const LAMP_COL = [0.88, 0.78, 0.50];
+      const LAMP_COL = SceneryLamps.lit([0.88, 0.78, 0.50], api.night);
 
       const { cx, cz, radius: rad } = lapBounds();
 
