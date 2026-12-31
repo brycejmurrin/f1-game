@@ -389,4 +389,27 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     const reached = sheet("css/dialogs.css").filter((r) => r.selector.includes(FILLED) && r.decls.has("--grad-primary")).map((r) => r.selector.slice(0, 28));
     assert.ok(reached.length && reached.every((s) => s === LIGHT || SYSTEM.startsWith(s)), `a dark theme gets the light ramp: ${reached}`);
   });
+
+  test("the circuit name and type badges read on the preview photo, whatever the photo (#15808)", () => {
+    const css = sheet("css/race-setup.css");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(css, " #sel-preview-name")) {
+      const ground = paint(own.get("background"), getter(tokens));
+      assert.equal(ground.a, 1, "the name's plate must hide the photo");
+      see(`${name} name`, paint("var(--text)", getter(tokens)).c, ground.c);
+    }
+    const base = lightThemes(css, " #sel-preview-facts .trb");
+    for (const kind of ["", "-night", "-street", "-classic", "-custom", "[data-stale]"]) {
+      const kinds = kind ? lightThemes(css, ` #sel-preview-facts .trb${kind}`) : base;
+      kinds.forEach(({ name, own }, i) => {
+        for (const red of [...Object.values(ACCENTS), ...ANY]) {
+          const get = getter(new Map([["--red", red]]), own, base[i].own, base[i].tokens);
+          const ground = paint(base[i].own.get("background"), get);
+          assert.equal(ground.a, 1, "a badge plate must hide the photo");
+          see(`${name} trb${kind} ${red}`, paint(base[i].own.get("color"), get).c, ground.c);
+        }
+      });
+    }
+    assert.deepEqual(bad, []);
+  });
 }
