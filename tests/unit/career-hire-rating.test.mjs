@@ -23,6 +23,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { hubCareer, hubState, loadCareerUi, texts } from "../helpers/career-ui-vm.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -127,6 +128,29 @@ test("the tile asks the way the race asks: with the custom team's tier, not the 
     const r = DR.get(a.code, 2);
     assert.ok(metas.some((m) => m.startsWith(`PACE ${r.pace} · CRAFT ${r.craft} · ${a.ask} cr`)),
       `${a.code}: the tile prints the race's pace`);
+  }
+});
+
+test("#16081 K3: every card in the hub's hire market shows the PACE and CRAFT that race", () => {
+  const { Career, DriverRatings: DR } = load();
+  const agents = JSON.parse(JSON.stringify(Career.freeAgents()));
+  for (const kind of ["renew", "left"]) {
+    const asked = [];
+    const { ui, $, Career: stub } = loadCareerUi({
+      career: { ...hubCareer(), flavour: "myteam", team: "custom" },
+      state: hubState({ hire: { kind, code: "NKM", name: "Yuki Nakamura", salary: 38, ask: 40 } }),
+    }, { DriverRatings: { ...DR, get: (code, tier) => { asked.push(tier); return DR.get(code, tier); } } });
+    stub.freeAgents = () => agents;
+    $("cr-right").children.length = 0;
+    ui.openHub();
+    const cards = $("cr-right").querySelectorAll(".cr-seat").map((n) => ({ name: n.querySelector(".cr-seat-role").textContent, lines: texts(n, ".cr-seat-who") }));
+    const market = agents.filter((a) => a.code !== "NKM");
+    assert.deepEqual(cards.map((c) => c.name), market.map((a) => a.name), kind);
+    market.forEach((a, i) => {
+      const r = DR.get(a.code, 2);
+      assert.deepEqual(cards[i].lines, [`PACE ${r.pace} · CRAFT ${r.craft}`, `${a.ask} cr / round`], a.code);
+    });
+    assert.ok(asked.length && asked.every((t) => t === 2), "asked with the custom team's tier");
   }
 });
 
