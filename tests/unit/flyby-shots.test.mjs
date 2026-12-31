@@ -1427,12 +1427,12 @@ test("withoutGrid: a real race joined mid-race or watched back films no standing
     assert.ok(out.includes("wide") && out.includes("turn-first"), "the circuit shots stay");
     // raceIntro wires it: the slot is forgotten for any real race, the grid shots go for a join or a replay.
     const game = gameSource();
-    const body = game.slice(game.indexOf("function raceIntro(go)"), game.indexOf("function loadingInfo()"));
+    const body = game.slice(game.indexOf("function raceIntro(go)"), game.indexOf("function loadingInfo(q)"));
     assert.match(body, /const real = realRace\.intro\(\);\s*if \(real\) FlybySeq\.setPlayerSlot\(null, \(cars \|\| \[\]\)\.length\);/);
     assert.match(body, /if \(flybyShots && real && \(real\.watch \|\| real\.startLap > 1\)\) flybyShots = FlybySeq\.withoutGrid\(flybyShots\);/);
     assert.ok(body.indexOf("FlybySeq.withoutGrid(") > body.indexOf("FlybySeq.withoutSlot("), "after the slot fit, so a saved list is trimmed too");
-    const li = game.slice(game.indexOf("function loadingInfo()"), game.indexOf("function loadingInfo()") + 1400);
-    assert.match(li, /const real = realRace\.intro\(\);/);
+    const li = game.slice(game.indexOf("function loadingInfo(q)"), game.indexOf("function loadingInfo(q)") + 1400);
+    assert.match(li, /\breal = realRace\.intro\(\);/);
     assert.match(li, /gp: real \? real\.title :/, "the card names the real event");
     assert.match(li, /\n\s*real,/, "and the announcer is handed the descriptor");
     return null;

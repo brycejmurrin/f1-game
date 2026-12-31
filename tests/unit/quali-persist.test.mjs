@@ -298,7 +298,7 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   assert.doesNotMatch(commit, /clearPeers/, "the commit must not wipe a rival time that arrived mid-load");
   // The load is covered (a blank screen before), and the card comes down
   // before the sheet opens.
-  assert.match(open, /if \(!loadingScreen\.phase\(\)\) loadingScreen\.building\(loadingInfo\(\)\);\s*(\/\/[^\n]*\s*)*return sessionEntry\.begin/);
+  assert.match(open, /if \(!loadingScreen\.phase\(\)\) loadingScreen\.building\(loadingInfo\(!0\)\);\s*(\/\/[^\n]*\s*)*return sessionEntry\.begin/);
   assert.ok(commit.indexOf("loadingScreen.stop();") >= 0 && commit.indexOf("loadingScreen.stop();") < commit.indexOf("qualiSheet.open("),
     "the loading card must come down before the qualifying sheet opens");
   // openQuali is the latched wrapper: nobody awaits it, so it must catch its own
