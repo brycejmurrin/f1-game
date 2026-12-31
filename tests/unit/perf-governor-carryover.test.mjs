@@ -23,8 +23,8 @@ seedStoreGlobal();
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/governor.js"), "utf8");
 const FRAME = 1000 / 60;
 
-function makeGov({ autoRes = true, ceil = null, boost = 0, mobile = true } = {}) {
-  const mem = {};
+function makeGov({ autoRes = true, ceil = null, boost = 0, mobile = true, strikes = 0 } = {}) {
+  const mem = strikes ? { "apex26.crashStrikes": String(strikes), "apex26.crashStrikesBuild": "1" } : {};
   globalThis.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
   globalThis.window = { __APEX_BUILD: 1 };
   delete globalThis.RenderRate;
@@ -468,4 +468,27 @@ test("#15624 G4: raising GRAPHICS starts the wait over", () => {
   assert.ok(PerfGov.autoTier() > 1, "the new preset sheds");
   go(140, () => 0);
   assert.ok(PerfGov.autoTier() <= 1, `back within 140 calm seconds, at ${PerfGov.autoTier()}`);
+});
+
+// #16185 m1: a shed starts from the preset's tier, so the last restore step left autoTier() on the preset.
+test("#16185: a preset's shed that is fully restored ends at the crash floor's tier, not the preset's", () => {
+  for (const [user, strikes, end] of [[1, 0, 0], [2, 0, 0], [3, 0, 0], [3, 1, 2]]) {
+    const { PerfGov } = makeGov({ autoRes: false, strikes });
+    const label = `GRAPHICS tier ${user}, ${strikes} strikes`;
+    PerfGov.setUserTier(user); PerfGov.sentinelArm(true);
+    assert.equal(PerfGov.tierFloor(), end, `${label}: the crash floor`);
+    let t = 0, top = 0;
+    const go = (secs, cost) => { for (const to = t + secs * 1000; t < to;) { const ms = Math.max(FRAME, cost(PerfGov.autoTier())); PerfGov.tick(ms); t += ms; top = Math.max(top, PerfGov.autoTier()); } };
+    go(40, (k) => (k > user ? FRAME : 30));
+    assert.equal(top, user + 1, `${label}: sheds one rung past the preset`);
+    // Photo mode holds the ladder: nothing moves however calm the frames are.
+    PerfGov.setTierHold(true); const held = PerfGov.autoTier();
+    go(300, () => 0);
+    assert.equal(PerfGov.autoTier(), held, `${label}: a held tier stays`);
+    PerfGov.setTierHold(false);
+    go(300, () => 0);
+    assert.equal(PerfGov.autoTier(), end, `${label}: back at the floor`);
+    assert.equal(PerfGov.autoShed(), end, `${label}: no measured shed left`);
+    assert.equal(PerfGov.tier(), user, `${label}: the player's own setting still applies`);
+  }
 });
