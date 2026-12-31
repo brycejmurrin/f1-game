@@ -526,6 +526,30 @@ test("pick: 40 lights then 2 picks what a fresh module picks from the 2 (no stal
   assert.deepEqual([...st.buf.subarray(0, 16)], [...fresh.buf.subarray(0, 16)]);
 });
 
+test("LampStreak: zero 3-arg Math.hypot, probeFace EYE_TOL boundary, single _setView per wet update (#16248)", () => {
+  const ctx = vm.createContext({});
+  for (const f of ["js/core/mat4.js", "js/render/shared/lamp-streak.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const F = vm.runInContext("LampStreak", ctx), M = vm.runInContext("Math", ctx);
+  let calls3 = 0;
+  const orig = M.hypot;
+  M.hypot = (...a) => { if (a.length >= 3) calls3++; return orig.apply(M, a); };
+  const inv = lookZ(0), st = F.state(), g = gov(0);
+  const lights = [...rec(4, 8, 30, LAMP_L, 2000, 1800), ...rec(-4, 8, 50, LAMP_L, 2000, 1800)];
+  assert.equal(F.probeFace({ eye: [0, 1.5, 0], invViewProj: inv }), false, "matching eye is not a probe face");
+  assert.equal(F.probeFace({ eye: [0, 1.5, LSK.EYE_TOL * 0.5], invViewProj: inv }), false, "within EYE_TOL");
+  assert.equal(F.probeFace({ eye: [0, 1.5, LSK.EYE_TOL * 1.5], invViewProj: inv }), true, "past EYE_TOL");
+  let wReads = 0;
+  const trackedInv = new Proxy(inv, { get(t, k) { if (k === "15") wReads++; return t[k]; } });
+  F.update(st, { lights, eye: [0, 1.5, 0], invViewProj: trackedInv, wetness: 0, time: 0 }, true, g);
+  assert.equal(wReads, 0, "dry frame skips _setView");
+  F.update(st, { lights, eye: [0, 1.5, 0], invViewProj: trackedInv, wetness: 0.9, time: 1 / 60 }, true, g);
+  assert.equal(st.n, 2);
+  assert.equal(wReads, 2, "wet frame runs _setView once (2 reads of m[15]), not twice via select()");
+  const out = new Float32Array(LSK.MAX * 8);
+  assert.equal(F.select({ lights, invViewProj: inv }, [0, 1.5, 0], 4, 2, out), 2, "standalone select() still computes view");
+  assert.equal(calls3, 0, "zero 3-arg Math.hypot calls across probeFace, update, and select");
+});
+
 test("behind lamp: the node's e = Ld - R miss cannot see it, facing() removes it", () => {
   // Fragment at the origin, view ray along +z at grazing angle: R = (0, s, c). A lamp the same height behind it.
   const a = 0.05, R = [0, Math.sin(a), Math.cos(a)], B = [0, Math.cos(a), -Math.sin(a)];

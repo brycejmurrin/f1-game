@@ -115,20 +115,23 @@ const LampStreak = (function () {
   // ── per-frame pick + pack ────────────────────────────────────────────────
   const _pick = [];          // [score, offset, ahead] triples, reused; never shrunk (length = 0 drops the storage)
   const _view = new Float64Array(4);   // unit view direction and its eye offset
+  const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
+  const EYE_TOL2 = K.EYE_TOL * K.EYE_TOL;
   /** An env-probe face? It swaps frame.eye, not invViewProj, whose eye (the point it
    *  maps clip (0, 0, 1, 0) to) then disagrees. Not viewProj: in VR that is the union
    *  frustum of both eyes. A face must not pick or use up the dt. */
   function probeFace(f) {
     const e = f && f.eye, m = f && f.invViewProj;
     if (!e || !m || !m[11]) return false;
-    return Math.hypot(m[8] / m[11] - e[0], m[9] / m[11] - e[1], m[10] / m[11] - e[2]) > K.EYE_TOL;
+    const dx = m[8] / m[11] - e[0], dy = m[9] / m[11] - e[1], dz = m[10] / m[11] - e[2];
+    return dx * dx + dy * dy + dz * dz > EYE_TOL2;
   }
   /** View direction and eye offset from frame.invViewProj. */
   function _setView(m, ex, ey, ez) {
     if (!m) return false;
     const w0 = 1 / m[15], w1 = 1 / (m[15] + 0.5 * m[11]);
     const x = (m[12] + 0.5 * m[8]) * w1 - m[12] * w0, y = (m[13] + 0.5 * m[9]) * w1 - m[13] * w0,
-      z = (m[14] + 0.5 * m[10]) * w1 - m[14] * w0, l = Math.hypot(x, y, z);
+      z = (m[14] + 0.5 * m[10]) * w1 - m[14] * w0, l = len3(x, y, z);
     if (!(l > 0)) return false;
     _view[0] = x / l; _view[1] = y / l; _view[2] = z / l; _view[3] = _view[0] * ex + _view[1] * ey + _view[2] * ez;
     return true;
@@ -204,12 +207,13 @@ const LampStreak = (function () {
     // Metres a tail-light can move in a frame, capped so a long frame does not match the next car.
     st.tol = 1.5 + 100 * Math.min(dt, 0.05);
     // A cut snaps; so does a move under a held clock (__apex.renderClock), where no fade can run.
-    const moved = Math.hypot(ex - st.ex, ey - st.ey, ez - st.ez);
-    const turned = _setView(frame.invViewProj, ex, ey, ez) ? 1 - (_view[0] * st.vx + _view[1] * st.vy + _view[2] * st.vz) : 0;
+    const moved = len3(ex - st.ex, ey - st.ey, ez - st.ez);
+    const view = _setView(frame.invViewProj, ex, ey, ez);
+    const turned = view ? 1 - (_view[0] * st.vx + _view[1] * st.vy + _view[2] * st.vz) : 0;
     if (!(moved < K.CUT) || (dt === 0 && (moved > K.EYE_TOL || turned > 1e-6))) { dt = Infinity; st.lv.fill(0); }
     st.vx = _view[0]; st.vy = _view[1]; st.vz = _view[2];
     st.ex = ex; st.ey = ey; st.ez = ez;
-    const n = select(frame, e, nLamps, K.TAILS, _tgt, st), nL = _nLamps;
+    const n = select(frame, e, nLamps, K.TAILS, _tgt, st, view), nL = _nLamps;
     _follow(st, 0, K.LAMPS, 0, nL, 0.5, dt);
     _follow(st, K.LAMPS, K.MAX, nL, n, st.tol, dt);
     let m = 0;
@@ -228,10 +232,11 @@ const LampStreak = (function () {
    *  glow IS lights and its last brakeSpillCount records are the player's own
    *  brake spill (not a tail); in paint mode glow is the copy that holds them
    *  (tailCount stays 0 there) and the spill went to lights instead. */
-  function select(f, eye, nLamps, nTails, out, st) {
+  function select(f, eye, nLamps, nTails, out, st, hasView) {
     const L = f.lights, G = f.glowLights, ts = f.tailStart | 0;
     const ex = eye ? eye[0] : 0, ey = eye ? eye[1] : 0, ez = eye ? eye[2] : 0;
-    const nRec = L ? L.length / STRIDE | 0 : 0, view = _setView(f.invViewProj, ex, ey, ez);
+    const nRec = L ? L.length / STRIDE | 0 : 0;
+    const view = hasView !== undefined ? hasView : _setView(f.invViewProj, ex, ey, ez);
     let n = L ? _best(L, 0, ts > 0 ? Math.min(ts, nRec) : nRec, ex, ey, ez, 0, out, nLamps, false, view, st) : 0;
     _nLamps = n;
     const nTail = !G || ts <= 0 ? 0 : G === L ? (f.tailCount | 0) - (f.brakeSpillCount | 0)
@@ -247,16 +252,16 @@ const LampStreak = (function () {
     return { buf: new Float32Array(K.MAX * 8), n: 0, fade: 0, t: NaN,
       slot: new Float32Array(K.MAX * 8), lv: new Float32Array(K.MAX), tol: 0, ex: NaN, ey: NaN, ez: NaN, vx: 0, vy: 0, vz: 0 };
   }
+  const _ssrIn = { wetness: 0, mobile: false, knob: null, tier: 0, autoTier: 0, emergency: false };
   function update(st, frame, mobile, gov, knob) {
     const G = gov || (typeof PerfGov !== "undefined" ? PerfGov : null);
     let wet = frame && frame.wetness || 0;
     const segs = frame && frame.wetnessSegs;   // a wet sector ahead counts (tsl-lit's wetMax)
     if (segs) for (let i = 0; i < segs.length; i++) if (segs[i] > wet) wet = segs[i];
-    const ssr = ssrStrength({
-      wetness: wet, mobile: !!mobile, knob,
-      tier: G && G.tier ? G.tier() : 0, autoTier: G && G.autoTier ? G.autoTier() : 0,
-      emergency: !!(G && G.tierFloor && G.tierFloor() >= 4),
-    });
+    _ssrIn.wetness = wet; _ssrIn.mobile = !!mobile; _ssrIn.knob = knob;
+    _ssrIn.tier = G && G.tier ? G.tier() : 0; _ssrIn.autoTier = G && G.autoTier ? G.autoTier() : 0;
+    _ssrIn.emergency = !!(G && G.tierFloor && G.tierFloor() >= 4);
+    const ssr = ssrStrength(_ssrIn);
     const target = frame && frame.lights && wet > 0.01 ? fade(ssr) * knobScale(knob) : 0;
     const t = frame && Number.isFinite(frame.time) ? frame.time : NaN;
     const dt = Number.isFinite(st.t) && Number.isFinite(t) ? clamp(t - st.t, 0, 0.25) : Infinity;
