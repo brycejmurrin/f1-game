@@ -346,10 +346,12 @@ test("#13580: daily / TT record keys stay separate by assist level", () => {
   G.ROAD_FOLLOW = (9 - 1) / 9 * 0.70;
   const high = rec.current();
   assert.notEqual(high, med, "HIGH driving help is its own record class");
-  G.ROAD_FOLLOW = 0;
+  G.raceLineAssist = 1;
+  assert.ok(G.ROAD_FOLLOW > 0, "premise: HIGH driving help is on going into the daily");
   rec.prepareDaily();
   daily = { class: "standard" };
   assert.equal(G.ROAD_FOLLOW, 0, "STANDARD daily still forces driving help OFF");
+  assert.equal(G.raceLineAssist, 0, "and the racing-line assist OFF");
 });
 
 test("#13580: STANDARD daily pauses adaptive steps so the class stays OFF", () => {
