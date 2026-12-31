@@ -2081,3 +2081,18 @@ test("#14757 Announcer hands the recorded voice the same GameAudio hold", async 
   ann.stop();
   assert.deepEqual(log, [true, false]);
 });
+
+test("#16098 D1: before a Season sprint the voice says the laps the card says, divided once", () => {
+  const say = (stage, laps) => {
+    const { A: An, G, synth, context } = load({ voices: [V("Daniel", "en-GB")] });
+    context.SeasonCal = { list: () => [], stage: () => stage, lapsFor: (n) => (stage === "sprint" ? Math.max(2, Math.round(n / 3)) : n),
+      rank: () => 0, rounds: () => 24 };
+    Object.assign(G, { seasonMode: true, season: { round: 0, pts: {} }, cars: [], player: null });
+    An.create(G).preview(info({ laps }));
+    for (let n = 0; n < 30; n++) finishLine(synth);
+    return spoken(synth).join(" ");
+  };
+  // js/game.js loadingInfo() already hands over the sprint's 19 of a 56-lap Shanghai.
+  assert.ok(say("sprint", 19).includes("the sprint. 19 laps"), "not 6");
+  assert.ok(say("race", 56).includes("56 laps"));
+});
