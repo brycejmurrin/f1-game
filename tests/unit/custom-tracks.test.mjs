@@ -845,6 +845,36 @@ test("CustomTracks export surface omits unused isCustom (#7317 row 10)", () => {
   assert.equal("isCustom" in C, false);
 });
 
+test("a failed TRACK DESIGNER open from the title is announced and retries (#16203 U1)", async () => {
+  const b = boot(), said = [], opened = [];
+  let calls = 0;
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  b.ctx.TrackDesigner = { init() {}, open: () => opened.push(1) };
+  const door = {};
+  b.C.create({ announce: (msg) => { said.push(msg); } }, {
+    door,
+    load: () => { calls++; return calls === 1 ? Promise.resolve(false) : Promise.resolve(true); },
+  });
+  await door.onclick();
+  assert.deepEqual(said, ["COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY"]);
+  assert.deepEqual(opened, []);
+  await door.onclick();
+  assert.equal(calls, 2);
+  assert.deepEqual(opened, [1]);
+
+  const b2 = boot(), said2 = [];
+  let c2 = 0;
+  const door2 = {};
+  b2.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  b2.ctx.TrackDesigner = { init() {}, open: () => {} };
+  b2.C.create({ announce: (m) => said2.push(m) }, {
+    door: door2,
+    load: () => (++c2 === 1 ? Promise.reject(new Error("net")) : Promise.resolve(true)),
+  });
+  await door2.onclick();
+  assert.deepEqual(said2, ["COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY"]);
+});
+
 test("delayed title designer respects newer navigation, race ownership and repeated taps", async () => {
   for (const action of ["none", "settings", "settings-return", "escape", "race", "repeat", "failed"]) {
     const b = boot(), listeners = new Map(), opened = [];

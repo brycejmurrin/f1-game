@@ -756,6 +756,11 @@ const CustomTracks = (function () {
     // the shell-id guard holds every literal lookup to an id that exists.
     const door = _hooks.door || null;
     let doorGeneration = 0;
+    const doorLoadFailed = (generation, owner, cancelled, layers) => {
+      if (cancelled || generation !== doorGeneration) return;
+      if (layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner))) return;
+      say("COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY");
+    };
     if (door) door.onclick = () => {
       if (G.soundOn && typeof GameAudio !== "undefined") GameAudio.uiSelect();
       const generation = ++doorGeneration;
@@ -773,7 +778,8 @@ const CustomTracks = (function () {
         doc.addEventListener("keydown", cancel, true);
       }
       return ensureEditor().then((ok) => {
-        if (!ok || cancelled || generation !== doorGeneration || typeof TrackDesigner === "undefined") return;
+        if (cancelled || generation !== doorGeneration) return;
+        if (!ok || typeof TrackDesigner === "undefined") { doorLoadFailed(generation, owner, cancelled, layers); return; }
         if (layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner))) return;
         if (_lostLink && !/[#&]track=/.test(String(location.hash || ""))) {
           const rest = String(location.hash || "").replace(/^#/, ""), link = _lostLink.replace(/^#/, "").split("&").filter((p) => p.startsWith("track="))[0];
@@ -782,7 +788,7 @@ const CustomTracks = (function () {
           return consumeTrackHash().then((opened) => { if (opened === false) TrackDesigner.open(); });
         }
         TrackDesigner.open();
-      }).catch((e) => { Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
+      }).catch((e) => { doorLoadFailed(generation, owner, cancelled, layers); Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
         if (doc && doc.removeEventListener) {
           doc.removeEventListener("click", cancel, true);
           doc.removeEventListener("keydown", cancel, true);

@@ -1,0 +1,1 @@
+Fixed: When Track Designer fails to load from the title screen, you now see a short message and can tap again to retry instead of nothing happening.
