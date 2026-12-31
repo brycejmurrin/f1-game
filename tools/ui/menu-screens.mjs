@@ -1295,10 +1295,15 @@ export const SCREENS = [
       await p.waitForSelector("#audioset:not([hidden])", { timeout: 15000 }); } },
 
   { id: "spotify", name: "Spotify player", root: "#spotifypanel", open: async (p) => {
-      // The mid-session player, not the setup block inside MUSIC & SOUND. It is
-      // shown directly: connecting a real Spotify account is not something an
-      // audit can or should do, and the panel's LAYOUT is the same either way.
-      await p.evaluate(() => { document.getElementById("spotifypanel").hidden = false; });
+      // The mid-session player, opened through the game's own door, SpotifyMusic.openPanel(): it renders the
+      // disconnected placeholders into the selects, which hidden=false alone left blank (#15802). No account,
+      // so no network call. MUSIC & SOUND first: that page pulls the lazy audio bundle.
+      await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
+      await p.click("#pm-audio");
+      await p.waitForSelector("#audioset:not([hidden])", { timeout: 15000 });
+      await p.waitForFunction(() => !!window.SpotifyMusic, null, { polling: 100, timeout: 15000 });
+      await p.evaluate(() => window.SpotifyMusic.openPanel());
+      await p.waitForSelector("#spotifypanel:not([hidden])", { timeout: 15000 });
       await settle(p); } },
 
   // THE PRE-RACE LOADING SCREEN, which the real flow holds for about two

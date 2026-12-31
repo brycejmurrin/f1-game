@@ -1202,6 +1202,8 @@
     "tests/unit/menu-nav-spatial.test.mjs",
     "// MenuQuitTail.afterOverlay: session reset with only the deps the body reads. VM, ~0.1 s.",
     "tests/unit/menu-quit-tail.test.mjs",
+    "// The UI archive opens the Spotify panel through openPanel, so its selects are filled (#15802). VM, no browser.",
+    "tests/unit/menu-screens-spotify.test.mjs",
     "// loadTrack sentinel is race/count only; window resize is rAF-coalesced;",
     "// menuKey has no pane rect (survey-A findings 5–6). VM, no browser.",
     "tests/unit/menu-sentinel-resize.test.mjs",
