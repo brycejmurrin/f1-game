@@ -398,6 +398,19 @@ const TLXUtil = (function () {
       s.tintR = clamp(1 + warmth, 0.6, 1.4);
       s.tintG = 0.93 + 0.12 * s.humidity + 0.05 * dawn - 0.13 * dusk - 0.09 * s.night * s.glow;
       s.tintB = clamp(1 - warmth + 0.11 * storm, 0.6, 1.4);
+      // The leading edge scatters blue-green light in deep, humid columns.
+      // Low desert sheets retain suspended ochre and urban decks pick up
+      // the lamp spectrum. Use the blended sky, including in static races.
+      s.downpour = rain;
+      if (rain > 0) {
+        const mineral = climate[8] * (1 - 0.44 * storm);
+        const canopy = s.tower * s.humidity;
+        const lamps = s.night * s.glow * climate[10];
+        const heat = 0.29 * mineral + 0.35 * lamps - 0.17 * canopy + 0.12 * dusk;
+        s.tintR = clamp(s.tintR + rain * heat, 0.6, 1.4);
+        s.tintG = clamp(s.tintG + rain * (0.24 * canopy - 0.12 * s.mist - 0.13 * storm - 0.08 * lamps), 0.6, 1.4);
+        s.tintB = clamp(s.tintB - rain * (heat + 0.14 * canopy - 0.11 * dawn), 0.6, 1.4);
+      }
       s.front = storm * (0.55 + 0.45 * s.form);
       // Low-angle and night return on the ribbon. The shader removes this
       // contribution in direct light. The fog, car and lamps keep their grade.

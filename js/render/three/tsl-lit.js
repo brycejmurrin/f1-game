@@ -2106,8 +2106,8 @@
           albedo.mulAssign(mix(float(1.0), absorb, wet));
           albedo.mulAssign(mix(float(1.0), float(0.40), puddle));   // standing water: darker than the sheet
           wetSheen.assign(wet.mul(porous.oneMinus()));
-          if (U.weatherAir && trkA) dryFilm(wp, trkA, wetSheen, puddle, vd);
-          rough.assign(mix(rough, filmRough || 0.30, wetSheen));
+          const film = U.weatherAir && trkA ? dryFilm(wp, trkA, wetSheen, puddle, vd, surfaceId, filmRough) : filmRough || 0.30;
+          rough.assign(mix(rough, film, wetSheen));
           rough.assign(mix(rough, 0.02, puddle));   // near-mirror inside the pool
           if (WET_HI) rough.assign(mix(rough, 0.008, puddle));   // wetHi: glassier still
           a.assign(rough.mul(rough));

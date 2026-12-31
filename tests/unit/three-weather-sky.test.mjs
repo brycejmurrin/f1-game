@@ -35,6 +35,8 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   const vecs = (x, y) => nodes.filter(({ value: v }) => v?.isVector2 && v.x === x && v.y === y);
   const frame = { time: 10, cloudSpeed: 2, cloud: 0.84, stars: 1, weatherStyle };
   dome.update(frame);
+  const curtain = nodes.find(({ value }) => value === weatherStyle.curtain);
+  assert.ok(curtain, "local rain weight reaches the shader");
   const bank = nodes.find(({ value: v }) => v?.isVector4 && v.y === 0.88);
   const tint = nodes.find(({ value: v }) => v?.isVector3 && v.x === 0.8 && v.z === 1.2);
   assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(2), 0.88, 0.11, 0.94]);
@@ -46,9 +48,16 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   assert.deepEqual(drift.value.toArray(), [2, 7]);
   assert.equal(vecs(0.6, -0.8).length, 1);
   assert.equal(vecs(0, -1).length, 1);
+  for (const weight of [0.31, 0.0005, 0]) {
+    dome.update({ ...frame, cloudSpeed: 0, weatherStyle: { ...weatherStyle, curtainX: 0, curtainZ: -1, curtain: weight } });
+    assert.equal(curtain.value, weight);
+    assert.equal(vecs(0, -1).length, 1, "fading rain stays over the local cell");
+    assert.deepEqual(drift.value.toArray(), [2, 7]);
+  }
   dome.update({ ...frame, weatherStyle: { ...weatherStyle, stretch: 0.8, tower: 0.19 } });
   assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(0.8), 0.19, 0.11, 0.94]);
   dome.update({ time: 10 });
+  assert.equal(curtain.value, 0);
   assert.deepEqual(bank.value.toArray(), [0, 0, 0, 0]);
   assert.deepEqual(tint.value.toArray(), [1, 1, 1]);
   assert.deepEqual(drift.value.toArray(), [10 * 0.0028, 10 * 0.0011]);
@@ -78,5 +87,36 @@ for (const vol of [false, true]) test(`weather sky builds for both backends, vol
     assert.match(builder.fragmentShader, /0\.024/, "shelf edge");
     assert.match(builder.fragmentShader, /0\.032/, "rain veil");
     assert.doesNotMatch(builder.fragmentShader, /NaN|undefined/);
+  }
+});
+
+test("every circuit has a distinct downpour palette at each time and resets on clearing", () => {
+  const G = { clamp: (x, a, b) => Math.max(a, Math.min(x, b)), frameSky: {} };
+  const { weatherStyle } = globalThis.TLXUtil.createWeather(G);
+  const files = fs.readdirSync(path.join(ROOT, "js/circuits")).filter(f => f.endsWith(".js"));
+  const palette = s => [s.tintR, s.tintG, s.tintB];
+  for (const sky of [{}, { firstLight: 1 }, { lastLight: 1 }, { stars: 1 }]) {
+    const rain = new Set(), storms = new Set();
+    for (const file of files) {
+      G.track = { def: { id: file.slice(0, -3) } };
+      G.frameSky = { ...sky };
+      const clear = palette(weatherStyle());
+      for (const weight of [0.25, 0.5, 0.75, 1]) {
+        G.frameSky.rainBand = weight;
+        assert.equal(weatherStyle().downpour, weight);
+        assert.ok(palette(weatherStyle()).every(v => v >= 0.6 && v <= 1.4));
+      }
+      const shower = palette(weatherStyle());
+      rain.add(shower.join("/"));
+      G.frameSky.stormFront = 1;
+      const storm = palette(weatherStyle());
+      assert.notDeepEqual(shower, storm, file);
+      storms.add(storm.join("/"));
+      G.frameSky = { ...sky };
+      assert.deepEqual(palette(weatherStyle()), clear);
+      assert.equal(weatherStyle().downpour, 0);
+    }
+    assert.equal(rain.size, files.length);
+    assert.equal(storms.size, files.length);
   }
 });

@@ -749,3 +749,43 @@ test("spray and mist fade to nothing in the last metre before the lens; ≥ 3 m 
   assert.ok(smokeNear.quads.length > near.quads.length, "smoke quads at the lens still draw");
   assert.ok(smokeBase.quads.length >= smokeNear.quads.length);
 });
+
+test("Three rain updates a paused field in place for local colour, cloud growth and squalls", () => {
+  const uploads = [], lt = { rainCount: 16, rainWind: 0.2 }, P = make(uploads, null, { lt });
+  const style = { windX: 0.003, windZ: 0, tower: 0, front: 0 };
+  const step = weatherStyle => {
+    P.rainUpdate(0, [0, 0, 0], 1, 1, false, weatherStyle);
+    P.draw(null, { weatherStyle });
+    const u = uploads.at(-1);
+    return u.data.slice(0, u.floats);
+  };
+  P.rainSeed(false); P.rainShow(true);
+  const base = step(style);
+  step({ ...style });
+  assert.equal(uploads.at(-1).dirty, false);
+  style.tintR = 1.3; style.tintB = 0.8;
+  const sunset = step(style);
+  assert.ok(uploads.at(-1).dirty && sunset[5] > base[5] && sunset[7] < base[7]);
+  assert.equal(sunset[9], base[9]);
+  style.tower = 1;
+  const bank = step(style);
+  const width = a => Math.hypot(a[2] - a[12], a[3] - a[13], a[4] - a[14]);
+  assert.notEqual(width(bank), width(base));
+  const slant = a => Math.abs((a[2] - a[52]) / (a[3] - a[53]));
+  style.front = 1;
+  const squall = step(style);
+  assert.ok(slant(squall) > slant(bank));
+  assert.equal(squall.length, base.length);
+  lt.windDir = 90;
+  assert.ok(slant(step(style)) < 1e-5);
+  lt.rainOpacity = 0;
+  uploads.length = 0;
+  P.rainUpdate(0, [0, 0, 0], 1, 1, false, style); P.draw(null, { weatherStyle: style });
+  assert.equal(uploads.length, 0);
+  lt.rainOpacity = 1;
+  P.rainIntensity({ count: 1, speed: 0.2, len: 0.1, alpha: 1, snow: true });
+  P.rainSeed(false);
+  const snow = step(style);
+  assert.deepEqual(step(null), snow);
+  assert.equal(uploads.at(-1).dirty, false);
+});
