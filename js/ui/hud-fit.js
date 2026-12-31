@@ -41,9 +41,9 @@ const HudFit = (function () {
   }
   // WHERE THE DEVELOPER PANEL GOES (#15782). `hard` (map, camera, pause, touch controls) is never covered; `soft` (tower,
   // mirror) only costs. The home spot (left, top) wins while it holds most of `want`; else the cheapest free spot beside or
-  // under a box, narrower step last. Reads no panel box, so the answer cannot follow itself. Null: nothing is free.
+  // under a box, narrower step last. W and H end at the safe area. Reads no panel box, so the answer cannot follow itself. Null: nothing is free.
   const PANEL_GAP = 8, PANEL_MIN = 90, PANEL_CH = { s: [28], m: [42, 28], l: [56, 42, 28] };
-  function panelSpot({ W, H, left, top, widths, want, hard, soft }) {
+  function panelSpot({ W, H, left, top, minY = PANEL_GAP, widths, want, hard, soft }) {
     const at = (x, y, w) => {
       if (x + w > W - PANEL_GAP) return null;
       const col = hard.filter((r) => r.left < x + w && r.right > x && r.bottom > y);
@@ -53,9 +53,9 @@ const HudFit = (function () {
     const home = at(left, top, widths[0]);
     if (home && home.h >= want * .8) return home;
     let best = null, low = Infinity;
-    const xs = [left, ...hard.map((r) => r.right + PANEL_GAP)], ys = [PANEL_GAP, top, ...hard.concat(soft).map((r) => r.bottom + PANEL_GAP)];
+    const xs = [left, ...hard.map((r) => r.right + PANEL_GAP)], ys = [minY, top, ...hard.concat(soft).map((r) => r.bottom + PANEL_GAP)];
     widths.forEach((w, step) => { for (const x of xs) for (const y of ys) {
-      const p = x >= left && y >= PANEL_GAP ? at(x, y, w) : null;
+      const p = x >= left && y >= minY ? at(x, y, w) : null;
       if (!p) continue;
       const tall = Math.min(p.h, want), over = soft.reduce((a, r) => a + Math.max(0, Math.min(r.right, x + w) - Math.max(r.left, x)) *
         Math.max(0, Math.min(r.bottom, y + tall) - Math.max(r.top, y)), 0);
@@ -464,19 +464,18 @@ const HudFit = (function () {
       const r = b.hidden ? null : b.getBoundingClientRect();
       return r && r.width && r.left < gmRight && r.bottom > leftBot ? Math.min(y, r.top) : y;
     }, dockL && dockL.width ? dockL.top : vpH());
-    const manBot = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72
-      ? Math.max(0, Math.min(manR.bottom, ctlTop() - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
+    const manUnder = manR && manR.width && manR.left < vpW() / 2 && manR.top < vpH() / 2 && manR.bottom + 8 <= vpH() * .72 ? manR.bottom : 0;
+    const manBot = manUnder ? Math.max(0, Math.min(manUnder, ctlTop() - 10 - (parseFloat(gmEl && getComputedStyle(gmEl).maxHeight) || vpH() * .28))) : 0;
     // BESIDE THE MAP WHEN THERE IS NO ROOM UNDER IT (#15782): an open left panel takes panelSpot's place, and its width and
     // height stop at the next control (the body scrolls; its text never shrinks). The boxes are read once, with manR.
     const boxes = (list) => list.map((el) => (el && !el.hidden ? el.getBoundingClientRect() : null)).filter((r) => r && r.width && r.height);
-    const gmOpen = gmEl && !gmEl.hidden && gmEl.dataset.pos === "left", hard = gmOpen ? boxes([els.minimap, els.btnCam, els.pausebtn, document.getElementById("tear-off-btn"), ...dockButtons()]).concat(dockL && dockL.width ? [dockL] : []) : [];
-    const soft = gmOpen ? boxes([fitLets._hudTop, document.getElementById("hud-mirror")]) : [];
-    const gmCh = gmOpen ? (parseFloat(getComputedStyle(gmEl).fontSize) || 14) * .603 : 0, gmLeft = PANEL_GAP + (gmOpen ? Dom.safeInsets(root).l : 0);
+    const gmOpen = gmEl && !gmEl.hidden && gmEl.dataset.pos === "left", hard = gmOpen ? boxes([els.minimap, els.btnCam, els.pausebtn, ...document.querySelectorAll("#tear-off-btn, #hud-pit, #hud-pit-actions > button"), ...dockButtons()]).concat(dockL && dockL.width ? [dockL] : []) : [];
+    const soft = gmOpen ? boxes([fitLets._hudTop, document.getElementById("hud-mirror"), ...[gapsEl, tyreEl, els.hudSectors].filter((el) => el?.hasAttribute?.("data-hl-user") && !el.hasAttribute("data-hl-seed"))]) : [];
+    const gmCh = gmOpen ? (parseFloat(getComputedStyle(gmEl).fontSize) || 14) * .603 : 0, safe = gmOpen ? Dom.safeInsets(root) : { l: 0, r: 0, t: 0, b: 0 }, gmLeft = PANEL_GAP + safe.l, minY = PANEL_GAP + safe.t;
     const gmWide = (PANEL_CH[gmOpen && gmEl.dataset.size] || PANEL_CH.s).map((n) => Math.min(n * gmCh, vpW() * .92));
     if (gmOpen && parseFloat(gmEl.style?.width) > 0) gmWide.unshift(parseFloat(gmEl.style.width));   // dragged by its corner
     const leftPx = () => {
-      const under = manBot && manR ? manR.bottom : 0;
-      const p = gmOpen ? panelSpot({ W: vpW(), H: vpH(), left: gmLeft, top: Math.max(leftBot, under) + PANEL_GAP, widths: gmWide, want: vpH() * .28, hard, soft }) : null;
+      const p = gmOpen ? panelSpot({ W: vpW() - safe.r, H: vpH() - safe.b, left: gmLeft, minY, top: Math.max(leftBot + PANEL_GAP, manUnder + PANEL_GAP, minY), widths: gmWide, want: vpH() * .28, hard, soft }) : null;
       hStyle(root, "--hud-left-px", (p ? p.y - PANEL_GAP : Math.max(leftBot, manBot)).toFixed(1) + "px");
       if (!p) { for (const k of ["x", "w", "h"]) hUnstyle(root, "--hud-metrics-" + k); return; }
       if (p.x > gmLeft) hStyle(root, "--hud-metrics-x", p.x.toFixed(1) + "px"); else hUnstyle(root, "--hud-metrics-x");
@@ -525,7 +524,7 @@ const HudFit = (function () {
       // bottom back into --hud-left-px would be a latch — a decision reading its own
       // output — which is the defect shape this file has been bitten by before.
       const gmR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null;
-      const gmBot = gmR && gmR.width ? gmR.bottom : 0;
+      const gmBot = gmR && gmR.width && gmR.left < gmLeft + 150 * chromeZ ? gmR.bottom : 0;   // beside the map it is out of LIMITS' column
       hStyle(root, "--hud-metrics-b", metricsB = (gmBot / chromeZ).toFixed(1) + "px");
       // The metrics panel is part of what fills this column now, so the room test
       // measures from whichever is lower — the map/strip edge or the panel's bottom.
@@ -1255,7 +1254,7 @@ function fitHud() {
   for (const b of dockButtons()) dockSig += +b.hidden;   // the list is cached; per tick only `.hidden`
   // The developer panel's state too: its max-height caps --hud-left-px (#15782), and it mounts and resizes on its own.
   const gm = document.getElementById("game-metrics");
-  if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos;
+  if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos + (gm.style?.width || "");
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
