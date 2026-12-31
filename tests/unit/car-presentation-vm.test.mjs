@@ -572,9 +572,10 @@ test("warmCarAssetsAsync noLights: the crew rig is its own step under the cover,
   const go = async (opts, ready = true) => {
     const r = warmRig(), crew = [];
     r.v.field((c, i) => 3000 - 9 * i); r.v.G.cars.forEach((c, i) => { c.gridPos = i + 1; });
-    r.v.ctx.PitCrewAnim = { warm: (G, c) => { crew.push({ me: c.isPlayer, slice: r.got.slice }); return ready; } };
+    // PitCrewAnim.warm's contract: nothing until the clip data is in, one build, then cache hits.
+    r.v.ctx.PitCrewAnim = { warm: (G, c) => { if (ready && !crew.length) crew.push({ me: c.isPlayer, slice: r.got.slice }); return ready; } };
     assert.equal(await r.v.carDraw.warmCarAssetsAsync(() => true, 8, { deferRear: true, ...opts }), true);
-    const covered = crew.length;
+    const covered = crew.length; ready = true;   // late clip data lands once the race runs
     let left = r.v.carDraw.deferredCarWarm(), n = 0;
     while (left > 0 && n++ < 1000) left = r.v.carDraw.drainDeferredCarWarm(4);   // race frames: no lights
     assert.equal(left, 0, "the rest of the queue drains");
@@ -587,13 +588,14 @@ test("warmCarAssetsAsync noLights: the crew rig is its own step under the cover,
   const lights = await go({});
   assert.deepEqual([lights.covered, lights.race], [0, 1], "a start with lights queues it, as before");
   const late = await go({ noLights: true }, false);
-  assert.deepEqual([late.covered, late.race], [1, 1], "clip data late: tried under the cover, then queued");
+  assert.deepEqual([late.covered, late.race], [0, 1], "clip data late: the queue still builds it");
 });
 // status(), not intro(): intro() is null once armed (a pause-menu RESTART of a JUMP IN), and a WATCH runs its countdown.
 test("game.js calls a flying lap and a driven mid-race JUMP IN starts without lights", () => {
   const expr = /noLights: (.+) \}\)\)\);/.exec(gameSource())?.[1];
   assert.ok(expr, "startRaceBody passes noLights");
-  const noLights = (o, status = { active: false }) => vm.runInNewContext(expr, { isTimeTrial: () => !!o.tt, isQuali: () => !!o.quali, realRace: { status: () => status } }, { filename: "vm-slice:startRaceBody" });
+  const rule = vm.runInNewContext("(isTimeTrial, isQuali, realRace) => " + expr, {}, { filename: "vm-slice:startRaceBody" });
+  const noLights = (o, status = { active: false }) => rule(() => !!o.tt, () => !!o.quali, { status: () => status });
   assert.deepEqual([noLights({ tt: 1 }), noLights({ quali: 1 }), noLights({})], [true, true, false]);
   const jump = { active: true, armed: true, startLap: 12, watch: false };
   assert.equal(noLights({}, jump), true, "a JUMP IN, restarted or not");

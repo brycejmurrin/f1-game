@@ -944,7 +944,6 @@ const CarDraw = (function () {
     // drained one piece a frame under the lights (game.js tickBody → drainDeferredCarWarm), in grid order; the
     // lights hold ~5 s for ≤ 22 pieces; what a green that skips them leaves drains in race frames (quiet window, #8210).
     const _deferredCarWarm = [];
-    const warmCrew = (c) => typeof PitCrewAnim !== "undefined" && PitCrewAnim.warm(G, c);   // false: nothing built (js/garage/pit-crew.js)
     // SKIP a piece whose kind last cost more than the budget left (hunt 2026-11-24 #4: a 27-39 ms caster ran whole
     // on a 4 ms race frame) until a quiet window (below). `first` (the lights) runs a call's first piece anyway, and
     // the crew rig is never skipped, so it still warms before the box (#5051).
@@ -957,6 +956,13 @@ const CarDraw = (function () {
     const _warmMs = [0, 0, 0];   // atlas, caster, crew (the crew is measured, never gated)
     const WARM_QUIET_FRAMES = 8;
     let _warmStarved = 0;
+    // Through the caches, never a kept handle: a leftover drained by a later countdown (a red-flag restart)
+    // finds the atlas LRU may have dropped its texture since, and the cache rebuilds or hits as it should.
+    function warmPiece(it) {
+      if (it.atlas) { warmDecalMesh(it.c); warmAtlas(it.c, true); }
+      else if (it.caster) teamMesh(it.c.team, it.c, true);
+      else if (it.crew && typeof PitCrewAnim !== "undefined") PitCrewAnim.warm(G, it.c);   // #5051: the stop's rig, not on the box frame
+    }
     function drainDeferredCarWarm(budgetMs, first) {
       const t0 = performance.now(), budget = budgetMs > 0 ? budgetMs : 4, n0 = _deferredCarWarm.length;
       if (!first && n0 && _warmStarved >= WARM_QUIET_FRAMES) first = true;
@@ -965,11 +971,7 @@ const CarDraw = (function () {
         if (!first && k < 2 && _warmMs[k] > t0 + budget - at) { i++; continue; }
         first = !_deferredCarWarm.splice(i, 1);   // take it; `first` is spent (splice returns an array)
         try {
-          // Through the caches, never a kept handle: a leftover drained by a later countdown (a red-flag restart)
-          // finds the atlas LRU may have dropped its texture since, and the cache rebuilds or hits as it should.
-          if (it.atlas) { warmDecalMesh(it.c); warmAtlas(it.c, true); }
-          else if (it.caster) teamMesh(it.c.team, it.c, true);
-          else if (it.crew) warmCrew(it.c);   // #5051: the stop's rig, not on the box frame
+          warmPiece(it);
         } catch (e) { Log.warn("gfx", "deferred car warm failed for " + (it.c && it.c.team && it.c.team.id), e); }
         if ((_warmMs[k] = performance.now() - at) + at - t0 >= budget) break;   // this piece's cost; past the budget, stop
       }
@@ -1146,17 +1148,17 @@ const CarDraw = (function () {
         // Two yielded steps: (1) flaps/LCD/wheels (2) shared LOD silhouette build.
         // Each step is one heavy piece so maxSlice stays 1 (D·DP3).
         // (3) opts.noLights: the pit-crew rig. A start that skips the lights has no countdown frame to drain it in,
-        // so the queue built it whole in a race frame (#15620 S3). Not ready (clip data late): the queue, as with lights.
-        let rig = false;
+        // so the queue built it whole in a race frame (#15620 S3). The queue below is then a cache hit, and still
+        // builds it when the clip data lands late.
         for (const phase of opts?.noLights ? ["flaps", "shared", "crew"] : ["flaps", "shared"]) {
           if (!(await resume(cars.length, phase))) return false;
           const t = performance.now();
-          try { if (phase === "crew") rig = warmCrew(me); else warmLazyRaceMeshes(null, phase); }
+          try { if (phase === "crew") warmPiece({ c: me, crew: true }); else warmLazyRaceMeshes(null, phase); }
           catch (e) { Log.warn("gfx", "lazy race mesh warm failed", e); }
           stepDone(t);
         }
-        if (me && !rig) _deferredCarWarm.push({ c: me, crew: true });   // #5051, as warmCarAssets does
       }
+      if (lodWarm) { const p = G.cars.find((c) => c && c.isPlayer); if (p) _deferredCarWarm.push({ c: p, crew: true }); }   // #5051, as warmCarAssets does
       Log.info("gfx", "race car assets ready", { cars: cars.length, casters, lodWarm, cpuMs: Math.round(cpuMs),
         maxStepMs: Math.round(maxStepMs), yields, wallMs: Math.round(performance.now() - at), deferred: _deferredCarWarm.length });
       // The census reads RaceEntryProfile marks, not Log.info: one mark carries the step stats.
