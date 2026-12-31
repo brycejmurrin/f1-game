@@ -38,7 +38,7 @@ function load(extra = {}, files = FILES) {
 }
 
 test("runtime key tables match the current Blender authoring source", () => {
-  const digest = createHash("sha256").update(read("tools/gen/blender/crew-choreo.py")).digest("hex");
+  const digest = createHash("sha256").update(read("tools/gen/blender/crew-choreo.py")).update(read("tools/gen/blender/crew-actions.json")).digest("hex");
   assert.ok(read("js/garage/garage-data.js").includes("Source SHA256: " + digest),
     "regenerate: blender -b --python tools/gen/blender/crew-choreo.py -- --output-dir artifacts/crew-choreo --write-runtime");
 });
@@ -467,7 +467,7 @@ test("lazy key tables: the index lists every clip at boot, and until the tables 
   assert.notEqual(Arrival.poseFor("home")(1, Arrival.settings({ result: "win" }), false).crew, "celebrate", "a result crew waits for its tables");
   const G = { gfx: {}, pits: { stopAnim: () => ({ u: 0.5 }) } };
   assert.equal(Pit.draw(G, { isPlayer: true, pitState: "box" }, new Float32Array(16)), false, "the in-race stop keeps the static crew mesh");
-  const index = JSON.parse(read("js/garage/crew-choreo.js").split("// @blender-choreo-index:start")[1].split("const CLIPS = ")[1].split(";\n")[0]);
+  const index = JSON.parse(JSON.stringify(Choreo.CLIPS));
   const data = load().Choreo, full = JSON.parse(read("js/garage/garage-data.js").split("// @blender-choreo:start")[1].split("const CLIPS = ")[1].split(";\n")[0]);
   assert.deepEqual(index, Object.fromEntries(Object.entries(full).map(([id, c]) => { const { actors, ...rest } = c; return [id, rest]; })), "rerun crew-choreo.py --write-runtime");
   assert.ok(data.has("marshal"));
@@ -514,6 +514,124 @@ test("carryPlayback keeps a refreshed preview's family, MIX deal and timing; ang
   const d = Arrival.carryPlayback(a, Arrival.settings({ angle: "crane", leaveCrew: "pushout" }));
   assert.equal(Arrival.crewFor(d, "out"), "pushout", "an explicit crew edit re-chooses");
   assert.equal(Arrival.carryPlayback(a, null), null);
+});
+
+const sharedCrew = ["mix", "current", "guides", "service", "welcome", "none"];
+const crewChoices = (C, dir) => sharedCrew.concat(C.IDS[dir].filter(id => !C.CLIPS[id].result));
+const releaseAt = (A, cfg) => {
+  const T = A.timeline(cfg, "out");
+  return T.door + T.hold + (A.duration(cfg, "out") - T.base);
+};
+
+test("each entry/exit pairing keeps its crew across every camera and style, normal and reduced motion", () => {
+  const { Arrival: A, Choreo: C } = load();
+  const modes = A.ANGLES.map(angle => A.settings({ angle })).concat(Object.keys(A.STYLES).map(id => A.applyStyle({}, id)));
+  const pose = {};
+  for (const enterCrew of crewChoices(C, "in")) for (const leaveCrew of crewChoices(C, "out")) {
+    for (const mode of modes) for (const calm of [false, true]) {
+      const cfg = A.settings({ ...mode, enterCrew, leaveCrew });
+      const entry = A.crewFor(cfg, "in"), exit = A.crewFor(cfg, "out");
+      assert.ok(enterCrew === "mix" ? C.MIX.in.includes(entry) : entry === enterCrew);
+      assert.ok(leaveCrew === "mix" ? C.MIX.out.includes(exit) : exit === leaveCrew);
+      for (const dir of ["in", "out"]) {
+        const at = dir === "in" ? A.timeline(cfg, dir).park : releaseAt(A, cfg);
+        const sample = A.poseFor(dir);
+        for (const t of [0, at - .01, at, at + .1, A.duration(cfg, dir), at]) {
+          sample(t, cfg, calm, pose);
+          assert.equal(pose.crew, dir === "in" ? entry : exit);
+          assert.equal(pose.sequence, dir);
+          assert.ok([pose.x, pose.z, pose.yaw, pose.fov, ...pose.eye, ...pose.aim].every(Number.isFinite));
+        }
+      }
+    }
+  }
+});
+
+test("MIX visits every ordered pair across 25 alternating round trips", () => {
+  const { Arrival: A, Choreo: C } = load();
+  const visits = new Set();
+  for (let i = 0; i < C.MIX.in.length * C.MIX.out.length; i++) {
+    const cfg = A.settings({});
+    visits.add(A.crewFor(cfg, "in") + "/" + A.crewFor(cfg, "out"));
+  }
+  for (const a of C.MIX.in) for (const b of C.MIX.out) assert.ok(visits.has(a + "/" + b));
+});
+
+test("crew actions follow parking and release with short and long tuning, either side", () => {
+  const { Arrival: A, Choreo: C, CLIPS } = load();
+  const actors = C.actors(12);
+  for (const timing of [{ door: .6, hold: 0, carSpeed: 2 }, { door: 4, hold: 3, carSpeed: .5 }]) {
+    for (const angle of ["left", "right"]) for (const calm of [true, false]) {
+      for (const id of C.IDS.in) {
+        const clip = CLIPS[id];
+        for (const result of [null, ...Object.keys(A.RESULTS)]) {
+          if (!result && clip.result) continue;
+          const dir = result ? "home" : "in";
+          const cfg = A.settings({ ...timing, angle, result, enterCrew: id, homeCrew: id });
+          const T = A.timeline(cfg, dir), park = clip.len - clip.extra - .3 - (A.RESULTS[clip.result]?.end || 0);
+          const pose = A.poseFor(dir)(T.park, cfg, calm);
+          assert.equal(pose.crew, id);
+          assert.ok(Math.abs((pose.crewTime ?? pose.seconds) - park) < 1e-6, id + " park");
+          if (id !== "recover") continue;
+          for (let k = 0; k <= 100; k++) {
+            const t = T.park * k / 100, p = A.poseHome(t, cfg, calm);
+            C.sample(id, p.crewTime ?? t, p.side, actors, t, calm);
+            for (let i = 0; i < 2; i++)
+              assert.ok(Math.hypot(actors[i].x - p.x, actors[i].z - p.z) < 2.2, result + " recovery at " + t);
+          }
+        }
+      }
+      for (const id of [...C.IDS.out, "service"]) {
+        const cfg = A.settings({ ...timing, angle, leaveCrew: id }), go = releaseAt(A, cfg);
+        const launch = A.poseOut(go, cfg, calm);
+        assert.notEqual(launch.label, "CREW CLEARING CAR");
+        if (id === "service") {
+          assert.ok(launch.serviceTime >= 4.8);
+          continue;
+        }
+        assert.ok(Math.abs((launch.crewTime ?? go) - 2.9 - CLIPS[id].extra) < 1e-6);
+        if (id !== "pushout") continue;
+        for (let k = 0; k <= 48; k++) {
+          const t = go + k / (60 * timing.carSpeed), p = A.poseOut(t, cfg, calm);
+          C.sample(id, p.crewTime ?? t, p.side, actors, t, calm);
+          for (let i = 0; i < 2; i++)
+            assert.ok(Math.abs(p.z - actors[i].z - 3.35) < .01, "pusher contact at " + t);
+        }
+      }
+    }
+  }
+});
+
+test("tablet carriers keep the case and clear the coordinator, including in reduced motion", () => {
+  const { Choreo: C } = load(), actors = C.actors(12);
+  for (const side of [-1, 1]) for (const calm of [true, false]) {
+    for (const id of ["inspect", "debrief"]) for (let k = 0; k <= 240; k++) {
+      const t = k / 20, n = C.sample(id, t, side, actors, t, calm);
+      const carrier = actors.slice(0, n).find(a => a.prop === "tablet");
+      assert.equal(carrier.hold, 1);
+      if (id === "debrief") assert.ok(Math.hypot(carrier.x - actors[3].x, carrier.z - actors[3].z) > .65);
+    }
+    C.sample("sendoff", 4, side, actors, 4, calm);
+    assert.ok(actors[5].handY < 1);
+  }
+});
+
+test("a held arrival keeps its motion source and reused exit poses clear entry channels", () => {
+  let ready = false;
+  const motion = { available: () => ready, pose: () => ({ x: 0, z: 0, yaw: 0, pitch: .1, heave: .2, wheelDistance: 5, steer: .3 }) };
+  const { Arrival: A } = load({ GarageEntranceMotion: motion });
+  const cfg = A.settings({ enterCrew: "inspect" }), pose = {};
+  A.pose(3, cfg, true, pose);
+  ready = true;
+  const next = A.carryPlayback(cfg, A.settings({ ...cfg, leaveCrew: "check" }));
+  assert.equal(A.pose(3, next, true).articulated, undefined);
+  A.pose(3, A.settings(cfg), true, pose);
+  assert.equal(pose.articulated, true);
+  A.poseOut(1, next, true, pose);
+  for (const key of ["articulated", "wheelDistance", "steer", "bodyPitch", "bodyHeave"]) assert.equal(pose[key], undefined);
+  A.poseHome(1, cfg, true, pose);
+  A.poseOut(1, next, true, pose);
+  assert.equal(pose.result, undefined);
 });
 
 test("pit-crew warm releases partial body and prop uploads before a successful retry", () => {
@@ -709,120 +827,41 @@ test("trolley axles roll with the chassis on both aisles and release their share
   assert.equal(freed.filter(m => m === props.axle).length, 1);
 });
 
-const sharedCrew = ["mix", "current", "guides", "service", "welcome", "none"];
-const crewChoices = (C, dir) => sharedCrew.concat(C.IDS[dir].filter(id => !C.CLIPS[id].result));
-const releaseAt = (A, cfg) => {
-  const T = A.timeline(cfg, "out");
-  return T.door + T.hold + (A.duration(cfg, "out") - T.base);
-};
-
-test("each entry/exit pairing keeps its crew across every camera and style, normal and reduced motion", () => {
-  const { Arrival: A, Choreo: C } = load();
-  const modes = A.ANGLES.map(angle => A.settings({ angle })).concat(Object.keys(A.STYLES).map(id => A.applyStyle({}, id)));
-  const pose = {};
-  for (const enterCrew of crewChoices(C, "in")) for (const leaveCrew of crewChoices(C, "out")) {
-    for (const mode of modes) for (const calm of [false, true]) {
-      const cfg = A.settings({ ...mode, enterCrew, leaveCrew });
-      const entry = A.crewFor(cfg, "in"), exit = A.crewFor(cfg, "out");
-      assert.ok(enterCrew === "mix" ? C.MIX.in.includes(entry) : entry === enterCrew);
-      assert.ok(leaveCrew === "mix" ? C.MIX.out.includes(exit) : exit === leaveCrew);
-      for (const dir of ["in", "out"]) {
-        const at = dir === "in" ? A.timeline(cfg, dir).park : releaseAt(A, cfg);
-        const sample = A.poseFor(dir);
-        for (const t of [0, at - .01, at, at + .1, A.duration(cfg, dir), at]) {
-          sample(t, cfg, calm, pose);
-          assert.equal(pose.crew, dir === "in" ? entry : exit);
-          assert.equal(pose.sequence, dir);
-          assert.ok([pose.x, pose.z, pose.yaw, pose.fov, ...pose.eye, ...pose.aim].every(Number.isFinite));
-        }
-      }
+test("the trolley and blower crew keep off the car, their crewmates and every camera lens", () => {
+  const { Arrival, Choreo, Motion, Body, gfx } = load(), out = Choreo.actors(12);
+  const c1 = [.7, .1, .2], c2 = [.1, .2, .3], props = Choreo.createProps(gfx, c2, c1);
+  const body = Motion.create(gfx, c1, c2, Body.helmet, "choreo");
+  for (const id of ["inspect", "check", "pushout", "sendoff"]) for (const angle of ["left", "right", "cut", ...Arrival.RIG_IDS]) {
+    const dir = Choreo.CLIPS[id].dir, cfg = Arrival.settings({ angle, sway: 0, [dir === "in" ? "enterCrew" : "leaveCrew"]: id });
+    for (let t = 0, end = Arrival.duration(cfg, dir); t <= end; t += .05) {
+      const pose = (dir === "in" ? Arrival.pose : Arrival.poseOut)(t, cfg, true);
+      Choreo.draw(body, props, gfx, id, t, pose.side, t, true, {});
+      const n = Choreo.sample(id, t, pose.side, out, t, true);
+      props.staff.forEach((a, k) => {
+        const at = `${id} ${k ? "blower" : "trolley"} (${angle}) t=${t.toFixed(2)} at ${a.x.toFixed(2)},${a.z.toFixed(2)}`;
+        assert.ok(!inCar(a.x, a.z, pose), `${at}: inside the car`);
+        assert.ok(eyeGap(pose.eye, a.x, a.z) >= 0.8, `${at}: ${eyeGap(pose.eye, a.x, a.z).toFixed(2)} m from the lens`);
+        for (let i = 0; i < n; i++) assert.ok(Math.hypot(a.x - out[i].x, a.z - out[i].z) >= 0.95, `${at}: in member ${i}`);
+      });
     }
   }
 });
 
-test("MIX visits every ordered pair across 25 alternating round trips", () => {
-  const { Arrival: A, Choreo: C } = load();
-  const visits = new Set();
-  for (let i = 0; i < C.MIX.in.length * C.MIX.out.length; i++) {
-    const cfg = A.settings({});
-    visits.add(A.crewFor(cfg, "in") + "/" + A.crewFor(cfg, "out"));
-  }
-  for (const a of C.MIX.in) for (const b of C.MIX.out) assert.ok(visits.has(a + "/" + b));
-});
-
-test("crew actions follow parking and release with short and long tuning, either side", () => {
-  const { Arrival: A, Choreo: C, CLIPS } = load();
-  const actors = C.actors(12);
-  for (const timing of [{ door: .6, hold: 0, carSpeed: 2 }, { door: 4, hold: 3, carSpeed: .5 }]) {
-    for (const angle of ["left", "right"]) for (const calm of [true, false]) {
-      for (const id of C.IDS.in) {
-        const clip = CLIPS[id];
-        for (const result of [null, ...Object.keys(A.RESULTS)]) {
-          if (!result && clip.result) continue;
-          const dir = result ? "home" : "in";
-          const cfg = A.settings({ ...timing, angle, result, enterCrew: id, homeCrew: id });
-          const T = A.timeline(cfg, dir), park = clip.len - clip.extra - .3 - (A.RESULTS[clip.result]?.end || 0);
-          const pose = A.poseFor(dir)(T.park, cfg, calm);
-          assert.equal(pose.crew, id);
-          assert.ok(Math.abs((pose.crewTime ?? pose.seconds) - park) < 1e-6, id + " park");
-          if (id !== "recover") continue;
-          for (let k = 0; k <= 100; k++) {
-            const t = T.park * k / 100, p = A.poseHome(t, cfg, calm);
-            C.sample(id, p.crewTime ?? t, p.side, actors, t, calm);
-            for (let i = 0; i < 2; i++)
-              assert.ok(Math.hypot(actors[i].x - p.x, actors[i].z - p.z) < 2.2, result + " recovery at " + t);
-          }
-        }
-      }
-      for (const id of [...C.IDS.out, "service"]) {
-        const cfg = A.settings({ ...timing, angle, leaveCrew: id }), go = releaseAt(A, cfg);
-        const launch = A.poseOut(go, cfg, calm);
-        assert.notEqual(launch.label, "CREW CLEARING CAR");
-        if (id === "service") {
-          assert.ok(launch.serviceTime >= 4.8);
-          continue;
-        }
-        assert.ok(Math.abs((launch.crewTime ?? go) - 2.9 - CLIPS[id].extra) < 1e-6);
-        if (id !== "pushout") continue;
-        for (let k = 0; k <= 48; k++) {
-          const t = go + k / (60 * timing.carSpeed), p = A.poseOut(t, cfg, calm);
-          C.sample(id, p.crewTime ?? t, p.side, actors, t, calm);
-          for (let i = 0; i < 2; i++)
-            assert.ok(Math.abs(p.z - actors[i].z - 3.35) < .01, "pusher contact at " + t);
-        }
-      }
+test("reduce motion stills the pushers' walking sway", () => {
+  const { Choreo } = load(), calm = Choreo.actors(12), live = Choreo.actors(12);
+  let swayed = false;
+  for (let t = .1; t < 1.3; t += .05) {
+    Choreo.sample("pushout", t, 1, calm, t, true); Choreo.sample("pushout", t, 1, live, t, false);
+    for (let i = 0; i < 2; i++) {
+      assert.ok(Math.abs(calm[i].transfer) <= .0191, `t=${t.toFixed(2)}: ${calm[i].transfer}`);
+      swayed ||= Math.abs(live[i].transfer) > .0191;
     }
   }
+  assert.ok(swayed, "full motion still sways");
 });
 
-test("tablet carriers keep the case and clear the coordinator, including in reduced motion", () => {
-  const { Choreo: C } = load(), actors = C.actors(12);
-  for (const side of [-1, 1]) for (const calm of [true, false]) {
-    for (const id of ["inspect", "debrief"]) for (let k = 0; k <= 240; k++) {
-      const t = k / 20, n = C.sample(id, t, side, actors, t, calm);
-      const carrier = actors.slice(0, n).find(a => a.prop === "tablet");
-      assert.equal(carrier.hold, 1);
-      if (id === "debrief") assert.ok(Math.hypot(carrier.x - actors[3].x, carrier.z - actors[3].z) > .65);
-    }
-    C.sample("sendoff", 4, side, actors, 4, calm);
-    assert.ok(actors[5].handY < 1);
-  }
-});
-
-test("a held arrival keeps its motion source and reused exit poses clear entry channels", () => {
-  let ready = false;
-  const motion = { available: () => ready, pose: () => ({ x: 0, z: 0, yaw: 0, pitch: .1, heave: .2, wheelDistance: 5, steer: .3 }) };
-  const { Arrival: A } = load({ GarageEntranceMotion: motion });
-  const cfg = A.settings({ enterCrew: "inspect" }), pose = {};
-  A.pose(3, cfg, true, pose);
-  ready = true;
-  const next = A.carryPlayback(cfg, A.settings({ ...cfg, leaveCrew: "check" }));
-  assert.equal(A.pose(3, next, true).articulated, undefined);
-  A.pose(3, A.settings(cfg), true, pose);
-  assert.equal(pose.articulated, true);
-  A.poseOut(1, next, true, pose);
-  for (const key of ["articulated", "wheelDistance", "steer", "bodyPitch", "bodyHeave"]) assert.equal(pose[key], undefined);
-  A.poseHome(1, cfg, true, pose);
-  A.poseOut(1, next, true, pose);
-  assert.equal(pose.result, undefined);
+test("the race pit crew never carries the bare-faced radio heads", () => {
+  const { Motion, Body, gfx } = load();
+  const rig = Motion.create(gfx, [.7, .1, .2], [.1, .2, .3], Body.helmet);
+  assert.ok(!rig.engineer && !rig.chief);
 });
