@@ -42,7 +42,7 @@ const _mmAt = [0, 0];         // at()'s scratch map point
 // The flag under the outline (#16168 D1): one more cached bitmap, rebuilt only when the flag or the outline changes.
 let _mmFlag = null, _mmFlagFor = null, _mmFlagLevel = 0, _mmFlagSector = -1;
 const FLAG_W = 9;   // local px, against the outline's 2: the flag reads by width, not by hue alone
-const FLAG_INK = [null, ["--flag-yellow", "#ffd600"], ["--flag-amber", "#ffb300"], ["--flag-sc", "#f4f6ff"], ["--flag-red", "#c8102e"]];
+const FLAG_INK = ["", "--flag-yellow", "--flag-amber", "--flag-sc", "--flag-red"];   // by RaceControl.LEVEL: the flag chip's own tokens
 let minimapBgCues = false, minimapBgPalette = "off", minimapBgColors = 0;
 const SECTOR_DASH = [[6, 3], [2, 3], [6, 2, 2, 2]];
 // --you before the bg has resolved it: CvdPalette's row for the current mode (#1595).
@@ -66,24 +66,24 @@ function mmSector(track, n, s) {
  *  own sector, VSC / safety car / red (and a yellow with no known sector) the lap.
  *  The red-flag standing restart is still red to the driver (body[data-red-restart], hud.js). */
 function mmFlagLayer(track, W, H, ratio, cssW, cssH) {
-  const level = document.body.dataset.redRestart ? 4 : G.cautionLevel?.() || 0;
+  const level = document.body.dataset.redRestart ? RaceControl.LEVEL.RED : G.cautionLevel?.() || 0;
   if (!FLAG_INK[level]) { _mmFlag = null; return null; }
   // cautionInfo() returns a new object per call: only a yellow has a sector to ask for.
-  const sector = level === 1 ? G.cautionInfo().sector : -1;
+  const sector = level === RaceControl.LEVEL.YELLOW ? G.cautionInfo?.().sector : -1;
   if (_mmFlag && _mmFlagFor === minimapBg && _mmFlagLevel === level && _mmFlagSector === sector) return _mmFlag;
   _mmFlagFor = minimapBg; _mmFlagLevel = level; _mmFlagSector = sector;
   _mmFlag = document.createElement("canvas");
   _mmFlag.width = W; _mmFlag.height = H;
-  const fc = _mmFlag.getContext("2d"), n = track.map.length, [token, fallback] = FLAG_INK[level];
+  const fc = _mmFlag.getContext("2d"), n = track.map.length;
   fc.setTransform(ratio, 0, 0, ratio, 0, 0);
   fc.lineWidth = FLAG_W; fc.lineJoin = "round"; fc.lineCap = "round";
   fc.strokeStyle = (typeof getComputedStyle === "function"
-    && getComputedStyle(document.documentElement).getPropertyValue(token).trim()) || fallback;
+    && getComputedStyle(document.documentElement).getPropertyValue(FLAG_INK[level]).trim()) || "white";
   const [from, steps] = sector >= 0 && sector < 3 ? mmSector(track, n, sector) : [0, n];
   mmRun(fc, track.map, n, from, steps, cssW, cssH);
   fc.stroke();
   // A dark core, a rim of flag either side: S1 gold on yellow and the white pit marks on SC white stay readable.
-  fc.strokeStyle = "#0a0b10"; fc.lineWidth = 4;
+  fc.strokeStyle = "black"; fc.lineWidth = 4;
   fc.stroke();
   return _mmFlag;
 }

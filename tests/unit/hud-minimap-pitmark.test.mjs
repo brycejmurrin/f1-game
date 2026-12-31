@@ -432,6 +432,8 @@ test("#minimap is stamped data-drawn only by a real blit, and a track change cle
 function flagRig(cues = false) {
   const h = minimap(cues), px = (p) => [8 + p[0] * 124, 8 + p[1] * 124];
   h.G.timeTrial = false;
+  h.sb.RaceControl = { LEVEL: { GREEN: 0, YELLOW: 1, VSC: 2, SC: 3, RED: 4 } };
+  h.sb.getComputedStyle = () => ({ getPropertyValue: (token) => token.startsWith("--flag-") ? " " + token : "" });   // a token resolves to its own name
   const flag = { level: 0, sector: -1 }, calls = { info: 0 };
   h.G.cautionLevel = () => flag.level;
   h.G.cautionInfo = () => { calls.info++; return { ...flag }; };
@@ -470,7 +472,7 @@ test("VSC, safety car and red mark the whole outline, each in its own flag ink (
     assert.deepEqual(t.nodes, LAP, `level ${level}`);
     inks.push(t.ink);
   }
-  assert.equal(new Set([...inks, h.tick(1, 0).ink]).size, 4, `four flags, four inks: ${inks}`);
+  assert.deepEqual([h.tick(1, 0).ink, ...inks], ["--flag-yellow", "--flag-amber", "--flag-sc", "--flag-red"], "the flag chip's own tokens");
   h.tick(0); h.calls.info = 0;
   h.sb.document.body.dataset.redRestart = "1";
   assert.equal(h.tick(0).ink, inks[2], "the red-flag standing restart is red on the map as on the chip");
