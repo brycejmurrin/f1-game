@@ -637,7 +637,7 @@ const BenchRun = (function () {
     const hasSum = !!(plan && plan.summary && Object.keys(plan.summary).length), hasScenes = !!(plan && plan.scenes && plan.scenes.length);
     if (hasSum || hasScenes) {
       body.appendChild(el("p", "adv-help", "Last run: " + plan.test + " · " + plan.state + " · " + String(plan.finishedAt || "").slice(0, 16).replace("T", " ") + " UTC"));
-      if (plan.legs.some((l) => l.kind === "race" || l.kind === "lap" || l.kind === "gpu")) body.appendChild(el("p", "adv-help", "FPS and frame intervals count frames drawn by the game. They include the selected frame-rate cap: at 30 or 45 every frame reads as over budget."));
+      if (plan.legs.some((l) => l.kind === "race" || l.kind === "lap" || l.kind === "gpu")) body.appendChild(el("p", "adv-help", "FPS and frame intervals count frames drawn by the game. They include the selected frame-rate cap: at 30 every frame reads as over budget, at 45 many do."));
       if (plan.advice) body.appendChild(el("p", "adv-help", plan.advice));
       if (hasSum) { const wrap = el("div"); wrap.style.overflowX = "auto"; wrap.id = "bench-summary"; wrap.appendChild(summaryTable(plan.summary)); body.appendChild(wrap); }
       if (hasScenes) { const wrap = el("div"); wrap.style.overflowX = "auto"; wrap.id = "bench-scenes"; wrap.appendChild(scenesTable(plan.scenes)); body.appendChild(wrap); }
