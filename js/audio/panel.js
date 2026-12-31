@@ -456,7 +456,7 @@ var AudioPanel = (() => {
     /* A greyed group says why (#15783): MASTER SOUND off, or the group's own
        switch. Reads only; the shortcut moves focus and never unmutes. */
     const gates = new Map();
-    function paintGate(row, on, offText, keptText, control) {
+    function paintGate(row, on, offText, keptText, ...controls) {
       const rowId = row?.id, host = row && row.parentNode;
       if (!host?.insertBefore || !document.createElement) return;
       let gate = gates.get(rowId);
@@ -475,8 +475,10 @@ var AudioPanel = (() => {
       gate.box.hidden = !why;
       setText(gate.p, why);
       gate.go.hidden = !!G.soundOn;
-      if (why) setAttr(control, "aria-describedby", rowId + "-why-text");
-      else control?.removeAttribute?.("aria-describedby");
+      for (const c of controls) {
+        if (why) setAttr(c, "aria-describedby", rowId + "-why-text");
+        else c?.removeAttribute?.("aria-describedby");
+      }
     }
 
     function syncAudioPanel() {
@@ -489,7 +491,7 @@ var AudioPanel = (() => {
       paintGate($("as-music"), G.musicEnabled, "MUSIC is OFF, so MUSIC VOLUME cannot change.",
         "MUSIC stays " + (G.musicEnabled ? "ON" : "OFF") + " and its volume is kept.", $("as-mvol"));
       paintGate($("as-sound"), sfxOn, "SOUND EFFECTS is OFF, so EFFECTS VOLUME and MENU SOUNDS cannot change.",
-        "SOUND EFFECTS stays " + (sfxOn ? "ON" : "OFF") + " and its volume is kept.", $("as-svol"));
+        "SOUND EFFECTS stays " + (sfxOn ? "ON" : "OFF") + " and its volume is kept.", $("as-svol"), $("as-ui-sel"));
       SettingRow.paint($("as-mix"), mixOtherOn ? "on" : "off", ONOFF);
       const mixHint = $("as-mix-hint");
       if (mixHint) mixHint.hidden = !mixOtherOn;

@@ -451,6 +451,7 @@ test("a muted or switched-off group says why and never writes a preference (#157
   assert.equal(why("as-music"), muted + "MUSIC stays OFF and its volume is kept.");
   assert.equal(why("as-sound"), muted + "SOUND EFFECTS stays ON and its volume is kept.");
   assert.equal(h.dom.byId("as-svol").getAttribute("aria-describedby"), "as-sound-why-text");
+  assert.equal(h.dom.byId("as-ui-sel").getAttribute("aria-describedby"), "as-sound-why-text");
   h.G.musicEnabled = true; sync();
   assert.equal(why("as-music"), muted + "MUSIC stays ON and its volume is kept.");
   const go = box("as-music").children[1];

@@ -338,7 +338,7 @@ const SPEC = [
   // rename carries the slider's number, which driving-line-opts ignores.
   { k: "drivingLinePalette", lane: "json", group: "driving", def: "f1", src: "js/ui/driving-line-opts.js", scope: ["line"], search: ["line-colour", "Driving line colour", "display", "visual guide color"] },
   { k: "drivingLineOpacity", lane: "json", group: "driving", def: "normal", src: "js/ui/driving-line-opts.js", scope: ["line"], search: ["line-opacity", "Driving line opacity", "display", "visual guide transparent"] },
-  { k: "lineBrakeCue", lane: "json", group: "driving", def: "off", src: "js/ui/driving-line-opts.js", scope: ["aids"], search: ["brake-cue", "Line-speed cue", "driving", "brake braking target beep"] },
+  { k: "lineBrakeCue", lane: "json", group: "driving", def: "off", src: "js/ui/driving-line-opts.js", scope: ["aids"], search: ["brake-cue", "Line-speed cue", "driving", "brake braking target beep warning"] },
   // APPEARANCE (js/ui/appearance-opts.js) — theme + dual accents
   { k: "uiTheme", lane: "json", group: "appearance", def: "dark", src: "js/ui/appearance-opts.js", oneOf: ["dark", "light", "system", "endurance", "drafting"] },
   { k: "menuAccent", lane: "json", group: "appearance", def: "ember", src: "js/ui/appearance-opts.js" },
@@ -427,7 +427,7 @@ const SPEC = [
   { k: "brakeCue", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js",
     normalize: v => v === "on" || v === "off" ? undefined : v, scope: ["aids"], search: ["predictive-cue", "Predictive braking cue", "driving", "brake warning distance"] },
   { k: "gripSteer", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF; own-state cap via js/physics/grip-steer.js)", scope: ["aids"] },
-  { k: "audioCues", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (js/audio/driving-cues.js; 1 = OFF)", scope: ["aids"] },
+  { k: "audioCues", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF)", scope: ["aids"] },
   { k: "drivingHelp", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF)", scope: ["aids"] },
   { k: "assistsAdaptive", lane: "json", group: "steering", def: false, src: "js/input/steer-tuning.js (first-time touch/tilt seeds true)", scope: ["aids"],
     search: ["adaptive-assists", "Adaptive assists", "driving", "adaptive driving help fade step down"] },

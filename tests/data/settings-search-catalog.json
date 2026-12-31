@@ -11,7 +11,7 @@
   ["keys", "Keyboard bindings", "controls", "pm-keys", "rebind keys controls"],
   ["pad", "Controller bindings", "controls", "pm-pad", "gamepad buttons wheel"],
   ["coach", "Driving coach", "driving", "pm-coach-sel", "tips advice braking"],
-  ["brake-cue", "Line-speed cue", "driving", "pm-linebrakecue-sel", "brake braking target beep"],
+  ["brake-cue", "Line-speed cue", "driving", "pm-linebrakecue-sel", "brake braking target beep warning"],
   ["pit", "Next pit-stop tyres", "strategy", "pm-pit-choice-sel", "compound tires strategy"],
   ["hud", "HUD style", "display", "pm-hudprofile-sel", "broadcast minimal"],
   ["hud-size", "HUD size", "display", "pm-hudscale", "bigger smaller scale readouts"],
