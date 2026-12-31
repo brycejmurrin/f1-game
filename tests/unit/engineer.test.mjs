@@ -1025,6 +1025,10 @@ test("#16161: no box call for a stop on or past a lapped car's own last lap", ()
   assert.deepEqual(calls({ lap: 47, stop: 47 }), ["BOX BOX BOX"]);
   assert.deepEqual(calls({ lap: 47, stop: 48, down: 0 }), ["BOX NEXT LAP"]);
   assert.deepEqual(calls({ lap: 48, stop: 48, down: 0 }), ["BOX BOX BOX"]);
+  // On the grid (lap 0) the race is all still to run: a stop on its last lap but one stands.
+  const grid = sessionFor({ laps: 2 });
+  const g = Object.assign(carOn(grid.tyres), { lap: 0, pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [1] } });
+  assert.equal(grid.eng.senseOf(g).lapsToStop, 1);
   // One dry compound run and the rule on: the stop is still owed, and still called.
   assert.deepEqual(calls({ lap: 47, stop: 48, rule: true }), ["BOX NEXT LAP"]);
   assert.deepEqual(calls({ lap: 48, stop: 48, rule: true }), ["BOX BOX BOX"]);
