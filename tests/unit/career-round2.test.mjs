@@ -666,3 +666,17 @@ for (const mode of ["expiring", "multi-year", "myteam", "final"]) test(`Review S
     assert.equal(G.$("co-back").textContent, "DECIDE LATER");
   }
 });
+
+test("#16090: a real rollover leaves the Driver Rating's race points where they were", () => {
+  const h = started(), { Career } = h, c = Career.data();
+  h.run(readFileSync(join(ROOT, "js/career/licence.js"), "utf8"));
+  const facts = () => JSON.parse(JSON.stringify(h.run("DriverLicence.collect(null, { career: Career.data() }).races")));
+  const row = (r, p, dnf = null) => ({ r, p, pts: 0, dnf });
+  c.results = [row(0, 1), row(1, 1), row(2, 3), row(3, 9), row(4, 2, "engine"), row(5, 18, "crash")];
+  const before = facts();
+  assert.deepEqual([before.wins, before.podiums, before.points], [2, 4, 6]);
+  c.season.round = Career.roundsTotal();
+  Career.rollover();
+  assert.equal(Career.data().results.length, 0, "the winter closed the season");
+  assert.deepEqual([facts().wins, facts().podiums, facts().points], [2, 4, 6]);
+});

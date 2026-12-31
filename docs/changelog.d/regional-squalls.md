@@ -1,0 +1,1 @@
+Improved: Rain and storms now pick up local sky and lamp colours across all 52 circuits in Three.js. Look for slanted rain bands, breaks in dark clouds, softer reflections on rough asphalt and less glare around floodlights.

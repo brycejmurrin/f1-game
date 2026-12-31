@@ -80,13 +80,14 @@ const GarageCrewMotion = (function () {
     return names.length;
   }
   // sqrt, not Math.hypot: V8's makes an array per call (#5462).
-  // Two-bone IK in the figure's YZ plane. Feet remain at Blender's authored
-  // ground targets while knees bend; the same solver keeps arm lengths fixed.
-  function joint(y, z, ty, tz, a, b, bend, out) {
-    const dy = ty - y, dz = tz - z, raw = Math.sqrt(dy * dy + dz * dz), d = Math.max(.001, Math.min(a + b - .0001, raw));
+  // The arm halves are equal, so the elbow lies on the perpendicular
+  // bisector of the shoulder–wrist line in the arm's YZ plane.
+  function joint(y, z, ty, tz, span, out) {
+    const dy = ty - y, dz = tz - z, raw = Math.sqrt(dy * dy + dz * dz);
+    const half = .5 * Math.max(.001, Math.min(2 * span - .0001, raw));
     const uy = raw > .001 ? dy / raw : -1, uz = raw > .001 ? dz / raw : 0;
-    const along = (a * a - b * b + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a * a - along * along));
-    out[0] = y + uy * along + uz * h * bend; out[1] = z + uz * along - uy * h * bend;
+    const h = Math.sqrt(Math.max(0, span * span - half * half));
+    out[0] = y + uy * half - uz * h; out[1] = z + uz * half + uy * h;
     return out;
   }
   // Three-dimensional knee solve keeps an ankle planted as the torso turns: from
@@ -181,23 +182,23 @@ const GarageCrewMotion = (function () {
     const leanLock = custom || drop > 0 || (Number.isFinite(pose.lean) && pose.lean !== 0);
     const sway = leanLock ? (pose.transfer || 0) : walk[7] + .024*notice, bob = pose.calm || custom ? 0 : Math.abs(cue[7]) * .12 * ready;
     const lean = leanLock ? (Number.isFinite(pose.lean) ? pose.lean : 0) : walk[6], hipLean = Number.isFinite(pose.hipLean) ? pose.hipLean : lean;
-    const live = pose.perform && !pose.calm;
-    const support=live && pose.feet ? Math.max(-1,Math.min(1,(pose.feet[4]-pose.feet[1])/.056)) : 0;
+    const feet = pose.feet, live = pose.perform && !pose.calm;
+    const support=live && feet ? Math.max(-1,Math.min(1,(feet[4]-feet[1])/.056)) : 0;
     const bias=live ? pose.workSide||0 : 0;
     const bankHip=.011*support+.009*bias*(pose.settle||0);
-    const strideYaw=live && pose.feet && !pose.footYaw ? .032*(pose.feet[2]-pose.feet[5])*(1-(pose.roll||0)) : 0;
+    const strideYaw=live && feet && !pose.footYaw ? .032*(feet[2]-feet[5])*(1-(pose.roll||0)) : 0;
     // Absorb the reach of a long plant in the pelvis, never the shin.
-    if (pose.feet && (pose.inspect || pose.brace || pose.prop === "tablet" || pose.prop === "none")) for (let j = 0; j < 6; j += 3) {
-      const x = pose.feet[j] - (j ? -.10 : .10) - sway, z = pose.feet[j+2] - hipLean - (j ? -strideYaw : strideYaw);
+    if (feet) for (let j = 0; j < 6; j += 3) {
+      const x = feet[j] - (j ? -.10 : .10) - sway, z = feet[j+2] - hipLean - (j ? -strideYaw : strideYaw);
       const span = Math.sqrt(Math.max(0, .865 * .865 - x*x - z*z));
-      drop = Math.max(drop, .91 + (j ? -bankHip : bankHip) - pose.feet[j+1] - span);
+      drop = Math.max(drop, .91 + (j ? -bankHip : bankHip) - feet[j+1] - span);
     }
     // Project the actual pad vertices using the shin basis from part().
     // Fade the correction in over the last few degrees of the toe roll.
-    if (pose.inspect && pose.roll>.93 && pose.feet && rig.pad.length) {
+    if (pose.inspect && pose.roll>.93 && feet && rig.pad.length) {
       const side=-pose.inspect, j=side===1?0:3, u=pose.roll;
-      const fx=pose.feet[j], fy=pose.feet[j+1]+.204*Math.sin(u*Math.PI/2)+.07*Math.cos(u*Math.PI/2)-.08;
-      const fz=pose.feet[j+2]-.275*u, fade=(u-.93)/.07;
+      const fx=feet[j], fy=feet[j+1]+.204*Math.sin(u*Math.PI/2)+.07*Math.cos(u*Math.PI/2)-.08;
+      const fz=feet[j+2]-.275*u, fade=(u-.93)/.07;
       for(let pass=0;pass<3;pass++) {
         const k=leg(side*.10+sway,.91+bob-drop+side*bankHip,hipLean+side*strideYaw,
                     fx,fy,fz,side*(.14-.34*u),rig.knee);
@@ -224,7 +225,7 @@ const GarageCrewMotion = (function () {
     const look=pose.turn || .29*notice, nod=pose.nod || .09*notice;
     const relative=look-twist;
     const headYaw=twist+1.16*Math.tanh(relative/1.16);
-    const gaze=pose.inspect ? .65 : pose.brace ? .59 : radio ? .54 : .72;
+    const gaze=pose.inspect ? .65 : radio ? .54 : .72 - .13*Math.abs(pose.brace || 0);
     const pitchHead=.98*Math.tanh((gaze*bend+nod)/.98);
     const neckPitch=bend+.38*(pitchHead-bend);
     const neckYaw=twist+.42*(headYaw-twist);
@@ -246,24 +247,28 @@ const GarageCrewMotion = (function () {
       const s = i === 0 ? 1 : -1, hipX = s * .10 + sway;
       const hipY=.91+bob-drop+s*bankHip, hipZ=hipLean+s*strideYaw;
       const brace = pose.brace || 0, work = pose.prop ? Math.min(1, drop / .36) : 0;
-      const tuck = pose.prop === "gun" && i === 0 ? work : 0;
+      const tuck = !feet && pose.prop === "gun" && i === 0 ? work : 0;
       // Roll the trailing boot onto its toe. The sole is 80 mm below
       // the ankle and the toe projects 204 mm forward in the exported loft.
       const kneel = pose.inspect === -s ? pose.roll : 0, pitch = kneel ? Math.PI * .5 * kneel : tuck * Math.PI / 2, spread = .10 + .162 * work + .087 * Math.abs(brace);
-      const fx = pose.feet ? pose.feet[i * 3] : s * spread;
+      const fx = feet ? feet[i * 3] : s * spread;
       const sin = Math.sin(pitch), cos = Math.cos(pitch);
-      const fy = pose.feet ? pose.feet[i * 3 + 1] + Math.max(.198 * sin + .08 * cos, .204 * sin + .07 * cos) - .08
+      const fy = feet ? feet[i * 3 + 1] + Math.max(.198 * sin + .08 * cos, .204 * sin + .07 * cos) - .08
         : walk[i * 2] + .204 * sin + .08 * (cos - 1);
-      const fz = pose.feet ? pose.feet[i * 3 + 2] - .275 * kneel : walk[i * 2 + 1] - .252 * tuck + .12 * s * brace;
+      const fz = feet ? feet[i * 3 + 2] - .275 * kneel : walk[i * 2 + 1] - .252 * tuck + .12 * s * brace;
       // Keep the working knees tracking outward as the pelvis lowers.
       // These roles retain separate bend directions from the kneeling crew.
       const pole = pose.pusher ? s*(.265+.125*Math.abs(brace)) :
         pose.tyreHandler ? s*(.25+.065*Math.min(1,drop/.16)) :
-        pose.feet && pose.inspect ? s * (.14 - .34 * kneel) : pose.feet && pose.prop === "none" ? s * .11 : s * (.34 * work + .22 * Math.abs(brace) - .576 * tuck + (pose.prop ? 0 : .7 * drop));
+        feet && pose.inspect ? s * (.14 - .34 * kneel) : feet && pose.prop === "none" ? s * .11 : s * (.34 * work + .22 * Math.abs(brace) - .576 * tuck + (pose.prop ? 0 : .7 * drop));
       const knee = leg(hipX, hipY, hipZ, fx, fy, fz, pole, rig.knee), kx = knee[0], ky = knee[1], kz = knee[2];
       part(rig, gfx, "thigh", hipX, hipY, hipZ, ky - hipY, kz - hipZ, THIGH, opts, kx - hipX);
       part(rig, gfx, "shin", kx, ky, kz, fy - ky, fz - kz, SHIN, opts, fx - kx);
-      part(rig, gfx, "boot", fx, fy, fz, 1, 0, 1, opts, 0, pose.footYaw ? pose.footYaw[i] : null, pitch);
+      // Trail toe-down, then lead with the heel. Rotate about the animated
+      // ankle only in swing. Even at the 204 mm toe, 4 rad/m of clearance
+      // leaves the sole above ground. Pivots have no stride yaw.
+      const swingPitch = !pitch && strideYaw ? -4*Math.max(0,fy-.08)*Math.tanh(140*s*strideYaw) : 0;
+      part(rig, gfx, "boot", fx, fy, fz, 1, 0, 1, opts, 0, pose.footYaw ? pose.footYaw[i] : null, pitch || swingPitch);
       const active=pose.signalArm===s;
       const lift=live ? (active ? .034*(pose.relax||0) : 0)+.024*(pose.ear===s ? listening : 0)
         -.010*s*support-.017*s*bias*(pose.settle||pose.load||0)+.012*(pose.load||0) : 0;
@@ -297,7 +302,7 @@ const GarageCrewMotion = (function () {
       const dx = .5*(palm-ax + (listen ? (s*(pose.closeGrip ? .164 : pose.signalArm ? .170 : .174)*Math.cos(headYaw)+hx-palm)*listen : 0));
       const span = Math.sqrt(ARM * ARM - dx * dx);
       const wrist = hz - inset * .31;
-      const elbow = joint(sy, shoulder, hy, wrist, span, span, -1, rig.joint);
+      const elbow = joint(sy, shoulder, hy, wrist, span, rig.joint);
       let ey = elbow[0], ez = elbow[1], ex = dx;
       if (listen) {
         // Rotate the elbow about the shoulder-wrist line so the upper

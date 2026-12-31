@@ -1176,6 +1176,8 @@ export function lastRepeat(text, log, livePid, { marker = path.join(ROOT, "artif
 
 /** A floor log that names a --bg start and no verdict, written to in the last `freshMs`: a run being started. */
 export const AWAIT_FRESH_MS = 30_000;
+/** How long --await sees no live pid before it calls the run dead: the wrapper writes `= bg exit N` just after the runner goes. */
+export const AWAIT_GONE_MS = 2_000;
 const hasVerdict = (text) => /^= (tooling-fast (passed|failed|killed by signal)|bg exit \d+)/m.test(text || "");
 
 /** Retro #13401 K4: a backgrounded --await caller reached for `sleep` or a tail of the task's .output (the poll guard
@@ -1183,9 +1185,10 @@ const hasVerdict = (text) => /^= (tooling-fast (passed|failed|killed by signal)|
 export const AWAIT_WAIT_BANNER = "next: the task notification wakes you; end the turn (never sleep, never tail the task's .output)";
 
 /** --await (#10554): start the floor (or attach to the live one: never a second), block until its verdict, then
- *  print the --last report. → { code, lines, attached }: lastReport's code; 124 at the timeout; 2 when the live run
- *  logs elsewhere (a foreground run). Every effect is injectable for the unit test. */
-export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => liveFloorPid(), start = (a) => startBg(a),
+ *  print the --last report. → { code, lines, attached }: lastReport's code; 1 when the run is gone with no verdict
+ *  (#16087: a group kill takes the `= bg exit` wrapper too; a missing log counts as unfinished); 124 at the timeout; 2
+ *  when the live run logs elsewhere (a foreground run). Every effect is injectable for the unit test. */
+export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => liveFloorPid(), start = (a) => startBg(a), alive = pidAlive,
   read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } },
   mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } },
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, pollMs = AWAIT_POLL_MS, timeoutMs = 45 * 60_000, out = () => {} } = {}) {
@@ -1201,11 +1204,19 @@ export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => l
     return { code: 2, attached, lines: [`[tooling-fast] --await: the live run (pid ${pid}) did not log to ${rel}; it has ended: start the floor again with --await`] };
   }
   if (attached) out(`[tooling-fast] --await: attached to the live run${pid ? ` (pid ${pid})` : ""}; log=${rel}`);
-  else { const r = start(argv.filter((a) => a !== "--await")); out(`[tooling-fast] --await pid=${r.pid} log=${rel}`); }
+  let wrapper = null;   // the sh this call started: alive before the runner registers its pid, until its trailer
+  if (!attached) { wrapper = start(argv.filter((a) => a !== "--await")).pid; out(`[tooling-fast] --await pid=${wrapper} log=${rel}`); }
   out(AWAIT_WAIT_BANNER);
+  let seen = Boolean(pid || wrapper), goneAt = null;   // attached to a start with no pid yet: allow it AWAIT_FRESH_MS to register
   for (;;) {
     const text = read(log);
     if (hasVerdict(text)) return { ...lastReport(text, rel), attached };
+    if (livePid() || (wrapper && alive(wrapper))) { seen = true; goneAt = null; }
+    else if (now() - (goneAt ??= now()) >= (seen ? AWAIT_GONE_MS : AWAIT_FRESH_MS)) {
+      const kept = text == null ? [`[tooling-fast] --await: no floor log at ${rel}`]
+        : lastReport(text, rel).lines.filter((l) => !l.includes("--last: no verdict yet"));
+      return { code: 1, attached, lines: [...kept, "[tooling-fast] --await: the run is gone (no live pid) and left no verdict: start the floor again with --await"] };
+    }
     if (now() - began >= timeoutMs) {
       const r = lastReport(text, rel, livePid());
       return { code: 124, attached, lines: [...r.lines, `[tooling-fast] --await: no verdict in ${Math.round(timeoutMs / 60_000)} min; run --await again to keep waiting`] };

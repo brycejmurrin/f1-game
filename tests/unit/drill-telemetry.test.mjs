@@ -104,6 +104,75 @@ test("score: a crashed FIX IT run wins nothing back (review F1)", () => {
   assert.equal(T.medals({ ...r3, clean: false }), null);
 });
 
+/** The card's DOM, as far as buildPanel() needs it; every canvas logs its strokes and fills. */
+function panelDom(ctx) {
+  const log = [];
+  const el = (tag) => ({
+    tag, children: [], dataset: {}, on: {}, attrs: {}, width: 0, height: 0,
+    append(...c) { this.children.push(...c); }, insertBefore(c) { this.children.push(c); }, remove() {},
+    setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(k, f) { this.on[k] = f; }, click() { this.on.click(); },
+    getContext() {
+      let path = [], dash = [];
+      return {
+        clearRect() { log.length = 0; }, beginPath() { path = []; }, setLineDash(d) { dash = [...d]; },
+        moveTo(x, y) { path.push(y); }, lineTo(x, y) { path.push(y); },
+        stroke() { log.push({ op: "stroke", dashed: dash.length > 0, ys: path }); },
+        fillRect(x, y, w) { log.push({ op: "fill", x, w }); },
+      };
+    },
+  });
+  const card = el("div"), port = { root: el("div"), scope: el("canvas"), task: el("strong"), readout: el("span"), retry: el("button"), copy: el("div") };
+  ctx.document = { createElement: el, getElementById: (id) => (id === "drill-card" ? card : null) };
+  ctx.DrillCard = { record() {}, liveCard: () => port };
+  ctx.Dom = { paintPressed() {} };
+  return { log, card };
+}
+
+test("the scrub panel strokes both runs' lanes, and shades the loss window only once a pick finds it (#16092)", () => {
+  const ctx = load(), T = vm.runInContext("TelemetryDrill", ctx), { log, card } = panelDom(ctx);
+  let r = null;
+  const G = { player: null, raceT: 0, state: "results", store: null, drills: () => ({ lastResult: () => r }) };
+  const guide = vm.runInContext("DrillRegistry.get('telemetry')", ctx).guide(G, null);
+  const ref = trace(), run = trace({ brakeAt: 580 });
+  T.score(G, { clean: true, seconds: 20 }, { ...ref });
+  r = T.score(G, { clean: true, seconds: 20.3 }, { ...run });
+  r.id = "telemetry";
+  const w = r.analysis.window;
+  assert.ok(!JSON.stringify([r.metrics, r.verdict]).includes(w.from + "–"), "the card's text does not name the window");
+  guide.draw();
+  const panel = card.children[0];
+  assert.equal(panel.id, "learn-telemetry-scrub");
+
+  const lanes = () => log.filter((e) => e.op === "stroke" && e.ys.length > 2);
+  const [, ...six] = lanes();   // the first is the delta
+  assert.deepEqual(six.map((e) => e.dashed), [true, true, true, false, false, false], "the reference dashed, this run solid");
+  const brake = (b) => b.map((v) => 98 + 22 - v * 22);
+  assert.deepEqual([...six[1].ys], brake(ref.b), "the reference's brake");
+  assert.deepEqual([...six[4].ys], brake(run.b), "this run's brake");
+  assert.notDeepEqual(run.b, ref.b);
+
+  assert.equal(log.filter((e) => e.op === "fill").length, 0, "no window before the pick");
+  const [chart, , chips] = panel.children;
+  chart.on.keydown({ key: "ArrowRight", preventDefault() {} });
+  assert.equal(log.filter((e) => e.op === "fill").length, 0, "scrubbing does not reveal it");
+  const go = chips.children.at(-1), scrubTo = (m) => { chart.on.pointerdown({ clientX: (m / ((r.analysis.dt.length - 1) * 5)) * 400 }); };
+  scrubTo(1100);
+  go.click();   // THIS CORNER, far from the window
+  assert.equal(r.medal, undefined, "a miss earns nothing");
+  assert.equal(log.filter((e) => e.op === "fill").length, 0, "a miss does not shade the window");
+  assert.ok(!r.verdict.includes(String(w.from)) && !r.verdict.includes(String(w.to)), "nor name it: " + r.verdict);
+  scrubTo((w.from + w.to) / 2);
+  go.click();
+  const fills = log.filter((e) => e.op === "fill"), n = r.analysis.dt.length;
+  assert.equal(fills.length, 1, "one window after the pick");
+  assert.ok(Math.abs(fills[0].x - (w.from / 5 / (n - 1)) * 400) < 1e-9, "at the analysed window");
+
+  // The next run is a new question.
+  r = T.score(G, { clean: true, seconds: 20.4 }, { ...trace({ on: 730 }) });
+  guide.draw();
+  assert.equal(log.filter((e) => e.op === "fill").length, 0, "the next run's window is hidden again");
+});
+
 test("THIS CORNER re-scores the run finish() saved: n stays 1, the card's best follows the pick (#7346 row 6)", () => {
   const ctx = load(), T = vm.runInContext("TelemetryDrill", ctx);
   vm.runInContext(readFileSync(abs("js/learn-drills/drill-card.js"), "utf8"), ctx, { filename: abs("js/learn-drills/drill-card.js") });

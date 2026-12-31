@@ -1611,6 +1611,11 @@
       "presentation": "native",
       "preserve": "@c2"
     },
+    "tools/gen/blender/crew-actions.json": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Crew action IDs, lead sides, channel order and normalized motion samples."
+    },
     "tools/gen/blender/crew-body.py": {
       "action": "keep-native",
       "presentation": "native",

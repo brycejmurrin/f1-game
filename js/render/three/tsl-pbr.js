@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  function pbr({ TSL, U, PI, vnoise }) {
+  function pbr({ TSL, U, PI, vnoise, lite: liteTier }) {
     const { Fn, max, sqrt, float, vec2, vec3, If, fract, dot, floor, mix, cameraPosition, smoothstep } = TSL;
     /* BRDF leaves (js/render/glx/shaders/glsl-lit.js) — plain node composition, inlined */
     // LAYOUT, not style. Each lobe (lamp, lamp clearcoat, sun, sun clearcoat)
@@ -91,6 +91,13 @@
           const c = cloudFBM(cp, lo);
           res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
         }
+        // Sunlit holes travel with the projected shadow, never with a separate
+        // animation. Lift only the thin parts of the deck. Leave dense cores,
+        // clear skies and the unstyled renderer alone.
+        if (U.weatherAir) {
+          const opening = smoothstep(0.06, 0.58, res).oneMinus().mul(U.weatherAir.y);
+          res.mulAssign(opening.mul(0.62).oneMinus());
+        }
       });
       return res;
     });
@@ -106,6 +113,19 @@
         U.hazeFlow.value.set(0, 0, 0, 0);
         U.nightSpill.value.set(0, 0);
         return;
+      }
+      // Compress the lamp halo inside rain without dimming direct light
+      // on the road. The lite tier has no airLight, so its veil takes the
+      // rain hue here. Other tiers tint distant haze once, in airLight.
+      if (style.downpour > 0) {
+        const rain = style.downpour;
+        U.lampFog.value *= 1 - rain * (0.18 + 0.24 * style.front + 0.18 * style.glow);
+        U.groundMist.value *= 1 - rain * (0.15 * style.mist + 0.27 * style.front);
+        if (liteTier) {
+          const veil = U.fogColor.value, k = rain * (0.48 + 0.23 * style.front);
+          veil.set(veil.x * (1 + k * (style.tintR - 1)), veil.y * (1 + k * (style.tintG - 1)),
+            veil.z * (1 + k * (style.tintB - 1)));
+        }
       }
       const night = style.night || 0, front = style.front || 0, humidity = style.humidity || 0;
       U.nightSpill.value.set(night * (0.76 + 0.55 * front), night * (1 + humidity + 0.85 * front));
@@ -144,12 +164,27 @@
     // As the water film thins, break up its reflection first over the
     // aggregate. Sample in world space, independent of the moving rain and
     // the lap seam. Pools, dry ground and the actual wetness stay unchanged.
-    function dryFilm(wp, trk, wetSheen, puddle, vd) {
+    function dryFilm(wp, trk, wetSheen, puddle, vd, surfaceId, filmRough) {
+      const target = filmRough || float(0.30).toVar();
       If(trk.z.greaterThan(0.5).and(wetSheen.greaterThan(0.001)).and(vd.lessThan(115.0)), () => {
-        const grain = smoothstep(0.25, 0.82, vnoise(wp.xz.mul(0.48)));
-        const exposed = wetSheen.mul(0.35).sub(0.48).negate().mul(puddle.oneMinus());
-        wetSheen.mulAssign(grain.mul(exposed).mul(smoothstep(55.0, 115.0, vd).oneMinus()).mul(U.weatherAir.w).oneMinus());
+        const grain = smoothstep(0.25, 0.82, vnoise(wp.xz.mul(0.48))).toVar();
+        const sheet = smoothstep(55.0, 115.0, vd).oneMinus().mul(U.weatherAir.w).mul(puddle.oneMinus()).toVar();
+        const exposed = wetSheen.mul(0.35).sub(0.48).negate();
+        wetSheen.mulAssign(grain.mul(exposed).mul(sheet).oneMinus());
+
+        // Both rain and storms reach full rainfall. The regional curtain
+        // strengthens in storms. Broaden glints over exposed aggregate only,
+        // leaving painted kerbs and the Silverstone repair material alone.
+        const road = surfaceId.equal(16).and(trk.y.abs().lessThan(trk.z));
+        If(U.silverstoneSurface ? road.and(U.silverstoneSurface.lessThan(0.5)) : road, () => {
+          const front = smoothstep(0.21, 0.64, dot(U.hazeFlow.xy, U.hazeFlow.xy));
+          const shower = smoothstep(0.4, 1.0, U.rain).mul(front.mul(0.7).add(0.3));
+          const scatter = shower.mul(U.hazeFlow.z).mul(sheet).mul(grain.mul(0.65).add(0.35)).toVar();
+          wetSheen.mulAssign(scatter.mul(0.055).oneMinus());
+          target.addAssign(scatter.mul(0.045));
+        });
       });
+      return target;
     }
 
     // Add diffuse sky return to the ribbon in low light,
@@ -187,20 +222,30 @@
 
     // Humid air pools low, dust hangs higher. Both layers clear on ridges.
     // The basin height is the low quartile of the current track's elevation.
+    // Keep a shallow cold pool separate from the broader dust layer. At
+    // saturation, hollows 8 m below the reference get the full extra mist.
+    function coldPool(height) {
+      return smoothstep(-8.0, 8.0, height).oneMinus().mul(U.hazeFlow.z).mul(U.hazeFlow.z);
+    }
+
     function valleyLayer(y, vd) {
+      const height = y.sub(U.weatherAir.z);
       const lift = U.hazeFlow.w.mul(25.0).add(26.0);
-      const basin = U.hazeFlow.z.mul(0.20).add(0.18);
-      const altitude = smoothstep(1.0, lift, y.sub(U.weatherAir.z));
-      return smoothstep(65.0, 175.0, vd).mul(U.weatherAir.x).mul(mix(basin, -0.28, altitude));
+      const basin = U.hazeFlow.z.mul(0.12).add(0.18);
+      const altitude = smoothstep(1.0, lift, height);
+      const density = mix(basin, -0.28, altitude).add(coldPool(height).mul(0.16));
+      return smoothstep(75.0, 195.0, vd).mul(U.weatherAir.x).mul(density);
     }
 
     // Shared by the mist patches and base fog. Strength peaks looking into
-    // the same windblown veil as the sky. No extra noise or light samples.
+    // the same windblown veil as the sky. Soften the directional glow when
+    // the camera itself is inside a humid hollow. No extra texture samples.
     function airLight(hue, rd, vd) {
       const toward = max(0.0, dot(rd.xz, U.hazeFlow.xy));
-      const far = smoothstep(55.0, 205.0, vd);
+      const far = smoothstep(75.0, 195.0, vd);
       const tint = mix(vec3(1.0), U.aerosol.xyz, far.mul(0.85));
-      return hue.mul(tint).mul(toward.mul(toward).mul(far).mul(0.24).add(1.0)).toVar();
+      const glow = coldPool(cameraPosition.y.sub(U.weatherAir.z)).mul(U.weatherAir.x).mul(-0.10).add(0.24);
+      return hue.mul(tint).mul(toward.mul(toward).mul(far).mul(glow).add(1.0)).toVar();
     }
 
     // Approximate a forward-scattering lobe with the existing cosine terms.

@@ -38,7 +38,7 @@ function load(extra = {}, files = FILES) {
 }
 
 test("runtime key tables match the current Blender authoring source", () => {
-  const digest = createHash("sha256").update(read("tools/gen/blender/crew-choreo.py")).digest("hex");
+  const digest = createHash("sha256").update(read("tools/gen/blender/crew-choreo.py")).update(read("tools/gen/blender/crew-actions.json")).digest("hex");
   assert.ok(read("js/garage/garage-data.js").includes("Source SHA256: " + digest),
     "regenerate: blender -b --python tools/gen/blender/crew-choreo.py -- --output-dir artifacts/crew-choreo --write-runtime");
 });
@@ -467,7 +467,7 @@ test("lazy key tables: the index lists every clip at boot, and until the tables 
   assert.notEqual(Arrival.poseFor("home")(1, Arrival.settings({ result: "win" }), false).crew, "celebrate", "a result crew waits for its tables");
   const G = { gfx: {}, pits: { stopAnim: () => ({ u: 0.5 }) } };
   assert.equal(Pit.draw(G, { isPlayer: true, pitState: "box" }, new Float32Array(16)), false, "the in-race stop keeps the static crew mesh");
-  const index = JSON.parse(read("js/garage/crew-choreo.js").split("// @blender-choreo-index:start")[1].split("const CLIPS = ")[1].split(";\n")[0]);
+  const index = JSON.parse(JSON.stringify(Choreo.CLIPS));
   const data = load().Choreo, full = JSON.parse(read("js/garage/garage-data.js").split("// @blender-choreo:start")[1].split("const CLIPS = ")[1].split(";\n")[0]);
   assert.deepEqual(index, Object.fromEntries(Object.entries(full).map(([id, c]) => { const { actors, ...rest } = c; return [id, rest]; })), "rerun crew-choreo.py --write-runtime");
   assert.ok(data.has("marshal"));
@@ -842,8 +842,9 @@ test("trolley axles roll with the chassis on both aisles and release their share
   }
   const freed = [];
   gfx.freeMesh = m => freed.push(m);
-  assert.equal(Choreo.freeProps(props, gfx), 9);
-  assert.equal(new Set(freed).size, 9);
+  assert.equal(Choreo.freeProps(props, gfx), 10);
+  assert.equal(new Set(freed).size, 10);
+  assert.equal(freed.filter(m => m === props.blanket).length, 1);
   assert.equal(freed.filter(m => m === props.axle).length, 1);
 });
 

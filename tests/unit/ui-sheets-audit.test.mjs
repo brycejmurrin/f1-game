@@ -1020,6 +1020,15 @@ test("a CLASSIFIED late retirement shows the points award() paid, with its reaso
   assert.equal(rowsOf(un.els.resultsTable)[1].children.find((c) => c.classList.contains("res-pts")).textContent, "DNF", "an unclassified retirement still reads DNF");
 });
 
+test("one championship point reads 1 pt, every other total keeps pts", () => {
+  const { season, cars } = tiedSeason();
+  const field = Array.from({ length: 11 }, (_, i) => ({ ...cars[0], driverId: "d" + i, code: "D" + i, classified: true }));
+  const h = bootResults({ season, cars: field });
+  h.api.buildResults(field);
+  const pts = rowsOf(h.els.resultsTable).slice(0, 11).map((row) => row.children.find((c) => c.classList.contains("res-pts")).textContent);
+  assert.deepEqual(pts.slice(8), ["2 pts", "1 pt", "0 pts"]);
+});
+
 test("a flagged finisher below the distance floor reads NC with zero points and no podium or badge", () => {
   for (const mode of ["gp", "season", "sprint"]) {
     const { season, cars } = tiedSeason();

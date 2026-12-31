@@ -45,8 +45,9 @@
 //   deleted subject): "test file deleted"; excused by a row {file, deletedFile: true, reason}
 // DELETED SUBJECT (retro #13401 A4). A removed assertion whose subject was deleted in the same diff is a deletion,
 // not a widening: listed as `deletedWithSubject`, never a finding. A subject is dead when it is a deleted file, or a
-// name a removed non-test line declared (function/class/const/let/var) that no added line re-declares and the file
-// no longer holds at HEAD; a test helper or import removed with a reference to a dead subject is dead too (fixpoint).
+// top-level or exported name a removed non-test line declared (function/class/const/let/var; the body of a file-level
+// IIFE is top level) that no added line re-declares and the file no longer holds at HEAD. A local is no subject: its
+// name in a test is a coincidence (#16084). A test helper or import removed with a reference to a dead subject is dead too (fixpoint).
 // The assertion counts only when its own removed block (the top-level statement or test( block it sat in) names a
 // dead subject: an assertion dropped while its subject lives stays "assertion removed" (rule 9).
 // In tests/data/*.json (not golden/recorded data, DATA_SKIP) a `"key": N` line whose key has a budget word
@@ -63,7 +64,8 @@
 // "test skipped"/"assertion short-circuited" row has `marker: true` and the whole added line. A row
 // with no reason, no `to`, or a ROTTEN one (its file is gone, or no longer holds `line` with `to` in it; or a
 // `removed` row the diff does not use while its file holds `line` more than `kept` times, #15589) FAILS the run whatever else changed: delete it.
-// `kept: N` (default 0) on a `removed` row is the number of identical lines the PR leaves in the file.
+// `kept: N` (default 0) on a `removed` row is the number of identical lines the PR leaves in the file: with fewer than N
+// at HEAD the row excuses nothing (#16084).
 // A row that is merely idle in this diff (it excused an earlier PR) is listed.
 import fs from "node:fs";
 import path from "node:path";
@@ -410,6 +412,38 @@ const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Path suffixes of a deleted file with at least two components (`a/b/c.js` gives `a/b/c.js`, `b/c.js`). */
 const pathKeys = (file) => { const p = file.split("/"); return p.slice(0, -1).map((_, i) => p.slice(i).join("/")); };
 
+const indentOf = (l) => /^\s*/.exec(l)[0].length;
+/** The line that opens a file-level IIFE: `const X = (function () {`, `(() => {`, `X = Object.freeze((function () {`. */
+const IIFE_OPEN = /^(?:\S.*(?:=|\|\|)\s*)?(?:Object\.freeze\()?\((?:async\s*)?(?:function\b[^(]*\([^)]*\)|\([^)]*\)\s*=>)\s*\{\s*$/;
+/** The line that encloses removed line `i` of hunk `h` (code() form): the nearest earlier one with a smaller indent, in
+ *  the hunk and then in the file at HEAD above it; "" with none. */
+function enclosing(h, i, headLines) {
+  const indent = indentOf(h.removed[i]);
+  // `+N,0` (nothing added) names the line BEFORE the deletion; otherwise N is the first added line
+  const above = headLines.slice(0, h.added.length ? Math.max(0, h.newStart - 1) : h.newStart);
+  for (const lines of [h.removed.slice(0, i), above]) {
+    const up = lines.findLast((l) => l.trim() && !/^\s*(?:\/\/|\/?\*)/.test(l) && indentOf(l) < indent);
+    if (up !== undefined) return code(up);
+  }
+  return "";
+}
+/** Column 0, or directly in a file-level IIFE's body. */
+const atFileLevel = (h, i, headLines) => indentOf(h.removed[i]) === 0 || IIFE_OPEN.test(enclosing(h, i, headLines));
+/** The object a module hands out: `return {`, `return Object.freeze({`, `module.exports = {`, `window.X = {`. */
+const API_OPEN = String.raw`(?:\breturn|\bmodule\.exports\s*=|\bwindow\.\w+\s*=)\s*(?:Object\.freeze\(\s*)?\{`;
+/** Is `name` a function or class nested in a factory (`create(G)`) that a removed line of the file handed out: in an
+ *  API object, on its line or on one of its own, or as `G.name = name`? A nested value (`const gap = 1`) never is. */
+function exportedNested(f, name, line, headLines) {
+  const n = escRe(name), c = code(line);
+  if (!new RegExp(String.raw`\b(?:function\s*\*?|class)\s*${n}(?![\w$])|(?<![\w$])${n}\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[\w$]+\s*=>)`).test(c)) return false;
+  const inApi = new RegExp(String.raw`${API_OPEN}.*(?<![\w$.])${n}(?![\w$(])`), item = new RegExp(String.raw`(?:^|[,:])\s*${n}\s*(?:,|$)`);
+  const assigned = new RegExp(String.raw`\.[\w$]+\s*=\s*${n}\s*[;,]?\s*$`), open = new RegExp(`${API_OPEN}[^}]*$`);
+  return f.hunks.some((h) => h.removed.some((r, i) => {
+    const t = code(r);
+    return inApi.test(t) || assigned.test(t) || (item.test(t) && open.test(enclosing(h, i, headLines)));
+  }));
+}
+
 /** The subjects this diff deletes: { names: Set, paths: string[] }, and `mentions(text)` -> does text name one. */
 export function deadSubjects(files, src) {
   const added = new Set();
@@ -427,9 +461,16 @@ export function deadSubjects(files, src) {
     const t = String(text), re = nameRe();
     return (re && re.test(code(t))) || paths.some((p) => t.includes(p));
   };
-  // Seed: declarations removed from non-test files.
+  // Seed: file-level or exported declarations removed from non-test files.
   for (const f of files) if (!isTestFile(f.file)) {
-    for (const h of f.hunks) for (const r of h.removed) for (const n of declaredNames(r)) if (gone(f, n)) names.add(n);
+    let head = null;
+    for (const h of f.hunks) h.removed.forEach((r, i) => {
+      const lost = declaredNames(r).filter((n) => gone(f, n));
+      if (!lost.length) return;
+      head ??= String((!f.deleted && src(f.file)) || "").split("\n");
+      const top = atFileLevel(h, i, head);
+      for (const n of lost) if (top || exportedNested(f, n, r, head)) names.add(n);
+    });
   }
   // Propagate: a test-file block removed with a dead reference kills the names it declared (helpers, imports).
   for (let grew = true; grew;) {
@@ -458,13 +499,17 @@ export function diskSource(file) {
 /** `kept` on a `removed` row: how many identical lines its PR left in the file. A whole number, 0 when absent. */
 const keptOk = (e) => e.kept === undefined || (Number.isInteger(e.kept) && e.kept >= 0);
 
-/** Does exception row `e` excuse finding `r`? The whole line and the excused value, never a substring (#10271). */
-export function rowMatches(e, r) {
+/** Copies of row `e`'s line in `text`. */
+const copiesOf = (e, text) => String(text ?? "").split("\n").filter((l) => normLine(l) === normLine(e.line)).length;
+
+/** Does exception row `e` excuse finding `r`? The whole line and the excused value, never a substring (#10271). `text`
+ *  is the file at HEAD: a `removed` row excuses only while the `kept` copies it promises are still there (#16084). */
+export function rowMatches(e, r, text) {
   if (r.deletedFile || e?.deletedFile) return !!(e?.reason && r.deletedFile && e.deletedFile === true && e.file === r.file);
   if (!e || e.file !== r.file || !e.reason || typeof e.line !== "string") return false;
   if (normLine(e.line) !== normLine(r.line)) return false;
   if (r.marker || e.marker) return r.marker === true && e.marker === true;
-  return r.removed ? e.removed === true && keptOk(e) : e.removed !== true && e.to === r.to;
+  return r.removed ? e.removed === true && keptOk(e) && copiesOf(e, text) >= (e.kept ?? 0) : e.removed !== true && e.to === r.to;
 }
 
 /** A row FAILS the run when it has no reason, names no excused value, or the tree no longer holds what it excused:
@@ -473,7 +518,7 @@ export function rowMatches(e, r) {
 export function rowRotten(e, text) {
   if (e?.deletedFile === true) return !e.reason || text != null; // the file came back: the row excuses nothing now
   if (!e?.reason || typeof e.line !== "string" || !e.line.trim() || text == null) return true;
-  const copies = () => String(text).split("\n").filter((l) => normLine(l) === normLine(e.line)).length;
+  const copies = () => copiesOf(e, text);
   // idle, with more live copies than the PR kept: the row would excuse deleting one of them (#15589)
   if (e.removed === true) return !keptOk(e) || copies() > (e.kept ?? 0);
   if (e.marker === true) return copies() === 0;
@@ -573,7 +618,7 @@ export function check(diffText, { exceptions = [], readSource = diskSource } = {
   const used = new Set();
   const findings = [], excepted = [];
   for (const r of raw) {
-    const hit = exceptions.findIndex((e) => rowMatches(e, r));
+    const hit = exceptions.findIndex((e) => rowMatches(e, r, src(r.file)));
     if (hit >= 0) { used.add(hit); excepted.push({ ...r, reason: exceptions[hit].reason }); } else findings.push(r);
   }
   // STALE fails: no reason, or rotten (the file is gone or no longer holds the excused text). An idle row that is

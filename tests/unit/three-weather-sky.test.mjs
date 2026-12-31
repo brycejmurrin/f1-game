@@ -36,6 +36,8 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   const vecs = (x, y) => nodes.filter(({ value: v }) => v?.isVector2 && v.x === x && v.y === y);
   const frame = { time: 10, cloudSpeed: 2, cloud: 0.84, stars: 1, weatherStyle };
   dome.update(frame);
+  const curtain = nodes.find(({ value }) => value === weatherStyle.curtain);
+  assert.ok(curtain, "local rain weight reaches the shader");
   const bank = nodes.find(({ value: v }) => v?.isVector4 && v.y === 0.88);
   const tint = nodes.find(({ value: v }) => v?.isVector3 && v.x === 0.8 && v.z === 1.2);
   assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(2), 0.88, 0.11, 0.94]);
@@ -49,9 +51,16 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   assert.deepEqual(drift.value.toArray(), [2, 7]);
   assert.equal(vecs(0.6, -0.8).length, 1);
   assert.equal(vecs(0, -1).length, 1);
+  for (const weight of [0.31, 0.0005, 0]) {
+    dome.update({ ...frame, cloudSpeed: 0, weatherStyle: { ...weatherStyle, curtainX: 0, curtainZ: -1, curtain: weight } });
+    assert.equal(curtain.value, weight);
+    assert.equal(vecs(0, -1).length, 1, "fading rain stays over the local cell");
+    assert.deepEqual(drift.value.toArray(), [2, 7]);
+  }
   dome.update({ ...frame, weatherStyle: { ...weatherStyle, stretch: 0.8, tower: 0.19 } });
   assert.deepEqual(bank.value.toArray(), [3 / Math.sqrt(0.8), 0.19, 0.11, 0.94]);
   dome.update({ time: 10 });
+  assert.equal(curtain.value, 0);
   assert.deepEqual(bank.value.toArray(), [0, 0, 0, 0]);
   assert.deepEqual(tint.value.toArray(), [1, 1, 1]);
   assert.deepEqual(deck.map(v => v.toArray()), [[1, 1, 1], [1, 1, 1]]);
@@ -94,6 +103,61 @@ test("twilight arch, upper night gradient and cirrus obey the sky, fog and cloud
   assert.equal(layers.lengthSq(), 0);
 });
 
+test("sunlit openings share the aerial shaft envelope and close under fog, fronts and night", (t) => {
+  const nodes = [];
+  const tsl = { ...THREE.TSL, uniform(value) {
+    const u = THREE.TSL.uniform(value);
+    nodes.push(u);
+    return u;
+  } };
+  const dome = sky(THREE, tsl, { weatherStyle: true, chunks: chunks(THREE, tsl) });
+  t.after(() => dome.dispose());
+  const style = { ...weatherStyle, shaft: 0.76, front: 0 };
+  const frame = { time: 8, cloud: 0.5, cloudSpeed: 0, sunDir: [0.6, 0.8, 0], weatherStyle: style };
+  dome.update(frame);
+  const clear = style.shaft * 0.85;
+  const light = nodes.find(({ value: v }) => v?.isVector2 && v.y === clear * 0.14).value;
+  const width = light.x;
+  assert.ok(width > 0 && width < 1);
+  dome.update({ ...frame, sunDir: [0.99, 0.15, 0] });
+  assert.ok(light.y > clear * 0.14, "low sun brightens the edges");
+  dome.update({ ...frame, fogBank: 1 });
+  assert.ok(light.x < width * 0.2);
+  style.front = 1;
+  dome.update(frame);
+  assert.deepEqual(light.toArray(), [0, 0]);
+  style.front = 0;
+  dome.update(frame);
+  assert.equal(light.x, width);
+  for (const override of [{ stars: 1 }, { weatherStyle: null }, { cloudDef: 0 }]) {
+    dome.update({ ...frame, ...override });
+    assert.deepEqual(light.toArray(), [0, 0]);
+  }
+});
+
+test("local haze and grid light follow the camera, with no history across sector or circuit cuts", () => {
+  const track = { def: { id: "spa" }, n: 4, total: 5000,
+    px: [0, 700, 1200, 500], py: [25, 0, 80, 45], pz: [0, 0, 900, 800] };
+  const G = { track, frameSky: { stars: 1, rainBand: 1 }, clamp: (v, a, b) => Math.min(b, Math.max(a, v)) };
+  const { weatherStyle } = globalThis.TLXUtil.createWeather(G);
+  const at = (x, z) => {
+    G.camEye = [x, 4, z];
+    return { ...weatherStyle() };
+  };
+  const grid = at(0, 0), hollow = at(700, 0), ridge = at(1200, 900);
+  assert.ok(hollow.humidity > ridge.humidity && hollow.mist > ridge.mist);
+  assert.ok(hollow.tintR < ridge.tintR);
+  assert.ok(grid.glow > ridge.glow);
+  assert.deepEqual(at(700, 0), hollow);
+  assert.deepEqual(at(0, 0), grid);
+  assert.ok(Math.abs(at(-549, 0).glow - at(-551, 0).glow) < 0.00001);
+  G.track = { ...track, def: { id: "singapore" }, py: [0, 0, 0, 0] };
+  assert.equal(at(700, 0).humidity, at(1200, 900).humidity);
+  assert.ok(at(0, 0).tintR > at(1200, 900).tintR);
+  G.track = track;
+  assert.deepEqual(at(0, 0), grid);
+});
+
 for (const vol of [false, true]) test(`weather sky builds for both backends, volumetric = ${vol}`, async (t) => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
@@ -118,4 +182,63 @@ for (const vol of [false, true]) test(`weather sky builds for both backends, vol
     assert.match(builder.fragmentShader, /0\.032/, "rain veil");
     assert.doesNotMatch(builder.fragmentShader, /NaN|undefined/);
   }
+});
+
+test("every circuit has a distinct downpour palette at each time and resets on clearing", () => {
+  const G = { clamp: (x, a, b) => Math.max(a, Math.min(x, b)), frameSky: {} };
+  const { weatherStyle } = globalThis.TLXUtil.createWeather(G);
+  const files = fs.readdirSync(path.join(ROOT, "js/circuits")).filter(f => f.endsWith(".js"));
+  const palette = s => [s.tintR, s.tintG, s.tintB];
+  for (const sky of [{}, { firstLight: 1 }, { lastLight: 1 }, { stars: 1 }]) {
+    const rain = new Set(), storms = new Set();
+    for (const file of files) {
+      G.track = { def: { id: file.slice(0, -3) } };
+      G.frameSky = { ...sky };
+      const clear = palette(weatherStyle());
+      for (const weight of [0.25, 0.5, 0.75, 1]) {
+        G.frameSky.rainBand = weight;
+        assert.equal(weatherStyle().downpour, weight);
+        assert.ok(palette(weatherStyle()).every(v => v >= 0.6 && v <= 1.4));
+      }
+      const shower = palette(weatherStyle());
+      rain.add(shower.join("/"));
+      G.frameSky.stormFront = 1;
+      const storm = palette(weatherStyle());
+      assert.notDeepEqual(shower, storm, file);
+      storms.add(storm.join("/"));
+      G.frameSky = { ...sky };
+      assert.deepEqual(palette(weatherStyle()), clear);
+      assert.equal(weatherStyle().downpour, 0);
+    }
+    assert.equal(rain.size, files.length);
+    assert.equal(storms.size, files.length);
+  }
+});
+
+test("rain adds no lamp hue to the tint, warms dusty circuits and greens humid ones", () => {
+  const G = { clamp: (x, a, b) => Math.max(a, Math.min(x, b)), frameSky: {} };
+  const { weatherStyle } = globalThis.TLXUtil.createWeather(G);
+  let compared = 0;
+  for (const id of ["singapore", "vegas", "spa", "bahrain", "monaco"]) {
+    G.track = { def: { id } };
+    const at = sky => { G.frameSky = sky; const s = weatherStyle(); return [s.tintR, s.tintG, s.tintB]; };
+    const day = at({}), wetDay = at({ rainBand: 0.5 }), night = at({ stars: 1 }), wetNight = at({ stars: 1, rainBand: 0.5 });
+    for (let i = 0; i < 3; i++) {
+      if ([day, wetDay, night, wetNight].some(c => c[i] <= 0.6 || c[i] >= 1.4)) continue;
+      compared++;
+      assert.ok(Math.abs((wetDay[i] - day[i]) - (wetNight[i] - night[i])) < 1e-9, `${id} channel ${i}`);
+    }
+  }
+  assert.ok(compared >= 10, `${compared} unclamped channels`);
+  const shift = id => {
+    G.track = { def: { id } };
+    G.frameSky = {};
+    const { tintR, tintG } = weatherStyle();
+    G.frameSky = { rainBand: 1 };
+    const s = weatherStyle();
+    return [s.tintR - tintR, s.tintG - tintG];
+  };
+  const desert = shift("bahrain"), forest = shift("sepang");
+  assert.ok(desert[0] > 0, `Bahrain red ${desert[0]}`);
+  assert.ok(forest[0] < 0 && forest[1] > desert[1] + 0.05, `Sepang ${forest}, Bahrain ${desert}`);
 });

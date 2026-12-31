@@ -139,6 +139,22 @@ test("set variable: own code gets the label, fork code falls back", () => {
   assert.equal(resolve(ci, { event: "push", vars: { APEX_BROWSER_RUNNER: "x" } }), "ubuntu-24.04", "the two variables are separate");
 });
 
+// #16089: admission follows runs-on. A shard on the shared Linux pool needs a successful `queue`; only a dispatch on
+// another runner may skip it.
+test("browser-group: queue admission is required exactly when the shards run on the shared Linux pool", () => {
+  const { queue, group } = workflows.find((w) => w.file === "browser-group.yml").doc.jobs;
+  const starts = (ctx, result) => resolve(group.if.replace("!cancelled()", "true").replace(/\bneeds\.queue\.result\b/g, JSON.stringify(result)), ctx);
+  for (const event of ["schedule", "workflow_dispatch"]) for (const label of ["", "ubuntu-latest", "trial-2vcpu"]) {
+    const ctx = { event, vars: { APEX_BROWSER_RUNNER: label } }, why = `${event} "${label}"`;
+    const shared = resolve(group["runs-on"], ctx).startsWith("ubuntu-");
+    assert.equal(shared, event === "schedule" || label !== "trial-2vcpu", why);
+    assert.equal(resolve(queue.if, ctx), shared, `${why}: queue runs`);
+    assert.equal(starts(ctx, "success"), true, `${why}: admitted`);
+    assert.equal(starts(ctx, "failure"), false, `${why}: deferred`);
+    assert.equal(starts(ctx, "skipped"), !shared, `${why}: skipped admission`);
+  }
+});
+
 test("browser-group: a fork `pr` is refused before checkout on a trial runner", () => {
   const wf = workflows.find((w) => w.file === "browser-group.yml").doc;
   // Schedule (#7473 Q1=A) runs on the default branch only, and runs-on reads

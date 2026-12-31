@@ -22,6 +22,7 @@ function deps({ logs, pids }) {
       livePid: () => pids[Math.min(p++, pids.length - 1)],
       mtime: () => 0,
       start: () => ({ pid: 77 }),
+      alive: () => true,
       sleep: async () => { t += 1000; },
       now: () => t,
       timeoutMs: 10_000,
