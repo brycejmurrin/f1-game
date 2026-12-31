@@ -100,13 +100,14 @@ top-down and stops at the first row the counts refuse; the status page prints th
    TASKs. A finisher (`finisher: true` with `finishLine`, one line naming what is left to do) only finishes an open PR
    whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
    `admitOverride {words, at}` (his N wins) and launch, never ask again. `brief.mjs render --admit 0` refuses the rest.
-4. **Hunters**: on request only (D-#13312): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
+4. **Hunters**: on request (D-#13312), or at night from [routines.md](routines.md) §NIGHT within its caps
+   (D-#16076). By day: Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
    The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`
    [hunter.md](../../fleet/references/hunter.md) §Slice kind). The newest escape trace (`TASK retro-escape-<window>`,
    fleet retro.md §Escape trace) names which kinds come first.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
-6. **Planner**: on request only (D-#13312), as row 4; one per named staging issue. Its spec is
+6. **Planner**: as row 4 (D-#13312), §NIGHT included; one per named staging issue. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
 7. **Surveyor**: on request only (D-#13312), as row 4 (a UI PR merged since the last gallery is a signal to cite).
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
