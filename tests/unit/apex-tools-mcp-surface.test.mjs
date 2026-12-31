@@ -309,7 +309,7 @@ test('capture pilot stays on its worker while the local browser queue is occupie
     checkout = '5375bf6a6263a0717c0f0cd474df64ead173791d';
     assert.equal((await call('start', {requestId})).structuredContent.jobId, jobId);
     assert.deepEqual(remoteCalls.at(-1).arguments, {
-      kind: 'capture_shot', track: 'bahrain', frac: 0.2, view: 'park', backend: 'webgl2',
+      kind: 'capture_shot', track: 'bahrain', frac: 0.2, view: 'park', raceCamera: 'helmet', backend: 'webgl2',
       gpu: 'swiftshader', width: 320, height: 180, timeoutS: 90, requestId,
     });
     await call('status', {requestId});

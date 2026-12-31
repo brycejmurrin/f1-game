@@ -1230,6 +1230,99 @@ test("a teammate's derived field body is byte-identical to its own full build, e
   }
 });
 
+// #15701: on TLX those two seats are one draw. The real Car3D says which streams differ; CarDraw pairs on exactly that.
+test("#15701: every team's two seats differ in colour alone, so all 11 can share one draw", () => {
+  const { Car3D, Teams, Parts, Liveries } = realCar3d("");
+  for (const team of Teams.LIST.filter((t) => Teams.isReal(t))) {
+    const liv = Liveries.forTeam(team)[0], [a, b] = team.drivers, seats = new Map([[b.num, null]]);
+    const first = Car3D.build(liv.c1, liv.c2, { livery: liv, teamId: team.id, num: a.num, parts: Parts.getVisualTiers(Parts.getFactorySetup(team), team), noWheels: true, field: true, seats });
+    for (const k of ["pos", "nrm", "mat", "idx"]) assert.deepStrictEqual(seats.get(b.num)[k], first[k], team.id + " " + k);
+  }
+});
+// CarDraw over a build whose streams a test can bend; `bend(seat)` edits the derived seat's data, or returns null to refuse it.
+function pairField({ coalesce = true, bend = (s) => s } = {}) {
+  const v = carDrawVm(), build = v.ctx.Car3D.build;
+  const data = (o) => Object.assign(o, { pos: [0, 0, 0], nrm: [0, 1, 0], mat: [20], idx: [0, 0, 0], col: [o.num, 0, 0] });
+  v.ctx.Car3D.build = (c1, c2, o) => {
+    const out = data(build(c1, c2, o));
+    if (o.seats) for (const [n, s] of o.seats) o.seats.set(n, s && bend(data(s)));
+    return out;
+  };
+  v.G.gfx.coalesce = coalesce;
+  v.G.teamIdx = 3; v.G.driverIdx = 0;
+  const cars = v.field((c, i) => 3000 - 9 * i), paint = { roughness: 0.3, carFinish: true };
+  v.carDraw.warmCarAssets();
+  const shoot = () => cars.filter((c) => !c.isPlayer).map((c) => { const m = v.carDraw.teamBodyMesh(c.team, c); return { c, m, o: v.carDraw.bodyOpt(m, paint) }; });
+  return { v, cars, paint, shoot, draws: (r) => new Set(r.map((x) => x.o.pairBase || x.m)).size };
+}
+test("#15701: 21 rivals' near bodies are 11 draws, each bag naming its own team's two meshes and today's paint", () => {
+  const { paint, shoot, draws } = pairField(), rows = shoot();
+  assert.equal(rows.length, 21);
+  assert.equal(draws(rows), 11, "ten pairs and the player's teammate");
+  for (const { c, m, o } of rows) {
+    if (o === paint) continue;
+    assert.ok(m === o.pairBase || m === o.pairAlt); assert.equal(o.pairBase.team, c.team.id); assert.equal(o.pairAlt.team, c.team.id);
+    assert.equal(o.coalesce, true); assert.equal(o.roughness, 0.3);
+  }
+  assert.equal(rows.filter((r) => r.o === paint).length, 1);
+  paint.roughness = 0.6;
+  const again = shoot();
+  assert.deepEqual(again.map((r) => r.o === rows.find((q) => q.c === r.c).o), again.map(() => true), "no bag is minted per frame");
+  assert.equal(again[0].o.roughness, 0.6, "and the weather's paint still reaches it");
+  assert.deepEqual(paint, { roughness: 0.6, carFinish: true }, "the frame's paint is never written");
+});
+test("#15701: another shape, another surface map, a refused seat, a freed mesh or another backend: the plain body draw", () => {
+  const plain = (opts, why) => { const f = pairField(opts), r = f.shoot(); assert.equal(f.draws(r), 21, why); assert.ok(r.every((x) => x.o === f.paint), why); };
+  plain({ coalesce: false }, "GLX / WGX: the caller's own bag");
+  plain({ bend: () => null }, "an \"auto\" T-cam: no derived seat");
+  for (const k of ["pos", "nrm", "mat", "idx"]) plain({ bend: (s) => { s[k] = s[k].map((x) => x + 1); return s; } }, "another " + k);
+  plain({ bend: (s) => { s.idx = s.idx.concat(0, 0, 0); return s; } }, "more triangles");
+  const f = pairField(), rows = f.shoot(), hit = rows.find((r) => r.o !== f.paint), { pairBase, pairAlt } = hit.o;
+  f.v.carDraw.invalidateFactoryMeshCaches();
+  assert.equal(f.v.carDraw.bodyOpt(pairBase, f.paint), f.paint, "a freed pair never comes back"); assert.equal(f.v.carDraw.bodyOpt(pairAlt, f.paint), f.paint);
+});
+test("#15701: a car with its own build or paint never pairs with a teammate who differs", () => {
+  const f = pairField(), r = f.shoot().find((x) => x.o !== f.paint), mate = f.cars.find((c) => c !== r.c && c.team === r.c.team);
+  mate.visualSetup = Object.assign({}, WORKS, { aero: "other" }); mate.visStamp = "other"; mate.visPaint = "other:" + mate.num;
+  const m = f.v.carDraw.teamBodyMesh(mate.team, mate);
+  assert.ok(m !== r.o.pairBase && m !== r.o.pairAlt); assert.equal(f.v.carDraw.bodyOpt(m, f.paint), f.paint);
+});
+
+// #15701 member 2: cars that BRAKE at speed (the census parks its field, so it never drew one).
+test("#15701: a field under braking is one run of spin discs, then one of rings, each wheel's glow as GLX draws it", () => {
+  const shoot = (coalesce) => {
+    const v = carDrawVm(); v.G.gfx.coalesce = coalesce;
+    const cars = v.field(() => 0).slice(0, 4), out = [];
+    v.G.gfx.draw = (mesh, m, o) => { if (mesh && /SpinDisc|BrakeRing/.test(mesh.carMesh)) out.push({ k: mesh.carMesh, m: Array.from(m).join(), em: o.emissive, al: o.alpha, fade: !!o.fade }); };
+    v.carDraw.beginDecals();
+    cars.forEach((c, i) => {
+      c.speed = 70; c.wheelLock = 0; c.wheelPhase = 0; c.brakeHeat = 0.2 + 0.2 * i; delete c._lodTier;
+      v.ctx.FieldLod.tier(100, undefined, c);
+      v.carDraw.drawPlayerWheels(c, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3 * i, 1, 10, 1), 1 / 30, {});
+    });
+    const early = out.length;
+    v.carDraw.flushRings();
+    const first = out.slice(); v.carDraw.flushRings();
+    assert.equal(out.length, first.length, "a second flush replays nothing");
+    return { early, first };
+  };
+  const glx = shoot(undefined), tlx = shoot(true);
+  assert.equal(glx.early, glx.first.length, "GLX / WGX: per car, as before");
+  assert.equal(tlx.early, 0); assert.ok(glx.first.every((d) => !d.fade) && tlx.first.every((d) => d.fade));
+  assert.equal(tlx.first.filter((d) => d.k === "getBrakeRing").length, 16); assert.equal(new Set(tlx.first.filter((d) => d.k === "getBrakeRing").map((d) => d.al)).size, 4);
+  assert.equal(tlx.first.filter((d, i, a) => !i || a[i - 1].k !== d.k).length, 2, "two meshes in two unbroken runs, discs first");
+  assert.equal(tlx.first[0].k, "getSpinDisc");
+  const key = (d) => [d.k, d.m, d.em, d.al].join("|");
+  assert.deepEqual(tlx.first.map(key).sort(), glx.first.map(key).sort(), "the same wheels, matrices, glow and alpha");
+});
+test("#15701: a frame that threw before its flush leaves no ring for the next one (#11605)", () => {
+  const v = carDrawVm(); v.G.gfx.coalesce = true;
+  const c = v.field(() => 0).find((x) => !x.isPlayer); c.brakeHeat = 1; v.ctx.FieldLod.tier(100, undefined, c);
+  v.carDraw.drawPlayerWheels(c, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 10, 1), 1 / 60, {});
+  v.carDraw.beginDecals(); v.rec.draws.length = 0; v.carDraw.flushRings();
+  assert.equal(v.rec.draws.length, 0);
+});
+
 // (2) THE WARM: a 22-car race entry builds the field's bodies once per TEAM
 // (+ the player's own), and every rival still draws its own mesh and number.
 test("race entry's warm builds one field body per team, each seat its own mesh", () => {

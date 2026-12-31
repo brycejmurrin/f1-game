@@ -71,12 +71,12 @@ each door belongs to is `DESTINATION_GROUPS` in `js/ui/title-menu.js`, and
 
 | Row | Doors (button id) | Destination |
 |---|---|---|
-| `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily` | Career slot picker; the saved career hub / Daily / last picker; today's Daily time trial |
+| `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily`, `#mb-evening`, `#mb-weekly` | Career slot picker; the saved career hub / Daily / last picker; today's Daily time trial; the evening run and weekly cup time trials |
 | `#menu-primary` (Play) | `#mb-race`, `#mb-tt`, `#mb-vs`, `#mb-season`, `#mb-practice` | One GP, time trial, friend lobby, championship, practice goals |
 | `#menu-garage` | `#mb-garage` | Car setup/customisation |
 | `#menu-explore` (Watch & Explore) | `#mb-watch`, `#mb-data`, `#mb-learn` | WATCH & DRIVE in Data Hub, Data Hub, on-demand lesson dialog |
 | `#menu-create` (Create) | `#mb-photo`, `#mb-designer`, `#mb-visual` | Photo Studio; Track Designer; Settings on VISUAL STUDIO |
-| `#menu-secondary` (Utilities) | `#mb-standings` (standalone season only), `#mb-settings`, `#mb-phonepad`, `#mb-steerphone`, `#mb-help`, `#mb-saves` | Standings, Settings, use this device as a controller, pair a phone, How to Play, Saves & Data |
+| `#menu-secondary` (Utilities) | `#mb-standings` (standalone season only), `#mb-settings`, `#mb-phonepad`, `#mb-steerphone`, `#mb-help`, `#mb-saves`, `#mb-paddock` | Standings, Settings, use this device as a controller, pair a phone, How to Play, Saves & Data, the Paddock mini-league |
 
 `#mb-visual` and `#mb-saves` are Settings shortcuts (`TitleMenu` `wireShortcuts`
 → `SettingsNav.showDirect`). The initial coarse-pointer check in `index.html`
@@ -100,13 +100,14 @@ in `index.html`. `#dlg-settings` shows the breadcrumb of page titles.
 | Controls | `#pm-open-controls` | `#pm-panel-controls` | CONTROLS | Feel/tilt, steering input, throttle, left-handed, tilt and stick calibration, phone pairing (`#pm-phonepad`, `#pm-phonepad-go`), key and controller bindings, wheel setup |
 | Driving Aids | `#pm-open-driving` | `#pm-panel-driving` | DRIVING AIDS | Presets (ROOKIE / RELAX / STANDARD / PRO), driving help, steer assist, haptics, gears, active aero, driving coach, braking cues |
 | HUD & Camera | `#pm-open-display` | `#pm-panel-display` | HUD & CAMERA | HUD on/style/layout, map, gaps, mirror, racing-line colour/opacity, HUD/button size and opacity, panel opacity (`#pm-panelopacity`) |
-| Appearance | `#pm-open-appearance` | `#pm-panel-appearance` | APPEARANCE | `AppearanceStudio` (`js/ui/appearance-studio.js`): presets, profiles, MENU CUSTOMIZATION (`#pm-tl-edit` EDIT MAIN MENU, TITLE SCREEN fold), RACE HUD accents, Home scene; then the per-screen folds |
+| Appearance | `#pm-open-appearance` (also `#pm-open-screen-layouts`, a jump to its screen arranger) | `#pm-panel-appearance` | APPEARANCE | `AppearanceStudio` (`js/ui/appearance-studio.js`): presets, profiles, MENU CUSTOMIZATION (`#pm-tl-edit` EDIT MAIN MENU, TITLE SCREEN fold), RACE HUD accents, Home scene; then the per-screen folds |
 | Accessibility | `#pm-open-a11y` | `#pm-panel-a11y` | ACCESSIBILITY | Motion, keyboard focus and colourblind cues, built at runtime by `js/ui/a11y-opts.js` |
 | Music & Sound | `#pm-audio` | `#audioset` | MUSIC & SOUND | Music (source, transport), sound effects and menu sounds, team radio and spotter, Spotify (`#spotifypanel`) |
 | Saves & Data | `#pm-open-files` | `#pm-panel-files` | SAVES & DATA | Settings export/import/reset (`js/ui/settings-export.js`), save health (`js/ui/save-health.js`), Daily history |
 | Graphics | `#pm-open-graphics` | `#pm-panel-graphics` | GRAPHICS | `#pm-display-adv` renderer fold: resolution, fullscreen/install, upscale, occlusion, debris, ambient occlusion, god-rays, background build, renderer and preset |
 | Visual Studio | `#pm-open-visual` | `#pm-panel-visual` | VISUAL STUDIO | The tuner doors `#pm-lighting`, `#pm-camtune`, `#pm-flyby` (race only) and `#pm-garrival` |
 | Progress | `#pm-open-progress` | `#pm-panel-progress` | PROGRESS | Licence badges |
+| About & Credits | `#pm-open-credits` | `#pm-panel-credits` | ABOUT & CREDITS | Data sources, licences and notices |
 
 Sub-page and session pages (no index door):
 
@@ -428,6 +429,7 @@ definition explicitly sets `gate: false`. "Element" is the shell tag in
 | `#photo-studio` | div | yes | Photo Studio |
 | `#datahub` | dialog | yes | Data and telemetry hub |
 | `#learn` | JS (`js/ui/learn-door.js`) | yes | LEARN |
+| `#trophy-cabinet` | JS (`js/career/licence.js`) | yes | Trophy cabinet |
 | `#trackdesigner` | dialog | yes | Track designer (custom circuits) |
 
 `#overlay` is non-gating because no car is being driven while the title is

@@ -149,7 +149,8 @@ closure.
 
 1. Flush deferred `forestEdge` foliage, then `plantRoadsideTrees()`.
 2. Mast lamp merge; bridge pillars.
-3. Seal / diagnostics; **`SceneryPits.build` last**.
+3. Seal / diagnostics; **`SceneryPits.build`** after all circuit scenery and dressing;
+   festive lights and the small-batch fold run after it.
 4. Return `{ out, glass, water }` for upload.
 
 ---
@@ -162,6 +163,7 @@ closure.
 | `scenery/nature.js` | `SceneryNature` | `anchor`, trees (`pine`/`tree`/`palm`/…), `mountain`/`ridge`, `grandstand*`, `forestEdge`, `bush`/`hedge` |
 | `scenery/structures.js` | `SceneryStructures` | **`along`**, `wall`/`fence`/`guardrail`/`tyreWall`, `gantry`, bleachers/terraces, signs |
 | `scenery/city.js` | `SceneryCity` | `building`, `tower`, `billboard`, `neonTower`, houses / motorhomes |
+| `scenery/stands.js` | `SceneryStands` | bleacher, scaffold, terrace and tiered-bowl spans, crowd banks, grandstands |
 | `scenery/identity.js` | `SceneryIdentity` | Portals, flood masts, canopies, runoff aprons, kerb strips, broadcast compounds |
 | `scenery/data.js` | `TrackSceneryData` | `FURN_DEF`, `STAND_*`, `THEME_DEF`, colour packs |
 | `scenery/themes.js` | `SceneryThemes` | Theme palette / spacing / budgets |
@@ -332,7 +334,9 @@ See [BUGS.md](BUGS.md) §Scenery for the shortlist. Headline traps:
 4. **On-road cull is silent for raw primitives** — composites `Log.warn`;
    primitives only increment a cull count.
 5. **`RAW.*` bypasses footprint guards** — only behind shells.
-6. **LIST mapper omissions** — new def keys must be copied in `tracks.js`.
+6. **LIST mapper omissions** — new def keys must be copied in `fromRaw`
+   (`js/track/core/def.js`); a key not copied reads `undefined`, or must be listed in
+   `ENGINE_ONLY` in `tests/unit/circuit-def-fields.test.mjs`.
 7. **Foliage deferred after `scenery()`** — intentional (barrier index).
 
 ---

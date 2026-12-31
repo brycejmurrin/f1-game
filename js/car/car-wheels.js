@@ -917,24 +917,26 @@ const CarWheels = (function () {
     const _ringOpts = { emissive: 0, roughness: 0.9, specular: 0, alpha: 1, noAlphaWrite: true };
     // Deferred wheel/ring queues for drawPlayerWheels — the _shadowMats/_decalMats
     // shape (parallel arrays, Float32Array(16) pool grown on demand, counter reset
-    // by the consumer). Bounded at 4 each: one car's wheels, drained before return.
+    // by the consumer). One car's wheels, drained before return; the ring queue holds the field's on TLX (flushRings).
     const _wq = [], _wqMesh = [], _rq = [], _rqEmis = [], _rqAlpha = [], _rqMesh = [];
     let _wqN = 0, _rqN = 0;
+    const _ringRun = Object.assign({ coalesce: true, fade: true }, _ringOpts);   // TLX: emissive and alpha per instance
     // R1 (perf hunt 3): on a backend that coalesces (TLX: gfx.coalesce) the OPAQUE wheel layers go out
     // through a sibling of the caller's bag carrying `coalesce`, and the backend draws each wheel mesh
     // of the field as one instanced run. The sibling is refreshed per call (game.js moves emissive per
     // frame) and is never handed to GLX/WGX, whose draws stay exactly as they were. Rings and spin discs
-    // (alpha < 1) keep the plain _ringOpts path.
+    // (alpha < 1) go out through _ringRun instead (flushRings).
     // Refreshed BY NAME: `for (k in o) s[k] = o[k]` boxed every fractional number on every draw (#15551). The names
     // are every field TLX reads off a draw's options (tlx-hunt3.test.mjs checks them against tlx.js and tsl-lit.js).
     // Not Object.create(o): TLX's materialFor mints with Object.assign, which takes own keys only. The paint-only
     // numbers are read under carFinish and nowhere else: read by name for a wheel bag too, V8 merges "number or
     // undefined" and boxes all three. A bag with one of them and no carFinish (none today) takes the keyed copy.
     const _coSib = new WeakMap();
-    function coOpt(o) {
+    // `per`: a sibling of its own for one owner (car-draw.js bodyOpt adds a pair's meshes to it).
+    function coOpt(o, per) {
       if (!o || V.gfx.coalesce !== true || (o.alpha !== undefined && o.alpha < 1)) return o;
-      let s = _coSib.get(o), v;
-      if (!s) { s = Object.assign({}, o); s.coalesce = true; _coSib.set(o, s); return s; }
+      let s = _coSib.get(per || o), v;
+      if (!s) { s = Object.assign({}, o); s.coalesce = true; _coSib.set(per || o, s); return s; }
       s.roughness = o.roughness; s.metalness = o.metalness; s.specular = o.specular; s.emissive = o.emissive;
       if (o.carFinish) { s.clearcoat = o.clearcoat; s.carPaint = o.carPaint; s.sparkle = o.sparkle; }
       else if ("clearcoat" in o || "carPaint" in o || "sparkle" in o) for (const k in o) if (k !== "coalesce") s[k] = o[k];
@@ -1139,7 +1141,9 @@ const CarWheels = (function () {
       Particles.flare(W[12] + W[0] * tx, W[13] + W[1] * tx, W[14] + W[2] * tx, 0.16 + 0.10 * heatF, 2.4, 0.85, 0.22, flareA);
     }
     function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {
-      _wqN = _rqN = _cqN = 0;   // reset at ENTRY, not exit: a throw mid-flush never replays a stale queue (#11605)
+      _wqN = _cqN = 0;   // reset at ENTRY, not exit: a throw mid-flush never replays a stale queue (#11605)
+      const run = V.gfx.coalesce === true;
+      if (!run) _rqN = 0;   // the field's queue: beginRings, once a frame
       const far = !c.isPlayer && !bare && FieldLod.farWheels(c) ? getFarWheels() : null;
       const wm = far || (c.isPlayer ? getPlayerWheelMeshes(c) : getFieldWheelMeshes(c.team, c));
       if (!wm) return;   // a pair that failed to upload (lost context): nothing to draw, retried next frame
@@ -1287,8 +1291,16 @@ const CarWheels = (function () {
         for (let i = 0; i < _cqN; i++) V.gfx.draw(compoundRing, _cq[i], wo);
       }
       // Run 2: the blended rings, after every opaque wheel of this car.
-      const ro = _ringOpts;
-      for (let i = 0; i < _rqN; i++) {
+      if (!run) flushRings();
+    }
+    // THE FIELD'S SPIN DISCS AND BRAKE RINGS AS TWO RUNS (#15701): on TLX they wait for the end of the car loop
+    // (game.js), discs first, because a hot ring reads over its own wheel's disc. GLX / WGX flush per car, in order.
+    function beginRings() { _rqN = 0; }
+    function flushRings() {
+      const n = _rqN, run = V.gfx.coalesce === true, ro = run ? _ringRun : _ringOpts;
+      _rqN = 0;
+      for (let rings = run ? 0 : 1; rings < 2; rings++) for (let i = 0; i < n; i++) {
+        if (run && !_rqMesh[i] !== !!rings) continue;
         ro.emissive = _rqEmis[i]; ro.alpha = _rqAlpha[i];
         V.gfx.draw(_rqMesh[i] || getBrakeRing(), _rq[i], ro);
       }
@@ -1303,7 +1315,7 @@ const CarWheels = (function () {
       playerWheelId = vt._ids ? vt._ids.wheels : "standard";
       playerWheelVisual = vt._visual && vt._visual.wheels || null;
     }
-    return { WHEELS, coOpt, ringOpts: _ringOpts, setPlayer, freeWheelPair, getFieldWheelMeshes, freeWheelCaches,
+    return { WHEELS, coOpt, ringOpts: _ringOpts, ringRun: _ringRun, beginRings, flushRings, setPlayer, freeWheelPair, getFieldWheelMeshes, freeWheelCaches,
       advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, steerFrac };
   }
 

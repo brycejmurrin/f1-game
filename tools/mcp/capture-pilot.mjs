@@ -21,7 +21,7 @@ function tool(action, description, properties = {}, required = []) {
 
 const TOOLS = new Map([
   tool('worker_status', 'Inspect the dedicated capture worker and check its pinned checkout.'),
-  tool('start', 'Start the 90-second Bahrain capture on the dedicated worker. Recover a lost reply by requestId.', {requestId}, ['requestId']),
+  tool('start', 'Start the 90-second Bahrain capture (park placement, helmet camera) on the dedicated worker. Recover a lost reply by requestId.', {requestId}, ['requestId']),
   tool('status', 'Read a pilot capture by jobId or recover a start by requestId. With jobId, image:true retrieves the PNG.', {
     jobId, requestId, image: {type: 'boolean'},
   }),
@@ -181,7 +181,7 @@ export function createCapturePilot(endpoint, checkout = process.env.APEX_CAPTURE
               }
             }
             const result = await callApex('apex_job_start', {
-              kind: 'capture_shot', track: 'bahrain', frac: 0.2, view: 'park', backend: 'webgl2',
+              kind: 'capture_shot', track: 'bahrain', frac: 0.2, view: 'park', raceCamera: 'helmet', backend: 'webgl2',
               gpu: 'swiftshader', width: 320, height: 180, timeoutS: 90, requestId: args.requestId,
             });
             if (fresh && (result.structuredContent?.reused || result.structuredContent?.error === 'job_request_conflict')) {

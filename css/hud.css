@@ -693,7 +693,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
 .hud-gaps > div[data-pit]::after { content: " " attr(data-pit); font-size: 0.85em; color: var(--dim); }
 .hud-gaps > div[data-pit="IN"]::after { color: var(--you); }
 #hud-tyre-bar {
-  flex: 1; height: 14px;
+  flex: 1; height: max(14px, var(--fs-micro));   /* a shrunk band lifts the laps text past 14px, and the bar cut "30L" */
   background: var(--plate-strong);
   border: 1px solid var(--plate-line);
   border-radius: var(--r-sm);
@@ -1471,6 +1471,11 @@ body:not([data-hud-arrange]) :is(#lights, #announce) { pointer-events: none; }
    looks for the start: 4, 3, 2, 1, GO (js/race/real-race.js via G.handoverCount).
    No node of its own (the shell is at its node ceiling): the lamps step aside and
    the plate's ::after carries the number. */
+/* A standing restart shows the RED FLAG chip with the lamps: chip and radio card step under the plate, through the strip edge both clear (#15752). */
+body { --gaps-b0: var(--hud-gaps-b, 0px); --lamp-d: max(26px, 2.1vw); }
+body[data-red-restart] :is(#hud-flag:not([data-hl]), #announce) {
+  --hud-gaps-b: max(var(--gaps-b0), calc((18svh + var(--sat)) / var(--hud-z) + var(--lamp-d) + var(--gap) * 7 / 3));
+}
 #lights.count .light { display: none; }
 #lights.count::after {
   content: attr(data-count);
@@ -1767,6 +1772,7 @@ body:has(> #pmsettings:not([hidden]) > :where(#pmsettings-inner) > :where(#pm-se
   scale: var(--hl-s, 1);
   transform-origin: var(--hl-o, center);
 }
+#minimap[data-hl-keep] { scale: calc(var(--hl-s, 1) * var(--hud-clear-s, 1)); }   /* keepUser's temporary shrink off manual shifts */
 /* Phone chase only (#10854). The remainder after the gearbox slide stops at
    the steer dock. Desktop and the other readouts stay on the rule above, so
    a stale --hud-speed-gap cannot move them. Specificity beats the :is(#hud-speed)

@@ -540,6 +540,8 @@ const HudFit = (function () {
     // is the dock anchor (it grows right); the cluster grows about its centre.
     // Widths are divided back out of the zoom painted now, so the answer does
     // not chase itself. Hidden TYRES (TIMING, COMPACT, cockpit) leave the cap.
+    // A helmet seed (data-hl-bottom) left the dock for the top of the view, so the cluster cannot meet it: judged
+    // at its un-moved home, the pit cue shrank the whole band to 0.41 just as the pit call lit (#15752).
     // The unit harness has no visible #hud-tyre, so this stays a no-op there.
     if (!Dom.isDesktop() && fitLets._hudBottom && fitLets._hudBottom.children) {
       const zNow = zoomDiv(fitLets._hudBottom, zBotPub);
@@ -547,7 +549,7 @@ const HudFit = (function () {
       // grow about the cluster's centre. Live rects (layoutRect): writes may sit between here and span().
       const { lo, hi } = spanBox(fitLets._hudBottom, (c) => c.id === "hud-tyre", layoutRect, false);
       const tyreEl = els.tyre;
-      const tyreR = tyreEl && !capManual(tyreEl) && !tyreEl.hidden ? layoutRect(tyreEl) : null;
+      const tyreR = tyreEl && !capManual(tyreEl) && !tyreEl.hasAttribute?.("data-hl-bottom") && !tyreEl.hidden ? layoutRect(tyreEl) : null;
       if (hi > lo && tyreR && tyreR.width && zNow) {
         const cW = (hi - lo) / zNow, tW = tyreR.width / zNow, cMid = (lo + hi) / 2;
         const denom = cW / 2 + tW;

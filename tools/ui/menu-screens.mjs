@@ -40,6 +40,11 @@ export function monzaLive() {
     && document.body.classList.contains("in-race") && (!res || res.hidden);
 }
 
+function clearSoftCanvas() {
+  const c = document.getElementById("game-soft");
+  if (c) c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+}
+
 // ONE Monza build per sweep (#13769): a cell after another in-race cell finds the
 // race still live (menu-capture closes only the in-race layers between them) and
 // reuses it; a cold page or a finished race builds it. Every `liveRace` screen
@@ -47,7 +52,7 @@ export function monzaLive() {
 export async function enterMonza(p, timeout = 40000, laps = null) {
   const live = await p.evaluate(monzaLive);
   // The sweep is headless: a picture an earlier cell rendered (racehud-night) would stay behind every later one.
-  if (!live) await p.evaluate(() => { const c = document.getElementById("game-soft"); if (c) c.getContext("2d")?.clearRect(0, 0, c.width, c.height); });
+  if (!live) await p.evaluate(clearSoftCanvas);
   if (!live) await p.evaluate(async (n) => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier", laps: n }); }, laps);
   await p.waitForFunction(() => window.__apex.info().track === "monza", null, { polling: 100, timeout });
   await p.evaluate(restoreCamera);
@@ -95,6 +100,56 @@ export function restoreMetrics() {
   const [on, page] = JSON.parse(was);
   GameMetrics.set(on); GameMetrics.setPage(page);
   sessionStorage.removeItem("mmMetrics");
+}
+
+/** In-page: an earlier cell left a mode, a session or a car field behind. A quit keeps the field, and the pause card names it. */
+export function sessionLeft() {
+  const i = window.__apex.info();
+  return i.state !== "menu" || i.flow !== "gp" || i.session !== "race" || !!window.__apex.carAt(0);
+}
+
+// The survey HUD cells fake a race over "NO RACE" (#15842). Only a boot drops the car field, so load the page again when
+// one is left, then put back what the harness set in-page: 3D off, the hidden canvases, the insets, the grid rule, no install tip.
+export async function dropSession(p) {
+  if (!(await p.evaluate(sessionLeft))) return false;
+  const kept = await p.evaluate(() => ({ css: document.documentElement.style.cssText, grid: window.__mmGrid,
+    hidden: ["game", "game-soft"].filter((id) => { const c = document.getElementById(id); return !!c && getComputedStyle(c).visibility === "hidden"; }) }));
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await p.waitForFunction(() => !!(window.__apex && window.__apex.race) && typeof SurveyHud !== "undefined", null, { polling: 100, timeout: 60000 });
+  await p.evaluate((k) => {
+    window.__apex.headless(true);
+    document.documentElement.style.cssText = k.css;
+    if (k.grid) window.__mmGrid = k.grid;
+    for (const id of k.hidden) { const c = document.getElementById(id); if (c) c.style.visibility = "hidden"; }
+    for (const id of ["ios-install", "install-chip"]) { const tip = document.getElementById(id); if (tip) tip.hidden = true; }
+  }, kept);
+  return true;
+}
+
+// A CAREER'S OWN ROUND 1, finished: the hub's GO RACING, the sheet, a simulated qualifying, the grid. The slot is named, as a
+// sweep has used all three by now and a start with none free is refused. __apex.race() cannot do this: it leaves the career.
+const ROUND_SLOT = 2;
+async function finishCareerRound(p, id) {
+  await p.evaluate(clearSoftCanvas);
+  const up = await p.evaluate((slot) => {
+    window.__apex.career({ teamId: "haas", seat: 1, seed: 42, slot });
+    const s = window.__apex.careerState();
+    return !!s && s.team === "haas" && s.round === 0;
+  }, ROUND_SLOT);
+  if (!up) throw new Error(id + ": the career did not start at round 1");
+  await p.waitForSelector("#career:not([hidden]) #cr-go:not([hidden])", { timeout: 15000 });
+  await p.click("#cr-go");
+  await p.waitForSelector("#race-settings:not([hidden])", { timeout: 15000 });
+  await p.click("#rs-go");
+  await p.waitForSelector("#quali:not([hidden])", { timeout: 60000 });
+  await p.click("#q-sim");
+  await p.click("#q-go");
+  await p.waitForFunction(() => ["race", "count"].includes(window.__apex.info().state) && !!window.__apex.carAt(0), null, { polling: 100, timeout: 40000 });
+  await p.evaluate(restoreCamera);
+  await p.evaluate(restoreMetrics);
+  await p.evaluate(() => { const a = window.__apex; a.go(); a.setLap(a.info().lapsTarget); a.finishRace(); });
+  await p.waitForSelector("#results:not([hidden])", { timeout: 20000 });
+  if (await p.evaluate(() => window.__apex.careerState().round) !== 1) throw new Error(id + ": round 1 was not scored");
 }
 
 // THE PLAYER'S PAUSE DOOR (#13925 m1): the HUD's own pause button (#pausebtn,
@@ -1162,6 +1217,7 @@ export const SCREENS = [
       await settle(p); } },
   // APEX_SURVEY_HUD fixture — no race / scenery warm (Wave 3 UI Survey).
   { id: "hud", race: true, name: "Survey HUD (no race)", root: "#hud", open: async (p) => {
+      await dropSession(p);
       await p.evaluate(() => {
         const $ = (id) => document.getElementById(id);
         if (typeof SurveyHud === "undefined") throw new Error("SurveyHud missing");
@@ -1172,6 +1228,7 @@ export const SCREENS = [
       });
       await p.waitForSelector("#hud:not([hidden])", { timeout: 15000 }); } },
   { id: "hudpause", race: true, name: "Survey pause (no race)", root: "#pausemenu", open: async (p) => {
+      await dropSession(p);
       await p.evaluate(() => {
         const $ = (id) => document.getElementById(id);
         if (typeof SurveyHud === "undefined") throw new Error("SurveyHud missing");
@@ -1216,12 +1273,10 @@ export const SCREENS = [
       await p.click("#rs-go");
       await p.waitForSelector("#quali:not([hidden])", { timeout: 60000 }); } },
 
-  { id: "standings", race: "live", name: "Championship standings", root: "#standings", open: async (p) => {
-      // #mb-standings is hidden until a season exists; the pause menu's copy is
-      // always reachable, and it is the same screen.
-      await enterMonza(p);
-      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await openPause(p);
+  { id: "standings", race: "tail", name: "Championship standings", root: "#standings", open: async (p) => {
+      // The table is empty until a round is scored (#15842). #mb-standings needs a standalone season; the pause
+      // menu's button opens the same screen, over the results sheet here.
+      await finishCareerRound(p, "standings");
       await p.evaluate(() => document.getElementById("pm-standings")?.click());
       await p.waitForSelector("#standings:not([hidden])", { timeout: 15000 }); } },
 
@@ -1411,10 +1466,7 @@ export const SCREENS = [
   // the same screen carrying a championship table after a season round. The
   // second is taller by ten rows and was never measured.
   { id: "resultsseason", race: "tail", name: "Results — season round", root: "#results", open: async (p) => {
-      await enterMonza(p);
-      await p.evaluate(() => { window.__apex.career({ teamId: "haas", seat: 1, seed: 42 }); });
-      await p.evaluate(() => { window.__apex.go(); window.__apex.setLap(3); window.__apex.finishRace(); });
-      await p.waitForSelector("#results:not([hidden])", { timeout: 20000 });
+      await finishCareerRound(p, "resultsseason");
       await p.waitForTimeout(400); /* wait: the championship table builds after #results opens */ } },
 
   // The other two STEERING MODES. Each changes which touch controls exist —

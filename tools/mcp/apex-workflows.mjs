@@ -43,7 +43,7 @@ const captureFields = [
   "screen", "cells", "requestId", "dryRun", "async", "reports",
 ];
 
-export const CAPTURE_SHOT_FIELDS = ["track", "frac", "view", "backend", "gpu", "width", "height", "tod", "timeoutS", "requestId"];
+export const CAPTURE_SHOT_FIELDS = ["track", "frac", "view", "raceCamera", "backend", "gpu", "width", "height", "tod", "timeoutS", "requestId"];
 
 const workflows = {
   apex_capture: {

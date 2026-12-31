@@ -25,7 +25,7 @@ so a phone on GRAPHICS: HIGH — which sits right at that edge (DPR 2.0 + the
 haze/lamp-volumetric passes STANDARD keeps off) — oscillated ~once a second
 and each realloc read as a "jump". Now: snap down promptly, then HOLD the
 lower scale (_downHold) and only creep back up under clear, sustained
-headroom (<12.5 ms below the derived budget — see _floorMs). Desktop /
+headroom (within 0.6 ms of the derived budget, `RESTORE_WITHIN` — see _floorMs). Desktop /
 STANDARD-tier sit at scale 1 and never enter these branches, so their
 (already smooth) behaviour is unchanged.
 ```
@@ -343,7 +343,8 @@ flag is disarmed whenever the tab is hidden (a background kill is normal iOS
 housekeeping, not our crash) and re-armed on return. Strikes pre-degrade the
 governor at boot so a phone that died mid-race last session starts
 conservative instead of dying the same way again; each cleanly FINISHED race
-pays one strike back down, so a recovered device climbs back to full quality.
+pays one strike back down (as does the next race start after 60 s of race time
+without a finish), so a recovered device climbs back to full quality.
 ```
 
 ### gov-15
@@ -495,8 +496,8 @@ the probation reset with it for the same reason: a new race is a fresh
 device, and neither half may carry a verdict into it. The restore hold
 and its backoff reset too (#7501): a refused climb doubles the wait
 within one race, but the next race's first climb must not wait out the
-last race's penalty. Likewise the phone slow latch only engages on a
-verified shed once a climb was tried this race (`_tierClimbTried`), so a
+last race's penalty. Likewise the phone slow latch is cleared here. It engages
+without a climb; `_tierClimbTried` only decides when it blocks restore, so a
 shed that verified because an opening slow spell ended gets its one
 restore probe instead of carrying the tier into every later race.
 ONE VERDICT SURVIVES THE RACE START (#15211, Bryce's pick A, 2026-12-29):
@@ -513,7 +514,7 @@ RECOMPUTE THE FLOOR. Paying a strike down must move the floor, not just
 the counter, or _perfTierFloor stays at whatever init() derived for the
 WHOLE session. One strike floors the tier at 2, and tier() >= 2 is exactly
 the gate that sheds dry SSR and lamp shadows (wet roads use a smaller budget),
-while tier() >= 1 sheds PER-CHUNK LAMPS and the env probe — so a single
+while per-chunk lamps shed on autoShed() and the env probe on tier() >= 1 — so a single
 crash (or one sentinel trip that was never a crash) would pin those
 features off until a reload, whatever GRAPHICS says. On mobile only ULTRA
 forces that reload (it flips the mobileHigh bit, see
@@ -561,7 +562,8 @@ stop adapting; it makes stage 2 MORE important, not less, because the
 cheaper lever is now unavailable. So the EMA and the derived floor are
 tracked unconditionally (stage 2 judges against the same budget and needs
 the data), and `_autoRes` is consulted only at the two places that actually
-move the scale.
+move the scale. It also reaches feature restore through `_floorHold`: a pinned
+phone with a high floor does not climb.
 Ignore huge spikes (tab resume, GC): they'd yank the scale. But a SPIKE is
 one frame: a bare `if (dtMs < SPIKE_MS)` that drops every sample above the
 cap makes the governor BLIND ON EXACTLY THE DEVICES IT EXISTS FOR. Below
@@ -822,8 +824,8 @@ already at the vsync floor cannot show recovery; that cap waits for the race sta
 Above `autoTier: () => Math.max(_perfTierFloor, _perfTier),` (was line 1085).
 
 ```text
-Crash + measured only — no GRAPHICS user floor. Wet-road SSR and the
-lighting-tuner "why off" path still read this: a healthy LOW must keep a
+Crash + measured only — no GRAPHICS user floor. Wet-road SSR still reads
+this (the lighting-tuner "why off" note reads autoShed()): a healthy LOW must keep a
 reduced wet-reflection budget (post-common.roadReflection) without the
 crash floor, and raising the preset must not need a reload to undo a
 measured shed. READS _perfTier ON PURPOSE — see the degrade-branch note
@@ -881,9 +883,9 @@ THE TWO LATCHES THAT CAN DISABLE A LEVER FOR THE REST OF THE SESSION,
 exported rather than left private so "why did this device shed nothing?"
 is answerable from a hook, not by re-deriving this file's state by hand
 against a diagnostic payload (docs/notes/PERF-FINDINGS.md §2au). A latch is
-not a fault on its own: the restore branch clears both the moment headroom
-returns, so reading them TRUE means a lever is currently parked, not that
-it is broken. Read them
+not a fault on its own: the restore branch clears them when headroom returns
+(except `_tierFutile`, which stays set while the phone slow latch is on), so
+reading them TRUE means a lever is currently parked, not that it is broken. Read them
 beside floorMs and autoShed — floorMs says what budget the device is being
 judged against, and autoShed (not tier, which folds in the crash floor and
 the player's GRAPHICS preset) says what the governor shed on its own

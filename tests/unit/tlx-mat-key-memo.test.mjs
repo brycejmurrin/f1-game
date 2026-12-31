@@ -104,7 +104,9 @@ const VALUES = {
 // The fields come FROM buildMatKey's own source, not a hand list: a field
 // added to the key (carFinish was, and the hand list never learned it) is
 // fuzzed the moment it is read, or this fails naming the field to give a value.
-const READS = [...new Set([...buildMatKey.toString().matchAll(/\bo\.(\w+)/g)].map((m) => m[1]))];
+// #15701: read only for a coalesced run (instanced === 2) and fixed for a bag's life, so the memo need not compare them.
+const RUN_ONLY = ["fade", "pairBase"];
+const READS = [...new Set([...buildMatKey.toString().matchAll(/\bo\.(\w+)/g)].map((m) => m[1]))].filter((f) => !RUN_ONLY.includes(f));
 const FIELDS = READS.map((f) => [f, VALUES[f]]);
 
 test("every field buildMatKey reads has a non-default fuzz value", () => {
@@ -120,6 +122,13 @@ test("every field buildMatKey reads has a non-default fuzz value", () => {
     o[f] = v;
     assert.notEqual(buildMatKey(o, false, false), base, `VALUES.${f} is the key's default — pick another`);
   }
+});
+
+test("#15701: a pair run and a fade run key their own materials, and only as runs", () => {
+  const keys = [{}, { pairBase: {} }, { fade: true }].map((o) => buildMatKey(o, false, 2));
+  assert.equal(new Set(keys).size, 3);
+  assert.equal(buildMatKey({ fade: true, alpha: 1 }, false, 2), buildMatKey({ fade: true, alpha: 0.4 }, false, 2), "a fade run blends whatever its first alpha is");
+  for (const o of [{ pairBase: {} }, { fade: true }]) assert.equal(buildMatKey(o, false, false), buildMatKey({}, false, false), "per record: today's material");
 });
 
 test("the memo never returns a key a fresh build would not", () => {

@@ -49,7 +49,18 @@ const CarDraw = (function () {
     // Paired with an already-warmed rival body; never built by mirror rendering.
     // Its lifetime and capacity are exactly the original body cache's (40).
     let _mirrorBodies = null;
+    // TWINS (#15701): a derived teammate's body that differs from its base in colour alone. Both meshes -> one
+    // { base, alt }, which TLX draws as one pair run (bodyOpt); null = freed, or a partner was.
+    const _twin = new WeakMap(), _twinBase = new WeakMap();   // _twinBase: parked seat data -> its base's mesh
+    const sameBody = (a, b) => ["pos", "nrm", "mat", "idx"].every((k) => a[k] && b[k] && a[k].length === b[k].length && a[k].every((x, i) => x === b[k][i]));
+    function bodyOpt(body, paint) {
+      const t = V.gfx.coalesce === true ? _twin.get(body) : null, s = t ? coOpt(paint, t) : paint;
+      if (s !== paint) { s.pairBase = t.base; s.pairAlt = t.alt; }
+      return s;
+    }
     function freeBodyPair(mesh) {
+      const t = mesh && _twin.get(mesh);
+      if (t) { _twin.set(t.base, null); _twin.set(t.alt, null); } else if (mesh) _twin.set(mesh, null);
       if (!mesh) return;
       const low = _mirrorBodies && _mirrorBodies.get(mesh);
       if (low) { _mirrorBodies.delete(mesh); if (V.gfx.freeMesh) V.gfx.freeMesh(low.mesh); }
@@ -264,17 +275,20 @@ const CarDraw = (function () {
       const team = _pbTeam, num = _pbNum, setup = _pbSetup;
       const extra = _pbKind === 1 ? { num, silhouette: true, caster: true, setup }
         : _pbKind === 2 ? { noWheels: true, num, setup } : { num, setup };
-      let data = _pbKind === 2 ? _seatData.get(_pbKey) : null;
+      let data = _pbKind === 2 ? _seatData.get(_pbKey) : null, twins = null;
+      const base = data && _twinBase.get(data);
       if (data) _seatData.delete(_pbKey);
       else {
         const mates = _pbKind === 2 && !carModelBuf ? seatMates(team, _pbCar, num) : null;
         if (mates) extra.seats = new Map(Array.from(mates.keys(), (n) => [n, null]));
         data = buildCarData(team, extra);
-        if (mates) for (const [n, key] of mates) if (extra.seats.get(n)) _seatData.set(key, extra.seats.get(n));
+        if (mates) for (const [n, key] of mates) { const seat = extra.seats.get(n); if (seat) { _seatData.set(key, seat); if (sameBody(data, seat)) (twins || (twins = [])).push(seat); } }
         for (const k of _seatData.keys()) if (_seatData.size > SEAT_DATA_MAX) _seatData.delete(k);
       }
       if (_pbKind === 1) data._casterOnly = true;   // TLX: depth-only, position + index
       const mesh = V.gfx.createMesh(data);
+      if (mesh && twins) for (const seat of twins) _twinBase.set(seat, mesh);
+      if (mesh && base && !_twin.has(base)) { const t = { base, alt: mesh }; _twin.set(base, t); _twin.set(mesh, t); }
       // Only the existing covered warm may prepare the partner. Failed/unavailable
       // partners simply retain the detailed body; no CPU geometry is retained.
       if (mesh && _pbKind === 2 && _pbMirror && !carModelBuf && data.pos && data.idx && data.nrm && data.col) {
@@ -1303,7 +1317,7 @@ const CarDraw = (function () {
     // The planted wheels themselves (both wheel-pair caches, phases, crew, drawPlayerWheels): CarWheels.createRaceWheels.
     const _wheels = CarWheels.createRaceWheels(G, V, { putBoundedMesh, carDetail, carTeam, livOf, teamDecalState, getFarWheels,
       resolveLivery: deps.resolveLivery });
-    const { WHEELS, coOpt, ringOpts: _ringOpts, freeWheelPair, getFieldWheelMeshes, freeWheelCaches, drawPlayerWheels, drawPitCrew,
+    const { WHEELS, coOpt, ringOpts: _ringOpts, ringRun: _ringRun, beginRings, flushRings, freeWheelPair, getFieldWheelMeshes, freeWheelCaches, drawPlayerWheels, drawPitCrew,
       pitCrewDrawn, steerFrac } = _wheels;
     // ── decal-queue ─────────────────────────────────────────────────
     // Deferred car-decal batch (same pattern as the blob shadows above):
@@ -1540,11 +1554,13 @@ const CarDraw = (function () {
           if (gfx.drawMark) { gfx.drawMark(Z, 1, 1); n++; }
           const su = c.isPlayer ? null : c.visualSetup, st = c.isPlayer ? null : c.visStamp;
           queueCarDecals(pt, Z, carDecalNum(c.team, c), false, !!c.isPlayer, su, st); n++;
-          _ringOpts.emissive = 0; _ringOpts.alpha = 0.5;
-          for (let k = 0; k < 4; k++) d(getSpinDisc(), _ringOpts);
           // Brake ring per wheel (both blend keys) + after-fire flame: else minted at the first hard stop (#6438).
-          _ringOpts.emissive = 1;
-          for (const a of [0.5, 1]) { _ringOpts.alpha = a; for (let k = 0; k < 4; k++) d(getBrakeRing(), _ringOpts); }
+          if (!run) {
+            _ringOpts.emissive = 0; _ringOpts.alpha = 0.5;
+            for (let k = 0; k < 4; k++) d(getSpinDisc(), _ringOpts);
+            _ringOpts.emissive = 1;
+            for (const a of [0.5, 1]) { _ringOpts.alpha = a; for (let k = 0; k < 4; k++) d(getBrakeRing(), _ringOpts); }
+          }
           _flameOpts.alpha = 0.5; d(pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame)), _flameOpts);
           // Rear-light set and mirror lamps, once per car as game.js draws them (#6665: geometry #494-#496, built and
           // first drawn mid-race the moment more cars lit up than ever before).
@@ -1558,7 +1574,8 @@ const CarDraw = (function () {
           if (c.isPlayer) continue;
           if (_sharedRivalBody) d(sharedRivalBodyMesh(false, c), co);
           if (_farRivalBody) d(sharedRivalBodyMesh(true, c), co);
-          d(teamBodyMesh(c.team, c), paint);
+          const body = teamBodyMesh(c.team, c), bo = bodyOpt(body, paint);
+          d(body, bo, bo === paint ? Z : pm);
           const aSt = teamDecalState(pt, false, c.visualSetup, c.visStamp);
           for (const b of [0, 1, 0.5]) { deps.drawAeroFlaps(pt, aSt.val, b, Z, paint, aSt.aero, null, b !== 0.5); n++; }
           const wm = getFieldWheelMeshes(c.team, c);
@@ -1569,6 +1586,7 @@ const CarDraw = (function () {
           if (fw && !run) for (let k = 2; k--;) { d(fw.F, wo); d(fw.R, wo); }
         }
         if (run && fw) { d(fw.F, wo, pm); d(fw.R, wo, pm); }
+        if (run) { _ringRun.emissive = 1; _ringRun.alpha = 0.5; d(getSpinDisc(), _ringRun, pm); d(getBrakeRing(), _ringRun, pm); }
       }
       return n;
     }
@@ -1903,7 +1921,7 @@ const CarDraw = (function () {
 
     const _hiPendingView = { has: (key) => !!_hi && _hi.pending.has(key) };   // CarHero's K.p before / after the door
     // The render loop drains the decal queue once per frame, after the bodies.
-    function beginDecals() { _decalCount = 0; }
+    function beginDecals() { _decalCount = 0; beginRings(); }
     let _decalFlushing = false;   // inside flushDecals: it reaps once, after the last bind
     function flushDecals(night) {
       planPhotoAtlases();
@@ -1989,7 +2007,7 @@ const CarDraw = (function () {
       // __apex.menuPrep().cars: the last menu car prep that ran to its end.
       prepareMenuCarAssets: (current) => prepareMenuCarAssets(current).then((r) => { if (r) _menuCarPrep = r; return r; }),
       setPlayerParts, invalidateCustomMeshCaches, invalidateFactoryMeshCaches,
-      WHEELS, coOpt,
+      WHEELS, coOpt, bodyOpt, flushRings,
       get modelBuf() { return carModelBuf; },
       get playerVisualKey() { return playerVisualKey; },
       get menuCarAssets() { return _menuCarPrep; },
