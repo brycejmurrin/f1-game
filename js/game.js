@@ -2794,7 +2794,7 @@ async function startRaceBody() {
   const entryPlayer = player;
   if (!headlessMode && !document.hidden)
     await RaceEntryProfile.spanAsync("mirrorPrepare", () => mirrorPass.prepareRace());
-  if (stale()) return false; feel.countHold = false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
+  if (stale()) return false; warmCarStep(); feel.countHold = false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
@@ -4965,6 +4965,26 @@ const _paceP = { safeV: 0.5, vT: 0.5, vmaxK: VMAX, lead: null, total: 0.5, raceT
 const aiLod = (() => { try { return new URLSearchParams(location.search).get("lab").split(",").includes("aiLod") ? AiDrive.lodLab() : null; } catch (_) { return null; } })();
 const _ttRec = { native: false, initialState: undefined, boost: undefined, overtake: undefined, aeroToggle: undefined, shiftUp: undefined, shiftDown: undefined, steer: undefined, throttle: undefined, brake: undefined, throttleLevel: undefined, brakeLevel: undefined, aero: undefined };
 const _poseMemos = new WeakMap(), poseMemo = (c) => _poseMemos.get(c) || _poseMemos.set(c, {}).get(c);   // CarWheels.poseArc's anchor per puppet
+// THE FIRST DRIVEN STEP COMPILES THE CAR MODEL (#15620 S1): nothing calls updateCar's phases under the lights, so the step
+// after green took ~25 ms in the Node VM against ~0.8 warm. Throwaway copies of the AI field run them once a page, under the
+// entry cover. State "count" keeps pace, sectors and pit plans out; a non-human copy has no input, sound or HUD.
+function warmCarStep() {
+  if (warmCarStep.done || state !== "count" || !track) return;
+  const rng = _simRngState, field = [];
+  try {
+    for (const ai of cars) if (!ai.human && !ai.isPlayer && !ai.retired) {
+      const own = SimState.captureCar(ai, cars), c = { ...ai };   // the spread keeps the cars' hidden class: a second shape cost every later step ~20 %
+      for (const part of [own.objects, own.state]) for (const k of Object.keys(part)) if (ai[k] != null) c[k] = part[k];
+      AiCorridor.snapshotTraffic(c); field.push(c);
+    }
+    if (!field.length) return;
+    warmCarStep.done = true;
+    Collide.fillArcBuckets(field, track.total, TRAFFIC_BUCKET_M, _snapProgOf);
+    raceCtl.stepGrip(true); for (const c of field) updateCar(c, PHYS_DT, field);
+    collide.resolveCollisions(field, PHYS_DT);
+  } catch (e) { Log.warn("game", "car step warm", e); }
+  finally { raceCtl.stepGrip(false); _simRngState = rng; _windStep.st = null; }
+}
 function updateCar(c, dt, ranked) {
   const S = _ucS, drive = (c.local ? c.tyreBaseMods?.drive : garageBuild.grid?.get(c)) || null; S.classDrive = drive;
   // This scratch snapshot never supplies controls to physics. Native Input is
