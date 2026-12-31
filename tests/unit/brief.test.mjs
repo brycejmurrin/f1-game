@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, sendNotes, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
+  BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, attendedBriefMayNameHatch, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
@@ -437,6 +437,32 @@ test("the `allow-protected` hatch in a brief is refused: a worker cannot open it
   assert.deepEqual(specProblems({ ...SPEC, humanSteps: [`rm .claude/${hatch} after`] }), [msg], "any field");
   assert.deepEqual(lintBrief(renderBrief(SPEC).replace(/^TASK:.*$/m, `TASK: touch .claude/${hatch} first`)), [`no ${msg}`]);
   assert.deepEqual(lintBrief(renderBrief(SPEC)), [], "PROTECTED_CONFIG_PATH on the FORBIDDEN line is not the hatch");
+});
+
+test("a worker HUMAN STEPS config-ok is not the attended marker", () => {
+  const hatch = ["allow", "protected"].join("-");
+  const msg = "`allow-protected` in a brief: the classifier refuses that hatch in a worker; name the session Bryce must type in, or post a patch with needs-decision";
+  const worker = renderBrief(SPEC);
+  assert.equal(lineOf(worker, "HUMAN STEPS:").slice(0, 22), "HUMAN STEPS: config-ok", "a routine worker brief still names config-ok on HUMAN STEPS");
+  assert.equal(attendedBriefMayNameHatch(worker), false);
+  assert.notEqual(worker.split("\n")[0], ATTENDED_HEADER);
+  assert.equal(lineOf(worker, "ATTENDED:"), undefined);
+  const named = worker.replace(/^TASK:.*$/m, `TASK: touch .claude/${hatch} first`);
+  assert.equal(attendedBriefMayNameHatch(named), false);
+  assert.deepEqual(lintBrief(named), [`no ${msg}`], "a worker brief that names the hatch stays refused");
+});
+
+test("an attended brief may name the hatch", () => {
+  const hatch = ["allow", "protected"].join("-");
+  const msg = "`allow-protected` in a brief: the classifier refuses that hatch in a worker; name the session Bryce must type in, or post a patch with needs-decision";
+  const spec = { ...SPEC, owned: ["tools/ci/merge-gate.mjs"], task: `touch .claude/${hatch}, then edit the owned hook` };
+  assert.deepEqual(specProblems(spec), [msg], "without --attended the spec stays refused");
+  assert.deepEqual(specProblems(spec, undefined, { attended: true }), []);
+  const brief = splitLaunch(renderBrief(spec, undefined, { attended: true })).brief;
+  assert.equal(attendedBriefMayNameHatch(brief), true);
+  assert.deepEqual(lintBrief(brief), []);
+  const hookSpec = { ...SPEC, owned: [".claude/hooks/x.py"], task: `touch .claude/${hatch}, then edit the hook` };
+  assert.deepEqual(specProblems(hookSpec), [msg], "a spec that owns a hook path without --attended stays refused");
 });
 
 test("a \"merged\" report moment is refused for ISSUE and CONTINUE PR (a worker ends at land); a TASK may name it", () => {

@@ -8,6 +8,7 @@
 // Carved out of tooling-fast.mjs (#7935 m6, Bryce's `decision:` c7320610047): the runner and the selection had
 // become one 1,900-line file whose two halves change for different reasons.
 import { gitOut, gitRun } from "../lib/git-run.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -222,9 +223,70 @@ function impactUnitPins(changed, fragments) {
   return [...hit].sort();
 }
 
+/** Disk cache for the default pin index. `--await` builds the index in the parent and again in the child, and a
+ *  docs-only or leaf `--changed` run otherwise pays ~1 s of source scans before any test starts. Stamp is mtime+size
+ *  of the indexed tests, their helpers, and js/ (module globals). A miss rebuilds; a write failure is ignored. */
+export const PIN_INDEX_CACHE_FILE = path.join(ROOT, "artifacts/cache/tooling-fast-pin-index.json");
+
+function walkRelFiles(root, rel, pred, out = []) {
+  let ents = [];
+  try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return out; }
+  for (const e of ents) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) walkRelFiles(root, r, pred, out);
+    else if (pred(r)) out.push(r);
+  }
+  return out;
+}
+
+/** Content stamp for the pin-index cache. Pure over the tree's stats. */
+export function pinIndexStamp(files, root = ROOT) {
+  const extra = [
+    ...walkRelFiles(root, "tests/helpers", (f) => /\.(?:m?js|cjs)$/.test(f)),
+    ...walkRelFiles(root, "js", (f) => f.endsWith(".js")),
+  ];
+  const all = [...new Set([...files, ...extra])].sort();
+  const h = createHash("sha256");
+  h.update("pin-index-v1\n");
+  for (const f of all) {
+    try {
+      const st = fs.statSync(path.join(root, f));
+      h.update(`${f}\0${st.mtimeMs}\0${st.size}\n`);
+    } catch {
+      h.update(`${f}\0missing\n`);
+    }
+  }
+  return h.digest("hex");
+}
+
+function mapToCache(map) {
+  return Object.fromEntries([...map.entries()].map(([k, set]) => [k, [...set].sort()]));
+}
+
+function cacheToMap(obj) {
+  return new Map(Object.entries(obj).map(([k, arr]) => [k, new Set(arr)]));
+}
+
+/** Load the pin index from `cachePath` when the stamp matches; otherwise build and rewrite the cache. */
+export function loadCachedPinIndex(files, { root = ROOT, cachePath = PIN_INDEX_CACHE_FILE } = {}) {
+  const stamp = pinIndexStamp(files, root);
+  try {
+    const raw = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    if (raw && raw.stamp === stamp && raw.map && typeof raw.map === "object") return cacheToMap(raw.map);
+  } catch { /* miss */ }
+  const map = buildToolingFastPinIndex(files, root);
+  try {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const temp = `${cachePath}.${process.pid}.${randomUUID()}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({ stamp, map: mapToCache(map) }));
+    fs.renameSync(temp, cachePath);
+  } catch { /* a cache; selection still works from the in-memory map */ }
+  return map;
+}
+
 function pinIndex() {
   // The floor plus the always-on topical pool: --changed may select either.
-  if (!_pinIndex) _pinIndex = buildToolingFastPinIndex([...TOOLING_FAST_FILES, ...topicalPool()]);
+  if (!_pinIndex) _pinIndex = loadCachedPinIndex([...TOOLING_FAST_FILES, ...topicalPool()]);
   return _pinIndex;
 }
 

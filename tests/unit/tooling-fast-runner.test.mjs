@@ -20,6 +20,7 @@ import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, mergeMeasuredTimings, capTimingSample, TIMING_OUTLIER_FACTOR, TIMINGS_FILE, TOOLING_FAST_FILES,
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
+  loadCachedPinIndex, pinIndexStamp, AWAIT_POLL_MS,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, LOAD_SENSITIVE_FILES, JOBS_BACKOFF_LOAD,
   effectiveJobs, readLoad1, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, unifiedDiffContentLines, widenedLine, ciShardFiles,
@@ -2159,4 +2160,39 @@ test("#14833: the floor's guards cache write goes through seedGuards, and its li
     const last = lastReport(fs.readFileSync(logPath, "utf8")).lines;
     assert.deepEqual(last.filter((l) => l.startsWith("[tooling-fast] guards-seed: ")), ["[tooling-fast] guards-seed: OVER   x.js lines: 3 > ceiling 2 (+1)"]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("loadCachedPinIndex reuses a stamp-matched cache and rebuilds after a source edit", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "apex-pin-cache-"));
+  try {
+    const unit = "tests/" + "unit/";
+    const jsDir = "js/";
+    fs.mkdirSync(path.join(root, unit), { recursive: true });
+    fs.mkdirSync(path.join(root, jsDir), { recursive: true });
+    const testFile = unit + "pin-cache.test.mjs";
+    const firstPin = jsDir + "cached-pin.js";
+    const secondPin = jsDir + "other-pin.js";
+    fs.writeFileSync(path.join(root, testFile), `const p = "${firstPin}";\n`);
+    fs.writeFileSync(path.join(root, firstPin), "const CachedPin = 1;\n");
+    const cachePath = path.join(root, "pin-index.json");
+    const files = [testFile];
+    const built = buildToolingFastPinIndex(files, root);
+    const first = loadCachedPinIndex(files, { root, cachePath });
+    assert.deepEqual([...first.get(firstPin) || []], [...built.get(firstPin) || []]);
+    const cached = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    assert.equal(cached.stamp, pinIndexStamp(files, root));
+    const second = loadCachedPinIndex(files, { root, cachePath });
+    assert.deepEqual([...second.get(firstPin) || []], [testFile]);
+    fs.writeFileSync(path.join(root, testFile), `const p = "${secondPin}";\n`);
+    fs.writeFileSync(path.join(root, secondPin), "const OtherPin = 1;\n");
+    const rebuilt = loadCachedPinIndex(files, { root, cachePath });
+    assert.equal(rebuilt.has(firstPin), false);
+    assert.deepEqual([...rebuilt.get(secondPin) || []], [testFile]);
+    assert.notEqual(JSON.parse(fs.readFileSync(cachePath, "utf8")).stamp, cached.stamp);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("--await polls faster than the old 2 s floor so a short run is not padded by a full poll interval", () => {
+  assert.equal(AWAIT_POLL_MS, 250);
+  assert.ok(AWAIT_POLL_MS < 2000);
 });

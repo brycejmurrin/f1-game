@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { AWAIT_WAIT_BANNER, awaitFloor } from "../../tools/ci/tooling-fast.mjs";
+import { AWAIT_POLL_MS, AWAIT_WAIT_BANNER, awaitFloor } from "../../tools/ci/tooling-fast.mjs";
 
 const HEAD = "[tooling-fast] --bg start at=x progress=00000000-0000-0000-0000-000000000000 argv=--changed\n";
 const GREEN = `${HEAD}= tooling-fast passed (3 files)\n= bg exit 0\n`;
@@ -32,6 +32,10 @@ function deps({ logs, pids }) {
 
 test("the banner names the task-notification wake and ending the turn", () => {
   assert.match(AWAIT_WAIT_BANNER, /^next: the task notification wakes you; end the turn \(never sleep, .*\.output\)$/);
+});
+
+test("the default --await poll is 250 ms", () => {
+  assert.equal(AWAIT_POLL_MS, 250);
 });
 
 test("--await prints the banner once, right after it starts the floor", async () => {
