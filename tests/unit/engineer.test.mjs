@@ -39,7 +39,7 @@ function load({ appearance = false, extra = [] } = {}) {
     seedDom(ctx);   // appearance-opts reads speed units through Dom.oneOf at eval
   }
   for (const f of ["js/core/mat4.js", ...(appearance ? ["js/ui/appearance-opts.js"] : []), "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js",
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-pitwall.js", "js/race/race-control.js",
                    "js/ui/hud-strategy.js", "js/race/engineer.js", ...extra]) {   // HudStrategy: the shared threat predicate (#14135 P6)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
@@ -565,7 +565,7 @@ test("no 'take a lap' for cold tyres on the only lap there is (qualifying, a one
 test("our own stop answers a rival's latched undercut: no BOX NOW on the out-lap", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx); ctx.window = ctx;
-  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/race/race-control.js","js/ui/hud-strategy.js","js/race/engineer.js"])
+  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/physics/ai-pitwall.js","js/race/race-control.js","js/ui/hud-strategy.js","js/race/engineer.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const E = vm.runInContext("RaceEngineer", ctx), T = vm.runInContext("TyreModel", ctx);
   const said = [];
@@ -698,8 +698,8 @@ test("the cheap stop under caution is offered only when a stop is still due", ()
   const sa = short.eng.senseOf(a);
   assert.ok(sa.setLaps != null && sa.setLaps + 0.5 >= 9 - a.lap + 1, `the set reaches the flag (setLaps ${sa.setLaps}, lap ${a.lap})`);
   assert.equal(sa.cheapStop, false);
-  // A planned stop still to make: offered.
-  a.pitPlan = { lapsAt: [a.lap + 1], seq: ["M", "H"] };
+  // A planned stop still to make (end of this lap, 8 of 9; one on lap 9 would be at the flag): offered.
+  a.pitPlan = { lapsAt: [a.lap], seq: ["M", "H"] };
   assert.equal(short.eng.senseOf(a).cheapStop, true);
   // No plan, but a set that cannot reach the flag: offered.
   const long = sessionFor({ cautionLevel: 3, laps: 80 });
@@ -999,4 +999,33 @@ test("#14876: the advance tread is for the first pit entry after the rain starts
     const { G, c, F } = rainScene({ to: "rain", dur, laps: 60 });
     assert.equal(G.pits.recommendedTread(c, statedIn(F, dur, lead)), 2, `${dur} s ramp, rain in ${lead} s`);
   }
+});
+
+// #16161: a stop planned on or past a lapped car's real last lap is never made, so it is never called.
+test("#16161: no box call for a stop on or past a lapped car's own last lap", () => {
+  const T0 = 5386;
+  const { E: E2, T: T2 } = load({ extra: ["js/race/sporting-regs.js"] });
+  const calls = ({ lap, stop, down = 2, rule = false }) => {
+    const said = [];
+    const tyres = T2.create({ lapsTarget: 50, track: { total: T0, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60, raceWeather: "dry" });
+    tyres.setLevel("real");
+    const c = carOn(tyres, { life: 0.7, lap: lap - 3, prog: (lap - 0.8) * T0, pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [stop] } });
+    const leader = { code: "VER", lap: lap + down, prog: (lap - 0.5 + down) * T0, lastLap: 90, speed: 60 };
+    const G = { tyres, raceWeather: "dry", lapsTarget: 50, track: { total: T0, def: {} }, cars: [leader, c], ranked: [leader, c],
+      cautionInfo: () => ({ level: 0 }), cautionLevel: () => 0, announce: (msg) => { said.push(msg); return true; },
+      pits: { estimate: () => null, lastCue: () => null, twoCompoundApplies: () => rule } };
+    const eng = E2.create(G);
+    for (let i = 0; i < 40; i++) eng.update(c, 1);
+    return said.filter((m) => /^BOX/.test(m)).map((m) => m.split(" — ")[0]);
+  };
+  // Two laps down: the leader's lap 50 is this car's lap 48.
+  for (const [lap, stop] of [[47, 48], [48, 48], [48, 49]]) assert.deepEqual(calls({ lap, stop }), [], `lap ${lap}, stop ${stop}`);
+  // A stop before that lap keeps both calls, and so does the lead lap.
+  assert.deepEqual(calls({ lap: 46, stop: 47 }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 47, stop: 47 }), ["BOX BOX BOX"]);
+  assert.deepEqual(calls({ lap: 47, stop: 48, down: 0 }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 48, stop: 48, down: 0 }), ["BOX BOX BOX"]);
+  // One dry compound run and the rule on: the stop is still owed, and still called.
+  assert.deepEqual(calls({ lap: 47, stop: 48, rule: true }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 48, stop: 48, rule: true }), ["BOX BOX BOX"]);
 });

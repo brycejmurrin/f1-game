@@ -98,6 +98,10 @@ var PitStrategy = (function () {
       // The log is the cheap half: a car that has already run two drys (or a boot with no SportingRegs) must not sample the flag or the weather.
       return !!c && typeof SportingRegs !== "undefined" && SportingRegs.compoundShort(c.tyreLog) && compoundRuleFor(c);
     }
+    /** Is a stop at the end of lap `next` past this car's own last lap (a lapped car's comes early), with no second compound to serve? No such stop is made (#16161). */
+    function pastFlag(c, next) {
+      return G.lapsTarget > 0 && Math.max(0, next - (c.lap || 0)) + 1 >= lapsToFlag(c) && !owesCompound(c);
+    }
     function compoundDue(c) {
       if (!c || typeof SportingRegs === "undefined" || lapsToFlag(c) > COMPOUND_WARN_LAPS) return false;
       return compoundRuleFor(c) && SportingRegs.compoundShort(c.tyreLog);
@@ -179,7 +183,7 @@ var PitStrategy = (function () {
       const fit = code ? " " + code : "", box = code ? " · " + code : "", idle = !c.pitState || c.pitState === "none", now = { stops, next: lap, lapsToStop: 0, code };
       if (c.pitArmed || c.pitState === "lane" || (c.pitState === "box" && !c.pitFitted)) return { text: "BOX THIS LAP" + box, state: "", ...now, called: true };   // the plan until its set is on (#16039)
       if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lap >= G.lapsTarget) && !flagNow()) return { text: "BOX NOW" + box, state: "now", ...now };   // NO STOP too (#16039)
-      if (next == null || (((G.lapsTarget > 0 && lap >= G.lapsTarget) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))
+      if (next == null || pastFlag(c, next) || (((G.lapsTarget > 0 && lap >= G.lapsTarget) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))
         return { text: label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;   // #11847 P1: only in a caution window, and shared through the HUD tick's optional reads (null is a computed result)
       if (cautionLevel() && AiStrategy.cautionWindow(cautionLevel())) {
