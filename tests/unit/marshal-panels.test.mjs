@@ -441,3 +441,30 @@ test("cloth pins both faces to a sloping mast, retains panel lights and releases
   assert.equal(draws.length, 1);
   assert.ok(panels.calls.length);
 });
+
+test("the flag goes to the nearest post in view, not a nearer one behind the camera", () => {
+  const draws = [];
+  const gfx = { createMesh: d => d, draw: (_, m) => draws.push(m[12]) };
+  const g = G(4, 0, { gfx }), t = g.track;
+  t.tx = t.ty = t.rz = new Float32Array(90);
+  t.rx = new Float32Array(90).fill(-1);
+  t.tz = new Float32Array(90).fill(1);
+  for (const p of t.props.list) p.panel = [p.x, 3.61, 0];
+  const mp = MP_load().create(g, { Particles: stub() });
+  // Posts stand every 10 m along x. Column-major view: depth is dir*(x - eye), across is z.
+  const look = (x, dir) => {
+    g.frame.eye = [x, 2, 0];
+    const vp = new Array(16).fill(0);
+    vp[8] = 1; vp[3] = dir; vp[15] = -dir * x;
+    g.frame.viewProj = vp;
+    draws.length = 0; mp.update(.01);
+    return Math.round(draws[0] / 10) * 10;
+  };
+  assert.equal(look(33, 1), 40, "30 is nearer but behind");
+  assert.equal(look(37, -1), 30, "facing back, 40 is nearer but behind");
+  assert.equal(look(38, 1), 40, "the nearest post wins when it is in view");
+  // Turned side-on, no post is in view: the nearest still flies, for the mirrors.
+  g.frame.viewProj = new Array(16).fill(0);
+  draws.length = 0; mp.update(.01);
+  assert.equal(Math.round(draws[0] / 10) * 10, 40);
+});

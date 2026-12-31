@@ -10,7 +10,7 @@
    the glow lights exactly that board.
 
    The lamps work like js/race/start-lights.js. In addition the nearest active
-   post flies a folded flag on its existing mast for local yellows, reds and
+   post the camera can see flies a folded flag on its existing mast for local yellows, reds and
    the all-clear. The steady VSC and SC signals remain panel-only. Each lit
    frame issues one additive ONE-FRAME disc per panel (Particles.flare, from
    the flare budget's lamp reserve), capped to the NEAREST_N posts to the eye.
@@ -52,7 +52,6 @@ var MarshalPanels = (function () {
   function create(G, deps) {
     const P = (deps && deps.Particles) || (typeof Particles !== "undefined" ? Particles : null);
     const _postsBy = new WeakMap();   // per track object, weakly: never pins a dropped world
-    const reduce = globalThis.window?.matchMedia?.("(prefers-reduced-motion: reduce)");
     const flags = new Map(), model = new Float32Array(16);
     let backend;
     function releaseFlags() {
@@ -66,7 +65,7 @@ var MarshalPanels = (function () {
     // roof mast. Use the actual local up even at a hill crest.
     function wave(post, col) {
       const gfx = G.gfx, track = G.track, k = post.k;
-      if (!gfx?.createMesh || !gfx.draw || !track.rx || typeof TrackGeom === "undefined" || gfx.ctxLost?.()) return;
+      if (!gfx?.createMesh || !gfx.draw || !track.rx || gfx.ctxLost?.()) return;
       if (gfx !== backend) { releaseFlags(); backend = gfx; }
       const x = track.rx[k], y = track.ry?.[k] ?? 0, z = track.rz?.[k];
       const tx = track.tx?.[k], ty = track.ty?.[k], tz = track.tz?.[k];
@@ -176,15 +175,21 @@ var MarshalPanels = (function () {
       const sec = show.sector, c = show.col, a = 0.9 * show.flash;
       const r = c[0] * GAIN, g = c[1] * GAIN, b = c[2] * GAIN;
       const flag = eye && (c !== COL.yellow || _prevLevel === RaceControl.LEVEL.YELLOW)
-        && !reduce?.matches && globalThis.document?.documentElement?.dataset?.motion !== "reduce";
-      let lit = 0, nearest = null, best = 90*90;
+        && globalThis.document?.documentElement?.dataset?.motion !== "reduce";   // TitleFx keeps it: the player's choice, else the OS
+      let lit = 0, nearest = null, best = 90*90, seen = false;
+      const vp = G.frame && G.frame.viewProj;
       for (let i = 0; i < posts.length; i++) {
         const p = posts[i];
         if (sec >= 0 && p.sector !== sec) continue;
         lit++;
         if (!flag || !p.side) continue;
         const d = (p.x-eye[0])**2 + (p.z-eye[2])**2;
-        if (d < best) { best = d; nearest = p; }
+        if (!(d < 90*90)) continue;
+        // A post in view beats a nearer one behind the car. Clip w is the depth
+        // ahead of the eye; 2 m of slack covers the cloth beside its mast.
+        const w = vp ? vp[3]*p.x + vp[7]*p.y + vp[11]*p.z + vp[15] : 1;
+        const inView = !vp || (w > 0 && Math.abs(vp[0]*p.x + vp[4]*p.y + vp[8]*p.z + vp[12]) < w + 2);
+        if (inView === seen ? d < best : inView) { best = d; nearest = p; seen = inView; }
       }
       if (nearest) wave(nearest, c);
       // Every post fits (or there is no eye to rank from): all of them, in registry order.
