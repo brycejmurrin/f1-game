@@ -104,6 +104,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
+import { isForeignOwner } from "./lib/host-token.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
 import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef, fleetIds, newestBlock, sessionFleetRole, blockScope, scopeBlocks, loadAccount, blockAccount } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
@@ -356,7 +357,7 @@ export function lapsedLandPrs(prs, now = Date.now()) {
     const lease = handoffLease(pr.body);
     const labels = labelNames(pr);
     if (!labels.includes("land") && !/^landing\b/i.test(lease.owner)) return false;
-    if (/^(?:landing\s+)?(?:cursor|codex|grok):/i.test(lease.owner)) return false;
+    if (isForeignOwner(lease.owner)) return false;
     return leaseState({ ...lease, labels }, now) === "lapsed";
   });
 }
@@ -428,7 +429,7 @@ export function unownedDeadPrs(children, prs, { watching = null, recorded = new 
   for (const pr of prs) {
     if (pr.draft || pr.state === "closed" || watched(pr.number)) continue;
     const { owner } = handoffLease(pr.body);
-    if (/^(?:landing\s+)?(?:cursor|codex|grok):/i.test(owner)) continue; // FOREIGN-LAPSED's (pr-board)
+    if (isForeignOwner(owner)) continue; // FOREIGN-LAPSED's (pr-board)
     const sid = ownerSession(owner);
     const child = sid && byId.get(sessionKey(sid));
     if (!child || !(child.dead || child.archived)) continue;
@@ -457,7 +458,7 @@ export function strandedDrafts(children, prs, { board = null, now = Date.now() }
     if (labels.includes("hold")) continue;
     const lease = handoffLease(pr.body);
     const owner = String(lease.owner || "").trim();
-    if (/^(?:landing\s+|released\s+)?(?:cursor|codex|grok):/i.test(owner)) continue;
+    if (isForeignOwner(owner)) continue;
     if (leaseState({ ...lease, labels }, now) === "parked") continue;
     const quiet = Date.parse(pr.updated_at || "");
     if (Number.isFinite(quiet) && now - quiet < STRANDED_MIN * 60e3) continue;

@@ -327,6 +327,23 @@ test("orch-restore bus as a codex: reader: the requests to codex, cleared by a c
   assert.deepEqual(restoreBus([...asks, ack], "codex:thread-9f3a").pending.map((m) => m.id), [203]);
 });
 
+test("antigravity block and bus reader: isolated from Claude routing and reads antigravity requests", () => {
+  const agBlock = cblock("antigravity:orch-1", "2026-12-17T03:00:00Z");
+  const { blocks, problems } = parseOrchestratorBlocks([CLAUDE_B, agBlock]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual([sessionHost("antigravity:orch-1"), blocks[1].host, blocks[1].triggers], ["antigravity", "antigravity", []]);
+  assert.deepEqual([newestBlock(blocks).session, newestBlock(blocks, { host: "antigravity" }).session], ["session_017AAAAAAA", "antigravity:orch-1"]);
+  assert.deepEqual(parseOrchestratorBlocks([cblock("antigravity:bad id!", "2026-12-17T03:00:00Z")]).problems,
+    ['block 0: session "antigravity:bad id!" is not an antigravity:<id> id']);
+  const at = "2026-12-17T03:10:00Z";
+  const msg = (id, from, to, kind, body = "x") => c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, "```", body].join("\n"));
+  const asks = [msg(301, "claude:session_017AAAAAAA", "antigravity", "ASK"), msg(302, "antigravity:orch-1", "claude", "ASK"), msg(303, "grok:DAD", "all", "REPORT")];
+  assert.deepEqual([busSelf("antigravity:orch-1"), busSelf("antigravity")], [{ host: "antigravity", actor: "antigravity:orch-1" }, { host: "antigravity", actor: undefined }]);
+  const ag = restoreBus(asks, "antigravity:orch-1");
+  assert.deepEqual([ag.pending.map((m) => m.id), ag.reader], [[301, 303], "antigravity:orch-1"]);
+  assert.deepEqual(restoreBus(asks, "session_017AAAAAAA").pending.map((m) => m.id), [302, 303]);
+});
+
 test("main: --board without a value exits 2 and does not spawn pr-board (#13085 m3)", () => {
   let boardSpawned = false;
   const code = main(["--board"], {

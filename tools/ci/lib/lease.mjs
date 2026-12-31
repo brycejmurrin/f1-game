@@ -16,6 +16,7 @@
 // ADOPTED-UNLEASED (#6887 phase 4): the newest `adopts PR #<n>` comment names a session the owner line does not, and
 // no `releases PR #<n>` came after it: the adopter has not written its lease, so its push is refused (ship-pr).
 import { ADOPT_RE, RELEASE_RE } from "./gh-rows.mjs";
+import { FOREIGN_HOSTS } from "./host-token.mjs";
 import { newestLabelEvent, ownerSet } from "./provenance.mjs";
 import { ownerKey } from "./write-guard.mjs";
 
@@ -127,7 +128,7 @@ export function ownerQuietMin({ owner, headAt = null, comments = [] }, now = Dat
 /** The Board issue Bryce's `host-out:<host>` labels sit on (#14319). */
 export const HOST_OUT_ISSUE = 1780;
 /** Hosts a `host-out:<host>` label can void; never `cloud`, whose sessions get_session can ask. */
-export const HOST_OUT_HOSTS = ["codex", "cursor", "grok"];
+export const HOST_OUT_HOSTS = FOREIGN_HOSTS;
 
 /** #14319: the `labeled` event of `host-out:<host>` when Bryce set it in person and it still stands on the Board issue,
  *  else null. `labels` and `events` are #1780's; events null (unread) → null. ownerSet only, never scriptedShadow:
@@ -145,7 +146,7 @@ export const hostOutWhy = (evt) => `${evt.label.name} set by Bryce ${evt.created
 /** The one owner-liveness test for every host (#10861, #11975; steward lease.md §When to adopt, skill fleet
  *  references/shepherd.md). Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`,
  *  the PR's comments and, for a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict,
- *  why }. A lease `until` that is ahead keeps a `cloud:` owner `live`; a non-`cloud:` owner (codex, cursor, grok) it
+ *  why }. A lease `until` that is ahead keeps a `cloud:` owner `live`; a non-`cloud:` owner (FOREIGN_HOSTS) it
  *  keeps `live` only while the head commit or an owner comment (one naming its id) is under OWNER_LEASE_QUIET_MIN old,
  *  else `gone` ("lease until <t> but quiet <N> min (non-cloud)"). With no lease ahead: `live` when the head commit or
  *  an owner comment is under OWNER_RECENT_MIN old, or a `cloud:` owner's session reads `working`; `session` for a

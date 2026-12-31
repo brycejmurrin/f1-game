@@ -34,8 +34,15 @@ export const SESSION_RE = /^session_[A-Za-z0-9]+$/;
 /** D-083 (#12917): a Codex orchestrator's block names `session: codex:<thread-or-task-id>`. It is never a Claude session:
  *  no send_message, no create_session child, no routine; it is reached through GitHub (a PR comment, bus #8679). */
 export const CODEX_SESSION_RE = /^codex:[A-Za-z0-9][\w.-]{0,199}$/;
-/** The host of a block's (or a bare) session id: "codex" for `codex:…`, else "claude". Pure. */
-export const sessionHost = (id) => (String(id || "").startsWith("codex:") ? "codex" : "claude");
+/** An Antigravity orchestrator's block names `session: antigravity:<id>`. Reached through GitHub (bus #8679). */
+export const ANTIGRAVITY_SESSION_RE = /^antigravity:[A-Za-z0-9][\w.-]{0,199}$/;
+/** The host of a block's (or a bare) session id: "codex" for `codex:…`, "antigravity" for `antigravity:…`, else "claude". Pure. */
+export const sessionHost = (id) => {
+  const s = String(id || "");
+  if (s.startsWith("codex:")) return "codex";
+  if (s.startsWith("antigravity:")) return "antigravity";
+  return "claude";
+};
 export const TRIGGER_RE = /^trig_[A-Za-z0-9]+$/;
 
 /** Which account's roles to use (2026-12-07, Bryce: "mention both depending on which Claude account"). Each Claude
@@ -169,7 +176,7 @@ const lintAccounts = () => { try { const k = accountKeys(); return k.length ? k 
 export const orchestratorFences = (text) => [...String(text || "").replace(/\r\n?/g, "\n").matchAll(FENCE_RE)].map((m) => m[1]);
 
 export function blockLint(block, raw = "", { accounts = lintAccounts(), now = Date.now() } = {}) {
-  if (block?.host === "codex") return [];
+  if (block?.host === "codex" || block?.host === "antigravity") return [];
   const out = [];
   // #15020 R20: `account:` is the fleet-roles key; any other tag silently counts as the default account's (blockAccount),
   // so a typo routes the other account's workers here. A future `at:` wins newestBlock until the clock passes it.
@@ -218,8 +225,8 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         watch: [...String(kv.watch || "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])),
         predecessor: (SESSION_TOKEN_RE.exec(kv.predecessor || "") || [""])[0],
         index };
-      // D-083: only a Codex block carries `host` (a Claude block keeps its old shape).
-      if (host === "codex") b.host = "codex";
+      // D-083: only non-Claude blocks carry `host` (a Claude block keeps its old shape).
+      if (host === "codex" || host === "antigravity") b.host = host;
       // `sentinel:` / `shepherd:` only when the block names one, so a block without them keeps its old shape. The old
       // `reviewer:` line reads as `shepherd:` (back-compat for one rotation; drop after 2026-12-26).
       for (const [k, from] of [["sentinel", ["sentinel"]], ["shepherd", ["shepherd", "reviewer"]]]) {
@@ -231,10 +238,11 @@ export function parseOrchestratorBlocks(texts, roles = null) {
       const anchor = parseAnchor(kv.anchor);
       if (anchor.anchor) Object.assign(b, anchor);
       const bad = (why) => problems.push(`block ${index}: ${why}`);
-      // A Codex orchestrator has no routines (D-083): its block may leave out `triggers:`.
-      for (const k of KEYS) if (!(k in kv) && !(host === "codex" && k === "triggers")) bad(`missing ${k}:`);
+      // Codex and Antigravity orchestrators hold no Claude routines (D-083): their blocks may leave out `triggers:`.
+      for (const k of KEYS) if (!(k in kv) && !((host === "codex" || host === "antigravity") && k === "triggers")) bad(`missing ${k}:`);
       if (b.session && host === "claude" && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);
       if (host === "codex" && !CODEX_SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a codex:<thread-or-task-id> id`);
+      if (host === "antigravity" && !ANTIGRAVITY_SESSION_RE.test(b.session)) bad(`session "${b.session}" is not an antigravity:<id> id`);
       if (findEnvLiterals(m[1]).length) bad("names an env_… id: write the role (env-role: orchestrator)");
       else if (b.envRole && roles && !roles[b.envRole]) bad(`env-role "${b.envRole}" is not a role in tests/data/fleet-roles.json`);
       for (const tr of b.triggers) if (!TRIGGER_RE.test(tr)) bad(`trigger "${tr}" is not a trig_… id`);
