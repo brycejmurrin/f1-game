@@ -822,8 +822,9 @@ test("trolley axles roll with the chassis on both aisles and release their share
   }
   const freed = [];
   gfx.freeMesh = m => freed.push(m);
-  assert.equal(Choreo.freeProps(props, gfx), 9);
-  assert.equal(new Set(freed).size, 9);
+  assert.equal(Choreo.freeProps(props, gfx), 10);
+  assert.equal(new Set(freed).size, 10);
+  assert.equal(freed.filter(m => m === props.blanket).length, 1);
   assert.equal(freed.filter(m => m === props.axle).length, 1);
 });
 

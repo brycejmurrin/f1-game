@@ -169,7 +169,8 @@ function choreoDraws(Arrival, Crew, Choreo) {
   return { gfx, liv: { c1: [0.2, 0.3, 0.9], c2: [0.9, 0.9, 0.9] }, poses, parts };
 }
 // Includes the airborne boot roll, braced gaze and blanket handlers’ counter-swing.
-const SERVICE_STREAM = "6dd98c6684d76d53", CHOREO_STREAM = "0b6d2e50d03c45bc";
+// The shared blanket roll shifts mesh handles. All 23,484 marshal transforms are unchanged.
+const SERVICE_STREAM = "6dd98c6684d76d53", CHOREO_STREAM = "6048ef5f3db5967f";
 
 it("the SERVICE crew's and a Blender crew's draw streams (mesh, matrix) are the shipped ones, bit for bit", () => {
   const got = {};
