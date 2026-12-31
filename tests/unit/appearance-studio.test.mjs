@@ -1294,11 +1294,13 @@ test("normalizeSnapshot hands each titleLayout shape to TitleLayout.normalize (#
 // #15556 row 24: the preview wrote --preview-density and no rule read it. The live sheet's computed
 // --compact-at is the answer: it carries the DENSITY choice and the phone rules (css/overlays.css, css/select.css).
 test("the preview shows DENSITY as the live game lays the screen out in this window (#15556)", () => {
-  const SHEETS = { "TRACK SELECTOR": "sel-inner", CAREER: "cr-inner", GARAGE: "cs-inner" };
+  const IDS = { "TRACK SELECTOR": "select", CAREER: "career", GARAGE: "garage", "DATA HUB": "datahub" };
   const spacing = (label, { height, scale = 1, compactAt }) => {
     const dom = makeDom(), panel = dom.byId("pm-panel-appearance"); panel.prepend = node => panel.insertBefore(node, panel.firstChild);
-    const sheet = SHEETS[label] && dom.byId(SHEETS[label]);
+    const sheet = {}, host = { querySelector: q => q === ".sheet" ? sheet : null };
+    const SCREENS = [{ id: IDS[label], target: () => host, knobs: label === "DATA HUB" ? [] : [{ k: "density" }] }];
     load({}, true, false, dom.document, {
+      ScreenLooks: { normalize: (_id, v) => ({ ...v }), apply() {}, refresh() {}, SCREENS },
       window: { innerHeight: height, matchMedia: () => ({ matches: false }) },
       getComputedStyle: el => ({ getPropertyValue: key => key === "--compact-at" && el === sheet ? compactAt : key === "--ui-scale" ? String(scale) : "" }),
     });
@@ -1311,7 +1313,7 @@ test("the preview shows DENSITY as the live game lays the screen out in this win
   assert.deepEqual(row("TRACK SELECTOR", { height: 1117 }), ["1", "1", ".7"], "a tall window: only TIGHT is compact");
   assert.deepEqual(row("CAREER", { height: 420 }), [".7", "1", ".7"], "a short window: ROOMY lifts it");
   assert.deepEqual(row("GARAGE", { height: 393, scale: 0.7 }), ["1", "1", ".7"], "UI SIZE 70 % gives the sheet more room");
-  assert.equal(spacing("DATA HUB", { height: 393 }), "1", "a screen with no DENSITY knob never tightens");
+  assert.equal(spacing("DATA HUB", { height: 393, compactAt: TIGHT }), "1", "a screen with no DENSITY knob never tightens");
 });
 
 test("every spacing rule of the preview card reads --preview-density (#15556)", async () => {

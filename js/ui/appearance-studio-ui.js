@@ -206,16 +206,15 @@ const AppearanceStudioBody = (function () {
   }
   /** A custom property as the page computes it ("" = unset, or no layout to ask). */
   const cssVar = (el, name) => (el && typeof getComputedStyle === "function" ? getComputedStyle(el).getPropertyValue(name).trim() : "");
-  // The live sheet each previewed screen stands for; the POPUP card draws the results sheet.
-  const LIVE_SHEET = Object.freeze({ select: "#sel-inner", career: "#cr-inner", race: "#race-settings > .sheet", garage: "#cs-inner", popups: "#results > .sheet" });
-  /** Would the live game lay the previewed screen out compact in this window? Asks the sheet itself: its
-   *  --compact-at already carries the DENSITY choice and every phone rule, open or not (js/ui/sheet-shape.js reads
-   *  the same). The room is the window less the screen's 24 px of gutters, in the sheet's own px. */
+  /** Would the live game lay the previewed screen out compact in this window? Asks the screen's own sheet
+   *  (ScreenLooks knows where it is): its --compact-at already carries the DENSITY choice and every phone rule,
+   *  open or not (js/ui/sheet-shape.js reads the same). The room is the window less the screen's 24 px of
+   *  gutters, in the sheet's own px. */
   function previewCompact() {
-    const sel = LIVE_SHEET[previewPage], root = document.documentElement;
-    const at = sel ? parseFloat(cssVar(document.querySelector(sel), "--compact-at")) : NaN;
+    const live = dep.ScreenLooks?.SCREENS?.find((v) => v.id === previewPage && v.knobs.some((n) => n.k === "density"));
+    const at = parseFloat(cssVar(live?.target()?.querySelector(".sheet"), "--compact-at")), root = document.documentElement;
     const room = ((root.clientHeight || window.innerHeight) - 24) / (parseFloat(cssVar(root, "--ui-scale")) || 1);
-    return room < at;   // NaN (no such sheet) is never compact
+    return room < at;   // NaN (no DENSITY here) is never compact
   }
   function previewContent(s) {
     const body = ui.preview; body.replaceChildren();
