@@ -168,9 +168,26 @@ const LobbyRoster = (function () {
   // Stamp each friend's car (car.netPaint) for CarDraw.paintTeam. Only human
   // rivals: an AI car's paint is car-draw's policy. A remote with no profile yet
   // (a late HELLO, the loopback) is left alone; stamps from an earlier race clear.
+  // Their fitted parts are stamped with it (CarDraw.carVisual's four fields, #16097).
+  const _fitted = new WeakSet();   // cars wearing a friend's parts: only these are cleared, never my own build
+  const fit = (c, ids) => Object.assign(c, CarDraw.carVisual(c.team, c.num, true, () => ids));   // null = the factory shape
   function paintField(cars, remotes) {
-    for (const c of cars) if (c) c.netPaint = undefined;
-    for (const r of remotes) if (r.car && r.car.team && r.profile) r.car.netPaint = peerPaint(r.profile);
+    for (const c of cars) if (c) {
+      c.netPaint = undefined;
+      if (_fitted.delete(c)) fit(c, null);
+    }
+    for (const { car, profile } of remotes) if (car && car.team && profile) {
+      car.netPaint = peerPaint(profile);
+      const ids = peerParts(profile, car.team);
+      if (ids) { fit(car, ids); _fitted.add(car); }
+    }
+  }
+  // The parts a friend sent, or null. Resolved through Parts first (an unknown or locked id becomes a real
+  // option); an over-budget set is refused whole, as the lobby's modsFromProfile refuses its numbers.
+  function peerParts({ parts, team: id }, team) {
+    try {
+      return parts && id === team.id && Parts.getCost(parts, team) <= Parts.freeBudget(team) ? Parts.resolveSetup(parts, team).ids : null;
+    } catch (e) { return null; }
   }
 
   // CODES MATCH on a roster row (#5313): `onConfirm(id)` ticks that connection's code.
