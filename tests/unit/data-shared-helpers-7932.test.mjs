@@ -83,9 +83,9 @@ test("DataTabUtils team colors preserve channel rounding, fallbacks and contrast
   const U = vm.runInContext("DataTabUtils", host().ctx);
   assert.equal(U.cssColor(null), "rgb(128,128,128)");
   assert.equal(U.cssColor([0.25, 0.5, 1]), "rgb(64,128,255)");
-  assert.equal(U.textColorOn(null), "#fff");
-  assert.equal(U.textColorOn([0.55, 0.55, 0.55]), "#fff");
-  assert.equal(U.textColorOn([0.56, 0.56, 0.56]), "#0a0a0f");
+  assert.equal(U.textColorOn(null), "#000");
+  assert.equal(U.textColorOn([0, 0, 0]), "#fff");
+  assert.equal(U.textColorOn([1, 1, 1]), "#000");
 });
 
 test("offsetHours: signed, half-hour offsets and a missing value", () => {
@@ -171,4 +171,24 @@ test("EXPORT and the session picker list the same OpenF1 seasons", async () => {
   for (const f of ["export", "session-select"]) {
     assert.doesNotMatch(readFileSync(`js/data/${f}.js`, "utf8"), /OPENF1_FIRST_YEAR/, f + ".js declares no copy");
   }
+});
+
+// #15796: the YIQ cutoff put white on light team fills (Alpine's pink: 3.47:1).
+test("chip ink reaches 4.5:1 on every team fill, the fallback grey and any feed colour", () => {
+  const U = vm.runInContext("DataTabUtils", host().ctx);
+  const liveries = [...readFileSync("js/data/teams.js", "utf8").matchAll(/\bcolor2?:\s*\[([^\]]+)\]/g)]
+    .map((m) => m[1].split(",").map(Number));
+  assert.ok(liveries.length >= 20, "team colours read from teams.js");
+  const lum = (c) => c.map((v) => Math.round(v * 255) / 255)
+    .map((u) => (u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (fill) => {
+    const ink = U.textColorOn(fill) === "#fff" ? 1 : 0;
+    const [hi, lo] = [lum(fill), ink].sort((a, b) => b - a);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const fills = [[128 / 255, 128 / 255, 128 / 255]];
+  fills.push(...liveries);
+  for (let r = 0; r <= 1; r += 1 / 15) for (let g = 0; g <= 1; g += 1 / 15) for (let b = 0; b <= 1; b += 1 / 15) fills.push([r, g, b]);
+  for (const f of fills) assert.ok(ratio(Array.from(f)) >= 4.5, `${U.cssColor(f)} ${ratio(Array.from(f)).toFixed(2)}`);
 });

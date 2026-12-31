@@ -1814,3 +1814,11 @@ test("WATCH & DRIVE: Back dates the RACE choices by when they arrived, not by th
   }
   h.DataHub.close();
 });
+
+// #15793: EXPORT loads nothing until Gather, so a freshness line would date an empty region.
+test("EXPORT shows its source line and no freshness footnote", async () => {
+  const h = harness();
+  h.DataHub.open("export"); await h.drain();
+  assert.equal(h.content().querySelector(".dh-footnote").hidden, true, "no date shown; the node stays for .dh-footnote + [data-feed]");
+  assert.ok(h.content().find((n) => n.dataset && n.dataset.feed === "openf1"), "the OpenF1 credit stays");
+});

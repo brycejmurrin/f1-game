@@ -184,6 +184,9 @@ test("qualifying spreads the [Q1,Q2,Q3] array across three columns", async () =>
     ]
   );
   assert.deepEqual(headers(tree), ["POS", "DRIVER", "TEAM", "Q1", "Q2", "Q3"]);
+  // #15790: the time columns carry no data-col, so their headers name the side their cells sit on.
+  const right = find(tree, (n) => n.tag === "th" && n["data-align"] === "right").map((n) => n.text);
+  assert.deepEqual(right, ["Q1", "Q2", "Q3"]);
   const r = rows(tree);
   assert.deepEqual(r[0].slice(3), ["1:12.695", "1:11.628", "1:11.163"]);
   // Knocked out in Q1: the empty slots read as dashes, not as "0.000".

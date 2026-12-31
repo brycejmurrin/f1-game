@@ -13,6 +13,8 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
+import { readCssSource } from "../helpers/css-source.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
@@ -1862,6 +1864,54 @@ test("deferred capture keeps its requested composition; recrop retains the uncro
   b.api.close(false); const count = b.canvasOps.length;
   aspect.value = "square"; aspect.dispatchEvent({ type: "change", target: aspect });
   assert.equal(b.canvasOps.length, count, "close releases the recrop source");
+});
+
+test("a frame or caption that cannot be composed goes back, and a retry applies it (#15805)", async () => {
+  let fail = false;
+  const b = boot({ thumbnail: () => { if (fail) throw new Error("No memory"); return "data:image/jpeg;base64,ZmFrZQ=="; } });
+  b.api.open({ source: "garage" });
+  assert.equal(await b.api.capture(), true);
+  const pick = (id, value) => { const el = b.dom.byId(id); el.value = value; el.dispatchEvent({ type: "change", target: el }); };
+  const root = b.dom.byId("photo-studio"), before = b.api.state();
+  const slot = b.dom.byId("ps-background-slot").textContent;
+  fail = true;
+  for (const [id, value] of [["ps-aspect", "portrait"], ["ps-postcard", "on"]]) pick(id, value);
+  assert.equal(b.api.state().aspect, before.aspect);
+  assert.equal(b.api.state().postcard, false);
+  assert.equal(b.dom.byId("ps-aspect").value, before.aspect);
+  assert.equal(b.dom.byId("ps-postcard").value, "off");
+  assert.equal(root.dataset.aspect, before.aspect);
+  assert.equal(b.dom.byId("ps-background-slot").textContent, slot);
+  assert.match(b.dom.byId("ps-message").textContent, /not changed.*No memory/);
+  fail = false;
+  pick("ps-aspect", "square");
+  assert.equal(b.api.state().aspect, "square");
+  assert.equal(b.api.state().width, b.api.state().height);
+});
+
+test("a finished photo leads with DOWNLOAD and SAVE, above the picture and frame rows (#15806)", () => {
+  const b = boot(); b.api.open({ source: "garage" });
+  const kids = b.dom.byId("ps-group-photo").children.map((el) => el.id);
+  assert.deepEqual(kids.slice(0, 4), ["ps-review-title", "ps-export-row", "ps-preview", "ps-review-controls"]);
+  assert.deepEqual(b.dom.byId("ps-export-row").children.map((el) => el.id), ["ps-export", "ps-save"]);
+  const rules = cssRules(readCssSource("css/photo-studio.css"));
+  const narrow = rules.find((r) => r.selector === "#ps-group-photo" && r.context.some((c) => c === "@container sheet (max-width: 400px)"));
+  assert.equal(narrow?.decls.get("grid-template-columns"), "minmax(0, 1fr)", "a narrow dock is one column");
+});
+
+test("an imported photo that cannot be composed leaves the frame as it was (#15805)", async () => {
+  let fail = false;
+  const b = boot({ bitmap: async () => ({ width: 800, height: 1000, close() {} }),
+    thumbnail: () => { if (fail) throw new Error("No memory"); return "data:image/jpeg;base64,ZmFrZQ=="; } });
+  b.win.innerWidth = 852; b.win.innerHeight = 393; b.api.open({ source: "garage" });
+  const before = b.api.state().aspect;
+  fail = true;
+  const file = b.dom.byId("ps-import"); file.files = [{ type: "image/jpeg", size: 1000 }]; file.dispatchEvent({ type: "change" });
+  await new Promise((r) => setImmediate(r));
+  assert.match(b.dom.byId("ps-message").textContent, /could not be opened.*No memory/);
+  assert.equal(b.api.state().aspect, before);
+  assert.equal(b.dom.byId("ps-aspect").value, before);
+  assert.equal(b.dom.byId("photo-studio").dataset.aspect, before);
 });
 
 test("coaching is optional DOM content; presets cannot move a pending capture", async () => {

@@ -30,15 +30,20 @@ const DataTabUtils = (function () {
     return null;
   }
 
+  const NO_TEAM = [128 / 255, 128 / 255, 128 / 255];   // fallback grey
   function cssColor(c) {
-    if (!c) return "rgb(128,128,128)"; // fallback grey
+    if (!c) return cssColor(NO_TEAM);
     return "rgb(" + Math.round(c[0] * 255) + "," + Math.round(c[1] * 255) + "," + Math.round(c[2] * 255) + ")";
   }
 
+  // #15796: black or white, whichever has more WCAG contrast on the fill: at least 4.58:1 on any colour.
   function textColorOn(c) {
-    if (!c) return "#fff";
-    const lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-    return lum > 0.55 ? "#0a0a0f" : "#fff";
+    const [r, g, b] = (c || NO_TEAM).map(function (v) {
+      const u = Math.round(v * 255) / 255;
+      return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4);
+    });
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return (lum + 0.05) / 0.05 > 1.05 / (lum + 0.05) ? "#000" : "#fff";
   }
 
   // Callers choose their existing missing-team fallback (LIVE: null;

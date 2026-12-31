@@ -236,6 +236,7 @@ const DataResults = (function () {
       cols.forEach(function (h) {
         const th = el("th", null, h[0]);
         if (h[1]) th.setAttribute("data-col", h[1]);
+        if (h[2]) th.setAttribute("data-align", h[2]);
         hr.appendChild(th);
       });
       thead.appendChild(hr);
@@ -343,7 +344,7 @@ const DataResults = (function () {
     function qualiTable(meta, rows, byNum) {
       const t = el("table", "dh-table");
       t.appendChild(tableHead([["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
-                          [qLabel(meta, 0), null], [qLabel(meta, 1), null], [qLabel(meta, 2), null]]));
+                          [qLabel(meta, 0), null, "right"], [qLabel(meta, 1), null, "right"], [qLabel(meta, 2), null, "right"]]));
       const tbody = el("tbody");
       let prev = null;
       byPos(rows).forEach(function (r) {
@@ -396,7 +397,7 @@ const DataResults = (function () {
 
       const t = el("table", "dh-table");
       t.appendChild(tableHead([["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
-                          [qLabel(meta, i), null], ["GAP", null]]));
+                          [qLabel(meta, i), null, "right"], ["GAP", null, "right"]]));
       const tbody = el("tbody");
       ran.forEach(function (r, n) {
         const tr = el("tr");
