@@ -287,9 +287,9 @@ const TrackDesigner = (function () {
     card.dataset.role = "draft-warning"; card.setAttribute("role", "group"); card.setAttribute("aria-label", "Draft not saved");
     const text = el("div", "td-issue", "DRAFT NOT SAVED — storage is full or blocked, so a reload may lose this design. EXPORT a copy, or free some space and RETRY.");
     text.dataset.level = "amber";
-    ui.draftRetry = btn("RETRY", "sel-chip", () => { const ok = saveDraft(); message(ok ? "Draft saved" : "Storage still refuses the draft — EXPORT it to keep it", !ok); });
+    ui.draftRetry = btn("RETRY", "sel-chip", () => { const ok = saveDraft(); message(ok ? "This design is saved" : "Storage still refuses the draft — EXPORT it to keep it", !ok); });
     ui.draftRetry.setAttribute("aria-label", "Retry saving the draft");
-    const out = btn("EXPORT", "sel-chip", () => exportFile()); out.setAttribute("aria-label", "Export this draft");
+    const out = btn("EXPORT", "sel-chip", () => exportFile(true)); out.setAttribute("aria-label", "Export this draft");
     row.append(out, ui.draftRetry); card.append(text, row);
     ui.draftWarn = card;
     ui.paneDesign.insertBefore(card, ui.paneDesign.firstChild);
@@ -1428,18 +1428,21 @@ const TrackDesigner = (function () {
   }
   /** The `apex26.track` file envelope for the current design (what EXPORT writes).
    *  Gated like SHARE / CARD: a RED design must not leave the machine as a file. */
-  async function exportEnvelope() {
+  /** `draft`: the way out for work storage refused, so a red design may leave too, if IMPORT can read it back
+   *  (encode() refuses what it cannot). */
+  async function exportEnvelope(draft) {
     if (!design || !design.pts.length) return null;
     if (previewT || !verdict) runPreview();
-    if (!verdict || !verdict.ok) { setMode("test"); message("Fix the red issues before exporting", true); return null; }
+    if (!draft && (!verdict || !verdict.ok)) { setMode("test"); message("Fix the red issues before exporting", true); return null; }
     const d = copy(design);
     const code = await TrackCodec.encode(d);
     if (!code) return null;
     delete d.originId;   // this player's library link, not the circuit
     return TrackCodec.fileEnvelope(d, code);
   }
-  async function exportFile() {
-    const env = await exportEnvelope();
+  async function exportFile(draft) {
+    const env = await exportEnvelope(draft === true);
+    if (!env && draft === true) { setMode("test"); message("IMPORT could not read this design back — fix the red issues, then EXPORT", true); return false; }
     if (!env) { if (!verdict || verdict.ok) message("Nothing to export yet", true); return false; }
     const name = fileStem(env.design) + ".apextrack.json";
     const blob = new Blob([JSON.stringify(env, null, 2)], { type: "application/json" });
@@ -2631,7 +2634,7 @@ const TrackDesigner = (function () {
   async function testHere(i) {
     const at = Number.isInteger(i) ? i : sel;
     if (!design || !(at >= 0 && at < design.pts.length)) { message("Select a point to test drive from", true); return false; }
-    const r = save(true, () => testHere(at));   // after a KEEP MINE / USE THEIRS answer, drive from the same point
+    const r = save(true, () => testHere(at));   // after a SAME CIRCUIT answer, drive from the same point
     if (!r.ok) return false;
     const idx = custom.select(r.id);
     if (idx < 0) { message("That circuit is not in the list any more", true); return false; }

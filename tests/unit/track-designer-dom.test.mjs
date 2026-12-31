@@ -3341,9 +3341,31 @@ test("a draft storage refuses is reported, held once at close, and RETRY clears 
   assert.equal(b.D.state().design.baseHW, 6, "the visit keeps the work"); assert.ok(draftCard(b), "and the warning");
   b.blockWrites(false);
   chipsIn(draftCard(b), "RETRY")[0].click();
-  assert.equal(msgText(b), "Draft saved"); assert.ok(!draftCard(b));
+  assert.equal(msgText(b), "This design is saved"); assert.ok(!draftCard(b));
   assert.equal(JSON.parse(b.disk.get("apex26.customTrackDraft")).baseHW, 6, "on disk for the next page");
   door.click(); assert.equal(b.D.isOpen(), false, "a stored draft closes at once");
+});
+
+test("the draft warning exports a red design IMPORT can read back, and says so when it cannot (#15804)", async () => {
+  const b = bootPersistedScreen(), files = [];
+  b.ctx.Blob = Blob;
+  b.ctx.NativeDownload = { viable: () => true, saveBlob: async (blob, name) => { files.push([JSON.parse(await blob.text()), name]); } };
+  b.D.init(b.G, { custom: b.C, root: b.root });
+  b.blockWrites(true);
+  const press = async () => { b.dom.byId("td-close").click(); chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30)); };
+  b.D.open({ design: design({ name: "RED", pts: ellipse(36, 1600, 1100) }) });
+  assert.equal(b.D.preview().ok, false, "over 7 km: red, and the normal EXPORT refuses it");
+  assert.equal(await b.D.exportEnvelope(), null);
+  await press();
+  assert.deepEqual(files.map(([env, name]) => [env.design.name, name]), [["RED", "apex26-track-red.apextrack.json"]]);
+  const pts = plain(b.D.state().design.pts);
+  b.D.randomise(5); assert.equal(await b.D.loadFrom(JSON.stringify(files[0][0])), true);
+  assert.deepEqual(plain(b.D.state().design.pts), pts, "the file brings the work back");
+  b.D.load(design({ pts: ellipse(36, 4000, 3200) }), "import"); b.D.preview();
+  chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30));
+  assert.equal(files.length, 1);
+  assert.equal(msgText(b), "IMPORT could not read this design back — fix the red issues, then EXPORT");
+  b.D.close();
 });
 
 test("the autosave warns by itself; a replaced or recovered draft is never called kept when storage refused it (#15804)", () => {
