@@ -17,8 +17,8 @@ const PitCrewAnim = (function () {
   const STEPS = [[0.15, "jack"], [0.27, "off"], [0.68, "swap"], [0.80, "on"], [0.88, "check"], [1.0001, "drop"]];
   /* REDUCE MOTION: the crew holds ONE pose a step, the clip at this u, and snaps to the next. The jack men are at their
    * jacks whenever the car is up. The tyre men stand clear until the wheels are home ("on" keeps the "off"
-   * pose), so no wheel slides through them. "drop" stops before the front jack man walks his jack away (0.96). */
-  const HOLD = { jack: 0.13, off: 0.27, swap: 0.27, on: 0.27, check: 0.82, drop: 0.95 };
+   * pose), so no wheel slides through them. "drop" stops before the front jack man walks his jack away (0.96), with every boot near the ground. */
+  const HOLD = { jack: 0.13, off: 0.27, swap: 0.27, on: 0.27, check: 0.82, drop: 0.94 };
   const calmNow = () => typeof TitleFx !== "undefined" && TitleFx.mode() === "reduce";   // the player's choice, else the OS's
   /** Which step of the stop u (stopAnim(c).u) is in, and the clip time it plays, written into `out`. */
   function phaseInto(anim, out) {

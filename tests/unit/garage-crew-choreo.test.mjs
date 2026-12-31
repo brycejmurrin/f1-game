@@ -288,9 +288,11 @@ test("PitCrewAnim draws the player's stop, deterministically, and leaves AI cars
 
 /** The stop driven through u = 0..1 with REDUCE MOTION on or off: what draw hands the choreography, and what it draws. */
 function stopRun(mode) {
-  const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]), TitleFx = { mode: () => mode };
-  const { Pit, gfx, draws } = load({ TitleFx }), sent = [];
-  const spy = vm.createContext({ Math, Object, Number, Map, WeakMap, TitleFx, GarageCrew: { helmet: {} }, GaragePrims: { run: (_n, f) => f() }, GarageCrewMotion: { create: () => ({}), free() {} },
+  const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]), matchMedia = () => ({ matches: true });
+  // The OS asks for reduced motion throughout: an explicit OFF beats it, and AUTO follows it. Only mode() resolves both.
+  const TitleFx = { mode: () => mode, choice: () => (mode === "reduce" ? "auto" : "off") };
+  const { Pit, gfx, draws } = load({ TitleFx, matchMedia }), sent = [];
+  const spy = vm.createContext({ Math, Object, Number, Map, WeakMap, TitleFx, matchMedia, GarageCrew: { helmet: {} }, GaragePrims: { run: (_n, f) => f() }, GarageCrewMotion: { create: () => ({}), free() {} },
     GarageCrewChoreo: { CLIPS: { pit: { len: 2.2 } }, has: () => true, createProps: () => ({}), freeProps() {}, draw: (...a) => sent.push(a) } });
   vm.runInContext(read("js/garage/pit-crew.js"), spy, { filename: absSrc("js/garage/pit-crew.js") });
   const Spied = vm.runInContext("PitCrewAnim", spy);
@@ -302,6 +304,7 @@ function stopRun(mode) {
     assert.equal(calls.stopAnim, 2, "one read of the stop a draw");
     assert.equal(JSON.stringify(c), before, "the car is not touched");
     const a = sent.pop();
+    assert.equal(a[10], u > 0.12 && u < 0.88 ? 0.22 : 0, "the saddles get stopAnim's own lift");
     return { u, ...Pit.phase({ u }), lift: a[10], clip: a[4], seconds: a[6], calm: a[7], crew: draws.map((d) => d.m.join()) };
   });
 }
@@ -324,8 +327,26 @@ test("#16258: the held poses fit the car: jacks manned whenever it is up, no tyr
       assert.ok(out[i].prop === "jack" && out[i].hold > 0.5 && Math.abs(out[i].x) < 0.01, `jack man ${i} at the jack at u=${u}`);
       if (step !== "drop") assert.ok(out[i].handY < 0.7, `jack man ${i} on the loaded handle at u=${u}`);
     }
+    // Each step shows its own work: guns on the nuts, tyre men back at the wheel, then hands up as the car drops.
+    if (step === "jack" || step === "check") for (const i of [2, 4, 6, 8]) assert.ok(out[i].reach > 0.45, `gunner ${i} on the nut at u=${u}`);
+    if (step === "check") for (const i of [3, 5, 7, 9]) assert.ok(Math.abs(out[i].x) < 1.3, `tyre man ${i} at the fitted wheel at u=${u}`);
+    if (step === "drop") {
+      for (const i of [0, 1]) assert.ok(out[i].handY > 0.85, `jack man ${i} releases at u=${u}`);
+      for (const i of [2, 4, 6, 8]) assert.ok(out[i].open > 0.9, `gunner ${i} signals at u=${u}`);
+    }
     for (const i of [3, 5, 7, 9]) assert.ok(Math.abs(out[i].x) >= 1.25 + slide(u) - 0.01, `tyre man ${i} clear of the wheel at u=${u}`);
   }
+});
+
+test("#16258: the setting is read live, so a change mid-stop takes effect on the next draw and leaves nothing behind", () => {
+  let mode = "on";
+  const { Pit, gfx, draws } = load({ TitleFx: { mode: () => mode } });
+  const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]), { c, G } = raceCtx(Pit, 0.4);
+  G.gfx = gfx;
+  const at = (m) => { mode = m; draws.length = 0; Pit.draw(G, c, base, {}); return draws.map((d) => d.m); };
+  const full = at("on");
+  assert.notDeepEqual(at("reduce"), full);
+  assert.deepEqual(at("on"), full);
 });
 
 test("PitCrewAnim's boxed draw builds no key string, reads no clock, and exports no dead stats (#12461 H8, H9)", () => {
