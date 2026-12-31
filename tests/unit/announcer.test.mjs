@@ -877,7 +877,7 @@ for (const source of ["device voice", "recorded pack"]) {
   });
 }
 
-test("SOUND off: the results read is captioned too; SPOKEN ONLY, captions OFF, a hidden tab, the ANNOUNCER switch and TEST stay silent (#16214 m1)", () => {
+test("SOUND off: the results read is handed to Captions too; SPOKEN ONLY, captions OFF, a hidden tab, the ANNOUNCER switch and TEST stay silent (#16214 m1)", () => {
   const run = (set, start = (f) => f.ann.play(info(), 24000)) => {
     const f = recordedCaptions();
     f.setRecorded(false); f.G.soundOn = false;
@@ -908,6 +908,70 @@ test("SOUND off, CAPTIONS on: readMs gives the flyby the read's length; captions
       assert.equal(f.ann.play(info(), 24000), false, mode + ": no invisible read holds the channel");
     }
   }
+});
+
+// Each caption's time on the fake clock, for a script long enough to pace.
+function mutedRead(start, stored = {}) {
+  const f = recordedCaptions(), at = [], t0 = f.clock.now();
+  for (const [k, v] of Object.entries(stored)) f.saved.set(k, v);
+  f.setRecorded(false); f.G.soundOn = false;
+  f.captions._test.onEmit((rec) => at.push([f.clock.now() - t0, rec.text]));
+  start(f);
+  return { f, at };
+}
+
+test("SOUND off: captions keep the voice's pace and ANNOUNCER RATE, and the cue lands on the cut (#16214 m1)", () => {
+  for (const rate of [0.8, 1.3]) {
+    const { f, at } = mutedRead((r) => { r.G.radio.tuneFor = () => ({ rate }); r.ann.play(info(), 60000); });
+    f.clock.tick(59999);
+    const ms = (t) => f.RV.estimate(t, rate) * 1000;
+    assert.ok(at.length > 3);
+    for (let i = 1; i < at.length - 1; i++) assert.ok(Math.abs(at[i][0] - at[i - 1][0] - ms(at[i - 1][1]) - 250) < 1, `line ${i} at rate ${rate}`);
+    assert.ok(Math.abs(at.at(-1)[0] - (60000 - ms(at.at(-1)[1]) - 600)) < 2, `the cue ends 600 ms before the flyby does, at rate ${rate}`);
+  }
+});
+
+test("SOUND off: a second read replaces the first and outlives its budget; a short budget cuts (#16214 m1)", () => {
+  const { f, at } = mutedRead((r) => r.ann.play(info(), 24000));
+  f.clock.tick(10000);
+  at.length = 0;
+  f.ann.play(info(), 24000);
+  f.clock.tick(23999);
+  assert.deepEqual(at.map((r) => r[1]), Array.from(f.A.script(info(), 24000), (l) => f.RV.speakable(l)), "the whole second script, and nothing of the first");
+  const cut = mutedRead((r) => r.ann.play(info(), 1000));
+  cut.f.clock.tick(1000);
+  assert.deepEqual([cut.at.length, cut.f.loading.hidden, cut.f.ann.speaking()], [1, true, false], "the flyby's end ends the text");
+});
+
+test("SOUND off: a results read that ends early clears its caption, and its last line is not held (#16214 m1)", () => {
+  const { f, at } = mutedRead((r) => r.ann.wrapUp([{ name: "Lando Norris", isPlayer: true, finPos: 1, gridPos: 2, finishT: 100, lap: 5, best: 80 }], info()));
+  f.clock.tick(15000);
+  const [t, last] = at.at(-1);
+  assert.ok(t + f.RV.estimate(last, 1) * 1000 < 14000, "precondition: it ends inside its 16 s");
+  assert.deepEqual([f.loading.hidden, f.ann.speaking()], [true, false]);
+});
+
+test("SOUND off: VOICE VOLUME 0 does not take the read's length away (#16214 m1)", () => {
+  const { f } = mutedRead(() => {}, { volRadio: 0 });
+  assert.ok(f.ann.readMs(info()) > 0);
+});
+
+test("SOUND off with a voice pack chosen: a real race is captioned in full lines, not the pack's clips (#16214 m1)", () => {
+  const read = (pack) => { const { f, at } = mutedRead((r) => { r.setRecorded(pack); r.ann.play(bakuJoin(), 0); }); f.clock.tick(120000); return at.map((r) => r[1]); };
+  const full = read(false);
+  assert.ok(full.length > 3);
+  assert.deepEqual(read(true), full);
+});
+
+test("a flyby stretched to readMs drops no line of the read (#16214 m1)", () => {
+  const { A: An, G } = load(), a = An.create(G);
+  let bad = 0, n = 0;
+  for (const name of ["Monza", "Spa-Francorchamps", "Melbourne", "Suzuka"]) for (let turns = 8; turns < 28; turns++) {
+    const i = Object.assign(bakuJoin(), { turns, relief: 40 });
+    i.track = Object.assign({}, i.track, { name });
+    n++; if (a.scriptFor(i, a.readMs(i)).length !== a.scriptFor(i, 0).length) bad++;
+  }
+  assert.equal(bad, 0, `${bad} of ${n} reads lost a line to a budget of their own length`);
 });
 
 test("SOUND off: stop() ends a captions-only read where it stands (#16214 m1)", () => {

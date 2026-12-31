@@ -188,7 +188,7 @@ var Announcer = (function () {
       // A `classic` def can be a round of the current calendar (Zandvoort, #14755): the picker's rule.
       let onCalendar = false;
       try { onCalendar = typeof SeasonCal !== "undefined" && SeasonCal.list().some((c) => c.id === t.id); } catch (_) { /* the flag decides */ }
-      const out = Object.assign({}, info, { turns, relief, onCalendar, recorded: !!(recorded && recordedOn()) });
+      const out = Object.assign({}, info, { turns, relief, onCalendar, recorded: packReads() });
       try { Object.assign(out, storyFor(out)); } catch (e) { Log.info("audio", "Announcer story skipped"); }
       return out;
     }
@@ -286,7 +286,7 @@ var Announcer = (function () {
         you: you ? { pos: youOut || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: youOut, dsq: !!you.dsq } : null,
         fastest: fast ? { name: fast.name || "", time: fast.best, you: !!fast.isPlayer } : null,
       };
-      const lines = wrapRows(sum, recorded && recordedOn());
+      const lines = wrapRows(sum, packReads());
       if (!lines.length) return false;
       // AFTER THE ENGINEER, NOT OVER HIM. endRace runs 2.2 s after the flag and
       // the engineer's result line ("P3, GREAT JOB") is often still on air:
@@ -348,6 +348,8 @@ var Announcer = (function () {
      * kept (#16214 m1). CAPTIONS OFF and SPOKEN ONLY run no read. No synth,
      * no duck: nothing is on air. */
     const captionOnly = () => !RadioVoice.audioOn(G) && typeof Captions !== "undefined" && !!Captions.onAnnouncerLine && G.store.get("captions", "on") === "on";
+    // The recorded pack reads this one: its short clip lines and its clock. A captions-only read plays no clip.
+    const packReads = () => !!(recorded && recordedOn()) && !captionOnly();
     function captionRead(parts, budgetMs, landLast) {
       stop();
       const gen = generation, tune = G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL);
@@ -478,7 +480,7 @@ var Announcer = (function () {
        *  the caller can tell "off" from "spoke" without reading storage. */
       play(info, budgetMs) {
         if (!on || (budgetMs != null && budgetMs < 0)) return false;   // a flyby with no room for it
-        return speak(scriptFor(info, recordedOn() && !captionOnly() ? 0 : budgetMs), budgetMs, true);
+        return speak(scriptFor(info, packReads() ? 0 : budgetMs), budgetMs, true);
       },
       /** The editor's PLAY button: speaks regardless of the player's toggle,
        *  because pressing play in an authoring panel IS the consent. Master
@@ -500,10 +502,10 @@ var Announcer = (function () {
         try {
           const tune = (G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL)) || { rate: 1 };
           const lines = script(factsFor(info), 0, tune.rate || 1);
-          if (!muted && recorded && recordedOn()) {
+          if (packReads()) {
             return recorded.readMs(lines.map((l) => RadioVoice.speakable(l)));
           }
-          return Math.round(lines.reduce((n, l) => n + (seconds(l, tune.rate || 1) + GAP_S) * 1000, 0) + LAND_MS);   // GAP_S: the pause between chained lines
+          return 1 + Math.ceil(lines.reduce((n, l) => n + (seconds(l, tune.rate || 1) + GAP_S) * 1000, 0) + LAND_MS);   // GAP_S: the pause between chained lines. Rounded up: fit() drops a line for a budget a fraction short
         } catch (e) { Log.info("audio", "Announcer: no read length", e); return 0; }
       },
       wrapUp,

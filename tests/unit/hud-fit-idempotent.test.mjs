@@ -1518,4 +1518,14 @@ test("fitHud: TRACK LIMITS turned off un-stacks TYRES at the next fit; a still l
   assert.deepEqual(stacked(), [false, false, false], "no chip to hang: TYRES goes back to its dock-top anchor");
   off.delete("limits"); h.refit();
   assert.deepEqual(stacked(), [true, true, true], "turned back on, the chip and the stack return");
+
+  // The other two ways the chip is not painted: SHOW IN for another session, and a TV camera.
+  let shows = true;
+  h.sb.HudElements = { isOn: () => true, sessionShows: (id) => id !== "limits" || shows };
+  shows = false; h.refit();
+  assert.deepEqual(stacked(), [false, false, false], "SHOW IN leaves the chip out of this session");
+  shows = true; h.refit();
+  assert.deepEqual(stacked(), [true, true, true]);
+  h.dom.document.body.classList.add("hud-bcam"); h.refit();
+  assert.deepEqual(stacked(), [false, false, false], "a broadcast camera hides the chip");
 });

@@ -482,7 +482,8 @@ const HudFit = (function () {
       if (p.w < gmWide[0]) hStyle(root, "--hud-metrics-w", p.w.toFixed(1) + "px"); else hUnstyle(root, "--hud-metrics-w");
       hStyle(root, "--hud-metrics-h", p.h.toFixed(1) + "px");
     };
-    const limOn = !dep.HudElements || dep.HudElements.isOn("limits");   // in the key: turned off mid-race, the stored re-stack is stale (#16214 m2)
+    // Can the LIMITS chip paint: its switch, its SHOW IN and the TV cameras (css/hud.css). In the key: a stored re-stack must not outlive the chip (#16214 m2).
+    const limOn = !document.body.classList?.contains("hud-bcam") && (!dep.HudElements || dep.HudElements.isOn("limits") && dep.HudElements.sessionShows?.("limits") !== false);
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
       dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ, limOn, gmWide, ...hard.concat(soft).map((r) => [r.left, r.top, r.right, r.bottom])].join("|");
     const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
