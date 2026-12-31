@@ -155,7 +155,7 @@ const XrUi = (function () {
       // backend switch+reload, or flashMessage) — never a silent no-op.
       // A seeded answer (XrBoot, from apex26.xrCaps) must not re-ask navigator.xr (#4324, #5417).
       if (typeof XrSession.isProbed === "function" && XrSession.isProbed()) show(!!XrSession.isSupported());
-      else Promise.resolve(XrSession.probe()).then((ok) => show(!!ok));
+      else Promise.resolve(XrSession.probe()).then((ok) => { if (_mounted) show(!!ok); });
     }
     return _btn;
   }

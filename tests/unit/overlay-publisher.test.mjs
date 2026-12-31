@@ -510,6 +510,34 @@ test("one publisher tick carries the live sectorState read into the received fra
   pub.stop();
 });
 
+test("pagehide closes the overlay host channel; a bfcache pageshow reopens it (#16222)", async () => {
+  const { FakeChannel, open } = bus();
+  const on = new Map();
+  const loops = new Map(); let n = 0;
+  const announce = { hidden: true, dataset: {}, classList: { contains: () => false } };
+  const apex = { field: () => FIELD, info: () => ({ state: "race", track: "monza" }), sectorState: () => null };
+  const { Bridge } = load({
+    document: { querySelector: () => null, getElementById: (id) => (id === "announce" ? announce : null) },
+    window: { __apex: apex, addEventListener: (type, fn) => on.set(type, fn) },
+    BroadcastChannel: FakeChannel,
+    setInterval: (fn) => { loops.set(++n, fn); return n; },
+    clearInterval: (id) => loops.delete(id),
+  });
+  assert.equal(open.size, 1, "game page boot opens the host channel");
+  const tv = timers(), got = [];
+  Bridge.subscribe((f) => got.push(f), { BroadcastChannel: FakeChannel, timers: tv, id: "ov" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(open.size, 2, "the overlay tab holds its own channel");
+  assert.equal(loops.size, 1, "a listener starts the 4 Hz publish loop");
+  on.get("pagehide")({ persisted: true });
+  assert.equal(open.size, 1, "pagehide closes the host channel");
+  assert.equal(loops.size, 0, "pagehide stops the publish loop");
+  on.get("pageshow")({ persisted: false });
+  assert.equal(open.size, 1, "a plain pageshow does not reopen the host");
+  on.get("pageshow")({ persisted: true });
+  assert.equal(open.size, 2, "a bfcache restore opens a fresh host channel");
+});
+
 test("the booted publisher puts the Teams.LIST colour on the received row (#15392)", async () => {
   const { FakeChannel } = bus();
   const loops = [];
