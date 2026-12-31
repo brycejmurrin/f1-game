@@ -40,6 +40,72 @@ const SceneryVenue = (function () {
           RAW.addBox(stage, [base[0] + r[0] * x + t[0] * z, base[1] + y,
                             base[2] + r[2] * x + t[2] * z], size, color, basis);
         };
+        // The slab fixes the limits. Dress only its existing structures, including both
+        // faces seen from the racing line. emit's interior reference handles either basis.
+        const point = (x, y, z) => [base[0] + r[0] * x + t[0] * z, base[1] + y, base[2] + r[2] * x + t[2] * z];
+        const skin = (ref, verts, color, mat = MAT.METAL, highColor) => {
+          stage._mat = mat;
+          const first = stage.pos.length;
+          (ctx.emit || TrackGeom.emit)(stage, verts, color, ref);
+          // Tint the actual top vertices after emit has fixed the winding.
+          // Staged model groups use plain arrays. No UV or texture slot needed.
+          if (highColor) {
+            const top = Math.max(...verts.map((v) => v[1]));
+            for (let i = first; i < stage.pos.length; i += 3) if (stage.pos[i + 1] === top)
+              for (let j = 0; j < 3; j++) stage.col[i + j] = highColor[j];
+          }
+        };
+        const ink = [0.032, 0.063, 0.094], trim = [0.90, 0.91, 0.84];
+        // Reuse the covered post tops for a folded roof. Keep each foot seated on
+        // the original pad, flare the shoulders, and colour the narrow returns.
+        const post = (x, z, h, lean, flare) => {
+          const ref = point(x, 0.12, z);
+          const ring = (y, offset, width) => [
+            point(x - width, y, z - 0.06 + offset), point(x + width, y, z - 0.06 + offset),
+            point(x + width, y, z + 0.06 + offset), point(x - width, y, z + 0.06 + offset),
+          ];
+          const foot = ring(0, 0, 0.06), top = ring(h, lean, flare);
+          skin(ref, foot, dark);
+          for (let i = 0; i < 4; i++) {
+            const j = (i + 1) % 4;
+            skin(ref, [foot[i], foot[j], top[j], top[i]], i % 2 ? ink : roof, MAT.METAL, trim);
+          }
+        };
+        // Closed convex cross-section. Contrasting fascia, fabric, and shaded
+        // soffit share boundary edges. No second lid under the ridge.
+        const canopy = (w, d, h, ridge, lift, color) => {
+          const ref = point(0, h + 0.06, 0);
+          const edge = (x) => [point(x, h, -d), point(x, h + 0.19, -d),
+            point(x, h + lift, ridge), point(x, h + 0.19, d), point(x, h, d)];
+          const a = edge(-w), b = edge(w);
+          for (const end of [a, b]) skin(ref, end, slot === 0 ? accent : shell, MAT.FABRIC, trim);
+          const tones = [ink, color, slot === 3 ? accent : color, ink, dark];
+          for (let i = 0; i < 5; i++) {
+            const j = (i + 1) % 5;
+            skin(ref, [a[i], a[j], b[j], b[i]], tones[i], MAT.FABRIC);
+          }
+          if (slot === 0) return;
+          // The roll-down screen has two visible faces. Both clip into the
+          // back posts, leaving the side facing the racing line open.
+          const x = side * 2.45, bottom = slot === 3 ? 0.85 : 1.93;
+          const cloth = [point(x, h, -2.65), point(x, h, 2.65), point(x, bottom, 2.65), point(x, bottom, -2.65)];
+          for (const sign of [-1, 1]) skin(point(x + sign * 0.1, 2, 0), cloth, slot === 3 ? ink : roof, MAT.FABRIC, accent);
+        };
+        // The counter and header close these jambs. Inset blue glazing sits
+        // between two splayed metal reveals, avoiding a second shader grid.
+        const kiosk = (s) => {
+          const ref = point(s * 1.58, 1.6, 0.7);
+          const profile = [[1.54, -0.5], [1.77, -0.5], [1.62, -0.18],
+            [1.62, 1.58], [1.77, 1.9], [1.54, 1.9]];
+          const colors = [ink, accent, ink, accent, ink, dark];
+          for (let i = 0; i < profile.length; i++) {
+            const [x, z] = profile[i], [u, v] = profile[(i + 1) % profile.length];
+            const pane = i === 2;
+            const center = i === 1 || i === 3 ? point(s * 1.54, 1.6, (z + v) / 2) : ref;
+            skin(center, [point(s * x, 1.2, z), point(s * u, 1.2, v), point(s * u, 2, v),
+              point(s * x, 2, z)], colors[i], pane ? MAT.FLAT : MAT.METAL, pane ? glass : null);
+          }
+        };
         const slab = high - low + 0.18;
         box(0, -slab / 2, 0, [WIDTH, slab, DEPTH], [0.47, 0.48, 0.46], MAT.CONCRETE);
         const person = (x, z, shirt) => {
@@ -48,8 +114,8 @@ const SceneryVenue = (function () {
           box(x, 1.56, z, [0.29, 0.30, 0.29], [0.83, 0.62, 0.44], MAT.FLAT);
         };
         if (slot === 0) {
-          box(0, 2.55, 0, [4.6, 0.18, 4.2], accent, MAT.FABRIC);
-          for (const x of [-2.1, 2.1]) box(x, 1.23, 1.85, [0.12, 2.46, 0.12], shell);
+          canopy(2.3, 2.1, 2.46, -1.38, 0.78, [1.0, 0.28, 0.04]);
+          for (const x of [-2.1, 2.1]) post(x, 1.85, 2.46, -1.02, 0.17);
           box(0.7, 0.5, 1, [1.6, 1, 0.8], roof);
           box(1.8, 0.3, -1.2, [0.30, 0.60, 0.30], [0.86, 0.12, 0.10]);
           person(-0.8, -0.7, [1.0, 0.38, 0.05]);
@@ -65,17 +131,17 @@ const SceneryVenue = (function () {
           box(0, 1.91, -1.2, [0.75, 0.20, 0.25], [1.3, 0.61, 0.08]);
           box(0, 1.33, 0.6, [0.9, 0.4, 0.8], roof);
         } else if (slot === 2) {
-          box(0, 0.6, 0.7, [3.4, 1.2, 2.4], shell);
-          for (const x of [-1.62, 1.62]) box(x, 1.62, 0.7, [0.16, 0.84, 2.4], shell);
-          box(0, 2.16, 0.7, [3.4, 0.32, 2.4], accent);
+          box(0, 0.6, 0.7, [3.6, 1.2, 2.4], ink);
+          for (const s of [-1, 1]) kiosk(s);
+          box(0, 2.16, 0.7, [3.6, 0.32, 2.4], accent);
           box(0, 2.43, 0.35, [4.0, 0.22, 3.3], roof, MAT.ROOF);
-          box(0, 1.22, -0.65, [3.7, 0.12, 0.8], [0.86, 0.82, 0.70], MAT.WOOD);
+          box(0, 1.22, -0.9, [3.7, 0.12, 0.8], [0.86, 0.82, 0.70], MAT.WOOD);
           box(2.3, 0.5, 0.5, [0.6, 1.0, 0.6], dark);
           person(-0.65, -1.8, [0.15, 0.37, 0.65]);
         } else if (slot === 3) {
-          box(0, 2.65, 0, [5.4, 0.18, 5.8], roof, MAT.FABRIC);
+          canopy(2.7, 2.9, 2.56, -1.57, 0.85, roof);
           for (const x of [-2.45, 2.45]) for (const z of [-2.65, 2.65])
-            box(x, 1.28, z, [0.12, 2.56, 0.12], shell);
+            post(x, z, 2.56, x * side < 0 ? -z * 0.23 : 0, 0.15);
           box(0, 0.4, 1.8, [3.4, 0.8, 0.7], accent);
           box(1.6, 0.35, -0.9, [0.9, 0.7, 1.1], shell);
           person(-0.8, -0.6, [0.80, 0.15, 0.16]);
@@ -93,9 +159,9 @@ const SceneryVenue = (function () {
           box(0, 1.65, 2.215, [1.4, 0.62, 0.03], glass, MAT.GLASS);
         } else {
           // Two seating banks give spectators a shaded rest area off the fence.
-          box(0, 2.65, 0, [5.4, 0.18, 5.8], accent, MAT.FABRIC);
+          canopy(2.7, 2.9, 2.56, 0, 1.05, accent);
           for (const x of [-2.45, 2.45]) for (const z of [-2.65, 2.65])
-            box(x, 1.28, z, [0.12, 2.56, 0.12], shell);
+            post(x, z, 2.56, x * side < 0 ? -z * 0.23 : 0, 0.15);
           for (const z of [-1.2, 1.2]) {
             box(0, 0.32, z, [3.8, 0.64, 0.70], roof, MAT.WOOD);
             box(z * 0.6, 0.99, z, [0.50, 0.70, 0.36], shell, MAT.FABRIC);
