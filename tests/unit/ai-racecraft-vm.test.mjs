@@ -32,8 +32,13 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
-let g = null;
-before(async () => { g = await createGame({ track: "monza" }); });
+let g = null, brakeSeen = null;   // brakeSeen: when set, called with each car's brake-planner input (AiDrive.brakeDecision)
+function onEval(file, ctx) {
+  if (file !== "js/physics/ai-drive.js") return;
+  const brakeDecision = ctx.AiDrive.brakeDecision;
+  ctx.AiDrive = Object.assign({}, ctx.AiDrive, { brakeDecision: (b) => { if (brakeSeen) brakeSeen(b); return brakeDecision(b); } });
+}
+before(async () => { g = await createGame({ track: "monza", onEval }); });
 after(() => { if (g) g.close(); });
 
 const LCAR = 4.8;          // js/game.js — car length in the (prog, x) collision plane
@@ -402,6 +407,34 @@ test("scripted AI pace never rubber-bands; catch-up keeps start and lapping guar
   g.G.aiPace = "catchup"; a.step(1 / 60, 1);
   const lift = Math.min(on1, v2._vmaxNow) / off - 1;
   assert.ok(lift > 0.0015, `catch-up raised the top-speed target by only ${(lift * 100).toFixed(2)} %`);
+});
+
+// #14976 R22: the band's other half. EASY corners at 0.93 of the envelope, so a banded car has room to be lifted; the
+// planner input is read one tick apart, band on, off, on, so only the band moves.
+test("#14976 R22: catch-up lifts a chasing car's corner authority too", async () => {
+  const a = g.apex, keep = { difficulty: g.G.difficulty, aiPace: g.G.aiPace };
+  try {
+    g.G.difficulty = "easy"; g.G.aiPace = "catchup";
+    await g.race("monza", "day", "dry");
+    a.go();
+    for (let i = 0; i < 60 * 9; i++) a.step(1 / 60, 1);
+    assert.ok(g.G.raceT > 8, "past the catch-up start guard");
+    const car = g.G.cars.find((c) => !c.human);
+    const corner = (mode) => {
+      let seen = null;
+      g.G.aiPace = mode;
+      car.prog = g.G.player.prog - 600;
+      brakeSeen = (b) => { if (b.team === car.team && b.seat === car.seat) seen = b.diffCorner; };
+      a.step(1 / 60, 1);
+      brakeSeen = null;
+      assert.ok(seen > 0, `the brake planner ran for the car (${mode})`);
+      return { auth: seen, band: car._bandNow || 0 };
+    };
+    const on1 = corner("catchup"), off = corner("scripted"), on2 = corner("catchup");
+    assert.ok(on1.band > 0 && on2.band > 0 && off.band === 0, `control: band ${on1.band} / ${off.band} / ${on2.band}`);
+    const lift = Math.min(on1.auth, on2.auth) / off.auth - 1;
+    assert.ok(lift > 0.02, `catch-up raised the corner authority by only ${(lift * 100).toFixed(2)} %`);
+  } finally { brakeSeen = null; Object.assign(g.G, keep); }
 });
 
 // NO OVERTAKING UNDER VSC OR SAFETY CAR (FIA 2026 Sporting Regs). 16217f3c1: the
