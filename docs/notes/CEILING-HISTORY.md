@@ -5166,3 +5166,8 @@ Fragment: `ratchets.d/claude--garage-room-16029.json`.
 `(tree) jsSourcePins` 3109 → **3110** (+1). Deliberate raise past the absorb: tests/unit/scroll-fade-scoped.test.mjs pins #learn in SCREENS with assert.ok (repo pin policy).
 Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.
 
+
+## 2026-12-31 — PR #16151 (cursor/learn-hint-contrast-16082-00ee): M2 dark warm --fill-dark ends on --red-fill; hot stop keeps 90% #fff mix (#16082)
+
+`(tree) rawColor` 237 → **238** (+1). Deliberate raise past the absorb: css/dialogs.css --fill-dark-hot dark stop names an explicit `#fff` mix operand where the prior --fill-away stop did not count as a raw literal in this metric.
+Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.

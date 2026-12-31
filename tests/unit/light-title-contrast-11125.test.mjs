@@ -441,6 +441,8 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     ]);
     assert.equal(ramps.get("--fill-dark-0"), "color-mix(in oklab, var(--red-fill) 76%, #fff)", "primary light stop");
     assert.equal(ramps.get("--fill-dark-0-hot"), "color-mix(in oklab, var(--red-fill) 58%, #fff)", "hot light stop");
+    assert.equal(ramps.get("--fill-dark"), "linear-gradient(135deg in oklab, var(--fill-dark-0), var(--red-fill))");
+    assert.equal(ramps.get("--fill-dark-hot"), "linear-gradient(135deg in oklab, var(--fill-dark-0-hot), color-mix(in oklab, var(--red-fill) 90%, #fff))");
     const shipped = decls(TOKENS, ":root");
     const warmFilled = decls(sheet("css/dialogs.css"), `:root[data-ui-theme="dark"]${DARK_INK} ${FILLED}`);
     assert.equal(warmFilled.get("--menu-accent-ink"), "var(--bg)");
@@ -452,6 +454,26 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     same0(shipped.get("--grad-primary-hot"), ramps.get("--fill-dark-0-hot"));
     same0(ramps.get("--fill-dark"), ramps.get("--fill-dark-0"));
     same0(ramps.get("--fill-dark-hot"), ramps.get("--fill-dark-0-hot"));
+  });
+
+  test("dark warm --fill-dark light and dark stops differ in luminance, not a flat fill (#16082)", () => {
+    const ramps = new Map([
+      ...decls(sheet("css/dialogs.css"), FILLED),
+      ...decls(sheet("css/dialogs.css"), FILLED, "@supports (color: oklch(from red l c h))"),
+    ]);
+    const FLAT_GUARD = 1.15; /* ~1:1 flat salmon on ember failed goldens */
+    const EMBER_SPREAD = 1.3; /* orchestrator floor for the tightest warm ramp */
+    for (const accent of ["ember", "amber", "cyan", "lime"]) {
+      const get = getter(ramps, new Map([["--red", ACCENTS[accent]]]), DARK);
+      for (const token of ["--fill-dark", "--fill-dark-hot"]) {
+        const [lightStop, darkStop] = stops(`var(${token})`, get);
+        const lLight = lum(lightStop.c), lDark = lum(darkStop.c);
+        assert.ok(lLight > lDark, `${accent} ${token}: light stop must be brighter than --red-fill end`);
+        const spread = (lLight + 0.05) / (lDark + 0.05);
+        const minSpread = accent === "ember" && token === "--fill-dark" ? EMBER_SPREAD : FLAT_GUARD;
+        assert.ok(spread >= minSpread, `${accent} ${token}: luminance spread ${spread.toFixed(2)} < ${minSpread} (flat fill guard)`);
+      }
+    }
   });
 
   test("dark warm filled primaries pin --menu-accent-ink: var(--bg) in css, not var(--text) (#16082)", () => {

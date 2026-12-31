@@ -224,8 +224,8 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
   /* Dark warm (#16082): keep tokens.css light (0%) stops; lift only the dark end for 4.5:1. Pinned: light-title-contrast-11125.test.mjs. */
   --fill-dark-0: color-mix(in oklab, var(--red-fill) 76%, #fff);
   --fill-dark-0-hot: color-mix(in oklab, var(--red-fill) 58%, #fff);
-  --fill-dark: linear-gradient(135deg in oklab, var(--fill-dark-0), color-mix(in oklab, var(--red-fill) 74%, var(--fill-away)));
-  --fill-dark-hot: linear-gradient(135deg in oklab, var(--fill-dark-0-hot), color-mix(in oklab, var(--red-fill) 84%, var(--fill-away)));
+  --fill-dark: linear-gradient(135deg in oklab, var(--fill-dark-0), var(--red-fill));
+  --fill-dark-hot: linear-gradient(135deg in oklab, var(--fill-dark-0-hot), color-mix(in oklab, var(--red-fill) 90%, #fff));
 }
 @supports (color: oklch(from red l c h)) {
   :where(.bigbtn:not(.alt), #pm-resume) { --fill-away: oklch(from var(--menu-accent-ink, var(--ink-on-accent)) clamp(0, (0.5 - l) * 1000, 1) 0 0); }
