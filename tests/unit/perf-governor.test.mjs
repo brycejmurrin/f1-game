@@ -1024,8 +1024,8 @@ test("a phone that measured slow keeps its shed on GRAPHICS: MEDIUM (slow latch)
   const latchedShed = PerfGov.autoShed();
   assert.ok(latchedShed >= 1, "shed still held after EMA settles");
 
-  feed(PerfGov, () => 8, 40000);
-  assert.equal(PerfGov.phoneSlowLatch(), true, "headroom does not clear the phone slow latch");
+  feed(PerfGov, () => 8, 12000);   // 96 s: inside the two-minute wait (#15624 G4)
+  assert.equal(PerfGov.phoneSlowLatch(), true, "under two minutes of headroom does not clear the phone slow latch");
   assert.equal(PerfGov.autoShed(), latchedShed, "measured cuts are not restored while latched");
   assert.equal(PerfGov.autoTier(), latchedTier, "effects are not promoted back");
   assert.equal(PerfGov.tier(), Math.max(2, latchedTier), "MEDIUM floor still applies");
@@ -1066,11 +1066,14 @@ test("LOW keeps measured sheds under the phone slow latch (look post stays off)"
   assert.equal(gov.autoTier(), 4);
   assert.ok(gov.autoShed() > 0);
   assert.equal(gov.phoneSlowLatch(), true);
-  feed(gov, () => 8, 40000);
+  feed(gov, () => 8, 12000);   // 96 s: inside the two-minute wait
   assert.equal(gov.tier(), 4, "LOW still disables its preset features");
   assert.ok(gov.autoShed() > 0, "phone slow latch blocks measured-shed recovery");
   assert.equal(gov.autoTier(), 4, "autoTier stays at the verified shed");
   assert.equal(gov.lookPostShed(), true, "look post stays shed on LOW");
+  feed(gov, () => 8, 10000);   // past it: the measured cut is tried again, the preset's own is not (#15624 G4)
+  assert.equal(gov.autoTier(), 0, "two calm minutes give the measured shed back");
+  assert.equal(gov.tier(), 4, "LOW's own floor stays");
 });
 
 test("phone slow latch blocks LOW restore; raising GRAPHICS clears it", () => {
