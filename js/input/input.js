@@ -46,7 +46,7 @@ const Input = (function () {
   // Boolean edges shared by key, pad, remote and tap. camera is the cycle; cameraMenu is the hold.
   const edgeLatch = {
     overtake: false, aero: false,
-    camera: false, cameraMenu: false, recover: false, radio: false, mirror: false,
+    camera: false, cameraMenu: false, recover: false, radio: false, mirror: false, tearOff: false
   };
   // Gear taps in press order (cap 8): each tap is one gear, taken when the shift lock is clear (#14965 R4).
   const shiftPending = [];
@@ -61,10 +61,10 @@ const Input = (function () {
   const takeShift = (id) => shiftPending[0] === id && !!shiftPending.shift();
   const takeEdge = (id) => { const v = edgeLatch[id]; edgeLatch[id] = false; return v; };
   const clearEdge = (ids) => { for (let i = 0; i < ids.length; i++) edgeLatch[ids[i]] = false; };
-  const DRIVE_EDGE_IDS = ["overtake", "aero", "recover", "mirror"];
+  const DRIVE_EDGE_IDS = ["overtake", "aero", "recover", "mirror", "tearOff"];
   const VIEW_EDGE_IDS = ["camera", "cameraMenu", "radio"];   // clearEdges() runs every warming/paused frame: no per-call array
-  const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1 };
-  const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];
+  const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1, tearOff: 1 };
+  const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror", "tearOff"];
   // The contact whose press armed the GAS latch, until it lifts: a cancel before then undoes the latch (#8168).
   let latchArmPid = null;
   function undoLatchArm() { latchArmPid = null; if (throttleLatched) { throttleLatched = false; btnThrottle = false; paintLatch(); } }
@@ -509,6 +509,7 @@ const Input = (function () {
     recover: fire("recover"),
     radio: fire("radio"),
     mirror: fire("mirror"),
+    tearOff: fire("tearOff"),
     calib: () => { calibrate(); },
     pause: () => { const c = window.RaceCeremony?.get(); if (c?.playerDrives()) c.skip(); else if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
@@ -753,8 +754,8 @@ const Input = (function () {
   }
   refreshHudChromeTitlesFromKeys = () => {
     refreshPauseBtnTitle();
-    if (typeof CamModes !== "undefined" && typeof CamModes.refreshHudChromeTitles === "function") CamModes.refreshHudChromeTitles();
-    if (typeof MirrorPass !== "undefined" && typeof MirrorPass.refreshMirrorTitle === "function") MirrorPass.refreshMirrorTitle();
+    if (typeof CamModes !== "undefined") CamModes.refreshHudChromeTitles?.();
+    if (typeof MirrorPass !== "undefined") MirrorPass.refreshMirrorTitle?.();
   };
   let padCaptureCb = null;   // set while a CONTROLS slot waits for a button
   // While a callback is armed the next rising edge on ANY button goes to it
@@ -1013,7 +1014,7 @@ const Input = (function () {
     padRestMap.delete(id);
     if (!legacyWheelPending()) padRestLegacy = null;
     padRestOffset = 0;
-    if (typeof GameStore !== "undefined" && GameStore.store) GameStore.store.set("padRest", padRestStore());
+    if (typeof GameStore !== "undefined") GameStore.store?.set("padRest", padRestStore());
   }
   function legacyWheelPending() {
     return legacyWheel && !deviceProfiles?.legacyClaimed();
@@ -2280,7 +2281,7 @@ const Input = (function () {
     triggerRumbleSupported, primeHaptics, vibrate, rumble: rumbleHap } = haptics;
   function rumble(intensity, ms, channel) {
     rumbleHap(intensity, ms, channel);
-    if (typeof VisualShiftCues !== "undefined" && VisualShiftCues.onRumble) VisualShiftCues.onRumble(intensity, ms, channel);
+    if (typeof VisualShiftCues !== "undefined") VisualShiftCues.onRumble?.(intensity, ms, channel);
   }
 
   /* ONE CURVE FOR EVERY DEVICE WAS THE DEFECT, and it is worth being exact
@@ -3180,6 +3181,7 @@ const Input = (function () {
     requestRecover: fire("recover"),   // pause card RECOVER CAR: touch has no R key
     consumeRadio: () => takeEdge("radio"),
     consumeMirror: () => takeEdge("mirror"),
+    consumeTearOff: () => takeEdge("tearOff"),
     lookingBack,
     lookStick,
     lookMouseHeld,

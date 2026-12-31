@@ -10,7 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { boot } from "../helpers/key-binds-rig.mjs";
+import { boot, fakePad } from "../helpers/key-binds-rig.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/fx/visor-grime.js"), "utf8");
 const CSS_SIZE = fs.readFileSync(path.join(ROOT, "js/render/shared/canvas-css-size.js"), "utf8");
@@ -34,7 +34,7 @@ function load(extra = {}) {
     matchMedia: () => ({ matches: true }),
     Droplets: { lookupFxCanvas: () => grime },
     Log: { info() {} },
-    VisorOptics: { ctx: () => null }, Input: { keyAction: () => null }, GameAudio: { context: () => null },
+    VisorOptics: { ctx: () => null }, Input: { consumeTearOff: () => false, activeInputSource: () => "touch" }, GameAudio: { context: () => null }, DockLayout: {},
     ...extra,
   };
   vm.createContext(sandbox);
@@ -114,15 +114,19 @@ test("tear-off clears the grime, and only TEAR_LAYERS times per stint", () => {
 test("the live visor tears one film per press and follows the rebound tear-off key", () => {
   const { Input, key, sb } = boot();
   const { V } = load({ Input, document: sb.document, Droplets: { lookupFxCanvas: () => null } });
-  V.tick(0.1, true, 0, 0, true, { player: { lap: 1 } });
+  const player = { lap: 1 }, frame = () => V.tick(0.1, true, 0, 0, true, { player });
+  frame();
   key("KeyV", true);
   key("KeyV", false);
+  frame(); frame();
   assert.equal(V.stats().layers, 2, "default binding");
   assert.ok(Input.setKeyBinding("tearOff", 0, "Numpad8").ok);
   key("KeyV", true);
   key("KeyV", false);
+  frame();
   assert.equal(V.stats().layers, 2, "old binding no longer tears");
   key("Numpad8", true);
+  frame(); frame();
   assert.equal(V.stats().layers, 1, "new binding");
 });
 
@@ -150,6 +154,82 @@ test("AUTO tears past AUTO_AT, never below it, and stops at zero films", () => {
   for (let i = 0; i < 10; i++) { m.splat(30); if (m.step(0.1, { reduced: true }) === "tear") tears++; }
   assert.equal(tears, 3);
   assert.equal(m.stats().layers, 0);
+});
+
+// #16174: key, pad and phone are one edge, so one rule covers all three.
+const TEAR_PRESS = {
+  key: () => { const h = boot(); return { h, press() { h.key("KeyV", true); h.key("KeyV", false); } }; },
+  pad: () => {
+    const h = boot(), hw = fakePad(h.sb, h.fire);
+    h.Input.poll();
+    assert.equal(h.Input.setPadBinding("tearOff", 0, 16).ok, true);
+    return { h, press() { hw.press(16); h.Input.poll(); h.Input.poll(); hw.release(16); h.Input.poll(); } };
+  },
+  phone: () => { const h = boot(); return { h, press() { assert.equal(h.Input.remoteEvent("tearOff"), true); } }; },
+};
+for (const [device, make] of Object.entries(TEAR_PRESS)) {
+  test(`one film per press from the ${device}; a press off the helmet view, paused or in an editor is dropped (#16174)`, () => {
+    const { h, press } = make(), attrs = new Set();
+    const document = Object.assign(Object.create(h.sb.document), { body: { hasAttribute: (k) => attrs.has(k) } });
+    const { V } = load({ Input: h.Input, document, Droplets: { lookupFxCanvas: () => null } });
+    const player = { lap: 1 }, frame = (dt = 0.016, on = true) => V.tick(dt, on, 0, 0, true, { player });
+    const left = () => { frame(); frame(); return V.stats().layers; };
+    frame();
+    press();
+    assert.equal(left(), 2, "one press, one film");
+    press(); frame(0.016, false);
+    assert.equal(left(), 2, "off the helmet view: dropped, not kept for later");
+    press(); frame(0);
+    assert.equal(left(), 2, "paused: dropped");
+    for (const editor of ["data-dock-edit", "data-hud-arrange"]) {
+      attrs.add(editor); press(); frame(); attrs.delete(editor);
+      assert.equal(left(), 2, editor + ": dropped");
+    }
+    press();
+    assert.equal(left(), 1, "and the next press tears");
+  });
+}
+
+test("the button names the control in use, follows a rebind, and touch reads as before (#16174)", () => {
+  let source = "touch", key = "V", codes = [null, null], placed = 0;
+  const { V, body } = load({
+    Input: { consumeTearOff: () => false, activeInputSource: () => source,
+      padBindings: () => [{ id: "mirror", codes: [3, null] }, { id: "tearOff", codes }], padLabel: (c) => "PAD " + c },
+    CamModes: { keyTip: (id) => (id === "tearOff" ? key : "wrong row") }, DockLayout: { placeTear: () => placed++ },
+  });
+  const player = { lap: 1 }, text = () => {
+    for (let i = 0; i < 40; i++) V.tick(0.001, true, 0, 0, true, { player });
+    return body.appended[0].textContent;
+  };
+  assert.equal(text(), "TEAR 3");
+  const before = placed;
+  source = "keyboard";
+  assert.equal(text(), "TEAR 3 · V");
+  assert.equal(placed, before + 1, "the box may have grown: placed again, once");
+  key = "NUM 8";
+  assert.equal(text(), "TEAR 3 · NUM\u00a08", "a rebound key, kept on one line");
+  V.setAuto(true);
+  assert.equal(text(), "TEAR 3 · AUTO · NUM\u00a08");
+  V.setAuto(false);
+  key = "";
+  assert.equal(text(), "TEAR 3", "an unbound key has no hint");
+  source = "controller";
+  assert.equal(text(), "TEAR 3", "an unbound pad has no hint");
+  codes = [null, 16];
+  assert.equal(text(), "TEAR 3 · PAD\u00a016", "the second slot counts");
+  source = "phone";
+  assert.equal(text(), "TEAR 3");
+});
+
+test("filmsInView: the films left while the visor is up, null off it (#16174)", () => {
+  const { V } = load(), player = { lap: 1 };
+  assert.equal(V.filmsInView(), null, "before the first frame");
+  V.tick(0.1, true, 0, 0, true, { player });
+  assert.equal(V.filmsInView(), 3);
+  for (let i = 0; i < 3; i++) V.tearOff();
+  assert.equal(V.filmsInView(), 0);
+  V.tick(0.1, false, 0, 0, true, { player });
+  assert.equal(V.filmsInView(), null);
 });
 
 test("reset on session start: a new player or a lap rewind restores clean films", () => {
@@ -281,4 +361,19 @@ test("the layout editors spend no film and toggle no AUTO; play still taps and h
   assert.equal(V.stats().layers, 2, "a tap tears");
   press(600);
   assert.deepEqual([V.stats().layers, V.stats().auto], [2, true], "a 600 ms hold toggles AUTO and tears nothing");
+  // #16060: the ways a press ends other than a lift, a second finger, and the keyboard.
+  const ev = (pointerId, detail) => ({ pointerId, detail, stopPropagation() {}, preventDefault() { this.stopped = true; } });
+  const now = () => [V.stats().layers, V.stats().auto];
+  document.createElement = () => ({ getContext: () => null });
+  for (let i = 0; i < 40; i++) tick();   // the last film's peel ends
+  on.pointerdown(ev(1)); on.pointerleave(ev(1)); t.mock.timers.tick(700); on.pointerup(ev(1));
+  assert.deepEqual(now(), [2, true], "a drag off the button neither toggles AUTO nor tears");
+  on.pointerdown(ev(1)); on.pointerdown(ev(2)); on.pointerup(ev(2)); on.pointercancel(ev(1)); t.mock.timers.tick(700);
+  assert.deepEqual(now(), [2, true], "a second finger leaves no timer behind and ends nothing");
+  on.click(ev(1, 1));
+  assert.deepEqual(now(), [2, true], "the click after a pointer press is not a second tear");
+  const down = ev(1); on.mousedown(down);
+  assert.equal(down.stopped, true, "a press takes no focus");
+  on.click(ev(undefined, 0));
+  assert.deepEqual(now(), [1, true], "Enter on the focused button tears");
 });

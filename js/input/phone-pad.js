@@ -102,7 +102,7 @@ const PhonePad = (function () {
     // A clock on every pump: the rtc transport ignores it, loopback (the test
     // wire) schedules by it, and an undefined `now` there delivers nothing.
     const now = opts.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
-    let lastSeq = -1, ackAt = -1e9, peerAck = false, peerGrip = false, peerCamera = false, helloPending = false;
+    let lastSeq = -1, ackAt = -1e9, peerAck = false, peerGrip = false, peerTear = false, peerCamera = false, helloPending = false;
     let peerHudOrder = false, hudSeq = 0;
     // RESUME FENCE (#6330). A drive sample still in flight across Resume must
     // not drive: driveFromSeq is the first drive dash sent for the current
@@ -210,7 +210,7 @@ const PhonePad = (function () {
       }
       if (ev.at !== undefined) peerAt = ev.at < peerAt && ev.t === "hi" ? ev.at : Math.max(peerAt, ev.at);
       if (ev.t === "hi" && ev.side === "pad" && ev.p === PROTO) {
-        peerAck = !!ev.ack; peerGrip = !!ev.grip; peerCamera = !!ev.camera;
+        peerAck = !!ev.ack; peerGrip = !!ev.grip; peerTear = !!ev.tear; peerCamera = !!ev.camera;
         peerHudOrder = !!ev.hudOrder;
         helloPending = !transport.send(T.EVENT, hostHello);
         hapticsOn = !!ev.haptics;
@@ -263,11 +263,15 @@ const PhonePad = (function () {
 
     // The dash: sampled and sent from the same pump, ~15 Hz, unreliable — a
     // dropped frame is replaced 66 ms later, so nothing is worth a retransmit.
+    // Films left on the helmet visor (null: no visor in view) as dash bits (#16174). opts.films is the test seam.
+    const films = opts.films || (() => (typeof VisorGrime === "undefined" ? null : VisorGrime.filmsInView()));
+    function tearFlags() { const n = films(); return n === null ? 0 : n > 0 ? DASH.tear : DASH.tear | DASH.tearEmpty; }
     function sendHud(t) {
       if (!opts.hud || !admitted || transport.status !== "open" || t - hudAt < HUD_MS) return;
       hudAt = t;
       let h = null;
       try { h = opts.hud(); } catch (e) { h = null; }
+      if (h && peerTear) h = { ...h, flags: h.flags | tearFlags() };
       // A non-drive dash (Pause, a menu, camera) closes the fence; the first
       // drive dash of a new Input drive generation opens it at its own sequence.
       const gen = input.remoteDriveGeneration?.();
