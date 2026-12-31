@@ -234,7 +234,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     return lock.tool === server && lock.leaseId === browserLeaseId(browserLease);
   }
   function reserveBrowser() {
-    if (browserLease) return ownsBrowserLease();
+    if (ownsBrowserLease()) return true;
+    // Our lock file was removed or replaced: that lease is stale, and only a fresh lock may supersede it.
     fs.mkdirSync(path.dirname(browserLockPath), { recursive: true });
     reapStaleLock(browserLockPath);
     const payload = lockPayload(server);
@@ -243,7 +244,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     return true;
   }
   function finishBrowserLease(survivors = []) {
-    if (!browserLease) return false;
+    if (!browserLease) return;
     try {
       // The live holder is the only wrapper allowed to unlink its reservation.
       const holder = JSON.parse(fs.readFileSync(browserLockPath, 'utf8'));
@@ -253,8 +254,6 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           publishJobManifest(browserLockPath, {...holder, cleanup});
         } else {
           fs.unlinkSync(browserLockPath);
-          browserLease = undefined;
-          return true;
         }
       }
       browserLease = undefined;
@@ -262,7 +261,6 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       if (error.code === 'ENOENT') browserLease = undefined;
       else process.stderr.write('output-level-mcp: browser reservation could not be updated\n');
     }
-    return false;
   }
   // Release once the close is acknowledged and no other browser call is still in flight (#8560).
   function settleBrowser() {
@@ -339,14 +337,16 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       await Promise.resolve();
       try {
         let survivors = [], releasedLeaseId;
-        if (!browserBusy() && ownsBrowserLease()) {
+        // Quit our own browser even when the lock file is already gone (#16086).
+        if (!browserBusy() && browserLease) {
           const leaseId = browserLeaseId(browserLease);
           survivors = await quitBrowser();
           // A browser that would not exit keeps the lease.
-          if (!survivors.length && finishBrowserLease()) releasedLeaseId = leaseId;
+          if (!survivors.length) finishBrowserLease();
+          if (!browserLease) releasedLeaseId = leaseId;
         }
         const held = readLock(browserLockPath).held;
-        const body = { ok: held === false && !survivors.length, lock: { held }, ...(survivors.length ? { survivors } : {}) };
+        const body = { ok: held === false && !browserLease, lock: { held }, ...(survivors.length ? { survivors } : {}) };
         return { body, ...(body.ok && releasedLeaseId && { releasedLeaseId }) };
       } finally { releasing = undefined; }
     })();

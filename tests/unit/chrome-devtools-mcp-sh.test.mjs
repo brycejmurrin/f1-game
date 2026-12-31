@@ -134,7 +134,7 @@ test("a missing Chromium warns after 0s by default", async () => {
 // #13910: the unpinned (no scratch clone) default resolved the npm package through `npm exec … command -v`
 // (~260 ms) plus a node realpath on every start. A warm cache whose package.json is exactly the pin now goes
 // straight to the patcher with the cached package as --source-root; a version mismatch still asks npm.
-function runResolve(t, version) {
+function runResolve(t, version, { npm = "exit 3", timeoutS = "0" } = {}) {
   const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "cdmcp-pin-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   // A copy of the launcher under dir: its ROOT is dir, so a scratch clone in the checkout never picks the pinned path.
@@ -156,11 +156,11 @@ function runResolve(t, version) {
     'case "$*" in *phone-windows.json*|*chromium-path.mjs*) exec "' + process.execPath + '" "$@";; esac',
     'echo "node $*" >> "' + log + '"; exit 9',
   ].join("\n") + "\n", { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, "npm"), '#!/bin/bash\necho "npm $*" >> "' + log + '"\nexit 3\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "npm"), '#!/bin/bash\necho "npm $*" >> "' + log + '"\n' + npm + "\n", { mode: 0o755 });
   const r = spawnSync("bash", [path.join(mcp, "chrome-devtools-mcp.sh"), "run"], {
     encoding: "utf8", cwd: dir, timeout: 30000,
     env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, npm_config_cache: path.join(dir, "cache"), CHROMIUM_PATH: "/bin/true",
-      APEX_CDT_BROWSER_URL: "", APEX_CDT_WEBGPU: "", APEX_MCP_PREFLIGHT_SECS: "0", APEX_CHROME_WAIT_S: "0", APEX_MCP_NPX_TIMEOUT_S: "0" },
+      APEX_CDT_BROWSER_URL: "", APEX_CDT_WEBGPU: "", APEX_MCP_PREFLIGHT_SECS: "0", APEX_CHROME_WAIT_S: "0", APEX_MCP_NPX_TIMEOUT_S: timeoutS },
   });
   return { r, pkg, dir, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [] };
 }
@@ -176,6 +176,15 @@ test("a cached chrome-devtools-mcp at another version still resolves through npm
   const { r, calls } = runResolve(t, "0.0.1");
   assert.deepEqual((calls[0] || "").split(" ").slice(0, 4), ["npm", "exec", "--yes", "--prefer-offline"], calls.join(" / "));
   assert.notEqual(r.status, 0, "the stub npm fails, so the launch stops before any server");
+});
+
+test("a stale cached version resolves under the time bound (#16086)", (t) => {
+  const started = Date.now();
+  const { r, calls } = runResolve(t, "0.0.1", { npm: "exec sleep 8", timeoutS: "1" });
+  assert.equal(calls.length, 1, calls.join(" / "));
+  assert.ok(r.stderr.includes("resolve bounded to 1s"), r.stderr);
+  assert.equal(r.status, 1, r.stderr);
+  assert.ok(Date.now() - started < 7000, "the hung resolve was cut at the bound");
 });
 
 // #15709: clients that do not negotiate MCP roots still need artifact paths under the repo.
