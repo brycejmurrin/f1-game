@@ -318,7 +318,7 @@ const LS = vm.runInThisContext("LampStreak");
 const LSK = LS.K;
 
 // A stride-15 light record (js/lighting/frame-lights.js): pos, rgb, radius, then aim/cone fields.
-const rec = (x, y, z, r, g, b, rad = 40) => [x, y, z, r, g, b, rad, 0, -1, 0, 0.8, 0.5, 0, 0, 0];
+const rec = (x, y, z, r, g, b, rad = 40, glareW = 1) => [x, y, z, r, g, b, rad, 0, -1, 0, 0.8, 0.5, 0, 0, glareW];
 const gov = (tier, autoTier = tier, floor = 0) => ({ tier: () => tier, autoTier: () => autoTier, tierFloor: () => floor });
 
 test("fade vs SSR strength: full wet march → 0 (desktop ULTRA unchanged); shed budgets → streaks", () => {
@@ -370,6 +370,18 @@ test("selection: at most LAMPS brightest lamps plus TAILS nearest tail-lights (e
   assert.deepEqual([out[(n - 2) * 8 + 2], out[(n - 1) * 8 + 2]], [5, 15], "the two nearest tails, after the lamps");
   for (let k = 0; k < LSK.LAMPS_MOBILE; k++) assert.equal(out[k * 8 + 1], 8, "lamps come from before tailStart");
   assert.equal(LS.select({ lights: rec(0, 8, 0, 0.001, 0.001, 0.001) }, [0, 0, 0], 4, 2, out), 0, "dim records skipped");
+});
+
+test("pick: lamp streaks skip glareW 0 (no visible lamp); a dimmer real lamp and tail-lights still pick", () => {
+  const out = new Float32Array(LSK.MAX * 8);
+  const fill = rec(0, 8, 25, 100, 50, 40, 40, 0);
+  const real = rec(5, 8, 30, 0.5, 0.5, 0.4, 40, 0.8);
+  const tails = [0, 1].flatMap((i) => rec(0, 0.6, 5 + i * 10, 2, 0.1, 0.1, 6, 0));
+  const L = [...fill, ...real, ...tails];
+  const n = LS.select({ lights: L, glowLights: L, tailStart: 2, tailCount: 2 }, [0, 1, 0], LSK.LAMPS_MOBILE, LSK.TAILS, out);
+  assert.equal(n, 1 + LSK.TAILS, "one real lamp and both tails; the bright fill is not a lamp streak");
+  assert.equal(out[0], 5, "the picked lamp is the real post, not the fill");
+  assert.deepEqual([out[8 + 2], out[16 + 2]], [5, 15], "tail-lights with glareW 0 still streak");
 });
 
 test("selection: the player's brake spill is never a tail streak; paint-mode tails still streak", () => {
