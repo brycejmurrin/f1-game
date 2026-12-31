@@ -537,7 +537,7 @@ for (const kind of ["setup", "livery", "daily", "undo", "invalid"]) test(`Files 
 for (const [label, decoded, applied, message] of [
   ["invalid code", { ok: false, reason: "corrupt" }, null, "That share code is incomplete or corrupt."],
   ["empty Undo", { ok: true, kind: "undo" }, { ok: false, reason: "nothing-to-undo" }, "There is no share code import to undo."],
-  ["setup success", { ok: true, kind: "setup", team: "mercedes" }, { ok: true, kind: "setup", team: "mercedes" }, "Setup loaded — MERCEDES. Your previous one is kept: paste UNDO in SETTINGS › FILES to restore it."],
+  ["setup success", { ok: true, kind: "setup", team: "mercedes" }, { ok: true, kind: "setup", team: "mercedes" }, "Setup loaded — MERCEDES. Your previous one is kept: paste UNDO in SETTINGS › SAVES & DATA to restore it."],
   ["full livery collection", { ok: true, kind: "livery" }, { ok: false, reason: "livery-full", team: "mercedes" }, "Livery not added — MERCEDES is at the 32-livery limit for share codes. Delete one in GARAGE › TEAM first."],
   ["storage failure", { ok: true, kind: "setup" }, { ok: false, reason: "undo-save-failed" }, "Previous setup could not be kept. Free browser storage and retry."],
 ]) test(`Files paste displays messageFor's persistent ${label} feedback`, () => {
