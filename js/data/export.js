@@ -312,6 +312,7 @@ const DataExport = (function () {
         const b = el("button", "dh-pill" + (y === sel.year ? " active" : ""), String(y));
         b.addEventListener("click", function () {
           sel.year = y;
+          paintButtons();
           for (let i = 0; i < yearRow.children.length; i++)
             yearRow.children[i].classList.toggle("active", yearRow.children[i] === b);
         });
@@ -342,17 +343,24 @@ const DataExport = (function () {
 
       let result = null, running = false, stop = null;
       const logs = [];
+      // #15793: each button names its year. Download keeps the GATHERED one, whatever pill is picked since.
+      let gathering = null, zipping = false;
+      function paintButtons() {
+        gatherBtn.textContent = gathering ? "Gathering " + gathering + "…" : "Gather " + sel.year;
+        dlBtn.textContent = zipping ? "Zipping…" : result ? "Download " + result.year : "Download";
+      }
+      paintButtons();
       const log = function (m) { logs.push(String(m)); status.textContent = logs.slice(-200).join("\n"); status.scrollTop = status.scrollHeight; };
 
       gatherBtn.addEventListener("click", function () {
         if (running) return;
         running = true; stop = { on: false, wake: new Set() }; result = null; dlBtn.disabled = true; logs.length = 0;
-        gatherBtn.textContent = "Gathering…";
+        gathering = sel.year; paintButtons();
         cancelBtn.disabled = false;
         log("Gathering " + sel.year + " — this can take ~10 min…");
         Log.info("data", "export gather " + sel.year);
         gatherStartLines(sel.year, log, stop).then(function (res) {
-          result = res; dlBtn.disabled = false;
+          result = res; dlBtn.disabled = false; paintButtons();
           log("Ready to download.");
           Log.info("data", "export gather done");
         }).catch(function (e) {
@@ -365,7 +373,7 @@ const DataExport = (function () {
           }
           log("ERROR: " + (e && e.message || e));
           Log.warn("data", "export gather fail");
-        }).then(function () { running = false; cancelBtn.disabled = true; gatherBtn.textContent = "Gather"; });
+        }).then(function () { running = false; cancelBtn.disabled = true; gathering = null; paintButtons(); });
       });
 
       cancelBtn.addEventListener("click", function () {
@@ -378,7 +386,7 @@ const DataExport = (function () {
 
       dlBtn.addEventListener("click", function () {
         if (!result || running) return;
-        running = true; dlBtn.disabled = true; dlBtn.textContent = "Zipping…";
+        running = true; dlBtn.disabled = true; zipping = true; paintButtons();
         const enc = new TextEncoder();
         const json = JSON.stringify(result, null, 1);
         // The GATHERED year: the pill may have moved since.
@@ -400,7 +408,7 @@ const DataExport = (function () {
               " file(s), " + Math.round(zip.size / 1024) + " KB");
         }).catch(function (e) {
           log("ZIP ERROR: " + (e && e.message || e));
-        }).then(function () { running = false; dlBtn.disabled = false; dlBtn.textContent = "Download"; });
+        }).then(function () { running = false; dlBtn.disabled = false; zipping = false; paintButtons(); });
       });
 
       return Promise.resolve(wrap);
