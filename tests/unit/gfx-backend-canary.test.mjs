@@ -5169,7 +5169,7 @@ test("boot audit: scenery loads are memoised, car assets warm in startRace, deca
   assert.match(cd, /const key = decalKeyFor\(team, num, isPlayer\);/, "getCarDecalTexture builds its key from the memoised prefix");
   assert.match(cd, /k = e\.val \+ \(num == null \? "_" : num\) \+ ":" \+ LiveryTex\.driverCode\?\.\(team\.id, num\) \+ \(isPlayer \? ":P" : ""\)/, "the full key is the prefix + seat + painted driver code (+ :P)");
   // A live paint draft swaps the livery id for its own tag (B·H13 hunter finding 3), memoised the same way.
-  assert.match(cd, /if \(c && c\.rev === G\.store\.rev && c\.tag === tag && c\.car === car\) return c;[\s\S]{0,200}team\.id \+ ":" \+ \(tag \|\| livTag\(team\)\) \+ ":"/, "decalKeyEntry invalidates on store.rev, the draft tag and the live career");
+  assert.match(cd, /if \(c && c\.rev === drawRev\(\) && c\.tag === tag && c\.car === car && c\.legend === legend\) return c;[\s\S]{0,200}team\.id \+ ":" \+ \(tag \|\| livTag\(team\)\) \+ ":"/, "decalKeyEntry invalidates on the revision, the draft tag, the live career and the picked legend");
 });
 
 test("GLX links its core programs as one parallel batch when KHR_parallel_shader_compile exists", () => {
@@ -7126,6 +7126,7 @@ test("menu player and cockpit preparation reuse the real race mesh keys", () => 
   const recipes = [];
   const Car3D = { build: (_c1, _c2, recipe) => { builds++; recipes.push(recipe); return {}; } };
   let playerParts = null, playerPartsTeam = "";
+  const recipeTeam = (t) => t.id;   // no WATCH here
   const playerPartsFor = eval("(" + fnSource(read("js/car/car-draw.js"), "function playerPartsFor(") + ")");
   // js/car/car-draw.js reads the backend and the parts through the G façade and the livery through deps.
   const G = { gfx: { createMesh: x => x }, getTeamParts: () => ({}) };
