@@ -1231,6 +1231,28 @@ test("a deploy-window cache-name failure must not discard a good response", asyn
   assert.equal(await nav.text(), "fresh", "navigation must return the good response");
 });
 
+// #14975 C3: the test above never lets version.json recover, so a remembered rejection passed it.
+test("one failed version.json read does not stop the same worker caching once it recovers", async () => {
+  let down = true;
+  const h = createHarness({
+    fetchImpl: async (request) => {
+      if (!requestKey(request).endsWith("/version.json")) return new Response("fresh", { status: 200 });
+      if (down) throw new TypeError("offline");
+      return new Response('{"build":321}', { status: 200 });
+    },
+  });
+  const load = async (path) => {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/${path}`));
+    assert.equal(await (await ev.responsePromise).text(), "fresh");
+    await Promise.all(ev.lifetimes);
+  };
+  await load("assets/first.ogg");
+  assert.equal(h.stores.size, 0, "no build name yet: nothing is filed");
+  down = false;
+  await load("assets/second.ogg");
+  assert.equal(h.stores.get("apex26-321")?.has(`${ORIGIN}/assets/second.ogg`), true, "the next read names the build and the file is kept");
+});
+
 test("a quota-refused cache write must not discard a good response", async () => {
   const harness = createHarness({
     fetchImpl: async (request) => {
@@ -3240,11 +3262,11 @@ test("a failed cache read still lets a hashed pack file recover from the network
 });
 
 // ── W24 row 4: the version.json kill switch ──
-function killHarness({ fetchImpl } = {}) {
+function killHarness({ fetchImpl, unregister = async () => true } = {}) {
   let unregistered = 0;
   const h = createHarness({
     fetchImpl: fetchImpl || (async () => new Response('{"build":321,"swKill":true}', { status: 200 })),
-    registration: { unregister: async () => { unregistered++; return true; } },
+    registration: { unregister: () => { unregistered++; return unregister(); } },
   });
   h.stores.set("apex26-320", new Map([[`${ORIGIN}/index.html`, new Response("shell")]]));
   h.stores.set("apex26-voice", new Map());
@@ -3261,6 +3283,15 @@ test("kill switch: a version.json with swKill unregisters the worker and deletes
   assert.deepEqual([...h.stores.keys()], ["other-proj"], "apex26-<n> and apex26-voice go; another project's cache stays");
   const after = h.fetchEvent(new Request(`${ORIGIN}/js/game.js?v=abcdefabcdef`));
   assert.equal(after.responsePromise, undefined, "a retired worker no longer answers: the network does");
+});
+
+// #14975 C4: killWorker runs once per worker, so caches skipped here would stay for good.
+test("kill switch: a refused unregister still deletes every apex26 cache", async () => {
+  const { h, unregistered } = killHarness({ unregister: async () => { throw new Error("unregister refused"); } });
+  const ev = h.fetchEvent(new Request(`${ORIGIN}/version.json?_=1`));
+  await ev.responsePromise; await Promise.all(ev.lifetimes);
+  assert.equal(unregistered(), 1, "the unregister was asked for, and refused");
+  assert.deepEqual([...h.stores.keys()], ["other-proj"]);
 });
 
 test("kill switch: an install under the flag refuses to install and creates no cache", async () => {
@@ -3423,6 +3454,23 @@ test("the repair stands down for a healthy, foreign or superseded generation and
   assert.equal(offline.stores.size, 0, "nothing re-created offline");
 });
 
+// #14975 D8: an offline attempt creates nothing either, but its failure starts the 10 min back-off.
+test("an offline launch does not hold off the repair the next online launch needs (#6629)", async () => {
+  const navigator = { onLine: false }, online = installFetch();
+  const h = createHarness({ navigator, fetchImpl: async (req, init) => {
+    if (!navigator.onLine) throw new TypeError("offline");
+    return online(req, init);
+  } });
+  const launch = async () => {
+    const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` });
+    await nav.responsePromise; await Promise.all(nav.lifetimes);
+  };
+  await launch();
+  navigator.onLine = true;
+  await launch();
+  assert.equal(h.stores.get("apex26-321")?.has(`${ORIGIN}/__apex_install_settled__`), true, "repaired on the first online launch");
+});
+
 test("a failed repair backs off instead of re-downloading on every launch; a core-incomplete status forces one (#6629)", async () => {
   let fail = true;
   const shellReads = [];
@@ -3503,8 +3551,8 @@ test("an optional asset's deadline is cleared once verified, so it cannot abort 
   assert.equal(h.stores.get("apex26-321").has(`${ORIGIN}/assets/icon.png`), true);
 });
 
-function orphanSweepHarness(registration) {
-  const h = createHarness({ fetchImpl: generationFetch({ offline: false }), clientWindows: 0, registration });
+function orphanSweepHarness(registration, workerURL) {
+  const h = createHarness({ fetchImpl: generationFetch({ offline: false }), clientWindows: 0, registration, workerURL });
   const settled = () => [`${ORIGIN}/__apex_install_settled__`, new Response("settled")];
   h.stores.set("apex26-320", new Map([settled()]));
   h.stores.set("apex26-321", new Map([settled()]));                      // current
@@ -3532,6 +3580,14 @@ test("a newer generation is kept while a worker installs or waits, or this worke
     await twoFetches(h);
     assert.deepEqual(h.deleted, ["apex26-320"], JSON.stringify(registration ?? "no registration"));
   }
+});
+
+// #14975 C9: every case above runs as sw.js?v=321. This one is active and alone, but registered for 320.
+test("an active worker registered for an older build keeps the newer generations (#6633 L6)", async () => {
+  const workerURL = `${ORIGIN}/sw.js?v=320`;
+  const h = orphanSweepHarness({ installing: null, waiting: null, active: { scriptURL: workerURL } }, workerURL);
+  await twoFetches(h);
+  assert.deepEqual(h.deleted, ["apex26-320"], "the sweep ran, and took only the older generation");
 });
 
 // #6823 17d: OPTIONAL_ASSET_MS is an idle timeout, not a wall clock. A fake clock
@@ -3593,6 +3649,28 @@ test("an optional body that stalls past the idle window is still abandoned (#682
   await h.lifecycleEvent("install").done();
   assert.equal(h.stores.get("apex26-322").has(url), false, "no chunk for 4 s gives up on the asset");
   assert.equal(h.skipped, 1, "a stalled optional body never blocks the install");
+});
+
+// #14975 C7: a door opened BEFORE the update is install's to copy; promoteHit (next test) only sees later opens.
+test("install copies the runtime-only doors the player opened into the new generation, with no download (#5007)", async () => {
+  const opened = ["js/render/webgpu/wgx.js", "js/editor/designer.js", "js/xr/apex-xr.js"];
+  const changed = "js/lighting/tuner-panel.js", unopened = "js/camera/tuner-panel.js";
+  const body = (rel) => "body of " + rel;
+  const map = Object.fromEntries([...opened, changed, unopened].map((rel) => [rel, hash12(body(rel))]));
+  const keyOf = (rel) => `${ORIGIN}/${rel}?v=${map[rel]}`;
+  const oldKey = `${ORIGIN}/${changed}?v=${hash12("last deploy's panel")}`;
+  const seen = [];
+  const h = createHarness({ fetchImpl: lazyShellFetch(map, seen) });
+  h.stores.set("apex26-321", new Map([
+    [`${ORIGIN}/__apex_install_settled__`, new Response("settled")],
+    ...opened.map((rel) => [keyOf(rel), new Response(body(rel))]),
+    [oldKey, new Response("last deploy's panel")],
+  ]));
+  await h.lifecycleEvent("install").done();
+  const now = h.stores.get("apex26-322");
+  for (const rel of opened) assert.equal(await now.get(keyOf(rel))?.clone().text(), body(rel), `${rel} is carried over`);
+  for (const key of [keyOf(changed), oldKey, keyOf(unopened)]) assert.equal(now.has(key), false, `${key}: changed or never opened, so not carried`);
+  assert.deepEqual(seen.filter((u) => Object.hasOwn(map, u.replace(/\?.*$/, ""))), [], "install never downloads a door");
 });
 
 // #7076 17c: a runtime-only door (WGX here) first opened AFTER the new install ran was answered
@@ -3912,6 +3990,23 @@ test("scenery fetches record the last 3 built circuits; the next install keeps t
   assert.equal(await (await unplayed.responsePromise).text(), "asset", "an unplayed circuit is fetched on pick");
   await Promise.all(unplayed.lifetimes);
   assert.ok(h.stores.get("apex26-321").has(`${ORIGIN}/js/circuits/scenery/cota.js?v=321`), "and runtime-cached");
+});
+
+// #14975 D12: there are only 3 slots, so a failed fetch would push out a circuit the player really built.
+test("a failed scenery fetch takes no recent-circuit slot (#7918 m4)", async () => {
+  const ordinary = installFetch();
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    const id = (SCENERY_RE.exec(requestKey(request)) || [])[1];
+    if (id === "cota") return new Response("missing", { status: 404 });
+    if (id === "imola") throw new TypeError("connection lost");
+    return ordinary(request, init);
+  } });
+  for (const [id, ok] of [["spa", true], ["cota", false], ["imola", false]]) {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/js/circuits/scenery/${id}.js?v=321`));
+    assert.equal((await ev.responsePromise).ok, ok, id);
+    await Promise.all(ev.lifetimes);
+  }
+  assert.deepEqual(await h.stores.get("apex26-meta").get(`${ORIGIN}/__apex_recent_circuits__`).clone().json(), ["spa"]);
 });
 
 test("the SW's default circuit is the picker's first circuit (#7918 m4)", async () => {
