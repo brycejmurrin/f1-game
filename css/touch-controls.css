@@ -762,7 +762,7 @@ body:not(.desktop) #ceremony-cooldown { --cooldown-inset: calc(var(--sat) + 1.5 
      its control are on the same side of the screen. */
   .hud-bottom {
     position: static; transform: none; left: auto; right: auto; bottom: auto;
-    display: grid;
+    display: var(--strip-display, grid);   /* none while empty (css/hud.css, #16040) */
     grid-template-columns: max-content max-content max-content;
     grid-template-areas:
       "gear speed  ot"
@@ -772,8 +772,6 @@ body:not(.desktop) #ceremony-cooldown { --cooldown-inset: calc(var(--sat) + 1.5 
     min-width: 0;                  /* may shrink before it pushes a dock */
     pointer-events: none;
   }
-  /* This layer beats css/hud.css, so its empty-strip hide is repeated here (#16040). */
-  .hud-bottom[data-empty] { display: none; }
   /* Every margin here is a leftover from the old vertical stack, and in a grid
      each one is pure added height. */
   /* stretch + centred text: centred max-content chips left ragged edges under GEAR

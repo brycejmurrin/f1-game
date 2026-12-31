@@ -3645,10 +3645,10 @@ test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the
   const rules = cssRules(CSS);
   assert.equal(decl(rules, ".hud-bottom[data-empty]", "display"), "none",
     "empty bottom strip hides fully (no plate padding or keyline)");
-  // touch-controls.css sets display: grid from a later layer, so it repeats the hide after it (#16040).
-  const touchRules = cssRules(read("css/touch-controls.css")).filter(r => r.context.some(c => c.includes("orientation: landscape")));
-  const at = (sel, value) => touchRules.findIndex(r => r.selector === sel && r.decls.get("display") === value);
-  assert.ok(at(".hud-bottom", "grid") >= 0 && at(".hud-bottom[data-empty]", "none") > at(".hud-bottom", "grid"), "the sideways strip hides too");
+  // The sideways grid is in a later layer, so it takes its display from a token the empty strip sets (#16040).
+  assert.equal(decl(rules, ".hud-bottom[data-empty]", "--strip-display"), "none");
+  const grid = cssRules(read("css/touch-controls.css")).find(r => r.selector === ".hud-bottom" && r.decls.has("grid-template-areas"));
+  assert.equal(grid.decls.get("display"), "var(--strip-display, grid)", "the sideways strip hides too");
   const desk = loadBottomStripDom({ desktop: true });
   desk.H.setCam("helmet");
   assert.equal(desk.byId("hud-gearbox").parentNode, desk.bottom, "desktop shipped helmet keeps the flex home");
