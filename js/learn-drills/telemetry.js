@@ -122,7 +122,7 @@ const TelemetryDrill = (function () {
       : fix && fix.frac >= FIX && fix.silver && fix.faster ? "Case closed: you won back " + Math.round(100 * fix.frac) + " % of the time at " + S.solved.window.from + " m."
       : !a || a.window.loss < 0.02 ? "No time lost anywhere against the reference: the traces overlap. Try a different line, then compare."
       : "You lost " + secs(a.total) + " s. Scrub the chart to the corner where the gap grows fastest, name the cause, tap THIS CORNER.";
-    S.pending = a && clean ? { a } : null;
+    S.pending = a && clean ? { a, run } : null;
     return { value, unit: "s", better: "high", clean, reason, metrics: metrics.slice(0, 6), verdict, analysis: a, fix };
   }
 
@@ -173,7 +173,7 @@ const TelemetryDrill = (function () {
 
   /** The scrub panel on the result card: delta-by-distance with the speed, brake and throttle lanes of both runs,
    *  a cursor (drag, or ←/→), the cause chips and THIS CORNER (Enter). Render-only; pick() judges. */
-  function buildPanel(G, a) {
+  function buildPanel(G, a, run) {
     const root = document.createElement("div");
     root.id = "learn-telemetry-scrub";
     const chart = document.createElement("canvas");
@@ -185,19 +185,25 @@ const TelemetryDrill = (function () {
     const read = document.createElement("span");
     read.setAttribute("role", "status");
     const chips = document.createElement("div");
-    let at = 0, cause = null;
-    const ref = S.ref, n = a.dt.length, maxM = (n - 1) * STEP;
+    let at = 0, cause = null, picked = false;
+    const ref = S.ref, n = a.dt.length, maxM = Math.max(0, (n - 1) * STEP);
     const lo = Math.min(0, ...a.dt), hi = Math.max(0.05, ...a.dt);
     function paint() {
+      if (!n) return;
       const i = Math.min(n - 1, Math.round(at / STEP));
+      const youStr = run && i < run.v.length
+        ? " · you " + run.v[i].toFixed(0) + " m/s, brake " + run.b[i].toFixed(1) + ", throttle " + run.th[i].toFixed(1)
+        : "";
       read.textContent = "at " + at + " m: Δ " + secs(a.dt[i]) + " s · ref " + ref.v[i].toFixed(0) + " m/s, brake " + ref.b[i].toFixed(1)
-        + ", throttle " + ref.th[i].toFixed(1);
+        + ", throttle " + ref.th[i].toFixed(1) + youStr;
       chart.setAttribute("aria-valuenow", String(at));
       if (!ctx) return;
       const W = chart.width, H = chart.height, x = k => (k / Math.max(1, n - 1)) * W;
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = "rgba(255,180,0,.18)";
-      ctx.fillRect(x(a.window.from / STEP), 0, x(WIN / STEP), H);
+      if (picked) {
+        ctx.fillStyle = "rgba(255,180,0,.18)";
+        ctx.fillRect(x(a.window.from / STEP), 0, x(WIN / STEP), H);
+      }
       const lane = (arr, top, h, color) => {
         ctx.strokeStyle = color; ctx.beginPath();
         for (let k = 0; k < n; k++) { const y = top + h - Math.max(0, Math.min(1, arr[k])) * h; k ? ctx.lineTo(x(k), y) : ctx.moveTo(x(k), y); }
@@ -206,10 +212,13 @@ const TelemetryDrill = (function () {
       ctx.lineWidth = 2;
       lane(a.dt.map(v => (v - lo) / (hi - lo)), 0, 60, "#ffffff");
       ctx.lineWidth = 1;
-      const vMax = Math.max(...ref.v);
+      const vMax = Math.max(...ref.v, ...(run ? run.v.slice(0, n) : [1]), 1);
       lane(ref.v.map(v => v / vMax), 64, 30, "rgba(0,220,255,.8)");
+      if (run) lane(run.v.map(v => v / vMax), 64, 30, "rgba(255,255,255,.85)");
       lane(ref.b, 98, 22, "rgba(255,80,80,.8)");
+      if (run) lane(run.b, 98, 22, "rgba(255,190,120,.85)");
       lane(ref.th, 124, 22, "rgba(80,255,120,.8)");
+      if (run) lane(run.th, 124, 22, "rgba(255,255,255,.75)");
       ctx.strokeStyle = "#ffcc00"; ctx.beginPath(); ctx.moveTo(x(at / STEP), 0); ctx.lineTo(x(at / STEP), H); ctx.stroke();
     }
     const move = clientX => {
@@ -232,7 +241,7 @@ const TelemetryDrill = (function () {
     });
     const go = document.createElement("button");
     go.type = "button"; go.id = "learn-telemetry-pick"; go.textContent = "THIS CORNER";
-    go.addEventListener("click", () => { pick(G, at, cause); });
+    go.addEventListener("click", () => { pick(G, at, cause); picked = true; paint(); });
     chips.append(...chipEls, go);
     root.append(chart, read, chips);
     paint();
@@ -250,7 +259,7 @@ const TelemetryDrill = (function () {
     function draw() {
       if (S.pending && typeof document !== "undefined") {
         const card = document.getElementById("drill-card");
-        if (card) { if (S.panel) S.panel.remove(); S.panel = buildPanel(G, S.pending.a); card.insertBefore(S.panel, document.getElementById("drill-card-actions")); S.pending = null; }
+        if (card) { if (S.panel) S.panel.remove(); S.panel = buildPanel(G, S.pending.a, S.pending.run); card.insertBefore(S.panel, document.getElementById("drill-card-actions")); S.pending = null; }
       }
       if (G.state !== "race") { root.hidden = true; return false; }
       const now = typeof performance !== "undefined" ? performance.now() : 0;

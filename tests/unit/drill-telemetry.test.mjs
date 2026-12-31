@@ -123,3 +123,48 @@ test("THIS CORNER re-scores the run finish() saved: n stays 1, the card's best f
   assert.equal(row.medal, "silver");
   assert.equal(r.best, row.best, "the card's best is the saved row's, not finish()'s stale one");
 });
+
+test("#16061: buildPanel shows second-run readout and hides a.window highlight until THIS CORNER is picked", () => {
+  const ctx = load(), T = vm.runInContext("TelemetryDrill", ctx);
+  const el = (tag) => ({
+    tagName: tag.toUpperCase(), style: {}, dataset: {}, children: [], attrs: {}, listeners: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); },
+    append(...xs) { this.children.push(...xs); },
+    insertBefore(n) { this.children.push(n); },
+    remove() {},
+    click() { for (const fn of this.listeners.click || []) fn({}); },
+  });
+  const fills = [];
+  const card = el("div"); card.id = "drill-card";
+  const actions = el("div"); actions.id = "drill-card-actions";
+  const canvasCtx = {
+    clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    fillRect(...a) { fills.push(a); },
+  };
+  ctx.document = {
+    createElement(tag) {
+      const e = el(tag);
+      if (tag === "canvas") { e.width = 400; e.height = 150; e.getContext = () => canvasCtx; }
+      return e;
+    },
+    getElementById(id) { return id === "drill-card" ? card : id === "drill-card-actions" ? actions : null; },
+  };
+  ctx.Dom = { paintPressed(b, on) { b.attrs["aria-pressed"] = String(!!on); } };
+  ctx.DrillCard = { liveCard() { return { root: el("div"), scope: el("canvas"), task: el("p"), readout: el("p"), retry: el("button"), copy: el("div") }; } };
+  const G = { state: "menu", player: null, raceT: 0, drills: () => ({ lastResult: () => r }) };
+  const g = T.define().guide(G, {});
+  const ref = trace();
+  T.score(G, { clean: true, seconds: 20 }, { ...ref });
+  const r = T.score(G, { clean: true, seconds: 20.4 }, { ...trace({ brakeAt: 580 }) });
+  Object.assign(r, { id: "telemetry", variant: "classic", medal: null });
+  g.draw();
+  const panel = card.children.find((c) => c.id === "learn-telemetry-scrub");
+  assert.ok(panel, "panel mounted on #drill-card");
+  const read = panel.children[1];
+  assert.notEqual(read.textContent.indexOf(" · you "), -1, "readout includes second run");
+  assert.equal(fills.length, 0, "answer window is not highlighted before THIS CORNER");
+  const pickBtn = panel.children[2].children.at(-1);
+  pickBtn.click();
+  assert.equal(fills.length, 1, "answer window highlights after THIS CORNER");
+});

@@ -2590,3 +2590,19 @@ test("#13025 m1: the GPU-timer consumer checks its cheap flags before asking Gfx
     assert.ok(calls > 0, "the live, unheld consumer still asks");
   } finally { delete globalThis.GfxQuality; }
 });
+
+test("#16061: recovering from a feature shed on MEDIUM returns _perfTier to _perfTierFloor (0)", () => {
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  const PerfGov = eval(SRC + ";PerfGov");
+  const gfx = { isMobile: false, __tlx: {}, getRenderScale: () => 1, setRenderScale: () => false, gpuTimer: () => ({}), gpuMs: () => 0 };
+  PerfGov.init(gfx);
+  PerfGov.setUserTier(2); // GRAPHICS: MEDIUM
+  PerfGov.sentinelArm(true);
+  // Warm up with slow 25ms frames so the governor sheds 1 feature rung (tier 2 -> 3).
+  for (let i = 0; i < 400 && PerfGov.autoTier() === 0; i++) PerfGov.tick(25);
+  assert.ok(PerfGov.autoTier() >= 3, `expected shed to >= 3 on MEDIUM, got ${PerfGov.autoTier()}`);
+  // Now feed fast 8ms frames until recovery completes.
+  for (let i = 0; i < 2500 && PerfGov.autoTier() > 0; i++) PerfGov.tick(8);
+  assert.equal(PerfGov.autoTier(), 0, "autoTier must return to _perfTierFloor (0) after recovery on MEDIUM");
+});

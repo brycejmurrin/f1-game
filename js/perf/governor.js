@@ -831,6 +831,7 @@ function tick(dtMs, drawn) {
       // needs recovery. tier() keeps the preset and crash floors intact.
       if (_perfTier > _floorTier()) {
         _perfTier--; if (_autoShed > 0) _autoShed--;
+        if (_perfTier <= _floorTier() && _autoShed === 0) _perfTier = _perfTierFloor;
       } else { _perfTier = _perfTierFloor; _autoShed = 0; }
       _govCoolMs = 4000; _sinceUp = 0;
     }

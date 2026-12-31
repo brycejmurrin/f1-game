@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { wakeDrill, deriveWakeTiers, OFFSETS, REFS } from "../helpers/wake-drill-vm.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).wake;
 const FN = { filename: "drill-wake-vm:ev" };
@@ -134,4 +135,37 @@ test("a second boot on the same seed gives the same centred score; drillEnd rest
     assert.equal(two.G.raceDirtyAir, two.before.dirtyAir, "dirty air is the player's again");
     assert.equal(two.G.coach.practiceGoal(), two.before.goal, "the practice goal is the player's again");
   } finally { two.close(); }
+});
+
+test("#16061: wake scope draws player on the right when p.x > r.x (dx > 0)", async () => {
+  const { g, close } = await wakeDrill();
+  try {
+    const rects = [];
+    let def = null;
+    const ctx2 = vm.createContext({
+      Math, performance: { now: () => 1000 },
+      M4: g.ctx.M4, PhysicsConsts: g.ctx.PhysicsConsts, PlayerForces: g.ctx.PlayerForces,
+      DrillCard: { liveCard: () => ({
+        root: { hidden: true, dataset: {}, append() {}, remove() {} },
+        scope: { width: 280, height: 150 },
+        ctx: {
+          clearRect() {}, set fillStyle(v) { this._c = v; },
+          fillRect(x) { if (this._c === "#fff") rects.push(x); },
+        },
+        task: {}, readout: {}, retry: {}, copy: { append() {} },
+      }) },
+      DrillRegistry: { define: (d) => (def = d) },
+    });
+    vm.runInContext(readFileSync(absSrc("js/learn-drills/wake.js"), "utf8"), ctx2, { filename: absSrc("js/learn-drills/wake.js") });
+    const p = { x: 4, prog: 100, wake: 0, towing: 0 };
+    const fakeG = {
+      state: "race",
+      player: p,
+      cars: [p, { human: false, x: 0, prog: 118 }],
+      vTop: () => 80, aeroDfMult: () => 1, raceDirtyAir: "classic",
+    };
+    def.guide(fakeG, {}).draw();
+    assert.equal(rects.length, 1);
+    assert.ok(rects[0] > 140, `expected player rect on right half (>140), got ${rects[0]}`);
+  } finally { close(); }
 });
