@@ -237,8 +237,8 @@ const HudArrange = (() => {
     function paintColor() {
       const value = HudLayout.colors.read()[colorPart.value];
       colorInput.value = value || "#ffffff";
-      colorInput.title = value ? "Custom color " + value : "Using the default color";
-      colorInput.setAttribute("aria-label", value ? "Custom color for the selected part" : "Choose color. The selected part uses its default color.");
+      colorInput.title = value ? "Custom colour " + value : "Using the default colour";
+      colorInput.setAttribute("aria-label", value ? "Custom colour for the selected part" : "Choose colour. The selected part uses its default colour.");
       colorReset.disabled = !value;
     }
     function selectColors() {
@@ -255,7 +255,7 @@ const HudArrange = (() => {
       const colors = HudLayout.colors, options = colors.options(target);
       const ink = options.find(part => part.id === target + "-text");
       const fill = options.find(part => part.id === target + "-fill");
-      if (!panel || !ink || !fill) return after("This element uses its own text or frame colors.");
+      if (!panel || !ink || !fill) return after("This element uses its own text or frame colours.");
       const query = selector => button ? panel : [...document.querySelectorAll(selector)].find(node => node.getClientRects().length) || panel;
       function rgba(value, fallback) {
         if (!value) return fallback;
@@ -620,7 +620,7 @@ const HudArrange = (() => {
         colorGroup = row(appearance, "hud-arrange-colors");
         colorGroup.style.display = "";
         colorGroup.hidden = true;
-        colorToggle = mk("Colors", "Colors and contrast controls", () => {
+        colorToggle = mk("Colours", "Colours and contrast controls", () => {
           colorGroup.hidden = !colorGroup.hidden;
           colorToggle.setAttribute("aria-expanded", String(!colorGroup.hidden));
           after();
@@ -629,16 +629,16 @@ const HudArrange = (() => {
         colorToggle.setAttribute("aria-expanded", "false");
         appearance.insertBefore(colorToggle, colorGroup);
         colorPart = document.createElement("select");
-        colorPart.setAttribute("aria-label", "Part color for the style target");
+        colorPart.setAttribute("aria-label", "Part colour for the style target");
         colorPart.setAttribute("data-arrows", "own");
         colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;
         colorInput = document.createElement("input");
         colorInput.type = "color";
-        colorInput.setAttribute("aria-label", "Selected HUD color");
+        colorInput.setAttribute("aria-label", "Selected HUD colour");
         colorInput.style.cssText = ctl + "width:44px;background:none;";
         colorInput.onchange = () => { remember(); HudLayout.colors.save(colorPart.value, colorInput.value); dropIfUnchanged(); paintColor(); };
-        colorReset = mk("Default color", "Default color: restore this color", () => {
+        colorReset = mk("Default colour", "Default colour: restore this colour", () => {
           remember();
           HudLayout.colors.save(colorPart.value, null);
           dropIfUnchanged(); paintColor();

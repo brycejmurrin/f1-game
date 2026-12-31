@@ -59,7 +59,7 @@ const AppearanceStudioBody = (function () {
     for (const k of AppearanceStudio.VISUAL_KEYS) out[k] = store.get(k, defaults[k]);
     return AppearanceStudio.normalizeSnapshot(out);
   }
-  let hooks = {}, ui = null, previewPage = "home", previewShape = "desktop", scope = "global", selectedProfile = "", activePreset = "";
+  let hooks = {}, ui = null, previewPage = "home", previewShape = "desktop", scope = "global", selectedProfile = "";
   let muted = false, pending = 0, last = dep.AppearanceStudio ? snapshot() : undefined, previewSceneKey = "";
   const undoStack = [], sceneListeners = [];
   let photoRows = [], photoGeneration = 0, photoVisit = 0, adjustTap = 0, photoPanelVisible = false;
@@ -88,7 +88,7 @@ const AppearanceStudioBody = (function () {
     if (ui) { if (["static", "photo"].includes(value.mode)) ui.preview.style.removeProperty("--studio-scene-image"); invoke("previewScene", value, ui.preview); }
   }
   function onSceneChange(fn) { if (typeof fn !== "function") return () => {}; sceneListeners.push(fn); return () => { const i = sceneListeners.indexOf(fn); if (i >= 0) sceneListeners.splice(i, 1); }; }
-  function remember(before) { if (JSON.stringify(before) === JSON.stringify(snapshot())) return false; undoStack.push(clone(before)); if (undoStack.length > 30) undoStack.shift(); activePreset = ""; last = snapshot(); return true; }
+  function remember(before) { if (JSON.stringify(before) === JSON.stringify(snapshot())) return false; undoStack.push(clone(before)); if (undoStack.length > 30) undoStack.shift(); last = snapshot(); return true; }
   function refreshOwners(values) {
     if (dep.AppearanceOpts?.restore) dep.AppearanceOpts.restore(values);
     if (dep.TitleFx) { dep.TitleFx.apply(); dep.TitleFx.wireRows(); }
@@ -149,23 +149,31 @@ const AppearanceStudioBody = (function () {
     last = snapshot(); if (options.render !== false) render();
     return { ok: true, durable, keptLayouts };
   }
-  function applyPreset(id, chosenScope = scope) {
-    const p = PRESETS.find((v) => v.id === id); if (!p || layoutOnly(chosenScope) || (p.paletteOnly && chosenScope === "screen")) return false;
-    const current = snapshot(), next = Object.assign({}, p.paletteOnly ? current : AppearanceStudio.DEFAULTS, p.values);
+  /** The whole look preset `p` gives over `current`: readability, comfort and layout choices stay the player's. */
+  function presetLook(p, current) {
+    const next = Object.assign({}, p.paletteOnly ? current : AppearanceStudio.DEFAULTS, p.values);
     for (const key of PRESET_PRESERVE) next[key] = current[key];
     for (const key in AppearanceStudio.LOOKS) next[key] = p.values[key] ? Object.assign({}, current[key], p.values[key]) : current[key];
-    const result = applySnapshot(next, { scope: chosenScope, render: false });
-    activePreset = id; render(); say(p.name + " applied to " + (chosenScope === "screen" ? pageLabel() : "all visual settings") + (result.durable ? "." : " for this session; browser storage is unavailable.")); return true;
+    return next;
+  }
+  /** The preset in use, read from the saved look, so it is still marked after a reload (#16041). "" = a custom look. */
+  function presetInUse(current) {
+    const now = JSON.stringify(AppearanceStudio.normalizeSnapshot(current));
+    return PRESETS.find((p) => JSON.stringify(AppearanceStudio.normalizeSnapshot(presetLook(p, current))) === now)?.id || "";
+  }
+  function applyPreset(id, chosenScope = scope) {
+    const p = PRESETS.find((v) => v.id === id); if (!p || layoutOnly(chosenScope) || (p.paletteOnly && chosenScope === "screen")) return false;
+    const result = applySnapshot(presetLook(p, snapshot()), { scope: chosenScope, render: false });
+    render(); say(p.name + " applied to " + (chosenScope === "screen" ? pageLabel() : "all visual settings") + (result.durable ? "." : " for this session; browser storage is unavailable.")); return true;
   }
   function setScene(mode, motion) {
     const next = snapshot(); if (mode !== undefined) next.homeScene = mode; if (motion !== undefined) next.backgroundMotion = motion;
     return applySnapshot(next);
   }
   function durabilityNote(result) { return result.durable ? "." : " for this session; browser storage is unavailable."; }
-  function undo() { const previous = undoStack.pop(); if (!previous) return false; activePreset = ""; const result = applySnapshot(previous, { history: false }); say("Previous visual settings restored" + durabilityNote(result)); return true; }
+  function undo() { const previous = undoStack.pop(); if (!previous) return false; const result = applySnapshot(previous, { history: false }); say("Previous visual settings restored" + durabilityNote(result)); return true; }
   function reset(chosenScope = scope) {
     const result = applySnapshot(AppearanceStudio.DEFAULTS, { scope: chosenScope, render: false });
-    activePreset = "";
     render();
     say((chosenScope === "screen" ? pageLabel() : "All visual settings") + " reset" + durabilityNote(result)
       + (result.keptLayouts?.length ? keptLayoutNote(result.keptLayouts) : "") + " Undo restores your previous choices.");
@@ -260,7 +268,8 @@ const AppearanceStudioBody = (function () {
   function render() {
     if (!ui) return; const s = snapshot();
     for (const c of ui.choices) for (const { id, b } of c.list) Dom.paintPressed(b, s[c.key] === id);
-    for (const { id, b } of ui.presets) Dom.paintPressed(b, activePreset === id);
+    const using = presetInUse(s);
+    for (const { id, b } of ui.presets) Dom.paintPressed(b, using === id);
     for (const { id, b } of ui.pages) Dom.paintPressed(b, previewPage === id);
     for (const { id, b } of ui.shapes) Dom.paintPressed(b, previewShape === id);
     ui.previewWrap.dataset.shape = previewShape;
@@ -444,6 +453,7 @@ const AppearanceStudioBody = (function () {
     photoActions.append(ui.photoSelect, ui.photoChoose, ui.photoAdjust, button("REFRESH PHOTOS", refreshPhotos));
     ui.photoNote = node("p", "as-note"); ui.photoNote.setAttribute("role", "status"); ui.photoNote.setAttribute("aria-live", "polite");
     ui.photoBox.append(node("h3", "as-heading", "SAVED PHOTOS"), photoActions, ui.photoPreview, ui.photoNote); sceneBox.appendChild(ui.photoBox);
+    previewShape = Dom.isDesktop() ? "desktop" : "phone";   // start from the device in hand (#16041)
     const tools = node("div", "as-preview-toolbar"), pages = node("div", "as-segment"); pages.setAttribute("role", "group"); pages.setAttribute("aria-label", "Preview screen");
     for (const [id, name] of [["home", "HOME"], ["pause", "PAUSE"], ["datahub", "DATA HUB"], ["select", "TRACK SELECTOR"], ["career", "CAREER"], ["race", "RACE SETUP"], ["garage", "GARAGE"], ["hud", "HUD"], ["popups", "POPUP"]]) { const b = button(name, () => { previewPage = id; render(); }); pages.appendChild(b); ui.pages.push({ id, b }); }
     const shapes = node("div", "as-segment"); shapes.setAttribute("role", "group"); shapes.setAttribute("aria-label", "Preview device"); for (const [id, name] of [["desktop", "Desktop"], ["phone", "Phone"]]) { const b = button(name, () => { previewShape = id; render(); }); shapes.appendChild(b); ui.shapes.push({ id, b }); }

@@ -264,6 +264,12 @@ test("capture-options helper refuses a flag the tool does not read", () => {
   assert.doesNotThrow(() => assertCaptureFlagsSupported(parseCaptureOptions([]), "x", ["ultra", "tlxWebgpu"]));
 });
 
+test("apex-eval: a bare -- ends the options, so the next argument is the expression (#16051)", () => {
+  const r = run("apex-eval.mjs", ["monza", "--", "6 * 7", "--vm"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout), 42);
+});
+
 test("apex-eval: unknown flag exits non-zero; undefined result prints null", () => {
   const r = run("apex-eval.mjs", ["--bogus"]);
   assert.equal(r.status, 2);

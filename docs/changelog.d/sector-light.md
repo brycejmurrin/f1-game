@@ -1,0 +1,1 @@
+Improved: Three.js lighting now varies around the lap. Mist collects in hollows, sunlight breaks through moving clouds and wet asphalt reflects local sky colour. At night, city lights bounce off low clouds and lightning picks out storm clouds.

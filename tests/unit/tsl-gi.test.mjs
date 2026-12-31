@@ -515,6 +515,15 @@ test("WebGL2 (forced extras): no velocity attachment, no SSGI accumulation, no A
   assert.equal(h.post.velocityOn(), false);
 });
 
+test("#16056 SSGI history depth: a car keeping pace with the camera keeps its history, a static disocclusion does not", () => {
+  const wCur = 6, wPrev = 6 + 80 / 60, R = GI.historyDepthRejected;   // 80 m/s at 60 Hz
+  assert.equal(R(wCur, wPrev, wCur, 20), false, "rides with the camera");
+  assert.equal(R(40, wPrev, wCur, 20), true, "the background it uncovered");
+  assert.equal(R(wCur, wPrev, wCur, 0), true, "a static pixel: the car that stood there is not its history");
+  assert.equal(R(wPrev, wPrev, wCur, 0), false, "the static world");
+  assert.equal(R(wCur, -1, wCur, 20), true, "behind the old camera");
+});
+
 test("velocity + SSGI accumulation + per-object motion blur graphs build and generate (GLSL)", () => {
   const T = globalThis.TLXShaders;
   const fg = makeFakeGL(64, 32);
@@ -535,11 +544,14 @@ test("velocity + SSGI accumulation + per-object motion blur graphs build and gen
     const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
     await renderer.init();
     try {
+      const spans = [];
       for (const m of [P.gi.ssgi.mat, P.gi.giAcc.mat, P.gi.motionBlur.mat, camOnly.gi.giAcc.mat]) {
         const b = new THREE.GLSLNodeBuilder(new THREE.QuadMesh(m), renderer);
         b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
         assert.ok(b.fragmentShader.length > 500, `${m.customProgramCacheKey()} generated`);
+        spans.push((b.fragmentShader.match(/clamp\( ?\w+\.[aw], min\(/g) || []).length);
       }
+      assert.deepEqual(spans, [0, 1, 0, 0], "#16056: only the velocity accumulate widens the depth test");
     } finally { renderer.dispose(); }
   })();
 });

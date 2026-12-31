@@ -28,7 +28,8 @@ const TelemetryDrill = (function () {
   const label = id => (CAUSES.find(c => c.id === id) || { label: "NO CLEAR CAUSE" }).label;
 
   // One launch's state: the reference run and the run the player has solved. guide() (once per launch) resets it.
-  let S = { ref: null, solved: null, panel: null };
+  /** @type {any} */
+  let S = { ref: null, solved: null, panel: null, pending: null, picked: null, repaint: null };
 
   /** Read-only recorder, one call per host tick: the first sample at or past each 5 m point, time interpolated. */
   function sample(G, acc) {
@@ -112,7 +113,7 @@ const TelemetryDrill = (function () {
     const value = fix && fix.won > 0 && fix.faster ? fix.won : 0;
     const metrics = [
       ["Run vs reference", secs(a ? a.total : 0), "s"],
-      ["Worst 100 m", a ? a.window.loss.toFixed(2) + " s · " + a.window.from + "–" + a.window.to : "—", a ? "m" : ""],
+      ["Worst 100 m", a ? a.window.loss.toFixed(2) : "—", a ? "s lost" : ""],   // where is the question: pick() answers it
       ["Reference", S.ref.seconds.toFixed(2), "s"],
       ["This run", seconds.toFixed(2), "s"],
     ];
@@ -122,7 +123,7 @@ const TelemetryDrill = (function () {
       : fix && fix.frac >= FIX && fix.silver && fix.faster ? "Case closed: you won back " + Math.round(100 * fix.frac) + " % of the time at " + S.solved.window.from + " m."
       : !a || a.window.loss < 0.02 ? "No time lost anywhere against the reference: the traces overlap. Try a different line, then compare."
       : "You lost " + secs(a.total) + " s. Scrub the chart to the corner where the gap grows fastest, name the cause, tap THIS CORNER.";
-    S.pending = a && clean ? { a } : null;
+    S.pending = a && clean ? { a, run } : null;
     return { value, unit: "s", better: "high", clean, reason, metrics: metrics.slice(0, 6), verdict, analysis: a, fix };
   }
 
@@ -133,6 +134,10 @@ const TelemetryDrill = (function () {
     if (!r || r.id !== "telemetry" || !r.analysis || !r.clean) return null;
     const j = judge(r.analysis, at, cause);
     r.pick = { at, cause };
+    if (j.near) {   // found: the panel shades the window from here on. A miss keeps it hidden, or the next pick is free
+      S.picked = r.analysis;
+      if (S.repaint) S.repaint();
+    }
     if (j.medal && (!r.medal || r.medal === "bronze")) {
       r.pickMedal = j.medal;
       r.medal = medals(r) || j.medal;
@@ -143,7 +148,7 @@ const TelemetryDrill = (function () {
       if (saved && saved.row) { r.best = saved.row.best; r.improved = !!(r.improved || saved.improved); }
     }
     const found = label(r.analysis.cause);
-    r.verdict = !j.near ? "Not there: the gap grows fastest " + r.analysis.window.from + "–" + r.analysis.window.to + " m. Scrub again."
+    r.verdict = !j.near ? "Not there: the gap grows faster somewhere else. Scrub again."
       : (j.causeOk ? "Right corner, right cause: " + found + "." : "Right corner. The trace says " + found + ": compare the lanes.")
         + " You found " + r.analysis.window.loss.toFixed(2) + " s of your " + secs(r.analysis.total) + " s. RETRY is your FIX IT run.";
     if (typeof document !== "undefined") {
@@ -171,9 +176,10 @@ const TelemetryDrill = (function () {
     return G.coach.mark();
   }
 
-  /** The scrub panel on the result card: delta-by-distance with the speed, brake and throttle lanes of both runs,
-   *  a cursor (drag, or ←/→), the cause chips and THIS CORNER (Enter). Render-only; pick() judges. */
-  function buildPanel(G, a) {
+  /** The scrub panel on the result card: delta-by-distance with the speed, brake and throttle lanes of both runs
+   *  (this run solid, the reference dashed), a cursor (drag, or ←/→), the cause chips and THIS CORNER (Enter).
+   *  The loss window is shaded only once a pick has found it. Render-only; pick() judges. */
+  function buildPanel(G, a, run) {
     const root = document.createElement("div");
     root.id = "learn-telemetry-scrub";
     const chart = document.createElement("canvas");
@@ -188,16 +194,19 @@ const TelemetryDrill = (function () {
     let at = 0, cause = null;
     const ref = S.ref, n = a.dt.length, maxM = (n - 1) * STEP;
     const lo = Math.min(0, ...a.dt), hi = Math.max(0.05, ...a.dt);
+    const both = (k, i, dp) => run[k][i].toFixed(dp) + "/" + ref[k][i].toFixed(dp);
     function paint() {
       const i = Math.min(n - 1, Math.round(at / STEP));
-      read.textContent = "at " + at + " m: Δ " + secs(a.dt[i]) + " s · ref " + ref.v[i].toFixed(0) + " m/s, brake " + ref.b[i].toFixed(1)
-        + ", throttle " + ref.th[i].toFixed(1);
+      read.textContent = "at " + at + " m: Δ " + secs(a.dt[i]) + " s · you/ref (dashed) " + both("v", i, 0) + " m/s, brake "
+        + both("b", i, 1) + ", throttle " + both("th", i, 1);
       chart.setAttribute("aria-valuenow", String(at));
       if (!ctx) return;
       const W = chart.width, H = chart.height, x = k => (k / Math.max(1, n - 1)) * W;
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = "rgba(255,180,0,.18)";
-      ctx.fillRect(x(a.window.from / STEP), 0, x(WIN / STEP), H);
+      if (S.picked === a) {
+        ctx.fillStyle = "rgba(255,180,0,.18)";
+        ctx.fillRect(x(a.window.from / STEP), 0, x(WIN / STEP), H);
+      }
       const lane = (arr, top, h, color) => {
         ctx.strokeStyle = color; ctx.beginPath();
         for (let k = 0; k < n; k++) { const y = top + h - Math.max(0, Math.min(1, arr[k])) * h; k ? ctx.lineTo(x(k), y) : ctx.moveTo(x(k), y); }
@@ -206,10 +215,16 @@ const TelemetryDrill = (function () {
       ctx.lineWidth = 2;
       lane(a.dt.map(v => (v - lo) / (hi - lo)), 0, 60, "#ffffff");
       ctx.lineWidth = 1;
-      const vMax = Math.max(...ref.v);
-      lane(ref.v.map(v => v / vMax), 64, 30, "rgba(0,220,255,.8)");
-      lane(ref.b, 98, 22, "rgba(255,80,80,.8)");
-      lane(ref.th, 124, 22, "rgba(80,255,120,.8)");
+      const vMax = Math.max(1, ...ref.v, ...run.v);
+      const lanes = (r, alpha) => {
+        lane(r.v.map(v => v / vMax), 64, 30, "rgba(0,220,255," + alpha + ")");
+        lane(r.b, 98, 22, "rgba(255,80,80," + alpha + ")");
+        lane(r.th, 124, 22, "rgba(80,255,120," + alpha + ")");
+      };
+      ctx.setLineDash([4, 3]);
+      lanes(ref, 0.6);
+      ctx.setLineDash([]);
+      lanes(run, 1);
       ctx.strokeStyle = "#ffcc00"; ctx.beginPath(); ctx.moveTo(x(at / STEP), 0); ctx.lineTo(x(at / STEP), H); ctx.stroke();
     }
     const move = clientX => {
@@ -235,13 +250,14 @@ const TelemetryDrill = (function () {
     go.addEventListener("click", () => { pick(G, at, cause); });
     chips.append(...chipEls, go);
     root.append(chart, read, chips);
+    S.repaint = paint;
     paint();
     return root;
   }
 
   /** Live: Δ vs the reference at this distance, while the run is on. Render-only; the card gets the scrub panel. */
   function guide(G, port) {
-    S = { ref: null, solved: null, panel: null, pending: null };
+    S = { ref: null, solved: null, panel: null, pending: null, picked: null, repaint: null };
     // The shared chrome (#12622): #learn-telemetry-guide, text (the trace is the result card's scrub panel) and RETRY.
     const { root, scope, task, readout, retry, copy } = DrillCard.liveCard("telemetry", port);
     scope.remove();
@@ -250,7 +266,7 @@ const TelemetryDrill = (function () {
     function draw() {
       if (S.pending && typeof document !== "undefined") {
         const card = document.getElementById("drill-card");
-        if (card) { if (S.panel) S.panel.remove(); S.panel = buildPanel(G, S.pending.a); card.insertBefore(S.panel, document.getElementById("drill-card-actions")); S.pending = null; }
+        if (card) { if (S.panel) S.panel.remove(); S.panel = buildPanel(G, S.pending.a, S.pending.run); card.insertBefore(S.panel, document.getElementById("drill-card-actions")); S.pending = null; }
       }
       if (G.state !== "race") { root.hidden = true; return false; }
       const now = typeof performance !== "undefined" ? performance.now() : 0;

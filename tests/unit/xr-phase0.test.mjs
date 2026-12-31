@@ -1404,6 +1404,40 @@ test('nonidentity runtime reset waits for explicit recenter and cleans its base 
   assert.equal(lost.length, lostBeforeEnd + 1, 'stale base has no callback');
 });
 
+test('a reset recenters by itself only when no input source has an A/X button (#16093)', async () => {
+  const h = xrHarness(), xr = h.ctx.XrSession;
+  await xr.start(); h.fire();
+  const s = h.sessions[0], eyes = () => xr.eyeFrames(null, h.frame());
+  const fire = (n) => { for (let i = 0; i < n; i++) h.fire(); };
+  const pad = (n) => ({ handedness: 'right', targetRayMode: 'tracked-pointer', gamepad: { axes: [0, 0, 0, 0], buttons: Array.from({ length: n }, () => ({ value: 0 })) } });
+
+  s.base.fireReset();
+  fire(59);
+  assert.equal(eyes(), null, 'not before the pose has settled');
+  h.tracking(false); h.fire(); h.tracking(true);
+  fire(59);
+  assert.equal(eyes(), null, 'a tracking dropout starts the count over');
+  s.visibilityState = 'visible-blurred'; h.fire(); s.visibilityState = 'visible';
+  fire(59);
+  assert.equal(eyes(), null, 'so does a system menu over the session');
+  h.fire();
+  assert.equal(eyes().length, 2, 'no controller: 60 tracked frames recenter');
+
+  const touch = pad(6);
+  s.inputSources = [touch];
+  s.base.fireReset();
+  fire(200);
+  assert.equal(eyes(), null, 'a Touch controller keeps the explicit recenter');
+  touch.gamepad.buttons[4].value = 1; h.fire();
+  assert.equal(eyes().length, 2, 'A/X recenters');
+
+  s.inputSources = [pad(1)];
+  s.base.fireReset();
+  fire(60);
+  assert.equal(eyes().length, 2, 'a pinch-only hand has no A/X to press, so it is not stranded');
+  await xr.end();
+});
+
 test('immersive cockpit blocks keyboard and latched look-back while flat cockpit still turns', () => {
   const ctx = bootXr();
   let immersive = false, held = true, latched = false;

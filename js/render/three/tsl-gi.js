@@ -117,7 +117,9 @@
   // SSGI TEMPORAL ACCUMULATION: last frame's GI reprojected (per-object velocity where the scene has it, else the
   // camera through the depth), clamped to this frame's 3x3 spatial neighbourhood and blended at weight 0.9; a
   // disoccluded / off-screen / reset pixel takes this frame's spatial-only denoise alone. depthTol as TRAA's.
-  const GI_ACC = Object.freeze({ weight: 0.9, depthTol: 0.08, skyD: 0.999999, wMax: 60000 });
+  // movePx: past this much object motion the previous depth may lie anywhere from the static world's to the current
+  // one (tsl-aa.js disoccluded, #16056).
+  const GI_ACC = Object.freeze({ weight: 0.9, depthTol: 0.08, movePx: 1, skyD: 0.999999, wMax: 60000 });
   // The shader's blend in JS: cur / hist / lo / hi are rgb triples; reject = disocclusion, off-screen or reset.
   function historyBlend(cur, hist, lo, hi, weight, reject, out) {
     const o = out || [0, 0, 0];
@@ -126,6 +128,12 @@
       o[i] = reject ? cur[i] : h * weight + cur[i] * (1 - weight);
     }
     return o;
+  }
+  // The shader's depth test in JS (tsl-aa.js disoccluded).
+  function historyDepthRejected(histW, wPrev, wCur, objPx) {
+    if (!(wPrev > 0)) return true;
+    const ref = objPx > GI_ACC.movePx ? Math.min(Math.max(histW, Math.min(wPrev, wCur)), Math.max(wPrev, wCur)) : wPrev;
+    return Math.abs(histW - ref) / Math.max(ref, 1e-3) > GI_ACC.depthTol;
   }
   // The per-frame ray rotation: an R2 offset (px) into the interleaved-gradient noise, so frames sample new
   // directions the history then averages.
@@ -404,12 +412,17 @@
           }
           const h = vec4(histT.sample(TL(pUv)).level(0)).toVar();
           const wPrev = min(pc.w, float(GI_ACC.wMax));
-          let rej = aU.reset.greaterThan(0.5)
-            .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
-            .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(aU.depthTol));
+          let ref = wPrev, objPx = null;
           if (vel) {
             const camV = vUV.mul(2.0).sub(1.0).sub(pc.xy.div(pc.w));
-            const velRej = length(vel.sub(camV).mul(0.5).div(aU.texel)).lessThanEqual(float(96)).not();
+            objPx = length(vel.sub(camV).mul(0.5).div(aU.texel)).toVar();
+            ref = select(objPx.greaterThan(float(GI_ACC.movePx)), clamp(h.a, min(wPrev, wCur), max(wPrev, wCur)), wPrev);
+          }
+          let rej = aU.reset.greaterThan(0.5)
+            .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
+            .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(ref)).div(max(ref, 1e-3)).greaterThan(aU.depthTol));
+          if (vel) {
+            const velRej = objPx.lessThanEqual(float(96)).not();
             rej = rej.or(velRej);
           }
           res.assign(select(rej, c, mix(c, clamp(h.rgb, mn, mx), aU.weight)));
@@ -571,7 +584,7 @@
     NAMES, BUDGET, MB, DOF, FOCUS_MIN, FOCUS_MAX, BILATERAL_G, BILATERAL_O,
     ssaoKernel, marchReach, gtaoSliceVis, gtaoFalloff, bilateralDepthW, cocPx, viewZ, dofKernel, focusDistance, focusBlend,
     mbVelocity, buildPlan, livePlan, anyBuilt, gfxEnv, gfxFeature, build,
-    GI_ACC, historyBlend, giPhase, giEffectiveRays,
+    GI_ACC, historyBlend, historyDepthRejected, giPhase, giEffectiveRays,
   };
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { gi: Object.freeze(gi) });
 })();

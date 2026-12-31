@@ -407,6 +407,8 @@ Input.init(canvas, { onPause: () => {
   // stuck #pausemenu after the plate cleared.
   const top = UiLayers.top();
   if (top?.id === "loading") return;
+  // The phone-pairing card is answered by its own ALLOW / REJECT only (#16091).
+  if (top?.id === "phonepad-confirm") return;
   // P / gamepad Start cancels an arrangement before touching race state.
   if (top?.id === "screen-arranger" || top?.id === "dock-edit-bar" || top?.id === "hud-arrange-bar") {
     document.getElementById(top.dataset.escClose)?.click();

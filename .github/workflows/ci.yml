@@ -3494,6 +3494,10 @@ jobs:
     runs-on: ${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
+      # THE NIGHTLY GIVES WAY TO A TRAIN (#16120): this matrix was 47 of its 80 jobs (run 52964093664) and starved a
+      # train of runners. 8 at once on ci.yml's own `schedule` only; a Pages tick also reports `schedule` but carries a
+      # concurrency_key. 256 is GitHub's matrix maximum: no cap. tests/unit/ci-nightly-cap.test.mjs pins it.
+      max-parallel: ${{ (github.event_name == 'schedule' && inputs.concurrency_key == '') && 8 || 256 }}
       matrix:
         include: ${{ fromJSON(needs.select.outputs.shards) }}
     # The budget maths is tools/ci/select-budget.mjs (each spec at its own measured

@@ -420,6 +420,7 @@ const Input = (function () {
   function remoteSteers() { return remoteActive() && (remRoll || remStick); }
   // Settings follow the paired phone's steering mode across brief sample gaps.
   function phoneTiltAvailable() { return remoteOwner === "phone" && remRoll; }
+  function phoneTouchSteerAvailable() { return remoteOwner === "phone" && remStick; }   // STICK CURVE shapes it
   // One sample from the phone: {roll (deg, may be null), thr, brk, held}.
   // Remote driving follows the physical pad's ownership: title/navigation,
   // settings and capture tools own the controls. Menu edges remain available.
@@ -442,7 +443,7 @@ const Input = (function () {
   }
   function remoteSample(s) {
     if (!s) return false;
-    const hadPhoneTilt = phoneTiltAvailable();
+    const hadPhoneTilt = phoneTiltAvailable(), hadPhoneTouch = phoneTouchSteerAvailable();
     const owner = typeof s.source === "string" ? s.source.slice(0, 32) : "remote";
     if (owner !== remoteOwner) { remSeq = null; remoteOwnsDrive = false; }
     remoteOwner = owner;
@@ -486,7 +487,7 @@ const Input = (function () {
       remoteDriveReady = !remoteDrivingBlocked();
     }
     remoteMs = n;
-    if (hadPhoneTilt !== phoneTiltAvailable()) onPhoneTiltChange?.();
+    if (hadPhoneTilt !== phoneTiltAvailable() || hadPhoneTouch !== phoneTouchSteerAvailable()) onPhoneTiltChange?.();
     if (remoteDriveReady && (remoteDriveEngaged() || remHeld)) {
       if (remoteDriveEngaged() && !localDriveEngaged()) remoteOwnsDrive = true;
       // Dock ownership: pedals clear a driving pad; a phone stick does not
@@ -541,14 +542,14 @@ const Input = (function () {
   // control again, while a real link loss additionally clears remoteOwner below.
   function clearRemoteControls(clearSequence, k) {
     remoteDriveReady = false;
-    const hadPhoneTilt = phoneTiltAvailable();
+    const hadPhoneSteer = phoneTiltAvailable() || phoneTouchSteerAvailable();
     remoteMs = 0; remThr = remBrk = 0; remHeld = 0; remSteer = 0;
     if (!k) remRoll = remStick = false;   // k: a fenced sample, whose roll/stick remoteSample kept
     remCamera = null;
     if (clearSequence) remSeq = null;
     if (tiltRemote || !gyroAttached) { tiltSeen = remRoll; if (remRoll) { tiltRaw = k.roll; tiltRemote = true; } }   // a local gyro keeps its tilt
     if (tiltRemote) tiltFilterClear();
-    if (hadPhoneTilt && !k) onPhoneTiltChange?.();
+    if (hadPhoneSteer && !k) onPhoneTiltChange?.();
   }
   // Resume requires a new driving sample. Keep the live link and its sensor
   // capability available to the menu, but start the steering filter fresh.
@@ -3188,7 +3189,7 @@ const Input = (function () {
     REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD, DEVICE_CHANNELS,
     // remoteCamera is a TEST SEAM (no production reader; poll() feeds photoCamera.setRemoteCameraInput itself):
     // tests/unit/phone-pad.test.mjs reads the held camera contacts through it (#12629).
-    remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, setRemoteHaptics,
+    remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, phoneTouchSteerAvailable, setRemoteHaptics,
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,
     simTiltReset,

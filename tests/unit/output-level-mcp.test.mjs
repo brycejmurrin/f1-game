@@ -940,6 +940,25 @@ for (const [server, spec] of Object.entries(SERVERS)) {
     assert.notEqual(h.chromePid(), pid);
   });
 
+  test(`${server}: a lock file removed from outside still releases the browser, and the next call reserves (#16086)`, async t => {
+    const h = idleHarness(t, server);
+    await h.request('list', 'tools/list');
+    await h.call('open', ...spec.open());
+    const pid = h.chromePid();
+    fs.unlinkSync(h.lock);
+    const released = (await h.call('release', 'release_browser', {})).result;
+    assert.deepEqual(released.structuredContent, { ok: true, lock: { held: false } });
+    assert.equal(released._meta['apex/browser-lease'].state, 'released');
+    assert.equal(isLive(pid), false, 'the browser is quit though its lock was already gone');
+    const again = (await h.call('again', ...spec.open())).result;
+    assert.equal(again.isError, undefined, 'the stale lease no longer refuses browser calls');
+    assert.equal(readLock(h.lock).tool, server);
+    // Without a release in between, the next call replaces the stale lease.
+    fs.unlinkSync(h.lock);
+    assert.equal((await h.call('third', ...spec.open())).result.isError, undefined);
+    assert.equal(readLock(h.lock).tool, server);
+  });
+
   test(`${server}: a browser left on about:blank is released after the idle window, a real page or a call in flight keeps it (#8550)`, async t => {
     const h = idleHarness(t, server, '250');
     await h.request('list', 'tools/list');

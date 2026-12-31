@@ -81,7 +81,7 @@
       "lines": 1198
     },
     "js/ui/select-screen.js": {
-      "lines": 1487
+      "lines": 1489
     },
     "js/ui/settings-export-body.js": {
       "lines": 1369
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4164290,
+      "ceiling": 4164291,
       "slack": 0
     },
     "eagerScripts": {

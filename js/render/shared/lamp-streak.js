@@ -45,6 +45,8 @@ const LampStreak = (function () {
     FADE_UP: 2.5, FADE_DOWN: 5.0,   // per-second slew of the fade (in slower than out)
     WL0: 0.012, WL_R: 0.10,  // lateral half-width at rough 0, + per unit roughness
     WV0: 0.10, WV_R: 0.90,   // vertical (along-view) half-width: the stretch
+    FILM: 0.82, POOL: 0.14, SPREAD: 0.42,  // aspect: a long sheet, a calmer pool, raindrops widening both
+    SKIRT: 0.27, SPLASH: 0.16,             // rain scatters more on the deeper standing water
     GAIN: 0.35,              // streak radiance per unit of packed light level
     LAMP_MAX: 200,           // ceiling of a lamp's packed level (lampLevel); tail-lights (~5) pack as they are
     LAMP_HALF: 1000,         // lamp record at half that ceiling: real ones are ~2300 (street) to ~20000 (flood bank)
@@ -84,10 +86,19 @@ const LampStreak = (function () {
   /** Wet modulation: the water film or a pool; 0 on a dry road. */
   function wetMask(wetSheen, puddle) { return Math.max(wetSheen || 0, puddle || 0); }
   /** One light's lobe for e = Ld - R split into lat (across the view) and vert. */
-  function lobe(lat, vert, rough) {
+  function lobe(lat, vert, rough, rain = 0, puddle = 0) {
     const r = clamp(rough || 0, 0, 1);
-    const a = lat / (K.WL0 + K.WL_R * r), b = vert / (K.WV0 + K.WV_R * r);
-    return Math.exp(-(a * a + b * b));
+    const drops = clamp(rain, 0, 1), pool = clamp(puddle, 0, 1);
+    // Reciprocal stretches preserve the lobe area. On impact the broad
+    // skirt has twice the integral of its squared (narrow) core, hence
+    // the 1 + scatter divisor. A downpour spreads light without adding it.
+    // The wet chip already carries half rain. Keep the film elongated
+    // there and let the broadest spray arrive with sustained rain.
+    const aspect = K.FILM + K.POOL * pool + K.SPREAD * drops * drops;
+    const scatter = drops * (K.SKIRT + K.SPLASH * pool);
+    const a = lat / ((K.WL0 + K.WL_R * r) * aspect), b = vert * aspect / (K.WV0 + K.WV_R * r);
+    const skirt = Math.exp(-0.5 * (a * a + b * b));
+    return skirt * (skirt + (1 - skirt) * scatter) / (1 + scatter);
   }
   /** The per-light scalar the node adds (× the light's packed rgb): lobe ×
    *  facing × Schlick water Fresnel × distance falloff × wet mask × fade × WET
@@ -97,7 +108,7 @@ const LampStreak = (function () {
     if (!(m > 0) || !(f > 0)) return 0;
     const x = 1 - clamp(o.nov == null ? 0.2 : o.nov, 0, 1);
     const d = o.dist || 0;
-    return lobe(o.lat || 0, o.vert || 0, o.rough) * facing(o.facing == null ? 1 : o.facing)
+    return lobe(o.lat || 0, o.vert || 0, o.rough, o.rain, o.puddle) * facing(o.facing == null ? 1 : o.facing)
       * (0.02 + 0.98 * x * x * x * x * x) * m * f * K.GAIN / (1 + K.DIST * d * d);
   }
 
@@ -288,17 +299,25 @@ const LampStreak = (function () {
         const T = sel(tl.greaterThan(1e-4), Tc.div(max(tl, 1e-4)), vec3(1.0, 0.0, 0.0)).toVar();
         const B = normalize(cross(T, R)).toVar();
         const rr = cl(a.rough, 0.0, 1.0);
-        const wl = rr.mul(K.WL_R).add(K.WL0).toVar(), wv = rr.mul(K.WV_R).add(K.WV0).toVar();
+        // Same continuous rainfall as the ripple normals. Compute both
+        // inverse widths once per fragment, independent of light count.
+        const drops = cl(U.rain || float(0), 0, 1), pool = cl(a.puddle, 0, 1);
+        const aspect = pool.mul(K.POOL).add(K.FILM).add(drops.mul(drops).mul(K.SPREAD)).toVar();
+        const scatter = pool.mul(K.SPLASH).add(K.SKIRT).mul(drops).toVar();
+        const iw = float(1).div(rr.mul(K.WL_R).add(K.WL0).mul(aspect)).toVar();
+        const ih = aspect.div(rr.mul(K.WV_R).add(K.WV0)).toVar();
         const x = a.NoV.oneMinus(), x2 = x.mul(x);
         Loop({ start: int(0), end: int(K.MAX), type: "int", condition: "<" }, ({ i }) => {
           If(float(i).greaterThanEqual(U.streakN), () => { Break(); });
           const p = U.streakL.element(i.mul(int(2))), c = U.streakL.element(i.mul(int(2)).add(int(1)));
           const LP = p.xyz.sub(a.wp).toVar(), d2 = dot(LP, LP).toVar();
           const Ld = LP.div(sqrt(max(d2, 1e-6))).toVar();
-          const ea = dot(Ld, T).div(wl), eb = dot(Ld, B).div(wv);   // T and B are square to R: these are the parts of Ld - R
-          acc.addAssign(c.xyz.mul(exp(ea.mul(ea).add(eb.mul(eb)).negate())).mul(smoothstep(0.0, K.FACE, dot(Ld, R))).div(d2.mul(K.DIST).add(1.0)));
+          const ea = dot(Ld, T).mul(iw), eb = dot(Ld, B).mul(ih);   // T and B are square to R: these are the parts of Ld - R
+          const skirt = exp(ea.mul(ea).add(eb.mul(eb)).mul(-0.5)).toVar();
+          const shape = skirt.mul(skirt.add(skirt.oneMinus().mul(scatter)));
+          acc.addAssign(c.xyz.mul(shape).mul(smoothstep(0.0, K.FACE, dot(Ld, R))).div(d2.mul(K.DIST).add(1.0)));
         });
-        acc.mulAssign(mask.mul(U.streakW).mul(x2.mul(x2).mul(x).mul(0.98).add(0.02)).mul(K.GAIN));
+        acc.mulAssign(mask.mul(U.streakW).mul(x2.mul(x2).mul(x).mul(0.98).add(0.02)).mul(K.GAIN).div(scatter.add(1)));
       });
       return acc;
     }
