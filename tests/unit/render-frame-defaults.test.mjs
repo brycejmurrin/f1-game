@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { installThreeGlobals } from "../helpers/fake-webgl2.mjs";
+import { bootGlx } from "../helpers/glx-mock.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const ctx = vm.createContext({ window: undefined, console, Log: { warn() {} } });
@@ -36,13 +38,56 @@ test("every frame field the backends default is produced by game.js's frame buil
   assert.ok(a > 0, "the game.js frame builder moved");
   const literal = game.slice(a, game.indexOf("\n  };", a));
   const atmo = read("js/lighting/atmosphere.js");
-  const read3 = ["js/render/glx/glx.js", "js/render/three/tlx.js", "js/render/three/tsl-lit.js"].map(read).join("\n");
   for (const k of Object.keys(P.FRAME_DEFAULTS)) {
-    assert.match(read3, new RegExp("frameDefault\\((?:frame|f), \"" + k + "\""), k + " is read through frameDefault");
     const made = new RegExp("\\b" + k + "\\s*:").test(literal) || new RegExp("frame\\." + k + "\\s*=[^=]").test(game + atmo);
     assert.ok(made, k + " has a producer in the frame builder");
   }
   for (const v of Object.values(P.FRAME_DEFAULTS)) if (typeof v === "object") assert.ok(Object.isFrozen(v), "shared default arrays are frozen");
+});
+
+// Each backend answers alone: a scan of the three files joined together lets one backend's read stand for all.
+const LIT_UNIFORM = { fogColor: "uFogColor", ambientSky: "uAmbSky", ambientGround: "uAmbGround", skyZenith: "uSkyZenith",
+  skyHorizon: "uSkyHorizon", cloud: "uCloudCover", cloudSpeed: "uCloudSpeed" };
+const DEFAULTS = Object.fromEntries(Object.entries(P.FRAME_DEFAULTS).map(([k, v]) => [k, typeof v === "number" ? [v] : [...v]]));
+const MISSING = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, undefined]));
+// Unlike every default, so a value left over from this frame cannot pass for one.
+const OTHER = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, v.length === 1 ? 0.5 : [0.9, 0.8, 0.7]]));
+
+test("GLX uploads each frame default to its lit uniform, and clears to the fog default", () => {
+  assert.deepEqual(Object.keys(LIT_UNIFORM).sort(), Object.keys(DEFAULTS).sort(), "every frame default has a lit uniform here");
+  // GLX's lit pass takes the ambient pair from the frame as is: only its decal and particle light has the default,
+  // and begin() throws without the pair. No frame gets that far without it, so the pair stays present here.
+  const ambient = { ambientSky: OTHER.ambientSky, ambientGround: OTHER.ambientGround };
+  const h = bootGlx();
+  h.GLX.begin(h.frame(OTHER));
+  h.reset();
+  h.GLX.begin(h.frame({ ...MISSING, ...ambient }));
+  for (const [k, u] of Object.entries(LIT_UNIFORM).filter(([k]) => !(k in ambient))) {
+    const sent = h.calls.filter(([name, a]) => /^uniform\d/.test(name) && a[0] && a[0].name === u).map(([, a]) => (a[1].length ? [...a[1]] : a.slice(1)));
+    assert.deepEqual(sent, [DEFAULTS[k]], `GLX ${u} for a frame without ${k}`);
+  }
+  const clears = h.calls.filter(([name]) => name === "clearColor").map(([, a]) => a.slice(0, 3));
+  assert.ok(clears.length > 0, "begin() clears");
+  for (const c of clears) assert.deepEqual(c, DEFAULTS.fogColor, "GLX clear colour for a frame without fogColor");
+});
+
+test("TLX uploads each frame default to its lit uniform, and its background falls back to the fog default", async () => {
+  installThreeGlobals();
+  globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
+  const THREE = await import(new URL("../../vendor/three-0.187.0/three.webgpu.min.js", import.meta.url).href);
+  for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/assets.js",
+    "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
+    vm.runInThisContext(read(f), { filename: absSrc(f) });
+  const S = globalThis.TLXShaders;
+  const lit = S.lit(THREE, THREE.TSL, { chunks: S.chunks(THREE, THREE.TSL), maxLights: 16 });
+  lit.updateFrame(OTHER);
+  lit.updateFrame(MISSING);
+  for (const [k, u] of Object.entries(LIT_UNIFORM)) {
+    const v = lit.uniforms[u[1].toLowerCase() + u.slice(2)].value;
+    assert.deepEqual(typeof v === "number" ? [v] : v.toArray(), DEFAULTS[k], `TLX ${u} for a frame without ${k}`);
+  }
+  // tlx.js needs a real three renderer to run begin(): its one default (the scene background) stays a source read.
+  assert.match(read("js/render/three/tlx.js"), /PostCommon\.frameDefault\(frame, "fogColor"\)/, "TLX background without skyZenith");
 });
 
 test("GLX, TLX and TSL read PostCommon, not their own copies; WGX stays frozen with its own fogColor", () => {
