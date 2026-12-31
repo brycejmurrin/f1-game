@@ -193,7 +193,7 @@ function sheet(o = {}, stepperCapabilities = null, reuse = null) {
   Object.assign(G, o);
   const rs = ctx.RaceSettings.create(G, {
     GameAudio: {}, Tracks: { LIST }, SettingRow: ctx.SettingRow || { paint() {}, disable() {}, wire() {} },
-    DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => false },
+    DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => !!o.champQuali },
     qualiResults: () => null, openQuali() { qualis++; }, enableTilt() {}, getSteerMode: () => "buttons", buildStandings() {},
     raceIntro: (go) => go(),
     // game.js's predicate as game.js builds it; G.realRace stands in for the real-race session
@@ -489,6 +489,17 @@ for (const [variant, label] of [["weekly", "WEEKLY CUP"], ["evening", "EVENING R
     assert.equal(title.dataset.eventName, "");
   });
 }
+
+test("#16081 K2: the sheet stamps its flow and locks GRID in a career and a qualifying Season, not in a one-off race", () => {
+  for (const [flow, locked] of [["career", true], ["season", true], ["gp", false]]) {
+    const locks = new Map();
+    const h = sheet({ flow, champQuali: true, season: flow === "gp" ? null : { round: 0 },
+      beforeCreate: (ctx) => { ctx.SettingRow = { paint() {}, wire() {}, disable: (id, off) => locks.set(id, off) }; } });
+    h.at("spa");
+    assert.equal(h.G.$("dlg-racesettings").dataset.flow, flow);
+    assert.equal(locks.get("rs-quali"), locked, flow);
+  }
+});
 
 test("REMEMBER LAST RACE SETUP: championship, time trial, the Daily and a VS FRIEND room neither save nor restore", () => {
   const stored = { laps: "10", weather: "rain", tod: "night", mixed: true };
