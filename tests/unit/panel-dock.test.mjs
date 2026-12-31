@@ -258,7 +258,7 @@ test("#15779: while the replay dock is up no driving control can be hit, and non
   assert.ok(buttons.length >= 10, "read the shell's race buttons: " + buttons.length);
   const live = buttons.filter((m) => !(m[2] ? covered.includes(".touchbtn") : covered.includes("#" + m[1]))).map((m) => m[1]);
   assert.deepEqual(live, ["btn-cam"], "only the camera button stays: it re-frames the replay");
-  for (const sel of [".dock", "#tear-off-btn", "#hud-pit-actions", "#hud-strat", "#hud-mirror-chip"]) assert.ok(covered.includes(sel), sel);
+  for (const sel of [".dock", "#tear-off-btn"]) assert.ok(covered.includes(sel), sel);
 });
 
 test("#15779: the replay dock's rate and moment picker are full targets, and an empty picker is not shown", () => {

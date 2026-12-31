@@ -1206,7 +1206,7 @@ body.hud-hidden.desktop .touchbtn { display: none !important; }
 /* INSTANT REPLAY OWNS THE SCREEN (#15779): the race is paused behind #pm-replay-dock, yet the pedals, taps and pause
    stayed live around and through it. Visibility, not display: no button moves, so BACK TO PAUSE brings back the exact
    layout, saved arrangements included. CAMERA stays: it re-frames the replay. */
-body:has(> #pm-replay-dock:not([hidden])) :is(.dock, .touchbtn, #pausebtn, #tear-off-btn, #hud-pit-actions, #hud-strat, #hud-mirror-chip) { visibility: hidden; }
+body:has(> #pm-replay-dock:not([hidden])) :is(.dock, .touchbtn, #pausebtn, #tear-off-btn) { visibility: hidden; }
 #hud-restore {
   position: fixed;
   top: calc(8px + var(--sat));

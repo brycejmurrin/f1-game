@@ -1497,12 +1497,25 @@ function replayDockFixture() {
     { set(o, k, v) { if (o[k] !== v) writes.push(id + "." + String(k)); o[k] = v; return true; } });
   const els = {}, lookups = [];
   const dock = { hidden: true, setAttribute() {}, appendChild() {}, querySelector: (sel) => (els[sel.slice(1)] ||= mk(sel.slice(1))) };
-  const doc = { body: { appendChild() {} }, createElement: (tag) => tag === "option" ? {} : dock,
+  const bodyKids = [];
+  const doc = { body: { appendChild(child) { bodyKids.push(child); } }, createElement: (tag) => tag === "option" ? {} : dock,
     getElementById: (id) => { lookups.push(id); return id === "pm-replay-dock" ? (dock.id ? dock : null) : id === "pm-replay" ? { hidden: true } : (els[id] ||= mk(id)); } };
   const frames = [];
   const R = boot(doc, { requestAnimationFrame: (f) => { frames.push(f); return frames.length; } });
-  return { R, els, frames, writes, lookups };
+  return { R, els, frames, writes, lookups, dock, bodyKids };
 }
+
+// css/touch-controls.css puts the driving controls away with `body:has(> #pm-replay-dock:not([hidden]))` (#15779):
+// that matches only while the dock is a direct child of <body> and shown exactly while the replay is.
+test("#15779: the replay dock is a <body> child, shown by beginScrub and hidden by endScrub", () => {
+  const { R, dock, bodyKids } = replayDockFixture(), field = cars(1);
+  const api = R.create({ cars: field, paused: true, raceT: 10 });
+  for (let i = 0; i <= R.HZ * 10; i++) api.onTick(i / R.HZ, field, "race");
+  assert.equal(api.beginScrub(), true);
+  assert.deepEqual([bodyKids.length, bodyKids[0] === dock, dock.id, dock.hidden], [1, true, "pm-replay-dock", false]);
+  api.endScrub();
+  assert.equal(dock.hidden, true);
+});
 
 test("LAST only seeks a tag whose footage is still retained after the ring wraps", () => {
   const { R, els } = replayDockFixture(), field = cars(1);
