@@ -1400,6 +1400,8 @@
     "tests/unit/platform-session-install.test.mjs",
     "// UPDATE READY wiring: the real PlatformSession options on the real UpdateCheck (#14975 B1 B2 B9); Node VM.",
     "tests/unit/platform-session-update.test.mjs",
+    "// Per-axle grip terms through PlayerForces.step: wear split, damage, brake bias, anti-roll, marbles (#14929).",
+    "tests/unit/player-forces-grip-terms.test.mjs",
     "// PlayerForces carve (carve-headroom A): combined-slip / Fy / yaw from updateCar.",
     "tests/unit/player-forces.test.mjs",
     "tests/unit/pocket-weekend.test.mjs",
