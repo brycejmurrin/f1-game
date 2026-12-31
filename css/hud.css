@@ -1145,11 +1145,9 @@ body:is(.hud-radio-top, [data-radio-corner]) #announce-body {
 }
 /* The chip is unzoomed (screen px): its bottom edge divided into this zoom. */
 body:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) :is(#announce, #hud-flag) {
-  --mir-bot: calc((var(--sat) + (16px + var(--hud-top-h, var(--hud-top-h-0))) * var(--hud-z-top, var(--hud-scale)) + var(--tap)) / var(--hud-z));
+  --mir-bot: calc((var(--sat) + var(--mir-chip-y, (16px + var(--hud-top-h, var(--hud-top-h-0))) * var(--hud-z-top, var(--hud-scale))) + var(--tap)) / var(--hud-z));
 }
-body.hud-prof-broadcast:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) :is(#announce, #hud-flag) {
-  --mir-bot: calc((8px + var(--sat) + var(--tap)) / var(--hud-z));
-}
+body.hud-prof-broadcast { --mir-chip-y: 8px; }
 #hud-flag {
   /* --hud-gaps-b: broadcast gaps strip bottom (fitHud). Without it the flag sat
      on PER / gapAhead at phoneL HUD 150% (survey 2026-10-14). */
@@ -2314,8 +2312,8 @@ body[data-helmet-cam]:not([data-helmet-visor="off"]) #hud::before {
    limits chip crossed left (data-limits-left) still reserves its slot here, as
    INPUTS always did. */
 body:not([data-hud-hide~="limits"]) #hud-limits:not([hidden]) ~ :is(#hud-damage, #hud-rel) { --rc-limits-h: 2.6em; }
-body:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(2.6em + 3px); }
-body.desktop:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(3.9em + 3px); }
+body:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(var(--rc-inputs-em, 2.6em) + 3px); }
+body.desktop { --rc-inputs-em: 3.9em; }
 body:not([data-hud-hide~="damage"]) #hud-damage:not([hidden]) ~ #hud-rel { --rc-damage-h: 3.3em; }
 #hud-damage svg { font-size: var(--fs-micro); width: 1.6em; height: 2.9em; flex: none; }
 #hud-damage [data-part] { fill: color-mix(in srgb, var(--text) 18%, transparent); stroke: color-mix(in srgb, var(--text) 55%, transparent); stroke-width: 0.6; }
