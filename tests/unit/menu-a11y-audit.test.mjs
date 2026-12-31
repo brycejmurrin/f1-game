@@ -36,6 +36,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { flatRules } from "./css-flat.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
@@ -1647,3 +1648,10 @@ test("#14216 f39: rail-mode contents links (How to Play, Guide, History) are fla
 });
 
 registerFinePointerHover14952Tests(test);
+
+test("an open pause fold scrolls inside the tool tray, never under the now-playing card (#15785)", () => {
+  const rule = flatRules(readCssSource("css/overlays.css")).find((r) => String(r[1]).endsWith("#pausemenu #pm-quick-doors:has(> details[open])"));
+  const decls = new Map((rule?.[2] ?? []).map((d) => d.split(/:\s*/)));
+  assert.equal(decls.get("min-height"), "0", "the grid track, not the fold, sizes the tray");
+  assert.equal(decls.get("overflow"), "hidden auto");
+});
