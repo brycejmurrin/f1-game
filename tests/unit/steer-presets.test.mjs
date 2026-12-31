@@ -181,7 +181,8 @@ function bootTuning(input = {}, disk = {}, g = {}, initStore) {
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), ...g };
   const api = vm.runInContext("SteerTuning", ctx).create(G);
   const move = (id, v) => $(id).oninput({ target: { value: String(v) } });
-  return { $, disk, G, move, wires, fire: (t) => { for (const f of listeners[t] || []) f(); }, apply: api.applySteerTuning, room: (v) => vm.runInContext("SteerTuning", ctx).roomPace(v) };
+  const tuning = vm.runInContext("SteerTuning", ctx);
+  return { $, disk, G, move, wires, fire: (t) => { for (const f of listeners[t] || []) f(); }, apply: api.applySteerTuning, room: (v) => tuning.roomPace(v) };
 }
 
 test("steering sliders and labels show their fresh-store values in the HTML shell", () => {
