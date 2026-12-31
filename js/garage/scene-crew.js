@@ -334,7 +334,10 @@ const GarageCrew = (function () {
     build(liv, teamId, style);
     const L = layout(pose, eye && eye[0] > 0 ? 1 : -1, _layout);
     // A Blender variant (GarageCrewChoreo) is the whole crew bar the lollipop.
-    if (choreo && motionRig) GarageCrewChoreo.draw(motionRig, choreoProps, gfx, pose.crew, pose.seconds || 0, pose.side, pose.seconds || 0, !!pose.calm, o);
+    if (choreo && motionRig) {
+      const t = pose.crewTime ?? (pose.seconds || 0);
+      GarageCrewChoreo.draw(motionRig, choreoProps, gfx, pose.crew, t, pose.side, t, !!pose.calm, o);
+    }
     else {
       const moving = Math.abs(pose.z || 0) > 1e-6 || Math.abs(pose.x || 0) > 1e-6;
       // Service tools and people leaning into the cockpit belong to a parked

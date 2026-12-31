@@ -104,7 +104,7 @@ it("WORK ON CAR / AFTER THE RACE: the stepped pose stream is the shipped one, bi
 // THE DRIVE-OUT (every RACE!): the pure poseOut stream, 60 fps past its end into the empty-lane hold.
 const OUT_SCENARIOS = { "out-cut": {}, "out-service": { leaveCrew: "service" }, "out-director-push": { angle: "director", move: "push", zoom: 6, height: -0.3 },
   "out-crane": { angle: "crane", fov: 50 }, "out-slowmo-drift": { angle: "low", move: "drift", slowmo: 0.25, carSpeed: 1.4, hold: 0.5 } };
-const OUT_STREAM = "8a4fcb1f54227b6a";   // includes eased shot boundaries
+const OUT_STREAM = "7a51418ab1da139b";   // The service caption ends at the actual release.
 it("THE DRIVE-OUT: the pure poseOut stream is the shipped one, bit for bit (eased and calm)", () => {
   const { Arrival } = load();
   const parts = [];

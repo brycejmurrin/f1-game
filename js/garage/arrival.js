@@ -197,6 +197,8 @@ const GarageArrival = (function () {
   const CREW_KEY = { in: "enterCrew", out: "leaveCrew", home: "homeCrew" };
   function carryPlayback(prev, next) {
     if (!prev || !next || typeof prev !== "object" || typeof next !== "object" || prev === next) return next;
+    if (prev._entranceAuthored === next._entranceAuthored && entranceSources.has(prev))
+      entranceSources.set(next, entranceSources.get(prev));
     const from = _pinned.get(prev), deal = _picked.get(prev);
     const to = {}, dealTo = {};
     if (from && "rig" in from && prev.angle === next.angle) to.rig = from.rig;
@@ -221,7 +223,13 @@ const GarageArrival = (function () {
     if (typeof GarageCrewChoreo === "undefined") return "current";
     let memo = _picked.get(config);
     if (!memo) { memo = {}; _picked.set(config, memo); }
-    if (!memo[key]) memo[key] = GarageCrewChoreo.pick(dir === "out" ? "out" : "in", nextVisit());
+    if (!memo[key]) {
+      // Offset exits once per full round trip through the rotation. Otherwise
+      // alternating visits only ever show five of the 25 possible pairings.
+      const visit = nextVisit(), out = dir === "out";
+      const offset = out ? Math.floor(visit / (2 * GarageCrewChoreo.MIX.out.length)) : 0;
+      memo[key] = GarageCrewChoreo.pick(out ? "out" : "in", visit + offset);
+    }
     return playable(memo[key]);
   }
   const HOLD_STEPS = [0, 0.5, 1, 2, 3];
@@ -455,24 +463,9 @@ const GarageArrival = (function () {
   // tools/gen/blender/garage-camera-rigs.py: each rig's label and sample count; the samples are js/garage/garage-data.js (lazy).
   const RIGS = {"crane":{"label":"CRANE","n":49},"orbit":{"label":"ORBIT","n":49},"dolly":{"label":"DOLLY","n":49},"rear":{"label":"REAR TRACK","n":49},"drone":{"label":"DRONE","n":49},"steadicam":{"label":"STEADICAM","n":49}};
   // @blender-rigs-index:end
-  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  // The samples ride js/garage/garage-data.js (LAZY_RACE), unpacked on first use. Until it lands a
-  // rig is not ready (null) and its angle plays the "cut" cameras (shotsFor's fallback).
-  const _rigs = {};
-  function rigData(id) {
-    if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(RIGS, id)) return null;
-    if (_rigs[id]) return _rigs[id];
-    const src = typeof GarageData !== "undefined" && GarageData.RIGS ? GarageData.RIGS[id] : null;
-    if (!src) return null;
-    const rig = { label: src.label, n: src.n };
-    for (const d of ["in", "out", "home"]) {
-      const s = src[d];
-      if (typeof s !== "string") continue;
-      const a = rig[d] = new Array(s.length / 2);
-      for (let i = 0; i < a.length; i++) a[i] = B64.indexOf(s[2 * i]) * 64 + B64.indexOf(s[2 * i + 1]) - 2048;
-    }
-    return (_rigs[id] = rig);
-  }
+  // Keep the angle picker eager. The decoder travels with the packed samples.
+  const garageData = () => typeof GarageData !== "undefined" ? GarageData : null;
+  const rigData = id => garageData()?.rigData?.(id) || null;
   /* MOVING RIGS (tools/gen/blender/garage-camera-rigs.py): Blender cameras whose eye, aim and fov are
    * sampled at RIGS[id].n points of a sequence's progress u = t / duration (0..1; a missing dir falls
    * back to "in"), authored for lane side +1 (side -1 mirrors x). Catmull-Rom between samples keeps the
@@ -480,22 +473,8 @@ const GarageArrival = (function () {
   const RIG_IDS = Object.freeze(Object.keys(RIGS));
   const RIG_LABEL = Object.freeze(Object.fromEntries(RIG_IDS.map((id) => [id, RIGS[id].label])));
   const ALL_ANGLES = Object.freeze(ANGLES.concat(RIG_IDS));   // GARAGE ANGLE: presets, then the Blender rigs
-  const RIG_V = new Float64Array(7);
-  function rigSample(id, dir, u, side = 1, o = null) {
-    const rig = rigData(id);
-    if (!rig) return null;
-    const s = rig[dir] || rig.in, n = rig.n, f = Math.max(0, Math.min(1, Number.isFinite(u) ? u : 0)) * (n - 1);
-    const i = Math.min(n - 2, Math.floor(f)), k = f - i, m = side < 0 ? -1 : 1, v = RIG_V;
-    const j0 = Math.max(0, i - 1) * 7, j1 = i * 7, j2 = (i + 1) * 7, j3 = Math.min(n - 1, i + 2) * 7;
-    for (let c = 0; c < 7; c++) {
-      const p0 = s[j0 + c], p1 = s[j1 + c], p2 = s[j2 + c], p3 = s[j3 + c];
-      v[c] = p1 + 0.5 * k * (p2 - p0 + k * (2 * p0 - 5 * p1 + 4 * p2 - p3 + k * (3 * (p1 - p2) + p3 - p0)));
-    }
-    if (!o) o = { eye: [0, 0, 0], aim: [0, 0, 0], fov: 0 };
-    const e = o.eye, a = o.aim;
-    e[0] = m * Math.max(-5.2, Math.min(5.2, v[0] / 100)); e[1] = Math.max(0.3, Math.min(3.6, v[1] / 100)); e[2] = Math.max(-6.2, Math.min(6.05, v[2] / 100));
-    a[0] = m * v[3] / 100; a[1] = v[4] / 100; a[2] = v[5] / 100; o.fov = v[6] / 10;
-    return o;
+  function rigSample(id, dir, u, side, o) {
+    return garageData()?.rigSample?.(id, dir, u, side, o) || null;
   }
   // HANDHELD: a slow, small sway on both shots, as if someone were filming from
   // the back of the bay. Off when `calm` (reduce motion); timing never changes.
@@ -598,7 +577,11 @@ const GarageArrival = (function () {
     o.mood = lightFor(config, dir); o.cue = cueFor(config, dir); o.swell = lookNum(config, "swell", 1); o.bars = !!config.bars;
     o.captions = config.captions !== false; o.rearLight = config.rearLight || "auto"; o.sound = config.sound !== false;
   }
+  function crewClock(config, dir, t, T) {
+    return garageData()?.crewTime?.(crewFor(config, dir), t, T, RESULTS) ?? t;
+  }
   function carOf(o, config, dir, rs, t, T, p) {
+    o.crewTime = T.crewTime === t ? undefined : T.crewTime;
     o.crew = crewFor(config, dir); o.fov = rs ? rs.fov : config.fov; o.door = ease(t / T.door); o.x = p.x; o.z = p.z; o.yaw = p.yaw;
   }
   const TITLE_IN = ["result", "pos", "driver", "sprint", "grid", "fastest"], TITLE = { r: null, text: "" };
@@ -660,7 +643,8 @@ const GarageArrival = (function () {
     // The shipped LEFT / RIGHT eyes keep their own framing; the new ones aim by aimAt.
     const aim = cam === "left" || cam === "right"
       ? set3(AIM, Math.max(-3.5, Math.min(3.5, p.x * 0.7)), 0.8, t < T.door ? 6.2 : Math.min(9, p.z * 0.48 + 0.8)) : aimAt(cam, p, t < T.door, AIM);
-    const rs = rig ? rigOn(rig, dir, t, end, T.door, p, config, side) : null;
+    T.crewTime = crewClock(config, dir, t, T);
+    const rs = rig ? rigOn(rig, dir, t, end, T.door, p, config, side, T.crewTime) : null;
     const eye = rs ? rs.eye : authored && n === 2 && !calm && entranceEye(config, cams, (t - s2) / Math.max(1e-6, T.base - s2)) || CAMS[cam];
     if (o === PREVIOUS_SHOT) {
       o.fov = config.fov;
@@ -689,10 +673,10 @@ const GarageArrival = (function () {
    * the car's live position instead and frames it whatever crew or result
    * stretches the sequence. FIELD OF VIEW offsets the rig's lens from 54. */
   const RIG_S = { eye: [0, 0, 0], aim: [0, 0, 0], fov: 0 };
-  function rigOn(id, dir, t, end, door, p, config, side) {
+  function rigOn(id, dir, t, end, door, p, config, side, crewTime) {
     const s = rigSample(id, dir, rigU(config, dir, t, end), side, RIG_S);
     if (!s) return null;
-    clearOfCrew(s.eye, crewFor(config, dir), t, side);
+    clearOfCrew(s.eye, crewFor(config, dir), crewTime, side);
     const w = ease((t - door) / 0.8), a = s.aim;
     a[0] += (Math.max(-8, Math.min(8, p.x)) - a[0]) * w; a[1] += (0.6 - a[1]) * w; a[2] += (Math.max(-3, Math.min(14, p.z)) - a[2]) * w;
     s.fov = Math.max(30, Math.min(80, s.fov + (Number.isFinite(config.fov) ? config.fov - 54 : 0)));
@@ -798,7 +782,8 @@ const GarageArrival = (function () {
     // The aim follows it round to the jamb and holds on the doorway as it goes.
     const legacy = cam === "left" || cam === "right", cs = legacy ? sideFor(cam) : side;
     const aim = legacy ? set3(AIM, cs * Math.min(cs * p.x * 0.7, 3.5), 0.8, opening ? 6.2 : Math.min(9, 1.2 + p.z * 0.62)) : aimAt(cam, p, opening, AIM);
-    const rs = rig ? rigOn(rig, "out", t, end, go, p, config, side) : null;
+    T.crewTime = crewClock(config, "out", t, T);
+    const rs = rig ? rigOn(rig, "out", t, end, go, p, config, side, T.crewTime) : null;
     let e = rs ? rs.eye : eye;
     if (rs) for (let i = 0; i < 3; i++) aim[i] = rs.aim[i];
     else if (!calm && t > settle) {
@@ -810,10 +795,14 @@ const GarageArrival = (function () {
       o.fov = config.fov;
       return shot(o, e, aim, t, calm, config.height || 0, look, pair);
     }
+    clearKeys(o, AUTHORED_KEYS);
+    if (o.result !== undefined) o.result = undefined;
     o.active = t < end; o.serviceTime = t; o.seconds = t; o.direction = "out"; o.sequence = "out"; o.engine = true; o.side = side; o.calm = calm; o.camera = rig || cam;
     o.shot = n + 1; lookOf(o, config, "out");
     o.crewClear = ease((t - (go - .3)) / .3); carOf(o, config, "out", rs, t, T, p);
-    o.label = delay && t < 5.2 ? "CREW CLEARING CAR" : opening ? "OPENING GARAGE" : "LEAVING THE GARAGE";
+    if (o.crew === "service" && go < 4.8)
+      o.serviceTime = t < go ? t * 4.8 / go : 4.8 + (t - go);
+    o.label = delay && t < go ? "CREW CLEARING CAR" : opening ? "OPENING GARAGE" : "LEAVING THE GARAGE";
     shot(o, e, aim, t, calm, config.height || 0, look, pair);
     if (!calm && !rs && !opening) {
       const boundary = n === 2 ? atDoor : n === 1 ? go : T.door;

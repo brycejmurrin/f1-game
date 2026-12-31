@@ -684,3 +684,121 @@ test("trolley axles roll with the chassis on both aisles and release their share
   assert.equal(new Set(freed).size, 9);
   assert.equal(freed.filter(m => m === props.axle).length, 1);
 });
+
+const sharedCrew = ["mix", "current", "guides", "service", "welcome", "none"];
+const crewChoices = (C, dir) => sharedCrew.concat(C.IDS[dir].filter(id => !C.CLIPS[id].result));
+const releaseAt = (A, cfg) => {
+  const T = A.timeline(cfg, "out");
+  return T.door + T.hold + (A.duration(cfg, "out") - T.base);
+};
+
+test("each entry/exit pairing keeps its crew across every camera and style, normal and reduced motion", () => {
+  const { Arrival: A, Choreo: C } = load();
+  const modes = A.ANGLES.map(angle => A.settings({ angle })).concat(Object.keys(A.STYLES).map(id => A.applyStyle({}, id)));
+  const pose = {};
+  for (const enterCrew of crewChoices(C, "in")) for (const leaveCrew of crewChoices(C, "out")) {
+    for (const mode of modes) for (const calm of [false, true]) {
+      const cfg = A.settings({ ...mode, enterCrew, leaveCrew });
+      const entry = A.crewFor(cfg, "in"), exit = A.crewFor(cfg, "out");
+      assert.ok(enterCrew === "mix" ? C.MIX.in.includes(entry) : entry === enterCrew);
+      assert.ok(leaveCrew === "mix" ? C.MIX.out.includes(exit) : exit === leaveCrew);
+      for (const dir of ["in", "out"]) {
+        const at = dir === "in" ? A.timeline(cfg, dir).park : releaseAt(A, cfg);
+        const sample = A.poseFor(dir);
+        for (const t of [0, at - .01, at, at + .1, A.duration(cfg, dir), at]) {
+          sample(t, cfg, calm, pose);
+          assert.equal(pose.crew, dir === "in" ? entry : exit);
+          assert.equal(pose.sequence, dir);
+          assert.ok([pose.x, pose.z, pose.yaw, pose.fov, ...pose.eye, ...pose.aim].every(Number.isFinite));
+        }
+      }
+    }
+  }
+});
+
+test("MIX visits every ordered pair across 25 alternating round trips", () => {
+  const { Arrival: A, Choreo: C } = load();
+  const visits = new Set();
+  for (let i = 0; i < C.MIX.in.length * C.MIX.out.length; i++) {
+    const cfg = A.settings({});
+    visits.add(A.crewFor(cfg, "in") + "/" + A.crewFor(cfg, "out"));
+  }
+  for (const a of C.MIX.in) for (const b of C.MIX.out) assert.ok(visits.has(a + "/" + b));
+});
+
+test("crew actions follow parking and release with short and long tuning, either side", () => {
+  const { Arrival: A, Choreo: C, CLIPS } = load();
+  const actors = C.actors(12);
+  for (const timing of [{ door: .6, hold: 0, carSpeed: 2 }, { door: 4, hold: 3, carSpeed: .5 }]) {
+    for (const angle of ["left", "right"]) for (const calm of [true, false]) {
+      for (const id of C.IDS.in) {
+        const clip = CLIPS[id];
+        for (const result of [null, ...Object.keys(A.RESULTS)]) {
+          if (!result && clip.result) continue;
+          const dir = result ? "home" : "in";
+          const cfg = A.settings({ ...timing, angle, result, enterCrew: id, homeCrew: id });
+          const T = A.timeline(cfg, dir), park = clip.len - clip.extra - .3 - (A.RESULTS[clip.result]?.end || 0);
+          const pose = A.poseFor(dir)(T.park, cfg, calm);
+          assert.equal(pose.crew, id);
+          assert.ok(Math.abs((pose.crewTime ?? pose.seconds) - park) < 1e-6, id + " park");
+          if (id !== "recover") continue;
+          for (let k = 0; k <= 100; k++) {
+            const t = T.park * k / 100, p = A.poseHome(t, cfg, calm);
+            C.sample(id, p.crewTime ?? t, p.side, actors, t, calm);
+            for (let i = 0; i < 2; i++)
+              assert.ok(Math.hypot(actors[i].x - p.x, actors[i].z - p.z) < 2.2, result + " recovery at " + t);
+          }
+        }
+      }
+      for (const id of [...C.IDS.out, "service"]) {
+        const cfg = A.settings({ ...timing, angle, leaveCrew: id }), go = releaseAt(A, cfg);
+        const launch = A.poseOut(go, cfg, calm);
+        assert.notEqual(launch.label, "CREW CLEARING CAR");
+        if (id === "service") {
+          assert.ok(launch.serviceTime >= 4.8);
+          continue;
+        }
+        assert.ok(Math.abs((launch.crewTime ?? go) - 2.9 - CLIPS[id].extra) < 1e-6);
+        if (id !== "pushout") continue;
+        for (let k = 0; k <= 48; k++) {
+          const t = go + k / (60 * timing.carSpeed), p = A.poseOut(t, cfg, calm);
+          C.sample(id, p.crewTime ?? t, p.side, actors, t, calm);
+          for (let i = 0; i < 2; i++)
+            assert.ok(Math.abs(p.z - actors[i].z - 3.35) < .01, "pusher contact at " + t);
+        }
+      }
+    }
+  }
+});
+
+test("tablet carriers keep the case and clear the coordinator, including in reduced motion", () => {
+  const { Choreo: C } = load(), actors = C.actors(12);
+  for (const side of [-1, 1]) for (const calm of [true, false]) {
+    for (const id of ["inspect", "debrief"]) for (let k = 0; k <= 240; k++) {
+      const t = k / 20, n = C.sample(id, t, side, actors, t, calm);
+      const carrier = actors.slice(0, n).find(a => a.prop === "tablet");
+      assert.equal(carrier.hold, 1);
+      if (id === "debrief") assert.ok(Math.hypot(carrier.x - actors[3].x, carrier.z - actors[3].z) > .65);
+    }
+    C.sample("sendoff", 4, side, actors, 4, calm);
+    assert.ok(actors[5].handY < 1);
+  }
+});
+
+test("a held arrival keeps its motion source and reused exit poses clear entry channels", () => {
+  let ready = false;
+  const motion = { available: () => ready, pose: () => ({ x: 0, z: 0, yaw: 0, pitch: .1, heave: .2, wheelDistance: 5, steer: .3 }) };
+  const { Arrival: A } = load({ GarageEntranceMotion: motion });
+  const cfg = A.settings({ enterCrew: "inspect" }), pose = {};
+  A.pose(3, cfg, true, pose);
+  ready = true;
+  const next = A.carryPlayback(cfg, A.settings({ ...cfg, leaveCrew: "check" }));
+  assert.equal(A.pose(3, next, true).articulated, undefined);
+  A.pose(3, A.settings(cfg), true, pose);
+  assert.equal(pose.articulated, true);
+  A.poseOut(1, next, true, pose);
+  for (const key of ["articulated", "wheelDistance", "steer", "bodyPitch", "bodyHeave"]) assert.equal(pose[key], undefined);
+  A.poseHome(1, cfg, true, pose);
+  A.poseOut(1, next, true, pose);
+  assert.equal(pose.result, undefined);
+});

@@ -178,18 +178,20 @@ const GarageData = (function () {
         }
         o.handY = .85 + gesture * (.92 - .19*(i%3) + .07*beat - .12*pulse);
         o.reach = .05 + gesture * (.18 + .07*(i%3) + .09*pulse);
+        if (i === 5) {
+          o.reach = .045 + .085*gesture;
+          o.handY = .86 + .085*gesture;
+        }
         if (!o.calm) {
           // Reach through an arc, with a shoulder follow-through. The far
           // observer keeps their hands down and acknowledges with a nod.
           const sweep = 4*(call*(1-call)+lower*(1-lower));
-          o.reach += .18*sweep;
+          if (i !== 5) o.reach += .18*sweep;
           o.twist = -lead*(.16*gesture+.09*sweep);
           if (i===5) {
             const lane=ramp((at-2)/.63)*(1-ramp((at-4.1)/.68));
             o.turn += side*.84*lane;
             o.nod += .19*pulse-.09*lane;
-            o.reach = .045 + .085*gesture;
-            o.handY = .86 + .085*gesture;
             o.twist = side*.15*gesture;
           }
           if (i===1 || i===4) {
@@ -313,6 +315,8 @@ const GarageData = (function () {
         const travel = id === "inspect" && a.prop === "tablet" && t < 10.2
           ? 8.85 + 1.35 * Math.max(0, (t - 6.4) / 3.8) : routeTime(id,i,t);
         o.x = s * value(c.x, travel, a.lin); o.z = value(c.z, travel, a.lin); o.yaw = s * value(c.yaw, travel, a.lin);
+        // Leave a shoulder-width aisle for the tablet carrier.
+        if (id === "debrief" && i === 3) o.x -= .42 * s;
         // These two exported yaw intervals cross the +/-pi boundary.
         if (id==="debrief" && i===2 && t>9.6)
           o.yaw = s*(-1.997 + (3.142-2*Math.PI+1.997)*ramp((t-9.6)/.46));
@@ -325,6 +329,10 @@ const GarageData = (function () {
           o.yaw = s * -3;
         o.walkDistance = value(c.walk, travel, a.lin);
         let action = t;
+        if (id === "applause") {
+          const up = i < 3 ? 11.17 : 11.47;
+          action = reachClock(t, up, up + .05, up - .32, up + .15);
+        }
         if (id === "debrief" && (i === 1 || i === 2))
           action = reachClock(t,9.95,10, i===1 ? 9.63 : 9.81, i===1 ? 10.21 : 10.47);
         if (id === "marshal" && i===2) action = reachClock(t,9.75,9.8,9.42,10.14);
@@ -338,7 +346,7 @@ const GarageData = (function () {
             : reachClock(t,4.2+.3*i,4.6+.3*i,4.11+.27*i,4.78+.32*i);
         }
         o.crouch = value(c.crouch, action, 0); o.lean = value(c.lean, action, 0); o.hipLean = 0;
-        o.wave = calm ? 0 : value(c.wave, t, 0); o.hold = value(c.hold, t, 0);
+        o.wave = calm ? 0 : value(c.wave, t, 0); o.hold = a.prop === "tablet" ? 1 : value(c.hold, t, 0);
         const waveRate = id === "pit" ? 1.7 : 1.05 + .13*(i%4);
         const w = o.wave * Math.sin(Math.PI * 2 * waveRate * seconds + i * 1.9);
         o.handY = value(c.handY, action, 0) + 0.10 * w; o.reach = value(c.reach, action, 0) + 0.05 * w;
@@ -652,5 +660,75 @@ const GarageData = (function () {
     }
     return Object.freeze({ sample, createProps, freeProps, draw });
   }
-  return Object.freeze({ RIGS, CLIPS, makeCrew });
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  // The samples ride js/garage/garage-data.js (LAZY_RACE), unpacked on first use. Until it lands a
+  // rig is not ready (null) and its angle plays the "cut" cameras (shotsFor's fallback).
+  const _rigs = {};
+  function rigData(id) {
+    if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(RIGS, id)) return null;
+    if (_rigs[id]) return _rigs[id];
+    const src = RIGS[id];
+    if (!src) return null;
+    const rig = { label: src.label, n: src.n };
+    for (const d of ["in", "out", "home"]) {
+      const s = src[d];
+      if (typeof s !== "string") continue;
+      const a = rig[d] = new Array(s.length / 2);
+      for (let i = 0; i < a.length; i++) a[i] = B64.indexOf(s[2 * i]) * 64 + B64.indexOf(s[2 * i + 1]) - 2048;
+    }
+    return (_rigs[id] = rig);
+  }
+  const RIG_V = new Float64Array(7);
+  function rigSample(id, dir, u, side = 1, o = null) {
+    const rig = rigData(id);
+    if (!rig) return null;
+    const s = rig[dir] || rig.in, n = rig.n, f = Math.max(0, Math.min(1, Number.isFinite(u) ? u : 0)) * (n - 1);
+    const i = Math.min(n - 2, Math.floor(f)), k = f - i, m = side < 0 ? -1 : 1, v = RIG_V;
+    const j0 = Math.max(0, i - 1) * 7, j1 = i * 7, j2 = (i + 1) * 7, j3 = Math.min(n - 1, i + 2) * 7;
+    for (let c = 0; c < 7; c++) {
+      const p0 = s[j0 + c], p1 = s[j1 + c], p2 = s[j2 + c], p3 = s[j3 + c];
+      v[c] = p1 + 0.5 * k * (p2 - p0 + k * (2 * p0 - 5 * p1 + 4 * p2 - p3 + k * (3 * (p1 - p2) + p3 - p0)));
+    }
+    if (!o) o = { eye: [0, 0, 0], aim: [0, 0, 0], fov: 0 };
+    const e = o.eye, a = o.aim;
+    e[0] = m * Math.max(-5.2, Math.min(5.2, v[0] / 100)); e[1] = Math.max(0.3, Math.min(3.6, v[1] / 100)); e[2] = Math.max(-6.2, Math.min(6.05, v[2] / 100));
+    a[0] = m * v[3] / 100; a[1] = v[4] / 100; a[2] = v[5] / 100; o.fov = v[6] / 10;
+    return o;
+  }
+  // Map the tuned car timeline onto the clip's authored marks. A short
+  // opening starts with the team already in position, avoiding a sprint.
+  function crewTime(id, t, T, results) {
+    const clip = CLIPS[id];
+    if (!clip) return t;
+    if (T.dir === "out") {
+      const launch = 2.9 + clip.extra, elapsed = t - (T.door + T.hold + clip.extra);
+      if (T.door === 1.8 && T.hold === 1.1 && T.run === 5) return t;
+      if (elapsed < 0) return Math.max(0, launch + elapsed);
+      // Pushers follow the car through the first 0.8 authored seconds.
+      // Once the hands release, the crew recover at walking speed.
+      const driven = id === "pushout" ? Math.min(elapsed, .8 * T.run / 5) : 0;
+      return launch + driven * 5 / T.run + (elapsed - driven);
+    }
+    const result = results[clip.result];
+    const park = clip.len - clip.extra - .3 - (result ? result.end : 0);
+    const back = 3.6 * (result ? result.back : 1);
+    if (Math.abs(park - T.park) < 1e-8 && T.door === 1.8 && T.back === back &&
+        Math.abs(T.lane - 2.6 * (result ? result.lane : 1)) < 1e-8) return t;
+    if (t >= T.park) return t + (park - T.park);
+    if (t < T.door) return 1.8 * t / T.door;
+    const start = T.park - T.back;
+    if (t >= start) return park - back * (T.park - t) / T.back;
+    // Recovery pushers are keyed to the moving car even during the lane leg.
+    const lane = 2.6 * (result ? result.lane : 1);
+    if (t < T.door + T.lane) {
+      const u = (t - T.door) / T.lane;
+      if (id === "recover" && !T.result?.pushed) {
+        // Invert the push clip's smoothstep at the engine-driven car's position.
+        return 1.8 + lane * (.5 - Math.sin(Math.asin(2 * (1 - u) ** 2 - 1) / 3));
+      }
+      return 1.8 + (T.pause ? lane : park - back - 1.8) * u;
+    }
+    return park - back - (park - back - 1.8 - lane) * (start - t) / T.pause;
+  }
+  return Object.freeze({ RIGS, CLIPS, makeCrew, crewTime, rigData, rigSample });
 })();
