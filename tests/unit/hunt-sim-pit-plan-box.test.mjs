@@ -66,14 +66,14 @@ test("the wrong tread for the road is BOX NOW whatever the plan says, until the 
   const want = pits.recommendedTread;
   const c = { local: true, lap: 5, pitStops: 0, pitState: "none", tyre: { code: "M", tread: 0 }, pitPlan: { stops: 0, seq: ["hard"], lapsAt: [] } };
   c.tyre.tread = want(c);
-  assert.match(pits.planInfo(c).text, /NO STOP/, "the right tread keeps the plan");
+  assert.equal(pits.planInfo(c).text, "PLAN NO STOP", "the right tread keeps the plan");
   c.tyre.tread = want(c) + 1;
   const i = pits.planInfo(c);
   assert.deepEqual([i.text, i.state, i.next, i.lapsToStop], ["BOX NOW · I", "now", 5, 0]);
   c.pitArmed = true;
   assert.equal(pits.planInfo(c).text, "BOX THIS LAP · I", "called: the crew's set, this lap");
   c.pitArmed = false; c.lap = 25;
-  assert.match(pits.planInfo(c).text, /NO STOP/, "no stop is worth making on the last lap");
+  assert.equal(pits.planInfo(c).text, "PLAN NO STOP", "no stop is worth making on the last lap");
 });
 
 // #11847 P1: planInfo ran on every HUD tick and built cautionInfo() objects just to read .level.

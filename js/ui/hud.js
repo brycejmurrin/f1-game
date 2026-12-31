@@ -722,7 +722,7 @@ function hudShown(id) {
   return !dep.HudElements || dep.HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
 }
 /** The cue may be all the bottom strip holds (upright as shipped), so the strip's "empty" mark goes with it (#16039). */
-const showCue = (on) => { if (els.pitCue && els.pitCue.hidden === on) { hHidden(els.pitCue, !on); dep.HudLayout?.syncBottomStrip?.(); } };
+const showCue = (on) => { if (els.pitCue && els.pitCue.hidden === on) { hHidden(els.pitCue, !on); if (els.pitCue.parentNode) hData(els.pitCue.parentNode, "cue", on ? "1" : null); dep.HudLayout?.syncBottomStrip?.(); } };
 function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
   // The touch dock and the pit actions remain operable when HIDE HUD is on.
   const pit = G.pits;

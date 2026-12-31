@@ -1099,11 +1099,13 @@ test("the pit cue takes the bottom strip's empty mark with it, both ways (#16039
   sb.HudLayout = { ...sb.HudLayout, syncBottomStrip() { syncs++; } };
   G.tyres = { on: () => true, spent: () => 0.2, lapsLeft: () => 8 };
   G.pits = { commitFrac: () => 0, cue: () => cue, canWork: () => false, planInfo: () => null, info: () => ({ side: 1 }), windowOf: () => "" };
+  const strip = dom.document.createElement("div"); strip.appendChild(els.pitCue);
   els.pitCue.hidden = true; tick(); syncs = 0;
   cue = { text: "PIT 300m", phase: "near", frac: 0 }; tick(); tick();
   assert.deepEqual([els.pitCue.hidden, syncs], [false, 1], "shown: one check, not one a tick");
+  assert.equal(strip.dataset.cue, "1", "the strip's plate goes to the cue");
   cue = null; tick(); tick();
-  assert.deepEqual([els.pitCue.hidden, syncs], [true, 2]);
+  assert.deepEqual([els.pitCue.hidden, syncs, strip.dataset.cue], [true, 2, undefined]);
   cue = { text: "PIT 300m", phase: "near", frac: 0 }; tick();
   G.tyres.on = () => false; tick();
   assert.deepEqual([els.pitCue.hidden, syncs], [true, 4], "wear off takes it down too");
