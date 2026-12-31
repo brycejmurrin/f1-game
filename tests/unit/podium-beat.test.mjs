@@ -216,6 +216,18 @@ test("podium portraits follow the classification countdown and keep the trophy u
     const portraits = Array.from(tiles.children, tile => tile.firstChild.querySelector("svg"));
     assert.deepEqual(portraits.map(p => p.getAttribute("data-driver-pose")), ["cup", "wave", "salute"]);
     assert.ok(portraits.every(p => p.getAttribute("aria-hidden") === "true"));
+    // Every hand is pale with a dark edge, so it reads on the dark tile and on the suit.
+    for (const p of portraits) {
+      const hands = p.querySelectorAll("path").filter(q => q.getAttribute("stroke"));
+      assert.equal(hands.length, 1);
+      assert.equal(hands[0].getAttribute("fill"), "#e9f2ff");
+      assert.equal(hands[0].getAttribute("stroke"), "#101727");
+    }
+    // The salute ends with the fingertips on the helmet's brow (the visor runs y 33-54).
+    const hand = portraits[2].querySelectorAll("path").find(q => q.getAttribute("stroke"));
+    const points = hand.getAttribute("d").match(/\d+ \d+/g).map(q => q.split(" ").map(Number));
+    const tip = points.reduce((m, q) => (q[0] < m[0] ? q : m));
+    assert.ok(tip[0] < 65 && tip[1] < 37, "fingertips at " + tip);
     if (reduced) assert.equal(moves.length, 0);
     else {
       const [body, wave, salute] = portraits.map(art => moves.find(m => m.el.parentNode === art));

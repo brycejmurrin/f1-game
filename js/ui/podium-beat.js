@@ -77,7 +77,9 @@ const PodiumBeat = (function () {
     art.setAttribute("viewBox", "0 -4 128 95");
     art.setAttribute("data-driver-pose", action);
     art.setAttribute("aria-hidden", "true");
-    art.style.cssText = "float:right;pointer-events:none;width:auto;max-width:min(70%,100% - 3ch);height:min(11svh,4.5rem)";
+    // Beside the place label where the tile is wide; a narrow tile's float drops
+    // below the label and takes the full width.
+    art.style.cssText = "float:right;pointer-events:none;width:min(100%,14.8svh,6.06rem);height:auto";
     host.appendChild(art);
     // Follow the existing P3 → P2 → P1 reveal. The unanimated paths
     // already describe each final pose, including the lifted trophy.
@@ -97,8 +99,17 @@ const PodiumBeat = (function () {
       shape.setAttribute("fill", fill);
       shape.setAttribute("d", d);
       parent.appendChild(shape);
+      return shape;
     }
     const gold = "#ffd575", white = "#e9f2ff";
+    // Pale with a dark edge: reads on the dark tile and against any team's suit.
+    function glove(parent, d) {
+      const edge = path(parent, white, d);
+      edge.setAttribute("stroke", ink);
+      edge.setAttribute("stroke-width", "2");
+      edge.setAttribute("stroke-linejoin", "round");
+      edge.setAttribute("paint-order", "stroke");
+    }
     const lean = [3, 4, -2, 1, 0];
     const body = joint(art, "46px 87px", lean);
     path(body, ink, "M13 87L18 64Q19 57 34 56H58Q73 57 74 64L79 87Z");
@@ -124,13 +135,16 @@ const PodiumBeat = (function () {
         path(prize, gold, "M69 3H91L89 13L82 20V31H89V34H71V31H78V20L71 13ZM69 5H63Q63 15 74 16L72 13Q66 12 66 8H70ZM91 5H97Q97 15 86 16L88 13Q94 12 94 8H90Z");
         path(prize, white, "M72 5H77L79 16L74 12Z");
       }
-      path(arm, ink, cup ? "M72 22L85 20L88 29L74 31Z" : "M72 30L66 20L69 18L74 22L74 10L78 9L80 17L83 8L86 9L85 21L89 16L92 18L86 30Z");
-      path(arm, white, "M76 24L84 23V26L77 27Z");
+      const hand = cup ? "M72 22L85 20L88 29L74 31Z" : "M72 30L66 20L69 18L74 22L74 10L78 9L80 17L83 8L86 9L85 21L89 16L92 18L86 30Z";
+      glove(arm, hand);
+      path(arm, ink, "M76 26L84 25V27L77 28Z");
     } else if (action === "salute") {
-      const arm = joint(body, "72px 80px", [-30, -15, 3, 0], 80);
-      path(arm, suit, "M72 87L48 79L51 68L76 76Z");
-      path(arm, ink, "M48 80L38 71L40 66L55 68L54 80Z");
-      path(arm, white, "M53 69L56 70L54 80L51 79Z");
+      // Swing up from the side until the fingertips meet the helmet's brow.
+      const arm = joint(body, "67px 66px", [96, 60, -5, 0], 80);
+      path(arm, ink, "M58 64L68 57L87 61L75 48L85 39L106 63L101 71L71 76Z");
+      path(arm, suit, "M61 65L69 60L93 64L78 48L85 42L102 63L99 68L71 73Z");
+      path(arm, white, "M80 50L87 44L90 47L83 53Z");
+      glove(arm, "M77 49L85 41L77 32L59 29L58 33L68 38L64 41L67 44L73 43Z");
     }
   }
 
@@ -157,9 +171,7 @@ const PodiumBeat = (function () {
     while (body.firstChild) body.removeChild(body.firstChild);
     body.appendChild(story);
     const tiles = story.querySelector('[data-results-part="podium"]');
-    const still = document.documentElement?.dataset?.motion === "reduce" ||
-      (typeof TitleFx !== "undefined" && TitleFx.mode?.() === "reduce") ||
-      globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const still = document.documentElement?.dataset?.motion === "reduce";   // TitleFx keeps it: the player's choice, else the OS
     const moves = still ? null : [];
     if (tiles) ["cup", "wave", "salute"].forEach((action, i) =>
       portrait(tiles.children[i]?.firstChild, action, moves));
