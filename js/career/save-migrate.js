@@ -376,13 +376,15 @@ const SaveMigrate = (function () {
   }
 
   // #14980: a save at THIS version naming a team (its own or an offer's, #15449) or part id this build lacks came
-  // from a newer build (stale shell). Career skips its automatic writes of the filtered shape while that holds for the raw slot.
+  // from a newer build (stale shell). Career refuses every write of the filtered shape while that holds for the raw slot (#16044 V1).
   function foreignIds(raw) {
     if (!raw || careerVersion(raw.v) !== CAREER_V) return false;
     const teams = teamList(), c = catalog();
     const unknownTeam = (id) => typeof id === "string" && id && !teams.some((t) => t && t.id === id);
     if (teams && (unknownTeam(raw.team) || (Array.isArray(raw.offers) && raw.offers.some((o) => unknownTeam(o?.teamId))))) return true;
-    return !!c && [].concat(raw.owned || [], Object.values(raw.fitted || {})).some((id) => typeof id === "string" && !c.all.has(id));
+    // cleanParts filters a rival's bag like the player's own.
+    const ids = (b) => (obj(b) ? [].concat(b.owned || [], Object.values(b.fitted || {}), Object.values(b.shelved || {})) : []);
+    return !!c && ids(raw).concat(...Object.values(raw.aiParts || {}).map(ids)).some((id) => typeof id === "string" && !c.all.has(id));
   }
 
   // Fill in every optional key so the rest of the code never guards for undefined,

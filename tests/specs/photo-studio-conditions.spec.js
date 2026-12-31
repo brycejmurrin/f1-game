@@ -11,7 +11,7 @@ import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
 const TODS = ["dawn", "day", "dusk", "night", "default"];
-const WXS = ["dry", "overcast", "fog", "wet", "rain", "storm"];
+const WXS = ["dry", "overcast", "fog", "wet", "rain", "storm", "snow"];
 
 async function boot(page) {
   await page.emulateMedia({ reducedMotion: "reduce" });

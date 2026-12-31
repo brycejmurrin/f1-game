@@ -31,6 +31,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
@@ -1120,4 +1121,50 @@ test("#16042: a staged challenge's own hour decides the moon and the NIGHT RACE 
   h.LIST[1].night = true;
   h.G.daily.current = () => null;
   assert.deepEqual(seen("dawn"), [true, true], "no challenge: the circuit speaks for itself");
+});
+
+test("#16098 D5: CIRCUIT DETAIL marks night by the staged challenge's hour, as the picker does", () => {
+  const h = boot({}, { timeTrial: true });
+  let practice = false;
+  h.sb.UiExperience = { isPracticePick: () => practice };
+  const plan = { trackId: "spa", trackName: "Spa", weather: "dry", class: "open", laps: 3 };
+  h.G.daily = dailyStub(h.G); h.G.daily.current = () => plan;
+  const seen = (tod, night) => {
+    plan.tod = tod; h.LIST[1].night = night;
+    h.menus.updateTrackPreview(); h.menus.openTrackDetail();
+    const mark = !h.dom.byId("tdf-night").hidden;
+    assert.equal(h.dom.byId("sel-preview-name").textContent.includes("☾"), mark, "picker and sheet agree: " + tod);
+    return mark;
+  };
+  assert.equal(seen("dawn", true), false, "a DAWN challenge on a night track");
+  assert.equal(seen("night", false), true);
+  assert.equal(seen("default", true), true);
+  practice = true;
+  assert.equal(seen("dawn", true), true, "PRACTICE does not run the challenge");
+  practice = false;
+  plan.trackId = "monza";
+  assert.equal(seen("dawn", true), true, "another circuit's challenge");
+  h.G.daily.current = () => null;
+  assert.deepEqual([seen("dawn", true), seen("dawn", false)], [true, false], "no challenge: the circuit speaks for itself");
+});
+
+test("#16098 D2: CIRCUIT DETAIL names the Grand Prix the picker names, in and out of a 2026 Season", () => {
+  const ids = vm.runInNewContext(src("js/career/season-cal.js").match(/var REAL_2026 = [\s\S]*?\n\][^\n]*\n/)[0] + "REAL_2026.map((r) => r.id);", {}, { filename: absSrc("js/career/season-cal.js") });
+  const own = { sepang: "Malaysian GP", catalunya: "Spanish GP" };
+  const roster = Array.from(ids, (id) => ({ id, name: id.toUpperCase(), country: "", gp: own[id] || id + " GP" }));
+  const seen = (flow, id) => {
+    const h = boot({}, { roster, seasonMode: flow === "season", trackIdx: roster.findIndex((t) => t.id === id) });
+    Object.assign(h.sb, { GameStore: { store: { get: (k, d) => (k === "seasonCfg" ? { trackIds: Array.from(ids) } : d), set: () => true, subscribe: () => () => {} } } });
+    h.sb.Tracks.SEASON = roster; h.sb.Teams.POINTS = [25]; seedSaveMigrate(h.sb);
+    loadJs(h.sb, "js/career/season-cal.js", { constToVar: true });
+    h.sb.SeasonCal.engage(flow); h.G.flow = flow;
+    h.menus.updateTrackPreview(); h.menus.openTrackDetail();
+    const gp = h.dom.byId("track-detail-name").textContent.split("  ·  ")[1];
+    assert.equal(gp, h.dom.byId("sel-preview-gp").textContent, "picker and sheet agree: " + flow + " " + id);
+    return gp;
+  };
+  assert.equal(seen("season", "catalunya"), "Barcelona-Catalunya GP");
+  assert.equal(seen("season", "sepang"), "Bahrain GP");
+  assert.equal(seen("gp", "catalunya"), "Spanish GP");
+  assert.equal(seen("gp", "sepang"), "Malaysian GP");
 });

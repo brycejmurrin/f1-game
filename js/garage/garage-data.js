@@ -151,7 +151,9 @@ const GarageData = (function () {
           o.signalArm = lead;
           o.relax = release;
           o.offset = lead * .076 * catchStep;
-          if (i === 1) o.handY -= .49 * ramp((t-4.2)/.5)*(1-ramp((t-6.4)/.4));
+          // The second mechanic acknowledges at chest height. Scale the
+          // actual lift so a delayed salute cannot pull the glove below rest.
+          if (i === 1) o.handY = .85 + (o.handY - .85) * (1 - .49/.77 * ramp((t-4.2)/.15));
         }
       } else if (id === "sendoff") {
         const side = Math.sign(o.x), at = t - REACT[i];
@@ -330,6 +332,11 @@ const GarageData = (function () {
           o.yaw = s * -3;
         o.walkDistance = value(c.walk, travel, a.lin);
         let action = t;
+        // Let the trailing pusher regain balance before signalling. Rejoin
+        // the clip during the hold and lower the hand ahead of the lead.
+        if (id === "pushout" && i === 1 && !calm && t >= 4.2)
+          action = t < 5.4 ? reachClock(t,4.2,4.7,4.37,4.96)
+            : reachClock(t,6.4,6.8,6.12,6.68);
         if (id === "applause") {
           const up = i < 3 ? 11.17 : 11.47;
           action = reachClock(t, up, up + .05, up - .32, up + .15);
@@ -347,7 +354,7 @@ const GarageData = (function () {
             : reachClock(t,4.2+.3*i,4.6+.3*i,4.11+.27*i,4.78+.32*i);
         }
         o.crouch = value(c.crouch, action, 0); o.lean = value(c.lean, action, 0); o.hipLean = 0;
-        o.wave = calm ? 0 : value(c.wave, t, 0); o.hold = a.prop === "tablet" ? 1 : value(c.hold, t, 0);
+        o.wave = calm ? 0 : value(c.wave, id === "pushout" ? action : t, 0); o.hold = a.prop === "tablet" ? 1 : value(c.hold, t, 0);
         const waveRate = id === "pit" ? 1.7 : 1.05 + .13*(i%4);
         const w = o.wave * Math.sin(Math.PI * 2 * waveRate * seconds + i * 1.9);
         o.handY = value(c.handY, action, 0) + 0.10 * w; o.reach = value(c.reach, action, 0) + 0.05 * w;

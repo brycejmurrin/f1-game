@@ -761,6 +761,36 @@ test("a lapped player hears the last lap on the last lap, and nothing after the 
   assert.ok(r.lines().some((m) => /ONE TO GO|LAST LAP|ONE MORE/.test(m)), `the last lap is called: ${r.lines().join(" | ")}`);
 });
 
+test("#16068: a laps-to-go milestone the lapping skips over is still called, once", () => {
+  // The leader is a shade quicker and laps the player as the count nears ten: it drops by two on that crossing.
+  const P = simCar("PLY", 30, 60, { isPlayer: true });
+  const r = sim([simCar("LDR", 60, 66), P], 20);
+  r.radio.setChat("chatty");
+  const seen = [];
+  let lap = P.lap;
+  for (let i = 0; i < 12000 && !P.finished; i++) {
+    r.step(0.1);
+    if (P.lap !== lap) { lap = P.lap; seen.push(r.radio.debug().facts.toGo); }
+  }
+  assert.deepEqual(seen.filter((n) => n <= 11 && n >= 8), [11, 9, 8], `precondition: the count skips ten: ${seen}`);
+  const calls = r.radio.debug().log.filter((l) => l.ch === "eng" && l.id === "toGo");
+  assert.equal(calls.length, 4, `ten (said as nine), five, three, two: ${JSON.stringify(calls)}`);
+  assert.ok(r.lines().some((m) => /^9 (LAPS )?(TO GO|LEFT)/.test(m)), r.lines().join(" | "));
+});
+
+test("#16068: a laps-to-go line still queued when a red flag rewinds the lap is offered again", () => {
+  const P = simCar("PLY", 5 * SIM_L - 20, 60, { isPlayer: true });
+  const r = sim([P, simCar("BBB", 4 * SIM_L, 60)], 10), say = r.G.announce;
+  r.G.announce = () => false;   // the banner refuses: the line waits in the queue
+  r.step(2);
+  assert.equal(r.radio.debug().facts.toGo, 5);
+  P.lap = 5; P.prog = 5 * SIM_L - 1800;   // game.js redFlagRestart's rewind: 30 s, past the queued line's life
+  r.step(29);
+  r.G.announce = say;
+  r.step(5);
+  assert.equal(r.radio.debug().log.filter((l) => l.ch === "eng" && l.id === "toGo").length, 1, r.lines().join(" | "));
+});
+
 test("#14778: a retired player hears the leader's last lap again when a red flag re-runs it", () => {
   const A = simCar("AAA", SIM_L + 2800, 60), B = simCar("BBB", SIM_L + 2700, 60);
   const P = simCar("PLY", SIM_L + 500, 0, { isPlayer: true, retired: true });

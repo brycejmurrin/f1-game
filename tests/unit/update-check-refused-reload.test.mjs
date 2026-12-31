@@ -18,7 +18,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo = null, now, setTimer = setTimeout } = {}) {
+function rig({ safe = true, state = "menu", cover = false, persist, unsaved, reloadedTo = null, now, setTimer = setTimeout } = {}) {
   let navigations = 0, replaced = null, persisted = 0;
   const w = { safe, state, cover };
   const store = new Map(reloadedTo ? [["apex26.shellReloadedTo", String(reloadedTo)]] : []);
@@ -38,7 +38,7 @@ function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo =
     now, guardOk: () => true, fetch: async () => ({ ok: true, json: async () => ({ build: 105 }) }),
     inRace: () => w.state === "race" || w.state === "count", state: () => w.state,
     cover: () => ({ hidden: !w.cover }), chip: () => chip, safe: (asked) => (typeof w.safe === "function" ? w.safe(asked) : w.safe),
-    persist: () => { persisted++; return persist?.(); },
+    unsaved, persist: () => { persisted++; return persist?.(); },
     location: { pathname: "/f1-game/", search: "", hash: "", replace: (url) => { navigations++; replaced = url; } },
   });
   return { UC, u, w, chip, store, get navigations() { return navigations; }, get replaced() { return replaced; }, get persisted() { return persisted; } };
@@ -131,6 +131,16 @@ test("explicit UPDATE READY still works outside automatic reload safety", async 
   h.u.markReady(105);
   assert.equal(await h.u.apply(), true);
   assert.equal(h.navigations, 1);
+});
+
+test("#16044 V2: a garage opened while the tap was still saving stops the reload", async () => {
+  let release, held = false;
+  const h = rig({ safe: false, unsaved: () => held, persist: () => new Promise((r) => { release = r; }) });
+  h.u.markReady(105);
+  const tap = h.u.apply(); await flush();
+  held = true; release();
+  assert.equal(await tap, false);
+  assert.equal(h.navigations, 0);
 });
 
 test("platform-session's safe(asked): menu state, no friend session or RACE A FRIEND sheet, title or the asking tap", () => {

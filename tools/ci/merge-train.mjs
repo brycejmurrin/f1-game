@@ -99,10 +99,13 @@ export const TRAIN_STEP = 2, TRAIN_GROW_AFTER = 2;
  *  The screen-on-open kick measured every ready car onto N (up to TRAIN_MAX folds, ~70 s each: 20-25 min), so the
  *  `train-next/…` stack (D-057) opened after N's CI had finished and the next train waited for the whole screen. A
  *  stacked screen folds at most STACK_MAX cars within STACK_BUDGET_MS; the rest are `waiting` and ride a later fold.
- *  Stack depth stays 1, and the bisect (D-070) and eject-on-red are unchanged: they act on the cars aboard. */
-export const STACK_MAX = 8;
-/** A stacked screen's wall-clock budget (≈ 12 min: STACK_MAX folds at the measured ~70-90 s a fold). */
-export const STACK_BUDGET_MS = 12 * 60_000;
+ *  Stack depth stays 1, and the bisect (D-070) and eject-on-red are unchanged: they act on the cars aboard.
+ *  8 → 10 (#16031 M3): most trains are stacked, so the DYNAMIC SIZE never showed. planTrain takes the smaller of the
+ *  size and this, so a stack passes TRAIN_BASE only once trainSize() has grown. */
+export const STACK_MAX = 10;
+/** A stacked screen's wall-clock budget. Unmemoised stacked screens of 2026-12-30/31 (33, three lanes) reached their
+ *  8th fold at a median 9.7 min and their 10th at 11.4 (slowest 14.6), so 12 min would cut a 10-fold screen short. */
+export const STACK_BUDGET_MS = 15 * 60_000;
 /** How far back closed trains count for the bisect (hours). */
 export const HISTORY_H = 24;
 /** The manifest in a train PR body: one JSON object, `{"base":sha,"cars":[{"pr":n,"head":sha,"ref":branch}]}`. */
@@ -652,8 +655,8 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
  *    separate and still applies (planTrain prints the smaller of the two);
  *  - a stale close, or a red with a recorded `cause` (NOT THE CARS' RED: base red, tip-carried), is neutral: it
  *    neither grows nor shrinks the size and does not break a run of full trains (#15610);
- *  - a merged train of at least min(size, STACK_MAX) cars but fewer than the size is neutral too: a promoted stack
- *    cannot carry more than STACK_MAX; a smaller merged train (a drained queue, a lane, a bisect half) is back to `base`.
+ *  - a merged train of at least `base` cars but fewer than the size is neutral too: it was built before the size grew,
+ *    or is a stack at STACK_MAX; a smaller merged train (a drained queue, a lane, a bisect half) is back to `base`.
  *  DEMAND: `waiting` (the candidates of this plan) at or under `base` keeps `base`: nothing to grow for.
  *  The size a past train was offered is not in its manifest, so it is the replayed one. Pure. */
 export function trainSize(closed, { now = Date.now(), hours = HISTORY_H, base = TRAIN_BASE, max = TRAIN_MAX, waiting = Infinity } = {}) {
@@ -674,7 +677,7 @@ export function trainSize(closed, { now = Date.now(), hours = HISTORY_H, base = 
       const next = Math.min(top, n + TRAIN_STEP);
       if (next > size) { size = next; why = `${TRAIN_GROW_AFTER} full green trains${run.every((r) => r.number) ? `: ${run.map((r) => `#${r.number}`).join(", ")}` : ""}${size === top ? "; the ceiling" : ""}`; }
       run = [];
-    } else if (n < Math.min(size, STACK_MAX)) {
+    } else if (n < floor) {
       if (size > floor) why = `reset: ${name(t)} merged with ${n} car${n === 1 ? "" : "s"}, was ${size}`;
       size = floor; run = [];
     }
@@ -1285,8 +1288,7 @@ const unscreenedNote = (dropped) => { const m = missingVerdicts(dropped); return
  * is the diff from the parent fold's tree. So the key is the screening code (`salt`), the base's TREE, the parent
  * fold's TREE (it holds every earlier car's content, re-snaps included: stronger than the list of earlier heads, and
  * commit dates do not move it) and the fold's tree. A base with other content, a changed earlier car, a different
- * screener or a different merge result misses. Only GREEN verdicts are kept: a red is re-measured (a timeout never
- * sticks), and a memo can only skip work for a car the train's own gate still measures, like the verdict file itself.
+ * screener or a different merge result misses. A red is kept apart, for an hour (RED MEMO), and a memo can only skip work for a car the train's own gate still measures, like the verdict file itself.
  * A hit also skips the retest cap (MEMO RETEST, screenFold). land.yml hands the newest screen artifact's memo to the
  * next screen (--memo).
  *
@@ -1339,6 +1341,22 @@ export function readMemo(text) {
   return new Set((Array.isArray(j?.memo) ? j.memo : []).map((k) => String(k)).filter((k) => MEMO_KEY.test(k)).slice(-MEMO_MAX));
 }
 
+/* RED MEMO (#16031 M2). Every screen measured a red car again: #15815 at one head in 17 screens of 2026-12-30, five
+ * pairs of them on one base, 1.5 to 5 min in each time. A red is kept beside the greens under the same key (screener,
+ * base tree, parent tree, fold tree) with its reason, so the next screen of that fold names it at once and spends no
+ * lane on it; any other base, head or screener measures again. A red can hold a PR back, a green cannot, so two bounds:
+ * a red whose run hung or was killed is never kept (`transient`: #15964 went red twice on ETIMEDOUT alone), and a kept
+ * one is measured again after RED_MEMO_MS, so a flaky test never holds a car on a tip that does not move. */
+export const RED_MEMO_MS = 60 * 60_000, RED_MEMO_MAX = 100;
+/** A screen file's `reds` ([{ key, why, at }]) as Map(key → { why, at }): well-formed, under RED_MEMO_MS old, the newest
+ *  RED_MEMO_MAX; empty when unreadable. Pure. */
+export function readRedMemo(text, now = Date.now()) {
+  let j;
+  try { j = JSON.parse(String(text ?? "")); } catch { return new Map(); }
+  const live = (Array.isArray(j?.reds) ? j.reds : []).filter((r) => MEMO_KEY.test(String(r?.key)) && Number.isFinite(r?.at) && r.at <= now && now - r.at < RED_MEMO_MS && plainWhy(r.why));
+  return new Map(live.slice(-RED_MEMO_MAX).map((r) => [String(r.key), { why: plainWhy(r.why), at: r.at }]));
+}
+
 /* FOLD LINT CACHE (#9503 rec 4, #9451 proposal 2, 2026-12-08). A measured fold cost ~59 s on the runner, and
  * ratchets.mjs was about half of it. Profiled on a local fold (tip fcafa568, train #9493's cars #9444 and #9446):
  * 25.4 s of ratchets.mjs, of which ~11 s is espree parses behind tools/lib/lint-cache.mjs (wait-polling-lint,
@@ -1384,17 +1402,17 @@ export function measureFold({ wt, tree, changed = null, git, prepare = null, che
   // The built files (BUILT_PATHS: circuit-meta.js & co.) are not in the tree: gen:check builds them, as the gate's
   // gen row does before its ratchets (without it every car read red on a missing js/track/circuit-meta.js).
   const p = prepare ? prepare({ cwd: wt }) : { ok: true };
-  if (!p?.ok) return { prep: { ok: false, evidence: String(p?.evidence || "") } };
+  if (!p?.ok) return { prep: { ok: false, evidence: String(p?.evidence || ""), ...(p?.transient ? { transient: true } : {}) } };
   const r = check({ cwd: wt, changed });
-  return { r: { ok: Boolean(r?.ok), evidence: String(r?.evidence || ""), ...(r?.fatal ? { fatal: true } : {}) } };
+  return { r: { ok: Boolean(r?.ok), evidence: String(r?.evidence || ""), ...(r?.fatal ? { fatal: true } : {}), ...(r?.transient ? { transient: true } : {}) } };
 }
 
 /** The screen job's accept: materialise each candidate fold in a throw-away worktree whose HEAD is the tip (so the
  *  pin counters judge the growth the fold adds, as the gate's own row does) and run `check` (merge-gate
  *  ratchetsOnMerge) there. Records every verdict in `out`. `memo` (a Set, SCREEN MEMO) answers a fold it holds with
- *  no check and gains each green one; `salt` is screenSalt (none: no memo). `k` lanes and a `fan` (jobs → results,
+ *  no check and gains each green one; `reds` (a Map, RED MEMO) does the same for the reds; `salt` is screenSalt (none: no memo). `k` lanes and a `fan` (jobs → results,
  *  measureFold's shape, in order): the PARALLEL SCREEN; without them one worktree, one fold at a time. → { accept, cleanup }. */
-export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null, env = process.env, lintCache = screenLintCache(cwd), k = 1, fan = null }) {
+export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, reds = null, salt = "", stop = null, onVerdict = null, env = process.env, lintCache = screenLintCache(cwd), k = 1, fan = null }) {
   const wt = path.join(cwd, "artifacts", "merge-train", "screen-wt");
   const lanes = fan ? Math.max(1, Math.min(Number(k) || 1, SCREEN_K_MAX)) : 1;
   const wts = Array.from({ length: lanes }, (_, i) => (i ? `${wt}-${i}` : wt));
@@ -1442,6 +1460,7 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
       const ct = carTree({ parent: cur, car: c, base, git });
       if (ct.conflict) continue;
       const key = `${curTree}:${ct.tree}`, mk = memoKey(curTree, ct.tree);
+      if (mk && reds?.has(mk)) continue;
       if (!(mk && memo.has(mk))) {
         if (retest && !retest({ tree: ct.tree, kept: n, lead: false })?.ok) continue;
         if (measured.has(key)) { if (!measured.get(key).r?.ok) continue; }
@@ -1467,11 +1486,13 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
       const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head && v.parent === ids.parent && v.tree === ids.tree);
       if (i >= 0) out.splice(i, 1);
       out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why), ...ids });
-      onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit });
+      onVerdict?.({ pr: car.pr, head: car.head, ok, why, memo: hit || Boolean(redHit) });
       return { ok, why };
     };
     const key = parent ? memoKey(ptree, tree) : "";
     const hit = Boolean(key && MEMO_KEY.test(key) && memo.has(key));
+    const redHit = !hit && key ? reds?.get(key) : null;
+    if (redHit) return record(false, redHit.why);
     if (!hit && now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
     // MEMO RETEST (#9451 P3): a hit skips it. A key is kept only after the retest passed on that fold (kept > 0, or a
@@ -1482,10 +1503,11 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     if (hit) return record(true, "");
     const keep = (v) => { if (v.ok && key && MEMO_KEY.test(key)) memo.add(key); return v; };
     // FOLD-ONLY UNIT REDS: a check with no verdict names no car, so it fails the screen (no verdict file is written).
+    const keepRed = (v, transient) => { if (reds && !transient && key && MEMO_KEY.test(key)) reds.set(key, { why: plainWhy(v.why), at: Date.now() }); return v; };
     const settle = (res) => (res.r?.fatal ? (() => { const m = `screen failed: ${res.r.evidence}`; throw Object.assign(new Error(m), { stack: m }); })()
       : res.error ? record(false, `screen: ${res.error}`)
-      : res.prep ? record(false, res.prep.evidence || "gen:check fails on the fold")
-        : keep(record(Boolean(res.r?.ok), res.r?.ok ? "" : res.r?.evidence || "over a ratchet")));
+      : res.prep ? keepRed(record(false, res.prep.evidence || "gen:check fails on the fold"), res.prep.transient)
+        : res.r?.ok ? keep(record(true, "")) : keepRed(record(false, res.r?.evidence || "over a ratchet"), res.r?.transient));
     const fk = `${ptree}:${tree}`;
     if (lanes > 1 && measured.has(fk)) return settle(measured.get(fk));
     if (ready === null) ready = setup();
@@ -1762,20 +1784,27 @@ export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip
   const msgs = [...(lz.length ? [`ratchets.mjs LOOSE: ${lz.join(" | ")} — the fold leaves the ceiling over its slack; rebase on the tip, then node tools/check/ratchets.mjs --update --lower-only`.slice(0, 260)] : []), ...real.map((b) => b.msg)];
   return msgs.length ? { ok: false, evidence: `red on the fold: ${msgs.join("; ")}${note}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold${note}` };
 }
+/** A run whose red may be the machine's: no exit code (timed out, killed, not started), or a failed run that names a
+ *  machine fault (an inner timeout, a full disk, no network). Pure. */
+const MACHINE_FAULT = /\b(ETIMEDOUT|ENOSPC|ENOMEM|EMFILE|EAGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|SIGKILL|SIGTERM)\b/;
+const hungRun = (r) => Boolean(r?.error) || r?.status == null || (r.status !== 0 && MACHINE_FAULT.test(`${r.stdout || ""}\n${r.stderr || ""}`));
 /** merge-gate's checks for one screen: `prepare` (gen:check, or the given one) and `check` (ratchetsOnMerge with its
  *  ratchets.mjs step under looseRun, then the FOLD GUARDS with the TIP-RED PRE-CHECK over `reds`, per tip head and
  *  guard). PR code runs under untrustedEnv. */
-export function screenChecks(gate, { reds = new Map(), prepare = null } = {}) {
+export function screenChecks(gate, { reds = new Map(), prepare = null, run = spawnSync } = {}) {
   const gen = prepare || (({ cwd: wt }) => {
     const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
     const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^>|^npm /.test(l)).slice(-2).join(" | ");
-    return r.status === 0 ? { ok: true } : { ok: false, evidence: `gen:check fails on the fold: ${tail || `exit ${r.status}`}` };
+    return r.status === 0 ? { ok: true } : { ok: false, evidence: `gen:check fails on the fold: ${tail || `exit ${r.status}`}`, ...(hungRun(r) ? { transient: true } : {}) };
   });
   const atTip = (c) => { spawnSync("git", ["read-tree", "-u", "--reset", "HEAD"], { cwd: c }); spawnSync("git", ["clean", "-fdqx", "-e", "node_modules"], { cwd: c }); gen({ cwd: c }); };
   return { prepare: gen, check: (o) => {
     const loose = [];
-    return bothChecks((x) => gate.ratchetsOnMerge({ cwd: x.cwd, run: looseRun(loose) }),
-      (x) => foldGuards({ cwd: x.cwd, changed: x.changed, env: gate.untrustedEnv(), tip: { reds, reset: atTip }, loose }))(o);
+    let hung = false; // RED MEMO: a red reached with a hung or killed step is not kept
+    const watched = (...a) => { const r = run(...a); hung ||= hungRun(r); return r; };
+    const v = bothChecks((x) => gate.ratchetsOnMerge({ cwd: x.cwd, run: looseRun(loose, watched) }),
+      (x) => foldGuards({ cwd: x.cwd, changed: x.changed, env: gate.untrustedEnv(), run: watched, tip: { reds, reset: atTip }, loose }))(o);
+    return hung && !v.ok ? { ...v, transient: true } : v;
   } };
 }
 /** Two screen checks as one: both must hold; the first that refuses is the verdict (the second does not run). Pure. */
@@ -2015,11 +2044,25 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const tip = String(tipR.json?.commit?.sha || "").toLowerCase();
   if (!tip) return { error: `deploy tip: ${tipR.error || "no sha"}` };
   // NO TRAIN BOARDS ONTO A RED BASE (tipBaseRed): only `deploy:red` fixers board while the tip carries a base red.
-  const baseRed = tipBaseRed(past, tip, { now });
-  if (baseRed) log(`  base red on the tip ${tip.slice(0, 8)} (train #${baseRed.train}: ${baseRed.specs.join(", ") || "a failed spec"}): only ${FIXER_LABEL} fixers board until the tip moves`);
+  const git = gitIn(cwd);
+  const f = git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${DEPLOY}:refs/remotes/origin/${DEPLOY}`]);
+  if (f.status !== 0) return { error: `fetch ${DEPLOY}: ${String(f.stderr || "").trim()}` };
+  const base = onto ? String(onto.head?.sha || "").toLowerCase() : tip;
+  if (onto) {
+    if (!SHA.test(base) || !trainManifest(onto.body)?.cars?.length) return { error: `train #${onto.number}: no head or no manifest to stack on` };
+    const fo = git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${onto.number}/head:refs/remotes/origin/pr/${onto.number}`]);
+    if (fo.status !== 0 || git(["cat-file", "-e", `${base}^{commit}`]).status !== 0) return { error: `fetch train #${onto.number}: ${String(fo.stderr || "").trim() || "head not fetched"}` };
+  }
+  // SAME TREE: a commit this checkout does not hold has no tree here and matches nothing (the id compare still does).
+  const treeOf = (c) => String(git(["rev-parse", "--verify", "-q", `${c}^{tree}`]).stdout || "").trim();
+  const sameTree = (a, b) => { const t = treeOf(a); return SHA.test(t) && t === treeOf(b); };
+  const redTip = tipBaseRed(past, tip, { now, sameTree });
+  const baseRed = redTip || (onto ? tipBaseRed(past, base, { now, sameTree }) : null);
+  const redAt = redTip ? { sha: tip, what: "the deploy tip" } : { sha: base, what: `train #${onto?.number}'s head` };
+  if (baseRed) log(`  base red on ${redTip ? "the tip" : redAt.what} ${redAt.sha.slice(0, 8)} (train #${baseRed.train}: ${baseRed.specs.join(", ") || "a failed spec"}): only ${FIXER_LABEL} fixers board until the tip's content changes`);
   // The fixer exemption needs a red tip (soloLane `tipRed`): read only when a landing PR carries the label; an
   // unreadable tip keeps the exemption (as before). A base red on the tip is a red tip.
-  const tipRed = landing.some((p) => labelNames(p.labels).includes(FIXER_LABEL)) ? Boolean(baseRed) || (() => { const t = readDeployTip(DEPLOY, request); return Boolean(t.error) || t.state === "code-red"; })() : false;
+  const tipRed = landing.some((p) => labelNames(p.labels).includes(FIXER_LABEL)) ? Boolean(redTip) || (() => { const t = readDeployTip(DEPLOY, request); return Boolean(t.error) || t.state === "code-red"; })() : false;
   const trainOpen = open.rows.some(trainInFlight);
   const gs = new Map(), gsOf = (p) => { if (!gs.has(p.head.sha)) gs.set(p.head.sha, gateStatus(p.head.sha, request)); return gs.get(p.head.sha); };
   const { solo, orphans } = soloLane(landing, { gate: (p) => gsOf(p).state, trainOnly: (p) => trainOnlyGate(gsOf(p).why), runs: landRunsInFlight(pages, { selfRun: process.env.GITHUB_RUN_ID || "", heads: landing }), trainOpen, tipRed });
@@ -2033,7 +2076,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   // LATE GREEN (screenMain): `seen` cars already have a screen verdict at their head; only the others are polled.
   const isFixer = (pr) => labelNames(open.rows.find((p) => p.number === pr)?.labels).includes(FIXER_LABEL);
   const tipHeld = new Set(baseRed ? all.filter((c) => !isFixer(c.pr)).map((c) => c.pr) : []);
-  for (const pr of tipHeld) if (!under.has(pr) && !heldOut.has(pr)) skipped.push({ pr, why: baseRedWait(baseRed, tip) });
+  for (const pr of tipHeld) if (!under.has(pr) && !heldOut.has(pr)) skipped.push({ pr, why: baseRedWait(baseRed, redAt.sha, redAt.what) });
   const boardable = all.filter((c) => !under.has(c.pr) && !heldOut.has(c.pr) && !tipHeld.has(c.pr));
   let cands = boardable.filter((c) => !seen?.has(`${c.pr}@${c.head}`));
   // DYNAMIC SIZE: the cars this train takes. `boardable` counts the cars a LATE GREEN poll has already seen, so the
@@ -2042,15 +2085,6 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const size = sized.size, take = Math.min(foldMax, size);
   if (sized.why !== "base" && (size > Math.min(TRAIN_BASE, max) || / was \d+$/.test(sized.why))) log(`  train size: cap=${size} (${sized.why})`);
   for (const c of all) if (under.has(c.pr)) skipped.push({ pr: c.pr, why: `rides train #${onto.number}, the one this train is stacked on` });
-  const git = gitIn(cwd);
-  const f = git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${DEPLOY}:refs/remotes/origin/${DEPLOY}`]);
-  if (f.status !== 0) return { error: `fetch ${DEPLOY}: ${String(f.stderr || "").trim()}` };
-  const base = onto ? String(onto.head?.sha || "").toLowerCase() : tip;
-  if (onto) {
-    if (!SHA.test(base) || !under.size) return { error: `train #${onto.number}: no head or no manifest to stack on` };
-    const fo = git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${onto.number}/head:refs/remotes/origin/pr/${onto.number}`]);
-    if (fo.status !== 0 || git(["cat-file", "-e", `${base}^{commit}`]).status !== 0) return { error: `fetch train #${onto.number}: ${String(fo.stderr || "").trim() || "head not fetched"}` };
-  }
   // `from` continues a fold onto this very base; a moved tip or stacked head refuses it (the caller keeps its plan).
   if (from && from.base !== base) return { error: `the base moved from ${String(from.base).slice(0, 8)} to ${base.slice(0, 8)}` };
   // TARGETED SUSPECT / NAMED SUSPECTS: the cars the red train's failure points at are the whole suspect set.
@@ -2693,20 +2727,24 @@ export function baseRunVerdict({ specs, request = null, run = null, failedOnBase
  * `cause: "base"` (baseRunVerdict: every failed spec also failed on the train's own base). While the deploy tip is
  * still that very base, planTrain boards only `deploy:red` fixers (a lone fixer rides a 1-car train); every other car
  * is named waiting. A moved tip (the fix merged, or anything else) lifts it: the next train boards at full size and
- * its own base run re-proves a red that is still there. The bisect cap and the suspect probes are untouched. */
-/** The newest base red recorded on `tip` by a train closed within `hours` (pastTrains rows) → { train, specs, run }
- *  or null. Pure. */
-export function tipBaseRed(past, tip, { now = Date.now(), hours = HISTORY_H } = {}) {
+ * its own base run re-proves a red that is still there. The bisect cap and the suspect probes are untouched.
+ * SAME TREE (#16031 M1): a train stacked on train N has N's HEAD as its base, and N's merge is another commit with the
+ * same tree. #15892 (base 988555e9, #15884's head) proved a base red; the tip was then #15884's merge eec43175, same
+ * tree 84b2a4c2, and the id compare let 8 cars leave on #15925 to the same red (54 min). So the hold matches the tree,
+ * and also reads the head a fold is stacked on: no car joins a base already proved red. */
+/** The newest base red recorded on `tip` (the same commit, or `sameTree(base, tip)`: the same content) by a train closed
+ *  within `hours` (pastTrains rows) → { train, specs } or null. Pure. */
+export function tipBaseRed(past, tip, { now = Date.now(), hours = HISTORY_H, sameTree = (_a, _b) => false } = {}) {
   const sha = String(tip || "").toLowerCase();
   if (!SHA.test(sha)) return null;
-  const hit = (past || []).filter((t) => t?.cause === "base" && t.base === sha && now - Date.parse(t.closed) <= hours * 3600_000)
+  const hit = (past || []).filter((t) => t?.cause === "base" && now - Date.parse(t.closed) <= hours * 3600_000 && (t.base === sha || (SHA.test(String(t.base || "")) && sameTree(t.base, sha))))
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0];
   return hit ? { train: hit.number, specs: hit.sig || [] } : null;
 }
 /** The reason prefix of a car held by a base red: not WAITING, so the wait counts toward no starvation bound. */
 export const TIP_RED = "tip red";
-/** The reason a non-fixer car waits while the tip carries a base red. Pure. */
-export const baseRedWait = (red, tip) => `${TIP_RED}: the deploy tip ${String(tip).slice(0, 8)} is red on its own base (${(red.specs || []).join(", ") || "a failed spec"}; train #${red.train}'s base run): only a \`${FIXER_LABEL}\` fixer boards until the tip moves`;
+/** The reason a non-fixer car waits while the tip (or `what`, the train head a fold stacks on) carries a base red. Pure. */
+export const baseRedWait = (red, tip, what = "the deploy tip") => `${TIP_RED}: ${what} ${String(tip).slice(0, 8)} is red on its own base (${(red.specs || []).join(", ") || "a failed spec"}; train #${red.train}'s base run): only a \`${FIXER_LABEL}\` fixer boards until the tip's content changes`;
 
 /** The `tip-red:` bulletin a base red posts on the Board (tip-alarm.mjs BULLETIN_RE reads its first line). Filed under
  *  ci.yml, a workflow tip-alarm watches, so the next green nightly CI run on the tip posts its `tip-green:`. Pure. */
@@ -4094,8 +4132,9 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
   let memoText = null;
   if (memoFile) try { memoText = fs.readFileSync(path.resolve(cwd, memoFile), "utf8"); } catch { /* none: screen everything */ }
   const memo = readMemo(memoText), memoIn = memo.size, memoOrder = screenOrder(memoText); // STABLE FOLD ORDER
+  const reds = readRedMemo(memoText, Date.now()), redsIn = reds.size; // RED MEMO
   let unitProbe = null, probeMs = 0; // UNIT PROBES (#13839): rides every verdict this screen writes
-  const write = (j) => { fs.mkdirSync(path.dirname(path.resolve(cwd, out)), { recursive: true }); fs.writeFileSync(path.resolve(cwd, out), `${JSON.stringify({ ...j, ...(unitProbe ? { unitProbe } : {}), memo: [...memo].slice(-MEMO_MAX) })}\n`); };
+  const write = (j) => { fs.mkdirSync(path.dirname(path.resolve(cwd, out)), { recursive: true }); fs.writeFileSync(path.resolve(cwd, out), `${JSON.stringify({ ...j, ...(unitProbe ? { unitProbe } : {}), memo: [...memo].slice(-MEMO_MAX), reds: [...reds].slice(-RED_MEMO_MAX).map(([key, v]) => ({ key, ...v })) })}\n`); };
   const open = listPulls(request, "open");
   if (open.error) { log(`= merge-train error — ${open.error}`); return 1; }
   const trains = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
@@ -4172,7 +4211,7 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
     const lateVerdicts = [];
     let lateSf = null;
     const w = voidWatch({ request, ontoPr: live[0].number, plain: false, known, clock, log });
-    const latePlan = await planTrain({ request, cwd, max, foldMax: TRAIN_BASE, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = fold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+    const latePlan = await planTrain({ request, cwd, max, foldMax: TRAIN_BASE, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = fold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, reds, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     lateSf?.cleanup();
     if (w.why) return voided(w);
     const lateCars = latePlan?.cars || [];
@@ -4187,7 +4226,7 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
   }
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened
     const w = voidWatch({ request, known, clock, log });
-    sf = fold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, salt, stop: w.check, onVerdict: stamp, ...par });
+    sf = fold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip), memo, reds, salt, stop: w.check, onVerdict: stamp, ...par });
     const f = foldCars({ base: due.tip, cars: due.plan.keep, cwd, accept: sf.accept });
     sf.cleanup();
     if (w.why) return voided(w);
@@ -4208,7 +4247,7 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
    * measured, so the screen folds with the build's own bisect policy (suspect cap, bisectMode, the starvation bound,
    * probes, the targeted suspect, the innocents-first and mixed fallbacks): its folds are the build's. A car the build
    * then cannot match is named on the build's idle line (missingVerdicts), never silently left out. */
-  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = fold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+  let plan = await planTrain({ request, cwd, max, foldMax: cap, now, log, onto, carGate, order: memoOrder, acceptFor: (tip) => (sf = fold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: budget, retest: retestFor(tip, onto), memo, reds, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
   sf?.cleanup();
   if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
@@ -4225,7 +4264,7 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
     const seen = new Set(verdicts.map((v) => `${v.pr}@${v.head}`));
     sf = null;
     const more = await planTrain({ request, cwd, max, foldMax: cap, now, log: () => {}, onto, carGate, lane: 0, seen, from: { base: plan.base, head: plan.head, cars: plan.cars },
-      acceptFor: (tip) => (sf = fold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
+      acceptFor: (tip) => (sf = fold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, budgetMs: left, retest: retestFor(tip, onto), memo, reds, salt, stop: w.check, onVerdict: stamp, ...par })).accept });
     sf?.cleanup();
     if (w.why) return voided(w);
     if (more.error) { log(`  late green: no re-poll (${more.error})`); break; }
@@ -4234,6 +4273,7 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
     plan = more;
   }
   if (memoIn) log(`  screen memo: ${memoIn} green fold(s) read from the last screen`);
+  if (redsIn) log(`  screen memo: ${redsIn} red fold(s) read from the last screen (each under ${RED_MEMO_MS / 60_000} min old)`);
   const capped = onto && cap < max ? (plan.dropped || []).filter((d) => String(d.why).startsWith(`${WAITING}: the next train (this one is full)`)).map((d) => `#${d.pr}`) : [];
   if (capped.length) log(`  stack cap: ${capped.join(",")} wait for a later fold (STACK_MAX ${cap} folds on train #${onto.number})`);
   write({ tip: plan.base, ...(onto ? { stack: { pr: onto.number, head: plan.base } } : {}), cars: verdicts, ...(plan.lane ? { lane: plan.lane } : {}) });

@@ -799,6 +799,39 @@ test("a current-version save naming an unknown team or part is not rewritten at 
   assert.equal(JSON.parse(h.disk.get("apex26.career.driver.0")).team, "haas");
 });
 
+// #16044 V1: only automatic writes were held back, so the first upgrade or race wrote the filtered career for good.
+test("#16044 V1: a player's own save never overwrites a career a newer build wrote", () => {
+  const { V } = bootCareer("null"), key = "apex26.career.driver.0";
+  const body = (extra) => JSON.stringify({ ...populatedCareerBody({ v: V }), team: "haas", owned: [], fitted: {}, aiParts: {}, ...extra }, null, 1);
+  for (const extra of [{ team: "newteam27" }, { offers: [{ teamId: "newteam27", years: 1, salary: 9 }] },
+    { owned: ["stock", "part-from-2027"] }, { fitted: { engine: "part-from-2027" } },
+    { aiParts: { haas: { owned: ["part-from-2027"], fitted: null } } }]) {
+    const raw = body(extra), label = JSON.stringify(extra), h = bootCareer(raw);
+    const c = h.Career.persistMigrations();
+    h.Career.engage(true);
+    c.money += 1;
+    h.Career.save();
+    assert.equal(h.disk.get(key), raw, "stored bytes unchanged: " + label);
+    assert.equal(h.Career.newerSave(), true, label);
+    assert.deepEqual({ ...h.Career.saveStatus() }, { ok: false, durable: false, reason: "newer-version" });
+    const money = h.Career.data().money;
+    assert.equal(h.Career.grant(500), null, "a decision is put back, not half kept");
+    assert.equal(h.Career.data().money, money);
+    assert.equal(h.Career.start({ flavour: "driver", slot: 0, teamId: "haas" }), null, "a new career may not take the slot");
+    assert.equal(h.disk.get(key), raw);
+    // A refused save must not lock the player into this slot.
+    assert.equal(h.Career.selectSlot("driver", 1).ok, true);
+    assert.equal(h.disk.get(key), raw);
+  }
+  // Control: a career this build knows whole still saves.
+  const h = bootCareer(body({ owned: ["stock"] }));
+  h.Career.persistMigrations().money = 4321;
+  assert.equal(h.Career.newerSave(), false);
+  h.Career.save();
+  assert.equal(h.Career.saveStatus().ok, true);
+  assert.equal(JSON.parse(h.disk.get(key)).money, 4321);
+});
+
 test("#14982: a roster row without a string name and code is no hire; a named row keeps its number", () => {
   const roster = (rows) => JSON.parse(JSON.stringify(load().migrateCareer({ flavour: "myteam", roster: rows }).roster));
   assert.deepEqual(roster([{}]), []);

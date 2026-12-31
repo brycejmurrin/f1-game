@@ -1,0 +1,1 @@
+Fixed: a car looks the same wherever you see it. Every legend's car carries that legend's own three-letter code, F2, F3 and GT races show those cars in the mirror and in the rivals' shadows instead of F1 cars, following a car in a replay no longer puts your saved paint and parts on it, and in VS FRIEND your friend's car wears the parts they fitted.
