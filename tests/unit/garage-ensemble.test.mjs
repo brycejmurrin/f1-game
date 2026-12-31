@@ -8,7 +8,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { load, badTriangle, LIV } from "../helpers/garage-hi-harness.mjs";
 
-const ids = ["coldstart", "practice", "qualifying", "wingtrim", "repair", "rainchange",
+const ids = ["cooling", "jackin", "releasepit", "tyrepull", "coldstart", "practice", "qualifying", "wingtrim", "repair", "rainchange",
   "pushback", "scales", "doublebay", "victory", "retirement"];
 const read = f => fs.readFileSync(path.join(ROOT, f), "utf8");
 
@@ -30,6 +30,7 @@ test("support tools upload once in the dense garage only and free once per handl
   for (const dense of [false, true]) {
     const { c, p, gfx, meshes, draw, data } = build(dense);
     const before = meshes.length, freed = [];
+    assert.equal(badTriangle([meshes[p.blanket.id - 1]]), null);
     assert.equal(Boolean(p.camera && p.fieldKit), dense);
     if (dense) {
       const tools = [p.camera, p.fieldKit].map(h => meshes[h.id - 1]);
@@ -44,9 +45,9 @@ test("support tools upload once in the dense garage only and free once per handl
     assert.equal(draw("pit", 1), 10);
     assert.equal(meshes.length, before);
     gfx.freeMesh = h => freed.push(h);
-    assert.equal(c.freeProps(p, gfx), dense ? 11 : 9);
+    assert.equal(c.freeProps(p, gfx), dense ? 12 : 10);
     assert.equal(new Set(freed).size, freed.length);
-    assert.equal(freed.length, dense ? 11 : 9);
+    assert.equal(freed.length, dense ? 12 : 10);
   }
 });
 
