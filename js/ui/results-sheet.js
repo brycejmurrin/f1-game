@@ -639,6 +639,12 @@ function buildResults(order, race) {
     }
     const strip = stintStrip(c);
     if (strip) { row.insertBefore(strip.strip, pt); nm.appendChild(strip.details); }
+    // nm.textContent above wiped every child; the team name goes on after it.
+    const teamLab = document.createElement("span");
+    teamLab.className = "res-team";
+    teamLab.textContent = (c.team && (c.team.name || c.team.id)) || "";
+    teamLab.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+    nm.appendChild(teamLab);
     classification.appendChild(row);
   });
   // THE ROUND'S EARNINGS. Career only, and only for a round that just settled.
