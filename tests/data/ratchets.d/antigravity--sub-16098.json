@@ -1,5 +1,6 @@
 {
   "tree": {
-    "eagerCodeBytes": 72
+    "eagerCodeBytes": 72,
+    "typeofGuards": 1
   }
 }
