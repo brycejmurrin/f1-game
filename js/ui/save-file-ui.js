@@ -22,6 +22,14 @@ function careerReady() {
   return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
 }
 
+// The last line before an APPLY button. The pane's help says it too, but focus on the review scrolls that away (#16041).
+function reloadWarning() {
+  const p = document.createElement("p");
+  p.className = "pm-restore-warning"; p.setAttribute("data-help", "keep");
+  p.textContent = "Restoring reloads the game and ends any race in progress.";
+  return p;
+}
+
 // All format-specific and universal loaders share one apply gate and picker.
 function restoreRunner(reloading, invalidatePick) {
   let applying = false;
@@ -104,6 +112,7 @@ function button(ui, cancel) {
       p.textContent = "Skipped: " + (x.key || x.section || "file") + " (" + x.reason + "); your save there is unchanged";
       box.append(p);
     }
+    box.append(reloadWarning());
     box.hidden = false;
     // Destinations are frozen at review: a slot changed after this is a conflict, not an overwrite.
     const revisions = rd.sections.career ? ui.careerRevisions() : undefined;
@@ -193,5 +202,5 @@ function saveButton(ui) {
   return [box, b];
 }
 
-return Object.freeze({ button, saveButton, careerReady, restoreRunner, setBusy, isBusy, LABEL, SAVE_LABEL });
+return Object.freeze({ button, saveButton, careerReady, restoreRunner, reloadWarning, setBusy, isBusy, LABEL, SAVE_LABEL });
 })();

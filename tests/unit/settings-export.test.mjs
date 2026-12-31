@@ -3573,6 +3573,9 @@ test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads
   assert.equal(button.textContent, "APPLY FILE");
   assert.equal(b.dom.byId("pm-file-preview").hidden, false);
   assert.ok(b.dom.byId("pm-file-settings").checked);
+  const last = b.dom.byId("pm-file-preview").children.at(-1);
+  assert.equal(last.textContent, "Restoring reloads the game and ends any race in progress.", "the warning is the last line before APPLY FILE (#16041)");
+  assert.equal(last.getAttribute("data-help"), "keep", "HELP TEXT: HIDE keeps it");
   assert.equal(b.dom.byId("pm-restore-result").textContent, "Review this file: Settings — 1 settings entry in file (changed only).");
   assert.equal(b.disk.has("apex26.volMusic"), false, "nothing is written before APPLY FILE");
   button.click();
