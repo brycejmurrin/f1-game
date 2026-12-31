@@ -9,8 +9,17 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { parseServeArgs } from "../../tools/serve.mjs";
 
 const SHIPPED = path.join(ROOT, "tools/env/cloud-agent-install.sh");
+const serveArgs = (port) => ["--host", "127.0.0.1", "--port", String(port)];
+// The fixture tree holds no sources to build, so its tools/serve.mjs is a stand-in: same flags, serves index.html.
+const SERVE_STUB = `import fs from "node:fs";
+import http from "node:http";
+const arg = (f) => process.argv[process.argv.indexOf(f) + 1];
+const page = new URL("../index.html", import.meta.url);
+http.createServer((_req, res) => res.end(fs.readFileSync(page))).listen(Number(arg("--port")), arg("--host"));
+`;
 
 function portOpen(port) {
   return new Promise((resolve) => {
@@ -66,11 +75,11 @@ function cmdline(pid) {
   return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
 }
 
-test("ensure-static-server defaults to python3 http.server on 127.0.0.1:3456", () => {
+test("ensure-static-server defaults to node tools/serve.mjs on 127.0.0.1:3456", () => {
   const src = fs.readFileSync(SHIPPED, "utf8");
   const host = 'local host="127.0.0.1"';
   const port = 'local port="${APEX_STATIC_PORT:-3456}"';
-  const cmd = '["python3", "-m", "http.server", "-b", host, port]';
+  const cmd = '["node", serve, "--host", host, "--port", port]';
   const hostAt = src.indexOf(host);
   const portAt = src.indexOf(port);
   const cmdAt = src.indexOf(cmd);
@@ -78,6 +87,8 @@ test("ensure-static-server defaults to python3 http.server on 127.0.0.1:3456", (
   assert.equal(src.slice(portAt, portAt + port.length), port);
   assert.equal(src.slice(cmdAt, cmdAt + cmd.length), cmd);
   assert.ok(cmdAt > hostAt && cmdAt > portAt);
+  assert.equal(src.includes("http.server"), false, "AGENTS.md: tools/serve.mjs, never python http.server");
+  assert.deepEqual(parseServeArgs(serveArgs(3456)), { port: 3456, host: "127.0.0.1", help: false });
   let oks = 0;
   let from = 0;
   while (from < src.length) {
@@ -135,6 +146,8 @@ test("ensure-static-server starts one server and leaves an existing listener alo
   fs.mkdirSync(path.join(dir, "tools/env"), { recursive: true });
   fs.copyFileSync(SHIPPED, path.join(dir, "tools/env/cloud-agent-install.sh"));
   fs.writeFileSync(path.join(dir, "index.html"), "REPO\n");
+  const serve = path.join(dir, "tools/serve.mjs");
+  fs.writeFileSync(serve, SERVE_STUB);
   dummy = await new Promise((resolve, reject) => {
     const server = http.createServer((_req, res) => { res.end("OTHER\n"); });
     server.once("error", reject);
@@ -163,14 +176,14 @@ test("ensure-static-server starts one server and leaves an existing listener alo
   kill.push(pid);
   await waitPort(port, true);
   assert.equal(await body(port), "REPO\n");
-  assert.deepEqual(cmdline(pid), ["python3", "-m", "http.server", "-b", "127.0.0.1", String(port)]);
+  assert.deepEqual(cmdline(pid), ["node", serve, ...serveArgs(port)]);
 
   const third = run();
   assert.equal(third.status, 0, third.stdout + third.stderr);
   assert.ok(lineStarting(third.stdout, `static server already listening on 127.0.0.1:${port}`));
   assert.equal(startedPid(third.stdout), null);
   assert.equal(await body(port), "REPO\n");
-  assert.deepEqual(cmdline(pid), ["python3", "-m", "http.server", "-b", "127.0.0.1", String(port)]);
+  assert.deepEqual(cmdline(pid), ["node", serve, ...serveArgs(port)]);
 });
 
 // #11540 m1: the helpers ensure_npm_prefix calls, run alone (never the installer against this system).
