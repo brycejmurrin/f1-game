@@ -5,6 +5,10 @@
 
 const SaveMigrate = (function () {
 
+  // BUMP IT when an older build would LOSE the change (S3 of #16130): a new key in a record this file rebuilds
+  // (briefStake, tally, talks, ended, winterReport, sponsorPicks, dev rows, seats, an aiParts bag), or a value over a cap it clamps (facility,
+  // budgetLvl). An older build refuses a higher version whole. NO bump for a new top-level key, a new key in deal,
+  // offers, obj or a results row, or a new part or team id: those survive an older build's save (`kept`, #16165).
   const CAREER_V = 5;
   // #10893. CAP mirrors career.js CAREER_SEASONS. SPARE_PAST_CAP false drops the mark.
   const SPARE_PAST_CAP = true;
@@ -323,6 +327,28 @@ const SaveMigrate = (function () {
     }
     return { byCategory, all, split };
   }
+  // WHAT THIS BUILD CANNOT NAME IS KEPT, NOT LOST (#16165). A part id or an offer's team that is not in the catalog
+  // most likely came from a newer build, so each load moves it to `career.kept` {owned, fitted, aiParts, offers}, every
+  // save writes it back, and the first load that knows it restores it. Absent when there is nothing to keep.
+  const KEPT_MAX = 256;   // per list: a damaged file cannot grow a save without end
+  const keepable = (id) => typeof id === "string" && !!id && id.length <= 64;
+  function setKept(career, key, value) {
+    const kept = obj(career.kept) || {};
+    if (value && Object.keys(value).length) kept[key] = value; else delete kept[key];
+    if (Object.keys(kept).length) career.kept = kept; else delete career.kept;
+  }
+  // The player's own choice ended these (a move leaves the parts behind; a signing or a new year closes the offers).
+  function dropKept(career, ...keys) { for (const key of keys) setKept(career, key, null); }
+  function cleanOffers(career) {
+    const teams = teamList(), objs = (a) => (Array.isArray(a) ? a.filter(obj) : []);
+    const now = objs(career.offers);
+    if (!teams) { career.offers = now.map(cleanOffer); return; }
+    const known = (o) => teams.some((t) => t && t.id === o.teamId);
+    const extra = objs(obj(career.kept)?.offers).filter((o, i, a) => a.findIndex((x) => x.teamId === o.teamId) === i && !now.some((n) => n.teamId === o.teamId));
+    const rows = now.concat(extra).map(cleanOffer);
+    career.offers = rows.filter(known);
+    setKept(career, "offers", rows.filter((o) => !known(o) && keepable(o.teamId)).slice(0, KEPT_MAX));
+  }
   function cleanParts(career) {
     const known = catalog();
     if (!known) return;
@@ -336,29 +362,46 @@ const SaveMigrate = (function () {
       if (pending) for (const opt of split) if (out.includes(opt.id) && !out.includes(opt.own)) out.push(opt.own);
       return out;
     };
-    const ownedOf = (a) => (Array.isArray(a) ? grantSplit(a.filter((id, i) =>
-      typeof id === "string" && all.has(id) && a.indexOf(id) === i)) : []);
-    const fitMap = (src) => {
-      const out = {};
-      if (src && typeof src === "object" && !Array.isArray(src)) {
-        for (const cat of Object.keys(src)) {
-          if (cat === "__proto__" || !byCategory.has(cat)) continue;
-          const id = src[cat];
-          if (typeof id === "string" && byCategory.get(cat).has(id)) out[cat] = id;
-        }
-      }
-      return out;
+    const held = obj(career.kept) || {}, heldAi = obj(held.aiParts) || {};
+    // The player's bag and a rival's sort alike. What the save holds NOW wins over what was kept for it.
+    const sortOwned = (now, was) => {
+      const ids = (Array.isArray(now) ? now : []).concat(Array.isArray(was) ? was : []).filter((id, i, a) => a.indexOf(id) === i);
+      return [grantSplit(ids.filter((id) => typeof id === "string" && all.has(id))), ids.filter((id) => keepable(id) && !all.has(id)).slice(0, KEPT_MAX)];
     };
-    career.owned = ownedOf(career.owned);
+    const sortFit = (now, was) => {
+      const out = {}, kept = {};
+      for (const src of [obj(now) || {}, obj(was) || {}])
+        for (const cat of Object.keys(src)) {
+          const id = src[cat];
+          if (cat === "__proto__" || Object.hasOwn(out, cat) || Object.hasOwn(kept, cat)) continue;
+          if (typeof id === "string" && byCategory.has(cat) && byCategory.get(cat).has(id)) out[cat] = id;
+          else if (keepable(cat) && keepable(id) && Object.keys(kept).length < KEPT_MAX) kept[cat] = id;
+        }
+      return [out, kept];
+    };
+    const some = (o) => (Object.keys(o).length ? o : null);
+    let fitKept, ownKept;
+    [career.owned, ownKept] = sortOwned(career.owned, held.owned);
+    [career.fitted, fitKept] = sortFit(career.fitted, held.fitted);
     // AI bags are save input too (#11948 D1): an unknown id or a non-array
     // `owned` reached ai-dev's catalog walks. cleanAiBags shaped them already.
-    for (const bag of Object.values(career.aiParts || {})) {
-      bag.owned = ownedOf(bag.owned);
+    const bags = career.aiParts || {}, aiKept = {};
+    for (const id of new Set(Object.keys(bags).concat(Object.keys(heldAi)))) {
+      if (id === "__proto__") continue;
+      const was = obj(heldAi[id]) || {}, bag = Object.hasOwn(bags, id) ? bags[id] : { owned: [], fitted: null };
+      const [owned, o] = sortOwned(bag.owned, was.owned), [fitted, f] = sortFit(bag.fitted, was.fitted), [shelved, sh] = sortFit(bag.shelved, was.shelved);
+      bag.owned = owned;
       // An emptied map is null: ai-dev seeds the works build only when !bag.fitted.
-      if (bag.fitted) { bag.fitted = fitMap(bag.fitted); if (!Object.keys(bag.fitted).length) bag.fitted = null; }
-      if (bag.shelved) { bag.shelved = fitMap(bag.shelved); if (!Object.keys(bag.shelved).length) delete bag.shelved; }
+      bag.fitted = some(fitted);
+      if (some(shelved)) bag.shelved = shelved; else delete bag.shelved;
+      if (owned.length || bag.fitted || bag.shelved) bags[id] = bag;
+      const k = { ...(o.length ? { owned: o } : {}), ...(some(f) ? { fitted: f } : {}), ...(some(sh) ? { shelved: sh } : {}) };
+      if (some(k)) aiKept[id] = k;
     }
-    career.fitted = fitMap(career.fitted);
+    career.aiParts = bags;
+    setKept(career, "owned", ownKept);
+    setKept(career, "fitted", fitKept);
+    setKept(career, "aiParts", aiKept);
   }
 
   // `career.aiParts` shape only: {teamId: {owned: [], fitted: {}|null, shelved?}}.
@@ -375,16 +418,13 @@ const SaveMigrate = (function () {
     return out;
   }
 
-  // #14980: a save at THIS version naming a team (its own or an offer's, #15449) or part id this build lacks came
-  // from a newer build (stale shell). Career refuses every write of the filtered shape while that holds for the raw slot (#16044 V1).
+  // #14980: a save at THIS version whose OWN team this build lacks came from a newer build (stale shell). It cannot be
+  // played here, so Career refuses every write of the re-teamed shape while that holds for the raw slot (#16044 V1).
+  // An unknown part id or offer needs no lock: `kept` carries it (#16165).
   function foreignIds(raw) {
     if (!raw || careerVersion(raw.v) !== CAREER_V) return false;
-    const teams = teamList(), c = catalog();
-    const unknownTeam = (id) => typeof id === "string" && id && !teams.some((t) => t && t.id === id);
-    if (teams && (unknownTeam(raw.team) || (Array.isArray(raw.offers) && raw.offers.some((o) => unknownTeam(o?.teamId))))) return true;
-    // cleanParts filters a rival's bag like the player's own.
-    const ids = (b) => (obj(b) ? [].concat(b.owned || [], Object.values(b.fitted || {}), Object.values(b.shelved || {})) : []);
-    return !!c && ids(raw).concat(...Object.values(raw.aiParts || {}).map(ids)).some((id) => typeof id === "string" && !c.all.has(id));
+    const teams = teamList();
+    return !!teams && typeof raw.team === "string" && !!raw.team && !teams.some((t) => t && t.id === raw.team);
   }
 
   // Fill in every optional key so the rest of the code never guards for undefined,
@@ -470,8 +510,7 @@ const SaveMigrate = (function () {
     career.dev = devMap(career.dev);
     career.tdev = numMap(career.tdev, -TDEV_LIMIT, TDEV_LIMIT);
     career.seats = seatMap(career.seats);
-    career.offers = rows(career.offers).map(cleanOffer);
-    if (teamList()) career.offers = career.offers.filter((o) => teamKnown(o.teamId));
+    cleanOffers(career);
     career.obj = career.obj && typeof career.obj === "object" ? career.obj : null;
     // Which of the round's three briefs was chosen, {round, i}. No CAREER_V rung:
     // absent reads as index 0, which is the kind the single dealt brief always
@@ -627,7 +666,7 @@ const SaveMigrate = (function () {
   // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
   return { migrateCareer, migrateLicence, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            SPARE_PAST_CAP, CAREER_SEASON_CAP,
-           careerVersion,cloneJson,foreignIds,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
+           careerVersion,cloneJson,foreignIds,dropKept,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave, sameSeasonValue, recoverySeasonAlias,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };
 })();
