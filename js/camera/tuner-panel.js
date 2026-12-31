@@ -226,7 +226,7 @@ function buildTools(host) {
   host.appendChild(comfortHead);
   const comfortHelp = document.createElement("p");
   comfortHelp.className = "adv-help";
-  comfortHelp.textContent = "Independent of MOTION: REDUCED. Reduced motion still zeroes shake, buzz and lean; these knobs scale the same effects when motion is on, and FOV bias always applies.";
+  comfortHelp.textContent = "Independent of REDUCE MOTION (SETTINGS → ACCESSIBILITY). Reduced motion still zeroes shake, buzz and lean; these knobs scale the same effects when motion is on, and FOV bias always applies.";
   host.appendChild(comfortHelp);
   for (const d of COMFORT) {
     const item = document.createElement("div");
