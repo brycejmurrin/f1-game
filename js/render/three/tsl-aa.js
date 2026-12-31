@@ -78,9 +78,15 @@
   // Disocclusion: the history's stored depth vs where this point was. Relative, so a far wall and a near kerb
   // get the same tolerance.
   const DEPTH_TOL = 0.08;
-  function disoccluded(histW, wPrev) {
+  // wPrev is the STATIC-WORLD answer (this point under last frame's camera). A pixel whose object moves more than
+  // OBJ_MOVE_PX against that world (EXTREME's velocity attachment) was somewhere between there (parked) and its
+  // current depth wCur (keeping pace with the camera), so any depth in that span is its own (#16056): at 80 m/s and
+  // 6 m the two ends are 18% apart, and the static end alone rejected every car the camera follows.
+  const OBJ_MOVE_PX = 1;
+  function disoccluded(histW, wPrev, wCur, objPx) {
     if (!(wPrev > 0)) return true;
-    return Math.abs(histW - wPrev) / Math.max(wPrev, 1e-3) > DEPTH_TOL;
+    const ref = objPx > OBJ_MOVE_PX ? Math.min(Math.max(histW, Math.min(wPrev, wCur)), Math.max(wPrev, wCur)) : wPrev;
+    return Math.abs(histW - ref) / Math.max(ref, 1e-3) > DEPTH_TOL;
   }
   // The world-space forward of a view-projection inverse: ndc (0, 0, -1) -> (0, 0, 1).
   function forwardOf(invVP, out) {
@@ -257,17 +263,18 @@
         const world = vec4(wp.xyz.div(wp.w), 1.0);
         const pc = U.prevVP.mul(world).toVar();
         const pUvGl = pc.xy.div(pc.w).mul(0.5).add(0.5).toVar();
-        let velRej = null;
+        let velRej = null, moving = null;
         if (velT) {
           // A drawn pixel follows its object, unless its vector is too far from camera reprojection.
           const vel = vec2(sampleColor(velT, uv).xy).toVar();
           const nCur = uvGl.mul(2.0).sub(1.0).sub(U.jit).toVar();
           const camV = nCur.sub(pc.xy.div(pc.w));
-          const objPx = length(vel.sub(camV).mul(0.5).div(U.texel));
+          const objPx = length(vel.sub(camV).mul(0.5).div(U.texel)).toVar();
+          moving = objPx.greaterThan(float(OBJ_MOVE_PX));
           velRej = d.lessThan(float(SKY_D)).and(objPx.lessThanEqual(float(VEL_MAX_PX)).not());
           If(d.lessThan(float(SKY_D)), () => { pUvGl.assign(nCur.sub(vel).mul(0.5).add(0.5)); });
         }
-        return { pc, pUvGl, pUv: vec2(pUvGl.x, pUvGl.y.oneMinus()), velRej };
+        return { pc, pUvGl, pUv: vec2(pUvGl.x, pUvGl.y.oneMinus()), velRej, moving };
       }
       function neighbourhood(c) {
         // Min / max of the current jittered frame's 3x3 neighbourhood.
@@ -283,9 +290,10 @@
       }
       const offscreen = (pUv) => pUv.x.lessThan(0.0).or(pUv.x.greaterThan(1.0))
         .or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0));
-      const depthMismatch = (h, prevW) => {
+      const depthMismatch = (h, prevW, moving) => {   // disoccluded() above
         const wPrev = min(prevW, float(W_MAX));
-        return abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(U.depthTol);
+        const ref = moving ? select(moving, clamp(h.a, min(wPrev, wCur), max(wPrev, wCur)), wPrev) : wPrev;
+        return abs(h.a.sub(ref)).div(max(ref, 1e-3)).greaterThan(U.depthTol);
       };
       const currentWeight = (pUvGl) => {
         // Fast motion keeps less history (less smear).
@@ -302,13 +310,13 @@
         const c = vec3(curT.sample(uv).rgb).toVar();
         const result = vec3(c).toVar();
         If(U.reset.greaterThan(0.5).not(), () => {
-          const { pc, pUvGl, pUv, velRej } = historyPosition();
+          const { pc, pUvGl, pUv, velRej, moving } = historyPosition();
           let reject = offscreen(pUv).or(pc.w.lessThanEqual(0.0));
           if (velRej) reject = reject.or(velRej);
           If(reject.not(), () => {
             const h = sampleColor(histT, pUv).toVar();
             const a = currentWeight(pUvGl);
-            If(depthMismatch(h, pc.w).or(a.greaterThanEqual(1.0)).not(), () => {
+            If(depthMismatch(h, pc.w, moving).or(a.greaterThanEqual(1.0)).not(), () => {
               const { mn, mx } = neighbourhood(c);
               result.assign(blend(c, clamp(h.rgb, mn, mx), a));
             });
@@ -317,7 +325,7 @@
         return vec4(result, wCur);
       }
 
-      const { pc, pUvGl, pUv, velRej } = historyPosition();
+      const { pc, pUvGl, pUv, velRej, moving } = historyPosition();
       const c = vec3(curT.sample(uv).rgb).toVar();
       const result = vec3(c).toVar();
       // #14258 P1: a cut / reset frame keeps the current colour, so the 3x3 neighbourhood and the history read sit
@@ -326,7 +334,7 @@
         const { mn, mx } = neighbourhood(c);
         const h = histT.sample(pUv).toVar();
         const hc = clamp(h.rgb, mn, mx);
-        let occl = pc.w.lessThanEqual(0.0).or(depthMismatch(h, pc.w));
+        let occl = pc.w.lessThanEqual(0.0).or(depthMismatch(h, pc.w, moving));
         if (velRej) occl = occl.or(velRej);
         const a = currentWeight(pUvGl).toVar();
         If(offscreen(pUv).or(occl), () => { a.assign(1.0); });
@@ -457,6 +465,6 @@
   window.TLXAA = Object.freeze({
     halton, jitterPx, jitterNdc, applyJitter, reproject, clampRGB, disoccluded, forwardOf, camCut, ssCeil, ssRetina, hdrPeak,
     velocity, velReproject, objMotionPx, velRejected, velocityMrt, agx,
-    taa, PHASES, DEPTH_TOL, HDR_PEAK, SS_MAX, SS_CINE, VEL_MAX_PX,
+    taa, PHASES, DEPTH_TOL, HDR_PEAK, SS_MAX, SS_CINE, VEL_MAX_PX, OBJ_MOVE_PX,
   });
 })();
