@@ -190,6 +190,7 @@ STOP AT: start+100k (the worker cap, rotation.md §Threshold; start+<N>k: a cont
 ROOM: ~<N>k of work before STOP AT (the fitted cap less the launch: first turn + the skills it loads; retro #13753 R1, `brief.mjs fit`), ~<rows> Plan rows; read a red with ci-watch.mjs --once --failures-only --tests
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]
+HELPER RULES: <printed with SUBAGENTS: the three rules, with the allowed form of each, to paste at the top of every helper prompt>
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
 LAUNCH: (create_session metadata; not part of the sent text)
