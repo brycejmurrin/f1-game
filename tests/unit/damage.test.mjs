@@ -250,6 +250,8 @@ test("HUD chip: hidden under the threshold, tinted levels + text + aria-label ab
   assert.equal(H.text(knocked), "FW R 20% SUSP");
   assert.equal(parts.knock.attrs["data-lvl"], "3");
   assert.match(el.attrs["aria-label"], /^Car damage: .*front wing right 20%, suspension knock$/);
+  H.paint(el, { ...knocked, fwR: 1 }, true);
+  assert.equal(txt.textContent, "FW R 100%\nSUSP", "the longest text breaks once: two lines at most (#16171)");
   const suspensionOnly = { ...D.blank(), knock: 1 };
   H.paint(el, suspensionOnly, true);
   assert.equal(txt.textContent, "SUSP");

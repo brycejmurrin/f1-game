@@ -122,6 +122,13 @@ test("live Cursor custody is addressed to DAD", () => {
   assert.match(check()[0].body, /^GitHub Actions → Grok\/DAD:/);
 });
 
+test("live Antigravity and Grok custody are addressed by name (#15967)", () => {
+  for (const [owner, name] of [["antigravity:e7", "Antigravity"], ["grok:DAD", "Grok/DAD"]]) {
+    const { check } = fixture({ pr: { ...pull, body: body(owner) } });
+    assert.ok(check()[0].body.startsWith(`GitHub Actions → ${name}: `), owner);
+  }
+});
+
 test("lease expiry during the final lookup prevents posting", () => {
   let now = NOW - 1;
   let reads = 0;

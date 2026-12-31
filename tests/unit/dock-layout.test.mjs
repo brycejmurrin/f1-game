@@ -541,6 +541,58 @@ function bootCreate(opts = {}) {
   return { ctx, api, winL, docL, observers, settings, pause, els, bodyAttrs, made, sets, listeners, store, leaveSettings, setMode: (m) => { mode = m; } };
 }
 
+test("#16069: a Safari tab or another iPhone races on the bank saved for its rotation while the shared layout is untouched", () => {
+  const right = { type: "landscape-secondary", angle: 270 }, left = { type: "landscape-primary", angle: 90 };
+  const banks = { left: { buttons: { L: { x: 0.1 } } }, right: { buttons: { L: { x: 0.2 }, controls: { "btn-throttle": { width: 140 } } } } };
+  const moved = ({ w = 852, h = 368, turn = right, island = "iphone15", saved = {}, edit = false }) => {
+    const rig = bootCreate({ cutoutGuide: true, viewW: w, viewH: h, saved: { ...saved, byIsland: banks }, scalePrefs: { hudIslandLayout: island } });
+    Object.assign(rig.ctx.window, { devicePixelRatio: 3, navigator: { userAgent: "iPhone" }, screen: { orientation: turn } });
+    if (edit) rig.api.setEditing(true);
+    else rig.api.apply();
+    return { x: parseFloat(/-?[\d.]+/.exec(rig.els["dock-left"].style.transform)?.[0] || 0) / w, rig };
+  };
+  const near = (got, want, why) => assert.ok(Math.abs(got.x - want) < 0.001, why + ": " + got.x);
+  near(moved({}), 0.2, "the Safari tab, island right");
+  near(moved({ turn: left }), 0.1, "the Safari tab, island left");
+  near(moved({ w: 932, h: 430 }), 0.2, "a bigger iPhone");
+  near(moved({ h: 393 }), 0.2, "the Home Screen app is unchanged");
+  assert.equal(moved({}).rig.ctx.document.documentElement.getAttribute("data-hud-island"), "safe", "only the layout moves: bounds stay safe");
+  near(moved({ saved: { buttons: { L: { x: 0.3 } } } }), 0.3, "an edited shared layout wins");
+  for (const island of ["off", "safe", "iphone15-shared", "island-left"]) near(moved({ island }), 0, island + " asks for no right bank");
+  near(moved({ turn: { type: "portrait-primary", angle: 0 } }), 0, "no rotation, no bank");
+  const { rig } = moved({ edit: true });
+  assert.equal(rig.bodyAttrs["data-hud-edit-island"], "right", "the editor opens on the bank racing shows");
+});
+
+test("#16069: ARRANGE HUD keeps the saved bank on the docks, and its Controls switch opens that bank", async () => {
+  const nodes = [], opened = [];
+  const host = { insertBefore: (n) => nodes.push(n) };
+  const rig = bootCreate({ cutoutGuide: true, viewW: 852, viewH: 368, scalePrefs: { hudIslandLayout: "iphone15" },
+    saved: { byIsland: { right: { buttons: { L: { x: 0.2 } } } } }, els: { "pm-mirror": { parentNode: host } } });
+  const { ctx, bodyAttrs } = rig;
+  Object.assign(ctx.window, { devicePixelRatio: 3, navigator: { userAgent: "iPhone" }, screen: { orientation: { type: "landscape-secondary", angle: 270 } } });
+  let toButtons;
+  ctx.HudArrange = { create: (_G, o) => {
+    toButtons = o.switchToButtons;
+    return { finishDraft() {}, setEditing(on, _restore, _accept, entry) {
+      if (!on) { delete bodyAttrs["data-hud-edit-island"]; return; }
+      opened.push(entry.side);
+      bodyAttrs["data-hud-edit-island"] = entry.side === "left" || entry.side === "right" ? entry.side : "off";
+      rig.api.apply();
+    } };
+  } };
+  ctx.RetiredCard = {};
+  const x = () => parseFloat(/-?[\d.]+/.exec(rig.els["dock-left"].style.transform)?.[0] || 0) / 852;
+  const settle = () => new Promise((done) => setTimeout(done, 5));
+  nodes.find((n) => n.id === "pm-hud-arrange").click();
+  await settle();
+  assert.equal(bodyAttrs["data-hud-edit-island"], "off", "the HUD has no notch bank in a Safari tab");
+  assert.ok(Math.abs(x() - 0.2) < 0.001, "the docks behind the HUD panels stay on the saved bank: " + x());
+  assert.equal(await toButtons(() => ({ side: "off" }), () => true), true);
+  assert.equal(bodyAttrs["data-hud-edit-island"], "right", "Controls opens the bank racing shows");
+  assert.ok(Math.abs(x() - 0.2) < 0.001, "and paints it: " + x());
+});
+
 test("the device guide updates both editors without changing the saved dock layout", () => {
   const { ctx, store, listeners, api, winL } = bootCreate({ subscribe: true, cutoutGuide: true });
   const root = ctx.document.documentElement;

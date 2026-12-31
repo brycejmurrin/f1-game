@@ -2295,14 +2295,17 @@ body[data-helmet-cam]:not([data-helmet-visor="off"]) #hud::before {
   letter-spacing: 0.06em;
   color: var(--text);
 }
-/* A narrow diagnostic keeps every word and the diagram at the same font
-   size; wrapping buys a slot before optional panels are considered. */
-#hud-damage[data-col-compact] {
-  width: calc(96px / var(--hud-z));
-  box-sizing: border-box;
-  align-items: flex-start;
-}
+/* A narrow diagnostic keeps every word and the diagram at the same font size; wrapping buys a slot before
+   optional panels are considered. */
+#hud-damage[data-col-compact] { width: calc(96px / var(--hud-z)); box-sizing: border-box; align-items: flex-start; }
 #hud-damage[data-col-compact] [data-dmg-text] { min-width: 0; overflow-wrap: anywhere; }
+/* Sideways phone (#16171): the part and its percentage share a line, SUSP takes the second. Untracked and slim, the
+   longest text still fits between the steer pad and the gearbox. A placed chip (helmet view) keeps its own width.
+   The width bound leaves out tablets (1024 px and up sideways), which turn compact at a large UI SIZE. */
+@media (max-width: 1000px) {
+  body[data-shape="wide"]:not(.desktop) #hud-damage[data-col-compact]:not([data-hl-v4]) { width: max-content; padding-inline: calc(var(--gap) * 0.3); letter-spacing: 0; }
+  body[data-shape="wide"]:not(.desktop) #hud-damage[data-col-compact]:not([data-hl-v4]) [data-dmg-text] { white-space: pre; line-height: 1.15; }
+}
 #hud-damage[data-hl-width] { box-sizing: border-box; }
 #hud-damage[data-hl-width] [data-dmg-text] { min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
 #hud-damage[hidden] { display: none; }
@@ -2739,6 +2742,7 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
   border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
   font: 600 calc(var(--fs-micro) * var(--tear-z))/1.2 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
 }
+#tear-off-btn[data-hint]:not([data-hint=""]) { min-width: min-content; min-height: fit-content; padding-inline: .2em; }   /* a long key or pad name grows the box (#16174) */
 /* Landscape: the free strip right of a phone's map (#14937); DockLayout steps it aside if the map or a button reaches it.
    Not keyed on UI SIZE: a saved spot is an offset from this one. */
 @media (orientation: landscape) { #tear-off-btn { left: calc(146px + var(--sal, 0px)); top: 88px; } }
@@ -2750,7 +2754,6 @@ body[data-dock-edit] #tear-off-btn { touch-action: none; cursor: grab; }
 @media (hover: hover) and (pointer: fine) {
   #tear-off-btn:hover { filter: brightness(1.1); border-color: var(--text); }
 }
-#tear-off-btn:active { filter: brightness(0.9); }
-#tear-off-btn:disabled { opacity: .35; }
+#tear-off-btn:active { filter: brightness(0.9); } #tear-off-btn:disabled { opacity: .35; }
 body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn, body.lt-open #tear-off-btn { display: none; }
 } /* @layer layout */

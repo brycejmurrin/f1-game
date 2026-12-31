@@ -2818,7 +2818,7 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
   const { H } = load({}, { phone: true, ctx });
   const land = load({}, true).H.get("limits", "helmet");
   const W = 393, r0 = 94.8 - land.x * W / 100, e = H.get("limits", "helmet");
-  assert.equal(e.y, land.y, "same row as the probe measured");
+  assert.deepEqual({ ...e }, { x: -21.68, y: -9.446883262265425, s: 60 }, "the row and size the probe measured (#16171 left upright alone)");
   const lim = { l: r0 + e.x * W / 100 - 27, t: 129.5, r: r0 + e.x * W / 100, b: 141.3 };
   const fixed = { map: [2.7, 135.5, 88.5, 221.3], tower: [109, 78, 287, 106], mirror: [118, 118, 234, 151],
     gaps: [106, 173, 159, 188], tyre: [256, 163, 334, 183], sectors: [361, 163, 393, 210] };
@@ -2827,7 +2827,7 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
     const ox = Math.min(lim.r, r) - Math.max(lim.l, l), oy = Math.min(lim.b, b) - Math.max(lim.t, t);
     assert.ok(ox <= 0 || oy <= 0, `LIMITS × ${id} overlap ${ox.toFixed(1)}×${oy.toFixed(1)} px`);
   }
-  for (const id of ["tower", "map", "gaps", "sectors", "mirror", "tyre", "damage", "speed"]) {
+  for (const id of ["tower", "map", "gaps", "sectors", "mirror", "damage", "speed"]) {
     assert.deepEqual({ ...H.get(id, "helmet") }, { ...load({}, true).H.get(id, "helmet") }, `${id} keeps the landscape seed`);
   }
   const raw = { hudLayout: { v: 4, standard: { helmet: { limits: { ...land } } } } };
@@ -2836,6 +2836,54 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
   assert.deepEqual({ ...back.get("limits", "helmet") }, { ...land }, "an unmoved portrait seed takes the landscape seed");
   const moved = { x: -50, y: 3, s: 60 };
   assert.deepEqual({ ...load({ hudLayout: { v: 4, standard: { helmet: { limits: moved } } } }, { phone: true, ctx }).H.get("limits", "helmet") }, moved, "a moved LIMITS keeps its spot");
+});
+
+// #16171: at 60 % the helmet TYRES plan line read 11 px and LIMITS 15 px on a sideways phone. Upright keeps 60 %.
+test("#16171: sideways helmet TYRES and LIMITS are 80 %, upright keeps 60 %, and only an untouched save follows", () => {
+  const old = { limits: { x: -73.8935348200313, y: -9.446883262265425, s: 60 }, tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 } };
+  const upright = { limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: old.tyre };
+  const land = { window: { innerWidth: 852, innerHeight: 393 } }, port = { window: { innerWidth: 393, innerHeight: 852 } };
+  const get = (id, ctx, entry) => ({ ...load(entry ? { hudLayout: { v: 4, standard: { helmet: { [id]: entry } } } } : {}, { phone: true, ctx }).H.get(id, "helmet") });
+  for (const id of ["limits", "tyre"]) {
+    const fresh = get(id, land);
+    assert.equal(fresh.s, 80, id + " sideways size");
+    assert.deepEqual(get(id, port), upright[id], id + " upright seed");
+    assert.deepEqual(get(id, land, old[id]), fresh, id + ": an old untouched save takes the new size");
+    assert.deepEqual(get(id, port, old[id]), upright[id], id + ": the old sideways seed reads as the upright one when upright");
+    assert.deepEqual(get(id, port, fresh), upright[id], id + ": today's sideways seed too");
+    assert.deepEqual(get(id, land, upright[id]), fresh, id + ": turned back sideways");
+    for (const own of [{ ...old[id], x: old[id].x + 5 }, { ...old[id], s: 70 }]) {
+      assert.deepEqual(get(id, land, own), own, id + ": a moved or resized label stays put");
+      assert.deepEqual(get(id, port, own), own, id + ": also upright");
+    }
+  }
+});
+
+// Boxes from hud-mock at 852x393, default settings, in px.
+test("#16171: the 80 % helmet labels clear their neighbours at 852x393", () => {
+  const { H } = load({}, { phone: true, ctx: { window: { innerWidth: 852, innerHeight: 393 } } });
+  const t = H.get("tyre", "helmet"), l = H.get("limits", "helmet");
+  // Painted at tyre x -23 y -77: 191,37.5 -> 295,80.4. LIMITS at x -73.89 y -10.7: 67.5,132.7 -> 153.4,152.5.
+  const at = ([x0, y0, x1, y1], e, x, y) => { const dx = (e.x - x) * 8.52, dy = (e.y - y) * 3.93; return [x0 + dx, y0 + dy, x1 + dx, y1 + dy]; };
+  const boxes = { tyre: at([191, 37.5, 295, 80.4], t, -23, -77), limits: at([67.5, 132.7, 153.4, 152.5], l, -73.8935348200313, -10.7) };
+  const fixed = { map: [59, 18.7, 169, 128.7], gaps: [174.7, 16.6, 262.9, 33.5], tower: [300.3, 13.7, 559.7, 51.3], mirror: [355.3, 70.9, 496.8, 111.3],
+    gearbox: [500.8, 103.4, 560.1, 149], radio: [63, 156.5, 221.6, 187], steer: [71, 247, 285, 350], camera: [652.5, 8, 735, 52] };
+  for (const [id, b] of Object.entries(boxes)) {
+    assert.ok(b[0] >= 59 && b[2] <= 793 && b[1] >= 4, id + " is inside the safe area");
+    for (const [other, f] of Object.entries(fixed)) {
+      const gap = Math.max(f[0] - b[2], b[0] - f[2], f[1] - b[3], b[1] - f[3]);
+      assert.ok(gap >= 3.9, `${id} x ${other}: ${gap.toFixed(1)} px`);
+    }
+  }
+});
+
+test("#16171: the compact DAMAGE chip is two lines at most on a sideways phone, and only there", () => {
+  const rules = cssRules(CSS), chip = 'body[data-shape="wide"]:not(.desktop) #hud-damage[data-col-compact]:not([data-hl-v4])';
+  assert.deepEqual(rules.filter((r) => r.selector.startsWith(chip)).map((r) => r.context.at(-1)),
+    Array(2).fill("@media (max-width: 1000px)"), "no sideways tablet at any UI SIZE");
+  assert.equal(decl(rules, chip, "width"), "max-content", "the longest line sets the width, not 96 px");
+  assert.equal(decl(rules, chip + " [data-dmg-text]", "white-space"), "pre", "only that break makes a line");
+  assert.match(decl(rules, "#hud-damage[data-col-compact]", "width"), /^calc\(96px/, "every other screen keeps its width");
 });
 
 // #7239 member 2: a drag or pinch frame in ARRANGE HUD (set(…, live, paintOnly)) writes the --hl-* vars and reads no

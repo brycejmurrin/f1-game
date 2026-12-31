@@ -141,7 +141,7 @@ const A11yOpts = (function () {
     motion.control.setAttribute("aria-describedby", "pm-motion-help");
     panel.appendChild(motion.row);
     panel.appendChild(help("pm-motion-help",
-      tr("settings.a11y.motionHelp", "AUTO follows your system. ON always reduces menu motion, camera shake and the flyby. OFF always keeps motion.")));
+      tr("settings.a11y.motionHelp", "AUTO follows your system; touch screens also start with CAMERA COMFORT on (COCKPIT settings). ON always reduces menu motion, camera shake and the flyby. OFF always keeps motion.")));
 
     const focus = SettingRow.build("pm-focus", tr("settings.a11y.focus", "KEYBOARD FOCUS"), FOCUS);
     const focusSel = focus.row.querySelector("select");

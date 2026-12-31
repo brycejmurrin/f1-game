@@ -150,6 +150,7 @@ const LampStreak = (function () {
       const o = o0 + i * STRIDE;
       const lum = Math.max(L[o + 3], L[o + 4], L[o + 5]);
       if (!(lum > K.MIN_LUM)) continue;
+      if (!near && L[o + 14] === 0) continue;   // no visible lamp (fill / neon / start bar)
       const dx = L[o] - ex, dy = L[o + 1] - ey, dz = L[o + 2] - ez;
       // A lamp beside or behind the camera is behind every road fragment on screen.
       const ahead = view ? smooth((_view[0] * L[o] + _view[1] * L[o + 1] + _view[2] * L[o + 2] - _view[3]) / (near ? K.AHEAD_TAIL : K.AHEAD)) : 1;

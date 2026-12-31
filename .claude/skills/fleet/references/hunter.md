@@ -35,6 +35,11 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   verified on one circuit escaped in #7653).
   Pick the kind by the newest escape trace (retro.md §Escape trace) when one exists. Otherwise pick the kind that has
   gone longest without a run. With no trace and every kind recent, `dir` on the directory hunted longest ago.
+- **Wave size** (the launcher's rule; retro #16116 row 4: eight picture reviews cost about $122 and found about 190
+  faults, far more than could be fixed that night). When Bryce asks for a hunt with no number, start TWO sessions and
+  state the likely cost in the launch message (about $15 a session for a picture review). Add more only if those two
+  find new kinds of fault, not more of the same. His own number wins. A wave expected to pass $40, his number
+  included, never launches without its estimate in the launch message.
 - **Reads:** an issue is `gh api repos/brycejmurrin/f1-game/issues/<n>`, never `gh issue view` (porcelain is refused:
   5 refusals in one hunter, #13176 R6).
 - **Output:** skill `steward` [labels.md](../../steward/references/labels.md) §Hunt and survey output (one staging

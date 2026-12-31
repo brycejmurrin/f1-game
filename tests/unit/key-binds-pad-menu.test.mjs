@@ -735,6 +735,7 @@ const EDGE_OUT = [
   { id: "recover", consume: "consumeRecover", key: "KeyR", pad: 10, remote: "recover", tap: null },
   { id: "radio", consume: "consumeRadio", key: "KeyT", pad: 13, remote: "radio", tap: null },
   { id: "mirror", consume: "consumeMirror", key: "KeyM", pad: null, remote: "mirror", tap: null },
+  { id: "tearOff", consume: "consumeTearOff", key: "KeyV", pad: null, remote: "tearOff", tap: null },
 ];
 
 function once(Input, consume, label) {

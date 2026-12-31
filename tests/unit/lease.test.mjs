@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, ownPushOnly, ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, hostOutEvent } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, ownPushOnly, ADOPTION_MARKER_RE, FOREIGN_GREEN_HOSTS, FOREIGN_GREEN_REASON, hostOutEvent } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
@@ -535,6 +535,11 @@ test("#14319: a live lease reads gone while Bryce's own host-out:<host> label st
   assert.equal(read("cursor:bc-1", ["host-out:codex"], [ev("codex")]).verdict, "live", "another host is out");
   assert.equal(read("cursor:bc-1", ["host-out:codex"], [ev("codex")], "codex").verdict, "live", "another host's event passed in");
   assert.equal(read("cursor:bc-1", on, null).verdict, "live", "events unread");
+  assert.equal(read("antigravity:e7", ["host-out:antigravity"], [ev("antigravity")], "antigravity").verdict, "gone", "#15967: Antigravity's label voids its leases");
   assert.equal(hostOutEvent(["host-out:cloud"], [ev("cloud")], "cloud"), null);
   assert.equal(ownerLiveness({ owner: "cloud:session_a", until: "2026-12-21T23:00:00Z", hostOut: ev("cloud") }, now).verdict, "live", "a cloud lease is never voided");
+});
+
+test("#15967: the shared host list does not widen Bryce's foreign-green grant (D-080)", () => {
+  assert.deepEqual(FOREIGN_GREEN_HOSTS, ["codex", "cursor"]);
 });

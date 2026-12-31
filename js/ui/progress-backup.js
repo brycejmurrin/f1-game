@@ -38,8 +38,8 @@ function ghostIdOk(id) {
   try { return isObj(JSON.parse(id.slice(sep + 1))); } catch (_) { return false; }
 }
 
-// The same validity rule as js/car/ghost.js valid(): a finite positive time and
-// three equal-length monotone sample arrays.
+// A ghost this device already holds: the same validity rule as js/car/ghost.js valid(), a finite positive
+// time and three equal-length monotone sample arrays.
 function ghostOk(g) {
   if (!isObj(g) || !(g.time > 0) || !Number.isFinite(g.time)) return false;
   const { t, s, x } = g;
@@ -51,6 +51,10 @@ function ghostOk(g) {
   }
   return true;
 }
+// A ghost that travels in a file is outside input: the share link's bounds too (#16069), so an edited lap time
+// can never replace the player's own best. The circuit is the id, or the middle of a v2:<circuit>:<class> id.
+const ghostTravels = (id, g) => ghostOk(g)
+  && GhostShare.validFor(g, id.startsWith("v2:") ? id.slice(3, id.indexOf(":", 3)) : id);
 function masteryOk(e) {
   // RaceInsights negates places gained, metres closed and seconds defended so lower is better.
   // Historical keys include the serialized TT class. Bound that input before parsing it.
@@ -128,7 +132,7 @@ function collect() {
   const ghosts = s.get(GHOST_KEY, null);
   if (isObj(ghosts)) {
     const keep = {};
-    for (const [id, g] of Object.entries(ghosts)) if (ghostIdOk(id) && ghostOk(g)) keep[id] = g;
+    for (const [id, g] of Object.entries(ghosts)) if (ghostIdOk(id) && ghostTravels(id, g)) keep[id] = g;
     if (Object.keys(keep).length) out.ghosts = clone(keep);
   }
   const medals = ttMedalsOf(s.get(TT_MEDALS_KEY, null));
@@ -207,7 +211,7 @@ function apply(bag) {
         entry.set(id, e); sum += e;
       }
       for (const [id, g] of Object.entries(bag.ghosts)) {
-        if (!ghostIdOk(id) || !ghostOk(g)) { r.rejected++; continue; }
+        if (!ghostIdOk(id) || !ghostTravels(id, g)) { r.rejected++; continue; }
         const have = own(merged, id) ? merged[id] : null;
         if (ghostOk(have) && have.time <= g.time) {
           // Retry the merged map once, preserving the faster session lap.

@@ -39,6 +39,10 @@ function mmWatchDirty() {
 let _mmBgKey = "140|140|1";   // cssW|cssH|ratio of that cache, rebuilt only when it re-measures
 let _mmPitP = null, _mmYou = "";   // the "P"'s local px + map node, and the resolved --you; set with the bg
 const _mmAt = [0, 0];         // at()'s scratch map point
+// The flag under the outline (#16168 D1): one more cached bitmap, rebuilt only when the flag or the outline changes.
+let _mmFlag = null, _mmFlagFor = null, _mmFlagLevel = 0, _mmFlagSector = -1;
+const FLAG_W = 9;   // local px, against the outline's 2: the flag reads by width, not by hue alone
+const FLAG_INK = ["", "--flag-yellow", "--flag-amber", "--flag-sc", "--flag-red"];   // by RaceControl.LEVEL: the flag chip's own tokens
 let minimapBgCues = false, minimapBgPalette = "off", minimapBgColors = 0;
 const SECTOR_DASH = [[6, 3], [2, 3], [6, 2, 2, 2]];
 // --you before the bg has resolved it: CvdPalette's row for the current mode (#1595).
@@ -47,6 +51,41 @@ const mmYou = () => _mmYou || (typeof CvdPalette !== "undefined" && CvdPalette.h
 const colorPolicy = () => typeof HudLayout !== "undefined" ? HudLayout.colors : null;
 function markerColor(id, fallback) {
   return colorPolicy()?.value(id) || fallback;
+}
+
+/** Sector `s` (0-2) as [first node, steps], from the same def.sectors splits as
+ *  TrackMaps.draw / sectorAt (thirds if missing). S3 runs on to node 0. */
+function mmSector(track, n, s) {
+  const sec = track.def && track.def.sectors;
+  const splits = (sec && sec.length === 2) ? [0, sec[0], sec[1], 1] : [0, 1 / 3, 2 / 3, 1];
+  const from = Math.floor(splits[s] * n);
+  return [from, (s === 2 ? n : Math.max(from, Math.floor(splits[s + 1] * n))) - from];
+}
+
+/** The flag's cached bitmap, or null in green running: a local yellow marks its
+ *  own sector, VSC / safety car / red (and a yellow with no known sector) the lap.
+ *  The red-flag standing restart is still red to the driver (body[data-red-restart], hud.js). */
+function mmFlagLayer(track, W, H, ratio, cssW, cssH) {
+  const level = document.body.dataset.redRestart ? RaceControl.LEVEL.RED : G.cautionLevel?.() || 0;
+  if (!FLAG_INK[level]) { _mmFlag = null; return null; }
+  // cautionInfo() returns a new object per call: only a yellow has a sector to ask for.
+  const sector = level === RaceControl.LEVEL.YELLOW ? G.cautionInfo?.().sector : -1;
+  if (_mmFlag && _mmFlagFor === minimapBg && _mmFlagLevel === level && _mmFlagSector === sector) return _mmFlag;
+  _mmFlagFor = minimapBg; _mmFlagLevel = level; _mmFlagSector = sector;
+  _mmFlag = document.createElement("canvas");
+  _mmFlag.width = W; _mmFlag.height = H;
+  const fc = _mmFlag.getContext("2d"), n = track.map.length;
+  fc.setTransform(ratio, 0, 0, ratio, 0, 0);
+  fc.lineWidth = FLAG_W; fc.lineJoin = "round"; fc.lineCap = "round";
+  fc.strokeStyle = (typeof getComputedStyle === "function"
+    && getComputedStyle(document.documentElement).getPropertyValue(FLAG_INK[level]).trim()) || "white";
+  const [from, steps] = sector >= 0 && sector < 3 ? mmSector(track, n, sector) : [0, n];
+  mmRun(fc, track.map, n, from, steps, cssW, cssH);
+  fc.stroke();
+  // A dark core, a rim of flag either side: S1 gold on yellow and the white pit marks on SC white stay readable.
+  fc.strokeStyle = "black"; fc.lineWidth = 4;
+  fc.stroke();
+  return _mmFlag;
 }
 
 function drawMinimap() {
@@ -130,28 +169,15 @@ function drawMinimap() {
     // only place sector identity is a colour at all. 0.8 alpha, as before.
     const SC = TrackMaps.sectorColors();
     mc.globalAlpha = 0.8;
-    // Same def.sectors splits as TrackMaps.draw / sectorAt (thirds if missing).
-    const sec = track.def && track.def.sectors;
-    const splits = (sec && sec.length === 2) ? [0, sec[0], sec[1], 1] : [0, 1 / 3, 2 / 3, 1];
     for (let s = 0; s < 3; s++) {
-      const from = Math.floor(splits[s] * n);
-      const to = s === 2 ? n - 1 : Math.max(from, Math.floor(splits[s + 1] * n));
+      const [from, steps] = mmSector(track, n, s);
       mc.strokeStyle = markerColor("map-sector-" + (s + 1), SC[s]);
       if (cbCues) mc.setLineDash(SECTOR_DASH[s]);
-      mc.beginPath();
-      for (let i = from; i <= to; i++) {
-        const p = map[i % n];
-        const x = 8 + p[0] * (cssW - 16), y = 8 + p[1] * (cssH - 16);
-        i === from ? mc.moveTo(x, y) : mc.lineTo(x, y);
-      }
-      if (s === 2) {
-        const p0 = map[0];
-        mc.lineTo(8 + p0[0] * (cssW - 16), 8 + p0[1] * (cssH - 16));
-      }
+      mmRun(mc, map, n, from, steps, cssW, cssH);
       mc.stroke();
       if (cbCues) {
         mc.setLineDash([]);
-        const p = map[Math.floor((from + to) / 2)];
+        const p = map[Math.floor(from + (s === 2 ? steps - 1 : steps) / 2)];
         const x = Math.max(12, Math.min(cssW - 12, 8 + p[0] * (cssW - 16)));
         const y = Math.max(8, Math.min(cssH - 8, 8 + p[1] * (cssH - 16)));
         mc.font = "700 10px system-ui, sans-serif"; mc.textAlign = "center"; mc.textBaseline = "middle";
@@ -246,6 +272,8 @@ function drawMinimap() {
   // remainder when it is not. Either way one cheap blit per HUD frame.
   mm.setTransform(ratio, 0, 0, ratio, 0, 0);
   mm.clearRect(0, 0, cssW, cssH);
+  const flag = mmFlagLayer(track, W, H, ratio, cssW, cssH);
+  if (flag) mm.drawImage(flag, 0, 0, cssW, cssH);   // under the outline, so the zones, the pit "P" and the line stay readable
   mm.drawImage(minimapBg, 0, 0, cssW, cssH);
   // First real blit: css/hud.css hides #minimap:not([data-drawn]) so no empty framed box paints before it (#13926)
   if (!_mmDrawn) { _mmDrawn = true; els.minimap.setAttribute?.("data-drawn", ""); }

@@ -427,3 +427,84 @@ test("#minimap is stamped data-drawn only by a real blit, and a track change cle
   h.map.draw();
   assert.equal(attrs.has("data-drawn"), true);
 });
+
+// #16168 D1: the flag is a second cached bitmap under the outline.
+function flagRig(cues = false) {
+  const h = minimap(cues), px = (p) => [8 + p[0] * 124, 8 + p[1] * 124];
+  h.G.timeTrial = false;
+  h.sb.RaceControl = { LEVEL: { GREEN: 0, YELLOW: 1, VSC: 2, SC: 3, RED: 4 } };
+  h.sb.getComputedStyle = () => ({ getPropertyValue: (token) => token.startsWith("--flag-") ? " " + token : "" });   // a token resolves to its own name
+  const flag = { level: 0, sector: -1 }, calls = { info: 0 };
+  h.G.cautionLevel = () => flag.level;
+  h.G.cautionInfo = () => { calls.info++; return { ...flag }; };
+  /** One tick: what was blitted, in order, and the flag layer's path nodes (null when no flag is drawn). */
+  const tick = (level, sector = -1) => {
+    Object.assign(flag, { level, sector });
+    h.targetLog.length = 0; h.map.draw();
+    const blits = h.targetLog.filter((e) => e[0] === "drawImage").map((e) => e[1]);
+    const log = blits.length > 1 ? blits[0].log : null;
+    return { blits, log, width: log?.find((e) => e[0] === "set:lineWidth")[1], ink: log?.find((e) => e[0] === "stroke").at(-1).ink,
+      nodes: log && log.filter((e) => e[0] === "moveTo" || e[0] === "lineTo")
+        .map((e) => h.G.track.map.findIndex((p) => Math.hypot(px(p)[0] - e[1], px(p)[1] - e[2]) < 1e-6)) };
+  };
+  return { ...h, flag, calls, tick };
+}
+const LAP = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0];
+
+test("a local yellow marks only its own sector, wider than the sector line (#16168)", () => {
+  const h = flagRig();
+  for (const [sector, nodes] of [[0, [0, 1, 2, 3, 4]], [1, [4, 5, 6, 7, 8]], [2, [8, 9, 10, 11, 0]]]) {
+    const t = h.tick(1, sector);
+    assert.deepEqual(t.nodes, nodes, `S${sector + 1}`);
+    assert.ok(t.width >= 6, `width carries the flag, not hue alone: ${t.width}`);
+    const strokes = t.log.filter((e) => e[0] === "stroke").map((e) => e.at(-1)), core = t.log.filter((e) => e[0] === "set:lineWidth").at(-1)[1];
+    assert.ok(strokes.length === 2 && strokes[0].ink !== strokes[1].ink && core >= 3 && core <= t.width - 4, `a dark core under the outline and the pit marks, a rim of flag each side: ${core}`);
+    assert.equal(t.blits.length, 2, "the flag, then the outline over it");
+    assert.ok(t.blits[1].log.some((e) => e[0] === "fillRect"), "the outline is the top layer: its start tick stays readable");
+  }
+  assert.deepEqual(h.tick(1, -1).nodes, LAP, "a yellow with no known sector is still shown");
+});
+
+test("VSC, safety car and red mark the whole outline, each in its own flag ink (#16168)", () => {
+  const h = flagRig(), inks = [];
+  for (const level of [2, 3, 4]) {
+    const t = h.tick(level, 1);   // a hazard's sector never narrows a full-course flag
+    assert.deepEqual(t.nodes, LAP, `level ${level}`);
+    inks.push(t.ink);
+  }
+  assert.deepEqual([h.tick(1, 0).ink, ...inks], ["--flag-yellow", "--flag-amber", "--flag-sc", "--flag-red"], "the flag chip's own tokens");
+  h.tick(0); h.calls.info = 0;
+  h.sb.document.body.dataset.redRestart = "1";
+  assert.equal(h.tick(0).ink, inks[2], "the red-flag standing restart is red on the map as on the chip");
+  assert.equal(h.calls.info, 0);
+});
+
+test("green draws exactly what a build with no flags draws, and never asks for the flag object (#16168)", () => {
+  for (const cues of [false, true]) {
+    const h = flagRig(cues), plain = minimap(cues);
+    plain.G.timeTrial = false; plain.map.draw();
+    const strip = (log) => log.filter((e) => e[0] !== "drawImage");
+    h.tick(3); h.tick(0);
+    assert.equal(h.targetLog.filter((e) => e[0] === "drawImage").length, 1, "only the outline is blitted once the flag drops");
+    assert.deepEqual(strip(h.targetLog), strip(plain.targetLog).filter((e) => !["set:width", "set:height"].includes(e[0])));
+    // As text: the dash arrays come from two vm realms, which strict deepEqual tells apart.
+    assert.equal(JSON.stringify(h.canvases[0].log), JSON.stringify(plain.canvases[0].log), "the outline bitmap is unchanged");
+    // The sector runs themselves, as shipped before the flag layer: S1 0-4, S2 4-8, S3 8-11 and back to node 0.
+    const runs = h.canvases[0].log.filter((e) => e[0] === "moveTo" || e[0] === "lineTo").slice(0, 15).map((e) =>
+      h.G.track.map.findIndex((p) => Math.hypot(8 + p[0] * 124 - e[1], 8 + p[1] * 124 - e[2]) < 1e-6));
+    assert.deepEqual(runs, [0, 1, 2, 3, 4, 4, 5, 6, 7, 8, 8, 9, 10, 11, 0]);
+    assert.equal(h.calls.info, 0, "cautionInfo allocates: green and full-course flags do not call it");
+  }
+});
+
+test("an unchanged flag rebuilds no bitmap between ticks; a new flag or a new outline does (#16168)", () => {
+  const h = flagRig();
+  h.tick(1, 1);
+  const n = h.canvases.length;
+  for (let i = 0; i < 20; i++) h.tick(1, 1);
+  assert.equal(h.canvases.length, n, "steady yellow");
+  h.tick(1, 2); assert.equal(h.canvases.length, n + 1, "the yellow moves sector");
+  h.tick(3, 2); h.tick(3, 0); assert.equal(h.canvases.length, n + 2, "a full-course flag ignores the hazard's sector");
+  h.map.invalidate(); h.tick(3, 0);
+  assert.equal(h.canvases.length, n + 4, "a new circuit redraws the outline and the flag on it");
+});

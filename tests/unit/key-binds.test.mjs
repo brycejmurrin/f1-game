@@ -302,10 +302,21 @@ test("controller defaults are the standard layout the game always had", () => {
   assert.deepEqual(plain(Input.getPadMap()), {
     throttle: [7, 0], brake: [6, 1], boost: [2, null], overtake: [3, null],
     aero: [12, null], shiftUp: [5, null], shiftDown: [4, null], camera: [8, null],
-    lookBack: [11, null], recover: [10, null], radio: [13, null], mirror: [null, null], pause: [9, null],
+    lookBack: [11, null], recover: [10, null], radio: [13, null], mirror: [null, null], tearOff: [null, null], pause: [9, null],
   });
   assert.equal(Input.padsAreDefault(), true);
-  assert.deepEqual(plain(Input.padBindings()).map((a) => a.id), ["throttle", "brake", "boost", "overtake", "aero", "shiftUp", "shiftDown", "camera", "lookBack", "recover", "radio", "mirror", "pause"]);
+  assert.deepEqual(plain(Input.padBindings()).map((a) => a.id), ["throttle", "brake", "boost", "overtake", "aero", "shiftUp", "shiftDown", "camera", "lookBack", "recover", "radio", "mirror", "tearOff", "pause"]);
+});
+
+test("a key or pad map saved before TEAR-OFF loads unchanged, with the pad row unbound (#16174)", () => {
+  const { Input } = boot();
+  const keys = plain(Input.getKeyMap()), pads = plain(Input.getPadMap());
+  delete keys.tearOff; delete pads.tearOff;
+  keys.boost = ["KeyN", null]; pads.boost = [16, null];
+  Input.setKeyMap(plain(keys)); Input.setPadMap(plain(pads));
+  const { tearOff: key, ...oldKeys } = plain(Input.getKeyMap()), { tearOff: pad, ...oldPads } = plain(Input.getPadMap());
+  assert.deepEqual([oldKeys, oldPads], [keys, pads]);
+  assert.deepEqual([key[0], pad], ["KeyV", [null, null]]);
 });
 
 test("a rebound button drives and the old one stops answering", () => {

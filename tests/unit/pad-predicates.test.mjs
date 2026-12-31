@@ -53,7 +53,7 @@ function boot() {
 
 // Every edge consumer, by edge name; boost is a queued toggle, read by consumeBoostToggle.
 const CONSUME = { overtake: "consumeOvertake", aero: "consumeAeroToggle", shiftUp: "consumeShiftUp", shiftDown: "consumeShiftDown",
-  camera: "consumeCameraCycle", cameraMenu: "consumeCameraMenu", recover: "consumeRecover", radio: "consumeRadio", mirror: "consumeMirror",
+  camera: "consumeCameraCycle", cameraMenu: "consumeCameraMenu", recover: "consumeRecover", radio: "consumeRadio", mirror: "consumeMirror", tearOff: "consumeTearOff",
   boost: "consumeBoostToggle" };
 const fired = (Input) => Object.keys(CONSUME).filter((e) => Input[CONSUME[e]]() === true);
 
@@ -157,7 +157,7 @@ test("padUseLive: the pad woken last drives; a pad that leaves forgets its recor
 /* ---- the edge tables ---- */
 
 test("KEY_EDGE: each keyboard press fires its own edge once (BOOST queues a toggle)", () => {
-  const keys = { overtake: "KeyX", aero: "KeyZ", shiftUp: "KeyE", shiftDown: "KeyQ", camera: "KeyC", recover: "KeyR", radio: "KeyT", mirror: "KeyM", boost: "Space" };
+  const keys = { overtake: "KeyX", aero: "KeyZ", shiftUp: "KeyE", shiftDown: "KeyQ", camera: "KeyC", recover: "KeyR", radio: "KeyT", mirror: "KeyM", tearOff: "KeyV", boost: "Space" };
   const got = {};
   for (const [act, code] of Object.entries(keys)) {
     const h = boot(); h.step();
@@ -180,17 +180,21 @@ test("PAD_EDGE_IDS: each pad press fires its edge on the press; CAMERA fires on 
   assert.deepEqual(onRelease, Object.fromEntries(Object.keys(buttons).map((a) => [a, a === "camera" ? ["camera"] : []])));
 });
 
-test("PAD_EDGE_IDS: MIRROR has no default button and fires once bound", () => {
+test("PAD_EDGE_IDS: MIRROR and TEAR-OFF have no default button and fire once bound", () => {
   const h = boot(); h.connect();
   h.Input.setPadBinding("mirror", 0, 16);
   h.btn(16, 1); h.step();
   assert.deepEqual(fired(h.Input), ["mirror"]);
+  h.btn(16, 0); h.step();
+  h.Input.setPadBinding("tearOff", 0, 17);
+  h.btn(17, 1); h.step();
+  assert.deepEqual(fired(h.Input), ["tearOff"], "TEAR-OFF too");
 });
 
 test("REMOTE_EDGES: the phone's edge names, in order, and each driving one fires its own edge", () => {
   assert.deepEqual([...h0().Input.REMOTE_EDGE_NAMES], ["shiftUp", "shiftDown", "overtake", "boost", "aero", "camera", "cameraMenu",
-    "recover", "radio", "mirror", "calib", "pause", "navUp", "navDown", "navLeft", "navRight", "navSelect", "navBack"]);
-  const driving = ["shiftUp", "shiftDown", "overtake", "boost", "aero", "camera", "cameraMenu", "recover", "radio", "mirror"];
+    "recover", "radio", "mirror", "tearOff", "calib", "pause", "navUp", "navDown", "navLeft", "navRight", "navSelect", "navBack"]);
+  const driving = ["shiftUp", "shiftDown", "overtake", "boost", "aero", "camera", "cameraMenu", "recover", "radio", "mirror", "tearOff"];
   const got = {};
   for (const kind of driving) {
     const h = boot(); h.step();
@@ -218,8 +222,8 @@ test("REMOTE_EDGES: the phone's CALIBRATE makes the lean it is held at the new s
 
 test("the three tables are not one table: the differences, recorded (unify only where identical)", () => {
   // Driving edges each device can fire with one press, from the rows above.
-  const KEY = ["overtake", "aero", "shiftUp", "shiftDown", "camera", "recover", "radio", "mirror", "boost"];
-  const PAD = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];   // camera: release/hold path
+  const KEY = ["overtake", "aero", "shiftUp", "shiftDown", "camera", "recover", "radio", "mirror", "tearOff", "boost"];
+  const PAD = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror", "tearOff"];   // camera: release/hold path
   const REMOTE = [...h0().Input.REMOTE_EDGE_NAMES];
   const minus = (x, y) => x.filter((e) => !y.includes(e));
   assert.deepEqual(minus(KEY, PAD), ["camera"], "the pad's CAMERA is a tap-or-hold, not a press edge");

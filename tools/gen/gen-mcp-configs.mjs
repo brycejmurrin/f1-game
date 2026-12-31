@@ -37,6 +37,7 @@ export const CODEX_CLOSE = "# /GENERATED";
  *  above `tool_timeout_sec`. A server missing here gets neither. */
 export const CODEX_OPTIONS = Object.freeze({
   "apex-tools": {
+    startupTimeoutSec: 60,
     toolTimeoutComment: [
       "apex_verify_change_fast runs the whole fast gate; the default 60 s per-tool",
       "timeout would abort it.",

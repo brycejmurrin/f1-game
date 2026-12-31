@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, quotaWaiter, REPO } from "./github-api.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { FOREIGN_HOSTS } from "./lib/host-token.mjs";
 import { adoptedUnleased, handoffLease, leaseState } from "./lib/lease.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 
@@ -15,6 +16,9 @@ const QUOTA_WAIT_BUDGET_MS = 2 * 60_000;
 const RUN_PAGE_SIZE = 30;
 const RED = new Set(["failure", "cancelled"]);
 const SHA = /^[a-f0-9]{40}$/;
+const OWNER = new RegExp(String.raw`^(${FOREIGN_HOSTS.join("|")}):[^:\s]+$`);
+// Grok/DAD reads the bus for Cursor too.
+const RELAY_NAMES = { codex: "Codex", antigravity: "Antigravity" };
 const id = (value) => /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
 const usage = "usage: node tools/ci/pr-ci-relay.mjs (--run <id> [--attempt <n>] | --sweep) [--apply]\n  Dry run unless --apply is set by the repository workflow. Sweep covers the last three hours on up to 40 live non-Claude PR heads.";
 
@@ -48,14 +52,14 @@ function currentPull(run, pr) {
 
 function recipient(pr, at, comments) {
   const { owner, until } = handoffLease(pr.body);
-  const host = /^(codex|grok|cursor):[^:\s]+$/.exec(owner)?.[1];
+  const host = OWNER.exec(owner)?.[1];
   const handoff = /```handoff\r?\n([\s\S]*?)```/.exec(pr.body || "");
   const head = handoff && /^head:[ \t]*([a-f0-9]{40})[ \t]*\r?$/m.exec(handoff[1])?.[1];
   const labels = labelsOf(pr);
   if (!host || !SHA.test(pr.head?.sha) || head !== pr.head.sha || labels.includes("hold") || labels.includes("needs-owner")) return null;
   if (leaseState({ owner, until, labels, comments, number: pr.number }, at) !== "live"
       || adoptedUnleased(pr.body, comments, pr.number)) return null;
-  return { owner, name: host === "codex" ? "Codex" : "Grok/DAD" };
+  return { owner, name: RELAY_NAMES[host] || "Grok/DAD" };
 }
 
 function headRuns(get, sha) {

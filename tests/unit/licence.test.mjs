@@ -180,6 +180,21 @@ test("DriverLicence.stamp writes nothing for a rookie with no blob (no G.store.r
   assert.equal(store.get("licence.v1", null), null);
 });
 
+test("#16165: a newer build's licence record is byte-identical after a chip paint; an unversioned one is still upgraded", () => {
+  const paint = (blob) => {
+    const { L, store } = load({ "licence.v1": blob }), before = JSON.stringify(blob);
+    const doc = fakeDoc(), header = doc.body.appendChild(doc.createElement("div")), bar = header.appendChild(doc.createElement("div"));
+    L.paintChip(doc, bar);
+    assert.ok(doc.getElementById("cr-licence"), "painted");
+    L.stamp(store, { ...L.snapshot(store), tier: "legend" }, 99);   // a tier earned here is not written into it either
+    return { before, after: JSON.stringify(store.get("licence.v1", null)) };
+  };
+  const newer = paint({ v: 2, stamped: { club: 7 }, seals: ["gold"] });
+  assert.equal(newer.after, newer.before);
+  for (const old of [{ v: 1, stamped: { club: 7 } }, { stamped: { club: 7 } }])
+    assert.deepEqual(JSON.parse(paint(old).after), { v: 1, stamped: { club: 7, national: 99, super: 99, legend: 99 } });
+});
+
 test("DriverLicence exports the cabinet open, career chip, and share helpers", () => {
   const { L } = load();
   assert.equal(typeof L.openCabinet, "function");

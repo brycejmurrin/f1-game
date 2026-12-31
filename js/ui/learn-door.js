@@ -65,6 +65,8 @@ const LearnDoor = (function () {
     }
   }
 
+  const bumpScrollFade = () => { if (window.ScrollFade) window.ScrollFade.refresh(); };
+
   function open(door, openDataHub, launchDrill, openTrainer) {
     defineDrills();
     if (!dialog) build();
@@ -74,6 +76,7 @@ const LearnDoor = (function () {
     const lesson = door.dataset.openLesson;
     delete door.dataset.openLesson;
     if (lesson) lessonDoors.get(lesson)?.click();
+    else bumpScrollFade();
 
     function build() {
       dialog = Dom.el("dialog", "screen dim");
@@ -127,6 +130,7 @@ const LearnDoor = (function () {
             frame.hidden = false;
             frame.setAttribute("src", "learn/" + id + "/index.html");
             heading.focus();
+            bumpScrollFade();
           });
           doors.appendChild(button);
           lessonDoors.set(id, button);
@@ -168,6 +172,7 @@ const LearnDoor = (function () {
         delete sheet.dataset.lesson;
         index.hidden = false;
         heading.textContent = "LEARN";
+        bumpScrollFade();
       }
       dialog.addEventListener("close", () => {
         if (dialog.hidden && !frame.hidden) leaveLesson();

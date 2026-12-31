@@ -89,6 +89,24 @@ const GarageData = (function () {
       if (t > end) return Math.max(b,t);
       return a + (b-a) * (t-start)/(end-start);
     }
+    // Front and rear gunners acknowledge the release separately. The gun
+    // stays in the lower hand while the hand toward the nose signals.
+    const RELEASE = [0, .032, .048, .016];
+    function pitSignal(o, t, delay) {
+      const arm = Math.sign(o.x);
+      const up = ramp((t-1.848-delay)/.25);
+      const glance = ramp((t-1.79-delay)/.23);
+      o.turn = o.calm ? 0 : arm*.48*glance;
+      o.nod = o.calm ? 0 : -.19*glance;
+      o.signalArm = arm;
+      o.open = up;
+      // The rig accepts a midpoint plus signed offsets. Peel the signalling
+      // glove away from the shared grip in an arc as the operator rises.
+      o.offset = arm*.38*up;
+      o.swing = arm*(.046*up + .21*up*(1-up));
+      o.handY -= .38*up;
+      o.reach += .21*up*(1-up) - .046*up;
+    }
     const REACT = [.04, .18, .10, .27, .06, .21];
     const SETTLE = [.47, .43, .68, .51];
     const WALK = {check: [-1.8,-1.8,-1.45,2.154], debrief: [4.261,2.246,2.417,0], marshal: [11.653,8.031,2.358]};
@@ -344,6 +362,9 @@ const GarageData = (function () {
           o.yaw = s * -3;
         o.walkDistance = value(c.walk, travel, a.lin);
         let action = t;
+        const gunner = id==="pit" && a.prop==="gun";
+        const delay = gunner && !calm ? RELEASE[(i-2)/2] : 0;
+        if (gunner && t>1.848) action = reachClock(t,1.848,2.024,1.848+delay,2.098+delay);
         // Let the trailing pusher regain balance before signalling. Rejoin
         // the clip during the hold and lower the hand ahead of the lead.
         if (id === "pushout" && i === 1 && !calm && t >= 4.2)
@@ -375,6 +396,7 @@ const GarageData = (function () {
         o.brace = id === "pushout" && i < 2 ? (i ? -s : s) * Math.min(1, o.crouch * 10) : 0;
         o.seconds = seconds; o.calm = calm; o.prop = a.prop; o.door = 1;
         performancePose(o, id, i, t, s);
+        if (gunner) pitSignal(o,t,delay);
         if (c.grip) {
           // Retrace the two plants in reverse while backing away. Keep
           // a wide split stance through the hold, including reduced motion.
@@ -854,6 +876,14 @@ const GarageData = (function () {
         const a = out[i];
         GarageCrewMotion.draw(body, gfx, a.x, a.z, a.yaw, a, i, opts);
         if (!props || a.hold < 0.5) continue;
+        if (id === "pit" && a.prop === "gun" && a.open > 0) {
+          // Only the race release breaks the two-handed grip. Follow the
+          // low glove, 22 cm from centre less the gun's 13.5 cm grip inset.
+          const arm = a.signalArm, x = -.085*arm*a.open, z = a.reach-arm*a.swing;
+          const cos = Math.cos(a.yaw), sin = Math.sin(a.yaw);
+          put(props, gfx, props.gun, a.x+cos*x+sin*z, a.handY-arm*a.offset, a.z-sin*x+cos*z, a.yaw, parent, opts);
+          continue;
+        }
         const c = Math.cos(a.yaw), s = Math.sin(a.yaw), hx = a.x + s * a.reach, hz = a.z + c * a.reach;
         if (id==="tyrepull" && i<4 && props.blanket) {
           const grip=ramp((t-(i===0 ? 1.09 : i===1 ? 1.29 : i===2 ? 1.74 : 1.96))/.37);

@@ -379,7 +379,12 @@ var RaceEngineer = (function () {
       const v = Math.max(1, c.speed || 1), lap = c.lap || 0;
       // the gap's divisor: the HUD's floor (0.26 x vTop), so a car at a standstill reads the same gap
       const vg = Math.max(c.speed || 0, (G.vTop?.() ?? 80) * .26);
-      const lapsToStop = !noStop && nextAt != null ? nextAt - lap : null;
+      // toFlag: a lapped car's count ends at the leader's flag (#16150); on the grid (lap 0) it is the race, not one more.
+      const toFlag = Math.min(lapsTarget || 0, AiPitWall.lapsRemaining(c, lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total));
+      // A stop on or past that last lap is never made (#16161, as PitStrategy.planInfo), unless the car owes its second compound.
+      const pastFlag = nextAt != null && lapsTarget > 0 && Math.max(0, nextAt - Math.max(1, lap)) + 1 >= toFlag
+        && !(pits && pits.twoCompoundApplies && pits.twoCompoundApplies() && SportingRegs.compoundShort(c.tyreLog));
+      const lapsToStop = !noStop && nextAt != null && !pastFlag ? nextAt - lap : null;
       const lossM = pit && pit.lossS != null ? pit.lossS * (lapS > 0 && G.track ? G.track.total / lapS : v) : 0;
       let ahead = null, aheadGap = Infinity, threat = null, threatGap = Infinity, rejoin = lapsToStop === 1 && lossM > 0 ? "" : null, rejoinProg = Infinity;
       // THE THREAT is HudStrategy.behindThreat, the STRATEGY panel's COVER rule (#14135 P6): one predicate,
@@ -424,8 +429,6 @@ var RaceEngineer = (function () {
       out.ahead = noStop ? null : ahead; out.aheadGap = ahead ? aheadGap : null;
       out.setLaps = tyres.lapsLeft ? tyres.lapsLeft(c) : null;
       // + this lap: the stop ends lap nextAt, BOX BOX BOX at lapsToStop 0 (#10306)
-      // toFlag: a lapped car's count ends at the leader's flag (#16150); on the grid (lap 0) it is the race, not one more.
-      const toFlag = Math.min(lapsTarget || 0, AiPitWall.lapsRemaining(c, lapsTarget, G.ranked && G.ranked[0], G.track && G.track.total));
       out.stintLeft = noStop ? null : lapsToStop != null ? Math.min(lapsToStop + 1, toFlag) : toFlag;
       out.marginS = pit ? pit.marginS : null;
       out.axle = wear >= AXLE_MIN_WEAR && c.tyreWearF != null ? Math.abs(c.tyreWearF - c.tyreWearR) / wear : 0;
@@ -448,7 +451,7 @@ var RaceEngineer = (function () {
       // …and a stop still to make: a planned one, or a set that cannot reach
       // the flag. With neither, "box under the caution" is a stop the race
       // does not need, however cheap.
-      const stopDue = (lapsToStop != null && lapsToStop + 1 < toFlag)   // a stop at or past the flag is never made
+      const stopDue = lapsToStop != null
         || (out.setLaps != null && lapsTarget > 0 && out.setLaps + 0.5 < toFlag);
       out.cheapStop = !noStop && stopDue && b.cheap;
       out.wet = wantTread > 0;

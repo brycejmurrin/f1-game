@@ -246,7 +246,7 @@ const blockedSlot = (f, i) => {
   return v > GameStore.CAREER_V ? "newer" : null;
 };
 const unsupportedSlot = (f, i) => blockedSlot(f, i) != null;
-// #16044 V1: written by a newer build at this version. This build plays its filtered copy but never writes over it.
+// #16044 V1: a newer build's career for a team this build lacks. It plays a re-teamed copy but never writes over it.
 const foreignSlot = (f, i) => SaveMigrate.foreignIds(store.get(slotKey(f, i), null));
 const heldSlot = (f, i) => unsupportedSlot(f, i) || foreignSlot(f, i);
 const newerSave = () => !!career && foreignSlot(slotFlavour, slotIdx);
@@ -1801,9 +1801,11 @@ function acceptOffer(i, reviewed) {
     // installed the new bans, which would write DEFAULT parts into owned/fitted.
     career.owned = preview.owned.slice();
     career.fitted = { ...preview.fitted };
+    SaveMigrate.dropKept(career, "owned", "fitted");   // research stays with the old team, unknown ids too (#16165)
   }
   career.deal = SaveMigrate.cloneJson(preview.deal);
   career.offers = [];
+  SaveMigrate.dropKept(career, "offers");
   settleTalksAccept(team.id);
   if (!keep(before)) return null;
   Log.info("game", `Career.acceptOffer team=${team.id} years=${o.years}`);
@@ -1874,6 +1876,7 @@ function retire() {
   if (seasonDone() && career.results.length) { archiveSeason(driverStandings(), teamStandings()); career.results = []; }
   career.ended = { reason: "retired", year: career.year };
   career.offers = [];
+  SaveMigrate.dropKept(career, "offers");
   sealing = true;
   try { return keep(before); } finally { sealing = false; }
 }
@@ -2022,6 +2025,7 @@ function rolloverApply() {
   if (career.flavour === "myteam" && career.deal && teamOf(career.team))
     career.deal.goal = goalFor(teamOf(career.team), ambitionOf(career.deal), career.year);
   career.offers = career.deal?.left > 0 ? [] : makeOffers(mv);
+  SaveMigrate.dropKept(career, "offers");   // last winter's
   lockTalksOffer();
 
 

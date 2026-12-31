@@ -1035,3 +1035,36 @@ test("a car two laps down on lap 48 of 50 counts the laps it will really run", (
   assert.equal(read(2, { pitPlan }).stintLeft, 1);
   assert.equal(read(2, { pitPlan }).cheapStop, false);
 });
+
+// #16161: a stop planned on or past a lapped car's real last lap is never made, so it is never called.
+test("#16161: no box call for a stop on or past a lapped car's own last lap", () => {
+  const T0 = 5386;
+  const { E: E2, T: T2 } = load({ extra: ["js/race/sporting-regs.js"] });
+  const calls = ({ lap, stop, down = 2, rule = false }) => {
+    const said = [];
+    const tyres = T2.create({ lapsTarget: 50, track: { total: T0, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60, raceWeather: "dry" });
+    tyres.setLevel("real");
+    const c = carOn(tyres, { life: 0.7, lap: lap - 3, prog: (lap - 0.8) * T0, pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [stop] } });
+    const leader = { code: "VER", lap: lap + down, prog: (lap - 0.5 + down) * T0, lastLap: 90, speed: 60 };
+    const G = { tyres, raceWeather: "dry", lapsTarget: 50, track: { total: T0, def: {} }, cars: [leader, c], ranked: [leader, c],
+      cautionInfo: () => ({ level: 0 }), cautionLevel: () => 0, announce: (msg) => { said.push(msg); return true; },
+      pits: { estimate: () => null, lastCue: () => null, twoCompoundApplies: () => rule } };
+    const eng = E2.create(G);
+    for (let i = 0; i < 40; i++) eng.update(c, 1);
+    return said.filter((m) => /^BOX/.test(m)).map((m) => m.split(" — ")[0]);
+  };
+  // Two laps down: the leader's lap 50 is this car's lap 48.
+  for (const [lap, stop] of [[47, 48], [48, 48], [48, 49]]) assert.deepEqual(calls({ lap, stop }), [], `lap ${lap}, stop ${stop}`);
+  // A stop before that lap keeps both calls, and so does the lead lap.
+  assert.deepEqual(calls({ lap: 46, stop: 47 }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 47, stop: 47 }), ["BOX BOX BOX"]);
+  assert.deepEqual(calls({ lap: 47, stop: 48, down: 0 }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 48, stop: 48, down: 0 }), ["BOX BOX BOX"]);
+  // On the grid (lap 0) the race is all still to run: a stop on its last lap but one stands.
+  const grid = sessionFor({ laps: 2 });
+  const g = Object.assign(carOn(grid.tyres), { lap: 0, pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [1] } });
+  assert.equal(grid.eng.senseOf(g).lapsToStop, 1);
+  // One dry compound run and the rule on: the stop is still owed, and still called.
+  assert.deepEqual(calls({ lap: 47, stop: 48, rule: true }), ["BOX NEXT LAP"]);
+  assert.deepEqual(calls({ lap: 48, stop: 48, rule: true }), ["BOX BOX BOX"]);
+});

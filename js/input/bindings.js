@@ -278,6 +278,7 @@ const InputBindings = (function () {
       { id: "recover",   label: "RECOVER",     def: [10, null] },
       { id: "radio",     label: "RADIO CHECK", def: [13, null] },   // d-pad down (13); ACTIVE AERO is its own row (12)
       { id: "mirror",    label: "MIRROR",      def: [null, null] },   // every standard button is taken; bind one on CONTROLS
+      { id: "tearOff",   label: "TEAR-OFF",    def: [null, null] },   // the same
       { id: "pause",     label: "PAUSE",       def: [9, null] },
     ];
     // The d-pad's left/right are the digital STEER axis, not bindings — the same

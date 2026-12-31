@@ -168,7 +168,16 @@ export function readIssueComments(repo, n, opts = {}) {
  *  #10799); the colon keeps a plain "Cursor …" sentence of Bryce's his. The line-start alternatives anchor to the
  *  body's first line (no `m` flag, #11486): a `decision: …` of his whose LATER line starts "orchestrator" or "Grok"
  *  stays his. The footer alternative matches anywhere. */
-export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*cursor:(?:bc-[\w-]+)?|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/i;
+export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok|Antigravity)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*cursor:(?:bc-[\w-]+)?|^\s*antigravity:(?:[\w.-]+)?|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/i;
+/** An opening ```bus fence whose FROM: names an agent host (#15967: Grok bus posts carry no footer/app mark).
+ *  Anchored to the body's start without `m`, preserving #11486 so a quoted bus fence later in Bryce's comment stays his. */
+const OPENING_BUS_FENCE_RE = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/;
+const AGENT_BUS_FROM_RE = /^[ \t]*FROM[ \t]*:[ \t]*(?:grok|claude|codex|cursor|antigravity):/im;
+/** True when the comment opens with a ```bus fence from an agent host (#15967). Pure. */
+export const isAgentBusComment = (c) => {
+  const m = OPENING_BUS_FENCE_RE.exec(String(c?.body || ""));
+  return !!m && AGENT_BUS_FROM_RE.test(m[1]);
+};
 /** An agent's comment shadows an owner-looking event from SHADOW_LEAD_MS before it to SHADOW_WINDOW_MS after it: an
  *  agent logs its act right after (or just before) the write, while Bryce often taps a minute after an agent's ask,
  *  which must stay his. Also the window after an app-made create in which a label is the create's script. */
@@ -179,8 +188,8 @@ export const BURST_WINDOW_MS = 2_000;
 
 const msOf = (x) => Date.parse(x?.created_at || "") || 0;
 
-/** Is this comment an agent's: written through any app, or carrying an agent signature? Pure. */
-export const isAgentComment = (c) => !!c && (!!c.performed_via_github_app || AGENT_SIGNATURE_RE.test(String(c.body || "")));
+/** Is this comment an agent's: written through any app, carrying an agent signature, or opening with an agent bus fence? Pure. */
+export const isAgentComment = (c) => !!c && (!!c.performed_via_github_app || AGENT_SIGNATURE_RE.test(String(c.body || "")) || isAgentBusComment(c));
 
 /** The agent's comment that shadows this event (SHADOW_LEAD_MS before it to SHADOW_WINDOW_MS after it), or null. Pure. */
 export function shadowComment(evt, comments) {

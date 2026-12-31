@@ -140,7 +140,7 @@ function pair(opts = {}) {
   }, { now: () => clock.t, heartbeat: false, vibrate: opts.phoneHaptics === false ? undefined : (ms) => phone.buzz.push(ms), onHud: (h) => phone.huds.push(h) });
   let closed = 0;
   const dash = { value: null };   // what the desktop's sampler returns (null = nothing to send)
-  const link = PhonePad.link(hostEnd, { input: desk.Input, pump: false, now: () => clock.t, hud: () => dash.value, onClose: () => { closed++; } });
+  const link = PhonePad.link(hostEnd, { input: desk.Input, pump: false, now: () => clock.t, hud: () => dash.value, films: opts.films, onClose: () => { closed++; } });
   // One frame: the phone sends, the wire carries, the desktop pumps, and the
   // game loop reads steer() — the read is what advances the slew, exactly as
   // js/game.js reads Input.steer() once per frame.
@@ -803,6 +803,36 @@ test("local gyro reacquires steering after a phone expires or disconnects", asyn
     assert.ok(Input.tiltActive());
     assert.ok(Input.steer() < -0.6, "fresh local readings restore local tilt steering");
   }
+});
+
+test("the visor's films reach the phone as dash bits, only for a page that asked (#16174)", () => {
+  let films = null;
+  const { phone, frame, dash, session, Input } = pair({ films: () => films });
+  dash.value = { state: "race", flags: PhonePad.DASH.otArmed | PhonePad.DASH.otOn };
+  const bits = (n) => { films = n; for (let i = 0; i < 12; i++) frame(); return phone.huds.at(-1).flags; };
+  const base = dash.value.flags, D = PhonePad.DASH;
+  assert.equal(bits(null), base, "no visor in view");
+  assert.equal(bits(3), base | D.tear);
+  assert.equal(bits(0), base | D.tear | D.tearEmpty, "none left");
+  assert.equal(bits(null), base, "the caller's own dash object is not written to");
+  assert.equal(session.event("tearOff") !== false, true);
+  for (let i = 0; i < 4; i++) frame();
+  assert.equal(Input.consumeTearOff(), true, "the phone's press");
+  assert.equal(Input.consumeTearOff(), false, "once");
+
+  // A page from before TEAR clamps flags to 16 bits, so a higher bit would light every cue it has.
+  const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 0 });
+  padEnd.pump(0); hostEnd.pump(0);
+  const got = [];
+  padEnd.onMessage((channel, data) => { if (channel === NetTransport.STATE) got.push(hudFrom(data).flags); });
+  const link = PhonePad.link(hostEnd, { input: bootInput().Input, pump: false, now: () => 0, films: () => 3, hud: () => dash.value });
+  try {
+    const old = JSON.parse(PhonePadCodec.encodeHello("pad", false, true, undefined, true));
+    delete old.tear;
+    padEnd.send(NetTransport.EVENT, JSON.stringify(old));
+    link.pump(); padEnd.pump(0);
+    assert.deepEqual(got, [base]);
+  } finally { link.close(); }
 });
 
 test("the dash reaches the phone ~15 Hz on the unreliable channel and paints the wheel's LCD", () => {

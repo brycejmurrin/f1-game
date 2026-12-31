@@ -39,6 +39,7 @@ function device(disk = {}, globals = {}, { loadMastery = true, acceptWrite } = {
   if (loadMastery) vm.runInContext(read("js/race/mastery-store.js"), ctx, { filename: absSrc("js/race/mastery-store.js") });
   ensureM4(ctx);
   vm.runInContext(read("js/ui/progress-backup.js").replace(/^const\b/m, "var"), ctx, { filename: absSrc("js/ui/progress-backup.js") });
+  vm.runInContext(read("js/car/ghost-share.js").replace(/^const GhostShare\b/m, "var GhostShare"), ctx, { filename: absSrc("js/car/ghost-share.js") });
   const GameStore = vm.runInContext("GameStore", ctx);
   const disk1 = (k) => { const v = map.get("apex26." + k); return v === undefined ? undefined : JSON.parse(v); };
   const P = ctx.ProgressBackup, plain = (v) => JSON.parse(JSON.stringify(v));   // results cross the VM realm
@@ -48,7 +49,12 @@ const viaFile = (bag) => JSON.parse(JSON.stringify(bag));
 
 function trace(time, n = 10) {
   const t = [], s = [], x = [];
-  for (let i = 0; i < n; i++) { t.push(+(time * i / (n - 1)).toFixed(3)); s.push(i * 50); x.push(0.5); }
+  // At most 5 km, so the average speed is a car's; x is padded so an entry keeps the JSON size of a 50 m step.
+  const step = Math.min(50, 5000 / (n - 1));
+  for (let i = 0; i < n; i++) {
+    t.push(+(time * i / (n - 1)).toFixed(3)); s.push(Math.floor(i * step));
+    x.push(+("0.5" + "1".repeat(String(i * 50).length - String(s[i]).length)));
+  }
   return { time, t, s, x, _used: 1 };
 }
 const SEASON = { v: 1, rounds: ["bahrain", "jeddah", "monza"], laps: 5, sprint: false, quali: true };
@@ -185,6 +191,28 @@ test("hostile or broken values are refused, never written", () => {
   assert.equal(b.P.ghostOk(trace(80)), true);
   const backwards = trace(80); backwards.t[3] = 0;
   assert.equal(b.P.ghostOk(backwards), false, "a trace whose clock runs backwards is no ghost");
+});
+
+test("#16069: an imported ghost meets the share link's bounds, or the player's own ghost stays", () => {
+  const LIST = [{ id: "monza", lengthKm: 5.793 }];
+  const lap = (time, len = 5793) => ({ time, t: Array.from({ length: 10 }, (_, i) => time * i / 9), s: Array.from({ length: 10 }, (_, i) => len * i / 9), x: Array(10).fill(0.5) });
+  const mine = lap(82), cls = 'v2:monza:{"a":1}';
+  const fakes = {
+    "a claimed time the trace does not reach": { ...lap(80), time: 0.5 },
+    "a whole lap in 20 s": lap(20),
+    "a trace shorter than the circuit": lap(60, 3000),
+    "a car 500 m off the line": { ...lap(80), x: Array(10).fill(500) },
+  };
+  for (const [what, fake] of Object.entries(fakes)) {
+    const b = device({ "ghost.v1": { monza: mine, [cls]: mine } }, { Tracks: { LIST } });
+    assert.deepEqual(b.P.apply(viaFile({ ghosts: { monza: fake, [cls]: fake } })), { applied: 0, skipped: 0, rejected: 2, failed: 0 }, what);
+    assert.deepEqual(b.disk("ghost.v1"), { monza: mine, [cls]: mine }, what);
+  }
+  const b = device({ "ghost.v1": { monza: mine } }, { Tracks: { LIST } });
+  assert.equal(b.P.apply(viaFile({ ghosts: { monza: lap(81) } })).applied, 1);
+  assert.equal(b.disk("ghost.v1").monza.time, 81, "a real faster lap still wins");
+  const out = device({ "ghost.v1": { monza: mine, [cls]: lap(20) } }, { Tracks: { LIST } }).P.collect();
+  assert.deepEqual(Object.keys(out.ghosts), ["monza"], "a file never carries a ghost an import refuses");
 });
 
 test("imported ghosts never push the store past the 512 KiB ghost budget", () => {
