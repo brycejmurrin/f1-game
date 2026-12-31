@@ -348,6 +348,7 @@ const ReplayBroadcast = (function () {
     /** The director has the picture: AUTO and not waiting out a viewer's choice. */
     function autoOn() { return on && auto && !viewerOwnsPicture(); }
 
+    const headAria = (txt) => (txt ? txt + ". " : "") + (mode === "gap" ? "Timing tower: show intervals between drivers" : "Timing tower: show gaps to leader");
     function buildTower(want) {
       const el = typeof document !== "undefined" ? document.getElementById("bc-tower") : null;
       if (!el || !want) return;
@@ -355,7 +356,7 @@ const ReplayBroadcast = (function () {
       head = document.createElement(live ? "div" : "button"); head.className = "bc-head";
       if (!live) {
         head.type = "button";
-        head.setAttribute("aria-label", "Timing tower: show intervals between drivers");
+        head.setAttribute("aria-label", headAria(""));
       }
       tower.appendChild(head);
       listEl = document.createElement("ol"); listEl.className = "bc-rows";
@@ -366,7 +367,7 @@ const ReplayBroadcast = (function () {
         if (t && t.dataset.code) { if (replay.follow?.(t.dataset.code)) manual(); return; }
         if (e.target && e.target.closest && e.target.closest(".bc-head")) {
           mode = mode === "gap" ? "interval" : "gap"; towerT = 0;
-          head.setAttribute("aria-label", mode === "gap" ? "Timing tower: show intervals between drivers" : "Timing tower: show gaps to leader");
+          head.setAttribute("aria-label", headAria(head.textContent));
         }
       };
       if (!live) tower.addEventListener("click", clickBound);
@@ -404,7 +405,10 @@ const ReplayBroadcast = (function () {
       for (let i = 0; i < rows.length; i++) if (!rows[i].out) { L = rows[i]; break; }
       const headText = "LAP " + Math.min(total, Math.max(1, ((L && L.lap) | 0) + 1)) + "/" + total
         + (live ? " · ORDER" : mode === "interval" ? " · INTERVAL" : " · GAP");
-      if (head.textContent !== headText) head.textContent = headText;
+      if (head.textContent !== headText) {
+        head.textContent = headText;
+        if (!live) head.setAttribute("aria-label", headAria(headText));
+      }
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
         const e = rowEl(i);

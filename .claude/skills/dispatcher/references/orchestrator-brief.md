@@ -202,7 +202,9 @@ evidence, run the check, ask a read-only subagent when the question is wide), pi
 comment starting `Orchestrator pick (<option>) under Bryce's grant (2026-12-07 21:44Z): <why, with evidence>`, then
 `send_message` the owner. Cite the pick in the PR. Still Bryce's alone: `hold`, merges, `config-ok` on a PROTECTED
 path, secrets and tokens, acts on his device, a ratchet raise over its budget, and anything he reserved by name; those
-go to him (§Durable state) in one list, first line first, each a link and the exact `decision:` line or label. His
+go to him (§Durable state) in one list, first line first, each a link and the exact `decision:` line or label. **Retro
+rows:** within a day of a retro's report, one comment on the retro gives every ranked row one answer: launched (the
+issue), asked (the Needs item), or dropped with a reason (#16007 row 5: none of #15874's four rows had one). His
 answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6).
 
 ## While workers run
@@ -225,6 +227,8 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   (a nudge woke one mid-floor into a red commit, row 15).
 - Messages reach a busy worker when its turn ends (median 0.3 min, p90 7.5, max 78). Send a hold or stop with
   priority "now", name its exceptions in the same message, and expect a push to cross it.
+- **You route fixes, you do not write them** (#15874 row 3: 14 code pushes and 21 compactions in 9.6 h): one that needs
+  a local floor goes to its live owner by message, otherwise to a worker; a one-commit fix may stay with you.
 - Never push to, flip or label a live owner's PR, nor edit its body beyond ticking a Plan line: message the owner.
   What you may do unasked and report after: AGENTS.md §Coordination.
 - Edit an issue or PR body (a groom, the Plan, the Needs list) only through `node tools/ci/gh-body.mjs` (`--prepend`
@@ -317,5 +321,5 @@ so it reaches Bryce within ~30 min; his answer comes back as his own `decision:`
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
 launch spec and HOW (incl. the HOW 4b reconcile): skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md). Act on a `RED` or `SENTINEL`
 line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
-by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged: the seat is the one executor of shepherd-pass judgements, message-woken with no hourly backstop, and you never run agent `shepherd-pass` inline.
+by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged (idle over 1 h with a large history: replace it first, its §Health): the seat is the one executor of shepherd-pass judgements, message-woken with no hourly backstop, and you never run agent `shepherd-pass` inline.
 Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: skill fleet [§Session names](../../fleet/SKILL.md#session-names).

@@ -2,10 +2,16 @@
 //
 // The census (tools/perf/vm-alloc-census.mjs) measures a whole race frame; this measures ONE function in
 // isolation, so a fix gets a test that fails before it and passes after. A child
-// `node --expose-gc --max-semi-space-size=64` (room for small allocations; the flags cannot leak into the
-// runner) evaluates `setup` (a JS source whose completion value is the function to call), warms it WARM
-// times so the JIT has tiered, gc()s twice, then reads used_heap_size around N calls. A window with a GC
-// inside it is reported (gcInside), never retried silently.
+// `node --expose-gc --max-semi-space-size=64 --no-concurrent-recompilation` (room for small allocations; the
+// flags cannot leak into the runner) evaluates `setup` (a JS source whose completion value is the function to
+// call), warms it WARM times so the JIT has tiered, gc()s twice, then reads used_heap_size around N calls.
+//
+// Same answer on a busy machine (#15986): V8 optimises on a background thread, and when that thread is starved
+// the window opens on unoptimised code, which allocates (31 B a call for code that allocates none) and brings a
+// collection. --no-concurrent-recompilation compiles on the main thread, so WARM calls tier it at any load.
+// A window with a collection inside has no usable reading: it is thrown away and measured again, up to WINDOWS
+// times. The FIRST clean window is the answer, not the lowest: a list that grows on every call reallocates only
+// now and then, and the lowest window would hide it. No clean window: gcInside is true and the caller must fail.
 //
 //   const r = allocPerCall(`(() => { const w = make(); return () => w.tick(); })()`, { prelude: [file] });
 //   r.bytesPerCall   // floor(heap delta / N)
@@ -24,32 +30,41 @@ const fn = vm.runInContext(a.setup, ctx);
 function run(n) { for (let i = 0; i < n; i++) fn(i); }
 run(a.warm);
 const used = () => v8.getHeapStatistics().used_heap_size;
-global.gc(); global.gc();
-used();  // Prime heap-statistics bookkeeping after collection, outside the baseline.
-const start = performance.now();
-const b0 = used();
-run(a.n);
-const b1 = used();
-const end = performance.now();
-// Node queues native GC entries after this synchronous turn. Drain entries
-// still pending delivery as well as those the observer already received.
-setImmediate(() => {
-  gcs.push(...obs.takeRecords());
-  obs.disconnect();
-  const gcInside = gcs.some(e => e.startTime < end && e.startTime + e.duration > start);
-  process.stdout.write("\n" + JSON.stringify({ delta: b1 - b0, gcInside }) + "\n");
-});
+function measure(left) {
+  gcs.length = 0;
+  global.gc(); global.gc();
+  used();  // Prime heap-statistics bookkeeping after collection, outside the baseline.
+  const start = performance.now();
+  const b0 = used();
+  run(a.n);
+  const b1 = used();
+  const end = performance.now();
+  // Node queues native GC entries after this synchronous turn. Drain entries
+  // still pending delivery as well as those the observer already received.
+  setImmediate(() => {
+    gcs.push(...obs.takeRecords());
+    const gcInside = gcs.some(e => e.startTime < end && e.startTime + e.duration > start);
+    if (gcInside && left > 1) return measure(left - 1);
+    obs.disconnect();
+    process.stdout.write("\n" + JSON.stringify({ delta: b1 - b0, gcInside, windows: a.windows - left + 1 }) + "\n");
+  });
+}
+measure(a.windows);
 `;
 
-/** Measure bytes per call of the function `setup` evaluates to. `prelude`: absolute paths of IIFE files to load first. */
+const WINDOWS = 5;
+
+/** Measure bytes per call of the function `setup` evaluates to. `prelude`: absolute paths of IIFE files to load first.
+ *  `gcInside`: true when all WINDOWS windows had a collection inside, so `bytes` is void. `windows`: how many were measured. */
 export function allocPerCall(setup, { prelude = [], warm = 20000, n = 20000 } = {}) {
   for (const f of prelude) readFileSync(f);   // fail here, not in the child, on a bad path
-  const r = spawnSync(process.execPath, ["--expose-gc", "--max-semi-space-size=64", "-e", CHILD, JSON.stringify({ setup, prelude, warm, n })],
+  const r = spawnSync(process.execPath, ["--expose-gc", "--max-semi-space-size=64", "--no-concurrent-recompilation", "-e", CHILD,
+    JSON.stringify({ setup, prelude, warm, n, windows: WINDOWS })],
     { encoding: "utf8", timeout: 120000 });
   const line = String(r.stdout || "").trim().split("\n").pop();
   if (r.status !== 0 || !line || !line.startsWith("{")) throw new Error(`alloc-per-call child failed (${r.status}):\n${String(r.stderr || "").slice(-2000)}`);
-  const { delta, gcInside } = JSON.parse(line);
-  return { bytes: delta, bytesPerCall: Math.floor(Math.max(0, delta) / n), gcInside };
+  const { delta, gcInside, windows } = JSON.parse(line);
+  return { bytes: delta, bytesPerCall: Math.floor(Math.max(0, delta) / n), gcInside, windows };
 }
 
 /** Setup-source prefix for audio cases: a Web Audio stub (`ctx`) whose params allocate nothing per aim, and

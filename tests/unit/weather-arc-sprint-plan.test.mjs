@@ -91,7 +91,10 @@ test("segAt under a local shower allocates no param object or comparator per cal
   const { ctx, wa } = b;
   const params = new Set(), cmps = new Set();
   const RC = ctx.RainCells;   // frozen: weather-arc reads the global at call time, so wrap the module instead
-  ctx.RainCells = Object.assign({}, RC, { segWet: (p, frac, t) => { params.add(p); return RC.segWet(p, frac, t); } });
+  ctx.RainCells = Object.assign({}, RC, {
+    segWet: (p, frac, t) => { params.add(p); return RC.segWet(p, frac, t); },
+    grid: (p, rs, t, out, m) => { params.add(p); return RC.grid(p, rs, t, out, m); },   // the per-step refill (#15005)
+  });
   ctx.__cmps = cmps;
   vm.runInContext(`(() => { const s = Array.prototype.sort; Array.prototype.sort = function (f) { if (f) __cmps.add(f); return s.call(this, f); }; })()`, ctx);
   let calls = 0;

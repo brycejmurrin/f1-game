@@ -6,6 +6,33 @@ const HudLayoutPack = (function () {
    *  axes. Every HUD caller asks this one and keeps its own null / width > 0 / hidden guard. */
   const rectsHit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
+  /** What decides an element's painted box, read with no layout and no style flush (#15005 R2-31, R2-32): its own
+   *  attributes (class, style, hidden, data-*), its children's (less style, a bar's fill, and aria-*), every deeper
+   *  descendant's class and hidden, and its words with every digit as 0 (tabular figures). null = cannot tell (a bare harness). */
+  function nodeShape(el) {
+    if (!el) return "-";
+    if (!el.attributes || !el.children || !el.getElementsByTagName) return null;
+    let s = el.isConnected ? "" : "x";
+    for (const a of el.attributes) s += a.name + "=" + a.value + ";";
+    for (const c of el.children) {
+      s += "/";
+      for (const a of c.attributes) if (a.name !== "style" && !a.name.startsWith("aria-")) s += a.name + "=" + a.value + ";";
+    }
+    for (const d of el.getElementsByTagName("*")) s += (d.hasAttribute("hidden") ? "!" : ",") + (d.getAttribute("class") || "");
+    return s + "#" + (el.textContent || "").replace(/\d/g, "0");
+  }
+  /** nodeShape of <html>, <body> and every node of `els`, joined; `skip` strips what the caller knows moves none of them. */
+  function pageShape(doc, els, skip) {
+    let s = "";
+    for (const el of [doc.documentElement, doc.body]) {
+      if (!el || !el.attributes) return null;
+      for (const a of el.attributes) s += a.name + "=" + a.value + ";\n";
+    }
+    s = s.replace(skip, "");
+    for (const el of els) { const n = nodeShape(el); if (n === null) return null; s += "|" + n; }
+    return s;
+  }
+
   /** Lookups of the fixed HUD nodes, kept between clearance passes (#15641). Kept answers are dropped when the live
    *  element count changes, a node leaves the document, or a list is no longer in document order (a re-parent). Only for
    *  selectors on ids and classes nothing toggles: never the data-hl* lists. A miss is asked again every time, and a
@@ -259,13 +286,23 @@ const HudLayoutPack = (function () {
   }
   const clearMemo = {
     same(W, H) { if (_sig === null) return false; const s = placementSig(W, H); return s !== null && s === _sig; },
-    mark(W, H) { _sigEls = null; _sig = placementSig(W, H); },
-    drop() { _sig = null; },
+    mark(W, H) { _sigEls = null; _sig = placementSig(W, H); _quiet = quietKey(W, H); },
+    drop() { _sig = null; _quiet = null; },
   };
+  // The follow-up packs (two frames and 120 ms after a fit) mostly find nothing changed, and paid a rect per node on
+  // a layout the HUD's text writes had dirtied to learn it (#15005 R2-32). The same nodes by nodeShape: equal = no
+  // readout or obstacle changed since the last mark, so there is nothing to measure. Any difference measures as before.
+  let _quiet = null;
+  function quietKey(W, H) {
+    if (_sig === null || !_sigEls) return null;
+    const s = pageShape(doc, _sigEls, /--hud-fit-stamp[^;]*;/);
+    return s && W + "x" + H + "|" + _all.length + "|" + (deps.shownKey ? deps.shownKey() : "") + "|" + s;
+  }
   function packNow() {
     if (!doc || typeof window === "undefined" || !vp()[0]) return;
     const [W, H] = vp();
-    if (clearMemo.same(W, H)) return;
+    if (_quiet !== null && _quiet === quietKey(W, H)) return;
+    if (clearMemo.same(W, H)) { _quiet = quietKey(W, H); return; }
     packPhone(W, H);
   }
   let _packFollow = 0, _packT = 0;
@@ -293,6 +330,10 @@ const HudLayoutPack = (function () {
   let _packMo = null, _packMoQ = 0;
   function watchPackUnhide() {
     if (_packMo || !doc || typeof MutationObserver !== "function") return;
+    // quietKey cannot see these two: a notch swap at the same W and H, and the visual viewport.
+    const stale = () => { _quiet = null; }, vv = window.visualViewport;
+    window.addEventListener?.("orientationchange", stale, { passive: true });
+    for (const e of ["resize", "scroll"]) vv?.addEventListener?.(e, stale, { passive: true });
     try {
       // #10710 C4: one pack per frame, before its paint, not one per mutation batch.
       _packMo = new MutationObserver(() => {
@@ -309,6 +350,6 @@ const HudLayoutPack = (function () {
     return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo };
   }
 
-  return { create, rectsHit, nodeTable };
+  return { create, rectsHit, nodeTable, pageShape };
 })();
 Object.freeze(HudLayoutPack);

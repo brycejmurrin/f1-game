@@ -91,9 +91,9 @@ test("PEER_HANDLERS maps each gameplay event to its one named handler", () => {
   });
   for (const ev of Object.keys(table)) assert.ok(ev in EV, ev + " is an EV name");
   // The dispatch is the table, not a name chain: no `name === EV.X` block remains
-  // in bindSession beyond the two gates (spectator, host rate).
+  // in bindSession.
   const bind = NETPLAY_SRC.slice(NETPLAY_SRC.indexOf("function bindSession("), NETPLAY_SRC.indexOf("function sendersOwnDriver("));
-  assert.deepEqual([...bind.matchAll(/name === EV\.(\w+)/g)].map((x) => x[1]), ["LAP", "STRATEGY", "MODEL"]);
+  assert.deepEqual([...bind.matchAll(/name === EV\.(\w+)/g)].map((x) => x[1]), []);
 });
 
 test("MODEL: an incompatible build ends a guest's session", () => {

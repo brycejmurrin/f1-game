@@ -69,12 +69,31 @@ function invalidateLaneRects() {
   _laneSafe = null;
   _laneKey = "";
   _laneWait = 0;
+  _fitted = false; _laneShape = _cardShape = null;
 }
 // fitHud's full pass: the boxes moved, the lane key did not.
-function dropLaneRects() { _laneRects = null; _laneSafe = null; }
+function dropLaneRects() { _laneRects = null; _laneSafe = null; _fitted = true; _laneShape = _cardShape = null; }
+// ONE MEASURE PER FIT (#15005 R2-31). A full fit measures the lane and the card, then changes the fit key, so the
+// tick's own passes below measured both again after its text writes. They now keep the fit's answer when nothing
+// that places those boxes changed in between, judged by HudLayoutPack.pageShape (no layout); null = measure.
+// _fitted: a fit measured since the last tick. The lane's own outputs move only the card, so they are left out.
+let _fitted = false, _laneShape = null, _cardShape = null;
+const LANE_OUT = /--(?:announce-lane-|radio-top-|hud-cluster-y|hud-fit-stamp)[^;]*;|\bhud-radio-top\b|data-radio-corner=[^;]*;/g;
+function clipperNodes() {
+  const out = [top(), els.hudSectors, els.minimap, els.flag, els.tyre, document.querySelector(".hud-gaps"), document.querySelector(".hud-bottom"),
+    node("hud-mirror"), node("hud-mirror-chip")];
+  for (const d of docks()) if (d) out.push(d, ...d.children);
+  return out;
+}
+const pageShape = (nodes, skip) => (typeof HudLayoutPack !== "undefined" ? HudLayoutPack.pageShape(document, nodes, skip) : null);
+const laneShape = () => pageShape(clipperNodes(), LANE_OUT);
+function cardShape() {
+  const a = node("announce"), s = pageShape([...clipperNodes(), a, els.hudLimits, els.btnCam, els.pausebtn, node("hud-gearbox"), node("hud-speed")], /--hud-fit-stamp[^;]*;/);
+  return s && s + "|" + (a ? a.textContent : "");
+}
 function laneRect(el) {
   if (!el || typeof el.getBoundingClientRect !== "function") return null;
-  if (!_laneRects) _laneRects = new Map();
+  if (!_laneRects) { _laneRects = new Map(); if (_fitted) _laneShape = laneShape(); }
   else if (_laneRects.has(el)) return _laneRects.get(el);
   _laneRectMisses++;   // cache miss → real getBoundingClientRect (test/probe surface)
   const r = el.getBoundingClientRect();
@@ -187,12 +206,14 @@ function announceLaneLayoutKey() {
 function announceLaneTick(root, force) {
   // Use the cached viewport (vpW/vpH), not window.innerWidth — a per-tick live
   // read defeats 5-perf F2 and forces layout on Android (#1395).
-  const k = announceLaneLayoutKey();
+  const k = announceLaneLayoutKey(), fitShape = _laneShape;
+  _laneShape = null; _fitted = false;
   // A forced refresh (jump / camera / probes) re-clips: it measures on the same tick.
   if (!force && k === _laneKey && --_laneWait > 0) return;
   // Key change or force → drop the rect cache. Same-key 3 s backstop keeps it
-  // (re-apply CSS vars from cached rects; 0 getBoundingClientRect).
-  if (force || k !== _laneKey) { _laneRects = null; _laneSafe = null; }
+  // (re-apply CSS vars from cached rects; 0 getBoundingClientRect), and so does a
+  // key changed by this tick's own fit, whose rects are still the painted ones.
+  if (force || (k !== _laneKey && !(fitShape && fitShape === laneShape()))) { _laneRects = null; _laneSafe = null; }
   _laneKey = k; _laneWait = 30;
   announceLane(root);
 }
@@ -321,7 +342,7 @@ function radioPaintedCollapse(root, flush = true) {
       // Re-budget that real row before hiding a call: a central gap may still fit.
       hToggle(document.body, "hud-radio-top", false); document.body.removeAttribute("data-radio-corner");
       for (const prop of ["--announce-lane-w", "--hud-clear-x", "--hud-clear-y"]) hUnstyle(annPaint, prop);
-      dropLaneRects(); announceLane(root, a);
+      _laneRects = null; _laneSafe = null; announceLane(root, a);
       a = annPaint.getBoundingClientRect();
       hitsControl = controls.some(hit);
     }
@@ -335,6 +356,7 @@ function radioPaintedCollapse(root, flush = true) {
       if (annPaint.toggleAttribute) annPaint.toggleAttribute("data-lane-collapsed", true);
       if (flush) void annPaint.offsetHeight;
     }
+    if (_fitted) _cardShape = cardShape();
   }
 }
 // PERF #2151: the 10 Hz call runs AFTER the tick's text writes, so its rect
@@ -350,10 +372,11 @@ function radioPaintedKey(root) {
     + "|" + a.className + (a.hasAttribute("data-lane-collapsed") ? "c" : "") + "|" + a.textContent + "|" + document.body.className;
 }
 function radioPaintedCollapseTick(root, force) {
-  const k = radioPaintedKey(root);
+  const k = radioPaintedKey(root), fitShape = _cardShape;
+  _cardShape = null;
   if (!k) { _rpcKey = ""; return; }   // A reopened card must be checked even if it repeats the last message.
   if (!force && k === _rpcKey && --_rpcWait > 0) return;
-  radioPaintedCollapse(root);
+  if (force || !fitShape || fitShape !== cardShape()) radioPaintedCollapse(root);   // else this tick's fit just checked these boxes
   _rpcKey = radioPaintedKey(root); _rpcWait = 30;
 }
 return {

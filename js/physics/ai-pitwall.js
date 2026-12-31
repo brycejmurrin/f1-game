@@ -59,6 +59,7 @@ var AiPitWall = (function () {
     // Only a stop the player has missed leaves it.
     if (plan.scripted) return world.persona !== "ai" && dropMissed(c, world.laps);
     const ai = world.persona === "ai";
+    if (!ai && c.pitArmed) return false;   // the stop is called: no "extend to lap 23" over BOX BOX (#16039)
     const wantTread = world.wantTread;
     const tyres = world.tyres;
     // The weather call owns a tread change; do not price a stint on the wrong set.
@@ -257,8 +258,12 @@ var AiPitWall = (function () {
     if (wetRun && !plan.scripted) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
     const wear = world.tyres.spent(c);
     // Scripted stops ignore rivals and cautions. An ordinary wall can react to a rival only once.
-    const near = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c, world) : null;
-    const temper = near ? AiStrategy.strategyTemper(c) : null;
+    // The temper first: pitNow gives a cover only to react >= REACT_MIN and an undercut only to attack >= ATTACK_MIN, so
+    // a driver with neither skips the field walk (and never latches _stuckFrom, which only the undercut reads).
+    const T = AiStrategy.STRAT.TEMPER;
+    let temper = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? AiStrategy.strategyTemper(c) : null;
+    if (temper && !(temper.react >= T.REACT_MIN || temper.attack >= T.ATTACK_MIN)) temper = null;
+    const near = temper ? rivalsOf(c, world) : null;
     if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
     else c._stuckFrom = null;
     const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * world.track.total;

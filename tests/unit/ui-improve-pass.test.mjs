@@ -1653,6 +1653,20 @@ test("AriaState re-syncs only the root a mutation landed in", () => {
   assert.equal(c2.getAttribute("aria-pressed"), "true");
 });
 
+test("AriaState speaks the camera and flyby editors' own readouts, not the raw step (#16015 R16)", () => {
+  const dom = makeDom({ readyState: "complete" }), root = dom.byId("flyby");
+  const rows = [["fb-u", "fb-u-val", "35", "0.035"], ["ct-cin-fovBias", "ct-cv-fovBias", "-5", "\u22125.0\u00b0"], ["ps-other", "ps-other-out", "3", "THREE"]].map(([id, outId, value, text]) => {
+    const label = dom.makeElement("label"), span = dom.makeElement("span"), out = dom.makeElement("b", outId), slider = dom.makeElement("input", id);
+    span.className = "tune-label"; slider.type = "range"; slider.setAttribute("type", "range"); slider.value = value; out.textContent = text;
+    span.append(out); label.append(span, slider); root.appendChild(label);
+    return slider;
+  });
+  dom.document.getElementById = () => null;   // the mini DOM would invent the missing "<id>-v" readout
+  const sb = uiSandbox(dom, { MutationObserver: class { observe() {} } });
+  vm.runInNewContext(src("js/ui/aria-state.js"), sb, { filename: absSrc("js/ui/aria-state.js") });
+  assert.deepEqual(rows.map((r) => r.getAttribute("aria-valuetext")), ["0.035", "\u22125.0\u00b0", null], "an unknown range keeps its own value");
+});
+
 test("AriaState scopes slider and option changes while discovering rebuilt groups", () => {
   const dom = makeDom({ readyState: "complete" }), root = dom.byId("pmsettings");
   const label = dom.makeElement("label"), slider = dom.makeElement("input", "local-volume"), out = dom.makeElement("b", "local-volume-v");
@@ -2847,4 +2861,17 @@ test("results head pins SHARE CARD beside the headline (grid, not row wrap)", ()
   assert.equal(decl(ov, `${head} > :not(#res-race-card)`, "grid-column"), "1");
   assert.equal(decl(ov, "#res-race-card", "grid-row"), "1", "SHARE CARD sits on the headline row");
   assert.equal(decl(ov, "#res-race-card", "grid-column"), "2");
+});
+
+test("a GRAPHICS row's grey note does not widen its label, so the arrows stay in the column (#16080)", () => {
+  const label = "#pm-panel-graphics .set-row > .tune-label";
+  const note = `${label} > [data-dep-reason]:not([hidden])`;
+  const settings = css("css/settings.css"), controls = css("css/settings-controls.css");
+  assert.equal(decl(settings, label, "flex-basis"), "max-content", "RESOLUTION still reserves its own text width");
+  assert.equal(decl(settings, label, "display"), "block", "a flex label adds the note's width to the name's");
+  assert.equal(decl(controls, note, "display"), "block", "the note takes its own line under the name");
+  assert.equal(decl(controls, note, "width"), "min-content", "the note asks for its longest word only");
+  assert.equal(decl(controls, note, "min-width"), "100%", "and still wraps across the whole label");
+  assert.equal(decl(controls, note, "overflow-wrap"), "break-word", "anywhere would split RESOLUTION mid-word");
+  assert.equal(decl(controls, "[data-dep-reason][hidden]", "display"), "none", "a hidden note stays hidden");
 });

@@ -32,8 +32,13 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
-let g = null;
-before(async () => { g = await createGame({ track: "monza" }); });
+let g = null, brakeSeen = null;   // brakeSeen: when set, called with each car's brake-planner input (AiDrive.brakeDecision)
+function onEval(file, ctx) {
+  if (file !== "js/physics/ai-drive.js") return;
+  const brakeDecision = ctx.AiDrive.brakeDecision;
+  ctx.AiDrive = Object.assign({}, ctx.AiDrive, { brakeDecision: (b) => { if (brakeSeen) brakeSeen(b); return brakeDecision(b); } });
+}
+before(async () => { g = await createGame({ track: "monza", onEval }); });
 after(() => { if (g) g.close(); });
 
 const LCAR = 4.8;          // js/game.js — car length in the (prog, x) collision plane
@@ -241,6 +246,72 @@ test("a standing start is a launch, not a procession — the grid pitch breaks i
   assert.ok(changes >= 6, `a procession: ${seen}`);
 });
 
+// #14976 R23: one reaction time for the whole field, or startCalm switched off, left every start test green.
+test("#14976 R23: at lights-out the sharp drivers move first, at the start and at a standing restart", async () => {
+  const game = await createGame({ track: "bahrain", carMeshes: false });
+  try {
+    const { apex: A, G } = game, AD = game.sandbox.AiDrive, traits = AD.traits;
+    // Half the field fully aware, half not at all: launchPlan's daily roll (±0.13 s) cannot bridge that.
+    const sharp = new Map(G.cars.map((c, i) => [c.code, i % 2 === 1]));
+    AD.traits = (c) => ({ ...traits(c), awareness: sharp.get(c.code) ? 1 : 0 });
+    A.seed(42);
+    A.headless(true);
+    await A.race("bahrain", "day", "dry", { laps: 3 });
+    const checkStart = (label) => {
+      assert.equal(G.state, "count", label);
+      for (let tick = 0; tick < 8 * 60 && G.state === "count"; tick++) A.step(DT, 1);
+      assert.equal(G.state, "race", `${label}: lights out`);
+      const green = G.raceT, ai = G.cars.filter((c) => !c.human), moved = new Map();
+      for (let tick = 0; tick < 90; tick++) {
+        A.step(DT, 1);
+        for (const c of ai) if (!moved.has(c) && c.speed > 0.5) moved.set(c, G.raceT - green);
+      }
+      assert.equal(moved.size, ai.length, `${label}: every AI left the line`);
+      const times = (want) => ai.filter((c) => sharp.get(c.code) === want).map((c) => moved.get(c));
+      const quick = times(true), slow = times(false);
+      assert.ok(quick.length >= 8 && slow.length >= 8, `control, ${label}: ${quick.length} sharp and ${slow.length} dull drivers`);
+      assert.ok(Math.max(...quick) < Math.min(...slow),
+        `${label}: the last sharp driver moved at ${Math.max(...quick).toFixed(2)} s, the first dull one at ${Math.min(...slow).toFixed(2)} s`);
+    };
+    checkStart("opening start");
+    A.step(DT, 240);
+    assert.equal(A.redFlag().state, "count");
+    checkStart("standing restart");
+  } finally { game.close(); }
+});
+
+test("#14976 R23: the opening calm spreads the field out on lap 1", async () => {
+  // Mean over 6-18 s of the median time gap between neighbours. `calm: false` swaps startCalm for a constant 0.
+  const lapOneGap = async (track, calm) => {
+    const game = await createGame({ track, carMeshes: false, onEval: (rel, ctx) => {
+      if (!calm && rel === "js/physics/ai-start.js") ctx.AiStart = Object.freeze({ ...ctx.AiStart, startCalm: () => 0 });
+    } });
+    try {
+      const { apex: A, G } = game;
+      A.seed(42);
+      A.headless(true);
+      await A.race(track, "day", "dry", { laps: 3 });
+      A.carRole(G.cars.findIndex((c) => c.isPlayer), { human: false });
+      for (let tick = 0; tick < 8 * 60 && G.state === "count"; tick++) A.step(DT, 1);
+      assert.equal(G.state, "race", `${track}: lights out`);
+      let sum = 0, n = 0;
+      for (let tick = 1; tick <= 18 * 60; tick++) {
+        A.step(DT, 1);
+        if (tick < 6 * 60 || tick % 30) continue;
+        const run = G.cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog);
+        const gaps = run.slice(1).map((c, k) => (run[k].prog - c.prog) / Math.max(c.speed, 5)).sort((a, b) => a - b);
+        sum += gaps[gaps.length >> 1]; n++;
+      }
+      return sum / n;
+    } finally { game.close(); }
+  };
+  for (const track of ["monza", "bahrain"]) {
+    const on = await lapOneGap(track, true), off = await lapOneGap(track, false);
+    const seen = `${track}: median gap ${on.toFixed(2)} s calm, ${off.toFixed(2)} s without`;
+    assert.ok(on > off * 1.4, seen);
+  }
+});
+
 test("standing-start AI produces no ERS thrust or drain before its reaction", async () => {
   const game = await createGame({ track: "bahrain", carMeshes: false });
   try {
@@ -402,6 +473,34 @@ test("scripted AI pace never rubber-bands; catch-up keeps start and lapping guar
   g.G.aiPace = "catchup"; a.step(1 / 60, 1);
   const lift = Math.min(on1, v2._vmaxNow) / off - 1;
   assert.ok(lift > 0.0015, `catch-up raised the top-speed target by only ${(lift * 100).toFixed(2)} %`);
+});
+
+// #14976 R22: the band's other half. EASY corners at 0.93 of the envelope, so a banded car has room to be lifted; the
+// planner input is read one tick apart, band on, off, on, so only the band moves.
+test("#14976 R22: catch-up lifts a chasing car's corner authority too", async () => {
+  const a = g.apex, keep = { difficulty: g.G.difficulty, aiPace: g.G.aiPace };
+  try {
+    g.G.difficulty = "easy"; g.G.aiPace = "catchup";
+    await g.race("monza", "day", "dry");
+    a.go();
+    for (let i = 0; i < 60 * 9; i++) a.step(1 / 60, 1);
+    assert.ok(g.G.raceT > 8, "past the catch-up start guard");
+    const car = g.G.cars.find((c) => !c.human);
+    const corner = (mode) => {
+      let seen = null;
+      g.G.aiPace = mode;
+      car.prog = g.G.player.prog - 600;
+      brakeSeen = (b) => { if (b.team === car.team && b.seat === car.seat) seen = b.diffCorner; };
+      a.step(1 / 60, 1);
+      brakeSeen = null;
+      assert.ok(seen > 0, `the brake planner ran for the car (${mode})`);
+      return { auth: seen, band: car._bandNow || 0 };
+    };
+    const on1 = corner("catchup"), off = corner("scripted"), on2 = corner("catchup");
+    assert.ok(on1.band > 0 && on2.band > 0 && off.band === 0, `control: band ${on1.band} / ${off.band} / ${on2.band}`);
+    const lift = Math.min(on1.auth, on2.auth) / off.auth - 1;
+    assert.ok(lift > 0.02, `catch-up raised the corner authority by only ${(lift * 100).toFixed(2)} %`);
+  } finally { brakeSeen = null; Object.assign(g.G, keep); }
 });
 
 // NO OVERTAKING UNDER VSC OR SAFETY CAR (FIA 2026 Sporting Regs). 16217f3c1: the
@@ -677,6 +776,27 @@ test("a human whose pace is never stamped (a net-owned rival) still has a pace: 
     g2.step(900);
     assert.ok(seen.length > 20, "AIs came up behind the parked human and judged him as a blocker: " + seen.length);
     assert.ok(seen.every((v) => v > 0), "blockerVmax = paceVmax(remote human) is never 0: min " + Math.min(...seen));
+  } finally { g2.close(); }
+});
+
+// #14976 R18: the car's own vmax says nothing about a human who drives slowly. The AI must judge the pace driven
+// (paceF); with `paceF` dropped from paceVmax only the `> 0` check above looked, and it stayed green.
+test("#14976 R18: the AI judges a slow human by the pace driven, not by the car's top speed", async () => {
+  const g2 = await createGame({ track: "monza", carMeshes: false });
+  try {
+    await g2.race("monza");
+    const A = g2.apex, p = g2.G.player, AD = g2.sandbox.AiDrive, orig = AD.otWant, seen = [];
+    let top = 0, dist = 0;
+    A.go(); A.headless(true);
+    AD.otWant = function (o) { if (o.other === p && g2.G.raceT > 15) seen.push(o.blockerVmax / p._vmaxNow); return orig.apply(this, arguments); };
+    for (let i = 0; i < 28 / DT; i++) {   // follows the road at 25 m/s in a car good for about 60
+      const q = A.probe();
+      A.act({ steer: Math.max(-1, Math.min(1, 2.2 * (Math.atan2(-q.x, 20) - q.angle))), throttle: p.speed < 25, brake: false }, DT, 1);
+      top = Math.max(top, p.speed); dist += p.speed * DT;
+    }
+    assert.ok(top < 0.5 * p._vmaxNow && dist > 400, `control: a slow but moving human (top ${top.toFixed(1)} of ${p._vmaxNow.toFixed(1)} m/s, ${dist.toFixed(0)} m)`);
+    assert.ok(seen.length > 100, `control: AIs came up behind the slow human (${seen.length} reads)`);
+    assert.ok(Math.max(...seen) < 0.9, `judged at up to ${(100 * Math.max(...seen)).toFixed(0)} % of the car's own top speed`);
   } finally { g2.close(); }
 });
 

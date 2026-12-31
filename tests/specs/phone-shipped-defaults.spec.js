@@ -23,7 +23,8 @@ const MENUS = [
   { id: "garage", open: async (p) => { await p.click("#mb-garage"); await p.waitForSelector("#carsetup:not([hidden]) #cs-category"); await p.waitForFunction(() => { const b = document.getElementById("cs-done"); return b && b.getBoundingClientRect().width > 0; }, null, { polling: 100 }); await picker(p); },
     ids: ["cs-category", "cs-options"] },
   { id: "designer", open: async (p) => { await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])"); await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100 }); },
-    ids: ["td-close", "td-title", "td-tab-design", "td-tab-library", "td-tab-howto"] },
+    // No #td-title: a sideways phone seats the foot inside at every UI SIZE (#16042), and that layout has no title bar (css/editor.css).
+    ids: ["td-close", "td-tab-design", "td-tab-library", "td-tab-howto", "td-pane-design"] },
 ];
 const HUD_IDS = ["btn-throttle", "btn-brake", "btn-aero", "pausebtn"];
 const PAUSE_IDS = ["pm-resume", "pm-restart", "pm-settings", "pm-strategy", "pm-recover", "pm-quit"];

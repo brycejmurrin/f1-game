@@ -175,29 +175,29 @@ test("#12309 item 1: a land PR the carried list missed but the board lists → S
   ];
   const acts = boardActs(board, new Set([1]), new Set());
   assert.deepEqual(acts.map((a) => a.line), ["SUBSCRIBE #2 bbbbbbbb ci=in_progress"]);
-  // A successor with an empty watch.txt subscribes every ownerless row: no list needs to be carried.
-  assert.deepEqual(boardActs(board, new Set(), new Set()).map((a) => `${a.act} #${a.number}`), ["SUBSCRIBE #1", "SUBSCRIBE #2"]);
+  // A successor with an empty watch.txt gets an act for every ownerless row: no list needs to be carried.
+  assert.deepEqual(boardActs(board, new Set(), new Set()).map((a) => `${a.act} #${a.number}`), ["LIST #1", "SUBSCRIBE #2"]);
 });
 
 test("#12309 item 5: a needs-orchestrator PR is FORWARDed once per PR, beside its other act", () => {
   const board = [{ number: 7, sha: "cccccccc33", ownerless: true, needsOrch: true, ci: "success" },
     { number: 8, sha: "dddddddd44", ownerless: null, needsOrch: true }];
   const acts = boardActs(board, new Set(), new Set());
-  assert.deepEqual(acts.map((a) => `${a.act} #${a.number}`), ["FORWARD #7", "SUBSCRIBE #7", "FORWARD #8"]);
+  assert.deepEqual(acts.map((a) => `${a.act} #${a.number}`), ["FORWARD #7", "LIST #7", "FORWARD #8"]);
   assert.equal(acts[0].line, "SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)");
   const sent = sentDrafts("#7 orch\n#8 ORCH\n#9 eeeeeeee\n");
   assert.deepEqual([...sent], ["7 orch", "8 orch", "9 eeeeeeee"]);
-  assert.deepEqual(boardActs(board, new Set(), sent).map((a) => a.act), ["SUBSCRIBE"]);
+  assert.deepEqual(boardActs(board, new Set(), sent).map((a) => a.act), ["LIST"]);
 });
 
-test("--board: the forward and the subscribe print, reading files only", async () => {
+test("--board: the forward and the list act print, reading files only", async () => {
   const files = { "b.json": JSON.stringify({ rows: [{ number: 7, sha: "cccccccc33", ownerless: true, needsOrch: true, ownerGone: null }] }) };
   const out = [];
   const code = await main(["--board", "b.json", "--watch-file", "w.txt", "--drafts", "d.txt"], { log: (l) => out.push(l),
     request: () => { throw new Error("no API"); }, readFile: (f) => { if (!(f in files)) throw Object.assign(new Error("x"), { code: "ENOENT" }); return files[f]; } });
   assert.equal(code, 0);
   assert.deepEqual(out, ["FORWARD #7 → send: SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
-    "SUBSCRIBE #7 cccccccc ci=?", "= board 2 act(s) over 1 rows, 0 watched"]);
+    "LIST #7 cccccccc ci=?", "= board 2 act(s) over 1 rows, 0 watched"]);
 });
 
 // R10 C9 (#13426): the sentinel's HOW 3 needs no hand `pulls/<n>` GET, and an empty board is a named error.
@@ -320,7 +320,7 @@ test("#15012 R37: every --board line leads with its act; UNWATCH names the unsub
   const rows = [{ number: 1, sha: "aaaaaaaa11", ownerless: true, ci: "passed", ownerGone: null }, { number: 2, sha: "bbbbbbbb22", ownerless: false, owner: "cloud:session_x", ownerGone: null },
     { number: 3, sha: "cccccccc33", ownerless: null, ownerlessDraft: "archived", ci: "failed", needsOrch: true, ownerGone: null }];
   const acts = boardActs(rows, new Set([2]), new Set());
-  assert.deepEqual(acts.map(actLine), ["SUBSCRIBE #1 aaaaaaaa ci=passed", "UNWATCH #2 → unsubscribe, then send: SENTINEL #2 handed to cloud:session_x",
+  assert.deepEqual(acts.map(actLine), ["LIST #1 aaaaaaaa ci=passed", "UNWATCH #2 → unsubscribe, then send: SENTINEL #2 handed to cloud:session_x",
     "FORWARD #3 → send: SENTINEL #3 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
     "REPORT-DRAFT #3 → send: SENTINEL #3 cccccccc: ownerless draft (owner archived) ci=failed"]);
   const files = { "b.json": JSON.stringify({ rows }), "w.txt": "#2 bbbbbbbb\n" };

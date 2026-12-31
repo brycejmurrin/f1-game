@@ -1362,6 +1362,8 @@ test("career file actions identify their scope and slot cards offer recovery", (
   assert.ok(emptyActs.includes("RESTORE MY TEAM SAVES"));
   // #14170 f36: one RECOVER chip per mode; the per-slot buttons wait behind it.
   assert.deepEqual(emptyActs.filter((t) => /RECOVER/.test(t)), ["RECOVER A SLOT"], "at most one recover control per mode");
+  assert.deepEqual([left, right].flatMap((p) => p.querySelectorAll('[data-cr-act="recover-open"]').map((b) => b.getAttribute("aria-label"))),
+    ["Recover a slot — Driver career", "Recover a slot — My Team"], "the name says which mode it recovers");
   for (const pane of [left, right]) assert.equal(pane.querySelectorAll('[data-cr-act="recover"]').length, 0);
   assert.equal(right.querySelectorAll('[data-cr-act="import"]').length, 1);
   assert.equal(right.querySelectorAll('[data-cr-act="export"]').length, 0, "one export across both modes");

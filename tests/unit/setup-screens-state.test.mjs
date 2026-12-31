@@ -314,7 +314,9 @@ test("career hub: RE-SIGN card and the market list quote wages the same way", ()
   const { ui, $ } = loadCareerUi({ career, state });
   ui.openHub();
   assert.match($("cr-rehire").querySelector(".cr-record-line").textContent, /22 cr \/ round$/);
-  for (const w of texts($("cr-right"), ".cr-seat-who")) assert.match(w, /cr \/ round$/, w);
+  const cards = $("cr-right").querySelectorAll(".cr-seat").map((n) => texts(n, ".cr-seat-who"));
+  assert.ok(cards.length, "the market lists somebody");
+  for (const lines of cards) assert.match(lines.at(-1), /cr \/ round$/, lines.join(" | "));   // the line above is PACE / CRAFT (#16081)
 });
 
 test("career history: Points carries its unit like every other points figure", () => {

@@ -1237,6 +1237,23 @@ body[data-density="compact"][data-width="wide"] {
   /* #7724: end padding clears the clipped edge; one-row selects outside the sidebar. */
   .dh-split-L { padding-right: calc(var(--gap) * 1.5); }
   .dh-pick-fields:not(.dh-split-L .dh-pick-fields) { flex-direction: row; }
+  /* RESULTS and WATCH & DRIVE: years and both selects share one row, so the table starts on the first screen (#16042).
+     The selects say what they hold; their captions stay for a screen reader. */
+  .dh-picker:not(.dh-split-L .dh-picker) {
+    margin-bottom: calc(var(--gap) * 0.5); padding-bottom: calc(var(--gap) * 0.5);
+    > .dh-pick-years { flex: 0 0 auto; }
+    > .dh-pick-fields { flex: 1 1 0; min-width: 0; }
+    .dh-pick-field { flex: 1 1 0; }
+    .dh-pick-field:first-child { flex-grow: 2; }   /* the Grand Prix's name and circuit: the long label */
+    .dh-pick-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+  .dh-res-body {
+    margin-top: 0;
+    .dh-table thead th { padding-block: 0 calc(var(--gap) / 3); }
+    .dh-table td { padding-block: calc(var(--gap) / 3); }
+    .dh-td-driver { white-space: nowrap; }
+    .dh-td-driver .dh-name { display: inline; }
+  }
   .dh-split-L .dh-pill { padding: calc(var(--gap) * 0.25) 7px; font-size: var(--fs-micro); }
   .dh-split-L .dh-pick-fields { flex-direction: column; gap: 5px; }
   .dh-split-L .dh-pick-label { font-size: var(--fs-micro); }

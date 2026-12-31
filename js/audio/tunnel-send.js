@@ -1,7 +1,7 @@
 /* GameAudioTunnel: the enclosed-tunnel send (#13572). Inside a circuit's tunnel arc the engine and tyre noise
  * bloom into a short, bright reverb; leaving it plays a brief whoosh back to open air. Pure helpers (arc lookup,
- * crossfade curve, camera weight) plus one layer that builds its nodes on the first tunnel race, drops them on a circuit without
- * a tunnel, and only aims gains per frame. */
+ * crossfade curve, camera weight) plus one layer that builds its nodes at the first tunnel race's entry, drops them on a
+ * circuit without a tunnel, and only aims gains per frame. */
 "use strict";
 
 var GameAudioTunnel = (function () {
@@ -155,11 +155,11 @@ var GameAudioTunnel = (function () {
     inside = false; aimedWet = NaN; x = 0; lastT = lastFrac = NaN;
   }
 
-  /** Engine off: unplug the kept graph so it renders nothing in the menus. Engine on: plug it back. */
+  /** Engine off: unplug the kept graph so it renders nothing in the menus. Engine on: plug it back, or build it for a
+   *  circuit with a tunnel: at race entry, not in the first race frame's update() (#15620 A5). */
   function idle(on) {
     idled = !!on;
-    if (!input) return;
-    if (idled) { silence(); untap(); } else if (list.length) attach();
+    if (!idled) { if (list.length) attach(); } else if (input) { silence(); untap(); }
   }
 
   function setDef(def) {
@@ -236,16 +236,7 @@ var GameAudioTunnel = (function () {
       sfxEnabled(b) { if (!b) try { silence(); } catch (e) { /* */ } },
     },
   };
-  (function publish() {
-    let ga = null;
-    try { const sig = globalThis.GameAudioSignal; ga = sig && sig.audio ? sig.audio() : null; } catch (e) { ga = null; }
-    if (ga && typeof ga.registerLayer === "function") ga.registerLayer("tunnel", hooks);
-    else if (ga) {
-      const q = ga._layerQueue || (ga._layerQueue = []);
-      const at = q.findIndex((r) => r && r.name === "tunnel");
-      if (at >= 0) q[at] = { name: "tunnel", hooks }; else q.push({ name: "tunnel", hooks });
-    }
-  })();
+  try { globalThis.GameAudioSignal.publishLayer("tunnel", hooks); } catch (e) { /* a VM rig without signal.js */ }
 
   return Object.freeze({
     WET, FB, ranges, inTunnel, crossfade, camWeight, wetGain,
