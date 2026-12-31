@@ -43,9 +43,7 @@ function create(G) {
       // The row shell is GameResultsSheet.row, shared with the race classification (#7052).
       const row = GameResultsSheet.row({ pos: r.pos, color: G.cssCol(team ? team.color : [0.5, 0.5, 0.5]), name: nm, pts: tm,
         podium: r.pos, cls: `${r.isPlayer ? " you" : ""}${driven}`, swatchHidden: true });
-      const teamLab = span("res-team", team ? (team.name || team.id) : "");
-      teamLab.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
-      nm.appendChild(teamLab);
+      nm.appendChild(span("res-team", team ? (team.name || team.id) : ""));
       if (r.isPlayer) row.setAttribute("aria-current", "true");
       body.appendChild(row);
     }
