@@ -46,14 +46,14 @@ const HudLayout = (function () {
       map: { x: -1.2910798122065723, y: 2.714164546225618, s: 85.9375 },
       gaps: { x: -3.5602503912363113, y: 2.17742790500422, s: 70 },
       sectors: { x: 4.694835680751162, y: -3.701494910941472, s: 70 },
-      limits: { x: -73.8935348200313, y: -9.446883262265425, s: 60 },
+      limits: { x: -73.8935348200313, y: -10.7, s: 80 },   // #16171: 60 was too small to read; up 5 px, off the radio card
       flag: { x: 0.2738654147104829, y: 13.480703986429173, s: 100 },
       mirror: { x: 0.00794818143889378, y: 0.22662213740458376, s: 78.59375 },
       announce: { x: -43.50547730829421, y: 14.808948571849818, s: 50 },
       gearbox: { x: 7.116832942097028, y: -49.458539475820345, s: 92.7001953125 },
       speed: { x: -22.451413341158062, y: -4.60209892602974, s: 100 },
       energy: { x: 4.585411776212829, y: -4.38711622916005, s: 101.53846153846153 },
-      tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 },
+      tyre: { x: -23, y: -77, s: 80 },   // #16171: too wide at 80 for the tower-to-camera-button gap; under GAPS, left of the tower
       damage: { x: -10.450588074178404, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
       rel: { x: -78.00334996087636, y: 9.889473563235537, s: 40 },
       strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 },
@@ -75,7 +75,8 @@ const HudLayout = (function () {
     energy: { x: 5.41006455399061, y: -11.279397823731712, s: 101.53846153846153 },
     ot: { x: -5.247454576089348, y: -0.16698473282442747, s: 100 },
     aero: { x: 19.800224960876363, y: 3.9042620865139805, s: 100 },
-  }, helmet: { damage: { x: 5.001952838449952, y: -24.25296644319203, s: 60 } } };   // #14071
+  }, helmet: { damage: { x: 5.001952838449952, y: -24.25296644319203, s: 60 }, limits: { x: -73.8935348200313, y: -9.446883262265425, s: 60 },
+    tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 } } };   // #14071, #16171
   // Portrait phone chase (#6476, hud-survey bryce-393x852 --cam chase at UI 70 / 100): the steer pair fills the
   // bottom-left to x 221 and the pedal column starts at x 290, so the landscape shares landed SPEED on STEER RIGHT
   // and OT / AERO / ERS on the gearbox. SPEED sits left of the gearbox above the steer row; ERS, OT and AERO
@@ -88,7 +89,7 @@ const HudLayout = (function () {
   // Portrait helmet (#11192, probe at 393×852 on bryce-393x852): the landscape x -73.9 put LIMITS on the minimap's
   // top-right corner (67.8,129.5 → 94.8,141.3 over map 2.7,135.5 → 88.5,221.3). Same row, right of the mirror
   // (ends x 234) and above TYRES / SECTORS (top y 163): about 273 → 300. The other helmet pieces cleared.
-  const PORTRAIT_HELMET = fz({ limits: { x: -21.68, y: -9.446883262265425, s: 60 } });
+  const PORTRAIT_HELMET = fz({ limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: RETIRED_SEED.helmet.tyre });   // upright keeps 60 (#16171)
   const PHONE_PORTRAIT = fz({ helmet: { ...PHONE_STANDARD.helmet, ...PORTRAIT_HELMET }, other: { ...PHONE_STANDARD.other, ...PORTRAIT_OTHER } });
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
@@ -96,7 +97,7 @@ const HudLayout = (function () {
   // Per set, every factory seed a stored entry may still hold: it was never moved, so it takes the one for this screen.
   const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT],
     helmet: [RETIRED_SEED.helmet, PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
-  const ROTATING = { other: PORTRAIT_OTHER, helmet: { ...PORTRAIT_HELMET, ...RETIRED_SEED.helmet } };   // reseed()'s pieces
+  const ROTATING = { other: PORTRAIT_OTHER, helmet: RETIRED_SEED.helmet };   // reseed()'s pieces: only the ids are read
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
