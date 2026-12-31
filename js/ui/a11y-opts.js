@@ -126,8 +126,8 @@ const A11yOpts = (function () {
   function tr(key, def) { return typeof I18n !== "undefined" ? I18n.t(key, null, def) : def; }
 
   function mountPanel() {
-    const panel = typeof document !== "undefined" ? document.getElementById("pm-panel-a11y") : null;
-    if (!panel || typeof SettingRow === "undefined" || !SettingRow.build) return;
+    const panel = document.getElementById("pm-panel-a11y");
+    if (!panel || !SettingRow.build) return;
     if (document.getElementById("pm-motion")) return;   // already mounted (or shell still has a row)
 
     const h = document.createElement("h3");
