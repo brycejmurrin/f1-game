@@ -444,6 +444,11 @@ function applySettings(file, G) {
     }
     writes.push([row, sparse ? mergeChangedFields(stored, v, depth) : v]);
   }
+  // A file from before ADAPTIVE help (no such key) sets a fixed level: a new phone's first-boot ADAPTIVE would raise it (#16069).
+  if (writes.some(([row]) => row.k === "drivingHelp") && !Object.hasOwn(groups.steering, "assistsAdaptive")) {
+    const adaptive = SPEC.find(row => row.k === "assistsAdaptive");
+    if (readStored(adaptive) === true) writes.push([adaptive, false]);
+  }
   // Earlier files shared one response across both surfaces. Only copy a
   // validated Touch write, so the same device and unset rules apply to Phone.
   if ((file.buttonResponseSchema === undefined || file.buttonResponseSchema === 1) &&

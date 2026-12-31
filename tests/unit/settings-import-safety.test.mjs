@@ -143,6 +143,23 @@ test("#14139: a CHANGES export carries steerSchema, so its pace and driving help
   assert.equal(src.Body._data.settingsScope(fresh), "No supported settings or progress", "the stamp is not counted as a setting");
 });
 
+test("#16069: a file with driving help and no ADAPTIVE key turns a new phone's first-boot ADAPTIVE off", () => {
+  const fresh = () => boot({ mobile: true, disk: { "apex26.assistsAdaptive": "true", "apex26.drivingHelp": "5" } });
+  const at = (b, k) => JSON.parse(b.disk.get("apex26." + k));
+  const mine = JSON.parse(read("tests/data/settings-live-export-2026-12-17.json"));
+  assert.equal("assistsAdaptive" in mine.settings.steering, false, "the file is older than the key");
+  const b = fresh();
+  assert.equal(b.loadFile(mine).ok, true);
+  assert.equal(at(b, "drivingHelp"), mine.settings.steering.drivingHelp);
+  assert.equal(at(b, "assistsAdaptive"), false);
+  const kept = fresh();
+  kept.loadFile({ ...mine, settings: { steering: { ...mine.settings.steering, assistsAdaptive: true } } });
+  assert.equal(at(kept, "assistsAdaptive"), true, "a file that says ADAPTIVE keeps it");
+  const other = fresh();
+  other.load({ audio: { volMusic: 0.5 } });
+  assert.equal(at(other, "assistsAdaptive"), true, "a file with no driving help leaves it alone");
+});
+
 const DESKTOP_DISPLAY = { gfxPreset: "high", gfxBackend: "wgx", tlxForceGL: "1", xrBackend: "webgpu" };
 
 test("#5005: a desktop file on the phone keeps the phone's renderer, quality and resolution, and says how many it skipped", () => {
