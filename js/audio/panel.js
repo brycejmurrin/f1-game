@@ -465,6 +465,7 @@ var AudioPanel = (() => {
         const p = document.createElement("p"); p.id = rowId + "-why-text"; p.className = "as-note";
         const go = document.createElement("button"); go.id = rowId + "-why-go"; go.type = "button"; go.className = "sel-chip";
         go.textContent = "GO TO MASTER SOUND";
+        go.style.width = "fit-content"; go.style.marginBottom = "8px";
         go.onclick = () => $("as-master")?.querySelector?.("[data-setting-cycle],select")?.focus();
         box.append(p, go);
         host.insertBefore(box, row.nextSibling);
