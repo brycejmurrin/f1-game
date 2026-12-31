@@ -105,6 +105,23 @@ export function ageGate({ advisory = false, changed = null } = {}) {
   return { strict: false, reason: "this diff touches no docs/notes/ path: a note's age is not its fault" };
 }
 
+/**
+ * The base ageGate()'s diff is read from: `base` ({ref, sha}, resolveDeployBase's), except while a merge of the deploy
+ * branch is being committed. HEAD is still the old branch head then, so its merge-base would count every note the tip
+ * brought in as this branch's (#15872): a MERGE_HEAD that `base.ref` contains is the base the commit will have.
+ * @param {{ ref: string, sha: string } | null} base
+ * @param {{ cwd?: string, run?: typeof execFileSync }} [o]
+ */
+export function mergeAwareBase(base, { cwd = ROOT, run = execFileSync } = {}) {
+  if (!base) return base;
+  const git = (...args) => String(run("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) || "").trim();
+  try {
+    const merging = git("rev-parse", "--verify", "--quiet", "MERGE_HEAD");
+    if (merging && git("merge-base", merging, base.ref) === merging) return { ref: base.ref, sha: merging };
+  } catch { /* no merge in progress, or a side git cannot read: the plain base */ }
+  return base;
+}
+
 /** Days of warning before a Re-measure-by date passes (scan().remeasureSoon; the guard prints ::warning::, and
  *  tools/docs/remeasure-alert.mjs posts the list on the Board). 3, not 2 (2026-12-18): the nightly alert runs at
  *  07:23Z, so a 2-day window gave ~1.7 days, about one train cycle; a re-measure PR whose first train goes red missed
