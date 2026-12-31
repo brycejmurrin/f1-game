@@ -482,8 +482,9 @@ const HudFit = (function () {
       if (p.w < gmWide[0]) hStyle(root, "--hud-metrics-w", p.w.toFixed(1) + "px"); else hUnstyle(root, "--hud-metrics-w");
       hStyle(root, "--hud-metrics-h", p.h.toFixed(1) + "px");
     };
+    const limOn = !dep.HudElements || dep.HudElements.isOn("limits");   // in the key: turned off mid-race, the stored re-stack is stale (#16214 m2)
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, manBot, tR.left, tR.top, tR.height,
-      dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ, gmWide, ...hard.concat(soft).map((r) => [r.left, r.top, r.right, r.bottom])].join("|");
+      dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ, limOn, gmWide, ...hard.concat(soft).map((r) => [r.left, r.top, r.right, r.bottom])].join("|");
     const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
     if (restackKey && restackKey === _tyreRestack.key) {
       ({ leftBot, metricsB } = _tyreRestack); tyreStack = limLeft = true;   // every write below is already in place
@@ -530,7 +531,7 @@ const HudFit = (function () {
       // measures from whichever is lower — the map/strip edge or the panel's bottom.
       const leftFilled = Math.max(leftBot, gmBot);
       const leftRoom = !(dockL && dockL.width && leftFilled + (8 + CHIP_H) * chromeZ > dockL.top);
-      limLeft = hitsRight && leftRoom && (!dep.HudElements || dep.HudElements.isOn("limits"));   // F-09: no re-stack for a chip the LIMITS toggle hides
+      limLeft = hitsRight && leftRoom && limOn;   // F-09: no re-stack for a chip the LIMITS toggle hides
       // LIMITS on the left lands under --hud-left-h; a dock-top TYRES still sits
       // in that slot at HUD ≤125% (phoneL survey: limits×tyre): stack it and re-publish so the chip hangs below.
       if (limLeft && tyreFree && !tyreStack && stackTyre(true)) {
