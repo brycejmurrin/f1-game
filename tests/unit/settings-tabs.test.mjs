@@ -11,6 +11,8 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { GAME_REL, gameSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import path from "node:path";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const source = fs.readFileSync(new URL("../../js/ui/settings-tabs.js", import.meta.url), "utf8").replace(/^const SettingsNav/m, "var SettingsNav");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -748,4 +750,46 @@ test("VIEW REQUIREMENT: a refused jump keeps the page, so BACK reaches the Setti
   nav.show("display", false);
   io.navigate("race-settings", "rs-tyres-sel");
   assert.deepEqual(seen, [["rs-tyres-sel", "home"]], "an arrived jump resets the history before the reveal");
+});
+
+// #16041 S3: help and messages that say "SETTINGS › X" name a page that exists. The names are the hub's own doors in
+// index.html. Comments are not read: no player sees them.
+const decode = (s) => s.replace(/&amp;/g, "&").replace(/&rarr;/g, "→").replace(/&rsaquo;/g, "›").replace(/&gt;/g, ">").replace(/&hellip;/g, "…");
+const shellHtml = read("index.html").replace(/<!--[\s\S]*?-->/g, "");
+const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+
+const HUB_PAGES = [...shellHtml.matchAll(/<button id="pm-(?:open-[\w-]+|audio)"[^>]*>([^<]+)/g)]
+  .map((m) => decode(m[1]).replace(/…$/, "").trim());
+
+/** Every "SETTINGS › NAME" in `text`: the page part, up to the next arrow or the end of the capitals.
+ *  RACE SETTINGS is another screen, with its own folds. */
+function named(text) {
+  return [...decode(text).matchAll(/(?<!RACE )SETTINGS\s*[›→▸>]\s*([A-Z][A-Z&' -]*[A-Z])/g)].map((m) => m[1].trim());
+}
+
+function jsFiles(dir) {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? jsFiles(dir + "/" + e.name) : e.name.endsWith(".js") ? [dir + "/" + e.name] : []));
+}
+
+test("the reader finds the hub's pages and a wrong name", () => {
+  for (const page of ["CONTROLS", "MUSIC & SOUND", "SAVES & DATA", "HUD & CAMERA", "ACCESSIBILITY"]) assert.ok(HUB_PAGES.includes(page), page);
+  assert.deepEqual(named("Enable it in SETTINGS &rarr; AUDIO. Then SETTINGS › HUD &amp; CAMERA › METRICS"), ["AUDIO", "HUD & CAMERA"]);
+});
+
+test("every SETTINGS › X a player can read is a real settings page", () => {
+  const wrong = [];
+  let seen = 0;
+  for (const [file, text] of [["index.html", shellHtml], ...jsFiles("js").map((f) => [f, stripJs(read(f))])]) {
+    for (const name of named(text)) {
+      seen++;
+      if (!HUB_PAGES.includes(name)) wrong.push(file + ": SETTINGS › " + name);
+    }
+  }
+  // The same slip for a row: help that says one setting "follows X" uses X's label on screen (RACE VOICE SOURCE).
+  const labels = new Set([...shellHtml.matchAll(/class="tune-label"[^>]*>([^<]+)/g)].map((m) => decode(m[1]).trim()));
+  const panel = [...stripJs(read("js/audio/panel.js")).matchAll(/\bfollows ([A-Z][A-Z ]+[A-Z])/g)].map((m) => m[1]);
+  assert.deepEqual(panel.filter((name) => !labels.has(name)), []);
+  assert.ok(seen >= 10, "the scan read the help text (" + seen + ")");
+  assert.deepEqual(wrong, []);
 });

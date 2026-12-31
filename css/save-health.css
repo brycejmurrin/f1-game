@@ -32,6 +32,9 @@
 #pm-file-save-parts > :is(p, label) {
   font-size: max(1em, var(--fs-floor));
 }
+#pm-file-preview > :is(p, label) {
+  font-size: max(1em, var(--fs-floor));
+}
 :is(#pm-file-save-parts, #pm-file-preview) label {
   display: flex;
   align-items: center;
@@ -40,6 +43,8 @@
 }
 :is(#pm-file-save-parts, #pm-file-preview) input[type="checkbox"] {
   flex: none;
+  /* 20 painted px at any UI SIZE; the label row is the hit target. */
+  min-width: calc(20px / var(--ui-scale)); min-height: calc(20px / var(--ui-scale));
 }
 @media (orientation: landscape) {
   #pm-file-save-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

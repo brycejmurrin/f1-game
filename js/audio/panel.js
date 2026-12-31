@@ -795,7 +795,7 @@ var AudioPanel = (() => {
      * so it cannot live under that switch's heading where every other control
      * greys out with it. Its own <details>, its own host, one shared builder. */
     const ANN_CHANNEL = ["announcer", "ANNOUNCER",
-      "A recorded voice — any of the six — introduces the circuit and commentates during the race. A system voice changes the pre-race welcome; race commentary follows RADIO VOICE. TEST plays the welcome."];
+      "A recorded voice — any of the six — introduces the circuit and commentates during the race. A system voice changes the pre-race welcome; race commentary follows RACE VOICE SOURCE. TEST plays the welcome."];
     let voiceRowsFor = null;   // the voice-list length the rows were built against
 
     function voiceRow(ch, label, blurb) {
