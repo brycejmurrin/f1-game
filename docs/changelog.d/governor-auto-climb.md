@@ -1,0 +1,1 @@
+Fixed: On a phone, effects turned down during a slow spell now come back later in the same race, and with RESOLUTION on AUTO the picture stops changing sharpness over and over on a slow part of the lap where that never helped (#15624).
