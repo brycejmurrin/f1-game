@@ -370,7 +370,7 @@ function buildAnnRows(host) {
   ops.className = "balanced-row";
   const play = document.createElement("button");
   play.type = "button"; play.id = "fb-ann-play"; play.textContent = "PLAY";
-  play.title = "Read the script aloud, at the voice, pitch and rate set in SETTINGS → AUDIO.";
+  play.title = "Read the script aloud, at the voice, pitch and rate set in SETTINGS → MUSIC & SOUND.";
   // RE-RESOLVED IN THE HANDLER, not the `a` captured above: `announcer` in
   // js/game.js is a `let` that starts at Announcer.inert(), and a captured
   // inert one would fail silently — preview() returning false is

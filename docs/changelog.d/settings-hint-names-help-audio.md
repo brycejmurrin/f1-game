@@ -1,0 +1,1 @@
+Fixed: How to Play and camera hints now point to the current settings names — READABILITY for TEXT SIZE and HIGH CONTRAST, GENERAL for SPEED UNITS and HELP TEXT, ACCESSIBILITY for REDUCE MOTION, and MUSIC & SOUND for SPOTTER and announcer voice (Refs #16012).
