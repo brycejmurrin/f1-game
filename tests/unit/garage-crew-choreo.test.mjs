@@ -802,3 +802,27 @@ test("a held arrival keeps its motion source and reused exit poses clear entry c
   A.poseOut(1, next, true, pose);
   assert.equal(pose.result, undefined);
 });
+
+test("pushers keep their contact marks then acknowledge release at different times", () => {
+  const { Choreo: C } = load();
+  const actors = C.actors(12);
+  for (const side of [-1, 1]) {
+    const sample = t => C.sample("pushout", t, side, actors, t, false);
+    sample(3.69);
+    for (const actor of actors.slice(0, 2)) {
+      assert.equal(actor.reach, .5);
+      assert.equal(actor.handY, .92);
+    }
+    sample(4.35);
+    assert.ok(actors[0].handY > 1 && actors[1].handY === .85);
+    sample(6.7);
+    assert.ok(actors[0].handY > .9 && actors[1].handY === .85);
+    let last = .85;
+    for (let frame = 252; frame <= 408; frame++) {
+      sample(frame / 60);
+      const y = actors[1].handY;
+      assert.ok(y >= .85 && y < 1.17 && Math.abs(y - last) < .03);
+      last = y;
+    }
+  }
+});

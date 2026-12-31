@@ -75,8 +75,8 @@ const SCENARIOS = (Choreo) => {
   };
 };
 const POSE_STREAM = {
-  "in-current": "9e429ec3f5c3c8ed",
-  "in-service": "eb66b2c0b900eb36",
+  "in-current": "8173be793f6e28ac",
+  "in-service": "22c314b63d149564",
   "in-director-push": "48ffc6fe136bdc79",
   "in-drift-custom": "b3612fe19e8f647d",
   "in-crane-choreo": "8bdac4f9c3339023",
