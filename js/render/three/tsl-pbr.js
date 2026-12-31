@@ -91,6 +91,13 @@
           const c = cloudFBM(cp, lo);
           res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
         }
+        // Sunlit holes travel with the projected shadow, never with a separate
+        // animation. Lift only the thin parts of the deck. Leave dense cores,
+        // clear skies and the unstyled renderer alone.
+        if (U.weatherAir) {
+          const opening = smoothstep(0.06, 0.58, res).oneMinus().mul(U.weatherAir.y);
+          res.mulAssign(opening.mul(0.62).oneMinus());
+        }
       });
       return res;
     });
@@ -152,20 +159,30 @@
 
     // Humid air pools low, dust hangs higher. Both layers clear on ridges.
     // The basin height is the low quartile of the current track's elevation.
+    // Keep a shallow cold pool separate from the broader dust layer. At
+    // saturation, hollows 8 m below the reference get the full extra mist.
+    function coldPool(height) {
+      return smoothstep(-8.0, 8.0, height).oneMinus().mul(U.hazeFlow.z).mul(U.hazeFlow.z);
+    }
+
     function valleyLayer(y, vd) {
+      const height = y.sub(U.weatherAir.z);
       const lift = U.hazeFlow.w.mul(25.0).add(26.0);
-      const basin = U.hazeFlow.z.mul(0.20).add(0.18);
-      const altitude = smoothstep(1.0, lift, y.sub(U.weatherAir.z));
-      return smoothstep(65.0, 175.0, vd).mul(U.weatherAir.x).mul(mix(basin, -0.28, altitude));
+      const basin = U.hazeFlow.z.mul(0.12).add(0.18);
+      const altitude = smoothstep(1.0, lift, height);
+      const density = mix(basin, -0.28, altitude).add(coldPool(height).mul(0.16));
+      return smoothstep(75.0, 195.0, vd).mul(U.weatherAir.x).mul(density);
     }
 
     // Shared by the mist patches and base fog. Strength peaks looking into
-    // the same windblown veil as the sky. No extra noise or light samples.
+    // the same windblown veil as the sky. Soften the directional glow when
+    // the camera itself is inside a humid hollow. No extra texture samples.
     function airLight(hue, rd, vd) {
       const toward = max(0.0, dot(rd.xz, U.hazeFlow.xy));
-      const far = smoothstep(55.0, 205.0, vd);
+      const far = smoothstep(75.0, 195.0, vd);
       const tint = mix(vec3(1.0), U.aerosol.xyz, far.mul(0.85));
-      return hue.mul(tint).mul(toward.mul(toward).mul(far).mul(0.24).add(1.0)).toVar();
+      const glow = coldPool(cameraPosition.y.sub(U.weatherAir.z)).mul(U.weatherAir.x).mul(-0.10).add(0.24);
+      return hue.mul(tint).mul(toward.mul(toward).mul(far).mul(glow).add(1.0)).toVar();
     }
 
     // Approximate a forward-scattering lobe with the existing cosine terms.

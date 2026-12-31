@@ -55,6 +55,38 @@ test("sky phase tracks the shadow field, separates local showers and clears the 
   assert.equal(vecs(0.6, -0.8).length + vecs(0, -1).length, 0);
 });
 
+test("sunlit openings share the aerial shaft envelope and close under fog, fronts and night", (t) => {
+  const nodes = [];
+  const tsl = { ...THREE.TSL, uniform(value) {
+    const u = THREE.TSL.uniform(value);
+    nodes.push(u);
+    return u;
+  } };
+  const dome = sky(THREE, tsl, { weatherStyle: true, chunks: chunks(THREE, tsl) });
+  t.after(() => dome.dispose());
+  const style = { ...weatherStyle, shaft: 0.76, front: 0 };
+  const frame = { time: 8, cloud: 0.5, cloudSpeed: 0, sunDir: [0.6, 0.8, 0], weatherStyle: style };
+  dome.update(frame);
+  const clear = style.shaft * 0.85;
+  const light = nodes.find(({ value: v }) => v?.isVector2 && v.y === clear * 0.14).value;
+  const width = light.x;
+  assert.ok(width > 0 && width < 1);
+  dome.update({ ...frame, sunDir: [0.99, 0.15, 0] });
+  assert.ok(light.y > clear * 0.14, "low sun brightens the edges");
+  dome.update({ ...frame, fogBank: 1 });
+  assert.ok(light.x < width * 0.2);
+  style.front = 1;
+  dome.update(frame);
+  assert.deepEqual(light.toArray(), [0, 0]);
+  style.front = 0;
+  dome.update(frame);
+  assert.equal(light.x, width);
+  for (const override of [{ stars: 1 }, { weatherStyle: null }, { cloudDef: 0 }]) {
+    dome.update({ ...frame, ...override });
+    assert.deepEqual(light.toArray(), [0, 0]);
+  }
+});
+
 for (const vol of [false, true]) test(`weather sky builds for both backends, volumetric = ${vol}`, async (t) => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
@@ -79,4 +111,27 @@ for (const vol of [false, true]) test(`weather sky builds for both backends, vol
     assert.match(builder.fragmentShader, /0\.032/, "rain veil");
     assert.doesNotMatch(builder.fragmentShader, /NaN|undefined/);
   }
+});
+
+test("local haze and grid light follow the camera, with no history across sector or circuit cuts", () => {
+  const track = { def: { id: "spa" }, n: 4, total: 5000,
+    px: [0, 700, 1200, 500], py: [25, 0, 80, 45], pz: [0, 0, 900, 800] };
+  const G = { track, frameSky: { stars: 1, rainBand: 1 }, clamp: (v, a, b) => Math.min(b, Math.max(a, v)) };
+  const { weatherStyle } = globalThis.TLXUtil.createWeather(G);
+  const at = (x, z) => {
+    G.camEye = [x, 4, z];
+    return { ...weatherStyle() };
+  };
+  const grid = at(0, 0), hollow = at(700, 0), ridge = at(1200, 900);
+  assert.ok(hollow.humidity > ridge.humidity && hollow.mist > ridge.mist);
+  assert.ok(hollow.tintR < ridge.tintR);
+  assert.ok(grid.glow > ridge.glow);
+  assert.deepEqual(at(700, 0), hollow);
+  assert.deepEqual(at(0, 0), grid);
+  assert.ok(Math.abs(at(-549, 0).glow - at(-551, 0).glow) < 0.00001);
+  G.track = { ...track, def: { id: "singapore" }, py: [0, 0, 0, 0] };
+  assert.equal(at(700, 0).humidity, at(1200, 900).humidity);
+  assert.ok(at(0, 0).tintR > at(1200, 900).tintR);
+  G.track = track;
+  assert.deepEqual(at(0, 0), grid);
 });

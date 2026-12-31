@@ -356,6 +356,13 @@ const TLXUtil = (function () {
     const neutral = [0, 22, 1, 0.5, 0.5, 0.4, 1, 0.5, 0.15, 0.6, 0];
     let style, adapted = 1;
     const cellPoint = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };
+    // A spatial blend works on either side of the timing line and for
+    // trackside cameras. Do not follow the car when the camera moves away.
+    function influence(track, eye, i, radius) {
+      const x = eye[0] - track.px[i], z = eye[2] - track.pz[i];
+      const w = Math.max(0, 1 - (x * x + z * z) / (radius * radius));
+      return w * w;
+    }
     function weatherStyle(localShowers) {
       const track = G.track;
       if (!track || !track.def) return null;
@@ -367,9 +374,15 @@ const TLXUtil = (function () {
         const row = climate;
         const angle = row[0] * Math.PI / 180, wind = row[1] * Math.PI / 180;
         const heights = [];
-        if (track.py) for (let i = 0; i < track.n; i += Math.max(1, Math.floor(track.n / 128))) heights.push(track.py[i]);
+        let low = 0, high = 0;
+        if (track.py) for (let i = 0; i < track.n; i += Math.max(1, Math.floor(track.n / 128))) {
+          heights.push(track.py[i]);
+          if (track.py[i] < track.py[low]) low = i;
+          if (track.py[i] > track.py[high]) high = i;
+        }
         heights.sort((a, b) => a - b);
         style = {
+          low, high, relief: heights.length ? Math.min(1, (track.py[high] - track.py[low]) / 42) : 0,
           bearingX: Math.cos(angle), bearingZ: Math.sin(angle),
           windX: 0.003 * row[2] * Math.cos(wind), windZ: 0.003 * row[2] * Math.sin(wind),
           offsetX: 1.7 * Math.cos(wind + angle), offsetZ: 1.7 * Math.sin(wind - angle),
@@ -379,6 +392,16 @@ const TLXUtil = (function () {
         styles.set(track, style);
       }
       const s = style, sky = G.frameSky;
+      // Humid hollows and exposed ridges blend over several hundred metres.
+      // Flat street circuits still pick up the concentrated start-grid lights.
+      let basin = 0, grid = 0;
+      if (G.camEye && track.n && track.px && track.pz) {
+        const radius = clamp(track.total * 0.11 || 450, 300, 720);
+        grid = influence(track, G.camEye, 0, radius);
+        if (s.relief) basin = s.relief * (influence(track, G.camEye, s.low, radius) - influence(track, G.camEye, s.high, radius));
+      }
+      s.mist = clamp(climate[4] * (1 + 0.38 * basin), 0, 1);
+      s.glow = clamp(climate[5] + grid * (1 - climate[5]) * 0.52, 0, 1);
       const storm = sky.stormFront || 0, rain = sky.rainBand || 0;
       // Interpolate weather inputs alongside the existing sky blend. Rain
       // scavenges dust, post-rain humidity hangs low, a storm builds vertically.
@@ -386,15 +409,18 @@ const TLXUtil = (function () {
       const dawn = sky.firstLight || 0, dusk = sky.lastLight || 0;
       s.night = sky.stars >= 0.5 ? 1 : 0;
       s.dust = climate[8] * (1 - 0.58 * rain - 0.18 * storm - 0.33 * wet - 0.60 * fog);
-      const moisture = 0.20 * dawn + 0.32 * wet + 0.48 * rain + 0.26 * storm + 0.72 * fog;
+      const moisture = 0.32 * basin + 0.20 * dawn + 0.32 * wet + 0.48 * rain + 0.26 * storm + 0.72 * fog;
       s.humidity = clamp(climate[9] + (1 - climate[9]) * (moisture - 0.12 * dusk), 0, 1);
+      // A thin cold pool cools scattered light even in an already saturated forest.
+      s.humidity = clamp(s.humidity + 0.14 * basin, 0, 1);
       s.stretch = climate[6];   // Fixed spatial frequency keeps cloud anchors still at zero wind.
       s.tower = climate[7] * (1 - 0.42 * sheet - 0.64 * fog - 0.18 * dawn);
       s.tower += (1 - s.tower) * (0.22 * rain + 0.19 * storm + 0.09 * dusk);
       // Linear RGB multipliers for scattered light only. Warm particulate
       // extinction and the hue of reflected city lights can vary independently.
       const warmth = 0.25 * s.dust + 0.15 * climate[8] - 0.22 * s.humidity + 0.19 * dusk - 0.06 * dawn
-        + s.night * (0.22 * climate[10] - 0.07 * storm);
+        - 0.16 * basin * s.humidity
+        + s.night * ((0.22 + 0.20 * grid) * climate[10] - 0.07 * storm);
       s.tintR = clamp(1 + warmth, 0.6, 1.4);
       s.tintG = 0.93 + 0.12 * s.humidity + 0.05 * dawn - 0.13 * dusk - 0.09 * s.night * s.glow;
       s.tintB = clamp(1 - warmth + 0.11 * storm, 0.6, 1.4);
