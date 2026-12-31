@@ -677,6 +677,11 @@ test('TEAR (#16174): shown only with a visor, dimmed when spent, sends one edge,
   assert.deepEqual(dash(D.tear | D.tearEmpty), [false, true], 'no films left');
   assert.deepEqual(dash(0), [true, false], 'gone again off the helmet view');
 
+  for (const [type, lit] of [['pointerdown', 'var(--team-c)'], ['pointerup', ''], ['pointerdown', 'var(--team-c)'], ['pointercancel', '']]) {
+    ui.dispatch(tear, { type, pointerId: 3, cancelable: true });
+    assert.equal(tear.style.color, lit, type);
+  }
+
   // A layout saved before TEAR: every pick it holds survives and TEAR opens in the bar.
   const old = { zone: { overtake: 'R', radio: 'L' }, place: { gas: { x: 5, y: 0, s: 120 } } };
   const n = L.normaliseLayout(plain(old));

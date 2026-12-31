@@ -67,6 +67,8 @@ const PhonePadPage = (function () {
     b.type = "button"; b.textContent = "TEAR"; b.hidden = true;
     b.setAttribute("aria-label", "Tear-off");
     b.style.flex = "none"; b.style.fontWeight = "800";
+    // The page's `on` colours name #keys, the grips and #b-center: in the bar the press is lit here.
+    for (const t of ["pointerdown", "pointerup", "pointercancel"]) b.addEventListener(t, () => { b.style.color = b.style.borderColor = t === "pointerdown" ? "var(--team-c)" : ""; });
     bar.insertBefore(b, bar.firstChild);
     return b;
   }

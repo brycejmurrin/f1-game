@@ -2739,7 +2739,7 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
   border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
   font: 600 calc(var(--fs-micro) * var(--tear-z))/1.2 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
 }
-#tear-off-btn:not([data-hint=""]) { min-width: min-content; min-height: fit-content; padding-inline: .2em; }   /* a long key or pad name grows the box (#16174) */
+#tear-off-btn[data-hint]:not([data-hint=""]) { min-width: min-content; min-height: fit-content; padding-inline: .2em; }   /* a long key or pad name grows the box (#16174) */
 /* Landscape: the free strip right of a phone's map (#14937); DockLayout steps it aside if the map or a button reaches it.
    Not keyed on UI SIZE: a saved spot is an offset from this one. */
 @media (orientation: landscape) { #tear-off-btn { left: calc(146px + var(--sal, 0px)); top: 88px; } }
