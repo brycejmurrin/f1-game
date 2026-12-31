@@ -253,7 +253,7 @@ test("#15779: while the replay dock is up no driving control can be hit, and non
   // WORK ON CAR, END SESSION and the strategy reply live in css/hud.css: they read the flag body carries meanwhile.
   assert.deepEqual([...flag.decls], [["--replay-hides", "hidden"]]);
   const hud = cssRules(read("css/hud.css"));
-  for (const sel of ["#hud-pit-actions", "#hud-strat"]) assert.ok(declares(hud, sel, "visibility", "var(--replay-hides, inherit)"), sel);
+  for (const sel of ["#hud-pit-actions", "#hud-strat", "#hud-mirror-chip"]) assert.ok(declares(hud, sel, "visibility", "var(--replay-hides, inherit)"), sel);
   // Visibility alone: display, position or size here would change what BACK TO PAUSE restores.
   assert.deepEqual([...gate.decls], [["visibility", "hidden"]]);
   const covered = gate.selector.match(/:is\((.*)\)$/)[1].split(",").map((x) => x.trim());

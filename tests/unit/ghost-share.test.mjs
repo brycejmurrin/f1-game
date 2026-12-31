@@ -954,6 +954,16 @@ test("wind, damage and vehicle distinguish ghost classes in both directions", ()
   }
 });
 
+test("#16044 V4: a wet ghost from before the wet grip change reads as different; a dry one is unaffected", () => {
+  const { GhostShare } = harness();
+  const old = { ...lapContext(), weather: "rain" }, now = { ...old, wetPhysics: "w2" };
+  for (const [a, b] of [[old, now], [now, old]]) {
+    assert.equal(GhostShare.contextNotice(JSON.stringify(a), b), "Rival settings differ: driving model.");
+  }
+  assert.equal(GhostShare.contextNotice(now, now), "Rival settings match this session.");
+  assert.equal(GhostShare.contextNotice(JSON.stringify(lapContext()), lapContext()), "Rival settings match this session.");
+});
+
 test("ghost share cards use the same class decision as the results table", () => {
   for (const matches of [true, false]) {
     let card;

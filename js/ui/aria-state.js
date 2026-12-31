@@ -138,10 +138,11 @@ window.AriaState = (function () {
       // A control can supply richer text (mix units, seek times), even after our first pass.
       const current = input.getAttribute("aria-valuetext");
       if (current !== null && current !== mirroredValues.get(input)) continue;
-      // MOVE & SIZE predates the readout-id convention. Only its three
-      // known ranges may borrow the formatted value in their own label.
+      // MOVE & SIZE predates the readout-id convention, and the camera and flyby
+      // editors name theirs ct-v-* / fb-v-* (#16015 R16). Only these known
+      // ranges may borrow the formatted value in their own label.
       const out = document.getElementById(input.id + "-v") ||
-        (/^pm-hl-[xys]$/.test(input.id) && input.closest("label")?.querySelector(".tune-label")?.querySelector("b"));
+        (/^(pm-hl-[xys]$|ct-|fb-)/.test(input.id) && input.closest("label")?.querySelector(".tune-label")?.querySelector("b"));
       const text = out ? out.textContent.trim() : "";
       if (text && text !== String(input.value)) {
         if (current !== text) {

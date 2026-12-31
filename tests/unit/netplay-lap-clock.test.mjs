@@ -315,3 +315,137 @@ test("#10206 m7: a backwards tick-clock step moves netGreen.base with netStart.a
   assert.equal(scope.netNow, null, "precondition: stop nulls the session clock");
   assert.equal(scope.netGreen.base, 4_000, "a stop's null write is not a backwards step");
 });
+
+// #14965 R1/R2: the REAL frame loop (game-vm: tickBody, the 5-step cap, update()) under a shared green, one pumped
+// frame at a time. `now` is the frame stamp, as netPlay.tick publishes it.
+async function sharedGreenRace(run) {
+  const { createRequire } = await import("node:module");
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza" });
+  const { G } = g, active = G.netPlay.active, tick = G.netPlay.tick;
+  try {
+    await G.startRace();
+    g.apex.headless(true);
+    let now = 100000;
+    G.netPlay.active = () => true;
+    G.netPlay.tick = () => {};
+    g.pumpFrame(now);   // seeds tickBody's lastFrame
+    const at = now + 1000;
+    G.netStart = { at, hold: 0.2, now: () => now };
+    const frame = (ms) => { now += ms; g.pumpFrame(now); };
+    const wall = () => (now - at) / 1000;
+    const toGreen = (ms) => { for (let i = 0; i < 400 && G.state === "count"; i++) frame(ms); assert.equal(G.state, "race", "the shared green came"); };
+    await run({ G, frame, wall, toGreen });
+  } finally { G.netPlay.active = active; G.netPlay.tick = tick; g.close(); }
+}
+const STEP_S = 1 / 60;
+const onClock = (G, wall, why) => {
+  if (!(G.raceT > 0)) return;   // no step since the green
+  const ahead = G.raceT - wall();
+  assert.ok(ahead < 1e-6, `${why}: raceT ${(ahead * 1000).toFixed(1)} ms ahead of the shared clock`);
+  assert.ok(ahead > -STEP_S - 1e-6, `${why}: raceT ${(-ahead * 1000).toFixed(1)} ms behind, more than the unspent step`);
+};
+
+for (const hz of [60, 30, 144, 20]) test(`#14965 R1: at ${hz} Hz the online race clock never runs ahead of the shared clock`, async () => {
+  await sharedGreenRace(async ({ G, frame, wall, toGreen }) => {
+    toGreen(1000 / hz);
+    for (let i = 0; i < hz * 2; i++) { frame(1000 / hz); onClock(G, wall, `frame ${i}`); }
+  });
+});
+
+test("#14965 R1: a hitch, at the green or in the race, leaves the online race clock on the shared clock", async () => {
+  await sharedGreenRace(async ({ G, frame, wall, toGreen }) => {
+    toGreen(1000 / 60 * 4.5);
+    onClock(G, wall, "a multi-step green");
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    for (const ms of [70, 100, 400, 5000]) {
+      frame(ms); onClock(G, wall, `the ${ms} ms frame`);
+      for (let i = 0; i < 20; i++) { frame(1000 / 60); onClock(G, wall, `after ${ms} ms`); }
+    }
+  });
+});
+
+test("#14965 R2: an online lap clock keeps the time the step cap and a hidden tab drop; solo it still counts steps", async () => {
+  await sharedGreenRace(async ({ G, frame, wall, toGreen }) => {
+    toGreen(1000 / 60);
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    const lap = G.cars.map((c) => c.lapTime), t0 = G.raceT, w0 = wall();
+    frame(5000);
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    assert.ok(Math.abs(wall() - w0 - 5.5) < 1e-6, "precondition: 5.5 s of wall time");
+    G.cars.forEach((c, i) => assert.ok(Math.abs((c.lapTime - lap[i]) - (G.raceT - t0)) < 1e-6,
+      `car ${i}: lap +${(c.lapTime - lap[i]).toFixed(3)} s, race clock +${(G.raceT - t0).toFixed(3)} s`));
+    const done = G.cars.find((c) => c !== G.player), kept = done.lapTime;
+    done.finished = true;
+    frame(5000);
+    assert.equal(done.lapTime, kept, "a finished car's lap clock is stopped: lost time is not added");
+    // The rival left: solo again, so a hitch costs the lap only its simulated steps.
+    G.netPlay.active = () => false;
+    const s0 = G.player.lapTime;
+    frame(5000);
+    assert.ok(Math.abs(G.player.lapTime - s0 - 5 * STEP_S) < 1e-9, "solo: five capped steps, no wall time");
+  });
+});
+
+// #16043 N3: a finish taken during a 5-25 s dropout. Last heard at race time 300, 90 m short of the last line; the
+// owner crosses at 301.5; its link is back at 312. The host filed 312.05.
+function finishInDropout(first, fin = 301.5) {
+  const { G, net, a, b } = hostWith2();
+  const w = net.status().remotes[0].wire, car = G.cars[w];
+  car.lap = 5; G.raceT = 260;
+  a.feed(500, w, pose(2500, 5), 500);     // seen mid-lap, so the host counts the crossing
+  net.tick(500); net.tick(600);
+  G.raceT = 300;
+  a.feed(1000, w, pose(4910, 5), 1000);
+  net.tick(1000); net.tick(1100);
+  net.tick(3300);
+  assert.equal(car.human, false, "precondition: the silent rival is the local AI's");
+  car.s = 1500; car.lap = 6;            // the local AI's own drive across the line is no evidence
+  const lap = () => a.deliver("lap", { lap: 6, time: null, best: null, code: car.code, driverId: car.driverId, fin });
+  const drive = (t0) => { for (let i = 0; i < 5; i++) { const t = t0 + i * 50; a.feed(t, w, pose(600 + i, 6), t); net.tick(t); } };
+  G.raceT = 312;
+  if (first === "lap") { lap(); assert.equal(!!car.finished, false, "no finish before the pose is past the line"); drive(13000); }
+  else { drive(13000); assert.equal(car.finishT, 312, "precondition: the pose alone can only say now"); lap(); }
+  return { G, net, a, b, w, car, lap, drive };
+}
+
+test("#16043 N3: a finish taken in a 12 s dropout keeps the owner's time, whichever message is first back", () => {
+  for (const first of ["lap", "pose"]) {
+    const { net, b, car } = finishInDropout(first);
+    assert.equal(car.finished, true, first);
+    assert.equal(car.finishT, 301.5, first + " first: the owner's own crossing");
+    assert.equal(b.sent.filter((m) => m.type === "lap").at(-1).data.fin, 301.5, "and the other guests are told the same");
+    net.stop();
+  }
+});
+
+test("#16043 N3: a dropout is no licence: an impossible, future or too late claim is still refused", () => {
+  for (const [why, fin] of [["90 m in 0.2 s", 300.2], ["before it was last heard", 250], ["after now", 340]]) {
+    const { net, car } = finishInDropout("lap", fin);
+    assert.equal(car.finishT, 312, why);
+    net.stop();
+  }
+  // And the window closes.
+  const { G, net, car, w, a } = finishInDropout("pose", 250);
+  G.raceT = 340;   // past 312 + 12 + 5
+  a.feed(13300, w, pose(700, 6), 13300); net.tick(13300);
+  const late = { lap: 6, time: null, best: null, code: car.code, driverId: car.driverId, fin: 301.5 };
+  a.deliver("lap", late);
+  assert.equal(car.finishT, 312, "a claim long after the reconnect");
+  net.stop();
+});
+
+test("#16043 N3: a guest cut off from the host keeps the host's finish time too", () => {
+  const G = stubG(3, 1); G.lapsTarget = 5;
+  const net = NetPlay.create(G), s = fakeSession();
+  assert.equal(net.start({ role: "guest", session: s }).ok, true);
+  const w = net.status().remotes[0].wire, car = G.cars[w];
+  G.raceT = 300;
+  s.feed(1000, w, pose(4910, 5), 1000);
+  net.tick(1000); net.tick(1100); net.tick(3300);
+  G.raceT = 312;
+  s.deliver("lap", { lap: 6, time: null, best: null, code: car.code, driverId: car.driverId, fin: 301.5 });
+  for (let t = 13000; t < 13250; t += 50) { s.feed(t, w, pose(600, 6), t); net.tick(t); }
+  assert.equal(car.finishT, 301.5);
+  net.stop();
+});

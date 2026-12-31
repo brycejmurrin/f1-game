@@ -46,12 +46,12 @@ const HudStrategy = (function () {
    *  --fs-micro on a 1x phone it read as a minus ("-12 L"; UI hunt 2026-10-29). */
   function fmtLaps(left, spent) {
     if (spent >= 1) return "GONE";
-    if (left == null || !Number.isFinite(left)) return "--";
+    if (!Number.isFinite(left)) return "--";
     return Math.max(0, Math.min(99, Math.round(left))) + " L";
   }
   /** "21 s" — a stop's cost, whole seconds (no "~", as fmtLaps). */
   function fmtLoss(s) {
-    return s != null && Number.isFinite(s) && s > 0 ? Math.round(s) + " s" : "--";
+    return Number.isFinite(s) && s > 0 ? Math.round(s) + " s" : "--";
   }
   /** The NEXT line from PitLane.planInfo's {next, code, stops}. */
   function fmtNext(pl) {
@@ -76,8 +76,7 @@ const HudStrategy = (function () {
   }
   /** The undercut rule (see the header). Every input a number or a bool. */
   function undercut(o) {
-    if (!o || !o.hasRival || o.rivalInPit || o.rivalLapped) return false;
-    if (!o.stopLeft) return false;
+    if (!o || !o.hasRival || o.rivalInPit || o.rivalLapped || !o.stopLeft) return false;
     if (!(o.gapS > 0) || !(o.lossS > 0) || o.gapS > o.lossS) return false;
     return (o.rivalWear || 0) - (o.myWear || 0) >= UNDERCUT_WEAR;
   }
@@ -85,7 +84,7 @@ const HudStrategy = (function () {
   function coverReady(o) {
     if (!o || !o.stopLeft || !(o.lossS > 0)) return false;
     const lts = o.lapsToStop;
-    if (lts == null || lts < 1 || lts > THREAT_REACH) return false;
+    if (!(lts >= 1) || lts > THREAT_REACH) return false;
     return (o.myWear || 0) >= COVER_MIN_WEAR;
   }
   /** The cover rule (see the header). */
@@ -107,7 +106,7 @@ const HudStrategy = (function () {
   const bctx = { hasBehind: false, behindInPit: false, stopLeft: false, gapS: 0, lossS: 0, behindWear: 0, myWear: 0, lapsToStop: null, behindWindow: "", behindLap: 0 };
 
   function build() {
-    if (!(root = root || doc.getElementById("hud-strat"))) return false;
+    if (!(root ||= doc.getElementById("hud-strat"))) return false;
     nodes = {};
     const row = (k, head) => {
       const el = doc.createElement("div");
@@ -121,8 +120,7 @@ const HudStrategy = (function () {
     };
     row("tyre", "TYRES"); row("loss", "PIT LOSS"); row("next", "NEXT");
     row("uc", "▲ UNDERCUT"); row("cov", "▼ COVER");
-    nodes.ucRow.hidden = true;
-    nodes.covRow.hidden = true;
+    nodes.ucRow.hidden = nodes.covRow.hidden = true;
     if (pd()) buildReply(row);
     return true;
   }
@@ -159,7 +157,7 @@ const HudStrategy = (function () {
   /** A tap on the strip: the pit/plan act (PitDelta.apply), then the engineer's one-line COPY. */
   function reply(act) {
     const P = pd(), G = dl.G, player = dl.player;
-    if (!P || !G || !player || !nodes || nodes.replyRow.hidden) return null;
+    if (!P || !G || G.paused || !player || nodes.replyRow.hidden) return null;   // paused: INSTANT REPLAY owns the screen (#15945)
     return P.answer(act, G, player, { plan: dl.plan,
       who: act === "cover" && dl.ocWho ? dl.ocWho.code : "", laps: act === "stay" && dl.oc ? dl.oc.laps : 0 });
   }
@@ -194,11 +192,13 @@ const HudStrategy = (function () {
     const tyres = G.tyres, pit = G.pits;
     const race = G.state === "race" && !G.timeTrial && !G.practice && G.session !== "quali";   // PRACTICE is the G.practice flag on a race session, never G.session
     // Gate first: an off panel builds no rows (#13112).
-    if (!isOn() || !race || !tyres || !tyres.on() || player.retired) { short = false; shortPlayer = null; if (gate) gate.reset(); if ((root = root || doc.getElementById("hud-strat")) && !root.hidden) root.hidden = true; return; }
+    if (!isOn() || !race || !tyres || !tyres.on() || player.retired) { short = false; shortPlayer = null; if (gate) gate.reset(); if ((root ||= doc.getElementById("hud-strat")) && !root.hidden) root.hidden = true; return; }
     const b = doc.body;
     if (b && (b.classList.contains("hud-prof-minimal") || b.classList.contains("hud-bcam") || b.classList.contains("bc-on"))) return;
     if (!nodes && !build()) return;
     if (root.hidden) root.hidden = false;
+    // A rotation in INSTANT REPLAY forces a tick over replayed poses: a paused race keeps the strip it stopped on; an online one runs on (#15945).
+    if (G.paused && player === shortPlayer && !G.netPlay?.active?.()) return;
     // A caller may share reads from this same synchronous HUD tick.
     const shared = readouts && readouts.player === player ? readouts : { player };
     const spent = shared.spent !== undefined ? shared.spent : tyres.spent(player);
@@ -212,8 +212,8 @@ const HudStrategy = (function () {
     const window = fmtWindow(est);
     dirty = set("loss", fmtLoss(lossS) + (window ? " · " + window : "")) || dirty;
     const pl = shared.plan !== undefined ? shared.plan : pit && pit.planInfo ? pit.planInfo(player, shared) : null;
-    if (player !== shortPlayer || (pl && pl.next) !== shortNext) short = false;
-    shortPlayer = player; shortNext = pl && pl.next;
+    if (player !== shortPlayer || pl?.next !== shortNext) short = false;
+    shortPlayer = player; shortNext = pl?.next;
     short = tyresShort(left, pl, short);
     dirty = set("next", fmtNext(pl) + (short ? " · EST TYRES SHORT OF L" + pl.next : "")) || dirty;
     // Both cues need a stop. Still update their rows below to clear a previous cue.
@@ -248,7 +248,7 @@ const HudStrategy = (function () {
     bctx.stopLeft = ctx.stopLeft;
     bctx.myWear = spent;
     bctx.lossS = lossS;
-    bctx.lapsToStop = pl && Number.isFinite(pl.lapsToStop) ? pl.lapsToStop : null;
+    bctx.lapsToStop = Number.isFinite(pl?.lapsToStop) ? pl.lapsToStop : null;
     if (bctx.hasBehind) {
       const backDist = (player.prog || 0) - (behind.prog || 0);
       bctx.gapS = gc ? gc.gapOr(player, behind, backDist / vFloor) : backDist / vFloor;

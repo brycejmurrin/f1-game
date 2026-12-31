@@ -7,9 +7,15 @@ var AiPitWall = (function () {
   const CLASS_OF_CODE = { S: "soft", M: "medium", H: "hard" };
   function classOfCode(code) { return CLASS_OF_CODE[code] || null; }
 
-  /** Racing laps still owed, including the lap the car is on. */
-  function lapsRemaining(lap, laps) {
-    return Math.max(0, (laps || 0) - (lap || 0) + 1);
+  /** Racing laps still owed, including the lap the car is on. A car a lap down on the ROAD takes the flag at its first
+   *  crossing after the leader's, so its count ends there, at both cars' last-lap pace (as RaceFacts' toGo). */
+  function lapsRemaining(c, laps, leader, lapM) {
+    const own = Math.max(0, (laps || 0) - (c.lap || 0) + 1), prog = c.prog || 0;
+    if (!(own > 1) || !(lapM > 0) || !leader || leader === c || c.finished || (leader.prog || 0) - prog < lapM) return own;
+    if (leader.finished) return 1;
+    if (!(leader.lastLap > 0) || !(c.lastLap > 0)) return own;
+    const at = prog + Math.max(0, laps * lapM - leader.prog) * leader.lastLap / c.lastLap;
+    return Math.max(1, Math.min(own, Math.floor(at / lapM) - Math.floor(prog / lapM) + 1));
   }
 
   function planBLine(oldNext, newNext) {
@@ -49,7 +55,7 @@ var AiPitWall = (function () {
   }
 
   /**
-   * Re-cut one car's plan. `world`: { persona, wantTread, laps, tyres, nextTyre(car), compoundRule(laps), announce(line) }.
+   * Re-cut one car's plan. `world`: { persona, wantTread, laps, leader, track, tyres, nextTyre(car), compoundRule(laps), announce(line) }.
    * Returns true when the plan moves. The caller has already required a zone and a tyre model.
    */
   function replan(c, world) {
@@ -59,6 +65,7 @@ var AiPitWall = (function () {
     // Only a stop the player has missed leaves it.
     if (plan.scripted) return world.persona !== "ai" && dropMissed(c, world.laps);
     const ai = world.persona === "ai";
+    if (!ai && c.pitArmed) return false;   // the stop is called: no "extend to lap 23" over BOX BOX (#16039)
     const wantTread = world.wantTread;
     const tyres = world.tyres;
     // The weather call owns a tread change; do not price a stint on the wrong set.
@@ -68,7 +75,7 @@ var AiPitWall = (function () {
         || (tyres.lapsOn ? tyres.lapsOn(c) : 0) < 2
         || (c.lap || 0) - (c._recutLap || -99) < AiStrategy.STRAT.REPLAN_GAP)) return false;
     const done = c.pitStops || 0, lap = Math.max(1, c.lap || 1);
-    const lapsLeft = lapsRemaining(lap, world.laps);
+    const lapsLeft = lapsRemaining(c, world.laps, world.leader, world.track && world.track.total);
     const oldNext = plan.lapsAt[done];
     // NO `oldNext == null` EXIT. A plan that said NO STOP could never be revised.
     if (lapsLeft < 2) return false;
@@ -121,10 +128,17 @@ var AiPitWall = (function () {
                                     start: cls || undefined, firstLife, stops,
                                     twoCompound: world.compoundRule ? world.compoundRule(world.laps) && owes : false, used });
     if (!rel) return false;
+    // OVERDUE (#16068): the player is on or past the box lap, on the set the stop was for. A re-cut can never stop
+    // before this lap, so a worn set read as "HOLDING UP" every second lap. The stop is due THIS lap, each lap it is
+    // missed (the panel and the engineer read a lap in the past as no call), and the stops after it move. On the box lap itself a set that does reach the new lap may still extend.
+    const reach = wetRel ? rel.lapsAt[0] : nominal / loadK * (1 - spent);
+    const overdue = !ai && rel.stops > 0 && oldNext != null && (!cls || plan.seq[done] === cls)
+      && (lap > oldNext ? onSet > lap - oldNext : lap === oldNext && reach < rel.lapsAt[0]);
+    if (overdue) rel.lapsAt[0] = 1;
     const newNext = rel.stops > 0 ? lap - 1 + rel.lapsAt[0] : null;
     const minMove = wetRel ? 1 : !ai ? 2 : AiStrategy.strategyTemper(c).react >= AiStrategy.STRAT.TEMPER.REACT_MIN ? 2 : 3;
     const sameTread = plan.seq[done] === cls && (!wetRel || plan.stops === done + rel.stops);
-    if (sameTread && newNext != null && oldNext != null && Math.abs(newNext - oldNext) < minMove) return false;
+    if (sameTread && !overdue && newNext != null && oldNext != null && Math.abs(newNext - oldNext) < minMove) return false;
     if (sameTread && newNext == null && oldNext == null) return false;
     plan.seq = plan.seq.slice(0, done).concat(cls ? [cls] : plan.seq.slice(done, done + 1)).concat(rel.seq.slice(1));
     const made = log.length === done + 1 ? log.slice(1).map(boxLap) : plan.lapsAt.slice(0, done);
@@ -133,7 +147,7 @@ var AiPitWall = (function () {
     plan.stops = done + rel.stops;
     if (ai) { c.pitReplans = (c.pitReplans || 0) + 1; c._recutLap = c.lap || 0; return true; }
     // A tread change can replace the plan without moving the next stop.
-    if (world.announce && (newNext == null || newNext !== oldNext)) world.announce(planBLine(oldNext, newNext));
+    if (world.announce && !overdue && (newNext == null || newNext !== oldNext)) world.announce(planBLine(oldNext, newNext));
     return true;
   }
 
@@ -205,7 +219,7 @@ var AiPitWall = (function () {
   function wetLapsToStop(c, tread, world) {
     const lap = c.lap || 0, len = world.track && world.track.total;
     const done = lap >= 1 && len > 0 ? Math.min(1, Math.max(0, (c.s || 0) / len)) : 0;
-    const left = lapsRemaining(c.lap, world.laps) - done;
+    const owed = lapsRemaining(c, world.laps, world.leader, len), left = owed - done, end = lap - 1 + owed;   // end: the lap this car is flagged on
     const tyres = world.tyres;
     if (!tyres.lapsLeft || !tyres.lapsOn) return 99;
     const fresh = tyres.planLaps(TyreModel.AI_CLASS[TyreModel.classForTread(tread)].life, world.laps) / (c.pitPlan.loadK || 1);
@@ -214,13 +228,13 @@ var AiPitWall = (function () {
     if (n >= 2 && onSet != null) {
       const N = Math.max(1, world.laps || 1), x = Math.max(0, lap - 1) + done, fw = AiStrategy.STRAT.FUEL_WEAR;
       const fuelAt = (mid) => 1 + fw * clamp(1 - (mid - 0.5) / N, 0, 1);
-      onSet *= fuelAt(Math.max(0, x - n - done) / 2 + x / 2) / fuelAt((x + Math.max(x, N)) / 2);
+      onSet *= fuelAt(Math.max(0, x - n - done) / 2 + x / 2) / fuelAt((x + Math.max(x, end)) / 2);
     }
     if (onSet == null || onSet * 1.1 >= left) return 99;
     const spent = Math.min(1, tyres.spent(c));
     const endWear = spent + (1 - spent) * left / Math.max(0.05, onSet);
     if (!AiStrategy.wornPays({ lapsLeft: left, wear: endWear, pitLossLaps: c.pitPlan.pitLossLaps })) return 99;
-    return Math.max(0, Math.round(((world.laps - fresh) + (lap + onSet)) / 2) - lap);
+    return Math.max(0, Math.round(((end - fresh) + (lap + onSet)) / 2) - lap);
   }
 
   const _pitCtx = { stopsLeft: 0, lapsToStop: 0, rivalBehindBoxed: false, stuckBehind: false, rivalUsed: false, fits: true,
@@ -238,7 +252,7 @@ var AiPitWall = (function () {
   }
 
   /**
-   * One AI box call. `world`: { persona, laps, flagOut, flyingOwns, caution, wantTread, wetness,
+   * One AI box call. `world`: { persona, laps, leader, flagOut, flyingOwns, caution, wantTread, wetness,
    * track, cars, isOut, tyres }. Returns the reason string, or "". Arming the stop stays
    * with the lane. Sets the stuck latch on the car.
    */
@@ -257,18 +271,23 @@ var AiPitWall = (function () {
     if (wetRun && !plan.scripted) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
     const wear = world.tyres.spent(c);
     // Scripted stops ignore rivals and cautions. An ordinary wall can react to a rival only once.
-    const near = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c, world) : null;
-    const temper = near ? AiStrategy.strategyTemper(c) : null;
+    // The temper first: pitNow gives a cover only to react >= REACT_MIN and an undercut only to attack >= ATTACK_MIN, so
+    // a driver with neither skips the field walk (and never latches _stuckFrom, which only the undercut reads).
+    const T = AiStrategy.STRAT.TEMPER;
+    let temper = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? AiStrategy.strategyTemper(c) : null;
+    if (temper && !(temper.react >= T.REACT_MIN || temper.attack >= T.ATTACK_MIN)) temper = null;
+    const near = temper ? rivalsOf(c, world) : null;
     if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
     else c._stuckFrom = null;
     const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * world.track.total;
     const caution = world.caution;
+    const lapsLeft = lapsRemaining(c, world.laps, world.leader, world.track && world.track.total);
     let fits = true;
     if (near || (!plan.scripted && AiStrategy.cautionReach(caution, stopsLeft, lapsToStop))) {
       const nextCls = wetRun ? TyreModel.classForTread(wantTread) : plan.seq[(c.pitStops || 0) + 1];
       const nextStop = wetRun ? null : plan.lapsAt[(c.pitStops || 0) + 1];
       const life = nextCls && TyreModel.AI_CLASS[nextCls] ? world.tyres.planLaps(TyreModel.AI_CLASS[nextCls].life, world.laps) / (plan.loadK || 1) : Infinity;
-      const end = nextStop != null ? nextStop : (world.laps || 0);
+      const end = nextStop != null ? nextStop : (c.lap || 0) - 1 + lapsLeft;
       const need = end - (c.lap || 0) + (nextStop == null && lapsToStop > 0 ? 1 : 0);
       fits = need <= life * 1.1;
     }
@@ -282,7 +301,7 @@ var AiPitWall = (function () {
     q.wear = wear;
     q.wrongTread = wrongTread;
     q.treadGain = wrongTread ? treadGain(c, world, c.tyre.tread || 0, wantTread) : null;
-    q.lapsLeft = lapsRemaining(c.lap, world.laps);
+    q.lapsLeft = lapsLeft;
     q.treadLapsLeft = world.treadLapsLeft;
     q.pitLossLaps = plan.pitLossLaps;
     q.scripted = !!plan.scripted;
@@ -358,7 +377,7 @@ var AiPitWall = (function () {
     return s === a || (s === 1 && a === 2 && TyreModel.treadFor(weather, wetness) === 1);
   }
 
-  return Object.freeze({ replan, think, alignPlan, looksAhead, treadAhead, pickStands,
+  return Object.freeze({ lapsRemaining, replan, think, alignPlan, looksAhead, treadAhead, pickStands,
     // test-only pin, not API
     _t: Object.freeze({ pitCtx: _pitCtx }) });
 })();

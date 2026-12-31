@@ -80,12 +80,13 @@
         const t = float(360.0).sub(wp.y).div(max(U.sunDir.y, 0.15));
         if (CLOUD_HI) { // sun-ray hit on y=360, in the sky's cp: dir.xz/up*0.42 + drift1 (glsl-sky.js)
           const hit = wp.xz.add(U.sunDir.xz.mul(t)), cT = U.time.mul(U.cloudSpeed);
-          const cp = hit.sub(vec2(cameraPosition.x, cameraPosition.z)).div(max(float(360.0).sub(cameraPosition.y), float(1.0))).mul(0.42).add(vec2(cT.mul(0.0028), cT.mul(0.0011)));
+          const drift = U.deckDrift ? U.deckDrift.xy : vec2(cT.mul(0.0028), cT.mul(0.0011));
+          const cp = hit.sub(vec2(cameraPosition.x, cameraPosition.z)).div(max(float(360.0).sub(cameraPosition.y), float(1.0))).mul(0.42).add(drift);
           res.assign(smoothstep(float(0.50).sub(U.cloudCover.mul(0.42)), 0.84, skyFbm(cp)));
         } else {
           const cT = U.time.mul(U.cloudSpeed);
           const cp = wp.xz.add(U.sunDir.xz.mul(t)).mul(0.0052)
-            .add(vec2(cT.mul(0.012), cT.mul(0.005)));
+            .add(U.deckDrift ? U.deckDrift.zw : vec2(cT.mul(0.012), cT.mul(0.005)));
           const lo = float(0.54).sub(U.cloudCover.mul(0.40)).toVar();
           const c = cloudFBM(cp, lo);
           res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
@@ -93,7 +94,130 @@
       });
       return res;
     });
-    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow };
+    // The fine deck uses exactly the sky's first sample. The cheaper two-octave
+    // deck projects in world metres at a higher frequency. Scale drift by the
+    // ratio of frequencies to keep a similar ground speed at sea level.
+    function updateWeather(style) {
+      const t = U.time.value * U.cloudSpeed.value;
+      if (!style) {
+        U.deckDrift.value.set(t * 0.0028, t * 0.0011, t * 0.012, t * 0.005);
+        U.weatherAir.value.set(0, 0, 0, 0);
+        U.aerosol.value.set(1, 1, 1, 0);
+        U.hazeFlow.value.set(0, 0, 0, 0);
+        U.nightSpill.value.set(0, 0);
+        return;
+      }
+      const night = style.night || 0, front = style.front || 0, humidity = style.humidity || 0;
+      U.nightSpill.value.set(night * (0.76 + 0.55 * front), night * (1 + humidity + 0.85 * front));
+      const dx = t * style.windX, dz = t * style.windZ, scale = 360 * 0.0052 / 0.42;
+      U.deckDrift.value.set(dx + style.offsetX, dz + style.offsetZ, dx * scale + style.offsetX, dz * scale + style.offsetZ);
+      U.weatherAir.value.set(style.mist, style.shaft, style.mistBase, 1);
+      // Rain scavenges dust locally. Only the curtain follows the distant
+      // cell. Its direction fades to zero overhead or with local showers off.
+      const dust = (style.dust || 0) * Math.max(0, 1 - U.rain.value);
+      const veil = style.curtain || 0;
+      U.hazeFlow.value.set((style.curtainX || 0) * veil + (style.bearingX || 0) * dust * 0.5,
+        (style.curtainZ || 0) * veil + (style.bearingZ || 0) * dust * 0.5, style.humidity || 0, dust);
+      // Carry the high sky into upward-facing surfaces, the ground return
+      // into downward-facing ones and the skyline into the specular lookup.
+      if (style.highR != null) {
+        const hi = U.skyZenith.value, lo = U.skyHorizon.value;
+        const up = U.ambSky.value, down = U.ambGround.value;
+        hi.set(hi.x * style.highR, hi.y * style.highG, hi.z * style.highB);
+        lo.set(lo.x * style.lowR, lo.y * style.lowG, lo.z * style.lowB);
+        up.set(up.x * (0.35 + 0.65 * style.highR), up.y * (0.35 + 0.65 * style.highG), up.z * (0.35 + 0.65 * style.highB));
+        down.set(down.x * style.earthR, down.y * style.earthG, down.z * style.earthB);
+      }
+      // Diffuse skylight and reflected horizon carry the cloud colour into
+      // shaded objects. Rebuilt from the frame every upload, never accumulated
+      // on the palette shared by photo mode and the tuner.
+      if (style.tintR != null) {
+        const sky = U.ambSky.value, horizon = U.skyHorizon.value;
+        const r = style.tintR - 1, g = style.tintG - 1, b = style.tintB - 1;
+        const k = 0.24 + 0.25 * U.cloudCover.value;
+        sky.set(sky.x * (1 + k * r), sky.y * (1 + k * g), sky.z * (1 + k * b));
+        horizon.set(horizon.x * (1 + 0.52 * r), horizon.y * (1 + 0.52 * g), horizon.z * (1 + 0.52 * b));
+      }
+      U.aerosol.value.set(style.tintR ?? 1, style.tintG ?? 1, style.tintB ?? 1, style.roadFill || 0);
+    }
+
+    // As the water film thins, break up its reflection first over the
+    // aggregate. Sample in world space, independent of the moving rain and
+    // the lap seam. Pools, dry ground and the actual wetness stay unchanged.
+    function dryFilm(wp, trk, wetSheen, puddle, vd) {
+      If(trk.z.greaterThan(0.5).and(wetSheen.greaterThan(0.001)).and(vd.lessThan(115.0)), () => {
+        const grain = smoothstep(0.25, 0.82, vnoise(wp.xz.mul(0.48)));
+        const exposed = wetSheen.mul(0.35).sub(0.48).negate().mul(puddle.oneMinus());
+        wetSheen.mulAssign(grain.mul(exposed).mul(smoothstep(55.0, 115.0, vd).oneMinus()).mul(U.weatherAir.w).oneMinus());
+      });
+    }
+
+    // Add diffuse sky return to the ribbon in low light,
+    // after specular lighting so direct lamp pools and glints roll out of it.
+    // Track coordinates exclude props. Keep paint lighter than the asphalt.
+    function roadFill(color, trk, wetSheen, albedo) {
+      If(U.aerosol.w.greaterThan(0.0).and(trk.z.greaterThan(0.5)).and(trk.y.abs().lessThan(trk.z)), () => {
+        const dim = smoothstep(0.008, 0.095, max(color.r, max(color.g, color.b))).oneMinus();
+        const paint = smoothstep(0.08, 0.44, max(albedo.r, max(albedo.g, albedo.b)));
+        color.addAssign(U.aerosol.xyz.mul(U.aerosol.w).mul(wetSheen.mul(0.16).add(0.84)).mul(dim).mul(paint.mul(0.6).add(0.8)));
+      });
+    }
+
+    // Stop overlapping floodlight pools from bleaching distant walls and
+    // foliage. Take one soft knee on scene-linear RGB after all lamp lobes,
+    // before emission and fog. Scale all channels together to preserve hue.
+    // Track coordinates protect kerbs and paint, even on tilted road meshes.
+    function scenerySpill(color, id, carMesh, emissive, trk, normal) {
+      const clip = float(U.lampFogClip).toVar();
+      const enabled = U.nightSpill.x.greaterThan(0).and(carMesh.lessThan(0.5))
+        .and(id.lessThan(15)).and(emissive.lessThan(0.001));
+      If(trk ? enabled.and(dot(trk, trk).equal(0)) : enabled, () => {
+        const leaf = id.equal(6);
+        const face = TSL.select(leaf.or(id.equal(12)), float(1), smoothstep(0.55, 0.96, normal.y).oneMinus());
+        const peak = max(color.r, max(color.g, color.b));
+        const excess = max(peak.sub(0.16), 0);
+        const knee = TSL.select(leaf, float(1.65), float(1));
+        color.divAssign(excess.mul(U.nightSpill.x).mul(knee).mul(face).add(1));
+        // Keep the milky cone from washing out the recovered silhouette.
+        // A zero FOG GLOW CLIP or LAMP FOG still turns the respective effect off.
+        clip.mulAssign(face.mul(U.nightSpill.y).add(1));
+      });
+      return clip;
+    }
+
+    // Humid air pools low, dust hangs higher. Both layers clear on ridges.
+    // The basin height is the low quartile of the current track's elevation.
+    function valleyLayer(y, vd) {
+      const lift = U.hazeFlow.w.mul(25.0).add(26.0);
+      const basin = U.hazeFlow.z.mul(0.20).add(0.18);
+      const altitude = smoothstep(1.0, lift, y.sub(U.weatherAir.z));
+      return smoothstep(65.0, 175.0, vd).mul(U.weatherAir.x).mul(mix(basin, -0.28, altitude));
+    }
+
+    // Shared by the mist patches and base fog. Strength peaks looking into
+    // the same windblown veil as the sky. No extra noise or light samples.
+    function airLight(hue, rd, vd) {
+      const toward = max(0.0, dot(rd.xz, U.hazeFlow.xy));
+      const far = smoothstep(55.0, 205.0, vd);
+      const tint = mix(vec3(1.0), U.aerosol.xyz, far.mul(0.85));
+      return hue.mul(tint).mul(toward.mul(toward).mul(far).mul(0.24).add(1.0)).toVar();
+    }
+
+    // Approximate a forward-scattering lobe with the existing cosine terms.
+    // Dust softens the broad halo. Humidity picks out breaks in the cloud
+    // shadow at lit receivers without another shadow lookup or a ray march.
+    function scatter(fogCol, fogSun, sunAmt2, litNoL, vd, lite) {
+      const beam = smoothstep(0.10, 0.72, litNoL).mul(sunAmt2).mul(U.weatherAir.y);
+      const far = smoothstep(35.0, 140.0, vd);
+      if (lite) {
+        fogCol.addAssign(fogSun.mul(beam).mul(far).mul(0.32));
+        return;
+      }
+      const halo = sunAmt2.mul(U.hazeFlow.w).mul(0.24);
+      const shafts = beam.mul(U.hazeFlow.z.mul(0.45).add(0.32));
+      fogCol.addAssign(fogSun.mul(U.aerosol.xyz).mul(halo.add(shafts)).mul(far));
+    }
+    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow, updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight, scenerySpill };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { pbr });

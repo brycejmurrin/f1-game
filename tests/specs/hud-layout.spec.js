@@ -750,6 +750,7 @@ test.describe("free camera on an upright phone", () => {
           }
           ids.forEach((id, i) => {
             cross("pc-exit", id); cross("pc-bar", id);
+            if (panel === "preview") cross(id, "lighting-inner");   // #15958: MOVE sat on the toolbar
             for (const other of ids.slice(i + 1)) cross(id, other);
             const r = box(id);
             if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(id + " is off screen");

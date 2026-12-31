@@ -314,6 +314,13 @@
     U.lampDir = uniformArray(lampDir);
     U.lampGeo = uniformArray(lampGeo);
     if (ctx.circuitSurfaces) U.silverstoneSurface = uniform(0.0);
+    if (ctx.weatherStyle) {
+      U.deckDrift = uniform(new THREE.Vector4(0, 0, 0, 0)); // sky xy, cheaper deck zw
+      U.nightSpill = uniform(new THREE.Vector2(0, 0)); // scenery shoulder, extra haze compression
+      U.aerosol = uniform(new THREE.Vector4(1, 1, 1, 0)); // air tint, low-light road fill
+      U.hazeFlow = uniform(new THREE.Vector4(0, 0, 0, 0)); // front xz × strength, humidity, dry dust
+      U.weatherAir = uniform(new THREE.Vector4(0, 0, 0, 0)); // mist, shaft, basin y, enabled
+    }
     // PER-SECTOR ROAD WETNESS (#6909 phase 2): frame.wetnessSegs (WeatherArc.WET_SEGS
     // = 24 slots along the lap, segment i centred on lap fraction (i + 0.5) / 24)
     // and the lap length they span. The road samples them by its trk.s, so a
@@ -448,6 +455,7 @@
       }
       U.cloudCover.value = PostCommon.frameDefault(frame, "cloud");
       U.cloudSpeed.value = PostCommon.frameDefault(frame, "cloudSpeed");
+      if (U.weatherAir) updateWeather(frame.weatherStyle);
       uf1(U.bounceK, k("bounceK"));
       uf1(U.specKnee, k("specKnee"));
       uf1(U.mistShare, k("mistShare"));
@@ -556,7 +564,8 @@
       }
     }
 
-    const { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow } =
+    const { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow,
+      updateWeather, dryFilm, valleyLayer, scatter, roadFill, airLight, scenerySpill } =
       window.TLXShaders.pbr({ TSL, U, PI, vnoise });
 
     /* M4 sun-shadow sampling (sampleShadow in js/render/glx/shaders/glsl-lit.js)
@@ -2098,6 +2107,7 @@
           albedo.mulAssign(mix(float(1.0), absorb, wet));
           albedo.mulAssign(mix(float(1.0), float(0.40), puddle));   // standing water: darker than the sheet
           wetSheen.assign(wet.mul(porous.oneMinus()));
+          if (U.weatherAir && trkA) dryFilm(wp, trkA, wetSheen, puddle, vd);
           rough.assign(mix(rough, filmRough || 0.30, wetSheen));
           rough.assign(mix(rough, 0.02, puddle));   // near-mirror inside the pool
           if (WET_HI) rough.assign(mix(rough, 0.008, puddle));   // wetHi: glassier still
@@ -2850,6 +2860,7 @@
           color.mulAssign(mix(float(0.12).mul(U.ambContactDark).oneMinus(), float(1.0), ao));
         }
 
+        const fogClip = U.weatherAir ? scenerySpill(color, surfaceId, matU.carMesh, emissive, trkA, Ngeo) : U.lampFogClip;
         // emissive + over-white hdrTag glow (js/render/glx/shaders/glsl-lit.js). The hdrTag
         //    push is computed NOW so >1 albedos (neon/lenses) carry HDR energy;
         // bloom consumes it in M8.
@@ -2861,29 +2872,32 @@
           color.addAssign(albedo.mul(glow).mul(U.glowAmp).mul(hdrTag.mul(U.bloomBoost).add(1.0)));
         });
 
+        if (U.weatherAir && trkA) roadFill(color, trkA, wetSheen, albedo);
         // fog stack (js/render/glx/shaders/glsl-lit.js)
         // Skip pow/exp when density and mist are both off (setup / carview / tuner 0).
         If(U.fogDensity.greaterThan(0.0).or(U.groundMist.greaterThan(0.001)), () => {
           const rd = V.negate();
           const sunAmount = max(dot(rd, U.sunDir), 0.0).toVar();
-          const hazeHue = AERIAL_PERSP ? (() => {
+          const hazeBase = AERIAL_PERSP ? (() => {
             const skyT = pow(max(rd.y, 1e-4), 0.40);
             const skyHaze = mix(vec3(U.skyHorizon), vec3(U.skyZenith), skyT);
             const fogLum = max(U.fogColor.x, max(U.fogColor.y, U.fogColor.z));
             const hazeLum = max(max(skyHaze.x, skyHaze.y), skyHaze.z);
             return skyHaze.mul(fogLum.div(max(hazeLum, 1e-4)));
           })() : vec3(U.fogColor);
+          const hazeHue = U.weatherAir && !LITE ? airLight(hazeBase, rd, vd) : hazeBase;
           const lampFogC = vec3(0.0).toVar();
           If(U.lampFog.greaterThan(0.0), () => {
             const lf = lampFogAcc.mul(U.lampFog);
-            lampFogC.assign(lf.div(max(max(lf.r, lf.g), lf.b).mul(U.lampFogClip).add(1.0)));
+            lampFogC.assign(lf.div(max(max(lf.r, lf.g), lf.b).mul(fogClip).add(1.0)));
           });
           If(U.fogDensity.greaterThan(0.0), () => {
             // squared-exponential height fog
             const heightAtten = select(U.fogHeight.greaterThan(0.0),
               exp(max(wp.y.sub(cameraPosition.y), 0.0).negate().mul(U.fogHeight)),
               float(1.0));
-            const fd = vd.mul(U.fogDensity).mul(heightAtten);
+            const density = U.weatherAir ? U.fogDensity.mul(valleyLayer(wp.y, vd).add(1.0)) : U.fogDensity;
+            const fd = vd.mul(density).mul(heightAtten);
             const f = exp(fd.mul(fd).negate()).oneMinus();
             // sun in-scatter: broad pow4 + tight pow16 core (FOG SUN CORE)
             // Integer powers as exact multiplies (GLX sunAmt4 / sunAmt16), not exp2/log2.
@@ -2893,6 +2907,7 @@
             const fogSun = vec3(U.sunColor).div(max(float(1.0), max(U.sunColor.x, max(U.sunColor.y, U.sunColor.z))));
             const fogCol = mix(hazeHue, fogSun, sunAmt4).toVar();
             fogCol.addAssign(fogSun.mul(sunAmt8.mul(sunAmt8)).mul(U.fogSunCore));
+            if (U.weatherAir) scatter(fogCol, fogSun, sunAmt2, litNoL, vd, LITE);
             // FOG WARM/COOL white-balance matrix
             fogCol.mulAssign(vec3(
               float(1.0).add(max(U.fogTint, 0.0).mul(0.25)).sub(max(U.fogTint.negate(), 0.0).mul(0.12)),
@@ -2905,12 +2920,14 @@
           If(U.groundMist.greaterThan(0.001).and(vd.greaterThan(8.0)), () => {
             const lowH = max(wp.y.sub(cameraPosition.y.sub(5.0)), 0.0);
             const band = exp(lowH.negate().mul(float(0.09).div(max(U.mistHeight, 0.05))));
-            const mp = wp.xz.mul(0.020).add(vec2(U.time.mul(0.010), U.time.mul(0.006)));
+            const drift = vec2(U.time.mul(0.010), U.time.mul(0.006));
+            const mp = wp.xz.mul(0.020).add(U.weatherAir ? mix(drift, U.deckDrift.zw, U.weatherAir.w) : drift);
             const dRamp = clamp(vd.sub(8.0).div(45.0), 0.0, 1.0);
             // HEAVY MIST fill (GLX parity, glsl-lit.js): fog-weather mist closes its gaps.
             const mistFill = smoothstep(1.1, 1.5, U.groundMist);
             const mistPatch = smoothstep(0.35, 0.72, cloudFBM(mp, 0.35));
-            const mist = U.groundMist.mul(band).mul(mix(mistPatch, mistPatch.mul(0.45).add(0.55), mistFill)).mul(dRamp);
+            const layer = U.weatherAir ? band.mul(valleyLayer(wp.y, vd).mul(1.5).add(1.0)) : band;
+            const mist = U.groundMist.mul(layer).mul(mix(mistPatch, mistPatch.mul(0.45).add(0.55), mistFill)).mul(dRamp);
             const mistSun = max(sunAmount, 1e-4);
             const mistCol = mix(hazeHue, vec3(U.sunColor), mistSun.mul(mistSun).mul(mistSun))
               .add(lampFogC.mul(U.mistShare));
@@ -3230,7 +3247,7 @@
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
         : (o.instanced && !o.chunked && !kind) ? (_instPos || (_instPos = vertexMotionNode(true)))   // + the plain crowd boxes' hop
           : (_sharedPos || (_sharedPos = vertexMotionNode(false)));
-      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : "") + (kind ? kind === 1 ? "-pair" : "-fade" : ""));
+      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (U.weatherAir ? "+weather" : "") + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : "") + (kind ? kind === 1 ? "-pair" : "-fade" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to
       // compile the single-target key, then the MRT key on the next present.

@@ -128,17 +128,17 @@ test("an unchanged sw.js installs the new build when the chip is ready, not afte
 // 3.5 s deadline (here: a race already running) never reloads and never reports guardOk,
 // so UpdateCheck's failed-read backoff offers the chip instead; an answer in time still
 // reloads once per build (apex26.shellReloadedTo).
-function guardPage({ answer, timers }) {
+function guardPage({ answer, timers, reads = [], navigator = {}, abort = AbortController }) {
   const replaced = [];
   const session = new Map();
   const ctx = vm.createContext({
-    URL, URLSearchParams, Promise, Date, AbortController,
+    URL, URLSearchParams, Promise, Date, AbortController: abort,
     document: { readyState: "complete", querySelector: (s) => (s.includes("apex-build") ? { content: String(N) } : null) },
     location: { search: "", pathname: "/", hash: "", replace: (u) => replaced.push(u) },
     history: { state: null, replaceState() {} },
-    navigator: {},
+    navigator,
     sessionStorage: makeStorage(session),
-    fetch: () => answer.promise,   // ignores the abort signal: the deadline must hold anyway
+    fetch: (url, init) => { reads.push({ url, init }); return answer.promise; },   // ignores the abort signal: the deadline must hold anyway
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },
     setInterval: () => 0, clearInterval() {},
@@ -170,6 +170,23 @@ test("a version.json answer past the guard's deadline does not reload a race in 
   state = "menu"; uc.render();
   assert.equal(chip.hidden, false, "the chip offers it in the menus");
   uc.stop();
+});
+
+// #14975 B5: the guard's read must bypass the HTTP cache (GitHub Pages serves version.json with a
+// max-age, so a cached answer hides the new build) and carry the signal its deadline aborts.
+test("the guard reads version.json no-store, with a signal its deadline aborts (#14975 B5)", () => {
+  const reads = [], timers = [];
+  guardPage({ answer: deferredAnswer(), timers, reads });
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].url.split("?_=")[0], "version.json");
+  assert.equal(reads[0].init.cache, "no-store");
+  assert.equal(reads[0].init.signal.aborted, false);
+  timers.find((t) => t.ms === 3500).f();
+  assert.equal(reads[0].init.signal.aborted, true, "the deadline cancels the stalled request");
+  // A browser without AbortController still bypasses the cache.
+  const old = [];
+  guardPage({ answer: deferredAnswer(), timers: [], reads: old, abort: undefined });
+  assert.equal(old[0].init.cache, "no-store");
 });
 
 test("an answer in time still reloads once per build before the menu (#9136 M1)", async () => {
@@ -210,6 +227,30 @@ test("a matching build still reports guardOk, so the throttle starts at boot (#4
   answer.resolve({ ok: true, json: async () => ({ build: N }) });
   await flush();
   assert.equal(page.ctx.__apexGuardOk, 1);
+});
+
+// #14975 B6: the guard registers sw.js an idle slice after load, so on a stale shell UpdateCheck's
+// nudge to N+1 can land first. The guard must go through UpdateCheck.registerWorker, which never
+// goes below that build (#13068); a plain register of its own N would put the old worker back.
+test("the guard's deferred registration never goes below a build UpdateCheck registered (#14975 B6)", async () => {
+  for (const nudged of [true, false]) {
+    const world = createSwWorld(), timers = [];
+    world.deploy(N + 1, "sw-source-1");
+    const page = guardPage({ answer: deferredAnswer(), timers, navigator: { serviceWorker: world.container } });
+    page.ctx.fetch = async () => newer;   // the guard's own read stays pending; UpdateCheck's answers
+    const uc = updateCheck(world, { ctx: page.ctx, shell: N });
+    if (nudged) assert.equal(await uc.check(true), true, "the nudge finds N+1 first");
+    const idle = timers.find((t) => t.ms === 1200);
+    assert.ok(idle, "the guard's registration waits for the idle slice");
+    const from = world.events.length;
+    idle.f();
+    await flush();
+    uc.stop();
+    assert.deepEqual(world.events.slice(from).filter((e) => e.startsWith("register ")), [nudged
+      ? `register sw.js?v=${N + 1}: same url, no job`
+      : `register sw.js?v=${N}: install starts W1(sw.js?v=${N})`]);
+    assert.equal(world.registration.active.scriptURL, `https://apex.test/sw.js?v=${nudged ? N + 1 : N}`);
+  }
 });
 
 // #13998 m2: a failed install leaves the old worker in charge, and the reloaded N+1 page's own

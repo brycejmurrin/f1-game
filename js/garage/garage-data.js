@@ -941,8 +941,10 @@ const GarageData = (function () {
     if (t < T.door + T.lane) {
       const u = (t - T.door) / T.lane;
       if (id === "recover" && !T.result?.pushed) {
-        // Invert the push clip's smoothstep at the engine-driven car's position.
-        return 1.8 + lane * (.5 - Math.sin(Math.asin(2 * (1 - u) ** 2 - 1) / 3));
+        // Invert the push clip's smoothstep at the engine-driven car's position. With no
+        // hold beat, the turn the clip makes there plays while the car rolls to its stop.
+        const w = T.pause ? 0 : Math.max(0, (u - .6) / .4);
+        return 1.8 + lane * (.5 - Math.sin(Math.asin(2 * (1 - u) ** 2 - 1) / 3)) + (park - back - 1.8 - lane) * w * w * (3 - 2 * w);
       }
       return 1.8 + (T.pause ? lane : park - back - 1.8) * u;
     }

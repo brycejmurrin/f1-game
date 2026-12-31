@@ -21,8 +21,9 @@ function session(over = {}) {
   ctx.window = ctx;
   ctx.M4 = { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };
   ctx.PitGeom = { STRAIGHT_V: 0.9 };
-  ctx.TyreModel = { AI_CLASS: { medium: { code: "M" }, hard: { code: "H" }, soft: { code: "S" } } };
+  ctx.TyreModel = { treadFor: () => 0, AI_CLASS: { medium: { code: "M" }, hard: { code: "H" }, soft: { code: "S" } } };
   ctx.AiStrategy = { cautionWindow: () => false, STRAT: { CAUTION_REACH: 6 } };
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-pitwall.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-pitwall.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   if (over.cautionWindow) ctx.AiStrategy.cautionWindow = over.cautionWindow;
   const G = { cautionInfo: () => ({ level: 0 }), vTop: () => 60, track: { total: 5000 }, ...over.G };
@@ -43,7 +44,7 @@ test("in the box before the fit, planInfo reads the stop in progress, not the on
   let i = pits.planInfo(c);
   assert.equal(i.code, "M", "nextCode names the set this stop fits");
   assert.equal(i.next, 10, "…and the lap is the same stop's, not the second stop's lap 20");
-  assert.match(i.text, /^BOX L10 · M$/);
+  assert.match(i.text, /^BOX THIS LAP · M$/);
   assert.equal(i.lapsToStop, 0);
   // The set is on: from here the plan looks ahead to the second stop.
   c.pitFitted = true; i = pits.planInfo(c);
@@ -57,6 +58,22 @@ test("the last stop is not DONE until its set is fitted", () => {
   assert.doesNotMatch(pits.planInfo(c).text, /DONE/, "the crew is still fitting it");
   c.pitFitted = true;
   assert.match(pits.planInfo(c).text, /DONE/);
+});
+
+// #16039 P4: in the rain the engineer said "box for inters" while the chip said NO STOP.
+test("the wrong tread for the road is BOX NOW whatever the plan says, until the last lap or a called stop", () => {
+  const pits = session({ G: { lapsTarget: 25, wxArc: null }, lane: { nextFor: () => ({ code: "I" }) } });
+  const want = pits.recommendedTread;
+  const c = { local: true, lap: 5, pitStops: 0, pitState: "none", tyre: { code: "M", tread: 0 }, pitPlan: { stops: 0, seq: ["hard"], lapsAt: [] } };
+  c.tyre.tread = want(c);
+  assert.equal(pits.planInfo(c).text, "PLAN NO STOP", "the right tread keeps the plan");
+  c.tyre.tread = want(c) + 1;
+  const i = pits.planInfo(c);
+  assert.deepEqual([i.text, i.state, i.next, i.lapsToStop], ["BOX NOW · I", "now", 5, 0]);
+  c.pitArmed = true;
+  assert.equal(pits.planInfo(c).text, "BOX THIS LAP · I", "called: the crew's set, this lap");
+  c.pitArmed = false; c.lap = 25;
+  assert.equal(pits.planInfo(c).text, "PLAN NO STOP", "no stop is worth making on the last lap");
 });
 
 // #11847 P1: planInfo ran on every HUD tick and built cautionInfo() objects just to read .level.
@@ -76,10 +93,10 @@ test("planInfo reads the allocation-free caution level, never cautionInfo", () =
 
 // #14993: `marginS > 0` read "nobody behind" (null) as not cheap, and nothing read the wear or the next set's life.
 test("#14993: CHEAPER STOP shows for the last car, and only on a used set whose replacement lasts", () => {
-  const state = ({ wear = 0.6, marginS = null, life = 1, lap = 8, lapsAt = [10], level = 3, tread = 0 }) => {
-    const pits = session({ G: { lapsTarget: 25, tyres: tyresAt(wear), cars: [] }, cautionWindow: (lv) => lv >= 2 && lv < 4,
+  const state = ({ wear = 0.6, marginS = null, life = 1, lap = 8, lapsAt = [10], level = 3, tread = 0, ranked = [], me = {} }) => {
+    const pits = session({ G: { lapsTarget: 25, tyres: tyresAt(wear), cars: [], ranked }, cautionWindow: (lv) => lv >= 2 && lv < 4,
       lane: { cautionLevel: () => level, estimate: () => ({ lossS: 11, gapS: marginS, marginS }), nextFor: () => ({ code: "H", life, tread }) } });
-    return pits.planInfo({ local: true, lap, pitStops: 0, pitState: "none",
+    return pits.planInfo({ ...me, local: true, lap, pitStops: 0, pitState: "none",
       pitPlan: { stops: lapsAt.length, seq: ["medium", "hard", "soft"], lapsAt } }).state;
   };
   assert.equal(state({}), "cheap", "nobody behind on track");
@@ -89,6 +106,8 @@ test("#14993: CHEAPER STOP shows for the last car, and only on a used set whose 
   assert.equal(state({ level: 0 }), "", "green");
   // Lap 8 of 25, the stop due on lap 10: 18 laps to the flag, 12 to a second stop on lap 20.
   assert.equal(state({ life: 0.6 }), "", "the next set falls short of the flag");
+  // …and to a car lapped four times (#16068), which has 15 laps to go rather than 18, it is long enough.
+  assert.equal(state({ life: 0.6, ranked: [{ prog: 11.5 * 5000, lastLap: 90 }], me: { prog: 7.5 * 5000, lastLap: 90 } }), "cheap", "lapped");
   assert.equal(state({ life: 0.6, lapsAt: [10, 20] }), "cheap", "but reaches the stop after it");
   assert.equal(state({ life: 0.6, lapsAt: [10, 20], tread: 1 }), "", "a wet set owes the flag, not the dry plan's next stop");
 });
@@ -107,6 +126,7 @@ function session14776(over = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), ctx, { filename: absSrc("js/race/race-control.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-pitwall.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-pitwall.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   if (over.cautionWindow) ctx.AiStrategy.cautionWindow = over.cautionWindow;
   const G = {

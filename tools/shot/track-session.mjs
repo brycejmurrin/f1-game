@@ -25,14 +25,14 @@ import { performance } from "node:perf_hooks";
 import { cameraControls } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, existsSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdirSync, existsSync, realpathSync } from "node:fs";
 import { join, resolve, basename, dirname, relative, isAbsolute, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { pixelEvidence } from "./capture-contract.mjs";
 import { launchChromium, shutdown, startStaticServer, chromiumLaunchInfo } from "../lib/harness.mjs";
-import { awaitCaptureReady, mutateCaptureScene, installProbeInit, screenshotPresentedCanvas } from "./probe-page.mjs";
+import { awaitCaptureReady, crossTrackFrameWriter, mutateCaptureScene, installProbeInit, screenshotPresentedCanvas } from "./probe-page.mjs";
 
 import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captureScreenshotOptions,
   captureExtension, applyCaptureProfile } from "./capture-options.mjs";
@@ -215,11 +215,13 @@ async function captureShot(op) {
     timings: { sceneMs: sceneDone-shotStarted, readyMs: readyDone-sceneDone, captureMs: imageDone-readyDone, evidenceMs: performance.now()-imageDone } };
 }
 
+const saveFrame = crossTrackFrameWriter();
+
 async function shot(op) {
   const { name, png, frac, cam, tod, weather, frame, readiness, pixels, cap, spread, scope, timings, shotStarted } =
     await withRendering(() => captureShot(op));
   const writeStarted = performance.now();
-  writeFileSync(png, cap.buf);
+  await saveFrame(png, cap.buf, { track: frame.track || track, name });
   const writeDone = performance.now();
   const prev = shots.findIndex((s) => s.name === name);
   const rec = { name, png, frac, cam, tod, weather, track: frame.track || track };

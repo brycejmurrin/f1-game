@@ -78,8 +78,12 @@ test("pedal touches cancel the native gesture while independent pointer holds ke
     assert.equal(lv[id], 0, "touchstart does not actuate " + id);
   }
   const gas = els.get("gas"), steer = els.get("left");
-  gas.fire("pointerdown", { pointerId: 1, clientX: 50, clientY: 250 });
-  steer.fire("pointerdown", { pointerId: 2, clientX: 50, clientY: 50 });
+  let presses = 0;
+  const preventDefault = () => { presses++; };
+  gas.fire("pointerdown", { pointerId: 1, clientX: 50, clientY: 250, preventDefault });
+  assert.equal(presses, 1, "the GAS press cancels its default (#14935 B5)");
+  steer.fire("pointerdown", { pointerId: 2, clientX: 50, clientY: 50, preventDefault });
+  assert.equal(presses, 2, "the arrow press cancels its default");
   assert.deepEqual([lv.gas, lv.left], [1, 1]);
   gas.fire("pointerup", { pointerId: 1 });
   assert.deepEqual([lv.gas, lv.left], [0, 1]);

@@ -128,7 +128,7 @@ const _posLabel = els.pos?.parentElement?.querySelector?.(".hud-label") || null;
 const _sec = _ro ? _ro.sectors(G, els, { write: _w, rx: _rx, trace: _trace,
   invalidateFit: () => invalidateFit() }) : null;   // hoisted; the tick runs only after create returns
 const signedFixed = _ro ? _ro.signedFixed : (v) => v.toFixed(3);   // the bare fallback is the harness's only
-let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0;
+let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0, _bestIn = NaN, _bbIn = NaN;   // _bestIn / _bbIn: what BEST and BB were last spelled from
 const BCAM_IDS = { heli: 1, side: 1, cinematic: 1, low: 1, overhead: 1, rival: 1, pitwall: 1, drone: 1 };
 const ONBOARD_IDS = typeof CamGroups !== "undefined" ? CamGroups.ONBOARD : {};   // js/camera/cam-groups.js
 const MET_LAYOUTS = ["full", "timing", "driver", "compact"];
@@ -148,18 +148,17 @@ function resolveHudVis(want, autoHide) { return want === "on" ? false : want ===
 // The last inputs and outcomes, compared field by field — the same test the
 // 7-part key string made, without building that string every frame.
 const _hudVis = { map: null, gaps: null, mode: null, prof: null, hideMap: null, hideGaps: null, mapLow: null };
-function syncHudVisClasses(modeId) {
-  const onboard = !!ONBOARD_IDS[modeId];
-  const prof = G.hudPrefs?.hudProfile || "standard";
+// Runs per PAINTED FRAME: one read per pref, no closure (#15005 R3-46). sessionShows is ARRANGE HUD › Show in (js/ui/hud-elements.js).
+function syncHudVisClasses(modeId, prof = G.hudPrefs?.hudProfile || "standard") {
+  const onboard = !!ONBOARD_IDS[modeId], mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
   // MAP AUTO: hide onboard (cockpit/hood/tcam/helmet) or MINIMAL so the view stays clear.
-  const shows = (id) => dep.HudElements?.sessionShows?.(id) !== false;   // ARRANGE HUD › Show in (js/ui/hud-elements.js)
-  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal") || !shows("map");
+  const hideMap = resolveHudVis(mapVis, onboard || prof === "minimal") || dep.HudElements?.sessionShows?.("map") === false;
   // GAPS do not AUTO-hide onboard — from a cockpit you cannot see the car
   // behind you. GAPS: OFF still hides it. MINIMAL still auto-hides chrome.
-  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal") || !shows("gaps");
+  const hideGaps = resolveHudVis(gapsVis, prof === "minimal") || dep.HudElements?.sessionShows?.("gaps") === false;
   const mapLow = !hideMap && prof === "broadcast";
   const gapsLow = !hideGaps && prof === "broadcast";
-  const v = _hudVis, mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
+  const v = _hudVis;
   if (v.map === mapVis && v.gaps === gapsVis && v.mode === modeId && v.prof === prof
     && v.hideMap === hideMap && v.hideGaps === hideGaps && v.mapLow === mapLow) return;
   v.map = mapVis; v.gaps = gapsVis; v.mode = modeId; v.prof = prof; v.hideMap = hideMap; v.hideGaps = hideGaps; v.mapLow = mapLow;
@@ -199,7 +198,7 @@ function syncHudCamClasses() {
   }
   // MAP/GAPS (and broadcast park) must re-run when only the setting
   // changes — camera+profile stay put, so the key above does not.
-  syncHudVisClasses(modeId);
+  syncHudVisClasses(modeId, prof);
 }
 // "tt" | "quali" | "practice" | "race". PRACTICE is G.practice (armed on a race
 // session from the pause menu), never a G.session value.
@@ -685,6 +684,7 @@ function hudLayerHidden() {
 function hudPaintHidden() {
   return hudLayerHidden() || document.body.classList.contains("hud-hidden");
 }
+const restartGrid = () => G.state === "count" && !!G.feel?.restartPending;   // the standing restart's countdown: race control already reads green
 // Spoken race information is independent of the visual HUD toggle.
 function speakHud(player, cars, timeTrial) {
   if (_speak && G.state === "race" && sessionOf(timeTrial) === "race") {
@@ -695,7 +695,7 @@ function speakHud(player, cars, timeTrial) {
   const { LEVEL, LABEL } = RaceControl;
   // THE STANDING RESTART is still the red flag to the driver: race control drops to green as the grid forms, and only the
   // small radio card said why (#15752). Not raceT > 0: a replayed race's countdown carries a clock too.
-  const restart = G.state === "count" && !!G.feel?.restartPending;
+  const restart = restartGrid();
   hData(document.body, "redRestart", restart ? "1" : null);   // css/hud.css: chip and radio card clear the start-light plate
   const cn = restart ? { level: LEVEL.RED } : G.cautionInfo ? G.cautionInfo() : null;
   const caution = !!(cn && (cn.level > LEVEL.GREEN || cn.owed > 0));
@@ -721,16 +721,16 @@ function speakHud(player, cars, timeTrial) {
 function hudShown(id) {
   return !dep.HudElements || dep.HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
 }
+/** The cue may be all the bottom strip holds (upright as shipped), so the strip's "empty" mark goes with it (#16039). */
+const showCue = (on) => { if (els.pitCue && els.pitCue.hidden === on) { hHidden(els.pitCue, !on); if (els.pitCue.parentNode) hData(els.pitCue.parentNode, "cue", on ? "1" : null); dep.HudLayout?.syncBottomStrip?.(); } };
 function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
   // The touch dock and the pit actions remain operable when HIDE HUD is on.
   const pit = G.pits;
   const canWork = canService && pit?.canWork?.(player) && !G.netPlay?.active?.();
-  const workHidden = !canWork;
-  const endHidden = !canWork || !timeTrial;
+  const workHidden = !canWork, endHidden = !canWork || !timeTrial;
   const pitVisChanged = (els.workBtn && els.workBtn.hidden !== workHidden)
     || (els.endSessionBtn && els.endSessionBtn.hidden !== endHidden);
-  hHidden(els.workBtn, workHidden);
-  hHidden(els.endSessionBtn, endHidden);
+  hHidden(els.workBtn, workHidden); hHidden(els.endSessionBtn, endHidden);
   if (pitVisChanged) dep.HudLayout?.syncBottomStrip?.();
   const gasFeedback = els.btnThrottle?.dataset?.touchFeedback, brakeFeedback = els.btnBrake?.dataset?.touchFeedback;
   if (_ro && (gasFeedback || brakeFeedback)) {
@@ -749,7 +749,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   const pitHeld = G.state === "race" && !(player.otT > 0) && pit?.held?.(player);
   // A VSC holds an allowance the car already has (game.js otGate); earning stays open, so without one the chip reads on.
   const vscHeld = G.state === "race" && otMJ > 0 && !(player.otT > 0) && !timeTrial && G.cautionLevel?.() === RaceControl.LEVEL.VSC;
-  const otOff = G.state === "race" && !(player.otT > 0) && (pitHeld || vscHeld || (typeof G.otEnabled === "function" && !G.otEnabled()));
+  const otOff = restartGrid() || G.state === "race" && !(player.otT > 0) && (pitHeld || vscHeld || (typeof G.otEnabled === "function" && !G.otEnabled()));
   let otReason = "";
   if (otOff) {
     const caution = spokenFlag ? spokenFlag.cn : G.cautionInfo?.();
@@ -946,7 +946,7 @@ function updateHud(force, dtMs) {
   // LAP 0 (grid to line) is off the lap clock, as for DELTA and every recorded lap: TIME reads 0, not a run-up that rewinds (#5678).
   hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && lapN < 1 ? 0 : player.lapTime));
   hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null);
-  hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-");
+  if (player.best !== _bestIn) { _bestIn = player.best; hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-"); }
   // ENERGY as a number and a state, not only a bar length: MJ (the 2026 rule's
   // unit, the OVERTAKE chip's too) and deploy/harvest (js/ui/hud-readouts.js).
   // Hidden by HUD ELEMENTS: no per-tick strings (#7406); _ePrev still follows the pack.
@@ -962,9 +962,9 @@ function updateHud(force, dtMs) {
       hAttr(_rx.energyBox, "aria-label", en.label);
     }
     _ePrev = player.energy;
-    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js recomputePlayerMods).
-    if (_rx.bb && hudShown("bb")) {
-      const bb = _ro.bbText(player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
+    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js recomputePlayerMods). Touch hides it unless placed (css/hud.css, data-hl-user): one spelling per value there.
+    if (_rx.bb && hudShown("bb") && (player.brakeBias !== _bbIn || Dom.isDesktop() || _rx.bb.hasAttribute?.("data-hl-user"))) {
+      const bb = _ro.bbText(_bbIn = player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
       hText(_rx.bb, bb);
       hAttr(_rx.bb, "aria-label", hT("hud.brakeBias", { pct: bb.slice(3) }, "Brake bias {pct} front"));
     }
@@ -1008,7 +1008,7 @@ function updateHud(force, dtMs) {
     const ty = typeof HudTyres !== "undefined" && HudTyres;
     // The seed's plate holds "BOX NEXT LAP · M" whole, so that call keeps its tyre; every other line takes the short form.
     const chip = pl && ty && vpW() < 960 ? tyreEdgeHelmet() : 0;
-    if (els.plan) hText(els.plan, chip === 2 || (chip && pl.state !== "soon") ? ty.compactPlan(pl) : pl?.text || "");
+    if (els.plan) hText(els.plan, pl?.called ? pl.text : chip === 2 || (chip && pl.state !== "soon") ? ty.compactPlan(pl) : pl?.text || "");
     hData(els.tyre, "plan", pl && pl.state || null);
     // TYRE TEMPERATURE (js/ui/hud-tyres.js): the compound letter turns blue
     // when the set is below its window and red above it, with ❄/▲ after it for
@@ -1029,14 +1029,11 @@ function updateHud(force, dtMs) {
                          : pit.commitFrac(player) > 0 ? "commit" : "") : "";
     hData(els.tyre, "pit", state || null);
     if (state === "commit") hStyle(els.tyre, "--pit-commit", pit.commitFrac(player).toFixed(2));
-    // THE PIT CUE. The chip above says the gesture is REGISTERING; this says
-    // where and which way — without it the steer-in control is undiscoverable,
-    // because the lane it asks you to aim at is 450 m of arc with nothing drawn
-    // on it. PitLane.cue owns the rules (including when to stay quiet); this
-    // only paints what it returns.
+    // THE PIT CUE. The chip above says the gesture is REGISTERING; this says where and which way:
+    // the lane is 450 m of arc with nothing drawn on it. PitLane.cue owns the rules; this paints them.
     const c = pit && pit.cue(player);
     if (els.pitCue) {
-      hHidden(els.pitCue, !c);
+      showCue(!!c);
       if (c) {
         hText(els.pitCueText, c.text);
         hData(els.pitCue, "phase", c.phase);
@@ -1052,7 +1049,7 @@ function updateHud(force, dtMs) {
         hText(els.pitCueArrow, c.phase === "missed" ? "" : (exitPh ? -_pitSide : _pitSide) === -1 ? "\u25C0" : "\u25B6");
       }
     }
-  } else hHidden(els.pitCue, true);
+  } else showCue(false);
   if (timeTrial) {
     // The DROP rule (gapForm) runs here too. The attribute it maintains lives
     // on <html> and outlives the session, so a race on a narrow phone left the

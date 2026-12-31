@@ -1,0 +1,1 @@
+Fixed: Photo mode with a tuner in Preview: on a phone held sideways, MOVE, LOOK and climb/dive no longer sit on the camera bar at large UI sizes; on a small upright phone at UI SIZE 175 and 200 the climb/dive buttons stay on screen

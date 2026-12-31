@@ -406,20 +406,28 @@ export function nowHint(open) {
 
 /** Fold the Plan into a green verdict: open items refuse (exit 1); no Plan refuses too, as merge-gate.mjs planRow
  *  does (a fold bot's PR, `author` a `*[bot]` login, is exempt there and here). Pure. */
-export function withPlan(v, body, author = "") {
-  if (!v || v.code !== 0 || body == null) return v;
+/** Plan checklist refusal from the body alone (no green CI required). Pure. */
+export function planRefusal(body, author = "") {
+  if (body == null) return null;
   const p = planVerdict(body);
   if (p.state === "open") {
     const shown = p.open.slice(0, 3).map((t) => `"${t}"`).join(", ");
-    return { ...v, state: "plan-open", code: 1, plan: p,
+    return { state: "plan-open", code: 1, plan: p,
       evidence: `${p.open.length} of ${p.items} Plan item(s) open: ${shown}${p.open.length > 3 ? ", ..." : ""} — tick each with its evidence or strike it with why (AGENTS.md rule 12)${nowHint(p.open)}` };
   }
   if (p.state === "none") {
-    if (/\[bot\]$/.test(String(author || ""))) return { ...v, plan: p };
-    return { ...v, state: "plan-missing", code: 1, plan: p,
+    if (/\[bot\]$/.test(String(author || ""))) return null;
+    return { state: "plan-missing", code: 1, plan: p,
       evidence: "PR body has no ## Plan checklist (skill steward §Open) — add the template's Plan and close it; the merge gate refuses it too" };
   }
-  return { ...v, plan: p };
+  return null;
+}
+
+export function withPlan(v, body, author = "") {
+  if (!v || v.code !== 0 || body == null) return v;
+  const refusal = planRefusal(body, author);
+  if (refusal) return { ...v, ...refusal };
+  return { ...v, plan: planVerdict(body) };
 }
 
 /** `.claude/memory/` edits need an explicit intent marker: a body line `memory-change: <reason>` or the
@@ -439,16 +447,31 @@ export function memoryVerdict(files, { body = "", labels = [] } = {}) {
 
 /** Fold memoryVerdict onto a green tip like withPlan. `meta.filesError` fails closed: a missing file list must not
  *  look like "no memory edits". */
-export function withMemory(v, files, meta = {}) {
-  if (!v || v.code !== 0) return v;
+/** Memory gate refusal from the PR file list (no green CI required). Pure. */
+export function memoryRefusal(files, meta = {}) {
   if (meta.filesError) {
-    return { ...v, state: "memory-unknown", code: 1, memory: { state: "unknown", filesError: meta.filesError, code: 1 },
+    return { state: "memory-unknown", code: 1, memory: { state: "unknown", filesError: meta.filesError, code: 1 },
       evidence: `cannot list PR files for the memory gate (${meta.filesError}) — re-run ready-gate when the API is up` };
   }
-  if (files == null) return v;
+  if (files == null) return null;
   const m = memoryVerdict(files, meta);
-  if (m.state === "memory-leak") return { ...v, state: "memory-leak", code: 1, memory: m, evidence: m.evidence };
-  return { ...v, memory: m };
+  if (m.state === "memory-leak") return { state: "memory-leak", code: 1, memory: m, evidence: m.evidence };
+  return null;
+}
+
+export function withMemory(v, files, meta = {}) {
+  if (!v || v.code !== 0) return v;
+  const refusal = memoryRefusal(files, meta);
+  if (refusal) return { ...v, ...refusal };
+  if (files == null) return v;
+  return { ...v, memory: memoryVerdict(files, meta) };
+}
+
+/** Cheap --pr checks that never need Structural guards evidence (Plan, memory, already handled: draft, mergeable). */
+export function pullShapeVerdict(resolved) {
+  if (!resolved?.pr) return null;
+  return planRefusal(resolved.body, resolved.author)
+    || memoryRefusal(resolved.files, { body: resolved.body || "", labels: resolved.labels || [], filesError: resolved.filesError || null });
 }
 
 /** merge-gate.mjs RAISE_LABEL, inlined (merge-gate imports this module; ready-gate-ratchet-raise.test.mjs pins the copy). */
@@ -495,13 +518,14 @@ export function stampReadySha(sha, { tree = "", stampPath = LOCAL_STAMP, write =
   return true;
 }
 
-const USAGE = `usage: node tools/ci/ready-gate.mjs [<n> | --pr <n>] [--sha <sha|ref>] [--local] [--json] [--wait [--timeout <min>]]
+const USAGE = `usage: node tools/ci/ready-gate.mjs [<n> | --pr <n>] [--sha <sha|ref>] [--local] [--precheck] [--json] [--wait [--timeout <min>]]
   A bare PR number is --pr (#13315); --k=v reads as --k v; an unknown flag or stray argument is refused (exit 1).
   The worker's pre-flip check. Exit 0 only when the matching tooling-fast stamp or intended PR's ci.yml Structural guards is green on the
   tip and, with --pr: the PR is an open draft, not CONFLICTING (mergeable_state dirty: sync first), every item of
   the body's ## Plan checklist is ticked or struck (an item starting \`land:\` is the landing step and never blocks),
   and .claude/memory/ edits carry \`memory-change: <reason>\` in the body or the \`memory-change\` label.
-  A failed PR-files fetch fails closed. --wait polls a pending Structural guards every 30 s (default 30 min; a new
+  A failed PR-files fetch fails closed. --precheck skips Structural guards (shape + Plan + memory only): exit 0 when
+  those pass; run again without it when draft CI is green. --wait polls a pending Structural guards every 30 s (default 30 min; a new
   head aborts). --local uses artifacts/logs/tooling-fast-ready.sha + tooling-fast-suite.log only (no GitHub API).
   A --pr run writes artifacts/ready-gate/<n>.json (pass or refuse): a local record; no hook gates the flip on it.
   On exit 0 (draft + green) prints \`next:\` flip ready then add \`land\`; on \`not-draft\` prints \`next:\` add \`land\` only.
@@ -528,7 +552,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
   const say = (...a) => log("[ready-gate]", ...a);
   // The PR-argument contract (#13315): `ready-gate.mjs 13289` is `--pr 13289` (it used to judge the local HEAD),
   // `--k=v` reads as `--k v`, and an unknown flag or stray argument is refused before any read.
-  const parsed = prArg(argv, { values: ["--sha", "--timeout", "--max-behind"], bools: ["--local", "--json", "--wait"] });
+  const parsed = prArg(argv, { values: ["--sha", "--timeout", "--max-behind"], bools: ["--local", "--precheck", "--json", "--wait"] });
   if (parsed.error) { say(parsed.error); log(USAGE.split("\n")[0]); return 1; }
   argv = parsed.argv;
   if (argv.includes("--max-behind")) { say(MAX_BEHIND_GONE); return 1; }
@@ -537,6 +561,7 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
   const record = (pr, head, ok, evidence) => { try { receipt({ pr, head, ok, evidence, planHash: planHash(resolved.body) }); } catch (e) { say(`warning: could not write the ready-gate receipt: ${e.message}`); } };
   const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[i + 1] : null; };
   const localOnly = argv.includes("--local");
+  const precheckOnly = argv.includes("--precheck");
   const asJson = argv.includes("--json");
   // --timeout reads its next arg raw (opt() drops a leading "-", which would turn `-5` into the default): a typo'd or
   // negative value (NaN, -5) skipped the wait loop silently (#11486 P2), so it is refused with the usage line.
@@ -583,6 +608,22 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
   if (resolved.pr) {
     const code = checkPull();
     if (code) return code;
+    const shape = pullShapeVerdict(resolved);
+    if (shape) {
+      record(resolved.pr, resolved.sha, false, `${shape.state}: ${shape.evidence}`);
+      if (asJson) log(JSON.stringify({ ...shape, sha: resolved.sha, pr: resolved.pr, source: "shape" }, null, 2));
+      else say(verdictLine({ ...shape, sha: resolved.sha, source: "shape" }));
+      return shape.code;
+    }
+    if (precheckOnly) {
+      const ok = { state: "precheck-passed", code: 0, evidence: "open draft, mergeable, Plan closed, memory ok — re-run without --precheck when Structural guards is green on the tip", sha: resolved.sha, source: "shape" };
+      if (asJson) log(JSON.stringify({ ...ok, pr: resolved.pr }, null, 2));
+      else {
+        say("note: --precheck only; draft CI not read — run without --precheck (or with --wait) when the draft run is green");
+        say(verdictLine(ok));
+      }
+      return 0;
+    }
   }
   let judged = judge({ sha: resolved.sha, pull: resolved.pull, localOnly, request });
   if (waitMin > 0) {
@@ -594,6 +635,13 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
       if (resolved.pr) {
         const code = refreshPull() || checkPull();
         if (code) return code;
+        const shapeAgain = pullShapeVerdict(resolved);
+        if (shapeAgain) {
+          record(resolved.pr, resolved.sha, false, `${shapeAgain.state}: ${shapeAgain.evidence}`);
+          if (asJson) log(JSON.stringify({ ...shapeAgain, sha: resolved.sha, pr: resolved.pr, source: "shape" }, null, 2));
+          else say(verdictLine({ ...shapeAgain, sha: resolved.sha, source: "shape" }));
+          return shapeAgain.code;
+        }
       }
       judged = judge({ sha: resolved.sha, pull: resolved.pull, localOnly, request });
     }

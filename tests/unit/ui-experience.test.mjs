@@ -365,6 +365,24 @@ test('previewScene skips software GL and downscales capture edges', async () => 
   assert.match(frames[0], /512x384/, 'preview capture is capped at PREVIEW_MAX_EDGE');
 });
 
+test('#16044 V2: the garage door covers the garage while the studio is open, and lifts it on close or a failed open', () => {
+  const calls=[], garage={hidden:false,toggleAttribute:(n,on)=>calls.push(n+':'+on)}, pause={hidden:true};
+  const G={paused:false,teamIdx:0,track:{def:{name:'Monza'}},$:id=>({pmsettings:{hidden:true},carsetup:garage,pausemenu:pause})[id]};
+  ctx.Teams={LIST:[{name:'McLaren'}]}; ctx.Screens=screensStub(G.$);
+  ctx.MenuSheetGate={coverGarage:(on)=>calls.push('gate:'+on)};
+  try {
+    let opened=null;
+    const deps={source:'garage',photoStudio:{open:(o)=>{opened=o;return true;},close(){}},setPaused(){}};
+    assert.equal(ctx.api.openPhoto(G,deps),true);
+    assert.deepEqual(calls,['data-photo-cover:true','gate:true']); assert.equal(garage.hidden,true);
+    opened.onClose();
+    assert.deepEqual(calls.splice(0).slice(2),['data-photo-cover:false','gate:false']);
+    garage.hidden=false;
+    assert.equal(ctx.api.openPhoto(G,{...deps,photoStudio:{open:()=>false,close(){}}}),false);
+    assert.equal(calls.at(-1),'gate:false','a studio that fails to open leaves nothing covered');
+  } finally { delete ctx.MenuSheetGate; }
+});
+
 test('a Home Photo SUBJECT pick restores and reopens after an owned preparation failure; DONE restores', async () => {
   const settings={hidden:false}, garage={hidden:true}, pause={hidden:false};
   const trigger = { id: 'mb-photo' };

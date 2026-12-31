@@ -159,6 +159,13 @@ test("all eight FIA normal-grip-only zones carry the restriction at their author
       assert.equal(aero.at(mid), only ? null : zone, `${name} in low grip`);
       if (only) {
         assert.ok(aero.ahead(mid) > 0, `${name} skips the current ineligible zone`);
+        // On the approach the countdown must run to the next zone that will OPEN, not to this closed one.
+        const L = track.total, near = (zone.start - 5 + L) % L;
+        const open = zones.filter((z) => !z.normalGripOnly).map((z) => ((z.start - near) % L + L) % L);
+        assert.equal(aero.at(near), null, `${name}: the approach is outside every open zone`);
+        assert.equal(aero.ahead(near), Math.min(...open), `${name} approach in low grip counts to the next open zone`);
+        lowGrip = false;
+        assert.ok(Math.abs(aero.ahead(near) - 5) < 1e-6, `${name} approach in normal grip counts to this zone`);
         restricted++;
       }
       lowGrip = false;

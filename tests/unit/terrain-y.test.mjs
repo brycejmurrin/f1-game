@@ -143,8 +143,65 @@ test("dropRibbonCpuIfReady types a main-thread build's ribbon pos/idx", () => {
   assert.deepEqual([[50, 50], [150, 50], [100, 50], [250, 50]].map(([x, z]) => T.terrainY(track, x, z)), before);
 });
 
-test("TrackTerrainQuery exports exactly terrainY, propTop, instTop (#12402)", () => {
+test("TrackTerrainQuery exports exactly terrainY, propTop, instTop, retainGrid (#12402, #15008)", () => {
   const Q = buildContext().sandbox.TrackTerrainQuery;
   assert.ok(Q, "TrackTerrainQuery is a sandbox global");
-  assert.deepEqual(Object.keys(Q).sort(), ["instTop", "propTop", "terrainY"]);
+  assert.deepEqual(Object.keys(Q).sort(), ["instTop", "propTop", "retainGrid", "terrainY"]);
+});
+
+// #15008 X2: the live track owns its grid; Tracks.free hands it to the memo, a return takes it back.
+const memoTrack = (key, geo) => ({ terrainGeo: geo, _buildMemoKey: key, _buildMemoCache: true, meshes: {} });
+const noGfx = { freeMesh() {} };
+
+test("grid memo: a freed circuit's own arrays come back on return, uncopied; a live one is not in the memo", () => {
+  const C = buildContext().Tracks, geoA = quad(0, 100, 0, 100, 3), geoB = quad(0, 60, 0, 60, 5);
+  const a = memoTrack("A", geoA);
+  assert.equal(C.terrainY(a, 50, 50), 3);
+  const twin = memoTrack("A", geoA);
+  C.terrainY(twin, 50, 50);
+  assert.notEqual(twin._terrGrid.list, a._terrGrid.list, "nothing is kept while A is live");
+  C.free(a, noGfx);
+  const b = memoTrack("B", geoB);
+  assert.equal(C.terrainY(b, 30, 30), 5);
+  C.free(b, noGfx);   // the last freed circuit is the one kept
+  const b2 = memoTrack("B", quad(0, 60, 0, 60, 5));
+  assert.equal(C.terrainY(b2, 30, 30), 5);
+  for (const k of ["start", "list", "lo"]) assert.equal(b2._terrGrid[k], b._terrGrid[k], `${k} is handed over, not copied`);
+  assert.equal(b2._terrGrid.geo, b2.terrainGeo, "bound to the new track's terrain");
+  const b3 = memoTrack("B", geoB);
+  C.terrainY(b3, 30, 30);
+  assert.notEqual(b3._terrGrid.list, b2._terrGrid.list, "taken out of the memo by the hit");
+});
+
+test("grid memo: A, B, A in the game's order (each freed before the next is built) finds A's grid", () => {
+  const C = buildContext().Tracks, geo = quad(0, 100, 0, 100, 3);
+  const visit = (key) => { const t = memoTrack(key, geo); C.terrainY(t, 1, 1); C.terrainY(t, 2, 2); return t; };
+  const a = visit("A"); C.free(a, noGfx);
+  const b = visit("B"); C.free(b, noGfx);
+  const back = visit("A");
+  assert.equal(back._terrGrid.list, a._terrGrid.list);
+  C.free(back, noGfx);
+  assert.equal(visit("B")._terrGrid.list, b._terrGrid.list, "and B's on the next return");
+});
+
+test("grid memo: beside a live circuit only the last freed one is kept", () => {
+  const C = buildContext().Tracks, geo = quad(0, 100, 0, 100, 3);
+  const visit = (key) => { const t = memoTrack(key, geo); C.terrainY(t, 1, 1); C.terrainY(t, 2, 2); return t; };
+  const a = visit("A"); C.free(a, noGfx);
+  const b = visit("B"); C.free(b, noGfx);
+  visit("C");   // live
+  assert.notEqual(visit("A")._terrGrid.list, a._terrGrid.list);
+  assert.equal(visit("B")._terrGrid.list, b._terrGrid.list);
+});
+
+test("grid memo: A, B, B leaves one row each, and a straight rebuild (cache off) does not read its own", () => {
+  const C = buildContext().Tracks, geo = quad(0, 100, 0, 100, 3);
+  const a = memoTrack("A", geo); C.terrainY(a, 1, 1); C.free(a, noGfx);
+  const b = memoTrack("B", geo); C.terrainY(b, 1, 1); C.free(b, noGfx);
+  const again = { ...memoTrack("B", geo), _buildMemoCache: false };
+  C.terrainY(again, 1, 1);
+  assert.notEqual(again._terrGrid.list, b._terrGrid.list);
+  C.free(again, noGfx);
+  const back = memoTrack("A", geo); C.terrainY(back, 1, 1);
+  assert.equal(back._terrGrid.list, a._terrGrid.list, "B's rebuild did not push A out");
 });

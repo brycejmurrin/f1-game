@@ -561,10 +561,15 @@ test("alternate held bindings release independently, including after focus chang
 });
 
 test("held-code state is cleared by reset, modifier teardown and rebind", () => {
-  for (const clear of [h => h.Input.reset(), h => h.key("MetaLeft", true), h => h.Input.setKeyBinding("throttle", 0, "KeyN")]) {
-    const h = boot(); h.key("KeyW", true); clear(h);
+  // Alt+Tab and Command take the key-up with them, so either side's modifier lets go of everything (#14935 C7).
+  const modifiers = ["MetaLeft", "MetaRight", "AltLeft", "AltRight"].map(code => [code, h => h.key(code, true)]);
+  for (const [what, clear] of [["reset", h => h.Input.reset()], ...modifiers, ["rebind", h => h.Input.setKeyBinding("throttle", 0, "KeyN")]]) {
+    const h = boot(); h.key("KeyW", true);
+    assert.equal(h.Input.throttle(), true, what + ": precondition, the key drives");
+    clear(h);
+    assert.equal(h.Input.throttle(), false, what + " lets go at once");
     h.key("ArrowUp", true); h.key("ArrowUp", false);
-    assert.equal(h.Input.throttle(), false);
+    assert.equal(h.Input.throttle(), false, what + " forgets the held code");
   }
 });
 

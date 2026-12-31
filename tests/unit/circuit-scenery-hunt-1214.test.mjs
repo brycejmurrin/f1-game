@@ -184,3 +184,28 @@ test("A4: Silverstone's start-light cluster is centred over the road, not on its
   assert.ok(Math.abs(mean) < 1, `cluster centre is ${mean.toFixed(1)} m off the road centre`);
   assert.ok(far < hw + 4, `cluster reaches ${far.toFixed(1)} m from the centre (posts at ${(hw + 2.4).toFixed(1)} m)`);
 });
+
+test("Sepang limestone crests overlap in azimuth from Turn 1", () => {
+  const crests = [];
+  const { track } = buildSpied("sepang", (api) => ({
+    ridge(x, z, y, angle, length, width, height, ...args) {
+      const before = api.out.pos.length;
+      const result = api.ridge(x, z, y, angle, length, width, height, ...args);
+      // Only the outer limestone ring rises above the plantation canopy.
+      if (height > 30 && api.out.pos.length > before) crests.push({ x, z, angle, length });
+      return result;
+    },
+  }));
+  const k = Math.round(track.n * track.def.turns[0]);
+  const spans = crests.map(({ x, z, angle, length }) => {
+    const dx = length / 2 * Math.cos(angle), dz = length / 2 * Math.sin(angle);
+    const bearing = sign => Math.atan2(z + sign * dz - track.pz[k], x + sign * dx - track.px[k]);
+    const start = bearing(-1), end = bearing(1);
+    return [start, end < start ? end + 2 * Math.PI : end];
+  }).sort((a, b) => a[0] - b[0]);
+  assert.ok(spans.length > 1, "limestone hills emitted");
+  for (let i = 0; i < spans.length; i++) {
+    const next = i + 1 < spans.length ? spans[i + 1][0] : spans[0][0] + 2 * Math.PI;
+    assert.ok(next <= spans[i][1], `sky gap at ${next} radians from T1`);
+  }
+});

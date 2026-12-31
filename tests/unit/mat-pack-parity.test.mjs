@@ -61,7 +61,7 @@ const ROWS = [
   [TSL, "baked normal blend", String.raw`const amt = select\(mid\.equal\(${N}\), float\(${N}\), float\(${N}\)\)`,
     () => [TABLE.asphalt, TABLE.blendAsphalt, TABLE.blendOther]],
 
-  ["js/render/glx/glx.js", "GLX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],
+  ["js/render/glx/materials.js", "GLX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],
   ["js/render/webgpu/wgx.js", "WGX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],
   ["js/render/shared/assets.js", "pack loader layer count", String.raw`const MAT_LAYERS = ${N};`, () => [TABLE.layers]],
 

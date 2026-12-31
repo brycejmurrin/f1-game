@@ -50,8 +50,10 @@
 // pin the live head (lib/lease.mjs standDown), checked before ready-gate and again right before the flip; a head the
 // owner moved since the adopt exits 1 and flips nothing.
 //
-// --review "blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7> blockers=N nits=M
-// agents=K` into the Hand-off block, on the live head: alone it runs no gate and flips nothing (owner-only, one
+// --review "commit=<sha7> blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7>
+// blockers=N nits=M agents=K` into the Hand-off block. `commit=` is the commit the reviewer read (its report's
+// `REVIEW #<n> @ <sha7>`); one that is not the live head is refused, so an old review never stamps a newer head (#16030
+// R5: ~18 PRs in one night carried a stamp for a commit nobody had read). Alone it runs no gate and flips nothing (owner-only, one
 // expected-body PATCH, read back); with --apply --handoff it joins the hand-off PATCH. reviewCovers() is the reader:
 // a REVIEW on the current head with 0 blockers covers the ship. The review-line refusal (R10 C1, reviewRefusal): a diff
 // touching js/, css/, index.html or sw.js ships only with that same-head blockers=0 line (any lane; ready-gate is
@@ -61,7 +63,7 @@
 // `= handoff sends #<n>`: one `send_message: {"session_id":…,"message":…}` line per send, ready to paste (no second
 // brief call), or `send-unresolved:` with the brief's verdict and the fallback. Resolving sends nothing itself.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff [--send]]] [--dry-run] [--repo owner/name]
+//   node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review "commit=<sha7> blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff [--send]]] [--dry-run] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -84,7 +86,7 @@ import { landDigest } from "./session-transcript.mjs";
 import { leaks, redact } from "./transcript-digest.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff [--send]]] [--dry-run] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --send (with --handoff): resolve the WATCH and UNOWNED targets (brief.mjs send --json) and print each as ready send_message arguments.\n  --no-issue \"<reason>\": ship a lane:codex PR whose body has no \`Closes #<n>\` (else refused, #13992); the reason is printed.\n  --dry-run: drop --apply, --handoff and --unsubscribed (read-only: the gate and the printed calls).\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
+const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"commit=<sha7> blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff [--send]]] [--dry-run] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --send (with --handoff): resolve the WATCH and UNOWNED targets (brief.mjs send --json) and print each as ready send_message arguments.\n  --no-issue \"<reason>\": ship a lane:codex PR whose body has no \`Closes #<n>\` (else refused, #13992); the reason is printed.\n  --dry-run: drop --apply, --handoff and --unsubscribed (read-only: the gate and the printed calls).\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -132,18 +134,27 @@ export function handoffEdit(body, { me, head, now, review = null, next = null, d
   return res.error ? { error: `${res.at}: ${res.error}` } : { ...res, ops };
 }
 
-/** The --review spec: exactly `blockers=N nits=M agents=K`, small integers. */
-export const REVIEW_SPEC = /^blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/;
+/** The --review spec: exactly `commit=<sha7…40> blockers=N nits=M agents=K`, small integers. */
+export const REVIEW_SPEC = /^commit=([0-9a-f]{7,40}) blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/i;
 /** The Hand-off `review:` value: the one fixed REVIEW line (#10558). */
 const REVIEW_FIELD = /^REVIEW ([0-9a-f]{7}) blockers=(\d{1,3}) nits=(\d{1,3}) agents=(\d{1,2})$/i;
 
-/** `REVIEW <sha7> blockers=N nits=M agents=K` from a --review spec and the head it judged, or { error }. Pure. */
-export function reviewLine(spec, head) {
+/** A --review spec as { commit, blockers, nits, agents }, or { error }. Pure. */
+export function reviewSpec(spec) {
   const m = REVIEW_SPEC.exec(String(spec ?? "").trim().replace(/\s+/g, " "));
-  if (!m) return { error: `--review wants exactly "blockers=N nits=M agents=K", got ${JSON.stringify(spec ?? null)}` };
-  const sha7 = String(head || "").slice(0, 7);
-  if (!/^[0-9a-f]{7}$/i.test(sha7)) return { error: `no head sha (${JSON.stringify(head)})` };
-  return { line: `REVIEW ${sha7.toLowerCase()} blockers=${+m[1]} nits=${+m[2]} agents=${+m[3]}` };
+  return m ? { commit: m[1].toLowerCase(), blockers: +m[2], nits: +m[3], agents: +m[4] }
+    : { error: `--review wants exactly "commit=<sha7> blockers=N nits=M agents=K" (commit = the one the reviewer read, its \`REVIEW #<n> @ <sha7>\`), got ${JSON.stringify(spec ?? null)}` };
+}
+
+/** `REVIEW <sha7> blockers=N nits=M agents=K` from a --review spec, or { error }: also when the commit the reviewer
+ *  read is not `head`, since the line covers a head (#16030 R5). Pure. */
+export function reviewLine(spec, head) {
+  const r = reviewSpec(spec);
+  if (r.error) return r;
+  const sha = String(head || "").toLowerCase(), sha7 = sha.slice(0, 7);
+  if (!/^[0-9a-f]{7}$/.test(sha7)) return { error: `no head sha (${JSON.stringify(head)})` };
+  if (!sha.startsWith(r.commit)) return { error: `the review read ${r.commit.slice(0, 7)}, but the head is ${sha7}: have agent \`pr-reviewer\` read ${r.commit.slice(0, 7)}..${sha7}, then pass commit=${sha7}` };
+  return { line: `REVIEW ${sha7} blockers=${r.blockers} nits=${r.nits} agents=${r.agents}` };
 }
 
 /** The body's Hand-off REVIEW line as { sha7, blockers, nits, agents }, or null (none or malformed). Pure. */
@@ -317,17 +328,17 @@ export function issueLinkRefusal(pr, prJson, noIssue = null) {
 }
 /** The review-line refusal (R10 C1, #13426: review happens at ship time, whoever ships): a PR
  *  whose `files` touch REVIEW_PATHS ships only with a same-head `review: REVIEW <sha7> blockers=0` Hand-off line
- *  (reviewCovers), or a `--review "blockers=0 …"` riding this --apply --handoff call (`pending`, written on this head).
+ *  (reviewCovers), or a `--review "commit=<head> blockers=0 …"` riding this --apply --handoff call (`pending`, written on this head).
  *  Every lane, not just vendors. `files` null (unreadable) → { code: 3 }; covered or no code file → null. Pure. */
 export function reviewRefusal(pr, body, head, files, { pending = null } = {}) {
   if (!files) return { code: 3, lines: [`ship could not read #${pr}'s file list to check for a needed review line: re-run ship-pr`] };
   const code = files.map((f) => f?.filename || "").filter((f) => REVIEW_PATHS.test(f));
   if (!code.length || reviewCovers(body, head)) return null;
-  if (pending && /(?:^|\s)blockers=0(?:\s|$)/.test(pending)) return null;
+  if (pending && !reviewLine(pending, head).error && reviewSpec(pending).blockers === 0) return null;
   const r = handoffReview(body), sha7 = String(head || "").slice(0, 7);
   const why = !r ? "has no `review:` Hand-off line" : r.blockers ? `has \`review: REVIEW ${r.sha7} blockers=${r.blockers}\`` : `has a review of ${r.sha7}, not the head ${sha7}`;
   return { code: 1, lines: [`ship refused #${pr}: the diff touches ${code.length} code file(s) (${code.slice(0, 3).join(", ")}${code.length > 3 ? ", …" : ""}) and the PR ${why}.`,
-    `  run agent \`pr-reviewer\` on head ${sha7}, fix or answer each blocker, then: node tools/ci/ship-pr.mjs --pr ${pr} --review "blockers=0 nits=<n> agents=<k>" (or pass that --review with --apply --unsubscribed --handoff), then re-run ship-pr`] };
+    `  run agent \`pr-reviewer\` on head ${sha7}, fix or answer each blocker, then: node tools/ci/ship-pr.mjs --pr ${pr} --review "commit=${sha7} blockers=0 nits=<n> agents=<k>" (or pass that --review with --apply --unsubscribed --handoff), then re-run ship-pr`] };
 }
 const fetchComments = (n) => { try { return { json: getAll(api, `issues/${n}/comments`) }; } catch (e) { return { error: e.message }; } };
 
@@ -512,7 +523,7 @@ function ciTick(pr, p, { getRuns, getJobs, getPr, patch, log }) {
 
 const patchBody = (n, body, expectedBody) => api(`pulls/${n}`, { method: "PATCH", body: { body }, expectedBody });
 
-/** --review alone (no gate, no flip): write the Hand-off `review: REVIEW <sha7> …` line on the live head in one
+/** --review alone (no gate, no flip): write the Hand-off `review: REVIEW <sha7> …` line in one
  *  expected-body PATCH, owner-only like --apply, and read it back. */
 function writeReview(pr, spec, { getPr, patch, me, log }) {
   const got = getPr(Number(pr));
@@ -637,7 +648,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const nextHandoff = ni >= 0 ? (argv[ni + 1] ?? "") : null;
   if (ni >= 0 && !doHandoff) { log(`ship refused #${pr}: --next updates the Hand-off \`next:\` line in --handoff; run --apply --unsubscribed --handoff --next "<text>"`); return 1; }
   if (review != null) {
-    const spec = reviewLine(review, "0".repeat(40));
+    const spec = reviewSpec(review);
     if (spec.error) { log(`ship refused #${pr}: ${spec.error}`); return 1; }
     if (doApply && !doHandoff) { log(`ship refused #${pr}: --review with --apply needs --handoff (one PATCH); or run --review alone before the ship`); return 1; }
     if (!doApply && dry) { log(`ship --dry-run: would write the Hand-off review: line on #${pr} (nothing written)`); return 0; }
@@ -677,6 +688,8 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const lease = checkLease(Number(pr), p0.json, getComments, log, { apply: doApply });
   if (lease) return lease;
   const fl = getFiles(Number(pr)), files = fl?.error || !Array.isArray(fl?.json) ? null : fl.json;
+  const stale = review != null && doApply ? reviewLine(review, p0.json.head?.sha).error : null;   // before any write
+  if (stale) { log(`ship refused #${pr}: ${stale}`); log(`ship --apply: nothing flipped; subscribe_pr_activity on #${pr} again before you end the turn`); return 1; }
   const rv = reviewRefusal(pr, p0.json.body || "", p0.json.head?.sha, files, { pending: doApply && doHandoff ? review : null });
   if (rv) { rv.lines.forEach((l) => log(l)); if (doApply) log(`ship --apply: nothing flipped; subscribe_pr_activity on #${pr} again before you end the turn`); return rv.code; }
   if (labelsOf(p0.json).some((l) => VENDOR_LANES.includes(l))) reviewWarning(pr, p0.json, files).forEach((l) => log(l));

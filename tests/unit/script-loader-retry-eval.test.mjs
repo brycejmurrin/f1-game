@@ -12,6 +12,7 @@ import * as espree from "espree";
 import * as eslintScope from "eslint-scope";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const loader = readFileSync(new URL("../../js/core/script-loader.js", import.meta.url), "utf8");
@@ -250,6 +251,69 @@ test("an SRI load that met a 5xx still runs the retry ladder", async () => {
   assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
   assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=t", "x.js?v=t&retry=1", "x.js?v=t&retry=2"],
     "a transient failure keeps its two cache-busted retries");
+});
+
+// #16044 V3: for up to ten minutes after a deploy the OLD worker still names this page's own build, so the load was
+// allowed, the new build's bytes missed their pin, and nothing asked version.json: "CHECK CONNECTION", with no way out.
+function deployRig({ live, probe = 409, reads = [] }) {
+  const r = sriRig(async (url) => {
+    if (!url.startsWith("version.json")) return { ok: false, status: probe };
+    reads.push(url);
+    if (live == null) throw new TypeError("offline");
+    return { ok: true, status: 200, json: async () => ({ build: live }) };
+  });
+  const worker = { scriptURL: "https://x.test/sw.js?v=100", postMessage: (_m, [port]) => port.reply({ type: "apex-cache-generation", build: 100 }) };
+  Object.assign(r.ctx, {
+    setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, AbortController,
+    navigator: { serviceWorker: { controller: worker, register: async () => ({}) } },
+    MessageChannel: class { constructor() { this.port1 = { close() {} }; this.port2 = { close() {}, reply: (data) => this.port1.onmessage({ data }) }; } },
+  });
+  // A relative URL, not a repo path: the floor selector would read that as a pin on the whole ui folder.
+  const file = new URL("../../js/ui/update-check.js", import.meta.url);
+  vm.runInContext(readFileSync(file, "utf8") + "\nthis.UpdateCheck = UpdateCheck;", r.ctx, { filename: fileURLToPath(file) });
+  const chip = { hidden: true, setAttribute() {} };
+  // guardOk: the boot guard read version.json a minute ago, so the ten-minute throttle is running.
+  let clock = 1e9;
+  const update = r.ctx.UpdateCheck.create({ booted: 100, now: () => clock, guardOk: () => true, chip: () => chip });
+  clock += 60 * 1000;
+  return { ...r, update, chip, reads, wait(ms) { clock += ms; }, load: (files = ["x.js"], opts) => r.ctx.ScriptLoader.create().load(files, [], opts) };
+}
+
+test("#16044 V3: a file the deploy changed brings UPDATE READY at once, not after the ten-minute throttle", async () => {
+  // A lone circuit file is probed; a strict bundle's file is not, and may be the same mismatch.
+  for (const [files, opts] of [[["x.js"], undefined], [["x.js", "y.js"], { strict: true }]]) {
+    const r = deployRig({ live: 101 });
+    assert.equal(await r.update.check(false), false);
+    assert.equal(r.reads.length, 0, "the throttle holds an ordinary check");
+    assert.equal(await r.load(files, opts), false);
+    assert.equal(r.reads.length, 1);
+    assert.equal(r.update.state().ready, 101);
+    assert.equal(r.chip.hidden, false, "the chip is offered");
+    assert.equal(r.ctx.UpdateCheck.blocksLazyLoad({ quiet: true }), true, "the caller can say UPDATE READY");
+    r.update.stop();
+  }
+});
+
+test("#16044 V3: with no newer build, or offline, a failed file stays a connection failure and reads are paced", async () => {
+  for (const live of [100, null]) {
+    const r = deployRig({ live });
+    assert.equal(await r.load(), false);
+    assert.equal(r.reads.length, 1);
+    assert.equal(r.update.state().ready, 0);
+    assert.equal(r.chip.hidden, true);
+    assert.equal(r.ctx.UpdateCheck.blocksLazyLoad({ quiet: true }), false);
+    r.update.stop();
+  }
+  const same = deployRig({ live: 100 });
+  await same.load(); await same.load();
+  assert.equal(same.reads.length, 1, "a second failure within five seconds joins the first read");
+  same.wait(5001); await same.load();
+  assert.equal(same.reads.length, 2);
+  same.update.stop();
+  const blip = deployRig({ live: 100, probe: 503 });
+  await blip.load();
+  assert.equal(blip.reads.length, 0, "a server blip has its own retries and is no sign of a deploy");
+  blip.update.stop();
 });
 
 // #10319 M1: UNDER THE SERVICE WORKER a probe of a hash-keyed URL is answered by sw.js, which refuses

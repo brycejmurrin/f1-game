@@ -301,6 +301,30 @@ test("a RECOVER or shift-up tapped during the start lights never fires at green"
   } finally { g.close(); }
 });
 
+// #14965 R4: shift edges were one boolean each, emptied every step before the shift lock was tested.
+test("every gear tap in one long frame, and one tapped inside the shift lock, changes a gear", async () => {
+  const g = await createGame({ track: "monza", storage: { manual: true } });
+  try {
+    await g.race("monza"); const A = g.apex, P = g.G.player;
+    A.headless(true); A.reset(0.02, 70, 0, 7); A.clearInput();
+    const tap = (id, n = 1) => { for (let i = 0; i < n; i++) g.sandbox.Input.remoteEvent(id); };
+    const step = (n) => { for (let i = 0; i < n; i++) A.step(1 / 60); };
+    P.gear = 7; P.shiftT = 0;
+    tap("shiftDown", 3); step(1);
+    assert.equal(P.gear, 6, "the first tap acts on its own step, as before");
+    step(3); assert.equal(P.gear, 6, "the shift lock still holds the second");
+    step(20); assert.equal(P.gear, 4, "all three taps landed");
+    tap("shiftDown"); step(2); assert.equal(P.gear, 3);
+    tap("shiftUp"); step(1); assert.equal(P.gear, 3, "tapped inside the lock: it waits");
+    step(10); assert.equal(P.gear, 4, "and shifts when the lock clears");
+    step(30); assert.equal(P.gear, 4, "nothing is left queued");
+    P.gear = 8; tap("shiftUp", 3); step(5); tap("shiftDown"); step(1);
+    assert.equal(P.gear, 7, "taps past top gear are spent, not stored against the next downshift");
+    step(20); P.gear = 5; tap("shiftDown", 3); P._incidentOwned = true; step(1); P._incidentOwned = false; step(30);
+    assert.equal(P.gear, 5, "a crash takeover drops the queue: nothing shifts at the hand-back");
+  } finally { g.close(); }
+});
+
 test("a track build that ends during the countdown leaves the race's crash sentinel armed", async () => {
   const g = await createGame({ track: "monza" });   // own boot: it sets G.gfx.isMobile (the sentinel is mobile-only)
   try {
@@ -335,6 +359,37 @@ test("a car that reverses over a sector line never records the fragment as a fie
     for (let i = 0; i < 60 * 10 && c._secIdx !== 1; i++) g.step(1);
     assert.equal(c._secIdx, 1, "drove forward into S2 again");
     assert.ok(!(G.fieldSectorBests[0] < 10), `the fragment is not an S1 best (${G.fieldSectorBests[0]})`);
+  } finally { g.close(); }
+});
+
+test("a sector from a deleted lap is never a field sector best; the same drive on a clean lap is", async () => {
+  const g = await freshRace();
+  try {
+    const a = g.apex, G = g.G;
+    g.step(60);
+    const ai = G.cars.filter((c) => !c.human);
+    const c = ai[0];
+    for (const o of ai.slice(1)) a.retire(G.cars.indexOf(o));
+    const L = G.track.total, sec = G.track.def.sectors;
+    const b1 = (sec && sec.length === 2 ? sec[0] : 1 / 3) * L;
+    const best = G.fieldSectorBests;
+    // Over the line into S1 (the new lap starts clean), then from rest to the S1/S2 line.
+    const driveS1 = (deleted) => {
+      c.lap = 2; c.s = L - 30; c.x = 0; c.pitState = null; c.speed = 50;
+      for (let i = 0; i < 120 && c._secIdx !== 0; i++) g.step(1);
+      assert.equal(c._secIdx, 0, "crossed the line into S1");
+      assert.equal(c.incidentInvalidLap, false, "on a clean lap");
+      best[0] = Infinity;
+      c.incidentInvalidLap = deleted;
+      c.s = b1 - 60; c.speed = 0;
+      for (let i = 0; i < 60 * 10 && c._secIdx !== 1; i++) g.step(1);
+      assert.equal(c._secIdx, 1, "drove forward into S2");
+      assert.equal(c.incidentInvalidLap, deleted, "the lap's status held to the sector line");
+      return best[0];
+    };
+    assert.equal(driveS1(true), Infinity, "the deleted lap's S1 sets no session best");
+    const clean = driveS1(false);
+    assert.ok(clean >= 2 && clean < 12, `the clean lap's S1 does (${clean})`);
   } finally { g.close(); }
 });
 

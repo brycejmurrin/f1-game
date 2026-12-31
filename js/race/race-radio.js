@@ -145,6 +145,7 @@ var RaceRadio = (function () {
         lastLapOwed: false,       // …and again, after a red flag: the leader's TV line is still to come
         pitLap: -9,               // the lap the player was last in the pit lane (in-lap / out-lap are not pace)
         cautionLap: -9,           // …and last ran under a caution: a lap that ends green was mostly neutralised
+        toGo: null,               // the player's laps to go at the last crossing: a milestone is a crossing, not a value (#16068)
         bestPos: 99,
         eng: -99, tv: -99,        // t of the last line on each channel
       };
@@ -169,7 +170,7 @@ var RaceRadio = (function () {
       timeline++;
       if (G.radio && G.radio.halt) G.radio.halt();
       facts.reset(); queue.eng.clear(); queue.tv.clear();
-      m.said.clear(); m.eng = m.tv = -Infinity;
+      m.said.clear(); m.eng = m.tv = -Infinity; m.toGo = null;
       evalT = 0; t = G.raceT || 0;
       last = facts.observe(G, 0).f;
     }
@@ -359,11 +360,14 @@ var RaceRadio = (function () {
               key: d > 0 ? "eng.lap1Up" : d < 0 ? "eng.lap1Down" : "eng.lap1Same", vars: { pos, n: d }, ttl: 12, still: samePos(pos),
               onSaid: () => hear(pos) });
           }
+          // The lap the player is first lapped on takes two off the count: 11 then 9 still crossed 10. A red flag's re-run lap counts again.
+          const was = Math.max(m.toGo || 0, f.toGo + 1), mark = f.toGo == null ? 0 : [2, 3, 5, 10].find((n) => f.toGo <= n && n < was);
+          m.toGo = f.toGo;
           if (f.toGo === 1 && f.laps > 1) {
             const lap = e.lap;   // a red flag's rewind takes the lap back: the queued line is no longer true (#14778)
             offer({ id: "last", ch: "eng", tier: 5, chat: 1, once: "last", ttl: 10, still: () => (G.player?.lap || 0) >= lap });
-          } else if (f.toGo != null && [10, 5, 3, 2].indexOf(f.toGo) >= 0 && f.toGo < f.laps) {
-            offer({ id: "toGo", ch: "eng", tier: 3, chat: f.toGo === 10 ? 3 : 2, once: "toGo" + f.toGo,
+          } else if (mark && f.toGo < f.laps) {
+            offer({ id: "toGo", ch: "eng", tier: 3, chat: mark === 10 ? 3 : 2, once: "toGo" + mark,
               key: "eng.toGo", vars: { left: f.toGo, pos }, ttl: 15, still: samePos(pos) });
           } else if (e.lap > 2 && f.gapA != null && f.gapB != null) {
             offer({ id: "status", ch: "eng", tier: 1, chat: 3, cd: 50, key: "eng.status",

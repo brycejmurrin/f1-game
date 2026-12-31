@@ -489,10 +489,14 @@ test("R10: a lamp beside an upper deck resolves to the upper deck's node, not th
 });
 
 test("one fill light stands between two sparse posts, so the night road keeps its ~22 m lights", () => {
-  for (const id of ["spa", "silverstone"]) {
+  // A pit lamp throws at the pit lane, so it is no road light and must not stand in for one: counted
+  // as one it hid a 92 m hole on Imola's start straight (#16102).
+  for (const id of ["spa", "silverstone", "imola", "brands_hatch"]) {
     const { track: t, L } = nightLights(id);
-    const ks = [];
+    const pit = t.lampPosts.filter((p) => p.pit), shining = new Set(), ks = [];
     for (let o = 0; o < L.length; o += STRIDE) {
+      const own = pit.find((p) => Math.hypot(p.x - L[o], p.y - L[o + 1], p.z - L[o + 2]) <= 0.01);
+      if (own) { shining.add(own); continue; }
       let best = Infinity, bk = 0;
       for (let k = 0; k < t.n; k++) {
         const d = (L[o] - t.px[k]) ** 2 + (L[o + 1] - t.py[k]) ** 2 + (L[o + 2] - t.pz[k]) ** 2;
@@ -500,9 +504,11 @@ test("one fill light stands between two sparse posts, so the night road keeps it
       }
       ks.push(bk);
     }
+    assert.ok(pit.length > 0, `${id}: has pit lamps to leave out`);
+    assert.equal(shining.size, pit.length, `${id}: every pit lamp still shines`);
     ks.sort((a, b) => a - b);
     const gap = Math.max(...ks.map((k, i) => (i + 1 < ks.length ? ks[i + 1] : ks[0] + t.n) - k)) * t.total / t.n;
-    assert.ok(gap <= 38, `${id}: ${gap.toFixed(0)} m between two night lights`);   // posts alone: ~44 m and more
+    assert.ok(gap <= 38, `${id}: ${gap.toFixed(0)} m between two road lights at night`);   // posts alone: ~44 m and more
   }
 });
 

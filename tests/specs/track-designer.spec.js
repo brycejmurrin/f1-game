@@ -226,18 +226,18 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   }
   await expect.poll(() => rail.evaluate((e) => e.scrollTop), { message: `${viewport.width}x${viewport.height}@${viewport.scale || 1}: HOW TO scroll survives a tab round trip` }).toBe(helpScroll);
   await root.locator('[data-role="file-menu"] > summary').click();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "EXPORT", exact: true }), "the draft is hidden here (#15958)").toBeHidden();
   await page.keyboard.press("Escape");
   await expect(root).toBeVisible();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeHidden();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeHidden();
   await root.locator('[data-role="file-menu"] > summary').click();
   await root.dispatchEvent("cancel", { bubbles: true, cancelable: true });
   await expect(root).toBeVisible();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeHidden();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeHidden();
   await root.locator('[data-role="checks-summary"]').click();
   await expect(root).toHaveAttribute("data-pane", "design");
   await expect(root).toHaveAttribute("data-mode", "test");
-  await chooseWorkspace(root, "library");
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("clipboard blocked for regression test"); } } });
     document.execCommand = () => false;
@@ -295,27 +295,27 @@ for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }
     await expect(cards).toHaveCount(3);
     const middleName = await cards.nth(1).locator("strong").innerText();
     const middle = cards.filter({ has: page.locator("strong", { hasText: middleName }) });
-    await middle.getByRole("button", { name: "DELETE", exact: true }).press("Enter");
-    await expect(middle.getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
+    await middle.getByRole("button", { name: `Delete ${middleName}`, exact: true }).press("Enter");
+    await expect(middle.getByRole("button", { name: `Confirm delete ${middleName}`, exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
-    await expect(middle.getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
+    await expect(middle.getByRole("button", { name: `Confirm delete ${middleName}`, exact: true })).toBeFocused();
     // Leaving the pane withdraws destructive intent; returning needs two presses again.
     await picker.selectOption("design");
     await picker.selectOption("library");
-    await expect(middle.getByRole("button", { name: "DELETE", exact: true })).toBeVisible();
-    await middle.getByRole("button", { name: "DELETE", exact: true }).press("Enter");
-    await expect(middle.getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
+    await expect(middle.getByRole("button", { name: `Delete ${middleName}`, exact: true })).toBeVisible();
+    await middle.getByRole("button", { name: `Delete ${middleName}`, exact: true }).press("Enter");
+    await expect(middle.getByRole("button", { name: `Confirm delete ${middleName}`, exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(cards).toHaveCount(2);
-    await expect(cards.nth(1).getByRole("button", { name: "EDIT", exact: true })).toBeFocused();
+    await expect(cards.nth(1).getByRole("button", { name: /^Edit / })).toBeFocused();
     // Delete the final row, then the only row: previous EDIT, then the workspace selector.
     for (const remaining of [1, 0]) {
-      await cards.last().getByRole("button", { name: "DELETE", exact: true }).press("Enter");
-      await expect(cards.last().getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
+      await cards.last().getByRole("button", { name: /^Delete / }).press("Enter");
+      await expect(cards.last().getByRole("button", { name: /^Confirm delete / })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(cards).toHaveCount(remaining);
-      if (remaining) await expect(cards.last().getByRole("button", { name: "EDIT", exact: true })).toBeFocused();
+      if (remaining) await expect(cards.last().getByRole("button", { name: /^Edit / })).toBeFocused();
       else await expect(picker).toBeFocused();
     }
     await expect(root.locator(".td-empty")).toContainText("No saved circuits yet");

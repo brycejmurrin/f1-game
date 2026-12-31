@@ -212,11 +212,8 @@ var Announcer = (function () {
       if (script && /^sprint$/i.test(script.session || "")) extra.sprint = true;
       const season = G.seasonMode && G.season;
       if (season && race && typeof SeasonCal !== "undefined") {
-        // THE SPRINT, and its real distance.
-        if (SeasonCal.stage && SeasonCal.stage(season) === "sprint") {
-          extra.sprint = true;
-          if (SeasonCal.lapsFor && info.laps > 0) extra.laps = SeasonCal.lapsFor(info.laps, season);
-        }
+        // THE SPRINT. info.laps is already its distance (js/game.js loadingInfo): never divide it here.
+        if (SeasonCal.stage && SeasonCal.stage(season) === "sprint") extra.sprint = true;
         const ids = new Set(Object.keys(season.pts || {}));
         for (const c of cars) if (c.driverId) ids.add(c.driverId);
         const order = Array.from(ids).sort((a, b) => SeasonCal.rank(season, a, b));

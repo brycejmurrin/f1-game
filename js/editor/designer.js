@@ -64,7 +64,7 @@ const TrackDesigner = (function () {
       { id: "test", title: "Check, save and test drive", mode: "test", steps: [
         "Use the footer CHECKS button to review validation. Fix red issues before saving or racing; FIX and FIX ALL offer repairs when available.",
         "Enter a name and country, then SAVE. RACE and TIME TRIAL open the full circuit; TEST HERE starts from a selected point.",
-        "Open SHARE & FILES for a link, picture card, export or import. MY CIRCUITS contains the saved collection.",
+        "In DESIGN, open SHARE & FILES for a link, picture card, export or import. MY CIRCUITS contains the saved collection.",
       ], note: "Warnings are advice. Red checks block saving and racing; navigation and UNDO remain available." },
     ]),
     GESTURES: Object.freeze([
@@ -103,6 +103,9 @@ const TrackDesigner = (function () {
   let ctxAt = -1, randomisedOnOpen = false;
   // Storage refused the last write of the draft / of the design stash() replaced (#15804).
   let draftRefused = false, prevRefused = false;
+  // The same refusal with the work safe in MY CIRCUITS: the draft on disk is an older one (#15958).
+  let draftStale = false;
+  const STALE_TEXT = "Saved to MY CIRCUITS. Storage refused the draft copy: after a reload, open it from MY CIRCUITS, not the older draft";
 
   // ── helpers ───────────────────────────────────────────────────────────────
   const tick = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiTick) GameAudio.uiTick(); };
@@ -268,7 +271,8 @@ const TrackDesigner = (function () {
     clearTimeout(draftT); draftT = 0;
     if (!design || !custom || !design.pts.length) return true;
     const was = draftRefused;
-    draftRefused = custom.setDraft(design) === false && snapshot() !== savedSnap;
+    draftStale = custom.setDraft(design) === false;
+    draftRefused = draftStale && snapshot() !== savedSnap;
     if (draftRefused !== was) paintDraftWarn();
     if (draftRefused && !was && openFlag) message("Draft NOT saved — storage refused it. It lasts this visit only", true);
     return !draftRefused;
@@ -834,7 +838,9 @@ const TrackDesigner = (function () {
     // rather than add a duplicate through the old, now-replaced library link.
     savedSnap = r.durable ? snapshot() : null;
     saveDraft();
-    message(r.durable ? "Saved to MY CIRCUITS" : "Saved — but storage is full, so it may not survive a reload", !r.durable);
+    message(!r.durable ? "Saved — but storage is full, so it may not survive a reload"
+      : draftStale ? STALE_TEXT
+        : "Saved to MY CIRCUITS", !r.durable || draftStale);
     Log.info("track", "designer saved " + r.id + " (" + design.name + ", " + design.lengthM + " m)");
     renderLibrary();
     return r;
@@ -868,6 +874,7 @@ const TrackDesigner = (function () {
     const stage = el("div", "td-stage");
     canvas = el("canvas");
     canvas.tabIndex = 0;
+    canvas.setAttribute("role", "application");
     canvas.setAttribute("aria-label", "Circuit design. POINT selects one point; RANGE selects a section on this map or the elevation strip. Switch to POINT to move the selected group. OUTLINE and LIVE SCENERY change the view. Arrow keys nudge the selection.");
     ui.stats = el("div", "td-stats");
     ui.hint = el("div", "td-hint", "Click to select · SELECT END / shift-click a SPAN · drag moves the group · click the road to add one");
@@ -957,7 +964,7 @@ const TrackDesigner = (function () {
     ui.save = btn("SAVE", "sel-edit", () => save(false));
     ui.race = btn("RACE", "sel-edit", () => race("gp"));
     ui.tt = btn("TIME TRIAL", "sel-edit", () => race("tt"));
-    // MY CIRCUITS and HOW TO hide the draft, so there the three give way to the road back to it (#15803).
+    // MY CIRCUITS and HOW TO hide the draft, so there its actions (SHARE, CARD and EXPORT too) give way to the road back to it (#15803).
     ui.toDraft = btn("BACK TO DRAFT", "sel-edit", () => { showPane("design"); workspaceControl(ui.tabDesign).focus(); });
     ui.toDraft.dataset.role = "to-draft"; ui.toDraft.hidden = true;
     ui.share = btn("SHARE", "sel-chip", () => share());
@@ -986,7 +993,7 @@ const TrackDesigner = (function () {
         const k = UiScale.current() * (parseFloat(cs.getPropertyValue("--look-designer-size")) || 1);
         // The layout viewport (UI contract 2026-11-06 rule 1): inner* can still hold the portrait pair on a Home Screen landscape launch.
         const de = document.documentElement, vw = de.clientWidth > 0 ? de.clientWidth : innerWidth, vh = de.clientHeight > 0 ? de.clientHeight : innerHeight;
-        tuck = vw > vh && vh / k <= 600 && vw / k >= 560;
+        tuck = vw > vh && (vh <= 500 || vh / k <= 600) && vw / k >= 560;   // a small UI SIZE makes a phone's effective height tall, never its glass (#16042)
       } catch (_) { /* no layout engine (unit VM): the foot stays under the body */ }
       const home = tuck ? body : root;
       if (foot.parentNode !== home) {   // a no-op re-append can drop focus from SAVE/RACE
@@ -1101,7 +1108,7 @@ const TrackDesigner = (function () {
       b.tabIndex = on ? 0 : -1;
       p.setAttribute("aria-labelledby", b.id);
     }
-    for (const b of [ui.save, ui.race, ui.tt]) b.hidden = pane !== "design";
+    for (const b of [ui.save, ui.race, ui.tt, ui.share, ui.card, ui.export]) b.hidden = pane !== "design";
     ui.toDraft.hidden = pane === "design";
     if (pane === "library") renderLibrary();
     if (workspace) workspace.navigate(pane === "design" ? "design:" + mode : pane);
@@ -1313,7 +1320,7 @@ const TrackDesigner = (function () {
     }
     ui.elevActions = el("div", "td-chips");
     for (const [id, text] of [["level", "LEVEL"], ["smooth", "SMOOTH"], ["zero", "ZERO"]]) {
-      const b = btn(text, "sel-chip", () => adjustElevation(id)); b.dataset.heightAction = id;
+      const b = btn(text, "sel-chip", () => adjustElevation(id));
       b.title = id === "level" ? "Set selected points to the first point's height" : id === "smooth" ? "Soften selected heights; keep range endpoints" : "Set selected heights to zero"; ui.elevActions.appendChild(b);
     }
     ui.elevGroup.append(ui.elevHint, steps, ui.elevNode, ui.elevActions, el("div", "td-label", "WHOLE CIRCUIT PRESETS"), ui.elevPresets);
@@ -1747,18 +1754,21 @@ const TrackDesigner = (function () {
       const name = el("strong", "", it.name);
       const meta = el("div", "td-card-meta", fmtKm(it.lengthM) + " · " + (TrackThemes.get(it.theme).label || it.theme) + " · " + (it.turns ? it.turns.length : 0) + " corners");
       const row = el("div", "td-chips");
-      row.append(
-        btn("EDIT", "sel-chip", () => { const kept = load(it, "library", it.id); showPane("design"); message("Editing " + it.name + keptNote(kept)); }),
-        btn("RACE", "sel-chip", () => raceId(it.id, "gp")),
-        btn(confirmDel === it.id ? "DELETE?" : "DELETE", "sel-chip", () => {
-          if (confirmDel !== it.id) { confirmDel = it.id; renderLibrary(); return; }
-          confirmDel = null; const removed = custom.remove(it.id);
-          if (design && design.id === it.id) delete design.id;
-          if (design && design.originId === it.id) delete design.originId;
-          renderLibrary();
-          message(removed.durable ? "Deleted " + it.name : "Removed " + it.name + " for now — deletion could not be saved and it may return after reload", !removed.durable);
-        }),
-      );
+      const editB = btn("EDIT", "sel-chip", () => { const kept = load(it, "library", it.id); showPane("design"); message("Editing " + it.name + keptNote(kept)); });
+      editB.setAttribute("aria-label", "Edit " + it.name);
+      const raceB = btn("RACE", "sel-chip", () => raceId(it.id, "gp"));
+      raceB.setAttribute("aria-label", "Race " + it.name);
+      const armed = confirmDel === it.id;
+      const delB = btn(armed ? "DELETE?" : "DELETE", "sel-chip", () => {
+        if (confirmDel !== it.id) { confirmDel = it.id; renderLibrary(); return; }
+        confirmDel = null; const removed = custom.remove(it.id);
+        if (design && design.id === it.id) delete design.id;
+        if (design && design.originId === it.id) delete design.originId;
+        renderLibrary();
+        message(removed.durable ? "Deleted " + it.name : "Removed " + it.name + " for now — deletion could not be saved and it may return after reload", !removed.durable);
+      });
+      delB.setAttribute("aria-label", (armed ? "Confirm delete " : "Delete ") + it.name);
+      row.append(editB, raceB, delB);
       card.append(c, name, meta, row);
       ui.lib.appendChild(card);
     }
@@ -1848,7 +1858,10 @@ const TrackDesigner = (function () {
       const first = (ui.modes && ui.modes.firstChild) || (ui.coach && ui.coachFirst) || (ui.tools && ui.tools.firstChild);
       if (first) first.focus();
     });
-    if (draftRefused) saveDraft();   // storage may have room again since the last visit
+    if (draftStale) {   // storage may have room again since the last visit
+      saveDraft();
+      if (draftStale && !draftRefused) message(STALE_TEXT, true);   // RACE closed the screen over SAVE's own message
+    }
     schedulePreview();
     if (opts && opts.resume) resume(opts.resume);
     return true;
@@ -2266,6 +2279,7 @@ const TrackDesigner = (function () {
     if (typeof DesignerProfile === "undefined" || !stage) return;
     ui.profile = el("canvas");
     ui.profile.setAttribute("data-role", "profile"); // queryable in tests + CSS
+    ui.profile.setAttribute("role", "application");
     ui.profile.setAttribute("aria-label", "Elevation profile");
     // Under the main canvas, above stats — always mounted (CSS keeps it on phone).
     stage.insertBefore(ui.profile, ui.stats);

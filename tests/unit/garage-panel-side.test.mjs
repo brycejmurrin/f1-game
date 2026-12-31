@@ -527,3 +527,63 @@ test("#14959: APPEARANCE open keeps the same --sheet-w as Settings from 1680px u
   assert.ok(decl(studioRules, SEL, "--sheet-w", { context: /@media \(max-width: 1679px\)/ }),
     "below 1680px the studio width override still applies");
 });
+
+test("#16042: PHOTO STUDIO centres the car in the space its panel leaves, and backs off once", () => {
+  const src = read("js/garage/setup-camera.js"), gx = read("js/garage/experience.js");
+  const fnOf = (text, name) => { const a = text.indexOf(`function ${name}(`); return text.slice(a, text.indexOf("\n" + text.slice(text.lastIndexOf("\n", a) + 1, a) + "}", a) + 6).trim().replace(/\}[^}]*$/, "}"); };
+  const frame = src.slice(src.indexOf('  const canvasEl = $("game"), panelEl ='), src.indexOf("  const outside = context.realExterior"));
+  const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const el = (r) => ({ clientWidth: r.width, clientHeight: r.height, getBoundingClientRect: () => r });
+  const game = el(box(0, 0, 852, 393)), panel = el(box(493, 0, 300, 393)), title = el(box(400, 0, 452, 393));
+  const studio = { hidden: false, dataset: { aspect: "screen", sheet: "open", dock: "bottom" } };
+  const fits = [];
+  const context = vm.createContext({ $: (id) => ({ game, "photo-studio": studio, "ps-panel": panel }[id] || null),
+    document: { documentElement: { getAttribute: () => null } }, window: {}, home: { active: true, panel: title, lens: {} }, gfx: { aspect: 852 / 393 },
+    setupPreviewSpin: false, setupPreviewDist: 6, setupPreviewAz: 1, setupPreviewEl: .4, spCe: 1, spSe: 0,
+    setupPreviewOrbit: [0, 0, 0], setupPreviewTgt: [0, 0, 0], setupPreviewPan: [0, 0, 0], arriving: null, photoSample: null, setupPreviewLens: null,
+    _spHull: [-1, 0, -3, 1, 1, 2], getSetupPreviewMesh() {}, SP_FIT_DIST_MAX: 11, SP_FIT_HALF_W: 3.1, SP_DIST_MIN: 4.6, SP_DIST_MAX: 15, clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)),
+    _spAim: [], _spProj: [], _spView: [], _spVP: [], _spInvProj: [], _spEye: [0, 0, 0], _spUp: [0, 1, 0], studio, homeRig: (fov) => ({ fov }),
+    _covNow: [], _covWas: [], _covPr: {}, _covCr: {}, _covX: 0, _covY: 0, _covPane: null, _covPanel: null, _covCanvas: null, _covCam: null,
+    _stampRect: (o, r) => Object.assign(o, r), panelCover: () => ({ x: 9, y: 9 }), _photoFit: true,
+    M4: { perspectiveTo() {}, lookAtTo() {}, mulTo() {}, invertTo() {} }, GarageScene: { recentre() {} },
+    PhotoStudio: { crop: (w, h, a) => a === "square" ? { x: (w - h) / 2, y: 0, width: h, height: h } : { x: 0, y: 0, width: w, height: h } },
+    GarageExperience: { fitHome(_h, _r, pane) { fits.push({ ...pane }); return { dist: 9 }; } } });
+  vm.runInContext("GarageExperience.freePane = (" + fnOf(gx, "freePane") + ");" + fnOf(src, "photoPane"), context, { filename: absSrc("js/garage/setup-camera.js") });
+  const render = () => { const s = vm.runInContext("(function () {" + frame + ";return { dist: spDist, x: _spProj[8], y: _spProj[9] }; })()", context, { filename: absSrc("js/garage/setup-camera.js") }); return { ...s }; };
+  const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
+  const free = 493 / 852;
+  let r = render();
+  assert.equal(r.dist, 9, "the first frame backs off to the fit");
+  near(r.x, 1 - free, "the car sits in the middle of what #ps-panel leaves, not behind the title panel's place");
+  near(r.y, 0, "nothing covers it from above or below");
+  near(fits[0].right, free, "the fit measures the same space");
+  assert.deepEqual([...context.setupPreviewPan], [0, 0, -.5], "and centres on the car's own middle");
+  context.setupPreviewDist = 5;
+  assert.equal(render().dist, 5, "then the zoom is the player's");
+  assert.equal(fits.length, 1);
+  studio.dataset.aspect = "square";
+  near(render().x, 1 - (229.5 + 493) / 852, "a square crop: the middle of the part the panel leaves open");
+  studio.dataset.review = "true"; panel.clientWidth = 580;
+  near(render().x, 1 - (229.5 + 493) / 852, "YOUR PHOTO's wider panel does not move the shot");
+  delete studio.dataset.review; panel.clientWidth = 300; studio.dataset.aspect = "screen"; studio.dataset.sheet = "collapsed";
+  near(render().x, 0, "a folded panel gives the whole picture back");
+  context._photoFit = true; context.gfx.aspect = 393 / 852;
+  assert.equal(render().dist, 5, "upright keeps the view's distance: backing off leaves the bay");
+  assert.equal(fits.length, 1);
+});
+
+test("#16042: the back-off survives Photo Studio's hand-over of the title camera, and is not re-armed once used", () => {
+  const src = read("js/garage/setup-camera.js"), cut = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}", a) + 2); };
+  const v3 = [0, 0, 0], c = vm.createContext({ _photoFit: true, setupPreviewAz: 1, setupPreviewEl: 0, setupPreviewDist: 6, setupPreviewSpin: false,
+    setupPreviewOrbit: v3, setupPreviewTgt: v3, setupPreviewPan: v3, setupPreviewMinDist: 0, setupPreviewFree: false, setupPreviewXOn: false,
+    setupPreviewAeroX: 0, setupPreviewView: "hero", setSetupAero() {}, setSetupSpin() {}, GarageScene: { spot() {} } });
+  vm.runInContext(cut("captureCamera") + cut("restoreCamera"), c, { filename: absSrc("js/garage/setup-camera.js") });
+  // experience.js renderHome: capture the title camera, begin Home again (which arms the flag), put the camera back.
+  for (const armed of [true, false]) {
+    c._photoFit = armed;
+    const s = c.captureCamera();
+    c._photoFit = !armed;
+    c.restoreCamera(s);
+    assert.equal(c._photoFit, armed);
+  }
+});

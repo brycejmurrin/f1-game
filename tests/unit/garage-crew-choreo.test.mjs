@@ -602,6 +602,26 @@ test("crew actions follow parking and release with short and long tuning, either
   }
 });
 
+test("a recovery crew on a drive with no hold beat turns, never snaps, before the back-in", () => {
+  const { Arrival: A, Choreo: C } = load(), now = C.actors(12), was = C.actors(12);
+  for (const carSpeed of [.5, 1, 2]) for (const angle of ["left", "right"]) {
+    const cfg = A.settings({ hold: 0, result: "finish", homeCrew: "recover", carSpeed, angle });
+    const T = A.timeline(cfg, "home"), end = T.door + T.lane, step = 1 / 240;
+    assert.equal(T.pause, 0);
+    const back = T.back;
+    for (let t = end - .5; t < end + Math.min(.5, back); t += step) {
+      for (const [at, out] of [[t, was], [t + step, now]]) {
+        const p = A.poseHome(at, cfg, false);
+        C.sample("recover", p.crewTime ?? at, p.side, out, at, false);
+      }
+      for (let i = 0; i < 4; i++) {
+        const turn = Math.abs(Math.atan2(Math.sin(now[i].yaw - was[i].yaw), Math.cos(now[i].yaw - was[i].yaw)));
+        assert.ok(turn < .12, `x${carSpeed} ${angle} actor ${i} turns ${turn.toFixed(3)} rad in one step at ${t.toFixed(3)}`);
+      }
+    }
+  }
+});
+
 test("tablet carriers keep the case and clear the coordinator, including in reduced motion", () => {
   const { Choreo: C } = load(), actors = C.actors(12);
   for (const side of [-1, 1]) for (const calm of [true, false]) {
