@@ -459,3 +459,46 @@ test("stream replacement and stop detach callbacks before pausing and release th
     ], "stop clears the staged source before releasing the active source, even when pause throws");
   }
 });
+
+test("#16058: when preloaded Audio rejects play() with NotAllowedError, falls back to the unlocked element without a gesture", async () => {
+  const created = [];
+  class Audio {
+    constructor() {
+      this.unlocked = created.length === 0;
+      this.plays = [];
+      this.duration = 100;
+      this.currentTime = 0;
+      created.push(this);
+    }
+    pause() {}
+    removeAttribute() { this.src = ""; }
+    load() {}
+    play() {
+      this.plays.push(this.src);
+      if (!this.unlocked) {
+        const err = new Error("not allowed");
+        err.name = "NotAllowedError";
+        return Promise.reject(err);
+      }
+      return Promise.resolve();
+    }
+  }
+  const { A, sandbox } = boot({ Audio, mediaSource: true });
+  sandbox.localStorage = { getItem: (k) => (k === "apex26.musicStream" ? "1" : null) };
+  sandbox.GameStore = { store: { raw: (k) => sandbox.localStorage.getItem("apex26." + k) } };
+  A.init(); await flush();
+  assert.ok(A.playTrackId("builtin:song2"));
+  assert.equal(created.length, 1);
+  // Trigger maybePreloadNext near the end of song2 (creates un-unlocked preEl).
+  created[0].currentTime = 95;
+  created[0].ontimeupdate();
+  assert.equal(created.length, 2);
+  const nextUrl = created[1].src;
+  assert.ok(nextUrl && nextUrl !== "assets/music/song2.mp3");
+  // Natural track end without any user gesture: preEl rejects NotAllowedError -> falls back to created[0].
+  created[0].onended();
+  await flush();
+  assert.equal(created[1].plays.length, 1, "un-unlocked preEl was tried once");
+  assert.equal(created[0].src, nextUrl, "unlocked element took over the next track url");
+  assert.equal(created[0].plays.at(-1), nextUrl, "next track played on unlocked element without a gesture");
+});

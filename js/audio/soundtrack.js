@@ -233,6 +233,14 @@ var GameAudioSoundtrack = (function () {
       const el = musicEl;
       const off = (musicResumeBuf === url && Number.isFinite(musicResumeOff)) ? musicResumeOff : 0;
       musicResumeBuf = url; musicResumeAt = NaN; musicResumeOff = off;
+      wireStreamEl(el, url, token, off);
+      musicElUrl = url; musicStreaming = true;
+      if (!preloaded) el.src = url;
+      else if (off > 0) { try { el.currentTime = off; } catch (e) { /* unseekable: from the top */ } }
+      playStream(el, url, token, preloaded, off);
+      return true;
+    }
+    function wireStreamEl(el, url, token, off) {
       el.onloadedmetadata = () => { if (token === musicToken && off > 0 && off < (el.duration || 0)) try { el.currentTime = off; } catch (e) { /* unseekable: from the top */ } };
       el.onplaying = () => {
         if (token !== musicToken) return;
@@ -258,17 +266,24 @@ var GameAudioSoundtrack = (function () {
         musicStreaming = false;
         musicLoadFailed(token, "This audio format could not be played, or the file is unavailable.");
       };
-      musicElUrl = url; musicStreaming = true;
-      if (!preloaded) el.src = url;
-      else if (off > 0) { try { el.currentTime = off; } catch (e) { /* unseekable: from the top */ } }
-      playStream(el, url, token);
-      return true;
     }
-    function playStream(el, url, token) {
+    function playStream(el, url, token, preloaded, off) {
       const p = el.play();
       if (p && p.catch) p.catch((err) => {
         // AbortError = superseded by a pause/src swap; a load failure arrives as onerror.
         if (token !== musicToken || el !== musicEl || !musicOn || !err || err.name !== "NotAllowedError") return;
+        if (preloaded && preEl) {
+          // iOS Safari unlocks autoplay per HTMLMediaElement: a preEl created during
+          // ontimeupdate has no gesture token. Swap back to the previously unlocked
+          // element and play the url on it without waiting for a tap (#16058).
+          [musicEl, preEl] = [preEl, musicEl]; [musicElNode, preNode] = [preNode, musicElNode];
+          releaseEl(preEl); preEl = preNode = null; preFailed = true;
+          wireStreamEl(musicEl, url, token, off);
+          musicEl.src = url;
+          if (off > 0) { try { musicEl.currentTime = off; } catch (e) { /* unseekable: from the top */ } }
+          playStream(musicEl, url, token, false, off);
+          return;
+        }
         Log.warn("audio", "music stream play refused (" + err.name + "); the next gesture retries");
         musicStreaming = false;
         streamUnlockPending = { token, url };
@@ -281,7 +296,7 @@ var GameAudioSoundtrack = (function () {
           !PLAYLIST[musicIndex] || PLAYLIST[musicIndex].url !== pending.url) { streamUnlockPending = null; return; }
       streamUnlockPending = null; // one play attempt per refusal, preserving the existing src and position
       musicStreaming = true;
-      playStream(musicEl, pending.url, pending.token);
+      playStream(musicEl, pending.url, pending.token, false, 0);
     }
     function playMusicBuffer(buf, token) {
       if (!host.context() || !musicOn || token !== musicToken) return;  // superseded
