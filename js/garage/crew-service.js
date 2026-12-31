@@ -89,6 +89,15 @@ const GarageCrewService = (function () {
       // Shift toward the planted boot while its partner swings.
       const weight = pose.calm ? 0 : .016 * (a.stance[4] - a.stance[1]) / .045;
       a.transfer = lead * .22 * grasp + weight;
+      // Counter-rotate the shoulders against the pelvis. Hands stop
+      // swinging as they take the handles, before the cover moves.
+      const stride = pose.calm ? 0 : (a.stance[2] - a.stance[5]) / .45;
+      a.perform = !pose.calm;
+      a.prop = "none";
+      a.twist = stride * (.105 - .074 * grasp);
+      a.swing = -.096 * stride * (1 - grasp);
+      a.offset = .7 * weight * (1 - grasp);
+      a.settle = grasp;
       a.coverX = side * wx; a.coverZ = z; a.coverReach = 1.45 - wx;
       a.seconds = pose.seconds; a.calm = pose.calm;
     }

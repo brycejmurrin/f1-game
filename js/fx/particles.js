@@ -513,7 +513,7 @@ const Particles = (function () {
     waterRGB[0] = r * gain; waterRGB[1] = g * gain; waterRGB[2] = b * gain;
     return waterRGB;
   }
-  let lastWaterSet, rainPaused, waterR = 1, waterG = 1, waterB = 1;
+  let lastWaterSet, rainPaused, dropSpread = null, waterR = 1, waterG = 1, waterB = 1;
   function draw(nearPlane, frame) {
     const styled = frame && frame.weatherStyle;
     const lamps = styled && frame.lights && frame.lights.length ? frame.lights : null;
@@ -526,6 +526,12 @@ const Particles = (function () {
     if (r !== waterR || g !== waterG || b !== waterB) {
       waterR = r; waterG = g; waterB = b;
       if (_n && !_rainSnow) _dirty = true;
+      if (_rainFed && rainPaused && !_rainSnow) _rainDirty = true;
+    }
+    // Drop size follows cloud growth and the front on the same latch.
+    const spread = styled && !_rainSnow ? (styled.tower || 0) * 0.22 + (styled.front || 0) * 0.23 : null;
+    if (spread !== dropSpread) {
+      dropSpread = spread;
       if (_rainFed && rainPaused && !_rainSnow) _rainDirty = true;
     }
     _draw(nearPlane, lamps, styled, frame && frame.eye);
@@ -841,6 +847,7 @@ const Particles = (function () {
     // (RAIN WIND 0.18 = a ~10° slant); the trees lean the same way.
     const wd = (LT.windDir ?? 35) * (Math.PI / 180);
     const wk = LT.rainWind ?? 0.18;
+    const prevX = _windX, prevZ = _windZ;
     _windX = Math.cos(wd) * wk; _windZ = Math.sin(wd) * wk;
     const wind = typeof Wind !== "undefined" && Wind.state ? Wind.state() : null;
     if (wind && wind.on) { _windX = wind.wx / 8 * wk / 0.18; _windZ = wind.wz / 8 * wk / 0.18; }
@@ -848,8 +855,13 @@ const Particles = (function () {
     // either, follow the sky (positive texture drift moves clouds backwards).
     else if (style && !_rainSnow && (LT.windDir ?? 35) === 35) {
       const speed = Math.hypot(style.windX, style.windZ);
-      if (speed > 0) { _windX = -wk * style.windX / speed; _windZ = -wk * style.windZ / speed; }
+      if (speed > 0) {
+        // A passing front increases the slant under the faster cloud decks.
+        const gust = 1 + (style.front || 0) * _clamp01(speed / 0.006) * 0.68;
+        _windX = -wk * gust * style.windX / speed; _windZ = -wk * gust * style.windZ / speed;
+      }
     }
+    if (rainPaused && !wind?.on && (_windX !== prevX || _windZ !== prevZ)) _rainDirty = true;
     const shown = _rainShown();
     // Hidden drops do not advance while shedding; re-scatter only the returning
     // tail on a shed transition so stale offsets never pop into view.
@@ -912,9 +924,12 @@ const Particles = (function () {
       if (rl < 1e-6) continue;                                  // streak points at the eye
       rx /= rl; ry /= rl; rz /= rl;
       const halfLen = Math.min(3.0, 0.5 * RAIN_EXPO * hiK * _rlen[i] * _rainLenScale * (s + camSpeed));
+      // A convective shower carries broader drops among fine needles. Reuse
+      // the seeded drop opacity as the size sample, independent of frame rate.
+      const width = dropSpread ? 1 + dropSpread * (_clamp01((_ralpha[i] - 0.16) * 2.94) * 1.5 - 0.85) : 1;
       const halfW = (0.014 + dist * 0.0022) * hiW;               // ~1 px floor at distance (62° fov, 1080p: 1 px ≈ 0.0011 m per m)
       const a = _ralpha[i] * alphaMul * _clamp01((dist - 0.4) / 1.6);   // fade the drops right at the lens
-      const hw = _rainSnow ? halfW * 1.3 : halfW, hl = _rainSnow ? Math.max(halfLen, hw) : halfLen;   // a parked flake is round
+      const hw = _rainSnow ? halfW * 1.3 : halfW * width, hl = _rainSnow ? Math.max(halfLen, hw) : halfLen;   // a parked flake is round
       if (a <= 0.004) continue;
       // TypedArray OOB stores are silent no-ops — refuse rather than corrupt.
       if (p + FLOATS_PER > out.length) break;
@@ -924,7 +939,7 @@ const Particles = (function () {
       // Use the projection of the apparent velocity across the eye ray.
       // A long transverse streak has less dwell time per pixel, so taper
       // the trailing end more than on a nearly head-on or drizzling drop.
-      const taper = water ? rl / dist * (0.10 + 0.16 * _rainTone) : 0;
+      const taper = water ? rl / dist * (0.10 + 0.16 * _rainTone + 0.26 * dropSpread) : 0;
       for (let v = 0; v < 12; v += 2) {
         const kx = _CORNERS[v], ky = _CORNERS[v + 1];
         out[p++] = kx; out[p++] = ky;
