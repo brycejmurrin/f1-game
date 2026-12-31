@@ -44,8 +44,11 @@ const DesignerProfile = (function () {
     let drag = null;                            // { id, i, y0, h0, cur, moved, mpp, frame, wasSel, t0, touch, group, origins }
     let liveH = null;                           // heights overlay while dragging
     let idleWaiters = [];
-    const groupOf = (a, b) => S.spanIndices(a, b, ticks.length || nodeH.length);
-    const inGroup = (i) => S.inSpan(i, sel, span, ticks.length || nodeH.length);
+    // The control loop's length. Not the built lap's: ticks lag an edit until the
+    // preview rebuilds, and an unbuildable loop (setBuilt(null)) empties them.
+    const count = () => nodeH.length || ticks.length;
+    const groupOf = (a, b) => S.spanIndices(a, b, count());
+    const inGroup = (i) => S.inSpan(i, sel, span, count());
     function tellSelect() { if (hooks.onSelect) hooks.onSelect(sel, span); }
     function busy() { return !!drag; }
     function notifyIdle() {
@@ -114,17 +117,16 @@ const DesignerProfile = (function () {
       }
       return best;
     }
-    function choose(i, j) {
-      // The control loop's length, not the built lap's: an unbuildable edit
-      // (setBuilt(null)) empties ticks but keeps the points, and a selection
-      // checked against 0 was wiped (FIX / DELETE POINT / TEST HERE lost it).
-      const n = ticks.length || nodeH.length;
+    /** Take a selection, dropping an index the loop does not have; true when it changed. */
+    function adopt(i, j) {
+      const n = count();
       i = Number.isInteger(i) && i >= 0 && i < n ? i : -1;
       j = (i >= 0 && Number.isInteger(j) && j >= 0 && j < n && j !== i) ? j : -1;
-      if (i === sel && j === span) return;
+      if (i === sel && j === span) return false;
       sel = i; span = j;
-      tellSelect();
+      return true;
     }
+    function choose(i, j) { if (adopt(i, j)) tellSelect(); }
     // Bound the common offset before applying it so a span keeps its hills.
     function boundedDelta(origins, dh) {
       const cap = lim().rise;
@@ -223,7 +225,7 @@ const DesignerProfile = (function () {
       if (drag && drag.id === ev.pointerId) { drag = null; liveH = null; render(); notifyIdle(); }
     }
     function onKey(ev) {
-      const k = ev.key, n = ticks.length || nodeH.length;
+      const k = ev.key, n = count();
       // [ ] walk the points; Tab is left to the browser so focus can leave the
       // strip (a captured Tab cycled points forever: a keyboard trap).
       if (k === "[" || k === "]") {
@@ -268,7 +270,7 @@ const DesignerProfile = (function () {
 
     const KEYS = "[ ] pick a point · Up/Down set height (Shift ×5) · Delete or Enter flattens · Escape clears";
     function label() {
-      const n = ticks.length || nodeH.length;
+      const n = count();
       if (sel >= 0 && sel < n) {
         const h = (liveH && liveH[sel] != null) ? liveH[sel] : (nodeH[sel] || 0);
         const g = (span >= 0 && span !== sel) ? (" Span " + (sel + 1) + "–" + (span + 1) + " (" + groupOf(sel, span).length + " points).") : "";
@@ -405,7 +407,9 @@ const DesignerProfile = (function () {
       selection() { return { sel, span }; },
       // Same path as a grip tap: update sel/span and tell the screen (POINT m stepper).
       select(i, j) { choose(i, j); render(); },
-      setSelection(i, j) { choose(i, j); render(); },
+      // The screen's own selection, mirrored here. While a new end point is still being dragged in, this strip
+      // does not have it yet: it shows none, and must not tell the screen to drop it (#15374 A9).
+      setSelection(i, j) { if (adopt(i, j) && sel === i) tellSelect(); render(); },
       zoom(factor) {
         if (!(factor > 0)) return;
         const center = tr && sel >= 0 && ticks[sel] != null ? ticks[sel] / tr.total : viewStart + viewSpan / 2;

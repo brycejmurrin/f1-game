@@ -45,7 +45,7 @@ const DesignerSelection = (function () {
     const view = group("PROFILE VIEW"); view.dataset.role = "profile-view";
     const viewButtons = el("div", "td-chips");
     for (const [id, label] of [["in", "ZOOM IN"], ["out", "ZOOM OUT"], ["fit", "FULL LAP"], ["left", "EARLIER"], ["right", "LATER"]]) {
-      const b = btn(label, "sel-chip", () => onView(id)); b.dataset.profileView = id;
+      const b = btn(label, "sel-chip", () => onView(id));
       b.setAttribute("aria-label", "Elevation profile " + label.toLowerCase()); viewButtons.appendChild(b);
     }
     view.appendChild(viewButtons);

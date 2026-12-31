@@ -128,7 +128,7 @@ const _posLabel = els.pos?.parentElement?.querySelector?.(".hud-label") || null;
 const _sec = _ro ? _ro.sectors(G, els, { write: _w, rx: _rx, trace: _trace,
   invalidateFit: () => invalidateFit() }) : null;   // hoisted; the tick runs only after create returns
 const signedFixed = _ro ? _ro.signedFixed : (v) => v.toFixed(3);   // the bare fallback is the harness's only
-let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0;
+let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0, _bestIn = NaN, _bbIn = NaN;   // _bestIn / _bbIn: what BEST and BB were last spelled from
 const BCAM_IDS = { heli: 1, side: 1, cinematic: 1, low: 1, overhead: 1, rival: 1, pitwall: 1, drone: 1 };
 const ONBOARD_IDS = typeof CamGroups !== "undefined" ? CamGroups.ONBOARD : {};   // js/camera/cam-groups.js
 const MET_LAYOUTS = ["full", "timing", "driver", "compact"];
@@ -148,18 +148,17 @@ function resolveHudVis(want, autoHide) { return want === "on" ? false : want ===
 // The last inputs and outcomes, compared field by field — the same test the
 // 7-part key string made, without building that string every frame.
 const _hudVis = { map: null, gaps: null, mode: null, prof: null, hideMap: null, hideGaps: null, mapLow: null };
-function syncHudVisClasses(modeId) {
-  const onboard = !!ONBOARD_IDS[modeId];
-  const prof = G.hudPrefs?.hudProfile || "standard";
+// Runs per PAINTED FRAME: one read per pref, no closure (#15005 R3-46). sessionShows is ARRANGE HUD › Show in (js/ui/hud-elements.js).
+function syncHudVisClasses(modeId, prof = G.hudPrefs?.hudProfile || "standard") {
+  const onboard = !!ONBOARD_IDS[modeId], mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
   // MAP AUTO: hide onboard (cockpit/hood/tcam/helmet) or MINIMAL so the view stays clear.
-  const shows = (id) => dep.HudElements?.sessionShows?.(id) !== false;   // ARRANGE HUD › Show in (js/ui/hud-elements.js)
-  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal") || !shows("map");
+  const hideMap = resolveHudVis(mapVis, onboard || prof === "minimal") || dep.HudElements?.sessionShows?.("map") === false;
   // GAPS do not AUTO-hide onboard — from a cockpit you cannot see the car
   // behind you. GAPS: OFF still hides it. MINIMAL still auto-hides chrome.
-  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal") || !shows("gaps");
+  const hideGaps = resolveHudVis(gapsVis, prof === "minimal") || dep.HudElements?.sessionShows?.("gaps") === false;
   const mapLow = !hideMap && prof === "broadcast";
   const gapsLow = !hideGaps && prof === "broadcast";
-  const v = _hudVis, mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
+  const v = _hudVis;
   if (v.map === mapVis && v.gaps === gapsVis && v.mode === modeId && v.prof === prof
     && v.hideMap === hideMap && v.hideGaps === hideGaps && v.mapLow === mapLow) return;
   v.map = mapVis; v.gaps = gapsVis; v.mode = modeId; v.prof = prof; v.hideMap = hideMap; v.hideGaps = hideGaps; v.mapLow = mapLow;
@@ -199,7 +198,7 @@ function syncHudCamClasses() {
   }
   // MAP/GAPS (and broadcast park) must re-run when only the setting
   // changes — camera+profile stay put, so the key above does not.
-  syncHudVisClasses(modeId);
+  syncHudVisClasses(modeId, prof);
 }
 // "tt" | "quali" | "practice" | "race". PRACTICE is G.practice (armed on a race
 // session from the pause menu), never a G.session value.
@@ -946,7 +945,7 @@ function updateHud(force, dtMs) {
   // LAP 0 (grid to line) is off the lap clock, as for DELTA and every recorded lap: TIME reads 0, not a run-up that rewinds (#5678).
   hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && lapN < 1 ? 0 : player.lapTime));
   hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null);
-  hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-");
+  if (player.best !== _bestIn) { _bestIn = player.best; hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-"); }
   // ENERGY as a number and a state, not only a bar length: MJ (the 2026 rule's
   // unit, the OVERTAKE chip's too) and deploy/harvest (js/ui/hud-readouts.js).
   // Hidden by HUD ELEMENTS: no per-tick strings (#7406); _ePrev still follows the pack.
@@ -962,9 +961,9 @@ function updateHud(force, dtMs) {
       hAttr(_rx.energyBox, "aria-label", en.label);
     }
     _ePrev = player.energy;
-    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js recomputePlayerMods).
-    if (_rx.bb && hudShown("bb")) {
-      const bb = _ro.bbText(player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
+    // BRAKE BIAS — the set-up sheet's split, fixed for the race (game.js recomputePlayerMods). Touch hides it unless placed (css/hud.css, data-hl-user): one spelling per value there.
+    if (_rx.bb && hudShown("bb") && (player.brakeBias !== _bbIn || Dom.isDesktop() || _rx.bb.hasAttribute?.("data-hl-user"))) {
+      const bb = _ro.bbText(_bbIn = player.brakeBias, typeof SetupTune !== "undefined" ? SetupTune.BB_REF : 0.56);
       hText(_rx.bb, bb);
       hAttr(_rx.bb, "aria-label", hT("hud.brakeBias", { pct: bb.slice(3) }, "Brake bias {pct} front"));
     }

@@ -351,6 +351,8 @@ const HudReadouts = (function () {
     // best in the same crossing that writes sectorLast, so only the copy taken
     // BEFORE the crossing still holds the time this split was measured against.
     let prevBest = [Infinity, Infinity, Infinity], dlt = [0, 0, 0], dltT = [0, 0, 0];
+    // What each row was last spelled from: a split changes three times a lap, the tick runs ten times a second.
+    const saidV = [NaN, NaN, NaN], saidG = ["", "", ""], saidD = [false, false, false];
     // game.js calls this at the crossing, after writing sectorLast[i] and the new
     // best — so the delta is taken against the pre-crossing copy (prevBest).
     // A first-ever split has nothing to beat and keeps the absolute time.
@@ -463,8 +465,11 @@ const HudReadouts = (function () {
         // signedFixed: the sign from the ROUNDED delta (-0.0004 read "-0.000"); a split
         // of a minute or more spells m:ss.mmm like the lap clock, not "75.123" — judged on the
         // ROUNDED ms, so 59.9996 reads "1:00.000", not "60.000" (#12398 U3).
-        const num = dHeld ? signedFixed(dlt[i]) : t == null ? "" : Math.round(t * 1000) >= 60000 && G.fmtTime ? G.fmtTime(t) : t.toFixed(3);
-        hText(rows[i], t == null ? "--" : (sb ? "★" : pb ? "▼" : "▲") + num);
+        const v = dHeld ? dlt[i] : t == null ? 0 : t, glyph = t == null ? "--" : sb ? "★" : pb ? "▼" : "▲";
+        if (v !== saidV[i] || glyph !== saidG[i] || dHeld !== saidD[i]) {
+          saidV[i] = v; saidG[i] = glyph; saidD[i] = dHeld;
+          hText(rows[i], glyph + (dHeld ? signedFixed(v) : t == null ? "" : Math.round(t * 1000) >= 60000 && G.fmtTime ? G.fmtTime(t) : t.toFixed(3)));
+        }
         prevBest[i] = bests ? bests[i] : Infinity;   // the reference the NEXT crossing's delta is taken against
         // Timing-screen colours: purple session best, green personal best,
         // yellow slower than your own best; no split yet keeps the row's ink.

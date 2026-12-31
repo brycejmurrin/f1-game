@@ -831,7 +831,7 @@ const PIN = {
       0.14700000000000002,
       0.134
     ],
-    "cloud": 0.56,
+    "cloud": 0.51,
     "zenith": [
       0.14650000000000002,
       0.1965,
@@ -854,9 +854,9 @@ const PIN = {
       0.40004400000000007
     ],
     "fog": [
-      0.38224956159999995,
-      0.3208760704,
-      0.33128570879999997
+      0.40198757119999995,
+      0.318412791296,
+      0.342175986688
     ],
     "fogD": 0.00433,
     "exp": 1.08,
@@ -871,7 +871,7 @@ const PIN = {
       0.15582000000000004,
       0.14204000000000003
     ],
-    "cloud": 0.8800000000000001,
+    "cloud": 0.7200000000000001,
     "zenith": [
       0.17362,
       0.20298,
@@ -894,9 +894,9 @@ const PIN = {
       0.27984
     ],
     "fog": [
-      0.35421326080000004,
-      0.3024391552,
-      0.31231549440000006
+      0.27203214080000004,
+      0.246835409408,
+      0.258092391424
     ],
     "fogD": 0.00433,
     "exp": 1.08,
@@ -934,9 +934,9 @@ const PIN = {
       0.12312959999999998
     ],
     "fog": [
-      0.30462340428800005,
-      0.26009767347199997,
-      0.26859132518400003
+      0.227579051264,
+      0.21778255519743997,
+      0.22523305029632
     ],
     "fogD": 0.011257999999999999,
     "exp": 1.08,
@@ -991,7 +991,7 @@ const PIN = {
       0.15435000000000001,
       0.14070000000000002
     ],
-    "cloud": 0.85,
+    "cloud": 0.7929999999999999,
     "zenith": [
       0.49288111149999997,
       0.44340318373,
@@ -1014,11 +1014,11 @@ const PIN = {
       0.42611999999999994
     ],
     "fog": [
-      0.5710000000000001,
-      0.445,
-      0.459
+      0.3899007331328,
+      0.3038280270848,
+      0.32968204840959997
     ],
-    "fogD": 0.0073609999999999995,
+    "fogD": 0.005737249999999999,
     "exp": 1.08,
     "mist": 0.52,
     "amb": [
@@ -1031,7 +1031,7 @@ const PIN = {
       0.15582000000000004,
       0.14204000000000003
     ],
-    "cloud": 1,
+    "cloud": 0.962,
     "zenith": [
       0.14650000000000002,
       0.1965,
@@ -1071,7 +1071,7 @@ const PIN = {
       0.167826,
       0.09758
     ],
-    "cloud": 0.58,
+    "cloud": 0.585,
     "zenith": [
       0.14800000000000002,
       0.168,
@@ -1094,9 +1094,9 @@ const PIN = {
       0.20285760000000003
     ],
     "fog": [
-      0.3458816,
-      0.2621872,
-      0.2141616
+      0.35852923754905597,
+      0.281979925377024,
+      0.22335336884224
     ],
     "fogD": 0.00339,
     "exp": 1.03,
@@ -1111,7 +1111,7 @@ const PIN = {
       0.17803844800000002,
       0.10447784000000002
     ],
-    "cloud": 0.8999999999999999,
+    "cloud": 0.722,
     "zenith": [
       0.1744,
       0.18816,
@@ -1134,9 +1134,9 @@ const PIN = {
       0.158313
     ],
     "fog": [
-      0.3299698304,
-      0.25559591680000004,
-      0.2136981504
+      0.259491301888,
+      0.236250481152,
+      0.22323116032
     ],
     "fogD": 0.00339,
     "exp": 1.03,
@@ -1174,9 +1174,9 @@ const PIN = {
       0.0791565
     ],
     "fog": [
-      0.283774054144,
-      0.21981248844800003,
-      0.183780409344
+      0.22304799862784,
+      0.21395818049536,
+      0.21263755535360002
     ],
     "fogD": 0.008813999999999999,
     "exp": 1.03,
@@ -1231,7 +1231,7 @@ const PIN = {
       0.17692500000000003,
       0.10762500000000001
     ],
-    "cloud": 0.85,
+    "cloud": 0.7929999999999999,
     "zenith": [
       0.3994348705,
       0.34928956791,
@@ -1254,11 +1254,11 @@ const PIN = {
       0.2273334
     ],
     "fog": [
-      0.512,
-      0.331,
-      0.21900000000000003
+      0.3433094499999999,
+      0.2652699,
+      0.20555215
     ],
-    "fogD": 0.005763,
+    "fogD": 0.00493245,
     "exp": 1.03,
     "mist": 0.44200000000000006,
     "amb": [
@@ -1271,7 +1271,7 @@ const PIN = {
       0.17861000000000002,
       0.10865000000000001
     ],
-    "cloud": 1,
+    "cloud": 0.975,
     "zenith": [
       0.14800000000000002,
       0.168,
@@ -1288,6 +1288,24 @@ const PIN = {
     "base": 0.9
   }
 };
+
+test("low sun haze meets the final wet and overcast deck, including storm darkening", () => {
+  const { G, atmo } = boot();
+  for (const time of ["dawn", "dusk"]) for (const wx of ["wet", "rain", "storm", "overcast"]) {
+    G.raceTimeOfDay = time;
+    G.raceWeather = wx;
+    atmo.applyRaceSettings();
+    const { horizon, cloud, sunDir } = G.frameSky;
+    // The fixture leaves saturation unchanged and uses a low sun.
+    assert.ok(sunDir[1] * 1.4 < 0.35);
+    const t = Math.min(1, Math.max(0, 2 * cloud - 1));
+    const sheet = 0.6 * t * t * (3 - 2 * t);
+    for (const [i, grey] of [0.58, 0.58, 0.60].entries()) {
+      const expected = (1 - sheet) * horizon[i] + sheet * grey * 0.35;
+      assert.ok(Math.abs(G.frame.fogColor[i] - expected) < 1e-12, time + " " + wx);
+    }
+  }
+});
 
 test("VM apply + tick snapshot per weather is unchanged", () => {
   const got = {};
@@ -1450,6 +1468,18 @@ test("a local shower follows the centreline, clears overhead and expires", () =>
   assert.equal(atmo.weatherStyle(true).curtain, 0);
   G.weatherArc.t = 80;
   assert.equal(atmo.weatherStyle(true).curtain, 0);
+});
+
+test("sun shafts recede continuously during solo sunset", () => {
+  const { G, atmo } = boot({ files: ["js/render/three/tlx-util.js"] });
+  G.raceTimeOfDay = "dusk";
+  atmo.applyRaceSettings();
+  const start = atmo.weatherStyle().shaft;
+  assert.ok(start > 0);
+  for (const stars of [0.25, 0.5, 0.75, 1]) {
+    G.frameSky.stars = stars;
+    assert.ok(Math.abs(atmo.weatherStyle().shaft - start * (1 - stars)) < 1e-12);
+  }
 });
 
 test("mineral haze, low stratus and tropical crowns ease across weather changes", () => {

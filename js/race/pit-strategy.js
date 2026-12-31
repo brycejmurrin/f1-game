@@ -110,7 +110,7 @@ var PitStrategy = (function () {
     const LIMITER_BRAKE = 0.5;
     /** What a wet road leaves of the brakes on the tread it calls for (game.js wetBr), 1 in the dry; 0.05 steps, so a drying road re-walks rarely. */
     const wetBrake = (w = Math.round((G.trackWetness ? G.trackWetness() : 0) * 20) / 20) => w > 0 ? TyreModel.tractionMul(TyreModel.weatherGrip(TyreModel.treadFor(G.raceWeather, w), w, G.raceWeather), w, 0) : 1;
-    function lossS() { return lossAt(STRAIGHT_V); }
+    function lossS() { return stepRead(16, "loss", lossAt); }   // takes no car: one price per step
     /** THE ROAD THE CAR WOULD BE ON INSTEAD, walked once per track, pace and `frac` from LEAD_M before the slow span to LEAD_M past it with the AI's
      *  own corner speeds, a pull fading as 1 - v/vTop, and full braking: `v` where the span starts, `spanS` the seconds staying out takes over it,
      *  `climbS` what a car leaving it at the limit then loses. A caution caps it at `frac` of the envelope, and with no corner model (stubs) it is a
@@ -141,7 +141,7 @@ var PitStrategy = (function () {
       _road.by.set(frac, r); return r;
     }
     /** …at a given fraction of the envelope for the road outside the lane: a caution is the SAME formula, a slower road. */
-    function lossAt(roadFrac) {
+    function lossAt(roadFrac = STRAIGHT_V) {
       const zz = z(); if (!zz) return 0;
       // THE WHOLE COMPLEX IS DRIVEN AT THE LIMIT, not just the lane: game.js clamps the entry and exit roads off it too.
       const p = G.track && G.track.pit, built = !!p;
@@ -225,13 +225,13 @@ var PitStrategy = (function () {
     // game.js brackets its car loop with stepBegin/stepEnd; nothing inside it finishes or retires a car (finishes
     // settle in settleLineStep after it), so every think() reads the same answer. Outside it (tests, hooks): live.
     // ONE record, owned by SimState's "pitStep" part (js/core/sim-state.js, #10752) through stepMemo(G).
-    const blankStep = () => ({ flag: false, reads: 0, flagOut: false, caution: 0, tread: 0, wetLast: NaN, refLap: 0 });
+    const blankStep = () => ({ flag: false, reads: 0, flagOut: false, caution: 0, tread: 0, wetLast: NaN, refLap: 0, loss: 0 });
     let _sm = blankStep();
     function stepBegin() { _sm.flag = true; _sm.reads = 0; }
     function stepEnd() { _sm.flag = false; _sm.reads = 0; }
     _memoOf.set(G, { capture: () => Object.assign({}, _sm), restore: (d) => { _sm = Object.assign(blankStep(), d, { flag: false, reads: 0 }); },
       clear: () => { _sm = blankStep(); } });
-    /** One read per step inside the bracket (`bit` marks `key` read: 1 caution, 2 tread, 4 reference lap, 8 flag). */
+    /** One read per step inside the bracket (`bit` marks `key` read: 1 caution, 2 tread, 4 reference lap, 8 flag, 16 pit loss). */
     function stepRead(bit, key, live) {
       if (_sm.flag && (_sm.reads & bit)) return _sm[key];
       const out = live();

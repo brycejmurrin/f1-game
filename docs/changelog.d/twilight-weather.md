@@ -1,0 +1,1 @@
+Improved: Dawn and dusk now have different cloud banks, mist, road reflections and rain across 52 circuits. During sunset the sun fades before the moon takes over, and distant scenery blends into the sky more smoothly.
