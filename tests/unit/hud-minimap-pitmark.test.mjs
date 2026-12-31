@@ -455,6 +455,8 @@ test("a local yellow marks only its own sector, wider than the sector line (#161
     const t = h.tick(1, sector);
     assert.deepEqual(t.nodes, nodes, `S${sector + 1}`);
     assert.ok(t.width >= 6, `width carries the flag, not hue alone: ${t.width}`);
+    const strokes = t.log.filter((e) => e[0] === "stroke").map((e) => e.at(-1)), core = t.log.filter((e) => e[0] === "set:lineWidth").at(-1)[1];
+    assert.ok(strokes.length === 2 && strokes[0].ink !== strokes[1].ink && core >= 3 && core <= t.width - 4, `a dark core under the outline and the pit marks, a rim of flag each side: ${core}`);
     assert.equal(t.blits.length, 2, "the flag, then the outline over it");
     assert.ok(t.blits[1].log.some((e) => e[0] === "fillRect"), "the outline is the top layer: its start tick stays readable");
   }

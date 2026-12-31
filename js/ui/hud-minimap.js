@@ -41,7 +41,7 @@ let _mmPitP = null, _mmYou = "";   // the "P"'s local px + map node, and the res
 const _mmAt = [0, 0];         // at()'s scratch map point
 // The flag under the outline (#16168 D1): one more cached bitmap, rebuilt only when the flag or the outline changes.
 let _mmFlag = null, _mmFlagFor = null, _mmFlagLevel = 0, _mmFlagSector = -1;
-const FLAG_W = 8;   // local px, against the outline's 2: the flag reads by width, not by hue alone
+const FLAG_W = 9;   // local px, against the outline's 2: the flag reads by width, not by hue alone
 const FLAG_INK = [null, ["--flag-yellow", "#ffd600"], ["--flag-amber", "#ffb300"], ["--flag-sc", "#f4f6ff"], ["--flag-red", "#c8102e"]];
 let minimapBgCues = false, minimapBgPalette = "off", minimapBgColors = 0;
 const SECTOR_DASH = [[6, 3], [2, 3], [6, 2, 2, 2]];
@@ -81,6 +81,9 @@ function mmFlagLayer(track, W, H, ratio, cssW, cssH) {
     && getComputedStyle(document.documentElement).getPropertyValue(token).trim()) || fallback;
   const [from, steps] = sector >= 0 && sector < 3 ? mmSector(track, n, sector) : [0, n];
   mmRun(fc, track.map, n, from, steps, cssW, cssH);
+  fc.stroke();
+  // A dark core, a rim of flag either side: S1 gold on yellow and the white pit marks on SC white stay readable.
+  fc.strokeStyle = "#0a0b10"; fc.lineWidth = 4;
   fc.stroke();
   return _mmFlag;
 }

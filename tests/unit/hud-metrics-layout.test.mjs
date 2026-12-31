@@ -838,11 +838,12 @@ test("an open developer panel settles under the map: its own bottom never feeds 
 
 test("size S shows several lines on a sideways phone, never past the dock cap, and marks cut text without a script (#16168)", () => {
   const rules = parseCss(fs.readFileSync(path.join(root, "css/fonts-hud.css"), "utf8"));
-  const m = /^min\(max\((\d+)svh, (\d+)px\), var\(--gm-cap\)\)$/.exec(decl(rules, '#game-metrics[data-size="s"][data-pos="left"]', "max-height"));
-  assert.ok(m, "S is a share of the height with a px floor, capped by --gm-cap");
-  const s = (H) => Math.max(m[1] / 100 * H, +m[2]);
+  const m = /^min\(max\((\d+)svh, min\((\d+)px, var\(--hud-metrics-h, 0px\)\)\), var\(--gm-cap\)\)$/.exec(decl(rules, '#game-metrics[data-size="s"][data-pos="left"]', "max-height"));
+  assert.ok(m, "S is a share of the height with a px floor, which needs a measured free height and is capped by --gm-cap");
+  const s = (H, free = 1e4) => Math.max(m[1] / 100 * H, Math.min(+m[2], free));
   // Chips and padding take ~50 px of the box, a line 19 px (14px / 1.35): 28svh left three on a 393 px screen.
-  assert.ok((s(393) - 50) / 19 >= 6, `852x393 asks for six lines or more (--gm-cap may give less, under a map): ${s(393)}px`);
+  assert.ok((s(393) - 50) / 19 >= 6, `852x393 with free height shows six lines or more: ${s(393)}px`);
+  assert.equal(s(393, 0), .28 * 393, "no free spot measured: no floor, so it reaches no steering button");
   assert.equal(s(852), .28 * 852, "an upright phone keeps 28svh");
   assert.equal(s(720), .28 * 720, "so does a desktop window");
   assert.match(decl(rules, '#game-metrics[data-pos="left"]', "--gm-cap"), /--gm-dock.*--hud-metrics-h/, "the cap is the height fitHud measured down to the steering buttons");
