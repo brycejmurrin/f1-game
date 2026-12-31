@@ -202,7 +202,9 @@ evidence, run the check, ask a read-only subagent when the question is wide), pi
 comment starting `Orchestrator pick (<option>) under Bryce's grant (2026-12-07 21:44Z): <why, with evidence>`, then
 `send_message` the owner. Cite the pick in the PR. Still Bryce's alone: `hold`, merges, `config-ok` on a PROTECTED
 path, secrets and tokens, acts on his device, a ratchet raise over its budget, and anything he reserved by name; those
-go to him (§Durable state) in one list, first line first, each a link and the exact `decision:` line or label. His
+go to him (§Durable state) in one list, first line first, each a link and the exact `decision:` line or label. **Retro
+rows:** within a day of a retro's report, one comment on the retro gives every ranked row one answer: launched (the
+issue), asked (the Needs item), or dropped with a reason (#16007 row 5: none of #15874's four rows had one). His
 answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6).
 
 ## While workers run
