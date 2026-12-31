@@ -245,7 +245,7 @@
       : TLXUtil.gfxFeature("cloudsVolSkip", { strict: true }));
     const VOL_SKIP_M = 0.15, VOL_SKIP_UP = 0.2;
 
-    /* the 28 uniforms (drawSky upload in js/render/glx/glx.js) */
+    /* Shared sky uniforms (drawSky upload in js/render/glx/glx.js) */
     const U = {
       invViewProj:   uniform(new THREE.Matrix4()),
       zenith:        uniform(new THREE.Vector3(0.18, 0.40, 0.78)),
@@ -304,6 +304,12 @@
       // E1 cache lookup: on/off and the per-channel cp offset since the bake.
       cacheOn: uniform(0.0), cD1: v2(), cD3: v2(), cDb: v2(),
     };
+    // The TLX circuit pass uses one bearing in world space, including probes and mirrors.
+    // Unstyled factories retain the original graph. The isolated CPU harness has no ctx.
+    const W = typeof ctx !== "undefined" && ctx && ctx.weatherStyle ? {
+      style: null, bearing: v2(), rainDir: v2(), front: uniform(0), curtain: uniform(0), glow: uniform(0), form: uniform(0),
+      bank: uniform(new THREE.Vector4(0, 0, 0, 0)), tint: uniform(new THREE.Vector3(1, 1, 1)),
+    } : null;
     /* SKY ATMO switch, decided once at factory time (a compile-time branch: off, the graph below is
      * today's node for node). ctx.atmo === false forces it off (tests, a caller that must not). The
      * A uniforms are derive()d: w = atmosphere weight (0 at night, under full overcast and whenever
@@ -735,9 +741,20 @@
     // A steady sky still animates clouds and dithering as the clock advances.
     function updateClock() {
       const cT = U.time.value * U.cloudSpeed.value;
-      D.drift1.value.set(cT * 0.0028, cT * 0.0011);
-      D.drift2.value.set(cT * 0.0017, cT * 0.0023);
-      D.bankDrift.value.set(cT * 0.0028 * 1.4, cT * 0.0011 * 1.4);
+      // Bake origins and cache compensation both consume D. Keep the phase here so that
+      // the flat deck, volumetric slab and shadow projection see the same cloud field.
+      const style = W && W.style;
+      if (style) {
+        const x = cT * style.windX, z = cT * style.windZ;
+        D.drift1.value.set(x + style.offsetX, z + style.offsetZ);
+        // Retain the original ~32 degree shear between coverage and cloud thickness.
+        D.drift2.value.set(style.offsetX + 0.806 * x - 0.505 * z, style.offsetZ + 0.505 * x + 0.806 * z);
+        D.bankDrift.value.set(x * 1.4 + style.offsetX, z * 1.4 + style.offsetZ);
+      } else {
+        D.drift1.value.set(cT * 0.0028, cT * 0.0011);
+        D.drift2.value.set(cT * 0.0017, cT * 0.0023);
+        D.bankDrift.value.set(cT * 0.0028 * 1.4, cT * 0.0011 * 1.4);
+      }
       D.thickOff.value.set(cT * 0.00035 + 3.1, 1.7);
       // Match the GPU's float32 time step.
       const step60 = Math.floor(Math.fround(Math.fround(U.time.value) * 60.0));
@@ -782,6 +799,19 @@
       U.cityGlowReach.value = sky.cityGlowReach !== undefined ? sky.cityGlowReach : 1;
       s1(U.cloudDef, sky.cloudDef, 1);
       U.lightning.value = sky.lightning !== undefined ? sky.lightning : 0;
+      if (W) {
+        const style = W.style = sky.weatherStyle || null;
+        W.bearing.value.set(style ? style.bearingX : 0, style ? style.bearingZ : 0);
+        W.rainDir.value.set(style ? (style.curtainX ?? style.bearingX) : 0, style ? (style.curtainZ ?? style.bearingZ) : 0);
+        W.front.value = style ? style.front : 0;
+        W.curtain.value = style ? style.curtain : 0;
+        W.glow.value = style ? style.glow : 0;
+        W.form.value = style ? style.form : 0;
+        // Angular cell count, convective height, airborne dust and moisture. An
+        // absent regional profile leaves this layer off, even after a track swap.
+        W.bank.value.set(style?.stretch ? 3 / Math.sqrt(style.stretch) : 0, style?.tower ?? 0, style?.dust ?? 0, style?.humidity ?? 0);
+        W.tint.value.set(style?.tintR ?? 1, style?.tintG ?? 1, style?.tintB ?? 1);
+      }
       updateClock();
       A.sunSet = true;   // a real frame sun: the factory's derive() ran on the default one
       if (lightingChanged) { derive(); lightingChanged = false; }
@@ -1037,7 +1067,22 @@
         });
       }
 
+      // Low sun through aerosols. Tie the colour to the authored sky and sun,
+      // and keep the bright lobe off the moon key. Works over the physical LUT too.
+      if (W) If(up.greaterThan(0.0).and(up.lessThan(0.54)), () => {
+        const haze = smoothstep(0.0, 0.54, up).oneMinus().mul(smoothstep(0.0, 0.045, up)).toVar();
+        const scatter = W.bank.z.mul(0.57).add(W.bank.w.mul(0.28)).mul(haze).toVar();
+        c.mulAssign(mix(vec3(1.0), W.tint, haze.mul(0.72)));
+        const sunward = sd.mul(sd).mul(D.coronaDamp).mul(U.mieScatter);
+        c.addAssign(U.sunColor.mul(W.tint).mul(scatter).mul(sunward).mul(twilight.mul(0.36).add(0.16)));
+      });
+
       // --- Procedural cloud layer ---
+      // A world-space lobe (no atan seam or zenith divide). A flash only narrows the
+      // existing seeded strike: no extra pulses or energy when flashes are disabled.
+      const along = W ? dot(dir.xz, W.bearing).toVar() : null;
+      const sector = W ? smoothstep(-0.35, 0.94, along).toVar() : null;
+      const flash = W ? U.lightning.mul(mix(1.0, smoothstep(0.38, 0.97, along).mul(0.9).add(0.1), W.front)).toVar() : U.lightning;
       // Coverage/thickness along this ray, hoisted for the city-glow cloud
       // pickup + star occlusion below.
       const cityCov = float(0.0).toVar();
@@ -1109,6 +1154,42 @@
           if (VOL_SKIP) If(up.lessThan(VOL_SKIP_UP).or(cov.greaterThan(0.0)).or(f.greaterThanEqual(D.covLo.sub(VOL_SKIP_M))), march);
           else march();
         }
+        // Cut the shelf AFTER the volume maximum so the slab cannot refill its opening.
+        // Only the low deck changes silhouette. This also drives star/disc occlusion.
+        const shelf = W ? float(0.0).toVar() : null;
+        // A distant bank has a roughly level base but a rising, ragged crown.
+        // A broad angular envelope sets the scale. Bend it with height along
+        // the front and fold in the existing deck FBM so individual noise
+        // peaks cannot project as vertical columns from the horizon.
+        const bank = W ? float(0).toVar() : null;
+        const crown = W ? float(0).toVar() : null;
+        if (W) {
+          const low = smoothstep(0.25, 0.48, up).oneMinus().toVar();
+          If(W.bank.x.greaterThan(0).and(up.lessThan(0.48)), () => {
+            const bankUV = dir.xz.mul(W.bank.x).add(D.bankDrift).add(W.bearing.mul(up.mul(1.6)));
+            const cell = vnoise(bankUV).mul(0.68).add(f.mul(0.32)).toVar();
+            const plume = smoothstep(0.06, 0.94, cell).toVar();
+            const lift = W.bank.y.mul(0.21).add(0.045).mul(plume.mul(0.72).add(0.28)).mul(sector.mul(0.38).add(0.72));
+            const crest = lift.add(0.075).add(f.sub(0.48).mul(0.22)).sub(up).toVar();
+            const base = smoothstep(0.025, 0.085, up.add(f.sub(0.5).mul(0.036)));
+            const weight = smoothstep(0.0, 0.52, U.cloud).mul(base).mul(low)
+              .mul(W.bank.w.mul(0.25).add(0.53)).mul(plume.mul(0.76).add(0.24));
+            bank.assign(weight.mul(smoothstep(-0.065, 0.052, crest)));
+            crown.assign(bank.mul(smoothstep(0.0, 0.09, crest).oneMinus()));
+            cov.assign(cov.add(cov.oneMinus().mul(bank)));
+          });
+          // Vary soft layers versus sharply defined banks even at night, independently
+          // of the solar enrichment gate. Reuse the coverage sample on both paths.
+          cov.assign(mix(cov, smoothstep(0.15, 0.86, cov), W.form.mul(low).mul(0.60)));
+          If(W.front.greaterThan(0.001).and(up.lessThan(0.48)), () => {
+            const across = dir.x.mul(W.bearing.y).sub(dir.z.mul(W.bearing.x));
+            const lip = W.form.mul(0.115).add(0.085).add(across.mul(0.045)).add(f.sub(0.5).mul(0.08));
+            const edge = up.sub(lip).toVar();
+            shelf.assign(smoothstep(-0.024, 0.016, edge).mul(low).mul(sector).mul(W.front));
+            const opening = smoothstep(0.0, 0.08, edge.negate()).mul(sector).mul(W.front);
+            cov.assign(mix(cov.mul(opening.mul(0.56).oneMinus()), 1.0, shelf.mul(0.91)));
+          });
+        }
         // cov == 0 (clear sky between clouds): the thickness FBM and the whole
         // lighting stack feed only mix(c, lit, 0) = c and a cityThick every
         // consumer multiplies by cityCov = 0 — skip it, as GLX SKY_FS does (#5777 R11).
@@ -1168,6 +1249,14 @@
           lit.mulAssign(mix(daytime.mul(0.65).add(0.35), float(1.0), D.nightSky));
           // m8b: the bank keeps this flat grade. The column takes the per-step light and shadow.
           if (CLOUDS_VOL) lit.assign(mix(lit, volCol, clamp(volMean.div(max(cov, 0.001)), 0.0, 1.0)));
+          if (W) {
+            // Keep the base dark through overcast, where the standard deck
+            // otherwise tends to a common grey. Warm caps only on sunlit edges.
+            lit.mulAssign(mix(vec3(1.0), W.tint, overcast.mul(0.44).add(0.35)));
+            lit.mulAssign(shelf.mul(0.47).oneMinus().mul(bank.sub(crown).mul(0.43).oneMinus()));
+            const capLight = sd.mul(sd).mul(nightSky.oneMinus()).mul(overcast.mul(0.77).oneMinus());
+            lit.addAssign(D.silverCol.mul(crown).mul(capLight).mul(0.46));
+          }
           // Moon tints nearby clouds faintly blue-silver.
           If(U.moon.greaterThan(0.0), () => {
             const moonLit = U.moon.mul(cov).mul(thick.mul(0.6).oneMinus()).mul(0.18);
@@ -1177,7 +1266,7 @@
           // behind the deck), cool blue-white, HDR >1 so it blooms.
           If(U.lightning.greaterThan(0.001), () => {
             const ltFlash = vec3(0.82, 0.94, 1.30).mul(thick.mul(1.2).add(1.0));
-            lit.assign(mix(lit, ltFlash, clamp(U.lightning.mul(thick.mul(0.60).add(0.40)), 0.0, 1.0)));
+            lit.assign(mix(lit, ltFlash, clamp(flash.mul(thick.mul(0.60).add(0.40)), 0.0, 1.0)));
           });
           c.assign(mix(c, lit, cov));
           cityThick.assign(thick);
@@ -1188,7 +1277,7 @@
       // LIGHTNING sky-gradient lift: the clear dome between the clouds picks
       // up a gentler cool bleach, weighted DOWN where the deck already flared.
       If(U.lightning.greaterThan(0.001).and(up.greaterThan(0.0)), () => {
-        c.addAssign(vec3(0.10, 0.13, 0.20).mul(U.lightning).mul(cityCov.mul(0.6).oneMinus()));
+        c.addAssign(vec3(0.10, 0.13, 0.20).mul(flash).mul(cityCov.mul(0.6).oneMinus()));
       });
 
       // --- Mie forward scatter: glow toward the sun, strongest near horizon ---
@@ -1292,10 +1381,25 @@
         // and above dir.y = 1/2.4 (hunt #5777 R17b). 1e-4^(3·reach) is ~0, so no pixel moves.
         const horiz = pow(max(clamp(max(dir.y, 0.0).mul(2.4).oneMinus(), 0.0, 1.0), 1e-4),
           U.cityGlowReach.mul(3.0));
-        c.addAssign(U.cityGlow.mul(horiz));
+        const glow = W ? U.cityGlow.mul(mix(1.0, sector.mul(1.15).add(0.35), W.glow)).toVar() : U.cityGlow;
+        // The light reflected off a moist cloud base also takes on the
+        // spectral bias of the local lamps. Preserve black for unlit circuits.
+        if (W) If(W.bank.x.greaterThan(0), () => { glow.mulAssign(W.tint.mul(W.bank.w.mul(0.36).add(0.84))); });
+        c.addAssign(glow.mul(horiz));
         const pickup = cityCov.mul(cityThick.mul(0.65).add(0.35))
           .mul(clamp(dir.y.mul(1.6).oneMinus(), 0.0, 1.0));
-        c.addAssign(U.cityGlow.mul(pickup).mul(0.45));
+        c.addAssign(glow.mul(pickup).mul(0.45));
+      });
+
+      // Wind-slanted virga at a distance. A single angular noise tap keeps the shafts
+      // vertically coherent; the foreground, road and cockpit never receive this veil.
+      const rainAlong = W ? dot(dir.xz, W.rainDir).toVar() : null;
+      if (W) If(W.curtain.greaterThan(0.001).and(up.greaterThan(0.0)).and(up.lessThan(0.26)).and(rainAlong.greaterThan(0.3)), () => {
+        const streak = vnoise(dir.xz.add(vec2(W.rainDir.y, W.rainDir.x.negate()).mul(up.mul(0.19)))
+          .mul(32.0).add(D.drift1.mul(4.0)));
+        const fall = smoothstep(0.0, 0.032, up).mul(smoothstep(0.08, 0.26, up).oneMinus());
+        const veil = W.curtain.mul(smoothstep(0.3, 0.94, rainAlong)).mul(fall).mul(streak.mul(0.48).add(0.32));
+        c.assign(mix(c, D.horizonO.mul(0.53).add(vec3(0.12, 0.14, 0.18).mul(flash)), veil));
       });
 
       // ~1/255 time-stepped IGN dither: the night gradient spans a handful of
