@@ -1,0 +1,24 @@
+{
+  "format": "apex26-settings-v1",
+  "mode": "all",
+  "device": { "desktop": false },
+  "settings": {
+    "steering": {
+      "preset": "custom",
+      "steerRate": 4,
+      "steerExpo": 8,
+      "steerSmooth": 5,
+      "tiltDeg": 6,
+      "steerLock": 9,
+      "steerSpeed": 4,
+      "carWeight": 7,
+      "adaptiveButtons": 0,
+      "brakeCue": 3,
+      "audioCues": 2,
+      "drivingHelp": 6,
+      "pace": 4,
+      "raceLine": 2,
+      "steerSchema": 1
+    }
+  }
+}

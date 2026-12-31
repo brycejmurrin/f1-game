@@ -680,6 +680,37 @@ test("STEER_DEFAULTS is the one home of the FEEL fallbacks: NORMAL and STANDARD 
   }
 });
 
+// #14935 D2-D5: the REAL rungs over a returning player's store. Each rung stops at its own number, so a store already
+// at that schema keeps what the player chose after it; steer-tuning-lock.test.mjs runs a spy ladder and cannot see that.
+const STEER_SCHEMA_NOW = Number(SRC.match(/const STEER_SCHEMA = (\d+);/)[1]);
+function assertBootKeeps(stored, stamp, why) {
+  const { disk } = bootTuning({}, { ...stored });
+  const { steerSchema, ...values } = stored;
+  for (const [k, v] of Object.entries(values)) assert.equal(disk[k], v, `${why}: ${k} from schema ${steerSchema}`);
+  assert.equal(disk.steerSchema, stamp, `${why}: stamp`);
+}
+
+test("a store at schema N keeps the values rung N would have rewritten (#14935)", () => {
+  assertBootKeeps({ steerSchema: 2, drivingHelp: 8, raceLine: 4 }, STEER_SCHEMA_NOW, "assists chosen after v2");
+  assertBootKeeps({ steerSchema: 3, pace: 10 }, STEER_SCHEMA_NOW, "a pace on today's grid");
+  assertBootKeeps({ steerSchema: 4, adaptiveButtons: 1 }, STEER_SCHEMA_NOW, "strength 1 (OFF), not the old ON");
+});
+
+test("rung 5 clears only a non-number GRIP STEER, never a saved notch (#14935)", () => {
+  assertBootKeeps({ steerSchema: 4, gripSteer: 8 }, STEER_SCHEMA_NOW, "a numeric notch");
+});
+
+test("rung 4 carries ADAPTIVE BUTTONS OFF to OFF (#14935)", () => {
+  let mix;
+  const { disk } = bootTuning({ setAdaptiveButtons: (m) => { mix = m; } }, { steerSchema: 3, adaptiveButtons: 0 });
+  assert.equal(disk.adaptiveButtons, 1);
+  assert.equal(mix, 0, "the buttons run with no speed shed");
+});
+
+test("boot leaves a store from a newer build alone, stamp included (#14935)", () => {
+  assertBootKeeps({ steerSchema: 99, drivingHelp: 8, raceLine: 4, pace: 3, adaptiveButtons: 1, gripSteer: 8 }, 99, "a newer build's store");
+});
+
 // #10226: a non-integer steerSchema stamp failed every `from < step.to`, so the ladder skipped every step and then
 // stamped the current schema — the v1 values below would never have been migrated.
 test("a non-numeric steerSchema stamp runs the whole migration ladder from v1, then stamps STEER_SCHEMA", () => {
