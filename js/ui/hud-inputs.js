@@ -199,7 +199,7 @@ const HudInputs = (function () {
     reviewNote.textContent = samples.length
       ? I18n.t("hud.inputs.review", { dur: data.durationS.toFixed(2), lap: data.lap, gear: data.gear > 0 ? data.gear : "N" },
         "Last continuous {dur} s · lap {lap} · gear {gear}. T: throttle · B: brake · S: steering (+ right). Reading does not resume or change driving.")
-      : I18n.t("hud.inputs.reviewEmpty", null, "No continuous input samples. Enable INPUTS in Settings → Display → HUD and drive in Standard view, then pause to review.");
+      : I18n.t("hud.inputs.reviewEmpty", null, "No continuous input samples. Enable INPUTS in Settings → HUD & CAMERA and drive in Standard view, then pause to review.");
     if (!c || !samples.length) return;
     const w = reviewCanvas.clientWidth || 640, h = 180;
     const zoom = reviewCanvas.currentCSSZoom || 1;
