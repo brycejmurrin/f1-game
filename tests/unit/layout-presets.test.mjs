@@ -275,6 +275,9 @@ test("quali regions: one map, the five q- parts in order (#11888 B2)", () => {
   const r = screens.quali.regions;
   assert.deepEqual(Object.keys(r).filter((k) => !["heading", "content", "actions"].includes(k)), ["table", "back", "drive", "sim", "go"]);
   assert.deepEqual(plain(r.go), { selector: "#q-go", label: "To the grid" });
+  // The appearance editor names the label question's buttons as they read on screen (#15784, #15958).
+  const ask = screens["td-label-ask"].regions;
+  assert.deepEqual([ask.keep.label, ask.replace.label], ["Keep saved label", "Use new label"]);
   assert.equal((read("js/ui/screen-regions.js").match(/screens\.quali\.regions/g) || []).length, 0, "no second assign");
 });
 

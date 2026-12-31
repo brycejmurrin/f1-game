@@ -3294,19 +3294,20 @@ test("an autosaved draft over 20 km restores red and unbuilt, and stays the stor
   }
 });
 
-test("MY CIRCUITS and HOW TO hide the draft's SAVE / RACE / TIME TRIAL behind BACK TO DRAFT (#15803)", () => {
+test("MY CIRCUITS and HOW TO hide every action on the draft behind BACK TO DRAFT (#15803, #15958)", () => {
   const b = bootScreen(); openGreen(b);
   const foot = b.root.querySelector(".td-foot"), one = (label) => chipsIn(foot, label)[0];
-  const shown = () => ["SAVE", "RACE", "TIME TRIAL", "BACK TO DRAFT"].filter((label) => !one(label).hidden);
-  assert.deepEqual(shown(), ["SAVE", "RACE", "TIME TRIAL"]);
+  const all = ["SAVE", "RACE", "TIME TRIAL", "SHARE", "CARD", "EXPORT"];
+  const shown = () => [...all, "IMPORT", "BACK TO DRAFT"].filter((label) => !one(label).hidden);
+  assert.deepEqual(shown(), [...all, "IMPORT"]);
   const saved = b.D.save(); b.D.randomise(11); b.D.preview();
   const draft = plain(b.D.state().design);
   for (const pane of ["library", "howto"]) {
     b.D.showPane(pane);
-    assert.deepEqual(shown(), ["BACK TO DRAFT"], pane);
+    assert.deepEqual(shown(), ["IMPORT", "BACK TO DRAFT"], pane);
     one("BACK TO DRAFT").click();
     assert.equal(b.root.dataset.pane, "design");
-    assert.deepEqual(shown(), ["SAVE", "RACE", "TIME TRIAL"], pane + ": the draft's actions are back");
+    assert.deepEqual(shown(), [...all, "IMPORT"], pane + ": the draft's actions are back");
   }
   assert.deepEqual(plain(b.D.state().design), draft, "the draft is untouched");
   assert.equal(b.C.list().length, 1, "and nothing was saved"); assert.deepEqual(b.clicks, []);
@@ -3386,12 +3387,18 @@ test("the autosave warns by itself; a replaced or recovered draft is never calle
   b.D.close();
 });
 
-test("a design safe in MY CIRCUITS raises no draft warning when only the draft copy is refused (#15804)", () => {
+test("a design safe in MY CIRCUITS: a refused draft copy is told at SAVE, without the lost-work card (#15804, #15958)", () => {
   const b = bootScreen(); openGreen(b);
   const custom = Object.assign({}, b.C, { setDraft: () => false });
   b.D.init(b.G, { custom, root: b.root });
   assert.equal(b.D.save().ok, true);
-  assert.ok(!draftCard(b));
+  assert.equal(msgText(b), "Saved to MY CIRCUITS. Storage refused the draft copy: after a reload, open it from MY CIRCUITS, not the older draft");
+  assert.equal(b.root.querySelector(".td-msg").dataset.warn, "1");
+  assert.ok(!draftCard(b)); custom.setDraft = b.C.setDraft;
+  assert.equal(b.D.save().ok, true); assert.equal(msgText(b), "Saved to MY CIRCUITS", "a stored copy says no more");
+  custom.setDraft = () => false;
+  chipsIn(b.root.querySelector(".td-foot"), "RACE")[0].click(); assert.equal(b.D.isOpen(), false, "RACE leaves at once");
+  b.D.open(); assert.ok(msgText(b).startsWith("Saved to MY CIRCUITS. Storage refused the draft copy"), "so the next visit says it");
   b.D.setWidth(5.5); b.D.preview(); b.dom.byId("td-close").click();
   assert.ok(draftCard(b), "an edit after the save is unsaved work"); assert.equal(b.D.isOpen(), true);
   b.D.close();

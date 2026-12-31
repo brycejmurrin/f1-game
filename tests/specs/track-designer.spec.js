@@ -226,18 +226,18 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   }
   await expect.poll(() => rail.evaluate((e) => e.scrollTop), { message: `${viewport.width}x${viewport.height}@${viewport.scale || 1}: HOW TO scroll survives a tab round trip` }).toBe(helpScroll);
   await root.locator('[data-role="file-menu"] > summary').click();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeVisible();
+  await expect(root.getByRole("button", { name: "EXPORT", exact: true }), "the draft is hidden here (#15958)").toBeHidden();
   await page.keyboard.press("Escape");
   await expect(root).toBeVisible();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeHidden();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeHidden();
   await root.locator('[data-role="file-menu"] > summary').click();
   await root.dispatchEvent("cancel", { bubbles: true, cancelable: true });
   await expect(root).toBeVisible();
-  await expect(root.getByRole("button", { name: "EXPORT", exact: true })).toBeHidden();
+  await expect(root.getByRole("button", { name: "IMPORT", exact: true })).toBeHidden();
   await root.locator('[data-role="checks-summary"]').click();
   await expect(root).toHaveAttribute("data-pane", "design");
   await expect(root).toHaveAttribute("data-mode", "test");
-  await chooseWorkspace(root, "library");
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("clipboard blocked for regression test"); } } });
     document.execCommand = () => false;

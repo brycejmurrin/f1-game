@@ -10,12 +10,18 @@
 #vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"] { cursor: default; opacity: 0.4; filter: saturate(0.3); }
 /* Light theme: the plate of css/dialogs.css .bigbtn:disabled, because the fade put the label under 4.5:1 (#15935). :where() keeps the forced-colors rule below on top. */
 :where(:root[data-ui-theme="light"]) #vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"] { --menu-accent-ink: var(--dim); color: var(--dim); background: var(--surf-1); box-shadow: none; opacity: 1; filter: none; }
+/* The same plate for a busy file button, and for VS FRIEND's native :disabled ones: COPY and Remove read 4.0:1 and 3.8:1 through the fade (#15958). */
+:where(:root[data-ui-theme="light"]) :is(#pm-panel-files, .save-health-panel, #cs-garage-file, #cr-career-file) button[aria-disabled="true"],
+:where(:root[data-ui-theme="light"]) #vsfriend button:disabled { color: var(--dim); background: var(--surf-1); opacity: 1; }
 @media (prefers-color-scheme: light) {
+  :where(:root[data-ui-theme="system"]) :is(#pm-panel-files, .save-health-panel, #cs-garage-file, #cr-career-file) button[aria-disabled="true"],
+  :where(:root[data-ui-theme="system"]) #vsfriend button:disabled { color: var(--dim); background: var(--surf-1); opacity: 1; }
   :where(:root[data-ui-theme="system"]) #vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"] { --menu-accent-ink: var(--dim); color: var(--dim); background: var(--surf-1); box-shadow: none; opacity: 1; filter: none; }
 }
 @media (forced-colors: active) {
   :is(#pm-panel-files, .save-health-panel, #cs-garage-file, #cr-career-file) button[aria-disabled="true"],
-  #vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"] { color: GrayText; opacity: 1; }
+  #vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"],
+  #vsfriend button:disabled { color: GrayText; opacity: 1; }
 }
 .save-health-history select { color: inherit; background: var(--surf-1); padding: var(--gap); border: 1px solid currentColor; }
 

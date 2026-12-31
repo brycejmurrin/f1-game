@@ -208,7 +208,8 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
    --fill-away is white under dark ink, black under light ink.
    COLOUR VISION deutan/protan darkens a named accent's --red, so it takes white ink.
    The Home heroes repeat that rule by id, to beat their own in css/menus.css (#15935).
-   A disabled Home plate keeps its fade: its ink is not --menu-accent-ink.
+   A disabled Home plate is not styled here: it fades in the dark themes, and
+   css/experience.css gives all but Career and Continue a grey ink in light.
    Here, not beside .bigbtn: components.css is render-blocking and at its byte cap.
    Unused outside the light theme. Pinned: light-title-contrast-11125.test.mjs. */
 :where(.bigbtn:not(.alt), #pm-resume) {
@@ -687,6 +688,14 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   #vsfriend :is(#vs-scan-answer, #vs-scan-invite):active {
     background: var(--plate-press);
     box-shadow: none;
+  }
+  /* Before a code is live, in light: css/save-health.css drops the fade, and the plate ink above would look ready to press (#15958). */
+  :where(:root[data-ui-theme="light"]) #vsfriend :is(#vs-code-share, #vs-code-copy):disabled { color: var(--dim); background: var(--surf-1); }
+  @media (prefers-color-scheme: light) {
+    :where(:root[data-ui-theme="system"]) #vsfriend :is(#vs-code-share, #vs-code-copy):disabled { color: var(--dim); background: var(--surf-1); }
+  }
+  @media (forced-colors: active) {
+    #vsfriend :is(#vs-code-share, #vs-code-copy):disabled { color: GrayText; }
   }
 
   /* Dark code boxes by id — no nested light scroll; placeholder keeps words. */

@@ -342,6 +342,9 @@ test("a portrait bottom sheet publishes --dock-pb, not a right rail", async () =
     const r = hud.find((x) => x.selector === "body.lt-open:not(.pc-nopanel) " + sel);
     assert.equal(r?.decls.get("bottom")?.startsWith(foot), true, sel + " stands on the sheet in portrait");
   }
+  // #15958: PREVIEW publishes no height, so the pad itself reserves the tallest toolbar (350px of 932), or the compact one (193px + --sab).
+  const pad = (tail) => hud.find((r) => r.selector.startsWith("body.lt-open:not(.pc-nopanel):has(") && r.selector.endsWith('[data-editor-view="preview"]' + tail + ") #photo-controls"))?.decls.get("--dock-pb");
+  assert.equal(pad(""), "40svh"); assert.equal(pad('[data-density="compact"]'), "calc(190px + var(--sab))");
   const hold = read("css/loading.css").find((r) => r.selector === '#loading[data-phase="hold"]' && r.decls.has("padding-bottom"));
   assert.equal(hold?.decls.get("padding-bottom"), "max(var(--safe-b), var(--kb), var(--dock-pb))", "the HOLD card centres above the sheet");
 });
