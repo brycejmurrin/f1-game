@@ -1513,6 +1513,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .ew-tools[open] > summary { list-style-type: disclosure-open; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner)[data-editor-view] .ew-tools :is(#lt-tabs, #ct-modes, #fb-shots) { margin-inline: 0; padding-left: 0; }
+  &:is(#lighting-inner, #camtune-inner, #flyby-inner)[data-editor-view] .ew-tools > :is(#lt-rail, #ct-rail, #fb-rail) { overflow-x: clip; }
   .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
@@ -1530,6 +1531,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   .editor-workspace .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .editor-workspace .ew-tools[open] > summary { list-style-type: disclosure-open; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner).editor-workspace[data-editor-view] .ew-tools :is(#lt-tabs, #ct-modes, #fb-shots) { margin-inline: 0; padding-left: 0; }
+  :is(#lighting-inner, #camtune-inner, #flyby-inner).editor-workspace[data-editor-view] .ew-tools > :is(#lt-rail, #ct-rail, #fb-rail) { overflow-x: clip; }
   .editor-workspace .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
@@ -1581,10 +1583,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   @container sheet (max-width: 220px) {
     :is(#lighting-inner, #camtune-inner) #pc-toggle { width: 100%; min-width: 0; }
   }
-}
-
-/* A docked editor judges the picture: the helmet's TEAR button stands down with the rest of the race HUD (#16015 R2).
-   Its home rules are in hud.css's `layout` layer, so the hide is too. The touch editor's stand-in stays. */
-@layer layout {
-  body.lt-open:not([data-dock-edit]) #tear-off-btn { display: none; }
+  /* A docked editor judges the picture: the helmet's TEAR button stands down with the race HUD (#16015 R2). By visibility:
+     its display rules are in hud.css's `layout` layer, which outranks this one. The touch editor's stand-in stays. */
+  body.lt-open:not([data-dock-edit]) #tear-off-btn { visibility: hidden; }
 }

@@ -318,6 +318,18 @@ test("a portrait window docks the editor workspace as a bottom sheet", async () 
   assert.equal(raised?.decls.get("bottom"), "auto", "an editing transport owns the bottom edge; PREVIEW goes to the top inset");
 });
 
+test("a drawer strip has no side bleed to scroll into, and TEAR hides under a docked editor (#16015 R2, R5)", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const css = fs.readFileSync(new URL("../../css/tuner.css", import.meta.url), "utf8");
+  const rules = cssRules(css);
+  // Once in the compact block (nested, so counted as text) and once in the portrait block.
+  const count = (text) => css.split(text).length - 1;
+  assert.equal(count(".ew-tools :is(#lt-tabs, #ct-modes, #fb-shots) { margin-inline: 0; padding-left: 0; }"), 2);
+  assert.equal(count(".ew-tools > :is(#lt-rail, #ct-rail, #fb-rail) { overflow-x: clip; }"), 2);
+  const tear = rules.find((r) => r.selector === "body.lt-open:not([data-dock-edit]) #tear-off-btn");
+  assert.equal(tear?.decls.get("visibility"), "hidden", "hud.css's layout layer owns its display, so a display:none here would lose");
+});
+
 // #12141 F1: a bottom sheet publishes no right rail. --dock-w/--dock-px drop to 0 and --dock-pb carries the sheet's
 // painted height, so the preview transport, the photo pad controls and the HOLD card sit above it, not beside a rail.
 test("a portrait bottom sheet publishes --dock-pb, not a right rail", async () => {
