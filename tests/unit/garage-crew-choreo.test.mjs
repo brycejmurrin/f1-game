@@ -534,3 +534,54 @@ test("pit-crew warm releases partial body and prop uploads before a successful r
     assert.equal(live.size, 12, "successful retry is cached");
   }
 });
+
+test("pushers and tyre handlers keep a clear knee gap under load and a supporting boot", () => {
+  const ctx = vm.createContext({});
+  for (const f of FILES) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const [motion, body, clips, service] = vm.runInContext(
+    "[GarageCrewMotion, GarageCrewDraw.body, GarageCrewChoreo, GarageCrewService]", ctx);
+  const draws = [], gfx = { createMesh: d => d, draw: (d, m) => draws.push([d.pos, Array.from(m)]) };
+  const rig = motion.create(gfx, [.8, .1, .1], [.1, .1, .1], body.helmet, "choreo");
+  const actors = clips.actors(12), crew = service.layout({});
+  for (const role of ["pushout", "in", "out"]) for (const calm of [true, false]) {
+    const push = role === "pushout";
+    for (const side of push ? [-1, 1] : [1]) {
+      const loaded = new Array(push ? 2 : 4).fill(0);
+      for (let frame = 0; frame <= 120; frame++) {
+        const t = frame / 20;
+        if (push) clips.sample(role, t, side, actors, t, calm);
+        else service.layout({ serviceTime: t, seconds: t, direction: role, calm }, crew);
+        for (let i = 0; i < loaded.length; i++) {
+          const p = (push ? actors : crew)[i];
+          if (p.crouch < (push ? .09 : .14)) continue;
+          loaded[i]++;
+          draws.length = 0;
+          motion.draw(rig, gfx, p.x, p.z, p.yaw, p, i, {});
+          // Project the last 7 cm of each thigh and the top of each shin
+          // onto the actor's lateral axis. Joint centres alone miss bulky pads.
+          const edges = [Infinity, Infinity];
+          let floor = Infinity;
+          for (const leg of [0, 1]) for (const part of [2, 3, 4]) {
+            const [v, m] = draws[part + leg * 5];
+            if (part !== 4) assert.ok(Math.abs(Math.hypot(m[4], m[5], m[6]) - 1) < .001);
+            for (let j = 0; j < v.length; j += 3) {
+              const x = v[j], y = v[j + 1], z = v[j + 2];
+              if (part === 4) {
+                floor = Math.min(floor, m[13] + m[1] * x + m[5] * y + m[9] * z);
+                continue;
+              }
+              if (part === 2 ? y < .36 : y > .08) continue;
+              const dx = m[12] - p.x + m[0] * x + m[4] * y + m[8] * z;
+              const dz = m[14] - p.z + m[2] * x + m[6] * y + m[10] * z;
+              edges[leg] = Math.min(edges[leg], (leg ? -1 : 1) * (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)));
+            }
+          }
+          const gap = edges[0] + edges[1];
+          assert.ok(Number.isFinite(gap) && gap > (push ? .23 : .29), role + " knee gap " + gap);
+          assert.ok(Math.abs(floor) < .001, role + " supporting sole " + floor);
+        }
+      }
+      assert.ok(loaded.every(n => n > 0), role + " exercises each actor under load");
+    }
+  }
+});

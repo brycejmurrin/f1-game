@@ -168,7 +168,7 @@ test("both front jacks contact the real styled nose at both cradle ends", () => 
   }
 });
 
-test("every crew style wears primary/secondary livery helmets, including former cap roles", () => {
+test("each posed crew style retains a full-face livery helmet on its mechanics", () => {
   const { Crew, Arrival, meshes } = load();
   const liv = { c1: [0.83, 0.09, 0.19], c2: [0.04, 0.66, 0.91], accent: [0.18, 0.77, 0.31] };
   const same = (d, i, c) => c.every((v, k) => Math.abs(d.col[i + k] - v) < 1e-8);
@@ -177,7 +177,10 @@ test("every crew style wears primary/secondary livery helmets, including former 
     Crew.draw(liv, [-3, 2, -4], Arrival.poseOut(1.8, Arrival.DEFAULT, true));
     const head = meshes[0].d, hits = [0, 0, 0];
     for (let i = 0; i < head.pos.length; i += 3) if (head.pos[i + 1] > 1.50) {
-      for (const [k, c] of [liv.c1, liv.c2, [0.05, 0.06, 0.08]].entries()) if (same(head, i, c)) hits[k]++;
+      if (same(head, i, liv.c1)) hits[0]++;
+      const stripe = liv.c2.map((v, k) => .75 * v + .25 * [.81, .84, .87][k]);
+      if (same(head, i, stripe)) hits[1]++;
+      if (head.mat[i / 3] === 32 && head.col[i] < .05) hits[2]++;
     }
     assert.ok(hits.every((n) => n > 0), look + ": shell, contrasting stripe and dark visor");
     for (const { d } of meshes) for (let i = 0; i < d.col.length; i += 3)
@@ -215,7 +218,7 @@ test("helmet visor faces point out of the closed shell with unit normals", () =>
   const d = meshes[0].d; let faces = 0;
   for (let i = 0; i < d.idx.length; i += 3) {
     const ids = d.idx.slice(i, i + 3).map((v) => v * 3);
-    if (!ids.every((v) => d.pos[v + 1] > 1.50 && Math.abs(d.col[v] - 0.05) < 1e-8)) continue;
+    if (!ids.every((v) => d.pos[v + 1] > 1.50 && d.mat[v / 3] === 32)) continue;
     const [a, b, c] = ids.map((v) => d.pos.slice(v, v + 3));
     const u = b.map((v, k) => v - a[k]), v = c.map((x, k) => x - a[k]);
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -473,7 +476,7 @@ test('service cable follows both gloves and disconnects before moving; engineer 
     for(const i of [96,101]){const h=world(draws[i].m,[0,.3,0]);assert.ok(Math.abs(h[1]-centre[1])<1e-5);assert.ok(Math.abs(Math.hypot(h[0]-centre[0],h[2]-centre[2])-.22)<1e-5);}
     const end=world(draws[105].m,[0,1,0]),socket=world(plug.m,[0,0,-.08]);
     assert.ok(Math.hypot(...end.map((x,i)=>x-socket[i]))<1e-5,'hose end stays attached to connector');
-    for(const i of [112,117]){const h=world(draws[i].m,[0,.3,0]);assert.ok(h[0]<-4.7&&h[0]>-5.02);assert.ok(Math.abs(h[1]-.95)<1e-5);}
+    for(const i of [112,117]){const h=world(draws[i].m,[0,.3,0]);assert.ok(h[0]<-4.7&&h[0]>-5.02);assert.ok(Math.abs(h[1]-.964)<1e-5);}
     if(dir==='out'&&t>=2.5){assert.equal(a[5].connected,0);assert.equal(a[5].x,3);}
     for(const start of [90,106])for(const offset of [2,3,5,6,7,8,10,11])assert.ok(Math.abs(Math.hypot(...draws[start+offset].m.slice(4,7))-1)<.001,'support crew limb lengths remain fixed');
   }
@@ -581,8 +584,8 @@ test("a throw on the 3rd crew-service upload frees the first two", () => {
 
 test("workshop crew uploads ordered geometry with independent arrays in High and Extreme (#9767)", () => {
   const expected = [
-    ["High", false, "b1ec5b9994d3211d973d4d8380d27ca0b31eb084f2969af7a5fe52cc3f869e83"],
-    ["Extreme", true, "4c12e8a38fa5258cc6a893f0d1f5f9443b3efa1ad64af321b1a19035661284ac"],
+    ["High", false, "a1196f07a4d95653ea4b8b55ed9a393c720d193472aef8925c164538d1266d9c"],
+    ["Extreme", true, "17f990484876b66bd9e319c8a4b003f1974b4109c4cf84b9e0e4860640bc4273"],
   ];
   for (const [quality, dense, hash] of expected) {
     const { get, gfx, meshes, warns } = loadGarageHi(read, { features: { crewHi: dense }, hi: true });

@@ -253,9 +253,9 @@ const GarageCrew = (function () {
         poleMesh = gfx.createMesh(p);
       }
       if (style !== "classic" && style !== "welcome" && typeof GarageCrewMotion !== "undefined")
-        motionRig = GarageCrewMotion.create(gfx, c1, c2, helmet);
+        motionRig = GarageCrewMotion.create(gfx, c1, c2, helmet, style);
       if (style === "service" && typeof GarageCrewService !== "undefined") serviceRig = GarageCrewService.create(gfx, nose, frontJack, c2);
-      if (style === "choreo" && typeof GarageCrewChoreo !== "undefined") choreoProps = GarageCrewChoreo.createProps(gfx, c2);
+      if (style === "choreo" && typeof GarageCrewChoreo !== "undefined") choreoProps = GarageCrewChoreo.createProps(gfx, c2, c1);
     }, free);
     key = [...c1, ...c2, style, nose];
   }

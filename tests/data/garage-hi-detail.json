@@ -9,56 +9,56 @@
     },
     "crew": {
       "classic": {
-        "sha256": "5df76a71cafa45663e046cc7f1e3493db74676f28ab3a6916ceff5669aea715b",
+        "sha256": "542b342a7dfe2e99f7f84c3e6f749e7eec5829bc34dddd456e3f382f158427ff",
         "meshes": 3,
-        "verts": 3342,
-        "tris": 3960
+        "verts": 3452,
+        "tris": 3560
       },
       "sculpted": {
-        "sha256": "5105a8d82881ac07000d676201637f46a84b3b1f517a46950979e95eaa17af30",
+        "sha256": "79ceebe36589038957e77f6f54ffe6930066febfb02924ae584d58d2c7d1f91d",
         "meshes": 10,
-        "verts": 4445,
-        "tris": 5276
+        "verts": 4769,
+        "tris": 4950
       },
       "pitstop": {
-        "sha256": "9dd090aad6d1d30be425849d4f9f9299a6b2fcd259f76a4e9e48ef431273ac23",
+        "sha256": "9f05f4c51c1399b33ab38339ca03d9e2d0d3ddf652405f826c85de876e4c3ef3",
         "meshes": 11,
-        "verts": 33493,
-        "tris": 39640
+        "verts": 34521,
+        "tris": 35602
       },
       "workshop": {
-        "sha256": "d6593300c28b617e893fa32514b9a93a60b2f2c14ecd6922fcee5fe10206eaca",
+        "sha256": "813bddf2b924f36089e0a9533dee2d7437e90383258f77c5c1fa7311de172595",
         "meshes": 11,
-        "verts": 13708,
-        "tris": 16220
+        "verts": 14252,
+        "tris": 14734
       },
       "welcome": {
-        "sha256": "3e5b390532da0e81a1694f367ab5c3bd2210a6db2918d37492809c1e3deb867d",
+        "sha256": "d3fc786b5a199075ef0825271ce5d9d88bb96dd9d9f239c3fe88f8154ca4bdbd",
         "meshes": 4,
-        "verts": 17062,
-        "tris": 20472
+        "verts": 17524,
+        "tris": 18216
       }
     }
   },
   "off_tris": {
     "room": 19590,
     "crew": {
-      "classic": 3960,
-      "sculpted": 5276,
-      "pitstop": 39640,
-      "workshop": 16220,
-      "welcome": 20472
+      "classic": 3560,
+      "sculpted": 4950,
+      "pitstop": 35602,
+      "workshop": 14734,
+      "welcome": 18216
     }
   },
   "on": {
     "tris": {
       "room": 79068,
       "crew": {
-        "classic": 16560,
-        "sculpted": 22152,
-        "pitstop": 165860,
-        "workshop": 67408,
-        "welcome": 86896
+        "classic": 14848,
+        "sculpted": 20134,
+        "pitstop": 147970,
+        "workshop": 60430,
+        "welcome": 77248
       }
     }
   }
