@@ -261,7 +261,7 @@ function makeCarsBoot() {
     var daily={isActive:()=>false},SetupTune={mods:()=>null,balance:()=>0,aero:()=>undefined};
     var getTeamParts=id=>saved||Parts.getFactorySetup(Teams.LIST.find(t=>t.id===id));
     var modsFor=(t,s)=>Parts.getMods(s,t),tyreBaseModsFor=modsFor;
-    var buildPace=DriverRatings.buildPace,CarDraw={carVisual:()=>({})},driverSkill=()=>({skill:1});
+    var buildPace=DriverRatings.buildPace,RealRace={isWatch:()=>false},CarDraw={carVisual:()=>({})},driverSkill=()=>({skill:1});
   `, ctx);
   const source=read("js/game.js");
   vm.runInContext(source.slice(source.indexOf("function makeCars()"),source.indexOf("\nfunction gridRule()")),ctx);

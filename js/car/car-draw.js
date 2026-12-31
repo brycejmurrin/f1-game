@@ -32,6 +32,12 @@ const CarDraw = (function () {
     }
     return { visualSetup: stamp ? setup : null, visStamp: stamp, visPaint: stamp ? stamp + ":" + num : "", visSh: stamp ? stamp + ":sh" : "" };
   }
+  // CustomLiveries for the race: a WATCH / replay is nobody's car, so while it runs every team is in factory
+  // paint, whichever car the camera follows (#16097). game.js getTeamParts does the same for the parts.
+  function watchPaint(liv, isWatch) {
+    return { ...liv, getLiveryId: (id) => (isWatch() ? "default" : liv.getLiveryId(id)),
+      resolveLivery: (team) => (isWatch() ? liv.factoryLivery(team) : liv.resolveLivery(team)) };
+  }
   function create(G, deps) {
     Log.info("game", "CarDraw.create");
     const { photoState } = deps;
@@ -101,10 +107,14 @@ const CarDraw = (function () {
     const _paintTeams = new WeakMap();
     // The F2 / F3 / GT model a car is drawn with, null = F1.
     const classModel = (c) => (c.isPlayer ? deps.raceModel?.() : deps.classGrid?.()?.model(c));
-    let _aiRev = -1;
+    // The memos' revision. A WATCH / replay resolves every team to factory without a store write, so it has
+    // its own range, clear of the live revs (>= 0) and teamDecalState's factory -1.
+    const drawRev = () => (deps.isWatch?.() ? -2 - G.store.rev : G.store.rev);
+    let _aiRev = null;
     const _aiCustom = new Map();   // team id -> this phone's stored livery for it is not the factory one
     function storeCustom(team) {
-      if (_aiRev !== G.store.rev) { _aiRev = G.store.rev; _aiCustom.clear(); }
+      const rev = drawRev();
+      if (_aiRev !== rev) { _aiRev = rev; _aiCustom.clear(); }
       let v = _aiCustom.get(team.id);
       if (v === undefined) { v = G.getLiveryId(team.id) !== "default"; _aiCustom.set(team.id, v); }
       return v;
@@ -234,7 +244,7 @@ const CarDraw = (function () {
     function teamMeshEntry(team) {
       // The era moves the factory build without a store write (Career.engage
       // → applyRegs), so the memo is keyed on the ruleset as well as rev.
-      const rev = G.store.rev, leg = Parts.legalityKey();
+      const rev = drawRev(), leg = Parts.legalityKey();
       let c = _teamMeshKeyCache.get(kid(team));
       if (c && c.rev === rev && c.leg === leg) return c;
       const val = team.id + ":" + livTag(team) + ":" + Parts.factoryKey(team);
@@ -715,9 +725,9 @@ const CarDraw = (function () {
       const car = Career.inCareer() && Career.data();
       // Which legend the shared slot holds: a new pick need not write the store, and ten share num 1.
       const legend = team.id === "legends" ? LiveryTex.driverCode?.(team.id) : undefined;
-      if (c && c.rev === G.store.rev && c.tag === tag && c.car === car && c.legend === legend) return c;
+      if (c && c.rev === drawRev() && c.tag === tag && c.car === car && c.legend === legend) return c;
       const val = team.id + ":" + (tag || livTag(team)) + ":";
-      const e = { val, tag, car, legend, rev: G.store.rev, full: new Map(), fullP: new Map() };
+      const e = { val, tag, car, legend, rev: drawRev(), full: new Map(), fullP: new Map() };
       _decalPrefixCache.set(kid(team), e);
       return e;
     }
@@ -879,7 +889,7 @@ const CarDraw = (function () {
       // Factory: the ruleset (Parts.setLegality) is the only thing that moves it.
       // Player: also the captured recipe key — STANDARD Daily forces factory parts
       // while getTeamParts still returns the garage save (M27), so rev alone is not enough.
-      const rev = usePlayerSetup ? G.store.rev : -1, leg = Parts.legalityKey();
+      const rev = usePlayerSetup ? drawRev() : -1, leg = Parts.legalityKey();
       const vk = usePlayerSetup ? playerVisualKey : "";
       const c = cache.get(kid(team));
       if (c && c.rev === rev && c.leg === leg && c.vk === vk && samePartStyles(c, liv)) return c;
@@ -2034,6 +2044,6 @@ const CarDraw = (function () {
   let _instance = null;
   // A-H3 (perf hunt 4): game.js drawAeroFlaps routes the opaque flap bag through R1's seam exactly as the
   // wheel layers do; before create() (or on a backend without gfx.coalesce) the bag comes back untouched.
-  return { create, carVisual, instance: () => _instance, coOpt: (o) => (_instance ? _instance.coOpt(o) : o) };
+  return { create, carVisual, watchPaint, instance: () => _instance, coOpt: (o) => (_instance ? _instance.coOpt(o) : o) };
 })();
 Object.freeze(CarDraw);
