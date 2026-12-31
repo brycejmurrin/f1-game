@@ -205,3 +205,74 @@ test("a reversed or rotated def reads the same anchors before and after its poin
     assert.equal(JSON.stringify([def.hwZones, def.bridges, def.elevations]), before, `${id}: anchors moved on the first points read`);
   }
 });
+
+// #16221 U1: banking paint wrap, zero-length arc divide, terrain Gram denominator.
+test("a bank window wider than the lap keeps finite banking and the wrapped dominant sign", () => {
+  const Tracks = buildContext(undefined, { quiet: true });
+  const ctx = Tracks._vmContext;
+  const raw = ctx.TrackDefs.find((d) => d.id === "singapore");
+  const def = ctx.TrackDef.fromRaw({ ...raw, bankZones: [{ frac: 0, angleDeg: 18, widthM: 20000 }] });
+  const tr = Tracks.buildCenterline(def);
+  const bp = tr.bankP;
+  assert.ok(bp, "singapore wide bankZones build a profile");
+  const n = tr.n, ds = tr.total / n;
+  const half = Math.max(1, Math.round(20000 / ds / 2));
+  assert.ok(half > n, `window half ${half} exceeds lap nodes ${n}`);
+  for (let k = 0; k < n; k++) {
+    assert.equal(Number.isFinite(bp.lift[k]), true, `lift[${k}] finite`);
+    assert.equal(Number.isFinite(bp.bsign[k]), true, `bsign[${k}] finite`);
+  }
+  const SM = Math.max(1, Math.round(12 / ds));
+  const rawK = new Float64Array(n);
+  for (let k = 0; k < n; k++) rawK[k] = ctx.TrackSpline.curvature(tr, k * ds);
+  const ksm = new Float64Array(n);
+  const wrapK = (x) => ((x % n) + n) % n;
+  for (let k = 0; k < n; k++) {
+    let sum = 0;
+    for (let j = -SM; j <= SM; j++) sum += rawK[wrapK(k + j)];
+    ksm[k] = sum / (2 * SM + 1);
+  }
+  let dom = 0;
+  for (let i = -half; i <= half; i++) dom += ksm[wrapK(i)];
+  const good = dom >= 0 ? 1 : -1;
+  let straight = 0, match = 0;
+  for (let k = 0; k < n; k++) {
+    if (Math.abs(ksm[k]) >= 0.004 || !(bp.lift[k] > 0)) continue;
+    straight++;
+    if (bp.bsign[k] === good) match++;
+  }
+  assert.ok(straight > 0, "wide window paints straights");
+  assert.ok(match / straight > 0.9, `straight camber follows wrapped dominant sign ${good} (${match}/${straight})`);
+});
+
+test("a zero-length or single-point path keeps finite elevations", () => {
+  const Tracks = buildContext(undefined, { quiet: true });
+  const ctx = Tracks._vmContext;
+  const raw = ctx.TrackDefs.find((d) => d.id === "fuji");
+  assert.equal(ctx.TrackDef.hasRealElevation("fuji"), true);
+  for (const pts of [[[0, 0]], [[1, 1], [1, 1], [1, 1]]]) {
+    const def = ctx.TrackDef.fromRaw({ ...raw, path: { len: 1, pts } });
+    const built = def.points;
+    assert.equal(built.length, pts.length);
+    for (let i = 0; i < built.length; i++) {
+      assert.equal(Number.isFinite(built[i][1]), true, `point ${i} height finite for ${pts.length}-point path`);
+    }
+  }
+});
+
+test("a negative terrain Gram denominator is rejected before Math.sqrt", () => {
+  const Tracks = buildContext(undefined, { quiet: true });
+  const Q = Tracks._vmContext.TrackTerrainQuery;
+  // Nearly parallel long edges: float Gram det is largely negative, so abs(den)<1e-9 misses it.
+  const geo = {
+    pos: [0, 0, 0, 1e8, 1, 1, 1e8, 2, 1.0000001],
+    idx: [0, 1, 2],
+  };
+  const y0 = Q.terrainY({ terrainGeo: geo }, 0, 0);
+  const y1 = Q.terrainY({ terrainGeo: geo }, 1e8, 1);
+  assert.equal(y0, null, "degenerate negative-den triangle is not a hit at the origin");
+  assert.equal(y1, null, "degenerate negative-den triangle is not a hit on an edge");
+  const healthy = { pos: [0, 0, 0, 10, 1, 0, 0, 2, 10], idx: [0, 1, 2] };
+  const yh = Q.terrainY({ terrainGeo: healthy }, 1, 1);
+  assert.equal(Number.isFinite(yh), true, "a proper triangle still returns a finite height");
+});
