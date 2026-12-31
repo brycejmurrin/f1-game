@@ -9,14 +9,19 @@
 const GarageCrewChoreo = (function () {
   "use strict";
   // @blender-choreo-index:start
-  // tools/gen/blender/crew-choreo.py: each clip's direction, timing and label; the key tables are js/garage/garage-data.js (lazy).
-  const CLIPS = {"marshal":{"dir":"in","extra":1.6,"len":10.3,"label":"MARSHAL CREW"},"inspect":{"dir":"in","extra":4.2,"len":12.9,"label":"INSPECTION CREW"},"debrief":{"dir":"in","extra":3.4,"len":12.1,"label":"DEBRIEF CREW"},"sendoff":{"dir":"out","extra":0.6,"len":11.159,"label":"SEND-OFF CREW"},"pushout":{"dir":"out","extra":0,"len":10.559,"label":"PUSH-OUT CREW"},"check":{"dir":"out","extra":3.0,"len":13.559,"label":"FINAL CHECK CREW"},"pit":{"dir":"pit","extra":0,"len":2.2,"label":"PIT STOP CREW"},"celebrate":{"dir":"in","extra":2.6,"len":15.11,"label":"CELEBRATION CREW","result":"win","mix":false},"applause":{"dir":"in","extra":2.4,"len":13.52,"label":"PODIUM CREW","result":"podium","mix":false},"recover":{"dir":"in","extra":3.0,"len":17.06,"label":"RECOVERY CREW","result":"dnf","mix":false},"console":{"dir":"in","extra":3.6,"len":12.3,"label":"CONSOLATION CREW","result":"finish","mix":false}};
+  const ROWS = "marshal,in,1.6,10.3,MARSHAL CREW|inspect,in,4.2,12.9,INSPECTION CREW|debrief,in,3.4,12.1,DEBRIEF CREW|sendoff,out,0.6,11.159,SEND-OFF CREW|pushout,out,0,10.559,PUSH-OUT CREW|check,out,3.0,13.559,FINAL CHECK CREW|pit,pit,0,2.2,PIT STOP CREW|celebrate,in,2.6,15.11,CELEBRATION CREW,win|applause,in,2.4,13.52,PODIUM CREW,podium|recover,in,3.0,17.06,RECOVERY CREW,dnf|console,in,3.6,12.3,CONSOLATION CREW,finish|coldstart,out,2.9,13.459,COLD START,-|practice,in,4.6,13.3,PRACTICE RETURN,-|qualifying,out,2.9,13.459,QUALIFYING RELEASE,-|wingtrim,out,2.9,13.459,FRONT WING TRIM,-|repair,in,4.6,13.3,DAMAGE ASSESSMENT,-|rainchange,in,4.6,13.3,WET TYRE SERVICE,-|pushback,in,4.6,13.3,PUSH BACK,-|scales,in,4.6,13.3,WEIGHBRIDGE CHECK,-|doublebay,out,2.9,13.459,DOUBLE STACK HOLD,-|victory,in,4.6,17.11,WINNING RETURN,win|retirement,in,4.6,18.66,RETIREMENT DEBRIEF,dnf";
   // @blender-choreo-index:end
-  const IDS = { in: [], out: [], pit: [] };
-  for (const id of Object.keys(CLIPS)) IDS[CLIPS[id].dir].push(id);
+  const CLIPS = {}, IDS = { in: [], out: [], pit: [] };
+  for (const row of ROWS.split("|")) {
+    const [id,dir,e,l,label,r] = row.split(",");
+    const c = CLIPS[id] = {dir,extra:+e,len:+l,label};
+    if (r) c.mix = false;
+    if (r && r!=="-") c.result = r;
+    IDS[dir].push(id);
+  }
   // THE PER-VISIT ROTATION ("mix"): the shipped crews and the Blender variants,
   // one after another, so consecutive visits never repeat a crew. A clip with
-  // mix false (an AFTER THE RACE result crew) is never dealt.
+  // mix false (a manual scene or result crew) is never dealt.
   const dealt = (ids) => ids.filter((id) => CLIPS[id].mix !== false);
   const MIX = { in: ["current"].concat(dealt(IDS.in), ["service"]), out: ["current"].concat(dealt(IDS.out), ["service"]) };
   function pick(dir, visit) {
@@ -26,8 +31,8 @@ const GarageCrewChoreo = (function () {
   // CLIPS above is the eager index (pickers, labels, timing); a clip PLAYS once
   // its key tables (the lazy js/garage/garage-data.js) have landed. has() tests
   // that, known() only the index.
-  const known = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(CLIPS, id);
-  const keys = (id) => known(id) && typeof GarageData !== "undefined" && GarageData.CLIPS ? GarageData.CLIPS[id] || null : null;
+  const known = (id) => typeof id === "string" && Object.hasOwn(CLIPS, id);
+  const keys = (id) => known(id) && typeof GarageData !== "undefined" && GarageData.CLIPS?.[id] || null;
   const has = (id) => !!keys(id);
   const extra = (id) => has(id) ? CLIPS[id].extra : 0;
   const label = (id) => known(id) ? CLIPS[id].label : "";
@@ -44,8 +49,7 @@ const GarageCrewChoreo = (function () {
     return k[i - 1] + (k[i + 1] - k[i - 1]) * e;
   }
   function actors(n = 10) {
-    return Array.from({ length: n }, () => ({ x: 0, z: 0, yaw: 0, door: 1, seconds: 0, calm: false, crouch: 0, lean: 0, hipLean: 0,
-      handY: .85, reach: .03, walkDistance: 0, feet: null, steps: new Float32Array(6), footYaw: null, pivot: new Float32Array(2), wave: 0, hold: 0, prop: "none" }));
+    return Array.from({ length: n }, () => ({ door:1, hipLean:0, walkDistance:0, steps: new Float32Array(6), pivot: new Float32Array(2) }));
   }
   // Keep the picker, timing and actor pools available before the lazy
   // bundle arrives. No rest parameters or per-frame argument arrays.
