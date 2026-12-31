@@ -4,7 +4,7 @@
  * spray haze in the wet), plus discrete splats from gravel kick-up. It paints on its own 2D overlay canvas
  * (#fx-grime, a sibling of #fx-droplets built by Droplets.lookupFxCanvas) so GLX, TLX and WGX all get it with no
  * GPU pass: a capped set of cached fleck sprites plus a faint haze, repainted only when the visible level moves.
- * A tear-off (touch button on the visor edge in helmet view, the bindable TEAR-OFF key, or AUTO past a threshold)
+ * A tear-off (touch button on the visor edge in helmet view, the TEAR-OFF key, pad button or phone button, or AUTO)
  * peels the outer film in ~0.35 s with a soft rip and leaves the visor clean; TEAR_LAYERS films per stint.
  * Reduced motion: flecks are static and the peel is instant. XR is skipped (overlays are not in the eye buffers).
  * Render/overlay only: nothing here touches the simulation. Droplets.tick drives it once per rendered frame.
@@ -25,6 +25,7 @@ const VisorGrime = (function () {
   const GRAVEL_MIN_V = 12;         // m/s of vStd speed (the caller passes vStd, never a raw PACE-scaled speed)
   const AUTO_AT = 0.6;             // AUTO tears past this level
   const PEEL_S = 0.35;
+  const HINT_FRAMES = 15;          // how often the button re-reads the live input and its binding
   const PLACE_FRAMES = 30;         // place again once the helmet view's own HUD layout has settled
   const FLECKS_DESK = 48, FLECKS_PHONE = 30;
   const DPR_MAX_DESK = 1.5, DPR_MAX_PHONE = 1;   // as droplets.js: soft flecks need no 3x canvas
@@ -86,7 +87,7 @@ const VisorGrime = (function () {
   try { _auto = GameStore.store.raw(AUTO_KEY) === "1"; } catch { /* storage not booted */ }
   const model = createModel({ auto: _auto });
   let _cv = null, _ctx = null, _looked = false, _shown = false, _painted = false, _cssSize = null, _w = 0, _h = 0, _key = NaN, _mobile = null;
-  let _btn = null, _placeIn = 0, _player = null, _lap = 0, _reduced = false, _live = false, _running = false;
+  let _btn = null, _placeIn = 0, _player = null, _lap = 0, _reduced = false, _live = false, _running = false, _hint = "", _hintIn = 0;
   const _fx = [], _fy = [], _fr = [], _fv = [];
   let _sprite = null;
 
@@ -194,7 +195,7 @@ const VisorGrime = (function () {
     if (on) { _placeIn = PLACE_FRAMES; _place(); }
   }
   /** The saved layout, or a default spot clear of the map: DockLayout painted before this button existed. */
-  function _place() { if (typeof DockLayout !== "undefined") DockLayout.placeTear?.(); }
+  function _place() { DockLayout.placeTear?.(); }
 
   function _sound() {
     if (!GameAudio.context) return;
@@ -211,12 +212,23 @@ const VisorGrime = (function () {
     src.start(t); src.stop(t + 0.31);
   }
 
+  /** The control that tears on the live input: the bound key or pad button, "" on touch, a phone or an unbound row. */
+  function _control() {
+    const src = Input.activeInputSource();
+    const line = (s) => s.replace(/ /g, "\u00a0");   // a control's name stays on one line
+    if (src === "keyboard") return line(CamModes.keyTip("tearOff"));
+    if (src !== "controller") return "";
+    const b = Input.padBindings().find((a) => a.id === "tearOff").codes.find((c) => c != null);
+    return b == null ? "" : line(Input.padLabel(b));
+  }
   function _label() {
     if (!_btn) return;
     const st = model.stats();
-    _btn.textContent = "TEAR " + st.layers + (st.auto ? " · AUTO" : "");
+    _hint = _control();
+    _btn.setAttribute("data-hint", _hint);
+    _btn.textContent = "TEAR " + st.layers + (st.auto ? " · AUTO" : "") + (_hint ? " · " + _hint : "");
     _btn.disabled = st.layers <= 0;
-    _btn.setAttribute("aria-label", "Tear-off: " + st.layers + " left" + (st.auto ? ", auto on" : "") + ". Hold to toggle auto.");
+    _btn.setAttribute("aria-label", "Tear-off: " + st.layers + " left" + (st.auto ? ", auto on" : "") + (_hint ? ", " + _hint : "") + ". Hold to toggle auto.");
   }
 
   /** The layout editors own the button while they are open: no film, no AUTO. */
@@ -261,19 +273,11 @@ const VisorGrime = (function () {
     _label();
   }
 
-  if (typeof document !== "undefined" && document.addEventListener) {
-    document.addEventListener("keydown", (e) => {
-      if (!_live || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target, tag = t && t.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (Input.keyAction && Input.keyAction(e.code) === "tearOff") tearOff();
-    });
-  }
-
   /** Once per rendered frame from Droplets.tick. on: helmet view, racing, not photo mode. vs: the player's vStd speed.
    *  dt 0 = paused. G: the bound game context. */
   function tick(dt, on, rain, vs, reduced, G = VisorOptics.ctx()) {
     _reduced = !!reduced; _running = dt > 0;
+    const pressed = Input.consumeTearOff();   // read every frame: a press off the helmet view or paused is dropped, not kept
     const p = G && G.player;
     if (p && (p !== _player || (p.lap | 0) < _lap)) { model.reset(); _label(); }   // a new session or a restart
     _player = p || _player; _lap = p ? p.lap | 0 : _lap;
@@ -283,11 +287,13 @@ const VisorGrime = (function () {
     if (dt > 0) {
       const fired = model.step(dt, { dirtyMul: p._dirtyAirMul, rain, offTrack: (p.offT || 0) > 0, vStd: Math.abs(vs || 0), reduced: _reduced });
       if (fired) { _sound(); _label(); }
+      else if (pressed) tearOff();
     }
     if (!_lookup()) return;
     if (!_sprite) _sprite = _paintSprite();
     _ensureButton();
     _show(true);
+    if (--_hintIn <= 0) { _hintIn = HINT_FRAMES; if (_control() !== _hint) { _label(); _placeIn ||= 1; } }
     if (_placeIn > 0 && --_placeIn === 0) _place();
     const st = model.stats(), key = paintKey(st.grime, _reduced ? -1 : st.peel);
     _showCanvas(key !== 0);
@@ -298,8 +304,11 @@ const VisorGrime = (function () {
   /** Race exit / results: hide, and the next session starts on a clean visor. */
   function clear() { _live = false; _running = false; _show(false); model.reset(); _player = null; _lap = 0; _label(); }
 
+  /** Films left while the helmet visor is in view, else null: the paired phone's TEAR button (phone-pad.js). */
+  const filmsInView = () => (_live ? model.stats().layers : null);
+
   return {
-    tick, clear, tearOff, setAuto, createModel, rate, follow, fleckCount, paintKey,
+    tick, clear, tearOff, setAuto, filmsInView, createModel, rate, follow, fleckCount, paintKey,
     stats: () => Object.assign(model.stats(), { shown: _shown }),
     TEAR_LAYERS, AUTO_AT, PEEL_S, DT_MAX,
   };
