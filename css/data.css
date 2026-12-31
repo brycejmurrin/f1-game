@@ -595,6 +595,8 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   color: var(--dim); font-weight: 700; padding: calc(var(--gap) / 3) calc(var(--gap) * 0.5) calc(var(--gap) * 2 / 3);
   border-bottom: 1px solid var(--card-line);
 }
+.dh-table thead th:is([data-col="pos"], [data-col="time"], [data-col="pts"], [data-align="right"]) { text-align: right; } /* #15790: outrank the left default */
+.dh-table thead th[data-col="grid"] { text-align: center; }
 .dh-table tbody tr { border-bottom: 1px solid var(--wash-subtle); }
 @media (hover: hover) and (pointer: fine) {
   /* :not(.dh-cut) — an elimination band is a rule across the table, not a row
