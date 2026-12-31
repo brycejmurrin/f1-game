@@ -1717,7 +1717,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // the lit shader fails to LINK on iOS Safari and every lit surface
           // draws nothing. Same _tier.lite gate as antialias/outputType above.
           // Keep tag capability through an initial post failure; arm MRT only for compatible passes.
-          const litCtx = { chunks, shadow: shadowSys, ssrTag: !!(TSL.mrt && renderer.setMRT),
+          const litCtx = { weatherStyle: true, chunks, shadow: shadowSys, ssrTag: !!(TSL.mrt && renderer.setMRT),
             envCube: envRT ? envRT.texture : null, matMaps, lampGrid, garageProbeRequested,
             brakeSpill: _feat("brakeLightSpill"),
             sharedUniforms: _sharedUniforms, circuitSurfaces: _feat("circuitSurfaces"),
@@ -1795,7 +1795,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       try {
         if (window.TLXShaders && TLXShaders.sky) {
           if (!chunks && TLXShaders.chunks) chunks = TLXShaders.chunks(THREE, TSL);
-          sky = TLXShaders.sky(THREE, TSL, { chunks, cache: _skyCacheOn, vp: vport, sceneView });
+          sky = TLXShaders.sky(THREE, TSL, { weatherStyle: true, chunks, cache: _skyCacheOn, vp: vport, sceneView });
         }
       } catch (e) {
         try { Log.warn("gfx", "TLX: sky factory failed, flat clear only —", e); } catch (_) {}

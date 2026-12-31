@@ -7213,6 +7213,8 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
     if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
   }
+  frame.weatherStyle = frameSky.weatherStyle = gfx.backend === "three"
+    ? _atmo.weatherStyle(wxArc.arc?.cell && GfxQuality.feature("rainCurtains")) : null;
   // Moon: use the value set by applyRaceSettings; pass through for default
   // night tracks that didn't go through the explicit raceTimeOfDay branch.
   // (frameSky.moon is already set in applyRaceSettings for non-default modes;
@@ -8423,15 +8425,15 @@ function render(dt) {
   // and the droplets already on this lens continue to run off under cover.
   const rainField = Particles.rainActive();
   const rainfall = rainField ? frame.snow || wxArc.viewRainfall() : 0;   // snow: the flake field's density
-  const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
+  const underCover = (rainfall > 0 || frame.rain > 0 || (frame.weatherStyle && onboard)) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
   // setup preview, net play and a replay scrub keep a live dt, so their rain still falls. The marshal panels + lens drops too (#11414).
-  if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
+  if (rainField) Particles.rainUpdate(fxDt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut, frame.weatherStyle);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
   marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
-  Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
+  Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null, frame);   // XR replays one packet for both eyes
   if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
   Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
@@ -8576,6 +8578,10 @@ function render(dt) {
   // 0 skips the ~9-pass bright+mip chain — the biggest post-chain saving left
   // after env/SSR/shadows. GRAPHICS: LOW sheds look post via lookPostShed (not autoTier alone).
   po.exposure = frame.exposure * LT.exposureMul;
+  const weatherLens = frame.weatherStyle && !photoState.mode && !photoLens && !dbgCam && !_xrEyes && !motionReduced();
+  po.weatherShoulder = weatherLens ? frame.weatherStyle.shoulder : 0;
+  const autoEye = weatherLens && onboard && state === "race" && !_skyHold && !rainCameraCut;
+  po.exposure *= _atmo.eyeGain(dt, autoEye, _sunGateGR, underCover);
   po.threshold = clamp(_thresh + LT.threshOff, 0.4, 1.2) * frame.exposure; po.grade = _grade;   // exposed units (BRIGHT_FS): x the TOD exposure keeps the shipped bloom; EXPOSURE now moves it
   PostFxOpts.applyLookShed(po, { bloom: _bloom * LT.bloomMul, ssao: _ao, godray: _gr, contact: _cs, lampVol: _lampVol, flareMul: LT.flareMul });
   // Feature-shedding tiers (see perfGovernor): resolution scaling can't rescue

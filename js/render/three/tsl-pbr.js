@@ -80,12 +80,13 @@
         const t = float(360.0).sub(wp.y).div(max(U.sunDir.y, 0.15));
         if (CLOUD_HI) { // sun-ray hit on y=360, in the sky's cp: dir.xz/up*0.42 + drift1 (glsl-sky.js)
           const hit = wp.xz.add(U.sunDir.xz.mul(t)), cT = U.time.mul(U.cloudSpeed);
-          const cp = hit.sub(vec2(cameraPosition.x, cameraPosition.z)).div(max(float(360.0).sub(cameraPosition.y), float(1.0))).mul(0.42).add(vec2(cT.mul(0.0028), cT.mul(0.0011)));
+          const drift = U.deckDrift ? U.deckDrift.xy : vec2(cT.mul(0.0028), cT.mul(0.0011));
+          const cp = hit.sub(vec2(cameraPosition.x, cameraPosition.z)).div(max(float(360.0).sub(cameraPosition.y), float(1.0))).mul(0.42).add(drift);
           res.assign(smoothstep(float(0.50).sub(U.cloudCover.mul(0.42)), 0.84, skyFbm(cp)));
         } else {
           const cT = U.time.mul(U.cloudSpeed);
           const cp = wp.xz.add(U.sunDir.xz.mul(t)).mul(0.0052)
-            .add(vec2(cT.mul(0.012), cT.mul(0.005)));
+            .add(U.deckDrift ? U.deckDrift.zw : vec2(cT.mul(0.012), cT.mul(0.005)));
           const lo = float(0.54).sub(U.cloudCover.mul(0.40)).toVar();
           const c = cloudFBM(cp, lo);
           res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
@@ -93,7 +94,45 @@
       });
       return res;
     });
-    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow };
+    // The fine deck uses exactly the sky's first sample. The cheaper two-octave
+    // deck projects in world metres at a higher frequency. Scale drift by the
+    // ratio of frequencies to keep a similar ground speed at sea level.
+    function updateWeather(style) {
+      const t = U.time.value * U.cloudSpeed.value;
+      if (!style) {
+        U.deckDrift.value.set(t * 0.0028, t * 0.0011, t * 0.012, t * 0.005);
+        U.weatherAir.value.set(0, 0, 0, 0);
+        return;
+      }
+      const dx = t * style.windX, dz = t * style.windZ, scale = 360 * 0.0052 / 0.42;
+      U.deckDrift.value.set(dx + style.offsetX, dz + style.offsetZ, dx * scale + style.offsetX, dz * scale + style.offsetZ);
+      U.weatherAir.value.set(style.mist, style.shaft, style.mistBase, 1);
+    }
+
+    // As the water film thins, break up its reflection first over the
+    // aggregate. Sample in world space, independent of the moving rain and
+    // the lap seam. Pools, dry ground and the actual wetness stay unchanged.
+    function dryFilm(wp, trk, wetSheen, puddle, vd) {
+      If(trk.z.greaterThan(0.5).and(wetSheen.greaterThan(0.001)).and(vd.lessThan(115.0)), () => {
+        const grain = smoothstep(0.25, 0.82, vnoise(wp.xz.mul(0.48)));
+        const exposed = wetSheen.mul(0.35).sub(0.48).negate().mul(puddle.oneMinus());
+        wetSheen.mulAssign(grain.mul(exposed).mul(smoothstep(55.0, 115.0, vd).oneMinus()).mul(U.weatherAir.w).oneMinus());
+      });
+    }
+
+    // Strata are fixed to the low quarter of this circuit's elevation range.
+    // Beyond the braking area, slowly clear the haze on ridges, keeping a
+    // band in the valleys. Reuse shadowed direct irradiance for a shaft at
+    // lit receivers without another ray march or another shadow lookup.
+    function valleyLayer(y, vd) {
+      return smoothstep(65.0, 175.0, vd).mul(U.weatherAir.x)
+        .mul(float(0.18).sub(smoothstep(1.0, 26.0, y.sub(U.weatherAir.z)).mul(0.46)));
+    }
+    function scatter(fogCol, fogSun, sunAmt2, litNoL, vd) {
+      const beam = smoothstep(0.10, 0.72, litNoL).mul(sunAmt2).mul(U.weatherAir.y);
+      fogCol.addAssign(fogSun.mul(beam).mul(smoothstep(35.0, 140.0, vd)).mul(0.32));
+    }
+    return { D_GGX, smithViewRoot, V_SmithGGX, F_Schlick, CLOUD_HI, cloudFBM, cloudShadow, updateWeather, dryFilm, valleyLayer, scatter };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { pbr });

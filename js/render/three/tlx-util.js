@@ -287,8 +287,136 @@ const TLXUtil = (function () {
     return true;
   }
 
+  // Art-directed bearings in the circuit's XZ space (degrees from +X towards +Z),
+  // not meteorological records. Direction, drift heading, relative speed, cloud
+  // relief, valley mist, city bias. Each circuit keeps its horizon as weather turns.
+  const horizons = {
+    abudhabi: [26, 145, 0.73, 0.32, 0.18, 0.95],
+    albert_park: [105, 212, 1.08, 0.54, 0.56, 0.63],
+    anderstorp: [188, 352, 0.87, 0.28, 0.75, 0.24],
+    bahrain: [247, 117, 1.21, 0.28, 0.16, 0.47],
+    baku: [242, 310, 1.43, 0.38, 0.38, 0.95],
+    brands_hatch: [295, 21, 1.06, 0.72, 0.85, 0.30],
+    buddh: [40, 330, 0.83, 0.49, 0.70, 0.41],
+    buenos_aires: [220, 170, 1.14, 0.55, 0.52, 0.59],
+    catalunya: [81, 227, 1.06, 0.54, 0.36, 0.45],
+    cota: [230, 17, 1.28, 0.92, 0.29, 0.44],
+    dijon: [99, 340, 1.17, 0.46, 0.65, 0.27],
+    donington: [46, 211, 1.28, 0.58, 0.78, 0.36],
+    estoril: [175, 23, 1.47, 0.39, 0.59, 0.45],
+    fuji: [317, 67, 0.78, 0.64, 0.98, 0.23],
+    hockenheim: [290, 185, 0.83, 0.52, 0.79, 0.46],
+    hungaroring: [64, 123, 0.96, 0.48, 0.61, 0.42],
+    imola: [240, 202, 0.81, 0.58, 0.80, 0.39],
+    indianapolis: [168, 23, 1.19, 0.38, 0.47, 0.71],
+    interlagos: [125, 258, 1.16, 0.88, 0.69, 0.94],
+    istanbul: [268, 96, 1.25, 0.58, 0.52, 0.50],
+    jacarepagua: [300, 142, 0.89, 0.85, 0.76, 0.62],
+    jeddah: [185, 315, 1.36, 0.36, 0.42, 0.98],
+    jerez: [32, 167, 1.11, 0.45, 0.34, 0.41],
+    korea: [105, 63, 0.81, 0.59, 0.92, 0.41],
+    kyalami: [322, 232, 1.09, 0.91, 0.28, 0.39],
+    madrid: [222, 19, 0.91, 0.39, 0.32, 0.84],
+    magny_cours: [136, 312, 1.12, 0.56, 0.61, 0.32],
+    mexico: [274, 152, 0.77, 0.73, 0.69, 0.88],
+    miami: [47, 246, 1.13, 0.96, 0.53, 0.98],
+    monaco: [202, 81, 0.66, 0.40, 0.44, 1.00],
+    mont_tremblant: [304, 74, 0.74, 0.70, 0.95, 0.24],
+    montreal: [164, 238, 1.19, 0.62, 0.60, 0.84],
+    monza: [254, 32, 0.66, 0.43, 0.91, 0.40],
+    mosport: [84, 222, 1.21, 0.70, 0.76, 0.25],
+    mugello: [212, 91, 0.81, 0.66, 0.79, 0.22],
+    nurburgring: [11, 191, 1.13, 0.68, 1.00, 0.28],
+    okayama: [158, 105, 0.64, 0.45, 0.87, 0.26],
+    paul_ricard: [148, 127, 1.61, 0.29, 0.27, 0.43],
+    portimao: [247, 358, 1.38, 0.63, 0.47, 0.26],
+    qatar: [333, 100, 1.06, 0.24, 0.21, 0.62],
+    redbull: [140, 213, 0.73, 0.82, 0.93, 0.31],
+    sepang: [58, 195, 1.26, 1.00, 0.88, 0.38],
+    shanghai: [192, 58, 0.83, 0.37, 0.92, 0.80],
+    silverstone: [66, 210, 1.52, 0.68, 0.53, 0.30],
+    singapore: [311, 181, 1.37, 0.89, 0.74, 1.00],
+    sochi: [212, 279, 0.87, 0.53, 0.80, 0.71],
+    spa: [255, 38, 0.92, 0.72, 1.00, 0.16],
+    suzuka: [112, 234, 1.31, 0.61, 0.64, 0.42],
+    vegas: [260, 166, 0.85, 0.68, 0.12, 1.00],
+    watkins_glen: [19, 161, 0.96, 0.72, 0.87, 0.19],
+    zandvoort: [96, 5, 1.68, 0.41, 0.79, 0.30],
+    zolder: [285, 210, 0.95, 0.55, 0.74, 0.48],
+  };
+
+  function createWeather(G) {
+    const { clamp } = G;
+    // The view and all probe faces read one record. No uniforms, tuner slots or
+    // physics state are stored on the track. Only a circuit change allocates.
+    // Retiring a world must not keep its meshes reachable through this cache.
+    const styles = new WeakMap();
+    let style, adapted = 1;
+    const cellPoint = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };
+    function weatherStyle(localShowers) {
+      const track = G.track;
+      if (!track || !track.def) return null;
+      const cached = styles.get(track);
+      if (style !== cached) adapted = 1;
+      if (cached) style = cached;
+      else {
+        const row = horizons[track.def.id] || [0, 22, 1, 0.5, 0.5, 0.4];
+        const angle = row[0] * Math.PI / 180, wind = row[1] * Math.PI / 180;
+        const heights = [];
+        if (track.py) for (let i = 0; i < track.n; i += Math.max(1, Math.floor(track.n / 128))) heights.push(track.py[i]);
+        heights.sort((a, b) => a - b);
+        style = {
+          bearingX: Math.cos(angle), bearingZ: Math.sin(angle),
+          windX: 0.003 * row[2] * Math.cos(wind), windZ: 0.003 * row[2] * Math.sin(wind),
+          offsetX: 1.7 * Math.cos(wind + angle), offsetZ: 1.7 * Math.sin(wind - angle),
+          mistBase: heights[heights.length >> 2] || 0, mist: row[4], glow: row[5], form: row[3],
+          shaft: 0, front: 0, curtain: 0, curtainX: 0, curtainZ: 0, shoulder: 0,
+        };
+        styles.set(track, style);
+      }
+      const s = style, sky = G.frameSky;
+      const storm = sky.stormFront || 0, rain = sky.rainBand || 0;
+      s.front = storm * (0.55 + 0.45 * s.form);
+      s.curtain = rain * (0.26 + 0.19 * s.mist + 0.48 * s.front);
+      s.curtainX = s.bearingX;
+      s.curtainZ = s.bearingZ;
+      // A localized shower may be far from the viewer. Project its centre into
+      // world space, fading out overhead where a horizontal direction is undefined.
+      const arc = G.weatherArc, cell = arc && arc.cell;
+      if (cell && !localShowers) s.curtain = 0;
+      else if (cell && cell.total > 0 && track.n && G.camEye && typeof RainCells !== "undefined") {
+        const f = cell.c0 + cell.v * arc.t / cell.total;
+        Tracks.sample(track, f * track.total, cellPoint);
+        const x = cellPoint.p[0] - G.camEye[0], z = cellPoint.p[2] - G.camEye[2];
+        const dist = Math.hypot(x, z);
+        if (dist > 1) { s.curtainX = x / dist; s.curtainZ = z / dist; }
+        s.curtain *= RainCells.strength(cell, f, arc.t) * clamp((dist - 40) / 220, 0, 1);
+      }
+      const cover = sky.cloud || 0;
+      s.shaft = sky.stars ? 0 : (0.4 + 0.6 * s.mist) * 4 * cover * (1 - cover);
+      s.shoulder = 0.035 * s.form + 0.045 * rain + 0.035 * s.front;
+      return s;
+    }
+
+    // Meter the onboard view from the key direction and the actual shelter
+    // volume. No readback, no response to lightning, no history across cuts.
+    function eyeGain(dt, active, sunlight, sheltered) {
+      const a = G.camEye, b = G.camTgt;
+      if (!active || !a || !b || !style) return (adapted = 1);
+      if (G._ltFlash > 0) return adapted;
+      const x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2], sun = G.frame.sunDir;
+      const facing = (x * sun[0] + y * sun[1] + z * sun[2]) / Math.max(0.001, Math.hypot(x, y, z));
+      const glare = sunlight * clamp((facing - 0.72) / 0.28, 0, 1);
+      const target = sheltered ? 1.16 : 1 + style.front * 0.045 - glare * 0.065;
+      adapted += (target - adapted) * (1 - Math.exp(-clamp(dt, 0, 0.1) * (target < adapted ? 4 : 1.6)));
+      return adapted;
+    }
+
+    return { weatherStyle, eyeGain };
+  }
+
   return {
-    pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn, installUboRangeMerge,
+    createWeather, pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn, installUboRangeMerge,
     storageGet, latchOn, latchUnless1, latchTri, parseForceHw, webkitGlLatchActive, parseChunkMergeLevels, parseMirMips,
     parseLampStatic, parseScene11, parseCsmDither, gfxFeature, gfxOption, isWebGPU, isWebGPUBackend,
   };
