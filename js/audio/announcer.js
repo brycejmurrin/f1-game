@@ -132,7 +132,9 @@ var Announcer = (function () {
     function captionDone() { if (typeof Captions !== "undefined" && Captions.announcerDone) Captions.announcerDone(); }
     // #10159 V2: speak()'s budget timer. A read that ended on its own must not leave it to stop() a later one.
     let budget = null;
+    let captionTimer = null;   // the next line of a captions-only read; null when none is running
     function stop() {
+      clearTimeout(captionTimer); captionTimer = null;
       clearTimeout(budget); budget = null;
       if (recorded) recorded.stop();
       wrapGen++;               // a wrap-up still waiting for the radio is retired too
@@ -342,16 +344,43 @@ var Announcer = (function () {
      * preview() (the editor's PLAY) and sample() do not land: an author
      * pressing PLAY wants to hear the read, not sit through the gap. */
     const LAND_MS = 600;
+    /* SOUND OFF, CAPTIONS ON: the read as text, on the clock the voice would have
+     * kept (#16214 m1). CAPTIONS OFF and SPOKEN ONLY run no read. No synth,
+     * no duck: nothing is on air. */
+    const captionOnly = () => !RadioVoice.audioOn(G) && typeof Captions !== "undefined" && !!Captions.onAnnouncerLine && G.store.get("captions", "on") === "on";
+    function captionRead(parts, budgetMs, landLast) {
+      stop();
+      const gen = generation, tune = G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL);
+      const ms = (line) => seconds(line, (tune && tune.rate) || 1) * 1000;
+      const last = parts.length - 1;
+      const landAt = landLast && budgetMs > 0 && last > 0 ? Date.now() + budgetMs - ms(parts[last]) - LAND_MS : 0;
+      let i = 0;
+      const next = () => {
+        if (gen !== generation) return;
+        if (i > last) { stop(); return; }   // a finished read clears its caption
+        const wait = i === last && landAt ? landAt - Date.now() : 0;
+        if (wait > 0) { captionTimer = setTimeout(next, wait); return; }
+        const line = parts[i++];
+        Captions.onAnnouncerLine(line, false);
+        captionTimer = setTimeout(next, ms(line) + GAP_S * 1000);
+      };
+      next();
+      if (budgetMs > 0) budget = setTimeout(stop, budgetMs);
+      return true;
+    }
     function speak(lines, budgetMs, landLast, options) {
       // MASTER SOUND gates this like everything else. speechSynthesis is not in
       // the WebAudio graph, so nothing else silences it — a player who turned
       // sound off and then heard a voice would have found a bug, not a feature.
       // A hidden tab too: speechSynthesis would speak unseen (and iOS synthesis then breaks until reload).
-      if (!RadioVoice.canSpeak({ soundOn: RadioVoice.audioOn(G), hidden: typeof document !== "undefined" && document.hidden })) return false;
+      // With CAPTIONS ON, a muted read still runs as text; an audition (PLAY, TEST) is for the ear and stays refused.
+      const muted = captionOnly() && !(options && options.allowPaused);
+      if (!RadioVoice.canSpeak({ soundOn: muted || RadioVoice.audioOn(G), hidden: typeof document !== "undefined" && document.hidden })) return false;
       const parts = (Array.isArray(lines) ? lines : [lines])
         .map((l) => { const t = String(l == null ? "" : l); return RadioVoice.speakable ? RadioVoice.speakable(t) : t; })
         .filter(Boolean);
       if (!parts.length) return false;
+      if (muted) return captionRead(parts, budgetMs, landLast);
       if (recorded && recordedOn()) {
         if (G.radio.stop) G.radio.stop();
         stop();
@@ -449,7 +478,7 @@ var Announcer = (function () {
        *  the caller can tell "off" from "spoke" without reading storage. */
       play(info, budgetMs) {
         if (!on || (budgetMs != null && budgetMs < 0)) return false;   // a flyby with no room for it
-        return speak(scriptFor(info, recordedOn() ? 0 : budgetMs), budgetMs, true);
+        return speak(scriptFor(info, recordedOn() && !captionOnly() ? 0 : budgetMs), budgetMs, true);
       },
       /** The editor's PLAY button: speaks regardless of the player's toggle,
        *  because pressing play in an authoring panel IS the consent. Master
@@ -461,16 +490,17 @@ var Announcer = (function () {
       sample() { return speak([(RadioVoice.SAMPLE && RadioVoice.SAMPLE[CHANNEL]) || "Welcome to Apex 26."], 0, false, { allowPaused: true }); },
       scriptFor,
       /** How long the WHOLE read of `info` takes, in ms, at this channel's
-       *  tune — 0 when nothing will be said (announcer or sound off). The
+       *  tune — 0 when nothing will be said or captioned. The
        *  loading screen stretches a real race's flyby to it (flyMsFor), so the
        *  race-so-far read is said in full rather than fitted down to 24 s. */
       readMs(info) {
         const level = recorded && recordedOn() && G.radio.volume ? G.radio.volume(CHANNEL) : volume();
-        if (!RadioVoice.canSpeak({ soundOn: RadioVoice.audioOn(G), enabled: on, volume: level })) return 0;
+        const muted = captionOnly();   // read as text: the flyby still needs its length
+        if (!RadioVoice.canSpeak({ soundOn: muted || RadioVoice.audioOn(G), enabled: on, volume: muted ? 1 : level })) return 0;
         try {
           const tune = (G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL)) || { rate: 1 };
           const lines = script(factsFor(info), 0, tune.rate || 1);
-          if (recorded && recordedOn()) {
+          if (!muted && recorded && recordedOn()) {
             return recorded.readMs(lines.map((l) => RadioVoice.speakable(l)));
           }
           return Math.round(lines.reduce((n, l) => n + (seconds(l, tune.rate || 1) + GAP_S) * 1000, 0) + LAND_MS);   // GAP_S: the pause between chained lines
@@ -482,7 +512,7 @@ var Announcer = (function () {
       /** Is a read in progress — a line on air, or the hold before the last
        *  one? The loading screen's radio check waits on this: the two share
        *  one speechSynthesis, and RadioVoice's say() cancels it. */
-      speaking: () => !!speaking || !!(recorded && recorded.speaking()),
+      speaking: () => !!speaking || captionTimer != null || !!(recorded && recorded.speaking()),
       setEnabled(b) { on = !!b; try { G.store.set("announcer", on); } catch (_) { /* storage refused */ } if (!on) stop(); },
       available: () => true,
     };

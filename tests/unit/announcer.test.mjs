@@ -855,6 +855,70 @@ test("recorded captions start with scheduled speech, once, using its actual adap
   assert.equal(f.loading.hidden, false);
 });
 
+// #16214 m1: SOUND off with captions ON is a player who reads the announcer. speak() refused before any caption path.
+for (const source of ["device voice", "recorded pack"]) {
+  test(`SOUND off, CAPTIONS on: every line is captioned in turn and nothing is voiced (${source}, #16214 m1)`, () => {
+    const f = recordedCaptions(), ducks = [];
+    f.setRecorded(source === "recorded pack");
+    f.context.GameAudio = { setRadioDuck: (on) => ducks.push(on) };
+    f.G.soundOn = false;
+    const want = Array.from(f.A.script(info(), 24000), (l) => f.RV.speakable(l));
+    assert.equal(f.ann.play(info(), 24000), true);
+    assert.deepEqual(f.emitted.map((r) => r.text), want.slice(0, 1), "one line at a time, not the script at once");
+    assert.equal(f.loading.hidden, false);
+    assert.equal(f.ann.speaking(), true, "a read is in progress");
+    f.clock.tick(23000);
+    assert.deepEqual(f.emitted.map((r) => r.text), want, "the whole script, in order, before the flyby ends");
+    assert.equal(f.parts.text.textContent, want.at(-1));
+    f.clock.tick(1000);
+    assert.deepEqual([f.loading.hidden, f.ann.speaking()], [true, false], "a finished read clears its caption");
+    assert.equal(f.emitted.length, want.length, "nothing repeats");
+    assert.deepEqual([f.spoken.length, f.synth.calls.filter((c) => c.m === "speak").length, ducks.filter(Boolean).length], [0, 0, 0], "no clip, no synth, no duck");
+  });
+}
+
+test("SOUND off: the results read is captioned too; SPOKEN ONLY, captions OFF, a hidden tab, the ANNOUNCER switch and TEST stay silent (#16214 m1)", () => {
+  const run = (set, start = (f) => f.ann.play(info(), 24000)) => {
+    const f = recordedCaptions();
+    f.setRecorded(false); f.G.soundOn = false;
+    set(f); start(f); f.clock.tick(30000);
+    assert.equal(f.ann.speaking(), false);
+    return f.emitted.length;
+  };
+  const order = [{ name: "Lando Norris", isPlayer: true, finPos: 1, gridPos: 2, finishT: 100, lap: 5, best: 80 }, { name: "Max Verstappen", finPos: 2, finishT: 103, lap: 5, best: 81 }];
+  assert.ok(run(() => {}, (f) => f.ann.wrapUp(order, info())) > 0, "wrap-up");
+  assert.equal(run((f) => f.captions.setMode("spoken")), 0, "SPOKEN ONLY: nothing was spoken");
+  assert.equal(run((f) => f.captions.setMode("off")), 0, "captions OFF");
+  assert.equal(run((f) => { f.document.hidden = true; }), 0, "hidden tab");
+  assert.equal(run((f) => f.ann.setEnabled(false)), 0, "ANNOUNCER off");
+  assert.equal(run(() => {}, (f) => { assert.equal(f.ann.sample(), false); assert.equal(f.ann.preview(info()), false); }), 0, "TEST and PLAY are auditions");
+});
+
+test("SOUND off, CAPTIONS on: readMs gives the flyby the read's length; captions off or SPOKEN ONLY need none (#16214 m1)", () => {
+  for (const recorded of [false, true]) {
+    const f = recordedCaptions();
+    f.setRecorded(false);
+    const voiced = f.ann.readMs(info());
+    f.setRecorded(recorded); f.G.soundOn = false;
+    assert.ok(voiced > 0);
+    assert.equal(f.ann.readMs(info()), voiced, "the text runs on the device voice's clock, pack or not");
+    for (const mode of ["off", "spoken"]) {
+      f.captions.setMode(mode);
+      assert.equal(f.ann.readMs(info()), 0, mode);
+      assert.equal(f.ann.play(info(), 24000), false, mode + ": no invisible read holds the channel");
+    }
+  }
+});
+
+test("SOUND off: stop() ends a captions-only read where it stands (#16214 m1)", () => {
+  const f = recordedCaptions();
+  f.setRecorded(false); f.G.soundOn = false;
+  f.ann.play(info(), 24000);
+  f.ann.stop();
+  f.clock.tick(30000);
+  assert.deepEqual([f.emitted.length, f.loading.hidden, f.ann.speaking()], [1, true, false]);
+});
+
 test("recorded closing captions wait for the reserved audio cue and stale callbacks cannot caption a replacement", async () => {
   const f = recordedCaptions();
   f.a.play(["opening", "closing"], 5000, true);

@@ -1,0 +1,1 @@
+Fixed: With SOUND off and CAPTIONS on, the announcer's lines now show as text on the loading screen. Turning TRACK LIMITS off in a race lets the TYRES card drop back to its own place straight away. Picking SUNSET → NIGHT after the ENDURANCE preset lights CUSTOM instead of leaving ENDURANCE lit.
