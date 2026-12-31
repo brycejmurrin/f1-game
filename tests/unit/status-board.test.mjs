@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { uncovered, main as boardMain } from "../../tools/ci/status-board.mjs";
 const main = (args, opts) => boardMain(args, { admission: () => ({ ledger: { launches: new Map() } }), ...opts });
-import { COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { quietDraft, COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -106,12 +106,78 @@ test("admitOf: clamp(round(2 h × R) − landQ − activeDrafts, 0, 5); parked d
   const land = (k) => Array.from({ length: k }, (_, i) => ({ number: 100 + i, land: true }));
   const draft = (k, lease = "live") => Array.from({ length: k }, (_, i) => ({ number: 200 + i, draft: true, lease }));
   // The 2026-12-03 evening (review #8502 item 2): ~5.4 merges/h, 18 queued → no launch.
-  assert.deepEqual(admitOf({ board: [...land(10), ...draft(8)], merged: merges(32), now: NOW }), { admit: 0, rate: 5.3, landQ: 10, activeDrafts: 8 });
+  assert.deepEqual(admitOf({ board: [...land(10), ...draft(8)], merged: merges(32), now: NOW }), { admit: 0, rate: 5.3, landQ: 10, activeDrafts: 8, skipped: [] });
   assert.equal(admitOf({ board: draft(3), merged: merges(18), now: NOW }).admit, 3, "round(6) − 3");
   assert.equal(admitOf({ board: draft(1), merged: merges(60), now: NOW }).admit, 5, "capped at 5");
   assert.equal(admitOf({ board: [...draft(3), ...draft(4, "parked")], merged: merges(18), now: NOW }).admit, 3, "parked drafts leave the count");
   assert.equal(admitOf({ board: [{ number: 1, ci: "failure" }], merged: [], now: NOW }).admit, 1, "nothing queued, no merges: 1 restarts the pipe");
   assert.equal(admitOf({ board: draft(1), merged: [], now: NOW }).admit, 0, "a queued draft with no merges admits none");
+});
+
+// #16210 (retro #16195 row 1): nine drafts nobody worked on held `admit 0` for 1 h 40 min on 2026-12-31.
+const iso = (min) => new Date(NOW - min * 60e3).toISOString();
+const quiet = (o = {}) => ({ number: 300, draft: true, lease: "lapsed", owner: "codex:t1", leaseUntil: iso(30), headAt: iso(61), comments: [], ...o });
+const nineOf = (o) => Array.from({ length: 9 }, (_, i) => quiet({ number: 300 + i, ...o }));
+const sixLanding = Array.from({ length: 6 }, (_, i) => ({ number: 100 + i, land: true }));
+const nineAdmit = (o, sessions = []) => admitOf({ board: [...sixLanding, ...nineOf(o)], sessions, merged: merges(41), now: NOW });
+
+test("admitOf: nine quiet drafts, 6 landing and 6.8 merges/h admit 5 and are named; live or unread owners admit 0 (#16210)", () => {
+  const numbers = nineOf().map((r) => r.number);
+  const cloud = { owner: "cloud:session_quiet01", lease: "live", leaseUntil: iso(-60) };
+  const listed = (o) => [{ id: "session_quiet01", ...o }];
+  assert.deepEqual(nineAdmit(), { admit: 5, rate: 6.8, landQ: 6, activeDrafts: 0, skipped: numbers });
+  for (const owner of ["-", "none", "released cloud:session_quiet01", "<host>:<session>"]) assert.equal(nineAdmit({ owner, leaseUntil: null }).admit, 5, `no owner: ${owner}`);
+  assert.equal(nineAdmit({ lease: "live", leaseUntil: iso(-60) }).admit, 5, "a foreign lease ahead, but quiet an hour (#11975)");
+  assert.equal(nineAdmit(cloud, listed({ status: "archived" })).admit, 5, "a dead Claude owner");
+  assert.equal(nineAdmit({ ...cloud, leaseUntil: iso(5) }, listed({ status_bucket: "completed" })).admit, 5, "an idle Claude owner whose lease lapsed");
+  for (const [why, o, sessions] of [
+    ["a live lease", cloud, listed({ status_bucket: "completed" })],
+    ["a working session", { ...cloud, leaseUntil: iso(5) }, listed({ status_bucket: "working" })],
+    ["a session not in the saved list", { ...cloud, leaseUntil: iso(5) }],
+    ["a session whose status was not saved", { ...cloud, leaseUntil: iso(5) }, listed({ status_bucket: "" })],
+    ["an adoption the owner line does not show yet", { adoptedUnleased: "cloud:session_new01" }],
+    ["an owner line that does not parse", { owner: "`cloud:session_quiet01`" }],
+    ["a recent owner comment", { comments: [{ body: "codex:t1 still on it", created_at: iso(10) }] }],
+    ["a head under an hour old", { headAt: iso(59) }],
+    ["an unread head", { headAt: null }],
+    ["unread comments", { comments: undefined }],
+    ["an unread owner", { owner: undefined }],
+    ["an ownership read error", { ownershipReadError: "HTTP 502", lease: "unknown" }],
+    ["a row read error", { readError: "HTTP 502" }],
+  ]) assert.deepEqual(nineAdmit(o, sessions), { admit: 0, rate: 6.8, landQ: 6, activeDrafts: 9, skipped: [] }, why);
+  assert.equal(quietDraft(quiet({ draft: false }), { now: NOW }), false, "drafts only");
+  assert.deepEqual(admitOf({ board: [quiet({ lease: "parked" })], now: NOW }).skipped, [], "a parked draft was never counted");
+});
+
+test("launchVerdict: quiet drafts take no in-flight slot and are named (#16210)", () => {
+  const v = launchVerdict({ tipState: "success", board: [...sixLanding, ...nineOf()], batches: many(12), merged: merges(41), now: NOW });
+  assert.deepEqual(v[0], ["go", "Launch 5 batch workers (admit 5 = round(2 h × 6.8/h) − 6 landing − 0 active drafts, 9 quiet drafts skipped: #300 #301 #302 #303 #304 #305 #306 #307 #308; 0 in flight, 12 unclaimed batches)"]);
+  // The saved sessions reach the draft test: a working owner whose lease lapsed keeps its slot.
+  const board = [...sixLanding, ...nineOf({ owner: "cloud:session_quiet01" })], live = [{ id: "session_quiet01", role: "Worker" }];
+  const text = (status_bucket) => launchVerdict({ tipState: "success", board, live: [{ ...live[0], status_bucket }], batches: many(12), merged: merges(41), now: NOW })[0][1];
+  assert.match(text("working"), /^No new workers: admit 0 /);
+  assert.match(text("completed"), /^Launch 5 batch workers /);
+});
+
+test("main reads each draft's head and an old head's comments, and names the skipped drafts (#16210)", async () => {
+  const dir = await tmp(), asked = [];
+  const row = (number, o) => ({ number, title: `d${number}`, draft: true, lease: "lapsed", owner: "codex:t1", leaseUntil: iso(30), sha: `s${number}`, ...o });
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows: [row(1), row(2), row(3), row(4, { lease: "parked" }), row(5), row(6)] }));
+  const at = new Date(NOW); fs.utimesSync(path.join(dir, "pr-board.json"), at, at);
+  const gh = (p) => {
+    asked.push(p);
+    const head = /\/git\/commits\/s(\d)$/.exec(p)?.[1];
+    if (head) return head === "3" ? { error: "HTTP 502" } : { committer: { date: iso(head === "2" ? 5 : 90) } };
+    if (/\/issues\/1\/comments\?/.test(p)) return [];
+    if (/\/issues\/6\/comments\?/.test(p)) return Array.from({ length: 100 }, () => ({ body: "x", created_at: iso(900) }));
+    return listsOnly(p); // #5's comments fail; #6's page is full, so a newer comment may be missing
+  };
+  const lines = [];
+  assert.equal(main(["--dir", dir], { gh, now: NOW, log: (l) => lines.push(l), warn: () => {} }), 0);
+  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 0 landing, 4 active drafts, 1 quiet draft skipped: #1)"]);
+  assert.deepEqual([...new Set(asked.filter((p) => /\/git\/commits\/|\/comments\?/.test(p)).map((p) => p.split("/").slice(3).join("/")))],
+    ["git/commits/s1", "git/commits/s2", "git/commits/s3", "git/commits/s5", "git/commits/s6", "issues/1/comments?per_page=100", "issues/5/comments?per_page=100", "issues/6/comments?per_page=100"]);
 });
 
 test("dedupeTries credits the member PR, not the merge train that re-carries its fragment", () => {
