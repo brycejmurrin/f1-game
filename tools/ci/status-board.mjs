@@ -283,7 +283,7 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
  * cut: no rate) and `boardStale` (pr-board.json older than CARD_STALE_MIN), #15021 R26/R27. Advice only: Bryce's own N wins. Pure.
  */
 /** D-#13312 (#13312): the verdict line for hunters, surveyors and planners, which the queue level never launches. */
-export const ON_REQUEST = "Hunters, surveyors, planners: on request only (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-#13312)";
+export const ON_REQUEST = "Hunters, surveyors, planners: on request (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-#13312); hunters and planners also from the night list, 22:00 to 07:00 Pacific (D-#16076)";
 export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
 export function admitOf({ board = [], reservations = 0, boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
@@ -579,10 +579,10 @@ ${col("Landing", landing, "land.yml merges these")}
 <tr><td>Fixer</td><td class="t">The deploy tip is red. Everything else waits.</td><td>1</td></tr>
 <tr><td>PR owner</td><td class="t">A PR is red or conflicting and its owner is archived.</td><td>1 per PR</td></tr>
 <tr><td>Worker</td><td class="t">Tip green, an unclaimed batch whose merge-order deps have landed, and fewer than ${LAUNCH.inFlightMax} in flight (drafts plus workers still building).</td><td>${LAUNCH.admitMax} a cycle</td></tr>
-<tr><td>Hunter</td><td class="t">On request only: Bryce, or an orchestrator citing a signal (a tip red, a quarantined flaky test, phone telemetry), on a slice no recent hunt covered (D-#13312).</td><td>On request</td></tr>
+<tr><td>Hunter</td><td class="t">On request: Bryce, or an orchestrator citing a signal (a tip red, a quarantined flaky test, phone telemetry), on a slice no recent hunt covered (D-#13312); or the night list (D-#16076).</td><td>On request, 2 a night</td></tr>
 <tr><td>Gardener</td><td class="t">Fewer than ${LAUNCH.huntBelow} batches and nothing red: one structure survey. A carve only on Bryce's ready or decision.</td><td>1 a night</td></tr>
 <tr><td>Architect</td><td class="t">A systemic problem shows up in more than one bug (tonight: cold start, landing speed). Read-only design review, ending in batch rows.</td><td>On request</td></tr>
-<tr><td>Planner</td><td class="t">On request only (D-#13312): Bryce, or an orchestrator citing a signal, for a named hunt staging issue.</td><td>On request</td></tr>
+<tr><td>Planner</td><td class="t">On request (D-#13312): Bryce, or an orchestrator citing a signal, for a named hunt staging issue; or the night list (D-#16076).</td><td>On request, 4 a night</td></tr>
 <tr><td>Surveyor</td><td class="t">On request only (D-#13312): Bryce, or an orchestrator citing a signal (e.g. a UI PR merged since the last gallery).</td><td>On request</td></tr>
 <tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts.</td><td>–</td></tr>
 </tbody></table></div></div>
