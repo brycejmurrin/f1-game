@@ -362,6 +362,7 @@ function bootQuali({ mode, fails, warm, paced }) {
   ctx.loadTrack = () => log.push("loadTrack");
   ctx.makeCars = () => log.push("makeCars");
   ctx.garageBuild = { prepare: () => log.push("fitGrid") };
+  ctx.netPlay = { friendRace: () => false };
   ctx.$ = (id) => map[id];
   ctx.qualiSheet = {
     open() { log.push("open"); map.quali.hidden = false; },

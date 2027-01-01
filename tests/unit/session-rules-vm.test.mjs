@@ -5,8 +5,8 @@
  *   enforced = endRace's verdict: a finished player on one dry compound is disqualified
  * Today the three agree on every row below. The flags are the ones game.js combines by hand (G.practice, G.duel,
  * G.seasonMode, G.session, SeasonCal.stage); #7506 phase 2 (SessionKind) must leave this table byte-identical.
- * Not covered (named, not skipped silently): VS FRIEND recording — endRace's `!netPlay.active()` term cannot be
- * flipped from a VM, and `planned` never reads netPlay; quali and time trial never reach the race settlement, so
+ * Not covered (named, not skipped silently): VS FRIEND, where no reading applies the rule (netPlay.friendRace();
+ * net-two-phones-vm.test.mjs runs it with two games); quali and time trial never reach the race settlement, so
  * only `planned` is pinned for them (a time trial is practice, so it reads false).
  * Run: node --test tests/unit/session-rules-vm.test.mjs   (~25 s, one boot)
  */
