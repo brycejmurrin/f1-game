@@ -82,6 +82,8 @@ body.photo-studio-open { background: var(--bg); }
 #ps-panel #ps-shots { --balance-basis: max(5em, calc((100% - var(--gap)) / 3)); }
 #ps-panel #ps-shots > button { padding-inline: calc(var(--gap) / 3); min-width: min-content; }
 #ps-panel button:not(.bigbtn):not([data-step]) { min-height: var(--tap); padding: calc(var(--gap) * .5) var(--gap); font-size: var(--fs-micro); }
+/* DELETE? and REPLACE OLDEST? wait for a second press: the house armed fill (#16657). */
+#ps-panel button.armed { color: var(--text); border-color: var(--red); background: var(--armed-fill); }
 /* Base file-button rule BEFORE the pointer:coarse floor below: same specificity, so it must come first or it resets --tap-paint to --tap-min. */
 #ps-panel input[type="file"]::file-selector-button { min-height: var(--tap-min); margin-inline-end: calc(var(--gap) * .5); font-family: inherit; color: var(--text); background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-sm); }
 /* Fine pointer: setting-row ‹ › steppers and selects meet the comfortable --tap floor too (#3337); coarse stays on --tap-paint below. */
