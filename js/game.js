@@ -7001,9 +7001,6 @@ function installRaceEntrySoften() {
 // safe mode), so on desktop a GPU reset leaves nothing behind and the knob —
 // which IS persisted, in the tuner store — comes straight back on at the next
 // boot into the same configuration that just killed the context.
-// D4 / perf hunt 3 R7 — dry-DAY SSR gate, read once (po.reflect in render()). DEFAULT OFF until
-// the three + glx A/B: the march it skips carries a blend weight under 1/64 — small, not zero.
-const _ssrDayGate = (() => { try { return localStorage.getItem("apex26.ssrDayGate") === "1"; } catch (_) { return false; } })();
 let _perChunkOff = false;
 try { _perChunkOff = LoopHealth.gfxLatch.held("perChunkOff"); } catch (_) { /* No storage (Safari private mode): the latch is unreadable, so the feature stays governed by the tier gate alone — the same fallback _envProbeOff takes two lines up. */ }
 // Hoisted material-option objects for drawWorldMeshes — the function runs up to
@@ -8589,8 +8586,8 @@ function render(dt) {
   // D4 (hunt 1) / R7 (hunt 3): a dry DAY whose largest road-SSR blend weight (hunt 1: 0.204 x the knob,
   // 0.0143 at 0.07) cannot reach 1/64 skips the 24+4-step march on EVERY backend — po.reflect is the
   // one input GLX, TLX and WGX read. Keyed on the weight, so a tuner above ~0.077 brings it back;
-  // dry night (neon sheen) and car-paint SSR (po.carReflect) are untouched. apex26.ssrDayGate=1.
-  const _ssrPo = (_ssr * 0.204 < 1 / 64 && (PerfGov.tier() >= 2 || (_ssrDayGate && !frame.lights && (frame.wetness || 0) <= 0.01))) ? 0 : _ssr;
+  // dry night (neon sheen), a wet road and car-paint SSR (po.carReflect) are untouched. Every tier (#16428).
+  const _ssrPo = (_ssr * 0.204 < 1 / 64 && (PerfGov.tier() >= 2 || (!frame.lights && (frame.wetness || 0) <= 0.01))) ? 0 : _ssr;
   // Perf: skip the SSAO pass (+ its two blur passes) at NIGHT. Night ambient is
   // near-black, so the AO darkening is invisible anyway — and night street grids
   // are where the frame budget is tightest. Gate on key BRIGHTNESS, not sunDir.y:

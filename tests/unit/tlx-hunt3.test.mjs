@@ -4,7 +4,7 @@
  * A unit test of a backend is not evidence it runs: the follow-up is gfx-probe + gpu-census.yml (macos).
  *   R4  no env cube target / sampler while TLX is opted out of the live env probe
  *   R3  active post chains retain the porous/road SSR receiver tag at every user tier
- *   R7  dry-day SSR gate on po.reflect (game.js, every backend), behind apex26.ssrDayGate (default OFF)
+ *   R7  dry-day SSR gate on po.reflect (game.js, every backend, every tier: #16428)
  *   R9  the particle / rain stream wraps the producer's array instead of copying it per upload
  *   R13 the chunk-cull scratch list keeps its backing store; refuseTab is minted once per renderer
  *   R6  pooled wrappers hang off a pool root listing only this pass's draws
@@ -345,27 +345,34 @@ test("R3: tlx.js sets the ssrTag MRT only on a tagged chain (present + warm), an
   assert.match(TLX.slice(b, b + 1200), /_tagSwap\(\);/, "begin() runs the swap before the scene records");
 });
 
-test("R7: the dry-day SSR gate zeroes po.reflect only on a dry day below the 1/64 weight, and only when armed", () => {
+// The SHIPPED strength for a circuit's session: the LT knob default under the preset layers.
+const _ssrLt = (() => {
+  const c = vm.createContext({ console }); c.window = c;
+  vm.runInContext(read("js/lighting/presets.js"), c, { filename: absSrc("js/lighting/presets.js") });
+  return (track, tod, wx, id, def) => c.LightPresets[`${track}|${tod}|${wx}`]?.[id] ?? c.LightPresets["*"]?.[id] ?? def;
+})();
+test("R7 (#16428): a dry day whose road reflection cannot reach 1/64 skips the march at every tier", () => {
   const G = gameSource();
   const m = G.match(/^ {2}const _ssrPo = (.+);$/m);
   assert.ok(m, "the gated po.reflect input moved — check this test, not the code");
-  const gateT = new Function("_ssrDayGate", "frame", "_ssr", "PerfGov", `"use strict"; return ${m[1]};`);
-  const gate = (armed, frame, ssr, tier = 0) => gateT(armed, frame, ssr, { tier: () => tier });
+  const gateT = new Function("frame", "_ssr", "PerfGov", `"use strict"; return ${m[1]};`);
+  const gate = (frame, ssr, tier = 0) => gateT(frame, ssr, { tier: () => tier });
   const day = { lights: false, wetness: 0 }, night = { lights: true, wetness: 0 }, wet = { lights: false, wetness: 0.4 };
-  assert.equal(gate(false, day, 0.07), 0.07, "default OFF: today's value");
-  assert.equal(gate(true, day, 0.07), 0, "shipped 0.07: weight 0.0143 < 1/64 -> skipped");
-  assert.equal(gate(true, day, 0.074), 0, "the presets' 0.074 -> skipped");
-  assert.equal(gate(true, day, 0.1), 0.1, "baku's 0.1 (weight 0.0204) keeps the march");
-  assert.equal(gate(true, night, 0.08), 0.08, "dry night neon sheen untouched");
-  assert.equal(gate(true, wet, 0.05), 0.05, "a wet road never gates at tier 0");
+  const monza = _ssrLt("monza", "day", "dry", "ssrDryDay", 0.07), baku = _ssrLt("baku", "day", "dry", "ssrDryDay", 0.07);
+  const monaco = _ssrLt("monaco", "day", "dry", "ssrDryDay", 0.07);
+  assert.ok(monza > 0 && monza < 0.0765, `monza's shipped dry-day sheen ${monza} is positive and under the threshold`);
+  assert.equal(gate(day, monza), 0, "Monza, dry day, tier 0: off");
+  assert.equal(gate(day, baku), baku, "Baku, dry day: on");
+  assert.equal(gate(day, monaco), monaco, "Monaco, dry day: on");
+  assert.ok(baku > 0 && monaco > 0);
+  assert.equal(gate(night, 0.08), 0.08, "dry night neon sheen untouched");
+  assert.equal(gate(night, 0.014), 0.014, "a faint dry-night sheen is not a dry day");
+  assert.equal(gate(wet, 0.05), 0.05, "a wet road never gates at tier 0");
   // Tier >= 2 (phone MEDIUM): a near-dry wet frame whose blend weight cannot reach 1/64 skips the march.
-  assert.equal(gate(false, { lights: false, wetness: 0.02 }, 0.02 * 1.28, 2), 0, "drying road at tier 2: invisible, skipped");
-  assert.equal(gate(false, wet, 0.4 * 1.28, 2), 0.4 * 1.28, "a properly wet road keeps its mirror at tier 2");
-  assert.equal(gate(false, wet, 0.02, 0), 0.02, "tier 0 never applies the weight gate unless armed");
+  assert.equal(gate({ lights: false, wetness: 0.02 }, 0.02 * 1.28, 2), 0, "drying road at tier 2: invisible, skipped");
+  assert.equal(gate(wet, 0.4 * 1.28, 2), 0.4 * 1.28, "a properly wet road keeps its mirror at tier 2");
   assert.match(G, /PostCommon\.roadReflection\(po, frame\.wetness \|\| 0, _ssrPo, PerfGov\.tier\(\), PerfGov\.autoTier\(\),\s*_roadReflectionTransition,/, "the shared policy consumes the gated strength for every backend");
   assert.doesNotMatch(G, /po\.carReflect = [^;]*_ssrPo/, "car-paint SSR is not gated");
-  assert.match(G, /const _ssrDayGate = \(\(\) => \{ try \{ return localStorage\.getItem\("apex26\.ssrDayGate"\) === "1"; \}/,
-    "armed only by an explicit apex26.ssrDayGate=1");
 });
 
 // R9: the particle stream (rain rides in the alpha group) wraps the producer's array instead of copying it.
