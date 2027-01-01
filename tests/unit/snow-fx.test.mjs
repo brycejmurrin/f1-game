@@ -181,7 +181,7 @@ function field(snow) {
 }
 const quads = (a) => { const q = []; for (let p = 0; p + 60 <= a.length; p += 60) q.push(a.subarray(p, p + 60)); return q; };
 const near = (a, b) => Math.abs(a - b) < 1e-6;
-const isRain = (q) => near(q[5], 0.69) && near(q[6], 0.78) && near(q[7], 0.91);
+const isRain = (q) => q[5] > 0.68 && near(q[6] / q[5], 0.78 / 0.69) && near(q[7] / q[5], 0.91 / 0.69);   // the rain hue; a stopped car's streak is brighter (#16464)
 const lenOf = (q) => { let m = 0; for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) m = Math.max(m, Math.hypot(q[i * 10 + 2] - q[j * 10 + 2], q[i * 10 + 3] - q[j * 10 + 3], q[i * 10 + 4] - q[j * 10 + 4])); return m; };   // the quad's diagonal
 
 test("while fall > 0 the field emits flakes, never a rain streak; a parked flake is round, at speed it streaks", () => {
