@@ -84,3 +84,45 @@ test("suzuka-crossover-deck soffit seats under the upper ribbon", () => {
     `deck top ${deck.ymax.toFixed(2)} must sit under upper ${upperY.toFixed(2)} (gap ${gap.toFixed(2)})`,
   );
 });
+
+// Lateral distance from the road edge to the nearest thing DRAWN at car height on `side` of node k.
+function drawnFace(track, k, side) {
+  const { pos, idx } = track.propsGeo, { px, py, pz, rx, rz, tx, tz } = track;
+  let best = Infinity;
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i] * 3;
+    if (Math.abs(pos[a] - px[k]) + Math.abs(pos[a + 2] - pz[k]) > 60) continue;
+    const v = [0, 1, 2].map((j) => {
+      const q = idx[i + j] * 3, x = pos[q] - px[k], z = pos[q + 2] - pz[k];
+      return [x * tx[k] + z * tz[k], side * (x * rx[k] + z * rz[k]) - track.hw[k], pos[q + 1] - py[k]];
+    });
+    const ys = v.map((p) => p[2]);
+    if (Math.min(...ys) > 1 || Math.max(...ys) < 0.4) continue;
+    for (let e = 0; e < 3; e++) {
+      const p = v[e], q = v[(e + 1) % 3];
+      if ((p[0] < 0) === (q[0] < 0)) continue;
+      const lat = p[1] + (q[1] - p[1]) * p[0] / (p[0] - q[0]);
+      if (lat > -2) best = Math.min(best, lat);
+    }
+  }
+  return best;
+}
+
+// #16383 row 2: `bridges` raises only the road. The driving limit ran 10-16 m out over a road surface
+// that ends at 9 m, so a car hung in the air, and tyre walls on the ground 4-13 m below stopped it.
+test("suzuka flyover: both edges are walled by a drawn parapet from 4746 to 5106 m", () => {
+  const Tracks = buildContext(null, { quiet: true });
+  const track = Tracks.build(Tracks.LIST.find((d) => d.id === "suzuka"));
+  const ds = track.total / track.n, RIBBON = 2, CAR = 1.1;   // the verge past the road edge; WALL_CLEAR
+  const bad = [];
+  for (let k = Math.floor(4746 / ds); k * ds <= 5106 + ds; k++) {
+    for (const side of [-1, 1]) {
+      const lim = (side > 0 ? track.barR : track.barL)[k] - track.hw[k];
+      const face = drawnFace(track, k, side);
+      if (!(lim + 0.9 <= RIBBON)) bad.push(`${Math.round(k * ds)} m side ${side}: limit ${lim.toFixed(2)} m lets a car off the surface`);
+      // The limit is the parapet's own: nothing else (a prop on the ground below) may bring it in further.
+      if (!(Math.abs(lim + CAR - face) < 0.25)) bad.push(`${Math.round(k * ds)} m side ${side}: stopped ${(lim + CAR).toFixed(2)} m out, drawn face at ${face.toFixed(2)} m`);
+    }
+  }
+  assert.deepEqual(bad.slice(0, 8), [], `${bad.length} bad edges`);
+});

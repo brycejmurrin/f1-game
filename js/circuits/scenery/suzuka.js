@@ -602,20 +602,25 @@
       fence(0.155, 0.24,  1, 10.3, 4, [0.70, 0.72, 0.76]);   // Esses outer
       fence(0.155, 0.24, -1, 10.3, 4, [0.70, 0.72, 0.76]);   // Esses inner
       for (const [s0, s1, gap] of [[0.80, 0.8275, 10.3], [0.828, 0.8675, 7.5], [0.868, 0.90, 10.3]])
-        fence(s0, s1, 1, gap, 4, [0.70, 0.72, 0.76]);   // 130R outer: 7.5 behind the tyre wall
-      // Behind the driving limit on open run-off; behind the 130R tyres it keeps its line, clear of the crossover.
+        fence(s0, s1, 1, gap, 4, [0.70, 0.72, 0.76]);   // 130R outer: on the ground beside the flyover
+      // Behind the driving limit on open run-off; beside the flyover it keeps its line, clear of the crossover.
       // It starts past the crossover (0.845-0.850): there the only ground behind the limit is the road below's run-off.
       for (const [s0, s1, gap] of [[0.851, 0.861, 10.3], [0.8615, 0.919, 6], [0.9195, 0.925, 10.3]])
         fence(s0, s1, -1, gap, 4, [0.70, 0.72, 0.76]);
       fence(0.92, 0.98,  1, 10.3, 4, [0.70, 0.72, 0.76]);   // Casio chicane
       fence(0.92, 0.98, -1, 10.3, 4, [0.70, 0.72, 0.76]);
+      // The FLYOVER: where `bridges` holds the road clear of the ground, racing ~4734-5118 m in nodes
+      // about the crossing. Its edges are the parapet in the crossover block, never a prop on the
+      // ground below (#16383).
+      const kUp = Math.round(0.845 * n) % n, FLY_K0 = kUp - 40, FLY_K1 = kUp + 56, FLY_TECPRO = 4.5;
       guardrail(0.24, 0.36, -1, 3, [0.84, 0.84, 0.88]);  // Degner inner
       guardrail(0.55, 0.635, 1, 3, [0.84, 0.84, 0.88]);  // 200R exit to Spoon entry; Spoon itself is gravel + tyres
       // Hairpin inner tyreWall dropped: SRTM rise under the stack buried the
       // cap 0.71 m (ground-audit, the tyreWall cap instance in structures.js) and a wider gap still sat
       // in the bowl. Casio / 130R stacks stay.
       tyreWall(0.93, 0.96,  1, 2.5, [0.92, 0.92, 0.90]);   // Casio chicane outer (white covers)
-      tyreWall(0.83, 0.86,  1, 6.0, [0.92, 0.92, 0.90]);   // 130R outer, white covers
+      // No tyre wall at 130R: T15 sits on the raised flyover, and one laid here stands on the ground
+      // 4-13 m below while it still stops the car on top. The flyover's parapet edges it (#16383).
 
       // ── Run-off and corner barriers, corner by corner (trackside pass 2026-11-30) ──
       // Keyed off def.turns (racing frame, FIA T1-T18) minus the scenery shift,
@@ -682,10 +687,11 @@
         // Spoon (left, left): gravel then tyres on the outside.
         bed(T(13) - 0.006, T(14) + 0.006, 1, 2.5, 18, GRAVEL);
         tyreWall(T(13) - 0.004, T(14) + 0.006, 1, 21, TYRE_CAP);
-        // 130R (left): the tyre wall moved out to 6 m above; no bed here — the
-        // crossover deck and the spectator bank (8 m) leave no room for one.
-        // After T15 toward Casio, driver's left: TecPro blocks ahead of the fence.
-        tyreWall(T(15) + 0.010, T(16) - 0.010, -1, 4.5, null, { style: "tecpro", tyreCol: [0.15, 0.30, 0.70] });
+        // 130R (left): no bed and no tyres — the road is the raised flyover here,
+        // edged by its own parapet (crossover block below).
+        // Toward Casio, driver's left: TecPro ahead of the fence, from where the road
+        // is back on the ground and the parapet's flare has opened to this gap (#16383).
+        tyreWall((FLY_K1 + 3) / n, T(16) - 0.010, -1, FLY_TECPRO, null, { style: "tecpro", tyreCol: [0.15, 0.30, 0.70] });
         // Casio (T16 right): the straight-on escape road is asphalt.
         bed(T(16) - 0.006, T(16) + 0.004, -1, 1.5, 8, TARMAC);
       }
@@ -703,7 +709,7 @@
           [0.864, 0.9, 1, 10.3, RED, BLU],   // after T15
         ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
       }
-      for (const [s, sd] of [[0.12, 1], [0.28, -1], [0.43, 1], [0.58, -1], [0.72, 1], [0.85, 1], [0.95, -1]]) {
+      for (const [s, sd] of [[0.12, 1], [0.28, -1], [0.43, 1], [0.58, -1], [0.72, 1], [0.895, 1], [0.95, -1]]) {   // 0.895, not 0.85: that hut stood under the flyover
         marshalPost(Math.round(n * s) % n, sd, 5);
       }
       if (circuitKit) {
@@ -739,7 +745,6 @@
       const XOVER_GREEN_CAP = [0.18, 0.55, 0.32];
       const XOVER_DK    = [0.055, 0.075, 0.105];
       const kLo = Math.round(0.437 * n) % n;
-      const kUp = Math.round(0.845 * n) % n;
       const XOVER_THICK = 1.7;
       const XOVER_DEPTH = 20;
       // Underside of soffit ≈ upper ribbon − small gap; keep ≥ 4.8 over lower.
@@ -750,19 +755,21 @@
         span: hw[kLo] * 2 + 8,
         supportGap: 2.8, supportWidth: 1.8, color: XOVER_DK,
         required: true });
+      // The flyover's parapet (#16383, laid after the crossover below): the green spans are its middle.
+      const PARA_OFF = 2.0, PARA_W = 0.7, PARA_H = 1.15;   // on the ribbon's edge (hw + 2), over the deck pillars
       // Green parapets ON the lifted ribbon (road IS the deck). Thin edge
       // beams via lateral offset — a full-width lid at clearance 8.6 used to
       // hang above the SRTM ribbon; clearance 0.05 keeps them flush.
       {
-        const edgeOff = hw[kUp] + 1.2;
+        const edgeOff = hw[kUp] + PARA_OFF;
         overheadSpan({
           id: "suzuka-crossover-green-span",
           frac: 0.845,
           clearance: 0.05,
           minimumClearance: 0.0,
-          thickness: 1.15,
-          depth: 18,
-          span: 0.7,
+          thickness: PARA_H,
+          depth: 4 * track.total / n + 0.1,
+          span: PARA_W,
           offset: -edgeOff,
           supports: false,
           color: XOVER_GREEN,
@@ -773,9 +780,9 @@
           frac: 0.845,
           clearance: 0.05,
           minimumClearance: 0.0,
-          thickness: 1.15,
-          depth: 18,
-          span: 0.7,
+          thickness: PARA_H,
+          depth: 4 * track.total / n + 0.1,
+          span: PARA_W,
           offset: edgeOff,
           supports: false,
           color: XOVER_GREEN,
@@ -858,6 +865,47 @@
           addBox(stage, vadd(vadd(ca.c, ca.r, side * 3.55), ca.u, midLift),
                  [0.35, Math.min(abutH * 0.55, 6.5), 10.5], steel, cb);
         }, { required: true });
+      }
+
+      // THE PARAPET (#16383). `bridges` lifts only the road, so its edge is a drop of up to 13 m and the
+      // car's height follows the road at any distance: both edges are walled for the whole raised stretch,
+      // and the driving limit is the parapet's own inner face. Panels are overheadSpans because addBox,
+      // wall() and recordBarrier are height-blind: over the lower road they drop the panel AND its limit.
+      const CAR_CLEAR = 1.1;   // a car's half-width and a little: build-props WALL_CLEAR
+      const edgeAt = (k, side, off) => {
+        const j = ((k % n) + n) % n, o = side * (hw[j] + off);
+        return [px[j] + track.rx[j] * o, py[j], pz[j] + track.rz[j] * o];
+      };
+      const limitTo = (k, side, off) => {
+        const j = ((k % n) + n) % n, bar = side > 0 ? track.barR : track.barL;
+        bar[j] = Math.min(bar[j], hw[j] + off - PARA_W / 2 - CAR_CLEAR);
+      };
+      for (const side of [-1, 1]) {
+        for (let k = FLY_K0; k <= FLY_K1; k++) limitTo(k, side, PARA_OFF);
+        for (let k = FLY_K0 + 1; k < FLY_K1; k += 2) {   // a panel is two nodes long, centred on k
+          if (Math.abs(k - kUp) <= 2) continue;   // the green span below stands here
+          const a = edgeAt(k - 1, side, PARA_OFF), b = edgeAt(k + 1, side, PARA_OFF);
+          overheadSpan({
+            id: `suzuka-flyover-parapet-${side < 0 ? "left" : "right"}-${k}`, frac: k / n,
+            clearance: 0.05, minimumClearance: 0, thickness: PARA_H,
+            depth: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + 0.1, span: PARA_W,
+            offset: side * (hw[k] + PARA_OFF), supports: false, color: concrete,
+          });
+        }
+        // Its two ends flare out to the run-off (the TecPro's gap on the left exit), on the ground.
+        // Under 1.5 m a node: a steeper step is feathered back into open ground (featherBarrierEnds).
+        for (const [from, dir, to] of [[FLY_K0, -1, 10.45], [FLY_K1, 1, side < 0 ? FLY_TECPRO + PARA_W / 2 : 10.45]]) {
+          const nodes = Math.ceil((to - PARA_OFF) / 0.95);
+          for (let i = 0; i < nodes; i++) {
+            const o0 = PARA_OFF + (to - PARA_OFF) * i / nodes, o1 = PARA_OFF + (to - PARA_OFF) * (i + 1) / nodes;
+            const a = edgeAt(from + dir * i, side, o0), b = edgeAt(from + dir * (i + 1), side, o1);
+            limitTo(from + dir * (i + 1), side, o1);
+            const len = Math.hypot(b[0] - a[0], b[2] - a[2]), t = [(b[0] - a[0]) / len, 0, (b[2] - a[2]) / len];
+            const mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, road = (a[1] + b[1]) / 2;
+            const foot = Math.min(road, groundAt(mx, mz, { fallback: road })) - 0.4, top = road + 0.05 + PARA_H;
+            addBox(out, [mx, (foot + top) / 2, mz], [PARA_W, top - foot, len + 0.2], concrete, [[t[2], 0, -t[0]], [0, 1, 0], t]);
+          }
+        }
       }
 
       // ── Honda orange accent on main grandstand (start/finish STAND side, opposite the pits) ───────

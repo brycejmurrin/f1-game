@@ -161,6 +161,27 @@ test("auto-rescue: a car beached deep off-track is recovered", async () => {
     const d = ((o.s - p.s + L / 2) % L + L) % L - L / 2;
     assert.ok(!(Math.abs(d) < C.LCAR && Math.abs((o.x || 0) - x) < C.WCAR), "not rescued onto " + o.code);
   }
+
+  // #16383 row 1: the other half of the gate. A negative speed is always under it, so holding reverse to back
+  // out of the run-off was teleported to the middle of the road after ~3 s. Kept inside this test, beyond the
+  // spec's own assertions: twinned-specs.test.mjs wants one test here per spec test.
+  await loadTrack();
+  a.setPhysics({ drift: 0 });
+  for (const lat of [-12, 12]) {
+    a.jump(0.3, 0, lat);
+    const me = g.G.player, last = me.rescueLastT;
+    let prev = a.physState().x, step = 0, slowest = 0;
+    for (let i = 0; i < 300; i++) {          // 5 s: the rescue fired at ~3 s
+      a.setInput({ steer: 0, brake: true });
+      a.step(1 / 60, 1);
+      const s = a.physState();
+      step = Math.max(step, Math.abs(s.x - prev)); prev = s.x; slowest = Math.min(slowest, s.speed);
+    }
+    a.clearInput();
+    assert.equal(me.rescueLastT, last, `x ${lat}: no rescue while reversing`);
+    lt(step, 0.5, `x ${lat}: largest sideways step in one tick ${step.toFixed(2)} m`);
+    lt(slowest, -2, `x ${lat}: it really reversed (${slowest.toFixed(1)} m/s)`);
+  }
 });
 
 test("stopped on-track: throttle held is never stuck at 0; gas released is left parked", async () => {

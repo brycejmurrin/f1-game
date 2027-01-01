@@ -123,11 +123,10 @@ const SceneryCity = (function () {
       // terrace of abutting facades is what a street SHOULD look like, so only
       // a footprint well inside its neighbour counts as blocked.
       //
-      // Dropping the GEOMETRY must not drop the DRIVING BOUNDARY. The ground is
-      // occupied either way — by the mass that got here first — so the car must
-      // still be stopped before it. Skipping blockAt() here loosened the limit
-      // on every street circuit and broke the walled-tight guarantee.
-      if (massBlocked(p.c, w, d, b, 0.82)) { blockAt(k, side, gap, d / 2); return; }
+      // Dropping the GEOMETRY drops its DRIVING BOUNDARY too (#16383): the mass that
+      // got here first booked its own limit at its own face. A limit for the building
+      // that was never drawn stopped the car in clear air in front of that face.
+      if (massBlocked(p.c, w, d, b, 0.82)) return;
       if (rejBox(p.c, [w + clearMargin * 2, h, d + clearMargin * 2], b)) {
         ctx.noteSuppressed("building", `building SUPPRESSED at k=${k} side=${side}: gap=${gap} w=${w} (footprint over track)`);
         return;
@@ -403,12 +402,25 @@ const SceneryCity = (function () {
     // emitter is untextured, and blocks the driving boundary whenever anything stood
     // (a refused later section used to skip blockAt: Monaco k=579 tiered, #9486).
     // Returns whether any geometry shipped, so a refused tower un-notes its building record.
+    // The limit is the DRAWN face (#16383): the vertices this tower shipped near the ground, read
+    // back in its own frame. max(w, d) for both axes stood up to 5 m proud of a tower's real side.
+    const CAR_BAND = 3;   // metres above the anchor: what a car can hit (a lintel or an upper storey is not)
     const neonTower = (k, side, dist, w, h, d, ...rest) => {
-      const n0 = out.idx.length;
+      const n0 = out.idx.length, p0 = out.pos.length;
       neonTowerBody(k, side, dist, w, h, d, ...rest);
       out._mat = 0;
       const stood = out.idx.length > n0;
-      if (stood) { const reach = Math.max(w, d); blockAt(k, side, dist - reach / 2, reach / 2); }
+      if (stood) {
+        const a = anchor(k, side, dist), P = out.pos._data || out.pos, p1 = out.pos.length;   // the fuse accumulator has no index access
+        let near = Infinity, along = 0;
+        for (let i = p0; i < p1; i += 3) {
+          const x = P[i] - a.c[0], y = P[i + 1] - a.c[1], z = P[i + 2] - a.c[2];
+          if (x * a.u[0] + y * a.u[1] + z * a.u[2] > CAR_BAND) continue;
+          near = Math.min(near, side * (x * a.r[0] + y * a.r[1] + z * a.r[2]));
+          along = Math.max(along, Math.abs(x * a.t[0] + y * a.t[1] + z * a.t[2]));
+        }
+        if (near < Infinity) blockAt(k, side, dist + near, along);
+      }
       return stood;
     };
     const neonTowerBody = (k, side, dist, w, h, d, neon, kind, tone, neonAmt) => {
@@ -427,9 +439,8 @@ const SceneryCity = (function () {
       if (rejBox(a.c, [gw, h, gw], b)) return;
       // Yield to a mass already standing here — the front/back tower rows and
       // cityFront's row are independent producers stepping by arc length, so on
-      // a corner they place units on top of one another. Dropping the geometry
-      // must not drop the driving boundary (see building()): the ground is
-      // occupied by whichever mass got here first, so still stop the car.
+      // a corner they place units on top of one another. A yielded tower sets no
+      // driving limit either (see building()): the mass that stands booked its own.
       // Claim the WIDEST section's footprint, not the nominal w x d: a podium's
       // base is 1.35x, a jenga stack's offset boxes reach 0.61 d either side.
       // Registered at w x d, a neighbour saw a smaller mass than was built and
@@ -441,11 +452,11 @@ const SceneryCity = (function () {
       const fw = kind === "podium" ? 1.35 : 1, fd = kind === "podium" ? 1.35 : kind === "jenga" ? 1.22 : 1;
       const roundR = kind === "cylinder" || kind === "spire" ? 0.5 : kind === "pyramid" ? 0.62 : kind === "drum" ? 0.6 : 0;
       const footW = roundR ? 2 * roundR * reach : w * fw, footD = roundR ? 2 * roundR * reach : d * fd;
-      if (massBlocked(a.c, footW, footD, b, 0.82)) { blockAt(k, side, dist - reach / 2, reach / 2); return; }
+      if (massBlocked(a.c, footW, footD, b, 0.82)) return;
       // …and yield to a TREE already standing here. The circuit closure's trees
       // are planted before the city pass, and massBlocked never saw them, so a
       // tower went up through a crown (sochi 0.497, mexico 0.429).
-      if (treeInFootprint(vadd(a.c, a.u, h / 2), footW, h, footD, b)) { blockAt(k, side, dist - reach / 2, reach / 2); return; }
+      if (treeInFootprint(vadd(a.c, a.u, h / 2), footW, h, footD, b)) return;
       // Claim the ground only once something stands: a refused first section
       // returns early, and a claim made up front had no way back, so later
       // masses yielded to empty ground (#10152 m1). sec() claims on its first
