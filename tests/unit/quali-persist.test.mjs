@@ -1025,7 +1025,7 @@ test("id-less tracks with the same sample count do not share the curvature cache
 test("one def id with a different lineK or geometry does not reuse the curvature cache (#10721)", () => {
   const { q, ctx } = loadQuali();
   ctx.Tracks.curvature = (t) => t.k;
-  ctx.TrackLine = { PATH_FLOOR: 0.85, pathK: (t) => t.lineK[0] };
+  ctx.TrackLine = { REF_FLOOR: 0.85, pathK: (t, s, pk = t.lineK) => (pk || t.lineK)[0] };
   const c = car("p1", "VER", "Verstappen", "rb", true);
   const base = { n: 80, total: 4000, k: 0.02, def: { id: "same" } };
   const tBase = q.carLap(c, base, 1);

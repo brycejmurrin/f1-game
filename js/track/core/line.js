@@ -517,7 +517,7 @@ const TrackLine = (function () {
     }
     return out;
   }
-  const REF_FLOOR = 0.85;
+  const REF_FLOOR = 0.85, LINE_HALF_M = 8;
   function pathCurv(track, ds, floor) {
     const n = track.n, curv = track.curv, L = track.total;
     const pk = new Float32Array(n);
@@ -528,22 +528,24 @@ const TrackLine = (function () {
     };
     const wrapI = (i) => ((i % n) + n) % n;
     const linked = track.line ? linkedCorners(track.lineCorners || [], L) : new Set();
-    let kSm = null;
-    if (linked.size || !floor) {
-      const kl = lineCurvature(track), h = Math.max(1, Math.round(ESS_HALF_M / ds));
-      kSm = new Float32Array(n);
+    // the baked line's own curvature, averaged over ±halfM
+    const kl = track.line && (linked.size || !floor) ? lineCurvature(track) : null, lineMean = (halfM) => {
+      const h = Math.max(1, Math.round(halfM / ds)), out = new Float32Array(n);
       let acc = 0;
       for (let q = -h; q <= h; q++) acc += kl[wrapI(q)];
-      for (let i = 0; i < n; i++) { kSm[i] = acc / (2 * h + 1); acc += kl[wrapI(i + h + 1)] - kl[wrapI(i - h)]; }
-    }
+      for (let i = 0; i < n; i++) { out[i] = acc / (2 * h + 1); acc += kl[wrapI(i + h + 1)] - kl[wrapI(i - h)]; }
+      return out;
+    };
+    const kSm = linked.size ? lineMean(ESS_HALF_M) : null, kOwn = kl && !floor ? lineMean(LINE_HALF_M) : null;
     for (const c of track.lineCorners || []) {
       const i0 = Math.floor(c.s0 / L * n), i1 = Math.floor(c.s1 / L * n);
       const len = ((i1 - i0) % n + n) % n;
-      if (linked.has(c)) {
+      const ess = linked.has(c), own = ess ? kSm : kOwn;
+      if (own) {
         for (let q = 0; q <= len; q++) {
           const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
           if (ak < 1e-6) continue;
-          put(i, k, Math.min(ak, Math.max(Math.abs(kSm[i]), ESS_FLOOR * ak)));
+          put(i, k, Math.min(ak, Math.max(Math.abs(own[i]), ess ? ESS_FLOOR * ak : 0)));
         }
         continue;
       }
@@ -561,7 +563,7 @@ const TrackLine = (function () {
       for (let q = 0; q <= len; q++) {
         const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
         if (ak < 1e-6) continue;
-        put(i, k, Math.min(ak, Math.max(kArc, floor ? floor * ak : Math.abs(kSm[i]))));
+        put(i, k, Math.max(Math.min(ak, kArc), floor * ak));
       }
     }
     return pk;

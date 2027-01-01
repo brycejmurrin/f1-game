@@ -1,7 +1,7 @@
-// @doc Speed-keyed downforce (#7922, #6563 fix 1, #14132): one v²-keyed lateral mu for player and AI; every corner ref within 0.7-1.45 of OpenF1, slow and fast medians 0.9-1.1, Spoon/Stowe ±10 %.
+// @doc Speed-keyed downforce (#7922, #6563 fix 1, #14132): a v²-keyed lateral mu, the rivals' own pair (#16439); every corner ref within 0.7-1.45 of OpenF1, slow and fast medians 0.9-1.1, Spoon/Stowe ±10 %.
 // The lateral mu is LAT_MAX * (1 + DOWNFORCE * min(1, (v/vTop)^2)), keyed on SPEED only
-// (docs/PHYSICS.md §Curvature channels). The AI reads the same DOWNFORCE as the player
-// (AiDrive's AI_DF), and a headless solo lap of the fastest scripted car takes Suzuka's
+// (docs/PHYSICS.md §Curvature channels). The rivals read their own pair, AI_LAT and AI_DF (#16439:
+// less grip than the player in slow corners, on the radius of their own line), and a headless solo lap of the fastest scripted car takes Suzuka's
 // Spoon and Silverstone's Stowe within ±10 % of the 2025 pole-lap minimums
 // (tests/data/corner-speed-refs.json, tools/check/corner-speeds.mjs). Every other ref is
 // pinned to a wide 0.7-1.45 band (centreline geometry, not grip, decides the outliers:
@@ -27,18 +27,22 @@ function load() {
   return { A: vm.runInContext("AiDrive", ctx), PC: ctx.PhysicsConsts };
 }
 
-test("the AI's wing term is PhysicsConsts.DOWNFORCE, the player's number", () => {
+test("the rivals' grip is their own pair, below the player's in slow corners (#16439)", () => {
   const { A, PC } = load();
   for (const v of [0, 20, 45, 64, 72]) {
     const q2 = Math.min(1, (v / PC.VMAX) ** 2);
-    assert.ok(Math.abs(A.lateralScale(v, 0.5, 1, 1, PC.VMAX) - (1 + PC.DOWNFORCE * q2)) < 1e-12, `v ${v}`);
+    assert.ok(Math.abs(A.lateralScale(v, 0.5, 1, 1, PC.VMAX) - PC.AI_LAT * (1 + PC.AI_DF * q2)) < 1e-12, `v ${v}`);
+  }
+  for (const kph of [60, 80, 110]) {
+    const v = kph / 3.6, player = 1 + PC.DOWNFORCE * (v / PC.VMAX) ** 2, rival = A.lateralScale(v, 0.5, 1, 1, PC.VMAX);
+    assert.ok(rival < 0.8 * player, `${kph} km/h: rival ${rival.toFixed(2)} vs player ${player.toFixed(2)}`);
   }
 });
 
-test("the speed-keyed mu: LAT_MAX at rest, F1-like g in fast corners", () => {
+test("the rivals' speed-keyed mu: LAT_MAX · AI_LAT at rest, F1-like g in fast corners", () => {
   const { A, PC } = load();
   const g = (kph) => PC.LAT_MAX * A.lateralScale(kph / 3.6, 0.5, 1, 1, PC.VMAX) / 9.81;
-  assert.equal(g(0), PC.LAT_MAX / 9.81);
+  assert.equal(g(0), PC.LAT_MAX * PC.AI_LAT / 9.81);
   assert.ok(g(100) < 2.8, `slow corners stay mechanical: ${g(100).toFixed(2)} g at 100 km/h`);
   assert.ok(g(230) > 4.3 && g(230) < 5.2, `${g(230).toFixed(2)} g at 230 km/h (a 2025 car pulls ~4.5-5 g)`);
 });

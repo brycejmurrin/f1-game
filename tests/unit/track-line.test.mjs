@@ -111,23 +111,26 @@ test("attack zones: a narrow road takes the quality away", () => {
 // #8470: linked fast esses (opposite-sign corners whose windows overlap, both at least
 // ESS_MIN_R) read the relaxed line's own curvature, which runs apex to apex across the
 // pair — past the single-corner 85 % floor, never tighter than the road, never below
-// ESS_FLOOR of it. A slow chicane keeps the per-corner rule.
+// ESS_FLOOR of it. A slow chicane reads the line's ±8 m mean like any other corner (#16439).
 const esses = (k, len, gap) => (s) => (s >= 1000 && s < 1000 + len ? k : s >= 1000 + len + gap && s < 1000 + 2 * len + gap ? -k : 0);
 test("linked fast esses: the AI's path curvature follows the line across the pair", () => {
   const k = 1 / 60, t = TL.bake(track(2400, 8, esses(k, 50, 12)));
   assert.equal(t.lineCorners.length, 2, "two corners");
   for (const c of t.lineCorners) {
     const p = Math.abs(TL.pathK(t, c.sApex));
-    assert.ok(p < TL.PATH_FLOOR * k, `apex at ${c.sApex.toFixed(0)}: ${p.toFixed(4)} not opened past the per-corner floor ${(TL.PATH_FLOOR * k).toFixed(4)}`);
+    assert.ok(p < 0.85 * k, `apex at ${c.sApex.toFixed(0)}: ${p.toFixed(4)} not opened past 85 % of the road's ${k.toFixed(4)}`);
     assert.ok(p >= TL.ESS_FLOOR * k - 1e-6, `apex at ${c.sApex.toFixed(0)}: ${p.toFixed(4)} below ESS_FLOOR`);
     assert.equal(Math.sign(TL.pathK(t, c.sApex)), Math.sign(c.k), "sign follows the road");
   }
   for (let i = 0; i < t.n; i++) assert.ok(Math.abs(t.lineK[i]) <= Math.abs(t.curv[i]) + 1e-6, `node ${i}: tighter than the road`);
 });
-test("a slow chicane (under ESS_MIN_R) keeps the per-corner floor", () => {
+test("a slow chicane (under ESS_MIN_R): the medal reference keeps the 0.85 floor, the rivals read the line they drive", () => {
   const k = 1 / 18, t = TL.bake(track(2400, 8, esses(k, 30, 8)));
   assert.ok(1 / k < TL.ESS_MIN_R);
-  for (const c of t.lineCorners) assert.ok(Math.abs(TL.pathK(t, c.sApex)) >= TL.PATH_FLOOR * k - 1e-6, `apex at ${c.sApex.toFixed(0)} below the floor`);
+  for (const c of t.lineCorners) {
+    assert.ok(Math.abs(TL.pathK(t, c.sApex, t.refK)) >= TL.REF_FLOOR * k - 1e-6, `apex at ${c.sApex.toFixed(0)} below the reference floor`);
+    assert.ok(Math.abs(TL.pathK(t, c.sApex)) <= k + 1e-6, `apex at ${c.sApex.toFixed(0)} tighter than the road`);
+  }
 });
 
 test("the path's curvature is gentler than the road's through a corner, and the road's on a straight", () => {
@@ -135,8 +138,14 @@ test("the path's curvature is gentler than the road's through a corner, and the 
   const c = t.lineCorners[0];
   const road = 0.02, path = TL.pathK(t, c.sApex);
   assert.ok(path > 0 && path < road, `apex path curvature ${path} should be under the road's ${road}`);
-  assert.ok(path >= TL.PATH_FLOOR * road - 1e-6, "never below the floor — the AI is not on rails");
-  // A wide road buys the whole floor on a slow corner; a narrow one buys less.
+  // #16439: the radius of the line as driven (±8 m mean), not the road's held at 85 %.
+  assert.ok(path < 0.8 * road, `a 50 m corner on a 14 m road opens past the old 0.85 floor: ${(path / road).toFixed(2)}`);
+  const kl = TL.lineCurvature(t), iA = Math.round(c.sApex / t.total * t.n), h = Math.round(8 / (t.total / t.n));
+  let own = 0; for (let q = -h; q <= h; q++) own += kl[iA + q] / (2 * h + 1);
+  assert.ok(Math.abs(t.lineK[iA] - own) < 1e-6, `the baked line's own curvature: ${t.lineK[iA]} vs ${own}`);
+  // The medal reference curve (refK) still stops at the floor: the player's car did not change.
+  assert.ok(TL.pathK(t, c.sApex, t.refK) >= TL.REF_FLOOR * road - 1e-6, "the reference curve keeps its floor");
+  // A wide road buys more; a narrow one buys less.
   const narrow = TL.bake(track(2000, 4.5, cornerAt(1000, 60, 0.02)));
   assert.ok(TL.pathK(narrow, narrow.lineCorners[0].sApex) >= path, "less width, less line to gain from");
   assert.equal(TL.pathK(t, 200), 0, "a straight is a straight");
@@ -297,7 +306,7 @@ test("attackAt at s = -1e-14 reads node 0, never a negative distance (#11011 G34
 // per-corner loop used to let the LATER corner overwrite the earlier one's nodes, so the shared
 // stretch read the looser window's floor when the tight corner came first. Each node keeps the
 // tightest reading, whichever corner comes first.
-test("overlapping same-sign windows: the tighter lineK stands in either order (#11826 T1)", () => {
+test("overlapping same-sign windows: the tighter reference curve (refK) stands in either order (#11826 T1)", () => {
   const t = TL.bake(track(2000, 7, (s) => (s >= 1000 && s < 1200 ? 0.02 : 0)));
   const ds = t.total / t.n;
   // the same road under two windows: a road-radius one (R 50 m: the 85 % floor) and one whose
@@ -306,7 +315,7 @@ test("overlapping same-sign windows: the tighter lineK stands in either order (#
   const tight = { s0: 1050, sApex: 1125, s1: 1200, k: 1, inside: -1, len: 150 };
   // a narrow road at the tight corner's apex: no width to open the arc, so it reads the road's |k|
   t.hw[Math.floor(tight.sApex / ds)] = TL.MARGIN;
-  const solo = (c) => { t.lineCorners = [c]; TL.bakePathK(t, ds); return Float32Array.from(t.lineK); };
+  const solo = (c) => { t.lineCorners = [c]; TL.bakePathK(t, ds); return Float32Array.from(t.refK); };
   const a = solo(loose), b = solo(tight);
   const inW = (c, i) => i >= Math.floor(c.s0 / t.total * t.n) && i <= Math.floor(c.s1 / t.total * t.n);
   let shared = 0;
@@ -315,7 +324,7 @@ test("overlapping same-sign windows: the tighter lineK stands in either order (#
     for (let i = 0; i < t.n; i++) {
       const inA = inW(loose, i), inB = inW(tight, i);
       const want = inA && inB ? Math.max(Math.abs(a[i]), Math.abs(b[i])) : Math.abs(inA ? a[i] : b[i]);
-      assert.ok(Math.abs(Math.abs(t.lineK[i]) - want) < 1e-6, `node ${i} (${order[0] === tight ? "tight" : "loose"} first): ${t.lineK[i]} vs tightest ${want}`);
+      assert.ok(Math.abs(Math.abs(t.refK[i]) - want) < 1e-6, `node ${i} (${order[0] === tight ? "tight" : "loose"} first): ${t.refK[i]} vs tightest ${want}`);
       if (order[0] === loose && inA && inB && Math.abs(b[i]) > Math.abs(a[i]) + 1e-4) shared++;
     }
   }

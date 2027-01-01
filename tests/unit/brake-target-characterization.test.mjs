@@ -22,8 +22,8 @@ function load() {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
     // The golden was recorded at DOWNFORCE 0.65 (tree 0d28a237) and this file pins the LOOP, not the
     // tuning: AiDrive binds AI_DF from PhysicsConsts at eval, so hold the recorded value (#7922 raised it).
-    // The AI wing share is held at its recorded 0.055 the same way (#14132).
-    if (f === "js/physics/consts.js") Object.assign(ctx.PhysicsConsts, { DOWNFORCE: 0.65, AI_WING_GRIP: 0.055 });
+    // The AI wing share is held at its recorded 0.055 the same way (#14132), and the rivals' own pair at 1 and 0.65 (#16439).
+    if (f === "js/physics/consts.js") Object.assign(ctx.PhysicsConsts, { DOWNFORCE: 0.65, AI_LAT: 1, AI_DF: 0.65, AI_WING_GRIP: 0.055 });
   }
   return vm.runInContext("AiDrive", ctx);
 }
