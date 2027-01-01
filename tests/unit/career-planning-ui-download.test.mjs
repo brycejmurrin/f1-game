@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -82,4 +83,44 @@ test("without onReload the hub still repaints (older callers)", () => {
   const r = conflictRun({ onReload: false });
   r.find("Reload stored save").onclick();
   assert.deepEqual(r.log, [["load", 0], ["rebuild"]]);
+});
+
+// #16309: a failed native backup must say so; a cancelled share sheet must not. Real native-download.js, fake plugins.
+async function nativeFail(err) {
+  const alerts = [], warns = [];
+  const planning = { protection: () => ({ missing: [] }), comparison: () => ({ rawLocal: "{}", rawStored: "{}", localSummary: null, storedSummary: null }) };
+  const node = () => ({ style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, remove() {} });
+  const plugins = { Filesystem: { writeFile: async () => ({ uri: "file:///x" }) }, Share: { share: async () => { throw err; } } };
+  const ctx = vm.createContext({ Blob, console, btoa, setTimeout: () => 0,
+    Log: { info() {}, warn: (_c, m) => warns.push(m) },
+    Native: { isNative: true, platform: () => "ios", plugins: () => plugins },
+    Career: { planning: () => planning, conflicted: () => false },
+    document: { addEventListener() {}, createElement: node, body: { appendChild: (n) => alerts.push(n) } } });
+  for (const f of ["js/core/native-download.js", SRC]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const buttons = [];
+  const el = (t, c, text) => { const n = { text, appendChild(x) { return x; } }; if (t === "button") buttons.push(n); return n; };
+  vm.runInContext("CareerPlanningUI", ctx).append({ left: el("div"), el, row: () => {}, rebuild() {} });
+  const out = [];
+  for (const b of buttons.slice(0, 2)) { b.onclick(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); out.push(alerts.splice(0).map((n) => [n.attrs.role, n.textContent])); }
+  return { out, warns };
+}
+
+test("#16309: a failed native backup shows EXPORT FAILED", async () => {
+  const r = await nativeFail(new Error("disk full"));
+  assert.deepEqual(r.out, [[["alert", "EXPORT FAILED — apex26-career-local.json was not saved"]], [["alert", "EXPORT FAILED — apex26-career-stored.json was not saved"]]]);
+  assert.equal(r.warns[0], "native download failed: disk full");
+});
+
+test("#16309: a cancelled share sheet stays quiet", async () => {
+  assert.deepEqual((await nativeFail(new Error("Share canceled"))).out, [[], []]);
+});
+
+test("#16317: the save-conflict card separates thousands", () => {
+  const sum = (money) => ({ year: 2026, team: "haas", round: 1, money, rep: 1, results: 1 });
+  const planning = { protection: () => null, comparison: () => ({ rawLocal: "{}", rawStored: null, localSummary: sum(12345), storedSummary: null }) };
+  const ctx = vm.createContext({ I18n: i18nStub(), Career: { planning: () => planning, conflicted: () => true } }), said = [];
+  vm.runInContext(readFileSync(join(ROOT, SRC), "utf8"), ctx, { filename: absSrc(SRC) });
+  const el = (t, c, text) => { said.push(text); return { appendChild() {} }; };
+  vm.runInContext("CareerPlanningUI", ctx).append({ left: el("div"), el, row: () => {}, rebuild() {} });
+  assert.ok(said.some((t) => /^This tab: .* 12,345 cr /.test(t)), said.join("|"));
 });
