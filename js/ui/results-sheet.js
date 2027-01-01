@@ -952,7 +952,7 @@ function buildTTResults() {
       };
       els.resultsTable.appendChild(codeBtn);
     }
-    const pad = !daily?.weekly && !daily?.evening ? G.paddock : null;   // null until LAZY_RESULTS_SHEET's paddock.js is in
+    const pad = !daily?.evening ? G.paddock : null;   // null until LAZY_RESULTS_SHEET's paddock.js is in
     const league = pad ? pad.activeLeague() : null;
     if (league) {
       const padBtn = document.createElement("button");

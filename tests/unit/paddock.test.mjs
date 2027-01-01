@@ -223,10 +223,11 @@ async function tour(h, check) {
   await press(1);                                           // joined: the league view
   h.Paddock.Ui.open(G, { stageInvite: invite }); check(painted(h));   // already in a league
   await press(0);                                           // COPY INVITE LINK
-  await press(1);                                           // IMPORT with no code
+  await press(1);                                           // SHARE TABLE
+  await press(2);                                           // IMPORT with no code
   const post = (leagueId) => h.Paddock.encodeResult({ day: "1970-01-01", leagueId, memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
-  area().value = post("zzzz9"); await press(1);             // a league not joined
-  area().value = post("abc12"); await press(1);             // a result: the standings rows
+  area().value = post("zzzz9"); await press(2);             // a league not joined
+  area().value = post("abc12"); await press(2);             // a result: the standings rows
 }
 
 test("the dialog leaves no English under a locale, except league and player names (#14317)", async () => {
@@ -240,7 +241,7 @@ test("the dialog leaves no English under a locale, except league and player name
     }
   });
   assert.ok(seen > 60);
-  for (const k of ["needNames", "inviteBad", "needDisplayName", "inviteStaged", "inviteUnused", "codeBad", "notJoined", "updated", "standing", "postedToday"]) {
+  for (const k of ["needNames", "inviteBad", "needDisplayName", "inviteStaged", "inviteUnused", "codeBad", "notJoined", "updated", "standing", "postedToday", "postedWeek", "share", "cup"]) {
     assert.ok(keys.has("paddock." + k), k + " was shown");
   }
   assert.ok(keys.has("results.copied"));
@@ -253,16 +254,16 @@ test("the dialog's English is unchanged without a locale (#14317)", async () => 
   assert.equal(vm.runInContext("I18n.lang()", ctx), "en");
   assert.deepEqual([...all], [
     "PADDOCK MINI-LEAGUE",
-    "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system).",
+    "No account and no server: your table updates only when someone shares a link or pastes a result or table code. Daily points are by finishing order among members who posted that day. The Weekly Cup pays 25-18-15-12-10-8-6-4-2-1 (honour system).",
     "League name", "Your display name", "Or paste an invite link / code to join:", "#paddock=… or APXP0…",
     "CREATE PADDOCK", "JOIN FROM LINK", "CLOSE",
     "Enter a league name and display name.", "That invite is incomplete or invalid.",
     "Enter your display name, then tap JOIN FROM LINK.", "Enter your display name to join.",
-    "Joined Zed Club.", "League", "Zed Club", "You", "Zoe", "Today", "0 of 1 posted today", "COPY INVITE LINK",
-    "Paste a friend's daily result code", "IMPORT RESULT CODE", "THIS WEEK", "THIS SEASON",
+    "Joined Zed Club.", "League", "Zed Club", "You", "Zoe", "Today", "0 of 1 posted today", "Weekly Cup", "0 of 1 posted this week", "COPY INVITE LINK", "SHARE TABLE",
+    "Paste a friend's result or table code", "IMPORT RESULT CODE", "THIS WEEK", "THIS SEASON", "WEEKLY CUP 1970",
     "Invite not used: this device is already in Zed Club.", "COPIED",
     "That code is incomplete or invalid.", "Join that league first: open its invite link.",
-    "1 of 2 posted today", "Table updated.", "1", "YAN · 1 pts",
+    "1 of 2 posted today", "0 of 2 posted this week", "Table updated.", "1", "YAN · 1 pts",
   ]);
   assert.equal(Paddock.create(store).activeLeague().name, "Zed Club");
   assert.equal(byId("paddock-close").textContent, "CLOSE");
