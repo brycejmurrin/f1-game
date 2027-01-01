@@ -19,7 +19,6 @@ import { walkSource } from "../lib/walk-source.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const EN_REL = "locales/en.json";
 const MANIFEST_REL = "locales/manifest.json";
-const INDEX = path.join(ROOT, "index.html");
 
 function sha8(text) {
   return createHash("sha256").update(text).digest("hex").slice(0, 8);
@@ -184,8 +183,8 @@ export function deadLocaleKeys(root = ROOT) {
 
 /** `radio.*` pools: js/race/radio-lines.js owns the English variants (the runtime default, no fetch
  *  for English); en.json mirrors them so translators copy one file and the lint sees every pool. */
-function radioPools() {
-  const file = path.join(ROOT, "js/race/radio-lines.js");
+function radioPools(root = ROOT) {
+  const file = path.join(root, "js/race/radio-lines.js");
   if (!fs.existsSync(file)) return {};
   const ctx = vm.createContext({});
   const RL = vm.runInContext(fs.readFileSync(file, "utf8") + "\n;RadioLines", ctx, { filename: file });
@@ -208,7 +207,7 @@ export function localeRow(root, id, prev) {
 
 export function generate(root = ROOT) {
   const keys = scanCallSites(root);
-  for (const [k, v] of Object.entries(radioPools())) keys.set(k, v);
+  for (const [k, v] of Object.entries(radioPools(root))) keys.set(k, v);
   const sorted = [...keys.keys()].sort();
   const en = {};
   for (const k of sorted) en[k] = keys.get(k);

@@ -71,7 +71,7 @@ each door belongs to is `DESTINATION_GROUPS` in `js/ui/title-menu.js`, and
 
 | Row | Doors (button id) | Destination |
 |---|---|---|
-| `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily`, `#mb-evening`, `#mb-weekly` | Career slot picker; the saved career hub / Daily / last picker; today's Daily time trial; the evening run and weekly cup time trials |
+| `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily`, `#mb-evening`, `#mb-weekly` | Career slot picker; the saved career hub / Daily / last time trial, started at once / last picker; today's Daily time trial; the evening run and weekly cup time trials |
 | `#menu-primary` (Play) | `#mb-race`, `#mb-tt`, `#mb-vs`, `#mb-season`, `#mb-practice` | One GP, time trial, friend lobby, championship, practice goals |
 | `#menu-garage` | `#mb-garage` | Car setup/customisation |
 | `#menu-explore` (Watch & Explore) | `#mb-watch`, `#mb-data`, `#mb-learn` | WATCH & DRIVE in Data Hub, Data Hub, on-demand lesson dialog |
@@ -326,7 +326,7 @@ Other in-race roots are:
   drift), HANDHELD and FINAL SHOT ZOOM shape the shots; SHUTTER SHOT, HOLD BEAT,
   CAR SPEED and END BEAT set their lengths; SEQUENCE LIGHTING (a garage lighting
   mood held while it plays; AFTER-RACE LIGHTING picks one by result), DOOR GLOW,
-  CAPTIONS and CINEMA BARS (`body[data-ga-bars]`) set the look; REAR LIGHT, SLOW-MO AT THE DOOR and ENGINE SOUND ON ARRIVAL round it off. EDIT ANIMATION selects the camera, timing, crew and look to edit. Each moment inherits existing settings until edited. RESET SELECTED ANIMATION restores that moment’s defaults. RACE START, PIT ENTRY, PIT EXIT and RACE END
+  CAPTIONS and CINEMA BARS (`body[data-ga-bars]`) set the look; REAR LIGHT, SLOW-MO AT THE DOOR and ENGINE SOUND round it off. EDIT ANIMATION selects the camera, timing, crew and look to edit. Each moment inherits existing settings until edited. RESET SELECTED ANIMATION restores that moment’s defaults. RACE START, PIT ENTRY, PIT EXIT and RACE END
   (`#ga-preview-out`, `#ga-preview-in`, `#ga-preview-pit-exit` and `#ga-preview-home`) play the saved
   settings once in the garage room (`js/garage/setup-camera.js`
   startArrivalPreview) with `#garrival-inner` hidden; it ends by itself, on DONE

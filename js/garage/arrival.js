@@ -383,6 +383,9 @@ const GarageArrival = (function () {
       // CUSTOM's three per-shot pickers only show under CUSTOM.
       const row = $("ga-shots-row");
       if (row) row.hidden = value.angle !== "custom";
+      const hideCrew = (el, hide) => { const r = el && el.closest && el.closest(".set-row"); if (r) r.hidden = hide; };
+      hideCrew(fields.enterCrew, moment !== "pitIn");
+      hideCrew(fields.leaveCrew, moment === "pitIn" || moment === "afterRace");
       // The angle map lives next to the selector it explains (made once, here:
       // the panel's markup is index.html's, this picture is the setting's).
       const sel = $("ga-angle");
