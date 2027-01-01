@@ -2468,6 +2468,26 @@ test("#16385 m1: the owner's own finish time, heard before the link died, beats 
   w.net.stop();
 });
 
+test("#16385 m1: a guest files the crossing too, on the host's LEFT and when the host itself is gone", () => {
+  const RaceControl = eval(src("js/race/race-control.js") + ";RaceControl");
+  for (const how of ["left", "host gone"]) {
+    const G = poseG(3), net = netOf(G), s = stateSession();
+    G.track.total = 5000; G.lapsTarget = 3; G.raceT = 120;
+    assert.equal(net.start({ role: "guest", session: s, interpDelayMs: 0, peers: [{ id: 1 }, { id: 2 }] }).ok, true);
+    const friend = G.cars[2];
+    s.feed(10000, 2, { ...lapPose(4990), lap: 3, speed: 0 }, 10000); net.tick(10000);
+    net.tick(12100); G.raceT = 122;
+    assert.equal(net.owns(friend), false, "precondition: silent, the local AI drives it");
+    friend.lap = 3;
+    RaceControl.lineTransition(friend, 4995, 5, 10, 5000, 3, G.cars, 122, 1 / 60);
+    assert.equal(!!friend.finished, false, "not while they may be back");
+    if (how === "left") s.deliver(NetPlay.EV.LEFT, { wire: 2, why: "timeout" }); else s.disconnect("timeout");
+    assert.equal(friend.finished, true, how);
+    assert.equal(friend.lap, 4); assert.ok(Math.abs(friend.finishT - 122) < 0.02, how + ": at the crossing, " + friend.finishT);
+    net.stop();
+  }
+});
+
 // ---- a rival that left while a guest was still BUILDING (sibling register 8.1) ----
 // The host's race-phase LEFT ({wire}) reached a guest whose session still held the LOBBY's handlers,
 // which read only the lobby phase's `from`: it seated the leaver as a human nobody would move, and
