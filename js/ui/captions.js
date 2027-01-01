@@ -137,11 +137,11 @@ const Captions = (function () {
     new MutationObserver(settle).observe(host, { attributes: true, attributeFilter: ["data-results-playback"] });
   }
   // MENU / NEXT are the bottom row of a tall sheet and the title row of a phone's: stand above them when below.
-  // A beat's own block (`by`) is cleared on either side: SKIP is at the top on touch, at the bottom on desktop.
+  // A beat's own block (`by`) is cleared below only when it ends in the top half (SKIP on touch): buttons follow the rest.
   function clearButtons() {
     const host = resEl.parentNode, by = host === stageHost && stageBy;
     const block = by || host.querySelector(".sheet-foot"), box = block && block.getBoundingClientRect();
-    const shown = box && box.height > 0, low = shown && (by ? box.top + box.bottom : box.top * 2) > window.innerHeight;
+    const shown = box && box.height > 0, low = shown && (by ? box.bottom : box.top) * 2 > window.innerHeight;
     // A block that fills the screen leaves no room above it: the strip then stays on the screen, over its top edge.
     const room = window.innerHeight - resEl.offsetHeight - 8;
     resEl.style.bottom = low ? Math.round(Math.min(window.innerHeight - box.top + 8, room)) + "px" : by && shown ? "auto" : "";

@@ -363,6 +363,9 @@ test("a results line shows on the ceremony beat on screen, and moves to the shee
   parc.host.hidden = true;
   p.C.stage(podium.host, podium.by);
   assert.deepEqual([el.parentNode === podium.host, el.hidden, el.style.bottom], [true, false, "297px"]);
+  podium.by.getBoundingClientRect = () => ({ top: 91, height: 191, bottom: 282 });
+  p.dom.dispatch(podium.host, { type: "animationend" });
+  assert.deepEqual([el.style.top, el.style.bottom], ["", "310px"], "a card centred in the upper half still has CONTINUE under it: above, never below");
   podium.host.hidden = true; p.results.hidden = false;
   p.C.stage(p.results);
   assert.deepEqual([el.parentNode === p.results, el.hidden, el.style.top, el.style.bottom], [true, false, "", ""], "and continues on the sheet");
