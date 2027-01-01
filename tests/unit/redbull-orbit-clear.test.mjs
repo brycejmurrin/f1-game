@@ -152,6 +152,17 @@ test("redbull: the bull shows from the car up the pit straight, clear of the bar
       const seen = faces.filter((p) => { const ray = sub(p, eye); return !near.some((q) => blocks(q, eye, ray)); });
       assert.ok(seen.length * 2 >= faces.length, `from ${f}: ${seen.length} of ${faces.length} bull faces in sight, want half`);
     }
+    // The rise is solid under it: ground right below the plinth's corners and both arch feet.
+    const foot = Math.min(...model.flatMap((q) => [q[1], q[4], q[7]]));
+    const kb = Math.round(0.09 * track.n), r = [track.rx[kb], track.rz[kb]], t = [track.tx[kb], track.tz[kb]];
+    const low = model.flatMap((q) => [q.slice(0, 3), q.slice(3, 6), q.slice(6, 9)]).filter((p) => p[1] < foot + 0.75);
+    const span = (ax) => low.map((p) => p[0] * ax[0] + p[2] * ax[1]);
+    assert.ok(Math.max(...span(r)) - Math.min(...span(r)) > 25, "both arch feet are among the low points");
+    assert.ok(Math.max(...span(t)) - Math.min(...span(t)) > 11, "the plinth is among the low points");
+    for (const p of low) {
+      const eye = [p[0] + 0.01, p[1] + 1.5, p[2] + 0.01];
+      assert.ok(rest.some((q) => blocks(q, eye, [0, -2.5, 0])), `no ground under the bull plaza at ${p.map((v) => v.toFixed(1))}`);
+    }
     // Arch, horns and plinth all stand well behind the barrier and its run-off.
     let gap = Infinity;
     for (const q of model) for (let j = 0; j < 9; j += 3) for (let k = 0; k < track.n; k++) {

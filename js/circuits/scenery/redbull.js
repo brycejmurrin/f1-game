@@ -325,14 +325,18 @@
         // over the T1 wall all the way up the pit straight. At dist 70 it stood on the lap's low ground,
         // 20 m under the road and behind its bank (#16577).
         const kb = Math.round(n * 0.09) % n;
-        const a = anchor(kb, -1, 40), crown = py[kb] + 7, back = vadd(a.c, a.r, -7);
+        const a = anchor(kb, -1, 45), crown = py[kb] + 7, back = vadd(a.c, a.r, -12);
         a.c = [a.c[0], crown, a.c[2]];
         out._mat = MAT.FOLIAGE;
         addFrustum(out, [a.c[0], crown - 11, a.c[2]], 33, 16, 11, [0.28, 0.52, 0.22], 14);
+        addCone(out, a.c, 16, 0.7, [0.28, 0.52, 0.22], 14);   // a frustum has no top: close the crown
         // The bank falls away past the terrain ribbon: this tier carries the rise to the low ground.
-        addFrustum(out, [back[0], pyMin - 3, back[2]], 43, 37, crown - 10.9 - (pyMin - 3), [0.24, 0.48, 0.20], 14);
+        addFrustum(out, [back[0], pyMin - 3, back[2]], 56, 45, crown - 10.9 - (pyMin - 3), [0.27, 0.51, 0.215], 14);
+        addCone(out, [back[0], crown - 10.9, back[2]], 45, 4, [0.27, 0.51, 0.215], 14);
         out._mat = 0;
-        const white = [0.90, 0.90, 0.93], dark = [0.10, 0.10, 0.12];
+        // Near-black at night is a hole in the sky, so the bull takes the tone of a floodlit bronze then. No
+        // lampPost lights it: one here makes the shared masts drop or shift five road lamps round T1.
+        const white = [0.90, 0.90, 0.93], dark = api.night ? [0.80, 0.66, 0.48] : [0.10, 0.10, 0.12];
         modelGroup("redbull-bull-plaza", {
           center: vadd(a.c, a.u, 14),
           size: [30, 28, 28],
