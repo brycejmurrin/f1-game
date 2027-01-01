@@ -33,33 +33,33 @@ const GarageCrew = (function () {
   const RUBBER = [0.035, 0.035, 0.04], ALLOY = [0.62, 0.63, 0.66];
   const GUN = [0.10, 0.10, 0.11], HOSE = [0.08, 0.08, 0.09], JACK = [0.72, 0.12, 0.08], BLANKET = [0.16, 0.16, 0.18];
   let look = "pitstop", lookMesh = null, motionRig = null, serviceRig = null, choreoProps = null;
-  const J0 = { foot: [0.11, 0.05, 0.03], knee: [0.11, 0.50, 0.02], hip: [0.10, 0.92, 0], pelvis: [0, 0.95, 0],
-    chest: [0, 1.32, 0], neck: [0, 1.46, 0], head: [0, 1.62, 0], shoulder: [0.22, 1.38, 0],
-    elbow: [0.26, 1.10, 0], hand: [0.27, 0.84, 0.03] };
+  const J0 = { foot: [.11, .05, .03], knee: [.11, .5, .02], hip: [.1, .92, 0], pelvis: [0, .95, 0],
+    neck: [0, 1.46, 0], head: [0, 1.62, 0], shoulder: [.22, 1.38, 0],
+    elbow: [.26, 1.10, 0], hand: [.27, .84, .03] };
   // A pose: the stand with overrides; a [l, r] pair is per side, else mirrored in x.
   const POSES = {
     stand: {},
-    kneel: { footL: [0.14, 0.05, 0.40], kneeL: [0.14, 0.52, 0.38], footR: [-0.12, 0.07, -0.36], kneeR: [-0.12, 0.09, 0.06],
-      hip: [0.10, 0.55, 0.04], pelvis: [0, 0.58, 0.03], chest: [0, 0.90, 0.16], neck: [0, 1.02, 0.20], head: [0, 1.16, 0.24],
-      shoulder: [0.22, 0.95, 0.16], elbow: [0.25, 0.62, 0.30], hand: [0.07, 0.42, 0.46] },
-    jack: { chest: [0, 1.26, 0.16], neck: [0, 1.38, 0.22], head: [0, 1.53, 0.27], shoulder: [0.22, 1.30, 0.16],
-      elbow: [0.22, 1.08, 0.36], hand: [0.08, 0.92, 0.50], footL: [0.12, 0.05, 0.22], kneeL: [0.12, 0.50, 0.18] },
-    carry: { shoulder: [0.22, 1.38, 0.02], elbow: [0.30, 1.08, 0.18], hand: [0.36, 0.88, 0.48] },
-    lean: { pelvis: [0, 0.95, -0.06], hip: [0.10, 0.92, -0.06], chest: [0, 1.22, 0.34], neck: [0, 1.30, 0.47], head: [0, 1.40, 0.58],
-      shoulder: [0.22, 1.26, 0.36], elbow: [0.27, 1.00, 0.52], hand: [0.26, 0.76, 0.64], foot: [0.12, 0.05, -0.04] },
-    crouch: { foot: [0.15, 0.05, 0.14], knee: [0.17, 0.52, 0.30], hip: [0.11, 0.52, -0.10], pelvis: [0, 0.55, -0.12],
-      chest: [0, 0.92, 0.04], neck: [0, 1.04, 0.10], head: [0, 1.19, 0.14], shoulder: [0.22, 0.96, 0.05],
-      elbow: [0.26, 0.70, 0.24], hand: [0.20, 0.48, 0.42] },
-    tablet: { elbowL: [0.25, 1.10, 0.12], handL: [0.10, 1.12, 0.30], elbowR: [-0.25, 1.12, 0.10], handR: [-0.06, 1.16, 0.30] },
-    cheer: { elbow: [0.34, 1.64, 0.02], hand: [0.28, 1.92, 0.06] },
-    clap: { elbow: [0.28, 1.14, 0.16], hand: [0.04, 1.30, 0.32] },
+    kneel: { footL: [.14, .05, .4], kneeL: [.14, .52, .38], footR: [-.12, .07, -.36], kneeR: [-.12, .09, .06],
+      hip: [.1, .55, .04], pelvis: [0, .58, .03], neck: [0, 1.02, .2], head: [0, 1.16, .24],
+      shoulder: [.22, .95, .16], elbow: [.25, .62, .3], hand: [.07, .42, .46] },
+    jack: { neck: [0, 1.38, .22], head: [0, 1.53, .27], shoulder: [.22, 1.30, .16],
+      elbow: [.22, 1.08, .36], hand: [.08, .92, .5], footL: [.12, .05, .22], kneeL: [.12, .5, .18] },
+    carry: { shoulder: [.22, 1.38, .02], elbow: [.3, 1.08, .18], hand: [.36, .88, .48] },
+    lean: { pelvis: [0, .95, -.06], hip: [.1, .92, -.06], neck: [0, 1.30, .47], head: [0, 1.40, .58],
+      shoulder: [.22, 1.26, .36], elbow: [.27, 1.00, .52], hand: [.26, .76, .64], foot: [.12, .05, -.04] },
+    crouch: { foot: [.15, .05, .14], knee: [.17, .52, .3], hip: [.11, .52, -.1], pelvis: [0, .55, -.12],
+      neck: [0, 1.04, .1], head: [0, 1.19, .14], shoulder: [.22, .96, .05],
+      elbow: [.26, .7, .24], hand: [.2, .48, .42] },
+    tablet: { elbowL: [.25, 1.10, .12], handL: [.1, 1.12, .3], elbowR: [-.25, 1.12, .1], handR: [-.06, 1.16, .3] },
+    cheer: { elbow: [.34, 1.64, .02], hand: [.28, 1.92, .06] },
+    clap: { elbow: [.28, 1.14, .16], hand: [.04, 1.30, .32] },
   };
   function joints(name) {
-    const P = POSES[name] || {}, J = { pelvis: P.pelvis || J0.pelvis, chest: P.chest || J0.chest, neck: P.neck || J0.neck, head: P.head || J0.head };
+    const J = { ...J0, ...POSES[name] };
     for (const k of ["foot", "knee", "hip", "shoulder", "elbow", "hand"]) {
-      const both = P[k] || J0[k];
-      J[k + "L"] = P[k + "L"] || both;
-      J[k + "R"] = P[k + "R"] || [-both[0], both[1], both[2]];
+      const both = J[k];
+      J[k + "L"] ||= both;
+      J[k + "R"] ||= [-both[0], both[1], both[2]];
     }
     return J;
   }
@@ -83,7 +83,7 @@ const GarageCrew = (function () {
   }
 
   // Props, figure-local (the figure's +z), at the hands of their pose.
-  function wheelGun(out, J) {
+  function wheelGun(out) {
     const g = [0, 0.42, 0.52];
     block(out, g[0], g[1], g[2], 0.06, 0.075, 0.11, GUN);
     block(out, g[0], g[1] - 0.10, g[2] - 0.04, 0.03, 0.06, 0.035, GUN);              // grip
@@ -167,52 +167,56 @@ const GarageCrew = (function () {
     block(out, 0.02, 1.15, 0.33, 0.13, 0.085, 0.012, VISOR);
     block(out, 0.02, 1.15, 0.342, 0.11, 0.07, 0.002, [0.25, 0.45, 0.7]);   // the screen
   }
-  // Copy `src` into `dst` turned by yaw about y and moved to (x, y, z).
-  function place(dst, src, x, y, z, yaw) {
+  // Copy `src` into `dst` turned by yaw about y and moved to (x, 0, z).
+  function place(dst, src, x, z, yaw) {
     const c = Math.cos(yaw), s = Math.sin(yaw), base = dst.pos.length / 3;
     for (let i = 0; i < src.pos.length; i += 3) {
       const px = src.pos[i], pz = src.pos[i + 2], nx = src.nrm[i], nz = src.nrm[i + 2];
-      dst.pos.push(x + c * px + s * pz, y + src.pos[i + 1], z - s * px + c * pz);
+      dst.pos.push(x + c * px + s * pz, src.pos[i + 1], z - s * px + c * pz);
       dst.nrm.push(c * nx + s * nz, src.nrm[i + 1], -s * nx + c * nz);
     }
     for (const v of src.col) dst.col.push(v);
     for (const v of src.mat) dst.mat.push(v);
     for (const v of src.idx) dst.idx.push(base + v);
   }
-  function person(dst, c1, c2, poseName, x, z, yaw, prop) {
-    const f = GarageCrewDraw.acc(), J = joints(poseName);
-    rig(f, J, c1, c2, false);
-    if (prop) prop(f, J);
-    place(dst, f, x, 0, z, yaw);
-  }
-  const FACE_X = (s) => s > 0 ? -Math.PI / 2 : Math.PI / 2;   // a figure at side s facing the car's centreline
-  const SOFT_MARK = [0.95, 0.80, 0.10], MEDIUM_MARK = [0.95, 0.95, 0.95];
-  const WHEELS = [[0.79, 1.7], [-0.79, 1.7], [0.76, -1.6], [-0.76, -1.6]];
-  const heldTyre = (blanket) => (o) => tyre(o, [0, 0.88, 0.5], 0.17, blanket, SOFT_MARK, true);
+  const crew = [];
+  const FACE_X = (s) => -s * Math.PI / 2;   // a figure at side s facing the car's centreline
+  const SOFT_MARK = [.95, .8, .1], MEDIUM_MARK = [.95, .95, .95];
+  const WHEELS = [[.79, 1.7], [-.79, 1.7], [.76, -1.6], [-.76, -1.6]];
+  const heldTyre = (blanket) => (o) => tyre(o, [0, .88, .5], .17, blanket, SOFT_MARK, true);
   // THE LOOKS: who stands where, holding what (bay metres, car parked at 0,0).
   function buildLook(id, c1, c2, nose) {
     const m = GarageCrewDraw.acc();
+    // Remember the very same stations for the drive-out. Tools are stowed
+    // before the shutter opens, so the static props only appear on arrival.
+    function person(name, x, z, yaw, prop) {
+      const f = GarageCrewDraw.acc(), J = joints(name);
+      rig(f, J, c1, c2);
+      if (prop) prop(f);
+      place(m, f, x, z, yaw);
+      if (id !== "welcome") crew.push({ x, z, yaw, hipLean: 0, drop: .95 - J.pelvis[1], startLean: J.neck[2] });
+    }
     if (id === "pitstop") {
       for (const [wx, wz] of WHEELS) {
         const s = Math.sign(wx);
-        person(m, c1, c2, "kneel", wx + s * 1.05, wz, FACE_X(s), wheelGun);                // gunner
-        person(m, c1, c2, "carry", wx + s * 1.25, wz + (wz > 0 ? 0.95 : -0.95), FACE_X(s), heldTyre(false));   // tyre on
-        person(m, c1, c2, "stand", wx + s * 1.55, wz + (wz > 0 ? -0.9 : 0.9), FACE_X(s));    // tyre off
+        person("kneel", wx + s * 1.05, wz, FACE_X(s), wheelGun);                // gunner
+        person("carry", wx + s * 1.25, wz + (wz > 0 ? .95 : -.95), FACE_X(s), heldTyre(false));   // tyre on
+        person("stand", wx + s * 1.55, wz + (wz > 0 ? -.9 : .9), FACE_X(s));    // tyre off
       }
-      person(m, c1, c2, "jack", 0, frontJack(m, nose) + 0.52, Math.PI);                 // hands on the T-bar
-      person(m, c1, c2, "jack", 0, -2.69 - 1.62, 0, (o) => jack(o, 0.34));             // crash structure
-      for (const s of [-1, 1]) person(m, c1, c2, "crouch", s * 1.35, 0.1, FACE_X(s));        // stabilisers
+      person("jack", 0, frontJack(m, nose) + .52, Math.PI);                 // hands on the T-bar
+      person("jack", 0, -2.69 - 1.62, 0, (o) => jack(o, .34));             // crash structure
+      for (const s of [-1, 1]) person("crouch", s * 1.35, .1, FACE_X(s));        // stabilisers
     } else if (id === "workshop") {
-      for (const [wx, wz] of WHEELS) tyre(m, [wx, 0.36, wz], 0.215, true, wz > 0 ? SOFT_MARK : MEDIUM_MARK);   // blankets on, resting on the floor
-      person(m, c1, c2, "lean", 1.25, 0.3, -Math.PI / 2);                                        // in the cockpit
-      person(m, c1, c2, "crouch", -1.55, 1.9, Math.PI / 2);                                      // at the front corner
-      person(m, c1, c2, "tablet", -2.4, -1.4, Math.PI / 2 - 0.5, tablet);                        // engineer
-      person(m, c1, c2, "carry", 2.6, -2.8, -Math.PI / 2 - 0.6, heldTyre(true));
-      person(m, c1, c2, "stand", 3.6, 2.2, -Math.PI / 2 - 0.4);
+      for (const [wx, wz] of WHEELS) tyre(m, [wx, .36, wz], .215, true, wz > 0 ? SOFT_MARK : MEDIUM_MARK);   // blankets on, resting on the floor
+      person("lean", 1.25, .3, -Math.PI / 2);                                        // in the cockpit
+      person("crouch", -1.55, 1.9, Math.PI / 2);                                      // at the front corner
+      person("tablet", -2.4, -1.4, Math.PI / 2 - .5, tablet);                        // engineer
+      person("carry", 2.6, -2.8, -Math.PI / 2 - .6, heldTyre(true));
+      person("stand", 3.6, 2.2, -Math.PI / 2 - .4);
     } else if (id === "welcome") {
       for (const s of [-1, 1]) for (let i = 0; i < 3; i++)
-        person(m, c1, c2, i === 1 ? "clap" : "cheer", s * (2.0 + i * 0.62), 5.4 - i * 0.55, s > 0 ? Math.PI + 0.5 : Math.PI - 0.5);
-      for (const s of [-1, 1]) person(m, c1, c2, "clap", s * 3.6, -3.6, FACE_X(s) + s * 0.4);
+        person(i === 1 ? "clap" : "cheer", s * (2.0 + i * .62), 5.4 - i * .55, s > 0 ? Math.PI + .5 : Math.PI - .5);
+      for (const s of [-1, 1]) person("clap", s * 3.6, -3.6, FACE_X(s) + s * .4);
     }
     return m;
   }
@@ -261,6 +265,7 @@ const GarageCrew = (function () {
   }
   // The style-dependent half: the look mesh and the motion, service and choreo rigs.
   function freeLook() {
+    crew.length = 0;
     if (!gfx || !gfx.freeMesh) return 0;
     let n = lookMesh ? (gfx.freeMesh(lookMesh), 1) : 0;
     // A rig is non-null only if its module was loaded when build made it.
@@ -338,11 +343,26 @@ const GarageCrew = (function () {
       const t = pose.crewTime ?? (pose.seconds || 0);
       GarageCrewChoreo.draw(motionRig, choreoProps, gfx, pose.crew, t, pose.side, t, !!pose.calm, o);
     }
+    else if (motionRig && crew.length && pose.direction === "out") {
+      // Half or whole planted strides, keyed to shutter travel for seeking.
+      // Jack operators face across the bay and back to opposite sides.
+      // The cockpit and stabiliser roles need a full stride, wheel crews half,
+      // while the workshop staff already outside 2.4 m hold their stations.
+      const u = pose.x || pose.z ? 1 : pose.door || 0, weight = 1 - ease(u * 2);
+      for (let i = 0; i < crew.length; i++) {
+        const p = crew[i], x = Math.abs(p.x), side = Math.sign(p.x || p.z * (pose.side || 1));
+        p.walkDistance = u * (!x ? 2.025 : x < 1.6 ? 1.35 : x < 2.4 ? .675 : 0);
+        p.door = u; p.calm = pose.calm;
+        p.crouch = p.drop * weight;
+        p.lean = p.startLean * weight;
+        GarageCrewMotion.draw(motionRig, gfx, p.x + side * p.walkDistance, p.z, x ? p.yaw : FACE_X(side), p, i, o);
+      }
+    }
     else {
-      const moving = Math.abs(pose.z || 0) > 1e-6 || Math.abs(pose.x || 0) > 1e-6;
+      const moving = Math.abs(pose.z) > 1e-6 || Math.abs(pose.x) > 1e-6;
       // Service tools and people leaning into the cockpit belong to a parked
-      // car. The already-built guides take over while it enters or leaves.
-      const guides = style === "service" || style === "classic" || style === "sculpted" || (moving && (style === "pitstop" || style === "workshop"));
+      // car. The already-built guides cover the reverse arrival.
+      const guides = style === "service" || style === "classic" || style === "sculpted" || (moving && crew.length);
       if (guides)
         for (let i = 0; i < L.mechanics.length; i++) {
           const p = L.mechanics[i];
@@ -355,7 +375,7 @@ const GarageCrew = (function () {
     const lp = L.lollipop;
     gfx.draw(bodyMesh, mk(lp.x, 0, lp.z, lp.yaw + Math.PI, 0), o);   // facing the garage
     // The pole from the right shoulder, across the car's path, lifted by `raise`.
-    const sx = lp.x + (lp.yaw === 0 ? 0.25 : -0.25);
+    const sx = lp.x + (lp.yaw === 0 ? .25 : -.25);
     gfx.draw(poleMesh, mk(sx, 1.38, lp.z, lp.yaw, lp.raise), o);
   }
   return Object.freeze({ init, draw, layout, free, setLook, noseTip, helmet, look: () => look, LOOKS, RAISED, LOWERED });
