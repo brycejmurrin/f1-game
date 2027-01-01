@@ -149,3 +149,48 @@ test("two legends on the shared slot and the shared number never share an atlas 
   assert.equal(draw(), prost, "a second frame is a cache hit");
   assert.equal(r.builds(), 2);
 });
+
+// #16428: rivals ask for a layer of the backend's shared sheet; the player's atlas never does.
+test("rivals share the decal sheet, and a full sheet frees the layers of cars no longer in the field", () => {
+  const r = rig(), asked = [];
+  let full = false;
+  r.G.gfx.createTexture = (canvas, opts) => { asked.push([canvas.id, !!(opts && opts.sheet)]); return opts && opts.sheet ? { canvas, layer: asked.length } : { canvas }; };
+  r.G.gfx.decalSheet = () => ({ full: () => full });
+  const old = team("old"), a = team("a"), b = team("b"), me = team("me");
+  r.carDraw.getCarDecalTexture(me, 1, true);
+  for (const t of [old, a]) r.carDraw.getCarDecalTexture(t, 1, false);
+  assert.deepEqual(asked, [["me#1", false], ["old#1", true], ["a#1", true]]);
+  r.G.cars = [{ team: me, num: 1, isPlayer: true }, { team: a, num: 1 }, { team: b, num: 1 }];
+  full = true;
+  r.carDraw.getCarDecalTexture(b, 1, false);
+  assert.deepEqual(r.freed, ["old#1"], "only the car that left the field gives up its layer");
+});
+
+test("a near rival's 2048 atlas keeps its sheet layer waiting, so its release uploads nothing (#16428)", () => {
+  const r = rig(), made = [], idle = [], a = team("a");
+  let K = null;
+  r.ctx.CarHero = { nearAtlases: (k) => { K = k; return { m: new Map(), b: 0, plan() {} }; } };
+  r.ctx.requestIdleCallback = (f) => idle.push(f);
+  r.G.gfx.createTexture = (canvas, o) => { const t = o && o.sheet ? { canvas, layer: made.length } : { canvas }; made.push(t); return t; };
+  const freed = []; r.G.gfx.freeTexture = (t) => freed.push(t);
+  const draw = () => r.carDraw.getCarDecalTexture(a, 1, false);
+  flush(r, 1, [a]);
+  const key = K.K(a, 1, false), layer = draw();
+  assert.equal(layer, made[0]);
+  K.d(key);   // released before its 2048 was painted
+  assert.equal(draw(), layer);
+  K.h(a, 1, key, true); idle.shift()({ didTimeout: true });
+  const full = draw();
+  assert.equal(full, made[1], "the near rival draws its 2048");
+  flush(r, 5, [a]);
+  assert.equal(freed.indexOf(layer), -1, "the layer is not freed while the 2048 is up");
+  K.d(key);
+  assert.equal(draw(), layer, "past 45 m it draws its layer again");
+  assert.deepEqual(freed, [full]);
+  assert.equal(made.length, 2, "and nothing was uploaded for it");
+  const b = r.carDraw.decalBytes();
+  assert.equal(b.recorded, b.live);
+  K.h(a, 1, key, true); idle.shift()({ didTimeout: true }); draw();
+  r.carDraw.invalidateDecalTextures("a");
+  assert.deepEqual(freed.slice(1), [made[2], layer].reverse(), "a livery change frees both");
+});

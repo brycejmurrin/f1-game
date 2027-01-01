@@ -71,7 +71,7 @@ test('glow wrappers survive actual idle pruning after initial allocation and gro
 test('warm owns an independent layout while live draws shrink, grow and compilation fails',async()=>{
  const f=fixture(),seen=[];f.api.drawGlow(many(3),1);const original=f.glowStream.geo;
  let rejectCompile;const pending=new Promise((_,reject)=>{rejectCompile=reject;});
- Object.assign(f.context,{_warmFx:true,skidStream:{},lineStream:{},partStreams:[{},{}],_blob:null,_decalRuns:new Map(),_coWarm:async()=>{},
+ Object.assign(f.context,{_warmFx:true,skidStream:{},lineStream:{},partStreams:[{},{}],_blob:null,_sheet:null,_decalRuns:new Map(),_coWarm:async()=>{},
   ensureStream(){throw new Error('glow must not use the per-vertex stream allocator');},
   compileWarmProbe:async(g)=>{seen.push(g);return pending;}});
  f.context.fx={glowMat:f.context.fx.glowMat};f.context.ensureGlowStream=f.api.ensureGlowStream;

@@ -434,6 +434,7 @@ const RaceControl = (function () {
       // the race neutralised for good. Resets only on green, or on an escalation
       // above the episode's peak (a real pile-up gets its own full cap).
       flagAgeT: 0, flagPeak: 0,
+      raced: false,           // update() has run a racing tick since the last reset
       replayOwned: false,     // recorded flags are pictures, not live race-control procedures
       restartWanted: false,   // one-shot: the red procedure has run its course
       // OVERTAKE after a neutralisation (Art. B7.2.2c): disabled while the Safety
@@ -680,11 +681,14 @@ const RaceControl = (function () {
       // last flag after the race). A lone lap (TT, quali) has no field to
       // protect: its own cones raised a VSC there. Same reset as "not racing".
       if ((port.state !== "race" && !(st.replayOwned && port.state === "count")) || port.timeTrial || port.session === "quali") {
-        if (st.caution.level !== LEVEL.GREEN || st.capHoldT || st.replayOwned) reset();
+        // `raced`: a race that ended GREEN still leaves storm, Overtake-hold, stopped-car
+        // and lap-stamp state (#16220). Once per race, so a hold() set while waiting stays.
+        if (st.raced || st.caution.level !== LEVEL.GREEN || st.capHoldT || st.replayOwned) reset();
         st.lowGripNoted = false;
         noteLevel(LEVEL.GREEN);
         return;
       }
+      st.raced = true;
       if (st.replayOwned) return;   // WATCH owns the whole flag snapshot, including GREEN and RED
       noteLevel(st.caution.level);   // every peer, before the ownership gate (a guest's applied flag)
       // The LOW GRIP note, once a race, on every peer (it is read off the
