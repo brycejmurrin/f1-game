@@ -41,6 +41,7 @@ test("#16201: a Daily subtitle part too wide for its tall-portrait tile ellipsis
     assert.ok(declares(rules, seg, prop, value), `.mb-seg ${prop}: ${value}`);
   }
   // One nowrap line would hide the weather or the streak behind most circuit names.
+  assert.ok(declares(rules, "#overlay #menu-buttons #menu-retention .mb-sub", "white-space", "normal"), "the subtitle wraps");
   assert.ok(!rules.some((r) => /data-shape="tall"/.test(r.selector) && /#menu-retention \.mb-sub$/.test(r.selector)
     && r.decls.get("white-space") === "nowrap"), "the tall subtitle keeps its two-line wrap");
 });

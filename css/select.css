@@ -344,7 +344,7 @@
 #sel-tracks .track-row[data-done] .track-row-meta > svg { opacity: 0.45; }
 #sel-tracks .track-row[data-done] .sur-rnd::after { content: " ✓"; }
 #sel-tracks .sur-rnd { min-width: 0; }
-/* Compact: every tile shows a short name under the flag (#16201). */
+/* Compact: every tile names its circuit under the flag (#16201); TILE SIZE scales the flag, not this cap. */
 #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
   display: block; max-width: calc(var(--chip-h) * 2.2); font-size: var(--fs-micro); letter-spacing: normal;
 }
