@@ -177,11 +177,11 @@ function panel() {
     const ers = el.children[2];
     return { text: ers.textContent, state: ers.getAttribute("data-energy"), label: el.getAttribute("aria-label") };
   };
-  return { net, session, deps, ai, row };
+  return { net, session, deps, ai, row, hostLeaves: () => closers.splice(0).forEach((fn) => fn("bye")) };
 }
 
 test("a guest sees no battery mark for the host's AI car; a solo race and the host still do (#16476 m1)", () => {
-  const { net, session, deps, ai, row } = panel();
+  const { net, session, deps, ai, row, hostLeaves } = panel();
   const marked = row();
   assert.equal(marked.text, "F", "solo: this phone runs the AI car, so it knows the battery");
   assert.equal(marked.state, "full");
@@ -204,6 +204,15 @@ test("a guest sees no battery mark for the host's AI car; a solo race and the ho
   assert.equal(net.start({ role: "host", session }).ok, true);
   assert.equal(row().text, "F", "the host runs the AI cars");
   net.stop();
+  assert.equal(net.start({ role: "spectator", session }).ok, true);
+  assert.equal(row().text, "", "a spectator is told no more than a guest");
+  net.stop();
+
+  assert.equal(net.start({ role: "guest", session }).ok, true);
+  assert.equal(row().text, "");
+  hostLeaves();
+  assert.equal(net.active(), false, "precondition: the host left");
+  assert.equal(row().text, "F", "every rival is this phone's AI from here");
 });
 
 test("colour-vision CSS: shaped letter fallback on RELATIVE energy cells", () => {
