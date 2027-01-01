@@ -309,6 +309,8 @@ const NetPlay = (function () {
     // rules come back). LOCAL stops only — quit, race again — never a mid-race
     // drop, which keeps racing; a drop's later local stop finds us inactive.
     let onStop = null;
+    let friendRace = false;
+    let onHostFailed = /** @type {((kept: any[]) => void) | null} */ (null);   // start({onHostFailed}): the lobby takes its connections back (handBackSessions)
     function runOnStop(reason) {
       if (reason != null && reason !== "local") return;
       const f = onStop; onStop = null;
@@ -408,6 +410,7 @@ const NetPlay = (function () {
       humans.forEach((c, i) => move(c, first + i));
     }
 
+    const lobbyTimeouts = new WeakMap();  // session -> the silence limit it came with
     const _clamped = {};                  // poseRemote's scratch; never escapes
     // A below-target finish is a lapped car taking an ALREADY raised flag,
     // never permission for a guest to raise it. The opening crossing cannot
@@ -645,11 +648,9 @@ const NetPlay = (function () {
       // in it: an unknown id would grow qualiLive / qualiPeers forever (#5012).
       const seated = (d) => role === "host"
         || remoteList().some((r) => r.car && r.car.driverId === d.driverId);
-      // The host went back to its room from the sheet: no race is coming, so the bounded wait begins.
-      if (role === "guest") NetWire.on(s, NetWire.LOBBY_EV.QABORT, () => {
-        if (startSync.waitHost && deps.announce) deps.announce("THE HOST LEFT QUALIFYING — STARTING WITHOUT THEM SOON", 4, "info");
-        startSync.waitHost = false;
-      });
+      // The host's race failed to start, and its room is still up: go back to ours (#16372). Nobody to take the
+      // connections back: the bounded wait begins.
+      if (role === "guest") NetWire.on(s, NetWire.LOBBY_EV.QABORT, () => { if (!handBackSessions()) startSync.waitHost = false; });
       bindQuali(s, (d) => (!guestGate || guestGate.take()) && sendersOwnDriver(id, d) && seated(d), deps.qualiNet);
     }
 
@@ -967,6 +968,7 @@ const NetPlay = (function () {
       role = opts.role === "host" ? "host"
         : opts.role === SpectatePolicy.SPECTATOR ? SpectatePolicy.SPECTATOR : "guest";
       onStop = typeof opts.onStop === "function" ? opts.onStop : null;
+      onHostFailed = typeof opts.onHostFailed === "function" ? opts.onHostFailed : null;
       peerProfile = opts.peerProfile || null;
       sessions.clear(); peerEpochs.clear(); freshPeers.clear(); sessionKinds.clear(); digestGates.clear();
       epoch = Date.now().toString(36) + "-" + (++epochSerial);
@@ -1038,7 +1040,7 @@ const NetPlay = (function () {
         bindSession(id, s);
         // The race's silence grace (STALE_MS hands a silent car to the local
         // AI meanwhile); the lobby's 6 s stays the lobby's.
-        if (typeof s.setTimeoutMs === "function") s.setTimeoutMs(RACE_GRACE_MS);
+        if (typeof s.setTimeoutMs === "function") { lobbyTimeouts.set(s, s.setTimeoutMs()); s.setTimeoutMs(RACE_GRACE_MS); }
       }
       session = sessionList()[0] || null;
       if (role !== SpectatePolicy.SPECTATOR) separateGrid();
@@ -1339,6 +1341,13 @@ const NetPlay = (function () {
       // Closing a session synchronously runs onClose, which refills sessionList().
       // A private snapshot keeps that callback from skipping the next transport.
       for (const s of Array.from(sessions.values())) { try { s.close(); } catch (e) { /* already gone */ } }
+      forgetRace();
+      runOnStop(reason);
+      return true;
+    }
+    // What stop() and handBackSessions() both drop once the sessions are dealt with.
+    function forgetRace() {
+      onHostFailed = null;
       _pumpBuf.length = 0; _sessBuf.length = 0; _remoteBuf.length = 0;   // no finished-race car stays reachable
       sessions.clear(); peerEpochs.clear(); freshPeers.clear(); sessionKinds.clear(); digestGates.clear();
       aiStrategyPhases.clear();
@@ -1351,7 +1360,20 @@ const NetPlay = (function () {
       // a past-dated netStart behind and the NEXT solo race lit all five
       // lamps in one frame and skipped its countdown entirely.
       deps.netStart = null;
-      runOnStop(reason);
+    }
+    // THE HOST'S START FAILED before its race was up (waitHost: no MODEL from it yet, so no START either). The room
+    // is still there on its side: give the connections back OPEN, with nothing of ours left on them, where stop()
+    // would say BYE and close. onStop does not run: the room's rules still hold. False once the host's race is up.
+    function handBackSessions() {
+      const take = onHostFailed;
+      if (!active || role !== "guest" || !startSync.waitHost || !take) return false;
+      active = false; lastReason = null; onStop = null;
+      Log.info("net", "play handed back: the host's start failed");
+      handBackToAI(null);
+      const back = [...sessions].map(([id, session]) => ({ id, session }));
+      for (const { session: s } of back) { s.clearHandlers(); if (lobbyTimeouts.has(s)) s.setTimeoutMs(lobbyTimeouts.get(s)); }
+      forgetRace();
+      take(back);
       return true;
     }
 
@@ -1687,6 +1709,9 @@ const NetPlay = (function () {
 
     return {
       start, stop, tick, setOnStop,
+      // Is this race a room's? game.js sets it for the build and once at lights-out, so a friend who leaves later cannot
+      // bring the two-compound rule back (#16372 n3). active() answers "is a friend still connected".
+      friendRace: (set) => (set === undefined ? friendRace : (friendRace = !!set)),
       ownsRaceControl, ownsClassification,
       hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
@@ -1741,10 +1766,20 @@ const NetPlay = (function () {
     };
   }
 
+  // THE PACE GRID OF A ROOM (#16372 n1): game.js splices its OWN player to P12, a different car on each phone. Here every
+  // player comes out of `order` and they go back in together from P12 by wire id. Null when a friend's car is not in the field.
+  function roomGrid(order, player, seats, wireId) {
+    const friends = seats.map((p) => order.find((c) => c !== player && c.team.id === p.team && c.seat === p.driver));
+    if (!friends.length || !friends.every(Boolean)) return null;
+    const humans = friends.concat(player).sort((a, b) => wireId(a) - wireId(b)), ai = order.filter((c) => !humans.includes(c));
+    ai.splice(Math.min(11, ai.length), 0, ...humans);
+    return ai;
+  }
+
   // PUBLISH_HZ / INTERP_DELAY_MS / STRATEGY_VERSION / QUALI_MAX_S stay module-local, and the
   // ingress caps are NetWire.RATES (NetWire / QualiWire / StrategyWire own them). `_test` holds
   // module-internal helpers only the unit tests call.
-  return { create, EV, validQuali, bindQuali, qualiReporters,
+  return { create, EV, validQuali, bindQuali, qualiReporters, roomGrid,
     _test: Object.freeze({ strategyState, applyStrategy, clampWire }) };
 })();
 Object.freeze(NetPlay);

@@ -200,7 +200,7 @@ test("a guest keeps the host's RESULT when the host quits before the guest's res
 
 // #16043 N2: after friend qualifying the guest can leave the sheet a minute or more before the host does. Its own
 // HOLD_MAX backstop (55 s) used to run out meanwhile, so it raced alone against a host still driving its lap.
-function guestAheadOfHost({ awaitHost = true } = {}) {
+function guestAheadOfHost(opts = {}) {
   const [ta, tb] = NetTransport.loopback({ latencyMs: 20 });
   const hs = NetSession.create({ transport: ta }), gs = NetSession.create({ transport: tb });
   const Gg = stubG(3), ng = NetPlay.create(Gg);
@@ -215,7 +215,7 @@ function guestAheadOfHost({ awaitHost = true } = {}) {
     } };
   Gg.announce = (m) => { w.said.push(m); return true; };
   for (let i = 0; i < 20; i++) { w.t += 25; hs.pump(w.t); gs.pump(w.t); }
-  assert.equal(ng.start({ role: "guest", session: gs, hostAi: false, awaitHost }).ok, true);
+  assert.equal(ng.start({ role: "guest", session: gs, hostAi: false, ...opts }).ok, true);
   return w;
 }
 
@@ -233,7 +233,7 @@ test("#16043 N2: a guest off the qualifying sheet first waits for a host that st
   assert.ok(Math.abs(Gh.netStart.at - w.Gg.netStart.at) < 40, "to the same moment");
 });
 
-test("#16043 N2: the wait is still bounded once the host is up, or has gone back to its room", () => {
+test("#16043 N2: the wait is still bounded once the host is up, or has sent word that it is not coming", () => {
   for (const type of ["model", "qabort"]) {
     const w = guestAheadOfHost();
     w.lobbyFor(60000);
@@ -243,14 +243,40 @@ test("#16043 N2: the wait is still bounded once the host is up, or has gone back
     assert.equal(w.ng.awaitingStart(), true, type + ": the full backstop runs from that moment");
     w.lobbyFor(6000);
     assert.equal(w.ng.awaitingStart(), false, type + ": and then the guest races alone rather than freeze");
-    assert.equal(w.said.some((m) => /HOST LEFT QUALIFYING/.test(m)), type === "qabort", "it is told when no host is coming");
   }
+});
+
+test("#16372: a host whose start fails gets the guest's connection handed back open, once, and only before its race is up", () => {
+  const given = [], calls = [], w = guestAheadOfHost({ onHostFailed: (back) => given.push(back), onStop: () => calls.push("onStop") });
+  w.gs.close = () => calls.push("close");
+  w.lobbyFor(1000);
+  assert.equal(w.gs.setTimeoutMs(), 25000, "anti-vacuity: the race's silence limit");
+  w.hs.onEvent("bye", () => calls.push("bye"));
+  w.hs.sendEvent("qabort", null); w.hs.sendEvent("qabort", null);
+  w.lobbyFor(1000);
+  for (let i = 0; i < 20; i++) { w.t += 25; w.hs.pump(w.t); w.gs.pump(w.t); }
+  assert.equal(given.length, 1);
+  assert.equal(given[0].length, 1); assert.equal(given[0][0].session, w.gs);
+  assert.equal(w.gs.setTimeoutMs(), 6000, "the lobby's limit is back");
+  assert.deepEqual(calls, [], "no BYE, no close, and the room's rules stay");
+  assert.equal(w.ng.active(), false); assert.equal(w.ng.awaitingStart(), false);
+  assert.equal(w.Gg.netStart, null);
+  assert.equal(w.ng.owns(w.Gg.cars[1]), false, "no car is left to the wire");
+
+  const late = []; const v = guestAheadOfHost({ onHostFailed: (back) => late.push(back) });
+  v.lobbyFor(1000);
+  const { nh } = v.hostUp();
+  for (let i = 0; i < 200 && !v.Gg.netStart; i++) { v.t += 25; nh.tick(v.t); v.ng.tick(v.t); }
+  v.hs.sendEvent("qabort", null);
+  for (let i = 0; i < 20; i++) { v.t += 25; nh.tick(v.t); v.ng.tick(v.t); }
+  assert.deepEqual(late, [], "a race that is up is never handed back");
+  assert.equal(v.ng.active(), true);
 });
 
 // #16385 m2: the same wait with no qualifying. The guest's backstop ran from its OWN track being ready, so a host
 // 66 s or more behind was still loading when the guest drove off, and was later credited with that head start.
 test("#16385 m2: with no qualifying, a guest still waits for a host that starts 70 s later", () => {
-  const w = guestAheadOfHost({ awaitHost: false });
+  const w = guestAheadOfHost();
   w.lobbyFor(70000);
   assert.equal(w.ng.awaitingStart(), true, "still holding the lights 70 s on");
   assert.equal(w.ng.owns(w.Gg.cars[1]), true, "the host's car is still the host's, not a local AI");
@@ -261,7 +287,7 @@ test("#16385 m2: with no qualifying, a guest still waits for a host that starts 
 });
 
 test("#16385 m2: a host whose link dies while the guest waits ends the wait", () => {
-  const w = guestAheadOfHost({ awaitHost: false });
+  const w = guestAheadOfHost();
   w.lobbyFor(70000);
   assert.equal(w.ng.awaitingStart(), true);
   for (const end = w.t + 30000; w.t < end;) { w.t += 25; w.ng.tick(w.t); }   // the host's phone is gone: nobody pumps it
@@ -292,7 +318,7 @@ test("#16385 m2: a guest that starts 100 s or more after the host takes the host
 
 test("#16385 m2: an absurd start moment is still refused, past or future", () => {
   for (const off of [-3.6e6, 60000]) {
-    const w = guestAheadOfHost({ awaitHost: false });
+    const w = guestAheadOfHost();
     w.hs.sendEvent("start", { at: w.t + off, hold: 1 });
     w.lobbyFor(200);
     assert.equal(w.Gg.netStart, null, off + " ms");
