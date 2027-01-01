@@ -185,6 +185,7 @@ const SaveHealth = (function () {
             const skipped = partial ? r.sheetsFailed.map(key => key.split(".").at(-1)).join(", ") : "";
             const message = saved ? slot + " restore saved. Reload to use it." :
               partial ? slot + " was saved. These setup changes could not be saved: " + skipped + ". Use Save Retry for the setup sheets or reload to use the saved career." :
+              r.reason === "newer-version" ? slot + " was not changed. A newer version of the game saved this career. Reload to update the game, then try again." :
               slot + " restore could not be saved (" + (r.reason || "storage unavailable") + "). Keep this page open.";
             confirmation.replaceChildren(node(doc, "p", message));
             status.textContent = message;

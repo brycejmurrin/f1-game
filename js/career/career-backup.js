@@ -14,6 +14,7 @@ const CareerBackup = (function () {
     return (typeof GameStore !== "undefined" && GameStore.store) ? GameStore.store : null;
   }
   function migrate(c) {
+    if (SaveMigrate.newerBuild(c)) return null;   // never re-teamed: exported as stored, refused on import (#16298)
     if (typeof SaveMigrate !== "undefined" && SaveMigrate.migrateCareer) return SaveMigrate.migrateCareer(c);
     if (typeof GameStore !== "undefined" && GameStore.migrateCareer) return GameStore.migrateCareer(c);
     return null;
@@ -41,7 +42,7 @@ const CareerBackup = (function () {
     if (data == null ||!Object.prototype.hasOwnProperty.call(data, "v")) return null;
     const v = versionOf(data);
     if (v === null) return "invalid-version";
-    return v > SaveMigrate.CAREER_V ? "newer-version" : null;
+    return SaveMigrate.newerBuild(data) ? "newer-version" : null;
   }
   const inRange = (n, k) => Number.isFinite(n) && n >= 0 && n <= ((typeof SaveMigrate !== "undefined" && SaveMigrate.LIMITS || {})[k] ?? Infinity);
   function slotPayloadOk(data, rowFlavour) {
@@ -50,7 +51,7 @@ const CareerBackup = (function () {
     if (!isObj(data)) return { ok: false, reason: "slot-not-object" };
     const version = versionOf(data);
     if (version === null) return { ok: false, reason: "invalid-version" };
-    if (version > SaveMigrate.CAREER_V) return { ok: false, reason: "newer-version" };
+    if (SaveMigrate.newerBuild(data)) return { ok: false, reason: "newer-version" };
     if (data.flavour != null && Career.flavourIn(data.flavour) !== Career.flavourIn(rowFlavour)) {
       return { ok: false, reason: "flavour-mismatch" };
     }
@@ -384,7 +385,8 @@ const CareerBackup = (function () {
       if (data.flavour != null && !Career.FLAVOURS.includes(data.flavour)) return { ok: false, reason: "flavour-mismatch" };
       if ((data.flavour || "driver") !== target.flavour) return { ok: false, reason: "flavour-mismatch" };
       if (typeof SaveMigrate === "undefined" || !Number.isSafeInteger(SaveMigrate.CAREER_V)
-        || (data.v != null && (SaveMigrate.careerVersion(data.v) === null || SaveMigrate.careerVersion(data.v) > SaveMigrate.CAREER_V))) return { ok: false, reason: "unsupported-version" };
+        || (data.v != null && SaveMigrate.careerVersion(data.v) === null)) return { ok: false, reason: "unsupported-version" };
+      if (SaveMigrate.newerBuild(data)) return { ok: false, reason: "newer-version" };
       envelope.slots.push({ flavour: target.flavour, i: target.i, data });
     }
     // Career calendars use calIds; standalone calendars use config.trackIds.

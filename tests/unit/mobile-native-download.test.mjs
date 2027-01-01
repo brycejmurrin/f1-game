@@ -309,6 +309,27 @@ test("recovery export waits for native saving, guards duplicate taps, and report
   }
 });
 
+test("#16298: EXPORT RECOVERY leaves out a career a newer build saved, and says so", async () => {
+  const source = readFileSync(join(ROOT, "js/ui/select-screen.js"), "utf8");
+  const handler = source.slice(source.indexOf("let recoveryExporting ="), source.indexOf('if ($("save-retry"))'));
+  const run = async (season) => {
+    const { sandbox } = loadNative({ capacitor: true });
+    const notices = [], files = [];
+    Object.assign(sandbox, { Blob, $: () => ({}), G: { season, announce: (msg) => notices.push(msg) }, store: { broken: "quota" }, writeFailed: () => "quota",
+      NativeDownload: { viable: () => true, isCancelled: () => false, saveBlob: async (blob) => { files.push(JSON.parse(await blob.text())); } },
+      Career: { data: () => RECOVERY_CAREER, newerSave: () => true } });
+    const ctx = seedSaveFile(ensureM4(vm.createContext(sandbox)));
+    vm.runInContext(handler + "\nvar runRecovery = exportRecovery;", ctx);
+    await sandbox.runRecovery();
+    return { notices, files };
+  };
+  const both = await run({ round: 2 });
+  assert.deepEqual(both.notices, ["SEASON EXPORTED, CAREER LEFT OUT — UPDATE THE GAME FIRST"]);
+  assert.deepEqual(both.files[0].sections.career.recovery, { season: { round: 2 } });
+  const own = await run(RECOVERY_CAREER.season);
+  assert.deepEqual([own.notices, own.files], [["CAREER NOT EXPORTED — UPDATE THE GAME FIRST"], []], "the career's own season is not a standalone one");
+});
+
 test("ghost download reflects the awaited native result and re-enables its button after cancellation or failure", async () => {
   const source = readFileSync(join(ROOT, "js/ui/results-sheet.js"), "utf8");
   const start = source.indexOf("download.onclick = async");
