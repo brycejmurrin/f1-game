@@ -3478,7 +3478,7 @@ Central bool/string toggles also live in `js/core/dev-flags.js` (`DevFlags.get(n
 | `go=<door>` | `js/ui/deep-link.js` | installed-icon shortcut (`manifest.json` `shortcuts`): opens a title door — `race`, `daily`, `nextgp`, `garage`, `thumbs` — then drops the param (`thumbs` keeps it) |
 | `settings=appearance` | `js/ui/platform-session.js` | opens SETTINGS on its Appearance page, then drops the param |
 | `arrange=<screen>`, `prepare=1` | `js/ui/screen-regions.js`, `js/ui/companion-return.js` | opens the appearance arranger on that screen (`broadcast` by default; `pair` with `prepare=1`) and shows the companion-return link |
-| `tv=<1\|0>` | `js/input/bindings.js` | TV-remote mode (Fire TV) on or off, over the user-agent guess; persists in `apex26.tv` |
+| `tv=<1\|0>` | `js/input/bindings.js` | TV-remote mode (Fire TV) on or off, over the user-agent guess. `0` persists in `apex26.tv`; `1` persists on a Fire TV user agent only, elsewhere it lasts that visit |
 | `scale`, `rows`, `side`, `chroma`, `demo`, `only` | `js/overlay/render.js` | the broadcast overlay page (`overlay.html`, not the game): size 0.5–2, tower rows, `left`/`right`, a `green`/`blue`/`magenta` key colour, `demo=1`, `only=captions` |
 | `lang=<code>` | `js/core/i18n.js` | UI language for this load, over the stored choice |
 | `lab=<name>[,<name>…]` | `js/render/three/tlx.js`, `tsl-post.js`, `tsl-aa.js`, `tlx-post.js`, `js/render/shared/inst-cells.js`, `js/track/build-client.js`, `js/game.js`, `js/audio/engine.js`, `rivals.js` | comma list of opt-in experiment levers (D-027: every `?lab=` ships OFF); each reader names its own, e.g. `tlxLite`, `aiLod`, `qualiPacedBuild`, `noAudioIdle`. URL only |
