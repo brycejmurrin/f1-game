@@ -414,8 +414,9 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table:has(> [data-ranking="race"])::before { display: none; }
   #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table > [data-ranking="race"] > .res-row:has(~ .you) { margin-top: calc(max(0, 1 - max(var(--i) - var(--you-clear, 3), var(--you-clear, 3) - var(--i))) * 2 * var(--rr-h)); }   /* The pinned YOU row's own space: the first row it would cover at open (index --you-clear) starts two rows lower. */
 }
-/* QUALIFYING, a roomy wide sheet: two grid columns once the sheet is 420 own px
-   (the compact sheet has its own 500 px pair, css/career.css) and rows a chip
+/* QUALIFYING, any wide sheet, compact too: two grid columns once the sheet is
+   420 own px, P1 left and P2 right as the cars line up. A long name wraps; cards
+   (the BADGE UNLOCKED status) span both. A roomy sheet's rows are also a chip
    tall, text centred. NOT the compact sheet: there the min-height doubled the
    rows (21 -> 44 px), so 12 of 22 cars fitted at 844x390 instead of 22.
    Here, not in route-loaded css/data.css, which the quali route never loads. */

@@ -298,17 +298,6 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   padding-bottom: calc(var(--tap) + var(--pad));
   scroll-padding-bottom: calc(var(--tap) + var(--pad));
 }
-/* Customise Season (#season-setup): career.css loads when SeasonUI opens
-   (season-ui.js ensureRouteCss) so these override race-setup.css's smaller
-   --pad-only end pad at 1280 @125% and 768 tablet. */
-#ss-inner:not([data-pair="on"]) > #ss-body {
-  padding-bottom: calc(var(--tap) + var(--pad));
-  scroll-padding-bottom: calc(var(--tap) + var(--pad));
-}
-#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool) {
-  padding-bottom: calc(var(--tap) + var(--pad));
-  scroll-padding-bottom: calc(var(--tap) + var(--pad));
-}
 /* Modes picker: DRIVER | MY TEAM side by side on any WIDE stacked sheet.
    Compact-wide used to stack (we hid the unused column) and wasted the
    axis there is plenty of; two-up + a two-line note clamp fits SLOT 1–3
@@ -1116,22 +1105,6 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 /* 12 PAINTED px FLOOR (#6434 row 5): the classification inherits 16 px, 11.2 painted at UI SIZE 70 (66 of 70
    nodes). max() changes nothing at UI SIZE 75 % and up. */
 #quali .res-row { font-size: max(1em, var(--fs-floor)); }
-/* THE CLASSIFICATION IS LAID OUT AS THE GRID IT IS, two cars a row, on a
-   short wide sheet. MEASURED (layout-audit, ios-iphone-landscape 734x343,
-   2026-10-05, tip a7d27757f): #q-body was a 193 own px box over 671 of rows
-   (3.5 screens) in a 550 own px sheet, each one-line row spending most of its
-   width on blank space between the name and the gap. Two columns — P1 left,
-   P2 right, as the cars line up — put 22 rows in 11 (~1.7 screens). The sheet
-   must be 500 own px wide for two ~255 px columns; a long name wraps (the
-   compact quali rule just above lets .res-name wrap), it never truncates. Cards
-   (the BADGE UNLOCKED status) span both columns. */
-@container sheet (min-width: 500px) {
-  #quali .sheet[data-density="compact"]:not([data-shape="tall"]) #q-table {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--gap);
-  }
-  #quali .sheet[data-density="compact"]:not([data-shape="tall"]) #q-table > :not(.res-row) { grid-column: 1 / -1; }
-}
 /* Compact wide: the fold headings ARE the contents, so the jump strip folds
    away and the body takes its row (design pass #3, 2026-10-30). */
 #career-guide .sheet[data-density="compact"]:not([data-shape="tall"]):has(> #cg-contents) { grid-template-rows: auto minmax(0, 1fr) auto; }
