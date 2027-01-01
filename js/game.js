@@ -3066,7 +3066,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   order.forEach((c, i) => { c.finPos = i + 1; });
   Log.info("game", "Race finished track=" + (track && track.def.id) + " session=" + session + " laps=" + lapsTarget + " pos=" + (player ? player.finPos : "-") + " time=" + (player && player.finished ? (+player.finishT).toFixed(3) : "-") + " pen=" + ((player && player.penalty) || 0) + "s" + (player && player.dsq ? " dsq=" + player.dsq : "") + " retired=" + out.length + " dsqs=" + dsq.length + (suspended ? " suspended" : ""));
   // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix. Counts a real (Data Hub) Sprint too.
-  const wasSprint = SessionKind.read(G).sprint;
+  const wasSprint = SessionKind.read(G).sprint; let unsaved = null;   // a standalone season's refused save: the sheet says NOT SAVED
   if (isChampionship()) {
     // A standalone season may sprint before the Grand Prix. A career scores
     // through its save owner, which checks the active slot revision before the
@@ -3091,12 +3091,12 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
     // The career owner persists points and settlement together; the standalone
     // season saves its sprint stage or completed round here.
     if (careerScoring) careerSettlement = scored;
-    else SeasonCal.save(season);   // the sprint's points AND its stage, one guarded write
+    else { const s = SeasonCal.save(season); if (!s.ok && s.reason !== "unknown circuit") unsaved = { reason: s.reason, scored }; }   // the sprint's points AND its stage, one guarded write. unknown circuit: SESSION ONLY below; scored is null when award() refused too
   }
   // A one-off GP's driven quali order stays persisted (quali-persist contract);
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
-  buildResults(order, { sprint: wasSprint, duel: duelOn(), runBack: offerRunBack });   // endRace's own read: lastLeg() is stale after a season save conflict
+  buildResults(order, { sprint: wasSprint, duel: duelOn(), runBack: offerRunBack, unsaved });   // endRace's own read: lastLeg() is stale after a season save conflict
   // Lossy standalone seasons refuse SeasonCal.save before store.write, so the
   // NOT SAVING banner never fires. Name the session-only result on the sheet.
   if (isChampionship() && !isCareer() && SeasonCal.saveStatus().reason === "unknown circuit") {
