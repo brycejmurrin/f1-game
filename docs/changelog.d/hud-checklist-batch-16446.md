@@ -1,0 +1,1 @@
+Fixed: The HUD checklist now says why a piece is hidden by Broadcast style, a TV camera, or Timing, Driver, or Compact layout. Bring into view on touch recovers OVERTAKE when that is the piece off screen. The last half lap of tyre life reads "<1 L" on the bar and in STRATEGY, and a second lighting COPY VALUES press keeps its message for the full 1.8 seconds.

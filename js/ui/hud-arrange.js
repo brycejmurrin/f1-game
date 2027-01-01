@@ -438,7 +438,7 @@ const HudArrange = (() => {
       }
       // #14014: a short chip in the header row, before Cancel/Apply, so it adds no row (closed bar < 80 px, open Tools
       // ≤ 140 px) and Apply stays the last Tab stop; the full sentence is its accessible name.
-      offer = mk("", "", bringAllIntoView, "hud-arrange-offscreen");
+      offer = mk("", "", () => bringAllIntoView(offScreenIds()), "hud-arrange-offscreen");
       offer.hidden = true;
       header.appendChild(offer);
       header.appendChild(mk("Cancel", "Cancel arrangement edits", () => requestClose(false), "hud-arrange-cancel"));
@@ -1417,10 +1417,8 @@ const HudArrange = (() => {
     // #14014: unlocked pickable pieces with no pixel inside the safe rect (a saved PARKED piece stays put until tapped).
     function offScreenIds() {
       const rows = [];
-      for (const option of picker?.children || []) {
-        const id = option.value, el = elOf(id);
-        if (id && !locked(id) && visible(el)) rows.push(readBox(id, el));
-      }
+      // Every piece, as DockLayout.raceStartOffer counts them: the picker leaves TOUCH_CARRIED out (#16318).
+      for (const [id] of ELEMENTS) { const el = elOf(id); if (!locked(id) && visible(el)) rows.push(readBox(id, el)); }
       return offScreen(rows, HudLayout.screenBounds(...layoutWH(), 0));
     }
     function paintOffer() {
@@ -1435,8 +1433,8 @@ const HudArrange = (() => {
       offer.textContent = "Bring into view (" + n + ")";
       offer.setAttribute("aria-label", "Bring into view: " + n + (n === 1 ? " HUD item is" : " HUD items are") + " off screen");
     }
-    function bringAllIntoView() {
-      const ids = offScreenIds(), keep = selected, base = history[history.length - 1];
+    function bringAllIntoView(ids) {
+      const keep = selected, base = history[history.length - 1];
       offering = false;
       let moved = 0, first = null;
       for (const id of ids) {
@@ -1454,10 +1452,10 @@ const HudArrange = (() => {
     }
     // #14055: the race-start chip's tap (DockLayout.raceStartOffer). The arrange-open offer's own path in one
     // synchronous pass: open the draft, bring every fully off-screen piece in, apply. Nothing paints in between.
-    function recoverOffScreen() {
+    function recoverOffScreen(only) {
       if (editing) return "";
       setEditing(true, undefined, true);
-      const message = offScreenIds().length ? bringAllIntoView() : "";
+      const ids = offScreenIds().filter(id => !only || only.includes(id)), message = ids.length ? bringAllIntoView(ids) : "";
       setEditing(false, undefined, true);
       return message;
     }
