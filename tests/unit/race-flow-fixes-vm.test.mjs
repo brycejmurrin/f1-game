@@ -1728,3 +1728,56 @@ test("agent query() rows report the same side as describe() (#12599: the dead si
     for (const r of q.instances) assert.equal(r.side, a.describe(r.id).side, r.id);
   } finally { g.close(); }
 });
+
+// #16220 rows 2 and 3: a start never inherits the last session's qualifying field or launch clock.
+test("a race started over a live qualifying lap keeps its own field through QUIT (#16220)", async () => {
+  const g = await createGame({ track: "monza", carMeshes: false });   // own boot: it sets GRID = QUALIFYING LAP
+  try {
+    const { G, apex: a } = g, doc = g.sandbox.document;
+    a.headless(true);
+    G.raceGrid = "quali";
+    await g.made.QualiNet.openQualiForNet(() => G.startRace());
+    doc.getElementById("q-drive").onclick();
+    assert.ok((await g.stepUntil(() => G.state === "count" || G.state === "race", { maxSteps: 300 })).ok);
+    assert.equal(G.session, "quali");
+    assert.equal(G.cars.length, 1, "precondition: the flying lap holds the full field aside");
+    G.session = "race"; G.raceGrid = "tier";
+    await G.startRace();
+    assert.equal(G.session, "race");
+    const field = [...G.cars];
+    assert.ok(field.length > 1, "precondition: the race has a field");
+    G.quitToMenu();
+    assert.equal(G.cars.length, field.length);
+    assert.ok(G.cars.every((c) => field.includes(c)), "QUIT swapped the race's field for the qualifying one");
+  } finally { g.close(); }
+});
+
+async function afterRedFlagRestart() {
+  const g = await createGame({ track: "monza", carMeshes: false });   // own boot: it ends with a raised launch clock
+  const { G, apex: a } = g;
+  a.headless(true); a.go(); G.raceT = 120;
+  assert.equal(a.redFlag().state, "count");
+  assert.ok((await g.stepUntil(() => G.state === "race", { maxSteps: 1200 })).ok, "the restart goes green");
+  assert.ok(G.raceT >= 120, "precondition: the restart resumed the stopped clock, so its green is at 120 s");
+  return g;
+}
+const launched = (G) => G.cars.filter((c) => !c.human && !c.retired && !c.launchOn && c.speed > 5).length;
+for (const [name, enter] of [
+  ["a new race entered by act()", async ({ G, apex: a }) => { await G.startRace(); assert.equal(G.state, "count"); a.act(null, 1 / 60, 1); }],
+  ["a new race entered by go()", async ({ G, apex: a }) => { await G.startRace(); assert.equal(G.state, "count"); a.go(); }],
+  // park() writes the clock inside game.js, past G's raceT setter: only the start's own reset covers it.
+  ["a new race entered by agentCtl.park()", async ({ G }) => { await G.startRace(); assert.equal(G.state, "count"); G.agentCtl.park(1); }],
+  ["reset() inside the restarted race", async ({ apex: a }) => { a.reset(0.1, 0); }],
+  ["act() in a second restart's countdown", async ({ apex: a }) => { assert.equal(a.redFlag().state, "count"); a.act(null, 1 / 60, 1); }],
+]) test(`after a red-flag restart the field still launches: ${name} (#16220)`, async () => {
+  const g = await afterRedFlagRestart();
+  try {
+    await enter(g);
+    assert.equal(g.G.state, "race");
+    assert.ok(g.G.raceT < 2, `precondition: the clock went back (${g.G.raceT})`);
+    g.step(60 * 6);
+    const field = g.G.cars.filter((c) => !c.human && !c.retired).length;
+    assert.ok(field > 10);
+    assert.ok(launched(g.G) > field / 2, `${launched(g.G)} of ${field} AI cars launched: the clock ran from the last race's green`);
+  } finally { g.close(); }
+});
