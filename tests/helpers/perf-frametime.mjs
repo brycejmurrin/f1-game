@@ -202,11 +202,13 @@ export function countRegressions(measured, reference) {
 }
 
 /** Block a bless that grows numbers beyond the band unless the entry documents acceptance (#16440 m3). */
-export function assertBaselineUpdateAllowed(prevEntry, newMetrics, { acceptedGrowth = null } = {}) {
-  if (!prevEntry || !prevEntry.metrics) return { ok: true, regressions: [] };
-  const prev = prevEntry.metrics;
-  const growth = acceptedGrowth ?? prevEntry.acceptedGrowth ?? null;
+export function assertBaselineUpdateAllowed(prevEntry, newMetrics, { acceptedGrowth = null, baseline = null } = {}) {
   const regressions = [];
+  const prev = prevEntry && prevEntry.metrics ? prevEntry.metrics : null;
+  const growth = acceptedGrowth ?? (prevEntry && prevEntry.acceptedGrowth) ?? null;
+  const refCounts = referenceCounts(baseline || (prevEntry ? { metrics: prev, counts: prevEntry.counts } : null));
+  regressions.push(...countRegressions(newMetrics, refCounts).map((t) => t.replace("cap", "previous")));
+  if (!prev) return { ok: regressions.length === 0, regressions };
   for (const key of EXACT_COUNT_KEYS) {
     const b = prev[key];
     const m = newMetrics[key];
@@ -216,15 +218,15 @@ export function assertBaselineUpdateAllowed(prevEntry, newMetrics, { acceptedGro
     }
   }
   const frames = newMetrics.frames ?? prev.frames ?? 0;
-  const timeKeys = frames >= MIN_PERCENTILE_FRAMES ? ["p50", "p95", "p99"] : [];
-  for (const key of timeKeys) {
+  for (const key of ["p50", "p95", "p99"]) {
     const b = prev[key];
     const m = newMetrics[key];
     if (b == null || m == null || !(b > 0)) continue;
-    const r = m / b;
-    const cap = REGRESSION[`${key}Ratio`];
-    if (r > cap && !growthAccepted(growth, key)) {
-      regressions.push(`${key} ${m}ms > ${(cap * 100 - 100).toFixed(0)}% vs previous ${b}ms without acceptedGrowth`);
+    const overBand = frames >= MIN_PERCENTILE_FRAMES
+      ? (m / b) > REGRESSION[`${key}Ratio`]
+      : m > b;
+    if (overBand && !growthAccepted(growth, key)) {
+      regressions.push(`${key} ${m}ms worsened vs previous ${b}ms without acceptedGrowth`);
     }
   }
   if (prev.longTasks != null && newMetrics.longTasks != null) {

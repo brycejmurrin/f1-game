@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, MIN_PERCENTILE_FRAMES, EXACT_COUNT_KEYS, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry, ungatedNotice, assertBaselineUpdateAllowed, referenceCounts, countRegressions } from "../helpers/perf-frametime.mjs";
+import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, MIN_PERCENTILE_FRAMES, EXACT_COUNT_KEYS, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry, ungatedNotice, assertBaselineUpdateAllowed, referenceCounts, countRegressions, loadBaseline } from "../helpers/perf-frametime.mjs";
 
 const ENV = envOf({ renderer: "webgl2", api: "webgl2", adapter: "SwiftShader", browser: "chromium", browserVersion: "140.0.7339.16", viewport: { width: 844, height: 390, dpr: 1 }, cpu: "AMD EPYC 7763 64-Core Processor x4" });
 
@@ -208,6 +208,13 @@ test("16440 — 49 frames cannot fail on p99; raised draws fail; unknown runner 
   assert.equal(assertBaselineUpdateAllowed({ ...prev, acceptedGrowth: { p50: true } }, slower).ok, true);
   assert.deepEqual(referenceCounts(file), baseline.counts);
   assert.deepEqual(countRegressions({ draws: 401 }, baseline.counts), ["draws 401 > cap 400 (exact count)"]);
+  const committed = loadBaseline();
+  assert.ok(committed.counts && committed.counts.draws > 0);
+  assert.ok(countRegressions({ draws: committed.counts.draws + 1, passes: 1, shaderBuilds: 1 }, referenceCounts(committed)).length > 0);
+  const blessGate = assertBaselineUpdateAllowed({ metrics: committed.metrics }, { ...committed.metrics, p50: committed.metrics.p50 + 1 });
+  assert.equal(blessGate.ok, false, "33-frame blessed entry: any slower p50 without acceptedGrowth is rejected");
+  const countBless = assertBaselineUpdateAllowed(committed, { ...committed.metrics, draws: committed.counts.draws + 1 }, { baseline: committed });
+  assert.equal(countBless.ok, false, "bless cannot raise file-level draws without acceptedGrowth");
 });
 
 test("readPageEnv records the bound backend's api, renderer and adapter from the page (exact values)", () => {

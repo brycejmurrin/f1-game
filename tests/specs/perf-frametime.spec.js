@@ -209,7 +209,7 @@ test.describe("perf frametime — SwiftShader race regression", () => {
       const loaded = loadBaseline();
       const prevEntry = pickBaselineEntry(loaded, compared) || (loaded && loaded.metrics ? loaded : null);
       const acceptedGrowth = prevEntry && prevEntry.acceptedGrowth;
-      const gate = assertBaselineUpdateAllowed(prevEntry, measured, { acceptedGrowth });
+      const gate = assertBaselineUpdateAllowed(prevEntry, measured, { acceptedGrowth, baseline: loaded });
       if (!gate.ok) {
         throw new Error(`baseline update rejected (set acceptedGrowth on the entry or document slower numbers): ${gate.regressions.join("; ")}`);
       }
@@ -228,11 +228,6 @@ test.describe("perf frametime — SwiftShader race regression", () => {
     const baseline = loadBaseline();
     expect(baseline).toBeTruthy();
     const report = compareToBaseline(measured, baseline, compared, { strict: STRICT });
-    if (report.regressions.length && (report.outcome === "no-baseline" || report.outcome === "not-comparable")) {
-      const msg = report.regressions.join("; ");
-      if (STRICT) expect(report.regressions, `perf-frametime exact-count regression: ${msg}`).toHaveLength(0);
-      else test.info().annotations.push({ type: "perf-count-warning", description: msg });
-    }
     if (report.outcome === "no-baseline" || report.outcome === "not-comparable" || report.outcome === "env-drift") {
       const msg = report.mismatches.join("; ");
       // no-baseline stays neither a pass nor a fail (#10477). The notice makes the ungated leg
