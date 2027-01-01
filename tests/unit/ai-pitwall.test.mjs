@@ -334,7 +334,7 @@ test("replan reads an unstamped (refit or restored) log entry as logged", () => 
 
 // #13060 B1: think() is the only door to rivalsOf and wetLapsToStop.
 test("the export is the plan calls and the tread look-ahead", () => {
-  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["lapsRemaining", "replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);
+  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["lapsRemaining", "stopLap", "replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);
 });
 
 // #14895 R3: the player's re-cut stays on the catalogue lives planFor used; an AI's stays on AI_CLASS even when offered them.
@@ -393,6 +393,31 @@ test("#16068: laps to go end at the leader's flag for a car a lap down on the ro
   assert.equal(togo(at(54, 0.5, { lastLap: 0 }), at(58, 0.6)), 7, "no lap time yet: its own count");
   assert.equal(togo(at(54, 0.5), null), 7);
   assert.equal(W.lapsRemaining({ lap: 0 }, 20, null, L), 21);
+});
+
+// #16243 m1: due to be lapped, but not yet a lap down on the road.
+test("#16243: a car due to be lapped counts to the leader's flag before it is a lap down", () => {
+  const L = 5000, at = (lap, into, lastLap) => ({ lap, prog: (lap - 1 + into) * L, lastLap });
+  const togo = (c, leader) => W.lapsRemaining(c, 60, leader, L);
+  assert.equal(togo(at(57, 0.52, 91.6), at(58, 0.5, 90)), 3, "0.98 of a lap down and losing 2 % a lap: laps 57, 58 and 59");
+  assert.equal(togo(at(57, 0.02, 92), at(58, 0, 90)), 3, "the same with exactly three laps to run");
+  assert.equal(togo(at(50, 0.6, 90), at(50, 0.9, 90)), 11, "on the pace: its own count");
+  assert.equal(togo(at(20, 0.4, 115), at(20, 0.7, 90)), 41, "one slow lap (a stop) writes nothing off");
+  assert.equal(togo(at(5, 0.1, 112), at(5, 0.5, 90)), 56, "a slow lap early on writes nothing off");
+  assert.equal(togo(at(4, 0.5, 105), at(5, 0, 94)), 57, "half a lap down and 11 s a lap slower, the leader's stop to come: too soon to call");
+  assert.equal(togo(at(50, 0.9, 92), at(50, 0.6, 90)), 11, "ahead of the leader on the road: its own count");
+});
+
+// #16243 m2, the wall's half: a caution must not pull forward a stop the race never reaches.
+test("#16243: no caution stop for a slot past a lapped AI's own last lap", () => {
+  const leader = { lap: 18, prog: 17.5 * 5000, lastLap: 90 };
+  const why = (stop, over = {}) => W.think(car({ lap: 15, prog: 14.4 * 5000, lastLap: 90, pitPlan: {
+    stops: 1, seq: ["medium", "hard"], lapsAt: [stop], pitLossLaps: 0.2, loadK: 1, scripted: false } }),
+  world({ leader, caution: 3, tyres: { spent: () => 0.5, planLaps: () => 20, lapsOn: () => 9, lapsLeft: () => 9 }, ...over }));
+  assert.equal(why(18), "", "its last lap is 17");
+  assert.equal(why(17), "", "on it is as late");
+  assert.equal(why(16), "caution", "a stop before it still takes the cheap window");
+  assert.equal(why(18, { owes: () => true }), "caution", "a second compound still owed is worth the window");
 });
 
 test("#16068: a lapped AI prices its stop on the laps it will drive", () => {
