@@ -460,6 +460,64 @@ test("stream replacement and stop detach callbacks before pausing and release th
   }
 });
 
+// #16312: a backend (Spotify) that fails while the tab is hidden must not start the playlist there.
+function hiddenBackendRig() {
+  const plays = [];
+  class Audio {
+    pause() {}
+    play() { plays.push(this.src); return Promise.resolve(); }
+    removeAttribute() { this.src = ""; }
+    load() {}
+  }
+  const rig = boot({ Audio, mediaSource: true });
+  const backend = { start() {}, stop() {}, setVolume() {}, skip() {} };
+  const vis = async (hidden) => { rig.document.hidden = hidden; rig.listeners.visibilitychange(); await flush(); };
+  return { ...rig, plays, backend, vis, async failHidden() {
+    rig.A.init(); await flush();
+    rig.A.setMusicBackend(backend); rig.A.startMusic(-1);
+    await vis(true); rig.A.setMusicBackend(null); await flush();
+  } };
+}
+
+test("a backend that fails in a hidden tab waits for the tab, then the playlist plays (#16312)", async () => {
+  const r = hiddenBackendRig();
+  await r.failHidden();
+  assert.deepEqual(r.plays, [], "nothing plays in the background tab");
+  await r.vis(false);
+  assert.equal(r.plays.length, 1, "the soundtrack comes back with the tab");
+  await r.vis(true); await r.vis(false);
+  assert.equal(r.plays.length, 2, "an ordinary hide/show still resumes once");
+});
+
+async function owedDropped(act) {
+  const r = hiddenBackendRig();
+  await r.failHidden();
+  act(r);
+  await r.vis(false);
+  assert.deepEqual(r.plays, []);
+}
+
+test("the owed playlist is dropped by stopMusic before the tab returns (#16312)", () =>
+  owedDropped((r) => r.A.stopMusic()));
+
+test("the owed playlist is dropped by music off before the tab returns (#16312)", () =>
+  owedDropped((r) => r.A.setMusicEnabled(false)));
+
+test("the owed playlist is dropped by sound off before the tab returns (#16312)", () =>
+  owedDropped((r) => r.A.setEnabled(false)));
+
+test("the owed playlist is dropped by the backend coming back before the tab returns (#16312)", () =>
+  owedDropped((r) => r.A.setMusicBackend(r.backend)));
+
+test("startMusic in a hidden tab is owed to the show, not played there (#16312)", async () => {
+  const r = hiddenBackendRig();
+  r.A.init(); await flush();
+  await r.vis(true); r.A.startMusic(0); await flush();
+  assert.deepEqual(r.plays, []);
+  await r.vis(false);
+  assert.equal(r.plays.length, 1);
+});
+
 // iOS unlocks play() per ELEMENT: one that no gesture has ever played refuses, one that has keeps playing any src (#16058).
 function gestureLockedAudio() {
   const lock = { gesture: false, revoked: false, refused: [] };

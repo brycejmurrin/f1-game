@@ -376,7 +376,7 @@ var GameAudioSoundtrack = (function () {
       if (backend) return source;
       if (listFailed || waitingForTracks) {
         listFailed = waitingForTracks = false;
-        if (musicEnabled && host.enabled() && !document.hidden) resumePlaylist();
+        if (musicEnabled && host.enabled()) resumePlaylist();
       } else if (!eligible(musicIndex)) {
         const i = seekEligible(musicIndex, 1);
         if (i >= 0) { musicIndex = i; if (musicOn) playIndex(i); }
@@ -556,7 +556,7 @@ var GameAudioSoundtrack = (function () {
         PLAYLIST.push({ id: t.id, name: t.name || "track", url: t.url, builtin: false });
         n++;
       }
-      if (n && waitingForTracks && musicEnabled && host.enabled() && !document.hidden) resumePlaylist();
+      if (n && waitingForTracks && musicEnabled && host.enabled()) resumePlaylist();
       if (n) musicChanged();
       return n;
     }
@@ -643,7 +643,16 @@ var GameAudioSoundtrack = (function () {
       resumePlaylist();
     }
 
+    // Every start that is not a track pick comes through here. A hidden tab starts nothing: the
+    // start is owed to the show (takeOwed), unless a later public action moved the generation (#16312).
+    let owedGeneration = null;
+    function takeOwed() {
+      const owed = owedGeneration !== null && owedGeneration === actionGeneration && host.enabled();
+      owedGeneration = null;
+      return owed;
+    }
     function resumePlaylist() {
+      if (document.hidden) { owedGeneration = actionGeneration; return; }
       const i = eligible(musicIndex) ? musicIndex : seekEligible(musicIndex, 1);
       if (i < 0) { stopInternal(); waitingForTracks = true; } else playIndex(i);
     }
@@ -749,7 +758,7 @@ var GameAudioSoundtrack = (function () {
       musicPlaybackGeneration: () => actionGeneration,
       stopMusicIfGeneration(generation) { if (generation !== actionGeneration) return false; stopMusic(); return true; },
       startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck,
-      suspendMusic, resumeMusic, resetContext, releaseEngineDuck, duckForEngine, retryStreamUnlock,
+      suspendMusic, resumeMusic, takeOwed, resetContext, releaseEngineDuck, duckForEngine, retryStreamUnlock,
       // streaming stays create-local (musicStreaming); no soundtrack.streaming reader.
       isPlaying: () => musicOn,
       // listFailed: nothing could play. streamUnlockPending: music is on but the element waits on a gesture (#14649).
