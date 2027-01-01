@@ -314,13 +314,6 @@
           // Level 1-2: wide glass podium (the "300,000 sq ft" base).
           addBox(stage, vadd(a.c, a.u, 9), [W, 18, LEN], GLASS, b);
           addBox(stage, vadd(a.c, a.u, 18.4), [W + 0.6, 0.8, LEN + 0.6], FRAME, b);
-          // Projecting hospitality box with a folded blue canopy overlooking
-          // the pit straight. Frames run to the deck beneath the upper floor.
-          const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
-          addBox(stage, at(21.55, 10.96, 0), [1.83, 7.4, 68], [0.26, 0.48, 0.56], b);
-          addBox(stage, at(21.65, 14.92, 0), [2.58, 0.62, 71], [0.82, 0.84, 0.87], b);
-          for (let i = -3; i <= 3; i++)
-            addBox(stage, at(22.56, 11.04, i * 11), [0.4, 7.62, 0.53], FRAME, b);
           // Level 3: setback upper floor (recedes from the street-facing edge).
           const l3 = LEN * 0.74;
           const c3 = vadd(vadd(a.c, a.r, side * 3), a.u, 24);
