@@ -330,3 +330,30 @@ test("the ceremony backstop reads each beat's own length: ParcFerme.PARC_S, Cool
   const { R: bare } = boot();
   assert.ok(bare.DUR.parcFerme > 0 && bare.DUR.cooldown > 0);
 });
+
+test("every beat hands Captions the screen in front of the player, then the sheet, then nothing (#16576)", () => {
+  const { R, results, sb } = boot();
+  const staged = [], node = (id) => ({ id, hidden: false, dataset: {} });
+  const cool = node("ceremony-cooldown"), parc = node("ceremony-parc"), skip = node("ceremony-cooldown-skip");
+  const podium = Object.assign(node("ceremony-podium"), { firstElementChild: node("ceremony-podium-body") });
+  skip.style = {};
+  const beat = (over) => ({ create: () => Object.assign({ start: () => true, reset() {}, tick() {}, staticView: () => true }, over) });
+  sb.CooldownLap = beat({ driveAllowed: () => false, mountSkip: () => skip, skipEl: () => skip });
+  sb.ParcFerme = beat({});
+  sb.RacePodium = beat({ host: () => podium });
+  sb.document.getElementById = (id) => ({ results, "ceremony-cooldown": cool, "ceremony-parc": parc })[id] || null;
+  sb.Captions = { stage: (host, by) => staged.push([host === results ? "results" : host?.id, by?.id]) };
+  const G = Gbase({ els: { results } });
+  R.create(G);
+  R.want(true);
+  assert.equal(R.afterClassify(G, cars(5), {}), true);
+  assert.deepEqual(staged.at(-1), ["ceremony-cooldown", "ceremony-cooldown-skip"], "set before afterClassify returns: the read starts next");
+  R.get().skip();
+  assert.deepEqual(staged.at(-1), ["ceremony-parc", "ceremony-parc"]);
+  R.get().skip();
+  assert.deepEqual(staged.at(-1), ["ceremony-podium", "ceremony-podium-body"]);
+  R.get().skip();
+  assert.deepEqual(staged.at(-1), ["results", undefined]);
+  R.resetLive();
+  assert.deepEqual(staged.at(-1), [undefined, undefined]);
+});

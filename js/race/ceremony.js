@@ -23,10 +23,7 @@ var RaceCeremony = (function () {
   const DUR = Object.freeze({
     get cooldown() { return own(() => CooldownLap.WALL_S, COOLDOWN_BARE_S); },
     get parcFerme() { return own(() => ParcFerme.PARC_S, PARC_BARE_S); },
-    get podium() {
-      const s = typeof RacePodium !== "undefined" ? Number(RacePodium.PODIUM_S) : NaN;
-      return s > 0 ? s + PODIUM_GUARD_S : PODIUM_BARE_S;
-    },
+    get podium() { return own(() => RacePodium.PODIUM_S + PODIUM_GUARD_S, PODIUM_BARE_S); },
   });
 
   let _api = null;
@@ -244,7 +241,7 @@ var RaceCeremony = (function () {
       if (phase === "cooldown" && deps?.cooldownControls) deps.cooldownControls(false);
       cooldownEngine(false);
       if (cool) cool.reset();
-      const h = typeof document !== "undefined" ? document.getElementById("ceremony-cooldown") : null;
+      const h = document.getElementById("ceremony-cooldown");
       if (h) Screens.go("ceremony-cooldown", true);
       speedEl?.remove();
       speedEl = null; noteUntil = 0;
@@ -294,7 +291,16 @@ var RaceCeremony = (function () {
         else if (off) camera.reset();
         showSheet();
       }
+      captionStage();
       return p;
+    }
+    /** The announcer's read over the result shows on the beat on screen, clear of its block, then on the sheet (#16576). */
+    function captionStage() {
+      if (typeof Captions === "undefined") return;
+      if (phase === "cooldown") Captions.stage(cooldownHost(), cool?.skipEl());
+      else if (phase === "parcFerme") { const h = document.getElementById("ceremony-parc"); Captions.stage(h, h); }
+      else if (phase === "podium") { const h = podium?.host(); Captions.stage(h, h?.firstElementChild); }
+      else Captions.stage(phase === "results" ? G.els?.results : null);
     }
     function paintSpeed() {
       if (!speedEl || !G.player || age < noteUntil) return;
@@ -378,6 +384,7 @@ var RaceCeremony = (function () {
       meta = null;
       sessionEligible = false;
       publish();
+      captionStage();
     }
     function live() { return phase !== "idle" && phase !== "results"; }
 

@@ -340,3 +340,37 @@ test("the results caption stands above MENU / NEXT when they are the bottom row 
   w.fn();
   assert.equal(low.line().style.bottom, "61px", "HIGHLIGHTS moves the row: measured again");
 });
+
+// #16576: the read starts while the ceremony plays, before the sheet opens.
+test("a results line shows on the ceremony beat on screen, and moves to the sheet when it opens (#16576)", () => {
+  const p = resultsPage(8);
+  const beat = (top, height) => {
+    const host = p.dom.document.createElement("div"), by = p.dom.document.createElement("div");
+    by.getBoundingClientRect = () => ({ top, height, bottom: top + height });
+    host.appendChild(by); p.dom.body.appendChild(host);
+    return { host, by };
+  };
+  const cool = beat(55, 63), parc = beat(240, 140), podium = beat(104, 190);
+  p.C.stage(cool.host, cool.by);
+  p.say("Norris wins.");
+  const el = p.dom.document.querySelector("#res-caption");
+  assert.ok(el, "the line is drawn");
+  assert.equal(p.ld.hidden, true, "not on the hidden loading card");
+  assert.deepEqual([el.parentNode === cool.host, el.hidden, el.style.top, el.style.bottom], [true, false, "126px", "auto"], "under a top SKIP (touch)");
+  cool.host.hidden = true;
+  p.C.stage(parc.host, parc.by);
+  assert.deepEqual([el.parentNode === parc.host, el.hidden, el.style.top, el.style.bottom], [true, false, "", "161px"], "the line that is up moves, above a bottom block");
+  parc.host.hidden = true;
+  p.C.stage(podium.host, podium.by);
+  assert.deepEqual([el.parentNode === podium.host, el.hidden, el.style.bottom], [true, false, "297px"]);
+  podium.host.hidden = true; p.results.hidden = false;
+  p.C.stage(p.results);
+  assert.deepEqual([el.parentNode === p.results, el.hidden, el.style.top, el.style.bottom], [true, false, "", ""], "and continues on the sheet");
+  assert.equal(el.querySelector(".cap-text").textContent, "Norris wins.");
+  p.say("You finished third.");
+  assert.equal(p.dom.document.querySelectorAll(".cap-strip").length, 1, "one strip throughout");
+  p.C.stage(null);
+  assert.equal(el.hidden, true, "a ceremony reset takes the line down");
+  p.C.stage(cool.host, cool.by);
+  assert.equal(el.hidden, true, "a beat with no line up shows none");
+});
