@@ -50,6 +50,9 @@ var RaceRadio = (function () {
   const EVAL_S = 0.5;           // state rules are re-checked this often
   const SETTLE_S = 10;          // no gap talk in the opening seconds: the field is still sorting itself out
   const POS_HOLD_S = 8;         // a position call waits this long after the last one, then says the net change
+  const TITLE_EVERY_S = 2;      // the title sum runs this often, in the last round only
+  const TITLE_HOLD_S = 8;       // the place that wins the title holds this long before it is said…
+  const TITLE_GAP_S = 60;       // …and a new one waits this long after the last
   const RETRY_S = 0.25;         // a card announce() refused retries this often, not every tick (#11721)
   const REPASS_TV_S = 120;      // a TV "returns the favour" needs the reverse pass this recent (#11721)
   const TV_CAMS = Object.freeze(["heli", "side", "cinematic", "low", "overhead", "trackside", "rival", "pitwall", "drone", "tv"]);
@@ -112,7 +115,7 @@ var RaceRadio = (function () {
       return !(typeof GameAudio !== "undefined" && GameAudio.radioVoicesLive && GameAudio.radioVoicesLive() > 0);
     }
 
-    let live = false, evalT = 0, t = 0, lastCars = null, last = null;
+    let live = false, evalT = 0, titleT = 0, t = 0, lastCars = null, last = null;
     // A REAL RACE WATCH (js/race/real-replay.js setWatching): every car is a
     // puppet, so the replay's own highlights are the news (replayEvent) and the
     // facts only colour it (battles, the lead gap). Hooks: nameOf(car) — the
@@ -138,6 +141,7 @@ var RaceRadio = (function () {
         charged: new Set(),       // cars already called "on a charge"
         laps: [],                 // the player's recent valid lap times
         defending: null,          // the car the last defend call named
+        title: { place: 0, since: 0, told: 0, at: -1 },   // the place that wins the title, and the last one told
         energyCallLap: -1,        // last lap an energy-chess engineer call went out (#13574)
         heard: null,              // the place the driver was last told: see hear()
         wasPit: false,            // the player was in the pit lane last tick
@@ -450,10 +454,12 @@ var RaceRadio = (function () {
           break;
         }
         case "pitIn": {
-          if (e.car !== f.ahead || f.gapA == null || f.gapA > 4 || f.pitting || f.caution !== LV.GREEN) break;
-          offer({ id: "rivalPit", ch: "eng", tier: 3, chat: 2, cd: 60, key: "eng.rivalPit", vars: { name: S(e.car) }, ttl: 8 });
+          if (e.car === f.ahead && f.gapA != null && f.gapA <= 4 && !f.pitting && f.caution === LV.GREEN
+              && offer({ id: "rivalPit", ch: "eng", tier: 3, chat: 2, cd: 60, key: "eng.rivalPit", vars: { name: S(e.car) }, ttl: 8 })) break;
+          friendCall("friendPit", e.car, f);   // wherever they are
           break;
         }
+        case "friendOff": friendCall("friendOff", e.car, f); break;
         case "mistake": {
           // Nearby rival only — a midfield lock-up the player cannot use is noise.
           if (f.pitting || f.caution !== LV.GREEN) break;
@@ -495,6 +501,32 @@ var RaceRadio = (function () {
       }
     }
 
+    /** VS FRIEND: news of a friend (another player's car), at any distance. */
+    function friendCall(id, c, f) {
+      if (!c.human || c === G.player || f.pitting) return;
+      offer({ id: id + ":" + S(c), ch: "eng", tier: 3, chat: 2, key: "eng." + id, vars: { name: S(c) }, ttl: 8,
+        still: () => !!c.human && !c.retired && !f2().finished && !f2().retired });
+    }
+
+    /** THE TITLE, in a championship's last Grand Prix: the lowest place that wins it as the others run now. An
+     *  answer must hold TITLE_HOLD_S before it is said; 0 (no place wins it) and last place (any does) say nothing. */
+    function titleCall(p) {
+      const s = G.season;
+      if (!G.seasonMode || !s || SeasonCal.stage(s) !== "race"
+          || s.round !== SeasonCal.rounds(s) - 1) return;
+      const order = facts.order(), T = m.title;
+      for (const c of G.cars) if (order.indexOf(c) < 0) order.push(c);
+      let fast = null, best = Infinity, home = 0;   // the fastest lap as endRace picks it; the cars already home hold their places
+      for (const c of G.cars) { if (c.finished && !c.retired) home++; if (!c.retired && !c.dsq && c.best < best) { best = c.best; fast = c.driverId; } }
+      const at = SeasonCal.titlePlace(s, order, p.driverId, fast), place = at > home && at < facts.order().length ? at : 0;
+      if (place !== T.place) { T.place = place; T.since = t; }
+      // A line the banner dropped unread gives its `said` stamp back (speak), so it was never told.
+      const told = m.said.get("titlePlace") === T.at ? T.told : 0;
+      if (!place || place === told || t - T.since < TITLE_HOLD_S) return;
+      offer({ id: "titlePlace", ch: "eng", tier: 3, chat: 1, cd: TITLE_GAP_S, key: "eng.title", vars: { pos: place }, ttl: 12,
+        still: () => T.place === place && !f2().finished && !f2().retired, onSaid: () => { T.told = place; T.at = t; } });
+    }
+
     /** The flagged sector as the HUD names it (1-3), or null when race control gives none. */
     function yellowSector() {
       const s = G.cautionInfo ? G.cautionInfo().sector : -1;
@@ -519,6 +551,7 @@ var RaceRadio = (function () {
     function engineerState(f, p) {
       if (f.finished || f.retired || f.pitting || !f.started || t < SETTLE_S) return;
       const green = f.caution === LV.GREEN;
+      if (t >= titleT || t < titleT - TITLE_EVERY_S) { titleT = t + TITLE_EVERY_S; titleCall(p); }
       // The last lap has its own call — except in a one-lap race, which is
       // all last lap and would otherwise have no attack or defend call at all.
       const racing = f.toGo == null || f.toGo > 1 || f.laps <= 1;
