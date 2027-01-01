@@ -1,0 +1,1 @@
+Improved: In parc fermé, two of your crew now celebrate a podium finish with a high five and a hug, or talk through the result after a tougher race. Phones show it as a still pose. The camera now stays on your car when it stops near the pits; before, it could look at empty road.

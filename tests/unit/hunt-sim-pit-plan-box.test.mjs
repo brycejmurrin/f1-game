@@ -215,10 +215,10 @@ test("#14776: last lap under caution does not paint CHEAPER STOP when no compoun
 // #16161: a lapped car is flagged laps before its own count reaches the distance, so a stop planned on or past that lap is never made.
 test("#16161: planInfo calls no stop on or past a lapped car's own last lap", () => {
   const T0 = 5000;
-  const at = ({ lap, stop, down = 2, compounds = ["M", "H"] }) => {
+  const at = ({ lap, stop, down = 2, compounds = ["M", "H"], tread = 0 }) => {
     const leader = { lap: lap + down, prog: (lap - 0.5 + down) * T0, lastLap: 90 };
     const c = { local: true, lap, prog: (lap - 0.8) * T0, lastLap: 90, pitStops: 0, pitState: "none",
-      tyreLog: compounds.map((code) => ({ code, lap0: 0, lap1: null })), tyre: { code: "M", tread: 0 },
+      tyreLog: compounds.map((code) => ({ code, lap0: 0, lap1: null })), tyre: { code: "M", tread },
       pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [stop] } };
     const { pits } = session14776({ G: { lapsTarget: 50, cars: [leader, c], ranked: [leader, c] } });
     const i = pits.planInfo(c);
@@ -239,4 +239,12 @@ test("#16161: planInfo calls no stop on or past a lapped car's own last lap", ()
   // A second dry compound still owed: the stop is worth its call to the flag.
   assert.equal(at({ lap: 47, stop: 48, compounds: ["M"] }).state, "soon");
   assert.equal(at({ lap: 48, stop: 48, compounds: ["M"] }).state, "now");
+  // #16243: the wrong tread is worth a stop until the car's own last lap.
+  assert.equal(at({ lap: 47, stop: 49, tread: 1 }).state, "now");
+  assert.equal(at({ lap: 48, stop: 49, tread: 1 }).state, "");
+  // #16243 m3: planned past that last lap, it is shown and called for it.
+  for (const [lap, state] of [[46, ""], [47, "soon"], [48, "now"]]) {
+    const i = at({ lap, stop: 49, compounds: ["M"] });
+    assert.deepEqual([i.state, i.next], [state, 48], `lap ${lap}: ${i.text}`);
+  }
 });

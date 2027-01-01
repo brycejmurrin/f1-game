@@ -18,7 +18,7 @@ const EXPECTED_SRC = "https://browser.sentry-cdn.com/11.23.0/bundle.min.js";
 const EXPECTED_SRI = "sha384-MtzG1gXhWq9kOAjItv8+pCbKKAtbSp5/ufU9l+9ZqWgt7T584e4fv3vhon1PJ1Py";
 const BUNDLE = path.join(ROOT, "tests/data/sentry-browser-11.23.0-bundle.bin");
 
-function run({ hostname, readyState = "complete", metas = {}, errors } = {}) {
+function run({ hostname, readyState = "complete", metas = {}, errors, disk = {}, storageThrows = false, page = {} } = {}) {
   const appended = [];
   const listeners = {};
   const win = {
@@ -32,14 +32,18 @@ function run({ hostname, readyState = "complete", metas = {}, errors } = {}) {
     readyState,
     head: { appendChild: (el) => { appended.push(el); } },
     createElement: () => ({}),
+    getElementById: (id) => (page.byId && page.byId[id]) || null,
     querySelector: (sel) => { const m = /name=([^\]]+)\]/.exec(sel); return m && metas[m[1]] ? { content: metas[m[1]] } : null; },
   };
   const ctx = vm.createContext({
     window: win, document, location: { hostname, origin: `https://${hostname}`, href: `https://${hostname}/f1-game/?room=abc#secret` },
     URL, requestIdleCallback: win.requestIdleCallback, setTimeout: (f) => f(), Date, String, Error, Array, Object,
+    localStorage: { getItem: (k) => { if (storageThrows) throw new Error("denied"); return k in disk ? disk[k] : null; } },
+    ...page.globals,
   });
+  if (page.createElement) document.createElement = page.createElement;
   vm.runInContext(body, ctx, { filename: path.join(ROOT, "index.html") });
-  return { win, appended, listeners };
+  return { win, appended, listeners, disk };
 }
 
 function fakeSentry(win) {
@@ -55,10 +59,10 @@ function fakeSentry(win) {
 }
 
 function initHooks(overrides = {}) {
-  const { win, appended } = run({ hostname: "brycejmurrin.github.io", ...overrides });
+  const { win, appended, disk } = run({ hostname: "brycejmurrin.github.io", ...overrides });
   const calls = fakeSentry(win);
   appended[0].onload();
-  return { win, appended, calls, beforeSend: calls.init.beforeSend, beforeBreadcrumb: calls.init.beforeBreadcrumb };
+  return { win, appended, disk, calls, beforeSend: calls.init.beforeSend, beforeBreadcrumb: calls.init.beforeBreadcrumb };
 }
 
 test("the reporter script exists inline and is allowed by the generated CSP", () => {
@@ -296,4 +300,91 @@ test("a failed SRI or network load (onerror) is silent and leaves the overlay re
   const err = new Error("tick failed");
   assert.equal(win.__apexReportError("tick", err), "prev-result");
   assert.deepEqual(win.__prevCalls, [["tick", err]]);
+});
+
+// ── SETTINGS > SEND ERROR REPORTS (#16218) ──────────────────────────────────
+const HOST = "brycejmurrin.github.io", KEY = "apex26.errorReports";
+
+test("the off switch: OFF adds no Sentry script; ON, missing or unreadable still does", () => {
+  assert.equal(run({ hostname: HOST, disk: { [KEY]: "off" } }).appended.length, 0, "OFF");
+  assert.equal(run({ hostname: HOST, disk: { [KEY]: "on" } }).appended.length, 1, "ON");
+  assert.equal(run({ hostname: HOST }).appended.length, 1, "missing");
+  assert.equal(run({ hostname: HOST, storageThrows: true }).appended.length, 1, "unreadable");
+});
+
+test("switching OFF after the SDK loaded drops every event; before it initialised, init never runs", () => {
+  const { beforeSend, disk } = initHooks({ disk: {} });
+  assert.equal(beforeSend({ message: "boom" }).message, "boom");
+  disk[KEY] = "off";
+  assert.equal(beforeSend({ message: "boom" }), null);
+  disk[KEY] = "on";
+  assert.equal(beforeSend({ message: "boom" }).message, "boom");
+
+  const late = run({ hostname: HOST });
+  const calls = fakeSentry(late.win);
+  late.disk[KEY] = "off";
+  late.appended[0].onload();
+  assert.equal(calls.init, null);
+  assert.deepEqual(calls.messages, [], "no replay of the boot ring");
+});
+
+test("errors only: no session ping, no dropped-event reports", () => {
+  const { init } = initHooks().calls;
+  const kept = init.integrations([{ name: "GlobalHandlers" }, { name: "BrowserSession" }, { name: "Dedupe" }]);
+  assert.deepEqual(Array.from(kept, (i) => i.name), ["GlobalHandlers", "Dedupe"]);
+  assert.equal(init.sendClientReports, false);
+  // The name filtered above is the pinned bundle's own.
+  assert.ok(fs.readFileSync(BUNDLE, "utf8").includes("name:`BrowserSession`"));
+});
+
+function mountRow({ hostname = "localhost", disk = {}, saves = true } = {}) {
+  const el = (tag) => ({ tag, style: {}, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); } });
+  const seen = { after: null, wired: null, writes: [], removed: [] };
+  const door = { after: (n) => { seen.after = n; } };
+  const page = {
+    byId: { "pm-open-credits": door },
+    createElement: el,
+    globals: {
+      SettingRow: {
+        build: (id, label, values, opts) => {
+          const gone = (name) => ({ remove: () => seen.removed.push(name) });
+          return { row: { id, label, values, opts }, control: el("input"), prev: gone("prev"), next: gone("next") };
+        },
+        wire: (row, opts) => { seen.wired = { row, ...opts }; },
+      },
+      SettingsNav: { lazy: (fn) => fn() },
+      GameStore: { store: { rawSet: (k, v) => { seen.writes.push([k, v]); if (saves) disk["apex26." + k] = v; return saves; } } },
+    },
+  };
+  const r = run({ hostname, disk, page });
+  r.listeners.DOMContentLoaded();
+  return { ...r, ...seen };
+}
+
+test("the row sits beside ABOUT & CREDITS, shows the stored state and names Sentry", () => {
+  const { after, wired, writes, removed, disk } = mountRow({ disk: { [KEY]: "off" } });
+  const [row, note] = after.kids;
+  assert.equal(row.label, "SEND ERROR REPORTS");
+  assert.deepEqual(Array.from(row.values, (v) => v[0]), ["on", "off"]);
+  assert.ok(note.textContent.includes("Sentry"));
+  assert.ok(note.textContent.includes("ON may wait for the next start"));
+  assert.equal(note.attrs["data-help"], "keep", "HELP TEXT: HIDE keeps the disclosure");
+  assert.equal(wired.row, row);
+  assert.equal(row.opts.cycleButton, true);
+  assert.deepEqual(removed, ["prev", "next"], "one tap toggles; the list's buttons stay doors only");
+  assert.equal(wired.read(), "off");
+  wired.write("on");
+  assert.deepEqual(writes, [["errorReports", "on"]]);
+  assert.equal(disk[KEY], "on");
+  assert.equal(wired.read(), "on");
+  assert.equal(mountRow().wired.read(), "on", "unset shows ON");
+});
+
+test("a choice the store cannot save still holds for this session", () => {
+  const r = mountRow({ hostname: HOST, saves: false });
+  const calls = fakeSentry(r.win);
+  r.appended[0].onload();
+  r.wired.write("off");
+  assert.equal(r.wired.read(), "off");
+  assert.equal(calls.init.beforeSend({ message: "boom" }), null);
 });

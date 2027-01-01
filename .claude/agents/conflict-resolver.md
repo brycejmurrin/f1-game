@@ -4,7 +4,7 @@ description: Resolves ONE sync conflict for the standing sync worker in its own 
 model: sonnet
 isolation: worktree
 maxTurns: 40
-tools: mcp__apex-lsp__lsp, Read, Edit, Bash, Grep, Glob
+tools: mcp__apex-lsp__lsp, ToolSearch, Read, Edit, Bash, Grep, Glob
 ---
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
