@@ -1,0 +1,1 @@
+Fixed: Garage ENTER CREW and LEAVE CREW hide when the selected moment does not read them, race-start engine sound follows ENGINE SOUND, and RACE AGAIN no longer replays the previous celebration (#16295).
