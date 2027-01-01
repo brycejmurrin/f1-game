@@ -223,7 +223,7 @@ const DataLive = (function () {
         if (sel.sessionKey === null) showLoading(); else render(sel.meta);
         // The lists can answer after the player left this tab, and the picker paints only an attached
         // box: a node still on its first spinner then is stale, so the hub rebuilds it on return.
-        Object.defineProperty(wrap, "nextFlipAt", { get: () => waiting && rightPane.firstChild === waiting
+        Object.defineProperty(wrap, "nextFlipAt", { get: () => wrap.cancelledLoad || waiting && rightPane.firstChild === waiting
           && (sel.sessionKey !== null || leftPane.textContent.includes("no data")) ? 0 : undefined });
         wrap.firstPaint = waitLatest().then(() => { wrap.firstPaintDone = true; });
         return wrap;
@@ -288,6 +288,7 @@ const DataLive = (function () {
           positionCursor: null, intervalCursor: null, weatherCursor: null,
           positions: new Map(), intervals: Object.create(null), weather: null,
           okAt: 0,          // last accepted position or interval update
+          offlineAt: null,  // date of the stored copy the timing came from
         } };
       }
       const liveState = liveMemo.state;
@@ -321,6 +322,14 @@ const DataLive = (function () {
           if (myGen !== liveRefreshGen) return;
           paintPhase();
           dataEl.setAttribute("aria-busy", "false");
+          // Leaving WATCH cancels other tabs' pending requests too. Rebuild this
+          // picker and batch together on return, or immediately if already visible.
+          if (answers.some((x) => !x.ok && x.error?.cancelled)) {
+            if (hadData) return;   // a cancelled manual refresh must not discard good timing
+            wrap.cancelledLoad = true;
+            report("loading");
+            return;
+          }
           // The result is extra: without it the track order still paints, under its own heading.
           const batch = answers.slice(0, 4), official = answers[4].ok ? officialOrder(answers[4].value) : null;
           const failed = batch.filter((x) => !x.ok);
@@ -393,6 +402,8 @@ const DataLive = (function () {
           // A lockout discards the whole batch, even its successful requests.
           // Weather or drivers alone must keep the last accepted timing stamp.
           const timed = batch[1].ok || batch[3].ok || !!official;
+          // Weather and names alone cannot refresh the retained timing or erase its source date.
+          if (timed) liveState.offlineAt = staleAt;
           if (timed && staleAt == null) liveState.okAt = Date.now();
           if (liveState.okAt) {
             stamp.textContent = "updated " + new Date(liveState.okAt)
@@ -400,7 +411,8 @@ const DataLive = (function () {
           }
           const shown = positions.length || liveState.weather;
           report(shown ? "ready" : failed.length ? "unavailable" : "empty",
-            staleAt != null ? staleAt : timed ? null : liveState.okAt || null, staleAt != null);
+            liveState.offlineAt ?? staleAt ?? (timed ? null : liveState.okAt || null),
+            liveState.offlineAt != null || staleAt != null);
         }).catch((err) => {
           // A throw while painting (a malformed row after clear(dataEl)) left a blank panel and an unhandled rejection (#9045 C4).
           Log.warn("data", "live refresh failed: " + (err && err.message || err));

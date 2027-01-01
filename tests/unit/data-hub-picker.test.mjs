@@ -469,6 +469,23 @@ test("with no latest session the default Grand Prix is the last one that has sta
   h.DataHub.close();
 });
 
+for (const list of ["meetings", "sessions(50)"]) test("RESULTS keeps its classification after a late empty " + list, async () => {
+  const h = harness({ emptyYear: list === "meetings" ? FIXTURE_YEAR : null, emptyMeeting: 50,
+    drivers: [{ num: 44, code: "HAM", name: "Lewis Hamilton" }] });
+  h.api.sessionResult = async () => [{ pos: 1, num: 44, laps: 70, points: 25, duration: 6000, gap: 0 }];
+  h.DataHub.open("results");
+  await h.settle("latestSession");
+  if (list !== "meetings") await h.settle("meetings");
+  const late = h.pending.find((p) => p.name === list);
+  assert.ok(late);
+  h.pending.splice(h.pending.indexOf(late), 1);
+  await h.drain();
+  assert.match(h.content().textContent, /Lewis Hamilton/);
+  late.res(); await h.drain();
+  assert.match(h.content().textContent, /Lewis Hamilton/);
+  h.DataHub.close();
+});
+
 // #15377 A1: F1API.cancelAll() is global, so leaving WATCH drops SCHEDULE's request too.
 const cancelledError = () => Object.assign(new Error("cancelled"), { cancelled: true });
 function deferSchedule(h) {
@@ -476,6 +493,39 @@ function deferSchedule(h) {
   h.api.schedule = (year) => year == null ? new Promise((res, reject) => calls.push({ res: () => res([]), reject })) : Promise.resolve([]);
   return calls;
 }
+
+test("LIVE recovers when leaving WATCH cancels its unfinished first refresh", async () => {
+  const h = harness({ realRace: true });
+  h.api.request = () => new Promise(() => {});
+  let aborted = 0;
+  h.api.cancelAll = () => h.pending.splice(0).forEach((p) => { aborted++; p.reject(cancelledError()); });
+  h.DataHub.open("live"); await h.settle("latestSession");
+  h.tab("race"); await h.flush(); await h.flush();
+  h.tab("live"); await h.drain();
+  assert.ok(aborted);
+  assert.doesNotMatch(h.content().textContent, /Couldn't load/);
+  assert.equal(h.meetingYears.length, 3, "LIVE rebuilt its picker once after WATCH");
+  assert.equal(busy(h), "false");
+  h.DataHub.close();
+});
+
+test("leaving WATCH during a manual LIVE refresh keeps the last good timing", async () => {
+  const h = harness({ realRace: true });
+  const { livePositions } = h.api;
+  h.api.livePositions = async () => ({ values: [{ num: 44, pos: 4 }], cursor: null });
+  h.api.request = () => new Promise(() => {});
+  h.api.cancelAll = () => h.pending.splice(0).forEach((p) => p.reject(cancelledError()));
+  h.DataHub.open("live"); await h.drain();
+  assert.equal(h.content().querySelector(".dh-pos").textContent, "4");
+  h.api.livePositions = livePositions;
+  h.content().find((n) => n.textContent === "↻ REFRESH").dispatch("click");
+  h.tab("race"); await h.flush(); await h.flush();
+  h.api.latestSession = async () => { throw new Error("offline"); };
+  h.tab("live"); await h.drain();
+  assert.equal(h.content().querySelector(".dh-pos")?.textContent, "4");
+  assert.doesNotMatch(h.content().textContent, /Couldn't refresh/);
+  h.DataHub.close();
+});
 
 test("a SCHEDULE request cancelled by leaving WATCH loads again, with no error card", async () => {
   const h = harness({ realRace: true }), calls = deferSchedule(h);
@@ -1653,6 +1703,36 @@ test("LIVE: a refresh dates the footnote by the data on screen and never detache
   await refresh();
   assert.equal(footText(h), "updated 3h 0m ago · offline copy");
   assert.equal(detached, 0, "the panes keep their scroll: the split was never detached");
+  h.DataHub.close();
+});
+
+test("LIVE keeps the offline timing date through a weather-only refresh", async () => {
+  const clock = { now: Date.parse("2026-10-04T18:00:00Z"), setTimeout, clearTimeout };
+  const h = harness({ clock });
+  const at = clock.now - 3 * 3600000;
+  let seq = 0;
+  h.api.staleMark = () => seq;
+  h.api.staleSince = (mark) => seq > mark ? at : null;
+  h.api.isoMicros = (s) => Date.parse(s) * 1000;
+  h.api.sessionPositions = async () => {
+    seq++;
+    return { values: [{ num: 44, pos: 4 }], cursor: "2026-10-04T14:00:00Z" };
+  };
+  h.DataHub.open("live"); await h.drain();
+  assert.equal(footText(h), "updated 3h 0m ago · offline copy");
+  const refresh = async () => {
+    clock.now += 120000;
+    h.content().find((n) => n.textContent === "↻ REFRESH").dispatch("click");
+    await h.drain();
+  };
+  h.api.livePositions = h.api.liveIntervals = async () => { throw new Error("offline"); };
+  await refresh();
+  assert.equal(h.content().querySelector(".dh-pos").textContent, "4");
+  assert.equal(footText(h), "updated 3h 2m ago · offline copy");
+  h.api.livePositions = async () => ({ values: [{ num: 44, pos: 2 }] });
+  await refresh();
+  assert.equal(h.content().querySelector(".dh-pos").textContent, "2");
+  assert.equal(footText(h), "updated just now");
   h.DataHub.close();
 });
 
