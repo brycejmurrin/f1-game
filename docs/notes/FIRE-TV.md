@@ -20,8 +20,10 @@ Sources (read 2026-12-10):
    **Test App**. Typing with the remote is slow. Instead, over ADB, push a file named `amazon.testerurls.json`
    containing `{"urls":["https://brycejmurrin.github.io/f1-game/"]}` to `/sdcard/`; the URL then appears as a
    choice in the app.
-3. The game detects the TV from its user agent (`AFT…`), so nothing else is needed. If a device is not detected,
-   open `…/f1-game/?tv=1` once; the setting is saved (`apex26.tv`). `?tv=0` turns TV mode off on that device.
+3. The game detects a Fire TV from its user agent (`AFT…`, or Silk on Android) on every visit, so nothing else is
+   needed and nothing has to be saved. On a device that is not detected, `…/f1-game/?tv=1` turns TV mode on for that
+   visit only (#16380), so use that address each time. `?tv=0` turns TV mode off and is saved (`apex26.tv`); on a
+   Fire TV, `?tv=1` saves it back on.
 4. A stale build: in Web App Tester, choose **Clear All Browser Data**, then **Test App** again.
 
 ## The remote
