@@ -432,7 +432,10 @@ Input.init(canvas, { onPause: () => {
   // would leave the help sheet floating over the race with no way back). Reached
   // via the pause BUTTON / gamepad Start — a keyboard Esc never gets here while a
   // menu sheet is up (onKey returns early on menuOverlayOpen(), js/input/input.js).
-  if (G.paused && els.howtoplay && !els.howtoplay.hidden) { Screens.go("howtoplay", true); return; }
+  if (G.paused && els.howtoplay && !els.howtoplay.hidden) {
+    document.getElementById("htp-close")?.click();   // its own CLOSE: opened from the turn-your-phone screen it also drops that mark (js/game.js)
+    return;
+  }
   // A TOOL OPENED FROM PAUSE (the garage arrival tuner, the photo studio, the
   // Spotify panel) hides the pause and settings sheets and puts up its own
   // layer. Unpausing under it left that layer over a running race — driving
