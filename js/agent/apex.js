@@ -921,8 +921,10 @@ const api = {
   tt(trackRef, timeOfDay) {
     const i = trackIndex(trackRef);
     if (!Tracks.LIST[i]) return false;
-    G.trackIdx = i;
+    const leavingCareer = G.flow === "career";   // as race(): the career seat is not the free-play pick
     G.seasonMode = false;
+    if (leavingCareer) restoreFreePlaySelection();
+    G.trackIdx = i;
     G.timeTrial = true;
     G.raceLaps = TT_LAPS;
     if (G.endWeatherSession) G.endWeatherSession();   // see race(): restoreBase would undo the weather below

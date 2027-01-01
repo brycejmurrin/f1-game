@@ -477,6 +477,33 @@ test("a cap-forced drop does not leak its hold into the next race", () => {
     "the new race's first caution flies immediately — no inherited hold");
 });
 
+test("leaving a race clears its state even when the last flag is already green (#16220)", () => {
+  let stoppedResets = 0;
+  const debris = { active: () => false, hazards: () => hazards(0, 0) };
+  const ctx = makeCtx({ raceT: 50, raceWeather: "storm", ranked: [{ lap: 3 }] });
+  const R = load(debris, {
+    Storm: { is: (w) => w === "storm", SC_START_S: 60, SC_ROLL_S: 45 },
+    StoppedCars: { create: () => ({ picture: () => null, reset: () => { stoppedResets++; } }) },
+  });
+  const rc = R.create(ctx);
+  run(rc, 1);
+  assert.equal(rc.info().level, 3, "the storm's safety car");
+  ctx.raceWeather = "dry"; ctx.raceT = 60; run(rc, 1);
+  ctx.raceT = 70; run(rc, 1);
+  assert.equal(rc.info().level, 0, "green again before the race ends");
+  const used = rc.snapshot();
+  assert.ok(used.stormLastT > 0 && used.otHoldLap === 3, "the race left state behind: " + JSON.stringify(used));
+  const before = stoppedResets;
+  ctx.state = "results"; run(rc, 1);
+  const blank = R.create(makeCtx()).snapshot();
+  assert.deepEqual(rc.snapshot(), blank, "every field is back to its blank value");
+  assert.equal(stoppedResets, before + 1, "the stopped-car timers are cleared, once");
+  // The next race: a hold set while it waits on the grid is not wiped by the count.
+  ctx.state = "count"; rc.hold(2, "VSC"); run(rc, 1);
+  ctx.state = "race"; run(rc, 1);
+  assert.equal(rc.info().level, 2, "a hold set before the start still flies");
+});
+
 test("debris going inactive mid-race freezes a flying flag", () => {
   // reset() on !DebrisWorld.active() flashed GREEN under a still-valid SC
   // the moment the side-world paused. Freeze; leaving "race" still clears.
