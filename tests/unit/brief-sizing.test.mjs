@@ -94,7 +94,7 @@ test("B3: ready-sweep parses a body's dependsOn line and lists the unit WAITING,
   assert.deepEqual(r.launchable.map((u) => u.number), [11, 12]);
   assert.deepEqual(r.waiting.map((u) => [u.number, u.waitOn]), [[10, [500]]]);
   assert.equal(r.counts.waiting, 1);
-  assert.ok(render(r).includes("WAITING #10 on #500 (dependsOn: launch once merged, or brief.mjs render --no-wait) — waits"));
+  assert.ok(render(r).includes("WAITING #10 on #500 (dependsOn: launch once closed or merged, or brief.mjs render --no-wait) — waits"));
 });
 
 // Retro #13753 R1: 4 of 10 perf workers capped before ship at `soft 200k/200k (start 100k+100k)`. A brief counts its
