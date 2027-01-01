@@ -24,6 +24,11 @@
     "viewport": "844x390@1",
     "cpu": "Intel(R) Xeon(R) 6975P-C x4"
   },
+  "counts": {
+    "draws": 99999,
+    "passes": 99999,
+    "shaderBuilds": 99999
+  },
   "metrics": {
     "p50": 533.3,
     "p95": 3766.4,

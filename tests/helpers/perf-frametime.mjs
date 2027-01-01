@@ -32,6 +32,12 @@ export const REGRESSION = {
   heapRatio: 1.3,
 };
 
+/** Below this frame count, p50/p95/p99 are reported only — not regression verdicts (#16440 m1). */
+export const MIN_PERCENTILE_FRAMES = 200;
+
+/** Exact integer caps compared on every runner (counts do not depend on the CPU; #16440 m1–m2). */
+export const EXACT_COUNT_KEYS = Object.freeze(["draws", "passes", "shaderBuilds"]);
+
 export const STRICT = process.env.APEX_PERF_FRAMETIME_STRICT === "1"
   || process.env.APEX_PERF_STRICT === "1";
 
@@ -165,6 +171,93 @@ export function envMismatchRows(env, baselineEnv) {
   return out;
 }
 
+/** The shared count caps every leg judges against (file-level `counts`, else the first entry's metrics). */
+export function referenceCounts(baseline) {
+  if (!baseline) return {};
+  if (baseline.counts && typeof baseline.counts === "object") return { ...baseline.counts };
+  const out = {};
+  for (const e of baselineEntries(baseline)) {
+    const m = e.metrics || {};
+    for (const k of EXACT_COUNT_KEYS) if (m[k] != null && out[k] == null) out[k] = m[k];
+  }
+  return out;
+}
+
+export function growthAccepted(acceptedGrowth, key) {
+  if (acceptedGrowth === true) return true;
+  if (acceptedGrowth && typeof acceptedGrowth === "object") return !!acceptedGrowth[key];
+  return false;
+}
+
+/** Integer count regressions only (measured must not exceed the reference). */
+export function countRegressions(measured, reference) {
+  const regressions = [];
+  for (const key of EXACT_COUNT_KEYS) {
+    const cap = reference[key];
+    const m = measured[key];
+    if (cap == null || m == null) continue;
+    if (m > cap) regressions.push(`${key} ${m} > cap ${cap} (exact count)`);
+  }
+  return regressions;
+}
+
+/** Block a bless that grows numbers beyond the band unless the entry documents acceptance (#16440 m3). */
+export function assertBaselineUpdateAllowed(prevEntry, newMetrics, { acceptedGrowth = null } = {}) {
+  if (!prevEntry || !prevEntry.metrics) return { ok: true, regressions: [] };
+  const prev = prevEntry.metrics;
+  const growth = acceptedGrowth ?? prevEntry.acceptedGrowth ?? null;
+  const regressions = [];
+  for (const key of EXACT_COUNT_KEYS) {
+    const b = prev[key];
+    const m = newMetrics[key];
+    if (b == null || m == null) continue;
+    if (m > b && !growthAccepted(growth, key)) {
+      regressions.push(`${key} ${m} > previous ${b} without acceptedGrowth`);
+    }
+  }
+  const frames = newMetrics.frames ?? prev.frames ?? 0;
+  const timeKeys = frames >= MIN_PERCENTILE_FRAMES ? ["p50", "p95", "p99"] : [];
+  for (const key of timeKeys) {
+    const b = prev[key];
+    const m = newMetrics[key];
+    if (b == null || m == null || !(b > 0)) continue;
+    const r = m / b;
+    const cap = REGRESSION[`${key}Ratio`];
+    if (r > cap && !growthAccepted(growth, key)) {
+      regressions.push(`${key} ${m}ms > ${(cap * 100 - 100).toFixed(0)}% vs previous ${b}ms without acceptedGrowth`);
+    }
+  }
+  if (prev.longTasks != null && newMetrics.longTasks != null) {
+    const d = newMetrics.longTasks - prev.longTasks;
+    if (d > REGRESSION.longTasksDelta && !growthAccepted(growth, "longTasks")) {
+      regressions.push(`longTasks +${d} vs previous ${prev.longTasks} without acceptedGrowth`);
+    }
+  }
+  if (prev.heapUsedMB != null && newMetrics.heapUsedMB != null && prev.heapUsedMB > 0) {
+    const r = newMetrics.heapUsedMB / prev.heapUsedMB;
+    if (r > REGRESSION.heapRatio && !growthAccepted(growth, "heapUsedMB")) {
+      regressions.push(`heap ${newMetrics.heapUsedMB}MB > ${(REGRESSION.heapRatio * 100 - 100).toFixed(0)}% vs previous ${prev.heapUsedMB}MB without acceptedGrowth`);
+    }
+  }
+  return { ok: regressions.length === 0, regressions };
+}
+
+/** Page-side read for tests/specs/perf-frametime.spec.js (self-contained for page.evaluate). */
+export function readRenderCounts(w = globalThis) {
+  const safe = (fn) => { try { return fn(); } catch (_) { return null; } };
+  const ms = safe(() => w.GLX && w.GLX.__tlx && w.GLX.__tlx.memState && w.GLX.__tlx.memState());
+  if (!ms) return { draws: null, passes: null, shaderBuilds: null };
+  const churn = ms.churn || {};
+  const passKeys = ms.passMs && typeof ms.passMs === "object" ? Object.keys(ms.passMs).length : null;
+  return {
+    draws: typeof ms.drawCallsPerFrame === "number" ? ms.drawCallsPerFrame
+      : (typeof ms.draws === "number" ? ms.draws : null),
+    passes: passKeys != null ? passKeys : (typeof ms.renderCallsTotal === "number" ? ms.renderCallsTotal : null),
+    shaderBuilds: typeof churn.streamNew === "number" ? churn.streamNew
+      : (typeof ms.progs === "number" ? ms.progs : null),
+  };
+}
+
 /** outcome: "pass" | "regressed" | "no-baseline" | "not-comparable" | "env-drift".
  *  The run picks the baseline entry recorded for its own (adapter, cpu) environment
  *  (ENV_ID_KEYS). A recorded environment the file has no entry for is "no-baseline":
@@ -178,6 +271,9 @@ export function envMismatchRows(env, baselineEnv) {
  *  @returns {{ outcome: string, mismatches: string[], mismatchKeys: string[], regressions: string[], deltas: object, environment: string|null }} */
 export function compareToBaseline(measured, baseline, env, { strict = false } = {}) {
   const regressions = [];
+  const countRegs = countRegressions(measured, referenceCounts(baseline));
+  if (countRegs.length) regressions.push(...countRegs);
+
   const key = envKeyOf(env);
   const keyed = baselineEntries(baseline).some((e) => envKeyOf(e.env));
   const entry = pickBaselineEntry(baseline, env);
@@ -185,7 +281,8 @@ export function compareToBaseline(measured, baseline, env, { strict = false } = 
     return {
       scenario: SCENARIO, measured, baseline: null, env: env || null, baselineEnv: null, deltas: {},
       mismatches: [`no baseline entry for this environment (${key}); bless one from a CI run on this runner class`],
-      mismatchKeys: [], environment: key, regressions, outcome: "no-baseline",
+      mismatchKeys: [], environment: key, regressions,
+      outcome: regressions.length ? "regressed" : "no-baseline",
     };
   }
   const base = entry || baselineEntries(baseline)[0] || { env: null, metrics: {} };
@@ -193,11 +290,13 @@ export function compareToBaseline(measured, baseline, env, { strict = false } = 
   const mismatches = rows.map((r) => r.text);
   const report = { scenario: SCENARIO, measured, baseline: base.metrics, env: env || null, baselineEnv: base.env || null, deltas: {}, mismatches, mismatchKeys: rows.map((r) => r.key), environment: envKeyOf(base.env) };
   if (rows.length) {
-    report.outcome = strict ? "env-drift" : "not-comparable";
+    report.outcome = countRegs.length ? "regressed" : (strict ? "env-drift" : "not-comparable");
     report.regressions = regressions;
     return report;
   }
   const bm = base.metrics || {};
+  const frameN = measured.frames ?? bm.frames ?? 0;
+  report.trendOnly = frameN > 0 && frameN < MIN_PERCENTILE_FRAMES;
 
   const ratio = (key) => {
     const b = bm[key];
@@ -206,12 +305,15 @@ export function compareToBaseline(measured, baseline, env, { strict = false } = 
     return m / b;
   };
 
+  const percentileKeys = frameN >= MIN_PERCENTILE_FRAMES ? ["p50", "p95", "p99"] : [];
   for (const key of ["p50", "p95", "p99"]) {
     const r = ratio(key);
     if (r != null) {
       report.deltas[key] = +r.toFixed(4);
-      const cap = REGRESSION[`${key}Ratio`];
-      if (r > cap) regressions.push(`${key} ${measured[key]}ms > ${(cap * 100 - 100).toFixed(0)}% vs baseline ${bm[key]}ms (ratio ${r.toFixed(3)})`);
+      if (percentileKeys.includes(key)) {
+        const cap = REGRESSION[`${key}Ratio`];
+        if (r > cap) regressions.push(`${key} ${measured[key]}ms > ${(cap * 100 - 100).toFixed(0)}% vs baseline ${bm[key]}ms (ratio ${r.toFixed(3)})`);
+      }
     }
   }
 
@@ -274,18 +376,25 @@ export function upsertBaselineEntry(prev, { scenario, env, metrics }, reason, st
   const key = envKeyOf(env);
   const s = stamp({}, reason);
   const mine = { sha: s.sha, reason: s.reason, at: s.at };
+  const prevEntry = !doc ? null : (key && envKeyOf(doc.env) !== key
+    ? (Array.isArray(doc.environments) ? doc.environments.find((e) => e && envKeyOf(e.env) === key) : null)
+    : doc);
+  const previous = prevEntry && prevEntry.metrics ? prevEntry.metrics : null;
   let out;
   if (!doc || !doc.env || !envKeyOf(doc.env) || envKeyOf(doc.env) === key || !key) {
     out = { scenario, env, metrics, blessed: mine };
+    if (previous) out.previous = previous;
     if (doc && Array.isArray(doc.environments) && doc.environments.length) out.environments = doc.environments;
   } else {
     out = { ...doc, blessed: doc.blessed || prov(prev._blessed) };
     const list = Array.isArray(doc.environments) ? doc.environments.slice() : [];
     const i = list.findIndex((e) => e && envKeyOf(e.env) === key);
     const row = { env, metrics, blessed: mine };
+    if (previous) row.previous = previous;
     if (i >= 0) list[i] = row; else list.push(row);
     out.environments = list;
   }
+  if (doc && doc.counts) out.counts = doc.counts;
   // One sha and time for the entry and the file stamp; the hash covers every entry.
   return { ...out, _blessed: { ...stamp(out, reason), sha: s.sha, at: s.at } };
 }
