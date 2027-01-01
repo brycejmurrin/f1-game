@@ -469,7 +469,7 @@ test("with no latest session the default Grand Prix is the last one that has sta
   h.DataHub.close();
 });
 
-for (const list of ["meetings", "sessions(50)"]) test("RESULTS keeps its classification after a late empty " + list, async () => {
+for (const list of ["meetings", "sessions(50)"]) test(`RESULTS keeps its classification after a late empty ${list}`, async () => {
   const h = harness({ emptyYear: list === "meetings" ? FIXTURE_YEAR : null, emptyMeeting: 50,
     drivers: [{ num: 44, code: "HAM", name: "Lewis Hamilton" }] });
   h.api.sessionResult = async () => [{ pos: 1, num: 44, laps: 70, points: 25, duration: 6000, gap: 0 }];
