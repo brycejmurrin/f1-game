@@ -3,7 +3,8 @@
    Only Apply writes. Rotation switches draft and history together. */
 window.ScreenArranger = (function () {
   // overlay.html and controller.html load this file without i18n.js: they keep the English defaults.
-  const I18n = window.I18n || { t: (_key, vars, english) => english.replace(/\{(\w+)\}/g, (hole, name) => String(vars?.[name] ?? hole)) };
+  const ENGLISH = { t: (_key, vars, english) => english.replace(/\{(\w+)\}/g, (hole, name) => String(vars?.[name] ?? hole)) };
+  const I18n = { t: (key, vars, english) => (window.I18n || ENGLISH).t(key, vars, english) };
   const orientation = () => window.ScreenPlacement.orientation();
   const clone = value => JSON.parse(JSON.stringify(value));
   let active = /** @type {null | (() => void)} */ (null), preparation = null;
