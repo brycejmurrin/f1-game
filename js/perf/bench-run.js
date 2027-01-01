@@ -263,11 +263,11 @@ const BenchRun = (function () {
   // Frame intervals over `ms` after `settleMs`, with program links / pipelines counted inside the window (GPU TEST's stats).
   // record() starts counting; the function it returns stops and gives the stats: missed refreshes, held quality and CPU spans included.
   function record(drawCount) {
-    const counts = { links: 0, pipes: 0 }, unhook = GpuTestRun.hookCounts(counts), w = GpuTestRun.watch(), d = [];
+    const counts = { links: 0, pipes: 0 }, unhook = GpuTestRun.hookCounts(counts), w = GpuTestRun.watch(), gpu = GpuTestRun.gpuReader(), d = [];
     let prev = null, on = true, lastDraw = drawCount && drawCount();
     const tick = (ts) => {
       if (!on) return;
-      w.note();
+      w.note(); gpu.note(!(_G && _G.paused));
       const draw = drawCount && drawCount();
       if (_G && _G.paused) { prev = null; lastDraw = draw; }   // the gap across a pause is not a frame
       else if (!drawCount || draw !== lastDraw) {
@@ -282,7 +282,7 @@ const BenchRun = (function () {
     return () => {
       if (st) return st;
       on = false; unhook();
-      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d), { n33ThresholdMs: BenchSummary.OVER_MS, frameBasis: drawCount ? "drawn" : "callbacks" }, w.end());
+      st = Object.assign(GpuTestRun.windowStats(d, gpu, counts), BenchSummary.overs(d), { n33ThresholdMs: BenchSummary.OVER_MS, frameBasis: drawCount ? "drawn" : "callbacks" }, w.end());
       const cap = BC() && BC().step();
       if (cap) st.cap = cap;
       return st;
@@ -313,12 +313,16 @@ const BenchRun = (function () {
     }
   }
 
+  // Which race the leg drove (SoakRun.fingerprint): bench-compare.mjs holds it against the other build's. Read before the soak stops.
+  const drive = () => { try { return SoakRun.fingerprint(); } catch (_) { return null; } };
   async function raceLeg(plan, leg) {
     _G.seed = plan.seed;
-    const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: 2, cam: "helmet" }), COLD_MS);
+    const ms = leg.ms || RACE_MS;
+    const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: 2, cam: "helmet", markS: ms / 1000 }), COLD_MS);
     leg.entry = { cold };
     if (!cold.ok) { leg.state = "failed"; leg.reason = "race could not start"; return false; }
-    const st = leg.variant ? await graphicsSample(leg) : await measure(leg.ms || RACE_MS, SETTLE_MS, drawn());
+    const st = leg.variant ? await graphicsSample(leg) : await measure(ms, SETTLE_MS, drawn());
+    leg.drive = drive();
     const alive = SoakRun.active(), why = alive ? null : (SoakRun.status() || {}).reason;
     try { if (alive) SoakRun.stop("bench"); } catch (_) { /* soak gone */ }
     if (!stillRunning()) return "aborted";
@@ -331,11 +335,12 @@ const BenchRun = (function () {
   // ONE LAP: every frame from the lights to the first timed lap (the run-up to the line, then lap 1 standing).
   async function lapLeg(plan, leg) {
     _G.seed = plan.seed;
-    const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: LAP_MS / 60000 + 1, cam: "helmet" }), COLD_MS);   // the soak outlives the cap, so a slow lap reads as one
+    const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: LAP_MS / 60000 + 1, cam: "helmet", markS: RACE_MS / 1000 }), COLD_MS);   // the soak outlives the cap, so a slow lap reads as one
     leg.entry = { cold };
     if (!cold.ok) { leg.state = "failed"; leg.reason = "race could not start"; return false; }
     const end = record(drawn()), timed = () => { const P = _G.player; return P && P.lastLap > 0 ? P.lastLap : 0; };
     try { await until(() => timed() || !SoakRun.active() || !stillRunning(), LAP_MS); } finally { end(); }
+    leg.drive = drive();
     const st = end(), lapS = timed(), alive = SoakRun.active(), why = alive ? null : (SoakRun.status() || {}).reason;
     try { if (alive) SoakRun.stop("bench"); } catch (_) { /* soak gone */ }
     if (!stillRunning()) return "aborted";
@@ -581,8 +586,15 @@ const BenchRun = (function () {
     if (plan.i >= plan.legs.length) { await finishPlan(plan, "complete"); return; }
     startLeg(plan);
   }
+  /** A `?bench=<id>` link (js/ui/deep-link.js): that test once, when `ready()` says the bare title is up. Unknown id: nothing. */
+  function fromLink(id, ready, tries = 0) {
+    if (!TESTS.some((t) => t.id === id)) log("link dropped: test unknown");
+    else if (ready()) { if (!run(id)) log("link dropped: refused"); }   // asked once
+    else if (tries < 40) setTimeout(() => fromLink(id, ready, tries + 1), 250);
+    else log("link dropped: title never became live");
+  }
   function run(testId) {
-    if (stillRunning() || _stopping) return false;
+    if (stillRunning() || _stopping || !TESTS.some((t) => t.id === testId)) return false;   // an id can come from a link (?bench=)
     if (testId === "graphics" && _G && _G.state !== "menu") { say("Return to the title screen to start this test."); return false; }
     const plan = newPlan(testId, readPrefs());
     // Every apex26.* key as it was, put back by finishPlan: a race counts toward onboarding, a garage leg saves
@@ -752,7 +764,7 @@ const BenchRun = (function () {
       if (typeof setTimeout === "function") setTimeout(() => { resume().catch((e) => log("resume failed " + (e && e.message))); }, 0);
       return this;
     },
-    run, stop, wake: { acquire: wakeAcquire, release: wakeRelease, onVisible },
+    run, fromLink, stop, wake: { acquire: wakeAcquire, release: wakeRelease, onVisible },
   };
 })();
 

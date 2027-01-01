@@ -1,5 +1,6 @@
 /* Apex 26 — DeepLink: the installed-icon shortcuts (manifest.json `shortcuts`) land on `./?go=<door>`. Each door is a title button the
-   player could have tapped; this clicks it once the title is live, then drops the param so a reload does not replay it. */
+   player could have tapped; this clicks it once the title is live, then drops the param so a reload does not replay it.
+   `?bench=<id>` starts one BENCHMARK test (js/perf/bench-run.js) the same way, for a phone or the device farm (#16442). */
 const DeepLink = (function () {
 "use strict";
 const DOORS = Object.freeze({ race: "mb-race", daily: "mb-daily", nextgp: "mb-data", garage: "mb-garage", thumbs: "mb-learn" });
@@ -8,6 +9,16 @@ function parse(search) {
   let go = null;
   try { go = new URLSearchParams(search || "").get("go"); } catch (_) { return null; }
   return go && Object.hasOwn(DOORS, go) ? go : null;
+}
+/** Take `names` (and the #link unless `hash`) out of the address; false where the page may not rewrite it. */
+function strip(names, hash) {
+  try {
+    const q = new URLSearchParams(location.search);
+    for (const n of names) q.delete(n);
+    const rest = q.toString();
+    history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + (hash || ""));
+    return true;
+  } catch (_) { return false; }   // file:/opaque origin
 }
 /* BACK IS ESCAPE. The Android back button / iOS edge swipe left the game from
    any screen, mid-race too (UI hunt 2026-10-29 #2). One sentinel entry, same
@@ -103,14 +114,20 @@ async function openChallenge(value, G, h) {
 function create(G) {
   const { $, els } = G;
   try { GhostShare.setSender(() => G.player?.name); } catch (_) { /* a harness without GhostShare */ }   // every ghost link this player builds is signed (#13569)
+  // ?bench=: untrusted, so BenchRun.fromLink matches it against its own list of tests, and nothing else starts. Out of the
+  // address first: a test reloads the page between its parts, and a link still there would start it over each time.
+  let bench = null;
+  try { bench = new URLSearchParams(location.search).get("bench"); } catch (_) { /* no address to read */ }
+  if (bench !== null) {
+    guardBack($);
+    if (strip(["bench", "go"])) setTimeout(() => LazyBundles.live().ensurePerfRig().then(() => BenchRun.fromLink(bench, titleLive))
+      .catch(() => Log.info("game", "deep link dropped: benchmark did not load")), 0);
+    return { go: null };
+  }
   const go = parse(location.search);
   if (!go) { guardBack($); return { go: null }; }
   // THUMBS keeps its param: the page URL is what an iPhone's Add to Home Screen saves, so the icon reopens the drill.
-  if (go !== "thumbs") try {
-    const q = new URLSearchParams(location.search); q.delete("go");
-    const rest = q.toString();
-    history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
-  } catch (_) { /* file:/opaque origin: the param just stays */ }
+  if (go !== "thumbs") strip(["go"], location.hash);
   guardBack($);
   // Only the bare title takes a shortcut: a layer over it (consent, career hub, a picker) or a race keeps the player where they are.
   function titleLive() {

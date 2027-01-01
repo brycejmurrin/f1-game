@@ -9,6 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -22,7 +23,7 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
   let now = 0;
   const G = {
     state: "menu", paused: false, seasonMode: true, timeTrial: true, duel: true,
-    player: { s: 100, x: 0, head: 0, speed: 40 },
+    player: { s: 100, x: 0, head: 0, speed: 40 }, raceT: 0,
     track: { total: 5000 }, smp: { t: [0, 0, 1], hw: 7 },
     camMode: 0, raceLaps: 3, _testInput: null,
     wrapS: (s) => s % 5000,
@@ -227,8 +228,8 @@ test("start sets a wet fixed-circuit race, picks the chase camera, then drives a
   assert.equal(G.duel, false);
   assert.equal(G.camMode, 1);
   assert.equal(calls.startRace, 1);
-  frame(16);                                  // still counting down: no input, no recorder
-  assert.equal(G._testInput, null);
+  frame(16);                                  // still counting down: the car waits, no recorder
+  assert.deepEqual({ steer: G._testInput.steer, throttle: G._testInput.throttle, brake: G._testInput.brake }, { steer: 0, throttle: false, brake: false });
   assert.equal(calls.recStart, 0);
   G.state = "race";
   frame(16);
@@ -634,4 +635,38 @@ test("drive: a policy that throws ends the drive at once and hands the input bac
   assert.equal(r.SoakRun.driving(), false);
   assert.equal(r.G._testInput, null);
   assert.equal((await r.p).reason, "error: car gone");
+});
+
+test("a red-flag restart holds the throttle off at its green, as a start does (#16442)", async () => {
+  const { SoakRun, G, frame } = rig();
+  await SoakRun.start({ minutes: 1 });
+  G.player.speed = 5;
+  const pedal = (state, raceT) => { Object.assign(G, { state, raceT }); const down = G._testInput.throttle; frame(16); return down; };
+  assert.deepEqual([pedal("count", 0), pedal("race", 0), pedal("race", 1), pedal("count", 1), pedal("race", 1), pedal("race", 1.1)], [false, false, true, false, false, true]);
+});
+
+// #16442 member 1: the input was worked out once per DRAWN frame, so a slower build drove a different race.
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+async function soakedGame(frameMs, { track = "monza", markS = 8 } = {}) {
+  const g = await createGame({ track });
+  try {
+    vm.runInContext("(function(){" + SRC + ";globalThis.__soak = SoakRun;})()", g.ctx, { filename: "vm-composite:soak-run" });
+    const soak = g.ctx.__soak, G = g.G;
+    soak.create(G); G.seed = 42;
+    let started = null, at = 1e7;
+    soak.start({ minutes: 2, weather: "dry", cam: "helmet", markS }).then((v) => { started = v; });
+    for (let i = 0; i < 4000 && started === null; i++) { g.flushTimers(true); g.pumpFrame(at += 16); await new Promise((r) => setImmediate(r)); }
+    assert.equal(started, true);
+    for (let i = 0; i < 20000 && !(G.state === "race" && G.raceT > markS + 0.5); i++) { g.flushTimers(true); g.pumpFrame(at += frameMs[i % frameMs.length]); }
+    return { ...soak.fingerprint(), fined: !!G.player.jumpStartFined };
+  } finally { g.close(); }
+}
+test("a soak drives the same race at 60 and at 30 drawn frames a second, and says how much race time slow frames cost (#16442)", async () => {
+  const fast = await soakedGame([1000 / 60]), slow = await soakedGame([1000 / 30]), hitch = await soakedGame([16.7, 16.7, 16.7, 16.7, 300]);
+  assert.ok(fast.cars, "the checksum was taken");
+  assert.equal(fast.fined, false, "no throttle at the green itself: that is a false start");
+  assert.equal(slow.cars, fast.cars, "every car in the same place at the same race time");
+  assert.deepEqual([fast.droppedS, slow.droppedS, fast.carsAtS], [0, 0, 8]);
+  assert.ok(hitch.droppedS > 1, `dropped ${hitch.droppedS}`);
+  assert.equal(hitch.cars, fast.cars, "a hitch stops the race clock, it does not change the race");
 });

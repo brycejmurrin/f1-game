@@ -52,13 +52,14 @@ const GpuTestRun = (function () {
 
   function r2(n) { return PerfSpans.r2(n); }
   function pct(sorted, q) { return PerfSpans.pct(sorted, q); }
+  // gpu.mean: a browser may round each GPU reading to 1 ms, and then only the average of many shows less (#16442).
   // One phase's numbers from its raw samples. Pure: tests/unit/gpu-test-run.test.mjs.
   function phaseStats(deltas, gpuMs, counts) {
     const d = deltas.slice().sort((a, b) => a - b), gp = gpuMs.filter((x) => x >= 0).sort((a, b) => a - b);
     const sum = d.reduce((a, b) => a + b, 0);
     return Object.assign({ frames: d.length }, BenchSummary.pacing(d), { p50: r2(pct(d, 0.5)), p95: r2(pct(d, 0.95)), p99: r2(pct(d, 0.99)), max: r2(d.length ? d[d.length - 1] : null),
       fps: d.length ? r2(1000 * d.length / sum) : null, over50: d.length ? r2(100 * BenchSummary.overs(d).n50 / d.length) : null,
-      gpu: gp.length ? { n: gp.length, p50: r2(pct(gp, 0.5)), p95: r2(pct(gp, 0.95)) } : null,
+      gpu: gp.length ? { n: gp.length, mean: Math.round(gp.reduce((a, b) => a + b, 0) / gp.length * 1000) / 1000, p50: r2(pct(gp, 0.5)), p95: r2(pct(gp, 0.95)) } : null,
       links: counts.links, pipes: counts.pipes });
   }
   // Least-squares fit of frame p50 (ms) against the scaled pixel fraction (scale²) over the sweep phases:
@@ -255,6 +256,31 @@ const GpuTestRun = (function () {
     } catch (_) { return { state: "freshness unavailable" }; }
   }
 
+  // The GPU readings that arrive in one measured window. A reading the timer already held when the window opened, or one
+  // that was resolved before it, is not the window's. It turns the GPU timer on where nothing else has; end() undoes that.
+  function gpuReader() {
+    const B = backend(), was = gpuObservation(B, 0).state === "timer inactive";
+    const set = (on) => { if (was) try { B.gpuTimer(on); } catch (_) { /* no timer */ } };
+    set(true);
+    const t0 = performance.now(), first = gpuObservation(B, t0), ms = [];
+    let seen = first.key, state = first.state;
+    return { ms, end: () => set(false), note(keep = true) {
+      const now = gpuObservation(B, performance.now());
+      state = now.state;
+      if (!now.key || now.key === seen) return;
+      seen = now.key;
+      if (keep && now.sampleAt >= t0) ms.push(now.ms);
+    }, sampling: () => ({ state: ms.length ? "fresh" : state === "resolved" ? "no fresh sample" : state, basis: "resolved-during-window" }) };
+  }
+  // phaseStats over a window's own readings, saying how they were sampled and whether they are only relative.
+  function windowStats(deltas, reader, counts) {
+    const st = phaseStats(deltas, reader.ms, counts);
+    st.gpuSampling = reader.sampling();
+    reader.end();
+    if (st.gpu && relativeGpu()) st.gpu.scale = "relative";
+    return st;
+  }
+
   // Draw calls in the last drawn frame, every pass (three only; null elsewhere): the count the CI census can be read against.
   function frameCalls() {
     const n = attempt(() => backend().__tlx.renderer.info.render.drawCalls, null);
@@ -302,20 +328,14 @@ const GpuTestRun = (function () {
       if (now - r.callsAt >= CALLS_MS) { r.callsAt = now; const n = frameCalls(); if (n !== null) r.calls.push(n); }
       if (r.watch) r.watch.note();
       mirrorSeen(r, over);
-      const B = backend();
-      const sample = gpuObservation(B, now);
-      r.gpuState = sample.state === "resolved" ? "no fresh sample" : sample.state;
       if (!r.measuring) {
         // Establish this window after settling: exclude a retained result
         // even when a previous phase or an enclosing capture kept timing on.
-        r.measuring = true; r.measureAt = now; r.gpuSeen = sample.key;
+        r.measuring = true; r.gpu = gpuReader();
         r.c0 = { links: r.counts.links, pipes: r.counts.pipes };
         r.watch = watch();
         if (ph.boost) { soakBoost(true); r.boost = { at: now, maxMs: 0, deployed: false, links: null, pipes: null }; }
-      } else if (sample.key && sample.key !== r.gpuSeen) {
-        r.gpuSeen = sample.key;
-        if (sample.sampleAt >= r.measureAt) r.gpu.push(sample.ms);
-      }
+      } else r.gpu.note();
     }
     if (r.boost && r.boost.links === null && r.measuring) {
       const b = r.boost;
@@ -330,12 +350,10 @@ const GpuTestRun = (function () {
     if (over) {
       const B = backend();
       const row = Object.assign({ id: ph.id, scale: r2(B && B.getRenderScale ? B.getRenderScale() : null),
-        mirror: ph.mirror || r.saved.mirror, mirrorDrew: mirrorDrew(r.mirror), tier: (() => { try { return PerfGov.tier(); } catch (_) { return null; } })(),
-        gpuSampling: { state: r.gpu.length ? "fresh" : r.gpuState || "no fresh sample", basis: "resolved-during-window" } },
-      phaseStats(r.deltas, r.gpu, { links: r.counts.links - (r.c0 ? r.c0.links : 0), pipes: r.counts.pipes - (r.c0 ? r.c0.pipes : 0) }), r.watch ? r.watch.end() : null,
+        mirror: ph.mirror || r.saved.mirror, mirrorDrew: mirrorDrew(r.mirror), tier: (() => { try { return PerfGov.tier(); } catch (_) { return null; } })() },
+      windowStats(r.deltas, r.gpu, { links: r.counts.links - (r.c0 ? r.c0.links : 0), pipes: r.counts.pipes - (r.c0 ? r.c0.pipes : 0) }), r.watch ? r.watch.end() : null,
       { frameBasis: draw === null ? "callbacks" : "drawn", drawCallsPerFrame: r2(PerfSpans.medianMean(r.calls)),
         track: r.track ? { fromM: Math.round(r.track.from), lenM: Math.round(r.track.len), waitedMs: Math.round(r.openAt - r.phaseAt - settleMs) } : null });
-      if (row.gpu && relativeGpu()) row.gpu.scale = "relative";
       noteLoad(r, ph, row);
       if (ph.stretch) { r.stretch[ph.id] = r.bins; if (!r.road && r.track) r.road = r.track; }
       if (r.boost) {
@@ -343,7 +361,7 @@ const GpuTestRun = (function () {
         r.boost = null; soakBoost(false);
       }
       r.rows.push(row);
-      r.deltas = []; r.gpu = []; r.mirror = newMirror(); r.measuring = false; r.c0 = r.watch = null;
+      r.deltas = []; r.gpu = null; r.mirror = newMirror(); r.measuring = false; r.c0 = r.watch = null;
       r.openAt = r.track = null; r.bins = new Map(); r.calls = []; r.callsAt = 0;
       nextPhase(r, now);
     }
@@ -388,7 +406,7 @@ const GpuTestRun = (function () {
     if (drew("default") !== true || drew("mirrorOff") !== false) { off.ms = null; off.why = "the mirror was not drawn in one phase and off in the other"; }
     const sweep = r.rows.filter(isSweep);
     const result = { schema: "apex26.gpu-test/1", reason, settleMs: SETTLE_MS, measureMs: MEASURE_MS, gpuTimer: r.timer,
-      phases: r.rows, fill: fillSlope(sweep), headroom: headroom(loads(r)),
+      drive: attempt(() => SoakRun.fingerprint(), null), phases: r.rows, fill: fillSlope(sweep), headroom: headroom(loads(r)),
       mirrorMs: off.ms === null ? null : r2(-off.ms), driftMs: again.ms,
       mirrorTrack: { sharedM: off.sharedM, frames: off.frames, why: off.why }, driftTrack: { sharedM: again.sharedM, frames: again.frames, why: again.why },
       firstBoost: (() => { const b = r.rows.find((x) => x.id === "boost"); return b && b.boost ? b.boost : null; })() };
@@ -412,13 +430,13 @@ const GpuTestRun = (function () {
     let timer = null;
     try { timer = B && B.gpuTimer ? B.gpuTimer(true) : null; } catch (_) { timer = null; }
     const counts = { links: 0, pipes: 0 };
-    const run = _run = { raf: 0, i: -1, phaseAt: 0, prev: 0, deltas: [], gpu: [], mirror: newMirror(), rows: [], measuring: false, c0: null, watch: null,
+    const run = _run = { raf: 0, i: -1, phaseAt: 0, prev: 0, deltas: [], gpu: null, mirror: newMirror(), rows: [], measuring: false, c0: null, watch: null,
       draw: null, openAt: null, track: null, road: null, bins: new Map(), stretch: {}, calls: [], callsAt: 0, phases: PHASES.slice(), sweep: [], sweepPx: 0, loads: [], fullPx: 0, hold, saved, counts,
       timer: timer ? { supported: !!timer.supported } : { supported: false }, unhook: hookCounts(counts), onDone: opts.onDone || null };
     _last = { state: "starting" };
     log("start " + PHASES.length + " phases");
     let started;
-    try { started = SoakRun.start({ minutes: TOTAL_MIN + 1 + 2 * RETURN_MS / 60000, weather: "dry", cam: "helmet" }); }
+    try { started = SoakRun.start({ minutes: TOTAL_MIN + 1 + 2 * RETURN_MS / 60000, weather: "dry", cam: "helmet", markS: MEASURE_MS / 1000 }); }
     catch (_) { finish("soak-failed"); return Promise.resolve(false); }
     return Promise.resolve(started).then((ok) => {
       if (_run !== run) return false;
@@ -430,7 +448,7 @@ const GpuTestRun = (function () {
 
   return {
     locate(read, canvas) { _place = read; _canvas = canvas || null; },
-    PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, RAMP_DPR, RAMP_SETTLE_MS, RAMP_MEASURE_MS, LATE_SHARE, phaseStats, fillSlope, lateShare, headroom, relativeGpu, compareStretch, hookCounts, holdQuality, watch, drawCount,
+    PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, RAMP_DPR, RAMP_SETTLE_MS, RAMP_MEASURE_MS, LATE_SHARE, phaseStats, gpuReader, windowStats, fillSlope, lateShare, headroom, relativeGpu, compareStretch, hookCounts, holdQuality, watch, drawCount,
     start, stop: () => finish("stopped"), active: () => !!_run,
     status: () => Object.assign({}, _last, _run ? { state: _run.i < 0 ? "starting" : "phase " + (_run.i + 1) + "/" + _run.phases.length + " " + _run.phases[_run.i].id } : null),
   };
