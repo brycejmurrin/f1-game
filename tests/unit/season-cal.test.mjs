@@ -1645,8 +1645,11 @@ test("a lossy season announces UPDATE REQUIRED on entry and SESSION ONLY after a
   } finally { g.close(); }
 });
 
-for (const seen of [true, false]) test(`a season ${seen ? "changed from a second store before the flag" : "whose write is refused after the round scored"}: the sheet names the raced round and says NOT SAVED (#16434)`, async () => {
+for (const [how, name] of [["seen", "changed from a second store before the flag"],
+  ["untold", "changed by another tab whose event has not arrived (#16648)"],
+  ["refused", "whose write is refused after the round scored"]]) test(`a season ${name}: the sheet names the raced round and says NOT SAVED (#16434)`, async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const seen = how === "seen";
   const g = await createGame({ carMeshes: false });
   try {
     const { G, sandbox: sb } = g, disk = sb.localStorage;
@@ -1654,11 +1657,11 @@ for (const seen of [true, false]) test(`a season ${seen ? "changed from a second
     G.flow = "season";
     G.season = sb.SeasonCal.restart();
     assert.equal(sb.SeasonCal.save(G.season).ok, true, "precondition: this tab owns the season");
-    const other = JSON.stringify({ ...JSON.parse(disk.getItem("apex26.season")), round: 1, pts: { d0: 25 } });
+    const other = how === "refused" ? disk.getItem("apex26.season") : JSON.stringify({ ...JSON.parse(disk.getItem("apex26.season")), round: 1, pts: { d0: 25 } });
     const store = vm.runInContext("GameStore", g.ctx).store;
     disk.setItem("apex26.season", other);
     if (seen) store.onForeignWrite({ key: "apex26.season", newValue: other, storageArea: disk });
-    else store.write = () => ({ ok: false, durable: false, reason: "TypeError" });   // the store's own refusal: nothing written
+    else if (how === "refused") store.write = () => ({ ok: false, durable: false, reason: "TypeError" });   // the store's own refusal: nothing written
     assert.equal(sb.SeasonCal.conflicted(), seen, "precondition");
     G.endRace();
     assert.equal(G.state, "results");
@@ -1667,7 +1670,7 @@ for (const seen of [true, false]) test(`a season ${seen ? "changed from a second
     const box = [...G.els.resultsTable.children].find((e) => e.className === "res-settle");
     assert.deepEqual([...box.children].slice(0, 2).map((e) => e.textContent), ["ROUND 1 NOT SAVED",
       seen ? "This championship changed in another tab. This result was not added to the standings."
-        : "This championship could not be saved. The points below are lost when you reload."]);
+        : `This championship ${how === "untold" ? "changed in another tab" : "could not be saved"}. The points below are lost when you reload.`]);
     assert.equal(disk.getItem("apex26.season"), other, "the stored season stands");
   } finally { g.close(); }
 });
