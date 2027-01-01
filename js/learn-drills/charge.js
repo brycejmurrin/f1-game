@@ -181,7 +181,7 @@ const ChargeDrill = (function () {
     const W = scope.width, H = scope.height, PAD = 10;
     const xOf = f => PAD + Math.min(1, Math.max(0, f)) * (W - 2 * PAD);
     const yOf = e => H - PAD - Math.min(1, Math.max(0, e)) * (H - 2 * PAD);
-    let L = ledger(), trace = [], e0 = null, prog0 = 0, t0 = 0, lastProg = -Infinity, next = 0;
+    let L = ledger(), trace = [], e0 = null, prog0 = 0, t0 = 0, lastProg = -Infinity, lastT = Infinity, next = 0;
     function paint(c, frac) {
       ctx.clearRect(0, 0, W, H);
       ctx.setLineDash([4, 4]);
@@ -213,7 +213,8 @@ const ChargeDrill = (function () {
       next = now + 100;   // 10 Hz is enough for a ledger
       const c = G.player, track = G.track;
       if (!c || !track) return false;
-      if (c.prog < lastProg - 10 || e0 == null) { L = ledger(); trace = []; e0 = c.energy; prog0 = c.prog; t0 = G.raceT; label(); }   // RETRY: a new run
+      if (G.raceT < lastT || c.prog < lastProg - 10 || e0 == null) { L = ledger(); trace = []; e0 = c.energy; prog0 = c.prog; t0 = G.raceT; label(); }   // RETRY: a new run
+      lastT = G.raceT;
       lastProg = c.prog;
       const cls = noDeploy(G);
       if (cls) {
