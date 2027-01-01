@@ -166,9 +166,10 @@ function panel() {
   const net = vm.runInContext("NetPlay", ctx).create(deps);
   const R = vm.runInContext("HudRelative", ctx);
   const G = { cars: deps.cars, track: deps.track, vTop: () => 90, rivalEnergyIntel: "coarse", netPlay: net };
-  const closers = [];
-  const session = { clearHandlers() { return this; }, onSnapshot() { return this; }, onEvent() { return this; },
-    onClose(fn) { closers.push(fn); return this; }, sendEvent: () => true, sendState: () => true, pump: () => true,
+  const closers = [], heard = {}, sent = {};
+  const session = { clearHandlers() { return this; }, onSnapshot(fn) { heard.pose = fn; return this; },
+    onEvent(type, fn) { heard[type] = fn; return this; },
+    onClose(fn) { closers.push(fn); return this; }, sendEvent: (type, d) => { sent[type] = d; return true; }, sendState: () => true, pump: () => true,
     alive: () => true, lagMs: () => 0, synced: () => true, peerToLocal: (t) => t, localToPeer: (t) => t, stats: () => ({}), close() {} };
   const row = () => {
     R.tick(G, me);
@@ -177,11 +178,15 @@ function panel() {
     const ers = el.children[2];
     return { text: ers.textContent, state: ers.getAttribute("data-energy"), label: el.getAttribute("aria-label") };
   };
-  return { net, session, deps, ai, row, hostLeaves: () => closers.splice(0).forEach((fn) => fn("bye")) };
+  // The host's race comes up on the same build (its MODEL ends the wait for it), then one real pose packet.
+  const Snap = vm.runInContext("NetSnapshot", ctx);
+  const hostUp = () => heard.model({ ...sent.model, epoch: "host" }, "model");
+  const hostPoses = (t, s) => heard.pose(Snap.decodeSnapshot(Snap.encodeSnapshot(t, [{ id: ai.idx, car: { ...ai, s } }])), t);
+  return { net, session, deps, ai, row, hostUp, hostPoses, hostLeaves: () => closers.splice(0).forEach((fn) => fn("bye")) };
 }
 
 test("a guest sees no battery mark for the host's AI car; a solo race and the host still do (#16476 m1)", () => {
-  const { net, session, deps, ai, row, hostLeaves } = panel();
+  const { net, session, deps, ai, row, hostUp, hostPoses, hostLeaves } = panel();
   const marked = row();
   assert.equal(marked.text, "F", "solo: this phone runs the AI car, so it knows the battery");
   assert.equal(marked.state, "full");
@@ -193,8 +198,18 @@ test("a guest sees no battery mark for the host's AI car; a solo race and the ho
   assert.equal(guest.state, null);
   assert.notEqual(guest.label, marked.label, "nor is it spoken");
 
+  // A real start: the host comes up and its pose lands on the AI car.
+  const tick = (t) => { deps.netNow = t; net.tick(t); };
+  tick(9_000);
+  hostUp();
+  hostPoses(10_000, 1070);
+  tick(10_000);
+  assert.equal(net.owns(ai), true, "precondition: the host still drives the AI car");
+  assert.equal(ai.s, 1070, "precondition: the host's pose landed");
+  assert.equal(row().text, "", "a pose carries no battery level");
+
   // Past STALE_MS of silence the local AI covers the car, still from the starting value.
-  for (const t of [10_000, 13_000]) { deps.netNow = t; net.tick(t); }
+  tick(13_000);
   assert.equal(net.owns(ai), false, "precondition: the host went quiet");
   ai.s = 1060;
   assert.equal(row().text, "", "a silence does not teach this phone the battery");
