@@ -27,6 +27,11 @@ test("flyby compact operations use three readable columns", () => {
     "compact Flyby operation labels need room for DOWN and NORM");
 });
 
+test("flyby operations use three columns outside compact too (#16288)", () => {
+  assert.equal(decl(rules, "#fb-ops", "grid-template-columns"), "repeat(3, minmax(0, 1fr))",
+    "six columns spill the arrow of DOWN out of its button on desktop and a sideways iPad");
+});
+
 test("flyby foot stays on --tap-paint outside compact (portrait 51px vs house 52)", () => {
   assert.equal(decl(rules, "#flyby-inner > .sheet-foot button", "min-height"), "var(--tap-paint)",
     "non-compact RESET/COPY also floor at --tap-paint");

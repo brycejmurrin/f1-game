@@ -470,13 +470,11 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   padding-top: calc(var(--gap) / 3); border-top: 1px solid var(--card-line);
 }
 #fb-rows .fb-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-/* SIX OPS, ONE ROW. As a wrapping flex row these took THREE rows (138 px) in a
-   docked panel whose height is the viewport's: at 960x540 and 844x390 that
-   pushed the shot's own controls down past the footer, which then painted over
-   them (measured; 1280x800 and 1440x900 were always clear). A six-column grid
-   is ~46 px whatever the width, and the labels are short enough to fit it —
-   each button's full meaning is in its title. */
-#fb-ops { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: calc(var(--gap) / 3); }
+/* SIX OPS, TWO ROWS OF THREE. Six columns fitted one row, but on desktop and a
+   sideways iPad each was too narrow for DOWN ›: its arrow spilled onto NORM
+   (#16288). A grid, not a wrapping flex row, so it never takes a third row: that
+   pushed the shot's own controls under the footer on short docks. */
+#fb-ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--gap) / 3); }
 #fb-ops button { min-height: var(--tap-min); padding-inline: calc(var(--gap) / 6); white-space: nowrap; }
 #lt-json, #ct-json, #fb-json {
   /* field-sizing lets the export box grow to whatever COPY VALUES produced
