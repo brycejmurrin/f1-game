@@ -1483,7 +1483,7 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   // #16150 Q1: RACE AGAIN on an unscored sprint keeps its classification until openQualiBody clears it, so
   // openQuali() asks for the qualifying card itself.
   const shown = [];
-  Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null, garageBuild: {}, state: "menu", qualiPacedBuild: false,
+  Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null, garageBuild: {}, netPlay: { friendRace: () => false }, state: "menu", qualiPacedBuild: false,
     entrySettings: () => "k", sessionEntry: { begin: async () => true }, loadingScreen: { phase: () => "", building: (i) => shown.push(i) } });
   vm.runInContext(symbolSource("function openQuali(fresh, netDone)") + "\nopenQuali();", ctx, { filename: absSrc(GAME_REL) });
   assert.deepEqual(shown.map((i) => i.laps), [56], "openQuali's card with the sprint's classification still held");
