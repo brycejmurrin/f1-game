@@ -1,10 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2027-01-01 — PR #<n> (cursor/frame-guard-counts-16429): #16429 m3 pick-tests perf-idle-pipeline route receipts
-
-`(tree) rawGameReads` 290 → **291** (+1). Deliberate raise past the absorb: pick-tests routing test calls `extraSpecs` and `--files` receipts for TLX/car-draw paths (#16429 m3).
-Fragment: `ratchets.d/cursor--frame-guard-counts-16429.json`.
-
 ## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE, 4-tap floor, chip wrap
 
 `css/tuner.css lines` 1590 → **1672** (+82). Deliberate raise past the absorb: lighting/camera edit keeps FOG WARM/COOL above static DONE at atmosphere scroll top; rows keep a 4-tap floor; portrait lighting/camera EDIT stays 46svh so free-camera controls clear at UI SIZE 150; preset/copy chips wrap at `--tap-paint` (#16352).

@@ -637,8 +637,8 @@ export function standaloneSpecs(files, opts = {}) {
   return out;
 }
 
-/** The shared UI layer: modules every menu/sheet/settings spec runs through, and the specs that exercise them. */
-/** Idle pipeline churn: renderer / car-draw edits must run the WebGPU steady-state spec (#16429 m3). */
+/** Idle pipeline churn: renderer / car-draw edits must run the WebGPU steady-state spec (#16429 m3).
+ *  `js/game.js` is not routed yet — the idle spec's CI minutes are not budgeted on every loop touch. */
 export const PERF_IDLE_PIPELINE_ROUTES = Object.freeze({
   spec: "tests/specs/perf-idle-pipeline-churn.spec.js",
   files: /^js\/render\/three\/|^js\/car\/car-draw\.js$/,
@@ -649,6 +649,7 @@ export function perfIdlePipelineSpecs(files) {
   return hit ? [{ spec: PERF_IDLE_PIPELINE_ROUTES.spec, module: hit, kind: "perf-idle-pipeline-churn" }] : [];
 }
 
+/** The shared UI layer: modules every menu/sheet/settings spec runs through, and the specs that exercise them. */
 export const SHARED_UI_LAYER = Object.freeze({
   files: /^js\/ui\/(?:dom|modal|setting-row|menu-nav|layers|aria-state|live-region|css-zoom|key-binds|experience|dock-layout|editor-workspace)\.js$/,
   specs: Object.freeze([

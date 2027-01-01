@@ -73,7 +73,7 @@ test("TLX / car-draw edits name perf-idle-pipeline-churn (#16429 m3)", () => {
     const j = json(file);
     assert.deepEqual(j.specs.filter((r) => r.spec === spec), [{ spec, kind: "perf-idle-pipeline-churn", because: file }], file);
   }
-  assert.equal(extraSpecs(["js/game.js"]).some((r) => r.spec === spec), false, "game.js stays unrouted until CI cost is accepted");
+  assert.equal(extraSpecs(["js/ui/hud.js"]).some((r) => r.spec === spec), false, "unrelated js paths stay unrouted");
 });
 
 test("a file no rule claims reports 'unmatched', not an empty success", () => {
