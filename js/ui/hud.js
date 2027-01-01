@@ -876,6 +876,12 @@ function paintGaps(player, timeTrial) {
   }
 }
 
+// GAPS back on: the fit measures its text, so write today's first. The smoother last saw the old visible gap.
+const gapsReturn = (player, timeTrial) => { _gapWho.fill(null); paintGaps(player, timeTrial); gapsEmptySync(); };
+// LAP 0 (grid to line) is off the lap clock, as for DELTA and every recorded lap: TIME reads 0, not a run-up that rewinds (#5678).
+const paintTime = (player, sess) => { hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && (player.lap | 0) < 1 ? 0 : player.lapTime));
+  hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null); };
+
 function updateHud(force, dtMs) {
   if (!(Number.isFinite(dtMs) && dtMs > 0)) dtMs = 16.7;   // forced refreshes and the first frame: one nominal frame
   const player = G.player, cars = G.cars, timeTrial = G.timeTrial;
@@ -943,8 +949,7 @@ function updateHud(force, dtMs) {
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
   const gapsBack = _gapsOff;
   _unpainted = ["gaps", "time", "delta"].filter((id) => !hudShown(id)); _gapsOff = _unpainted.includes("gaps");
-  // Back on: the fit measures its text, so write today's first. The smoother last saw the old visible gap.
-  if (gapsBack && !_gapsOff) { _gapWho.fill(null); paintGaps(player, timeTrial); gapsEmptySync(); }
+  if (gapsBack && !_gapsOff) gapsReturn(player, timeTrial);
   fitHud();                    // below the throttle: this reads layout, per TICK not per frame
   syncAlong();
   // A retirement has no race position left to hold — `rank` is whatever it was
@@ -981,9 +986,7 @@ function updateHud(force, dtMs) {
   }
   _holdPrev = player.lastLap;
   if (_holdOn && !(player.lapTime < 3)) _holdOn = false;
-  // LAP 0 (grid to line) is off the lap clock, as for DELTA and every recorded lap: TIME reads 0, not a run-up that rewinds (#5678).
-  if (hudShown("time")) { hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && lapN < 1 ? 0 : player.lapTime));
-    hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null); }
+  if (hudShown("time")) paintTime(player, sess);
   if (player.best !== _bestIn) { _bestIn = player.best; hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-"); }
   // ENERGY as a number and a state, not only a bar length: MJ (the 2026 rule's
   // unit, the OVERTAKE chip's too) and deploy/harvest (js/ui/hud-readouts.js).
@@ -1218,8 +1221,12 @@ function resetRace() {
 // rects per apply, only once the fit has found the tower; the caps still wait
 // for the tick.
 function invalidateFit() {
-  // A paused race runs no tick: paint a piece just shown here (ARRANGE HUD, the HUD ELEMENTS checklist). Emptied first: updateHud can call back.
-  if (G.paused && (G.state === "race" || G.state === "count") && !hudPaintHidden() && _unpainted.some(hudShown)) { _unpainted = []; updateHud(true); }
+  // A paused race runs no tick: paint a piece just shown here (ARRANGE HUD, the HUD ELEMENTS checklist), and no other: a whole tick would hide ARRANGE HUD's samples.
+  const back = G.paused && (G.state === "race" || G.state === "count") && !hudPaintHidden() ? _unpainted.filter(hudShown) : [];
+  _unpainted = _unpainted.filter((id) => !back.includes(id));
+  if (back.includes("gaps")) { _gapsOff = false; gapsReturn(G.player, G.timeTrial); }
+  if (back.includes("time")) paintTime(G.player, sessionOf(G.timeTrial));
+  if (back.includes("delta")) _sec?.paintDelta(G.player);
   _fitKey = ""; _fitRetry = 0; _dockBtns = null; _tyreEdgeCls = null; _limitsDots = undefined;
   _fitPending = true;
   invalidateLaneRects();   // MOVE & SIZE / HUD ELEMENTS / scale — clippers moved

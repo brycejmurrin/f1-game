@@ -1131,18 +1131,25 @@ test("hud.js: TIME and DELTA off are not written, LAST OUT still paints, and bot
 
 test("hud.js: a paused race runs no tick, so GAPS, TIME and DELTA paint when ARRANGE HUD or the checklist shows them (#16369)", () => {
   const off = new Set(["time", "delta"]);
-  const { els, player, rival, G, tick, frame, hud, dom } = boot({ sandbox: { HudElements: { isOn: (id) => !off.has(id) } } });
+  let ticks = 0;   // a whole tick re-hides the STRATEGY / INPUTS / RELATIVE samples ARRANGE HUD just revealed
+  const { $, els, player, rival, G, tick, frame, hud, dom } = boot({ sandbox: { HudElements: { isOn: (id) => !off.has(id) },
+    HudStrategy: { tick() { ticks++; } }, HudInputs: { frame() { ticks++; }, reset() {} }, HudRelative: { tick() { ticks++; } } } });
+  rival.prog = player.prog + 200; G.hudPrefs = { hudGapsVis: "off" };
+  if (!$("hud-delta").parentNode) (els.pos.parentNode.parentNode || { appendChild() {} }).appendChild($("hud-delta"));
+  for (let s = 0; s <= 995; s += 5) { player.s = s; player.lapTime = s / 50; frame(16); }   // a 20 s best lap for DELTA
+  Object.assign(player, { lap: 2, s: 1, lapTime: 0.02, best: 20, lastLap: 20 }); frame(16);
+  Object.assign(player, { s: 500, lapTime: 12 });
   const plate = dom.document.createElement("div");
   plate.appendChild(els.gapA); plate.appendChild(els.gapB); plate.dataset.empty = "";
-  rival.prog = player.prog + 200; G.hudPrefs = { hudGapsVis: "off" };
   tick(); tick();
-  G.paused = true;
+  G.paused = true; ticks = 0;
   const before = els.time.textContent;
   hud.invalidateFit();
   assert.deepEqual([els.gapA.textContent, els.time.textContent, plate.dataset.empty], ["", before, ""], "nothing shown, nothing painted");
   // ARRANGE HUD opens: the attribute, then HudLayout.apply's invalidateFit; no tick follows.
   dom.document.body.setAttribute("data-hud-arrange", "1"); hud.invalidateFit();
-  assert.deepEqual([els.gapA.textContent, "empty" in plate.dataset, els.time.textContent], ["▲ BEA 4.00s", false, "12.00"]);
+  assert.deepEqual([els.gapA.textContent, "empty" in plate.dataset, els.time.textContent, $("hud-delta-n").textContent], ["▲ BEA 4.00s", false, "12.00", "+2.000"]);
+  assert.equal(ticks, 0, "only the pieces shown paint, not a whole tick");
   dom.document.body.removeAttribute("data-hud-arrange"); G.paused = false; tick();
   // HUD ELEMENTS: TIME ticked back on while paused.
   player.lapTime = 20; tick();

@@ -1,11 +1,11 @@
 {
   "files": {
     "js/ui/hud.js": {
-      "codeLines": -1,
-      "lines": -1
+      "codeLines": 5,
+      "lines": 6
     }
   },
   "tree": {
-    "eagerCodeBytes": 1146
+    "eagerCodeBytes": 1515
   }
 }
