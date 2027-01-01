@@ -91,7 +91,8 @@ const PostFxOpts = (function () {
     if (typeof SettingRow === "undefined") return;
     // Silent writes: uiSelect() blips unconditionally and every call site supplies
     // its own `if (G.soundOn)` gate; this module has no G (DrivingLineOpts is the same).
-    // DEBRIS OFF is a frame budget the player gets back; the race is otherwise unchanged.
+    // DEBRIS OFF is a frame budget the player gets back. With CAUTIONS on it also means no safety car or red flag
+    // after a crash: race control reads the debris field for those (#16437).
     SettingRow.wire("pm-debris", {
       values: SettingRow.labels(["off", "on"]),
       read: () => (debrisOn() ? "on" : "off"),

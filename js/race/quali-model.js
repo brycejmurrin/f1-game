@@ -468,14 +468,15 @@ const Quali = (function () {
       // Round selection, narrowest fix: a non-career SEASON championship advances
       // season.round, so use it there (else the execution draw was frozen identical
       // every round). A one-off Grand Prix has no round dimension and must stay at a
-      // constant 0 — routing it through raceIndex made the grid depend on how many
-      // races the session had already run, which the career-isolation grid test
-      // (correctly) forbids. Career keeps its own round.
+      // constant 0 plus its circuit's id (one grid per circuit, not per session, #16437)
+      // — routing it through raceIndex made the grid depend on how many races the
+      // session had already run, which the career-isolation grid test (correctly)
+      // forbids. Career keeps its own round.
       // drawRound(), not season.round: a sprint weekend runs TWO qualifying sessions
       // on one round, and the bare round gave both the identical field and grid
       // (reliability, launch, AI mistakes and weather already draw this way).
       const round = inCareer ? Career.round()
-        : (G.seasonMode ? (typeof SeasonCal !== "undefined" && SeasonCal.drawRound && G.season ? SeasonCal.drawRound(G.season) : seasonRound?.()) : 0);
+        : (G.seasonMode ? (typeof SeasonCal !== "undefined" && G.season ? SeasonCal.drawRound(G.season) : seasonRound?.()) : "0:" + track.def?.id);
       // The year too — see Career.seasonSeed; a standalone Season's own stamped
       // seed (SeasonCal.luckSeed), so a reload cannot re-roll qualifying luck.
       const seed = inCareer ? Career.seasonSeed()

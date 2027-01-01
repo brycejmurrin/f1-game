@@ -18,13 +18,13 @@ function load() {
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js",
                    "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/race/race-control.js",
-                   "js/physics/ai-pitwall.js"]) {
+                   "js/race/rain-cells.js", "js/race/weather-arc.js", "js/physics/ai-pitwall.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return vm.runInContext("AiPitWall", ctx);
+  return vm.runInContext("({ W: AiPitWall, Arc: WeatherArc, Tyre: TyreModel })", ctx);
 }
 
-const W = load();
+const M = load(), W = M.W;
 const SRC = readFileSync(join(ROOT, "js/physics/ai-pitwall.js"), "utf8");
 
 function car(over = {}) {
@@ -112,7 +112,7 @@ test("a called stop holds the player's plan: no plan B over BOX BOX (#16039)", (
 
 // #10145 m1: the per-tick scratch record is born with every field think() writes, so the first call adds none.
 test("the pit-call scratch keeps its key shape across the first think", () => {
-  const fresh = load();
+  const fresh = load().W;
   const ctx = fresh._t.pitCtx;
   const before = Object.keys(ctx).join(",");
   fresh.think(car({ tyre: { tread: 0, code: "M" } }), world({ wantTread: 2, wetness: 0.6, treadLapsLeft: 6 }));
@@ -518,4 +518,39 @@ test("#16343: a lap time read again on the next lap is not a second slow lap", (
   assert.equal(W.lapsRemaining(C, 30, L, LAP_M), before);
   L.lap = 21;
   assert.equal(W.lapsRemaining(C, 30, L, LAP_M), before, "the same 112 s, one lap on");
+});
+
+// #16437 m1: a drier tread on a drying road is priced on the road to come, not on the road now.
+function dryingStops({ laps, dur, from = "rain", tread = 2, lapS = 90, loss = 0.25 }) {
+  const arc = { from, to: "dry", dur, t: 0, w0: from === "rain" ? 1 : 0.5, tauD: M.Arc.tauDFor(laps) };
+  const c = car({ lap: 1, lastLap: lapS, tyre: { tread, code: "W" }, pitPlan: { stops: 0, seq: ["wet"], lapsAt: [], pitLossLaps: loss, loadK: 1, scripted: false } });
+  const stops = [];
+  for (; arc.t < laps * lapS; arc.t += lapS / 30) {
+    const done = arc.t / lapS, wetness = M.Arc.wetAt(arc, arc.t), wantTread = M.Tyre.treadFor(null, wetness);
+    c.lap = 1 + Math.floor(done); c.prog = done * 5000;
+    const why = W.think(c, world({ laps, arc, wetness, wantTread, treadLapsLeft: laps - done, refLapS: () => lapS }));
+    if (why !== "weather") continue;
+    stops.push({ lap: +done.toFixed(2), to: wantTread });
+    c.tyre = { tread: wantTread, code: "I" };
+  }
+  return stops;
+}
+
+test("#16437: on a drying road a car on wets chooses slicks once, never inters and then slicks", () => {
+  for (const laps of [10, 22, 50]) for (const dur of [120, 200, 300]) {
+    const stops = dryingStops({ laps, dur });
+    assert.deepEqual(stops.map((s) => s.to), [0], `${laps} laps, dry in ${dur} s: ${JSON.stringify(stops)}`);
+  }
+});
+
+test("#16437: inters that hold for many laps before the slicks still pay", () => {
+  const stops = dryingStops({ laps: 60, dur: 4000 });
+  assert.deepEqual(stops.map((s) => s.to), [1, 0], JSON.stringify(stops));
+  assert.ok(stops[1].lap - stops[0].lap > 5, JSON.stringify(stops));
+});
+
+test("#16437: a damp road about to dry pays for slicks as soon as it wants them, and a stop too late to pay is not made", () => {
+  const stops = dryingStops({ laps: 10, dur: 200, from: "wet", tread: 1 });
+  assert.deepEqual(stops.map((s) => s.to), [0], JSON.stringify(stops));
+  assert.deepEqual(dryingStops({ laps: 2, dur: 170, from: "wet", tread: 1, loss: 0.6 }), []);
 });
