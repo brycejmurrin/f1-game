@@ -1847,6 +1847,9 @@ function bootPhoneNetNostr() {
     NetBytes: vm.runInContext("NetBytes", ctx),
     sockets, clock, advanceTo,
     tick: () => new Promise((r) => setTimeout(r, 5)),
+    // An answer is decrypted off-thread: wait for its effect, never for a fixed time (#16533).
+    // The cap only stops a broken build from hanging.
+    until: async (done) => { for (let i = 0; i < 2000 && !done(); i++) await new Promise((r) => setTimeout(r, 5)); },
     untilSockets: async (n) => { for (let i = 0; i < 200 && sockets.length < n; i++) await new Promise((r) => setTimeout(r, 5)); },
   };
 }
@@ -2747,7 +2750,7 @@ test("#16305: a joiner who answered just before the code expires still pairs whe
   assert.ok(roomSub && roomSub.deadlineAt > net.clock.t, "the nostr host window is running");
   net.advanceTo(roomSub.deadlineAt - 25);
   await postPhonePadAnswer(net, h.ctl.state().code, "JOINER-ANSWER");
-  await settle();
+  await net.until(() => releaseAccept);
   assert.equal(h.ctl.state().phase, "connecting", "the joiner was heard near the code deadline");
   releaseAccept();
   await settle();
@@ -2765,8 +2768,9 @@ test("#16305: a joiner who answered just before the code expires still pairs whe
 test("#16305: a rejected host answer leaves the code timer running", async () => {
   const net = bootPhoneNetNostr();
   let roomSub = null;
+  let heard = 0;
   const h = hostHarness({
-    acceptAnswer: async () => ({ ok: false, error: "wrong_offer" }),
+    acceptAnswer: async () => { heard++; return { ok: false, error: "wrong_offer" }; },
     hostRoom: async (o) => {
       roomSub = await net.NetRendezvous.hostRoom(o);
       return roomSub;
@@ -2777,7 +2781,9 @@ test("#16305: a rejected host answer leaves the code timer running", async () =>
   net.sockets[0].open();
   await net.tick();
   await postPhonePadAnswer(net, h.ctl.state().code, "JUNK-ANSWER");
+  await net.until(() => heard);
   await settle();
+  assert.equal(heard, 1, "the answer reached the host");
   assert.equal(h.ctl.state().phase, "waiting", "a stale answer goes back to waiting");
   net.advanceTo(roomSub.deadlineAt + 40);
   await settle();
