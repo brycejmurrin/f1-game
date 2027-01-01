@@ -17,6 +17,8 @@ import { api as githubApi } from "./github-api.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { OWNER_ONLY_LABELS, labelRefusal, parseArgs } from "./lib/write-guard.mjs";
+import { isOrchestrator } from "../../.claude/hooks/session-ctx.mjs";
+import { filePaths, isProtectedConfigPath } from "./merge-gate.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -62,22 +64,46 @@ export function guardOrchAdd(pyText) {
 
 const list = (v) => String(v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
+/** The PR's PROTECTED paths (filename and rename-from), or null when unread or empty: fail closed, as github_rules.py. */
+export function protectedOf(api, issues) {
+  const prot = [];
+  try {
+    for (const n of issues) {
+      const rows = getAll(api, `pulls/${n}/files`);
+      if (!rows.length) return null;
+      prot.push(...filePaths(rows).filter(isProtectedConfigPath));
+    }
+  } catch { return null; }
+  return [...new Set(prot)];
+}
+
 /** The write plan: per issue ONE POST carrying every add (#9594, Bryce's N5: POST adds, never replaces), then one
- *  DELETE per removal. { calls, error }: error names the first refusal (the hooks' names, github_rules.py). Pure. */
-export function writePlan({ add = [], remove = [], issues = [] }) {
+ *  DELETE per removal. { calls, error }: error names the first refusal (the hooks' names, github_rules.py). Pure.
+ *  `orch` is the orchestrator making a plain add; `protectedFiles` is that PR's PROTECTED paths (null: unread). */
+export function writePlan({ add = [], remove = [], issues = [], orch = false, protectedFiles = undefined } = {}) {
   const norm = (xs) => [...new Set(xs.map((x) => x.toLowerCase()))];
   const bad = issues.find((n) => !/^\d{1,7}$/.test(n));
   if (!issues.length || bad !== undefined) return { error: `--issues needs issue numbers (got ${bad ?? "none"})` };
   if (!add.length && !remove.length) return { error: "nothing to write: pass --add and/or --remove" };
   const both = norm(add).filter((x) => norm(remove).includes(x));
   if (both.length) return { error: `${both.join(", ")} is both added and removed` };
-  const ownerOnly = norm([...add, ...remove]).filter((x) => OWNER_ONLY_LABELS.has(x));
-  if (ownerOnly.length) return { error: `refused: ${ownerOnly.join(", ")} is added or removed only by Bryce's own click (github_rules.py OWNER_ONLY_LABELS)` };
+  const addN = norm(add), removeN = norm(remove);
+  const gone = removeN.filter((x) => OWNER_ONLY_LABELS.has(x));
+  if (gone.length) return { error: `refused: ${gone.join(", ")} is removed only by Bryce's own click (github_rules.py OWNER_ONLY_LABELS)` };
+  const ownerAdd = addN.filter((x) => OWNER_ONLY_LABELS.has(x));
+  // D-042: the orchestrator ADDS config-ok on a PR whose files hold no PROTECTED path; every other owner-only add stays Bryce's.
+  const routineOk = orch && ownerAdd.length === 1 && ownerAdd[0] === "config-ok";
+  if (ownerAdd.length && !routineOk) return { error: `refused: adding ${ownerAdd.join(", ")} reads as Bryce's own click; only he adds it (the orchestrator may add config-ok where the PR holds no PROTECTED path) (github_rules.py OWNER_ONLY_LABELS)` };
+  if (routineOk) {
+    if (protectedFiles == null) return { error: "refused: config-ok: the PR's files could not be read, so a PROTECTED path cannot be ruled out (fail closed)." };
+    if (protectedFiles.length) return { error: `refused: config-ok on a PROTECTED config path is Bryce's own tap (D-034): ${protectedFiles.slice(0, 4).join(", ")}.` };
+  }
   // Bryce's brakes (removal) and the orchestrator-only pauses (adding): these writes go through curl, so no hook sees them.
-  const guard = norm(remove).map((x) => labelRefusal(x, { remove: true })).concat(norm(add).map((x) => labelRefusal(x))).find(Boolean);
+  const skip = routineOk ? new Set(["config-ok"]) : new Set();
+  const guard = removeN.map((x) => labelRefusal(x, { remove: true })).concat(addN.filter((x) => !skip.has(x)).map((x) => labelRefusal(x))).find(Boolean);
   if (guard) return { error: guard };
-  const orch = norm(add).filter((x) => ORCH_ADD_LABELS.has(x));
-  if (orch.length) return { error: `refused: adding ${orch.join(", ")} reads as Bryce's own click; only he or the orchestrator adds it (github_rules.py ORCH_ADD_LABELS)` };
+  const orchAdd = addN.filter((x) => ORCH_ADD_LABELS.has(x));
+  if (orchAdd.length) return { error: `refused: adding ${orchAdd.join(", ")} reads as Bryce's own click; only he or the orchestrator adds it (github_rules.py ORCH_ADD_LABELS)` };
   const calls = [];
   for (const n of issues) {
     if (add.length) calls.push({ method: "POST", path: `issues/${n}/labels`, body: { labels: add } });
@@ -107,17 +133,21 @@ const USAGE = `usage: node tools/ci/issue-labels.mjs [--json]
   reads the open issues (GETs only) and prints one OFF line per issue with no type label, two or more type labels,
   or no area:* label, then a "= issue-labels:" verdict line. Types: ${TYPES.join(" | ")}.
   Write mode: per issue ONE POST carrying every --add, then one DELETE per --remove (skill steward
-  references/labels.md); stops at the first failure. Refuses hold and config-ok (added or removed), removing a
-  brake (deploy:red, dispatch:merge-pause), and adding dispatch:merge-pause, dispatch:ci-pause, priority or
-  ratchet-raise, as the hooks do. --dry-run prints the calls.
+  references/labels.md); stops at the first failure. Refuses hold (added or removed) and config-ok removed;
+  adding config-ok is refused unless this session is the orchestrator and the PR holds no PROTECTED path
+  (D-042, github_rules.py). Also refuses removing a brake (deploy:red, dispatch:merge-pause), and adding
+  dispatch:merge-pause, dispatch:ci-pause, priority or ratchet-raise, as the hooks do. --dry-run prints the calls.
   exit 0 = on the scheme / written; 2 = some are off; 1 = usage or refused; 3 = a GitHub call failed.`;
 
-export function main(argv, { api = githubApi, log = console.log } = {}) {
+export function main(argv, { api = githubApi, log = console.log, orch = isOrchestrator(process.env) } = {}) {
   exitIfHelp(argv, USAGE);
   if (argv.some((a) => /^--(issues|add|remove|dry-run)(=|$)/.test(a))) {
     const a = parseArgs(argv, { values: ["--issues", "--add", "--remove"], bools: ["--dry-run"] });
     if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
-    const plan = writePlan({ add: list(a.values["--add"]), remove: list(a.values["--remove"]), issues: list(a.values["--issues"]) });
+    const add = list(a.values["--add"]), remove = list(a.values["--remove"]), issues = list(a.values["--issues"]);
+    const addingOk = add.map((x) => x.toLowerCase()).includes("config-ok");
+    const protectedFiles = orch && addingOk ? protectedOf(api, issues) : undefined;
+    const plan = writePlan({ add, remove, issues, orch, protectedFiles });
     if (plan.error) { log(`issue-labels: ${plan.error}`); return 1; }
     if (a.flags.has("--dry-run")) { for (const c of plan.calls) log(`would ${c.method} ${c.path}${c.body ? ` [${c.body.labels.join(", ")}]` : ""}`); return 0; }
     return applyPlan(plan.calls, { api, log });
