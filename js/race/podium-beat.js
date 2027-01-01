@@ -21,6 +21,7 @@ const RacePodium = (function () {
   function create(G, deps) {
     const d = deps || {};
     let live = false;
+    let mounted = null;   // PodiumBeat.mount's { host }: the announcer's caption stands in it (RaceCeremony)
     let age = 0;
     let order = null;
     let options = null;
@@ -158,7 +159,7 @@ const RacePodium = (function () {
       aimWinner();
       age = 0;
       live = true;
-      PodiumBeat.mount(G, order, options, { onContinue: () => finish("continue") });
+      mounted = PodiumBeat.mount(G, order, options, { onContinue: () => finish("continue") });
       startCelebration();
       return true;
     }
@@ -205,7 +206,7 @@ const RacePodium = (function () {
     }
 
     return {
-      start, tick, finish, status, reset, aimWinner, showResults,
+      start, tick, finish, status, reset, aimWinner, showResults, host: () => (live && mounted ? mounted.host : null),
       celebration: () => ({ live: celebLive, plan: celebPlan, shots: celebShots }),
       get PODIUM_S() { return PODIUM_S; },
     };

@@ -114,8 +114,11 @@ test("RacePodium: start aims orbit, CONTINUE/timer shows #results via buildResul
   assert.equal(api.status().phase, "podium");
   assert.equal(PodiumBeat.visible(), true);
   assert.equal(results.hidden, true, "sheet stays hidden during podium");
+  assert.equal(api.host()?.id, PodiumBeat.HOST_ID, "the announcer's caption stands in the overlay (#16576)");
+  assert.equal(api.host().children[0].id, PodiumBeat.BODY_ID, "clear of its first block, the podium card");
 
   assert.equal(api.finish("continue"), true);
+  assert.equal(api.host(), null, "no host once the beat is over");
   assert.equal(builds.length, 1);
   assert.equal(builds[0].o, order);
   assert.equal(results.hidden, false);
