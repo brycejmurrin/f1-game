@@ -86,3 +86,16 @@ test("the dh-pill floor comes after the shared chip rule that also sets min-widt
   const floor = idx((x) => x.selector === ".dh-pill" && /tap-floor44/.test(x.decls.get("min-width") || ""));
   assert.ok(shared >= 0 && floor > shared, "same specificity: the floor must be the later rule");
 });
+
+test("tuner slider panes keep no DONE reserve on a wide window (#16288)", () => {
+  const WIDE = ':is(#lighting-inner, #camtune-inner).editor-workspace:not([data-density="compact"]) :is(#lt-rows, #ct-rows)';
+  const r = rules("css/tuner.css").find((x) => x.selector === WIDE);
+  assert.ok(r, "DONE is in flow there: the 119 px margin left one whole slider on a sideways iPad");
+  assert.equal(r.decls.get("--tuner-foot-reserve"), "0px");
+  assert.ok(r.context.includes("@media (min-width: 601px) and (orientation: landscape)"),
+    "narrow and upright windows keep their own #16352 rules");
+  const base = rules("css/tuner.css").find((x) => x.selector === "#lt-rows, #ct-rows" && x.decls.has("--tuner-foot-reserve"));
+  for (const p of ["margin-bottom", "padding-bottom", "scroll-padding-bottom"]) {
+    assert.equal(base.decls.get(p), "var(--tuner-foot-reserve)", `${p} follows the token, so 0 cancels it`);
+  }
+});

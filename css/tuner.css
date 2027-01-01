@@ -286,6 +286,10 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   padding-bottom: var(--tuner-foot-reserve);
   scroll-padding-bottom: var(--tuner-foot-reserve);
 }
+/* Wide windows need none: DONE is in flow below the rows, and the reserve left a sideways iPad one slider (#16288). */
+@media (min-width: 601px) and (orientation: landscape) {
+  :is(#lighting-inner, #camtune-inner).editor-workspace:not([data-density="compact"]) :is(#lt-rows, #ct-rows) { --tuner-foot-reserve: 0px; }
+}
 #lt-rows.sf-scroll::before, #ct-rows.sf-scroll::before, #fb-rows.sf-scroll::before { margin-right: -8px; }
 /* The tuner dropdowns (flyby EASE / eye-look AT, camera COPY FROM) were the
    only native controls here with no size: 20 px tall, under the 24 px WCAG
