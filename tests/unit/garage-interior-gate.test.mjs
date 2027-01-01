@@ -427,3 +427,14 @@ it("locked R&D rows wrap the RESEARCH pill and the livery editor reads var(--tap
   assert.equal(decl(cs, "#carsetup:has(.cs-liv-editor) #cs-inner", "background"), "var(--carbon)",
     "paint editor panel is opaque over the garage wall");
 });
+
+// #16297 P1: ScrollFade masks the whole pane, pinned bars included, so CANCEL / SAVE & FIT faded out like a disabled
+// button. The pane drops the fade and the bar's own shadow says "more below".
+it("the livery editor's pinned bars are not faded, and the save bar carries the more-below cue", async () => {
+  const { cssRules, decl } = await import("../helpers/css-rules.mjs");
+  const gx = cssRules(fs.readFileSync(path.join(REPO, "css/garage-experience.css"), "utf8"));
+  const pane = ".pane:has(.cs-liv-ed-btns)";
+  assert.deepEqual([decl(gx, pane, "--sfade-t"), decl(gx, pane, "--sfade-b")], ["0px", "0px"]);
+  const cue = decl(gx, ".pane.sf-b .cs-liv-editor > .cs-liv-ed-btns", "box-shadow");
+  assert.ok(cue && cue !== "none", "the save bar casts a shadow while there is more below");
+});
