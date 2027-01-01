@@ -12,7 +12,6 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
-import { bootGlx } from "../helpers/glx-mock.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
@@ -661,11 +660,18 @@ function shaderAlpha(text, { from, to, cover, f, vars }) {
 }
 const LINE_ALPHA = {
   GLX(frame, pos) {
-    const h = bootGlx(), f = "js/render/glx/shaders/glsl-fx.js";
-    h.GLX.begin(h.frame(frame)); h.reset();
-    h.GLX.drawDrivingLine(new Float32Array(28), 4, true, { speed: 40, opacity: 1 });
-    const u = {};
-    for (const [, [loc, ...v]] of h.calls.filter((c) => /^uniform[1-4]f$/.test(c[0]))) if (loc) u[loc.name] = v.length > 1 ? xyzw(v) : v[0];
+    const f = "js/render/glx/shaders/glsl-fx.js", g = "js/render/glx/glx.js", KNOBS = { fogDensityMul: 1, mistDensity: 1, mistHeight: 0.3 }, u = {};
+    // begin()'s own captures, run on this frame. Not glx-mock: this is a sweep suite, and what a helper names becomes its trigger.
+    const captures = src(g).match(/_particleFog\.(?:density|height|mist|mistHeight) = [^;]+;/g).join("");
+    const _particleFog = { density: 0, height: 0, mist: 0, mistHeight: 0 };
+    vm.runInNewContext(captures, { _particleFog, frame, T: frame.tune, PostCommon: { knob: (T, k) => T?.[k] ?? KNOBS[k] } }, { filename: absSrc(g) });
+    // The uniforms glx.js itself looks up: a name missing there is a location WebGL ignores.
+    const lineU = vm.runInNewContext(/\blocs\(lineProg, (\[[^\]]+\])/.exec(src(g))[1], {}, { filename: absSrc(g) }).reduce((o, k) => ({ ...o, [k]: k }), {});
+    const gl = new Proxy({}, { get: (t, k) => (/^uniform[34]f$/.test(k) ? (loc, ...v) => { if (loc) u[loc] = xyzw(v); } : () => {}) }), no = () => {};
+    vm.runInNewContext(`(${fnSource(src(g), "function drawDrivingLine(verts, vertCount, dirty, opts) {")})`, {
+      gl, _particleFog, frameEye: frame.eye, frameViewProj: null, lineProg: {}, lineU, lineK: {}, lineCap: 1e6, lineVBO: 0, lineVAO: 0,
+      LINE_COLS_F1: 0, ROAD_BIAS: 0, ctxGone: () => false, frontCCW: no, useProg: no, lineSet: (k, v) => { u[k] = v; }, lineCols: () => false, setBlend: no, setDepthMask: no, setPolyOffset: no, bindVAO: no,
+    }, { filename: absSrc(g) })(new Float32Array(28), 4, true, { speed: 40, opacity: 1 });
     const S = loadOne(f, "window.GLXShaders");
     return shaderAlpha(S.LINE_VS + S.LINE_FS, { from: "float dist =", to: "gl_Position", cover: /min\(a \* 0\.85[^;]+(?=\);)/, f, vars: { ...u, aPos: xyzw(pos) } });
   },
