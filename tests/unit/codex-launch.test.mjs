@@ -377,6 +377,7 @@ test("reserve accepts an issue whose dependencies are all closed", (t) => {
   const r = gatewayRig(t, { issue: DEPENDENT, open: [{ number: 8, labels: [] }] });
   assert.equal(r.run(["reserve", ...LAUNCH]), 0, r.out());
   assert.equal(r.launch().state, "creating");
+  assert.deepEqual(r.calls().slice(0, READS.length), READS, "accepted on the open list, not on silence");
 });
 
 test("deliver re-checks the dependencies and the batch, and the refusal keeps the one delivery", (t) => {
