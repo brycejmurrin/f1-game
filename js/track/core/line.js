@@ -564,20 +564,29 @@ const TrackLine = (function () {
     }
     return pk;
   }
-  // A SLOW CORNER KEEPS TODAY'S RULE (#16439): where the floored line is tighter than OPEN_R0 a rival reads exactly what it read before
-  // (refK on the line, the road off it); from OPEN_R1 up it reads the line it drives, and off it that line at REF_FLOOR. Per corner.
-  const OPEN_R0 = 20, OPEN_R1 = 26;
+  // WHICH CORNERS OPEN (#16439). Per corner, by r, the floored line's own radius: below OPEN_R0 a rival reads exactly what it read
+  // before (refK on the line, the road off it); from OPEN_R1 up it reads the line it drives, never tighter than refK, and off the line
+  // that line at REF_FLOOR. A SLOW CHICANE stays shut too (an opposite-sign overlapping pair, both under CHICANE_R): the kerbs and the
+  // brakes limit it, and the line cutting it read Monza's Roggia at 145 km/h against 97.
+  const OPEN_R0 = 20, OPEN_R1 = 26, CHICANE_R = 30;
   function bakePathK(track, ds) {
     const ref = track.refK = pathCurv(track, ds, REF_FLOOR), wide = pathCurv(track, ds, 0), curv = track.curv, n = track.n, L = track.total;
     const line = track.lineK = new Float32Array(n), off = track.offK = new Float32Array(n), open = new Float32Array(n).fill(1);
-    for (const c of track.lineCorners || []) {
-      const i0 = Math.floor(c.s0 / L * n), len = ((Math.floor(c.s1 / L * n) - i0) % n + n) % n;
-      let kr = 1e-4; for (let q = 0; q <= len; q++) kr = Math.max(kr, Math.abs(ref[(((i0 + q) % n) + n) % n]));
-      const t = clamp((1 / kr - OPEN_R0) / (OPEN_R1 - OPEN_R0), 0, 1);
-      for (let q = 0; q <= len; q++) { const i = (((i0 + q) % n) + n) % n; if (t < open[i]) open[i] = t; }
+    const cs = (track.lineCorners || []).slice().sort((a, b) => a.s0 - b.s0), m = cs.length;
+    const win = cs.map((c) => {
+      const i0 = Math.floor(c.s0 / L * n), len = ((Math.floor(c.s1 / L * n) - i0) % n + n) % n, at = [];
+      let kr = 1e-4;
+      for (let q = 0; q <= len; q++) { const i = (((i0 + q) % n) + n) % n; at.push(i); kr = Math.max(kr, Math.abs(ref[i])); }
+      return { at, r: 1 / kr, t: clamp((1 / kr - OPEN_R0) / (OPEN_R1 - OPEN_R0), 0, 1) };
+    });
+    for (let c = 0; c < m; c++) {
+      const a = cs[c], b = cs[(c + 1) % m], wa = win[c], wb = win[(c + 1) % m];
+      if (Math.sign(a.k) !== Math.sign(b.k) && Math.max(wa.r, wb.r) < CHICANE_R
+        && TrackSpace.wrapS({ total: L }, b.s0 - a.s0) < TrackSpace.wrapS({ total: L }, a.s1 - a.s0)) wa.t = wb.t = 0;
     }
+    for (const w of win) for (const i of w.at) if (w.t < open[i]) open[i] = w.t;
     for (let i = 0; i < n; i++) {
-      const road = Math.abs(curv[i]), sg = curv[i] >= 0 ? 1 : -1, r = Math.abs(ref[i]), w = Math.abs(wide[i]), t = open[i];
+      const road = Math.abs(curv[i]), sg = curv[i] >= 0 ? 1 : -1, r = Math.abs(ref[i]), w = Math.min(r, Math.abs(wide[i])), t = open[i];
       line[i] = sg * (r + (w - r) * t);
       off[i] = sg * (road + (Math.min(road, w / REF_FLOOR) - road) * t);
     }
