@@ -2213,3 +2213,38 @@ test("THIS WEEKEND: a launch that throws puts the settings back and reports noth
     assert.equal(Weekend.running(), null);
   } finally { g.close(); }
 });
+
+// #16308: OpenF1 writes "ZHOU Guanyu" and "Nyck DE VRIES"; the row's own last_name says which words are the surname.
+for (const [how, strip] of [["from last_name", false], ["from a saved script without one", true]]) test(`Zhou and De Vries keep their surnames in every line, ${how} (#16308)`, () => {
+  const { R, Teams, ctx } = load();
+  const raw = host(FIXTURE); raw.session.meeting_name = FIXTURE.meeting_name;
+  const rename = (num, full_name, last_name, name_acronym) => Object.assign(raw.drivers.find((d) => d.driver_number === num), { full_name, last_name, name_acronym });
+  rename(63, "ZHOU Guanyu", "Zhou", "ZHO"); rename(12, "Nyck DE VRIES", "De Vries", "DEV");
+  const script = vm.runInContext("DataRealRaceScript", ctx).build(raw, (name) => Teams.LIST.find((t) => String(name).toLowerCase().includes(t.name.toLowerCase().split(" ")[0])) || null, TRACKS);
+  if (strip) for (const d of script.drivers) delete d.surname;
+  const of = (code) => script.drivers.find((d) => d.code === code);
+  assert.deepEqual(["ZHO", "DEV"].map((c) => R.situation(script, 20, c, 51).you.surname), ["Zhou", "De Vries"]);
+  const cars = makeCars(Teams), { G } = makeG(Teams, cars), rr = R.create(G);
+  const before = host(cars.map((c) => [c.code, c.name, c.surname ?? null]));
+  rr.stage(script, { seat: "ZHO" }); G.state = "count"; rr.update(1 / 60);
+  const zho = cars.find((c) => c.code === "ZHO"), dev = cars.find((c) => c.code === "DEV");
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/audio/announcer-script.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const RL = vm.runInContext("RadioLines", ctx), AS = vm.runInContext("AnnouncerScript", ctx);
+  const PaceArmed = vm.runInContext("RealRacePace", ctx);
+  assert.equal(zho.surname, undefined); assert.equal(dev.surname, undefined);
+  assert.deepEqual([zho, dev].map((c) => PaceArmed.carSurname(c)), ["Zhou", "De Vries"]);
+  assert.deepEqual([zho, dev].map((c) => RL.surname(c)), ["ZHOU", "DE VRIES"]);
+  assert.equal(AS.surnameOf(zho) + "/" + AS.surnameOf(dev), "Zhou/De Vries");
+  const wrap = [...AS.wrapRows({ event: "", n: 20, winner: { name: dev.name, surname: PaceArmed.carSurname(dev) }, second: { name: zho.name, surname: PaceArmed.carSurname(zho) }, margin: 2, fastest: { name: zho.name, surname: PaceArmed.carSurname(zho), time: 92.4 } }, false),
+    ...AS.wrapRows({ event: "", n: 20, winner: { name: dev.name, surname: PaceArmed.carSurname(dev) }, margin: 2, fastest: { name: zho.name, surname: PaceArmed.carSurname(zho), time: 92.4 } }, true)].join(" ");
+  const has = (bit) => wrap.split(bit).length > 1;
+  assert.equal(has("ahead of Zhou."), true);
+  assert.equal(has("Fastest lap to Zhou,"), true);
+  assert.equal(has("De Vries wins it by 2.0 seconds."), true);
+  assert.equal(has("Fastest lap for Zhou."), true);
+  const Pace = vm.runInContext("RealRacePace", ctx);
+  assert.deepEqual([of("ZHO"), of("DEV")].map((d) => Pace.surnameOf(d)), ["Zhou", "De Vries"]);
+  rr.stop();
+  assert.deepEqual([zho, dev].map((c) => PaceArmed.carSurname(c)), ["", ""]);
+  assert.deepEqual(host(cars.map((c) => [c.code, c.name, c.surname ?? null])), before, "the roster comes back whole");
+});

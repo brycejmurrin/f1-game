@@ -180,7 +180,7 @@ not tabled: they move with every edit and nothing reads them.
 | `session-` | `race-setup.css` | — | `.session-summary` (below) |
 | `set-` | `settings-controls.css` | `appearance-studio.css`, `experience.css`, `race-setup.css`, `select.css`, `settings.css`, `tuner.css` |  |
 | `settings-` | `player-tools.css` | — |  |
-| `sf-` | `components.css` | `data.css`, `garage-experience.css`, `menu-destinations.css`, `photo-studio.css`, `race-setup.css`, `select.css`, `tuner.css` |  |
+| `sf-` | `components.css` | `data.css`, `garage-experience.css`, `home-grouped.css`, `menu-destinations.css`, `photo-studio.css`, `race-setup.css`, `select.css`, `tuner.css` |  |
 | `shares-` | `select.css` | — | Keeps a circuit name beneath a repeated flag in the compact picker |
 | `sheet-` | `overlays.css` | `appearance-studio.css`, `career.css`, `carsetup.css`, `components.css`, `data.css`, `dialog-platform.css`, `dialogs.css`, `editor.css`, `hud.css`, `menus.css`, `photo-studio.css`, `player-tools.css`, `race-setup.css`, `screen-arranger.css`, `select.css`, `settings.css`, `tuner.css` | the shared sheet head / body / foot |
 | `sp-` | `tuner.css` | `settings.css` |  |
@@ -255,7 +255,7 @@ missing class, a file that left, or a file that joined.
 - `.pane` — `components` + `garage-experience` + `race-setup` + `select`
 - `.pair-side` / `.pair-main` — `overlays` + `race-setup`
 - `.balanced-row` — `components` + `menus` + `photo-studio` + `race-setup` + `settings-controls` + `tuner`. Flex wrap that derives its column count from `--balance-basis` / `--balance-min` instead of `repeat(N, ...)`.
-- `.bigbtn` — `career` + `carsetup` + `components` + `data` + `dialogs` + `experience` + `menu-destinations` + `menus` + `overlays` + `photo-studio` + `race-setup` + `responsive` + `select` + `title` + `tokens`
+- `.bigbtn` — `career` + `carsetup` + `components` + `data` + `dialogs` + `experience` + `home-grouped` + `menu-destinations` + `menus` + `overlays` + `photo-studio` + `race-setup` + `responsive` + `select` + `title` + `tokens`
 - `.alt` — `career` + `components` + `dialogs` + `experience` + `menus`. Alternate `.bigbtn` look; defined on `.bigbtn.alt` in `components`, re-tinted per screen elsewhere.
 - `.minibtn` — `menus` + `responsive`
 - `.btn-ico` — `menu-destinations` + `menus` + `title`
@@ -294,7 +294,7 @@ missing class, a file that left, or a file that joined.
 - `.dh-card` — `data` + `dialog-platform` + `screen-arranger`
 - `.dh-tpopup` / `.dh-tpopup-card` — `data` + `screen-arranger`
 - `.sf-b` — `components` + `data` + `garage-experience`. ScrollFade's more-below class; `data` paints an inset box-shadow on `.dh-content.sf-b` because the shared mask fade is too weak on the translucent hub panel (phones).
-- `.sf-scroll` — `components` + `data` + `menu-destinations` + `photo-studio` + `race-setup` + `select` + `tuner`
+- `.sf-scroll` — `components` + `data` + `home-grouped` + `menu-destinations` + `photo-studio` + `race-setup` + `select` + `tuner`
 - `.cs-liv-swatch` — `carsetup` + `tokens`
 - `.tm-colour` — `select` + `tokens`
 - `.swatch` — `editor` + `select` + `tokens`

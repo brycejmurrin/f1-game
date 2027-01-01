@@ -1103,13 +1103,14 @@ const TrackDesigner = (function () {
     b.setAttribute("aria-controls", "td-pane-" + pane);
     b.tabIndex = -1;
     b.addEventListener("keydown", (e) => {
-      const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
-      if (!keys.includes(e.key)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const tabs = [ui.tabDesign, ui.tabLib, ui.tabHow];
       const at = tabs.indexOf(b);
       if (at < 0) return;
-      const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
-        : (at + ((e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1) + tabs.length) % tabs.length;
+      // Up/Down act as Left/Right.
+      const key = e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key;
+      const next = Dom.rovingStep(key, at, tabs.length);
+      if (next === null) return;
       e.preventDefault(); e.stopPropagation();
       const target = tabs[next];
       showPane(target.dataset.pane);
@@ -2577,12 +2578,10 @@ const TrackDesigner = (function () {
   /** "apex26-track-<name>": the stem EXPORT and CARD name their files with. */
   const fileStem = (item = design) => "apex26-track-" + (item && item.name || "circuit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   /** A blob onto the player's device: the native share sheet where the app
-   *  shell has one (NativeDownload), else an <a download>. Throws what they throw. */
+   *  shell has one, else a link (both NativeDownload). Throws what they throw. */
   async function saveFile(blob, name) {
-    if (typeof NativeDownload !== "undefined" && NativeDownload.viable && NativeDownload.viable() && NativeDownload.saveBlob) { await NativeDownload.saveBlob(blob, name); return true; }
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
+    else NativeDownload.saveLink(blob, name);
     return true;
   }
   /** canvas → PNG blob (js/ui/photo-studio.js keeps its own copy private). */

@@ -6,6 +6,10 @@ readonly: true
 is_background: false
 ---
 
+Cursor note: this card is generated from `.claude/agents/pr-reviewer.md`. Its `tools:` list, read-only Bash hook and
+report-contract hook do not run here, so where the text below says a hook refuses something, hold to it yourself:
+never edit, write or delete a file (only a `scratch/` save a step names), and run no command that changes the tree or GitHub.
+
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
 ~~~sh
@@ -49,7 +53,7 @@ inline 72 s and 2/2 planted bugs; self-fetched 152 s and 1/2).
    (`> scratch/pr-<n>-<basename>`) and Read that with offset/limit. Take the changed paths from `pulls/<n>/files`, not a local
    `git diff` (a shallow clone may lack the merge base). For EVERY function or member the diff changes under
    `js/`, trace it through apex-lsp before you write a row about it (the tool arrives deferred: load it first with
-   ToolSearch `select:mcp__apex-lsp__lsp`; your FIRST call after it is `lsp` op `outline` on each changed `js/` file
+   `GetDynamicTools` for `mcp__apex-lsp__lsp`; your FIRST call after it is `lsp` op `outline` on each changed `js/` file
    (one op `batch` of outlines for several, up to 6), before any Read or Grep of a `js/` file, then
    `callers` / `references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked
    by file+line from op `symbols`, not as `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a
@@ -93,7 +97,7 @@ inline 72 s and 2/2 planted bugs; self-fetched 152 s and 1/2).
 5. Budget: about 25 turns of reading; stop when the diff is covered. Never
    run a browser, a Playwright spec, `test-bg` or `verify-change
    --wait`; `APEX_SUBAGENT=1 node --test <one unit file>` under 2 min is fine (same marker as
-   line 18: `export APEX_SUBAGENT=1` alone on the first line of a fenced block).
+   the Bash rule at the top: `export APEX_SUBAGENT=1` alone on the first line of a fenced block).
 
 ## Return format
 

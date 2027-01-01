@@ -351,10 +351,10 @@
             for (const t of [-d * 0.24, d * 0.24]) {
               const p = vadd(vadd(a.c, a.t, t), a.u, y);
               addBox(out, vadd(p, a.r, w * 0.5 + 0.55), [1.1, fh * 0.72, d * 0.34], col, b);
-              // Carved-lattice read: thin vertical mullions across the bay.
+              // Folded wooden slats, with the open backs embedded in the bay.
               for (let m = -1; m <= 1; m++) {
-                addBox(out, vadd(vadd(p, a.r, w * 0.5 + 1.12), a.t, m * d * 0.10),
-                       [0.12, fh * 0.66, 0.13], WOOD_D, b);
+                addPrism(out, vadd(vadd(p, a.r, w * 0.5 + 1.08), a.t, m * d * 0.10),
+                         [0.17, 0.10, fh * 0.66], WOOD_D, [a.t, a.r, a.u]);
               }
               // Shallow pitched hood over each bay — roshan are roofed.
               addPrism(out, vadd(vadd(p, a.r, w * 0.5 + 0.55), a.u, fh * 0.42),
@@ -488,6 +488,37 @@
             if (box) box(stage, c, sz, col, b);
             else addBox(stage, vadd(c, a.u, sz[1] * 0.5), sz, col, b);
           };
+          // The road side looks out through deep balcony decks. Pairs of
+          // folded wind screens shade the outer rooms like the local dhow sails.
+          const balconyFace = (stage) => {
+            const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
+            const porcelain = [0.86, 0.90, 0.93];
+            stage._mat = MAT.GLASS;
+            put(stage, at(4.15, 3.8, 0), [0.56, 119.4, 35.5], [0.09, 0.34, 0.50]);
+            stage._mat = MAT.METAL;
+            put(stage, at(5.5, 3.4, 0), [3.5, 0.84, 37.2], porcelain);
+            for (let i = 0; i < 16; i++) {
+              const y = 4 + i * 7.4;
+              const depth = 2.4 + i * 0.16;
+              put(stage, at(4.2 + depth / 2, y + 6.96, 0), [depth, 0.52, 36.6], porcelain);
+              put(stage, at(4.04 + depth, y + 7.45, 0), [0.18, 1.08, 35.8], [0.28, 0.53, 0.66]);
+              for (const z of [-4.5, 4.5]) {
+                put(stage, at(4.46, y + 0.22, z), [0.26, 6.52, 0.55], porcelain);
+              }
+            }
+            // Each projecting ridge crosses two floors and pinches back
+            // into the wall. Preserve the central view and the helipad.
+            stage._mat = MAT.FABRIC;
+            for (let i = 0; i < 8; i++) {
+              for (const dir of [-1, 1]) {
+                const tip = dir * ((i % 2) ? 3 : -3);
+                const rise = a.r.map((v, j) => v + a.u[j] * tip / 6.1);
+                addPrism(stage, at(4.38, 11.4 + i * 14.8, dir * 12.25),
+                  [14.7, 6.1, 8.8], porcelain, [a.u, rise, a.t]);
+              }
+            }
+            stage._mat = 0;
+          };
           modelGroup("jeddah-blue-sail", {
             center: vadd(a.c, a.u, H * 0.5), size: [22, H + 10, 48], basis: b,
           }, (stage) => {
@@ -508,6 +539,7 @@
                 [0.4, H * 0.85 + 0.3, 1.2], (z < 0) ? SAIL_HI : SAIL);
             }
             stage._mat = 0;
+            balconyFace(stage);
             // Helipad lip sitting ON the shaft top (base at H, not floating).
             put(stage, vadd(a.c, a.u, H), [18, 2.2, 22], [0.72, 0.74, 0.78]);
             put(stage, vadd(a.c, a.u, H + 2.2), [14, 0.6, 16], LED);
@@ -565,13 +597,59 @@
             if (box) box(stage, c, sz, col, b);
             else addBox(stage, vadd(c, a.u, sz[1] * 0.5), sz, col, b);
           };
+          // Arrival arcade under the first projecting slab, facing the return road.
+          const entrance = (stage) => {
+            const at = (r, h, t, size, col) =>
+              put(stage, vadd(vadd(vadd(a.c, a.r, r), a.u, h), a.t, t), size, col);
+            const bronze = [0.46, 0.30, 0.14], stone = [0.88, 0.82, 0.70];
+            const frame = [0.10, 0.14, 0.18];
+            // The apron sits just above the return road terrain at +0.71 to +0.78 m.
+            at(7.55, 0.61, 0, [1.68, 0.22, 17.8], stone);
+            at(7.06, 0.8, 0, [0.26, 2.55, 16.6], [0.20, 0.37, 0.46]);
+            at(7.19, 0.83, 0, [0.18, 2.27, 4.3], WINWARM);
+            // Fold the frames against the opaque lobby panes.
+            const rib = (r, t, width, height) =>
+              addPrism(stage, vadd(vadd(vadd(a.c, a.r, r), a.t, t), a.u, 0.82 + height / 2),
+                [width, 0.12, height], frame, [a.t, a.r, a.u]);
+            rib(7.26, 0, 0.13, 2.27);
+            at(7.68, 3.12, 0, [1.38, 0.4, 7.8], bronze);
+            for (const side of [-1, 1]) {
+              at(8.04, 0.81, side * 3.4, [0.38, 2.36, 0.45], stone);
+              rib(7.17, side * 2.2, 0.24, 2.47);
+              rib(7.17, side * 5.5, 0.22, 2.51);
+              // Return the planter backs into the lobby face, closing the 5 cm slot.
+              at(7.6, 0.81, side * 7.1, [1.04, 0.56, 2.1], bronze);
+              const hedge = vadd(vadd(vadd(a.c, a.r, 7.68), a.t, side * 7.1), a.u, 1.35);
+              addPrism(stage, hedge, [0.76, 0.46, 1.96], [0.10, 0.29, 0.20], b);
+            }
+            // Two-part valet lectern beside the sliding doors.
+            at(7.7, 0.81, -4.38, [0.58, 0.98, 0.98], frame);
+            at(7.7, 1.76, -4.38, [0.76, 0.14, 1.18], stone);
+          };
           modelGroup("jeddah-golden-tower-hotel", {
             center: vadd(a.c, a.u, 28), size: [18, 58, 22], basis: b,
           }, (stage) => {
             put(stage, a.c, [14, 52, 18], [0.28, 0.26, 0.22]);
+            entrance(stage);
             stage._mat = MAT.GLASS;
-            put(stage, vadd(a.c, a.u, 4), [14.5, 44, 18.5], WINGOLD);
+            // Corniche Golden Tower cue: offset stone decks across a cool
+            // curtain wall, with occasional warm recessed bays.
+            put(stage, vadd(a.c, a.u, 4), [14.5, 44, 18.5], [0.22, 0.36, 0.48]);
+            for (const side of [-1, 1]) {
+              const bay = vadd(vadd(a.c, a.r, 7.32), a.t, side * 3.2);
+              put(stage, vadd(bay, a.u, side < 0 ? 10 : 34), [0.32, 5.8, 6], WINGOLD);
+            }
             stage._mat = 0;
+            const stone = [0.88, 0.82, 0.70];
+            for (const side of [-1, 1]) {
+              const fin = vadd(vadd(a.c, a.r, 6.97), a.t, side * 7.84);
+              addPrism(stage, vadd(fin, a.u, 26.5), [1.82, 0.62, 45.8], stone, [a.t, a.r, a.u]);
+            }
+            for (let i = 0; i < 8; i++) {
+              const offset = i % 3 === 0 ? -0.64 : 0.46;
+              const deck = vadd(vadd(a.c, a.u, 3.5 + 6 * i), a.t, offset);
+              put(stage, deck, [16.8, i % 3 === 0 ? 1.08 : 0.66, 20.2], stone);
+            }
             put(stage, vadd(a.c, a.u, 52), [15, 3.5, 19], GOLD);
             put(stage, vadd(a.c, a.u, 55.5), [8, 1.2, 10], LED);
           }, { required: true });

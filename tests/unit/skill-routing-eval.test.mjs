@@ -95,6 +95,16 @@ test("phone.json rows load as fire/near prompts; header records the claude versi
   assert.ok(cwds().every((c) => c.cwd === ROOT));
 });
 
+test("a manual-only skill: prompts that expect it are left out, its near rows still score (#16053)", () => {
+  const r = run(prompts({
+    handoff: { fire: ["BASHONLY manual fire"], near: [{ q: "SKILLQ near of a manual skill", expect: "agent-view" }] },
+    "agent-view": { fire: ["FLAKY own"], near: [{ q: "READSKILL expects a manual skill", expect: "handoff" }] },
+  }));
+  assert.deepEqual(r.results.map((x) => `${x.source}>${x.expect}`).sort(), ["agent-view>agent-view", "handoff>agent-view"]);
+  assert.equal(r.by.SKILLQ.verdict, "correct");
+  fs.rmSync(path.join(DIR, "flaky.n"), { force: true });
+});
+
 test("--grace records late:<skill> within K calls; --alias rescores a merged skill; --root sets cwd", () => {
   fs.rmSync(LOG, { force: true });
   const other = fs.mkdtempSync(path.join(DIR, "root-"));

@@ -526,6 +526,9 @@ const CSS_ROUTE = {
   "css/editor.css": ["trackdesigner"],
   "css/data.css": ["datahub", "track-detail", "trackdesigner", "results", "spotifypanel"],
 };
+// ON-DEMAND SHEETS: no stylesheet tag. index.html holds an inert <link> by hand (the service worker still caches it);
+// home-grouped is turned on by the script beside it, or by js/ui/title-menu.js on a live change (#16462).
+const CSS_ON_DEMAND = ["css/home-grouped.css"];
 // Hand comments gen-shell emits inside the index.html script block, keyed by
 // the tag they sit before/after. Prose only — the tags themselves are FULL.
 const SHELL_NOTES = {
@@ -1614,6 +1617,7 @@ const LAZY_RESULTS_SHEET = [
   "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
   "js/social/paddock.js",          // Paddock (+ Paddock.Ui): no-login mini-league (#13585); the title door and #paddock= load this group
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/ui/results-late.js",         // ResultsLate: a guest's PROVISIONAL sheet, redrawn once by the host's late result (#16372)
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
   "js/race/daily-grid.js",        // DailyGrid: COPY RESULT GRID text + chips, read at tap time (#13568)
@@ -2316,7 +2320,7 @@ const TIERS = { GROUP_TIERS, FULL_TIERS };
 module.exports = {
   MOVED, TIERS,
   SW_LOCALES, SW_LEARN, LAZY_LEARN, LAZY_DRILL_FORK, LAZY_DEBRIS,
-  CIRCUITS, CIRCUITS_DIR, CIRCUIT_META, LAZY_CIRCUIT, FULL, CSS, CSS_PRELOAD, CSS_DEFERRED, CSS_ROUTE, SHELL_NOTES, CARVIEW, CONTROLLER, COMPANION_TAIL, OVERLAY_ROSTER, TRACK_VM, HARD_EDGES,
+  CIRCUITS, CIRCUITS_DIR, CIRCUIT_META, LAZY_CIRCUIT, FULL, CSS, CSS_PRELOAD, CSS_DEFERRED, CSS_ROUTE, CSS_ON_DEMAND, SHELL_NOTES, CARVIEW, CONTROLLER, COMPANION_TAIL, OVERLAY_ROSTER, TRACK_VM, HARD_EDGES,
   DEFERRED, DEFERRED_EDGES, LAZY_AGENT, LAZY_EDGES, LAZY_DEV, LAZY_PERF, LAZY_PERF_EDGES, LAZY_REAL_RACE, LAZY_REAL_RACE_EDGES, OVERLAY_PAGE, LAZY_RACE,
   LAZY_RACE_SESSION, LAZY_RACE_SESSION_EDGES, LAZY_GARAGE_EXTERIOR,
   LAZY_AUDIO, LAZY_AUDIO_EDGES,

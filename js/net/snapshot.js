@@ -40,7 +40,9 @@ const NetSnapshot = (function () {
   const decH = (v) => (v / U16) * TAU;
 
   // `head` (optional): the heading to send when the car's own c.head is not one (an AI car, netplay.js relayPush).
-  function writeCar(dv, off, id, c, head) {
+  // `posed`: a guest's car the host passes on. Its brake is the flag that arrived (c.braking, poseRemote); a car
+  // driven on this phone, the host's AI included, has c.brakeDemand, and c.braking only from an older pose (#16477).
+  function writeCar(dv, off, id, c, head, posed) {
     dv.setUint8(off, id & 0xff);
     dv.setUint32(off + 1, encS(c.s || 0));
     dv.setInt16(off + 5, encX(c.x || 0));
@@ -50,7 +52,7 @@ const NetSnapshot = (function () {
     if (c.deploying) gf |= F_DEPLOY;
     if (c.offroad) gf |= F_OFFROAD;
     if (c.onKerb) gf |= F_KERB;
-    if (c.braking) gf |= F_BRAKE;
+    if (posed ? c.braking : c.brakeDemand > 0) gf |= F_BRAKE;
     dv.setUint8(off + 11, gf);
     dv.setUint8(off + 12, clamp(i32(c.lap || 0), 0, 255));
     return off + CAR_BYTES;
@@ -103,7 +105,7 @@ const NetSnapshot = (function () {
     return new Uint8Array(buf);
   }
 
-  // entries: [{ id, car, at }] — `at` the moment that pose was true, in the
+  // entries: [{ id, car, at, head?, posed? }] — `at` the moment that pose was true, in the
   // sender's clock. The header tick is the NEWEST at; each age is tick − at.
   function encodeAged(entries) {
     const src = entries || [];
@@ -124,7 +126,7 @@ const NetSnapshot = (function () {
     for (let i = 0, w = 0; w < n; i++) {
       const e = src[i];
       if (!validAged(e)) continue;
-      off = writeCar(dv, off, e.id, e.car, e.head);
+      off = writeCar(dv, off, e.id, e.car, e.head, e.posed);
       dv.setUint16(off, clamp(Math.round(t - e.at), 0, MAX_AGE_MS)); off += 2; w++;
     }
     return new Uint8Array(buf);

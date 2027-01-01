@@ -7,35 +7,10 @@ const CareerExperience = (function () {
     const node = Dom.el(tag); node.setAttribute("data-career-part", name); return node;
   }
 
-  // Cumulative, from c.tally: c.history is only the last HISTORY_MAX seasons.
-  // A career without one (a hand-built object) sums what history it has.
-  // That sum is Career.tallyOf, read at call time. A VM that loads this file
-  // without Career (career-experience.test.mjs boots dom.js + this file +
-  // results-story.js, and stubs Career without tallyOf) keeps the same inline sum.
-  function historyTally(history) {
-    return {
-      seasons: history.length,
-      wins: history.reduce((n, h) => n + (h.wins || 0), 0),
-      podiums: history.reduce((n, h) => n + (h.podiums || 0), 0),
-      titles: history.filter((h) => h.pos === 1).length,
-      cTitles: history.filter((h) => h.cPos === 1).length,
-    };
-  }
+  // Career.recordOf under the garage wall's names.
   function totals(c) {
-    const history = c && Array.isArray(c.history) ? c.history : [];
-    const results = c && Array.isArray(c.results) ? c.results : [];
-    const tally = c && c.tally && typeof c.tally === "object" ? c.tally
-      : (c && typeof Career !== "undefined" && Career.tallyOf ? Career.tallyOf(c) : historyTally(history));
-    // A partial tally counts a missing or non-number field as 0, never NaN (#10290 C8).
-    const n = (k) => (Number.isFinite(tally[k]) ? tally[k] : 0);
-    return {
-      wins: results.filter((r) => r.p === 1).length + n("wins"),
-      podiums: results.filter((r) => r.p > 0 && r.p <= 3).length + n("podiums"),
-      titles: n("titles"),
-      teamTitles: n("cTitles"),
-      // Rollover counted an ended career's last season (G253).
-      seasons: n("seasons") + (c && !(c.ended && !results.length) ? 1 : 0),
-    };
+    const { wins, podiums, titles, cTitles, seasons } = Career.recordOf(c);
+    return { wins, podiums, titles, teamTitles: cTitles, seasons };
   }
 
   const GARAGE_IDLE = Object.freeze({ active: false });

@@ -329,6 +329,9 @@ const NetPlay = (function () {
     const PEER_LAPS_CAP = 64;
     let peerLaps = [];
     let peerResult = null;                // the host's classification, if sent
+    let filed = false;                    // this peer has settled its order: no later fact changes it
+    let lateFn = /** @type {((rows: any, why?: string) => void) | null} */ (null);   // onLateResult's one callback
+    let sentPen = 0;                      // the penalty total this peer last put on the wire
     let resultCars = null;                // the deps.cars it classifies (one array per race)
     let eventCount = 0;                   // inbound events this race, capped at 32, for status()
     // Guest-side race-state digest (#7509 Ph9, D4 A). The count is frames that
@@ -812,10 +815,12 @@ const NetPlay = (function () {
       }
       // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
       // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
-      // so the owner reports its total (`pen`, bounded by the LAP row's decode). Kept here; endRace adopts it
-      // (ownerPenalty) before classify, and netOrder republishes it. A penalty only grows.
-      if (role === "host" && fr && Number.isFinite(d.pen) && !(d.pen <= (fr.car._nPen || 0))) {
+      // so the owner reports its total (`pen`, bounded by the LAP row's decode). Counted on every peer AS IT ARRIVES:
+      // RaceControl.finishDelay holds the race open for it, and a guest keeps it when the host leaves (#16372 n2).
+      // A penalty only grows, and never after this peer filed its order.
+      if (fr && !filed && Number.isFinite(d.pen) && !(d.pen <= (fr.car._nPen || 0))) {
         fr.car._nPen = d.pen; fr.car._nPenWhy = d.pw || null;
+        adoptPenalty(fr.car);
       }
       // STAR RELAY: guests only hear the host, so without this guest B
       // never saw guest A's lap times (3+ players). Mirrors
@@ -830,14 +835,28 @@ const NetPlay = (function () {
         const lapOut = Number.isFinite(ownerLap) ? Math.min(Math.max(Math.floor(ownerLap), 0), (deps.lapsTarget || 0) + 1) : fr.car.lap;
         const out = { lap: lapOut, time: ltOk ? lt : null, best: bestOk ? best : null,
           code: fr.car.code, driverId: fr.car.driverId, fin: finOk && finishAllowed(finLap) && !finStuck ? fin : undefined, invalid: !!d.invalid,
-          retired: ret || undefined };
+          retired: ret || undefined, pen: fr.car._nPen || undefined, pw: fr.car._nPenWhy || undefined };
         for (const [sid, os] of sessions) {
           if (sid !== id) { try { os.sendEvent(EV.LAP, out); } catch (e) { /* peer closed */ } }
         }
       }
     }
     function onPeerResult(d, id, s) {   // EV.RESULT
-      if (!ownsClassification() && validClassification(d, deps.cars)) peerResult = d;
+      // The host files once: a second sheet never replaces the first.
+      if (ownsClassification() || peerResult || !validClassification(d, deps.cars)) return;
+      peerResult = d;
+      settleLate(d);
+    }
+    // A GUEST WHOSE SHEET OPENED FIRST (awaitingResult ran out) leaves one callback here: fn(rows) when the host's result
+    // arrives, or fn(null, reason) when the link ends without one ("local": this player left). Called once (#16372 n2).
+    function onLateResult(fn) {
+      if (!active || !isFollower() || peerResult) return false;
+      lateFn = fn;
+      return true;
+    }
+    function settleLate(rows, why) {
+      const fn = lateFn; lateFn = null;
+      if (fn) { try { fn(rows, why); } catch (e) { Log.warn("net", "late result threw: " + (e && e.message)); } }
     }
     function onPeerLeft(d, id, s) {   // EV.LEFT
       // Only the host speaks for the roster; a guest naming a wire id
@@ -954,7 +973,8 @@ const NetPlay = (function () {
         return NetBytes.ERR(NetBytes.CODE.ALREADY_ACTIVE, "A network race is already active.");
       }
       peerLaps = [];
-      peerResult = null; resultCars = deps.cars;
+      peerResult = null; resultCars = deps.cars; filed = false; sentPen = 0;
+      for (const c of deps.cars || []) { c._nPen = null; c._nPenWhy = null; }
       resultWaitFrom = null;
       if (!opts.transport && !opts.session) {
         Log.warn("net", "play start fail no_transport");
@@ -1001,7 +1021,7 @@ const NetPlay = (function () {
         peerCar.set(j.id != null ? j.id : PEER_ONE, deps.wireId(car));
         deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
-        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null; car._nStandIn = null;   // gateLap / pending-fin / owner-penalty / stand-in state, per race
+        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nStandIn = null;   // gateLap / pending-fin / stand-in state, per race
         car._nSil = null; car._nGapLaps = 0; car._nGapUntil = null;   // goWire's resync allowance: a reused car must not carry it in (#10162 m2)
         car.mods = j.mods || car.mods || null;
         remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
@@ -1283,9 +1303,13 @@ const NetPlay = (function () {
       }
       return sessions.size ? broadcast(EV.LAP, data) : false;
     }
-    // The owner's reported penalty for a remote car on the host (#10267), or null.
+    // The owner's reported penalty for a remote car (#10267), or null.
     function ownerPenalty(c) {
-      return role === "host" && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
+      return role && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
+    }
+    function adoptPenalty(c) {
+      const o = ownerPenalty(c);
+      if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy });
     }
     // endRace, before classify: adopt each remote owner's ledger; a penalty only grows (#10267).
     // A race that ends while a friend is silent files the stand-in's crossing too: nobody can come back now.
@@ -1293,18 +1317,33 @@ const NetPlay = (function () {
       if (!active) return;
       for (const c of cars) {
         fileStandIn(c);
-        const o = ownerPenalty(c);
-        if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy });
+        adoptPenalty(c);
       }
     }
     // The owner's penalty ledger rides its LAP: the host never charges a remote car (#10267).
     function penWire(c) { return { pen: c.penalty || 0, pw: c.penaltyWhy || undefined }; }
+    // A penalty goes out on the next tick, not with the next line crossing: one given after the last counted lap had no
+    // crossing left to ride, and a friend who lost the link first never heard it (#16372 n2).
+    function sendPenalty() {
+      const pen = (localCar && localCar.penalty) || 0;
+      if (filed || !(pen > sentPen)) return;
+      if (reportLap({ lap: localCar.lap, time: null, best: null, code: localCar.code, invalid: true, ...penWire(localCar) })) sentPen = pen;
+    }
     function reportCaution(data) {
       return (sessions.size && role === "host") ? broadcast(EV.CAUTION, data) : false;
     }
 
     function reportResult(data) {
       return (sessions.size && SpectatePolicy.canPublish(role)) ? broadcast(EV.RESULT, data) : false;
+    }
+
+    // A HOST THAT QUITS once every friend is home files the race while the link still stands: true tells game.js to settle
+    // it, and the quit's stop() comes after (#16372). Its own car, if still out there, is a retirement: nobody finishes it.
+    function hostLeaves() {
+      const friends = active && localCar && ownsClassification() ? deps.cars.filter((c) => c._nHuman) : [];
+      if (!friends.length || !friends.every(RaceControl.isOut)) return false;
+      if (!RaceControl.isOut(localCar)) CarFields.retire(localCar, "left the race");
+      return true;
     }
 
     // The GUEST holds the chequered flag briefly, waiting for the host's
@@ -1342,6 +1381,7 @@ const NetPlay = (function () {
       // A private snapshot keeps that callback from skipping the next transport.
       for (const s of Array.from(sessions.values())) { try { s.close(); } catch (e) { /* already gone */ } }
       forgetRace();
+      settleLate(null, lastReason);
       runOnStop(reason);
       return true;
     }
@@ -1378,11 +1418,11 @@ const NetPlay = (function () {
     }
 
     const _pubOwn = { id: -1, car: null }, _pubOne = [_pubOwn];   // publish scratch: one entry per packet
-    const _relay = [], _relayPool = [], _forGuest = [];            // host relay scratch: pooled {id, car, at, head}
+    const _relay = [], _relayPool = [], _forGuest = [];            // host relay scratch: pooled {id, car, at, head, posed}
     const _hostEnt = { id: -1, car: null, at: 0 };                 // the host's own car, folded into each aged packet
-    function relayPush(id, car, at, head) {
-      const e = _relayPool[_relay.length] || (_relayPool[_relay.length] = { id: -1, car: null, at: 0, head: null });
-      e.id = id; e.car = car; e.at = at; e.head = head; _relay.push(e);
+    function relayPush(id, car, at, head, posed) {
+      const e = _relayPool[_relay.length] || (_relayPool[_relay.length] = { id: -1, car: null, at: 0, head: null, posed: false });
+      e.id = id; e.car = car; e.at = at; e.head = head; e.posed = posed; _relay.push(e);
     }
     // An AI car never advances c.head (0 from gridUp): it is drawn at the road tangent less yawVis. Send THAT, the
     // inverse of poseRemote's psi, or a guest draws the field side-on. A crash-owned car's c.head is real.
@@ -1450,6 +1490,7 @@ const NetPlay = (function () {
       // events, so they iterate the live map (this ran 3 copies per frame).
       session = sessions.values().next().value;
       startSync.tick(now);
+      sendPenalty();
 
       let anyAlive = false;
       for (const s of sessions.values()) if (s.alive()) { anyAlive = true; break; }
@@ -1613,9 +1654,10 @@ const NetPlay = (function () {
         if (role === "host" && (sessions.size > 1 || withAi)) {
           if (sessions.size > 1) for (const r of remotes.values()) {
             const id = deps.wireId(r.car), rat = r.interp.presentedAt ? r.interp.presentedAt() : now;
-            if (r.stale || id < 0 || !Number.isFinite(rat)) continue;   // nothing posed yet: nothing to relay
+            // Nothing posed, or never heard: its grid pose is this host's own guess (#16477).
+            if (r.stale || !r.everHeard || id < 0 || !Number.isFinite(rat)) continue;
             if (r.heardAt != null && now - r.heardAt > RELAY_FRESH_MS) continue;   // silent: not a frozen pose with a fresh stamp
-            relayPush(id, r.car, rat, null);
+            relayPush(id, r.car, rat, null, true);
           }
           if (withAi) for (const c of deps.cars || []) {
             if (c === localCar) continue;
@@ -1626,7 +1668,7 @@ const NetPlay = (function () {
             if (c.retired) continue;
             const id = deps.wireId(c), r = id >= 0 ? remotes.get(id) : null;
             if (id < 0 || r) continue;   // human owner poses are relayed above; never fallback motion
-            relayPush(id, c, at, aiHead(c));
+            relayPush(id, c, at, aiHead(c), false);
           }
         }
         // The host's own car rides INSIDE that aged packet at its own stamp (age 0: it is the newest), so a
@@ -1667,10 +1709,14 @@ const NetPlay = (function () {
     // next race builds a new deps.cars — and never after this side quit.
     function lastResult() { return (!active && isFollower() && lastReason !== "local" && deps.cars === resultCars) ? peerResult : null; }
 
+    // The link of THIS race ended with no result from the host, before the guest's sheet opened (#16372 n2).
+    function unshared() { return !active && isFollower() && lastReason !== "local" && deps.cars === resultCars && !peerResult; }
+
     // THE CLASSIFICATION IS THE HOST'S (endRace's race order, #9690). Both peers can see both human cars, but
     // only the host sees every AI finish first-hand, and two independently-sorted orders disagree exactly when
     // it matters — a close finish. Every "keep our own order" reason returns the caller's array unchanged.
     function netOrder(order) {
+      filed = true;
       const kept = active ? null : lastResult(); if (!active && !kept) return order;   // kept: the host quit just after its RESULT (#2199)
       if (!kept && ownsClassification()) {
         // Keyed by driverId, NOT cars.indexOf: makeCars() drops the custom team unless the local player picked
@@ -1690,8 +1736,12 @@ const NetPlay = (function () {
       // (validClassification) ran against the field at arrival; this one is against the field classified now.
       if (!Array.isArray(verdict) || !verdict.length) return order;   // never arrived
       const cars = deps.cars || [];
+      return applyVerdict(verdict, cars) || order;
+    }
+    // The host's rows put on `cars` (the live field, or a late sheet's copies) in the host's order; null when they do not fit.
+    function applyVerdict(verdict, cars) {
       // The complete bijection and timing fields BEFORE changing any car: a malformed late row could mutate half.
-      if (!validClassification(verdict, cars)) return order;
+      if (!validClassification(verdict, cars)) return null;
       const byId = new Map(cars.map((c) => [c.driverId, c]));
       const sorted = verdict.map((e) => byId.get(e.d));
       verdict.forEach((e) => {
@@ -1713,10 +1763,10 @@ const NetPlay = (function () {
       // bring the two-compound rule back (#16372 n3). active() answers "is a friend still connected".
       friendRace: (set) => (set === undefined ? friendRace : (friendRace = !!set)),
       ownsRaceControl, ownsClassification,
-      hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
+      hostStart: startSync.arm, reportLap, ownerPenalty, adoptOwnerPenalties, penWire, reportResult, reportCaution, awaitingResult, hostLeaves, reportQuali, reportQualiLive,
       awaitingStart: startSync.awaiting,
       peerLaps: () => peerLaps.slice(),
-      peerResult: () => peerResult, lastResult, netOrder,
+      peerResult: () => peerResult, lastResult, unshared, netOrder, onLateResult, applyVerdict,
       // updateCar() consults this: a car posed from the network must not also
       // be simulated locally, or the two fight every frame. A membership test
       // now rather than an identity one, the same shape incidentSim.owns has.

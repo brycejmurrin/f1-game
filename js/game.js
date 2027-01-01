@@ -615,10 +615,9 @@ function finalLap(c) {
 function onCarLineFinish(c, cross) {
   if (RaceControl.deferLine(c, cross, c.s, onCarLineFinish)) return;
   // The host times the AI for its guests: no `code` (matched before driverId), no `fin` (the pose finishes it) (#16343).
-  if (cross.lapValid && !c.local && !c.human && netPlay.active() && netPlay.ownsRaceControl()) netPlay.reportLap({ lap: c.lap, time: cross.lapDone, best: c.best, driverId: c.driverId });
-  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) netPlay.reportLap(cross.lapValid
-      ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...netPlay.penWire(c) }
-      : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...netPlay.penWire(c) });
+  if (cross.lapValid && !c.local && !c.human && netPlay.active() && netPlay.ownsRaceControl()) netPlay.reportLap({ lap: c.lap, time: cross.lapDone, best: c.best, driverId: c.driverId, ...netPlay.penWire(c) });
+  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) netPlay.reportLap({ lap: c.lap, time: cross.lapValid ? cross.lapDone : null, best: c.best,   // no best yet: Infinity is null in JSON
+    code: c.code, fin: cross.flagged ? c.finishT : undefined, invalid: !cross.lapValid, ...netPlay.penWire(c) });
   if (cross.flagged && c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
 }
 
@@ -678,7 +677,7 @@ let pendingFinishQuit = false, qThen;   // G.quitToMenu(then): `then` opens a sc
 const postFinish = { solo: false, since: -1 };   // RaceControl.finishDelay's post-finish wait (+ net, first)
 // Countdown setGridIdle opts — reused every frame (was a fresh {} on the
 // countdown return path, ~60 allocs/s until lights-out).
-const _gridIdleOpts = { soundOn: false, wet: false, step: true };
+const _gridIdleOpts = { soundOn: false, wet: false, step: true }, _carVoice = { drive: (c) => c.tyreBaseMods?.drive || garageBuild.grid?.get(c), manual: gearsManual };
 // THE LIGHTS-OUT INSTANT ON THE RACE CLOCK. AiStart.launchMul/launchDone read
 // their time as seconds since green, and raceT is that only for a first
 // start — a red-flag restart resumes the clock the flag stopped, so without
@@ -3011,8 +3010,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   Scopes.exit("race", { why: "finish" }); if (!wxHeld) wxArc.endSession();   // raceCtl + takeovers (#7077 K7); debris stands at the flag; an arc that outlives the race would override the next race's weather
   // Close every car's open stint so the results strip has an end lap. Done here
   // rather than in the sheet: a retired car stopped laps ago and its last stint
-  // must end where the CAR did, not where the leader is when the flag falls.
-  cars.forEach((c) => { if (c.finished && c.tyreLog && c.stintsAtFlag > 0) c.tyreLog = c.tyreLog.slice(0, c.stintsAtFlag); tyres.closeStints(c); });   // a cooldown fit is no stint (#8147)
+  // must end where the CAR did, not where the leader is when the flag falls. Owner penalties first (#10267): a silent friend's crossing is filed there.
+  netPlay.adoptOwnerPenalties(cars); cars.forEach((c) => { if (c.finished && c.tyreLog && c.stintsAtFlag > 0) c.tyreLog = c.tyreLog.slice(0, c.stintsAtFlag); tyres.closeStints(c); });   // a cooldown fit is no stint (#8147)
   // The flag can fall while the player is PAUSED — a networked guest is ended
   // by the host's RESULT, not by their own input. Leaving `paused` set stranded
   // the pause dialog on top of the results with a RESUME that resolves to
@@ -3041,7 +3040,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // dnfAt stays a runner. Solo only: a networked field is the host's classification.
   if (!netPlay.active() && !cars.some((c) => c.human && c.finished)) {
     for (const c of cars) {
-      if (c.human || c.finished || c.retired || c.dnfAt == null || !dnfDue(c)) continue;
+      if (c.human || RaceControl.isOut(c) || c.dnfAt == null || !dnfDue(c)) continue;
       CarFields.retire(c, c.dnfWhy || "mechanical");
     }
   }
@@ -3055,7 +3054,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // A real race classifies its own field (RealRace classify: the published markers, the rule on a driven human car).
   const dsq = (realRace.status().classify || SportingRegs.applyCompoundRule)(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
-  netPlay.adoptOwnerPenalties(cars); const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // owner penalties first (#10267); laps, then the clock
+  const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // laps, then the clock
   // A running car's time penalty is served on the road: its seconds, at the
   // race's average speed, come off its progress (RaceControl.runOrder).
   const run = cars.filter((c) => !c.finished && !c.retired && !c.dsq);
@@ -4334,7 +4333,7 @@ const collide = Collide.create(G, collideFx, (c) => realRace.owns(c));
 let netPlay = {
   active: () => false, owns: () => false, role: () => null,
   ownsRaceControl: () => true, ownsClassification: () => true,
-  awaitingStart: () => false, awaitingResult: () => false,
+  awaitingStart: () => false, awaitingResult: () => false, hostLeaves: () => false,
   friendRace: (_set) => false, rivalDriverIds: () => [], peerLaps: () => [], peerResult: () => null, lastResult: () => null,
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
@@ -4501,8 +4500,9 @@ function quitToMenu() {
   photoStudio?.close(false); uiExperience?.stopHome();
   sessionEntry.cancel();
   qualiSheet.close();
-  if (announcer.stop) announcer.stop();   // results commentary must not outlive the race
+  announcer.stop();   // results commentary must not outlive the race
   feel.shake = 0; feel.hitStop = 0;
+  const out = state === "race" && session === "race" && netPlay.hostLeaves() && skipToResults(1, 1);   // the result goes out before the link closes (#16372)
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   endTrial("Session ended before attempt completed");
     // Pit quit uses DONE's close while garageReturn is still "pit" (no menu plate). Price and return stay here: a leftover "pit" DONE would start the engine.
@@ -4523,7 +4523,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
+  if (out || skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); netPlay.friendRace(garageBuild.friend = paused = false); releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
@@ -4848,8 +4848,8 @@ function update(dt) {
     // A GUEST holding the host's classification is done once ITS car is: its
     // view of the host's car can lag or disagree (a finish still in flight, a
     // pose lost to extrapolation), and waiting on that view meant the host's
-    // race ended while the guest drove on to the 360 s/lap hard cap.
-    if (resultT === 0 && netPlay.active() && !netPlay.ownsClassification() && player && (player.finished || player.retired) && netPlay.peerResult()) resultT = 0.5;
+    // race ended while the guest drove on to the 360 s/lap hard cap. lastResult(): the host filed it and left.
+    if (resultT === 0 && player && RaceControl.isOut(player) && (netPlay.active() ? netPlay.peerResult() : netPlay.lastResult())) resultT = 0.5;
   }
   if (resultT > 0) {
     resultT -= dt;
@@ -5046,10 +5046,10 @@ function updateCar(c, dt, ranked) {
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
-  // ...but its ENGINE is heard here: rpm is never on the wire (poseRemote writes gear and
-  // speed), and RivalAudio / setEngine read c.rpm, so a skipped car droned at makeCars'
-  // IDLE_RPM all race. rpmFor is pure — the owner's own gear at the posed speed.
-  if (netPlay.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
+  // ...but its ENGINE is heard here: rpm is never on the wire, and RivalAudio / setEngine read c.rpm, so a skipped car droned at makeCars'
+  // IDLE_RPM all race. rpmFor is pure — the owner's own gear at the posed speed. Its arc turns the drawn wheels (no steer
+  // is on the wire), and its stop's clock, sent once a second, counts down between messages (#16477).
+  if (netPlay.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c.steerVis = 0; c.kCur = CarWheels.poseArc(poseMemo(c), c.s, c.head || 0, c.kCur); if (c.pitState === "box") c.pitT = Math.max(0, (c.pitT || 0) - dt); c._prevS = c.s; return; }
   // A REAL REPLAY puppet: posed from the real positions (js/race/real-replay.js). Its gear is
   // the tacho's coarse 2/4/6/8 band, so the note follows the speed's natural gear instead — at the transport's rate (2×–8×).
   // Its arc (CarWheels.poseArc, from the posed heading) turns the drawn wheels and the cockpit wheel (#12751).
@@ -7194,7 +7194,7 @@ const _gradeDusk  = { shadow: [0.88, 0.97, 1.12], hi: [1.13, 1.02, 0.84], str: 0
 const _gradeDawn  = { shadow: [0.90, 0.96, 1.10], hi: [1.12, 1.00, 0.90], str: 0.30 };
 const _gradeDay   = { shadow: [0.90, 0.98, 1.13], hi: [1.13, 1.04, 0.87], str: 0.34 };
 const _gradeOut = { shadow: null, hi: null, str: 0 };
-const _presentOpts = {};
+const _presentOpts = {}, _look = {}, _stormEnv = { clamp };   // the last two: arguments of applyLookShed and stormFx.step, refilled every frame, never kept
 const _roadReflectionTransition = { value: NaN, target: 1, time: 0, gfx: null };
 // ---------- render ----------
 // THE CURTAIN (js/ui/loading-screen.js) is the one writer of #game/#game-soft visibility (#7908).
@@ -7265,11 +7265,9 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // ── Lightning (active rain only) ─────────────────────────────────────────
   const wet = isWetRoad();      // wet-road material applies to "wet" AND "rain"
   const raining = isRainingView();  // falling rain AT THE VIEW: lightning + thunder only in "rain"
-  stormFx.step(dt, {
-    raining, state, raceT, skyT: _skyT, seed: simSeed(), weather: raceWeather,
-    reduced: motionReduced(), frame, LT, clamp,
-    audio: typeof GameAudio !== "undefined" ? GameAudio : null,
-  });
+  const se = _stormEnv; se.raining = raining; se.state = state; se.raceT = raceT; se.skyT = _skyT; se.seed = simSeed(); se.weather = raceWeather;
+  se.reduced = motionReduced(); se.frame = frame; se.LT = LT; se.audio = typeof GameAudio !== "undefined" ? GameAudio : null;
+  stormFx.step(dt, se);
   // Lamps: EVERY track has them (see buildTrackLights); they're fed to the
   // shader whenever the scene is dark enough to read them — night, dusk, or dawn
   // on any circuit, or a night-default track in default mode. In bright day the
@@ -7793,7 +7791,7 @@ function render(dt) {
     let x = _mView[0]*sd[0] + _mView[4]*sd[1] + _mView[8]*sd[2];
     let y = _mView[1]*sd[0] + _mView[5]*sd[1] + _mView[9]*sd[2];
     let z = _mView[2]*sd[0] + _mView[6]*sd[1] + _mView[10]*sd[2];
-    const l = Math.hypot(x, y, z) || 1;
+    const l = Math.sqrt(x * x + y * y + z * z) || 1;   // no Math.hypot in render(): it allocates on V8 (#16431)
     _sunVS[0] = x/l; _sunVS[1] = y/l; _sunVS[2] = z/l;
   }
   // The ROAD PLANE's normal in VIEW space. Used by the wet-road SSR to pick out
@@ -7820,14 +7818,14 @@ function render(dt) {
       const ux = r[1]*t[2] - r[2]*t[1],
             uy = r[2]*t[0] - r[0]*t[2],
             uz = r[0]*t[1] - r[1]*t[0];
-      const ul = Math.hypot(ux, uy, uz);
+      const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
       if (ul > 1e-6) { nx = ux/ul; ny = uy/ul; nz = uz/ul; }   // else keep world-up
     }
     // mat3(view) * n  (column-major: column j is elements 4j..4j+2)
     const x = _mView[0]*nx + _mView[4]*ny + _mView[8]*nz,
           y = _mView[1]*nx + _mView[5]*ny + _mView[9]*nz,
           z = _mView[2]*nx + _mView[6]*ny + _mView[10]*nz;
-    const l = Math.hypot(x, y, z) || 1;
+    const l = Math.sqrt(x * x + y * y + z * z) || 1;
     _upVS[0] = x/l; _upVS[1] = y/l; _upVS[2] = z/l;
   }
   frame.viewProj = _mVP;
@@ -7862,7 +7860,7 @@ function render(dt) {
   const _cullFog = frame.cullFog || (frame.cullFog = [0, 0]);
   _cullFog[0] = (frame.fogDensity || 0) * (LT.fogDensityMul ?? 1) * (_fogMul ?? 1);   // dbgCam/cine too, at the thinned density they draw (#14453; no longer off)
   _cullFog[1] = LT.fogHeight != null ? LT.fogHeight : (frame.fogHeight || 0);   // uFogHeight's own fallback
-  const _farCull = farPlane * Math.hypot(1, Math.tan(fovY * 0.5) * Math.hypot(1, gfx.aspect || 1));
+  const _tanY = Math.tan(fovY * 0.5), _tanX = _tanY * (gfx.aspect || 1), _farCull = farPlane * Math.sqrt(1 + _tanY * _tanY + _tanX * _tanX);
   frame.cullDist = (dbgCam || cine) ? (gfx.isMobile ? 700 : 0) : (PerfGov.tier() >= 3 ? farPlane : _farCull);
   // WHAT THIS FRAME WAS ACTUALLY BUILT WITH, for __apex.camState().lens. Not a
   // debug nicety: the live flyby and the EDITOR'S preview of the same shot ran
@@ -8028,8 +8026,9 @@ function render(dt) {
   // A steep or wide lens can see behind its horizontal heading. Bound the
   // entire frustum (including roll and lens shift) by its widest corner ray.
   let _camFwdX = camTgt[0] - camEye[0], _camFwdZ = camTgt[2] - camEye[2];
-  const _headingLength = Math.hypot(_camFwdX, _camFwdZ);
-  const _cornerSlope = Math.hypot((1 + Math.abs(_mProj[8])) / _mProj[0], (1 + Math.abs(_mProj[9])) / _mProj[5]);
+  const _headingLength = Math.sqrt(_camFwdX * _camFwdX + _camFwdZ * _camFwdZ);
+  const _slopeX = (1 + Math.abs(_mProj[8])) / _mProj[0], _slopeY = (1 + Math.abs(_mProj[9])) / _mProj[5];
+  const _cornerSlope = Math.sqrt(_slopeX * _slopeX + _slopeY * _slopeY);
   const _useHorizontalCull = _headingLength > Math.abs(camTgt[1] - camEye[1]) * _cornerSlope;
   if (_useHorizontalCull) { _camFwdX /= _headingLength; _camFwdZ /= _headingLength; }
   // Glossy automotive paint is identical for every car this frame (depends only
@@ -8377,7 +8376,7 @@ function render(dt) {
     // LIGHT RANGE, not cut at the 40 m lens gate above.
     if (frame.glowLights && frame.glowLights !== frame.lights) {
       const tgR = LT.tailRange != null ? LT.tailRange : 160;
-      const tgd = Math.hypot(tmpP[0] - camEye[0], tmpP[2] - camEye[2]);
+      const tgx = tmpP[0] - camEye[0], tgz = tmpP[2] - camEye[2], tgd = Math.sqrt(tgx * tgx + tgz * tgz);
       const tgF = c.isPlayer ? 1 : clamp((tgR - tgd) / (tgR * 0.4), 0, 1);
       if (tgF > 0) CarMesh.drawTailGlow(_groundMat, tgF * LT.tailLightMul * (1 + clamp(c.brakeHeat || 0, 0, 1) * LT.brakeGlowMul * 1.6), track, c.s);
     }
@@ -8624,7 +8623,8 @@ function render(dt) {
   const autoEye = weatherLens && onboard && els.lighting.hidden && !replayBuf.isScrubbing() && state === "race" && !_skyHold && !rainCameraCut;
   po.exposure *= _atmo.eyeGain(dt, autoEye, _sunGateGR, underCover);
   po.threshold = clamp(_thresh + LT.threshOff, 0.4, 1.2) * frame.exposure; po.grade = _grade;   // exposed units (BRIGHT_FS): x the TOD exposure keeps the shipped bloom; EXPOSURE now moves it
-  PostFxOpts.applyLookShed(po, { bloom: _bloom * LT.bloomMul, ssao: _ao, godray: _gr, contact: _cs, lampVol: _lampVol, flareMul: LT.flareMul });
+  _look.bloom = _bloom * LT.bloomMul; _look.ssao = _ao; _look.godray = _gr; _look.contact = _cs; _look.lampVol = _lampVol; _look.flareMul = LT.flareMul;
+  PostFxOpts.applyLookShed(po, _look);
   // Feature-shedding tiers (see perfGovernor): resolution scaling can't rescue
   // passes whose cost doesn't shrink with the render target, so a device still
   // slow at the scale floor sheds those instead. Tier 2 drops dry + car-paint SSR; wet roads use a reduced budget.
@@ -8657,7 +8657,7 @@ function render(dt) {
   const _ssrLow = onboard;
   po.ssrTopUV = _ssrLow ? 0.82 : 0.62;
   po.ssrNear  = _ssrLow ? -1.0 : -2.5;
-  po.speedBlur = _spd; po.tune = LT;   // po.flareMul: applyLookShed above
+  po.speedBlur = _spd; po.tune = LT;   // the flare strength: applyLookShed above
   // Avoidable post passes at lower GRAPHICS tiers / mid autoShed (perf frame r2):
   //   bloomLevels — drop the widest bloom octaves (2 FS passes each) on MEDIUM/LOW
   //   grLite — one godray blur pair even with sun shafts (MEDIUM+); ULTRA/HIGH keep two
@@ -8817,7 +8817,7 @@ function tickBody(now) {
       if (settingsOnly && !owed ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
         render(settingsOnly ? RenderRate.dt() : held && !XrBoot.comfort() ? 0 : Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));
     }
-    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
+    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop, _carVoice); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
   if (!frozen || raceRestarting || !inSession() || drills?.active() || els.announce.dataset.kind !== "warning") banner.tick(dt);   // a capture hold (__apex.freeze) keeps a race-control warning up, no other card (#14400)
@@ -8856,7 +8856,7 @@ function tickBody(now) {
   PerfSpans.begin("camera"); director.tick(dt); PerfSpans.end("camera");   // TV director (dbgCam only): after the step, on the pose render draws (camPoseOf)
   if (photoState.mode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
   if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }   // wall-clock, not the clamped dt; tick caps a resumed tab at 1 s
-  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
+  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop, _carVoice);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
   if (owed && state !== "menu" && !setupPreviewOn ? RenderRate.force(dt, _dtMs) : RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame
     dt = RenderRate.dt();
@@ -9513,6 +9513,7 @@ const resultsNav = {
   // Career never jumps straight into the next round: the weekend is one step of a
   // longer loop, and the hub is where you spend what you just earned.
   career() {
+    if (Career.seasonDone() && els.results.dataset.resultsView !== "champion" && SeasonCal.leader(season) === player.driverId) return buildChampion();   // a title won: its button comes back here
     // The full return-to-menu teardown first, then the hub on top of it (the
     // title's own CAREER path). Hiding the sheet alone left state "results":
     // the hub's GARAGE drew the frozen race frame, and a race started later

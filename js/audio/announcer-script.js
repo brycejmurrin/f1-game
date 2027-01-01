@@ -204,7 +204,8 @@ var AnnouncerScript = (function () {
   // 1-3 — the must-keep set (welcome, venue, session) is untouched, and a short
   // budget drops the story before it drops the circuit's own line.
   const WET_TO = { rain: "Rain", wet: "Rain" };
-  function surnameOf(n) { const s = String(n || "").trim().split(/\s+/).pop(); return s || ""; }
+  // `n`: a name, or a car / { name, surname }: a real driver's surname is not always the last word (#16308).
+  function surnameOf(n) { let held = ""; try { if (n && n.name) held = RealRacePace.carSurname(n) || ""; } catch (_) { held = ""; } if (held) return held; if (n && n.surname) return n.surname; const s = String((n && typeof n === "object" ? n.name : n) || "").trim().split(/\s+/).pop(); return s || ""; }
   function ordinal(n) {
     const v = n % 100;
     return n + (v >= 11 && v <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"));
@@ -422,10 +423,10 @@ var AnnouncerScript = (function () {
       const win = you && you.pos === 1;
       const by = sum.margin > 0 && sum.margin <= 100 ? " by " + secs(sum.margin) + " seconds" : "";
       if (win) add("P1" + by + ".");
-      else if (w.name) add(surnameOf(w.name) + " wins it" + by + ".");
+      else if (w.name) add(surnameOf(w) + " wins it" + by + ".");
       if (you && you.pos > 1) add("P" + you.pos + ".");
       if (sum.fastest && sum.fastest.name) {
-        const who = sum.fastest.you && you && you.pos > 0 ? "P" + you.pos : surnameOf(sum.fastest.name);
+        const who = sum.fastest.you && you && you.pos > 0 ? "P" + you.pos : surnameOf(sum.fastest);
         add("Fastest lap for " + who + ".");
       }
       return out;
@@ -446,7 +447,7 @@ var AnnouncerScript = (function () {
       add("A retirement for you today. There is always the next one.");
     }
     if (sum.fastest && sum.fastest.name && sum.fastest.time > 0) {
-      add("Fastest lap to " + (sum.fastest.you ? "you" : surnameOf(sum.fastest.name)) + ", a " + lapTime(sum.fastest.time) + ".");
+      add("Fastest lap to " + (sum.fastest.you ? "you" : surnameOf(sum.fastest)) + ", a " + lapTime(sum.fastest.time) + ".");
     }
     return out;
   }

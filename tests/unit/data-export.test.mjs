@@ -21,6 +21,7 @@ import { crc32 } from "node:zlib";
 import { openF1Fixture } from "../helpers/f1-api-mock.js";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const sources = (await Promise.all(
   ["api-transport.js", "api.js", "export.js"].map((name) =>
@@ -144,6 +145,7 @@ function boot(fetchImpl, nativeDownload) {
   });
   seedLog(context);
   // export.js saves through DataTabUtils.saveBlob (js/data/tab-utils.js)
+  seedNativeDownload(context);
   vm.runInContext(readFileSync(new URL("../../js/data/tab-utils.js", import.meta.url), "utf8") + ";globalThis.DataTabUtils=DataTabUtils", context, { filename: absSrc("js/data/tab-utils.js") });
   vm.runInContext(sources + "\nglobalThis.DataExport=DataExport;\nglobalThis.F1API=F1API;", context, {
     filename: "data-export-harness",

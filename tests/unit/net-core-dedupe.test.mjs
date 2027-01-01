@@ -139,6 +139,10 @@ const RELAY_INPUTS = [
   ["https://user:pw@relay.test", null],
   ["https://relay.test/?q=1", null],
   ["https://relay.test/#frag", null],
+  ["https://a.test/?", null],   // #16605: a bare mark parses to an empty search/hash, yet stays in the href
+  ["https://a.test/#", null],
+  ["https://a.test/b?#", null],
+  ["https://relay.test/a%3Fb%23c", "https://relay.test/a%3Fb%23c"],   // an escaped mark is path, not a mark
   ["ws://localhost:8787", null],
   ["wss://relay.test", null],
   ["javascript:alert(1)", null],

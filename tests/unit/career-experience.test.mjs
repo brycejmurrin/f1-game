@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { realCareer } from "../helpers/real-career.mjs";
 
 function boot(extra = {}) {
   const dom = makeDom(), ctx = vm.createContext({ document: dom.document, Teams: { ink: (t) => t && t.color }, ...extra });
@@ -42,7 +43,7 @@ test("career garage decoration is gated by live flow, not a loaded save", () => 
   let live = false;
   const c = { team: "custom", seat: 0, year: 2027, season: { pts: { "custom:0": 18 } },
     results: [{ p: 1 }, { p: 3 }, { p: 0 }], history: [{ wins: 2, podiums: 4, pos: 1, cPos: 1 }] };
-  const { career } = boot({ Career: { scored: SCORED, inCareer: () => live, data: () => c,
+  const { career } = boot({ Career: { ...realCareer().Career, inCareer: () => live, data: () => c,
     state: () => ({ facility: 2, facilityDiscount: 0.1 }), FACILITY_MAX: 10 } });
   assert.deepEqual(plain(career.garageMetadata()), { active: false });
   live = true;
@@ -115,7 +116,7 @@ test("armed unscored practice reports its finish without earned points, podium o
 });
 
 test("totals read the cumulative tally, so a trimmed history archive does not cap the record", () => {
-  const { career } = boot();
+  const career = realCareer();
   const c = { results: [{ p: 1 }], history: [{ wins: 1, podiums: 1, pos: 1, cPos: 1 }],
     tally: { seasons: 14, wins: 20, podiums: 31, titles: 13, cTitles: 6, pts: 9000 } };
   assert.deepEqual(plain(career.totals(c)), { wins: 21, podiums: 32, titles: 13, teamTitles: 6, seasons: 15 });
@@ -132,21 +133,9 @@ const TOTALS_PINS = [
     { wins: 20, podiums: 31, titles: 13, teamTitles: 6, seasons: 15 }],
 ];
 
-test("totals pins stay on today's outputs, and a missing tally goes through Career.tallyOf", () => {
-  const bare = boot();
-  for (const [input, expected] of TOTALS_PINS) assert.deepEqual(plain(bare.career.totals(input)), expected);
-  // Career.tallyOf's own sum for {wins: NaN} (measured on c3f7fa75) composed with the current season.
-  let calls = 0;
-  const { career } = boot({ Career: { tallyOf(c) {
-    calls++;
-    assert.equal(c.history[0].wins, NaN);
-    return { seasons: 1, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
-  } } });
-  assert.deepEqual(plain(career.totals(TOTALS_PINS[0][0])), TOTALS_PINS[0][1]);
-  assert.equal(calls, 1);
-  assert.deepEqual(plain(career.totals(TOTALS_PINS[1][0])), TOTALS_PINS[1][1]);
-  assert.deepEqual(plain(career.totals(TOTALS_PINS[2][0])), TOTALS_PINS[2][1]);
-  assert.equal(calls, 1, "a career that already has a tally does not ask Career.tallyOf");
+test("totals pins stay on today's outputs", () => {
+  const { totals } = realCareer();
+  for (const [input, expected] of TOTALS_PINS) assert.deepEqual(plain(totals(input)), expected);
 });
 
 test("the pause card's career brief reads Career.objectiveMet on settleRound's ctx, live", async () => {
@@ -274,7 +263,7 @@ test("the season story's Contract tile is a driver's: MY TEAM has no contract to
 });
 
 test("#10290 C8: an empty or partial tally gives finite totals, never NaN", () => {
-  const { career } = boot();
+  const career = realCareer();
   assert.deepEqual(plain(career.totals({ tally: {}, results: [{ p: 1 }] })),
     { wins: 1, podiums: 1, titles: 0, teamTitles: 0, seasons: 1 });
   const t = career.totals({ tally: { wins: "3", seasons: 2 }, results: [] });
@@ -284,7 +273,7 @@ test("#10290 C8: an empty or partial tally gives finite totals, never NaN", () =
 });
 
 test("#10998 G253: totals() on a capped career counts the closed seasons once", () => {
-  const { career } = boot();
+  const career = realCareer();
   // Rollover already counted the last season into the tally, then the cap ended the career.
   const capped = { ended: { reason: "cap", year: 2035 }, results: [],
     tally: { seasons: 10, wins: 3, podiums: 5, titles: 1, cTitles: 0, pts: 900 } };
@@ -324,4 +313,49 @@ test("a future calendar tile reads Upcoming, not Ahead (#14164)", () => {
   const last = (t) => t.children.at(-1).textContent;
   assert.deepEqual(dom.byId("cr-right").querySelector('[data-career-part="calendar"]').children.map(last),
     ["P4 · 12 pts", "NEXT RACE", "Upcoming"]);
+});
+
+// ── #16338: the career record on its screens (career picker, garage wall, Driver Rating, hub and history) ──
+// Each row is laid over a fresh career; `record` is [seasons, wins, podiums, drivers' titles, constructors' titles].
+const CLOSED = [{ year: 2024, team: "haas", pos: 1, cPos: 1, wins: 4, podiums: 9, pts: 300 },
+  { year: 2025, team: "haas", pos: 3, cPos: 1, wins: 2, podiums: 5, pts: 200 }];
+const FULL_TALLY = { seasons: 14, wins: 20, podiums: 31, titles: 13, cTitles: 6, pts: 9000 };
+// P1, a classified DNF in P3, P0 (no place), P4, P2.
+const ROWS = [1, 3, 0, 4, 2].map((p, r) => ({ r, p, pts: 0, dnf: r === 1 ? "engine" : null }));
+const RECORDS = [
+  ["a stored tally, trimmed history", { tally: FULL_TALLY, history: CLOSED, results: [] }, [15, 20, 31, 13, 6]],
+  ["a stored tally, mid-season", { tally: FULL_TALLY, history: CLOSED, results: ROWS }, [15, 21, 34, 13, 6]],
+  ["no tally", { tally: undefined, history: CLOSED, results: [] }, [3, 6, 14, 1, 2]],
+  ["no tally, mid-season", { tally: undefined, history: CLOSED, results: ROWS }, [3, 7, 17, 1, 2]],
+  ["a first season", { tally: undefined, history: [], results: ROWS }, [1, 1, 3, 0, 0]],
+  ["ended at the cap", { tally: FULL_TALLY, history: CLOSED, results: [], ended: { reason: "cap", year: 2030 } }, [14, 20, 31, 13, 6]],
+  ["retired mid-season", { tally: FULL_TALLY, history: CLOSED, results: ROWS, ended: { reason: "retired", year: 2030 } }, [15, 21, 34, 13, 6]],
+];
+const many = (n, one, more) => n + " " + (n === 1 ? one : more);
+
+for (const [name, save, [seasons, wins, podiums, titles, cTitles]] of RECORDS) test(`#16338 career record: ${name}`, () => {
+  const h = realCareer();
+  Object.assign(h.Career.data(), plain(save));
+  if (!save.tally) delete h.Career.data().tally;
+  const c = h.Career.data();
+  assert.deepEqual(plain(h.totals(c)), { wins, podiums, titles, teamTitles: cTitles, seasons }, "garage wall");
+  const slot = h.Career.slots("driver").find((s) => s.live);
+  assert.deepEqual([slot.seasons, slot.wins, slot.titles], [seasons, wins, titles], "career picker");
+  const races = h.licence.collect(null, { career: c }).races;
+  assert.deepEqual([races.wins, races.podiums, races.finishes], [wins, podiums, c.results.filter((r) => !r.dnf).length], "Driver Rating");
+  h.ui.openHub();
+  const line = h.dom.byId("cr-left").querySelector(".cr-record-line");
+  if (save.ended) h.dom.byId("cr-go").onclick();   // an ended hub has no record line: GO opens the summary
+  else {
+    assert.equal(line.textContent, [many(seasons, "season", "seasons"), many(wins, "win", "wins"), many(podiums, "podium", "podiums"),
+      ...(titles ? [many(titles, "title", "titles")] : [])].join(" · "), "career hub");
+    h.dom.byId("cr-left").querySelector("#cr-history").onclick();
+  }
+  const rows = Object.fromEntries(h.dom.byId("ch-body").querySelectorAll(".cr-row")
+    .map((r) => [r.querySelector(".cr-row-k").textContent, r.querySelector(".cr-row-v").textContent]));
+  assert.deepEqual([parseInt(rows.Seasons, 10), rows.Wins, rows.Podiums, rows.Championships], [seasons, String(wins), String(podiums), `${titles} drivers' · ${cTitles} constructors'`], "career history");
+  // Points and starts add this season to the same closed seasons; no tally here stores its starts, so they are an estimate.
+  const closed = save.tally || { seasons: save.history.length, pts: save.history.reduce((n, x) => n + x.pts, 0) };
+  const starts = closed.seasons * h.Career.roundsTotal() + c.results.length;
+  assert.deepEqual([rows.Points, rows["Race starts"]], [closed.pts + " pts", (closed.seasons ? "about " : "") + starts], "history points and starts");
 });

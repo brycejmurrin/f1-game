@@ -528,8 +528,44 @@ test("season setup: ↑ / ↓ / ✕ keep keyboard focus on the row they moved or
   btn("Move up — C").click();                       // C: R2 -> R1, where ↑ is disabled
   assert.equal(focused(), "Move down — C", "at the top ↑ is disabled: the nearest enabled control of that row");
   btn("Remove — C").click();                        // [a, b]: the neighbour takes R1
-  assert.equal(focused(), "Remove — A", "after a remove, the row that took its place");
+  assert.equal(focused(), "Move down — A", "after a remove, the row that took its place, on a control that deletes nothing");
   assert.ok(dom.document.activeElement.disabled === false, "never a disabled button");
+});
+
+// #16433: the call was made on the LazyBundles global, which has only create and live, so it never ran and
+// career.css stayed media=print until the idle backstop. The factory here is the real one.
+test("season setup: opening it flips career.css through the live LazyBundles", () => {
+  const flipped = [];
+  const sb = { Object, Log: { info() {}, warn() {} } };
+  vm.runInNewContext(src("js/core/lazy-bundles.js") + "\nglobalThis.keys = Object.keys(LazyBundles);", sb, { filename: absSrc("js/core/lazy-bundles.js") });
+  assert.deepEqual([...sb.keys], ["create", "live"], "the global carries no door of its own");
+  let live = null;
+  const { ui } = loadSeasonUi(["a"], {}, null, { LazyBundles: { create() {}, live: () => live } });
+  ui.open();   // before game.js made the instance: no throw
+  live = { ensureRouteCss: (id) => flipped.push(id) };
+  ui.open();
+  assert.deepEqual(flipped, ["career"]);
+});
+
+// #16433 m3: focus landed on the next row's ✕, so a second Enter or pad press deleted that round too.
+test("season setup: a second press after ✕ removes nothing, whichever row it was", () => {
+  const ids = ["a", "b", "c"];
+  for (const first of ["A", "B", "C"]) {
+    const { dom, ui, $ } = loadSeasonUi(ids);
+    const rounds = () => +$("ss-summary").textContent.split(" ")[0];
+    const press = (label) => $("ss-cal").querySelectorAll("button").findLast((b) => b.getAttribute("aria-label") === label).click();
+    dom.document.createElement("div").appendChild($("ss-title"));
+    ui.open();
+    press(`Remove — ${first}`);
+    assert.equal(rounds(), 2);
+    assert.doesNotMatch(dom.document.activeElement.getAttribute("aria-label"), /^Remove/);
+    dom.document.activeElement.click();
+    assert.equal(rounds(), 2, `a second press after removing ${first} deletes no round`);
+  }
+  const { dom, ui, $ } = loadSeasonUi(["a", "b"]);
+  ui.open();
+  $("ss-cal").querySelectorAll("button").findLast((b) => b.getAttribute("aria-label") === "Remove — A").click();
+  assert.equal(dom.document.activeElement, $("ss-back"), "one round left: BACK, never APPLY, which would save the calendar");
 });
 
 test("season setup: 2026 REAL marks its sprint rounds, and each round toggles", () => {

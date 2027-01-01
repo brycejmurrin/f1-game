@@ -1892,6 +1892,33 @@ test("the host stops relaying a rival that has gone quiet instead of stamping it
   net.stop();
 });
 
+test("the host relays nothing for a guest it has not heard, then its real pose and brakes (#16477)", () => {
+  const G = poseG(4);
+  const net = netOf(G);
+  const ss = { a: stateSession(), b: stateSession() };
+  assert.equal(net.start({ role: "host", session: ss.a,
+    sessions: Object.entries(ss).map(([id, session]) => ({ id, session })), peers: [{ id: "a" }, { id: "b" }] }).ok, true);
+  const seen = (s, id) => s.states.flatMap((p) => p.cars).filter((c) => c.id === id);
+  const run = (from, n, feedB) => {
+    let t = from;
+    for (let k = 0; k < n; k++, t += 50) {
+      ss.a.feed(t - 30, 1, { ...lapPose(100 + k), brakeDemand: 1 }, t - 10);
+      if (feedB) ss.b.feed(t - 30, 2, lapPose(200 + k), t - 10);
+      G.netNow = t; net.tick(t);
+    }
+    return t;
+  };
+  const t = run(10_000, 20, false);
+  assert.deepEqual(seen(ss.a, 2), [], "b has not spoken: the host's own guess at its pose stays home");
+  assert.ok(seen(ss.b, 1).length > 10, "a, heard, is relayed");
+  assert.equal(seen(ss.b, 1).at(-1).braking, true, "with the brakes it sent");
+  run(t, 20, true);
+  const b = seen(ss.a, 2);
+  assert.ok(b.length > 10, "b is relayed once it has spoken");
+  assert.ok(b.every((c) => c.s >= 199 && c.s < 225), `only real poses: ${b.map((c) => c.s)}`);
+  net.stop();
+});
+
 test("poseRemote samples the spline once per pose: the world position's sample feeds the yaw (perf hunt 9)", () => {
   const G = poseG(3);
   const orig = globalThis.Tracks.sample;
@@ -2762,9 +2789,9 @@ test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, an
   s.deliver("lap", { lap: 4, time: 90, best: 90, code: guestCar.code, fin: 197, pen: 5, pw: "track limits" });
   assert.equal(guestCar.finished, true);
   const adopted = () => { net.adoptOwnerPenalties(G.cars); return [guestCar.penalty, guestCar.penaltyWhy]; };
-  assert.equal(guestCar.penalty, 0, "the owner's word waits for endRace, never edits the live car");
+  assert.equal(guestCar.penalty, 5, "the owner's word counts as it arrives: finishDelay holds the race open for it (#16372 n2)");
   assert.deepEqual(net.ownerPenalty(hostCar), null, "the host's own car is its own ledger");
-  assert.deepEqual(adopted(), [5, "track limits"], "endRace adopts the owner's ledger before classify");
+  assert.deepEqual(adopted(), [5, "track limits"], "endRace adds it no second time");
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: -1, invalid: true });   // the host takes 4 LAPs a window; net-wire-schema pins the other bounds
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: 0, invalid: true });
   assert.deepEqual(adopted(), [5, "track limits"], "an invalid or smaller report never lowers it (the rest of pen's bounds: net-wire-schema)");

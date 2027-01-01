@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { argGate, emitAll, isMain, ROOT } from "./gen-lib.mjs";
 import { splitFrontmatter } from "../lib/frontmatter.mjs";
+import { hostText } from "./gen-cursor-agents.mjs";
 
 export const SRC_DIR = ".claude/agents";
 export const OUT_DIR = ".codex/agents";
@@ -74,11 +75,14 @@ Return DONE or PARTIAL with base, changed files, evidence, omitted checks and ne
 
 export const PREAMBLE = [
   "Codex note: this role is generated from the Claude Code card `.claude/agents/<name>.md`. Its Claude",
-  "frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in",
+  "frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in",
   "this body are the whole contract: where it says read-only, never edit, write or delete a file, and run",
   "no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the",
   "Claude spellings; use the same MCP server's tool under Codex's name.",
 ].join("\n");
+
+/** How a Codex card says to load a deferred MCP tool, in place of Claude's ToolSearch. */
+export const TOOL_LOADER = "the host's tool discovery for";
 
 /** One `key: value` scalar from the card's frontmatter ("" when absent). */
 export function fmScalar(fm, key) {
@@ -107,7 +111,7 @@ export function renderToml(name, srcText, opts = {}) {
   const description = fmScalar(fm, "description");
   if (cardName !== name) throw new Error(`${SRC_DIR}/${name}.md: frontmatter name "${cardName}" is not "${name}"`);
   if (!description) throw new Error(`${SRC_DIR}/${name}.md: no description`);
-  const text = body.replace(/^\n+/, "").replace(/\s+$/, "");
+  const text = hostText(body, TOOL_LOADER).replace(/^\n+/, "").replace(/\s+$/, "");
   if (!text) throw new Error(`${SRC_DIR}/${name}.md: empty body (Codex refuses a blank developer_instructions)`);
   const instructions = opts.instructions ?? (PREAMBLE.replace("<name>", name) + "\n\n" + text);
   const source = opts.instructions ? GEN : `${SRC_DIR}/${name}.md`;

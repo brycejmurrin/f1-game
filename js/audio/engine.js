@@ -26,13 +26,8 @@ var GameAudio = (function () {
   let engA = null, engB = null, engC = null;     // saw, saw, square (synth fallback)
   let engFilter = null, engGain = null;
   let limOsc = null, limGain = null;               // rev-limiter gate (audio-thread)
-  // TOP-GEAR LIMITER FADE. The chop is a SHIFT cue — at the top of gears 1-7 it
-  // says "shift now", and there it never fades. In top gear there is no gear to
-  // shift into: a car pinned at top speed sat on the ignition cut for the whole
-  // straight and the only way to stop the hammering was to lift. So in top gear
-  // the cut plays LIM_HOLD s at full depth (you still hear that you are at the
-  // limit), then fades over LIM_FADE s to a steady note held at the limiter.
-  // Any dip below the gate or a downshift re-arms it. Clocked off ctx time.
+  // TOP-GEAR LIMITER FADE. The chop is a shift cue in gears 1-7. In top gear it
+  // holds LIM_HOLD s, then fades over LIM_FADE s. A dip or downshift re-arms it.
   const LIM_HOLD = 0.5, LIM_FADE = 0.5;
   let limSince = null;                             // ctx time the top-gear cut began, or null
   let limPitch = null;                             // the same square into the core's detune: the cut's pitch sag
@@ -70,17 +65,8 @@ var GameAudio = (function () {
   // Circuit reverb nodes. The venue choice, generated IR and its cache: js/audio/venue.js.
   let convolver = null, revSend = null, revReturn = null;
 
-  /* EVERY other pool in this tree is mobile-tiered — debris 48/16, marbles
-   * 16/6, furniture 24/12, the livery atlas 1024/512/256, even MUSIC_CACHE 2/1
-   * — and audio must be too: a ~1.5 s stereo ConvolverNode is among the most
-   * expensive nodes WebAudio has, and it is fed the engine PLUS four rival
-   * voices, each a looping BufferSource + biquad + gain + StereoPanner running
-   * whether or not a rival is near enough to hear. On an iPhone already at
-   * 27.6 fps the full graph starves the device into a crash that is CPU
-   * contention, so it leaves no OOM strike and no context-loss marker to find.
-   *
-   * Device, not GRAPHICS preset: lowTier() is GLX.isMobile, so a phone set to
-   * HIGH (when fps is often already bad) keeps the light graph. */
+  /* Mobile-tiered like the other pools: a ~1.5 s stereo ConvolverNode plus four
+   * rival voices starves an iPhone. Device, not GRAPHICS preset (GLX.isMobile). */
   function lowPower() {
     return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;   // engine eval already needs GameAudioSignal
   }
@@ -659,8 +645,7 @@ var GameAudio = (function () {
     // place, the new near-0 clock stays under them and BRAKE CUE is mute for
     // as long as the old context had run (#6886 row 3).
     cues.reset();   // signal.resetContext() is createCtx's (once per rebuild)
-    dbgAnalyser = null;    // ctx-bound; stopEngine() nulls it but this path inlines its own teardown,
-                            // so centroidHz() (tests/tools only) would read a dead node on the closed ctx
+    dbgAnalyser = null;    // inlined teardown: centroidHz() (tests only) would read a dead node on the closed ctx
     // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1). The sub-osc and reverb are built
     // only on the sample core / off a phone: a kept sub-osc re-start()s on the closed context, killing the engine (#11006 G351).
     lastGearSeen = NaN; kerbLive = false; subOctOsc = subOctGain = convolver = revSend = revReturn = null;
@@ -697,7 +682,8 @@ var GameAudio = (function () {
       // the music / engine restarts below land on the context it would replace.
       lc.servePendingDeviceRebuild();
       resumeIfNeeded();
-      if (resumeMusic !== null && resumeMusic === soundtrack.musicPlaybackGeneration()) soundtrack.resumeMusic(soundtrack.lastTrack());
+      const owed = soundtrack.takeOwed();
+      if (owed || (resumeMusic !== null && resumeMusic === soundtrack.musicPlaybackGeneration())) soundtrack.resumeMusic(soundtrack.lastTrack());
       if (resumeEngine !== null && resumeEngine === engineActionGeneration) tryStartEngineGraph("visibility resume");
       if (resumeRain) startRain();
       resumeMusic = resumeEngine = null; resumeRain = false;
@@ -1820,36 +1806,30 @@ var GameAudio = (function () {
     }
   }
 
+  const idleRpm = () => (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM) || 5000;
+  const maxRpm = () => (typeof PhysicsConsts !== "undefined" && PhysicsConsts.MAX_RPM) || 15000;
   function revOf(player) {   // 0..1 of the rev range
-    const idle = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM) || 5000;
-    const max = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.MAX_RPM) || 15000;
+    const idle = idleRpm(), max = maxRpm();
     return clamp01(((player.rpm || idle) - idle) / Math.max(1, max - idle));
   }
 
-  // THE GRID IDLES. startRaceBody starts the engine with engGain at 0 and only
-  // setEngine opens it; update()'s countdown branch returns before the race
-  // block, so without this the car was silent through the lamps and slammed in
-  // at LIGHTS OUT. Stationary (speed 0) keeps wind and whine gated. game.js
-  // calls this on the countdown return; `_audioParamStep` still gates it.
+  // THE GRID IDLES. Countdown returns before the race setEngine block.
   function setGridIdle(player, opts) {
     { const p = ev(); if (p) p.setFieldArmed(false); }   // countdown: field contact stays silent
     const o = opts || {};
     if (!player || o.soundOn === false || o.step === false) return;
     const rev = revOf(player), a = _gridArg;   // one record rewritten in place (the _scrubArg pattern): this runs every countdown step
     a.wet = !!o.wet; a.energy = player.energy ?? 1; a.ersDeploy = player.ersDeploy ?? 0.5;
+    a.powertrain = player.tyreBaseMods?.drive;   // an F2, F3 or GT idles at its own pitch (#16306)
     setEngine(rev, 0, false, 0, player.gear, a); { const p = ev(); if (p && p.gridPass) p.gridPass(player); }
   }
   const _gridArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0, deploy: 0, energy: 1, ersDeploy: 0.5 };
 
-  // INSTANT REPLAY (pause menu). tickBody's paused branch returns before the
-  // race block that feeds setEngine/setRivals, so a scrubbed replay played in
-  // silence and every car's rpm stayed pinned at the pause frame. game.js calls
-  // feedReplayScrub on that return every paused frame and hands over its own
-  // pure gear/rpm helpers (naturalGear, rpmFor stay the one source of revs), so
-  // the replay note is the live note at the replayed speed. Leaving the scrub
-  // (back on the pause menu) silences engine + rivals once; setPaused calls
-  // resetReplayScrub so a resume never inherits that one-shot.
-  let _scrubWas = false, _scrubGear = null, _scrubRpm = null;
+  // INSTANT REPLAY. Paused tickBody returns before the race audio block, so
+  // game.js feeds feedReplayScrub every paused frame. Leaving the scrub silences
+  // once; setPaused calls resetReplayScrub so a resume never inherits that.
+  let _scrubWas = false, _scrubGear = null, _scrubRpm = null, _scrubVTop = null, _scrubVoice = null;
+  const _driveCar = { speed: 0, gear: 1 };   // what a class drive reads, never the live car: its gear is the paused one
   const _ersArg = { t: 0, deploy: 0, energy: 1, brake: 0, ax: 0, speed: 0, layerOn: true, ersOn: true,
     boost: false, otOn: false, boostTune: 1, partBias: 1, harvestTune: 1 };
   const _skidQ = { gain: 0, hz: 0, lfo: 0 }, _kerbArg = { t: 0, onKerb: false, speed01: 0, vTopMps: 85, sfxOn: true, level: 1, pitch: 1 };
@@ -1861,11 +1841,20 @@ var GameAudio = (function () {
     if (!_scrubGear || !_scrubRpm || !cars) return;
     for (const c of cars) {
       const v = Math.max(0, c.speed || 0);
-      c.rpm = _scrubRpm(_scrubGear(v), v);
+      c.rpm = scrubRpm(c, scrubGear(c, v), v);
     }
   }
+  // A replay stores no gear. Class cars take drive.gear (not autoGear).
+  const scrubDrive = (c) => (_scrubVoice && _scrubVTop && _scrubVoice.drive(c)) || null;
+  function scrubGear(c, v) { const d = scrubDrive(c); return d ? d.gear(v, _scrubVTop()) : _scrubGear(v); }
+  function scrubRpm(c, gear, v) {
+    const d = scrubDrive(c);
+    if (!d) return _scrubRpm(gear, v);
+    _driveCar.speed = v; _driveCar.gear = gear;
+    return d.rpm(_driveCar, _scrubVTop(), idleRpm(), maxRpm());
+  }
   function resetReplayScrub() { _scrubWas = false; }
-  function feedReplayScrub(player, scrubbing, cars, gearOf, rpmFor, rivalAudio, isWet, vTop) {
+  function feedReplayScrub(player, scrubbing, cars, gearOf, rpmFor, rivalAudio, isWet, vTop, voiceOf) {
     if (!player) return;   // SOUND off or no car: leave everything as it is
     if (!scrubbing) {
       if (_scrubWas) {
@@ -1877,13 +1866,17 @@ var GameAudio = (function () {
     }
     _scrubWas = true;
     if (typeof gearOf === "function" && typeof rpmFor === "function") { _scrubGear = gearOf; _scrubRpm = rpmFor; }
+    _scrubVTop = vTop; _scrubVoice = voiceOf || null;
     syncReplayRpms(cars);
     if (!engineOn) startEngine();
-    const gear = _scrubGear ? _scrubGear(Math.max(0, player.speed || 0)) : (player.gear || 1);
+    const gear = _scrubGear ? scrubGear(player, Math.max(0, player.speed || 0)) : (player.gear || 1);
     _scrubArg.wet = _scrubSfx.wet = isWet();
     _scrubArg.deploy = player.deploying ? 1 : 0; _scrubArg.energy = player.energy ?? 1; _scrubArg.otOn = player.otT > 0;
     _scrubArg.ersDeploy = player.ersDeploy ?? 0.5; _scrubArg.regen = player.ersRegen ?? 0.5;
     _scrubArg.throttle = player.throttleDemand ?? 0; _scrubArg.brake = player.brakeDemand ?? 0;   // applyPose put the recorded pedals on the car
+    const d = scrubDrive(player);
+    _scrubArg.powertrain = d || undefined; _scrubArg.manual = voiceOf ? voiceOf.manual() : undefined;
+    _scrubArg.spool = d && d.turbo ? clamp01(1.7 * player.rpm / maxRpm()) * _scrubArg.throttle : 0;
     // Surface and slide come from the recorded row: the live car keeps the paused frame's.
     const row = typeof ReplayBuf !== "undefined" ? ReplayBuf.audioPose(player) : null;
     const off = row ? row.offroad > 0.5 : !!player.offroad;

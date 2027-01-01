@@ -13,6 +13,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { realCareer } from "../helpers/real-career.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -295,7 +296,7 @@ test("Trophy Cabinet omits redundant dash prefixes and uses a paragraph for empt
 
 // #16090: rollover moves career.results into career.tally; the real rollover is driven in career-round2.test.mjs.
 test("race facts add the closed seasons' tally to this season's results", () => {
-  const { L, store } = load();
+  const { L, store } = load(null, { Career: realCareer().Career });
   const races = (career) => host(L.collect(store, { career }).races);
   assert.deepEqual(races({ tally: { wins: 1, podiums: 2 }, results: [{ p: 1 }, { p: 9 }, { p: 2, dnf: "engine" }] }),
     { wins: 2, podiums: 4, finishes: 2, points: 6 }, "a classified DNF keeps its place, as the tally counts it");

@@ -1,0 +1,1 @@
+New: an optional grouped Home menu. Settings › APPEARANCE › Home menu › Grouped sorts the buttons into Next action, Challenges, Play, Explore, Build and Utilities, with CONTINUE and RACE as the two big buttons. It is off until you turn it on.

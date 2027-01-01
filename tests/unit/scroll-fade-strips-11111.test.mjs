@@ -19,6 +19,7 @@ const STRIPS = [
   '#trackdesigner [data-role="mode-bar"] > .td-chips',
   '.cs-liv-editor [role="tablist"]',
   "#htp-contents", "#cg-contents", "#ch-contents",   // #13409
+  '[data-as="preview-toolbar"] > :first-child',   // #16458
 ];
 
 /** Flat rule list of a stylesheet: [{ prelude, decls: {prop: value} }].
@@ -82,6 +83,15 @@ test("a [data-sf-strip] gets a wider sideways fade and no vertical axis", () => 
   assert.equal(decl(list, "[data-sf-strip]", "overflow-y"), "hidden", "[data-sf-strip] pins overflow-y: hidden");
 });
 
+test("#16458: the appearance preview row clips its y axis only where it scrolls", () => {
+  const list = rules(read("css/appearance-studio.css"));
+  const row = '#appearance-studio [data-as="preview-toolbar"] > [data-as="segment"]:first-child';
+  const compact = '#pmsettings-inner[data-density="compact"] ' + row;
+  assert.equal(decl(list, row, "overflow"), "visible", "a wrapping row is no scroller, strip tag or not");
+  assert.equal(decl(list, compact, "overflow-x"), "auto");
+  assert.equal(decl(list, compact, "overflow-y"), "hidden", "no vertical axis on the sideways row");
+});
+
 test("ScrollFade queries the three strips and tags only them [data-sf-strip]", () => {
   const queried = [];
   const classes = new Map();
@@ -91,6 +101,7 @@ test("ScrollFade queries the three strips and tags only them [data-sf-strip]", (
     isConnected: true, closest: () => null, matches: (sel) => strip && STRIPS.every((s) => sel.includes(s)),
     classList: { toggle: (c, on) => classes.set(id + "." + c, !!on) },
     setAttribute: (a, v) => attrs.set(id + "." + a, v),
+    querySelector: () => null, getBoundingClientRect: () => ({ left: 0, right: 200, width: 200 }),
     style: { setProperty() {}, removeProperty() {} },
   });
   const nav = mk("nav", true), pane = mk("pane", false);

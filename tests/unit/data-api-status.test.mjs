@@ -10,6 +10,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { makeStorage, makeStorageFaults } from "../helpers/storage-faults.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const apiSource = (await Promise.all(["api-transport", "api"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n")
@@ -1108,6 +1109,7 @@ test("export Download: the ZIP holds the JSON then one map per circuit, with CRC
     },
   });
   // export.js saves through DataTabUtils.saveBlob (js/data/tab-utils.js)
+  seedNativeDownload(context);
   vm.runInContext(await readFile(new URL("../../js/data/tab-utils.js", import.meta.url), "utf8") + ";globalThis.DataTabUtils=DataTabUtils", context, { filename: absSrc("js/data/tab-utils.js") });
   vm.runInContext(exportSrc + ";globalThis.DataExport=DataExport", context);
   const wrap = await context.DataExport.create({ el: (t, c, x) => new El(t, c, x), clear() {}, isOpen: () => true }).loadExport();

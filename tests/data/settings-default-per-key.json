@@ -200,6 +200,7 @@
     "homeScene": "static",
     "backgroundMotion": "ambient",
     "homeCamera": "side",
+    "homeMenu": "classic",
     "garageLook": "flood",
     "crewLook": "pitstop",
     "garageMood": "shipped",

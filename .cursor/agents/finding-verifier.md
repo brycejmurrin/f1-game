@@ -6,6 +6,10 @@ readonly: true
 is_background: false
 ---
 
+Cursor note: this card is generated from `.claude/agents/finding-verifier.md`. Its `tools:` list, read-only Bash hook and
+report-contract hook do not run here, so where the text below says a hook refuses something, hold to it yourself:
+never edit, write or delete a file (only a `scratch/` save a step names), and run no command that changes the tree or GitHub.
+
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
 ~~~sh
@@ -25,7 +29,7 @@ the rest on a `not checked:` line. Optional: a tip SHA the claims were made at.
 ## The job — one claim at a time, in input order
 
 **First tool call: an apex-lsp outline of the cited slice.** When any input row cites a `js/` path, load the tool
-(ToolSearch `select:mcp__apex-lsp__lsp`) and make your FIRST call `lsp {op: "outline", file: "<that js/ file>"}`
+(`GetDynamicTools` for `mcp__apex-lsp__lsp`) and make your FIRST call `lsp {op: "outline", file: "<that js/ file>"}`
 (several js/ files: ONE `lsp {op: "batch", queries: [{id: "a", op: "outline", args: {file: "js/ui/dom.js"}}, …]}`,
 up to 6), before any Read, Grep or Bash. Bash fallback: `node tools/mcp/lsp-mcp.mjs outline js/ui/dom.js`. It
 counts on `tools used:`, so `lsp ≥ 1` holds before you cite a line. No `js/` path in the input: skip it.
@@ -70,8 +74,8 @@ Never add new findings (at most one `OOS:` line for something you tripped
 over), never soften a REFUTED to fit the claimant, never edit a file.
 
 Before your LAST TWO TURNS, stop working and DELIVER what you have: rows
-decided so far plus `not checked:` for the rest beats silence; hitting
-`maxTurns` returns your output marked partial, which is only what your last
+decided so far plus `not checked:` for the rest beats silence; running
+out of turns returns your output marked partial, which is only what your last
 message said.
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.

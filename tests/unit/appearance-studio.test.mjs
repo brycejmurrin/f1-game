@@ -1367,3 +1367,15 @@ test("every spacing rule of the preview card reads --preview-density (#15556)", 
   assert.ok(spaced.length >= 8, `found ${spaced.length} spacing declarations`);
   assert.deepEqual(spaced.filter(d => !d.includes("var(--preview-density, 1)")), []);
 });
+
+test("Home menu is standard until chosen, and looks saved before it leave it alone (#16462)", () => {
+  assert.equal(load().studio.homeMenu(), "classic");
+  assert.equal(load({ homeMenu: "sideways" }).studio.homeMenu(), "classic");
+  const { studio, body, values } = load({ homeMenu: "grouped" });
+  assert.equal(studio.homeMenu(), "grouped");
+  const old = plain(studio.snapshot()); delete old.homeMenu;
+  for (const clean of [studio.normalizeProfiles, body.normalizeProfiles])
+    assert.equal("homeMenu" in clean([{ id: "old", name: "Old", values: old }])[0].values, false, "an old look does not claim Standard");
+  for (const { id } of body.PRESETS) { assert.equal(studio.applyPreset(id), true); assert.equal(values.homeMenu, "grouped", id + " keeps the Home order"); }
+  studio.reset("home"); assert.equal(studio.homeMenu(), "classic", "Home's own reset covers it");
+});

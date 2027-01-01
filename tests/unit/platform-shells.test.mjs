@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const realRequire = createRequire(import.meta.url);
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -207,6 +208,7 @@ function shareCard(native) {
     URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} }, Log: { warn() {} },
     document: { createElement: () => ({ click() { sb.clicked = true; }, remove() {} }), body: { appendChild() {} } },
     ShareCardLayout: {}, NativeDownload: native });
+  seedNativeDownload(sb);
   vm.runInContext(readFileSync(join(ROOT, "js/share/share-card.js"), "utf8"), sb, { filename: absSrc("js/share/share-card.js") });
   return { ShareCard: vm.runInContext("ShareCard", sb), sb };
 }

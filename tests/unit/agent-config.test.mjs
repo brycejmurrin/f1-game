@@ -1107,3 +1107,13 @@ test("#15017: pr-reviewer, session-reader and deploy-research card recipes match
   }
   assert.deepEqual(misses, []);
 });
+
+test("#16053: the handoff, launch-template and follow-up lines state what the fleet caps and the tool do", () => {
+  const { caps, compactStop } = JSON.parse(read("tests/data/fleet-roles.json")).context;
+  const has = (rel, want) => read(rel).replace(/\s+/g, " ").split(want).length > 1;
+  assert.deepEqual({
+    sentinelCompacts: has(".claude/skills/handoff/SKILL.md", "sentinel otherwise compacts in place"), // it rotates: rotation.md §Threshold
+    templateCap: has(".claude/skills/dispatcher/references/orchestrator-brief.md", ` STOP AT: compaction ${compactStop.worker} (fallback ${caps.worker}) `),
+    steerIsAFlag: has("docs/AGENT-SURFACE.md", "`tools/ci/cursor-agents.mjs followup` sends it only with `--delivery steer`"),
+  }, { sentinelCompacts: false, templateCap: true, steerIsAFlag: true });
+});

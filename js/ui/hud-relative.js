@@ -1,5 +1,5 @@
 /* Opt-in RELATIVE HUD. Road position selects two neighbours each side of the player,
- * including lapped cars. Signed gaps use arc distance over max(speed, 0.26 * vTop),
+ * including lapped cars; in a friend race one more row keeps the nearest friend. Signed gaps use arc distance over max(speed, 0.26 * vTop),
  * smoothed per row until its car changes. Lap markers carry both text and colour.
  * The 10 Hz HUD tick builds rows inside #hud-rel the first time they can be shown. */
 const HudRelative = (function () {
@@ -7,7 +7,7 @@ const HudRelative = (function () {
   /** HudReadouts.inPit (loads first, tools/manifest.cjs); false in a bare unit load without it. */
   const inPit = (c) => typeof HudReadouts !== "undefined" && HudReadouts.inPit(c);
 
-  const AHEAD = 2, BEHIND = 2, ROWS = AHEAD + 1 + BEHIND, SELF = AHEAD;
+  const AHEAD = 2, BEHIND = 2, FRIEND = AHEAD + 1 + BEHIND, ROWS = FRIEND + 1, SELF = AHEAD;
   const EMA = 0.3;
 
   /** Metres car `os` is in FRONT of `ps` on a lap of `total`, in (-total/2, total/2]. */
@@ -37,17 +37,21 @@ const HudRelative = (function () {
   for (let i = 0; i < ROWS; i++) rows.push({ car: null, rel: 0, laps: 0, self: i === SELF });
   const _ac = [null, null], _ad = [0, 0], _bc = [null, null], _bd = [0, 0];
 
+  let friendAt = -1;   // the slot showing the nearest friend (car.human), FRIEND for the extra row, -1 for none
   /** Fill `out` (ROWS slots, default the module's own) with the road
-   *  neighbours of `player`: [ahead 2, ahead 1, player, behind 1, behind 2].
+   *  neighbours of `player`: [ahead 2, ahead 1, player, behind 1, behind 2], then the nearest
+   *  friend when no slot on show has them (`nearest`: only the direct neighbours are on show).
    *  Retired cars are skipped. Returns how many neighbours were found. */
-  function select(cars, player, total, out) {
+  function select(cars, player, total, out, nearest) {
     out = out || rows;
+    let friend = null, fd = 0;
     _ac[0] = _ac[1] = _bc[0] = _bc[1] = null;
     const n = cars ? cars.length : 0;
     for (let i = 0; i < n; i++) {
       const o = cars[i];
       if (!o || o === player || o.retired) continue;
       const d = relDist(player.s, o.s, total);
+      if (o.human && !o.local && (!friend || Math.abs(d) < Math.abs(fd))) { friend = o; fd = d; }
       if (d > 0) {
         if (!_ac[0] || d < _ad[0]) { _ac[1] = _ac[0]; _ad[1] = _ad[0]; _ac[0] = o; _ad[0] = d; }
         else if (!_ac[1] || d < _ad[1]) { _ac[1] = o; _ad[1] = d; }
@@ -61,6 +65,9 @@ const HudRelative = (function () {
     put(out[SELF], player, 0, player, total);
     put(out[3], _bc[0], _bd[0], player, total);
     put(out[4], _bc[1], _bd[1], player, total);
+    friendAt = friend ? FRIEND : -1;
+    for (let i = 0; friend && i < FRIEND; i++) if (out[i].car === friend && inDetail(i, nearest)) friendAt = i;
+    put(out[FRIEND], friendAt === FRIEND ? friend : null, fd, player, total);
     return (_ac[0] ? 1 : 0) + (_ac[1] ? 1 : 0) + (_bc[0] ? 1 : 0) + (_bc[1] ? 1 : 0);
   }
   function put(r, car, d, player, total) {
@@ -104,13 +111,24 @@ const HudRelative = (function () {
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("rel");
   const compact = () => typeof HudElements !== "undefined" && !!HudElements.compactRelative?.();
   // A detail preference is separate from the rows temporarily dropped to clear a control.
-  const inDetail = (i, nearest) => !nearest || (i > 0 && i < ROWS - 1);
+  const inDetail = (i, nearest) => !nearest || i === FRIEND || (i > 0 && i < FRIEND - 1);
   /** The same team-colour memo js/ui/hud.js teamCss keeps on the team entry. */
   function teamCss(G, t) {
     if (!t || !G.cssCol) return "";
     const rev = G.store ? G.store.rev : 0;
     if (t._cssColor == null || t._cssRev !== rev) { t._cssColor = G.cssCol(Teams.ink(t)); t._cssRev = rev; }
     return t._cssColor;
+  }
+  let friendTop = false;   // the extra row leads the card while the friend is ahead, and closes it while behind
+  /** The extra row's place, and the friend's row as the one a compact card (HudLayout) keeps. */
+  function placeFriend() {
+    if (friendAt < 0) return;
+    const el = built[friendAt].el, top = rows[FRIEND].rel > 0;
+    if (friendAt === FRIEND && top !== friendTop) { friendTop = top; if (top) root.prepend(el); else root.append(el); }
+    if (root.hasAttribute?.("data-col-compact") && !el.hasAttribute("data-col-row")) {
+      for (const r of built) r.el.removeAttribute("data-col-row");
+      el.setAttribute("data-col-row", "");
+    }
   }
   function hideAll() { if (root && !root.hidden) root.hidden = true; }
 
@@ -124,14 +142,15 @@ const HudRelative = (function () {
     if (b && (b.classList.contains("hud-prof-minimal") || b.classList.contains("hud-bcam") || b.classList.contains("bc-on"))) return;
     if (!root && !build()) return;
     if (root.hidden) root.hidden = false;
-    select(cars, player, track.total, rows);
+    const nearest = compact();
+    select(cars, player, track.total, rows, nearest);
+    placeFriend();
     const energyMode = typeof HudRelEnergy !== "undefined" && G.rivalEnergyIntel != null
       ? HudRelEnergy.cleanMode(G.rivalEnergyIntel) : "coarse";
     // The host never sends a battery level: on any other phone in a friend race car.energy is only the starting value (#16476).
     const np = G.netPlay, unknown = !!np?.active?.() && np.role() !== "host";
     const paintEnergy = energyMode !== "off" && !unknown && typeof HudRelEnergy !== "undefined";
     const vFloor = Math.max(player.speed || 0, (G.vTop ? G.vTop() : PaceMath.V_FALLBACK) * 0.26);
-    const nearest = compact();
     for (let i = 0; i < ROWS; i++) {
       const r = rows[i], dom = built[i], c = last[i], car = inDetail(i, nearest) ? r.car : null;
       if (!car) { if (!dom.el.hidden) dom.el.hidden = true; c.who = null; smWho[i] = null; continue; }
@@ -240,6 +259,7 @@ const HudRelative = (function () {
     if (!isOn()) return "off" + clearSig();
     let k = (nearest ?? compact()) ? "near" : "full";
     for (let i = 0; i < ROWS; i++) k += rows[i].car ? "1" : "0";
+    if (friendAt >= 0) k += "f" + friendAt;   // the row fitRows never drops
     const w = doc.defaultView || (typeof window !== "undefined" ? window : null);
     // GameHud's cached viewport: a live innerWidth read after the tick's writes
     // forces a layout on mobile Chrome (#1395, #2151).
@@ -278,7 +298,17 @@ const HudRelative = (function () {
   function fitRows() {
     // A measured fit stripped HudLayout's clearance (below): re-place the readouts from
     // this slide, so STRATEGY never keeps a spot chosen around a stale REL (HUD SIZE 150 → 100 swap).
-    if (fitRowsNow() && typeof HudLayout !== "undefined") HudLayout.clearReadouts?.();
+    if (fitRowsNow() && typeof HudLayout !== "undefined") {
+      HudLayout.clearReadouts?.();
+      // No room for six rows (a radio call on a phone): the farther outer neighbour goes, not the whole card but the friend.
+      for (let n = 0; n < 2 && friendAt === FRIEND && root.hasAttribute?.("data-col-compact"); n++) {
+        const i = [0, 4].filter((k) => !built[k].el.hidden).sort((a, b) => Math.abs(rows[b].rel) - Math.abs(rows[a].rel))[0];
+        if (i == null) break;
+        built[i].el.hidden = dropped[i] = true;
+        root.removeAttribute("data-col-compact");   // a compact card looks the same with or without row i: HudLayout would skip the pass
+        HudLayout.clearReadouts?.();
+      }
+    }
     geoSeen = built ? geoKey() : null;   // the fitted geometry the 1 Hz net compares against
   }
   function fitRowsNow() {
@@ -380,6 +410,7 @@ const HudRelative = (function () {
     let shown = 0;
     for (let i = 0; i < ROWS; i++) if (!built[i].el.hidden) shown++;
     for (let k = 0; k < order.length && shown > 2 && root.scrollHeight > root.clientHeight + 1; k++) {
+      if (order[k] === friendAt) continue;
       const dom = built[order[k]];
       if (dom && !dom.el.hidden) { dom.el.hidden = true; dropped[order[k]] = true; shown--; }
     }
@@ -415,5 +446,5 @@ const HudRelative = (function () {
     return fitKey();   // the re-fit's clearance pass can change what the key reads
   }
   // Test seams (read only by tests/unit): ROWS, relDist, lapsApart, lapText, rowLabel.
-  return Object.freeze({ ROWS, SELF, relDist, lapsApart, select, fmtGap, lapText, rowLabel, tick, fitRows, refit, fitKey, rows, phoneStackMap });
+  return Object.freeze({ ROWS, SELF, FRIEND, relDist, lapsApart, select, fmtGap, lapText, rowLabel, tick, fitRows, refit, fitKey, rows, phoneStackMap });
 })();

@@ -17,6 +17,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { careerRecord } from "../helpers/real-career.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { hubCareer, hubState, loadCareerUi } from "../helpers/career-ui-vm.mjs";
 
@@ -56,7 +57,7 @@ function load({ playerPts = 10, free = false } = {}) {
     AMBITION: [{ key: "expected", name: "WHAT THEY ASK", delta: 0 }],
     slotsCalls: 0,
     slots: (fl) => { Career.slotsCalls++; return !fl || fl === "driver" ? [slot] : []; },
-    usedCount: (fl) => (!fl || fl === "driver" ? 1 : 0), slot: () => ({ flavour: "driver", i: 0 }),
+    usedCount: (fl) => (!fl || fl === "driver" ? 1 : 0), ...careerRecord, slot: () => ({ flavour: "driver", i: 0 }),
     firstFree: () => 1, active: () => true, data: () => career, load: () => career, state: () => state,
     conflicted: () => false, seasonDone: () => false, freeMoney: () => free, partsCount: () => ({ owned: 27, total: 224 }), grant() {}, slotRevision: () => 1,
     objective: () => ({ type: "mate" }), objectiveLabel: () => "Beat your team-mate",

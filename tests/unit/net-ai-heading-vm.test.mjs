@@ -66,6 +66,56 @@ test("the host sends each AI car's drawn heading: road-aligned on the grid, its 
   } finally { g.close(); }
 });
 
+// #16477 m1 + m4: updateCar skips a net-owned car, so its arc and its stop's clock never moved here.
+test("a guest's net-owned cars carry the bend they drive, and a stop counts down between messages", async () => {
+  const g = await createGame({ carMeshes: false });
+  try {
+    await g.race("redbull", "day", "dry");
+    const G = g.G, { Tracks, NetSnapshot } = g.sandbox, P = G.player, total = G.track.total;
+    let deliver = null;
+    const ses = Object.assign(fakeSession([]), { onSnapshot(fn) { deliver = fn; return this; } });
+    assert.equal(G.netPlay.start({ role: "guest", session: ses }).ok, true, "net guest session must start");
+    g.apex.go();
+    const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const rivals = G.cars.filter((c) => c !== P), friend = rivals.find((c) => c.human), ai = rivals.find((c) => !c.human);
+    assert.ok(friend && ai, "a friend and a host AI car");
+    friend.steerVis = 0.8;   // a stand-in AI's last steer
+    let now = 100000, base = 0, bends = 0, straights = 0, same = 0, near = 0;
+    const V = 50, tangent = (s) => { Tracks.sample(G.track, s, smp); return Math.atan2(smp.t[0], smp.t[2]); };
+    for (let f = 0; base < total - 60; f++) {
+      now += 1000 / 60; base += V / 60;
+      if (f % 3 === 0) deliver(NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(Math.round(now), rivals.map((c) => {
+        const s = base + (c === friend ? 20 : 0);
+        return { id: G.wireId(c), car: { s, x: 0, head: tangent(s), speed: V, gear: 5, lap: 1 } };
+      }))), now);
+      G.netPlay.tick(now); g.step(1);
+      if (f < 60) continue;
+      for (const c of [friend, ai]) {
+        assert.equal(G.netPlay.owns(c), true);
+        // The road's own turn over the 12 m around the car (+ = left, as Tracks.curvature); steady road only.
+        const turn = (s) => wrap(tangent(s + 6) - tangent(s - 6)) / 12, k = turn(c.s), k0 = turn(c.s - 8), k1 = turn(c.s + 8);
+        if (Math.min(Math.abs(k0), Math.abs(k), Math.abs(k1)) > 0.008 && k0 * k > 0 && k1 * k > 0) {
+          assert.ok(Tracks.curvature(G.track, c.s) * k > 0, "the road's own sign for a left turn");
+          bends++; if (c.kCur * k > 0) same++; if (Math.abs(c.kCur - k) < 0.4 * Math.abs(k)) near++;
+        } else if (Math.max(Math.abs(k0), Math.abs(k), Math.abs(k1)) < 2e-4) {
+          straights++; assert.ok(Math.abs(c.kCur) < 2e-3, `straight road at ${c.s | 0} m, arc ${c.kCur}`);
+        }
+      }
+    }
+    assert.ok(bends > 50 && straights > 50, `the lap has both: ${bends} bends, ${straights} straights`);
+    assert.equal(same, bends, "the arc turns the way the road does, every tick");
+    assert.ok(near > 0.9 * bends, `and by its size on ${near} of ${bends} ticks`);
+    assert.equal(friend.steerVis, 0, "no stale steer is added to it");
+
+    friend.pitState = "box"; friend.pitT = 2;
+    g.step(30);
+    assert.ok(Math.abs(friend.pitT - 1.5) < 0.02, `half a second with no message, the clock reads ${friend.pitT}`);
+    g.step(120);
+    assert.equal(friend.pitT, 0, "never below 0");
+    assert.equal(friend.pitState, "box", "its owner says when it leaves");
+  } finally { g.close(); }
+});
+
 // #16343 m2: a guest never timed an AI car, so a lapped guest's laps to go ignored an AI leader.
 test("the host times its AI for the guest: a lapped guest counts to the AI leader's flag, and owns no false fastest lap", async () => {
   const load = async (role, laps, onLap) => {

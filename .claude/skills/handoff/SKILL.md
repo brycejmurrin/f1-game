@@ -11,7 +11,7 @@ A new session starts with no memory and an unfetched branch, so the hand-off
 carries everything it needs. Never write a `HANDOFF` file to the repo root: a
 cold clone cannot see it.
 
-The cap is the brief's `STOP AT: [start+]<N>k` line (or env `APEX_CTX_SOFT`/`APEX_CTX_HARD`, D-060); `.claude/hooks/context-cap.py` advises against it and refuses
+The cap is the brief's `STOP AT: compaction <n>` line (`compact-resume.mjs` stops it there) or `STOP AT: [start+]<N>k` line (or env `APEX_CTX_SOFT`/`APEX_CTX_HARD`, D-060); `.claude/hooks/context-cap.py` advises against the `k` form and refuses
 spawns over the hard cap. A session without a brief has no cap: hand off when the user asks or the context is long.
 On Codex, a thread owns one lane (status questions go to `pr-board`): offer a paste-ready
 fresh-thread prompt after the 6th compaction or a topic change. Before idling, write the follow-up prompts into the PR's Hand-off block. Name no model or messaging route the host
@@ -66,8 +66,8 @@ Endings by audience (steps 1–2 are shared):
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; workers died on one and lost uncommitted
   work, #5844): in the fewest calls, NOW: commit WIP, push, one `gh-body … --head --set 'next: …'`; then end without
   arming a check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.
-- **Orchestrator ending** (a rotation on a lineage need; an orchestrator or sentinel otherwise compacts in place,
-  D-068): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
+- **Orchestrator ending** (a rotation on a lineage need; it otherwise compacts in place, D-068; a sentinel never
+  does, it rotates): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
 
 A hunt or survey session ends one way: skill `steward` `references/labels.md` §Hunt and survey output (issues; no docs
 PR unless the brief names one). With no PR, its hand-off (`next:`, the prompt's facts) goes in the staging issue body

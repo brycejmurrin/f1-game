@@ -41,6 +41,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -166,4 +167,106 @@ test("#13930: the data hub tab strip is one of the horizontal strips this guards
   const data = blocks(fs.readFileSync(path.join(CSS, "data.css"), "utf8"));
   const hub = data.filter((b) => /(^|,\s*)\.dh-tabs$/.test(b.prelude) && /overflow-x:\s*auto/.test(b.body));
   assert.equal(hub.length, 1, "the base .dh-tabs rule is a horizontal scroller");
+});
+
+/* #16458 m1: the SELECTED tab is never off the end of its row. The real scroll-fade.js runs over a 300px strip of
+ * 100px tabs that mark their choice the way the screen does, and hears only the attributes it asked to observe. */
+const PREVIEW = '[data-as="preview-toolbar"] > :first-child';
+function stripRig({ matches, mark, count, on, tagged = false }) {
+  let observed = null, timers = [];
+  const attrs = new Set(tagged ? ["data-sf-strip"] : []);
+  const tabs = Array.from({ length: count }, (_, i) => ({
+    attrs: { [mark]: String(i === on) }, closest: (sel) => strip.closest(sel),
+    getBoundingClientRect: () => ({ left: i * 100 - strip.scrollLeft, right: i * 100 + 100 - strip.scrollLeft, width: 100 }),
+  }));
+  const strip = {
+    id: "", scrollHeight: 40, clientHeight: 40, scrollWidth: count * 100, clientWidth: 300, scrollTop: 0, scrollLeft: 0,
+    isConnected: true, closest: (sel) => (sel.includes(matches) ? strip : null), matches: (sel) => sel.includes(matches),
+    setAttribute: (a) => attrs.add(a), hasAttribute: (a) => attrs.has(a),
+    querySelector: (sel) => tabs.find((t) => Object.entries(t.attrs).some(([k, v]) => v === "true" && sel.includes(k))) || null,
+    getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }),
+    classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} },
+  };
+  let notify = null;
+  const win = { addEventListener() {} };
+  const ctx = {
+    Log: { info() {} }, window: win,
+    ResizeObserver: class { observe() {} unobserve() {} },
+    MutationObserver: class {
+      constructor(fn) { this.fn = fn; }
+      observe(el, o) { if (el === strip) { observed = o; notify = this.fn; } }
+      disconnect() {}
+    },
+    document: {
+      readyState: "complete", addEventListener() {}, getElementById: () => null,
+      querySelectorAll: (sel) => (sel.includes(matches) ? [strip] : []),
+    },
+    getComputedStyle: () => ({ overflowY: "hidden", overflowX: "auto", paddingRight: "0" }),
+    setTimeout: (fn) => timers.push(fn), clearTimeout() {},
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  const rel = "js/ui/scroll-fade.js";
+  vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: path.join(ROOT, rel) });
+  const run = () => { const q = timers; timers = []; q.forEach((fn) => fn()); };
+  run();
+  return {
+    strip,
+    paint: () => win.ScrollFade.paintAll(),
+    run,
+    select(i, settle = true) {
+      tabs.forEach((t, j) => { t.attrs[mark] = String(i === j); });
+      if (observed && (observed.attributeFilter || []).includes(mark)) {
+        notify([{ type: "attributes", attributeName: mark, target: tabs[i] }]);
+        if (settle) run();
+      }
+    },
+    inView(i) {
+      const r = tabs[i].getBoundingClientRect();
+      return r.left >= 0 && r.right <= 300;
+    },
+  };
+}
+
+test("#16458: the livery editor opened on HELMET shows the HELMET tab", () => {
+  const r = stripRig({ matches: ".cs-liv-editor", mark: "aria-selected", count: 10, on: 9 });
+  assert.equal(r.inView(9), true, `HELMET is inside its row (scrollLeft ${r.strip.scrollLeft})`);
+});
+
+test("#16458: the appearance preview shows its last tab, and an earlier one again when it is re-picked", () => {
+  const r = stripRig({ matches: PREVIEW, mark: "aria-pressed", count: 9, on: 0 });
+  assert.equal(r.strip.scrollLeft, 0, "HOME is in view: the row stays put");
+  r.select(8);
+  assert.equal(r.inView(8), true, "the last tab is inside its row");
+  r.select(0);
+  assert.equal(r.inView(0), true, "going back to an earlier tab shows it again");
+  r.select(8);
+  assert.equal(r.inView(8), true, "and the last tab a second time");
+});
+
+test("#16458: the Track Designer's pressed mode is shown too", () => {
+  const r = stripRig({ matches: '[data-role="mode-bar"]', mark: "aria-pressed", count: 6, on: 5 });
+  assert.equal(r.inView(5), true, `the pressed mode is inside its row (scrollLeft ${r.strip.scrollLeft})`);
+});
+
+test("#16458: a finger panning the row is not pulled back to the selected tab", () => {
+  const r = stripRig({ matches: ".cs-liv-editor", mark: "aria-selected", count: 10, on: 9 });
+  r.strip.scrollLeft = 120;
+  r.paint();
+  r.select(9);   // the same tab painted again is not a change
+  assert.equal(r.strip.scrollLeft, 120, "the pan stands until another tab is selected");
+});
+
+test("a swipe right after a tab tap stands: the reveal comes with the tap, not with the later repaint", () => {
+  const r = stripRig({ matches: ".cs-liv-editor", mark: "aria-selected", count: 10, on: 0 });
+  r.select(9, false);
+  assert.equal(r.inView(9), true, "the tapped tab is in view before any timer runs");
+  r.strip.scrollLeft = 350;   // the player swipes while the coalesced repaint is still queued
+  r.run();
+  assert.equal(r.strip.scrollLeft, 350, "the queued repaint leaves the swipe alone");
+});
+
+test("#16458: the data hub's own strip is left to hub.js", () => {
+  const r = stripRig({ matches: ".dh-tabs", mark: "aria-selected", count: 9, on: 8, tagged: true });
+  assert.equal(r.strip.scrollLeft, 0, "ScrollFade does not pan a strip that pans itself");
 });

@@ -485,8 +485,76 @@ test("drizzle, rain and storm reseeds reuse one tier-cap buffer", () => {
   }
 });
 
+const PARTICLES_SRC = fs.readFileSync(path.join(ROOT, "js/fx/particles.js"), "utf8");
+// The shower without the stopped-car boost (#16464 m2): the same source with REST_GAIN at 0.
+const NO_REST_SRC = PARTICLES_SRC.replace(/REST_GAIN = [\d.]+/, "REST_GAIN = 0");
+
+test("a stopped car's rain is longer, brighter and denser streaks with no more drops; race speed is untouched (#16464 m2)", () => {
+  const shower = (src, metresPerFrame, { snow = false, rainOpacity = 1 } = {}) => {
+    const rng = makeRng(0x16464), calls = [];
+    const ctx = vm.createContext({
+      Float32Array, Uint8Array, Array, Object, Math: Object.assign(Object.create(Math), { random: () => rng.unit() }),
+      LightTune: { LT: { rainCount: 200, drizzleCount: 0.3, rainStreak: 1, rainWind: 0.18, windDir: 30, rainSpeed: 1, rainOpacity } },
+    });
+    seedLog(ctx);
+    const P = vm.runInContext(src + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
+    P.init({ mobileTier: false, drawParticles: (data, floats) => calls.push(Float32Array.from(data.subarray(0, floats))) });
+    if (snow) P.rainIntensity({ count: 1, speed: 0.2, len: 1, alpha: 1, snow: true });
+    P.rainSeed(false); P.rainShow(true);
+    const frames = [];
+    for (let f = 0; f < 6; f++) { P.rainUpdate(1 / 30, [100 + f * metresPerFrame, 5, -30], 1); calls.length = 0; P.draw(); frames.push(calls.length); }
+    const last = calls.at(-1), quads = [];
+    // floats 2..4 position, 5..7 colour, 9 alpha; the quad's two ends are its corners with y -1 and y +1
+    for (let p = 0; p < last.length; p += 60) quads.push(last.subarray(p, p + 60));
+    const len = (q) => { let m = 0; for (let v = 10; v < 60; v += 10) m = Math.max(m, Math.hypot(q[v + 2] - q[2], q[v + 3] - q[3], q[v + 4] - q[4])); return m; };
+    const mean = (f) => quads.reduce((a, q) => a + f(q), 0) / quads.length;
+    return { last, draws: frames.at(-1), n: quads.length, len: mean(len), alpha: mean((q) => q[9]), lit: mean((q) => q[6]), maxAlpha: Math.max(...quads.map((q) => q[9])) };
+  };
+  assert.notEqual(NO_REST_SRC, PARTICLES_SRC, "the gain is where the baseline looks for it");
+  const was = shower(NO_REST_SRC, 0), parked = shower(PARTICLES_SRC, 0);
+  assert.ok(parked.n > 50, "the parked field draws");
+  assert.ok(parked.len > 2 * was.len, `longer (${was.len.toFixed(2)} -> ${parked.len.toFixed(2)} m)`);
+  assert.ok(parked.alpha > 1.5 * was.alpha, `denser (${was.alpha.toFixed(2)} -> ${parked.alpha.toFixed(2)})`);
+  assert.ok(parked.lit > 1.5 * was.lit, "brighter");
+  assert.equal(parked.draws, was.draws, "no extra draw call");
+  assert.ok(parked.n <= 200, "no more drops than the seeded count");
+  assert.ok(shower(PARTICLES_SRC, 0, { rainOpacity: 1.9 }).maxAlpha <= 1, "the boost never lifts a source alpha past 1");
+  const lens = [0, 0.1, 0.25, 0.4, 0.5, 1].map((v) => shower(PARTICLES_SRC, v).len);
+  assert.ok(lens.every((l, i) => !i || l > 0.85 * lens[0] && (i > 4 || l < 1.15 * lens[0])), `no length pulse on the way from rest to 15 m/s (${lens.map((l) => l.toFixed(2))})`);
+  const same = (a, b, label) => assert.ok(Buffer.from(a.last.buffer).equals(Buffer.from(b.last.buffer)), label);
+  same(shower(PARTICLES_SRC, 0.5), shower(NO_REST_SRC, 0.5), "15 m/s and up draws the old bytes");
+  same(shower(PARTICLES_SRC, 2.5), shower(NO_REST_SRC, 2.5), "75 m/s draws the old bytes");
+  same(shower(PARTICLES_SRC, 0, { snow: true }), shower(NO_REST_SRC, 0, { snow: true }), "parked flakes are unchanged");
+});
+
+test("the stopped-car boost holds through a pause, a cut and a teleport, and never reaches the snow (#16464 m2)", () => {
+  const uploads = [], P = make(uploads);
+  const tick = (dt, x, cut = false) => { P.rainUpdate(dt, [x, 5, 0], 1, 0, cut); uploads.length = 0; P.draw(); return Math.max(...uploads.at(-1).data.filter((_, i) => i % 10 === 6)); };
+  P.rainSeed(false); P.rainShow(true);
+  tick(1 / 30, 0);
+  const parked = tick(1 / 30, 0);
+  assert.ok(parked > 1.5 * 0.78, `parked rain is brightened (${parked})`);
+  assert.equal(tick(0, 0), parked, "a pause holds the parked look");
+  assert.equal(tick(1 / 30, 0, true), parked, "a cut holds it");
+  assert.equal(tick(1 / 30, 500), parked, "a teleport holds it");
+  tick(1 / 30, 502);
+  const fast = tick(1 / 30, 504);
+  assert.ok(Math.abs(fast - 0.78) < 1e-6, `60 m/s is the plain rain colour (${fast})`);
+  assert.equal(tick(0, 504), fast, "a pause at speed does not flash the parked look");
+  // Park in rain, then snow: the first flake fill carries nothing over from the rain.
+  const firstSnow = (park) => {
+    const ups = [], Q = make(ups, { seed: 7 });
+    Q.rainSeed(false); Q.rainShow(true);
+    for (let i = 0; i < 3; i++) { Q.rainUpdate(1 / 30, [park ? 0 : i * 2, 5, 0], 1); Q.draw(); }
+    Q.rainIntensity({ count: 1, speed: 0.2, len: 1, alpha: 1, snow: true }); Q.rainSeed(false);
+    Q.rainUpdate(1 / 30, [0, 5, 0], 1); ups.length = 0; Q.draw();
+    return Math.max(...ups.at(-1).data.filter((_, i) => i % 10 === 9));
+  };
+  assert.ok(firstSnow(true) <= 0.5 * 0.25 / 0.33 + 1e-6, "flake alpha is the seeded range, not the rain boost");
+});
+
 test("seeded smoke, flares and rain keep the same upload bytes", () => {
-  const run = () => {
+  const run = (src = PARTICLES_SRC) => {
     const uploads = [];
     const lt = { rainCount: 8, drizzleCount: 0.3, rainStreak: 1, rainWind: 0, windDir: 0, rainSpeed: 1, rainOpacity: 1, rainShearWind: 0.9, rainShearLen: 2 };
     const rng = makeRng(0xd117);
@@ -496,7 +564,7 @@ test("seeded smoke, flares and rain keep the same upload bytes", () => {
       LightTune: { LT: lt },
     });
     seedLog(ctx);
-    const P = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/fx/particles.js"), "utf8") + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
+    const P = vm.runInContext(src + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
     P.init({
       mobileTier: false,
       drawParticles(data, floats, additive, dirty) {
@@ -526,7 +594,9 @@ test("seeded smoke, flares and rain keep the same upload bytes", () => {
   // shower to its own stream: every smoke and flare quad of all 24 frames is
   // byte-identical to the shared-stream digest 2712992901 (scratch compare,
   // seed 0xd117), and the streaks match on latch frames and hold between them.
-  assert.equal(hash, 2226776056);
+  // #16464 m2 then changed the slow-camera frames only: with its gain at 0 the old digest still stands.
+  assert.equal(run(NO_REST_SRC), 2226776056);
+  assert.equal(hash, 1419753752);
 });
 
 test("armPrime: each blend group with nothing to draw submits one zero-size, zero-alpha particle from its own buffer, once (#5387)", () => {

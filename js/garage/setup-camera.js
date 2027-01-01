@@ -292,13 +292,14 @@ function stepDriveOut(held = false) {
 // with the car's speed as it rolls, a chirp of wheelspin as it pulls away. Its
 // own start/stop, so the race's startEngine (js/game.js, with its venue) builds
 // a fresh graph exactly as it did before: stopDriveOut always stops this one.
-let _outEngine = false, _outPrev = null;
+let _outEngine = false, _outPrev = null, _outDrive = null;
 // false: a start threw (#12476 R3).
 function driveOutEngine(on) {
   if (on && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.startEngine) {
     try {
       const team = Teams.LIST[G.teamIdx];
       if (GameAudio.setVoice) GameAudio.setVoice(team && team.engine);
+      _outDrive = deps.classOn() && pickCar()?.drive || null;
       GameAudio.startEngine(); _outEngine = true; _outPrev = null;
     } catch (e) { _outEngine = false; Log.warn("audio", "garage engine failed", e); return false; }
   } else if (!on && _outEngine) {
@@ -317,7 +318,7 @@ function driveOutSound(pose, gap) {
   const s01 = Math.min(1, v / 12), rolling = v > 0.2;
   try {
     GameAudio.setEngine(rolling ? 0.22 + 0.35 * s01 : 0.12, 0, false, s01 * 0.2, 1,
-      { throttle: rolling ? 0.45 : 0, brake: 0, slip: 0, wet: false });
+      { throttle: rolling ? 0.45 : 0, brake: 0, slip: 0, wet: false, powertrain: _outDrive });
     if (GameAudio.setSkid) GameAudio.setSkid(rolling && v < 2.5 ? 0.35 : 0, false);
   } catch (_) { /* audio is decoration here */ }
 }

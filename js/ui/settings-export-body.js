@@ -605,7 +605,7 @@ function poisonedCareerMoney(raw, flavour) {
   return careerRowReason(flavour, { money: raw.money }) === "nan-money";
 }
 // A slot's own setup sheet (#7937 m1; the save registry's careerSetup.* row) rides with that slot.
-const CAREER_SHEET_RE = /^careerSetup\.(driver|myteam)\.([0-2])\.([A-Za-z0-9_-]{1,64})$/;
+const CAREER_SHEET_RE = new RegExp("^careerSetup\\.(driver|myteam)\\.([0-2])\\.(" + SaveMigrate.SETUP.TEAM_ID + ")$");
 // Clean-room fix 70: the season save, licence badges and daily history travel in the career
 // file too, under CareerBackup's envelope names, so a player with no career still backs them up.
 // `records` is CareerBackup's pass-through extra (#6478 row 11).
@@ -1131,12 +1131,8 @@ function create(G) {
       const index = sections.length;
       button.onclick = () => selectSection(index);
       button.onkeydown = (event) => {
-        let next;
-        if (event.key === "ArrowRight") next = (index + 1) % choices.length;
-        else if (event.key === "ArrowLeft") next = (index - 1 + choices.length) % choices.length;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = choices.length - 1;
-        else return;
+        const next = Dom.rovingStep(event, index, choices.length);
+        if (next === null) return;
         event.preventDefault();
         selectSection(next);
         choices[next].focus();

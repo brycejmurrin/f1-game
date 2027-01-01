@@ -516,7 +516,7 @@ const RealReplay = (function () {
       // news, told with the REAL drivers' names. Real team radio is caption-only
       // (docs/DECISIONS.md D-032): nothing of the broadcast audio is fetched or played.
       if (G.raceRadio && G.raceRadio.setWatching) G.raceRadio.setWatching({
-        nameOf: (c) => { const f = run && run.cars.get(c); return f && f.d && typeof RadioLines !== "undefined" ? RadioLines.surname(f.d) : null; },
+        nameOf: (c) => { const f = run && run.cars.get(c); return f && f.d ? (RealRacePace.surnameOf(f.d) || f.d.code || "").toUpperCase() || null : null; },
         paused: () => !!(run && run.paused),
       });
       run.onKey = (e) => onKey(e);

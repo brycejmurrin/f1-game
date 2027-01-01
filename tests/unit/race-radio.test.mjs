@@ -87,6 +87,8 @@ test("a slot that cannot be filled skips the variant rather than saying half a l
   assert.equal(RL.gapText(12.6), "13");
   assert.equal(RL.timeText(92.44), "1:32.4");
   assert.equal(RL.surname({ name: "Lewis Hamilton", code: "HAM" }), "HAMILTON");
+  assert.equal(RL.surname({ name: "Nyck De Vries", surname: "De Vries", code: "DEV" }), "DE VRIES");
+  assert.equal(RL.surname({ name: "Zhou Guanyu", surname: "Zhou", code: "ZHO" }), "ZHOU");
 });
 
 // ── a tiny race the facts and the brain can watch ──────────────────────────
@@ -2148,4 +2150,85 @@ test("#16378: the car a new engine sent to the back gets its own climb call, any
     const has = (key) => RL.POOLS[key].some((tpl) => said.includes(RL.fill(tpl, { a: "C13", pos: 8, grid: 14 })));
     assert.deepEqual([has("tv.engineCharge"), has("tv.charge")], [newEngine, !newEngine], JSON.stringify(said));
   }
+});
+
+// ── VS FRIEND: the friend's stop and trip off (#16444 m1) ───────────────────
+const duelWithField = (extra) => {
+  const mate = car("MAT", 1400, 60, { human: true, ...extra });
+  const r = race({ cars: [mate, car("AAA", 900, 60), car("BBB", 640, 60),
+    car("PLY", 340, 60, { isPlayer: true, local: true, human: true })] });
+  r.step(0.1, 200);
+  return { ...r, mate, about: (re) => r.said.filter((l) => l.msg.includes("MAT") && re.test(l.msg)) };
+};
+
+test("#16444: a friend's pit stop is called once, wherever they are", () => {
+  const r = duelWithField();
+  r.mate.pitState = "lane"; r.step(0.1, 200);
+  r.mate.pitState = "none"; r.step(0.1, 200);
+  assert.equal(r.about(/PIT/).length, 1);
+  const ai = duelWithField({ human: false });
+  ai.mate.pitState = "lane"; ai.step(0.1, 200);
+  assert.equal(ai.about(/PIT/).length, 0, "a far AI car's stop stays quiet");
+});
+
+test("#16444: a friend directly ahead who pits has the normal line only", () => {
+  const r = race({ cars: [car("MAT", 500, 60, { human: true }), car("PLY", 340, 60, { isPlayer: true, local: true, human: true })] });
+  r.step(0.1, 200);
+  const n = r.radio.debug().log.length;
+  r.cars[0].pitState = "lane"; r.step(0.1, 200);
+  assert.deepEqual([...r.radio.debug().log.slice(n).map((l) => l.id).filter((id) => /pit/i.test(id))], ["rivalPit"]);
+});
+
+test("#16444: a friend off the road is called once per trip; a brief run wide and your own trip are not", () => {
+  const r = duelWithField();
+  const off = () => r.about(/OFF/).length;
+  r.mate.offroad = true; r.step(0.1, 8); r.mate.offroad = false; r.step(0.1, 100);
+  assert.equal(off(), 0, "0.8 s wide is not news");
+  r.mate.offroad = true; r.step(0.1, 30);
+  r.mate.offroad = false; r.step(0.1, 10);
+  r.mate.offroad = true; r.step(0.1, 30);
+  r.mate.offroad = false; r.step(0.1, 150);
+  assert.equal(off(), 1, "one trip, one line");
+  r.mate.offroad = true; r.step(0.1, 30); r.mate.offroad = false; r.step(0.1, 150);
+  assert.equal(off(), 2, "a second trip is its own event");
+  r.G.player.offroad = true; r.step(0.1, 100);
+  assert.equal(r.said.filter((l) => /PLY.*OFF/.test(l.msg)).length, 0);
+});
+
+// ── the place that wins the title (#16444 m2) ───────────────────────────────
+/** A last round where titlePlace answers `place()`. */
+function titleRace(place, season = { round: 4 }) {
+  const r = race({ laps: 60 });
+  ctx.SeasonCal = { stage: () => season.stage || "race", rounds: () => 5, titlePlace: place, pointsTable: () => [25], SPRINT_POINTS: [8] };
+  r.G.seasonMode = true; r.G.season = season;
+  r.titles = () => r.said.filter((l) => /CHAMPION/.test(l.msg)).map((l) => /P(\d+)/.exec(l.msg)[1]);
+  return r;
+}
+
+test("#16444: the title place is said once it holds; a flip back and forth is one line, a lasting change a second", (t) => {
+  t.after(() => { delete ctx.SeasonCal; });
+  let place = 2;
+  const r = titleRace(() => place);
+  r.step(0.1, 400);
+  assert.deepEqual(r.titles(), ["2"]);
+  for (let i = 0; i < 20; i++) { place = place === 2 ? 1 : 2; r.step(0.1, 40); }
+  assert.deepEqual(r.titles(), ["2"], "4 s flips over 80 s say nothing new");
+  place = 1; r.step(0.1, 300);
+  assert.deepEqual(r.titles(), ["2", "1"]);
+  r.step(0.1, 1500);
+  assert.deepEqual(r.titles(), ["2", "1"], "and it is not repeated");
+});
+
+test("#16444: no title line when the title is settled, before the last round, in a sprint, or outside a championship", (t) => {
+  t.after(() => { delete ctx.SeasonCal; });
+  for (const [why, place, season] of [["any place wins it", 3], ["none does", 0], ["not the last round", 2, { round: 3 }],
+    ["the sprint leg", 2, { round: 4, stage: "sprint" }]]) {
+    const r = titleRace(() => place, season);
+    r.step(0.1, 600);
+    assert.deepEqual(r.titles(), [], why);
+  }
+  const won = titleRace(() => 1); won.G.cars[0].finished = true; won.step(0.1, 600);
+  assert.deepEqual(won.titles(), [], "a car already home holds P1");
+  const gp = titleRace(() => 2); gp.G.seasonMode = false; gp.step(0.1, 600);
+  assert.deepEqual(gp.titles(), [], "a one-off");
 });

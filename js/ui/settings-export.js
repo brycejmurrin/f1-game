@@ -359,6 +359,7 @@ const SPEC = [
   { k: "homeScene", lane: "json", group: "appearance", def: "static", src: "js/ui/appearance-studio.js", oneOf: ["auto", "garage", "night", "studio", "track", "pitlane", "static", "photo"] },
   { k: "backgroundMotion", lane: "json", group: "appearance", def: "ambient", src: "js/ui/appearance-studio.js", oneOf: ["still", "ambient"] },
   { k: "homeCamera", lane: "json", group: "appearance", def: "side", src: "js/ui/appearance-studio.js", oneOf: ["auto", "hero", "front", "side", "rear"] },
+  { k: "homeMenu", lane: "json", group: "appearance", def: "classic", src: "js/ui/appearance-studio.js", oneOf: ["classic", "grouped"] },
   // GARAGE › GARAGE / CREW / LIGHTING looks (#5023). The readers validate on load too; oneOf mirrors
   // GaragePrims LOOKS, GarageCrew.LOOKS and GarageScene.MOODS (garage bundle is lazy, so the lists are pinned by test).
   { k: "garageLook", lane: "raw", group: "appearance", def: "flood", src: "js/garage/scene-prims.js setLook (GARAGE row)", oneOf: ["stock", "studio", "carbon", "flood", "workshop", "porcelain", "heritage", "endurance", "rainready", "qualify"] },
@@ -558,7 +559,6 @@ const GARAGE_STR_MAX = 64;              // ids, names, enum pills
 // counted and reported by applyGarage (droppedLiveries), never lost quietly.
 const GARAGE_LIVERIES_MAX = Math.floor(GARAGE_MAX_BYTES / 48);
 const SETTINGS_MAX_BYTES = 8 * 1024 * 1024; // Includes legacy backups with expanded time-trial contexts. Checked before f.text() and download.
-const CAREER_BAG_KEYS_MAX = 79;         // 6 slots, the live pointer, 12 setup sheets a slot (#7937)
 const GARAGE_KEYS_MAX = 64;             // entries per parts sheet
 // FIELDS PER LIVERY follow the schema: Liveries.FIELDS had 62 rows against a literal 64, so the next slices' fields
 // would have been dropped silently on import. The margin keeps a hostile file bounded without a cap to maintain.
@@ -586,7 +586,7 @@ function liveryEnumOk(k, v) {
 // what the last two commits removed from this codebase; a wrong colour from a
 // hand-corrupted file is the cheaper failure.
 function cleanLivery(l) {
-  if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+  if (!isObj(l)) return null;
   if (typeof l.id !== "string" || l.id.length > GARAGE_STR_MAX || !rgb3(l.c1) || !rgb3(l.c2)) return null;
   const out = { id: l.id, c1: clamp01(l.c1), c2: clamp01(l.c2) };
   if (typeof l.name === "string") out.name = l.name.slice(0, GARAGE_STR_MAX);
@@ -635,7 +635,7 @@ function garageValue(k, v) {
     // {category: optionId}: scalar values only (ids are strings), bounded. NOT clamped to Parts.BUDGET here (lobby.js does
     // that for a PEER): the shipped garage itself is over budget (10 of its 11 team sheets cost
     // 675-2000 against 780) and RESET GARAGE re-applies it through this door.
-    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+    if (!isObj(v)) return undefined;
     const out = {};
     let n = 0;
     for (const c of Object.keys(v)) {
@@ -649,7 +649,7 @@ function garageValue(k, v) {
   }
   if (k.indexOf("setup.") === 0 || k.startsWith("carDesign.")) {
     // SetupTune and the model profile editor validate each field on read.
-    return v && typeof v === "object" && !Array.isArray(v) && JSON.stringify(v).length <= 4096 ? v : undefined;
+    return isObj(v) && JSON.stringify(v).length <= SaveMigrate.SETUP.CHARS_MAX ? v : undefined;
   }
   // THE FOUR SINGLES USED TO KEEP WHATEVER SHAPE THEY ARRIVED IN. The liveries
   // above are shape-checked because "A FILE IS PLAYER INPUT AND THE GARAGE DOES
@@ -663,8 +663,7 @@ function garageValue(k, v) {
   // WRITTEN is already what the dialog could have saved. custom-team.js runs
   // the same repair again at load — this is the door, that is the reader.
   if (k === "customTeam") {
-    const ok = v && typeof v === "object" && !Array.isArray(v)
-      && Array.isArray(v.drivers) && v.drivers.length > 0;
+    const ok = isObj(v) && Array.isArray(v.drivers) && v.drivers.length > 0;
     if (!ok) return undefined;
     return dep.Teams && dep.Teams.sanitizeCustom ? dep.Teams.sanitizeCustom(v) : v;
   }
@@ -750,7 +749,8 @@ const row = (name) => () => { const b = made(); if (b) return b[name](); ready()
 /** What the body reads from this half at eval: one home for the shared gates. */
 const _core = Object.freeze({
   FORMAT, SPEC, isObj, GARAGE_FORMAT, GARAGE_EXCLUDED, isGarageKey, GARAGE_MAX_BYTES, SETTINGS_MAX_BYTES,
-  CAREER_BAG_KEYS_MAX, garageValue, CAREER_FORMAT, CAREER_FLAVOURS, CAREER_SLOT_N, CAREER_EXCLUDED,
+  // 6 slots, the live pointer and every slot's setup sheets (#7937).
+  get CAREER_BAG_KEYS_MAX() { return 7 + 6 * SaveMigrate.SETUP.PER_SLOT; }, garageValue, CAREER_FORMAT, CAREER_FLAVOURS, CAREER_SLOT_N, CAREER_EXCLUDED,
   CAREER_SLOT_RE, isCareerKey, cleanLivery,
 });
 

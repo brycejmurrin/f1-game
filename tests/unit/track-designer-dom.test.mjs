@@ -15,6 +15,7 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const SCREEN_FILES = ["js/editor/followup-tools.js", "js/ui/dom.js", "js/data/settings-defaults.js", "js/ui/scale.js", "js/editor/scenery-preview.js", "js/editor/canvas.js", "js/editor/elev-presets.js", "js/editor/zones.js", "js/editor/profile.js", "js/editor/scenery-panel.js", "js/editor/selection-panel.js", "js/editor/bridge-panel.js", "js/editor/workspace.js", "js/editor/designer-share-card.js", "js/editor/designer.js"];
 
@@ -2340,7 +2341,7 @@ test("CARD: a 640×360 PNG to the share sheet when canShare({files}) allows, els
   assert.deepEqual(native, [["image/png", f.name]]);
   assert.equal(msgText(b), "Card saved as " + f.name);
   // …else an <a download>; a sheet that refuses for any other reason falls back the same way.
-  b.ctx.NativeDownload = { viable: () => false };
+  delete b.ctx.NativeDownload; seedNativeDownload(b.ctx);
   b.ctx.URL = { createObjectURL: () => "blob:card", revokeObjectURL: () => {} };
   const mk = b.dom.document.createElement;
   b.dom.document.createElement = (tag) => { const el = mk(tag); if (String(tag).toLowerCase() === "a") el.click = () => anchors.push([el.href, el.download]); return el; };
@@ -2863,6 +2864,8 @@ test("scenery sections are navigable without edits; paired section placement and
   assert.equal(by("role", "prop-inspector").hidden, true);
   b.dom.dispatch(themes, { type: "keydown", key: "ArrowRight", preventDefault() {} });
   assert.equal(atmosphere.getAttribute("aria-selected"), "true");
+  assert.equal(b.dom.document.activeElement, atmosphere);
+  b.dom.dispatch(atmosphere, { type: "keydown", key: "ArrowLeft", altKey: true, preventDefault() { assert.fail("swallowed Alt+Left, the browser's Back"); } });
   assert.equal(b.dom.document.activeElement, atmosphere);
   objects.click();
   assert.equal(by("role", "prop-inspector").hidden, false);
@@ -3687,6 +3690,10 @@ test("designer tabs link panels and use one tab stop with wrapping arrows, Home 
   key(tabs[2],"Home"); assert.equal(b.dom.document.activeElement,tabs[0]);
   key(tabs[0],"End"); assert.equal(b.dom.document.activeElement,tabs[2]);
   key(tabs[2],"ArrowRight"); assert.equal(b.dom.document.activeElement,tabs[0]);
+  key(tabs[0],"ArrowDown"); assert.equal(b.dom.document.activeElement,tabs[1]);
+  key(tabs[1],"ArrowUp"); assert.equal(b.dom.document.activeElement,tabs[0]);
+  b.dom.dispatch(tabs[0], { type: "keydown", key: "ArrowLeft", altKey: true, preventDefault() { assert.fail("swallowed Alt+Left, the browser's Back"); } });
+  assert.equal(b.dom.document.activeElement, tabs[0]);
   tabs[1].click(); assert.deepEqual(tabs.map(t => t.tabIndex), [-1,0,-1]);
   b.D.close();
 });
