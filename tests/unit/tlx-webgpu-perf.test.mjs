@@ -558,3 +558,112 @@ test("W8: the production draw warm awaits the queued canvas compiles before it s
   const after = src.slice(i, src.indexOf("_gpuSettled(5000)", i));
   assert.match(after, /await post\.warmSettled\(\)/, "warmSettled is awaited between drawWarmStage and _gpuSettled");
 });
+
+/* #16429 m1 — finishing-pass target pixels on the fake-GPU TLX post rig (852×393 CSS, 3× DPR fixed targets).
+ * Counts every quad render during post.present(): width×height per pass and the summed shaded pixels. */
+const PHONE_W = 852, PHONE_H = 393, PHONE_PW = PHONE_W * 3, PHONE_PH = PHONE_H * 3;
+const MAST_LIGHT = [0, 8, 3, 0, 0, 0, 20, 0, -1, 0, 1, 0, 0, 1, 0];
+const OFF = { ssao: 0, contact: 0, godray: 0, bloom: 0, reflect: 0, carReflect: 0, mist: 0, flareMul: 0, lampVol: 0 };
+const TIER_PRESENT = {
+  LOW: { ...OFF, bloom: 0.55, bloomLevels: 2, grLite: true },
+  MEDIUM: { ...OFF, ssao: 0.95, godray: 0.8, lampVol: 0.4, mist: 0.4, bloom: 0.55, bloomLevels: 3, grLite: true, reflect: 0.08 },
+  HIGH: { ...OFF, ssao: 0.95, godray: 0.8, lampVol: 0.4, mist: 0.4, bloom: 0.55, bloomLevels: 0, grLite: false, reflect: 0.15, ssrQuality: 1 },
+};
+
+/** @param {{w:number,h:number}[]} rows */
+function finishHist(rows) {
+  const m = new Map();
+  for (const { w, h } of rows) {
+    const k = `${w}x${h}`;
+    m.set(k, (m.get(k) || 0) + 1);
+  }
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => {
+    const [w, h] = k.split("x").map(Number);
+    return { w, h, n };
+  });
+}
+
+function assertFinishCell(got, expect) {
+  assert.equal(got.total, expect.total, "total shaded target pixels");
+  assert.equal(got.n, expect.n, "pass count");
+  assert.deepEqual(got.hist, expect.hist, "per-target-size pass histogram");
+}
+
+async function measureFinishingPasses(t, tier, scene) {
+  const fg = makeFakeGL(PHONE_PW, PHONE_PH);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  renderer.backend.isWebGPUBackend = true;
+  const rows = [];
+  const render = renderer.render.bind(renderer);
+  renderer.render = (...args) => {
+    const rt = renderer.getRenderTarget();
+    const w = rt ? rt.width : renderer.domElement.width;
+    const h = rt ? rt.height : renderer.domElement.height;
+    rows.push({ w, h });
+    return render(...args);
+  };
+  const identity = new THREE.Matrix4().elements;
+  const shadow = { sunTex: new THREE.DepthTexture(1, 1), S: { enabled: true, lightVP: identity, lampLightVP: identity, lampArmed: false, lampIdx: -1 } };
+  const post = withStore({ "apex26.tlxAoFold": "0", "apex26.tlxFixedTargets": "1" }, () => globalThis.TLXShaders.postChain(THREE, TSL, {
+    renderer, isWebGPU: () => true, isMobile: true,
+    chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow, viz: null, ssrTag: true, softDest: () => null,
+    wantSpatialUpscale: () => false, getPresentSize: () => [PHONE_W, PHONE_H], sceneSamples: 0, userSpatialUpscale: () => false,
+  }));
+  post.resize(PHONE_W, PHONE_H, PHONE_PW, PHONE_PH);
+  t.after(() => { post.dispose(); renderer.dispose(); });
+  const frame = { invProj: identity, proj: identity, invVP: identity, viewProj: identity,
+    eye: [0, 0, 0], sunDir: [0, 1, 0], sunColor: [1, 1, 1], time: 1, cloud: 0,
+    lights: null, upVS: [0, 1, 0] };
+  const opts = { ...TIER_PRESENT[tier] };
+  if (scene === "night") {
+    opts.godray = Math.max(opts.godray || 0, 0.8);
+    opts.lampVol = Math.max(opts.lampVol || 0, 0.4);
+    frame.lights = MAST_LIGHT;
+    frame.sunColor = [0.08, 0.08, 0.12];
+  }
+  if (scene === "wet") {
+    opts.reflect = Math.max(opts.reflect || 0, 0.45);
+    opts.mist = Math.max(opts.mist || 0, 0.35);
+    frame.cloud = 0.35;
+  }
+  post.present(opts, frame);
+  const total = rows.reduce((n, r) => n + r.w * r.h, 0);
+  return { total, n: rows.length, hist: finishHist(rows) };
+}
+
+const FINISH_PIXEL_TABLE = {
+  LOW: {
+    day: { total: 3536226, n: 5, hist: [{ w: 213, h: 98, n: 1 }, { w: 2556, h: 1179, n: 1 }, { w: 426, h: 196, n: 2 }, { w: 852, h: 393, n: 1 }] },
+    night: { total: 3786714, n: 8, hist: [{ w: 213, h: 98, n: 1 }, { w: 2556, h: 1179, n: 1 }, { w: 426, h: 196, n: 5 }, { w: 852, h: 393, n: 1 }] },
+    wet: { total: 3536226, n: 5, hist: [{ w: 213, h: 98, n: 1 }, { w: 2556, h: 1179, n: 1 }, { w: 426, h: 196, n: 2 }, { w: 852, h: 393, n: 1 }] },
+  },
+  MEDIUM: {
+    day: { total: 4063270, n: 13, hist: [{ w: 106, h: 49, n: 1 }, { w: 213, h: 98, n: 2 }, { w: 2556, h: 1179, n: 1 }, { w: 426, h: 196, n: 8 }, { w: 852, h: 393, n: 1 }] },
+    night: { total: 4063270, n: 13, hist: [{ w: 106, h: 49, n: 1 }, { w: 213, h: 98, n: 2 }, { w: 2556, h: 1179, n: 1 }, { w: 426, h: 196, n: 8 }, { w: 852, h: 393, n: 1 }] },
+    wet: { total: 4063270, n: 13, hist: [{ w: 106, h: 49, n: 1 }, { w: 213, h: 98, n: 2 }, { w: 2556, h: 1179, n: 1 }, { w: 426, h: 196, n: 8 }, { w: 852, h: 393, n: 1 }] },
+  },
+  HIGH: {
+    day: { total: 4238312, n: 19, hist: [{ w: 106, h: 49, n: 2 }, { w: 213, h: 98, n: 2 }, { w: 2556, h: 1179, n: 1 }, { w: 26, h: 12, n: 1 }, { w: 426, h: 196, n: 10 }, { w: 53, h: 24, n: 2 }, { w: 852, h: 393, n: 1 }] },
+    night: { total: 4238312, n: 19, hist: [{ w: 106, h: 49, n: 2 }, { w: 213, h: 98, n: 2 }, { w: 2556, h: 1179, n: 1 }, { w: 26, h: 12, n: 1 }, { w: 426, h: 196, n: 10 }, { w: 53, h: 24, n: 2 }, { w: 852, h: 393, n: 1 }] },
+    wet: { total: 4238312, n: 19, hist: [{ w: 106, h: 49, n: 2 }, { w: 213, h: 98, n: 2 }, { w: 2556, h: 1179, n: 1 }, { w: 26, h: 12, n: 1 }, { w: 426, h: 196, n: 10 }, { w: 53, h: 24, n: 2 }, { w: 852, h: 393, n: 1 }] },
+  },
+};
+
+for (const tier of Object.keys(FINISH_PIXEL_TABLE)) {
+  for (const scene of Object.keys(FINISH_PIXEL_TABLE[tier])) {
+    test(`finishing passes target pixels: ${tier} ${scene} at 852x393 3x`, async (t) => {
+      const got = await measureFinishingPasses(t, tier, scene);
+      assertFinishCell(got, FINISH_PIXEL_TABLE[tier][scene]);
+    });
+  }
+}
+
+test("promoting one half-size godray-class pass to full size fails the pixel oracle", () => {
+  const cell = FINISH_PIXEL_TABLE.HIGH.night;
+  const half = cell.hist.find((h) => h.w === 213 && h.h === 98);
+  assert.ok(half, "precondition: a half-res finishing target is pinned");
+  const extra = half.w * half.h * (4 - 1);   // four times the pixels for one pass
+  const bad = { ...cell, total: cell.total + extra };
+  assert.throws(() => assertFinishCell(bad, cell), (e) => e instanceof assert.AssertionError && /total shaded target pixels/.test(e.message));
+});

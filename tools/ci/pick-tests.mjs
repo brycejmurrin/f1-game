@@ -638,6 +638,17 @@ export function standaloneSpecs(files, opts = {}) {
 }
 
 /** The shared UI layer: modules every menu/sheet/settings spec runs through, and the specs that exercise them. */
+/** Idle pipeline churn: renderer / car-draw edits must run the WebGPU steady-state spec (#16429 m3). */
+export const PERF_IDLE_PIPELINE_ROUTES = Object.freeze({
+  spec: "tests/specs/perf-idle-pipeline-churn.spec.js",
+  files: /^js\/render\/three\/|js\/car\/car-draw\.js$/,
+});
+/** @returns {{spec:string,module:string,kind:string}[]} */
+export function perfIdlePipelineSpecs(files) {
+  const hit = files.find((f) => PERF_IDLE_PIPELINE_ROUTES.files.test(f));
+  return hit ? [{ spec: PERF_IDLE_PIPELINE_ROUTES.spec, module: hit, kind: "perf-idle-pipeline-churn" }] : [];
+}
+
 export const SHARED_UI_LAYER = Object.freeze({
   files: /^js\/ui\/(?:dom|modal|setting-row|menu-nav|layers|aria-state|live-region|css-zoom|key-binds|experience|dock-layout|editor-workspace)\.js$/,
   specs: Object.freeze([
@@ -689,6 +700,7 @@ export function extraSpecs(files, opts = {}) {
   const seen = new Map();
   for (const r of standaloneSpecs(files, opts)) if (!seen.has(r.spec)) seen.set(r.spec, { ...r, kind: "loads-module-standalone" });
   for (const r of sharedUiSpecs(files)) if (!seen.has(r.spec)) seen.set(r.spec, { ...r, kind: "shared-ui-layer" });
+  for (const r of perfIdlePipelineSpecs(files)) if (!seen.has(r.spec)) seen.set(r.spec, { ...r });
   for (const r of assetSpecs(files, opts)) if (!seen.has(r.spec)) seen.set(r.spec, { ...r, kind: "names-asset-dir" });
   const selected = new Set(opts.selected || []);
   return [...seen.values()]
