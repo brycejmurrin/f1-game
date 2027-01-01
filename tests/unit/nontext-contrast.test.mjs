@@ -649,6 +649,30 @@ test("LIGHT and SYSTEM-light: the track list's lap record and NIGHT / STREET / C
   assert.deepEqual(bad, []);
 });
 
+test("Circuit Details' NIGHT / STREET / BANKED flags clear 4.5:1 on the panel in dark, LIGHT and SYSTEM-light (#16320)", () => {
+  const sheet = cssRules(read("css/track-detail.css"));
+  const system = tokens.find((r) => r.selector === ':root[data-ui-theme="system"]' && r.context.includes(LIGHT_MQ));
+  const GET = {
+    dark: token,
+    light: (n) => decl(tokens, ':root[data-ui-theme="light"]', n) || token(n),
+    "system-light": (n) => system.decls.get(n) || token(n),
+  };
+  // BANKED is .tdf-flag with its own tint: it paints the base ink.
+  const FLAGS = { NIGHT: [".tdf-flag", ".tdf-flag", "#818cf8"], STREET: [".tdf-street", ".tdf-street", "#f59e0b"], BANKED: [".tdf-flag", ".tdf-banked", "#818cf8"] };
+  const bad = [];
+  for (const [flag, [inkSel, tintSel, dark]] of Object.entries(FLAGS)) {
+    const ink = decl(sheet, inkSel, "color"), tint = decl(sheet, tintSel, "background");
+    assert.deepEqual(resolve(ink), resolve(dark), `${flag} keeps its dark-theme ink`);
+    for (const [theme, get] of Object.entries(GET)) {
+      const paint = (v) => resolve(v, new Set(), get);
+      const ground = over(paint(tint), over(paint("var(--panel)"), paint("var(--bg)")));
+      const r = ratio(paint(ink), ground);
+      if (r < 4.5) bad.push(`${flag} ${theme} ${r.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
 test("LIGHT and SYSTEM-light: car setup's UNLIMITED button (on) clears 4.5:1 through --cs-go (#11970 V3)", () => {
   // The button paints through #carsetup's --cs-go token (#11856), which LIGHT and SYSTEM-light re-point
   // to a dark green; the dark theme keeps #0c8.

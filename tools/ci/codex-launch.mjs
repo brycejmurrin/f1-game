@@ -19,6 +19,7 @@
 // retire requires evidence, also after a start that provably failed: that releases the claim, never the ledger slot.
 // Every orchestrator step needs the newest Codex seat on #8679 to be the caller's: a newer seat or a HANDBACK fences it.
 // Once the draft PR is open, `codex-admission.mjs move --to done --pr <n>` frees the slot; verify still passes after it.
+// reserve and deliver also refuse an issue whose `dependsOn:` names an open issue or PR, or that an open batch lists.
 // Never repeat an uncertain create or delivery.
 // `--status` lists through the gateway and prints one line per task; with `--issue <n>` it maps that issue's live
 // `codex:<task>` claims to their task status.
@@ -35,10 +36,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { REPO, DEPLOY } from "./github-api.mjs";
-import { LAUNCH_SKIP, laneReserved } from "./ready-sweep.mjs";
+import { LAUNCH_SKIP, batchHolders, dependsOnIn, laneReserved, openDeps } from "./ready-sweep.mjs";
 import { claimState, pendingLaunch, refsIssue } from "./open-pr.mjs";
 import { admitArg } from "./brief.mjs";
-import { labelsOf } from "./lib/gh-rows.mjs";
+import { getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { withFooter } from "./lib/write-guard.mjs";
 import { codexHome } from "./vendor-doctor.mjs";
 
@@ -119,8 +120,9 @@ export function defaultBrief(issue) {
   ].join("\n");
 }
 
-/** Why the launch is refused, else null. `issue` the GitHub issue, `comments` its comments, `prs` the open PRs. Pure. */
-export function launchRefusal({ admit, issue, comments = [], prs = [] }) {
+/** Why the launch is refused, else null. `issue` the GitHub issue, `comments` its comments, `prs` the open PRs,
+ *  `open` every open issue and PR: it must hold this issue, or the list is not the whole answer. Pure. */
+export function launchRefusal({ admit, issue, comments = [], prs = [], open = [] }) {
   if (!Number.isFinite(admit)) return "codex-launch refused: admit unreadable: status-board.mjs printed no `admit N` (node tools/ci/orch-restore.mjs writes the board data it needs)";
   if (admit <= 0) return `codex-launch refused: admit ${admit} — no new PR-owning worker this checkpoint (status-board.mjs)`;
   if (!issue || issue.pull_request) return "codex-launch refused: not an issue";
@@ -138,6 +140,12 @@ export function launchRefusal({ admit, issue, comments = [], prs = [] }) {
   if (pr) return `codex-launch refused: open PR #${pr.number} already names #${n}`;
   const { blocking } = claimState(comments, n);
   if (blocking) return `codex-launch refused: #${n} has a live claim by ${blocking.owner}${blocking.url ? ` (${blocking.url})` : ""}`;
+  const numbers = new Set(open.map((i) => Number(i.number)));
+  if (!numbers.has(Number(n))) return `codex-launch refused: the open-issue list does not hold #${n}, so its dependencies and batch are unread`;
+  const deps = openDeps(dependsOnIn(issue.body), numbers);
+  if (deps.length) return `codex-launch refused: #${n} depends on ${deps.map((d) => `#${d}`).join(", ")}, still open`;
+  const batch = batchHolders(open.filter((i) => !i.pull_request)).get(Number(n));
+  if (batch) return `codex-launch refused: #${n} is a member of open batch #${batch}`;
   return null;
 }
 
@@ -150,6 +158,8 @@ export const calls = {
   issue: (n) => ["api", `repos/${REPO}/issues/${n}`],
   comments: (n) => ["api", "--paginate", `repos/${REPO}/issues/${n}/comments?per_page=100`, "--jq", ".[]"],
   prs: () => ["api", "--paginate", `repos/${REPO}/pulls?state=open&per_page=100`, "--jq", ".[] | {number, body}"],
+  // One page per call, each one array: a `--paginate` that stops early would read as a shorter list.
+  list: (p) => ["api", `repos/${REPO}/${p}`, "--jq", "[.[] | {number, body, labels, pull_request}]"],
   post: (n, body) => ["api", "-X", "POST", `repos/${REPO}/issues/${n}/comments`, "-f", `body=${body}`],
   addLabel: (n) => ["api", "-X", "POST", `repos/${REPO}/issues/${n}/labels`, "-f", "labels[]=claimed"],
   dropLabel: (n) => ["api", "-X", "DELETE", `repos/${REPO}/issues/${n}/labels/claimed`],
@@ -200,6 +210,13 @@ export function parseJson(text) {
 const asRows = (value) => Array.isArray(value) ? value : value == null ? [] : [value];
 const firstLine = (s) => String(s || "").trim().split(/\r?\n/)[0].slice(0, 200);
 class StepError extends Error {}
+const OPEN = "issues?state=open";
+/** Every open issue and PR, or a throw: a page that is no list is never read as an empty one. */
+const readOpen = (gh) => getAll((p) => {
+  const json = gh(calls.list(p), "read open issues");
+  if (!Array.isArray(json)) throw new StepError("read open issues returned no list");
+  return { json };
+}, OPEN);
 
 const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const check = (ok, message) => { if (!ok) throw new StepError(message); };
@@ -351,7 +368,7 @@ function session(repo, issue, launch, runtime, gh, log) {
       return;
     }
     const target = gh(calls.issue(issue), "read issue");
-    const why = launchRefusal({ admit: 1, issue: target, prs: asRows(gh(calls.prs(), "read open PRs")) });
+    const why = launchRefusal({ admit: 1, issue: target, prs: asRows(gh(calls.prs(), "read open PRs")), open: readOpen(gh) });
     check(!why && target.number === issue, why || "issue mismatch");
     const brief = v["--brief-file"] ? read(v["--brief-file"]).trim() : defaultBrief(target);
     check(brief, "empty brief");
@@ -453,7 +470,7 @@ export function main(argv, { repo = ledgerRepo(), env = process.env, run = spawn
     }
     if (cap !== null) log(`# --admit ${cap}${cap > 0 ? ": may lower the board's number, never raise it" : " (would refuse)"}`);
     log(shellLine(process.execPath, calls.board()));
-    for (const c of [calls.issue(n), calls.comments(n), calls.prs(), calls.post(n, claimBody(n, "<launch uuid>")), calls.comments(n), calls.addLabel(n)]) log(shellLine(GH, c));
+    for (const c of [calls.issue(n), calls.comments(n), calls.prs(), calls.list(`${OPEN}&per_page=100&page=1`), calls.post(n, claimBody(n, "<launch uuid>")), calls.comments(n), calls.addLabel(n)]) log(shellLine(GH, c));
     log("# gateway: the brief carries the target base; modern Cloud exec has no --branch or --attempts");
     log(shellLine(cloudBin, execArgs(parking(n, "<launch uuid>"))));
     log("# bind only after matching the parked receipt, then deliver once");
@@ -485,7 +502,7 @@ export function main(argv, { repo = ledgerRepo(), env = process.env, run = spawn
     const issue = gh(calls.issue(n), `read #${n}`);
     const comments = gh(calls.comments(n), `read #${n} comments`) || [];
     const prs = gh(calls.prs(), "read open PRs") || [];
-    const why = launchRefusal({ admit, issue, comments: asRows(comments), prs: asRows(prs) });
+    const why = launchRefusal({ admit, issue, comments: asRows(comments), prs: asRows(prs), open: readOpen(gh) });
     if (why) { log(why); return 1; }
     check(issue.number === Number(n), "issue mismatch");
 

@@ -146,6 +146,10 @@ export function launchTouchesGame(issue, byNum) {
   return bodies.some((b) => touchesGame(b));
 }
 
+/** Each open batch's members: member number → the batch issue that holds it. `issues` are the open ones. Pure. */
+export const batchHolders = (issues) => new Map(issues.filter((b) => has(b, "batch"))
+  .flatMap((b) => batchMembers(b.body).map((n) => [n, Number(b.number)])));
+
 const launchSortKey = (issue, byNum) => [
   has(issue, "priority") ? 1 : 0,
   launchSevRank(issue, byNum),
@@ -159,8 +163,7 @@ const launchSortKey = (issue, byNum) => [
  *  Pure. */
 export function launchableReady(issues, prs, repo = REPO, { reserved = false } = {}) {
   const mine = (i) => (reserved ? laneReserved(i) && labelsOf(i).filter((l) => l.startsWith("lane:")).length === 1 : !laneReserved(i));
-  const member = new Set();
-  for (const b of issues) if (has(b, "batch")) for (const n of batchMembers(b.body)) member.add(n);
+  const member = batchHolders(issues);
   // `Refs #n` counts too: open-pr writes it for a batch member, whose PR closes nothing (#10649 1).
   const closed = new Set(prs.flatMap((p) => linkedIssues(p.body, repo)));
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
@@ -273,7 +276,7 @@ export function sweep({ issues, prs, landed, days = 7, dead = new Map() }, tree)
   const ready = issues.filter((i) => !i.pull_request && has(i, "ready"));
   const rows = ready.map((i) => sweepIssue(i, tree));
   const count = (v) => rows.filter((r) => r.verdict === v).length;
-  const member = new Set(issues.filter((b) => has(b, "batch")).flatMap((b) => batchMembers(b.body)));
+  const member = batchHolders(issues);
   const units = [...launchableReady(issues, prs).map((i) => ({ number: Number(i.number), title: String(i.title || "") })),
     ...issues.filter((i) => dead.has(Number(i.number)) && !member.has(Number(i.number)))
       .map((i) => ({ number: Number(i.number), title: String(i.title || ""), deadClaim: dead.get(Number(i.number)) }))];

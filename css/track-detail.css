@@ -185,14 +185,15 @@ body[data-density="compact"] #td-inner[data-shape="wide"] #track-detail-legend {
 #track-detail-flags { display: flex; gap: calc(var(--gap) * 0.5); flex-wrap: wrap; margin: calc(var(--gap) * 0.5) 0 2px; }
 /* READOUTS, not controls: the base flag wore the button recipe verbatim
    (plate fill + plate-line border), so NIGHT read as a tappable chip. The
-   borders go, and the base takes the same indigo tint .trb-night uses in the
-   circuit list — NIGHT means one thing on both screens. */
+   borders go, and the inks are the circuit list's own theme tokens (.trb-night,
+   .trb-street): NIGHT means one thing on both screens. The indigo tint is a
+   step fainter than the list's 0.15, which left dark NIGHT at 4.44:1 (#16320). */
 .tdf-flag {
   font-size: var(--fs-micro); letter-spacing: var(--ls-4); padding: 2px 7px;
   border-radius: var(--r-xs);
-  color: #818cf8; background: rgba(129,140,248,0.15);
+  color: var(--trb-night-ink); background: rgba(129,140,248,0.13);
 }
-.tdf-street { color: #f59e0b; background: rgba(245,158,11,0.08); }
+.tdf-street { color: var(--trb-street-ink); background: rgba(245,158,11,0.08); }
 .tdf-banked { background: rgba(129,140,248,0.08); }
 #sel-preview-map { cursor: pointer; }
 

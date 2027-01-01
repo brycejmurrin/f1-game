@@ -40,7 +40,7 @@ function loadMenuNav({ document, layer, zoom, photoFocus } = {}) {
     window: null,
     document: document || { readyState: "loading", addEventListener() {} },
     Log: { info() {} },
-    getComputedStyle: (el) => ({ overflowY: el._overflowY || "auto", overflowX: el._overflowX || "hidden" }),
+    getComputedStyle: (el) => ({ overflowY: el._overflowY || "auto", overflowX: el._overflowX || "hidden", position: el._position || "static" }),
   };
   ctx.window = ctx;
   ctx.window.UiLayers = { shown: () => true, top: () => layer || null };
@@ -551,4 +551,110 @@ test("MenuNav leaves every arrow, keyboard and pad, to a region that routes them
   }
   for (const key of ["Home", "End", "PageDown", "Enter"]) assert.equal(ownsArrows(inside, key), false, key + " stays MenuNav's");
   assert.equal(ownsArrows({ ...inside, closest: () => null }, "ArrowDown"), false, "outside the region the walker moves");
+});
+
+// #16316: scroll regions MenuNav did not know. PageDown found nothing to page and threw focus to the last control.
+function regionRig(name, { wrap = null, head = 0, headWidth = 300, pad = 0 } = {}) {
+  const dom = makeDom({ readyState: "loading" });
+  const layer = dom.byId("layer"), pane = dom.makeElement(name.startsWith("details") ? "details" : "div");
+  if (name[0] === "#") pane.id = name.slice(1); else pane.className = name.split(".")[1];
+  if (pane.tagName === "DETAILS") pane.setAttribute("open", "");
+  const box = (top, height, left = 20, width = 300) => ({ left, top, right: left + width, bottom: top + height, width, height });
+  const headBtn = dom.makeElement("button", "head-btn"); headBtn._rect = box(0, 40); layer.appendChild(headBtn);
+  layer.appendChild(pane);
+  Object.defineProperty(pane, "clientHeight", { value: 300 });
+  pane.scrollHeight = 2000; pane.scrollTop = 0; pane.getBoundingClientRect = () => box(100, 300);
+  let host = pane;
+  if (wrap) { host = dom.makeElement("div"); Object.assign(host, wrap); pane.appendChild(host); }
+  let tab = null;
+  if (head) {   // a header that sticks to the region's top and covers what scrolls under it
+    const bar = dom.makeElement("div"); bar._position = "sticky"; bar.getBoundingClientRect = () => box(100 + Math.max(0, pad - pane.scrollTop), head, 20, headWidth);
+    tab = dom.makeElement("button", "tab"); tab.getBoundingClientRect = () => box(104, head - 8);
+    bar.appendChild(tab); pane.insertBefore(bar, host === pane ? null : host);
+  }
+  const rows = Array.from({ length: 20 }, (_, i) => {
+    const b = dom.makeElement("button", `row-${i}`); host.appendChild(b);
+    b.getBoundingClientRect = () => box(100 + (headWidth < 300 ? 0 : head) + i * 90 - pane.scrollTop, 40);
+    return b;
+  });
+  const foot = dom.makeElement("button", "foot-btn"); foot._rect = box(420, 40); layer.appendChild(foot);
+  const nav = loadMenuNav({ document: dom.document, layer });
+  const key = (k) => { const e = { key: k, preventDefault() { this.defaultPrevented = true; } }; nav.onKeyDown(e); return !!e.defaultPrevented; };
+  const wheel = (target) => { let used = false; nav.onWheel({ target, deltaY: 100, deltaMode: 0, clientX: 100, clientY: 20, preventDefault() { used = true; } }); return used; };
+  return { dom, layer, pane, host, rows, tab, foot, headBtn, nav, key, wheel, at: () => dom.document.activeElement.id };
+}
+
+test("#16316: the shell marks Career's body and the garage camera drawer as scroll regions", () => {
+  const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  for (const id of ["cr-body", "cs-cam-panel"]) {
+    const tag = shell.match(new RegExp(`<div\\b[^>]*\\bid="${id}"[^>]*>`))[0];
+    assert.ok(/class="([^"]*)"/.exec(tag)?.[1].split(" ").includes("scroll-y"), `#${id} carries .scroll-y`);
+  }
+});
+
+for (const name of ["div.scroll-y", "div.td-rail", "div.dh-split-L", "div.dh-split-R", "details.ew-tools"])
+  test(`#16316: page keys page ${name} by just under a screenful and keep focus in view`, () => {
+    const r = regionRig(name);
+    r.rows[0].focus();
+    assert.equal(r.key("PageDown"), true);
+    assert.equal(r.pane.scrollTop, 270, "90 % of the region, not a jump to the last control");
+    assert.equal(r.at(), "row-3", "focus is the first row wholly in view");
+    r.key("End"); assert.equal(r.at(), "row-19", "End stays in the region, not the foot");
+    r.pane.scrollTop = 1700;
+    assert.equal(r.wheel(r.rows[19]), false, "a region at its end keeps the wheel");
+    assert.equal(r.pane.scrollTop, 1700);
+  });
+
+test("#16316: a stacked Career .pane that only spills (overflow visible) does not stand in for #cr-body", () => {
+  const r = regionRig("div.scroll-y", { wrap: { className: "pane", _overflowY: "visible", scrollHeight: 1804, _client: 1800 } });
+  Object.defineProperty(r.host, "clientHeight", { value: 1800 });
+  r.rows[0].focus(); r.key("PageDown");
+  assert.equal(r.pane.scrollTop, 270); assert.equal(r.at(), "row-3");
+  r.pane.scrollTop = 0;
+  assert.equal(r.wheel(r.headBtn), true, "the wheel over the heading scrolls the body");
+  assert.equal(r.pane.scrollTop, 100);
+});
+
+test("#16316: paired Career keeps its own panes: #cr-body has no box, so the pane with focus pages", () => {
+  const r = regionRig("div.scroll-y", { wrap: { className: "pane", scrollHeight: 2000 } });
+  Object.defineProperty(r.host, "clientHeight", { value: 200 });
+  r.pane.scrollHeight = 300;   // display: contents in the browser
+  r.host.scrollTop = 0;
+  r.rows[0].focus(); r.key("PageDown");
+  assert.equal(r.host.scrollTop, 180); assert.equal(r.pane.scrollTop, 0);
+});
+
+test("#16316: paging under a sticky header moves by the uncovered band and lands on a row clear of it", () => {
+  const r = regionRig("div.td-rail", { head: 50 });
+  r.rows[0].focus(); r.key("PageDown");
+  assert.equal(r.pane.scrollTop, 225, "90 % of the 250 px the header leaves visible: a full 270 would hide a strip unseen");
+  assert.equal(r.at(), "row-3", "not the sticky tab at the region's leading edge");
+  r.pane.scrollTop = 65;
+  r.key("PageDown");   // row-3 now sits at 130..170, under the 50 px header
+  assert.equal(r.pane.scrollTop, 290);
+  assert.equal(r.at(), "row-4", "a row the header covers is not in view");
+  r.pane.scrollTop = 0; r.tab.focus(); r.key("PageDown");
+  assert.equal(r.at(), "tab", "a focused sticky tab stays visible, so it keeps focus");
+});
+
+test("#16316: the first page counts a header that padding still holds off the region's top", () => {
+  const r = regionRig("div.td-rail", { head: 50, pad: 12 });
+  r.rows[0].focus(); r.key("PageDown");
+  assert.ok(r.pane.scrollTop > 200 && r.pane.scrollTop <= 250, `moves no further than the band under the header, got ${r.pane.scrollTop}`);
+});
+
+test("#16316: a sticky column beside the rows covers none of them", () => {
+  const r = regionRig("div.td-rail", { head: 290, headWidth: 100 });
+  r.rows[0].focus(); r.key("PageDown");
+  assert.equal(r.pane.scrollTop, 270);
+  assert.notEqual(r.at(), "row-0", "focus still travels with the page");
+});
+
+test("#16316: the wheel over the Track Designer's map zooms the map and leaves the rail alone", () => {
+  const r = regionRig("div.td-rail");
+  const stage = r.dom.makeElement("div"), canvas = r.dom.makeElement("canvas");
+  stage.className = "td-stage"; stage.appendChild(canvas); r.layer.appendChild(stage);
+  stage._overflowY = canvas._overflowY = "visible";
+  assert.equal(r.wheel(canvas), false, "js/editor/canvas.js owns this wheel");
+  assert.equal(r.pane.scrollTop, 0);
 });
