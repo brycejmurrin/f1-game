@@ -200,8 +200,15 @@ const ApexBridge = (function () {
     let text = m[1];
     try { text = decodeURIComponent(text); } catch (_) { /* a bad escape: read it raw */ }
     const names = text.split(",").map((s) => s.trim()).filter(Boolean);
-    return [...new Set(names.map((n) => (LABS.has(n) || /^fxaaSub\d{1,2}$/.test(n) ? n : "unlisted")))];
+    return knownLabs(names);
   }
+  const knownLabs = (names) => [...new Set(names.map((n) => (LABS.has(n) || /^fxaaSub\d{1,2}$/.test(n) ? n : "unlisted")))];
+  // A benchmark leg as it may be posted: its switches by known name only.
+  const postedLeg = (l) => (l && l.made ? Object.assign({}, l, { made: Object.assign({}, l.made, { labs: knownLabs(l.made.labs || []) }) }) : l);
+  // What tools/perf/bench-compare.mjs reads of a COMPARE run, small enough for one reply.
+  const comparedLeg = (l) => { const { kind, label, state, warmup, api, backend, track, weather, tod, rendererMismatch, fallbackWhy, made } = postedLeg(l);
+    return { kind, label, state, warmup, api, backend, track, weather, tod, rendererMismatch, fallbackWhy, made,
+      steps: (l.steps || []).map(({ id, frames, fps, missedPerMin, spans, quality, renderRate, callbacks }) => ({ id, frames, fps, missedPerMin, spans, quality, renderRate, callbacks })) }; };
 
   // Hello facts: never post invite hashes or unrelated query params (#7490).
   function safeHref() {
@@ -528,9 +535,11 @@ const ApexBridge = (function () {
     if (op === "result") {
       return plan && { test: plan.test, state: plan.state, startedAt: plan.startedAt, finishedAt: plan.finishedAt,
         facts: plan.facts || null, summary: plan.summary || null, scenes: plan.scenes || null,
-        pageLabs: activeLabs() };   // the page answering now: the run itself stores no lab flags
+        mixed: plan.mixed || null, made: (plan.legs || []).map((l) => (l.made ? postedLeg(l).made : null)),
+        legs: plan.test === "compare" ? plan.legs.map(comparedLeg) : undefined,
+        pageLabs: activeLabs() };   // the page answering now; `made` is what each leg ran with
     }
-    if (op === "leg") return plan && plan.legs ? plan.legs[Number(args.i) || 0] || null : null;
+    if (op === "leg") return plan && plan.legs ? postedLeg(plan.legs[Number(args.i) || 0]) || null : null;
     throw new Error("bench.op must be tests, start, stop, status, result or leg");
   }
 

@@ -267,3 +267,14 @@ test("bench-capture keeps legacy calls and distinguishes cumulative renders from
   const end = h.B.legEnd().end;
   assert.deepEqual([end.calls, end.draws, end.renderCallsTotal, end.drawCallsPerFrame], [127, 91, 127, 0]);
 });
+
+test("bench-capture stores the mirror, shadow and finishing timers per step, and calls a GPU time relative on iOS (#16430)", () => {
+  const h = timedCapture(), passMs = { mirror: 1, shadow: 0.5, post: 2 };
+  h.gfx.memState = () => ({ presentMs: 4, passMs });
+  h.B.legStart({}, { gfx: h.gfx });
+  const step = J(h.B.step()), out = J(h.B.legEnd());
+  assert.deepEqual([step.presentMs, step.passMs, out.end.passMs, out.gpu.scale], [4, passMs, passMs, undefined]);
+  const { B } = load({ GpuTestRun: { relativeGpu: () => true } });
+  B.legStart({}, null);
+  assert.equal(J(B.legEnd()).gpu.scale, "relative");
+});

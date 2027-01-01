@@ -142,3 +142,14 @@ test("every __tlx.*State() that answers on a bare scope answers with JSON data",
     assertPlain(v, `${k}()`);
   }
 });
+
+test("memState times the mirror, shadow and finishing passes apart from presentMs, and tlx.js feeds each one (#16430)", () => {
+  const passMs = { mirror: 1.23456, shadow: 0, post: 2 };
+  const { S } = scope({ isWebGPU: () => true, matCache: new Map(), meshPool: [], drawList: { n: 1 }, meshByGeo: new Map(), _dropLater: [], _dropStat: {}, acquireMesh: {}, prunePool: {},
+    partStreams: [], skidStream: {}, lineStream: {}, glowStream: {}, _mirrorStat: {}, _matMissLog: [], _presentMs: 4, _passMs: passMs, _warmStages: {}, _warmHistory: [], _pinnedPipes: new Map(), _geoReg: [], _gpuRecentErrors: [] });
+  const m = TD.create(S).memState();
+  assert.deepEqual([m.presentMs, m.passMs], [4, { mirror: 1.235, shadow: 0, post: 2 }]);
+  const src = rd("js/render/three/tlx.js"), fed = (re) => assert.match(src, re);
+  fed(/renderer\.render\(scene, mirCam\); _passAdd\("mirror"/); fed(/post\.present\(opts, _postF\); _passAdd\("post"/);
+  for (const end of ["shadowEnd", "carShadowEnd", "lampShadowEnd", "lampStaticEnd"]) fed(new RegExp("shadowSys\\." + end + "\\(\\); _passAdd\\(\"shadow\""));
+});

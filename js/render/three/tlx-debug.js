@@ -313,12 +313,14 @@ const TLXDebug = (function () {
         } catch (_) { /* three's info shape is version-dependent; absent is reported as absent */ }
         // The render group's version must advance once per renderer.render():
         // a frozen number means the shared frame block uploaded once and
-        // never again (a stuck sun). presentMs: JS EMA inside the render calls.
+        // never again (a stuck sun). presentMs: JS EMA inside the scene's render calls;
+        // passMs: the same for the mirror, shadow-map and finishing passes presentMs leaves out.
         try { const g = S.lit && S.lit.uniforms && S.lit.uniforms.sunDir && S.lit.uniforms.sunDir.groupNode; o.groupVer = g ? g.version : null; } catch (_) { o.groupVer = null; }
         o.sharedUniforms = !!(S.lit && S.lit.sharedUniforms);
         o.matHit = S._matHit; o.matMiss = S._matMiss; o.matEvict = S._matEvict;
         o.matMissKeys = S._matMissLog.slice(-16);
         o.presentMs = +S._presentMs.toFixed(3);
+        o.passMs = {}; for (const k of Object.keys(S._passMs || {})) o.passMs[k] = +S._passMs[k].toFixed(3);
         // The warm timeline: how long the lights held on THIS GPU, by stage;
         // pending/done say whether a census beat is inside it (207 was, all 15).
         o.warm = { where: S._warmWhere, at: S._warmStages.at, scene: S._warmStages.scene, fx: S._warmStages.fx, lateLayouts: S._warmStages.lateLayouts, post: S._warmStages.post, shadow: S._warmStages.shadow, mirror: S._warmStages.mirror,
