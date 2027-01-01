@@ -57,6 +57,8 @@ test("tap floors: 44 painted px on touch (row 6)", () => {
   has("css/data.css", ".dh-pill", "min-width", "max(var(--tap-min), var(--tap-floor44))", "data-hub year pills 38 px wide");
   has("css/race-setup.css", '#customize input[type="color"]', "width", "max(48px, var(--tap-min), var(--tap-floor44))", "colour wells 33.6 px");
   has("css/tuner.css", ".lt-preview-row .opt-btn", "min-width", "max(42px, var(--tap-min), var(--tap-floor44))", "tuner chips");
+  has("css/tuner.css", ".lt-preview-row .opt-btn", "min-height", "max(var(--tap-min), var(--tap-floor44))", "iPad sideways: TIME, WEATHER and PRESET 33 px tall (#16288)");
+  has("css/tuner.css", ".lt-help-toggle", "min-height", "max(var(--tap-min), var(--tap-floor44))", "iPad sideways: Show explanations 26 px tall (#16288)");
   assert.ok(rulesFor(rules("css/tuner.css"), /\[data-density="compact"\] \.lt-preview-row \.opt-btn$/).some((r) =>
     r.decls.get("min-width") === "max(34px, var(--tap-min), var(--tap-floor44))"),
   "compact tuner chips: lighting TIME/WEATHER 34.8 px, camera PRESET 32.6 px");
