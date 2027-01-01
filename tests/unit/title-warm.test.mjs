@@ -22,7 +22,7 @@ function rig({ phone = false, saveData = false, stored = null, build = "1700", h
     select: { hidden: true }, "race-settings": { hidden: true },
   };
   const disk = new Map(stored === null ? [] : [["titleWarm", stored]]);
-  const calls = { schedule: 0, storage: 0, dom: 0 };
+  const calls = { back: 0, schedule: 0, storage: 0, dom: 0 };
   const store = { raw: (k) => { calls.storage++; return disk.get(k) ?? null; }, rawSet: (k, v) => { disk.set(k, String(v)); return true; } };
   const clock = { t: 0 };
   const ctx = vm.createContext({
@@ -39,7 +39,7 @@ function rig({ phone = false, saveData = false, stored = null, build = "1700", h
   let ready = false;
   const W = vm.runInContext("TitleWarm", ctx).create(G, {
     $: (id) => { calls.dom++; return els[id]; }, ui: () => ({ state: () => ({ home }) }), store, idleMs: 1200,
-    warmable: () => warmable, schedule: () => { calls.schedule++; }, prepReady: () => ready,
+    warmable: () => warmable, schedule: () => { calls.schedule++; return () => { calls.back++; }; }, prepReady: () => ready,
   });
   const tick = (ms) => { clock.t += ms; W.poll(); };
   // The quiet clock starts at the first poll (a title that just appeared is noisy, as GaragePrebuild's): poll, then idle.
@@ -181,7 +181,7 @@ test("game.js wiring: the prep's current() accepts a title warm, and the poll is
   const at = GAME.indexOf("const current = prep.current = ");
   const cur = GAME.slice(at, GAME.indexOf("\n  const prepare = ", at));
   assert.ok(cur.includes('|| (typeof titleWarm !== "undefined" && titleWarm.wants())'), "scheduleFlybyTrack's liveness includes the title warm (typeof: canary sandboxes lift it alone)");
-  assert.ok(GAME.includes("schedule: () => scheduleFlybyTrack(true)"), "created with the menu prep as its schedule (started: the game-VM test below)");
+  assert.ok(GAME.includes("schedule: () => raceSettings.preparePickerTrack(true)"), "created with the picker's own prep as its schedule (started: the game-VM tests below)");
   assert.ok(GAME.includes("p.world && p.done && p.warmed && p.warmFrames === 0 && !p.warming"), "done = census-entry menuPrepReady's test");
   assert.ok(read("tools/manifest.cjs").includes('"js/perf/title-warm.js"'), "loaded");
   assert.ok(read("js/core/save-schema-registry.js").includes('"titleWarm": entry('), "store key registered");
@@ -243,4 +243,107 @@ test("start/stop cycles leave no input listeners on the window after stop()", ()
   h.idle(); h.tick(1000);
   assert.equal(h.W.state().doneBuild, "1700");
   assert.equal(live.size, 0, "the poll's own stop() on completion also drops them");
+});
+
+// #16646: the title prepared dry/default while RACE! stages the saved setup (shipped: storm at dusk), so START built the
+// car assets, flyby and lights again. The real game VM, no saved setup: the title warm runs to its end.
+async function warmTitle({ finish = true } = {}) {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  let w = null, preparePicker = null;
+  const g = await createGame({ carMeshes: false, onSandbox(sandbox) {
+    const wrap = (name, create) => { let mod; Object.defineProperty(sandbox, name, { configurable: true, enumerable: true, get: () => mod,
+      set: (v) => { mod = v && { ...v, create: (...a) => create(v, a) }; } }); };
+    wrap("TitleWarm", (v, [G, d]) => (w = v.create(G, { ...d, idleMs: -1, warmable: () => true, ui: () => null })));
+    wrap("Menus", (v, a) => { preparePicker = a[1]; return v.create(...a); });   // what buildSelect() ends with; the VM's DOM has no picker to build
+  } });
+  const { G, sandbox: S } = g, A = S.__apex, $ = (id) => S.document.getElementById(id);
+  G.gfx.warm = () => {};
+  $("overlay").hidden = false; $("select").hidden = true; $("race-settings").hidden = true;
+  let now = 1e5;
+  const run = async (until, n = 6000) => {
+    for (let i = 0; i < n && !until(); i++) { g.flushTimers(); g.pumpFrame(now += 16); await new Promise((r) => setImmediate(r)); }
+    assert.ok(until(), "reached: " + until + " " + JSON.stringify({ w: w.state(), p: A.menuPrep() }));
+  };
+  const session = () => [G.raceWeather, G.raceTimeOfDay, G.raceLaps, G.raceChangeable];
+  const boot = session();
+  await run(() => w.state().wanted);
+  const borrowed = session();
+  if (finish) await run(() => w.state().doneBuild || w.state().last?.done);
+  const open = (id) => { S.GameModes.enter(G, id); $("overlay").hidden = true; $("select").hidden = false; preparePicker(); };
+  return { g, G, S, A, $, w, run, session, boot, borrowed, open };
+}
+
+test("#16646: the finished title prep is the world RACE! asks for, and the title keeps its own conditions", async () => {
+  const h = await warmTitle();
+  try {
+    assert.deepEqual(h.borrowed, ["storm", "dusk", h.boot[2], h.boot[3]], "the prep runs on the saved setup's weather and hour only");
+    assert.deepEqual(h.session(), h.boot, "given back when the prep is done");
+    h.open("race");
+    assert.deepEqual(h.session(), ["storm", "dusk", 3, true], "the picker stages the saved setup");
+    const p = h.A.menuPrep();
+    assert.equal(p.world, true, "the world the title built is the one START needs");
+    assert.equal(p.done, true, "nor does menuFinish run again");
+  } finally { h.g.close(); }
+});
+
+test("#16646: RACE! in the middle of the title prep keeps that build", async () => {
+  const h = await warmTitle({ finish: false });
+  try {
+    await h.run(() => h.A.menuPrep().building);
+    const key = h.A.menuPrep().key;
+    h.open("race");
+    assert.equal(h.A.menuPrep().key, key);
+    assert.equal(h.A.menuPrep().building, true, "retargeted, not restarted");
+    await h.run(() => h.w.state().last?.done);
+    assert.deepEqual(h.session(), ["storm", "dusk", 3, true], "the finished warm takes nothing from the player");
+  } finally { h.g.close(); }
+});
+
+test("#16646: Time Trial, a season and any other door off the title get their own conditions, mid-prep or after it", async () => {
+  for (const finish of [true, false]) for (const id of ["tt", "season", "career"]) {
+    const h = await warmTitle({ finish });
+    try {
+      h.open(id);
+      assert.deepEqual(h.session().slice(0, 2), ["dry", "default"], `${id}'s picker, finish=${finish}`);
+      h.G.openRaceSettings("select");
+      assert.deepEqual([h.G.raceWeather, h.G.raceTimeOfDay, h.G.raceChangeable], ["dry", "default", false], `${id}'s start, finish=${finish}`);
+    } finally { h.g.close(); }
+  }
+  const room = await warmTitle({ finish: false });   // VS FRIEND reads G when a peer connects; no picker opens first
+  try {
+    assert.equal(room.G.raceWeather, "storm");
+    room.$("overlay").hidden = true; room.$("vsfriend").hidden = false;
+    room.w.poll();
+    assert.deepEqual(room.session(), room.boot, "the next poll off the title gives them back");
+  } finally { room.g.close(); }
+});
+
+test("#16646: a start in any loading phase keeps the borrowed values: they are its entry settings", () => {
+  for (const phase of ["busy", "build", "prep", "garage", "card", "run"]) {
+    const h = rig();
+    h.idle();
+    h.G.loadingScreen = { phase: () => phase, active: () => phase === "card" || phase === "run" };
+    h.setReady(true); h.tick(1000);
+    assert.equal(h.calls.back, 0, phase);
+    assert.equal(h.disk.get("titleWarm"), "1700", "the warm itself is done");
+    h.G.state = "race"; h.tick(1000);
+    h.G.state = "menu"; h.G.loadingScreen = null; h.tick(1000);
+    assert.equal(h.calls.back, 1, phase + ": given back on the next title");
+  }
+  const h = rig();
+  h.idle();
+  h.G.loadingScreen = { phase: () => "", active: () => false };
+  h.setReady(true); h.tick(1000);
+  assert.equal(h.calls.back, 1, "no start: given back when the prep is done");
+});
+
+test("#16646: a pick made over the borrowed values stands", async () => {
+  const h = await warmTitle({ finish: false });
+  try {
+    h.S.GameModes.enter(h.G, "tt");
+    h.G.raceWeather = "rain"; h.G.raceTimeOfDay = "dawn";   // the Daily's and a challenge link's own writes
+    h.$("overlay").hidden = true;
+    h.w.poll();
+    assert.deepEqual(h.session().slice(0, 2), ["rain", "dawn"]);
+  } finally { h.g.close(); }
 });

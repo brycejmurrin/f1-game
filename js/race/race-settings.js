@@ -833,6 +833,7 @@ const RaceSettings = (function () {
     // The one per-round reset: opening this sheet, and results -> NEXT ROUND (js/game.js resultsNav.season), which
     // skips the sheet. Same round = same key = the picks stay, so a sprint weekend's Grand Prix keeps the sprint's.
     function stageDraft() {
+      giveBack(); lent = null;   // what the title borrowed is never the session's own (#16646)
       if (netRoom) return;
       const tt = isTimeTrial(), daily = tt && G.daily ? G.daily.current() : null;
       const key = stageKey(daily);
@@ -844,17 +845,35 @@ const RaceSettings = (function () {
       // One write each: the solo-GP draft's pick wins, then the Daily's or the link's, then the default.
       const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
       G.raceLaps = d?.laps ?? (tt ? daily?.laps || TT_LAPS : SeasonCal.formatLaps(GAME_LAPS));   // an Evening Run is shorter (#8619)
-      G.raceWeather = d?.weather || (c ? c.weather : "dry");
-      G.raceTimeOfDay = d?.tod || (c ? c.tod : "default");
+      setSky(d?.weather || (c ? c.weather : "dry"), d?.tod || (c ? c.tod : "default"));
       if (store.get("sunsetArc", false) === true) store.set("sunsetArc", false);   // draft/challenge: drop a stale arc opt-in without minting the key
       // MIXED resets with the weather (#7319 R4, Bryce: "reset per round"): a one-off GP's
       // changeable pick never carries into a season round; only the solo-GP draft restores it.
       G.raceChangeable = !!d?.mixed; G.wxArcPlan = null;
     }
 
-    function preparePickerTrack() {
-      if (soloGp()) stageDraft();
+    // THE IDLE TITLE BORROWS the weather and hour RACE! will stage (#16646): its prep needs them on G, but a Time Trial, a
+    // championship round or a friend room opened from the title must not inherit them. Laps, MIXED and the draft stay put.
+    let lent = null;   // [the title's weather, hour, those under them]
+    const setSky = (w, tod) => { G.raceWeather = w; G.raceTimeOfDay = tod; };
+    function borrowDraft() {
+      if (!soloGp() || stageKey(null) === draftKey) return;   // staged already: G has the player's own picks
+      const d = draftFor(store.get("raceDraft", DEFAULT_DRAFT), 1), w = G.raceWeather, tod = G.raceTimeOfDay;
+      setSky(d?.weather || "dry", d?.tod || "default");
+      lent = [G.raceWeather, G.raceTimeOfDay, w, tod];
+    }
+    function giveBack() {
+      if (!lent || G.raceWeather !== lent[0] || G.raceTimeOfDay !== lent[1]) return;   // another writer's values stand
+      setSky(lent[2], lent[3]);
+      lent = null;
+    }
+
+    /** The picker's prep. `title`: the idle title's (js/perf/title-warm.js), which calls the returned giveBack when it is done. */
+    function preparePickerTrack(title = false) {
+      giveBack();
+      if (title) borrowDraft(); else if (soloGp()) stageDraft();
       flybyTrack(true);
+      return giveBack;
     }
 
     function openRaceSettings(from) {
