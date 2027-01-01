@@ -214,3 +214,68 @@ for (const backend of ["three", "glx"]) {
     assert.equal(h.budget.reloadCount(), 0);
   });
 }
+
+// GPU-error AUTO rescue: run the real present() heal tail (tlx.js) with stub
+// storage and reload, the same way the device-loss tests run the real handlers.
+function healTailSource() {
+  const src = read("js/render/three/tlx.js");
+  const c0 = src.indexOf("      const HEAL_WINDOW = ");
+  const c1 = src.indexOf("\n", src.indexOf("      const HEAL_MIN_FRAMES = ", c0));
+  const a = src.indexOf("          _presentN++;\n          _shedCaptures();");
+  const b = src.indexOf("          _chunkLast.total = _chunkFrame.total;", a);
+  assert.ok(c0 > 0 && c1 > c0 && a > 0 && b > a, "GPU-error heal tail moved — check this test, not the code");
+  return src.slice(c0, c1 + 1) + src.slice(a, b);
+}
+
+function runHeal({ errFrames = 2, presentN = 1, glPin = null, priorReloads = 0, webgpu = true, forceHw = false, softBlit = false } = {}) {
+  const storage = new Map();
+  if (priorReloads) storage.set("apex26.ctxLostReloads", String(priorReloads));
+  const h = budgetTab({ storage });
+  const timers = [];
+  let reloads = 0;
+  Object.assign(h.ctx, {
+    painted: true, _healTried: false, _gpuErrFrames: errFrames, _presentN: presentN,
+    isWebGPU: () => webgpu, _glPin: glPin, _forceHw: { on: forceHw }, _softBlit: softBlit,
+    _shedCaptures() {}, _presentMs: 0, _presentAcc: 0, _frameWaiters: [],
+    SoftWaiters: { drainFrame() {} },
+    localStorage: { setItem() {}, getItem() { return null; } },
+    _latchWebKitGL() {}, _gpuErrors: errFrames, _gpuFirstError: "gpu error",
+    Log: { warn() {} }, leaveOk() {},
+    location: { reload() { reloads++; } },
+    setTimeout(fn) { timers.push(fn); },
+  });
+  vm.runInContext(healTailSource(), h.ctx, { filename: "vm-snippet:tlx-gpu-heal" });
+  for (const fn of timers) fn();
+  return { reloads, session: storage, budget: h.budget, healTried: h.ctx._healTried, presentN: h.ctx._presentN };
+}
+
+test("AUTO GPU-error rescue reloads once after 2 error frames and sets apex26.tlxAutoGL", () => {
+  const one = runHeal({ errFrames: 1, presentN: 0 });
+  assert.equal(one.reloads, 0, "one error frame is a transient, not a rescue");
+  assert.equal(one.session.get("apex26.tlxAutoGL"), undefined);
+  assert.equal(one.budget.reloadCount(), 0);
+
+  const two = runHeal({ errFrames: 2, presentN: 1 });
+  assert.equal(two.reloads, 1);
+  assert.equal(two.session.get("apex26.tlxAutoGL"), "1");
+  assert.equal(two.budget.reloadCount(), 1);
+  assert.equal(two.healTried, true);
+});
+
+test("AUTO GPU-error rescue stays quiet after frame 120, with the backend pinned, or after 2 earlier reloads", () => {
+  const late = runHeal({ errFrames: 2, presentN: 120 });
+  assert.equal(late.presentN, 121);
+  assert.equal(late.reloads, 0);
+  assert.equal(late.session.get("apex26.tlxAutoGL"), undefined);
+
+  for (const glPin of ["0", "1"]) {
+    const pinned = runHeal({ errFrames: 2, presentN: 1, glPin });
+    assert.equal(pinned.reloads, 0, `pin ${glPin} is a user override`);
+    assert.equal(pinned.session.get("apex26.tlxAutoGL"), undefined);
+  }
+
+  const spent = runHeal({ errFrames: 2, presentN: 1, priorReloads: 2 });
+  assert.equal(spent.reloads, 0, "the shared reload budget is already spent");
+  assert.equal(spent.session.get("apex26.tlxAutoGL"), undefined);
+  assert.equal(spent.healTried, true);
+});

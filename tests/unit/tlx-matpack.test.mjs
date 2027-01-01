@@ -133,11 +133,38 @@ test("tlx.js wiring: placeholders built before the lit factory, the three member
   const at = TLX.indexOf("const _mp = TLXMatPack.create({ THREE, arrayNearest: _arrayNearest, anisotropy: materialArrayAnisotropy, lit: () => lit });");
   assert.ok(at > 0);
   assert.ok(at < TLX.indexOf("const litCtx = {"), "the placeholders exist when tsl-lit binds its texture nodes");
-  assert.match(TLX, /const matMaps = _mp\.maps;/);
   assert.match(TLX, /createTextureArray: _mp\.createTextureArray,\n\s*setMaterialMaps: _mp\.setMaterialMaps,\n\s*materialMapState: _mp\.materialMapState,/);
   assert.match(TLX, /matOwnedAlbedo: \{ get: \(\) => _mp\.ownedAlbedo\(\) \}/);
   for (const gone of ["function readbackTextureLayers(", "function fill2dLayer(", "apex26.tlxPackAsync", "_matBindGen", "matPlaceAlbedo"])
     assert.ok(!TLX.includes(gone), `${gone} lives in tlx-matpack.js now`);
+});
+
+test("the lit factory is handed the pack's own maps", () => {
+  const handed = [];
+  const shaders = { lit(_three, _tsl, ctx) { handed.push(ctx); return { setMaterialMaps() {} }; } };
+  const ctx = vm.createContext({
+    window: { TLXShaders: shaders }, TLXShaders: shaders, chunks: {},
+    shadowSys: null, TSL: { mrt: null }, renderer: { setMRT() {} }, envRT: null,
+    lampGrid: null, garageProbeRequested: false,
+    _feat: () => false, _sharedUniforms: true, _apexTier: false, _gfxx: () => false,
+    _tier: { lite: true }, LightBudget: { LITE: 16, tlxSlots: () => 16 },
+    isMobile: false, isWebGPU: () => false, ENV_SIZE: 64, THREE, lit: null,
+    TLXMatPack: load(), _arrayNearest: false, materialArrayAnisotropy: () => 4,
+    Log: { warn() {} },
+  });
+  const mapsFrom = "      const _mp = TLXMatPack.create({ THREE, arrayNearest: _arrayNearest, anisotropy: materialArrayAnisotropy, lit: () => lit });";
+  const mapsAt = TLX.indexOf(mapsFrom);
+  const mapsEnd = TLX.indexOf("      const matMaps = _mp.maps;", mapsAt);
+  assert.ok(mapsAt > 0 && mapsEnd > mapsAt, "matMaps binding moved — check this test, not the code");
+  vm.runInContext(TLX.slice(mapsAt, mapsEnd + "      const matMaps = _mp.maps;".length) + "\nthis._mp = _mp; this.matMaps = matMaps;", ctx, { filename: "vm-snippet:tlx-matmaps-bind" });
+  const from = "          const litCtx = {";
+  const a = TLX.indexOf(from), b = TLX.indexOf("\n        }", a);
+  assert.ok(a > 0 && b > a, "litCtx factory slice moved — check this test, not the code");
+  vm.runInContext(TLX.slice(a, b), ctx, { filename: "vm-snippet:tlx-lit-maps" });
+  assert.equal(handed.length, 1);
+  assert.equal(handed[0].matMaps, ctx._mp.maps);
+  assert.equal(handed[0].matMaps.albedo, ctx._mp.maps.albedo);
+  assert.equal(handed[0].matMaps.normal, ctx._mp.maps.normal);
 });
 
 test("load order: tlx-matpack.js is in DEFERRED.three before tlx.js", async () => {
