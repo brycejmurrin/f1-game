@@ -2,11 +2,12 @@
 // tools/ and tests/ goes through launchBrowser in tools/lib/chromium-path.mjs (harness.mjs's launchServer is
 // the other, documented launcher). The helper passes options through unchanged.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { launchBrowser } from "../../tools/lib/chromium-path.mjs";
+import { launchBrowser, resolveChromium } from "../../tools/lib/chromium-path.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const HELPER = "tools/lib/chromium-path.mjs";
 
@@ -45,4 +46,36 @@ test("chromium.launch( is called only from the one helper in tools/ and tests/",
     }
   }
   assert.deepEqual(hits, [], `route these through launchBrowser (${HELPER}):\n${hits.join("\n")}`);
+});
+
+function fakeExe(file) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "#!/bin/sh\n");
+  chmodSync(file, 0o755);
+}
+
+test("resolveChromium finds Playwright Mac Google Chrome for Testing and legacy Chromium.app layouts", () => {
+  const rev = "999997";
+  const macCft = [
+    "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+  ];
+  for (const rel of macCft) {
+    const root = mkTmpDir("pw-mac-cft-");
+    const exe = path.join(root, `chromium-${rev}`, rel);
+    fakeExe(exe);
+    try {
+      assert.equal(resolveChromium({ env: { PATH: "" }, roots: [root], systemPaths: [] }).path, exe);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  const legacyRoot = mkTmpDir("pw-mac-legacy-");
+  const legacyExe = path.join(legacyRoot, `chromium-${rev}`, "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium");
+  fakeExe(legacyExe);
+  try {
+    assert.equal(resolveChromium({ env: { PATH: "" }, roots: [legacyRoot], systemPaths: [] }).path, legacyExe);
+  } finally {
+    rmSync(legacyRoot, { recursive: true, force: true });
+  }
 });
