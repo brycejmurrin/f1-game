@@ -65,11 +65,14 @@ test("TT: the lane opens — armed, the limiter caps the car and the HUD lane cu
   const f = (((0.985 * L + (p0.boxM - p0.atM) * 0.2) / L) % 1 + 1) % 1;   // inside the window, short of the box
   a.jump(f, 30, a.pit().laneX); a.aim(0);
   assert.equal(a.pit({ arm: true }).armed, true, "a TT car can be armed");
+  p.lap = 1; p.incidentInvalidLap = false;
   a.setInput({ steer: 0, throttle: true });
   a.step(1 / 60, 1);
   assert.equal(p.pitState, "lane", "in the lane");
   assert.equal(pits.inLane(p), true);
   assert.equal(p.incidentInvalidLap, true, "a lap through the pit lane is not a flying lap");
+  assert.equal(G.flyingStart.retry.cause(), "PIT LANE", "…and says so (#16327)");
+  assert.ok(g.sandbox.document.getElementById("announce-text").textContent.startsWith("PIT LANE: LAP WON'T COUNT"));
   const cue = pits.cue(p);
   assert.ok(cue && cue.phase === "lane" && cue.text.startsWith("STAY IN LANE"), "the HUD lane cue is up: " + (cue && cue.text));
   for (let i = 0; i < 60; i++) { a.setInput({ steer: 0, throttle: true }); a.step(1 / 60, 1); }

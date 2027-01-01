@@ -1,6 +1,7 @@
 /* Apex 26 — FIRST LAP (#13579): the cold-start path. A first-time visitor gets ONE choice over the title —
    QUICK LAP (a flying-start time trial on a forgiving dry circuit, straight from the tap) or SHOW ME EVERYTHING —
-   and, after that first lap, its time, a medal and one next step before the full menu shows (an untimed lap: a retry).
+   and, after that first lap, its time and a medal at the line while the run drives on (#16327). The card with the one
+   next step comes when the player leaves, or at the flag (an untimed lap: why, and a retry).
    LAZY (LAZY_UI_PRESETS): js/ui/title-flow.js loads this file alone, and only while the `onboarded` mask lacks
    FIRST_LAP, so a returning player never fetches it. Nothing here runs at load: the DOM is touched in create().
    The settled bit rides the exported `onboarded` mask (ProgressBackup merges it by OR), so no new save key.
@@ -22,6 +23,7 @@ const MEDAL_LABEL = { platinum: "PLATINUM", gold: "GOLD", silver: "SILVER", bron
 const TICK_MS = 200;
 const BAIL_TICKS = 50;                   // ~10 s on the title after the start settled, no race seen: it bailed or was quit
 const THROTTLE_ON = 0.1;
+const FLAG_TICKS = 8;                    // ~1.6 s after the flag, inside its 2.2 s: the last lap reads before the card
 const SWAP_MS = 16, SWAP_TRIES = 60;     // ~1 s for the select swap (select-screen.js vt applies it within 60 ms)
 
 function maskOf(store) {
@@ -79,7 +81,7 @@ function quickLapPreset(list) {
 /** The first lap's medal: the time-trial ladder against the medal pole, else FINISHER for any timed lap. */
 function medalOf(lapS, poleS) {
   if (!(lapS > 0)) return null;
-  return Quali.medalFor(lapS, poleS) || "finisher";
+  return Quali.medalFor(lapS, poleS, { platinum: true }) || "finisher";   // as the line's own card (session-records.js)
 }
 /** ONE next step after the first lap: today's Daily when the build has one, else share this lap. */
 function nextStep(opts) {
@@ -117,6 +119,7 @@ function create(G, deps) {
   const api = { verdict, quickLap, showAll, state: () => phase, result: () => result };
   let phase = verdict === "offer" ? "offered" : "off", panel = null, timer = 0, result = null;
   let lap0 = null, last0 = null, seenRace = false, throttleS = null, menuTicks = 0, starting = null, committed = false;
+  let trackId = null, saved = Infinity, ran = false, why = null, flagTicks = 0;
   Log.info("ui", "FirstLap " + verdict);
   if (verdict === "challenge" || verdict === "returning") settle(store);
   if (verdict !== "offer") return api;
@@ -179,14 +182,15 @@ function create(G, deps) {
   }
   function quickLap() {
     const preset = quickLapPreset(Tracks.LIST);
-    if (!preset || !d.openTimeTrial) { showAll(); return; }
+    if (!preset || !G.openTimeTrialPicker) { showAll(); return; }
     unmount(true);   // the title under the race is the normal one again; the result card hides it later
     settle(store);   // one offer: a reload mid-lap lands on the normal title
     phase = "driving";
     // RETRY QUICK LAP comes back through here: each run is judged on its own lap.
     lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0; starting = null; committed = false;
-    // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
-    d.openTimeTrial(false, { track: preset.trackId });
+    trackId = preset.trackId; saved = Infinity; ran = false; why = null; flagTicks = 0;
+    // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit, four dry laps), then GO at once.
+    G.openTimeTrialPicker({ kind: "session", track: preset.trackId });
     startAfterSwap(SWAP_TRIES);
     timer = every(tick, TICK_MS);
     Log.info("ui", "FirstLap quick lap " + preset.trackId);
@@ -224,27 +228,48 @@ function create(G, deps) {
         try { if (typeof performance !== "undefined" && performance.mark) performance.mark("firstLap:throttle"); } catch (_) { /* marks are optional */ }
         Log.info("ui", "FirstLap first throttle " + throttleS.toFixed(1) + " s after load");
       }
-      const timed = p.lastLap > 0 && p.lastLap !== last0;
-      if (timed || p.lap >= lap0 + 2) finish(timed ? p.lastLap : null);
+      why = G.flyingStart?.retry?.cause() || null;   // js/race/lap-retry.js
+      if (p.lap >= lap0 + 2) ran = true;
+      if (p.lastLap > 0 && p.lastLap !== last0) { ran = true; if (!result) keep(p.lastLap); if (p.lastLap < saved) save(p.lastLap); }
+      if (p.finished && ++flagTicks > FLAG_TICKS) finish();
       return;
     }
+    // The flag's own sheet came first (a hidden tab ticks late). END SESSION at the box is not the flag: its sheet stays.
+    if (st === "results" && p && p.finished) { finish(); return; }
+    // The player left with a lap to talk about: the card. (The title is already up.)
+    if (st === "menu" && seenRace && (result || ran || why)) { settleRun(); showResult(); return; }
     // Quit before the lap (in the race or, once the start committed, in its countdown), or no race ever came: stop watching.
     if (st === "menu" && (seenRace || committed || (!starting && ++menuTicks > BAIL_TICKS))) giveUp();
   }
-  function finish(lapS) {
-    stop();
+  /** The first timed lap: its time and medal at the line. The car drives on, against its ghost. */
+  function keep(lapS) {
     let pole = 0;
     try { pole = G.referencePole ? G.referencePole("medal") : 0; } catch (_) { pole = 0; }
     const medal = medalOf(lapS, pole);
     result = { lap: lapS, medal, throttleS };
+    Log.info("ui", "FirstLap lap " + fmtLap(lapS) + " " + medal);
+    // ONE CARD FOR ONE LAP (js/race/session-records.js): a record's own card already says the time and its medal.
+    if (G.announce && !(G.ttNewRecord && medal !== "finisher")) G.announce("LAP " + fmtLap(lapS) + " · " + MEDAL_LABEL[medal] + " MEDAL", 3, "race");
+  }
+  /** CONTINUE offers this lap next time (js/ui/share-code.js); a better one in the same run replaces it. */
+  function save(lapS) {
+    saved = lapS;
+    const def = Tracks.LIST.find((t) => t.id === trackId);
+    ShareCode.recordSession(store, { trackId, trackName: def && def.name, session: "tt", time: lapS });
+  }
+  function settleRun() {
+    stop();
     phase = "result";
-    Log.info("ui", "FirstLap lap " + fmtLap(lapS) + " " + (medal || "untimed"));
+    if (!result) result = { lap: null, medal: null, throttleS };
+  }
+  function finish() {
+    settleRun();
     if (G.quitToMenu) G.quitToMenu(showResult); else showResult();
   }
   function showResult() {
     const toMenu = button("fl-menu", "MAIN MENU", null, () => { phase = "off"; unmount(true); }, false);
-    if (!(result && result.lap > 0)) {   // no time says nothing about why, and earns no Daily or share offer
-      card("FIRST LAP", ["LAP NOT TIMED"], [button("fl-retry", "RETRY QUICK LAP", null, quickLap, true), toMenu]);
+    if (!(result && result.lap > 0)) {   // no time earns no Daily or share offer
+      card("FIRST LAP", ["LAP NOT TIMED"].concat(why || []), [button("fl-retry", "RETRY QUICK LAP", null, quickLap, true), toMenu]);
       return;
     }
     const daily = !!(G.daily && G.daily.select);
