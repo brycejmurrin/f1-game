@@ -641,7 +641,7 @@ export function standaloneSpecs(files, opts = {}) {
 /** Idle pipeline churn: renderer / car-draw edits must run the WebGPU steady-state spec (#16429 m3). */
 export const PERF_IDLE_PIPELINE_ROUTES = Object.freeze({
   spec: "tests/specs/perf-idle-pipeline-churn.spec.js",
-  files: /^js\/render\/three\/|js\/car\/car-draw\.js$/,
+  files: /^js\/render\/three\/|^js\/car\/car-draw\.js$/,
 });
 /** @returns {{spec:string,module:string,kind:string}[]} */
 export function perfIdlePipelineSpecs(files) {
