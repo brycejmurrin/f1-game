@@ -1,0 +1,1 @@
+Improved: Baku's palace, Flame Towers and Maiden Tower, Jeddah's seafront hotels, yacht club and floating mosque, and the Las Vegas casinos now have arches, columns, balconies and real roof shapes instead of plain blocks.
