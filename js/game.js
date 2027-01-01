@@ -5542,8 +5542,8 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // the larger radius the line buys), off it the road's — so a car fighting
     // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
     // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
-    // The line PASSING OVER the car within that 0.4 s counts too: at the Ascari exit it swept from 3.2 m one side to 1.7 m the other and HARD braked for the road (#14132). ALONE (laneClr: the lane steers to the line) it cuts to the line 0.4 s ahead or trails it by 0.6 s, 2-6 m off: Qatar braked on flat-out road (#16376).
-    const solo = c.laneClr > 0.5, e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * (solo ? 0.6 : 0.4)).x - c.x, e2 = solo ? TrackLine.at(track, c.s + c.speed * 0.4).x - c.x : e0, onLine = e0 * e1 < 0 || e0 * e2 < 0 || Math.min(Math.abs(e0), Math.abs(e1), Math.abs(e2)) < 1.5;
+    // The line PASSING OVER the car within that 0.4 s counts too: at the Ascari exit it swept from 3.2 m one side to 1.7 m the other and HARD braked for the road (#14132).
+    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, onLine = e0 * e1 < 0 || Math.abs(e0) < 1.5 || Math.abs(e1) < 1.5;
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake

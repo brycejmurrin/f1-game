@@ -4,7 +4,7 @@
   (window.TrackDefs = window.TrackDefs || []).push(
   {
     id: "baku",
-    revision: 2,
+    revision: 3,
     reverse: false, // real-world CW/CCW direction
     // startFrac defaults to 0 — Already correct per docs/tracks/START-LINES.md
     name: "BAKU",

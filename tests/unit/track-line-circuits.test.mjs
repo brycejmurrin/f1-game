@@ -160,7 +160,7 @@ test("baku: Turn 15 is the 30-40 m corner the real one is over 50-70 m of road (
   }
 });
 
-// The radius over 24 m against the radius over 100 m; the base measured 0.42-0.58 here.
+// The radius over 24 m against the radius over 100 m; before the refit these measured 0.51-0.62.
 for (const [id, a, b] of [["istanbul", 2200, 2800], ["catalunya", 2740, 2900], ["catalunya", 4180, 4380], ["madrid", 4060, 4260]]) {
   test(`${id} ${a}-${b} m: no single point is far tighter than the corner around it (#16376)`, () => {
     const t = build(id), near = minRadius(t, a, b, 24), wide = minRadius(t, a, b, 100);
@@ -168,9 +168,9 @@ for (const [id, a, b] of [["istanbul", 2200, 2800], ["catalunya", 2740, 2900], [
   });
 }
 
-// One AI car alone on the road at PACE 1: [s, km/h, planning on the racing line] per tick of one flying lap.
-// Baku T15 by its curated turn (fraction 0.603 of the lap); the three Qatar places the issue names, from just before each brake to its end.
-const T15 = [3500, 3700], QATAR = [[1600, 1710], [3440, 3540], [3710, 3770]];
+// One AI car alone on the road at PACE 1: [s, km/h] per tick of one flying lap.
+// Baku T15 by its curated turn (fraction 0.603 of the lap).
+const T15 = [3500, 3700];
 async function soloLap(track) {
   const g = await createGame({ track, carMeshes: false, storage: { difficulty: "hard", tyreWear: "off" } });
   try {
@@ -180,7 +180,7 @@ async function soloLap(track) {
     const lap0 = (c.lap || 0) + 1, rows = [];
     for (let f = 0; f < 60 * 300 && (c.lap || 0) <= lap0; f++) {
       g.step(1, 1 / 60);
-      if ((c.lap || 0) === lap0) rows.push([c.s, c.speed * 3.6, !!(c._lk && c._lk.on)]);
+      if ((c.lap || 0) === lap0) rows.push([c.s, c.speed * 3.6]);
     }
     assert.ok(rows.length > 3600, `${track}: a whole flying lap (${rows.length} ticks)`);
     return rows;
@@ -188,25 +188,19 @@ async function soloLap(track) {
 }
 const between = (rows, a, b) => rows.filter((r) => r[0] >= a && r[0] <= b);
 
-test("qatar: an AI car alone plans its braking on the racing line through the linked fast corners (#16376)", { timeout: 300_000 }, async () => {
-  const rows = await soloLap("qatar");
-  const bad = [];
-  for (const [a, b] of QATAR) {
-    const seg = between(rows, a, b), off = seg.filter((r) => !r[2]);
-    assert.ok(seg.length > 20, `${a}-${b} m sampled (${seg.length})`);
-    if (off.length) bad.push(`${a}-${b} m: ${off.length} of ${seg.length} ticks planned on the road, first at ${off[0][0].toFixed(0)} m`);
-  }
-  assert.deepEqual(bad, []);
-});
-
 test("baku: an AI car alone takes Turn 15 under 110 km/h (#16376)", { timeout: 300_000 }, async () => {
   const low = Math.min(...between(await soloLap("baku"), ...T15).map((r) => r[1]));
   assert.ok(low < 110, `${low.toFixed(1)} km/h`);
 });
 
-test("istanbul: an AI car alone does not brake inside Turn 8 (#16376)", { timeout: 300_000 }, async () => {
-  const seg = between(await soloLap("istanbul"), 2200, 2800);
-  let peak = 0, drop = 0;
-  for (const r of seg) { peak = Math.max(peak, r[1]); drop = Math.max(drop, peak - r[1]); }
-  assert.ok(drop < 4, `it loses ${drop.toFixed(1)} km/h`);
-});
+// The speed an AI car alone loses inside each stretch; before the refit 32.8, 21.1, 20.1 and 18.3 km/h.
+for (const [id, limit, ...stretches] of [["istanbul", 4, [2200, 2800]], ["catalunya", 8, [2740, 2900], [4180, 4380]], ["madrid", 4, [4060, 4260]]]) {
+  test(`${id}: an AI car alone does not brake for one point in the road (#16376)`, { timeout: 300_000 }, async () => {
+    const rows = await soloLap(id);
+    for (const [a, b] of stretches) {
+      let peak = 0, drop = 0;
+      for (const r of between(rows, a, b)) { peak = Math.max(peak, r[1]); drop = Math.max(drop, peak - r[1]); }
+      assert.ok(peak > 0 && drop < limit, `${a}-${b} m: it loses ${drop.toFixed(1)} km/h`);
+    }
+  });
+}

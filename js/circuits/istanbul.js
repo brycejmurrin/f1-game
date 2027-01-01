@@ -7,7 +7,7 @@
   (window.TrackDefs = window.TrackDefs || []).push(
   {
     id: "istanbul",
-    revision: 2,
+    revision: 3,
     reverse: false,
     // Start/finish line: trace vertex 0, on the pit straight ahead of the Turn 1
     // plunge (v0 convention; T1 measured LEFT, matches the real T1).

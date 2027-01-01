@@ -169,9 +169,7 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // the substep, a last-bit change. 244 of 6447 rows differ, none by more than 1.7e-8; grid, rescue and episode held.
 // DIGEST_REDFLAG re-recorded for #15215 (Bryce pick A on #7148, APEX_PRINT_DIGEST=1), was 3925f5ec…2bed: the AI wing's top-speed cost (AiDrive.wingDrag)
 // moves the 90 s Monza field the red flag stops; grid, rescue and episode held.
-// DIGEST_REDFLAG re-recorded for #16376 (APEX_PRINT_DIGEST=1), was 7cbc526b…b402: an AI car alone plans its braking on its line through
-// linked esses, so the 90 s Monza field the red flag stops differs; grid, rescue and episode held.
-const DIGEST_REDFLAG = "f87bf18914f999bb354b2e6869da3a1b9b98985f4f16ddf991ada536a67ca0a1";
+const DIGEST_REDFLAG = "7cbc526b459fda846f401691c2dacee8334ccb4d533d2db274ca0759c0b2b402";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….

@@ -4,7 +4,7 @@
 
   (window.TrackDefs = window.TrackDefs || []).push({
     id: "madrid",
-    revision: 2,
+    revision: 3,
     name: "MADRID",
     gp: "Spanish GP",
     country: "Spain",
