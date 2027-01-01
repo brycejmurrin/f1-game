@@ -87,7 +87,8 @@ const HudRelative = (function () {
 
   // ---- the DOM (only when the readout is on) ------------------------------
   const doc = typeof document !== "undefined" ? document : null;
-  let root = null, built = null;   // #hud-rel, and per row {el, pos, code, ers, gap, tyre, lap}
+  let root = null, built = null, hText;   // #hud-rel, and per row {el, pos, code, ers, gap, tyre, lap}
+  // hText is Dom.writer's: a changed cell keeps its text node, so no page-wide :empty / :has() re-run (#16647 m2)
   const sm = new Array(ROWS).fill(NaN), smWho = new Array(ROWS).fill(null);
   const last = [];                 // per row: the write cache
   for (let i = 0; i < ROWS; i++) last.push({ who: null, rank: -1, pos: "", gap: "", tyre: "", lap: 0, team: "", ers: "", ersState: "" });
@@ -95,7 +96,7 @@ const HudRelative = (function () {
   function build() {
     root = doc && doc.getElementById("hud-rel");
     if (!root) return false;
-    built = [];
+    built = []; hText = Dom.writer().hText;
     for (let i = 0; i < ROWS; i++) {
       const el = doc.createElement("div");
       el.setAttribute("role", "listitem");
@@ -165,14 +166,14 @@ const HudRelative = (function () {
         if (smWho[i] !== car || !Number.isFinite(sm[i])) { smWho[i] = car; sm[i] = raw; }
         else sm[i] += (raw - sm[i]) * EMA;
         const gap = fmtGap(sm[i], r.rel > 0, G.hudPrefs?.hudProfile);
-        if (c.gap !== gap) { c.gap = gap; dom.gap.textContent = gap; dirty = true; }
+        if (c.gap !== gap) { c.gap = gap; hText(dom.gap, gap); dirty = true; }
       }
-      if (c.rank !== (car.rank || 0)) { c.rank = car.rank || 0; c.pos = c.rank ? "P" + c.rank : "-"; dom.pos.textContent = c.pos; dirty = true; }
-      if (c.who !== car || c.code !== car.code) { c.who = car; c.code = car.code; dom.code.textContent = car.code || "---"; dirty = true; }
+      if (c.rank !== (car.rank || 0)) { c.rank = car.rank || 0; c.pos = c.rank ? "P" + c.rank : "-"; hText(dom.pos, c.pos); dirty = true; }
+      if (c.who !== car || c.code !== car.code) { c.who = car; c.code = car.code; hText(dom.code, car.code || "---"); dirty = true; }
       const team = teamCss(G, car.team);
       if (c.team !== team) { c.team = team; dom.el.style.setProperty("--rel-team", team || "transparent"); }
       const tyre = inPit(car) ? "PIT" : (car.tyre && car.tyre.code) || "-";
-      if (c.tyre !== tyre) { c.tyre = tyre; dom.tyre.textContent = tyre; dirty = true; }
+      if (c.tyre !== tyre) { c.tyre = tyre; hText(dom.tyre, tyre); dirty = true; }
       if (paintEnergy && (i === HudRelEnergy.DIRECT_AHEAD || i === HudRelEnergy.DIRECT_BEHIND) && !car.human) {
         HudRelEnergy.track(car);
         const st = HudRelEnergy.classify(car);
@@ -181,7 +182,7 @@ const HudRelative = (function () {
         const ersKey = st || "";
         if (c.ers !== ersTxt || c.ersState !== ersKey) {
           c.ers = ersTxt; c.ersState = ersKey; dirty = true;
-          dom.ers.textContent = ersTxt;
+          hText(dom.ers, ersTxt);
           if (pip) {
             dom.ers.setAttribute("data-energy", pip.state);
             dom.ers.setAttribute("data-energy-letter", pip.letter);
@@ -191,11 +192,11 @@ const HudRelative = (function () {
           }
         }
       } else if (c.ers) {
-        c.ers = ""; c.ersState = ""; dom.ers.textContent = ""; dom.ers.removeAttribute("data-energy"); dom.ers.removeAttribute("data-energy-letter"); dirty = true;
+        c.ers = ""; c.ersState = ""; hText(dom.ers, ""); dom.ers.removeAttribute("data-energy"); dom.ers.removeAttribute("data-energy-letter"); dirty = true;
       }
       if (c.lap !== r.laps) {
         c.lap = r.laps; dirty = true;
-        dom.lap.textContent = lapText(r.laps);
+        hText(dom.lap, lapText(r.laps));
         if (r.laps > 0) dom.el.setAttribute("data-lap", "up");
         else if (r.laps < 0) dom.el.setAttribute("data-lap", "down");
         else dom.el.removeAttribute("data-lap");

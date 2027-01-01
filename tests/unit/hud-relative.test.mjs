@@ -1003,3 +1003,52 @@ test("#16444: with no room for six rows the farther outer neighbour goes, not th
   room = 6; R.refit(true);
   assert.equal(shown().length, 6, "the row is back once there is room");
 });
+
+// #16647 m2: writing textContent swaps the text node, and a swapped node re-runs the page-wide :empty / :has() rules.
+test("#16647: a changed cell keeps its text node, in every column and in the friend's row", () => {
+  const dom = makeDom();
+  const create = dom.document.createElement;
+  dom.document.createElement = (tag) => {   // the browser's rule: textContent replaces the child node, .data edits it
+    const el = create(tag);
+    let node = null;
+    Object.defineProperty(el, "textContent", { get: () => (node ? node.data : ""),
+      set: (v) => { node = v === "" ? null : { nodeType: 3, nextSibling: null, data: String(v) }; } });
+    Object.defineProperty(el, "firstChild", { get: () => node || el.children[0] || null });
+    return el;
+  };
+  const root = create("div"); root.id = "hud-rel"; root.hidden = true;
+  root.append = root.prepend = () => {};
+  dom.document.body.appendChild(root);
+  let pip = { text: "F", state: "full", letter: "F" };
+  const R = load({ document: dom.document, HudElements: { isOn: () => true, compactRelative: () => false },
+    HudRelEnergy: { DIRECT_AHEAD: 1, DIRECT_BEHIND: 3, cleanMode: (m) => m, track() {}, classify: () => pip && pip.state, pip: () => pip, stateLabel: (x) => x } });
+  const { p, mate, cars } = friendField();
+  const G = { cars, track: { total: L }, vTop: () => 90, rivalEnergyIntel: "coarse", store: { rev: 1 } };
+  R.select(cars, p, L);
+  const a = R.rows[1].car, lapped = (n) => { a.prog = p.prog + R.relDist(p.s, a.s, L) + n * L; };
+  a.rank = 1; mate.rank = 2; lapped(1);
+  R.tick(G, p);
+  const cells = (i) => [...root.children[i].children], texts = (i) => cells(i).map((c) => c.textContent);
+  const nodes = (i) => cells(i).map((c) => c.firstChild);
+  const was = texts(1), had = nodes(1), fWas = texts(R.FRIEND), fHad = nodes(R.FRIEND);
+  assert.equal(fWas[1], "MAT", "precondition: the friend has the extra row");
+  assert.deepEqual([was[2], was[5]], ["F", "+1L"], "precondition: a battery mark and a lap tag are up");
+
+  a.rank = 4; a.code = "NEW"; a.tyre = { code: "H" }; a.s += 20; lapped(2);
+  mate.rank = 5; mate.tyre = { code: "S" }; mate.s += 200; mate.prog += 200;
+  pip = { text: "L", state: "low", letter: "L" };
+  R.tick(G, p);
+  texts(1).forEach((t, k) => assert.notEqual(t, was[k], "precondition: column " + k + " changed"));
+  nodes(1).forEach((n, k) => assert.ok(n === had[k], "column " + k + " keeps its text node"));
+  for (const k of [0, 3, 4]) {
+    assert.notEqual(texts(R.FRIEND)[k], fWas[k], "precondition: the friend's column " + k + " changed");
+    assert.ok(nodes(R.FRIEND)[k] === fHad[k], "the friend's column " + k + " keeps its text node");
+  }
+
+  pip = null; lapped(0);
+  R.tick(G, p);
+  assert.deepEqual([nodes(1)[2], nodes(1)[5]], [null, null], "a cleared cell is truly empty, so :empty still matches");
+  pip = { text: "F", state: "full", letter: "F" }; lapped(-1);
+  R.tick(G, p);
+  assert.deepEqual([texts(1)[2], texts(1)[5]], ["F", "-1L"], "and it fills again");
+});
