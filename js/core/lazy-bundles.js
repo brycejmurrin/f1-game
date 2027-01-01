@@ -1065,10 +1065,9 @@ function bootPerfRig(bind) {
 
 // THE RACE PAYLOAD (LAZY_RACE in tools/manifest.cjs). NOT awaited at boot, on
 // purpose: awaiting it here would put the 338 KB straight back on the
-// critical path. Nothing in a menu resolves lighting — applyRaceSettings()
-// first runs inside startRace() — so the fetch has the entire time a player
-// spends picking a circuit to land, and startRace() awaits it (like the race
-// session and audio bundles) before that first apply.
+// critical path. The fetch has the time a player spends picking a circuit to
+// land. The menu flyby can light from it too; startRace() awaits it (like the
+// race session and audio bundles) before its own applyRaceSettings().
 //
 // An ABSENT file is still a legal state (a failed fetch): light-store reads
 // window.LightPresets at call time (`|| null`), so every knob resolves to its

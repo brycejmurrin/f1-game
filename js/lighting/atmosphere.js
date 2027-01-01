@@ -1,6 +1,6 @@
 /* Apex 26 — session atmosphere for js/game.js: applyRaceSettings(), the
    lighting/weather/time-of-day monolith (sun + sky + ambient + fog branches
-   for night/dawn/dusk/day and the palette-driven "default" mode, then
+   for night/dawn/dusk/day — DEFAULT resolves to the circuit's own — then
    weather overlays and live LightTune knob overrides on top). Everything is
    re-derived from its base on every call — never accumulated — because this
    re-runs on every tuner drag tick (see APPLY_RACE_IDS in
@@ -224,19 +224,22 @@ function _tune(opts) { if (typeof applyLightTune === "function") applyLightTune(
 // tune: how the knobs resolve; the arc's night pass brings its own (SunsetProgress).
 function _applyRaceBody(tune = _tune) {
   const wx = inputs(G);
-  const twilightDeck = (G.raceTimeOfDay === "dusk" || G.raceTimeOfDay === "dawn") && (wx.wet || wx.overcast);
+  // DEFAULT is a saved choice, not a look: it resolves here, once, to the circuit's DAY or NIGHT (#16156).
+  const isNightSession = M4.isNight(G.raceTimeOfDay, G.track && G.track.def);
+  const tod = G.raceTimeOfDay === "default" ? (isNightSession ? "night" : "day") : G.raceTimeOfDay;
+  const twilight = tod === "dusk" || tod === "dawn";
+  const twilightDeck = twilight && (wx.wet || wx.overcast);
   G.frameSky.rainBand = wx.rain ? 1 : 0;
   G.frameSky.stormFront = wx.storm ? 1 : 0;
   G.frameSky.dampAir = wx.wet && !wx.rain ? 1 : 0;
   G.frameSky.stratus = wx.overcast ? 1 : 0;
   G.frameSky.fogBank = wx.fog ? 1 : 0;
-  G.frameSky.firstLight = G.raceTimeOfDay === "dawn" ? 1 : 0;
-  G.frameSky.lastLight = G.raceTimeOfDay === "dusk" ? 1 : 0;
-  Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + wx.w);
+  G.frameSky.firstLight = tod === "dawn" ? 1 : 0;
+  G.frameSky.lastLight = tod === "dusk" ? 1 : 0;
+  Log.info("game", "Atmosphere.applyRaceSettings tod=" + tod + " wx=" + wx.w);
   tune();
   // The storm's heavier rain, for whichever caller reseeds the streaks next (startRace, a knob reinit).
   if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(wx.w));
-  const isNightSession = M4.isNight(G.raceTimeOfDay, G.track && G.track.def);
   // City light-pollution SKYGLOW: at night the lit circuit domes the horizon —
   // strong + tinted over neon cities, a faint warm haze over flood-lit open
   // circuits. Cleared here so day/dusk skies never inherit it.
@@ -273,218 +276,131 @@ function _applyRaceBody(tune = _tune) {
   if (floodLit && G.track && G.gfx && G.gfx.hasLampBake && LT.lampBake > 0 && !(LT.tailLightEmit > 0))
     LampBake.forTrack(G.track, G.track._lights, LT.lampNearClamp, undefined, !midRace, LampBake.budget(G.gfx));
   else if (G.gfx && G.gfx.hasLampBake) LampBake.release();   // gated off: no resident atlas (#11649 D2)
-  if (G.raceTimeOfDay !== "default") {
-    const night = G.raceTimeOfDay === "night";
-    G.frameSky.stars = night ? 1 : 0;
-    if (night) {
-      G.frameSky.zenith = [0.01, 0.02, 0.05];
-      G.frameSky.horizon = [0.04, 0.03, 0.06];
-      G.frame.sunColor = [0.12, 0.14, 0.22];   // faint cool moonlight key (unified w/ default-night)
-      // MOON key-light direction: reset from the shipped palette (or a fixed
-      // high default) EVERY call: inheriting the previous time-of-day's
-      // direction makes the sunElev/sunAzim tuner offsets applied further down
-      // COMPOUND on each re-run (applyRaceSettings fires on every slider tick)
-      // instead of offsetting a stable baseline, so the moon runs away while dragging.
-      const _npal = G.track && G.track.def && G.track.def.palette;
-      G.frame.sunDir = V3.norm(_npal && _npal.sunDir ? _npal.sunDir.slice() : [0.42, 0.66, 0.36]);
-      G.frameSky.sunDir = G.frame.sunDir;
-      // Re-derive the SKY sun tint from a stable base EVERY call (like dawn/dusk/
-      // day do). This branch never set it, so the wet/overcast/fog multipliers
-      // below (frameSky.sunColor *= 0.8/0.7) compounded on their own previous
-      // output — dragging any night slider in a wet/foggy night race decayed the
-      // moon/cloud/horizon tint toward black. Same palette base loadTrack uses.
-      G.frameSky.sunColor = _npal && _npal.sun ? _npal.sun.slice() : [1.0, 0.95, 0.84];
-      G.frame.ambientGround = [0.0012, 0.0015, 0.0045];
-      G.frame.ambientSky = [0.0034, 0.0046, 0.0110];
-      _nightAmbientBand();
-      G.frame.fogColor = [0.015, 0.017, 0.035];
-      G.frame.fogDensity = 0.004;
-      // When raceTimeOfDay !== "default", sync sky colours to frame too
-      G.frame.skyZenith  = G.frameSky.zenith;
-      G.frame.skyHorizon = G.frameSky.horizon;
-      // Moon: high visibility at night to give soft blue fill light
-      G.frameSky.moon = 0.85;
-      // Night skies: few scattered clouds (don't block stars)
-      G._cloudBase = 0.22;
-      G.frame.exposure = (G.track && G.track.def && G.track.def.theme === "street_night") ? 0.86 : 0.90;
-    } else if (G.raceTimeOfDay === "dawn") {
-      const _dwBias = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;
-      const _dwClr = Math.max(0, -_dwBias);   // 0 … 0.55 clearness
-      const _dwOvc = Math.max(0, _dwBias);    // 0 … 0.85 overcast
-      G.frameSky.zenith  = [0.07 + _dwOvc * 0.09, 0.12 + _dwOvc * 0.09, 0.27 + _dwOvc * 0.04 - _dwClr * 0.03];
-      G.frameSky.horizon = [0.88 - _dwOvc * 0.26 + _dwClr * 0.08, 0.50 - _dwOvc * 0.06, 0.40 + _dwOvc * 0.12 - _dwClr * 0.06];
-      G.frameSky.sunColor = [1.0, 0.74 - _dwClr * 0.06 + _dwOvc * 0.10, 0.44 - _dwClr * 0.08 + _dwOvc * 0.16];
-      const _dawnAz = G.track && G.track.def ? ((_dwBias * 0.28) - 0.14) : 0;
-      G.frameSky.sunDir  = _sunDirAz([-0.62, 0.08, 0.28], -_dawnAz);
-      G.frame.sunDir     = G.frameSky.sunDir;
-      G.frame.sunColor   = [1.0 - _dwOvc * 0.10, 0.80 - _dwClr * 0.04 + _dwOvc * 0.06, 0.50 - _dwClr * 0.08 + _dwOvc * 0.16];
-      // Cool teal fill from the sky, soft warm rose bounce from the ground
-      G.frame.ambientGround = [0.20 - _dwOvc * 0.03, 0.13 + _dwOvc * 0.02, 0.10 + _dwOvc * 0.04];
-      G.frame.ambientSky    = [0.22 + _dwOvc * 0.05, 0.26 + _dwOvc * 0.05, 0.40 + _dwOvc * 0.03];
-      G.frame.fogColor      = [0.52 + _dwOvc * 0.06 - _dwClr * 0.02, 0.36 + _dwOvc * 0.10, 0.34 + _dwOvc * 0.14 - _dwClr * 0.04];
-      G.frame.fogDensity    = 0.0028 + _dwOvc * 0.0018 - _dwClr * 0.0012;
-      G.frame.skyZenith     = G.frameSky.zenith;
-      G.frame.skyHorizon    = G.frameSky.horizon;
-      G.frameSky.moon = 0.30;   // fading moon still visible in the pre-dawn sky
-      // Dawn: lingering cloud banks catch the first pink/gold light
-      G._cloudBase = 0.56;
-      G.frame.exposure = 1.08;
-    } else if (G.raceTimeOfDay === "dusk") {
-      const _dkBias = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;
-      const _dkClr = Math.max(0, -_dkBias);   // 0 … 0.55 clearness
-      const _dkOvc = Math.max(0, _dkBias);    // 0 … 0.85 overcast
-      G.frameSky.zenith  = [0.08 + _dkOvc * 0.08, 0.10 + _dkOvc * 0.08, 0.28 + _dkOvc * 0.03];
-      G.frameSky.horizon = [0.72 - _dkOvc * 0.20 + _dkClr * 0.10, 0.34 + _dkOvc * 0.02, 0.08 + _dkOvc * 0.14 - _dkClr * 0.02];
-      G.frameSky.sunColor = [1.0, 0.55 + _dkOvc * 0.10 - _dkClr * 0.05, 0.18 + _dkOvc * 0.16 - _dkClr * 0.05];
-      const _duskAz = G.track && G.track.def ? ((_dkBias * 0.28) - 0.14) : 0;
-      G.frameSky.sunDir  = _sunDirAz([0.50, 0.10, 0.22], _duskAz);
-      G.frame.sunDir     = G.frameSky.sunDir;
-      G.frame.sunColor   = [1.0 - _dkOvc * 0.12, 0.62 + _dkOvc * 0.04 - _dkClr * 0.05, 0.22 + _dkOvc * 0.14 - _dkClr * 0.06];
-      // Warm amber ground bounce, cool sky fill from the blue zenith overhead
-      G.frame.ambientGround = [0.28 - _dkOvc * 0.05, 0.16 + _dkOvc * 0.01, 0.06 + _dkOvc * 0.05];
-      G.frame.ambientSky    = [0.32 + _dkOvc * 0.03, 0.22 + _dkOvc * 0.04, 0.28 + _dkOvc * 0.04];
-      G.frame.fogColor      = [0.58 - _dkOvc * 0.08, 0.28 + _dkOvc * 0.06, 0.10 + _dkOvc * 0.14];
-      G.frame.fogDensity    = 0.0022 + _dkOvc * 0.0014 - _dkClr * 0.0008;
-      G.frame.skyZenith     = G.frameSky.zenith;
-      G.frame.skyHorizon    = G.frameSky.horizon;
-      G.frameSky.moon = 0;
-      // Dusk: plenty of cloud to catch the orange light and set the sky alight
-      G._cloudBase = 0.58;
-      G.frame.exposure = 1.03;
-    } else {
-      const _bias = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;
-      const clr = Math.max(0, -_bias);    // 0 … 0.55 clearness
-      const ovc = Math.max(0, _bias);     // 0 … 0.85 overcast
-      G.frameSky.zenith  = [0.09 - clr * 0.04 + ovc * 0.28, 0.26 - clr * 0.10 + ovc * 0.26, 0.95 - ovc * 0.24];
-      G.frameSky.horizon = [0.54 + ovc * 0.22, 0.68 + ovc * 0.12, 0.90 - clr * 0.02];
-      const _dayAz = (G.track && G.track.def && G.track.def.sunAzimBias != null)
-        ? G.track.def.sunAzimBias : _bias * 0.6;
-      G.frameSky.sunDir = _sunDirAz([0.46, 0.58, 0.42], _dayAz);
-      G.frame.sunDir    = G.frameSky.sunDir;
-      G.frame.sunColor   = [1.13 + clr * 0.04, 0.95 - ovc * 0.05, 0.72 - clr * 0.12 + ovc * 0.12];
-      G.frameSky.sunColor = [1.0, 0.95, 0.84];
-      G.frame.ambientGround = [0.24 + clr * 0.04, 0.19, 0.12];
-      G.frame.ambientSky    = [0.26 + ovc * 0.12, 0.33 + ovc * 0.10, 0.50 + ovc * 0.06];
-      G.frame.fogColor      = [0.66 + ovc * 0.08, 0.74 + ovc * 0.05, 0.88 - clr * 0.05];
-      G.frame.fogDensity    = 0.0008 + ovc * 0.0012;
-      G.frame.skyZenith     = G.frameSky.zenith;
-      G.frame.skyHorizon    = G.frameSky.horizon;
-      G.frameSky.moon = 0;
-      G._cloudBase = 0.44 + ovc * 0.42;     // modest broken cloud (sky shader adds the cumulus richness); overcast → heavy deck
-      G.frame.exposure = 0.99 + clr * 0.05 - ovc * 0.08;
-      // PALETTE TINT (survey: spa/nurburgring/silverstone/anderstorp/qatar ignored def.palette
-      // under an explicit day): blend the circuit's own DAY sky (zenith/horizon/fog) in at
-      // DAY_PAL_BLEND. A night/dusk-authored palette (horizon luminance < 0.45) is skipped.
-      const _dp = G.track && G.track.def && G.track.def.palette;
-      if (_dp && _dp.horizon && _dp.zenith && (0.2126 * _dp.horizon[0] + 0.7152 * _dp.horizon[1] + 0.0722 * _dp.horizon[2]) >= 0.45) {
-        const _bl = (base, tgt) => base.map((v, i) => v + (tgt[i] - v) * DAY_PAL_BLEND);
-        G.frameSky.zenith = _bl(G.frameSky.zenith, _dp.zenith);
-        G.frameSky.horizon = _bl(G.frameSky.horizon, _dp.horizon);
-        if (_dp.fog && G.frame.fogColor) G.frame.fogColor = _bl(G.frame.fogColor, _dp.fog);
-        G.frame.skyZenith = G.frameSky.zenith; G.frame.skyHorizon = G.frameSky.horizon;
-      }
-    }
+  G.frameSky.stars = isNightSession ? 1 : 0;
+  if (isNightSession) {
+    G.frameSky.zenith = [0.01, 0.02, 0.05];
+    G.frameSky.horizon = [0.04, 0.03, 0.06];
+    G.frame.sunColor = [0.12, 0.14, 0.22];   // faint cool moonlight key
+    // MOON key-light direction: reset from the shipped palette (or a fixed
+    // high default) EVERY call: inheriting the previous time-of-day's
+    // direction makes the sunElev/sunAzim tuner offsets applied further down
+    // COMPOUND on each re-run (applyRaceSettings fires on every slider tick)
+    // instead of offsetting a stable baseline, so the moon runs away while dragging.
+    const _npal = G.track && G.track.def && G.track.def.palette;
+    G.frame.sunDir = V3.norm(_npal && _npal.sunDir ? _npal.sunDir.slice() : [0.42, 0.66, 0.36]);
+    G.frameSky.sunDir = G.frame.sunDir;
+    // Re-derive the SKY sun tint from a stable base EVERY call (like dawn/dusk/
+    // day do). This branch never set it, so the wet/overcast/fog multipliers
+    // below (frameSky.sunColor *= 0.8/0.7) compounded on their own previous
+    // output — dragging any night slider in a wet/foggy night race decayed the
+    // moon/cloud/horizon tint toward black. Same palette base loadTrack uses.
+    G.frameSky.sunColor = _npal && _npal.sun ? _npal.sun.slice() : [1.0, 0.95, 0.84];
+    G.frame.ambientGround = [0.0012, 0.0015, 0.0045];
+    G.frame.ambientSky = [0.0034, 0.0046, 0.0110];
+    G.frame.fogColor = [0.015, 0.017, 0.035];
+    G.frame.fogDensity = 0.004;
+    // Sync sky colours to frame too
+    G.frame.skyZenith  = G.frameSky.zenith;
+    G.frame.skyHorizon = G.frameSky.horizon;
+    // Moon: high visibility at night to give soft blue fill light
+    G.frameSky.moon = 0.85;
+    // Night skies: few scattered clouds (don't block stars)
+    G._cloudBase = 0.22;
+    G.frame.exposure = (G.track && G.track.def && G.track.def.theme === "street_night") ? 0.86 : 0.90;
+  } else if (tod === "dawn") {
+    const _dwBias = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;
+    const _dwClr = Math.max(0, -_dwBias);   // 0 … 0.55 clearness
+    const _dwOvc = Math.max(0, _dwBias);    // 0 … 0.85 overcast
+    G.frameSky.zenith  = [0.07 + _dwOvc * 0.09, 0.12 + _dwOvc * 0.09, 0.27 + _dwOvc * 0.04 - _dwClr * 0.03];
+    G.frameSky.horizon = [0.88 - _dwOvc * 0.26 + _dwClr * 0.08, 0.50 - _dwOvc * 0.06, 0.40 + _dwOvc * 0.12 - _dwClr * 0.06];
+    G.frameSky.sunColor = [1.0, 0.74 - _dwClr * 0.06 + _dwOvc * 0.10, 0.44 - _dwClr * 0.08 + _dwOvc * 0.16];
+    const _dawnAz = G.track && G.track.def ? ((_dwBias * 0.28) - 0.14) : 0;
+    G.frameSky.sunDir  = _sunDirAz([-0.62, 0.08, 0.28], -_dawnAz);
+    G.frame.sunDir     = G.frameSky.sunDir;
+    G.frame.sunColor   = [1.0 - _dwOvc * 0.10, 0.80 - _dwClr * 0.04 + _dwOvc * 0.06, 0.50 - _dwClr * 0.08 + _dwOvc * 0.16];
+    // Cool teal fill from the sky, soft warm rose bounce from the ground
+    G.frame.ambientGround = [0.20 - _dwOvc * 0.03, 0.13 + _dwOvc * 0.02, 0.10 + _dwOvc * 0.04];
+    G.frame.ambientSky    = [0.22 + _dwOvc * 0.05, 0.26 + _dwOvc * 0.05, 0.40 + _dwOvc * 0.03];
+    G.frame.fogColor      = [0.52 + _dwOvc * 0.06 - _dwClr * 0.02, 0.36 + _dwOvc * 0.10, 0.34 + _dwOvc * 0.14 - _dwClr * 0.04];
+    G.frame.fogDensity    = 0.0028 + _dwOvc * 0.0018 - _dwClr * 0.0012;
+    G.frame.skyZenith     = G.frameSky.zenith;
+    G.frame.skyHorizon    = G.frameSky.horizon;
+    G.frameSky.moon = 0.30;   // fading moon still visible in the pre-dawn sky
+    // Dawn: lingering cloud banks catch the first pink/gold light
+    G._cloudBase = 0.56;
+    G.frame.exposure = 1.08;
+  } else if (tod === "dusk") {
+    const _dkBias = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;
+    const _dkClr = Math.max(0, -_dkBias);   // 0 … 0.55 clearness
+    const _dkOvc = Math.max(0, _dkBias);    // 0 … 0.85 overcast
+    G.frameSky.zenith  = [0.08 + _dkOvc * 0.08, 0.10 + _dkOvc * 0.08, 0.28 + _dkOvc * 0.03];
+    G.frameSky.horizon = [0.72 - _dkOvc * 0.20 + _dkClr * 0.10, 0.34 + _dkOvc * 0.02, 0.08 + _dkOvc * 0.14 - _dkClr * 0.02];
+    G.frameSky.sunColor = [1.0, 0.55 + _dkOvc * 0.10 - _dkClr * 0.05, 0.18 + _dkOvc * 0.16 - _dkClr * 0.05];
+    const _duskAz = G.track && G.track.def ? ((_dkBias * 0.28) - 0.14) : 0;
+    G.frameSky.sunDir  = _sunDirAz([0.50, 0.10, 0.22], _duskAz);
+    G.frame.sunDir     = G.frameSky.sunDir;
+    G.frame.sunColor   = [1.0 - _dkOvc * 0.12, 0.62 + _dkOvc * 0.04 - _dkClr * 0.05, 0.22 + _dkOvc * 0.14 - _dkClr * 0.06];
+    // Warm amber ground bounce, cool sky fill from the blue zenith overhead
+    G.frame.ambientGround = [0.28 - _dkOvc * 0.05, 0.16 + _dkOvc * 0.01, 0.06 + _dkOvc * 0.05];
+    G.frame.ambientSky    = [0.32 + _dkOvc * 0.03, 0.22 + _dkOvc * 0.04, 0.28 + _dkOvc * 0.04];
+    G.frame.fogColor      = [0.58 - _dkOvc * 0.08, 0.28 + _dkOvc * 0.06, 0.10 + _dkOvc * 0.14];
+    G.frame.fogDensity    = 0.0022 + _dkOvc * 0.0014 - _dkClr * 0.0008;
+    G.frame.skyZenith     = G.frameSky.zenith;
+    G.frame.skyHorizon    = G.frameSky.horizon;
+    G.frameSky.moon = 0;
+    // Dusk: plenty of cloud to catch the orange light and set the sky alight
+    G._cloudBase = 0.58;
+    G.frame.exposure = 1.03;
   } else {
-    // "default" — the base sun/ambient come from the track palette (set ONCE at
-    // load). Re-derive them from the palette HERE, every call, so the live tuner
-    // offsets applied further down (sunElev/sunAzim/sunTemp/ambTemp/ambBalance/
-    // cloudCover) never COMPOUND: applyRaceSettings fires on every slider input
-    // event, and without this reset each event stacked its offset on the previous
-    // result, so those knobs ran away in one direction regardless of drag
-    // direction. The explicit-time branches above already rebuild their base.
-    if (G.track && G.track.def && G.track.def.palette) {
-      const _bp = G.track.def.palette;
-      if (_bp.sunDir)        { G.frame.sunDir = V3.norm(_bp.sunDir); G.frameSky.sunDir = G.frame.sunDir; }
-      if (_bp.sunColor)      G.frame.sunColor = _bp.sunColor.slice();
-      if (_bp.ambientSky)    G.frame.ambientSky = _bp.ambientSky.slice();
-      if (_bp.ambientGround) G.frame.ambientGround = _bp.ambientGround.slice();
-      if (_bp.sun)           G.frameSky.sunColor = _bp.sun.slice();
-      if (_bp.zenith)        G.frameSky.zenith  = _bp.zenith.slice();
-      if (_bp.horizon)       G.frameSky.horizon = _bp.horizon.slice();
-      G.frameSky.cloud = _bp.cloud !== undefined ? _bp.cloud : (isNightSession ? 0.22 : 0.4);
-      if (_bp.fog) G.frame.fogColor = _bp.fog.slice();
-      G.frame.fogDensity = _bp.fogDensity != null ? _bp.fogDensity : (isNightSession ? 0.004 : 0.0012);
-    }
-    G.frame.skyZenith = G.frameSky.zenith; G.frame.skyHorizon = G.frameSky.horizon;
-    // "default" — driven by the track palette; set moon + stars for night tracks.
-    // stars must be reset here symmetrically with moon: otherwise a live
-    // explicit-night → default flip (any applyRaceSettings re-run without a
-    // track reload) keeps stars in a day sky.
-    G.frameSky.moon = isNightSession ? 0.85 : 0;
-    G.frameSky.stars = isNightSession ? 1 : 0;
-    if (isNightSession) G.frame.sunColor = [0.12, 0.14, 0.22];   // unified moonlight key (matches explicit-night)
-    G._cloudBase = G.frameSky.cloud !== undefined ? G.frameSky.cloud
-               : (isNightSession ? 0.22 : 0.44);   // modest cover; the sky shader carries the richer cumulus look
-
-    if (isNightSession) _nightAmbientBand();
-
-    if (G.track && G.track.def) {
-      const _def  = G.track.def;
-      const _pal  = _def.palette || {};   // built def carries `palette` (not `pal`);
-      const _bias = _trackAtmoBias(_def);   // -1 (clear) … +1 (overcast)
-
-      const _cloudNudge = _bias > 0 ? _bias * 0.20 : _bias * 0.18;
-      G._cloudBase = Math.max(0.10, Math.min(isNightSession ? 0.45 : 0.80,
-                            G._cloudBase + _cloudNudge));
-
-      // Fog density: cloudy/misty circuits get a touch more atmospheric haze.
-      if (_bias > 0.2 && _pal.fogDensity != null) {
-        G.frame.fogDensity = Math.min(0.005, _pal.fogDensity * (1 + _bias * 0.30));
-      }
-
-      if (isNightSession) {
-        // Low night exposure so the dark stays dark and the neon/floodlights punch.
-        G.frame.exposure = (_def.theme === "street_night") ? 0.86 : 0.90;
-      } else if (_def.theme === "desert") {
-        // Daytime desert: very bright, slight exposure pull-back
-        G.frame.exposure = 0.88;
-      } else if (_bias > 0.3) {
-        // Overcast / grey-sky circuits: lift exposure so the scene isn't muddy
-        G.frame.exposure = 1.08;
-      } else {
-        G.frame.exposure = 1.0;
-      }
-
-      if (_pal.sunDir && !isNightSession) {
-        const _sd = _pal.sunDir.slice();
-        const _azOffset = _def.sunAzimBias != null ? _def.sunAzimBias * 0.2 : _bias * 0.12;
-        // Rotate the horizontal (X,Z) components by _azOffset radians
-        const _sx = _sd[0], _sz = _sd[2];
-        const _cos = Math.cos(_azOffset), _sin = Math.sin(_azOffset);
-        _sd[0] = _sx * _cos - _sz * _sin;
-        _sd[2] = _sx * _sin + _sz * _cos;
-        const _sdn = V3.norm(_sd);
-        G.frame.sunDir = _sdn;
-        G.frameSky.sunDir = _sdn;
-      }
+    const _bias = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;
+    const clr = Math.max(0, -_bias);    // 0 … 0.55 clearness
+    const ovc = Math.max(0, _bias);     // 0 … 0.85 overcast
+    G.frameSky.zenith  = [0.09 - clr * 0.04 + ovc * 0.28, 0.26 - clr * 0.10 + ovc * 0.26, 0.95 - ovc * 0.24];
+    G.frameSky.horizon = [0.54 + ovc * 0.22, 0.68 + ovc * 0.12, 0.90 - clr * 0.02];
+    const _dayAz = (G.track && G.track.def && G.track.def.sunAzimBias != null)
+      ? G.track.def.sunAzimBias : _bias * 0.6;
+    G.frameSky.sunDir = _sunDirAz([0.46, 0.58, 0.42], _dayAz);
+    G.frame.sunDir    = G.frameSky.sunDir;
+    G.frame.sunColor   = [1.13 + clr * 0.04, 0.95 - ovc * 0.05, 0.72 - clr * 0.12 + ovc * 0.12];
+    G.frameSky.sunColor = [1.0, 0.95, 0.84];
+    G.frame.ambientGround = [0.24 + clr * 0.04, 0.19, 0.12];
+    G.frame.ambientSky    = [0.26 + ovc * 0.12, 0.33 + ovc * 0.10, 0.50 + ovc * 0.06];
+    G.frame.fogColor      = [0.66 + ovc * 0.08, 0.74 + ovc * 0.05, 0.88 - clr * 0.05];
+    G.frame.fogDensity    = 0.0008 + ovc * 0.0012;
+    G.frame.skyZenith     = G.frameSky.zenith;
+    G.frame.skyHorizon    = G.frameSky.horizon;
+    G.frameSky.moon = 0;
+    G._cloudBase = 0.44 + ovc * 0.42;     // modest broken cloud (sky shader adds the cumulus richness); overcast → heavy deck
+    G.frame.exposure = 0.99 + clr * 0.05 - ovc * 0.08;
+    // PALETTE TINT (survey: spa/nurburgring/silverstone/anderstorp/qatar ignored def.palette
+    // under an explicit day): blend the circuit's own DAY sky (zenith/horizon/fog) in at
+    // DAY_PAL_BLEND. A night/dusk-authored palette (horizon luminance < 0.45) is skipped.
+    const _dp = G.track && G.track.def && G.track.def.palette;
+    if (_dp && _dp.horizon && _dp.zenith && (0.2126 * _dp.horizon[0] + 0.7152 * _dp.horizon[1] + 0.0722 * _dp.horizon[2]) >= 0.45) {
+      const _bl = (base, tgt) => base.map((v, i) => v + (tgt[i] - v) * DAY_PAL_BLEND);
+      G.frameSky.zenith = _bl(G.frameSky.zenith, _dp.zenith);
+      G.frameSky.horizon = _bl(G.frameSky.horizon, _dp.horizon);
+      if (_dp.fog && G.frame.fogColor) G.frame.fogColor = _bl(G.frame.fogColor, _dp.fog);
+      G.frame.skyZenith = G.frameSky.zenith; G.frame.skyHorizon = G.frameSky.horizon;
     }
   }
-  // Baked HDRI ambient (assets/pack). AFTER every TOD base (palette default OR
-  // explicit day/dusk/dawn) and BEFORE weather post-modifiers — so overcast/
-  // rain/fog still scale measured values the same way they scale palette ones.
+  if (isNightSession) _nightAmbientBand();
+  // Baked HDRI ambient (assets/pack). AFTER the time-of-day base and BEFORE weather
+  // post-modifiers — so overcast/rain/fog still scale measured values the same way
+  // they scale formula ones.
   // Skipped for night: night ambient is intentionally near-black so lamps carve
   // the scene; an HDRI fill would re-wash it to "dim day".
   // Keys: "<track>|<tod>" then "*|<tod>". Absent → leave the TOD base untouched.
-  // A WILDCARD hit is the pack's one generic (procedural) environment, so it
-  // may only fill in what nobody authored: on the "default" time of day the
-  // palette's own ambientSky/ambientGround/zenith/horizon win. Until 2026-10-01
-  // the wildcard replaced them, and the shipped pack carries ONLY wildcard
-  // keys — so forty circuits' authored ambient was dead and Bahrain, Spa and
-  // Monaco shared one grey (the second graphics-detail survey). An exact
-  // "<track>|<tod>" key is a measurement of THAT circuit and still overrides.
   if (!isNightSession && typeof Assets !== "undefined" && G.track && G.track.def) {
-    const _tod = G.raceTimeOfDay || "default";
-    const _env = Assets.env(G.track.def.id, _tod);
+    const _env = Assets.env(G.track.def.id, tod);
     if (_env) {
-      const _exact = _env !== Assets.env("*", _tod);
-      const _pal = (_tod === "default" && !_exact && G.track.def.palette) || {};
       // Bryce, 2026-11-26 (#6910, "keep warm dusk/dawn"): a WILDCARD env never
       // replaces the warm formula ambient of an explicit dusk/dawn; only an exact key does.
-      const _warm = !_exact && (_tod === "dusk" || _tod === "dawn");
-      if (_env.ambientSky && !_pal.ambientSky && !_warm)       G.frame.ambientSky = _env.ambientSky.slice();
-      if (_env.ambientGround && !_pal.ambientGround && !_warm) G.frame.ambientGround = _env.ambientGround.slice();
-      if (_env.skyZenith && !_pal.zenith)   { G.frameSky.zenith  = _env.skyZenith.slice();  G.frame.skyZenith  = G.frameSky.zenith; }
-      if (_env.skyHorizon && !_pal.horizon) { G.frameSky.horizon = _env.skyHorizon.slice(); G.frame.skyHorizon = G.frameSky.horizon; }
+      const _warm = twilight && _env === Assets.env("*", tod);
+      if (_env.ambientSky && !_warm)    G.frame.ambientSky = _env.ambientSky.slice();
+      if (_env.ambientGround && !_warm) G.frame.ambientGround = _env.ambientGround.slice();
+      if (_env.skyZenith)  { G.frameSky.zenith  = _env.skyZenith.slice();  G.frame.skyZenith  = G.frameSky.zenith; }
+      if (_env.skyHorizon) { G.frameSky.horizon = _env.skyHorizon.slice(); G.frame.skyHorizon = G.frameSky.horizon; }
     }
   }
   // Wet / rain: overcast the sky and flatten the light (soft, diffuse, fewer
@@ -496,9 +412,7 @@ function _applyRaceBody(tune = _tune) {
   // as 1−(1−f)·knob so 0 = weather never mutes the sun, 1 = as-shipped, >1 = deeper
   // murk (floored at 0). No-op in clear/dry weather (branches skipped).
   // CLEAR-CONDITION HAZE PULL-BACK. Applied HERE, after every time-of-day branch
-  // has set its base and before the weather branches add their own haze —
-  // inside the "default mode only" per-track block it would never run for an
-  // explicit time of day, a dead edit that measures as "no change".
+  // has set its base and before the weather branches add their own haze.
   //
   // Why: the exp² falloff at the shipped densities erases the mid-distance.
   // MEASURED on Spa day/dry (no fogDensityMul preset, so this is the base), a
@@ -592,24 +506,14 @@ function _applyRaceBody(tune = _tune) {
     G.frame.ambientSky = G.frame.ambientSky.map((v) => Math.min(1, v * 1.06));
     G.frame.ambientGround = G.frame.ambientGround.map((v) => Math.min(1, v * 1.06));
     G.frame.fogDensity = (G.frame.fogDensity || 0.0016) * (LT.overcastFogMul != null ? LT.overcastFogMul : 1.7);
-    // Flatten the palette horizon to the grey deck — but a NIGHT overcast keeps
-    // a night horizon (the fog branch's guard, below): the seven night-default
-    // circuits run "default" too, and the 0.74 daylight grey under the sky's
-    // night lid painted a ~0.85 grey band round a night race.
-    if (G.raceTimeOfDay === "default") {
-      G.frameSky.horizon = isNightSession ? [0.05, 0.05, 0.07]
-        : [0.74, 0.73, 0.74].map((v) => v * _weatherDaylightScale());
-      G.frame.skyHorizon = G.frameSky.horizon;
-    }
     // A night session must stay dark under overcast too — same guard the wet/fog
     // branches use. Without it the 0.86/0.90 night exposure was forced up to 1.0,
     // greying out the night and killing lamp-pool contrast.
     const _ovcFloor = isNightSession ? 0.86 : 1.0;   // 0.86 = lowest night base: never lifts it
     if (G.frame.exposure == null || G.frame.exposure < _ovcFloor) G.frame.exposure = _ovcFloor;
-    // Daytime overcast: grey the ZENITH too. Only the horizon was flattened above (and
-    // only for "default"), so an explicit day kept the clear-sky blue overhead -- the
-    // 52-circuit weather survey saw a saturated blue band under overcast on every track.
-    if (!isNightSession && G.raceTimeOfDay !== "dusk" && G.raceTimeOfDay !== "dawn") {
+    // Daytime overcast: grey the whole sky. A clear-sky blue zenith over it read as a
+    // saturated blue band on every track (the 52-circuit weather survey).
+    if (!isNightSession && !twilight) {
       _dayWetGreyDeck(G, 0.85);
       // The distance haze must match the grey deck it now meets: the TOD's clear-sky
       // blue fog colour tinted far ground and towers blue under a grey sky.
@@ -644,20 +548,17 @@ function _applyRaceBody(tune = _tune) {
     // to protect. The night value is a dim cool murk — lifted well clear of the
     // near-black clear-night base ([0.015,0.017,0.035]) so the fog still reads as
     // fog and catches the lamp glow, nowhere near daylight. Density is untouched:
-    // a night fog is every bit as THICK, it just is not bright. The default-mode
-    // horizon flatten below reads the same `fc`, so it follows automatically.
+    // a night fog is every bit as THICK, it just is not bright.
     //
     // Dusk and dawn are the same mistake in colour: the midday grey at boosted
     // density laid a pale daylight wall against an orange or pink horizon. A
     // twilight fog is the horizon's own light, desaturated: its luminance with
     // the slight cool lift of the day grey, keeping 35 % of the horizon's hue.
-    const _twl = G.raceTimeOfDay === "dusk" || G.raceTimeOfDay === "dawn";
     const _hz = G.frameSky.horizon;
     const fc = isNightSession ? [0.09, 0.10, 0.13]
-      : _twl && _hz ? _twilightFog(_hz)
+      : twilight && _hz ? _twilightFog(_hz)
       : [0.74, 0.76, 0.78].map((v) => v * _weatherDaylightScale());
     G.frame.fogColor = fc;
-    if (G.raceTimeOfDay === "default") { G.frameSky.horizon = fc.slice(); G.frame.skyHorizon = G.frameSky.horizon; }
     G.frame.sunColor = G.frame.sunColor.map((v) => v * _mute(0.6));
     G.frameSky.sunColor = G.frameSky.sunColor.map((v) => v * _mute(0.7));
     G.frame.ambientSky = G.frame.ambientSky.map((v) => Math.min(1, v * 1.05));
@@ -667,14 +568,14 @@ function _applyRaceBody(tune = _tune) {
     // the lamp-glow-in-fog mood. Dark sessions get a smaller floor.
     // Twilight keeps its own exposure (dusk 1.03, dawn 1.08): the 1.08 day floor
     // lifted a dusk fog brighter than a clear dusk.
-    const _fogFloor = isNightSession ? 0.95 : _twl ? 1.03 : 1.08;
+    const _fogFloor = isNightSession ? 0.95 : twilight ? 1.03 : 1.08;
     if (G.frame.exposure == null || G.frame.exposure < _fogFloor) G.frame.exposure = _fogFloor;
     // Daytime fog: same -- the zenith stayed clear-sky blue above a grey wall of fog.
-    if (!isNightSession && !_twl) {
+    if (!isNightSession && !twilight) {
       _dayWetGreyDeck(G, 0.85);
-      // Seamless: the sky horizon IS the fog colour (default TOD already does it above).
+      // Seamless: the sky horizon IS the fog colour.
       G.frameSky.horizon = fc.slice(); G.frame.skyHorizon = G.frameSky.horizon;
-    } else if (_twl && G.frameSky.zenith) {
+    } else if (twilight && G.frameSky.zenith) {
       // Twilight fog (#2257): a saturated clear-dawn zenith sat over the pale fog bank
       // with a hard seam. Horizon = fog colour; the zenith keeps 15 % of its hue.
       G.frameSky.zenith = G.frameSky.zenith.map((v, i) => v + (fc[i] - v) * 0.85);
@@ -688,8 +589,8 @@ function _applyRaceBody(tune = _tune) {
   }
   {
     let gm = 0;
-    if (G.raceTimeOfDay === "dawn") gm = 0.40;
-    else if (G.raceTimeOfDay === "dusk") gm = 0.22;
+    if (tod === "dawn") gm = 0.40;
+    else if (tod === "dusk") gm = 0.22;
     else if (isNightSession) gm = 0.16;
     if (wx.wet) gm = Math.max(gm, wx.storm ? 0.30 : wx.rain ? 0.18 : 0.12);
     else if (wx.overcast) gm = Math.max(gm, 0.34);
@@ -844,7 +745,7 @@ function _twilightFog(h) {
 
 // Per-track sun AZIMUTH bias
 // Apply a per-track azimuth (compass) bias to an authored sun direction as a TRUE
-// XZ ROTATION — the same idiom the default-mode block below uses on _pal.sunDir.
+// XZ ROTATION — so its elevation is kept.
 // Folding the bias straight into x and then V3.norm-ing the result is NOT that:
 // adding a scalar to x changes |v|, so normalising rescales y as well and a knob
 // documented as HORIZONTAL silently moves the sun's ELEVATION. Measured on the
