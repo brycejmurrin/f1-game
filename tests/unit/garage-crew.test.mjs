@@ -288,6 +288,12 @@ test("GARAGE CREW keeps every worker on drive-out and clears the swept lane befo
         previous = now;
       }
       assert.ok(rolled);
+      // Each worker's last boot matrices: both soles are down for the whole held departure.
+      for (const t of [2.5, 4, 8]) {
+        const held = frame(at(t)), boots = held.filter(d => d.mesh === start[4].mesh);
+        assert.equal(boots.length, count * 2, "two boots per worker");
+        for (const b of boots) assert.ok(Math.abs(b.m[13] - .08) < .001, look + " boot left " + b.m[13] + " up at " + t + " s");
+      }
       assert.deepEqual(frame(at(1.15)), seek, "seek is independent of playback history");
       assert.equal(meshes.length, uploads);
     }

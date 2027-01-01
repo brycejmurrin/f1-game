@@ -179,7 +179,7 @@ const GarageCrew = (function () {
     for (const v of src.mat) dst.mat.push(v);
     for (const v of src.idx) dst.idx.push(base + v);
   }
-  const crew = [];
+  const crew = [], gait = new Float32Array(8);
   const FACE_X = (s) => -s * Math.PI / 2;   // a figure at side s facing the car's centreline
   const SOFT_MARK = [.95, .8, .1], MEDIUM_MARK = [.95, .95, .95];
   const WHEELS = [[.79, 1.7], [-.79, 1.7], [.76, -1.6], [-.76, -1.6]];
@@ -194,7 +194,7 @@ const GarageCrew = (function () {
       rig(f, J, c1, c2);
       if (prop) prop(f);
       place(m, f, x, z, yaw);
-      if (id !== "welcome") crew.push({ x, z, yaw, hipLean: 0, drop: .95 - J.pelvis[1], startLean: J.neck[2] });
+      if (id !== "welcome") crew.push({ x, z, yaw, hipLean: 0, drop: .95 - J.pelvis[1], startLean: J.neck[2], feet: [.1, .08, 0, -.1, .08, 0] });
     }
     if (id === "pitstop") {
       for (const [wx, wz] of WHEELS) {
@@ -351,7 +351,16 @@ const GarageCrew = (function () {
       const u = pose.x || pose.z ? 1 : pose.door || 0, weight = 1 - ease(u * 2);
       for (let i = 0; i < crew.length; i++) {
         const p = crew[i], x = Math.abs(p.x), side = Math.sign(p.x || p.z * (pose.side || 1));
-        p.walkDistance = u * (!x ? 2.025 : x < 1.6 ? 1.35 : x < 2.4 ? .675 : 0);
+        const travel = !x ? 2.025 : x < 1.6 ? 1.35 : x < 2.4 ? .675 : 0;
+        p.walkDistance = u * travel;
+        // A half stride ends with a boot in the air: lower it over the last 17 cm.
+        // The phase is GarageCrewMotion's walk clock (smoothstep, inverted).
+        const air = ease((travel - p.walkDistance) / .17);
+        GarageCrewMotion.sample(.5 - Math.sin(Math.asin(1 - 2 * (p.walkDistance / 1.35 % 1)) / 3), gait);
+        for (let j = 0; j < 2; j++) {
+          p.feet[j * 3 + 1] = .08 + (gait[j * 2] - .08) * air;
+          p.feet[j * 3 + 2] = gait[j * 2 + 1];
+        }
         p.door = u; p.calm = pose.calm;
         p.crouch = p.drop * weight;
         p.lean = p.startLean * weight;
