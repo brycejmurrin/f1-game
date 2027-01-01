@@ -1537,7 +1537,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view]:has(> .ew-tools[open]) :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) { flex-basis: 0; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   & > .sheet-foot { background: var(--plate); }
-  /* #16352 visual-studio compact: static DONE + tap row floor (landscape Bryce). */
+  /* #16352 visual-studio compact: static DONE in flow; rows shrink and scroll inside the sheet. */
   &:is(#lighting-inner, #camtune-inner)[data-editor-view="edit"] > .sheet-foot {
     position: static;
     flex: 0 0 auto;
@@ -1547,8 +1547,8 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     margin-bottom: 0;
     padding-bottom: 0;
     scroll-padding-bottom: 0;
-    flex: 1 0 calc(var(--tap-paint) * 7);
-    min-height: calc(var(--tap-paint) * 7);
+    flex: 1 1 0;
+    min-height: 0;
   }
 }
 /* A SHORT workspace drops the "Auto-saved · …" note (#5215): in FLY at 852x283 it took two lines and left #lt-rows one
@@ -1568,9 +1568,17 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]:has(> .ew-tools[open]) :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) { flex-basis: 0; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   .editor-workspace > .sheet-foot { background: var(--plate); }
+  :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] > .sheet-foot {
+    position: static;
+    flex: 0 0 auto;
+  }
   :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] :is(#lt-rows, #ct-rows) {
-    flex: 1 0 calc(var(--tap-paint) * 7);
-    min-height: calc(var(--tap-paint) * 7);
+    --tuner-foot-reserve: 0px;
+    margin-bottom: 0;
+    padding-bottom: 0;
+    scroll-padding-bottom: 0;
+    flex: 1 1 0;
+    min-height: 0;
   }
 }
 /* PORTRAIT BOTTOM SHEET (#11857 L1, #11853 D4): upright, the rail took 88% of a 393 px width and hid the car being
@@ -1602,8 +1610,8 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     margin-bottom: 0;
     padding-bottom: 0;
     scroll-padding-bottom: 0;
-    flex: 1 0 calc(var(--tap-paint) * 7);
-    min-height: calc(var(--tap-paint) * 7);
+    flex: 1 1 0;
+    min-height: 0;
   }
 }
 } /* @layer components */

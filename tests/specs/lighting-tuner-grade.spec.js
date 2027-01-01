@@ -571,20 +571,33 @@ test.describe("standalone phone editors", () => {
 function ltAtmosphereFogAboveDone() {
   const rows = document.getElementById("lt-rows");
   const foot = document.querySelector("#lighting-inner > .sheet-foot");
+  const inner = document.getElementById("lighting-inner");
+  const done = document.getElementById("lt-close");
   const knob = document.getElementById("lt-in-fogTint");
   const row = knob?.closest(".adv-item") || knob?.closest(".tune-row");
-  if (!rows || !foot || !row) return { ok: false, reason: "missing-nodes" };
+  if (!rows || !foot || !row || !inner || !done) return { ok: false, reason: "missing-nodes" };
   rows.scrollTop = 0;
   const rb = rows.getBoundingClientRect();
   const rr = row.getBoundingClientRect();
   const ft = foot.getBoundingClientRect();
+  const sheet = inner.getBoundingClientRect();
   const clipBottom = Math.min(ft.top, rb.bottom);
   const visTop = Math.max(rr.top, rb.top);
   const visBottom = Math.min(rr.bottom, clipBottom);
   const visibleInRows = visBottom > visTop + 2;
+  const fogOk = visibleInRows && visBottom <= ft.top + 1 && rr.bottom <= ft.top + 1 &&
+    rr.left >= rb.left - 1 && rr.right <= rb.right + 1;
+  const dr = done.getBoundingClientRect();
+  const cx = (dr.left + dr.right) / 2;
+  const cy = (dr.top + dr.bottom) / 2;
+  const doneOk = dr.height > 2 && dr.width > 2 &&
+    dr.top >= sheet.top - 1 && dr.bottom <= sheet.bottom + 1 &&
+    dr.top >= 0 && dr.bottom <= innerHeight && dr.left >= 0 && dr.right <= innerWidth &&
+    document.elementFromPoint(cx, cy) === done;
   return {
-    ok: visibleInRows && visBottom <= ft.top + 1 && rr.bottom <= ft.top + 1 &&
-      rr.left >= rb.left - 1 && rr.right <= rb.right + 1,
+    ok: fogOk && doneOk,
+    fogOk,
+    doneOk,
     fogBottom: Math.round(rr.bottom),
     footTop: Math.round(ft.top),
     rowsBottom: Math.round(rb.bottom),
@@ -592,6 +605,9 @@ function ltAtmosphereFogAboveDone() {
     rowsTop: Math.round(rb.top),
     visTop: Math.round(visTop),
     visBottom: Math.round(visBottom),
+    doneTop: Math.round(dr.top),
+    doneBottom: Math.round(dr.bottom),
+    sheetBottom: Math.round(sheet.bottom),
     scrollTop: rows.scrollTop,
   };
 }
@@ -607,8 +623,9 @@ function camPresetChipGeometry() {
   probe.remove();
   const chips = [...document.querySelectorAll("#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn")]
     .filter((el) => {
-      const label = el.textContent.trim();
-      return /close\s*up/i.test(label) || label.includes("→") || label.includes("FROM");
+      const label = el.textContent.trim().replace(/\s+/g, " ");
+      return /close\s*up/i.test(label) || /→/.test(label) || /\bfrom\b/i.test(label) ||
+        /^stock$/i.test(label) || /^calm$/i.test(label);
     });
   return {
     tapPx,
@@ -673,12 +690,21 @@ test.describe("#16352 phone landscape-852x393", () => {
     await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
     await addBryceInsets(page, insets);
     await openWorkspace(page, "camtune");
+    await page.evaluate(() => {
+      const tools = document.querySelector("#camtune-inner > .ew-tools");
+      const summary = tools?.querySelector("summary");
+      if (summary && !tools.open) summary.click();
+    });
     const data = await page.evaluate(camPresetChipGeometry);
     expect(data.tapPx, "--tap-paint probe in #camtune-inner").toBeGreaterThan(40);
     const closeUp = data.chips.find((c) => /close\s*up/i.test(c.label));
     const copyChip = data.chips.find((c) => /→/.test(c.label) || /from/i.test(c.label));
+    const stock = data.chips.find((c) => /^stock$/i.test(c.label));
+    const calm = data.chips.find((c) => /^calm$/i.test(c.label));
     expect(closeUp, "CLOSE UP preset chip").toBeTruthy();
     expect(copyChip, "copy FROM → HERE chip").toBeTruthy();
+    expect(stock, "STOCK preset chip").toBeTruthy();
+    expect(calm, "CALM preset chip").toBeTruthy();
     for (const c of data.chips) {
       expect(c.nowrap, c.label).toBe(true);
       expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);
@@ -726,8 +752,12 @@ test.describe("#16352 phone portrait-393x852", () => {
     expect(data.tapPx, "--tap-paint probe in #camtune-inner").toBeGreaterThan(40);
     const closeUp = data.chips.find((c) => /close\s*up/i.test(c.label));
     const copyChip = data.chips.find((c) => /→/.test(c.label) || /from/i.test(c.label));
+    const stock = data.chips.find((c) => /^stock$/i.test(c.label));
+    const calm = data.chips.find((c) => /^calm$/i.test(c.label));
     expect(closeUp, "CLOSE UP preset chip").toBeTruthy();
     expect(copyChip, "copy FROM → HERE chip").toBeTruthy();
+    expect(stock, "STOCK preset chip").toBeTruthy();
+    expect(calm, "CALM preset chip").toBeTruthy();
     for (const c of data.chips) {
       expect(c.nowrap, c.label).toBe(true);
       expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);

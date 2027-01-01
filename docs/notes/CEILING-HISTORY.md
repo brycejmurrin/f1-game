@@ -1,9 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-31 — PR #<n> (cursor/tuner-footer-chips-16352-f739): Issue #16352 tuner footer clearance and preset chip nowrap
+## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE and chip nowrap
 
-`css/tuner.css lines` 1590 → **1598** (+8). Deliberate raise past the absorb: #lt-rows/#ct-rows scroll end pad above sticky DONE; camera preset/copy chip nowrap (#16352).
+`css/tuner.css lines` +**66** (fragment). Deliberate raise past the absorb: visual-studio edit workspace keeps FOG WARM/COOL above DONE at atmosphere scroll top; static DONE in flow; preset/copy chip nowrap on Bryce phone windows (#16352).
 Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
+
 ## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
 
 `(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.
@@ -5184,9 +5185,3 @@ Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
 `(tree) eagerCodeBytes` 4162396 → **4162403** (+7). Deliberate raise past the absorb: js/ui/scroll-fade.js watches #learn; js/ui/learn-door.js calls ScrollFade.refresh on open and lesson list ↔ lesson.
 `(tree) jsSourcePins` 3109 → **3110** (+1). Deliberate raise past the absorb: tests/unit/scroll-fade-scoped.test.mjs pins #learn in SCREENS with assert.ok (repo pin policy).
 Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.
-
-
-## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace row floor and static DONE
-
-`css/tuner.css lines` 1633 → **1656** (+23). Deliberate raise past the absorb: visual-studio workspace clears sticky-foot scroll band, static DONE in flow, tap-paint row floor and capped tools drawer on Bryce windows.
-Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
