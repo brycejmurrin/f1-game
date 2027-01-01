@@ -986,6 +986,25 @@ test("WATCH restart under XR replaces only its own token and preserves manual WA
   assert.equal(h.current(), "far", "re-entry does not retain the previous XR token");
 });
 
+test("the WATCH bar's camera choice survives XR and a paused seek but releases on exit", () => {
+  const h = cameraOwnersFixture();
+  h.watch("auto");
+  h.replay.setPaused(true);
+  assert.equal(h.replay.setCamera("hood"), true);
+  assert.equal(h.current(), "hood");
+  h.enter();
+  assert.equal(h.current(), "cockpit");
+  h.replay.seek(8);
+  assert.equal(h.current(), "cockpit");
+  h.leave();
+  assert.equal(h.current(), "hood");
+  h.replay.stop();
+  assert.equal(h.current(), "far", "a WATCH bar selection cannot leak into the next drive");
+  h.enter(); h.leave();
+  assert.equal(h.current(), "far");
+  assert.deepEqual(h.writes, [["camMode", h.index("far")], ["camChasePreset", "far"]]);
+});
+
 // THE PHONE BAR (UI scaling contract gap 19, PR #5156). On the `(max-height: 520px) and
 // (min-width: 568px)` band the bar is ONE row: play, prev, next, DRIVER, the seek, then a ⋯
 // MORE chip whose box holds SPEED, CAMERA, AUTO, FOLLOW LOCK, PHOTO and the chapter row. Off
@@ -1190,5 +1209,51 @@ test("#14759 the pad's NEXT skips a HIGHLIGHTS item", () => {
   const i = s().reelIdx;
   pad(15);
   assert.equal(s().reelIdx, i + 1);
+  replay.stop();
+});
+
+test("HIGHLIGHTS keeps a playable pass when an earlier passer has a hole in its recording", () => {
+  const { replay, options, cars, drivers } = transportReplay();
+  const third = { code: "CCC", num: 3, pos: 3, lapStart: [0] };
+  cars.push({ code: third.code });
+  drivers.push(third);
+  options.seats.set(cars[2], third);
+  options.script.passes = [{ t: 12, lap: 1, by: 2, over: 3 }, { t: 14, lap: 1, by: 1, over: 3 }];
+  const full = line(-70, 55, -3, 0, 30);
+  const gap = {};
+  for (const k of ["t", "x", "prog"]) gap[k] = full[k].filter((_, i) => full.t[i] <= 2 || full.t[i] >= 22);
+  options.traces.cars = { 1: line(-20, 50, 3, 0, 30), 2: gap, 3: line(50, 45, 0, 0, 30) };
+  for (const [trace, driver, time] of [[gap, "AAA", 14], [full, "BBB", 12]]) {
+    options.traces.cars[2] = trace;
+    assert.equal(replay.start({ ...options, reel: true }), true);
+    const chapters = replay.describe().events;
+    assert.deepEqual(Array.from(chapters, e => e.text), [driver + " PASSES CCC"]);
+    assert.equal(replay.status().T, time - 8);
+    replay.setPaused(true);
+    replay.seek(time);
+    assert.equal(replay.status().follow, driver);
+    assert.equal(replay.describe().drivers.find(d => d.code === "BBB").available, trace === full);
+    assert.equal(replay.status().highlights, 2, "preserve the recorded race events for commentary");
+  }
+  replay.stop();
+});
+
+test("WATCH cuts the followed car once when its position feed resumes, leaving a continuous rival alone", () => {
+  const { replay, options, cars, G, snaps } = transportReplay();
+  const [a, b] = cars;
+  options.traces.cars[2] = { t: [0, 2, 22, 23, 30], prog: [0, 50, 850, 890, 1170], x: [-2, -2, 2, 2, 2] };
+  assert.ok(replay.start({ ...options, camera: "heli", follow: "BBB" }));
+  replay.seek(21.99);
+  assert.equal(G.player, b);
+  assert.equal(b.px, 50);
+  const before = snaps.length, other = a.px;
+  replay.tick(1 / 60);
+  assert.ok(b.px > 850 && b.px < 851);
+  assert.equal(a.rPrevPx, other, "the other driver still interpolates");
+  assert.notEqual(a.px, other);
+  assert.deepEqual([b.rPrevPx, b.rPrevPz, b.rPrevS, b.rPrevX, b.rPrevHead], [b.px, b.pz, b.s, b.x, b.head]);
+  assert.deepEqual(snaps.slice(before), [b.prog], "camera cuts after the new position is applied");
+  replay.tick(1 / 60);
+  assert.equal(snaps.length, before + 1, "ordinary motion resumes without a second cut");
   replay.stop();
 });
