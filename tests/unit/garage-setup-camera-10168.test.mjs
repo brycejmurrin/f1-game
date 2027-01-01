@@ -322,3 +322,15 @@ test("a failed model-picker import is retried when the browser comes back online
   await tick();
   assert.equal(installs, 1, "the picker installs on the retry");
 });
+
+test('a gfx.aspect that is not a positive number never reaches the garage framing (#16221)', () => {
+  const ctx = vm.createContext({ gfx: { aspect: 1.6 }, setupPreviewAz: 0, setupPreviewEl: 0, setupPreviewTgt: [0, 0, 0], SP_DIST_MIN: 4.6 });
+  vm.runInContext(slice('// THE HOME FRAMING RIG', "/** PHOTO STUDIO's open space"), ctx, { filename: absSrc(REL) });
+  assert.equal(ctx.homeRig(36, 11).aspect, 1.6, 'a real aspect passes through');
+  for (const bad of [0, NaN, Infinity, -1, undefined]) {
+    ctx.gfx.aspect = bad;
+    assert.equal(ctx.homeRig(36, 11).aspect, 16 / 9, 'aspect ' + bad);
+  }
+  const code = src.replace(/\/\/.*$/gm, '');
+  assert.equal(code.match(/gfx\.aspect/g).length, 1, 'viewAspect() is the only reader: every framing line goes through it');
+});

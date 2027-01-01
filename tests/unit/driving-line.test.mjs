@@ -607,7 +607,7 @@ test("the line does not rebuild while wetness changes inside one 0.05 step (#145
     g.apex.weather("dry");
     g.pumpFrame();
     const DL = g.sandbox.DrivingLine;
-    const verts0 = DL._cache().verts, grip0 = api().grip, n0 = resets();
+    const verts0 = DL._cache().verts, speeds0 = Array.from(DL._cache().v), grip0 = api().grip, n0 = resets();
     assert.ok(verts0, "the dry line is built");
     g.apex.weatherArc("dry", "rain", 80);
     let wet = G.trackWetness();
@@ -621,12 +621,16 @@ test("the line does not rebuild while wetness changes inside one 0.05 step (#145
     assert.equal(resets(), n0, "no rebuild inside the step");
     assert.equal(DL._cache().verts, verts0, "the cached strip is the same object");
     assert.equal(api().grip, grip0, "grip stays the step's grip");
+    assert.deepEqual(Array.from(DL._cache().v), speeds0, "the line's speeds stand");
+    assert.equal(DL._cache().stale, false, "…with no refresh pending");
     for (let i = 0; i < 600 && Math.round(G.trackWetness() * 20) === 0; i++) {
       pinTread(P, "medium");
       g.step(1, 1 / 60); g.pumpFrame();
     }
     assert.ok(Math.round(G.trackWetness() * 20) >= 1, `crossed into the next step: ${G.trackWetness()}`);
-    assert.ok(resets() > n0, "a new wetness step rebuilds the line");
+    assert.notEqual(api().grip, grip0, "a new wetness step is a new grip");
+    assert.notDeepEqual(Array.from(DL._cache().v), speeds0, "…and moves the line's speeds");
+    assert.equal(resets(), n0, "…without a full rebuild (#16369)");
     g.apex.weather("rain");
     pinTread(P, "medium");
     g.pumpFrame();
@@ -638,6 +642,77 @@ test("the line does not rebuild while wetness changes inside one 0.05 step (#145
     let wetSum = 0; for (let s = 0; s < G.track.total; s += 5) wetSum += DL.speedAt(s);
     assert.ok(api().grip > slickGrip, `a tyre change rebuilds: slick ${slickGrip} → wet ${api().grip}`);
     assert.ok(wetSum > slickSum, `full wets lift the rain line: ${slickSum.toFixed(0)} → ${wetSum.toFixed(0)}`);
+  } finally { g.close(); }
+});
+
+// #16369 m1: a wetness step changes grip and nothing else, so the samples, positions and strip must stand.
+test("a grip-only change re-reads no sample and equals a full rebuild bit for bit (#16369)", () => {
+  const DL = load(), base = stadium();
+  let calls = 0;
+  const api = { ...base, sample: (s, o) => { calls++; return base.sample(s, o); }, curvature: (s) => { calls++; return base.curvature(s); } };
+  const gfx = { dirty: [], drawDrivingLine(v, n, dirty) { this.dirty.push(dirty); return true; } };
+  DL.setMode("full");
+  DL.draw(gfx, api, 50); DL.draw(gfx, api, 50);
+  const built = calls, { verts, v, zone } = DL._cache(), before = Float32Array.from(v), zoneBefore = Float32Array.from(zone);
+  const s = base.straight + base.arc / 2;
+  for (const grip of [0.62, 0.9, 1]) {
+    api.grip = grip; api.brake = base.brake * grip;
+    DL.regrip(api);
+    const cue = DL.cue(36, s), at = DL.speedAt(s);   // read before any draw: the brake cue must not see the old grip
+    DL.draw(gfx, api, 50);
+    const full = load();
+    full.build({ ...base, grip, brake: base.brake * grip });
+    const want = full._cache(), got = DL._cache();
+    assert.equal(calls, built, `grip ${grip}: no sample or curvature read`);
+    assert.ok(got.verts === verts && got.v === v && got.zone === zone, `grip ${grip}: the same arrays`);
+    for (const key of ["v", "zone", "verts"]) {
+      const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+      assert.ok(bytes(got[key]).equals(bytes(want[key])), `grip ${grip}: ${key} is a full rebuild's, bit for bit`);
+    }
+    assert.equal(at, full.speedAt(s), `grip ${grip}: speedAt`);
+    assert.equal(cue, full.cue(36, s), `grip ${grip}: cue`);
+    if (grip === 0.62) {
+      assert.notDeepEqual(Array.from(v), Array.from(before), "the grip moved the speeds");
+      assert.notDeepEqual(Array.from(zone), Array.from(zoneBefore), "…and the braking zones");
+    }
+  }
+  DL.draw(gfx, api, 50);
+  assert.deepEqual(gfx.dirty, [true, false, true, true, true, false], "one upload a change, none when nothing changed");
+});
+
+test("a grip change on a circuit not built yet leaves the next draw to build it (#16369)", () => {
+  const DL = load(), api = { ...stadium(), grip: 0.7 };
+  DL.regrip(api);
+  assert.equal(DL.speedAt(0), null);
+  DL.prepare(api);
+  const full = load(); full.build(api);
+  assert.deepEqual(Array.from(DL._cache().v), Array.from(full._cache().v));
+});
+
+test("a race getting wet keeps the built strip across the 0.05 wetness steps (#16369)", async () => {
+  const { g, api, resets } = await rainGame();
+  try {
+    await g.race("monza");
+    const G = g.G, P = G.player;
+    for (const c of G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+    g.apex.tyres({ fit: "medium" });
+    pinTread(P, "medium");
+    g.apex.weather("dry");
+    g.pumpFrame();
+    const DL = g.sandbox.DrivingLine, verts0 = DL._cache().verts, v0 = Array.from(DL._cache().v), n0 = resets(), grips = new Set([api().grip]);
+    g.apex.weatherArc("dry", "rain", 20);
+    for (let i = 0; i < 900 && grips.size < 5; i++) {
+      pinTread(P, "medium");
+      g.step(1, 1 / 60); g.pumpFrame();
+      grips.add(api().grip);
+    }
+    assert.ok(grips.size >= 5, `the grip stepped: ${[...grips]}`);
+    assert.equal(resets(), n0, "no full rebuild");
+    assert.equal(DL._cache().verts, verts0, "the same strip");
+    const live = api(), full = load();
+    full.build(live);
+    assert.deepEqual(Array.from(DL._cache().v), Array.from(full._cache().v), "at the live grip's speeds");
+    assert.notDeepEqual(Array.from(DL._cache().v), v0);
   } finally { g.close(); }
 });
 

@@ -622,3 +622,14 @@ test("non-finite heading on the wall returns (no angle-wrap hang) and reads as a
     assert.ok(Number.isFinite(c.speed) && Number.isFinite(c.px) && Number.isFinite(c.pz), "pose stays finite");
   }
 });
+
+// #16332: a limit that steps in beside a slow car (the pit lane's flare) is not a 90 m/s impact.
+test("wall severity never exceeds the speed the car is doing (#16332)", () => {
+  const { WallClamp, ctx } = load();
+  let sev = null, hit = null;
+  ctx.DebrisWorld = { active: () => true, wallImpact: (_c, _side, v) => { hit = v; }, promoteBarrier: () => {} };
+  const c = noseInCar({ speed: 10, x: 11.6, head: 0 });
+  WallClamp.apply(c, baseCtx({ incidentSim: { notifyWall: (_c, _side, s) => { sev = s; } } }));
+  assert.ok(hit <= 10 + 1e-9, `impact ${hit} m/s from a 10 m/s car`);
+  assert.ok(sev < 34, `severity ${sev} stays under the airborne threshold`);
+});

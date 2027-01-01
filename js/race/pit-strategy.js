@@ -172,7 +172,7 @@ var PitStrategy = (function () {
     /** The player's plan, read for the HUD: the stops, the next box lap and how the race stands against it. Pure of the DOM; hud.js paints it. */
     function planInfo(c, readouts) {
       const plan = c && c.pitPlan;
-      if (!plan || !enabled()) return null;
+      if (!plan || c.retired || !enabled()) return null;
       // In the box before the fit pitStops already counts THIS stop (PitLane nextSlot, which nextCode reads): same shift here.
       const done = (c.pitStops || 0) - (c.pitState === "box" && !c.pitFitted && c.pitStops > 0 ? 1 : 0), lap = c.lap || 0, stops = plan.stops || 0;
       const next = G.lapsTarget > 0 ? AiPitWall.stopLap(plan.lapsAt[done], lapsToFlag(c), c, owesCompound) : plan.lapsAt[done], code = nextCode(c), label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), lapsToStop = next - lap;

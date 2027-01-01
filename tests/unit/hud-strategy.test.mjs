@@ -33,6 +33,8 @@ test("fmtLaps / fmtLoss / fmtNext", () => {
   assert.equal(S.fmtLaps(250, 0.1), "99 L");
   assert.equal(S.fmtLaps(3, 1), "GONE");
   assert.equal(S.fmtLaps(null, 0.2), "--");
+  assert.deepEqual([0, 0.2, 0.3, 0.49, 0.5, 1.4].map((n) => S.fmtLaps(n, 0.9)), ["<1 L", "<1 L", "<1 L", "<1 L", "1 L", "1 L"]);
+  assert.equal(S.fmtLaps(0.3, 1), "GONE", "a spent set is GONE first");
   assert.equal(S.fmtLoss(21.4), "21 s");
   assert.equal(S.fmtLoss(NaN), "--");
   // UI hunt 2026-10-29 row 12: a "~" at --fs-micro reads as a minus on a 1x phone.

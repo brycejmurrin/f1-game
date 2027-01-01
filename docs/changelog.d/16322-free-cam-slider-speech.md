@@ -1,0 +1,1 @@
+Fixed: in Photo Studio's free camera, screen readers now hear the speed in metres per second and roll and field of view with their units, instead of the slider's raw position.

@@ -432,3 +432,13 @@ test("Atmosphere: no arc in a room, a time trial, a championship, without the op
     assert.equal(JSON.stringify([b.G.frame.sunDir, b.G.frame.exposure]), before, "the race tick moves nothing");
   }
 });
+
+test("drive().apply() with no track, or a track with no def, is plain dusk, not a throw (#16221)", () => {
+  for (const track of [null, undefined, {}]) {
+    const calls = [], d = SP.drive({ track, raceTimeOfDay: "dusk", raceWeather: "dry", state: "menu", session: "race" },
+      { body: () => calls.push("body"), tune: () => calls.push("tune") });
+    assert.equal(d.apply(), false);
+    assert.equal(d.state(), null);
+    assert.deepEqual(calls, [], "the caller runs its own body");
+  }
+});

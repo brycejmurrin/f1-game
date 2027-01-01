@@ -2831,7 +2831,7 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
     const ox = Math.min(lim.r, r) - Math.max(lim.l, l), oy = Math.min(lim.b, b) - Math.max(lim.t, t);
     assert.ok(ox <= 0 || oy <= 0, `LIMITS × ${id} overlap ${ox.toFixed(1)}×${oy.toFixed(1)} px`);
   }
-  for (const id of ["tower", "map", "gaps", "flag", "announce"]) {
+  for (const id of ["tower", "map", "gaps", "flag"]) {   // announce has its own upright row (#16489)
     assert.deepEqual({ ...H.get(id, "helmet") }, { ...load({}, true).H.get(id, "helmet") }, `${id} keeps the landscape seed`);
   }
   const raw = { hudLayout: { v: 4, standard: { helmet: { limits: { ...land } } } } };
@@ -3942,6 +3942,32 @@ test("#16199: an unmoved helmet piece takes the new place, each way up and after
   for (const w of [land, port]) {
     const M = phoneAt(w, save(moved));
     for (const id of Object.keys(moved)) assert.deepEqual({ ...M.get(id, "helmet") }, moved[id], `moved ${id} at ${w.width}`);
+  }
+});
+
+test("#16489: sideways, the helmet radio card reads at the timing row's size and a two-line message is clear; upright keeps 50", () => {
+  const OLD_RADIO = { x: -43.50547730829421, y: 14.808948571849818, s: 50 }, NEW_RADIO = { x: -43.50547730829421, y: 13.74, s: 70 };
+  const radio = (w, helmet) => ({ ...phoneAt(w, helmet && { hudLayout: { v: 4, standard: { helmet } } }).get("announce", "helmet") });
+  for (const [name, w] of Object.entries(PHONE_HOMES)) {
+    const shipped = w.width > w.height ? NEW_RADIO : OLD_RADIO, H = phoneAt(w);
+    assert.deepEqual(radio(w), shipped, name);
+    for (const seed of [OLD_RADIO, NEW_RADIO]) assert.deepEqual(radio(w, { announce: seed }), shipped, `${name}: a card never moved`);
+    for (const moved of [{ ...OLD_RADIO, x: -40 }, { ...OLD_RADIO, s: 55 }]) assert.deepEqual(radio(w, { announce: moved }), moved, `${name}: a card the player placed`);
+    if (w.width < w.height) continue;
+    // The tower and the card paint the same 12 px type at the same size.
+    assert.ok(H.get("announce", "helmet").s >= H.get("tower", "helmet").s, `${name}: words as tall as the timing row's`);
+    const box = (id, [l, t, pw, ph, size]) => {
+      const e = H.get(id, "helmet"), x = l + e.x * w.width / 100, y = t + e.y * w.height / 100;
+      assert.ok(Math.abs(e.s - size) < 0.01, `${id}: measure tests/data/phone-hud-homes.json again`);
+      return { l: x, t: y, r: x + pw, b: y + ph };
+    };
+    const card = box("announce", w.announceTwoLines);
+    // RELATIVE is not here: the race moves it down off a two-line card (clearReadouts).
+    for (const id of ["mirror", "flag", "tower", "gaps", "map", "limits", "tyre", "strat"]) {
+      const b = box(id, w.home[id]);
+      assert.ok(card.r <= b.l || b.r <= card.l || card.b <= b.t || b.b <= card.t, `${name}: two lines x ${id}`);
+    }
+    for (const [id, [l, t, r, b]] of Object.entries(w.controls)) assert.ok(card.r <= l || r <= card.l || card.b <= t || b <= card.t, `${name}: two lines x ${id}`);
   }
 });
 

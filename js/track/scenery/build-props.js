@@ -1012,7 +1012,7 @@ const TrackBuildProps = (function () {
       }
       const gy = terrainYAt(cx, cz);
       const dz = deeper || 0, hh = (sz[1] + dz) / 2;
-      const c = [cx, (gy !== null ? gy : groundYAt(k, dist)) + hh - dz - 0.8, cz];
+      const c = [cx, (gy !== null ? gy : groundYAt(k, dist, side)) + hh - dz - 0.8, cz];
       if (addBox(out, c, dz ? [sz[0], sz[1] + dz, sz[2]] : sz, col, [r, u, t]) === false) return;   // on-track: dropped, no phantom barrier
       const top = [c[0] + u[0] * hh, c[1] + u[1] * hh, c[2] + u[2] * hh];
       note("prop", c, sz, { k, side });
@@ -1718,10 +1718,11 @@ const TrackBuildProps = (function () {
           // 4.5-13.5 m off the road and the front-row towers centre at 13-25 m,
           // so on every street circuit it stood buried up to 6 m inside one
           // (clip-audit, miami: all 18 severe spots). Like neonTower's own
-          // yield, keep the driving limit the block set, and spend its two
+          // yield it sets NO driving limit, because nothing is drawn here (#16383: the
+          // car stopped in clear air 4 m before the tower), but it spends its two
           // place() jitter slots so every later prop lands where it did.
           const a = anchor(k, side, 9);
-          if (massBlocked(a.c, 9, 7, [a.r, a.u, a.t], 0.82)) { blockAt(k, side, 9 - 4.5, 3.5); placeSeq += 2; return; }
+          if (massBlocked(a.c, 9, 7, [a.r, a.u, a.t], 0.82)) { placeSeq += 2; return; }
           const rc = toneFor(HK(k) * 2.7, side).d || [0.5, 0.5, 0.54];
           const height = 4 + hash(HK(k)) * 3;
           place(k, side, 9, [9, height, 7], NIGHT ? [0.13, 0.13, 0.16] : rc);

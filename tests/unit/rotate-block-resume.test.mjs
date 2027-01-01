@@ -11,9 +11,13 @@
  * with the two effects these rely on (paused, the card, the flag reset on
  * resume). The browser path (393x852, gas after the tap) is CI's spec.
  *
+ * A friend race (#16304) boots the whole game instead: the blocker pauses it during
+ * the build, before NetPlay runs, and turning the phone must let the car go.
+ *
  * Run: node --test tests/unit/rotate-block-resume.test.mjs
  */
 import { test } from "node:test";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,7 +40,7 @@ function rig({ pausedFirst }) {
     // css/responsive.css: the blocker shows in portrait unless body.rotate-ok
     getComputedStyle: () => ({ display: classes.has("rotate-ok") || !ctx.rotateBlockMql.matches ? "none" : "flex" }),
     requestAnimationFrame: () => 0,
-    rotateBlockMql: { matches: true }, state: "race", netPlay: { active: () => false },
+    rotateBlockMql: { matches: true }, state: "race", netPlay: { active: () => false }, garageBuild: { online: () => false },
     paused: pausedFirst, rotatePauseOnly: false, photoState: { mode: false }, garageReturn: "select",
     els: { pausemenu, pmsettings: { hidden: true } },
     Screens: { go(id, hidden) { if (id === "pausemenu") pausemenu.hidden = !!hidden; } }, calls,
@@ -160,3 +164,104 @@ test("the script's rotate query is the one css/overlays.css shows the blocker on
   assert.ok(js, "rotateBlockMql still reads matchMedia");
   assert.equal(js[1], rule[1]);
 });
+
+// #16304: the lobby's own order (js/net/lobby.js beginRace): startRace() resolves first, then NetPlay starts.
+async function uprightGame(run) {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  let g = null;
+  const phone = { upright: true, leavesMidBuild: false, guests: 1, online: false, turned: null, awake: false };
+  const xr = {};
+  g = await createGame({ track: "monza", carMeshes: false, onEval(_f, ctx) {
+    // XrBoot is frozen: hand game.js a copy whose bind() shows us the deps.
+    if (xr.pause || xr.wrapped || !ctx.XrBoot?.bind) return;
+    xr.wrapped = true; const real = ctx.XrBoot; ctx.XrBoot = { ...real, bind(d) { xr.pause = d.pause; return real.bind(d); } };
+  }, onSandbox(sb) {
+    sb.matchMedia = (media) => media.startsWith("(orientation: portrait) and (pointer: coarse)")
+      ? { get matches() { return phone.upright; }, media, addEventListener(_t, fn) { phone.turned = fn; }, removeEventListener() {} }
+      : { matches: false, media, addEventListener() {}, removeEventListener() {} };
+    const style = sb.getComputedStyle;
+    sb.getComputedStyle = (el, ...a) => {
+      if (el?.id !== "rotate-device") return style(el, ...a);
+      // The VM build never yields after its pause, so "mid-build" is this read: the last thing that setPaused() does.
+      if (phone.leavesMidBuild && g?.G.paused) phone.guests = 0;
+      const c = sb.document.body.classList;   // css/overlays.css
+      return { display: phone.upright && !c.contains("rotate-ok") && !c.contains("rotate-help-open") ? "flex" : "none" };
+    };
+    sb.navigator.wakeLock = { request: async () => { phone.awake = true; return { addEventListener() {}, async release() { phone.awake = false; } }; } };
+  } });
+  try {
+    const { G } = g, $ = (id) => g.sandbox.document.getElementById(id);
+    G.netPlay.active = () => phone.online;
+    const turn = (upright) => { phone.upright = upright; phone.turned({ matches: upright }); };
+    const room = { friend: true, live: () => phone.guests > 0 };
+    G.quitToMenu();   // the harness boots into a race of its own
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    await run({ G, $, phone, turn, room, settle, xr });
+  } finally { g.close(); }
+}
+
+test("#16304: a friend race that starts upright holds the car until the phone is turned", () => uprightGame(async ({ G, $, phone, turn, room, settle }) => {
+  await G.startRace(room);
+  phone.online = true;
+  assert.equal(G.state, "count");
+  assert.equal(G.paused, true, "upright: the car never drives unseen behind the rotate screen");
+  turn(false);
+  assert.equal(G.paused, false, "turned sideways: driving, with no RESUME to press");
+  assert.equal($("pausemenu").hidden, true);
+
+  phone.online = false; phone.upright = true; G.quitToMenu();
+  await G.startRace(room);
+  assert.equal(G.paused, true);
+  await settle(); assert.equal(phone.awake, true, "the screen stays on for a race that runs on without the player");
+  turn(false);
+  assert.equal(G.paused, false, "turned before NetPlay has started: the same");
+}));
+
+test("#16304: CONTROLS from the rotate screen never starts the car; closing it sideways does", () => uprightGame(async ({ G, $, phone, turn, room }) => {
+  await G.startRace(room);
+  phone.online = true;
+  $("rotate-controls").onclick();
+  assert.equal(G.paused, true, "CONTROLS hides the rotate screen, but the phone is still upright");
+  $("htp-close").onclick();
+  assert.equal(G.paused, true, "closed upright: the rotate screen is back");
+  $("rotate-controls").onclick();
+  turn(false);
+  assert.equal(G.paused, true, "turned with CONTROLS still covering the race");
+  $("htp-close").onclick();
+  assert.equal(G.paused, false, "closed sideways: driving");
+  assert.equal($("pausemenu").hidden, true);
+}));
+
+test("#16304: a room that empties during an upright build stays paused and lets the screen sleep", () => uprightGame(async ({ G, $, phone, turn, room, settle }) => {
+  phone.leavesMidBuild = true;
+  await G.startRace(room); await settle();
+  assert.equal(phone.guests, 0, "precondition: the guest left during the build");
+  assert.equal(G.paused, true, "no solo race behind the rotate screen");
+  assert.equal(phone.awake, false, "a paused solo race may sleep");
+  turn(false);
+  assert.equal(G.paused, true, "it is a solo race now: the pause card, as any solo race gets");
+  assert.equal($("pausemenu").hidden, false);
+}));
+
+test("#16304: a solo race started upright still gets its pause card on turning, CONTROLS or not", () => uprightGame(async ({ G, $, phone, turn }) => {
+  for (const controls of [false, true]) {
+    phone.upright = true;
+    await G.startRace();
+    assert.equal(G.paused, true);
+    if (controls) { $("rotate-controls").onclick(); turn(false); $("htp-close").onclick(); } else turn(false);
+    assert.equal(G.paused, true);
+    assert.equal($("pausemenu").hidden, false);
+    G.quitToMenu();
+  }
+}));
+
+test("#16304: the headset menu never pauses a friend race still building; a solo one it does", () => uprightGame(async ({ G, phone, room, xr }) => {
+  phone.upright = false;
+  await G.startRace(room);
+  assert.equal(G.netPlay.active(), false, "precondition: NetPlay starts after startRace()");
+  xr.pause("xr-menu");
+  assert.equal(G.paused, false);
+  phone.guests = 0;
+  xr.pause("xr-menu");
+  assert.equal(G.paused, true, "everyone left: a solo race pauses");
+}));

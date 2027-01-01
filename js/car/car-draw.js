@@ -502,10 +502,11 @@ const CarDraw = (function () {
     let _decalTexTick = 0;
     // The LRU is bounded by BYTES as well as slots: a desktop player's hi-res atlas
     // is ~26.7 MB, a rival's half-tier one ~1.7 MB, and 36 slots of the former was
-    // up to ~960 MB of GPU while a garage browsed liveries. The live set (player
-    // hi-res + the field + photo mode's six) is ~110 MB, so 160 MB evicts only the
-    // browsed-away ones. A canvas with no numeric size counts 0 (tests, stubs).
-    const DECAL_TEX_BYTES_MAX = 160 * 1024 * 1024;
+    // up to ~960 MB of GPU while a garage browsed liveries. The live set must fit, or
+    // every car repaints every frame (#16448). Up to HIGH (player hi-res, 23 rivals, photo's
+    // six) it is ~110 MB: 160. ULTRA+ rivals are ~6.7 MB each: 180 MB, +2 parked previews: 196.
+    // Never on a phone. A canvas with no numeric size counts 0 (tests, stubs).
+    const maxB = () => (!LiveryTex.IS_PHONE && LiveryTex.liveryHiUsed?.() ? 196 : 160) << 20;   // MB
     const _decalTexBytes = {};   // key -> estimated GPU bytes (RGBA + mip chain)
     let _near = null;   // CarHero.nearAtlases (desktop EXTREME): the nearest rivals' 2048 atlases; 0 without CarHero
     const atlasBytes = (canvas) => canvas && canvas.width > 0 && canvas.height > 0
@@ -515,8 +516,8 @@ const CarDraw = (function () {
     function trimDecalCache(keep) {
       for (;;) {
         let bytes = _hi ? _hi.graveBytes() : 0;
-        for (let i = 0; i < _decalTexOrder.length; i++) bytes += _decalTexBytes[_decalTexOrder[i]] || 0;
-        if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= DECAL_TEX_BYTES_MAX + (_near ? _near.b : 0))) return;
+        for (const k of _decalTexOrder) bytes += _decalTexBytes[k] || 0;
+        if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= maxB() + (_near ? _near.b : 0))) return;
         let oi = -1, ot = Infinity;
         for (let i = 0; i < _decalTexOrder.length; i++) {
           if (_decalTexOrder[i] === keep) continue;

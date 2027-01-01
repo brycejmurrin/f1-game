@@ -26,7 +26,7 @@ function paintBuild() {
   if (tag) {
     const meta = document.querySelector('meta[name="apex-build"]');
     const build = meta && meta.content;
-    tag.textContent = build ? `build ${build}` : "build unknown";
+    tag.textContent = build ? I18n.t("settings.build", { build }, "build {build}") : I18n.t("settings.buildUnknown", null, "build unknown");
   }
 }
 
@@ -102,7 +102,7 @@ if ($("pm-fullscreen")) {
   const v = /OS (\d+)_(\d+)|Version\/(\d+)\.(\d+)/.exec(nav.userAgent || "") || [];
   const ver = (v[1] || v[3]) * 100 + +(v[2] || v[4]);
   const wakeBroken = ver >= 1604 && ver < 1804;
-  const NOTE = "On iOS 16.4\u201318.3 the screen may dim mid-race in the Home Screen app. Update to iOS 18.4 or later to fix it.";
+  const NOTE = I18n.t("settings.install.wakeNote", null, "On iOS 16.4–18.3 the screen may dim mid-race in the Home Screen app. Update to iOS 18.4 or later to fix it.");
   const msg = $("ios-install-msg");
   if (!ios) return;
   if (standalone) {
@@ -185,15 +185,15 @@ if ($("pm-fullscreen")) {
   if (!anchor || !anchor.parentNode || !navigator.serviceWorker || typeof MessageChannel === "undefined") return;
   const note = document.createElement("p"), button = document.createElement("button");
   note.className = "adv-help"; note.setAttribute("role", "status");
-  note.textContent = "Checking offline availability…";
-  button.type = "button"; button.textContent = "CHECK OFFLINE AVAILABILITY";
+  note.textContent = I18n.t("settings.offline.checking", null, "Checking offline availability…");
+  button.type = "button"; button.textContent = I18n.t("settings.offline.check", null, "CHECK OFFLINE AVAILABILITY");
   anchor.parentNode.insertBefore(note, anchor.nextSibling);
   anchor.parentNode.insertBefore(button, note.nextSibling);
   let busy = false, retry = false, polls = 0;
   async function refresh(download = false) {
     if (busy) return;
     const controller = navigator.serviceWorker.controller;
-    if (!controller) { note.textContent = "Offline availability is unknown until this page is controlled by its installer."; return; }
+    if (!controller) { note.textContent = I18n.t("settings.offline.uncontrolled", null, "Offline availability is unknown until this page is controlled by its installer."); return; }
     busy = true; button.disabled = true;
     try {
       const result = await new Promise((resolve) => {
@@ -208,18 +208,19 @@ if ($("pm-fullscreen")) {
         catch (_) { finish(null); }
       });
       if (navigator.serviceWorker.controller !== controller || !result || result.type !== "apex-offline-status" || !result.known) {
-        retry = false; note.textContent = "Offline availability is unknown. Try checking again.";
+        retry = false; note.textContent = I18n.t("settings.offline.unknown", null, "Offline availability is unknown. Try checking again.");
       } else {
         retry = !!(result.coreReady && result.optionalMissing > 0);
-        note.textContent = !result.coreReady ? "Core offline files are incomplete. Reconnect and reload to install them."
-          : result.optionalMissing > 0 ? "Core game ready offline. " + result.optionalMissing + " of " + result.optionalTotal + " optional files remain unavailable." + (result.retrying ? " Downloading…" : "")
-          : "Core game and install downloads ready offline. Optional content used later may still need a connection.";
+        note.textContent = !result.coreReady ? I18n.t("settings.offline.coreMissing", null, "Core offline files are incomplete. Reconnect and reload to install them.")
+          : result.optionalMissing > 0 ? I18n.t("settings.offline.optionalMissing", { missing: result.optionalMissing, total: result.optionalTotal }, "Core game ready offline. {missing} of {total} optional files remain unavailable.")
+            + (result.retrying ? " " + I18n.t("settings.offline.downloading", null, "Downloading…") : "")
+          : I18n.t("settings.offline.ready", null, "Core game and install downloads ready offline. Optional content used later may still need a connection.");
         if (result.retrying && polls++ < 12) setTimeout(() => refresh(), 5000);
         else polls = 0;
       }
     } finally {
       busy = false; button.disabled = false;
-      button.textContent = retry ? "RETRY OPTIONAL DOWNLOADS" : "CHECK OFFLINE AVAILABILITY";
+      button.textContent = retry ? I18n.t("settings.offline.retry", null, "RETRY OPTIONAL DOWNLOADS") : I18n.t("settings.offline.check", null, "CHECK OFFLINE AVAILABILITY");
     }
   }
   button.addEventListener("click", () => { polls = 0; refresh(retry); });
@@ -285,20 +286,20 @@ function wirePhone() {
     if (active()) {
       loading = false;
       panel?.cancel();
-      box.hidden = true; button.textContent = "STEER THIS GAME WITH A PHONE";
+      box.hidden = true; button.textContent = I18n.t("settings.phone.steer", null, "STEER THIS GAME WITH A PHONE");
       return;
     }
-    box.hidden = false; button.textContent = "STOP PAIRING"; status.textContent = "Loading…";
+    box.hidden = false; button.textContent = I18n.t("settings.phone.stop", null, "STOP PAIRING"); status.textContent = I18n.t("settings.phone.loading", null, "Loading…");
     loading = true;
     ensureNet().then((ok) => {
       if (request !== generation) return;
       loading = false;
       if (!ok) {
-        button.textContent = "STEER THIS GAME WITH A PHONE";
-        status.textContent = "Could not load the pairing stack — check the connection.";
+        button.textContent = I18n.t("settings.phone.steer", null, "STEER THIS GAME WITH A PHONE");
+        status.textContent = I18n.t("settings.phone.loadFailed", null, "Could not load the pairing stack — check the connection.");
         return;
       }
-      (panel ||= PhonePairingUI.create(G, setPaused, () => loading)).start();
+      (panel ||= PhonePairingUI.create(G, setPaused, () => loading, inNet)).start();
     });
   };
   if (typeof location !== "undefined" && new URLSearchParams(location.search).get("settings") === "appearance") {
@@ -460,7 +461,8 @@ Input.init(canvas, { onPause: () => {
 onPadLost: () => {
   if (RaceCeremony.get()?.padLost() || !live() || G.paused) return;
   interrupted("pad-lost");
-  G.announce(`CONTROLLER DISCONNECTED — ${G.paused ? "RECONNECT OR PRESS RESUME" : "USE TOUCH OR KEYS"}`, 4, G.paused ? "coach" : "race");
+  G.announce(G.paused ? I18n.t("race.padLost.paused", null, "CONTROLLER DISCONNECTED — RECONNECT OR PRESS RESUME")
+    : I18n.t("race.padLost.driving", null, "CONTROLLER DISCONNECTED — USE TOUCH OR KEYS"), 4, G.paused ? "coach" : "race");
   Log.info("input", "pad off");
 }, onPhoneTiltChange: () => {
   paintTiltCalibration();

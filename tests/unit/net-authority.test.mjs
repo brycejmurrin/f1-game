@@ -2022,7 +2022,7 @@ test("the host's actual AI retirement reaches a guest, including one that binds 
     car: host.cars[2], CarFields, netPlay: hn, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: host.track,
     smp: { hw: 8, t: [0, 0, 1] }, Tracks: { sample() {}, wallAt: () => 10, inPitLane: () => false }, Collide: { WCAR: 2 },
     clamp: M4.clamp, worldFromTrack: (s, x) => ({ x, z: s }), IDLE_RPM: 4000,
-    OvertakeMode: { reset() {} }, announce() {}, RetiredCard: { banner() {} }, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)
+    OvertakeMode: { reset() {} }, announce() {}, RetiredCard: { notice: () => [] }, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)
   });
   const event = hs.sent.filter((e) => e.t === "lap" && e.d.driverId === "drv2").at(-1);
   assert.ok(event, "the host sends an AI retirement immediately");
@@ -2364,6 +2364,130 @@ test("an owner finish arriving during fallback is preserved when its finishing p
   net.stop();
 });
 
+// ---- #16385 m1: the stand-in's crossing is not an owner's finish, but it is not nothing either ----
+// The local AI crossing the line for a silent friend cannot finish them (they may be back). When they never come
+// back that crossing used to be forgotten: the car raced on a lap past every finisher and was classified first.
+function friendSilentNearTheFlag({ metres = 300, n = 2 } = {}) {
+  const RaceControl = eval(src("js/race/race-control.js") + ";RaceControl");
+  const G = poseG(n), net = netOf(G), s = stateSession();
+  G.track.total = 5000; G.lapsTarget = 3; G.raceT = 45;
+  net.start({ role: "host", session: s, interpDelayMs: 0 });
+  const host = G.cars[0], friend = G.cars[1], L = 5000;
+  const w = { G, net, s, host, friend, RaceControl,
+    /** Two packets round now, so the pose is a real sample: an extrapolated one never finishes a car. */
+    speak(sv, lap) {
+      const at = Math.round(G.raceT * 1000); friend._nMid = true;
+      for (const t of [at - 1, at + 1]) s.feed(t, 1, { ...lapPose(sv), lap, speed: 0 }, at);
+      net.tick(at);
+    },
+    /** Both cars drive to race clock `to` at 60 Hz: the host its own, the friend's only while the AI has it. */
+    run(to) {
+      for (const dt = 1 / 60; G.raceT < to - 1e-9;) {
+        G.raceT += dt; net.tick(G.raceT * 1000);
+        for (const [c, v] of [[host, 80], [friend, 60]]) {
+          if (c.finished || net.owns(c)) continue;
+          const old = c.s; c.s = (old + v * dt) % L;
+          RaceControl.lineTransition(c, old, c.s, v * dt, L, G.lapsTarget, G.cars, G.raceT, dt);
+          c.prog = (c.lap - 1) * L + c.s;
+        }
+      }
+    },
+    /** endRace's order: owner ledgers first, then the three piles (js/game.js). */
+    order() {
+      net.adoptOwnerPenalties(G.cars);
+      const fin = G.cars.filter((c) => c.finished).sort(RaceControl.finishOrder), run = G.cars.filter((c) => !c.finished);
+      return Array.from(RaceControl.classify(G.cars, fin, run.sort(RaceControl.runOrder(60)), []), (c) => c.driverId);
+    },
+  };
+  host.lap = 3; host.s = L - 80 * 1.47;                 // takes the flag at 46.47
+  friend.lap = 3; friend.s = L - metres;
+  w.speak(L - metres, 3);
+  return w;
+}
+
+test("#16385 m1: a friend whose link dies for good near the flag is filed at the stand-in's crossing, behind the winner", () => {
+  for (const metres of [300, 700]) {
+    const w = friendSilentNearTheFlag({ metres });
+    w.run(70);
+    assert.equal(w.host.finished, true);
+    assert.ok(Math.abs(w.host.finishT - 46.47) < 0.02, `the host won at ${w.host.finishT}`);
+    assert.equal(!!w.friend.finished, false, "while the friend may still be back, the stand-in finishes nobody");
+    w.s.disconnect("timeout");
+    assert.equal(w.friend.finished, true, "gone for good: the crossing is their finish");
+    const crossed = 47 + metres / 60;                   // the AI took over 2 s into the silence
+    assert.ok(Math.abs(w.friend.finishT - crossed) < 0.1, `filed at ${w.friend.finishT}, crossed at ${crossed}`);
+    assert.equal(w.friend.lap, 4, "on the lap it crossed on");
+    w.run(80);
+    assert.deepEqual(w.order(), ["drv0", "drv1"], metres + " m: the real winner is first");
+    w.net.stop();
+  }
+  const lapped = friendSilentNearTheFlag();             // a lap down, crossing before anyone takes the flag: no finish
+  lapped.friend.lap = 2; lapped.speak(4700, 2); lapped.host.s = 1000;
+  lapped.run(70); lapped.s.disconnect("timeout");
+  assert.equal(lapped.friend.lap, 3); assert.equal(!!lapped.friend.finished, false, "it races on as an AI car");
+  lapped.net.stop();
+});
+
+test("#16385 m1: a race that ends during the silence files the crossing too", () => {
+  const w = friendSilentNearTheFlag();
+  w.run(60);
+  assert.deepEqual(w.order(), ["drv0", "drv1"]);
+  assert.equal(w.friend.finished, true);
+  w.net.stop();
+});
+
+test("#16385 m1: a friend back in time keeps their own finish, and the stand-in's crossing is thrown away", () => {
+  const w = friendSilentNearTheFlag();
+  w.run(54);                                            // the stand-in crossed at 52
+  w.speak(4990, 3);
+  assert.equal(w.net.owns(w.friend), true, "back on the wire");
+  assert.equal(w.friend.lap, 3, "short of the line, where they really are");
+  w.run(55);
+  w.s.deliver(NetPlay.EV.LAP, { code: w.friend.code, driverId: w.friend.driverId, lap: 4, fin: 54.5, invalid: true });
+  w.speak(5, 4);
+  assert.equal(w.friend.finished, true); assert.equal(w.friend.finishT, 54.5);
+  w.s.disconnect("timeout");
+  assert.equal(w.friend.finishT, 54.5, "a later drop changes nothing");
+  assert.deepEqual(w.order(), ["drv0", "drv1"]);
+  w.net.stop();
+
+  const again = friendSilentNearTheFlag();
+  again.run(54); again.speak(4000, 3); again.run(54.1);
+  again.s.disconnect("timeout");
+  assert.equal(!!again.friend.finished, false, "back, then gone 1 km short: the old crossing is not theirs");
+  again.net.stop();
+});
+
+test("#16385 m1: the owner's own finish time, heard before the link died, beats the stand-in's", () => {
+  const w = friendSilentNearTheFlag();
+  w.run(49);
+  w.s.deliver(NetPlay.EV.LAP, { code: w.friend.code, driverId: w.friend.driverId, lap: 4, fin: 48.75, invalid: true });
+  w.run(70);
+  w.s.disconnect("timeout");
+  assert.equal(w.friend.finished, true); assert.equal(w.friend.finishT, 48.75);
+  w.net.stop();
+});
+
+test("#16385 m1: a guest files the crossing too, on the host's LEFT and when the host itself is gone", () => {
+  const RaceControl = eval(src("js/race/race-control.js") + ";RaceControl");
+  for (const how of ["left", "host gone"]) {
+    const G = poseG(3), net = netOf(G), s = stateSession();
+    G.track.total = 5000; G.lapsTarget = 3; G.raceT = 120;
+    assert.equal(net.start({ role: "guest", session: s, interpDelayMs: 0, peers: [{ id: 1 }, { id: 2 }] }).ok, true);
+    const friend = G.cars[2];
+    s.feed(10000, 2, { ...lapPose(4990), lap: 3, speed: 0 }, 10000); net.tick(10000);
+    net.tick(12100); G.raceT = 122;
+    assert.equal(net.owns(friend), false, "precondition: silent, the local AI drives it");
+    friend.lap = 3;
+    RaceControl.lineTransition(friend, 4995, 5, 10, 5000, 3, G.cars, 122, 1 / 60);
+    assert.equal(!!friend.finished, false, "not while they may be back");
+    if (how === "left") s.deliver(NetPlay.EV.LEFT, { wire: 2, why: "timeout" }); else s.disconnect("timeout");
+    assert.equal(friend.finished, true, how);
+    assert.equal(friend.lap, 4); assert.ok(Math.abs(friend.finishT - 122) < 0.02, how + ": at the crossing, " + friend.finishT);
+    net.stop();
+  }
+});
+
 // ---- a rival that left while a guest was still BUILDING (sibling register 8.1) ----
 // The host's race-phase LEFT ({wire}) reached a guest whose session still held the LOBBY's handlers,
 // which read only the lobby phase's `from`: it seated the leaver as a human nobody would move, and
@@ -2396,6 +2520,7 @@ test("a human rival that never speaks is the local AI's after the start's own ba
   assert.equal(net.start({ role: "guest", session: s, peers: [{ id: 1 }, { id: 2 }] }).ok, true);
   const rival = G.cars[2];
   let t = 10_000;
+  s.deliver(NetPlay.EV.MODEL, { ...s.sent.find((e) => e.t === NetPlay.EV.MODEL).d, ack: true });   // the host is up: the backstop runs (#16385 m2)
   G.netNow = t; net.tick(t);
   t += 54_000; G.netNow = t; net.tick(t);
   assert.equal(rival.human, true, "a rival still building stays parked where it is, as before");

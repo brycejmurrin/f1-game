@@ -421,11 +421,16 @@ const SaveMigrate = (function () {
   // #14980: a save at THIS version whose OWN team this build lacks came from a newer build (stale shell). It cannot be
   // played here, so Career refuses every write of the re-teamed shape while that holds for the raw slot (#16044 V1).
   // An unknown part id or offer needs no lock: `kept` carries it (#16165).
+  // `custom` and `legends` join Teams.LIST at run time, so a list without them (or an empty one) proves nothing.
+  const RUNTIME_TEAMS = ["custom", "legends"];
   function foreignIds(raw) {
-    if (!raw || careerVersion(raw.v) !== CAREER_V) return false;
+    if (!raw || careerVersion(raw.v) !== CAREER_V || RUNTIME_TEAMS.includes(raw.team)) return false;
     const teams = teamList();
-    return !!teams && typeof raw.team === "string" && !!raw.team && !teams.some((t) => t && t.id === raw.team);
+    return !!teams?.length && typeof raw.team === "string" && !!raw.team && !teams.some((t) => t && t.id === raw.team);
   }
+
+  // #16298: a career this build must neither rewrite nor replace. Every file, import and restore path asks this.
+  const newerBuild = (raw) => !!raw && (careerVersion(raw.v) > CAREER_V || foreignIds(raw));
 
   // Fill in every optional key so the rest of the code never guards for undefined,
   // and climb the migration ladder.
@@ -666,7 +671,7 @@ const SaveMigrate = (function () {
   // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
   return { migrateCareer, migrateLicence, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            SPARE_PAST_CAP, CAREER_SEASON_CAP,
-           careerVersion,cloneJson,foreignIds,dropKept,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
+           careerVersion,cloneJson,foreignIds,newerBuild,dropKept,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave, sameSeasonValue, recoverySeasonAlias,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };
 })();

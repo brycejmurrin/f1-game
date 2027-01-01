@@ -944,3 +944,15 @@ test("#14982: preseason numbers are numbers or null, so the contract sheet's del
   for (const junk of ["oops", 7, [ran]]) assert.equal(clean(junk), null);
   assert.equal("preseason" in load().migrateCareer({ flavour: "driver" }), false, "an untested winter gains no key");
 });
+
+test("#16298: newerBuild is a higher version or, at this version, a team this build lacks", () => {
+  const ctx = vm.createContext({ Teams: { LIST: [{ id: "haas", drivers: [{}, {}] }] } });
+  seedSaveMigrate(ctx);
+  const SM = vm.runInContext("SaveMigrate", ctx), V = SM.CAREER_V;
+  assert.equal(SM.newerBuild({ v: V + 1, team: "haas" }), true);
+  assert.equal(SM.newerBuild({ v: V, team: "newteam" }), true);
+  for (const raw of [null, { v: V, team: "haas" }, { v: V - 1, team: "newteam" }, { v: "x", team: "newteam" },
+    { v: V, team: "custom" }, { v: V, team: "legends" }]) assert.equal(SM.newerBuild(raw), false, JSON.stringify(raw));
+  ctx.Teams.LIST.length = 0;
+  assert.equal(SM.newerBuild({ v: V, team: "haas" }), false, "an empty team list proves nothing");
+});

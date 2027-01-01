@@ -141,6 +141,26 @@ test("snap maths: behind the car along its heading; a corner from its outside, b
   assert.ok(Math.abs(a.yaw) < 1e-9 && Math.abs(a.pitch) < 1e-9, "photo mode's convention: yaw 0 looks down −Z");
 });
 
+test("speed, roll and FOV sliders speak the visible label, not the raw position (#16322)", () => {
+  const { dom, api, FC } = boot();
+  const read = (base) => {
+    const val = dom.byId(base + "-val").textContent;
+    return { label: val, aria: dom.byId(base).getAttribute("aria-valuetext") };
+  };
+  api.open();
+  const speed = read("fc-speed"), roll = read("fc-roll"), fov = read("fc-fov");
+  assert.ok(speed.label.endsWith(" m/s") && roll.label.endsWith("°") && fov.label.endsWith("°"));
+  assert.ok(speed.aria === speed.label && roll.aria === roll.label && fov.aria === fov.label);
+  const inp = dom.byId("fc-speed");
+  inp.value = "1000";
+  dom.dispatch(inp, { type: "input", target: inp });
+  const after = read("fc-speed");
+  assert.ok(after.aria === after.label && after.label === "200 m/s");
+  inp.focus();
+  dom.dispatch(inp, { type: "input", target: inp });
+  assert.ok(read("fc-speed").aria === read("fc-speed").label);
+});
+
 test("open flies from the game camera; roll, lens and Q/E decorate dbgCam; DONE restores", () => {
   const { dom, G, photoState, api, sb } = boot();
   assert.equal(api.isOpen(), false);

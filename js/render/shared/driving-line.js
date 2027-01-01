@@ -49,7 +49,7 @@ window.DrivingLine = (function () {
   const FADE = 35;           // m half-width of the zone smoothing (a ~70 m fade)
 
   let mode = "full";
-  const cache = { id: null, verts: null, count: 0, dirty: false, v: null, zone: null, n: 0, step: STEP };
+  const cache = { id: null, verts: null, count: 0, dirty: false, v: null, zone: null, k: null, stale: false, n: 0, step: STEP };
 
   const clamp = M4.clamp;   // the shared scalar helper (js/core/mat4.js), never a private copy
 
@@ -170,25 +170,13 @@ window.DrivingLine = (function () {
     return den > 0 ? Math.min(V, Math.sqrt(lat / den)) : V;
   }
 
-  /* Build the strip for `api` — see game.js drivingLineApi() for the shape:
-     { id, total, track, sample(s, out), curvature(s), lineAt?(s) → {x, w},
-       latMax, downforce, brake, accel, vTop, grip }. Returns the cache; call once per circuit. */
-  function build(api) {
-    const L = api.total, n = Math.max(8, Math.round(L / STEP));
-    const ds = L / n;
-    const D = DEFAULTS;
+  /* Steps 2-4 of build(), all that grip moves: fills `v` and `zone` from `k`, |curvature| per sample.
+     build() and a regrip both run it, so the two give the same bits. */
+  function speeds(api, v, zone, k, ds) {
+    const n = v.length, D = DEFAULTS;
     const latMax = api.latMax || D.latMax, brake = (api.brake || D.brake) * D.brakeMul, accel = api.accel || D.accel;
     const vTop = api.vTop || D.vTop, grip = api.grip || D.grip, downforce = api.downforce || D.downforce;
-    const v = new Float32Array(n), zone = new Float32Array(n), x = new Float32Array(n);
-    const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
-    // 1. cornering cap and the line's lateral offset, per sample
-    for (let i = 0; i < n; i++) {
-      const s = i * ds;
-      api.sample(s, smp);
-      const k = Math.max(Math.abs(api.curvature(s)), 1e-5);
-      v[i] = cornerCap(k, latMax * grip, downforce, vTop);
-      x[i] = lateral(api, s, smp.hw);
-    }
+    for (let i = 0; i < n; i++) v[i] = cornerCap(k[i], latMax * grip, downforce, vTop);
     // 2. backward sweep: entering sample i, a car can be at most as fast as it
     //    can brake down to v[i+1] over ds (the lap wraps).
     for (let pass = 0; pass < 2; pass++) {
@@ -209,8 +197,8 @@ window.DrivingLine = (function () {
     //    ±FADE box smooth so CORNERS mode fades over ~2·FADE m rather than pops.
     const raw = new Float32Array(n), held = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const s = i * ds, nx = (i + 1) % n;
-      raw[i] = (v[nx] < v[i] - 0.05 || Math.abs(api.curvature(s)) > KMIN) ? 1 : 0;
+      const nx = (i + 1) % n;
+      raw[i] = (v[nx] < v[i] - 0.05 || k[i] > KMIN) ? 1 : 0;
     }
     const hold = Math.max(1, Math.round(LEAD_OUT / ds));
     for (let i = 0; i < n; i++) if (raw[i]) for (let d = 0; d <= hold; d++) held[(i + d) % n] = 1;
@@ -220,6 +208,25 @@ window.DrivingLine = (function () {
       for (let d = -R; d <= R; d++) acc += held[(i + d + n) % n];
       zone[i] = acc / (2 * R + 1);
     }
+  }
+
+  /* Build the strip for `api` — see game.js drivingLineApi() for the shape:
+     { id, total, track, sample(s, out), curvature(s), lineAt?(s) → {x, w},
+       latMax, downforce, brake, accel, vTop, grip }. Returns the cache; call once per circuit. */
+  function build(api) {
+    const L = api.total, n = Math.max(8, Math.round(L / STEP));
+    const ds = L / n;
+    const v = new Float32Array(n), zone = new Float32Array(n), x = new Float32Array(n);
+    const k = new Float64Array(n);   // |curvature| at full precision, kept for regrip()
+    const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
+    // 1. the curvature and the line's lateral offset, per sample
+    for (let i = 0; i < n; i++) {
+      const s = i * ds;
+      api.sample(s, smp);
+      k[i] = Math.max(Math.abs(api.curvature(s)), 1e-5);
+      x[i] = lateral(api, s, smp.hw);
+    }
+    speeds(api, v, zone, k, ds);
     // 5. the strip: two vertices per sample plus the two that close the loop.
     const verts = new Float32Array((n + 1) * 2 * STRIDE);
     const node = nodeLine(api);
@@ -248,8 +255,25 @@ window.DrivingLine = (function () {
       }
     }
     cache.id = api.id; cache.verts = verts; cache.count = (n + 1) * 2; cache.dirty = true;
-    cache.v = v; cache.zone = zone; cache.n = n; cache.step = ds;
+    cache.v = v; cache.zone = zone; cache.k = k; cache.stale = false; cache.n = n; cache.step = ds;
     return cache;
+  }
+
+  /* A new grip on the same circuit and car: the samples, positions and arrays stand, only `v` and `zone` move.
+     regrip() marks them; the next reader (ensure, speedAt, zoneAt) recomputes them into the same strip, so a
+     hidden line costs nothing, as with reset(). */
+  function regrip(api) {
+    if (cache.id !== api.id || !cache.k) return;   // nothing built for it: the next draw builds at this grip
+    _api = api; cache.stale = true;
+  }
+  function refresh() {
+    const { verts, v, zone, n } = cache;
+    speeds(_api, v, zone, cache.k, cache.step);
+    for (let q = 0, o = 4; q <= n; q++) {
+      const i = q % n;
+      for (let side = 0; side < 2; side++, o += STRIDE) { verts[o] = v[i]; verts[o + 1] = zone[i]; }
+    }
+    cache.stale = false; cache.dirty = true;
   }
 
   /* BETWEEN NODES. Tracks.sample() lerps position and frame between nodes
@@ -287,12 +311,14 @@ window.DrivingLine = (function () {
   /* The line's speed at arc position s (m/s), for a HUD or a test. */
   function speedAt(s) {
     if (!cache.v) return null;
+    if (cache.stale) refresh();
     const n = cache.n, f = ((s / cache.step) % n + n) % n;
     const i = Math.floor(f), j = (i + 1) % n, t = f - i;
     return cache.v[i] * (1 - t) + cache.v[j] * t;
   }
   function zoneAt(s) {
     if (!cache.zone) return null;
+    if (cache.stale) refresh();
     const n = cache.n, i = Math.floor(((s / cache.step) % n + n) % n);
     return cache.zone[i];
   }
@@ -306,6 +332,7 @@ window.DrivingLine = (function () {
   let _api = null;
   function ensure(api) {
     if (cache.id !== api.id || !cache.verts) build(api);
+    else if (cache.stale) refresh();
   }
   function prepare(api) { _api = api; ensure(api); }
   function invalidateUpload() { cache.dirty = true; }
@@ -355,7 +382,7 @@ window.DrivingLine = (function () {
     return t * t * (3 - 2 * t);
   }
 
-  function reset() { _api = null; cache.id = null; cache.verts = null; cache.count = 0; cache.v = null; cache.zone = null; }
+  function reset() { _api = null; cache.id = null; cache.verts = null; cache.count = 0; cache.v = null; cache.zone = null; cache.k = null; cache.stale = false; }
 
   // MODES / STEP / HALF_W stay module-local (setters + build/draw); nothing
   // outside reads them. PALETTES feeds SETTINGS › LINE COLOUR's values;
@@ -363,6 +390,6 @@ window.DrivingLine = (function () {
   // tests pin the palette and opacity tables, the bank lerp and the sweep budgets.
   return { PALETTES, OPACITIES, STRIDE, DEFAULTS, setMode, mode: getMode, setPhoto, shown,
            setPalette, palette: getPalette, setOpacity, opacity: getOpacity, opacityMul,
-           build, draw, prepare, invalidateUpload, speedAt, zoneAt, cue, reset, bankOffset,
+           build, draw, prepare, invalidateUpload, speedAt, zoneAt, cue, reset, regrip, bankOffset,
            _cache: () => cache };
 })();

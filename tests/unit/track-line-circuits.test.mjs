@@ -18,6 +18,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const require2 = createRequire(import.meta.url);
 const { buildContext } = require2("../../tools/track/verify-track.cjs");
+const { createGame } = require2("../../tools/lib/game-vm.cjs");
 const Tracks = buildContext();
 // Relative use only — the same model on both sides of every comparison, so
 // no absolute speed here reaches anything (PHYSICS.md §curvature channels).
@@ -132,3 +133,74 @@ test("every circuit: the line's step across the lap seam is within SLOPE_MAX", (
   }
   assert.deepEqual(bad, []);
 });
+
+// #16376 — a centreline whose points are too sparse for a corner puts the turning at one point and leaves the road
+// either side nearly straight; the AI brakes for that point. Radius is the circle through three road points spread
+// over `w` metres, the tightest in the stretch.
+function minRadius(t, a, b, w) {
+  const ds = t.total / t.n;
+  const P = (s) => {
+    const f = ((s % t.total) + t.total) % t.total / ds, i = Math.floor(f) % t.n, j = (i + 1) % t.n, u = f - Math.floor(f);
+    return [t.px[i] + (t.px[j] - t.px[i]) * u, t.pz[i] + (t.pz[j] - t.pz[i]) * u];
+  };
+  let min = Infinity;
+  for (let s = a; s <= b; s++) {
+    const A = P(s - w / 2), B = P(s), C = P(s + w / 2);
+    const area2 = Math.abs((B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]));
+    min = Math.min(min, Math.hypot(A[0] - B[0], A[1] - B[1]) * Math.hypot(C[0] - B[0], C[1] - B[1]) * Math.hypot(A[0] - C[0], A[1] - C[1]) / (2 * area2));
+  }
+  return min;
+}
+
+test("baku: Turn 15 is the 30-40 m corner the real one is over 50-70 m of road (#16376)", () => {
+  const t = build("baku");
+  for (const w of [50, 60, 70]) {
+    const r = minRadius(t, T15[0], T15[1], w);
+    assert.ok(r > 29.5 && r < 40.5, `over ${w} m: ${r.toFixed(1)} m`);
+  }
+});
+
+// The radius over 24 m against the radius over 100 m; before the refit these measured 0.51-0.62.
+for (const [id, a, b] of [["istanbul", 2200, 2800], ["catalunya", 2740, 2900], ["catalunya", 4180, 4380], ["madrid", 4060, 4260]]) {
+  test(`${id} ${a}-${b} m: no single point is far tighter than the corner around it (#16376)`, () => {
+    const t = build(id), near = minRadius(t, a, b, 24), wide = minRadius(t, a, b, 100);
+    assert.ok(near > 0.7 * wide, `${near.toFixed(1)} m over 24 m against ${wide.toFixed(1)} m over 100 m`);
+  });
+}
+
+// One AI car alone on the road at PACE 1: [s, km/h] per tick of one flying lap.
+// Baku T15 by its curated turn (fraction 0.603 of the lap).
+const T15 = [3500, 3700];
+async function soloLap(track) {
+  const g = await createGame({ track, carMeshes: false, storage: { difficulty: "hard", tyreWear: "off" } });
+  try {
+    g.apex.setPhysics({ pace: 1 }); g.apex.seed(1); await g.race(track); g.aiOnly();
+    const cars = g.G.cars, c = cars.filter((x) => !x.isPlayer).sort((a, b) => b.tierV * b.skill - a.tierV * a.skill)[0];
+    cars.forEach((x, j) => { if (x !== c && !x.retired) g.apex.retire(j, "alone"); });
+    const lap0 = (c.lap || 0) + 1, rows = [];
+    for (let f = 0; f < 60 * 300 && (c.lap || 0) <= lap0; f++) {
+      g.step(1, 1 / 60);
+      if ((c.lap || 0) === lap0) rows.push([c.s, c.speed * 3.6]);
+    }
+    assert.ok(rows.length > 3600, `${track}: a whole flying lap (${rows.length} ticks)`);
+    return rows;
+  } finally { g.close(); }
+}
+const between = (rows, a, b) => rows.filter((r) => r[0] >= a && r[0] <= b);
+
+test("baku: an AI car alone takes Turn 15 under 110 km/h (#16376)", { timeout: 300_000 }, async () => {
+  const low = Math.min(...between(await soloLap("baku"), ...T15).map((r) => r[1]));
+  assert.ok(low < 110, `${low.toFixed(1)} km/h`);
+});
+
+// The speed an AI car alone loses inside each stretch; before the refit 32.8, 21.1, 20.1 and 18.3 km/h.
+for (const [id, limit, ...stretches] of [["istanbul", 4, [2200, 2800]], ["catalunya", 8, [2740, 2900], [4180, 4380]], ["madrid", 4, [4060, 4260]]]) {
+  test(`${id}: an AI car alone does not brake for one point in the road (#16376)`, { timeout: 300_000 }, async () => {
+    const rows = await soloLap(id);
+    for (const [a, b] of stretches) {
+      let peak = 0, drop = 0;
+      for (const r of between(rows, a, b)) { peak = Math.max(peak, r[1]); drop = Math.max(drop, peak - r[1]); }
+      assert.ok(peak > 0 && drop < limit, `${a}-${b} m: it loses ${drop.toFixed(1)} km/h`);
+    }
+  });
+}

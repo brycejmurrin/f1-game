@@ -196,7 +196,7 @@ const PhotoStudio = (function () {
     };
   }
 
-  // Both public album operations can be called before a studio visit.
+  // The public album operations can be called before a studio visit.
   function request(name, kind, ...args) {
     if (live?.[name]) return live[name](...args);
     return ensureBody().then(() => {
@@ -211,7 +211,7 @@ const PhotoStudio = (function () {
     create, text, shareCancelled, background, setBackground, slotFor, orient, crop, filename, focalFov, focalMm,
     DEFAULT_FRAME, ZOOM_MAX, parseFrame, clampFrame, frameCss, frame, setFrame, shownSlot, imageAspect, adjust,
     lens: () => live?.lens(),
-    album: () => request("album", "library"),
+    album: () => request("album", "library"), albumImage: (id) => request("albumImage", "library", id),
     contactSheet: (...args) => request("contactSheet", "capture", ...args),
     state: () => live?.state?.() || { open: false },
     ensureLoaded: ensureBody, loaded: () => !!bodyRef(), sampling,

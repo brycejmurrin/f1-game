@@ -459,3 +459,59 @@ test("stream replacement and stop detach callbacks before pausing and release th
     ], "stop clears the staged source before releasing the active source, even when pause throws");
   }
 });
+
+// iOS unlocks play() per ELEMENT: one that no gesture has ever played refuses, one that has keeps playing any src (#16058).
+function gestureLockedAudio() {
+  const lock = { gesture: false, revoked: false, refused: [] };
+  lock.Audio = class extends StreamAudio {
+    play() {
+      if (lock.gesture) this.unlocked = true;
+      if (this.unlocked && !lock.revoked) return super.play();
+      lock.refused.push(this.src);
+      return Promise.reject(Object.assign(new Error("no user gesture"), { name: "NotAllowedError" }));
+    }
+  };
+  return lock;
+}
+async function bootLocked() {
+  const lock = gestureLockedAudio();
+  const g = boot({ Audio: lock.Audio, mediaSource: true });
+  g.A.init(); await flush();
+  g.A.setMusicSource("builtin");
+  lock.gesture = true;
+  assert.ok(g.A.playTrackId("builtin:song2"));
+  lock.gesture = false;
+  await flush();
+  const playing = () => g.mediaEls.filter((el) => !el.paused);
+  const endTrack = async () => {
+    const [el] = playing();
+    el.onplaying();
+    el.duration = 200; el.currentTime = 190; el.ontimeupdate();
+    el.paused = true;
+    el.onended(); await flush();
+  };
+  return { ...g, lock, playing, endTrack };
+}
+
+test("the next tracks play with no tap when the preloaded element was never unlocked (#16058)", async () => {
+  const { A, mediaEls, lock, playing, endTrack } = await bootLocked();
+  for (const song of ["song3", "song4", "song5"]) {
+    await endTrack();
+    assert.equal(A.currentTrackId(), "builtin:" + song);
+    assert.deepEqual(playing().map((el) => el.src), ["assets/music/" + song + ".mp3"], song + " plays, alone, without a gesture");
+    assert.equal(playing()[0], mediaEls[0], "on the element the first tap unlocked");
+  }
+  assert.deepEqual(lock.refused, ["assets/music/song3.mp3"], "one refusal is enough to stop swapping");
+});
+
+test("when the unlocked element is refused too, the next tap still resumes the new track (#16058)", async () => {
+  const { A, lock, playing, endTrack, listeners } = await bootLocked();
+  lock.revoked = true;
+  await endTrack();
+  assert.deepEqual(playing(), []);
+  assert.equal(lock.refused.length, 2, "one fallback attempt, not a loop");
+  lock.revoked = false; lock.gesture = true;
+  listeners.touchend({ type: "touchend", isTrusted: true }); await flush();
+  assert.deepEqual(playing().map((el) => el.src), ["assets/music/song3.mp3"]);
+  assert.equal(A.currentTrackId(), "builtin:song3");
+});

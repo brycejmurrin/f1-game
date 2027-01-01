@@ -276,6 +276,32 @@ test("#14168: driver chip parts are spaced by a gap and constructor H2H bars own
   // The tab strip's saved-height opt-out: tests/unit/appearance-studio.test.mjs (ScreenRegions in its VM).
 });
 
+// #16457 m1: TELEMETRY on a sideways phone puts years and the two fields on
+// fewer rows, then the driver chips, so one chip row is on screen. LIVE, desktop
+// and portrait keep the stacked rail.
+test("#16457: compact-wide TELEMETRY rail keeps years on one row and fields side by side", () => {
+  const head = 'body[data-density="compact"][data-width="wide"] {';
+  const at = DATA_CSS.indexOf(head);
+  assert.ok(at >= 0, "the compact-wide nest exists");
+  let depth = 0, end = at + head.length - 1;
+  for (; end < DATA_CSS.length; end++) {
+    if (DATA_CSS[end] === "{") depth++;
+    else if (DATA_CSS[end] === "}" && --depth === 0) break;
+  }
+  const inner = cssRules(DATA_CSS.slice(at + head.length, end));
+  const tel = '#datahub:has(#dh-tab-telemetry[aria-selected="true"]) .dh-split-L';
+  assert.equal(decl(inner, `${tel} .dh-pick-years`, "flex-wrap"), "nowrap");
+  assert.equal(decl(inner, `${tel} .dh-pick-years`, "overflow-x"), "auto");
+  assert.equal(decl(inner, `${tel} .dh-pick-fields`, "flex-direction"), "row");
+  assert.equal(decl(inner, `${tel} > .dh-driverpick`, "order"), "3");
+  assert.equal(decl(inner, `${tel} > .dh-livecard`, "order"), "4");
+  assert.equal(decl(inner, `${tel} .dh-dchip`, "min-height"), "max(var(--chip-h), var(--tap-paint))");
+  assert.equal(decl(inner, ".dh-split-L .dh-pick-years", "flex-wrap"), "wrap", "LIVE keeps wrapped years");
+  assert.equal(decl(inner, ".dh-split-L .dh-pick-fields", "flex-direction"), "column", "LIVE keeps stacked fields");
+  const portraitYears = rules.filter((r) => r.selector.includes("dh-pick-years") && r.context.some((c) => /data-shape="tall"|orientation:\s*portrait/.test(c)));
+  assert.deepEqual(portraitYears.map((r) => r.selector.trim()), [], "portrait years stay the base nowrap strip");
+});
+
 // #15790: `.dh-table thead th { text-align: left }` outranked the bare th[data-col]
 // rules, so numeric headers sat left of their right-aligned values.
 test("numeric table headers align with their cells", () => {

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { boot, fakePad, menuRig, rawPad, read, setBtn } from "../helpers/key-binds-rig.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 const GRACE_MS = 250;
 
@@ -122,7 +123,7 @@ function raceRig({ net = false, netStarting = false, state = "race" } = {}) {
   };
   const live = () => G.state === "race" || G.state === "count";
   Object.assign(h.sb.UiLayers, { setRaceGetter() {}, inRace: live });
-  Object.assign(h.sb, { G, deps, RaceCeremony: { get: () => null } });
+  Object.assign(h.sb, { G, deps, I18n: i18nStub(), RaceCeremony: { get: () => null } });
   h.sb.document.body.classList.contains = () => false;
   h.sb.document.body.toggleAttribute = () => {};
   vm.runInContext(read("js/ui/platform-session.js"), h.sb, { filename: absSrc("js/ui/platform-session.js") });

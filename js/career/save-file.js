@@ -80,7 +80,7 @@ const SaveFile = (function () {
     const v = SaveMigrate.careerVersion(fromV);
     if (!rung || v === null) return { invalid: true };
     const top = rung.v();
-    if (v > top) return { newer: true };
+    if (v > top || (section === "career" && isObj(data) && SaveMigrate.newerBuild(Object.assign({}, data, { v })))) return { newer: true };
     const out = rung.up(data, v, file);
     return out == null ? { invalid: true } : { data: out, v: top };
   }
@@ -95,7 +95,7 @@ const SaveFile = (function () {
     if (!isObj(data)) return "not-object";
     const v = SaveMigrate.careerVersion(data.v);
     if (v === null) return "invalid-version";
-    return v > careerV() ? "newer-version" : null;
+    return SaveMigrate.newerBuild(data) ? "newer-version" : null;
   }
   // Copies the career bag's slot rows; a bad one goes to skipped and stays out of `data`.
   // An own "__proto__" from JSON.parse would re-prototype the copy under [[Set]] (#11604 H7).
@@ -522,6 +522,21 @@ const SaveFile = (function () {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     return { ok: true, name };
   }
+  // EXPORT RECOVERY (the storage banner, #8404): the live career and season as one kind "recovery" envelope, for
+  // RECOVER SLOT. → the notice to announce. A newer build's career is re-teamed in memory (#16298), so it stays
+  // out, with the season when that is the career's own, and the notice says so.
+  async function exportRecovery(season, reason) {
+    const live = typeof Career !== "undefined" && Career.data ? Career.data() : null, newer = !!live && !!Career.newerSave?.();
+    const w = write({ recovery: {
+      format: "apex26-recovery-v1",
+      career: newer ? null : live,
+      season: newer && SaveMigrate.recoverySeasonAlias(live, season) ? null : season || null,
+      persistence: { durable: false, reason },
+    } }, { kind: "recovery", build: window.__APEX_BUILD || null });
+    if (!w.ok) return newer ? "CAREER NOT EXPORTED — UPDATE THE GAME FIRST" : "NOTHING TO RECOVER";
+    await download(w.file, "apex26-recovery-" + Date.now() + ".json");
+    return newer ? "SEASON EXPORTED, CAREER LEFT OUT — UPDATE THE GAME FIRST" : "RECOVERY EXPORTED";
+  }
   // settingsView(file) → the settings-file shape SETTINGS' review reads ({ settings, ttlb, progress }), from a
   // settings file or an envelope; null for anything else.
   function settingsView(f) {
@@ -549,7 +564,7 @@ const SaveFile = (function () {
     return out;
   }
 
-  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, download, settingsView, toStorage, MAX_BYTES, FILE_CAP,
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, download, exportRecovery, settingsView, toStorage, MAX_BYTES, FILE_CAP,
     /* test seam (#12680): no js/ or tools/ reader; the save-file unit tests pin the format with these */
     ttlbVersion, FORMAT, V, SECTION_CAP, SAVE_INDENT, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();

@@ -183,7 +183,34 @@ const HudElements = (function () {
   let contextOf = () => ({}), navigate = null;
   const MINIMAL_HIDDEN = new Set(["best", "energy", "ot", "aero", "bb", "sectors", "damage", "rel", "strat", "inputs"]);
   const CAMERA_HIDDEN = new Set(["gear", "ot", "aero", "energy", "bb", "limits", "damage", "rel", "strat", "inputs"]);
+  const TIMING_HIDDEN = new Set(["energy", "ot", "aero", "bb", "tyre"]);
+  const DRIVER_HIDDEN = new Set(["sectors", "best"]);
   const OFF_HELP = { strat: "Show pit estimates and your next stop", inputs: "Show recent throttle, brake and steering inputs" };
+  const LAYOUT_NAME = { timing: "Timing", driver: "Driver", compact: "Compact" };
+  function layoutOf() {
+    const want = store ? store.get("hudMetricsLayout", "full") : "full";
+    if (want === "timing" || want === "driver" || want === "compact") return want;
+    const body = typeof document !== "undefined" && document.body;
+    if (body?.classList?.contains("hud-met-timing")) return "timing";
+    if (body?.classList?.contains("hud-met-driver")) return "driver";
+    if (body?.classList?.contains("hud-met-compact")) return "compact";
+    return "full";
+  }
+  function portrait() {
+    const w = typeof window !== "undefined" ? window : null;
+    if (w?.matchMedia) return !!w.matchMedia("(orientation: portrait)").matches;
+    if (w && w.innerWidth && w.innerHeight) return w.innerHeight > w.innerWidth;
+    return false;
+  }
+  function placedOut(id) {
+    if (typeof document === "undefined" || !document.querySelector) return false;
+    // Selectors live on HudLayout.WIDGETS so this file does not name #hud ids (#7924 m9).
+    const w = W.find((x) => x.id === id || x.toggle === id);
+    const el = w && w.selector ? document.querySelector(w.selector) : null;
+    if (!el) return false;
+    if (el.hasAttribute?.("data-hl-bottom") || (el.hasAttribute?.("data-hl-user") && el.closest && !el.closest(".hud-bottom"))) return true;
+    return !!(el.closest && !el.closest(".hud-bottom") && el.hasAttribute?.("data-hl-user"));
+  }
   /** Read-only availability. Enabled is a preference, not a promise that this
    *  session/camera currently has a readout to paint. Never changes a toggle. */
   function effective(id, supplied) {
@@ -201,6 +228,17 @@ const HudElements = (function () {
     if (wid && !sessionShows(wid)) return result("hidden", "Hidden in this session by Show in (" + SHOW_IN.find((m) => m[0] === modes[wid])[1] + ")");
     if (profile === "minimal" && MINIMAL_HIDDEN.has(id)) return result("hidden", "Hidden by Minimal HUD style", "display", "pm-hudprofile-sel");
     if ((c.broadcastCamera || has("hud-bcam")) && (CAMERA_HIDDEN.has(id) || (id === "sectors" && profile !== "broadcast"))) return result("hidden", "Hidden by the current broadcast camera");
+    if (profile === "broadcast" && id === "best") return result("hidden", "Hidden by Broadcast HUD style", "display", "pm-hudprofile-sel");
+    if (profile === "broadcast" && (c.broadcastCamera || has("hud-bcam")) && (id === "speed" || id === "tyre") && (portrait() || placedOut(id))) {
+      return result("hidden", "Hidden by Broadcast HUD style on a TV camera");
+    }
+    const layout = c.layout || layoutOf();
+    if ((layout === "timing" || layout === "compact") && TIMING_HIDDEN.has(id)) {
+      return result("hidden", "Hidden by " + LAYOUT_NAME[layout] + " HUD layout" + (id === "tyre" ? ", except during a pit call" : ""));
+    }
+    if ((layout === "driver" || layout === "compact") && DRIVER_HIDDEN.has(id)) {
+      return result("hidden", "Hidden by " + LAYOUT_NAME[layout] + " HUD layout");
+    }
     if (id === "strat" && (c.timeTrial || c.practice || c.session === "quali")) return result("unavailable", "Strategy is available in races, not this session");
     if ((id === "tyre" || id === "strat") && (c.tyreWear === false || (c.tyreWear == null && store && store.get("tyreWear", "real") === "off"))) return result("unavailable", "Requires tyre wear in Race Settings", "race-settings", "rs-tyres-sel");
     if (c.hasPlayer === false || (c.state && c.state !== "race" && c.state !== "count")) return result("waiting", "Available during a live session");
@@ -325,7 +363,7 @@ const HudElements = (function () {
   // changes (SETTINGS › DISPLAY › HUD › STYLE, or a studio preset).
   if (store && store.subscribe) {
     store.subscribe((c) => {
-      if (c && (c.clear || ["hudProfile", "hudElements", "tyreWear"].includes(c.key) || (Array.isArray(c.keys) && c.keys.some((k) => ["hudProfile", "hudElements", "tyreWear"].includes(k))))) apply();
+      if (c && (c.clear || ["hudProfile", "hudElements", "tyreWear", "hudMetricsLayout"].includes(c.key) || (Array.isArray(c.keys) && c.keys.some((k) => ["hudProfile", "hudElements", "tyreWear", "hudMetricsLayout"].includes(k))))) apply();
     });
   }
 

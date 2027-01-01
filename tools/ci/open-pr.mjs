@@ -5,7 +5,7 @@
 // @skill steward
 //
 //   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex|antigravity] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
-//   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim
+//   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim; refuses a body naming a taken issue
 //   --footer <claude|cursor|codex|grok|antigravity>: the host named in the claim comment's footer (default: the lane host, so the branch prefix's; #10801, #13442)
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
@@ -27,14 +27,16 @@
 // ("pick 8 only", "(PR A: R2, R4)", "(scope: …)"), which blocks no other member (#8252, #8471), or every `PR #<m>` it
 // names has merged, or every lettered `PR <X>` it names has its `(#<n> <X>)` PR merged (#8655). With --member <k> (#8502 row 9) a scoped claim blocks the members it names: one on <k> refuses,
 // one on another member does not, and this session's own claim says `Scope: m<k> only`. <owner> defaults to this
-// cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
+// cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). With no issue (#16210), each open issue the body links (`Closes #n`,
+// `Refs #n`) gets the same claim read, and one another open PR already links refuses too; an `epic` or `tracking` issue
+// passes. Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
 // bash-guard.py would (a `decision:` body, an owner-only label). Exit: 0 opened or found, 1 refused / usage, 3 API error.
 import { gitTry } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
-import { branchPrPath, closingIssues, getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { branchPrPath, closingIssues, getAll, labelsOf, linkedIssues, proseLines } from "./lib/gh-rows.mjs";
 import { FOREIGN_HOSTS } from "./lib/host-token.mjs";
 import { LEASE_MAX_H } from "./gh-body.mjs";
 import { FOOTER_HOSTS, bodyRefusal, footerFor, isClaudeOwner, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
@@ -48,7 +50,7 @@ const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --tit
   --dry-run: writes nothing and prints the filled body (either source) and each write it would make.
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
   --goal <text> / --plan "a;b" (default body only): fill ## Goal and the Plan (first item = **now:**) in the same call.
-  --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line.
+  --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line. An issue the body links must be unclaimed (or yours) and in no other open PR.
   --lane: default from the branch prefix: cursor/… → lane:cursor, codex/… → lane:codex, antigravity/… → lane:antigravity, else lane:claude.
   --member <k>: claim only member k and insert Refs #<n> in the default body. To close the umbrella on the final member, supply Closes #<n> in --body-file.`;
 
@@ -90,11 +92,39 @@ export function initBody(template, ctx = {}) {
   return { body };
 }
 
-/** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */
 /** The first open PR on another branch whose body closes issue `n`, else null (#10649 3). Pure. */
 export function duplicateFor(prs, n, branch) {
   return (prs || []).find((p) => p?.head?.ref !== branch && closingIssues(p.body).includes(Number(n))) || null;
 }
+/** Labels of an issue many PRs may name at once, so a link to it takes nothing (#16210). */
+export const TRACKING_LABELS = ["epic", "tracking"];
+/** The issues a body links, lists included: `Refs #1 (m1), #2 and #3` names three here, where linkedIssues (GitHub's keyword
+ *  rule) reads only the first. Pure. */
+export function namedIssues(body) {
+  const lists = proseLines(body).join("\n").matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\b:?[ \t]+(#\d+(?:(?:[ \t]*\([^)\n]*\))?(?:[ \t]*[,&+;/][ \t]*(?:and[ \t]+)?|[ \t]+(?:and[ \t]+)?)#\d+)+)/gi);
+  return [...new Set([...linkedIssues(body), ...[...lists].flatMap((m) => [...m[1].replace(/\([^)]*\)/g, "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])))])].sort((a, b) => a - b);
+}
+/** --no-issue (#16210): the code to exit with when an issue the body links is taken, else null. Taken: another owner's live
+ *  claim (readClaim's rules, so a scoped claim passes) or another branch's open PR linking it. A tracking issue, a
+ *  closed one and a PR number are never taken. */
+export function takenLinks(call, body, { branch, owner, log }) {
+  let open = null;
+  for (const n of namedIssues(body)) {
+    const issue = call(`issues/${n}`);
+    if (issue.error) { log(`open-pr: reading issue #${n} failed: ${issue.error}`); return 3; }
+    if (issue.json?.pull_request || issue.json?.state === "closed" || labelsOf(issue.json).some((l) => TRACKING_LABELS.includes(l))) continue;
+    const r = readClaim(call, n, { owner, log });
+    if (r.code !== undefined) return r.code;
+    try { open ??= getAll(call, "pulls?state=open"); } catch (e) { log(`open-pr: listing open PRs failed: ${e.message}`); return 3; }
+    const other = open.find((p) => p?.head?.ref !== branch && namedIssues(p.body).includes(n));
+    if (other) {
+      log(`open-pr refused: #${n} is already named by open PR #${other.number} (${other.head?.ref || "?"}) ${other.html_url || ""} — adopt that PR, or claim your part with --issue ${n} --member <k>; nothing opened`);
+      return 1;
+    }
+  }
+  return null;
+}
+/** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */
 export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\b:?\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
@@ -306,6 +336,10 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (found.error) { log(`open-pr: listing open PRs for ${branch} failed: ${found.error}`); return 3; }
   let pr = (found.json || [])[0];
 
+  if (noIssue && !pr) {
+    const code = takenLinks(call, body, { branch, owner, log });
+    if (code !== null) return code;
+  }
   // One PR per issue (#10649 3): another branch's open PR that already closes #<n> refuses before anything is opened.
   // A batch member's `Refs #<n>` PR does not close it, so sibling members still open side by side.
   if (!noIssue && !pr) {

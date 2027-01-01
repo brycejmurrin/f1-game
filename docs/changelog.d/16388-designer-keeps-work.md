@@ -1,0 +1,1 @@
+Fixed: Track Designer no longer loses your unsaved circuit when you open a shared link twice, look through MY CIRCUITS, or press RANDOMISE, TRACK OF THE DAY or START FROM. RECOVER PREVIOUS DRAFT brings it back. Changing only the scenery of a saved circuit, such as its time of day, now keeps its lap times, ghost, picture and favourite star.
