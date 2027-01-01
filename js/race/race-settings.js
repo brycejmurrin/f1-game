@@ -758,8 +758,10 @@ const RaceSettings = (function () {
     }
 
     // POCKET WEEKEND: a season-setup preset on the sheet (a standalone race has no sprint). Only before a ball is
-    // turned: applyConfig on a blank season loses nothing. The overwritten fields are kept to switch it off exactly.
-    const pocketOffered = () => G.flow == "season" && !isTimeTrial() && !netRoom && !!SeasonCal.hasProgress && !SeasonCal.hasProgress(G.season);
+    // turned: applyConfig on a blank season loses nothing. A saved championship grid is work too (#16433; the same test as
+    // season-ui.js restartsProgress), a one-off GP's is not. The overwritten fields are kept to switch it off exactly.
+    const savedGrid = (s) => !!s && Array.isArray(s.qualiOrder) && s.qualiOrder.length > 0 && s.qualiMode !== "gp";
+    const pocketOffered = () => G.flow == "season" && !isTimeTrial() && !netRoom && !!SeasonCal.hasProgress && !SeasonCal.hasProgress(G.season) && !savedGrid(G.season);
     let pocketUndo = null;   // this session's overwritten fields; after a reload OFF falls back to the defaults
     function togglePocket() {
       if (!pocketOffered()) return false;
