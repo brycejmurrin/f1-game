@@ -578,21 +578,33 @@ function ltAtmosphereFogAboveDone() {
   const rb = rows.getBoundingClientRect();
   const rr = row.getBoundingClientRect();
   const ft = foot.getBoundingClientRect();
+  const clipBottom = Math.min(ft.top, rb.bottom);
+  const visTop = Math.max(rr.top, rb.top);
+  const visBottom = Math.min(rr.bottom, clipBottom);
+  const visibleInRows = visBottom > visTop + 2;
   return {
-    ok: rr.bottom <= ft.top + 1 && rr.left >= rb.left - 1 && rr.right <= rb.right + 1,
+    ok: visibleInRows && visBottom <= ft.top + 1 && rr.bottom <= ft.top + 1 &&
+      rr.left >= rb.left - 1 && rr.right <= rb.right + 1,
     fogBottom: Math.round(rr.bottom),
     footTop: Math.round(ft.top),
     rowsBottom: Math.round(rb.bottom),
     fogTop: Math.round(rr.top),
     rowsTop: Math.round(rb.top),
+    visTop: Math.round(visTop),
+    visBottom: Math.round(visBottom),
     scrollTop: rows.scrollTop,
   };
 }
 
 function camPresetChipGeometry() {
   const inner = document.getElementById("camtune-inner");
+  if (!inner) return { ok: false, reason: "missing-inner", tapPx: 0, chips: [] };
   const panel = inner.getBoundingClientRect();
-  const tapPx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--tap-paint")) || 0;
+  const probe = inner.appendChild(document.createElement("div"));
+  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;width:0;height:0;min-width:var(--tap-paint);min-height:var(--tap-paint);";
+  const probeR = probe.getBoundingClientRect();
+  const tapPx = Math.min(probeR.width, probeR.height);
+  probe.remove();
   const chips = [...document.querySelectorAll("#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn")]
     .filter((el) => {
       const label = el.textContent.trim();
@@ -603,11 +615,10 @@ function camPresetChipGeometry() {
     chips: chips.map((el) => {
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      const minW = parseFloat(cs.minWidth);
       return {
         label: el.textContent.trim().replace(/\s+/g, " ").slice(0, 24),
         nowrap: cs.whiteSpace === "nowrap",
-        tapOk: r.width + 0.5 >= tapPx || (Number.isFinite(minW) ? minW + 0.5 >= tapPx : cs.minWidth.includes("tap-paint")),
+        tapOk: r.width + 0.5 >= tapPx,
         singleLine: r.height > 0 && el.scrollHeight <= el.clientHeight + 2,
         inPanel: r.width > 0 && r.left >= panel.left - 1 && r.right <= panel.right + 1,
       };
@@ -663,10 +674,14 @@ test.describe("#16352 phone landscape-852x393", () => {
     await addBryceInsets(page, insets);
     await openWorkspace(page, "camtune");
     const data = await page.evaluate(camPresetChipGeometry);
-    expect(data.chips.length).toBeGreaterThan(0);
+    expect(data.tapPx, "--tap-paint probe in #camtune-inner").toBeGreaterThan(40);
+    const closeUp = data.chips.find((c) => /close\s*up/i.test(c.label));
+    const copyChip = data.chips.find((c) => /→/.test(c.label) || /from/i.test(c.label));
+    expect(closeUp, "CLOSE UP preset chip").toBeTruthy();
+    expect(copyChip, "copy FROM → HERE chip").toBeTruthy();
     for (const c of data.chips) {
       expect(c.nowrap, c.label).toBe(true);
-      expect(c.tapOk, c.label).toBe(true);
+      expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);
       expect(c.singleLine, c.label).toBe(true);
       expect(c.inPanel, c.label).toBe(true);
     }
@@ -708,10 +723,14 @@ test.describe("#16352 phone portrait-393x852", () => {
       if (summary && !tools.open) summary.click();
     });
     const data = await page.evaluate(camPresetChipGeometry);
-    expect(data.chips.length).toBeGreaterThan(0);
+    expect(data.tapPx, "--tap-paint probe in #camtune-inner").toBeGreaterThan(40);
+    const closeUp = data.chips.find((c) => /close\s*up/i.test(c.label));
+    const copyChip = data.chips.find((c) => /→/.test(c.label) || /from/i.test(c.label));
+    expect(closeUp, "CLOSE UP preset chip").toBeTruthy();
+    expect(copyChip, "copy FROM → HERE chip").toBeTruthy();
     for (const c of data.chips) {
       expect(c.nowrap, c.label).toBe(true);
-      expect(c.tapOk, c.label).toBe(true);
+      expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);
       expect(c.singleLine, c.label).toBe(true);
       expect(c.inPanel, c.label).toBe(true);
     }
