@@ -813,6 +813,34 @@ test("the first DELETE tap arms only that circuit's button (#16216)", () => {
   assert.equal(b.C.list().length, 2, "the first tap deletes nothing");
 });
 
+test("looking at two saved circuits keeps the unsaved one in the previous-draft slot (#16388 P2)", () => {
+  const b = bootPersistedScreen(); openGreen(b);
+  const [A, B] = [7, 11].map((seed) => { b.D.randomise(seed); b.D.preview(); const r = b.D.save(); assert.equal(r.ok, true); return b.C.get(r.id); });
+  b.D.randomise(5); b.D.setTheme("alpine");   // W: drawn, never saved
+  const W = plain(b.D.state().design.pts);
+  b.D.load(A, "library", A.id); b.D.preview();
+  assert.deepEqual(plain(b.C.draftPrev().pts), W);
+  b.D.load(B, "library", B.id); b.D.preview();
+  assert.deepEqual(plain(b.C.draftPrev().pts), W, "A was only looked at: it never takes the drawing's place");
+  b.D.setWidth(6);
+  b.D.load(A, "library", A.id);
+  assert.deepEqual([b.C.draftPrev().originId, b.C.draftPrev().baseHW], [B.id, 6], "an EDITED saved circuit is unsaved work, and is kept");
+  b.D.close();
+});
+
+test("a drawing storage refused to copy stays in UNDO while saved circuits are looked at (#16388 P2)", () => {
+  const b = bootPersistedScreen(); openGreen(b);
+  const [A, B] = [7, 11].map((seed) => { b.D.randomise(seed); b.D.preview(); const r = b.D.save(); assert.equal(r.ok, true); return b.C.get(r.id); });
+  b.D.randomise(5); b.D.setTheme("alpine");
+  const W = plain(b.D.state().design.pts);
+  b.blockWrites(true);
+  b.D.load(A, "library", A.id); b.D.preview();
+  b.D.load(B, "library", B.id); b.D.preview();
+  assert.equal(b.D.undo(), true, "UNDO is the only copy, so it is not cleared");
+  assert.deepEqual(plain(b.D.state().design.pts), W);
+  b.D.close();
+});
+
 test("recovering after reload keeps a name-only edit to a saved circuit in undo", () => {
   const b = bootScreen(); openGreen(b);
   b.D.setName("Previous A"); b.D.setTheme("alpine");

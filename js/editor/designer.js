@@ -211,6 +211,8 @@ const TrackDesigner = (function () {
 
   // ── state transitions ─────────────────────────────────────────────────────
   function snapshot() { return JSON.stringify(design); }
+  /** What savedSnap compares: the preview works out turns and lengthM itself, so they are no edit (#16388 P2). */
+  const content = () => JSON.stringify(Object.assign({}, design, { turns: undefined, lengthM: undefined }));
   function pushUndo(snap) { undo.push(snap); if (undo.length > UNDO_CAP) undo.shift(); redo.length = 0; }
   const REMAP = /^(insert|delete|stamp:)/, MOVE = /^(move|nudge)(-span)?$/;
   /** Replace the design (geometry edits go through here so UNDO sees them). A
@@ -272,7 +274,7 @@ const TrackDesigner = (function () {
     if (!design || !custom || !design.pts.length) return true;
     const was = draftRefused;
     draftStale = custom.setDraft(design) === false;
-    draftRefused = draftStale && snapshot() !== savedSnap;
+    draftRefused = draftStale && content() !== savedSnap;
     if (draftRefused !== was) paintDraftWarn();
     if (draftRefused && !was && openFlag) message("Draft NOT saved — storage refused it. It lasts this visit only", true);
     return !draftRefused;
@@ -692,7 +694,7 @@ const TrackDesigner = (function () {
   function stash() {
     if (!design || !design.pts || !design.pts.length) return false;
     const snap = snapshot();
-    if (snap === savedSnap) return false;
+    if (content() === savedSnap) return false;
     pushUndo(snap);
     prevRefused = !!(custom && custom.setDraftPrev) && custom.setDraftPrev(JSON.parse(snap)) === false;
     return true;
@@ -704,7 +706,7 @@ const TrackDesigner = (function () {
     dismissLabel();
     ++replacementGeneration;
     const kept = stash();
-    if (!kept) { undo.length = 0; redo.length = 0; }
+    if (!kept && !prevRefused) { undo.length = 0; redo.length = 0; }   // refused: UNDO is the only copy of the work
     invalidateShares();
     design = copy(item);
     design.lin = ++lineage;
@@ -721,7 +723,7 @@ const TrackDesigner = (function () {
     const saved = origin && custom && custom.get(origin);
     const current = saved && custom.sanitize(design);
     savedSnap = saved && current && custom.canonical(saved) === custom.canonical(current)
-      && saved.name === current.name && (saved.country || "") === (current.country || "") ? snapshot() : null;
+      && saved.name === current.name && (saved.country || "") === (current.country || "") ? content() : null;
     if (cv) cv.fit();
     return kept;
   }
@@ -836,7 +838,7 @@ const TrackDesigner = (function () {
     design.id = r.id; design.originId = r.id;
     // The draft may already be on disk: a reload must edit this saved id,
     // rather than add a duplicate through the old, now-replaced library link.
-    savedSnap = r.durable ? snapshot() : null;
+    savedSnap = r.durable ? content() : null;
     saveDraft();
     message(!r.durable ? "Saved — but storage is full, so it may not survive a reload"
       : draftStale ? STALE_TEXT
