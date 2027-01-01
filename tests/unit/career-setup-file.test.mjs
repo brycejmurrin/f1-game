@@ -503,3 +503,93 @@ test("(7d) a sheet the store refuses during restore is reported by name, not as 
   h.store.write = write;
   assert.deepEqual({ ok: r.ok, reason: r.reason, sheetsFailed: r.sheetsFailed, durable: r.durable }, { ok: false, reason: "sheets-partial", sheetsFailed: ["careerSetup.driver.1.haas"], durable: false });
 });
+
+// #16337: one set of limits for a saved sheet (a bounded team id, 4096 characters, 12 a slot). Every door that
+// reads a file or a stored point gives the same answer, so a backup never holds a setup that a restore refuses.
+const sized = (n) => { const o = { pad: "", seed: 120 }; o.pad = "x".repeat(n - JSON.stringify(o).length); return o; };
+const bagOf = (setups) => Object.fromEntries([["career.driver.1", CAREERS["career.driver.1"]],
+  ...Object.keys(setups).map((t) => ["careerSetup.driver.1." + t, setups[t]])]);
+// A booted stack with one stored point on driver slot 1, and `pointTakes(setups)`: is that point still listed?
+async function bootDoors() {
+  const h = await bootWithPoints({ "career.driver.1": CAREERS["career.driver.1"] });
+  assert.equal((await h.points.capture("driver", 1, CAREERS["career.driver.1"], { reason: "round" })).ok, true);
+  h.pointTakes = async (setups) => {
+    h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.1").items[0].setups = JSON.stringify(setups);
+    return (await h.points.list("driver", 1)).items.length === 1;
+  };
+  h.backupReason = (setups) => {
+    const r = plain(h.CB.validate({ format: h.CB.FORMAT, slots: [{ flavour: "driver", i: 1, data: CAREERS["career.driver.1"], setups }] }));
+    return r.rejected.length ? r.rejected[0].reason : null;
+  };
+  return h;
+}
+
+test("(9) backup, career file, restore point and save registry accept the same setups (#16337)", async () => {
+  const h = await bootDoors();
+  vm.runInContext(read("js/core/save-schema-registry.js").replace(/^const\b/gm, "var"), h.ctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  const registry = vm.runInContext("SaveSchemaRegistry", h.ctx);
+  assert.equal(JSON.stringify(sized(4096)).length, 4096);
+  const own = JSON.parse('{"__proto__":{"x":1}}');
+  const cases = [
+    // what, team id, sheet, accepted, the id itself is fine
+    ["a plain sheet", "haas", SHEET_B, true, true],
+    ["a 64-character team id", "t".repeat(64), SHEET_B, true, true],
+    ["every id character class", "A-z_09", SHEET_B, true, true],
+    ["a 65-character team id", "t".repeat(65), SHEET_B, false, false],
+    ["a dot in the id", "ha.as", SHEET_B, false, false],
+    ["a space in the id", "ha as", SHEET_B, false, false],
+    ["a 4096-character sheet", "haas", sized(4096), true, true],
+    ["a 4097-character sheet", "haas", sized(4097), false, true],
+    ["a list", "haas", [1, 2], false, true],
+    ["a number", "haas", 7, false, true],
+    ["null", "haas", null, false, true],
+    ["an own __proto__ key", "haas", own, false, true],
+  ];
+  for (const [what, team, sheet, ok, idOk] of cases) {
+    const setups = { [team]: sheet };
+    assert.equal(h.backupReason(setups), ok ? null : "setup-invalid", what + ": backup file");
+    assert.equal(await h.pointTakes(setups), ok, what + ": restore point");
+    const r = plain(await (await boot()).SE.applyCareer({ format: "apex26-career-v1", careers: bagOf(setups) }));
+    assert.deepEqual({ applied: r.applied, skipped: r.skipped }, ok ? { applied: 2, skipped: 0 } : { applied: 1, skipped: 1 }, what + ": career file");
+    assert.equal(registry.resolve("careerSetup.driver.1." + team) !== null, idOk, what + ": save registry");
+  }
+  // What the two writers keep of a stored sheet stops at the same size.
+  for (const [n, kept] of [[4096, true], [4097, false]]) {
+    const w = await bootWithPoints({ "career.driver.1": CAREERS["career.driver.1"], "careerSetup.driver.1.haas": sized(n) });
+    assert.equal("setups" in plain(w.CB.build()).slots.find((s) => s.flavour === "driver" && s.i === 1), kept, n + ": backup writer");
+    await w.points.capture("driver", 1, CAREERS["career.driver.1"], { reason: "round" });
+    assert.equal("setups" in w.idb.dbs.get("apex26-restore-points").get("slots").get("driver.1").items[0], kept, n + ": restore-point writer");
+    // The GARAGE file's free-play sheet and class design share the size, not the other rules.
+    for (const k of ["setup.haas", "carDesign.F2.haas"]) assert.equal(h.SE.garageValue(k, sized(n)) !== undefined, kept, n + ": " + k);
+  }
+  assert.notEqual(h.SE.garageValue("setup.haas", own), undefined, "the garage door does not refuse an own __proto__ key");
+});
+
+test("(10) twelve setups a slot everywhere; past twelve each door keeps its own answer (#16337)", async () => {
+  const ids = Array.from({ length: 13 }, (_, n) => "t" + String(n).padStart(2, "0"));
+  const many = (n) => Object.fromEntries(ids.slice(0, n).map((t) => [t, SHEET_B]));
+  const h = await bootDoors();
+  assert.equal(h.CB.SHEETS_PER_SLOT, 12);
+  assert.equal(h.SE._core.CAREER_BAG_KEYS_MAX, 7 + 6 * 12);
+  // Files and stored points: 12 pass; a 13th refuses the backup row and the point, and the career file drops just it.
+  assert.equal(h.backupReason(many(12)), null);
+  assert.equal(h.backupReason(many(13)), "too-many-setups");
+  assert.equal(await h.pointTakes(many(12)), true);
+  assert.equal(await h.pointTakes(many(13)), false);
+  for (const n of [12, 13]) {
+    const b = await boot();
+    const r = plain(await b.SE.applyCareer({ format: "apex26-career-v1", careers: bagOf(many(n)) }));
+    assert.deepEqual({ applied: r.applied, skipped: r.skipped }, { applied: 13, skipped: n - 12 });
+    assert.deepEqual(Object.keys(sheetsIn(b, "careerSetup.driver.1.")), ids.slice(0, 12).map((t) => "careerSetup.driver.1." + t));
+  }
+  // Writers: the backup keeps the first 12 by team id, while a point keeps all of them or none.
+  for (const n of [12, 13]) {
+    const w = await bootWithPoints(bagOf(many(n)));
+    assert.deepEqual(Object.keys(plain(w.CB.build()).slots.find((s) => s.flavour === "driver" && s.i === 1).setups), ids.slice(0, 12));
+    await w.points.capture("driver", 1, CAREERS["career.driver.1"], { reason: "round" });
+    const row = w.idb.dbs.get("apex26-restore-points").get("slots").get("driver.1").items[0];
+    assert.deepEqual(row.setups && Object.keys(JSON.parse(row.setups)), n === 12 ? ids.slice(0, 12) : undefined);
+  }
+  // The point's own byte budget, which the two limits set.
+  assert.equal(h.points.limits.setupBytes, 12 * (4096 + 80) * 2);
+});
