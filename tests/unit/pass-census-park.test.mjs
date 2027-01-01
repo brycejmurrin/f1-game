@@ -6,12 +6,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS } from "../../tools/gfx/pass-census-lib.mjs";
+import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS, holdRain } from "../../tools/gfx/pass-census-lib.mjs";
 import { fieldCell, fieldFails, mainPassRows, installCarFamilies, formatField, FIELD_MIN_CARS } from "../../tools/perf/mesh-census-lib.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { trainCars, parkReport } from "../../tools/gfx/pass-census-lib.mjs";
 
@@ -60,6 +63,31 @@ test("runs per frame do not depend on the window, and a pass run twice a frame o
   assert.deepEqual(diffs(cell(60, () => [...frame(1)])), ['pass "rt 256x256" runs per frame [1,1] != baseline [0,1]']);
   const r = parkReport(base, [{ key: "k", cell: cell(60, (f) => [...frame(f), MAIN]) }]);
   assert.equal(r.lines[0], "k: output 640x360 runs per frame 1 -> 2 (+1)");
+});
+
+test("a parked wet cell draws the same rain on every boot and every frame, and the fall speed and Math.random come back", () => {
+  const boot = (seed, hold) => {
+    let s = seed;
+    const quads = [], random = () => (s = (s * 48271) % 2147483647) / 2147483647;
+    const LT = { rainCount: 360, drizzleCount: 0.3, rainSpeed: 1, rainStreak: 1, rainWind: 0.18, windDir: 0, rainOpacity: 1 };
+    const ctx = vm.createContext({ LightTune: { LT }, PerfGov: { autoShed: () => 0 }, Wind: { state: () => null } });
+    seedLog(ctx);
+    const M = vm.runInContext("Math", ctx);
+    M.random = random;
+    const P = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/fx/particles.js"), "utf8") + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
+    const held = () => vm.runInContext(`(${holdRain})()`, ctx, { filename: absSrc("tools/gfx/pass-census-lib.mjs") });
+    P.init({ mobileTier: true, drawParticles: (data, floats, add, dirty, stream) => { if (stream === 2) quads.push(floats / 60); } });
+    if (hold) assert.equal(held(), false, "nothing armed yet");
+    P.rainSeed(true); P.rainShow(true);
+    if (hold) assert.equal(held(), true);
+    assert.deepEqual([LT.rainSpeed, M.random === random], [1, true]);
+    for (let i = 0; i < 1200; i++) { P.rainUpdate(1 / 60, [0, 1, 0], 0.5, "chase"); P.draw(); }
+    return [...new Set(quads)];
+  };
+  const held = [1, 2, 3, 4, 5, 6].map((seed) => boot(seed, true));
+  assert.ok(held[0].length === 1 && held[0][0] >= 100, "one count, and the streaks are drawn: " + held[0]);
+  for (const h of held) assert.deepEqual(h, held[0]);
+  assert.ok([1, 2, 3, 4, 5, 6].some((seed) => boot(seed, false).length > 1), "falling rain does move the count");
 });
 
 test("the committed baseline covers the phone with the grid at night in the wet, and one extra draw per rival or a doubled pass fails it", () => {

@@ -55,6 +55,24 @@ export function parkPasses(rows) {
   return out;
 }
 
+/**
+ * Page-side, self-contained: hang the "wet" drizzle still, at the same places on every boot. __apex.freeze() stops the
+ * sim and not the rain, and a drop within 0.4 m of the eye is not drawn, so the cell moved by one quad on about one
+ * boot in three (#16429). Reseeds the field from a fixed stream at a fall speed of 1 nm/s; 0 would draw no streak at all.
+ * Returns false when no rain is armed.
+ */
+export function holdRain() {
+  if (!Particles.rainActive()) return false;
+  const LT = LightTune.LT, speed = LT.rainSpeed, random = Math.random;
+  let s = 0x16429;
+  try {
+    LT.rainSpeed = 1e-9;   // read per drop, at the seed only
+    Math.random = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+    Particles.rainSeed(true);
+  } finally { LT.rainSpeed = speed; Math.random = random; }
+  return true;
+}
+
 /** What goes in the baseline for one cell: the counts and the runs per frame, not `renders`, which depends on the window. */
 export function baselineCell(passes, memory) {
   const p = {};

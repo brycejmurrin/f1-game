@@ -38,7 +38,7 @@ import { startStaticServer, launchChromium, shutdown, WEBGPU_LAVAPE_CHROMIUM_ARG
 import { exitIfHelp, argReader } from "../lib/cli-args.mjs";
 import { tlxCensusInit } from "../lib/census-hooks.mjs";
 import { mainPassRows, stageField, installCarFamilies, fieldCell, fieldFails, formatField, FIELD_LS } from "../perf/mesh-census-lib.mjs";
-import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, staleParkNotice, PARK_MEMORY_REPORTED } from "./pass-census-lib.mjs";
+import { parkKey, parkPasses, holdRain, baselineCell, uboFlat, compareParkBaseline, staleParkNotice, PARK_MEMORY_REPORTED } from "./pass-census-lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -210,6 +210,7 @@ async function main() {
       return { still: same >= 3, ticks };
     }, { park: PARK, tunes: TUNES, at: PARK_AT }) : null;
     if (PARK && camStill && !camStill.still) console.error(`park: the camera never came to rest (${camStill.ticks} frames); this cell is not one view`);
+    if (PARK && WX === "wet" && !(await page.evaluate(holdRain))) throw new Error("--wet: no rain is armed, so the cell would not be the wet frame");
     if (FIELD && !(await page.evaluate(installCarFamilies))) throw new Error("--field: no live backend to tag the car draws on");
     await page.evaluate(installWrap);
     // Software WebGPU compiles pipelines lazily, so frames can lag the rAF count far behind. Measure only once
