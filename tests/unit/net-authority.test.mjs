@@ -2789,9 +2789,9 @@ test("a guest's +5 s rides its LAP to the host, survives classify + netOrder, an
   s.deliver("lap", { lap: 4, time: 90, best: 90, code: guestCar.code, fin: 197, pen: 5, pw: "track limits" });
   assert.equal(guestCar.finished, true);
   const adopted = () => { net.adoptOwnerPenalties(G.cars); return [guestCar.penalty, guestCar.penaltyWhy]; };
-  assert.equal(guestCar.penalty, 0, "the owner's word waits for endRace, never edits the live car");
+  assert.equal(guestCar.penalty, 5, "the owner's word counts as it arrives: finishDelay holds the race open for it (#16372 n2)");
   assert.deepEqual(net.ownerPenalty(hostCar), null, "the host's own car is its own ledger");
-  assert.deepEqual(adopted(), [5, "track limits"], "endRace adopts the owner's ledger before classify");
+  assert.deepEqual(adopted(), [5, "track limits"], "endRace adds it no second time");
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: -1, invalid: true });   // the host takes 4 LAPs a window; net-wire-schema pins the other bounds
   s.deliver("lap", { lap: 4, time: null, best: null, code: guestCar.code, pen: 0, invalid: true });
   assert.deepEqual(adopted(), [5, "track limits"], "an invalid or smaller report never lowers it (the rest of pen's bounds: net-wire-schema)");

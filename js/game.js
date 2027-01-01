@@ -615,10 +615,9 @@ function finalLap(c) {
 function onCarLineFinish(c, cross) {
   if (RaceControl.deferLine(c, cross, c.s, onCarLineFinish)) return;
   // The host times the AI for its guests: no `code` (matched before driverId), no `fin` (the pose finishes it) (#16343).
-  if (cross.lapValid && !c.local && !c.human && netPlay.active() && netPlay.ownsRaceControl()) netPlay.reportLap({ lap: c.lap, time: cross.lapDone, best: c.best, driverId: c.driverId });
-  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) netPlay.reportLap(cross.lapValid
-      ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...netPlay.penWire(c) }
-      : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...netPlay.penWire(c) });
+  if (cross.lapValid && !c.local && !c.human && netPlay.active() && netPlay.ownsRaceControl()) netPlay.reportLap({ lap: c.lap, time: cross.lapDone, best: c.best, driverId: c.driverId, ...netPlay.penWire(c) });
+  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) netPlay.reportLap({ lap: c.lap, time: cross.lapValid ? cross.lapDone : null, best: c.best,   // no best yet: Infinity is null in JSON
+    code: c.code, fin: cross.flagged ? c.finishT : undefined, invalid: !cross.lapValid, ...netPlay.penWire(c) });
   if (cross.flagged && c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
 }
 
@@ -3011,8 +3010,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   Scopes.exit("race", { why: "finish" }); if (!wxHeld) wxArc.endSession();   // raceCtl + takeovers (#7077 K7); debris stands at the flag; an arc that outlives the race would override the next race's weather
   // Close every car's open stint so the results strip has an end lap. Done here
   // rather than in the sheet: a retired car stopped laps ago and its last stint
-  // must end where the CAR did, not where the leader is when the flag falls.
-  cars.forEach((c) => { if (c.finished && c.tyreLog && c.stintsAtFlag > 0) c.tyreLog = c.tyreLog.slice(0, c.stintsAtFlag); tyres.closeStints(c); });   // a cooldown fit is no stint (#8147)
+  // must end where the CAR did, not where the leader is when the flag falls. Owner penalties first (#10267): a silent friend's crossing is filed there.
+  netPlay.adoptOwnerPenalties(cars); cars.forEach((c) => { if (c.finished && c.tyreLog && c.stintsAtFlag > 0) c.tyreLog = c.tyreLog.slice(0, c.stintsAtFlag); tyres.closeStints(c); });   // a cooldown fit is no stint (#8147)
   // The flag can fall while the player is PAUSED — a networked guest is ended
   // by the host's RESULT, not by their own input. Leaving `paused` set stranded
   // the pause dialog on top of the results with a RESUME that resolves to
@@ -3041,7 +3040,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // dnfAt stays a runner. Solo only: a networked field is the host's classification.
   if (!netPlay.active() && !cars.some((c) => c.human && c.finished)) {
     for (const c of cars) {
-      if (c.human || c.finished || c.retired || c.dnfAt == null || !dnfDue(c)) continue;
+      if (c.human || RaceControl.isOut(c) || c.dnfAt == null || !dnfDue(c)) continue;
       CarFields.retire(c, c.dnfWhy || "mechanical");
     }
   }
@@ -3055,7 +3054,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // A real race classifies its own field (RealRace classify: the published markers, the rule on a driven human car).
   const dsq = (realRace.status().classify || SportingRegs.applyCompoundRule)(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
-  netPlay.adoptOwnerPenalties(cars); const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // owner penalties first (#10267); laps, then the clock
+  const fin = cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder);   // laps, then the clock
   // A running car's time penalty is served on the road: its seconds, at the
   // race's average speed, come off its progress (RaceControl.runOrder).
   const run = cars.filter((c) => !c.finished && !c.retired && !c.dsq);
@@ -4334,7 +4333,7 @@ const collide = Collide.create(G, collideFx, (c) => realRace.owns(c));
 let netPlay = {
   active: () => false, owns: () => false, role: () => null,
   ownsRaceControl: () => true, ownsClassification: () => true,
-  awaitingStart: () => false, awaitingResult: () => false,
+  awaitingStart: () => false, awaitingResult: () => false, hostLeaves: () => false,
   friendRace: (_set) => false, rivalDriverIds: () => [], peerLaps: () => [], peerResult: () => null, lastResult: () => null,
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
@@ -4501,8 +4500,9 @@ function quitToMenu() {
   photoStudio?.close(false); uiExperience?.stopHome();
   sessionEntry.cancel();
   qualiSheet.close();
-  if (announcer.stop) announcer.stop();   // results commentary must not outlive the race
+  announcer.stop?.();   // results commentary must not outlive the race
   feel.shake = 0; feel.hitStop = 0;
+  const out = state === "race" && session === "race" && netPlay.hostLeaves() && skipToResults(1, 1);   // the result goes out before the link closes (#16372)
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   endTrial("Session ended before attempt completed");
     // Pit quit uses DONE's close while garageReturn is still "pit" (no menu plate). Price and return stay here: a leftover "pit" DONE would start the engine.
@@ -4523,7 +4523,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
+  if (out || skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop?.(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); netPlay.friendRace(garageBuild.friend = paused = false); releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
@@ -4848,8 +4848,8 @@ function update(dt) {
     // A GUEST holding the host's classification is done once ITS car is: its
     // view of the host's car can lag or disagree (a finish still in flight, a
     // pose lost to extrapolation), and waiting on that view meant the host's
-    // race ended while the guest drove on to the 360 s/lap hard cap.
-    if (resultT === 0 && netPlay.active() && !netPlay.ownsClassification() && player && (player.finished || player.retired) && netPlay.peerResult()) resultT = 0.5;
+    // race ended while the guest drove on to the 360 s/lap hard cap. lastResult(): the host filed it and left.
+    if (resultT === 0 && player && RaceControl.isOut(player) && (netPlay.active() ? netPlay.peerResult() : netPlay.lastResult())) resultT = 0.5;
   }
   if (resultT > 0) {
     resultT -= dt;
