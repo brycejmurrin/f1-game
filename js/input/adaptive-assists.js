@@ -38,7 +38,7 @@ const AdaptiveAssists = (function () {
   }
   /** A live LEARN drill. Half of them run as a Time Trial session, so G.practice alone cannot tell; it is read first
       because DrillRegistry is LAZY_LEARN, and a race must not make the host. */
-  function drilling() { return !!(G && G.practice && typeof DrillRegistry !== "undefined" && G.drills && G.drills().active()); }
+  function drilling() { return !!(G && G.practice && typeof DrillRegistry !== "undefined" && (DrillRegistry.thumbHostBusy() || DrillRegistry.registryHostBusy(G))); }
   function held() { return standardDaily() || drilling(); }
   function helpBand(v) {
     const n = +v;

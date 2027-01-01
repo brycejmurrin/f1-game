@@ -43,14 +43,15 @@ function loadAssist(opts = {}) {
     ...(opts.pace ? { pace: { vStd: (v) => v / opts.pace } } : {}),
   };
   const ctx = vm.createContext({
-    G, AdaptiveAssists: undefined, ...(opts.learn ? { DrillRegistry: {} } : {}),
+    G, AdaptiveAssists: undefined,
     SteerTuning: { apply() { applied.push(store.get("drivingHelp", 1)); G.ROAD_FOLLOW = (store.get("drivingHelp", 1) - 1) / 9 * 0.70; } },
   });
+  if (opts.learn) for (const f of ["js/core/mat4.js", "js/learn-drills/registry.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   vm.runInContext(read("js/input/adaptive-assists.js") + ";this.AdaptiveAssists = AdaptiveAssists;", ctx,
     { filename: absSrc("js/input/adaptive-assists.js") });
   const aa = ctx.AdaptiveAssists;
   aa.create(G);
-  return { aa, G, store, announced, applied };
+  return { aa, G, store, announced, applied, ctx };
 }
 
 const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-9, `${got} is not ${want}`);
@@ -182,6 +183,18 @@ test("#16644: mistakes in a LEARN drill leave the saved driving help alone", () 
     offTwice(h);
     assert.equal(h.store.get("drivingHelp"), 9, "the same two mistakes outside a drill still step it up");
   }
+});
+
+test("#16644: the Vegas Thumb drill, a Time Trial outside the registry's host, counts as a drill", () => {
+  const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 5 }, learn: true });
+  Object.assign(h.G, { practice: true, timeTrial: true, drills: () => ({ active: () => null }) });
+  const reg = vm.runInContext("DrillRegistry", h.ctx);
+  reg.hold(true, () => true);   // what ThumbDrill.launch does
+  offTwice(h);
+  assert.equal(h.store.get("drivingHelp"), 5);
+  reg.hold(false);
+  offTwice(h);
+  assert.equal(h.store.get("drivingHelp"), 9);
 });
 
 test("#16644: a session without the LEARN files never asks for the drill host", () => {

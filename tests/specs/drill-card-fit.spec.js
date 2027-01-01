@@ -121,6 +121,7 @@ test.describe("a result card over its guide card at 852x393", () => {
     await launchDrill(page, "aero", PHONES[0].insets);
     await bindAutopilot(page);
     await runToCard(page, 0);
+    await expect(page.locator("#learn-aero-guide")).toBeVisible();   // it comes back on a drawn frame
     expect(await cover(page, "learn-aero-guide")).toEqual({ overlap: true, above: true, alpha: 255, opacity: "1" });
   });
 
@@ -129,11 +130,12 @@ test.describe("a result card over its guide card at 852x393", () => {
     await launchDrill(page, "lines", PHONES[0].insets);
     await bindAutopilot(page);
     await runToCard(page, 0);
+    await expect(page.locator("#learn-lines-guide")).toBeVisible();   // it comes back on a drawn frame
     expect(await cover(page, "learn-lines-guide")).toEqual({ overlap: true, above: true, alpha: 255, opacity: "1" });
 
-    // Three counted apexes bring the question up; the scoring is pinned in tests/unit/drill-lines-vm.test.mjs.
+    // Gate times far under any real run's, so the autopilot's own run cannot win. Three counted apexes bring the question up; the scoring is pinned in tests/unit/drill-lines-vm.test.mjs.
     await page.evaluate(() => ["early", "geometric", "late"].forEach((variant, i) =>
-      LinesDrill.score({}, { clean: true }, { variant, gateS: 25 - i / 2, miss: 0.3 })));
+      LinesDrill.score({}, { clean: true }, { variant, gateS: 5 - i / 2, miss: 0.3 })));
     const late = page.locator("#learn-lines-ask-late");
     await expect(late).toBeVisible();
     await late.tap();
