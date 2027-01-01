@@ -1,0 +1,1 @@
+Improved: Rain is now easy to see when your car is stopped or the camera stands still. The falling streaks are longer and brighter there, so a wet day no longer looks like a cloudy one. Rain at racing speed looks the same.

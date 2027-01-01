@@ -70,7 +70,7 @@ const SaveSchemaRegistry = (function () {
     { re: /^setup\./, section: "garage", mirrorRe: new RegExp("^setup\\." + AUTHORED_ID), owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
     // A career's own sheet (#5036): careerSetup.<flavour>.<slot>.<team>, the tune plus the career seed.
     // It belongs to its slot, so it is a career row (#7338 D): the section defaults are its family.
-    { re: /^careerSetup\.(driver|myteam)\.[0-2]\.[A-Za-z0-9_-]{1,64}$/, section: "career", owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
+    { re: new RegExp(`^careerSetup\\.(driver|myteam)\\.[0-2]\\.${SaveMigrate.SETUP.TEAM_ID}$`), section: "career", owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
     // Named garage sheets (js/garage/setup-presets.js). Must precede any looser
     // setup.* consumer; the write-site scan used to skip *presets.js entirely.
     { re: /^setupPresets\./, section: "garage", mirrorRe: new RegExp("^setupPresets\\." + AUTHORED_ID), owner: "js/garage/setup-presets.js", lane: "json", v: 1, validate: validators.json },

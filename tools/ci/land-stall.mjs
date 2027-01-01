@@ -70,12 +70,12 @@
  *                                       BUS_HOURS (#12860: a 10-min Codex sweep went silent 46 h unnoticed).
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
- *   node tools/ci/land-stall.mjs --json    # { stalls, requests }
+ *   node tools/ci/land-stall.mjs --json    # { stalls, requests, boardUnread? }
  *   node tools/ci/land-stall.mjs --exit-zero   # the same verdict, exit 0 on a stall: for routines, where a found
  *                                       stall is a finding, not a command failure (#12856). orch-cycle keeps the
  *                                       default: it reads code 1.
  *
- * Exit: 0 none (or any verdict with --exit-zero), 1 at least one stall, 2 bad args, 3 no token / API error.
+ * Exit: 0 none (or any verdict with --exit-zero), 1 at least one stall or an unread Board, 2 bad args, 3 no token / API error.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -527,12 +527,16 @@ export function footer(list) {
   return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("conflict") ? `${n("conflict")} conflict, ` : ""}${n("red-fold") ? `${n("red-fold")} red-fold, ` : ""}${n("land-age") ? `${n("land-age")} land-age, ` : ""}${n("queue")} queued${n("codex") ? ", codex silent" : ""})`;
 }
 
-/** The CLI's printed text and exit code for a measured verdict. Pure. `--exit-zero` keeps the verdict, exits 0. */
+/** The CLI's printed text and exit code for a measured verdict. Pure. `--exit-zero` keeps the verdict, exits 0.
+ *  An unread Board is a finding on stdout (routines read that, not stderr) and exit 1 without --exit-zero (#16364). */
 export function cliResult(v, argv = []) {
+  const unread = v.boardUnread || null;
+  const unreadLine = unread ? `BOARD-UNREAD #${BOARD}: ${unread} — TIP-RED not checked` : null;
+  const foot = unread ? `${footer(v.stalls)}; Board #${BOARD} unread` : footer(v.stalls);
   const text = argv.includes("--json")
-    ? JSON.stringify({ stalls: v.stalls, requests: v.requests }, null, 2)
-    : [...v.stalls.map(printLine), footer(v.stalls)].join("\n");
-  return { text, code: v.stalls.length && !argv.includes("--exit-zero") ? 1 : 0 };
+    ? JSON.stringify({ stalls: v.stalls, requests: v.requests, ...(unread ? { boardUnread: unread } : {}) }, null, 2)
+    : [...v.stalls.map(printLine), ...(unreadLine ? [unreadLine] : []), foot].join("\n");
+  return { text, code: (v.stalls.length || unread) && !argv.includes("--exit-zero") ? 1 : 0 };
 }
 
 /** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
@@ -583,10 +587,12 @@ export function measure(opts = {}) {
     if (j.error) return { ok: false, error: `land.yml run ${run.id} jobs: ${j.error}` };
     for (const job of j.json || []) landJobs.push({ runId: run.id, job });
   }
-  // A Board read failure only loses the TIP-RED lines, never the land stalls: note it on stderr.
+  // A Board read failure only loses the TIP-RED lines, never the land stalls: note it on stderr and on the
+  // verdict so cliResult can put it on stdout (#16364: stderr alone looked like a clean pass).
   const bc = listAll(board, snap.get, (j) => j, BOARD_PAGES);
-  if (bc.error) console.error(`land-stall: Board #${BOARD} comments unread (${bc.error}): TIP-RED not checked`);
-  const tipRed = bc.error ? [] : tipReds(bc.rows, { pulls: recent.json || [] });
+  const boardUnread = bc.error || null;
+  if (boardUnread) console.error(`land-stall: Board #${BOARD} comments unread (${boardUnread}): TIP-RED not checked`);
+  const tipRed = boardUnread ? [] : tipReds(bc.rows, { pulls: recent.json || [] });
   // Likewise a bus read failure only loses CODEX-SILENT.
   const bus = listAll(busPath(now), snap.get, (j) => j, BUS_PAGES);
   if (bus.error) console.error(`land-stall: bus #${BUS} comments unread (${bus.error}): CODEX-SILENT not checked`);
@@ -604,7 +610,7 @@ export function measure(opts = {}) {
     else waits[p.number] = w.waits;
   }
   snap.save();
-  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, waits, tipRed, codex, now }), requests: snap.stats() };
+  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, waits, tipRed, codex, now }), requests: snap.stats(), boardUnread };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -629,7 +635,7 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   TIP-RED           an open tip-red: bulletin on Board #${BOARD}; ends \`→ fix in flight: #<n>\` or
                     \`→ launch ONE DEPLOY-RED <run> fixer …; exempt from admit 0\` (#12051)
   CODEX-SILENT      the newest Codex heartbeat on bus #${BUS} says active and is older than ${CODEX_SILENT_MIN} min (#12860)
-Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token. --exit-zero: exit 0 on a stall too (routines).`);
+Read-only (GET). Exit 0 none, 1 a stall or an unread Board, 2 bad args, 3 API/token. --exit-zero: exit 0 on a stall too (routines).`);
   const bad = argv.find((a) => a !== "--json" && a !== "--exit-zero");
   if (bad) { console.error(`land-stall: unknown arg: ${bad}`); process.exit(2); }
   const v = measure();

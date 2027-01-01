@@ -58,7 +58,7 @@ test("select: two ahead and two behind BY ROAD, self in the middle, retired skip
   for (let i = 0; i < R.ROWS; i++) out.push({});
   const n = R.select(cars, p, L, out);
   assert.equal(n, 4);
-  assert.deepEqual(out.map((r) => r.car && r.car.code), ["A2", "A1", "YOU", "B1", "B2"]);
+  assert.deepEqual(out.map((r) => r.car && r.car.code), ["A2", "A1", "YOU", "B1", "B2", null], "the sixth is the friend's row, empty outside a friend race");
   assert.equal(out[3].laps, 1, "the car a lap up is marked");
   assert.equal(out[2].laps, 0);
   assert.ok(out[0].rel > out[1].rel && out[1].rel > 0 && out[3].rel <= 0 && out[4].rel < out[3].rel);
@@ -421,7 +421,7 @@ test("fitRows is stable across frozen rechecks and releases its fit when control
   const solved = fit();
   assert.equal(solved.left, "172.5px");
   assert.equal(solved.maxHeight, "74.0px");
-  assert.equal(solved.hidden.filter(Boolean).length, 3, "outer occupied rows were dropped to clear the pedal");
+  assert.equal(solved.hidden.filter(Boolean).length, 4, "outer occupied rows were dropped to clear the pedal (and the friend's row is empty)");
   // N1 (2026-10-14): the 10 Hz tick used to un-hide every occupied row while fitRows only ran on a key
   // change or every 10th tick, so the dropped rows came back 9 ticks in 10 — a half-row over BRAKE
   // flickering at 1 Hz. A tick between fits keeps the fit's drops.
@@ -435,12 +435,12 @@ test("fitRows is stable across frozen rechecks and releases its fit when control
   }
   desktop = true; brake.hidden = true;
   R.tick(G, p);
-  assert.ok(root.children.every((r) => !r.hidden), "switching to fine pointer restores occupied rows immediately");
+  assert.ok(root.children.slice(0, 5).every((r) => !r.hidden), "switching to fine pointer restores occupied rows immediately");
   assert.equal(root.style.left, "", "desktop releases the phone offset");
   assert.equal(root.style.maxHeight, "", "desktop releases the phone height cap");
   for (let i = 0; i < 25; i++) R.tick(G, p);
   R.refit(true);
-  assert.ok(root.children.every((r) => !r.hidden), "desktop rechecks preserve restored rows");
+  assert.ok(root.children.slice(0, 5).every((r) => !r.hidden), "desktop rechecks preserve restored rows");
   desktop = false; brake.hidden = false;
   R.tick(G, p);
   assert.deepEqual(fit(), solved, "switching back to coarse pointer reapplies phone clearance");
@@ -448,13 +448,13 @@ test("fitRows is stable across frozen rechecks and releases its fit when control
   R.fitRows();
   assert.equal(root.style.left, "", "a moved control releases the old horizontal offset");
   assert.equal(root.style.maxHeight, "", "a moved control releases the old height cap");
-  assert.ok(root.children.every((r) => !r.hidden), "all occupied rows return when the card fits");
+  assert.ok(root.children.slice(0, 5).every((r) => !r.hidden), "all occupied rows return when the card fits");
   G.cars = [p, ahead];
   R.tick(G, p);
   const short = fit();
   R.fitRows();
   assert.deepEqual(fit(), short, "rechecking a short field does not revive empty rows");
-  assert.equal(short.hidden.filter(Boolean).length, 3);
+  assert.equal(short.hidden.filter(Boolean).length, 4);
 });
 
 test("tick: a car that keeps its row but changes code is repainted (#15342)", () => {
@@ -854,7 +854,7 @@ test("tick with HudRelEnergy: data-energy on the direct ahead/behind rows only, 
     track: { total: L }, vTop: () => 90, cssCol: () => "", store: { rev: 1 }, rivalEnergyIntel: "coarse" };
   R.tick(G, p);
   const rows = root.children, ers = (i) => rows[i].children[2];
-  assert.deepEqual(rows.map((r) => r.children[1].textContent), ["FAR", "AHD", "YOU", "BHD", "OUT"]);
+  assert.deepEqual(rows.map((r) => r.children[1].textContent), ["FAR", "AHD", "YOU", "BHD", "OUT", ""]);
   assert.equal(ers(1).attrs["data-energy"], "low", "direct ahead reads LOW");
   assert.equal(ers(1).attrs["data-energy-letter"], "L");
   assert.equal(ers(1).textContent, "L");
@@ -902,4 +902,104 @@ test("fitRows and fitKey use GameHud.vp / vpKey over a stale innerWidth (#14129 
   assert.ok(!k1.includes("393x852"), "not the stale innerWidth x innerHeight");
   vpKey = "393x852";
   assert.notEqual(R.fitKey(), k1, "a vpKey change changes the fit key");
+});
+
+// ── VS FRIEND: the friend's row (#16444 m1) ─────────────────────────────────
+/** You, twelve AI cars 100 m apart up the road, and the friend beyond them. */
+const friendField = (extra = {}) => {
+  const p = car("YOU", 1000, 3, { human: true, local: true, isPlayer: true, speed: 50 });
+  const ai = Array.from({ length: 12 }, (_, i) => car("A" + i, 1100 + i * 100, 3));
+  const back = Array.from({ length: 2 }, (_, i) => car("B" + i, 900 - i * 100, 3));
+  const mate = car("MAT", 2300, 3, { human: true, ...extra });
+  return { p, ai, mate, cars: [p, ...ai, ...back, mate] };
+};
+
+test("#16444: a friend twelve places away keeps a row, with the panel's distance, sign and laps", () => {
+  const R = load();
+  const { p, mate, cars } = friendField();
+  assert.equal(R.select(cars, p, L), 4, "the neighbours are counted as before");
+  assert.equal(R.rows[R.FRIEND].car, mate);
+  assert.equal(R.rows[R.FRIEND].rel, 1300, "ahead is positive");
+  assert.deepEqual([0, 1].map((i) => R.rows[i].car.code), ["A1", "A0"], "the neighbours keep their rows");
+  Object.assign(mate, { s: 200, prog: p.prog - 800 - L });
+  R.select(cars, p, L);
+  assert.equal(R.rows[R.FRIEND].rel, -800, "behind is negative");
+  assert.equal(R.rows[R.FRIEND].laps, -1, "a lap down");
+});
+
+test("#16444: no second row for a neighbour; none solo, after the friend retires, or leaves", () => {
+  const R = load();
+  const { p, mate, cars } = friendField({ s: 1150, prog: 2 * L + 1150 });
+  R.select(cars, p, L);
+  assert.equal(R.rows.filter((r) => r.car === mate).length, 1, "one row as a neighbour");
+  assert.equal(R.rows[R.FRIEND].car, null);
+  R.select(cars, p, L, undefined, true);
+  assert.equal(R.rows[R.FRIEND].car, mate, "NEAREST shows one car each side: the second neighbour is off the card");
+  Object.assign(mate, { s: 2300, prog: 2 * L + 2300 });
+  R.select(cars, p, L);
+  assert.equal(R.rows[R.FRIEND].car, mate, "precondition");
+  mate.retired = true; R.select(cars, p, L);
+  assert.equal(R.rows[R.FRIEND].car, null, "retired");
+  mate.retired = false; mate.human = false; R.select(cars, p, L);   // setCarRole on a hand-back
+  assert.equal(R.rows[R.FRIEND].car, null, "gone: the AI has the car");
+});
+
+test("#16444: with several friends the nearest one has the row", () => {
+  const R = load();
+  const { p, mate, cars } = friendField();
+  const near = car("NEA", 100, 3, { human: true });
+  R.select([...cars, near], p, L);
+  assert.equal(R.rows[R.FRIEND].car, near, "900 m behind beats 1300 m ahead");
+  near.s = 4200; near.prog = 2 * L - 800;
+  R.select([...cars, near], p, L);
+  assert.equal(R.rows[R.FRIEND].car, mate);
+});
+
+test("#16444: tick paints the friend's gap, above you while ahead and below while behind, and a compact card keeps it", () => {
+  const dom = makeDom();
+  const root = dom.document.createElement("div"); root.id = "hud-rel"; root.hidden = true;
+  dom.document.body.appendChild(root);
+  const take = (el) => { const i = root.children.indexOf(el); if (i >= 0) root.children.splice(i, 1); return el; };
+  root.append = (el) => { root.children.push(take(el)); };   // the real calls move a node already in the card
+  root.prepend = (el) => { root.children.unshift(take(el)); };
+  const R = load({ document: dom.document, HudElements: { isOn: () => true, compactRelative: () => false } });
+  const { p, mate, cars } = friendField();
+  const G = { cars, track: { total: L }, vTop: () => 90, store: { rev: 1 } };
+  R.tick(G, p);
+  const row = [...root.children].find((el) => el.children[1].textContent === "MAT");
+  assert.ok(row, "the friend has a row");
+  assert.equal(row.hidden, false);
+  assert.equal(row.children[3].textContent, "-26.0", "1300 m at 50 m/s");
+  assert.equal(root.children[0], row, "ahead: on top");
+  Object.assign(mate, { s: 4800, prog: p.prog - 1200 });
+  root.setAttribute("data-col-compact", "");
+  for (let i = 0; i < 60; i++) R.tick(G, p);
+  assert.equal(row.children[3].textContent, "+24.0");
+  assert.equal(root.children[R.ROWS - 1], row, "behind: at the bottom");
+  assert.ok(row.hasAttribute("data-col-row"), "the one row a compact card shows is the friend's");
+  assert.equal([...root.children].filter((el) => el.hasAttribute("data-col-row")).length, 1);
+  mate.retired = true; R.tick(G, p);
+  assert.equal(row.hidden, true);
+});
+
+test("#16444: with no room for six rows the farther outer neighbour goes, not the card", () => {
+  const dom = makeDom();
+  const root = dom.document.createElement("div"); root.id = "hud-rel"; root.hidden = true;
+  root.append = (el) => { root.children.splice(root.children.indexOf(el), 1); root.children.push(el); };
+  root.prepend = (el) => { root.children.splice(root.children.indexOf(el), 1); root.children.unshift(el); };
+  dom.document.body.appendChild(root);
+  let room = 5;   // HudLayout's rule: a card that fits nowhere is cut to one row
+  let seen = "";   // …and its memo: a card that looks the same is not placed again
+  const look = () => root.hasAttribute("data-col-compact") ? "one row" : shown().join();
+  const shown = () => [...root.children].filter((el) => !el.hidden).map((el) => el.children[1].textContent);
+  const R = load({ document: dom.document, HudElements: { isOn: () => true, compactRelative: () => false },
+    HudLayout: { clearReadouts() { if (look() === seen) return; if (shown().length > room) root.setAttribute("data-col-compact", ""); else root.removeAttribute("data-col-compact"); seen = look(); } } });
+  const { p, cars } = friendField();
+  const back = cars.find((c) => c.code === "B1"); back.s = 500; back.prog = 2 * L + 500;   // farther than A1
+  const G = { cars, track: { total: L }, vTop: () => 90, store: { rev: 1 } };
+  R.tick(G, p); R.refit(true);
+  assert.deepEqual(shown(), ["MAT", "A1", "A0", "YOU", "B0"]);
+  assert.equal(root.hasAttribute("data-col-compact"), false);
+  room = 6; R.refit(true);
+  assert.equal(shown().length, 6, "the row is back once there is room");
 });
