@@ -6,6 +6,10 @@
 `(tree) eagerCodeBytes` 4173250 → **4173298** (+48). Deliberate raise past the absorb: `paintSlider` sets `aria-valuetext` from the visible label (#16322).
 Fragment: `ratchets.d/cursor--free-cam-valuetext-16322.json`.
 
+## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
+
+`(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.
+Fragment: `ratchets.d/cursor--guest-safety-car-16274-e0f6.json`.
 ## 2026-12-31 — PR #<n> (cursor/photo-studio-fit-16188): Photo Studio panel-aware car frame offset (#16188 P2)
 
 `js/ui/photo-studio-ui.js lines` 1198 → **1232** (+34). Deliberate raise past the absorb: `viewRect`, `frameFreePane`, and `carFrameSideMeters` for circuit framing against the live panel (#16188).

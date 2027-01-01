@@ -445,7 +445,8 @@ test("no first-race tip once the player has finished or retired", () => {
 
 /* ── FIRST LAP (#13579): the cold-start START DRIVING path (js/ui/first-lap.js), whose settled bit rides this mask.
  * A first visit (no `onboarded` bit, no progress rows, no link) gets ONE choice; QUICK LAP starts a flying-start time
- * trial from that one tap; the first timed lap ends at a card with time, medal and ONE next step, then the full menu;
+ * trial from that one tap; the first timed lap is said at the line and the run drives on (#16327); leaving, or the flag,
+ * brings a card with time, medal and ONE next step, then the full menu;
  * a returning player and a challenge link never see it, and both settle the bit for good. */
 const FL_SRC = readFileSync(join(ROOT, "js/ui/first-lap.js"), "utf8");
 const FL_LOG = { info() {}, warn() {}, error() {} };
@@ -487,8 +488,9 @@ function flStore(init = {}) {
 function flLoad(opts = {}) {
   const ctx = vm.createContext({
     Math, Object, Array, Number, JSON, Date, Log: FL_LOG,
-    Tracks: { LIST: opts.tracks || [{ id: "bahrain" }, { id: "monza" }, { id: "spielberg" }] },
-    Quali: { medalFor: (t, pole) => (t <= pole ? "gold" : t <= pole * 1.07 ? "bronze" : null) },
+    Tracks: { LIST: opts.tracks || [{ id: "bahrain" }, { id: "monza", name: "MONZA" }, { id: "spielberg" }] },
+    ShareCode: { recordSession: (_store, row) => { (ctx.saved ||= []).push(row); return true; } },
+    Quali: { medalFor: (t, pole, o) => (t <= pole * 0.95 && o?.platinum ? "platinum" : t <= pole ? "gold" : t <= pole * 1.07 ? "bronze" : null) },
     GameModes: { enter: (G, m) => { G.mode = m; } },
   });
   Object.assign(ctx, { PaceMath: {} });
@@ -520,6 +522,7 @@ function flHarness(storeInit, loc, gExtra) {
   const doc = flDoc();
   const store = flStore(storeInit);
   const G = flG(store, gExtra);
+  G.openTimeTrialPicker ||= (req) => { G.request = req.kind; G.openedTT = req.kind === "daily"; G.mode = "tt"; G.staged = req.track; };
   let tickFn = null;
   const timeouts = [];
   const api = ctx.FirstLap.create(G, {
@@ -529,7 +532,7 @@ function flHarness(storeInit, loc, gExtra) {
     now: () => 12345,
     openTimeTrial: (daily, staged) => { G.openedTT = daily; G.mode = "tt"; if (staged) G.staged = staged.track; },
   });
-  return { ctx, doc, store, G, api, timeouts, tick: () => tickFn && tickFn(), ticking: () => !!tickFn };
+  return { ctx, doc, store, G, api, timeouts, saved: (ctx.saved ||= []), tick: () => tickFn && tickFn(), ticking: () => !!tickFn };
 }
 
 test("FirstLap #13579: FIRST_LAP is the same bit in FirstLap and Onboard, outside the coach marks' ALL", () => {
@@ -602,6 +605,7 @@ test("FirstLap #13579: one START DRIVING tap reaches driving: QUICK LAP stages M
   h.doc.getElementById("fl-quick").click();
   assert.equal(h.G.mode, "tt");
   assert.equal(h.G.openedTT, false, "free-play time trial, not the Daily");
+  assert.equal(h.G.request, "session", "staged as a time trial: four dry laps (js/game.js openTimeTrialPicker)");
   assert.equal(h.G.staged, "monza");
   assert.equal(h.G.started, 1, "startRace ran from the one tap");
   assert.equal(h.doc.getElementById("first-lap"), null);
@@ -612,7 +616,7 @@ test("FirstLap #13579: one START DRIVING tap reaches driving: QUICK LAP stages M
   assert.equal(h.G.announcer.talking, false, "the welcome read is cut on the quick lap");
 });
 
-test("FirstLap #13579: post-first-lap: time, medal, ONE next step, then the full menu", () => {
+test("FirstLap #16327: the race runs on after the first timed lap; leaving shows time, medal, ONE next step, then the full menu", () => {
   const h = flHarness();
   h.doc.getElementById("fl-quick").click();
   h.G.state = "race";
@@ -622,8 +626,18 @@ test("FirstLap #13579: post-first-lap: time, medal, ONE next step, then the full
   h.tick();
   h.G.player.lap = 2; h.G.player.lastLap = 84.5;
   h.tick();
-  assert.equal(h.ticking(), false, "the watcher stops at the first lap");
-  assert.equal(h.G.quit, 1, "back to the title for the card");
+  assert.equal(h.G.quit, 0, "the first lap does not end the run");
+  assert.equal(h.G.state, "race");
+  assert.equal(h.ticking(), true);
+  assert.equal(h.doc.getElementById("first-lap"), null, "no card over the driving");
+  assert.deepEqual(h.G.said, ["LAP 1:24.500 · BRONZE MEDAL"], "the line says the time and the medal");
+  h.G.player.lap = 3; h.G.player.lastLap = 83.25;
+  h.tick();
+  assert.equal(h.G.said.length, 1, "later laps are the race's own to call");
+  h.G.state = "menu";   // PAUSE, MAIN MENU
+  h.tick();
+  assert.equal(h.ticking(), false);
+  assert.equal(h.G.quit, 0, "the player quit; the card does not quit again");
   assert.deepEqual({ ...h.api.result() }, { lap: 84.5, medal: "bronze", throttleS: 12.345 });
   assert.equal(h.doc.getElementById("first-lap-title").textContent, "FIRST LAP");
   const panel = h.doc.getElementById("first-lap");
@@ -670,6 +684,7 @@ test("FirstLap #13579: next step and medal rules", () => {
   assert.equal(ctx.FirstLap.nextStep({ dailyAvailable: true }).id, "daily");
   assert.equal(ctx.FirstLap.nextStep({ dailyAvailable: false }).id, "share");
   assert.equal(ctx.FirstLap.medalOf(79, 80), "gold");
+  assert.equal(ctx.FirstLap.medalOf(70, 80), "platinum", "the card names the medal the line did (#16327)");
   assert.equal(ctx.FirstLap.medalOf(200, 80), "finisher", "any timed first lap earns a medal");
   assert.equal(ctx.FirstLap.medalOf(null, 80), null);
   assert.equal(ctx.FirstLap.fmtLap(65.25), "1:05.250");
@@ -707,6 +722,8 @@ function flRun(h, lapS, throttle = 0) {
   h.tick();
   h.G.player.lap = lapS ? 2 : 3;
   if (lapS) h.G.player.lastLap = lapS;
+  h.tick();
+  h.G.state = "menu";   // the run goes on until the player leaves (#16327)
   h.tick();
 }
 const flCard = (h) => {
@@ -785,7 +802,6 @@ test("FirstLap #14548: a cancelled first load never takes a later race for the f
   ok.tick();
   flRun(ok, 84.5);
   assert.equal(ok.api.state(), "result");
-  assert.equal(ok.G.quit, 1);
 });
 
 test("FirstLap #14500: a button's sub line stacks under its label", () => {
@@ -861,6 +877,48 @@ test("FirstLap #14360: QUICK LAP and its retry start the race only after the sel
   h.doc.getElementById("fl-retry").click();
   for (let n = 0; n < 200 && h.timeouts.length; n++) h.timeouts.shift()();
   assert.equal(h.G.started, 4);
+});
+
+test("FirstLap #16327: one card for one lap: a record's own card already says the time and the medal", () => {
+  for (const [lapS, said] of [[84.5, []], [200, ["LAP 3:20.000 · FINISHER MEDAL"]]]) {   // the record card knows no FINISHER
+    const h = flHarness({}, null, { ttNewRecord: true });
+    h.doc.getElementById("fl-quick").click();
+    flRun(h, lapS);
+    assert.deepEqual(h.G.said, said);
+  }
+});
+
+test("FirstLap #16327: the flag ends the run at the card, with the first lap's time", () => {
+  for (const sheetFirst of [false, true]) {
+    const h = flHarness();
+    h.doc.getElementById("fl-quick").click();
+    h.G.state = "race"; h.G.player = { lap: 1, lastLap: undefined, throttleDemand: 1 };
+    h.tick();
+    for (const [lap, t] of [[2, 84.5], [3, 83], [4, 82], [5, 81]]) { h.G.player.lap = lap; h.G.player.lastLap = t; h.tick(); assert.equal(h.G.quit, 0); }
+    h.G.player.finished = true;
+    if (sheetFirst) { h.G.state = "results"; h.tick(); }   // a hidden tab ticks late: the results sheet got there first
+    else for (let i = 0; i < 20 && h.ticking(); i++) h.tick();
+    assert.equal(h.ticking(), false);
+    assert.equal(h.G.quit, 1, "back to the title for the card");
+    assert.deepEqual(flCard(h).lines, ["LAP 1:24.500", "BRONZE MEDAL"]);
+  }
+});
+
+test("FirstLap #16327: a spoiled lap's card gives the reason said on the track", () => {
+  const h = flHarness({}, null, { flyingStart: { retry: { cause: () => "PIT LANE" } } });
+  h.doc.getElementById("fl-quick").click();
+  flRun(h, null);
+  assert.deepEqual(flCard(h), { ...FL_UNTIMED, lines: ["LAP NOT TIMED", "PIT LANE"] });
+});
+
+test("FirstLap #16327: the first lap is saved for CONTINUE at the line, and a better one replaces it", () => {
+  const h = flHarness();
+  h.doc.getElementById("fl-quick").click();
+  h.G.state = "race"; h.G.player = { lap: 1, lastLap: undefined, throttleDemand: 1 };
+  h.tick();
+  assert.deepEqual(h.saved, []);
+  for (const t of [84.5, 86, 83.25]) { h.G.player.lap++; h.G.player.lastLap = t; h.tick(); }
+  assert.deepEqual(h.saved.map((x) => ({ ...x })), [84.5, 83.25].map((time) => ({ trackId: "monza", trackName: "MONZA", session: "tt", time })));
 });
 
 test("FirstLap #13579: an invalid first lap still ends at the card, untimed", () => {

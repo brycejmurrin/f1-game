@@ -1,0 +1,1 @@
+Fixed: On a phone, after a slowdown on GRAPHICS LOW, choosing MEDIUM no longer leaves the mirrors soft and updating every other frame (#16345).
