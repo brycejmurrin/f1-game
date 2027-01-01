@@ -1,0 +1,1 @@
+Fixed: Lighting and camera tuners keep FOG WARM/COOL above DONE at atmosphere scroll top, preset/copy chips (including STOCK and CALM) wrap instead of shrinking under the tap floor, portrait EDIT stays 46svh so free-camera controls clear at UI SIZE 150, and open camera tools keep STOCK/CALM hittable (#16352).
