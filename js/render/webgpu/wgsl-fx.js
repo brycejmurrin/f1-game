@@ -490,10 +490,10 @@ fn vs_main(
   let eye = vec3<f32>(U.colOnPace.w, U.colLift.w, U.colBrake.w);
   let dist = length(eye - aPos);
   let fd = dist * U.params2.y * exp(-max(aPos.y - eye.y, 0.0) * U.params2.z);
-  // The road's GROUND MIST at its mean patch; zero within 8 m.
+  // The road's GROUND MIST at its mean patch (0.14); zero within 8 m.
   let heavy = smoothstep(1.1, 1.5, U.params2.w);
   let band = exp(-max(aPos.y - eye.y + 5.0, 0.0) * (0.09 / max(U.params.w, 0.05)));
-  let mist = U.params2.w * band * mix(0.5, 0.775, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
+  let mist = U.params2.w * band * mix(0.14, 0.613, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
   o.clear = exp(-fd * fd) * (1.0 - clamp(mist, 0.0, 0.45 + 0.2 * heavy));
   o.clip = U.viewProj * vec4<f32>(aPos, 1.0);
   return o;

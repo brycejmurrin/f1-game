@@ -277,11 +277,11 @@ void main() {
   // The road's exp² fog (LIT_FS), per vertex: the strip's vertices sit a few metres apart.
   float dist = length(uEye - aPos);
   float fd = dist * uFog.x * exp(-max(aPos.y - uEye.y, 0.0) * uFog.y);
-  // The road's GROUND MIST at its mean patch (0.5: no noise read). In fog weather it hides more of the near road than the
+  // The road's GROUND MIST at its mean patch (0.14, no noise read). In fog weather it hides more of the near road than the
   // distance fog does. Zero within 8 m, so the line by the car keeps its strength.
   float heavy = smoothstep(1.1, 1.5, uFog.z);
   float band = exp(-max(aPos.y - uEye.y + 5.0, 0.0) * (0.09 / max(uFog.w, 0.05)));
-  float mist = uFog.z * band * mix(0.5, 0.775, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
+  float mist = uFog.z * band * mix(0.14, 0.613, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
   vClear = exp(-fd * fd) * (1.0 - clamp(mist, 0.0, 0.45 + 0.2 * heavy));
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;

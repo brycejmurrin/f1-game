@@ -206,11 +206,11 @@
     // A vertex varying, as the particles: the strip's vertices sit a few metres apart.
     const lineDist = length(cameraPosition.sub(vec3(positionGeometry))), lineUp = positionGeometry.y.sub(cameraPosition.y);
     const lineFd = lineDist.mul(U.fogDensity).mul(exp(max(lineUp, 0.0).mul(U.fogHeight).negate()));
-    // The road's GROUND MIST at its mean patch (0.5: no noise read). In fog weather it hides more of the near road than
+    // The road's GROUND MIST at its mean patch (0.14, no noise read). In fog weather it hides more of the near road than
     // the distance fog does. Zero within 8 m, so the line by the car keeps its strength.
     const mistHeavy = smoothstep(float(1.1), float(1.5), U.groundMist);
     const mistBand = exp(max(lineUp.add(5.0), 0.0).mul(float(0.09).div(max(U.mistHeight, 0.05))).negate());
-    const lineMist = U.groundMist.mul(mistBand).mul(mistHeavy.mul(0.275).add(0.5)).mul(min(max(lineDist.sub(8.0).div(45.0), 0.0), 1.0));
+    const lineMist = U.groundMist.mul(mistBand).mul(mistHeavy.mul(0.473).add(0.14)).mul(min(max(lineDist.sub(8.0).div(45.0), 0.0), 1.0));
     const lineClear = varying(exp(lineFd.mul(lineFd).negate()).mul(min(max(lineMist, 0.0), mistHeavy.mul(0.2).add(0.45)).oneMinus()));
     // min(), not a bare multiply: SOLID takes the 0.85 base past 1 and a source
     // alpha over 1 over-blends (GLX LINE_FS, WGX LINE carry the same clamp).

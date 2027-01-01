@@ -708,10 +708,18 @@ const LINE_ALPHA = {
   },
 };
 const FOG_TUNE = { fogDensityMul: 1.5, fogHeight: 0.05, mistDensity: 2, mistHeight: 0.5 };
+/** The road's average mist patch, smoothstep(0.35, 0.72, cloudFBM), measured over two octaves of value noise (0.14). */
+const PATCH_MEAN = (() => {
+  let seed = 7, sum = 0;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, n = 200000;
+  const noise = () => { const x = step(0, 1, rnd()), y = step(0, 1, rnd()); return mix(mix(rnd(), rnd(), x), mix(rnd(), rnd(), x), y); };
+  for (let i = 0; i < n; i++) sum += step(0.35, 0.72, 0.5 * noise() + 0.25 * noise());
+  return Math.round(sum / n * 100) / 100;
+})();
 /** LIT_FS: how much of a road point's own colour is left (1 clear … 0 lost), the mist at its mean patch. */
 function roadLeft(dist, rise, D, H, K, band) {
   const fd = dist * D * Math.exp(-Math.max(rise, 0) * H), heavy = step(1.1, 1.5, K);
-  const mist = K * Math.exp(-Math.max(rise + 5, 0) * (0.09 / band)) * mix(0.5, 0.55 + 0.45 * 0.5, heavy) * clamp((dist - 8) / 45, 0, 1);
+  const mist = K * Math.exp(-Math.max(rise + 5, 0) * (0.09 / band)) * mix(PATCH_MEAN, 0.55 + 0.45 * PATCH_MEAN, heavy) * clamp((dist - 8) / 45, 0, 1);
   return Math.exp(-fd * fd) * (1 - clamp(mist, 0, 0.45 + 0.2 * heavy));
 }
 
@@ -729,6 +737,6 @@ for (const [name, alpha] of Object.entries(LINE_ALPHA)) {
     }
     // Fog weather as shipped (density 0.006, mist 1.67): bright by the car, well down where the road washes out.
     const wx = (x) => alpha({ eye, fogDensity: 0.006, fogHeight: 0.018, groundMist: 1.67 }, [3 + x, 19, -7]) / 0.85;
-    assert.ok(wx(8) > 0.98 && wx(60) < 0.6 && wx(200) < 0.2, `8 m ${wx(8)}, 60 m ${wx(60)}, 200 m ${wx(200)}`);
+    assert.ok(wx(8) > 0.98 && wx(60) < 0.65 && wx(200) < 0.2, `8 m ${wx(8)}, 60 m ${wx(60)}, 200 m ${wx(200)}`);
   });
 }
