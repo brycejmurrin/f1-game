@@ -1729,6 +1729,9 @@ test("LIVE keeps the offline timing date through a weather-only refresh", async 
   await refresh();
   assert.equal(h.content().querySelector(".dh-pos").textContent, "4");
   assert.equal(footText(h), "updated 3h 2m ago · offline copy");
+  h.api.liveIntervals = async () => ({ values: { 44: 1.5 }, cursor: null });   // gaps alone: P4 is still the stored copy
+  await refresh();
+  assert.equal(footText(h), "updated 3h 4m ago · offline copy");
   h.api.livePositions = async () => ({ values: [{ num: 44, pos: 2 }] });
   await refresh();
   assert.equal(h.content().querySelector(".dh-pos").textContent, "2");

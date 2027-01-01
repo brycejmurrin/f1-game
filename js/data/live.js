@@ -403,8 +403,10 @@ const DataLive = (function () {
           // Weather or drivers alone must keep the last accepted timing stamp.
           const timed = batch[1].ok || batch[3].ok || !!official;
           // Weather and names alone cannot refresh the retained timing or erase its source date.
-          if (timed) liveState.offlineAt = staleAt;
-          if (timed && staleAt == null) liveState.okAt = Date.now();
+          // Fresh gaps alone do not either: the order on screen is still the stored copy.
+          if (batch[1].ok || official) liveState.offlineAt = staleAt;
+          else if (timed) liveState.offlineAt ??= staleAt;
+          if (timed && liveState.offlineAt == null) liveState.okAt = Date.now();
           if (liveState.okAt) {
             stamp.textContent = "updated " + new Date(liveState.okAt)
               .toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
