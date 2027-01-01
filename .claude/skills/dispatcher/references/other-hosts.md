@@ -46,11 +46,10 @@ A Codex thread may orchestrate in parallel with Claude or as the fallback when C
   `python3 tools/env/codex-cloud-gateway.py list --limit 1 --json`; legacy CLI: `codex cloud list --limit 1 --json`)
   and confirm the target environment in its catalog. A running computer ID, schedule or local login cannot prove
   submission works. On denial report the gap before claiming. Continue already assigned local work.
-- **Launch a worker that owns a PR** only under D-#14153. Unattended launches stay off. The authorized primary
+- **Launch a worker that owns a PR** only under D-#14153. Unattended launches are on (D-#16371): a live
+  Codex orchestrator launches `lane:codex` issues inside `admit N` with no per-issue yes from Bryce. The authorized primary
   verifies the no-bypass deletion and rewrite rules on `claude/codex-admission-ledger` and records initialization
   and read-back separately. Never initialize a missing ledger as part of a launch.
-  One yes from Bryce, in the Codex chat or the Claude chat, quoted with its time, covers one named launch (its issue
-  number): nobody asks again in the other chat. It covers no other launch, no relaunch and no wider wave.
   Use `node tools/ci/codex-launch.mjs` for each step. A live Codex orchestrator uses its own runtime
   `CODEX_THREAD_ID` and connector ACTIVE or FALLBACK on #8679, which must be the newest Codex seat there. The issue
   carries `lane:codex` and no other lane, at reserve and at deliver. No launch on an unread or stale board or ledger.
