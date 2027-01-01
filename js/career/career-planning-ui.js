@@ -26,7 +26,7 @@ const CareerPlanningUI = (function () {
       const blob = new Blob([text], { type: "application/json" });
       // Native path first (plain Safari lacks the click rescue); a native failure stays a failure.
       if (typeof NativeDownload !== "undefined" && NativeDownload.viable && NativeDownload.viable()
-          && typeof NativeDownload.saveBlob === "function") { NativeDownload.saveBlob(blob, name).catch(() => {}); return; }
+          && typeof NativeDownload.saveBlob === "function") { NativeDownload.saveBlob(blob, name).catch((e) => NativeDownload.reportFailure(e, name)); return; }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a"); a.href = url; a.download = name;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -37,7 +37,7 @@ const CareerPlanningUI = (function () {
       const cmp = p.comparison();
       if (protection) note(n, "This save is read-only. Missing or invalid circuits: " + (protection.missing.join(", ") || "unsupported save/calendar") + ". Racing and spending are paused; the original saved JSON remains available.");
       for (const [label, summary] of [["This tab", cmp.localSummary], ["Stored save", cmp.storedSummary]])
-        note(n, label + ": " + (summary ? `${summary.year} · ${summary.team} · round ${summary.round + 1} · ${summary.money} cr · ${summary.rep} reputation · ${summary.results} results` : "Unavailable"));
+        note(n, label + ": " + (summary ? `${summary.year} · ${summary.team} · round ${summary.round + 1} · ${I18n.n(summary.money)} cr · ${summary.rep} reputation · ${summary.results} results` : "Unavailable"));
       button(n, protection ? "Download original saved JSON" : "Download this tab's JSON", () => download(cmp.rawLocal, "apex26-career-local.json"));
       if (cmp.rawStored != null) button(n, "Download stored JSON", () => download(cmp.rawStored, "apex26-career-stored.json"));
       button(n, "Reload stored save", () => { Career.load(); reenter(); });
