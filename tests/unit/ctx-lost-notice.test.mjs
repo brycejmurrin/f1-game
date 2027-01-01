@@ -10,6 +10,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { createRequire } from "node:module";
 import { ROOT, read } from "../helpers/root.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, loadJs } = require("../../tools/lib/game-vm.cjs");
@@ -275,4 +276,18 @@ test("TLX: a renderer that lost the boot race ignores its device loss (#15223)",
   p.show();
   assert.equal(p.reloads, 0, "the abandoned renderer must not reload its successor's page");
   assert.deepEqual([...p.session, ...p.local], [], "no count, no stored key");
+});
+
+// #16275: 100vw put 17 px of each end of the card under the notch at 852x393; its text and buttons missed the tokens.
+test("the notice takes its box, text and button sizes from the safe-area and size tokens (#16275)", () => {
+  const css = cssRules(read("css/overlays.css"));
+  const card = (prop) => decl(css, /(^|, )#ctx-lost-notice(,|$)/, prop);
+  assert.equal(card("width"), "min(48rem, calc(var(--safe-w) - 2 * var(--gap)))", "inside both side insets");
+  assert.equal(card("top"), "max(var(--gap), var(--sat))");
+  assert.equal(card("font-size"), "var(--fs-micro)", "follows TEXT SIZE");
+  assert.equal(decl(css, "#ctx-lost-notice button", "min-height"), "var(--tap)", "44 px, 52 on touch");
+});
+
+test("the picture-in-picture label follows TEXT SIZE (#16275)", () => {
+  assert.equal(decl(cssRules(read("css/hud.css")), "#bc-pip .bc-pip-label", "font-size"), "var(--fs-micro)");
 });
