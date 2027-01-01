@@ -3,12 +3,15 @@
     "js/game.js": {
       "codeLines": -1,
       "lines": -3
+    },
+    "js/render/three/tlx.js": {
+      "lines": 17
     }
   },
   "tree": {
     "assertPins": -1,
     "assertPinsAll": -1,
-    "eagerCodeBytes": -176,
+    "eagerCodeBytes": 770,
     "jsSourcePins": -1
   }
 }
