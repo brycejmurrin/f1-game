@@ -32,26 +32,10 @@ const CareerSetupUI = (function () {
     return wrap;
   }
 
-  // A real team's driver or a free agent already races this number (the helmet is picked by number). New careers only:
-  // a saved one keeps its own.
-  function numberTaken(n) {
-    const held = (d) => d.num === n;
-    return Teams.LIST.some((t) => Teams.isReal(t) && t.drivers.some(held)) || Career.freeAgents().some(held);
-  }
-
   // NEW CAREER validates the draft before Career.start can fill defaults.
   function draftErrors(d) {
-    const out = {};
-    if (!d || !String(d.name || "").trim()) out.name = "Enter a name";
-    const grid = typeof DriverRatings !== "undefined";   // Teams, DriverRatings and Career load together; a bare VM has none
-    const code = String(d && d.code || "").trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code)) out.code = "Code must be 3 letters";
-    // Ratings are keyed by code: a grid or hire code would race on that driver's ratings.
-    else if (grid && (Object.hasOwn(DriverRatings.BASE, code) || Object.hasOwn(DriverRatings.HIRES, code))) out.code = "Code already on the grid";
-    const n = d && d.num;
-    if (!Number.isInteger(n) || n < 1 || n > 99) out.num = "Number must be 1–99";
-    else if (grid && numberTaken(n)) out.num = "Number already on the grid";
-    return out;
+    const name = !d || !String(d.name || "").trim() ? { name: "Enter a name" } : {};
+    return Object.assign(name, CustomTeam.driverErrors(d));   // code and number: the MY TEAM editor refuses the same ones
   }
 
   /** ctx: { G, left, right, head, draft, fieldErr: () => the inline errors or null, rebuild, freshTeamId, starterTeams,
