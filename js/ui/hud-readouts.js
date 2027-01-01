@@ -581,7 +581,7 @@ const HudReadouts = (function () {
       if (crossing || hold > 0) return open;
       const d = OvertakeMode.detectS(track) - c.s, v = c.speed;
       const was = open;
-      open = v > 1 && (d < 0 ? d + track.total : d) < v * (was ? CUE_KEEP_S : CUE_S);
+      open = (d < 0 ? d + track.total : d) < v * (was ? CUE_KEEP_S : CUE_S);
       if (was && !open) clear();
       return open;
     }
