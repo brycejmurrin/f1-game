@@ -86,6 +86,37 @@ test("boardHoldRead: a failed issue or page GET is unread, never no-hold", () =>
   assert.equal(boardHold({ get: pageFails }), null, "the pre-push notice stays warn-only");
 });
 
+// #16364 item 1: a standing hold-all: older than the two-page tail must be found, or the read is unread.
+test("boardHoldRead: a hold-all older than two pages is found, never no-hold", () => {
+  const pages = {
+    1: [c(1, "hold-all: standing"), ...Array.from({ length: 99 }, (_, i) => c(i + 2, "n"))],
+    2: Array.from({ length: 100 }, (_, i) => c(102 + i, "n")),
+    3: Array.from({ length: 100 }, (_, i) => c(202 + i, "n")),
+  };
+  const asked = [];
+  const get = (p) => {
+    asked.push(p);
+    if (p === "issues/1780") return { json: { comments: 300 } };
+    return { json: pages[Number(/&page=(\d+)/.exec(p)[1])] };
+  };
+  const r = boardHoldRead({ get });
+  assert.equal(r.unread, null);
+  assert.equal(r.hold?.id, 1);
+  assert.equal(asked.some((p) => /&page=1$/.test(p)), true, asked.join(" "));
+});
+
+test("boardHoldRead: a newer hold-lifted on the last page wins over an older hold-all", () => {
+  const pages = {
+    1: [c(1, "hold-all: standing"), ...Array.from({ length: 99 }, (_, i) => c(i + 2, "n"))],
+    2: Array.from({ length: 100 }, (_, i) => c(102 + i, "n")),
+    3: [c(202, "hold-lifted: go"), ...Array.from({ length: 99 }, (_, i) => c(203 + i, "n"))],
+  };
+  const get = (p) => (p === "issues/1780" ? { json: { comments: 300 } } : { json: pages[Number(/&page=(\d+)/.exec(p)[1])] });
+  const r = boardHoldRead({ get });
+  assert.equal(r.unread, null);
+  assert.equal(r.hold, null);
+});
+
 test("trainCars and trainNotice: a car of an open train/ PR gets the notice; the -on<N> stack base is no car", () => {
   assert.deepEqual(trainCars("train/20261201T2237-8048-8067-on8088"), [8048, 8067]);
   assert.deepEqual(trainCars("claude/x-8048"), []);
