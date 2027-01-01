@@ -112,6 +112,30 @@ test("a stop just outside the two-second cover gap is not covered", () => {
   assert.equal(call(2.1), "", "2.1 s behind: out of undercut range");
 });
 
+// #16274 row 2. Red when rivalsOf divides by a bare 1 m/s floor: 20 m behind a stopped car read as 20 s.
+test("a crawling or stopped car still sees the rivals around it: gaps floor at 0.26 x vTop", () => {
+  const call = (speed, gapM) => {
+    const { G, pits } = session();   // vTop 60: the floor is 15.6 m/s
+    const c = rivalCar({ speed });
+    G.cars = [c, rivalCar({ prog: c.prog - gapM, pitState: "box" })];
+    return pits.think(c);
+  };
+  for (const speed of [0, 5]) {
+    assert.equal(call(speed, 20), "cover", `${speed} m/s: a rival 1.3 s behind boxed`);
+    assert.equal(call(speed, 40), "", `${speed} m/s: 2.6 s behind is outside the cover gap`);
+  }
+  assert.equal(call(50, 90), "cover", "at speed the divisor is the car's own: 1.8 s");
+  const { G, pits } = session();
+  const c = rivalCar(), ahead = rivalCar({ prog: c.prog + 10 });
+  G.cars = [c, ahead];
+  assert.equal(pits.think(c), "");
+  const from = c._stuckFrom;
+  assert.ok(from != null, "precondition: stuck behind the car ahead");
+  c.speed = ahead.speed = 4;
+  pits.think(c);
+  assert.equal(c._stuckFrom, from, "crawling through a slow corner keeps the stuck latch");
+});
+
 /** One AI on a one-stop, eight laps into its set, whose measured wear is `spent`. */
 function recutCar(rating) {
   return {
