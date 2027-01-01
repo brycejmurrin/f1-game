@@ -97,6 +97,8 @@
   /* ScrollFade masks the whole pane, so the pinned tabs and CANCEL / SAVE & FIT faded like disabled buttons (#16297).
      The bar's shadow is the "more below" cue here instead. */
   .pane:has(.cs-liv-ed-btns) { --sfade-t: 0px; --sfade-b: 0px; }
+  /* Rows scroll through the pane's own top pad above the pinned tabs; the fade used to hide them there. */
+  .cs-liv-editor > [data-liv-strip] { box-shadow: 0 calc(var(--pad) * -0.25) 0 var(--carbon); }
   .pane.sf-b .cs-liv-editor > .cs-liv-ed-btns { box-shadow: 0 -12px 12px -6px var(--carbon); }
   .cs-liv-editor .cs-liv-ed-prev { min-height: 0; height: calc(var(--gap) * 1.2); }
   @media (hover: hover) and (pointer: fine) {

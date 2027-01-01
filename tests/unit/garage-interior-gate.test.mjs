@@ -437,4 +437,6 @@ it("the livery editor's pinned bars are not faded, and the save bar carries the 
   assert.deepEqual([decl(gx, pane, "--sfade-t"), decl(gx, pane, "--sfade-b")], ["0px", "0px"]);
   const cue = decl(gx, ".pane.sf-b .cs-liv-editor > .cs-liv-ed-btns", "box-shadow");
   assert.ok(cue && cue !== "none", "the save bar casts a shadow while there is more below");
+  const cap = decl(gx, ".cs-liv-editor > [data-liv-strip]", "box-shadow");
+  assert.ok(cap && cap !== "none", "the pinned tabs cover the pane's top pad, where rows would show");
 });
