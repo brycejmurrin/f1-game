@@ -344,7 +344,7 @@ const badgesBoot = dep.Badges; if (badgesBoot) badgesBoot.setNotifier((labels) =
 // no win, podium or climb, and the badges for the driving itself are still judged.
 // Returns the newly unlocked ids — the toast is hidden behind this very sheet.
 function awardBadges(order, duel, placed) {
-  const p = G.player;
+  const p = order.includes(G.player) ? G.player : order.find((c) => c.driverId === G.player?.driverId);   // a late sheet orders copies
   const badges = dep.Badges; if (!badges || !p || p.classified === false || G.practice || G.timeTrial || duel || order.length < 3) return [];
   let best = Infinity;
   for (const c of order) if (!c.retired && !c.dsq && c.best < best) best = c.best;   // finished or running at the flag, as endRace finds it
@@ -496,7 +496,7 @@ function buildResults(order, race) {
   // Name both, and offer a fresh room. The click reads dataset.friend, never the live peer, so the
   // label and the action agree even after the guest leaves.
   // status().active: a host whose last friend dropped has no live peer (active() false), and still came from a room (#16130).
-  const net = G.netPlay, friend = !!(net && ((net.active && net.active()) || (net.status && net.status().active)));
+  const net = G.netPlay, friend = !!(race && race.late) || !!(net && ((net.active && net.active()) || (net.status && net.status().active)));
   if (els.resMenu) {
     els.resMenu.textContent = friend ? tr("results.newFriendRoom", null, "NEW FRIEND ROOM") : tr("results.menu", null, "MENU");
     els.resMenu.dataset.friend = friend ? "1" : "";
@@ -525,7 +525,14 @@ function buildResults(order, race) {
     sprint ? "sprint" : "race", RaceControl.shortRun(order, G.lapsTarget));
   const selfAt = order.findIndex((c) => c.isPlayer), self0 = order[selfAt];
   const weekend = weekendRows(G, { place: self0 && !self0.retired && !self0.dsq && self0.classified !== false ? selfAt + 1 : 0, of: order.length });
-  const badges = sprint || watched || weekend ? [] : awardBadges(order, !!(race && race.duel), droveHalf(real));   // a sprint is not a Grand Prix result
+  // A guest's sheet that opened before the host's result is PROVISIONAL, and a badge is never taken back: results-late.js
+  // gives them once, when the result arrives, the link ends or the player leaves. `late`: this IS that redraw (#16372 n2).
+  const award = (o) => (sprint || watched || weekend ? [] : awardBadges(o, !!(race && race.duel), droveHalf(real)));   // a sprint is not a Grand Prix result
+  const late = (race && race.late) || null;
+  const provisional = !late && !!G.netPlay?.onLateResult && ResultsLate.watch(G, order, { award, redraw: (o, l) => buildResults(o, Object.assign({}, race, { late: l, runBack: null })) });
+  const badges = late ? late.badges : provisional ? [] : award(order);
+  const unshared = !late && !!G.netPlay?.unshared?.();   // the link ended before this sheet opened
+  if (late || provisional || unshared) ResultsLate.label(els.resultsTable, late || (unshared ? { shared: false } : null), tr);
   // On a GUEST the order is the host's (NetPlay.netOrder, js/net/netplay.js) but `retired`/`dnf`
   // were still this peer's own: each peer arms reliability off its OWN seed
   // and race counter (game.js armReliability), so the guest parked different
@@ -537,7 +544,7 @@ function buildResults(order, race) {
   // local flag — the best a guest can do until the payload says.
   const np = G.netPlay;
   const kept = np && np.lastResult && np.lastResult();   // the host left after its RESULT (#2199)
-  const guest = !!kept || (np && np.active && np.active() && !np.ownsClassification());
+  const guest = !!kept || !!late || (np && np.active && np.active() && !np.ownsClassification());
   const verdict = guest && (kept || np.peerResult());
   // Element-guarded, like the adopt path in js/game.js: a wire payload of
   // [null] satisfies Array.isArray and throws on e.d.
@@ -811,7 +818,7 @@ function buildResults(order, race) {
   winnerChip(els, order.length && !dnfOf(order[0]) ? order[0].code || "" : "");
   // After the ranking hook above, so a format's own order is the one run back (game.js offerRunBack).
   runBackButton(els, race && race.runBack ? race.runBack(order) : 0, race && race.runBack);
-  resultsAtTop(els.resultsTable);
+  if (!late) resultsAtTop(els.resultsTable);   // a late redraw keeps the reader's place
   fitPinsSoon();
   sayCards(els.results, els.resultsTable, order);
 }
@@ -1209,15 +1216,15 @@ function buildChampion() {
   head.textContent = tr("results.finalStandings", null, "FINAL STANDINGS");
   els.resultsTable.appendChild(head);
   const driverRanking = rankingList(els.resultsTable, tr("results.finalDriverStandings", null, "Final driver standings"), "drivers");
-  sorted.forEach((c, i) => {
-    rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? " you" : "");
+  sorted.forEach((c, i) => {   // p1: on a phone a first row that is only `you` is pushed a screen down (css/overlays.css --you-clear)
+    rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? (i ? " you" : " p1 you") : "");
   });
   const champChips = dep.ShareCardChips; if (champChips) {
     const champRows = sorted.map((c) => ({ code: c.code, name: c.name, teamColor: seatColor(G, c), value: ptsLabel(season, c.driverId), you: !!c.isPlayer }));   // plain rows: the chip must not hold the cars
     const champOpts = { round: season.round, rounds: SeasonCal.rounds(season), headline: tr("results.championHeadline", { code: champ.code }, "{code} IS WORLD CHAMPION") };
     champChips.append(els.resultsTable, "res-champion-card", () => ShareCardData.fromSeason(champRows, champOpts), "champion");
   }
-  els.resNext.textContent = tr("results.mainMenu", null, "MAIN MENU");
+  els.resNext.textContent = G.flow === "career" ? tr("results.returnToCareer", null, "RETURN TO CAREER") : tr("results.mainMenu", null, "MAIN MENU");
   G.announce(tr("results.championAnnouncement", { code: champ.code }, "{code} IS WORLD CHAMPION!"), 4);
   fitPinsSoon();
   // endRace already played the finish fanfare; a second finish() here stacked blips on the season finale.

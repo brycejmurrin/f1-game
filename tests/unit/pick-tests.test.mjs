@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, jsDiffs, jsDiffsPerFile, pick, pickSteps, specOwners, stripSpecOwner, STEP_RULES } from "../../tools/ci/pick-tests.mjs";
+import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, extraSpecs, jsDiffs, jsDiffsPerFile, pick, pickSteps, specOwners, stripSpecOwner, STEP_RULES } from "../../tools/ci/pick-tests.mjs";
 import { parse as parseYAML } from "yaml";
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
@@ -63,6 +63,17 @@ test("vendored Trystero changes select the wire regression group", () => {
   // net + tiny come from the former EXTRA_ROUTES rows (#7253 P3a): CI's pickAll() already named them.
   assert.deepEqual(result.groups.map(row => row.group), ["net", "net-unit", "tiny"]);
   assert.deepEqual(result.unclaimed, []);
+});
+
+test("TLX / car-draw edits name perf-idle-pipeline-churn (#16429 m3)", () => {
+  const spec = "tests/specs/perf-idle-pipeline-churn.spec.js";
+  for (const file of ["js/render/three/tlx-post.js", "js/render/three/tlx.js", "js/car/car-draw.js"]) {
+    const rows = extraSpecs([file]);
+    assert.deepEqual(rows.filter((r) => r.spec === spec), [{ spec, module: file, kind: "perf-idle-pipeline-churn" }], file);
+    const j = json(file);
+    assert.deepEqual(j.specs.filter((r) => r.spec === spec), [{ spec, kind: "perf-idle-pipeline-churn", because: file }], file);
+  }
+  assert.equal(extraSpecs(["js/ui/hud.js"]).some((r) => r.spec === spec), false, "unrelated js paths stay unrouted");
 });
 
 test("a file no rule claims reports 'unmatched', not an empty success", () => {

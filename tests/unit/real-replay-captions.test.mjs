@@ -41,7 +41,7 @@ test("WATCH captions SC/VSC ending before clearance and still announces the actu
   for (const level of [2, 3]) {
     const { replay, options, pending, drain, ctx, G } = fixture();
     ctx.RadioVoice = { SPEAKERS: {}, RADIO_LEAD_S: 0, CONTROL_LEAD_S: 0, cardDurS: () => 3 };
-    for (const file of ["core/mat4", "physics/ai-pitwall", "race/sporting-regs", "race/radio-lines", "race/race-facts", "race/race-control", "race/race-radio"]) {
+    for (const file of ["core/mat4", "physics/ai-pitwall", "race/real-race-pace", "race/sporting-regs", "race/radio-lines", "race/race-facts", "race/race-control", "race/race-radio"]) {
       vm.runInContext(fs.readFileSync(new URL("../../js/" + file + ".js", import.meta.url), "utf8"), ctx,
         { filename: absSrc("js/" + file + ".js") });
     }

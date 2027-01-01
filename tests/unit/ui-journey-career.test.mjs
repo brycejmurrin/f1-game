@@ -248,6 +248,7 @@ test("NEW CAREER START is gated on name / 3-letter code / number 1–99", () => 
     buildSetupPanes() { calls.push(["rebuild", ...Object.entries(ctx.draftFieldErr)]); },
   };
   vm.createContext(ctx);
+  loadJs(ctx, "js/career/custom-team.js");   // CustomTeam.driverErrors: the code and number rules (#16433)
   vm.runInContext(setup, ctx, { filename: absSrc("js/career/career-setup-ui.js") });
   vm.runInContext(handler, ctx, { filename: absSrc("js/career/career-ui.js") });
   button.onclick();
@@ -265,7 +266,9 @@ test("NEW CAREER NUMBER validates the complete input value before starting", () 
   const field = setup.slice(setup.indexOf('    const numIn = addField("NUMBER"'), setup.indexOf('    numIn.min ='));
   const ctx = { draft: { name: "Test Driver", code: "TST", num: 99 }, onInput: null,
     addField(_label, _value, _max, onInput) { ctx.onInput = onInput; return {}; } };
-  vm.runInNewContext(setup + "\n" + field + "\nglobalThis.errors = CareerSetupUI.draftErrors;", ctx,
+  vm.createContext(ctx);
+  loadJs(ctx, "js/career/custom-team.js");
+  vm.runInContext(setup + "\n" + field + "\nglobalThis.errors = CareerSetupUI.draftErrors;", ctx,
     { filename: absSrc("js/career/career-setup-ui.js") });
   for (const value of ["1e2", "1.5", "100", "0", "-1", "", " ", "1e309", "not a number"]) {
     ctx.onInput(value);
@@ -283,7 +286,7 @@ test("NEW CAREER NUMBER refuses a number held by a grid driver or a free agent",
     GameStore: { CAREER_V: 1, store: { get: (k, d) => d, set() {} }, seasonDriverId: (t, i) => t + ":" + i, migrateCareer: (c) => c },
     Tracks: { LIST: [], SEASON: [] }, Parts: { getFactorySetup: () => ({}) } });
   ctx.window = ctx;
-  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js", "js/career/career-market.js", "js/career/career.js"]) loadJs(ctx, f);
+  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js", "js/career/career-market.js", "js/career/career.js", "js/career/custom-team.js"]) loadJs(ctx, f);
   const errors = loadJs(ctx, "js/career/career-setup-ui.js", { tail: `
     Teams.LIST.push(Teams.sanitizeCustom({ ...Teams.DEFAULT_CUSTOM, drivers: [{ name: "Own", code: "OWN", num: 42 }] }));
     CareerSetupUI.draftErrors` });
@@ -294,9 +297,11 @@ test("NEW CAREER NUMBER refuses a number held by a grid driver or a free agent",
 });
 
 test("NEW CAREER CODE refuses a grid or hire code (ratings are keyed by code)", () => {
-  const make = (globals) => loadJs(vm.createContext(globals), "js/career/career-setup-ui.js", {
-    tail: "\nCareerSetupUI.draftErrors",
-  });
+  const make = (globals) => {
+    const ctx = vm.createContext(globals);
+    loadJs(ctx, "js/career/custom-team.js");
+    return loadJs(ctx, "js/career/career-setup-ui.js", { tail: "\nCareerSetupUI.draftErrors" });
+  };
   const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } }, Teams: { LIST: [] }, Career: { freeAgents: () => [] } });
   const d = (code) => ({ name: "Test Driver", code, num: 7 });
   for (const code of ["ver", "OKO"]) assert.equal(errors(d(code)).code, "Code already on the grid", code);

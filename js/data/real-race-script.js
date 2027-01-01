@@ -147,7 +147,7 @@ const DataRealRaceScript = (function () {
       const n = num(d && d.driver_number);
       if (n == null || byNum[n]) continue;
       const team = findTeam ? findTeam(d.team_name) : null;
-      byNum[n] = { num: n, code: String(d.name_acronym || "").toUpperCase().slice(0, 3), name: String(d.full_name || d.broadcast_name || ""),
+      byNum[n] = { num: n, code: String(d.name_acronym || "").toUpperCase().slice(0, 3), name: String(d.full_name || d.broadcast_name || ""), surname: String(d.last_name || ""),
                    team: String(d.team_name || ""), teamId: team ? team.id : null, grid: grid[n] || null,
                    pos: null, lapsDone: 0, dnf: false, laps: new Array(totalLaps).fill(null), stints: [], pits: [] };
     }

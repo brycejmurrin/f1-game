@@ -376,9 +376,12 @@ body[data-density="compact"] #pm-panel-appearance .set-row button[data-step] {
   gap: calc(var(--gap) * .3);
   margin-bottom: calc(var(--gap) * .45);
 }
+/* ScrollFade tags this row [data-sf-strip] (overflow-y: hidden); where it wraps it is no scroller. */
+#appearance-studio [data-as="preview-toolbar"] > [data-as="segment"]:first-child { overflow: visible; }
 #pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"]:first-child {
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
   touch-action: manipulation;
   scrollbar-width: none;

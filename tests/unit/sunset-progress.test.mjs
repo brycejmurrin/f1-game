@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 function load(rel, name) {
@@ -130,6 +131,7 @@ test("a VS FRIEND room's SETTINGS never carry the arc", () => {
 
 test("apex26.sunsetArc is a registered boolean save key", () => {
   const ctx = vm.createContext({});
+  seedSaveMigrate(ctx);   // the registry reads SaveMigrate.SETUP.TEAM_ID at load (#16337)
   vm.runInContext(readFileSync(absSrc("js/core/save-schema-registry.js"), "utf8") + "\n;globalThis.__out = SaveSchemaRegistry;", ctx, { filename: absSrc("js/core/save-schema-registry.js") });
   const R = ctx.__out, e = R.resolve("apex26.sunsetArc");
   assert.ok(e, "registered");

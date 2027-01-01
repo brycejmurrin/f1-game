@@ -19,7 +19,7 @@ const PIN = JSON.parse(read("tests/data/settings-search-catalog.json")).rows;
 
 function boot({ spec = true } = {}) {
   const ctx = vm.createContext({ console, Log: { info() {}, warn() {} } });
-  const files = [...(spec ? ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/ui/settings-export.js"] : []), "js/ui/settings-search.js"];
+  const files = [...(spec ? ["js/core/mat4.js", "js/career/save-migrate.js", "js/core/save-schema-registry.js", "js/ui/settings-export.js"] : []), "js/ui/settings-search.js"];
   for (const rel of files) vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
   return vm.runInContext("({ search: SettingsSearch, spec: typeof SettingsExport === 'undefined' ? null : SettingsExport.SPEC })", ctx);
 }
@@ -58,7 +58,7 @@ test("a SPEC row's words meet its ORDER target; a row ORDER does not name is not
 
 test("before SPEC loads, the catalog holds only NAV_ONLY rows and is not cached", () => {
   const ctx = vm.createContext({ console, Log: { info() {}, warn() {} } });
-  for (const rel of ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/ui/settings-search.js"]) vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
+  for (const rel of ["js/core/mat4.js", "js/career/save-migrate.js", "js/core/save-schema-registry.js", "js/ui/settings-search.js"]) vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
   const navOnly = vm.runInContext("SettingsSearch.CATALOG", ctx).map((r) => r.id);
   assert.ok(navOnly.length > 0 && navOnly.length < PIN.length);
   assert.ok(navOnly.includes("practice") && !navOnly.includes("gears"));

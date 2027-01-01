@@ -1704,3 +1704,80 @@ test("a double tap on VIEW CHAMPION keeps the champion sheet and the season; a l
     assert.equal(JSON.parse(store.getItem("apex26.season")), null, "and clears the finished season, as before");
   } finally { sb.performance.now = realNow; g.close(); }
 });
+
+test("#16444: project() gives award()'s table for the same order, and leaves the season alone", () => {
+  for (const [name, cfg, run] of [["a normal round", {}], ["the fastest-lap point", { flPoint: true }], ["a sprint", { sprint: true }],
+    ["dropped rounds", { drop: 2 }], ["classic points", { points: "classic" }], ["a short race", {}, { laps: 20, of: 50 }]]) {
+    const { S } = load({ seasonCfg: cfg });
+    S.engage("season");
+    const season = S.blank(), cars = field(12, [7]);
+    const orders = [cars, cars.slice().reverse(), [cars[3], ...cars.filter((c) => c !== cars[3])]];
+    for (let leg = 0; S.canRace(season); leg++) {
+      const order = orders[leg % 3], before = JSON.stringify(season), last = S.lastLeg();
+      const sim = S.project(season, order, "d3", run);
+      assert.equal(JSON.stringify(season), before, name + ": the season is unchanged");
+      assert.equal(S.lastLeg(), last);
+      S.award(season, order, "d3", run);
+      for (const k of ["pts", "teamPts", "roundPts", "finishes", "round", "stage"]) assert.equal(JSON.stringify(sim[k]), JSON.stringify(season[k]), `${name}, leg ${leg}: ${k}`);
+      const table = (x) => Object.keys(x.pts).sort((a, b) => S.rank(x, a, b));
+      assert.deepEqual(table(sim), table(season), name);
+      assert.equal(S.leader(sim), table(season)[0]);
+    }
+  }
+});
+
+test("#16444: titlePlace is the lowest place that wins the title, countback included", () => {
+  const { S } = load();
+  S.engage("season");
+  const season = S.blank(), order = field(12);   // d0 leads on the road; d1 is the driver asking
+  const at = (pts, finishes = {}) => S.titlePlace(Object.assign(season, { pts, finishes }), order, "d1", null);
+  assert.equal(at({ d0: 100, d1: 120 }), 7, "d0 wins for 125: P7's 6 is 126, P8's 4 is 124");
+  assert.equal(at({ d0: 100, d1: 119 }, { d1: [3] }), 7, "level on 125, and d1 has more wins");
+  assert.equal(at({ d0: 100, d1: 119 }, { d0: [3] }), 6, "level on 125, and d0 has more wins");
+  assert.equal(at({ d0: 100, d1: 200 }), 12, "any place will do");
+  assert.equal(at({ d0: 100, d1: 10 }), 0, "not even a win");
+  assert.equal(S.titlePlace(season, order, "nobody", null), 0);
+});
+
+for (const won of [true, false]) test(`#16444: a career's last round ${won ? "won as champion shows the champion screen, then the hub" : "without the title goes straight to the hub"}`, async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ carMeshes: false });
+  const sb = g.sandbox, realNow = sb.performance.now;
+  try {
+    const { G } = g, { Career, SeasonCal } = sb;
+    await g.race("monza", "day", "dry", { laps: 1 });   // the helper races a one-off, so the career starts after it
+    Career.start({ flavour: "driver", teamId: G.player.team.id, seed: 42 });
+    Career.engage(true); SeasonCal.engage("career");
+    G.flow = "career"; G.season = Career.data().season;
+    G.season.round = Career.roundsTotal() - 1;
+    G.season.pts[won ? G.player.driverId : G.cars.find((c) => c !== G.player).driverId] = 900;
+    G.endRace();
+    assert.equal(G.state, "results");
+    assert.equal(Career.seasonDone(), true, "precondition: the last round scored");
+    const money = Career.data().money, year = Career.data().year;
+    let skip = 0;
+    sb.performance.now = () => realNow.call(sb.performance) + skip;
+    const tap = () => {
+      const b = G.els.resNext, onclick = b.onclick;
+      const e = { type: "click", isTrusted: true, detail: 1, stopImmediatePropagation() { this.stopped = true; } };
+      b.onclick = null; b.dispatchEvent(e); b.onclick = onclick;
+      if (!e.stopped) onclick.call(b, e);
+    };
+    tap();
+    if (won) {
+      assert.equal(G.state, "results");
+      assert.equal(G.els.results.dataset.resultsView, "champion");
+      assert.equal(G.els.resNext.textContent, "RETURN TO CAREER");
+      const list = [...G.els.resultsTable.children].find((el) => el.getAttribute("data-ranking") === "drivers");
+      assert.match(list.children[0].className, /\bp1 you\b/, "your winning row is a podium row: a phone keeps it on the sheet");
+      skip += 150; tap();
+      assert.equal(G.state, "results", "the second tap of a double tap stays");
+      skip += 400; tap();
+    }
+    assert.equal(G.state, "menu", "the career hub's state");
+    assert.equal(Career.data().money, money, "no money moved on the way");
+    assert.equal(Career.data().year, year, "the season has not rolled over yet");
+    assert.ok(Career.rollover(), "it rolls over once");
+    assert.equal(Career.rollover(), null, "and only once");
+  } finally { sb.performance.now = realNow; g.close(); }
+});

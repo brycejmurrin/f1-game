@@ -98,7 +98,9 @@ top-down and stops at the first row the counts refuse; the status page prints th
    evidence. Missing, incomplete or conflicting evidence leaves a claim held. A label-only case needs GitHub claim
    history showing there is no live claim. `admit` (`admitOf` in `status-board.mjs`, which prints it) is
    `clamp(round(2 h × R) − landing − active
-   drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
+   drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out); parked drafts, quiet drafts (head
+   at least an hour old and the owner gone) and `land` PRs waiting on Bryce (a PROTECTED `config-ok`) are not
+   counted, and the admit line names them by number; an empty
    pipe admits at least 1. At `admit 0` launch only red-fix (`redFix: true`) or finisher `CONTINUE PR`s and read-only
    TASKs. A finisher (`finisher: true` with `finishLine`, one line naming what is left to do) only finishes an open PR
    whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
@@ -186,7 +188,7 @@ OWNED: <paths the worker may edit> | none (read-only)
 FORBIDDEN: <paths>; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap
 HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predicted
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
-STOP AT: start+100k (the worker cap, rotation.md §Threshold; start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
+STOP AT: compaction 2 (fallback start+160k) (the worker cap, rotation.md §Threshold; start+<N>k: a context budget above the session's measured start; `context-cap.py` reads either form) [6]
 ROOM: ~<N>k of work before STOP AT (the fitted cap less the launch: first turn + the skills it loads; retro #13753 R1, `brief.mjs fit`), ~<rows> Plan rows; read a red with ci-watch.mjs --once --failures-only --tests
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]

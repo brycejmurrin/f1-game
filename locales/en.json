@@ -711,6 +711,14 @@
     "P{pos}. WE'LL LEARN FROM THAT ONE",
     "CHEQUERED FLAG, P{pos}. THANKS FOR THE EFFORT"
   ],
+  "radio.eng.friendOff": [
+    "{name} IS OFF THE TRACK",
+    "{name} IS OFF. LOST TIME THERE"
+  ],
+  "radio.eng.friendPit": [
+    "{name} HAS PITTED",
+    "{name} IS IN THE PITS"
+  ],
   "radio.eng.gain": [
     "P{pos}. NICE MOVE",
     "GOOD JOB, THAT'S P{pos}",
@@ -879,6 +887,10 @@
   "radio.eng.threat": [
     "{behind} IS CLOSING, {rate} A LAP",
     "{behind} {gap} BEHIND AND QUICKER. PUSH"
+  ],
+  "radio.eng.title": [
+    "P{pos} IS ENOUGH TO BE CHAMPION",
+    "TO BE CHAMPION, P{pos} IS ENOUGH"
   ],
   "radio.eng.toGo": [
     "{left} LAPS TO GO. P{pos}",
@@ -1094,6 +1106,8 @@
   "results.notSavedNewer": "A newer version of the game saved this career. Reload to update.",
   "results.notSavedOther": "This career could not be saved.",
   "results.notSavedWriter": "Another tab or window is saving this career.",
+  "results.notShared": "NOT SHARED WITH YOUR FRIEND",
+  "results.notSharedNote": "The connection ended before the host's result arrived. This is your phone's own order.",
   "results.paddockNoLap": "NO LAP YET",
   "results.paddockNote": "{posted} · paste codes or use invite links to sync tables (honour system)",
   "results.paddockPost": "POST TO PADDOCK",
@@ -1105,6 +1119,8 @@
   "results.poleTime": "POLE {time}",
   "results.priorPB": "VS PRIOR PB",
   "results.prizeMoney": "Prize money — P{position}",
+  "results.provisional": "PROVISIONAL",
+  "results.provisionalNote": "Waiting for the host's result. The order can still change.",
   "results.raceAgain": "RACE AGAIN",
   "results.raceAgainSolo": "RACE AGAIN (SOLO)",
   "results.raceClassification": "Race classification",
