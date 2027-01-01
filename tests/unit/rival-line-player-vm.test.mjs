@@ -1,7 +1,7 @@
 /* rival-line-player-vm.test.mjs — "leave my car alone" (#16439): the rivals' wider line is theirs only.
  *
  * Two games are booted: the shipped one, and one whose rivals corner as they did before #16439 (no RIVAL_SHARE,
- * lineK = refK). A driven stretch is recorded in the first and the SAME inputs are replayed in the second, alone on
+ * lineK = refK on the line, the road off it). A driven stretch is recorded in the first and the SAME inputs are replayed in the second, alone on
  * the road, with assists off and with the ROOKIE chip's assists on. Every number and flag on the player's car must be
  * identical at every step. Sanity: a rival's brake plan does differ between the two games, and ROOKIE moves the car.
  * Run: node --test tests/unit/rival-line-player-vm.test.mjs
@@ -12,11 +12,11 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const TRACKS = ["imola", "qatar"], DT = 1 / 60, STEPS = 1500;
+const TRACKS = ["monza", "silverstone"], DT = 1 / 60, STEPS = 1500;
 let now = null, old = null;
 before(async () => {
   now = await createGame({ carMeshes: false });
-  old = await createGame({ carMeshes: false, onEval: (f, ctx) => { if (f === "js/physics/consts.js") ctx.PhysicsConsts.RIVAL_SHARE = [1, 1, 0, 1]; } });
+  old = await createGame({ carMeshes: false, onEval: (f, ctx) => { if (f === "js/physics/consts.js") ctx.PhysicsConsts.RIVAL_SHARE = [1, 1, 2, 1, 3, 1]; } });
 });
 after(() => { now?.close(); old?.close(); });
 
@@ -28,7 +28,7 @@ async function stage(g, id, rookie) {
   const { apex, G } = g;
   apex.headless(true); apex.go();
   G.cars.forEach((c, i) => { if (!c.isPlayer) apex.retire(i, "bench"); });
-  if (g === old) G.track.lineK.set(G.track.refK);
+  if (g === old) { G.track.lineK.set(G.track.refK); G.track.offK.set(G.track.curv); }
   apex.jump(0.02, 40, 0);
 }
 
@@ -67,8 +67,8 @@ for (const id of TRACKS) {
       seen.push(a);
     }
     assert.notDeepEqual(seen[0].trace.at(-1), seen[1].trace.at(-1), `${id}: the ROOKIE assists reached the car`);
-    const plan = (g) => g.sandbox.AiDrive.rivalCornerSpeed(1 / 20, g.sandbox.PhysicsConsts.LAT_MAX);
-    assert.ok(plan(now) < plan(old) - 1, "the two games' rivals do corner differently");
+    const plan = (g) => g.sandbox.AiDrive.rivalCornerSpeed(1 / 35, g.sandbox.PhysicsConsts.LAT_MAX);
+    assert.ok(plan(now) < plan(old) - 0.5, "the two games' rivals do corner differently");
     assert.notDeepEqual(Array.from(now.G.track.lineK), Array.from(old.G.track.lineK), "and read a different line");
   });
 }
