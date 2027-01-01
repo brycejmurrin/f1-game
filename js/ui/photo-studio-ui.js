@@ -96,6 +96,9 @@ function create(G, deps) {
   let depthFocus = (() => { try { return localStorage.getItem(DEPTH_KEY) === "1"; } catch (_) { return false; } })();
   const E = {}, session = [];
   let last = null, raw = null, capturedOptions = null, focus = null, libraryPaint = 0, releaseCar = null, downloading = false, pickingBackground = false;
+  // `kept`: where the capture on screen was stored, null once it changes. `asked`: ids the armed SAVE named (#16435).
+  let kept = null, asked = "", askedAt = 0; const deleteArm = Dom.armSlot({ cls: "armed" });
+  const doubleTap = (e, at) => e?.isTrusted && e.detail && Date.now() - at < 350;   // one tap, not a yes (#16039)
   const mk = (tag, props, kids) => {
     const el = document.createElement(tag);
     if (props) for (const k in props) {
@@ -569,7 +572,7 @@ function create(G, deps) {
   const review = mk("section", { id: "ps-group-photo", hidden: true, attrs: { "aria-labelledby": "ps-review-title" } }, [
     mk("h3", { id: "ps-review-title", className: "adv-sec", tabIndex: -1, textContent: "YOUR PHOTO" }),
     // First, so a finished photo shows its two exports without scrolling on a short phone (#15806).
-    mk("div", { id: "ps-export-row", className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
+    mk("div", { id: "ps-export-row", className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", (e) => (asked && doubleTap(e, askedAt)) || savePhoto(true), "ps-save")]),
     mk("img", { id: "ps-preview", alt: "Captured photo preview", hidden: true }),
     mk("div", { id: "ps-review-controls" }, [
       reviewFrame,
@@ -630,6 +633,7 @@ function create(G, deps) {
     paintSheet();
     cameraScroll = prior?.scroll || 0;
     E["ps-body"].scrollTop = cameraScroll;
+    paintSave();
     if (restoreFocus) { say(""); Dom.focusQuiet(captureButton); }
   }
   root.appendChild(guide); root.appendChild(reticle); root.appendChild(panel);
@@ -645,6 +649,13 @@ function create(G, deps) {
     if (gen !== st.generation || E["ps-message"].textContent !== opening) return;
     say(ok || !PhotoStudio.background() ? "" : "Background editor could not load. Check your connection, then tap again.");
   }
+  // One capture is stored once: SAVE stays off until a new capture, an edit or a delete. `ids` arms it over a full album.
+  function paintSave(ids = "") {
+    const b = E["ps-save"]; asked = ids; askedAt = Date.now();
+    b.disabled = st.busy || st.closing || !last || !!kept?.durable;
+    b.textContent = kept?.durable ? "SAVED" : asked ? "REPLACE OLDEST?" : "SAVE PHOTO";
+    b.classList.toggle("armed", !!asked); b.toggleAttribute("data-dep-disabled", !!kept?.durable);   // off on purpose: no "CAPTURE a photo first" line
+  }
   function busy(value) {
     st.busy = value;
     const closing = !!st.closing;
@@ -654,10 +665,10 @@ function create(G, deps) {
     // already no-ops while st.closing, and TopModal.onEscape skips a disabled
     // door — so disabling DONE during CAPTURE/CLOSING trapped Escape until the
     // async restore finished (~10s on software GL).
-    for (const id of ["ps-capture", "ps-export", "ps-save", "ps-background"]) {
+    for (const id of ["ps-capture", "ps-export", "ps-background"]) {
       E[id].disabled = value || closing || (id !== "ps-capture" && !last);
     }
-    E["ps-close"].disabled = false;
+    paintSave(); E["ps-close"].disabled = false;
     focusCamera.disabled = reviewButton.disabled = backCamera.disabled = value || closing;
     for (const row of [frameRow, captionRow]) SettingRow.disable(row, value || closing);
     SettingRow.paint(frameRow, st.aspect);
@@ -876,7 +887,7 @@ function create(G, deps) {
     // Release the composed canvas and its preview data URL; open() rebuilds both.
     last = null; raw = null; capturedOptions = null; E["ps-preview"].removeAttribute("src"); E["ps-preview"].hidden = true;
     // ...and the library rows: each held a thumbnail data URL and a DOWNLOAD closure over its photo blob. open() repaints them.
-    if (E["ps-library"]) E["ps-library"].replaceChildren();
+    deleteArm.take(); if (E["ps-library"]) E["ps-library"].replaceChildren();
     root.hidden = true; document.body.classList.remove("photo-studio-open"); document.body.removeAttribute("data-ps-dock"); document.body.removeAttribute("data-ps-sheet"); document.body.style?.removeProperty?.("--ps-sheet-px");
     busy(false);
     const onClose = st.onClose; st.onClose = null;
@@ -989,8 +1000,8 @@ function create(G, deps) {
     if (!source || !opts) return;
     const next = PhotoLibrary.compose(source, { ...opts, aspect: st.aspect, postcard: st.postcard });
     E["ps-preview"].src = PhotoLibrary.thumbnail(next); E["ps-preview"].hidden = false;
-    raw = source; capturedOptions = opts; last = next;   // commit only after composition and preview succeed
-    paintBackgroundActions();
+    raw = source; capturedOptions = opts; last = next; kept = null;   // commit only after composition and preview succeed
+    paintSave(); paintBackgroundActions();
     if (announce && cameraView) say("Photo updated · " + last.width + " × " + last.height + ".");
   }
   function keepSource(source, opts) {
@@ -1096,16 +1107,28 @@ function create(G, deps) {
     catch (e) { if (gen === st.generation) say(downloadError(e)); }
     finally { downloading = false; }
   }
-  async function savePhoto() {
-    if (!st.open || !last || st.busy) return;
+  // `ask` (the button): a full album first names the photo the save would remove, and the next tap saves.
+  async function savePhoto(ask = false) {
+    if (!st.open || !last || st.busy || kept?.durable) return;
+    const confirmed = asked, retry = kept?.id, held = document.activeElement === E["ps-save"];
     const gen = st.generation, canvas = last, aspect = composedAspect(canvas), title = PhotoStudio.text(st.metadata.title || "Photo");
-    busy(true);
+    let ids = ""; busy(true);
     try {
-      const durable = await PhotoLibrary.saveCapture(canvas, title, aspect, session);
-      if (gen === st.generation) say(durable ? "Saved to My Photos on this device." : "Device storage is unavailable. Saved for this visit; download to keep it.");
+      if (ask === true) {
+        const full = await PhotoLibrary.fullAlbum(session, retry);
+        if (full.ids && full.ids !== confirmed) { ids = full.ids; if (gen === st.generation) say(full.text); return; }
+      }
+      const result = await PhotoLibrary.saveCapture(canvas, title, aspect, session, retry);
+      if (gen === st.generation) kept = result;
+      if (gen === st.generation) say(result.durable ? "Saved to My Photos on this device." : "Device storage is unavailable. Saved for this visit; download to keep it.");
       if (st.open) await paintLibrary();   // the album is shared across Studio visits
     } catch (e) { if (gen === st.generation) say("Save failed: " + PhotoStudio.text(e.message)); }
-    finally { if (gen === st.generation) busy(false); }
+    finally { if (gen === st.generation) {
+      busy(false); paintSave(ids);
+      // A disabled button drops focus: hand it back, or to the export beside it once SAVE is off.
+      const now = document.activeElement;
+      if (held && (!now || now === document.body || now === E["ps-save"])) Dom.focusQuiet(E[kept?.durable ? "ps-export" : "ps-save"]);
+    } }
   }
   function chooseBackground(image, aspect) {
     const slot = PhotoStudio.slotFor(aspect), name = slotName(slot);
@@ -1151,7 +1174,7 @@ function create(G, deps) {
     let photos; try { photos = await library("list", null, session); } catch (_) { photos = null; }
     if (!st.open || gen !== st.generation || paint !== libraryPaint) return;
     const box = E["ps-library"];
-    const render = () => { box.replaceChildren(); paintPhotos(box, photos); };
+    const render = () => { deleteArm.take(); box.replaceChildren(); paintPhotos(box, photos); };
     if (typeof TopModal !== "undefined" && TopModal.keepFocus) TopModal.keepFocus(box, render); else render();
   }
   function paintPhotos(box, photos) {
@@ -1160,6 +1183,18 @@ function create(G, deps) {
     photos = (photos || []).concat(session).sort(newestPhotoFirst).slice(0, PhotoLibrary.LIMIT);
     if (!photos.length) { box.appendChild(mk("p", { className: "adv-help", textContent: "Capture a frame and save it here. Photos stay on this device." })); return; }
     for (const p of photos) {
+      const del = button("DELETE", async (e) => {
+        if (!deleteArm.is(del)) return deleteArm.arm(del, "DELETE?", { aria: "Confirm: delete " + (p.title || "Photo") + ". Press again", data: { at: Date.now() } });
+        if (doubleTap(e, deleteArm.armed().at)) return; deleteArm.disarm();
+        const gen = st.generation, i = session.findIndex((x) => x.id === p.id);
+        if (i >= 0) session.splice(i, 1);
+        else try { await library("delete", p.id); } catch (_) {
+          if (gen === st.generation) say("Photo could not be deleted.");
+          return;
+        }
+        if (kept?.id === p.id) kept = null; if (gen === st.generation) { paintSave(); say("Photo deleted."); }
+        if (st.open) paintLibrary();
+      });
       const row = mk("div", { className: "pane" }, [mk("img", { src: p.thumb, alt: p.title || "Saved photo" }), mk("span", { textContent: p.title || "Photo" }),
         button("DOWNLOAD", async () => {
           if (downloading) return;
@@ -1184,15 +1219,7 @@ function create(G, deps) {
           if (!img) return say("Full-size photo unavailable. The menu background is unchanged.");
           chooseBackground(img, p.aspect);
         }),
-        button("DELETE", async () => {
-          const gen = st.generation, i = session.findIndex((x) => x.id === p.id);
-          if (i >= 0) session.splice(i, 1);
-          else try { await library("delete", p.id); } catch (_) {
-            if (gen === st.generation) say("Photo could not be deleted.");
-            return;
-          }
-          if (st.open) paintLibrary();
-        }),
+        del,
       ]);
       // A newly saved photo shifts the rows. Keep focus on the same photo and action.
       row.querySelectorAll("button").forEach((el, i) => { el.id = "ps-action-" + p.id + "-" + i; });
@@ -1220,14 +1247,7 @@ function create(G, deps) {
     finally { if (gen === st.generation) { busy(false); importFile.value = ""; } }
   }
   function state() { return { open: st.open, generation: st.generation, source: st.source, subject: !!st.subject, aspect: st.aspect, samples: G.netPlay?.active?.() ? 1 : st.samples, grid: st.grid, postcard: st.postcard, dock: st.dock, collapsed: st.collapsed, busy: st.busy, captured: !!last, width: last ? last.width : 0, height: last ? last.height : 0, background: !!PhotoStudio.background() }; }
-  async function album() {
-    let photos;
-    try { photos = await library("list", null, session); } catch (e) { if (!session.length) throw e; photos = []; }
-    const seen = new Set();
-    return photos.concat(session).sort(newestPhotoFirst)
-      .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return /^data:image\/(jpeg|png);base64,/.test(p.thumb || "") && p.thumb.length < 240000; })
-      .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: PhotoStudio.text(p.title || "Photo"), thumb: p.thumb, ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
-  }
+  const album = () => PhotoLibrary.album(session), albumImage = (id) => PhotoLibrary.albumImage(id, session);
   const contactSheet = (times, seek, cancelled) => PhotoLibrary.contactSheet(times, seek, cancelled, frame);
   function activeLens() {
     if (!st.open) return null;
@@ -1237,7 +1257,7 @@ function create(G, deps) {
     // Depth focus Off: focus undefined, not null (#6445). null is tlx-post's autofocus-on-the-car, which bakes blur in.
     offLens.mm = lens.mm; return offLens;
   }
-  const api = { open, close, capture, state, contactSheet, album, exportPhoto, savePhoto, hasCar, lens: activeLens };
+  const api = { open, close, capture, state, contactSheet, album, albumImage, exportPhoto, savePhoto, hasCar, lens: activeLens };
   live = api; busy(false); paintSheet(); return api;
 }
 // LIMIT lives on PhotoLibrary; text/shareCancelled/crop/filename/background/setBackground/slotFor live on the stub (PhotoStudio.*, read at call time).

@@ -607,7 +607,7 @@ test("Two tabs atomically retain six durable photos after concurrent saves", asy
     await Promise.all(tabs.map((tab) => tab.locator("#ps-save").click()));
     for (const tab of tabs) {
       await expect(tab.locator("#ps-message")).toHaveText("Saved to My Photos on this device.");
-      await expect(tab.locator("#ps-save")).toBeEnabled();
+      await expect(tab.locator("#ps-save")).toHaveText("SAVED");   // one capture is stored once (#16435)
     }
     const photos = await page.evaluate(() => new Promise((resolve, reject) => {
       const open = indexedDB.open("apex26.photoLibrary", 1);

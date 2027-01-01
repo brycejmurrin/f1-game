@@ -1,0 +1,1 @@
+Fixed: Photo Studio no longer loses saved photos. DELETE asks for a second tap, SAVE PHOTO stores each picture once, and saving into a full album first names the photo it will remove. A photo chosen in Settings as the menu background now uses the full picture, so it is sharp.
