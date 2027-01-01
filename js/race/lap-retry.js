@@ -56,7 +56,7 @@ var LapRetry = (function () {
       snap = { world: SimState.capture(G), cars: G.cars, track: G.track };
       return true;
     }
-    function invalidate() { snap = null; hideOffer(); sync(); }
+    function invalidate() { snap = why = null; hideOffer(); sync(); }   // a rewind's lap says its next fault again
 
     function canRetry() {
       return !!(snap && G.timeTrial && G.state === "race" && G.player

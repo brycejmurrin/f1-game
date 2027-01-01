@@ -147,6 +147,8 @@ test("a lap is spoiled once: the first cause stands, the next lap gets its own (
   const still = r.said[1][3];
   assert.equal(still(), true);
   r.player.lap = 3; assert.equal(still(), false, "a queued line is dropped at the line: the next lap counts");
+  const rewound = offerRig(); rewound.lr.spoiled("off"); rewound.lr.invalidate(); rewound.lr.spoiled("rescue");
+  assert.deepEqual([rewound.said.length, rewound.lr.cause()], [2, "RESCUED"], "a coach rewind replaced the lap: its next fault speaks");
   const runUp = offerRig(); runUp.player.lap = 0; runUp.lr.spoiled("off");
   assert.deepEqual([runUp.said[0][0], runUp.up(), runUp.lr.cause()], ["OFF TRACK", false, null], "the run-up: the line clears it");
 });
