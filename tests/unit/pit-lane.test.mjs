@@ -2418,3 +2418,48 @@ test("aiClassFor enforces the two-compound rule even when nextSlot is undefined 
   assert.equal(satisfied.pitNext.code, "S", "satisfied two-compound rule keeps compoundFor's soft pick");
 });
 
+// #16362 m1: the plan and the box call must hand AiPitWall the leader, or a lapped car plans for laps it never drives.
+/** An AI in a 25-lap race through the real PitStrategy; `down` whole laps behind the leader, so flagged on lap 25 - down. */
+function lappedAi({ down, lap, wear, lapsOnSet, tyre = { code: "M", life: 0.74, tread: 0 }, plan, level = 0, weather = "dry", lapsLeft }) {
+  const { pits, G } = strategySession(25), T = G.track.total;
+  const c = { human: false, local: false, speed: 40, lap, s: 0, prog: (lap - 1) * T, lastLap: 90, pitStops: 0, pitState: "none",
+    pitArmed: false, tyre, tyreWear: wear, lapsOnSet, tyreLog: [{ code: "S", lap0: 0, lap1: 2 }, { code: "M", lap0: 2, lap1: null }],
+    pitPlan: { stints: [], pitLossLaps: 0.2, ...plan } };
+  const leader = { lap: lap + down, prog: c.prog + (down + 0.3) * T, lastLap: 90 };
+  G.cars = G.ranked = [leader, c];
+  G.raceWeather = weather; G.cautionInfo = () => ({ level });
+  if (lapsLeft) G.tyres.lapsLeft = () => lapsLeft;
+  return { pits, c };
+}
+
+test("#16362 m1: a lapped AI's plan is re-cut for the laps it will really drive", () => {
+  const recut = (down) => {
+    const { pits, c } = lappedAi({ down, lap: 12, wear: 0.45, lapsOnSet: 9, plan: { stops: 1, seq: ["medium", "hard"], lapsAt: [18] } });
+    pits.replan(c);
+    return c.pitPlan.stops;
+  };
+  assert.equal(recut(0), 1, "control: on the lead lap the set does not reach lap 25, so the stop stays");
+  assert.equal(recut(4), 0, "four laps down the car is flagged on lap 21, which the set reaches: no stop");
+});
+
+test("#16362 m1: a lapped AI takes a caution stop onto a set that reaches its own flag", () => {
+  const call = (down) => {
+    const { pits, c } = lappedAi({ down, lap: 11, wear: 0.5, lapsOnSet: 8, level: 2, plan: { stops: 1, seq: ["medium", "soft"], lapsAt: [14] } });
+    return pits.think(c);
+  };
+  assert.equal(call(0), "", "control: a soft does not last to lap 25");
+  assert.equal(call(4), "caution", "but it lasts to lap 21");
+});
+
+test("#16362 m1: a lapped AI's wet stop is placed and priced for its own flag", () => {
+  const wet = (o) => {
+    const { pits, c } = lappedAi({ lap: 8, lapsOnSet: 3, weather: "rain", tyre: { code: "W", life: 0.72, tread: 2 }, plan: { stops: 0, seq: ["wet"], lapsAt: [] }, ...o });
+    return pits.think(c);
+  };
+  // Mid-stint: the stop sits midway between a fresh set reaching the flag and this one gone.
+  assert.equal(wet({ down: 0, wear: 0.5, lapsLeft: 4 }), "", "control: flagged on lap 25, the stop is two laps off");
+  assert.equal(wet({ down: 3, wear: 0.5, lapsLeft: 4 }), "plan", "flagged on lap 22, it is due now");
+  // Fuel: the tank this car carries to lap 19 is heavier, on average, than one that runs to lap 25, so the set is just short.
+  assert.equal(wet({ down: 6, wear: 0.5, lapsLeft: 10.17, level: 2 }), "caution", "the set falls short of lap 19, so a caution stop is taken");
+  assert.equal(wet({ down: 6, wear: 0.5, lapsLeft: 10.5, level: 2 }), "", "control: a little more life reaches it");
+});
