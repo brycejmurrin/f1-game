@@ -1103,13 +1103,14 @@ const TrackDesigner = (function () {
     b.setAttribute("aria-controls", "td-pane-" + pane);
     b.tabIndex = -1;
     b.addEventListener("keydown", (e) => {
-      const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
-      if (!keys.includes(e.key)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const tabs = [ui.tabDesign, ui.tabLib, ui.tabHow];
       const at = tabs.indexOf(b);
       if (at < 0) return;
-      const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
-        : (at + ((e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1) + tabs.length) % tabs.length;
+      // Up/Down act as Left/Right.
+      const key = e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key;
+      const next = Dom.rovingStep(key, at, tabs.length);
+      if (next === null) return;
       e.preventDefault(); e.stopPropagation();
       const target = tabs[next];
       showPane(target.dataset.pane);

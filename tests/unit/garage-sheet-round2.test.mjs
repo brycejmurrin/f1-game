@@ -847,4 +847,8 @@ test("#16339: the garage tabs take all four arrows, wrap, jump on Home/End and k
       assert.deepEqual(seen, to === null ? [] : ["prevent", "stop"], `${key} on ${ids[i]}`);
     }
   }
+  // Alt/Ctrl/Meta+Arrow stays the browser's (Alt+Left is Back).
+  tabs()[0].onclick();
+  tabs()[0].onkeydown({ key: "ArrowLeft", altKey: true, preventDefault: () => assert.fail("swallowed Alt+Left"), stopPropagation() {} });
+  assert.equal(ids[on()], ids[0]);
 });

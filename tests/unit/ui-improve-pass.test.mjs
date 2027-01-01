@@ -735,8 +735,7 @@ test("garage categories implement one roving tab system", () => {
   assert.match(js, /\.tabIndex\s*=\s*csActiveCat\s*===\s*id\s*\?\s*0\s*:\s*-1/);
   assert.match(js, /setAttribute\(\s*"role"\s*,\s*"tabpanel"\s*\)/);
   assert.match(js, /setAttribute\(\s*"aria-labelledby"\s*,\s*csTabId\(\s*csActiveCat\s*\)\s*\)/);
-  for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"])
-    assert.match(js, new RegExp(`\\.key\\s*===\\s*"${key}"`));
+  // The six keys are pinned at runtime: garage-sheet-round2.test.mjs (#16339).
 });
 
 test("high-scale settings and Last Race retain useful local width", () => {

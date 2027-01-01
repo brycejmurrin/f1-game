@@ -175,6 +175,10 @@ test("#16339: the lighting tabs wrap on Left/Right, jump on Home/End and keep th
       assert.deepEqual(seen, to === null ? [] : ["prevent", "stop"], `${key} on tab ${i}`);
     }
   }
+  // Alt/Ctrl/Meta+Arrow stays the browser's (Alt+Left is Back).
+  tabs[0].onclick();
+  tabs[0].onkeydown({ key: "ArrowLeft", altKey: true, preventDefault: () => assert.fail("swallowed Alt+Left"), stopPropagation() {} });
+  assert.equal(on(), 0);
 });
 
 test("wetness announces Auto and help after reset, and precise entry retains focus in the row", () => {

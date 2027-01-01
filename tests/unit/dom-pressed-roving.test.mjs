@@ -185,9 +185,9 @@ test("source rule: each Dom.rovingStep caller hands over the event or checks the
 // written by hand. Lists of key names with no wrap (menu-nav's caret keys, apex-bridge's key roster) do not match.
 function handWrittenRows(text) {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
-  const KEYS = [/\bArrowLeft\b/, /\bArrowRight\b/, /\bHome\b/, /\bEnd\b/, / % /];
+  const KEYS = [/\bArrowLeft\b/, /\bArrowRight\b/, /\bHome\b/, /\bEnd\b/, /%/];
   return [...code.matchAll(/\bArrow(?:Left|Right)\b/g)].some((m) => {
-    const near = code.slice(m.index, m.index + 420);
+    const near = code.slice(Math.max(0, m.index - 250), m.index + 420);
     return KEYS.every((k) => k.test(near));
   });
 }
@@ -197,10 +197,6 @@ const HAND_WRITTEN_OK = {
   "js/camera/cam-picker.js": "a popup grid: a focus outside it starts at -1, and Escape is in the same chain",
   "js/data/hub.js": "the ring adds the menu and CLOSE buttons, and Home/End cover the tabs only",
   "js/ui/setting-row.js": "a radio group: Space and Enter pick, and Shift passes",
-  // The seven rows #16339 moves to the helper.
-  "js/audio/spotify.js": "#16339", "js/editor/designer.js": "#16339", "js/editor/scenery-panel.js": "#16339",
-  "js/garage/livery-design-editor.js": "#16339", "js/garage/setup-sheet.js": "#16339",
-  "js/lighting/tuner-panel.js": "#16339", "js/ui/settings-export-body.js": "#16339",
 };
 
 test("source rule: no js/ file writes its own arrow-key tab row; Dom.rovingStep is the one copy (#16339)", () => {
@@ -213,7 +209,8 @@ test("the hand-written row scan sees each shape the copies had, and passes the h
   const chain = 'if (e.key === "ArrowRight") n = (i + 1) % c; else if (e.key === "ArrowLeft") n = (i - 1 + c) % c; else if (e.key === "Home") n = 0; else if (e.key === "End") n = c - 1;';
   const table = 'const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: c - 1 }[e.key]; show((to + c) % c);';
   const list = 'if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return; n = (at + d + c) % c;';
-  for (const src of [chain, table, list]) assert.equal(handWrittenRows(src), true, src);
+  const tight = 'if(e.key==="Home")n=0;else if(e.key==="End")n=c-1;else if(e.key==="ArrowLeft")n=(i-1+c)%c;else if(e.key==="ArrowRight")n=(i+1)%c;';
+  for (const src of [chain, table, list, tight]) assert.equal(handWrittenRows(src), true, src);
   const mapped = 'const key = e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key; const n = Dom.rovingStep(key, at, c);';
   for (const src of [mapped, "const KEYS = { ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };", "// " + chain]) assert.equal(handWrittenRows(src), false, src);
 });

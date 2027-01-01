@@ -3148,4 +3148,8 @@ test("#16339: the player tabs wrap on Left/Right, jump on Home/End, move focus o
       assert.deepEqual(seen, to === null ? [] : ["prevent", "stop"], `${key} on ${tabs[i]}`);
     }
   }
+  // Alt/Ctrl/Meta+Arrow stays the browser's (Alt+Left is Back).
+  focused.length = 0;
+  element("sp-tab-library").keydown({ key: "ArrowLeft", altKey: true, preventDefault: () => assert.fail("swallowed Alt+Left"), stopPropagation() {} });
+  assert.deepEqual(focused, []);
 });
