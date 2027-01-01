@@ -161,7 +161,8 @@ test("baku: Turn 15 is the 30-40 m corner the real one is over 50-70 m of road (
 });
 
 // The radius over 24 m against the radius over 100 m; before the refit these measured 0.51-0.62.
-for (const [id, a, b] of [["istanbul", 2200, 2800], ["catalunya", 2740, 2900], ["catalunya", 4180, 4380], ["madrid", 4060, 4260]]) {
+for (const [id, a, b] of [["istanbul", 2200, 2800], ["catalunya", 2740, 2900], ["catalunya", 4180, 4380], ["madrid", 4060, 4260],
+  ["qatar", 1600, 1760], ["qatar", 3500, 3660], ["qatar", 3690, 3830]]) {
   test(`${id} ${a}-${b} m: no single point is far tighter than the corner around it (#16376)`, () => {
     const t = build(id), near = minRadius(t, a, b, 24), wide = minRadius(t, a, b, 100);
     assert.ok(near > 0.7 * wide, `${near.toFixed(1)} m over 24 m against ${wide.toFixed(1)} m over 100 m`);
@@ -193,8 +194,9 @@ test("baku: an AI car alone takes Turn 15 under 110 km/h (#16376)", { timeout: 3
   assert.ok(low < 110, `${low.toFixed(1)} km/h`);
 });
 
-// The speed an AI car alone loses inside each stretch; before the refit 32.8, 21.1, 20.1 and 18.3 km/h.
-for (const [id, limit, ...stretches] of [["istanbul", 4, [2200, 2800]], ["catalunya", 8, [2740, 2900], [4180, 4380]], ["madrid", 4, [4060, 4260]]]) {
+// The speed an AI car alone loses inside each stretch; before the refits 32.8, 21.1, 20.1 and 18.3 km/h, and at Qatar (#16490) 33.1, 50.6 and 38.6.
+for (const [id, limit, ...stretches] of [["istanbul", 4, [2200, 2800]], ["catalunya", 8, [2740, 2900], [4180, 4380]], ["madrid", 4, [4060, 4260]],
+  ["qatar", 8, [1600, 1730], [3440, 3600], [3680, 3800]]]) {
   test(`${id}: an AI car alone does not brake for one point in the road (#16376)`, { timeout: 300_000 }, async () => {
     const rows = await soloLap(id);
     for (const [a, b] of stretches) {
