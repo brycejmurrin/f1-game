@@ -1222,7 +1222,7 @@ function careerFitted(teamId) {
 // Career fits stay with the owned car. Free-play models have independent
 // builds in the existing parts namespace, including garage export and reset.
 // classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set. friend: startRace({friend}) to the next start or quit (netPlay is active only after the build, #14495).
-const garageBuild = { model: "", grid: null, friend: false, live: /** @type {any} */ (null), starting: () => garageBuild.friend && state === "count" && garageBuild.live?.() !== false, prepare() {
+const garageBuild = { model: "", grid: null, friend: false, live: /** @type {any} */ (null), starting: () => garageBuild.friend && state === "count" && garageBuild.live?.() !== false, online: () => garageBuild.starting() || netPlay.active(), prepare() {
   const d = drills?.active(); this.grid?.release();
   this.grid = player?.tyreBaseMods?.drive && !duelOn() && (!d || /aero|wake/.test(d.id)) ?
     raceModel()?.series?.start(cars, player, isChampionship() || !!d, isTimeTrial()) : null;
@@ -2803,6 +2803,7 @@ async function startRaceBody() {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }
 
+  if (paused && !garageBuild.online()) dropRaceWake();   // the room emptied under the rotate pause: a paused solo race may sleep (#16304)
   // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state. Not a friend race (NetPlay starts after this returns, so arm its hidden pump), unless its room emptied during the build (#14834).
   if (document.hidden) garageBuild.starting() || netPlay.active() ? platformSession.syncNetPump() : setPaused(true, "hidden-tab");
 }
@@ -4402,12 +4403,16 @@ function syncRotateBlocker(moveFocus) {
   // rotateBlockMql as well as the box: a DOM with no stylesheet (the node
   // game-vm harness) reads every display as shown, and would pause every race.
   if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
+  // A friend race runs on without the player: turning the phone releases the blocker's own pause. CONTROLS hides the
+  // blocker too, so it waits for that sheet to close, and never while the phone is still upright (#16304).
+  const helpOpen = body?.classList.contains("rotate-help-open");
+  if (!rotateBlockMql.matches && paused && rotatePauseOnly && !active && !helpOpen && garageBuild.online()) setPaused(false, "rotate-ok");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation. lt-open: a docked tool is up (#14772).
     const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
-    Screens.go("pausemenu", hide); if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
+    Screens.go("pausemenu", hide); if (!hide && !(helpOpen && garageBuild.online())) rotatePauseOnly = false;   // the card was seen: it is the player's pause now (under CONTROLS it was not)
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
   if (active && moveFocus) requestAnimationFrame(() => {
@@ -9562,7 +9567,7 @@ function setPaused(p, why) {
   if (paused !== !!p && typeof TouchButtonActions !== "undefined") TouchButtonActions.cancelAll();
   paused = p; GameAudio.resetReplayScrub(); replayBuf.onPause(!!p); // REPLAY overlay while paused
   if (p) drills?.guide()?.hide();
-  if (!netPlay.active()) { if (p) dropRaceWake(); else holdRaceWake(); UiExperience.resumeArm(G, !p && why !== "restart" && state === "race" && !realRace.isWatch()); }   // a paused screen may sleep; a networked race runs on under the card, and never holds for a resume countdown
+  if (!netPlay.active()) { if (p && !garageBuild.starting()) dropRaceWake(); else holdRaceWake(); UiExperience.resumeArm(G, !p && why !== "restart" && state === "race" && !realRace.isWatch()); }   // a paused screen may sleep; a networked race runs on under the card, and never holds for a resume countdown
   if (!p) {
     closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode();
     // closeSettings disarms key/pad slots AND the wheel wizard (beginAxisCapture
@@ -9812,7 +9817,7 @@ function scheduleGfxResize() { scheduleGfxResize._raf ||= requestAnimationFrame(
 lastFrame = performance.now();
 XrBoot.bind({ gfx, tickBody, windowTick: tick, getCamMode: () => camMode,
   setCamMode: (i, opts) => { if (typeof setCamMode === "function") setCamMode(i, opts); },
-  pause: (why) => { if (!netPlay.active()) setPaused(true, why); } });   // headset menu / session end: the document stays visible, so no visibilitychange pause
+  pause: (why) => { if (!garageBuild.online()) setPaused(true, why); } });   // headset menu / session end: the document stays visible, so no visibilitychange pause
 XrBoot.mountUi();
 XrBoot.afterTick(tick);
 
