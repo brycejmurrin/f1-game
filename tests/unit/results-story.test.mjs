@@ -172,9 +172,9 @@ test("no screen draws a team's raw body colour", () => {
     "js/ui/loading-screen.js", "js/career/experience.js", "js/career/career-ui.js", "js/career/career-setup-ui.js",
     "js/net/lobby-roster.js", "js/race/replay-broadcast.js", "js/race/real-replay.js",
     "js/data/live.js", "js/data/standings.js", "js/data/tab-utils.js", "js/data/telemetry-model.js"];
-  // `<team>.color` under any name these files give a team; `.color2` is a swatch's second paint and may stay.
+  // `<team>.color` under any name these files give a team; a swatch's border is its second paint and may stay.
   const RAW = /\b(?:\w*[tT]eam|t|c|car)(?:\?\.|\.)color\b(?!\s*\)?\s*(?:\?|return))/;
-  const hits = SCREENS.flatMap((f) => read(f).split("\n").map((l, i) => [l.replace(/\/\/.*$/, "").replace(/\w+\.color2 \|\| \w+\.color\b/g, ""), `${f}:${i + 1}`])
+  const hits = SCREENS.flatMap((f) => read(f).split("\n").map((l, i) => [l.replace(/\/\/.*$/, "").replace(/\.style\.borderColor = .*/, ""), `${f}:${i + 1}`])
     .filter(([l]) => RAW.test(l)).map(([l, at]) => at + " " + l.trim()));
   if (/\bcolour: c\.color\b/.test(gameSource())) hits.push("js/game.js: the loading grid");
   assert.deepEqual(hits, []);
