@@ -430,6 +430,9 @@ const NetNostr = (function () {
         if (hosting) {
           // An answer. Hand it over; the room stays open for more joiners.
           if (onJoiner) {
+            // The host code window is for nobody joining (#1061). Once somebody
+            // answered, stop it — same as lobby stopCodeWait (#16305).
+            clearExpire();
             Promise.resolve().then(() => onJoiner(null, text))
               .catch((e) => { Log.warn("net", "nostr joiner answer handler failed:", e && e.message); });
             return;

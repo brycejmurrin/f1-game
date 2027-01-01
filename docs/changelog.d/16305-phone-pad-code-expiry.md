@@ -1,0 +1,1 @@
+Fixed: pairing your phone just before the room code expired no longer shows “code expired” and rejects the phone as it connects.
