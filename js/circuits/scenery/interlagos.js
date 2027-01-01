@@ -181,20 +181,28 @@
           center: vadd(a.c, a.u, (backH + 6.4) / 2),
           size: [16, backH + 6.4, len + 3], basis: b,
         }, (stage) => {
+          // The GP's Setor A on the Subida is an open concrete terrace.
+          // Preserve its open skyline. Two aisles interrupt the crowd and
+          // climb to the rear rail. Distances here are in the stand frame.
+          const aisles = opts.subida ? [-1.5 * pitch, 1.5 * pitch] : [];
+          const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, IN * x), a.u, y), a.t, z);
           stage._mat = MAT.CONCRETE;
           for (let t = 0; t < rows; t++) {
             const lat = IN * (5.6 - t * 1.28), y = t * 1.12;
-            seat.box(stage, vadd(vadd(a.c, a.r, lat), a.u, y), [1.28, 1.12, len],
+            seat.box(stage, vadd(vadd(a.c, a.r, lat), a.u, opts.subida ? 0 : y),
+              [1.28, opts.subida ? y + 1.12 : 1.12, len],
               CONC_WORN[t % CONC_WORN.length], b);
             // Fibre-cement bench capping — the only "seat" a terrace here has.
             seat.box(stage, vadd(vadd(a.c, a.r, lat), a.u, y + 1.12), [1.05, 0.22, len - 1.2],
               (t % 2) ? [0.78, 0.75, 0.68] : [0.74, 0.71, 0.64], b);
             stage._mat = MAT.FABRIC;
             for (let j = 0; j * 0.82 < len - 2; j++) {
+              const z = -len / 2 + 1.2 + j * 0.82;
+              if (aisles.some((centre) => Math.abs(z - centre) < 1.45)) continue;
               const h2 = hash(k * 23 + t * 61 + j * 19);
               if (h2 < 0.30) continue;          // a famously full house
               seat.box(stage,
-                vadd(vadd(vadd(a.c, a.r, lat), a.t, -len / 2 + 1.2 + j * 0.82), a.u, y + 1.34),
+                vadd(vadd(vadd(a.c, a.r, lat), a.t, z), a.u, y + 1.34),
                 [0.5, 0.92, 0.42], crowdCols[Math.floor(h2 * 61) % crowdCols.length], b);
             }
             stage._mat = MAT.CONCRETE;
@@ -231,7 +239,62 @@
           }
           // Wave-4: yellow/green Brazilian fascia on the front rail (Sector M /
           // Curva 1 identity — research: packed yellow-green crowd terraces).
-          if (opts.brFlag) {
+          if (opts.subida) {
+            // Place the colours on the actual barrier. The old stripes
+            // at half the terrace height obscured the first seating bank.
+            for (let i = 0; i < bays; i++) {
+              const z = (i - (bays - 1) / 2) * pitch;
+              addBox(stage, at(6.30, 0.86, z), [0.10, 0.59, pitch - 0.06],
+                i % 3 === 1 ? RAIL_Y : RAIL_G, b);
+            }
+            const run = (rows - 1) * 1.28, rise = (rows - 1) * 1.12;
+            const span = Math.hypot(run, rise), c = run / span, h = rise / span;
+            const slope = [a.r.map((v,i) => c*v - IN*h*a.u[i]),
+              a.u.map((v,i) => c*v + IN*h*a.r[i]), a.t];
+            for (const z of aisles) {
+              stage._mat = MAT.CONCRETE;
+              // Use the existing bench as the fourth landing per group.
+              for (let t = 0; t < rows - 1; t++) {
+                for (let j = 1; j <= 3; j++) {
+                  const x = 6.24 - t * 1.28 - (j + 0.5) * 0.32;
+                  seat.box(stage, at(x, 1.34 + t * 1.12, z),
+                    [0.32, 0.28 * j, 2.28], [0.88, 0.80, 0.52], b);
+                }
+              }
+              stage._mat = MAT.METAL;
+              for (const end of [-1, 1]) {
+                const edge = z + end * 1.13;
+                for (let t = 0; t < rows; t += 2)
+                  seat.box(stage, at(6.04 - t * 1.28, 1.34 + t * 1.12, edge),
+                    [0.10, 1.07, 0.10], RAIL_G, b);
+                addBox(stage, at(6.04 - run / 2, 2.39 + rise / 2, edge),
+                  [span + 0.18, 0.10, 0.11], RAIL_Y, slope);
+              }
+            }
+            const rear = 5.10 - run, deck = rows * 1.12 + 0.22;
+            for (let j = 0; j <= 2*bays; j++)
+              seat.box(stage, at(rear, deck, (j - bays) * (len - 1.6) / (2*bays)),
+                [0.12, 1.16, 0.12], RAIL_G, b);
+            for (const dy of [0.55, 1.13])
+              addBox(stage, at(rear, deck + dy, 0), [0.12, 0.10, len - 1.4], RAIL_G, b);
+            // Close both open ends of Setor A. Each sloping guard has a
+            // deep painted concrete cheek below the posts. Keep the rear
+            // returns on the last bench so the skyline stays uncovered.
+            for (const edge of [-len / 2 + 0.8, len / 2 - 0.8]) {
+              stage._mat = MAT.CONCRETE;
+              addBox(stage, at(5.6 - run / 2, 1.28 + rise / 2, edge),
+                [span + 1.05, 0.80, 0.30], RAIL_G, slope);
+              stage._mat = MAT.METAL;
+              for (let t = 0; t < rows; t += 2)
+                seat.box(stage, at(5.6 - t * 1.28, 1.62 + t * 1.12, edge),
+                  [0.13, 1.05, 0.13], RAIL_G, b);
+              for (const dy of [2.10, 2.64])
+                addBox(stage, at(5.6 - run / 2, dy + rise / 2, edge),
+                  [span + 0.14, 0.11, 0.12], RAIL_Y, slope);
+              addBox(stage, at(rear + 0.25, deck + 1.13, edge),
+                [0.52, 0.13, 0.14], RAIL_G, b);
+            }
+          } else if (opts.brFlag) {
             stage._mat = MAT.METAL;
             addBox(stage, vadd(vadd(a.c, a.r, IN * 5.4), a.u, backH * 0.55),
               [0.28, 1.1, len * 0.92], RAIL_Y, b);
@@ -818,6 +881,44 @@
           modelGroup(`interlagos-skyline-core-${i}`, {
             center: vadd(a.c, a.u, h / 2), size: [dp + 6, h + 6, w + 6], basis: b,
           }, (stage) => {
+            // Two apartment blocks face different strands of the folded
+            // circuit. Set back the first, whose near corner previously
+            // cut into Setor A. Leave the registered skyline unchanged.
+            if (i === 0 || i === 3) {
+              const subida = i === 0, face = subida ? 1 : -1;
+              const depth = subida ? dp - 1.8 : dp, width = subida ? w - 2.2 : w;
+              const base = subida ? vadd(a.c, a.r, -2.15) : a.c;
+              const at = (x, y, z) => vadd(vadd(vadd(base, a.r, face * x), a.u, y), a.t, z);
+              const edge = depth / 2;
+              stage._mat = MAT.CONCRETE;
+              addBox(stage, at(0, h / 2, 0), [depth, h, width], HAZE[i], b);
+              // Long horizontal concrete brises over recessed blue-green
+              // ribbons on the climb. The second block turns its loggias
+              // around the corner and carries a tall ochre stair core.
+              const glass = subida ? [0.21, 0.34, 0.39] : [0.25, 0.33, 0.43];
+              for (let y = 8; y < h - 4; y += 7.5) {
+                stage._mat = MAT.GLASS;
+                addBox(stage, at(edge + 0.08, y, -width * 0.08),
+                  [0.32, 3.9, width * 0.79], glass, b);
+                if (subida) {
+                  stage._mat = MAT.CONCRETE;
+                  addBox(stage, at(edge + 0.48, y + 2.12, -width * 0.08),
+                    [1.24, 0.42, width * 0.83], [0.83, 0.80, 0.72], b);
+                } else {
+                  addBox(stage, at(depth * 0.13, y, -width / 2 - 0.10),
+                    [depth * 0.69, 3.9, 0.35], glass, b);
+                }
+              }
+              stage._mat = MAT.CONCRETE;
+              addBox(stage, at(edge - 0.45, h / 2 + 1.2, width * 0.41),
+                [2.3, h + 2.4, width * 0.16], subida ? [0.85, 0.82, 0.72] : [0.79, 0.47, 0.27], b);
+              addBox(stage, at(0, h + 0.26, 0), [depth + 1.4, 0.55, width + 0.7],
+                [0.76, 0.74, 0.68], b);
+              addBox(stage, at(-1, h + 1.72, -width * 0.14),
+                [depth * 0.52, 2.5, width * 0.45], [0.39, 0.42, 0.46], b);
+              stage._mat = 0;
+              return;
+            }
             stage._mat = MAT.CONCRETE;
             addBox(stage, vadd(a.c, a.u, h / 2), [dp, h, w], HAZE[i % HAZE.length], b);
             // Same proud-attach as favela cores — dp*0.48 + 0.2 is flush with
@@ -879,7 +980,7 @@
       // under the road (hull y -13.5 +/- 6.4 against a road at -5.7) and its
       // far end in the rising bank: it never showed, and was 100+ of the
       // circuit's buried prims. 0.875-0.895 is level with the road to 20 m.
-      arquibancada("interlagos-arq-subida", 0.885, -1, 16, 6, { rows: 7, roof: false, brFlag: true });
+      arquibancada("interlagos-arq-subida", 0.885, -1, 16, 6, { rows: 7, roof: false, subida: true });
       crowdBank(0.830, -1, 30, 56, 6);
       // (crowdBank 0.845/-1 gap 30 and 0.860/-1 gap 28 removed 2026-11-10:
       // footprint-rejected on every build — they never drew.)

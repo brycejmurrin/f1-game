@@ -8,7 +8,7 @@
   function (api) {
       const { K, lapBounds, out, MAT, pyMin, place, addBox, seat,
         anchor, onTrack, hash, vadd, building, motorhome, tower, grandstandEx, billboard,
-        gantry, palm, bush, hedge, addCyl, addCone, addFrustum,
+        gantry, palm, bush, hedge, addCyl, addCone, addFrustum, addPrism,
         fence, guardrail, tyreWall, marshalPost, wall, along, recordBarrier,
         cityFront, backdrop, mountain, ferrisWheel, landmarkKit,
         modelGroup, overheadSpan, waterSurface, waterBand, groundPatch, circuitKit,
@@ -204,12 +204,48 @@
         modelGroup("abudhabi:pit-exit-tunnel-portal", {
           center: vadd(a.c, a.u, 3.5), size: [14, 7, 8], basis: b,
         }, (stage) => {
+          // A recessed mouth facing +t. Separate piers leave a real opening
+          // under the header, with shadow at the rear of the short bore.
+          const at = (r, y, t) => vadd(vadd(vadd(a.c, a.r, r), a.u, y), a.t, t);
           stage._mat = MAT.CONCRETE;
-          // Portal headwall — the pit lane road disappears into this mass
-          addBox(stage, vadd(a.c, a.u, 3.5), [14, 7, 8], [0.30, 0.30, 0.32], b);
+          addBox(stage, at(0, 6.25, -0.14), [14, 1.5, 7.72], PAVED, b);
+          for (const side of [-1, 1]) {
+            addBox(stage, at(side * 6, 2.75, -0.12), [2, 5.5, 7.76], STEEL, b);
+            addBox(stage, at(side * 4.78, 0.43, 0.14), [0.48, 0.68, 7.4], GLASS_FRIT, b);
+            addBox(stage, at(side * 5.22, 2.73, 3.8), [0.48, 5.46, 0.34], WIN, b);
+            addBox(stage, at(side * 4.96, 1.5, 0.1), [0.12, 0.44, 7.32], WRAPS.wraps[0], b);
+          }
           stage._mat = 0;
-          addBox(stage, vadd(vadd(a.c, a.u, 2.6), a.t, 1.25), [10, 5.5, 5.7],
-            [0.02, 0.02, 0.03], b);
+          addBox(stage, at(0, 2.76, -3.83), [10, 5.48, 0.34], [0.02, 0.03, 0.05], b);
+          addBox(stage, at(0, 0.24, 0.16), [9.94, 0.48, 7.64], DARK, b);
+          stage._mat = MAT.METAL;
+          for (const t of [-1.5, 1.25]) {
+            addBox(stage, at(0, 5.36, t), [10.1, 0.36, 0.46], STEEL_DK, b);
+          }
+          addBox(stage, at(0, 6.28, 3.81), [13.84, 0.78, 0.32], WRAPS.wraps[0], b);
+          // Hazard stripes face the approach and point away from the opening.
+          for (const side of [-1, 1]) {
+            const stripe = a.r.map((v, i) => 0.8 * v + side * 0.6 * a.u[i]);
+            const cross = a.u.map((v, i) => 0.8 * v - side * 0.6 * a.r[i]);
+            addBox(stage, at(side * 5.22, 1.47, 3.953), [0.5, 2.72, 0.05], STEEL_DK, b);
+            for (let i = 0; i < 5; i++) {
+              addBox(stage, at(side * 5.22, 0.43 + i * 0.52, 3.979),
+                [0.46, 0.22, 0.036], [0.98, 0.68, 0.12], [stripe, cross, a.t]);
+            }
+            // Tubular rail on the existing curb, outside the clear lane.
+            for (const t of [-3, 0, 3.42]) {
+              addBox(stage, at(side * 4.73, 1.13, t), [0.1, 0.8, 0.1], STEEL_DK, b);
+            }
+            addBox(stage, at(side * 4.73, 1.51, 0.2), [0.14, 0.14, 6.64], GLASS_FRIT, b);
+          }
+          addBox(stage, at(0, 0.493, 3.6), [8.96, 0.04, 0.28], GLASS_FRIT, b);
+          // Recessed utilities cabinet with a louvred door on the outer pier.
+          addBox(stage, at(6.2, 1.58, 3.81), [1.04, 1.68, 0.25], STEEL_DK, b);
+          addBox(stage, at(6.2, 1.58, 3.934), [0.9, 1.54, 0.054], GLASS_FRIT, b);
+          for (let i = 0; i < 4; i++) {
+            addBox(stage, at(6.2, 1.02 + i * 0.13, 3.965), [0.68, 0.054, 0.046], STEEL, b);
+          }
+          stage._mat = 0;
         }, { required: true });
         groundPatch(tk, 1, 6, [20, 0.5, 16], [0.16, 0.16, 0.18],
           { id: "abudhabi:pit-exit-trench", samples: 6 });
@@ -321,12 +357,26 @@
               const rOff = (i % 3) * 6;
               const hc = vadd(vadd(waterline, alongDock, tOff), acrossDock, rOff);
               const big = (i % 5 === 0) ? 1.3 : (i % 2 === 0 ? 1.05 : 0.85);
-              addBox(stage, vadd(hc, up, 0.8 * big), [4.0 * big, 2.0 * big, 10 * big],
-                [0.94, 0.95, 0.96], b0);
+              // A shallow V in profile lifts both ends out of the water.
+              // The deck closes its open top and overhangs the dark wheelhouse.
+              const boat = (y, z) => vadd(vadd(hc, up, y * big), alongDock, z * big);
+              stage._mat = 0;
+              addPrism(stage, boat(1.2, 0), [10 * big, 1.4 * big, 4 * big],
+                [0.94, 0.95, 0.96], [alongDock, [0, -1, 0], acrossDock]);
+              addBox(stage, boat(1.3, 0), [4.2 * big, 0.28 * big, 10.2 * big],
+                [0.92, 0.86, 0.73], b0);
+              stage._mat = MAT.GLASS;
+              // A raked windscreen set aft of the bow, and a flying
+              // bridge on the two large yachts. Leave each mast on its axis.
+              addPrism(stage, boat(1.4, -0.45), [5.7 * big, 1.24 * big, 3.28 * big],
+                [0.12, 0.24, 0.32], [alongDock, up, acrossDock]);
+              stage._mat = 0;
+              if (big > 1.2) {
+                addBox(stage, boat(2.53, -0.45), [3.56 * big, 0.24 * big, 4.4 * big],
+                  [0.96, 0.96, 0.94], b0);
+              }
               seat.cyl(stage, vadd(hc, up, 1.8 * big), 0.16, 10 * big,
                 [0.86, 0.88, 0.92], 4, b0);
-              addBox(stage, vadd(hc, up, 0.35), [4.4 * big, 0.3, 10.5 * big],
-                [1.0, 0.85, 0.50], b0);
             }
             for (let i = 0; i < 5; i++) {
               const p = vadd(waterline, alongDock, (i - 2) * 16);
@@ -407,29 +457,64 @@
           const b = [a.r, a.u, a.t];
           const towerBody = (stage) => {
             stage._mat = MAT.GLASS;
-            addFrustum(stage, a.c, 18, 14, H, [0.10, 0.11, 0.16], 8, b);
+            addFrustum(stage, a.c, 18, 14, H, [0.13, 0.22, 0.29], 8, b);
             addBox(stage, vadd(a.c, a.u, 5), [26, 10, 34], [0.08, 0.09, 0.13], b);
             stage._mat = 0;
             addBox(stage, vadd(a.c, a.u, 1.2), [28, 2.8, 36], [1.0, 0.80, 0.44], b);
             addCyl(stage, vadd(a.c, a.u, 0.12), 14, 0.22, POOL, 10, b);
-            stage._mat = MAT.GLASS;
-            for (let fl = 0; fl < 5; fl++) {
-              const fy = 16 + fl * 15;
-              addBox(stage, vadd(a.c, a.u, fy), [24, 3.5, 32], (fl % 2 === 0) ? WIN_EMI : WIN_WARM, b);
-            }
+            // A continuous steel diamond lattice over the recessed glazing.
+            // Share each octagon corner between faces and successive storeys.
+            const radius = (y) => 18 - 4 * y / H;
+            const radial = (j) => {
+              const angle = j * Math.PI / 4;
+              return a.r.map((r, i) => r * Math.cos(angle) + a.t[i] * Math.sin(angle));
+            };
+            const corner = (j, y) => vadd(vadd(a.c, a.u, y), radial(j), radius(y));
+            const slope = 4 * Math.cos(Math.PI / 8) / H;
+            const brace = (p, q, normal) => {
+              const delta = q.map((v, i) => v - p[i]);
+              const length = Math.hypot(...delta);
+              const along = delta.map((v) => v / length);
+              const across = normal.map((_, i) => {
+                const j = (i + 1) % 3, k = (i + 2) % 3;
+                return normal[j] * along[k] - normal[k] * along[j];
+              });
+              // The prism's open back seats just inside the glass face.
+              const mid = vadd(vadd(p, delta, 0.5), normal, -0.04);
+              addPrism(stage, mid, [0.88, 0.42, length + 0.18], GLASS_FRIT, [across, normal, along]);
+            };
             stage._mat = MAT.METAL;
-            // Denser colour-cycle LED gridshell skin on the track-facing facade.
-            for (let gy = 0; gy < 8; gy++) {
-              for (let gz = 0; gz < 3; gz++) {
-                const cc = vadd(vadd(a.c, a.u, 14 + gy * 10), a.t, (gz - 1) * 6);
-                const col = LED_CYCLE[(gy + gz + (side > 0 ? 1 : 0)) % 3];
-                addBox(stage, vadd(cc, a.r, -side * 12), [0.55, 3.6, 4.5], col, b);
+            const bays = 6, floorY = (i) => 10.6 + (H - 12.6) * i / bays;
+            for (let j = 0; j < 8; j++) {
+              const normal = radial(j + 0.5).map((v, i) => (v + a.u[i] * slope) / Math.hypot(1, slope));
+              for (let i = 0; i < bays; i++) {
+                const lo = floorY(i), hi = floorY(i + 1);
+                brace(corner(j, lo), corner(j + 1, hi), normal);
+                brace(corner(j + 1, lo), corner(j, hi), normal);
               }
             }
+            // Wrap the slab edges back into the shaft, including the soffits
+            // visible from below. Keep the entire envelope inside the base.
+            for (let i = 0; i <= bays; i++) {
+              const y = floorY(i), rim = Math.min(18, radius(y) + 1.15);
+              addFrustum(stage, vadd(a.c, a.u, y - 0.54), radius(y - 0.54), rim, 0.54, STEEL, 8, b);
+              addFrustum(stage, vadd(a.c, a.u, y), rim, radius(y + 0.42), 0.42, GLASS_FRIT, 8, b);
+            }
+            addCyl(stage, vadd(a.c, a.u, H - 0.1), 14.2, 0.6, GLASS_FRIT, 8, b);
+            // Glazed rooftop lounge under two folded sunshades. A lower
+            // awning at each end shelters the marina-facing arrival terrace.
+            stage._mat = MAT.GLASS;
+            addBox(stage, vadd(a.c, a.u, H + 1.8), [17, 3.2, 19], [0.10, 0.20, 0.28], b);
+            stage._mat = MAT.METAL;
+            addBox(stage, vadd(a.c, a.u, H + 3.53), [21, 0.46, 23], GLASS_FRIT, b);
+            for (const end of [-1, 1]) {
+              const roof = vadd(vadd(a.c, a.u, H + 3.7), a.t, end * 6.6);
+              addPrism(stage, roof, [20.8, 2.8, 9.4], [0.89, 0.92, 0.91], b);
+              const porch = vadd(vadd(a.c, a.u, 7.5), a.t, end * 16.7);
+              addPrism(stage, porch, [2.1, 2.25, 24], GLASS_FRIT, [a.u, a.t.map((v) => end * v), a.r]);
+            }
             stage._mat = 0;
-            addBox(stage, vadd(a.c, a.u, H + 1.7), [16, 3.5, 20], [1.0, 0.98, 0.88], b);
             addBox(stage, vadd(a.c, a.u, H + 5.5), [4, 5, 4], LED_MAG, b);
-            addBox(stage, vadd(a.c, a.u, H - 1.5), [28, 1.5, 38], [1.0, 0.88, 0.38], b);
           };
           if (side < 0) {
             modelGroup("yas-hotel-left-tower", {
@@ -585,26 +670,25 @@
           }, (stage) => {
             const rows = 7, cols = 4;
             stage._mat = MAT.METAL;
+            // Each horizontal or vertical rail is continuous. Per-cell boxes
+            // put redundant end caps inside the node housings at every join.
+            const span = (cols - 1) * 6.5, height = (rows - 1) * 5.2;
             for (let row = 0; row < rows; row++) {
-              for (let col = 0; col < cols; col++) {
-                const node = vadd(vadd(aLeg.c, aLeg.u, 5 + row * 5.2), aLeg.t, (col - 1.5) * 6.5);
-                if (col > 0) {
-                  const prev = vadd(vadd(aLeg.c, aLeg.u, 5 + row * 5.2), aLeg.t, (col - 2.5) * 6.5);
-                  const mid = [(prev[0] + node[0]) / 2, (prev[1] + node[1]) / 2, (prev[2] + node[2]) / 2];
-                  addBox(stage, mid, [0.22, 0.22, 6.5], STEEL_DK, bLeg);
-                }
-                if (row > 0) {
-                  const below = vadd(vadd(aLeg.c, aLeg.u, 5 + (row - 1) * 5.2), aLeg.t, (col - 1.5) * 6.5);
-                  const mid = [(below[0] + node[0]) / 2, (below[1] + node[1]) / 2, (below[2] + node[2]) / 2];
-                  addBox(stage, mid, [0.22, 5.2, 0.22], STEEL_DK, bLeg);
-                }
-              }
+              const center = vadd(aLeg.c, aLeg.u, 5 + row * 5.2);
+              addBox(stage, center, [0.22, 0.22, span], STEEL_DK, bLeg);
+            }
+            for (let col = 0; col < cols; col++) {
+              const center = vadd(vadd(aLeg.c, aLeg.u, 5 + height / 2), aLeg.t, (col - 1.5) * 6.5);
+              addBox(stage, center, [0.22, height, 0.22], STEEL_DK, bLeg);
             }
             stage._mat = MAT.GLASS;
             for (let row = 0; row < rows - 1; row++) {
               for (let col = 0; col < cols - 1; col++) {
                 const c0 = vadd(vadd(aLeg.c, aLeg.u, 5 + row * 5.2 + 2.6), aLeg.t, (col - 1) * 6.5);
-                addBox(stage, c0, [0.14, 4.8, 5.8], fritTint(LED_CYCLE[(row + col) % 3]), bLeg);
+                // The veil is inside the left tower envelope. Fold each
+                // road-facing panel, keeping the rear open towards the core.
+                addPrism(stage, vadd(c0, aLeg.r, -0.07), [5.8, 0.14, 4.8],
+                  fritTint(LED_CYCLE[(row + col) % 3]), [aLeg.t, aLeg.r, aLeg.u]);
               }
             }
             stage._mat = MAT.METAL;
@@ -687,8 +771,10 @@
       // flatter ground further out (gap 16) and use a bleacher rake that
       // follows groundYAt rather than a banked shell.
       if (typeof bleacher === "function") {
+        // Span the Marsa bank with longer plank runs. Retain all seven
+        // rakes, the crest rail, the existing footprint and crowd density.
         bleacher(0.808, 0.848, -1, 16, {
-          rows: 7, rise: 0.72, setback: 1.0, step: 14, density: 0.55,
+          rows: 7, rise: 0.72, setback: 1.0, step: 20, density: 0.55,
           frameCol: [0.70, 0.68, 0.62], plankCol: [0.78, 0.72, 0.58],
         });
       } else {
