@@ -1,0 +1,1 @@
+Improved: Silverstone's Wing and control tower, Zandvoort's bolted stands, Ferris wheel and water tower, and the big bull and pit building at the Red Bull Ring are drawn in more detail instead of plain boxes.
