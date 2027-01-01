@@ -643,6 +643,68 @@ function camPresetChipGeometry() {
   };
 }
 
+function camChipLabelVisibility() {
+  const chips = [...document.querySelectorAll("#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn")];
+  const parseRgb = (value) => {
+    const m = String(value).match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+    if (!m) return null;
+    return { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] };
+  };
+  const bgOf = (el) => {
+    let node = el;
+    while (node && node.nodeType === 1) {
+      const c = parseRgb(getComputedStyle(node).backgroundColor);
+      if (c && c.a > 0.05) return getComputedStyle(node).backgroundColor;
+      node = node.parentElement;
+    }
+    return getComputedStyle(document.body).backgroundColor;
+  };
+  const clips = (node) => {
+    const cs = getComputedStyle(node);
+    return [cs.overflow, cs.overflowX, cs.overflowY].some((v) => v && v !== "visible");
+  };
+  return chips.map((el) => {
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const label = el.textContent.trim().replace(/\s+/g, " ");
+    const chip = el.getBoundingClientRect();
+    if (!label) {
+      return { label, ok: false, reason: "empty-label" };
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    const inside = (outer, inner, pad = 1) =>
+      inner.left >= outer.left - pad && inner.right <= outer.right + pad &&
+      inner.top >= outer.top - pad && inner.bottom <= outer.bottom + pad;
+    const clippedBy = [];
+    let anc = el;
+    while (anc) {
+      if (clips(anc) && !inside(anc.getBoundingClientRect(), text)) clippedBy.push(anc.id || anc.className);
+      anc = anc.parentElement;
+    }
+    const cx = (text.left + text.right) / 2;
+    const cy = (text.top + text.bottom) / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    const color = getComputedStyle(el).color;
+    const background = bgOf(el);
+    const ok = text.width > 0 && text.height > 0 &&
+      inside(chip, text) && clippedBy.length === 0 &&
+      hit === el &&
+      color !== background;
+    return {
+      label,
+      ok,
+      textW: Math.round(text.width * 10) / 10,
+      textH: Math.round(text.height * 10) / 10,
+      insideChip: inside(chip, text),
+      clippedBy,
+      hit: hit ? (hit.id || hit.tagName) : null,
+      color,
+      background,
+    };
+  });
+}
+
 async function openLtAtmosphere(page) {
   await page.evaluate(() => {
     const tools = document.querySelector("#lighting-inner > .ew-tools");
@@ -711,6 +773,11 @@ test.describe("#16352 phone landscape-852x393", () => {
       expect(c.singleLine, c.label).toBe(true);
       expect(c.inPanel, c.label).toBe(true);
     }
+    const labels = await page.evaluate(camChipLabelVisibility);
+    expect(labels.length, "every preset and copy chip").toBeGreaterThan(0);
+    for (const row of labels) {
+      expect(row.ok, JSON.stringify(row)).toBe(true);
+    }
     await page.screenshot({ path: galleryPath("16352", "after-cameratuner-presets__bryce-standalone.png") });
   });
 });
@@ -763,6 +830,11 @@ test.describe("#16352 phone portrait-393x852", () => {
       expect(c.tapOk, `${c.label} painted floor >= ${data.tapPx}`).toBe(true);
       expect(c.singleLine, c.label).toBe(true);
       expect(c.inPanel, c.label).toBe(true);
+    }
+    const labels = await page.evaluate(camChipLabelVisibility);
+    expect(labels.length, "every preset and copy chip").toBeGreaterThan(0);
+    for (const row of labels) {
+      expect(row.ok, JSON.stringify(row)).toBe(true);
     }
     await page.screenshot({ path: galleryPath("16352", "after-cameratuner-presets__bryce-portrait.png") });
   });
