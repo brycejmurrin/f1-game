@@ -16,6 +16,7 @@ const MirrorPass = (function () {
   const AFT = { rear: 1, reverse: 1 };
   const H_FOV = 56 * Math.PI / 180;   // horizontal; the vertical follows the rect's aspect
   const NEAR = 0.5, FAR = 700;
+  const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
   // QUALITY LADDER. The mirror is never hidden for performance — a player
   // with MIRROR on and GRAPHICS: LOW (PerfGov tier 4) saw no mirror at all
   // under the first rule — it steps down instead:
@@ -423,8 +424,8 @@ const MirrorPass = (function () {
       const cS = pa.cS, cX = pa.cX;
       Tracks.sample(track, cS, _smp);
       const t = _smp.t, r = _smp.r;
-      let l = Math.hypot(t[0], t[1], t[2]) || 1; t[0] /= l; t[1] /= l; t[2] /= l;
-      l = Math.hypot(r[0], r[1], r[2]) || 1; r[0] /= l; r[1] /= l; r[2] /= l;
+      let l = len3(t[0], t[1], t[2]) || 1; t[0] /= l; t[1] /= l; t[2] /= l;
+      l = len3(r[0], r[1], r[2]) || 1; r[0] /= l; r[1] /= l; r[2] /= l;
       const rp = renderPosOf(c);
       const bank = Tracks.banking(track, cS, cX, _bank);
       _P[0] = rp.world ? rp.x : _smp.p[0] + r[0] * cX;

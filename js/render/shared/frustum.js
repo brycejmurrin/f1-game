@@ -9,8 +9,10 @@
 
 const Frustum = (function () {
 
+  const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
+
   function setPlane(p, a, b, c, d) {
-    const inv = 1 / (Math.hypot(a, b, c) || 1);
+    const inv = 1 / (len3(a, b, c) || 1);
     p[0] = a * inv; p[1] = b * inv; p[2] = c * inv; p[3] = d * inv;
   }
 
@@ -106,7 +108,7 @@ const Frustum = (function () {
         if (x < x0) x0 = x; if (x > x1) x1 = x;
         if (y < y0) y0 = y; if (y > y1) y1 = y;
         if (z < z0) z0 = z; if (z > z1) z1 = z;
-        const d = Math.hypot(x, y, z);
+        const d = len3(x, y, z);
         if (d > reach) reach = d;
       }
       if (x1 >= x0) {
@@ -128,9 +130,9 @@ const Frustum = (function () {
       // Row lengths give sphere support on each world axis, including shear
       // from a nonuniformly scaled parent followed by a rotated child.
       const axis = m1 === 0 && m2 === 0 && m4 === 0 && m6 === 0 && m8 === 0 && m9 === 0;
-      const rx = reach * (axis ? Math.abs(m0) : Math.hypot(m0, m4, m8));
-      const ry = reach * (axis ? Math.abs(m5) : Math.hypot(m1, m5, m9));
-      const rz = reach * (axis ? Math.abs(m10) : Math.hypot(m2, m6, m10));
+      const rx = reach * (axis ? Math.abs(m0) : len3(m0, m4, m8));
+      const ry = reach * (axis ? Math.abs(m5) : len3(m1, m5, m9));
+      const rz = reach * (axis ? Math.abs(m10) : len3(m2, m6, m10));
       let x0 = x - rx, x1 = x + rx, y0 = y - ry, y1 = y + ry, z0 = z - rz, z1 = z + rz;
       if (tight) {
         const wx = m0 * cx + m4 * cy + m8 * cz + x;
