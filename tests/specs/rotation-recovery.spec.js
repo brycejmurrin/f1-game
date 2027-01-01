@@ -99,6 +99,9 @@ test("a gamepad routes to the blocker's buttons, not the car", async ({ page }) 
   await expect(page.locator("#rotate-controls")).toBeFocused();
   await press(13); // D-pad down must actually move to EXIT RACE
   await expect(page.locator("#rotate-exit")).toBeFocused();
+  await press(0); // the first A only arms EXIT RACE (#16432)
+  await expect(page.locator("#rotate-exit")).toHaveClass(/armed/);
+  await expect(blocker).toBeVisible();
   await press(0);
   await expect(blocker).toBeHidden();
   await expect(page.locator("#overlay")).toBeVisible();
@@ -108,7 +111,14 @@ test("a gamepad routes to the blocker's buttons, not the car", async ({ page }) 
 test("portrait blocker can exit the race", async ({ page }) => {
   test.setTimeout(300_000);
   await startPortraitRace(page);
-  await page.locator("#rotate-exit").click();
+  const exit = page.locator("#rotate-exit");
+  await exit.click(); // one tap asks, and the race is still there (#16432)
+  await expect(exit).toHaveClass(/armed/);
+  await expect(page.locator("#rotate-device")).toBeVisible();
+  await expect(page.locator("body")).toHaveClass(/in-race/);
+  // a double tap inside ARM_MIN_MS (350) is one press
+  await expect.poll(() => page.evaluate(() => PauseOpts.armAge())).toBeGreaterThan(400);
+  await exit.click();
   await expect(page.locator("#rotate-device")).toBeHidden();
   await expect(page.locator("#overlay")).toBeVisible();
   await expect(page.locator("body")).not.toHaveClass(/in-race/);

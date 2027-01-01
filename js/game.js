@@ -4430,9 +4430,10 @@ function syncRotateBlocker(moveFocus) {
   if (!rotateBlockMql.matches && paused && rotatePauseOnly && !active && !helpOpen && garageBuild.online()) setPaused(false, "rotate-ok");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation. lt-open: a docked tool is up (#14772).
-    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    const sheet = cardSheets.find(([el]) => el?.hidden === false), hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false || replayBuf.isScrubbing() || !!sheet, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
+    else if (hide && !was && sheet?.[1]) els.pausemenu._back = sheet[1];
     Screens.go("pausemenu", hide); if (!hide && !(helpOpen && garageBuild.online())) rotatePauseOnly = false;   // the card was seen: it is the player's pause now (under CONTROLS it was not)
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
@@ -4441,6 +4442,10 @@ function syncRotateBlocker(moveFocus) {
   }); return active;
 }
 rotateBlockMql.addEventListener?.("change", () => syncRotateBlocker(true));
+// [sheet opened from the card, the card button to focus after it]: a turn leaves the card hidden under these and under INSTANT REPLAY, and whatever
+// closes the sheet (its button, Escape, the pause key) brings the card back (#16432). Spotify hands focus back itself.
+const cardSheets = [[els.howtoplay, $("pm-howto")], [$("standings"), els.pmStandings], [$("spotifypanel"), null]];
+for (const [el] of cardSheets) if (el) new MutationObserver(() => { if (el.hidden && paused && els.pausemenu.hidden) syncRotateBlocker(true); }).observe(el, { attributeFilter: ["hidden"] });
 
 const CTX_LOST_NOTICE_KEY = "apex26.ctxLostNotice";
 const CTX_LOST_NOTICE_MSG = "Graphics reset — retrying with lighter settings";
