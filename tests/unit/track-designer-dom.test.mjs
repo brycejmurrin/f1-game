@@ -3379,7 +3379,16 @@ test("the draft warning exports a red design IMPORT can read back, and says so w
   b.ctx.NativeDownload = { viable: () => true, saveBlob: async (blob, name) => { files.push([JSON.parse(await blob.text()), name]); } };
   b.D.init(b.G, { custom: b.C, root: b.root });
   b.blockWrites(true);
-  const press = async () => { b.dom.byId("td-close").click(); chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30)); };
+  const press = async () => {
+    const n = files.length;
+    b.dom.byId("td-close").click();
+    chipsIn(draftCard(b), "EXPORT")[0].click();
+    const until = Date.now() + 2000;
+    while (files.length < n + 1) {
+      if (Date.now() >= until) assert.fail("EXPORT did not add a file within 2 s");
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  };
   b.D.open({ design: design({ name: "RED", pts: ellipse(36, 1600, 1100) }) });
   assert.equal(b.D.preview().ok, false, "over 7 km: red, and the normal EXPORT refuses it");
   assert.equal(await b.D.exportEnvelope(), null);
@@ -3389,7 +3398,13 @@ test("the draft warning exports a red design IMPORT can read back, and says so w
   b.D.randomise(5); assert.equal(await b.D.loadFrom(JSON.stringify(files[0][0])), true);
   assert.deepEqual(plain(b.D.state().design.pts), pts, "the file brings the work back");
   b.D.load(design({ pts: ellipse(36, 4000, 3200) }), "import"); b.D.preview();
-  chipsIn(draftCard(b), "EXPORT")[0].click(); await new Promise((r) => setTimeout(r, 30));
+  chipsIn(draftCard(b), "EXPORT")[0].click();
+  const refused = "IMPORT could not read this design back — fix the red issues, then EXPORT";
+  const refuseUntil = Date.now() + 2000;
+  while (msgText(b) !== refused) {
+    if (Date.now() >= refuseUntil) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
   assert.equal(files.length, 1);
   assert.equal(msgText(b), "IMPORT could not read this design back — fix the red issues, then EXPORT");
   b.D.close();
