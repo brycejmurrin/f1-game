@@ -10,7 +10,9 @@
  * That step is not a side wall, it is the END of a wall: the car meets a face
  * square on. So the response is along-track — hold s, scrub the speed, keep the
  * lateral position — until the driver steers past the face. Anything below
- * FACE_DROP is a slope the normal clamp already handles. Reads the same limits
+ * FACE_DROP is a slope the normal clamp already handles, and so is the pit's
+ * working lane closing after the last box: node steps of up to 1.7 m that held a
+ * car leaving its box on gas for good (#16332). Reads the same limits
  * as WallClamp (ContactGeometry.wallLimits); touches no tunable or curvature,
  * so nothing here reaches the player's assists-off feel. */
 const WallEndFace = (function () {
@@ -39,6 +41,7 @@ const WallEndFace = (function () {
     if (right || c.x < -lim.l) {
       const oldLim = right ? _prev.r : _prev.l, newLim = right ? lim.r : lim.l;
       if (!(oldLim - newLim > FACE_DROP)) return false;
+      if (track.pit && WallClamp.laneFlare(track, c._prevS, c.s, right ? 1 : -1, oldLim, newLim)) return false;
       // A scrape can put the centre past the old barrier during this step.
       if (Math.abs(c.x) > oldLim) { c.x = right ? oldLim : -oldLim; c.vLat = 0; }
     } else {

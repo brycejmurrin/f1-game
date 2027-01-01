@@ -517,6 +517,25 @@ const TrackPit = (function () {
     }
   }
 
+  /** Is the limit on side `sideSign` at both `s0` and `s1` the lane's OWN outer
+   *  wall, with the working lane open there? Between the two it then only
+   *  flares (BAY_FLARE, before the first box and after the last): a slope laid
+   *  down in node steps, never the end of a wall (WallEndFace, #16332). */
+  function inFlare(track, s0, s1, sideSign) {
+    const p = track && track.pit;
+    if (!p || !p.hasBays || sideSign !== p.side) return false;
+    const bar = p.side > 0 ? track.barR : track.barL, n = track.n;
+    for (const s of [s0, s1]) {
+      const i = Math.floor(wrap(s, track.total) / track.total * n) % n, j = (i + 1) % n;
+      if (!(p.b[i] > 0 || p.b[j] > 0)) return false;
+      for (const k of [i, j]) {
+        const lim = wallLimit(track, p, k);
+        if (!wallBound(track, k, lim) || Math.abs(bar[k] - lim) > 1e-3) return false;
+      }
+    }
+    return true;
+  }
+
   /** The row index of a team id (teammates share a box); -1 when unknown. */
   function rowOf(pit, teamId) {
     if (!pit || !teamId) return -1;
@@ -530,6 +549,6 @@ const TrackPit = (function () {
   // window/road floors + ROW_TAIL stay — tests and race/garage code pin them.
   return { BANDS, BAY, SIGN, EXIT_WALL_W, PITCH, BOX_LEN, ENTRY_ROAD, EXIT_ROAD, ENTRY_ROAD_MIN, EXIT_ROAD_MIN, MOUTH_RUN,
            ENTRY_MAX, ENTRY_MIN, EXIT_M, EXIT_MIN, PIT_K, ROW_TAIL,
-           resolve, window, row, build, at, outerAt, openBoundary, rowOf };
+           resolve, window, row, build, at, outerAt, openBoundary, inFlare, rowOf };
 })();
 Object.freeze(TrackPit);
