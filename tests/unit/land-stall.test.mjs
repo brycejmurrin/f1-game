@@ -421,6 +421,13 @@ test("land-stall measure: reads the Board's bulletins page by page; an unreadabl
     const down = measure({ request: make(() => ({ error: "HTTP 502" })), now, env: { APEX_PR_SNAPSHOT: "0" } });
     assert.equal(down.ok, true);
     assert.deepEqual(down.stalls, []);
+    // #16364 item 3: routines read stdout / cliResult, not only stderr.
+    const shown = cliResult(down, []);
+    assert.equal(shown.text.split("\n")[0], "BOARD-UNREAD #1780: HTTP 502 — TIP-RED not checked");
+    assert.equal(shown.text.split("\n").at(-1), "= land-stall none; Board #1780 unread");
+    assert.equal(shown.code, 1);
+    assert.equal(cliResult(down, ["--exit-zero"]).code, 0);
+    assert.equal(cliResult(down, ["--exit-zero"]).text, shown.text);
   } finally { console.error = err; }
 });
 
