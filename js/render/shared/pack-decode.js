@@ -28,7 +28,9 @@ const PackDecode = (function () {
     check();
     const stride = w * 4, rows = (last + 1) * size;
     if (raw.length < rows * (w * ch + 1)) return null;
-    const pix = new Uint8Array(rows * stride);
+    // RGBA row r writes r + 1 bytes behind its input as filter bytes disappear.
+    // unfilterRows reads forward (overlapping set is safe). RGB widens and needs separate storage.
+    const pix = ch === 4 ? raw.subarray(0, rows * stride) : new Uint8Array(rows * stride);
     const ring = ch < 4 && new Uint8Array(6 * w);   // RGB: two rows of w*3
     const out = new Array(layers);
     // The contiguous decode behind the views (layer i at page i): TLX takes it

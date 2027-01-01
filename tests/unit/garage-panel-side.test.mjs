@@ -122,7 +122,7 @@ test("portrait keeps its vertical band and reads the camera panel lazily", () =>
 
 test("the fit takes the magnitude; the lens shift and recentre keep the sign", () => {
   const cam = read("js/garage/setup-camera.js");
-  assert.match(cam, /gfx\.aspect \* \(1 - Math\.abs\(panelFrac\)\), 0\.05\)\)/,
+  assert.match(cam, /viewAspect\(\) \* \(1 - Math\.abs\(panelFrac\)\), 0\.05\)\)/,
     "a signed fraction in (1 - panelFrac) would widen the fit past 1 for a left dock");
   assert.doesNotMatch(cam, /\(1 - panelFrac\)/);
   assert.match(cam, /_spProj\[8\] = panelFrac;/);
@@ -146,7 +146,7 @@ test("a Home photo uses manual distance and aim while the background retains aut
       setupPreviewOrbit: [0, .45, .245], setupPreviewTgt: [0, .45, .245], setupPreviewPan: [.5, 0, -.4],
       arriving: null, photoSample: null, setupPreviewLens: null, _spHull: [], getSetupPreviewMesh() {}, SP_FIT_DIST_MAX: 11, SP_FIT_HALF_W: 3.10, SP_DIST_MIN: 4.6, SP_DIST_MAX: 15,
       clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), _spAim: [], _spProj: [], _spView: [], _spVP: [], _spInvProj: [],
-      _spEye: [0, 0, 0], _spUp: [0, 1, 0], studio: photo, homeRig: (fov, maxDist) => ({ fov, maxDist }),   // the frame's earlier lines (#13028)
+      _spEye: [0, 0, 0], _spUp: [0, 1, 0], studio: photo, homeRig: (fov, maxDist) => ({ fov, maxDist }), viewAspect: () => aspect,   // the frame's earlier lines (#13028)
       M4: { perspectiveTo() {}, lookAtTo() {}, mulTo() {}, invertTo() {} },
       GarageExperience: { fitHome() { fitCalls++; return { dist: 11, shiftX: .5, shiftY: 0 }; } },
       GarageScene: { recentre(_p, _v, _vp, _frac, enabled) { recentre = enabled; } } };
@@ -542,7 +542,7 @@ test("#16042: PHOTO STUDIO centres the car in the space its panel leaves, and ba
     setupPreviewSpin: false, setupPreviewDist: 6, setupPreviewAz: 1, setupPreviewEl: .4, spCe: 1, spSe: 0,
     setupPreviewOrbit: [0, 0, 0], setupPreviewTgt: [0, 0, 0], setupPreviewPan: [0, 0, 0], arriving: null, photoSample: null, setupPreviewLens: null,
     _spHull: [-1, 0, -3, 1, 1, 2], getSetupPreviewMesh() {}, SP_FIT_DIST_MAX: 11, SP_FIT_HALF_W: 3.1, SP_DIST_MIN: 4.6, SP_DIST_MAX: 15, clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)),
-    _spAim: [], _spProj: [], _spView: [], _spVP: [], _spInvProj: [], _spEye: [0, 0, 0], _spUp: [0, 1, 0], studio, homeRig: (fov) => ({ fov }),
+    _spAim: [], _spProj: [], _spView: [], _spVP: [], _spInvProj: [], _spEye: [0, 0, 0], _spUp: [0, 1, 0], studio, homeRig: (fov) => ({ fov }), viewAspect: () => context.gfx.aspect,
     _covNow: [], _covWas: [], _covPr: {}, _covCr: {}, _covX: 0, _covY: 0, _covPane: null, _covPanel: null, _covCanvas: null, _covCam: null,
     _stampRect: (o, r) => Object.assign(o, r), panelCover: () => ({ x: 9, y: 9 }), _photoFit: true,
     M4: { perspectiveTo() {}, lookAtTo() {}, mulTo() {}, invertTo() {} }, GarageScene: { recentre() {} },

@@ -1116,6 +1116,7 @@ test("the menu grid seats YOUR car where the race will start it, in every mode",
     const cars = mk(o.n || 22), player = cars[3];
     let draws = 0;
     const ctx = {
+      runBackOrder: () => null, soloOneOff: () => true, oneOff: { engine: o.engine || "" },
       cars, player, season: {}, raceGrid: o.rule || "tier", duelOn: () => !!o.duel,
       isQuali: () => !!o.quali, isTimeTrial: () => !!o.tt, isChampionship: () => !!o.champ, gridFromQuali: () => !!o.qorder,
       quali: { order: (live) => (o.qorder ? live.slice().sort((a, b) => b.id - a.id) : null) }, SeasonCal: { grid: () => null, quali: () => false, rank: (a, b) => (a < b ? -1 : 1) },
@@ -1136,6 +1137,7 @@ test("the menu grid seats YOUR car where the race will start it, in every mode",
   const d = run({ duel: true });
   assert.deepEqual([d.slot, d.n, d.order[0].id], [1, 2, 21], "duel: the rival on pole, you P2 — as gridUp lays [player, rival]");
   assert.equal(run({ qorder: true }).slot, 18, "a qualifying order seats you where you qualified (reversed stub: 22-1-3)");
+  assert.equal(run({ qorder: true, rule: "quali", engine: "d21" }).slot, 17, "the pole car's new engine puts it last: one place up for you");
   assert.equal(run({ qorder: true, rule: "rev10" }).slot, 18, "rev10 flips only the top ten");
   assert.equal(run({ rule: "random" }).order, null, "a random grid is the race's draw: not knowable, so no grid-mine");
   assert.equal(run({ duel: true, legend: "senna" }).order[0].code, "LEG", "a legend duel shows the legend the race grids, not the real driver it replaces");
@@ -1157,6 +1159,7 @@ test("the menu grid seats YOUR car where the race will start it, in every mode",
     const all = Array.from({ length: 22 }, (_, i) => ({ driverId: "d" + i, q: (i * 7) % 22 })), player = all[pIdx];
     const ctx = vm.createContext({
       cars: all, player, session: "quali", season: null, raceGrid: rule,
+      runBackOrder: () => null, soloOneOff: () => false, oneOff: {},
       gridFromQuali: () => true, duelSetting: () => false, isChampionship: () => false, isTimeTrial: () => false,
       netPlay: { active: () => false }, simRnd: () => 0.5, SeasonCal: { quali: () => false },
       quali: { order: (live) => live.slice().sort((a, b) => a.q - b.q) },

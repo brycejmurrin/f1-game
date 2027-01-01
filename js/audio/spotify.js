@@ -741,7 +741,7 @@ window.SpotifyMusic = (function () {
     const response = limited ? null : await api(path + (page.offset ? "&offset=" + page.offset : ""));
     if (page !== libraryPage && page !== searchPage) return null;
     if (limited || response?.status === 429) {
-      if (!limited) searchHoldUntil = Date.now() + retryAfterMs(response);
+      if (!limited) searchHoldUntil = extendHold(searchHoldUntil, response);
       const seconds = Math.max(1, Math.ceil(((limited ? held : searchHoldUntil) - Date.now()) / 1000));
       page.error = "Spotify is busy. Try again in " + seconds + " seconds.";
     }
@@ -788,7 +788,7 @@ window.SpotifyMusic = (function () {
         if (gen !== sessionGen || revision !== sourceRevision) return;
         if (r?.status === 429) {
           const wait = retryAfterMs(r);
-          pollHoldUntil = Date.now() + wait;
+          pollHoldUntil = extendHold(pollHoldUntil, r);
           releaseToBuiltIn("Spotify is busy. Try again in " + Math.ceil(wait / 1000) + " seconds.");
           return;
         }
@@ -873,7 +873,7 @@ window.SpotifyMusic = (function () {
       if (!r) { releaseToBuiltIn("Could not reach Spotify."); return; }
       if (r.status === 429) {
         const wait = retryAfterMs(r);
-        pollHoldUntil = Date.now() + wait;
+        pollHoldUntil = extendHold(pollHoldUntil, r);
         releaseToBuiltIn("Spotify is busy. Try again in " + Math.ceil(wait / 1000) + " seconds.");
         return;
       }
@@ -905,7 +905,7 @@ window.SpotifyMusic = (function () {
             return playbackPut("/me/player", JSON.stringify({ device_ids: [id], play: resume }))
               .then(t => {
                 if (gen !== sessionGen || revision !== sourceRevision) return;
-                if (t?.status === 429) pollHoldUntil = Date.now() + retryAfterMs(t);
+                if (t?.status === 429) pollHoldUntil = extendHold(pollHoldUntil, t);
                 if (!t?.ok) { releaseToBuiltIn("Spotify could not wake that device."); return; }
                 if (resume) return playbackStarted();
                 return requestPlay("?device_id=" + encodeURIComponent(id), body, true);
@@ -942,7 +942,7 @@ window.SpotifyMusic = (function () {
     const gen = sessionGen;
     const pending = api("/me/player/devices").then(r => {
       if (gen !== sessionGen) return null;
-      if (r?.status === 429) pollHoldUntil = Math.max(pollHoldUntil, Date.now() + retryAfterMs(r));
+      if (r?.status === 429) pollHoldUntil = extendHold(pollHoldUntil, r);
       return r?.ok ? readJson(r) : null;
     }).then(j => {
       if (gen !== sessionGen) return [];
@@ -991,7 +991,7 @@ window.SpotifyMusic = (function () {
       if (gen !== sessionGen) return;
       movingTo = "";
       if (revision !== sourceRevision) { render(); return; }
-      if (r?.status === 429) { pollHoldUntil = Date.now() + retryAfterMs(r); reportHold(); return; }
+      if (r?.status === 429) { pollHoldUntil = extendHold(pollHoldUntil, r); reportHold(); return; }
       if (!r?.ok) {
         setStatus("connected", "Could not switch to " + target.name + ". Refresh devices and try again.");
         return;
@@ -1025,6 +1025,9 @@ window.SpotifyMusic = (function () {
     else if (h) { const at = Date.parse(h); if (Number.isFinite(at)) ms = at - Date.now(); }
     if (!Number.isFinite(ms)) ms = 30000;
     return Math.max(1000, Math.min(600000, ms));
+  }
+  function extendHold(currentUntil, response) {
+    return Math.max(currentUntil, Date.now() + retryAfterMs(response));
   }
   function updateTrack(item, progress, duration, isPaused, privateSession = false) {
     if (selection?.state === "confirmed" && item?.uri &&
@@ -1084,7 +1087,7 @@ window.SpotifyMusic = (function () {
       if (r.status === 204) {   // nothing playing: clear what renderPlayer paints, not just `track`
         clearRemoteTrack(noPlayback); return;
       }
-      if (r.status === 429) { pollHoldUntil = Date.now() + retryAfterMs(r); return; }
+      if (r.status === 429) { pollHoldUntil = extendHold(pollHoldUntil, r); return; }
       if (!r.ok) return;
       // fetch() can finish at the headers while the body never completes. The
       // API fetch timer has already been cleared, so bound this read as well.
@@ -1196,7 +1199,7 @@ window.SpotifyMusic = (function () {
     const response = action === "pause" ? apiWith(path, { method }, null, null, revision) : api(path, { method });
     return response.then(r => {
       if (gen !== sessionGen || revision !== sourceRevision || device !== deviceId2() || !connected()) return;
-      if (r?.status === 429) pollHoldUntil = Math.max(pollHoldUntil, Date.now() + retryAfterMs(r));
+      if (r?.status === 429) pollHoldUntil = extendHold(pollHoldUntil, r);
       // A newer next/seek must not swallow this refusal's rollback (#13103 m1);
       // a newer pause or play bumps sourceRevision and bails above instead.
       if (seq !== commandSequence) { if (!r?.ok && onFailure) { onFailure(); emit(); } return; }
@@ -1308,7 +1311,7 @@ window.SpotifyMusic = (function () {
         api("/me/player/volume?volume_percent=" + v +
             (targetDevice ? "&device_id=" + encodeURIComponent(targetDevice) : ""), { method: "PUT" }).then(r => {
           if (gen !== sessionGen || r?.ok) return;
-          if (r?.status === 429) pollHoldUntil = Math.max(pollHoldUntil, Date.now() + retryAfterMs(r));
+          if (r?.status === 429) pollHoldUntil = extendHold(pollHoldUntil, r);
           if (r?.status !== 403) return;
           volumeRefused.add(targetDevice);
           if (targetDevice === deviceId2()) {
@@ -1370,7 +1373,7 @@ window.SpotifyMusic = (function () {
     if (page !== trackPage) return;
     dis("sp-tracks-prev", !offset);
     if (limited || response?.status === 429) {
-      if (!limited) searchHoldUntil = Date.now() + retryAfterMs(response);
+      if (!limited) searchHoldUntil = extendHold(searchHoldUntil, response);
       const seconds = Math.max(1, Math.ceil(((limited ? hold : searchHoldUntil) - Date.now()) / 1000));
       txt("sp-tracks-status", "Spotify is busy. Try again in " + seconds + " seconds.");
     } else if (response?.status === 403 || response?.status === 404) {
@@ -1511,7 +1514,7 @@ window.SpotifyMusic = (function () {
   }
 
   function queueError(r) {
-    if (r?.status === 429) pollHoldUntil = Math.max(pollHoldUntil, Date.now() + retryAfterMs(r));
+    if (r?.status === 429) pollHoldUntil = extendHold(pollHoldUntil, r);
     const wait = Math.ceil((pollHoldUntil - Date.now()) / 1000);
     if (wait > 0) return "Spotify is busy. Try again in " + wait + " seconds.";
     if (r?.status === 401 || r?.status === 403) return "Spotify denied queue access. Check your account and permissions.";
@@ -2531,7 +2534,11 @@ window.SpotifyMusic = (function () {
       lastPlayError() { return lastPlayError; },
       play() { return playChosen(); },
       mode, setMode, setDevice, deviceList() { return devices.slice(); },
-      setDeviceVolume, searchPlaylists, browsePlaylist, redirectUri, handleRedirect,
+      setDeviceVolume,       searchPlaylists, browsePlaylist, redirectUri, handleRedirect,
+      holdSeconds() {
+        const now = Date.now();
+        return Math.max(0, Math.ceil((pollHoldUntil - now) / 1000), Math.ceil((searchHoldUntil - now) / 1000));
+      },
     },
   };
 })();

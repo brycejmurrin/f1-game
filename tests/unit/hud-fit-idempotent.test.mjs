@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { bootHudPhone } from "../helpers/hud-phone-fit-boot.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
@@ -1491,4 +1492,40 @@ test("fitHud: portrait's painted dock cap is re-derived on an unchanged fit as o
   for (let i = 0; i < 8; i++) { memo.fit(); cold.fit(); assert.equal(memo.published(), cold.published(), "fit " + i); }
   for (const c of [memo, cold]) c.h.els.btnCam._rect = c.h.R(330, 380, 44, 44);
   for (let i = 0; i < 4; i++) { memo.fit(); cold.fit(); assert.equal(memo.published(), cold.published(), "CAM moved, fit " + i); }
+});
+
+// #16214 m2: the stored LIMITS-left re-stack was keyed without the TRACK LIMITS switch, so it outlived the chip.
+test("fitHud: TRACK LIMITS turned off un-stacks TYRES at the next fit; a still layout reuses its stored re-stack (#16214 m2)", () => {
+  const h = bootHudPhone({ scale: 1 }), { R, W, H, root } = h, off = new Set();
+  h.sb.HudElements = { isOn: (id) => !off.has(id) };
+  h.top._rect = R(W / 2 - 150, 8, 300, 50);
+  h.els.minimap._rect = R(20, 8, 110, 90);
+  h.gaps._rect = R(140, 8, 80, 40);
+  h.els.hudSectors._rect = R(W - 240, 8, 140, 77);
+  h.dockL._rect = R(0, H - 110, 140, 110); h.dockR._rect = R(W - 140, 100, 140, H - 100);   // the right column is full
+  h.tyre._rect = R(20, H - 160, 90, 40);
+  const stacked = () => [h.dom.document.body.classList.contains("hud-tyre-stack"), "limitsLeft" in root.dataset, root.style.getPropertyValue("--hud-tyre-top") !== ""];
+  for (let i = 0; i < 4; i++) h.refit();
+  assert.deepEqual(stacked(), [true, true, true], "precondition: LIMITS hangs on the left, under a re-stacked TYRES");
+
+  const st = root.style, rm = st.removeProperty, undone = [];
+  st.removeProperty = (k) => { if (st.getPropertyValue(k) !== "") undone.push(k); rm(k); };
+  h.refit();
+  assert.deepEqual(undone.filter((k) => k.startsWith("--hud-tyre")), [], "a still layout replays the stored result: TYRES is not un-stacked and stacked again");
+  st.removeProperty = rm;
+
+  off.add("limits"); h.refit();
+  assert.deepEqual(stacked(), [false, false, false], "no chip to hang: TYRES goes back to its dock-top anchor");
+  off.delete("limits"); h.refit();
+  assert.deepEqual(stacked(), [true, true, true], "turned back on, the chip and the stack return");
+
+  // The other two ways the chip is not painted: SHOW IN for another session, and a TV camera.
+  let shows = true;
+  h.sb.HudElements = { isOn: () => true, sessionShows: (id) => id !== "limits" || shows };
+  shows = false; h.refit();
+  assert.deepEqual(stacked(), [false, false, false], "SHOW IN leaves the chip out of this session");
+  shows = true; h.refit();
+  assert.deepEqual(stacked(), [true, true, true]);
+  h.dom.document.body.classList.add("hud-bcam"); h.refit();
+  assert.deepEqual(stacked(), [false, false, false], "a broadcast camera hides the chip");
 });

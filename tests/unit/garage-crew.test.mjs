@@ -247,13 +247,93 @@ test("animation crew overrides do not overwrite the garage crew selection", () =
   assert.equal(Crew.look(), "workshop");
 });
 
-test("service crews hand over to already-built guides while the car moves", () => {
+test("GARAGE CREW keeps every worker on drive-out and clears the swept lane before first roll", () => {
+  for (const [look, count] of [["pitstop", 16], ["workshop", 5]]) {
+    const { Crew, Arrival, draws, meshes, freed } = load();
+    Crew.setLook(look);
+    function frame(p) {
+      draws.length = 0;
+      Crew.draw(LIV, p.eye, p);
+      return draws.slice();
+    }
+    const start = frame(Arrival.poseOut(0)), uploads = meshes.length;
+    const roster = start.map(d => d.mesh);
+    const head = start[1].mesh;
+    assert.equal(roster.filter(m => m === head).length, count);
+    assert.equal(roster.length, count * 12 + 2, "12 parts per worker plus board operator and pole");
+    for (const angle of ["left", "right", "cut"]) for (const calm of [false, true]) {
+      const cfg = Arrival.settings({ angle, leaveCrew: "current" });
+      const at = t => Arrival.poseOut(t, cfg, calm);
+      const seek = frame(at(1.15));
+      let previous, rolled = false;
+      for (let i = 0; i <= 330; i++) {
+        const pose = at(i / 30), now = frame(pose);
+        assert.equal(now.length, roster.length);
+        if (pose.z > 0) rolled = true;
+        for (let j = 0; j < now.length; j++) {
+          const { mesh, m } = now[j];
+          assert.equal(mesh, roster[j], "stable part order across the cut");
+          if (previous && mesh === head) {
+            const last = previous[j].m;
+            assert.ok(Math.hypot(m[12] - last[12], m[13] - last[13], m[14] - last[14]) < .16, "continuous head path");
+          }
+          // Operator and pole are in the working lane and have separate coverage.
+          if (j >= count * 12 || pose.z <= 0 || pose.z > 9) continue;
+          const v = mesh.d.pos;
+          for (let k = 0; k < v.length; k += 3) {
+            const x = m[0]*v[k] + m[4]*v[k+1] + m[8]*v[k+2] + m[12];
+            if (!(Math.abs(x) > 1.1)) assert.fail(look + " " + angle + " frame " + i + " lane intrusion " + x);
+          }
+        }
+        previous = now;
+      }
+      assert.ok(rolled);
+      // Each worker's last boot matrices: both soles are down for the whole held departure.
+      for (const t of [2.5, 4, 8]) {
+        const held = frame(at(t)), boots = held.filter(d => d.mesh === start[4].mesh);
+        assert.equal(boots.length, count * 2, "two boots per worker");
+        for (const b of boots) assert.ok(Math.abs(b.m[13] - .08) < .001, look + " boot left " + b.m[13] + " up at " + t + " s");
+      }
+      assert.deepEqual(frame(at(1.15)), seek, "seek is independent of playback history");
+      assert.equal(meshes.length, uploads);
+    }
+    Crew.free();
+    assert.equal(new Set(freed).size, uploads);
+  }
+});
+
+test("no crew body part snaps during the drive-out", () => {
+  const PARTS = ["torso", "head", ...["left", "right"].flatMap(s => ["thigh", "shin", "boot", "upper arm", "forearm"].map(n => s + " " + n))];
+  for (const [look, count] of [["pitstop", 16], ["workshop", 5]]) for (const calm of [false, true]) {
+    const { Crew, Arrival, draws } = load();
+    Crew.setLook(look);
+    const cfg = Arrival.settings({ leaveCrew: "current" });
+    let previous = null;
+    for (let i = 0; i <= 1500; i++) {
+      draws.length = 0;
+      const pose = Arrival.poseOut(i / 500, cfg, calm);
+      Crew.draw(LIV, pose.eye, pose);
+      const now = draws.slice(0, count * 12).map(d => d.m);
+      if (previous) for (let j = 0; j < now.length; j++) {
+        // Both ends of the part: its joint, then .3 m (one arm bone) along it.
+        const a = now[j], b = previous[j], limit = j % 12 < 2 ? .008 : .03;
+        for (const k of [0, .3]) {
+          const step = Math.hypot(...[0, 1, 2].map(c => a[12 + c] + k * a[4 + c] - b[12 + c] - k * b[4 + c]));
+          if (step > limit) assert.fail(`${look} calm=${calm} worker ${j / 12 | 0} ${PARTS[j % 12]} jumps ${step.toFixed(3)} m at ${i / 500} s`);
+        }
+      }
+      previous = now;
+    }
+  }
+});
+
+test("reverse arrivals use the built guides until the service crew returns at rest", () => {
   const { Crew, Arrival, draws, meshes } = load();
   for (const look of ["pitstop", "workshop"]) {
     Crew.setLook(look); draws.length = 0; meshes.length = 0;
-    Crew.draw(LIV, [-3, 2, -4], Arrival.poseOut(1.8, Arrival.DEFAULT, true));
+    Crew.draw(LIV, [-3, 2, -4], Arrival.pose(Arrival.DURATION, Arrival.DEFAULT, true));
     const service = draws[0].mesh, count = meshes.length;
-    for (const pose of [Arrival.pose(4, Arrival.DEFAULT, true), Arrival.poseOut(4, Arrival.DEFAULT, true)]) {
+    for (const pose of [Arrival.pose(4, Arrival.DEFAULT, true), Arrival.pose(4, Arrival.DEFAULT, false)]) {
       draws.length = 0; Crew.draw(LIV, [-3, 2, -4], pose);
       assert.equal(draws.length, 26, look + ": articulated guiding crew during motion");
       assert.ok(draws.every((d) => d.mesh !== service), look + ": no jack or cockpit worker in the car path");

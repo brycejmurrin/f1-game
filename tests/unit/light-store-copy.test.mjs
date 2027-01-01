@@ -596,3 +596,22 @@ test("home photo sun changes reapply immediately and restore the tuner sun on ex
   assert.equal(LT.sunElev, 25);
   assert.equal(state.applied, before + 2);
 });
+
+test("setLook clamps to the knob's range and runs its live effects, once per change (#16221)", () => {
+  const defs = [...DEFS.filter((d) => d.id !== "keyMul" && d.id !== "sunTemp"),
+    { id: "keyMul", def: 1, min: 0, max: 2, rebuild: true }, { id: "sunTemp", def: 0, min: -1, max: 1 }];
+  const h = loadStore({ defs });
+  const track = h.state.liveTracks.bahrain;
+  track._lights = [{}];
+  const applied = h.state.applied;
+  h.store.setLook("sunTemp", 9);
+  assert.equal(h.LT.sunTemp, 1, "clamped to max");
+  assert.equal(h.state.applied, applied + 1, "a knob applyRaceSettings reads re-runs it");
+  h.store.setLook("sunTemp", 5);
+  assert.equal(h.state.applied, applied + 1, "same clamped value: no second apply");
+  h.store.setLook("keyMul", -3);
+  assert.equal(h.LT.keyMul, 0, "clamped to min");
+  assert.equal(track._lights, null, "a rebuild knob drops the lamp set");
+  h.store.setLook("keyMul", NaN);
+  assert.equal(h.LT.keyMul, 0);
+});

@@ -135,19 +135,11 @@ const exportRecovery = async () => {
   const button = $("save-export");
   if (button) button.disabled = true;
   try {
-    // SaveFile writes and saves it (#8404): the one writer lives in LAZY_SAVES_DATA, fetched like any script,
-    // so a broken store still loads it. The file is the apex26-save envelope, kind "recovery" (RECOVER SLOT).
+    // SaveFile writes and saves it (#8404). It lives in LAZY_SAVES_DATA, fetched like any script, so a broken store still loads it.
     if (typeof SaveFile === "undefined" && typeof SettingsExport !== "undefined" && SettingsExport.ready) await SettingsExport.ready();
     if (typeof SaveFile === "undefined") throw new Error("save file bundle did not load");
-    const w = SaveFile.write({ recovery: {
-      format: "apex26-recovery-v1",
-      career: typeof Career !== "undefined" && Career.data ? Career.data() : null,
-      season: G.season || null,
-      persistence: { durable: false, reason: writeFailed() || store.broken || "unknown" },
-    } }, { kind: "recovery", build: window.__APEX_BUILD || null });
-    if (!w.ok) { if (G.announce) G.announce("NOTHING TO RECOVER"); return; }
-    await SaveFile.download(w.file, "apex26-recovery-" + Date.now() + ".json");
-    if (G.announce) G.announce("RECOVERY EXPORTED");
+    const note = await SaveFile.exportRecovery(G.season, writeFailed() || store.broken || "unknown");
+    if (G.announce) G.announce(note);
   } catch (e) {
     if (G.announce) G.announce(typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "RECOVERY EXPORT CANCELLED" : "RECOVERY EXPORT FAILED");
   } finally {

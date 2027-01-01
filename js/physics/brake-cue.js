@@ -83,6 +83,7 @@ const BrakeCue = (function () {
     }
 
     function tick() {
+      if (G && G.state !== "race") { delete capacity.lat; delete capacity.brake; }   // a restart starts at full grip (#16221)
       if (!cfg.on || !G || G.paused || G.state !== "race") { nextT = 0; lastU = 0; lastMs = 0; return; }
       const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
       const dt = lastMs ? Math.min(0.1, (now - lastMs) / 1000) : FIXED_DT;

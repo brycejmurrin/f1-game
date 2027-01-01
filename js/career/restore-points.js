@@ -113,7 +113,7 @@ const CareerRestorePoints = (function () {
         const raw = JSON.stringify(data);
         if (!withinBudget(data, raw, flavour)) return null;
         const copy = JSON.parse(raw), v = SaveMigrate.careerVersion(copy.v);
-        if (v === null || v > SaveMigrate.CAREER_V || (copy.flavour && copy.flavour !== flavour)) return null;
+        if (v === null || SaveMigrate.newerBuild(copy) || (copy.flavour && copy.flavour !== flavour)) return null;
         copy.v = v;
         const migrated = SaveMigrate.migrateCareer(copy);
         if (!migrated || migrated.flavour !== flavour) return null;
@@ -159,7 +159,10 @@ const CareerRestorePoints = (function () {
       };
       const setups = json && captureSheets(flavour, i);
       // An import or restore that replaces sheets must be reversible even when one exceeds the snapshot budget.
-      if (!json || (options.requireSheets && setups === undefined)) return finish(refused("invalid-or-too-large"));
+      if (!json || (options.requireSheets && setups === undefined)) {
+        // A newer build's save has no faithful copy here: migrating it would lose its team (#16298).
+        return finish(refused(!json && safe(() => SaveMigrate.newerBuild(data)) ? "newer-version" : "invalid-or-too-large"));
+      }
       return finish(await change(key, (stored) => {
         const items = validItems(stored, LIMIT - 1);
         if (items[0] && items[0].json === json && items[0].setups === setups) {
@@ -269,7 +272,7 @@ const CareerRestorePoints = (function () {
         if (!unchanged()) return refused("slot-changed");
         // Validate first: capturing the current slot can evict the selected point from a full history (#15449).
         const value = parse(p.json), checked = clean(value, token.flavour);
-        if (!checked) return refused("invalid-point");
+        if (!checked) return refused(SaveMigrate.newerBuild(value) ? "newer-version" : "invalid-point");
         const sheets = p.setups === undefined ? null : parseSheets(p.setups);
         if (p.setups !== undefined && !sheets) return refused("invalid-point");
         // Keep the value being replaced when possible; failure to retain it is

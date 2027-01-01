@@ -346,7 +346,7 @@ test("the recovery import takes a digit-string version as the envelope path does
   assert.equal(env("2").ok !== false, true, "v: \"2\" is accepted");
   assert.equal(env(2).ok !== false, true);
   assert.equal(env("2a").reason, "unsupported-version");
-  assert.equal(env(99).reason, "unsupported-version");
+  assert.equal(env(99).reason, "newer-version");
   assert.equal(env(-1).reason, "unsupported-version");
 });
 
