@@ -251,3 +251,19 @@ test("bucketInstances keys each cell through ChunkBins.key(cellOf(x), cellOf(z))
   const spied = new Function("ChunkBins", src + "; return Frustum;")(Spy).bucketInstances(mats, 1, new Float32Array(CUBE), 72);
   assert.equal(spied[0].key, 7 * 100000 + 7);
 });
+
+test("extractPlanes and bucketInstances avoid 3-arg Math.hypot while producing unit plane normals (#16248)", () => {
+  const orig = Math.hypot;
+  let calls3 = 0;
+  Math.hypot = (...a) => { if (a.length >= 3) calls3++; return orig.apply(Math, a); };
+  try {
+    const vp = new Float32Array([1.2, 0, 0, 0, 0, 2.1, 0, 0, 0, 0, -1.01, -1, 0, 0, -0.6, 0]);
+    const planes = Frustum.makeFrustumPlanes(vp);
+    for (const p of planes) assert.ok(Math.abs(Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 1) < 1e-6);
+    const mats = new Float32Array(matrix(0.5, 0.3, 1.5, [10, 2, -20]));
+    const cells = Frustum.bucketInstances(mats, 1, new Float32Array(CUBE), 72);
+    assert.equal(cells.length, 1);
+  } finally { Math.hypot = orig; }
+  assert.equal(calls3, 0, "zero 3-arg Math.hypot calls in Frustum");
+});
+

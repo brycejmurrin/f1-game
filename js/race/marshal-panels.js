@@ -9,7 +9,9 @@
    post now carries a dark panel board (`panel` on its registry record) and
    the glow lights exactly that board.
 
-   Built like js/race/start-lights.js: no geometry and no uniform — each lit
+   The lamps work like js/race/start-lights.js. In addition the nearest active
+   post the camera can see flies a folded flag on its existing mast for local yellows, reds and
+   the all-clear. The steady VSC and SC signals remain panel-only. Each lit
    frame issues one additive ONE-FRAME disc per panel (Particles.flare, from
    the flare budget's lamp reserve), capped to the NEAREST_N posts to the eye.
    Until 2026-10-04 each panel was a pooled particle of life 0.05 s re-spawned
@@ -30,9 +32,61 @@ var MarshalPanels = (function () {
   const INFO_EVERY = 0.25;  // s between cautionInfo() reads under a local yellow
   const COL = { yellow: [1.0, 0.78, 0.08], red: [1.0, 0.12, 0.06], green: [0.15, 1.0, 0.25] };
 
+  // Four creases with separate front/back normals. One immutable mesh per colour.
+  function flagMesh(gfx, col) {
+    const data = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+    TrackGeom.addCyl(data, [0, -.04, 0], .027, .97, [.35,.35,.38], 5);
+    // Match scenery flags. Zero displacement at the pole, full flutter at the fly.
+    data._matAt = x => TrackGeom.MAT.FLAG + .4*(x/1.08);
+    const edge = (u, y) => [1.08*u, y - .13*u*u, .075*Math.sin(u*8)];
+    for (let i = 0; i < 4; i++) {
+      const a = i/4, b = (i+1)/4;
+      const strip = [edge(a,.24), edge(b,.24), edge(b,.9), edge(a,.9)];
+      TrackGeom.emit(data, strip, col);
+      TrackGeom.emit(data, strip.reverse(), col);
+    }
+    delete data._matAt;
+    return gfx.createMesh(data);
+  }
+
   function create(G, deps) {
     const P = (deps && deps.Particles) || (typeof Particles !== "undefined" ? Particles : null);
     const _postsBy = new WeakMap();   // per track object, weakly: never pins a dropped world
+    const flags = new Map(), model = new Float32Array(16);
+    let backend;
+    function releaseFlags() {
+      if (backend?.freeMesh && !backend.ctxLost?.()) {
+        for (const mesh of flags.values()) backend.freeMesh(mesh);
+      }
+      flags.clear();
+      backend = null;
+    }
+    // Reverse the board offsets from structures.js to seat the pole on the
+    // roof mast. Use the actual local up even at a hill crest.
+    function wave(post, col) {
+      const gfx = G.gfx, track = G.track, k = post.k;
+      if (!gfx?.createMesh || !gfx.draw || !track.rx || gfx.ctxLost?.()) return;
+      if (gfx !== backend) { releaseFlags(); backend = gfx; }
+      const x = track.rx[k], y = track.ry?.[k] ?? 0, z = track.rz?.[k];
+      const tx = track.tx?.[k], ty = track.ty?.[k], tz = track.tz?.[k];
+      if (!Number.isFinite(x + y + z + tx + ty + tz)) return;
+      let mesh = flags.get(col);
+      if (!mesh) {
+        mesh = flagMesh(gfx, col);
+        if (!mesh) return;
+        flags.set(col, mesh);
+      }
+      const ux = y*tz - z*ty, uy = z*tx - x*tz, uz = x*ty - y*tx;
+      const a = (.38 + .08*Math.sin(2.1*_t))*Math.sin(_t*5.7 + k), c = -post.side*Math.cos(a), s = Math.sin(a);
+      model[0] = x*c + tx*s; model[1] = y*c + ty*s; model[2] = z*c + tz*s;
+      model[4] = ux; model[5] = uy; model[6] = uz;
+      model[8] = x*s - tx*c; model[9] = y*s - ty*c; model[10] = z*s - tz*c;
+      model[12] = post.x - .525*tx + .12*post.side*x + .39*ux;
+      model[13] = post.y - .525*ty + .12*post.side*y + .39*uy;
+      model[14] = post.z - .525*tz + .12*post.side*z + .39*uz;
+      model[15] = 1;
+      gfx.draw(mesh, model);
+    }
     let _t = 0, _prevLevel = 0, _greenT = 0, _sector = -1, _infoT = -1, _cars;
     // Pooled (perf hunt 2 F7): the answer showing() hands back, and the nearest-N
     // selection's distances and post indices. A caution ran a filter, a copy, a
@@ -63,7 +117,7 @@ var MarshalPanels = (function () {
         // marshalPost) lights up; a record without one glows above the roof
         // (the registry's y is the hut's centre, h tall).
         const pp = r.panel;
-        posts.push(pp ? { x: pp[0], y: pp[1], z: pp[2], sector }
+        posts.push(pp ? { x: pp[0], y: pp[1], z: pp[2], sector, k: r.k, side: r.side }
                       : { x: r.x, y: r.y + r.h / 2 + 0.45, z: r.z, sector });
       }
       const out = posts.length ? posts : null;
@@ -110,6 +164,7 @@ var MarshalPanels = (function () {
       // hand the next race a stale green. RESTART rebuilds G.cars (makeCars) while the path stays
       // race → count → race, so a new cars array is a new session: drop the edge (#14962). A red-flag
       // restart keeps the same G.cars and still shows the green.
+      if (backend && (G.cars !== _cars || (G.state !== "race" && G.state !== "count"))) releaseFlags();
       if (G.cars !== _cars) { _cars = G.cars; _prevLevel = 0; _greenT = 0; }
       if (G.state !== "race") { if (G.state !== "count") { _prevLevel = 0; _greenT = 0; } return; }
       const show = showing(dt > 0 ? dt : 0);
@@ -119,8 +174,24 @@ var MarshalPanels = (function () {
       const eye = (G.frame && G.frame.eye) || null;
       const sec = show.sector, c = show.col, a = 0.9 * show.flash;
       const r = c[0] * GAIN, g = c[1] * GAIN, b = c[2] * GAIN;
-      let lit = 0;
-      for (let i = 0; i < posts.length; i++) if (sec < 0 || posts[i].sector === sec) lit++;
+      const flag = eye && (c !== COL.yellow || _prevLevel === RaceControl.LEVEL.YELLOW)
+        && globalThis.document?.documentElement?.dataset?.motion !== "reduce";   // TitleFx keeps it: the player's choice, else the OS
+      let lit = 0, nearest = null, best = 90*90, seen = false;
+      const vp = G.frame && G.frame.viewProj;
+      for (let i = 0; i < posts.length; i++) {
+        const p = posts[i];
+        if (sec >= 0 && p.sector !== sec) continue;
+        lit++;
+        if (!flag || !p.side) continue;
+        const d = (p.x-eye[0])**2 + (p.z-eye[2])**2;
+        if (!(d < 90*90)) continue;
+        // A post in view beats a nearer one behind the car. Clip w is the depth
+        // ahead of the eye; 2 m of slack covers the cloth beside its mast.
+        const w = vp ? vp[3]*p.x + vp[7]*p.y + vp[11]*p.z + vp[15] : 1;
+        const inView = !vp || (w > 0 && Math.abs(vp[0]*p.x + vp[4]*p.y + vp[8]*p.z + vp[12]) < w + 2);
+        if (inView === seen ? d < best : inView) { best = d; nearest = p; seen = inView; }
+      }
+      if (nearest) wave(nearest, c);
       // Every post fits (or there is no eye to rank from): all of them, in registry order.
       if (!eye || lit <= NEAREST_N) {
         for (let i = 0; i < posts.length; i++) {

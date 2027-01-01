@@ -523,6 +523,10 @@ test("title refresh counts saves without cloning them and skips unchanged door t
   paint();
   assert.ok(writes.length > painted, "a real career change still repaints");
   assert.equal(nodes["mb-career-sub"].textContent, "YOU · FERRARI · 2027 R3  ·  2 SAVED");
+  careerRow.flavour = "myteam";
+  careerRow.team = "myteam";
+  paint();
+  assert.equal(nodes["mb-career-sub"].textContent, "MY TEAM · 2027 R3  ·  2 SAVED");
 });
 
 test("Daily history populates the Saves and Data blueprint, keeps classes separate and tolerates damaged saves", () => {

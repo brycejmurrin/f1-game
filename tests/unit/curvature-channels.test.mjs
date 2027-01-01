@@ -249,7 +249,7 @@ const TOKENS = {
   "js/physics/collide.js": 2, "js/physics/debris-world.js": 4, "js/race/car-fields.js": 11, "js/race/coach-lap-tracker.js": 1,
   "js/race/driving-coach.js": 2, "js/race/pit-geom.js": 2, "js/race/pit-strategy.js": 2, "js/race/quali-model.js": 8, "js/race/race-insights.js": 1,
   "js/race/flying-start.js": 2, "js/race/real-race-boot.js": 3, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
-  "js/render/three/tlx.js": 1, "js/render/three/tsl-fx.js": 3, "js/render/three/tsl-surface.js": 4, "js/track/build-worker.js": 1,
+  "js/render/three/tlx-util.js": 2, "js/render/three/tlx.js": 1, "js/render/three/tsl-fx.js": 3, "js/render/three/tsl-surface.js": 4, "js/track/build-worker.js": 1,
   "js/track/core/line.js": 50, "js/track/core/mesh.js": 4, "js/track/core/pit.js": 13, "js/track/core/spline.js": 3, "js/track/core/surface.js": 9,
   "js/track/scenery/build-props.js": 13, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4,
   "js/track/scenery/structures.js": 3, "js/track/tracks.js": 10,

@@ -150,6 +150,7 @@ const CareerSetupUI = (function () {
       const input = document.createElement("input");
       input.type = type || "text";
       input.value = value;
+      input.setAttribute("aria-label", label);
       if (maxlen) input.maxLength = maxlen;
       input.className = "cr-input";
       const msg = errKey && err[errKey];

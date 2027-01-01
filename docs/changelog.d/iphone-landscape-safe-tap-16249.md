@@ -1,0 +1,1 @@
+Fixed: on landscape phones, LEARN drill briefings stay inside the screen safe area and scroll on short Safari bars, Photo Mode bar buttons keep full touch height when the tuner panel is hidden or closed, and the camera picker sits directly below the CAM button with full touch-sized buttons.

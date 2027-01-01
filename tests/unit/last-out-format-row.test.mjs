@@ -196,6 +196,23 @@ test("choosing a Duel rival clears LAST OUT on the row, tile and FIELD summary i
     ["standard", false, "false", "FIELD · GRID: PACE ORDER · DIFFICULTY: HARD"]);
 });
 
+test("#16200: FIELD fold summary strips data-dep-reason text inside .tune-label", () => {
+  const { G, dom, SettingRow } = sheet();
+  const field = dom.byId("rs-fold-field"), summary = dom.byId("rs-fold-field-sum");
+  const quali = SettingRow.build("rs-quali", "GRID").row;
+  field.append(SettingRow.build("rs-diff", "DIFFICULTY").row, quali);
+  for (const s of field.querySelectorAll("select")) {
+    Object.defineProperty(s, "selectedOptions", { get: () => s.children.filter(o => o.value === s.value) });
+  }
+  const dep = dom.document.createElement("span");
+  dep.setAttribute("data-dep-reason", "label");
+  dep.textContent = "Career races always use qualifying";
+  quali.querySelector(".tune-label").appendChild(dep);
+  dom.byId("rs-lastout").onclick();
+  dom.byId("rs-lastout").onclick();
+  assert.equal(summary.textContent, "FIELD · GRID: PACE ORDER · DIFFICULTY: HARD");
+});
+
 // ── The real startRace field in the game VM (the tile's onclick is a plain handler there) ──
 let g = null;
 after(() => { if (g) g.close(); });

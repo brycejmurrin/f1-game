@@ -370,7 +370,7 @@ test("ensure-mcp-ready skips mcp-smoke when cache is newer than inputs (non-stri
   fs.mkdirSync(path.join(fixture, "artifacts/logs"), { recursive: true });
   fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), "// stub\n");
   fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "// stub\n");
-  fs.writeFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), "{}");
+  fs.writeFileSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), '{"ok":true}');
   const base = Math.floor(Date.now() / 1000);
   fs.utimesSync(path.join(fixture, "artifacts/logs/mcp-smoke.json"), base, base + 60);
   fs.utimesSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), base, base);
@@ -381,6 +381,40 @@ test("ensure-mcp-ready skips mcp-smoke when cache is newer than inputs (non-stri
   const r = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "skip-test", fixture], { encoding: "utf8", timeout: 5000 });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(/^mcp-smoke: skipped/m.test(r.stdout), true);
+});
+
+test("ensure-mcp-ready re-runs mcp-smoke when cached json has ok:false or a launch input is newer (#16250)", (t) => {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-fail-cache-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(fixture, "tools/mcp"), { recursive: true });
+  fs.mkdirSync(path.join(fixture, "artifacts/logs"), { recursive: true });
+  fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), `
+    import fs from "node:fs";
+    fs.writeFileSync(new URL("../../artifacts/logs/mcp-smoke.json", import.meta.url), JSON.stringify({ ok: true, ran: true }));
+    console.log("mcp-smoke ok");
+  `);
+  fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "// stub\n");
+  fs.writeFileSync(path.join(fixture, ".mcp.json"), "{}\n");
+  const stamp = path.join(fixture, "artifacts/logs/mcp-smoke.json");
+  fs.writeFileSync(stamp, '{"ok":false}');
+  const base = Math.floor(Date.now() / 1000);
+  fs.utimesSync(stamp, base, base + 60);
+  fs.utimesSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"), base, base);
+  fs.utimesSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), base, base);
+  fs.utimesSync(path.join(fixture, ".mcp.json"), base, base);
+  const source = fs.readFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), "utf8");
+  const runAt = source.indexOf("run_mcp_smoke() {");
+  const fn = source.slice(source.indexOf("file_mtime() {"), source.indexOf('\nmkdir -p "$ROOT/artifacts/logs"', runAt));
+  const failRun = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "fail-cache-test", fixture], { encoding: "utf8", timeout: 5000 });
+  assert.equal(failRun.status, 0, failRun.stderr + failRun.stdout);
+  assert.deepEqual(JSON.parse(fs.readFileSync(stamp, "utf8")), { ok: true, ran: true }, "ok:false cache must not skip");
+  // Touching a tracked launch input newer than a passing cache invalidates it too.
+  fs.writeFileSync(stamp, '{"ok":true}');
+  fs.utimesSync(stamp, base, base + 60);
+  fs.utimesSync(path.join(fixture, ".mcp.json"), base, base + 120);
+  const inputRun = spawnSync("bash", ["-c", `${fn}\nROOT="$1"\nSTRICT=0\nrun_mcp_smoke`, "input-mtime-test", fixture], { encoding: "utf8", timeout: 5000 });
+  assert.equal(inputRun.status, 0, inputRun.stderr + inputRun.stdout);
+  assert.deepEqual(JSON.parse(fs.readFileSync(stamp, "utf8")), { ok: true, ran: true }, "newer .mcp.json must invalidate cache");
 });
 
 test("bootstrap preserves machine-readable smoke evidence separately from console output", () => {

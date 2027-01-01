@@ -2002,10 +2002,10 @@ body.lt-open:not(.pc-nopanel) :is(#pc-exit, #pc-panel, #pc-hud, #pc-focus-camera
      ~10.4px at UI SIZE 40%. Same floor as #pc-toggle two rules up. */
   min-height: var(--tap-min);
 }
-/* Compact, but not under the touch floor (#2158): the padding above painted
-   the three buttons (lt-open) 40 tall and the FOV track 32 at 844x390. */
+/* Touch floor (#2158, #16249): keep all five bar buttons and the FOV track at --tap-paint
+   whether the tuner panel is open, hidden (pc-nopanel), or absent. */
 @media (pointer: coarse) {
-  body.lt-open:not(.pc-nopanel) :is(#pc-exit, #pc-panel, #pc-hud, #pc-focus-camera, #pc-line),
+  :is(#pc-exit, #pc-panel, #pc-hud, #pc-focus-camera, #pc-line),
   .pc-fovlab input[type="range"] { min-height: var(--tap-paint); }
   .pc-fovlab input[type="range"] { height: var(--tap-paint); }
 }

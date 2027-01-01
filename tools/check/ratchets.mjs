@@ -877,9 +877,10 @@ export function measureKey({ env = process.env, root = ROOT, dir = MEASURE_CACHE
     const tenv = { ...env, GIT_INDEX_FILE: tmp };
     run(["add", "-A", "--", "."], tenv);
     const tree = run(["write-tree"], tenv);
+    const indexTree = pinIndexOnly(env) ? run(["write-tree"], env) : "";
     const ignored = run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", "js", "css", "tests", "index.html"])
       .split("\0").filter((f) => /\.(m?js|cjs|css|html)$/.test(f)).sort();
-    const hash = createHash("sha256").update(`v${MEASURE_CACHE_V}\n${tree}\nindexOnly=${pinIndexOnly(env)}\n`);
+    const hash = createHash("sha256").update(`v${MEASURE_CACHE_V}\n${tree}\nindex=${indexTree}\nindexOnly=${pinIndexOnly(env)}\n`);
     for (const f of ignored) { try { hash.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))); } catch { hash.update(`${f}\0gone`); } }
     return hash.digest("hex").slice(0, 40);
   } catch { return null; }

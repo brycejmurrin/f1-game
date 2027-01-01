@@ -43,6 +43,8 @@
   #pm-quick-doors > details[open] { flex-basis: 100%; padding-bottom: calc(var(--gap) / 2); }
   #pm-quick-doors > details > summary { min-height: max(var(--chip-h), 44px); display: flex; align-items: center; justify-content: center; cursor: pointer; text-align: center; list-style: none; }
   #pm-quick-doors > details > summary::-webkit-details-marker { display: none; }
+  #pausemenu > :not([data-density="compact"]) #pm-quick-doors > details:not([open]) { min-width: fit-content; }
+  #pausemenu > :not([data-density="compact"]) #pm-quick-doors > details > summary { white-space: nowrap; }
   #pm-checkpoint button { font-size: var(--fs-micro); }
   /* Short landscape phone (the compact pause card, css/dialogs.css): tighter tray
      gap and the --tap-paint floors. Here, after the base rules above, because

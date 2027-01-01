@@ -175,11 +175,11 @@ var PitStrategy = (function () {
       if (!plan || !enabled()) return null;
       // In the box before the fit pitStops already counts THIS stop (PitLane nextSlot, which nextCode reads): same shift here.
       const done = (c.pitStops || 0) - (c.pitState === "box" && !c.pitFitted && c.pitStops > 0 ? 1 : 0), lap = c.lap || 0, stops = plan.stops || 0;
-      const next = plan.lapsAt[done], code = nextCode(c), label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), lapsToStop = next - lap;
+      const next = G.lapsTarget > 0 ? AiPitWall.stopLap(plan.lapsAt[done], lapsToFlag(c), c, owesCompound) : plan.lapsAt[done], code = nextCode(c), label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), lapsToStop = next - lap;
       const fit = code ? " " + code : "", box = code ? " · " + code : "", idle = !c.pitState || c.pitState === "none", now = { stops, next: lap, lapsToStop: 0, code };
       if (c.pitArmed || c.pitState === "lane" || (c.pitState === "box" && !c.pitFitted)) return { text: "BOX THIS LAP" + box, state: "", ...now, called: true };   // the plan until its set is on (#16039)
-      if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lap >= G.lapsTarget) && !flagNow()) return { text: "BOX NOW" + box, state: "now", ...now };   // NO STOP too (#16039)
-      if (next == null || (((G.lapsTarget > 0 && Math.max(0, lapsToStop) + 1 >= lapsToFlag(c)) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))   // a stop on or past this car's own last lap is never made (#16161)
+      if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lapsToFlag(c) <= 1) && !flagNow()) return { text: "BOX NOW" + box, state: "now", ...now };   // NO STOP too (#16039)
+      if (next == null || (lapsToStop <= 0 && flagNow() && !owesCompound(c)))   // stopLap: no stop on or past this car's own last lap (#16161, #16243)
         return { text: label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;   // #11847 P1: only in a caution window, and shared through the HUD tick's optional reads (null is a computed result)
       if (cautionLevel() && AiStrategy.cautionWindow(cautionLevel())) {
@@ -257,7 +257,7 @@ var PitStrategy = (function () {
       return AiPitWall.treadAhead(arc, c.tyre.tread || 0, want, entry, finish, lossS(), entryPaid);
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
-      track: null, cars: null, leader: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null, arc: null, refLapS: referenceLapS };
+      track: null, cars: null, leader: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null, arc: null, refLapS: referenceLapS, owes: owesCompound };
     function think(c) {
       const plan = c && c.pitPlan;
       if (c && c.pitNext && !c.human && !c.local) refreshAiNext(c);   // armed, before the early return below
@@ -265,8 +265,8 @@ var PitStrategy = (function () {
       if (!plan || c.human || c.pitArmed || (c.pitState && c.pitState !== "none")) return "";
       // The flying-start run-up lends the player's car to the AI (js/race/flying-start.js); its plan is still the player's.
       if (G.flyingStart && G.flyingStart.owns(c)) return "";
-      // After the leader flags, no pit unless B6.3.6 still owes the second dry (#10867).
-      const lastLap = (G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow();
+      // On a car's last lap (a lapped one's, #16243; a scripted plan keeps its stops) or after the leader flags, no pit unless B6.3.6 still owes the second dry (#10867).
+      const lastLap = (G.lapsTarget > 0 && (plan.scripted ? (c.lap || 0) >= G.lapsTarget : lapsToFlag(c) <= 1)) || flagNow();
       if (lastLap && !owesCompound(c)) return "";
       // A red flag (4) is not a pit window: the field is held and the restart clears arms.
       if (cautionNow() >= 4) return "";
@@ -393,7 +393,7 @@ var PitStrategy = (function () {
       if (wetCls) return wetCls;
       if (!wrongTread && planned && !TyreModel.AI_CLASS[planned]?.tread) return planned;
       const dry = AiStrategy.compoundFor(lapsLeft, lifeLaps);
-      if (planned && classOfCode(c.tyre?.code) === dry && owesCompound(c)) return dry === "medium" ? "hard" : "medium";
+      if (owesCompound(c) && classOfCode(c.tyre?.code) === dry) return dry === "medium" ? "hard" : "medium";
       return dry;
     }
 

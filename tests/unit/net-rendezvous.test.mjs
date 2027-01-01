@@ -464,6 +464,20 @@ test("a second answer cannot overwrite the guest's answer (#10821 PR-04-2)", asy
   } finally { await r.close(); }
 });
 
+// #16213 m2: a guest was told to "make a new one", which only the host can do.
+test("a guest's 409 says to ask the host for a new code; a host's keeps its own words", async () => {
+  const r = await relay();
+  try {
+    const code = NetRendezvous.makeCode();
+    const expired = await NetRendezvous.put(code, "answer", "GUEST-ANSWER");
+    assert.equal(expired.error, "taken");
+    assert.equal(expired.message, "That code has expired or is already used — ask the host for a new code.");
+    await NetRendezvous.put(code, "offer", "FIRST-HOST");
+    const clash = await NetRendezvous.put(code, "offer", "SECOND-HOST");
+    assert.equal(clash.message, "That code is already in use — make a new one.");
+  } finally { await r.close(); }
+});
+
 test("a dead relay is reported, never thrown", async () => {
   // This is the failure that matters: the one service in the game is down and
   // the lobby has to say so and fall back, not throw inside a click handler.

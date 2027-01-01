@@ -94,17 +94,26 @@ file_mtime() {
   stat -c %Y "$1" 2>/dev/null || echo 0
 }
 
-# Newest mtime among mcp-smoke.mjs and the shell wrappers it exercises.
+# Newest mtime among mcp-smoke.mjs and the shell wrappers/launch inputs it exercises.
 mcp_smoke_inputs_mtime() {
   local newest=0 mtime p
   for p in \
+    "$ROOT/.mcp.json" \
     "$ROOT/tools/mcp/mcp-smoke.mjs" \
     "$ROOT/tools/mcp/apex-tools-mcp.mjs" \
+    "$ROOT/tools/mcp/apex-tools-mcp.sh" \
+    "$ROOT/tools/mcp/apex-tools-mcp.json" \
+    "$ROOT/tools/mcp/output-level-mcp.sh" \
+    "$ROOT/tools/mcp/output-level-mcp.mjs" \
     "$ROOT/tools/mcp/probe-mcp.py" \
     "$ROOT/tools/mcp/chrome-devtools-mcp.sh" \
     "$ROOT/tools/mcp/playwright-mcp.sh" \
     "$ROOT/tools/mcp/js-debugger-mcp.sh" \
+    "$ROOT/tools/mcp/js-debugger-cli.mjs" \
+    "$ROOT/tools/mcp/lsp-mcp.sh" \
     "$ROOT/tools/mcp/lsp-mcp.mjs" \
+    "$ROOT/tools/mcp/npx-pin.sh" \
+    "$ROOT/tools/mcp/mcp-preflight.sh" \
     "$ROOT/tools/mcp/browserstack-mcp.sh"; do
     [[ -f "$p" ]] || continue
     mtime=$(file_mtime "$p")
@@ -115,14 +124,15 @@ mcp_smoke_inputs_mtime() {
   echo "$newest"
 }
 
-# True when a prior smoke result is newer than the smoke script and wrappers.
+# True when a prior passing smoke result is newer than the smoke script and wrappers.
 mcp_smoke_cache_fresh() {
   local stamp="$ROOT/artifacts/logs/mcp-smoke.json"
   [[ -f "$stamp" ]] || return 1
   local cache_mt input_mt
   cache_mt=$(file_mtime "$stamp")
   input_mt=$(mcp_smoke_inputs_mtime)
-  (( cache_mt > input_mt ))
+  (( cache_mt > input_mt )) || return 1
+  node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(j&&j.ok===true?0:1)}catch{process.exit(1)}' "$stamp" 2>/dev/null
 }
 
 ensure_playwright_browser_cache_env() {

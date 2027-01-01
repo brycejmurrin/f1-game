@@ -156,6 +156,23 @@ test("#16068: a lapped player hears the second-compound warning on the leader's 
   assert.equal(pits.compoundDue(p), false, "leading on lap 54 of 60, seven laps are left");
 });
 
+// #16243 m2: the lap count alone let a lapped AI box on the lap that ends its race.
+test("#16243: a lapped AI arms no planned stop on its own last lap, unless it owes the compound", () => {
+  const { pits, G, car } = bootPits(), L = G.track.total;
+  G.lapsTarget = 60;
+  const run = (stop, over = {}, plan = {}) => {
+    const c = car({ lap: 57, prog: 56.3 * L, lastLap: 92, tyreLog: [{ code: "S", lap0: 0 }, { code: "M", lap0: 20 }],
+      pitPlan: { stops: 1, seq: ["soft", "medium"], lapsAt: [stop], pitLossLaps: 0.2, ...plan }, ...over });
+    G.ranked.length = 0; G.ranked.push({ lap: 60, prog: 59.6 * L, lastLap: 90 }, c);
+    const why = pits.think(c);
+    return { why, armed: !!c.pitArmed };
+  };
+  assert.deepEqual(run(57), { why: "", armed: false }, "the leader finishes on this lap");
+  assert.deepEqual(run(58, { tyreLog: [{ code: "S", lap0: 0 }] }), { why: "plan", armed: true }, "a second compound owed, planned past the flag");
+  assert.deepEqual(run(57, { prog: 58.9 * L, lap: 59 }).why, "plan", "not on its last lap: an overdue stop is still made");
+  assert.equal(run(57, {}, { scripted: true }).why, "plan", "a scripted plan is the record");
+});
+
 test("G020: a human plan is still advice, and a red flag is still not a pit window", () => {
   const { pits, G, car } = bootPits();
   const human = car({ human: true, local: true, isPlayer: true, lap: 6 });
