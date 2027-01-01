@@ -36,11 +36,14 @@ const TitleWarm = (function () {
     try { const m = doc && doc.querySelector('meta[name="apex-build"]'); return (m && m.content) || ""; } catch (_) { return ""; }
   }
 
-  // d: { gate, $, ui, schedule, prepReady, idleMs, warmable, store }. schedule() is game.js's scheduleFlybyTrack(true);
+  // d: { gate, $, ui, schedule, prepReady, idleMs, warmable, store }. schedule() is RaceSettings.preparePickerTrack(true):
+  // the saved setup's weather and hour on G, then the prep; it returns the undo, run once the title needs them no more (#16646).
   // prepReady() is true once the prep's world is built, menuFinish has run and no compile is in flight.
   function create(G, d) {
     const now = () => performance.now();
-    let wanted = false, timer = 0, last = null, quietSince = null, doneBuild = null, listening = null;
+    // A no-op once given back. Not under a start: the values are its entry settings by then, and a change cancels it.
+    const settle = () => { if (G.loadingScreen?.phase()) return false; giveBack?.(); return true; };
+    let giveBack = /** @type {(() => void) | null} */ (null), wanted = false, timer = 0, last = null, quietSince = null, doneBuild = null, listening = null;
     const noisy = () => { quietSince = now(); };
     // The input listeners live as long as the poll: start() adds them, stop() aborts them (#10641 P8).
     function listen() {
@@ -85,7 +88,8 @@ const TitleWarm = (function () {
         // The prep runs while the title stays up, and on through the picker / RACE SETTINGS if the player taps RACE
         // (their own current() keeps it). Anywhere else (a race, the garage, career) it was abandoned: re-arm.
         titleShowing();
-        if (wanted && d.prepReady()) {
+        if (!wanted) settle();
+        else if (d.prepReady()) {
           const e = env();
           wanted = false;
           if (e.build && doneBuild !== e.build) { doneBuild = e.build; const s = store(); if (s) s.rawSet("titleWarm", e.build); }
@@ -93,11 +97,12 @@ const TitleWarm = (function () {
           try { Log.info("gfx", "title warm done " + e.build); } catch (_) { /* logging is optional */ }
           // One per session: drop the 1 Hz poll so an idle title does not keep
           // waking the main thread for the rest of the visit (phone + desktop).
-          stop();
+          if (settle()) stop();
         }
         return;
       }
-      if (doneBuild) { stop(); return; }   // one per session
+      const settled = settle();   // dropped between two polls (wants()), or by a race or a drill since
+      if (doneBuild) { if (settled) stop(); return; }   // one per session
       const e = env(), why = blockers(e);
       last = { at: Math.round(now()), why };
       // A phone that already finished this build will never warm again this
@@ -112,7 +117,7 @@ const TitleWarm = (function () {
       if (why.length) return;
       wanted = true;
       try { Log.info("gfx", "title warm start (build " + e.build + (e.phone ? ", phone" : "") + ")"); } catch (_) { /* optional */ }
-      d.schedule();
+      giveBack = d.schedule();
     }
     function stop() {
       if (timer) clearInterval(timer);
