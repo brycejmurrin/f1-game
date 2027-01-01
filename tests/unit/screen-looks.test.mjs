@@ -582,6 +582,9 @@ test("availability: the pure checks answer the measured phone no-ops, and only t
     // #5632: RACE SETTINGS is held the same way (534 own px at 0.7); a desk window at 0.7 is not.
     [A.env(844, 390, 0.7), "race", "density", "tight", null, "Already tight"], [A.env(844, 390, 0.7), "race", "density", "roomy", null, "phone-sized window keeps the compact"],
     [A.env(844, 390, 0.7, true), "race", "density", "tight", null, ""],
+    // #16321: the circuit picker is held too (css/select.css #5358); a mouse in the same window is not.
+    [A.env(852, 393, 0.7), "select", "density", "tight", null, "Already tight"], [A.env(852, 393, 0.7), "select", "density", "roomy", null, "phone-sized window keeps the compact"],
+    [A.env(852, 393, 0.7, true), "select", "density", "tight", null, ""],
     [P, "pause", "music", "hide", null, "Short landscape"], [P, "pause", "build", "hide", null, "Short landscape"],
     [D, "pause", "music", "hide", null, ""],
     // #14016: ALL names every tile in full at every density (a roomy name wraps instead of ellipsizing), so it is

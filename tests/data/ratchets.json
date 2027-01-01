@@ -140,11 +140,11 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 235,
+      "ceiling": 233,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 166,
+      "ceiling": 165,
       "slack": 0
     },
     "rawGameReads": 291,
