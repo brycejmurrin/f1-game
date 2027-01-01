@@ -258,6 +258,11 @@ test("manifest.json asks for fullscreen, then standalone", () => {
 test("manifest.json: id keeps the installed identity, screenshots and shortcuts point at shipped files", () => {
   const m = JSON.parse(read("manifest.json"));
   assert.equal(m.id, "/f1-game/");
+  // Resolve against the live Pages address of the manifest itself (#16475 m2).
+  // `start_url`/`scope` of "." become /f1-game/; "/nope/" would not.
+  const manifestUrl = "https://brycejmurrin.github.io/f1-game/manifest.json";
+  assert.equal(new URL(m.start_url, manifestUrl).pathname, "/f1-game/");
+  assert.equal(new URL(m.scope, manifestUrl).pathname, "/f1-game/");
   assert.ok(m.screenshots.length >= 1);
   for (const sh of m.screenshots) {
     assert.ok(fs.existsSync(path.join(ROOT, sh.src)), sh.src + " exists");

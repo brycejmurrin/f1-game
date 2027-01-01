@@ -62,6 +62,13 @@ export const touchEvt = (page, type, points) =>
 
 export const steer = (page) => page.evaluate(() => Input.steer());
 
+/** Real-finger touch through Chromium's hit test (`Input.dispatchTouchEvent`).
+ *  Unlike `touchEvt`, this lands on whatever `elementFromPoint` returns, so a
+ *  transparent layer over `#game` steals the drag the same way a phone would. */
+export async function cdpTouch(cdp, type, touchPoints) {
+  await cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+}
+
 /** One poll gap, chosen so the ramp advances by a FIXED amount per tick.
  *
  *  js/input/input.js computes `dt = min(0.1, elapsed)` on every steer() read.

@@ -179,3 +179,15 @@ test("the committed manifest hashes every model and strip it names", async () =>
     hex32(t.normalMd5);
   }
 });
+
+test("the committed strip fingerprints match the bytes on disk", async () => {
+  const pack = new URL("../../assets/pack/", import.meta.url);
+  const m = JSON.parse(await readFile(new URL("manifest.json", pack), "utf8"));
+  for (const t of [m.materials, m.materials.low].filter(Boolean)) {
+    for (const [fileKey, hashKey] of [["albedo", "albedoMd5"], ["normal", "normalMd5"]]) {
+      const buf = await readFile(new URL(t[fileKey], pack));
+      const digest = createHash("md5").update(buf).digest("hex");
+      assert.equal(digest, t[hashKey], `${t[fileKey]}: manifest ${hashKey} is stale`);
+    }
+  }
+});
