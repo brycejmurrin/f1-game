@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 
 const require = createRequire(import.meta.url);
 const { buildContext } = require(path.join(ROOT, "tools/track/verify-track.cjs"));
@@ -192,4 +193,65 @@ test("WIND travels validated, and the room summary lists Wind and Damage (#14495
   S.setWind("real");
   assert.equal(rows().Wind, "Real");
   assert.equal(S.windLevel(), "real");
+});
+
+// ── #16672 m2: a race setting is the room's or the player's, and a race rule reads the agreed race ──
+// SHARED: what the host sends. Race settings sheet row (index.html #rs-<row>) or G setter -> its wire key.
+const SHARED = {
+  rows: { laps: "laps", weather: "weather", mixed: "changeable", time: "tod", diff: "difficulty", quali: "grid", reliab: "reliab", tyres: "tyres", dirty: "dirtyAir" },
+  props: { raceLaps: "laps", raceQuali: "quali", raceGrid: "grid", raceChangeable: "changeable", raceWeather: "weather", raceTimeOfDay: "tod",
+    raceTyreWear: "tyres", raceReliability: "reliab", raceDirtyAir: "dirtyAir", raceDamage: "damage", raceRound: "round" },
+};
+// PERSONAL: each player's own, and why two phones may differ on it.
+const PERSONAL = {
+  rows: {
+    model: "a room races the F1 car (classOn)", duel: "a room switches it off (lobby.js soloDuel)",
+    caution: "the host's race control calls it for everyone", line: "a drawn aid", plan: "the player's own pit plan",
+  },
+  props: { raceAeroMode: "who presses the wing button", raceLineAssist: "a driving aid on the player's own car", raceT: "the clock, not a setting" },
+};
+const sheetRows = (html) => [...html.matchAll(/<div id="rs-(\w+)"[^>]*(?:class="set-row"|data-tiles)/g)].map((m) => m[1]);
+const raceSetters = (game) => [...new Set([...game.matchAll(/\bset (race[A-Z]\w*)\(/g)].map((m) => m[1]))];
+const unlisted = (kind, names) => names.filter((n) => !(n in SHARED[kind]) && !(n in PERSONAL[kind]));
+
+test("every race setting is either shared by the room or listed as personal (#16672)", () => {
+  const html = read("index.html"), game = gameSource(), rows = sheetRows(html), props = raceSetters(game);
+  const why = "a race setting the room does not know: send it (LobbySettings.RULES, normaliseSettings) and add it to SHARED, or to PERSONAL with the reason two phones may differ";
+  assert.deepEqual(unlisted("rows", rows), [], why);
+  assert.deepEqual(unlisted("props", props), [], why);
+  for (const [kind, found] of [["rows", rows], ["props", props]]) {
+    const listed = [...Object.keys(SHARED[kind]), ...Object.keys(PERSONAL[kind])];
+    assert.deepEqual([...found].sort(), [...listed].sort(), "one list each, and no row for a setting that is gone");
+  }
+  // SHARED is no promise: the key is a RULES row and passes the wire check.
+  const { S } = peers({}).guest, wire = new Map(Array.from(S.RULES, (r) => [r[0], r[1]]));
+  for (const key of [...Object.values(SHARED.rows), ...Object.values(SHARED.props)]) assert.ok(wire.has(key), `${key} is not in LobbySettings.RULES`);
+  for (const [prop, key] of Object.entries(SHARED.props)) assert.equal(wire.get(key), prop);
+  // The guard itself: a new setting on neither list is caught.
+  assert.deepEqual(unlisted("rows", sheetRows(html + '<div id="rs-fuel" class="set-row">')), ["fuel"]);
+  assert.deepEqual(unlisted("props", raceSetters(game + "\n set raceFuel(v) {}")), ["raceFuel"]);
+});
+
+// netPlay.active() answers "is a friend still connected", and turns false when the last friend leaves mid-race. A RULE
+// must read the agreed race instead: netPlay.friendRace(), garageBuild.friend or qualiNet.hasArmed(). Uses that exist,
+// per file: pausing, sending, UI and results, where the live connection is the question.
+const ASKS_CONNECTED = /netPlay\??\.(?:active(?:\?\.)?\(\)|status\(\)\.active)/g;
+const CONNECTED_USES = {
+  "game": 36, "race/ceremony": 1, "race/cooldown-lap": 1, "race/driving-coach": 4, "race/engineer": 1,
+  "race/lap-retry": 1, "race/last-out": 1, "race/quali-model": 1, "race/quali-net": 1, "race/race-control": 1,
+  "race/race-facts": 1, "race/race-insights": 1, "race/retired-card": 1, "race/setup-trial-session": 1, "race/weather-arc": 1,
+};
+const code = (src) => src.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "").replace(/\s\/\/\s.*$/gm, "");
+const asks = (src) => (code(src).match(ASKS_CONNECTED) || []).length;
+
+test("a new race rule reads the agreed race, not 'is my friend connected?' (#16672)", () => {
+  const found = {};
+  for (const d of ["", "race/", "physics/"]) for (const f of fs.readdirSync(path.join(ROOT, "js", d))) {   // "" is the entry script alone
+    const n = f.endsWith(".js") ? asks(read(`js/${d}${f}`)) : 0;
+    if (n) found[d + f.slice(0, -3)] = n;
+  }
+  assert.deepEqual(found, CONNECTED_USES, "a new netPlay.active() in race code. A rule reads netPlay.friendRace(), which holds after a friend leaves; "
+    + "if the live connection really is the question (sending, pausing, UI), change the count here");
+  const rule = "if (!G.netPlay.active()) c.dsq = true;";
+  assert.equal(asks(read("js/race/sporting-regs.js") + "\n" + rule), asks(read("js/race/sporting-regs.js")) + 1, "the guard sees a new one");
 });

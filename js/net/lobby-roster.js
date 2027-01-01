@@ -58,6 +58,12 @@ const LobbyRoster = (function () {
     const car = span("vs-car", rosterDriverName(profile));
     car.title = full;
     frag.appendChild(car);
+    if (team && overBudget(profile.parts, team)) {   // said before the start, on every phone in the room (#16672)
+      const note = span("vs-hint", peerId == null ? "Over the parts budget: you race a factory car" : "Over the parts budget: races a factory car");
+      note.style.flex = "1 0 100%";   // its own line in the wrapping row
+      note.dataset.factoryCar = "";
+      frag.appendChild(note);
+    }
     li.appendChild(frag);
     return peerId != null ? decorate(li, peerId) : li;
   }
@@ -184,10 +190,14 @@ const LobbyRoster = (function () {
   }
   // The parts a friend sent, or null = the works car: an over-budget set, or one naming an option this build does
   // not have (resolveSetup would fit the catalog DEFAULT, not the works part). A locked id resolves to its equivalent.
+  // THE ROOM'S BUDGET RULE, one answer for every phone and for the car's own driver (game.js raceParts, #16672). Over the
+  // free-play cap the whole setup is the factory one: a partial trim would have to pick which upgrade to keep.
+  const overBudget = (parts, team) => !!parts && Parts.getCost(parts, team) > Parts.freeBudget(team);
+  const budgetParts = (parts, team) => (!parts || overBudget(parts, team) ? Parts.getFactorySetup(team) : parts);
   const known = (parts) => Parts.CATALOG.every((c) => parts[c.id] == null || c.options.some((o) => o.id === parts[c.id]));
   function peerParts({ parts, team: id }, team) {
     try {
-      return parts && id === team.id && known(parts) && Parts.getCost(parts, team) <= Parts.freeBudget(team) ? Parts.resolveSetup(parts, team).ids : null;
+      return parts && id === team.id && known(parts) && !overBudget(parts, team) ? Parts.resolveSetup(parts, team).ids : null;
     } catch (e) { return null; }
   }
 
@@ -298,7 +308,7 @@ const LobbyRoster = (function () {
   }
 
   return { TEAM_OF, span, replace, holdFocus, summaryRow, rosterSeatRow,
-    cleanHello, cleanCodeProfile, heldSeat, peerSeats, firstFreeSeat, seatMove, withLivery, paintField, verifyButton,
+    cleanHello, cleanCodeProfile, heldSeat, peerSeats, firstFreeSeat, seatMove, withLivery, paintField, verifyButton, budgetParts,
     _test: Object.freeze({ packLivery, peerPaint }) };
 })();
 Object.freeze(LobbyRoster);

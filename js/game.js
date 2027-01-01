@@ -1236,6 +1236,8 @@ function getTeamParts(teamId) {
   if (c) return { ...c.fitted };   // a COPY: the garage edits it, and a conflicted save must not mutate the live build (#5044)
   return { ...Parts.getFactorySetup(Teams.LIST.find((t) => t.id === teamId)), ...store.get("parts." + partsOwner(teamId), {}) };   // unset = the works part
 }
+// What the local car RACES with: in a friend race or its qualifying the room's budget rule holds, as on every phone (#16672). The garage edits getTeamParts.
+function raceParts(id) { return garageBuild.friend || qualiNet?.hasArmed() ? LobbyRoster.budgetParts(getTeamParts(id), Teams.byId(id)) : getTeamParts(id); }
 function saveTeamParts(teamId, parts) {
   const c = careerFitted(teamId);
   if (c) { if (Career.conflicted && Career.conflicted()) return false; c.fitted = parts; Career.save(); return true; }
@@ -1451,7 +1453,7 @@ function netPlayDeps() {
 function recomputePlayerMods() {
   const team = player ? player.team : Teams.LIST[teamIdx];
   const standard = daily.isActive() && daily.current().class === "standard";
-  const setup = standard ? Parts.getFactorySetup(team) : getTeamParts(team.id);
+  const setup = standard ? Parts.getFactorySetup(team) : raceParts(team.id);
   const tune = standard ? undefined : SetupTune.mods(team.id);
   playerMods = modsFor(team, setup, tune);   // the local sheet, here and in makeCars only
   if (player) {
@@ -1551,7 +1553,7 @@ function makeCars() {
     // works build, without tdev or RNG, clamped to the tier ladder like the hire (#5760: was +7–16 %).
     const catalogPace = aiSetup ? DriverRatings.ladderPace(buildPace(Parts.resolveSetup({ ...factoryParts.setup,
       aero: worksParts.setup.aero, ers: worksParts.setup.ers }, team), worksParts), team.tier, TIER_V) : 1;
-    const savedParts = ti === teamIdx && !(daily.isActive() && daily.current().class === "standard") ? Parts.resolveSetup(getTeamParts(team.id), team) : factoryParts;
+    const savedParts = ti === teamIdx && !(daily.isActive() && daily.current().class === "standard") ? Parts.resolveSetup(raceParts(team.id), team) : factoryParts;
     // The hire, like catalogPace: aero/ERS reset (aeroLoad/ersDeploy below carry them), against the team's own
     // factory build (all-stock for the custom team, which has no works build), clamped to the tier ladder (#5035).
     const matePace = ti === teamIdx ? DriverRatings.ladderPace(buildPace(Parts.resolveSetup({ ...savedParts.setup, aero: factoryParts.setup.aero, ers: factoryParts.setup.ers }, team), factoryParts), team.tier, TIER_V) : 1;
@@ -1596,14 +1598,14 @@ function makeCars() {
         human: isP, local: isP, isPlayer: isP, newEngine: false,
         // Per-car performance multipliers (human cars only — see modsFor).
         // startRace()'s recomputePlayerMods() refreshes the local player's.
-        mods: isP ? modsFor(team, getTeamParts(team.id), SetupTune.mods(team.id)) : null,
-        tyreBaseMods: isP ? tyreBaseModsFor(team, getTeamParts(team.id), SetupTune.mods(team.id)) : null,
+        mods: isP ? modsFor(team, raceParts(team.id), SetupTune.mods(team.id)) : null,
+        tyreBaseMods: isP ? tyreBaseModsFor(team, raceParts(team.id), SetupTune.mods(team.id)) : null,
         // AI runs the works wing/ERS (SIGNATURE equivalents already differ).
         // MY TEAM + hire share the saved build; everyone else uses factory.
         rollBalance: isP ? SetupTune.balance(team.id) : 0,
-        aeroLoad: (isP || mate) ? Parts.aeroLoad(getTeamParts(team.id), team, isP ? SetupTune.aero(team.id) : undefined) : Parts.aeroLoad(factoryParts.setup, team),   // the BUILD is shared, the SHEET is not: rollBalance/mods above are already isP-only, and an AI reads aeroLoad continuously (AiDrive.lateralScale), so the mate was the only car the player's rake moved
-        ersDeploy: (isP || mate) ? Parts.ersProfile(getTeamParts(team.id), team).deploy : AiDrive.aiErs(Parts.ersProfile(factoryParts.setup, team).deploy),
-        ersRegen: (isP || mate) ? Parts.ersProfile(getTeamParts(team.id), team).regen : AiDrive.aiErs(Parts.ersProfile(factoryParts.setup, team).regen),
+        aeroLoad: (isP || mate) ? Parts.aeroLoad(raceParts(team.id), team, isP ? SetupTune.aero(team.id) : undefined) : Parts.aeroLoad(factoryParts.setup, team),   // the BUILD is shared, the SHEET is not: rollBalance/mods above are already isP-only, and an AI reads aeroLoad continuously (AiDrive.lateralScale), so the mate was the only car the player's rake moved
+        ersDeploy: (isP || mate) ? Parts.ersProfile(raceParts(team.id), team).deploy : AiDrive.aiErs(Parts.ersProfile(factoryParts.setup, team).deploy),
+        ersRegen: (isP || mate) ? Parts.ersProfile(raceParts(team.id), team).regen : AiDrive.aiErs(Parts.ersProfile(factoryParts.setup, team).regen),
         color: team.color, tier: team.tier, seat: di, houseStats: Career.teamStats(team),
         // Baked once here rather than looked up per physics step. Career team
         // development rides along in the same number the tier always contributed,
@@ -1619,7 +1621,7 @@ function makeCars() {
         tyre: null, tyreWear: 0, tyreLap0: 0, tyreLapAdj: 0, tyrePhysicalOffset: null, tyreStints: 0,
         fuelId: resolvedParts.ids.fuel,
         fuelVisual: resolvedParts.visual.fuel,
-        ...CarDraw.carVisual(team, d.num, isP || mate || RealRace.isWatch(), getTeamParts),   // visualSetup/visStamp/visPaint/visSh: the menu prep's cache keys too
+        ...CarDraw.carVisual(team, d.num, isP || mate || RealRace.isWatch(), raceParts),   // visualSetup/visStamp/visPaint/visSh: the menu prep's cache keys too
         s: 0, x: 0, speed: 0, prog: 0, lap: 0,
         gear: 1, rpm: IDLE_RPM, shiftT: 0, boostOn: false,
         energy: 1, otT: 0, otE: 0, deploying: false,
@@ -2515,7 +2517,7 @@ function armReliability(field) {
     round: isChampionship() ? SeasonCal.drawRound(season) : raceIndex,
     // The player's own build is the R&D economy's grip on this: an AI runs its
     // team's works car, which `tier` already says everything about.
-    build: Reliability.buildQuality(getTeamParts(team.id), team),
+    build: Reliability.buildQuality(raceParts(team.id), team),
     // In a friend race each peer arms the whole field but knows only its OWN
     // build, so build relief must be OFF or the two peers draw split thresholds
     // off the same shared hash and disagree on who retires.
