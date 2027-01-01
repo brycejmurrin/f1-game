@@ -53,7 +53,9 @@ const CustomTeam = (function () {
       const C = careerApi();
       viaCareer = !!(C && C.inCareer() && C.data().flavour === "myteam" && C.setIdentityValues);
       if (viaCareer) return C.setIdentityValues(values, driver);
-      for (const key in values) store.set(key, values[key]);
+      // Each key by name: a computed key hides the writer (store-registry.test.mjs).
+      if (CUSTOM_LOGO_KEY in values) store.set(CUSTOM_LOGO_KEY, values[CUSTOM_LOGO_KEY]);
+      if (values.customTeam) store.set("customTeam", values.customTeam);
       return true;
     }
     function keptIdentity(values, driver) {   // a career refusal keeps the dialog (#5657)
