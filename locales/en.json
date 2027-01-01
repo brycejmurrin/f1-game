@@ -531,8 +531,10 @@
   "pause.upscale": "UPSCALE",
   "quali.driven": "DRIVEN",
   "quali.estimatedOrder": "ESTIMATED QUALIFYING ORDER",
+  "quali.newEngine": "NEW ENGINE",
   "quali.noTime": "NO TIME",
   "quali.simulated": "SIMULATED",
+  "quali.startsLast": "{name} starts last",
   "quali.title": "QUALIFYING",
   "quali.you": "YOU",
   "radio.eng.attack": [

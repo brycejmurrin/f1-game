@@ -11,7 +11,13 @@ const { createGame, settle } = require("../../tools/lib/game-vm.cjs");
 const games = [];
 after(() => games.forEach((g) => g.close()));
 async function boot(opts = {}) {
-  const g = await createGame({ track: "monza", carMeshes: false, search: "?seed=42", ...opts });
+  let quali;   // the model's instance: game.js keeps it off G
+  const onEval = (rel, ctx) => {
+    if (!/quali-model\.js$/.test(rel)) return;
+    const { create } = ctx.Quali;
+    ctx.Quali = Object.freeze({ ...ctx.Quali, create: (...a) => (quali = create(...a)) });
+  };
+  const g = await createGame({ track: "monza", carMeshes: false, search: "?seed=42", onEval, ...opts });
   games.push(g);
   const el = (id) => g.sandbox.document.getElementById(id);
   const grid = () => Array.from(g.G.cars).sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId);
@@ -26,7 +32,7 @@ async function boot(opts = {}) {
     const order = Array.from(g.G.cars).sort((a, b) => a.finPos - b.finPos).map((c) => c.driverId);
     return { order, out: out.map((c) => c.driverId) };
   };
-  return { ...g, el, grid, started, finish };
+  return { ...g, el, grid, started, finish, quali };
 }
 
 for (const rule of ["quali", "rev10", "tier", "random"]) test(`RUN IT BACK grids the finishing order; RESTART keeps it; RACE AGAIN drops it (${rule})`, async () => {
@@ -86,4 +92,85 @@ test("no RUN IT BACK after a friend race, a championship, a career, a daily, a t
     assert.equal(fn.hidden, true, flow);
     g.G.flow = "gp";
   }
+});
+
+// ---- A FAST CAR STARTS LAST --------------------------------------------------------------------------------------
+const shared = boot({ storage: { raceGrid: "quali", raceLaps: 5 } });
+/** Open the sheet on a seed; { note: who it names, rows: the classification's ids, el }. */
+async function sheet(g, seed, set = () => {}) {
+  g.G.quitToMenu(); g.G.flow = "gp"; g.G.session = "race"; g.G.raceGrid = "quali"; g.G.raceLaps = 5; g.G.duel = false; g.G.lastOut = false;
+  g.G.simSeed(seed); g.G.raceRound = 0; set();
+  await g.G.startRace();
+  assert.ok(await settle(() => !g.el("quali").hidden, 8000), "the sheet opened");
+  const c = Array.from(g.G.cars).find((x) => x.newEngine);
+  return { id: c ? c.driverId : "", note: !!g.el("q-table").children.find((x) => x.id === "q-engine") };
+}
+async function toGrid(g) {
+  const was = g.G.cars; g.el("q-go").onclick(); g.G.startRace(); await g.started(was);
+  return g.grid();
+}
+
+test("about one qualifying session in four sends one of the four quickest AI drivers to the back, the same one for the same seed", async () => {
+  const g = await shared, hits = new Map();
+  let n = 0;
+  for (let seed = 1; seed <= 240; seed++) {
+    const s = await sheet(g, seed);
+    assert.equal(s.note, !!s.id, "the sheet says so exactly when there is one");
+    if (!s.id) continue;
+    n++;
+    const ai = Array.from(g.quali.results()).filter((r) => !r.isPlayer).map((r) => r.driverId);
+    const at = ai.indexOf(s.id);
+    assert.ok(at >= 0 && at < 4, "seed " + seed + ": AI qualifier " + (at + 1));
+    hits.set(seed, s.id);
+  }
+  assert.ok(n >= 42 && n <= 78, n + " of 240 (a quarter is 60)");
+  for (const [seed, id] of [...hits].slice(0, 5)) assert.equal((await sheet(g, seed)).id, id, "seed " + seed + " again");
+});
+
+const seedWith = async (g, want) => { for (let s = 1; s < 60; s++) if (!!(await sheet(g, s)).id === want) return s; throw new Error("no seed"); };
+
+test("the grid and the sheet agree, RESTART and RACE AGAIN keep it, and the player's result never moves the pick", async () => {
+  const g = await shared, seed = await seedWith(g, true);
+  const picks = [];
+  for (const mine of [0, 60, 300]) {   // simulated, on pole, last
+    const s = await sheet(g, seed); picks.push(s.id);
+    g.el("q-sim").onclick();
+    if (mine) { g.quali.simulate(mine); }
+    const rows = Array.from(g.quali.results()).map((r) => r.driverId);
+    const grid = await toGrid(g);
+    assert.deepEqual(grid, rows.filter((id) => id !== s.id).concat(s.id), "qualifying order, the new engine last");
+    if (!mine) assert.equal(g.el("q-go").dataset.startPosition, String(grid.indexOf(g.G.player.driverId) + 1));
+    let was = g.G.cars; g.el("pm-restart").onclick(); await g.started(was);
+    assert.deepEqual(g.grid(), grid, "RESTART");
+    const { order } = g.finish();
+    was = g.G.cars; g.el("res-next").onclick(); await g.started(was);
+    assert.deepEqual(g.grid(), grid, "RACE AGAIN");
+    g.finish();
+    was = g.G.cars; g.el("res-back").onclick(); await g.started(was);
+    assert.deepEqual(g.grid(), order, "RUN IT BACK has no new engine");
+    assert.ok(!Array.from(g.G.cars).some((c) => c.newEngine));
+  }
+  assert.deepEqual(new Set(picks).size, 1, "the same pick whatever the player did: " + picks);
+});
+
+test("no new engine in a short race, another grid rule, a duel, LAST OUT, a daily, a friend race or a championship", async () => {
+  const g = await shared, seed = await seedWith(g, true), G = g.G;
+  const off = async (name, set, undo = () => {}) => { try { assert.equal((await sheet(g, seed, set)).id, "", name); } finally { undo(); } };
+  await off("4 laps", () => { G.raceLaps = 4; });
+  await off("reversed top ten", () => { G.raceGrid = "rev10"; });
+  await off("duel", () => { G.duel = true; }, () => { G.duel = false; });
+  await off("LAST OUT", () => { G.lastOut = true; }, () => { G.lastOut = false; });
+  const { isActive, current } = G.daily, status = G.netPlay.status;
+  await off("daily", () => { G.daily.isActive = () => true; G.daily.current = () => ({ class: "open" }); }, () => { Object.assign(G.daily, { isActive, current }); });
+  await off("friend", () => { G.netPlay.status = () => ({ active: true }); }, () => { G.netPlay.status = status; });
+  assert.ok((await sheet(g, seed)).id, "the control");
+});
+
+test("a race without a new engine draws the same random stream as one with it", async () => {
+  const g = await shared, spent = [];
+  for (const want of [true, false]) {
+    await sheet(g, await seedWith(g, want)); g.el("q-sim").onclick();
+    g.G.simSeed(9); await toGrid(g); spent.push(g.G.simSeed(undefined, true));
+  }
+  assert.equal(spent[0], spent[1]);
 });

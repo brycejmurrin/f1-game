@@ -1594,7 +1594,7 @@ function makeCars() {
         team, name: d.name, code: d.code, driverId: seasonDriverId(team.id, di), num: d.num,
         // Role flags — see setCarRole. Today the only human IS the local player,
         // so all three agree; a networked rival is human without being local.
-        human: isP, local: isP, isPlayer: isP,
+        human: isP, local: isP, isPlayer: isP, newEngine: false,
         // Per-car performance multipliers (human cars only — see modsFor).
         // startRace()'s recomputePlayerMods() refreshes the local player's.
         mods: isP ? modsFor(team, getTeamParts(team.id), SetupTune.mods(team.id)) : null,
@@ -1660,7 +1660,7 @@ function gridRule() {
   return (rule0 === "random" && netPlay.active()) ? "tier" : rule0;
 }
 // RUN IT BACK (#16378), memory only: `offer` is the order the last solo one-off finished in, `back` the one this race grids from.
-const oneOff = { offer: null, want: null, back: null }, soloOneOff = () => classOn() && !netPlay.status().active && !realRace.status().active;
+const oneOff = { offer: null, want: null, back: null, engine: "" }, soloOneOff = () => classOn() && !netPlay.status().active && !realRace.status().active;
 function offerRunBack(order) {   // the results sheet's hook: the player's next grid place, 0 = no button; no order = the button was pressed
   if (!order) { oneOff.want = oneOff.offer; els.resNext.onclick(); return 0; }
   const ids = soloOneOff() && !isPractice() && player ? [...order.filter((c) => !c.retired), ...order.filter((c) => c.retired)].map((c) => c.driverId) : null;
@@ -1670,6 +1670,11 @@ function offerRunBack(order) {   // the results sheet's hook: the player's next 
 function runBackOrder() {
   const b = soloOneOff() && oneOff.back, out = b && b.track === track.def.id ? b.ids.map((id) => cars.find((c) => c.driverId === id)).filter(Boolean) : null;
   return out && out.length === b.ids.length ? out : null;
+}
+// A FAST CAR STARTS LAST (#16378): the AI qualifier with the new engine, drawn as the sheet opens. A hash: no simRnd() draw, nothing the player did.
+function drawEngine(field) {
+  if (!field || raceLaps < 5 || gridRule() !== "quali" || !soloOneOff() || duelSetting() || lastOutRace()) return "";
+  const h = DriverRatings.hash32(simSeed() + ":engine:" + track.def.id + ":" + raceIndex); return h % 4 ? "" : field.filter((c) => !c.isPlayer)[(h >>> 8) % 4].driverId;
 }
 function gridOrderFor(base) {
   const back = runBackOrder();
@@ -1701,7 +1706,8 @@ function gridOrderFor(base) {
     const jit = new Map(cars.map((c) => [c, simRnd()]));
     return cars.slice().sort((a, b) => jit.get(a) - jit.get(b));
   }
-  return base;
+  const last = rule === "quali" && base && soloOneOff() && base.find((c) => c.driverId === oneOff.engine);
+  return last ? base.filter((c) => c !== last).concat(Object.assign(last, { newEngine: true })) : base;   // the flag: the sheet's note
 }
 // RED FLAG → STANDING RESTART (js/race/race-control.js level 4). The surface
 // is cleared and the field re-gridded in RACE ORDER on the boxes — the 2026
@@ -4495,7 +4501,7 @@ function quitToMenu() {
   if (qualiField) { try { IncidentSim.reset(); } catch (_) { /* module absent */ } cars = qualiField; qualiField = null; }
   const forgetGp = !isChampionship() && !!season && season.qualiMode === "gp";   // read before setFlow: a one-off weekend ends here (RACE AGAIN never passes)
   closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode();
-  quali.clear(forgetGp); oneOff.back = null;   // memory only
+  quali.clear(forgetGp); oneOff.back = null; oneOff.engine = "";   // memory only
   quali.endGpWeekend();   // a one-off GP's cut-lap stamp ends with its weekend (#10269 m3)
   qualiNet.clearPeers();
   qualiNet.hasArmed() ? qualiNet.resetOnQuitWithCancel(isQuali() && state === "race") : qualiNet.resetSoft();
@@ -9230,8 +9236,8 @@ async function openQualiBody(fresh, netDone, stale, paced) {
   qualiNet.arm(netDone);   // armed from the ARG: a caller's write lands before this line
   loadTrack(trackIdx);
   makeCars(); garageBuild.prepare();
-  if (fresh) quali.simulate(0); else quali.begin();
-  const box = $("quali"), back = $("q-back"), rows = quali.rows(), start = !netDone && rows?.some((r) => r.isPlayer && r.human) ? qualifyingStartPosition() : null;   // not null: the player's driven lap was restored (a reload), the session is run (#14610)
+  if (fresh) quali.simulate(0); else quali.begin(); oneOff.engine = drawEngine(quali.order(cars));
+  const box = $("quali"), back = $("q-back"), rows = quali.rows(), place = qualifyingStartPosition(), start = !netDone && rows?.some((r) => r.isPlayer && r.human) ? place : null;   // not null: the player's driven lap was restored (a reload), the session is run (#14610)
   box.classList.remove("q-done"); if (start !== null) box.classList.add("q-done"); box.toggleAttribute("data-net", !!netDone);
   back.textContent = start === null ? "BACK" : "MENU"; delete back.dataset.armed;   // friend quali: BACK stays on the foot after the session, as MENU
   loadingScreen.stop(); qualiSheet.open(rows, start);
