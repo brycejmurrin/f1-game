@@ -97,7 +97,7 @@ var LapRetry = (function () {
     let offer = null, offerT = 0;
     function hideOffer() {
       if (offerT) { clearTimeout(offerT); offerT = 0; }
-      if (offer) offer.hidden = true;
+      if (offer) { offer.hidden = true; document.body?.removeAttribute("data-retry"); }
     }
     function tapOffer() {
       if (!offer || offer.hidden) return;   // touch acts on pointerup; the click after it finds the button gone
@@ -118,6 +118,7 @@ var LapRetry = (function () {
       offer.onpointerup = (e) => { if (e.pointerType === "touch") tapOffer(); };
       if (offerT) clearTimeout(offerT);
       offer.hidden = false;
+      document.body?.setAttribute("data-retry", "");   // the radio card and the flag step below it (css/hud.css)
       offerT = setTimeout(hideOffer, OFFER_MS);
     }
     /** The player's lap was just voided by `cause` (a WHY key). False: not a time trial, the caller speaks. */
