@@ -1,6 +1,6 @@
 /* real-career.mjs — a started DRIVER career in a VM: the real Career, Teams and SaveMigrate with the screens that show
  * its record (experience.js, licence.js, career-ui.js). Store, parts and circuits are the smallest stubs Career.start needs.
- * Used by career-experience.test.mjs and licence.test.mjs (#16338).
+ * Used by career-experience.test.mjs and licence.test.mjs; the stub Careers the hub tests build spread careerRecord (#16338).
  */
 import vm from "node:vm";
 import { absSrc } from "./abs-src.mjs";
@@ -34,3 +34,7 @@ export function realCareer() {
     season: Career.data().season });
   return { Career, dom, ui, totals: g.CareerExperience.totals, licence: g.DriverLicence };
 }
+
+// The two record readers are pure over the career handed in, so one real pair serves every stub Career.
+const { tallyOf, recordOf } = realCareer().Career;
+export const careerRecord = Object.freeze({ tallyOf, recordOf });

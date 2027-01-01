@@ -100,20 +100,12 @@ const DriverLicence = (function () {
     };
   }
 
-  // Closed seasons live in `career.tally`; rollover empties `career.results` (#16090). Wins and podiums go by
-  // place, a classified DNF included, as archiveSeason counts them: the points cannot move at the rollover.
+  // Career.recordOf's wins and podiums, so the points cannot move at the rollover (#16090).
   // `finishes` is this season's only (the tally keeps no such count).
   function raceFacts(career) {
     const rows = career && Array.isArray(career.results) ? career.results : [];
-    const tally = career && (isObj(career.tally) ? career.tally : live(() => SaveMigrate.tallyOf(career.history)));
-    const past = (k) => (tally && Number.isFinite(tally[k]) ? tally[k] : 0);
-    let wins = past("wins"), podiums = past("podiums"), finishes = 0;
-    for (const r of rows) {
-      if (!r) continue;
-      if (!r.dnf) finishes++;
-      if (r.p === 1) wins++;
-      if (r.p >= 1 && r.p <= 3) podiums++;
-    }
+    const { wins, podiums } = live(() => Career.recordOf(career)) || { wins: 0, podiums: 0 };
+    const finishes = rows.filter((r) => r && !r.dnf).length;
     return { wins, podiums, finishes, points: Math.min(8, wins) + Math.min(6, podiums) };
   }
 

@@ -25,6 +25,7 @@ import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { careerRecord } from "../helpers/real-career.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 import { createRequire } from "node:module";
@@ -81,7 +82,7 @@ function careerStub(career, state) {
                { key: "ambitious", name: "PROMISE MORE", delta: -3 }],
     calls: [], free: false,
     slots: () => [{ flavour: "driver", i: 0, used: true, live: true }], slot: () => ({ flavour: "driver", i: 0 }),
-    usedCount: () => 1,
+    usedCount: () => 1, ...careerRecord,
     active: () => true, data: () => career, load: () => career, state: () => state,
     conflicted: () => false, seasonDone: () => false,
     grant: (n) => { C.calls.push(["grant", n]); },

@@ -344,17 +344,18 @@ for (const [name, save, [seasons, wins, podiums, titles, cTitles]] of RECORDS) t
   const races = h.licence.collect(null, { career: c }).races;
   assert.deepEqual([races.wins, races.podiums, races.finishes], [wins, podiums, c.results.filter((r) => !r.dnf).length], "Driver Rating");
   h.ui.openHub();
-  // RECORDED BUG (#16338): without a tally the hub counts this season only.
-  const [s, w, p, t, ct] = save.tally ? [seasons, wins, podiums, titles, cTitles]
-    : [1, c.results.length ? 1 : 0, c.results.length ? 3 : 0, 0, 0];
   const line = h.dom.byId("cr-left").querySelector(".cr-record-line");
   if (save.ended) h.dom.byId("cr-go").onclick();   // an ended hub has no record line: GO opens the summary
   else {
-    assert.equal(line.textContent, [many(s, "season", "seasons"), many(w, "win", "wins"), many(p, "podium", "podiums"),
-      ...(t ? [many(t, "title", "titles")] : [])].join(" · "), "career hub");
+    assert.equal(line.textContent, [many(seasons, "season", "seasons"), many(wins, "win", "wins"), many(podiums, "podium", "podiums"),
+      ...(titles ? [many(titles, "title", "titles")] : [])].join(" · "), "career hub");
     h.dom.byId("cr-left").querySelector("#cr-history").onclick();
   }
   const rows = Object.fromEntries(h.dom.byId("ch-body").querySelectorAll(".cr-row")
     .map((r) => [r.querySelector(".cr-row-k").textContent, r.querySelector(".cr-row-v").textContent]));
-  assert.deepEqual([parseInt(rows.Seasons, 10), rows.Wins, rows.Podiums, rows.Championships], [s, String(w), String(p), `${t} drivers' · ${ct} constructors'`], "career history");
+  assert.deepEqual([parseInt(rows.Seasons, 10), rows.Wins, rows.Podiums, rows.Championships], [seasons, String(wins), String(podiums), `${titles} drivers' · ${cTitles} constructors'`], "career history");
+  // Points and starts add this season to the same closed seasons; no tally here stores its starts, so they are an estimate.
+  const closed = save.tally || { seasons: save.history.length, pts: save.history.reduce((n, x) => n + x.pts, 0) };
+  const starts = closed.seasons * h.Career.roundsTotal() + c.results.length;
+  assert.deepEqual([rows.Points, rows["Race starts"]], [closed.pts + " pts", (closed.seasons ? "about " : "") + starts], "history points and starts");
 });
