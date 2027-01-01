@@ -239,3 +239,71 @@ test("#16043 N2: the wait is still bounded once the host is up, or has gone back
     assert.equal(w.said.some((m) => /HOST LEFT QUALIFYING/.test(m)), type === "qabort", "it is told when no host is coming");
   }
 });
+
+test("a clock step during the countdown slides the named start for a late ARMED", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0 });
+  const hs = NetSession.create({ transport: ta }), gs = NetSession.create({ transport: tb });
+  let t = 1000;
+  for (let i = 0; i < 20; i++) { t += 25; hs.pump(t); gs.pump(t); }
+  const Gh = stubG(2), nh = NetPlay.create(Gh);
+  const Gg = stubG(2), ng = NetPlay.create(Gg);
+  assert.equal(ng.start({ role: "guest", session: gs }).ok, true);
+  nh.start({ role: "host", session: hs, sessions: [{ id: 1, session: hs }], peers: [{ id: 1, profile: null }] });
+  Gh.netNow = t;
+  nh.hostStart();
+  for (let i = 0; i < 80 && !Gh.netStart; i++) { t += 25; Gh.netNow = t; hs.pump(t); gs.pump(t); nh.tick(t); ng.tick(t); }
+  assert.ok(Gh.netStart, "the host named the moment");
+  const namedAt = Gh.netStart.at;
+  const jumped = t - 4000;
+  Gh.netNow = jumped;
+  nh.tick(jumped);
+  assert.ok(Math.abs(Gh.netStart.at - (namedAt - 4000)) < 1,
+    `named.at slid with the clock, got ${Gh.netStart.at} from ${namedAt}`);
+  // A late ARMED is answered from startSync.named, not from the host's own countdown.
+  // startToldAt is not slid, so wait until the host clock passes the old answer window.
+  let hostNow = jumped;
+  for (let i = 0; i < 220; i++) {
+    hostNow = jumped + i * 25;
+    Gh.netNow = hostNow;
+    hs.pump(hostNow); gs.pump(hostNow); nh.tick(hostNow); ng.tick(hostNow);
+  }
+  let late = null;
+  gs.onEvent("start", (d) => { late = d; });
+  gs.sendEvent("armed", {});
+  hs.pump(hostNow); gs.pump(hostNow); nh.tick(hostNow); gs.pump(hostNow);
+  assert.ok(late && Number.isFinite(late.at), "the host answered the late ARMED");
+  assert.ok(Math.abs(late.at - Gh.netStart.at) < 2,
+    `late ARMED carries the slid named moment, got ${late.at} vs ${Gh.netStart.at}`);
+});
+
+test("a guest clock step clears AI interpolators so old-offset poses are dropped", () => {
+  const session = {
+    snap: null, step: null,
+    clearHandlers() { this.snap = null; this.step = null; return this; },
+    onSnapshot(f) { this.snap = f; return this; },
+    onClose() { return this; },
+    onEvent() { return this; },
+    onClockStep(f) { this.step = f; return this; },
+    sendEvent() { return true; }, sendState() { return true; },
+    pump() { return true; }, alive: () => true, lagMs: () => 0, rtt: () => 0, synced: () => true,
+    peerToLocal: (t) => t, localToPeer: (t) => t, stats: () => ({}), close() { return true; },
+    setTimeoutMs() {},
+  };
+  const G = stubG(4);
+  G.cars[1].human = false; G.cars[2].human = false; G.cars[3].human = false;
+  const net = NetPlay.create(G);
+  assert.equal(net.start({ role: "guest", session, hostAi: true }).ok, true);
+  const ai = G.cars[2];
+  const feed = (s, at) => session.snap(NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(at, [{
+    id: G.wireId(ai), car: { s, x: 0, head: 0, speed: 60, gear: 5, lap: 1 },
+  }])), at);
+  feed(100, 20_000);
+  feed(106, 20_100);
+  net.tick(20_200);
+  assert.ok(ai.s > 90, "precondition: the AI pose landed, got " + ai.s);
+  session.step();
+  feed(200, 20_150);
+  net.tick(20_200);
+  assert.ok(ai.s > 180, "after the step the AI follows the new-offset pose, got " + ai.s);
+  net.stop();
+});

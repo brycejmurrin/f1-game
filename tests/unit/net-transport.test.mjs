@@ -645,6 +645,53 @@ test("EVENT critical backlog is capped; a late BYE displaces the oldest", () => 
   }
 });
 
+test("a small event cannot overtake a queued larger one once the buffer is under the cap", () => {
+  class FakePC {
+    constructor() {
+      this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.iceGatheringState = "new";
+    }
+    close() {}
+  }
+  const channel = (label, buffered) => ({
+    label, readyState: "open", bufferedAmount: buffered, sent: [],
+    bufferedAmountLowThreshold: 0,
+    onbufferedamountlow: null,
+    send(d) { this.sent.push(d); }, close() {},
+  });
+  global.RTCPeerConnection = FakePC;
+  global.localStorage = { getItem: () => null };
+  try {
+    const fresh = load("js/net/transport.js", "NetTransport");
+    const ep = fresh.rtc({ role: "guest" });
+    const state = channel("state", 0), event = channel("event", 999999);
+    ep.pc.ondatachannel({ channel: state });
+    ep.pc.ondatachannel({ channel: event });
+    state.onopen(); event.onopen();
+    const big1 = JSON.stringify({ t: "lap", d: { lap: 3, note: "x".repeat(200) } });
+    const big2 = JSON.stringify({ t: "lap", d: { lap: 4, note: "y".repeat(200) } });
+    const small = JSON.stringify({ t: "start", d: { at: 1, hold: 0 } });
+    assert.equal(ep.send(fresh.EVENT, big1), true, "the first large critical queues under pressure");
+    assert.equal(ep.send(fresh.EVENT, big2), true, "the second large critical queues behind it");
+    event.bufferedAmount = 10;
+    let throws = 1;
+    event.send = (d) => {
+      if (throws-- > 0) throw new DOMException("SCTP buffer full", "OperationError");
+      event.sent.push(d);
+    };
+    assert.equal(ep.send(fresh.EVENT, small), true, "the small critical is accepted");
+    assert.deepEqual(event.sent, [], "a failed drain leaves the large frames queued, and the small one waits");
+    event.send = (d) => { event.sent.push(d); };
+    event.bufferedAmount = 0;
+    event.onbufferedamountlow();
+    assert.deepEqual(event.sent, [big1, big2, small], "the small frame stays behind the queued large one");
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
 // ---------------------------------------------------------------------------
 // ICE configuration
 // ---------------------------------------------------------------------------
