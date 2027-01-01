@@ -700,6 +700,16 @@ test("steward shows ship-pr and the push bare: a piped form falls outside the al
     assert.doesNotMatch(read(`${dir}/${f}`), piped, `${dir}/${f} shows a piped ship or push command`);
 });
 
+test("steward names the host of the ccr ready flip, and lease.md excepts a live Codex lease (#16088)", () => {
+  const flip = read(".claude/skills/steward/SKILL.md").split("\n").filter((l) => l.includes("ccr/ready_for_review"));
+  assert.equal(flip.length, 1, "one ready-flip step in steward SKILL.md");
+  assert.match(flip[0], /\*\*Claude cloud\*\*.*ccr\/ready_for_review.*\*\*Any other host\*\*.*references\/vendors\.md/);
+  const lease = read(".claude/skills/steward/references/lease.md").replace(/\s+/g, " ");
+  assert.doesNotMatch(lease, /live owner on any host gets a review comment/);
+  assert.match(lease, /live owner gets a review comment, not a takeover, with two exceptions: a Codex lease/);
+  assert.match(lease, /A Codex lease is adoptable while live/);
+});
+
 test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 2026-10-15)", () => {
   const perms = JSON.parse(read(".claude/settings.json")).permissions;
   for (const t of ["mcp__github__delete_file", "mcp__github__create_repository", "mcp__github__fork_repository"])
@@ -990,7 +1000,7 @@ test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBA
   const src = read(".claude/agents/conflict-resolver.md");
   const meta = parseYAML(stripFrontmatter(src).fm);
   assert.deepEqual([meta.name, meta.model, meta.isolation, meta.maxTurns], ["conflict-resolver", "sonnet", "worktree", 40]);
-  assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "Read", "Edit", "Bash", "Grep", "Glob"]);
+  assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "ToolSearch", "Read", "Edit", "Bash", "Grep", "Glob"]);
   // One table, not one pin per phrase: the report shapes, the no-push line, the guard hand-back (#13548).
   const want = ["`RESOLVED #<n> @ <sha> · files <k> · floor <verdict>`", "`HANDBACK #<n> · <file> · <why>`", "Never push", "a guard path is always a hand-back (#13428)"];
   assert.deepEqual(want.filter((x) => !src.includes(x)), []);

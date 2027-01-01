@@ -298,7 +298,7 @@ const GarageCrewMotion = (function () {
       // Share the inward reach across both arm segments. The wrist
       // stops short of the prop because the glove extends past the joint.
       const inset = pose.prop === "gun" ? .135 : pose.prop === "tablet" ? .069 : pose.prop === "jack" ? .108 : 0;
-      const palm = s*(.22-inset);
+      const palm = s*((pose.palmWidth || .22)-inset);
       const dx = .5*(palm-ax + (listen ? (s*(pose.closeGrip ? .164 : pose.signalArm ? .170 : .174)*Math.cos(headYaw)+hx-palm)*listen : 0));
       const span = Math.sqrt(ARM * ARM - dx * dx);
       const wrist = hz - inset * .31;

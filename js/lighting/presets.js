@@ -7557,11 +7557,15 @@ window.LightPresets = {
     "highlights": -0.13
   },
   "redbull|dawn|dry": {
+    "sunAzim": 149.5,
     "gradeStr": 1.23,
     "hiHue": -10,
     "shadowHue": 17,
     "shadows": 0.13,
-    "flareMul": 0.605
+    "flareMul": 0.26,
+    "coronaAureole": 0.32,
+    "sunCorona": 0.46,
+    "sunDiscSize": 0.55
   },
   "redbull|dawn|fog": {
     "toe": -0.13,
@@ -8545,6 +8549,7 @@ window.LightPresets = {
     "blacks": -0.01
   },
   "singapore|dawn|dry": {
+    "sunAzim": 98.5,
     "cityGlowMul": 0.55,
     "gradeStr": 1.56,
     "shadowHue": 32,
@@ -8554,7 +8559,11 @@ window.LightPresets = {
     "shadows": 0.3,
     "blacks": 0.19,
     "contrast": 0.94,
-    "toe": -0.16
+    "toe": -0.16,
+    "flareMul": 0.25,
+    "coronaAureole": 0.32,
+    "sunCorona": 0.4,
+    "sunDiscSize": 0.55
   },
   "singapore|dawn|fog": {
     "toe": -0.065,
@@ -9565,6 +9574,7 @@ window.LightPresets = {
   "suzuka|day|storm": {"tint": -1.16, "shadowHue": 29, "saturation": 0.81, "fogTint": -1.28},
     "suzuka|day|wet": {"ambTemp": -0.27, "daySkyBlue": 1.22, "gradeStr": 1.3, "vibrance": 0.34, "fogTint": 0.31, "gainR": 1.085, "gainB": 0.93},
   "suzuka|dusk|dry": {
+    "sunAzim": -22.5,
     "sunTemp": -0.51,
     "grMul": 1.3,
     "tint": 0.27,
@@ -9572,8 +9582,10 @@ window.LightPresets = {
     "gradeStr": 1.54,
     "hiHue": -23,
     "shadowHue": 32,
-    "flareMul": 0.53,
-    "sunDiscSize": 0.6
+    "flareMul": 0.24,
+    "sunDiscSize": 0.6,
+    "coronaAureole": 0.34,
+    "sunCorona": 0.46
   },
   "suzuka|dusk|fog": {
     "fogDensityMul": 2.24,
@@ -10506,11 +10518,15 @@ window.LightPresets = {
     "blacks": 0.036
   },
   "fuji|dawn|dry": {
+    "sunAzim": 164.5,
     "gradeStr": 1.43,
     "hiHue": -27,
     "shadowHue": 35,
     "shadows": 0.13,
-    "flareMul": 0.665
+    "flareMul": 0.17,
+    "coronaAureole": 0.18,
+    "sunCorona": 0.25,
+    "sunDiscSize": 0.55
   },
   "fuji|dawn|fog": {
     "toe": -0.07,

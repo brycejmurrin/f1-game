@@ -91,7 +91,21 @@
             const distance = gap + setback;
             const { c } = anchor(k, side, distance);
             if (lots.some(lot => Math.hypot(c[0] - lot.x, c[2] - lot.z) < radius + lot.radius + 1)) continue;
-            if (place(k, side, distance, size, colour)) lots.push({ x: c[0], z: c[2], radius });
+            const lot = place(k, side, distance, size, colour);
+            if (!lot) return;
+            lots.push({ x: c[0], z: c[2], radius });
+            // A few occupied floors on the distant silhouettes. Use the landed
+            // basis (including placement jitter) and leave dark floors between.
+            if (api.night) for (let floor = 0; floor < 5; floor++) {
+              const seed = k * 1.7 + floor * 17 + side;
+              const along = floor % 2, axis = along ? 2 : 0;
+              const w = size[axis], span = w * (0.18 + 0.36 * hash(seed));
+              const centre = vadd(lot.top, lot.basis[1], -size[1] * (0.09 + floor * 0.15));
+              const at = vadd(centre, lot.basis[axis], (hash(seed + 13) - 0.5) * (w - span) * 0.9);
+              const dims = [size[0] + 0.48, 2.4, size[2] + 0.48];
+              dims[axis] = span;
+              addBox(out, at, dims, hash(seed + 24) < 0.6 ? [1.23, 0.91, 0.53] : [0.62, 0.88, 1.16], lot.basis);
+            }
             return;
           }
         };

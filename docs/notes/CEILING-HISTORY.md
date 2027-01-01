@@ -4,6 +4,11 @@
 
 `(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.
 Fragment: `ratchets.d/cursor--guest-safety-car-16274-e0f6.json`.
+## 2026-12-31 — PR #<n> (cursor/photo-studio-fit-16188): Photo Studio panel-aware car frame offset (#16188 P2)
+
+`js/ui/photo-studio-ui.js lines` 1198 → **1232** (+34). Deliberate raise past the absorb: `viewRect`, `frameFreePane`, and `carFrameSideMeters` for circuit framing against the live panel (#16188).
+`(tree) typeofGuards` 2408 → **2409** (+1). Deliberate raise past the absorb: export the frame helpers on `PhotoStudioBody` for unit tests (#16188).
+Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
 
 ## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once
 
@@ -5165,6 +5170,11 @@ Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.
 `(tree) eagerCodeBytes` 4142048 → **4142252** (+204). Apply and delete questions name the setup; the camera drawer joins ScrollFade.
 Fragment: `ratchets.d/claude--garage-room-16029.json`.
 
+## 2026-12-31 — PR #16240 (cursor/photo-studio-fit-16188): REVIEW frame FOV/crop framing (#16188)
+
+`js/ui/photo-studio-ui.js lines` 1232 → **1248** (+16). Deliberate raise past the absorb: frameFovY (focal-length render match), frameAimPane (export crop ∩ free pane), paintedRect helper and GarageExperience.freePane wiring for car side offset.
+`(tree) typeofGuards` 2409 → **2412** (+3). Deliberate raise past the absorb: CssZoom, GarageExperience, and PhotoStudio guards on the framing helpers.
+Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
 ## 2026-12-31 — PR #16151 (cursor/learn-hint-contrast-16082-00ee): #16082 M1 LEARN scroll hint without scrolling
 
 `(tree) eagerCodeBytes` 4162396 → **4162403** (+7). Deliberate raise past the absorb: js/ui/scroll-fade.js watches #learn; js/ui/learn-door.js calls ScrollFade.refresh on open and lesson list ↔ lesson.

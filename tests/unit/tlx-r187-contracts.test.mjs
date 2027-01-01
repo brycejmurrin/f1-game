@@ -110,6 +110,48 @@ test("r187 still arms getFallback on a non-forceWebGL WebGPURenderer (the disarm
   assert.equal(gl._getFallback, null);
 });
 
+// ── 3b. a failed pipeline's shader report (#16190) ───────────────────────────────────────────────
+// Chrome left getCompilationInfo() open after a failed pipeline. three awaits it inside the promise compileAsync waits
+// on, so the shader warm, and the next race behind it, never ended. The real vendored backend, booted by bootRenderer.
+async function failedPipeline(be, getCompilationInfo) {
+  Object.assign(be.device, {
+    pushErrorScope() {}, popErrorScope: async () => ({ message: "validation detail" }), createPipelineLayout: () => ({}),
+    createComputePipelineAsync: async () => ({}),
+  });
+  const program = { stage: "compute", code: "sample line" }, pipeline = { computeProgram: program }, builds = [];
+  be.get(program).module = { module: { getCompilationInfo } };
+  be.pipelineUtils.createComputePipeline(pipeline, [], builds);
+  const settled = await Promise.race([Promise.all(builds).then(() => true), new Promise((r) => setTimeout(r, 50, false))]);
+  return { settled, failed: be.get(pipeline).error === true };
+}
+async function quietly(fn) {
+  const lines = [], { error } = console;
+  console.error = (...a) => lines.push(a.join(" "));
+  try { return { ...(await fn()), lines }; } finally { console.error = error; }
+}
+test("a compilation info that never settles does not hold a failed pipeline's build open (#16190)", async () => {
+  const backend = () => { const be = new THREE.WebGPURenderer({ canvas: makeFakeGL().canvas }).backend; be.device = {}; return be; };
+  const never = () => new Promise(() => {});
+  const raw = await quietly(() => failedPipeline(backend(), never));
+  assert.deepEqual([raw.settled, raw.failed], [false, true], "vendor alone hangs: if this fails, three fixed it and the detach can go");
+
+  const be = backend(), warned = [];
+  class Renderer { constructor() { this.backend = be; } async init() {} dispose() {} setPixelRatio() {} setSize() {} }
+  const AsyncFunction = (async () => {}).constructor;
+  await new AsyncFunction("THREE", "canvas", "Log", "TLXUtil", `"use strict";
+    let forceWebGL = false, _gpuErrors = 0, _gpuFirstError = null, _presentN = 0, _gpuErrLastPresent = -1, _gpuErrFrames = 0;
+    const _glPin = null, _latchWebKitGL = () => {}, checkInit = () => {}, _tier = { lite: false }, isMobile = false, isWebKit = false, _adapterTexMax = 0;
+    const pumpAnimation = () => null, disposeKeepingContext = () => {}, installMappedShim = () => {}, _softAdapter = false, _headless = false, labOn = () => false;
+    ${BOOT}
+    return renderer;`)({ ...THREE, WebGPURenderer: Renderer }, makeFakeGL(64, 64).canvas, { ...globalThis.Log, warn: (ns, m) => warned.push(m) }, { isWebGPU: () => true });
+  const held = await quietly(() => failedPipeline(be, never));
+  assert.deepEqual([held.settled, held.failed], [true, true], "the build settles, and the pipeline stays marked failed");
+  const told = await quietly(() => failedPipeline(be, async () => ({ messages: [{ type: "error", lineNum: 1, linePos: 1, message: "WGSL detail" }] })));
+  assert.ok(told.lines.some((l) => l.includes("WGSL detail")), "the shader text still prints");
+  await quietly(() => failedPipeline(be, async () => { throw new Error("no info"); }));
+  assert.ok(warned.some((m) => m.includes("no info")), "a refused report is handled and says why");
+});
+
 // ── 4. data-engine label ──────────────────────────────────────────────────────────────────────────────────────────
 test("#game data-engine names the vendored revision, not a hand-kept r185", () => {
   const engineLabel = new Function(`${fnSource(TLX, "function engineLabel(")}; return engineLabel;`)();

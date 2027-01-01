@@ -43,7 +43,7 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 
 The standing PR sentinel and PR shepherd are ALWAYS sessions: the orchestrator launches each as
 its OWN session (`brief.mjs render`, then the launch; the orchestrator is the parent), one of each per account,
-recorded as `sentinel:` / `shepherd:` lines in its ```orchestrator block. The sentinel is capped by spend and age
+recorded as `sentinel:` / `shepherd:` lines in its ```orchestrator block. The sentinel is capped by spend
 (skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). The shepherd is a BACKUP: workers ship their
 own PRs, and it acts only on green drafts whose owner is gone (skill `fleet`
 [shepherd.md](../fleet/references/shepherd.md)). Agent `sentinel-pass` is a one-shot helper inside
@@ -72,7 +72,7 @@ or a denial).
 In doubt, inherited: a cheaper tier that stalls costs a `HANDBACK` and a relaunch, more than the saving. A `HANDBACK` from a below-Opus worker relaunches as `CONTINUE PR` on inherited. Post-train
 conflicts (a train's fallout: appended tests, decision numbers) go as `SYNC #<n>` messages (`brief.mjs sync <n>`) to
 the wave's ONE standing Sonnet sync worker, launched on the first need, never as a cold session per PR; Opus only for
-a conflict in `js/` ([`sync-worker.md`](../steward/references/sync-worker.md) §Hand back). Log each pick
+a conflict in `js/` ([`sync.md`](../fleet/references/sync.md) §Hand back). Log each pick
 (`#<n> <model> — <why>`) on a `models:` line of the wave's ```orchestrator block on the Board. Subagent tiers stay in
 [`.claude/agents/README.md`](../../agents/README.md) §Models.
 

@@ -252,6 +252,7 @@ test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
 test("dawn glare corrections stay fixed across all six weather conditions", () => {
   const azimuth = {
     paul_ricard: 144.5, suzuka: 68.5, shanghai: 158.5,
+    fuji: 164.5, redbull: 149.5, singapore: 98.5,
     sochi: 45.5, miami: 61.5, jeddah: 34.5, okayama: 176.5,
     catalunya: 67.5, estoril: 173.5, silverstone: 54.5,
   };

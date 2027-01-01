@@ -126,8 +126,8 @@ const A11yOpts = (function () {
   function tr(key, def) { return typeof I18n !== "undefined" ? I18n.t(key, null, def) : def; }
 
   function mountPanel() {
-    const panel = typeof document !== "undefined" ? document.getElementById("pm-panel-a11y") : null;
-    if (!panel || typeof SettingRow === "undefined" || !SettingRow.build) return;
+    const panel = document.getElementById("pm-panel-a11y");
+    if (!panel || !SettingRow.build) return;
     if (document.getElementById("pm-motion")) return;   // already mounted (or shell still has a row)
 
     const h = document.createElement("h3");
@@ -169,7 +169,7 @@ const A11yOpts = (function () {
     if (lbSel) lbSel.setAttribute("aria-describedby", "pm-hold-lookback-help");
     panel.appendChild(lb.row);
     panel.appendChild(help("pm-hold-lookback-help",
-      tr("settings.a11y.holdLookbackHelp", "HOLD shows the mirror while held. TOGGLE flips look-back on each press (clears on pause, race end, rebinding).")));
+      tr("settings.a11y.holdLookbackHelp", "Turns the camera to look behind your car. HOLD looks while held. TOGGLE flips it on each press (clears on pause, race end, rebinding). Ignored while LOOK BACK LATCH (CAMERA FEEL) is ON.")));
   }
 
   function wireRows() {
