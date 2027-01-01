@@ -152,10 +152,13 @@ test("speed, roll and FOV sliders speak the visible label, not the raw position 
   assert.ok(speed.label.endsWith(" m/s") && roll.label.endsWith("°") && fov.label.endsWith("°"));
   assert.ok(speed.aria === speed.label && roll.aria === roll.label && fov.aria === fov.label);
   const inp = dom.byId("fc-speed");
-  inp.value = String(FC.sliderFromSpeed(34));
+  inp.value = "1000";
   dom.dispatch(inp, { type: "input", target: inp });
   const after = read("fc-speed");
-  assert.ok(after.aria === after.label && after.label === "34 m/s");
+  assert.ok(after.aria === after.label && after.label === "200 m/s");
+  inp.focus();
+  dom.dispatch(inp, { type: "input", target: inp });
+  assert.ok(read("fc-speed").aria === read("fc-speed").label);
 });
 
 test("open flies from the game camera; roll, lens and Q/E decorate dbgCam; DONE restores", () => {
