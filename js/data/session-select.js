@@ -238,7 +238,7 @@ const DataSessionSelect = (function () {
           if (myGen !== pickerGen || mySelection !== selectionGen) return;
           if (!ms.length) {
             if (emptySelection(userChanged)) { detached(userChanged); ph(gpSel, "no data"); return; }
-            if (isOpen() && box.isConnected !== false) onPick(null);
+            if (initialSessionKey === null && isOpen() && box.isConnected !== false) onPick(sel.meta);
             detached(userChanged); ph(gpSel, "no data"); return;
           }
           // The LATEST MEETING THAT HAS STARTED, not the year's last entry: the
@@ -268,7 +268,7 @@ const DataSessionSelect = (function () {
           if (myGen !== pickerGen || mySelection !== selectionGen) return;
           if (!ss.length) {
             if (emptySelection(userChanged)) { detached(userChanged); ph(sesSel, "no data"); return; }
-            if (isOpen() && box.isConnected !== false) onPick(null);
+            if (initialSessionKey === null && isOpen() && box.isConnected !== false) onPick(sel.meta);
             detached(userChanged); ph(sesSel, "no data"); return;
           }
           sesIndex = {};
