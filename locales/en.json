@@ -992,6 +992,7 @@
   "results.roundSettled": "ROUND SETTLED",
   "results.roundSettledDNF": "ROUND SETTLED — DNF ({reason})",
   "results.roundTitle": "ROUND {round} — {track}",
+  "results.runItBack": "RUN IT BACK · START P{pos}",
   "results.salary": "Salary",
   "results.saving": "SAVING…",
   "results.selectCopy": "SELECT & COPY",

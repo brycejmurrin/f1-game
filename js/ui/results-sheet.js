@@ -169,6 +169,20 @@ function winnerChip(els, code) {
   chip.textContent = code ? tr("results.winnerChip", { code }, "P1 {code}") : "";
 }
 
+// RUN IT BACK, left of RACE AGAIN (#16378). Each view calls it; only the race sheet passes a place (`take` = game.js
+// offerRunBack). Module scope, so its click holds no finished race.
+function runBackButton(els, place = 0, take = null) {
+  let b = document.getElementById("res-back");
+  if (!b && place && els.resNext.parentElement) {
+    b = document.createElement("button");
+    b.id = "res-back"; b.type = "button"; b.className = "bigbtn alt";
+    els.resNext.parentElement.insertBefore(b, els.resNext);
+  }
+  if (!b) return;
+  b.hidden = !place; b.onclick = place ? () => take() : null;
+  if (place) b.textContent = tr("results.runItBack", { pos: trN(place) }, "RUN IT BACK · START P{pos}");
+}
+
 function rankingList(container, label, kind) {
   const list = document.createElement("div");
   list.setAttribute("data-results-part", "ranking");
@@ -751,6 +765,8 @@ function buildResults(order, race) {
     }
   }
   winnerChip(els, order.length && !dnfOf(order[0]) ? order[0].code || "" : "");
+  // After the ranking hook above, so a format's own order is the one run back (game.js offerRunBack).
+  runBackButton(els, race && race.runBack ? race.runBack(order) : 0, race && race.runBack);
   resultsAtTop(els.resultsTable);
   fitPinsSoon();
   sayCards(els.results, els.resultsTable, order);
@@ -778,7 +794,7 @@ function buildTTResults() {
     ? tr("results.dailyStandard", titleVars, "{track} — DAILY STANDARD")
     : tr("results.dailyOpen", titleVars, "{track} — DAILY OPEN");
   else els.resultsTitle.textContent = tr("results.ttTitle", titleVars, "{track} — TIME TRIAL");
-  winnerChip(els, "");
+  winnerChip(els, ""); runBackButton(els);
   const best = G.records.acceptedBest ? G.records.acceptedBest() : G.player.best;
   const newRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
 
@@ -1142,7 +1158,7 @@ function buildChampion() {
   const champ = sorted[0];
   const champColor = seatColor(G, champ);
   els.resultsTitle.textContent = tr("results.worldChampion", null, "WORLD CHAMPION");
-  winnerChip(els, "");
+  winnerChip(els, ""); runBackButton(els);
   els.resultsTitle.style.color = champColor;
   els.resultsTable.textContent = "";
   const banner = document.createElement("div");

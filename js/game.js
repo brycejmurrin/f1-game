@@ -1659,7 +1659,21 @@ function gridRule() {
   const rule0 = isTimeTrial() ? "tier" : isChampionship() ? (SeasonCal.quali() ? "quali" : champGrid) : raceGrid;
   return (rule0 === "random" && netPlay.active()) ? "tier" : rule0;
 }
+// RUN IT BACK (#16378), memory only: `offer` is the order the last solo one-off finished in, `back` the one this race grids from.
+const oneOff = { offer: null, want: null, back: null }, soloOneOff = () => classOn() && !netPlay.status().active && !realRace.status().active;
+function offerRunBack(order) {   // the results sheet's hook: the player's next grid place, 0 = no button; no order = the button was pressed
+  if (!order) { oneOff.want = oneOff.offer; els.resNext.onclick(); return 0; }
+  const ids = soloOneOff() && !isPractice() && player ? [...order.filter((c) => !c.retired), ...order.filter((c) => c.retired)].map((c) => c.driverId) : null;
+  oneOff.offer = ids && { track: track.def.id, ids };
+  return ids ? ids.indexOf(player.driverId) + 1 : 0;
+}
+function runBackOrder() {
+  const b = soloOneOff() && oneOff.back, out = b && b.track === track.def.id ? b.ids.map((id) => cars.find((c) => c.driverId === id)).filter(Boolean) : null;
+  return out && out.length === b.ids.length ? out : null;
+}
 function gridOrderFor(base) {
+  const back = runBackOrder();
+  if (back && back.length === cars.length) { if (!base) cars.forEach(() => simRnd()); return back; }   // the draws gridUp would have spent
   // RANDOM CANNOT BE DECIDED LOCALLY IN A ROOM. netplay's grid is
   // negotiation-free precisely because gridUp() runs identically on every peer
   // (js/net/netplay.js separateGrid) — but no seed crosses the wire, so each
@@ -2677,8 +2691,8 @@ async function startRaceBody() {
   const friendGrid = sent?.length === cars.length && gridFromQuali() && new Set(sent.filter(Boolean)).size === cars.length;
   if (sent && !friendGrid && !room.held) throw new Error("Friend race grid does not match the field");   // held: a custom team is only in its owner's field, so this guest's own sheet rules
   const order = friendGrid ? sent : gridFromQuali() ? quali.order(cars) : null;
-  if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
-  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
+  if (!isQuali() && gridFromQuali() && !order && !runBackOrder()) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
+  if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : runBackOrder() || order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(drill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
@@ -3075,7 +3089,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // A one-off GP's driven quali order stays persisted (quali-persist contract);
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
-  buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: lastLeg() is stale after a season save conflict
+  buildResults(order, { sprint: wasSprint, duel: duelOn(), runBack: offerRunBack });   // endRace's own read: lastLeg() is stale after a season save conflict
   // Lossy standalone seasons refuse SeasonCal.save before store.write, so the
   // NOT SAVING banner never fires. Name the session-only result on the sheet.
   if (isChampionship() && !isCareer() && SeasonCal.saveStatus().reason === "unknown circuit") {
@@ -4481,7 +4495,7 @@ function quitToMenu() {
   if (qualiField) { try { IncidentSim.reset(); } catch (_) { /* module absent */ } cars = qualiField; qualiField = null; }
   const forgetGp = !isChampionship() && !!season && season.qualiMode === "gp";   // read before setFlow: a one-off weekend ends here (RACE AGAIN never passes)
   closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode();
-  quali.clear(forgetGp);   // memory only
+  quali.clear(forgetGp); oneOff.back = null;   // memory only
   quali.endGpWeekend();   // a one-off GP's cut-lap stamp ends with its weekend (#10269 m3)
   qualiNet.clearPeers();
   qualiNet.hasArmed() ? qualiNet.resetOnQuitWithCancel(isQuali() && state === "race") : qualiNet.resetSoft();
@@ -9212,7 +9226,7 @@ async function openQualiBody(fresh, netDone, stale, paced) {
   // up, so both paths say the same thing.
   setState("menu", "quali-sheet"); if (soundOn) GameAudio.startMusic(-1);
   closeRaceSheets(); els.hud.hidden = true; els.lights.hidden = true;   // from results / finished race: sheets+HUD+lights down so q-back can walk to the title
-  quali.clear();
+  quali.clear(); oneOff.back = null;
   qualiNet.arm(netDone);   // armed from the ARG: a caller's write lands before this line
   loadTrack(trackIdx);
   makeCars(); garageBuild.prepare();
@@ -9519,7 +9533,7 @@ const resultsNav = {
     resultsNav.again();
   },
   again() {
-    Screens.go("results", true);
+    Screens.go("results", true); oneOff.back = oneOff.want; oneOff.want = null;   // RACE AGAIN wants none
     // Every championship SESSION that races qualifies first — every round, and on
     // a sprint weekend twice: SPRINT QUALIFYING, then qualifying again for the
     // Grand Prix (FIA 2026 SR B2.2.1, B2.4.1(b)); endRace dropped the sprint's
