@@ -501,6 +501,44 @@
       return { __tlx: true, imesh: mesh, instances: 1, rec: -1, stat, take, drop, dropGeo, begin, put,
         full: () => !!arr && !free.length, ready() { finish(); return !!mat; } };
     }
+    // ONE WINDING FOR EVERY PLAIN DECAL (#16428). three keys a pipeline on the sign of the matrix's determinant, double
+    // sided or not, so the pit signs (an identity matrix) and the player's numbers (the mirrored car basis) each built
+    // one of the same program. A right-handed decal draws its mirror image instead: x negated here and in its matrix
+    // (decalFacing's sx), triangles turned round, so position, normal and facing in the world are the source's.
+    function decalMirror(geo) {
+      const g = new THREE.BufferGeometry(), ix = geo.index.array.slice();
+      for (const k of ["position", "normal", "uv"]) {
+        const a = geo.attributes[k].array.slice();
+        if (k !== "uv") for (let i = 0; i < a.length; i += 3) a[i] = -a[i];
+        g.setAttribute(k, new THREE.BufferAttribute(a, geo.attributes[k].itemSize));
+      }
+      for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
+      g.setIndex(new THREE.BufferAttribute(ix, 1));
+      if (geo.index.__apexUint16Index) g.index.__apexUint16Index = true;
+      g.__tlxScope = geo.__tlxScope;   // the census counts it where its source lives
+      return g;
+    }
+    // CarDraw.primeRace draws at a zero matrix, which three winds as right-handed: a pipeline no race draw uses. It gets a
+    // point with the cars' sign instead.
+    const DECAL_POINT = new Float32Array([-1e-12, 0, 0, 0, 0, 1e-12, 0, 0, 0, 0, 1e-12, 0, 0, 0, 0, 1]);
+    const decalDet = (w) => w[0] * (w[5] * w[10] - w[6] * w[9]) - w[4] * (w[1] * w[10] - w[2] * w[9]) + w[8] * (w[1] * w[6] - w[2] * w[5]);
+    // What tlx.js drawDecal draws for (geo, w): { geo, sx }, sx the scale of w's first column, 0 for a zero matrix. The
+    // mirror image is made at the first draw and freed with its source; own / free are tlx.js's registry and release.
+    const _facing = { geo: null, sx: 1 };
+    function decalFacing(geo, w, own, free) {
+      const det = decalDet(w);
+      _facing.geo = geo; _facing.sx = det < 0 ? 1 : 0;
+      if (!(det > 0)) return _facing;
+      let g = geo.__tlxMirror;
+      if (!g) {
+        g = geo.__tlxMirror = own(decalMirror(geo), "tex");
+        const drop = () => { geo.removeEventListener("dispose", drop); geo.__tlxMirror = null; free(g); };
+        geo.addEventListener("dispose", drop);
+      }
+      g.__tlxPin = geo.__tlxPin;
+      _facing.geo = g; _facing.sx = -1;
+      return _facing;
+    }
     let _decalFrame = 0;
     const _evicted = [];   // evicted decal materials; tlx present() flushes after paint
     function flushEvicted() {
@@ -636,7 +674,7 @@
     }
 
     return { shadowMat, markMat, skidMat, glowMat, glowStr, lineMat, lineSpeed, lineCorners, lineStr, lineOnPace, lineLift, lineBrake, lineOpacity,
-             particleMats, setSsrMrt, decalMaterialFor, releaseTexture, decalSheet, mirrorGlassMaterial, updateFrame, flushEvicted };
+             particleMats, setSsrMrt, decalMaterialFor, releaseTexture, decalSheet, decalFacing, DECAL_POINT, mirrorGlassMaterial, updateFrame, flushEvicted };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { fx });
