@@ -363,7 +363,7 @@ const GarageCrew = (function () {
         }
         p.door = u; p.calm = pose.calm;
         p.crouch = p.drop * weight;
-        p.lean = p.startLean * weight;
+        p.lean = p.startLean * weight || 1e-9;   // never 0: crew-motion.js would snap to the clip's own lean
         GarageCrewMotion.draw(motionRig, gfx, p.x + side * p.walkDistance, p.z, x ? p.yaw : FACE_X(side), p, i, o);
       }
     }
