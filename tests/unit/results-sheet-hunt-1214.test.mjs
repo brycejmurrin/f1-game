@@ -375,3 +375,26 @@ test("#16098 D3: every stint bar wears the colour of its compound letter, never 
   for (const cls of Object.keys(TyreModel.AI_CLASS)) assert.equal(bar(TyreModel.classRecord(cls)), h.G.cssCol(TyreModel.classRecord(cls).colour), cls);
   assert.equal(bar({ code: "HS", colour: [1, 0, 1] }), "rgb(1,0,1)", "a letter with no class keeps its own colour");
 });
+
+test("YOUR RACE names the closer neighbour and the margin, on the classified times (#16378)", () => {
+  const mk = (name, finishT, extra = {}) => ({ driverId: name, code: name.slice(0, 3).toUpperCase(), name: "Alex " + name, team, best: 80,
+    finished: true, lap: 5, finishT, penalty: 0, gridPos: 1, ...extra });
+  const me = (finishT, extra = {}) => mk("Me", finishT, { isPlayer: true, ...extra });
+  const margin = (cars, netPlay) => {
+    const h = boot({ cars, netPlay });
+    h.G.player = cars.find((c) => c.isPlayer);
+    h.api.buildResults(cars.slice());
+    return find(h.els.resultsTable, "res-margin")?.textContent ?? null;
+  };
+  assert.equal(margin([mk("Gasly", 399), me(400), mk("Albon", 400.08)]), "BEAT ALBON BY 0.08 s", "the car behind was closer");
+  assert.equal(margin([mk("Albon", 399.7), me(400), mk("Gasly", 401)]), "0.3 s BEHIND ALBON", "the car ahead was closer");
+  // On the road Albon led by 2 s; his 5 s penalty puts the player ahead by 3.
+  assert.equal(margin([me(400), mk("Albon", 398, { penalty: 5 }), mk("Gasly", 420)]), "BEAT ALBON BY 3.0 s", "a penalty that swaps the two");
+  assert.equal(margin([mk("Albon", 399.9, { lap: 6 }), me(400), mk("Gasly", 402)]), "BEAT GASLY BY 2.0 s", "a neighbour a lap ahead is not a margin");
+  assert.equal(margin([me(400), mk("Albon", 400.2, { lap: 4 })]), null, "a lapped neighbour");
+  assert.equal(margin([me(400), mk("Albon", 0, { retired: true, finished: false, dnf: "engine" })]), null, "a retired neighbour");
+  assert.equal(margin([mk("Albon", 399), me(0, { retired: true, finished: false, dnf: "engine" })]), null, "the player retired");
+  assert.equal(margin([me(400), mk("Albon", 0, { finished: false })]), null, "a neighbour still running has no time");
+  const friend = { active: () => true, ownsClassification: () => true, peerResult: () => null };
+  assert.equal(margin([me(400), mk("Albon", 400.08)], friend), null, "a friend race");
+});

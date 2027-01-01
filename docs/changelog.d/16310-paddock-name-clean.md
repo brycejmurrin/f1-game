@@ -1,0 +1,1 @@
+Fixed: paddock invite and share card text no longer keep invisible control or text-direction characters in league and display names.

@@ -210,6 +210,7 @@ test("sparse PNG decode bounds its raw destination to needed rows and drains unu
     assert.equal(calls.bitmaps, 0);
     const page = size * size * 4, neededRows = 5 * size;   // rows through MAT 4, the last layer named
     assert.ok(Math.max(...allocations) <= neededRows * (size * 4 + 1), "unused rows cannot require a full inflated image destination");
+    assert.equal(allocations.filter(n => n >= neededRows * size * 4).length, 1, "RGBA unfilters in the inflated buffer without a second strip");
     for (const i of [1, 4]) assert.ok(Buffer.from(calls.uploads[0].images[slotOf(i)]).equals(img.subarray(i * page, (i + 1) * page)));
   } finally { manifest.materials = saved; }
 });

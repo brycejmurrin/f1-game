@@ -1,0 +1,1 @@
+Fixed: during a race, Pit Strategy › Next Tyres now lists Auto plus Soft, Medium, Hard, Intermediate and Wet only; cosmetic tyre-wall names stay in the Garage.

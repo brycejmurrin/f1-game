@@ -432,10 +432,10 @@ test("#7923 m8: the body's dep bag reads a sibling at call time — a lazy Caree
   const CAREER = vm.runInContext("SettingsExport._core.CAREER_FORMAT", ctx);
   assert.equal(vm.runInContext("typeof CareerBackup", ctx), "undefined");
   assert.equal(data.saveCap(CAREER), 5 * 1024 * 1024, "absent: the body's own byte cap");
-  assert.equal(data.futureCareerSlot({ v: 99 }, "driver"), false, "absent: no newer-version verdict");
+  assert.equal(data.futureCareerSlot({ v: 99 }), true, "the newer-build verdict needs no lazy module (#16298)");
   sb.CareerBackup = { MAX_BYTES: 12345, validate: () => ({ ok: false, reason: "newer-version" }) };
   assert.equal(data.saveCap(CAREER), 12345, "landed after the body: its cap wins");
-  assert.equal(data.futureCareerSlot({ v: 99 }, "driver"), true);
+  assert.equal(data.futureCareerSlot({ v: 99 }), true);
   delete sb.CareerBackup;
   assert.equal(data.saveCap(CAREER), 5 * 1024 * 1024, "dropped again: absent");
 });
