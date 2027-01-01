@@ -1045,7 +1045,7 @@ const RaceControl = (function () {
     // SC restart / unlap flags (#13593). The machine never sees the grid: queue
     // and hold (already handed cars by game.js) read scLive. CAUTIONS off clears.
     function syncScSkill() {
-      if (!enabled || !isSC(st.caution.level)) { if (scLive.on) clearScLive(); return; }
+      if (!(enabled || (port.networkActive() && !port.ownsRaceControl())) || !isSC(st.caution.level)) { if (scLive.on) clearScLive(); return; }
       scLive.on = true;
       scLive.seed = (typeof port.seed === "function" ? port.seed() : 1) >>> 0 || 1;
       const restart = !!(st.caution.endCued || st.wxR > 0);

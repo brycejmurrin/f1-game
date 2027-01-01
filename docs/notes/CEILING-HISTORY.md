@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-31 — PR #<n> (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
+
+`(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.
+Fragment: `ratchets.d/cursor--guest-safety-car-16274-e0f6.json`.
+
 ## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once
 
 `(tree) assertPins` 8960 → **8962** (+2). Deliberate raise past the absorb: brief-sizing ROOM/orchestrator-brief pins for `--once --failures-only --tests` (#15756 review).
