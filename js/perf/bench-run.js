@@ -740,7 +740,7 @@ const BenchRun = (function () {
     KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs, summaryRows, mixedIn, madeNotes,
     create(G) {
       _G = G;
-      try { GpuTestRun.locate(() => ({ s: _G.player.s, total: _G.track.total, paused: !!_G.paused })); } catch (_) { /* no GPU TEST on this page */ }   // the car's place on the lap (#15635 M10)
+      try { GpuTestRun.locate(() => ({ s: _G.player.s, total: _G.track.total, paused: !!_G.paused }), () => document.getElementById("game")); } catch (_) { /* no GPU TEST on this page */ }   // the car's place on the lap (#15635 M10)
       const activeGraphics = () => { const p = load(); return p && p.test === "graphics" && p.state === "running"; };
       try {
         const pause = document.getElementById("pausebtn");

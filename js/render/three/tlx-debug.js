@@ -369,6 +369,26 @@ const TLXDebug = (function () {
       },
     };
   }
-  return { create };
+  // memState().passMs (#16430): JS ms per present in the passes presentMs leaves out, its clock and EMA. Wraps the
+  // backend's own pass calls; the finishing chain is rebuilt at run time, so its current object is wrapped as it appears.
+  const PASS_CALLS = { mirrorEnd: "mirror", shadowEnd: "shadow", carShadowEnd: "shadow", lampShadowEnd: "shadow", lampStaticEnd: "shadow" };
+  function timePasses(backend, S) {
+    const acc = { mirror: 0, shadow: 0, post: 0 }, ms = S._passMs;
+    const wrap = (o, name, key) => {
+      const f = o[name];
+      if (typeof f !== "function") return;
+      o[name] = function (a, b) { const t0 = performance.now(); try { return f.call(this, a, b); } finally { acc[key] += performance.now() - t0; } };
+    };
+    for (const name in PASS_CALLS) wrap(backend, name, PASS_CALLS[name]);
+    const present = backend.present;
+    let timed = null;
+    backend.present = function (opts) {
+      if (S.post && S.post !== timed) { timed = S.post; wrap(timed, "present", "post"); }
+      try { return present.call(this, opts); } finally {
+        for (const k in ms) { ms[k] += (acc[k] - ms[k]) * 0.1; acc[k] = 0; }
+      }
+    };
+  }
+  return { create, timePasses };
 })();
 Object.freeze(TLXDebug);

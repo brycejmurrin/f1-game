@@ -490,7 +490,7 @@ async function pinnedRun(perMpx, { ua = "test", boost = 0, dpr = 3, setter = tru
   // The upscaler keeps the canvas at full size below scale 1, so the canvas alone does not say what was rendered.
   Object.assign(h.gfx, { getRenderScale: () => scale, setRenderScale: (s) => { scale = s; }, getDprBoost: () => own, setDprBoost: (n) => { own = n; } });
   if (!setter) { delete h.gfx.getDprBoost; delete h.gfx.setDprBoost; }
-  h.ctx.document = { getElementById: (id) => (id === "game" ? { get width() { return px(1); }, height: 1 } : null) };
+  h.G.locate(null, () => ({ width: px(1), height: 1 }));
   h.ctx.window = { devicePixelRatio: dpr };
   h.ctx.navigator = { userAgent: ua, platform: "x", maxTouchPoints: 5 };
   let result = null, n = 0;

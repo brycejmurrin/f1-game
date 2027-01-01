@@ -309,11 +309,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // during bootRenderer's await, and on the WebGPU -> WebGL2 fallback an
       // error arriving before the later declarations ran was a TDZ throw.
       let _presentN = 0, _healTried = false, _gpuErrFrames = 0, _gpuErrLastPresent = -1;
-      // JS milliseconds inside present()'s SCENE renders: per-frame accumulator and EMA (memState().presentMs), the
-      // CPU side of the shared-uniform change; meaningless on software GL. _passMs (#16430), same clock and EMA: the
-      // passes that leaves out, mirror / shadow maps / finishing.
-      let _presentAcc = 0, _presentMs = 0;
-      const _passAcc = { mirror: 0, shadow: 0, post: 0 }, _passMs = { mirror: 0, shadow: 0, post: 0 }, _passAdd = (k, t0) => { _passAcc[k] += performance.now() - t0; };
+      // JS milliseconds spent inside present()'s renderer.render() calls: the per-frame accumulator and its EMA
+      // (memState().presentMs). Software GL makes the number meaningless; on real hardware it is the CPU side of
+      // the shared-uniform change (per-object bind groups were paid here).
+      let _presentAcc = 0, _presentMs = 0; const _passMs = { mirror: 0, shadow: 0, post: 0 };   // _passMs: TLXDebug.timePasses
       let _sceneRenders = 0;   // completed scene renders: _dropLater's "drawn since" clock
       const _renderTimed = (sc, cam) => {
         const t0 = performance.now();
@@ -5271,7 +5270,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           }
           shadowSys.castShadowChunked(mesh, model);
         },
-        shadowEnd() { if (!shadowSys) return; const t0 = performance.now(); shadowSys.shadowEnd(); _passAdd("shadow", t0); },
+        shadowEnd() { if (shadowSys) shadowSys.shadowEnd(); },
         // The car map renders every frame and shares the soft-present queue (as
         // mirrorBegin): submitted while a read waits, it starved that read past
         // the stale guard on SwiftShader (#2226). KEEP: the map is still valid.
@@ -5280,14 +5279,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (_softBlit && _soft.pending()) { shadowSys.carShadowKeep(); return; }
           shadowSys.carShadowBegin(vp, boxScale);
         },
-        carShadowEnd() { if (!shadowSys) return; const t0 = performance.now(); shadowSys.carShadowEnd(); _passAdd("shadow", t0); },
+        carShadowEnd() { if (shadowSys) shadowSys.carShadowEnd(); },
         lampShadowBegin(vp, idx) { if (shadowSys) shadowSys.lampShadowBegin(vp, idx); },
-        lampShadowEnd() { if (!shadowSys) return; const t0 = performance.now(); shadowSys.lampShadowEnd(); _passAdd("shadow", t0); },
+        lampShadowEnd() { if (shadowSys) shadowSys.lampShadowEnd(); },
         // TLX-PERF-PLAN L1 (tlx-shadow.js LAMP STATIC MAP): the static-props half
         // on a lamp change, and the car-only rebuild served from its depth copy.
         // Absent on GLX/WGX, so shadow-pass.js keeps the full pass there.
         lampStaticBegin(vp) { return !!(shadowSys && shadowSys.lampStaticOn && shadowSys.lampStaticBegin(vp)); },
-        lampStaticEnd() { if (!shadowSys) return; const t0 = performance.now(); shadowSys.lampStaticEnd(); _passAdd("shadow", t0); },
+        lampStaticEnd() { if (shadowSys) shadowSys.lampStaticEnd(); },
         lampCarsBegin(vp, idx) { return !!(shadowSys && shadowSys.lampStaticOn && shadowSys.lampCarsBegin(vp, idx)); },
         // Active light VP for instanced shadow cull (GLX shadowCullVP).
         get shadowCullVP() {
@@ -5619,7 +5618,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               if (mrt) _mirMrtArm(true);
               // A-P2W: WebGPU takes the same discard as a hint set BEFORE the pass (vendored patch 17).
               hinted = !!(post && post.discardHint && post.discardHint(mirRT, mrt ? 2 : 0, true));
-              const t0 = performance.now(); renderer.render(scene, mirCam); _passAdd("mirror", t0);
+              renderer.render(scene, mirCam);
             } finally { if (mrt) _mirMrtArm(false, prevMrt); if (hinted) post.discardHintOff(mirRT); }
             // A-P2: nothing reads the mirror's depth or its ssrTag attachment (only textures[0] is
             // ever sampled), so on WebGL2 drop both stores while its FBO is still bound (tlx-post).
@@ -6375,7 +6374,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
                 _renderTimed(scene, camera);
                 if (post.depthEnd) post.depthEnd();
                 _gpuLastOperation = "render-post";
-                const tPost = performance.now(); post.present(opts, _postF); _passAdd("post", tPost);
+                post.present(opts, _postF);
                 _captureSource = "post";
                 // Replaced only when it changes: a fresh object per healthy frame was GC churn for a debug getter.
                 if (_postHealth.state !== "healthy" || _postHealth.attempts !== _postStrikes) {
@@ -6428,7 +6427,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           }
           _presentN++;
           _shedCaptures();
-          _presentMs += (_presentAcc - _presentMs) * 0.1; _presentAcc = 0; for (const k in _passMs) { _passMs[k] += (_passAcc[k] - _passMs[k]) * 0.1; _passAcc[k] = 0; }
+          _presentMs += (_presentAcc - _presentMs) * 0.1; _presentAcc = 0;
           if (painted && _frameWaiters.length) SoftWaiters.drainFrame(_frameWaiters);
           // AUTO SELF-HEAL: a WebGPU device that rejects work early is a
           // device that is drawing part of the scene, and nothing above can
@@ -6508,6 +6507,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
         __tlx: TLXDebug.create(_dbgScope),
       };
+      TLXDebug.timePasses(backend, _dbgScope);   // memState().passMs: mirror, shadow maps, finishing (#16430)
 
       checkInit();
       try { localStorage.removeItem("apex26.gfxTlxFail"); } catch (_) { /* blocked storage */ }

@@ -95,7 +95,7 @@ const GpuTestRun = (function () {
 
   // Where the player is: { s, total } along the lap, or null when no race is up. The reader comes from BenchRun.create
   // (locate). It labels a measurement; nothing drives by it.
-  let _place = null;
+  let _place = null, _canvas = null;
   function where() {
     try { const { s, total } = _place(); return Number.isFinite(s) && total > 0 ? { s, total } : null; } catch (_) { return null; }
   }
@@ -167,7 +167,7 @@ const GpuTestRun = (function () {
     } };
   }
   // The canvas's pixels, which are the rendered picture at scale 1 (below it an upscaler may keep the canvas full size).
-  const canvasPx = () => attempt(() => { const c = document.getElementById("game"); return c.width * c.height; }, 0) || 0;
+  const canvasPx = () => attempt(() => { const c = _canvas(); return c.width * c.height; }, 0) || 0;
   // The RAMP: each DPR boost above the player's that this screen can show. None where the renderer has no boost (WGX).
   function rampSteps(was) {
     const B = backend(), top = attempt(() => window.devicePixelRatio, 0) || 0;
@@ -429,7 +429,7 @@ const GpuTestRun = (function () {
   }
 
   return {
-    locate(read) { _place = read; },
+    locate(read, canvas) { _place = read; _canvas = canvas || null; },
     PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, RAMP_DPR, RAMP_SETTLE_MS, RAMP_MEASURE_MS, LATE_SHARE, phaseStats, fillSlope, lateShare, headroom, relativeGpu, compareStretch, hookCounts, holdQuality, watch, drawCount,
     start, stop: () => finish("stopped"), active: () => !!_run,
     status: () => Object.assign({}, _last, _run ? { state: _run.i < 0 ? "starting" : "phase " + (_run.i + 1) + "/" + _run.phases.length + " " + _run.phases[_run.i].id } : null),
