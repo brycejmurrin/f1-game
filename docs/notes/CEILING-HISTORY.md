@@ -2,7 +2,8 @@
 
 ## 2026-12-31 — PR #<n> (cursor/hud-default-overlaps-16199): Refs #16199 phone HUD default overlap seeds and arrange audit fixtures
 
-`(tree) eagerCodeBytes` 4171403 → **4171551** (+148). Deliberate raise past the absorb: shipped phone helmet seed nudges and frozen Chromium arrange audit fixtures in `tests/unit/hud-layout.test.mjs` (#16199).
+`(tree) eagerCodeBytes` 4171403 → **4172070** (+519). Deliberate raise past the absorb: phone helmet arrange seeds, portrait overrides, retired/reseed entries, and audit/on-screen fixtures in `tests/unit/hud-layout.test.mjs` (#16199 review).
+`js/ui/hud-layout.js lines` 1355 → **1359** (+4). Portrait map bezel nudge and `RETIRED_PHONE_16199` (#16199).
 Fragment: `ratchets.d/cursor--hud-default-overlaps-16199.json`.
 
 ## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once

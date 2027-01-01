@@ -2827,7 +2827,8 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
     const ox = Math.min(lim.r, r) - Math.max(lim.l, l), oy = Math.min(lim.b, b) - Math.max(lim.t, t);
     assert.ok(ox <= 0 || oy <= 0, `LIMITS × ${id} overlap ${ox.toFixed(1)}×${oy.toFixed(1)} px`);
   }
-  for (const id of ["tower", "map", "gaps", "mirror", "damage"]) {
+  assert.deepEqual({ ...H.get("map", "helmet") }, { x: -0.77, y: 2.714164546225618, s: 85.9375 }, "map clears the 4 px bezel (#16199)");
+  for (const id of ["tower", "gaps", "mirror"]) {
     assert.deepEqual({ ...H.get(id, "helmet") }, { ...load({}, true).H.get(id, "helmet") }, `${id} keeps the landscape seed`);
   }
   const raw = { hudLayout: { v: 4, standard: { helmet: { limits: { ...land } } } } };
@@ -3042,7 +3043,7 @@ function bootPhoneApply({ disk = new Map(), desktop = false, island = null } = {
   return { applyPhonePreset: () => ctx.applyPhonePreset(store), disk, store, ctx, written };
 }
 
-const SHIPPED_SPEED = { x: -48, y: -32, s: 100 };
+const SHIPPED_SPEED = { x: -46.29, y: -32, s: 100 };
 // The stored Shared map uses the browser-safe position.
 const PHONE_MAP = { x: -5.2887323 + 35.10 * 100 / 852, y: 0, s: 135.9375, edge: true };
 const assertSpeedShipped = (speed, label) => {
@@ -3873,10 +3874,17 @@ const arrangeAuditPairs = (rects, valueOf, min = 3) => {
 const shippedAuditRects = (fixture) => [...Object.entries(fixture.hud), ...Object.entries(fixture.ctl)]
   .map(([id, row]) => ({ id, l: row[0], t: row[1], r: row[2], b: row[3] }));
 const shippedAuditValue = (fixture) => (id) => fixture.hud[id]?.[4] ?? "on";
+const shippedAuditOnScreen = (fixture, W, Ht, margin = 4) => {
+  for (const r of shippedAuditRects(fixture)) {
+    if ((fixture.hud[r.id]?.[4] ?? "on") === "off") continue;
+    assert.ok(r.l >= margin && r.t >= margin && r.r <= W - margin && r.b <= Ht - margin,
+      `${r.id} [${r.l},${r.t},${r.r},${r.b}] inside ${W}x${Ht}`);
+  }
+};
 
 // #16199: full painted fixtures (Bryce phone helmet, all-on, UI 70) from headless Chromium on this branch.
-const PHONE_SHIPPED_852 = {"hud":{"tower":[339.3,11.3,520.7,38,"on"],"map":[55,16.3,132,93.3,"on"],"gaps":[130.9,14.2,209.6,28.5,"on"],"limits":[105.9,102.4,156.4,115.4,"on"],"flag":[364.3,101.4,492.4,124.3,"on"],"announce":[55.3,156.4,166.3,177.9,"on"],"gearbox":[467.3,137.8,509.3,170.2,"on"],"speed":[-10.6,210.8,44.6,238.8,"on"],"energy":[418.2,336.7,510.6,347.4,"on"],"tyre":[202.7,31.3,275.5,62,"on"],"damage":[531.6,19,615.6,51.1,"on"],"rel":[71.7,188.2,121.4,204,"on"],"strat":[270.5,188.6,410.2,246.5,"on"],"inputs":[795.3,144.4,869.6,170.2,"on"]},"ctl":{"#pausebtn":[739,8,783,52],"#btn-steer-left":[71,246.5,174.1,349.6],"#btn-steer-right":[181.8,246.5,284.9,349.6],"#btn-boost":[586,87.5,669.2,170.7],"#btn-ot":[586,177.6,669.2,260.8],"#btn-aero":[586,267.7,669.2,350.9],"#btn-brake":[687.4,156.8,781,250.4],"#btn-throttle":[687.4,257.3,781,350.9],"#btn-cam":[652.5,8,735,52]}};
-const PHONE_SHIPPED_393 = {"hud":{"tower":[122.2,76.9,274.5,101,"on"],"map":[1.9,130.6,78.9,207.6,"on"],"gaps":[88.2,126.1,139.9,140.4,"on"],"limits":[253,122.9,300.8,134.3,"on"],"flag":[132.9,197.2,262.2,222.5,"on"],"announce":[25.5,230,218.7,250.1,"on"],"gearbox":[203.5,279,249,332.3,"on"],"speed":[-18.3,476.7,34,502.7,"on"],"energy":[101.5,611.8,195.8,622,"on"],"tyre":[259.2,111.4,314.9,125.9,"on"],"damage":[268.7,-123.9,307.4,-54.4,"on"],"rel":[25.5,408,79.4,424.4,"on"],"strat":[7,528.2,152.2,587.5,"on"],"inputs":[251.1,251.9,328.4,278.6,"on"]},"ctl":{"#pausebtn":[320,67,383,130],"#btn-steer-left":[16,705.8,112.3,802],"#btn-steer-right":[124.3,705.8,220.5,802],"#btn-boost":[289.9,516.7,377,603.8],"#btn-ot":[289.9,417.6,377,504.7],"#btn-aero":[289.9,318.5,377,405.6],"#btn-brake":[289.9,615.8,377,702.9],"#btn-throttle":[289.9,714.9,377,802],"#btn-cam":[179.4,134,314,197]}};
+const PHONE_SHIPPED_852 = {"hud":{"tower":[339.3,11.3,520.7,38,"on"],"map":[55,16.3,132,93.3,"on"],"gaps":[130.9,14.2,209.6,28.5,"on"],"limits":[105.9,102.4,156.4,115.4,"on"],"flag":[364.3,101.4,492.4,124.3,"on"],"announce":[55.3,156.4,166.3,177.9,"on"],"gearbox":[467.3,137.8,509.3,170.2,"on"],"speed":[4,210.8,59.2,238.8,"on"],"energy":[418.2,336.7,510.6,347.4,"on"],"tyre":[202.7,31.3,275.5,62,"on"],"damage":[531.6,19,615.6,51.1,"on"],"rel":[71.7,188.2,121.4,204,"on"],"strat":[270.5,188.6,410.2,246.5,"on"],"inputs":[773.7,128.7,848,154.4,"on"]},"ctl":{"#pausebtn":[739,8,783,52],"#btn-steer-left":[71,246.5,174.1,349.6],"#btn-steer-right":[181.8,246.5,284.9,349.6],"#btn-boost":[586,87.5,669.2,170.7],"#btn-ot":[586,177.6,669.2,260.8],"#btn-aero":[586,267.7,669.2,350.9],"#btn-brake":[687.4,156.8,781,250.4],"#btn-throttle":[687.4,257.3,781,350.9],"#btn-cam":[652.5,8,735,52]}};
+const PHONE_SHIPPED_393 = {"hud":{"tower":[122.2,76.9,274.5,101,"on"],"map":[4,130.6,81,207.6,"on"],"gaps":[88.2,126.1,139.9,140.4,"on"],"limits":[253,122.9,300.8,134.3,"on"],"flag":[132.9,197.2,262.2,222.5,"on"],"announce":[25.5,230,218.7,250.1,"on"],"gearbox":[203.5,279,249,332.3,"on"],"speed":[5.3,476.7,57.6,502.7,"on"],"energy":[101.5,611.8,195.8,622,"on"],"tyre":[259.2,111.4,314.9,125.9,"on"],"damage":[323.7,182.8,362.4,252.3,"on"],"rel":[25.5,408,79.4,424.4,"on"],"strat":[101.3,528.2,246.6,587.5,"on"],"inputs":[251.1,251.9,328.4,278.6,"on"]},"ctl":{"#pausebtn":[320,67,383,130],"#btn-steer-left":[16,705.8,112.3,802],"#btn-steer-right":[124.3,705.8,220.5,802],"#btn-boost":[289.9,516.7,377,603.8],"#btn-ot":[289.9,417.6,377,504.7],"#btn-aero":[289.9,318.5,377,405.6],"#btn-brake":[289.9,615.8,377,702.9],"#btn-throttle":[289.9,714.9,377,802],"#btn-cam":[179.4,134,314,197]}};
 // Tip ed4a6d56 measured pair (852x393): STRATEGY over the steer column.
 const PHONE_SHIPPED_PRE_PAIR = [{ id: "strat", l: 66, t: 266.5, r: 205.7, b: 324.4 }, { id: "#btn-steer-left", l: 71, t: 246.5, r: 174.1, b: 349.6 }];
 
@@ -3886,9 +3894,31 @@ test("#16199: shipped phone defaults had arrange issues before the seed fix", ()
 });
 
 test("#16199: shipped phone helmet Arrange audit is clear at 852x393 and 393x852", () => {
-  for (const [tag, fix] of [["852x393", PHONE_SHIPPED_852], ["393x852", PHONE_SHIPPED_393]]) {
-    assert.deepEqual(arrangeAuditPairs(shippedAuditRects(fix), shippedAuditValue(fix)), [], tag);
+  for (const [tag, fix, W, Ht] of [["852x393", PHONE_SHIPPED_852, 852, 393], ["393x852", PHONE_SHIPPED_393, 393, 852]]) {
+    const valueOf = shippedAuditValue(fix);
+  const on = shippedAuditRects(fix).filter((r) => valueOf(r.id) !== "off");
+    assert.deepEqual(arrangeAuditPairs(on, () => "on"), [], tag + " overlaps");
+    shippedAuditOnScreen(fix, W, Ht);
   }
+});
+
+test("#16199: portrait rotation reseeds helmet pieces that differ from landscape", () => {
+  const pin = "UiShape = Object.freeze(Object.assign({}, UiShape, { portraitNarrow: () => !!globalThis.__portrait?.() }));\n";
+  const { H, ctx } = load({}, { phone: true, src: pin + SRC });
+  ctx.__portrait = () => false;
+  const land = { speed: { ...H.get("speed", "helmet") }, damage: { ...H.get("damage", "helmet") }, strat: { ...H.get("strat", "helmet") } };
+  ctx.__portrait = () => true;
+  assert.notDeepEqual({ ...H.get("speed", "helmet") }, land.speed);
+  assert.notDeepEqual({ ...H.get("damage", "helmet") }, land.damage);
+  assert.notDeepEqual({ ...H.get("strat", "helmet") }, land.strat);
+});
+
+test("#16199: stored pre-fix overlap helmet seeds reseed to today's factory phone seed", () => {
+  const old = { strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 } };
+  const { H } = load({ hudLayout: { v: 4, standard: { helmet: old } } }, true);
+  assert.deepEqual({ ...H.get("strat", "helmet") }, { x: 24, y: 8, s: 100.00001537409477 });
+  const moved = { x: 12, y: 4, s: 90 };
+  assert.deepEqual({ ...load({ hudLayout: { v: 4, standard: { helmet: { strat: moved } } } }, true).H.get("strat", "helmet") }, moved);
 });
 
 test("#16199: a player-moved helmet piece is not rewritten to the factory phone seed", () => {
