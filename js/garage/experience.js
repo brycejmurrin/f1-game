@@ -145,7 +145,7 @@ const GarageExperience = (function () {
   function comparisonText(c, cap) {
     const stats = c.deltas.filter((d) => d.value).map((d) => d.label + " " + signed(d.value));
     return "vs fitted: " + signed(c.cost) + " cr, " + (stats.length ? stats.join(" / ") + " pts" : "same displayed performance")
-      + " · " + (Number.isFinite(cap) ? c.remaining + " cr remaining" : "Free build");
+      + " · " + (Number.isFinite(cap) ? I18n.n(c.remaining) + " cr remaining" : "Free build");
   }
 
   function partSummary(container, team, parts, cat, current, tune, cap, frame) {

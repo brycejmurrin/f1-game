@@ -6,7 +6,7 @@ const CareerTeamIdentity = (() => {
     if (!KEYS.includes(key)) return undefined; if (raw == null) return null;
     if (typeof SettingsExport !== "undefined" && SettingsExport.garageValue) { const cleaned = SettingsExport.garageValue(key, raw); return cleaned === undefined ? undefined : SaveMigrate.cloneJson(cleaned); }
     if (key === "customTeam") return raw && typeof raw === "object" && !Array.isArray(raw) && Teams.sanitizeCustom ? SaveMigrate.cloneJson(Teams.sanitizeCustom(raw)) : undefined;
-    if (key === "customLogo") return typeof raw === "string" && raw.length <= 400000 && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(raw) ? raw : undefined;
+    if (key === "customLogo") return typeof raw === "string" && raw.length <= SaveMigrate.LIMITS.LOGO_CHARS_MAX && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(raw) ? raw : undefined;
     if (key === "livery.custom") return typeof raw === "string" && raw.length <= 128 ? raw : undefined;
     // Before SettingsExport is loaded, retain only plain bounded paint rows.
     if (!Array.isArray(raw)) return undefined;

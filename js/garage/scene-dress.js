@@ -327,9 +327,9 @@ function paintBoards(cv, team, liv, info) {
     ctx.fillStyle = "#8f98a6"; ctx.font = "700 20px system-ui, sans-serif";
     ctx.fillText("NO BUDGET LIMIT", D_BUDGET.x + 18, D_BUDGET.y + 118);
   } else {
-    ctx.fillText(`${info.left} cr`, D_BUDGET.x + 18, D_BUDGET.y + 84);
+    ctx.fillText(`${I18n.n(info.left)} cr`, D_BUDGET.x + 18, D_BUDGET.y + 84, 164);
     ctx.fillStyle = "#8f98a6"; ctx.font = "700 20px system-ui, sans-serif";
-    ctx.fillText(`OF ${info.budget} REMAINING`, D_BUDGET.x + 190, D_BUDGET.y + 88);
+    ctx.fillText(`OF ${I18n.n(info.budget)} REMAINING`, D_BUDGET.x + 190, D_BUDGET.y + 88);
     const rw = D_BUDGET.w - 36;
     ctx.fillStyle = "#191d24"; ctx.fillRect(D_BUDGET.x + 18, D_BUDGET.y + 104, rw, 12);
     ctx.fillStyle = css(c2);

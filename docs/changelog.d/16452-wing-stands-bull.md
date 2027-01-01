@@ -1,0 +1,1 @@
+Improved: Silverstone's Wing, control tower and two Hangar Straight stands, and Zandvoort's bolted stands, Ferris wheel, beach terraces and water tower, are drawn in more detail instead of plain boxes. The Red Bull Ring's pit building, Lauda stand and bull arch are more detailed in raised views.
