@@ -11,8 +11,8 @@
 // guards and what each demands of a NEW file (measured with a probe tool + unit test through `guards-verdict run`):
 //   a tool under tools/ (every tracked file gen-tools-readme's walkTools indexes):
 //     tools/README.md                  generated  (gen-tools-readme; tests/unit/generated-docs.test.mjs)
-//     docs/agent-output/policies.json  hand       (one tools row; tests/unit/output-surface.test.mjs)
-//     docs/agent-output/catalog.json   generated  (gen-output-surface, built on demand)
+//     docs/agent-output/catalog.json   generated  (gen-output-surface, built on demand; default policy derived)
+//   docs/agent-output/policies.json is exceptions only (protocol-only and real preserve text); a new tool needs no row.
 //   a test file (tests/unit/*.test.{mjs,cjs}, tests/specs/*.spec.js, tests/*.test.*):
 //     tests/groups.json                hand       (a group row; prepush-gate-coverage, test-coverage-audit)
 //     NOT package.json (#14777 probes): its test:* lines are wrappers that name a group, so only a new GROUP moves it
@@ -67,7 +67,7 @@ export function userOnlySkill(text) {
   return /^disable-model-invocation:\s*true\s*$/m.test(fm);
 }
 
-const TOOL_REGS = ["tools/README.md", "docs/agent-output/policies.json", "docs/agent-output/catalog.json"];
+const TOOL_REGS = ["tools/README.md", "docs/agent-output/catalog.json"];
 const TEST_REGS = ["tests/groups.json"];
 
 /** The registry rules: which new files imply which registration paths. Pure data. */

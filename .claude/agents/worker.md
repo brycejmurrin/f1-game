@@ -37,9 +37,11 @@ in a worktree `protect-files.py` REFUSES its `SHARED` list whatever OWNED says:
 `tools/gen/gen-shell.mjs`, `package.json`, `package-lock.json`,
 `playwright.config.js`: put the exact diff in a message to main instead.
 A NEW `tools/` or `tests/` file needs registrations (`@doc` header,
-`tools/README.md`, `docs/agent-output/policies.json`, a `tests/groups.json`
+`tools/README.md`, a `tests/groups.json`
 row; `git add`, not `-N`): run `node tools/ci/owned-registration.mjs <path>…`
-before the floor, not after a red. A brief naming the main checkout cannot
+before the floor, not after a red. Default output policy is derived from the
+tool; `docs/agent-output/policies.json` is only for protocol-only rows and real
+preserve text. A brief naming the main checkout cannot
 run here: do the same work in your worktree and say so (no hook stops a
 `cd` into the main checkout; staying out is on you). The MCP servers
 (`apex-lsp`, and the parent's `apex-tools`) were started at the main checkout,
