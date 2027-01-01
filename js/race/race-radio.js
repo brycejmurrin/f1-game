@@ -521,9 +521,9 @@ var RaceRadio = (function () {
       const at = SeasonCal.titlePlace(s, order, p.driverId, fast), place = at > home && at < facts.order().length ? at : 0;
       if (place !== T.place) { T.place = place; T.since = t; }
       // A line the banner dropped unread gives its `said` stamp back (speak), so it was never told.
-      const told = m.said.get("title") === T.at ? T.told : 0;
+      const told = m.said.get("titlePlace") === T.at ? T.told : 0;
       if (!place || place === told || t - T.since < TITLE_HOLD_S) return;
-      offer({ id: "title", ch: "eng", tier: 3, chat: 1, cd: TITLE_GAP_S, key: "eng.title", vars: { pos: place }, ttl: 12,
+      offer({ id: "titlePlace", ch: "eng", tier: 3, chat: 1, cd: TITLE_GAP_S, key: "eng.title", vars: { pos: place }, ttl: 12,
         still: () => T.place === place && !f2().finished && !f2().retired, onSaid: () => { T.told = place; T.at = t; } });
     }
 
