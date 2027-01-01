@@ -554,7 +554,7 @@ test("MenuNav leaves every arrow, keyboard and pad, to a region that routes them
 });
 
 // #16316: scroll regions MenuNav did not know. PageDown found nothing to page and threw focus to the last control.
-function regionRig(name, { wrap = null, head = 0, headWidth = 300 } = {}) {
+function regionRig(name, { wrap = null, head = 0, headWidth = 300, pad = 0 } = {}) {
   const dom = makeDom({ readyState: "loading" });
   const layer = dom.byId("layer"), pane = dom.makeElement(name.startsWith("details") ? "details" : "div");
   if (name[0] === "#") pane.id = name.slice(1); else pane.className = name.split(".")[1];
@@ -568,7 +568,7 @@ function regionRig(name, { wrap = null, head = 0, headWidth = 300 } = {}) {
   if (wrap) { host = dom.makeElement("div"); Object.assign(host, wrap); pane.appendChild(host); }
   let tab = null;
   if (head) {   // a header that sticks to the region's top and covers what scrolls under it
-    const bar = dom.makeElement("div"); bar._position = "sticky"; bar.getBoundingClientRect = () => box(100, head, 20, headWidth);
+    const bar = dom.makeElement("div"); bar._position = "sticky"; bar.getBoundingClientRect = () => box(100 + Math.max(0, pad - pane.scrollTop), head, 20, headWidth);
     tab = dom.makeElement("button", "tab"); tab.getBoundingClientRect = () => box(104, head - 8);
     bar.appendChild(tab); pane.insertBefore(bar, host === pane ? null : host);
   }
@@ -635,6 +635,12 @@ test("#16316: paging under a sticky header moves by the uncovered band and lands
   assert.equal(r.at(), "row-4", "a row the header covers is not in view");
   r.pane.scrollTop = 0; r.tab.focus(); r.key("PageDown");
   assert.equal(r.at(), "tab", "a focused sticky tab stays visible, so it keeps focus");
+});
+
+test("#16316: the first page counts a header that padding still holds off the region's top", () => {
+  const r = regionRig("div.td-rail", { head: 50, pad: 12 });
+  r.rows[0].focus(); r.key("PageDown");
+  assert.ok(r.pane.scrollTop > 200 && r.pane.scrollTop <= 250, `moves no further than the band under the header, got ${r.pane.scrollTop}`);
 });
 
 test("#16316: a sticky column beside the rows covers none of them", () => {

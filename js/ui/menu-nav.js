@@ -463,7 +463,7 @@ window.MenuNav = (function () {
   }
 
   // The sticky controls in a region, and the edge the rows show from: the bottom of a header stuck across its
-  // top (.td-tabs). A narrower sticky column (the theme preview) sits BESIDE the rows and covers none of them.
+  // top (.td-tabs), or about to be: at scroll 0 padding holds it a few px down. A narrower sticky column (the theme preview) sits BESIDE the rows and covers none of them.
   function stuckHead(pane, own) {
     const p = pane.getBoundingClientRect(), stuck = new Set();
     let edge = p.top;
@@ -471,7 +471,7 @@ window.MenuNav = (function () {
       if (getComputedStyle(n).position !== "sticky") continue;
       const h = n.getBoundingClientRect();
       stuck.add(el);
-      if (h.top <= p.top + 1 && h.width > p.width * 0.6) edge = Math.max(edge, h.bottom);
+      if (h.top < p.top + p.height / 4 && h.width > p.width * 0.6) edge = Math.max(edge, h.bottom);
     }
     return { stuck, edge };
   }
