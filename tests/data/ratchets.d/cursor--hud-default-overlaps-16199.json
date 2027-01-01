@@ -1,10 +1,7 @@
 {
-  "files": {
-    "js/ui/hud-layout.js": {
-      "lines": 4
-    }
-  },
   "tree": {
-    "eagerCodeBytes": 667
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 560
   }
 }

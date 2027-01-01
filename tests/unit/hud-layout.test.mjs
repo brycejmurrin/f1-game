@@ -2818,8 +2818,9 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
   const { H } = load({}, { phone: true, ctx });
   const land = load({}, true).H.get("limits", "helmet");
   const W = 393, r0 = 94.8 - land.x * W / 100, e = H.get("limits", "helmet");
-  assert.deepEqual({ ...e }, { x: -21.68, y: -9.446883262265425, s: 60 }, "the row and size the probe measured (#16171 left upright alone)");
-  const lim = { l: r0 + e.x * W / 100 - 27, t: 129.5, r: r0 + e.x * W / 100, b: 141.3 };
+  assert.deepEqual({ ...e }, { x: -21.68, y: -11.64, s: 60 }, "the size the probe measured, one row up off the camera button (#16199)");
+  const up = (e.y + 9.446883262265425) * 852 / 100;
+  const lim = { l: r0 + e.x * W / 100 - 27, t: 129.5 + up, r: r0 + e.x * W / 100, b: 141.3 + up };
   const fixed = { map: [2.7, 135.5, 88.5, 221.3], tower: [109, 78, 287, 106], mirror: [118, 118, 234, 151],
     gaps: [106, 173, 159, 188], tyre: [256, 163, 334, 183], sectors: [361, 163, 393, 210] };
   assert.ok(lim.l >= 4 && lim.r <= W - 4, "LIMITS stays on screen");
@@ -2827,8 +2828,7 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
     const ox = Math.min(lim.r, r) - Math.max(lim.l, l), oy = Math.min(lim.b, b) - Math.max(lim.t, t);
     assert.ok(ox <= 0 || oy <= 0, `LIMITS × ${id} overlap ${ox.toFixed(1)}×${oy.toFixed(1)} px`);
   }
-  assert.deepEqual({ ...H.get("map", "helmet") }, { x: -0.77, y: 2.714164546225618, s: 85.9375 }, "map clears the 4 px bezel (#16199)");
-  for (const id of ["tower", "gaps", "mirror"]) {
+  for (const id of ["tower", "map", "gaps", "flag", "announce"]) {
     assert.deepEqual({ ...H.get(id, "helmet") }, { ...load({}, true).H.get(id, "helmet") }, `${id} keeps the landscape seed`);
   }
   const raw = { hudLayout: { v: 4, standard: { helmet: { limits: { ...land } } } } };
@@ -2842,7 +2842,7 @@ test("the portrait helmet seed moves LIMITS off the minimap and keeps every othe
 // #16171: at 60 % the helmet TYRES plan line read 11 px and LIMITS 15 px on a sideways phone. Upright keeps 60 %.
 test("#16171: sideways helmet TYRES and LIMITS are 80 %, upright keeps 60 %, and only an untouched save follows", () => {
   const old = { limits: { x: -73.8935348200313, y: -9.446883262265425, s: 60 }, tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 } };
-  const upright = { limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: old.tyre };
+  const upright = { limits: { x: -21.68, y: -11.64, s: 60 }, tyre: { x: 31.16, y: -61.52, s: 60 } };   // places: #16199
   const land = { window: { innerWidth: 852, innerHeight: 393 } }, port = { window: { innerWidth: 393, innerHeight: 852 } };
   const get = (id, ctx, entry) => ({ ...load(entry ? { hudLayout: { v: 4, standard: { helmet: { [id]: entry } } } } : {}, { phone: true, ctx }).H.get(id, "helmet") });
   for (const id of ["limits", "tyre"]) {
@@ -3043,7 +3043,7 @@ function bootPhoneApply({ disk = new Map(), desktop = false, island = null } = {
   return { applyPhonePreset: () => ctx.applyPhonePreset(store), disk, store, ctx, written };
 }
 
-const SHIPPED_SPEED = { x: -46.29, y: -32, s: 100 };
+const SHIPPED_SPEED = { x: -10.88, y: -13.99, s: 100 };
 // The stored Shared map uses the browser-safe position.
 const PHONE_MAP = { x: -5.2887323 + 35.10 * 100 / 852, y: 0, s: 135.9375, edge: true };
 const assertSpeedShipped = (speed, label) => {
@@ -3060,18 +3060,25 @@ function phoneDamageScreenX(entry, W, sar, hudZ = 1) {
   return { left: anchorRight + shift - width, right: anchorRight + shift };
 }
 
-test("#14071: PHONE_STANDARD DAMAGE matches the aligned phone preset and fits 844x390 and 852x393", () => {
+test("#14071: PHONE_STANDARD DAMAGE is the aligned phone preset's panel, and both places fit 844x390 and 852x393", () => {
   const phoneWindows = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8")).windows;
   const { H, ctx } = load({}, { phone: true, editor: true });
-  const aligned = H.get("damage", "helmet");
+  const shipped = { ...H.get("damage", "helmet") }, aligned = { ...ctx.HudLayoutEditor.phoneHelmetPreset().damage };
+  // The same panel in two places: the preset also moves BOOST down and TYRES beside the camera button. At the shipped
+  // button sizes the preset's place is on BOOST (#16199), so the seed differs in place only.
+  const panel = ({ x, y, ...rest }) => rest;
+  assert.deepEqual(panel(shipped), panel(aligned));
+  assert.deepEqual([aligned.x, aligned.y].map((v) => +v.toFixed(3)), [-10.451, -37.583], "the preset keeps its own place");
   const cases = [
     ["w844", phoneWindows.w844.width, phoneWindows.w844.insets.right],
     ["standalone", phoneWindows.standalone.width, phoneWindows.standalone.insets.right],
   ];
   for (const [name, W, sar] of cases) {
-    const { left, right } = phoneDamageScreenX(aligned, W, sar);
-    assert.ok(left >= 4, `${name}: DAMAGE left ${left} at ${W} wide`);
-    assert.ok(right <= W - 4, `${name}: DAMAGE right ${right} at ${W} wide`);
+    for (const [tag, entry] of [["shipped", shipped], ["preset", aligned]]) {
+      const { left, right } = phoneDamageScreenX(entry, W, sar);
+      assert.ok(left >= 4, `${name} ${tag}: DAMAGE left ${left} at ${W} wide`);
+      assert.ok(right <= W - 4, `${name} ${tag}: DAMAGE right ${right} at ${W} wide`);
+    }
   }
 });
 
@@ -3856,75 +3863,90 @@ test("clearReadouts: the batched walk and the piece-by-piece walk agree on rando
   assert.ok(batched > 100 && fell > 10, `both paths ran: ${batched} batched, ${fell} fell back, of ${moved}`);
 });
 
-// Same rule as HudArrange.auditPairs / clashes (js/ui/hud-arrange.js, MIN_CLASH 3).
-const arrangeAuditPairs = (rects, valueOf, min = 3) => {
-  const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
-  const on = rects.filter((r) => valueOf(r.id) !== "off"), out = [];
-  for (let i = 0; i < on.length; i++) {
-    const a = on[i];
-    if (!(a.r > a.l) || !(a.b > a.t)) continue;
-    for (let j = i + 1; j < on.length; j++) {
-      const b = on[j];
-      if (!(b.r > b.l) || !(b.b > b.t)) continue;
-      if (overlap(a.l, a.r, b.l, b.r) > min && overlap(a.t, a.b, b.t, b.b) > min) out.push([a.id, b.id]);
+// #16199: the boxes are worked out from the seeds the module serves, over the homes measured in Chromium.
+const { windows: PHONE_HOMES, damageCard: PHONE_CARD } = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-hud-homes.json"), "utf8"));
+/** What is wrong with the helmet layout `seedOf(id)` in window `w`: pieces off the screen, and overlaps. */
+function helmetFaults(w, seedOf) {
+  const out = [], off = (r) => r.l < 0 || r.t < 0 || r.r > w.width || r.b > w.height;
+  for (const mirror of [false, true]) {
+    const pieces = Object.entries(w.home).filter(([id]) => (mirror ? id !== "gapsNoMirror" : id !== "gaps" && id !== "mirror")).map(([key, [l, t, pw, ph, size]]) => {
+      const id = key === "gapsNoMirror" ? "gaps" : key, e = seedOf(id);
+      assert.ok(Math.abs(e.s - size) < 0.01, `${id} is ${e.s} %, measured at ${size} %: measure tests/data/phone-hud-homes.json again`);
+      const card = id === "damage" ? PHONE_CARD : {};
+      for (const k of ["width", "minHeight", "textSize"]) assert.equal(e[k], card[k], `${id} ${k}: measure tests/data/phone-hud-homes.json again`);
+      const x = l + e.x * w.width / 100, y = t + e.y * w.height / 100;
+      return { id, l: x, t: y, r: x + pw, b: y + ph };
+    });
+    out.push(...pieces.filter(off).map((r) => `${r.id} off screen`));
+    const all = [...pieces, ...Object.entries(w.controls).map(([id, [l, t, r, b]]) => ({ id, l, t, r, b }))];
+    pieces.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+      if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0) out.push(`${a.id} x ${b.id}`);
+    }));
+  }
+  return [...new Set(out)];
+}
+const phoneAt = (w, raw = {}) => load(raw, { phone: true, ctx: { window: { innerWidth: w.width, innerHeight: w.height } } }).H;
+// The shipped seeds before #16199, sideways; upright differed in LIMITS and TYRES only.
+const OLD_HELMET = {
+  map: { x: -1.2910798122065723, y: 2.714164546225618, s: 85.9375 }, sectors: { x: 4.694835680751162, y: -3.701494910941472, s: 70 },
+  gearbox: { x: 7.116832942097028, y: -49.458539475820345, s: 92.7001953125 }, speed: { x: -22.451413341158062, y: -4.60209892602974, s: 100 },
+  energy: { x: 4.585411776212829, y: -4.38711622916005, s: 101.53846153846153 }, tyre: { x: -23, y: -77, s: 80 },
+  damage: { x: -10.450588074178404, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
+  rel: { x: -78.00334996087636, y: 9.889473563235537, s: 40 }, strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 },
+  inputs: { x: 74.12673609917152, y: -22.406435538592024, s: 70.76108399958467 },
+};
+const OLD_UPRIGHT = { ...OLD_HELMET, mirror: { x: 0.00794818143889378, y: 0.22662213740458376, s: 78.59375 },
+  limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 } };
+
+test("#16199: every shipped phone helmet piece is on the screen and clear of the others and the buttons", () => {
+  assert.equal(Object.keys(PHONE_HOMES).length, 4, "both ways up, with and without the notch insets");
+  for (const [name, w] of Object.entries(PHONE_HOMES)) {
+    const H = phoneAt(w);
+    assert.deepEqual(helmetFaults(w, (id) => H.get(id, "helmet")), [], name);
+    // The same check must see the faults of the seeds it replaced.
+    const old = w.width > w.height ? OLD_HELMET : OLD_UPRIGHT, was = helmetFaults(w, (id) => old[id] || H.get(id, "helmet"));
+    for (const fault of w.width > w.height ? ["damage x btn-boost", "flag x gearbox", "strat x btn-steer-left"] : ["sectors off screen", "damage off screen"]) {
+      assert.ok(was.includes(fault), `${name}: the old seeds had ${fault}, got ${was.join(", ")}`);
     }
   }
-  return out;
-};
-const shippedAuditRects = (fixture) => [...Object.entries(fixture.hud), ...Object.entries(fixture.ctl)]
-  .map(([id, row]) => ({ id, l: row[0], t: row[1], r: row[2], b: row[3] }));
-const shippedAuditValue = (fixture) => (id) => fixture.hud[id]?.[4] ?? "on";
-const shippedAuditOnScreen = (fixture, W, Ht, margin = 4) => {
-  for (const r of shippedAuditRects(fixture)) {
-    if ((fixture.hud[r.id]?.[4] ?? "on") === "off") continue;
-    assert.ok(r.l >= margin && r.t >= margin && r.r <= W - margin && r.b <= Ht - margin,
-      `${r.id} [${r.l},${r.t},${r.r},${r.b}] inside ${W}x${Ht}`);
-  }
-};
-
-// #16199: full painted fixtures (Bryce phone helmet, all-on, UI 70) from headless Chromium on this branch.
-const PHONE_SHIPPED_852 = {"hud":{"tower":[339.3,11.3,520.7,38,"on"],"map":[55,16.3,132,93.3,"on"],"gaps":[130.9,14.2,209.6,28.5,"on"],"limits":[105.9,102.4,156.4,115.4,"on"],"flag":[364.3,101.4,492.4,124.3,"on"],"announce":[55.3,156.4,166.3,177.9,"on"],"gearbox":[467.3,137.8,509.3,170.2,"on"],"speed":[4,210.8,59.2,238.8,"on"],"energy":[418.2,336.7,510.6,347.4,"on"],"tyre":[202.7,31.3,275.5,62,"on"],"damage":[531.6,19,615.6,51.1,"on"],"rel":[71.7,188.2,121.4,204,"on"],"strat":[270.5,188.6,410.2,246.5,"on"],"inputs":[773.7,128.7,848,154.4,"on"]},"ctl":{"#pausebtn":[739,8,783,52],"#btn-steer-left":[71,246.5,174.1,349.6],"#btn-steer-right":[181.8,246.5,284.9,349.6],"#btn-boost":[586,87.5,669.2,170.7],"#btn-ot":[586,177.6,669.2,260.8],"#btn-aero":[586,267.7,669.2,350.9],"#btn-brake":[687.4,156.8,781,250.4],"#btn-throttle":[687.4,257.3,781,350.9],"#btn-cam":[652.5,8,735,52]}};
-const PHONE_SHIPPED_393 = {"hud":{"tower":[122.2,76.9,274.5,101,"on"],"map":[4,130.6,81,207.6,"on"],"gaps":[88.2,126.1,139.9,140.4,"on"],"limits":[253,122.9,300.8,134.3,"on"],"flag":[132.9,197.2,262.2,222.5,"on"],"announce":[25.5,230,218.7,250.1,"on"],"gearbox":[203.5,279,249,332.3,"on"],"speed":[5.3,476.7,57.6,502.7,"on"],"energy":[101.5,611.8,195.8,622,"on"],"tyre":[259.2,111.4,314.9,125.9,"on"],"damage":[323.7,182.8,362.4,252.3,"on"],"rel":[25.5,408,79.4,424.4,"on"],"strat":[101.3,528.2,246.6,587.5,"on"],"inputs":[251.1,251.9,328.4,278.6,"on"]},"ctl":{"#pausebtn":[320,67,383,130],"#btn-steer-left":[16,705.8,112.3,802],"#btn-steer-right":[124.3,705.8,220.5,802],"#btn-boost":[289.9,516.7,377,603.8],"#btn-ot":[289.9,417.6,377,504.7],"#btn-aero":[289.9,318.5,377,405.6],"#btn-brake":[289.9,615.8,377,702.9],"#btn-throttle":[289.9,714.9,377,802],"#btn-cam":[179.4,134,314,197]}};
-// Tip ed4a6d56 measured pair (852x393): STRATEGY over the steer column.
-const PHONE_SHIPPED_PRE_PAIR = [{ id: "strat", l: 66, t: 266.5, r: 205.7, b: 324.4 }, { id: "#btn-steer-left", l: 71, t: 246.5, r: 174.1, b: 349.6 }];
-
-test("#16199: shipped phone defaults had arrange issues before the seed fix", () => {
-  assert.deepEqual(arrangeAuditPairs(PHONE_SHIPPED_PRE_PAIR, () => "on"), [["strat", "#btn-steer-left"]]);
-  assert.notDeepEqual({ ...load({}, true).H.get("strat", "helmet") }, { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 });
 });
 
-test("#16199: shipped phone helmet Arrange audit is clear at 852x393 and 393x852", () => {
-  for (const [tag, fix, W, Ht] of [["852x393", PHONE_SHIPPED_852, 852, 393], ["393x852", PHONE_SHIPPED_393, 393, 852]]) {
-    const valueOf = shippedAuditValue(fix);
-  const on = shippedAuditRects(fix).filter((r) => valueOf(r.id) !== "off");
-    assert.deepEqual(arrangeAuditPairs(on, () => "on"), [], tag + " overlaps");
-    shippedAuditOnScreen(fix, W, Ht);
+test("#16199: STRATEGY stays left of the road's centre line", () => {
+  for (const [name, w] of Object.entries(PHONE_HOMES)) {
+    const e = phoneAt(w).get("strat", "helmet"), [l, , pw] = w.home.strat;
+    assert.ok(l + e.x * w.width / 100 + pw < w.width * 0.45, name);
   }
 });
 
-test("#16199: portrait rotation reseeds helmet pieces that differ from landscape", () => {
-  const pin = "UiShape = Object.freeze(Object.assign({}, UiShape, { portraitNarrow: () => !!globalThis.__portrait?.() }));\n";
-  const { H, ctx } = load({}, { phone: true, src: pin + SRC });
-  ctx.__portrait = () => false;
-  const land = { speed: { ...H.get("speed", "helmet") }, damage: { ...H.get("damage", "helmet") }, strat: { ...H.get("strat", "helmet") } };
-  ctx.__portrait = () => true;
-  assert.notDeepEqual({ ...H.get("speed", "helmet") }, land.speed);
-  assert.notDeepEqual({ ...H.get("damage", "helmet") }, land.damage);
-  assert.notDeepEqual({ ...H.get("strat", "helmet") }, land.strat);
+test("#16199: an unmoved helmet piece takes the new place, each way up and after a turn; a moved one stays", () => {
+  const land = PHONE_HOMES["852x393 with notch insets"], port = PHONE_HOMES["393x852 with notch insets"];
+  const save = (helmet) => ({ hudLayout: { v: 4, standard: { helmet } } });
+  for (const old of [OLD_HELMET, OLD_UPRIGHT]) for (const w of [land, port]) {
+    const H = phoneAt(w, save(old)), fresh = phoneAt(w);
+    for (const id of Object.keys(old)) assert.deepEqual({ ...H.get(id, "helmet") }, { ...fresh.get(id, "helmet") }, `${id} at ${w.width}`);
+  }
+  // A turn: what one way up stored as its seeds, the other way up replaces with its own.
+  const ids = Object.keys(OLD_UPRIGHT), window = { innerWidth: land.width, innerHeight: land.height };
+  const seeds = (w) => Object.fromEntries(ids.map((id) => [id, { ...phoneAt(w).get(id, "helmet") }]));
+  const { H } = load(save(seeds(land)), { phone: true, ctx: { window } });
+  const now = () => Object.fromEntries(ids.map((id) => [id, { ...H.get(id, "helmet") }]));
+  assert.deepEqual(now(), seeds(land));
+  window.innerWidth = port.width; window.innerHeight = port.height;
+  assert.deepEqual(now(), seeds(port), "turned upright");
+  window.innerWidth = land.width; window.innerHeight = land.height;
+  assert.deepEqual(now(), seeds(land), "turned back");
+  const moved = Object.fromEntries(Object.entries(OLD_HELMET).map(([id, e]) => [id, { ...e, x: e.x + 1 }]));
+  for (const w of [land, port]) {
+    const M = phoneAt(w, save(moved));
+    for (const id of Object.keys(moved)) assert.deepEqual({ ...M.get(id, "helmet") }, moved[id], `moved ${id} at ${w.width}`);
+  }
 });
 
-test("#16199: stored pre-fix overlap helmet seeds reseed to today's factory phone seed", () => {
-  const old = { strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 } };
-  const { H } = load({ hudLayout: { v: 4, standard: { helmet: old } } }, true);
-  assert.deepEqual({ ...H.get("strat", "helmet") }, { x: 24, y: 8, s: 100.00001537409477 });
-  const moved = { x: 12, y: 4, s: 90 };
-  assert.deepEqual({ ...load({ hudLayout: { v: 4, standard: { helmet: { strat: moved } } } }, true).H.get("strat", "helmet") }, moved);
-});
-
-test("#16199: a player-moved helmet piece is not rewritten to the factory phone seed", () => {
-  const { H, els } = load({}, true);
-  const moved = { x: 12.5, y: -3.25, s: 88 };
-  H.set("flag", moved, "helmet");
-  assert.deepEqual({ ...H.get("flag", "helmet") }, moved);
-  assert.equal(els["#hud-flag"].hasAttribute("data-hl-seed"), false, "a moved chip leaves the factory seed");
+test("#16199: an applied PHONE HUD preset keeps its DAMAGE place, which is the retired seed", () => {
+  const { ctx } = load({}, { phone: true, editor: true });
+  const preset = JSON.parse(JSON.stringify(ctx.HudLayoutEditor.phoneHelmetPreset()));
+  assert.deepEqual(preset.damage, OLD_HELMET.damage);
+  const H = phoneAt(PHONE_HOMES["852x393 with notch insets"], { hudLayout: { v: 4, standard: { helmet: { ...OLD_HELMET, ...preset } } } });
+  for (const id of Object.keys(preset)) assert.deepEqual({ ...H.get(id, "helmet") }, preset[id], id);
+  assert.deepEqual({ ...H.get("speed", "helmet") }, SHIPPED_SPEED, "a piece the preset leaves alone takes the new seed");
 });

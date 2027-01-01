@@ -39,25 +39,25 @@ const HudLayout = (function () {
   const LIM = Object.freeze({ x: [-Infinity, Infinity], y: [-Infinity, Infinity], s: [0, Infinity] });
   const DEF = Object.freeze({ x: 0, y: 0, s: 100 });
   const fz = (o) => { for (const k in o) if (typeof o[k] === "object") fz(o[k]); return Object.freeze(o); };   // deep (#13124 m3)
-  // Fixed placements in the standard phone HUD. Other profiles retain their automatic layout (#16199 overlap audit).
+  // Fixed placements in the standard phone HUD. Other profiles retain their automatic layout.
   const PHONE_STANDARD = fz({
     helmet: {
       tower: { x: 0.4694835680751307, y: 1.4418999151823524, s: 70 },
-      map: { x: -1.2910798122065723, y: 2.714164546225618, s: 85.9375 },
+      map: { x: -1.06, y: 2.71, s: 85.9375 },
       gaps: { x: -3.5602503912363113, y: 2.17742790500422, s: 70 },
-      sectors: { x: 4.694835680751162, y: -3.701494910941472, s: 70 },
+      sectors: { x: .96, y: -3.7, s: 70 },
       limits: { x: -73.8935348200313, y: -10.7, s: 80 },   // #16171: 60 was too small to read; up 5 px, off the radio card
-      flag: { x: 0.2738654147104829, y: 8, s: 100 },
+      flag: { x: 0.2738654147104829, y: 13.480703986429173, s: 100 },
       mirror: { x: 0.00794818143889378, y: 0.22662213740458376, s: 78.59375 },
       announce: { x: -43.50547730829421, y: 14.808948571849818, s: 50 },
-      gearbox: { x: 7.116832942097028, y: -49.458539475820345, s: 92.7001953125 },
-      speed: { x: -46.29, y: -32, s: 100 },
-      energy: { x: 4.585411776212829, y: -4.38711622916005, s: 101.53846153846153 },
-      tyre: { x: -23, y: -77, s: 80 },   // #16171: too wide at 80 for the tower-to-camera-button gap; under GAPS, left of the tower
-      damage: { x: -20, y: -44, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
-      rel: { x: -78.00334996087636, y: 9.889473563235537, s: 40 },
-      strat: { x: 24, y: 8, s: 100.00001537409477 },
-      inputs: { x: 79.46, y: -36, s: 70.76108399958467 },
+      gearbox: { x: 14.36, y: -3.91, s: 92.7001953125 },
+      speed: { x: -10.88, y: -13.99, s: 100 },
+      energy: { x: 5.98, y: 1.59, s: 101.53846153846153 },
+      tyre: { x: -24, y: -71.4, s: 80 },   // #16171: too wide at 80 for the tower-to-camera-button gap; under GAPS, left of the tower
+      damage: { x: -20.66, y: -47.07, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
+      rel: { x: -76.34, y: 8.82, s: 40 },
+      strat: { x: 19.6, y: 14.46, s: 100.00001537409477 },
+      inputs: { x: 21.5, y: 20.21, s: 70.76108399958467 },
     },
     // Chase lanes (UI matrix 2026-11-25 row 2, 852×393 at UI 70 / BUTTON 143): SPEED beside the gearbox,
     // ERS above both, OT and AERO side by side above ERS. The 11-20 seed put AERO on the speed digits.
@@ -77,10 +77,6 @@ const HudLayout = (function () {
     aero: { x: 19.800224960876363, y: 3.9042620865139805, s: 100 },
   }, helmet: { damage: { x: 5.001952838449952, y: -24.25296644319203, s: 60 }, limits: { x: -73.8935348200313, y: -9.446883262265425, s: 60 },
     tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 } } };   // #14071, #16171
-  // #16199: the pre-fix phone helmet seeds that still overlapped in Arrange (reseed when never moved).
-  const RETIRED_PHONE_16199 = { flag: { x: 0.2738654147104829, y: 13.480703986429173, s: 100 }, speed: { x: -22.451413341158062, y: -4.60209892602974, s: 100 },
-    damage: { x: -10.450588074178404, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
-    strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 }, inputs: { x: 74.12673609917152, y: -22.406435538592024, s: 70.76108399958467 } };
   // Portrait phone chase (#6476, hud-survey bryce-393x852 --cam chase at UI 70 / 100): the steer pair fills the
   // bottom-left to x 221 and the pedal column starts at x 290, so the landscape shares landed SPEED on STEER RIGHT
   // and OT / AERO / ERS on the gearbox. SPEED sits left of the gearbox above the steer row; ERS, OT and AERO
@@ -90,18 +86,18 @@ const HudLayout = (function () {
   const PORTRAIT_OTHER = fz({ speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
     ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } });
   const RETIRED_PORTRAIT = { energy: { x: 0, y: -33.4, s: 101.53846153846153 }, ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
-  // Portrait helmet (#11192, probe at 393×852 on bryce-393x852): the landscape x -73.9 put LIMITS on the minimap's
-  // top-right corner (67.8,129.5 → 94.8,141.3 over map 2.7,135.5 → 88.5,221.3). Same row, right of the mirror
-  // (ends x 234) and above TYRES / SECTORS (top y 163): about 273 → 300. The other helmet pieces cleared.
-  const PORTRAIT_HELMET = fz({ map: { x: -0.77, y: 2.714164546225618, s: 85.9375 }, limits: { x: -21.68, y: -9.446883262265425, s: 60 }, tyre: RETIRED_SEED.helmet.tyre, sectors: { x: -4, y: -14, s: 70 }, speed: { x: -42, y: -36, s: 100 }, energy: { x: -12, y: -22, s: 101.53846153846153 }, announce: { x: -43.50547730829421, y: 2, s: 50 }, gearbox: { x: 7.116832942097028, y: -56, s: 92.7001953125 }, strat: { x: 24, y: 22, s: 100.00001537409477 }, inputs: { x: 54, y: -44, s: 70.76108399958467 }, damage: { x: -6, y: -8, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true } });   // upright 60 (#16171)
+  // #16199: helmet pieces clear each other and the buttons (tests/data/phone-hud-homes.json). Rows: [x, y, size if not the sideways one].
+  const seedAt = (rows) => Object.fromEntries(Object.entries(rows).map(([id, [x, y, s = PHONE_STANDARD.helmet[id].s]]) => [id, { ...PHONE_STANDARD.helmet[id], x, y, s }]));
+  const PORTRAIT_HELMET = fz(seedAt({ mirror: [-15.36, -.68], limits: [-21.68, -11.64, 60], tyre: [31.16, -61.52, 60], sectors: [-.39, .57], damage: [-.5, -7.9],
+    gearbox: [9.56, -16.68], speed: [-11.69, -17.49], energy: [-4.96, -13.12], rel: [-78, 9.89], strat: [0, 27.82], inputs: [-8.47, -1.78] }));
+  const RETIRED_HELMET = seedAt({ map: [-1.2910798122065723, 2.714164546225618], sectors: [4.694835680751162, -3.701494910941472], limits: [-21.68, -9.446883262265425, 60], gearbox: [7.116832942097028, -49.458539475820345], speed: [-22.451413341158062, -4.60209892602974],
+    energy: [4.585411776212829, -4.38711622916005], tyre: [-23, -77], damage: [-10.450588074178404, -37.582698], rel: [-78.00334996087636, 9.889473563235537], strat: [-0.0003910213942059926, 27.819338888309076], inputs: [74.12673609917152, -22.406435538592024] });
   const PHONE_PORTRAIT = fz({ helmet: { ...PHONE_STANDARD.helmet, ...PORTRAIT_HELMET }, other: { ...PHONE_STANDARD.other, ...PORTRAIT_OTHER } });
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
   // Per set, every factory seed a stored entry may still hold: it was never moved, so it takes the one for this screen.
-  const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT],
-    helmet: [RETIRED_SEED.helmet, RETIRED_PHONE_16199, PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
-  const ROTATING = { other: PORTRAIT_OTHER, helmet: PORTRAIT_HELMET };   // reseed()'s pieces: only the ids are read
+  const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT], helmet: [RETIRED_SEED.helmet, RETIRED_HELMET, PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
@@ -265,11 +261,11 @@ const HudLayout = (function () {
   function reseed(st) {
     const ps = phoneStandard();
     if (!ps) return st;
-    for (const sn of Object.keys(ROTATING)) {
+    for (const sn of Object.keys(KNOWN_SEEDS)) {
       const set = st.standard && st.standard[sn];
       if (!set) continue;
-      for (const id of Object.keys(ROTATING[sn])) {
-        if (set[id] && KNOWN_SEEDS[sn].some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps[sn][id]);
+      for (const id of Object.keys(ps[sn])) {   // the PHONE HUD preset (its TYRES have `edge`) places DAMAGE at the retired seed
+        if (set[id] && !(id === "damage" && set.tyre?.edge) && KNOWN_SEEDS[sn].some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps[sn][id]);
       }
     }
     return st;
