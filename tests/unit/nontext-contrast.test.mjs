@@ -780,8 +780,6 @@ test("tower digits are centred in a column wider than two of them; tyre letters 
   }
 });
 
-// #16191 P2: a black team bar vanished on the dark row and a white one on the light row.
-// The 1 px --dim edge is the non-text cue; --plate-line is ~1.1:1 and stays unused here.
 test("Photo Studio's DELETE? and REPLACE OLDEST? turn red and read at 4.5:1 in dark, LIGHT and SYSTEM-light (#16657)", () => {
   const sheet = cssRules(read("css/photo-studio.css")), sel = "#ps-panel button.armed";
   assert.equal(decl(sheet, sel, "background"), "var(--armed-fill)", "the fill every other two-press button wears");
@@ -800,6 +798,8 @@ test("Photo Studio's DELETE? and REPLACE OLDEST? turn red and read at 4.5:1 in d
   assert.deepEqual(bad, []);
 });
 
+// #16191 P2: a black team bar vanished on the dark row and a white one on the light row.
+// The 1 px --dim edge is the non-text cue; --plate-line is ~1.1:1 and stays unused here.
 test(".res-swatch edge clears 3:1 for black and white teams in both themes (#16191)", () => {
   const overlays = cssRules(read("css/overlays.css"));
   assert.equal(decl(overlays, ".res-swatch", "box-shadow"), "0 0 0 1px var(--dim)");

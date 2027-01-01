@@ -1,13 +1,7 @@
 {
   "files": {
-    "css/carsetup.css": {
-      "lines": -5
-    },
     "css/overlays.css": {
       "lines": 5
-    },
-    "js/ui/settings-export-body.js": {
-      "lines": -4
     }
   }
 }
