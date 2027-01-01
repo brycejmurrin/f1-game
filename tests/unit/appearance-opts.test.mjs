@@ -23,6 +23,12 @@ const CVD_LIN = (() => {
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/cvd-palette.js", import.meta.url), "utf8").replace(/^const\b/gm, "var"), c, { filename: absSrc("js/ui/cvd-palette.js") });
   return Object.freeze({ srgbToLinear: c.CvdPalette.srgbToLinear });
 })();
+// The real Teams table and its one on-screen colour (#16624): the TEAM accent is Teams.ink, not the body paint.
+const TEAMS = (() => {
+  const ctx = vm.createContext({});
+  for (const f of ["js/core/mat4.js", "js/data/teams.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  return vm.runInContext("Teams", ctx);
+})();
 const SHELL = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const TOKENS = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
 const EXPORT = fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8");
@@ -192,13 +198,7 @@ function load({
         return { row, label, sel, prev, next };
       },
     },
-    Teams: {
-      LIST: [
-        { id: "mclaren", color: [1, 0.5, 0] },
-        { id: "ferrari", color: [0.9, 0.05, 0.1] },
-      ],
-      isReal: () => true,
-    },
+    Teams: TEAMS,
     document: {
       readyState,
       documentElement,
@@ -373,6 +373,14 @@ test("menu TEAM writes a concrete team hex into --red", () => {
   M.setMenuAccent("team");
   assert.equal(dataset.menuAccent, "team");
   assert.equal(style.get("--red"), "#ff8000"); // 1,0.5,0
+});
+
+test("menu TEAM uses Teams.ink: a dark body never makes a near-black accent (#16624)", () => {
+  for (const [team, want] of [["mercedes", "#00b4ab"], ["williams", "#6e92ff"], ["redbull", "#436dbf"], ["astonmartin", "#337a72"]]) {
+    const { M, style } = load({ team });
+    M.setMenuAccent("team");
+    assert.equal(style.get("--red"), want, team);
+  }
 });
 
 test("HUD TEAM clears inline --accent so data-team owns it", () => {

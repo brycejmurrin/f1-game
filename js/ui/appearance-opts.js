@@ -166,10 +166,8 @@ const AppearanceOpts = (function () {
     const id = el && el.dataset ? el.dataset.team : "";
     if (id && typeof Teams !== "undefined" && Teams && Array.isArray(Teams.LIST)) {
       const t = Teams.LIST.find((x) => x && x.id === id);
-      if (t && t.color) {
-        const f = (v) => ("0" + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2);
-        return "#" + f(t.color[0]) + f(t.color[1]) + f(t.color[2]);
-      }
+      const c = t && Teams.ink(t);   // the team's one on-screen colour (#16624): a near-black body made the accent vanish
+      if (c) return "#" + c.map((v) => ("0" + Math.round(v * 255).toString(16)).slice(-2)).join("");
     }
     // No team yet (title screen) — brand red is the cascade default for --accent.
     return PRESET_HEX.brand;

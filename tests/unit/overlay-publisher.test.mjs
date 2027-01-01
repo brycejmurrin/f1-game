@@ -15,6 +15,13 @@ import { ROOT } from "../helpers/root.mjs";
 
 const j = (v) => JSON.parse(JSON.stringify(v));
 
+// The real Teams: the overlay paints Teams.ink, not the body colour (#16624).
+function realTeams() {
+  const ctx = vm.createContext({});
+  for (const f of ["js/core/mat4.js", "js/data/teams.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  return vm.runInContext("Teams", ctx);
+}
+
 // An in-memory BroadcastChannel: every instance of a name hears every OTHER one.
 function bus() {
   const open = new Set();
@@ -36,7 +43,7 @@ function timers() {
 
 function load(extra = {}) {
   const ctx = vm.createContext({ Object, Array, String, Number, Math, JSON, Map, Set, Date, Promise, console,
-    Log: { info() {}, warn() {} }, setInterval() { return 0; }, clearInterval() {}, ...extra });
+    Log: { info() {}, warn() {} }, setInterval() { return 0; }, clearInterval() {}, Teams: realTeams(), ...extra });
   for (const file of ["js/race/broadcast.js", "js/overlay/feed.js", "js/overlay/bridge.js", "js/overlay/publisher.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   }
@@ -401,8 +408,22 @@ test("team colours are memoised per team id and follow a livery edit or a new ta
   teams[3].color[0] = 1;   // a livery edit in place
   assert.equal(Pub.input({ field, teams }).ranked[3].team, "rgb(255,128,255)");
   const swapped = [{ id: "t0", color: [0, 0, 0] }];
-  assert.equal(Pub.input({ field, teams: swapped }).ranked[0].team, "rgb(0,0,0)", "a new table clears the memo");
+  assert.equal(Pub.input({ field, teams: swapped }).ranked[0].team, "rgb(112,112,112)", "a new table clears the memo");
   assert.equal(Pub.input({ field, teams: swapped }).ranked[1].team, "");
+});
+
+test("the overlay row carries Teams.ink, not the raw body colour: Mercedes teal, Williams light blue (#16624)", () => {
+  const Teams = realTeams(), { Pub, Feed } = load({ Teams });
+  const rgb = (c) => "rgb(" + c.map((v) => Math.round(v * 255)).join(",") + ")";
+  const field = { ...FIELD, positions: Teams.LIST.map((t, i) => ({ pos: i + 1, code: t.short, team: t.id, lap: 1, intervalS: i ? 2 : 0, gapToLeaderS: 0 })) };
+  const rows = () => Object.fromEntries(Feed.frame(Pub.input({ field, teams: Teams.LIST })).rows.map((r, i) => [Teams.LIST[i].id, r.team]));
+  const got = rows();
+  for (const t of Teams.LIST) assert.equal(got[t.id], rgb(Teams.ink(t)), t.id);
+  assert.equal(got.mercedes, "rgb(0,180,171)");
+  assert.equal(got.williams, "rgb(110,146,255)");
+  // A near-black body shows its second colour, so an in-place edit of color2 must reach the memo too.
+  Teams.byId("mercedes").color2[0] = 1;
+  assert.equal(rows().mercedes, "rgb(255,180,171)");
 });
 
 test("an overlay kept open through a publisher restart keeps its feed: seq stays monotonic (#9142)", async () => {
@@ -545,7 +566,7 @@ test("the booted publisher puts the Teams.LIST colour on the received row (#1539
   const { Bridge } = load();
   load({
     document: { querySelector: () => null, getElementById: (id) => (id === "announce" ? { hidden: true, dataset: {}, classList: { contains: () => false } } : null) },
-    window: { __apex: apex }, BroadcastChannel: FakeChannel, Teams: { LIST: TEAMS },
+    window: { __apex: apex }, BroadcastChannel: FakeChannel, Teams: { ...realTeams(), LIST: TEAMS },
     setInterval: (fn) => { loops.push(fn); return loops.length; }, clearInterval() {},
   });
   const got = [];
