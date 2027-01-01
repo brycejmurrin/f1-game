@@ -325,7 +325,7 @@ const CustomTeam = (function () {
       $("cz-swatch1").style.background = $("cz-color").value;
       $("cz-swatch2").style.background = $("cz-color2").value;
       const code = ($("cz-code").value || "YOU").toUpperCase(), short = ($("cz-short").value || "YOU").toUpperCase();
-      $("cz-pvtext").textContent = `#${$("cz-num").value || "99"} ${code} · ${short}`;
+      $("cz-pvtext").textContent = `#${$("cz-num").value || "99"} ${code}${code === short ? "" : " · " + short}`;
       $("cz-pvtext").style.color = $("cz-color").value;
       if (czPreviewTimer != null) { clearTimeout(czPreviewTimer); czPreviewTimer = null; }
       if (flush === true) czPreview3d();

@@ -355,6 +355,12 @@ test("#5046 MY TEAM SAVE: ß widens before the cap, an emoji is never halved", (
   assert.equal(saved().name, "a".repeat(21) + "🏎");
 });
 
+test("#16287 T3: the MY TEAM preview line names the code once when the driver and team codes match", () => {
+  const line = (stored) => { const { ct, $ } = customTeamDialog(stored); ct.openCustomize(); return $("cz-pvtext").textContent; };
+  assert.equal(line(null), "#99 YOU");
+  assert.equal(line({ name: "Import", short: "XYZ", drivers: [{ name: "One", code: "ABC", num: 99 }] }), "#99 ABC · XYZ");
+});
+
 /* ── #5657: a refused career write keeps the screen and applies nothing ── */
 
 test("#5657 SIGN CONTRACT refused by storage: the sheet stays, the hub does not open, the player is told", () => {
