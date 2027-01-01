@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-31 — PR #<n> (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
+## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
 
 `(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.
 Fragment: `ratchets.d/cursor--guest-safety-car-16274-e0f6.json`.

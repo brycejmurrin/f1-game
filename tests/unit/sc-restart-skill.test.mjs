@@ -401,6 +401,8 @@ test("guest with local CAUTIONS off still follows host SC skill from the snapsho
     netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} },
   }, false);
   const guest = RC.create(guestCtx);
+  host.reset(); // host and guest share the SC skill state: clear it so only the guest can set it
+  assert.equal(RC.scSkill.live().on, false);
   assert.equal(guest.apply(snap), true);
   guest.update(1 / 60);
   assert.equal(RC.scSkill.live().on, true, "CAUTIONS off locally must not clear a guest's SC skill");
@@ -410,7 +412,6 @@ test("guest with local CAUTIONS off still follows host SC skill from the snapsho
   guest.apply(Object.assign({}, snap, { sinceT: 9, endCued: false, wxR: 0 }));
   for (let i = 0; i < 2; i++) guest.update(1);
   assert.equal(RC.scSkill.live().unlap, true, "guest keeps unlap from host sinceT with local CAUTIONS off");
-  host.reset();
   guest.reset();
 });
 
