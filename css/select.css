@@ -309,9 +309,7 @@
   scroll-snap-align: start;
   position: relative;
 }
-#sel-tracks[data-mode="season"] .track-row[data-tip]:active::before,
-#sel-tracks[data-mode="season"] .track-row[data-tip]:focus-visible::before {
-  content: attr(data-tip);
+#sel-tracks[data-mode="season"] .track-row[data-tip]::before {
   position: absolute;
   inset: calc(var(--gap) * 0.15);
   z-index: 3;
@@ -328,25 +326,11 @@
   pointer-events: none;
   box-shadow: var(--edge);
 }
+/* No content in the shared rule above: an idle tile must paint no tooltip. */
+#sel-tracks[data-mode="season"] .track-row[data-tip]:active::before,
+#sel-tracks[data-mode="season"] .track-row[data-tip]:focus-visible::before { content: attr(data-tip); }
 @media (hover: hover) and (pointer: fine) {
-  #sel-tracks[data-mode="season"] .track-row[data-tip]:hover::before {
-    content: attr(data-tip);
-    position: absolute;
-    inset: calc(var(--gap) * 0.15);
-    z-index: 3;
-    display: flex; align-items: center; justify-content: center;
-    padding: calc(var(--gap) * 0.15);
-    border-radius: var(--r-xs);
-    background: var(--surf-1);
-    color: var(--text);
-    font-size: var(--fs-micro);
-    letter-spacing: var(--ls-1);
-    line-height: 1.25;
-    text-align: center;
-    white-space: normal;
-    pointer-events: none;
-    box-shadow: var(--edge);
-  }
+  #sel-tracks[data-mode="season"] .track-row[data-tip]:hover::before { content: attr(data-tip); }
 }
 /* Raced: only the flag fades and the round gains a tick. Fading the whole row
    took its text to 1.9:1 in light (#14657). */
