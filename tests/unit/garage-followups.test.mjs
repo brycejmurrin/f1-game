@@ -96,7 +96,8 @@ function dirtyExitFixture(from) {
   const swipeBack = () => {
     const e = { key: 'Escape', repeat: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
     for (const fn of keydowns) fn(e);
-    if (!e.defaultPrevented) click('cs-back');
+    if (!e.defaultPrevented && !dom.byId('carsetup').hidden) click('cs-back');
+    return e.defaultPrevented;
   };
   const tab = id => dom.byId('cs-tabs').querySelectorAll('button').find(b => b.dataset.csCat === id);
   return { dom, G, ui, createDraft, click, swipeBack, tab, routes, label };
@@ -128,6 +129,17 @@ test('#16436 m2: BACK and the closing button pressed on another tab show the pai
     assert.equal(h.ui.livDraft()[1], true, 'the edits are still there');
     h.click(id);
     assert.equal(h.dom.byId('carsetup').hidden, true); assert.equal(h.G.livDraftOverride, null);
+  }
+});
+
+test('#16436 m2: Photo Studio over the garage keeps its own back swipe, and the paint', () => {
+  for (const tab of ['livery', 'engine']) {
+    const h = dirtyExitFixture('menu'); h.createDraft(); h.tab(tab).onclick();
+    const sheet = h.dom.byId('carsetup');
+    sheet.setAttribute('data-photo-cover', ''); sheet.hidden = true;
+    assert.equal(h.swipeBack(), false, tab + ': the garage leaves the key to the studio');
+    h.swipeBack();
+    assert.equal(h.ui.livDraft()[1], true, tab + ': the edits are still there');
   }
 });
 

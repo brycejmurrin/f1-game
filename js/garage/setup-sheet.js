@@ -2013,9 +2013,10 @@ if (typeof MutationObserver === "function") {
 // the unsaved design away. The editor claims the key first, as the camera panel
 // does. It registers after setup-camera.js's (SetupUI is lazy, #13680); order is moot:
 // it stands down while that panel is open, the only time that one acts (#5045).
+// So does a garage Photo Studio covers: that Escape is the studio's (#16436).
 // Escape is the editor's CANCEL, which arms before discarding edits. Leave repeats to TopModal's guard.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !csLivCreating || e.repeat || !G.setupPreviewOn || $("cs-cam-panel")?.hidden === false
+  if (e.key !== "Escape" || !csLivCreating || e.repeat || !G.setupPreviewOn || $("carsetup")?.hidden || $("cs-cam-panel")?.hidden === false
       || document.querySelector("dialog[open], dialog.screen:not([hidden])")) return;
   // On another tab the editor is off screen: bring it forward, or the door asks on a hidden BACK
   // and the next back swipe throws the paint away (#16436).
