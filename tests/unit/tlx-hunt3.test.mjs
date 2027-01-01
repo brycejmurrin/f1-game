@@ -397,6 +397,61 @@ function bootParticles() {
   return { ...out, disposed, recs };
 }
 
+// #16330 D2: skid-mark and driving-line draw records (lifts drawSkidBatch / drawDrivingLine like R9).
+function bootRibbons() {
+  const fnText = (decl) => fnSource(TLX, decl);
+  const streamAt = TLX.indexOf("      const skidStream = {");
+  const glowAt = TLX.indexOf("      const glowStream = { geo: null, ib: null, cap: 0 };");
+  const skidAt = TLX.indexOf("        drawSkidBatch(verts, vertCount, dirty) {");
+  const skidEnd = TLX.indexOf("\n        },", skidAt);
+  const lineAt = TLX.indexOf("        drawDrivingLine(verts, vertCount, dirty, opts) {");
+  const lineEnd = TLX.indexOf("\n        },", lineAt);
+  assert.ok(streamAt > 0 && glowAt > streamAt && skidAt > 0 && lineAt > skidAt, "ribbon FX block moved — check this test");
+  const disposed = [], recs = [];
+  const body = `"use strict";
+    ${H1_USAGE}
+    ${fnText("function setRange0(attr, count) {")}
+    ${fnText("function ensureStream(slot, verts) {")}
+    ${fnText("function uploadStream(slot, floats) {")}
+    ${TLX.slice(streamAt, glowAt)}
+    const LINE_COLS_F1 = [0.10, 0.95, 0.35, 1.00, 0.72, 0.10, 1.00, 0.12, 0.10];
+    function lineIndex(_stream) {}
+    const _fxFrame = { skidVerts: 0, lineVerts: 0 };
+    const fx = {
+      skidMat: "skidMat", lineMat: "lineMat",
+      lineSpeed: { value: 0 }, lineCorners: { value: 0 }, lineStr: { value: 0 },
+      lineOnPace: { value: { set() {} } }, lineLift: { value: { set() {} } }, lineBrake: { value: { set() {} } },
+      lineOpacity: { value: 1 },
+    };
+    const api = {
+      ${TLX.slice(skidAt, skidEnd).trim()} },
+      ${TLX.slice(lineAt, lineEnd).trim()} }
+    };
+    return { api, skidStream, lineStream };`;
+  const out = new Function("THREE", "disposeGeometry", "pushRec", body)(
+    THREE, (g) => disposed.push(g), (geo, m, mat) => recs.push([geo, mat]));
+  return { ...out, disposed, recs };
+}
+
+test("#16330 D1: drawParticles pushRec records normal and additive particle draws", () => {
+  const P = bootParticles();
+  const vert = new Float32Array(60);
+  P.recs.length = 0;
+  P.api.drawParticles(vert, 60, false, true);
+  P.api.drawParticles(vert, 60, true, true);
+  assert.deepEqual(P.recs, [[P.partStreams[0].geo, "matA"], [P.partStreams[1].geo, "matB"]]);
+});
+
+test("#16330 D2: drawSkidBatch and drawDrivingLine pushRec record their stream draws", () => {
+  const R = bootRibbons();
+  const skid = new Float32Array(30);
+  const line = new Float32Array(28);
+  R.recs.length = 0;
+  assert.equal(R.api.drawSkidBatch(skid, 6, true), true);
+  assert.equal(R.api.drawDrivingLine(line, 4, true, { speed: 40 }), true);
+  assert.deepEqual(R.recs, [[R.skidStream.geo, "skidMat"], [R.lineStream.geo, "lineMat"]]);
+});
+
 test("R9: drawParticles wraps the producer's Float32Array (no per-frame copy), re-wraps on reallocation, copies otherwise", () => {
   const P = bootParticles();
   const vertA = new Float32Array(600 * 10);
