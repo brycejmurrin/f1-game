@@ -275,7 +275,7 @@ test("a WATCHED real race (REAL REPLAY / HIGHLIGHTS) awards no badge and draws n
       finished: true, team: { id: "red", name: "RED", color: [1, 0, 0] }, isPlayer: i === 0, gridPos: 3 - i }));
     const h = bootResults({ season: null, cars, seasonMode: false, globals: {
       Badges: { setNotifier() {}, onRace: (r) => { onRace.push(r); return ["podium"]; }, labelOf: (id) => id.toUpperCase() },
-      RealRace: { status: () => (watch ? { active: true, watch: true } : { active: false }) },
+      RealRace: { isWatch: () => watch, status: () => (watch ? { active: true, watch: true } : { active: false }) },
     } });
     h.G.player = cars[0];
     h.api.buildResults(cars.slice());
@@ -1281,10 +1281,11 @@ test("results next-button label is pinned by mode: WATCH AGAIN for a watched rea
   const driven = bootResults({ season: null, cars, seasonMode: false });
   driven.api.buildResults(cars.slice());
   assert.equal(driven.els.resNext.textContent, "RACE AGAIN");
-  const watched = bootResults({ season: null, cars, seasonMode: false, globals: { RealRace: { status: () => ({ watch: true }) } } });
+  const watched = bootResults({ season: null, cars, seasonMode: false, globals: { RealRace: { isWatch: () => true, status: () => ({ active: true, watch: true }) } } });
   watched.api.buildResults(cars.slice());
   assert.equal(watched.els.resNext.textContent, "WATCH AGAIN");
-  const raced = bootResults({ season: null, cars, seasonMode: false, globals: { RealRace: { status: () => ({ watch: false }) } } });
+  // endRace builds the sheet while status().watch is true for a driven race too (#16438).
+  const raced = bootResults({ season: null, cars, seasonMode: false, globals: { RealRace: { isWatch: () => false, status: () => ({ active: true, watch: true, startLap: 1, realLaps: 51 }) } } });
   raced.api.buildResults(cars.slice());
   assert.equal(raced.els.resNext.textContent, "RACE AGAIN", "a real-race grid the player drives is still a race");
 });

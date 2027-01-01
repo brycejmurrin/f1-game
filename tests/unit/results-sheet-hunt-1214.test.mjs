@@ -398,3 +398,19 @@ test("YOUR RACE names the closer neighbour and the margin, on the classified tim
   const friend = { active: () => true, ownsClassification: () => true, peerResult: () => null };
   assert.equal(margin([me(400), mk("Albon", 400.08)], friend), null, "a friend race");
 });
+
+test("JUMP IN: a place counts for a badge only when half the real distance or more was driven (#16438)", () => {
+  const mk = (id, extra = {}) => ({ driverId: id, code: id.toUpperCase(), name: id, team, best: 80, finished: true, lap: 10, finishT: 300, penalty: 0, gridPos: 3, ...extra });
+  const badge = (startLap, realLaps) => {
+    const cars = [mk("ppp", { isPlayer: true }), mk("bbb"), mk("ccc")], got = [];
+    const h = boot({ cars, globals: { Badges: { setNotifier() {}, labelOf: String, onRace: (r) => { got.push(r); return []; } },
+      RealRace: { isWatch: () => false, status: () => (startLap ? { active: true, watch: true, startLap, laps: 10, realLaps } : { active: false }) } } });
+    h.G.player = cars[0]; h.api.buildResults(cars.slice());
+    assert.equal(got.length, 1);
+    assert.deepEqual([got[0].finished, got[0].fastest], [true, true], "a badge for the driving itself is still judged");
+    return got[0].pos;
+  };
+  assert.deepEqual([badge(1, 50), badge(26, 50), badge(27, 50), badge(50, 50)], [1, 1, Infinity, Infinity], "even distance: laps 26-50 are half of 50");
+  assert.deepEqual([badge(26, 51), badge(27, 51)], [1, Infinity], "odd distance");
+  assert.equal(badge(0), 1, "an ordinary race");
+});
