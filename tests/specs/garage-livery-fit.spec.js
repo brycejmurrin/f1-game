@@ -117,6 +117,8 @@ test.describe("livery editor area tabs, landscape 852x393", () => {
     await page.locator(".cs-liv-create").evaluate((b) => b.click());
     const list = page.locator('.cs-liv-editor [role="tablist"]');
     await expect(list).toBeVisible();
+    // ScrollFade has adopted the strip: from here a tab tap scrolls its tab into view within the tap itself.
+    await expect(list).toHaveAttribute("data-sf-strip", "");
     await page.locator("#cs-liv-tab-helmet").evaluate((b) => b.click());
     await list.evaluate((el) => { el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; });
     // Park the HELMET heading behind the pinned strip.

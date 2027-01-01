@@ -21,7 +21,7 @@ const RealRaceBody = (function () {
   const {
     KP, MUL_MIN, MUL_MAX,
     realLapFor, simLapFor, paceTable, cumTable, planFor, dnfAtFor, cautionsFor,
-    properName, situation, mapField, fieldAt, paceMul, classOf,
+    properName, surnameOf, setCarSurname, situation, mapField, fieldAt, paceMul, classOf,
   } = RealRacePace;
 
   const { dropSpeed, seatOnRoad, V_DROP_MIN } = RealRace;   // the boot stub's (FULL): FlyingStart reads them in every flying start
@@ -173,16 +173,17 @@ const RealRaceBody = (function () {
     // The tower, the radio and the results read c.code / c.name, so an armed car carries the real driver's. c.num
     // stays the seat's: the car body and helmet were painted from it before the race was armed. The radio card
     // prints the real driver's, from AnnounceBanner.nums (#16425).
-    function label(c, d) { wear(c, String(d.code || "").trim(), properName(d.name)); AnnounceBanner.nums.set(c, d.num); }
+    function label(c, d) { wear(c, String(d.code || "").trim(), properName(d.name), surnameOf(d)); AnnounceBanner.nums.set(c, d.num); }
     // A seat nobody took in a past season: its roster driver was not in that race, or sits in another car (#16394).
     function labelEmpty(c) { if (active.script.year > 0 && active.script.year < Teams.YEAR) wear(c, "\u2014", "NO ENTRY"); }
-    function wear(c, code, name) {
+    function wear(c, code, name, surname) {
       if (!rosterNames.has(c)) rosterNames.set(c, { code: c.code, name: c.name });
       if (code) c.code = code;
       if (name) c.name = name;
+      setCarSurname(c, surname || "");   // radio, captions and the results read ask RealRacePace.carSurname (#16308)
     }
     function unlabel() {
-      for (const [c, was] of rosterNames) { c.code = was.code; c.name = was.name; AnnounceBanner.nums.delete(c); }
+      for (const [c, was] of rosterNames) { c.code = was.code; c.name = was.name; setCarSurname(c, ""); AnnounceBanner.nums.delete(c); }
       rosterNames.clear();
     }
 
