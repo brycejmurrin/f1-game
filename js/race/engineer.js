@@ -97,12 +97,12 @@ var RaceEngineer = (function () {
     const f = s.fc && s.fc.rain, lap = s.lap || 0, at = f && f.lap != null ? Math.max(f.lap, lap + 1) : lap + s.rainInLaps;
     return at <= lap + s.lapsToStop ? at : null;
   }
-  /** That stop as the engineer last priced it, { lap, tread, code }, or null: PitStrategy.planInfo's lap and letter
-   *  too, so the panel and the radio name one stop (#16645). Advice only. The letter is the tread's, or the set picked by
-   *  hand, read live: a pick on the pause menu shows while the engineer is paused. */
-  function rainStop(c) {
+  /** That stop as the engineer last priced it, { lap, tread, code }, or null once its lap is here or past the planned
+   *  `due`: PitStrategy.planInfo's lap and letter too, so the panel and the radio name one stop (#16645). Advice only.
+   *  The letter is the tread's, or the set picked by hand, read live: a pause-menu pick shows while the engineer is paused. */
+  function rainStop(c, due) {
     const r = c && c._eng && c._eng.rain;
-    if (!r || r.lap == null) return null;
+    if (!r || r.lap == null || !(r.lap > (c.lap || 0) && r.lap <= due)) return null;
     r.code = c.pitNext ? c.pitNext.code : TyreModel.AI_CLASS[TyreModel.classForTread(r.tread)].code;
     return r;
   }
@@ -501,7 +501,7 @@ var RaceEngineer = (function () {
       rs.lap = rainLap;
       if (rainLap != null) {
         rs.tread = out.rainTread ?? (byKind.rain ? byKind.rain.tread : 2);
-        if (calling) out.nextCode = rainStop(c).code;   // "BOX NEXT LAP" on that lap names it too
+        if (calling) out.nextCode = rainStop(c, nextAt).code;   // "BOX NEXT LAP" on that lap names it too
       }
       out.heavyInLaps = !noStop && tread === 1 && !byKind.rain && byKind.heavy ? latchLaps(b, "heavy", byKind.heavy, lapF) : null;
       out.easeInLaps = !noStop && tread >= 2 && byKind.easing ? latchLaps(b, "easing", byKind.easing, lapF) : null;
