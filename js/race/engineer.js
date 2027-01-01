@@ -90,6 +90,23 @@ var RaceEngineer = (function () {
     return { arc: hit.arc, onset: hit.onset, now: hit.onset - rain.in };
   }
 
+  /** The lap the radio names when rain is stated on or before the planned stop, else null. Never the lap the car is
+   *  on: a stop the road already wants is the wrong-tread call's, and under that call there is no later lap to name. */
+  function rainLapOf(s) {
+    if (s.rainInLaps == null || s.lapsToStop == null || s.wrongTread) return null;
+    const f = s.fc && s.fc.rain, lap = s.lap || 0, at = f && f.lap != null ? Math.max(f.lap, lap + 1) : lap + s.rainInLaps;
+    return at <= lap + s.lapsToStop ? at : null;
+  }
+  /** That stop as the engineer last priced it, { lap, tread, code }, or null once its lap is here or past the planned
+   *  `due`: PitStrategy.planInfo's lap and letter too, so the panel and the radio name one stop (#16645). Advice only.
+   *  The letter is the tread's, or the set picked by hand, read live: a pause-menu pick shows while the engineer is paused. */
+  function rainStop(c, due) {
+    const r = c && c._eng && c._eng.rain;
+    if (!r || r.lap == null || !(r.lap > (c.lap || 0) && r.lap <= due)) return null;
+    r.code = c.pitNext ? c.pitNext.code : TyreModel.AI_CLASS[TyreModel.classForTread(r.tread)].code;
+    return r;
+  }
+
   function create(G) {
     Log.info("race", "RaceEngineer.create");
 
@@ -127,7 +144,8 @@ var RaceEngineer = (function () {
         // FORECAST lines (js/race/forecast.js) are news at three distances, not every lap: an early call
         // (3+ laps out), a refresh ~2 laps out and ~1 lap out. The count is latched monotone per arc
         // (senseInto), so a stated time that converges on the truth never re-opens a bucket.
-        case "rain": case "rainplan": return lapBucket(s.rainInLaps);
+        case "rain": return lapBucket(s.rainInLaps);
+        case "rainplan": return lapBucket(s.rainInLaps) + ":" + rainLapOf(s);   // news too when the lap it names moves (#16645)
         case "heavy": return lapBucket(s.heavyInLaps);
         case "drying": return lapBucket(s.dryInLaps);
         case "easing": return lapBucket(s.easeInLaps);
@@ -196,18 +214,19 @@ var RaceEngineer = (function () {
       // …and the THREAT before it happens: the car close behind is due in
       // (its plan's window, PitLane.windowOf) and ours is near. Boxing first
       // is the cover; a driver who knows can choose.
-      if (s.threat && take(s.threat + " CAN UNDERCUT — BOX NEXT LAP TO COVER", "threat")) return;
+      if (s.threat && !s.wrongTread && take(s.threat + " CAN UNDERCUT — BOX NEXT LAP TO COVER", "threat")) return;
       // A LOCAL SHOWER: where it is and whether changing tread pays over the wet spell.
       if (s.rainWhere && (s.lapsToStop == null || s.lapsToStop > 1)) {
         const advice = s.noStop ? "" : s.wantTread > 0 ? " — " + TREAD_WORD[s.wantTread] + " FOR THE LAP" : " — STAY OUT";
         if (take("RAIN IN SECTOR " + s.rainWhere + advice, "where")) return;
       }
       if (s.rainInLaps != null) {
-        if (s.lapsToStop != null && s.rainInLaps <= s.lapsToStop) {
+        const rainLap = rainLapOf(s);
+        if (rainLap != null) {
           // The box lap is the forecast's own (the lap the stated onset falls on — a grid start is lap 0). The tread
           // is the one the box call will name there (rainTread: recommendedTread priced on the STATED times), else
           // the onset's own (inters); "wets" only with no forecast.
-          if (take("RAIN BEFORE THE STOP — BOX LAP " + (s.fc && s.fc.rain && s.fc.rain.lap != null ? Math.max(s.fc.rain.lap, (s.lap || 0) + 1) : (s.lap || 0) + s.rainInLaps) + " FOR "
+          if (take("RAIN BEFORE THE STOP — BOX LAP " + rainLap + " FOR "
             + (s.fc && s.fc.rain ? TREAD_WORD[s.rainTread ?? s.fc.rain.tread] : "WETS") + fcTail(s, "rain"), "rainplan")) return;
         } else if (take("RAIN IN " + s.rainInLaps + (s.rainInLaps === 1 ? " LAP" : " LAPS") + fcTail(s, "rain") + " — BE READY", "rain")) return;
       }
@@ -233,8 +252,9 @@ var RaceEngineer = (function () {
       if (s.lapsToStop === 0 && take("BOX BOX BOX" + (s.nextCode ? " — " + s.nextCode : ""), "plan0")) return;
       // …with WHERE the stop drops the car: behind the first car it will not
       // clear, or into clear air. The lap before, when there is still a lap to
-      // push for a better gap; "BOX BOX BOX" stays short.
-      if (s.lapsToStop === 1 && take("BOX NEXT LAP" + (s.nextCode ? " — " + s.nextCode : "")
+      // push for a better gap; "BOX BOX BOX" stays short. Never on the
+      // wrong tread: that car was told to box NOW (#16645).
+      if (s.lapsToStop === 1 && !s.wrongTread && take("BOX NEXT LAP" + (s.nextCode ? " — " + s.nextCode : "")
         + (s.rejoin === "" ? " — CLEAR AIR" : s.rejoin ? " — REJOIN BEHIND " + s.rejoin : ""), "plan1")) return;
       if (s.graining >= GRAIN_CALL && take("GRAINING — EASE OFF AND CLEAN THEM UP", "grain")) return;
       // Not on the only lap there is (a qualifying lap, a one-lap race).
@@ -391,11 +411,20 @@ var RaceEngineer = (function () {
       const toFlag = Math.min(lapsTarget || 0, laps2go);   // on the grid (lap 0) it is the race, not one more
       const lapsToStop = !noStop && nextAt != null ? nextAt - lap : null;
       const lossM = pit && pit.lossS != null ? pit.lossS * (lapS > 0 && G.track ? G.track.total / lapS : v) : 0;
+      // The rain stop first: the threat below is judged on the stop the panel names, which the rain may bring forward.
+      const byKind = (fc && b.fcKinds) || NO_FC;   // built once per forecast read (forecastFor), not per step
+      out.fc = byKind;
+      if (b.fcArc !== arc) { b.fcArc = arc; b.fcMin = {}; }
+      out.lap = lap; out.lapsToStop = lapsToStop;
+      out.wrongTread = !noBox && (c.tyre.tread || 0) !== wantTread;
+      out.rainInLaps = !noStop && arc && !arc.cell && WET.indexOf(arc.to) >= 0 && left > 0
+        ? (byKind.rain ? latchLaps(b, "rain", byKind.rain, lapF) : lapS > 0 ? Math.max(1, Math.round(left / lapS)) : null) : null;
+      const rainLap = rainLapOf(out);
       let ahead = null, aheadGap = Infinity, threat = null, threatGap = Infinity, rejoin = lapsToStop === 1 && lossM > 0 ? "" : null, rejoinProg = Infinity;
       // THE THREAT is HudStrategy.behindThreat, the STRATEGY panel's COVER rule (#14135 P6): one predicate,
       // so the radio and the row never disagree. HudStrategy is eager (tools/manifest.cjs), engineer lazy.
       const HS = HudStrategy;
-      tctx.stopLeft = lapsToStop != null; tctx.lapsToStop = lapsToStop; tctx.myWear = wear; tctx.lossS = pit && pit.lossS != null ? pit.lossS : NaN;
+      tctx.stopLeft = lapsToStop != null; tctx.lapsToStop = rainLap != null ? rainLap - lap : lapsToStop; tctx.myWear = wear; tctx.lossS = pit && pit.lossS != null ? pit.lossS : NaN;
       const threatOn = HS.coverReady(tctx) && !!(pits && pits.windowOf);
       for (const o of (cars || [])) {
         if (o === c) continue;
@@ -424,10 +453,8 @@ var RaceEngineer = (function () {
         if (prev !== now) b.stops.set(o, now);
       }
       if (b.undercut && !noBox) rivalBoxed = b.undercut.code;
-      // Every field written, in the literal's old order (callFor reads them all).
+      // Every other field (the stop, the tread and the rain are above the field walk); callFor reads them all.
       out.wear = wear; out.step = step;
-      out.lap = c.lap || 0;
-      out.lapsToStop = lapsToStop;
       out.nextCode = nextCode; out.rivalBoxed = rivalBoxed;
       out.threat = rivalBoxed || noStop ? null : threat;
       out.rejoin = rejoin; out.planned = !!plan;
@@ -447,7 +474,6 @@ var RaceEngineer = (function () {
       out.outLap = (c.lap || 0) - (c.tyreLap0 || 0) <= OUTLAP_LAPS;
       // Nothing about stopping is worth saying to a driver who has already
       // called one — the banner said BOX THIS LAP when they pressed it.
-      out.wrongTread = !noBox && (c.tyre.tread || 0) !== wantTread;
       out.oneCompound = !noStop && !!(pits && pits.compoundDue && pits.compoundDue(c));
       // The discount itself is PitStrategy.cheapStop, the panel's and the pit cue's rule (#14993).
       // The estimate includes lane travel and stationary service time — it is
@@ -461,20 +487,22 @@ var RaceEngineer = (function () {
       out.cheapStop = !noBox && stopDue && b.cheap;
       out.wet = wantTread > 0;
       out.noStop = noBox; out.finalLap = finalLap;
-      const byKind = (fc && b.fcKinds) || NO_FC;   // built once per forecast read (forecastFor), not per step
-      out.fc = byKind;
       out.wantTread = wantTread;
-      if (b.fcArc !== arc) { b.fcArc = arc; b.fcMin = {}; }
       const tread = c.tyre.tread || 0;
-      out.rainInLaps = !noStop && arc && !arc.cell && WET.indexOf(arc.to) >= 0 && left > 0
-        ? (byKind.rain ? latchLaps(b, "rain", byKind.rain, lapF) : lapS > 0 ? Math.max(1, Math.round(left / lapS)) : null) : null;
       // Priced only when the "rain before the stop" rung will read it, once per forecast read (b.fcTread).
-      const priced = out.rainInLaps != null && lapsToStop != null && out.rainInLaps <= lapsToStop && byKind.rain && pits && pits.recommendedTread;
+      const priced = rainLap != null && byKind.rain && pits && pits.recommendedTread;
       if (priced && b.fcTread === undefined) {
         const stated = statedArc(arc, byKind.rain, byKind.heavy);
         b.fcTread = stated ? pits.recommendedTread(c, stated) : null;
       }
       out.rainTread = priced ? b.fcTread : null;
+      // THE RAIN STOP the line above names, kept for rainStop().
+      const rs = b.rain || (b.rain = { lap: null, tread: 0, code: null });
+      rs.lap = rainLap;
+      if (rainLap != null) {
+        rs.tread = out.rainTread ?? (byKind.rain ? byKind.rain.tread : 2);
+        if (calling) out.nextCode = rainStop(c, nextAt).code;   // "BOX NEXT LAP" on that lap names it too
+      }
       out.heavyInLaps = !noStop && tread === 1 && !byKind.rain && byKind.heavy ? latchLaps(b, "heavy", byKind.heavy, lapF) : null;
       out.easeInLaps = !noStop && tread >= 2 && byKind.easing ? latchLaps(b, "easing", byKind.easing, lapF) : null;
       // "IT'S DRYING" waits for a change that has started: a late one (arc.t < 0) is only a forecast.
@@ -619,6 +647,6 @@ var RaceEngineer = (function () {
     return !!(line && G && G.announce && G.announce(line, 2.2, "box"));
   }
 
-  return { create, confirmLine, confirm, statedArc, WEAR_STEPS, AXLE_SPLIT, COLD_CALL, QUIET_S, DIRECTIONAL, BOX_CALLS };
+  return { create, confirmLine, confirm, statedArc, rainStop, WEAR_STEPS, AXLE_SPLIT, COLD_CALL, QUIET_S, DIRECTIONAL, BOX_CALLS };
 })();
 Object.freeze(RaceEngineer);

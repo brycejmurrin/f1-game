@@ -175,10 +175,11 @@ var PitStrategy = (function () {
       if (!plan || c.retired || !enabled()) return null;
       // In the box before the fit pitStops already counts THIS stop (PitLane nextSlot, which nextCode reads): same shift here.
       const done = (c.pitStops || 0) - (c.pitState === "box" && !c.pitFitted && c.pitStops > 0 ? 1 : 0), lap = c.lap || 0, stops = plan.stops || 0;
-      const next = G.lapsTarget > 0 ? AiPitWall.stopLap(plan.lapsAt[done], lapsToFlag(c), c, owesCompound) : plan.lapsAt[done], code = nextCode(c), label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), lapsToStop = next - lap;
-      const fit = code ? " " + code : "", box = code ? " · " + code : "", idle = !c.pitState || c.pitState === "none", now = { stops, next: lap, lapsToStop: 0, code };
-      if (c.pitArmed || c.pitState === "lane" || (c.pitState === "box" && !c.pitFitted)) return { text: "BOX THIS LAP" + box, state: "", ...now, called: true };   // the plan until its set is on (#16039)
-      if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lapsToFlag(c) <= 1) && !flagNow()) return { text: "BOX NOW" + box, state: "now", ...now };   // NO STOP too (#16039)
+      const due = G.lapsTarget > 0 ? AiPitWall.stopLap(plan.lapsAt[done], lapsToFlag(c), c, owesCompound) : plan.lapsAt[done], crew = nextCode(c), idle = !c.pitState || c.pitState === "none";
+      const rain = idle && c._eng ? RaceEngineer.rainStop(c, due) : null, next = rain ? rain.lap : due, code = rain ? rain.code : crew, lapsToStop = next - lap;   // rain first: the stop the radio names (#16645)
+      const label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), tag = (k) => k ? " · " + k : "", box = tag(code), now = { stops, next: lap, lapsToStop: 0, code: crew };
+      if (c.pitArmed || c.pitState === "lane" || (c.pitState === "box" && !c.pitFitted)) return { text: "BOX THIS LAP" + tag(crew), state: "", ...now, called: true };   // the plan until its set is on (#16039)
+      if (idle && c.tyre && (c.tyre.tread || 0) !== recommendedTread(c) && !(G.lapsTarget > 0 && lapsToFlag(c) <= 1) && !flagNow()) return { text: "BOX NOW" + tag(crew), state: "now", ...now };   // NO STOP too (#16039)
       if (next == null || (lapsToStop <= 0 && flagNow() && !owesCompound(c)))   // stopLap: no stop on or past this car's own last lap (#16161, #16243)
         return { text: label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;   // #11847 P1: only in a caution window, and shared through the HUD tick's optional reads (null is a computed result)
@@ -187,17 +188,16 @@ var PitStrategy = (function () {
       }
       let state = "", text = "BOX L" + next + box;   // lap and tyre first: a narrow chip cuts the tail (#15752)
       if (!idle) return { text, state, stops, next, lapsToStop, code };
-      if (lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) { state = "cheap"; text = "CHEAPER STOP · ~" + Math.round(est.lossS) + "s · BOX NOW" + fit; }
-      else if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + box; }
+      if (lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) { state = "cheap"; text = "CHEAPER STOP · ~" + Math.round(est.lossS) + "s · BOX NOW" + (crew ? " " + crew : ""); return { text, state, stops, next, lapsToStop, code: crew }; }
+      if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + box; }
       else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + box; } else text += " · " + stops + "-STOP";
       return { text, state, stops, next, lapsToStop, code };
     }
     /** The letter the next stop fits. For the local car that is what the crew WILL fit (nextFor: a selection, or AUTO's
      *  pick, which honours the plan and the two-compound rule); the plan's own letter otherwise. */
     function nextCode(c) {
-      const plan = c && c.pitPlan;
       if (c && c.local) { const r = nextFor(c); if (r && r.code) return r.code; }
-      const cls = plan && plan.seq ? nextSlot(c, plan) : null;
+      const plan = c && c.pitPlan, cls = plan && plan.seq ? nextSlot(c, plan) : null;
       return cls && TyreModel.AI_CLASS[cls] ? TyreModel.AI_CLASS[cls].code : "";
     }
     /** A rival's window, for the gap chips: "IN" while stopping, "P<lap>" within three laps of its planned stop, else "". */

@@ -280,7 +280,9 @@ test("rain before the planned stop names the box lap and the tread treadFor want
   r.c.pitPlan = { lapsAt: [r.c.lap + 12], seq: ["M", "H"] };
   r.run(Math.ceil(r.wa.arc.wetIn) - 2);
   const plan = r.calls.filter((x) => /^RAIN BEFORE THE STOP/.test(x.msg));
-  assert.ok(plan.length >= 2 && plan.length <= 3, r.said().join(" | "));
+  // One call per bucket for a lap already named; a call naming another lap is news (#16645).
+  const lapOf = (x) => +/BOX LAP (\d+)/.exec(x.msg)[1], moved = plan.filter((x, i) => i > 0 && lapOf(x) !== lapOf(plan[i - 1])).length;
+  assert.ok(plan.length >= 2 && plan.length - moved <= 3 && moved <= 1, r.said().join(" | "));
   assert.ok(plan.every((x) => / FOR INTERS \(/.test(x.msg)), "the onset wants inters (treadFor 0.25)");
   // The box lap is the forecast's onset lap: within a lap of the truth from the first call, and it does not
   // wander as the estimate converges (three calls — early, ~2, ~1 — not one per lap).
@@ -292,7 +294,7 @@ test("rain before the planned stop names the box lap and the tread treadFor want
 test("source: the engineer reads Forecast through a typeof guard, and the lap-count lines key on buckets", () => {
   const src = read("js/race/engineer.js");
   assert.match(src, /typeof Forecast === "undefined"/);
-  assert.match(src, /case "rain": case "rainplan": return lapBucket/);
+  assert.match(src, /case "rain": return lapBucket[\s\S]*case "rainplan": return lapBucket/);
   assert.match(read("tools/manifest.cjs"), /"js\/race\/forecast\.js"/);
 });
 
