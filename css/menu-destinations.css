@@ -510,7 +510,6 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons:not([data-home-floo
   min-height: calc(44.2px / var(--home-b));
   --home-sub: calc(12px / var(--home-b));   /* subtitles paint 12 px (#6681) */
 }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-brand #soundbtn { min-height: calc(44.2px / (var(--tl-title-size, 1) * var(--tf, 1))); }
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-create .bigbtn { font-size: max(calc(var(--home-fs) * .74 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-secondary .bigbtn { font-size: max(calc(var(--home-fs) * .64 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
 /* Bottom row at 852 px: tighter tracking and side padding keep SAVES & DATA off its button edges and the USE AS CONTROLLER wrap balanced (#7726). */
