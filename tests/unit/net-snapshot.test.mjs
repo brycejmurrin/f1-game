@@ -707,3 +707,27 @@ test("stateDigest agrees on equal race state, ignores position, and changes when
   assert.deepEqual(skipped, a, "a non-integer caution floors into 0..4, and a bad wire id is omitted");
   assert.equal(NetSnapshot.stateDigest([], NaN).caution, 0);
 });
+
+test("offroad and kerb stay distinct bits on the snapshot wire", () => {
+  const gravel = NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(1, [{ id: 2, car: car({ offroad: true }) }])).cars[0];
+  const kerb = NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(1, [{ id: 2, car: car({ onKerb: true }) }])).cars[0];
+  assert.equal(gravel.offroad, true);
+  assert.equal(gravel.onKerb, false);
+  assert.equal(kerb.onKerb, true);
+  assert.equal(kerb.offroad, false);
+});
+
+test("adaptive sample never steps presentedAt backwards when the delay grows", () => {
+  const buf = NetSnapshot.createInterp({ total: TOTAL, delayMs: 100, adaptive: true });
+  for (let i = 0; i < 8; i++) buf.push(1000 + i * 50, car({ s: i * 2, speed: 40 }), 1020 + i * 50);
+  buf.sample(1400);
+  const first = buf.presentedAt();
+  // A late burst raises the adaptive delay, which would rewind `now - delayMs`.
+  buf.push(1400, car({ s: 20, speed: 40 }), 1700);
+  buf.sample(1410);   // soon after the hold: the grown delay would step the target backwards
+  const grown = buf.timing().delayMs;
+  assert.ok(grown > 100, `adaptive delay grew, got ${grown}`);
+  assert.ok(buf.presentedAt() >= first, `presentedAt held ${buf.presentedAt()} after delay grew to ${grown}`);
+  buf.sample(1720);
+  assert.ok(buf.presentedAt() >= 1720 - grown - 1, "the later sample still tracks the new target when that target is ahead");
+});
