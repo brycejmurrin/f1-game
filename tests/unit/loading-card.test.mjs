@@ -667,15 +667,13 @@ test("grid geometry: an unknown slot highlights nobody, and the card keeps its m
   assert.ok(gridField(field(22, 3)));
 });
 
-test("grid colours: a black car is lifted to be visible, junk falls back to the accent", () => {
+test("grid colours: the on-screen team colour as sent, junk falls back to the accent", () => {
   assert.equal(gridColour([1, 0.502, 0]), "rgb(255,128,0)");
   // The player's chip is filled with that colour: its text goes dark on a light livery.
   assert.equal(gridInk([1, 0.95, 0.2]), "#0a0a10", "yellow chip, dark code");
   assert.equal(gridInk([0.9, 0, 0.1]), "#ffffff", "red chip, white code");
   assert.equal(gridInk("#fff"), "#0a0a10", "a white CSS chip takes dark text");
   for (const junk of [null, "rebeccapurple", [NaN, 0, 0]]) assert.equal(gridInk(junk), "#ffffff");
-  const m = gridColour([0.045, 0.055, 0.065]).match(/\d+/g).map(Number);
-  assert.ok(m.every((v) => v > 100), `Mercedes black must be lifted, got ${m}`);
   for (const junk of [null, undefined, [], [NaN, 0, 0], {}]) assert.equal(gridColour(junk), "#e10600");
   assert.ok(isGridShot("grid-mine") && isGridShot("grid-crane") && !isGridShot("wide") && !isGridShot(undefined));
 });
@@ -697,7 +695,7 @@ test("#15955: the player's code and slot read at 4.5:1 on every team colour as p
   const sb = { Math };
   withM4(sb);
   vm.runInNewContext(read("js/data/teams.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/data/teams.js") });
-  const colours = sb.Teams.LIST.map((t) => t.color);
+  const colours = sb.Teams.LIST.map((t) => sb.Teams.ink(t));
   assert.ok(colours.length >= 10, "every team");
   for (const col of [...colours, [0.5, 0.5, 0.5], "#fff", "#FF8000"]) assert.ok(inkRatio(col) >= 4.5, `${col}: ${inkRatio(col).toFixed(2)}`);
   let min = Infinity;
@@ -1471,7 +1469,7 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   const defs = [{ id: "shanghai", name: "Shanghai", gp: "Chinese GP", lengthKm: 5.451 }];
   const ctx = vm.createContext({
     GameStore: { store: { get: (k, d) => (k === "seasonCfg" ? { sprint: true } : d), set: () => true, subscribe: () => () => {} } },
-    Tracks: { LIST: defs, SEASON: defs }, Teams: { POINTS: [25] }, Log: { info() {}, warn() {}, debug() {}, error() {} }, console,
+    Tracks: { LIST: defs, SEASON: defs }, Teams: { ink: (t) => t && t.color, POINTS: [25] }, Log: { info() {}, warn() {}, debug() {}, error() {} }, console,
     realRace: { intro: () => null }, announcer: {}, FlybySeq: { slotKnown: () => false }, menuWorld: () => true, isPractice: () => false,
     trackIdx: 0, raceLaps: 56, raceWeather: "dry", raceTimeOfDay: "default", session: "race", duelLegend: null, flow: "season",
     flybyShots: [], cars: [], player: null, drills: null, season: null, onQuali: false, grid: [],

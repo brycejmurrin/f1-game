@@ -94,6 +94,7 @@ function loadHarness(options = {}) {
     },
     Log: { warn() {}, info() {}, debug() {}, error() {}, enabled: () => false },
     Teams: {
+      ink: (t) => t && t.color,
       POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
       LIST: [team], byId: (id) => (id === team.id ? team : undefined),
       isReal: realIsReal,
@@ -1295,6 +1296,7 @@ function bootBackupUi(options = {}) {
     ScrollFade: { refresh() {} },
     Career, CareerBackup, SaveFile: options.SaveFile,
     Teams: {
+      ink: (t) => t && t.color,
       byId(id) { return this.LIST.find((t) => t.id === id); },
       LIST: [{ id: "haas", name: "Haas", short: "HAA", tier: 4, engine: "Ferrari",
         color: [1, 1, 1], color2: [0, 0, 0],

@@ -48,6 +48,7 @@ function boot(opts = {}) {
     M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
     PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000, ES_MJ: 4 },
     Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    Teams: { ink: (t) => t && t.color },
     GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
     TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
     setTimeout: () => 1, clearTimeout: () => {},

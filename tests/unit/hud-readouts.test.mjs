@@ -255,6 +255,7 @@ function boot(opts = {}) {
     M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
     PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000, ES_MJ: 4 },
     Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    Teams: { ink: (t) => t && t.color },
     GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
     TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
     setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
@@ -657,7 +658,7 @@ test("hud.js: resetRace clears the chips' carried state — team bar, tow, pit w
 // ── round 2 (B6): R2-06 signed deltas, R2-07 lap-down spelling, S4 run-up clock, PERF-2 lane memo ──
 test("R2-07: the chip behind a car a lap DOWN says -1L, REL's own spelling for it", () => {
   const { els, rival, player, G, tick } = boot();
-  const rel = { Math, Number, Object, Array, Infinity, isFinite };
+  const rel = { Teams: { ink: (t) => t && t.color }, Math, Number, Object, Array, Infinity, isFinite };
   loadDom(rel);
   vm.runInNewContext(src("js/ui/hud-relative.js") + "; this.HudRelative = HudRelative;", rel, { filename: absSrc("js/ui/hud-relative.js") });
   const back = { ...player, code: "BEA", rank: 3, prog: player.prog - 1300, s: 0 };

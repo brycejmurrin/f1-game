@@ -110,7 +110,7 @@ function load(options = {}) {
     },
     Log: { warn() {}, info() {} },
     // the real isReal from js/data/teams.js; a beatRival goal walks the grid through it.
-    Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team],
+    Teams: { ink: (t) => t && t.color, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team],
              byId: (id) => (id === team.id ? team : undefined), isReal: realIsReal },
     // Ten rounds: fixture saves sit at rounds up to 9, and adoption caps a round at the calendar (#14127).
     Tracks: options.tracks || { LIST: CAL10, SEASON: CAL10, seasonIndex: () => 0 },
@@ -690,7 +690,7 @@ function fireSeasonRestore(open) {
     document: dom.document, Log: { info() {} },
     Career: { data: () => null, inCareer: () => false },
     SeasonCal: { load: () => { loads++; return restored; } },
-    Tracks: { SEASON: [] }, Teams: { LIST: [], byId: () => undefined },
+    Tracks: { SEASON: [] }, Teams: { ink: (t) => t && t.color, LIST: [], byId: () => undefined },
   });
   vm.runInContext(readFileSync(join(ROOT, "js/ui/title-menu.js"), "utf8"), ctx, { filename: absSrc("js/ui/title-menu.js") });
   const subs = [];

@@ -180,7 +180,7 @@ test("reselecting the current driver-career team keeps its tile and form mounted
   const ctx = vm.createContext({
     document,
     Career: { AMBITION: [], salaryFor: () => 30 },
-    Teams: { LIST: teams, isReal: (t) => !!t && !t.custom },
+    Teams: { ink: (t) => t && t.color, LIST: teams, isReal: (t) => !!t && !t.custom },
     Tracks: { SEASON: [] },
     Reliability: { REASONS: ["engine"], TIER_RISK: [0.02] },
     PhysicsConsts: { DIFF: { EASY: 1 } },
@@ -297,7 +297,7 @@ test("NEW CAREER CODE refuses a grid or hire code (ratings are keyed by code)", 
   const make = (globals) => loadJs(vm.createContext(globals), "js/career/career-setup-ui.js", {
     tail: "\nCareerSetupUI.draftErrors",
   });
-  const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } }, Teams: { LIST: [] }, Career: { freeAgents: () => [] } });
+  const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } }, Teams: { ink: (t) => t && t.color, LIST: [] }, Career: { freeAgents: () => [] } });
   const d = (code) => ({ name: "Test Driver", code, num: 7 });
   for (const code of ["ver", "OKO"]) assert.equal(errors(d(code)).code, "Code already on the grid", code);
   assert.equal(errors(d("TST")).code, undefined, "a free code is accepted");

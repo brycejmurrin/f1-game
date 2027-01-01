@@ -41,15 +41,11 @@ function boot(team) {
     addEventListener() {}, removeEventListener() {},
     document: { getElementById: $, createElement: () => stubEl(), documentElement: stubEl() },
     navigator: { getGamepads: () => [] }, matchMedia: () => ({ matches: false }),
-    Log: { info() {}, warn() {} },
-    Teams: { LIST: [
-      { color: [0.045, 0.055, 0.065], color2: [0.0, 0.706, 0.671] },   // a black car, teal second colour
-      { color: [0.863, 0, 0], color2: [1, 1, 1] },
-      { color: [1.0, 0.502, 0.0], color2: [0.122, 0.122, 0.122] },
-    ] } };
+    Log: { info() {}, warn() {} } };
   sb.window = sb;
   vm.runInNewContext(read("js/ui/loading-card.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/ui/loading-card.js") });
   withM4(sb);
+  vm.runInNewContext(read("js/data/teams.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/data/teams.js") });   // LIST: 0 Mercedes, 1 Ferrari, 2 McLaren
   vm.runInNewContext(read("js/ui/loading-screen.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/ui/loading-screen.js") });
   const store = { get: (k, d) => (k === "team" ? team : d), set() {} };
   const screen = sb.LoadingScreen.create({ $, store,

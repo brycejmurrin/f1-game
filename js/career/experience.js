@@ -66,7 +66,7 @@ const CareerExperience = (function () {
     const card = el("section", "cr-card cr-nextrace");
     card.id = "cr-nextrace";
     if (!t) return card;
-    if (team) card.style.setProperty("--career-team", G.cssCol(team.color));
+    if (team) card.style.setProperty("--career-team", G.cssCol(Teams.ink(team)));
     const image = el("img");
     image.src = "assets/stills/" + t.id + ".webp";
     image.alt = (t.name || t.id || "Next race") + " circuit";
@@ -158,7 +158,7 @@ const CareerExperience = (function () {
   function seasonStory(G, c, st, team) {
     const el = Dom.el, story = part("section", "story");
     story.setAttribute("aria-label", "Your season story");
-    if (team) story.style.setProperty("--career-team", G.cssCol(team.color));
+    if (team) story.style.setProperty("--career-team", G.cssCol(Teams.ink(team)));
     story.appendChild(el("h3", "sel-label", c.year + " SEASON STORY"));
     const cal = seasonCal();
     const completed = Math.min(c.season.round, cal.length);

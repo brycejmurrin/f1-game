@@ -1610,7 +1610,7 @@ test("a mapped lap finishes the popup before the first chart paint", async () =>
     ctx.__lane = lane;
     vm.runInContext(`
       DataTelemetryView.create({
-        el: Dom.el, cssColor: () => "#f80", textColorOn: () => "#111", COMPOUND: {},
+        el: Dom.el, cssColor: () => "#f80", textColorOn: () => "#111", COMPOUND: {}, findTeam: () => null,
       }, { stop() {}, setView() {} }).buildTelemetryView(__detail, [__lane], __header, null);
     `, ctx);
     const nodes = [];

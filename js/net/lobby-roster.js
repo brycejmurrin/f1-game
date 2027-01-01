@@ -52,7 +52,7 @@ const LobbyRoster = (function () {
     frag.appendChild(who);
     if (team) {
       const swatch = span("vs-swatch", "");
-      swatch.style.background = css(team.color);
+      swatch.style.background = css(Teams.ink(team));
       frag.appendChild(swatch);
     }
     const car = span("vs-car", rosterDriverName(profile));

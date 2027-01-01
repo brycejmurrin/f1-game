@@ -46,25 +46,17 @@ const DataTabUtils = (function () {
     return (lum + 0.05) / 0.05 > 1.05 / (lum + 0.05) ? "#000" : "#fff";
   }
 
-  // Callers choose their existing missing-team fallback (LIVE: null;
-  // TELEMETRY: gray). OpenF1's unprefixed six-digit color takes precedence.
+  // A team we know wears its one on-screen colour (Teams.ink, #16335), whatever the feed sends. OpenF1's unprefixed
+  // six-digit colour serves only a team we do not know; then each caller's own fallback (LIVE: null; TELEMETRY: gray).
   function driverColor(d, findTeam, fallback) {
+    const team = findTeam(d && d.team);
+    if (team) return Teams.ink(team);
     if (d && d.color && /^[0-9a-fA-F]{6}$/.test(d.color)) {
       return [parseInt(d.color.slice(0, 2), 16) / 255,
               parseInt(d.color.slice(2, 4), 16) / 255,
               parseInt(d.color.slice(4, 6), 16) / 255];
     }
-    const team = findTeam(d && d.team);
-    return team ? team.color : fallback;
-  }
-
-  // A near-black team colour (luminance < 0.10) reads as a hole on the dark
-  // hub panel: swap in the team's second colour when it has one. One rule for
-  // STANDINGS' row bar and LIVE's code chip (Bryce's pick, #7422 row 4).
-  function teamShade(color, team) {
-    if (!color || !team || !team.color2) return color;
-    const lum = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
-    return lum < 0.10 ? team.color2 : color;
+    return fallback;
   }
 
   function countsByDriver(entries) {
@@ -160,7 +152,7 @@ const DataTabUtils = (function () {
   function teamChip(code, teamName) {
     const t = findTeam(teamName);
     const chip = Dom.el("span", "dh-codechip", code || "—");
-    const col = t ? t.color : null;
+    const col = t ? Teams.ink(t) : null;
     chip.style.background = cssColor(col);
     chip.style.color = textColorOn(col);
     return chip;
@@ -190,7 +182,7 @@ const DataTabUtils = (function () {
     return w;
   }
 
-  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG, openf1Years,
+  return { findTeam, cssColor, textColorOn, driverColor, countsByDriver, saveBlob, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG, openf1Years,
     clear, fmtDateTime, teamChip, spinner, lockoutBlock };
 })();
 Object.freeze(DataTabUtils);

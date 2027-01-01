@@ -8,7 +8,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 
 function boot(extra = {}) {
-  const dom = makeDom(), ctx = vm.createContext({ document: dom.document, ...extra });
+  const dom = makeDom(), ctx = vm.createContext({ document: dom.document, Teams: { ink: (t) => t && t.color }, ...extra });
   for (const path of ["js/ui/dom.js", "js/career/experience.js", "js/ui/results-story.js"])
     vm.runInContext(fs.readFileSync(new URL("../../" + path, import.meta.url), "utf8"), ctx);
   return { career: vm.runInContext("CareerExperience", ctx), story: vm.runInContext("ResultsStory", ctx), dom };
@@ -159,7 +159,7 @@ test("the pause card's career brief reads Career.objectiveMet on settleRound's c
   const labels = { finish: (v) => `Finish P${v} or better`, beatMate: () => "Finish ahead of your team-mate",
     clean: () => "Clean race — no track limits, no penalty", points: () => "Score championship points",
     outQualMate: () => "Out-qualify your team-mate" };
-  const { career } = boot({ Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] }, Career: { scored: SCORED, inCareer: () => live, data: () => c,
+  const { career } = boot({ Teams: { ink: (t) => t && t.color, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] }, Career: { scored: SCORED, inCareer: () => live, data: () => c,
     objectiveFor: (r) => (r === 3 ? obj : null), objectiveLabel: (o) => labels[o.type](o.value), objectiveMet } });
   const haas = { id: "haas" }, other = { id: "ferrari" };
   const field = Array.from({ length: 10 }, (_, i) => ({ team: i === 2 ? haas : other, gridPos: i + 1 }));
@@ -195,7 +195,7 @@ test("the pause card's career brief reads Career.objectiveMet on settleRound's c
 test("#16090: a points brief reads ON TARGET from lap 1, never the shortened-race table", () => {
   // What the real pair answers on lap 1 of a live race: a run under two laps, which pays nothing.
   const { career } = boot({
-    Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
+    Teams: { ink: (t) => t && t.color, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
     RaceControl: { shortRun: () => ({ laps: 0, of: 20 }) },
     SeasonCal: { payTable: (table, _scoring, run) => (run ? [] : table) },
     Career: { scored: SCORED, inCareer: () => true, data: () => ({ team: "haas", season: { round: 1 } }),
@@ -214,7 +214,7 @@ test("pause-card brief keeps a retired team-mate in order (not last-by-absence)"
   const objectiveMet = objectiveMetOf(careerSrc);
   const c = { team: "haas", season: { round: 1 } };
   const { career } = boot({
-    Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
+    Teams: { ink: (t) => t && t.color, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
     Career: {
       scored: SCORED, inCareer: () => true, data: () => c,
       objectiveFor: () => ({ type: "beatMate", value: 0 }),
@@ -239,7 +239,7 @@ test("pause-card brief keeps a retired team-mate in order (not last-by-absence)"
     "a mate who retired ahead stays ahead of the player in the live order");
   // Classified DNF still scores (settleRound's scored gate).
   const pointsCareer = boot({
-    Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
+    Teams: { ink: (t) => t && t.color, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
     Career: {
       scored: SCORED, inCareer: () => true, data: () => c,
       objectiveFor: () => ({ type: "points", value: 1 }),
@@ -259,7 +259,7 @@ test("the season story's Contract tile is a driver's: MY TEAM has no contract to
   const story = (flavour) => {
     const { career, dom } = boot({
       Career: { calendar: () => [{ id: "monza", name: "MONZA" }], goalLabel: () => "Finish P10" },
-      Tracks: { SEASON: [] }, Teams: { LIST: [] },
+      Tracks: { SEASON: [] }, Teams: { ink: (t) => t && t.color, LIST: [] },
     });
     const panes = {};
     for (const id of ["cr-left", "cr-right", "cr-header"]) panes[id] = dom.document.createElement("div");

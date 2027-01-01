@@ -271,19 +271,15 @@ const LoadingCard = (function () {
     }
     return { blocks, rows, first: 0, rowH, font, showPos, cells };
   }
-  /** A team colour ([r,g,b] in 0..1, or a CSS string) as CSS, lifted toward
-   *  white when it is too dark to see on the card (the 2026 Mercedes is black). */
+  /** A team's on-screen colour (Teams.ink, already readable on the card; [r,g,b] in 0..1, or a CSS string) as CSS. */
   const isRgb = (c) => Array.isArray(c) && c.length > 2 && c.slice(0, 3).every((v) => Number.isFinite(+v));
   function gridColour(col) {
     if (typeof col === "string" && col) return col;
     if (!isRgb(col)) return "#e10600";
-    let [r, g, b] = col.slice(0, 3).map((v) => Math.max(0, Math.min(1, +v)));
-    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if (lum < 0.18) { const k = 0.45; r += (1 - r) * k; g += (1 - g) * k; b += (1 - b) * k; }
-    return "rgb(" + [r, g, b].map((v) => Math.round(v * 255)).join(",") + ")";
+    return "rgb(" + col.slice(0, 3).map((v) => Math.round(Math.max(0, Math.min(1, +v)) * 255)).join(",") + ")";
   }
   /** Text on the player's chip, which is filled with their team colour: white
-   *  where it reads at 4.5:1 on the fill AS PAINTED (after gridColour's lift),
+   *  where it reads at 4.5:1 on the fill AS PAINTED,
    *  else dark, else black (the few mid fills the soft dark misses). Reads
    *  rgb() and #hex; any other CSS string keeps white. */
   function gridInk(col) {

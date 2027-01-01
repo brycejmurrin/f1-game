@@ -94,7 +94,7 @@ const CareerSetupUI = (function () {
         const b = el("button", `cr-teamtile${draft.teamId === t.id ? " active" : ""}`);
         Dom.paintPressed(b, draft.teamId === t.id);
         const sw = el("span", "cr-teamtile-sw");
-        sw.style.background = G.cssCol(t.color);
+        sw.style.background = G.cssCol(Teams.ink(t));
         sw.style.borderColor = G.cssCol(t.color2);
         // Salary is a function of tier, so the four tier-3 teams all offer the
         // same number and a salary-only line reads as a bug. The car rating is

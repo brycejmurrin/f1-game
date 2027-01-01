@@ -16,7 +16,7 @@ const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-relative.js"), "utf8");
 const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
 
 function load(extra = {}) {
-  const ctx = { console, ...extra };
+  const ctx = { console, Teams: { ink: (t) => t && t.color }, ...extra };
   vm.createContext(ctx); withI18n(ctx);
   loadDom(ctx);
   vm.runInContext(PACK, ctx, { filename: absSrc("js/ui/hud-layout-pack.js") });   // HudLayoutPack.rectsHit, read by fitRows
@@ -842,7 +842,7 @@ test("tick with HudRelEnergy: data-energy on the direct ahead/behind rows only, 
   };
   const root = mk();
   const doc = { body: { classList: { contains: () => false } }, getElementById: (id) => (id === "hud-rel" ? root : null), createElement: mk };
-  const ctx = { console, document: doc, HudElements: { isOn: () => true } };
+  const ctx = { console, Teams: { ink: (t) => t && t.color }, document: doc, HudElements: { isOn: () => true } };
   vm.createContext(ctx); withI18n(ctx); loadDom(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-rel-energy.js"), "utf8"), ctx, { filename: absSrc("js/ui/hud-rel-energy.js") });
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-relative.js") });
