@@ -404,16 +404,21 @@ const SceneryCity = (function () {
     // Returns whether any geometry shipped, so a refused tower un-notes its building record.
     // The limit is the DRAWN face (#16383): the vertices this tower shipped near the ground, read
     // back in its own frame. max(w, d) for both axes stood up to 5 m proud of a tower's real side.
+    // Windows and neon bands (`trim`) are not the face: they stand 0.1 m further out by night than
+    // by day, and the light posts are placed from the limit, so six of Miami's moved with the time of day.
     const CAR_BAND = 3;   // metres above the anchor: what a car can hit (a lintel or an upper storey is not)
+    const trim = [];      // [from, to) position ranges of the last tower's windows and neon bands
     const neonTower = (k, side, dist, w, h, d, ...rest) => {
+      trim.length = 0;
       const n0 = out.idx.length, p0 = out.pos.length;
       neonTowerBody(k, side, dist, w, h, d, ...rest);
       out._mat = 0;
       const stood = out.idx.length > n0;
       if (stood) {
         const a = anchor(k, side, dist), P = out.pos._data || out.pos, p1 = out.pos.length;   // the fuse accumulator has no index access
-        let near = Infinity, along = 0;
+        let near = Infinity, along = 0, j = 0;
         for (let i = p0; i < p1; i += 3) {
+          if (j < trim.length && i >= trim[j][0]) { i = trim[j++][1] - 3; continue; }
           const x = P[i] - a.c[0], y = P[i + 1] - a.c[1], z = P[i + 2] - a.c[2];
           if (x * a.u[0] + y * a.u[1] + z * a.u[2] > CAR_BAND) continue;
           near = Math.min(near, side * (x * a.r[0] + y * a.r[1] + z * a.r[2]));
@@ -502,6 +507,8 @@ const SceneryCity = (function () {
         // tris growth, not an open-face fix.
       };
       const bmat = NIGHT ? MAT.CONCRETE : facadeMat(bodyCol);
+      const trimmed = (draw) => { const from = out.pos.length; draw(); trim.push([from, out.pos.length]); };
+      const neonBand = (up, sz) => trimmed(() => addBox(out, vadd(a.c, a.u, up), sz, neon, b));   // night only
       const sec = (yb, sw, sh, sd, seed, to, ro) => {
         const cen = vadd(vadd(vadd(a.c, a.u, yb + sh / 2), b[2], to || 0), b[0], ro || 0);
         const prevMat = out._mat;
@@ -510,8 +517,10 @@ const SceneryCity = (function () {
         out._mat = prevMat;
         if (okB === false) return false;
         claim();
-        if (NIGHT) neonFacade(cen, b, side, sw, sh, sd, neon, seed, na);
-        else dayGridAt(cen, sw, sh, sd);
+        trimmed(() => {
+          if (NIGHT) neonFacade(cen, b, side, sw, sh, sd, neon, seed, na);
+          else dayGridAt(cen, sw, sh, sd);
+        });
         return okB;
       };
       out._mat = MAT.METAL;
@@ -583,7 +592,7 @@ const SceneryCity = (function () {
         if (neonOn) addBox(out, vadd(vadd(a.c, a.u, h * 0.56), b[0], -side * (w / 2 + 0.28)), [0.1, h * 0.6, d * 0.74], [neon[0] * 0.4, neon[1] * 0.4, neon[2] * 0.4], b);
       } else if (kind === "clad") {                               // neon-banded tower (BRIGHT)
         if (sec(0, w, h, d, k * 3.7 + side * 1.9) === false) return;   // body rejected -> drop its dependents
-        if (neonOn) { const bands = Math.max(4, Math.round(h / 5)); for (let i = 1; i < bands; i++) addBox(out, vadd(a.c, a.u, i * (h / bands)), [w * 1.04, (h / bands) * 0.22, d * 1.04], neon, b); }
+        if (neonOn) { const bands = Math.max(4, Math.round(h / 5)); for (let i = 1; i < bands; i++) neonBand(i * (h / bands), [w * 1.04, (h / bands) * 0.22, d * 1.04]); }
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.6, 1.0, d * 0.6], cap, b);
       } else if (kind === "dome") {                              // body + drum + dome cap (civic landmark)
         const bh = h * 0.78, R = reach * 0.34;
@@ -595,7 +604,7 @@ const SceneryCity = (function () {
         const bh = h * 0.82;
         if (sec(0, w, bh, d, k * 3.7 + side * 1.9) === false) return;   // body rejected -> drop its dependents // addPrism takes its `c` as the BASE, not the centre (unlike addBox), so
         seat.prism(out, vadd(a.c, a.u, bh), [w, h * 0.18, d], cap, b);                                       // gable roof, seated on the body
-        if (neonOn) addBox(out, vadd(a.c, a.u, bh + h * 0.18), [w * 1.02, 0.5, d * 1.02], neon, b);          // eave neon
+        if (neonOn) neonBand(bh + h * 0.18, [w * 1.02, 0.5, d * 1.02]);          // eave neon
       } else if (kind === "notch") {                             // twin slabs split by a vertical slot
         // Split ALONG THE STREET (b[2], extent d), the axis sec()'s `to` offsets
         // on: the towers were sized across w but offset along d with the full
@@ -680,7 +689,7 @@ const SceneryCity = (function () {
         const hh = h * 0.5;
         if (sec(0, w, hh * 0.7, d, k * 3.3 + side) === false) return;   // body rejected -> drop its dependents // low body
         seat.prism(out, vadd(a.c, a.u, hh * 0.7), [w, hh * 0.3, d], cap, b);               // gable roof, seated on the body
-        if (neonOn) addBox(out, vadd(a.c, a.u, hh * 0.7), [w * 1.02, 0.4, d * 1.02], neon, b);  // eave neon
+        if (neonOn) neonBand(hh * 0.7, [w * 1.02, 0.4, d * 1.02]);  // eave neon
       } else { // setback
         const setH = h * 0.84;
         if (sec(0, w, setH, d, k * 3.7 + side * 1.9) === false) return;   // body rejected -> drop its dependents

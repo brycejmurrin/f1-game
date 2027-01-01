@@ -296,6 +296,23 @@ test("#16383: a neon tower's driving limit is its drawn face, not max(w, d)", ()
   assert.deepEqual(built, [], "a building that yields to a standing mass books no limit");
 });
 
+test("#16383: a tower's driving limit is the same by day and by night, whatever its window trim", () => {
+  const limits = (NIGHT, kind, tone, h) => {
+    const blocks = [];
+    city({ NIGHT, blockAt: (...a) => blocks.push(a.map((v) => +v.toFixed(6))) })
+      .C.neonTower(10, 1, 20, 12, h, 16, [1, 1, 1], kind, tone, 1);
+    return blocks;
+  };
+  const WARM = { d: [0.9, 0.8, 0.6], n: [0.2, 0.18, 0.15] };   // light wall: its day panes ship in `out` too
+  for (const kind of ["slab", "podium", "tiered", "twin", "jenga", "cylinder", "spire", "pyramid", "drum", "screen",
+    "clad", "dome", "chevron", "notch", "fin", "antenna", "hall", "ziggurat", "setback"])
+    for (const tone of [null, WARM]) for (const h of [6, 24]) {   // 6 m: an eave band hangs at car height
+      const day = limits(false, kind, tone, h);
+      assert.equal(day.length, 1, `${kind} ${h} m: one limit`);
+      assert.deepEqual(limits(true, kind, tone, h), day, `${kind} ${h} m: night limit`);
+    }
+});
+
 test("#16383: Miami's two open-air stops are gone: the limit is the tower's face, or the open run-off", () => {
   const { buildContext } = createRequire(import.meta.url)("../../tools/track/verify-track.cjs");
   const Tracks = buildContext(null, { quiet: true });
