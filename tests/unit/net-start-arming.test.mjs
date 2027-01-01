@@ -200,15 +200,22 @@ test("a guest keeps the host's RESULT when the host quits before the guest's res
 
 // #16043 N2: after friend qualifying the guest can leave the sheet a minute or more before the host does. Its own
 // HOLD_MAX backstop (55 s) used to run out meanwhile, so it raced alone against a host still driving its lap.
-function guestAheadOfHost() {
+function guestAheadOfHost({ awaitHost = true } = {}) {
   const [ta, tb] = NetTransport.loopback({ latencyMs: 20 });
   const hs = NetSession.create({ transport: ta }), gs = NetSession.create({ transport: tb });
   const Gg = stubG(3), ng = NetPlay.create(Gg);
   const w = { t: 0, hs, gs, Gg, ng, said: [],
-    lobbyFor(ms) { for (const end = w.t + ms; w.t < end;) { w.t += 25; hs.pump(w.t); ng.tick(w.t); } } };
+    lobbyFor(ms) { for (const end = w.t + ms; w.t < end;) { w.t += 25; hs.pump(w.t); ng.tick(w.t); } },
+    hostUp() {
+      const Gh = stubG(3), nh = NetPlay.create(Gh);
+      Gh.netNow = w.t;
+      nh.start({ role: "host", session: hs, sessions: [{ id: 1, session: hs }], peers: [{ id: 1, profile: null }] });
+      nh.hostStart();
+      return { Gh, nh };
+    } };
   Gg.announce = (m) => { w.said.push(m); return true; };
   for (let i = 0; i < 20; i++) { w.t += 25; hs.pump(w.t); gs.pump(w.t); }
-  assert.equal(ng.start({ role: "guest", session: gs, hostAi: false, awaitHost: true }).ok, true);
+  assert.equal(ng.start({ role: "guest", session: gs, hostAi: false, awaitHost }).ok, true);
   return w;
 }
 
@@ -237,6 +244,58 @@ test("#16043 N2: the wait is still bounded once the host is up, or has gone back
     w.lobbyFor(6000);
     assert.equal(w.ng.awaitingStart(), false, type + ": and then the guest races alone rather than freeze");
     assert.equal(w.said.some((m) => /HOST LEFT QUALIFYING/.test(m)), type === "qabort", "it is told when no host is coming");
+  }
+});
+
+// #16385 m2: the same wait with no qualifying. The guest's backstop ran from its OWN track being ready, so a host
+// 66 s or more behind was still loading when the guest drove off, and was later credited with that head start.
+test("#16385 m2: with no qualifying, a guest still waits for a host that starts 70 s later", () => {
+  const w = guestAheadOfHost({ awaitHost: false });
+  w.lobbyFor(70000);
+  assert.equal(w.ng.awaitingStart(), true, "still holding the lights 70 s on");
+  assert.equal(w.ng.owns(w.Gg.cars[1]), true, "the host's car is still the host's, not a local AI");
+  const { Gh, nh } = w.hostUp();
+  for (let i = 0; i < 200 && !(Gh.netStart && w.Gg.netStart); i++) { w.t += 25; nh.tick(w.t); w.ng.tick(w.t); }
+  assert.ok(Gh.netStart && w.Gg.netStart, "both count down");
+  assert.ok(Math.abs(Gh.netStart.at - w.Gg.netStart.at) < 40, "to the same moment");
+});
+
+test("#16385 m2: a host whose link dies while the guest waits ends the wait", () => {
+  const w = guestAheadOfHost({ awaitHost: false });
+  w.lobbyFor(70000);
+  assert.equal(w.ng.awaitingStart(), true);
+  for (const end = w.t + 30000; w.t < end;) { w.t += 25; w.ng.tick(w.t); }   // the host's phone is gone: nobody pumps it
+  assert.equal(w.ng.awaitingStart(), false, "the silence closed the session, so the lights run");
+  assert.equal(w.ng.active(), false);
+});
+
+test("#16385 m2: a guest that starts 100 s or more after the host takes the host's start time", () => {
+  for (const late of [100000, 125000, 300000]) {
+    const [ta, tb] = NetTransport.loopback({ latencyMs: 20 });
+    const hs = NetSession.create({ transport: ta }), gs = NetSession.create({ transport: tb });
+    let t = 0;
+    for (let i = 0; i < 20; i++) { t += 25; hs.pump(t); gs.pump(t); }
+    const Gh = stubG(3), nh = NetPlay.create(Gh);
+    Gh.netNow = t;
+    nh.start({ role: "host", session: hs, sessions: [{ id: 1, session: hs }], peers: [{ id: 1, profile: null }] });
+    nh.hostStart();
+    for (const end = t + late; t < end;) { t += 25; nh.tick(t); gs.pump(t); }   // the guest's lobby still pumps
+    assert.ok(Gh.netStart, "the host named the moment on its own backstop");
+    const Gg = stubG(3), ng = NetPlay.create(Gg);
+    Gg.netNow = t;
+    assert.equal(ng.start({ role: "guest", session: gs, hostAi: false }).ok, true);
+    for (let i = 0; i < 200 && !Gg.netStart; i++) { t += 25; nh.tick(t); ng.tick(t); }
+    assert.ok(Gg.netStart, late / 1000 + " s late: a start is armed");
+    assert.ok(Math.abs(Gg.netStart.at - Gh.netStart.at) < 40, "the host's moment, already past, so both race clocks match");
+  }
+});
+
+test("#16385 m2: an absurd start moment is still refused, past or future", () => {
+  for (const off of [-3.6e6, 60000]) {
+    const w = guestAheadOfHost({ awaitHost: false });
+    w.hs.sendEvent("start", { at: w.t + off, hold: 1 });
+    w.lobbyFor(200);
+    assert.equal(w.Gg.netStart, null, off + " ms");
   }
 });
 

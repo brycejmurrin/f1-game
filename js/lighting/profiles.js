@@ -246,9 +246,13 @@ const LightStore = (() => {
     function resetPhoto() { if (photo) { photo = {}; apply(); } }
     function photoDirty() { return !!photo && Object.keys(photo).length > 0; }
     function setLook(id, v) {
-      if (!DEF.has(id) || !Number.isFinite(v)) return;
+      const d = DEF.get(id);
+      if (!d || !Number.isFinite(v)) return;
+      v = clamp(v, d.min, d.max);
       (look ||= {})[id] = v;
-      if (!photo) LT[id] = v;
+      if (photo || LT[id] === v) return;
+      LT[id] = v;
+      liveEffects(!!d.rebuild, APPLY_RACE_IDS.has(id), !!d.reinitRain, false);
     }
     function clearLook() { look = null; if (!photo) apply(); }
     function setPhoto(id, v) {

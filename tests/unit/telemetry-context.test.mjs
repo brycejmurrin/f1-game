@@ -93,6 +93,35 @@ test("#11020: panel paints in-lap weather and location sample quality", async ()
     "Location samples: " + locationQuality.samples + " · largest gap " + locationQuality.maxGapSeconds + " s");
 });
 
+test("#16313: a context cached 1 h after the lap is refetched 7 h after the lap", async () => {
+  const lapStart = Date.parse("2023-07-08T15:14:00Z");
+  const lapEnd = lapStart + 90 * 1000;
+  let now = lapEnd + 3600_000;
+  class FakeDate extends Date {
+    constructor(...a) { super(...(a.length ? a : [now])); }
+    static now() { return now; }
+  }
+  const cache = new Map();
+  let fetches = 0;
+  const request = (url, ttl) => {
+    const hit = cache.get(url);
+    if (hit && now - hit.t < ttl) return Promise.resolve(hit.data);
+    fetches++;
+    const data = [{ date: new Date(lapStart).toISOString() }];
+    cache.set(url, { t: now, data });
+    return Promise.resolve(data);
+  };
+  const { C } = setup(request, FakeDate);
+  const tel = { sessionKey: 9122, d: { num: 1, name: "Driver" },
+    lap: { dateStart: "2023-07-08T15:14:00Z", lapDuration: 90, lapNumber: 25 } };
+  await C.load(tel);
+  const first = fetches;
+  assert.equal(first, 6, "six OpenF1 channels on first load");
+  now = lapEnd + 7 * 3600_000;
+  await C.load(tel);
+  assert.ok(fetches > first, "pre-freeze cache is stale once the lap is 7 h old; context refetches");
+});
+
 test("traffic parses each timestamp once and keeps UTC order and the earlier equidistant sample", () => {
   let parses = 0;
   const { C } = setup(null, { parse(date) { parses++; return Date.parse(date); } });

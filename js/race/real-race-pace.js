@@ -286,9 +286,9 @@ const RealRacePace = (function () {
     return out;
   }
 
-  /** Which game seat each real driver takes: by driver code first, then any
-   *  free seat of the real driver's team. Returns [{driverId, num}] for every
-   *  seat that has a real driver; a seat left out has none (did not start). */
+  /** Which game seat each real driver takes, the car first: the seat of their real team with their own code,
+   *  any seat of that team, the seat with their code in another team, then any free seat (#16394).
+   *  Returns [{driverId, num}] for every seat that has a real driver; a seat left out has none (did not start). */
   function mapField(script, teams) {
     const list = Array.isArray(teams) ? teams : [];
     const seats = [];   // {driverId, teamId, di, code, num: null}
@@ -296,17 +296,16 @@ const RealRacePace = (function () {
       if (!t || !t.drivers || t.custom || t.legends) continue;
       t.drivers.forEach((d, di) => seats.push({ driverId: t.id + ":" + di, teamId: t.id, di, code: d.code, num: null }));
     }
-    const byCode = new Map(seats.map((s) => [s.code, s]));
-    let pending = [];
-    for (const d of script.drivers || []) {
-      const s = byCode.get(d.code);
-      if (s && s.num == null) s.num = d.num; else pending.push(d);
-    }
-    const seat = (d, fits) => { const s = seats.find((x) => x.num == null && fits(x)); if (s) s.num = d.num; return !!s; };
-    pending = pending.filter((d) => !(d.teamId && seat(d, (s) => s.teamId === d.teamId)));
+    let pending = script.drivers || [];
+    const pass = (fits) => {
+      pending = pending.filter((d) => { const s = seats.find((x) => x.num == null && fits(x, d)); if (s) s.num = d.num; return !s; });
+    };
+    pass((s, d) => s.teamId === d.teamId && s.code === d.code);
+    pass((s, d) => s.teamId === d.teamId);
+    pass((s, d) => s.code === d.code);
     // Whoever still waits takes the first free seat in roster order: an older season's third driver of a
     // team would otherwise be left out while a 2026 seat sat empty (#15340).
-    for (const d of pending) seat(d, () => true);
+    pass(() => true);
     return seats.filter((s) => s.num != null).map((s) => ({ driverId: s.driverId, num: s.num, teamId: s.teamId, di: s.di }));
   }
 
