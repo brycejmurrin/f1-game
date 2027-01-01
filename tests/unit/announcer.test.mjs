@@ -1030,6 +1030,22 @@ test("a pack that does not load on a device with no speech: the whole read is ca
   assert.equal(quiet.emitted.length, 0, "SPOKEN ONLY: nothing was spoken");
 });
 
+test("each kind of read hands Captions the results sheet: device voice, pack, text only (#16424 m1)", async () => {
+  for (const kind of ["device voice", "recorded pack", "text only"]) {
+    const f = recordedCaptions();
+    let asked = 0;
+    f.G.els = { results: { get hidden() { asked++; return true; } } };   // a closed sheet: the line goes on to the loading card
+    f.setRecorded(kind === "recorded pack");
+    if (kind === "text only") f.G.soundOn = false;
+    f.ann.play(info(), 24000);
+    await settle(); f.clock.tick(0);
+    if (kind === "recorded pack") f.spoken[0].options.onStart();
+    if (kind === "device voice") finishLine(f.synth);
+    assert.ok(f.emitted.length > 0, kind);
+    assert.equal(asked, f.emitted.length, kind + ": every line asks the sheet");
+  }
+});
+
 test("a read stopped or replaced while the pack loads starts no fallback (#16424 m2)", async () => {
   for (const load of [() => Promise.resolve(false), () => Promise.reject(new Error("offline"))]) {
     const f = recordedCaptions();

@@ -294,27 +294,27 @@ function resultsPage(footTop) {
   const frames = [], watched = [];
   function Watch(fn) { this.observe = (el, o) => watched.push({ fn, el, attrs: o.attributeFilter }); }
   const C = loadCaptions(memStore({ captions: "on" }), { document, innerHeight: 393, addEventListener() {}, MutationObserver: Watch, requestAnimationFrame: (fn) => frames.push(fn) });
-  return { C, dom, loading, ld, results, foot, frames, watched, line: () => results.querySelector("#res-caption") };
+  return { C, say: (t) => C.onAnnouncerLine(t, false, results), dom, loading, ld, results, foot, frames, watched, line: () => results.querySelector("#res-caption") };
 }
 
 test("the results read is drawn inside the open #results, and hidden when it ends (#16424 m1)", () => {
   const p = resultsPage(8);
-  p.C.onAnnouncerLine("Lights out at Monza.");
+  p.say("Lights out at Monza.");
   assert.equal(p.line(), null, "results closed: the loading card keeps the line");
   p.results.hidden = false;
-  p.C.onAnnouncerLine("Norris wins the Italian Grand Prix.");
+  p.say("Norris wins the Italian Grand Prix.");
   const el = p.line();
   assert.ok(el, "the line is inside the dialog");
   assert.equal(el.hidden, false);
   assert.equal(el.querySelector(".cap-who").textContent, "ANNOUNCER");
   assert.equal(el.querySelector(".cap-text").textContent, "Norris wins the Italian Grand Prix.");
-  p.C.onAnnouncerLine("You finished third.");
+  p.say("You finished third.");
   assert.equal(p.results.querySelectorAll(".cap-strip").length, 1, "one strip, reused");
   assert.equal(el.querySelector(".cap-text").textContent, "You finished third.");
   p.C.announcerDone();
   assert.equal(el.hidden, true, "announcerDone() hides it");
   for (const end of [() => p.C.clear(), () => p.C.setMode("off")]) {
-    p.C.setMode("on"); p.C.onAnnouncerLine("Again.");
+    p.C.setMode("on"); p.say("Again.");
     assert.equal(el.hidden, false);
     end();
     assert.equal(el.hidden, true);
@@ -324,11 +324,11 @@ test("the results read is drawn inside the open #results, and hidden when it end
 test("the results caption stands above MENU / NEXT when they are the bottom row (#16424 m1)", () => {
   const top = resultsPage(8);   // a landscape phone: the buttons share the title row
   top.results.hidden = false;
-  top.C.onAnnouncerLine("Norris wins.");
+  top.say("Norris wins.");
   assert.equal(top.line().style.bottom, "", "nothing below to avoid");
   const low = resultsPage(null);   // the first line arrives before the sheet has a box
   low.results.hidden = false;
-  low.C.onAnnouncerLine("Norris wins.");
+  low.say("Norris wins.");
   low.foot.getBoundingClientRect = () => ({ top: 320, height: 60 });
   low.frames.forEach((fn) => fn());
   assert.equal(low.line().style.bottom, "81px", "8 px over the button row");

@@ -208,12 +208,12 @@ const Captions = (function () {
     LiveRegion.say(who + ": " + text, "spotter");
   }
 
-  function onAnnouncerLine(text, heard) {
+  // `results` is the announcer's G.els.results: this file never reaches into the sheet itself.
+  function onAnnouncerLine(text, heard, results) {
     if (!captioned(heard)) return;
     const line = String(text || "").trim();
     if (!line) return;
     push({ who: WHO.announcer, text: line, kind: "announcer" });
-    const results = byId("results");
     if (results && !results.hidden) paintResults(results, WHO.announcer, line);
     else paintLoading(WHO.announcer, line);
   }

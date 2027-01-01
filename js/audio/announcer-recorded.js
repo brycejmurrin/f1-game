@@ -81,7 +81,7 @@ var RecordedAnnouncer = (() => {
               onStart: () => {
                 if (!valid() || captioned) return;
                 captioned = true;
-                if (cap().onAnnouncerLine) cap().onAnnouncerLine(row.text, true);
+                if (cap().onAnnouncerLine) cap().onAnnouncerLine(row.text, true, G.els && G.els.results);
               },
               onEnd: () => { if (valid()) timer = setTimeout(next, 250); } });
             if (!ok) next(); else if (gen === generation && live) duck(true);

@@ -377,7 +377,7 @@ var Announcer = (function () {
         const wait = i === last && landAt ? landAt - Date.now() : 0;
         if (wait > 0) { captionTimer = setTimeout(next, wait); return; }
         const line = parts[i++];
-        Captions.onAnnouncerLine(line, false);
+        Captions.onAnnouncerLine(line, false, G.els && G.els.results);
         captionTimer = setTimeout(next, ms(line) + GAP_S * 1000);
       };
       next();
@@ -451,7 +451,7 @@ var Announcer = (function () {
         const caption = (heard) => {
           if (captioned || typeof Captions === "undefined" || !Captions.onAnnouncerLine) return;
           captioned = true;
-          Captions.onAnnouncerLine(u.text, heard);
+          Captions.onAnnouncerLine(u.text, heard, G.els && G.els.results);
         };
         u.onend = () => { if (gen === generation && !settled) { settled = true; caption(true); next(); } };
         // A cancel from OUTSIDE (RadioVoice's hide handler shares the one
