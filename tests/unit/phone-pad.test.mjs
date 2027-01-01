@@ -1787,8 +1787,17 @@ function hostHarness(over = {}) {
   return { ...desk, ui, room, ctl, padEnd, hostEnd };
 }
 
-function bootPhoneNetNostr({ hostMs = 120 } = {}) {
+// The sandbox's Date.now and the room's code timer run on a clock only the test moves,
+// so "just before the code expires" holds however busy the machine is (#16533).
+function bootPhoneNetNostr() {
   const sockets = [];
+  const HOST_MS = 120000;   // NetNostr.HOST_TIMEOUT_MS
+  const clock = { t: Date.now() }, codeTimers = new Set();
+  class ClockDate extends Date { static now() { return clock.t; } }
+  const advanceTo = (t) => {
+    clock.t = t;
+    for (const h of [...codeTimers]) if (h.at <= t) { codeTimers.delete(h); h.fn(); }
+  };
   class FakeWebSocket {
     constructor(url) {
       this.url = url; this.readyState = 0; this.sent = [];
@@ -1810,9 +1819,16 @@ function bootPhoneNetNostr({ hostMs = 120 } = {}) {
   };
   const listeners = new Map();
   const sb = {
-    console, Object, Array, String, Number, Promise, JSON, Math, Date, Map, Set, Error, TypeError, URL,
+    console, Object, Array, String, Number, Promise, JSON, Math, Date: ClockDate, Map, Set, Error, TypeError, URL,
     Uint8Array, ArrayBuffer, TextEncoder, TextDecoder, DataView,
-    setTimeout, clearTimeout, setInterval, clearInterval, btoa, atob,
+    setTimeout: (fn, ms) => {
+      if (ms !== HOST_MS) return setTimeout(fn, ms);
+      const h = { fn, at: clock.t + ms };
+      codeTimers.add(h);
+      return h;
+    },
+    clearTimeout: (id) => { if (!codeTimers.delete(id)) clearTimeout(id); },
+    setInterval, clearInterval, btoa, atob,
     crypto: webcrypto,
     WebSocket: FakeWebSocket,
     document: { hidden: false, addEventListener: (ev, fn) => listeners.set(ev, fn), removeEventListener() {} },
@@ -1824,13 +1840,12 @@ function bootPhoneNetNostr({ hostMs = 120 } = {}) {
   for (const f of ["js/net/bytes.js", "js/net/rendezvous.js"])
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   let patched = read("js/net/nostr.js").replace('import("@trystero-p2p/nostr")', "__importNostr()").replace(/^const\b/gm, "var");
-  patched = patched.replace("const HOST_TIMEOUT_MS = 120000", "const HOST_TIMEOUT_MS = " + hostMs);
   vm.runInContext(patched, ctx, { filename: absSrc("js/net/nostr.js") });
   return {
     NetNostr: vm.runInContext("NetNostr", ctx),
     NetRendezvous: vm.runInContext("NetRendezvous", ctx),
     NetBytes: vm.runInContext("NetBytes", ctx),
-    sockets,
+    sockets, clock, advanceTo,
     tick: () => new Promise((r) => setTimeout(r, 5)),
     untilSockets: async (n) => { for (let i = 0; i < 200 && sockets.length < n; i++) await new Promise((r) => setTimeout(r, 5)); },
   };
@@ -1845,7 +1860,7 @@ async function postPhonePadAnswer(net, code, text) {
   const kind = topic.split("").reduce((a, c) => a + c.charCodeAt(0), 0) % 10000 + 20000;
   w.onmessage({ data: JSON.stringify(["EVENT", subId, {
     content: net.NetBytes.bytesToB64(sealed),
-    created_at: Math.floor(Date.now() / 1000),
+    created_at: Math.floor(net.clock.t / 1000),
     kind, tags: [["x", topic]],
   }]) });
   await net.tick();
@@ -2705,9 +2720,8 @@ test("host(): an expired pairing room takes the QR down, says so for a phone, an
 });
 
 test("#16305: a joiner who answered just before the code expires still pairs when the link opens", async () => {
-  const HOST_MS = 500;
-  const net = bootPhoneNetNostr({ hostMs: HOST_MS });
-  assert.equal(net.NetNostr.HOST_TIMEOUT_MS, HOST_MS, "test nostr host window patch");
+  const net = bootPhoneNetNostr();
+  assert.equal(net.NetNostr.HOST_TIMEOUT_MS, 120000, "the window the test clock holds");
   let expireFails = 0;
   let roomSub = null;
   let releaseAccept = null;
@@ -2724,28 +2738,32 @@ test("#16305: a joiner who answered just before the code expires still pairs whe
       return roomSub;
     },
   });
+  h.hostEnd.status = "connecting";   // the channel opens only after the code deadline
   await settle();
   await net.untilSockets(1);
   net.sockets[0].open();
   await net.tick();
   assert.equal(h.ctl.state().phase, "waiting");
-  assert.ok(roomSub && roomSub.deadlineAt > Date.now(), "the nostr host window is running");
-  while (Date.now() < roomSub.deadlineAt - 25) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(roomSub && roomSub.deadlineAt > net.clock.t, "the nostr host window is running");
+  net.advanceTo(roomSub.deadlineAt - 25);
   await postPhonePadAnswer(net, h.ctl.state().code, "JOINER-ANSWER");
   await settle();
   assert.equal(h.ctl.state().phase, "connecting", "the joiner was heard near the code deadline");
   releaseAccept();
   await settle();
-  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
+  net.advanceTo(roomSub.deadlineAt + 40);
+  await settle();
   assert.equal(expireFails, 0, "the host code timer stops once a joiner is accepted");
-  assert.notEqual(h.ctl.state().phase, "failed");
+  assert.equal(h.ctl.state().phase, "connecting", "past the deadline, still waiting for the channel");
+  h.hostEnd.status = "open";
+  h.hostEnd._emit("open");
+  await settle();
   assert.equal(h.ctl.state().phase, "linked", "the phone pairs once the channel opens");
   h.ctl.cancel();
 });
 
 test("#16305: a rejected host answer leaves the code timer running", async () => {
-  const HOST_MS = 500;
-  const net = bootPhoneNetNostr({ hostMs: HOST_MS });
+  const net = bootPhoneNetNostr();
   let roomSub = null;
   const h = hostHarness({
     acceptAnswer: async () => ({ ok: false, error: "wrong_offer" }),
@@ -2761,7 +2779,8 @@ test("#16305: a rejected host answer leaves the code timer running", async () =>
   await postPhonePadAnswer(net, h.ctl.state().code, "JUNK-ANSWER");
   await settle();
   assert.equal(h.ctl.state().phase, "waiting", "a stale answer goes back to waiting");
-  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
+  net.advanceTo(roomSub.deadlineAt + 40);
+  await settle();
   assert.equal(h.ctl.state().phase, "failed", "the room still expires when nobody is accepted");
   h.ctl.cancel();
 });
