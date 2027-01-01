@@ -2252,7 +2252,8 @@ for (const [how, strip] of [["from last_name", false], ["from a saved script wit
   assert.equal(gapTo({ name: "Lewis Hamilton" }), "BEAT HAMILTON BY 2.0 s", "a car no script names keeps its last word");
   assert.equal(vm.runInContext("typeof Captions", ctx), "undefined");
   const radioWho = evalFn("js/race/announce-banner.js", "function radioWho(kind)", "deps");
-  assert.deepEqual([zho, dev, { name: "Lewis Hamilton" }].map((c) => radioWho({ player: () => c })("race")), ["ZHOU · RADIO", "DE VRIES · RADIO", "HAMILTON · RADIO"]);
+  assert.deepEqual([zho, dev, { name: "Lewis Hamilton" }, { code: "TST" }, {}, null].map((c) => radioWho({ player: () => c })("race")),
+    ["ZHOU · RADIO", "DE VRIES · RADIO", "HAMILTON · RADIO", "TST · RADIO", "RADIO", "RADIO"]);
   const Pace = vm.runInContext("RealRacePace", ctx);
   assert.deepEqual([of("ZHO"), of("DEV")].map((d) => Pace.surnameOf(d)), ["Zhou", "De Vries"]);
   rr.stop();
