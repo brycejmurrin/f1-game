@@ -76,6 +76,16 @@ test("the wrong tread for the road is BOX NOW whatever the plan says, until the 
   assert.equal(pits.planInfo(c).text, "PLAN NO STOP", "no stop is worth making on the last lap");
 });
 
+// #16303 m3: online, a retired player read BOX NOW until the first car finished.
+test("#16303: a retired car has no plan line, whatever tread it stopped on", () => {
+  const pits = session({ G: { lapsTarget: 25, wxArc: null }, lane: { nextFor: () => ({ code: "I" }) } });
+  const c = { local: true, lap: 5, pitStops: 0, pitState: "none", tyre: { code: "M", tread: 0 }, pitPlan: { stops: 0, seq: ["hard"], lapsAt: [] } };
+  c.tyre.tread = pits.recommendedTread(c) + 1;
+  assert.equal(pits.planInfo(c).state, "now", "anti-vacuity: running, it is called in");
+  c.retired = true;
+  assert.equal(pits.planInfo(c), null);
+});
+
 // #11847 P1: planInfo ran on every HUD tick and built cautionInfo() objects just to read .level.
 test("planInfo reads the allocation-free caution level, never cautionInfo", () => {
   const G = { cautionInfo: () => { throw new Error("cautionInfo allocates every HUD tick"); }, cautionLevel: () => 2,
