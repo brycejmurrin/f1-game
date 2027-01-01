@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE, 4-tap floor, chip wrap
+
+`css/tuner.css lines` 1590 → **1672** (+82). Deliberate raise past the absorb: lighting/camera edit keeps FOG WARM/COOL above static DONE at atmosphere scroll top; rows keep a 4-tap floor; portrait lighting/camera EDIT stays 46svh so free-camera controls clear at UI SIZE 150; preset/copy chips wrap at `--tap-paint` (#16352).
+Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
+
 ## 2026-12-31 — PR #16519 (claude/livery-camera-practice-hint-16458): livery tabs frame their area, and the checkpoint hint (#16458)
 
 `(tree) eagerCodeBytes` 4174968 → **4175115** (+147). Deliberate raise past the absorb: the checkpoint panel's hint naming ARM PRACTICE, in `js/ui/experience.js` (#16458 m3).
@@ -5196,4 +5201,3 @@ Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
 `(tree) eagerCodeBytes` 4162396 → **4162403** (+7). Deliberate raise past the absorb: js/ui/scroll-fade.js watches #learn; js/ui/learn-door.js calls ScrollFade.refresh on open and lesson list ↔ lesson.
 `(tree) jsSourcePins` 3109 → **3110** (+1). Deliberate raise past the absorb: tests/unit/scroll-fade-scoped.test.mjs pins #learn in SCREENS with assert.ok (repo pin policy).
 Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.
-

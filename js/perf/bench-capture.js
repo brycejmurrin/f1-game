@@ -134,7 +134,7 @@ const BenchCapture = (function () {
       heapTotalMB: pm ? r2(pm.totalJSHeapSize / 1048576) : undefined,
       heapLimitMB: pm ? r2(pm.jsHeapSizeLimit / 1048576) : undefined,
       rGeo: m.rGeo, rTex: m.rTex, progs: m.progs, calls: m.calls, renderCallsTotal: m.renderCallsTotal, drawCallsPerFrame: m.drawCallsPerFrame, draws: m.draws, mats: m.mats, pool: m.pool, geoKeys: m.geoKeys,
-      rObj: m.rObj, rUbo: m.rUbo, rUboKB: m.rUboKB, matMiss: m.matMiss, presentMs: m.presentMs,
+      rObj: m.rObj, rUbo: m.rUbo, rUboKB: m.rUboKB, matMiss: m.matMiss, presentMs: m.presentMs, passMs: m.passMs,   // presentMs: the scene alone; passMs: mirror, shadow maps, finishing
       res: m.resources ? Object.assign({}, m.resources) : undefined,
       packLive: bs.packLive, gpuErrors: bs.gpuErrors, ctxLost: bs.ctxLost, healed: bs.healed,
       assets: safe(() => { const a = Assets.state(); return { pack: a.pack, uploaded: a.uploaded, tier: a.tier, layers: a.layers, models: a.models, MB: r2(a.bytes / 1048576), error: a.error ? clean(a.error, 80) : null }; }, undefined),
@@ -288,6 +288,7 @@ const BenchCapture = (function () {
       on(L, dev, "uncapturederror", (e) => push(L.errors, { t: r2((now() - L.t0) / 1000), kind: "gpu", msg: clean(e && e.error && e.error.message) }, CAP.errors * 4));
       safe(() => watchDeviceLoss(dev), null);
     }
+    if (safe(() => GpuTestRun.relativeGpu(), false)) L.out.gpu.scale = "relative";   // iOS: no frame cost (#16430)
     L.out.gpu.device = dev ? "webgpu" : "none";
     L.out.observers = {
       longtask: observe(L, "longtask", (e) => { L.lt.n++; L.lt.ms += e.duration; push(L.lt.top, { t: r2((e.startTime - L.t0) / 1000), ms: r2(e.duration) }, 400); }),
@@ -320,7 +321,7 @@ const BenchCapture = (function () {
     pullLogs(L);
     const t = now() - L.t0, m = memory(), gpu = readGpu(L, L.gpuStepFrame, "step");
     const o = { heap: m.heapMB, geo: m.rGeo, tex: m.rTex, progs: m.progs, calls: m.calls, tris: m.tris,
-      renderCallsTotal: m.renderCallsTotal, drawCallsPerFrame: m.drawCallsPerFrame,
+      renderCallsTotal: m.renderCallsTotal, drawCallsPerFrame: m.drawCallsPerFrame, presentMs: m.presentMs, passMs: m.passMs,
       gpuPasses: gpu.passes, gpuSample: gpu.sample,
       compiles: compileStats(L.compiles, L.stepFrom, t), errors: L.errors.length - L.stepErr, longTasks: L.lt.n - L.stepLt };
     L.stepFrom = t; L.stepErr = L.errors.length; L.stepLt = L.lt.n;

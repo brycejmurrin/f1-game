@@ -245,7 +245,7 @@ test("both Data Hub head buttons pin to the top of row 1", () => {
 
 // #14167 f3: compact landscape's split is a grid — the rail spans every row and the
 // feed credit (hub.js footer, inside .dh-split) sits under the right pane only.
-test("compact landscape split: the rail spans the footer rows; the credit takes column 2", () => {
+test("compact landscape split: the rail spans the footer row; the footnote and credit share it", () => {
   // The block nests style rules (css-rules.mjs flattens at-rules only): parse its body.
   const head = 'body[data-density="compact"][data-width="wide"] {';
   const at = DATA_CSS.indexOf(head);
@@ -260,11 +260,17 @@ test("compact landscape split: the rail spans the footer rows; the credit takes 
   const split = inSplit(".dh-split");
   assert.ok(split, "compact-wide .dh-split rule");
   assert.equal(split.decls.get("display"), "grid");
-  assert.equal(inSplit(".dh-split-L").decls.get("grid-row"), "1 / span 3", "the rail runs past the footer rows");
-  assert.equal(inSplit(".dh-split-R").decls.get("grid-column"), "2");
+  assert.equal(inSplit(".dh-split-L").decls.get("grid-row"), "1 / span 2", "the rail runs past the footer row");
+  assert.equal(inSplit(".dh-split-R").decls.get("grid-column"), "2 / -1", "the pane spans both footer columns");
   const foot = inner.find((r) => /^\.dh-split > :is\(\.dh-footnote, \.dh-footnote \+ \[data-feed\]\)$/.test(r.selector.trim()));
   assert.ok(foot, "footer placement rule");
   assert.equal(foot.decls.get("grid-column"), "2");
+  // #16300 P2: one footer row, not two, and the weather picks its own column count, so LIVE's order starts in the pane.
+  assert.equal(split.decls.get("grid-template"), "minmax(0, 1fr) auto / auto auto minmax(0, 1fr)");
+  assert.equal(foot.decls.get("grid-row"), "2", "the footnote and the credit share one row");
+  assert.equal(inSplit(".dh-split > .dh-footnote + [data-feed]").decls.get("grid-column"), "3", "the credit sits beside the footnote");
+  const wx = inner.find((r) => r.selector.trim() === ".dh-split-R .dh-wx-grid");
+  assert.equal(wx.decls.get("grid-template-columns"), "repeat(auto-fit, minmax(min(calc(6 * var(--fs-1)), 100%), 1fr))", "the weather is not forced into two columns");
 });
 
 test("#14168: driver chip parts are spaced by a gap and constructor H2H bars own a line", () => {

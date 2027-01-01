@@ -31,6 +31,7 @@ const Teams = (function () {
   // vanished. tests/unit/team-livery.test.mjs is the guard.
   // `carbon` and `bigmark` are not defaults: on a near-black car (Audi's cover,
   // Mercedes) both disappear from a race camera (tools/shot/shot.mjs --team).
+  const YEAR = 2026;   // the season LIST seats: move it with the line-up (RealRace's NO ENTRY rule reads it)
   const LIST = [
     {
       id: "mercedes", name: "Mercedes-AMG", short: "MER",
@@ -395,6 +396,6 @@ const Teams = (function () {
     };
   }
 
-  return { LIST, POINTS, TIER_V, DEFAULT_CUSTOM, byId: (id) => LIST.find((t) => t.id === id), isReal, sanitizeCustom, liveryEnumOk };
+  return { LIST, YEAR, POINTS, TIER_V, DEFAULT_CUSTOM, byId: (id) => LIST.find((t) => t.id === id), isReal, sanitizeCustom, liveryEnumOk };
 })();
 Object.freeze(Teams);

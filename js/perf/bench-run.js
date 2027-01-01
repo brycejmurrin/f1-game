@@ -35,15 +35,21 @@ const BenchRun = (function () {
     return ["base", ...order, "base"].map((variant) => Object.assign(
       race("monza", weather, tod, label + " · " + variants[variant]), { variant }));
   }
+  // COMPARE (#16430): one build's answer for tools/perf/bench-compare.mjs to hold against another's. One leg warms the
+  // phone and is thrown away; six equal legs follow, each long enough to even out the track.
+  function compareLegs() {
+    const leg = (label, extra) => Object.assign(race("monza", "dry", "default", label), { ms: 30000 }, extra);
+    return [leg("Warm-up (not counted)", { warmup: true }), ...[1, 2, 3, 4, 5, 6].map((i) => leg("Sample " + i))];
+  }
   const TESTS = [
     { id: "paths", label: "WEBGPU vs WEBGL2", legs: [gpu("webgpu"), gpu("webgl2"), gpu("webgl2"), gpu("webgpu")],
-      help: "three.js on both paths, alternating: WebGPU, WebGL2, WebGL2, WebGPU. The game reloads between legs. About 16 min." },
+      help: "three.js on both paths, alternating: WebGPU, WebGL2, WebGL2, WebGPU. The game reloads between legs. About 20 min." },
     { id: "graphics", label: "GRAPHICS CHECK", legs: [
       ...graphicsLegs("dry", "day", "Dry day", ["resolution", "mirror"]),
       ...graphicsLegs("rain", "night", "Wet night", ["mirror", "resolution"]),
     ], help: "Compare your current settings with lower resolution and with the rear-view mirror off. Eight short races reload between samples. Pause to cancel. About 8 min." },
     { id: "current", label: "THIS PATH", legs: [gpu(null)],
-      help: "GPU TEST once on the renderer you have now, plus race entry. About 5 min." },
+      help: "GPU TEST once on the renderer you have now, plus race entry. About 6 min." },
     { id: "races", label: "WEATHER & TRACKS", legs: [race("monza", "dry", "default", "Monza dry"), race("monza", "rain", "default", "Monza rain"),
       race("monza", "dry", "night", "Monza night"), race("singapore", "dry", "night", "Singapore night"), race("spa", "rain", "default", "Spa rain"),
       race("monaco", "dry", "default", "Monaco dry")],
@@ -56,10 +62,12 @@ const BenchRun = (function () {
       help: "One timed lap of Monza on WebGPU, then one on WebGL2. The game reloads between them. About 5 min." },
     { id: "livery", label: "LIVERY EDIT", legs: [{ kind: "livery", path: null, label: "Livery" }],
       help: "Paints a new livery in the GARAGE (colours, palette, finish, pattern, number font, sponsors, styles), saves it and fits two parts, timing every edit and counting GPU memory. Your garage is put back afterwards. About 2 min." },
+    { id: "compare", label: "COMPARE BUILDS", legs: compareLegs(),
+      help: "Six equal races after a warm-up, to tell a faster build from a slower one. Save the file, then run it again on the other build. About 8 min." },
   ];
   const READY_MS = 60000, COLD_MS = 300000, WARM_MS = 60000, RACE_MS = 20000, SETTLE_MS = 5000, LAP_MS = 240000;
 
-  // The longest test runs ~16 min; a "running" plan older than this was force-quit, not reloaded mid-leg.
+  // The longest test runs ~20 min; a "running" plan older than this was force-quit, not reloaded mid-leg.
   const STALE_PLAN_MS = 60 * 60 * 1000;
   let _G = null, _ui = null, _pick = "graphics", _busy = false, _stopping = false, _reloading = false, _hold = null;
   function r2(n) { return PerfSpans.r2(n); }
@@ -105,6 +113,19 @@ const BenchRun = (function () {
     return null;
   }
 
+  // What this page measures with (#16430): a leg reloads and can pick up a new build or another switch half way, so each
+  // leg stores its own. Switch names only, never other text from the address.
+  function madeWith() {
+    const get = (f) => { try { const v = f(); return v == null ? null : v; } catch (_) { return null; } };
+    const labs = get(() => [...new Set((new URLSearchParams(location.search).get("lab") || "").split(",").map((s) => s.trim()).filter(Boolean))]
+      .map((n) => (/^[A-Za-z0-9]{1,32}$/.test(n) ? n : "unlisted")).sort()) || [];
+    return { sha: get(() => document.querySelector('meta[name="apex-sha"]').content), labs, preset: get(() => GfxQuality.current()), field: null, mirror: null };
+  }
+  // The names of what changed between the legs that ran; empty for a run that measured one thing. Pure.
+  function mixedIn(legs) {
+    const made = legs.map((l) => l.made).filter(Boolean);
+    return ["sha", "labs", "preset", "field", "mirror"].filter((k) => new Set(made.filter((m) => m[k] != null || k === "sha").map((m) => JSON.stringify(m[k]))).size > 1);
+  }
   function stillRunning() { const p = load(); return !_stopping && !!(p && p.state === "running"); }
   // Screen Wake Lock: a hands-free run must not let the phone sleep. The browser drops the lock whenever the page hides,
   // so it is asked for again on visible and on every post-reload resume. Unsupported = silent; refused = one hint.
@@ -193,9 +214,16 @@ const BenchRun = (function () {
     try { leg.engine = document.getElementById("game").getAttribute("data-engine"); } catch (_) { leg.engine = null; }
     try { leg.fallbackWhy = sessionStorage.getItem("apex26.gfxFallbackWhy"); } catch (_) { leg.fallbackWhy = null; }
     if (!plan.facts) try { plan.facts = PhoneRecorder.liveEnv().facts(); } catch (_) { plan.facts = null; }
+    leg.made = madeWith();
     leg.state = "running"; save(plan);
     if (BC()) BC().legStart(leg, _G);
-    try { return await legBody(plan, leg); } finally { if (BC()) leg.capture = BC().legEnd(); }
+    try { return await legBody(plan, leg); } finally {
+      if (leg.kind !== "garage" && leg.kind !== "livery" && _G.cars && _G.cars.length) {   // the race's own grid; a race that never started has none
+        leg.made.field = _G.cars.length;
+        try { leg.made.mirror = MirrorPass.instance().mode(); } catch (_) { /* no mirror on this page */ }
+      }
+      if (BC()) leg.capture = BC().legEnd();
+    }
   }
   // A timed race under held quality: taken before the race starts, given back on finish, throw, or stop() (which ends _hold).
   async function heldLeg(fn, plan, leg) {
@@ -290,7 +318,7 @@ const BenchRun = (function () {
     const cold = await timedEntry(() => SoakRun.start({ track: leg.track, weather: leg.weather, tod: leg.tod, minutes: 2, cam: "helmet" }), COLD_MS);
     leg.entry = { cold };
     if (!cold.ok) { leg.state = "failed"; leg.reason = "race could not start"; return false; }
-    const st = leg.variant ? await graphicsSample(leg) : await measure(RACE_MS, SETTLE_MS, drawn());
+    const st = leg.variant ? await graphicsSample(leg) : await measure(leg.ms || RACE_MS, SETTLE_MS, drawn());
     const alive = SoakRun.active(), why = alive ? null : (SoakRun.status() || {}).reason;
     try { if (alive) SoakRun.stop("bench"); } catch (_) { /* soak gone */ }
     if (!stillRunning()) return "aborted";
@@ -503,6 +531,7 @@ const BenchRun = (function () {
     wakeRelease();
     plan.state = state; plan.finishedAt = new Date().toISOString(); plan.show = reloadAfter;
     plan.summary = BenchSummary.summarize(plan.legs); plan.scenes = BenchSummary.scenes(plan.legs);
+    const mixed = mixedIn(plan.legs); if (mixed.length) plan.mixed = mixed;
     if (plan.test === "graphics" && state === "complete") plan.advice = BenchSummary.graphicsAdvice(plan.legs);
     if (BC()) plan.capture = BC().budget(plan);
     try { await endRecorders(plan.recorders, plan.restore); } catch (err) { log("recorders restore failed: " + ((err && err.message) || err)); }
@@ -601,6 +630,21 @@ const BenchRun = (function () {
     row("legs", (o) => v(o.legs));
     return rows;
   }
+  // What the results page says about how the run was made: a mixed run first, then the build and its switches, then
+  // each GPU TEST's headroom where the screen hid the fill slope. Pure.
+  function madeNotes(plan) {
+    const out = [], WORD = { sha: "the build", labs: "the test switches", preset: "the graphics preset", field: "the number of cars", mirror: "the mirror setting" };
+    const legs = plan.legs || [], made = legs.map((l) => l.made).filter(Boolean);
+    if (plan.mixed) out.push("Mixed run: " + plan.mixed.map((k) => WORD[k] || k).join(" and ") + " changed between legs. Do not compare it with another run.");
+    const one = (k) => [...new Set(made.map((m) => (k === "sha" ? String(m.sha || "unknown").slice(0, 8) : m.labs.join(", ") || "none")))].join(" / ");
+    if (made.length) out.push("Build " + one("sha") + " · test switches: " + one("labs"));
+    legs.forEach((l) => {
+      const g = l.gpuTest, h = g && g.headroom;
+      if (!h || h.score === null) return;
+      out.push(l.label + ": " + (g.fill && g.fill.limited ? g.fill.limited + ", " : "") + "headroom " + (h.atLeast ? "at least " : "") + h.score + " megapixels");
+    });
+    return out;
+  }
   function summaryTable(sum) {
     const t = el("table"); t.setAttribute("aria-label", "Benchmark results, medians per phase");
     const head = el("tr"); head.appendChild(el("th", null, "PHASE"));
@@ -638,6 +682,7 @@ const BenchRun = (function () {
     if (hasSum || hasScenes) {
       body.appendChild(el("p", "adv-help", "Last run: " + plan.test + " · " + plan.state + " · " + String(plan.finishedAt || "").slice(0, 16).replace("T", " ") + " UTC"));
       if (plan.legs.some((l) => l.kind === "race" || l.kind === "lap" || l.kind === "gpu")) body.appendChild(el("p", "adv-help", "FPS and frame intervals count frames drawn by the game. They include the selected frame-rate cap: at 30 every frame reads as over budget, at 45 many do."));
+      madeNotes(plan).forEach((t) => body.appendChild(el("p", "adv-help", t)));
       if (plan.advice) body.appendChild(el("p", "adv-help", plan.advice));
       if (hasSum) { const wrap = el("div"); wrap.style.overflowX = "auto"; wrap.id = "bench-summary"; wrap.appendChild(summaryTable(plan.summary)); body.appendChild(wrap); }
       if (hasScenes) { const wrap = el("div"); wrap.style.overflowX = "auto"; wrap.id = "bench-scenes"; wrap.appendChild(scenesTable(plan.scenes)); body.appendChild(wrap); }
@@ -692,10 +737,10 @@ const BenchRun = (function () {
   // open / close / stillRunning / resultText stay module-local (mount, resume, paint);
   // KEY stays — tools/perf/devicefarm-*.mjs reads BenchRun.KEY across reloads.
   return {
-    KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs, summaryRows,
+    KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs, summaryRows, mixedIn, madeNotes,
     create(G) {
       _G = G;
-      try { GpuTestRun.locate(() => ({ s: _G.player.s, total: _G.track.total, paused: !!_G.paused })); } catch (_) { /* no GPU TEST on this page */ }   // the car's place on the lap (#15635 M10)
+      try { GpuTestRun.locate(() => ({ s: _G.player.s, total: _G.track.total, paused: !!_G.paused }), () => document.getElementById("game")); } catch (_) { /* no GPU TEST on this page */ }   // the car's place on the lap (#15635 M10)
       const activeGraphics = () => { const p = load(); return p && p.test === "graphics" && p.state === "running"; };
       try {
         const pause = document.getElementById("pausebtn");
