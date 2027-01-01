@@ -71,7 +71,7 @@ each door belongs to is `DESTINATION_GROUPS` in `js/ui/title-menu.js`, and
 
 | Row | Doors (button id) | Destination |
 |---|---|---|
-| `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily`, `#mb-evening`, `#mb-weekly` | Career slot picker; the saved career hub / Daily / last picker; today's Daily time trial; the evening run and weekly cup time trials |
+| `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily`, `#mb-evening`, `#mb-weekly` | Career slot picker; the saved career hub / Daily / last time trial, started at once / last picker; today's Daily time trial; the evening run and weekly cup time trials |
 | `#menu-primary` (Play) | `#mb-race`, `#mb-tt`, `#mb-vs`, `#mb-season`, `#mb-practice` | One GP, time trial, friend lobby, championship, practice goals |
 | `#menu-garage` | `#mb-garage` | Car setup/customisation |
 | `#menu-explore` (Watch & Explore) | `#mb-watch`, `#mb-data`, `#mb-learn` | WATCH & DRIVE in Data Hub, Data Hub, on-demand lesson dialog |

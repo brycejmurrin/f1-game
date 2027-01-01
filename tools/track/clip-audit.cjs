@@ -47,8 +47,15 @@ if (require.main === module && process.argv.slice(2).some((a) => a === "--help" 
 }
 // An unknown flag (`--gat`) used to be dropped from the ids and the run exited 0 unchecked (#11423).
 const KNOWN_FLAGS = ["--adj", "--all", "--baseline", "--depth", "--dump", "--gate", "--json", "--lower", "--why"];
+// Only these take a value. `--gate=true` must be refused: the on/off flags are read by exact match, so it would run ungated.
+const VALUE_FLAGS = ["--adj", "--baseline", "--depth"];
 if (require.main === module) {
-  const bad = process.argv.slice(2).filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a));
+  const bad = process.argv.slice(2).filter((a) => {
+    if (a === "--" || !a.startsWith("-") || a === "-") return false;
+    if (!a.startsWith("--")) return a !== "-h";
+    const eq = a.indexOf("=");
+    return eq < 0 ? !KNOWN_FLAGS.includes(a) : !VALUE_FLAGS.includes(a.slice(0, eq));
+  });
   if (bad.length) { console.error(`clip-audit: unknown flag(s) ${bad.join(" ")}`); process.exit(2); }
 }
 const { buildContext, shipped, siteOf, primKey } = require("../lib/track-build-vm.cjs");
@@ -259,11 +266,11 @@ function run(id, opt, env) {
 const args = process.argv.slice(2);
 // Node >= 22.12 can require() the ESM helper (engines: >=22; CI runs Node 22).
 const { argReader } = require("../lib/cli-args.mjs");
-const argRaw = argReader(args, { eq: false, stop: "" });   // space form only, any next token is the value (as before)
+const argRaw = argReader(args, { eq: true, emptyEq: "empty", stop: "" });
 // A non-number used to become NaN, and every `depth < NaN` / `<= NaN` is false, so nothing was filtered (#11423).
 const num = (name, def) => {
   const v = argRaw(name);
-  if (v === undefined) return def;
+  if (v === undefined && !args.includes(name)) return def;
   const n = Number(v);
   if (v === "" || !Number.isFinite(n) || n < 0) {
     console.error(`clip-audit: ${name} needs a non-negative number, got ${JSON.stringify(v)}`);
@@ -280,9 +287,14 @@ const dump = args.includes("--dump");
 // BELOW the cap drop to the measurement; a row at or above its cap is left
 // alone (growth is --gate's business, never a raise), so it is idempotent.
 const lower = args.includes("--lower");
-const baselineArg = args.indexOf("--baseline");
-const BASELINE_FILE = baselineArg >= 0 && args[baselineArg + 1]
-  ? require("node:path").resolve(args[baselineArg + 1]) : require("node:path").join(__dirname, "clip-baseline.json");
+const baselineVal = argRaw("--baseline");
+const baselineGiven = args.some((a) => a === "--baseline" || a.startsWith("--baseline="));
+if (baselineGiven && !baselineVal) {
+  console.error("clip-audit: --baseline needs a file path");
+  process.exit(2);
+}
+const BASELINE_FILE = baselineVal
+  ? require("node:path").resolve(baselineVal) : require("node:path").join(__dirname, "clip-baseline.json");
 
 // Per-circuit SEVERE spot caps. Same semantics as tests/specs/props-over-road.spec.js:
 // a circuit NOT in this map must read 0, and a capped circuit fails when its

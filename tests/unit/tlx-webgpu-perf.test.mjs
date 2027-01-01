@@ -220,6 +220,15 @@ function shadowChunkCaster(shadowSys, chunkedSys, merge, csmIndexSlot = false) {
     `return { ${body.trim().replace(/,\s*$/, "")} }.castShadowChunked;`)(shadowSys, chunkedSys, merge, { __tlx: true, geo: null }, csmIndexSlot);
 }
 
+// #16331 P1 — same lift pattern as shadowChunkCaster: the gfx forwarders must stay wired to shadowSys.
+function shadowCarCaster(shadowSys) {
+  const TLX = read("js/render/three/tlx.js");
+  const at = TLX.indexOf("castShadow(mesh, model) {");
+  assert.ok(at > 0, "castShadow(mesh, model) forwarder is where the test expects it");
+  const body = TLX.slice(at, TLX.indexOf("// reach =", at)).trim().replace(/,\s*$/, "");
+  return new Function("shadowSys", `return { ${body} };`)(shadowSys);
+}
+
 test("W3: castShadowChunked casts the visible chunks as one merged caster, with the per-chunk path as fallback", () => {
   // Lift the method over stubs: the real chunk system, a counting shadow system.
   const sys = chunkedSys(), mesh = record(10);
@@ -234,6 +243,18 @@ test("W3: castShadowChunked casts the visible chunks as one merged caster, with 
   casts.length = 0;
   shadowChunkCaster(shadowSys, chunked, false)(mesh, null, null);
   assert.equal(casts.length, 10, "apex26.tlxChunkMerge=0: a caster per chunk, as before");
+});
+
+test("#16331 P1: the default gfx castShadow forwards each car mesh and model into the shadow map pass", () => {
+  const got = [];
+  const shadowSys = { castShadow(mesh, model) { got.push({ mesh, model }); }, primeCarCasters: () => 1 };
+  const { castShadow, primeCast } = shadowCarCaster(shadowSys);
+  const mesh = { draw: "car-mesh" }, model = { matrix: "car-model" };
+  castShadow(mesh, model);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].mesh, mesh);
+  assert.equal(got[0].model, model);
+  assert.equal(primeCast([mesh]), 1);
 });
 
 test("W3: the sun pass casts monza's 72 m cells, never dropping a triangle with a corner in the light box (#15631)", () => {
@@ -430,6 +451,24 @@ test("W5: a clear sky and no exhaust haze leave the frame-varying time uniforms 
   h.present({ ...opts, haze: { u: 0.5, v: 0.5, str: 1 } });
   assert.equal(h.P.godray.U.time.value, 5, "clouds: the march reads the current time");
   assert.equal(h.P.composite.U.hazeTime.value, 5, "haze: the plume reads the current time");
+});
+
+test("#16331 P2: present exposure and grade strength reach the composite uniforms on the default renderer", async (t) => {
+  const h = await postRig(t);
+  const opts = { ssao: 0, contact: 0, godray: 0, bloom: 0.5, reflect: 0, carReflect: 0, mist: 0,
+    threshold: 0.9, exposure: 1.3, grade: { str: 0.6 } };
+  h.present(opts);
+  assert.equal(h.P.composite.U.exposure.value, 1.3);
+  assert.equal(h.P.composite.U.gradeStr.value, 0.6);
+});
+
+test("#16331 P3: a live bloom chain copies the bright-pass threshold from present opts", async (t) => {
+  const h = await postRig(t);
+  const opts = { ssao: 0, contact: 0, godray: 0, bloom: 0.5, reflect: 0, carReflect: 0, mist: 0,
+    threshold: 0.9, exposure: 1.3, grade: { str: 0.6 } };
+  h.present(opts);
+  assert.ok(h.P.bright, "bloom>0 runs the bright pass in postRig");
+  assert.equal(h.P.bright.U.threshold.value, 0.9);
 });
 
 // Every render pipeline three builds from here on, named by material: the backend call itself.

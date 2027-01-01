@@ -394,6 +394,8 @@ function noteLastSession(session) {
     trackId: G.track.def.id,
     trackName: G.track.def.name,
     session: session === "tt" ? "tt" : "race",
+    // The run's best lap, for CONTINUE. An event (Daily, Weekly Cup) sets its own rules, so its lap is not free play's.
+    time: session === "tt" && !G.daily?.current?.() ? G.player?.best : null,
     flow: G.flow || "gp",
   });
 }

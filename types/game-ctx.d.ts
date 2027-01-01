@@ -171,8 +171,7 @@ interface StoreApi {
 
 /** The narrow port a LEARN drill's begin() and guide() get from its host (js/learn-drills/registry.js, #6920 U4.1),
     never all of G and no new G member. startRace/goRolling/announce/store are GameCtx's; retry is the host's RETRY
-    (the result card down, a fresh run, then the coach's RETRY LAP that game.js hands the host: G.coach's type has no
-    retry); physState is the host's read of the player's car (DrillRegistry.physOf: __apex.physState()'s drill fields,
+    (the result card down, a fresh run, then the coach's RETRY LAP that game.js hands the host); physState is the host's read of the player's car (DrillRegistry.physOf: __apex.physState()'s drill fields,
     no LAZY_AGENT needed, #7342); variant is the variant being run (rerun() moves it). */
 interface DrillPort extends Pick<GameCtx, "startRace" | "goRolling" | "store"> {
   retry(): boolean;
@@ -359,23 +358,27 @@ interface PitSession {
   limit(): number;
   inLane(c: CarState): boolean;
   onClosedLane(c: CarState): boolean;
-  inWindow(c: CarState): boolean;
   /** Arm (or cancel) the stop; omit `on` to toggle. */
   arm(c: CarState, on?: boolean): boolean;
   update(c: CarState, dt: number): void;
   reset(c: CarState): void;
   info(c?: CarState): Record<string, unknown> | null;
-  setNext(c: CarState, record: unknown): void;
-  estimate(c: CarState): { lossS: number; gapS: number | null } | null;
+  held(c: CarState): boolean;
+  clearArm(c: CarState): void;
+  estimate(c: CarState): { lossS: number; gapS: number | null; marginS: number | null; caution: boolean; estimated: boolean } | null;
   /** The lane's net cost in seconds at racing speed (the STRATEGY row's figure). */
   lossS(): number;
   /** Added stop time when a player changes parts or setup during pit work. */
   readonly workS: number;
   canWork(c: CarState): boolean;
+  addWork(c: CarState): number;
   /** `stated`: the arc the forecast's stated onsets describe (RaceEngineer.statedArc), priced in place of the true one. */
   recommendedTread(c: CarState, stated?: { arc: { from: string; to: string; w0: number; dur: number }; onset: number; now: number }): number;
+  pickFor(c: CarState): Record<string, unknown> | null;
+  nextFor(c: CarState): Record<string, unknown> | null;
+  twoCompoundApplies(): boolean;
   choices(c: CarState): Array<{ id: string; code: string }>;
-  selectNext(c: CarState, id: string): boolean;
+  selectNext(c: CarState | null, id?: string | null): boolean;
   serviceCar(c: CarState): void;
 }
 /** The session-bound half of TyreModel — TyreModel.create(env)'s return. */
@@ -409,6 +412,71 @@ interface SetupTrialLaunch {
 /** "manual" | "auto" — the ACTIVE AERO race setting. */
 type AeroMode = string;
 
+/** SimState snapshot captured/restored for driving-coach checkpoints and DrillFork. */
+interface CoachWorld { v: number; parts: Record<string, unknown>; }
+
+/** RaceInsights.create(G) surface exposed via coach.insights (js/race/race-insights.js). */
+interface CoachInsights {
+  update(c: CarState | null): void;
+  _scratch(): Record<string, unknown>;
+  reset(): void;
+  event(kind: string, text: string): void;
+  settle(): Record<string, unknown>[];
+  startDrill(mode: string): boolean;
+  forecast(): Record<string, unknown> | null;
+  network(): Record<string, unknown> | null;
+  summary(): Record<string, unknown>;
+  mastery(mode: string): { best: number; completed: number } | null;
+  debrief(): Array<{ kind: string; label: string; count: number; laps: number[]; goal: string | null }>;
+  wentWell(c: CarState | null, place: number): string | null;
+  journal(): Record<string, unknown>[];
+  attempts(mode: string): Record<string, unknown>[];
+  brakingRef(): string;
+}
+
+/** DrivingCoach.create(G) façade (js/race/driving-coach-boot.js), forwarding to
+    DrivingCoachBody (js/race/driving-coach.js). `downloadTrace` stays bound internally
+    to #pm-driving-trace; `insights` is null until DrivingCoachBody loads. */
+interface CoachApi {
+  update(dt: number): void;
+  status(): Record<string, unknown> | null;
+  feedback(): Record<string, unknown>;
+  advice(c: CarState): string;
+  beginSetupTrial(): boolean;
+  mark(o?: { drill?: false; recover?: boolean }): boolean;
+  mark(o: { drill: true; recover?: boolean }): boolean | Record<string, unknown> | null;
+  mark(o?: { drill?: boolean; recover?: boolean }): boolean | Record<string, unknown> | null;
+  retry(o?: { drill?: boolean }): boolean;
+  rewind(): boolean;
+  releasePracticeWorlds(): void;
+  reset(): void;
+  toggle(): boolean;
+  paint(): void;
+  armPractice(): boolean;
+  canArm(): boolean;
+  practiceGoal(): string;
+  setPracticeGoal(id: string): boolean;
+  canPractice(): boolean;
+  rewindReady(): boolean;
+  practiceActive(): boolean;
+  isEnabled(): boolean;
+  trace(): Record<string, unknown>[];
+  readonly insights: CoachInsights | null;
+  captureWorld(): CoachWorld | null;
+  restoreWorld(w: CoachWorld, o?: { exact?: boolean }): boolean;
+}
+
+/** Optional friend-room descriptor passed to G.startRace(). */
+interface RaceStartRoom {
+  friend?: boolean;
+  grid?: readonly string[] | null;
+  held?: boolean;
+  live?: () => boolean;
+}
+
+/** Promise returned by SessionEntry.begin() via RaceEntryProfile.runSession(). */
+type RaceStartRequest = Promise<unknown> & { outcome: Promise<unknown> };
+
 // ══ The façade ═══════════════════════════════════════════════════════════════
 
 /** The one object js/game.js hands to every extracted module. Member order and
@@ -436,13 +504,13 @@ interface GameCtx {
   flow: FlowMode;
   session: SessionMode;
   /** Read-through to js/career/career.js — one copy, never a stale mirror. */
-  readonly career: CareerSave;
+  readonly career: CareerSave | null;
   readonly careerSettlement: CareerSettlement | null;
   readonly openCareer: () => void;
   readonly openCareerSlots: () => void;
   readonly openTimeTrialPicker: (request: { kind: "daily"; day?: string; mode?: "standard" | "open" } | { kind: "lap"; track: string }) => void;
   readonly closeSettings: () => void;
-  readonly openWatchPhoto: () => boolean;
+  readonly openWatchPhoto: (trigger?: Element | null) => boolean | Promise<boolean>;
   seasonMode: boolean;
   ttNewRecord: boolean;
   readonly ttSessionTs: number;
@@ -490,7 +558,7 @@ interface GameCtx {
   readonly realRace: { status(): { active: boolean; watch?: boolean }; isWatch(): boolean; isActive(): boolean; owns(car: CarState): boolean };
   readonly records: { key(): string | null; current(): string; config(): Record<string, unknown>; invalidate(): void; prepareDaily(): void; restoreDaily(): void; board(id: string): TTBoardRow[]; acceptedBest(): number; acceptedNewRecord(): boolean; acceptedPriorBest(): number; matchesContext(context: string | null): boolean };
   /** captureWorld / restoreWorld: the rewind's SimState world, for DrillFork (#6559 B2); `exact` is a branch replay. */
-  readonly coach: { status(): Record<string, unknown> | null; feedback(): Record<string, unknown>; practiceActive(): boolean; practiceGoal(): string; setPracticeGoal(id: string): boolean; captureWorld(): { v: number; parts: Record<string, unknown> } | null; restoreWorld(w: { v: number; parts: Record<string, unknown> }, o?: { exact?: boolean }): boolean };
+  readonly coach: CoachApi;
   readonly openCoachDetails: () => void;
   /**
    * The radio's VOICE — js/audio/radio-voice.js. Always an object: create()
@@ -598,7 +666,7 @@ interface GameCtx {
   /** Owner commands. clearRaceControl: raceCtl.reset() plus the red-flag order, SimState's "raceControl" part clear (js/core/sim-state.js). */
   readonly cmd: { setState(next: GameState, why?: string): void; pause(v: boolean, why?: string): void; clearRaceControl(): void };
   /** Agent control: the only writers of frozen / skyViewOverride, plus park and a camera snap. */
-  readonly agentCtl: { freeze(v: boolean): boolean; park(minRaceT: number): void; setSkyOverride(o: SkyViewOverride | null): void; snapCam(paint?: boolean): void };
+  readonly agentCtl: { freeze(v: boolean): boolean; park(minRaceT: number): void; setSkyOverride(o: SkyViewOverride | null): void; snapCam(paint?: boolean | number): void };
   trackIdx: number;
   ttLaps: number[];
   weatherArc: WeatherArc | null;
@@ -725,12 +793,12 @@ interface GameCtx {
    * can already be held by something higher. A caller that spends state on the
    * line (a cooldown, a wear step) must spend it only on true.
    */
-  readonly announce: (msg: string, dur?: number, kind?: string, still?: () => boolean) => boolean;
+  readonly announce: (msg: string, dur?: number, kind?: string, still?: () => boolean, quiet?: boolean) => boolean;
   readonly applyCaution: (d: unknown) => boolean;
   readonly camVantage: (mode: number, s: number, x: number, spd: number, now: number, extra?: Opaque) => CamVantage;
   /** The interpolated pose a car is drawn at this frame (pooled; read it at once): the TV director's subject. */
   readonly camPoseOf: (c: CarState) => { s: number; x: number; carPos: number[] | null; carHead: number };
-  readonly endRace: (forcedOrder?: CarState[]) => void;
+  readonly endRace: (forcedOrder?: CarState[], quitting?: boolean) => void;
   readonly gridUp: (preOrder?: CarState[]) => void;
   readonly gripMult: (c?: any) => number;
   readonly isErsDeploying: (c: CarState) => boolean;
@@ -778,9 +846,9 @@ interface GameCtx {
   readonly setTimeOfDay: (tod?: TimeOfDay, opt?: { defer?: boolean }) => TimeOfDay;
   /** Live weather (read with no arg, write with w). Same path as __apex.weather(). */
   readonly weather: (w?: Weather) => Weather;
-  readonly snapGameCam: (paint?: number | true) => void;
+  readonly snapGameCam: (paint?: boolean | number) => void;
   readonly setCarRole: (c: CarState, human: boolean, local: boolean) => void;
-  readonly modsFor: (team: TeamDef, setup: PartsSetup) => CarMods;
+  readonly modsFor: (team: TeamDef, setup: PartsSetup, tune?: unknown) => CarMods;
   /** Stable cross-peer car identity: teamIndex*2 + seat, or -1. */
   readonly wireId: (c: CarState) => number;
   /** UI SIZE / HUD SIZE — see __apex.uiScale. */
@@ -828,7 +896,7 @@ interface GameCtx {
   /** The host's arc plan ({ to, dur }) or, solo, the seed-derived one; null when not changeable. */
   wxArcPlan: { to: Weather; dur: number } | null;
   readonly openGarageFrom: (from?: string) => void;
-  readonly startRace: (room?: { friend: true; grid?: readonly string[] }) => void;
+  readonly startRace: (room?: RaceStartRoom) => RaceStartRequest;
   /** The pre-race screen (card, flyby, announcer) before `go` — js/race/real-race.js routes the Data Hub's JUMP IN through it. */
   readonly raceIntro: (go: () => void) => void;
   readonly startWeatherArc: (from: Weather, to: Weather, dur?: number) => void;
