@@ -384,7 +384,7 @@ test("#5657 SIGN CONTRACT on a changed offer still says the offer changed", () =
 });
 
 function refusingCareer() {
-  return { inCareer: () => true, data: () => ({ flavour: "myteam" }), identityValue: (k, d) => d, setIdentityValue: () => false };
+  return { inCareer: () => true, data: () => ({ flavour: "myteam" }), identityValue: (k, d) => d, setIdentityValues: () => false };
 }
 
 test("#5657 MY TEAM SAVE refused by the career: the dialog stays open and nothing is applied", () => {
@@ -397,16 +397,20 @@ test("#5657 MY TEAM SAVE refused by the career: the dialog stays open and nothin
   assert.deepEqual(said, ["TEAM NOT SAVED"]);
 });
 
-test("#5657 CLEAR LOGO refused by the career: the logo is not cleared on the car", () => {
+test("#5657 CLEAR LOGO refused by the career: SAVE keeps the dialog, and BACK puts the stored logo back on the car", () => {
   const logos = [], said = [];
-  const { ct, $ } = customTeamDialog(null, {
-    sandbox: { Career: refusingCareer(), LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
+  const { ct, $, els } = customTeamDialog(null, {
+    sandbox: { Career: { ...refusingCareer(), identityValue: (k, d) => (k === "customLogo" ? "STORED" : d) },
+      LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
     announce: (m) => said.push(m) });
   ct.openCustomize();
   logos.length = 0;
   $("cz-logo-clear").onclick();
-  assert.deepEqual(logos, [], "applyCustomLogo must not run for an edit the save refused");
+  $("cz-save").onclick();
   assert.deepEqual(said, ["TEAM NOT SAVED"]);
+  assert.equal(els.customize.hidden, false, "the dialog keeps the edit");
+  $("cz-cancel").onclick();
+  assert.deepEqual(logos.at(-1), ["custom", "STORED"]);
 });
 
 /* ── #9463: one SAVE, one syncCustomTeam (invalidateCustomMeshCaches runs once per sync) ── */
@@ -417,7 +421,7 @@ function myTeamCareer() {
   return {
     inCareer: () => true, data: () => ({ flavour: "myteam" }),
     identityValue: (k, d) => (k === "customTeam" && saved ? saved : d),
-    setIdentityValue: (k, v) => { saved = v; ++rev; for (const fn of listeners) fn(); return true; },
+    setIdentityValues: (v) => { saved = v.customTeam; ++rev; for (const fn of listeners) fn(); return true; },
     onIdentityChange: (fn) => listeners.push(fn), identityRevision: () => rev,
   };
 }
@@ -636,6 +640,50 @@ function uploadEmblem(h) {
   };
   $("cz-logofile").dispatchEvent({ type: "change", target: { files: [{}], value: "" } });
 }
+
+const EMB = "data:image/png;base64,EMB";
+test("#16436 m1: CLEAR or UPLOAD, then BACK, leaves the stored logo alone, on the car too", () => {
+  for (const edit of ["clear", "upload"]) {
+    const h = ctDialog(TEAM("Ours", {}));
+    h.store.set("customLogo", "STORED");
+    h.ct.openCustomize();
+    if (edit === "clear") h.$("cz-logo-clear").onclick(); else uploadEmblem(h);
+    assert.equal(h.sb.LiveryTex.logos.custom, edit === "clear" ? undefined : EMB, edit + " shows in the preview");
+    assert.equal(h.store.get("customLogo", null), "STORED", edit + " writes nothing before SAVE");
+    h.$("cz-cancel").onclick();
+    assert.equal(h.store.get("customLogo", null), "STORED", edit + " then BACK");
+    assert.equal(h.sb.LiveryTex.logos.custom, "STORED", edit + " then BACK: the car wears the stored logo");
+    h.ct.openCustomize(); h.$("cz-save").onclick();
+    assert.equal(h.store.get("customLogo", null), "STORED", "a later SAVE does not replay the dropped edit");
+  }
+});
+
+test("#16436 m1: SAVE keeps a cleared and an uploaded logo", () => {
+  for (const [edit, want] of [["clear", null], ["upload", EMB]]) {
+    const h = ctDialog(TEAM("Ours", {}));
+    h.store.set("customLogo", "STORED");
+    h.ct.openCustomize();
+    if (edit === "clear") h.$("cz-logo-clear").onclick(); else uploadEmblem(h);
+    h.$("cz-save").onclick();
+    assert.equal(h.store.get("customLogo", null), want, edit);
+    assert.equal(h.sb.LiveryTex.logos.custom, want ?? undefined, edit + ": the car matches the save");
+    assert.equal(h.els.customize.hidden, true);
+  }
+});
+
+test("#16436 m1: an upload still decoding when BACK is pressed never lands", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.store.set("customLogo", "STORED");
+  h.ct.openCustomize();
+  let reader;
+  h.sb.FileReader = class { constructor() { reader = this; } readAsDataURL() { this.result = "data:x"; } };
+  h.sb.Image = class { set src(_) { this.width = 64; this.height = 64; this.onload(); } };
+  h.$("cz-logofile").dispatchEvent({ type: "change", target: { files: [{}], value: "" } });
+  h.$("cz-cancel").onclick();
+  reader.onload();
+  assert.equal(h.store.get("customLogo", null), "STORED");
+  assert.equal(h.sb.LiveryTex.logos.custom, undefined, "the late decode reaches no car");
+});
 
 test("#13012 m1 a normal emblem file still yields a PNG data URL at most 384 px on its long side", () => {
   const h = ctDialog(TEAM("Ours", {}));

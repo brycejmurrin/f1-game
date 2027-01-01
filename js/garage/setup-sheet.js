@@ -2017,6 +2017,9 @@ if (typeof MutationObserver === "function") {
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !csLivCreating || e.repeat || !G.setupPreviewOn || $("cs-cam-panel")?.hidden === false
       || document.querySelector("dialog[open], dialog.screen:not([hidden])")) return;
+  // On another tab the editor is off screen: bring it forward, or the door asks on a hidden BACK
+  // and the next back swipe throws the paint away (#16436).
+  if (csActiveCat !== "livery" && csLivDirty?.()) activateCsCat("livery", false);
   const control = document.querySelector("#carsetup .cs-liv-ed-cancel");
   if (!control) return;
   e.preventDefault();
@@ -2040,6 +2043,7 @@ window.addEventListener("keydown", (e) => {
         armedDraft = csLivDraft;
         button.dataset.label = button.textContent;
         G.armConfirm(button, "DISCARD EDITS?", () => {});
+        activateCsCat("livery", false);   // the question is about the paint: show it
       } else if (button.dataset.armed) disarm();
     }, true);
   }
