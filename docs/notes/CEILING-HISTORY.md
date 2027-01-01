@@ -1,8 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-31 — PR #<n> (cursor/track-designer-message-16203): Track Designer title door failure announce (#16203 U1)
+## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): Track Designer title door failure notice (#16203 U1)
 
-`(tree) eagerCodeBytes` 4171403 → **4171651** (+248). Shrink vs first draft (+370): title-door announce via `okSay`/`say("COULD NOT OPEN TRACK DESIGNER")` in `js/editor/custom-tracks.js` (#16203 U1).
+`(tree) eagerCodeBytes` 4171403 → **4172486** (+1083). Title-door load failure shows on `#mb-designer` via `doorTip` / `sameOwner` (not the race `#announce` card under `#overlay`); TAP TO RETRY copy (#16203 U1).
+Fragment: `ratchets.d/cursor--track-designer-message-16203.json`.
+
+## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): doorTip visibility fragment bump
+
+`(tree) eagerCodeBytes` 4171651 → **4172486** (+835). Fragment delta after `doorTip` + door onclick guards (#16203 U1).
 Fragment: `ratchets.d/cursor--track-designer-message-16203.json`.
 
 ## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once

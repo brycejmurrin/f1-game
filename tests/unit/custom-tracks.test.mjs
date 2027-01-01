@@ -845,34 +845,86 @@ test("CustomTracks export surface omits unused isCustom (#7317 row 10)", () => {
   assert.equal("isCustom" in C, false);
 });
 
-test("a failed TRACK DESIGNER open from the title is announced and retries (#16203 U1)", async () => {
+function titleDoorDom(ctx) {
+  const dom = makeDom();
+  const door = dom.makeElement("button", "mb-designer");
+  door.textContent = "TRACK DESIGNER";
+  dom.body.appendChild(door);
+  door.ownerDocument = dom.document;
+  if (ctx) ctx.document = dom.document;
+  return door;
+}
+
+test("a failed TRACK DESIGNER open from the title shows on the door and retries (#16203 U1)", async () => {
   const b = boot(), said = [], opened = [];
   let calls = 0;
   b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  b.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
   b.ctx.TrackDesigner = { init() {}, open: () => opened.push(1) };
-  const door = {};
+  const door = titleDoorDom(b.ctx);
   b.C.create({ announce: (msg) => { said.push(msg); } }, {
     door,
     load: () => { calls++; return calls === 1 ? Promise.resolve(false) : Promise.resolve(true); },
   });
   await door.onclick();
-  assert.deepEqual(said, ["COULD NOT OPEN TRACK DESIGNER"]);
+  assert.deepEqual(said, [], "title failure is on the door, not the race announce card");
+  assert.equal(door.querySelector("[data-td-fail]")?.textContent, "COULD NOT OPEN — TAP TO RETRY");
   assert.deepEqual(opened, []);
   await door.onclick();
   assert.equal(calls, 2);
   assert.deepEqual(opened, [1]);
+  assert.equal(door.querySelector("[data-td-fail]")?.hidden, true, "cleared after a successful open");
 
   const b2 = boot(), said2 = [];
   let c2 = 0;
-  const door2 = {};
+  const door2 = titleDoorDom(b2.ctx);
   b2.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  b2.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
   b2.ctx.TrackDesigner = { init() {}, open: () => {} };
   b2.C.create({ announce: (m) => said2.push(m) }, {
     door: door2,
     load: () => (++c2 === 1 ? Promise.reject(new Error("net")) : Promise.resolve(true)),
   });
   await door2.onclick();
-  assert.deepEqual(said2, ["COULD NOT OPEN TRACK DESIGNER"]);
+  assert.deepEqual(said2, []);
+  assert.equal(door2.querySelector("[data-td-fail]")?.textContent, "COULD NOT OPEN — TAP TO RETRY");
+});
+
+test("title designer failure stays visible when cinematic camera would drop info announces (#16203 U1)", async () => {
+  const b = boot(), said = [];
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  b.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
+  b.ctx.TrackDesigner = { init() {}, open: () => {} };
+  const door = titleDoorDom(b.ctx);
+  b.C.create({
+    announce: (msg, _dur, kind) => { said.push(kind); return kind === "info" ? false : true; },
+    camModes: () => [{ id: "cinematic" }],
+    camMode: () => 0,
+    hudProfile: () => "cockpit",
+  }, { door, load: () => Promise.resolve(false) });
+  await door.onclick();
+  assert.deepEqual(said, [], "announce is not used on the title door");
+  assert.equal(door.querySelector("[data-td-fail]")?.textContent, "COULD NOT OPEN — TAP TO RETRY");
+});
+
+test("a cancelled title designer load stays silent (#16203 U1)", async () => {
+  const b = boot(), said = [];
+  let release;
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  b.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
+  b.ctx.TrackDesigner = { init() {}, open: () => {} };
+  const door = titleDoorDom(b.ctx);
+  const listeners = b.ctx.document._listeners;
+  b.C.create({ announce: (msg) => said.push(msg) }, {
+    door,
+    load: () => new Promise((resolve) => { release = resolve; }),
+  });
+  const pending = door.onclick();
+  for (const fn of [...(listeners.get("keydown") || [])]) fn.call(b.ctx.document, { type: "keydown", key: "Escape" });
+  release(false);
+  await pending;
+  assert.deepEqual(said, []);
+  assert.equal(door.querySelector("[data-td-fail]"), null);
 });
 
 test("delayed title designer respects newer navigation, race ownership and repeated taps", async () => {
