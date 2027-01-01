@@ -21,11 +21,12 @@ function load(saved = null) {
   for (const v of ['cut', 'left', 'right']) add(angle, 'option').value = v;
   row('ga-crew-in', 'select'); row('ga-fov', 'input'); add(row('ga-speed', 'select'), 'option').value = '1'; row('ga-crew-out', 'select');
   const foot = add(doc.getElementById('garrival-inner'), 'div');
-  for (const id of ['ga-preview-in', 'ga-preview-out', 'ga-reset']) add(foot, 'button', id);
+  for (const id of ['ga-preview-in', 'ga-preview-out', 'ga-preview-pit-exit', 'ga-preview-home', 'ga-reset']) add(foot, 'button', id);
   const $ = (id) => doc.getElementById(id);
-  A.bindSettings($, { get: () => saved, set() {} });
+  let stored = saved;
+  A.bindSettings($, { get: () => stored, set(_k, v) { stored = v; } });
   const options = (id) => $(id).children.map((o) => o.value);
-  return { A, options, $ };
+  return { A, options, $, stored: () => stored };
 }
 
 test('every STYLES zoom is a FINAL SHOT ZOOM option (A1: a preset blanked the select)', () => {
@@ -84,4 +85,20 @@ test('applyStyle ignores prototype keys (#10170 re-review)', () => {
   const { A } = load();
   const base = A.settings({ angle: 'left' });
   for (const id of ['toString', 'constructor', '__proto__']) assert.deepEqual(A.applyStyle(base, id), base, id);
+});
+
+test('crew pickers hide when the moment does not read them; a hidden saved pick is kept (#16295 P1)', () => {
+  const { $, stored } = load({ enterCrew: 'welcome' });
+  const hidden = (id) => $(id).closest('.set-row').hidden;
+  const pair = () => [hidden('ga-crew-in'), hidden('ga-crew-out')];
+  assert.deepEqual(pair(), [true, false], 'race start reads LEAVE CREW');
+  $('ga-preview-in').onclick();
+  assert.deepEqual(pair(), [false, true], 'pit entry reads ENTER CREW');
+  $('ga-preview-pit-exit').onclick();
+  assert.deepEqual(pair(), [true, false], 'pit exit reads LEAVE CREW');
+  $('ga-fov').value = '60'; $('ga-fov').onchange();
+  assert.equal(stored().profiles.pitOut.enterCrew, 'welcome', 'editing FIELD OF VIEW keeps the hidden ENTER CREW pick');
+  $('ga-preview-home').onclick();
+  assert.deepEqual(pair(), [true, true], 'race end reads only AFTER-RACE CREW');
+  assert.equal($('ga-crew-home').closest('.set-row').hidden, false, 'AFTER-RACE CREW stays');
 });

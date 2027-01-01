@@ -34,7 +34,7 @@ precision mediump float;
 in vec2 vUV;
 out vec4 outColor;
 void main() {
-  float a = 0.38 * smoothstep(1.0, 0.4, abs(vUV.x)) * smoothstep(1.0, 0.3, abs(vUV.y));
+  float a = 0.38 * (1.0 - smoothstep(0.4, max(1.0, 1e-5), abs(vUV.x))) * (1.0 - smoothstep(0.3, max(1.0, 1e-5), abs(vUV.y)));
   outColor = vec4(0.0, 0.0, 0.0, a);
 }`;
 

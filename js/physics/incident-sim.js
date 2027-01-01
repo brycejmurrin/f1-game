@@ -45,13 +45,15 @@ const IncidentSim = (function () {
   const MAX_TAKEOVER = 8;      // hard cap on cars promoted at once (budget guard)
   const MAX_INCIDENTS = 3;     // hard cap on concurrent incidents
   // Window bounds. The takeover ALWAYS ends: either the car settles, or the hard
-  // time cap fires and forces a handback. It can never get stuck in Rapier.
+  // time cap fires and forces a handback (faceRoad may hold it for two settle holds more).
+  // It can never get stuck in Rapier.
   const WINDOW_MAX_S = 3.0;    // hard cap (s) — force handback past this
   const SETTLE_HOLD_S = 0.30;  // low-velocity / sleeping this long → settled
   // SETTLE_V/SETTLE_W are DELIBERATELY absolute: they measure the Rapier body's
   // own dynamics (has the wreck stopped tumbling), which do not pace-scale.
   const SETTLE_V = 3.0;        // m/s — linear speed below this counts as settling
   const SETTLE_W = 2.5;        // rad/s — angular speed below this counts as settling
+  const TURN_W = Math.PI / SETTLE_HOLD_S;   // rad/s — a half turn fits the settle hold (faceRoad)
   // Launch seeding (clamped — "clamp imparted roll energy at hand-to", DEEP-DIVE).
   const LAUNCH_VY_MAX = 6.5;   // m/s max synthesised upward launch velocity
   const ROLL_CLAMP = 3.0;      // rad/s cap on imparted roll (about fwd / lateral axes)
@@ -70,6 +72,7 @@ const IncidentSim = (function () {
   // Deterministic PRNG (mulberry32), seeded purely from game state (js/core/mat4.js).
   const rng32 = M4.rng32;
   function fin(v) { return typeof v === "number" && Number.isFinite(v); }
+  function wrapPi(d) { return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); }
   const clamp = M4.clamp;                     // shared scalar helper (js/core/mat4.js)
   // Own Tracks.sample scratch (#9202): never game.js's G.smp, which the frame has live elsewhere; reused, no allocation.
   const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
@@ -290,7 +293,7 @@ const IncidentSim = (function () {
       promoted.push(i);
     }
     if (!promoted.length) return;
-    _incidents.push({ kind, cars: promoted, tick0: _tick, seq: _seq, snap, good, raw: new Map(), settle, gen, elapsed: 0 });
+    _incidents.push({ kind, cars: promoted, tick0: _tick, seq: _seq, snap, good, raw: new Map(), turn: new Map(), settle, gen, elapsed: 0 });
     _seq++; _promoted += promoted.length; _lastKind = kind;
     Log.info("game", "IncidentSim start " + kind + " cars=" + promoted.length);
   }
@@ -370,11 +373,13 @@ const IncidentSim = (function () {
         // heading, a rival spun 180 deg while still sliding forwards came back
         // at -20 m/s and reversed down the track into the pack behind. A human
         // keeps the body-relative sign: its c.head is the real heading.
-        if (!c.human && G.track) {
+        let road = NaN;   // the tangent's heading
+        if (G.track) {
           try {
             Tracks.sample(G.track, tf.s, _smp);
+            road = Math.atan2(_smp.t[0], _smp.t[2]);
             const vT = vWx * _smp.t[0] + vWz * _smp.t[2];
-            if (fin(vT)) speed = vT;
+            if (!c.human && fin(vT)) speed = vT;
           } catch { /* keep the body-relative speed */ }
         }
         let wx = px, wz = pz;
@@ -390,7 +395,18 @@ const IncidentSim = (function () {
         const L = (G.track && G.track.total) || 1;
         let ds = tf.s - c.s; ds = ((ds + L / 2) % L + L) % L - L / 2;
         if (fin(ds)) { c.prog += ds; _lapCross(c, ds, tf.s, L); }
-        c.s = tf.s; c.x = tf.x; c.speed = speed; c.head = head;
+        c.s = tf.s; c.x = tf.x; c.speed = speed;
+        // Settle detection: sleeping OR both velocities below the settle bands.
+        const slow = pose.sleeping || vHoriz < SETTLE_V;
+        const settling = pose.sleeping ||
+          (slow && Math.hypot(pose.wx || 0, pose.wy || 0, pose.wz || 0) < SETTLE_W);
+        const windowUp = (inc.elapsed || 0) >= WINDOW_MAX_S;
+        // The cars handbackCar would flip: a wreck still spinning on the spot keeps its own angle until the window is up.
+        const back = c.human && (settling || (windowUp && slow)) && Math.cos(road - head) < 0 && upYOf(pose) >= INVERT_UP_Y;
+        c.head = fin(road) ? faceRoad(inc, i, head, road, back, dt) : head;
+        // The body is DRAWN at the tangent turned by yawVis (+ = nose right), and updateCar, its
+        // other writer, skips an owned car: unwritten, a spinning wreck kept its entry angle (#16251).
+        if (fin(road)) c.yawVis = wrapPi(road - c.head);
         c.px = wx; c.pz = wz; c.vLat = fin(vSide) ? vSide : 0;   // Rapier's, inverted — not a stale one, and not discarded
         // Advance the last-good snapshot to this validated pose.
         const gd = inc.good.get(i);
@@ -398,14 +414,12 @@ const IncidentSim = (function () {
         const rw = inc.raw.get(i);
         if (rw) { rw.px = px; rw.pz = pz; rw.speed = speed; }
         else inc.raw.set(i, { px, pz, speed });
-        // Settle detection: sleeping OR both velocities below the settle bands.
-        const settling = pose.sleeping ||
-          (vHoriz < SETTLE_V && Math.hypot(pose.wx || 0, pose.wy || 0, pose.wz || 0) < SETTLE_W);
         let st = (inc.settle.get(i) || 0);
         st = settling ? st + (fin(dt) ? dt : FIXED_DT) : 0;
         inc.settle.set(i, st);
-        const windowUp = (inc.elapsed || 0) >= WINDOW_MAX_S;
-        if (st >= SETTLE_HOLD_S || windowUp) handbackCar(inc, i, false, pose);
+        // A half-finished turn holds the handback, for two settle holds at the very most.
+        const turning = back && Math.abs(wrapPi(road - c.head)) > 1e-3 && (inc.elapsed || 0) < WINDOW_MAX_S + 2 * SETTLE_HOLD_S;
+        if ((st >= SETTLE_HOLD_S || windowUp) && !turning) handbackCar(inc, i, false, pose);
       }
       inc.elapsed = (inc.elapsed || 0) + (fin(dt) ? dt : FIXED_DT);
     }
@@ -433,6 +447,18 @@ const IncidentSim = (function () {
     if (!cross) return;
     if (hooks.onLineCross) hooks.onLineCross(c, cross, newS);
     else if (cross.direction > 0 && c.isPlayer) { G.sectorIdx = 0; G.sectorStartT = 0; }
+  }
+
+  // Handback faces a settled, backwards HUMAN up the road. Now that the body is drawn at c.head (#16251)
+  // that flip would show as a snap, so it is turned in over the settle hold instead: an offset on the
+  // body's yaw, rate-limited both ways, so no change of mind can jump either. Returns the heading to show.
+  function faceRoad(inc, i, head, road, want, dt) {
+    const off = inc.turn.get(i) || 0;
+    if (!want && !off) return head;
+    const step = TURN_W * (fin(dt) ? Math.abs(dt) : FIXED_DT);
+    const next = off + clamp(wrapPi((want ? road - head : 0) - off), -step, step);
+    inc.turn.set(i, next);
+    return wrapPi(head + next);
   }
 
   function yawOf(pose) {
@@ -556,7 +582,7 @@ const IncidentSim = (function () {
     const c = G.cars && G.cars[i];
     if (c) c._incidentOwned = false;
     inc.cars = inc.cars.filter((k) => k !== i);
-    inc.snap.delete(i); inc.good.delete(i); inc.raw.delete(i); inc.settle.delete(i);
+    inc.snap.delete(i); inc.good.delete(i); inc.raw.delete(i); inc.turn.delete(i); inc.settle.delete(i);
   }
 
   function forceLaunch() { _forced = 1; return status(); }

@@ -4,6 +4,10 @@
 
 `css/tuner.css lines` 1590 → **1598** (+8). Deliberate raise past the absorb: #lt-rows/#ct-rows scroll end pad above sticky DONE; camera preset/copy chip nowrap (#16352).
 Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
+## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
+
+`(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.
+Fragment: `ratchets.d/cursor--guest-safety-car-16274-e0f6.json`.
 ## 2026-12-31 — PR #<n> (cursor/photo-studio-fit-16188): Photo Studio panel-aware car frame offset (#16188 P2)
 
 `js/ui/photo-studio-ui.js lines` 1198 → **1232** (+34). Deliberate raise past the absorb: `viewRect`, `frameFreePane`, and `carFrameSideMeters` for circuit framing against the live panel (#16188).

@@ -1,0 +1,1 @@
+Fixed: In Track Designer, DELETE turns red while it waits for the second tap that deletes your circuit. On a sideways phone, LEARN and RACE A FRIEND put BACK or CLOSE beside the title, so more of the screen shows. The captions under F1, F2, F3 and GT no longer lose the bottoms of their letters.

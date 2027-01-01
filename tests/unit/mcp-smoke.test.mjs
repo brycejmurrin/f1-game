@@ -825,6 +825,55 @@ test("a node entry that fails to load still gets the npm install hint", () => {
   assert.match(r.stderr, /apex-tools-mcp: node entry crashed .*npm install/);
 });
 
+test("apex-tools-mcp.sh resolves symlinks when launched from another directory", () => {
+  const dir = mkTmpDir("apex-sym-");
+  const link = path.join(dir, "apex-tools-mcp.sh");
+  fs.symlinkSync(SH, link);
+  const r = spawnSync("bash", [link, "help"], {
+    cwd: dir, encoding: "utf8", timeout: 30_000, env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+// stderr goes to a FILE: with a pipe, spawnSync itself waits for the filter to close it and hides an early exit.
+test("apex-tools-mcp.sh exits only after the whole stderr is forwarded, and removes its temp dir", () => {
+  const root = mkTmpDir("apex-err-");
+  const bin = path.join(root, "bin"), tmp = path.join(root, "tmp");
+  for (const d of [bin, tmp, path.join(root, "tools/mcp")]) fs.mkdirSync(d, { recursive: true });
+  for (const f of ["apex-tools-mcp.sh", "mcp-preflight.sh"]) {
+    fs.copyFileSync(path.join(ROOT, "tools/mcp", f), path.join(root, "tools/mcp", f));
+  }
+  fs.mkdirSync(path.join(root, "node_modules/sharp"), { recursive: true });
+  fs.writeFileSync(path.join(root, "node_modules/.package-lock.json"), "{}");
+  fs.writeFileSync(path.join(root, "tools/mcp/apex-tools-mcp.mjs"),
+    'console.log("out"); for (let i = 0; i < 50; i++) console.error(`line ${i}`); process.exitCode = 7;\n');
+  const shim = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const launch = () => {
+    const errFile = path.join(root, "stderr.txt");
+    const fd = fs.openSync(errFile, "w");
+    try {
+      const r = spawnSync("bash", [path.join(root, "tools/mcp/apex-tools-mcp.sh")], {
+        encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", fd],
+        env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, APEX_MCP_PREFLIGHT_SECS: "0" },
+      });
+      return { ...r, err: fs.readFileSync(errFile, "utf8") };
+    } finally { fs.closeSync(fd); }
+  };
+  const realAwk = execFileSync("sh", ["-c", "command -v awk"], { encoding: "utf8" }).trim();
+  shim("awk", `sleep 1\nexec "${realAwk}" "$@"`);
+  const ok = launch();
+  assert.equal(ok.status, 7, ok.err);
+  assert.equal(ok.stdout, "out\n");
+  assert.equal(ok.err, Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join(""));
+  assert.deepEqual(fs.readdirSync(tmp), [], "temp dir left after a normal exit");
+
+  shim("mkfifo", "exit 1");
+  const failed = launch();
+  assert.notEqual(failed.status, 0);
+  assert.equal(failed.stdout, "", "node must not start without its stderr pipe");
+  assert.deepEqual(fs.readdirSync(tmp), [], "temp dir left after a failed mkfifo");
+});
+
 // SKIP-OK: the test uses Linux ps to identify the wrapper's direct child.
 test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: process.platform !== "linux" }, async () => {
   // stdin is a FIFO this test holds open: a spawn "pipe" is a socketpair that

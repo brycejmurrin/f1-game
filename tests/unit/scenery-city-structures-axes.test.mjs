@@ -219,6 +219,9 @@ test("street night windows share occupied suites and pick up the nearest neon", 
     C.neonFacade([0, 12, 0], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1, 16, 22, 20, [1, 0.1, 0.2], 7, neonAmt);
     return rec.instances.map(x => x.place).filter(p => p.s[0] === 0.08);
   };
+  // Five floors per column. Only the first suite on the first floor is occupied.
+  const suites = draw(seed => seed === 7 ? 0.1 : 0.8, 0);
+  assert.deepEqual([0, 5, 10, 15].map(i => Math.max(...suites[i].col) > 1), [true, true, false, false]);
   const occupied = draw(() => 0.1, 1), empty = draw(() => 0.8, 1), off = draw(() => 0.8, 0);
   assert.ok(occupied.length > 0 && occupied.every(p => p.col[0] > 1 && p.col[0] > p.col[2]));
   assert.equal(occupied.length, empty.length);

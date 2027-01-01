@@ -72,6 +72,52 @@ test("F2: Season NEXT ROUND → q-back → rs-cancel → sel-back shows STANDING
   } finally { g.close(); }
 });
 
+async function garageHomePlaying(g) {
+  const { G, sandbox: sb } = g;
+  const $ = (id) => sb.document.getElementById(id);
+  G.openGarage("menu");
+  await g.settle(() => $("carsetup") && !$("carsetup").hidden, 15000);
+  await drain(g, 8);
+  const overlay = $("cs-arrival");
+  return !!(overlay && overlay.hidden === false);
+}
+
+test("RACE AGAIN then quit drops the old celebration; NEXT ROUND back keeps it (#16295 P3)", async () => {
+  const again = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G } = again;
+    await G.startRace();
+    assert.equal((await again.stepUntil(() => again.apex.info().state === "race", { maxSteps: 2000 })).ok, true);
+    G.endRace();
+    assert.equal(G.state, "results", "precondition: the results sheet");
+    G.els.resNext.onclick();
+    assert.equal((await again.stepUntil(() => again.apex.info().state === "race" || G.state === "count" || G.state === "race", { maxSteps: 4000 })).ok, true);
+    G.quitToMenu();
+    await drain(again);
+    assert.equal(await garageHomePlaying(again), false, "RACE AGAIN, quit, garage plays nothing");
+  } finally { again.close(); }
+
+  const next = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, sandbox: sb } = next;
+    const $ = (id) => sb.document.getElementById(id);
+    G.flow = "season"; G.season = sb.SeasonCal.load();
+    G.endRace();
+    assert.ok(sb.SeasonCal.hasProgress(G.season) && G.season.round >= 1, "precondition: round 1 is scored");
+    G.els.resNext.onclick();
+    await next.settle(() => !$("quali").hidden, 15000);
+    assert.equal($("quali").hidden, false, "precondition: the qualifying sheet is up");
+    const shelf = sb.document.createElement("div");
+    if (!G.els.selTracks.parentNode) { shelf.appendChild(G.els.selTracks); sb.document.body.appendChild(shelf); }
+    $("q-back").onclick();
+    await drain(next, 4);
+    $("rs-cancel").onclick(); await drain(next, 4);
+    $("sel-back").onclick(); await drain(next, 4);
+    assert.equal($("overlay").hidden, false, "precondition: back on the title");
+    assert.equal(await garageHomePlaying(next), true, "NEXT ROUND, back, garage still plays");
+  } finally { next.close(); }
+});
+
 test("F3: a click by id on the hidden #cr-go of the slot picker does not throw", async () => {
   const g = await createGame({ carMeshes: false });
   try {

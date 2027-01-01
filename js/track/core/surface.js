@@ -90,6 +90,7 @@ const TrackSurface = (function () {
     const n = track.n;
     const ds = track.total / n;
     if (!(ds > 0)) return null;   // zero-length loop: 12 / ds below would be an endless window
+    const wk = (x) => ((x % n) + n) % n;
     const lift = new Float32Array(n);
     const bsign = new Float32Array(n);   // outer side: +1 = right edge, -1 = left
 
@@ -103,7 +104,7 @@ const TrackSurface = (function () {
       for (let k = 0; k < n; k++) raw[k] = TrackSpline.curvature(track, k * ds);
       for (let k = 0; k < n; k++) {
         let sum = 0;
-        for (let j = -SM; j <= SM; j++) sum += raw[(k + j + n) % n];
+        for (let j = -SM; j <= SM; j++) sum += raw[wk(k + j)];
         ksm[k] = sum / (2 * SM + 1);
       }
     }
@@ -115,11 +116,11 @@ const TrackSurface = (function () {
       lo = Math.max(1, lo); hi = Math.max(1, hi);
       const span = lo + hi + 1;
       let dom = 0;
-      for (let i = -lo; i <= hi; i++) dom += ksm[(kc + i + n) % n];
+      for (let i = -lo; i <= hi; i++) dom += ksm[wk(kc + i)];
       const domSign = dom >= 0 ? 1 : -1;
       const signed = new Float64Array(span);
       for (let i = -lo; i <= hi; i++) {
-        const k = (kc + i + n) % n, idx = i + lo;
+        const k = wk(kc + i), idx = i + lo;
         // cosine window: 1 at apex, 0 at the span edges
         const t = i <= 0 ? (i + lo) / lo : (hi - i) / hi;
         const w = 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, t))));
@@ -141,7 +142,7 @@ const TrackSurface = (function () {
         signed[idx] = mag * dir;
       }
       for (let i = -lo; i <= hi; i++) {
-        const k = (kc + i + n) % n, v = signed[i + lo], a = Math.abs(v);
+        const k = wk(kc + i), v = signed[i + lo], a = Math.abs(v);
         if (a > lift[k]) {
           lift[k] = a;
           bsign[k] = v >= 0 ? 1 : -1;
@@ -179,12 +180,11 @@ const TrackSurface = (function () {
       const radii = cuts.map((c) => Math.max(2, Math.ceil(Math.abs(signed[c] - signed[(c + 1) % n]) / (2 * capDx))));
       // A radius can exceed n on a tiny loop (only the extension search is capped by
       // `limit`), so every index wraps with a true modulo, never `(x + n) % n` (#11011 G346).
-      const wrapK = (x) => ((x % n) + n) % n;
       const blend = (buf, c, R) => {
         for (let i = -R; i <= R; i++) {
-          const k = wrapK(c + i);
+          const k = wk(c + i);
           let sum = 0;
-          for (let j = -R; j <= R; j++) sum += signed[wrapK(k + j)];
+          for (let j = -R; j <= R; j++) sum += signed[wk(k + j)];
           const v = sum / (2 * R + 1);
           if (Math.abs(v) < Math.abs(buf[k])) buf[k] = v;
         }
@@ -195,7 +195,7 @@ const TrackSurface = (function () {
         let worst = 0, at = 0;
         for (let ci = 0; ci < cuts.length; ci++) {
           for (let i = -radii[ci] - 1; i <= radii[ci]; i++) {
-            const k = wrapK(cuts[ci] + i), g = Math.abs(buf[(k + 1) % n] - buf[k]);
+            const k = wk(cuts[ci] + i), g = Math.abs(buf[(k + 1) % n] - buf[k]);
             if (g > worst) { worst = g; at = k; }
           }
         }

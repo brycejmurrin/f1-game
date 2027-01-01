@@ -111,6 +111,7 @@ test("#6577 row 5: mirror updateFrame + main updateView leaves the uniforms exac
     full.updateFrame(mirror, true); full.updateFrame(frame);    // before: two whole updates
     split.updateFrame(mirror, true); split.updateView(frame, false);   // after: the shared half once
     assert.deepEqual(snap(split), snap(full), "every uniform matches");
+    assert.deepEqual(split.uniforms.sunDir.value.toArray(), frame.sunDir, "lit sunDir tracks the frame, not a stale constant");
   }
   assert.equal(split.uniforms.numLights.value, 3, "the main view's lamps, not the mirror's");
   assert.equal(split.uniforms.carSunGlint.value, 9, "MIRROR_TUNE is undone by the main view");

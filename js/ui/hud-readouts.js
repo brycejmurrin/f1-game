@@ -5,6 +5,8 @@
      gapDecimals / fmtGapSec / fmtGap — shared gap spelling (2 dp under ~10 s)
      energy      — the ERS store as MJ (PhysicsConsts.ES_MJ) and deploy/harvest state
      bbText      — the brake-bias chip ("BB 56%")
+     otCue       — the OVERTAKE button's gap before the Detection Line ("0.8 ✓")
+     penaltyRow  — how much of a time penalty the gap behind covers
      blueFlag    — a car a lap up closing on the player (the AI's own letPassCase test)
      lapTrace    — the player's best lap THIS RACE as time-at-distance, for the
                    DELTA chip when there is no ghost
@@ -562,6 +564,73 @@ const HudReadouts = (function () {
   /** THE one race clock: hud.js samples and resets it each HUD tick; the chips, RELATIVE and STRATEGY read it. */
   const gaps = gapClock();
   // GAP_FINE_LT stays module-local (gapDecimals only).
+
+  /* THE OVERTAKE GAP, SEEN (#16379). The button shows the gap to the car ahead for the last seconds before the
+     Detection Line, ✓ inside the limit and ✗ outside. js/game.js updateCar feeds it the RULE's own scan and the
+     rule's own verdict, and the verdict stays up for CUE_HOLD_S, so the last mark a 10 Hz HUD paints is what the
+     line decided. One car (the player's), no allocation per step: the text is rebuilt only when it changes. */
+  const CUE_S = 4, CUE_KEEP_S = 8, CUE_REACH_S = 3, CUE_HOLD_S = 0.8;
+  function overtakeCue() {
+    let open = false, hold = 0, key = -1;
+    const cue = { text: "", reach: CUE_REACH_S, watch, settle, clear };
+    function clear() { open = false; hold = 0; key = -1; cue.text = ""; }
+    /** Before the scan: does this step want it? `allowed` = Overtake is open and can be earned; `crossing` = on the line this step.
+     *  Opens at CUE_S and keeps to CUE_KEEP_S, so braking for a corner does not blink it. */
+    function watch(c, track, allowed, crossing) {
+      if (!allowed) { clear(); return false; }
+      if (crossing || hold > 0) return open;
+      const d = OvertakeMode.detectS(track) - c.s, v = c.speed;
+      const was = open;
+      open = (d < 0 ? d + track.total : d) < v * (was ? CUE_KEEP_S : CUE_S);
+      if (was && !open) clear();
+      return open;
+    }
+    function show(gap, ok) {
+      // Cut, never rounded: 0.96 is "0.9 ✓" and 1.04 "1.0 ✗", so "1.0" is never beside a tick.
+      const k = gap < CUE_REACH_S ? Math.floor(gap * 10) * 2 + (ok ? 1 : 0) : key < 0 ? -1 : 1000;   // 1000: the car it marked has gone
+      if (k === key) return;
+      key = k;
+      cue.text = k < 0 ? "" : k === 1000 ? "✗" : (Math.floor(k / 2) / 10).toFixed(1) + (ok ? " ✓" : " ✗");
+    }
+    /** After the rule ran: `gap` seconds, `ok` = inside the limit (on the line: earned). */
+    function settle(dt, gap, ok, crossing) {
+      if (hold > 0) { if ((hold -= dt) <= 0) clear(); return; }
+      if (!open) return;
+      show(gap, ok);
+      if (crossing) { open = false; if (cue.text) hold = CUE_HOLD_S; else clear(); }
+    }
+    return cue;
+  }
+  const otCue = overtakeCue();
+  /* YOUR PENALTY AGAINST THE CAR BEHIND (#16379): "open" | "safe" | "" (nothing to show). The clock at the flag is
+     finish time + penalty, so the place holds once the gap is more than the seconds owed, or with a lap in hand
+     (laps rank before the clock). The other car's own penalty is left out on purpose: a third car further
+     back could still take the place, and a gap above the whole sum beats every car behind. */
+  function penaltyCover(owed, sec, laps, behind) {
+    if (!(owed > 0) || !behind || behind.retired) return "";
+    if (laps > 0) return "safe";
+    return Number.isFinite(sec) ? (sec > owed ? "safe" : "open") : "";
+  }
+  /** "▼ 3.2 / 5.0", or "▼ 3.2/5.0" where the slot is tight. Cut to a tenth, so it never reads covered too soon. */
+  function penaltyText(arrow, sec, owed, short) {
+    return arrow + " " + (Math.floor(Math.max(0, sec) * 10) / 10).toFixed(1) + (short ? "/" : " / ") + owed.toFixed(1);
+  }
+
+  /** The row behind with a penalty owed: one pooled `{ text, state }`, or null for the plain gap.
+   *  The clock looks back to where the car behind is, so it holds while you stand still: `vMin` (a slow corner's
+   *  pace) caps it by the road left between you, and a stop still being paid for is never safe. */
+  const _pen = { text: "", state: "" };
+  function penaltyRow(player, behind, sec, track, plain, short, vMin) {
+    const owed = player.penalty || 0;
+    if (!(owed > 0) || !behind || player.finished) return null;
+    const dist = player.prog - behind.prog, laps = track ? lapsApart(dist, track.total) : 0;
+    if (vMin > 0) sec = Math.min(sec, dist / vMin);
+    if (!(_pen.state = penaltyCover(owed, sec, laps, behind))) return null;
+    if (inPit(player)) _pen.state = "open";
+    _pen.text = laps ? plain : penaltyText("▼", sec, owed, short);
+    return _pen;
+  }
+
   /** One in-pit predicate (REL tyre cell, STRATEGY rival/behind): any pitState but "none" (lane, box, out). */
   function inPit(car) { return !!(car && car.pitState && car.pitState !== "none"); }
   // Wheel state measures longitudinal spin directly. In the classic model use
@@ -576,8 +645,8 @@ const HudReadouts = (function () {
     return rear > 1 && rear > car.frontUtil ? "slip" : "";
   }
   // Test seams (read only by tests/unit): spdUnits, sectorTimingKind,
-  // flagCueKind, paintSectorRow.
-  return { inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
+  // flagCueKind, paintSectorRow, penaltyCover, penaltyText.
+  return { otCue, penaltyCover, penaltyText, penaltyRow, inPit, pedalGrip, lapsApart, lapGapText, gapDecimals, fmtGapSec, fmtGap,
     ersState, energy, bbText, blueFlag, lapTrace, speaker, gapClock, gaps,
     spdUnits, spdUnit, spdDigits, spdPlate,
     sectorTimingKind, flagCueKind, paintSectorRow, paintFlag, signedFixed, sectors };

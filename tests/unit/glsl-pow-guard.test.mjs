@@ -47,3 +47,20 @@ test("GLX and WGX truematte pvLit pow floors its base like TLX (#12826)", () => 
   const tlx = src("js/render/three/tsl-lit.js");
   assert.ok(tlx.includes("pow(max(min(pvLit, 0.85), 1e-4), 0.55)"), "TLX's truematte guard moved: re-pin both sides");
 });
+
+test("GLX cited shaders rewrite descending smoothstep and guard horizon pow (#16219 U2)", () => {
+  const lit = src("js/render/glx/shaders/glsl-lit.js");
+  const sky = src("js/render/glx/shaders/glsl-sky.js");
+  const fx = src("js/render/glx/shaders/glsl-fx.js");
+  const leftover = [];
+  if (/smoothstep\([^,\n]+,\s*0\.0,/.test(lit)) leftover.push("glsl-lit descending smoothstep(..., 0.0, ...)");
+  if (lit.indexOf("1.0 - smoothstep(0.0, 0.05, abs(fract(y / 1.25) - 0.5) - 0.46)") === -1) leftover.push("glsl-lit concrete seam");
+  if (sky.indexOf("mix(horizonO, zenithO, pow(up, uSkyGrad))") !== -1) leftover.push("glsl-sky unguarded pow(up, uSkyGrad)");
+  if (sky.indexOf("pow(max(up, 1e-4), uSkyGrad)") === -1) leftover.push("glsl-sky missing horizon pow guard");
+  if (sky.indexOf("smoothstep(srad, srad * 0.35, d)") !== -1) leftover.push("glsl-sky descending star disc");
+  if (sky.indexOf("1.0 - smoothstep(srad * 0.35, max(srad, 1e-5), d)") === -1) leftover.push("glsl-sky missing ascending star disc");
+  if (fx.indexOf("smoothstep(1.0, 0.4, abs(vUV.x))") !== -1) leftover.push("glsl-fx descending MARK_FS x");
+  if (fx.indexOf("1.0 - smoothstep(0.4, max(1.0, 1e-5), abs(vUV.x))") === -1) leftover.push("glsl-fx missing ascending MARK_FS x");
+  if (fx.indexOf("1.0 - smoothstep(0.3, max(1.0, 1e-5), abs(vUV.y))") === -1) leftover.push("glsl-fx missing ascending MARK_FS y");
+  assert.deepEqual(leftover, []);
+});

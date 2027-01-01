@@ -69,6 +69,7 @@
 [data-tiles] button[role="radio"] > small {
   max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: var(--fs-micro); font-weight: 600; color: var(--dim);
+  line-height: 1.35;   /* overflow: hidden cuts at the line box: the button's 1.1 shaved g, p and y (#16216) */
 }
 @container (max-width: 5.5rem) { [data-tiles] button[role="radio"] > small { display: none; } }
 [data-tiles] button[aria-checked="true"] {

@@ -115,7 +115,7 @@ void main() {
     // narrower — avoids the pale/washed look at mid-sky while keeping the
     // gradient smooth. (Was 0.5 which mapped too much sky to the horizon tint.)
     // SKY GRADIENT knob (def 0.35 = as-shipped); lower = richer dome, higher = paler mid.
-    c = mix(horizonO, zenithO, pow(up, uSkyGrad));
+    c = mix(horizonO, zenithO, pow(max(up, 1e-4), uSkyGrad));
     // Day gradient LIFE: a deeper saturated blue pushed into the low/mid band
     // (so the gameplay sky strip isn't a flat pale wash) plus a faint azimuthal
     // variation that breaks the perfectly-smooth gradient. Day-only and faded
@@ -361,7 +361,7 @@ void main() {
     float perp = length(vec2(length(dd.xz), dd.y * mix(1.0, mix(1.0, 1.6, golden), uSunSquash)));
     // SUN DISC SIZE knob (def 1.0 = as-shipped): scales the disc's angular radius by
     // widening the smoothstep edge. Larger = a bigger, brighter sun.
-    float disc = smoothstep(mix(0.018, 0.028, golden) * uSunDiscSize, 0.006 * uSunDiscSize, perp) * coronaDamp * sunClear;
+    float disc = (1.0 - smoothstep(0.006 * uSunDiscSize, max(mix(0.018, 0.028, golden) * uSunDiscSize, 1e-5), perp)) * coronaDamp * sunClear;
     // Bright HDR core (>1) so it blooms into glare; warm-white high, deep amber low.
     vec3 discCore = mix(vec3(2.3, 2.2, 1.9), sunWarm * 2.8, golden);
     c += discCore * disc;
@@ -391,7 +391,7 @@ void main() {
       float giant = step(0.9995, h);                     // rare brighter star
       // STAR SIZE knob (def 1.0 = as-shipped): scales each star's disc radius.
       float srad = mix(0.0016, 0.0028, giant) * uStarSize;
-      float star = smoothstep(srad, srad * 0.35, d)
+      float star = (1.0 - smoothstep(srad * 0.35, max(srad, 1e-5), d))
                  * min(0.88, bright * twinkle * (1.0 + giant * 0.6));
       // Cloud occlusion: stars sit BEHIND the cloud deck, so coverage along
       // this ray (cityCov, hoisted from the cloud pass above) fades them out —
@@ -412,7 +412,7 @@ void main() {
     float moonPerp = length(dir - moonDir * max(md, 0.0));
     // Moon disc: crisp soft edge. MOON DISC SIZE knob (def 1.0 = as-shipped)
     // scales the disc's angular radius via the smoothstep edges.
-    float moonDisc = smoothstep(0.025 * uMoonDiscSize, 0.010 * uMoonDiscSize, moonPerp) * uMoon;
+    float moonDisc = (1.0 - smoothstep(0.010 * uMoonDiscSize, max(0.025 * uMoonDiscSize, 1e-5), moonPerp)) * uMoon;
     // Moon halo: broad soft glow. MOON HALO SPREAD knob (def 1.0 = as-shipped)
     // scales the halo strength (0.28) and widens its falloff (140 → 140/size).
     float moonHalo = exp(-moonPerp * moonPerp * (140.0 / max(uMoonHalo, 0.001))) * 0.28 * uMoonHalo * uMoon;

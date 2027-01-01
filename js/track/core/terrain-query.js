@@ -93,7 +93,7 @@ const TrackTerrainQuery = (function () {
   function _triLo(pos, a, b, c) {
     const v0x = pos[c] - pos[a], v0z = pos[c + 2] - pos[a + 2], v1x = pos[b] - pos[a], v1z = pos[b + 2] - pos[a + 2];
     const d00 = v0x * v0x + v0z * v0z, d01 = v0x * v1x + v0z * v1z, d11 = v1x * v1x + v1z * v1z;
-    const den = d00 * d11 - d01 * d01; if (__M.abs(den) < 1e-9) return Infinity;
+    const den = d00 * d11 - d01 * d01; if (!(den >= 1e-9)) return Infinity;
     const ya = pos[a + 1], yb = pos[b + 1], yc = pos[c + 1], mn = __M.min(ya, yb, yc), dy = __M.max(ya, yb, yc) - mn;
     return dy > 0 ? mn - dy * TRI_EPS * __M.sqrt(3 * (d00 + d11 + (d00 + d11 - 2 * d01)) / den) - 1e-6 : mn - 1e-6;
   }
@@ -173,7 +173,7 @@ const TrackTerrainQuery = (function () {
     const ax = pos[a], az = pos[a + 2], bx = pos[b], bz = pos[b + 2], cx = pos[c], cz = pos[c + 2];
     const v0x = cx - ax, v0z = cz - az, v1x = bx - ax, v1z = bz - az, v2x = x - ax, v2z = z - az;
     const d00 = v0x * v0x + v0z * v0z, d01 = v0x * v1x + v0z * v1z, d11 = v1x * v1x + v1z * v1z, d20 = v2x * v0x + v2z * v0z, d21 = v2x * v1x + v2z * v1z;
-    const den = d00 * d11 - d01 * d01; if (__M.abs(den) < 1e-9) return best;
+    const den = d00 * d11 - d01 * d01; if (!(den >= 1e-9)) return best;
     const u = (d11 * d20 - d01 * d21) / den, vv = (d00 * d21 - d01 * d20) / den;
     // Barycentric slack = TRI_EPS / (that vertex's altitude); altitude = 2A / opposite edge, 2A = sqrt(den).
     const tA = __M.sqrt(den), w = 1 - u - vv;

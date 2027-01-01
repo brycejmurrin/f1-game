@@ -82,16 +82,38 @@ if (args[0] === "--all") {
   // designer's export), built by the same guard the 52 shipped circuits pass.
   const arg = args[1];
   if (!arg) { console.error("Usage: node tools/track/verify-track.cjs --custom <APXT1 code | design.apextrack.json> [--quiet]"); process.exit(1); }
+  let rawCode = null;
+  let parsedObj = null;
+  let hasParsed = false;
+  if (/^APXT\d+\./.test(arg)) {
+    rawCode = arg;
+  } else {
+    let rawText;
+    try { rawText = fs.readFileSync(arg, "utf8").trim(); }
+    catch (e) { console.error(`FAIL --custom: cannot read ${arg} (${e.message})`); process.exit(1); }
+    if (/^APXT\d+\./.test(rawText)) rawCode = rawText;
+    else {
+      try { parsedObj = JSON.parse(rawText); hasParsed = true; }
+      catch (e) { console.error(`FAIL --custom: invalid JSON in ${arg} (${e.message})`); process.exit(1); }
+    }
+  }
   const Tracks = buildContext(null, { quiet, assets: true });
   const ctx = customContext(Tracks);
-  const text = /^APXT\d+\./.test(arg) ? arg : fs.readFileSync(arg, "utf8");
-  const fromFile = text === arg ? null : ctx.TrackCodec.fromFile(JSON.parse(text));
+  const fromFile = hasParsed ? ctx.TrackCodec.fromFile(parsedObj) : null;
+  if (hasParsed && !fromFile) {
+    console.error("FAIL --custom: unrecognized track file format");
+    process.exit(1);
+  }
   const decode = fromFile && fromFile.design ? Promise.resolve({ ok: true, design: fromFile.design })
-    : ctx.TrackCodec.decode(fromFile ? fromFile.code : text);
+    : ctx.TrackCodec.decode(fromFile ? fromFile.code : rawCode);
   decode.then((r) => {
-    if (!r.ok) { console.error(`FAIL --custom: share code rejected (${r.reason})`); process.exit(1); }
+    if (!r || !r.ok) { console.error(`FAIL --custom: share code rejected (${r && r.reason})`); process.exit(1); }
     try { verifyDef(Tracks, customDef(Tracks, r.design), { quiet }); process.exit(0); }
-    catch (e) { console.error(`FAIL custom: ${e.message}`); if (process.env.VERBOSE) console.error(e.stack); process.exit(1); }
+    catch (e) { console.error(`FAIL --custom: ${e.message}`); if (process.env.VERBOSE) console.error(e.stack); process.exit(1); }
+  }).catch((e) => {
+    console.error(`FAIL --custom: ${(e && e.message) || e}`);
+    if (process.env.VERBOSE && e && e.stack) console.error(e.stack);
+    process.exit(1);
   });
 } else {
   const id = args[0];
