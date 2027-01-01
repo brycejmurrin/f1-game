@@ -1038,3 +1038,121 @@ test("#15393: hud.js shows wheelspin on GAS and a lock-up on BRAKE when pedal fe
   tick();
   assert.deepEqual(cues(), [undefined, "lock"], "locked car: BRAKE");
 });
+
+// #16369 m2: a piece the player switched off is display:none, so its texts are not written.
+/** Every textContent / dataset / attribute / inline-style write to `el` after the call. */
+function writesTo(el) {
+  const log = [];
+  let text = el.textContent;
+  Object.defineProperty(el, "textContent", { configurable: true, get: () => text, set: (v) => { log.push("text " + v); text = v; } });
+  el.dataset = new Proxy(el.dataset, {
+    set: (t, k, v) => { log.push("data-" + k + " " + v); t[k] = v; return true; },
+    deleteProperty: (t, k) => { log.push("data-" + k + " gone"); return delete t[k]; } });
+  const style = el.style.setProperty;
+  el.style.setProperty = (k, v) => { log.push(k + " " + v); return style.call(el.style, k, v); };
+  for (const k of ["setAttribute", "removeAttribute"]) { const f = el[k]; el[k] = (...a) => { log.push(k + " " + a[0]); return f.apply(el, a); }; }
+  return log;
+}
+/** The fit key's own reading of the gap chips (js/ui/hud-fit.js gapLen). */
+const gapLen = (els) => els.gapA.textContent.length * 100 + els.gapB.textContent.length;
+
+test("hud.js: GAPS off writes no gap chip and holds the layout key; back on, the text is current before the fit (#16369)", () => {
+  const { els, player, rival, G, tick, dom } = boot();
+  rival.prog = player.prog + 200; G.hudPrefs = { hudGapsVis: "on" };
+  const behind = { ...rival, code: "PIA", rank: 3, prog: player.prog - 200 };
+  G.cars.push(behind); G.ranked.push(behind);
+  tick();
+  assert.equal(els.gapA.textContent, "▲ BEA 4.00s");
+  G.hudPrefs.hudGapsVis = "off";
+  const logA = writesTo(els.gapA), logB = writesTo(els.gapB), len = gapLen(els);
+  for (let i = 1; i <= 20; i++) { rival.prog = player.prog + 200 + i * 20; behind.prog = player.prog - 200 - i * 20; player.towing = i % 2; tick(); }
+  assert.ok(dom.document.body.classList.contains("hud-hide-gaps"));
+  assert.deepEqual([...logA, ...logB], [], "no write while hidden");
+  assert.equal(gapLen(els), len, "the layout key's gap term stands still");
+  // ARRANGE HUD shows the hidden plate as a ghost: it paints.
+  dom.document.body.setAttribute("data-hud-arrange", ""); tick();
+  assert.equal(els.gapA.textContent, "▲ BEA 12.0s");
+  dom.document.body.removeAttribute("data-hud-arrange"); tick();
+  rival.prog = player.prog + 300; tick();
+  assert.equal(els.gapA.textContent, "▲ BEA 12.0s", "hidden again: it stands");
+  // Back on: the value of this tick, not a glide from the old one, and written before fitHud measures.
+  G.hudPrefs.hudGapsVis = "on";
+  let atFit = null;
+  Object.defineProperty(els.hudSectors, "childElementCount", { configurable: true, get: () => { atFit ??= els.gapA.textContent; return 0; } });   // read beside gapLen, for the key alone
+  tick();
+  assert.equal(els.gapA.textContent, "▲ BEA 6.00s");
+  assert.equal(atFit, "▲ BEA 6.00s", "the layout pass read the new text");
+});
+
+test("hud.js: GAPS off from the first tick: switched on, the plate is open and written when the fit measures it (#16369)", () => {
+  const { els, player, rival, G, tick, dom } = boot();
+  const plate = dom.document.createElement("div");
+  plate.appendChild(els.gapA); plate.appendChild(els.gapB);
+  plate.dataset.empty = "";   // as index.html ships it: display none until a chip has text
+  rival.prog = player.prog + 200; G.hudPrefs = { hudGapsVis: "off" };
+  tick(); tick();
+  assert.equal(plate.dataset.empty, "", "nothing written, still collapsed");
+  G.hudPrefs.hudGapsVis = "on";
+  let atFit = null;
+  Object.defineProperty(els.hudSectors, "childElementCount", { configurable: true, get: () => { atFit ??= [els.gapA.textContent, "empty" in plate.dataset]; return 0; } });
+  tick();
+  assert.deepEqual(atFit, ["▲ BEA 4.00s", false]);
+});
+
+test("hud.js: GAPS off in a time trial leaves the LAST / RIVAL GHOST plate alone (#16369)", () => {
+  const { els, player, G, tick } = boot();
+  G.timeTrial = true; G.hudPrefs = { hudGapsVis: "off" }; player.lastLap = 80;
+  tick();
+  assert.equal(els.gapA.textContent, "");
+  G.hudPrefs.hudGapsVis = "on"; tick();
+  assert.equal(els.gapA.textContent, "LAST 80.00");
+});
+
+test("hud.js: TIME and DELTA off are not written, LAST OUT still paints, and both come back current (#16369)", () => {
+  const off = new Set(), run = { done: false, timeLeft: () => 30, isLast: () => false };
+  const { $, els, player, G, frame, tick } = boot({ sandbox: {
+    HudElements: { isOn: (id) => !off.has(id) }, LastOut: { run, on: () => true } } });
+  const tower = els.pos.parentNode.parentNode || { appendChild() {} };
+  if (!$("hud-delta").parentNode) tower.appendChild($("hud-delta"));
+  G.cars = [player]; G.ranked = [player];
+  for (let s = 0; s <= 995; s += 5) { player.s = s; player.lapTime = s / 50; frame(16); }
+  player.lap = 2; player.s = 1; player.lapTime = 0.02; player.best = 20; player.lastLap = 20; frame(16);
+  player.s = 500; player.lapTime = 10.5; tick();
+  assert.equal($("hud-delta-n").textContent, "+0.500");
+  off.add("time").add("delta");
+  const logs = [els.time, $("hud-delta"), $("hud-delta-n")].map(writesTo);
+  for (let i = 1; i <= 10; i++) { player.s = 500 + i * 10; player.lapTime = 10.5 + i * 0.3; run.timeLeft = () => 30 - i; tick(); }
+  assert.deepEqual(logs.flat(), [], "no write while hidden");
+  assert.equal($("hud-lastout-n").textContent, "20", "LAST OUT runs on");
+  off.clear(); tick();
+  assert.equal(els.time.textContent, "13.50");
+  assert.equal($("hud-delta-n").textContent, "+1.500");
+});
+
+test("hud.js: a paused race runs no tick, so GAPS, TIME and DELTA paint when ARRANGE HUD or the checklist shows them (#16369)", () => {
+  const off = new Set(["time", "delta"]);
+  let ticks = 0;   // a whole tick re-hides the STRATEGY / INPUTS / RELATIVE samples ARRANGE HUD just revealed
+  const { $, els, player, rival, G, tick, frame, hud, dom } = boot({ sandbox: { HudElements: { isOn: (id) => !off.has(id) },
+    HudStrategy: { tick() { ticks++; } }, HudInputs: { frame() { ticks++; }, reset() {} }, HudRelative: { tick() { ticks++; } } } });
+  rival.prog = player.prog + 200; G.hudPrefs = { hudGapsVis: "off" };
+  if (!$("hud-delta").parentNode) (els.pos.parentNode.parentNode || { appendChild() {} }).appendChild($("hud-delta"));
+  for (let s = 0; s <= 995; s += 5) { player.s = s; player.lapTime = s / 50; frame(16); }   // a 20 s best lap for DELTA
+  Object.assign(player, { lap: 2, s: 1, lapTime: 0.02, best: 20, lastLap: 20 }); frame(16);
+  Object.assign(player, { s: 500, lapTime: 12 });
+  const plate = dom.document.createElement("div");
+  plate.appendChild(els.gapA); plate.appendChild(els.gapB); plate.dataset.empty = "";
+  tick(); tick();
+  G.paused = true; ticks = 0;
+  const before = els.time.textContent;
+  hud.invalidateFit();
+  assert.deepEqual([els.gapA.textContent, els.time.textContent, plate.dataset.empty], ["", before, ""], "nothing shown, nothing painted");
+  // ARRANGE HUD opens: the attribute, then HudLayout.apply's invalidateFit; no tick follows.
+  dom.document.body.setAttribute("data-hud-arrange", "1"); hud.invalidateFit();
+  assert.deepEqual([els.gapA.textContent, "empty" in plate.dataset, els.time.textContent, $("hud-delta-n").textContent], ["▲ BEA 4.00s", false, "12.00", "+2.000"]);
+  assert.equal(ticks, 0, "only the pieces shown paint, not a whole tick");
+  dom.document.body.removeAttribute("data-hud-arrange"); G.paused = false; tick();
+  // HUD ELEMENTS: TIME ticked back on while paused.
+  player.lapTime = 20; tick();
+  G.paused = true; off.delete("time"); hud.invalidateFit();
+  assert.equal(els.time.textContent, "20.00");
+});

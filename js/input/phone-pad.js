@@ -553,6 +553,9 @@ const PhonePad = (function () {
               else { accepted = false; phase = "waiting"; say(msg, true); }
               return;
             }
+            // The room code window is for nobody joining (#1061). Stop it once
+            // this answer is accepted — same moment lobby calls stopCodeWait (#16305).
+            if (room && room.cancelExpiry) { try { room.cancelExpiry(); } catch (e) { /* already stopped */ } }
             // Set once this link is given up (re-offer) or closed: its late callbacks are not news.
             let gaveUp = false, linkClosed = false;
             const answered = transport;

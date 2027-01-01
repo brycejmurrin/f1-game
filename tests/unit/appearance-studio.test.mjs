@@ -752,12 +752,14 @@ test("profile application obeys selected screen scope and undo restores the affe
   assert.equal(values.uiTheme, "light"); assert.equal(values.motion, "reduce");
 });
 
-function photoPickerHarness(album, setBackground = () => true) {
+// Album rows carry no full image, as PhotoStudio.album() returns them; albumImage(id) reads it (#16435).
+const FULL = "data:image/jpeg;base64,RlVMTA==";
+function photoPickerHarness(album, setBackground = () => true, albumImage = async () => FULL) {
   const dom = makeDom(), panel = dom.byId("pm-panel-appearance");
   panel.prepend = node => panel.insertBefore(node, panel.firstChild);
   const observers = [];
   const result = load({ homeScene: "photo" }, true, false, dom.document, {
-    PhotoStudio: { album, setBackground, slotFor: (a) => (a && a <= 0.8 ? "portrait" : "landscape") },
+    PhotoStudio: { album, albumImage, setBackground, slotFor: (a) => (a && a <= 0.8 ? "portrait" : "landscape") },
     ScreenLooks: { endPeek() {}, normalize: (_id, value) => value, apply() {}, refresh() {} },
     MutationObserver: class { constructor(cb) { observers.push(cb); } observe() {} },
   });
@@ -771,15 +773,15 @@ const photoTick = () => new Promise(resolve => setImmediate(resolve));
 
 test("saved photo picker previews only on selection and persists only on explicit Choose", async () => {
   const saved = [], rows = Array.from({ length: 8 }, (_, i) => ({ id: String(i), title: "Photo " + i, thumb: "data:image/jpeg;base64,AAAA" }));
-  rows[2].background = "data:image/jpeg;base64,SE9NRQ==";
-  const h = photoPickerHarness(async () => rows, thumb => { saved.push(thumb); return true; });
+  const reads = [];
+  const h = photoPickerHarness(async () => rows, thumb => { saved.push(thumb); return true; }, async (id) => { reads.push(id); return FULL; });
   await photoTick();
   assert.equal(h.select.tagName, "SELECT"); assert.equal(h.select.children.length, 7, "six photos plus prompt");
   assert.equal(h.choose.disabled, true); assert.equal(h.preview.hidden, true); assert.deepEqual(saved, []);
   h.select.value = "2"; h.dom.dispatch(h.select, { type: "change" });
   assert.equal(h.preview.src, rows[2].thumb); assert.equal(h.preview.alt, "Preview: Photo 2");
   assert.equal(h.choose.disabled, false); assert.deepEqual(saved, []);
-  h.choose.click(); assert.deepEqual(saved, [rows[2].background]); assert.equal(h.studio.scene().mode, "photo");
+  h.choose.click(); await photoTick(); assert.deepEqual(reads, ["2"]); assert.deepEqual(saved, [FULL], "the full picture, never the preview"); assert.equal(h.studio.scene().mode, "photo");
   assert.equal(h.note.textContent, "Photo 2 chosen as your menu background.");
   assert.ok(h.panel.querySelectorAll("button").some(button => button.textContent === "PHOTO STUDIO & MY BACKGROUND"), "import door retained");
   assert.ok(h.panel.querySelectorAll("button").some(button => button.id === "appearance-profile-reset"), "reset retained");
@@ -788,7 +790,7 @@ test("saved photo picker previews only on selection and persists only on explici
 test("the picker files a portrait-aspect photo in the portrait slot whatever the orientation (#7157)", async () => {
   const calls = [], rows = [{ id: "0", title: "Tall", thumb: "data:image/jpeg;base64,AAAA", aspect: 0.8 }];
   const h = photoPickerHarness(async () => rows, (img, slot) => { calls.push(slot); return true; });
-  await photoTick(); h.select.value = "0"; h.dom.dispatch(h.select, { type: "change" }); h.choose.click();
+  await photoTick(); h.select.value = "0"; h.dom.dispatch(h.select, { type: "change" }); h.choose.click(); await photoTick();
   assert.deepEqual(calls, ["portrait"]);
 });
 
@@ -801,8 +803,30 @@ test("saved photo empty, failed load and failed background writes are recoverabl
   await photoTick(); assert.equal(h.note.textContent, "No saved photos yet. Open Photo Studio to import or capture a photo, then save it."); assert.equal(h.select.disabled, true);
   mode = "failure"; h.refresh.click(); await photoTick(); assert.equal(h.note.textContent, "Saved photos could not load. Try Refresh, or open Photo Studio to import a photo."); assert.equal(h.choose.disabled, true);
   mode = "saved"; h.refresh.click(); await photoTick(); assert.equal(h.select.children.length, 2); assert.equal(h.select.disabled, false);
-  h.select.value = "safe"; h.dom.dispatch(h.select, { type: "change" }); h.choose.click();
+  h.select.value = "safe"; h.dom.dispatch(h.select, { type: "change" }); h.choose.click(); await photoTick();
   assert.equal(writes, 1); assert.equal(h.note.textContent, "Background could not be saved. Your current background stays in place; try again or import through Photo Studio."); assert.equal(h.studio.scene().mode, "photo");
+});
+
+test("a full picture that cannot be read leaves the background as it is (#16435)", async () => {
+  for (const read of [async () => null, async () => { throw new Error("IDB gone"); }]) {
+    const saved = [], h = photoPickerHarness(async () => [{ id: "a", title: "A", thumb: "data:image/jpeg;base64,AAAA" }], (img) => { saved.push(img); return true; }, read);
+    await photoTick(); h.select.value = "a"; h.dom.dispatch(h.select, { type: "change" }); h.choose.click(); await photoTick();
+    assert.deepEqual(saved, []);
+    assert.equal(h.note.textContent, "Full-size photo unavailable. Your current background stays in place.");
+  }
+});
+
+test("the newest CHOOSE tap wins, and one that outlives the panel sets nothing (#16435)", async () => {
+  const saved = [], reads = [], rows = ["a", "b"].map((id) => ({ id, title: id, thumb: "data:image/jpeg;base64,AAAA" }));
+  const h = photoPickerHarness(async () => rows, (img) => { saved.push(img); return true; }, () => new Promise((resolve) => reads.push(resolve)));
+  const choose = (id) => { h.select.value = id; h.dom.dispatch(h.select, { type: "change" }); h.choose.click(); };
+  await photoTick(); choose("a"); choose("b");
+  reads[1](FULL + "b"); await photoTick(); reads[0](FULL + "a"); await photoTick();
+  assert.deepEqual(saved, [FULL + "b"]);
+  const show = (on) => { h.panel.hidden = !on; for (const notify of h.observers) notify(); };
+  choose("a"); show(false); show(true); await photoTick();
+  reads[2](FULL); await photoTick();
+  assert.equal(saved.length, 1);
 });
 
 test("saved photo refresh ignores superseded responses and responses after Appearance closes", async () => {
@@ -1093,7 +1117,7 @@ test("ADJUST BACKGROUND (#10272) opens the frame editor for the chosen photo and
   let bg = "", opened = [];
   const rows = [{ id: "0", title: "Pit wall", thumb: "data:image/jpeg;base64,AAAA" }];
   load({ homeScene: "photo" }, true, false, dom.document, {
-    PhotoStudio: { album: async () => rows, setBackground: (img) => { bg = img; return true; }, slotFor: () => "landscape", background: () => bg,
+    PhotoStudio: { album: async () => rows, albumImage: async () => FULL, setBackground: (img) => { bg = img; return true; }, slotFor: () => "landscape", background: () => bg,
       adjust: (opts) => { opened.push(opts); return Promise.resolve(true); } },
     ScreenLooks: { endPeek() {}, normalize: (_id, value) => value, apply() {}, refresh() {} },
     MutationObserver: class { observe() {} },
@@ -1103,7 +1127,7 @@ test("ADJUST BACKGROUND (#10272) opens the frame editor for the chosen photo and
   assert.equal(adjust.textContent, "ADJUST BACKGROUND");
   assert.equal(adjust.disabled, true, "no photo yet: nothing to frame");
   const select = dom.byId("ap-photo-select"); select.value = "0"; dom.dispatch(select, { type: "change" });
-  dom.byId("ap-photo-choose").click();
+  dom.byId("ap-photo-choose").click(); await photoTick();
   assert.equal(adjust.disabled, false, "a chosen photo can be framed");
   adjust.click();
   assert.equal(opened.length, 1);

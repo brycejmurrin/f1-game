@@ -820,6 +820,70 @@ test("#11847 P1: worthStopping and cue read cautionLevel, never the allocating c
   assert.equal(pits.cue(c), null);
 });
 
+// #16303: the cue told a driver to come in on the last lap and laps before the plan's stop, while the panel said not to.
+/** A car on a worn set 300 m before the entry of a 25-lap race; `down` whole laps behind the leader. */
+function planned({ lap, down = 0, lapsAt = [20], codes = ["M", "H"], wear = 0.9, pitStops = 0, over = {} }) {
+  const s = commitSession(), { G, ctx, zone, car } = s, T = G.track.total;
+  vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
+  G.trackWetness = () => 0; G.session = "race";
+  const c = Object.assign(car(0), { s: zone.sIn - 300, lap, prog: (lap - 0.8) * T, lastLap: 90, tyreWear: wear, pitStops,
+    tyreLog: codes.map((code) => ({ code, lap0: 0, lap1: null })),
+    pitPlan: { stops: lapsAt.length, seq: ["medium", "medium", "medium"], stints: [], lapsAt } }, over);
+  const leader = { lap: lap + down, prog: (lap - 0.5 + down) * T, lastLap: 90 };
+  G.cars = G.ranked = down ? [leader, c] : [c];
+  return { ...s, c, leader };
+}
+
+test("#16303 m1: a worn set gets no cue on the car's own last lap, unless it owes its second compound", () => {
+  for (const [lap, down] of [[25, 0], [23, 2]]) {
+    const who = `lap ${lap}, ${down} down`, met = planned({ lap, down, lapsAt: [lap] }), owed = planned({ lap, down, lapsAt: [lap], codes: ["M"] });
+    assert.equal(met.pits.cue(met.c), null, `${who}: no stop is worth making`);
+    assert.equal(met.pits.planInfo(met.c).next, null, `${who}: and the panel agrees`);
+    assert.equal(owed.pits.cue(owed.c)?.phase, "near", `${who}: the owed compound still cues`);
+    const before = planned({ lap: lap - 1, down, lapsAt: [lap - 1] });
+    assert.equal(before.pits.cue(before.c)?.phase, "near", `${who}: a stop due the lap before still cues`);
+    const wet = planned({ lap, down, over: { tyre: { code: "I", tread: 1 } } });
+    assert.equal(wet.pits.cue(wet.c), null, `${who}: nor the wrong tread, as the panel`);
+  }
+  const flagged = planned({ lap: 20, down: 2, lapsAt: [20] });
+  flagged.leader.finished = true;
+  assert.equal(flagged.pits.cue(flagged.c), null, "the leader has the flag: this lap is the last");
+});
+
+test("#16303 m2: a worn set of the right tyres waits for the plan's stop, and a finished plan asks for none", () => {
+  const cue = (o) => { const p = planned(o); return p.pits.cue(p.c)?.phase ?? null; };
+  assert.equal(cue({ lap: 19 }), null, "one lap before the planned stop");
+  assert.equal(cue({ lap: 20 }), "near", "the planned lap");
+  assert.equal(cue({ lap: 21 }), "near", "a late stop is still due");
+  assert.equal(cue({ lap: 15, pitStops: 1, lapsAt: [10] }), null, "DONE");
+  assert.equal(cue({ lap: 15, lapsAt: [] }), null, "NO STOP");
+  assert.equal(cue({ lap: 15, pitStops: 1, lapsAt: [10, 15] }), "near", "the second stop, on its lap");
+  assert.equal(cue({ lap: 15, wear: 1 }), "near", "worn out: at once");
+  assert.equal(cue({ lap: 15, wear: 0, over: { tyre: { code: "I", tread: 1 } } }), "near", "the wrong tread: at once");
+  assert.equal(cue({ lap: 22, wear: 0, codes: ["M"], lapsAt: [24] }), "near", "an owed compound near the flag: at once");
+  assert.equal(cue({ lap: 15, over: { pitPlan: null } }), "near", "no plan: wear alone");
+  // On the entry road the early instruction was worse: HOLD THE LANE, and the engineer's line with it.
+  const road = planned({ lap: 19 });
+  road.c.s = road.zone.sIn + 10;
+  assert.equal(road.pits.cue(road.c), null); assert.deepEqual(road.said, []);
+  road.c.lap = 20;
+  assert.equal(road.pits.cue(road.c).phase, "enter", "anti-vacuity: on its lap that place does instruct");
+});
+
+test("#16303 m4: a lapped AI's booked stop is cleared on its real last lap, unless it is owed or recorded", () => {
+  const armed = (o, scripted) => {
+    const { pits, c } = planned(o);
+    Object.assign(c, { human: false, local: false, pitArmed: true }); c.pitPlan.scripted = !!scripted;
+    pits.update(c, 1 / 60);
+    return c.pitArmed;
+  };
+  assert.equal(armed({ lap: 23, down: 2 }), false, "two laps down: the leader's lap 25 is its lap 23");
+  assert.equal(armed({ lap: 22, down: 2 }), true, "the lap before keeps it");
+  assert.equal(armed({ lap: 23, down: 2, codes: ["M"] }), true, "the second compound is owed");
+  assert.equal(armed({ lap: 23, down: 2 }, true), true, "a recorded stop is the record");
+  assert.equal(armed({ lap: 25 }, true), false, "…up to the race's own last lap");
+});
+
 test("a fresh slick in the dry has nothing to say, used or not", () => {
   const { pits, zone, car } = commitSession();
   const c = car(0);

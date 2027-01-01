@@ -486,7 +486,10 @@ const RealReplay = (function () {
         const tr = built.byNum.get(h.num);
         return !!(tr && tr.n && h.t >= tr.t[0] && h.t <= tr.end);
       });
-      const events = reelFor(list), reel = o.reel && events.length ? events : null;
+      // A timing event still belongs in commentary, but a gap in its subject's footage
+      // must not take a chapter away from a nearby event we can actually show.
+      const playable = list.filter(h => h.num == null || !sampleAt(built.byNum.get(h.num), h.t, at).gap);
+      const events = reelFor(playable), reel = o.reel && events.length ? events : null;
       let T = 0;
       if (o.startLap > 1) T = lapStartAt(script, o.startLap) ?? 0;
       if (reel && reel.length) T = reel[0].t - LEAD_S;
@@ -857,10 +860,13 @@ const RealReplay = (function () {
         sampleAt(f.tr, run.T, at, f);
         f.cameraSpeed = Number.isFinite(at.speed) ? at.speed : 0;
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
+        // A held sample and the first position after a recording hole are not neighbouring poses.
+        f.resumed = !discontinuous && f.inGap && !at.gap;
+        f.inGap = at.gap;
         f.cameraReady = !at.before && !at.ended && !at.gap;
         if (at.before && !discontinuous) { f.prev = NaN; f.sep = NaN; if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
         if (at.ended && !discontinuous && f.parked) continue;
-        if (discontinuous || !f.posed) { f.prev = NaN; f.sep = NaN; } else f.prev = f.x;
+        if (discontinuous || f.resumed || !f.posed) { f.prev = NaN; f.sep = NaN; } else f.prev = f.x;
         f.posed = true; f.parked = f.offRoad = false;
         const lap = Math.floor(at.prog / total) + 1;
         const s = at.prog - (lap - 1) * total;
@@ -892,7 +898,8 @@ const RealReplay = (function () {
         const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
         c.px = smp.p[0] + smp.r[0] / rl * x; c.pz = smp.p[2] + smp.r[2] / rl * x;
         c.head = Math.atan2(smp.t[0], smp.t[2]);
-        if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
+        if (f.resumed && c === run.follow) followMoved = true;
+        if (discontinuous || f.resumed || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
       }
       if (followMoved && G.snapGameCam) G.snapGameCam();   // a cut to where it parked, not a sweep across the circuit
     }

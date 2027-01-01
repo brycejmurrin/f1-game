@@ -470,7 +470,7 @@ test("THE DIRECTIONS, FOLLOWED, MAKE THE STOP: every cue fires at the model's ow
   };
   // A used set, 700 m before the entry line, on the racing line: nothing yet.
   a.jump(wrap(p.sIn - 700) / L, 45, 0); a.aim(0);
-  car.tyreWear = 0.9;
+  car.tyreWear = 0.9; car.pitPlan.lapsAt[0] = car.lap || 0;
   assert.equal(pits.cue(car), null, "700 m out is beyond the countdown");
   assert.equal(pits.info(car).side, s, "the arrow's side is the model's pit side");
 
