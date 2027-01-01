@@ -774,7 +774,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   hAttr(els.btnOT, "aria-disabled", otUnavailable ? "true" : "false");
   hAttr(els.btnOT, "data-state", otOff ? otReason : player.otT > 0 ? "active"
     : otReady ? "ready" : otPaused ? "paused" : otHeld ? "held" : player.otEarned ? "earned" : "pending");
-  hToggle(els.btnOT, "dead", otOff);
+  hToggle(els.btnOT, "dead", otOff); hText(els.btnOT, !otOff && !player.retired && G.state === "race" && _ro?.otCue?.text || "OT");   // the gap, for the seconds before the Detection Line
   const xOpen = (player.aeroX || 0) > 0.05;
   const noZones = !(G.aeroZones && G.aeroZones.length);
   const autoAero = G.raceAeroMode === "auto";
@@ -1076,7 +1076,7 @@ function updateHud(force, dtMs) {
     // 0.26 × vTop ≈ 25 m/s at default pace.
     const vFloor = Math.max(player.speed, G.vTop() * 0.26);
     hText(els.gapA, a ? gapText(0, gap, "▲", a, a.prog - player.prog, vFloor) : "");
-    hText(els.gapB, b ? gapText(1, gap, "▼", b, player.prog - b.prog, vFloor) : "");
+    const plainB = b ? gapText(1, gap, "▼", b, player.prog - b.prog, vFloor) : "", pen = _ro && sessionOf(timeTrial) === "race" ? _ro.penaltyRow(player, b, _gapSm[1], G.track, plainB, gap === _gapFormShort, G.vTop() * 0.26) : null; hText(els.gapB, pen ? pen.text : plainB); hData(els.gapB, "pen", pen && pen.state || null);   // a time penalty owed, counted against this car
     // WHO: the neighbour's team colour as the chip's left bar (css/hud.css).
     hStyle(els.gapA, "--gap-team", a ? teamCss(a) : "");
     hData(els.gapA, "tow", a && (player.towing || 0) > 0.5 ? "1" : null);   // in the tow
@@ -1110,8 +1110,8 @@ function updateHud(force, dtMs) {
   if (els.hudLimits) {
     const player = G.player;
     const cw = player ? (player.cutWarn | 0) : 0;
-    // ANY time penalty the player carries (track limits, a caution pass): live
-    // position already prices it, so the chip shows it rather than a 3 s banner.
+    // ANY time penalty the player carries (track limits, a caution pass): added
+    // at the flag, and the live position does NOT count it, so the chip keeps it in sight.
     const pen = player ? Math.round(player.penalty || 0) : 0;
     if (_limitsDots === undefined) _limitsDots = els.hudLimits.querySelector("span");
     if (cw > 0 || pen > 0) {
@@ -1202,7 +1202,7 @@ function resetRace() {
   // cache then kept the stale tint/bar until something rewrote it.
   for (const el of [els.gapA, els.gapB]) {
     if (!el) continue;
-    hStyle(el, "color", ""); hStyle(el, "--gap-team", ""); hData(el, "tow", null);
+    hStyle(el, "color", ""); hStyle(el, "--gap-team", ""); hData(el, "tow", null); hData(el, "pen", null);
     if (el.dataset && el.dataset.pit != null) delete el.dataset.pit;
   }
   if (_trace) _trace.reset();

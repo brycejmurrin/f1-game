@@ -691,9 +691,10 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
 #hud-tyre[data-plan="cheap"] #hud-plan { color: var(--you); }
 /* THE RIVALS' WINDOWS on the gap chips (PitLane.windowOf): "P12" when the
    neighbour's planned stop is within three laps, "IN" while it is stopping —
-   a suffix painted here, so the spellings gapForm learns stay whole. */
-.hud-gaps > div[data-pit]::after { content: " " attr(data-pit); font-size: 0.85em; color: var(--dim); }
-.hud-gaps > div[data-pit="IN"]::after { color: var(--you); }
+   a suffix painted here, so the spellings gapForm learns stay whole. data-pen: a time penalty the gap covers, a tick as well as the colour. */
+.hud-gaps > div:is([data-pit], [data-pen="safe"])::after { content: var(--pen-ok, "") " " attr(data-pit); font-size: 0.85em; color: var(--pen-ink, var(--dim)); }
+.hud-gaps > div[data-pit="IN"]:not([data-pen="safe"])::after { color: var(--you); }
+.hud-gaps > div[data-pen="safe"] { color: var(--faster); --pen-ok: " \2713"; --pen-ink: currentColor; }
 #hud-tyre-bar {
   flex: 1; height: max(14px, var(--fs-micro));   /* a shrunk band lifts the laps text past 14px, and the bar cut "30L" */
   background: var(--plate-strong);
@@ -724,8 +725,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
     transparent calc(var(--pit-commit, 0) * 100%));
   border-radius: var(--r-xs);
 }
-#hud-tyre[data-pit="lane"] #hud-tyre-code,
-#hud-tyre[data-pit="box"] #hud-tyre-code {
+#hud-tyre:is([data-pit="lane"], [data-pit="box"]) #hud-tyre-code {
   background: var(--you); color: var(--bg); border-radius: var(--r-xs);
 }
 /* PIT CUE (js/race/pit-lane.js cue()). With no pit button, the entry has to

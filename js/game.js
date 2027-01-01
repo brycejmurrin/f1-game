@@ -5255,10 +5255,10 @@ function updateCar(c, dt, ranked) {
   // speed for OT timing, but it still needs a finite, non-negative search.
   const otSpeed = Math.max(0, c.speed);
   let ahead = null, gapAhead = Infinity; const otL = track.total, otW = OT_GAP * otSpeed + 1;
-  const otOpen = raceCtl.otDetectOpen(), detected = OvertakeMode.detectionCrossed(c, track);
-  const otNeedAhead = c.otE > 0 || c.otOn || (otOpen && detected);
+  const otOpen = raceCtl.otDetectOpen(), detected = OvertakeMode.detectionCrossed(c, track), otCue = c.isPlayer ? HudReadouts.otCue : null;   // the player's button shows this gap just before the line (display only)
+  const cueing = !!otCue && otCue.watch(c, track, otOpen && !pitHeld && !drive && !c.finished && !isQuali() && raceCtl.level < FLAG.VSC && otEnabled(), detected), otNeedAhead = c.otE > 0 || c.otOn || cueing || (otOpen && detected);
   if (otNeedAhead) {
-    const ot = Collide.scanOtAhead(c, otL, otW, _otSkipLane);
+    const ot = Collide.scanOtAhead(c, otL, cueing ? otCue.reach * otSpeed + 1 : otW, _otSkipLane);   // a wider reach finds the same nearest car
     ahead = ot.ahead; gapAhead = ot.gapAhead;
   }
   gapAhead = ahead && c.speed > 1 ? gapAhead / c.speed : Infinity;
@@ -5271,7 +5271,7 @@ function updateCar(c, dt, ranked) {
   // open (B7.2.2), so arm() is not told: earning and a held grant's release go on, and what is left arms again the tick the VSC ends.
   const otCar = otRace && !pitHeld, otGate = otCar && raceCtl.level < FLAG.VSC, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled(), otRace);   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
-  OvertakeMode.arm(c, otCar, otFast); if (!otGate) c.otArmed = false;
+  OvertakeMode.arm(c, otCar, otFast); if (!otGate) c.otArmed = false; if (otCue) otCue.settle(dt, gapAhead, detected ? c.otEarned : gapAhead < OT_GAP, detected);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
                       : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; otGate holds the human too)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
