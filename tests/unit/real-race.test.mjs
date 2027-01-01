@@ -172,13 +172,16 @@ test("the real strategy becomes the pit plan the pit lane executes, at full and 
   assert.deepEqual(host(R.cautionsFor(script, 10)), [{ level: 3, from: 6, to: 7, realFrom: 31, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 7, to: 7, realFrom: 36, realTo: 38, cause: "SAFETY CAR", done: false }]);
 });
 
-test("every 2026 driver takes a roster seat by code; a stranger takes a free seat of their team, else any free seat", () => {
+test("every 2026 driver takes their own seat; a stranger takes a free seat of their team, else any free seat", () => {
   const { R, script, Teams } = load();
   const seats = R.mapField(script, Teams.LIST);
   assert.equal(seats.length, 22);
   assert.equal(new Set(seats.map((s) => s.driverId)).size, 22);
   assert.equal(seats.find((s) => s.num === 63).driverId, "mercedes:0");
   assert.equal(seats.find((s) => s.num === 3).driverId, "redbull:0");
+  // Nobody in the 2026 race changed team: each of the 22 sits in the seat that carries their own code.
+  const codeAt = new Map(host(Teams.LIST).flatMap((t) => (t.drivers || []).map((d, di) => [t.id + ":" + di, d.code])));
+  for (const d of script.drivers) assert.equal(codeAt.get(seats.find((s) => s.num === d.num).driverId), d.code);
   // A reserve driver the roster has never heard of, entered for Mercedes.
   const odd = host(script);
   odd.drivers.find((d) => d.num === 12).code = "XYZ";
@@ -222,6 +225,21 @@ for (const year of [2023, 2024, 2025]) test(`a ${year} field: all 20 drivers tak
   assert.equal(new Set(seats.map((s) => s.driverId)).size, 20, "no seat twice");
   assert.equal(seats.find((s) => s.num === 16).driverId, "ferrari:0", "a driver still racing keeps the seat with their own code");
   assert.deepEqual(host(R.mapField({ drivers }, Teams.LIST)), host(seats), "the same seats every time");
+});
+
+test("a driver who has changed team since sits in the car they really drove (#16394)", () => {
+  const { R, Teams, ctx } = load();
+  for (const year of [2023, 2024, 2025]) {
+    const drivers = pastDrivers(ctx, year);
+    const seats = R.mapField({ drivers }, Teams.LIST);
+    for (const d of drivers) assert.equal(seats.find((s) => s.num === d.num).teamId, d.teamId, `${year} ${d.code}`);
+  }
+  const seats = R.mapField({ drivers: pastDrivers(ctx, 2023) }, Teams.LIST);
+  assert.equal(seats.find((s) => s.num === 44).driverId, "mercedes:1", "Hamilton beside Russell, who keeps his own seat");
+  assert.equal(seats.find((s) => s.num === 63).driverId, "mercedes:0");
+  // A team the game does not have: the seat with the driver's own code still comes before any free seat.
+  const lost = R.mapField({ drivers: [{ code: "HAM", num: 44, teamId: null }] }, Teams.LIST);
+  assert.equal(lost[0].driverId, "ferrari:1");
 });
 
 test("the pace multiplier: behind means faster, ahead means slower, a slow real lap means slower, all clamped", () => {

@@ -1,0 +1,1 @@
+Fixed: JUMP IN and WATCH put a driver who has since changed team in the car they really raced. Hamilton in a 2023 race is in the Mercedes, not the Ferrari.
