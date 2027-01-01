@@ -337,6 +337,34 @@ test("Results never ellipsises a driver surname on a phone at UI SIZE 200%", asy
   }
 });
 
+test("Live shows the running order beside the weather on a sideways phone (#16300)", async ({ page }) => {
+  await page.setViewportSize({ width: 852, height: 393 });
+  await dataReady(page);
+  await page.evaluate(() => {
+    document.body.dataset.density = "compact";
+    document.documentElement.style.setProperty("--ui-scale", "0.7");
+  });
+  await page.getByRole("tab", { name: "LIVE" }).click();
+  await expect(page.locator(".dh-class-rows .dh-row")).toHaveCount(20);
+  await page.evaluate(() => document.fonts.ready);
+  const got = await page.evaluate(() => {
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const pane = box(".dh-split-R"), foot = box(".dh-split > .dh-footnote");
+    const links = [...document.querySelectorAll(".dh-split > [data-feed] a")].map((a) => a.getBoundingClientRect());
+    return { scrollTop: document.querySelector(".dh-split-R").scrollTop, paneBottom: pane.bottom, rowBottom: box(".dh-class-rows .dh-row").bottom,
+      links: links.length, linkH: Math.min(...links.map((r) => r.height)), linkTop: Math.min(...links.map((r) => r.top)), linkBottom: Math.max(...links.map((r) => r.bottom)),
+      cardBottom: box(".dh-card").bottom, footBottom: foot.bottom,
+      clear: links.every((r) => r.left >= foot.right || r.top >= foot.bottom) };
+  });
+  expect(got.scrollTop).toBe(0);
+  expect(got.rowBottom, "the first row of the order is inside the pane").toBeLessThanOrEqual(got.paneBottom + 1);
+  expect(got.links, "the source and its licence").toBe(2);
+  expect(got.linkH, "credit links keep a 44 px tap").toBeGreaterThanOrEqual(43.5);
+  expect(got.linkBottom, "credit links are inside the card").toBeLessThanOrEqual(got.cardBottom + 1);
+  expect(got.linkTop, "the footnote and the credit share one row").toBeLessThan(got.footBottom);
+  expect(got.clear, "credit links are clear of the footnote").toBe(true);
+});
+
 test("Live uses the hub content as its only stacked scroll owner", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await dataReady(page);
