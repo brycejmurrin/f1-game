@@ -95,9 +95,9 @@ body:not(.desktop) #drill-card {
 }
 /* Title, medal and buttons stay; the rows, the verdict and a drill's own panel scroll between them (#16518). */
 #drill-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
-/* The Telemetry Detective's chart, readout and cause chips (telemetry.js buildPanel). A sideways drag scrubs, an up-down one scrolls. */
+/* The Telemetry Detective's chart, readout and cause chips (telemetry.js buildPanel). A drag on the chart scrubs; the card scrolls from anywhere else. */
 #learn-telemetry-scrub { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
-#learn-telemetry-scrub canvas { display: block; width: 100%; height: auto; touch-action: pan-y; }
+#learn-telemetry-scrub canvas { display: block; width: 100%; height: auto; touch-action: none; }
 #learn-telemetry-scrub > span { font-size: var(--fs-1); }
 #learn-telemetry-scrub > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
 #drill-card:has(#learn-telemetry-scrub) { background: var(--plate-strong); }   /* the live guide read through the chart */
