@@ -86,13 +86,22 @@ body:not(.desktop) #drill-card {
    LESSON at the --tap floor (44 px or more on a phone, 852x393). Over #hud (z 10), as the thumb drill's lap card. */
 #drill-card {
   position: fixed; z-index: 12; left: 50%; transform: translateX(-50%);
-  top: max(calc(var(--sat) + 3.25rem), 17%);
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap);
+  --drill-top: max(calc(var(--sat) + 3.25rem), 17svh); top: var(--drill-top); max-height: calc(100svh - var(--drill-top) - var(--safe-b));
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: var(--gap);
   width: max-content; max-width: min(52vw, 26rem);
   padding: var(--pad) calc(var(--pad) * 1.5);
   border: 1px solid var(--plate-line); border-radius: var(--r-md);
   color: var(--text); background: var(--plate); font-family: var(--font-hud); text-align: center;
 }
+/* Title, medal and buttons stay; the rows, the verdict and a drill's own panel scroll between them (#16518). */
+#drill-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+/* The Telemetry Detective's chart, readout and cause chips (telemetry.js buildPanel). A drag on the chart scrubs; the card scrolls from anywhere else. */
+#learn-telemetry-scrub { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+#learn-telemetry-scrub canvas { display: block; width: 100%; height: auto; touch-action: none; }
+#learn-telemetry-scrub > span { font-size: var(--fs-1); }
+#learn-telemetry-scrub > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
+#drill-card:has(#learn-telemetry-scrub) { background: var(--plate-strong); }   /* the live guide read through the chart */
+#learn-telemetry-scrub [aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
 #drill-card > strong { font-size: var(--fs-3); }
 #drill-card p { margin: 0; font-size: var(--fs-2); }
 #drill-card-medal { font-weight: 700; }
@@ -117,8 +126,18 @@ body:not(.desktop) #drill-card {
   #drill-brief h3 { font-size: calc(var(--fs-1) * .9); margin-bottom: .05rem; } #drill-brief-cols { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: .3rem .8rem; } }
 @media (pointer: coarse) { #drill-brief { --tap: 52px; } } #learn-index [data-medal] { display: block; font-size: var(--fs-1); font-weight: 700; color: var(--gold); }
 @media (max-height: 500px) {
-  #drill-card { top: max(calc(var(--sat) + 1rem), 6%); padding: .25rem .45rem; gap: .25rem; }
+  #drill-card { --drill-top: max(calc(var(--sat) + 1rem), 6svh); padding: .25rem .45rem; gap: .25rem; }
   #drill-card-actions { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }   /* RETRY · NEXT · BACK in one row on a phone */
+  #drill-card:has(#learn-telemetry-scrub) { --tap: 48px; --drill-top: calc(var(--sat) + .5rem); }   /* the cause chips show without a scroll */
+  #drill-card-body:has(#learn-telemetry-scrub) #drill-card-metrics { grid-template-columns: repeat(4, auto); }   /* two rows side by side */
+  #learn-telemetry-scrub canvas { height: 3.5rem; }
+  #learn-telemetry-scrub > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #learn-telemetry-scrub button { padding: 0 .2rem; font-size: var(--fs-1); line-height: 1.1; }
+}
+/* Upright, the space beside the dock is too narrow for the chart and its chips; the run is over, so the card covers the dock. */
+@media (orientation: portrait) {
+  #drill-card:has(#learn-telemetry-scrub) { --drill-top: max(calc(var(--sat) + 9rem), 24svh); left: 50%; width: var(--safe-w); max-width: 26rem; padding: .5rem; gap: .5rem; }   /* under HELMET, as the thumb drill */
+  #drill-card:has(#learn-telemetry-scrub) #drill-card-actions { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 }
 /* LEARN's THUMB DRILL (js/learn-drills/thumb-drill.js): the corner's script cue in the aero card's place, and a lap
    card that takes taps (RETRY LAP, DRIVE ON) while the cue card leaves every touch to the dock. Over #hud (z 10), not

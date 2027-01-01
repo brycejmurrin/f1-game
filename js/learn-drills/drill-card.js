@@ -83,7 +83,9 @@ const DrillCard = (function () {
   function refresh(r) {
     if (!card || voided) return;
     paintMedal(document.getElementById("drill-card-medal"), r);
-    document.getElementById("drill-card-verdict").textContent = r.verdict || "";
+    const v = document.getElementById("drill-card-verdict");
+    v.textContent = r.verdict || "";
+    if (v.scrollIntoView) v.scrollIntoView({ block: "nearest" });   // the card's body may be scrolled
   }
 
   /** r: {title, value, unit, display?: {unit, k}, clean, reason, medal, metrics: [[label, value, unit]], verdict, improved, best},
@@ -137,7 +139,11 @@ const DrillCard = (function () {
       buttons.append(next);
     }
     buttons.append(back);
-    card.append(title, medal, ...(r.voided ? [] : [rows]), verdict, buttons);
+    // The part that scrolls when the card is taller than the screen: the medal line and the buttons stay in view.
+    const body = document.createElement("div");
+    body.id = "drill-card-body";
+    body.append(...(r.voided ? [] : [rows]), verdict);
+    card.append(title, medal, body, buttons);
     document.body.append(card);
     // Desktop keys (#6559 §1e rule 5): R retries, Esc goes back to the lesson. Capture phase, before the race's
     // Escape-to-pause, only while the card is up.

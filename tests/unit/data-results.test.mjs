@@ -366,6 +366,28 @@ test("a disqualified row shows no gap, with a duration or a lap label", async ()
   assert.deepEqual(r[2].slice(4, 6), ["DSQ", "—"]);
 });
 
+// #16493: the feed can keep a position on a DSQ row; it must not read as a podium.
+test("a race, sprint or practice DSQ takes no podium styling and reads DSQ", async () => {
+  const metas = [
+    { sessionKey: 9591, name: "Race", type: "Race" },
+    { sessionKey: 11348, name: "Sprint", type: "Race" },
+    { sessionKey: 11355, name: "Practice 2", type: "Practice" }
+  ];
+  const row = { laps: 53, points: 0, dnf: false, dns: false, dsq: false, duration: 5400, gap: 0 };
+  for (const meta of metas) {
+    for (const pos of [1, 2, 3]) {
+      const field = [1, 2, 3].map((n) => ({ ...row, pos: n, num: [1, 63, 16][n - 1], dsq: n === pos }));
+      const tree = await render(meta, field);
+      const got = find(tree, (n) => n.tag === "tr" && n.children.some((c) => c.tag === "td"))
+        .map((n) => [n.children[0].text, ["dh-lr-p1", "dh-lr-p2", "dh-lr-p3"].filter((c) => hasCls(n, c)).join()]);
+      const want = [1, 2, 3].map((n) => n === pos ? ["DSQ", ""] : [String(n), "dh-lr-p" + n]);
+      assert.deepEqual(got, want, `${meta.name}, DSQ at P${pos}`);
+      const th = find(tree, (n) => n.tag === "th" && n.text === "POS")[0];
+      assert.ok(th.style?.width, "POS widens so DSQ clears the driver chip");
+    }
+  }
+});
+
 // A sprint arrives as session_name "Sprint" with session_type "Race". Reading
 // the TYPE alone is right here by luck; reading the NAME alone puts it in the
 // practice branch and loses the points column, which is the whole reason a

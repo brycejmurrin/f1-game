@@ -1220,3 +1220,69 @@ test("__apex netStop leaves the lobbyFake peer able to send", () => {
   } finally { api.lobbyFake(false); }
   assert.equal(api.lobbyPeerEvent("hello", {}), false, "lobbyFake(false) drops it");
 });
+
+// #16478 m4: a PONG held until the next pump must stamp t1 as arrival and t2 as
+// the pump that sent it. Stamping both with pump time counts the hold as path.
+test("a PONG held until the next pump stamps arrival as t1 and send time as t2", () => {
+  let inbound;
+  const outbound = [];
+  const transport = {
+    onMessage(fn) { inbound = fn; }, onClose() {}, close() {},
+    send(channel, data) { outbound.push({ channel, data }); return true; },
+  };
+  const session = NetSession.create({ transport, pingEveryMs: 10_000, syncPingEveryMs: 10_000 });
+  session.pump(1000);   // lastNow = 1000
+  session.pump(1100);   // lastNow = 1100; the PING arrived between the pumps
+  const ping = new DataView(new ArrayBuffer(13));
+  ping.setUint8(0, NetSession.PING); ping.setUint32(1, 7); ping.setFloat64(5, 1000);
+  inbound(NetTransport.STATE, new Uint8Array(ping.buffer), 1050);
+  const pongRow = outbound.find((row) => {
+    const dv = NetSnapshot.toView(row.data);
+    return dv && dv.byteLength >= 29 && dv.getUint8(0) === NetSession.PONG;
+  });
+  assert.ok(pongRow, "the held PING is answered");
+  const dv = NetSnapshot.toView(pongRow.data);
+  assert.equal(dv.getFloat64(13), 1050, "t1 is when the PING arrived");
+  assert.equal(dv.getFloat64(21), 1100, "t2 is when the reply left, not the arrival");
+});
+
+test("three unrelated bad PONGs do not count as a clock step", () => {
+  const { near, far, T0 } = bareFarEnd();
+  const session = NetSession.create({
+    transport: near, pingEveryMs: 1, syncPingEveryMs: 1, clockStepRun: 3,
+  });
+  let steps = 0;
+  session.onClockStep(() => { steps++; });
+  const pong = (id, t0, t1, t2) => {
+    const dv = new DataView(new ArrayBuffer(29));
+    dv.setUint8(0, NetSession.PONG); dv.setUint32(1, id >>> 0);
+    dv.setFloat64(5, t0); dv.setFloat64(13, t1); dv.setFloat64(21, t2);
+    return new Uint8Array(dv.buffer);
+  };
+  let lastPing = null;
+  const realSend = near.send.bind(near);
+  near.send = (channel, data) => {
+    const ok = realSend(channel, data);
+    if (channel === NetTransport.STATE && data && data.byteLength >= 13) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PING) lastPing = { id: dv.getUint32(1), t0: dv.getFloat64(5) };
+    }
+    return ok;
+  };
+  const exchange = (tPing, skew, rtt) => {
+    lastPing = null;
+    session.pump(tPing);
+    far.pump(tPing);
+    assert.ok(lastPing, "pump must emit a PING");
+    const { id, t0 } = lastPing;
+    far.send(NetTransport.STATE, pong(id, t0, t0 + skew + rtt / 2, t0 + skew + rtt / 2));
+    session.pump(tPing + rtt);
+  };
+  for (let i = 0; i < 3; i++) exchange(T0 + i * 200, 0, 100);
+  assert.equal(session.offset(), 0, "precondition: offset 0");
+  exchange(T0 + 800, 5000, 2);
+  exchange(T0 + 1000, 12000, 2);
+  exchange(T0 + 1200, 19000, 2);
+  assert.equal(session.offset(), 0, "three unrelated outliers leave the offset");
+  assert.equal(steps, 0, "and they do not fire onClockStep");
+});
