@@ -30,7 +30,7 @@ Run one status pass with no subagents. Check bus requests, deploy tip, current-h
 
 ### Independent PR owners (D-#14153)
 
-Follow `other-hosts.md` and `tools/ci/codex-launch.mjs` for every Codex transport. Unattended launches stay off until Bryce enables them after an attended canary. Confirm the newest ACTIVE/FALLBACK Codex seat on #8679. Quote Bryce's approval and time for this one issue and launch. Verify transport and target, `lane:codex` alone, fresh board capacity and a protected, initialized ledger. Never initialize during launch.
+Follow `other-hosts.md` and `tools/ci/codex-launch.mjs` for every Codex transport. Unattended launches are on (D-#16371): `lane:codex` issues inside `admit N`, with no per-issue yes from Bryce. Confirm the newest ACTIVE/FALLBACK Codex seat on #8679. Verify transport and target, `lane:codex` alone, fresh board capacity and a protected, initialized ledger. Never initialize during launch.
 
 1. **Reserve** through the shared ledger and claim as `codex:pending-<launch UUID>`.
 2. **Park** one task. Gateway reserve starts it. For Dot or CLI send only the parking instruction once. Keep the returned ID and any CLI JSONL. Require the worker's issue receipt with launch and task IDs.
