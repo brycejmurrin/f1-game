@@ -2021,7 +2021,8 @@ void main() {
       float fvS = 0.5 + 0.5 * sin(fvC * 70.0 + sin(vObjPos.z * 1.7 + fvC * 9.0) * 1.2);
       float fvBr = smoothstep(-0.6, 0.2, sin(vObjPos.z * 4.0 + fvC * 37.0));   // streaks break up along their length
       float fvPer = 0.090 / fnPx;   // streak period in pixels: under ~3 px the streaks are their mean coverage
-      float fv = mix(smoothstep(0.50, 0.80, fvS) * fvBr, 0.30, smoothstep(3.0, 1.5, fvPer)) * smoothstep(1.4, 0.2, vObjPos.z);
+      float fv = mix(smoothstep(0.50, 0.80, fvS) * fvBr, 0.30, 1.0 - smoothstep(1.5, max(3.0, 1e-5), fvPer))
+        * (1.0 - smoothstep(0.2, max(1.4, 1e-5), vObjPos.z));
       vec3 fvGlow = mix(vec3(0.78, 1.0, 0.30), vec3(0.05, 0.14, 0.0), smoothstep(0.35, 0.75, pvA))
         * (uAmbSky * 2.5 + uSunColor * 0.6 * pvSun + vec3(0.15));
       color = mix(color, fvGlow, fv);
@@ -2040,7 +2041,7 @@ void main() {
       vec2 sfUV = sfN.y > max(sfN.x, sfN.z) ? vObjPos.zx : (sfN.x > sfN.z ? vObjPos.zy : vObjPos.xy);
       float sfR = 0.62 * (1.0 - smoothstep(0.15, 0.85, sfT));
       float sfW = max(11.0 * fnPx, 0.02);   // one pixel in cell units: the dot edge is anti-aliased
-      float sfDot = smoothstep(sfR + sfW, sfR - sfW, length(fract(sfUV * 11.0) - 0.5));
+      float sfDot = 1.0 - smoothstep(sfR - sfW, max(sfR + sfW, 1e-5), length(fract(sfUV * 11.0) - 0.5));
       sfDot = mix(sfDot, min(3.14159 * sfR * sfR, 1.0), smoothstep(0.25, 0.45, sfW));
       float sfS = max(sfDot, 1.0 - smoothstep(0.08, 0.18, sfT));
       color = mix(vec3(min(pvLit, 3.0) * 0.035), vec3(pvLit) * vec3(0.70, 0.72, 0.76), sfS);

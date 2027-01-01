@@ -126,3 +126,30 @@ test("suzuka flyover: both edges are walled by a drawn parapet from 4746 to 5106
   }
   assert.deepEqual(bad.slice(0, 8), [], `${bad.length} bad edges`);
 });
+
+// #16526 row 3: at each end the parapet flares from the deck edge out to the run-off. Each flare books its own
+// limit, one straight line: without it only the 5-node feather is left, and a car reaches the drop behind it.
+test("suzuka flyover: a drawn flare at each end opens the limit in a straight line to the run-off", () => {
+  const Tracks = buildContext(null, { quiet: true });
+  const track = Tracks.build(Tracks.LIST.find((d) => d.id === "suzuka")), n = track.n;
+  const CAR = 1.1, DECK = 0.55;   // the deck parapet's limit: 2.0 m out, half its 0.7 m width, CAR
+  const bad = [];
+  for (const side of [-1, 1]) {
+    const lim = (k) => (side > 0 ? track.barR : track.barL)[k] - track.hw[k];
+    const onDeck = (k) => Math.abs(lim(k) - DECK) < 0.02;
+    const top = Math.round(0.845 * n);
+    assert.ok(onDeck(top), `side ${side}: the deck parapet sets the limit at the crossing`);
+    // [end, step, run-off limit, nodes]: under 1 m a node; the left exit stops at the TecPro, 4.5 m out.
+    for (const [end, dir, to, nodes] of [["entry", -1, 9, 9], ["exit", 1, side < 0 ? 3.4 : 9, side < 0 ? 3 : 9]]) {
+      let k = top;
+      while (onDeck(k + dir)) k += dir;
+      for (let i = 1; i <= nodes; i++) {
+        const at = k + dir * i, want = DECK + (to - DECK) * i / nodes, name = `${end} side ${side} node ${i}`;
+        if (Math.abs(lim(at) - want) > 0.1) bad.push(`${name}: limit ${lim(at).toFixed(2)} m, flare ${want.toFixed(2)} m`);
+        const face = drawnFace(track, at, side);
+        if (Math.abs(lim(at) + CAR - face) > 0.25) bad.push(`${name}: stopped ${(lim(at) + CAR).toFixed(2)} m out, drawn face at ${face.toFixed(2)} m`);
+      }
+    }
+  }
+  assert.deepEqual(bad, [], `${bad.length} bad flare nodes`);
+});

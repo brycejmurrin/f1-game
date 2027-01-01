@@ -2632,7 +2632,7 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
     // SUN HORIZON SQUASH knob: scales the golden-hour vertical squash of the disc.
     let perp = length(vec2<f32>(length(dd.xz), dd.y * mix(1.0, mix(1.0, 1.6, golden), sunSquash)));
     // SUN DISC SIZE knob: scale both smoothstep edges to grow/shrink the disc.
-    let disc = smoothstep(mix(0.018, 0.028, golden) * sunDiscSize, 0.006 * sunDiscSize, perp) * coronaDamp * (1.0 - covRay);
+    let disc = (1.0 - smoothstep(0.006 * sunDiscSize, max(mix(0.018, 0.028, golden) * sunDiscSize, 1e-5), perp)) * coronaDamp * (1.0 - covRay);
     let discCore = mix(vec3<f32>(2.3, 2.2, 1.9), sunWarm * 2.8, golden);
     c = c + discCore * disc;
   }
@@ -2652,7 +2652,7 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
       let twinkle = 0.80 + 0.20 * starTwinkle * sin(time * 1.4 + phase);   // STAR TWINKLE knob
       let giant = step(0.9995, h);
       let srad = mix(0.0016, 0.0028, giant) * starSize;   // STAR SIZE knob
-      let star = smoothstep(srad, srad * 0.35, dstar) * min(0.88, bright * twinkle * (1.0 + giant * 0.6));
+      let star = (1.0 - smoothstep(srad * 0.35, max(srad, 1e-5), dstar)) * min(0.88, bright * twinkle * (1.0 + giant * 0.6));
       // Cloud occlusion (GLX parity): stars sit behind the deck.
       c = c + vec3<f32>(star) * starBright * (1.0 - covRay);
     }
@@ -2663,7 +2663,7 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
     let moonDir = normalize(sunDir);
     let md = dot(dir, moonDir);
     let moonPerp = length(dir - moonDir * max(md, 0.0));
-    let moonDisc = smoothstep(0.025 * moonDiscSize, 0.010 * moonDiscSize, moonPerp) * moon;   // MOON DISC SIZE knob
+    let moonDisc = (1.0 - smoothstep(0.010 * moonDiscSize, max(0.025 * moonDiscSize, 1e-5), moonPerp)) * moon;   // MOON DISC SIZE knob
     let moonHalo = exp(-moonPerp * moonPerp * (140.0 / moonHaloK)) * 0.28 * moonHaloK * moon;   // MOON HALO knob
     if (up > 0.0 && md > 0.0) {
       // Cloud occlusion (GLX / TLX): the moon sits behind the deck.

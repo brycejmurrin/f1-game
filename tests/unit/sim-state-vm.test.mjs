@@ -163,6 +163,32 @@ test("#6862 P2: retry restores the Damage record, which lives outside the car", 
   });
 });
 
+test("#16434: a checkpoint on SOFT, retried after a stop for HARD, brings back the SOFT mods", () => {
+  const SS = glob("SimState");
+  practice((coach) => {
+    const c = g.G.player, T = g.G.tyres;
+    const rec = (id, k) => ({ id, code: id[0].toUpperCase(), life: 1, off: 0, tread: 0, mods: { speed: k, accel: k, cornering: k, braking: k } });
+    T.fit(c, rec("soft", 1.05));
+    const soft = JSON.stringify(c.mods), old = SS.captureCar(c, g.G.cars);
+    assert.equal(coach.mark(), true);
+    T.fit(c, rec("hard", 0.95));
+    const hard = JSON.stringify(c.mods);
+    assert.notEqual(hard, soft, "precondition: the stop changed the car's mods");
+    assert.equal(coach.retry(), true);
+    assert.equal(c.tyre.id, "soft");
+    assert.equal(JSON.stringify(c.mods), soft, "the SOFT came back with the HARD's grip and speed");
+    T.fit(c, rec("hard", 0.95));
+    assert.equal(coach.retry(), true);
+    assert.equal(JSON.stringify(c.mods), soft, "a second stop must not write into the checkpoint");
+    // A snapshot from before mods was saved still loads, and leaves the car's own mods in place.
+    T.fit(c, rec("hard", 0.95));
+    delete old.objects.mods;
+    SS.applyCar(c, old, false, g.G.cars);
+    assert.equal(c.tyre.id, "soft");
+    assert.equal(JSON.stringify(c.mods), hard);
+  });
+});
+
 test("guard: every object a car holds is classified, and the STATIC ones never change in a race", () => {
   const SS = glob("SimState");
   episode(() => {

@@ -1298,7 +1298,11 @@ test("WGSL sky consumes the GLX-parity knob lanes", () => {
   assert.match(CHUNKS_SOURCE, /mix\(1\.0, mix\(1\.0, 1\.6, golden\), sunSquash\)/, "SUN HORIZON SQUASH knob");
   assert.match(CHUNKS_SOURCE, /0\.20 \* starTwinkle \* sin/, "STAR TWINKLE knob");
   assert.match(CHUNKS_SOURCE, /mix\(0\.0016, 0\.0028, giant\) \* starSize/, "STAR SIZE knob");
-  assert.match(CHUNKS_SOURCE, /smoothstep\(0\.025 \* moonDiscSize, 0\.010 \* moonDiscSize/, "MOON DISC SIZE knob");
+  const ascendingSkyDiscs =
+    CHUNKS_SOURCE.includes("(1.0 - smoothstep(0.010 * moonDiscSize, max(0.025 * moonDiscSize, 1e-5), moonPerp))")
+    && CHUNKS_SOURCE.includes("(1.0 - smoothstep(0.006 * sunDiscSize, max(mix(0.018, 0.028, golden) * sunDiscSize, 1e-5), perp))")
+    && CHUNKS_SOURCE.includes("(1.0 - smoothstep(srad * 0.35, max(srad, 1e-5), dstar))");
+  assert.ok(ascendingSkyDiscs, "sun, star and moon discs use ascending smoothstep edges (#16219 U3)");
   assert.match(CHUNKS_SOURCE, /140\.0 \/ moonHaloK\)\) \* 0\.28 \* moonHaloK/, "MOON HALO knob");
   assert.match(CHUNKS_SOURCE, /3\.0 \* cityGlowReach/, "CITY GLOW REACH knob");
   assert.match(CHUNKS_SOURCE, /0\.85 \* cloudDef/, "CLOUD DEFINITION billow mix");

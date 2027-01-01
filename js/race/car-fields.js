@@ -321,14 +321,16 @@ const CarFields = (function () {
   // ── SNAPSHOT: how SimState captures and restores a car (moved from js/core/sim-state.js, #6921 / #6860 B) ───────
   // EVERY OBJECT A CAR HOLDS IS ONE OF FOUR KINDS (tests/unit/sim-state-vm.test.mjs fails on an object field that is
   // none): DEEP (race data, JSON-faithful copy), STATE (per-car controller state the next step reads, cloned by
-  // SimState's cloneState), a CAR (restored by identity) or STATIC (shared configuration that never changes in a race).
+  // SimState's cloneState), a CAR (restored by identity) or STATIC (configuration no stop, hit or step rewrites in a race).
   const SNAPSHOT = Object.freeze({
     // pitPlan: pit-lane replan() rewrites it in place, so a retry/rewind must put the saved copy back.
-    DEEP: Object.freeze(["tyre", "tyreLog", "pitNext", "pitPlan"]),
+    // mods: the fitted tyre's share is multiplied in, and TyreModel.applyCompound rewrites it in place at every stop,
+    // so it is saved with the tyre: a restore across a stop must not keep the other compound's grip (#16434).
+    DEEP: Object.freeze(["tyre", "mods", "tyreLog", "pitNext", "pitPlan"]),
     // Body-attitude springs, the AI look-ahead cache, the pass plan: without them a rewound AI steers off a future
     // plan and the field diverges on the first step (#6860).
     STATE: Object.freeze(["_ba", "_lk", "passPlan"]),
-    STATIC: Object.freeze(["team", "color", "houseStats", "fuelVisual", "launch", "mods", "tyreBaseMods", "tyreOpt"]),
+    STATIC: Object.freeze(["team", "color", "houseStats", "fuelVisual", "launch", "tyreBaseMods", "tyreOpt"]),
     // RUNTIME OWNERSHIP IS NOT CAR STATE. `_incidentOwned` is IncidentSim's takeover flag: a sample taken
     // mid-takeover would set it again after the incident part reset the takeover list, and owns() — which reads only
     // the flag — would freeze the car for the rest of the session (#6862 P1). Neither captured nor deleted on

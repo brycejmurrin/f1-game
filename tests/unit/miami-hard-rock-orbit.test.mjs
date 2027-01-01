@@ -112,3 +112,32 @@ test("miami day S/F orbit + trackside eyes clear Hard Rock mass; neon emits", ()
   assert.equal(nearTs, 0,
     `dual_lite S/F trackside eye still has ${nearTs} Hard Rock verts within 6 m (lat ${ts.lat})`);
 });
+
+// #16526 row 2: the blue/green fence banners were drawn with no limit, so a car drove through the rows at 0.48 and 0.93.
+test("miami fence banners stop the car before their drawn face", () => {
+  const Tracks = buildContext(null, { quiet: true });
+  const track = Tracks.build(Tracks.LIST.find((d) => d.id === "miami"), { night: false });
+  const { pos, col } = track.propsGeo, { n, px, pz, rx, rz, hw } = track;
+  const HUES = [[0.08, 0.62, 0.28], [0.10, 0.42, 0.78]];
+  const rows = new Set(), through = new Set();
+  for (let i = 0; i < pos.length; i += 3) {
+    if (!HUES.some((h) => h.every((c, j) => Math.abs(col[i + j] - c) < 0.006))) continue;
+    let k = 0, best = Infinity;
+    for (let j = 0; j < n; j++) {
+      const d = (pos[i] - px[j]) ** 2 + (pos[i + 2] - pz[j]) ** 2;
+      if (d < best) { best = d; k = j; }
+    }
+    const lat = (pos[i] - px[k]) * rx[k] + (pos[i + 2] - pz[k]) * rz[k], side = lat > 0 ? 1 : -1;
+    const row = [0.14, 0.17, 0.48, 0.66, 0.93].find((s) => Math.abs(k / n - s) < 0.004);
+    assert.ok(row, `a banner vertex at lap fraction ${(k / n).toFixed(3)} belongs to no row`);
+    rows.add(row);
+    // 1 m: a car's half-width, from its centre (the limit) to the board.
+    if ((side > 0 ? track.barR : track.barL)[k] + 1 > Math.abs(lat)) through.add(`${row}: limit ${((side > 0 ? track.barR : track.barL)[k] - hw[k]).toFixed(2)} m, board ${(Math.abs(lat) - hw[k]).toFixed(2)} m`);
+  }
+  assert.equal(rows.size, 5, "all five banner rows are drawn");
+  assert.deepEqual([...through], [], "a car reaches these boards");
+  // No wall stands by the 0.48 row, so its limit is the banners' own: close to the face (3.9 m out), and only along them.
+  const at = (d) => { const k = Math.round(0.48 * n) + d; return track.barR[k] - hw[k]; };
+  for (let d = -2; d <= 2; d++) assert.ok(at(d) > 2.6, `node ${d}: stopped ${(at(d) + 1.1).toFixed(2)} m out, well short of the board`);
+  for (const d of [-3, 3]) assert.ok(at(d) > at(0) + 0.5, `node ${d}: the limit runs on past the drawn row`);
+});

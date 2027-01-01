@@ -1,0 +1,1 @@
+Improved: in Photo Studio, when a new version of the game is waiting, ADJUST BACKGROUND now says UPDATE READY instead of telling you to check your connection (#16188).

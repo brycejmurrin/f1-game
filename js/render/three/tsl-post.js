@@ -322,7 +322,7 @@
               const V = S.sub(P).toVar();
               const len = length(V).toVar();
               const ndv = max(dot(N, V.div(max(len, 1e-4))).sub(0.10), 0.0);
-              const range = smoothstep(radius, radius.mul(0.4), len);
+              const range = float(1.0).sub(smoothstep(radius.mul(0.4), max(radius, float(1e-4)), len));
               occ.addAssign(ndv.mul(range));
             }
           });
