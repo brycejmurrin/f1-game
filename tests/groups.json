@@ -3974,6 +3974,7 @@
         "tests/specs/bryce-phone-paint.spec.js",
         "tests/specs/css-player-smoke.spec.js",
         "tests/specs/dev-tools.spec.js",
+        "tests/specs/drill-card-fit.spec.js",
         "tests/specs/engine-audio-offline.spec.js",
         "tests/specs/hud-audit.spec.js",
         "tests/specs/hud-layout.spec.js",
