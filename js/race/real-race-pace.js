@@ -172,6 +172,10 @@ const RealRacePace = (function () {
   const properName = (n) => String(n || "").trim().split(/\s+/).filter(Boolean).map(nameCase).join(" ");
   // A script driver's family name: the feed's last_name, else (a script saved without it, #16308) the run of
   // capitalised words OpenF1 writes it in ("ZHOU Guanyu", "Nyck DE VRIES"), else the last word.
+  // RealRace.wear stores the armed driver's surname here, not on the car: a new own key on every car moves the lifetime digests.
+  const carSurnames = new WeakMap();
+  function carSurname(c) { return (c && carSurnames.get(c)) || ""; }
+  function setCarSurname(c, surname) { if (!c) return; if (surname) carSurnames.set(c, surname); else carSurnames.delete(c); }
   function surnameOf(d) {
     if (d && d.surname) return properName(d.surname);
     const words = String((d && d.name) || d || "").trim().split(/\s+/).filter(Boolean), isCaps = (w) => w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w);
@@ -366,7 +370,7 @@ const RealRacePace = (function () {
   return {
     KP, MUL_MIN, MUL_MAX,
     realLapFor, simLapFor, paceTable, cumTable, planFor, dnfAtFor, cautionsFor,
-    properName, surnameOf, situation, mapField, fieldAt, paceMul, classOf,
+    properName, surnameOf, carSurname, setCarSurname, situation, mapField, fieldAt, paceMul, classOf,
   };
 })();
 Object.freeze(RealRacePace);

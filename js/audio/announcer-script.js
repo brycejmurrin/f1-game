@@ -205,7 +205,7 @@ var AnnouncerScript = (function () {
   // budget drops the story before it drops the circuit's own line.
   const WET_TO = { rain: "Rain", wet: "Rain" };
   // `n`: a name, or a car / { name, surname }: a real driver's surname is not always the last word (#16308).
-  function surnameOf(n) { if (n && n.surname) return n.surname; const s = String((n && typeof n === "object" ? n.name : n) || "").trim().split(/\s+/).pop(); return s || ""; }
+  function surnameOf(n) { let held = ""; try { if (n && n.name) held = RealRacePace.carSurname(n) || ""; } catch (_) { held = ""; } if (held) return held; if (n && n.surname) return n.surname; const s = String((n && typeof n === "object" ? n.name : n) || "").trim().split(/\s+/).pop(); return s || ""; }
   function ordinal(n) {
     const v = n % 100;
     return n + (v >= 11 && v <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"));

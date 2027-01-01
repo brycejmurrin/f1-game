@@ -2230,10 +2230,13 @@ for (const [how, strip] of [["from last_name", false], ["from a saved script wit
   const zho = cars.find((c) => c.code === "ZHO"), dev = cars.find((c) => c.code === "DEV");
   for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/audio/announcer-script.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const RL = vm.runInContext("RadioLines", ctx), AS = vm.runInContext("AnnouncerScript", ctx);
+  const PaceArmed = vm.runInContext("RealRacePace", ctx);
+  assert.equal(zho.surname, undefined); assert.equal(dev.surname, undefined);
+  assert.deepEqual([zho, dev].map((c) => PaceArmed.carSurname(c)), ["Zhou", "De Vries"]);
   assert.deepEqual([zho, dev].map((c) => RL.surname(c)), ["ZHOU", "DE VRIES"]);
   assert.equal(AS.surnameOf(zho) + "/" + AS.surnameOf(dev), "Zhou/De Vries");
-  const wrap = [...AS.wrapRows({ event: "", n: 20, winner: { name: dev.name, surname: dev.surname }, second: { name: zho.name, surname: zho.surname }, margin: 2, fastest: { name: zho.name, surname: zho.surname, time: 92.4 } }, false),
-    ...AS.wrapRows({ event: "", n: 20, winner: { name: dev.name, surname: dev.surname }, margin: 2, fastest: { name: zho.name, surname: zho.surname, time: 92.4 } }, true)].join(" ");
+  const wrap = [...AS.wrapRows({ event: "", n: 20, winner: { name: dev.name, surname: PaceArmed.carSurname(dev) }, second: { name: zho.name, surname: PaceArmed.carSurname(zho) }, margin: 2, fastest: { name: zho.name, surname: PaceArmed.carSurname(zho), time: 92.4 } }, false),
+    ...AS.wrapRows({ event: "", n: 20, winner: { name: dev.name, surname: PaceArmed.carSurname(dev) }, margin: 2, fastest: { name: zho.name, surname: PaceArmed.carSurname(zho), time: 92.4 } }, true)].join(" ");
   const has = (bit) => wrap.split(bit).length > 1;
   assert.equal(has("ahead of Zhou."), true);
   assert.equal(has("Fastest lap to Zhou,"), true);
@@ -2242,5 +2245,6 @@ for (const [how, strip] of [["from last_name", false], ["from a saved script wit
   const Pace = vm.runInContext("RealRacePace", ctx);
   assert.deepEqual([of("ZHO"), of("DEV")].map((d) => Pace.surnameOf(d)), ["Zhou", "De Vries"]);
   rr.stop();
+  assert.deepEqual([zho, dev].map((c) => PaceArmed.carSurname(c)), ["", ""]);
   assert.deepEqual(host(cars.map((c) => [c.code, c.name, c.surname ?? null])), before, "the roster comes back whole");
 });
