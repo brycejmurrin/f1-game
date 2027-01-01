@@ -29,7 +29,9 @@ var RecordedAnnouncer = (() => {
       clearTimeout(timer); clearTimeout(deadline); timer = deadline = null;
       if (pack()) pack().stop("intro");
     }
-    function play(lines, budgetMs, landLast, options) {
+    /** `unloaded(left)` runs instead of the read when the pack could not be loaded: nothing has been said, and
+     *  `left` is the ms of budget still there (0: none was set). Never for a read stopped or replaced meanwhile. */
+    function play(lines, budgetMs, landLast, options, unloaded) {
       stop();
       const p = pack();
       if (!p || !RadioVoice.canSpeak({ soundOn: G.soundOn })) return false;
@@ -47,10 +49,15 @@ var RecordedAnnouncer = (() => {
           allowPaused: !!options && options.allowPaused === true, hidden: typeof document !== "undefined" && document.hidden })) return true;
         stop(); return false;
       };
+      const failed = () => {
+        const left = budgetMs > 0 ? Math.max(1, end - Date.now()) : 0;
+        stop();
+        if (unloaded) unloaded(left);
+      };
       const ready = p.load ? p.load(id) : Promise.resolve(p.ready(id));
       ready.then((ok) => {
         if (!valid()) return;
-        if (!ok) { stop(); return; }
+        if (!ok) { failed(); return; }
         const queue = lines.map((text) => planLine(p, id, text)).filter((r) => r.plan);
         let i = 0;
         const next = () => {
@@ -81,7 +88,7 @@ var RecordedAnnouncer = (() => {
           }, wait);
         };
         next();
-      }).catch(() => { if (valid()) stop(); });
+      }).catch(() => { if (valid()) failed(); });
       return true;
     }
     function readMs(lines) {

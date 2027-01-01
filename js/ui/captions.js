@@ -112,6 +112,42 @@ const Captions = (function () {
     }
   }
 
+  // The results read: the loading card is gone by then, and #results is a modal <dialog>, so only its own child
+  // shows. Made on first use (index.html gains no node) and painted in the strip's look.
+  let resEl = null, resWho = null, resText = null;
+  /** @param {HTMLElement} host */
+  function resultsStrip(host) {
+    if (!resEl) {
+      const el = resEl = Dom.el("div", "cap-strip");
+      el.id = "res-caption";
+      el.setAttribute("aria-hidden", "true");   // pixels only, like the strip: the sheet already holds the result as text
+      el.append(resWho = Dom.el("span", "cap-who"), resText = Dom.el("span", "cap-text"));
+      host.appendChild(el);
+      // The sheet slides in, and a turned phone re-lays it: measure again once the button row has settled.
+      const settle = () => { if (!el.hidden) clearButtons(host, el); };
+      host.addEventListener("animationend", settle);
+      window.addEventListener("resize", settle);
+      // HIGHLIGHTS folds the sheet down to its buttons, at the bottom (js/camera/results-cam.js).
+      if (typeof MutationObserver === "function") new MutationObserver(settle).observe(host, { attributes: true, attributeFilter: ["data-results-playback"] });
+    }
+    return resEl;
+  }
+  // MENU / NEXT are the bottom row of a tall sheet and the title row of a phone's: stand above them when below.
+  function clearButtons(host, el) {
+    const foot = host.querySelector(".sheet-foot"), box = foot && foot.getBoundingClientRect();
+    const low = box && box.height > 0 && box.top > window.innerHeight / 2;
+    el.style.bottom = low ? Math.round(window.innerHeight - box.top + 8) + "px" : "";
+  }
+  function paintResults(host, who, text) {
+    const el = resultsStrip(host);
+    resWho.textContent = who;
+    resText.textContent = text;
+    el.hidden = false;
+    clearButtons(host, el);
+    // The first line can land in the task that opens the sheet, before it has a box.
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => clearButtons(host, el));
+  }
+
   /** Hide the spotter strip and announcer caption (race reset, quit to menu). */
   function clear() {
     paintStrip("", "");
@@ -134,8 +170,7 @@ const Captions = (function () {
   }
 
   function clearLoading() {
-    const el = byId("ld-caption");
-    if (el) el.hidden = true;
+    for (const el of [byId("ld-caption"), resEl]) if (el) el.hidden = true;
     refitCard();
   }
   /** The caption is the loading card's tallest late arrival: the card re-fits
@@ -178,7 +213,9 @@ const Captions = (function () {
     const line = String(text || "").trim();
     if (!line) return;
     push({ who: WHO.announcer, text: line, kind: "announcer" });
-    paintLoading(WHO.announcer, line);
+    const results = byId("results");
+    if (results && !results.hidden) paintResults(results, WHO.announcer, line);
+    else paintLoading(WHO.announcer, line);
   }
 
   function announcerDone() {
@@ -236,7 +273,7 @@ const Captions = (function () {
       const help = document.createElement("p");
       help.className = "adv-help";
       help.id = "pm-captions-help";
-      help.textContent = "On-screen text for spotter calls and the pre-race announcer. Radio messages still use the radio card.";
+      help.textContent = "On-screen text for spotter calls and the announcer. Radio messages still use the radio card.";
       insertAfter(built.row, last);
       insertAfter(help, built.row);
       last = help;

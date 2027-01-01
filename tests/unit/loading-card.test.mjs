@@ -708,9 +708,9 @@ test("#15955: the player's code and slot read at 4.5:1 on every team colour as p
 /** A LoadingScreen over the REAL FlybySeq and RadioLines, with fake timers
  *  (setInterval included: the shot watcher rides the pad poll), a canvas that
  *  records its draws, and radio/announcer stubs. */
-function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = true, stored = {} } = {}) {
+function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = true, volume = 0.8, stored = {} } = {}) {
   let now = 5000, seq = 0;
-  const q = [], listeners = {}, saved = new Map(Object.entries(stored));
+  const q = [], listeners = {}, saved = new Map(Object.entries({ sound: true, ...stored }));   // SOUND ships off: this player turned it on
   const said = [], stops = [], stings = [], ops = [], plays = [], annStops = [], draws = [];
   const elem = () => ({
     dataset: {}, style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
@@ -732,6 +732,7 @@ function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = t
     document: { createElement: () => elem() },
     Log: { warn() {}, info() {} },
     GameAudio: { radioLeadS: () => 0.43, radioSting: (ch, life) => stings.push(life) },
+    RadioVoice: modules(["js/audio/radio-voice.js"]).RadioVoice,
   };
   sb.window = sb;
   withM4(sb); loadDom(sb);
@@ -749,7 +750,7 @@ function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = t
     },
     store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
     announcer: () => ({ play: (inf, life) => { plays.push(life); return true; }, stop() { annStops.push(now); }, speaking }),
-    radio: () => ({ sayPreRace: (text, life, lead) => { said.push({ text, life, lead }); return radioOn; }, stop: () => stops.push(now),
+    radio: () => ({ sayPreRace: (text, life, lead) => { said.push({ text, life, lead }); return radioOn; }, stop: () => stops.push(now), volume: () => volume,
       debug: () => ({ enabled: radioOn }) }),
   });
   const info = { track: { id: "monza", name: "MONZA", country: "Italy" }, laps: 5, hasWorld: true, shots: sb.FlybySeq.DEFAULT, grid };
@@ -1006,6 +1007,15 @@ test("with the radio check coming, the announcer's read is budgeted to end befor
   // or its landing hold keeps speaking() true until the check has no time left.
   assert.ok(on.plays[0] <= full * 0.88, `announcer budget ${on.plays[0]} of ${full}`);
   assert.ok(on.plays[0] >= full * 0.8, "and it still gets nearly all of it");
+});
+
+// #16424 m3: with SOUND off the read is captions, and the check it used to make room for is never heard.
+test("a radio check nobody can hear does not shorten the announcer's read", () => {
+  const plays = (o) => { const h = gridHarness(o); h.run(); return h.plays[0]; };
+  const full = plays({ radioOn: false });
+  assert.equal(plays({ stored: { sound: false } }), full, "SOUND off");
+  assert.equal(plays({ volume: 0 }), full, "the radio at volume 0");
+  assert.ok(plays({}) < full, "SOUND on: the check still gets its room");
 });
 
 test("the radio check's hiss is held for the line, not for the rest of the flyby", () => {
