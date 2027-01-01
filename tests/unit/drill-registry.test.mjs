@@ -402,7 +402,7 @@ test("the card at 852x393: one column, at most 6 rows, 44 px targets, focus on R
   assert.equal(decl(rules, "#drill-card button", "min-height"), "var(--tap)");
   assert.equal(decl(rules, "#learn-aero-retry", "min-height"), "var(--tap)", "the guide's RETRY chip");
   assert.equal(decl(rules, "#learn-aero-retry", "pointer-events"), "auto");
-  const phone = rules.filter(r => r.context.some(c => /max-height:\s*500px/.test(c)) && /#drill-card\b/.test(r.selector));
+  const phone = rules.filter(r => r.context.some(c => /max-height:\s*500px/.test(c)) && /#drill-card\b/.test(r.selector) && !/#drill-card-metrics$/.test(r.selector));   // the metric pairs may sit side by side
   assert.ok(phone.length && phone.every(r => !r.decls.has("grid-template-columns") && !r.decls.has("display")));
   const tokens = cssRules(readFileSync(absSrc("css/tokens.css"), "utf8"));
   assert.match(decl(tokens, ":root", "--tap") || "", /^max\(44px,/, "--tap is never under 44 px");

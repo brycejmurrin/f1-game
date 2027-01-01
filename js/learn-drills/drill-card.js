@@ -83,7 +83,9 @@ const DrillCard = (function () {
   function refresh(r) {
     if (!card || voided) return;
     paintMedal(document.getElementById("drill-card-medal"), r);
-    document.getElementById("drill-card-verdict").textContent = r.verdict || "";
+    const v = document.getElementById("drill-card-verdict");
+    v.textContent = r.verdict || "";
+    if (v.scrollIntoView) v.scrollIntoView({ block: "nearest" });   // the card's body may be scrolled
   }
 
   /** r: {title, value, unit, display?: {unit, k}, clean, reason, medal, metrics: [[label, value, unit]], verdict, improved, best},

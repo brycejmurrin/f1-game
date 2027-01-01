@@ -59,9 +59,11 @@ for (const phone of PHONES) test.describe(`Telemetry Detective result card at ${
     await expect(page.locator("#learn-telemetry-scrub canvas")).toBeVisible();
 
     const box = await page.evaluate(() => {
-      const c = document.getElementById("drill-card").getBoundingClientRect(), b = document.getElementById("drill-card-body");
+      const c = document.getElementById("drill-card").getBoundingClientRect(), b = document.getElementById("drill-card-body") || document.getElementById("drill-card");
+      const pick = document.getElementById("learn-telemetry-pick").getBoundingClientRect().bottom;
       const over = ["drill-card-retry", "drill-card-back"].map((id) => document.getElementById(id).getBoundingClientRect().bottom);
-      return { top: Math.round(c.top), left: Math.round(c.left), right: Math.round(c.right), bottom: Math.round(c.bottom), buttons: Math.round(Math.max(...over)), wide: b.scrollWidth - b.clientWidth };
+      return { top: Math.round(c.top), left: Math.round(c.left), right: Math.round(c.right), bottom: Math.round(c.bottom), buttons: Math.round(Math.max(...over)), wide: b.scrollWidth - b.clientWidth,
+        below: Math.round(pick - b.getBoundingClientRect().bottom) };
     });
     expect(box.top).toBeGreaterThanOrEqual(phone.insets.top);
     expect(box.left).toBeGreaterThanOrEqual(phone.insets.left);
@@ -69,6 +71,8 @@ for (const phone of PHONES) test.describe(`Telemetry Detective result card at ${
     expect(box.bottom, "the card ends inside the safe area").toBeLessThanOrEqual(phone.viewport.height - phone.insets.bottom);
     expect(box.buttons, "RETRY and BACK TO LESSON show without a scroll").toBeLessThanOrEqual(box.bottom);
     expect(box.wide, "nothing in the card is cut off sideways").toBeLessThanOrEqual(0);
+
+    if (phone.viewport.width > phone.viewport.height) expect(box.below, "the cause chips and THIS CORNER show without a scroll").toBeLessThanOrEqual(0);
 
     const buttons = await reach(page);
     expect(buttons.map((b) => b.id)).toEqual(["learn-telemetry-brake", "learn-telemetry-speed", "learn-telemetry-throttle",
