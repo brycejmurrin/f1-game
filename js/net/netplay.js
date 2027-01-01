@@ -1066,7 +1066,7 @@ const NetPlay = (function () {
       lastPhaseA = lastPhaseB = lastPhaseC = lastFitted = lastNext = lastCompound = null;
       lastReason = null;
       startSync.reset();
-      startSync.waitHost = role === "guest" && opts.awaitHost === true;
+      startSync.waitHost = role === "guest";   // every guest, qualifying or not (#16385 m2): the host's MODEL, or its dead link, ends it
       deps.netNow = null;
       active = true;
       broadcast(EV.MODEL, { physics: modelRevision(), strategy: STRATEGY_VERSION, epoch });
@@ -1098,6 +1098,7 @@ const NetPlay = (function () {
     // Comfortably past the host's own ARM_WAIT_MS ceiling, so this only ever
     // fires when that ceiling itself failed to produce a START.
     const HOLD_MAX_MS = ARM_WAIT_MS + 10000;
+    const LATE_MAX_MS = 600000;   // how long past a START may be: a race already running, not an absurd number
     const ARMED_RESEND_MS = 1000;
     const closeWhy = new Map();   // peer id -> why, for a close WE start on its behalf (close() itself reports "local")
 
@@ -1106,7 +1107,7 @@ const NetPlay = (function () {
     const startSync = {
       since: 0, saidAt: 0,          // host: when the ARMED wait began / last said who it waits for
       holdUntil: 0,                 // both roles: when we count down alone
-      waitHost: false,              // guest: the host is still on the qualifying sheet, so holdUntil has not begun (#16043 N2)
+      waitHost: false,              // guest: the host is still qualifying or loading, so holdUntil has not begun (#16043 N2, #16385 m2)
       deadline: 0,                  // host: when to stop waiting for ARMED
       armedSentAt: -Infinity,       // guest: when ARMED last went out (re-sent until START lands)
       // Guest: a START has been ACCEPTED this race. Keying the re-send below on
@@ -1157,9 +1158,10 @@ const NetPlay = (function () {
       if (session && !session.synced()) { startSync.held = { at: peerAt, hold }; return; }
       startSync.held = null;
       const at = session ? session.peerToLocal(peerAt) : peerAt;
-      // Generous both ways: the host's own lead is a countdown plus SETTLE_MS,
-      // and a late ARMED is told a moment already up to ARM_WAIT_MS past.
-      if (!Number.isFinite(at) || Math.abs(at - nowMs()) > HOLD_MAX_MS) return;
+      // Ahead, the host's own lead is a countdown plus SETTLE_MS. Behind, a guest very late to the grid is told
+      // the moment the host's race began, and must take it or its race clock is its own (#16385 m2).
+      const lead = at - nowMs();
+      if (!(lead <= HOLD_MAX_MS && lead >= -LATE_MAX_MS)) return;
       deps.netStart = { at, hold, now: nowMs };
       startSync.seen = true;
     }
@@ -1407,8 +1409,8 @@ const NetPlay = (function () {
       if (tickGap < 0) rebaseTickClock(tickGap);
       lastTickAt = now;
       deps.netNow = now;
-      // A guest that left the qualifying sheet first waits for as long as the host's link lives: the backstop
-      // would start it alone while the host was still driving its lap (#16043 N2).
+      // A guest on the grid first waits for as long as the host's link lives: the backstop would start it alone
+      // while the host was still driving its qualifying lap (#16043 N2) or loading the circuit (#16385 m2).
       if (!startSync.holdUntil && !startSync.waitHost) startSync.holdUntil = now + HOLD_MAX_MS;
       // pump() can deliver the close that ends a session — onClose removes it
       // from the map and may call stop() — so iterate a SNAPSHOT and re-check

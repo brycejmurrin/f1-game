@@ -2500,6 +2500,7 @@ test("a human rival that never speaks is the local AI's after the start's own ba
   assert.equal(net.start({ role: "guest", session: s, peers: [{ id: 1 }, { id: 2 }] }).ok, true);
   const rival = G.cars[2];
   let t = 10_000;
+  s.deliver(NetPlay.EV.MODEL, { ...s.sent.find((e) => e.t === NetPlay.EV.MODEL).d, ack: true });   // the host is up: the backstop runs (#16385 m2)
   G.netNow = t; net.tick(t);
   t += 54_000; G.netNow = t; net.tick(t);
   assert.equal(rival.human, true, "a rival still building stays parked where it is, as before");
