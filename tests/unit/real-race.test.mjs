@@ -26,6 +26,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
@@ -2242,6 +2243,16 @@ for (const [how, strip] of [["from last_name", false], ["from a saved script wit
   assert.equal(has("Fastest lap to Zhou,"), true);
   assert.equal(has("De Vries wins it by 2.0 seconds."), true);
   assert.equal(has("Fastest lap for Zhou."), true);
+  // The two readers outside the voice files: the results card's closest-gap line, and the radio card with no Captions.
+  const evalFn = (rel, decl, args) => vm.runInContext("((" + args + ") => " + fnSource(fs.readFileSync(path.join(ROOT, rel), "utf8"), decl) + ")", ctx, { filename: absSrc(rel) });
+  const margin = evalFn("js/ui/results-sheet.js", "function finishMargin(", "correctedFinish, tr")(
+    (d) => d.finishT, (_key, vars, text) => text.replace(/\{(\w+)\}/g, (_m, k) => vars[k]));
+  const gapTo = (rival) => margin([{ name: "Test Driver", lap: 51, finishT: 100 }, rival], 0, () => null, (c) => c === rival ? { lap: 51, finishT: 102 } : c);
+  assert.deepEqual([zho, dev].map(gapTo), ["BEAT ZHOU BY 2.0 s", "BEAT DE VRIES BY 2.0 s"]);
+  assert.equal(gapTo({ name: "Lewis Hamilton" }), "BEAT HAMILTON BY 2.0 s", "a car no script names keeps its last word");
+  assert.equal(vm.runInContext("typeof Captions", ctx), "undefined");
+  const radioWho = evalFn("js/race/announce-banner.js", "function radioWho(kind)", "deps");
+  assert.deepEqual([zho, dev, { name: "Lewis Hamilton" }].map((c) => radioWho({ player: () => c })("race")), ["ZHOU · RADIO", "DE VRIES · RADIO", "HAMILTON · RADIO"]);
   const Pace = vm.runInContext("RealRacePace", ctx);
   assert.deepEqual([of("ZHO"), of("DEV")].map((d) => Pace.surnameOf(d)), ["Zhou", "De Vries"]);
   rr.stop();

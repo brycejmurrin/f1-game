@@ -120,7 +120,8 @@ function finishMargin(order, at, dnfOf, sourceOf) {
   const ahead = timed(order[at - 1]), behind = timed(order[at + 1]), up = gapTo(ahead), down = gapTo(behind);
   const gap = Math.min(up, down);
   if (!isFinite(gap)) return "";
-  const c = (down <= up ? behind : ahead).c, name = String(c.name || c.code || "").trim().split(/\s+/).pop().toUpperCase();
+  const c = (down <= up ? behind : ahead).c; let held = ""; try { held = RealRacePace.carSurname(c); } catch (_) { held = ""; }   // a replayed car's real surname (#16308)
+  const name = (held || String(c.name || c.code || "").trim().split(/\s+/).pop()).toUpperCase();
   const vars = { name, gap: gap.toFixed(gap < 0.01 ? 3 : gap < 0.1 ? 2 : 1) };
   return down <= up ? tr("results.beatBy", vars, "BEAT {name} BY {gap} s") : tr("results.behindBy", vars, "{gap} s BEHIND {name}");
 }
