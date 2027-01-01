@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const SRC = "js/career/career-planning-ui.js";
 
@@ -19,6 +20,7 @@ function run(native) {
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     document: { createElement: () => ({ click: () => clicks.push(1), remove() {} }), body: { appendChild() {} } } });
   if (native) ctx.NativeDownload = { viable: () => true, saveBlob: (b, n) => { saved.push(n); return Promise.resolve(); } };
+  seedNativeDownload(ctx);
   vm.runInContext(readFileSync(join(ROOT, SRC), "utf8") + "\n;globalThis.__UI = CareerPlanningUI;", ctx, { filename: absSrc(SRC) });
   const buttons = [];
   const el = (t, c, text) => { const n = { text, children: [], appendChild(x) { this.children.push(x); return x; } }; if (t === "button") buttons.push(n); return n; };

@@ -14,6 +14,7 @@ import { POPULATED_AFTER_FULL } from "../helpers/save-migrate-ladder-helpers.mjs
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 // The real Dom.paintPressed for the hand-built Dom stubs below (#9662).
 const paintPressed = vm.runInContext("Dom.paintPressed", loadDom(vm.createContext({})));
 
@@ -957,6 +958,7 @@ function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict 
     URL: { createObjectURL: (blob) => { const id = "blob:" + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL: (id) => revoked.push(id) },
     setTimeout: (fn) => { fn(); return 0; },
   });
+  seedNativeDownload(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
   const UI = vm.runInContext("CareerPlanningUI", ctx);
   const left = new Node("div"), objective = new Node("div"), factory = new Node("button");

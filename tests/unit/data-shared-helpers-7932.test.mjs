@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 function host(extra = {}) {
   const clicks = [], revoked = [], timers = [];
@@ -16,6 +17,7 @@ function host(extra = {}) {
     window: { devicePixelRatio: 2 }, ...extra,
   });
   seedDom(ctx);
+  seedNativeDownload(ctx);
   for (const f of ["js/data/tab-utils.js", "js/data/real-race-script.js"]) {
     try { vm.runInContext(readFileSync(f, "utf8").replace(/^const\b/m, "var"), ctx, { filename: absSrc(f) }); } catch (e) { if (f.endsWith("tab-utils.js")) throw e; }
   }

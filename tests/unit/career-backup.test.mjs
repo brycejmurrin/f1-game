@@ -25,6 +25,7 @@
  *      (npm run test:tooling-fast / test:state-unit)
  */
 import { careerSlots } from "../helpers/career-slots.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 import { test } from "node:test";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import assert from "node:assert/strict";
@@ -128,6 +129,7 @@ function loadHarness(options = {}) {
     ensureM4(ctx);
     vm.runInContext(DOM_SOURCE, ctx, { filename: absSrc("js/ui/dom.js") });   // Dom.armSlot (#9576 m1)
     vm.runInContext(src("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
+    seedNativeDownload(ctx);   // keeps the fake native side above
     vm.runInContext(src("js/career/save-file.js"), ctx, { filename: absSrc("js/career/save-file.js") });   // the doors read through SaveFile (#7933 m3)
     vm.runInContext(src("js/ui/save-file-ui.js"), ctx, { filename: absSrc("js/ui/save-file-ui.js") });
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)

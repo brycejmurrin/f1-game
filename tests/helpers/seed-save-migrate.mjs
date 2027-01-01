@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "./abs-src.mjs";
+import { seedNativeDownload } from "./seed-native-download.mjs";
 
 const SAVE_MIGRATE_JS = fs.readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../js/career/save-migrate.js"),
@@ -49,6 +50,7 @@ const SAVE_FILE_UI_EVAL = fs.readFileSync(
 export function seedSaveFile(ctx) {
   if (vm.runInContext("typeof M4", ctx) === "undefined") vm.runInContext(MAT4_EVAL, ctx, { filename: absSrc("js/core/mat4.js") });
   if (vm.runInContext("typeof SaveMigrate", ctx) === "undefined") seedSaveMigrate(ctx);
+  seedNativeDownload(ctx);   // SaveFile.download saves through it; a harness's fake native side stays
   vm.runInContext(SAVE_FILE_EVAL, ctx, { filename: absSrc("js/career/save-file.js") });
   vm.runInContext(SAVE_FILE_UI_EVAL, ctx, { filename: absSrc("js/ui/save-file-ui.js") });   // the body's LOAD FILE (#7933 m4)
   return ctx;

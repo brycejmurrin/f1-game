@@ -15,6 +15,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { readCssSource } from "../helpers/css-source.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
@@ -102,6 +103,7 @@ function boot(options = {}) {
   }
   // Dom.rovingStep / Dom.paintPressed: js/ui/dom.js is eager and loads before the studio body.
   loadDom(ctx);   // idempotent; withModalFocus already loaded it
+  seedNativeDownload(ctx);
   vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
   if (options.library) ctx.PhotoLibrary = Object.freeze({ ...ctx.PhotoLibrary, library: options.library });   // a fake store (#12508)
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }); vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
