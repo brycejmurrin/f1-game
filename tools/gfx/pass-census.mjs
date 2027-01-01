@@ -188,7 +188,8 @@ async function main() {
         while (p0 >= 0 && P() - p0 < want && performance.now() < end) await new Promise((r) => requestAnimationFrame(r));
         return p0 < 0 ? null : P() - p0;
       }, WARM);
-      if (warmed == null || warmed < WARM) console.error(`park: ${warmed == null ? "no present counter" : "only " + warmed + " frames presented"} in the warm (wanted ${WARM})`);
+      if (warmed == null) throw new Error("--park: tlx.js reports no present counter, so no pass can be counted per frame");
+      if (warmed < WARM) console.error(`park: only ${warmed} frames presented in the warm (wanted ${WARM})`);
     }
     const camStill = (PARK || Object.keys(TUNES).length) ? await page.evaluate(async ({ park, tunes, at }) => {
       const A = window.__apex;

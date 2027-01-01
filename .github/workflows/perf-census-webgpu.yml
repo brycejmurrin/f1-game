@@ -21,11 +21,13 @@ on:
       - "tools/gfx/res-scale-census.mjs"
       - "tools/gfx/gpu-mem-census.mjs"
       - "tools/gfx/gpu-mem-webgpu.mjs"
+      - "tools/perf/mesh-census-lib.mjs"
       - "tests/data/pass-census-park.json"
       - "js/track/**"
       - "js/circuits/**"
       - "js/car/**"
       - "js/render/**"
+      - "js/fx/**"
   workflow_dispatch:
     inputs:
       track:
@@ -57,7 +59,7 @@ jobs:
           run=true
           # An unreadable diff runs the census: a skipped count is what #15811 was about.
           if [ "$READ_DIFF" = true ] && files=$(git diff --name-only HEAD^1 HEAD); then
-            grep -qE '^(\.github/workflows/perf-census-webgpu\.yml|tools/gfx/(pass-census|pass-census-lib|res-scale-census|gpu-mem-census|gpu-mem-webgpu)\.mjs|tests/data/pass-census-park\.json)$' <<< "$files" || run=false
+            grep -qE '^(\.github/workflows/perf-census-webgpu\.yml|tools/gfx/(pass-census|pass-census-lib|res-scale-census|gpu-mem-census|gpu-mem-webgpu)\.mjs|tools/perf/mesh-census-lib\.mjs|tests/data/pass-census-park\.json)$' <<< "$files" || run=false
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
   census:

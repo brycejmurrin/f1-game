@@ -30,7 +30,7 @@ test("path-filtered WebGPU census defers ordinary drafts and runs on ready or di
 test("the WebGPU census runs on trains with track, car or render cars, and a ready PR's js/ diff alone does not start it", () => {
   const { on, jobs } = parseYAML(fs.readFileSync(new URL("../../.github/workflows/perf-census-webgpu.yml", import.meta.url), "utf8"));
   const dirs = on.pull_request.paths.filter((p) => p.startsWith("js/"));
-  assert.deepEqual(dirs, ["js/track/**", "js/circuits/**", "js/car/**", "js/render/**"]);
+  assert.deepEqual(dirs, ["js/track/**", "js/circuits/**", "js/car/**", "js/render/**", "js/fx/**"]);
   for (const d of dirs) assert.ok(fs.existsSync(new URL(`../../${d.slice(0, -3)}`, import.meta.url)), `${d} exists`);
   assert.equal(jobs.census.needs, "scope");
   const starts = (run) => evalTemplate(jobs.census.if, { needs: { scope: { outputs: { run } } } });
@@ -51,6 +51,7 @@ test("the WebGPU census runs on trains with track, car or render cars, and a rea
   assert.equal(decide(true, null), "run=true", "an unreadable diff runs");
   const read = (event_name, head_ref) => evalTemplate(step.env.READ_DIFF, { github: { event_name, head_ref } });
   assert.deepEqual([read("pull_request", "train/a"), read("pull_request", "topic"), read("workflow_dispatch", "")].map(String), ["false", "true", "false"]);
+  assert.ok(on.pull_request.paths.includes("tools/perf/mesh-census-lib.mjs"), "it stages the cell with the grid");
   // Every tool path that triggers the workflow is one the scope step lets through.
   for (const p of on.pull_request.paths.filter((x) => !x.startsWith("js/"))) assert.equal(decide(true, [p]), "run=true", p);
 });

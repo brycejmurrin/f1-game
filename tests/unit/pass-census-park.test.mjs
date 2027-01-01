@@ -96,6 +96,8 @@ test("the committed baseline covers the phone with the grid at night in the wet,
   for (const [k, c] of Object.entries(b.cells)) for (const [pass, p] of Object.entries(c.passes)) {
     assert.ok(Array.isArray(p.perFrame) && p.perFrame[1] >= 1, `${k} ${pass} has its runs per frame`);
   }
+  const main = (k) => b.cells[k].passes["output 640x360"], empty = main("monza|chase|mobile|webgpu|at0.1");
+  assert.ok(main(key).tris[0] > 2 * empty.tris[0] && main(key).calls[0] > empty.calls[0] + 21, "the rivals are in the cell");
   const moved = (edit) => { const c = structuredClone(b.cells[key]); edit(c.passes["output 640x360"]); return compareParkBaseline(b, key, c); };
   assert.equal(moved(() => {}).status, "ok");
   assert.equal(moved((p) => { p.calls = p.calls.map((n) => n + 21); }).status, "diff", "one more draw for each of the 21 rivals");

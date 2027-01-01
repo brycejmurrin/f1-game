@@ -9,7 +9,8 @@
 // the same thing every time it runs, so what is compared is the count PER RENDER of each pass (its minimum and its
 // maximum over the window), never a per-frame mean, which carries the pass's cadence. The cadence is its own count
 // (#16429): how many times the pass ran in one PRESENTED frame, [min, max], which no window length changes. A pass that
-// runs every second frame is [0, 1]; the same pass twice a frame, or on every frame, is a diff.
+// runs every second frame is [0, 1]; the same pass twice a frame, or on every frame, is a diff. Limit: every fourth
+// frame is [0, 1] too, so a step between two rates below once a frame is not seen (no pass runs below every second).
 //
 // The compare is exact: no tolerance exists here, and adding one is Bryce's call (#4783).
 //
