@@ -161,6 +161,22 @@ test("the lighting tuner names the category and condition on the folded drawer (
   assert.equal(named.at(-1)[1].split(" \u00b7 ")[0], "Wet", "picking a category renames it");
 });
 
+test("#16339: the lighting tabs wrap on Left/Right, jump on Home/End and keep the key to themselves", () => {
+  const h = bootTuner("wet", null, [{ id: "fogLevel", group: "FOG", def: 0, min: 0, max: 1 }]);
+  const tabs = h.$("lt-tabs").children, n = tabs.length;
+  assert.ok(n >= 2, "two or more tabs");
+  const on = () => tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
+  for (let i = 0; i < n; i++) {
+    for (const [key, to] of [["ArrowRight", (i + 1) % n], ["ArrowLeft", (i - 1 + n) % n], ["Home", 0], ["End", n - 1], ["ArrowDown", null], ["Enter", null]]) {
+      const seen = [];
+      tabs[i].onclick();
+      tabs[i].onkeydown({ key, preventDefault: () => seen.push("prevent"), stopPropagation: () => seen.push("stop") });
+      assert.equal(on(), to === null ? i : to, `${key} on tab ${i}`);
+      assert.deepEqual(seen, to === null ? [] : ["prevent", "stop"], `${key} on tab ${i}`);
+    }
+  }
+});
+
 test("wetness announces Auto and help after reset, and precise entry retains focus in the row", () => {
   const h = bootTuner(), range = h.$("lt-in-wetOverride"), field = h.$("lt-num-wetOverride");
   assert.equal(range.getAttribute("aria-valuetext"), "AUTO");

@@ -884,11 +884,8 @@ test("generated lighting and camera tabs carry the complete tab contract", () =>
     assert.match(s, /setAttribute\(\s*"aria-selected"/);
     assert.match(s, /\.tabIndex\s*=\s*on\s*\?\s*0\s*:\s*-1/);
   }
-  // Arrow/Home/End roving: lighting keeps its copy; the camera tabs use Dom.rovingStep
-  // (#9550), whose key table dom-pressed-roving.test.mjs drives.
-  for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) {
-    assert.match(lighting, new RegExp(`\\.key\\s*===\\s*"${key}"`));
-  }
+  // Arrow/Home/End roving is pinned at runtime: lighting-tuner-reset-weather.test.mjs (#16339) presses the lighting
+  // tabs' keys, and dom-pressed-roving.test.mjs drives Dom.rovingStep's key table (#9550).
   assert.match(lighting, /setAttribute\(\s*"role"\s*,\s*"tabpanel"\s*\)/);
   assert.match(lighting, /setAttribute\(\s*"aria-labelledby"/);
   assert.match(lighting, /\.hidden\s*=\s*!on\b/);

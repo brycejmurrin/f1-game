@@ -829,3 +829,22 @@ test("#16029 R12: percentage chips say they are against the stock part", () => {
     .querySelectorAll(".cs-delta").map((c) => c.textContent);
   assert.deepEqual(chips("lean_burn"), ["▲ACCEL +5%", "▲BRAKE +2%", "vs stock"]);
 });
+
+test("#16339: the garage tabs take all four arrows, wrap, jump on Home/End and keep the key to themselves", () => {
+  const h = harness({ tab: "engine" });
+  h.ui.buildSetup();
+  const tabs = () => h.dom.byId("cs-tabs").querySelectorAll('[role="tab"]');
+  const ids = tabs().map((t) => t.dataset.csCat), n = ids.length;
+  assert.ok(n >= 3);
+  const on = () => tabs().findIndex((t) => t.getAttribute("aria-selected") === "true");
+  for (const i of [0, 1, n - 1]) {
+    const next = (i + 1) % n, prev = (i - 1 + n) % n;
+    for (const [key, to] of [["ArrowRight", next], ["ArrowDown", next], ["ArrowLeft", prev], ["ArrowUp", prev], ["Home", 0], ["End", n - 1], ["Enter", null]]) {
+      const seen = [];
+      tabs()[i].onclick();
+      tabs()[i].onkeydown({ key, preventDefault: () => seen.push("prevent"), stopPropagation: () => seen.push("stop") });
+      assert.equal(ids[on()], ids[to === null ? i : to], `${key} on ${ids[i]}`);
+      assert.deepEqual(seen, to === null ? [] : ["prevent", "stop"], `${key} on ${ids[i]}`);
+    }
+  }
+});
