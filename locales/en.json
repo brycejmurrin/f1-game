@@ -885,6 +885,8 @@
   "results.badgeUnlocked": "BADGE UNLOCKED",
   "results.badgesUnlocked": "BADGES UNLOCKED",
   "results.balance": "BALANCE",
+  "results.beatBy": "BEAT {name} BY {gap} s",
+  "results.behindBy": "{gap} s BEHIND {name}",
   "results.best": "BEST",
   "results.bestEverMedal": "BEST EVER MEDAL",
   "results.cancelled": "CANCELLED",

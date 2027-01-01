@@ -105,6 +105,24 @@ function timingSummary(G, order, dnfOf, sourceOf) {
   return { winner, winnerTime, winnerLap: data.lap, text: raceClock(G, winnerTime) };
 }
 
+// THE FINISH MARGIN (#16378): the player at order[at] against the closer classified neighbour, on the official
+// (penalty-included) times. "" when neither neighbour has a real time on the player's lap.
+function finishMargin(order, at, dnfOf, sourceOf) {
+  const timed = (c) => {
+    const d = c && !dnfOf(c) && c.classified !== false ? sourceOf(c) : null;
+    return d && !d.retired && typeof d.lap === "number" ? { c, lap: d.lap, t: correctedFinish(d) } : null;
+  };
+  const me = timed(order[at]);
+  if (!me || me.t == null) return "";
+  const gapTo = (o) => (o && o.t != null && o.lap === me.lap ? Math.abs(o.t - me.t) : Infinity);
+  const ahead = timed(order[at - 1]), behind = timed(order[at + 1]), up = gapTo(ahead), down = gapTo(behind);
+  const gap = Math.min(up, down);
+  if (!isFinite(gap)) return "";
+  const c = (down <= up ? behind : ahead).c, name = String(c.name || c.code || "").trim().split(/\s+/).pop().toUpperCase();
+  const vars = { name, gap: gap.toFixed(gap < 0.01 ? 3 : gap < 0.1 ? 2 : 1) };
+  return down <= up ? tr("results.beatBy", vars, "BEAT {name} BY {gap} s") : tr("results.behindBy", vars, "{gap} s BEHIND {name}");
+}
+
 // One POS / SWATCH / NAME / PTS row, the shape every ranking list on this
 // screen shares (results top-10, constructors, standings, the champion
 // panel). `extraClass` appends to "res-row" (e.g. " you").
@@ -581,7 +599,10 @@ function buildResults(order, race) {
     const penWhy = verdict && verdict.penaltyWhy;
     if (pen > 0) parts.push("PEN +" + pen + "s" + (penWhy ? " (" + penWhy + ")" : ""));
     detail.textContent = parts.join(" · ");
-    card.append(heading, detail); els.resultsTable.appendChild(card);
+    card.append(heading, detail);
+    const margin = friend ? "" : finishMargin(order, playerPlace, dnfOf, sourceOf);   // two phones' clocks do not agree to hundredths
+    if (margin) { const m = document.createElement("strong"); m.id = "res-margin"; m.textContent = margin; card.appendChild(m); }
+    els.resultsTable.appendChild(card);
   }
   if (badges && badges.length) els.resultsTable.appendChild(badgeCard(badges));
   appendCoachCards(G, els.resultsTable, watched, tr, trN, {
