@@ -1,0 +1,1 @@
+Fixed: In friend races a rival's front wheels now turn through corners, their braking is sent so contact lands where the car is, a pit stop plays smoothly, and a friend who joins late is no longer drawn sideways. In WATCH & DRIVE, replayed cars now turn their wheels into the corner instead of away from it.

@@ -224,10 +224,9 @@ const DesignerScenery = (function () {
       b.id = "td-scenery-tab-" + id; b.setAttribute("role", "tab"); b.setAttribute("aria-controls", "td-scenery-panel-" + id);
       panel.id = "td-scenery-panel-" + id; panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", b.id); panel.tabIndex = 0;
       b.addEventListener("keydown", (ev) => {
-        const keys = Object.keys(panels), at = keys.indexOf(id);
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
-        ev.preventDefault(); const next = ev.key === "Home" ? 0 : ev.key === "End" ? keys.length - 1 : (at + (ev.key === "ArrowRight" ? 1 : -1) + keys.length) % keys.length;
-        showSection(keys[next]); nav.children[next].focus();
+        const keys = Object.keys(panels), next = Dom.rovingStep(ev, keys.indexOf(id), keys.length);
+        if (next === null) return;
+        ev.preventDefault(); showSection(keys[next]); nav.children[next].focus();
       });
       nav.appendChild(b); root.appendChild(panel);
     }

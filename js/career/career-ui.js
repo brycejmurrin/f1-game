@@ -1487,33 +1487,25 @@ function create(G) {
   const selectTrack = (i) => { G.trackIdx = i; };   // the test's one G write: its circuit, then the round's back
   function closeOffers() { Log.info("ui", "CareerUI.closeOffers"); dropSign(); Screens.go("career-offers", true); }
 
-  // Sums over the cumulative c.tally, NOT the history archive: the archive keeps
-  // only the last HISTORY_MAX seasons, so a total read off it stopped climbing
-  // at "11 seasons · 10 titles". Best finish and the teams list still come from
-  // the archive, which is all that is kept of them.
+  // Career.recordOf, plus the starts, points, best finish and teams only the history screen shows. Best finish
+  // and teams come from the archive, which keeps only the last HISTORY_MAX seasons.
   function careerTotals() {
     const c = Career.data();
     const hist = (c && c.history) || [];
     const live = (c && c.results) || [];
     const me = c ? GameStore.seasonDriverId(c.team, c.seat) : "";
-    // migrateCareer / start() always give a loaded career its tally.
-    const tally = (c && c.tally) || { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
+    const tally = Career.tallyOf(c || {});
     const end = endOf();
     const tallyStarts = Number.isFinite(tally.starts) && tally.starts >= 0 ? tally.starts : null;
     // Closed seasons before tally.starts existed: only an estimate from today's calendar (#12869 R9).
     const closedStarts = tallyStarts ?? tally.seasons * Career.roundsTotal();
     const startsEstimated = tallyStarts == null && tally.seasons > 0;
     const t = {
-      // The year in progress counts: you are living a season, not waiting for one.
-      // A finished career has none, unless it retired with races run (#10581).
-      seasons: tally.seasons + (end && !live.length ? 0 : 1),
+      ...Career.recordOf(c),
       starts: closedStarts + live.length,
       startsEstimated,
-      wins: tally.wins + live.filter((r) => r.p === 1).length,
-      podiums: tally.podiums + live.filter((r) => r.p > 0 && r.p <= 3).length,
       // Retired after the finale: that year is in the tally (#14939).
       points: tally.pts + (end && !live.length ? 0 : (c && c.season.pts[me]) || 0),
-      titles: tally.titles, cTitles: tally.cTitles,
       best: 0, bestYear: 0,
       teams: [],
     };

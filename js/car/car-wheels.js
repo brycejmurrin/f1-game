@@ -46,7 +46,7 @@ const CarWheels = (function () {
     let dh = head - (memo.h ?? head);
     dh -= TWO_PI * Math.round(dh / TWO_PI);
     memo.s = s; memo.h = head;
-    return ds > 0.5 && ds < 40 ? -dh / ds : (kPrev || 0);   // heading = atan2(tx, tz) grows turning RIGHT
+    return ds > 0.5 && ds < 40 ? dh / ds : (kPrev || 0);   // heading = atan2(tx, tz) grows turning LEFT (the road's right is (-tz, tx))
   }
   function wrapPhase(rad) {
     const x = (rad || 0) % TWO_PI;
@@ -1090,8 +1090,9 @@ const CarWheels = (function () {
     function pitCrewDrawn() { const n = _crewDrawn; _crewDrawn = 0; return n; }
     const VIS_WHEELBASE = WHEELS[0].z - WHEELS[2].z;   // the DRAWN axle spacing (3.3 m)
     // A car with no driver input of its own to show: an AI, or a WATCH & DRIVE puppet (js/race/real-replay.js
-    // poses it, the seat included, so its steerVis stays 0). It shows the arc under it instead (kCur).
-    const arcSteered = (c) => !c.human || !!(G.realRace && G.realRace.owns && G.realRace.owns(c));
+    // poses it, the seat included, so its steerVis stays 0), or a friend's car posed off the wire (#16477).
+    // It shows the arc under it instead (kCur).
+    const arcSteered = (c) => !c.human || !!(G.realRace && G.realRace.owns && G.realRace.owns(c)) || !!G.netPlay?.owns?.(c);
     /** The visible steer as a fraction of full lock, [-1, 1] (+ = right): the front wheels' angle and the
      *  cockpit wheel's roll (#12751). A driven car: its damped input. An arc-steered car adds the Ackermann
      *  angle atan(L·k) of its bend (+k is a LEFT turn) — VISUAL ONLY, never a human's driving (docs/PHYSICS.md). */

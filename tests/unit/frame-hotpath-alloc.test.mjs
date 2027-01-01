@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
@@ -390,6 +391,63 @@ test("car loop: a world-posed rival behind the eye is culled before playerAnchor
   assert.ok(sample > anchor, "track sampling follows the surviving rival's anchor");
   // Same predicate as the full cull it front-runs (tmpP x/z ARE rp.x/rp.z for a world pose).
   assert.ok(code.includes("if(!rp.world){if(_useHorizontalCull&&dx*_camFwdX+dz*_camFwdZ<-6)continue;"));
+});
+
+test("stormFx.step and PostFxOpts.applyLookShed get one refilled bag each, right every frame (#16431)", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const steps = [], looks = [], near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a} is not ${b}`);
+  const g = await createGame({ track: "monza", carMeshes: false, onEval(rel, ctx) {
+    if (rel === "js/race/storm-flash.js") {
+      const mod = ctx.StormFlash;
+      ctx.StormFlash = { create() {
+        const fx = mod.create(), step = fx.step;
+        fx.step = (dt, env) => { steps.push({ bag: env, seen: { ...env } }); return step(dt, env); };
+        return fx;
+      } };
+    } else if (rel === "js/ui/post-fx-opts.js") {
+      const mod = ctx.PostFxOpts;
+      ctx.PostFxOpts = { ...mod, applyLookShed(po, v) { looks.push({ bag: v, seen: { ...v } }); return mod.applyLookShed(po, v); } };
+    }
+  } });
+  try {
+    g.G.gfx.makeFrustumPlanes = () => Array.from({ length: 6 }, () => [0, 0, 0, 1e9]);
+    let clock = g.sandbox.performance.now();
+    const frame = () => { g.step(1); g.pumpFrame(clock += 1000 / 60); return [steps.at(-1), looks.at(-1)]; };
+    steps.length = looks.length = 0;
+    const [s1, l1] = frame(), LT = s1.seen.LT;
+    LT.bloomMul *= 0.5; LT.flareMul = 0.37; LT.aoStr = 0.4; LT.contactStr = 0.6; LT.grMul *= 0.25;
+    const [s2, l2] = frame();
+    assert.ok(steps.length >= 2 && looks.length >= 2, "both frames reached both calls");
+    assert.ok(steps.every((c) => c.bag === s1.bag), "a fresh stormFx.step bag");
+    assert.ok(looks.every((c) => c.bag === l1.bag), "a fresh applyLookShed bag");
+    assert.deepEqual(Object.keys(s2.seen).sort(),
+      ["LT", "audio", "clamp", "frame", "raceT", "raining", "reduced", "seed", "skyT", "state", "weather"]);
+    assert.equal(s2.seen.frame, g.G.frame);
+    assert.equal(s2.seen.state, g.G.state);
+    assert.equal(s2.seen.weather, "dry");
+    assert.equal(s2.seen.raining, false);
+    assert.equal(s2.seen.reduced, false);
+    assert.equal(s2.seen.clamp(5, 0, 1), 1);
+    assert.ok(Number.isFinite(s2.seen.seed));
+    assert.equal(s2.seen.raceT, g.G.raceT);
+    assert.ok(s2.seen.audio && s2.seen.audio === g.sandbox.GameAudio, "thunder needs the real GameAudio");
+    assert.ok(s2.seen.skyT > s1.seen.skyT, "the clock is refilled, not the first frame's");
+    assert.deepEqual(Object.keys(l2.seen).sort(), ["bloom", "contact", "flareMul", "godray", "lampVol", "ssao"]);
+    assert.ok(l1.seen.bloom > 0 && Math.abs(l2.seen.bloom / l1.seen.bloom - 0.5) < 0.01, `bloom follows BLOOM: ${l1.seen.bloom} -> ${l2.seen.bloom}`);
+    assert.equal(l2.seen.flareMul, 0.37);
+    near(l2.seen.ssao, 0.95 * 0.4, "ssao"); near(l2.seen.contact, 0.5 * 0.6, "contact");
+    assert.ok(l1.seen.godray > 0 && Math.abs(l2.seen.godray / l1.seen.godray - 0.25) < 0.01, `godray: ${l1.seen.godray} -> ${l2.seen.godray}`);
+    assert.equal(l2.seen.lampVol, 0, "no lamp beams by day");
+    g.G.raceWeather = "rain";
+    const [s3] = frame();
+    assert.ok(s3.bag === s1.bag && s3.seen.weather === "rain" && s3.seen.raining === true, `the weather is refilled: ${s3.seen.weather} ${s3.seen.raining}`);
+  } finally { g.close(); }
+});
+
+test("render() calls no Math.hypot: 72 B a call on V8, Math.sqrt none (#16431)", () => {
+  const code = lift(gameSource(), "render").replace(/\/\/.*$/gm, "");
+  assert.ok(code.length > 20000, "lifted the whole function");
+  assert.equal(code.split("Math.hypot").length - 1, 0);
 });
 
 test("Collide relaxation stops after a pass that reached no contact (hunt-2 P6)", () => {

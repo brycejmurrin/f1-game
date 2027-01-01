@@ -2864,6 +2864,8 @@ test("scenery sections are navigable without edits; paired section placement and
   b.dom.dispatch(themes, { type: "keydown", key: "ArrowRight", preventDefault() {} });
   assert.equal(atmosphere.getAttribute("aria-selected"), "true");
   assert.equal(b.dom.document.activeElement, atmosphere);
+  b.dom.dispatch(atmosphere, { type: "keydown", key: "ArrowLeft", altKey: true, preventDefault() { assert.fail("swallowed Alt+Left, the browser's Back"); } });
+  assert.equal(b.dom.document.activeElement, atmosphere);
   objects.click();
   assert.equal(by("role", "prop-inspector").hidden, false);
   assert.equal(by("role", "atmosphere").hidden, true);
@@ -3687,6 +3689,10 @@ test("designer tabs link panels and use one tab stop with wrapping arrows, Home 
   key(tabs[2],"Home"); assert.equal(b.dom.document.activeElement,tabs[0]);
   key(tabs[0],"End"); assert.equal(b.dom.document.activeElement,tabs[2]);
   key(tabs[2],"ArrowRight"); assert.equal(b.dom.document.activeElement,tabs[0]);
+  key(tabs[0],"ArrowDown"); assert.equal(b.dom.document.activeElement,tabs[1]);
+  key(tabs[1],"ArrowUp"); assert.equal(b.dom.document.activeElement,tabs[0]);
+  b.dom.dispatch(tabs[0], { type: "keydown", key: "ArrowLeft", altKey: true, preventDefault() { assert.fail("swallowed Alt+Left, the browser's Back"); } });
+  assert.equal(b.dom.document.activeElement, tabs[0]);
   tabs[1].click(); assert.deepEqual(tabs.map(t => t.tabIndex), [-1,0,-1]);
   b.D.close();
 });

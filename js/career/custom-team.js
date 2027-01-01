@@ -27,6 +27,8 @@ const CustomTeam = (function () {
     } = hooks;
 
     let logoGeneration = 0;
+    // The open dialog's unsaved logo: undefined = not edited, null = CLEARed. SAVE writes it, BACK drops it (#16436).
+    /** @type {string | null | undefined} */ let logoEdit;
     let czFinish = "gloss";
     let czPreviewKey = "";
 
@@ -43,19 +45,22 @@ const CustomTeam = (function () {
     // (length caps, control characters, num 0-99, a bounded roster): the
     // dialog's clean() only ever guarded what was TYPED, never what was loaded.
     function identityGet(key, fallback) { return typeof Career !== "undefined" && Career.identityValue ? Career.identityValue(key, fallback) : fallback; }
-    // True after a write through Career.setIdentityValue, whose success fires
+    // True after a write through Career.setIdentityValues, whose success fires
     // the identity listener (init) — and that already runs syncCustomTeam.
     let viaCareer = false;
     function careerApi() { return typeof Career !== "undefined" ? Career : null; }
-    function identitySet(key, value, driver) {
+    function identitySet(values, driver) {
       const C = careerApi();
-      viaCareer = !!(C && C.inCareer() && C.data().flavour === "myteam" && C.setIdentityValue);
-      if (viaCareer) return C.setIdentityValue(key, value, driver);
-      store.set(key, value); return true;
+      viaCareer = !!(C && C.inCareer() && C.data().flavour === "myteam" && C.setIdentityValues);
+      if (viaCareer) return C.setIdentityValues(values, driver);
+      // Each key by name: a computed key hides the writer (store-registry.test.mjs).
+      if (CUSTOM_LOGO_KEY in values) store.set(CUSTOM_LOGO_KEY, values[CUSTOM_LOGO_KEY]);
+      if (values.customTeam) store.set("customTeam", values.customTeam);
+      return true;
     }
-    function keptIdentity(key, value, driver) {   // a career refusal keeps the dialog (#5657)
+    function keptIdentity(values, driver) {   // a career refusal keeps the dialog (#5657)
       let kept = false;
-      try { kept = identitySet(key, value, driver) !== false; } catch (_) {}
+      try { kept = identitySet(values, driver) !== false; } catch (_) {}
       if (!kept && announce) announce("TEAM NOT SAVED", 3, "info");
       return kept;
     }
@@ -173,6 +178,19 @@ const CustomTeam = (function () {
     function applyCustomLogo(dataUrl) {
       if (typeof LiveryTex === "undefined" || !LiveryTex.setTeamLogo) return;
       LiveryTex.setTeamLogo("custom", dataUrl || null);
+    }
+
+    function showLogo(dataUrl) {
+      applyCustomLogo(dataUrl);
+      refreshCustomLogoUi(dataUrl);
+      invalidateDecalTextures("custom");
+      spMeshBust();
+    }
+    function dropLogoEdit() {
+      ++logoGeneration;   // an upload still decoding goes with it
+      if (logoEdit === undefined) return;
+      logoEdit = undefined;
+      applyCustomLogo(loadCustomLogo());
     }
 
     const logoFits = (url) => url.length <= SaveMigrate.LIMITS.LOGO_CHARS_MAX;
@@ -345,6 +363,7 @@ const CustomTeam = (function () {
       return c && c.flavour === "myteam" && c.driver || null;
     }
     function openCustomize() {
+      dropLogoEdit();   // another tab's team reloads an open dialog
       const ct = loadCustomTeam();
       $("cz-name").value = ct.name;
       $("cz-short").value = ct.short;
@@ -386,7 +405,7 @@ const CustomTeam = (function () {
       for (const btn of document.querySelectorAll("#cz-finish [data-cz-finish]")) {
         btn.onclick = () => { czSetFinish(btn.dataset.czFinish); czPreview(true); if (getSoundOn()) GameAudio.uiTick(); };
       }
-      $("cz-cancel").onclick = () => { czClearPreview(); getEls().customize.hidden = true; };
+      $("cz-cancel").onclick = () => { dropLogoEdit(); czClearPreview(); getEls().customize.hidden = true; };
       $("cz-save").onclick = () => {
         // SAVE edits the dialog's fields only: an imported team keeps its tier,
         // engine and second driver (#5046). It stores what the loader would keep:
@@ -406,7 +425,10 @@ const CustomTeam = (function () {
             num: parseInt($("cz-num").value, 10)
           }, ...prev.drivers.slice(1)]
         });
-        if (!keptIdentity("customTeam", ct, careerDriver() && ct.drivers[0])) return;
+        // One write for both, so a refusal keeps the whole dialog.
+        const values = logoEdit === undefined ? { customTeam: ct } : { [CUSTOM_LOGO_KEY]: logoEdit, customTeam: ct };
+        if (!keptIdentity(values, careerDriver() && ct.drivers[0])) return;
+        logoEdit = undefined;
         if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
         // not swap a driver career's seat for MY TEAM (the contracted car
@@ -427,22 +449,18 @@ const CustomTeam = (function () {
           if (!current()) return;
           // An unreadable, undecodable or refused file says so (#10290 C4).
           if (!dataUrl) return announce && announce(why || "LOGO NOT LOADED", 3, "info");
-          if (!keptIdentity(CUSTOM_LOGO_KEY, dataUrl)) return;
-          applyCustomLogo(dataUrl);
-          refreshCustomLogoUi(dataUrl);
-          invalidateDecalTextures("custom");
-          spMeshBust();
+          // The dialog closed (not by BACK) while this file decoded: write it now.
+          if (czOpen()) logoEdit = dataUrl;
+          else if (!keptIdentity({ [CUSTOM_LOGO_KEY]: dataUrl })) return;
+          showLogo(dataUrl);
           if (getSoundOn()) GameAudio.uiSelect();
         }, current);
         e.target.value = "";
       });
       $("cz-logo-clear").onclick = () => {
         ++logoGeneration;
-        if (!keptIdentity(CUSTOM_LOGO_KEY, null)) return;
-        applyCustomLogo(null);
-        refreshCustomLogoUi(null);
-        invalidateDecalTextures("custom");
-        spMeshBust();
+        logoEdit = null;
+        showLogo(null);
         if (getSoundOn()) GameAudio.uiTick();
       };
     }
@@ -462,7 +480,7 @@ const CustomTeam = (function () {
           }
         }
         if (change.clear || change.key === "customLogo") {
-          ++logoGeneration;
+          ++logoGeneration; logoEdit = undefined;
           const url = change.clear ? null : loadCustomLogo();
           applyCustomLogo(url);
           try { invalidateDecalTextures("custom"); } catch (_) { /* decal cache later */ }
@@ -487,13 +505,17 @@ const CustomTeam = (function () {
       if (inited) return;
       inited = true;
       careerApi()?.onIdentityChange?.(() => {
-        ++logoGeneration;
+        ++logoGeneration; logoEdit = undefined;
  syncCustomTeam();
  applyCustomLogo(loadCustomLogo());
  refreshCustomLogoUi(loadCustomLogo());
  spMeshBust();
       });
       wireDialog();
+      // A race start hides every screen without BACK: the unsaved logo must not race.
+      const box = getEls().customize;
+      if (box && typeof MutationObserver === "function")
+        new MutationObserver(() => { if (box.hidden && logoEdit !== undefined) dropLogoEdit(); }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
       wireStoreSubscribe();
       wireLiveryTexMarkChange();
       refitStoredLogo();

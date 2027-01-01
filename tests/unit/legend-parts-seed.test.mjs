@@ -279,7 +279,7 @@ test("a fresh install's Legends seat 0 builds the period car, not the shipped sh
 test("logo uploads cannot outlive CLEAR, a newer upload or foreign replacement", () => {
   const nodes = new Map();
   const $ = (id) => { if (!nodes.has(id)) nodes.set(id, { addEventListener(type, fn) { this[type] = fn; }, classList: { remove() {}, add() {} } }); return nodes.get(id); };
-  const b = boot(undefined, { $ });
+  const customize = { hidden: false }, b = boot(undefined, { $, getEls: () => ({ customize }) });
   const readers = [], images = []; let foreign;
   b.ctx.document.createElement = () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => "logo:" + images.at(-1).src });
   b.ctx.FileReader = class { constructor() { readers.push(this); } readAsDataURL(file) { this.result = file.name; } };
@@ -287,7 +287,8 @@ test("logo uploads cannot outlive CLEAR, a newer upload or foreign replacement",
   b.store.subscribe = (fn) => { foreign = fn; }; b.ct.init();
   const upload = (name) => { const input = $("cz-logofile"); input.files = [{ name }]; input.change({ target: input }); return readers.at(-1); };
   const first = upload("A"); $("cz-logo-clear").onclick(); first.onload();
-  assert.equal(images.length, 0); assert.equal(b.saved.customLogo, null);
+  assert.equal(images.length, 0); assert.equal("customLogo" in b.saved, false, "nothing is written before SAVE");
+  customize.hidden = true;   // SAVE closed the dialog while these decode: they belong to that save
   const second = upload("B"); second.onload(); const imageB = images.at(-1);
   const third = upload("C"); third.onload(); const imageC = images.at(-1); imageC.onload(); imageB.onload();
   assert.equal(b.saved.customLogo, "logo:C");

@@ -550,7 +550,7 @@
         color: [0.32, 0.33, 0.36], supportGap: 3,
       });
 
-      // Caesars Palace — wide ivory box, gold up-lights (racing ~0.62, RIGHT).
+      // Caesars Palace — ivory portico and hotel tower (racing ~0.62, RIGHT).
       {
         const a = anchor(K(sl(0.62)), 1, 72);
         const b = [a.r, a.u, a.t];
@@ -562,18 +562,46 @@
           size: [48, 86, 72],
           basis: b,
         }, (stage) => {
-          seat.box(stage, a.c, [42, 18, 64], IVORY, b);
-          seat.box(stage, vadd(a.c, a.u, 18), [38, 52, 58], IVORY_D, b);
+          const front = vadd(a.c, a.r, -22.2), gable = [a.t, a.u, a.r];
+          const glass = [0.34, 0.36, 0.41], stone = [0.91, 0.87, 0.76];
+          seat.box(stage, a.c, [40, 18, 64], IVORY, b);
+          seat.box(stage, vadd(a.c, a.u, 17.8), [38, 52.2, 58], IVORY_D, b);
           stage._mat = MAT.GLASS;
-          addBox(stage, vadd(a.c, a.u, 42), [39.5, 40, 59.5], GOLD_UP, b);
+          addBox(stage, vadd(a.c, a.u, 8), [40.6, 11.2, 64.6], glass, b);
+          for (let f = 0; f < 12; f++)
+            addBox(stage, vadd(a.c, a.u, 21 + 4 * f), [38.7, 2.6, 58.7], glass, b);
           stage._mat = 0;
-          seat.box(stage, vadd(a.c, a.u, 70), [34, 10, 50], IVORY, b);
-          addBox(stage, vadd(a.c, a.u, 78), [28, 3.5, 44], GOLD_UP, b);
-          // Pediment + cornice so the ivory mass reads as Caesars, not a slab.
-          addBox(stage, vadd(vadd(a.c, a.r, -20), a.u, 16), [2.2, 3.2, 58], GOLD_UP, b);
-          addBox(stage, vadd(vadd(a.c, a.r, -19.2), a.u, 72), [1.4, 2.4, 46], GOLD_UP, b);
-          for (const off of [-28, -14, 0, 14, 28])
-            seat.cyl(stage, vadd(vadd(a.c, a.t, off), a.r, -20), 1.15, 16, IVORY, 8, b);
+          // A continuous step carries a freestanding, tapered colonnade.
+          seat.box(stage, vadd(vadd(front, a.r, 1), a.u, -0.2), [5.4, 1.7, 56], IVORY_D, b);
+          for (const off of [-24, -15, -6, 6, 15, 24]) {
+            const foot = vadd(front, a.t, off);
+            addFrustum(stage, vadd(foot, a.u, 1.4), 1.35, 1, 12.8, stone, 8, b);
+            addBox(stage, vadd(foot, a.u, 14.6), [3, 1.3, 3.5], GOLD_UP, b);
+            seat.box(stage, vadd(vadd(foot, a.r, 3.2), a.u, 17.5), [2.6, 52, 2.2], IVORY, b);
+          }
+          for (const end of [-1, 1]) for (const r of [-14, 0, 14])
+            seat.box(stage, vadd(vadd(vadd(a.c, a.t, end * 30.5), a.r, r), a.u, 0.3),
+              [3.2, 69, 5], IVORY, b);
+          // Stack two pediments facing the Strip, with gold tympana proud of the stone.
+          // Bronze door leaves and fan-like stepped reveals sit behind
+          // the colonnade. The shoulder wings project on the approach.
+          const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
+          for (const side of [-1, 1]) {
+            addBox(stage, at(-18.82, 71.96, side * 24), [4.8, 3.18, 9.6], stone, b);
+            api.addPrism(stage, at(-18.82, 73.55, side * 24), [10.43, 3.82, 5.3], GOLD_UP, gable);
+            for (const z of [1.8, 3.95])
+              addBox(stage, at(-20.55, 5.08, side * z), [0.52, 5.14, 0.24], GOLD_UP, b);
+          }
+          addBox(stage, at(-21.81, 8.03, 0), [3.72, 0.78, 9.42], stone, b);
+          api.addPrism(stage, at(-21.81, 8.41, 0), [9.37, 2.32, 3.68], GOLD_UP, gable);
+          addBox(stage, vadd(vadd(front, a.r, 1), a.u, 16.6), [5.5, 3.2, 56.5], stone, b);
+          api.addPrism(stage, vadd(vadd(front, a.r, 1.2), a.u, 18.1), [44, 6.5, 5.4], IVORY, gable);
+          api.addPrism(stage, vadd(vadd(front, a.r, -1.4), a.u, 18.5), [33, 4.5, 0.6], GOLD_UP, gable);
+          addBox(stage, vadd(a.c, a.u, 70), [41, 2.4, 67], stone, b);
+          addBox(stage, vadd(a.c, a.u, 73), [36, 4, 53], IVORY_D, b);
+          addBox(stage, vadd(a.c, a.u, 75.2), [38, 1, 55], GOLD_UP, b);
+          api.addPrism(stage, vadd(a.c, a.u, 75.6), [54, 7, 37], IVORY, gable);
+          api.addPrism(stage, vadd(vadd(a.c, a.r, -18.5), a.u, 76.3), [42, 4.9, 0.8], GOLD_UP, gable);
         }, { required: true });
         place(K(sl(0.62)), 1, 16, [8, 2.4, 44], [1.0, 0.88, 0.30]);
         place(K(sl(0.62)), 1, 14, [10, 1.2, 50], [0.95, 0.75, 0.15], 0.3);   // deeper foot: not coplanar with the strip above
@@ -586,7 +614,7 @@
         const b = [a.r, a.u, a.t];
         const BEL = [0.78, 0.72, 0.60];
         const BEL_D = [0.68, 0.62, 0.50];
-        const BEL_WIN = [0.55, 0.72, 0.88];
+        const BEL_WIN = [0.29, 0.41, 0.52];
         modelGroup("vegas-bellagio", {
           center: vadd(a.c, a.u, 36),
           size: [48, 78, 120],
@@ -594,18 +622,59 @@
         }, (stage) => {
           seat.box(stage, a.c, [40, 14.4, 108], BEL, b);   // 14.4: the base top stays off the lake plane (#6922 grade)
           seat.box(stage, vadd(a.c, a.u, 14), [36, 52, 100], BEL_D, b);
+          // Wrap the wings and both approach faces with paired storeys.
+          const lake = vadd(a.c, a.r, -19), drum = vadd(a.c, a.r, -12);
+          const trim = [0.92, 0.86, 0.70], gold = [1.0, 0.78, 0.28];
           stage._mat = MAT.GLASS;
-          addBox(stage, vadd(a.c, a.u, 38), [37.2, 42, 101], BEL_WIN, b);
-          stage._mat = 0;
-          // Arcade colonnade on the lake face — day-readable Bellagio language.
-          for (const off of [-40, -24, -8, 8, 24, 40]) {
-            seat.cyl(stage, vadd(vadd(a.c, a.t, off), a.r, -19), 1.1, 12, BEL, 8, b);
+          for (let f = 0; f < 13; f++)
+            addBox(stage, vadd(a.c, a.u, 18 + f * 3.4), [36.6, 2.25, 100.6], BEL_WIN, b);
+          // Arcade colonnade facing the lake. Each blind arch uses a
+          // flat glazed fan with a gold keystone instead of a full drum.
+          const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
+          for (const bay of [-38, -20, 0, 20, 38]) for (const dx of [-4.2, 4.2]) {
+            const z = bay + dx;
+            const window = (y, t) => at(-20.09, y, z + t);
+            const edge = (j) => window(7.3 + Math.sin(j * Math.PI / 6) * 3.1,
+              Math.cos(j * Math.PI / 6) * 3.1);
+            TrackGeom.emit(stage, [window(0.8, -3.1), window(0.8, 3.1), edge(0), edge(6)], BEL_WIN, a.c);
+            for (let j = 0; j < 6; j++)
+              TrackGeom.emit(stage, [window(7.3, 0), edge(j), edge(j + 1)], BEL_WIN, a.c);
+            TrackGeom.emit(stage, [window(10.51, -0.44), window(10.51, 0.44),
+              window(11.92, 0.67), window(11.92, -0.67)], gold, a.c);
           }
-          addBox(stage, vadd(vadd(a.c, a.r, -19), a.u, 12.5), [1.6, 1.2, 96], [0.92, 0.86, 0.70], b);
-          seat.box(stage, vadd(a.c, a.u, 66), [32, 8, 88], [0.62, 0.56, 0.46], b);
-          addBox(stage, vadd(a.c, a.u, 72), [20, 2.5, 60], [1.0, 0.78, 0.28], b);
-          // Crown neon band — keep proud of the roof slab (no coplanar fight).
-          addBox(stage, vadd(a.c, a.u, 74.2), [18, 2.0, 56], [1.0, 0.82, 0.35], b);
+          stage._mat = MAT.CONCRETE;
+          for (const bay of [-38, -20, 0, 20, 38]) {
+            addBox(stage, at(-20.55, 6.48, bay), [1.44, 11.85, 1.22], trim, b);
+            addBox(stage, at(-21.18, 5.97, bay), [3.26, 0.41, 15.4], gold, b);
+          }
+          // Twin belvederes mark the ends of the lakefront silhouette.
+          for (const end of [-43, 43]) {
+            addBox(stage, at(-7, 71.07, end), [9.1, 2.55, 9.3], BEL_WIN, b);
+            api.addPyramid(stage, at(-7, 72.31, end), [10.5, 2.5, 10.66], gold, b);
+          }
+          stage._mat = 0;
+          for (const off of [-47, -29, -11, 11, 29, 47])
+            seat.box(stage, vadd(vadd(lake, a.t, off), a.u, 0.3), [3.6, 61, 2.8], BEL, b);
+          for (const end of [-1, 1]) {
+            const wing = vadd(a.c, a.t, end * 43);
+            for (const r of [-12, 0, 12])
+              seat.box(stage, vadd(vadd(vadd(a.c, a.t, end * 50), a.r, r), a.u, 14.1), [2.4, 50, 2], BEL, b);
+            seat.box(stage, vadd(wing, a.u, 65.8), [30, 3.4, 12], BEL, b);
+            addBox(stage, vadd(wing, a.u, 69.3), [31, 1.1, 13], gold, b);
+          }
+          addBox(stage, vadd(lake, a.u, 13), [4.6, 1.8, 104], trim, b);
+          addBox(stage, vadd(lake, a.u, 61), [4.4, 2.4, 102], trim, b);
+          addBox(stage, vadd(a.c, a.u, 66), [37, 1.5, 103], gold, b);
+          // The central bay rises through the eave into a glazed lantern.
+          seat.cyl(stage, vadd(drum, a.u, 14.2), 9.6, 56, BEL, 12, b);
+          for (const y of [17, 30.6, 44.2, 58])
+            addCyl(stage, vadd(drum, a.u, y), 10, 1.25, trim, 12, b);
+          stage._mat = MAT.GLASS;
+          addCyl(stage, vadd(drum, a.u, 66.8), 9.8, 2.8, BEL_WIN, 12, b);
+          stage._mat = 0;
+          addCyl(stage, vadd(drum, a.u, 69.6), 10.2, 0.8, trim, 12, b);
+          addFrustum(stage, vadd(drum, a.u, 70.4), 10.2, 6, 2.6, [1.0, 0.82, 0.35], 12, b);
+          api.addCone(stage, vadd(drum, a.u, 73), 6, 1.9, gold, 12, b);
         }, { required: true });
         // Forecourt apron between the kerb and the lake-edge posts (lateral 4-14): a thin painted verge strip —
         // place() built a collidable 2 m-tall, 95 m-long gold wall here (survey 2026-10-15).
@@ -749,6 +818,90 @@
           }
         }
 
+        // Two left-side shop plots, not scale models of the resorts. The
+        // Venetian's arcade and Paris's balcony rooms read above the wall.
+        const promenade = (a, b, len, venice) => {
+          // Leave the cross-street cyan board behind the first column.
+          const foot = venice ? vadd(a.c, a.t, 4.4) : a.c;
+          const at = (x, y, z = 0) => vadd(vadd(vadd(foot, a.r, x), a.u, y), a.t, z);
+          const ivory = [0.92, 0.82, 0.65], slate = [0.10, 0.17, 0.28];
+          const glass = venice ? [0.09, 0.26, 0.30] : [0.16, 0.22, 0.35];
+          const bay = len * 0.3, half = len / 2;
+          modelGroup(venice ? "vegas-canal-arcade" : "vegas-paris-balconies", {
+            center: at(1.4, 7), size: [6.4, 15, len + 1], basis: b,
+          }, (stage) => {
+            // Only the outer skins for the street and approach glazing.
+            const panel = (x, y, z, w, h, col) => {
+              const l = z - w / 2, r = z + w / 2;
+              TrackGeom.emit(stage, [at(x, y, l), at(x, y, r), at(x, y + h, r), at(x, y + h, l)], col, foot);
+            };
+            const cornice = venice ? 11 : 9;
+            stage._mat = MAT.CONCRETE;
+            addBox(stage, at(0, cornice / 2 - 0.12), [3.2, cornice + 0.24, len],
+              venice ? [0.80, 0.47, 0.32] : ivory, b);
+            stage._mat = MAT.GLASS;
+            for (const z of [-bay, 0, bay]) {
+              panel(1.64, 0.32, z, bay - 0.32, 3.7, glass);
+              panel(1.64, 4.76, z, bay - 0.85, 2.45, glass);
+              if (venice) {
+                const w = (bay - 0.85) / 2;
+                TrackGeom.emit(stage, [at(1.64, 7.21, z - w), at(1.64, 7.21, z + w),
+                  at(1.64, 8.46, z)], glass, foot);
+              }
+            }
+            const end = (x, y) => at(x, y, -half - 0.04);
+            TrackGeom.emit(stage, [end(-1.13, 4.76), end(1.13, 4.76), end(1.13, 7.21), end(-1.13, 7.21)], glass, foot);
+            stage._mat = MAT.METAL;
+            // A blade marquee perpendicular to the street: a stack of
+            // diamonds on the canal walk, cabaret chevrons at Paris.
+            const blade = (x, y) => at(x, y, -half + 0.34);
+            addBox(stage, at(2.58, 7.57, -half + 0.56), [2.15, 5.66, 0.36], slate, b);
+            for (const y of [5.92, 7.57, 9.22]) {
+              if (venice) {
+                TrackGeom.emit(stage, [blade(1.8, y), blade(2.58, y + 0.71),
+                  blade(3.36, y), blade(2.58, y - 0.71)], GOLD, foot);
+              } else {
+                for (const i of [-1, 1])
+                  TrackGeom.emit(stage, [blade(2.58, y - 0.66), blade(2.58, y),
+                    blade(2.58 + i * 0.87, y + 0.69), blade(2.58 + i * 0.87, y + 0.03)], ROSE, foot);
+              }
+            }
+            addBox(stage, at(2.94, 4.31), [2.88, 0.43, len - 0.3], venice ? ivory : [0.76, 0.09, 0.16], b);
+            panel(4.42, 4.27, 0, len - 0.43, 0.16, venice ? WARM : ROSE);
+            if (venice) {
+              // Open loggia, polychrome diamond frieze and stepped parapet.
+              stage._mat = MAT.CONCRETE;
+              for (const i of [-1.5, -0.5, 0.5, 1.5])
+                seat.cyl(stage, at(3.94, -0.2, i * bay), 0.28, 4.36, ivory, 5, b);
+              addBox(stage, at(0, 11.15), [3.55, 0.44, len + 0.46], ivory, b);
+              addBox(stage, at(0, 12), [2.74, 1.36, bay * 1.28], [0.84, 0.53, 0.34], b);
+              for (let i = -3; i <= 3; i++) {
+                const z = i * bay * 0.43;
+                TrackGeom.emit(stage, [at(1.64, 9, z), at(1.64, 9.8, z + 0.63),
+                  at(1.64, 10.6, z), at(1.64, 9.8, z - 0.63)], i % 2 ? ivory : GOLD, foot);
+              }
+            } else {
+              // Zinc mansard slopes to a narrower flat ridge. The upper
+              // windows open onto a projecting terrace with a gilt handrail.
+              const eave = (x, z) => at(x * 1.6, 9, z * half);
+              const ridge = (x, z) => at(x * 0.71, 12.3, z * (half - 1));
+              const roof = (...points) => TrackGeom.emit(stage, points, slate, at(0, 10));
+              for (const i of [-1, 1]) {
+                roof(eave(i, -1), eave(i, 1), ridge(i, 1), ridge(i, -1));
+                roof(eave(-1, i), eave(1, i), ridge(1, i), ridge(-1, i));
+              }
+              roof(ridge(-1, -1), ridge(1, -1), ridge(1, 1), ridge(-1, 1));
+              for (const z of [-bay, 0, bay]) {
+                addBox(stage, at(1.32, 9.65, z), [0.92, 1.76, 1.54], ivory, b);
+                panel(1.82, 9.2, z, 0.95, 1.04, slate);
+              }
+              addBox(stage, at(4.09, 5.07), [0.16, 1.17, len - 0.68], slate, b);
+              panel(4.21, 5.45, 0, len - 0.67, 0.19, GOLD);
+              for (const z of [-1, 1])
+                addBox(stage, at(2.78, 5.08, z * (half - 0.42)), [2.58, 1.22, 0.18], slate, b);
+            }
+          });
+        };
         // Street-level storefront pods — closed solid cores (NOT building()).
         // Gap ~10.5 sits between barrier neon (~3) and palms (15) / cityFront
         // (19). Thin depth avoids neonTower / signature-tower clips.
@@ -759,6 +912,10 @@
           const h = hash(Math.round(sRacing * 997) + (side > 0 ? 41 : 7));
           const neon = NEON[Math.floor(h * 97) % NEON.length];
           const along = 10 + h * 5;
+          if (sRacing === 0.500 || sRacing === 0.755) {
+            promenade(a, b, along, sRacing === 0.500);
+            return;
+          }
           const depth = 3.2;
           const H = 10 + h * 4;
           // Day-readable shop fronts (warm plaster), neon fascia for night.

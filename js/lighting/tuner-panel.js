@@ -237,12 +237,8 @@ function nameLtEdit() {
   EditorWorkspace.setNow($("lighting"), (_ltActiveGroup || "LIGHTING") + (id ? " · " + [name, tod, wx].join(", ") : ""));
 }
 function ltTabKey(index, groups, e) {
-  let next = null;
-  if (e.key === "ArrowRight") next = (index + 1) % groups.length;
-  else if (e.key === "ArrowLeft") next = (index - 1 + groups.length) % groups.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = groups.length - 1;
-  if (next == null) return;
+  const next = Dom.rovingStep(e, index, groups.length);
+  if (next === null) return;
   e.preventDefault(); e.stopPropagation();
   setLtTab(groups[next], true);
 }

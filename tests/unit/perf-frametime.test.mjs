@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry, ungatedNotice } from "../helpers/perf-frametime.mjs";
+import { compareToBaseline, envOf, readPageEnv, runnerCpu, summariseFrameMs, REGRESSION, MIN_PERCENTILE_FRAMES, EXACT_COUNT_KEYS, ENV_KEYS, ENV_ID_KEYS, pickBaselineEntry, upsertBaselineEntry, ungatedNotice, assertBaselineUpdateAllowed, referenceCounts, countRegressions, loadBaseline } from "../helpers/perf-frametime.mjs";
 
 const ENV = envOf({ renderer: "webgl2", api: "webgl2", adapter: "SwiftShader", browser: "chromium", browserVersion: "140.0.7339.16", viewport: { width: 844, height: 390, dpr: 1 }, cpu: "AMD EPYC 7763 64-Core Processor x4" });
 
@@ -19,7 +19,7 @@ test("compareToBaseline flags only large regressions", () => {
   assert.equal(ok.regressions.length, 0);
   assert.equal(ok.outcome, "pass");
 
-  const bad = compareToBaseline({ p50: 30, p95: 40, p99: 50, longTasks: 20, heapUsedMB: 140 }, baseline, ENV);
+  const bad = compareToBaseline({ p50: 30, p95: 40, p99: 50, frames: 220, longTasks: 20, heapUsedMB: 140 }, baseline, ENV);
   assert.ok(bad.regressions.length >= 3);
   assert.equal(bad.outcome, "regressed");
   assert.ok(REGRESSION.p95Ratio > 1);
@@ -74,10 +74,10 @@ test("each leg compares against its own (adapter, cpu) entry; an unknown environ
   const XEON = { ...ENV, adapter: "ANGLE (Mesa, llvmpipe (LLVM 21.1.8 256 bits), OpenGL 4.5)", cpu: "Intel(R) Xeon(R) 6975P-C x4" };
   const EPYC = { ...ENV, adapter: "ANGLE (Mesa, llvmpipe (LLVM 20.1.2 256 bits), OpenGL 4.5)", cpu: "AMD EPYC 7763 64-Core Processor x4" };
   const file = {
-    env: XEON, metrics: { p50: 500, p95: 3700, p99: 4700, longTasks: 22, heapUsedMB: 72 },
-    environments: [{ env: EPYC, metrics: { p50: 900, p95: 5000, p99: 6000, longTasks: 30, heapUsedMB: 72 }, blessed: { reason: "epyc" } }],
+    env: XEON, metrics: { p50: 500, p95: 3700, p99: 4700, frames: 220, longTasks: 22, heapUsedMB: 72 },
+    environments: [{ env: EPYC, metrics: { p50: 900, p95: 5000, p99: 6000, frames: 220, longTasks: 30, heapUsedMB: 72 }, blessed: { reason: "epyc" } }],
   };
-  const epycRun = { p50: 950, p95: 5100, p99: 6100, longTasks: 31, heapUsedMB: 73 };
+  const epycRun = { p50: 950, p95: 5100, p99: 6100, frames: 220, longTasks: 31, heapUsedMB: 73 };
   // The EPYC leg reads EPYC's numbers: a pass that the Xeon entry would have called a regression.
   assert.equal(pickBaselineEntry(file, EPYC).blessed.reason, "epyc");
   const epyc = compareToBaseline(epycRun, file, EPYC, { strict: true });
@@ -176,6 +176,47 @@ test("runnerCpu names the host CPU model and logical core count; no model is unk
 
 // #5732 decision A: the page env read must record the BOUND backend's api. It read a bare `gfx`, which is not a
 // page global, so every CI run wrote `api: null` and no baseline could match on that field.
+// #16440: short samples do not fail on tail percentiles; exact counts gate every runner; bless cannot sneak slower numbers.
+test("16440 — 49 frames cannot fail on p99; raised draws fail; unknown runner fails raised draws; bless without acceptedGrowth fails", () => {
+  assert.equal(MIN_PERCENTILE_FRAMES, 200);
+  assert.deepEqual(EXACT_COUNT_KEYS, ["draws", "passes", "shaderBuilds"]);
+  const baseline = {
+    env: ENV,
+    counts: { draws: 400, passes: 12, shaderBuilds: 30 },
+    metrics: { p50: 20, p95: 28, p99: 35, max: 40, frames: 49, longTasks: 2, heapUsedMB: 100, draws: 400, passes: 12, shaderBuilds: 30 },
+  };
+  const awfulTail = { p50: 20, p95: 99, p99: 99, max: 99, frames: 49, longTasks: 2, heapUsedMB: 100, draws: 400, passes: 12, shaderBuilds: 30 };
+  const tail = compareToBaseline(awfulTail, baseline, ENV);
+  assert.equal(tail.outcome, "pass", "49 frames: p99 is trend-only");
+  assert.equal(tail.trendOnly, true);
+
+  const moreDraws = { ...awfulTail, draws: 401 };
+  const drawFail = compareToBaseline(moreDraws, baseline, ENV);
+  assert.equal(drawFail.outcome, "regressed");
+  assert.ok(drawFail.regressions.some((r) => r.includes("draws 401 > cap 400")));
+
+  const OTHER = { ...ENV, cpu: "AMD EPYC 9V74 80-Core Processor x4" };
+  const file = { env: ENV, counts: baseline.counts, metrics: baseline.metrics };
+  const unknownRaised = { p50: 20, p95: 28, p99: 35, frames: 49, draws: 500, passes: 12, shaderBuilds: 30 };
+  const unk = compareToBaseline(unknownRaised, file, OTHER);
+  assert.equal(unk.outcome, "regressed", "no time baseline still judges counts");
+  assert.equal(unk.outcome, "regressed");
+
+  const prev = { metrics: { p50: 20, p95: 28, p99: 35, frames: 220, longTasks: 2, heapUsedMB: 100, draws: 400 } };
+  const slower = { p50: 30, p95: 28, p99: 35, frames: 220, longTasks: 2, heapUsedMB: 100, draws: 400 };
+  assert.equal(assertBaselineUpdateAllowed(prev, slower).ok, false);
+  assert.equal(assertBaselineUpdateAllowed({ ...prev, acceptedGrowth: { p50: true } }, slower).ok, true);
+  assert.deepEqual(referenceCounts(file), baseline.counts);
+  assert.deepEqual(countRegressions({ draws: 401 }, baseline.counts), ["draws 401 > cap 400 (exact count)"]);
+  const committed = loadBaseline();
+  assert.ok(committed.counts && committed.counts.draws > 0);
+  assert.ok(countRegressions({ draws: committed.counts.draws + 1, passes: 1, shaderBuilds: 1 }, referenceCounts(committed)).length > 0);
+  const blessGate = assertBaselineUpdateAllowed({ metrics: committed.metrics }, { ...committed.metrics, p50: committed.metrics.p50 + 1 });
+  assert.equal(blessGate.ok, false, "33-frame blessed entry: any slower p50 without acceptedGrowth is rejected");
+  const countBless = assertBaselineUpdateAllowed(committed, { ...committed.metrics, draws: committed.counts.draws + 1 }, { baseline: committed });
+  assert.equal(countBless.ok, false, "bless cannot raise file-level draws without acceptedGrowth");
+});
+
 test("readPageEnv records the bound backend's api, renderer and adapter from the page (exact values)", () => {
   const fakeGl = {
     RENDERER: 0x1f01,

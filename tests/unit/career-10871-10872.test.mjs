@@ -23,6 +23,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { careerRecord } from "../helpers/real-career.mjs";
 
 function loadCareer(seasonLen) {
   const stored = new Map();
@@ -159,7 +160,7 @@ test("#10871 G061: a place of 0 is not a podium on the career record", () => {
       data: () => career,
       state: () => ({}),
       roundsTotal: () => 24,
-      HISTORY_MAX: 10,
+      HISTORY_MAX: 10, ...careerRecord,
     },
     Screens: { go() {} },
     ScrollFade: { refresh() {} },
