@@ -5181,3 +5181,8 @@ Fragment: `ratchets.d/cursor--photo-studio-fit-16188.json`.
 `(tree) jsSourcePins` 3109 → **3110** (+1). Deliberate raise past the absorb: tests/unit/scroll-fade-scoped.test.mjs pins #learn in SCREENS with assert.ok (repo pin policy).
 Fragment: `ratchets.d/cursor--learn-hint-contrast-16082-00ee.json`.
 
+
+## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace row floor and static DONE
+
+`css/tuner.css lines` 1633 → **1656** (+23). Deliberate raise past the absorb: visual-studio workspace clears sticky-foot scroll band, static DONE in flow, tap-paint row floor and capped tools drawer on Bryce windows.
+Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.

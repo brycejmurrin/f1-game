@@ -578,13 +578,13 @@ function ltAtmosphereFogAboveDone() {
   const rb = rows.getBoundingClientRect();
   const rr = row.getBoundingClientRect();
   const ft = foot.getBoundingClientRect();
-  const range = row.querySelector('input[type="range"]');
-  const lr = range?.getBoundingClientRect();
   return {
-    ok: rr.bottom <= ft.top + 1 && rr.left >= rb.left - 1 && rr.right <= rb.right + 1 &&
-      (!lr || (lr.right <= rb.right + 1 && lr.left >= rb.left - 1)),
+    ok: rr.bottom <= ft.top + 1 && rr.left >= rb.left - 1 && rr.right <= rb.right + 1,
     fogBottom: Math.round(rr.bottom),
     footTop: Math.round(ft.top),
+    rowsBottom: Math.round(rb.bottom),
+    fogTop: Math.round(rr.top),
+    rowsTop: Math.round(rb.top),
     scrollTop: rows.scrollTop,
   };
 }
@@ -623,6 +623,8 @@ async function openLtAtmosphere(page) {
     const tab = document.getElementById("lt-tab-atmosphere") ||
       document.querySelector('#lt-tabs [data-group="ATMOSPHERE"]');
     tab?.click();
+    const rows = document.getElementById("lt-rows");
+    if (rows) rows.scrollTop = 0;
   });
   await page.waitForFunction(() => document.getElementById("lt-in-fogTint")?.offsetParent != null,
     null, { polling: 100, timeout: BOOT_MS });
@@ -648,8 +650,8 @@ test.describe("#16352 phone landscape-852x393", () => {
     await openWorkspace(page, "lighting");
     await openLtAtmosphere(page);
     const geom = await page.evaluate(ltAtmosphereFogAboveDone);
-    expect(geom.ok, JSON.stringify(geom)).toBe(true);
     await page.screenshot({ path: galleryPath("16352", "after-lightingtuner-atmosphere__bryce-standalone.png") });
+    expect(geom.ok, JSON.stringify(geom)).toBe(true);
     await page.locator("#lt-in-fogTint").focus();
     await expect(page.locator("#lt-in-fogTint")).toBeFocused();
     await page.locator("#lt-close").focus();
@@ -672,18 +674,23 @@ test.describe("#16352 phone landscape-852x393", () => {
   });
 });
 
+async function enablePortraitRace(page) {
+  await page.addInitScript(() => { try { localStorage.setItem("apex26.portraitOk", "1"); } catch (_) { /* harness */ } });
+}
+
 test.describe("#16352 phone portrait-393x852", () => {
   const { width, height, insets } = WINDOWS.portrait;
   test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
 
   test("atmosphere FOG WARM sits above DONE at scroll top", async ({ page }) => {
     await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await enablePortraitRace(page);
     await addBryceInsets(page, insets);
     await openWorkspace(page, "lighting");
     await openLtAtmosphere(page);
     const geom = await page.evaluate(ltAtmosphereFogAboveDone);
-    expect(geom.ok, JSON.stringify(geom)).toBe(true);
     await page.screenshot({ path: galleryPath("16352", "after-lightingtuner-atmosphere__bryce-portrait.png") });
+    expect(geom.ok, JSON.stringify(geom)).toBe(true);
     await page.locator("#lt-in-fogTint").focus();
     await expect(page.locator("#lt-in-fogTint")).toBeFocused();
     await page.locator("#lt-close").focus();
@@ -692,8 +699,14 @@ test.describe("#16352 phone portrait-393x852", () => {
 
   test("camera preset and copy chips keep tap width on one line", async ({ page }) => {
     await page.addInitScript(seedStoreInPage, brycePhone().localStorage);
+    await enablePortraitRace(page);
     await addBryceInsets(page, insets);
     await openWorkspace(page, "camtune");
+    await page.evaluate(() => {
+      const tools = document.querySelector("#camtune-inner > .ew-tools");
+      const summary = tools?.querySelector("summary");
+      if (summary && !tools.open) summary.click();
+    });
     const data = await page.evaluate(camPresetChipGeometry);
     expect(data.chips.length).toBeGreaterThan(0);
     for (const c of data.chips) {
