@@ -174,6 +174,6 @@ test("applyLookShed zeros look-defining strengths when lookPostShed is true", ()
   assert.deepEqual(po, { bloom: 0, ssao: 0, godray: 0, contact: 0, lampVol: 0, flareMul: 0 });
   sb.PerfGov.lookPostShed = () => false;
   assert.deepEqual(M.applyLookShed({}, v), v, "not shed: every strength passes through, the flare included");
-  assert.ok(GAME.includes("flareMul: LT.flareMul });"), "game.js hands LT.flareMul to applyLookShed");
+  // That game.js hands LT.flareMul over is run, not read: frame-hotpath-alloc.test.mjs (#16431).
   assert.ok(!/po\.flareMul = LT\.flareMul/.test(GAME), "and no later write puts the flare back");
 });
