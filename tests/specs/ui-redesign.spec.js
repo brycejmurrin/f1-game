@@ -1199,6 +1199,8 @@ test("Learn Grip & Braking lets the player release brake into the force envelope
   await lesson.click();
   const lab = page.frameLocator("#learn-lab");
   await expect(lab.locator("#turnLimit")).toHaveText("60.0%");
+  // #turnLimit is static HTML; lab-shell.js (deferred) lays out the columns measured below.
+  await expect(lab.locator("html")).toHaveClass(/lab-shell/);
   const firstScreen = await lab.locator(".plot").evaluate(plot => {
     const bounds = plot.getBoundingClientRect();
     const controls = document.querySelector("[data-as=controls]").getBoundingClientRect();

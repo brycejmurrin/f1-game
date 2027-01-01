@@ -54,7 +54,7 @@
   --sheet-w: 1020px;
   --fit-at: 260px;
   /* The stats grid and the caption on the still start colliding under this
-     width; compact hides the extras and shrinks the tiles to flags. */
+     width; compact hides the extras and shrinks the tiles. */
   --compact-at: 480px;
   /* Fill the screen so the body row is definite: the hero is a flex remainder
      and a content-sized sheet would collapse it to its min-height. */
@@ -309,9 +309,7 @@
   scroll-snap-align: start;
   position: relative;
 }
-#sel-tracks[data-mode="season"] .track-row[data-tip]:active::before,
-#sel-tracks[data-mode="season"] .track-row[data-tip]:focus-visible::before {
-  content: attr(data-tip);
+#sel-tracks[data-mode="season"] .track-row[data-tip]::before {
   position: absolute;
   inset: calc(var(--gap) * 0.15);
   z-index: 3;
@@ -328,34 +326,20 @@
   pointer-events: none;
   box-shadow: var(--edge);
 }
+/* No content in the shared rule above: an idle tile must paint no tooltip. */
+#sel-tracks[data-mode="season"] .track-row[data-tip]:active::before,
+#sel-tracks[data-mode="season"] .track-row[data-tip]:focus-visible::before { content: attr(data-tip); }
 @media (hover: hover) and (pointer: fine) {
-  #sel-tracks[data-mode="season"] .track-row[data-tip]:hover::before {
-    content: attr(data-tip);
-    position: absolute;
-    inset: calc(var(--gap) * 0.15);
-    z-index: 3;
-    display: flex; align-items: center; justify-content: center;
-    padding: calc(var(--gap) * 0.15);
-    border-radius: var(--r-xs);
-    background: var(--surf-1);
-    color: var(--text);
-    font-size: var(--fs-micro);
-    letter-spacing: var(--ls-1);
-    line-height: 1.25;
-    text-align: center;
-    white-space: normal;
-    pointer-events: none;
-    box-shadow: var(--edge);
-  }
+  #sel-tracks[data-mode="season"] .track-row[data-tip]:hover::before { content: attr(data-tip); }
 }
 /* Raced: only the flag fades and the round gains a tick. Fading the whole row
    took its text to 1.9:1 in light (#14657). */
 #sel-tracks .track-row[data-done] .track-row-meta > svg { opacity: 0.45; }
 #sel-tracks .track-row[data-done] .sur-rnd::after { content: " ✓"; }
 #sel-tracks .sur-rnd { min-width: 0; }
-/* Keep a name under repeated flags so the circuit can be picked from the strip. */
+/* Compact: every tile names its circuit under the flag (#16201); TILE SIZE scales the flag, not this cap. */
 #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
-  display: none;
+  display: block; max-width: calc(var(--chip-h) * 2.2); font-size: var(--fs-micro); letter-spacing: normal;
 }
 #sel-inner[data-density="compact"] #sel-tracks .shares-flag .track-row-name {
   max-width: 15ch;
@@ -366,9 +350,7 @@
 }
 #sel-inner[data-density="compact"] #sel-tracks .track-row {
   min-width: 0;
-  /* Flags-only row still floors at --tap-paint: padding-only sizing painted
-     ~71×45 on ios-iphone-landscape (layout-audit 2026-10-06) vs the 52px
-     house floor. The strip stays one row; the hero keeps the name. */
+  /* Strip row still floors at --tap-paint; labels ellipsize under each flag. */
   min-height: var(--tap-paint);
   padding-block: calc(var(--gap) * 0.2);
 }
@@ -420,7 +402,8 @@
   font-size: var(--fs-micro);
   letter-spacing: normal;
 }
-:root[data-look-select-names="none"] #sel-tracks .track-row-name { display: none; }
+:root[data-look-select-names="none"] #sel-tracks .track-row-name,
+:root[data-look-select-names="none"] #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name { display: none; }
 /* STRIP POSITION: #sel-body is a flex column of shelf then hero, so order
    moves the shelf under the hero without touching the DOM. Visual only — the
    tab and gamepad walk still meets the strip first, which keeps the screen's
@@ -631,7 +614,7 @@
 :root[data-look-select-strip="bottom"] #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-track-section { grid-row: 2; margin-bottom: 0; }
 /* Stored TILE SIZE and ROWS are requests the box clamps (contract rule 3): the
    flag box follows TILE SIZE up to 125 % (the row rules above lose to the
-   compact row rule, so the meta width IS the tile), and the strip stays ONE
+   compact row rule; a longer name widens its tile), and the strip stays ONE
    row — two or three rows of flags would be the hero's height. */
 :root[data-look-select-tile] #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-tracks .track-row-meta {
   width: calc(var(--chip-h) * 1.2 * min(var(--look-select-tile, 1), 1.25));

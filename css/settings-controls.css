@@ -636,28 +636,17 @@ body[data-density="compact"] #pm-open-controls {
   margin: 0;
   min-width: 0;
 }
+/* One column body for every settings fold: GRAPHICS' two, VISUAL's, COCKPIT
+   (js/camera/cockpit-opts.js), the APPEARANCE folds (the shell's GENERAL and
+   PAUSE MENU, the per-screen ones js/ui/screen-looks.js builds), and TITLE
+   SCREEN with its TITLE LAYOUT sub-fold (js/ui/title-layout.js). */
 #pm-display-adv-body,
 #pm-graphics-details-body,
-#pm-visual-tuners-body {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--gap) / 3);
-  padding: calc(var(--gap) / 2) 0 calc(var(--gap) / 6);
-}
-/* COCKPIT (js/camera/cockpit-opts.js), APPEARANCE › TITLE SCREEN (the
-   shell's) and its TITLE LAYOUT sub-fold (js/ui/title-layout.js): the same
-   column body. */
+#pm-visual-tuners-body,
 #pm-cockpit-body,
+#pm-panel-appearance > details > [role="group"],
 #pm-titlescreen-body,
 #pm-titlelayout-body {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--gap) / 3);
-  padding: calc(var(--gap) / 2) 0 calc(var(--gap) / 6);
-}
-/* Every other APPEARANCE fold — GENERAL (the shell's), PAUSE MENU and the
-   per-screen folds js/ui/screen-looks.js builds — takes the same column. */
-#pm-panel-appearance > details > [role="group"] {
   display: flex;
   flex-direction: column;
   gap: calc(var(--gap) / 3);

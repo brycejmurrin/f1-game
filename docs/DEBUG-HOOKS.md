@@ -3476,6 +3476,7 @@ Central bool/string toggles also live in `js/core/dev-flags.js` (`DevFlags.get(n
 | `log=<scope>:<level>` (repeatable) | `js/core/log.js` | per-scope log level, as `__apex.logLevel()` (§Telemetry & diagnostics) |
 | `seed=<n>` | `js/game.js` | fixed sim seed for the session (§Physics control) |
 | `go=<door>` | `js/ui/deep-link.js` | installed-icon shortcut (`manifest.json` `shortcuts`): opens a title door — `race`, `daily`, `nextgp`, `garage`, `thumbs` — then drops the param (`thumbs` keeps it) |
+| `bench=<id>` | `js/ui/deep-link.js` | starts one BENCHMARK test (`js/perf/bench-run.js` `TESTS`, e.g. `compare`) from the bare title, once: the param, any `go` and the `#` part are dropped first; an unknown id does nothing |
 | `settings=appearance` | `js/ui/platform-session.js` | opens SETTINGS on its Appearance page, then drops the param |
 | `arrange=<screen>`, `prepare=1` | `js/ui/screen-regions.js`, `js/ui/companion-return.js` | opens the appearance arranger on that screen (`broadcast` by default; `pair` with `prepare=1`) and shows the companion-return link |
 | `tv=<1\|0>` | `js/input/bindings.js` | TV-remote mode (Fire TV) on or off, over the user-agent guess. `0` persists in `apex26.tv`; `1` persists on a Fire TV user agent only, elsewhere it lasts that visit |

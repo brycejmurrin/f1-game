@@ -57,6 +57,8 @@ test("tap floors: 44 painted px on touch (row 6)", () => {
   has("css/data.css", ".dh-pill", "min-width", "max(var(--tap-min), var(--tap-floor44))", "data-hub year pills 38 px wide");
   has("css/race-setup.css", '#customize input[type="color"]', "width", "max(48px, var(--tap-min), var(--tap-floor44))", "colour wells 33.6 px");
   has("css/tuner.css", ".lt-preview-row .opt-btn", "min-width", "max(42px, var(--tap-min), var(--tap-floor44))", "tuner chips");
+  has("css/tuner.css", ".lt-preview-row .opt-btn", "min-height", "max(var(--tap-min), var(--tap-floor44))", "iPad sideways: TIME, WEATHER and THIS CAR 33 px tall (#16288)");
+  has("css/tuner.css", ".lt-help-toggle", "min-height", "max(var(--tap-min), var(--tap-floor44))", "iPad sideways: Show explanations 26 px tall (#16288)");
   assert.ok(rulesFor(rules("css/tuner.css"), /\[data-density="compact"\] \.lt-preview-row \.opt-btn$/).some((r) =>
     r.decls.get("min-width") === "max(34px, var(--tap-min), var(--tap-floor44))"),
   "compact tuner chips: lighting TIME/WEATHER 34.8 px, camera PRESET 32.6 px");
@@ -83,4 +85,17 @@ test("the dh-pill floor comes after the shared chip rule that also sets min-widt
   const shared = idx((x) => /^\.dh-pill, \.dh-dchip/.test(x.selector) && x.decls.has("min-width"));
   const floor = idx((x) => x.selector === ".dh-pill" && /tap-floor44/.test(x.decls.get("min-width") || ""));
   assert.ok(shared >= 0 && floor > shared, "same specificity: the floor must be the later rule");
+});
+
+test("tuner slider panes keep no DONE reserve on a wide window (#16288)", () => {
+  const WIDE = ':is(#lighting-inner, #camtune-inner).editor-workspace:not([data-density="compact"]) :is(#lt-rows, #ct-rows)';
+  const r = rules("css/tuner.css").find((x) => x.selector === WIDE);
+  assert.ok(r, "DONE is in flow there: the 119 px margin left one whole slider on a sideways iPad");
+  assert.equal(r.decls.get("--tuner-foot-reserve"), "0px");
+  assert.ok(r.context.includes("@media (min-width: 601px) and (orientation: landscape)"),
+    "narrow and upright windows keep their own #16352 rules");
+  const base = rules("css/tuner.css").find((x) => x.selector === "#lt-rows, #ct-rows" && x.decls.has("--tuner-foot-reserve"));
+  for (const p of ["margin-bottom", "padding-bottom", "scroll-padding-bottom"]) {
+    assert.equal(base.decls.get(p), "var(--tuner-foot-reserve)", `${p} follows the token, so 0 cancels it`);
+  }
 });

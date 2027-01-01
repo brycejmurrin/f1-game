@@ -983,6 +983,117 @@ test("SOUND off: stop() ends a captions-only read where it stands (#16214 m1)", 
   assert.deepEqual([f.emitted.length, f.loading.hidden, f.ann.speaking()], [1, true, false]);
 });
 
+// #16424 m2: three ways a read cannot be voiced. With captions ON it runs as text, or on the device voice when a pack fails.
+const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+const scriptOf = (f, budget) => Array.from(f.A.script(info(), budget), (l) => f.RV.speakable(l));
+for (const [how, load] of [["resolves false", () => Promise.resolve(false)], ["rejects", () => Promise.reject(new Error("offline"))]]) {
+  test(`a voice pack that ${how}: the device voice reads the whole script, in the budget that is left (#16424 m2)`, async () => {
+    const f = recordedCaptions();
+    let go;
+    f.pack.load = () => new Promise((r) => { go = r; }).then(load);
+    assert.equal(f.ann.play(info(), 24000), true);
+    f.clock.tick(4000); go(); await settle();
+    const want = scriptOf(f, 20000);
+    assert.deepEqual(spoken(f.synth), want.slice(0, 1), "from the first line");
+    for (let i = 1; i < want.length - 1; i++) { f.clock.tick(100); finishLine(f.synth); }
+    assert.deepEqual(spoken(f.synth), want.slice(0, -1));
+    finishLine(f.synth);
+    f.clock.tick(24000 - 4000 - 100 * (want.length - 2) - 1);
+    assert.deepEqual(spoken(f.synth), want, "fitted to 20 s, not the full 24");
+    assert.equal(f.ann.speaking(), true);
+    f.clock.tick(1);
+    assert.equal(f.ann.speaking(), false, "the flyby's end still ends it");
+    assert.deepEqual(f.emitted.map((r) => r.text), want, "and each line is captioned");
+  });
+}
+
+// A device with no speechSynthesis, and a pack that may or may not be there.
+function noSynth(pack) {
+  const f = recordedCaptions();
+  f.context.window.speechSynthesis = undefined; f.context.window.SpeechSynthesisUtterance = undefined;
+  if (pack) f.pack.load = pack; else { f.G.radio.pack = null; f.setRecorded(false); }
+  f.ann = f.A.create(f.G);
+  return f;
+}
+
+test("a pack that does not load on a device with no speech: the whole read is captioned (#16424 m2)", async () => {
+  for (const start of [(f) => f.ann.play(info(), 24000), (f) => f.ann.wrapUp([{ name: "Lando Norris", finPos: 1, finishT: 100, lap: 5, best: 80 }], info())]) {
+    const f = noSynth(() => Promise.resolve(false));
+    assert.equal(start(f), true);
+    await settle(); f.clock.tick(30000);
+    assert.ok(f.emitted.length > 1, "every line, not none");
+    assert.deepEqual([f.loading.hidden, f.ann.speaking(), f.spoken.length], [true, false, 0]);
+  }
+  const quiet = noSynth(() => Promise.resolve(false));
+  quiet.captions.setMode("spoken");
+  quiet.ann.play(info(), 24000); await settle(); quiet.clock.tick(30000);
+  assert.equal(quiet.emitted.length, 0, "SPOKEN ONLY: nothing was spoken");
+});
+
+test("each kind of read hands Captions the results sheet: device voice, pack, text only (#16424 m1)", async () => {
+  for (const kind of ["device voice", "recorded pack", "text only"]) {
+    const f = recordedCaptions();
+    let asked = 0;
+    f.G.els = { results: { get hidden() { asked++; return true; } } };   // a closed sheet: the line goes on to the loading card
+    f.setRecorded(kind === "recorded pack");
+    if (kind === "text only") f.G.soundOn = false;
+    f.ann.play(info(), 24000);
+    await settle(); f.clock.tick(0);
+    if (kind === "recorded pack") f.spoken[0].options.onStart();
+    if (kind === "device voice") finishLine(f.synth);
+    assert.ok(f.emitted.length > 0, kind);
+    assert.equal(asked, f.emitted.length, kind + ": every line asks the sheet");
+  }
+});
+
+test("a read stopped or replaced while the pack loads starts no fallback (#16424 m2)", async () => {
+  for (const load of [() => Promise.resolve(false), () => Promise.reject(new Error("offline"))]) {
+    const f = recordedCaptions();
+    f.pack.load = load;
+    f.ann.play(info(), 24000); f.ann.stop();
+    await settle(); f.clock.tick(30000);
+    assert.deepEqual([f.emitted.length, spoken(f.synth).length, f.ann.speaking()], [0, 0, false], "stopped");
+    f.ann.play(info(), 24000); f.ann.play(info(), 24000);
+    await settle();
+    assert.equal(spoken(f.synth).length, 1, "only the newer read falls back");
+  }
+});
+
+test("VOICE VOLUME 0 with SOUND on and captions ON: the read runs as text, device voice or pack (#16424 m2)", async () => {
+  for (const recorded of [false, true]) {
+    const f = recordedCaptions();
+    f.setRecorded(recorded); f.setVolume(0); f.saved.set("volRadio", 0);
+    const want = scriptOf(f, 24000);
+    assert.ok(f.ann.readMs(info()) > 0, "the flyby gets its length");
+    assert.equal(f.ann.play(info(), 24000), true);
+    await settle(); f.clock.tick(24000);
+    assert.deepEqual(f.emitted.map((r) => r.text), want);
+    assert.deepEqual([f.spoken.length, spoken(f.synth).length], [0, 0], "nothing is voiced");
+    f.emitted.length = 0;
+    for (const mode of ["spoken", "off"]) {
+      f.captions.setMode(mode);
+      assert.equal(f.ann.readMs(info()), 0, mode);
+      f.ann.play(info(), 24000); await settle(); f.clock.tick(24000);
+    }
+    f.captions.setMode("on");
+    f.ann.preview(info()); f.ann.sample(); await settle(); f.clock.tick(24000);
+    assert.deepEqual([f.emitted.length, f.spoken.length, spoken(f.synth).length], [0, 0, 0], "and PLAY and TEST are for the ear");
+  }
+});
+
+test("no speech on the device and no pack: captions ON still runs the read; the voice row stays unavailable (#16424 m2)", () => {
+  const f = noSynth(null);
+  assert.equal(f.ann.available(), false, "settings still say there is no voice");
+  const want = scriptOf(f, 24000);
+  assert.equal(f.ann.play(info(), 24000), true);
+  f.clock.tick(24000);
+  assert.deepEqual(f.emitted.map((r) => r.text), want);
+  assert.equal(f.ann.sample(), false);
+  f.captions.setMode("off");
+  assert.equal(f.ann.play(info(), 24000), false);
+  assert.equal(f.ann.readMs(info()), 0);
+});
+
 test("recorded closing captions wait for the reserved audio cue and stale callbacks cannot caption a replacement", async () => {
   const f = recordedCaptions();
   f.a.play(["opening", "closing"], 5000, true);
@@ -1632,6 +1743,7 @@ test("voice volume zero never extends a real race flyby", () => {
   const f = recordedCaptions();
   f.setVolume(0);
   f.pack.ensure = () => assert.fail("muted voice should not start loading");
+  f.captions.setMode("off");   // with captions ON the read runs as text and needs its length (#16424 m2)
   assert.equal(f.ann.readMs(bakuJoin()), 0);
 });
 

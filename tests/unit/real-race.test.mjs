@@ -1758,6 +1758,50 @@ test("a driven 19-lap real Sprint on one dry compound is not disqualified (#1447
   } finally { g.close(); }
 });
 
+// #16438: endRace builds the sheet while status().watch is true for a DRIVEN race too, so the sheet asks isWatch().
+// startLap counts the REAL race's laps and `laps` is the condensed distance driven here: the badge rule reads realLaps.
+for (const [what, opts, place] of [["from the grid", { laps: 10 }, 1], ["from before half distance, condensed", { laps: 10, startLap: 20 }, 1],
+  ["on the last lap", { laps: 10, startLap: 51 }, Infinity]]) {
+  test(`a real race driven ${what} ends on a driver's sheet; its place ${place === 1 ? "counts" : "does not count"} for a badge (#16438)`, async () => {
+    const { g, G } = await drivenRace({ seat: "LEC", ...opts });
+    try {
+      g.step(2); g.apex.go(); g.step(30);
+      const P = seatOf(G), seen = [];
+      finishPlayer(G, P, ["M", "H"]);
+      P.lap = G.lapsTarget + 1;   // over the line, as the leader: the rest are still on their last lap
+      await endOnSheet(g, G, seen);
+      assert.equal(P.finPos, 1, "the finishing order is as it was");
+      assert.equal(G.els.resNext.textContent, "RACE AGAIN");
+      assert.equal(G.els.resultsTable.children.find((c) => c.className === "res-personal").children[0].textContent, "YOUR RACE · P1");
+      assert.deepEqual(seen.filter((x) => typeof x === "string"), ["res-race-card"], "SHARE CARD is offered");
+      assert.deepEqual(seen.filter((x) => typeof x === "object").map((r) => r.pos), [place]);
+    } finally { g.close(); }
+  });
+}
+
+test("a WATCH still ends on a viewer's sheet: WATCH AGAIN, no YOUR RACE, no SHARE CARD, no badge (#16438)", async () => {
+  const run = (prog0) => { const t = Array.from({ length: 41 }, (_, i) => i - 5); return { t, prog: t.map((x) => prog0 + 50 * Math.max(0, x)), x: t.map(() => 0) }; };
+  const { g, G } = await drivenRace({ seat: "LEC", watch: true, camera: "heli", traces: { frame: "track", cars: { 63: run(-14), 16: run(-24) } } });
+  try {
+    g.step(2); g.apex.go(); g.step(2);
+    const seen = [];
+    await endOnSheet(g, G, seen);
+    assert.equal(G.els.resNext.textContent, "WATCH AGAIN");
+    assert.equal(G.els.resultsTable.children.some((c) => c.className === "res-personal"), false);
+    assert.deepEqual(seen, [], "no share card and no badge call");
+    assert.equal(G.cars.find((c) => c.code === "RUS").finPos, 1, "the published winner is still first");
+  } finally { g.close(); }
+});
+
+/** G.endRace() with the sheet's two outside doors spied on: `seen` gets each share-card id and each Badges.onRace result. */
+async function endOnSheet(g, G, seen) {
+  Object.assign(g.ctx, { __seen: seen });
+  vm.runInContext(`ShareCardChips = { ...ShareCardChips, available: () => true, append: (_, id) => { __seen.push(id); return null; } };
+    Badges = { ...Badges, onRace: (r) => { __seen.push(r); return []; } };`, g.ctx);
+  G.endRace();
+  assert.equal(G.state, "results");
+}
+
 for (const [name, sprint] of [["Sprint", true], ["Race", false]]) {
   test(`after the flag a driven real ${name} is ${sprint ? "a Sprint" : "a Grand Prix"} to the sheet, ceremony, garage and wrap-up (#14511)`, async () => {
     const { g, G } = await drivenRace({ seat: "LEC", laps: 19 }, (script) => { script.session = name; });

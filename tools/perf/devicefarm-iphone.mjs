@@ -4,8 +4,9 @@
 // in-game BENCHMARK "WEBGPU vs WEBGL2" legs (js/perf/bench-run.js). docs/notes/AWS-DEVICE-FARM-IPHONE-2026-10-23.md.
 //
 //   node tools/perf/devicefarm-iphone.mjs devices
-//   node tools/perf/devicefarm-iphone.mjs run --device "iPhone 18 Pro Max" [--legs 2|4|0] [--url URL] [--out DIR]
+//   node tools/perf/devicefarm-iphone.mjs run --device "iPhone 18 Pro Max" [--test paths] [--legs 2|4|0] [--url URL] [--out DIR]
 //   node tools/perf/devicefarm-iphone.mjs run --device "iPhone 18 Pro Max" --touch 5 [--touch-gap 28] [--touch-pair] [--entry menu] [--from btn-throttle] [--to btn-boost]
+//     --test ID: which BENCHMARK test (js/perf/bench-run.js TESTS), e.g. compare; without --legs, every leg of it
 //     [--variants none,dom,state,none]   one fresh page load per entry, warm-up before the first tap (see WARM)
 //     [--variants none@live,dom@live,none@fix --fix-url URL --cold]   a fresh Safari PROCESS per entry
 //   node tools/perf/devicefarm-iphone.mjs run --scenario cache|races [--pins webgpu,webgl2]   (adds ?apex=1)
@@ -21,7 +22,7 @@
 //   throwaway entry; --pin-scale S pins the governor in visor arms; units.json logs unit history; never read WebGPU
 //   timestamp-query as absolute GPU ms on iOS; repeat counts per the note's §2e (cold deltas: 3+ fresh units).
 //   node tools/perf/devicefarm-iphone.mjs download artifacts/devicefarm/<run>... [--all]   (video + logs; --all adds the syslog)
-//   node tools/perf/devicefarm-iphone.mjs auto --device "iPhone 18 Pro Max" [--legs 2] [--perf none|"Activity Monitor"] [--out DIR]
+//   node tools/perf/devicefarm-iphone.mjs auto --device "iPhone 18 Pro Max" [--test paths] [--legs 2] [--perf none|"Activity Monitor"] [--out DIR]
 //
 // `run` is a remote access session driven from here; `auto` is a server-side automated run: it packages
 // tools/perf/devicefarm-host.mjs (npm pack → zip), generates a test spec for the macos_tahoe host, uploads both,
@@ -183,14 +184,25 @@ const PROBE = `
     // #3676 (1): the build this run measured, from the shell's own metas (pages.yml stamps both).
     build: (() => { const m = (n) => { const e = document.querySelector('meta[name="' + n + '"]'); return e ? e.content : null; };
       return { sha: m("apex-sha"), build: m("apex-build") }; })() };`;
-// Start BENCHMARK "paths" and keep only the first `n` legs (WEBGPU, WEBGL2 for n = 2). BenchRun.run saves the plan and
+// Start BENCHMARK test `id` and keep only its first `n` legs (paths: WEBGPU, WEBGL2 for n = 2; 0 keeps them all). BenchRun.run saves the plan and
 // reloads after this task, so the trimmed plan is what the next boot resumes.
-const BENCH = (n) => `
+const BENCH = (id, n) => `
   if (typeof BenchRun === "undefined") return { ok: false, why: "no BenchRun" };
-  const ok = BenchRun.run("paths");
+  const id = ${JSON.stringify(id)};
+  if (!BenchRun.TESTS.some((t) => t.id === id)) return { ok: false, why: "this build has no test " + id };
+  const ok = BenchRun.run(id);
+  if (!ok) return { ok: false, why: "refused" };
   const s = GameStore.store, p = JSON.parse(s.raw(BenchRun.KEY));
   if (${n} > 0 && ${n} < p.legs.length) { p.legs = p.legs.slice(0, ${n}); s.rawSet(BenchRun.KEY, JSON.stringify(p)); }
   return { ok, legs: p.legs.map((l) => l.path) };`;
+const MOST_LEGS = 8;   // the longest test (GRAPHICS CHECK): `auto` books its time before the page can say how many legs run
+// --test <id>: which BENCHMARK test. Checked here against the game's own list, before a device is booked.
+function benchTest() {
+  const id = opt("test", "paths");
+  const ids = [...fs.readFileSync(new URL("../../js/perf/bench-run.js", import.meta.url), "utf8").matchAll(/^ {4}\{ id: "([a-z]+)", label: "/gm)].map((m) => m[1]);
+  if (!ids.includes(id)) throw new Error(`--test ${id}: not a BENCHMARK test. One of: ${ids.join(", ")}`);
+  return id;
+}
 const BENCH_STATE = `
   let p = null; try { p = JSON.parse(GameStore.store.raw("apex26.benchRun")); } catch (_) {}
   if (!p) return { state: "none" };
@@ -872,7 +884,8 @@ function noteUnit(report, scenario, out) {
 }
 
 async function run() {
-  const want = opt("device", "iPhone 18 Pro Max"), legs = Number(opt("legs", "0")), scenario = opt("scenario", "bench");
+  const want = opt("device", "iPhone 18 Pro Max"), legs = Number(opt("legs", "0")), bench = benchTest(), scenario = opt("scenario", "bench");
+  const wantBench = legs > 0 || args.includes("--test");
   const pins = opt("pins", "webgpu,webgl2").split(",");
   // --touch drives __apex too, which a Pages build loads only with ?apex (js/core/lazy-bundles.js wantAgentSurface).
   const url = scenario === "bench" && !Number(opt("touch", "0")) ? opt("url", SITE) : withApex(opt("url", SITE));
@@ -882,11 +895,11 @@ async function run() {
   if (!dev) throw new Error(`no iOS phone named ${want}; try: devices`);
   const proj = aws("devicefarm", "list-projects").projects.find((p) => p.name === PROJECT);
   if (!proj) throw new Error(`no Device Farm project ${PROJECT}`);
-  log(`device ${dev.name} iOS ${dev.os}; project ${PROJECT}; legs ${legs}`);
+  log(`device ${dev.name} iOS ${dev.os}; project ${PROJECT}; ${wantBench ? `test ${bench}, legs ${legs || "all"}` : "no benchmark"}`);
   const cfg = JSON.stringify({ parameters: { "appium:version": "3" } });
   const ses = aws("devicefarm", "create-remote-access-session", "--project-arn", proj.arn, "--device-arn", dev.arn,
     "--name", "apex-" + Date.now(), "--configuration", cfg).remoteAccessSession;
-  const report = { device: dev.name, os: dev.os, url, legs, scenario, pins, startedAt: new Date().toISOString(), sessionArn: ses.arn };
+  const report = { device: dev.name, os: dev.os, url, legs, test: wantBench ? bench : null, scenario, pins, startedAt: new Date().toISOString(), sessionArn: ses.arn };
   let sid = null, base = null;
   // --wait-min (A·W15) overrides APEX_DF_WAIT_MIN for one run.
   const tq = Date.now(), WAIT_MIN = Number(opt("wait-min", process.env.APEX_DF_WAIT_MIN || 30));
@@ -975,10 +988,11 @@ async function run() {
         catch (e) { report.variants.push({ warm: spec, error: e.message }); log(`variant ${i} ${spec}: ERROR ${e.message.slice(0, 160)}`); }
       }
     } else if (touchN) report.touch = await touchRun(base, sid, out, touchN);
-    if (legs) {
-      report.benchStart = await exec(base, sid, BENCH(legs));
-      log("bench " + JSON.stringify(report.benchStart));
-      const t0 = Date.now(), cap = (legs * 4.5 + 3) * 60000;
+    if (wantBench) {
+      report.benchStart = await exec(base, sid, BENCH(bench, legs));
+      log("bench " + bench + " " + JSON.stringify(report.benchStart));
+      if (!report.benchStart.ok) throw new Error(`BENCHMARK ${bench} did not start: ${report.benchStart.why}`);
+      const t0 = Date.now(), cap = (report.benchStart.legs.length * 4.5 + 3) * 60000;
       let last = "", n = 0;
       const entries = report.entries = {}, thermal = report.thermal = [];
       for (;;) {
@@ -1018,7 +1032,7 @@ async function run() {
 }
 
 // ---- automated run (server-side) ------------------------------------------------------------------------------
-const SPEC = ({ legs, perf, url }) => `version: 0.1
+const SPEC = ({ legs, test, perf, url }) => `version: 0.1
 ios_test_host: macos_tahoe
 phases:
   install:
@@ -1049,7 +1063,7 @@ phases:
     commands:
       - cd $DEVICEFARM_TEST_PACKAGE_PATH && tar xzf *.tgz
       - xcrun xctrace version || true
-      - APEX_LEGS=${legs} APEX_PERF="${perf}" APEX_URL="${url}" node $DEVICEFARM_TEST_PACKAGE_PATH/package/devicefarm-host.mjs
+      - APEX_LEGS=${legs} APEX_TEST=${test} APEX_PERF="${perf}" APEX_URL="${url}" node $DEVICEFARM_TEST_PACKAGE_PATH/package/devicefarm-host.mjs
   post_test:
     commands:
       - ls -la $DEVICEFARM_LOG_DIR
@@ -1073,7 +1087,7 @@ async function uploaded(arn) {
 }
 
 async function auto() {
-  const want = opt("device", "iPhone 18 Pro Max"), legs = Number(opt("legs", "2")), perf = opt("perf", "none"), url = opt("url", SITE);
+  const want = opt("device", "iPhone 18 Pro Max"), test = benchTest(), legs = Number(opt("legs", args.includes("--test") ? MOST_LEGS : "2")), perf = opt("perf", "none"), url = opt("url", SITE);
   const out = opt("out", path.join("artifacts", "devicefarm", "auto-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)));
   const pkg = path.join(out, "pkg");
   fs.mkdirSync(pkg, { recursive: true });
@@ -1088,8 +1102,8 @@ async function auto() {
   const zip = path.resolve(out, "apex-host-tests.zip");
   execFileSync("zip", ["-q", "-j", zip, path.join(pkg, tgz)]);
   const specFile = path.resolve(out, "apex-testspec.yml");
-  fs.writeFileSync(specFile, SPEC({ legs, perf, url }));
-  log(`device ${dev.name} iOS ${dev.os}; legs ${legs}; perf ${perf}`);
+  fs.writeFileSync(specFile, SPEC({ legs, test, perf, url }));
+  log(`device ${dev.name} iOS ${dev.os}; test ${test}, legs ${legs}; perf ${perf}`);
   const pkgArn = upload(proj.arn, zip, "APPIUM_WEB_NODE_TEST_PACKAGE"), specArn = upload(proj.arn, specFile, "APPIUM_WEB_NODE_TEST_SPEC");
   await uploaded(pkgArn); await uploaded(specArn); log("uploads processed");
   const poolName = "apex-" + dev.arn.split(":device:")[1].slice(0, 12);
@@ -1099,7 +1113,7 @@ async function auto() {
   const runArn = aws("devicefarm", "schedule-run", "--project-arn", proj.arn, "--device-pool-arn", pool.arn, "--name", "apex-auto-" + Date.now(),
     "--test", JSON.stringify({ type: "APPIUM_WEB_NODE", testPackageArn: pkgArn, testSpecArn: specArn }),
     "--execution-configuration", JSON.stringify({ jobTimeoutMinutes: Math.ceil(legs * 5 + 15), videoCapture: true })).run.arn;
-  const report = { device: dev.name, os: dev.os, legs, perf, runArn };
+  const report = { device: dev.name, os: dev.os, legs, test, perf, runArn };
   let r, last = "";
   for (;;) {
     r = aws("devicefarm", "get-run", "--arn", runArn).run;
@@ -1163,4 +1177,4 @@ if (cmd === "devices") { for (const d of iosPhones()) console.log(`${d.name}\tiO
 else if (cmd === "run") run().catch((e) => { console.error(e.message); process.exit(1); });
 else if (cmd === "auto") auto().catch((e) => { console.error(e.message); process.exit(1); });
 else if (cmd === "download") download(args.slice(1));
-else { console.error("usage: devicefarm-iphone.mjs devices | run --device NAME [--legs 0|2|4] [--touch N] | auto --device NAME [--legs N] [--perf NAME|none] | download REPORT_DIR..."); process.exit(2); }
+else { console.error("usage: devicefarm-iphone.mjs devices | run --device NAME [--test ID] [--legs 0|2|4] [--touch N] | auto --device NAME [--test ID] [--legs N] [--perf NAME|none] | download REPORT_DIR..."); process.exit(2); }

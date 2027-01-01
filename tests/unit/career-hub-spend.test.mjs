@@ -319,6 +319,7 @@ function customTeamDialog(stored, extra = {}) {
   const $ = (id) => dom.byId(id);
   const sb = sandbox(dom, extra.sandbox || {});
   const els = { customize: { hidden: false } };
+  run(sb, "js/career/save-migrate.js");   // LIMITS.LOGO_CHARS_MAX (#16307)
   run(sb, "js/career/custom-team.js");
   const ct = sb.CustomTeam.create({
     $, store, Teams, DEFAULT_CUSTOM: Teams.DEFAULT_CUSTOM,
@@ -665,6 +666,7 @@ function ctDialog(stored) {
   const drafts = [], said = [];
   const els = { customize: { hidden: true } };
   const $ = (id) => dom.byId(id);
+  run(sb, "js/career/save-migrate.js");   // LIMITS.LOGO_CHARS_MAX (#16307)
   run(sb, "js/career/custom-team.js");
   const ct = sb.CustomTeam.create({
     $, store, Teams, DEFAULT_CUSTOM: Teams.DEFAULT_CUSTOM, hexToRgb, rgbToHex,

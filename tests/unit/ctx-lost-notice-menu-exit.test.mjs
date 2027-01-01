@@ -92,3 +92,9 @@ test("blocked session storage announces only a real in-page graphics reset", () 
   menus.showCtxLostNotice();
   assert.equal(notice.hidden, false);
 });
+
+test("the card carries no inline size or colour: css/overlays.css must win (#16275)", () => {
+  const { notice, dom } = bootNoticeHarness();
+  for (const prop of ["width", "top", "fontSize", "background"]) assert.ok(!notice.style[prop], "card inline " + prop);
+  for (const id of ["ctx-lost-retry", "ctx-lost-dismiss"]) assert.ok(!dom.byId(id).style.minHeight, id + " inline minHeight");
+});

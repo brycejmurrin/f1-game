@@ -11,7 +11,9 @@ import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 
-const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+const require = createRequire(import.meta.url);
+const { loadJs } = require("../../tools/lib/game-vm.cjs");
+const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
 
 const lamp = (x) => [x, 8, 0, 2, 1.8, 1.4, 24, 0, -1, 0, -1, 0, 0, 0, 1];
 const ALWAYS = [...lamp(10), ...lamp(20)];
@@ -303,4 +305,35 @@ test("a settings apply and a weather change in the hold: no tunnel lamp blinks, 
   assert.equal(G.frame.lampPrime, true);
   frames(1600, "weather change");
   assert.equal(atmo.wxBlend(), null, "the blend ran out");
+});
+
+// #16450 m3: ten circuits have the pits on the left (pit.side -1); pit-canopy-cull.test.mjs covers the right-hand ones.
+test("Interlagos, pits on the left: every canopy lamp within 28 m of a car in the lane is lit at 24 and 16 slots", () => {
+  const env = buildContext(), T = env.Tracks;
+  const track = env.release(T.build(T.LIST.find((d) => d.id === "interlagos"), { night: true }));
+  env.trim(0);
+  assert.equal(track.pit.side, -1);
+  const clock = { ms: 1000 }, TL = {}, ctx = load(TL, clock, {}, true);
+  loadJs(ctx, "js/core/log.js", { tail: "\n;globalThis.Log = Log;" });
+  ctx.Tracks = { sample: (...a) => env.sandbox.TrackSpline.sample(...a) };
+  const lit = vm.createContext({ console, Math, Log: ctx.Log, Tracks: ctx.Tracks });
+  for (const [f, n] of [["js/lighting/knobs.js", "LightKnobs"], ["js/lighting/track-lights.js", "TrackLights"]]) loadJs(lit, f, { tail: `\n;globalThis.${n} = ${n};` });
+  Object.assign(ctx.LightKnobs.LT, lit.LightKnobs.LT, { lampFlicker: 0, lampWarmup: 0, tailLightEmit: 1 });
+  track._lights = lit.TrackLights.buildTrackLights(track);
+  const canopy = track.lampPosts.filter((p) => p.pit && !p.entry), smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
+  assert.equal(canopy.length, 6);
+  for (const [slots, mobile] of [[48, true], [16, false]]) for (const box of track.pit.row.boxes) {
+    env.sandbox.TrackSpline.sample(track, box.s, smp);
+    const lat = track.pit.side * (smp.hw + (track.pit.off.corrOut + track.pit.off.workOut) / 2);
+    const eye = [smp.p[0] + smp.r[0] * lat, smp.p[1] + 1.6, smp.p[2] + smp.r[2] * lat], frame = { perChunkLights: 0, time: clock.ms / 1000 };
+    const cars = [{ s: box.s, x: 0, brakeHeat: 0 }];   // traffic ahead: tail lights take slots too
+    for (let i = 1; i < 8; i++) cars.push({ s: (box.s + i * 14) % track.total, x: i % 2 ? 2 : -2, brakeHeat: 0.2 });
+    ctx.LightBudget.setSlots(slots); ctx.FrameLights.release(); clock.ms += 1000;
+    ctx.FrameLights.setFrameLights(frame, track, cars, eye, 0.26, [smp.t[0], 0, smp.t[2]], mobile, null);
+    ctx.FrameLights.appendCarTailLights(frame, track, cars, cars[0], mobile);
+    const on = new Set(); for (let i = 0; i < frame.lights.length; i += 15) on.add(`${frame.lights[i]},${frame.lights[i + 2]}`);
+    const close = canopy.filter((p) => Math.hypot(eye[0] - p.x, eye[1] - p.y, eye[2] - p.z) <= 28);
+    assert.ok(close.length > 0);
+    assert.equal(close.filter((p) => !on.has(`${p.x},${p.z}`)).length, 0, `${mobile ? 24 : slots} slots, s ${box.s.toFixed(0)}: dark canopy lamps of ${close.length}`);
+  }
 });

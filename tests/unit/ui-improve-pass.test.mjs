@@ -699,8 +699,8 @@ test("compact catalogue pans and labels repeated flags", () => {
     assert.ok(!menus.some((r) => r.selector.includes("#sel-") && r.context.some((c) => c === `@container sheet (max-width: ${w}px)`)), `no @container sheet (max-width: ${w}px) block`);
   }
   const compact = '#sel-inner[data-density="compact"]';
-  assert.equal(decl(menus, `${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "none",
-    "a unique flag is enough to identify its circuit in the strip");
+  assert.equal(decl(menus, `${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "block",
+    "#16201: every compact tile shows its circuit name at phone landscape");
   assert.equal(decl(menus, `${compact} #sel-tracks .shares-flag .track-row-name`, "white-space"), "normal",
     "the label under a repeated flag can wrap");
   // #14016: TILE NAMES ALL names every tile in every density, row count and strip position.
@@ -711,10 +711,15 @@ test("compact catalogue pans and labels repeated flags", () => {
   assert.equal(allDecl(`${all} #sel-tracks .track-row .track-row-name`, "white-space"), "normal", "ALL never ellipsizes a roomy name");
   assert.equal(allDecl(`${all} ${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "block",
     "ALL repeats the compact hide's own selector, so it outranks it on a compact (phone) strip");
+  // #16201: the compact strip names every tile by default, so NONE must repeat that selector too or it loses on a phone.
+  const none = ':root[data-look-select-names="none"]';
+  assert.equal(allDecl(`${none} #sel-tracks .track-row-name`, "display"), "none", "NONE hides a roomy tile's name");
+  assert.equal(allDecl(`${none} ${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "none",
+    "NONE outranks the compact strip's display:block");
   assert.ok(!menus.some((r) => /data-look-select-(rows|strip)/.test(r.selector) && /track-row-name/.test(r.selector)
     && r.decls.get("display") === "none"), "no STRIP ROWS / STRIP POSITION rule hides a tile name");
   assert.ok(menus.every((r) => !/track-row-name/.test(r.selector) || r.decls.get("display") !== "none"
-    || /data-density="compact"|data-look-select-names="none"/.test(r.selector)), "only the compact strip and NONE hide names");
+    || /data-look-select-names="none"/.test(r.selector)), "only TILE NAMES NONE hides a strip label");
   assert.equal(decl(menus, `${compact} #sel-preview-elev`, "display"), "none",
     "compact hero drops the elevation strip, never the still");
   assert.ok(!declares(menus, `${compact} #sel-hero`, "display", "none"));
@@ -985,6 +990,25 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
     "narrow (~500) CIRCUIT LENGTH drops the mile half so TURNS is not 1..");
   assert.equal(decl(td, "#track-detail-header", "padding-inline"), "var(--pad)");
   assert.equal(decl(td, "#track-detail-panel", "padding-inline"), "var(--pad)");
+});
+
+test("season calendar tooltip paints the same plate when pressed, focused or hovered", () => {
+  const sel = css("css/select.css");
+  const tile = '#sel-tracks[data-mode="season"] .track-row[data-tip]';
+  const hover = "@media (hover: hover) and (pointer: fine)";
+  const plate = {
+    content: "attr(data-tip)", position: "absolute", inset: "calc(var(--gap) * 0.15)", "z-index": "3",
+    display: "flex", "align-items": "center", "justify-content": "center", padding: "calc(var(--gap) * 0.15)",
+    "border-radius": "var(--r-xs)", background: "var(--surf-1)", color: "var(--text)", "font-size": "var(--fs-micro)",
+    "letter-spacing": "var(--ls-1)", "line-height": "1.25", "text-align": "center", "white-space": "normal",
+    "pointer-events": "none", "box-shadow": "var(--edge)",
+  };
+  const painted = (state) => Object.assign({}, ...sel
+    .filter((r) => r.selector.split(",").some((s) => [`${tile}::before`, `${tile}${state}::before`].includes(s.trim())))
+    .filter((r) => !r.context.includes(hover) || state === ":hover")
+    .map((r) => Object.fromEntries(r.decls)));
+  for (const state of [":active", ":focus-visible", ":hover"]) assert.deepEqual(painted(state), plate, state);
+  assert.equal(painted("").content, undefined, "an idle tile has no tooltip");
 });
 
 test("closing track detail disconnects its observer and blocks queued hidden redraws", () => {

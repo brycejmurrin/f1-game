@@ -6,6 +6,7 @@
 // Each file is BENCHMARK's SAVE FILE, or the bridge's `bench result` reply. Run the base build twice and pass the second
 // run as --same: how far one build drifts from itself is the smallest change this can claim, and without it the answer
 // is never more than "unknown". Order that hides heat best: base, new, base again.
+// Both builds must have driven the same race: same cars, same road, no more race time lost to slow frames (#16442).
 // Exit 0: an answer (faster, slower, unknown). Exit 2: refused, the runs were not made under the same conditions.
 import { readFileSync } from "node:fs";
 import { CliArgError, exitIfHelp, runCli } from "../lib/cli-args.mjs";
@@ -18,6 +19,21 @@ export const METRICS = [
   { id: "frameMs", label: "time between drawn frames (ms)", floor: 0.2, read: (s) => (s.fps > 0 ? 1000 / s.fps : null) },
   { id: "missedPerMin", label: "missed refreshes per minute", floor: 3, read: (s) => s.missedPerMin },
 ];
+
+// The race itself (SoakRun.fingerprint, #16442). Race time lost to frames too slow to keep up is time the cars stood still:
+// more than a quarter second apart is not the same half minute. A leg is stopped by the wall clock, so 30 m (about a third
+// of a second at speed) is its own slack; `cars` is read at a fixed race time and has none.
+export const MAX_LOST_S = 0.25, MAX_APART_M = 30;
+const has = (...v) => v.every((x) => x !== null && x !== undefined);
+function otherRace(a, b) {
+  if (!a || !b) return null;
+  if (has(a.droppedS, b.droppedS) && Math.abs(a.droppedS - b.droppedS) > MAX_LOST_S) return `race time lost to slow frames (${a.droppedS} s and ${b.droppedS} s)`;
+  if (has(a.cars, b.cars) && a.carsAtS === b.carsAtS && a.cars !== b.cars) return `where the cars were after ${a.carsAtS} s`;
+  const far = (d) => d.lap * d.lapM + d.atM;   // from the grid, so 5 m over the line is not a lap away from 5 m before it
+  if (has(a.atM, b.atM) && Math.abs(far(a) - far(b)) > MAX_APART_M) return `where the race ended on the track (lap ${a.lap}, ${a.atM} m and lap ${b.lap}, ${b.atM} m)`;
+  return null;
+}
+const raceKnown = (d) => !!d && has(d.droppedS, d.cars, d.lap, d.lapM, d.atM);
 
 const r2 = (n) => Math.round(n * 100) / 100;
 export function middle(list) {
@@ -79,6 +95,11 @@ export function compare(base, next, same = []) {
     if (d.length) return no(`${name} and base differ in: ${d.join(", ")}`);
   }
   if (new Set(named.flatMap(([, run]) => refresh(run))).size > 1) return no("the screen ran at more than one refresh rate (Low Power Mode?)");
+  const first = counted(base)[0].drive, unproved = named.find(([, run]) => counted(run).some((l) => !raceKnown(l.drive)));
+  for (const [name, run] of named) for (const [i, l] of counted(run).entries()) {
+    const d = otherRace(first, l.drive);
+    if (d) return no(`${name}, race ${i + 1}, was not the same race as base's first: they differ in ${d}. Run it again`);
+  }
   const again = same.findIndex((r, i) => [base, ...same.slice(0, i)].some((o) => o.startedAt === r.startedAt));
   if (again >= 0) return no(`same ${again + 1} is a run already given: run the base build a second time`);
   const wrong = same.findIndex((r) => !sameBuild(base, r));
@@ -98,6 +119,7 @@ export function compare(base, next, same = []) {
   }
   const says = (w) => rows.filter((r) => r.says === w), out = (answer, why) => ({ answer, why, base: a, new: b, rows });
   if (!rows.length) return out("unknown", `run more: a run needs ${MIN_LEGS} finished samples`);
+  if (unproved) return out("unknown", `cannot tell: ${unproved[0]} does not say how its races were driven (saved by an older version?), so they may not be the same race`);
   if (oneBuild) return out("unknown", "both runs are the same build and switches: this shows the phone's own noise");
   if (!same.length) return out("unknown", "run more: run the base build a second time and pass it as --same");
   if (says("faster").length && says("slower").length) return out("unknown", "run more: one measure improved and another got worse");

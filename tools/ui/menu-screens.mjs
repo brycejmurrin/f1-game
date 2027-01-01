@@ -1210,12 +1210,14 @@ const CAMERA_TABS = ["chase", "cockpit", "tcam"];
 
 /** In-page: scroll the tuner row to the top of its pane; true when its first line is really painted there.
  *  The tools fold is opened for a row inside it (upright and short sheets move Presets there) and shut for any other:
- *  open, it leaves a landscape phone one line of rows. A row in a shut fold still has a box, so a box proves nothing. */
+ *  open, it leaves a landscape phone one line of rows. A wide window hides the label and keeps the fold open (#16288):
+ *  no player can shut it there, so neither does this. A row in a shut fold still has a box, so a box proves nothing. */
 export function tunerRowFramed(sel) {
   const el = document.querySelector(sel);
   if (!el) return false;
   const fold = document.querySelector("#camtune details.ew-tools");
-  if (fold && fold.open !== fold.contains(el)) { fold.querySelector("summary").click(); return false; }
+  const label = fold && fold.querySelector("summary");
+  if (fold && fold.open !== fold.contains(el) && label.getClientRects().length) { label.click(); return false; }
   el.scrollIntoView({ block: "start", behavior: "instant" });
   const r = el.getBoundingClientRect(), line = Math.min(r.height, 24);
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + line / 2);

@@ -51,6 +51,7 @@
 }
 /* Subtitles break between " · " parts, never inside one (title-menu.js setSub, #14215). */
 #menu-buttons .mb-sub .mb-seg { white-space: nowrap; }
+:where(body[data-shape="tall"]) #menu-retention .mb-sub .mb-seg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 /* Shared gap / stretch. Column count lives on each row: primary is a
    forced 2x2, explore and secondary wrap from local space. */
 #menu-primary, #menu-explore, #menu-secondary {
