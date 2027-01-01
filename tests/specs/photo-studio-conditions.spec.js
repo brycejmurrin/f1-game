@@ -112,7 +112,10 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
     expect(now, `scene changed for ${tod}`).not.toBe(seen);
     seen = scenes[tod] = now;
   }
-  expect(scenes.default, "DEFAULT lights a night circuit exactly like NIGHT").toBe(scenes.night);
+  // NIGHT came from DAY, so wait for the dark world: the old one is relit before the deferred rebuild drops it.
+  await expect.poll(() => page.evaluate(() => __apex.lightState().builtNight),
+    { message: "night world built", timeout: 30000 }).toBe(true);
+  expect(await settledLight(page), "DEFAULT lights a night circuit exactly like NIGHT").toBe(scenes.default);
   const lum = () => page.evaluate(() => __apex.lightState().ambientSky.reduce((t, v) => t + v, 0));
   await page.locator("#ps-tod").selectOption("day");
   await waitDay(page, "day scene before the luminance check");
