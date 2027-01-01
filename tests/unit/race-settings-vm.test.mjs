@@ -1343,6 +1343,10 @@ test("#16460 m2: picking a CAR MODEL tile repaints the line", () => {
   assert.equal(cls(), "F1");
   model = { id: "F3" }; moved();
   assert.equal(cls(), "F3");
+  let writes = 0, line = h.dom.byId("rs-summary").textContent;
+  Object.defineProperty(h.dom.byId("rs-summary"), "textContent", { get: () => line, set(v) { writes++; line = v; } });
+  moved();
+  assert.equal(writes, 0, "aria-live: an unchanged line is not written again");
 });
 
 test("#16460 m1: hourFor reads the hour a start would use and stages nothing", () => restoring((G, S) => {
@@ -1363,6 +1367,12 @@ test("#16460 m1: hourFor reads the hour a start would use and stages nothing", (
   assert.deepEqual(reads(["bahrain", "monza"]), ["dusk", "default"]);
   G.trackIdx = idx("monza");
   assert.deepEqual(reads(["bahrain", "monza"]), ["default", "default"], "another circuit keeps its own hour");
+  // game.js hands the picker this reader: its card for Monza must not take Bahrain's DUSK.
+  const card = () => { G.updateTrackPreview(); return G.$("sel-preview-facts").children.map((b) => b.textContent).join(); };
+  assert.equal(card(), "");
+  G.trackIdx = idx("bahrain");
+  assert.equal(card(), "DUSK");
+  G.trackIdx = idx("monza");
   // A championship round, the same way.
   G.timeTrial = false; G.seasonMode = true; G.flow = "season"; G.season = S.applyConfig(S.fresh()).season;
   assert.deepEqual(reads(["monza"]), ["default"]);

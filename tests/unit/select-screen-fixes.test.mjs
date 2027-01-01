@@ -1303,4 +1303,6 @@ test("#16460: the compact landscape card keeps the hour chip alone, and yields t
   assert.equal(decl(sel, compact + " #sel-preview-facts", "display"), "none");
   assert.equal(decl(sel, compact + ':not([data-shape="tall"]) #sel-preview-facts', "display"), "flex");
   assert.equal(decl(sel, compact + " #sel-preview-facts .trb:not([data-hour]), " + compact + " :has(#sel-preview-challenge:not([hidden])) > #sel-preview-facts", "display"), "none");
+  const short = decl(sel, compact + ':not([data-shape="tall"]) #sel-preview-facts', "top", { context: /sel-room \(max-height: 120px\)/ });
+  assert.equal(short, "auto", "in the short room the top right is CIRCUIT DETAIL's");
 });

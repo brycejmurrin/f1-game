@@ -386,8 +386,9 @@ const RaceSettings = (function () {
       const tod = daily ? daily.tod : rsTime();
       const hour = !tod || tod === "default" ? (track && track.night ? "NIGHT" : "DAY") : RS_TIME_SOLO.find(([id]) => id === tod)?.[1] || tod.toUpperCase();
       // raceModel is the start's own answer: null (F1) in every mode that locks the class, whatever CAR MODEL shows.
-      summary.textContent = [daily && daily.day, track && track.name, raceModel?.()?.id || "F1", hour,
+      const text = [daily && daily.day, track && track.name, raceModel?.()?.id || "F1", hour,
         sessionLaps(G.raceLaps) + " LAPS", String(G.raceWeather).toUpperCase(), car].filter(Boolean).join(" · ");
+      if (summary.textContent !== text) summary.textContent = text;   // aria-live: the same line is not read twice
     }
 
     /** ONE ROW'S LIVE VALUE, read off the control rather than recomputed.

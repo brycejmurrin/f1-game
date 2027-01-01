@@ -946,6 +946,10 @@
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-facts { display: flex; left: auto; right: var(--pad); top: calc(var(--pad) * 0.7); bottom: auto; }
 #sel-inner[data-density="compact"] #sel-preview-facts .trb:not([data-hour]),
 #sel-inner[data-density="compact"] :has(#sel-preview-challenge:not([hidden])) > #sel-preview-facts { display: none; }
+/* In the short room CIRCUIT DETAIL holds the top right, so the hour goes under the name. */
+@container sel-room (max-height: 120px) {
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-facts { left: var(--pad); right: auto; top: auto; bottom: calc(var(--pad) * 0.4); }
+}
 #sel-inner[data-density="compact"] #sel-preview-elev { display: none; }
 #sel-inner[data-density="compact"] #sel-preview-gp { display: none; }
 #sel-inner[data-density="compact"] #sel-preview-name { font-size: var(--fs-3); }
