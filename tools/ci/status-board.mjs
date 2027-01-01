@@ -69,6 +69,7 @@ import { OWNER_LEASE_QUIET_MIN, handoffLease, ownerLiveness } from "./lib/lease.
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { POOL, batchGet } from "../lib/pr-snapshot.mjs";
 import { labelWaits, mayWaitOnLabel } from "./land-stall.mjs";
+import { isProtectedConfigPath } from "./merge-gate.mjs";
 import { ownerSession, sessionDeath, sessionKey } from "./child-health.mjs";
 
 /** Parallel GETs per collect() round (#13117 m2; #13684: twice pr-snapshot POOL, far under GitHub's 100 concurrent). */
@@ -309,8 +310,15 @@ export function quietDraft(r, { sessions = [], now = Date.now() } = {}) {
   const owner = id && !/^(?:landing|released)\b/i.test(r.owner) ? `cloud:${id}` : r.owner;
   return ownerLiveness({ owner, until: r.leaseUntil, headAt: r.headAt, comments: r.comments, sessionStatus }, now).verdict === "gone";
 }
+/** land-stall still names Bryce on every config-ok wait (#16334 interim, while issue-labels refused the add). D-042:
+ *  a routine path waits on the orchestrator; only a PROTECTED path waits on Bryce. Pure. */
+export function remapConfigWait(w) {
+  if (w?.label !== "config-ok") return w;
+  return (w.files || []).some(isProtectedConfigPath) ? { ...w, who: "Bryce" } : { ...w, who: "orchestrator" };
+}
 /** Does this `land` PR wait on Bryce's own tap (land-stall labelWaits, set by collect as `r.labelWaits`)? An unread row
- *  is no proof, and a ratchet-raise, which the orchestrator adds, is no such wait: both still count. Pure. */
+ *  is no proof, and a ratchet-raise, which the orchestrator adds, is no such wait: both still count. A routine
+ *  config-ok wait is the orchestrator's (D-042) and keeps its slot. Pure. */
 export const waitsOnBryce = (r) => (r?.labelWaits || []).some((w) => w.who === "Bryce");
 /** `, 2 quiet drafts skipped: #1 #2`, then `, 1 land PR waiting on Bryce not counted: #3`; "" with none. Pure. */
 const skippedNote = ({ skipped = [], waiting = [] }) => [[skipped, "quiet draft", "skipped"], [waiting, "land PR", "waiting on Bryce not counted"]]
@@ -618,7 +626,7 @@ ${col("Landing", landing, "land.yml merges these")}
 <tr><td>Architect</td><td class="t">A systemic problem shows up in more than one bug (tonight: cold start, landing speed). Read-only design review, ending in batch rows.</td><td>On request</td></tr>
 <tr><td>Planner</td><td class="t">On request (D-#13312): Bryce, or an orchestrator citing a signal, for a named hunt staging issue; or the night list (D-#16076).</td><td>On request, 4 a night</td></tr>
 <tr><td>Surveyor</td><td class="t">On request only (D-#13312): Bryce, or an orchestrator citing a signal (e.g. a UI PR merged since the last gallery).</td><td>On request</td></tr>
-<tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts (a parked or quiet draft does not count).</td><td>–</td></tr>
+<tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts (a parked or quiet draft does not count, nor a land PR waiting on Bryce's PROTECTED config-ok).</td><td>–</td></tr>
 </tbody></table></div></div>
 </div></section>
 
@@ -847,7 +855,7 @@ export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batc
   for (const r of maybe) {
     const labels = get(`issues/${r.number}/labels?per_page=100`);
     const w = labels.error ? labels : labelWaits({ number: r.number, head: { sha: r.sha, ref: r.branch }, labels: labels.json }, get);
-    if (!w.error) r.labelWaits = w.waits;
+    if (!w.error) r.labelWaits = w.waits.map(remapConfigWait);
   }
   let ahead = null;
   if (cmp1) {

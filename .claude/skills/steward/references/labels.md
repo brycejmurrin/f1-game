@@ -80,7 +80,8 @@ Bryce's scheme (2026-11-25 ~02:44Z, relayed by the orchestrator). Every issue, w
 Ownership is not a label of this scheme: `lane:*` on the PR and `claimed` on the issue (§Lane). `node
 tools/ci/issue-labels.mjs` lists open issues with no type, two types or no area (GETs only; exit 2 when any).
 Fix a row, after reading the issue, with the recipe above or its tool: `node tools/ci/issue-labels.mjs --issues n,m
---add a,b --remove c` (one POST per issue, one DELETE per removal; refuses the hooks' names; `--dry-run`).
+--add a,b --remove c` (one POST per issue, one DELETE per removal; refuses the hooks' names, except that the
+orchestrator may add `config-ok` on a PR that holds no PROTECTED path, D-042; `--dry-run`).
 
 **Families** (colours are meaning-coded in `.github/labels.json`, Bryce's pick 2026-11-25: red stop/veto, amber
 attention, green merge flow, pastel areas, grey `source:*`, purple dispatch; `.github/workflows/labels-sync.yml`, dispatched by Bryce,

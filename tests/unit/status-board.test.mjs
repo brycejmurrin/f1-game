@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { uncovered, main as boardMain } from "../../tools/ci/status-board.mjs";
 const main = (args, opts) => boardMain(args, { admission: () => ({ ledger: { launches: new Map() } }), ...opts });
-import { quietDraft, COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { quietDraft, COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, remapConfigWait, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, waitsOnBryce, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -162,6 +162,14 @@ test("launchVerdict: quiet drafts take no in-flight slot and are named (#16210)"
   assert.match(text("completed"), /^Launch 5 batch workers /);
 });
 
+test("remapConfigWait: a routine config-ok waits on the orchestrator; a PROTECTED path still waits on Bryce (D-042, #16359)", () => {
+  assert.deepEqual(remapConfigWait({ label: "config-ok", who: "Bryce", files: ["tools/ci/pick-tests.mjs"] }), { label: "config-ok", who: "orchestrator", files: ["tools/ci/pick-tests.mjs"] });
+  assert.equal(remapConfigWait({ label: "config-ok", who: "Bryce", files: ["tools/check/ratchets.mjs"] }).who, "Bryce");
+  assert.equal(waitsOnBryce({ labelWaits: [remapConfigWait({ label: "config-ok", who: "Bryce", files: ["tools/ci/pick-tests.mjs"] })] }), false);
+  assert.equal(waitsOnBryce({ labelWaits: [remapConfigWait({ label: "config-ok", who: "Bryce", files: ["tools/ci/merge-gate.mjs"] })] }), true);
+  assert.deepEqual(remapConfigWait({ label: "ratchet-raise", who: "orchestrator", files: ["tests/data/ratchets.json"] }), { label: "ratchet-raise", who: "orchestrator", files: ["tests/data/ratchets.json"] });
+});
+
 test("admitOf: a land PR waiting on Bryce's tap leaves admit unchanged and is named; any other wait keeps its slot (#16210)", () => {
   const land = (labelWaits) => ({ number: 400, land: true, labelWaits });
   const wait = (who) => [{ label: who === "Bryce" ? "config-ok" : "ratchet-raise", who, files: ["x"] }];
@@ -191,7 +199,7 @@ test("main reads a parked land PR's labels, files and events, and leaves out tho
   };
   const lines = [];
   assert.equal(main(["--dir", dir], { gh, now: NOW, log: (l) => lines.push(l), warn: () => {} }), 0);
-  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 5 landing, 0 active drafts, 3 land PRs waiting on Bryce not counted: #1 #2 #6)"]);
+  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 6 landing, 0 active drafts, 2 land PRs waiting on Bryce not counted: #1 #6)"]);
   assert.deepEqual([...new Set(asked)].sort(), ["1", "2", "3", "6", "8"], "a train's car, a passed gate and a held PR are not read");
 });
 
