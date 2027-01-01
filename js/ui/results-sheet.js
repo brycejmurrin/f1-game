@@ -157,7 +157,7 @@ function seasonTable(cars, season) {
     return { driverId: id, code: (season.driverCodes && season.driverCodes[id]) || id, name: "", team, isPlayer: false };
   });
 }
-function seatColor(G, c) { return c.team && c.team.color ? G.cssCol(c.team.color) : "#555"; }
+function seatColor(G, c) { return c.team && c.team.color ? G.cssCol(Teams.ink(c.team)) : "#555"; }
 
 // OPEN AT THE TOP. This used to scrollIntoView the player's row, which on an
 // 844x390 phone opened the sheet ~1260px down with the podium and the winner
@@ -230,7 +230,7 @@ function appendConstructorStandings(G, container, season, limit) {
   const ids = Object.keys(points).sort((a, b) => SeasonCal.rankTeams(season, a, b)).slice(0, limit);
   ids.forEach((id, i) => {
     const team = Teams.LIST.find((t) => t.id === id) || { color: [0.5, 0.5, 0.5], name: id };
-    rankRow(ranking, i, G.cssCol(team.color), team.name || id, fmtPts(points[id]));
+    rankRow(ranking, i, G.cssCol(Teams.ink(team)), team.name || id, fmtPts(points[id]));
   });
 }
 
@@ -637,7 +637,7 @@ function buildResults(order, race) {
     const nm = document.createElement("div"); nm.className = "res-name";
     const pt = document.createElement("span"); pt.className = "res-pts";
     const other = c.human && !c.local ? " q-real" : "";
-    const row = buildRow({ pos: nc ? "NC" : i + 1, color: G.cssCol(c.team.color), name: nm, pts: pt, podium: nc ? 0 : i + 1,
+    const row = buildRow({ pos: nc ? "NC" : i + 1, color: seatColor(G, c), name: nm, pts: pt, podium: nc ? 0 : i + 1,
       cls: `${c.isPlayer ? " you" : ""}${other}`, team: c.team.name || c.team.id, swatchHidden: true });
     row.style.setProperty("--i", i);   // settle stagger, css/components.css
     // A retirement says WHY in the place a penalty would say how much: the two
@@ -921,7 +921,7 @@ function buildTTResults() {
   board.forEach((e, i) => {
     const team = G.teamById(e.teamId);
     const name = `${e.code}  ${e.name}${team ? `  · ${team.short}` : ""}`;
-    rankRow(leaderboard, i, G.cssCol(team ? team.color : [0.5, 0.5, 0.5]), name,
+    rankRow(leaderboard, i, G.cssCol(Teams.ink(team) || [0.5, 0.5, 0.5]), name,
       fmtLap(e.t, "-"), e.ts >= G.ttSessionTs ? " you" : "", true);
   });
 
@@ -1145,7 +1145,7 @@ function buildStandings() {
   drList.forEach(([driverId, pts], i) => {
     const c = cars.find((x) => x.driverId === driverId);
     const code = c ? c.code : ((season.driverCodes && season.driverCodes[driverId]) || driverId);
-    const color = c ? G.cssCol(c.team.color) : "#555";
+    const color = c ? seatColor(G, c) : "#555";
     // The title screen can still hold a one-off GP's grid: the save's own seat wins, and a career or older save has none (#15719).
     const you = season.you ? driverId === season.you : !!(c && c.isPlayer);
     cardRows.push({ code, name: c ? c.name : "", teamColor: color, value: ptsLabel(season, driverId), you });

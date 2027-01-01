@@ -549,7 +549,7 @@ const DataLive = (function () {
           const mainInfo = el("div", "dh-cons-main");
           mainInfo.appendChild(el("span", "dh-pos", p.pos != null ? p.pos : "—"));
           const chip = el("span", "dh-codechip", DataTabUtils.driverLabel(d, p.num));
-          const col = DataTabUtils.teamShade(DataTabUtils.driverColor(d, findTeam, null), findTeam(d.team));
+          const col = DataTabUtils.driverColor(d, findTeam, null);
           chip.style.background = cssColor(col);
           chip.style.color = textColorOn(col);
           mainInfo.appendChild(chip);

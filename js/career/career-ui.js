@@ -684,7 +684,7 @@ function create(G) {
       + ` · ${team ? team.name.toUpperCase() : String(c.team == null ? "" : c.team).toUpperCase()}`;
     // The team colour is a stripe, not ink: brand red as text read as an alert (design pass 2b).
     $("cr-sub").toggleAttribute("data-team", !!team);
-    if (team) $("cr-sub").style.setProperty("--cr-team", G.cssCol(team.color2 || team.color));
+    if (team) $("cr-sub").style.setProperty("--cr-team", G.cssCol(Teams.ink(team)));
 
     if (Career.conflicted()) {
       const warn = el("div", "cr-card");
@@ -1113,7 +1113,7 @@ function create(G) {
         const isYou = isYouId(driverId);
         const r = el("div", "res-row" + (isYou ? " you" : ""));
         const sw = el("span", "res-swatch");
-        sw.style.background = G.cssCol(dTeam ? dTeam.color : [0.5, 0.5, 0.5]);
+        sw.style.background = G.cssCol(Teams.ink(dTeam) || [0.5, 0.5, 0.5]);
         r.append(el("span", "res-pos", String(pos)), sw,
           el("span", "res-name", c.season.driverCodes[driverId] || driverId),
           el("span", "res-pts", pts + " pts"));
@@ -1323,7 +1323,7 @@ function create(G) {
       const staying = o.teamId === c.team;
       const b = el("button", "co-offer" + (staying ? " staying" : ""));
       const sw = el("span", "co-offer-sw");
-      sw.style.background = G.cssCol(t ? t.color : [0.5, 0.5, 0.5]);
+      sw.style.background = G.cssCol(Teams.ink(t) || [0.5, 0.5, 0.5]);
       sw.style.borderColor = G.cssCol(t ? (t.color2 || t.color) : [0.5, 0.5, 0.5]);
       b.append(sw,
         el("span", "co-offer-team", t ? t.name : o.teamId),
@@ -1391,7 +1391,7 @@ function create(G) {
       const pastTeam = teamById(past.team);
       // ShareCardChips rides LAZY_RESULTS_SHEET: if it is not in yet, load it and add the chip once it lands.
       const yearChip = () => ShareCardChips.append(card, "co-year-card", () => ShareCardData.fromCareerYear(past,
-        { teamName: pastTeam && pastTeam.name, teamColor: pastTeam && G.cssCol(pastTeam.color) }), "career-" + past.year);
+        { teamName: pastTeam && pastTeam.name, teamColor: pastTeam && G.cssCol(Teams.ink(pastTeam)) }), "career-" + past.year);
       if (typeof ShareCardChips !== "undefined") yearChip();
       else if (typeof GameResults !== "undefined" && GameResults.ensureLoaded) {
         GameResults.ensureLoaded().then(() => { if (typeof ShareCardChips !== "undefined" && card.isConnected) yearChip(); });
@@ -1580,7 +1580,7 @@ function create(G) {
         const team = teamById(h.team);
         const r = el("div", "res-row" + (h.pos >= 1 && h.pos <= 3 ? " p" + h.pos : ""));
         const sw = el("span", "res-swatch");
-        sw.style.background = G.cssCol(team ? team.color : [0.5, 0.5, 0.5]);
+        sw.style.background = G.cssCol(Teams.ink(team) || [0.5, 0.5, 0.5]);
         r.append(el("span", "res-pos", "P" + h.pos), sw,
           el("span", "res-name", h.year + " · " + teamName(h.team)),
           el("span", "res-pts", h.pts + " pts"));

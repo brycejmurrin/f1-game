@@ -67,7 +67,7 @@ function load(stored0, tracks0, extra) {
       },
     },
     Tracks: tracks,
-    Teams: { POINTS },
+    Teams: { ink: (t) => t && t.color, POINTS },
     ...(extra || {}),
     // award() calls Career.scored at call time (career.js loads first in the shell).
     // Same formula as Career.scored; a harness Career.scored wins if one is passed.
@@ -1318,7 +1318,7 @@ test("the champion is the season.pts leader even when that seat is no longer on 
       { driverId: "ferrari:0", code: "LEC", name: "Leclerc", team: { name: "Ferrari", color: [1, 0, 0] } },
     ],
   };
-  const ctx = vm.createContext({ document: { createElement: mk, getElementById: () => null }, SeasonCal: S, Teams: { LIST: [], POINTS }, GameAudio: {} });
+  const ctx = vm.createContext({ document: { createElement: mk, getElementById: () => null }, SeasonCal: S, Teams: { ink: (t) => t && t.color, LIST: [], POINTS }, GameAudio: {} });
   seedLog(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/stewards-report.js"), "utf8") + ";this.StewardsReport = StewardsReport;", ctx, { filename: absSrc("js/race/stewards-report.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/ui/results-coach.js"), "utf8") + ";this.ResultsCoach = ResultsCoach;", ctx, { filename: absSrc("js/ui/results-coach.js") });

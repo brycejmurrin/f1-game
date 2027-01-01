@@ -88,7 +88,7 @@ const teamCss = (c) => {
   const t = c.team;
   if (!t) return "";
   const rev = G.store ? G.store.rev : 0;
-  if (t._cssColor == null || t._cssRev !== rev) { t._cssColor = G.cssCol(t.color); t._cssRev = rev; }
+  if (t._cssColor == null || t._cssRev !== rev) { t._cssColor = G.cssCol(Teams.ink(t)); t._cssRev = rev; }
   return t._cssColor;
 };
 // The minimap (#minimap) lives in js/ui/hud-minimap.js; fitKey is a getter because _fitKey moves.

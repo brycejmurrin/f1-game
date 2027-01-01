@@ -165,7 +165,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
     NetSession: { create: netSession || (() => { throw new Error("no NetSession in this harness"); }) },
     NetPlay: null,
     // isReal mirrors js/data/teams.js (pinned by the Legends test below).
-    Teams: { LIST: teams || [{ id: "alpha", short: "ALP", name: "Alpha", color: [1, 0, 0], drivers: [] }],
+    Teams: { ink: (t) => t && t.color, LIST: teams || [{ id: "alpha", short: "ALP", name: "Alpha", color: [1, 0, 0], drivers: [] }],
              isReal: (t) => !!t && !t.custom && !t.legends },
     Tracks: { LIST: [{ id: "track" }] },
   });

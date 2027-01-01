@@ -116,7 +116,7 @@ const HudRelative = (function () {
   function teamCss(G, t) {
     if (!t || !G.cssCol) return "";
     const rev = G.store ? G.store.rev : 0;
-    if (t._cssColor == null || t._cssRev !== rev) { t._cssColor = G.cssCol(t.color); t._cssRev = rev; }
+    if (t._cssColor == null || t._cssRev !== rev) { t._cssColor = G.cssCol(Teams.ink(t)); t._cssRev = rev; }
     return t._cssColor;
   }
   let friendTop = false;   // the extra row leads the card while the friend is ahead, and closes it while behind

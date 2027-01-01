@@ -456,7 +456,7 @@ const RealReplay = (function () {
       canFeature: (num) => onTrack(carOfNum(num)),
       field: runningOrder,
       codeOf: (c) => { const f = run.cars.get(c); return f && f.d ? f.d.code : null; },   // the REAL driver's code (a seat car can wear another)
-      colourOf: (num) => { const c = entryOfNum(num)?.[0]; return c?.team && G.cssCol ? G.cssCol(c.team.color) : ""; },
+      colourOf: (num) => { const c = entryOfNum(num)?.[0]; return c?.team && G.cssCol ? G.cssCol(Teams.ink(c.team)) : ""; },
       // A paused follow change refreshes the inset while audio holds c.speed at zero. Keep the sampled battle gaps.
       running: () => runningOrder().map((c) => ({ key: c, prog: c.prog, speed: cameraSpeed(c) })),
     };
