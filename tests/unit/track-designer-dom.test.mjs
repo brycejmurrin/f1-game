@@ -864,6 +864,36 @@ test("opening the same shared link twice keeps the unsaved circuit in the previo
   assert.equal("asLoaded" in d.C.sanitize(d.D.state().design), false);
 });
 
+test("RANDOMISE, TRACK OF THE DAY, START FROM and USE keep the unsaved circuit after the page closes (#16388 P4)", async () => {
+  const ways = {
+    randomise: (D) => D.randomise(11),
+    totd: (D) => D.trackOfTheDay(),
+    from: (D) => D.startFrom("monza"),
+    use: async (D) => { assert.equal(await D.designed("FAST", 4242), true); return D.useCandidate(0); },
+  };
+  for (const [how, replace] of Object.entries(ways)) {
+    const b = bootPersistedScreen();
+    if (how === "use") b.ctx.setTimeout = setTimeout;
+    openGreen(b); b.D.setTheme("alpine");
+    const W = plain(b.D.state().design.pts), undos = b.D.state().undo;
+    assert.equal(await replace(b.D), true, how);
+    assert.equal(b.D.state().undo, undos + 1, how + ": one UNDO entry");
+    for (let i = 0; i < 3; i++) assert.equal(b.D.randomise(20 + i), true);
+    b.D.close();
+    const next = bootPersistedScreen(b.disk);
+    next.D.init(next.G, { custom: next.C, root: next.root }); next.D.open();
+    assert.deepEqual(plain(next.C.draftPrev().pts), W, how + ": repeated presses never push the drawing out");
+    next.D.showPane("library"); chipsIn(next.root, "RECOVER PREVIOUS DRAFT")[0].click();
+    assert.deepEqual([plain(next.D.state().design.pts), next.D.state().design.theme], [W, "alpine"], how);
+    next.D.close();
+  }
+  // A generated loop the player then changed is work, and is kept like a drawing.
+  const b = bootPersistedScreen(); openGreen(b); b.D.setWidth(6);
+  b.D.randomise(11);
+  assert.equal(b.C.draftPrev().baseHW, 6);
+  b.D.close();
+});
+
 test("recovering after reload keeps a name-only edit to a saved circuit in undo", () => {
   const b = bootScreen(); openGreen(b);
   b.D.setName("Previous A"); b.D.setTheme("alpine");

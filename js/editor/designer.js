@@ -234,6 +234,14 @@ const TrackDesigner = (function () {
     // First real edit dismisses the coach so SHAPE / mode chips stay usable.
     if (ui.coach && kind && kind !== "blank" && kind !== "undo" && kind !== "redo") dismissCoach(false);
   }
+  /** A generated or traced loop takes the whole design's place (RANDOMISE, TRACK OF THE DAY, USE, START FROM): the
+   *  one UNDO entry ends with the page, so unsaved work goes to the previous-draft slot too. The new loop is marked
+   *  untouched, so pressing again never pushes that work out (#16388 P4). */
+  function replaceLoop(next, kind) {
+    if (unsaved()) keepPrev();
+    commit(next, kind);
+    design.asLoaded = print();
+  }
   function afterChange(kind) {
     if (sel >= design.pts.length) sel = -1;
     if (span >= design.pts.length) span = -1;
@@ -398,7 +406,7 @@ const TrackDesigner = (function () {
       return false;
     }
     sel = -1; span = -1;
-    commit(freshLoop(design, r.pts, r.seed), "randomise");   // a new circuit, as DRAW
+    replaceLoop(freshLoop(design, r.pts, r.seed), "randomise");   // a new circuit, as DRAW
     if (cv) cv.fit();
     message("Randomised — seed " + r.seed);
     return true;
@@ -2077,7 +2085,7 @@ const TrackDesigner = (function () {
     try { f = I.fromCircuit(def); } catch (e) { Log.warn("track", "start from " + def.id + " failed: " + (e && e.message || e)); f = null; }
     if (!f || f.pts.length < CustomTracks.LIMITS.ptsMin) { message("Could not trace " + def.name, true); return false; }
     sel = -1; span = -1;
-    commit(Object.assign(freshLoop(design, f.pts, (Date.now() % 4294967296) >>> 0), { baseHW: f.baseHW, name: CustomTracks.sanitizeName(def.name + " REMIX") }), "seed:" + def.id);
+    replaceLoop(Object.assign(freshLoop(design, f.pts, (Date.now() % 4294967296) >>> 0), { baseHW: f.baseHW, name: CustomTracks.sanitizeName(def.name + " REMIX") }), "seed:" + def.id);
     if (ui.name) ui.name.value = design.name;
     if (cv) cv.fit();
     if (ui.from) { ui.from.hidden = true; ui.fromBtn.setAttribute("aria-expanded", "false"); }
@@ -2506,7 +2514,7 @@ const TrackDesigner = (function () {
     const c = cands[i];
     if (!c || candBusy || !design) return false;
     sel = -1; span = -1;
-    commit(freshLoop(design, c.pts.map((p) => [p[0], p[1]]), c.seed >>> 0), "randomise");
+    replaceLoop(freshLoop(design, c.pts.map((p) => [p[0], p[1]]), c.seed >>> 0), "randomise");
     if (cv) cv.fit();
     message("Design " + (i + 1) + " loaded — seed " + (c.seed >>> 0) + ", UNDO to go back");
     return true;
