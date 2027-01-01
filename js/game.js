@@ -2185,9 +2185,9 @@ function _loadTrackBody(idx, def, built, builtPrevId, captured) {
   frameSky = {
     invViewProj: M4.ident(), zenith: pal.zenith, horizon: pal.horizon,
     // The SESSION's night, not the circuit's authored default. applyRaceSettings
-    // computes the same isNightSession and overwrites both — but it runs at
-    // startRace(), and the MENU FLYBY never calls it (same gap as the exposure
-    // note above), so previewing a night-def circuit with TIME OF DAY set to day
+    // computes the same isNightSession and overwrites both, but a frame drawn
+    // before it runs shows this seed (a dark menu world waits for its lamp bake).
+    // Seeding a night-def circuit's night with TIME OF DAY set to day
     // gave the flyby a full night sky: uStars is also the sky shader's NIGHT
     // GATE (nightSky in shaders/glsl-sky.js), which zeroes the day/twilight enrichments wholesale.
     sunDir: frame.sunDir, sunColor: pal.sun, stars: skyNight ? 1 : 0,
@@ -2255,8 +2255,8 @@ async function menuIdle(current) {
 async function menuLampBake(current) {
   const step = current() && _atmo.prebakeLamps();
   while (step && current() && !step(8)) await new Promise((r) => setTimeout(r, 8));
-  // #10908/#11087: dark sessions (explicit night or night-default + non-default wx) light here, on the bake's cache.
-  if (current() && sessionDarkFor(Tracks.LIST[trackIdx]) && (raceTimeOfDay !== "default" || raceWeather !== "dry")) applyRaceSettings();
+  // #10908/#11087: every dark session lights here, on the bake's cache.
+  if (current() && sessionDarkFor(Tracks.LIST[trackIdx])) applyRaceSettings();
   return !!step;
 }
 // AFTER THE BUILD, in this order: car assets; the warm frames (shader compile —
@@ -2383,9 +2383,9 @@ function scheduleFlybyTrack(settle) {
       prep.building = true;
       prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current()), () => prep.beforeReplace).finally(() => { prep.building = false; });
       if (!(await prep.step) || !current()) return;
-      // The build reset `frame` to def.palette (loadTrack); applyRaceSettings lights a non-palette session (#10908/#11087).
-      // Bright session (explicit day or day-default + non-dry wx) now; dark after menuLampBake; dry+default keeps def.palette.
-      if (!sessionDarkFor(Tracks.LIST[want]) && (raceTimeOfDay !== "default" || raceWeather !== "dry")) applyRaceSettings();
+      // The build reset `frame` to def.palette (loadTrack); applyRaceSettings lights the session the race will show
+      // (#10908/#11087, DEFAULT too: #16156). A bright session now; a dark one after menuLampBake.
+      if (!sessionDarkFor(Tracks.LIST[want])) applyRaceSettings();
       const key = prep.key;
       _menuGate.ready = key; _menuGate.track = track; if (!$("race-settings").hidden) raceSettings.repaintPlan();   // the stint bar waited for THIS circuit's pit complex
       // Its own slice, like each car below: the pit-sign atlas is a 1024^2 canvas.
@@ -3149,7 +3149,8 @@ const G = {
   get careerSettlement() { return careerSettlement; },
   openCareer: (...a) => openCareer(...a),
   openCareerSlots: (...a) => openCareerSlots(...a),
-  openTimeTrialPicker: (request) => openTimeTrial(request.kind === "daily", request),
+  // "session": the caller starts at once (js/ui/first-lap.js, CONTINUE), so the sheet it skips stages laps and weather here.
+  openTimeTrialPicker: (request) => { openTimeTrial(request.kind === "daily", request); if (request.kind === "session") raceSettings.stageDraft(); },
   closeSettings: () => closeSettings(),
   get seasonMode() { return isChampionship(); },
   set seasonMode(v) { setFlow(v ? "season" : "gp"); },
@@ -4165,7 +4166,7 @@ function raceIntro(go) {
   // applyRaceSettings() after loadTrack() and makeCars() — so the whole cinematic
   // played over a world nothing had lit for THIS session yet: pick dawn, watch a
   // day loading screen. The TIME chip only calls scheduleFlybyTrack(), whose
-  // prep lights an explicit time only once its build lands (#10908). applyRaceSettings() is
+  // prep lights the chosen time only once its build lands (#10908). applyRaceSettings() is
   // idempotent by construction (every lighting-slider tick re-runs it), so this
   // costs one pass and startRace still re-applies after its rebuild.
   if (world) applyRaceSettings();
@@ -4283,7 +4284,7 @@ DebrisWorld.create(G);
 // flagged, fallback-guarded window (extends the sacred xPinned + (prog,x)
 // exceptions). Inert (owns() is a Set read) unless a flag is on AND the debris
 // side-world is live. DEFAULT ON per feature (apex26.r2Airborne/r3Contact/c1Pileup).
-const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); },
+const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); if (c.human && c.isPlayer) flyingStart.retry?.spoiled("crash"); },
   { onLineCross: onIncidentLineCross, trackFrom });
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
@@ -5025,8 +5026,8 @@ function updateCar(c, dt, ranked) {
   // fought poseRemote every tick (jitter, prog drift). See js/net/netplay.js.
   // The revs follow the coast DOWN in the gear it crossed in (a lift, not a downshift ladder):
   // returning before `c.rpm = rpmFor(...)` below held the crossing's revs — flat out on the
-  // limiter — while coast() bled the car to a crawl (setEngine / RivalAudio read c.rpm).
-  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
+  // limiter — while coast() bled the car to a crawl (setEngine / RivalAudio read c.rpm). yawVis eases to the road, or a mid-crash finisher coasts sideways (#16251).
+  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.yawVis = dampS(c.yawVis, 0, 6, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
   // Incident-sim takeover (R2/R3/C1): while Rapier owns this car's 6-DoF body,
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
@@ -5076,8 +5077,8 @@ function updateCar(c, dt, ranked) {
   // `perfMul` is the longitudinal half — worn rubber and a full tank both cost
   // acceleration — and it is exactly 1 while the setting is off, which is what
   // keeps the characterization baseline bit-identical.
-  tyres.update(c, dt);
-  pits.update(c, dt);
+  tyres.update(c, dt); const lapWasVoid = c.incidentInvalidLap;
+  pits.update(c, dt); if (c.isPlayer && !lapWasVoid && c.incidentInvalidLap) flyingStart.retry?.spoiled("pit");   // the pit lane voids a time-trial lap (js/race/pit-lane.js); its words are LapRetry's
   // The race engineer is advice, read once per FRAME on its last step with the frame's summed sim time
   // (like the audio params): its clocks integrate dt and its latches compare against the last call, so a
   // 2-5 step phone frame paid it 2-5x for one answer (PERF-HUNT-2 S8). The module gates on c.local.
@@ -5275,10 +5276,10 @@ function updateCar(c, dt, ranked) {
   // speed for OT timing, but it still needs a finite, non-negative search.
   const otSpeed = Math.max(0, c.speed);
   let ahead = null, gapAhead = Infinity; const otL = track.total, otW = OT_GAP * otSpeed + 1;
-  const otOpen = raceCtl.otDetectOpen(), detected = OvertakeMode.detectionCrossed(c, track);
-  const otNeedAhead = c.otE > 0 || c.otOn || (otOpen && detected);
+  const otOpen = raceCtl.otDetectOpen(), detected = OvertakeMode.detectionCrossed(c, track), otCue = c.isPlayer ? HudReadouts.otCue : null;   // the player's button shows this gap just before the line (display only)
+  const cueing = !!otCue && otCue.watch(c, track, otOpen && !pitHeld && !drive && !c.finished && !isQuali() && raceCtl.level < FLAG.VSC && otEnabled(), detected), otNeedAhead = c.otE > 0 || c.otOn || cueing || (otOpen && detected);
   if (otNeedAhead) {
-    const ot = Collide.scanOtAhead(c, otL, otW, _otSkipLane);
+    const ot = Collide.scanOtAhead(c, otL, cueing ? otCue.reach * otSpeed + 1 : otW, _otSkipLane);   // a wider reach finds the same nearest car
     ahead = ot.ahead; gapAhead = ot.gapAhead;
   }
   gapAhead = ahead && c.speed > 1 ? gapAhead / c.speed : Infinity;
@@ -5291,7 +5292,7 @@ function updateCar(c, dt, ranked) {
   // open (B7.2.2), so arm() is not told: earning and a held grant's release go on, and what is left arms again the tick the VSC ends.
   const otCar = otRace && !pitHeld, otGate = otCar && raceCtl.level < FLAG.VSC, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled(), otRace);   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
-  OvertakeMode.arm(c, otCar, otFast); if (!otGate) c.otArmed = false;
+  OvertakeMode.arm(c, otCar, otFast); if (!otGate) c.otArmed = false; if (otCue) otCue.settle(dt, gapAhead, detected ? c.otEarned : gapAhead < OT_GAP, detected);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
                       : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; otGate holds the human too)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
@@ -5875,7 +5876,7 @@ function updateCarLongitudinal(c, dt, S) {
       const strikes = SportingRegs.TRACK_LIMITS_STRIKES;
       if (!priced) {
         if (c.cutWarn >= strikes) c.cutWarn = 0;
-        if (c.isPlayer) { announce("LAP INVALIDATED", 1.2, "penalty-warn"); if (soundOn) GameAudio.offtrack(); }
+        if (c.isPlayer) { if (!flyingStart.retry?.spoiled("off")) announce(c.lap >= 1 ? "OFF TRACK: LAP WON'T COUNT" : "OFF TRACK", 1.2, "penalty-warn"); if (soundOn) GameAudio.offtrack(); }
       } else if (c.cutWarn >= strikes) {
         const sec = SportingRegs.TRACK_LIMITS_PEN_S;
         SportingRegs.addPenalty(c, "track-limits", sec, "track limits"); Log[c.isPlayer ? "info" : "debug"]("game", "Penalty track-limits car=" + c.code + " +" + sec + "s total=" + c.penalty + "s lap=" + c.lap);
@@ -6584,7 +6585,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     // An out-lap that OPENS under the pit limiter stays ineligible for the whole
     // lap (#8162). pitState "out" never re-sets this flag, and Bahrain's line sits
     // in the window, so the clear above handed the lap back the tick the limiter lifted.
-    if (c.isPlayer && isTimeTrial() && pits.held(c)) c.incidentInvalidLap = true;
+    if (c.isPlayer && isTimeTrial() && pits.held(c)) { c.incidentInvalidLap = true; flyingStart.retry?.spoiled("pit"); }
     c._secT0 = 0;   // …and the FIELD's S1 reference, or it measures across the reset
     if (c.isPlayer) { lapRec.sectorIdx = 0; lapRec.sectorStartT = 0; }
     finalLap(c);
@@ -6764,7 +6765,7 @@ function updateCarAdvance(c, dt, ranked, S) {
 // Put the player back to the track centre (Collide.rescueX, clear of other cars) at its CURRENT progress, facing
 // forward at a modest speed — for a spin, a beach or a wall. Progress is kept; lateral position, heading and slip reset. In TT/QUALI the lap is DELETED (no free re-centre).
 function rescuePlayer(c) {
-  if (c.human && (isTimeTrial() || isQuali())) { c.incidentInvalidLap = true; if (c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); }   // lap 0 is untimed
+  if (c.human && (isTimeTrial() || isQuali())) { c.incidentInvalidLap = true; if (c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); if (c.isPlayer) flyingStart.retry?.spoiled("rescue"); }   // lap 0 is untimed
   // A live incident takeover would re-impose the Rapier pose over this rescue
   // (same authority rule as __apex.jump) — hand the car back first.
   incidentSim.release(c);
@@ -6778,7 +6779,7 @@ function rescuePlayer(c) {
   const rw = worldFromTrack(c.s, c.x, smp); c.px = rw.x; c.pz = rw.z;   // x = 0: the centre line exactly
   c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head;   // re-seed the render anchors (as retireCar does) or the car smears from the wall for a frame
   c.rescueLastT = raceT;
-  // Cues are for the driver at THIS screen (not a rival recovered elsewhere). NO BANNER: the player
+  // Cues are for the driver at THIS screen (not a rival recovered elsewhere). NO BANNER here (a time trial's spoiled-lap line is LapRetry's): the player
   // watched it happen, and the banner QUEUE (ANN_PRI) would let it delay one that matters. The sound marks it.
   if (c.local && soundOn) GameAudio.offtrack(); if (c === player) snapGameCam();   // a teleport is a CUT (#5020)
 }
@@ -7251,13 +7252,6 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     const cur = frame.rain || 0;
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
     if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
-  }
-  // Moon: use the value set by applyRaceSettings; pass through for default
-  // night tracks that didn't go through the explicit raceTimeOfDay branch.
-  // (frameSky.moon is already set in applyRaceSettings for non-default modes;
-  // here we make sure default+track.night also gets a moon each frame.)
-  if (raceTimeOfDay === "default" && track && track.def && track.def.night) {
-    frameSky.moon = 0.85 * LT.moonBright;
   }
   // ── Lightning (active rain only) ─────────────────────────────────────────
   const wet = isWetRoad();      // wet-road material applies to "wet" AND "rain"
@@ -7878,8 +7872,7 @@ function render(dt) {
   // (values persist across frames, so first-frame staleness only delays the
   // gate by one recentre).
   {
-    const _mAmt = (raceTimeOfDay === "default" && track && track.def && track.def.night)
-      ? 0.85 * LT.moonBright : (frameSky.moon || 0);
+    const _mAmt = frameSky.moon || 0;
     const _mCl = frameSky.cloud !== undefined ? frameSky.cloud : _cloudBase;
     let _cf = (_mCl - 0.35) / 0.25;                    // smoothstep(0.35, 0.6, cloud)
     _cf = _cf < 0 ? 0 : _cf > 1 ? 1 : _cf;

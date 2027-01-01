@@ -311,6 +311,9 @@ test("a practice run or drill to the flag leaves CONTINUE's saved session alone;
   assert.deepEqual(last().slice(0, 2), ["bahrain", "race"], "a race is recorded");
   arm(true); h.api.buildTTResults();   // G.practice is true for every time trial (session-kind.js)
   assert.deepEqual(last().slice(0, 2), ["bahrain", "tt"], "a time trial is recorded");
+  assert.equal(ShareCode.lastSession(h.G.store).time, 90, "with the run's best lap (#16327)");
+  h.G.daily = { isActive: () => false, current: () => ({ kind: "daily" }) }; h.api.buildTTResults();
+  assert.equal(ShareCode.lastSession(h.G.store).time, null, "an event's lap has the event's rules: no one-tap start");
 });
 
 test("the results pane pins 4, 2 or 1 rows by its height, and holds the count inside the quarter-row band (#15719)", () => {

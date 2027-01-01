@@ -1759,7 +1759,7 @@ const TrackDesigner = (function () {
       const raceB = btn("RACE", "sel-chip", () => raceId(it.id, "gp"));
       raceB.setAttribute("aria-label", "Race " + it.name);
       const armed = confirmDel === it.id;
-      const delB = btn(armed ? "DELETE?" : "DELETE", "sel-chip", () => {
+      const delB = btn(armed ? "DELETE?" : "DELETE", armed ? "sel-chip armed" : "sel-chip", () => {
         if (confirmDel !== it.id) { confirmDel = it.id; renderLibrary(); return; }
         confirmDel = null; const removed = custom.remove(it.id);
         if (design && design.id === it.id) delete design.id;

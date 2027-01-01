@@ -138,7 +138,8 @@ const GripDrill = (function () {
     });
     chips.append(...buttons, retry);
     const TAIL = 30, tail = new Float32Array(TAIL * 2);   // 2 s at 15 Hz
-    let head = 0, filled = 0, next = 0;
+    let head = 0, filled = 0, next = 0, lastT = Infinity, lastVid = null;
+    const clearTail = () => { head = 0; filled = 0; tail.fill(0); };
     function paint(c, locked) {
       const w = scope.width, m = w / 2, R = m - 8;
       ctx.clearRect(0, 0, w, w);
@@ -160,6 +161,11 @@ const GripDrill = (function () {
       const now = typeof performance !== "undefined" ? performance.now() : 0;
       if (now < next) return false;
       next = now + 66;   // 15 Hz: physState() builds an object, the widget needs no more
+      if (G.raceT < lastT) clearTail();   // RETRY or a rewind: a fresh tail
+      const vid = variant();
+      if (lastVid != null && vid !== lastVid) clearTail();   // variant chip or NEXT: do not carry the old trace
+      lastVid = vid;
+      lastT = G.raceT;
       const ps = port.physState();
       if (!ps || ps.error) return false;
       const c = circle(ps), sx = c.x * Math.sign(ps.yawRate || 1);   // left or right of the circle by the yaw
@@ -167,7 +173,6 @@ const GripDrill = (function () {
       head = (head + 1) % TAIL; filled = Math.min(TAIL, filled + 1);
       paint({ x: sx, y: c.y }, ps.wheelLock > LOCK);
       root.hidden = false;
-      const vid = variant();
       task.textContent = (VARIANTS.find(v => v.id === vid) || VARIANTS[0]).task;
       readout.textContent = Math.max(0, -ps.axEstSm).toFixed(0) + " m/s² · " + Math.round(100 * c.r) + " % of the circle"
         + (ps.brakeStab < 0.98 ? " · rear brake share eased" : "");

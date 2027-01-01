@@ -1,0 +1,1 @@
+Fixed: A charge-drill RETRY early in the lap clears the live ledger and trace again, and the grip drill's friction-circle tail clears on RETRY or when you switch variant (#16220).

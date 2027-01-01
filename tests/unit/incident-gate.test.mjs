@@ -16,6 +16,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import vm from "node:vm";
@@ -717,4 +718,120 @@ test("#9202 pin: an upright AI handback projects the body velocity on the sample
   }
   assert.equal(IS.owns(car), false, "handed back at the window cap");
   assert.equal(car.speed, VX * TX + VZ * TZ, "the tangent projection, inside the RETAIN band of a 40 m/s entry");
+});
+
+// #16251: a crash-owned car is drawn at the angle the crash simulation gives it. The body is drawn at the road
+// tangent turned by c.yawVis (yawVisInterp, js/game.js). updateCar writes that field and returns early for an
+// owned car, and postStep wrote only c.head: a wreck kept its entry angle for the whole window. Whole game in
+// the VM; only the Rapier body (DebrisWorld's car API) is scripted.
+const { createGame } = createRequire(import.meta.url)(join(ROOT, "tools/lib/game-vm.cjs"));
+
+const wrap = (d) => d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
+const DEG = Math.PI / 180;
+
+/** A race with one car handed to a scripted body. `spin(yaw, over)` poses it that far (rad) off the road. */
+async function crash(pickCar) {
+  const body = { pose: null };
+  const g = await createGame({ carMeshes: false, onEval: (rel, ctx) => {
+    if (rel !== "js/physics/debris-world.js") return;
+    ctx.__body = body;
+    vm.runInContext(`DebrisWorld = Object.assign({}, DebrisWorld, { active: () => true, rapierReady: () => true,
+      worldGen: () => 1, step() {}, promoteCarDynamic: () => true, demoteCarKinematic: () => true,
+      carBodyPose: () => __body.pose })`, ctx);
+  } });
+  await g.race("monza", "day", "dry");
+  g.step(30);
+  const sim = vm.runInContext("IncidentSim", g.ctx), Tracks = vm.runInContext("Tracks", g.ctx);
+  const c = pickCar(g.G);
+  const road = () => { const o = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }; Tracks.sample(g.G.track, c.s, o); return Math.atan2(o.t[0], o.t[2]); };
+  c.speed = 40;
+  sim.notifyWall(c, 1, 999);
+  const at = { x: c.px, z: c.pz };
+  const spin = (yaw, over = {}) => {
+    const h = road() - yaw;   // yawVis + = nose right of the road = a smaller world heading
+    body.pose = { x: at.x, z: at.z, qx: 0, qy: Math.sin(h / 2), qz: 0, qw: Math.cos(h / 2),
+      vx: 10 * Math.sin(road()), vz: 10 * Math.cos(road()), wx: 0, wy: 0, wz: 0, sleeping: false, ...over };
+  };
+  return { g, c, sim, spin };
+}
+const rival = (G) => G.cars.find((x) => x !== G.player && !x.human && !x.retired);
+const player = (G) => G.player;
+/** Step until handed back plus `after` steps; the largest one-step change of the drawn angle. */
+function biggestJump({ g, c, sim }, after) {
+  let last = c.yawVis, big = 0, left = after;
+  for (let n = 0; n < 400 && left > 0; n++) {
+    g.step(1);
+    big = Math.max(big, Math.abs(wrap(c.yawVis - last))); last = c.yawVis;
+    if (!sim.owns(c)) left--;
+  }
+  assert.equal(sim.owns(c), false, "handed back");
+  return big;
+}
+
+for (const [who, pick] of [["rival", rival], ["player", player]]) {
+  test(`a crash-owned ${who} spun 90 degrees is drawn at 90 degrees on the next step, and handed back without a jump`, async () => {
+    const r = await crash(pick);
+    try {
+      r.spin(0); r.g.step(1);
+      assert.equal(r.sim.owns(r.c), true, "Rapier owns the car");
+      assert.ok(Math.abs(r.c.yawVis) < 0.02, `straight at first (${r.c.yawVis})`);
+      for (const deg of [90, -90, 45]) {
+        r.spin(deg * DEG); r.g.step(1);
+        assert.equal(r.sim.owns(r.c), true);
+        assert.ok(Math.abs(wrap(r.c.yawVis - deg * DEG)) < 0.02, `drawn at ${deg} deg (${r.c.yawVis / DEG})`);
+      }
+      r.spin(45 * DEG, { vx: 0, vz: 0, sleeping: true });
+      const jump = biggestJump(r, 5);
+      assert.ok(jump < 12 * DEG, `largest one-step change ${jump / DEG} deg`);
+    } finally { r.g.close(); }
+  });
+}
+
+test("a player settled facing back up the road is turned round before the handback, never snapped", async () => {
+  const r = await crash(player);
+  try {
+    r.spin(170 * DEG, { vx: 0, vz: 0, sleeping: true }); r.g.step(1);
+    assert.ok(Math.abs(r.c.yawVis) > 150 * DEG, `drawn backwards first (${r.c.yawVis / DEG})`);
+    const jump = biggestJump(r, 5);
+    assert.ok(jump < 12 * DEG, `largest one-step change ${jump / DEG} deg`);
+    assert.ok(Math.abs(r.c.yawVis) < 10 * DEG, `handed back facing the road (${r.c.yawVis / DEG})`);
+  } finally { r.g.close(); }
+});
+
+test("a player spinning on the spot is still drawn at the body's angle", async () => {
+  const r = await crash(player);
+  try {
+    r.spin(0); r.g.step(1);
+    for (const deg of [100, 135, 170, -150]) {
+      r.spin(deg * DEG, { vx: 0, vz: 0, wy: 5 }); r.g.step(1);
+      assert.ok(Math.abs(wrap(r.c.yawVis - deg * DEG)) < 0.02, `drawn at ${deg} deg (${r.c.yawVis / DEG})`);
+    }
+  } finally { r.g.close(); }
+});
+
+for (const [what, over] of [["comes to rest", { sleeping: true }], ["still spins on the spot", { wy: 5 }]]) {
+  test(`a backwards player that ${what} just before the window closes is turned, not snapped`, async () => {
+    const r = await crash(player);
+    try {
+      r.spin(170 * DEG);
+      r.g.step(176);
+      assert.equal(r.sim.owns(r.c), true, "still inside the window");
+      r.spin(170 * DEG, { vx: 0, vz: 0, ...over });
+      const jump = biggestJump(r, 5);
+      assert.ok(jump < 12 * DEG, `largest one-step change ${jump / DEG} deg`);
+      assert.ok(Math.abs(r.c.yawVis) < 10 * DEG, `handed back facing the road (${r.c.yawVis / DEG})`);
+    } finally { r.g.close(); }
+  });
+}
+
+test("a car that finished mid-crash coasts home straight", async () => {
+  const r = await crash(rival);
+  try {
+    r.spin(90 * DEG); r.g.step(1);
+    r.c.finished = true; r.c.finishT = 100;
+    r.g.step(1);
+    assert.equal(r.sim.owns(r.c), false, "a finished car is handed back");
+    r.g.step(120);
+    assert.ok(Math.abs(r.c.yawVis) < 2 * DEG, `still drawn at ${r.c.yawVis / DEG} deg`);
+  } finally { r.g.close(); }
 });

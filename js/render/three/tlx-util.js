@@ -417,10 +417,28 @@ const TLXUtil = (function () {
 
   // Extra return between lamp pools, calibrated from the two corner views.
   const pavementReturn = {
+    abudhabi: { dawnDry: 0.014 },
+    albert_park: { dawnDry: 0.032 },
     baku: { nightFog: 0.018 },
+    brands_hatch: { dawnDry: 0.078 },
+    catalunya: { dawnDry: 0.018 },
+    cota: { dawnDry: 0.012 },
+    dijon: { dawnOvercast: 0.014 },
+    indianapolis: { dawnWet: 0.012 },
+    jacarepagua: { dawnDry: 0.022, nightWet: 0.024 },
+    jeddah: { nightWet: 0.018 },
+    madrid: { nightWet: 0.024 },
+    mexico: { duskDry: 0.024 },
+    miami: { dawnDry: 0.022 },
     monaco: { nightWet: 0.086, nightFog: 0.024, dusk: 0.047, duskOvercast: 0.080 },
     monza: { nightWet: 0.108 },
-    paul_ricard: { nightWet: 0.090, nightOvercast: 0.055, nightFog: 0.014 },
+    mont_tremblant: { dawnDry: 0.038 },
+    montreal: { dawnOvercast: 0.032, nightWet: 0.030, nightRain: 0.018 },
+    mugello: { dawnDry: 0.068 },
+    nurburgring: { dawnDry: 0.026 },
+    okayama: { nightWet: 0.016 },
+    paul_ricard: { dawnOvercast: 0.012, nightWet: 0.108, nightOvercast: 0.083, nightFog: 0.043 },
+    shanghai: { nightWet: 0.012 },
     vegas: { nightWet: 0.032, nightFog: 0.018 },
   };
 
@@ -586,8 +604,15 @@ const TLXUtil = (function () {
       // contribution in direct light. The fog, car and lamps keep their grade.
       s.roadFill = 0.026 * dawn + 0.018 * dusk + s.night * (0.016 + 0.010 * rain + 0.008 * storm + 0.013 * s.mist * (1 - s.glow));
       const fill = pavementReturn[track.def.id];
-      if (fill) s.roadFill += dusk * ((fill.dusk || 0) + (fill.duskOvercast || 0) * sheet) * (1 - rain)
-        + s.night * ((fill.nightWet || 0) * wet + (fill.nightFog || 0) * fog + (fill.nightOvercast || 0) * sheet);
+      if (fill) {
+        // A storm already contributes to rainBand. The remaining weight
+        // is clear sky, including during a blend between two wet skies.
+        const dry = clamp(1 - wet - sheet - fog - rain, 0, 1);
+        s.roadFill += dawn * ((fill.dawnDry || 0) * dry + (fill.dawnOvercast || 0) * sheet + (fill.dawnWet || 0) * wet)
+          + dusk * (((fill.dusk || 0) + (fill.duskOvercast || 0) * sheet) * (1 - rain) + (fill.duskDry || 0) * dry)
+          + s.night * ((fill.nightWet || 0) * wet + (fill.nightFog || 0) * fog
+            + (fill.nightOvercast || 0) * sheet + (fill.nightRain || 0) * rain);
+      }
       s.curtain = rain * (0.26 + 0.19 * s.mist + 0.48 * s.front);
       s.curtainX = s.bearingX;
       s.curtainZ = s.bearingZ;

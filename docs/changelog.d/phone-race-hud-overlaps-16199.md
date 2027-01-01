@@ -1,0 +1,1 @@
+Fixed: on a phone, the default helmet-view race HUD pieces no longer overlap each other or the buttons, and none starts off the screen, sideways or upright. A piece you moved yourself stays where you put it.

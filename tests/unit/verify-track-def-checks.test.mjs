@@ -9,7 +9,11 @@
 // Run: node --test tests/unit/verify-track-def-checks.test.mjs   (~15 s)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { createRequire } from "node:module";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const require = createRequire(import.meta.url);
 const VT = require("../../tools/track/verify-track.cjs");
@@ -98,4 +102,51 @@ test("the CLI can use the native VM global without changing imported contexts or
   ctx.Math = stub;
   assert.equal(vm.runInContext("Math", ctx), stub);
   assert.equal(ordinary.Math, original);
+});
+
+test("--custom handles missing/bad files before VM boot and accepts bare share-code and envelope files", async () => {
+  const script = path.resolve(import.meta.dirname, "../../tools/track/verify-track.cjs");
+  const dir = mkTmpDir("vt-custom-");
+  const run = (arg) => nodeRun(script, ["--custom", arg, "--quiet"], {}, { timeout: 60000 });
+  try {
+    const missingPath = path.join(dir, "nope.apextrack.json");
+    const missing = run(missingPath);
+    assert.equal(missing.status, 1);
+    const missingHead = `FAIL --custom: cannot read ${missingPath} (`;
+    assert.equal(missing.stderr.slice(0, missingHead.length), missingHead);
+    assert.equal(missing.stderr.trimEnd().split("\n").length, 1);
+
+    const badJson = path.join(dir, "bad.json");
+    fs.writeFileSync(badJson, "{not json");
+    const rBad = run(badJson);
+    assert.equal(rBad.status, 1);
+    const badHead = `FAIL --custom: invalid JSON in ${badJson} (`;
+    assert.equal(rBad.stderr.slice(0, badHead.length), badHead);
+    assert.equal(rBad.stderr.trimEnd().split("\n").length, 1);
+
+    for (const [name, body] of [["obj.json", "{}"], ["null.json", "null"]]) {
+      const f = path.join(dir, name);
+      fs.writeFileSync(f, body);
+      const r = run(f);
+      assert.equal(r.status, 1, name);
+      assert.equal(r.stderr, "FAIL --custom: unrecognized track file format\n", name);
+    }
+
+    const ctx = VT.customContext(Tracks);
+    const g = ctx.TrackRandom.generateValid(11, (pts) => ctx.TrackValidate.check({ theme: "harbour", baseHW: 7, seed: 11, pts }).red === 0, 12);
+    assert.ok(g.ok);
+    const design = { name: "HARBOUR 11", theme: "harbour", baseHW: 7, seed: 11, pts: g.pts };
+    const code = await ctx.TrackCodec.encode(design);
+    const codeFile = path.join(dir, "code.txt");
+    fs.writeFileSync(codeFile, code + "\n");
+    const rCode = run(codeFile);
+    assert.equal(rCode.status, 0, rCode.stderr);
+
+    const envFile = path.join(dir, "design.apextrack.json");
+    fs.writeFileSync(envFile, JSON.stringify(ctx.TrackCodec.fileEnvelope(design, code)));
+    const rEnv = run(envFile);
+    assert.equal(rEnv.status, 0, rEnv.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -207,8 +207,8 @@ test("the weather arc asks for the fade and game.js ticks it", () => {
 });
 
 // ── L5-b: weather never paints daylight into night or midday into twilight ──
-// atmosphere.js's overcast branch flattened the "default" horizon to a daylight
-// grey with no night guard (the seven night-default circuits run "default"),
+// atmosphere.js's overcast branch once flattened the "default" horizon to a daylight
+// grey with no night guard (night circuits run "default" too),
 // the fog branch gave explicit dusk/dawn the midday fog grey, and wet/rain left
 // the clear fog colour under a greyed sky. (review-wgx-lighting items 3 and 8.)
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -229,8 +229,12 @@ test("a night-default circuit keeps a night horizon in every weather", () => {
     assert.ok(lum(G.frameSky.horizon) <= 0.11, `${wx}: night horizon luminance ${lum(G.frameSky.horizon).toFixed(3)} > 0.11`);
     assert.ok(lum(G.frame.fogColor) <= 0.15, `${wx}: night fog luminance ${lum(G.frame.fogColor).toFixed(3)}`);
   }
-  const day = boot(); day.G.raceWeather = "overcast"; day.atmo.applyRaceSettings();
-  assert.deepEqual(host(day.G.frameSky.horizon), [0.74, 0.73, 0.74], "a day overcast still flattens to the grey deck");
+  // 85 % of the way to the grey deck: DEFAULT by day is the explicit day (#16156).
+  const [auto, day] = ["default", "day"].map((tod) => {
+    const { G, atmo } = boot(); G.raceTimeOfDay = tod; G.raceWeather = "overcast"; atmo.applyRaceSettings(); return host(G.frameSky.horizon);
+  });
+  assert.deepEqual(auto, day);
+  assert.ok(sat(day) < 0.05 && lum(day) > 0.7, `a day overcast still flattens to the grey deck: ${day}`);
 });
 
 test("dusk and dawn fog take the horizon's hue, not the midday grey", () => {
@@ -301,14 +305,16 @@ test("daytime overcast and fog grey the zenith, not just the horizon (survey: bl
 });
 
 test("wet and rain fog follow the sky's overcast grey, so terrain meets the skyline", () => {
-  const { G, atmo } = boot();
+  const { G, atmo, ltStore } = boot();
   atmo.applyRaceSettings();
   const clear = host(G.frame.fogColor);
   const greyH = [0.58, 0.58, 0.60];
   const dist = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
   let last = dist(clear, greyH);
   for (const wx of ["wet", "rain"]) {
-    G.raceWeather = wx; atmo.applyRaceSettings();
+    G.raceWeather = wx;
+    ltStore.set("cloudCover", 0);   // per weather: the shipped day|wet stamp closes the deck by itself, so wet and rain would both sit at the cap
+    atmo.applyRaceSettings();
     const d = dist(host(G.frame.fogColor), greyH);
     assert.ok(d < last - 1e-6, `${wx}: fog ${host(G.frame.fogColor)} did not move toward the grey horizon (${d} vs ${last})`);
     last = d;

@@ -240,7 +240,7 @@ function startDriveOut() {
   // card (js/game.js studioDone → afterGarageOut → raceIntro).
   const play = Object.assign({}, cfg, { enabled: true });
   driveOut = { t: 0, cfg: play, motion: { eye: [0, 0, 0], aim: [0, 0, 0] } };
-  driveOutEngine(true);
+  if (play.sound) driveOutEngine(true);
   return Math.round(GarageArrival.wallSeconds(play, "out") * 1000 / play.speed);   // SLOW-MO included
 }
 // Wall ms of the drive-out still to play: stepDriveOut advances on the wall clock
@@ -590,6 +590,7 @@ function startPitIn(done) {
   return true;
 }
 const arrivalCar = new Float32Array(MAT_REFLECT_X);
+Scopes.register("race", { id: "garage-home", on: ["start"], exit: () => { pendingHome = null; } });
 // A standalone, non-track, non-player render path for the #carsetup screen:
 // openSetup() has no `player`/`cars` yet (makeCars() only runs at race-start),
 // so the studio() rig (buildStudioRig in js/game.js) can't be reused — it hard-depends

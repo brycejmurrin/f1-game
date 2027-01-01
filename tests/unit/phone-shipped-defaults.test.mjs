@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 
 const plain = (o) => JSON.parse(JSON.stringify(o));
 const EXPORT = JSON.parse(read("tests/data/phone-appearance-2026-11-20.json")).settings;
@@ -210,4 +211,13 @@ test("index.html reserves #rs-model above LAPS with the tile row garage.mjs swap
   assert.ok(garage.includes("slot.parentNode?.insertBefore(row,slot);\n  slot.remove();"), "swapped in place");
   assert.ok(!/\brow\.hidden\s*=/.test(garage), "the CAR MODEL row is never hidden: LAPS would jump");
   assert.ok(!garage.includes("getElementById('rs-laps').before"), "no insert above LAPS at import time");
+});
+
+// #16216: the caption clips its overflow (for the ellipsis), so its line box must hold a descender. The button's 1.1 did not.
+test("a tile caption sets its own line height, tall enough for g, p and y", () => {
+  const rules = cssRules(read("css/settings-controls.css"));
+  const tile = '[data-tiles] button[role="radio"]';
+  assert.equal(decl(rules, `${tile} > small`, "overflow"), "hidden");
+  assert.equal(decl(rules, tile, "line-height"), "1.1", "the name keeps the tight line");
+  assert.ok(Number(decl(rules, `${tile} > small`, "line-height")) >= 1.3, "the caption's own line");
 });

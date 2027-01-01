@@ -49,6 +49,63 @@ test("the drill registers on the braking lesson with three variants and the grip
   assert.equal(vm.runInContext("GripDrill.define() === DrillRegistry.get('grip')", ctx), true, "define is idempotent");
 });
 
+/** DOM stub for GripDrill.guide: logs each 3×3 tail dot (paint's fillRect). */
+function gripGuideWorld() {
+  const tailDots = [];
+  const el = (tag) => ({
+    tag, hidden: false, children: [], dataset: {}, width: tag === "canvas" ? 148 : 0, height: 148, textContent: "",
+    setAttribute() {}, getAttribute: () => null, append(...c) { this.children.push(...c); }, remove() {},
+    addEventListener() {}, id: "",
+    getContext() {
+      return {
+        clearRect() {}, setLineDash() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, arc() {}, fill() {},
+        strokeStyle: "", lineWidth: 0, fillStyle: "",
+        fillRect(x, y, w, h) { if (w === 3 && h === 3) tailDots.push({ x, y }); },
+      };
+    },
+  });
+  const task = el("strong"), readout = el("span"), retry = el("button"), copy = el("div"), scope = el("canvas");
+  copy.append(task, readout, retry);
+  const root = el("div"); root.append(scope, copy);
+  let clock = 0, raceT = 0, variantId = "vline";
+  const ctx = vm.createContext({
+    console, Math, Object, Array, Number, String, Map, Set, Error, Float32Array,
+    document: { createElement: el, body: { appendChild() {} } },
+    Dom: { paintPressed() {} },
+    performance: { now: () => (clock += 100) },
+    DrillCard: { liveCard: () => ({ root, scope, ctx: scope.getContext(), task, readout, retry, copy }) },
+    G: { state: "race", get raceT() { return raceT; }, set raceT(v) { raceT = v; } },
+    port: {
+      physState: () => ({ axEstSm: -8, yawRate: 1, wheelLock: 0, brakeStab: 1, frontUtil: 0.6, rearUtil: 0.5, axFrac: 0.4 }),
+      variant: () => variantId,
+      rerun(id) { variantId = id; },
+    },
+  });
+  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/grip.js"]) vm.runInContext(src(rel), ctx, { filename: abs(rel) });
+  const guide = vm.runInContext("DrillRegistry.get('grip').guide(G, port)", ctx);
+  return {
+    guide,
+    tailDots,
+    setRaceT(v) { raceT = v; },
+    setVariant(id) { variantId = id; },
+  };
+}
+
+test("RETRY and a variant switch clear the grip guide trail (#16220 U4)", () => {
+  const { guide, tailDots, setVariant, setRaceT } = gripGuideWorld();
+  for (let i = 0; i < 8; i++) { setRaceT(0.1 * (i + 1)); guide.draw(); }
+  assert.ok(tailDots.length >= 8, "the trail drew tail dots before the restart");
+  tailDots.length = 0;
+  setRaceT(0);
+  guide.draw();
+  assert.equal(tailDots.length, 1, "one tail dot after a RETRY rewind, not the whole prior ring");
+  for (let i = 0; i < 6; i++) { setRaceT(1 + 0.1 * i); guide.draw(); }
+  tailDots.length = 0;
+  setVariant("trail");
+  guide.draw();
+  assert.equal(tailDots.length, 1, "one tail dot on the first draw of a new variant");
+});
+
 test("score() on an empty accumulator (a run the sampler never saw) is defined and finite, never a throw (#7342)", () => {
   const ctx = load();
   ctx.AppearanceOpts = { speed: (k) => Math.round(k), units: () => "kmh" };
