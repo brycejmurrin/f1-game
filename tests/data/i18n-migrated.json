@@ -20,7 +20,10 @@
     "js/car/parts.js",
     "js/career/career-ui.js",
     "js/data/schedule.js",
-    "js/data/hub.js"
+    "js/data/hub.js",
+    "js/ui/learn-door.js",
+    "js/ui/platform-session.js",
+    "js/ui/screen-arranger.js"
   ],
   "html": [
     "#dlg-settings",

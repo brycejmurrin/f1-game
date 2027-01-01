@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { canvasCtx } from "../helpers/canvas-ctx.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 const require = createRequire(import.meta.url);
 const src = rel => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
@@ -83,7 +84,7 @@ test("the pedal explorer curves come from PedalTravel.level / sliderLevel with t
 
 test("LearnDoor's trainer door hands over to the trainer and reopens Learn on its lesson after BACK", () => {
   const dom = makeDom(), queue = [];
-  const sb = { Math, Object, Array, Map, Set, JSON, Promise, document: dom.document, queueMicrotask: cb => queue.push(cb),
+  const sb = { Math, Object, Array, Map, Set, JSON, Promise, document: dom.document, queueMicrotask: cb => queue.push(cb), I18n: i18nStub(),
     Log: { info() {}, warn() {} }, addEventListener() {}, matchMedia: () => ({ matches: false }), UiLayers: { top: () => null } };
   sb.window = sb;
   sb.TopModal = { wire() {} };

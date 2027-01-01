@@ -2,33 +2,51 @@
 const LearnDoor = (function () {
   "use strict";
 
-  const curriculum = [
-    ["aerodynamics", "Car anatomy & aerodynamics", [
-      ["aero", "Aero Lab", "Following distance, slipstream & cornering grip"],
-      ["chassis", "Chassis X-Ray", "Compare the car footprint, floor and wake"],
-      ["suspension", "Suspension & Anti-Dive", "Follow wheel motion through a pushrod or pullrod"],
+  // Built per call: the language can change after this file loads.
+  const curriculum = () => [
+    ["aerodynamics", I18n.t("learn.group.aerodynamics", null, "Car anatomy & aerodynamics"), [
+      ["aero", I18n.t("learn.lesson.aero.title", null, "Aero Lab"),
+        I18n.t("learn.lesson.aero.about", null, "Following distance, slipstream & cornering grip")],
+      ["chassis", I18n.t("learn.lesson.chassis.title", null, "Chassis X-Ray"),
+        I18n.t("learn.lesson.chassis.about", null, "Compare the car footprint, floor and wake")],
+      ["suspension", I18n.t("learn.lesson.suspension.title", null, "Suspension & Anti-Dive"),
+        I18n.t("learn.lesson.suspension.about", null, "Follow wheel motion through a pushrod or pullrod")],
     ]],
-    ["energy", "Power unit & energy", [
-      ["deployment", "Straight-Line Deployment", "Trace where electric power tapers on a straight"],
-      ["hybrid", "Hybrid Lap Budget", "Balance deployment and harvesting across a lap"],
-      ["brake-blend", "Rear Brake Blending", "Trade regeneration for friction and explore torque fill"],
+    ["energy", I18n.t("learn.group.energy", null, "Power unit & energy"), [
+      ["deployment", I18n.t("learn.lesson.deployment.title", null, "Straight-Line Deployment"),
+        I18n.t("learn.lesson.deployment.about", null, "Trace where electric power tapers on a straight")],
+      ["hybrid", I18n.t("learn.lesson.hybrid.title", null, "Hybrid Lap Budget"),
+        I18n.t("learn.lesson.hybrid.about", null, "Balance deployment and harvesting across a lap")],
+      ["brake-blend", I18n.t("learn.lesson.brake-blend.title", null, "Rear Brake Blending"),
+        I18n.t("learn.lesson.brake-blend.about", null, "Trade regeneration for friction and explore torque fill")],
     ]],
-    ["driving", "Tyres & driving dynamics", [
-      ["tyre-heat", "Tyre Thermal Lab", "Follow surface and core temperatures through a run"],
-      ["braking", "Grip & Braking", "Share tyre grip between braking and turning"],
-      ["buttons", "Button Trainer", "Tune your touch pedals and steer arrows"],
-      ["racing-line", "Racing Lines", "Move the apex and measure the exit-speed trade-off"],
-      ["telemetry", "Telemetry Detective", "Compare braking, speed & throttle at the same distance"],
+    ["driving", I18n.t("learn.group.driving", null, "Tyres & driving dynamics"), [
+      ["tyre-heat", I18n.t("learn.lesson.tyre-heat.title", null, "Tyre Thermal Lab"),
+        I18n.t("learn.lesson.tyre-heat.about", null, "Follow surface and core temperatures through a run")],
+      ["braking", I18n.t("learn.lesson.braking.title", null, "Grip & Braking"),
+        I18n.t("learn.lesson.braking.about", null, "Share tyre grip between braking and turning")],
+      ["buttons", I18n.t("learn.lesson.buttons.title", null, "Button Trainer"),
+        I18n.t("learn.lesson.buttons.about", null, "Tune your touch pedals and steer arrows")],
+      ["racing-line", I18n.t("learn.lesson.racing-line.title", null, "Racing Lines"),
+        I18n.t("learn.lesson.racing-line.about", null, "Move the apex and measure the exit-speed trade-off")],
+      ["telemetry", I18n.t("learn.lesson.telemetry.title", null, "Telemetry Detective"),
+        I18n.t("learn.lesson.telemetry.about", null, "Compare braking, speed & throttle at the same distance")],
       // Not a framed lab: the drill opens over the real race buttons (js/ui/thumb-trainer.js).
-      ["thumbs", "Vegas Thumb Trainer", "Time both thumbs through each Las Vegas corner on your own race buttons"],
+      ["thumbs", I18n.t("learn.lesson.thumbs.title", null, "Vegas Thumb Trainer"),
+        I18n.t("learn.lesson.thumbs.about", null, "Time both thumbs through each Las Vegas corner on your own race buttons")],
       // On track: a Las Vegas Time Trial with the trainer's cues and live scores (js/learn-drills/thumb-drill.js).
-      ["thumbs-drive", "Vegas Thumb Drill", "Drive a Las Vegas lap with the trainer's cues, every corner scored live"],
-      ["rain", "Wet Weather Lines", "Explore rubber, standing water and tyre choice"],
+      ["thumbs-drive", I18n.t("learn.lesson.thumbs-drive.title", null, "Vegas Thumb Drill"),
+        I18n.t("learn.lesson.thumbs-drive.about", null, "Drive a Las Vegas lap with the trainer's cues, every corner scored live")],
+      ["rain", I18n.t("learn.lesson.rain.title", null, "Wet Weather Lines"),
+        I18n.t("learn.lesson.rain.about", null, "Explore rubber, standing water and tyre choice")],
     ]],
-    ["strategy", "Race strategy", [
-      ["vsc", "VSC Pit Strategy", "Pit timing, tyre life & track position"],
-      ["pit-duel", "Undercut or Overcut", "Make the pit call against a rival"],
-      ["stint", "Fuel & Tyre Degradation", "Separate fuel burn from compound wear over a stint"],
+    ["strategy", I18n.t("learn.group.strategy", null, "Race strategy"), [
+      ["vsc", I18n.t("learn.lesson.vsc.title", null, "VSC Pit Strategy"),
+        I18n.t("learn.lesson.vsc.about", null, "Pit timing, tyre life & track position")],
+      ["pit-duel", I18n.t("learn.lesson.pit-duel.title", null, "Undercut or Overcut"),
+        I18n.t("learn.lesson.pit-duel.about", null, "Make the pit call against a rival")],
+      ["stint", I18n.t("learn.lesson.stint.title", null, "Fuel & Tyre Degradation"),
+        I18n.t("learn.lesson.stint.about", null, "Separate fuel burn from compound wear over a stint")],
     ]],
   ];
 
@@ -48,7 +66,8 @@ const LearnDoor = (function () {
     notice.hidden = !text;
   }
 
-  const MEDAL_LABEL = { gold: "GOLD", silver: "SILVER", bronze: "BRONZE" };
+  const medalLabel = (medal) => medal === "gold" ? I18n.t("results.medal.gold", null, "GOLD")
+    : medal === "silver" ? I18n.t("results.medal.silver", null, "SILVER") : I18n.t("results.medal.bronze", null, "BRONZE");
   /** Each drilled lesson's door shows its best medal (apex26.learnMedals.v1, js/learn-drills/drill-card.js). */
   function paintMedals() {
     const store = typeof GameStore !== "undefined" ? GameStore.store : null;
@@ -61,7 +80,7 @@ const LearnDoor = (function () {
       if (!medal) { if (badge) badge.remove(); continue; }
       if (!badge) { badge = Dom.el("span", ""); button.appendChild(badge); }
       badge.dataset.medal = medal;
-      badge.textContent = MEDAL_LABEL[medal];
+      badge.textContent = medalLabel(medal);
     }
   }
 
@@ -87,18 +106,18 @@ const LearnDoor = (function () {
 
       const sheet = Dom.el("div", "sheet");
       const header = Dom.el("div", "sheet-head");
-      const heading = Dom.el("h2", "", "LEARN");
+      const heading = Dom.el("h2", "", I18n.t("learn.title", null, "LEARN"));
       heading.id = "learn-title";
       heading.tabIndex = -1;
       header.appendChild(heading);
       const body = Dom.el("div", "sheet-body pane");
       const index = Dom.el("nav", "");
       index.id = "learn-index";
-      index.setAttribute("aria-label", "Lessons");
+      index.setAttribute("aria-label", I18n.t("learn.lessons", null, "Lessons"));
       let activeLesson;
       let visit = 0;
       let pendingTelemetry;
-      for (const [category, name, lessons] of curriculum) {
+      for (const [category, name, lessons] of curriculum()) {
         const group = Dom.el("section", "");
         group.id = "learn-group-" + category;
         group.appendChild(Dom.el("h3", "", name));
@@ -123,7 +142,7 @@ const LearnDoor = (function () {
             const n = pendingNotice;
             pendingNotice = null;
             say(n && n.lesson === id && Date.now() <= n.until ? n.text : "");
-            heading.textContent = "LEARN / " + title.toUpperCase();
+            heading.textContent = I18n.t("learn.lessonHeading", { title: title.toUpperCase() }, "LEARN / {title}");
             index.hidden = true;
             sheet.dataset.lesson = id;
             frame.title = title;
@@ -151,7 +170,7 @@ const LearnDoor = (function () {
       body.append(index, frame);
 
       const footer = Dom.el("div", "sheet-foot");
-      const close = Dom.el("button", "bigbtn alt", "BACK");
+      const close = Dom.el("button", "bigbtn alt", I18n.t("learn.back", null, "BACK"));
       close.id = "learn-close";
       close.type = "button";
       notice = Dom.el("p", "");
@@ -171,7 +190,7 @@ const LearnDoor = (function () {
         frame.removeAttribute("src");
         delete sheet.dataset.lesson;
         index.hidden = false;
-        heading.textContent = "LEARN";
+        heading.textContent = I18n.t("learn.title", null, "LEARN");
         bumpScrollFade();
       }
       dialog.addEventListener("close", () => {
@@ -197,7 +216,7 @@ const LearnDoor = (function () {
         if (top !== dialog && !(scenario && top?.id === "overlay")) {
           if (scenario) {
             Log.warn("ui", "Learn drill " + event.data.id + " refused: top layer " + (top?.id || "none"));
-            say("COULD NOT START THE DRILL — ANOTHER SCREEN IS OPEN. TRY AGAIN.");
+            say(I18n.t("learn.drill.covered", null, "COULD NOT START THE DRILL — ANOTHER SCREEN IS OPEN. TRY AGAIN."));
           }
           return;
         }
@@ -207,7 +226,7 @@ const LearnDoor = (function () {
           if (drill && drill.lesson !== sheet.dataset.lesson) return;   // another lesson's drill: not this page's link
           if (!launchDrill || !drill) {   // #12914: was silent
             Log.warn("ui", "Learn drill " + event.data.id + " is not available (" + (drill ? "no launcher" : "not registered") + ")");
-            say("COULD NOT START THE DRILL — IT DID NOT LOAD. RELOAD THE GAME AND TRY AGAIN.");
+            say(I18n.t("learn.drill.notLoaded", null, "COULD NOT START THE DRILL — IT DID NOT LOAD. RELOAD THE GAME AND TRY AGAIN."));
             return;
           }
           leaveLesson();
@@ -218,18 +237,18 @@ const LearnDoor = (function () {
             // bare title with the sheet gone: reopen the lesson, and say why ON it (#12914): the title's announce sits
             // under LEARN, so the reason never showed and the tap looked like it did nothing.
             let ok = false, why = "";
-            if (UiLayers.top()?.id !== "overlay") why = "THE TITLE IS NOT READY";
+            if (UiLayers.top()?.id !== "overlay") why = I18n.t("learn.drill.titleNotReady", null, "THE TITLE IS NOT READY");
             else {
               DrillRegistry.armBrief?.(true);
               try { ok = launchDrill(drill.id) !== false; } catch (e) {
                 Log.warn("ui", "Learn drill " + drill.id + " threw: " + (e && e.message || e));
-                why = "ERROR: " + String(e && e.message || e).slice(0, 80);
+                why = I18n.t("learn.drill.error", { message: String(e && e.message || e).slice(0, 80) }, "ERROR: {message}");
               } finally { DrillRegistry.armBrief?.(false); }
             }
             if (!ok) {
               why ||= DrillRegistry.lastFailure?.() || "";
               Log.warn("ui", "Learn drill " + drill.id + " did not start: " + (why || "launch refused"));
-              reopen(drill.lesson, null, "COULD NOT START THE DRILL — " + (why || "TRY AGAIN"));
+              reopen(drill.lesson, null, I18n.t("learn.drill.failed", { why: why || I18n.t("learn.drill.tryAgain", null, "TRY AGAIN") }, "COULD NOT START THE DRILL — {why}"));
             }
           });
           return;
@@ -287,7 +306,7 @@ const LearnDoor = (function () {
   }
 
   /** Every lesson id in the curriculum, in index order (tests/unit/learn-curriculum.test.mjs's coverage pin). */
-  const lessonIds = () => curriculum.flatMap(([, , lessons]) => lessons.map(([id]) => id));
+  const lessonIds = () => curriculum().flatMap(([, , lessons]) => lessons.map(([id]) => id));
 
   return { open, defineDrills, reopen, lessonIds };
 })();

@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 const ps = fs.readFileSync(new URL("../../js/ui/platform-session.js", import.meta.url), "utf8");
 const start = ps.indexOf("(function iosInstallNudge()");
@@ -22,6 +23,7 @@ function boot({ ua, standalone = false, stored = new Map() }) {
   const msg = { textContent: "Add Apex 26 to your Home Screen", append(t) { this.textContent += t; } };
   els["ios-install-msg"] = msg;
   vm.runInNewContext(body, {
+    I18n: i18nStub(),
     $: (k) => els[k], Native: { isNative: () => false },
     store: { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => stored.set(k, v) },
     navigator: { userAgent: ua, standalone, platform: "iPhone", maxTouchPoints: 5 },

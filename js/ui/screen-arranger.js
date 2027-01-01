@@ -2,6 +2,8 @@
 /* A transparent native modal owns input while the actual screen renders each draft.
    Only Apply writes. Rotation switches draft and history together. */
 window.ScreenArranger = (function () {
+  // overlay.html and controller.html load this file without i18n.js: they keep the English defaults.
+  const I18n = window.I18n || { t: (_key, vars, english) => english.replace(/\{(\w+)\}/g, (hole, name) => String(vars?.[name] ?? hole)) };
   const orientation = () => window.ScreenPlacement.orientation();
   const clone = value => JSON.parse(JSON.stringify(value));
   let active = /** @type {null | (() => void)} */ (null), preparation = null;
@@ -28,7 +30,7 @@ window.ScreenArranger = (function () {
     const bar = document.createElement("div");
     bar.id = "arrange-prepare";
     bar.setAttribute("role", "group");
-    bar.setAttribute("aria-label", "Prepare " + screen.label + " layout");
+    bar.setAttribute("aria-label", I18n.t("arrange.prepare", { screen: screen.label }, "Prepare {screen} layout"));
     const action = (label, handler) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -46,12 +48,12 @@ window.ScreenArranger = (function () {
       bar.remove();
       active = null;
     }
-    const start = action("Start arranging", () => {
+    const start = action(I18n.t("arrange.start", null, "Start arranging"), () => {
       dismiss();
       if (!open(id, invoker, onClose)) onClose?.();
     });
-    action("Move toolbar", () => { bar.dataset.edge = bar.dataset.edge === "bottom" ? "top" : "bottom"; });
-    action("Cancel", () => {
+    action(I18n.t("arrange.moveToolbar", null, "Move toolbar"), () => { bar.dataset.edge = bar.dataset.edge === "bottom" ? "top" : "bottom"; });
+    action(I18n.t("arrange.cancel", null, "Cancel"), () => {
       dismiss();
       if (onClose) onClose();
       else {
@@ -138,25 +140,29 @@ window.ScreenArranger = (function () {
     const controls = node("div", panel);
     controls.id = "arrange-controls";
     controls.hidden = true;
-    button(controls, "Move toolbar", () => {
+    button(controls, I18n.t("arrange.moveToolbar", null, "Move toolbar"), () => {
       dialog.dataset.edge = dialog.dataset.edge === "start" ? "end" : "start";
       setExpanded(false);
       toggle.focus({preventScroll:true});
     });
     const picker = node("select", actions);
-    picker.setAttribute("aria-label", "Region");
-    const toggle = button(actions, "Tools", () => setExpanded(controls.hidden));
+    picker.setAttribute("aria-label", I18n.t("arrange.region", null, "Region"));
+    const toggle = button(actions, I18n.t("arrange.tools", null, "Tools"), () => setExpanded(controls.hidden));
     toggle.setAttribute("aria-controls", controls.id);
     toggle.setAttribute("aria-expanded", "false");
     function setExpanded(open) {
       controls.hidden = !open;
       toggle.setAttribute("aria-expanded", String(open));
-      toggle.textContent = open ? "Close tools" : "Tools";
+      toggle.textContent = open ? I18n.t("arrange.closeTools", null, "Close tools") : I18n.t("arrange.tools", null, "Tools");
       if (open) { refreshBrowse(); refreshScroll(); clearSelection(); }
       if (!open && controls.contains(document.activeElement)) toggle.focus({preventScroll:true});
     }
     let previewing = false;
-    const preview = button(actions, "Preview", () => setPreview(!previewing));
+    function paintHeading() {
+      heading.textContent = [screen.label, side === "portrait" ? I18n.t("arrange.portrait", null, "portrait") : I18n.t("arrange.landscape", null, "landscape"),
+        ...(previewing ? [I18n.t("arrange.preview", null, "Preview")] : [])].join(" · ");
+    }
+    const preview = button(actions, I18n.t("arrange.preview", null, "Preview"), () => setPreview(!previewing));
     Dom.paintPressed(preview, false);
     function setPreview(active) {
       abortDrag();
@@ -164,13 +170,13 @@ window.ScreenArranger = (function () {
       dialog.toggleAttribute("data-arrange-preview", active);
       setExpanded(false);
       picker.hidden = toggle.hidden = active;
-      preview.textContent = active ? "End preview" : "Preview";
+      preview.textContent = active ? I18n.t("arrange.endPreview", null, "End preview") : I18n.t("arrange.preview", null, "Preview");
       Dom.paintPressed(preview, active);
       marked?.classList.toggle("arrange-selection", !active);
-      heading.textContent = screen.label + " · " + side + (active ? " · Preview" : "");
+      paintHeading();
     }
     for (const k of keys) node("option", picker, screen.regions[k].label).value = k;
-    const browseLabel = node("label", controls, "Browse section ");
+    const browseLabel = node("label", controls, I18n.t("arrange.browse", null, "Browse section") + " ");
     const browse = node("select", browseLabel);
     let browseActions = [];
     const originalTabs = new Map(), originalFolds = new Map();
@@ -185,15 +191,16 @@ window.ScreenArranger = (function () {
           (root !== document.body || keys.some(k => element(k)?.contains(el))))
         .map(el => {
           const title = el.getAttribute("aria-label") || el.textContent.trim();
-          const verb = el.tagName !== "SUMMARY" ? "Tab · " : el.parentElement.open ? "Close " : "Open ";
-          return {el, label: verb + title};
+          const label = el.tagName !== "SUMMARY" ? I18n.t("arrange.browseTab", { title }, "Tab · {title}")
+            : el.parentElement.open ? I18n.t("arrange.browseClose", { title }, "Close {title}") : I18n.t("arrange.browseOpen", { title }, "Open {title}");
+          return {el, label};
         });
       browseLabel.hidden = !candidates.length;
       if (candidates.length === browseActions.length &&
         candidates.every(({el, label}, i) => browseActions[i].el === el && browseActions[i].label === label)) return;
       browseActions = candidates;
       browse.replaceChildren();
-      node("option", browse, "Choose a section").value = "";
+      node("option", browse, I18n.t("arrange.chooseSection", null, "Choose a section")).value = "";
       browseActions.forEach(({label}, i) => { node("option", browse, label).value = String(i); });
       browse.value = "";
     }
@@ -215,10 +222,10 @@ window.ScreenArranger = (function () {
       refreshRegions();
       refreshBrowse();
     });
-    const stepLabel = node("label", controls, "Adjustment ");
+    const stepLabel = node("label", controls, I18n.t("arrange.adjustment", null, "Adjustment") + " ");
     const step = node("select", stepLabel);
-    node("option", step, "Fine").value = "1";
-    node("option", step, "Coarse").value = "5";
+    node("option", step, I18n.t("arrange.fine", null, "Fine")).value = "1";
+    node("option", step, I18n.t("arrange.coarse", null, "Coarse")).value = "5";
     const row = () => {
       const el = node("div", controls);
       el.className = "arrange-row";
@@ -238,7 +245,7 @@ window.ScreenArranger = (function () {
       if (!scrollHost) scrollHost = Array.from(root.querySelectorAll(".pane, .sheet-body, [role=tabpanel]")).find(scrollable);
       scrollButtons.hidden = !scrollHost;
     }
-    for (const [name, sign] of [["Scroll up", -1], ["Scroll down", 1]]) {
+    for (const [name, sign] of [[I18n.t("arrange.scrollUp", null, "Scroll up"), -1], [I18n.t("arrange.scrollDown", null, "Scroll down"), 1]]) {
       button(scrollButtons, name, () => {
         refreshScroll();
         if (scrollHost) scrollHost.scrollTop += sign * Math.max(1, Math.floor(scrollHost.clientHeight * .75));
@@ -290,11 +297,14 @@ window.ScreenArranger = (function () {
       });
     }
     const arrows = row();
-    for (const name of Object.keys(directions)) button(arrows, name, () => move(name, Number(step.value)));
+    const directionLabels = {Left: I18n.t("arrange.left", null, "Left"), Right: I18n.t("arrange.right", null, "Right"),
+      Up: I18n.t("arrange.up", null, "Up"), Down: I18n.t("arrange.down", null, "Down")};
+    for (const name of Object.keys(directions)) button(arrows, directionLabels[name], () => move(name, Number(step.value)));
     const sizes = row(), sizing = [];
-    for (const prop of ["width", "height", "diameter", "scale"]) {
+    for (const [prop, name] of [["width", I18n.t("arrange.width", null, "Width")], ["height", I18n.t("arrange.height", null, "Height")],
+      ["diameter", I18n.t("arrange.diameter", null, "Diameter")], ["scale", I18n.t("arrange.scale", null, "Scale")]]) {
       for (const sign of [-1, 1]) {
-        const title = prop[0].toUpperCase() + prop.slice(1) + (sign < 0 ? " −" : " +");
+        const title = name + (sign < 0 ? " −" : " +");
         const btn = button(sizes, title, () => change(() => {
           const r = region(), n = Number(step.value) * sign;
           if (prop === "scale") r.scale = fieldValue(prop, (r.scale || 1) + n * 0.05);
@@ -329,7 +339,8 @@ window.ScreenArranger = (function () {
       return part.matches(buttonSelector) ? part : part.querySelector(buttonSelector);
     }
     const appearanceButtons = [];
-    for (const [prop, label] of [["textSize", "Text size"], ["buttonWidth", "Button width"], ["buttonHeight", "Button height"]]) {
+    for (const [prop, label] of [["textSize", I18n.t("arrange.textSize", null, "Text size")],
+      ["buttonWidth", I18n.t("arrange.buttonWidth", null, "Button width")], ["buttonHeight", I18n.t("arrange.buttonHeight", null, "Button height")]]) {
       for (const sign of [-1, 1]) {
         const btn = button(styleRow, label + (sign < 0 ? " −" : " +"), () => change(() => {
           const r = region(), increment = Number(step.value) * sign;
@@ -350,18 +361,18 @@ window.ScreenArranger = (function () {
       }
     }
     const advanced = node("details", controls);
-    node("summary", advanced, "Advanced style");
+    node("summary", advanced, I18n.t("arrange.advanced", null, "Advanced style"));
     const advancedInputs = new Map();
     for (const [prop, name, min, max] of [
-      ["diameter", "Diameter (% of shorter screen side)", 5, 100],
-      ["formWidth", "Form control width (%)", 10, 100],
-      ["textAlign", "Text alignment"], ["cornerRadius", "Corner radius (px)", 0, 40],
-      ["rowGap", "Row gap (px)", 0, 48], ["columnGap", "Column gap (px)", 0, 48],
+      ["diameter", I18n.t("arrange.diameterPct", null, "Diameter (% of shorter screen side)"), 5, 100],
+      ["formWidth", I18n.t("arrange.formWidth", null, "Form control width (%)"), 10, 100],
+      ["textAlign", I18n.t("arrange.textAlign", null, "Text alignment")], ["cornerRadius", I18n.t("arrange.cornerRadius", null, "Corner radius (px)"), 0, 40],
+      ["rowGap", I18n.t("arrange.rowGap", null, "Row gap (px)"), 0, 48], ["columnGap", I18n.t("arrange.columnGap", null, "Column gap (px)"), 0, 48],
     ]) {
       const label = node("label", advanced, name);
       const input = node(prop === "textAlign" ? "select" : "input", label);
       if (prop === "textAlign") {
-        for (const [value, text] of [["", "Automatic"], ["start", "Start"], ["center", "Center"], ["end", "End"]]) {
+        for (const [value, text] of [["", I18n.t("arrange.alignAuto", null, "Automatic")], ["start", I18n.t("arrange.alignStart", null, "Start")], ["center", I18n.t("arrange.alignCenter", null, "Center")], ["end", I18n.t("arrange.alignEnd", null, "End")]]) {
           node("option", input, text).value = value;
         }
       } else {
@@ -369,7 +380,7 @@ window.ScreenArranger = (function () {
         input.min = String(min);
         input.max = String(max);
         input.step = "1";
-        input.placeholder = "Auto";
+        input.placeholder = I18n.t("arrange.autoField", null, "Auto");
       }
       input.addEventListener("change", () => change(() => {
         if (input.value === "") delete region()[prop];
@@ -395,9 +406,9 @@ window.ScreenArranger = (function () {
     const status = node("output", controls);
     status.setAttribute("aria-live", "polite");
     const edits = row();
-    const undo = button(edits, "Undo", undoEdit);
-    button(edits, "Reset region", () => change(() => { delete drafts[side][key]; }));
-    button(edits, "Reset screen", () => change(() => {
+    const undo = button(edits, I18n.t("arrange.undo", null, "Undo"), undoEdit);
+    button(edits, I18n.t("arrange.resetRegion", null, "Reset region"), () => change(() => { delete drafts[side][key]; }));
+    button(edits, I18n.t("arrange.resetScreen", null, "Reset screen"), () => change(() => {
       drafts = {portrait: {}, landscape: {}};
       resetLegacy = true;
       placement.resetLegacy(id, "preview");
@@ -405,8 +416,8 @@ window.ScreenArranger = (function () {
     const copy = button(edits, "", () => change(() => {
       drafts[side] = clone(drafts[side === "portrait" ? "landscape" : "portrait"]);
     }));
-    button(actions, "Cancel", () => finish(false)).id = "screen-arranger-cancel";
-    button(actions, "Apply", () => finish(true));
+    button(actions, I18n.t("arrange.cancel", null, "Cancel"), () => finish(false)).id = "screen-arranger-cancel";
+    button(actions, I18n.t("arrange.apply", null, "Apply"), () => finish(true));
     let checkedKey;
     function render() {
       placement.apply(id, drafts[side]);
@@ -417,8 +428,9 @@ window.ScreenArranger = (function () {
         if (!previewing) marked?.classList.add("arrange-selection");
       }
       picker.value = key;
-      heading.textContent = screen.label + " · " + side + (previewing ? " · Preview" : "");
-      copy.textContent = side === "portrait" ? "Copy landscape to portrait" : "Copy portrait to landscape";
+      paintHeading();
+      copy.textContent = side === "portrait" ? I18n.t("arrange.copyToPortrait", null, "Copy landscape to portrait")
+        : I18n.t("arrange.copyToLandscape", null, "Copy portrait to landscape");
       undo.disabled = !history.length;
       for (const {btn, prop} of sizing) {
         const config = screen.regions[key];
@@ -441,17 +453,20 @@ window.ScreenArranger = (function () {
       updateStatus(r);
     }
     function updateStatus(r) {
-      const dimensions = screen.regions[key].diameter
-        ? "Diameter " + (r.diameter ? r.diameter + "% of shorter screen side" : "auto")
-        : "Width " + (r.width ? r.width + "%" : "auto") + " · Height " + (r.height ? r.height + "%" : "auto");
-      status.textContent = "X " + (r.x || 0) + "% · Y " + (r.y || 0) + "% · " + dimensions +
-        " · Scale " + Math.round((r.scale || 1) * 100) + "%" +
-        " · Text " + Math.round((r.textSize || 1) * 100) + "%" +
-        (!appearanceButtons[0].hidden ? " · Button width " + (r.buttonWidth ? r.buttonWidth + "%" : "auto") +
-          " · Minimum button height " + (r.buttonHeight ? r.buttonHeight + " px" : "auto") : "") +
-        (id === "photo-controls" && screen.regions[key].diameter && r.diameter && !r.x && !r.y ? " · Auto position fits available space" : "") +
-        (screen.regions[key].constraint ? " · " + screen.regions[key].constraint : "") +
-        (resetLegacy ? " · Reset covers both orientations" : "");
+      const config = screen.regions[key], auto = I18n.t("arrange.auto", null, "auto");
+      const pct = n => n ? n + "%" : auto;
+      status.textContent = [
+        I18n.t("arrange.status.position", { x: r.x || 0, y: r.y || 0 }, "X {x}% · Y {y}%"),
+        config.diameter
+          ? I18n.t("arrange.status.diameter", { value: r.diameter ? I18n.t("arrange.status.shorterSide", { n: r.diameter }, "{n}% of shorter screen side") : auto }, "Diameter {value}")
+          : I18n.t("arrange.status.size", { width: pct(r.width), height: pct(r.height) }, "Width {width} · Height {height}"),
+        I18n.t("arrange.status.scale", { n: Math.round((r.scale || 1) * 100) }, "Scale {n}%"),
+        I18n.t("arrange.status.text", { n: Math.round((r.textSize || 1) * 100) }, "Text {n}%"),
+        !appearanceButtons[0].hidden && I18n.t("arrange.status.button", { width: pct(r.buttonWidth), height: r.buttonHeight ? r.buttonHeight + " px" : auto }, "Button width {width} · Minimum button height {height}"),
+        id === "photo-controls" && config.diameter && r.diameter && !r.x && !r.y && I18n.t("arrange.status.autoPosition", null, "Auto position fits available space"),
+        config.constraint,
+        resetLegacy && I18n.t("arrange.status.resetBoth", null, "Reset covers both orientations"),
+      ].filter(Boolean).join(" · ");
     }
     // Prefer the edge covering less of the selected region. Keep the bar
     // still during a drag so moving a region never moves the controls.
@@ -614,7 +629,7 @@ window.ScreenArranger = (function () {
       if (!durable) {
         const message = kept
           ? placement.keptLayoutNotice()
-          : "Layout applied for this session. Device storage is unavailable.";
+          : I18n.t("arrange.sessionOnly", null, "Layout applied for this session. Device storage is unavailable.");
         if (typeof LiveRegion !== "undefined") LiveRegion.say(message, "save");
         const notice = node("p", root, message);
         notice.setAttribute("role", "status");

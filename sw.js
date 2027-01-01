@@ -2748,7 +2748,8 @@ self.addEventListener("fetch", (event) => {
     // A throwing learn-script lookup (shell .text(), URL parse) falls back like a miss (#11567 S2).
     const cached = probe ? null : await matchLearnScript(url).catch(() => undefined) || await matchPreferCurrent(key, undefined, found);
     if (cached) {
-      if (found.name) { const copy = cached.clone(); cacheWrite = promoteHit(key, copy, found.name).catch(noteCacheWriteFail); }
+      // Only an older generation's hit can be promoted: clone() tees the body, and an unread branch is buffered whole (#16222).
+      if (found.name && (!_cacheNameKnown || cacheBuild(found.name) < cacheBuild(_cacheNameKnown))) { const copy = cached.clone(); cacheWrite = promoteHit(key, copy, found.name).catch(noteCacheWriteFail); }
       return cached;
     }
     // On a miss there is nothing to fall back to, so a timeout race could only

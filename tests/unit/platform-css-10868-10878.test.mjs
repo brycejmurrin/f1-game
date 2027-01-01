@@ -14,6 +14,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 const html = read("index.html");
 
@@ -131,7 +132,7 @@ function iosNudge(match) {
   };
   vm.runInNewContext(body, {
     $: (k) => els[k],
-    Native: { isNative: () => false },
+    I18n: i18nStub(), Native: { isNative: () => false },
     store: { get: (_k, d) => d, set() {} },
     navigator: {
       userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 Version/18.4 Mobile/15E148 Safari/604.1",
