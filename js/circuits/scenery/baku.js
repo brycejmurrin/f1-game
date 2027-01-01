@@ -329,16 +329,16 @@
               const axis = vadd(aF.u, aF.t, (top.swing - bot.swing) / h);
               addFrustum(stage, bot.foot, bot.radius, top.radius, h, color, 8, [aF.r, axis, aF.t]);
             };
-            for (let band = 0; band < 16; band++) {
-              const base = band / 16, next = (band + 1) / 16;
-              const split = base + (band % 2 ? 0.71 : 0.79) / 16;
+            for (let band = 0; band < 12; band++) {
+              const base = band / 12, next = (band + 1) / 12;
+              const split = base + (band % 2 ? 0.71 : 0.79) / 12;
               const fire = FIRE_BANDS[band % FIRE_BANDS.length];
               course(base, split, fire);
               course(split, next, band % 2 ? GLASS : [0.29, 0.42, 0.52]);
               if (band % 2 === 0) {
                 const f = edge((base + split) * 0.5);
                 const hot = vadd(f.foot, aF.r, -f.radius);
-                addBox(stage, hot, [0.7, (H / 16) * 0.62, 4.2],
+                addBox(stage, hot, [0.7, (H / 12) * 0.62, 4.2],
                   band % 4 ? FLAME_PALE : [1.0, 0.72, 0.28], b);
               }
             }
@@ -545,32 +545,7 @@
               addCone(stage, vadd(tc, a.u, 13.5), 2.8, 4.2, SAND_LIT, 8, b);
               addBox(stage, vadd(tc, a.u, 17.2), [0.9, 0.7, 0.9], WIN_WARM, b);
             }
-            // Recessed timber gate under a semicircular cut-stone archivolt.
-            const at = (x, y, z) => vadd(vadd(vadd(c0, a.r, x), a.u, y), a.t, z);
-            const block = (x, y, z, w, h, d, col) =>
-              addBox(stage, at(x, y, z), [w, h, d], col, b);
-            const lime = [0.77, 0.66, 0.47], oak = [0.24, 0.15, 0.09];
-            block(-1.96, 2.88, 0, 0.53, 6.35, 6.12, SAND_DARK);
-            addPrism(stage, at(-1.95, 6.0, 0), [6.12, 2.68, 0.52], SAND_DARK, [a.t, a.u, a.r]);
-            for (const side of [-1, 1]) {
-              block(-2.29, 2.8, 1.39 * side, 0.24, 5.99, 2.69, oak);
-              block(-2.36, 2.88, 3.16 * side, 1.17, 6.2, 0.83, lime);
-              block(-2.41, 5.94, 3.16 * side, 1.43, 0.4, 1.26, SAND_LIT);
-              for (const y of [1.32, 3.37, 5.26])
-                block(-2.43, y, 1.37 * side, 0.12, 0.19, 2.51, [0.11, 0.12, 0.13]);
-              for (const z of [5.35, 9.04, 12.57]) {
-                block(-1.84, 8.4, z * side, 0.23, 1.96, 0.4, DARK);
-                block(-1.99, 7.42, z * side, 0.56, 0.26, 0.87, lime);
-              }
-            }
-            for (let i = 0; i < 11; i++) {
-              const phi = Math.PI * (i + 0.5) / 11, cs = Math.cos(phi), sn = Math.sin(phi);
-              const along = a.t.map((v, k) => cs * v + sn * a.u[k]);
-              const left = a.u.map((v, k) => cs * v - sn * a.t[k]);
-              addBox(stage, at(-2.28, 5.92 + 3.15 * sn, 3.15 * cs),
-                [1.25, i === 5 ? 1.28 : 0.86, 0.93], i % 2 ? SAND_PAL[3] : lime, [a.r, along, left]);
-            }
-            block(-1.96, 10.43, 0, 0.9, 0.42, 37.7, lime);
+            addBox(stage, vadd(vadd(c0, a.r, -2.0), a.u, 4.5), [1.0, 8.0, 5.5], SAND_DARK, b);
             for (const off of [-10, 0, 10])
               addBox(stage, vadd(vadd(vadd(c0, a.t, off), a.r, -1.9), a.u, 7.2),
                 [0.35, 0.5, 0.35], LAMP_WARM, b);
@@ -692,88 +667,15 @@
             addBox(stage, vadd(vadd(c0, a.r, -11.0), a.u, 4), [0.8, 7, 4.5], PD, b);
             const mau = vadd(vadd(c0, a.t, 28), a.r, 2);
             addBox(stage, vadd(mau, a.u, 5), [11, 10, 11], PAL, b);
-            addFrustum(stage, vadd(mau, a.u, 10), 6.14, 5.98, 0.72, PD, 8, b);
-            addFrustum(stage, vadd(mau, a.u, 10.72), 5.98, 1.8, 4.78, PL, 8, b);
+            addFrustum(stage, vadd(mau, a.u, 10), 6.0, 1.8, 5.5, PL, 8, b);
             addCone(stage, vadd(mau, a.u, 15.5), 2.0, 3.5, PL, 8, b);
             const min = vadd(vadd(c0, a.t, -26), a.r, 2);
-            // Corbelled minaret balcony.
-            addFrustum(stage, min, 1.2, 1.2, 12.6, PD, 8, b);
-            addFrustum(stage, vadd(min, a.u, 12.6), 1.2, 1.89, 1.12, PAL, 8, b);
-            addCyl(stage, vadd(min, a.u, 13.72), 1.89, 0.48, PL, 8, b);
-            addCyl(stage, vadd(min, a.u, 14.2), 1.2, 1.8, PD, 8, b);
+            addCyl(stage, vadd(min, a.u, 0), 1.2, 16, PD, 8, b);
             addCone(stage, vadd(min, a.u, 16), 1.2, 3.0, PL, 8, b);
             addBox(stage, vadd(vadd(vadd(c0, a.t, -12), a.r, 8), a.u, 6), [12, 10, 14], PAL, b);
-            // A projecting portal, with the arcade rhythm picked up on
-            // both wings. A pointed head is a prism with its ridge along r.
-            const at = (r, y, t = 0) => vadd(vadd(vadd(c0, a.r, r), a.u, y), a.t, t);
-            const ridge = [a.t, a.u, a.r];
-            const recess = [0.22, 0.17, 0.12];
-            addPrism(stage, at(-11.2, 7.46), [4.5, 2.32, 0.46], PD, ridge);
-            addBox(stage, at(-11.48, 3.5), [0.38, 5.8, 3], recess, b);
-            addPrism(stage, at(-11.49, 6.38), [3, 1.86, 0.42], recess, ridge);
-            // Pointed archivolts echo the entrance on each upper window.
-            // A folded stone section closes against the existing wall.
-            const outward = a.r.map(r => -r);
-            const arch = (r, y, t, half, rise, width, depth) => {
-              const len = Math.hypot(half, rise);
-              for (const sign of [-1, 1]) {
-                const along = a.u.map((u, k) => (u * rise + a.t[k] * half * sign) / len);
-                const across = a.t.map((v, k) => (v * rise - a.u[k] * half * sign) / len);
-                addPrism(stage, at(r, y + rise / 2, t - sign * half / 2),
-                  [width, depth, len + 0.08], PL, [across, outward, along]);
-              }
-            };
-            arch(-11.05, 7.52, 0, 2.58, 2.76, 0.53, 0.64);
-            for (const side of [-1, 1]) {
-              addCyl(stage, at(-11.37, 0.48, side * 2.52), 0.38, 7.2, PAL, 8, b);
-              addBox(stage, at(-11.36, 7.65, side * 2.52), [1, 0.54, 1.12], PD, b);
-              addBox(stage, at(-11.1, 5.63, side * 3.96), [0.62, 10.06, 0.52], PD, b);
-              for (let bay = 0; bay < 4; bay++) {
-                const t = side * (6.55 + 3.75 * bay);
-                for (const y of [1.85, 8.2]) {
-                  addBox(stage, at(-9.04, y + 1.26, t), [0.32, 2.52, 1.92], recess, b);
-                  addPrism(stage, at(-9.06, y + 2.5, t), [1.92, 1.18, 0.36], recess, ridge);
-                  addBox(stage, at(-9.19, y - 0.12, t), [0.62, 0.3, 2.36], PL, b);
-                }
-                addPrism(stage, at(-8.97, 7.13, t + 1.7 * side), [0.58, 0.45, 12.6], PL, [a.t, outward, a.u]);
-              }
-              addBox(stage, at(-9.25, 6.94, side * 12.18), [0.87, 0.36, 15.36], PD, b);
-            }
-            addBox(stage, at(-11.05, 11.06), [1.48, 0.66, 9.62], PAL, b);
-            addBox(stage, at(-9.2, 13.54), [1.04, 0.64, 40.54], PL, b);
-            // Timber leaves below the pointed transom. Strapwork and the
-            // central joint sit on the door, clear of the stone surround.
-            const timber = [0.38, 0.24, 0.14];
-            for (const side of [-1, 1]) {
-              addBox(stage, at(-11.67, 2.54, side * 0.66), [0.12, 3.78, 1.22], timber, b);
-              for (const y of [1.33, 3.75])
-                addBox(stage, at(-11.75, y, side * 0.72), [0.08, 0.15, 1.03], DARK2, b);
-              // The crest wall obscures the lower bays from the road. Give
-              // each upper opening a stone screen and a projecting drain.
-              for (let bay = 0; bay < 4; bay++) {
-                const t = side * (6.55 + 3.75 * bay);
-                for (const dt of [-0.34, 0.34])
-                  addPrism(stage, at(-9.15, 9.42, t + dt), [0.20, 0.21, 2.54], PD, [a.t, outward, a.u]);
-                arch(-8.96, 10.72, t, 1.12, 1.38, 0.25, 0.46);
-                addBox(stage, at(-9.29, 10.61, t), [0.26, 0.24, 2.1], PAL, b);
-                addBox(stage, at(-9.76, 13.32, t + side * 1.7), [1.68, 0.37, 0.54], PD, b);
-              }
-              // Carry the recessed bays around both otherwise blank end walls.
-              for (const r of [-5, 0, 5]) {
-                addBox(stage, at(r, 9.15, side * 20.03), [1.86, 3.38, 0.3], recess, b);
-                addPrism(stage, at(r, 10.82, side * 20.06), [1.86, 1.25, 0.34], recess, b);
-                addBox(stage, at(r, 7.35, side * 20.18), [2.37, 0.32, 0.69], PL, b);
-              }
-            }
-            // A smaller side entry and paired high vents on the east pavilion.
-            addBox(stage, at(-3.55, 2.08, 28), [0.34, 3.86, 2.34], timber, b);
-            addPrism(stage, at(-3.56, 4, 28), [2.34, 1.31, 0.38], recess, ridge);
-            arch(-3.46, 4.03, 28, 1.31, 1.53, 0.25, 0.51);
-            addBox(stage, at(-3.83, 5.81, 28), [0.98, 0.46, 3.84], PL, b);
-            for (const t of [24.66, 31.34]) {
-              addBox(stage, at(-3.55, 7.3, t), [0.36, 2.25, 1.2], recess, b);
-              addBox(stage, at(-3.72, 7.29, t), [0.18, 2.34, 0.14], PD, b);
-            }
+            for (let f = 0; f < 3; f++)
+              addBox(stage, vadd(vadd(c0, a.r, -9.2), a.u, 3.8 + f * 3.6),
+                [0.35, 1.1, 36], WIN_WARM, b);
             for (const off of [-12, 0, 12])
               addBox(stage, vadd(vadd(vadd(c0, a.t, off), a.r, -9.3), a.u, 6.2),
                 [0.35, 0.5, 0.35], LAMP_WARM, b);
@@ -866,11 +768,9 @@
       // ~21 m past the road edge on +1 — gap 14 buried the eye even after the
       // dress exclusion. building() outer ≈ gap+w (w≤30) → ~78; towers below
       // clear that shell.
-      // Group the distant glazing into tall curtain-wall bays, keeping
-      // every tower silhouette, vertical mullion and nearer storefront.
       cityFront(0.762, 0.9203, 1, 48, {
         minH: 40, maxH: 100, depth: 20, step: 26,
-        palette: GLASS_PAL, lit: false, windowCol: WIN_COOL, floor: 17.5,
+        palette: GLASS_PAL, lit: false, windowCol: WIN_COOL, floor: 4,
       });
 
       {

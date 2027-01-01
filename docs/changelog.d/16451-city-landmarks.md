@@ -1,1 +1,1 @@
-Improved: Baku's palace, Flame Towers and Maiden Tower, Jeddah's seafront hotels, yacht club and floating mosque, and the Las Vegas casinos now have arches, columns, balconies and real roof shapes instead of plain blocks.
+Improved: Baku's Government House, Flame Towers and Maiden Tower, Jeddah's sail tower, Golden Tower hotel, yacht club and floating mosque, and the casinos on the Las Vegas Strip now have arches, columns, balconies and real roof shapes instead of plain blocks.
