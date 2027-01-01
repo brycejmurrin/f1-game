@@ -515,6 +515,7 @@
       for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
       g.setIndex(new THREE.BufferAttribute(ix, 1));
       if (geo.index.__apexUint16Index) g.index.__apexUint16Index = true;
+      g.__tlxScope = geo.__tlxScope;   // the census counts it where its source lives
       return g;
     }
     // CarDraw.primeRace draws at a zero matrix, which three winds as right-handed: a pipeline no race draw uses. It gets a

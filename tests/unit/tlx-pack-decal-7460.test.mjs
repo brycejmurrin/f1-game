@@ -275,6 +275,7 @@ test("#16428: a right-handed decal draws as its mirror image: same place, normal
   src.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0.6, 0, 0.8, 0.6, 0, 0.8, 0, 0, 1, 0, 0, 1]), 3));
   src.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
   src.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
+  src.__tlxScope = "circuit";
   const W = new THREE.Matrix4().makeRotationY(0.7).setPosition(5, 6, 7), M = W.clone().scale(new THREE.Vector3(-1, 1, 1));
   const freed = [], draw = (m) => ({ ...fx.decalFacing(src, m.elements || m, (g) => g, (g) => freed.push(g)) });
   assert.deepEqual(draw(M), { geo: src, sx: 1 }, "a car's own decal draws as it is");
@@ -299,6 +300,7 @@ test("#16428: a right-handed decal draws as its mirror image: same place, normal
   assert.deepEqual(world(twin, M), world(src, W));
   assert.deepEqual(Object.keys(twin.attributes), Object.keys(src.attributes), "one vertex layout, so one pipeline key");
   assert.ok(twin.index.array instanceof Uint16Array);
+  assert.equal(twin.__tlxScope, "circuit", "counted where its source lives");
   assert.equal(draw(W).geo, twin, "made once");
   src.dispose(); src.dispose();
   assert.deepEqual(freed, [twin], "freed once, with its source");
