@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
+import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
@@ -63,4 +64,49 @@ test("the host sends each AI car's drawn heading: road-aligned on the grid, its 
     const heads = sent.flatMap((p) => sb.NetSnapshot.decodeSnapshot(p).cars).filter((e) => e.id === G.wireId(spun)).map((e) => e.head);
     assert.ok(heads.length > 0 && heads.every((h) => Math.abs(wrap(h - 1.25)) < 0.001), `a crashed car must keep its real heading, got ${heads}`);
   } finally { g.close(); }
+});
+
+// #16343 m2: a guest never timed an AI car, so a lapped guest's laps to go ignored an AI leader.
+test("the host times its AI for the guest: a lapped guest counts to the AI leader's flag, and owns no false fastest lap", async () => {
+  const load = async (role, laps, onLap) => {
+    const g = await createGame({ carMeshes: false });
+    await g.race("redbull", "day", "dry", { laps });
+    const on = new Map(), ses = Object.assign(fakeSession([]), {
+      onEvent(t, fn) { on.set(t, fn); return this; }, sendEvent(t, d) { if (t === "lap") onLap(d); return true; } });
+    assert.equal(g.G.netPlay.start({ role, session: ses }).ok, true, `net ${role} session must start`);
+    return { g, G: g.G, on };
+  };
+  const LAPS = 20, wire = [];
+  const host = await load("host", LAPS, (d) => wire.push(JSON.parse(JSON.stringify(d))));
+  const timed = new Map();
+  try {
+    host.g.apex.headless(true);
+    host.g.apex.go();
+    for (let i = 0; i < 200 * 60 && timed.size < 6; i++) {
+      host.g.step(1);
+      for (const c of host.G.cars) if (!c.human && c.lastLap > 0) timed.set(c.driverId, c.lastLap);
+    }
+  } finally { host.g.close(); }
+  assert.ok(timed.size >= 6, `control: the AI cars finished a timed lap (${timed.size})`);
+  for (const [id, t] of timed) assert.equal(wire.find((d) => d.driverId === id)?.time, t, `the host never sent ${id}'s lap`);
+  assert.ok(wire.every((d) => d.driverId === undefined || d.code === undefined || d.retired), "no code on an AI lap: the guest matches it first");
+
+  const guest = await load("guest", LAPS, () => {});
+  try {
+    const { G, on, g } = guest, total = G.track.total, P = G.player;
+    const [RaceFacts, AiPitWall] = vm.runInContext("[RaceFacts, AiPitWall]", g.ctx);
+    const ids = new Set(timed.keys()), L = G.cars.find((c) => c !== P && ids.has(c.driverId));
+    const facts = RaceFacts.create();
+    facts.observe(G, 0.1);   // the radio is listening before the first lap time lands
+    for (const d of wire) on.get("lap")(d);
+    assert.equal(L.lastLap, timed.get(L.driverId), "the guest has the AI leader's lap time");
+    // The leader is on its last lap; the guest is a lap and a bit behind, on lap 19 of 20 by its own count.
+    G.cars.forEach((c, i) => { c.lap = 1; c.prog = (1 - i / 100) * total; });
+    Object.assign(L, { lap: LAPS, prog: (LAPS - 0.5) * total });
+    Object.assign(P, { lap: LAPS - 1, prog: (LAPS - 1.6) * total, lastLap: L.lastLap + 2, best: L.lastLap + 2 });
+    assert.equal(AiPitWall.lapsRemaining(P, LAPS, L, total), 1, "the leader's flag ends this lap");
+    const { f } = facts.observe(G, 0.1);
+    assert.equal(f.toGo, 1, "the radio's count too");
+    assert.ok(f.fastest && f.fastest.car !== P, "an AI car has been quicker than the guest");
+  } finally { guest.g.close(); }
 });

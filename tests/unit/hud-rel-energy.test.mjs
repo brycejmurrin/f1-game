@@ -95,7 +95,7 @@ function radioRace() {
   seedLog(ctx); withI18n(ctx); loadDom(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js",
+  for (const f of ["js/core/mat4.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js",
     "js/race/race-control.js", "js/ui/hud-rel-energy.js", "js/ui/hud-relative.js", "js/race/race-radio.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }

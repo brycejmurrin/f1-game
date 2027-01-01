@@ -614,11 +614,11 @@ function finalLap(c) {
 // Lap clocks, bests and recorders still update immediately inside updateCar.
 function onCarLineFinish(c, cross) {
   if (RaceControl.deferLine(c, cross, c.s, onCarLineFinish)) return;
-  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) {
-    netPlay.reportLap(cross.lapValid
+  // The host times the AI for its guests: no `code` (matched before driverId), no `fin` (the pose finishes it) (#16343).
+  if (cross.lapValid && !c.local && !c.human && netPlay.active() && netPlay.ownsRaceControl()) netPlay.reportLap({ lap: c.lap, time: cross.lapDone, best: c.best, driverId: c.driverId });
+  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) netPlay.reportLap(cross.lapValid
       ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...netPlay.penWire(c) }
       : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...netPlay.penWire(c) });
-  }
   if (cross.flagged && c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
 }
 

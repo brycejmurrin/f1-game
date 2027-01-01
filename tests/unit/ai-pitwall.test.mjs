@@ -457,3 +457,65 @@ test("a car stuck behind another with no world.track does not throw (#16221)", (
   assert.deepEqual(seen, [0, 0], "anti-vacuity: the latch was held, so the lap length was read");
   assert.equal(W._t.pitCtx.stuckBehind, false, "no lap length, no verdict");
 });
+
+// #16343 m1: laps by lap time, both cars. Each car's progress is straight-line inside a lap; the count is read as the
+// counted car starts each lap, until it crosses after the leader's flag. `last` is the count on its real last lap.
+const LAP_M = 5000;
+function counts({ laps = 30, down = 1.25, leaderLap, carLap, pits = {} }) {
+  const mk = (lapS, head) => ({ lapS, lap: 1, prog: head * LAP_M, lastLap: 0, pitStops: 0, from: 0, s0: head });
+  const L = mk(leaderLap, down), C = mk(carLap, 0);
+  const seen = [], dt = 0.25;
+  // The leader starts `down` laps up the road: a lapped car from the first lap, as in the issue's example.
+  L.lap = Math.floor(down) + 1;
+  const step = (c, who) => {
+    const was = c.lap;
+    c.prog += LAP_M / c.lapS(c.lap) * dt;
+    c.lap = Math.floor(c.prog / LAP_M) + 1;
+    if (c.lap === was) return false;
+    c.lastLap = c.lapS(was);
+    if ((pits[who] || []).includes(was)) c.pitStops++;
+    return true;
+  };
+  for (let t = 0; t < 1e5; t += dt) {
+    if (step(L, "leader") && L.lap > laps) L.finished = true;
+    if (!step(C, "car")) continue;
+    if (L.finished || C.lap > laps) return { seen, last: seen.at(-1) };
+    seen.push(W.lapsRemaining(C, laps, L, LAP_M));
+  }
+  throw new Error("the race never ended");
+}
+const oneLower = (seen) => seen.slice(1).every((n, i) => n === seen[i] - 1);
+
+test("#16343 m1: one stop by either car never makes a lapped car's laps to go rise or skip", () => {
+  const clean = () => 90, stopOn = (lap) => (n) => (n === lap ? 112 : 90);
+  assert.ok(oneLower(counts({ leaderLap: clean, carLap: clean }).seen), "control: no stop");
+  for (const lap of [10, 20, 23]) {
+    const a = counts({ leaderLap: stopOn(lap), carLap: clean, pits: { leader: [lap] } });
+    assert.ok(oneLower(a.seen) && a.last === 1, `the leader stops on lap ${lap}: ${a.seen}`);
+    const b = counts({ leaderLap: clean, carLap: stopOn(lap), pits: { car: [lap] } });
+    assert.ok(oneLower(b.seen) && b.last === 1, `the lapped car stops on lap ${lap}: ${b.seen}`);
+  }
+});
+
+test("#16343 m1: a stop that slows both its in-lap and its out-lap is still not pace", () => {
+  const r = counts({ leaderLap: (n) => (n === 20 || n === 21 ? 101 : 90), carLap: () => 90, pits: { leader: [20] } });
+  assert.ok(oneLower(r.seen) && r.last === 1, `${r.seen}`);
+});
+
+test("#16343 m1: a car that slows for good is counted at its new pace, and its real last lap reads 1", () => {
+  for (const from of [12, 18, 24, 26]) {
+    // Lap times never repeat to the last digit in a race, and the rule reads a repeated one as no new lap.
+    const r = counts({ leaderLap: () => 90, carLap: (n) => (n >= from ? 112 + n / 100 : 90) });
+    assert.equal(r.last, 1, `slow from lap ${from}: ${r.seen}`);
+  }
+});
+
+test("#16343: a lap time read again on the next lap is not a second slow lap", () => {
+  // A guest's pose crosses the line before the lap time arrives, and an invalid lap leaves the old time standing.
+  const L = { lap: 20, prog: 19.5 * LAP_M, lastLap: 90 }, C = { lap: 18, prog: 17.9 * LAP_M, lastLap: 90 };
+  const before = W.lapsRemaining(C, 30, L, LAP_M);
+  L.lastLap = 112;
+  assert.equal(W.lapsRemaining(C, 30, L, LAP_M), before);
+  L.lap = 21;
+  assert.equal(W.lapsRemaining(C, 30, L, LAP_M), before, "the same 112 s, one lap on");
+});
