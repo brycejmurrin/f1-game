@@ -176,12 +176,12 @@ function stripRig({ matches, mark, count, on, tagged = false }) {
   let observed = null, timers = [];
   const attrs = new Set(tagged ? ["data-sf-strip"] : []);
   const tabs = Array.from({ length: count }, (_, i) => ({
-    attrs: { [mark]: String(i === on) },
+    attrs: { [mark]: String(i === on) }, closest: (sel) => strip.closest(sel),
     getBoundingClientRect: () => ({ left: i * 100 - strip.scrollLeft, right: i * 100 + 100 - strip.scrollLeft, width: 100 }),
   }));
   const strip = {
     id: "", scrollHeight: 40, clientHeight: 40, scrollWidth: count * 100, clientWidth: 300, scrollTop: 0, scrollLeft: 0,
-    isConnected: true, closest: () => null, matches: (sel) => sel.includes(matches),
+    isConnected: true, closest: (sel) => (sel.includes(matches) ? strip : null), matches: (sel) => sel.includes(matches),
     setAttribute: (a) => attrs.add(a), hasAttribute: (a) => attrs.has(a),
     querySelector: (sel) => tabs.find((t) => Object.entries(t.attrs).some(([k, v]) => v === "true" && sel.includes(k))) || null,
     getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }),
@@ -213,9 +213,13 @@ function stripRig({ matches, mark, count, on, tagged = false }) {
   return {
     strip,
     paint: () => win.ScrollFade.paintAll(),
-    select(i) {
+    run,
+    select(i, settle = true) {
       tabs.forEach((t, j) => { t.attrs[mark] = String(i === j); });
-      if (observed && (observed.attributeFilter || []).includes(mark)) { notify([{ target: strip }]); run(); }
+      if (observed && (observed.attributeFilter || []).includes(mark)) {
+        notify([{ type: "attributes", attributeName: mark, target: tabs[i] }]);
+        if (settle) run();
+      }
     },
     inView(i) {
       const r = tabs[i].getBoundingClientRect();
@@ -251,6 +255,15 @@ test("#16458: a finger panning the row is not pulled back to the selected tab", 
   r.paint();
   r.select(9);   // the same tab painted again is not a change
   assert.equal(r.strip.scrollLeft, 120, "the pan stands until another tab is selected");
+});
+
+test("a swipe right after a tab tap stands: the reveal comes with the tap, not with the later repaint", () => {
+  const r = stripRig({ matches: ".cs-liv-editor", mark: "aria-selected", count: 10, on: 0 });
+  r.select(9, false);
+  assert.equal(r.inView(9), true, "the tapped tab is in view before any timer runs");
+  r.strip.scrollLeft = 350;   // the player swipes while the coalesced repaint is still queued
+  r.run();
+  assert.equal(r.strip.scrollLeft, 350, "the queued repaint leaves the swipe alone");
 });
 
 test("#16458: the data hub's own strip is left to hub.js", () => {
