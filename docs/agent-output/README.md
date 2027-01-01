@@ -172,12 +172,14 @@ configured MCP routes and entrypoint coverage. Libraries, assets and data files
 are distinguished from executable candidates; the inventory does not execute
 scripts to guess what they do.
 
-[Per-file policies](policies.json) record the reviewed output decision and
-preservation contract for every tool file. Shared `contracts` entries are
-referenced as `@name` preserve values so repeated prose is not duplicated.
-The generated catalog stores only `outputPolicy` (action); look up the preserve
-text in policies.json. Libraries and control protocols receive no invented
-verbosity flags; protocol entrypoints have no terminal-wrapper recommendation.
+Default output policy is derived from each tool file (classification, path and
+header). [policies.json](policies.json) is a short hand file for exceptions:
+`protocol-only` rows and any row with real preserve text. Shared `contracts`
+entries are referenced as `@name` preserve values so repeated prose is not
+duplicated. Adding or deleting a tool needs no policies.json row. The generated
+catalog stores only `outputPolicy` (action); look up exception preserve text in
+policies.json. Libraries and control protocols receive no invented verbosity
+flags; protocol entrypoints have no terminal-wrapper recommendation.
 Shared profiles apply to report, artifact, collection and long-job producers, so
 npm aliases inherit the same behavior without separate implementations.
 Candidate argv is `catalog.runner` + `interpreter` + `path` (or
@@ -205,7 +207,7 @@ whole inventory into an agent conversation. For example, with `jq`:
 
 ```sh
 jq '.tools[] | select(.path == "tools/check/doctor.mjs")' docs/agent-output/catalog.json
-jq '.tools["tools/check/doctor.mjs"]' docs/agent-output/policies.json
+jq '.tools["tools/mcp/lsp-mcp.sh"]' docs/agent-output/policies.json
 ```
 
 Hosted tools outside these configured servers, such as Cursor's built-in file

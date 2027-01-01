@@ -7,6 +7,8 @@
  * On-disk catalog stays compact: policy preserve text lives only in policies.json,
  * agentCommand is reconstructed from runner+interpreter+path, and empty optional
  * fields are omitted. `collect()` returns that compact shape; helpers expand it.
+ * Default policy rows are derived from each tool; policies.json keeps only
+ * protocol-only rows and rows with real preserve text.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -19,9 +21,32 @@ export const RUNNER = ["node", "tools/agent-run.mjs", "--"];
 const OUTPUT_FLAGS = /(?<![\w-])--(?:quiet|verbose|concise|summary|json|full|detail|out|limit|offset|failures-only|stream|format|output-level)(?![\w-])/g;
 const interpreter = { ".mjs": "node", ".cjs": "node", ".js": "node", ".py": "python3", ".sh": "bash" };
 
-/** Resolve a tool policy row; `@name` preserve strings look up policies.contracts. */
-export function resolveToolPolicy(policies, toolPath) {
-  const raw = policies?.tools?.[toolPath];
+/** Default policy derived from the tool path, source and classification. */
+export function defaultToolPolicy(toolPath, source, classification) {
+  const file = String(toolPath || "").replace(/^tools\//, "");
+  if (classification === "library" || file.startsWith("lib/")) {
+    return { action: "no-direct-output", presentation: "native", preserve: "@c3" };
+  }
+  if (classification === "data") {
+    const preserve = /baseline|corner-names/.test(toolPath) ? "@c7" : "@c8";
+    return { action: "no-direct-output", presentation: "native", preserve };
+  }
+  if (classification === "asset") {
+    return { action: "no-direct-output", presentation: "native", preserve: "@c2" };
+  }
+  if (classification === "ambiguous") {
+    return { action: "no-direct-output", presentation: "native", preserve: "@c3" };
+  }
+  if (String(toolPath || "").startsWith("tools/gen/")) {
+    return { action: "keep-native", presentation: "native", preserve: "@c4" };
+  }
+  return { action: "keep-native", presentation: "native", preserve: "@c1" };
+}
+
+/** Resolve a tool policy row; `@name` preserve strings look up policies.contracts.
+ *  A missing hand row uses `derived` (from defaultToolPolicy) so a new tool needs no policies.json entry. */
+export function resolveToolPolicy(policies, toolPath, derived) {
+  const raw = policies?.tools?.[toolPath] ?? derived;
   if (!raw) return null;
   let preserve = raw.preserve;
   if (typeof preserve === "string" && preserve.startsWith("@")) {
@@ -69,7 +94,7 @@ export function collect({ files = walkTools(), read = file => fs.readFileSync(pa
     const fullPath = `tools/${file}`, source = read(fullPath);
     const npm = npmScripts.filter(row => row.command.includes(fullPath)).map(row => row.name);
     const kind = classify(file, source, npm);
-    const policy = resolveToolPolicy(policies, fullPath);
+    const policy = resolveToolPolicy(policies, fullPath, defaultToolPolicy(fullPath, source, kind.classification));
     if (policy?.action === "protocol-only" && kind.classification === "entrypoint-candidate") {
       kind.classification = "protocol-entrypoint";
     }
@@ -115,7 +140,7 @@ export function collect({ files = walkTools(), read = file => fs.readFileSync(pa
         scope: "all tools/list pages via gateway",
         collisionPolicy: "Gateway prefixes colliding outputLevel parameters and output_read names with underscores; inspect tools/list.",
       },
-      coverage: "Wrapper presentation, not native verbosity flags. Reconstruct candidate argv as catalog.runner + interpreter + path (or npm run <name>). Protocol entrypoints keep exact native stdout and are never recommended through the terminal wrapper. Libraries, ambiguous modules and assets are not asserted to be executable commands. Preservation contracts live in docs/agent-output/policies.json (including @contract refs).",
+      coverage: "Wrapper presentation, not native verbosity flags. Reconstruct candidate argv as catalog.runner + interpreter + path (or npm run <name>). Protocol entrypoints keep exact native stdout and are never recommended through the terminal wrapper. Libraries, ambiguous modules and assets are not asserted to be executable commands. Default output policies are derived from each tool; docs/agent-output/policies.json keeps protocol-only rows, real preserve text, and shared @contract refs.",
       limitations: "Static evidence only; flag mentions may be comments or subcommand-specific. No candidate executes during generation. Host-owned tools and unconfigured MCP servers are outside this catalog.",
     },
     tools,

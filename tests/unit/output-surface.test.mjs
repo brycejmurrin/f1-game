@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { ROOT } from "../../tools/gen/gen-lib.mjs";
 import { walkTools } from "../../tools/gen/gen-tools-readme.mjs";
 import {
-  classify, collect, render, TARGET, RUNNER, agentCommandFor, npmAgentCommand, resolveToolPolicy, catalogCounts,
+  classify, collect, render, TARGET, RUNNER, agentCommandFor, npmAgentCommand, resolveToolPolicy, catalogCounts, defaultToolPolicy,
 } from "../../tools/gen/gen-output-surface.mjs";
 
 import { ensureOnDemand } from "../../tools/gen/ensure-built.mjs";
@@ -65,13 +65,52 @@ test("catalog covers every file, npm command and configured MCP route without fa
     assert.equal(row.sourceBytes, undefined);
   }
   const policies = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/agent-output/policies.json"), "utf8"));
-  assert.deepEqual(Object.keys(policies.tools).sort(), inventory.tools.map(row => row.path).sort());
+  const inventoryPaths = new Set(inventory.tools.map(row => row.path));
+  for (const key of Object.keys(policies.tools)) {
+    assert.ok(inventoryPaths.has(key), `${key} is a policies.json exception for a missing tool`);
+    const raw = policies.tools[key];
+    const contract = typeof raw.preserve === "string" && raw.preserve.startsWith("@");
+    assert.ok(raw.action === "protocol-only" || !contract, `${key} is a default row and should be derived`);
+  }
   for (const row of inventory.tools) {
-    const policy = resolveToolPolicy(policies, row.path);
+    const source = fs.readFileSync(path.join(ROOT, row.path), "utf8");
+    const derived = defaultToolPolicy(row.path, source, row.classification === "protocol-entrypoint" ? "entrypoint-candidate" : row.classification);
+    const policy = resolveToolPolicy(policies, row.path, derived);
     assert.equal(row.outputPolicy, policy.action);
     assert.ok(policy.preserve !== undefined, row.path);
     if (row.outputPolicy === "protocol-only") assert.equal(agentCommandFor(row), undefined, row.path);
   }
+  const protocol = Object.entries(policies.tools).filter(([, raw]) => raw.action === "protocol-only");
+  assert.ok(protocol.length >= 1, "protocol-only exception rows remain");
+  const realPreserve = Object.entries(policies.tools).filter(([, raw]) => !(typeof raw.preserve === "string" && raw.preserve.startsWith("@")));
+  assert.ok(realPreserve.length >= 1, "real preserve text remains");
+});
+
+test("a new or deleted tool needs no policies.json row", () => {
+  const probe = ["zz", "output", "surface", "probe"].join("-");
+  const rel = ["tools", "ci", `${probe}.mjs`].join("/");
+  const walkRel = ["ci", `${probe}.mjs`].join("/");
+  const abs = path.join(ROOT, rel);
+  const policies = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/agent-output/policies.json"), "utf8"));
+  assert.equal(policies.tools[rel], undefined);
+  fs.writeFileSync(abs, "#!/usr/bin/env node\n// @doc Throwaway output-surface probe; never committed.\nprocess.argv;\n");
+  try {
+    const files = [...walkTools(), walkRel];
+    const inventory = collect({ files });
+    const row = inventory.tools.find(r => r.path === rel);
+    assert.ok(row, "throwaway tool is in the injected inventory");
+    assert.equal(typeof row.outputPolicy, "string");
+    const source = fs.readFileSync(abs, "utf8");
+    const derived = defaultToolPolicy(rel, source, classify(walkRel, source).classification);
+    const policy = resolveToolPolicy(policies, rel, derived);
+    assert.equal(row.outputPolicy, policy.action);
+    assert.ok(policy.preserve !== undefined);
+  } finally {
+    fs.rmSync(abs, { force: true });
+  }
+  assert.equal(fs.existsSync(abs), false);
+  const after = collect();
+  assert.equal(after.tools.some(r => r.path === rel), false);
 });
 
 test("static flag mentions are labelled and generation is deterministic", () => {
