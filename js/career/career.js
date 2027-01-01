@@ -458,7 +458,7 @@ function slotInfo(c, f, i) {
   }
   if (!c) return { flavour: f, i, used: false };
   const team = teamOf(c.team);
-  const tally = tallyOf(c);
+  const { seasons, titles, wins } = recordOf(c);
   return {
     flavour: f, i, used: true, year: c.year,
     live: f === slotFlavour && i === slotIdx,
@@ -470,9 +470,7 @@ function slotInfo(c, f, i) {
     code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "",
     money: c.money, rep: c.rep,
     ended: c.ended?.reason,
-    seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1),
-    titles: tally.titles,
-    wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length
+    seasons, titles, wins
   };
 }
 // One flavour's three, or all six when asked for neither.
@@ -1830,9 +1828,17 @@ function codeOf(id) {
 // migrateCareer derives it for older saves; the fallback serves a career built
 // without it (a test harness whose migrateCareer is the identity).
 function tallyOf(c) {
-  if (c.tally && typeof c.tally === "object") return c.tally;
   // The guarded sum (object rows only, capped adds) is SaveMigrate's: one copy (#10224 C17).
-  return SaveMigrate.tallyOf(c.history);
+  return c.tally && typeof c.tally === "object" ? c.tally : SaveMigrate.tallyOf(c.history);
+}
+// The record every screen shows: the closed seasons' tally plus the season in progress, which counts as one
+// unless the career ended with no races run since its last rollover (#10581, G253). By place, a classified DNF
+// included, as archiveSeason counts it. A missing or non-number tally field is 0, never NaN (#10290 C8).
+function recordOf(c) {
+  const t = c ? tallyOf(c) : {}, rows = c?.results || [];
+  const n = (k) => (Number.isFinite(t[k]) ? t[k] : 0), top = (p) => rows.filter((r) => r?.p >= 1 && r.p <= p).length;
+  return { seasons: n("seasons") + (c && (!c.ended || rows.length) ? 1 : 0), wins: n("wins") + top(1),
+    podiums: n("podiums") + top(3), titles: n("titles"), cTitles: n("cTitles") };
 }
 
 
@@ -2284,7 +2290,7 @@ return {
   OBJ_CHOICES, objectiveChoices, objectivePick, chooseObjective, objectiveLocked, markWeekendStarted,
   driverStandings, teamStandings, rollover, offers, offerPreview, acceptOffer, marketValue, offerBar,
   paddock, chooseTalks, sillyOpen, drawRumours,
-  round, roundsTotal, seasonDone, trackIndex, calendar, tallyOf,
+  round, roundsTotal, seasonDone, trackIndex, calendar, tallyOf, recordOf,
   mediaResetSession, mediaNoteContact, mediaSessionContacts,
 };
 })();
