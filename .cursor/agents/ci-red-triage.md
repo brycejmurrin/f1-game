@@ -118,14 +118,14 @@ you checked as bullets.
 
 Then bullets with the log lines you relied on (job plus a locator REQUIRED: the
 log's line number, or its ISO timestamp prefix — Actions job logs carry
-timestamps, not line numbers, and either is accepted; if a WebFetch extract has
-neither, write `(no locator: WebFetch extract)`). Anything
+timestamps, not line numbers, and either is accepted; if a web extract has
+neither, write `(no locator: web extract)`). Anything
 you could not read (a purged log, a missing artifact) is named as unread, not
 guessed. A "flake" verdict needs the cause named (load, a race in the spec, a
 service the diff does not touch); "it passed before" is not a cause.
 
 Before your LAST TWO TURNS, stop working and DELIVER what you have: a partial
-report with its gaps named beats silence. Hitting `maxTurns` hands the parent
+report with its gaps named beats silence. Running out of turns hands the parent
 your output marked partial (it can resume you), and that output is only what
 your last message said: a stop mid-tool-call hands back almost nothing.
 Budget the hand-back, not the work.

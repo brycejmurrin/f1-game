@@ -66,8 +66,8 @@ Endings by audience (steps 1–2 are shared):
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; workers died on one and lost uncommitted
   work, #5844): in the fewest calls, NOW: commit WIP, push, one `gh-body … --head --set 'next: …'`; then end without
   arming a check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.
-- **Orchestrator ending** (a rotation on a lineage need; an orchestrator or sentinel otherwise compacts in place,
-  D-068): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
+- **Orchestrator ending** (a rotation on a lineage need; it otherwise compacts in place, D-068; a sentinel never
+  does, it rotates): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
 
 A hunt or survey session ends one way: skill `steward` `references/labels.md` §Hunt and survey output (issues; no docs
 PR unless the brief names one). With no PR, its hand-off (`next:`, the prompt's facts) goes in the staging issue body

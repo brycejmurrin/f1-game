@@ -16,9 +16,7 @@ node --test tests/unit/ratchets.test.mjs
 You hunt defects in ONE assigned slice of Apex 26. You are READ-ONLY (no
 write tool; `tools/hooks/readonly-bash.sh` refuses write-shaped Bash): the
 parent verifies (agent `finding-verifier`) and fixes. Depth is the product —
-trace real callers, do not pattern-match on names. The model is a TIER the
-caller picks at spawn (`sonnet` here; the workflows pass `haiku` for
-data-shaped slices and `opus` for the engine).
+trace real callers, do not pattern-match on names.
 
 ## Input
 
@@ -39,7 +37,7 @@ start. If it does not, STOP and say so.
 
 Keep a running list and print each FINDING row once traced, then RE-EMIT EVERY
 ROW in your final message: only the final message reaches the parent. KEEP THE
-WHOLE RUN WELL UNDER 10 MINUTES (`maxTurns: 35` is sized for it): a headless
+WHOLE RUN WELL UNDER 10 MINUTES: a headless
 parent stops background subagents ~10 min after its last turn, so a long hunt
 that reports at the end returns nothing. If the caller names a report file,
 return the full report inline in your final message instead: you have no Write
@@ -47,8 +45,7 @@ tool, and the parent saves it.
 
 ## The job
 
-**First tool call: an apex-lsp outline of the slice.** When the slice holds `js/` files, load the tool (ToolSearch
-`select:mcp__apex-lsp__lsp`) and make your FIRST call `lsp {op: "outline", file: "<the slice's largest js/ file>"}`
+**First tool call: an apex-lsp outline of the slice.** When the slice holds `js/` files, load the tool (`GetDynamicTools` for `mcp__apex-lsp__lsp`) and make your FIRST call `lsp {op: "outline", file: "<the slice's largest js/ file>"}`
 (several files: ONE `lsp {op: "batch", queries: [{id: "a", op: "outline", args: {file: "js/race/x.js"}}, …]}`, up
 to 6), before any Read, Grep, Glob or Bash. Bash fallback: `node tools/mcp/lsp-mcp.mjs outline js/race/x.js`. It
 counts on `tools used:`, so `lsp ≥ 1` holds before you cite a line. A slice with no `js/` file: skip it.
@@ -58,7 +55,7 @@ counts on `tools used:`, so `lsp ≥ 1` holds before you cite a line. A slice wi
    exactly so, one path per call (`git log --oneline -15 -- js/net/`), never
    with `git -C`, a pipe or a second command after it.
 2. For each suspect: every named JS symbol you trace (its definition, its callers, who reads it) goes through
-   apex-lsp FIRST (the tool arrives deferred: load it once with ToolSearch `select:mcp__apex-lsp__lsp`; `lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
+   apex-lsp FIRST (the tool arrives deferred: load it once with `GetDynamicTools` for `mcp__apex-lsp__lsp`; `lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
    OR `file`+`line`, never both; a `create(G)` instance member is asked by file+line from op `symbols`, not as
    `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a facade, a `deps` bag, `G.x`), add one Grep
    of `\.member\(` and give both numbers. A row's mechanism cell names the query behind its caller claim, e.g.
@@ -162,7 +159,7 @@ that now holds>`. A workflow that passes a structured-output schema gets the
 schema filled instead (the contract hook lets JSON through).
 
 Before your LAST TWO TURNS, stop working and DELIVER what you have: a partial
-report with its gaps named on `not covered:` beats silence; hitting `maxTurns`
+report with its gaps named on `not covered:` beats silence; running out of turns
 returns your output marked partial, which is only what your last message said.
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.

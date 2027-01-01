@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { argGate, emitAll, isMain, ROOT } from "./gen-lib.mjs";
 import { splitFrontmatter } from "../lib/frontmatter.mjs";
+import { hostText } from "./gen-cursor-agents.mjs";
 
 export const SRC_DIR = ".claude/agents";
 export const OUT_DIR = ".codex/agents";
@@ -80,6 +81,9 @@ export const PREAMBLE = [
   "Claude spellings; use the same MCP server's tool under Codex's name.",
 ].join("\n");
 
+/** How a Codex card says to load a deferred MCP tool, in place of Claude's ToolSearch. */
+export const TOOL_LOADER = "the host's tool discovery for";
+
 /** One `key: value` scalar from the card's frontmatter ("" when absent). */
 export function fmScalar(fm, key) {
   const m = String(fm || "").match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"));
@@ -107,7 +111,7 @@ export function renderToml(name, srcText, opts = {}) {
   const description = fmScalar(fm, "description");
   if (cardName !== name) throw new Error(`${SRC_DIR}/${name}.md: frontmatter name "${cardName}" is not "${name}"`);
   if (!description) throw new Error(`${SRC_DIR}/${name}.md: no description`);
-  const text = body.replace(/^\n+/, "").replace(/\s+$/, "");
+  const text = hostText(body, TOOL_LOADER).replace(/^\n+/, "").replace(/\s+$/, "");
   if (!text) throw new Error(`${SRC_DIR}/${name}.md: empty body (Codex refuses a blank developer_instructions)`);
   const instructions = opts.instructions ?? (PREAMBLE.replace("<name>", name) + "\n\n" + text);
   const source = opts.instructions ? GEN : `${SRC_DIR}/${name}.md`;

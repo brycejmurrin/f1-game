@@ -1172,7 +1172,8 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
   }
 });
 
-test("Cursor composer-2.5 overrides mirror .claude/agents bodies with Cloud frontmatter (#13524)", () => {
+test("Cursor composer-2.5 overrides mirror .claude/agents bodies in host wording with Cloud frontmatter (#13524)", async () => {
+  const { hostText, TOOL_LOADER } = await import("../../tools/gen/gen-cursor-agents.mjs");
   const names = ["pr-reviewer", "code-hunter", "finding-verifier", "ci-red-triage", "Explore"];
   const split = (text) => {
     const m = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
@@ -1180,7 +1181,7 @@ test("Cursor composer-2.5 overrides mirror .claude/agents bodies with Cloud fron
     return { fm: m[1], body: m[2] };
   };
   for (const name of names) {
-    const claude = split(fs.readFileSync(path.join(ROOT, ".claude/agents", `${name}.md`), "utf8"));
+    const claude = split(hostText(fs.readFileSync(path.join(ROOT, ".claude/agents", `${name}.md`), "utf8"), TOOL_LOADER));
     const cursor = split(fs.readFileSync(path.join(ROOT, ".cursor/agents", `${name}.md`), "utf8"));
     assert.match(cursor.fm, /^name: /m);
     assert.match(cursor.fm, /^model: composer-2\.5$/m);
