@@ -849,7 +849,7 @@
 #customize .sheet[data-shape="wide"] #cz-body .cz-sep,
 #customize .sheet[data-shape="wide"] #cz-body #cz-preview,
 #customize .sheet[data-shape="wide"] #cz-body #cz-paint { grid-column: 1 / -1; }
-/* FINISH holds three pill buttons (GLOSS / SATIN / CHROME) that can overflow a single column onto the label.
+/* FINISH holds three pill buttons (GLOSS / SATIN / CHROME) that can overflow one of the two columns onto the label.
    Scoped above short landscape so phone layout stays untouched (#16012 row 10). */
 @media (min-height: 501px) {
   #customize .sheet[data-shape="wide"] #cz-paint-rows > .cz-row:has(.cz-finish) { grid-column: 1 / -1; }
