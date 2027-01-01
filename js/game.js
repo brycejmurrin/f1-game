@@ -915,7 +915,7 @@ let _skyT = 0, _skyHold = false;   // hold: __apex.renderClock(t, true) freezes 
 // means — so deriving loudness from it gave every strike the same near-crack.
 // Cloud cover target for the current session: set once in applyRaceSettings()
 // and held constant so the sky doesn't shift mid-race (only the shader animates).
-const stormFx = StormFlash.create(), _stormEnv = {};   // step's argument, refilled every frame: step never keeps it
+const stormFx = StormFlash.create();
 const feel = { shake: 0, camRoll: 0, hitStop: 0, startHold: 0, countHold: false, restartPending: false };
 let _cloudBase = 0.4;
 // OS REDUCE MOTION for GAME-WORLD motion, which no stylesheet can reach (the
@@ -7194,7 +7194,7 @@ const _gradeDusk  = { shadow: [0.88, 0.97, 1.12], hi: [1.13, 1.02, 0.84], str: 0
 const _gradeDawn  = { shadow: [0.90, 0.96, 1.10], hi: [1.12, 1.00, 0.90], str: 0.30 };
 const _gradeDay   = { shadow: [0.90, 0.98, 1.13], hi: [1.13, 1.04, 0.87], str: 0.34 };
 const _gradeOut = { shadow: null, hi: null, str: 0 };
-const _presentOpts = {}, _look = {};   // _look: applyLookShed's strengths, copied and never kept
+const _presentOpts = {}, _look = {}, _stormEnv = { clamp };   // the last two: arguments of applyLookShed and stormFx.step, refilled every frame, never kept
 const _roadReflectionTransition = { value: NaN, target: 1, time: 0, gfx: null };
 // ---------- render ----------
 // THE CURTAIN (js/ui/loading-screen.js) is the one writer of #game/#game-soft visibility (#7908).
@@ -7266,7 +7266,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   const wet = isWetRoad();      // wet-road material applies to "wet" AND "rain"
   const raining = isRainingView();  // falling rain AT THE VIEW: lightning + thunder only in "rain"
   const se = _stormEnv; se.raining = raining; se.state = state; se.raceT = raceT; se.skyT = _skyT; se.seed = simSeed(); se.weather = raceWeather;
-  se.reduced = motionReduced(); se.frame = frame; se.LT = LT; se.clamp = clamp; se.audio = typeof GameAudio !== "undefined" ? GameAudio : null;
+  se.reduced = motionReduced(); se.frame = frame; se.LT = LT; se.audio = typeof GameAudio !== "undefined" ? GameAudio : null;
   stormFx.step(dt, se);
   // Lamps: EVERY track has them (see buildTrackLights); they're fed to the
   // shader whenever the scene is dark enough to read them — night, dusk, or dawn
