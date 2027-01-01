@@ -77,9 +77,9 @@ window.PhysicsConsts = {
   // The pair keeps the grip at 45 m/s (notch 11), so lift-off, trail braking and the 60 m/s skidpad hold.
   DOWNFORCE: 1.88,     // extra grip fraction at VMAX (0 = no wings)
   DF_BOUND: 3,         // sanity ceiling the brake cue clamps DOWNFORCE to; keep it above DOWNFORCE
-  // RIVALS ONLY (#16439): their corner grip is LAT_MAX · AI_LAT · (1 + AI_DF·(v/vTop)²), on the radius of the line
-  // they drive (TrackLine.pathK). Less than the player's pair in slow corners, the same lap time overall.
-  AI_LAT: 0.47, AI_DF: 6,
+  // RIVALS ONLY (#16439): a rival plans each corner on the radius of the line it drives (TrackLine.pathK), at this share
+  // of the car's own speed for that radius: [slow, fast, q0, q1] = slow below q0 of vTop(), fast above q1, straight between. A share of speed, so its square in grip.
+  RIVAL_SHARE: [0.7, 1.05, 0.4, 0.6],
   AI_WING_GRIP: 0.08,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing

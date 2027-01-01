@@ -90,17 +90,16 @@ const Quali = (function () {
   // THE REFERENCE LAP'S OWN FACTORS (#16439): CALIB as it stood before the rivals took the wider line. Medals grade
   // the PLAYER's car, which did not change, so they keep this table and the road curve (TrackLine refK) and never follow a rival refit.
   const REF_CALIB = {
-    abudhabi: 1.0023, albert_park: 1.0017, anderstorp: 1.0201, bahrain: 1.0071, baku: 1.0189, brands_hatch: 1.0100,
-    buddh: 1.0280, buenos_aires: 1.0181, catalunya: 0.9860, cota: 1.0079, dijon: 1.0014, donington: 1.0130,
+    abudhabi: 1.0023, albert_park: 1.0017, anderstorp: 1.0201, bahrain: 1.0071, baku: 1.0189, brands_hatch: 1.01,
+    buddh: 1.028, buenos_aires: 1.0181, catalunya: 0.986, cota: 1.0079, dijon: 1.0014, donington: 1.013,
     estoril: 1.0032, fuji: 1.0027, hockenheim: 1.0088, hungaroring: 0.9942, imola: 1.0345, indianapolis: 0.9973,
-    interlagos: 0.9949, istanbul: 0.9977, jacarepagua: 0.9990, jeddah: 1.0163, jerez: 1.0076, korea: 0.9923,
-    kyalami: 1.0005, madrid: 0.9970, magny_cours: 1.0147, mexico: 1.0116, miami: 0.9978, monaco: 1.0035,
-    mont_tremblant: 1.0190, montreal: 1.0238, monza: 1.0161, mosport: 1.0195, mugello: 1.0308, nurburgring: 0.9981,
+    interlagos: 0.9949, istanbul: 0.9977, jacarepagua: 0.999, jeddah: 1.0163, jerez: 1.0076, korea: 0.9923,
+    kyalami: 1.0005, madrid: 0.997, magny_cours: 1.0147, mexico: 1.0116, miami: 0.9978, monaco: 1.0035,
+    mont_tremblant: 1.019, montreal: 1.0238, monza: 1.0161, mosport: 1.0195, mugello: 1.0308, nurburgring: 0.9981,
     okayama: 1.0188, paul_ricard: 0.9965, portimao: 1.0242, qatar: 1.0224, redbull: 1.0121, sepang: 1.0166,
-    shanghai: 1.0009, silverstone: 0.9981, singapore: 1.0130, sochi: 1.0093, spa: 1.0193, suzuka: 1.0148,
+    shanghai: 1.0009, silverstone: 0.9981, singapore: 1.013, sochi: 1.0093, spa: 1.0193, suzuka: 1.0148,
     vegas: 1.0068, watkins_glen: 1.0245, zandvoort: 1.0132, zolder: 0.9983,
   };
-  const REF_CALIB_DEFAULT = 1.0091;
   const ERS_LOOK_M = 60;        // m ahead: where game.js samples the curvature AiDrive.wantBoost gates on
   const OVERSPEED = 14;         // m/s at PACE 1 past vmax: game.js accelCeil
   const LOOK_MAX_M = 160;       // m: the AI's braking look-ahead cap in game.js
@@ -393,7 +392,7 @@ const Quali = (function () {
     }
     function calibFor(track, ref) {
       const id = track && track.def && track.def.id, by = ref ? REF_CALIB : CALIB;
-      return id != null && Object.prototype.hasOwnProperty.call(by, id) ? by[id] : ref ? REF_CALIB_DEFAULT : CALIB_DEFAULT;
+      return id != null && Object.prototype.hasOwnProperty.call(by, id) ? by[id] : ref ? 1.0091 : CALIB_DEFAULT;
     }
 
     // THE BATTERY as the driven AI spends it alone on the road: AiDrive.wantBoost decides, drain and harvest are the

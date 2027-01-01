@@ -997,8 +997,8 @@ test("factory wing and hold change the AI corner limit; midpoint stays put", () 
 test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the clear-road line", () => {
   assert.equal(A.aeroDragMul, undefined, "#5791 neutralised the AI wing trade; no drag term on top");
   assert.equal(A._t.AERO_GRIP_K, 0.08);
-  assert.equal(A.lateralScale(0, 1, 1, 1, 72), PhysicsConsts.AI_LAT * 1.04);
-  assert.equal(A.lateralScale(0, 0, 1, 1, 72), PhysicsConsts.AI_LAT * 0.96);
+  assert.equal(A.lateralScale(0, 1, 1, 1, 72), 1.04);
+  assert.equal(A.lateralScale(0, 0, 1, 1, 72), 0.96);
   // Scripted trim: 1 at the mid-field reference, PACE_GAIN x the relative scripted pace either side.
   assert.equal(A._t.PACE_GAIN, 2.5);
   assert.equal(A._t.PACE_REF, 0.9332);
@@ -1790,11 +1790,22 @@ test("queue pressure: time held behind one car lowers the pass bar, craft spends
   assert.equal(A.attackOK({ ...st, queueT: 60, kAhead: 0.02 }), false, "never mid-corner on pressure alone");
 });
 
-test("the AI's lateral envelope is the rivals' own curve (#16439), and the yaw budget keeps its calm taper", () => {
-  // Rising with speed like the player's aeroGrip, on the rivals' own pair: AI_LAT (1 + AI_DF (v/vTop)^2).
-  const { AI_LAT, AI_DF } = PhysicsConsts;
-  assert.equal(A.lateralScale(0, 0.5, 1, 1, 72), AI_LAT);
-  assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - AI_LAT * (1 + AI_DF)) < 1e-9);
+test("a rival plans its corners on its own share of the car's speed: less in a hairpin, more in a quick corner (#16439)", () => {
+  const { LAT_MAX: L, RIVAL_SHARE: [RIVAL_SLOW, RIVAL_FAST] } = PhysicsConsts, V = 72;
+  const share = (R, grip = 1) => A.rivalCornerSpeed(1 / R, L * grip, 1, V) / A.cornerSpeed(1 / R, L * grip, 1, V);
+  for (const R of [10, 15, 25]) assert.ok(Math.abs(share(R) - RIVAL_SLOW) < 1e-12 && RIVAL_SLOW < 0.95, `R ${R} m: ${share(R)}`);
+  for (const R of [70, 90, 140]) assert.ok(Math.abs(share(R) - RIVAL_FAST) < 1e-12, `R ${R} m: ${share(R)}`);
+  // Monotone in the radius: a wider line is never slower.
+  for (let R = 10, last = 0; R < 200; R++) { const v = A.rivalCornerSpeed(1 / R, L, 1, V); assert.ok(v >= last, `R ${R} m`); last = v; }
+  const planned = A.brakeTarget({ traits: mid, samples: [{ d: 1, k: 1 / 20, bank: 0 }], latMax: L, brake: 22, vmax: V });
+  const car = Math.sqrt((A.cornerSpeed(1 / 20, L, 1, V) * mid.skill) ** 2 + 2 * 22 * 0.85);
+  assert.ok(planned < car - 2, `the brake planner reads the share: ${planned.toFixed(1)} vs ${car.toFixed(1)} m/s`);
+});
+
+test("the AI's lateral envelope carries the car's downforce, and the yaw budget does not", () => {
+  // Rising with speed like the player's aeroGrip (1 + DOWNFORCE (v/vTop)^2): one number for both (#7922).
+  assert.equal(A.lateralScale(0, 0.5, 1, 1, 72), 1);
+  assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - (1 + PhysicsConsts.DOWNFORCE)) < 1e-9);
   assert.ok(A.lateralScale(50, 0.5, 1, 1, 72) > A.lateralScale(30, 0.5, 1, 1, 72));
   // Yaw keeps the old calm taper: falling with speed, 0.72 at the top.
   assert.ok(Math.abs(A._t.yawScale(72, 0.5, 1, 1, 72) - 0.72) < 1e-9);
@@ -2352,8 +2363,8 @@ test("wantBoost: ERS deploy bias (#1566) moves only the 'rich' threshold, symmet
 });
 
 // #12433: the AI's dirty-air wake comes off its wings exactly as the player's does (PlayerForces.wakeAeroGrip). The AI's
-// wake grip is lateralScale with the wake over its mechanical part AI_LAT: neutral wing (aeroGrip 1), grip 1, pace 1, so
-// lateralScale / AI_LAT IS the player's wake formula 1 + AI_DF·q²·aeroDf (the rivals' own wings, #16439), wake off the wings only.
+// wake grip is lateralScale with the wake over lateralScale in clear air's mechanical part: neutral wing (aeroGrip 1),
+// grip 1, pace 1, so lateralScale IS the player's aeroGrip term 1 + DOWNFORCE·q²·aeroDf, wake taken off the wings only.
 test("AI and player wake grip are one formula: dirtyMul [0,1] x aeroDf [0.22,1], X-mode and Z-mode (#12433)", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite, isNaN, JSON });
   seedLog(ctx);
@@ -2362,19 +2373,19 @@ test("AI and player wake grip are one formula: dirtyMul [0,1] x aeroDf [0.22,1],
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/vehicle.js", "js/physics/player-forces.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  const PF = vm.runInContext("PlayerForces", ctx), DF = vm.runInContext("PhysicsConsts.DOWNFORCE", ctx), { AI_LAT, AI_DF } = vm.runInContext("PhysicsConsts", ctx);
+  const PF = vm.runInContext("PlayerForces", ctx), DF = vm.runInContext("PhysicsConsts.DOWNFORCE", ctx);
   // Both copies: the game's (player-forces.js loaded first, AiDrive binds it) and the unit-VM fallback (A, loaded alone).
   const withPF = load({ PlayerForces: PF });
   const V = 72;
   let xMode = 0, zMode = 0;
   for (const AI of [withPF, A]) {
     for (let v = 0; v <= V * 1.1; v += V / 20) {
-      const aeroZ = AI_DF * Math.min(1, (v / V) ** 2);
+      const aeroZ = DF * Math.min(1, (v / V) ** 2);
       for (let mi = 0; mi <= 50; mi++) {
         const dirtyMul = mi / 50;
         for (let ai = 0; ai <= 39; ai++) {
           const aeroDf = 0.22 + (1 - 0.22) * ai / 39;   // 0.22 … exactly 1 (Z-mode)
-          const player = AI_LAT * PF.wakeAeroGrip(aeroZ, aeroDf, dirtyMul);
+          const player = PF.wakeAeroGrip(aeroZ, aeroDf, dirtyMul);
           const aiG = AI.lateralScale(v, 0.5, 1, 1, V, aeroDf, dirtyMul);
           const ais = AI.lateralScales(v, 0.5, 1, 1, V, aeroDf, {}, dirtyMul).lat;
           assert.ok(Math.abs(aiG - player) < 1e-12, `lateralScale ${aiG} vs player ${player} at v=${v} dirtyMul=${dirtyMul} aeroDf=${aeroDf}`);
@@ -2387,8 +2398,8 @@ test("AI and player wake grip are one formula: dirtyMul [0,1] x aeroDf [0.22,1],
   assert.ok(xMode > 1000 && zMode > 100, `both modes swept: X ${xMode}, Z ${zMode}`);
   // Fail-before: whole-grip (the old call, grip·dirtyMul) left an X-mode AI ~0.80 in a full CFD wake at the top speed.
   const cfd = vm.runInContext("PhysicsConsts.DirtyAir", ctx).mul(1, V, "cfd", DF, V);
-  assert.ok(A.lateralScale(V, 0.5, cfd, 1, V, 0.22) < A.lateralScale(V, 0.5, 1, 1, V, 0.22, cfd), "the old whole-grip form");
-  assert.ok(A.lateralScale(V, 0.5, 1, 1, V, 0.22, cfd) >= AI_LAT, "the wake never takes mechanical grip");
+  assert.ok(A.lateralScale(V, 0.5, cfd, 1, V, 0.22) < 1, "the old whole-grip form");
+  assert.ok(A.lateralScale(V, 0.5, 1, 1, V, 0.22, cfd) >= 1, "the wake never takes mechanical grip");
 });
 
 // #5791 decision B: the wing's share of AI cornering grip is one number, owned by PhysicsConsts.
@@ -2400,8 +2411,8 @@ test("AI wing grip: AiDrive.aeroGrip spans PhysicsConsts.AI_WING_GRIP about the 
   assert.equal(A.aeroGrip(undefined), 1, "no wing on the car reads the neutral wing");
   assert.equal(A.aeroGrip(1), 1 + 0.5 * K, "wing 1 gains half the share: ai-drive.js's AERO_GRIP_K is consts.js's AI_WING_GRIP");
   assert.equal(A.aeroGrip(0), 1 - 0.5 * K, "wing 0 loses the other half");
-  assert.equal(A.lateralScale(0, 1, 1, 1, 72, 1), ctx.window.PhysicsConsts.AI_LAT * A.aeroGrip(1), "lateralScale reads it");
-  assert.equal(A.lateralScales(0, 0, 1, 1, 72, 1, {}).lat, ctx.window.PhysicsConsts.AI_LAT * A.aeroGrip(0), "lateralScales reads it");
+  assert.equal(A.lateralScale(0, 1, 1, 1, 72, 1), A.aeroGrip(1), "lateralScale reads it");
+  assert.equal(A.lateralScales(0, 0, 1, 1, 72, 1, {}).lat, A.aeroGrip(0), "lateralScales reads it");
 });
 
 // #15215: the same wing's price in top speed, one rule for the race and qualifying.

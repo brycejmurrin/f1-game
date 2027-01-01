@@ -509,8 +509,11 @@ const AiDrive = (function () {
   // gripScale / yaw cap) share this one curve: aero on the planner alone outruns the actuator
   // (docs/notes/AI-FIELD-RESEARCH.md). PLAYER_GRIP's assist headroom is NOT copied.
   const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};   // unit VMs load this file alone
-  const AI_LAT = PC.AI_LAT || 0.47, AI_DF = PC.AI_DF || 6;
-  const CAR_DF = PC.DOWNFORCE || 1.88;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
+  const AI_DF = PC.DOWNFORCE || 1.88;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
+  // A rival's share of the car's own corner speed v (#16439, PhysicsConsts.RIVAL_SHARE): less grip in slow corners. A factor on the
+  // solved speed, so grip, wing and wake count as before. lateralScale (the steering) is untouched: dodging a stopped car is not cornering.
+  const [LO, HI, Q0, Q1] = PC.RIVAL_SHARE || [1, 1, 0, 1];
+  const rvShare = (q) => Math.min(HI, Math.max(LO, LO + (HI - LO) * (q - Q0) / (Q1 - Q0)));
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
   const AERO_GRIP_K = PC.AI_WING_GRIP || 0.08;   // the literal: unit VMs (as AI_DF)
@@ -554,13 +557,13 @@ const AiDrive = (function () {
   function wingTerm(aero, q, dirty) { return dirty < 1 ? wakeAeroGrip(AI_DF * q * q, aero, dirty) : 1 + AI_DF * aero * q * q; }
   function lateralScale(speed, load = 0.5, grip = 1, pace = 1, vmax = R, aero = 1, dirty = 1) {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
-    return AI_LAT * (aeroGrip(load) * Math.max(0.01, grip)) * wingTerm(aero, q, dirty);
+    return aeroGrip(load) * Math.max(0.01, grip) * wingTerm(aero, q, dirty);
   }
   // The yaw budget keeps the OLD high-speed taper (1 - 0.28 at the top speed,
   // here as its quadratic twin) so the heading controller is exactly as calm
   // as it was measured to be.
   const YAW_AERO = -0.28 / AI_DF;
-  function yawScale(speed, load, grip, pace, vmax) { return lateralScales(speed, load, grip, pace, vmax, 1).yaw; }
+  function yawScale(speed, load, grip, pace, vmax) { return lateralScale(speed, load, grip, pace, vmax, YAW_AERO); }
   // yawScale + lateralScale from one q/prefix, bit-identical (same operator order; AI_DF*YAW_AERO not folded).
   const _lsOut = { yaw: 1, lat: 1 };   // pooled
   // `dirty` (#12433): .lat takes the wake off the wings (lateralScale); the wingless yaw budget keeps the
@@ -569,7 +572,7 @@ const AiDrive = (function () {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
     const pre = aeroGrip(load) * Math.max(0.01, grip);
     out.yaw = (dirty < 1 ? aeroGrip(load) * Math.max(0.01, grip * dirty) : pre) * (1 + AI_DF * YAW_AERO * q * q);
-    out.lat = AI_LAT * pre * wingTerm(aero, q, dirty);
+    out.lat = pre * wingTerm(aero, q, dirty);
     return out;
   }
   // Solve k*v² = lat*(1 + D*(v/V)²) analytically: v² = lat / (k - lat*D/V²)
@@ -578,21 +581,21 @@ const AiDrive = (function () {
   function cornerSpeed(k, lat, pace = 1, vmax = R, support = 0) {
     const V = Math.max(0.05, pace) * Math.max(1, vmax), kk = Math.max(k, 1e-5);
     const L = Number.isFinite(lat) ? Math.max(0, lat) : 0;
-    return cornerSpeedEnvelope(kk, L, V, V * V, Number.isFinite(support) ? support : 0, CAR_DF);
+    return cornerSpeedEnvelope(kk, L, V, V * V, Number.isFinite(support) ? support : 0);
   }
-  function rivalCornerSpeed(k, lat, pace = 1, vmax = R, support = 0) {
-    const V = Math.max(0.05, pace) * Math.max(1, vmax);
-    return cornerSpeedEnvelope(Math.max(k, 1e-5), AI_LAT * Math.max(0, lat), V, V * V, support, AI_DF);
+  function rivalCornerSpeed(k, lat, pace = 1, vmax = R, support) {
+    const v = cornerSpeed(k, lat, pace, vmax, support);
+    return v * rvShare(v / (pace * vmax));
   }
-  function cornerSpeedEnvelope(kk, L, V, vSq, support, df) {
+  function cornerSpeedEnvelope(kk, L, V, vSq, support) {
     // Gravity supplies lateral acceleration independently of tyre grip and aerodynamic load.
     const base = Math.max(0, L + support);
-    const den = kk - L * df / vSq;
+    const den = kk - L * AI_DF / vSq;
     if (den > 0) {
       const v = Math.sqrt(base / den);
       if (v <= V) return v;
     }
-    return Math.sqrt(Math.max(0, L * (1 + df) + support) / kk);
+    return Math.sqrt(Math.max(0, L * (1 + AI_DF) + support) / kk);
   }
 
   function brakeTarget(ctx) {
@@ -652,10 +655,11 @@ const AiDrive = (function () {
       acc[4] = 0;
       if (bank && Number.isFinite(bank)) acc[4] = gravity * Math.sin(bank);
       const support = acc[4];
-      // rivalCornerSpeed, inlined op for op (a call boxes its 5 double arguments and its result).
-      const L = AI_LAT * Math.max(0, latMax * muv[i] * grip), den = k - L * AI_DF / vSq;
+      // cornerSpeedEnvelope, inlined op for op (a call boxes its 5 double arguments and its result).
+      const L = Math.max(0, latMax * muv[i] * grip), den = k - L * AI_DF / vSq;
       acc[5] = Math.sqrt(Math.max(0, L * (1 + AI_DF) + support) / k);
       if (den > 0) { const vA = Math.sqrt(Math.max(0, L + support) / den); if (vA <= V) acc[5] = vA; }
+      acc[5] *= rvShare(acc[5] / V);
       const vC = acc[5] * skill * cornerAuth;
       const entrySq = vC * vC + dSq;
       if (entrySq >= 0 && entrySq < acc[1]) { acc[1] = entrySq; acc[2] = vC; acc[3] = d; }
