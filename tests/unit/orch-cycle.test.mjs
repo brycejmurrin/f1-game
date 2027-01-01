@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
-import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions, readDeployTipCheckRuns, tipReadMain, tipState, cycleVerdict } from "../../tools/ci/orch-cycle.mjs";
+import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions, readDeployTipCheckRuns, tipReadMain, tipState, cycleVerdict, launchGap } from "../../tools/ci/orch-cycle.mjs";
 
 test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
@@ -95,6 +95,9 @@ const TIP = "a".repeat(40);
 const tipRun = (id, extra = {}) => ({ id, name: `check${id}`, head_sha: TIP, status: "completed", conclusion: "success", ...extra });
 /** Pages' finished deploy, which every judged tip carries. */
 const DEPLOYED = tipRun(9000, { name: "deploy" });
+/** `rows` plus a clean result for every other step of both hosts' cycles: a complete checkpoint. */
+const complete = (rows) => [...rows, ...["tip", "bus", "prboard", "gates", "stall", "sync", "sweep", "needs", "status"]
+  .filter((n) => !rows.some((r) => r.name === n)).map((name) => ({ name, code: 0, text: name === "gates" ? '{"rows":[]}' : "" }))];
 /** A fake GitHub: the deploy ref (`heads` in turn, the last one repeating) and its check-run pages. */
 function tipApi(runs, { heads = [TIP], page = null } = {}) {
   const calls = [];
@@ -146,8 +149,8 @@ test("#16207: a complete tip read with cancelled, running or failed checks is a 
     assert.doesNotMatch(summarize(tip), /tip green|tip unread/);
     assert.match(trainCard([tip])[1], new RegExp(`^tip ${card}: `));
     const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
-    assert.equal(codexActions([tip, sweep])[3], `3. launch nothing: tip HOLD aaaaaaaa: ${tally}`);
-    const acts = routineActs([tip, sweep], "full");
+    assert.equal(codexActions(complete([tip, sweep]))[3], `3. launch nothing: tip HOLD aaaaaaaa: ${tally}`);
+    const acts = routineActs(complete([tip, sweep]), "full");
     assert.ok(acts.some((l) => l.includes(`tip HOLD aaaaaaaa: ${tally}`)));
     assert.ok(acts.some((l) => l.includes("1 issue(s) held by the tip above")) && !acts.some((l) => l.includes("launchable")), "no launch is offered on a held tip");
     const v = cycleVerdict([tip, sweep], 4);
@@ -156,7 +159,7 @@ test("#16207: a complete tip read with cancelled, running or failed checks is a 
   }
   const green = tipStep([tipRun(1), tipRun(2, { conclusion: "skipped" }), tipRun(3, { conclusion: "neutral" }), DEPLOYED]);
   assert.deepEqual([green.code, green.out, tipState([green]), trainCard([green])[1], cycleVerdict([green]).code], [0, [], "green", "tip green", 0]);
-  assert.ok(routineActs([green, { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" }]).some((l) => l.includes("1 launchable issue(s)")));
+  assert.ok(routineActs(complete([green, { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" }])).some((l) => l.includes("1 launchable issue(s)")));
   assert.equal(tipState([{ ...green, text: "x failure\n" }]), "hold", "a printed check is never green, whatever the exit");
 });
 
@@ -172,7 +175,6 @@ test("#16207: the train card names a red first and never hides a check named lik
     "tip RED: check3 completed failure; check1 completed cancelled (+1)");
   assert.equal(trainCard([tipStep([tipRun(1, { name: "= x\ny", conclusion: "failure" }), tipRun(2, cancel), DEPLOYED])])[1],
     "tip RED: = x y completed failure; check2 completed cancelled");
-  assert.equal(codexActions([{ name: "sweep", code: 3, text: "LAUNCHABLE #7\n" }])[3], "3. launch nothing: ready-sweep failed");
 });
 
 test("#16207: a tip read that fails, is cut or is malformed is a failed step, whatever it did read", () => {
@@ -202,11 +204,28 @@ test("#16207: a tip read that fails, is cut or is malformed is a failed step, wh
     assert.equal(tipState([tip]), "unread");
     assert.equal(trainCard([tip])[1], "tip unread (exit 1)");
     const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
-    assert.equal(codexActions([tip, sweep])[3], "3. launch nothing: the deploy tip is unread");
-    const acts = routineActs([tip, sweep]);
-    assert.ok(acts.some((l) => /deploy tip FAILED .* unknown, not green$/.test(l)) && acts.some((l) => l.endsWith("launch nothing: the deploy tip is unread")));
+    assert.equal(codexActions(complete([tip, sweep]))[3], "3. launch nothing: admission unknown (failed: tip)");
+    const acts = routineActs(complete([tip, sweep]));
+    assert.ok(acts.some((l) => /deploy tip FAILED .* unknown, not green$/.test(l)) && acts.some((l) => l.endsWith("launch nothing: admission unknown (failed: tip)")));
     assert.equal(cycleVerdict([tip]).code, 3);
   }
+});
+
+test("#16207: a launch is offered only from a complete checkpoint, in the act list itself", () => {
+  const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" }, offers = (acts) => acts.filter((l) => /launchable issue/.test(l)).length;
+  const both = (rows) => [codexActions(rows), routineActs(rows, "full")];
+  for (const acts of both(complete([sweep]))) assert.equal(offers(acts), 1, "green, read whole");
+  for (const [name, res] of [["prboard", { code: 4, text: "NEEDS-ORCH #1780 unknown\n= pr-board: 1 open\n" }], ["gates", { code: 0, text: "{" }],
+    ["tip", { code: 1, text: "= tip unknown: HTTP 502\n" }], ["sweep", { code: 3, text: sweep.text }]]) {
+    for (const acts of both(complete([{ name, ...res }, ...(name === "sweep" ? [] : [sweep])]))) {
+      assert.equal(offers(acts), 0, name);
+      assert.ok(acts.some((l) => l.includes(name === "sweep" ? "FAILED" : `launch nothing: admission unknown (failed: ${name})`) || l.includes(`failed: ${name}`)), name);
+    }
+  }
+  assert.equal(codexActions(complete([sweep, { name: "stall", code: 3, text: "" }]))[3], "3. launch nothing: admission unknown (failed: stall)");
+  assert.equal(codexActions([sweep])[3], "3. launch nothing: admission unknown (not read: tip,bus,prboard,gates,stall,sync,needs)", "--only sweep");
+  assert.equal(launchGap([sweep]), "not read: tip,prboard,gates,status");
+  assert.equal(offers(routineActs([sweep], "full")), 0);
 });
 
 test("#16207: the tip read starts over when the list or the head moves under it", () => {
@@ -317,19 +336,19 @@ test("--host codex codexActions: GitHub-only actions, the launch tool named, a q
   const head = "### codex checkpoint (D-083: GitHub is the bus; no create_session, send_message or send_later)";
   const tick = "5. next checkpoint: Bryce types `tick` (no timer on Codex)";
   assert.equal(CODEX_LAUNCH, "node tools/ci/codex-launch.mjs");
-  assert.deepEqual(codexActions([
+  assert.deepEqual(codexActions(complete([
     { name: "bus", text: "BUS-PENDING 301 ASK grok:DAD → codex https://x\n= orch-restore: bus.json; 1 unmatched bus request(s) for codex\n" },
     { name: "prboard", text: "#12900 RED owner live\n= pr-board 1 PR\n" },
     { name: "sweep", text: "LAUNCHABLE #12917 — a\nLAUNCHABLE #12918 — b\n= ready-sweep: 2\n" },
     { name: "needs", text: "NEEDS #1 pick https://x — decision: A\n= orch-restore needs: 1 item(s)\n" },
-  ]), [head,
+  ])), [head,
     "1. ACK 1 bus request(s) on #8679: one ```bus block each (FROM: codex:<this thread>, KIND: ACK, an `ACK-ID: <id>` line), after acting on it",
     "2. 1 PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an `orchestrator:` PR comment or the Hand-off `next:`), adopt only by steward lease.md",
     "3. 2 launchable issue(s): unattended launches off. For an authorized attended launch use `node tools/ci/codex-launch.mjs reserve`, park, bind and deliver once. Verify before edits and pushes",
     "4. 1 Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact `decision:` line), else `needs-decision` + one comment",
     tick]);
-  assert.equal(codexActions([{ name: "sweep", text: "= ready-sweep: hold — 40 queued\nLAUNCHABLE #1 — x\n" }])[3], "3. launch nothing: ready-sweep reads a queue hold");
-  assert.deepEqual(codexActions([]), [head, "1. bus #8679: no request to codex awaits an ACK", "2. PRs: nothing to act on",
+  assert.equal(codexActions(complete([{ name: "sweep", text: "= ready-sweep: hold — 40 queued\nLAUNCHABLE #1 — x\n" }]))[3], "3. launch nothing: ready-sweep reads a queue hold");
+  assert.deepEqual(codexActions(complete([])), [head, "1. bus #8679: no request to codex awaits an ACK", "2. PRs: nothing to act on",
     "3. launch: no launchable issue", "4. Needs: none listed", tick]);
   assert.deepEqual(actLines("sweep", "noise\nLAUNCHABLE #3 — y\n= ready-sweep: 1"), ["LAUNCHABLE #3 — y", "= ready-sweep: 1"]);
 });
@@ -402,13 +421,13 @@ test("--routine never runs status without gates in the same job, and status wait
 
 test("routineActs: one numbered act per line to act on; a failed step says so instead of acting", () => {
   const ok = (name, text) => ({ name, code: 0, timedOut: false, text, err: "", log: `d/${name}.log` });
-  const acts = routineActs([
+  const acts = routineActs(complete([
     ok("reap", "keep trig_s — bound to the newest block's sentinel: session_s\ndisable trig_old (LIGHT) — recurring\n= routines 3/4 armed (x)\n= brief reap — 1 trigger(s) to disable\n"),
     { ...ok("health", "= child-health: 4 children, 1 dead, 1 PR\nDEAD session_x quota\nPARK     #12 owner session_x (quota) → add needs-owner\nSENTINEL-NONE — 2 open land PRs → launch\n"), code: 1 },
     ok("sweep", "LAUNCHABLE #5 — a\nLAUNCHABLE #6 — b\n= ready-sweep: 2\n"),
     ok("queue", "= queue hold (30 Linux jobs in flight / 20)\n"),
     ok("status", "= status-board written\n"),
-  ], "full");
+  ]), "full");
   assert.deepEqual(acts, ["### act list (--routine full)",
     "1. update_trigger enabled:false trig_old (log it) — disable trig_old (LIGHT) — recurring",
     "2. routines 3/4 armed (x): re-create the missing routine(s) (routines.md), then record their ids in the block",

@@ -139,6 +139,16 @@ export function tipState(results) {
 }
 const tipHoldLine = (results) => String(results.find((r) => r.name === "tip")?.text || "").trimEnd().split("\n").at(-1).slice(2);
 
+/** The reads a Claude routine's launch rests on (`status` prints admit); Codex needs its whole checkpoint. */
+export const LAUNCH_EVIDENCE = Object.freeze(["tip", "prboard", "gates", "sweep", "status"]);
+/** Why no launch may be offered from these results: a `need` step that failed, or that this run did not read (a partial
+ *  `--only`); "" when all were read (#16207). The exit code comes too late for a reader of the act list. Pure. */
+export function launchGap(results, need = LAUNCH_EVIDENCE) {
+  const bad = need.filter((n) => results.some((r) => r.name === n && failed(r)));
+  const absent = need.filter((n) => !results.some((r) => r.name === n));
+  return [bad.length && `failed: ${bad.join(",")}`, absent.length && `not read: ${absent.join(",")}`].filter(Boolean).join("; ");
+}
+
 /** Print the deploy tip's check lines. Exit 0 with no line: green. Exit 1: one line per check that is not green, then
  *  `= tip HOLD …` when the read was complete, or `= tip unknown: …` when it was not. Injectable for tests. */
 export function tipReadMain({ request = api, log = console.log } = {}) {
@@ -282,7 +292,7 @@ export function routineActs(results, kind = "full") {
   if (kind === "full") {
     if (gone("sweep")) acts.push(`ready-sweep ${gone("sweep")}`);
     else if (lines("sweep", /^= ready-sweep: hold\b/).length) acts.push("launch nothing: ready-sweep reads a queue hold");
-    else if (tip === "unread") acts.push("launch nothing: the deploy tip is unread");
+    else if (launchGap(results)) acts.push(`launch nothing: admission unknown (${launchGap(results)})`);
     else if (tip === "hold") { const n = lines("sweep", /^LAUNCHABLE #\d+/).length; if (n) acts.push(`${n} issue(s) held by the tip above: orchestrator-brief §Launch precedence row 1 (a red: its fixer and nothing else; a building tip: wait)`); }
     else { const n = lines("sweep", /^LAUNCHABLE #\d+/).length; if (n) acts.push(`${n} launchable issue(s): launch per orchestrator-brief §Launch precedence, each logged with board-log.mjs --launch`); }
   }
@@ -329,11 +339,10 @@ export function codexActions(results) {
     : "1. bus #8679: no request to codex awaits an ACK");
   out.push(prs.size || gated.length ? `2. ${prs.size + gated.length} PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an \`orchestrator:\` PR comment or the Hand-off \`next:\`), adopt only by steward lease.md`
     : "2. PRs: nothing to act on");
-  const tip = tipState(results);
-  out.push(tip === "unread" ? "3. launch nothing: the deploy tip is unread"
+  const tip = tipState(results), gap = launchGap(results, codexSteps().map((s) => s.name));
+  out.push(gap ? `3. launch nothing: admission unknown (${gap})`
     : tip === "hold" ? `3. launch nothing: ${tipHoldLine(results)}`
     : hold ? "3. launch nothing: ready-sweep reads a queue hold"
-    : results.some((r) => r.name === "sweep" && failed(r)) ? "3. launch nothing: ready-sweep failed"
     : launch.length ? `3. ${launch.length} launchable issue(s): unattended launches off. For an authorized attended launch use \`${CODEX_LAUNCH} reserve\`, park, bind and deliver once. Verify before edits and pushes`
       : "3. launch: no launchable issue");
   out.push(needs.length ? `4. ${needs.length} Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact \`decision:\` line), else \`needs-decision\` + one comment`
