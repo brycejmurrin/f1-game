@@ -82,7 +82,7 @@ test("every Codex card renders with name, description and the card body as devel
 });
 
 test("no generated Cursor or Codex card keeps Claude-only wording (#16053)", () => {
-  const CLAUDE_ONLY = /\b(?:haiku|sonnet|opus|ToolSearch|maxTurns|WebFetch)\b|built-in Explore|CLAUDE\.md|\bline \d+: `export/gi;
+  const CLAUDE_ONLY = /\b(?:haiku|sonnet|opus|ToolSearch|maxTurns|WebFetch)\b|built-in Explore|CLAUDE\.md|`hooks:`\s+block above|\bline \d+: `export/gi;
   const cards = [...cursorOutputs(), ...plannedOutputs().map((o) => [o.rel, o.content])];
   const left = cards.flatMap(([rel, text]) => [...text.matchAll(CLAUDE_ONLY)].map((m) => `${rel}: ${m[0]}`));
   assert.deepEqual(left, [], "add the wording to HOST_WORDING in tools/gen/gen-cursor-agents.mjs");

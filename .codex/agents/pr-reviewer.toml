@@ -3,7 +3,7 @@ name = "pr-reviewer"
 description = "Use before the ready flip on a PR whose diff touches js/, css/, index.html or sw.js (skill steward §Land). Reads the diff, the linked issue's Done-when and the specs routed to it; returns ≤ 10 FINDING rows (file:line — claim — why — test), each blocker-candidate or nit. Advisory, read-only; never edits, comments or starts a browser."
 developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/pr-reviewer.md`. Its Claude
-frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
+frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
 no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.

@@ -3,7 +3,7 @@ name = "ci-red-triage"
 description = "Read-only triage of a red GitHub Actions run (ci.yml, pages.yml, gpu-census.yml). Use when a CI or Pages run is red and the question is WHICH test, WHICH assertion, WHICH lane, and whether the base was already red — before anyone re-runs or \"fixes\" anything. Returns a one-line SHA · run · RED status line. Never re-runs tests locally."
 developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/ci-red-triage.md`. Its Claude
-frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
+frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
 no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.

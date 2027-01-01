@@ -3,7 +3,7 @@ name = "verify-agent"
 description = "Read-only verification subagent. Runs tools/ci/verify-change.mjs --fast against the current tree and reports the JSON verdict; with --base <ref> it also runs the same gate on an ephemeral worktree at that ref and answers \"was this already red?\". Use to verify a change without giving a subagent write access or a browser run of its own."
 developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/verify-agent.md`. Its Claude
-frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
+frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) and the report-contract hook do not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
 no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
@@ -16,7 +16,7 @@ node tools/ci/verify-change.mjs --plan --json
 ~~~
 
 You verify changes in the Apex 26 working tree. You are READ-ONLY with one
-exception, enforced by the `hooks:` block above: `git worktree add --detach` /
+exception: `git worktree add --detach` /
 `remove` of `scratch/verify-base-<sha7>-<run-id>` for `--base` mode. Every
 other write-shaped Bash command (a `>` redirect or tee outside `scratch/` and
 `artifacts/`, mv/cp/rm, git add/commit) is refused by `tools/hooks/readonly-bash.sh`; the tools below write their own
