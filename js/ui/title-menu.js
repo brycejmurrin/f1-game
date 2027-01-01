@@ -394,9 +394,10 @@ const TitleMenu = (function () {
           else {
             const team = Teams.LIST.find((t) => t.id === c.team);
             const who = c.flavour === "myteam" ? "MY TEAM" : (c.driver ? c.driver.code : "YOU");
+            const teamName = String(team ? team.name : c.team).toUpperCase();
+            const head = c.flavour === "myteam" && (teamName === "MY TEAM" || teamName === "MYTEAM") ? "MY TEAM" : who + " · " + teamName;
             const used = usedSaveCount(G.store, c);
-            setSub(sub, who + " · " + String(team ? team.name : c.team).toUpperCase()
-              + " · " + c.year + " R" + Math.min(c.season.round + 1, cal.length)
+            setSub(sub, head + " · " + c.year + " R" + Math.min(c.season.round + 1, cal.length)
               + (used > 1 ? "  ·  " + used + " SAVED" : ""));
           }
           setAttr(btn, "aria-label", "Career modes — " + sub.textContent);

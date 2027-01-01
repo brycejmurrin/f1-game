@@ -474,10 +474,9 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center; gap: calc(var(--gap) / 3) var(--gap);
   padding: var(--gap);
-  /* --r-lg and --edge/--lift-2, the real tokens: this banner shipped square
-     and shadowless because it read --r-card and --shadow-sheet, two names
-     defined NOWHERE — the one alert that appears when the player is about to
-     lose progress rendered as the least-finished surface in the app. */
+  /* --r-lg and --edge/--lift-2, the real tokens: --r-card and --shadow-sheet
+     are defined NOWHERE, and reading them shipped this banner square and
+     shadowless. */
   border: 1px solid rgba(255, 209, 128, 0.72); border-radius: var(--r-lg);
   background: rgba(25, 18, 8, 0.96); color: #fff3d6;
   box-shadow: var(--edge), var(--lift-2);
@@ -495,17 +494,18 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
 body.in-race #save-warning,
 body:has(> dialog[open]) #save-warning,
 body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
-/* The words stack in the first column; the three buttons span both rows. */
-#save-warning strong { grid-column: 1; color: #ffd180; letter-spacing: var(--ls-2); }
-#save-warning-detail { grid-column: 1; min-width: 0; }
+/* The words stack in the first column; the buttons span both rows. Words name their row, or grid seats the buttons first. */
+#save-warning strong, #ctx-lost-notice strong { grid-area: 1 / 1; color: #ffd180; letter-spacing: var(--ls-2); }
+#save-warning-detail, #ctx-lost-notice span { grid-area: 2 / 1; min-width: 0; }
+#save-warning button, #ctx-lost-notice button { grid-row: 1 / span 2; }
 /* --tap, the house comfort floor (44 px, 52 on touch) — not --tap-min, the
    24 px WCAG minimum: these are the only way to keep a session's progress. */
 #save-warning button {
   min-height: var(--tap); padding: 0 var(--gap); border: 1px solid var(--plate-line);
   border-radius: var(--r-pill); background: var(--plate-hover); color: var(--ink-on-accent);
   font: inherit; font-weight: 800;
-  grid-row: 1 / span 2;
 }
+#ctx-lost-notice { align-items: center; grid-template-columns: minmax(0, 1fr) auto auto; zoom: normal; z-index: var(--z-save-warning); }
 /* DISMISSED: the banner folds to its own toggle (#save-dismiss, now reading
    NOT SAVING, aria-expanded=false) in the same top-centre spot, so the warning
    and the way back to RETRY / EXPORT stay one tap away without the full bar. */

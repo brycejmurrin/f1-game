@@ -87,6 +87,26 @@ function initScript([kinds]) {
     for (const n of ["uniform1fv", "uniform2fv", "uniform3fv", "uniform4fv"]) scan(n, 1);
     for (const n of ["uniformMatrix3fv", "uniformMatrix4fv"]) scan(n, 2);
   }
+  // WebGPU promises the renderer awaits. A shader warm holds the game until each one settles, so a stuck warm is named by
+  // what is still here (gpuPending, #16190). Counts and labels only. A rejection
+  // nobody handles counts here (`reasons`) and no longer raises a page error.
+  const G = L.gpu = { open: new Map(), n: 0, settled: 0, rejected: 0, reasons: {}, slowest: [0, ""], device: null, lost: null };
+  const track = (proto, name, label) => {
+    const f = proto && proto[name]; if (!f) return;
+    proto[name] = function (...a) {
+      const r = f.apply(this, a), id = ++G.n, at = performance.now(), by = name === "getCompilationInfo" && /_reportShaderDiagnostics/.test(new Error().stack) ? " (three, after a failed pipeline)" : "",
+        what = name + by + (label ? " " + label(a) : "");
+      if (label && !G.device) { G.device = this; this.lost.then((i) => { G.lost = String(i.reason) + ": " + String(i.message).slice(0, 200); }); }
+      G.open.set(id, { what, at });
+      const done = (ok, why) => { G.open.delete(id); G.settled++; if (!ok) { G.rejected++; const k = name + ": " + String((why && why.message) || why).slice(0, 300); G.reasons[k] = (G.reasons[k] || 0) + 1; } const ms = Math.round(performance.now() - at); if (ms > G.slowest[0]) G.slowest = [ms, what]; };
+      r.then(() => done(true), (e) => done(false, e));
+      return r;
+    };
+  };
+  const D = window.GPUDevice && window.GPUDevice.prototype, lab = (a) => String((a[0] && a[0].label) || "").slice(0, 80);
+  track(D, "createRenderPipelineAsync", lab); track(D, "createComputePipelineAsync", lab); track(D, "popErrorScope");
+  track(window.GPUQueue && window.GPUQueue.prototype, "onSubmittedWorkDone");
+  track(window.GPUShaderModule && window.GPUShaderModule.prototype, "getCompilationInfo");
   const gc = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (t, ...r) {
     const c = gc.call(this, t, ...r);
@@ -117,6 +137,22 @@ export const readState = () => {
     try { const w = Log.records({ ns: "gfx", level: "warn" }).map((x) => String(x.msg)).filter((x) => /WebGPU|WebGL2|GPU error/.test(x)); if (w.length) out.gfxWarn = w[w.length - 1].slice(0, 300); } catch (_) { /* no Log */ }
   }
   try { out.gpuErrors = window.GLX && GLX.gpuErrors ? GLX.gpuErrors() : undefined; } catch (_) { /* no GLX */ }
+  return out;
+};
+
+// What a stuck shader warm waits on (#16190): the renderer's own warm record and stage, and the WebGPU promises still open,
+// oldest first. `queueAnswers` says whether the same device still finishes new work: false is a wedged GPU process.
+export const warmDiag = async () => {
+  const out = {}, G = window.__lrm.gpu, now = performance.now();
+  try { out.stage = GLX.warmStage ? GLX.warmStage() : null; out.queued = GLX.warmQueued ? GLX.warmQueued() : null; } catch (e) { out.stage = String(e); }
+  try { out.warm = GLX.__tlx.memState().warm; } catch (e) { out.warm = String(e); }
+  try { out.gpuErrors = GLX.gpuErrors(); } catch (_) { /* no GLX */ }
+  try { out.gfxLog = Log.records({ ns: "gfx" }).slice(-8).map((r) => String(r.msg).slice(0, 240)); } catch (_) { /* no Log */ }
+  if (!G) return out;
+  out.gpu = { calls: G.n, settled: G.settled, rejected: G.rejected, reasons: G.reasons, slowest: G.slowest, lost: G.lost, open: G.open.size,
+    oldest: [...G.open.values()].slice(0, 12).map((x) => [x.what, Math.round(now - x.at)]) };
+  if (G.device) out.queueAnswers = await Promise.race([G.device.queue.onSubmittedWorkDone().then(() => true, (e) => String(e)), new Promise((r) => setTimeout(r, 3000, false))]);
+  if (out.gpu) out.gpu.openAfterProbe = G.open.size - (out.queueAnswers === false ? 1 : 0);   // fewer than `open`: the late answers were waiting for device traffic
   return out;
 };
 
@@ -258,8 +294,10 @@ async function main() {
     } catch (e) { r.verdict = e && e.timedOut ? "timeout" : "fail"; r.error = String(e && e.message || e).slice(0, 400); }
     clearTimeout(timer);
     if (r.verdict === "timeout" || r.verdict === "fail") { r.diag = await diag(page); console.log("= diag " + name + " " + JSON.stringify(r.diag).slice(0, 1500)); }
+    if (wantApi) {   // a finished row says so too: failed pipelines and slow answers are evidence either way
+      r.warm = await Promise.race([page.evaluate(warmDiag), sleep(8000).then(() => ({ blocked: true }))]).catch((e) => ({ err: String(e) })); console.log("= warm " + name + " " + JSON.stringify(r.warm).slice(0, 6000)); }
     r.ms = Date.now() - t0;
-    { const { diag: _d, ...pub } = r; console.log("= result " + name + " " + JSON.stringify(pub).slice(0, 3500)); }
+    { const { diag: _d, warm: _w, ...pub } = r; console.log("= result " + name + " " + JSON.stringify(pub).slice(0, 3500)); }
     console.log("= row " + name + " " + r.verdict + (r.error ? " " + r.error : ""));
     save();
     if (r.verdict === "fail" || r.verdict === "timeout") {

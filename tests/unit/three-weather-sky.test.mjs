@@ -184,6 +184,42 @@ for (const vol of [false, true]) test(`weather sky builds for both backends, vol
   }
 });
 
+test("regional sky optics separate dry dust, high terrain and low-sun showers", (t) => {
+  const nodes = [];
+  const tsl = { ...THREE.TSL, uniform(value) {
+    const u = THREE.TSL.uniform(value);
+    nodes.push(u);
+    return u;
+  } };
+  const dome = sky(THREE, tsl, { weatherStyle: true, chunks: chunks(THREE, tsl) });
+  t.after(() => dome.dispose());
+  const G = { clamp: (v, a, b) => Math.min(b, Math.max(a, v)) };
+  const { weatherStyle: resolve } = globalThis.TLXUtil.createWeather(G);
+  function view(id, weather = {}, height = 0) {
+    G.track = { def: { id }, n: 2, py: [0, height] };
+    G.frameSky = { cloud: 0.44, sunDir: [0.96, 0.28, 0], ...weather };
+    dome.update({ ...G.frameSky, weatherStyle: resolve() });
+  }
+  view("bahrain", { stratus: 1 });
+  const v = nodes.find(({ value: a }) => a?.isVector3 && a.x === 1 && a.y === 0 && a.z === 0).value;
+  const off = () => assert.deepEqual(v.toArray(), [0, 0, 0]);
+  view("qatar");
+  assert.ok(v.x > 0 && v.x < 1);
+  view("singapore", { stratus: 1 }); off();
+  view("fuji", {}, 70);
+  assert.ok(v.y > 0.5 && !v.x);
+  view("redbull", {}, 60);
+  assert.ok(v.y > 0.5);
+  view("fuji"); off();
+  view("sepang", { rainBand: 0.6 });
+  assert.ok(v.z > 0.9 && !v.x && !v.y);
+  for (const change of [{ stars: 1 }, { sunDir: [0, 1, 0] }, { stormFront: 1 }, { fogBank: 1 }]) {
+    view("sepang", { rainBand: 0.6, ...change }); off();
+  }
+  view("bahrain", { rainBand: 1, stormFront: 1 }); off();
+  dome.update({ cloud: 0.5 }); off();
+});
+
 test("every circuit has a distinct downpour palette at each time and resets on clearing", () => {
   const G = { clamp: (x, a, b) => Math.max(a, Math.min(x, b)), frameSky: {} };
   const { weatherStyle } = globalThis.TLXUtil.createWeather(G);

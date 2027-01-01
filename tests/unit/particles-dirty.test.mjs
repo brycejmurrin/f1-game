@@ -825,3 +825,27 @@ test("a continuous sky fade preserves the rain stream's 30 Hz upload budget", ()
   }
   assert.deepEqual(uploads.map(u => u.dirty), [true, false, false, true, false]);
 });
+
+test("an older plume follows the rain wind while smoke and sheltered spray stay put", () => {
+  function run(wx, rate = 1, smoke = false) {
+    const uploads = [], x = [];
+    const pool = make(uploads, { on: true, wx, wz: 0 }, { random: () => 0.5 });
+    pool.rainSeed(false);
+    pool.rainShow(true);
+    (smoke ? pool.tyreSmoke : pool.spray)(0, 1, 10, 0, 0, 1, 1);
+    for (let i = 0; i < 4; i++) {
+      pool.rainUpdate(0.1, [0, 0, 0], rate);
+      pool.update(0.1);
+      uploads.length = 0;
+      pool.draw();
+      const spray = uploads.find(u => !u.additive && !u.stream && u.floats);
+      if (spray) x.push(spray.data[2]);
+    }
+    assert.equal(x.length, 4);
+    return x;
+  }
+  const left = run(-4), right = run(4);
+  assert.ok(right[0] > left[0] && right[3] - left[3] > 4 * (right[0] - left[0]));
+  assert.deepEqual(run(-4, 0), run(4, 0));
+  assert.deepEqual(run(-4, 1, true), run(4, 1, true));
+});

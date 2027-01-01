@@ -1,5 +1,5 @@
 /* Apex 26 — PARC FERMÉ beat (ceremony plan slice 3 / #4069).
- * Park poses / pit subject, aimed orbit (or one frozen park pose on mobile /
+ * Park poses on the parked car, aimed orbit (or one frozen park pose on mobile /
  * PerfGov.tier() >= 2), dim "PARC FERMÉ" caption, wall timer + SKIP.
  *
  * RaceCeremony (slice 1 / #4067) owns phase transitions and calls this module
@@ -42,8 +42,8 @@ var ParcFerme = (function () {
   }
 
   /**
-   * Pure: world anchor for the park orbit. The pit-box sample for a subject in
-   * the pit window; otherwise where the subject stands. Fills `out`/`scratch` if given (#11574 H8).
+   * Pure: world anchor for the park orbit: where the subject stands. Nothing drives the car to its pit box before this
+   * beat, so aiming at the box framed empty road (#5557, #16215). Fills `out`/`scratch` if given (#11574 H8).
    */
   function parkAnchor(G, car, out, scratch) {
     const c = car || pitSubject(G);
@@ -52,19 +52,7 @@ var ParcFerme = (function () {
     const anchor = scratch || { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     let x = c.px, y = c.py || 0, z = c.pz;
     if (track && typeof Tracks !== "undefined" && Tracks.sample) {
-      let s = c.s;
-      const L = track.total;
-      // The pit-box arc only for a car that IS in the pit window: nothing moves
-      // the car there, so mid-circuit the orbit framed an empty box (#5557).
-      if (L > 0 && s != null && typeof PitGeom !== "undefined" && PitGeom.zoneOf) {
-        // The pit window is fixed for the beat. zoneOf builds a new object on each call.
-        if (anchor.zoneTrack !== track) {
-          anchor.zone = PitGeom.zoneOf(track);
-          anchor.zoneTrack = track;
-        }
-        const zz = anchor.zone;
-        if (zz && zz.sBox != null && PitGeom.inWindow(zz, s, L)) s = zz.sBox;
-      }
+      const s = c.s;
       if (s != null) {
         Tracks.sample(track, s, anchor);
         const lat = (c.x != null ? c.x : 0);
@@ -97,6 +85,9 @@ var ParcFerme = (function () {
     return o;
   }
 
+  function beat(t, a, b, c, d) {
+    return M4.smoothstep((t-a)/(b-a)) - M4.smoothstep((t-c)/(d-c));
+  }
   function create(G) {
     Log.info("game", "ParcFerme.create");
     let phase = "idle";   // idle | parcFerme | done
@@ -105,9 +96,96 @@ var ParcFerme = (function () {
     let subjectCar = null;
     let /** @type {null | (() => void)} */ skipFn = null;
     const anchorOut = { x: 0, y: 0, z: 0, car: null };
-    const sampleScratch = { bank: { dy: 0, roll: 0 }, zoneTrack: null, zone: null,
-      p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const sampleScratch = { bank: { dy: 0, roll: 0 }, p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const poseScratch = { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
+
+    // The field is stationary during this beat. Reserve the whole swept
+    // footprint once, using the same grounded car frame as the renderer.
+    let rig, backend, side = 0, attempted = false;
+    const kit = { roughness: .74, metalness: .06, doubleSided: true };
+    const pair = ["chief", null].map(radio => ({
+      radio, feet: new Float32Array(6), door: 1, hipLean: 0,
+      prop: "none", perform: true, relax: 1, walkDistance: 0,
+    }));
+    function release() {
+      if (rig && backend === G.gfx) GarageCrewMotion.free(rig, backend);
+      rig = backend = null;
+      side = 0;
+      attempted = false;
+    }
+    function clear(car, base, road, sign) {
+      // The car can stop at any heading: measure its flank across the road, not along its own axis.
+      const across = base[0]*road.r[0] + base[2]*road.r[2];
+      if (!(Math.abs(car.x + sign*1.96*across) + .83 < road.hw)) return false;
+      for (const other of G.cars || []) {
+        if (other === car || !other) continue;
+        const dx = other.px - base[12] - sign*1.96*base[0];
+        const dz = other.pz - base[14] - sign*1.96*base[2];
+        if (!(dx*dx + dz*dz > 4.1*4.1)) return false;
+      }
+      return true;
+    }
+    function drawCrew(car, base, road) {
+      if (!live() || car !== subjectCar || !car.team || car.retired || car.pitState === "box") return;
+      const g = G.gfx;
+      if (!g?.createMesh || !g.freeMesh || g.ctxLost?.()) return;
+      if (!attempted) {
+        attempted = true;
+        const eye = G.dbgCam.eye;
+        const near = (eye[0]-base[12])*base[0] + (eye[2]-base[14])*base[2] < 0 ? -1 : 1;
+        side = clear(car, base, road, near) ? near : clear(car, base, road, -near) ? -near : 0;
+        if (!side) return;
+        backend = g;
+        try {
+          rig = GarageCrewMotion.create(g, car.team.color, car.team.color2, GarageCrew.helmet, "choreo");
+        } catch (err) {
+          Log.warn("game", "Parc fermé crew unavailable", err);
+          return;
+        }
+      }
+      if (!rig || backend !== g) return;
+      const podium = car.finPos > 0 && car.finPos <= 3;
+      const still = frozen || TitleFx.mode() === "reduce";   // the player's REDUCE MOTION choice, else the OS
+      const t = still ? (podium ? 1.48 : 2) : age;
+      const press = podium ? beat(t,2.35,3.13,4.46,5.3) : 0;
+      rig.parent = base;
+      try {
+        for (let i = 0; i < 2; i++) {
+          const a = pair[i], dir = i ? -1 : 1, toward = -side*dir;
+          const u = t - i*.16;
+          const greet = podium ? beat(u,.54,1.18,1.6,2.19) : 0;
+          const cheer = podium ? beat(u,5.47,6.15,7.03,7.83) : 0;
+          const point = podium ? 0 : beat(u,1.31,2.28,3.19,4.24);
+          const watch = beat(u,.15,1,4.66,5.69);
+          const listen = i ? 0 : beat(u,podium ? 6.51 : 4.29,podium ? 6.92 : 4.83,podium ? 7.33 : 5.74,podium ? 7.91 : 6.33);
+          // One foot moves at a time. On release retrace the same two plants.
+          const front = M4.smoothstep(2*press), rear = M4.smoothstep(2*press-1);
+          const stride = .22*(front+rear)/2;
+          for (let j = 0; j < 2; j++) {
+            const f = j ? rear : front;
+            a.feet[j*3] = j ? -.19 : .19;
+            a.feet[j*3+1] = .08 + .18*f*(1-f);
+            a.feet[j*3+2] = .22*f-stride + (j ? -.048 : .048);
+          }
+          a.seconds = t;
+          a.calm = still;
+          a.transfer = .15*press + .018*(front-rear);
+          a.crouch = .024*press + .047*beat(u,.31,.52,.57,.87)*(podium ? 1 : 0);
+          a.lean = .05 + .102*press + .038*point;
+          a.turn = toward*(.8 - .77*watch) + .26*press;
+          a.nod = .07 - .24*greet + .08*press - .16*cheer + .14*beat(u,2.98,3.31,3.4,3.78);
+          a.ear = -toward;
+          a.listen = listen;
+          a.signalArm = press ? -1 : toward;
+          a.handY = .86 + .80*greet + .52*press + .99*cheer + (i ? .21 : .49)*point;
+          a.reach = .075 + .399*greet + .33*press + .22*cheer + .21*Math.sin(Math.PI*cheer) + .36*point;
+          a.relax = Math.min(1, 3*(press+greet+cheer+point));
+          a.open = greet + press + point;
+          a.palmWidth = .22 + .14*press;
+          GarageCrewMotion.draw(rig, g, side*1.96, -dir*(.51-stride), i*Math.PI, a, i, kit);
+        }
+      } finally { rig.parent = null; }
+    }
 
     function live() { return phase === "parcFerme"; }
 
@@ -128,6 +206,7 @@ var ParcFerme = (function () {
       const cam = G.dbgCam && G.dbgCam._parcFerme ? G.dbgCam
         : { eye: [0, 0, 0], target: [0, 0, 0], fov: 52, far: 6000, _parcFerme: true, _resultsCam: false };
       for (let i = 0; i < 3; i++) { cam.eye[i] = pose.eye[i]; cam.target[i] = pose.target[i]; }
+      cam.drawPark = drawCrew;
       cam.fov = pose.fov || 52;
       G.dbgCam = cam;
     }
@@ -186,6 +265,7 @@ var ParcFerme = (function () {
 
     function finish(reason) {
       if (phase !== "parcFerme") return false;
+      release();
       phase = "done";
       age = PARC_S;
       showHost(false);
@@ -198,13 +278,17 @@ var ParcFerme = (function () {
 
     function start(opts) {
       const o = opts || {};
+      release();
       subjectCar = pitSubject(G, o.subject || o.car || null);
       frozen = o.frozen != null ? !!o.frozen : frozenPath(G);
       skipFn = typeof o.onSkip === "function" ? o.onSkip : () => skip();
       phase = "parcFerme";
       age = 0; orbitYaw = 0;
-      sampleScratch.zoneTrack = null;
       showHost(true);
+      // Start from the road's heading (this sample fills t). The 131° sweep then stays on one side of the car, the
+      // crew's; the still view sits at three-quarters, where neither of them hides the other.
+      poseNow();
+      orbitYaw = Math.atan2(sampleScratch.t[0], sampleScratch.t[2]) + (frozen ? 0.9 : 0.43);
       const pose = poseNow();
       if (pose) publish(pose);
       // Frozen path: one static park pose (or keep prior dbgCam if pose failed).
@@ -230,11 +314,11 @@ var ParcFerme = (function () {
     }
 
     function reset() {
+      release();
       phase = "idle";
       age = 0; orbitYaw = 0;
       frozen = false; subjectCar = null; skipFn = null;
       anchorOut.car = null;
-      sampleScratch.zoneTrack = sampleScratch.zone = null;
       showHost(false);
       clearCam();
     }
