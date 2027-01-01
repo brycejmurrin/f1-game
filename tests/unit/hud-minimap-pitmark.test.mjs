@@ -508,3 +508,27 @@ test("an unchanged flag rebuilds no bitmap between ticks; a new flag or a new ou
   h.map.invalidate(); h.tick(3, 0);
   assert.equal(h.canvases.length, n + 4, "a new circuit redraws the outline and the flag on it");
 });
+
+test("WATCH hides the map in three states: none of them draws, and leaving one draws afresh (#16369)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8"));
+  const sel = "body:is(.bc-on, .watch-controls-on, [data-spectator]) #hud > :not(#bc-tower, #bc-pip),";
+  assert.equal(rules.find((r) => r.selector.startsWith(sel))?.decls.get("display"), "none !important", "the sheet still hides #minimap in exactly these states");
+  const h = minimap(), body = h.sb.document.body, on = new Set();
+  body.classList.contains = (c) => on.has(c);
+  h.map.draw();
+  assert.ok(h.targetLog.length > 0, "a visible map draws");
+  let reads = 0;
+  Object.defineProperty(h.G.els.minimap, "clientWidth", { get: () => { reads++; return 140; } });
+  for (const [name, enter, leave] of [
+    ["bc-on", () => on.add("bc-on"), () => on.delete("bc-on")],
+    ["watch-controls-on", () => on.add("watch-controls-on"), () => on.delete("watch-controls-on")],
+    ["data-spectator", () => { body.dataset.spectator = "watch"; }, () => { delete body.dataset.spectator; }],
+  ]) {
+    h.targetLog.length = 0; reads = 0;
+    enter(); h.map.draw(); h.map.draw();
+    assert.equal(h.targetLog.length, 0, `${name}: no canvas calls`);
+    leave(); h.map.draw();
+    assert.ok(h.targetLog.some((e) => e[0] === "drawImage"), `${name}: the first tick after it draws`);
+    assert.ok(reads > 0, `${name}: …from a fresh measurement`);
+  }
+});
