@@ -910,17 +910,21 @@ test("grouped Home holds every door once in the groups' order, and turning it of
   }
 });
 
-/** The shipped #home-grouped-css tag as an object that records what it would fetch, plus the script beside it. */
+/** The shipped #home-grouped-css tag as an element stub, plus the script beside it. Tags put in the page go to `placed`. */
 const headHome = () => /<link id="home-grouped-css"([^>]*)>\s*<script>([\s\S]*?)<\/script>/.exec(read("index.html"));
 const tagAttrs = (tag) => Object.fromEntries([...tag.matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-function homeSheet() {
-  const attrs = tagAttrs(headHome()[1]);
-  const fetched = [];
-  const load = () => { if ((attrs.rel === "stylesheet" || attrs.as) && attrs.media === "all") fetched.push(attrs.href); };
-  const link = { sheet: null, onload: null, onerror: null, remove() { link.removed = true; }, removeAttribute(k) { if (k in attrs) { delete attrs[k]; load(); } } };
-  for (const k of ["rel", "media"]) Object.defineProperty(link, k, { get: () => attrs[k], set: (v) => { const was = attrs[k]; attrs[k] = v; if (was !== v) load(); } });
-  Object.defineProperty(link, "outerHTML", { get: () => `<link id="home-grouped-css"${Object.entries(attrs).map(([k, v]) => ` ${k}="${v}"`).join("")}>` });
-  return { link, attrs, fetched };
+function homeSheet(nodes = {}) {
+  const placed = [];
+  const make = (attrs) => {
+    const link = { attrs, sheet: null, onload: null, onerror: null,
+      remove() { link.removed = true; }, removeAttribute(k) { delete attrs[k]; }, cloneNode: () => make({ ...attrs }),
+      replaceWith(next) { nodes["home-grouped-css"] = next; placed.push({ ...next.attrs }); } };
+    for (const k of ["rel", "media"]) Object.defineProperty(link, k, { get: () => attrs[k], set: (v) => { attrs[k] = v; } });
+    Object.defineProperty(link, "outerHTML", { get: () => `<link id="home-grouped-css"${Object.entries(attrs).map(([k, v]) => ` ${k}="${v}"`).join("")}>` });
+    return link;
+  };
+  const link = nodes["home-grouped-css"] = make(tagAttrs(headHome()[1]));
+  return { link, attrs: link.attrs, placed };
 }
 
 test("the grouped sheet costs a Standard player nothing, and a saved Grouped choice writes it before first paint (#16462)", () => {
@@ -947,20 +951,20 @@ test("the grouped sheet costs a Standard player nothing, and a saved Grouped cho
 });
 
 test("a live change loads the grouped sheet before any door moves, and a failed load leaves Home standard (#16462)", () => {
-  const home = shellHome(), before = home.shape(), { link, attrs, fetched } = homeSheet(), warned = [];
-  home.nodes["home-grouped-css"] = link;
+  const home = shellHome(), before = home.shape(), { attrs, placed } = homeSheet(home.nodes), warned = [];
+  const tag = () => home.nodes["home-grouped-css"], grouped = () => home.menu.dataset.homeMenu === "grouped";
   let choice = "classic";
   const TitleMenu = titleMenuIn({ AppearanceStudio: { homeMenu: () => choice }, Log: { warn: (...a) => warned.push(a) } });
   const notify = TitleMenu.watchHomeMenu(home.doc), pick = (v) => { choice = v; notify({ key: "homeMenu" }); };
-  const grouped = () => home.menu.dataset.homeMenu === "grouped";
-  pick("classic"); assert.equal(fetched.length, 0, "Standard fetches nothing");
+  pick("classic"); assert.deepEqual(placed, [], "Standard fetches nothing");
   pick("grouped"); pick("grouped");
-  assert.deepEqual([fetched.length, attrs.rel, grouped()], [1, "stylesheet", false], "one fetch, doors still");
-  link.sheet = { cssRules: [] }; link.onerror(); assert.deepEqual(home.shape(), before); assert.equal(warned.length, 1);
-  pick("grouped"); assert.deepEqual([fetched.length, grouped()], [2, false], "the next change tries again");
-  pick("classic"); link.sheet = { cssRules: [{}] }; link.onload();
+  assert.deepEqual(placed, [{ rel: "stylesheet", media: "all", href: attrs.href }], "one fetch, by a tag that is complete when it goes in");
+  assert.equal(grouped(), false, "the doors wait for it");
+  tag().sheet = { cssRules: [] }; tag().onerror(); assert.deepEqual(home.shape(), before); assert.equal(warned.length, 1);
+  pick("grouped"); assert.deepEqual([placed.length, grouped()], [2, false], "the next change tries again");
+  pick("classic"); tag().sheet = { cssRules: [{}] }; tag().onload();
   assert.deepEqual(home.shape(), before, "turned off while loading: nothing moves");
-  pick("grouped"); assert.deepEqual([fetched.length, grouped()], [2, true], "loaded once, used again");
+  pick("grouped"); assert.deepEqual([placed.length, grouped()], [2, true], "loaded once, used again");
 });
 
 test("the shell's pre-paint script builds the same grouped Home as TitleMenu, and only when it is chosen (#16462)", () => {

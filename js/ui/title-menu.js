@@ -95,15 +95,17 @@ const TitleMenu = (function () {
     if (!link) return false;
     try { if (link.sheet.cssRules.length) return true; } catch (_) { /* no sheet yet; Chromium gives a failed load an empty one */ }
     if (link.onload) return false;   // in flight
+    // A fresh tag, complete before it goes in: one load, no half-changed preload, and a retry fetches again.
+    const sheet = link.cloneNode(false);
+    sheet.removeAttribute("as");
+    sheet.media = "all";
+    sheet.rel = "stylesheet";
     const done = (ok) => () => {
-      link.onload = link.onerror = null;
+      sheet.onload = sheet.onerror = null;
       if (ok) ready(); else Log.warn("ui", "the grouped Home stylesheet did not load");
     };
-    link.onload = done(true); link.onerror = done(false);
-    link.removeAttribute("as");
-    link.media = "all";
-    link.rel = "preload";   // after a failure the tag already reads stylesheet: only a change fetches
-    link.rel = "stylesheet";
+    sheet.onload = done(true); sheet.onerror = done(false);
+    link.replaceWith(sheet);
     return false;
   }
 

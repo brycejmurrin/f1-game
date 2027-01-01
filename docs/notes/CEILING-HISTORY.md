@@ -2,7 +2,7 @@
 
 ## 2027-01-01 — PR #16608 (claude/grouped-home-16462): optional grouped Home menu (#16462)
 
-`(tree) eagerCodeBytes` 4192103 → **4195421** (+3318). Inside the 5,000 B absorb (D-036): the door moves and their finger-down guard in `js/ui/title-menu.js`, the setting in `js/ui/appearance-studio.js` and its backup row in `js/ui/settings-export.js`, and the two scripts in `index.html` that load `css/home-grouped.css` and arrange Home before first paint. The blocking CSS ceiling did not move: that sheet loads only when Grouped is on.
+`(tree) eagerCodeBytes` 4192103 → **4195468** (+3365). Inside the 5,000 B absorb (D-036): the door moves and their finger-down guard in `js/ui/title-menu.js`, the setting in `js/ui/appearance-studio.js` and its backup row in `js/ui/settings-export.js`, and the two scripts in `index.html` that load `css/home-grouped.css` and arrange Home before first paint. The blocking CSS ceiling did not move: that sheet loads only when Grouped is on.
 Fragment: `ratchets.d/claude--grouped-home-16462.json`.
 
 ## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE, 4-tap floor, chip wrap
