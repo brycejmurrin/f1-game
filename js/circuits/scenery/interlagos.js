@@ -895,7 +895,8 @@
               // Long horizontal concrete brises over recessed blue-green
               // ribbons on the climb. The second block turns its loggias
               // around the corner and carries a tall ochre stair core.
-              const glass = subida ? [0.21, 0.34, 0.39] : [0.25, 0.33, 0.43];
+              // At night the ribbons are lit, as on the towers around them.
+              const glass = api.night ? LIT_WIN : subida ? [0.21, 0.34, 0.39] : [0.25, 0.33, 0.43];
               for (let y = 8; y < h - 4; y += 7.5) {
                 stage._mat = MAT.GLASS;
                 addBox(stage, at(edge + 0.08, y, -width * 0.08),

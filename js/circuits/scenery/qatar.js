@@ -69,22 +69,20 @@
         addBox(out, c, [0.22, h, w], panel, b);
         for (const dz of [-w * 0.4, w * 0.4])
           addCyl(out, vadd(a.c, a.t, dz), 0.16, lift - h * 0.4, STEEL, 4, b);
-        // Emboss the strokes directly in the solid board. Its face at
-        // 0.11 m closes the unneeded back of each shallow relief.
-        const face = vadd(c, a.r, -side * 0.109);
-        const plane = [a.u, a.r.map(v => -side * v), a.t];
-        const stroke = (dz, dy, len, tall) => {
-          const centre = vadd(vadd(face, a.t, dz * w), a.u, dy * h);
-          addPyramid(out, centre, [h * tall, 0.08, w * len], ink, plane);
-        };
-        stroke(0, -0.10, 0.86, 0.11);
+        // Baseline stroke — the connecting rasm, proud of the panel face. Each
+        // stroke's back is sunk in the board, where the hidden-face pass drops it.
+        const face = vadd(c, a.r, -side * 0.13);
+        addBox(out, vadd(face, a.u, -h * 0.10), [0.12, h * 0.11, w * 0.86], ink, b);
+        // Ascenders (alif / lam / kaf) — a few tall strokes, uneven spacing.
         const asc = [0.40, 0.26, 0.05, -0.22, -0.36];
         for (let i = 0; i < asc.length; i++) {
-          const tall = Math.min(0.53, 0.30 + hash(k * 3.1 + i * 7.7) * 0.34);
-          stroke(asc[i], tall * 0.5 - 0.04, 0.035, tall);
+          const tall = 0.30 + hash(k * 3.1 + i * 7.7) * 0.34;
+          addBox(out, vadd(vadd(face, a.t, asc[i] * w), a.u, h * (tall * 0.5 - 0.04)),
+                 [0.12, h * tall, w * 0.035], ink, b);
         }
         for (const [dz, dy] of [[0.33, 0.24], [0.12, 0.26], [-0.05, -0.28], [-0.30, 0.22]])
-          stroke(dz, dy, 0.030, 0.09);
+          addBox(out, vadd(vadd(face, a.t, dz * w), a.u, h * dy),
+                 [0.12, h * 0.09, w * 0.030], ink, b);
       };
       const qatarStand = (id, s, side, gap, len, shell, crowd, required, main) => {
         const depth = 15, h = 18;
@@ -100,15 +98,11 @@
             const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
             const maroon = [0.52, 0.06, 0.18];
             addBox(stage, at(0, 2, 0), [depth, 4, len], shell, b);
-            for (const z of [-18, 18]) {
-              addBox(stage, at(7.48, 1.92, z), [0.34, 2.62, 31.6], STEEL, b);
-            }
+            addBox(stage, at(7.48, 1.92, 0), [0.34, 2.62, 67.6], STEEL, b);
             for (let i = 0; i < 4; i++) {
               const back = -7.35 + i * 0.1, edge = 6.8 - i * 3.1;
               addBox(stage, at((edge + back) / 2, 5.25 + i * 2.5, 0),
                 [edge - back, 2.5, len - 1.2 - i * 0.3], i % 2 ? maroon : crowd, b);
-              addPrism(stage, at(edge - 0.02, 6.12 + i * 2.5, 0),
-                [0.36, 0.18, len - 2.6], shell, [a.u, a.r, a.t]);
             }
             const pitch = Math.hypot(3.1, 2.5);
             const run = a.r.map((v, j) => (3.1 * v - 2.5 * a.u[j]) / pitch);
@@ -244,8 +238,8 @@
           const railLen = PIT_LEN * 0.68;
           addBox(stage, front(12.7, 8.15), [0.18, 1.0, railLen], WIN_COOL, b);
           addBox(stage, front(13.28, 8.15), [0.34, 0.2, railLen + 0.6], maroon, b);
-          for (let j = -7; j <= 7; j++) {
-            addBox(stage, vadd(front(12.73, 8.15), a.t, j * railLen / 14),
+          for (let j = -5; j <= 5; j += 2) {
+            addBox(stage, vadd(front(12.73, 8.15), a.t, j * railLen / 10),
               [0.28, 1.14, 0.38], STEEL, b);
           }
           for (let i = -2; i <= 2; i++) {
@@ -254,18 +248,16 @@
             const dz = i * 70;
             addBox(stage, vadd(front(7.84, 8.27), a.t, dz), [0.94, 3.8, 31], WIN_COOL, b);
             // Folded sun fins. Their open backs sit in the suite face at 8.74 m.
-            for (const rib of [-7.75, 0, 7.75]) {
+            for (const rib of [-5.2, 5.2]) {
               addPrism(stage, vadd(front(7.83, 8.72), a.t, dz + rib),
                 [0.54, 0.14, 3.76], WHITE, [a.t, outward, a.u]);
             }
             const pod = vadd(vadd(a.c, a.u, 13.5), a.t, dz);
             addBox(stage, pod, [9, 3.0, 14], WHITE, b);
             addBox(stage, vadd(pod, a.u, 0.1), [9.24, 2, 14.24], WIN_WARM, b);
-            // Paired frames span both long faces. The canopy projects over
+            // One frame spans both long faces. The canopy projects over
             // the trackside balcony and carries a narrow maroon fascia.
-            for (const rib of [-2.3, 2.3]) {
-              addBox(stage, vadd(vadd(pod, a.t, rib), a.u, 0.1), [9.5, 2.18, 0.38], STEEL, b);
-            }
+            addBox(stage, vadd(pod, a.u, 0.1), [9.5, 2.18, 0.5], STEEL, b);
             addBox(stage, vadd(front(15.15, 0.55), a.t, dz), [11.2, 0.42, 16], WHITE, b);
             addBox(stage, vadd(front(15.02, 6.15), a.t, dz), [0.16, 0.32, 16.14], maroon, b);
           }
@@ -280,14 +272,11 @@
             addBox(stage, vadd(rcBase, a.u, h), [13.36, 0.44, 13.36], WHITE, b);
           }
           const control = vadd(rcBase, a.u, 22);
-          for (const rib of [-2, 2]) {
-            addBox(stage, vadd(control, a.t, rib), [12.74, 9.84, 0.32], STEEL, b);
-            addBox(stage, vadd(control, a.r, rib), [0.32, 9.72, 12.74], STEEL, b);
-          }
+          addBox(stage, control, [12.74, 9.84, 0.4], STEEL, b);
+          addBox(stage, control, [0.4, 9.72, 12.74], STEEL, b);
           addBox(stage, vadd(rcBase, a.u, 28.32), [14, 0.7, 14], WHITE, b);
           addBox(stage, vadd(rcBase, a.u, 28.71), [13.8, 0.26, 13.8], maroon, b);
           addBox(stage, vadd(rcBase, a.u, 30.0), [7, 3.2, 7], [0.82, 0.84, 0.86], b);
-          addBox(stage, vadd(rcBase, a.u, 30.12), [7.3, 1.4, 7.3], STEEL, b);
           // Mast base on the cabin roof (30 + 3.2/2 = 31.6; addCyl is base-anchored):
           // at 31.8 it stood 0.2 m clear of it (ground-audit unsupported, #7292).
           addCyl(stage, vadd(rcBase, a.u, 31.6), 0.18, 7, STEEL, 4, b);
@@ -472,7 +461,7 @@
           { kind: "arch", wall: [0.91, 0.91, 0.89], window: WIN_WARM, floor: 3.2 });
         const a = anchor(K(sl(0.129)), T1OUT, 48), b = [a.r, a.u, a.t];
         // Reception terrace on the track-facing side of the mast. The
-        // continuous plinth takes the counter, service wall and benches.
+        // continuous plinth takes the counter and the service wall.
         const reception = (stage) => {
           const at = (r, h, t, size, col) => {
             const foot = vadd(vadd(vadd(a.c, a.r, r), a.u, h), a.t, t);
@@ -482,18 +471,10 @@
           at(5, -0.16, 0, [13, 0.92, 9.8], sand);
           at(11.98, -0.13, 0, [1.1, 0.66, 6.8], WHITE);
           at(3, 0.72, 0, [0.68, 3.42, 7.8], maroon);
-          at(3.36, 1.36, 0, [0.14, 2.1, 5.8], [0.16, 0.28, 0.36]);
           at(4.79, 4.09, 0, [4.86, 0.35, 8.8], WHITE);
-          at(7.2, 4.02, 0, [0.22, 0.31, 8.65], maroon);
-          at(5.65, 0.73, 0, [0.94, 1.03, 5.1], maroon);
-          at(5.65, 1.72, 0, [1.28, 0.18, 5.48], WHITE);
+          at(5.65, 0.82, 0, [1.28, 1.21, 5.48], WHITE);
           for (const side of [-1, 1]) {
             at(6.64, 0.71, side * 3.77, [0.27, 3.45, 0.27], STEEL);
-            at(5.6, 1.87, side * 1.56, [0.2, 0.52, 0.73], STEEL);
-            at(8.69, 0.74, side * 4.09, [2.72, 0.36, 0.8], maroon);
-            at(8.69, 1.07, side * 4.09, [2.84, 0.16, 0.92], WHITE);
-            at(10.77, 0.72, side * 4.12, [1.02, 0.72, 1.1], WHITE);
-            at(10.77, 1.4, side * 4.12, [0.9, 0.56, 0.94], FROND);
           }
         };
         modelGroup("qatar-t1-vvip-canopy", {
@@ -845,13 +826,6 @@
             stage._mat = MAT.STONE;
             addBox(stage, vadd(vadd(base, a0.r, -pitSide * 0.08), a0.u, 5.0),
               [8.98, 3.8, 7.8], wall, b);
-            // Recess the entry into the curved lobby and give each unit
-            // its own two-tone bench under the common gallery.
-            const entry = vadd(base, a0.r, pitSide * 4.12);
-            addBox(stage, vadd(entry, a0.u, 1.92), [1.08, 2.45, 2.46], WIN_WARM, b);
-            const bench = vadd(vadd(base, a0.r, pitSide * 6.42), a0.t, 2.64);
-            addBox(stage, vadd(bench, a0.u, 0.9), [0.72, 0.46, 2.42], STEEL, b);
-            addBox(stage, vadd(bench, a0.u, 1.16), [0.86, 0.14, 2.66], WHITE, b);
             // First-floor LED brand screen (Tilke: "Imposing LED Screens") —
             // sits on the body face, not floating free.
             stage._mat = MAT.GLASS;
@@ -865,11 +839,6 @@
               [2.2, 0.20, 6.6], LAMP, b);
             stage._mat = 0;
           }
-          // One continuous arcade canopy seats into all four upper walls.
-          const court = vadd(a0.c, a0.r, pitSide * 5.45);
-          addBox(stage, vadd(court, a0.u, 3.24), [3.3, 0.22, 40.1], WHITE, b);
-          addBox(stage, vadd(vadd(court, a0.r, pitSide * 1.64), a0.u, 3.15),
-            [0.18, 0.28, 40.24], [0.50, 0.06, 0.20], b);
         };
         // Literal modelGroup("…") ids — scenery-api-contract scans the source.
         {

@@ -204,48 +204,12 @@
         modelGroup("abudhabi:pit-exit-tunnel-portal", {
           center: vadd(a.c, a.u, 3.5), size: [14, 7, 8], basis: b,
         }, (stage) => {
-          // A recessed mouth facing +t. Separate piers leave a real opening
-          // under the header, with shadow at the rear of the short bore.
-          const at = (r, y, t) => vadd(vadd(vadd(a.c, a.r, r), a.u, y), a.t, t);
           stage._mat = MAT.CONCRETE;
-          addBox(stage, at(0, 6.25, -0.14), [14, 1.5, 7.72], PAVED, b);
-          for (const side of [-1, 1]) {
-            addBox(stage, at(side * 6, 2.75, -0.12), [2, 5.5, 7.76], STEEL, b);
-            addBox(stage, at(side * 4.78, 0.43, 0.14), [0.48, 0.68, 7.4], GLASS_FRIT, b);
-            addBox(stage, at(side * 5.22, 2.73, 3.8), [0.48, 5.46, 0.34], WIN, b);
-            addBox(stage, at(side * 4.96, 1.5, 0.1), [0.12, 0.44, 7.32], WRAPS.wraps[0], b);
-          }
+          // Portal headwall — the pit lane road disappears into this mass
+          addBox(stage, vadd(a.c, a.u, 3.5), [14, 7, 8], [0.30, 0.30, 0.32], b);
           stage._mat = 0;
-          addBox(stage, at(0, 2.76, -3.83), [10, 5.48, 0.34], [0.02, 0.03, 0.05], b);
-          addBox(stage, at(0, 0.24, 0.16), [9.94, 0.48, 7.64], DARK, b);
-          stage._mat = MAT.METAL;
-          for (const t of [-1.5, 1.25]) {
-            addBox(stage, at(0, 5.36, t), [10.1, 0.36, 0.46], STEEL_DK, b);
-          }
-          addBox(stage, at(0, 6.28, 3.81), [13.84, 0.78, 0.32], WRAPS.wraps[0], b);
-          // Hazard stripes face the approach and point away from the opening.
-          for (const side of [-1, 1]) {
-            const stripe = a.r.map((v, i) => 0.8 * v + side * 0.6 * a.u[i]);
-            const cross = a.u.map((v, i) => 0.8 * v - side * 0.6 * a.r[i]);
-            addBox(stage, at(side * 5.22, 1.47, 3.953), [0.5, 2.72, 0.05], STEEL_DK, b);
-            for (let i = 0; i < 5; i++) {
-              addBox(stage, at(side * 5.22, 0.43 + i * 0.52, 3.979),
-                [0.46, 0.22, 0.036], [0.98, 0.68, 0.12], [stripe, cross, a.t]);
-            }
-            // Tubular rail on the existing curb, outside the clear lane.
-            for (const t of [-3, 0, 3.42]) {
-              addBox(stage, at(side * 4.73, 1.13, t), [0.1, 0.8, 0.1], STEEL_DK, b);
-            }
-            addBox(stage, at(side * 4.73, 1.51, 0.2), [0.14, 0.14, 6.64], GLASS_FRIT, b);
-          }
-          addBox(stage, at(0, 0.493, 3.6), [8.96, 0.04, 0.28], GLASS_FRIT, b);
-          // Recessed utilities cabinet with a louvred door on the outer pier.
-          addBox(stage, at(6.2, 1.58, 3.81), [1.04, 1.68, 0.25], STEEL_DK, b);
-          addBox(stage, at(6.2, 1.58, 3.934), [0.9, 1.54, 0.054], GLASS_FRIT, b);
-          for (let i = 0; i < 4; i++) {
-            addBox(stage, at(6.2, 1.02 + i * 0.13, 3.965), [0.68, 0.054, 0.046], STEEL, b);
-          }
-          stage._mat = 0;
+          addBox(stage, vadd(vadd(a.c, a.u, 2.6), a.t, 1.25), [10, 5.5, 5.7],
+            [0.02, 0.02, 0.03], b);
         }, { required: true });
         groundPatch(tk, 1, 6, [20, 0.5, 16], [0.16, 0.16, 0.18],
           { id: "abudhabi:pit-exit-trench", samples: 6 });
@@ -771,10 +735,8 @@
       // flatter ground further out (gap 16) and use a bleacher rake that
       // follows groundYAt rather than a banked shell.
       if (typeof bleacher === "function") {
-        // Span the Marsa bank with longer plank runs. Retain all seven
-        // rakes, the crest rail, the existing footprint and crowd density.
         bleacher(0.808, 0.848, -1, 16, {
-          rows: 7, rise: 0.72, setback: 1.0, step: 20, density: 0.55,
+          rows: 7, rise: 0.72, setback: 1.0, step: 16, density: 0.55,
           frameCol: [0.70, 0.68, 0.62], plankCol: [0.78, 0.72, 0.58],
         });
       } else {
