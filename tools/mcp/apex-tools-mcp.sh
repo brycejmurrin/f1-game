@@ -31,9 +31,9 @@ mcp_preflight
 # a signal to the bash pid alone used to orphan node (#8565 row 1). `<&0` keeps
 # the JSON-RPC stdin (a non-interactive `&` would read /dev/null).
 err_dir="$(mktemp -d)"
+trap 'rm -rf "$err_dir"' EXIT
 err_fifo="$err_dir/stderr.fifo"
 mkfifo "$err_fifo"
-trap 'rm -rf "$err_dir"' EXIT
 awk '
   { print; fflush() }
   /^Node\.js v[0-9]/ { print "apex-tools-mcp: node entry crashed (error above; ERR_MODULE_NOT_FOUND means run: npm install)"; fflush() }

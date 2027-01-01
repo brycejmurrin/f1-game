@@ -397,5 +397,5 @@ test("gen-locales generate(root) reads radio pools from root rather than repo RO
   const en = JSON.parse(generate(tmp)["locales/en.json"]);
   assert.deepEqual(en["radio.testPool"], ["Box now"]);
   assert.equal(en["radio.why.testWhy"], "Safety car");
-  assert.equal(en["radio.box"], undefined, "must not leak radio pools from repo ROOT");
+  assert.deepEqual(Object.keys(en).filter((k) => k.startsWith("radio.")), ["radio.testPool", "radio.why.testWhy"], "must not leak radio pools from repo ROOT");
 });

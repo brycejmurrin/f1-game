@@ -1,9 +1,12 @@
 // gen-shell main(): one generate() render per run (#11444 G2). Write mode used to render twice
 // (stale() rendered, then main rendered again). The generator and root are injected; no real file is touched.
+import "../helpers/git-fixture-env.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../../tools/gen/gen-lib.mjs";
 import { main, TARGETS } from "../../tools/gen/gen-shell.mjs";
 import { TARGET as ROSTER_TARGET } from "../../tools/gen/gen-roster.mjs";
@@ -53,4 +56,21 @@ test("gen-shell main --check writes roster under injected root and leaves repo R
     assert.equal(stale.code, 1, stale.out);
     assert.equal(stale.out.split("\n")[0], `${other}: STALE — run \`node tools/gen/gen-shell.mjs\``);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("gen-shell main --check asks git about the injected root, not the repo, whether the roster is tracked", () => {
+  const root = mkTmpDir("gen-shell-tracked-");
+  const git = initRepo(root);
+  const files = Object.fromEntries(TARGETS.map((rel) => [rel, `${rel} synthetic\n`]));
+  for (const rel of TARGETS) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), files[rel]);
+  }
+  const check = () => quiet(() => main(["--check"], { generate: () => files, root }));
+  const untracked = check();
+  assert.equal(untracked.code, 0, untracked.out);
+  git("add", "-f", "--", ROSTER_TARGET);
+  const tracked = check();
+  assert.equal(tracked.code, 1, tracked.out);
+  assert.equal(tracked.out.startsWith(`${ROSTER_TARGET}: tracked by git`), true, tracked.out);
 });
