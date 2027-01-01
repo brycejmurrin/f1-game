@@ -11,7 +11,7 @@ const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf
 // SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
 const SPEC = (() => {
   const c = vm.createContext({ console });
-  for (const f of ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/ui/settings-export.js"]) vm.runInContext(read(f), c, { filename: absSrc(f) });
+  for (const f of ["js/core/mat4.js", "js/career/save-migrate.js", "js/core/save-schema-registry.js", "js/ui/settings-export.js"]) vm.runInContext(read(f), c, { filename: absSrc(f) });
   return vm.runInContext("SettingsExport.SPEC", c);
 })();
 function boot({ lazy = false } = {}) {

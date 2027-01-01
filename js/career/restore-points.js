@@ -6,10 +6,9 @@ const CareerRestorePoints = (function () {
   const SNAPSHOT_BYTES = PROGRESS_BYTES + IDENTITY_BYTES;
   const SLOT_RE = /^(driver|myteam)\.[0-2]$/;
   // A SLOT'S SETUP SHEETS ride with its point (#7937 m3): careerSetup.<f>.<i>.<team> under the career
-  // file's bounds (CareerBackup.sheetValue: team id pattern, 4 KB a sheet, 12 a slot), in their own
+  // file's bounds (SaveMigrate.SETUP: team id, size of a sheet, sheets a slot), in their own
   // budget beside the snapshot's. A point without `setups` (taken before m3) leaves the sheets alone.
-  const SHEET_PREFIX = "careerSetup.", SHEET_TEAM_RE = /^[A-Za-z0-9_-]{1,64}$/, SHEET_CHARS = 4096, SHEETS = 12;
-  const SETUP_BYTES = SHEETS * (SHEET_CHARS + 80) * 2;
+  const { SETUP } = SaveMigrate, SETUP_BYTES = SETUP.PER_SLOT * (SETUP.CHARS_MAX + 80) * 2;
   function create(opts) {
     opts = opts || {};
     const store = opts.store || (typeof GameStore !== "undefined" && GameStore.store);
@@ -47,22 +46,20 @@ const CareerRestorePoints = (function () {
     }
     function slotKey(flavour, i) { const key = flavour + "." + i; return SLOT_RE.test(key) ? key : null; }
     // Every stored sheet key of slot f:i (any value), sorted; null when the store cannot list keys.
-    const pre = (flavour, i) => SHEET_PREFIX + flavour + "." + i + ".";
+    const pre = (flavour, i) => `careerSetup.${flavour}.${i}.`;
     function heldSheets(prefix) {
       if (!store || typeof store.knownKeys !== "function") return null;
       return store.knownKeys().filter((k) => k.indexOf(prefix) === 0 && store.get(k, null) != null).sort();
     }
-    const plainObj = (v) => !!v && typeof v === "object" && !Array.isArray(v) && !Object.hasOwn(v, "__proto__");
-    const sheetOk = (team, v) => SHEET_TEAM_RE.test(team) && plainObj(v) && JSON.stringify(v).length <= SHEET_CHARS;
     // The slot's sheets as one JSON string ({ <team>: sheet }, teams sorted), or undefined when the point
     // cannot hold them ALL: the store cannot list keys, or one is out of bounds (team id, 4 KB, past the 12th).
     // A point without `setups` leaves the sheets alone on restore, so it never removes a sheet it did not keep.
     function captureSheets(flavour, i) {
       const prefix = pre(flavour, i), keys = heldSheets(prefix), out = {};
-      if (!keys || keys.length > SHEETS) return undefined;
+      if (!keys || keys.length > SETUP.PER_SLOT) return undefined;
       for (const k of keys) {
         const team = k.slice(prefix.length), v = store.get(k, null);
-        if (!sheetOk(team, v)) return undefined;
+        if (!SETUP.ok(team, v)) return undefined;
         out[team] = v;
       }
       return JSON.stringify(out);
@@ -70,8 +67,8 @@ const CareerRestorePoints = (function () {
     // A stored point's `setups` back as { <team>: sheet }, or null when it is out of bounds.
     function parseSheets(text) {
       if (typeof text !== "string" || text.length * 2 > SETUP_BYTES) return null;
-      const v = parse(text), teams = plainObj(v) ? Object.keys(v) : null;
-      return teams && teams.length <= SHEETS && teams.every((t) => sheetOk(t, v[t])) ? v : null;
+      const v = parse(text), teams = SETUP.plain(v) ? Object.keys(v) : null;
+      return teams && teams.length <= SETUP.PER_SLOT && teams.every((t) => SETUP.ok(t, v[t])) ? v : null;
     }
     const sheetRevs = (flavour, i) => (heldSheets(pre(flavour, i)) || []).map((k) => k + "@" + store.keyRevision(k)).join("|");
     function refused(reason) { return { ok: false, durable: false, reason }; }

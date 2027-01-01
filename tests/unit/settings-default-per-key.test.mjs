@@ -27,7 +27,7 @@ const DEVICE = "(device)";
 
 function load() {
   const ctx = vm.createContext({ console });
-  for (const rel of ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/data/settings-defaults.js", "js/data/garage-defaults.js", "js/ui/settings-export.js"]) {
+  for (const rel of ["js/core/mat4.js", "js/career/save-migrate.js", "js/core/save-schema-registry.js", "js/data/settings-defaults.js", "js/data/garage-defaults.js", "js/ui/settings-export.js"]) {
     vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
   }
   return vm.runInContext("({ spec: SettingsExport.SPEC, sd: SettingsDefaults })", ctx);

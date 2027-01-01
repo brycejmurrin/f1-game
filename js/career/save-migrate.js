@@ -668,11 +668,19 @@ const SaveMigrate = (function () {
     drop: Object.freeze({ opts: Object.freeze([0, 2, 3]) }),
   });
 
+  // A SAVED SETUP SHEET (careerSetup.<flavour>.<slot>.<team>, #16337): its limits are written here once. The save
+  // registry, CareerBackup, CareerRestorePoints and the FILES page read them, so a backup never holds a sheet a restore
+  // refuses. What each does past PER_SLOT is its own (test-pinned: career-setup-file.test.mjs).
+  const TEAM_ID = "[A-Za-z0-9_-]{1,64}", TEAM_RE = new RegExp("^" + TEAM_ID + "$"), CHARS_MAX = 4096;
+  const plain = (v) => !!obj(v) && !Object.hasOwn(v, "__proto__");
+  const SETUP = Object.freeze({ TEAM_ID, CHARS_MAX, PER_SLOT: 12, plain,
+    ok: (team, v) => TEAM_RE.test(team) && plain(v) && JSON.stringify(v).length <= CHARS_MAX });
+
   // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
   return { migrateCareer, migrateLicence, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            SPARE_PAST_CAP, CAREER_SEASON_CAP,
            careerVersion,cloneJson,foreignIds,newerBuild,dropKept,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
-           validateCareerSave, sameSeasonValue, recoverySeasonAlias,
+           validateCareerSave, sameSeasonValue, recoverySeasonAlias, SETUP,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX,
              LOGO_CHARS_MAX: 400000 }) };   // the MY TEAM emblem as a data URL: upload shrinks to it, career and import check it (#16307)
 })();
