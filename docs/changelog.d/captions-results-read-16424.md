@@ -1,0 +1,1 @@
+Fixed: With CAPTIONS on, the announcer's read over the results now shows as text. The announcer is also captioned when VOICE VOLUME is 0, when a voice pack does not download, or when the device has no speech.
