@@ -498,6 +498,27 @@ for (const win of CONTRACT_WINDOWS) test.describe("UI contract results cells —
     await expect(page.locator("#res-next")).toBeEnabled();
     await page.waitForFunction(() => window.__resOpenFrames.done === true, null, { polling: 50, timeout: 15_000 });
     const openFrames = await page.evaluate(() => window.__resOpenFrames);
+    // #16300 P1: before any scroll the finishing order shows beside the podium and the share button.
+    const open = await page.evaluate(() => {
+      const table = document.getElementById("results-table"), pane = table.getBoundingClientRect();
+      const inPane = (el) => { const r = el?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1; };
+      const rows = [...table.querySelectorAll('[data-ranking="race"] > .res-row[role="listitem"]')];
+      return { scrollTop: table.scrollTop, others: rows.filter((r) => !r.classList.contains("you") && inPane(r)).length,
+        you: inPane(rows.find((r) => r.classList.contains("you"))), podium: inPane(table.querySelector('[data-results-part="podium"]')),
+        share: inPane(document.getElementById("res-race-card")) };
+    });
+    // A career or season result adds blocks after the ranking: they start under it, never over it.
+    const after = await page.evaluate(() => {
+      const table = document.getElementById("results-table"), block = document.createElement("div");
+      block.className = "res-settle"; block.textContent = "ROUND SETTLED"; table.appendChild(block);
+      const gap = block.getBoundingClientRect().top - table.querySelector('[data-ranking="race"]').getBoundingClientRect().bottom;
+      block.remove();
+      return gap;
+    });
+    expect(after, win.name + ": a block after the ranking starts below it").toBeGreaterThanOrEqual(0);
+    expect(open.scrollTop, win.name + ": the sheet opens at the top").toBe(0);
+    expect(open.others, win.name + ": finishing rows on screen at open").toBeGreaterThanOrEqual(3);
+    expect({ you: open.you, podium: open.podium, share: open.share }, win.name + ": on screen at open").toEqual({ you: true, podium: true, share: true });
     const cell = await page.evaluate(() => {
       const z = (el) => el.currentCSSZoom || 1;
       const res = document.getElementById("results"), sheet = res.querySelector(":scope > .sheet"), table = document.getElementById("results-table");

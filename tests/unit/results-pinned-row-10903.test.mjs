@@ -70,6 +70,31 @@ test("compact wide podium pins and their --you-clear gap are unchanged (landscap
   assert.equal(decl(rules, TALL_YOU, "bottom"), null, "the tall gap does not retarget the bottom pin");
 });
 
+// #16300 P1: on a sideways phone the podium and cards take the left column and the finishing order the right.
+test("compact wide race sheet: two columns, the ranking on the right, all keyed on the race ranking", () => {
+  const SHEET = '#results .sheet[data-density="compact"]:not([data-shape="tall"])';
+  const at = { context: /@container sheet \(min-width: 720px\)/ };
+  const GRID = `#results:not([data-results-playback="playing"]) ${SHEET.slice("#results ".length)} #results-table:has(> [data-ranking="race"])`;
+  assert.equal(decl(rules, GRID, "display", at), "grid", "two columns, and never over a playing replay");
+  assert.equal(decl(rules, GRID, "grid-template-columns", at), "minmax(0, 2fr) minmax(0, 3fr)");
+  assert.equal(decl(rules, GRID, "grid-template-rows", at), "repeat(10, auto) minmax(min-content, 1fr)",
+    "the last row grows to hold the ranking; a bare 1fr stops at the pane and the career settlement paints over the list");
+  const RANK = `${SHEET} #results-table:has(> [data-ranking="race"]) > [data-ranking="race"]`;
+  assert.equal(decl(rules, RANK, "grid-column", at), "2");
+  assert.equal(decl(rules, RANK, "grid-row", at), "1 / -1");
+  assert.equal(decl(rules, `${SHEET} #results-table > [data-ranking="race"] ~ *`, "grid-column", at), "1 / -1",
+    "the career settlement and the standings keep the full width");
+  assert.equal(decl(rules, `${SHEET} #results-table:has(> [data-ranking="race"])::before`, "display", at), "none",
+    "the scroll thumb takes no grid row");
+  const gap = decl(rules, `${SHEET} #results-table > [data-ranking="race"] > .res-row:has(~ .you)`, "margin-top", at);
+  assert.equal(gap, "calc(max(0, 1 - max(var(--i) - var(--you-clear, 3), var(--you-clear, 3) - var(--i))) * 2 * var(--rr-h))",
+    "the pinned YOU row has its own space at open");
+  const added = rules.filter((r) => r.selector.startsWith("#results") && /@container sheet \(min-width: 720px\)/.test(String(r.context)));
+  assert.ok(added.length >= 6, "the two-column block was read");
+  const loose = added.map((r) => r.selector).filter((sel) => sel.indexOf('[data-ranking="race"]') < 0);
+  assert.deepEqual(loose, [], "every rule names the race ranking");
+});
+
 test("the results design note describes the tall gap", () => {
   const start = sheetJs.indexOf("// OPEN AT THE TOP.");
   const note = sheetJs.slice(start, sheetJs.indexOf("function resultsAtTop"));
