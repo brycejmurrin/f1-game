@@ -1169,11 +1169,13 @@ function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
 // THE HOME FRAMING RIG: one, refilled per frame; fitHome's memo keys on values (#13028).
+// 16:9 until the backend has a real aspect (#16221).
+function viewAspect() { const a = gfx.aspect; return Number.isFinite(a) && a > 0 ? a : 16 / 9; }
 const _homeRig = {};
 const _bayFrame = {};   // the one frame object gfx.begin gets (#15231)
 function homeRig(fov, maxDist) {
   const r = _homeRig;
-  r.az = setupPreviewAz; r.el = setupPreviewEl; r.center = setupPreviewTgt; r.aspect = gfx.aspect;
+  r.az = setupPreviewAz; r.el = setupPreviewEl; r.center = setupPreviewTgt; r.aspect = viewAspect();
   r.fov = fov; r.minDist = SP_DIST_MIN; r.maxDist = maxDist;
   return r;
 }
@@ -1348,14 +1350,14 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // against the vertical half-angle was tried and measured wrong — a constant
   // 10.31 m floor that pushed 1440x900 from 9.10 to 10.31.
   const spFitD = Math.min(SP_FIT_DIST_MAX,
-    SP_FIT_HALF_W / Math.max(Math.tan(18 * Math.PI / 180) * gfx.aspect * (1 - Math.abs(panelFrac)), 0.05));
-  const homeFov = homePane && gfx.aspect < 1 ? 72 : (home.lens && home.lens.fov) || 36;
+    SP_FIT_HALF_W / Math.max(Math.tan(18 * Math.PI / 180) * viewAspect() * (1 - Math.abs(panelFrac)), 0.05));
+  const homeFov = homePane && viewAspect() < 1 ? 72 : (home.lens && home.lens.fov) || 36;
   const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
-  const photoFov = photoLens?.mm ? PhotoStudio.focalFov(photoLens.mm, gfx.aspect) : null;
+  const photoFov = photoLens?.mm ? PhotoStudio.focalFov(photoLens.mm, viewAspect()) : null;
   // Upright keeps the view's distance: a whole car needs more room than the bay has, and the eye went through its wall.
   const backOff = photoOpen && homePane && _spHull && _photoFit;
   if (backOff) _photoFit = false;
-  if (backOff && gfx.aspect >= 1) {
+  if (backOff && viewAspect() >= 1) {
     // The car's middle, not the default look-at ahead of it: a side view otherwise runs its tail under the panel.
     for (const a of [0, 2]) {
       let lo = Infinity, hi = -Infinity;
@@ -1387,7 +1389,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     _spEffDist *= keepInsideDoor(eye, setupPreviewOrbit[0] + setupPreviewPan[0], setupPreviewOrbit[1] + setupPreviewPan[1],
       setupPreviewOrbit[2] + setupPreviewPan[2], GaragePrims.Z_DOOR);
   _spStockFov = lens && lens.fov || homeFov;
-  M4.perspectiveTo(_spProj, photoFov ?? _spStockFov * Math.PI / 180, gfx.aspect, 0.1, 800);
+  M4.perspectiveTo(_spProj, photoFov ?? _spStockFov * Math.PI / 180, viewAspect(), 0.1, 800);
   // An on-axis camera centers the car behind the panel, half-cropped. Shift the
   // frustum (off-axis / "lens shift") so the car renders centered in the VISIBLE
   // region instead — sideways when the panel is docked to an edge, downwards
@@ -1404,8 +1406,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   if (arriving && arriving.active) {
     eye[0] = arriving.eye[0]; eye[1] = arriving.eye[1]; eye[2] = arriving.eye[2];
     _spAim[0] = arriving.aim[0]; _spAim[1] = arriving.aim[1]; _spAim[2] = arriving.aim[2];
-    _spStockFov = gfx.aspect < 1 ? Math.min(85, arriving.fov + 14) : arriving.fov;
-    M4.perspectiveTo(_spProj, photoFov ?? _spStockFov * Math.PI / 180, gfx.aspect, 0.1, 800);
+    _spStockFov = viewAspect() < 1 ? Math.min(85, arriving.fov + 14) : arriving.fov;
+    M4.perspectiveTo(_spProj, photoFov ?? _spStockFov * Math.PI / 180, viewAspect(), 0.1, 800);
   }
   M4.lookAtTo(_spView, eye, _spAim, _spUp);
   M4.mulTo(_spVP, _spProj, _spView);
