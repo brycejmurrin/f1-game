@@ -323,8 +323,10 @@
       // elsewhere). The real Hangar Straight has grandstands at Chapel and
       // along the straight; this file's authored frame is racing − 0.524.
       stand(0.186, -1, 15, 56, { tiers: 2, roof: "truss" });
-      stand(0.222, -1, 15, 48, {});
-      stand(0.246, -1, 15, 44, {});
+      // The two Hangar Straight stands sit in front of the RAF hangars.
+      // Keep their single rakes and use the kit's exposed beam lines.
+      stand(0.222, -1, 15, 48, { roof: "truss", suites: true, pylons: true });
+      stand(0.246, -1, 15, 44, { roof: "truss", pylons: true });
       if (circuitKit) {
         circuitKit.hospitality({
           id: "kit:silverstone:hangar-hospitality", frac: 0.204,
@@ -374,12 +376,32 @@
           }, (stage) => {
             stage._mat = MAT.CONCRETE;
             TrackGeom.addBox(stage, ac(F_R, 5.5, 0), [8, 11, 48], [0.86, 0.86, 0.88], b);
-            // Dark charcoal piers fully inset; bottoms clear of the curtain's
-            // ground plane (flatCoplanar was counting shared undersides).
+            // The Wing's garage level is visible at grazing angles between
+            // the active garages. Use recessed-looking screen doors on
+            // the concrete, alternating opaque lower leaves and fanlights.
+            const panel = (x, y, top, left, right, col) => TrackGeom.emit(stage,
+              [ac(x, y, left), ac(x, top, left), ac(x, top, right), ac(x, y, right)], col, a.c);
+            for (let j = 0; j < 6; j++) {
+              const z = (j - 2.5) * 7.72;
+              stage._mat = MAT.METAL;
+              panel(-2.04, 0.32, 3.48, z - 3.33, z + 3.33, j & 1 ? ROOF_DK : [0.33, 0.36, 0.42]);
+              panel(-2.05, 4.45, 5.06, z - 3.41, z + 3.41, (i + j) % 3 ? GLASS_D : RED);
+              stage._mat = MAT.GLASS;
+              panel(-2.04, 3.53, 4.34, z - 3.33, z + 3.33, GLASS_D);
+              stage._mat = MAT.METAL;
+              for (const sign of [-1, 1]) {
+                const edge = z + sign * 3.36;
+                TrackGeom.emit(stage, [ac(-2.01, 0.28, edge), ac(-2.45, 0.28, edge),
+                  ac(-2.45, 5.13, edge), ac(-2.01, 5.13, edge)], ROOF_LT, ac(-2, 0, edge + sign));
+              }
+            }
+            addBox(stage, ac(-2.41, 5.36, 0), [1.01, 0.4, 47.61], SOFFIT, b);
+            addBox(stage, ac(-2.87, 5.3, 0), [0.16, 0.21, 47.7], RED, b);
+            // Expose the silver mullions on the road face of the dark glass.
             stage._mat = MAT.METAL;
             for (const tOff of [-16, -5, 5, 16]) {
-              TrackGeom.addBox(stage, ac(F_R + 0.2, 5.2, tOff),
-                [5.2, 8.0, 3.0], [0.28, 0.30, 0.34], b);
+              TrackGeom.addBox(stage, ac(F_R - 4.30, 7.75, tOff),
+                [0.34, 4.25, 0.55], SOFFIT, b);
             }
             // Single glass band (was two coplanar sheets — flatCoplanar spots).
             stage._mat = MAT.GLASS;
@@ -389,7 +411,7 @@
             // with the concrete curtain and each other (coplanar-audit +4 spots).
             stage._mat = MAT.METAL;
             const bands = [
-              { rOff:  F_R + 3.5, h: roofRise,       top: roofY + 0.6, len: 44 },
+              { rOff:  F_R + 2.85, h: roofRise,       top: roofY + 0.6, len: 44 },
               { rOff:  F_R + 0.5, h: roofRise * 0.65, top: roofY - 0.4, len: 42 },
               { rOff:  F_R - 2.5, h: 0.55,            top: roofY - 1.6, len: 40 },
             ];
@@ -400,16 +422,13 @@
             // Cream soffit under the cantilevered leading edge.
             TrackGeom.addBox(stage, ac(F_R - 3.6, roofY - 2.0, 0),
               [2.2, 0.35, 44], SOFFIT, b);
-            // Red/white edge trim — THE Wing identity marker from trackside.
-            const TRIM_R = [0.88, 0.14, 0.14], TRIM_W = [0.96, 0.96, 0.94];
-            for (let ti = 0; ti < 12; ti++) {
-              const tOff = -22 + ti * 4;
-              const trimCol = (ti % 2 === 0) ? TRIM_R : TRIM_W;
-              TrackGeom.addBox(stage, ac(F_R - 4.0, roofY - 1.55, tOff),
-                [0.55, 0.55, 3.6], trimCol, b);
-            }
+            // Continuous graphite fascia and red return (Ash & Lacy Wing case study).
+            TrackGeom.addBox(stage, ac(F_R - 4.63, roofY - 1.48, 0),
+              [0.32, 0.82, 43.6], GLASS_D, b);
+            TrackGeom.addBox(stage, ac(F_R - 4.78, roofY - 1.81, 0),
+              [0.24, 0.22, 43.8], RED, b);
             // Dark roof top surface over the highest band.
-            TrackGeom.addBox(stage, ac(F_R + 3.5, roofY + 0.85, 0),
+            TrackGeom.addBox(stage, ac(F_R + 2.85, roofY + 0.85, 0),
               [4.0, 0.4, 46], ROOF_DK, b);
           }, { required: true });
         }
@@ -450,20 +469,40 @@
       stand(0.442, 1, 14, 48, { tiers: 3, roof: "cantilever", endWalls: true, pylons: true });
       stand(0.498, 1, 14, 48, { tiers: 3, roof: "cantilever", endWalls: true, pylons: true });
 
-      // Placed at dist=32, anchored cleanly off track — uses tower() composite helper
+      // Stand back from the three-tier rear wall at 0.442. The flared cab crossed it at 32 m.
       {
-        const tDist = 32;
+        const tDist = 37;
         const ta = anchor(k(0.44), 1, tDist);
         const b = [ta.r, ta.u, ta.t];
         modelGroup("silverstone-control-tower", {
-          center: vadd(ta.c, ta.u, 19.5), size: [7, 39, 7], basis: b,
+          center: vadd(ta.c, ta.u, 19.75), size: [7, 39.5, 7], basis: b,
         }, (stage) => {
           stage._mat = MAT.CONCRETE;
           TrackGeom.addFrustum(stage, ta.c, 3, 2, 26, [0.82, 0.83, 0.86], 8, b);
           stage._mat = MAT.GLASS;
-          TrackGeom.addBox(stage, vadd(ta.c, ta.u, 26), [5, 3, 5], [0.10, 0.14, 0.20], b);
-          TrackGeom.addBox(stage, vadd(ta.c, ta.u, 27), [4.4, 1.8, 4.4], LIT_COOL, b);
+          TrackGeom.addBox(stage, vadd(ta.c, ta.u, 28.61), [4.4, 0.48, 4.4], LIT_COOL, b);
           stage._mat = MAT.METAL;
+          // Tapered airfield control cab. Project the sill over the shaft,
+          // rake the corner mullions and carry a red wind lip around the cap.
+          addBox(stage, vadd(ta.c, ta.u, 24.52), [6.09, 0.46, 6.09], WING_WHITE, b);
+          addBox(stage, vadd(ta.c, ta.u, 27.97), [6.85, 0.41, 6.85], RED, b);
+          addBox(stage, vadd(ta.c, ta.u, 28.28), [6.3, 0.26, 6.3], WING_WHITE, b);
+          // The glass leans out, so it faces away from the cab's middle, not from the ground.
+          const cab = vadd(ta.c, ta.u, 26.26);
+          for (let f = 0; f < 4; f++) {
+            const r = [ta.r, ta.t, ta.r.map(x => -x), ta.t.map(x => -x)][f];
+            const t = [ta.t, ta.r.map(x => -x), ta.t.map(x => -x), ta.r][f];
+            const at = (x, h, z) => vadd(vadd(vadd(ta.c, r, x), ta.u, h), t, z);
+            stage._mat = MAT.GLASS;
+            TrackGeom.emit(stage, [at(2.61, 24.71, -2.61), at(2.61, 24.71, 2.61),
+              at(3.09, 27.81, 3.09), at(3.09, 27.81, -3.09)], GLASS_WING, cab);
+            stage._mat = MAT.METAL;
+            for (const z of [-1, -0.33, 0.33]) {
+              const w = 0.095;
+              TrackGeom.emit(stage, [at(2.65, 24.71, z * 2.61 - w), at(2.65, 24.71, z * 2.61 + w),
+                at(3.13, 27.81, z * 3.09 + w), at(3.13, 27.81, z * 3.09 - w)], WING_WHITE, cab);
+            }
+          }
           TrackGeom.addCyl(stage, vadd(ta.c, ta.u, 27.9), 0.16, 11, [0.32, 0.32, 0.34], 4, b);
           TrackGeom.addCyl(stage, vadd(ta.c, ta.u, 38.9), 0.28, 0.5, [0.90, 0.20, 0.20], 6, b);
           TrackGeom.addBox(stage, vadd(ta.c, ta.u, 13.5), [4.6, 1.2, 4.6], LIT_WIN, b);
@@ -518,11 +557,46 @@
           addBox(stage, at(8.2, 9.7, 0), [16, 9.8, L - 1], GLASS_WING, b);            // glazed storeys
           stage._mat = MAT.METAL;
           addBox(stage, at(8.2, 9.6, 0), [16.6, 0.5, L + 0.4], [0.90, 0.91, 0.93], b); // floor band
+          // Divide the curtain into glazed bays. The corners wrap around
+          // the ends, so they remain visible from a low oblique approach.
+          for (let t = -60; t <= 60; t += 8)
+            addBox(stage, at(0.15, 9.76, t), [0.42, 9.62, 0.32], WING_WHITE, b);
+          for (const end of [-1, 1]) {
+            for (const r of [0.36, 5.5, 10.9, 16.04])
+              addBox(stage, at(r, 9.69, end * 63.58), [0.38, 9.5, 0.4], WING_WHITE, b);
+          }
+          const graphite = [0.12, 0.15, 0.19];
+          addBox(stage, at(-0.16, 14.42, 0), [0.72, 0.48, L - 0.2], graphite, b);
+          // Each pair of inclined canopy braces bears on the floor edge.
+          const braceLen = Math.hypot(5, 6);
+          for (let j = 0; j < L / P; j++) {
+            const valley = -L / 2 + j * P;
+            for (const s of [-1, 1]) {
+              const x = s * 6 / braceLen, y = 5 / braceLen;
+              const up = a.u.map((v, i) => v * y + a.t[i] * x);
+              const run = a.t.map((v, i) => v * y - a.u[i] * x);
+              addBox(stage, at(-0.24, 12.05, valley + 16 + s * 3),
+                [0.38, braceLen, 0.46], WING_WHITE, [a.r, up, run]);
+            }
+          }
           for (let j = 0; j < L / P; j++) {
             const tc = -L / 2 + (j + 0.5) * P;
             // Crest volume: ridge along r, base on the glazing top.
             stage._mat = MAT.CONCRETE;
             addPrism(stage, at(8.2, TROUGH, tc), [P, RISE, 16.2], [0.80, 0.81, 0.84], [a.t, a.u, rN]);
+            // Deep graphite gable and a pair of fanned supports span the
+            // clerestory between the floor-to-ceiling glass and folded roof.
+            stage._mat = MAT.GLASS;
+            TrackGeom.emit(stage, [at(0, 14.67, tc - 14.69), at(0, 19.28, tc), at(0, 14.67, tc + 14.69)],
+              [0.11, 0.19, 0.26], at(3, 15, tc));
+            stage._mat = MAT.METAL;
+            for (const sign of [-1, 1]) {
+              const length = Math.hypot(4.79, 5.4);
+              const axis = a.u.map((v, n) => (v * 4.79 - sign * a.t[n] * 5.4) / length);
+              const cross = a.t.map((v, n) => (v * 4.79 + sign * a.u[n] * 5.4) / length);
+              addBox(stage, at(-0.22, 16.96, tc + sign * 2.7), [0.46, length, 0.4],
+                WING_WHITE, [a.r, axis, cross]);
+            }
             // Two blades per crest, lying on the prism slopes, 19 m wide so
             // they overhang front and back like the Wing's canopy.
             stage._mat = MAT.METAL;
@@ -536,6 +610,10 @@
               const T = mix(ct, -s * cu), N = mix(s * cu, ct);
               const mid = vadd(at(7.4, TROUGH + RISE / 2, tc + s * half / 2), N, 0.25);
               addBox(stage, mid, [19 + (s > 0 ? 0.3 : 0), 0.6, len + 0.4], WING_WHITE, [a.r, N, T]);
+              // Carry the same dark reveal and red lip up each folded blade.
+              const edge = vadd(mid, a.r, -9.45);
+              addBox(stage, vadd(edge, N, -0.28), [0.32, 0.86, len + 0.14], graphite, [a.r, N, T]);
+              addBox(stage, vadd(vadd(edge, a.r, -0.135), N, 0.19), [0.22, 0.26, len + 0.25], RED, [a.r, N, T]);
             }
           }
           stage._mat = 0;
@@ -770,9 +848,37 @@
               [radius * (a1 - a0) + 0.18, thick, LEN + 0.6],
               T2_OLIVE_D, [rr, uu, a.t]);
           }
+          // Close the barrel at both ends. Use single faces for the crescent,
+          // door leaves and the high daylight strips on the track side.
+          const at = (x, y, z) => vadd(vadd(vadd(c, a.r, x), a.u, y), a.t, z);
+          const trim = [0.53, 0.55, 0.49], pane = [0.38, 0.49, 0.53];
           stage._mat = MAT.METAL;
-          addBox(stage, vadd(vadd(c, a.u, EAVE * 0.46), a.t, -(LEN / 2 + 0.2)),
-            [W * 0.84, EAVE * 0.86, 0.4], T2_DOOR, b);
+          for (const z of [-36.56, 36.56]) {
+            const crown = [];
+            for (let i = 0; i <= bands; i++) {
+              const angle = edgeAng * (2 * i / bands - 1);
+              crown.push(at(radius * Math.sin(angle), centerY + radius * Math.cos(angle), z));
+            }
+            TrackGeom.emit(stage, crown, col, c);
+            for (let i = 0; i < 6; i++) {
+              const x = i * 5 - 15, face = Math.sign(z) * 36.65;
+              TrackGeom.emit(stage, [at(x, 0.14, face), at(x + 4.92, 0.14, face),
+                at(x + 4.92, 6.83, face), at(x, 6.83, face)], i % 2 ? T2_DOOR : T2_OLIVE_D, c);
+            }
+            addBox(stage, at(0, 7.03, Math.sign(z) * 36.85), [34, 0.42, 0.76], trim, b);
+            for (const x of [-15, 0, 15])
+              addBox(stage, at(x, 3.45, Math.sign(z) * 36.69), [0.31, 6.89, 0.47], trim, b);
+          }
+          for (let i = 0; i < 8; i++) {
+            const z = -36 + 9 * i;
+            stage._mat = MAT.GLASS;
+            TrackGeom.emit(stage, [at(17.57, 4.4, z + 0.6), at(17.57, 6.4, z + 0.6),
+              at(17.57, 6.4, z + 8.4), at(17.57, 4.4, z + 8.4)], pane, c);
+          }
+          stage._mat = MAT.METAL;
+          for (let i = -4; i <= 4; i++)
+            addBox(stage, at(17.66, 3.55, 9 * i), [0.48, 7.0, 0.42], T2_DOOR, b);
+          addBox(stage, at(17.76, 7.26, 0), [0.56, 0.39, 73.7], trim, b);
           stage._mat = 0;
         };
         const hangarBounds = (a) => ({

@@ -153,6 +153,8 @@ async function shot(page, name) {
   await page.evaluate(() => window.__apex.headless(true));
 }
 
+// The sheet prints money as I18n.n does in English (#16317).
+const cr = (n) => n.toLocaleString("en");
 const readFill = (page) => page.locator("#cs-budget-fill").evaluate((el) =>
   parseFloat((/scaleX\(([^)]+)\)/.exec(el.style.transform) || [0, "NaN"])[1]));
 
@@ -167,7 +169,7 @@ test.describe("Budget system — display", () => {
     // the works cost + allowance cap (setup-sheet.js renders
     // "BUDGET: <remaining> / <cap> cr remaining").
     expect(b.cap).toBe(b.worksCost + b.allowance);
-    expect(text).toContain(b.allowance + " / " + b.cap + " cr remaining");
+    expect(text).toContain(cr(b.allowance) + " / " + cr(b.cap) + " cr remaining");
     await shot(page, "budget-default.png");
   });
 
@@ -198,7 +200,7 @@ test.describe("Budget system — part selection", () => {
     // can refund: McLaren's race engine is cheaper than its works PU.
     const b = await budgetOf(page, "mclaren", { engine: "race" });
     const text = await page.locator("#cs-budget").textContent();
-    expect(text).toContain((b.allowance - b.delta) + " / " + b.cap + " cr remaining");
+    expect(text).toContain(cr(b.allowance - b.delta) + " / " + cr(b.cap) + " cr remaining");
     await shot(page, "budget-race-engine.png");
   });
 
@@ -331,7 +333,7 @@ test.describe("Budget system — unlimited toggle", () => {
     await page.locator("#cs-unlimited").click(); // OFF
     const b = await budgetOf(page, "mclaren");
     const budgetText = await page.locator("#cs-budget").textContent();
-    expect(budgetText).toContain(b.allowance + " / " + b.cap + " cr remaining");
+    expect(budgetText).toContain(cr(b.allowance) + " / " + cr(b.cap) + " cr remaining");
     const cls = await page.locator("#cs-unlimited").getAttribute("class");
     expect(cls).not.toContain(" on");
   });

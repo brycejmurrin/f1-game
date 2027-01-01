@@ -1572,8 +1572,8 @@ body[data-red-restart] :is(#hud-flag:not([data-hl]), #announce) {
 body:not(.desktop) #announce-text {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
-/* Non-radio caption strip (spotter): js/ui/captions.js */
-#captions.cap-strip {
+/* Non-radio caption strips, #captions (spotter) and #res-caption (the read over #results): js/ui/captions.js */
+.cap-strip {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
@@ -1589,22 +1589,22 @@ body:not(.desktop) #announce-text {
   font-size: calc(var(--fs-3) * var(--caption-scale, 1) * var(--caption-text-scale, 1));
   font-weight: 600;
   line-height: 1.25;
-  color: var(--text);
+  color: var(--hud-ink-light);   /* the plate is dark in every theme */
   z-index: 16;
   pointer-events: none;
   text-wrap: pretty;
 }
-#captions.cap-strip[hidden] { display: none; }
-#captions .cap-side { font-size: 1.15em; opacity: 0.9; min-width: 1.1em; text-align: center; }
-#captions .cap-who {
+.cap-strip[hidden] { display: none; }
+.cap-strip .cap-side { font-size: 1.15em; opacity: 0.9; min-width: 1.1em; text-align: center; }
+.cap-strip .cap-who {
   flex: 0 0 auto;
   font-size: 0.78em;
   letter-spacing: var(--ls-2);
   opacity: 0.85;
   color: var(--caption-speaker, var(--accent));
 }
-:root[data-caption-speaker-ink="off"] #captions .cap-who { color: var(--text); opacity: 0.75; }
-#captions .cap-text { flex: 1 1 auto; min-width: 0; max-width: calc(var(--caption-ch, 38) * 1ch); }
+:root[data-caption-speaker-ink="off"] .cap-strip .cap-who { color: inherit; opacity: 0.75; }
+.cap-strip .cap-text { flex: 1 1 auto; min-width: 0; max-width: calc(var(--caption-ch, 38) * 1ch); }
 html[data-caption-pos="top"] #captions.cap-strip {
   top: calc(var(--sat, 0px) + 8px / var(--hud-z, 1));
   bottom: auto;
@@ -1635,7 +1635,7 @@ html[data-caption-pos="mirror"] #captions.cap-strip {
 body.hud-prof-broadcast #captions.cap-strip {
   --cap-mir-top: calc(var(--sat, 0px) + 8px * var(--cap-mz));
 }
-html[data-captions="off"] #captions.cap-strip { display: none; }
+html[data-captions="off"] .cap-strip { display: none; }
 /* ON TOUCH THE CARD STAYS IN THE DOCK LANE. --announce-lane-x / -shift / -w
    (js/ui/hud.js announceLane) are the gap the dock groups leave under the
    tower, already inset by --sal/--sar, in SCREEN px. --hud-z lives on this
@@ -2107,7 +2107,7 @@ body.pc-uihidden #hud-restore { display: none !important; }
    fly with while you aim at it. Only the box grows; the glyph and the low
    resting opacity stay, so the clean frame this mode exists for is unchanged. */
 @media (not (any-pointer: fine)) {
-  #pc-restore { width: max(46px, var(--tap-min)); height: max(46px, var(--tap-min)); font-size: 20px; }
+  #pc-restore { width: max(46px, var(--tap-min)); height: max(46px, var(--tap-min)); font-size: 20px; } #pc-bar > #pc-focus-camera:not(:focus) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
 }
 /* Hide the keyboard-shortcut hint where there is no keyboard — and ask that
    question of the WHOLE device, not just its primary pointer.
