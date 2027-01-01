@@ -1,6 +1,7 @@
 import { makeDom } from "../helpers/mini-dom.mjs";
 /* title-menu-even.test.mjs — title doors stay even without px-capped columns. */
 import { readCssSource } from "../helpers/css-source.mjs";
+import { cssRules, declares } from "../helpers/css-rules.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -30,6 +31,19 @@ test("title 2-up rows share equal flex cells and fill them", () => {
     /#menu-buttons :is\(#menu-primary, #menu-explore, #menu-secondary\)\.balanced-row > \.bigbtn \{ width: auto/,
   );
   assert.match(menus, /#menu-buttons \.bigbtn \{[^}]*border-width:\s*1px/);
+});
+
+test("#16201: a Daily subtitle part too wide for its tall-portrait tile ellipsises, and the second line stays", () => {
+  const rules = ["css/menus.css", "css/menu-destinations.css"].flatMap((f) => cssRules(readCssSource(f)));
+  const seg = ':where(body[data-shape="tall"]) #menu-retention .mb-sub .mb-seg';
+  // A nowrap part clips hard unless it is its own capped box (MONT-TREMBLANT at 393×852).
+  for (const [prop, value] of [["display", "inline-block"], ["max-width", "100%"], ["overflow", "hidden"], ["text-overflow", "ellipsis"]]) {
+    assert.ok(declares(rules, seg, prop, value), `.mb-seg ${prop}: ${value}`);
+  }
+  // One nowrap line would hide the weather or the streak behind most circuit names.
+  assert.ok(declares(rules, "#overlay #menu-buttons #menu-retention .mb-sub", "white-space", "normal"), "the subtitle wraps");
+  assert.ok(!rules.some((r) => /data-shape="tall"/.test(r.selector) && /#menu-retention \.mb-sub$/.test(r.selector)
+    && r.decls.get("white-space") === "nowrap"), "the tall subtitle keeps its two-line wrap");
 });
 
 test("compact landscape title doors fit without a nested scroller", () => {
