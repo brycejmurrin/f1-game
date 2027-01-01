@@ -107,6 +107,24 @@ function timingSummary(G, order, dnfOf, sourceOf) {
   return { winner, winnerTime, winnerLap: data.lap, text: raceClock(G, winnerTime) };
 }
 
+// THE FINISH MARGIN (#16378): the player at order[at] against the closer classified neighbour, on the official
+// (penalty-included) times. "" when neither neighbour has a real time on the player's lap.
+function finishMargin(order, at, dnfOf, sourceOf) {
+  const timed = (c) => {
+    const d = c && !dnfOf(c) && c.classified !== false ? sourceOf(c) : null;
+    return d && !d.retired && typeof d.lap === "number" ? { c, lap: d.lap, t: correctedFinish(d) } : null;
+  };
+  const me = timed(order[at]);
+  if (!me || me.t == null) return "";
+  const gapTo = (o) => (o && o.t != null && o.lap === me.lap ? Math.abs(o.t - me.t) : Infinity);
+  const ahead = timed(order[at - 1]), behind = timed(order[at + 1]), up = gapTo(ahead), down = gapTo(behind);
+  const gap = Math.min(up, down);
+  if (!isFinite(gap)) return "";
+  const c = (down <= up ? behind : ahead).c, name = String(c.name || c.code || "").trim().split(/\s+/).pop().toUpperCase();
+  const vars = { name, gap: gap.toFixed(gap < 0.01 ? 3 : gap < 0.1 ? 2 : 1) };
+  return down <= up ? tr("results.beatBy", vars, "BEAT {name} BY {gap} s") : tr("results.behindBy", vars, "{gap} s BEHIND {name}");
+}
+
 // One POS / SWATCH / NAME / PTS row, the shape every ranking list on this
 // screen shares (results top-10, constructors, standings, the champion
 // panel). `extraClass` appends to "res-row" (e.g. " you").
@@ -169,6 +187,20 @@ function winnerChip(els, code) {
   if (!chip) return;
   chip.hidden = !code;
   chip.textContent = code ? tr("results.winnerChip", { code }, "P1 {code}") : "";
+}
+
+// RUN IT BACK, left of RACE AGAIN (#16378). Each view calls it; only the race sheet passes a place (`take` = game.js
+// offerRunBack). Module scope, so its click holds no finished race.
+function runBackButton(els, place = 0, take = null) {
+  let b = document.getElementById("res-back");
+  if (!b && place && els.resNext.parentElement) {
+    b = document.createElement("button");
+    b.id = "res-back"; b.type = "button"; b.className = "bigbtn alt";
+    els.resNext.parentElement.insertBefore(b, els.resNext);
+  }
+  if (!b) return;
+  b.hidden = !place; b.onclick = place ? () => take() : null;
+  if (place) b.textContent = tr("results.runItBack", { pos: trN(place) }, "RUN IT BACK · START P{pos}");
 }
 
 function rankingList(container, label, kind) {
@@ -571,7 +603,10 @@ function buildResults(order, race) {
     const penWhy = verdict && verdict.penaltyWhy;
     if (pen > 0) parts.push("PEN +" + pen + "s" + (penWhy ? " (" + penWhy + ")" : ""));
     detail.textContent = parts.join(" · ");
-    card.append(heading, detail); els.resultsTable.appendChild(card);
+    card.append(heading, detail);
+    const margin = friend ? "" : finishMargin(order, playerPlace, dnfOf, sourceOf);   // two phones' clocks do not agree to hundredths
+    if (margin) { const m = document.createElement("strong"); m.id = "res-margin"; m.textContent = margin; card.appendChild(m); }
+    els.resultsTable.appendChild(card);
   }
   if (badges && badges.length) els.resultsTable.appendChild(badgeCard(badges));
   appendCoachCards(G, els.resultsTable, watched, tr, trN, {
@@ -755,6 +790,8 @@ function buildResults(order, race) {
     }
   }
   winnerChip(els, order.length && !dnfOf(order[0]) ? order[0].code || "" : "");
+  // After the ranking hook above, so a format's own order is the one run back (game.js offerRunBack).
+  runBackButton(els, race && race.runBack ? race.runBack(order) : 0, race && race.runBack);
   resultsAtTop(els.resultsTable);
   fitPinsSoon();
   sayCards(els.results, els.resultsTable, order);
@@ -782,7 +819,7 @@ function buildTTResults() {
     ? tr("results.dailyStandard", titleVars, "{track} — DAILY STANDARD")
     : tr("results.dailyOpen", titleVars, "{track} — DAILY OPEN");
   else els.resultsTitle.textContent = tr("results.ttTitle", titleVars, "{track} — TIME TRIAL");
-  winnerChip(els, "");
+  winnerChip(els, ""); runBackButton(els);
   const best = G.records.acceptedBest ? G.records.acceptedBest() : G.player.best;
   const newRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
 
@@ -1146,7 +1183,7 @@ function buildChampion() {
   const champ = sorted[0];
   const champColor = seatColor(G, champ);
   els.resultsTitle.textContent = tr("results.worldChampion", null, "WORLD CHAMPION");
-  winnerChip(els, "");
+  winnerChip(els, ""); runBackButton(els);
   els.resultsTitle.style.color = champColor;
   els.resultsTable.textContent = "";
   const banner = document.createElement("div");

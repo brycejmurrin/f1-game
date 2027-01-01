@@ -2108,3 +2108,19 @@ test("a retirement call cannot report P2 after the player takes the lead", () =>
     assert.ok(!r.said.some(s => /BBB.*P2/.test(s.msg)), hold + ": " + JSON.stringify(r.said));
   }
 });
+
+test("#16378: the car a new engine sent to the back gets its own climb call, any other climber the usual one", () => {
+  for (const newEngine of [true, false]) {
+    const cars = Array.from({ length: 14 }, (_, i) => car("C" + i, 4000 - i * 60, 60, { gridPos: i + 1 }));
+    const last = cars[13];
+    Object.assign(last, { newEngine });
+    Object.assign(cars[0], { isPlayer: true, local: true });
+    const r = race({ cars, cam: 2 });
+    r.step(.1, 150);
+    last.prog = cars[7].prog - 10; r.step(.1, 20);   // up to P9's tail
+    last.prog = cars[7].prog + 3; r.step(.1, 200);   // P14 to P8
+    const said = r.radio.debug().log.filter((l) => l.ch === "tv").map((l) => l.text);
+    const has = (key) => RL.POOLS[key].some((tpl) => said.includes(RL.fill(tpl, { a: "C13", pos: 8, grid: 14 })));
+    assert.deepEqual([has("tv.engineCharge"), has("tv.charge")], [newEngine, !newEngine], JSON.stringify(said));
+  }
+});
