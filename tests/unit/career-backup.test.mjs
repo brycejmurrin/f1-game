@@ -1919,6 +1919,44 @@ test("C8: a restored standalone season re-arms SeasonCal, so its next save is no
   assert.notEqual(res.reason, "conflict", "SeasonCal still holds the pre-import revision");
 });
 
+// #16656 m2: another tab's save is on disk before its storage event reaches this one.
+test("#16656 loading a backup compares with the season on disk, not the one this tab remembers", () => {
+  const at = (round) => ({ round, pts: { "haas:0": round * 10 }, teamPts: {}, driverCodes: {} });
+  for (const [onDisk, ends] of [[5, 5], [2, 3]]) {
+    const h = loadHarness();
+    h.disk.set("apex26.season", JSON.stringify(at(2)));
+    assert.equal(h.store.get("season").round, 2);
+    h.disk.set("apex26.season", JSON.stringify(at(onDisk)));
+    const env = envWith({ season: at(3) });
+    assert.ok(h.CareerBackup.preview(env).extras.includes(ends === 5
+      ? "Standalone season: keep newer local progress" : "Standalone season: restore backup progress"), `preview, round ${onDisk} on disk`);
+    // apply() must not lean on the preview having read the disk.
+    h.store._cache.set("apex26.season", at(2));
+    assert.equal(h.CareerBackup.apply(env, {}).ok, true);
+    assert.equal(JSON.parse(h.disk.get("apex26.season")).round, ends);
+  }
+});
+
+test("#16656 loading a backup keeps another tab's newer season when this tab's older one was refused", () => {
+  const at = (round) => ({ round, pts: { "haas:0": round * 10 }, teamPts: {}, driverCodes: {} });
+  for (const preview of [false, true]) for (const other of [false, true]) {
+    const h = loadHarness();
+    h.disk.set("apex26.season", JSON.stringify(at(2)));
+    const season = h.SeasonCal.load();
+    season.round = 3;
+    const ls = h.ctx.localStorage, setItem = ls.setItem;
+    ls.setItem = () => { throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); };
+    assert.equal(h.SeasonCal.save(season).durable, false);
+    ls.setItem = setItem;
+    if (other) h.disk.set("apex26.season", JSON.stringify(at(6)));
+    const env = envWith({ season: at(4) });
+    if (preview) assert.ok(h.CareerBackup.preview(env).extras.includes(other
+      ? "Standalone season: keep newer local progress" : "Standalone season: restore backup progress"));
+    assert.equal(h.CareerBackup.apply(env, {}).ok, true);
+    assert.equal(JSON.parse(h.disk.get("apex26.season")).round, other ? 6 : 4);
+  }
+});
+
 // Recovery exports deliberately restore only a reviewed destination, with the
 // same revision/durability gates as ordinary backups; never adopt its slot.
 test('portable recovery adapter reviews one chosen slot, restores offline, and leaves selection alone', () => {

@@ -720,6 +720,13 @@ const CareerBackup = (function () {
     return merger || (merger = CareerBackupMerge.create({ cleanExtra: cleanExtra, DAY_RE: DAY_RE }));
   }
 
+  // Another tab's newer season can be on disk before its event arrives (#16656):
+  // drop a refused season older than it, then read the disk past the cache.
+  function readSeason(s) {
+    SeasonCal.writeConflict();
+    s?.refreshLaps?.("season");
+  }
+
   // Read-only summary of the same writes apply() will attempt. Empty backup
   // rows preserve local slots; shared identity only travels with a MY TEAM save.
   function preview(envelope, opts) {
@@ -734,6 +741,7 @@ const CareerBackup = (function () {
         current: readSlotRaw(Career.flavourIn(r.flavour), Career.slotIn(r.i)), incoming: r.data }));
     const extras = [], s = store();
     if (o.includeExtras !== false && o.includeProgressExtras !== false) {
+      if (envelope.season != null) readSeason(s);
       if (envelope.season != null) extras.push(merge().seasonAhead(s && s.get("season", null), envelope.season)
         ? "Standalone season: keep newer local progress" : "Standalone season: restore backup progress");
       if (envelope.badges != null) extras.push("Licence badges: combine earned badges");
@@ -1006,6 +1014,7 @@ const CareerBackup = (function () {
       // recordWrite tracks durable/issues the same way slot restores do (#1296).
       const extra = (k) => (envelope[k] != null && isObj(envelope[k]) && progressExtras ? cleanExtra(k, envelope[k]).value : null);
       const season = extra("season");
+      if (season) readSeason(s);
       if (season && !merge().seasonAhead(s.get("season", null), envelope.season)) {
         const result = recordWrite("season", s.write("season", season));
         // A refused write keeps the old stored season: re-arming from it would

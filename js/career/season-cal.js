@@ -90,6 +90,7 @@ let cfg = null;          // resolved lazily: Tracks.LIST is not ready at eval ti
 let resolved = null;     // trackIds -> circuit defs, invalidated with cfg
 let activeCfg = null;    // frozen into the standalone save; setup edits cannot rewrite a season in progress
 let activeSeason = null;
+let storedSeason;          // the store's object load() copied it from: a retry writes that one
 let seasonRevision = null;
 let seasonConflict = false;
 let seasonDisk;          // the save's bytes when this tab last read or wrote it (null: none; undefined: never looked)
@@ -104,7 +105,7 @@ if (store.subscribe) store.subscribe((change) => {
   // restart(), before the save, and before the sheet could close.
   // RETRY SAVE rewrites our own object: keep seasonRevision armed (#4823).
   if (change.local && !seasonConflict && activeSeason && change.key === SAVE_KEY &&
-      store.get(SAVE_KEY, null) === activeSeason) {
+      [activeSeason, storedSeason].includes(store.get(SAVE_KEY, null))) {
     const held = seasonDisk;
     armRevision(activeSeason);
     if (change.durable === false) seasonDisk = held;   // refused again: bytes that differ now are another tab's
@@ -385,6 +386,7 @@ function load() {
   const copy = raw && typeof raw === "object" ? SaveMigrate.cloneJson(raw) : raw;
   const season = resume(copy);
   armRevision(season);
+  storedSeason = raw;
   if (held !== undefined) seasonDisk = held;
   // Reading never writes (#7338 C): boot's migrate-and-save (game.js, after
   // migrateSeasonPoints) persists the config snapshot and the stricter maps once —
@@ -445,7 +447,7 @@ function clear() {
   armRevision(null);
   return lastSave;
 }
-function conflicted() { return seasonConflict; }
+function conflicted() { return flow !== "career" && seasonConflict; }   // a career keeps its own save
 function saveStatus() { return Object.assign({}, lastSave); }
 function canRace(season) {
   return !!(season && Number.isInteger(season.round) && season.round >= 0 && season.round < rounds(season));
@@ -874,7 +876,7 @@ return {
   SPRINT_POINTS, CLASSIC_POINTS, payTable, PRESETS, DEFAULT_LAPS, REAL_2026,
   config, setConfig, applyConfig, matchesConfig, fresh, normalize,
   engage, list, rounds, track, trackIndex,
-  load, lastLoadLossy, save, clear, conflicted, saveStatus,
+  load, lastLoadLossy, save, clear, writeConflict, conflicted, saveStatus,
   resume, blank, restart, canRace, hasProgress,
   quali, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
   award, project, leader, titlePlace, lastLeg, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,

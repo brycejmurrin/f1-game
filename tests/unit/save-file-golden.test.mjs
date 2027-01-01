@@ -85,6 +85,7 @@ async function boot({ desktop = false } = {}) {
   for (const f of LOAD) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   vm.runInContext("GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;", ctx);
   await vm.runInContext("GameStore.store.careerWriter.ready", ctx);
+  ctx.SeasonCal = { writeConflict: () => false };   // eager in the page
   const SE = vm.runInContext("SettingsExport", ctx);
   const CB = vm.runInContext("CareerBackup", ctx);
   const SF = vm.runInContext("SaveFile", ctx);
