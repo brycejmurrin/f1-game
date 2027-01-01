@@ -96,8 +96,8 @@ function casterRig() {
     const _coOn = true, _drawMatMode = 0, vizMat = null, lit = {}, skipBatches = () => false, poolModelMat = (m) => m;
     const materialFor = () => "lit", drawEm = () => 0, drawAl = () => 1, fxFor = () => false, chunkedSys = null;
     const _mirActive = false, _mirDead = false, mirRT = { texture: {} }, _mirRenders = 1, _mirReady = true, _mirFlip = true;
-    const fx = { mirrorGlassMaterial: () => "glass", decalMaterialFor: () => "decal" }, _fxFrame = { decals: 0 };
-    const _decalAppend = () => false, fxMatFor = (m) => m;
+    const fx = { mirrorGlassMaterial: () => "glass", decalMaterialFor: () => "decal", decalFacing: (geo) => ({ geo, sx: 1 }) }, _fxFrame = { decals: 0 };
+    const _decalAppend = () => false, fxMatFor = (m) => m, disposeGeometry = () => {};
     const pushRec = (geo) => { recs.push(geo); };
     ${lift(tlx, "buildGeometry")}
     ${tlx.includes("function casterRefused(") ? lift(tlx, "casterRefused") : "function casterRefused() { return false; }"}
