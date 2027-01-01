@@ -666,80 +666,12 @@
         addBox(out, vadd(a.c, a.u, 2.3), [2.9, 0.3, hl], (i % 2) ? SPANGLE : WINCOOL, b);
         addCyl(out, vadd(a.c, a.u, 2.5), 0.18, 12, [0.88, 0.88, 0.92], 4, b);
       }
-      // The Jeddah Yacht Club silhouette is a sail, mast and boom above
-      // the marina. Keep the original foundation and ground contact.
-      // https://www.sela.sa/destinations/
+      // Yacht club building
       {
         const a = anchor(K(0.45), 1, 78), b = [a.r, a.u, a.t];
         if (!onTrack(a.c[0], a.c[2], 16)) {
-          const club = (stage) => {
-            const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
-            const box = (x, y, z, size, color) => addBox(stage, at(x, y, z), size, color, b);
-            const ivory = [0.93, 0.89, 0.79], bronze = [0.50, 0.34, 0.19];
-            const glass = [0.09, 0.35, 0.50], shell = [0.88, 0.91, 0.94];
-            box(0, 0.5, 0, [26, 1, 11], ivory);
-            box(0, 3.42, 0, [22, 5.04, 9.2], bronze);
-            stage._mat = MAT.GLASS;
-            box(0, 3.34, 0, [22.4, 4.62, 9.58], glass);
-            stage._mat = 0;
-            box(0, 3.5, 0, [25.6, 0.35, 11.12], ivory);
-            box(0, 6.03, 0, [26.3, 0.46, 11.3], ivory);
-            box(-11.21, 2.14, 0, [0.21, 2.25, 3.6], WINWARM);
-            box(-11.34, 2.12, 0, [0.18, 2.27, 0.11], bronze);
-            for (const dir of [-1, 1]) {
-              for (const x of [-10, -6, -2, 2, 6, 10]) {
-                box(x, 3.37, dir * 4.84, [0.24, 4.91, 0.32], shell);
-              }
-              box(0, 4.17, dir * 5.38, [24.9, 0.13, 0.14], bronze);
-              for (const x of [-12, -4, 4, 12]) {
-                box(x, 3.9, dir * 5.38, [0.11, 0.59, 0.10], bronze);
-              }
-              box(-11.32, 3.44, dir * 3.64, [0.34, 4.94, 0.32], shell);
-            }
-            // Marina lounge. Shade the track-facing terrace with a slatted
-            // awning and frame the entrance with twin bronze host stands.
-            box(-12.12, 5.48, 0, [1.97, 0.19, 9.8], bronze);
-            box(-12.64, 4.11, 0, [0.12, 0.94, 5.6], bronze);
-            for (let j = -4; j <= 4; j++) {
-              box(-12.22, 5.66, j * 1.12, [1.82, 0.21, 0.19], ivory);
-            }
-            for (const dir of [-1, 1]) {
-              box(-12.09, 1.42, dir * 2.78, [0.76, 0.90, 1.32], bronze);
-              box(-12.09, 1.89, dir * 2.78, [0.88, 0.14, 1.48], ivory);
-              box(-12.08, 4.02, dir * 3.41, [0.86, 0.75, 2.42], glass);
-              box(-12.08, 4.41, dir * 3.41, [1.08, 0.12, 2.68], ivory);
-              // Window-side banquettes along both long elevations.
-              for (const x of [-7.7, 7.7]) {
-                box(x, 1.24, dir * 5.08, [3.86, 0.54, 0.62], bronze);
-                box(x, 1.53, dir * 5.08, [4.02, 0.13, 0.74], ivory);
-              }
-            }
-            // Triangular fabric encloses the boom. Support it with a raked
-            // mast and two stays on each side above the lounge roof.
-            const spar = (x, z, width) => {
-              const dx = 5.6 - x, dz = -z, run = Math.hypot(dx, dz);
-              const length = Math.hypot(run, 14.2);
-              const across = a.r.map((v, k) => (dx * v + dz * a.t[k]) / run);
-              const side = a.t.map((v, k) => (dx * v - dz * a.r[k]) / run);
-              const axis = across.map((v, k) => (run * v + 14.2 * a.u[k]) / length);
-              const up = a.u.map((v, k) => (run * v - 14.2 * across[k]) / length);
-              addBox(stage, at((x + 5.6) / 2, 13.2, z / 2),
-                [length, width, width], shell, [axis, up, side]);
-            };
-            stage._mat = MAT.METAL;
-            box(0, 6.47, 0, [24.2, 0.55, 1.68], bronze);
-            spar(-1.8, 0, 0.88);
-            for (const x of [-11.9, 11.9]) {
-              for (const z of [-5, 5]) spar(x, z, 0.16);
-            }
-            stage._mat = MAT.FABRIC;
-            const rake = a.u.map((v, k) => v + a.r[k] * 5.6 / 13.5);
-            addPrism(stage, at(0, 6.6, 0), [23.4, 13.5, 0.54], ivory, [a.r, rake, a.t]);
-            stage._mat = 0;
-          };
-          modelGroup("jeddah-yacht-club", {
-            center: vadd(a.c, a.u, 10.5), size: [26.3, 21, 11.3], basis: b,
-          }, club);
+          addBox(out, vadd(a.c, a.u, 3), [26, 6, 11], [0.25, 0.26, 0.29], b);
+          addBox(out, vadd(a.c, a.u, 4.5), [26.3, 1.0, 11.3], WINWARM, b);
         }
       }
       // Thin ground slab on side +1 at `dist`, `w` wide: top sits `lift` above
@@ -910,11 +842,13 @@
         }
       }
 
-      // ── Al-Rahma (Floating) Mosque — turquoise dome + white minaret ───────
+      // ── Al-Rahma (Floating) Mosque — offshore white dome + minaret ───────
       const floatingMosque = (k, gap) => {
         const a = anchor(k, 1, gap), b = [a.r, a.u, a.t];
         const base = [a.c[0], pyMin - 0.3, a.c[2]];   // sit on the sea plane
-        const emitMosque = (stage) => {
+        modelGroup("jeddah-floating-mosque", {
+          center: vadd(base, a.u, 21), size: [34, 44, 30], basis: b,
+        }, (stage) => {
           stage._mat = MAT.STONE;
           // Plinth reaches 0.6 m under the sea plane: its underside stood
           // 0.38 m over the water, so the whole mosque hung (ground-audit).
@@ -923,38 +857,20 @@
           // The hall rises from the plinth cap at 4.6 m to the dome at 11 m.
           addBox(stage, vadd(base, a.u, 7.8), [16, 6.4, 16], [0.93, 0.93, 0.90], b);
           addBox(stage, vadd(base, a.u, 8.0), [16.3, 3, 16.3], WINWARM, b);
-          // Open track-facing portico. Flared capitals meet the canopy, which
-          // returns into the hall. Keep the waterline and the plinth untouched.
-          const stone = [0.95, 0.95, 0.92];
-          const porch = vadd(base, a.r, -11.2);
-          for (const z of [-11, -6.6, -2.2, 2.2, 6.6, 11]) {
-            const foot = vadd(vadd(porch, a.t, z), a.u, 4.6);
-            addFrustum(stage, foot, 0.64, 1.46, 5.2, stone, 3, b);
-          }
-          addBox(stage, vadd(vadd(base, a.r, -10.2), a.u, 10.1), [5, 0.7, 25], stone, b);
-          // One stained-glass band under the dome instead of individual panes.
-          // https://saudipedia.com/en/al-rahma-mosque
-          const tile = [0.10, 0.60, 0.64];
-          // Match ring radii and divisions so the dome closes the uncapped drum.
-          addFrustum(stage, vadd(base, a.u, 11), 6.6, 7.2, 2, WINWARM, 8, b);
-          addFrustum(stage, vadd(base, a.u, 13), 7.2, 6.6, 3.6, tile, 8, b);
-          addFrustum(stage, vadd(base, a.u, 16.6), 6.6, 4.1, 3.4, tile, 8, b);
-          addCone(stage, vadd(base, a.u, 20), 4.1, 1.5, tile, 8, b);
+          addFrustum(stage, vadd(base, a.u, 11), 7.2, 4.6, 5, [0.95, 0.95, 0.92], 12, b);
+          addCone(stage, vadd(base, a.u, 16), 4.7, 5.5, [0.96, 0.96, 0.93], 12, b);
           for (const dx of [-6.5, 6.5]) for (const dz of [-6.5, 6.5]) {
             const cc = vadd(vadd(vadd(base, a.u, 11), a.r, dx), a.t, dz);
-            addCone(stage, cc, 1.4, 2.2, stone, 5, b);
+            addCone(stage, cc, 1.4, 3.2, [0.95, 0.95, 0.92], 8, b);
           }
           const mc = vadd(base, a.r, 14);
-          addCyl(stage, vadd(mc, a.u, 2), 1.4, 26, [0.94, 0.94, 0.91], 6, b);
-          addFrustum(stage, vadd(mc, a.u, 28), 2.0, 1.1, 3, WINWARM, 6, b);
-          addCyl(stage, vadd(mc, a.u, 31), 1.0, 5, [0.94, 0.94, 0.91], 6, b);
-          addCone(stage, vadd(mc, a.u, 36), 1.5, 4.5, [0.96, 0.90, 0.66], 6, b);
+          addCyl(stage, vadd(mc, a.u, 2), 1.4, 26, [0.94, 0.94, 0.91], 8, b);
+          addFrustum(stage, vadd(mc, a.u, 28), 2.0, 1.1, 3, WINWARM, 8, b);
+          addCyl(stage, vadd(mc, a.u, 31), 1.0, 5, [0.94, 0.94, 0.91], 8, b);
+          addCone(stage, vadd(mc, a.u, 36), 1.5, 4.5, [0.96, 0.90, 0.66], 8, b);
           stage._mat = 0;
           addBox(stage, vadd(mc, a.u, 41), [0.5, 2.2, 0.5], SPANGLE, b);
-        };
-        modelGroup("jeddah-floating-mosque", {
-          center: vadd(base, a.u, 21), size: [34, 44, 30], basis: b,
-        }, emitMosque, { required: true });
+        }, { required: true });
       };
       floatingMosque(K(0.165), 230);
 
