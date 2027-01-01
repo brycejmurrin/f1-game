@@ -2,7 +2,7 @@
 
 ## 2027-01-01 — PR #<n> (cursor/ai-fast-corner-line-16545): AI solo fast-corner line tracking (#16545)
 
-`(tree) eagerCodeBytes` 4199385 → **4199590** (+205). Inside the 5,000 B absorb (D-036): a rival alone on a race lap above 170 km/h aims at its station and uses the yaw and cross-track that hold the racing line (#16545).
+`(tree) eagerCodeBytes` 4199385 → **4199596** (+211). Inside the 5,000 B absorb (D-036): a rival alone on a race lap above 170 km/h aims at its station and uses the yaw and cross-track that hold the racing line (#16545).
 Fragment: `ratchets.d/cursor--ai-fast-corner-line-16545.json`.
 
 ## 2027-01-01 — PR #16608 (claude/grouped-home-16462): optional grouped Home menu (#16462)

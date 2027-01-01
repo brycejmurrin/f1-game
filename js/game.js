@@ -5960,7 +5960,7 @@ function updateCarLateral(c, dt, S) {
     // change from entry to exit rather than a sideways push on the racing line.
     const famWant = c.passOf ? (c.passSide * -(kA >= 0 ? 1 : -1) > 0 ? 1 : -1) : (c.defendSide ? 1 : 0);
     c.aiFam = dampS(c.aiFam || 0, famWant, 1.5, dt);
-    let alone = 1; for (let qi = 0; qi < cars.length; qi++) if (cars[qi] !== c && !cars[qi].retired) alone = 0; const lead = clamp(c.speed * 0.3, 8, 25), solo = !!alone && session !== "quali" && c.speed > 170 / 3.6;
+    let alone = 1; for (let qi = 0; qi < cars.length; qi++) if (cars[qi] !== c && !cars[qi].retired) alone = 0; const lead = clamp(c.speed * 0.3, 8, 25), solo = !!alone && session !== "quali" && vStd(c.speed) > 170 / 3.6;
     const follow = AiDrive.lineFollow(!!track.street, AiDrive.houseStyle(c.team, c.seat, c.houseStats).hold);
     const laneX = c.lane * (hw - 1.2);
     const ln = TrackLine.at(track, wrapS(c.s + (solo ? 0 : lead)), c.aiFam);
