@@ -132,6 +132,12 @@
       "line": "assert.equal(NetSession.create({ transport: td }).wireRole, null, \"a role-less session keeps NetPlay's fallback gate\");",
       "removed": true,
       "reason": "#15556 row 21, PR #15971: deleted with its subject. NetPlay's role-less fallback gate and the NetSession.wireRole member it read are gone; both shipped NetSession.create calls pass a role. The same test now checks the behaviour: a host session caps LAP at its RATES row and a guest session passes every frame"
+    },
+    {
+      "file": "tests/unit/ambient-env-override.test.mjs",
+      "line": "assert.deepEqual(wild.frameSky.zenith, bare.frameSky.zenith, \"the authored zenith must still win\");",
+      "removed": true,
+      "reason": "Bryce's request in #16156; orchestrator decision on PR #16370. DEFAULT now takes the circuit's explicit DAY path, where a pack key that carries a sky overrides the base sky; the parity test in atmosphere-inputs-vm.test.mjs replaces it"
     }
   ]
 }
