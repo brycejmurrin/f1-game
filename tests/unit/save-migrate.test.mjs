@@ -751,7 +751,7 @@ function bootCareer(raw, extraTeam, extraPart) {
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: () => true,
       LIST: [{ id: "haas", tier: 4, stats: {}, drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] }] },
     Tracks: { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
-    Parts: { CATALOG: [{ id: "engine", options: [{ id: "stock" }] }], getFactorySetup: () => ({}), getCost: () => 0 },
+    Parts: { CATALOG: [{ id: "engine", options: [{ id: "stock" }] }], DEFAULTS: { engine: "stock" }, getFactorySetup: () => ({}), getCost: () => 0 },
   });
   if (extraTeam) ctx.Teams.LIST.push({ ...ctx.Teams.LIST[0], id: extraTeam });
   if (extraPart) ctx.Parts.CATALOG[0].options.push({ id: extraPart });
@@ -904,6 +904,20 @@ test("#16165: signing a deal ends the kept offers; re-signing with the same team
   const stale = plain(old.Career.data());
   load().dropKept(stale, "owned", "fitted");   // what acceptOffer does on a move
   assert.equal("kept" in stale, false, "an emptied record leaves the save");
+});
+
+test("#16362 m2: a move through acceptOffer leaves the old team's unknown parts behind for good", () => {
+  const opened = (bytes, part) => { const h = bootCareer(bytes, "rival", part); h.Career.persistMigrations(); h.Career.engage(true); return h; };
+  const signed = (teamId) => {
+    const old = opened(keptBody({ owned: ["stock", PART], fitted: { engine: PART }, offers: [{ teamId, years: 1, salary: 5 }] }));
+    assert.deepEqual(plain(old.Career.data().kept), { owned: [PART], fitted: { engine: PART } });
+    assert.ok(old.Career.acceptOffer(0), teamId + ": signed");
+    assert.equal(old.Career.data().team, teamId);
+    return plain(opened(old.disk.get(SLOT0), PART).Career.data());   // the newer build, which knows the part
+  };
+  const moved = signed("rival"), stayed = signed("haas");
+  assert.deepEqual([moved.owned, moved.fitted], [["stock"], { engine: "stock" }], "the old team keeps its research");
+  assert.deepEqual([stayed.owned, stayed.fitted], [["stock", PART], { engine: PART }], "control: re-signing keeps it");
 });
 
 test("#16165: a damaged kept record is cleaned, never trusted", () => {

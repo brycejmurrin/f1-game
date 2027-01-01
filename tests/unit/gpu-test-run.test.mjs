@@ -38,7 +38,7 @@ test("gpu-test-run phaseStats: nearest-rank percentiles, fps, share over 50 ms, 
   assert.equal(s.p99, 60);
   assert.equal(s.over50, 20);
   assert.equal(s.fps, Math.round(1000 * 5 / 127 * 100) / 100);
-  assert.deepEqual(J(s.gpu), { n: 2, p50: 4, p95: 6 });
+  assert.deepEqual(J(s.gpu), { n: 2, mean: 5, p50: 4, p95: 6 });
   assert.equal(s.links, 2);
   assert.equal(G.phaseStats([], [], { links: 0, pipes: 0 }).gpu, null);
 });
@@ -536,4 +536,16 @@ test("GPU TEST labels a GPU time relative on iOS, and only there (#16430)", asyn
   const ios = await pinnedRun(1, { ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)" }), other = await pinnedRun(1);
   assert.deepEqual([ios.result.phases[0].gpu.p50, ios.result.phases[0].gpu.scale], [60, "relative"]);
   assert.equal(other.result.phases[0].gpu.scale, undefined);
+});
+
+// #16442 member 2: a browser may round GPU times to 1 ms; only the average of many readings shows a smaller change.
+test("gpu-test-run: 1,200 readings rounded to 1 ms still show a 0.3 ms change in the average (#16442)", () => {
+  const G = load();
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const run = (ms) => G.phaseStats([16, 16], Array.from({ length: 1200 }, () => Math.round(ms + (rnd() + rnd() - 1) * 1.5)), {}).gpu;
+  const a = run(6.1), b = run(6.4);
+  assert.equal(a.n, 1200);
+  assert.equal(a.p50, b.p50, "the middle value cannot see it");
+  assert.ok(Math.abs(b.mean - a.mean - 0.3) < 0.1, `mean moved ${b.mean - a.mean}`);
 });

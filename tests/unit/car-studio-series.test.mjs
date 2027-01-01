@@ -106,3 +106,27 @@ test('a THIS WEEKEND sprint is not a cup round, and the next ordinary race still
   race();
   assert.deepEqual(saved.get('classCup1/GT/car0').tracks,['monza']);
 });
+
+test('a JUMP IN real race is not a cup round, and the next ordinary race still is (#16438)',t=>{
+  const saved=new Map(), row={append(){}};
+  const node=()=>({style:{},append(){},prepend(){}});
+  let controls, live=true;
+  globalThis.SettingRow={build:()=>({row}),wire:(_,c)=>controls=c,paint(){}};
+  globalThis.document={createElement:node,getElementById:node,querySelector:()=>null};
+  globalThis.GameStore={seasonDriverId:()=>'car0',store:{get:(k,d)=>saved.get(k) ?? d,set:(k,v)=>{saved.set(k,v);return true;}}};
+  globalThis.Tracks={LIST:[{id:'monza',name:'MONZA'}]};
+  t.after(()=>{ for (const k of ['SettingRow','document','GameStore','Tracks']) delete globalThis[k]; });
+  const game={session:'race',trackIdx:0,driverIdx:0,realRace:{isActive:()=>live}};
+  const series=createSeries({after(){}},{game,fixed:()=>false,team:()=>({id:'team0'})});
+  for (const id of ['F2','F3','GT']) {
+    live=true;
+    series.fit({id});
+    controls.write('cup');
+    const race=()=>series.start(cars,cars[0],false,false).finish(cars,{id:'monza'});
+    race();
+    assert.equal(saved.has(`classCup1/${id}/car0`),false,id+': the real race stores nothing');
+    live=false;
+    race();
+    assert.deepEqual(saved.get(`classCup1/${id}/car0`).tracks,['monza'],id+': the ordinary race counts');
+  }
+});

@@ -8,6 +8,7 @@
  *
  * Run: node --test tests/unit/garage-sheet-round2.test.mjs
  */
+import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -43,6 +44,7 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
   sb.Screens = screensStub((id) => dom.byId(id));   // js/ui/experience.js hides #pausemenu through it (#7924 m8a)
   vm.createContext(sb);
   loadUiScale(sb);   // HudEnv (#7924)
+  withI18n(sb);   // the money format (#16317)
   loadDom(sb);   // Dom.paintPressed (#9662): dom.js loads long before these modules
   const run = (f) => vm.runInContext(src(f), sb, { filename: absSrc(f) });
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/car/parts.js", "js/data/teams.js", "js/career/regulations.js"]) run(f);
@@ -399,6 +401,7 @@ function sceneBoard({ unlimited = false, owned = false, tdev = 0, tweakTeam = (t
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  withI18n(ctx);   // the board prints money (#16317)
   loadUiScale(ctx);   // HudEnv (#7924)
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/track/core/geom.js", "js/track/core/pit.js",
                    "js/garage/setup-tune.js",
@@ -427,7 +430,7 @@ test("G4: the wall BUDGET board reads FREE BUILD when the budget is unlimited", 
   assert.ok(free.texts.includes("FREE BUILD"), "the board says FREE BUILD");
   assert.ok(!free.texts.some((t) => /REMAINING/.test(t)), "and no 'OF n REMAINING' line");
   const capped = sceneBoard({ unlimited: false });
-  assert.ok(capped.texts.some((t) => /^OF \d+ REMAINING$/.test(t)), "a capped build still shows the cap");
+  assert.ok(capped.texts.some((t) => /^OF [\d,]+ REMAINING$/.test(t)), "a capped build still shows the cap");
   assert.ok(!capped.texts.includes("FREE BUILD"));
 });
 
@@ -441,7 +444,7 @@ test("G4: toggling FREE BUILD repaints the board (the cache stamp carries the fl
 test("G4: a career board ignores the free-play flag (its cap is the career budget)", () => {
   const h = sceneBoard({ unlimited: true, owned: true });
   assert.ok(!h.texts.includes("FREE BUILD"));
-  assert.ok(h.texts.includes("OF 4000 REMAINING"));
+  assert.ok(h.texts.includes("OF 4,000 REMAINING"));
 });
 
 test("G5: the wall stat board reads Career.teamStats", () => {
@@ -530,7 +533,7 @@ test("G5: part comparison rounds both values before subtracting and omits zero c
     assert.equal(comparison.deltas[0].value, delta);
     const panel = h.dom.document.createElement("div");
     E.partSummary(panel, team, { engine: current.id }, cat, current, null, 1000, () => {})(candidate);
-    assert.equal(panel.querySelector("p").textContent, `vs fitted: 0 cr, ${text} · 1000 cr remaining`);
+    assert.equal(panel.querySelector("p").textContent, `vs fitted: 0 cr, ${text} · 1,000 cr remaining`);
   }
 });
 
@@ -670,7 +673,7 @@ test("#14019 N7: the career seat chip says YOU with its own lock reason, and the
   assert.equal(h.dom.byId("cs-team-card").title, "Your team is fixed by your active career contract");
   const spans = h.dom.byId("cs-budget").children;
   assert.equal(spans.length, 2, "BALANCE and FITTED are separate spans");
-  assert.equal(spans[0].textContent, `BALANCE ${(9999).toLocaleString()} cr`);
+  assert.equal(spans[0].textContent, `BALANCE 9,999 cr`);
   assert.equal(/^FITTED [\d,]+ \/ [\d,]+ cr$/.test(spans[1].textContent), true, spans[1].textContent);
   for (const s of spans) assert.equal(s.style.whiteSpace, "nowrap");
 });
@@ -828,4 +831,19 @@ test("#16029 R12: percentage chips say they are against the stock part", () => {
   const chips = (id) => h.dom.byId("cs-options").querySelectorAll("button").find((b) => b.dataset.csOpt === id)
     .querySelectorAll(".cs-delta").map((c) => c.textContent);
   assert.deepEqual(chips("lean_burn"), ["▲ACCEL +5%", "▲BRAKE +2%", "vs stock"]);
+});
+
+test("#16317: Garage money follows the game's language, not the device's", () => {
+  const money = (h) => { const { sb } = h; vm.runInContext('(0).constructor.prototype.toLocaleString = function (l, o) { return new Intl.NumberFormat(l || "de", o).format(this.valueOf()); };', sb); h.ui.buildSetup(); return h.dom.byId("cs-budget"); };
+  const career = money(harness({ career: true, tab: "team" })).children.map((s) => s.textContent);
+  assert.equal(career[0], "BALANCE 9,999 cr");
+  assert.equal(career[1].split(" / ")[1], "4,000 cr");
+  const h = harness({ tab: "team" }), cap = h.sb.Parts.freeBudget(h.team);
+  assert.ok(cap >= 1000, "free play shows a four-figure cap");
+  assert.equal(money(h).textContent.split(" / ")[1], `${cap.toLocaleString("en")} cr remaining`);
+  const E = vm.runInContext("GarageExperience", h.sb), cat = h.sb.Parts.CATALOG[0], [fitted, other] = cat.options;
+  const panel = h.dom.document.createElement("div"), left = cap - h.sb.Parts.getCost({ [cat.id]: other.id }, h.team);
+  E.partSummary(panel, h.team, { [cat.id]: fitted.id }, cat, fitted, null, cap, () => {})(other);
+  assert.ok(left >= 1000);
+  assert.equal(panel.querySelector("p").textContent.split(" · ").at(-1), `${left.toLocaleString("en")} cr remaining`);
 });

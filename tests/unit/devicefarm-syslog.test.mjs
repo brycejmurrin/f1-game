@@ -156,7 +156,10 @@ test("tierMoved only flags a changed autoTier between two reads", () => {
 });
 
 // Local execution of the shipped Device Farm scripts; no AWS, Safari or GPU.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { join } from "node:path";
+import { nodeRun } from "../helpers/node-run.mjs";
 import vm from "node:vm";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -264,4 +267,26 @@ test("Device Farm menu kickoff records a timeout as failure when no race starts"
   await new Promise(setImmediate);
   assert.equal(page.__dfRace.err, "Error: race never left the menu");
   assert.equal(page.__dfRace.ok, undefined);
+});
+
+// #16442 member 3: --test <id> reaches the page in both modes, and a wrong id stops before a device is booked.
+test("devicefarm --test: the id is checked first and passed through to BENCHMARK, by run and by auto (#16442)", () => {
+  for (const mode of ["run", "auto"]) {
+    const r = nodeRun("tools/perf/devicefarm-iphone.mjs", [mode, "--test", "paths; rm"], { APEX_AWS_CLI: "/bin/false" });
+    assert.deepEqual([r.status, /not a BENCHMARK test. One of: paths, .*compare/.test(r.stderr)], [1, true], r.stderr);
+  }
+  const HOST = read("tools/perf/devicefarm-host.mjs"), at = (rel) => ({ filename: absSrc(rel) });
+  for (const [rel, src] of [["tools/perf/devicefarm-iphone.mjs", FARM], ["tools/perf/devicefarm-host.mjs", HOST]]) {
+    const script = vm.runInNewContext(src.slice(src.indexOf("const BENCH = (id, n)"), src.indexOf("`;", src.indexOf("const BENCH = (id, n)")) + 2) + ";BENCH", {}, at(rel));
+    const ran = [], saved = { legs: [1, 2, 3].map((i) => ({ path: "p" + i })) };
+    const page = (id, n) => { const js = "(function(){" + script(id, n) + "})()"; return vm.runInNewContext(js, { BenchRun: { KEY: "k", TESTS: [{ id: "paths" }, { id: "compare" }], run: (t) => { ran.push(t); return true; } },
+      GameStore: { store: { raw: () => JSON.stringify(saved), rawSet() {} } } }, at(rel)); };
+    assert.deepEqual([page("compare", 0).legs.length, page("compare", 2).legs.length, page("livery", 0).ok], [3, 2, false]);
+    assert.deepEqual(ran, ["compare", "compare"], "a build without the test runs nothing");
+  }
+  const from = FARM.indexOf("const SPEC = ("), spec = vm.runInNewContext(FARM.slice(from, FARM.indexOf("\n`;", from) + 3) + ";SPEC", {}, at("tools/perf/devicefarm-iphone.mjs"));
+  assert.ok(spec({ legs: 7, test: "compare", perf: "none", url: "u" }).includes("APEX_LEGS=7 APEX_TEST=compare "));
+  // The package carries the host script alone: run from an empty folder it must still start (#16442).
+  const dir = mkTmpDir("apex-df-");
+  try { writeFileSync(join(dir, "devicefarm-host.mjs"), HOST); assert.equal(nodeRun(join(dir, "devicefarm-host.mjs"), ["--help"]).status, 0); } finally { rmSync(dir, { recursive: true, force: true }); }
 });

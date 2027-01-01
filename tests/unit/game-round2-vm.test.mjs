@@ -308,6 +308,21 @@ test("M5: a refused Data Hub bundle announces it (door and WATCH)", async () => 
   } finally { g.close(); }
 });
 
+test("#16362 m3: a circuit that fails to load says UPDATE READY when a newer build is out, else CHECK CONNECTION", async () => {
+  const g = await createGame({ track: "monza" });   // own boot: a failed start leaves timers in the shared one
+  try {
+    const G = g.G;
+    ev(g, `globalThis.__newer = false; UpdateCheck = Object.assign({}, UpdateCheck, { blocksLazyLoad: () => __newer });
+      Assets = Object.create(Assets, { modelsReady: { value: () => Promise.reject(new Error("circuit refused")) } })`);   // ensureScenery rejects
+    for (const [newer, want] of [[false, "COULD NOT LOAD CIRCUIT — CHECK CONNECTION"], [true, "UPDATE READY — RELOAD TO CONTINUE"]]) {
+      ev(g, `__newer = ${newer}; document.getElementById("announce-text").textContent = ""`);
+      G.quitToMenu();
+      await assert.rejects(G.startRace(), /circuit refused/);
+      assert.equal(ev(g, `document.getElementById("announce-text").textContent`), want);
+    }
+  } finally { g.close(); }
+});
+
 test("S3: a STANDARD daily chosen before the race-session bundle landed is prepared when it lands", async () => {
   let deps = null;
   const g = await createGame({   // own boot: hooks the sandbox before the boot

@@ -104,9 +104,12 @@ var Announcer = (function () {
     const recorded = typeof RecordedAnnouncer !== "undefined" ? RecordedAnnouncer.create(G, duck) : null;
     const recordedOn = () => G.radio && (G.radio.recordedOn ? G.radio.recordedOn("announcer")
       : G.radio.announcerPackOn ? G.radio.announcerPackOn() : G.radio.packOn && G.radio.packOn());
-    if (!(synth && typeof Utter === "function") && !(recorded && G.radio && G.radio.pack)) {
+    const canSynth = !!synth && typeof Utter === "function";
+    const hasVoice = canSynth || !!(recorded && G.radio && G.radio.pack);
+    const canCaption = () => typeof Captions !== "undefined" && !!Captions.onAnnouncerLine;
+    if (!hasVoice) {
       Log.info("audio", "Announcer: no speechSynthesis — the loading card stays written");
-      return inert();
+      if (!canCaption()) return inert();   // with captions the read still runs, as text
     }
     let speaking = null;
     // The one writer of `speaking`, so the duck cannot outlive the read (#14757).
@@ -286,8 +289,8 @@ var Announcer = (function () {
         you: you ? { pos: youOut || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: youOut, dsq: !!you.dsq } : null,
         fastest: fast ? { name: fast.name || "", time: fast.best, you: !!fast.isPlayer } : null,
       };
-      const lines = wrapRows(sum, packReads());
-      if (!lines.length) return false;
+      const read = (ms) => speak(wrapRows(sum, packReads()), ms, false, null, read);
+      if (!wrapRows(sum, packReads()).length) return false;
       // AFTER THE ENGINEER, NOT OVER HIM. endRace runs 2.2 s after the flag and
       // the engineer's result line ("P3, GREAT JOB") is often still on air:
       // speaking now cut a synthesised line mid-word, or ran over a recorded
@@ -301,7 +304,7 @@ var Announcer = (function () {
         let busy = false;
         try { busy = !!(radio && radio.busy && radio.busy()); } catch (_) { busy = false; }
         if (busy && waited < 6000 && typeof setTimeout === "function") { waited += 250; setTimeout(go, 250); return; }
-        speak(lines, 16000, false);
+        read(16000);
       };
       go();
       return true;
@@ -344,12 +347,23 @@ var Announcer = (function () {
      * preview() (the editor's PLAY) and sample() do not land: an author
      * pressing PLAY wants to hear the read, not sit through the gap. */
     const LAND_MS = 600;
-    /* SOUND OFF, CAPTIONS ON: the read as text, on the clock the voice would have
-     * kept (#16214 m1). CAPTIONS OFF and SPOKEN ONLY run no read. No synth,
+    let packFailed = false;   // true only while a read whose pack would not load is started again (withoutPack)
+    const packChosen = () => !!(recorded && !packFailed && recordedOn());
+    const level = () => (packChosen() && G.radio.volume ? G.radio.volume(CHANNEL) : volume());
+    /* CAPTIONS ON AND THE VOICE CANNOT SPEAK (SOUND off, the announcer at volume 0, no
+     * voice on this device): the read as text, on the clock the voice would have
+     * kept (#16214 m1, #16424 m2). CAPTIONS OFF and SPOKEN ONLY run no read. No synth,
      * no duck: nothing is on air. */
-    const captionOnly = () => !RadioVoice.audioOn(G) && typeof Captions !== "undefined" && !!Captions.onAnnouncerLine && G.store.get("captions", "on") === "on";
+    const voiced = () => RadioVoice.canSpeak({ soundOn: RadioVoice.audioOn(G), volume: level() }) && (canSynth || packChosen());
+    const captionOnly = () => !voiced() && canCaption() && G.store.get("captions", "on") === "on";
     // The recorded pack reads this one: its short clip lines and its clock. A captions-only read plays no clip.
-    const packReads = () => !!(recorded && recordedOn()) && !captionOnly();
+    const packReads = () => packChosen() && !captionOnly();
+    // The pack would not load and nothing has been said: the whole read again on the device voice, else as text.
+    const withoutPack = (again) => (left) => {
+      Log.info("audio", "Announcer: voice pack did not load, reading without it");
+      packFailed = true;
+      try { again(left); } finally { packFailed = false; }
+    };
     function captionRead(parts, budgetMs, landLast) {
       stop();
       const gen = generation, tune = G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL);
@@ -363,14 +377,15 @@ var Announcer = (function () {
         const wait = i === last && landAt ? landAt - Date.now() : 0;
         if (wait > 0) { captionTimer = setTimeout(next, wait); return; }
         const line = parts[i++];
-        Captions.onAnnouncerLine(line, false);
+        Captions.onAnnouncerLine(line, false, G.els && G.els.results);
         captionTimer = setTimeout(next, ms(line) + GAP_S * 1000);
       };
       next();
       if (budgetMs > 0) budget = setTimeout(stop, budgetMs);
       return true;
     }
-    function speak(lines, budgetMs, landLast, options) {
+    /** `again(left)` restarts this read, composed afresh, when its pack does not load. */
+    function speak(lines, budgetMs, landLast, options, again) {
       // MASTER SOUND gates this like everything else. speechSynthesis is not in
       // the WebAudio graph, so nothing else silences it — a player who turned
       // sound off and then heard a voice would have found a bug, not a feature.
@@ -383,12 +398,12 @@ var Announcer = (function () {
         .filter(Boolean);
       if (!parts.length) return false;
       if (muted) return captionRead(parts, budgetMs, landLast);
-      if (recorded && recordedOn()) {
+      if (packChosen()) {
         if (G.radio.stop) G.radio.stop();
         stop();
-        return recorded.play(parts, budgetMs, landLast, options);
+        return recorded.play(parts, budgetMs, landLast, options, again && withoutPack(again));
       }
-      if (!synth || typeof Utter !== "function") return false;
+      if (!canSynth) return false;
       // Starting a read takes the channel deliberately; merely turning this
       // speaker off must never cancel somebody else's radio transmission.
       if (G.radio && G.radio.stop) G.radio.stop();
@@ -436,7 +451,7 @@ var Announcer = (function () {
         const caption = (heard) => {
           if (captioned || typeof Captions === "undefined" || !Captions.onAnnouncerLine) return;
           captioned = true;
-          Captions.onAnnouncerLine(u.text, heard);
+          Captions.onAnnouncerLine(u.text, heard, G.els && G.els.results);
         };
         u.onend = () => { if (gen === generation && !settled) { settled = true; caption(true); next(); } };
         // A cancel from OUTSIDE (RadioVoice's hide handler shares the one
@@ -480,12 +495,16 @@ var Announcer = (function () {
        *  the caller can tell "off" from "spoke" without reading storage. */
       play(info, budgetMs) {
         if (!on || (budgetMs != null && budgetMs < 0)) return false;   // a flyby with no room for it
-        return speak(scriptFor(info, packReads() ? 0 : budgetMs), budgetMs, true);
+        const read = (ms) => speak(scriptFor(info, packReads() ? 0 : ms), ms, true, null, read);
+        return read(budgetMs);
       },
       /** The editor's PLAY button: speaks regardless of the player's toggle,
        *  because pressing play in an authoring panel IS the consent. Master
        *  sound still gates it — that switch means silence. */
-      preview(info) { return speak(scriptFor(info), 0, false, { allowPaused: true }); },
+      preview(info) {
+        const read = () => speak(scriptFor(info), 0, false, { allowPaused: true }, read);
+        return read();
+      },
       /** The settings panel's TEST button, where there is no circuit to
        *  describe: one real line at the tune you just set, through the same
        *  speech path as the welcome, including its voice-selection ladder. */
@@ -496,9 +515,7 @@ var Announcer = (function () {
        *  loading screen stretches a real race's flyby to it (flyMsFor), so the
        *  race-so-far read is said in full rather than fitted down to 24 s. */
       readMs(info) {
-        const level = recorded && recordedOn() && G.radio.volume ? G.radio.volume(CHANNEL) : volume();
-        const muted = captionOnly();   // read as text: the flyby still needs its length
-        if (!RadioVoice.canSpeak({ soundOn: muted || RadioVoice.audioOn(G), enabled: on, volume: muted ? 1 : level })) return 0;
+        if (!on || !(voiced() || captionOnly())) return 0;   // read as text, the flyby still needs its length
         try {
           const tune = (G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL)) || { rate: 1 };
           const lines = script(factsFor(info), 0, tune.rate || 1);
@@ -516,7 +533,7 @@ var Announcer = (function () {
        *  one speechSynthesis, and RadioVoice's say() cancels it. */
       speaking: () => !!speaking || captionTimer != null || !!(recorded && recorded.speaking()),
       setEnabled(b) { on = !!b; try { G.store.set("announcer", on); } catch (_) { /* storage refused */ } if (!on) stop(); },
-      available: () => true,
+      available: () => hasVoice,
     };
   }
 

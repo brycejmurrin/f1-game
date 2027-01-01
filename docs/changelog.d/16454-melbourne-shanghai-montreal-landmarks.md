@@ -1,0 +1,1 @@
+Improved: Melbourne's aquatic centre and Piastri stand, Shanghai's lakeside pavilions and oval stand roofs, and Montreal's casino, Habitat 67 and hairpin stands have more of the shapes that make the real ones recognisable.

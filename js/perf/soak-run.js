@@ -19,6 +19,10 @@
    race and every assist-off rule are untouched. Classified in docs/PHYSICS.md §Curvature
    channels as assist-gated (soak-only input synthesiser, gated by start()).
 
+   ONE INPUT PER RACE STEP (#16442). The input is worked out when the race step reads it, once per step, not once per
+   drawn frame: a build that draws more slowly drives the same race. fingerprint() is the proof, taken at a fixed
+   race time: every car's place as one checksum.
+
    DRIVE (#6397). drive() lends the same law to an agent: the phone bridge's `drive` command (to the pit box, or an
    autopilot lap) and __apex.rollout's named policies ("autopilot", "box"). It is the same input-only seam with the
    same gate — reachable only from a bridge or agent command, released on stop, pause, quit, a hidden page or a
@@ -52,11 +56,12 @@ const SoakRun = (function () {
     return a;
   }
 
-  // The road under the player, as probe()/scan() in js/agent/apex.js read it.
-  function probe(G) {
+  // The road under the player, as probe()/scan() in js/agent/apex.js read it. `own`: a caller inside the race step
+  // brings its own sample, since G.smp is that step's scratch.
+  function probe(G, own) {
     const P = G.player, T = G.track;
     if (!P || !T) return null;
-    const smp = G.smp;
+    const smp = own || G.smp;
     Tracks.sample(T, P.s, smp);
     const angle = P.head != null ? wrapPi(Math.atan2(smp.t[0], smp.t[2]) - P.head) : 0;
     return { x: P.x, angle, k: Tracks.curvature(T, P.s), hw: smp.hw, speed: P.speed, s: P.s };
@@ -76,7 +81,7 @@ const SoakRun = (function () {
   // the same law onto a lane: `x` a lateral to pursue instead of the centreline, `vMax` a cap under the envelope,
   // `hold` a car meant to stop (no stall push, no off-road lift, no brake into reverse).
   function control(G, st, dt, aim) {
-    const p = probe(G);
+    const p = probe(G, st.smp);
     if (!p) return null;
     const T = G.track, P = G.player;
     const narrow = st.autopilot && p.hw < 7;
@@ -138,8 +143,40 @@ const SoakRun = (function () {
       const edge = Math.max(Math.abs(p.x), Math.abs(p.x + drift)) > 0.75 * p.hw;
       if (edge && p.speed * p.speed * Math.abs(kSteer) > 0.55 * aLat) throttle = false;
     }
-    if (st.stalled > 420 && G.rescuePlayer) { st.stalled = 0; try { G.rescuePlayer(); } catch (_) { /* no rescue: keep trying */ } }
+    if (st.stalled > 420 && G.rescuePlayer) { st.stalled = 0; if (st.smp) st.rescue = true; else rescue(G); }   // a soak is inside a race step here: tick() does it after
     return { steer, throttle, brake };
+  }
+
+  const rescue = (G) => { try { G.rescuePlayer(); } catch (_) { /* no rescue: keep trying */ } };
+  const STEP_S = 1 / 60;               // PhysicsConsts.FIXED_DT
+  // What G._testInput holds while a soak runs: reading it in a race step works that step's input out, once. The solo
+  // race clock moves only with simulated steps, so it names the step; until the green the car waits with no input.
+  function stepInput(G, r) {
+    const idle = { steer: 0, throttle: false, brake: false };
+    let at = null, held = idle;
+    const now = () => {
+      if (G.state !== "race" || !(G.raceT > r.green)) return idle;   // no step since the green (a start, or a red-flag restart): throttle then is a false start
+      if (at !== G.raceT) { if (at === null) r.lost0 = lostS(); at = G.raceT; held = control(G, r.st, STEP_S) || held; mark(G, r); }
+      return held;
+    };
+    return { get steer() { return now().steer; }, get throttle() { return now().throttle; }, get brake() { return now().brake; } };
+  }
+  const lostS = () => { try { const n = PerfGov.frameStats().droppedSimS; return Number.isFinite(n) ? n : null; } catch (_) { return null; } };
+  // The checksum of every car at the first step past r.markS of race time. Two runs of one seed that agree drove the
+  // same race: same traffic, same road. Centimetres, so it reads the cars and not the last bits of a float.
+  function mark(G, r) {
+    if (r.sum !== null || !(r.markS > 0) || !(G.raceT >= r.markS)) return;
+    let h = 2166136261;
+    for (const c of G.cars || []) for (const v of [c.lap, c.s, c.x, c.speed]) h = Math.imul(h ^ Math.round((v || 0) * 100), 16777619);
+    r.sum = (h >>> 0).toString(16).padStart(8, "0");
+  }
+  /** The race this soak drove so far: race time lost to slow frames, where the car is, the cars' checksum at markS. */
+  function fingerprint() {
+    const G = _G, r = _run, P = G && G.player;
+    if (!r || !P) return null;
+    const lost = lostS();   // since the green: the start lights lose time too, and no car moves then
+    return { droppedS: lost === null || r.lost0 === null ? null : Math.round(Math.max(0, lost - r.lost0) * 1000) / 1000, raceS: Math.round((G.raceT || 0) * 100) / 100, lap: P.lap || 0,
+      atM: Math.round(P.s * 10) / 10, lapM: Math.round(G.track.total), cars: r.sum, carsAtS: r.markS || null };
   }
 
   function log(msg) { try { Log.info("game", "SoakRun " + msg); } catch (_) { /* Log not loaded */ } }
@@ -180,20 +217,18 @@ const SoakRun = (function () {
     return true;
   }
 
-  function tick(ts) {
+  function tick() {
     const r = _run; const G = _G;
     if (!r) return;
     r.raf = requestAnimationFrame(tick);
-    const dt = r.prev ? Math.min(0.1, Math.max(0.001, (ts - r.prev) / 1000)) : 1 / 60;
-    r.prev = ts;
+    if (G.state !== "race") r.green = G.raceT || 0;
     if (G.state === "race") {
       if (!r.started) {
         r.started = true; r.tRace = performance.now();
         try { r.recording = PhoneRecorder.start(r); } catch (_) { /* recorder missing: the drive still runs */ }
         log("racing");
       }
-      const inp = control(G, r.st, dt);
-      if (inp) G._testInput = inp;
+      if (r.st.rescue) { r.st.rescue = false; rescue(G); }
       if (performance.now() - r.tRace >= r.minutes * 60000) finish("complete");
     } else if (r.started && G.state !== "count") {
       finish("left-race");     // the player quit, or the session ended under us
@@ -215,8 +250,8 @@ const SoakRun = (function () {
       if (G.endWeatherSession) G.endWeatherSession();
       G.raceWeather = opts.weather || "wet"; G.raceTimeOfDay = opts.tod || "default";   // GPU TEST runs it dry; BENCHMARK (bench-run.js) asks for rain / night
     } catch (e) { try { Log.warn("game", "SoakRun start refused: " + (e && e.message)); } catch (_) { /* Log not loaded */ } return false; }
-    const run = _run = { raf: null, t0: performance.now(), tRace: 0, prev: 0, started: false, minutes: opts.minutes > 0 ? opts.minutes : SOAK_MIN,
-      st: { hold: 30, stalled: 0, lastS: null } };
+    const run = _run = { raf: null, t0: performance.now(), tRace: 0, started: false, markS: opts.markS || 0, sum: null, lost0: null, green: 0, minutes: opts.minutes > 0 ? opts.minutes : SOAK_MIN,
+      st: { hold: 30, stalled: 0, lastS: null, smp: { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 } } };
     _last = { state: "starting", reason: "" };
     try { document.addEventListener("visibilitychange", onHidden); } catch (_) { /* no document */ }
     log("start " + (opts.track || TRACK_ID) + " " + (opts.weather || "wet") + " " + _run.minutes + " min");
@@ -240,6 +275,7 @@ const SoakRun = (function () {
       const ix = CamModes.CAM_MODES.findIndex((m) => m.id === (opts.cam || "chase"));
       if (ix >= 0) G.setCamMode(ix, { persist: false });   // the player's saved camera stays theirs
     } catch (_) { /* camera stays as the player had it */ }
+    G._testInput = stepInput(G, run);   // before the green, so the first step is driven like every other
     run.raf = requestAnimationFrame(tick);
     return true;
   }
@@ -405,7 +441,7 @@ const SoakRun = (function () {
       if (typeof on === "boolean") p.boostOn = on;
       return !!p.deploying;
     },
-    start, stop: (why) => finish(why || "stopped"),
+    start, fingerprint, stop: (why) => finish(why || "stopped"),
     POLICY_NAMES, policy, drive, driveStop: (why) => endDrive(why || "stopped"), driveStatus, driving: () => !!_drv,
     active: () => !!_run,
     status: () => Object.assign({}, _last, _run ? { state: _run.started ? "racing" : "starting",

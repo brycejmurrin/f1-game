@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["montreal"] =
   function (api) {
       const { K, out, pyMin, place, backdrop, wall, grandstandEx,
-        building, anchor, addBox, addCyl, addCone, addPrism, addFrustum, vadd, hash,
+        building, anchor, addBox, addCyl, addCone, addFrustum, vadd, hash,
         fence, tyreWall, hedge, billboard, gantry, marshalPost, bush,
         scaffoldStand, broadleafFall, tree, pine, seat, groundUnder, indexSolid,
         ferrisWheel, tower, onTrack, forestEdge, cityFront,
@@ -585,7 +585,7 @@
           if (gy !== null) foot[1] = gy;
           const FACE = [0.82, 0.84, 0.86];
           const FACE_D = [0.72, 0.74, 0.78];
-          const GLINT = [0.58, 0.72, 0.88];
+          const GLAZING = [0.23, 0.36, 0.47];
           const GOLD = [0.82, 0.68, 0.32];
           modelGroup("montreal-casino", {
             center: vadd(vadd(foot, ca.u, 28), ca.t, 9.5),
@@ -603,19 +603,45 @@
             for (let ti = 0; ti < tiers.length; ti++) {
               const tier = tiers[ti];
               const inset = ti * 0.35;
-              addBox(stage, vadd(vadd(foot, ca.u, tier.y + tier.h / 2 + inset * 0.2), ca.t, -4 + inset),
-                [tier.w - inset * 2, tier.h - 0.08, tier.d - inset * 2],
-                ti % 2 ? FACE : FACE_D, cb);
-              for (const sideOff of [-1, 1]) {
-                addPrism(stage, vadd(vadd(vadd(foot, ca.u, tier.y + tier.h * 0.82 + inset * 0.2),
-                  ca.r, sideOff * (tier.w * 0.38 + 0.6)), ca.t, -4 + inset),
-                  [tier.w * 0.20, tier.h * 0.32, tier.d * 0.50], GLINT, cb);
+              const w = tier.w - inset * 2, d = tier.d - inset * 2;
+              const base = vadd(vadd(foot, ca.u, tier.y), ca.t, -4 + inset);
+              seat.box(stage, base, [w, tier.h, d], ti % 2 ? FACE : FACE_D, cb);
+              // Expo 67 French pavilion: staggered sun blades on the road and
+              // approach faces. A single dark backing per face keeps the bays legible.
+              for (const end of [false, true]) {
+                const along = end ? ca.r : ca.t, normal = end ? ca.t : ca.r;
+                const face = vadd(base, normal, -(end ? d : w) / 2);
+                const span = (end ? w : d) - 4;
+                const axes = end ? [ca.t, ca.u, ca.r] : cb;
+                seat.box(stage, vadd(vadd(face, ca.u, 1.1), normal, -0.08),
+                  [0.30, tier.h - 2.2, span], GLAZING, axes);
+                const count = Math.round(span / 6);
+                for (let j = 0; j < count; j++) {
+                  const blade = vadd(face, along, span * ((j + 0.5) / count - 0.5));
+                  const lift = 0.38 + 0.52 * ((ti + j) % 3);
+                  seat.box(stage, vadd(vadd(blade, normal, -0.65), ca.u, lift),
+                    [1.34, tier.h - lift - 0.28, 0.78], FACE, axes);
+                }
               }
             }
             addBox(stage, vadd(vadd(vadd(foot, ca.u, 8.2), ca.t, 30), ca.r, 20),
               [21, 15.5, 36], GOLD, cb);
             addBox(stage, vadd(vadd(vadd(foot, ca.u, 18.4), ca.t, 30), ca.r, 20),
               [17, 9.5, 30], [0.88, 0.74, 0.38], cb);
+            // Terrace collars wrap each change in section. The approach
+            // sees the gold wing through a projecting glazed stair gallery.
+            const at = (x, y, z) => vadd(vadd(vadd(foot, ca.r, x), ca.u, y), ca.t, z);
+            for (let i = 0; i < tiers.length; i++) {
+              const t = tiers[i];
+              addBox(stage, at(0, t.y + t.h - 0.21, -4 + i * 0.35),
+                [t.w + 3 - i * 0.7, 0.57, t.d + 2.86 - i * 0.7], FACE, cb);
+            }
+            addBox(stage, at(9.47, 9.16, 36), [1.48, 12.48, 21.9], GLAZING, cb);
+            for (const z of [26, 31, 36, 41, 46])
+              addBox(stage, at(8.64, 9.24, z), [0.49, 13.52, 0.41], FACE, cb);
+            addBox(stage, at(10.2, 15.72, 36), [7.3, 0.68, 23.46], GOLD, cb);
+            addBox(stage, at(0, 46.15, -3), [20, 3.56, 16], GLAZING, cb);
+            addBox(stage, at(0, 48.1, -3), [23, 0.49, 19], FACE, cb);
             stage._mat = 0;
             return true;
           }, { required: true });
@@ -791,11 +817,11 @@
         const TONE_A = [0.72, 0.70, 0.65];      // pale warm concrete
         const TONE_B = [0.80, 0.79, 0.75];      // lighter tone
         const LAYOUT = [
-          [0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0],
-          [0.5, 1, 0.3], [1.5, 1, 0.3], [2.5, 1, 0.3], [3.5, 1, 0.3],
-          [1, 2, 0.6], [2, 2, 0.6], [3, 2, 0.6],
-          [1.5, 3, 0.9], [2.5, 3, 0.9],
-          [2, 4, 1.2],
+          [0, 0, 0], [1, 0, 0], [2, 0, 0.28], [3, 0, 0], [4, 0, 0],
+          [-0.28, 1, 0.31], [1.12, 1, 0.36], [2.12, 1, 0.63], [3.65, 1, 0.32],
+          [0.36, 2, 0.64], [1.52, 2, 0.95], [3.12, 2, 0.68],
+          [0.67, 3, 1.0], [2.74, 3, 1.02],
+          [0.36, 4, 1.34],
         ];
         modelGroup("montreal-habitat67", {
           center: vadd(vadd(vadd(ha.c, ha.t, CUBE * 2), ha.u, CUBE * 2.5), ha.r, -CUBE * 0.6),
@@ -804,13 +830,28 @@
         }, (stage) => {
           for (let i = 0; i < LAYOUT.length; i++) {
             const [tOff, level, rJog] = LAYOUT[i];
-            const c = vadd(vadd(vadd(ha.c,
-              ha.t, tOff * CUBE),
-              ha.u, CUBE / 2 + level * CUBE * 0.94),
-              ha.r, -rJog * CUBE);
-            addBox(stage, c, [CUBE * 0.92, CUBE * 0.92, CUBE * 0.92],
-              (i % 2) ? TONE_A : TONE_B, hb);
+            // Offset concrete homes expose the roof gardens of the level below.
+            // At 790 m use one deep ribbon per module and broad planted parapets.
+            const h = CUBE * 0.94;
+            const base = vadd(vadd(vadd(ha.c, ha.t, tOff * CUBE), ha.u, level * h), ha.r, -rJog * CUBE);
+            const at = (r, y, t = 0) => vadd(vadd(vadd(base, ha.r, r), ha.u, y), ha.t, t);
+            stage._mat = MAT.CONCRETE;
+            seat.box(stage, base, [8.8, h, 8.7], i % 2 ? TONE_A : TONE_B, hb);
+            stage._mat = MAT.GLASS;
+            // The ribbon stands 0.5 m off the precast wall: a few centimetres
+            // would z-fight at 790 m. A roof terrace projects above every third.
+            const z = i % 2 ? -0.44 : 0.44;
+            TrackGeom.emit(stage, [at(4.9, 2.45, z - 3.23), at(4.9, 2.45, z + 3.23),
+              at(4.9, 6.1, z + 3.23), at(4.9, 6.1, z - 3.23)], [0.22, 0.31, 0.36], base);
+            if (i % 3 === 0)
+              seat.box(stage, at(4.82, 6.24, z), [1.63, 0.42, 7.18], TONE_A, hb);
+            // Exposed end faces only. A shared party wall gets no windows.
+            if (i === 0 || i === 5 || i === 9 || i === 12 || i === 14)
+              seat.box(stage, at(1.04, 2.6, -4.6), [4.8, 3.4, 1.0], [0.25, 0.33, 0.37], hb);
+            stage._mat = MAT.CONCRETE;
+            seat.box(stage, at(3.57, h, 0), [1.16, 0.95, 6.9], i % 3 ? FOLIAGE : FOLIAGE2, hb);
           }
+          stage._mat = 0;
           return true;
         });
       }
@@ -918,6 +959,19 @@
           basis: b0,
         }, (stage) => {
           stand(stage, HP, 24, 34, 5, TEAL_F);   // apex stand, outside
+          // Raked banks split at the centre stair. Rear rail above the
+          // final row, with open ends for the flanking sections.
+          const at = (x, y, z) => vadd(vadd(vadd(a0.c, a0.r, x), a0.u, y), a0.t, z);
+          for (let j = 0; j < 5; j++) {
+            const x = 3.72 - 1.5 * j;
+            for (const end of [-1, 1])
+              addBox(stage, at(x, 1.38 + j, end * 7.04), [0.8, 0.42, 12.27],
+                j % 2 ? TEAL_F : [0.11, 0.26, 0.38], b0);
+            addBox(stage, at(x + 0.31, 1.41 + j, 0), [0.71, 0.51, 1.63], CONC2, b0);
+          }
+          for (const z of [-13, 0, 13])
+            addBox(stage, at(-3.94, 5.76, z), [0.16, 1.27, 0.17], TEAL_F, b0);
+          addBox(stage, at(-3.94, 6.38, 0), [0.2, 0.18, 27.4], TEAL_F, b0);
         }, { required: true });
         // Flank stands around the outside of the hairpin (each on its own node).
         stand(out, HP - 0.004, 24, 30, 4, [0.86, 0.24, 0.20]);

@@ -587,7 +587,7 @@ test("bench-run: a livery edit that throws still removes the GPU hooks and stops
     document, Event: class { constructor(type) { this.type = type; } }, requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; },
     RendererPicker: { liveThreeApi: () => "webgl2", liveBackend: () => "three" },
     SoakRun: { active: () => false },
-    GpuTestRun: { watch: () => ({ note() {}, end: () => null }), hookCounts: () => { hooked++; return () => { hooked--; }; }, phaseStats: () => ({}) },
+    GpuTestRun: { watch: () => ({ note() {}, end: () => null }), hookCounts: () => { hooked++; return () => { hooked--; }; }, gpuReader: () => ({ note() {} }), windowStats: () => ({}) },
   });
   assert.equal(r.plan().legs[0].state, "failed");
   assert.equal(r.plan().legs[0].reason, "tap threw");
@@ -889,7 +889,7 @@ test("measure() ends its recording when the timed sleep throws (#16222)", async 
     PerfGov: { autoRes: () => true, tierHold: () => false, setTierHold() {}, setAutoRes() {}, tier: () => 0 },
     RendererPicker: { liveThreeApi: () => "webgpu" },
     GpuTestRun: { holdQuality: () => ({ end() {} }), drawCount: () => null, hookCounts: () => { hooked++; return () => { ended++; }; },
-      watch: () => ({ note() {}, end: () => ({}) }), phaseStats: () => ({}) },
+      watch: () => ({ note() {}, end: () => ({}) }), gpuReader: () => ({ note() {} }), windowStats: () => ({}) },
   });
   const B = benchInContext(ctx), plan = B.newPlan("races", {});
   plan.legs = plan.legs.slice(0, 1);
@@ -911,11 +911,12 @@ test("COMPARE BUILDS: one discarded warm-up, then six equal 30 s races (#16430)"
   for (const l of legs) assert.deepEqual(same(l), { kind: "race", path: null, track: "monza", weather: "dry", tod: "default", ms: 30000 });
 });
 
+const DRIVE = { droppedS: 0, raceS: 32.1, lap: 0, atM: 1510, lapM: 5793, cars: "2c253bb1", carsAtS: 30 };
 const NOISE = [0, 0.1, -0.1, 0.05, -0.05, 0.02];
-function compareRun(cpu, { sha = "a".repeat(40), labs = [], n = 6, noise = NOISE, fps = 60, preset = "high", field = 22, mirror = "auto", facts = {}, leg = {}, step = {} } = {}) {
+function compareRun(cpu, { sha = "a".repeat(40), labs = [], n = 6, noise = NOISE, fps = 60, preset = "high", field = 22, mirror = "auto", facts = {}, leg = {}, step = {}, drive = DRIVE } = {}) {
   const at = { tier: 0, scale: 1, autoRes: false };
   const one = (ms, extra) => ({ kind: "race", state: "done", track: "monza", weather: "dry", tod: "default", backend: "three", api: "webgpu",
-    made: { sha, labs, preset, field, mirror }, steps: [{ id: "race", frames: 1800, fps, missedPerMin: 0, spans: { frame: { n: 1800, mean: ms } },
+    drive, made: { sha, labs, preset, field, mirror }, steps: [{ id: "race", frames: 1800, fps, missedPerMin: 0, spans: { frame: { n: 1800, mean: ms } },
       quality: { held: true, start: at, end: at, changes: 0 }, renderRate: { start: { mode: "60" }, end: { mode: "60" } }, ...step }], ...leg, ...extra });
   return { test: "compare", state: "complete", startedAt: "run " + ++began, facts: { ua: "iPhone", dpr: 3, screen: [852, 393], inner: [852, 393], ...facts },
     legs: [one(cpu + 50, { warmup: true }), ...Array.from({ length: n }, (_, i) => one(cpu + noise[i % noise.length]))] };
@@ -1023,4 +1024,87 @@ test("the results page says limited by the screen and the headroom, and is silen
   const B = load(), leg = (h) => ({ label: "GPU TEST", gpuTest: { fill: { limited: "limited by the screen" }, headroom: h } });
   assert.deepEqual(J(B.madeNotes({ legs: [leg({ score: 3.01, atLeast: true })] })), ["GPU TEST: limited by the screen, headroom at least 3.01 megapixels"]);
   assert.deepEqual(J(B.madeNotes({ legs: [{ label: "GPU TEST", gpuTest: { fill: { msPerFullFrame: 3 } } }] })), []);
+});
+
+// #16442 member 1: two runs are only comparable when both drove the same race.
+const withLeg = (run, i, drive) => { run.legs[i].drive = { ...run.legs[i].drive, ...drive }; return run; };
+test("bench-compare refuses a pair when one leg lost race time, or its cars or finishing place differ (#16442)", () => {
+  const base = compareRun(8), same = [compareRun(8.05)], next = () => compareRun(7, { sha: NEW });
+  assert.equal(compare(base, next(), same).answer, "faster", "the same race everywhere");
+  const no = (r, why) => { assert.deepEqual([r.answer, why.test(r.why)], ["refused", true], r.why); };
+  no(compare(base, withLeg(next(), 4, { droppedS: 1.2 }), same), /new, race 4, .*race time lost to slow frames \(0 s and 1.2 s\)/);
+  no(compare(withLeg(compareRun(8), 2, { droppedS: 1.2 }), next(), same), /base, race 2/);
+  no(compare(base, next(), [withLeg(compareRun(8), 6, { droppedS: 1.2 })]), /same 1, race 6/);
+  no(compare(base, withLeg(next(), 1, { cars: "0000beef" }), same), /where the cars were after 30 s/);
+  no(compare(base, withLeg(next(), 1, { atM: 1600 }), same), /where the race ended on the track \(lap 0, 1510 m and lap 0, 1600 m\)/);
+  no(compare(base, withLeg(next(), 1, { lap: 1 }), same), /lap 1, 1510 m/);
+  const line = (lap, atM) => compareRun(8, { sha: lap ? NEW : undefined, drive: { ...DRIVE, lap, atM } });
+  assert.equal(compare(line(0, 5790), line(1, 5), [line(0, 5790)]).answer, "unknown", "8 m apart, either side of the line");
+  assert.equal(compare(base, withLeg(next(), 1, { droppedS: 0.1, atM: 1525 }), same).answer, "faster", "the stop itself has some slack");
+  assert.equal(compare(base, withLeg(next(), 0, { droppedS: 3 }), same).answer, "faster", "the warm-up is thrown away");
+});
+
+test("bench-compare: an old result, or a leg missing a value, reads as cannot tell, never as the same race (#16442)", () => {
+  const base = compareRun(8), same = [compareRun(8.05)];
+  for (const [name, r] of [["new", compare(base, compareRun(7, { sha: NEW, drive: null }), same)], ["base", compare(compareRun(8, { drive: null }), compareRun(7, { sha: NEW }), same)],
+    ["same 1", compare(base, compareRun(7, { sha: NEW }), [compareRun(8, { drive: null })])], ["new", compare(base, withLeg(compareRun(7, { sha: NEW }), 3, { droppedS: null }), same)],
+    ["new", compare(base, withLeg(compareRun(7, { sha: NEW }), 3, { cars: null }), same)]]) {
+    assert.equal(r.answer, "unknown", r.why);
+    assert.ok(r.why.startsWith("cannot tell: " + name + " "), r.why);
+    assert.equal(r.rows.length > 0, true, "the numbers are still shown");
+  }
+});
+
+test("a race leg saves the race it drove and its GPU readings (#16442)", async () => {
+  const game = { state: "menu", player: { lastLap: 0 }, cars: [] }, timers = new Map(), data = new Map(), raf = [];
+  let now = 0, samples = 0, marked = null, stopped = false, timerOn = false;
+  const ctx = vm.createContext({
+    performance: { now: () => now }, setTimeout: (cb, ms) => { timers.set(ms, cb); }, requestAnimationFrame: (f) => raf.push(f),
+    localStorage: { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) },
+    location: { reload() {} },
+    GLX: { gpuTimer: (on) => { if (on !== undefined) timerOn = on; return { supported: true, on: timerOn, samples, sampleAt: now }; }, gpuMs: () => samples % 2 ? 4 : 5 },
+    SoakRun: { start(o) { marked = o.markS; game.state = "race"; return true; }, active: () => !stopped, stop() { stopped = true; }, fingerprint: () => (stopped ? null : DRIVE) },
+    PerfGov: { autoRes: () => true, tierHold: () => false, setTierHold() {}, setAutoRes() {}, tier: () => 0 }, RendererPicker: { liveThreeApi: () => "webgpu" },
+  });
+  bootPerf(ctx);
+  vm.runInContext(readFileSync(absSrc("js/perf/gpu-test-run.js"), "utf8"), ctx, { filename: absSrc("js/perf/gpu-test-run.js") });
+  const B = benchInContext(ctx), plan = B.newPlan("compare", {});
+  plan.legs = plan.legs.slice(0, 1); plan.legs[0].state = "booting";
+  data.set(B.KEY, JSON.stringify(plan));
+  B.create(game);
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  const frame = () => { now += 20; samples++; for (const f of raf.splice(0)) f(now); };
+  timers.get(0)(); await settle();
+  timers.get(5000)(); await settle();
+  for (let i = 0; i < 4; i++) frame();
+  game.paused = true; frame(); game.paused = false;   // a reading taken under the pause sheet is not the race's
+  timers.get(30000)(); await settle();
+  const leg = JSON.parse(data.get(B.KEY)).legs[0];
+  assert.equal(leg.state, "done", leg.reason);
+  assert.equal(marked, 30);
+  assert.deepEqual(leg.drive, DRIVE, "read before the soak stops");
+  assert.deepEqual(leg.steps[0].gpu, { n: 4, mean: 4.5, p50: 4, p95: 5 });
+  assert.deepEqual([leg.steps[0].gpuSampling.state, timerOn], ["fresh", false], "the timer is off again");
+});
+
+// #16442 member 3: the id in a `?bench=` link is untrusted.
+test("fromLink starts a known test once, when the title is up; any other id plans nothing (#16442)", () => {
+  const data = new Map(), timers = [];
+  let reloads = 0, up = false;
+  const B = benchIn({ performance: { now: () => 0 }, setTimeout: (f, ms) => { timers.push([f, ms]); return 0; }, location: { reload() { reloads++; } },
+    localStorage: { get length() { return data.size; }, key: (i) => [...data.keys()][i] ?? null, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) } });
+  const ready = () => up;
+  for (const id of ["nope", "__proto__", "constructor", "COMPARE", "compare ", "", undefined, null]) { up = true; B.fromLink(id, ready); assert.equal(B.run(id), false); }
+  assert.deepEqual([timers.length, reloads, data.has(B.KEY)], [0, 0, false]);
+  up = false; B.fromLink("compare", ready);
+  assert.deepEqual([timers.length, reloads], [1, 0], "a layer over the title: it waits");
+  up = true; timers.shift()[0]();
+  assert.deepEqual([reloads, JSON.parse(data.get(B.KEY)).test], [1, "compare"]);
+  B.fromLink("quick", ready);
+  assert.deepEqual([reloads, JSON.parse(data.get(B.KEY)).test], [1, "compare"], "a run under way is not replaced");
+});
+
+test("the farm tool books time for the longest test (#16442)", () => {
+  const longest = Math.max(...load().TESTS.map((t) => t.legs.length));
+  assert.ok(readFileSync(absSrc("tools/perf/devicefarm-iphone.mjs"), "utf8").includes(`const MOST_LEGS = ${longest};`), `longest is ${longest}`);
 });
