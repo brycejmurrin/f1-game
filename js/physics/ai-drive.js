@@ -509,7 +509,8 @@ const AiDrive = (function () {
   // gripScale / yaw cap) share this one curve: aero on the planner alone outruns the actuator
   // (docs/notes/AI-FIELD-RESEARCH.md). PLAYER_GRIP's assist headroom is NOT copied.
   const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};   // unit VMs load this file alone
-  const AI_DF = PC.DOWNFORCE || 1.88;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
+  const AI_LAT = PC.AI_LAT || 0.6, AI_DF = PC.AI_DF || 3.8;
+  const CAR_DF = PC.DOWNFORCE || 1.88;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
   const AERO_GRIP_K = PC.AI_WING_GRIP || 0.08;   // the literal: unit VMs (as AI_DF)
@@ -553,13 +554,13 @@ const AiDrive = (function () {
   function wingTerm(aero, q, dirty) { return dirty < 1 ? wakeAeroGrip(AI_DF * q * q, aero, dirty) : 1 + AI_DF * aero * q * q; }
   function lateralScale(speed, load = 0.5, grip = 1, pace = 1, vmax = R, aero = 1, dirty = 1) {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
-    return aeroGrip(load) * Math.max(0.01, grip) * wingTerm(aero, q, dirty);
+    return AI_LAT * aeroGrip(load) * Math.max(0.01, grip) * wingTerm(aero, q, dirty);
   }
   // The yaw budget keeps the OLD high-speed taper (1 - 0.28 at the top speed,
   // here as its quadratic twin) so the heading controller is exactly as calm
   // as it was measured to be.
   const YAW_AERO = -0.28 / AI_DF;
-  function yawScale(speed, load, grip, pace, vmax) { return lateralScale(speed, load, grip, pace, vmax, YAW_AERO); }
+  function yawScale(speed, load, grip, pace, vmax) { return lateralScales(speed, load, grip, pace, vmax, 1).yaw; }
   // yawScale + lateralScale from one q/prefix, bit-identical (same operator order; AI_DF*YAW_AERO not folded).
   const _lsOut = { yaw: 1, lat: 1 };   // pooled
   // `dirty` (#12433): .lat takes the wake off the wings (lateralScale); the wingless yaw budget keeps the
@@ -568,7 +569,7 @@ const AiDrive = (function () {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
     const pre = aeroGrip(load) * Math.max(0.01, grip);
     out.yaw = (dirty < 1 ? aeroGrip(load) * Math.max(0.01, grip * dirty) : pre) * (1 + AI_DF * YAW_AERO * q * q);
-    out.lat = pre * wingTerm(aero, q, dirty);
+    out.lat = AI_LAT * pre * wingTerm(aero, q, dirty);
     return out;
   }
   // Solve k*v² = lat*(1 + D*(v/V)²) analytically: v² = lat / (k - lat*D/V²)
@@ -577,17 +578,21 @@ const AiDrive = (function () {
   function cornerSpeed(k, lat, pace = 1, vmax = R, support = 0) {
     const V = Math.max(0.05, pace) * Math.max(1, vmax), kk = Math.max(k, 1e-5);
     const L = Number.isFinite(lat) ? Math.max(0, lat) : 0;
-    return cornerSpeedEnvelope(kk, L, V, V * V, Number.isFinite(support) ? support : 0);
+    return cornerSpeedEnvelope(kk, L, V, V * V, Number.isFinite(support) ? support : 0, CAR_DF);
   }
-  function cornerSpeedEnvelope(kk, L, V, vSq, support) {
+  function rivalCornerSpeed(k, lat, pace = 1, vmax = R) {
+    const V = Math.max(0.05, pace) * Math.max(1, vmax);
+    return cornerSpeedEnvelope(Math.max(k, 1e-5), AI_LAT * lat, V, V * V, 0, AI_DF);
+  }
+  function cornerSpeedEnvelope(kk, L, V, vSq, support, df) {
     // Gravity supplies lateral acceleration independently of tyre grip and aerodynamic load.
     const base = Math.max(0, L + support);
-    const den = kk - L * AI_DF / vSq;
+    const den = kk - L * df / vSq;
     if (den > 0) {
       const v = Math.sqrt(base / den);
       if (v <= V) return v;
     }
-    return Math.sqrt(Math.max(0, L * (1 + AI_DF) + support) / kk);
+    return Math.sqrt(Math.max(0, L * (1 + df) + support) / kk);
   }
 
   function brakeTarget(ctx) {
@@ -597,7 +602,7 @@ const AiDrive = (function () {
     const sampleN = window ? window.n : samples.length;
     const windowD = window ? window.d : 0;
     const load = ctx.aeroLoad != null ? ctx.aeroLoad : 0.5;
-    const latMax = (ctx.latMax || 22) * aeroGrip(load);
+    const latMax = (ctx.latMax || 22) * AI_LAT * aeroGrip(load);
     const gravity = ctx.gravity ?? 9;   // live caller supplies PhysicsConsts.GRAVITY_SLOPE
     const brake = ctx.brake || 22;
     const grip = ctx.grip || 1;
@@ -1669,7 +1674,7 @@ const AiDrive = (function () {
   try { Log.info("game", "AiDrive ready"); } catch (_) { /* Log absent in isolated VM */ }
   if (typeof AiStrategy !== "undefined") AiStrategy.bindTraits(traits);   // the one bind (ai-strategy.js loads first); a racecraft-only VM has no AiStrategy
   return {
-    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, wingDrag, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
+    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, wingDrag, lateralScales, sbsLimits, cornerSpeed, rivalCornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
     humanInvMass, contactGive, steerDamp, unstuckPull,
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
     hungerOf,

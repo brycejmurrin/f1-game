@@ -517,8 +517,8 @@ const TrackLine = (function () {
     }
     return out;
   }
-  const PATH_FLOOR = 0.85;
-  function bakePathK(track, ds) {
+  const REF_FLOOR = 0.85;
+  function pathCurv(track, ds, floor) {
     const n = track.n, curv = track.curv, L = track.total;
     const pk = new Float32Array(n);
     pk.set(curv);
@@ -529,7 +529,7 @@ const TrackLine = (function () {
     const wrapI = (i) => ((i % n) + n) % n;
     const linked = track.line ? linkedCorners(track.lineCorners || [], L) : new Set();
     let kSm = null;
-    if (linked.size) {
+    if (linked.size || !floor) {
       const kl = lineCurvature(track), h = Math.max(1, Math.round(ESS_HALF_M / ds));
       kSm = new Float32Array(n);
       let acc = 0;
@@ -561,14 +561,14 @@ const TrackLine = (function () {
       for (let q = 0; q <= len; q++) {
         const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
         if (ak < 1e-6) continue;
-        put(i, k, Math.max(Math.min(ak, kArc), PATH_FLOOR * ak));
+        put(i, k, Math.min(ak, Math.max(kArc, floor ? floor * ak : Math.abs(kSm[i]))));
       }
     }
-    track.lineK = pk;
+    return pk;
   }
+  function bakePathK(track, ds) { track.lineK = pathCurv(track, ds, 0); track.refK = pathCurv(track, ds, REF_FLOOR); }
 
-  function pathK(track, s) {
-    const pk = track.lineK;
+  function pathK(track, s, pk = track.lineK) {
     if (!pk) return 0;
     const n = track.n, L = track.total;
     if (!Number.isFinite(s)) s = 0;   // a NaN arc reads the start, not NaN (#12419 M2)
@@ -666,6 +666,6 @@ const TrackLine = (function () {
     return _out;
   }
 
-  return { bake, at, attackAt, pathK, bakePathK, lineCurvature, K_ON, MARGIN, PATH_FLOOR, ESS_FLOOR, ESS_MIN_R, SLOPE_MAX };
+  return { bake, at, attackAt, pathK, bakePathK, lineCurvature, K_ON, MARGIN, REF_FLOOR, ESS_FLOOR, ESS_MIN_R, SLOPE_MAX };
 })();
 Object.freeze(TrackLine);
