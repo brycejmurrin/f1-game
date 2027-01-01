@@ -584,12 +584,13 @@ function liveryTexStub() {
   };
 }
 
-function ctDialog(stored) {
+function ctDialog(stored, extra = {}) {
   const dom = makeDom({ tagFor: (id) => (/^cz-/.test(id) && !/-none$|-up$|-clear$|-save$|-cancel$/.test(id) ? "input" : "div") });
   const sb = {
     Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseInt, isFinite,
     Log: { info() {}, warn() {}, debug() {}, error() {} },
     document: dom.document, setTimeout: () => 0, clearTimeout() {},
+    ...extra,
     GameAudio: { uiTick() {}, uiSelect() {} },
   };
   sb.window = sb;
@@ -669,6 +670,17 @@ test("#16436 m1: SAVE keeps a cleared and an uploaded logo", () => {
     assert.equal(h.sb.LiveryTex.logos.custom, want ?? undefined, edit + ": the car matches the save");
     assert.equal(h.els.customize.hidden, true);
   }
+});
+
+test("#16436 m1: a race start that hides the dialog drops the unsaved logo from the car", () => {
+  const seen = [];
+  const h = ctDialog(TEAM("Ours", {}), { MutationObserver: class { constructor(cb) { this.cb = cb; } observe(el) { seen.push({ el, cb: this.cb }); } } });
+  h.store.set("customLogo", "STORED");
+  h.ct.openCustomize(); uploadEmblem(h);
+  h.els.customize.hidden = true;
+  for (const o of seen) if (o.el === h.els.customize) o.cb();
+  assert.equal(h.sb.LiveryTex.logos.custom, "STORED");
+  assert.equal(h.store.get("customLogo", null), "STORED");
 });
 
 test("#16436 m1: an upload still decoding when BACK is pressed never lands", () => {

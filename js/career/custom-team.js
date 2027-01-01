@@ -333,7 +333,7 @@ const CustomTeam = (function () {
       return c && c.flavour === "myteam" && c.driver || null;
     }
     function openCustomize() {
-      dropLogoEdit();   // a race start or another tab's team can end a visit without BACK
+      dropLogoEdit();   // another tab's team reloads an open dialog
       const ct = loadCustomTeam();
       $("cz-name").value = ct.name;
       $("cz-short").value = ct.short;
@@ -419,7 +419,7 @@ const CustomTeam = (function () {
           if (!current()) return;
           // An unreadable, undecodable or refused file says so (#10290 C4).
           if (!dataUrl) return announce && announce(why || "LOGO NOT LOADED", 3, "info");
-          // SAVE closed the dialog while this file decoded: it belongs to that SAVE.
+          // The dialog closed (not by BACK) while this file decoded: write it now.
           if (czOpen()) logoEdit = dataUrl;
           else if (!keptIdentity({ [CUSTOM_LOGO_KEY]: dataUrl })) return;
           showLogo(dataUrl);
@@ -482,6 +482,10 @@ const CustomTeam = (function () {
  spMeshBust();
       });
       wireDialog();
+      // A race start hides every screen without BACK: the unsaved logo must not race.
+      const box = getEls().customize;
+      if (box && typeof MutationObserver === "function")
+        new MutationObserver(() => { if (box.hidden && logoEdit !== undefined) dropLogoEdit(); }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
       wireStoreSubscribe();
       wireLiveryTexMarkChange();
     }
