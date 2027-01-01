@@ -418,6 +418,39 @@ test("an armed field wears the real drivers' codes and names; quit and restart g
   assert.deepEqual(names(again), roster, "quit");
 });
 
+test("a past season's empty seats read NO ENTRY; a 2026 one keeps its driver, and the names come back (#16394)", () => {
+  const { R, script, Teams, ctx } = load();
+  const { laps, stints } = script.drivers[0];
+  for (const year of [2023, 2024, 2025]) {
+    const cars = makeCars(Teams), roster = names(cars);
+    const { G } = makeG(Teams, cars);
+    const rr = R.create(G);
+    const drivers = pastDrivers(ctx, year).map((d, i) => ({ ...d, name: "Real " + d.code, grid: i + 1, pos: i + 1, lapsDone: laps.length, dnf: false, laps, stints, pits: [] }));
+    const past = { ...host(script), year, drivers };
+    rr.stage(past, { seat: "ALO" });
+    G.state = "count"; rr.update(1 / 60);
+    const empty = cars.filter((c) => c.name === "NO ENTRY");
+    assert.deepEqual(host(empty.map((c) => [c.code, c.dnfWhy])), [["\u2014", "dns"], ["\u2014", "dns"]], `${year}: the two seats nobody took`);
+    const worn = cars.filter((c) => !empty.includes(c)).map((c) => c.code).sort();
+    assert.deepEqual(worn, drivers.map((d) => d.code).sort(), `${year}: every real driver once, nobody else`);
+    const real = names(cars);
+    G.state = "results"; rr.update(1 / 60);
+    assert.deepEqual(names(cars), real, "the results sheet reads the same names");
+    const again = makeCars(Teams);
+    G.cars = again; G.state = "count"; rr.update(1 / 60);   // RACE AGAIN
+    assert.deepEqual(names(cars), roster, "the replaced field has its own names back");
+    assert.deepEqual(names(again), real);
+    G.state = "results"; rr.update(1 / 60);
+    G.state = "menu"; rr.update(1 / 60);
+    assert.deepEqual(names(again), roster, "the menu, and so the next normal race, has the 2026 names");
+  }
+  const cars = makeCars(Teams), { G } = makeG(Teams, cars), rr = R.create(G), now = host(script);
+  now.drivers = now.drivers.filter((d) => d.num !== 77);
+  rr.stage(now, { seat: "RUS" });
+  G.state = "count"; rr.update(1 / 60);
+  assert.deepEqual([cars.find((c) => c.driverId === "cadillac:1").code, cars.filter((c) => c.name === "NO ENTRY").length], ["BOT", 0]);
+});
+
 test("a driver the feed left without a code or a name keeps the readable roster one (#15340)", () => {
   const { R, script, Teams } = load();
   const cars = makeCars(Teams);
