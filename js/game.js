@@ -2649,7 +2649,7 @@ async function startRaceBody() {
   // duelMode is NOT cleared: it is a race SETTING like difficulty or tyre wear,
   // chosen on the settings sheet and meant to stick until the player changes it.
   const drill = drills?.active(); practiceMode = !!drill;
-  releaseFieldScratch(); makeCars(); garageBuild.prepare(); rlap("makeCars");
+  releaseFieldScratch(); makeCars(); qualiField = null; garageBuild.prepare(); rlap("makeCars");   // a fresh field: QUIT must not hand back an older qualifying one (#16220)
   coach.reset(); PerfGov.resetFrameStats();
   if (drill) {
     cars = drills.field(cars, player);
@@ -2756,7 +2756,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (drill) drill.staging = true;
-  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = launchT0 = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -3264,7 +3264,7 @@ const G = {
   get hideMeshes() { return hideMeshes; }, set hideMeshes(v) { hideMeshes = v; },
   get paused() { return paused; },
   get raceLaps() { return raceLaps; }, set raceLaps(v) { raceLaps = v; dropDerivedPlan(); },
-  get raceT() { return raceT; }, set raceT(v) { raceT = v; },
+  get raceT() { return raceT; }, set raceT(v) { raceT = v; if (launchT0 > v) launchT0 = v; },   // a clock put back takes the green with it: launch time is never negative (#16220)
   get resultT() { return resultT; }, set resultT(v) { resultT = v; },
   // The RENDER clock (sky/cloud drift, FLAG cloth wave). It accumulates real
   // frame dt, so its value depends on how many frames happened to render — which
