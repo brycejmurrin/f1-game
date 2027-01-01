@@ -188,7 +188,7 @@ if (door) door.onclick = () => {
 const paintDoor = () => {   // the text node after the icon, and the label
   if (!door?.lastChild) return;
   door.lastChild.textContent = I18n.t("title.paddock", null, "PADDOCK");
-  door.setAttribute("aria-label", I18n.t("title.paddock.label", null, "Paddock — Daily mini-league via links"));
+  door.setAttribute("aria-label", I18n.t("title.paddock.label", null, "Paddock — Mini-league via links"));
 };
 paintDoor(); I18n.onChange(paintDoor);
 DeepLink.create(G);   // installed-icon shortcuts: ?go=race|daily|nextgp|garage
