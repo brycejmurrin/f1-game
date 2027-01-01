@@ -86,7 +86,7 @@ function boot(options = {}) {
       ],
     },
 
-    DrivingLine: { shown: () => true, setPhoto: () => {} },
+    DrivingLine: { shown: () => true, setPhoto: () => {} }, LazyBundles: { live: () => ({ ensureRouteCss: (id) => options.onRouteCss?.(id) }) },
     GameStore: { store: { get: (k, d) => (k === "homeScene" ? scene.value : d), set: (k, v) => { if (k === "homeScene") scene.value = v; },
       // js/core/store.js rawSet/rawDel: false (never a throw) when the write fails.
       rawSet: (k, v) => { options.onRawSet?.(k); try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
@@ -483,6 +483,41 @@ test("#16188 car frame offset centres the car in the export crop for phone, tabl
   scene(1728, 1117, 340);
   for (const presetFovDeg of [60, 80, 35]) scene(852, 393, 300, { presetFovDeg });
   scene(852, 393, 300, { mm: 50 });
+});
+
+// A Home circuit visit on an 852x393 phone whose panel width is read live from `panelWidth()`.
+function homePhone(panelWidth, options = {}) {
+  const w = 852, h = 393, prior = {};
+  const b = boot({ ...options, player: prior, borrowCar: (G) => { G.player = {}; return () => { G.player = prior; }; } });
+  const rect = (left) => ({ left, top: 0, right: w, bottom: h, width: w - left, height: h, x: left, y: 0 });
+  b.dom.byId("ps-panel").getBoundingClientRect = () => rect(w - panelWidth(b));
+  b.G.canvas.getBoundingClientRect = () => rect(0);
+  b.G.gfx.aspect = w / h;
+  b.win.innerWidth = w; b.win.innerHeight = h;
+  b.openView = () => { assert.equal(b.api.open({ source: "home-track" }), true); return { ...b.restored() }; };
+  return b;
+}
+
+test("#16296 reopening after a capture frames the car where the first open did", async () => {
+  const b = homePhone((v) => v.dom.byId("photo-studio").dataset.review ? 520 : 300);
+  const first = b.openView();
+  assert.equal(first.target.length, 3, "precondition: the open framed the car");
+  await b.api.capture();
+  assert.equal(b.dom.byId("photo-studio").dataset.review, "true", "precondition: the capture opened the wide review");
+  b.dom.byId("ps-close").click();
+  assert.equal(b.api.state().open, false);
+  assert.deepEqual(b.openView(), first);
+  b.api.close(false);
+});
+
+test("#16296 the first open applies the route sheet before it measures the panel", () => {
+  let styled = true;
+  const b = homePhone(() => styled ? 300 : 700, { onRouteCss: (id) => { if (id === "photo-studio") styled = true; } });
+  const want = b.openView();
+  b.api.close(false);
+  styled = false;
+  assert.deepEqual(b.openView(), want);
+  b.api.close(false);
 });
 
 test("#16188 review: 50 mm focal length keeps FRAME CAR on screen after a circuit nudge", () => {
