@@ -1,5 +1,11 @@
 {
+  "files": {
+    "js/game.js": {
+      "codeLines": 1,
+      "lines": 2
+    }
+  },
   "tree": {
-    "eagerCodeBytes": 25
+    "eagerCodeBytes": 270
   }
 }

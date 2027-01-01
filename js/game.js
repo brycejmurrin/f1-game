@@ -9542,6 +9542,8 @@ const resultsNav = {
     else startRaceCovered();
   },
 };
+// VIEW CHAMPION becomes MAIN MENU under the finger, and MAIN MENU clears the season: a double tap is one press, as END SESSION (#16381).
+{ let t = -1e3; const b = els.resNext; b.addEventListener("click", (e) => { if (e.isTrusted && performance.now() - t < 350 && els.results.dataset.resultsView === "champion") e.stopImmediatePropagation(); }, true); b.addEventListener("click", () => { t = performance.now(); }); }   // ahead of onclick; then after it, so a slow build of the sheet does not use the time up
 
 function setPaused(p, why) {
   if (state !== "race" && state !== "count") return; hideCamPicker();
