@@ -43,7 +43,10 @@
       const WATER  = [0.20, 0.45, 0.62];
       const WHITE  = [0.92, 0.92, 0.92], RED = [0.80, 0.15, 0.15];
       {
-        const a = anchor(k(0.145), -1, 62);
+        // The barrel roof used to start at the hall's centre (0.145) and overhang
+        // open ground by 46 m: the only part seen over the trees from the road.
+        // The hall now stands under the roof's old place, 46 m further on.
+        const a = anchor(k(0.1537), -1, 62);
         if (!onTrack(a.c[0], a.c[2], 30)) {
           const b = [a.r, a.u, a.t];
           const PALE  = [0.86, 0.86, 0.84];
@@ -492,7 +495,7 @@
                        [0.24, 0.3, 4.5], DARK, [a.r, top, brace]);
               }
             }
-            // Canopy rises toward the track. Shallow white valance at the lip.
+            // Canopy rises toward the track. Shallow steel valance at the lip.
             const c = Math.cos(0.14), s = Math.sin(0.14);
             const across = a.r.map((v, i) => c * v + s * a.u[i]);
             const up = a.u.map((v, i) => c * v - s * a.r[i]);

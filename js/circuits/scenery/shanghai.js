@@ -452,7 +452,9 @@
                 [0.22, h - 0.96, 0.22], RED, b);
             // The lakeside podium returns around the gallery columns.
             // Shadowed double doors sit below an illuminated transom.
-            addBox(stage, at(face + 0.71, w === 10 ? 0.72 : 0.19, 0), [1.12, 0.31, len * 1.12], WHITE, b);
+            // The first pavilion's ground rises under it: a deeper podium stays proud.
+            const [podY, podH] = w === 10 ? [0.455, 0.84] : [0.19, 0.31];
+            addBox(stage, at(face + 0.71, podY, 0), [1.12, podH, len * 1.12], WHITE, b);
             addBox(stage, at(face + 0.29, h * 0.413, 0), [0.23, h * 0.58, len * 0.39], DARK, b);
             for (const end of [-1, 1])
               addBox(stage, at(0, h * 0.55, end * (len / 2 + 0.19)),

@@ -838,16 +838,16 @@
             stage._mat = MAT.CONCRETE;
             seat.box(stage, base, [8.8, h, 8.7], i % 2 ? TONE_A : TONE_B, hb);
             stage._mat = MAT.GLASS;
-            // The ribbon is flush with the precast wall. Return the
-            // projecting roof terrace above the opening on alternate units.
+            // The ribbon stands 0.5 m off the precast wall: a few centimetres
+            // would z-fight at 790 m. A roof terrace projects above every third.
             const z = i % 2 ? -0.44 : 0.44;
-            TrackGeom.emit(stage, [at(4.46, 2.45, z - 3.23), at(4.46, 2.45, z + 3.23),
-              at(4.46, 6.1, z + 3.23), at(4.46, 6.1, z - 3.23)], [0.22, 0.31, 0.36], base);
+            TrackGeom.emit(stage, [at(4.9, 2.45, z - 3.23), at(4.9, 2.45, z + 3.23),
+              at(4.9, 6.1, z + 3.23), at(4.9, 6.1, z - 3.23)], [0.22, 0.31, 0.36], base);
             if (i % 3 === 0)
               seat.box(stage, at(4.82, 6.24, z), [1.63, 0.42, 7.18], TONE_A, hb);
             // Exposed end faces only. A shared party wall gets no windows.
             if (i === 0 || i === 5 || i === 9 || i === 12 || i === 14)
-              seat.box(stage, at(1.04, 2.6, -4.4), [4.8, 3.4, 0.26], [0.25, 0.33, 0.37], hb);
+              seat.box(stage, at(1.04, 2.6, -4.6), [4.8, 3.4, 1.0], [0.25, 0.33, 0.37], hb);
             stage._mat = MAT.CONCRETE;
             seat.box(stage, at(3.57, h, 0), [1.16, 0.95, 6.9], i % 3 ? FOLIAGE : FOLIAGE2, hb);
           }
