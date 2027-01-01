@@ -443,7 +443,7 @@ const ReplayBroadcast = (function () {
       for (let i = rows.length; i < rowsEl.length; i++) rowsEl[i].li.hidden = true;
       for (let i = 0; i < rows.length; i++) rowsEl[i].li.hidden = false;
     }
-    const liveColour = car => car.team && G.cssCol ? G.cssCol(car.team.color) : "";
+    const liveColour = car => car.team && G.cssCol ? G.cssCol(Teams.ink(car.team)) : "";
     function tickLive(dt, car) {
       if (!on || !live) return;
       wall += dt;   // the tower's DELTA_S arrows age on wall time in live mode too (G331)

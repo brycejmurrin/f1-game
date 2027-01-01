@@ -192,6 +192,7 @@ const Teams = (function () {
     {
       id: "williams", name: "Williams", short: "WIL",
       color: [0.059, 0.235, 0.788], color2: [1.0, 1.0, 1.0],       /* blue #0F3CC9 / white */
+      ink: [0.4314, 0.5726, 1.0],   /* on-screen colour #6E92FF: the body's own hue, lighter, so it never reads as Red Bull (#16335) */
       /* The FW48's cover is BLACK (a secondary source claimed white; the launch
          photographs and the official release say otherwise — the white is the
          sidepod and wings). docs/notes/LIVERY-2026-REFERENCE.md. The white
@@ -396,6 +397,22 @@ const Teams = (function () {
     };
   }
 
-  return { LIST, YEAR, POINTS, TIER_V, DEFAULT_CUSTOM, byId: (id) => LIST.find((t) => t.id === id), isReal, sanitizeCustom, liveryEnumOk };
+  // THE ONE ON-SCREEN COLOUR of a team (#16335): every label, bar, chip, swatch, dot or name drawn in a team colour
+  // comes through here; paint, liveries and confetti keep `color`. A near-black body uses its second colour; anything
+  // under luminance 0.15 (3:1 on the lightest dark sheet, about #21212A) lightens along its own hue. Dark theme only:
+  // no single colour reaches 3:1 on both themes. No team, or one without a colour: null, the caller's own fallback.
+  const dark = (c) => Math.max(c[0], c[1], c[2]) < 0.16;
+  function ink(t) {
+    if (!t?.color) return null;
+    if (t.ink) return t.ink;
+    const { color: a, color2: b } = t, c = dark(a) && b && !dark(b) ? b : a;
+    for (let k = 0; ; k += 0.02) {
+      const o = c.map((v) => Math.round((v + (1 - v) * k) * 255) / 255);
+      const [r, g, b] = o.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      if (0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.15) return o;
+    }
+  }
+
+  return { LIST, YEAR, POINTS, ink, TIER_V, DEFAULT_CUSTOM, byId: (id) => LIST.find((t) => t.id === id), isReal, sanitizeCustom, liveryEnumOk };
 })();
 Object.freeze(Teams);

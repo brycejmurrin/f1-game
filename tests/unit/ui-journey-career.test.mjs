@@ -180,7 +180,7 @@ test("reselecting the current driver-career team keeps its tile and form mounted
   const ctx = vm.createContext({
     document,
     Career: { AMBITION: [], salaryFor: () => 30 },
-    Teams: { LIST: teams, isReal: (t) => !!t && !t.custom },
+    Teams: { ink: (t) => t && t.color, LIST: teams, isReal: (t) => !!t && !t.custom },
     Tracks: { SEASON: [] },
     Reliability: { REASONS: ["engine"], TIER_RISK: [0.02] },
     PhysicsConsts: { DIFF: { EASY: 1 } },

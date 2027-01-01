@@ -80,7 +80,7 @@ function loadScreen(slots) {
     GameStore: { hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233", seasonDriverId: (t, i) => t + ":" + i },
     Career: careerStub(slots),
     // Eleven real teams: the 22-car grid the guide states (#12467 D2 reads it from here).
-    Teams: { LIST: Array.from({ length: 11 }, (_, i) => ({ id: "t" + i })), byId: () => null, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: (t) => !!t && !t.custom && !t.legends },
+    Teams: { ink: (t) => t && t.color, LIST: Array.from({ length: 11 }, (_, i) => ({ id: "t" + i })), byId: () => null, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { get: () => ({ pace: 70 }), AXES: ["pace", "craft", "awareness", "defence", "consistency"] },
     Parts: { CATALOG: [], getCost: () => 0 },
     Tracks: { SEASON: [] },
@@ -180,7 +180,7 @@ for (const flavour of ["driver", "myteam"]) {
 const realTeams = (n) => Array.from({ length: n }, (_, i) => ({ id: "t" + i, name: "T" + i, tier: 2, drivers: [] }));
 function guideLines(flavour, { teams = 11, budgetMax = 3 } = {}) {
   const sb = { I18n: i18nStub(), DriverRatings: { AXES: ["pace", "craft"] },
-    Teams: { LIST: realTeams(teams).concat([{ id: "custom", custom: true }]), POINTS: [25, 18, 15],
+    Teams: { ink: (t) => t && t.color, LIST: realTeams(teams).concat([{ id: "custom", custom: true }]), POINTS: [25, 18, 15],
              isReal: (t) => !!t && !t.custom && !t.legends },
     Career: Object.assign(careerStub(), { state: () => (budgetMax == null ? null : { budgetMax }) }),
     Tracks: { SEASON: [] }, Reliability: { REASONS: ["engine"], TIER_RISK: [0.02, 0.06] },

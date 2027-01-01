@@ -102,10 +102,9 @@ function boot(opts = {}) {
     performance: { now: () => 1000 },
     matchMedia: opts.matchMedia,
     // The three globals the TEAM ACCENT path reads (skinAccent in hud.js). They
-    // are absent from the other tests' boot on purpose — without Teams the
-    // function must leave the cascade alone, which is what lets hud.js run in a
-    // node harness at all.
-    Teams: opts.teams || undefined,
+    // are cut down in the other tests' boot on purpose: a Teams with no isReal is
+    // one the function must leave the cascade alone for (the rows still need ink).
+    Teams: { ink: (t) => t && t.color, ...opts.teams },
     getComputedStyle: opts.teams ? () => ({ getPropertyValue: (k) => TOKEN[k] || "" })
       : opts.tokens ? () => ({ getPropertyValue: (k) => ALL_TOKENS[k] || "" }) : undefined,
   };

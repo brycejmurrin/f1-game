@@ -697,7 +697,9 @@ test("#15955: the player's code and slot read at 4.5:1 on every team colour as p
   const sb = { Math };
   withM4(sb);
   vm.runInNewContext(read("js/data/teams.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/data/teams.js") });
-  const colours = sb.Teams.LIST.map((t) => t.color);
+  const colours = sb.Teams.LIST.map((t) => sb.Teams.ink(t));
+  // The card's own lift never touches an on-screen team colour, so the grid matches every other screen (#16335).
+  for (const c of colours) assert.equal(gridColour(c), `rgb(${Array.from(c, (v) => Math.round(v * 255)).join(",")})`);
   assert.ok(colours.length >= 10, "every team");
   for (const col of [...colours, [0.5, 0.5, 0.5], "#fff", "#FF8000"]) assert.ok(inkRatio(col) >= 4.5, `${col}: ${inkRatio(col).toFixed(2)}`);
   let min = Infinity;
@@ -1471,7 +1473,7 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   const defs = [{ id: "shanghai", name: "Shanghai", gp: "Chinese GP", lengthKm: 5.451 }];
   const ctx = vm.createContext({
     GameStore: { store: { get: (k, d) => (k === "seasonCfg" ? { sprint: true } : d), set: () => true, subscribe: () => () => {} } },
-    Tracks: { LIST: defs, SEASON: defs }, Teams: { POINTS: [25] }, Log: { info() {}, warn() {}, debug() {}, error() {} }, console,
+    Tracks: { LIST: defs, SEASON: defs }, Teams: { ink: (t) => t && t.color, POINTS: [25] }, Log: { info() {}, warn() {}, debug() {}, error() {} }, console,
     realRace: { intro: () => null }, announcer: {}, FlybySeq: { slotKnown: () => false }, menuWorld: () => true, isPractice: () => false,
     trackIdx: 0, raceLaps: 56, raceWeather: "dry", raceTimeOfDay: "default", session: "race", duelLegend: null, flow: "season",
     flybyShots: [], cars: [], player: null, drills: null, season: null, onQuali: false, grid: [],

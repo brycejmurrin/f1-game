@@ -260,7 +260,7 @@ test("#7321 M2: the podium phase ends through RacePodium's own timer, not the ce
   dom.document.body.appendChild(results);
   const ctx = vm.createContext({
     Math, console, Object, Array, Number, String, JSON, isFinite, parseFloat, parseInt,
-    document: dom.document, performance, Screens: screensStub((id) => dom.document.getElementById(id)),
+    document: dom.document, performance, Teams: { ink: (t) => t && t.color }, Screens: screensStub((id) => dom.document.getElementById(id)),
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
   });
   for (const rel of ["js/ui/dom.js", "js/ui/results-story.js", "js/ui/podium-beat.js", "js/race/podium-beat.js"]) {

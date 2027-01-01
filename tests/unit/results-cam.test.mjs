@@ -22,7 +22,7 @@ function boot(globals = {}, perfTier = 0) {
     Math, console, Object, Array, Number, String, JSON, Float32Array, Float64Array, Uint8Array,
     isFinite, parseFloat, parseInt,
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
-    PerfGov: { tier: () => perfTier },
+    PerfGov: { tier: () => perfTier }, Teams: { ink: (t) => t && t.color },
     ...globals,
   };
   sb.window = sb;

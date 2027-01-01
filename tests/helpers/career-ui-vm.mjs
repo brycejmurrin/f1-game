@@ -160,7 +160,7 @@ export function loadCareerUi(careerOpts = {}, uiGlobals = {}) {
   };
   const sb = sandbox(dom, {
     Career,
-    Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+    Teams: { ink: (t) => t && t.color, LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
              // Mirrors js/data/teams.js (see career-legends.test.mjs).
              isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { get: () => ({ pace: 70, craft: 60 }), AXES: ["pace"] },
