@@ -279,8 +279,15 @@ const NetPlay = (function () {
       r.car.netInput = null;
       scrubForHandBack(r.car);
     }
+    // The friend is not coming back: the line the AI crossed for them (RaceControl.settleLine) is their finish, or the
+    // car races on a lap past every finisher and is classified first (#16385 m1). Their own time for it, heard before
+    // the link died and still waiting for a pose, is the better one.
+    function fileStandIn(c) {
+      const f = c._nStandIn; c._nStandIn = null;
+      if (f && !c.finished && !c.retired) Object.assign(c, f, c._nFin > 0 && c._nFinLap === f.lap && { finishT: c._nFin });
+    }
     function goWire(r) {
-      r.stale = false;
+      r.stale = false; r.car._nStandIn = null;   // back: only their own crossing counts
       const gap = r._gapRaceS, tot = (deps.track && deps.track.total) || 0;
       if (role === "host" && !r.hostAi && gap > 0 && tot > 0 && Number.isFinite(raceTime())) {
         r.car._nGapLaps = Math.floor(gap * SPEED_LIMIT / tot); r.car._nGapUntil = raceTime() + GAP_WINDOW_S;
@@ -839,6 +846,7 @@ const NetPlay = (function () {
         // The HOST's AI drives that car now and publishes it with the
         // rest of the field: pose it from the wire, never re-simulate it.
         const r = remotes.get(d.wire);
+        fileStandIn(r.car);
         deps.setCarRole(r.car, false, false);
         r.car._nHuman = false; r.car._nFallback = false;
         remotes.delete(d.wire);
@@ -919,6 +927,7 @@ const NetPlay = (function () {
       }
       const gone = id == null ? remoteList() : [remotes.get(id)].filter(Boolean);
       for (const r of gone) {
+        fileStandIn(r.car);
         r.car._nHuman = false; r.car._nFallback = false;
         deps.setCarRole(r.car, false, false);
         r.car.netInput = null;
@@ -990,7 +999,7 @@ const NetPlay = (function () {
         peerCar.set(j.id != null ? j.id : PEER_ONE, deps.wireId(car));
         deps.setCarRole(car, true, false);
         car._nHuman = true; car._nFallback = false;   // connected membership survives temporary AI motion
-        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null;   // gateLap / pending-fin / owner-penalty state, per race
+        car._nFin = null; car._nFinLap = null; car._nMid = false; car._nRiseT = null; car._nPen = null; car._nPenWhy = null; car._nStandIn = null;   // gateLap / pending-fin / owner-penalty / stand-in state, per race
         car._nSil = null; car._nGapLaps = 0; car._nGapUntil = null;   // goWire's resync allowance: a reused car must not carry it in (#10162 m2)
         car.mods = j.mods || car.mods || null;
         remotes.set(deps.wireId(car), makeRemote(car, opts, { profile: j.profile || null }));
@@ -1275,9 +1284,11 @@ const NetPlay = (function () {
       return role === "host" && c && !c.local && Number.isFinite(c._nPen) ? { pen: c._nPen, why: c._nPenWhy || null } : null;
     }
     // endRace, before classify: adopt each remote owner's ledger; a penalty only grows (#10267).
+    // A race that ends while a friend is silent files the stand-in's crossing too: nobody can come back now.
     function adoptOwnerPenalties(cars) {
       if (!active) return;
       for (const c of cars) {
+        fileStandIn(c);
         const o = ownerPenalty(c);
         if (o && o.pen > (c.penalty || 0)) Object.assign(c, { penalty: o.pen, penaltyWhy: o.why || c.penaltyWhy });
       }

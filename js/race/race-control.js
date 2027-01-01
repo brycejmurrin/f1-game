@@ -103,15 +103,16 @@ const RaceControl = (function () {
     const { c, cross, time, target, cars } = e;
     // Temporary AI motion cannot declare a connected owner finished or raise the flag.
     // A red flag suspends the first chequered flag. One already out still stands.
-    cross.flagged = !c._nFallback && target > 0 && ((canRaiseFlag && c.lap > target) || (c.lap > 1 && flagOut(cars, time)));
-    if (cross.flagged) {
-      // The pit machine can still fit a set while a flagged car clears its
-      // box. Freeze sporting compliance once, at this car's actual flag.
-      if (!c.finished && typeof SportingRegs !== "undefined") c.compoundShortAtFinish = SportingRegs.compoundShort(c.tyreLog);
-      // …and the published stints (#8147).
-      if (!c.finished) c.stintsAtFlag = c.tyreLog ? c.tyreLog.length : 0;
-      c.finished = true; c.finishT = time; flagFell = true;
-    }
+    const takes = target > 0 && ((canRaiseFlag && c.lap > target) || (c.lap > 1 && flagOut(cars, time)));
+    cross.flagged = takes && !c._nFallback;
+    if (cross.flagged) flagFell = true;
+    // …but it is remembered: a friend who never comes back is filed on it (NetPlay fileStandIn, #16385).
+    if (!takes || c.finished || (c._nFallback && c._nStandIn)) return;
+    // The pit machine can still fit a set while a flagged car clears its box. Freeze sporting compliance
+    // and the published stints (#8147) once, at this car's actual flag.
+    const fin = { finished: true, finishT: time, lap: c.lap, stintsAtFlag: c.tyreLog ? c.tyreLog.length : 0 };
+    if (typeof SportingRegs !== "undefined") fin.compoundShortAtFinish = SportingRegs.compoundShort(c.tyreLog);
+    if (cross.flagged) Object.assign(c, fin); else c._nStandIn = fin;
   }
   function deferLine(c, cross, newS, callback) {
     if (!lineCars || !cross || cross.direction < 0) return false;
