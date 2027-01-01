@@ -1407,14 +1407,7 @@ body:not(.desktop) #cs-photo {
 
 /* The panel. Portrait: in normal flow ABOVE the bar, so the bottom-anchored stack just grows taller. Landscape:
    lifted out of the flow (below) and never wider than the stack, which ends one gap beside the sheet (#15681). */
-#cs-cam-panel {
-  pointer-events: auto; display: flex; flex-direction: column; gap: 5px;
-  padding: 8px 10px; border-radius: var(--r-sm);
-  background: var(--carbon);
-  border: 1px solid var(--card-line);
-  /* no backdrop-filter over the live turntable canvas: the reason is on :is(#cs-cam, #cs-photo, #cs-aero) above. */
-  max-width: 100%;
-}
+#cs-cam-panel { pointer-events: auto; display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--carbon); border: 1px solid var(--card-line); max-width: 100%; } /* no backdrop-filter over the live turntable canvas: the reason is on :is(#cs-cam, #cs-photo, #cs-aero) above. */
 #cs-cam-panel[hidden] { display: none; }
 /* The popup may be wider than the car-gap trigger row: in that sliver each preset took its own line and eight
    pages of scrolling. Position above the bar so Camera stays available to dismiss it. */
@@ -1439,6 +1432,8 @@ body:not(.desktop) #cs-photo {
   #cs-stack:has(> #cs-cam-panel:not([hidden])) > #cs-bar { align-self: flex-end; }
   :root[data-look-garage-side="left"] #cs-stack:has(> #cs-cam-panel:not([hidden])) > #cs-bar { align-self: flex-start; }
 }
+/* #16457 m3: short landscape CAMERA panel is a wrapping strip; chips stay --cs-chip-h. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 701px) { #cs-cam-panel { flex-direction: row; flex-wrap: wrap; align-items: center; width: 100%; max-width: min(100%, calc(100vw - var(--safe-l) - var(--safe-r) - var(--cs-sheet-w) * var(--sheet-eff-scale, var(--ui-scale)) - var(--gap) * 2)); max-height: calc(var(--cs-chip-h) * 2 + var(--gap) * 2); overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; } #cs-cam-panel > div { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; } #cs-cam-panel .cs-pan-lbl { flex-basis: auto; } }
 /* Label column + controls. The labels are a fixed column so the three rows of chips line up on one left edge
    instead of stepping in and out with the label width. */
 /* the camera panel rows are its only direct div children: the id scopes them without a class repeated five times */
