@@ -114,8 +114,12 @@ const F1API = (function () {
     const y = seasonOf(year);
     const path = "/" + y + ".json";
     return jolpicaRows(path, y < season() ? TTL_HISTORIC : TTL_SCHEDULE, jRaces).then(function (page) {
-      if (!page.rows.length) {
-        forget(JOLPICA + path + "?limit=" + JOLPICA_LIMIT);
+      // An explicit different season cannot supply this year's calendar or its export.
+      const wrongYear = (row) => row && row.season != null && String(row.season) !== y;
+      const mismatch = wrongYear(page.first?.MRData?.RaceTable) || page.rows.some(wrongYear);
+      if (mismatch) Log.warn("data", "calendar season mismatch: asked " + y);
+      if (mismatch || !page.rows.length) {
+        page.drop();
         return openf1Schedule(y).catch(function (err) {
           if (err && err.cancelled) throw err;   // not "no calendar": the hub loads the tab again
           Log.warn("data", "OpenF1 calendar " + y + " unavailable", err);
@@ -179,6 +183,7 @@ const F1API = (function () {
         const ms = Date.parse(s && s.date_start);
         // meetings() has already dropped the cancelled ones.
         if (!key || !isFinite(ms) || s.is_cancelled === true || !(s.meeting_key in names)) return;
+        if (s.year != null && String(s.year) !== y) return;   // another season's session, as schedule()'s wrongYear
         const iso = new Date(ms).toISOString();
         const r = rounds[s.meeting_key] || (rounds[s.meeting_key] = { row: s, sessions: {} });
         r.sessions[key] = { date: iso.slice(0, 10), time: iso.slice(11, 19) + "Z" };

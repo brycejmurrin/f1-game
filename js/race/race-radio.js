@@ -627,7 +627,7 @@ var RaceRadio = (function () {
           const grid = facts.gridOf(e.a);
           if (grid && grid - e.pos >= 5 && e.pos <= 10 && !m.charged.has(e.a)) {
             m.charged.add(e.a);
-            offer({ id: "charge", ch: "tv", tier: 2, key: "tv.charge", vars: { a: S(e.a), pos: e.pos, grid }, ttl: 12 });
+            offer({ id: "charge", ch: "tv", tier: 2, key: e.a.newEngine ? "tv.engineCharge" : "tv.charge", vars: { a: S(e.a), pos: e.pos, grid }, ttl: 12 });
           }
           break;
         }
