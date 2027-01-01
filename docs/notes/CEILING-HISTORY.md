@@ -1,8 +1,8 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE and chip nowrap
+## 2026-01-01 — PR #16368 (cursor/tuner-footer-chips-16352-f739): #16352 editor-workspace static DONE, 3-row floor, chip wrap
 
-`css/tuner.css lines` +**66** (fragment). Deliberate raise past the absorb: visual-studio edit workspace keeps FOG WARM/COOL above DONE at atmosphere scroll top; static DONE in flow; preset/copy chip nowrap on Bryce phone windows (#16352).
+`css/tuner.css lines` 1590 → **1675** (+85). Deliberate raise past the absorb: lighting/camera edit keeps FOG WARM/COOL above static DONE at atmosphere scroll top; rows keep a 3-slider floor; portrait lighting/camera EDIT is 54svh; preset/copy chips wrap at `--tap-paint` (#16352).
 Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
 
 ## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)

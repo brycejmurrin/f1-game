@@ -1377,8 +1377,19 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #camtune-inner #ct-modes .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
 #fb-shots.lt-tabs .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
 #camtune-inner #ct-presets{--balance-basis:3.25rem;--balance-min:3rem}
-#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn {
-  white-space: nowrap; flex: 0 1 auto; min-width: max(min-content, var(--tap-paint));
+#camtune-inner :is(#ct-presets, #ct-copyrow) {
+  flex-wrap: wrap;
+}
+/* Beat compact `.lt-preview-row .opt-btn` min-width (tap-floor44 ~44) so STOCK/CALM
+   wrap onto the next line instead of painting under --tap-paint (~52). */
+#camtune-inner.editor-workspace :is(#ct-presets, #ct-copyrow) > .opt-btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-width: var(--tap-paint);
+  min-height: var(--tap-paint);
+}
+#camtune-inner.editor-workspace [id^="ct-preset-"] {
+  min-width: var(--tap-paint);
 }
 
 /* ---------- UI Fit r7: camera tuner rail-off portrait (#camtune only) ----------
@@ -1537,7 +1548,14 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view]:has(> .ew-tools[open]) :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) { flex-basis: 0; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   & > .sheet-foot { background: var(--plate); }
-  /* #16352 visual-studio compact: static DONE in flow; rows shrink and scroll inside the sheet. */
+  /* #16352 visual-studio compact: static DONE in flow. Rows keep a 3-slider floor so
+     FOG WARM / COOL stays painted above DONE at atmosphere scroll top. */
+  &#lighting-inner[data-editor-view="edit"],
+  &#camtune-inner[data-editor-view="edit"] {
+    gap: calc(var(--gap) / 4);
+    padding-top: calc(var(--gap) * 3 / 4);
+    padding-bottom: calc(var(--gap) * 3 / 4);
+  }
   &:is(#lighting-inner, #camtune-inner)[data-editor-view="edit"] > .sheet-foot {
     position: static;
     flex: 0 0 auto;
@@ -1548,7 +1566,10 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     padding-bottom: 0;
     scroll-padding-bottom: 0;
     flex: 1 1 0;
-    min-height: 0;
+    min-height: calc(4 * var(--tap-paint));
+  }
+  &#lighting-inner[data-editor-view="edit"] #lt-rows .adv-item {
+    margin: calc(var(--gap) / 4) 0;
   }
 }
 /* A SHORT workspace drops the "Auto-saved · …" note (#5215): in FLY at 852x283 it took two lines and left #lt-rows one
@@ -1578,7 +1599,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     padding-bottom: 0;
     scroll-padding-bottom: 0;
     flex: 1 1 0;
-    min-height: 0;
+    min-height: calc(4 * var(--tap-paint));
   }
 }
 /* PORTRAIT BOTTOM SHEET (#11857 L1, #11853 D4): upright, the rail took 88% of a 393 px width and hid the car being
@@ -1587,7 +1608,9 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
    garage transport is editing (it owns the bottom edge). Upright the dock publishes no right rail: --dock-w/--dock-px
    drop to 0 and --dock-pb carries the EDIT sheet's painted height (zoom-neutral), so the transport, the photo pad
    (css/hud.css) and the HOLD card (css/loading.css) sit above it. Compact-rail overrides need data-rail="on", which a
-   portrait window never sets (:where() keeps css-has-scope). #freecam stays a right rail. */
+   portrait window never sets (:where() keeps css-has-scope). #freecam stays a right rail.
+   Lighting/camera EDIT uses 54svh (#16352): 46svh left #lt-rows ~141 painted px, short of the first three ATMOSPHERE
+   rows (~205 px), so FOG WARM sat under DONE. Flyby/garage keep 46svh. */
 @media (orientation: portrait) {
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] {
     top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: none; border-radius: var(--r-md) var(--r-md) 0 0;
@@ -1596,10 +1619,15 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     padding-right: calc(var(--gap) * 1.5 + var(--sar) / var(--sheet-eff-scale, var(--ui-scale)));
     padding-bottom: calc(var(--gap) * 7 / 6 + var(--sab) / var(--sheet-eff-scale, var(--ui-scale)));
   }
+  :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] {
+    height: calc(54vh / var(--sheet-eff-scale, var(--ui-scale))); height: calc(54svh / var(--sheet-eff-scale, var(--ui-scale)));
+  }
+  :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] .ew-note { display: none; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] { bottom: 0; height: auto; }
   body:has(#ga-transport[data-editing]:not([hidden])) #garrival-inner.editor-workspace[data-editor-view="preview"] { top: calc((var(--sat) + 8px) / var(--sheet-eff-scale, var(--ui-scale))); bottom: auto; }
   body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]) { --dock-w: 0px; --dock-px: 0px; }
   body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 46vh; --dock-pb: 46svh; }
+  body:is(:root > *):has(> :where(#lighting, #camtune):not([hidden]) > :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 54vh; --dock-pb: 54svh; }
   /* #16352: portrait workspace uses data-density normal; sticky reserve + short rows put FOG WARM under DONE. */
   :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] > .sheet-foot {
     position: static;
@@ -1611,7 +1639,10 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     padding-bottom: 0;
     scroll-padding-bottom: 0;
     flex: 1 1 0;
-    min-height: 0;
+    min-height: calc(4 * var(--tap-paint));
+  }
+  #lighting-inner.editor-workspace[data-editor-view="edit"] #lt-rows .adv-item {
+    margin: calc(var(--gap) / 6) 0;
   }
 }
 } /* @layer components */
