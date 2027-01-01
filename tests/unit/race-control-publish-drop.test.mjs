@@ -4,6 +4,7 @@
  *     published nothing, so a networked guest kept the dropped flag.
  * m2: debris going inactive mid-flag froze the LEVEL (right) and the hazard
  *     counts with it (wrong): total/sectors ride the payload.
+ * #16274: a guest's own CAUTIONS switch must not drop the host's flag.
  *
  * Run: node --test tests/unit/race-control-publish-drop.test.mjs
  */
@@ -54,6 +55,29 @@ test("setEnabled(false) under a flying caution publishes one GREEN", () => {
   assert.equal(after[0].level, 0, "the published level is GREEN");
   run(rc, 1);
   assert.equal(sent.length, before + 1, "no further publish while CAUTIONS stays off");
+});
+
+test("a guest turning CAUTIONS off keeps showing the host's safety car (#16274)", () => {
+  const sent = [], net = { on: true };
+  const RC = load({ active: () => true, hazards: () => hazards(10, 2) });
+  const host = RC.create(hostCtx(sent));
+  run(host, 1);
+  assert.equal(host.info().level, 3, "precondition: the host's safety car is out");
+  const ctx = hostCtx([]);
+  ctx.netPlay = { active: () => net.on, ownsRaceControl: () => !net.on, reportCaution() {} };
+  const guest = RC.create(ctx);
+  assert.equal(guest.apply(sent.at(-1)), true);
+  const before = sent.length;
+  assert.equal(guest.setEnabled(false), false, "the setting itself still goes off");
+  run(guest, 1);
+  assert.equal(guest.info().level, 3, "the host's flag stays up, with no new message from it");
+  assert.equal(sent.length, before, "and the host sent nothing to restore it");
+  guest.apply({ ...sent.at(-1), level: 0, total: 0, sectors: [0, 0, 0] });
+  assert.equal(guest.info().level, 0, "the host's green still clears it");
+  // Race control comes to this peer (the host dropped): CAUTIONS off now drops a flag again.
+  guest.setEnabled(true); guest.apply(sent.at(-1)); net.on = false;
+  guest.setEnabled(false);
+  assert.equal(guest.info().level, 0, "off the network its own switch decides");
 });
 
 test("debris going inactive mid-flag publishes total 0 and keeps the frozen level", () => {
