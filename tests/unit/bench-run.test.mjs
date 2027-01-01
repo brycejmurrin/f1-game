@@ -7,6 +7,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
@@ -450,6 +451,7 @@ test("bench-run never snapshots or restores the device-only bridge token (#6638)
       const visibility = [];
       const document = { hidden: false, getElementById: () => null, addEventListener: (type, fn) => { if (type === "visibilitychange") visibility.push(fn); } };
       const ctx = vm.createContext({ localStorage: ls, document, location: { reload: () => { document.hidden = true; visibility.forEach(fn => fn()); } }, setTimeout: () => 0 });
+      seedSaveMigrate(ctx);   // the registry reads SaveMigrate.SETUP.TEAM_ID at load (#16337)
       vm.runInContext(REG, ctx, { filename: absSrc("js/core/save-schema-registry.js") });
       const B = benchInContext(ctx);
       B.create({ state: "menu" });

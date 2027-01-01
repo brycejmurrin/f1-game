@@ -580,7 +580,7 @@ test("(10) twelve setups a slot everywhere; past twelve each door keeps its own 
     const b = await boot();
     const r = plain(await b.SE.applyCareer({ format: "apex26-career-v1", careers: bagOf(many(n)) }));
     assert.deepEqual({ applied: r.applied, skipped: r.skipped }, { applied: 13, skipped: n - 12 });
-    assert.deepEqual(Object.keys(sheetsIn(b, "careerSetup.driver.1.")).length, 12);
+    assert.deepEqual(Object.keys(sheetsIn(b, "careerSetup.driver.1.")), ids.slice(0, 12).map((t) => "careerSetup.driver.1." + t));
   }
   // Writers: the backup keeps the first 12 by team id, while a point keeps all of them or none.
   for (const n of [12, 13]) {

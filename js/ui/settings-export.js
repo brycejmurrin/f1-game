@@ -635,7 +635,7 @@ function garageValue(k, v) {
     // {category: optionId}: scalar values only (ids are strings), bounded. NOT clamped to Parts.BUDGET here (lobby.js does
     // that for a PEER): the shipped garage itself is over budget (10 of its 11 team sheets cost
     // 675-2000 against 780) and RESET GARAGE re-applies it through this door.
-    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+    if (!isObj(v)) return undefined;
     const out = {};
     let n = 0;
     for (const c of Object.keys(v)) {
@@ -649,7 +649,7 @@ function garageValue(k, v) {
   }
   if (k.indexOf("setup.") === 0 || k.startsWith("carDesign.")) {
     // SetupTune and the model profile editor validate each field on read.
-    return v && typeof v === "object" && !Array.isArray(v) && JSON.stringify(v).length <= 4096 ? v : undefined;
+    return isObj(v) && JSON.stringify(v).length <= SaveMigrate.SETUP.CHARS_MAX ? v : undefined;
   }
   // THE FOUR SINGLES USED TO KEEP WHATEVER SHAPE THEY ARRIVED IN. The liveries
   // above are shape-checked because "A FILE IS PLAYER INPUT AND THE GARAGE DOES
@@ -663,8 +663,7 @@ function garageValue(k, v) {
   // WRITTEN is already what the dialog could have saved. custom-team.js runs
   // the same repair again at load — this is the door, that is the reader.
   if (k === "customTeam") {
-    const ok = v && typeof v === "object" && !Array.isArray(v)
-      && Array.isArray(v.drivers) && v.drivers.length > 0;
+    const ok = isObj(v) && Array.isArray(v.drivers) && v.drivers.length > 0;
     if (!ok) return undefined;
     return dep.Teams && dep.Teams.sanitizeCustom ? dep.Teams.sanitizeCustom(v) : v;
   }
