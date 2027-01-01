@@ -1170,6 +1170,19 @@ test("#16366: a first visit paints the challenge line once the chip's file is in
   assert.equal(line().textContent, "WET · DUSK");
 });
 
+test("#16366: an upright phone gives CHANGE CAR's team line the button's side padding, never smaller type", async () => {
+  const { rulesFor } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css"), rules = rulesFor(sel, /^#sel-inner\[data-shape="tall"\] #sel-car small$/);
+  const pad = rulesFor(sel, /^#sel-inner\[data-shape="tall"\] #sel-car$/);
+  assert.deepEqual([rules.length, pad.length], [1, 1]);
+  assert.deepEqual(pad[0].context, rules[0].context);
+  assert.ok(rules[0].context.some((c) => /pointer: coarse/.test(c) && /max-width: 500px/.test(c)), "upright phones only");
+  assert.equal(pad[0].decls.get("padding-inline"), "calc(var(--gap) * 0.5) calc(var(--gap) * 0.35)");
+  assert.equal(pad[0].decls.get("flex-basis"), "44px", "its neighbours' padding + border (34) plus the longest name's shortfall");
+  assert.equal(rules[0].decls.get("letter-spacing"), "0");
+  assert.equal(rules[0].decls.get("font-size"), undefined, "the type already paints at the 12 px floor");
+});
+
 test("#16098 D5: CIRCUIT DETAIL marks night by the staged challenge's hour, as the picker does", () => {
   const h = boot({}, { timeTrial: true });
   let practice = false;
