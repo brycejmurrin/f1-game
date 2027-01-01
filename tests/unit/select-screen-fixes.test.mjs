@@ -28,6 +28,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { readCssSource } from "../helpers/css-source.mjs";
+import { cssRules, declares, rulesFor } from "../helpers/css-rules.mjs";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -1035,6 +1037,13 @@ const cssOf = async (file) => {
   return cssRules(readCssSource(file));
 };
 const SHORT_LANDSCAPE = "@media (orientation: landscape) and (max-height: 500px)";
+
+test("#16201 U2: compact Track Select tiles show circuit names at phone landscape", () => {
+  const rules = cssRules(readCssSource("css/select.css"));
+  const sel = '#sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name';
+  assert.ok(declares(rules, sel, "display", "block"), "every tile keeps its label visible");
+  assert.notEqual(rulesFor(rules, sel).at(-1)?.decls.get("display"), "none");
+});
 
 test("#14213 f29, #15753: Customize is two fixed columns with 44px touch controls in short landscape", async () => {
   const { rulesFor } = await import("../helpers/css-rules.mjs");

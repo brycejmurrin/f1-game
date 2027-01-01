@@ -92,7 +92,7 @@ test("compact-wide live Home grid-places #menu-secondary under the door stack", 
   assert.equal(own(SECONDARY, "grid-column"), "2", "parks #menu-secondary in the door column (Oct 6 look)");
   assert.equal(own(SECONDARY, "grid-row"), "5", "…as its bottom row");
   assert.equal(own(SECONDARY, "min-height"), "var(--tap)", "with a --tap floor (#1537: height auto for 2-line labels)");
-  assert.equal(own(ROOMS, "min-height"), "var(--tap-paint)", "under-brand rooms keep the --tap-paint floor");
+  assert.equal(own(ROOMS, "min-height"), "max(var(--tap-floor44), var(--tap-paint))", "#16201: utility row keeps the 44 px touch paint floor");
   assert.equal(own(ROOMS, "white-space"), "normal",
     "#1537: under-brand rooms wrap (TRACK DESIGNER / HOW TO PLAY) instead of nowrap-clip");
   assert.equal(own(ROOMS, "justify-content"), "flex-start",

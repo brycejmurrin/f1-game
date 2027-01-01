@@ -699,8 +699,8 @@ test("compact catalogue pans and labels repeated flags", () => {
     assert.ok(!menus.some((r) => r.selector.includes("#sel-") && r.context.some((c) => c === `@container sheet (max-width: ${w}px)`)), `no @container sheet (max-width: ${w}px) block`);
   }
   const compact = '#sel-inner[data-density="compact"]';
-  assert.equal(decl(menus, `${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "none",
-    "a unique flag is enough to identify its circuit in the strip");
+  assert.equal(decl(menus, `${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "block",
+    "#16201: every compact tile shows its circuit name at phone landscape");
   assert.equal(decl(menus, `${compact} #sel-tracks .shares-flag .track-row-name`, "white-space"), "normal",
     "the label under a repeated flag can wrap");
   // #14016: TILE NAMES ALL names every tile in every density, row count and strip position.
@@ -714,7 +714,7 @@ test("compact catalogue pans and labels repeated flags", () => {
   assert.ok(!menus.some((r) => /data-look-select-(rows|strip)/.test(r.selector) && /track-row-name/.test(r.selector)
     && r.decls.get("display") === "none"), "no STRIP ROWS / STRIP POSITION rule hides a tile name");
   assert.ok(menus.every((r) => !/track-row-name/.test(r.selector) || r.decls.get("display") !== "none"
-    || /data-density="compact"|data-look-select-names="none"/.test(r.selector)), "only the compact strip and NONE hide names");
+    || /data-look-select-names="none"/.test(r.selector)), "only TILE NAMES NONE hides a strip label");
   assert.equal(decl(menus, `${compact} #sel-preview-elev`, "display"), "none",
     "compact hero drops the elevation strip, never the still");
   assert.ok(!declares(menus, `${compact} #sel-hero`, "display", "none"));

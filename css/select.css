@@ -346,7 +346,7 @@
 #sel-tracks .sur-rnd { min-width: 0; }
 /* Keep a name under repeated flags so the circuit can be picked from the strip. */
 #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
-  display: none;
+  display: block; max-width: calc(var(--chip-h) * 2.2); font-size: var(--fs-micro); letter-spacing: normal;
 }
 #sel-inner[data-density="compact"] #sel-tracks .shares-flag .track-row-name {
   max-width: 15ch;

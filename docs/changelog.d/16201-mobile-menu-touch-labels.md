@@ -1,0 +1,1 @@
+Fixed: on landscape phones the Main Menu keeps 44 px touch targets for mode cards, utilities, sound, and career doors; Track Select flags show each circuit name again; and the Daily Time Trial subtitle ellipsises on tall phones instead of cutting mid-word.
