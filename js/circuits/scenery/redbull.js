@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["redbull"] =
   function (api) {
-      const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, drape, drapeRun, modelGroup, overheadSpan, cameraTower, broadcastCompound, landmarkKit } = api;
+      const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, addFrustum, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, drape, drapeRun, modelGroup, overheadSpan, cameraTower, broadcastCompound, landmarkKit } = api;
       // Shared pre-cull: the same onTrack question backdrop asks, before the
       // hill is staged (295 per build before the wrapper). The skip stays silent.
       const backdrop = SceneryGuards.preCullBackdrop(api);
@@ -57,7 +57,8 @@
 
       // canopy-clearance aware so trees never clip through guardrails/fences.
       // Sector 1 (start straight + T1 climb): left side forest backing the climb.
-      forestEdge(0.0, 0.18, -1, 10, { density: 0.55, hMin: 9, hMax: 16,
+      // Open between 0.083 and 0.092: the sightline up the straight to the bull (#16577).
+      for (const [s0, s1] of [[0.0, 0.083], [0.092, 0.18]]) forestEdge(s0, s1, -1, 10, { density: 0.55, hMin: 9, hMax: 16,
         col: [0.10, 0.26, 0.13], col2: [0.18, 0.38, 0.18], pineFrac: 0.70 });
       // Right side approach and crest: mixed alpine, sparser to let hills show.
       forestEdge(0.0, 0.18, 1, 16, { density: 0.42, hMin: 8, hMax: 14,
@@ -320,11 +321,17 @@
       });
 
       {
-        const kb = Math.round(n * 0.10) % n;
-        // Green hillside ramp pedestal (in front / under the plaza).
-        backdrop(kb, -1, 48, [70, 12, 42], [0.28, 0.52, 0.22]);
-        backdrop(kb, -1, 62, [55, 10, 36], [0.24, 0.48, 0.20]);
-        const a = anchor(kb, -1, 70);
+        // A grassy rise outside the T1 exit, its crown 7 m over the road, so bull and grass show
+        // over the T1 wall all the way up the pit straight. At dist 70 it stood on the lap's low ground,
+        // 20 m under the road and behind its bank (#16577).
+        const kb = Math.round(n * 0.09) % n;
+        const a = anchor(kb, -1, 40), crown = py[kb] + 7, back = vadd(a.c, a.r, -7);
+        a.c = [a.c[0], crown, a.c[2]];
+        out._mat = MAT.FOLIAGE;
+        addFrustum(out, [a.c[0], crown - 11, a.c[2]], 33, 16, 11, [0.28, 0.52, 0.22], 14);
+        // The bank falls away past the terrain ribbon: this tier carries the rise to the low ground.
+        addFrustum(out, [back[0], pyMin - 3, back[2]], 43, 37, crown - 10.9 - (pyMin - 3), [0.24, 0.48, 0.20], 14);
+        out._mat = 0;
         const white = [0.90, 0.90, 0.93], dark = [0.10, 0.10, 0.12];
         modelGroup("redbull-bull-plaza", {
           center: vadd(a.c, a.u, 14),
