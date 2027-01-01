@@ -157,7 +157,7 @@ var RaceEngineer = (function () {
     const WET = ["wet", "rain", "storm"];   // the arc stages that bring RAIN ("RAIN IN n LAPS"): snow has no rainfall and no arc draws it (#15137)
     const TREAD_WORD = ["SLICKS", "INTERS", "WETS"];   // TyreModel.treadFor's 0 / 1 / 2
     // How long after the road turns inter-wet "RAIN IS HERE" is still news, and the forecast's re-read clock.
-    const HERE_S = 45, FC_S = 0.5;
+    const HERE_S = 45, HERE_EARLY_S = 0.25, FC_S = 0.5;
     const NO_FC = Object.freeze({});
     // The lap estimate before the car has a lap of its own: Monza measured ~130 s on 5793 m in the VM (~45 m/s).
     const FALLBACK_MPS = 45;
@@ -480,11 +480,11 @@ var RaceEngineer = (function () {
       // "IT'S DRYING" waits for a change that has started: a late one (arc.t < 0) is only a forecast.
       out.dryInLaps = !noStop && tread >= 1 && arc && !(arc.t < 0) && !byKind.easing && byKind.drying ? latchLaps(b, "drying", byKind.drying, lapF) : null;
       // "Here" is the road's own verdict (treadFor wants rubber for water now), inside HERE_S of the arc's onset —
-      // not `arc.t >= wetIn`, which a bisected wetIn can miss by a hair on the very step it turns.
+      // less HERE_EARLY_S: a bisected wetIn can miss the turn by a hair. wantTread alone looks ahead (#16221).
       out.rainWhere = arc && arc.cell && fc ? b.where || null : null;
       out.gust = typeof Wind !== "undefined" ? Wind.gustCall() : null;
       out.gustKmh = out.gust != null ? Wind.state().kmh : null;
-      out.hereAt = arc && wantTread > 0 && Number.isFinite(arc.wetIn) && arc.wetIn > 0 && arc.t - arc.wetIn <= HERE_S
+      out.hereAt = arc && wantTread > 0 && Number.isFinite(arc.wetIn) && arc.wetIn > 0 && arc.t - arc.wetIn >= -HERE_EARLY_S && arc.t - arc.wetIn <= HERE_S
         ? Math.round(arc.wetIn) : null;
       return out;
     }
