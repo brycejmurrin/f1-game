@@ -69,6 +69,10 @@
 // models on monza and singapore: only the light-occluder boxes of the booth's plinth and header, 3.40 -> 3.60 m wide on the
 // same centres; no placement, record, transform or tint moved. inst and lamps unchanged, cota models unchanged.
 // Restoring js/track/scenery/venue.js alone restores the old pins (7/7).
+// Re-pinned 2026-12-31 #16221 (PR #16417): place() off the terrain ribbon reads its own side's ground, so one singapore
+// pit-side box (lap fraction 0.97) rises 98.8 mm with the pit complex. verts: its 24 heights. models: only its light-occluder
+// box; no placement, record, transform or tint moved. inst, lamps, monza and cota unchanged, day and night alike.
+// Restoring js/track/scenery/build-props.js alone restores the old pins (7/7).
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -97,8 +101,8 @@ const PINS = {
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   // #16227 adds occupied tower floors, facade spill and palm shading at night.
   // Geometry, instance colours and occluders change. Daytime and lamp posts stay fixed.
-  "singapore|inst|night": { verts: "d618ebd4e828b3da", inst: "4a362e604ad8bc81", models: "0696005702722546", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "cb5e06b84608c8c6", inst: "3ff1acc67295e373", models: "b7f3eff5bb09a3f5", lamps: "3abdd2648860e169" },
+  "singapore|inst|night": { verts: "346a706d998049b6", inst: "4a362e604ad8bc81", models: "0a2a8f987f35240e", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "b7e97c913e13c577", inst: "3ff1acc67295e373", models: "c9aef8a5e0053e48", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();
