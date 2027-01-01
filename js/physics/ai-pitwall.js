@@ -7,8 +7,24 @@ var AiPitWall = (function () {
   const CLASS_OF_CODE = { S: "soft", M: "medium", H: "hard" };
   function classOfCode(code) { return CLASS_OF_CODE[code] || null; }
 
+  /** A car's pace, s a lap: its last lap time, but not a slow one (over SLOW x) from a stop or a caution. A second slow
+   *  time in a row is the new pace: rain, damage, old tyres. A stop can slow two laps, in and out, so it holds for two.
+   *  A lap counts when its TIME changes: an invalid lap, or a guest's pose crossing first, repeats the old one (#16343). */
+  const SLOW = 1.1, paces = new WeakMap();
+  function paceOf(c) {
+    const t = c.lastLap, stops = c.pitStops || 0;
+    if (!(t > 0)) { paces.delete(c); return 0; }
+    let m = paces.get(c);
+    if (!m) paces.set(c, m = { seen: t, at: t, slow: 0, stops });
+    if (t === m.seen) return m.at;
+    m.seen = t;
+    if (t > m.at * SLOW && ++m.slow <= (stops !== m.stops ? 2 : 1)) return m.at;
+    m.at = t; m.slow = 0; m.stops = stops;
+    return t;
+  }
+
   /** Racing laps still owed, including the lap the car is on. A car a lap down on the ROAD takes the flag at its first
-   *  crossing after the leader's, so its count ends there, at both cars' last-lap pace (as RaceFacts' toGo). A car not
+   *  crossing after the leader's, so its count ends there, at both cars' pace. The radio counts by it too (RaceFacts' toGo). A car not
    *  yet a lap down is due to be lapped only inside the leader's last DUE_LAPS (sooner, a slow lap or the leader's own
    *  stop to come upsets it), if its share of the leader's distance so far says so too, and then only once (#16243). */
   const DUE_LAPS = 3;
@@ -16,9 +32,9 @@ var AiPitWall = (function () {
     const own = Math.max(0, (laps || 0) - (c.lap || 0) + 1), prog = c.prog || 0;
     if (!(own > 1) || !(lapM > 0) || !leader || leader === c || c.finished) return own;
     if (leader.finished) return 1;
-    if (!(leader.lastLap > 0) || !(c.lastLap > 0)) return own;
-    const lead = leader.prog || 0;
-    let at = prog + Math.max(0, laps * lapM - lead) * leader.lastLap / c.lastLap;
+    const pL = paceOf(leader), pC = paceOf(c), lead = leader.prog || 0;
+    if (!pL || !pC) return own;
+    let at = prog + Math.max(0, laps * lapM - lead) * pL / pC;
     if (lead - prog < lapM) { if (!(lead > prog) || laps * lapM - lead > DUE_LAPS * lapM) return own; at = Math.max(at, prog * laps * lapM / lead, (laps - 2) * lapM); }
     return Math.max(1, Math.min(own, Math.floor(at / lapM) - Math.floor(prog / lapM) + 1));
   }

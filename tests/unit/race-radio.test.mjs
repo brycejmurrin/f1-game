@@ -31,7 +31,7 @@ function load(MapType = Map, SetType = Set) {
   seedLog(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const get = (n) => vm.runInContext(n, ctx);
@@ -795,6 +795,31 @@ test("#16068: a laps-to-go milestone the lapping skips over is still called, onc
   assert.ok(r.lines().some((m) => /^9 (LAPS )?(TO GO|LEFT)/.test(m)), r.lines().join(" | "));
 });
 
+// #16343 m1 / #16303 m5: the radio counts the laps to go by the pit wall's rule, AiPitWall.lapsRemaining.
+const PitWall = vm.runInContext("AiPitWall", ctx);
+test("#16343: one stop by the leader or the lapped player never makes the radio's laps to go rise or skip", () => {
+  for (const who of ["LDR", "PLY"]) {
+    const P = simCar("PLY", 30, 60, { isPlayer: true }), L = simCar("LDR", 30 + 1.45 * SIM_L, 60);
+    const r = sim([L, P], 16), c = who === "PLY" ? P : L, seen = [];
+    let lap = P.lap;
+    for (let i = 0; i < 9000 && !P.finished; i++) {
+      c.speed = c.lap === 9 ? 48 : 60;   // one lap of 62.5 s among 50 s ones; the sim's first laps are part laps
+      r.step(0.1);
+      if (P.lap !== lap && !P.finished) { lap = P.lap; if (lap > 4) seen.push(r.radio.debug().facts.toGo); }
+    }
+    assert.ok(seen.length > 8 && seen.at(-1) === 1 && seen.slice(1).every((n, i) => n === seen[i] - 1), `${who} stops: ${seen}`);
+  }
+});
+
+test("#16303 m5: the radio and the pit wall count the same laps to go", () => {
+  for (const [lead, prog] of [[14.5, 13.2], [14.5, 13.7], [13.2, 11.9], [13.5, 12.52], [8.5, 8.1]]) {
+    const L = simCar("LDR", lead * SIM_L, 60, { lastLap: 50 }), P = simCar("PLY", prog * SIM_L, 60, { isPlayer: true, lastLap: 56 });
+    const r = sim([L, P], 16);
+    r.step(0.1);
+    assert.equal(r.radio.debug().facts.toGo, PitWall.lapsRemaining(P, 16, L, SIM_L), `leader ${lead}, player ${prog}`);
+  }
+});
+
 test("#16068: a laps-to-go line still queued when a red flag rewinds the lap is offered again", () => {
   const P = simCar("PLY", 5 * SIM_L - 20, 60, { isPlayer: true });
   const r = sim([P, simCar("BBB", 4 * SIM_L, 60)], 10), say = r.G.announce;
@@ -1111,7 +1136,7 @@ test("two finishers are ordered by their own flag times, not by the tick the rad
 test("everyone in: a penalty-held finish is released before endRace, not lost", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map, Set });
   seedLog(ctx); ctx.window = ctx;
-  for (const f of ["js/race/sporting-regs.js", "js/race/race-facts.js", "js/race/race-control.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  for (const f of ["js/core/mat4.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js", "js/race/race-facts.js", "js/race/race-control.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const RF = vm.runInContext("RaceFacts", ctx), RC = vm.runInContext("RaceControl", ctx);
   const facts = RF.create();
   const p = { isPlayer: true, human: true, name: "You", prog: 0, lap: 1, penalty: 0 };
@@ -1436,7 +1461,7 @@ test("a WATCH has no spotter: no 'car left' round a puppet, and a live race stil
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb);
@@ -1475,7 +1500,7 @@ test("trafficSide: the spotter's left/right occupancy reaches the HUD with the s
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/core/mat4.js", "js/physics/ai-pitwall.js", "js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb), Sp = vm.runInContext("Spotter", sb);
