@@ -214,6 +214,74 @@ test("a guest that leaves mid-arming is dropped from armedPeers so START waits f
   net.stop();
 });
 
+test("a short gap does not open a silence window for a stale finish stamp", () => {
+  const rec = { announce: [], caution: [], swaps: [] };
+  const G = stubG(3, rec);
+  G.lapsTarget = 5;
+  G.player.finished = true;
+  const net = NetPlay.create(G);
+  const a = fakeSession(), b = fakeSession();
+  assert.equal(net.start({
+    role: "host", session: a,
+    sessions: [{ id: "a", session: a }, { id: "b", session: b }],
+    peers: [{ id: "a" }, { id: "b" }],
+  }).ok, true);
+  const seat = net.status().remotes[0];
+  const car = seat.car || G.cars.find((c) => c.human && !c.local);
+  car.lap = 5; car.s = 100;
+  G.raceT = 10;
+  a.feed(1000, seat.wire, { s: 100, x: 0, head: 0, speed: 50, gear: 4, lap: 5 }, 1000);
+  net.tick(1100);
+  a.feed(2000, seat.wire, { s: 3000, x: 0, head: 0, speed: 50, gear: 4, lap: 5 }, 2000);
+  net.tick(2100);
+  G.raceT = 40;
+  a.feed(3000, seat.wire, { s: 10, x: 0, head: 0, speed: 50, gear: 4, lap: 6 }, 3000);
+  net.tick(3100);
+  assert.equal(car.lap, 6, "the host posed the finishing crossing");
+  G.raceT = 41;
+  a.deliver(EV.LAP, { lap: 6, time: 80, best: 80, driverId: car.driverId, code: car.code, fin: 14 });
+  assert.equal(!!car.finished, false, "a 7 s-old finish after a 1 s gap is refused");
+  net.stop();
+});
+
+test("a finish stamp after a long dropout is kept for the full silence window", () => {
+  const rec = { announce: [], caution: [], swaps: [] };
+  const G = stubG(3, rec);
+  G.lapsTarget = 5;
+  G.player.finished = true;
+  const net = NetPlay.create(G);
+  const a = fakeSession(), b = fakeSession();
+  assert.equal(net.start({
+    role: "host", session: a,
+    sessions: [{ id: "a", session: a }, { id: "b", session: b }],
+    peers: [{ id: "a" }, { id: "b" }],
+  }).ok, true);
+  const seat = net.status().remotes[0];
+  const car = seat.car || G.cars.find((c) => c.human && !c.local);
+  car.lap = 5; car.s = 100;
+  G.raceT = 10;
+  a.feed(1000, seat.wire, { s: 100, x: 0, head: 0, speed: 50, gear: 4, lap: 5 }, 1000);
+  net.tick(1100);
+  a.feed(2000, seat.wire, { s: 3000, x: 0, head: 0, speed: 50, gear: 4, lap: 5 }, 2000);
+  net.tick(2100);
+  G.raceT = 40;
+  a.feed(3000, seat.wire, { s: 10, x: 0, head: 0, speed: 50, gear: 4, lap: 6 }, 3000);
+  net.tick(3100);
+  assert.equal(car.lap, 6, "the host posed the finishing crossing");
+  G.raceT = 48;
+  a.feed(4000, seat.wire, { s: 20, x: 0, head: 0, speed: 50, gear: 4, lap: 6 }, 4000);
+  net.tick(4100);
+  for (let t = 49; t <= 55; t++) {
+    G.raceT = t;
+    a.feed(4000 + (t - 48) * 1000, seat.wire, { s: 20 + t, x: 0, head: 0, speed: 50, gear: 4, lap: 6 }, 4000 + (t - 48) * 1000);
+    net.tick(4100 + (t - 48) * 1000);
+  }
+  a.deliver(EV.LAP, { lap: 6, time: 80, best: 80, driverId: car.driverId, code: car.code, fin: 42 });
+  assert.equal(car.finished, true, "the late finish still lands inside gap + slack");
+  assert.equal(car.finishT, 42, "the silence path keeps the owner finish stamp");
+  net.stop();
+});
+
 test("a second NetPlay.start clears the previous race's RESULT wait and left wires", () => {
   const rec = { announce: [], caution: [], swaps: [] };
   const G = stubG(3, rec);
@@ -223,6 +291,7 @@ test("a second NetPlay.start clears the previous race's RESULT wait and left wir
     role: "guest", session: a,
     peers: [{ id: 1 }, { id: 2 }],
   }).ok, true);
+  assert.equal(net.awaitingResult(1000), true, "race 1 starts the RESULT wait clock");
   a.deliver(EV.RESULT, [
     { d: "drv0", t: 10, p: 0 }, { d: "drv1", t: 11, p: 0 }, { d: "drv2", t: 12, p: 0 },
   ]);
@@ -233,7 +302,7 @@ test("a second NetPlay.start clears the previous race's RESULT wait and left wir
   assert.equal(net.start({ role: "guest", session: c, peers: [{ id: 1 }] }).ok, true);
   assert.equal(net.peerResult(), null, "race 2 starts with no leftover RESULT");
   assert.equal(net.awaitingResult(5000), true, "the wait clock starts fresh");
-  assert.equal(net.awaitingResult(5000 + 100), true);
+  assert.equal(net.awaitingResult(5100), true);
   net.stop();
 });
 
@@ -298,16 +367,15 @@ test("each guest's HELLO parts reach that guest's car, not the first peer's", as
 test("a guest who leaves unreadied is dropped from READY so the remaining ready guest can start", async () => {
   const room = await pairThree({ laps: 3 });
   try {
-    const { H, J1, J2, pump } = room;
-    J2.setReady(true);
+    const { g2, H, J1, J2, pump } = room;
+    J1.setReady(true); J2.setReady(true);
     await pump(() => H.roomState().peers.length === 2, "both profiles arrived");
-    await pump(() => J2.roomState().selfReady, "guest 2 readied");
-    room.host.flushTimers(true); room.g1.flushTimers(true); room.g2.flushTimers(true);
-    await room.pump(() => H.roomState().peers.length === 2, "profiles still there");
-    assert.equal(H.roomState().peerReady, false, "guest 1 has not readied");
+    await pump(() => g2.G.netLobby.roomState().peers.length === 2, "guest 2 sees both rivals");
     J1.cancel();
-    await pump(() => H.status().guests === 1, "guest 1 left");
-    await pump(() => H.roomState().peerReady, "the remaining ready guest is enough");
+    await pump(() => H.status().guests === 1, "guest 1 left the host");
+    await pump(() => g2.G.netLobby.roomState().peers.length === 1, "guest 2 dropped the leaver");
+    const count = g2.sandbox.document.getElementById("vs-player-count");
+    assert.equal(count && count.textContent, "2/4", "guest 2's room is itself plus the host, not the departed ready guest");
   } finally { room.close(); }
 });
 

@@ -11,12 +11,12 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 async function earnLap(games, netTick) {
   const L = games[0].G.track.total;
-  for (const g of games) g.apex.jump(0.5, 80, 0);
+  for (const g of games) { g.apex.jump(0.5, 0, 0, { keepLap: true }); g.apex.setInput({ throttle: false, steer: 0 }); }
   for (let i = 0; i < 20; i++) { for (const g of games) g.step(1); netTick(); }
   const wait = Math.ceil((L / 200) * 60) + 15;
   for (let i = 0; i < wait; i++) { for (const g of games) g.step(1); netTick(); }
   for (const g of games) {
-    g.apex.jump((L - 40) / L, 80, 0);
+    g.apex.jump((L - 40) / L, 80, 0, { keepLap: true });
     g.apex.setInput({ throttle: true, steer: 0 });
   }
   const laps = games.map((g) => g.G.player.lap);
@@ -180,3 +180,4 @@ test("a rival who left race 1 is a live human again in race 2", async () => {
     H.cancel(); J1.cancel(); J2.cancel();
   } finally { host.close(); g1.close(); g2.close(); }
 });
+

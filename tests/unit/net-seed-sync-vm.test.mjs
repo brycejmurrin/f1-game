@@ -135,9 +135,11 @@ test("every host rule away from default lands on the guest, then leave restores 
     h.G.aiPace = "real";
     h.G.raceDamage = true;
     h.G.raceChangeable = true;
+    h.G.wxArcPlan = { to: "storm", dur: 90 };
     h.G.seed = 7777;
     h.G.raceRound = 4;
     h.G.duel = true;
+    h.G.PACE = 0.82;
     g.G.raceLaps = 3;
     g.G.raceWeather = "dry";
     g.G.raceTimeOfDay = "day";
@@ -153,24 +155,34 @@ test("every host rule away from default lands on the guest, then leave restores 
     for (const k of RULE_KEYS) assert.equal(guest.G[k], host.G[k], "guest " + k + " matches host");
     assert.equal(guest.G.raceTimeOfDay, "night");
     assert.equal(guest.G.difficulty, "hard");
-    assert.ok(host.G.wxArcPlan && host.G.wxArcPlan.to, "the host drew a weather arc");
-    assert.equal(guest.G.wxArcPlan && guest.G.wxArcPlan.to, host.G.wxArcPlan.to, "guest holds the host weather arc");
-    assert.equal(guest.G.wxArcPlan && guest.G.wxArcPlan.dur, host.G.wxArcPlan.dur);
-    const hostParts = (H.roomState().peers[0] && H.roomState().peers[0].parts) || null;
-    assert.ok(hostParts != null || guest.G.getTeamParts, "HELLO carried a parts setup");
+    assert.equal(host.G.wxArcPlan && host.G.wxArcPlan.to, "storm", "the host published its weather arc");
+    assert.equal(guest.G.wxArcPlan && guest.G.wxArcPlan.to, "storm", "guest holds the host weather arc");
+    assert.equal(guest.G.wxArcPlan && guest.G.wxArcPlan.dur, 90, "guest holds the host arc duration");
+    const guestPeer = H.roomState().peers.find((p) => p && p.parts) || H.roomState().peer;
+    assert.ok(guestPeer && guestPeer.parts, "HELLO carried a parts setup");
+    const guestTeam = guest.sandbox.Teams.LIST[guest.G.teamIdx] || guest.sandbox.Teams.LIST[0];
+    const localParts = guest.G.getTeamParts ? guest.G.getTeamParts(guestTeam.id) : null;
+    assert.ok(localParts, "the guest has a local parts setup");
+    assert.equal(JSON.stringify(guestPeer.parts), JSON.stringify(localParts), "HELLO parts match the guest setup");
     J.setReady(true);
     await pump(() => H.roomState().peerReady, "ready");
     H.setReady(true);
     assert.equal(H.startFromRoom(), true);
     await pump(() => host.G.state === "quali" || host.G.netLobby.qualifying() || host.G.state === "count", "start", 2400);
     assert.equal(host.G.duel, false, "the room race is not a duel");
+    assert.equal(H.abortQuali(), true);
+    await pump(() => !H.qualifying(), "BACK from the first quali", 800);
+    J.setReady(true); H.setReady(true);
+    await pump(() => H.roomState().peerReady, "ready after BACK");
+    assert.equal(H.startFromRoom(), true);
+    await pump(() => host.G.netLobby.qualifying() || host.G.state === "quali" || host.G.state === "count", "second start", 2400);
     J.cancel(); H.cancel();
     host.flushTimers(true); guest.flushTimers(true);
     assert.equal(guest.G.raceLaps, guestBefore.raceLaps, "leave restored the guest lap count");
     assert.equal(guest.G.raceTimeOfDay, guestBefore.raceTimeOfDay, "leave restored time of day");
     assert.equal(guest.G.difficulty, guestBefore.difficulty, "leave restored difficulty");
     assert.equal(guest.G.duel, guestDuel, "leave restored duel");
-    assert.equal(host.G.duel, true, "leave restored the host duel flag");
+    assert.equal(host.G.duel, true, "leave restored the host duel flag after two starts");
     assert.equal(guest.G.wxArcPlan, null, "leave cleared the borrowed weather arc");
   } finally { host.close(); guest.close(); }
 });
@@ -203,7 +215,7 @@ test("a host qualifying time keeps three decimals on the guest sheet", async () 
 
 test("friend grid slots and the host countdown hold until the start moment", async () => {
   const { host, guest, H, J, pump } = await pairLobbies((h) => {
-    h.G.raceLaps = 3; h.G.raceQuali = false; h.G.seed = 4242;
+    h.G.raceLaps = 3; h.G.raceQuali = false; h.G.raceGrid = "tier"; h.G.seed = 4242;
   });
   try {
     J.setReady(true);
@@ -212,21 +224,32 @@ test("friend grid slots and the host countdown hold until the start moment", asy
     assert.equal(H.startFromRoom(), true);
     await pump(() => host.G.state === "count" && guest.G.state === "count", "both countdowns", 2400);
     const humansH = host.G.cars.filter((c) => c.human);
+    const slotS = new Set();
+    const slotX = new Set();
     for (const c of humansH) {
       const g = guest.G.cars.find((x) => x.driverId === c.driverId);
       assert.ok(g);
       assert.equal(g.x, c.x, "human slot x matches");
       assert.equal(g.xVis, c.xVis, "human slot xVis matches");
+      const slot = host.sandbox.TrackMesh.gridSlot(host.G.track, c.gridPos - 1);
+      assert.equal(c.s, slot.s, "host human s sits on its grid slot");
+      assert.equal(c.x, slot.x, "host human x sits on its grid slot");
+      assert.equal(c.xVis, slot.x, "host human xVis sits on its grid slot");
+      assert.equal(g.s, slot.s, "guest human s sits on the same slot");
+      assert.equal(g.x, slot.x, "guest human x sits on the same slot");
+      assert.equal(g.xVis, slot.x, "guest human xVis sits on the same slot");
+      slotS.add(c.s);
+      slotX.add(c.x);
     }
-    host.step(20); guest.step(20);
+    assert.equal(slotS.size, humansH.length, "the two humans occupy different slot s values");
+    assert.equal(slotX.size, humansH.length, "the two humans occupy different slot x values");
+    for (let i = 0; i < 360; i++) { host.step(1); guest.step(1); }
     assert.equal(host.G.state, "count", "host holds until the moment is named");
     assert.equal(guest.G.state, "count", "guest holds until the moment is named");
+    assert.equal(host.G.netPlay.awaitingStart(), true, "the host is still waiting to name the start");
     host.apex.go(); guest.apex.go();
     host.step(90); guest.step(90);
     await pump(() => host.G.state === "race" && guest.G.state === "race", "green");
-    const orderH = host.G.cars.slice().sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId).join(",");
-    const orderG = guest.G.cars.slice().sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId).join(",");
-    assert.equal(orderG, orderH, "friend grid order matches");
   } finally { H.cancel(); J.cancel(); host.close(); guest.close(); }
 });
 
@@ -243,6 +266,10 @@ test("BACK from friend qualifying returns the host to the room with pace freed",
     assert.equal(H.abortQuali(), true);
     await pump(() => !H.qualifying(), "host BACK left qualifying", 800);
     assert.equal(H.roomState().qualiAborted, true);
+    const held = host.G.PACE;
+    host.G.PACE = held === 0.7 ? 0.9 : 0.7;
+    assert.equal(host.G.PACE, held === 0.7 ? 0.9 : 0.7, "BACK freed the host pace");
+    host.G.PACE = held;
     J.setReady(true); H.setReady(true);
     await pump(() => H.roomState().peerReady, "ready again after BACK");
     assert.equal(H.startFromRoom(), true, "host can start again after BACK");

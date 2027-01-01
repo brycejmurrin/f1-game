@@ -4,6 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { runInContext } from "node:vm";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -48,6 +49,7 @@ async function pairRace() {
   host.G.quitToMenu(); guest.G.quitToMenu();
   host.G.raceLaps = 3; host.G.seed = 7; guest.G.seed = 99;
   host.G.raceChangeable = true;
+  host.G.raceTyreWear = "real";
   host.G.teamIdx = 0; guest.G.teamIdx = 1;
   const H = host.G.netLobby, J = guest.G.netLobby;
   let pair = null;
@@ -72,11 +74,17 @@ test("the guest HUD shows the host's caution sector, not a blank zone", async ()
   const room = await pairRace();
   try {
     const { host, guest, pump, netTick } = room;
-    host.apex.caution({ force: 1, cause: "debris" });
-    host.step(2); guest.step(2); netTick();
+    host.apex.caution(true);
+    guest.apex.caution(true);
+    runInContext(`Object.assign(DebrisWorld, {
+      active: () => true,
+      hazards: () => ({ total: 3, redTotal: 0, sectors: [3, 0, 0], worst: { sector: 0, count: 3, frac: 0.2 } })
+    })`, host.ctx);
+    for (let i = 0; i < 90; i++) { host.step(1); guest.step(1); netTick(); }
     host.flushTimers(true); guest.flushTimers(true);
     const hi = host.G.cautionInfo();
     assert.ok(hi.level >= 1, "host flew a caution");
+    assert.ok(hi.sector >= 0, "the host caution names a sector");
     await pump(() => guest.G.cautionInfo().level === hi.level, "guest sees the same flag");
     const gi = guest.G.cautionInfo();
     assert.equal(gi.level, hi.level, "guest sees the same flag");
@@ -128,13 +136,13 @@ test("a finished guest in a friend race does not auto-cut to TV", async () => {
     const Director = guest.sandbox.Director;
     const live = Director.live();
     assert.ok(live, "the live director is running");
-    for (let i = 0; i < 30; i++) live.tick(1 / 60);
+    live.setAutoSpectate(true);
+    for (let i = 0; i < 30; i++) { live.tick(1 / 60); guest.step(1); }
     const st = live.status();
     assert.equal(st.on, false, "friend-race finish keeps the guest camera");
     const CamModes = guest.sandbox.CamModes;
-    if (CamModes && CamModes.activeId) {
-      assert.notEqual(CamModes.activeId(guest.G), "tv");
-    }
+    assert.ok(CamModes && CamModes.activeId, "camera modes are loaded");
+    assert.notEqual(CamModes.activeId(guest.G), "tv", "a finished guest is not cut to TV");
   } finally { room.close(); }
 });
 
@@ -147,10 +155,28 @@ test("host and guest forecasts share the net seed, not each phone's sim seed", a
     assert.equal(guest.G.raceChangeable, true, "guest took the host changeable flag");
     const arcH = host.apex.weatherArc();
     const arcG = guest.apex.weatherArc();
-    if (arcH && arcG && arcH.to) {
-      assert.equal(arcG.to, arcH.to, "guest forecast arc matches the host");
-      assert.equal(arcG.dur, arcH.dur);
-    }
+    assert.ok(arcH && arcG && arcH.to, "both phones armed a weather arc");
+    assert.equal(arcG.to, arcH.to, "guest forecast arc matches the host");
+    assert.equal(arcG.dur, arcH.dur);
+    const ForecastH = host.sandbox.Forecast, ForecastG = guest.sandbox.Forecast;
+    assert.ok(ForecastH && ForecastG, "Forecast is loaded on both phones");
+    const fcH = ForecastH.current(), fcG = ForecastG.current();
+    assert.ok(fcH && fcG, "both phones published a forecast");
+    assert.equal(fcG.to, fcH.to);
+    assert.equal(JSON.stringify(fcG.events.map((e) => [e.kind, e.at, e.in])),
+      JSON.stringify(fcH.events.map((e) => [e.kind, e.at, e.in])),
+      "friend-race forecasts share the net seed");
+    const arc = host.G.weatherArc;
+    const lapS = host.G.track.total / 70;
+    const seed0 = ForecastH.compute({ arc, raceT: host.G.raceT, lapS, lap: host.G.player.lap || 0, lapPos: 0, seed: 0, wetNow: host.G.trackWetness ? host.G.trackWetness() : undefined });
+    const seedN = ForecastH.compute({ arc, raceT: host.G.raceT, lapS, lap: host.G.player.lap || 0, lapPos: 0, seed: host.G.simSeed(), wetNow: host.G.trackWetness ? host.G.trackWetness() : undefined });
+    assert.ok(seed0 && seedN, "forecasts compute for both seeds");
+    assert.equal(JSON.stringify(fcH.events.map((e) => [e.kind, e.at, e.in])),
+      JSON.stringify(seed0.events.map((e) => [e.kind, e.at, e.in])),
+      "the friend-race forecast used seed 0");
+    assert.notEqual(JSON.stringify(seed0.events.map((e) => e.at)),
+      JSON.stringify(seedN.events.map((e) => e.at)),
+      "seed 0 and the sim seed disagree, so the seed check can fail");
   } finally { room.close(); }
 });
 
