@@ -294,7 +294,8 @@ const NetPlay = (function () {
       }
       r._gapRaceS = null;
       if (!r.hostAi) {
-        r.car.lap = r.car._nOwnerLap; r.car.s = r.car._nOwnerS;
+        // A car that retired meanwhile stays whole where it was parked: only lap and s would move (#16476).
+        if (!r.car.retired) { r.car.lap = r.car._nOwnerLap; r.car.s = r.car._nOwnerS; }
         r.car._nFallback = false;
       }
       if (!r.hostAi) deps.setCarRole(r.car, true, false);
@@ -807,9 +808,14 @@ const NetPlay = (function () {
       // host's own AI retirements arrive here as well (game.js retireCar).
       const ret = typeof d.retired === "string" && d.retired ? d.retired.slice(0, 32) : null;
       if (fr && ret && !fr.car.finished && !fr.car.retired) {
-        // The host's AI is parked and announced here too (retireCar). Retired,
-        // it stays parked after a hand-back: updateCar never drives it again.
-        if (fr.hostAi && deps.retireCar) deps.retireCar(fr.car, ret);
+        // Parked and announced here too (retireCar), the host's AI and a friend's car alike (#16476). Retired,
+        // it stays parked after a hand-back: updateCar never drives it again. tick() no longer predicts it, so
+        // contact must read the parked place and not the last predicted one (_nOk).
+        fr.car._nOk = false;
+        theirs = true;
+        // The stall banner ("CAR STATIONARY FOR 60 s") names nobody, so it reads as YOUR car: theirs gets the one with the
+        // driver code. The true reason is filed on the next line.
+        try { deps.retireCar?.(fr.car, ret === "stationary" ? "mechanical" : ret); } finally { theirs = false; }
         CarFields.retire(fr.car, ret);
         fr.car._nFin = null; fr.car._nFinLap = null; fr.car._nOwnFin = false;
       }
@@ -1288,8 +1294,11 @@ const NetPlay = (function () {
     const { reportQuali, reportQualiLive } = qualiReporters(broadcast,
       () => sessions.size > 0 && SpectatePolicy.canPublish(role));
 
+    // True while retireCar parks a car on its OWNER's word: that is never reported back as ours, even when
+    // the host's AI stands in for a silent friend and the car reads as the host's own (#16476).
+    let theirs = false;
     function reportLap(data, only) {
-      if (!SpectatePolicy.canPublish(role)) return false;
+      if (theirs || !SpectatePolicy.canPublish(role)) return false;
       // The host stamps each receiver's race epoch on every LAP so a guest's
       // aiRemotes fallback (driverId + epoch) can match host-owned AI cars.
       if (role === "host" && data) {

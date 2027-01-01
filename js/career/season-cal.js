@@ -92,6 +92,7 @@ let activeCfg = null;    // frozen into the standalone save; setup edits cannot 
 let activeSeason = null;
 let seasonRevision = null;
 let seasonConflict = false;
+let seasonDisk;          // the save's bytes when this tab last read or wrote it (null: none; undefined: never looked)
 let lastSave = { ok: true, durable: true, reason: null };
 
 if (store.subscribe) store.subscribe((change) => {
@@ -103,8 +104,17 @@ if (store.subscribe) store.subscribe((change) => {
   // restart(), before the save, and before the sheet could close.
   // RETRY SAVE rewrites our own object: keep seasonRevision armed (#4823).
   if (change.local && !seasonConflict && activeSeason && change.key === SAVE_KEY &&
-      store.get(SAVE_KEY, null) === activeSeason) { seasonRevision = currentRevision(); return; }
+      store.get(SAVE_KEY, null) === activeSeason) {
+    const held = seasonDisk;
+    armRevision(activeSeason);
+    if (change.durable === false) seasonDisk = held;   // refused again: bytes that differ now are another tab's
+    return;
+  }
   if (!change.foreign) return;
+  // A late event for the bytes this tab already holds (load() reads past the
+  // cache) is no conflict. A mirror restore can be newer than the disk: not that.
+  if (change.key === SAVE_KEY && !change.restored && activeSeason && !seasonConflict &&
+      seasonDisk && diskNow() === seasonDisk) { armRevision(activeSeason); return; }
   if (change.clear || change.key === CFG_KEY) { cfg = null; resolved = null; }
   if (change.clear || change.key === SAVE_KEY) {
     if (flow === "season" && activeSeason) seasonConflict = true;
@@ -144,9 +154,12 @@ function frozenConfig(raw) {
 }
 function rulesConfig() { return flow === "season" && activeCfg ? activeCfg : config(); }
 const currentRevision = () => store.keyRevision ? store.keyRevision(SAVE_KEY) : null;
+// Uncached: another tab's save shows here before its storage event reaches this one.
+const diskNow = () => store.raw?.(SAVE_KEY, { storedOnly: true }) ?? null;
 function armRevision(season) {
   activeSeason = season;
   seasonRevision = currentRevision();
+  seasonDisk = diskNow();
   seasonConflict = false;
 }
 
@@ -222,7 +235,15 @@ function matchesConfig(season, next) {
 }
 function writeConflict() {
   const now = currentRevision();
-  if (!seasonConflict && (seasonRevision == null || now === seasonRevision)) return false;
+  if (!seasonConflict && (seasonRevision == null || now === seasonRevision)) {
+    // Compare bytes with bytes, never with RAM: after a refused write or a mirror
+    // restore this tab is rightly newer than the disk. A missing save is no conflict.
+    const disk = diskNow();
+    if (disk === null || seasonDisk === undefined || disk === seasonDisk) return false;
+    // Act on the pending event now: it also drops this tab's refused write, which
+    // RETRY SAVE (store.retryFailed) would otherwise put over the newer season.
+    store.onForeignWrite?.({ key: "apex26." + SAVE_KEY });
+  }
   seasonConflict = true;
   lastSave = { ok: false, durable: false, reason: "conflict" };
   return true;
@@ -353,6 +374,10 @@ let lastLossy = false;
 const lossySeasons = new WeakSet();   // every lossy read stays unsavable, even after another load
 function lastLoadLossy() { return lastLossy; }
 function load() {
+  // A season held only in this session (refused write) keeps the bytes it was
+  // checked against, or a reload of it would pass over another tab's save.
+  const held = currentRevision() === seasonRevision && store.sessionKeys?.().includes(SAVE_KEY) ? seasonDisk : undefined;
+  store.refreshLaps?.(SAVE_KEY);   // re-read the disk past the cache; a session-only value stays
   const raw = store.get(SAVE_KEY, null);
   const rawIds = raw && raw.config && Array.isArray(raw.config.trackIds) ? raw.config.trackIds : null;
   // resume repairs in place. Never repair the store cache: a second menu load
@@ -360,6 +385,7 @@ function load() {
   const copy = raw && typeof raw === "object" ? SaveMigrate.cloneJson(raw) : raw;
   const season = resume(copy);
   armRevision(season);
+  if (held !== undefined) seasonDisk = held;
   // Reading never writes (#7338 C): boot's migrate-and-save (game.js, after
   // migrateSeasonPoints) persists the config snapshot and the stricter maps once —
   // but NOT for a season this build could not read whole: a circuit id it does
@@ -414,11 +440,9 @@ function clear() {
     const durable = store.set(SAVE_KEY, null) !== false;
     lastSave = { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
   }
-  activeSeason = null;
   activeCfg = null;
   resolved = null;
-  seasonRevision = currentRevision();
-  seasonConflict = false;
+  armRevision(null);
   return lastSave;
 }
 function conflicted() { return seasonConflict; }
