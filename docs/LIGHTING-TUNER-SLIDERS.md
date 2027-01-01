@@ -616,7 +616,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `fogTint` | FOG WARM / COOL | -6 … 3.9 | 0 | `uFogTint` | ✓ | — |
 | `fogColorSat` | FOG COLOUR SATURATION | 0 … 2.5 | 1 | — | ✓ | atmosphere.js×2 |
 | `mistDensity` | GROUND MIST | 0 … 3.75 | 1 | `uGroundMist` | ✓ | game.js×3 |
-| `mistHeight` | MIST HEIGHT BAND | 0.05 … 0.675 | 0.3 | `uMistHeight` | ✓ | — |
+| `mistHeight` | MIST HEIGHT BAND | 0.05 … 0.675 | 0.3 | `uMistHeight` | ✓ | glx.js×2 |
 | `lampFogBase` | FOG GLOW BASE | 0 … 0.9 | 0.45 | — | ✓ | game.js |
 | `lampFogHaze` | FOG GLOW HAZE | 0 … 1.5 | 0.6 | — | ✓ | game.js |
 | `mistShare` | MIST GLOW SHARE | 0 … 3.75 | 1.5 | `uMistShare` |   | — |

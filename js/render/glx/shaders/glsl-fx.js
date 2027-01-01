@@ -266,7 +266,7 @@ layout(location=3) in float aZone;   // 0 straight … 1 corner / braking
 layout(location=4) in float aAlong;  // metres along the lap (the dash pattern's clock)
 uniform mat4 uViewProj;
 uniform vec3 uEye;
-uniform vec2 uFog;           // the lit pass's fog: x density (fogDensityMul-scaled), y height falloff
+uniform vec4 uFog;           // the lit pass's fog: x density, y height falloff, z ground mist, w mist height (knob-scaled)
 out float vClear;            // 1 in clear air … 0 in full fog
 out float vAcross;
 out float vSpeed;
@@ -275,8 +275,14 @@ out float vAlong;
 void main() {
   vAcross = aAcross; vSpeed = aSpeed; vZone = aZone; vAlong = aAlong;
   // The road's exp² fog (LIT_FS), per vertex: the strip's vertices sit a few metres apart.
-  float fd = length(uEye - aPos) * uFog.x * exp(-max(aPos.y - uEye.y, 0.0) * uFog.y);
-  vClear = exp(-fd * fd);
+  float dist = length(uEye - aPos);
+  float fd = dist * uFog.x * exp(-max(aPos.y - uEye.y, 0.0) * uFog.y);
+  // The road's GROUND MIST at its mean patch (0.5: no noise read). In fog weather it hides more of the near road than the
+  // distance fog does. Zero within 8 m, so the line by the car keeps its strength.
+  float heavy = smoothstep(1.1, 1.5, uFog.z);
+  float band = exp(-max(aPos.y - uEye.y + 5.0, 0.0) * (0.09 / max(uFog.w, 0.05)));
+  float mist = uFog.z * band * mix(0.5, 0.775, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
+  vClear = exp(-fd * fd) * (1.0 - clamp(mist, 0.0, 0.45 + 0.2 * heavy));
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;
   const LINE_FS = `#version 300 es

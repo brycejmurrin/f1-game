@@ -449,15 +449,15 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
   //                    wings trailing the tip (GLX LINE_FS PERIOD / SWEEP / THICK).
   //    BIND GROUP    : @group(0) @binding(0) var<uniform> U : LineU
   //                    (viewProj + params = playerSpeed, cornersOnly, str; params2.x
-  //                    opacity, yz fog; colOnPace / colLift / colBrake = LINE COLOUR, w's = eye)
+  //                    opacity, yzw + params.w fog and mist; colOnPace / colLift / colBrake = LINE COLOUR, w's = eye)
   //    BLEND         : alpha  (srcAlpha, oneMinusSrcAlpha)
   //    DEPTH         : test ENABLED, write DISABLED, depthBias toward camera.
   //    TOPOLOGY      : triangle-strip, cull none.
   const LINE = `
 struct LineU {
   viewProj : mat4x4<f32>,   // off  0
-  params   : vec4<f32>,     // off 64  x playerSpeed (m/s), y cornersOnly 0|1, z str, w spare (was the 0|1 palette flag)
-  params2  : vec4<f32>,     // off 80  x opacity, y fogDensity (fogDensityMul-scaled), z fogHeight, w spare
+  params   : vec4<f32>,     // off 64  x playerSpeed (m/s), y cornersOnly 0|1, z str, w mistHeight
+  params2  : vec4<f32>,     // off 80  x opacity, y fogDensity (fogDensityMul-scaled), z fogHeight, w groundMist (mistDensity-scaled)
   colOnPace: vec4<f32>,     // off 96  LINE COLOUR rgb: DrivingLine.PALETTES; w = eye.x
   colLift  : vec4<f32>,     // off 112 w = eye.y
   colBrake : vec4<f32>,     // off 128 w = eye.z
@@ -488,8 +488,13 @@ fn vs_main(
   o.along  = aAlong;
   // The road's exp² fog with its height falloff, per vertex (GLX LINE_VS).
   let eye = vec3<f32>(U.colOnPace.w, U.colLift.w, U.colBrake.w);
-  let fd = length(eye - aPos) * U.params2.y * exp(-max(aPos.y - eye.y, 0.0) * U.params2.z);
-  o.clear = exp(-fd * fd);
+  let dist = length(eye - aPos);
+  let fd = dist * U.params2.y * exp(-max(aPos.y - eye.y, 0.0) * U.params2.z);
+  // The road's GROUND MIST at its mean patch; zero within 8 m.
+  let heavy = smoothstep(1.1, 1.5, U.params2.w);
+  let band = exp(-max(aPos.y - eye.y + 5.0, 0.0) * (0.09 / max(U.params.w, 0.05)));
+  let mist = U.params2.w * band * mix(0.5, 0.775, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
+  o.clear = exp(-fd * fd) * (1.0 - clamp(mist, 0.0, 0.45 + 0.2 * heavy));
   o.clip = U.viewProj * vec4<f32>(aPos, 1.0);
   return o;
 }

@@ -647,13 +647,15 @@ test("the line does not rebuild while wetness changes inside one 0.05 step (#145
 const src = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 /** One whole source file in its own context; `tail` is the value wanted from it. */
 const loadOne = (f, tail) => loadJs(vm.createContext({ Math, Float32Array, window: {} }), f, { tail: `;${tail}` });
+const mix = (a, b, t) => a + (b - a) * t, clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const step = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const xyzw = (a) => ({ x: a[0], y: a[1], z: a[2], w: a[3] });
 /** Run a GLSL/WGSL fog block (`from` … `to`) and then the coverage expression with the edge and zone factors at 1. */
 function shaderAlpha(text, { from, to, cover, f, vars }) {
   const a = text.indexOf(from), block = a < 0 ? "" : text.slice(a, text.indexOf(to, a));
-  const js = (s) => s.replace(/\b(?:float|let) /g, "var ").replace(/vec3<f32>/g, "vec3").replace(/length\((\w+) - aPos\)/g, "dist($1)");
-  const ctx = { ...vars, o: {}, vClear: 1, a: 1, op: 1, exp: Math.exp, max: Math.max, min: Math.min, vec3: (x, y, z) => ({ x, y, z }),
-    dist: (e) => Math.hypot(e.x - vars.aPos.x, e.y - vars.aPos.y, e.z - vars.aPos.z) };
+  const js = (s) => s.replace(/\b(?:float|let) /g, "var ").replace(/vec3<f32>/g, "vec3").replace(/length\((\w+) - aPos\)/g, "distTo($1)");
+  const ctx = { ...vars, o: {}, vClear: 1, a: 1, op: 1, exp: Math.exp, max: Math.max, min: Math.min, mix, clamp, smoothstep: step, vec3: (x, y, z) => ({ x, y, z }),
+    distTo: (e) => Math.hypot(e.x - vars.aPos.x, e.y - vars.aPos.y, e.z - vars.aPos.z) };
   const code = `${js(block)}; var in_ = o; ${cover.exec(text)[0].replace("in.", "in_.")}`;
   return vm.runInNewContext(code, ctx, { filename: absSrc(f) });
 }
@@ -665,17 +667,21 @@ const LINE_ALPHA = {
     const u = {};
     for (const [, [loc, ...v]] of h.calls.filter((c) => /^uniform[1-4]f$/.test(c[0]))) if (loc) u[loc.name] = v.length > 1 ? xyzw(v) : v[0];
     const S = loadOne(f, "window.GLXShaders");
-    return shaderAlpha(S.LINE_VS + S.LINE_FS, { from: "float fd =", to: "gl_Position", cover: /min\(a \* 0\.85[^;]+(?=\);)/, f, vars: { ...u, aPos: xyzw(pos) } });
+    return shaderAlpha(S.LINE_VS + S.LINE_FS, { from: "float dist =", to: "gl_Position", cover: /min\(a \* 0\.85[^;]+(?=\);)/, f, vars: { ...u, aPos: xyzw(pos) } });
   },
   WGX(frame, pos) {
     const f = "js/render/webgpu/wgx.js", g = "js/render/webgpu/wgsl-fx.js", T = frame.tune || {}, _lineU = new Float32Array(36);
+    // The frame writer's own captures, run on this frame: a field it drops stays at 0 here too.
+    const captures = src(f).match(/_particleFrame\.(?:fog|mist)(?!Color)\w* = [^;]+;/g).join("");
+    const _particleFrame = { fogDensity: 0, fogHeight: 0, mist: 0, mistHeight: 0 }, d = { 78: (frame.groundMist || 0) * (T.mistDensity ?? 1), 79: T.mistHeight ?? 0.3 };
+    vm.runInNewContext(captures, { _particleFrame, d, fogDensity: frame.fogDensity * (T.fogDensityMul ?? 1), fogHeight: T.fogHeight ?? frame.fogHeight }, { filename: absSrc(f) });
     const draw = vm.runInNewContext(`(${fnSource(src(f), "function drawDrivingLine(verts, vertCount, dirty, opts) {")})`, {
       _fxReady: true, pLine: {}, lineVBO: {}, _lineCap: 1e6, lineUBO: {}, lineFxBG: {}, _lineU, LINE_COLS_F1: new Float32Array(9), device: { queue: { writeBuffer() {} } },
       litPass: { draw() {} }, _setPipe() {}, _setBG0() {}, _setVB0() {}, frameVPGpu: new Float32Array(16), frameEye: frame.eye,
-      _particleFrame: { fogDensity: frame.fogDensity * (T.fogDensityMul ?? 1), fogHeight: T.fogHeight ?? frame.fogHeight },
+      _particleFrame,
     }, { filename: absSrc(f) });
     draw(new Float32Array(28), 4, false, { speed: 40, opacity: 1 });
-    const at = (o) => xyzw(_lineU.subarray(o, o + 4)), U = { params2: at(20), colOnPace: at(24), colLift: at(28), colBrake: at(32) };
+    const at = (o) => xyzw(_lineU.subarray(o, o + 4)), U = { params: at(16), params2: at(20), colOnPace: at(24), colLift: at(28), colBrake: at(32) };
     const S = loadOne(g, "WGSLFx");
     return shaderAlpha(S.LINE, { from: "let eye =", to: "o.clip", cover: /min\(a \* 0\.85[^;]+(?=\);)/, f: g, vars: { U, aPos: xyzw(pos) } });
   },
@@ -684,9 +690,8 @@ const LINE_ALPHA = {
     const f = "js/render/three/tsl-fx.js";
     const val = (x) => (x && x.ev ? x.ev() : x && x.isV ? [x.x, x.y, x.z] : x);
     const each = (fn, a) => { const v = a.map(val), n = v.find(Array.isArray); return n ? n.map((_, i) => fn(...v.map((q) => (Array.isArray(q) ? q[i] : q)))) : fn(...v); };
-    const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const OPS = { add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b, div: (a, b) => a / b, negate: (a) => -a, oneMinus: (a) => 1 - a };
-    const FNS = { exp: Math.exp, max: Math.max, min: Math.min, abs: Math.abs, floor: Math.floor, smoothstep: step, mix: (a, b, t) => a + (b - a) * t };
+    const FNS = { exp: Math.exp, max: Math.max, min: Math.min, abs: Math.abs, floor: Math.floor, smoothstep: step, mix };
     const node = (ev) => new Proxy({ ev }, { get: (t, k, self) => (k in t || typeof k === "symbol" ? t[k]
       : OPS[k] ? (...a) => node(() => each(OPS[k], [self, ...a])) : "xyz".includes(k) ? node(() => val(self)["xyz".indexOf(k)]) : () => self) });
     const TSL = new Proxy({
@@ -702,20 +707,28 @@ const LINE_ALPHA = {
     return val(fx.lineMat.opacityNode);
   },
 };
-const FOG_TUNE = { fogDensityMul: 1.5, fogHeight: 0.05 };
+const FOG_TUNE = { fogDensityMul: 1.5, fogHeight: 0.05, mistDensity: 2, mistHeight: 0.5 };
+/** LIT_FS: how much of a road point's own colour is left (1 clear … 0 lost), the mist at its mean patch. */
+function roadLeft(dist, rise, D, H, K, band) {
+  const fd = dist * D * Math.exp(-Math.max(rise, 0) * H), heavy = step(1.1, 1.5, K);
+  const mist = K * Math.exp(-Math.max(rise + 5, 0) * (0.09 / band)) * mix(0.5, 0.55 + 0.45 * 0.5, heavy) * clamp((dist - 8) / 45, 0, 1);
+  return Math.exp(-fd * fd) * (1 - clamp(mist, 0, 0.45 + 0.2 * heavy));
+}
 
 for (const [name, alpha] of Object.entries(LINE_ALPHA)) {
-  test(`#16464: the line fades into fog with the road, and is untouched in clear air (${name})`, () => {
+  test(`#16464: the line fades into fog and mist with the road, and is untouched in clear air (${name})`, () => {
     const eye = [3, 20, -7];
     for (const pos of [[3, 19, 1], [60, 19, -7], [200, 45, 90], [-400, 12, 700]]) {
-      const dist = Math.hypot(...pos.map((v, i) => v - eye[i])), up = Math.max(pos[1] - eye[1], 0);
+      const dist = Math.hypot(...pos.map((v, i) => v - eye[i])), rise = pos[1] - eye[1];
       assert.ok(Math.abs(alpha({ eye, fogDensity: 0, fogHeight: 0.018 }, pos) - 0.85) < 1e-9, `no fog at ${dist | 0} m changes nothing`);
-      for (const tune of [null, FOG_TUNE]) {
-        const D = 0.006 * (tune ? 1.5 : 1), H = tune ? 0.05 : 0.018;
-        const road = Math.exp(-((dist * D * Math.exp(-up * H)) ** 2));   // LIT_FS: 1 clear … 0 lost in fog
-        const got = alpha({ eye, fogDensity: 0.006, fogHeight: 0.018, tune }, pos) / 0.85;
-        assert.ok(Math.abs(got - road) < 1e-4, `${dist | 0} m, density ${D}, falloff ${H}: ${got} vs the road's ${road}`);
+      for (const tune of [null, FOG_TUNE]) for (const groundMist of [0, 0.34, 0.9]) {
+        const road = tune ? roadLeft(dist, rise, 0.009, 0.05, groundMist * 2, 0.5) : roadLeft(dist, rise, 0.006, 0.018, groundMist, 0.3);
+        const got = alpha({ eye, fogDensity: 0.006, fogHeight: 0.018, groundMist, tune }, pos) / 0.85;
+        assert.ok(Math.abs(got - road) < 1e-4, `${dist | 0} m, mist ${groundMist}, ${tune ? "tuned" : "default"}: ${got} vs the road's ${road}`);
       }
     }
+    // Fog weather as shipped (density 0.006, mist 1.67): bright by the car, well down where the road washes out.
+    const wx = (x) => alpha({ eye, fogDensity: 0.006, fogHeight: 0.018, groundMist: 1.67 }, [3 + x, 19, -7]) / 0.85;
+    assert.ok(wx(8) > 0.98 && wx(60) < 0.6 && wx(200) < 0.2, `8 m ${wx(8)}, 60 m ${wx(60)}, 200 m ${wx(200)}`);
   });
 }
