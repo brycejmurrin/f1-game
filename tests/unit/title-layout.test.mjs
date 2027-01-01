@@ -16,6 +16,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -645,6 +646,19 @@ test("shell: every title-screen knob sits in ONE TITLE SCREEN fold; REDUCE MOTIO
   assert.equal(look.indexOf('id="pm-motion"'), -1, "REDUCE MOTION moved to ACCESSIBILITY");
   assert.ok(SHELL.includes('id="pm-open-a11y"'));
   assert.match(readCssSource("css/components.css"), /#pm-titlescreen-body,\s*#pm-titlelayout-body \{[^}]*flex-direction: column/, "the body is a column like the sub-fold's");
+});
+
+test("every settings fold body is the same column", () => {
+  const rules = cssRules(read("css/settings-controls.css"));
+  const bodies = ["#pm-display-adv-body", "#pm-graphics-details-body", "#pm-visual-tuners-body", "#pm-cockpit-body",
+    '#pm-panel-appearance > details > [role="group"]', "#pm-titlescreen-body", "#pm-titlelayout-body"];
+  for (const body of bodies) {
+    const own = rules.filter((r) => r.selector.split(",").some((s) => s.trim() === body) && r.decls.has("flex-direction"));
+    assert.equal(own.length, 1, body);
+    assert.deepEqual(own[0].context, ["@layer components"], body);
+    assert.deepEqual(Object.fromEntries(own[0].decls), { display: "flex", "flex-direction": "column",
+      gap: "calc(var(--gap) / 3)", padding: "calc(var(--gap) / 2) 0 calc(var(--gap) / 6)" }, body);
+  }
 });
 
 test("TITLE SCREEN summary: SHIPPED only while the layout AND TitleFx's appearance settings are shipped", () => {

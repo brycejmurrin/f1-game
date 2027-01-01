@@ -987,6 +987,25 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
   assert.equal(decl(td, "#track-detail-panel", "padding-inline"), "var(--pad)");
 });
 
+test("season calendar tooltip paints the same plate when pressed, focused or hovered", () => {
+  const sel = css("css/select.css");
+  const tile = '#sel-tracks[data-mode="season"] .track-row[data-tip]';
+  const hover = "@media (hover: hover) and (pointer: fine)";
+  const plate = {
+    content: "attr(data-tip)", position: "absolute", inset: "calc(var(--gap) * 0.15)", "z-index": "3",
+    display: "flex", "align-items": "center", "justify-content": "center", padding: "calc(var(--gap) * 0.15)",
+    "border-radius": "var(--r-xs)", background: "var(--surf-1)", color: "var(--text)", "font-size": "var(--fs-micro)",
+    "letter-spacing": "var(--ls-1)", "line-height": "1.25", "text-align": "center", "white-space": "normal",
+    "pointer-events": "none", "box-shadow": "var(--edge)",
+  };
+  const painted = (state) => Object.assign({}, ...sel
+    .filter((r) => r.selector.split(",").some((s) => [`${tile}::before`, `${tile}${state}::before`].includes(s.trim())))
+    .filter((r) => !r.context.includes(hover) || state === ":hover")
+    .map((r) => Object.fromEntries(r.decls)));
+  for (const state of [":active", ":focus-visible", ":hover"]) assert.deepEqual(painted(state), plate, state);
+  assert.equal(painted("").content, undefined, "an idle tile has no tooltip");
+});
+
 test("closing track detail disconnects its observer and blocks queued hidden redraws", () => {
   const menus = code("js/ui/select-screen.js");
   const panel = code("js/ui/circuit-details-panel.js");

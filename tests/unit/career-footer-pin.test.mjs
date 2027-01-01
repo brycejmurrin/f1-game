@@ -12,6 +12,8 @@ const careerCss = fs.readFileSync(path.join(ROOT, "css/career.css"), "utf8");
 const careerXCss = fs.readFileSync(path.join(ROOT, "css/career-experience.css"), "utf8");
 const careerRules = cssRules(careerCss);
 const careerXRules = cssRules(careerXCss);
+const raceSetupRules = cssRules(fs.readFileSync(path.join(ROOT, "css/race-setup.css"), "utf8"));
+const overlayRules = cssRules(fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8"));
 const seasonUi = fs.readFileSync(path.join(ROOT, "js/career/season-ui.js"), "utf8");
 
 const PAD = "calc(var(--tap) + var(--pad))";
@@ -29,13 +31,27 @@ test("paired hub panes reserve foot height (calendar R13–R16, contract row)", 
   assert.equal(decl(careerRules, pair, "scroll-padding-bottom"), PAD);
 });
 
-test("Customise Season scroll regions override to tap+pad when career.css loads", () => {
+test("Customise Season scroll regions reserve tap+pad once every stylesheet has loaded", () => {
   assert.match(seasonUi, /LazyBundles\.ensureRouteCss\("career"\)/,
     "SeasonUI.open must load career.css so #ss-inner footer pins apply");
-  const stacked = '#ss-inner:not([data-pair="on"]) > #ss-body';
-  const paired = '#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)';
-  assert.equal(decl(careerRules, stacked, "padding-bottom"), PAD);
-  assert.equal(decl(careerRules, paired, "scroll-padding-bottom"), PAD);
+  // Same selector, layer and specificity in both sheets, and index.html links career.css last: the last one wins.
+  const loaded = [...raceSetupRules, ...careerRules];
+  const won = (sel, prop) => loaded.filter((r) => r.selector === sel && r.decls.has(prop)).at(-1)?.decls.get(prop);
+  for (const sel of ['#ss-inner:not([data-pair="on"]) > #ss-body', '#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)']) {
+    assert.equal(won(sel, "padding-bottom"), PAD, sel);
+    assert.equal(won(sel, "scroll-padding-bottom"), PAD, sel);
+  }
+});
+
+test("the qualifying table pairs its columns from 420 px, in the layer that outranks components", () => {
+  const sheet = '#quali .sheet:not([data-shape="tall"]) #q-table';
+  const [pair] = overlayRules.filter((r) => r.selector === sheet);
+  assert.deepEqual(pair.context, ["@layer overlays", "@container sheet (min-width: 420px)"]);
+  assert.equal(pair.decls.get("grid-template-columns"), "repeat(2, minmax(0, 1fr))");
+  assert.equal(pair.decls.get("column-gap"), "var(--gap)");
+  const [card] = overlayRules.filter((r) => r.selector === `${sheet} > :not(.res-row)`);
+  assert.deepEqual(card.context, pair.context);
+  assert.equal(card.decls.get("grid-column"), "1 / -1");
 });
 
 test("career guide body and compact jump chips clear BACK (QUALIFYING, UPGRADING)", () => {
