@@ -30,7 +30,8 @@ window.ScrollFade = (function () {
   // [data-sf-strip] (css/components.css: wider sideways fade, no vertical axis).
   // #13409: + the HTP/guide/history jump strips; a strip also reveals its current tab.
   const STRIPS = ['[data-career-part="nav"]', '#trackdesigner [data-role="mode-bar"] > .td-chips',
-    '.cs-liv-editor [role="tablist"]', "#htp-contents", "#cg-contents", "#ch-contents"];
+    '.cs-liv-editor [role="tablist"]', "#htp-contents", "#cg-contents", "#ch-contents",
+    '[data-as="preview-toolbar"] > :first-child'].join();
   const SEL = [
     ".pane", ".panel-scroll", ".scroll-y",
     ".dh-content",
@@ -58,8 +59,8 @@ window.ScrollFade = (function () {
     // FLY in compact landscape scrolls its whole sheet (#14347); css/tuner.css paints its cue clear of DONE.
     "#flyby-inner",
     // The garage camera drawer: its cut fell between two chip rows, so it looked complete (#16029 R3).
-    "#cs-cam-panel",
-  ].concat(STRIPS).join(",");
+    "#cs-cam-panel", STRIPS,
+  ].join();
   // Overlays whose [hidden] flip is what first gives their regions a box. The
   // data hub (#datahub) and track detail (#track-detail) are toggled by the
   // hidden attribute like the rest.
@@ -86,7 +87,7 @@ window.ScrollFade = (function () {
   const styleCache = new WeakMap(); // el -> {gen, yOk, xOk, pr}, see measure()
   let styleGen = 0;
   const last = new WeakMap();  // last thumb written per element — see write()
-  const revealed = new WeakMap(); // strip -> current tab already revealed
+  const revealed = new WeakMap(); // each of STRIPS -> current tab already revealed
 
   // READ ONLY. Never touch the DOM from here: measure() runs over every region
   // in one batch so the reads share a single layout, and write() applies the
@@ -144,12 +145,13 @@ window.ScrollFade = (function () {
     };
   }
 
-  // READ ONLY: the scrollLeft that centres a strip's aria-current tab when it is
+  // READ ONLY: the scrollLeft that centres a strip's current tab when it is
   // off-view or under a fade, once per tab node (a player's pan is not fought).
   function reveal(el, trackW, maxX) {
-    if (!el.hasAttribute || !el.hasAttribute("data-sf-strip")) return null;
-    const cur = el.querySelector('[aria-current]:not([aria-current="false"])');
-    const er = el.getBoundingClientRect();
+    // STRIPS only: the data hub tags its own strip and pans it itself (hub.js revealTab).
+    if (!revealed.has(el)) return null;
+    // A strip marks its one current tab as a page link, a tab or a pressed choice (#16458).
+    const cur = el.querySelector('[aria-current],[aria-selected=true],[aria-pressed=true]'), er = el.getBoundingClientRect();
     if (!cur || !er.width || revealed.get(el) === cur) return null;
     revealed.set(el, cur);
     const cr = cur.getBoundingClientRect(), pad = er.width * 0.12;
@@ -345,17 +347,16 @@ window.ScrollFade = (function () {
   function watch(el) {
     if (watched.has(el)) return;
     watched.add(el);
-    if (el.setAttribute && el.matches(STRIPS.join())) el.setAttribute("data-sf-strip", "");
+    if (el.setAttribute && el.matches(STRIPS)) { el.setAttribute("data-sf-strip", ""); revealed.set(el, null); }
     // Observe the scroller only — child RO storms on garage/select rebuilds;
     // contentMo already sees childList on the pane.
     if (ro) ro.observe(el);
     if (contentMo) observe(el);
   }
-  // A strip also hears aria-current (a tab change re-runs reveal()); panes do not.
+  // A strip also hears its current tab move (a tab change re-runs reveal()); panes do not.
   function observe(el) {
-    contentMo.observe(el, el.hasAttribute && el.hasAttribute("data-sf-strip")
-      ? { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] }
-      : { childList: true, subtree: true });
+    contentMo.observe(el, { childList: true, subtree: true,
+      attributeFilter: revealed.has(el) ? ["aria-current", "aria-selected", "aria-pressed"] : undefined });
   }
 
   function init() {

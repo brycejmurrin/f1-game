@@ -116,18 +116,13 @@ const CareerBackup = (function () {
 
   // A SLOT'S SETUP SHEETS (#7937 m1): careerSetup.<f>.<i>.<team> (SetupTune.keyFor, #5036) is the
   // career's own sheet, so the career file carries it as the row's `setups` ({ <team>: sheet }).
-  // The bounds are the save registry's key pattern and garageValue's 4 KB, plus a per-row count.
+  // The bounds are SaveMigrate.SETUP's, shared with the restore points.
   // A slot with no sheet gets no `setups` key, so a file without sheets is byte-identical to before.
   const SHEET_PREFIX = "careerSetup.";
-  const SHEET_TEAM_RE = /^[A-Za-z0-9_-]{1,64}$/;
-  const SHEET_MAX_BYTES = 4096;
-  const SHEETS_PER_SLOT = 12;
+  const SHEETS_PER_SLOT = SaveMigrate.SETUP.PER_SLOT;
   /** The sheet as stored (a clone), or undefined when its team id or value is out of bounds. */
   function sheetValue(team, v) {
-    if (typeof team !== "string" || !SHEET_TEAM_RE.test(team) || !isObj(v) || own(v, "__proto__")) return undefined;
-    let text;
-    try { text = JSON.stringify(v); } catch (_) { return undefined; }
-    return text.length <= SHEET_MAX_BYTES ? JSON.parse(text) : undefined;
+    try { return typeof team === "string" && SaveMigrate.SETUP.ok(team, v) ? SaveMigrate.cloneJson(v) : undefined; } catch (_) { return undefined; }
   }
   /** Why a row's `setups` is refused, or null (absent counts as none). */
   function setupsReason(setups) {

@@ -37,7 +37,7 @@ test("hud: the tagged keys map to the old HudEnv ENV_VARS (field -> css var), in
 });
 
 test("every tagged key is a SettingsExport.SPEC key (the tags name real settings)", () => {
-  const ev = load(["js/core/mat4.js", "js/core/save-schema-registry.js", "js/data/settings-defaults.js", "js/ui/settings-export.js"]);
+  const ev = load(["js/core/mat4.js", "js/career/save-migrate.js", "js/core/save-schema-registry.js", "js/data/settings-defaults.js", "js/ui/settings-export.js"]);
   const spec = new Set(ev("SettingsExport.SPEC").map((r) => r.k));
   for (const tag of ["perShape", "hud"]) for (const k of ev(`SettingsDefaults.tagged('${tag}')`)) assert.ok(spec.has(k), `${tag} key ${k} is not in SettingsExport.SPEC`);
 });

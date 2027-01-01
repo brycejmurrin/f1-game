@@ -677,6 +677,11 @@ const Particles = (function () {
   const RAIN_R = 9, RAIN_DOWN = 3, RAIN_UP = 5;
   const RAIN_H = RAIN_DOWN + RAIN_UP;
   const RAIN_EXPO = 0.022;                             // s — the "shutter" that turns apparent velocity into streak length
+  // A STOPPED CAR (#16464 m2): with no camera speed to stretch them the streaks shrink to ~20 cm of soft grey and a
+  // rain day reads as a cloudy one. So an eye at rest (a stopped car, a fixed trackside camera) gets longer, brighter and denser
+  // streaks, x (1 + REST_GAIN), easing to x 1 at 15 m/s: a moving car's look and the drop count are untouched.
+  const REST_GAIN = 2.2;
+  let _rest = 1;                                       // the factor now; a pause (dt 0), a cut or a teleport holds it
   const RAIN_COL = [0.69, 0.78, 0.91];                 // the overlay's #afc8e8
   const SNOW_COL = [0.95, 0.97, 1];                    // flakes (js/fx/snow.js K.FLAKES arms _rainSnow)
   let _rainSnow = false;
@@ -754,9 +759,6 @@ const Particles = (function () {
 
   function rainSeed(drizzle) {
     const LT = _lt();
-    const dzCount = LT.drizzleCount ?? 0.3;
-    const dzLen = LT.drizzleLen ?? 0.5;
-    const dzSpeed = LT.drizzleSpeed ?? 0.6;
     // TIERED, like the pool (MAX 96 vs 256): every shown drop is six CPU-written
     // vertices a frame. LT.rainCount is 450-650 across the wet presets. The
     // mobileTier cap is the seed-time half of the gate; the governor half is
@@ -768,7 +770,7 @@ const Particles = (function () {
     // longer, denser streaks than RAIN. Never the drizzle tier.
     const hk = drizzle ? null : _rainK;
     _rainBudget = base * (hk ? hk.count : 1);
-    const count = Math.max(0, Math.min(wetCap, Math.round(base * (drizzle ? dzCount : 1) * (hk ? hk.count : 1))));
+    const count = Math.max(0, Math.min(wetCap, Math.round(base * (drizzle ? LT.drizzleCount ?? 0.3 : 1) * (hk ? hk.count : 1))));
     // One scratch set at the tier cap. count only ever grows up to wetCap, so a
     // drizzle → rain → storm reseed rewrites slots in place and does not allocate.
     if (!_rox || _rox.length < wetCap) {
@@ -778,7 +780,7 @@ const Particles = (function () {
     _rainN = count;
     _rainAmount = 1;
     _rainSnow = !!(hk && hk.snow);
-    _rainDrizzle = !!drizzle; _rainSpeedScale = drizzle ? dzSpeed : 1; _rainLenScale = drizzle ? dzLen : 1;
+    _rainDrizzle = !!drizzle; _rainSpeedScale = drizzle ? LT.drizzleSpeed ?? 0.6 : 1; _rainLenScale = drizzle ? LT.drizzleLen ?? 0.5 : 1;
     for (let i = 0; i < count; i++) {
       _rainScatter(i);
       // 6.5-9.5 m/s is terminal velocity for 1.5-4 mm drops; the knobs scale it.
@@ -805,8 +807,7 @@ const Particles = (function () {
   // once the governor has shed on its own measurements. Read per frame, so
   // density returns when it recovers.
   function _rainShown() {
-    const d = shedDiv();
-    return Math.ceil(_rainN * _rainAmount / d);
+    return Math.ceil(_rainN * _rainAmount / shedDiv());
   }
 
   // (q % span + span) % span, bit for bit, without the remainders when q is inside the box. Keep `q + span`: it
@@ -822,8 +823,7 @@ const Particles = (function () {
   // handed-in eye, never writes physics state.
   function rainUpdate(dt, eye, raining, camera, cut = false, style) {
     if (!_rainN || !_rainOn || !eye) return;
-    if (!(dt > 0)) dt = 0;
-    if (dt > 0.1) dt = 0.1;      // tab-back / hitch: don't teleport the field
+    dt = dt > 0 ? Math.min(dt, 0.1) : 0;      // tab-back / hitch: don't teleport the field
     const LT = _lt();
     // A numeric rate is continuous atmospheric rainfall; boolean callers keep
     // their seeded tier. Apply the hardware cap AFTER density, so mobile and
@@ -840,11 +840,15 @@ const Particles = (function () {
     _rainFed = true;
     if (cut || camera !== _rainCamera) { _rainEyeOk = false; _rainDirty = true; }
     _rainCamera = camera;
+    _camVel.fill(0);
     if (_rainEyeOk && dt > 0) {
       const dx = eye[0] - _rainEye[0], dy = eye[1] - _rainEye[1], dz = eye[2] - _rainEye[2];
-      if (dx * dx + dy * dy + dz * dz < 40 * 40) { _camVel[0] = dx / dt; _camVel[1] = dy / dt; _camVel[2] = dz / dt; }
-      else { _camVel[0] = _camVel[1] = _camVel[2] = 0; }
-    } else { _camVel[0] = _camVel[1] = _camVel[2] = 0; }
+      const d = len3(dx, dy, dz);
+      if (d < 40) {
+        _camVel[0] = dx / dt; _camVel[1] = dy / dt; _camVel[2] = dz / dt;
+        _rest = 1 + REST_GAIN * _clamp01(1 - d / dt / 15);
+      }
+    }
     _rainEye[0] = eye[0]; _rainEye[1] = eye[1]; _rainEye[2] = eye[2];
     _rainEyeOk = true;
     // Drops fall every update, so a parked eye (red-flag stop, pit box, finished
@@ -914,11 +918,11 @@ const Particles = (function () {
     const cvx = _camVel[0] * shearW, cvy = _camVel[1] * shearW, cvz = _camVel[2] * shearW;
     const camSpeed = len3(_camVel[0], _camVel[1], _camVel[2]) * shearL;
     const ex = _rainEye[0], ey = _rainEye[1], ez = _rainEye[2];
-    const cr = _rainSnow ? SNOW_COL[0] : RAIN_COL[0] * waterR;
-    const cg = _rainSnow ? SNOW_COL[1] : RAIN_COL[1] * waterG;
-    const cb = _rainSnow ? SNOW_COL[2] : RAIN_COL[2] * waterB;
-    const shown = _rainLastShown;
-    for (let i = 0; i < shown; i++) {
+    const k = _rainSnow ? 1 : _rest;
+    const cr = _rainSnow ? SNOW_COL[0] : RAIN_COL[0] * waterR * k;
+    const cg = _rainSnow ? SNOW_COL[1] : RAIN_COL[1] * waterG * k;
+    const cb = _rainSnow ? SNOW_COL[2] : RAIN_COL[2] * waterB * k;
+    for (let i = 0; i < _rainLastShown; i++) {
       const s = _rspd[i] * _rainSpeedScale;
       const tx = _rox[i], ty = _roy[i], tz = _roz[i];           // eye → drop
       const dist = len3(tx, ty, tz);
@@ -932,12 +936,13 @@ const Particles = (function () {
       const rl = len3(rx, ry, rz);
       if (rl < 1e-6) continue;                                  // streak points at the eye
       rx /= rl; ry /= rl; rz /= rl;
-      const halfLen = Math.min(3.0, 0.5 * RAIN_EXPO * hiK * _rlen[i] * _rainLenScale * (s + camSpeed));
+      const halfLen = Math.min(3.0, 0.5 * RAIN_EXPO * hiK * _rlen[i] * _rainLenScale * (s * k + camSpeed));
       // A convective shower carries broader drops among fine needles. Reuse
       // the seeded drop opacity as the size sample, independent of frame rate.
       const width = dropSpread ? 1 + dropSpread * (_clamp01((_ralpha[i] - 0.16) * 2.94) * 1.5 - 0.85) : 1;
       const halfW = (0.014 + dist * 0.0022) * hiW;               // ~1 px floor at distance (62° fov, 1080p: 1 px ≈ 0.0011 m per m)
-      const a = _ralpha[i] * alphaMul * _clamp01((dist - 0.4) / 1.6);   // fade the drops right at the lens
+      let a = _ralpha[i] * alphaMul * _clamp01((dist - 0.4) / 1.6);   // fade the drops right at the lens
+      a = Math.max(a, Math.min(0.9, a * k));   // never lifted past 1 (it would over-blend)
       const hw = _rainSnow ? halfW * 1.3 : halfW * width, hl = _rainSnow ? Math.max(halfLen, hw) : halfLen;   // a parked flake is round
       if (a <= 0.004) continue;
       // TypedArray OOB stores are silent no-ops — refuse rather than corrupt.

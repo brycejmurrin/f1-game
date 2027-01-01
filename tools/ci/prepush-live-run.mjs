@@ -56,9 +56,14 @@ export function holdOf(comments) {
   return last && /^\s*hold-all\s*:/i.test(last.body) ? last : null;
 }
 
-/** The Board's standing HOLD ALL, read from its newest page: `{ hold, unread }`. `unread` is null when the Board was
- *  read (then `hold` is the standing comment, or null for none) and names the failed GET otherwise (#15019 R11: a
- *  failed read is never "no hold"). */
+/** Most Board comment pages of 100 walked newest-first for a hold marker (#16364: a two-page tail missed an older
+ *  standing `hold-all:`). Past this the read is unread, never "no hold". */
+export const BOARD_HOLD_PAGES = 50;
+
+/** The Board's standing HOLD ALL: `{ hold, unread }`. Walks comment pages newest-first until a `hold-all:` /
+ *  `hold-lifted:` marker, the first page, or BOARD_HOLD_PAGES. `unread` is null when the Board was read (then
+ *  `hold` is the standing comment, or null for none) and names the failed GET or a truncated walk otherwise
+ *  (#15019 R11: a failed read is never "no hold"). */
 export function boardHoldRead({ get = api } = {}) {
   const unread = (why) => ({ hold: null, unread: why });
   const issue = get(`issues/${BOARD}`, OPTS) || {};
@@ -67,14 +72,16 @@ export function boardHoldRead({ get = api } = {}) {
   if (!Number.isInteger(n)) return unread(`issue #${BOARD}: no comment count`);
   if (n < 1) return { hold: null, unread: null };
   const last = Math.ceil(n / 100);
+  const first = Math.max(1, last - BOARD_HOLD_PAGES + 1);
   const pageRows = (k) => { const r = get(`issues/${BOARD}/comments?per_page=100&page=${k}`, OPTS) || {}; return Array.isArray(r.json) ? r.json : `comments page ${k}: ${r.error || "no rows"}`; };
-  let rows = pageRows(last);
-  if (typeof rows === "string") return unread(rows);
-  if (n % 100 && n > 100 && !holdMarkIn(rows)) {   // a near-empty last page: the marker may sit one page back
-    const prev = pageRows(last - 1);
-    if (typeof prev === "string") return unread(prev);
-    rows = [...prev, ...rows];
+  let rows = [];
+  for (let k = last; k >= first; k--) {
+    const page = pageRows(k);
+    if (typeof page === "string") return unread(page);
+    rows = [...page, ...rows];
+    if (holdMarkIn(page)) return { hold: holdOf(rows), unread: null };
   }
+  if (first > 1) return unread(`comments: ${n} on #${BOARD}, read pages ${first}-${last} only`);
   return { hold: holdOf(rows), unread: null };
 }
 /** The standing HOLD ALL comment; null when none stands or it cannot be read (the warn-only pre-push notice). */

@@ -168,15 +168,19 @@ export function withWatch(text, state) {
   return i < 0 ? text + w : text.slice(0, i) + w + text.slice(i);
 }
 
+/** Most Board comment pages of 100 findSeatComment walks (#16364: a two-page tail posted a duplicate seat). */
+export const SEAT_COMMENT_PAGES = 50;
+
 /** This seat's own ```sentinel comment on the Board (D-089 C4: a seat keeps ONE and PATCHes it): the newest trusted
- *  comment whose block names `session`, in the last page and one before it (the window fetchSentinel reads).
- *  → { id } | { id: null } (none: post one) | { error } (unread: write nothing, never a duplicate). Never throws. */
+ *  comment whose block names `session`, walking pages newest-first. → { id } | { id: null } (none: post one) |
+ *  { error } (unread or truncated: write nothing, never a duplicate). Never throws. */
 export function findSeatComment(session, request = api) {
   const issue = request(`issues/${BOARD_ISSUE}`);
   const count = issue?.json?.comments;
   if (issue?.error || !Number.isSafeInteger(count)) return { error: `#${BOARD_ISSUE}: ${issue?.error || "no comment count"}` };
   const last = Math.max(1, Math.ceil(count / 100));
-  for (const page of [last, last - 1].filter((p) => p >= 1)) {
+  const first = Math.max(1, last - SEAT_COMMENT_PAGES + 1);
+  for (let page = last; page >= first; page--) {
     const r = request(`issues/${BOARD_ISSUE}/comments?per_page=100&page=${page}`);
     if (r?.error || !Array.isArray(r?.json)) return { error: `#${BOARD_ISSUE} comments page ${page}: ${r?.error || "no list"}` };
     for (let i = r.json.length - 1; i >= 0; i--) {
@@ -184,6 +188,7 @@ export function findSeatComment(session, request = api) {
       if (BOARD_LOGINS.includes(c?.user?.login) && parseSentinelBlock(c?.body)?.session === session && c.id) return { id: c.id };
     }
   }
+  if (first > 1) return { error: `#${BOARD_ISSUE}: seat comment unread past page ${first} (${count} comments)` };
   return { id: null };
 }
 

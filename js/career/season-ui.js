@@ -102,13 +102,13 @@ function create(G) {
     for (const id of [...calRows.keys()]) if (!live.has(id)) calRows.delete(id);
     $("ss-cal").replaceChildren(...nodes);
   }
-  // The same control on the row's new position; at either end of the list
-  // that control is disabled, so the nearest enabled sibling; a one-round
-  // calendar has none, and APPLY (a static node) is the next thing to do.
+  // The same control on the row's new position; at either end of the list that
+  // control is disabled, so the nearest enabled sibling. Never a Remove: after
+  // one, a second press would delete the next round too (#16433). One round left
+  // has only its SPRINT chip, if any; else BACK, which asks before it discards.
   function focusCal(row, k) {
-    const btns = calBtns[row] || [];
-    const b = btns[k] && !btns[k].disabled ? btns[k] : btns.find((x) => !x.disabled);
-    (b || $("ss-apply")).focus();
+    const safe = (calBtns[row] || []).map((b, i) => (i === 2 || b.disabled ? null : b));
+    (safe[k] || safe.find(Boolean) || $("ss-back")).focus();
   }
   function say(text, kind) { if (typeof LiveRegion !== "undefined" && LiveRegion.say) LiveRegion.say(text, kind || "hud"); }
   function sprintIds() { return Array.isArray(draft.sprintIds) ? draft.sprintIds : (draft.sprintIds = []); }
@@ -333,7 +333,7 @@ function create(G) {
     draft = Object.assign({}, SeasonCal.config());
     draft.trackIds = draft.trackIds.slice();
     draft.sprintIds = Array.isArray(draft.sprintIds) ? draft.sprintIds.slice() : [];
-    if (typeof LazyBundles !== "undefined" && LazyBundles.ensureRouteCss) LazyBundles.ensureRouteCss("career");
+    if (typeof LazyBundles !== "undefined") LazyBundles.live()?.ensureRouteCss("career");   // on the instance, not the global
     build();
     Screens.go("season-setup");
     Log.info("ui", "SeasonUI.open");

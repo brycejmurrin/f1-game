@@ -711,6 +711,14 @@
     "P{pos}. WE'LL LEARN FROM THAT ONE",
     "CHEQUERED FLAG, P{pos}. THANKS FOR THE EFFORT"
   ],
+  "radio.eng.friendOff": [
+    "{name} IS OFF THE TRACK",
+    "{name} IS OFF. LOST TIME THERE"
+  ],
+  "radio.eng.friendPit": [
+    "{name} HAS PITTED",
+    "{name} IS IN THE PITS"
+  ],
   "radio.eng.gain": [
     "P{pos}. NICE MOVE",
     "GOOD JOB, THAT'S P{pos}",
@@ -879,6 +887,10 @@
   "radio.eng.threat": [
     "{behind} IS CLOSING, {rate} A LAP",
     "{behind} {gap} BEHIND AND QUICKER. PUSH"
+  ],
+  "radio.eng.title": [
+    "P{pos} IS ENOUGH TO BE CHAMPION",
+    "TO BE CHAMPION, P{pos} IS ENOUGH"
   ],
   "radio.eng.toGo": [
     "{left} LAPS TO GO. P{pos}",

@@ -421,6 +421,67 @@ test("#5657 CLEAR LOGO refused by the career: SAVE keeps the dialog, and BACK pu
   assert.deepEqual(logos.at(-1), ["custom", "STORED"]);
 });
 
+/* ── #16433: the editor refuses the codes and numbers NEW CAREER refuses ── */
+
+function gridDialog(stored) {
+  const Teams = loadTeams();   // the real 2026 grid, which the dialog's own emptied list is not
+  return customTeamDialog(stored, { sandbox: { Teams,
+    DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } },
+    Career: { inCareer: () => false, freeAgents: () => [{ num: 21 }] } } });
+}
+const OWN = (code, num) => ({ name: "Mine", short: "MIN", drivers: [{ name: "Me", code, num }] });
+
+test("#16433 MY TEAM SAVE refuses a grid, hire or malformed code and a taken or 0 number, and says why", () => {
+  for (const [id, value, why] of [
+    ["cz-code", "ver", "Code already on the grid"], ["cz-code", "OKO", "Code already on the grid"],
+    ["cz-code", "A1", "Code must be 3 letters"],
+    ["cz-num", "0", "Number must be 1–99"], ["cz-num", "100", "Number must be 1–99"], ["cz-num", "2.5", "Number must be 1–99"],
+    ["cz-num", "44", "Number already on the grid"], ["cz-num", "21", "Number already on the grid"],
+  ]) {
+    const before = OWN("OWN", 42), { ct, $, els, saved } = gridDialog(before);
+    ct.openCustomize();
+    $("cz-name").value = "Renamed"; $(id).value = value;
+    $("cz-save").onclick();
+    assert.equal(saved(), before, `${value}: the stored team does not change`);
+    assert.equal(els.customize.hidden, false, "the dialog stays open");
+    assert.equal($("cz-error").textContent, why);
+    assert.equal($("cz-error").getAttribute("role"), "alert");
+    assert.equal($(id).getAttribute("aria-invalid"), "true");
+    $(id).value = id === "cz-code" ? "NEW" : "98";
+    $(id).dispatchEvent({ type: "input", target: $(id) });
+    assert.equal($("cz-error").textContent, "", "editing the field clears the reason");
+    $("cz-save").onclick();
+    assert.equal(saved().name, "Renamed", "an unused one saves");
+    assert.equal(els.customize.hidden, true);
+  }
+});
+
+test("#16433 a team already saved with a grid code and number 0 still opens and saves its other fields", () => {
+  const { ct, $, els, saved } = gridDialog(OWN("VER", 0));
+  ct.openCustomize();
+  assert.equal($("cz-code").value, "VER");
+  $("cz-name").value = "Renamed";
+  $("cz-save").onclick();
+  assert.equal(els.customize.hidden, true);
+  assert.deepEqual([saved().name, saved().drivers[0].code, saved().drivers[0].num], ["Renamed", "VER", 0]);
+  ct.openCustomize(); els.customize.hidden = false;
+  $("cz-code").value = "OKO";
+  $("cz-save").onclick();
+  assert.equal(saved().drivers[0].code, "VER", "but it cannot move to another taken code");
+});
+
+test("#16433 in a MY TEAM career the check compares with the career's own driver, not the stored team's", () => {
+  const C = { ...myTeamCareer(), data: () => ({ flavour: "myteam", driver: { name: "Me", code: "VER", num: 1 } }), freeAgents: () => [] };
+  const { ct, $, els } = customTeamDialog(OWN("OWN", 42), { sandbox: { Career: C, Teams: loadTeams(), DriverRatings: { BASE: { VER: [], HAM: [] }, HIRES: {} } } });
+  const save = (code) => { els.customize.hidden = false; $("cz-code").value = code; $("cz-save").onclick(); return els.customize.hidden; };
+  ct.openCustomize();
+  assert.equal($("cz-code").value, "VER");
+  assert.equal(save("HAM"), false, "another taken code is refused");
+  $("cz-name").value = "Renamed";
+  assert.equal(save("VER"), true, "its own saves");
+  assert.equal(C.identityValue("customTeam").name, "Renamed");
+});
+
 /* ── #9463: one SAVE, one syncCustomTeam (invalidateCustomMeshCaches runs once per sync) ── */
 
 function myTeamCareer() {
@@ -508,11 +569,11 @@ test("#10294 C14: the factory card's research step reads Career.FACILITY_DISCOUN
 test("#10290 C3 MY TEAM SAVE stores a name without a control character", () => {
   const { ct, $, saved } = customTeamDialog(null);
   ct.openCustomize();
-  $("cz-name").value = "Bell\u0007 Racing"; $("cz-driver").value = "‮Ace\u0000"; $("cz-code").value = "a\u0007b";
+  $("cz-name").value = "Bell\u0007 Racing"; $("cz-driver").value = "‮Ace\u0000"; $("cz-code").value = "a\u0007bc";
   $("cz-save").onclick();
   assert.equal(saved().name, "Bell Racing");
   assert.equal(saved().drivers[0].name, "Ace");
-  assert.equal(saved().drivers[0].code, "AB");
+  assert.equal(saved().drivers[0].code, "ABC");
 });
 
 test("#10290 C4 a logo file the FileReader cannot read is announced, not dropped silently", () => {
@@ -679,6 +740,22 @@ test("#16436 m1: SAVE keeps a cleared and an uploaded logo", () => {
     assert.equal(h.sb.LiveryTex.logos.custom, want ?? undefined, edit + ": the car matches the save");
     assert.equal(h.els.customize.hidden, true);
   }
+});
+
+test("#16433 a SAVE refused for its driver code keeps the unsaved logo, and the corrected SAVE writes both", () => {
+  const h = ctDialog(TEAM("Ours", {}), { DriverRatings: { BASE: { VER: [] }, HIRES: {} }, Career: { inCareer: () => false, freeAgents: () => [] } });
+  h.store.set("customLogo", "STORED");
+  h.ct.openCustomize(); uploadEmblem(h);
+  const team = JSON.stringify(h.store.get("customTeam", null)), code = h.$("cz-code");
+  code.value = "VER"; h.$("cz-save").onclick();
+  assert.equal(h.els.customize.hidden, false);
+  assert.equal(h.store.get("customLogo", null), "STORED", "a refusal writes no logo");
+  assert.equal(JSON.stringify(h.store.get("customTeam", null)), team, "nor a team");
+  assert.equal(h.sb.LiveryTex.logos.custom, EMB, "the preview still wears the edit");
+  code.value = "ZZQ"; h.$("cz-save").onclick();
+  assert.equal(h.els.customize.hidden, true);
+  assert.equal(h.store.get("customLogo", null), EMB);
+  assert.equal(h.store.get("customTeam", null).drivers[0].code, "ZZQ");
 });
 
 test("#16436 m1: a race start that hides the dialog drops the unsaved logo from the car", () => {
