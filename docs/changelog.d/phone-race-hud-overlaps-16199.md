@@ -1,1 +1,1 @@
-Fixed: on a phone, the default race HUD pieces no longer overlap each other in the Arrange editor at 852×393 landscape and 393×852 portrait. A layout you moved yourself is unchanged.
+Fixed: on a phone, the default race HUD pieces stay on-screen and clear touch controls and each other in Arrange at 852×393 landscape and 393×852 portrait. Saved layouts that still held the overlap-era factory seeds pick up the new seeds; a piece you moved yourself is unchanged. Turning the phone swaps portrait-specific helmet seeds again.
