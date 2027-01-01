@@ -137,7 +137,11 @@ const DrillCard = (function () {
       buttons.append(next);
     }
     buttons.append(back);
-    card.append(title, medal, ...(r.voided ? [] : [rows]), verdict, buttons);
+    // The part that scrolls when the card is taller than the screen: the medal line and the buttons stay in view.
+    const body = document.createElement("div");
+    body.id = "drill-card-body";
+    body.append(...(r.voided ? [] : [rows]), verdict);
+    card.append(title, medal, body, buttons);
     document.body.append(card);
     // Desktop keys (#6559 §1e rule 5): R retries, Esc goes back to the lesson. Capture phase, before the race's
     // Escape-to-pause, only while the card is up.

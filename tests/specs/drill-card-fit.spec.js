@@ -1,0 +1,91 @@
+// #16518: the Telemetry Detective's result card, with its chart panel in it, on Bryce's phone. Two real runs (the
+// autopilot law, stepped headless) bring up the comparison card; then a player's taps pick a cause, THIS CORNER and
+// RETRY. Before the fix the card ran to y = 605 on a 393 px screen with no scroll. The scoring is pinned in
+// tests/unit/drill-telemetry{,-vm}.test.mjs.
+import { test, expect, bootApex, BOOT_MS } from "../helpers/fixtures.js";
+
+const PHONES = [
+  { name: "852x393", viewport: { width: 852, height: 393 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } },
+  { name: "393x852", viewport: { width: 393, height: 852 }, insets: { top: 59, right: 0, bottom: 34, left: 0 } },
+];
+
+/** One clean run to its result card. `late` seconds off the pedals first, so the run loses time to the reference. */
+async function runToCard(page, late) {
+  await page.evaluate((s) => {
+    const a = window.__apex;
+    a.headless(true);
+    if (s) a.act({ steer: 0, throttle: false, brake: false }, 1 / 60, s * 60);
+  }, late);
+  for (let i = 0; i < 9 && !(await page.locator("#drill-card").count()); i++) {
+    const r = await page.evaluate(() => window.__apex.rollout({ policy: "autopilot", laps: 1, seconds: 10 }));
+    expect(r && r.ok !== false, "rollout refused: " + JSON.stringify(r)).toBe(true);
+  }
+  await page.evaluate(() => { window.__apex.headless(false); });   // the chart panel goes in on a drawn frame
+  await expect(page.locator("#drill-card")).toBeVisible();
+}
+
+/** Every button on the card, scrolled to as a player would: its box, and whether a tap at its middle reaches it. */
+const reach = (page) => page.evaluate(() => [...document.querySelectorAll("#drill-card button")].map((b) => {
+  b.scrollIntoView({ block: "nearest" });
+  const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return { id: b.id, hit: hit === b, height: r.height, onScreen: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth };
+}));
+
+for (const phone of PHONES) test.describe(`Telemetry Detective result card at ${phone.name}`, () => {
+  test.use({ viewport: phone.viewport, hasTouch: true });
+
+  test("every button can be reached: pick a cause, THIS CORNER, RETRY", async ({ page }) => {
+    test.setTimeout(BOOT_MS + 150000);
+    // Headless reports env(safe-area-inset-*) as 0; the phone's own insets, through the tokens' override.
+    await page.addInitScript((insets) => {
+      addEventListener("DOMContentLoaded", () => {
+        for (const [k, v] of Object.entries(insets)) document.documentElement.style.setProperty("--safe-area-inset-" + k, v + "px");
+      });
+    }, phone.insets);
+    await bootApex(page);
+    const launched = await page.evaluate(() => window.__apex.drillLaunch("telemetry"));
+    expect(launched.ok, JSON.stringify(launched)).toBe(true);
+    await page.waitForFunction(() => { const d = window.__apex.drillState(); return d.state === "race" && !d.staging; }, null, { polling: 100, timeout: BOOT_MS });
+    if (phone.viewport.height > phone.viewport.width) await page.locator("#rotate-race").tap();   // RACE IN PORTRAIT
+    await page.evaluate(() => { LazyBundles.live().ensurePerfRig(); });
+    await expect.poll(() => page.evaluate(() => typeof SoakRun !== "undefined" && !!SoakRun.policy("autopilot", { laps: 1 })),
+      { message: "the autopilot law (SoakRun) never bound", timeout: BOOT_MS }).toBe(true);
+
+    await runToCard(page, 0);   // the reference
+    await expect(page.locator("#drill-card-verdict")).toHaveText(/^Reference recorded/);
+    await page.locator("#drill-card-retry").tap();
+    await expect(page.locator("#drill-card")).toHaveCount(0);
+    await runToCard(page, 1.5);
+    await expect(page.locator("#learn-telemetry-scrub canvas")).toBeVisible();
+
+    const box = await page.evaluate(() => {
+      const c = document.getElementById("drill-card").getBoundingClientRect(), b = document.getElementById("drill-card-body");
+      const over = ["drill-card-retry", "drill-card-back"].map((id) => document.getElementById(id).getBoundingClientRect().bottom);
+      return { top: Math.round(c.top), left: Math.round(c.left), right: Math.round(c.right), bottom: Math.round(c.bottom), buttons: Math.round(Math.max(...over)), wide: b.scrollWidth - b.clientWidth };
+    });
+    expect(box.top).toBeGreaterThanOrEqual(phone.insets.top);
+    expect(box.left).toBeGreaterThanOrEqual(phone.insets.left);
+    expect(box.right).toBeLessThanOrEqual(phone.viewport.width - phone.insets.right);
+    expect(box.bottom, "the card ends inside the safe area").toBeLessThanOrEqual(phone.viewport.height - phone.insets.bottom);
+    expect(box.buttons, "RETRY and BACK TO LESSON show without a scroll").toBeLessThanOrEqual(box.bottom);
+    expect(box.wide, "nothing in the card is cut off sideways").toBeLessThanOrEqual(0);
+
+    const buttons = await reach(page);
+    expect(buttons.map((b) => b.id)).toEqual(["learn-telemetry-brake", "learn-telemetry-speed", "learn-telemetry-throttle",
+      "learn-telemetry-pick", "drill-card-retry", "drill-card-back"]);
+    for (const b of buttons) {
+      expect(b, b.id).toMatchObject({ hit: true, onScreen: true });
+      expect(b.height, b.id).toBeGreaterThanOrEqual(44);
+    }
+
+    const verdict = page.locator("#drill-card-verdict");
+    await expect(verdict).toHaveText(/^You lost/);
+    await page.locator("#learn-telemetry-speed").tap();
+    await expect(page.locator("#learn-telemetry-speed")).toHaveAttribute("aria-pressed", "true");
+    await page.locator("#learn-telemetry-pick").tap();
+    await expect(verdict, "THIS CORNER answers").toHaveText(/^(Right corner|Not there)/);
+    await expect(verdict).toBeInViewport();
+    await page.locator("#drill-card-retry").tap();
+    await expect(page.locator("#drill-card")).toHaveCount(0);
+  });
+});
