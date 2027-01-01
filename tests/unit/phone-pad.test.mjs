@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { webcrypto } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
@@ -1785,6 +1786,70 @@ function hostHarness(over = {}) {
   return { ...desk, ui, room, ctl, padEnd, hostEnd };
 }
 
+function bootPhoneNetNostr({ hostMs = 120 } = {}) {
+  const sockets = [];
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url; this.readyState = 0; this.sent = [];
+      this.onopen = null; this.onmessage = null; this.onclose = null; this.onerror = null;
+      sockets.push(this);
+    }
+    send(frame) { this.sent.push(frame); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; if (this.onclose) this.onclose({}); }
+    open() { this.readyState = 1; if (this.onopen) this.onopen(); }
+  }
+  const mod = {
+    subscribe: (subId, topic) => JSON.stringify(["REQ", subId, {
+      kinds: [topic.split("").reduce((a, c) => a + c.charCodeAt(0), 0) % 10000 + 20000],
+      "#x": [topic],
+    }]),
+    createEvent: async (topic, content) => JSON.stringify(["EVENT", {
+      id: "id" + Math.random(), kind: 20000, content, tags: [["x", topic]],
+    }]),
+  };
+  const listeners = new Map();
+  const sb = {
+    console, Object, Array, String, Number, Promise, JSON, Math, Date, Map, Set, Error, TypeError, URL,
+    Uint8Array, ArrayBuffer, TextEncoder, TextDecoder, DataView,
+    setTimeout, clearTimeout, setInterval, clearInterval, btoa, atob,
+    crypto: webcrypto,
+    WebSocket: FakeWebSocket,
+    document: { hidden: false, addEventListener: (ev, fn) => listeners.set(ev, fn), removeEventListener() {} },
+    localStorage: { getItem: (k) => (k === "apex26.nostrRelays" ? JSON.stringify(["wss://a.test"]) : null), setItem() {}, removeItem() {} },
+    Log: { info() {}, warn() {}, error() {} },
+    __importNostr: () => Promise.resolve(mod),
+  };
+  const ctx = vm.createContext(sb);
+  for (const f of ["js/net/bytes.js", "js/net/rendezvous.js"])
+    vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  let patched = read("js/net/nostr.js").replace('import("@trystero-p2p/nostr")', "__importNostr()").replace(/^const\b/gm, "var");
+  patched = patched.replace("const HOST_TIMEOUT_MS = 120000", "const HOST_TIMEOUT_MS = " + hostMs);
+  vm.runInContext(patched, ctx, { filename: absSrc("js/net/nostr.js") });
+  return {
+    NetNostr: vm.runInContext("NetNostr", ctx),
+    NetRendezvous: vm.runInContext("NetRendezvous", ctx),
+    NetBytes: vm.runInContext("NetBytes", ctx),
+    sockets,
+    tick: () => new Promise((r) => setTimeout(r, 5)),
+    untilSockets: async (n) => { for (let i = 0; i < 200 && sockets.length < n; i++) await new Promise((r) => setTimeout(r, 5)); },
+  };
+}
+
+async function postPhonePadAnswer(net, code, text) {
+  const sealed = await net.NetRendezvous.seal(code, text, "answer");
+  const topic = await net.NetRendezvous.topic(code, "answer");
+  const w = net.sockets[0];
+  const req = JSON.parse(w.sent.find((f) => f.startsWith('["REQ"')));
+  const subId = req[1];
+  const kind = topic.split("").reduce((a, c) => a + c.charCodeAt(0), 0) % 10000 + 20000;
+  w.onmessage({ data: JSON.stringify(["EVENT", subId, {
+    content: net.NetBytes.bytesToB64(sealed),
+    created_at: Math.floor(Date.now() / 1000),
+    kind, tags: [["x", topic]],
+  }]) });
+  await net.tick();
+}
+
 test("host(): prepares, mints a code, paints the QR, waits, links on the phone's answer, then closes the room", async () => {
   const h = hostHarness();
   await settle();
@@ -2635,6 +2700,68 @@ test("host(): an expired pairing room takes the QR down, says so for a phone, an
   assert.equal(h.ui.failedN, 1, "the page resets its button");
   assert.equal(h.ui.lostN, 0, "a first pairing that expired is not a lost phone");
   assert.equal(h.hostEnd.status, "closed", "the pending pairing transport is released");
+  h.ctl.cancel();
+});
+
+test("#16305: a joiner who answered just before the code expires still pairs when the link opens", async () => {
+  const HOST_MS = 500;
+  const net = bootPhoneNetNostr({ hostMs: HOST_MS });
+  assert.equal(net.NetNostr.HOST_TIMEOUT_MS, HOST_MS, "test nostr host window patch");
+  let expireFails = 0;
+  let roomSub = null;
+  let releaseAccept = null;
+  const h = hostHarness({
+    acceptAnswer: () => new Promise((r) => { releaseAccept = () => r({ ok: true }); }),
+    hostRoom: async (o) => {
+      roomSub = await net.NetRendezvous.hostRoom({
+        ...o,
+        onFail: (r) => {
+          if (r && r.error === "expired") expireFails++;
+          o.onFail(r);
+        },
+      });
+      return roomSub;
+    },
+  });
+  await settle();
+  await net.untilSockets(1);
+  net.sockets[0].open();
+  await net.tick();
+  assert.equal(h.ctl.state().phase, "waiting");
+  assert.ok(roomSub && roomSub.deadlineAt > Date.now(), "the nostr host window is running");
+  while (Date.now() < roomSub.deadlineAt - 25) await new Promise((r) => setTimeout(r, 10));
+  await postPhonePadAnswer(net, h.ctl.state().code, "JOINER-ANSWER");
+  await settle();
+  assert.equal(h.ctl.state().phase, "connecting", "the joiner was heard near the code deadline");
+  releaseAccept();
+  await settle();
+  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(expireFails, 0, "the host code timer stops once a joiner is accepted");
+  assert.notEqual(h.ctl.state().phase, "failed");
+  assert.equal(h.ctl.state().phase, "linked", "the phone pairs once the channel opens");
+  h.ctl.cancel();
+});
+
+test("#16305: a rejected host answer leaves the code timer running", async () => {
+  const HOST_MS = 500;
+  const net = bootPhoneNetNostr({ hostMs: HOST_MS });
+  let roomSub = null;
+  const h = hostHarness({
+    acceptAnswer: async () => ({ ok: false, error: "wrong_offer" }),
+    hostRoom: async (o) => {
+      roomSub = await net.NetRendezvous.hostRoom(o);
+      return roomSub;
+    },
+  });
+  await settle();
+  await net.untilSockets(1);
+  net.sockets[0].open();
+  await net.tick();
+  await postPhonePadAnswer(net, h.ctl.state().code, "JUNK-ANSWER");
+  await settle();
+  assert.equal(h.ctl.state().phase, "waiting", "a stale answer goes back to waiting");
+  while (Date.now() < roomSub.deadlineAt + 40) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.ctl.state().phase, "failed", "the room still expires when nobody is accepted");
   h.ctl.cancel();
 });
 
