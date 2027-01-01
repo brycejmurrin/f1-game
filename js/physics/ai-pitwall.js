@@ -227,7 +227,7 @@ var AiPitWall = (function () {
   const _rivals = { behind: false, stuck: false };
   function rivalsOf(c, world) {
     _rivals.behind = false; _rivals.stuck = false;
-    const v = Math.max(1, c.speed || 1), S = AiStrategy.STRAT;
+    const v = Math.max(c.speed || 0, (world.vTop || 0) * 0.26, 1), S = AiStrategy.STRAT;
     const isOut = world.isOut || (() => false);
     let next = null, nextGap = Infinity;
     let ahead = null, aheadGap = Infinity;
@@ -283,7 +283,7 @@ var AiPitWall = (function () {
 
   /**
    * One AI box call. `world`: { persona, laps, leader, flagOut, flyingOwns, caution, wantTread, wetness,
-   * track, cars, isOut, tyres, owes(car) }. Returns the reason string, or "". Arming the stop stays
+   * track, cars, vTop, isOut, tyres, owes(car) }. Returns the reason string, or "". Arming the stop stays
    * with the lane. Sets the stuck latch on the car.
    */
   function think(c, world) {

@@ -540,9 +540,13 @@ const RaceControl = (function () {
       // …not a RED: its procedure still owes the restart (#8345 F4).
       // …and a script hold outlives it: real-race re-holds only on a change (#10720).
       // …but neutralSeq lives on: cars' _glSeq stamps hold it (#13094 m1).
-      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause, seq = neutralSeq; reset(); neutralSeq = seq; st.scriptHeld = h; st.scriptCause = c; rehold(); publish(); }
+      // …and a guest's flag is the host's: dropped here, it read GREEN until the host's next change (#16274).
+      if (!enabled && !mirrors() && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause, seq = neutralSeq; reset(); neutralSeq = seq; st.scriptHeld = h; st.scriptCause = c; rehold(); publish(); }
       return enabled;
     }
+
+    /** A networked guest: its flag mirrors the host's. */
+    const mirrors = () => port.networkActive() && !port.ownsRaceControl();
 
     function publish() {
       if (!port.networkActive() || !port.ownsRaceControl()) return;
@@ -1050,7 +1054,7 @@ const RaceControl = (function () {
     // SC restart / unlap flags (#13593). The machine never sees the grid: queue
     // and hold (already handed cars by game.js) read scLive. CAUTIONS off clears.
     function syncScSkill() {
-      if (!(enabled || (port.networkActive() && !port.ownsRaceControl())) || !isSC(st.caution.level)) { if (scLive.on) clearScLive(); return; }
+      if (!(enabled || mirrors()) || !isSC(st.caution.level)) { if (scLive.on) clearScLive(); return; }
       scLive.on = true;
       scLive.seed = (typeof port.seed === "function" ? port.seed() : 1) >>> 0 || 1;
       const restart = !!(st.caution.endCued || st.wxR > 0);
