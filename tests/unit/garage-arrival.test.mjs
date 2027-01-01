@@ -1211,7 +1211,7 @@ function arrivalTickHarness({ paused = false, preview = false, garage = true, ra
     replayBuf: { isScrubbing: () => false, tickScrub: noop, onTick: noop }, banner: { tick: noop },
     feel: { hitStop: 0 }, frozen: true, raceRestarting: false, drills: null, inSession: () => false, physAcc: 0, PHYS_DT: 1 / 60, renderAlpha: 1,
     clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), photoState: { mode: false },
-    GameAudio: { feedReplayScrub: noop }, naturalGear: noop, rpmFor: noop, rivalAudio: null, isWetAt: noop, vTop: noop,
+    GameAudio: { feedReplayScrub: noop }, naturalGear: noop, rpmFor: noop, rivalAudio: null, isWetAt: noop, vTop: noop, _carVoice: null,
     XrBoot: { comfort: () => false }, scheduleGfxResize: {}, updateHud: noop,
     els: { overlay: { hidden: true }, lighting: { hidden: false }, camtune: { hidden: true }, flyby: { hidden: true }, pmsettings: { hidden: true } },
     home: { active: false }, driveOut: null, endHome: noop, sequenceLook: noop, reducedMotion: () => false, garageCtx: () => ({ sceneNow: 0 }), exteriorSettled: () => true, prepareExterior: () => false,
@@ -2050,7 +2050,7 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
 test('garage engine speed retains scalar samples across mirrored or narrowed lane fitting', () => {
   const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
   const src = cam.slice(cam.indexOf('function driveOutSound('), cam.indexOf('// THE ARRIVAL PREVIEW'));
-  const feeds = [], c = vm.createContext({ _outEngine: true, _outPrev: null,
+  const feeds = [], c = vm.createContext({ _outEngine: true, _outPrev: null, _outDrive: null,
     GameAudio: { setEngine: (...args) => feeds.push(args), setSkid() {} } });
   vm.runInContext(src, c, { filename: absSrc('js/garage/setup-camera.js') });
   const sound = vm.runInContext('driveOutSound', c);
@@ -2379,9 +2379,10 @@ test('race-start engine sound follows the saved ENGINE SOUND setting (#16295 P2)
   const startsFor = (saved) => {
     let starts = 0, now = 0;
     const audio = { startEngine() { starts++; }, stopEngine() {}, setVoice() {}, setEngine() {}, setSkid() {} };
-    const slice = vm.runInContext('(function (performance, GameAudio, Log, Teams, G, reducedMotion, endHome) {\n' + cam.slice(a, b) + '\nreturn { startDriveOut }; })',
+    const slice = vm.runInContext('(function (performance, GameAudio, Log, Teams, G, reducedMotion, endHome, deps, pickCar) {\n' + cam.slice(a, b) + '\nreturn { startDriveOut }; })',
       context, { filename: absSrc('js/garage/setup-camera.js') })({ now: () => now }, audio, { info() {}, warn() {} },
-      { LIST: [{ engine: 'v6' }] }, { soundOn: true, teamIdx: 0, store: { get: () => saved } }, () => false, () => {});
+      { LIST: [{ engine: 'v6' }] }, { soundOn: true, teamIdx: 0, store: { get: () => saved } }, () => false, () => {},
+      { classOn: () => false }, () => null);
     assert.ok(slice.startDriveOut() > 0, 'the drive-out still starts');
     return starts;
   };

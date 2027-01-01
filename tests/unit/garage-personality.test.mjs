@@ -57,7 +57,7 @@ test("the team uplights swell as the shutter lifts, and sit at their usual level
   assert.ok(Math.abs(again - base) < 1e-9, "written in place and restored: no swell leaks into the next frame");
 });
 
-function driveOutHarness({ soundOn = true } = {}) {
+function driveOutHarness({ soundOn = true, classOn = true, drive = null } = {}) {
   const calls = [];
   const GameAudio = new Proxy({}, { get: (_, k) => (...args) => { calls.push([k, ...args]); } });
   let now = 0;
@@ -65,6 +65,7 @@ function driveOutHarness({ soundOn = true } = {}) {
     performance: { now: () => now }, GameAudio, Log: { info() {}, warn() {} },
     Teams: { LIST: [{ engine: "v6-test" }] },
     G: { soundOn, teamIdx: 0, store: { get: () => ({ enabled: true, speed: 1 }) } },
+    deps: { classOn: () => classOn }, pickCar: () => (drive ? { drive } : null),
     reducedMotion: () => false, endHome() {} };
   withM4(c);
   vm.runInContext(read("js/garage/crew-draw.js"), c, { filename: absSrc("js/garage/crew-draw.js") });
@@ -74,6 +75,15 @@ function driveOutHarness({ soundOn = true } = {}) {
   vm.runInContext(cam.slice(a, b) + "\nglobalThis.__out = { startDriveOut, stepDriveOut, stop() { driveOut = null; driveOutEngine(false); } };", c);
   return { calls, out: c.__out, tick(ms) { now += ms; } };
 }
+
+test("the drive-out of a picked F2, F3 or GT plays its own powertrain; the F1 set, or none picked, plays the F1 (#16306)", () => {
+  const fed = (o) => { const h = driveOutHarness(o); h.out.startDriveOut(); for (let i = 0; i < 5; i++) { h.tick(1000 / 12); h.out.stepDriveOut(); }
+    return h.calls.filter((x) => x[0] === "setEngine").pop()[6].powertrain; };
+  const drive = { id: "F2" };
+  assert.equal(fed({ drive }), drive);
+  assert.equal(fed({ drive, classOn: false }), null);
+  assert.equal(fed({}), null);
+});
 
 test("the drive-out starts the engine (with the team's voice), revs it with the car, and stops it", () => {
   const h = driveOutHarness();
@@ -198,7 +208,8 @@ test("a garage engine start that throws warns once per sequence, not on every fr
   const warns = [], starts = [];
   const GameAudio = { setVoice() {}, startEngine() { starts.push(1); throw new Error("no audio context"); }, stopEngine() {}, setEngine() {} };
   const c = { Math, Object, Number, performance: { now: () => 0 }, GameAudio, Log: { warn: (...a) => warns.push(a) },
-    Teams: { LIST: [{ engine: "v6-test" }] }, G: { soundOn: true, teamIdx: 0, state: "menu" } };
+    Teams: { LIST: [{ engine: "v6-test" }] }, G: { soundOn: true, teamIdx: 0, state: "menu" },
+    deps: { classOn: () => false }, pickCar: () => null };
   vm.createContext(c);
   const cam = read("js/garage/setup-camera.js");
   const engine = cam.slice(cam.indexOf("let _outEngine = false"), cam.indexOf("// THE ARRIVAL PREVIEW"));

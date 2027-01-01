@@ -85,6 +85,8 @@ test("radioWho maps control/coach/comm and driver radio", () => {
   assert.equal(C.radioWho("comm", null), "COMMENTARY");
   const who = C.radioWho("race", { name: "Lewis Hamilton", code: "HAM", num: 44 });
   assert.equal(who, "HAMILTON · RADIO");
+  assert.equal(C.radioWho("race", { name: "Nyck De Vries", surname: "De Vries", code: "DEV" }), "DE VRIES · RADIO");
+  assert.equal(C.radioWho("race", { name: "Zhou Guanyu", surname: "Zhou", code: "ZHO" }), "ZHOU · RADIO");
 });
 
 test("each source emits one caption record with its speaker and kind", () => {

@@ -87,6 +87,8 @@ test("a slot that cannot be filled skips the variant rather than saying half a l
   assert.equal(RL.gapText(12.6), "13");
   assert.equal(RL.timeText(92.44), "1:32.4");
   assert.equal(RL.surname({ name: "Lewis Hamilton", code: "HAM" }), "HAMILTON");
+  assert.equal(RL.surname({ name: "Nyck De Vries", surname: "De Vries", code: "DEV" }), "DE VRIES");
+  assert.equal(RL.surname({ name: "Zhou Guanyu", surname: "Zhou", code: "ZHO" }), "ZHOU");
 });
 
 // ── a tiny race the facts and the brain can watch ──────────────────────────

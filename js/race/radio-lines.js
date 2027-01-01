@@ -176,7 +176,7 @@ var RadioLines = (function () {
   /** A surname a voice can say: "Lewis Hamilton" -> "HAMILTON". */
   function surname(c) {
     if (!c) return null;
-    const n = c.name ? String(c.name).trim().split(/\s+/).pop() : "";
+    const n = c.surname ? c.surname : c.name ? String(c.name).trim().split(/\s+/).pop() : "";
     return (n || c.code || "").toUpperCase() || null;
   }
 

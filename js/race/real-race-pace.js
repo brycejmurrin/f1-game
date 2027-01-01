@@ -170,10 +170,16 @@ const RealRacePace = (function () {
    * tyres. Names come title-cased ("Charles LECLERC" -> "Charles Leclerc"). */
   const nameCase = (w) => (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w);
   const properName = (n) => String(n || "").trim().split(/\s+/).filter(Boolean).map(nameCase).join(" ");
-  function surnameOf(n) {
-    const words = String(n || "").trim().split(/\s+/).filter(Boolean);
-    const caps = words.find((w) => w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w));   // OpenF1 caps the family name
-    return nameCase(caps || words[words.length - 1] || "");
+  // A script driver's family name: the feed's last_name, else (a script saved without it, #16308) the run of
+  // capitalised words OpenF1 writes it in ("ZHOU Guanyu", "Nyck DE VRIES"), else the last word.
+  function surnameOf(d) {
+    if (d && d.surname) return properName(d.surname);
+    const words = String((d && d.name) || d || "").trim().split(/\s+/).filter(Boolean), isCaps = (w) => w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w);
+    const from = words.findIndex(isCaps);
+    if (from < 0) return words[words.length - 1] || "";
+    let to = from + 1;
+    while (to < words.length && isCaps(words[to])) to++;
+    return properName(words.slice(from, to).join(" "));
   }
   const COMPOUND_NAME = { SOFT: "soft", MEDIUM: "medium", HARD: "hard", INTERMEDIATE: "intermediate", WET: "full wet" };
   function situation(script, lap, seatCode, simLaps) {
@@ -181,7 +187,7 @@ const RealRacePace = (function () {
     if (!(realLaps > 0)) return null;
     const L = clamp(lap | 0 || 1, 1, realLaps);
     const drivers = (script.drivers || []).filter((d) => d && d.num != null);
-    const who = (d) => ({ code: d.code, name: properName(d.name) || d.code, surname: surnameOf(d.name) || d.code, team: d.team || "" });
+    const who = (d) => ({ code: d.code, name: properName(d.name) || d.code, surname: surnameOf(d) || d.code, team: d.team || "" });
     const tyreAt = (d, lp) => {
       let s = null;
       for (const st of d.stints || []) if (st && st.from <= lp) s = st;
@@ -360,7 +366,7 @@ const RealRacePace = (function () {
   return {
     KP, MUL_MIN, MUL_MAX,
     realLapFor, simLapFor, paceTable, cumTable, planFor, dnfAtFor, cautionsFor,
-    properName, situation, mapField, fieldAt, paceMul, classOf,
+    properName, surnameOf, situation, mapField, fieldAt, paceMul, classOf,
   };
 })();
 Object.freeze(RealRacePace);

@@ -678,7 +678,7 @@ let pendingFinishQuit = false, qThen;   // G.quitToMenu(then): `then` opens a sc
 const postFinish = { solo: false, since: -1 };   // RaceControl.finishDelay's post-finish wait (+ net, first)
 // Countdown setGridIdle opts — reused every frame (was a fresh {} on the
 // countdown return path, ~60 allocs/s until lights-out).
-const _gridIdleOpts = { soundOn: false, wet: false, step: true };
+const _gridIdleOpts = { soundOn: false, wet: false, step: true }, _carVoice = { drive: (c) => c.tyreBaseMods?.drive || garageBuild.grid?.get(c), manual: gearsManual };
 // THE LIGHTS-OUT INSTANT ON THE RACE CLOCK. AiStart.launchMul/launchDone read
 // their time as seconds since green, and raceT is that only for a first
 // start — a red-flag restart resumes the clock the flag stopped, so without
@@ -8817,7 +8817,7 @@ function tickBody(now) {
       if (settingsOnly && !owed ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
         render(settingsOnly ? RenderRate.dt() : held && !XrBoot.comfort() ? 0 : Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));
     }
-    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
+    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop, _carVoice); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
   if (!frozen || raceRestarting || !inSession() || drills?.active() || els.announce.dataset.kind !== "warning") banner.tick(dt);   // a capture hold (__apex.freeze) keeps a race-control warning up, no other card (#14400)
@@ -8856,7 +8856,7 @@ function tickBody(now) {
   PerfSpans.begin("camera"); director.tick(dt); PerfSpans.end("camera");   // TV director (dbgCam only): after the step, on the pose render draws (camPoseOf)
   if (photoState.mode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
   if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }   // wall-clock, not the clamped dt; tick caps a resumed tab at 1 s
-  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
+  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop, _carVoice);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
   if (owed && state !== "menu" && !setupPreviewOn ? RenderRate.force(dt, _dtMs) : RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame
     dt = RenderRate.dt();

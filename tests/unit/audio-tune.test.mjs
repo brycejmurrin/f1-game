@@ -2516,7 +2516,7 @@ test("feedReplayScrub: replay scrub drives engine + rivals from replayed speed, 
   const src = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   const tick = src.slice(src.indexOf("function tickBody(now) {"));
   const paused = tick.slice(0, tick.indexOf("replayBuf.onTick(raceT, cars, state);"));
-  assert.match(paused, /GameAudio\.feedReplayScrub\(soundOn && player, replayBuf\.isScrubbing\(\), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop\); return;/,
+  assert.match(paused, /GameAudio\.feedReplayScrub\(soundOn && player, replayBuf\.isScrubbing\(\), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop, _carVoice\); return;/,
     "the paused branch's return line hands the frame to GameAudio.feedReplayScrub (hoisted refs, no per-frame {})");
   assert.doesNotMatch(paused, /GameAudio\.setEngine\(/, "the scrub engine pack lives in GameAudio, not inline in game.js");
   assert.match(src, /paused = p; GameAudio\.resetReplayScrub\(\);/, "setPaused clears the scrub one-shot");
@@ -3575,4 +3575,63 @@ test("kerb, weather and engine trims reach separate audio targets at a fixed spe
   A.setTune({ engine: 0 });
   frame();
   assert.equal(A.probe.engineLevel(), 0);
+});
+
+// #16306: an F2, F3 or GT car replays in its own gear, revs and voice, and idles in it on the grid.
+const { handling: CLASS_DRIVES } = await import("../../car-studio/handling.mjs");
+const V_TOP = 90, IDLE = 5000, REDLINE = 15000;
+function liveClassStep(c, drive, v) { c.speed = v; c.gear = drive.autoGear(c, V_TOP); c.rpm = drive.rpm(c, V_TOP, IDLE, REDLINE); return c; }
+const revFrac = (rpm) => Math.max(0, Math.min(1, (rpm - IDLE) / (REDLINE - IDLE)));
+const f1Gear = (v) => Math.min(8, 1 + Math.floor(v / 12)), f1Rpm = (g, v) => Math.max(IDLE, Math.min(REDLINE, REDLINE * v / (12 * g)));
+const cars4 = () => ({ drive: (c) => c.cls || null, manual: () => false });
+
+for (const [id, drive] of Object.entries(CLASS_DRIVES)) test(`${id}: a replay has the live gear, revs and voice at every speed of a pull (#16306)`, async () => {
+  const live = await neutralEngine(), replay = await neutralEngine();
+  const a = { gear: 1 }, top = drive.high(6, V_TOP);
+  for (let v = 2; v < top; v += 0.5) {
+    liveClassStep(a, drive, v);
+    const me = { speed: v, rpm: 0, gear: 8, energy: 1, throttleDemand: 1, cls: drive }, rival = { speed: v, rpm: 0, gear: 8, cls: drive }, f1 = { speed: v, rpm: 0 };
+    replay.feedReplayScrub(me, true, [me, rival, f1], f1Gear, f1Rpm, null, () => false, () => V_TOP, cars4());
+    assert.ok(Math.abs(me.rpm - a.rpm) < 1e-9, `${v} m/s: replay ${me.rpm} rpm, live ${a.rpm} in gear ${a.gear}`);
+    assert.equal(rival.rpm, me.rpm, "a rival in the same class too");
+    assert.equal(f1.rpm, f1Rpm(f1Gear(v), v), "an F1 car keeps the F1 gearbox");
+    assert.equal(me.gear, 8, "the paused car's own gear is not touched");
+    live.setEngine(revFrac(a.rpm), 0, false, v / V_TOP, a.gear, { slip: 1, ax: 0, energy: 1, throttle: 1, powertrain: drive, spool: 1, manual: false, vTop: V_TOP });
+    assert.ok(Math.abs(live.rate() - replay.rate()) < 1e-9, `${v} m/s: pitch ${replay.rate()} live ${live.rate()}`);
+  }
+});
+
+for (const [id, drive] of Object.entries(CLASS_DRIVES)) test(`${id}: slowing down, the replay differs from live only inside the 4% a taller gear is held, by one gear (#16306)`, async () => {
+  const replay = await neutralEngine();
+  const a = { gear: 6 }; let held = 0, n = 0;
+  for (let v = drive.high(6, V_TOP); v > 1; v -= 0.05, n++) {
+    liveClassStep(a, drive, v);
+    const me = { speed: v, rpm: 0, gear: 8, energy: 1, throttleDemand: 0, cls: drive };
+    replay.feedReplayScrub(me, true, [me], f1Gear, f1Rpm, null, () => false, () => V_TOP, cars4());
+    const g = drive.gear(v, V_TOP);
+    const replayRpm = me.rpm;
+    if (g === a.gear) {
+      assert.ok(Math.abs(replayRpm - a.rpm) < 1e-9, `${v} m/s: replay ${replayRpm} rpm, live ${a.rpm}`);
+      continue;
+    }
+    held++;
+    assert.equal(a.gear, g + 1);
+    assert.ok(v >= drive.high(g, V_TOP) * 0.96 && v <= drive.high(g, V_TOP) + 0.01, `${v}: outside the hold band`);
+    const heldRpm = drive.rpm({ speed: v, gear: a.gear }, V_TOP, IDLE, REDLINE);
+    const dropRpm = drive.rpm({ speed: v, gear: g }, V_TOP, IDLE, REDLINE);
+    assert.ok(Math.abs(replayRpm - dropRpm) < 1e-9 || Math.abs(replayRpm - heldRpm) < 1e-9, `${v}: replay rpm ${replayRpm} is neither live nor one gear down`);
+  }
+  assert.ok(held > 0 && held / n < 0.15, `${id}: ${(100 * held / n).toFixed(1)}% of the speed range`);
+});
+
+test("the grid idle has the car's own voice: F2, F3 and GT sit below F1 by their pitch (#16306)", async () => {
+  const idle = async (drive) => { const A = await neutralEngine(); A.setGridIdle({ rpm: 5000, gear: 1, energy: 1, tyreBaseMods: drive ? { drive } : null }, { soundOn: true, step: true }); return A.rate(); };
+  const f1 = await idle(null);
+  for (const d of Object.values(CLASS_DRIVES)) assert.ok(Math.abs(await idle(d) / f1 - d.pitch) < 1e-6, d.id);
+});
+
+test("an automatic car's replay has no limiter chop below top gear (#16306)", async () => {
+  const chop = async (manual) => { const A = await neutralEngine(), me = { speed: 11.9, rpm: 0, energy: 1 };
+    A.feedReplayScrub(me, true, [me], f1Gear, f1Rpm, null, () => false, () => V_TOP, { drive: () => null, manual: () => manual }); return A.probe.limiterDepth(); };
+  assert.ok(!(await chop(false))); assert.ok(await chop(true));
 });

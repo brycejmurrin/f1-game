@@ -30,11 +30,7 @@ const Captions = (function () {
   const root = () => (typeof document !== "undefined" ? document.documentElement : null);
   const byId = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
 
-  let mode = "on";
-  let size = "medium";
-  let pos = "auto";
-  let bg = 82;
-  let speakerInk = "on";
+  let mode = "on", size = "medium", pos = "auto", bg = 82, speakerInk = "on";
   // Test seam only (#12511): production keeps no caption history, so nothing is
   // allocated per line unless a unit test installs a hook.
   /** @type {null | ((rec: { who: string, text: string, kind: string }) => void)} */
@@ -57,8 +53,7 @@ const Captions = (function () {
     const speakers = (typeof RadioVoice !== "undefined" && RadioVoice.SPEAKERS) || {};
     const label = { control: "RACE CONTROL", coach: "COACH", announcer: "COMMENTARY" }[speakers[kind]];
     if (label) return label;
-    const p = player;
-    const who = p && p.name ? String(p.name).split(" ").pop().toUpperCase() : (p && p.code) || "";
+    const p = player, who = String(p && (p.surname || p.name && String(p.name).split(" ").pop() || p.code) || "").toUpperCase();
     return (who ? who + " · " : "") + "RADIO";
   }
 
@@ -97,9 +92,7 @@ const Captions = (function () {
     }
     // Pixels only (index.html: aria-hidden, live off): onSpotter speaks through
     // LiveRegion, so the strip is never read twice.
-    const w = el.querySelector(".cap-who");
-    const t = el.querySelector(".cap-text");
-    const chev = el.querySelector(".cap-side");
+    const w = el.querySelector(".cap-who"), t = el.querySelector(".cap-text"), chev = el.querySelector(".cap-side");
     if (w) w.textContent = who || "";
     if (t) t.textContent = text || "";
     if (chev) {
@@ -161,8 +154,7 @@ const Captions = (function () {
       el.hidden = true;
       return;
     }
-    const w = el.querySelector(".ld-caption-who");
-    const t = el.querySelector(".ld-caption-text");
+    const w = el.querySelector(".ld-caption-who"), t = el.querySelector(".ld-caption-text");
     if (w) w.textContent = who || WHO.announcer;
     if (t) t.textContent = text;
     el.hidden = false;
@@ -222,78 +214,37 @@ const Captions = (function () {
     clearLoading();
   }
 
-  function setMode(v) {
-    mode = Dom.oneOf(v, MODES, "on");
-    const s = store();
-    if (s) s.set(K_MODE, mode);
-    applyDom();
-    return mode;
-  }
-  function setSize(v) {
-    size = Dom.oneOf(v, SIZES, "medium");
-    const s = store();
-    if (s) s.set(K_SIZE, size);
-    applyDom();
-    return size;
-  }
-  function setPos(v) {
-    pos = Dom.oneOf(v, POSITIONS, "auto");
-    const s = store();
-    if (s) s.set(K_POS, pos);
-    applyDom();
-    return pos;
-  }
-  function setBg(v) {
-    const n = Math.round(+v);
-    bg = Number.isFinite(n) ? Math.max(40, Math.min(100, n)) : 82;
-    const s = store();
-    if (s) s.set(K_BG, bg);
-    applyDom();
-    return bg;
-  }
-  function setSpeakerInk(v) {
-    speakerInk = Dom.oneOf(v, SPEAKER_INK, "on");
-    const s = store();
-    if (s) s.set(K_SPEAKER_INK, speakerInk);
-    applyDom();
-    return speakerInk;
-  }
+  function save(key, val) { const s = store(); if (s) s.set(key, val); applyDom(); return val; }
+  function setMode(v) { return save(K_MODE, mode = Dom.oneOf(v, MODES, "on")); }
+  function setSize(v) { return save(K_SIZE, size = Dom.oneOf(v, SIZES, "medium")); }
+  function setPos(v) { return save(K_POS, pos = Dom.oneOf(v, POSITIONS, "auto")); }
+  function setBg(v) { const n = Math.round(+v); return save(K_BG, bg = Number.isFinite(n) ? Math.max(40, Math.min(100, n)) : 82); }
+  function setSpeakerInk(v) { return save(K_SPEAKER_INK, speakerInk = Dom.oneOf(v, SPEAKER_INK, "on")); }
 
   function initAppearanceRows() {
     if (typeof SettingRow === "undefined" || typeof SettingRow.build !== "function") return;
     const anchor = byId("pm-cvd-help") || byId("pm-cvd");
     if (!anchor || !anchor.parentNode) return;
-    const parent = anchor.parentNode;
-    const insertAfter = (node, after) => {
-      parent.insertBefore(node, after ? after.nextSibling : null);
-    };
+    const parent = anchor.parentNode, insertAfter = (node, after) => parent.insertBefore(node, after ? after.nextSibling : null);
     let last = anchor;
     if (!byId("pm-captions")) {
-      const built = SettingRow.build("pm-captions", "CAPTIONS", MODES);
-      const help = document.createElement("p");
-      help.className = "adv-help";
-      help.id = "pm-captions-help";
+      const built = SettingRow.build("pm-captions", "CAPTIONS", MODES), help = document.createElement("p");
+      help.className = "adv-help"; help.id = "pm-captions-help";
       help.textContent = "On-screen text for spotter calls and the announcer. Radio messages still use the radio card.";
-      insertAfter(built.row, last);
-      insertAfter(help, built.row);
-      last = help;
+      insertAfter(built.row, last); insertAfter(help, built.row); last = help;
     }
-    const rows = [
+    for (const [id, label, values, read, write] of [
       ["pm-caption-size", "CAPTION SIZE", SIZES, () => size, setSize],
       ["pm-caption-pos", "CAPTION POSITION", POSITIONS, () => pos, setPos],
-      ["pm-caption-bg", "CAPTION BACKGROUND", BG_OPTS, () => String(bg), (v) => setBg(v)],
+      ["pm-caption-bg", "CAPTION BACKGROUND", BG_OPTS, () => String(bg), setBg],
       ["pm-caption-speaker", "SPEAKER COLOUR", SPEAKER_INK, () => speakerInk, setSpeakerInk],
-    ];
-    for (const [id, label, values, read, write] of rows) {
+    ]) {
       if (byId(id)) continue;
       const built = SettingRow.build(id, label, values);
-      insertAfter(built.row, last);
-      last = built.row;
+      insertAfter(built.row, last); last = built.row;
       SettingRow.wire(id, { values, read, write });
     }
-    if (byId("pm-captions")) {
-      SettingRow.wire("pm-captions", { values: MODES, read: () => mode, write: setMode });
-    }
+    if (byId("pm-captions")) SettingRow.wire("pm-captions", { values: MODES, read: () => mode, write: setMode });
   }
 
   const FOREIGN_KEYS = new Set([K_MODE, K_SIZE, K_POS, K_BG, K_SPEAKER_INK]);
