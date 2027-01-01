@@ -50,9 +50,8 @@
           const PALE_D = [0.74, 0.75, 0.74];
           const GLASS = [0.40, 0.52, 0.60];
           const TRIM  = [0.24, 0.40, 0.52];
-          modelGroup("albert-msac", {
-            center: vadd(a.c, a.u, 10), size: [46, 24, 108], basis: b,
-          }, (stage) => {
+          const emitHall = (stage) => {
+            const at = (x, y, z) => vadd(vadd(vadd(a.c, a.r, x), a.u, y), a.t, z);
             // Main hall, glazed along the park frontage.
             addBox(stage, vadd(a.c, a.u, 5.6), [34, 11.2, 92], PALE, b);
             addBox(stage, vadd(vadd(a.c, a.r, -17.2), a.u, 6.2), [0.6, 7.2, 78], GLASS, b);
@@ -61,8 +60,25 @@
             // basis vector, the one a vertical pole puts on a.u — must be a.t.
             // As [a.u, a.r, a.t] the axis was a.r and the tube extruded 92 m
             // sideways across the park instead of roofing the hall under it.
-            addCyl(stage, vadd(a.c, a.u, 10.4), 8.2, 92, PALE_D, 12,
-                   [a.u, a.t, a.r]);
+            // A cylinder starts at its foot. Bury the open end in the diving hall.
+            addCyl(stage, at(0, 10.4, -46), 8.2, 91.85, PALE_D, 12, [a.u, a.t, a.r]);
+            // Steel arch bands register with the glazed wall bays.
+            for (let z = -24; z <= 42; z += 22) {
+              addCyl(stage, at(0, 10.4, z), 8.51, 0.46, TRIM, 12, [a.u, a.t, a.r]);
+            }
+            // Track-facing curtain wall and projecting fins. The fins carry
+            // the continuous external shade and frame the darker lower lites.
+            addBox(stage, at(17.16, 5.08, 0), [0.48, 7.32, 88], GLASS, b);
+            addBox(stage, at(17.23, 2.6, 0), [0.46, 2.52, 87.9], TRIM, b);
+            addBox(stage, at(17.65, 4.03, 0), [1.8, 0.32, 89], PALE, b);
+            addBox(stage, at(17.73, 8.75, 0), [1.95, 0.46, 89.3], TRIM, b);
+            for (let j = 0; j <= 8; j++) {
+              addBox(stage, at(17.40, 5.54, -44 + 88 * j / 8),
+                     [1.12, 11.02, j % 2 ? 0.24 : 0.58], PALE_D, b);
+            }
+            for (const y of [9.42, 10.27]) {
+              addBox(stage, at(17.13, y, 0), [0.49, 0.35, 89.6], TRIM, b);
+            }
             addBox(stage, vadd(a.c, a.u, 11.4), [36, 0.5, 93], PALE_D, b);
             // Diving hall — offset 0.4 m along t and 0.15 m up so its face is
             // not coplanar with the main hall (flatCoplanar 56×68).
@@ -70,13 +86,49 @@
             addBox(stage, vadd(dc, a.u, 10.5), [26, 21, 24], PALE, b);
             addBox(stage, vadd(dc, a.u, 21.4), [27, 1.0, 25], PALE_D, b);
             addBox(stage, vadd(vadd(dc, a.r, -13.2), a.u, 14.5), [0.5, 8.0, 18], GLASS, b);
+            addBox(stage, at(13.1, 16.15, -38.4), [0.46, 7.7, 21], GLASS, b);
+            for (const z of [-48.9, -38.4, -27.9]) {
+              addBox(stage, at(13.32, 16.27, z), [0.75, 9.18, 0.44], PALE_D, b);
+            }
+            addBox(stage, at(13.54, 15.28, -38.4), [1.14, 0.42, 22.4], TRIM, b);
+            // Fanned steel outriggers tie the barrel bands to the track-side shade.
+            const slope = 0.49, run = Math.sqrt(1 - slope * slope);
+            const along = a.r.map((v, j) => run * v - slope * a.u[j]);
+            const normal = a.u.map((v, j) => run * v + slope * a.r[j]);
+            for (let z = -24; z <= 42; z += 22) {
+              addBox(stage, at(12.1, 12.18, z), [13.07, 0.36, 0.41], TRIM, [along, normal, a.t]);
+              addBox(stage, at(12.68, 11.54, z), [0.35, 1.11, 0.35], PALE, b);
+            }
+            // The end wall looks toward the park entrance below the vault.
+            addBox(stage, at(0, 6.32, 46.08), [25.4, 7.6, 0.38], GLASS, b);
+            for (let i = -3; i <= 3; i++)
+              addBox(stage, at(4.06 * i, 6.44, 46.42), [0.41, 8.06, 0.86], TRIM, b);
+            addBox(stage, at(0, 10.41, 47.05), [26.5, 0.47, 2.57], PALE_D, b);
+            // Fanlight at the pool end, below the crown of the barrel.
+            // Stepped panes are set just clear of the circular end cap.
+            const AQUA = [0.14, 0.48, 0.58];
+            for (let pane = -2; pane <= 2; pane++) {
+              const high = 6.21 - pane * pane * 0.73;
+              addBox(stage, at(pane * 2.48, 11.57 + high / 2, 45.94), [2.21, high, 0.34], AQUA, b);
+            }
+            addBox(stage, at(0, 11.73, 46.28), [15.89, 0.53, 0.89], PALE, b);
+            // A pulled-forward entry box returns the shade towards the lake.
+            addBox(stage, at(18.32, 2.09, 30.12), [3.24, 4.08, 14.34], TRIM, b);
+            addBox(stage, at(19.84, 2.04, 30.12), [0.41, 3.67, 13.26], GLASS, b);
+            for (const z of [24.03, 28.09, 32.15, 36.21])
+              addBox(stage, at(20.06, 2.21, z), [0.31, 4.18, 0.31], PALE, b);
+            addBox(stage, at(19.55, 4.37, 30.12), [5.16, 0.47, 16.5], AQUA, b);
+            addBox(stage, at(21.91, 4.08, 30.12), [0.37, 0.57, 16.47], PALE, b);
             // Entry canopy on slim columns at the near end.
             const ec = vadd(a.c, a.t, 44);
-            addBox(stage, vadd(vadd(ec, a.r, -19), a.u, 4.6), [10, 0.5, 20], TRIM, b);
+            addBox(stage, vadd(vadd(ec, a.r, -18.4), a.u, 4.6), [9, 0.5, 19.8], TRIM, b);
             for (const t of [-8, 0, 8]) {
-              addCyl(stage, vadd(vadd(ec, a.r, -23), a.t, t), 0.24, 4.6, PALE_D, 6, b);
+              addCyl(stage, vadd(vadd(ec, a.r, -22.5), a.t, t), 0.24, 4.6, PALE_D, 4, b);
             }
-          }, { required: true });
+          };
+          modelGroup("albert-msac", {
+            center: vadd(a.c, a.u, 10), size: [46, 24, 108], basis: b,
+          }, emitHall, { required: true });
         }
       }
 
@@ -117,9 +169,9 @@
           basis: b,
         }, (stage) => {
           stage._mat = MAT.CONCRETE;
-          seat.cyl(stage, c, 6 * scale, 0.7, [0.82, 0.84, 0.86], 18, b);
+          seat.cyl(stage, c, 6 * scale, 0.7, [0.82, 0.84, 0.86], 14, b);
           stage._mat = 0;
-          addCyl(stage, vadd(c, p.u, 0.7), 5.2 * scale, 0.35, [0.24, 0.50, 0.66], 18, b);
+          addCyl(stage, vadd(c, p.u, 0.7), 5.2 * scale, 0.35, [0.24, 0.50, 0.66], 14, b);
           addCone(stage, vadd(c, p.u, 1.0), 1.7 * scale, 11 * scale, JET, 10, b);
           addCone(stage, vadd(c, p.u, 8.5 * scale), 0.9 * scale, 7 * scale, JET, 8, b);
           addCone(stage, vadd(c, p.u, 13.5 * scale), 0.4 * scale, 4 * scale, JET, 6, b);
@@ -129,9 +181,10 @@
             addCone(stage, vadd(off, p.u, 0.9), 0.55 * scale,
                     (4.5 + (i % 2) * 1.5) * scale, JET, 6, b);
           }
+          // Match the concentric ripples to the basin facets at lake distance.
           for (const rr of [9, 12.5, 16]) {
             addFrustum(stage, vadd(c, p.u, 0.35), rr * scale, (rr + 0.5) * scale, 0.14,
-                       [0.32, 0.54, 0.68], 22, b);
+                       [0.32, 0.54, 0.68], 14, b);
           }
         }, { required: true });
       };
@@ -388,17 +441,23 @@
         if (!onTrack(a.c[0], a.c[2], 10)) {
           const STEEL = [0.66, 0.68, 0.72], WHITE = [0.92, 0.92, 0.93];
           const McL = [0.92, 0.55, 0.12];   // papaya fascia nod — decorative only
-          modelGroup("albert-piastri-stand", {
-            center: vadd(a.c, a.u, 6.5), size: [16, 14, len + 6], basis: b,
-          }, (stage) => {
+          const emitStand = (stage) => {
             // Rows rise away from the track: offset = side * back (crowdBank idiom).
             stage._mat = MAT.CONCRETE;
             seat.box(stage, a.c, [12, 0.4, len + 2], [0.50, 0.51, 0.54], b);
+            const at = (back, y) => vadd(vadd(a.c, a.r, side * back), a.u, y);
+            const DARK = [0.27, 0.31, 0.37];
+            // Two open aisles between the existing crowd clusters.
+            const banks = [[-23.25, 17.5], [0, 24.2], [23.25, 17.5]];
             for (let t = 0; t < rows; t++) {
               const back = 1.2 + t * 1.35, y = 0.55 + t * 1.15;
               const foot = vadd(vadd(a.c, a.r, side * back), a.u, y);
-              stage._mat = MAT.METAL;
-              seat.box(stage, foot, [1.3, 0.16, len], STEEL, b);
+              for (const [z, width] of banks) {
+                stage._mat = MAT.CONCRETE;
+                // Cast the tread and riser together, retaining all three banks.
+                seat.box(stage, vadd(at(back, 0.37), a.t, z), [1.35, y - 0.21, width],
+                         t >= 2 ? [0.72, 0.19, 0.16] : STEEL, b);
+              }
               stage._mat = MAT.FABRIC;
               // Sparse crowd clumps — not one box per seat (vertex budget).
               const cnt = Math.min(10, Math.floor(len / 6));
@@ -412,18 +471,62 @@
                           [0.90, 0.90, 0.88]][Math.floor(h2 * 97) % 4], b);
               }
             }
-            // Rear shell + cantilever shade (further from track = side * back).
+            // Only the rear premium rows have shade. The steel uprights
+            // spring from the front of their deck (Oversteer48, 2026).
             stage._mat = MAT.CONCRETE;
-            addBox(stage, vadd(vadd(a.c, a.r, side * 8.2), a.u, 5.5),
-                   [3.5, 11, len - 2], WHITE, b);
+            seat.box(stage, at(7.1, 0), [1.5, 10.95, len - 2], WHITE, b);
             stage._mat = MAT.METAL;
-            addBox(stage, vadd(vadd(a.c, a.r, side * 4.0), a.u, 11.2),
-                   [12, 0.45, len + 2], STEEL, b);
-            // Trackside fascia
-            addBox(stage, vadd(vadd(a.c, a.r, side * 0.4), a.u, 1.4),
-                   [0.18, 2.2, len], McL, b);
+            for (let j = 0; j <= 4; j++) {
+              const z = (j - 2) * 15.5;
+              seat.box(stage, vadd(at(3.4, 2.98), a.t, z), [0.32, 8.5, 0.32], DARK, b);
+              // Deep steel knees tie the leading edge to the rear wall.
+              const d = Math.hypot(3.1, 2.5);
+              const knee = a.r.map((v, i) => (3.1 * v + 2.5 * a.u[i]) / d);
+              const normal = a.u.map((v, i) => (3.1 * v - 2.5 * a.r[i]) / d);
+              addBox(stage, vadd(at(4.95, 10), a.t, z), [d, 0.38, 0.46], DARK, [knee, normal, a.t]);
+              for (const sign of [-1, 1]) {
+                if ((j === 0 && sign < 0) || (j === 4 && sign > 0)) continue;
+                const brace = a.t.map((v, i) => 0.8 * v + sign * 0.6 * a.u[i]);
+                const top = a.u.map((v, i) => 0.8 * v - sign * 0.6 * a.t[i]);
+                addBox(stage, vadd(at(3.4, 10.06), a.t, z + sign * 1.8),
+                       [0.24, 0.3, 4.5], DARK, [a.r, top, brace]);
+              }
+            }
+            // Canopy rises toward the track. Shallow white valance at the lip.
+            const c = Math.cos(0.14), s = Math.sin(0.14);
+            const across = a.r.map((v, i) => c * v + s * a.u[i]);
+            const up = a.u.map((v, i) => c * v - s * a.r[i]);
+            addBox(stage, at(5.5, 11.22), [4.9, 0.32, len + 2], WHITE, [across, up, a.t]);
+            addBox(stage, at(3.08, 11.35), [0.18, 0.6, len + 2.1], STEEL, b);
+            // Break the fascia at the stairs. Sixteen treads rise from the
+            // plinth to the back deck, with a continuous rail on each side.
+            for (const [z, width] of banks) {
+              seat.box(stage, vadd(at(0.4, 0.38), a.t, z), [0.2, 1.05, width], McL, b);
+            }
+            const run = 5.8, rise = 3.76, rail = Math.hypot(run, rise);
+            const along = a.r.map((v, i) => (run * v - rise * a.u[i]) / rail);
+            const upright = a.u.map((v, i) => (run * v + rise * a.r[i]) / rail);
+            for (const z of [-13.3, 13.3]) {
+              stage._mat = MAT.CONCRETE;
+              for (let i = 1; i <= 16; i++) {
+                const p = vadd(at((i - 0.5) * run / 16, 0.39), a.t, z);
+                seat.box(stage, p, [run / 16, 0.01 + rise * i / 16, 2.36], WHITE, b);
+              }
+              stage._mat = MAT.METAL;
+              for (const edge of [z - 1.05, z + 1.05]) {
+                for (const i of [1, 8, 16]) {
+                  const p = vadd(at((i - 0.5) * run / 16, 0.36 + rise * i / 16), a.t, edge);
+                  seat.box(stage, p, [0.14, 1.05, 0.14], DARK, b);
+                }
+                addBox(stage, vadd(at(run / 2, 1.5 + rise / 2), a.t, edge),
+                       [rail, 0.16, 0.17], McL, [along, upright, a.t]);
+              }
+            }
             stage._mat = 0;
-          }, { required: true });
+          };
+          modelGroup("albert-piastri-stand", {
+            center: vadd(a.c, a.u, 6.5), size: [16, 14, len + 6], basis: b,
+          }, emitStand, { required: true });
         }
       }
       // Fangio — same outside main-straight bank, on the pit straight ~185 m
