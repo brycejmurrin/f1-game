@@ -304,19 +304,19 @@ ${GLXChunks.ignoise}
 float matBumpHeight(int mid, vec2 uv) {
   float hc = uv.x, y = uv.y;
   if (mid == 1) {          // CONCRETE: fine aggregate + a shallow form-seam groove
-    float seam = smoothstep(0.05, 0.0, abs(fract(y / 1.25) - 0.5) - 0.46);
+    float seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(y / 1.25) - 0.5) - 0.46);
     return vnoise(uv * 6.0) * 0.6 - seam * 0.5;
   } else if (mid == 2) {   // BRICK: bricks proud, mortar recessed
     float ch = 0.20, bl = 0.42, mort = 0.06;
     float row = floor(y / ch), off = mod(row, 2.0) * 0.5 * bl;
     float bx = fract((hc + off) / bl), by = fract(y / ch);
-    float joint = max(smoothstep(mort, 0.0, min(bx, 1.0 - bx) * bl),
-                      smoothstep(mort, 0.0, min(by, 1.0 - by) * ch));
+    float joint = max(1.0 - smoothstep(0.0, mort, min(bx, 1.0 - bx) * bl),
+                      1.0 - smoothstep(0.0, mort, min(by, 1.0 - by) * ch));
     return (1.0 - joint) * 0.5 + vnoise(vec2(floor((hc + off) / bl), row) * 4.0) * 0.10;
   } else if (mid == 4) {   // METAL: fine brushed streaks along the vertical axis
     return vnoise(vec2(hc * 55.0, y * 3.0)) * 0.3;
   } else if (mid == 5) {   // WOOD: plank seams recessed + grain ridges along the board
-    float seam = smoothstep(0.05, 0.0, abs(fract(hc / 0.35) - 0.5) - 0.46);
+    float seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(hc / 0.35) - 0.5) - 0.46);
     return (1.0 - seam) * 0.4 + vnoise(vec2(hc * 3.0, y * 22.0)) * 0.16;
   } else if (mid == 6) {   // FOLIAGE: lumpy per-leaf-cluster relief
     return vnoise(uv * 3.2) * 0.5 + vnoise(uv * 11.0) * 0.3;
@@ -498,7 +498,7 @@ void applyMaterial(int mid, inout vec3 albedo, inout float rough, float vd) {
     // once a screen pixel spans more world-units than the seam's fixed 0.05 —
     // otherwise the line strobes between "on/off" as the camera moves (the
     // reported building-texture shimmer).
-    if (wall) albedo *= 1.0 - smoothstep(max(0.05, fwidth(y / 1.25)), 0.0, abs(fract(y / 1.25) - 0.5) - 0.46) * 0.14 * near;
+    if (wall) albedo *= 1.0 - (1.0 - smoothstep(0.0, max(0.05, fwidth(y / 1.25)), abs(fract(y / 1.25) - 0.5) - 0.46)) * 0.14 * near;
     rough = min(1.0, rough + 0.08 * far);
   } else if (mid == 2) {     // BRICK — courses + staggered joints + per-brick tint
     float ch = 0.20, bl = 0.42, mort = 0.06;
@@ -509,8 +509,8 @@ void applyMaterial(int mid, inout vec3 albedo, inout float rough, float vd) {
     // so the AA width is the raw per-pixel footprint of hc/y — see the seam
     // note above for why this must scale with distance/viewing angle.
     float mortAA = max(mort, max(fwidth(hc), fwidth(y)));
-    float joint = max(smoothstep(mortAA, 0.0, min(bx, 1.0 - bx) * bl),
-                      smoothstep(mortAA, 0.0, min(by, 1.0 - by) * ch));
+    float joint = max(1.0 - smoothstep(0.0, mortAA, min(bx, 1.0 - bx) * bl),
+                      1.0 - smoothstep(0.0, mortAA, min(by, 1.0 - by) * ch));
     float bh = vnoise(vec2(floor((hc + off) / bl), row) * 1.3);
     vec3 brick = albedo * (0.82 + bh * 0.42) * vec3(1.06, 0.99, 0.92);
     vec3 mortar = mix(albedo, vec3(0.60, 0.58, 0.55), 0.6);
@@ -524,8 +524,8 @@ void applyMaterial(int mid, inout vec3 albedo, inout float rough, float vd) {
     // AA width must be fwidth() of the pre-fract NORMALIZED coordinate, not the
     // raw world-space one.
     float mullAA = max(mull, max(fwidth(hc / pw), fwidth(y / ph)));
-    float bar = max(smoothstep(mullAA, 0.0, min(gx, 1.0 - gx)),
-                    smoothstep(mullAA, 0.0, min(gy, 1.0 - gy)));
+    float bar = max(1.0 - smoothstep(0.0, mullAA, min(gx, 1.0 - gx)),
+                    1.0 - smoothstep(0.0, mullAA, min(gy, 1.0 - gy)));
     albedo *= 1.0 + (vnoise(vec2(floor(hc / pw), floor(y / ph)) * 1.7) - 0.5) * 0.5 * far;
     albedo = mix(albedo, albedo * 0.32, bar * near);
     rough = mix(rough, min(rough, 0.12), near);
@@ -536,7 +536,7 @@ void applyMaterial(int mid, inout vec3 albedo, inout float rough, float vd) {
   } else if (mid == 5) {     // WOOD — grain lines + plank seams
     if (near > 0.0) albedo *= 1.0 + (vnoise(vec2(hc * 3.0, y * 22.0)) - 0.5) * 0.18 * near;
     // Same normalized-space AA correction as glass's mullion grid above.
-    albedo *= 1.0 - smoothstep(max(0.05, fwidth(hc / 0.35)), 0.0, abs(fract(hc / 0.35) - 0.5) - 0.46) * 0.16 * near;
+    albedo *= 1.0 - (1.0 - smoothstep(0.0, max(0.05, fwidth(hc / 0.35)), abs(fract(hc / 0.35) - 0.5) - 0.46)) * 0.16 * near;
   } else if (mid == 6) {     // FOLIAGE — dapple + green variation, breaks flat canopy
     float dN = 0.0;
     if (near > 0.0) dN = vnoise(wp.xz * 9.0);

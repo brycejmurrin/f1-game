@@ -185,8 +185,8 @@ test("applyMaterial: every per-material term with an exactly-zero weight sits in
   assertGated(loadChunks().LIT, "applyMaterial", [
     ["svnoise(vec2<f32>(hc, y) * 6.0)", "near > 0.0"],            // mid 1 fine grain
     ["abs(fract(y / 1.25) - 0.5) - 0.46", "near > 0.0"],           // mid 1 wall course line
-    ["smoothstep(mortAA, 0.0, min(bx", "near > 0.0"],              // mid 2 mortar joint (mix t == 0)
-    ["smoothstep(mullAA, 0.0, min(gx", "near > 0.0"],              // mid 3 mullion bar
+    ["smoothstep(0.0, mortAA, min(bx", "near > 0.0"],              // mid 2 mortar joint (mix t == 0)
+    ["smoothstep(0.0, mullAA, min(gx", "near > 0.0"],              // mid 3 mullion bar
     ["mix(rough, min(rough, 0.12), near)", "near > 0.0"],          // mid 3 glass gloss (mix t == 0)
     ["svnoise(vec2<f32>(hc * 40.0, y * 2.0))", "brushFade > 0.0"], // mid 4 brushed metal
     ["svnoise(vec2<f32>(hc * 3.0, y * 22.0))", "near > 0.0"],      // mid 5 grain

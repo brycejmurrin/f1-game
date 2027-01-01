@@ -240,7 +240,7 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
       let V = S - P;
       let len = length(V);
       let ndv = max(dot(N, V / max(len, 1e-4)) - 0.10, 0.0);
-      let range = smoothstep(radius, radius * 0.4, len);
+      let range = 1.0 - smoothstep(radius * 0.4, max(radius, 1e-4), len);
       occ = occ + ndv * range;
     }
   }
