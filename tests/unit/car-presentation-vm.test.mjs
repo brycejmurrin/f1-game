@@ -26,6 +26,9 @@ import vm from "node:vm";
 import { carDrawVm, WORKS } from "../helpers/car-draw-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { createRequire } from "node:module";
+
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 test("the far body and its wheels change detail together through distance and zoom", () => {
   const v = carDrawVm();
@@ -1485,4 +1488,27 @@ test("a rival of the player's class casts that class's shadow; another class and
   assert.equal(v.carDraw.teamMesh(b.team, b, true).kind, "sh");
   race = null;
   assert.equal(v.carDraw.teamMesh(a.team, a, true).kind, "sh");
+});
+
+// #16450 m1: the tests above hand CarDraw their own class grid. This one boots js/game.js, which must hand over its own.
+test("the real game draws every rival of a class race with its class model", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  const G = game.G, cam = G.setupCam, prev = cam.raceModel;
+  const drawn = new Set(), none = () => null;
+  const model = { id: "F2", draw: (_gfx, c) => { drawn.add(c); }, shadow: none, occupy: none };
+  const grid = { release() {}, get: () => null, model: () => model, finish() {}, report() {}, lap() {}, hud() {} };
+  let grids = 0;
+  try {
+    const { handling } = await import("../../car-studio/handling.mjs");
+    cam.raceModel = () => ({ ...model, drive: handling.F2, series: { start: () => (grids++, grid), key: () => "f2" } });
+    await game.race("monza");
+    assert.equal(grids, 1, "the race built one class grid");
+    // The field on the road ahead, in the camera's view: a car out of frame is never drawn.
+    const p = G.player, rivals = G.cars.filter((c) => !c.isPlayer);
+    rivals.forEach((c, i) => { c.s = (p.s + 12 + i * 6) % G.track.total; c.prog = p.prog + 12 + i * 6; c.x = i % 2 ? 2 : -2; });
+    game.step(1);
+    game.pumpFrame(); game.pumpFrame();   // the second frame culls by the settled camera
+    assert.equal(rivals.length, 21);
+    assert.equal(rivals.filter((c) => !drawn.has(c)).map((c) => c.code).join(" "), "", "rivals not drawn with the class model");
+  } finally { cam.raceModel = prev; game.close(); }
 });
