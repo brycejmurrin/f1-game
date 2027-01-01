@@ -84,7 +84,11 @@ const DataTelemetryContext = (function () {
     const start = DataTelemetryModel.lapStartMs(tel.lap), end = start + tel.lap.lapDuration * 1000;
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return Promise.reject(new Error("Lap timing unavailable"));
     const session = { session_key: tel.sessionKey }, driver = { ...session, driver_number: tel.d.num };
-    const ttl = Date.now() - end > 21600000 ? 604800000 : 60000;
+    // Cap TTL at time since lap end + 6 h (sessionTtl rule in api.js): an entry
+    // written before that freeze is not served for a week just because read time
+    // crossed the 6 h line (#16313).
+    const sinceFrozen = Date.now() - (end + 21600000);
+    const ttl = Math.max(60000, Math.min(604800000, sinceFrozen));
     const window = { ...session, "date>": new Date(start - 1500).toISOString(), "date<": new Date(end + 1500).toISOString() };
     const requests = {
       laps: query("laps", driver, ttl), stints: query("stints", driver, ttl), pits: query("pit", driver, ttl),
