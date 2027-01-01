@@ -928,6 +928,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     const fx = null, vizMat = null, softGpu = () => SOFT, softwareGL = SOFT, softContent = () => false;
     const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {};
+    const probeDraws = [], drawWarmProbes = (tg) => { probeDraws.push({ tg, mrt: renderer.getMRT() }); return tg ? 1 : 0; };   // tlx-warmprobe.js
     const coWarms = [], _coWarm = async (front = false) => { coWarms.push({ front, tg: renderer.getRenderTarget(), mrt: renderer.getMRT() }); };
     const warmPlusOn = () => true, casterWarmOn = warmPlusOn, wantMirrorWarm = () => true, softOutRT = () => null, baySmooth = () => false;
     const I = new THREE.Matrix4().toArray();
@@ -940,7 +941,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     ${tslice("      function _mirWarmSwap() {", "      function _showInstanced(rec, order) {")}
     ${tslice("      let _ssrMrt = null, _ssrMrtV = null;", "      let _poolNow = ")}
     ${tslice("      // A-W1 (perf hunt 4): THE DRAW WARM.", "      const ENV_PROBE_TRIES")}
-    return { startProgramWarm, coWarms, pending: () => _warmPending, stages: _warmStages, history: _warmHistory, mrtNode: _ssrMrtNode, mirRT: () => mirRT };`);
+    return { startProgramWarm, coWarms, probeDraws, pending: () => _warmPending, stages: _warmStages, history: _warmHistory, mrtNode: _ssrMrtNode, mirRT: () => mirRT };`);
   const W1 = mk(THREE, TSL, renderer, scene, camera, lit, post, shadowSys, latchLs, latchBox.TLXUtil,
     globalThis.Log, soft, noEnv);
   const calls = [];
@@ -1002,8 +1003,9 @@ test("A-W1: the warm's last stage DRAWS the scene, the post chain, the mirror an
   }
   assert.equal(h.renderer.getRenderTarget(), target0, "target restored");
   assert.equal(h.renderer.getMRT(), mrt0, "MRT restored");
+  assert.deepEqual(h.W1.probeDraws.map((p) => [p.tg === sceneRT, p.mrt === h.W1.mrtNode()]), [[true, true]], "the compiled probes, once, into the scene target under its MRT (#16427)");
   const d = h.W1.stages.drawn;
-  assert.equal(d.scene, 1); assert.equal(d.mirror, 1); assert.ok(d.post >= 3); assert.ok(d.casts >= 1);
+  assert.equal(d.probes, 1); assert.equal(d.scene, 1); assert.equal(d.mirror, 1); assert.ok(d.post >= 3); assert.ok(d.casts >= 1);
   assert.equal(typeof h.W1.stages.draw, "number", "memState().warm.draw: the stage's ms, GPU settle included");
   assert.ok(h.fg.counts.fenceSync >= 1 && h.fg.counts.clientWaitSync >= 1, "WebGL2 waited on a fence for the GPU to settle");
 });
@@ -1013,6 +1015,7 @@ test("A-W1: off on a software adapter (unset knob), forced on by apex26.tlxDrawW
   await soft.warm();
   assert.equal(soft.calls.length, 0, "SwiftShader CI pays nothing");
   assert.equal(soft.W1.stages.draw, null);
+  assert.deepEqual(soft.W1.probeDraws.map((p) => p.tg), [null], "the probes are forgotten, not drawn");
   const forced = await warmRig(t, { soft: true, ls: { "apex26.tlxDrawWarm": "1" } });
   await forced.warm();
   assert.ok(forced.calls.length > 3, "=1 draws on any adapter (the A/B handle)");
