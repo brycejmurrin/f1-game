@@ -224,7 +224,7 @@ const GAP_DROP_AT  = { narrow: 550, wide: 800 };
 // the notch, the live gap string or the chip's own padding — all three of
 // which decide whether the strip actually fits — so the measurement wins
 // wherever there is one.
-let _gapTight = null, _gapDrop = null;
+let _gapTight = null, _gapDrop = null, _gapsOff = false;   // _gapsOff: GAPS was hidden on the last tick
 // [short, long] intrinsic width of `.hud-gaps`, each learned the tick it is on
 // screen. fitHud needs BOTH to answer its two questions without feeding its own
 // output back in — see the rung comment there.
@@ -842,6 +842,42 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     : hT("hud.aero.corner", null, "Active aero manual, Corner Mode"));
 }
 
+/** The two gap chips. Hidden, only gapForm's root attributes run: the texts stand still, and so does the fit key's gapLen. */
+function paintGaps(player, timeTrial) {
+  // In a time trial too: its DROP attribute lives on <html> and outlives the session.
+  const gap = gapForm();
+  if (_gapsOff) return;
+  if (timeTrial) {
+    // ONE DELTA (Bryce 2026-12-17): the DELTA tile reads the ghost (or this session's best) and REC
+    // sits in the POS plate, so this plate keeps the lap just driven and names a rival's ghost.
+    hText(els.gapA, player.lastLap ? "LAST " + G.fmtTime(player.lastLap) : "");
+    hText(els.gapB, GhostShare.hasGuest() ? "vs RIVAL GHOST" : "");
+  } else {
+    // gaps — reuse the module-scope prog-sorted field from the update loop.
+    // rank is that array's 1-based position, refreshed every step; the identity
+    // check catches the stale case (e.g. player retired) and falls back.
+    const ranked = G.ranked;
+    let i = (player.rank || 0) - 1;
+    if (ranked[i] !== player) i = ranked.indexOf(player);
+    const a = i > 0 ? ranked[i - 1] : null, b = i >= 0 ? ranked[i + 1] : null;
+    // Divisor floor as a fraction of the speed envelope, not a raw m/s
+    // literal: PACE scales real speeds, so an absolute floor swallowed most
+    // of the envelope at low OVERALL SPEED and understated slow-corner gaps.
+    // 0.26 × vTop ≈ 25 m/s at default pace.
+    const vFloor = Math.max(player.speed, G.vTop() * 0.26);
+    hText(els.gapA, a ? gapText(0, gap, "▲", a, a.prog - player.prog, vFloor) : "");
+    const plainB = b ? gapText(1, gap, "▼", b, player.prog - b.prog, vFloor) : "", pen = _ro && sessionOf(timeTrial) === "race" ? _ro.penaltyRow(player, b, _gapSm[1], G.track, plainB, gap === _gapFormShort, G.vTop() * 0.26) : null; hText(els.gapB, pen ? pen.text : plainB); hData(els.gapB, "pen", pen && pen.state || null);   // a time penalty owed, counted against this car
+    // WHO: the neighbour's team colour as the chip's left bar (css/hud.css).
+    hStyle(els.gapA, "--gap-team", a ? teamCss(a) : "");
+    hData(els.gapA, "tow", a && (player.towing || 0) > 0.5 ? "1" : null);   // in the tow
+    hStyle(els.gapB, "--gap-team", b ? teamCss(b) : "");
+    // THE RIVALS' WINDOWS: "P12" when the neighbour's planned stop is within
+    // three laps, "IN" while it is stopping (PitLane.windowOf) — a suffix the
+    // sheet paints as ::after, so gapForm's learned spellings stay whole.
+    hData(els.gapA, "pit", a && G.pits?.windowOf?.(a) || null); hData(els.gapB, "pit", b && G.pits?.windowOf?.(b) || null);
+  }
+}
+
 function updateHud(force, dtMs) {
   if (!(Number.isFinite(dtMs) && dtMs > 0)) dtMs = 16.7;   // forced refreshes and the first frame: one nominal frame
   const player = G.player, cars = G.cars, timeTrial = G.timeTrial;
@@ -907,6 +943,10 @@ function updateHud(force, dtMs) {
   if (!tick) return;
   els.pos?.parentElement?.toggleAttribute?.("data-timing-trial", !!timeTrial);
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
+  const gapsBack = _gapsOff;
+  _gapsOff = !!_hudVis.hideGaps && !document.body.hasAttribute?.("data-hud-arrange");   // ARRANGE HUD shows it as a ghost
+  // Back on: the fit measures its text, so write today's first. The smoother last saw the old visible gap.
+  if (gapsBack && !_gapsOff) { _gapWho.fill(null); paintGaps(player, timeTrial); gapsEmptySync(); }
   fitHud();                    // below the throttle: this reads layout, per TICK not per frame
   syncAlong();
   // A retirement has no race position left to hold — `rank` is whatever it was
@@ -944,8 +984,8 @@ function updateHud(force, dtMs) {
   _holdPrev = player.lastLap;
   if (_holdOn && !(player.lapTime < 3)) _holdOn = false;
   // LAP 0 (grid to line) is off the lap clock, as for DELTA and every recorded lap: TIME reads 0, not a run-up that rewinds (#5678).
-  hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && lapN < 1 ? 0 : player.lapTime));
-  hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null);
+  if (hudShown("time")) { hText(els.time, G.fmtTime(_holdOn ? player.lastLap : sess === "race" && lapN < 1 ? 0 : player.lapTime));
+    hData(els.time, "hold", _holdOn ? (player.lastLap <= player.best ? "pb" : "lap") : null); }
   if (player.best !== _bestIn) { _bestIn = player.best; hText(els.best, isFinite(player.best) ? G.fmtTime(player.best) : "-"); }
   // ENERGY as a number and a state, not only a bar length: MJ (the 2026 rule's
   // unit, the OVERTAKE chip's too) and deploy/harvest (js/ui/hud-readouts.js).
@@ -1050,46 +1090,7 @@ function updateHud(force, dtMs) {
       }
     }
   } else showCue(false);
-  if (timeTrial) {
-    // The DROP rule (gapForm) runs here too. The attribute it maintains lives
-    // on <html> and outlives the session, so a race on a narrow phone left the
-    // widget dropped for the time trial that followed, and a time trial on its
-    // own never dropped it — although GHOST +0.123s is the LONGEST spelling the
-    // slot ever holds. The format it returns is a race concern (no gaps here).
-    gapForm();
-    // ONE DELTA (Bryce 2026-12-17): the DELTA tile reads the ghost (or this session's best) and REC
-    // sits in the POS plate, so this plate keeps the lap just driven and names a rival's ghost.
-    hText(els.gapA, player.lastLap ? "LAST " + G.fmtTime(player.lastLap) : "");
-    hText(els.gapB, GhostShare.hasGuest() ? "vs RIVAL GHOST" : "");
-  } else {
-    // gaps — reuse the module-scope prog-sorted field from the update loop.
-    // rank is that array's 1-based position, refreshed every step; the identity
-    // check catches the stale case (e.g. player retired) and falls back.
-    const ranked = G.ranked;
-    let i = (player.rank || 0) - 1;
-    if (ranked[i] !== player) i = ranked.indexOf(player);
-    const a = i > 0 ? ranked[i - 1] : null, b = i >= 0 ? ranked[i + 1] : null;
-    const gap = gapForm();
-    // Divisor floor as a fraction of the speed envelope, not a raw m/s
-    // literal: PACE scales real speeds, so an absolute floor swallowed most
-    // of the envelope at low OVERALL SPEED and understated slow-corner gaps.
-    // 0.26 × vTop ≈ 25 m/s at default pace.
-    const vFloor = Math.max(player.speed, G.vTop() * 0.26);
-    hText(els.gapA, a ? gapText(0, gap, "▲", a, a.prog - player.prog, vFloor) : "");
-    const plainB = b ? gapText(1, gap, "▼", b, player.prog - b.prog, vFloor) : "", pen = _ro && sessionOf(timeTrial) === "race" ? _ro.penaltyRow(player, b, _gapSm[1], G.track, plainB, gap === _gapFormShort, G.vTop() * 0.26) : null; hText(els.gapB, pen ? pen.text : plainB); hData(els.gapB, "pen", pen && pen.state || null);   // a time penalty owed, counted against this car
-    // WHO: the neighbour's team colour as the chip's left bar (css/hud.css).
-    hStyle(els.gapA, "--gap-team", a ? teamCss(a) : "");
-    hData(els.gapA, "tow", a && (player.towing || 0) > 0.5 ? "1" : null);   // in the tow
-    hStyle(els.gapB, "--gap-team", b ? teamCss(b) : "");
-    // THE RIVALS' WINDOWS: "P12" when the neighbour's planned stop is within
-    // three laps, "IN" while it is stopping (PitLane.windowOf) — a suffix the
-    // sheet paints as ::after, so gapForm's learned spellings stay whole.
-    const win = (el, o) => {
-      const w = o && G.pits && G.pits.windowOf ? G.pits.windowOf(o) : "";
-      if (w) { if (el.dataset.pit !== w) el.dataset.pit = w; } else if (el.dataset.pit != null) delete el.dataset.pit;
-    };
-    win(els.gapA, a); win(els.gapB, b);
-  }
+  paintGaps(player, timeTrial);
   hData(els.gapA, "ghost", null);
   gapsEmptySync();
   // THE LANE IS STALE UNTIL THE STRINGS LAND. fitHud (above) clips #announce
@@ -1102,7 +1103,7 @@ function updateHud(force, dtMs) {
   // Lane re-pick can clear data-lane-collapsed; re-assert painted clearance
   // over SPEED/GEAR (phoneL broadcast @150%).
   radioPaintedCollapseTick(document.documentElement, force);
-  if (_sec) _sec.paintDelta(player);
+  if (_sec) _sec.paintDelta(player, hudShown("delta"));
   dep.HudRelative?.tick?.(G, player);
   dep.HudStrategy?.tick?.(G, player, pitReadouts);
   // Sector split display (top-right): HudReadouts.sectors paints the cached rows (#6500).
@@ -1201,9 +1202,7 @@ function resetRace() {
   // the pit-window suffix — and neither branch clears the other's. The write
   // cache then kept the stale tint/bar until something rewrote it.
   for (const el of [els.gapA, els.gapB]) {
-    if (!el) continue;
-    hStyle(el, "color", ""); hStyle(el, "--gap-team", ""); hData(el, "tow", null); hData(el, "pen", null);
-    if (el.dataset && el.dataset.pit != null) delete el.dataset.pit;
+    hStyle(el, "color", ""); hStyle(el, "--gap-team", ""); hData(el, "tow", null); hData(el, "pen", null); hData(el, "pit", null);
   }
   if (_trace) _trace.reset();
   if (_speak) _speak.reset();
