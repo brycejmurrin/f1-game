@@ -1548,7 +1548,7 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view]:has(> .ew-tools[open]) :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) { flex-basis: 0; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   & > .sheet-foot { background: var(--plate); }
-  /* #16352 visual-studio compact: static DONE in flow. Rows keep a 3-slider floor so
+  /* #16352 visual-studio compact: static DONE in flow. Rows keep a 4-tap floor so
      FOG WARM / COOL stays painted above DONE at atmosphere scroll top. */
   &#lighting-inner[data-editor-view="edit"],
   &#camtune-inner[data-editor-view="edit"] {
@@ -1609,8 +1609,9 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
    drop to 0 and --dock-pb carries the EDIT sheet's painted height (zoom-neutral), so the transport, the photo pad
    (css/hud.css) and the HOLD card (css/loading.css) sit above it. Compact-rail overrides need data-rail="on", which a
    portrait window never sets (:where() keeps css-has-scope). #freecam stays a right rail.
-   Lighting/camera EDIT uses 54svh (#16352): 46svh left #lt-rows ~141 painted px, short of the first three ATMOSPHERE
-   rows (~205 px), so FOG WARM sat under DONE. Flyby/garage keep 46svh. */
+   Lighting/camera EDIT stays 46svh (#16352 / hud-layout): a 54svh sheet left too little
+   room above it for the free-camera bar at UI SIZE 150. FOG WARM clears DONE from the
+   static foot, the 4-tap row floor, and hiding .ew-note. */
 @media (orientation: portrait) {
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] {
     top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: none; border-radius: var(--r-md) var(--r-md) 0 0;
@@ -1619,15 +1620,11 @@ body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex:
     padding-right: calc(var(--gap) * 1.5 + var(--sar) / var(--sheet-eff-scale, var(--ui-scale)));
     padding-bottom: calc(var(--gap) * 7 / 6 + var(--sab) / var(--sheet-eff-scale, var(--ui-scale)));
   }
-  :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] {
-    height: calc(54vh / var(--sheet-eff-scale, var(--ui-scale))); height: calc(54svh / var(--sheet-eff-scale, var(--ui-scale)));
-  }
   :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] .ew-note { display: none; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] { bottom: 0; height: auto; }
   body:has(#ga-transport[data-editing]:not([hidden])) #garrival-inner.editor-workspace[data-editor-view="preview"] { top: calc((var(--sat) + 8px) / var(--sheet-eff-scale, var(--ui-scale))); bottom: auto; }
   body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]) { --dock-w: 0px; --dock-px: 0px; }
   body:is(:root > *):has(> :where(#lighting, #camtune, #flyby, #garrival):not([hidden]) > :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 46vh; --dock-pb: 46svh; }
-  body:is(:root > *):has(> :where(#lighting, #camtune):not([hidden]) > :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"]) { --dock-pb: 54vh; --dock-pb: 54svh; }
   /* #16352: portrait workspace uses data-density normal; sticky reserve + short rows put FOG WARM under DONE. */
   :is(#lighting-inner, #camtune-inner).editor-workspace[data-editor-view="edit"] > .sheet-foot {
     position: static;
