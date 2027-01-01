@@ -1644,3 +1644,36 @@ test("a lossy season announces UPDATE REQUIRED on entry and SESSION ONLY after a
       "the unknown circuit stays on disk");
   } finally { g.close(); }
 });
+
+test("a double tap on VIEW CHAMPION keeps the champion sheet and the season; a later press goes to the menu (#16381 w2)", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ carMeshes: false });
+  const sb = g.sandbox, realNow = sb.performance.now;
+  try {
+    const { G } = g, store = sb.localStorage;
+    await g.race("monza", "day", "dry", { laps: 1 });
+    G.flow = "season";
+    G.season = sb.SeasonCal.blank();
+    G.season.round = sb.SeasonCal.rounds(G.season) - 1;
+    G.endRace();
+    assert.equal(G.state, "results");
+    assert.ok(store.getItem("apex26.season"), "precondition: the finished season is stored");
+    let skip = 0;
+    sb.performance.now = () => realNow.call(sb.performance) + skip;
+    const tap = () => {   // the VM's dispatchEvent does not honour a stop, so the button's own handler runs by hand
+      const b = G.els.resNext, onclick = b.onclick;
+      const e = { type: "click", isTrusted: true, detail: 1, stopImmediatePropagation() { this.stopped = true; } };
+      b.onclick = null; b.dispatchEvent(e); b.onclick = onclick;
+      if (!e.stopped) onclick.call(b, e);
+    };
+    tap();
+    assert.equal(G.els.results.dataset.resultsView, "champion", "the first tap opens the champion");
+    skip += 150; tap();
+    assert.equal(G.state, "results", "the second tap of a double tap does not leave the sheet");
+    assert.equal(G.els.results.dataset.resultsView, "champion");
+    assert.ok(G.season && store.getItem("apex26.season"), "the season is kept");
+    skip += 400; tap();
+    assert.equal(G.state, "menu", "a later press is MAIN MENU");
+    assert.equal(JSON.parse(store.getItem("apex26.season")), null, "and clears the finished season, as before");
+  } finally { sb.performance.now = realNow; g.close(); }
+});

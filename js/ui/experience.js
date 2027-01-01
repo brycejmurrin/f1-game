@@ -385,7 +385,7 @@ const UiExperience = (function () {
     }
     // Capture: hide the brief BEFORE the other doors' open handlers paint
     // the picker, or Time Trial would inherit PRACTICE from the last visit.
-    for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-season", "mb-career", "mb-continue", "sel-back"]) {
+    for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-weekly", "mb-evening", "mb-season", "mb-career", "mb-continue", "sel-back"]) {
       const b = $(id); if (b) b.addEventListener("click", leavePracticePick, true);
     }
     const context = $("pm-race-context");
