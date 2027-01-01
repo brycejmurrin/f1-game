@@ -3,10 +3,14 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import * as espree from "espree";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { each } from "../../tools/check/vm-filename-lint.mjs";
+import { guardSource } from "../../tools/check/i18n-lint.mjs";
 
 
 function loadI18n(extra = {}) {
@@ -389,4 +393,39 @@ test("an empty translation pool falls back without losing other menu labels", as
   assert.equal(I18n.t("settings.title", null, "SETTINGS"), "EINSTELLUNGEN");
   assert.equal(I18n.t("radio.eng.attack"), "ANGRIFF");
   assert.deepEqual(I18n.raw("title.career"), []);
+});
+
+// #16222 row 9: three UI files wrote English straight to the screen. guardSource sees the DOM sinks; the words these files
+// hand to their own small builders (button(), say(), G.announce()) reach the screen too, so those arguments count as well.
+const UI_BUILDERS = new Set(["action", "button", "node", "say", "announce", "reopen"]);
+for (const rel of ["js/ui/learn-door.js", "js/ui/platform-session.js", "js/ui/screen-arranger.js"]) {
+  test(`${rel} sends its words through I18n.t (#16222)`, () => {
+    const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.deepEqual(guardSource(text, rel).sites.map((s) => `${s.line}: ${s.snippet}`), []);
+    const words = (n) => !n ? [] : n.type === "Literal" ? (/^[A-Z][A-Za-z]{2,}|[A-Za-z]{2,} [A-Za-z]/.test(String(n.value)) ? [n.value] : [])
+      : n.type === "TemplateLiteral" ? n.quasis.map((q) => q.value.cooked).filter((q) => /[A-Za-z]{3,}/.test(q))
+      : n.type === "BinaryExpression" || n.type === "LogicalExpression" ? [...words(n.left), ...words(n.right)]
+      : n.type === "ConditionalExpression" ? [...words(n.consequent), ...words(n.alternate)] : [];   // an I18n.t call stops here
+    const bare = [];
+    each(espree.parse(text, { ecmaVersion: 2022, loc: true, range: true }), (n) => {
+      if (n.type !== "CallExpression") return;
+      const name = n.callee.type === "Identifier" ? n.callee.name : n.callee.property?.name;
+      if (UI_BUILDERS.has(name)) for (const a of n.arguments) bare.push(...words(a).map((w) => `${n.loc.start.line}: ${name}(${w})`));
+    });
+    assert.deepEqual(bare, []);
+  });
+}
+
+test("LEARN's lessons are worded in the language that is active when the door opens (#16222)", () => {
+  const ctx = loadI18n();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/dom.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dom.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/learn-door.js"), "utf8") + ";globalThis.LearnDoor = LearnDoor;", ctx, { filename: absSrc("js/ui/learn-door.js") });
+  ctx.I18n._resetForTest();
+  ctx.I18n._installCatalog("de", { "learn.lesson.aero.title": "Aero-Labor", "learn.title": "LERNEN" });
+  const dom = makeDom();
+  Object.assign(ctx, { document: dom.document, TopModal: { wire() {} }, addEventListener() {} });
+  ctx.LearnDoor.open({ dataset: {} });
+  assert.equal(dom.byId("learn-title").textContent, "LERNEN");
+  assert.match(dom.byId("learn-open-aero").textContent, /^AERO-LABOR…/);
+  assert.match(dom.byId("learn-open-chassis").textContent, /^CHASSIS X-RAY…/, "a missing key keeps its English");
 });

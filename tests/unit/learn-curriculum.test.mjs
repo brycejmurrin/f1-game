@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 // Each fixture is a setup a player can actually select in the sandbox.
 const setups = {
@@ -313,6 +314,7 @@ function loadLearnDoor() {
   const context = {
     document: { createElement: element, body: { append() {} } },
     window: { matchMedia: () => ({ matches: false }) },
+    I18n: i18nStub(),
     DrivingLine: { STRIDE: 8 },
     Tracks: { LIST: [{ id: "bahrain" }, { id: "monza" }] },
     Wind: { level: () => levels.at(-1) ?? "calm", setLevel: v => levels.push(v) },

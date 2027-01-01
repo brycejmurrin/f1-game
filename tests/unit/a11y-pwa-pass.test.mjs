@@ -705,3 +705,21 @@ for (const broken of ["constructor", "postMessage", "close"]) test(`generation c
   assert.equal(await pending, broken === "close");
   assert.equal(appended.length, broken === "close" ? 1 : 0);
 });
+
+// #16222 row 3: a <label> activates its FIRST labelable descendant, and a <button> is one. With the revert button ahead
+// of the range in the label, a tap on "HUD SIZE" pressed `reset`. A label with no control at all names nothing.
+test("no index.html label wraps a button, and every label has a control (#16222)", () => {
+  const html = read("index.html").replace(/<!--[\s\S]*?-->/g, "");
+  const wraps = [], orphans = [];
+  for (const [all, attrs, inner] of html.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/g)) {
+    const name = (/id="([^"]+)"/.exec(all) || [all])[0].slice(0, 60);
+    if (/<button\b/.test(inner)) wraps.push(name);
+    if (!/\sfor="/.test(attrs) && !/<(?:button|input|meter|output|progress|select|textarea)\b/.test(inner)) orphans.push(name);
+  }
+  assert.deepEqual(wraps, []);
+  assert.deepEqual(orphans, []);
+  for (const id of ["pm-hudscale", "pm-btnscale", "pm-btnopacity", "pm-panelopacity"]) {
+    assert.match(html, new RegExp(`<div class="tune-row">[^\\n]*id="${id}-r"[^\\n]*\\n[^\\n]*id="${id}"[^\\n]*aria-label="[^"]+"`), id + " keeps its row and its own name");
+  }
+  assert.match(html, /<span id="cz-finish-lbl">FINISH<\/span>/);
+});

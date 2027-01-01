@@ -23,6 +23,7 @@ import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 
 seedLogGlobal();
 
@@ -2229,7 +2230,7 @@ test("PlatformSession: out of a race (no player) the dash still goes out, so the
   const G = { player: null, paused: false, state: "menu", els: {}, store: {},
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
   let sample;
-  const context = vm.createContext({ G, document: { createElement: () => fakeEl() },
+  const context = vm.createContext({ G, I18n: i18nStub(), document: { createElement: () => fakeEl() },
     PhysicsConsts: { MAX_RPM: 15000, IDLE_RPM: 3000 },
     CamModes: { CAM_MODES: [{ id: "helmet" }] },
     PhonePad: { ...PhonePad, padUrl: () => "https://apex.test/controller.html",
@@ -2368,7 +2369,7 @@ test("PlatformSession: STOP cancels a pending phone load and a fresh attempt own
     if (!options?.owner && options?.persist !== false) savedCamera = i;
   },
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
-  const context = vm.createContext({ G, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "cockpit" }, { id: "chase" }, { id: "helmet" }] },
+  const context = vm.createContext({ G, I18n: i18nStub(), document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "cockpit" }, { id: "chase" }, { id: "helmet" }] },
     ensureNet: () => new Promise((resolve) => loads.push(resolve)),
     PhonePad: { padUrl: () => "https://apex.test/controller.html", host(options) {
       const h = { cancelled: 0, options, cancel() { h.cancelled++; } }; hosts.push(h); return h;
@@ -2671,7 +2672,7 @@ test('PlatformSession MAKE NEW CODE cancels the current owner before replacement
   const nodes = new Map(), hosts = [], order = [];
   const G = { els: {}, store: {}, camMode: 1, announce() {}, setCamMode(i) { this.camMode = i; },
     $(id) { if (!nodes.has(id)) nodes.set(id, fakeEl()); return nodes.get(id); } };
-  const context = vm.createContext({ G, Date, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: 'helmet' }] },
+  const context = vm.createContext({ G, Date, I18n: i18nStub(), document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: 'helmet' }] },
     PhonePad: { padUrl: () => 'https://apex.test/controller.html', host(options) { const id = hosts.length; order.push('host' + id); const h = { options, cancel() { order.push('cancel' + id); options.recovery({ phase: 'cancelled', publicRelay: true }); } }; hosts.push(h); return h; } } });
   loadPairingUI(context);
   vm.runInContext(read('js/ui/platform-session.js'), context, { filename: absSrc("js/ui/platform-session.js") });
@@ -3524,7 +3525,7 @@ test("#5739 row 3: PlatformSession pauses a running SOLO race under the ALLOW ca
   const G = { els: {}, store: {}, camMode: 1, state: "race", paused: false, announce() {}, setCamMode(i) { this.camMode = i; },
     netPlay: { active: () => false },
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
-  const context = vm.createContext({ G, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
+  const context = vm.createContext({ G, I18n: i18nStub(), document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
     ensureNet: () => Promise.resolve(true), starting: false, setPaused: (p, why) => { pauses.push([p, why]); G.paused = p; },
     PhonePad: { padUrl: () => "https://apex.test/controller.html", host(options) { const h = { options, cancel() {} }; hosts.push(h); return h; } },
   });
@@ -3900,7 +3901,7 @@ test("PlatformSession: the desktop's title door PHONE CONTROLLER opens Settings 
   let enter = null;
   const G = { els: {}, store: {}, camMode: 1, announce() {}, setCamMode(i) { this.camMode = i; },
     $(id) { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); } };
-  const context = vm.createContext({ G, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
+  const context = vm.createContext({ G, I18n: i18nStub(), document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
     openSettingsPage: (p) => pages.push(p), setTimeout, SettingsNav: { onEnter: (fn) => { enter = fn; } },
     PhonePad: { padUrl: () => "https://apex.test/controller.html", host(options) { const h = { cancelled: 0, options, cancel() { h.cancelled++; } }; hosts.push(h); return h; } },
   });
