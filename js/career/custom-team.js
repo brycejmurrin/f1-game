@@ -193,7 +193,39 @@ const CustomTeam = (function () {
       applyCustomLogo(loadCustomLogo());
     }
 
-    // done(null, why): refused unread (#13012)
+    const logoFits = (url) => url.length <= SaveMigrate.LIMITS.LOGO_CHARS_MAX;
+    // PNG keeps the alpha. Grain can pass the cap at 384 px, so redraw smaller until it
+    // fits; null when even 1 px does not (#16307).
+    function encodeLogo(img) {
+      const long = Math.max(1, img.width, img.height);
+      for (let side = Math.min(CUSTOM_LOGO_MAX, long); side >= 1; side = Math.floor(side * 0.85)) {
+        const w = Math.max(1, Math.round(img.width * side / long)), h = Math.max(1, Math.round(img.height * side / long));
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        const url = c.toDataURL("image/png");
+        if (logoFits(url)) return url;
+      }
+      return null;
+    }
+
+    // A logo stored before the cap was enforced is refused by every career and garage file:
+    // refit it once. A failure keeps it, and a newer logo wins.
+    function refitStoredLogo() {
+      const old = store.get(CUSTOM_LOGO_KEY, null);
+      if (typeof old !== "string" || logoFits(old)) return;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const url = encodeLogo(img);
+          if (url && store.get(CUSTOM_LOGO_KEY, null) === old) store.set(CUSTOM_LOGO_KEY, url);
+        } catch (_) { /* undecodable: keep what is stored */ }
+      };
+      img.src = old;
+    }
+
+    // done(null, why): refused (#13012)
     function readLogoFile(file, done, current) {
       if (typeof file.size === "number" && file.size > CUSTOM_LOGO_BYTES) return done(null, "LOGO TOO LARGE");
       if (file.type && !/^image\/|^application\/octet-stream$/.test(file.type)) return done(null, "LOGO NOT AN IMAGE");
@@ -203,13 +235,9 @@ const CustomTeam = (function () {
         const img = new Image();
         img.onload = () => {
           if (!current()) return;
-          const sc = Math.min(1, CUSTOM_LOGO_MAX / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * sc)), h = Math.max(1, Math.round(img.height * sc));
-          const c = document.createElement("canvas");
-          c.width = w;
-          c.height = h;
-          c.getContext("2d").drawImage(img, 0, 0, w, h);
-          try { done(c.toDataURL("image/png")); } catch (_) { done(null); }
+          let url;
+          try { url = encodeLogo(img); } catch (_) { return done(null); }
+          done(url, "LOGO TOO LARGE");
         };
         img.onerror = () => done(null); img.src = fr.result;
       };
@@ -490,6 +518,7 @@ const CustomTeam = (function () {
         new MutationObserver(() => { if (box.hidden && logoEdit !== undefined) dropLogoEdit(); }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
       wireStoreSubscribe();
       wireLiveryTexMarkChange();
+      refitStoredLogo();
     }
 
     // The six game.js calls (#7310 R9); every other helper stays internal.

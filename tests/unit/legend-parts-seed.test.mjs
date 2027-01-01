@@ -20,10 +20,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 const P = loadParts();
 
@@ -34,6 +36,7 @@ function boot(sel = { teamIdx: 0, driverIdx: 0 }, over = {}) {
   for (const f of ["js/core/mat4.js", "js/data/legends.js", "js/career/custom-team.js"]) {
     vm.runInContext(readFileSync(new URL(`../../${f}`, import.meta.url), "utf8"), ctx, { filename: absSrc(f) });
   }
+  seedSaveMigrate(ctx);   // LIMITS.LOGO_CHARS_MAX (#16307)
   const Legends = vm.runInContext("Legends", ctx);
   const CustomTeam = vm.runInContext("CustomTeam", ctx);
   const saved = {};
@@ -292,4 +295,64 @@ test("logo uploads cannot outlive CLEAR, a newer upload or foreign replacement",
   const fourth = upload("D"); fourth.onload(); const imageD = images.at(-1);
   b.saved.customLogo = "foreign"; foreign({ foreign: true, key: "customLogo" }); imageD.onload();
   assert.equal(b.saved.customLogo, "foreign");
+});
+
+// #16307. The fake PNG's length follows the canvas area, so only a real shrink can pass the cap.
+function logoBoot(stored, bytesPerPx, floor = 0) {
+  const nodes = new Map(), images = [], sizes = [], said = [];
+  const $ = (id) => { if (!nodes.has(id)) nodes.set(id, { addEventListener(type, fn) { this[type] = fn; }, classList: { remove() {}, add() {} } }); return nodes.get(id); };
+  const b = boot(undefined, { $, announce: (m) => said.push(m) });
+  if (stored) b.saved.customLogo = stored;
+  b.ctx.document.createElement = () => ({ getContext: () => ({ drawImage() {} }), toDataURL(type) {
+    assert.equal(type, "image/png"); sizes.push([this.width, this.height]);
+    return "data:image/png;base64," + "A".repeat(floor + Math.round(this.width * this.height * bytesPerPx)); } });
+  b.ctx.FileReader = class { readAsDataURL(file) { this.result = file.name; this.onload(); } };
+  b.ctx.Image = class { constructor() { images.push(this); this.width = 800; this.height = 400; } };
+  b.ct.init();
+  const upload = (width, height) => { const input = $("cz-logofile"); input.files = [{ name: "x" }]; input.change({ target: input }); const i = images.at(-1); Object.assign(i, { width, height }); i.onload(); };
+  const cap = vm.runInContext("SaveMigrate.LIMITS.LOGO_CHARS_MAX", b.ctx);
+  return { ...b, images, sizes, said, upload, cap };
+}
+// The garage file's own check: what an exported or imported logo must pass.
+const garageAccepts = (b, url) => {
+  const loaded = vm.runInContext('typeof SettingsExport !== "undefined"', b.ctx);
+  if (!loaded) loadJs(b.ctx, "js/ui/settings-export.js");
+  return vm.runInContext("SettingsExport", b.ctx).garageValue("customLogo", url) === url;
+};
+const identityAccepts = (b, url) => {
+  loadJs(b.ctx, "js/career/team-identity.js");
+  return vm.runInContext("CareerTeamIdentity", b.ctx).value("customLogo", url) === url;
+};
+
+test("#16307: a noisy logo is redrawn smaller until My Team career accepts it", () => {
+  const b = logoBoot(null, 786000 / (384 * 384));
+  b.upload(2000, 2000);
+  assert.deepEqual(b.sizes[0], [384, 384], "starts at the full size");
+  assert.ok(b.sizes.length > 1 && b.sizes.length < 6, String(b.sizes));
+  assert.ok(b.saved.customLogo.length <= 400000, String(b.saved.customLogo.length));
+  assert.ok(identityAccepts(b, b.saved.customLogo));
+  assert.ok(garageAccepts(b, b.saved.customLogo), "the garage import takes it too");
+  assert.equal(garageAccepts(b, "data:image/png;base64," + "A".repeat(400000)), false, "and still refuses one over the cap");
+  b.sizes.length = 0; b.upload(800, 400);
+  assert.deepEqual(b.sizes, [[384, 192]], "a logo that fits is encoded once, aspect kept");
+});
+
+test("#16307: a logo that can never fit is refused, and the loop ends", () => {
+  const b = logoBoot(null, 1, 500000);
+  b.upload(384, 384);
+  assert.equal(b.saved.customLogo, undefined);
+  assert.deepEqual(b.said, ["LOGO TOO LARGE"]);
+  assert.deepEqual(b.sizes.at(-1), [1, 1]);
+});
+
+test("#16307: an oversize logo already stored is refitted once at boot; a fitting one is left alone", () => {
+  const big = "data:image/png;base64," + "A".repeat(440000), b = logoBoot(big, 786000 / (384 * 384));
+  assert.equal(b.images.length, 1); assert.equal(b.images[0].src, big);
+  b.images[0].onload();
+  assert.ok(b.saved.customLogo.length <= 400000); assert.ok(identityAccepts(b, b.saved.customLogo));
+  const late = logoBoot(big, 5); late.saved.customLogo = "data:image/png;base64,NEW"; late.images[0].onload();
+  assert.equal(late.saved.customLogo, "data:image/png;base64,NEW", "a newer upload wins");
+  const never = logoBoot(big, 1, 500000); never.images[0].onload();
+  assert.equal(never.saved.customLogo, big, "never deleted");
+  assert.equal(logoBoot("data:image/png;base64,AAAA", 1).images.length, 0);
 });

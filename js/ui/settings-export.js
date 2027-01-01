@@ -670,11 +670,10 @@ function garageValue(k, v) {
   }
   if (k === "customLogo") {
     if (typeof v !== "string") return undefined;
-    // Match custom-team.js upload: canvas longest side CUSTOM_LOGO_MAX (384) →
-    // PNG data URL. Cap bytes generously above a worst-case 384² PNG (~200 KiB
-    // raw → ~270 KiB base64); reject non-image schemes (docs/BUGS.md B8).
+    // custom-team.js redraws an upload until it fits this cap (a grainy 384 px PNG can
+    // reach ~786,000 characters, #16307); reject non-image schemes (docs/BUGS.md B8).
     if (!/^data:image\/(png|jpeg|webp);base64,/.test(v)) return undefined;
-    if (v.length > 400000) return undefined;
+    if (v.length > SaveMigrate.LIMITS.LOGO_CHARS_MAX) return undefined;
     return v;
   }
   if (k === "team" || k === "driver") return Number.isInteger(v) && v >= 0 ? v : undefined;

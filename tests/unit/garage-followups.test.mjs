@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { i18nStub } from '../helpers/i18n-stub.mjs';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { seedStore } from '../helpers/seed-store.mjs';
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -41,6 +42,7 @@ function dirtyExitFixture(from) {
   });
   context.window = context;
   context.Screens ??= screensStub((id) => context.document?.getElementById?.(id) ?? null);   // #7924 m8a
+  context.I18n = i18nStub();   // the money format (#16317)
   const run = path => vm.runInContext(read(path), context, { filename: absSrc(path) });
   for (const path of ['js/core/mat4.js', 'js/physics/consts.js', 'js/car/parts.js', 'js/data/teams.js',
     'js/garage/experience.js', 'js/garage/setup-tune.js', 'js/garage/setup-experiments.js', 'js/car/livery-design.js', 'js/garage/livery-design-editor.js']) run(path);
@@ -182,7 +184,7 @@ test('an unedited garage draft exits in one tap and an old confirmation cannot a
 function tuneFixture() {
   const dom = makeDom(), saved = new Map(), timers = new Map(), writes = { n: 0 };
   let timerId = 0;
-  const context = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), GameStore: { store: {
+  const context = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), GameStore: { store: {
     get: (k, d) => saved.get(k) ?? d, set: (k, v) => { writes.n++; return v === undefined ? saved.delete(k) : saved.set(k, v); },
   } }, setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; }, clearTimeout: (id) => { timers.delete(id); }, PhysicsConsts: { BB_REF: .56, LAT_REF: 20 }, csVisitTunes: new Map(), csTuneExperiments: new Map(),
     $: id => dom.byId(id), csLabel: text => { const n = dom.document.createElement('h3'); n.textContent = text; return n; },
@@ -401,7 +403,7 @@ test('coverage cache remeasures same-sized dock changes and panel identity, but 
 });
 test('deferred garage builds cannot run after hide or clear a newer visit busy state', () => {
   const dom = makeDom(), queue = []; let builds = 0;
-  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), $: id => dom.byId(id), Log: { info() {} },
+  const c = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), $: id => dom.byId(id), Log: { info() {} },
     els: { select: dom.byId('select'), overlay: dom.byId('overlay') }, G: { teamIdx: 0 }, Teams: { LIST: [{ id: 'haas' }] },
     tuneExperiments: { visit() {} }, SetupTune: { get: () => ({ arbF: 5 }) }, csVisitGeneration: 0, csVisitTunes: new Map(), csTuneExperiments: new Map(),
     requestAnimationFrame: cb => queue.push(cb), buildSetup: () => builds++, syncGarageExitChrome() {},
@@ -436,7 +438,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   };
   document.createTextNode = text => { const node = document.createElement('span'); node.textContent = text; return node; };
   const store = { get: (k, d) => k === 'garageTab' ? 'livery' : saved.has(k) ? saved.get(k) : d, set: (k, v) => saved.set(k, v) };
-  const context = vm.createContext({ document, Log: { info() {}, warn() {} }, setTimeout: () => 0, clearTimeout() {},
+  const context = vm.createContext({ I18n: i18nStub(), document, Log: { info() {}, warn() {} }, setTimeout: () => 0, clearTimeout() {},
     GameStore: { store, rgbToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''), hexToRgb: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) }, addEventListener() {}, removeEventListener() {},
     GameAudio: {}, ScrollFade: { refresh() {} }, Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: "aero", floorShape: "floor" }, FINISH_SURFACE: {} },
     LiveryTex: { NUM_FONT_IDS: ['default'], SPONSOR_PACK_IDS: ['default'], SPINE_LOGO_IDS: ['stripe', 'contours'], FILL_SURFACES: [] },
@@ -501,7 +503,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
 test('research-only purchase keeps fitted part and explains the exact cap shortfall', () => {
   const dom = makeDom(), row = dom.document.createElement('button'), main = dom.document.createElement('div');
   let money = 100, unlocked = false, fitted = 'old', allowResearch = true;
-  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 80 }, active: false, locked: true,
+  const c = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 80 }, active: false, locked: true,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100,
     G: { soundOn: false }, $: id => dom.byId(id), reject() {}, researchRefusal: () => '',
     fitCostNow: () => 50, getTeamParts: () => ({ aero: fitted }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
@@ -521,7 +523,7 @@ test('research-only purchase keeps fitted part and explains the exact cap shortf
 test('a refused fit after a charged research redraws the row (#6864 H3)', () => {
   const dom = makeDom(), row = dom.document.createElement('button'), main = dom.document.createElement('div');
   let rebuilds = 0, rejects = 0;
-  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 10 }, active: false, locked: true,
+  const c = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 10 }, active: false, locked: true,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100,
     G: { soundOn: false }, $: id => dom.byId(id), reject: () => { rejects++; },
     getTeamParts: () => ({ aero: 'old' }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
@@ -544,7 +546,7 @@ test('every refused Garage purchase says why under its row (#14657)', () => {
     const row = addRow(); list.appendChild(dom.document.createElement('button'));
     const create = dom.document.createElement;
     dom.document.createElement = tag => Object.assign(create(tag), { scrollIntoView() {} });
-    const c = vm.createContext({ document: dom.document, $: id => dom.byId(id), row, opt: { id: 'new', cost: 80 }, active: false, locked: true,
+    const c = vm.createContext({ document: dom.document, I18n: i18nStub(), $: id => dom.byId(id), row, opt: { id: 'new', cost: 80 }, active: false, locked: true,
       team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100, G: { soundOn: false },
       getTeamParts: () => ({ aero: 'old' }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 30 },
       Career: { research: () => true, freeMoney: () => false, researchCost: () => 90, data: () => ({ money: 60 }) },
@@ -589,7 +591,7 @@ test('research cash advisory uses actual research price and active career, witho
   const Career = { inCareer: () => active, researchCost: () => 57, data: () => { throw Error('saved data is not active authority'); },
     planning: () => { planCalls++; return { cash: price => { askedPrice = price; return { afterPurchase: 43, wages: 60, low: 0, unlimited: false }; } }; },
   };
-  const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), main, Career, opt: { cost: 20 }, locked: true, unlimited: false, cap: 100,
+  const c = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), main, Career, opt: { cost: 20 }, locked: true, unlimited: false, cap: 100,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, fitCostNow: () => 50 });
   const start = sheet.indexOf('    const shortfall = locked && !unlimited'), end = sheet.indexOf('\n\n    const reject', start);
   const run = () => vm.runInContext('{' + sheet.slice(start, end) + '}', c);
@@ -617,7 +619,7 @@ function measuredFixture() {
   const store = { get: (k,d) => saved.has(k) ? structuredClone(saved.get(k)) : d,
     set(k,v) { return this.write(k,v).durable; }, keyRevision: k => revisions.get(k) || 0,
     write(k,v) { saved.set(k, structuredClone(v)); revisions.set(k,(revisions.get(k)||0)+1); return {ok:true,durable:true}; } };
-  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), GameStore:{store}, PhysicsConsts:{BB_REF:.56} });
+  const ctx = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), GameStore:{store}, PhysicsConsts:{BB_REF:.56} });
   vm.runInContext(read('js/race/session-phys.js'), ctx, { filename: absSrc('js/race/session-phys.js') });
   vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
   for (const file of ['setup-tune','setup-presets','setup-trials']) vm.runInContext(read('js/garage/'+file+'.js'),ctx);
@@ -988,7 +990,7 @@ function reloadable(saved, opts = {}) {
     },
     removeItem: k => saved.delete(k),
   };
-  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), localStorage, Career: opts.career, PhysicsConsts:{BB_REF:.56}, setTimeout: fn => timers.push(fn) });
+  const ctx = vm.createContext({ document: dom.document, I18n: i18nStub(), Screens: screensStub((id) => dom.document.getElementById(id)), localStorage, Career: opts.career, PhysicsConsts:{BB_REF:.56}, setTimeout: fn => timers.push(fn) });
   seedStore(ctx);
   vm.runInContext(read('js/race/session-phys.js'), ctx, { filename: absSrc('js/race/session-phys.js') });
   vm.runInContext(read('js/perf/spans.js'),ctx,{filename:absSrc('js/perf/spans.js')});   // PerfSpans.medianMean (#9200)
@@ -1221,10 +1223,10 @@ test('garage: EXTRA FUNDS UNLIMITED quotes RESEARCH · FREE and BALANCE UNLIMITE
   const labels = free => {
     const dom = makeDom(), row = dom.document.createElement('div'), budgetEl = dom.document.createElement('div');
     budgetEl.append = (...parts) => { budgetEl.said = parts.map(p => p.textContent ?? p).join(''); };
-    const c = vm.createContext({ document: dom.document, row, budgetEl, locked: true, opt: { id: 'new', cost: 80 }, spent: 300, cap: 900, remaining: 600,
+    const c = vm.createContext({ document: dom.document, I18n: i18nStub(), row, budgetEl, locked: true, opt: { id: 'new', cost: 80 }, spent: 300, cap: 900, remaining: 600,
       Career: { freeMoney: () => free, researchCost: () => 105, data: () => ({ money: 1234 }) } });
     vm.runInContext(cut('    const cost = document.createElement("span");', 'row.appendChild(cost);')
-      + cut('      const part = (text)', 'cap.toLocaleString()} cr`));'), c, { filename: absSrc('js/garage/setup-sheet.js') });
+      + cut('      const part = (text)', 'I18n.n(cap)} cr`));'), c, { filename: absSrc('js/garage/setup-sheet.js') });
     return [row.children[0].textContent, budgetEl.said];
   };
   assert.deepEqual(labels(false), ['RESEARCH · 105 cr', 'BALANCE 1,234 cr · FITTED 300 / 900 cr']);

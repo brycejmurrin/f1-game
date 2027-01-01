@@ -763,11 +763,11 @@ function buildSetup() {
       // Two nowrap spans so a narrow header wraps between them, never inside "910 / 910 cr" (#14019 N7).
       const part = (text) => { const sp = document.createElement("span"); sp.style.whiteSpace = "nowrap"; sp.textContent = text; return sp; };
       budgetEl.textContent = "";
-      budgetEl.append(part(Career.freeMoney?.() ? "BALANCE UNLIMITED" : `BALANCE ${Career.data().money.toLocaleString()} cr`), " · ",
-        part(`FITTED ${spent.toLocaleString()} / ${cap.toLocaleString()} cr`));
+      budgetEl.append(part(Career.freeMoney?.() ? "BALANCE UNLIMITED" : `BALANCE ${I18n.n(Career.data().money)} cr`), " · ",
+        part(`FITTED ${I18n.n(spent)} / ${I18n.n(cap)} cr`));
       budgetEl.className = remaining < 0 ? "over" : remaining < 100 ? "tight" : "";
     } else {
-      budgetEl.textContent = `BUDGET: ${remaining} / ${cap} cr remaining`;
+      budgetEl.textContent = `BUDGET: ${I18n.n(remaining)} / ${I18n.n(cap)} cr remaining`;
       budgetEl.className = remaining < 0 ? "over" : remaining < 100 ? "tight" : "";
     }
   }
@@ -940,13 +940,13 @@ function buildSetup() {
 
     const cost = document.createElement("span");
     cost.className = "cs-opt-cost" + (locked ? " research" : opt.cost > 0 ? "" : " free");
-    cost.textContent = locked ? "RESEARCH · " + (Career.freeMoney?.() ? "FREE" : Career.researchCost(opt).toLocaleString() + " cr")
+    cost.textContent = locked ? "RESEARCH · " + (Career.freeMoney?.() ? "FREE" : I18n.n(Career.researchCost(opt)) + " cr")
                      : opt.cost > 0 ? opt.cost + " cr" : "FREE";
     row.appendChild(cost);
     const shortfall = locked && !unlimited ? Math.max(0, fitCostNow() + (opt.cost || 0) - cap) : 0;
     if (shortfall > 0) {
       const why = document.createElement("div"); why.className = "cs-opt-desc";
-      why.textContent = "Research only — cannot fit within current cap (" + shortfall.toLocaleString() + " cr short).";
+      why.textContent = "Research only — cannot fit within current cap (" + I18n.n(shortfall) + " cr short).";
       main.appendChild(why);
     }
     // A saved career can exist outside career play; only its active round
@@ -958,9 +958,9 @@ function buildSetup() {
         const advisory = document.createElement("div"); advisory.className = "cs-opt-desc";
         // An unaffordable part is refused on the tap: name the shortfall, never a negative balance (#14944).
         advisory.textContent = cash.afterPurchase < 0
-          ? "SHORT " + (-cash.afterPurchase).toLocaleString() + " cr · " + cash.wages.toLocaleString() + " cr upcoming wages. Sponsor income is not guaranteed."
-          : cash.afterPurchase.toLocaleString() + " cr after research · " + cash.wages.toLocaleString()
-          + " cr upcoming wages · " + (cash.stake ? cash.stake.toLocaleString() + " cr brief stake · " : "") + "conservative next-round balance " + cash.low.toLocaleString() + " cr before income (floors at zero). "
+          ? "SHORT " + I18n.n(-cash.afterPurchase) + " cr · " + I18n.n(cash.wages) + " cr upcoming wages. Sponsor income is not guaranteed."
+          : I18n.n(cash.afterPurchase) + " cr after research · " + I18n.n(cash.wages)
+          + " cr upcoming wages · " + (cash.stake ? I18n.n(cash.stake) + " cr brief stake · " : "") + "conservative next-round balance " + I18n.n(cash.low) + " cr before income (floors at zero). "
           + (cash.afterPurchase < cash.wages ? "Upcoming wages exceed the remaining cash. " : "")
           + "Sponsor income is not guaranteed; this estimate does not block research.";
         main.appendChild(advisory);
@@ -987,7 +987,7 @@ function buildSetup() {
     };
     const researchRefusal = () => {
       const short = Career.freeMoney() ? 0 : Career.researchCost(opt) - Career.data().money;
-      return short > 0 ? "Not researched — " + short.toLocaleString() + " cr short."
+      return short > 0 ? "Not researched — " + I18n.n(short) + " cr short."
         : "Not researched — the career save could not be updated. Nothing was charged.";
     };
 
@@ -1021,11 +1021,11 @@ function buildSetup() {
           refocus();
           const notice = document.createElement("p"); notice.className = "adv-help";
           notice.setAttribute("role", "status");
-          notice.textContent = "Unlocked, not fitted — " + (Parts.getCost(p, team) - cc + (opt.cost || 0) - cap).toLocaleString() + " cr over the fitted cap.";
+          notice.textContent = "Unlocked, not fitted — " + I18n.n(Parts.getCost(p, team) - cc + (opt.cost || 0) - cap) + " cr over the fitted cap.";
           $("cs-options").appendChild(notice);
           return;
         }
-        reject("Not fitted — " + (Parts.getCost(p, team) - cc + (opt.cost || 0) - cap).toLocaleString() + " cr over the fitted cap.");
+        reject("Not fitted — " + I18n.n(Parts.getCost(p, team) - cc + (opt.cost || 0) - cap) + " cr over the fitted cap.");
         return;
       }
       p[activeCat.id] = opt.id;

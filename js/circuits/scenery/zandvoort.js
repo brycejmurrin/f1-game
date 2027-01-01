@@ -276,8 +276,8 @@
       // MODULAR DUNE DECK — the form grandstandEx structurally cannot make.
       // Two thirds of Zandvoort's capacity is trucked in and bolted together for
       // the weekend: a Nussli-style steel frame standing straight on the sand,
-      // seat decks clipped onto it, and NOTHING behind or above — no shell, no
-      // roof, open lattice you can see the dune through. grandstandEx always
+      // seat decks clipped onto it, open lattice below. Only the
+      // pit straight and Tarzan carry a short upper module. grandstandEx always
       // emits a 10 m back shell and (bar roof:"none") a slab, so every stand it
       // makes reads permanent. These read exactly as temporary, which is what
       // separates a dune circuit from a Tilke campus.
@@ -290,22 +290,23 @@
         const half = (len / 2) / track.total;
         recordBarrier(s - half, s + half, side, gap);
         modelGroup(id, {
-          center: vadd(a.c, a.u, topH * 0.55),
-          size: [14, topH + 4.5, len + 3],
+          center: vadd(a.c, a.u, topH * 0.55 + (opts.upper ? 0.5 : 0)),
+          size: [14, topH + (opts.upper ? 5.5 : 4.5), len + 5.6],
           basis: b,
         }, (stage) => {
           const TUBE = [0.62, 0.64, 0.67], DECK = [0.55, 0.57, 0.60];
-          // Bolted frame: uprights at every bay line, plus one diagonal per bay.
+          // One continuous raker per bay line replaces two separate rails.
+          // Its upper edge meets each tread at the back of the 1.3 m pan.
+          const slope = IN * 1.32 / 1.25, scale = Math.hypot(1, slope);
+          const rake = a.r.map((v, i) => (v - slope * a.u[i]) / scale);
+          const normal = a.u.map((v, i) => (v + slope * a.r[i]) / scale);
           stage._mat = MAT.METAL;
           for (let i = 0; i <= bays; i++) {
             const p = vadd(a.c, a.t, (i - bays / 2) * pitch);
-            seat.cyl(stage, vadd(p, a.r, IN * -4.2), 0.16, topH, TUBE, 6, b);
-            seat.cyl(stage, vadd(p, a.r, IN * 0.2), 0.16, topH * 0.72, TUBE, 6, b);
-            seat.cyl(stage, vadd(p, a.r, IN * 4.2), 0.16, topH * 0.34, TUBE, 6, b);
-            addBox(stage, vadd(vadd(p, a.r, IN * -2), a.u, topH * 0.5),
-              [4.8, 0.12, 0.12], TUBE, b);
-            addBox(stage, vadd(vadd(p, a.r, IN * 2), a.u, topH * 0.26),
-              [4.8, 0.12, 0.12], TUBE, b);
+            seat.cyl(stage, vadd(p, a.r, IN * -4.2), 0.16, topH, TUBE, 4, b);
+            seat.cyl(stage, vadd(p, a.r, IN * 0.2), 0.16, topH * 0.72, TUBE, 4, b);
+            seat.cyl(stage, vadd(p, a.r, IN * 4.2), 0.16, topH * 0.34, TUBE, 4, b);
+            addBox(stage, vadd(p, a.u, 4.49), [8.45 * scale, 0.18, 0.21], DECK, [rake, normal, a.t]);
           }
           for (let t = 0; t < rows; t++) {
             const lat = IN * (4.0 - t * 1.25), y = 1.1 + t * 1.32;
@@ -325,13 +326,83 @@
           stage._mat = MAT.FABRIC;
           addBox(stage, vadd(vadd(a.c, a.r, IN * 4.4), a.u, 0.85),
             [0.12, 1.7, len], opts.fascia || [0.94, 0.92, 0.88], b);   // top 5 cm under row 0's seats
-          // Bolt-on stair tower at one end — always visible on a modular build.
+          // The back of a temporary deck is as legible from a return
+          // bend as the track face. Alternate inclined bay braces between
+          // the square-section posts without filling the open undercroft.
+          const at = (r, y, t) => vadd(vadd(vadd(a.c, a.r, IN * r), a.u, y), a.t, t);
           stage._mat = MAT.METAL;
+          for (let j = 0; j < bays; j++) {
+            const z = (j + 0.5 - bays / 2) * pitch;
+            const h = topH - 1.53, span = Math.hypot(h, pitch), dir = j % 2 ? 1 : -1;
+            const up = a.u.map((v, n) => (h * v + dir * pitch * a.t[n]) / span);
+            const side = a.t.map((v, n) => (h * v - dir * pitch * a.u[n]) / span);
+            addBox(stage, at(-4.22, 0.83 + h / 2, z), [0.19, span, 0.24], TUBE, [a.r, up, side]);
+          }
+          // Oranje header with blue end panels and a bright rail.
+          addBox(stage, at(-4.17, topH - 0.53, 0), [0.32, 1.23, len + 0.24], orange, b);
+          addBox(stage, at(-4.16, topH + 0.17, 0), [0.38, 0.2, len + 0.35], TUBE, b);
+          for (const sign of [-1, 1])
+            addBox(stage, at(-4.18, topH - 0.47, sign * (len / 2 - 2.38)),
+              [0.41, 1.18, 4.62], [0.11, 0.23, 0.42], b);
+          // Temporary modules inspired by the Tarzan Paddock Club and
+          // panoramic pit lounges (dutchgp.com, circuitzandvoort.nl).
+          // Both span two bays on the header, leaving the dunes visible below.
+          const navy = [0.08, 0.16, 0.26], white = [0.94, 0.94, 0.90];
+          if (opts.upper === "panorama") {
+            addBox(stage, at(-4, topH + 0.38, 9), [4.68, 0.43, 12.48], navy, b);
+            stage._mat = MAT.GLASS;
+            addBox(stage, at(-4.1, topH + 1.58, 9), [3.92, 2.07, 11.7], [0.16, 0.38, 0.49], b);
+            stage._mat = MAT.METAL;
+            for (const z of [3.2, 6.1, 9, 11.9, 14.8])
+              addBox(stage, at(-2.1, topH + 1.56, z), [0.23, 2.25, 0.2], white, b);
+            addBox(stage, at(-3.63, topH + 2.79, 9), [5.78, 0.47, 12.94], white, b);
+            addBox(stage, at(-0.74, topH + 2.69, 9), [0.26, 0.48, 13.08], orange, b);
+            addBox(stage, at(-3.85, topH + 1.52, 3.12), [0.28, 2.13, 0.23], navy, b);
+            // Outriggers carry the white roof past the glazing.
+            for (const z of [3.2, 9, 14.8])
+              addBox(stage, at(-1.59, topH + 2.47, z), [1.65, 0.24, 0.26], navy, b);
+            // Dutch tricolour on the short end facing the straight.
+            for (const [y, col] of [[0.95, navy], [1.54, white], [2.13, kerbRed]])
+              addBox(stage, at(-5.02, topH + y, 3.09), [1.92, 0.58, 0.21], col, b);
+          } else if (opts.upper === "windbreak") {
+            // A windward screen and three exposed timber cantilevers support
+            // a pitched sail over the approach end of the pit-straight deck.
+            stage._mat = MAT.WOOD;
+            const timber = [0.63, 0.42, 0.22];
+            const run = a.r.map((v, i) => (v + 0.16 * a.u[i]) / Math.hypot(1, 0.16));
+            const up = a.u.map((v, i) => (v - 0.16 * a.r[i]) / Math.hypot(1, 0.16));
+            const brace = a.r.map((v, i) => (v + a.u[i]) * Math.SQRT1_2);
+            const cross = a.u.map((v, i) => (v - a.r[i]) * Math.SQRT1_2);
+            for (const z of [-15, -9, -3]) {
+              addBox(stage, at(-3.47, topH + 1.29, z), [2.1, 0.19, 0.22], navy, [brace, cross, a.t]);
+              addBox(stage, at(-4.2, topH + 1.04, z), [0.32, 1.88, 0.32], timber, b);
+              addBox(stage, at(-2, topH + 2.19, z), [5.72, 0.32, 0.24], timber, [run, up, a.t]);
+            }
+            stage._mat = MAT.GLASS;
+            addBox(stage, at(-4.24, topH + 1.01, -9), [0.14, 1.64, 11.92], [0.23, 0.48, 0.58], b);
+            stage._mat = MAT.FABRIC;
+            addBox(stage, at(-2, topH + 2.42, -9), [6.03, 0.22, 13.33], white, [run, up, a.t]);
+            addBox(stage, at(0.96, topH + 2.66, -9), [0.2, 0.59, 13.5], navy, b);
+          }
+          stage._mat = MAT.METAL;
+          // Bolt-on stair tower at one end — always visible on a modular build.
           const st = vadd(vadd(a.c, a.t, len / 2 + 1.2), a.r, IN * -2.5);
-          for (const off of [-1.3, 1.3])
-            seat.cyl(stage, vadd(st, a.t, off), 0.14, topH, TUBE, 5, b);
-          for (let f2 = 0; f2 < rows; f2++)
-            addBox(stage, vadd(st, a.u, 1.1 + f2 * 1.32), [2.6, 0.1, 2.6], DECK, b);
+          for (const off of [-1.25, 1.25]) {
+            for (const edge of [-1.08, 1.08])
+              seat.cyl(stage, vadd(vadd(st, a.t, off), a.r, edge), 0.14, topH, TUBE, 4, b);
+          }
+          for (let f2 = 0; f2 < rows; f2++) {
+            // Alternate landings across a dogleg stair. The folded flights
+            // meet the next platform instead of stacking disconnected slabs.
+            const dir = f2 % 2 ? 1 : -1, level = 1.1 + f2 * 1.32;
+            addBox(stage, vadd(vadd(st, a.u, level), a.r, dir * 0.96), [0.72, 0.13, 2.6], DECK, b);
+            if (f2 === rows - 1) continue;
+            const slope = Math.hypot(1.32, 1.26);
+            const run = a.r.map((v, n) => (v * 1.26 - dir * a.u[n] * 1.32) / slope);
+            const up = a.u.map((v, n) => (v * 1.26 + dir * a.r[n] * 1.32) / slope);
+            addBox(stage, vadd(vadd(st, a.u, level + 0.66), a.t, dir * 0.61),
+              [slope, 0.16, 1.14], DECK, [run, up, a.t]);
+          }
           stage._mat = 0;
         });
       };
@@ -339,7 +410,7 @@
       grandstandEx(0.01, -1,  16, 36, null, orange,
         { livery: "steel", tiers: 2, roof: "cantilever", suites: true, endWalls: true, pylons: true }); // main pit straight L, facing the pits (largest, permanent grandstand)
       duneDeck("zandvoort-deck-tarzan", 0.05, 1, 14, 5,
-        { rows: 7, fascia: [0.96, 0.42, 0.02] });   // Tarzan hairpin R
+        { rows: 7, upper: "panorama", fascia: [0.96, 0.42, 0.02] });   // Tarzan hairpin R
       grandstandEx(0.09, -1,  14, 26, null, orange,
         { livery: "orange", roof: "flat" }); // Tarzan exit L
       // Hugenholtz's outside (+1) backs onto the pit building (OSM: Pitgebouw 18-46 m off the
@@ -361,7 +432,7 @@
       grandstandEx(0.96,  1,  28, 32, null, orange,
         { livery: "scaffold", roof: "flat", pylons: true }); // (gap 22→28: post-banked transition)
       duneDeck("zandvoort-deck-pitstraight", 0.97, -1, 22, 5,
-        { rows: 6, fascia: [0.16, 0.20, 0.34] });   // pit straight L
+        { rows: 6, upper: "windbreak", fascia: [0.16, 0.20, 0.34] });   // pit straight L
 
       bowlSeatWall(0.405, 0.445, -1, 22, {
         h: 5.5, thick: 2.2, shell: sandDk, step: 9,
@@ -402,6 +473,23 @@
           stage._mat = MAT.ROOF;
           addPrism(stage, vadd(vadd(a.c, a.r, 5), a.u, 4.8),
                    [14.8, 1.8, 19], idx ? [0.88, 0.40, 0.18] : [0.20, 0.48, 0.65], b);
+          // A striped retractable sunshade and a seaside wind screen on
+          // timber posts, in the existing terrace footprint.
+          const at = (r, y, t) => vadd(vadd(vadd(a.c, a.r, r), a.u, y), a.t, t);
+          const stripe = idx ? orange : [0.16, 0.46, 0.62];
+          stage._mat = MAT.WOOD;
+          for (const z of [-7, -3.5, 0, 3.5, 7])
+            addBox(stage, at(-6.76, 2.17, z), [0.21, 2.64, 0.21], [0.5, 0.37, 0.23], b);
+          stage._mat = MAT.FABRIC;
+          const r = a.r.map((v, n) => v * 0.98 + a.u[n] * 0.199);
+          const up = a.u.map((v, n) => v * 0.98 - a.r[n] * 0.199);
+          for (let j = 0; j < 8; j++) {
+            const z = (j - 3.5) * 1.78;
+            const col = j % 2 ? stripe : [0.97, 0.93, 0.82];
+            addBox(stage, at(-4.51, 3.93, z), [5.14, 0.16, 1.77], col, [r, up, a.t]);
+          }
+          stage._mat = MAT.WOOD;
+          addBox(stage, at(-6.77, 1.47, 0), [0.16, 1.17, 14.28], stripe, b);
           for (const off of [-12, 0, 12]) {
             stage._mat = MAT.METAL;
             addCyl(stage, vadd(vadd(a.c, a.t, off), a.u, 0.8),
@@ -557,17 +645,21 @@
           const CREAM = [0.95, 0.93, 0.88];
           const RIM_COL = [0.62, 0.64, 0.70];
           stage._mat = MAT.METAL;
-          for (const alongT of [-4, 4]) {
-            const foot = vadd(a.c, a.t, alongT);
-            addBox(stage, vadd(foot, a.u, (radius + 5) / 2),
-              [1.4, radius + 5, 1.4], [0.22, 0.22, 0.25], [a.r, a.u, a.t]);
+          // Flank the wheel with two trestles, clear of the cabins.
+          for (const offset of [-2.2, 2.2]) {
+            for (const alongT of [-4, 4]) {
+              landmarkKit.wheelStrut(stage, {
+                p0: vadd(a.c, a.t, alongT), p1: vadd(hub, a.u, -1.6), thick: 0.84,
+                color: CREAM, offset, radial: a.r,
+              });
+            }
           }
           // Axis offset ±6 cm — landmarkKit.wheelStrut (structures.js ferris note).
           for (let i = 0; i < seg; i++) {
             const ang = i / seg * 6.2832;
             rim.push(vadd(vadd(hub, a.t, Math.cos(ang) * radius), a.u, Math.sin(ang) * radius));
           }
-          const HUB_R = 2.0;
+          const HUB_R = 1.8;
           for (let i = 0; i < seg; i++) {
             const d = [rim[i][0] - hub[0], rim[i][1] - hub[1], rim[i][2] - hub[2]];
             const L = Math.hypot(d[0], d[1], d[2]) || 1;
@@ -581,10 +673,15 @@
               p0: rim[i], p1: rim[(i + 1) % seg], thick: 0.38, color: RIM_COL,
               offset: i % 2 ? -0.06 : 0.06, radial: a.r,
             });
-            addBox(stage, vadd(rim[i], a.u, -1.2), [2.2, 2.0, 2.2],
+            // Dark wraparound windows over alternating orange and cream tubs.
+            addBox(stage, vadd(rim[i], a.u, -0.60), [2.05, 1.24, 2.05],
+              [0.15, 0.21, 0.28], [a.r, a.u, a.t]);
+            addBox(stage, vadd(rim[i], a.u, -1.64), [2.3, 0.94, 2.3],
               i % 2 ? ORANJE : CREAM, [a.r, a.u, a.t]);
           }
-          addBox(stage, hub, [3.2, 3.2, 3.2], [0.72, 0.78, 0.88], [a.r, a.u, a.t]);
+          // The axle spans both trestles and meets every spoke root.
+          for (const axis of [a.r, a.r.map((x) => -x)])
+            addCyl(stage, hub, 2.18, 2.9, ORANJE, 10, [a.t, axis, a.u]);
           stage._mat = 0;
         };
         modelGroup("zandvoort-ferris-wheel", {
@@ -925,30 +1022,46 @@
       function watertoren(k, side, dist) {
         const a = anchor(k, side, dist);
         const b = [a.r, a.u, a.t];
-        const shaftH = 20, drumH = 6, capH = 5, shaftR = 3.0;
-        const brick = [0.58, 0.34, 0.26], brickDk = [0.48, 0.27, 0.20];
-        const capCol = [0.62, 0.16, 0.12];
+        // Postwar Nieuwe Watertoren, scaled to the existing skyline envelope.
+        // Octagonal brick shaft, tall window bays and setback observation room.
+        const brick = [0.60, 0.47, 0.35], trim = [0.90, 0.83, 0.69];
+        const glass = [0.17, 0.24, 0.29], slate = [0.25, 0.20, 0.18];
+        const at = (h) => vadd(a.c, a.u, h);
         modelGroup("zandvoort-watertoren", {
-          center: vadd(a.c, a.u, (shaftH + drumH + capH) / 2),
-          size: [10, shaftH + drumH + capH + 2, 10],
-          basis: b,
+          center: at(15.5), size: [10, 33, 10], basis: b,
         }, (stage) => {
           stage._mat = MAT.STONE;
-          addCyl(stage, a.c, shaftR, shaftH, brick, 12, b);                        // 0 → 20
-          // Darker brick banding courses break up the shaft's silhouette.
-          addCyl(stage, vadd(a.c, a.u, shaftH * 0.35), shaftR + 0.05, 1.0, brickDk, 12, b);
-          addCyl(stage, vadd(a.c, a.u, shaftH * 0.70), shaftR + 0.05, 1.0, brickDk, 12, b);
-          addCyl(stage, vadd(a.c, a.u, shaftH), shaftR + 1.3, 1.0, brickDk, 12, b);       // 20 → 21
-          addCyl(stage, vadd(a.c, a.u, shaftH + 1), 4.4, drumH, brick, 12, b);            // 21 → 27
-          addCyl(stage, vadd(a.c, a.u, shaftH + 1 + drumH - 0.8), 4.5, 0.75, brickDk, 12, b); // 5 cm shy of the drum top (coplanar)
-          // Conical red cap.
+          addCyl(stage, a.c, 4.35, 25.6, brick, 8, b);
+          addCyl(stage, at(25.42), 4.55, 0.78, trim, 8, b);
+          addCyl(stage, at(26.12), 2.88, 3.94, brick, 8, b);
+          addCyl(stage, at(28.05), 3.06, 0.32, trim, 8, b);
+          stage._mat = MAT.GLASS;
+          addFrustum(stage, at(28.34), 2.96, 2.96, 1.55, glass, 8, b);
+          for (let i = 0; i < 8; i++) {
+            // The shaft's flat faces are half a segment past its vertices.
+            const ang = (i + 0.5) * Math.PI / 4, c = Math.cos(ang), s = Math.sin(ang);
+            const normal = a.r.map((r, j) => r * c + a.t[j] * s);
+            const tangent = a.t.map((t, j) => t * c - a.r[j] * s);
+            const face = [normal, a.u, tangent];
+            const panel = (h, height, width, radius, color) =>
+              addBox(stage, vadd(at(h), normal, radius), [0.23, height, width], color, face);
+            stage._mat = MAT.GLASS;
+            panel(3.38, 4.6, 1.65, 4.03, glass);
+            panel(15.54, 12.9, 1.45, 4.02, glass);
+            panel(23.76, 2.45, 2.65, 4.01, glass);
+            addCyl(stage, vadd(at(7.21), normal, 3.95), 0.5, 0.2, glass, 8, [a.u, normal, tangent]);
+            stage._mat = MAT.STONE;
+            panel(15.55, 12.96, 0.24, 4.12, brick);
+            panel(22.43, 0.37, 2.82, 4.13, trim);
+            panel(29.12, 1.64, 0.23, 2.76, trim);
+          }
           stage._mat = MAT.ROOF;
-          addCone(stage, vadd(a.c, a.u, shaftH + 1 + drumH), 4.7, capH, capCol, 12, b);
+          addCone(stage, at(30), 3.32, 1.94, slate, 8, b);
         }, { required: true });
       }
 
       lighthouse(K(0.45), 1, 300);                 // hero on the seaward dune horizon
-      watertoren(K(0.325), -1, 48);                 // hero: the genuine 1912 landmark, inland side
+      watertoren(K(0.325), -1, 48);                 // scaled postwar landmark, inland side
       seasideTown(K(0.30), -1, 280, 70);           // Zandvoort village toward the inland arc
       seasideTown(K(0.62), -1, 300, 60);
       seasideTown(K(0.72),  1, 330, 55, [
