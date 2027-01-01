@@ -1,7 +1,7 @@
 import { makeDom } from "../helpers/mini-dom.mjs";
 /* title-menu-even.test.mjs — title doors stay even without px-capped columns. */
 import { readCssSource } from "../helpers/css-source.mjs";
-import { cssRules, declares, rulesFor } from "../helpers/css-rules.mjs";
+import { cssRules, declares } from "../helpers/css-rules.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -33,23 +33,16 @@ test("title 2-up rows share equal flex cells and fill them", () => {
   assert.match(menus, /#menu-buttons \.bigbtn \{[^}]*border-width:\s*1px/);
 });
 
-test("#16201 U1: phone-landscape home touch floor beats --home-row paint caps", () => {
+test("#16201: a Daily subtitle part too wide for its tall-portrait tile ellipsises, and the second line stays", () => {
   const rules = cssRules(readCssSource("css/menu-destinations.css"));
-  const touchFloor = rulesFor(rules, /#overlay #menu-buttons:not\(\[data-home-floor="off"\]\) \.bigbtn$/, {
-    context: /@media \(pointer: coarse\)/,
-  }).filter((r) => r.selector.includes(':not([hidden])'));
-  assert.ok(
-    touchFloor.some((r) => r.decls.get("min-height") === "calc(44.2px / var(--home-b))"),
-    "touch paint floor outranks PHONE LANDSCAPE --home-row min-heights at 852×393",
-  );
-});
-
-test("#16201: Daily retention subtitle ellipsises on tall portrait instead of hard-clipping", () => {
-  const rules = cssRules(readCssSource("css/menu-destinations.css"));
-  assert.ok(
-    declares(rules, ':where(body[data-shape="tall"]) #overlay #menu-buttons #menu-retention .mb-sub', "text-overflow", "ellipsis"),
-    "393×852 DAILY subtitle uses ellipsis, not a bare line-clamp clip",
-  );
+  const seg = ':where(body[data-shape="tall"]) #menu-retention .mb-sub .mb-seg';
+  // A nowrap part clips hard unless it is its own capped box (MONT-TREMBLANT at 393×852).
+  for (const [prop, value] of [["display", "inline-block"], ["max-width", "100%"], ["overflow", "hidden"], ["text-overflow", "ellipsis"]]) {
+    assert.ok(declares(rules, seg, prop, value), `.mb-seg ${prop}: ${value}`);
+  }
+  // One nowrap line would hide the weather or the streak behind most circuit names.
+  assert.ok(!rules.some((r) => /data-shape="tall"/.test(r.selector) && /#menu-retention \.mb-sub$/.test(r.selector)
+    && r.decls.get("white-space") === "nowrap"), "the tall subtitle keeps its two-line wrap");
 });
 
 test("compact landscape title doors fit without a nested scroller", () => {
@@ -61,8 +54,8 @@ test("compact landscape title doors fit without a nested scroller", () => {
   );
   assert.match(
     menus,
-    /body\[data-shape="wide"\]\[data-density="compact"\]\) #menu-buttons \.bigbtn \{[^}]*min-height:\s*max\(var\(--tap-min\), var\(--tap-floor44\)\)/,
-    "#16201 U1: short landscape Main Menu doors keep the 44 px touch paint floor",
+    /body\[data-shape="wide"\]\[data-density="compact"\]\) #menu-buttons \.bigbtn \{[^}]*min-height:\s*max\(32px, var\(--tap-min\)\)/,
+    "play doors drop from --tap (52 on touch) so CAREER + 2×2 + rooms clear 343px",
   );
   assert.match(
     menus,

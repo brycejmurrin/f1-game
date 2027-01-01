@@ -378,10 +378,17 @@ html[data-home-scene] :where(body[data-shape="wide"][data-density="compact"]) #o
 }
 @media (max-width:480px){:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary{flex-wrap:wrap}}
 :where(body[data-density="compact"]) #overlay #menu-buttons .bigbtn {
-  min-height: max(var(--tap), var(--tap-floor44)); padding-block: calc(var(--gap) / 2);
+  min-height: var(--tap); padding-block: calc(var(--gap) / 2);
+}
+:where(body[data-shape="wide"][data-density="compact"]) #overlay :is(#menu-primary, #menu-explore, #menu-hero) .bigbtn {
+  min-height: max(var(--tap-min), var(--tap-paint));
+  padding-block: calc(var(--gap) * 0.3);
+}
+:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-hero .bigbtn {
+  padding-block: calc(var(--gap) * 0.4);
 }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary .bigbtn {
-  min-height: max(var(--tap-floor44), var(--tap-paint)); height: auto; max-height: none;
+  min-height: var(--tap-paint); height: auto; max-height: none;
 }
 /* #audiostate only: the trade-mark disclaimer is never hidden (it is the notice
    Formula 1's fan guidelines ask the landing page to carry). */
@@ -605,7 +612,7 @@ html[data-home-scene] :where(body[data-shape="wide"][data-density="compact"]) #o
 }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-buttons .bigbtn {
   padding: 6px 8px 6px 12px;
-  min-height: max(var(--tap-min), var(--tap-floor44));
+  min-height: max(32px, var(--tap-min));
 }
 :where(body[data-shape="wide"][data-density="compact"]) :is(#menu-primary, #menu-explore) .bigbtn {
   display: flex; align-items: center; justify-content: center;

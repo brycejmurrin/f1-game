@@ -711,6 +711,11 @@ test("compact catalogue pans and labels repeated flags", () => {
   assert.equal(allDecl(`${all} #sel-tracks .track-row .track-row-name`, "white-space"), "normal", "ALL never ellipsizes a roomy name");
   assert.equal(allDecl(`${all} ${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "block",
     "ALL repeats the compact hide's own selector, so it outranks it on a compact (phone) strip");
+  // #16201: the compact strip names every tile by default, so NONE must repeat that selector too or it loses on a phone.
+  const none = ':root[data-look-select-names="none"]';
+  assert.equal(allDecl(`${none} #sel-tracks .track-row-name`, "display"), "none", "NONE hides a roomy tile's name");
+  assert.equal(allDecl(`${none} ${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "none",
+    "NONE outranks the compact strip's display:block");
   assert.ok(!menus.some((r) => /data-look-select-(rows|strip)/.test(r.selector) && /track-row-name/.test(r.selector)
     && r.decls.get("display") === "none"), "no STRIP ROWS / STRIP POSITION rule hides a tile name");
   assert.ok(menus.every((r) => !/track-row-name/.test(r.selector) || r.decls.get("display") !== "none"

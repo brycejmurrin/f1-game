@@ -15,7 +15,7 @@
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 #overlay #menu-buttons #menu-retention .mb-sub{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;white-space:normal;letter-spacing:-.04em;overflow:hidden}
-:where(body[data-shape="tall"]) #overlay #menu-buttons #menu-retention .mb-sub{-webkit-line-clamp:unset;display:block;-webkit-box-orient:horizontal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:where(body[data-shape="tall"]) #menu-retention .mb-sub .mb-seg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 :where(body[data-density="compact"]) #menu-buttons > .menu-destination .mb-sub { display: none; }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-buttons > .menu-destination > .bigbtn {
   display: flex; align-items: center; justify-content: center; gap: .4em;
@@ -40,7 +40,7 @@
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-primary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--home-g); width: 100%; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay :is(#menu-retention, #menu-explore, #menu-create) > .bigbtn { flex: 1 1 0; width: auto; min-width: 0; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay :is(#menu-hero, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
-  padding: calc(var(--gap)*.2) calc(var(--gap)*.5); min-height: max(var(--tap),var(--tap-floor44)); box-sizing: border-box; line-height: 1.15; letter-spacing: 0;
+  padding: calc(var(--gap)*.2) calc(var(--gap)*.5); min-height: var(--tap); box-sizing: border-box; line-height: 1.15; letter-spacing: 0;
   font-size: max(calc(var(--fs-4)*.9*var(--ui-compact-text, 1)), calc(var(--fs-4)*var(--ui-compact-text, 1)*clamp(0, calc((var(--ui-compact-text, 1) - 1)*2), 1)));
 }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-hero .bigbtn > span { align-items: center; }
@@ -504,7 +504,7 @@ body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) {
   --home-b: max(1, var(--ui-compact-scale));
   zoom: calc(var(--home-b) * max(1, var(--tl-btns-size, 1)) * var(--tf, 1));
 }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons:not([data-home-floor="off"]) .bigbtn {
+body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) .bigbtn {
   /* Cap the text rung at 70%: --fs-micro compensates for a menu zoom the paint floor doesn't apply (#5452). */
   --home-fs: min(var(--fs-micro), calc(12px / .7 * var(--arrange-text-size, 1)));
   min-height: calc(44.2px / var(--home-b));
