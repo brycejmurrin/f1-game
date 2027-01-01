@@ -267,11 +267,96 @@ export function censusExitCode(v, lg, maxDeltaKb = LEDGER_MAX_DELTA_KB) {
   return 0;
 }
 
+/** #16441: bytes per call of the real tlx.js draw() on the fake-GPU rig the tlx-* unit tests use.
+ *  Quiet runs read 51 B/call; one tooling-fast run read 52. One reachable array per draw reads 83.
+ *  Ceiling 64 sits above that 1-byte heap jitter and below the injected array. */
+export const TLX_DRAW_BYTES_CEILING = 64;
+
+export function judgeTlxDraw(bytesPerCall, ceiling = TLX_DRAW_BYTES_CEILING) {
+  const bad = [];
+  if (!(typeof bytesPerCall === "number" && Number.isFinite(bytesPerCall))) bad.push("NO TLX draw byte count");
+  else if (bytesPerCall > ceiling) bad.push(`TLX draw allocates ${bytesPerCall} B/call, ceiling ${ceiling}`);
+  return { ok: bad.length === 0, bad, bytesPerCall, ceiling };
+}
+
+async function tlxChildMain(opt = {}) {
+  const { pathToFileURL } = await import("node:url");
+  const vm = await import("node:vm");
+  const { makeFakeGL, installThreeGlobals } = await import("../../tests/helpers/fake-webgl2.mjs");
+  const { ROOT, read } = await import("../../tests/helpers/root.mjs");
+  const { absSrc } = await import("../../tests/helpers/abs-src.mjs");
+  installThreeGlobals();
+  globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
+  if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
+  const TSL = THREE.TSL;
+  for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
+    vm.runInThisContext(read(f), { filename: absSrc(f) });
+  const TLX = read("js/render/three/tlx.js");
+  const a = TLX.indexOf("        draw(mesh, model, opts) {");
+  const b = TLX.indexOf("        // asFused (LOW's terrain", a);
+  if (a < 0 || b < a) throw new Error("tlx.js draw() block moved");
+  const drawFnSrc = TLX.slice(a, b).trim().replace(/,$/, "").replace(/^draw/, "function draw");
+  const fg = makeFakeGL(320, 180);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  const lit = globalThis.TLXShaders.lit(THREE, TSL, {
+    chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow: null,
+    ssrTag: false, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16,
+  });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 0, 5); camera.updateMatrixWorld();
+  const mat = lit.makeMaterial({ roughness: 0.4 });
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const n = geo.attributes.position.count;
+  geo.setAttribute("mat", new THREE.BufferAttribute(new Float32Array(n), 1));
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  geo.setAttribute("trk", new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  renderer.render(scene, camera);
+  const model = new THREE.Matrix4();
+  let last = null;
+  const pushRec = (g, modelMat, material) => { last = material; };
+  const draw = new Function(
+    "_coAppend", "_capture", "_captureRec", "casterRefused", "pushRec", "poolModelMat", "materialFor", "drawEm", "drawAl", "fxFor",
+    `"use strict";\n${drawFnSrc}\nreturn draw;`,
+  )(() => false, false, () => {}, () => false, pushRec, (m) => m, () => mat, () => 0, () => 0, () => false);
+  const inject = !!opt.injectArray;
+  let lastExtra = null;
+  const call = (i) => {
+    draw({ geo }, model, { roughness: 0.4 });
+    if (inject) lastExtra = [];
+    if ((i & 1023) === 0) renderer.render(scene, camera);
+  };
+  const v8 = await import("node:v8");
+  const used = () => v8.getHeapStatistics().used_heap_size;
+  for (let i = 0; i < 20000; i++) call(i);
+  if (global.gc) { global.gc(); global.gc(); }
+  const N = 20000;
+  const b0 = used();
+  for (let i = 0; i < N; i++) call(i);
+  const b1 = used();
+  renderer.dispose();
+  process.stdout.write("\n" + JSON.stringify({
+    inject, bytes: b1 - b0, bytesPerCall: Math.floor(Math.max(0, b1 - b0) / N), drew: !!last, kept: lastExtra ? lastExtra.length : null,
+  }) + "\n");
+}
+
+/** Run the TLX draw census in a child with --expose-gc. */
+export function measureTlxDraw({ injectArray = false } = {}) {
+  const r = spawnSync(process.execPath, ["--expose-gc", "--max-semi-space-size=64", fileURLToPath(import.meta.url), "--tlx-child", JSON.stringify({ injectArray })],
+    { encoding: "utf8", maxBuffer: 16 << 20, timeout: 120000 });
+  const line = String(r.stdout || "").trim().split("\n").reverse().find((l) => l.startsWith("{\"inject\""));
+  if (r.status !== 0 || !line) throw new Error(`vm-alloc-census tlx child failed (status ${r.status}):\n${String(r.stderr || "").slice(-2000)}`);
+  return JSON.parse(line);
+}
+
 async function main(argv) {
   const ci = argv.indexOf("--child");
   if (ci >= 0) return childMain(JSON.parse(argv[ci + 1]));
   const li = argv.indexOf("--ledger-child");
   if (li >= 0) return ledgerMain(JSON.parse(argv[li + 1]));
+  const ti = argv.indexOf("--tlx-child");
+  if (ti >= 0) return tlxChildMain(JSON.parse(argv[ti + 1] || "{}"));
   let json = null; const update = argv.includes("--update");
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--json") json = argv[++i];
