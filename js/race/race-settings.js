@@ -641,7 +641,7 @@ const RaceSettings = (function () {
     function currentPresetValues() {
       return {
         laps: G.raceLaps, weather: G.raceWeather, mixed: G.raceChangeable,
-        time: G.raceTimeOfDay, difficulty: G.difficulty, grid: G.raceGrid,
+        time: rsTime(), difficulty: G.difficulty, grid: G.raceGrid,
         reliability: G.raceReliability, tyres: G.raceTyreWear,
       };
     }

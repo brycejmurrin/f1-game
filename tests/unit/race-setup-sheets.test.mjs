@@ -95,9 +95,10 @@ function sheet(o = {}) {
     },
   });
   Object.assign(G, o);
+  const rows = {};   // each row as wireButtons wired it: rows[id].write(v) is the player's pick
   const rs = ctx.RaceSettings.create(G, {
     GameAudio: {}, Tracks: { LIST },
-    SettingRow: { paint() {}, disable() {}, wire() {} },
+    SettingRow: { paint() {}, disable() {}, wire(id, spec) { rows[id] = spec; } },
     DrivingLine: { mode: () => "off", setMode: (v) => v },
     SeasonCal: { formatLaps: (n) => n, quali: () => false },
     qualiResults: () => null, openQuali() {}, enableTilt() {},
@@ -106,7 +107,7 @@ function sheet(o = {}) {
     gridFromQuali: () => !!G.raceQuali && G.session !== "tt",
   });
   rs.wireButtons();
-  return { G, rs, dom, LIST };
+  return { G, rs, dom, LIST, rows };
 }
 
 // ── Race Settings: pure match + title ────────────────────────────────────────
@@ -162,6 +163,18 @@ test("paintPresetState lights CUSTOM when no preset matches; weekend lights week
   assert.equal(h.dom.byId("dlg-racesettings").textContent, "WEEKEND · QUALIFYING FIRST",
     "weekend + quali grid renames the H2; CTA stays START QUALIFYING");
   assert.equal(h.dom.byId("rs-go").textContent, "START QUALIFYING");
+});
+
+test("SUNSET → NIGHT after ENDURANCE lights CUSTOM; DUSK is still ENDURANCE (#16214 m3)", () => {
+  const h = sheet(), lit = (id) => h.dom.byId("rs-preset-" + id).classList.contains("active");
+  h.rs.openRaceSettings("select");   // the first open stages the circuit's draft; the player picks on it
+  h.rs.applyPreset("endurance");
+  h.rs.openRaceSettings("select");
+  assert.equal(lit("endurance"), true, "precondition: the preset lights itself");
+  h.rows["rs-time"].write("sunset");   // a row pick repaints the sheet itself
+  assert.deepEqual([lit("endurance"), lit("custom")], [false, true], "the sunset arc is not the preset's fixed DUSK");
+  h.rows["rs-time"].write("dusk");
+  assert.deepEqual([lit("endurance"), lit("custom")], [true, false], "back on DUSK it is ENDURANCE again");
 });
 
 test("preset disclosure keeps its open state and hides when presets do not apply", () => {
