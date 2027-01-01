@@ -618,7 +618,7 @@ test("js/game.js keeps its handlers and the multiplayer restart guard untouched"
   assert.match(GAME, /\$\("pm-restart"\)\.disabled = !!\(netPlay\.active\(\) \|\| qualiNet\.hasArmed\(\)\)/);
   // Self-wiring but for the elements other files own, which game.js hands over (#16432): these and nothing else.
   assert.equal(GAME.split("PauseOpts").length - 1, 3);
-  for (const wire of ['PauseOpts.guardExit($("rotate-device"), $("rotate-exit"))', 'for (const el of [$("pm-resume"), els.workBtn]) PauseOpts.touchTap(el)', "PauseOpts.touchTap(els.endSessionBtn, "])
+  for (const wire of ['PauseOpts.guardExit($("rotate-device"), $("rotate-exit"))', 'for (const el of [$("pm-resume"), els.workBtn]) PauseOpts.touchTap(el)', "PauseOpts.touchTap(els.endSessionBtn, (e) => els.endSessionBtn.onclick({ isTrusted: e.isTrusted, detail: 1 }))"])
     assert.ok(GAME.includes(wire), wire);
 });
 
