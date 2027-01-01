@@ -49,7 +49,7 @@ const ROWS = [
     load(ctx) { const run = lift(ctx, this.file, "async function saveBlob("); return () => run(blob(), "f.json"); } },
   { file: "js/career/save-file.js", ms: 10000, name: "f.json", ok: { ok: true, name: "f.json" }, ...rejects,
     load(ctx) { ctx.SAVE_INDENT = 2; const run = lift(ctx, this.file, "async function download("); return () => run({}, "f.json"); } },
-  { file: "js/career/career-planning-ui.js", ms: 10000, name: "f.json", ok: undefined, fail: undefined, cancel: undefined,
+  { file: "js/career/career-planning-ui.js", ms: 10000, name: "f.json", ok: undefined, fail: "EXPORT FAILED — f.json was not saved", cancel: undefined,
     load(ctx) { const run = lift(ctx, this.file, "function download("); return () => run("{}", "f.json"); } },
   { file: "js/ui/results-sheet.js", ms: 10000, name: "lap.json", ok: undefined, done: "DOWNLOADED", fail: "DOWNLOAD FAILED", cancel: "CANCELLED",
     load(ctx) {
@@ -79,6 +79,7 @@ function boot(row, native) {
     document: {
       body: { appendChild: (a) => (body.add(a), a) },
       createElement: (tag) => {
+        if (tag === "div") return { style: {}, setAttribute() {}, remove() {}, set textContent(v) { said.push(v); } };   // reportFailure's message
         assert.equal(tag, "a");
         const a = { click: () => clicks.push({ href: a.href, name: a.download, attached: body.has(a) }), remove: () => body.delete(a) };
         return a;
