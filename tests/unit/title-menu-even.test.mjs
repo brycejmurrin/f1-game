@@ -34,7 +34,7 @@ test("title 2-up rows share equal flex cells and fill them", () => {
 });
 
 test("#16201: a Daily subtitle part too wide for its tall-portrait tile ellipsises, and the second line stays", () => {
-  const rules = cssRules(readCssSource("css/menu-destinations.css"));
+  const rules = ["css/menus.css", "css/menu-destinations.css"].flatMap((f) => cssRules(readCssSource(f)));
   const seg = ':where(body[data-shape="tall"]) #menu-retention .mb-sub .mb-seg';
   // A nowrap part clips hard unless it is its own capped box (MONT-TREMBLANT at 393×852).
   for (const [prop, value] of [["display", "inline-block"], ["max-width", "100%"], ["overflow", "hidden"], ["text-overflow", "ellipsis"]]) {

@@ -15,7 +15,6 @@
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 #overlay #menu-buttons #menu-retention .mb-sub{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;white-space:normal;letter-spacing:-.04em;overflow:hidden}
-:where(body[data-shape="tall"]) #menu-retention .mb-sub .mb-seg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 :where(body[data-density="compact"]) #menu-buttons > .menu-destination .mb-sub { display: none; }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-buttons > .menu-destination > .bigbtn {
   display: flex; align-items: center; justify-content: center; gap: .4em;
