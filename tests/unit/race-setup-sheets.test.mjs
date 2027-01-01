@@ -100,7 +100,7 @@ function sheet(o = {}) {
     GameAudio: {}, Tracks: { LIST },
     SettingRow: { paint() {}, disable() {}, wire(id, spec) { rows[id] = spec; } },
     DrivingLine: { mode: () => "off", setMode: (v) => v },
-    SeasonCal: { formatLaps: (n) => n, quali: () => false },
+    SeasonCal: { formatLaps: (n) => n, quali: () => !!G.champQuali },
     qualiResults: () => null, openQuali() {}, enableTilt() {},
     getSteerMode: () => "buttons", buildStandings() {}, raceIntro: (go) => go(),
     // game.js's predicate, shaped as game.js builds it (one-off: the grid rule, not TT, not a real race)
@@ -175,6 +175,36 @@ test("SUNSET → NIGHT after ENDURANCE lights CUSTOM; DUSK is still ENDURANCE (#
   assert.deepEqual([lit("endurance"), lit("custom")], [false, true], "the sunset arc is not the preset's fixed DUSK");
   h.rows["rs-time"].write("dusk");
   assert.deepEqual([lit("endurance"), lit("custom")], [true, false], "back on DUSK it is ENDURANCE again");
+});
+
+test("the preset match reads the grid rule the GRID row shows, in a championship too (#16426 m3)", () => {
+  // The summary is painted for every flow; the tiles themselves are hidden in a championship.
+  const open = (o) => {
+    const h = sheet(o);
+    h.rs.openRaceSettings("select");
+    const v = RS.presetValues("weekend", 44);
+    Object.assign(h.G, { raceLaps: v.laps, raceWeather: v.weather, raceChangeable: v.mixed, raceTimeOfDay: v.time,
+      difficulty: v.difficulty, raceReliability: v.reliability, raceTyreWear: v.tyres });
+    h.rs.openRaceSettings("select");
+    return { lit: h.dom.byId("rs-preset-weekend").classList.contains("active"), fold: h.dom.byId("rs-presets").parentElement.querySelector("summary").textContent,
+      title: h.dom.byId("dlg-racesettings").textContent };
+  };
+  const gp = open({ raceGrid: "quali", champGrid: "champ" });
+  assert.deepEqual([gp.lit, gp.fold], [true, "PRESET · FULL WEEKEND"], "a single race matches on its own rule");
+  const champ = open({ flow: "season", raceGrid: "quali", champGrid: "champ" });
+  assert.deepEqual([champ.lit, champ.fold], [false, "PRESET · CUSTOM"], "STANDINGS matches no preset, whatever the one-off's rule is");
+  const forced = open({ flow: "season", raceGrid: "tier", champGrid: "champ", champQuali: true });
+  assert.deepEqual([forced.lit, forced.title], [true, "WEEKEND · QUALIFYING FIRST"], "a championship that forces qualifying is the full weekend");
+});
+
+test("rsTime(), which the loading card reads too, is SUNSET for a solo Grand Prix alone (#16426 m1)", () => {
+  const h = sheet({ raceTimeOfDay: "dusk" });
+  assert.equal(h.rs.rsTime(), "dusk", "plain dusk");
+  h.G.store.set("sunsetArc", true);
+  assert.equal(h.rs.rsTime(), "sunset");
+  h.G.flow = "season"; assert.equal(h.rs.rsTime(), "dusk", "a leftover pick never reaches a championship");
+  h.G.flow = "gp"; h.G.session = "tt"; assert.equal(h.rs.rsTime(), "dusk");
+  h.G.session = "race"; h.G.raceTimeOfDay = "night"; assert.equal(h.rs.rsTime(), "night");
 });
 
 test("preset disclosure keeps its open state and hides when presets do not apply", () => {

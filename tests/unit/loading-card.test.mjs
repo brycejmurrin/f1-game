@@ -1461,6 +1461,12 @@ test("garage return: software GL lowers the Returning plate it raised; a GPU kee
   assert.deepEqual(run({ gpu: false, phase: "run" }), [], "a plate already up is left to its owner");
 });
 
+/** game.js's own loadingInfo() over a VM context's stand-ins; ctx.onQuali is isQuali(). */
+function loadInfo(ctx) {
+  vm.runInContext("function isQuali() { return onQuali; } function duelOn() { return false; }\n"
+    + symbolSource("function loadingInfo(q)"), ctx, { filename: absSrc(GAME_REL) });
+}
+
 test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint leg and everywhere else", () => {
   const defs = [{ id: "shanghai", name: "Shanghai", gp: "Chinese GP", lengthKm: 5.451 }];
   const ctx = vm.createContext({
@@ -1473,8 +1479,7 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   });
   seedSaveMigrate(ctx);
   vm.runInContext(read("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
-  vm.runInContext("function isQuali() { return onQuali; } function duelOn() { return false; }\n"
-    + symbolSource("function loadingInfo(q)"), ctx, { filename: absSrc(GAME_REL) });
+  loadInfo(ctx);
   const card = (over) => {
     Object.assign(ctx, { season: null, onQuali: false, grid: [], drills: null }, over);
     const laps = vm.runInContext("loadingInfo()", ctx).laps;
@@ -1499,4 +1504,36 @@ test("#16098 D1: the card's LAPS is the distance the session runs, on a sprint l
   assert.deepEqual(shown.map((i) => i.laps), [56], "openQuali's card with the sprint's classification still held");
   vm.runInContext('SeasonCal.engage("gp")', ctx);
   assert.equal(card(), 56, "a one-off race, a duel, a time trial: no sprint leg to divide by");
+});
+
+test("#16426 m1: the card says SUNSET → NIGHT only when the race runs the arc; the light it is lit by stays dusk", () => {
+  const live = { now: null, on: false }, saved = { sunsetArc: true };
+  const ctx = vm.createContext({
+    Tracks: { LIST: [{ id: "spa", name: "Spa" }] }, SeasonCal: { lapsFor: (n) => n, gpName: () => "Belgian GP" },
+    realRace: { intro: () => live.now, isActive: () => live.on }, announcer: {}, FlybySeq: { slotKnown: () => false }, menuWorld: () => true, isPractice: () => false,
+    trackIdx: 0, raceLaps: 5, raceWeather: "dry", raceTimeOfDay: "dusk", session: "race", duelLegend: null, season: null, flybyShots: [], cars: [], player: null,
+    drills: null, garageBuild: { friend: false }, room: false, netPlay: { active: () => ctx.room }, graded: true, toQuali: false, onQuali: false,
+    quali: { results: () => (ctx.graded ? [] : null) }, gridFromQuali: () => ctx.toQuali,
+  });
+  // The TIME row's own answer (rsTime, pinned on the real sheet in race-setup-sheets.test.mjs).
+  ctx.raceSettings = { rsTime: () => (ctx.flow === "gp" && ctx.session !== "tt" && ctx.raceTimeOfDay === "dusk" && saved.sunsetArc ? "sunset" : ctx.raceTimeOfDay) };
+  loadInfo(ctx);
+  const time = (over = {}, q) => {
+    Object.assign(ctx, { flow: "gp", session: "race", raceTimeOfDay: "dusk", room: false, toQuali: false, onQuali: false, graded: true }, over);
+    const info = ctx.loadingInfo(q);
+    assert.equal(info.tod, ctx.raceTimeOfDay, "the card is lit by the staged hour, never by the word");
+    return LC.metaRows(info, 19).find((r) => r[0] === "TIME")[1];
+  };
+  assert.equal(time(), "SUNSET → NIGHT");
+  assert.equal(time({ raceTimeOfDay: "night" }), "NIGHT");
+  assert.equal(time({ flow: "season" }), "DUSK", "a championship never runs the arc, whatever was left in the save");
+  assert.equal(time({ session: "tt" }), "DUSK");
+  assert.equal(time({ onQuali: true }), "DUSK", "qualifying is run at plain dusk");
+  assert.equal(time({}, true), "DUSK", "openQuali()'s card, before it sets the session");
+  assert.equal(time({ toQuali: true, graded: false }), "DUSK", "the start that opens qualifying");
+  assert.equal(time({ toQuali: true }), "SUNSET → NIGHT", "the race after it");
+  assert.equal(time({ room: true }), "DUSK", "a room has one light");
+  ctx.garageBuild.friend = true; assert.equal(time(), "DUSK", "a VS FRIEND start, before the net race is active"); ctx.garageBuild.friend = false;
+  live.on = true; assert.equal(time(), "DUSK", "a real race has its own hour, a restart of one too (its intro() is null by then)"); live.on = false;
+  saved.sunsetArc = false; assert.equal(time(), "DUSK", "plain dusk");
 });

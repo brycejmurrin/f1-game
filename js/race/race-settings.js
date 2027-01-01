@@ -234,6 +234,8 @@ const RaceSettings = (function () {
     // stage laps/weather/time of their own, and a REAL RACE never reaches here.
     const soloGp = () => G.flow === "gp" && !isTimeTrial() && !isChampionship() && !netRoom;
     const rsTime = () => (soloGp() && G.raceTimeOfDay === "dusk" && store.get("sunsetArc", false) === true ? "sunset" : G.raceTimeOfDay);
+    // The grid rule this session starts under: the GRID row and the preset match read it (#16426 m3).
+    const gridRule = () => (!isChampionship() ? G.raceGrid : SeasonCal.quali() ? "quali" : G.champGrid);
     const fullLaps = () => (Tracks.LIST[G.trackIdx] && Tracks.LIST[G.trackIdx].gpLaps) || 57;
 
     let rsReturn = "select";
@@ -338,7 +340,7 @@ const RaceSettings = (function () {
         : [["tier", "PACE ORDER"], ["quali", "QUALIFYING"], ["rev10", "REVERSE 10"], ["random", "RANDOM"]];
       // A championship keeps its own rule (G.champGrid, default STANDINGS: FIA 2026
       // SR B2.5.4(a)); the one-off's choice is left alone.
-      const raceGrid = champ ? G.champGrid : G.raceGrid;
+      const raceGrid = gridRule();
       const cur = qForced ? "quali" : rules.some(([r]) => r === raceGrid) ? raceGrid : rules[0][0];
       SettingRow.paint("rs-quali", cur, rules);
       SettingRow.disable("rs-quali", !!qForced);
@@ -658,7 +660,7 @@ const RaceSettings = (function () {
     function currentPresetValues() {
       return {
         laps: G.raceLaps, weather: G.raceWeather, mixed: G.raceChangeable,
-        time: rsTime(), difficulty: G.difficulty, grid: G.raceGrid,
+        time: rsTime(), difficulty: G.difficulty, grid: gridRule(),
         reliability: G.raceReliability, tyres: G.raceTyreWear,
       };
     }
@@ -945,6 +947,7 @@ const RaceSettings = (function () {
       openSettingSearch,
       openRaceSetup,
       hourFor,
+      rsTime,
       setNetRoom,
       resetDraft,
       stageDraft,
