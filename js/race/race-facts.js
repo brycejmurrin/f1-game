@@ -26,6 +26,8 @@ var RaceFacts = (function () {
   const RING = K * 2;        // two laps of crossing times per car
   const HOLD_S = 1.0;        // a changed order must hold this long to count
   const NET_GRACE_S = 0.5;   // VS FRIEND: a remote car is drawn ~100 ms + latency behind
+  const OFF_S = 1.2;         // a friend is off after this long off the road (one track-limits strike)…
+  const BACK_S = 3;          // …and can be off again only after this long back on it
   const PAIR_SPAN = 2;       // each car is compared with the next two in order
   const BATTLE_GAP = 0.8;    // seconds — two cars this close are a fight
   const RANK_S = 0.1;        // rank / pairs / battles at 10 Hz (checkpoints stay per step)
@@ -65,10 +67,10 @@ var RaceFacts = (function () {
       if (!s) {
         s = { id: nextId++, cp: -1, fresh: true, times: new Float64Array(RING), idx: new Int32Array(RING).fill(-1),
           lap: c.lap || 0, lastLap: c.lastLap || 0, retired: !!c.retired, finished: !!c.finished,
-          stops: c.pitStops || 0, pit: inPits(c), pitT: -99, errs: c.errCount | 0 };
+          stops: c.pitStops || 0, pit: inPits(c), pitT: -99, errs: c.errCount | 0, offT: 0.5, onT: 0.5, offCut: false };
         // Born Double, values kept: an integer here is a Smi field, and the first lap time / pit stamp split every
         // bag's map mid-race and deopted the gap calculation (PERF-HUNT-5).
-        const l0 = s.lastLap; s.lastLap = s.pitT = 0.5; s.lastLap = l0; s.pitT = -99;
+        const l0 = s.lastLap; s.lastLap = s.pitT = 0.5; s.lastLap = l0; s.pitT = -99; s.offT = s.onT = 0;
         st.set(c, s);
       }
       return s;
@@ -204,6 +206,13 @@ var RaceFacts = (function () {
         }
         s.errs = errs;
         const pit = inPits(c);
+        // A FRIEND going off: no mistake count comes over the wire, but the pose carries `offroad`.
+        if (c.human && c !== p) {
+          if (c.offroad && started && !pit && !c.retired && !c.finished) {
+            s.onT = 0; s.offT += dt;
+            if (s.offT >= OFF_S && !s.offCut) { s.offCut = true; ev.push({ type: "friendOff", car: c }); }
+          } else { s.offT = 0; s.onT += dt; if (s.onT >= BACK_S) s.offCut = false; }
+        }
         // The player's own stop is not pace: a gap measured across it (or across
         // a caution, below) read as "LOSING 2.7 A LAP" — start the history again.
         if (c === p && pit !== s.pit) { hist.clear(); if (!pit) pitEndT = t; }

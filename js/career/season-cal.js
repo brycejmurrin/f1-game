@@ -503,14 +503,8 @@ function payTable(table, scoring, run) {
   return table === CLASSIC_POINTS ? table.map((p) => p / 2) : SHORT_POINTS[f < .25 ? 0 : f < 0.5 ? 1 : 2];
 }
 
-function award(season, order, fastestId, run) {
-  // `lastFl` names THIS round's fastest-lap recipient for the results sheet:
-  // cleared before either refusal, or a save conflict left last round's +FL
-  // (and its +1 pt) painted beside whoever held it.
-  if (season) delete season.lastFl;
-  if (fmtActive() && seasonConflict) return null;
-  if (!canRace(season)) return null;
-  const scoring = stage(season);
+/** Pay one leg into `season`'s tables: award()'s sums, and project()'s on a copy. */
+function tally(season, scoring, order, fastestId, run) {
   const table = payTable(scoring === "sprint" ? SPRINT_POINTS : pointsTable(), scoring, run);
   // The 2019–2024 fastest-lap point: one point, Grand Prix leg only, and only
   // to a driver classified inside the top ten — inside the PAYING places when
@@ -544,6 +538,16 @@ function award(season, order, fastestId, run) {
       row[i] = (row[i] || 0) + 1;
     }
   });
+}
+function award(season, order, fastestId, run) {
+  // `lastFl` names THIS round's fastest-lap recipient for the results sheet:
+  // cleared before either refusal, or a save conflict left last round's +FL
+  // (and its +1 pt) painted beside whoever held it.
+  if (season) delete season.lastFl;
+  if (fmtActive() && seasonConflict) return null;
+  if (!canRace(season)) return null;
+  const scoring = stage(season);
+  tally(season, scoring, order, fastestId, run);
   // Either leg spends its qualifying: the Grand Prix runs its own session.
   clearQuali(season);
   if (scoring === "sprint") {
@@ -556,6 +560,34 @@ function award(season, order, fastestId, run) {
   lastScored = scoring;
   Log.info("game", `SeasonCal.award ${scoring} round=${season.round}`);
   return scoring;
+}
+/** The season as it would stand if this leg ended in `order`: award()'s sums on a copy. Nothing is saved. */
+function project(season, order, fastestId, run) {
+  const rows = (map) => Object.fromEntries(Object.entries(map || {}).map(([id, row]) => [id, row.slice()]));
+  const out = Object.assign({}, season, { pts: { ...season.pts }, teamPts: { ...season.teamPts },
+    driverCodes: { ...season.driverCodes }, roundPts: rows(season.roundPts), finishes: rows(season.finishes) });
+  const scoring = stage(season);
+  delete out.lastFl;
+  tally(out, scoring, order, fastestId, run);
+  if (scoring === "sprint") out.stage = "race"; else { out.round++; delete out.stage; }
+  return out;
+}
+/** The driver id on top of the table: points, then countback. Null for an empty one. */
+function leader(season) {
+  let top = null;
+  for (const id of Object.keys((season && season.pts) || {})) if (top == null || rank(season, id, top) < 0) top = id;
+  return top;
+}
+/** The lowest place in which `id` leads the table after this leg, the others finishing as in `order`;
+ *  0 when not even a win does. A lower place never helps, so the places are searched by halves. */
+function titlePlace(season, order, id, fastestId, run) {
+  const me = order.find((c) => c.driverId === id), rest = order.filter((c) => c !== me);
+  if (!me || !canRace(season)) return 0;
+  const wins = (place) => leader(project(season, rest.slice(0, place - 1).concat(me, rest.slice(place - 1)), fastestId, run)) === id;
+  let lo = 0, hi = order.length;
+  if (wins(hi)) return hi;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (wins(mid)) lo = mid; else hi = mid; }
+  return lo;
 }
 // The last leg award() scored, "sprint" or "race". Not Career.scored(car), which asks if a result counts.
 function lastLeg() { return lastScored; }
@@ -821,7 +853,7 @@ return {
   load, lastLoadLossy, save, clear, conflicted, saveStatus,
   resume, blank, restart, canRace, hasProgress,
   quali, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
-  award, lastLeg, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,
+  award, project, leader, titlePlace, lastLeg, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,
   presetIds, preset, shuffled, gpName, legacyIds,
 };
 })();

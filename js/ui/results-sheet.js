@@ -1218,15 +1218,15 @@ function buildChampion() {
   head.textContent = tr("results.finalStandings", null, "FINAL STANDINGS");
   els.resultsTable.appendChild(head);
   const driverRanking = rankingList(els.resultsTable, tr("results.finalDriverStandings", null, "Final driver standings"), "drivers");
-  sorted.forEach((c, i) => {
-    rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? " you" : "");
+  sorted.forEach((c, i) => {   // p1: on a phone a first row that is only `you` is pushed a screen down (css/overlays.css --you-clear)
+    rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? (i ? " you" : " p1 you") : "");
   });
   const champChips = dep.ShareCardChips; if (champChips) {
     const champRows = sorted.map((c) => ({ code: c.code, name: c.name, teamColor: seatColor(G, c), value: ptsLabel(season, c.driverId), you: !!c.isPlayer }));   // plain rows: the chip must not hold the cars
     const champOpts = { round: season.round, rounds: SeasonCal.rounds(season), headline: tr("results.championHeadline", { code: champ.code }, "{code} IS WORLD CHAMPION") };
     champChips.append(els.resultsTable, "res-champion-card", () => ShareCardData.fromSeason(champRows, champOpts), "champion");
   }
-  els.resNext.textContent = tr("results.mainMenu", null, "MAIN MENU");
+  els.resNext.textContent = G.flow === "career" ? tr("results.returnToCareer", null, "RETURN TO CAREER") : tr("results.mainMenu", null, "MAIN MENU");
   G.announce(tr("results.championAnnouncement", { code: champ.code }, "{code} IS WORLD CHAMPION!"), 4);
   fitPinsSoon();
   // endRace already played the finish fanfare; a second finish() here stacked blips on the season finale.

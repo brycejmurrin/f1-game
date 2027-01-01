@@ -9513,6 +9513,7 @@ const resultsNav = {
   // Career never jumps straight into the next round: the weekend is one step of a
   // longer loop, and the hub is where you spend what you just earned.
   career() {
+    if (Career.seasonDone() && els.results.dataset.resultsView !== "champion" && SeasonCal.leader(season) === player.driverId) return buildChampion();   // a title won: its button comes back here
     // The full return-to-menu teardown first, then the hub on top of it (the
     // title's own CAREER path). Hiding the sheet alone left state "results":
     // the hub's GARAGE drew the frozen race frame, and a race started later
