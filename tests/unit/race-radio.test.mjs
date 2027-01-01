@@ -514,6 +514,21 @@ test("a retirement ahead is told once, as the new place — never as a pass on t
   assert.match(after[0].msg, /BBB.*P3/);
 });
 
+test("a car that did not start raises no retirement, then or later; a mechanical one still does (#16394)", () => {
+  const facts = RF.create(), { G } = race();
+  const told = [];
+  const tick = (n) => { for (let i = 0; i < n; i++) { G.raceT += 0.1; for (const c of G.cars) if (!c.retired) c.prog += 6; told.push(...facts.observe(G, 0.1).ev.filter((e) => e.type === "retire").map((e) => e.car.code + ":" + e.why)); } };
+  tick(20);
+  G.cars[0].retired = true; G.cars[0].dnf = "dns";
+  tick(1);
+  assert.deepEqual(told, [], "the tick the empty seat is parked");
+  tick(50);
+  assert.deepEqual(told, [], "and later");
+  G.cars[1].retired = true; G.cars[1].dnf = "engine";
+  tick(20);
+  assert.deepEqual(told, ["BBB:engine"]);
+});
+
 // The place the driver HEARD, not the one a retirement gave them, is what the next call counts from (#15720).
 const isLine = (key, vars) => (s) => RL.POOLS[key].some((tpl) => RL.fill(tpl, vars) === s.msg);
 const placeCall = (s) => /\bP\d|PLACES|NICE MOVE|GOOD PASS/.test(s.msg);
