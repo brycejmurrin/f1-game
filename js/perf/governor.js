@@ -893,7 +893,7 @@ function setUserTier(n) {
   // Why: docs/GOVERNOR-RATIONALE.md §gov-36.
   if (t < prev) {
     _phoneSlowLatch = false; _resetTierWait();
-    if (_perfTier > _floorTier()) { _perfTier = _floorTier(); _autoShed = 0; }
+    _perfTier = _perfTierFloor; _autoShed = 0;
   }
   if (_phoneSlowLatch && _tierRetryMs === TIER_RETRY_MS) _latchPhone();   // a cut now inside the new floor waits like a refused climb (§gov-48)
   // Why: docs/GOVERNOR-RATIONALE.md §gov-37.
