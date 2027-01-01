@@ -520,6 +520,13 @@ test("#16296 the first open applies the route sheet before it measures the panel
   b.api.close(false);
 });
 
+test("#16296 a garage open needs no bundle loader (the bare two-tab storage page)", () => {
+  const b = boot();
+  delete b.ctx.LazyBundles;
+  assert.equal(b.api.open({ source: "garage" }), true);
+  b.api.close(false);
+});
+
 test("#16188 review: 50 mm focal length keeps FRAME CAR on screen after a circuit nudge", () => {
   const { frameFovY } = boot().Body;
   const player = { s: 100, x: 0, px: 100, pz: 0, head: 0, yawVis: 0, speed: 0 };

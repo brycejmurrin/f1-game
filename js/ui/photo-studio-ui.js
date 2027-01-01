@@ -795,8 +795,8 @@ function create(G, deps) {
         }
       };
     }
-    LazyBundles.live().ensureRouteCss("photo-studio"); st.open = true; st.generation++; root.hidden = false;   // styled before placeCar() measures it (#16296)
-    lens.mm = lens.focus = null;
+    if (st.source === "home-track") LazyBundles.live().ensureRouteCss("photo-studio");   // styled before placeCar() measures it (#16296)
+    st.open = true; st.generation++; root.hidden = false; lens.mm = lens.focus = null;
     for (const [type, handler] of Object.entries(tapHandlers)) window.addEventListener(type, handler, true);
     SettingRow.paint(depthRow, depthFocus ? "on" : "off");
     SettingRow.paint(sampleRow, online ? "1" : String(st.samples));
