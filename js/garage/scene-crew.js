@@ -361,8 +361,16 @@ const GarageCrew = (function () {
           p.feet[j * 3 + 1] = .08 + (gait[j * 2] - .08) * air;
           p.feet[j * 3 + 2] = gait[j * 2 + 1];
         }
+        // The clip's hands dart 27 cm at each stride. Swing them gently against
+        // the feet instead, into the same standing pose the clip ends in.
+        p.swing = (gait[3] - gait[1]) * .25 * air;
+        const rest = ease((u - .8) * 5);
+        GarageCrewMotion.sample(pose.calm ? 0 : i * .17 % 1, gait);
+        const rise = pose.calm ? 0 : Math.abs(gait[7]) * .12 * rest;
+        p.reach = .1 + ((gait[4] + gait[5]) * .5 - .1) * rest;
+        p.handY = .85 + rise;
         p.door = u; p.calm = pose.calm;
-        p.crouch = p.drop * weight;
+        p.crouch = p.drop * weight - rise;
         p.lean = p.startLean * weight || 1e-9;   // never 0: crew-motion.js would snap to the clip's own lean
         GarageCrewMotion.draw(motionRig, gfx, p.x + side * p.walkDistance, p.z, x ? p.yaw : FACE_X(side), p, i, o);
       }

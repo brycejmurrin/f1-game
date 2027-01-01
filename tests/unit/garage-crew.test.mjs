@@ -302,20 +302,25 @@ test("GARAGE CREW keeps every worker on drive-out and clears the swept lane befo
   }
 });
 
-test("no crew head or torso snaps during the drive-out", () => {
-  for (const [look, count] of [["pitstop", 16], ["workshop", 5]]) {
+test("no crew body part snaps during the drive-out", () => {
+  const PARTS = ["torso", "head", ...["left", "right"].flatMap(s => ["thigh", "shin", "boot", "upper arm", "forearm"].map(n => s + " " + n))];
+  for (const [look, count] of [["pitstop", 16], ["workshop", 5]]) for (const calm of [false, true]) {
     const { Crew, Arrival, draws } = load();
     Crew.setLook(look);
+    const cfg = Arrival.settings({ leaveCrew: "current" });
     let previous = null;
     for (let i = 0; i <= 1500; i++) {
       draws.length = 0;
-      const pose = Arrival.poseOut(i / 500);
+      const pose = Arrival.poseOut(i / 500, cfg, calm);
       Crew.draw(LIV, pose.eye, pose);
-      // Each worker's 12 parts start with the torso, then the head.
-      const now = draws.slice(0, count * 12).filter((d, j) => j % 12 < 2).map(d => d.m);
+      const now = draws.slice(0, count * 12).map(d => d.m);
       if (previous) for (let j = 0; j < now.length; j++) {
-        const a = now[j], b = previous[j], step = Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]);
-        if (step > .008) assert.fail(look + " worker " + (j >> 1) + (j % 2 ? " head" : " torso") + " jumps " + step.toFixed(3) + " m at " + i / 500 + " s");
+        // Both ends of the part: its joint, then .3 m (one arm bone) along it.
+        const a = now[j], b = previous[j], limit = j % 12 < 2 ? .008 : .03;
+        for (const k of [0, .3]) {
+          const step = Math.hypot(...[0, 1, 2].map(c => a[12 + c] + k * a[4 + c] - b[12 + c] - k * b[4 + c]));
+          if (step > limit) assert.fail(`${look} calm=${calm} worker ${j / 12 | 0} ${PARTS[j % 12]} jumps ${step.toFixed(3)} m at ${i / 500} s`);
+        }
       }
       previous = now;
     }
