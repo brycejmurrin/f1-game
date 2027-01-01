@@ -16,6 +16,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, loadJs } = require("../../tools/lib/game-vm.cjs");
@@ -86,6 +87,79 @@ test("RETRY LAP drops the player's energy-plan stamps once per retry, after the 
     assert.equal(lr.retry(), true, "retry " + i);
     assert.deepEqual(calls, ["restore", player, "recompute", "rearm"], "retry " + i + ": rewound(player) once, after the restore and before rearm");
   }
+});
+
+/** LapRetry over spies, a fake clock and mini-dom's #hud. */
+function offerRig(over = {}) {
+  const dom = makeDom(), hud = dom.document.createElement("div"); hud.id = "hud"; dom.document.body.appendChild(hud);
+  const log = [], said = [], timers = new Map(); let id = 0;
+  const ctx = vm.createContext({ document: dom.document, Log: { info() {} }, setTimeout: (fn, ms) => { timers.set(++id, { fn, ms }); return id; }, clearTimeout: (t) => timers.delete(t) });
+  ctx.SimState = { capture: () => ({}), restore: () => log.push("restore") };
+  ctx.EnergyPlan = { rewound() {} };
+  loadJs(ctx, "js/race/lap-retry.js");
+  const player = { id: "p", lap: 1 };
+  const G = { timeTrial: true, state: "race", player, cars: [player], track: {}, sectorLast: [], els: { hud },
+    announce: (...a) => { said.push(a); return true; }, ...over };
+  const lr = ctx.LapRetry.create(G, { flyingStart: { rearm: () => log.push("rearm") }, recompute() {} });
+  lr.capture();
+  return { lr, G, player, log, said, timers, btn: () => hud.querySelector("#hud-retry"), up: () => { const b = hud.querySelector("#hud-retry"); return !!b && !b.hidden; } };
+}
+
+test("a spoiled time-trial lap names its cause, and offers RETRY for four seconds (#16327)", () => {
+  for (const [cause, word] of [["off", "OFF TRACK"], ["rescue", "RESCUED"], ["crash", "CRASH"], ["pit", "PIT LANE"]]) {
+    const r = offerRig();
+    assert.equal(r.lr.cause(), null);
+    assert.equal(r.up(), false, "no button on a clean lap");
+    assert.equal(r.lr.spoiled(cause), true);
+    assert.equal(r.said[0][0], word + ": LAP WON'T COUNT");
+    assert.equal(r.lr.cause(), word, "the card reads the same words");
+    assert.equal(r.up(), true);
+    assert.deepEqual([r.btn().textContent, r.btn().tagName], ["RETRY", "BUTTON"]);
+    const t = [...r.timers.values()];
+    assert.deepEqual(t.map((x) => x.ms), [4000], "one timer, no per-frame work");
+    t[0].fn();
+    assert.equal(r.up(), false, "it goes away on its own");
+    assert.deepEqual(r.log, [], "and retries nothing");
+    assert.equal(r.lr.cause(), word, "the reason outlives the button");
+  }
+});
+
+test("one tap on RETRY runs the instant retry once and puts the button away (#16327)", () => {
+  for (const touch of [false, true]) {
+    const r = offerRig();
+    r.lr.spoiled("off");
+    const b = r.btn();
+    if (touch) b.onpointerup({ pointerType: "touch" }); else b.onpointerup({ pointerType: "mouse" });
+    b.onclick();
+    assert.deepEqual(r.log, ["restore", "rearm"], "one retry" + (touch ? ", though iOS sends pointerup and click" : ""));
+    assert.equal(r.up(), false);
+    assert.equal(r.timers.size, 0);
+    assert.equal(r.lr.cause(), null, "a fresh lap has no fault");
+  }
+});
+
+test("a lap is spoiled once: the first cause stands, the next lap gets its own (#16327)", () => {
+  const r = offerRig();
+  r.lr.spoiled("off"); r.lr.spoiled("rescue");
+  assert.deepEqual([r.said.length, r.lr.cause(), r.timers.size], [1, "OFF TRACK", 1]);
+  r.player.lap = 2; r.lr.spoiled("crash");
+  assert.deepEqual([r.said.length, r.lr.cause()], [2, "CRASH"]);
+  const still = r.said[1][3];
+  assert.equal(still(), true);
+  r.player.lap = 3; assert.equal(still(), false, "a queued line is dropped at the line: the next lap counts");
+  const runUp = offerRig(); runUp.player.lap = 0; runUp.lr.spoiled("off");
+  assert.deepEqual([runUp.said[0][0], runUp.up(), runUp.lr.cause()], ["OFF TRACK", false, null], "the run-up: the line clears it");
+});
+
+test("RETRY is offered only where the instant retry is allowed (#16327)", () => {
+  const race = offerRig({ timeTrial: false });
+  assert.equal(race.lr.spoiled("off"), false, "not a time trial: the caller speaks");
+  assert.deepEqual([race.said.length, race.up()], [0, false]);
+  const online = offerRig({ netPlay: { active: () => true } });
+  online.lr.spoiled("crash");
+  assert.equal(online.up(), false, "never online");
+  const stale = offerRig(); stale.lr.invalidate(); stale.lr.spoiled("off");
+  assert.deepEqual([stale.up(), stale.lr.cause()], [false, "OFF TRACK"], "no drop-in to go back to: the reason, no button");
 });
 
 test("RETRY LAP restores the drop-in byte for byte, replays the same 10 s, and never rebuilds the session", async () => {

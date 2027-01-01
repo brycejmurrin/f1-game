@@ -339,6 +339,14 @@ const TitleMenu = (function () {
     });
   }
 
+  // On desktop a view transition shows the picker a few frames late, and it would then open over a race that had
+  // already started (#14360): start once the title (around `btn`) is hidden, or after ~1 s. Phones swap at once.
+  const SWAP_MS = 16, SWAP_TRIES = 60;
+  function startAfterSwap(G, btn, tries) {
+    if (tries > 0 && btn.closest && !btn.closest("[hidden]")) { setTimeout(() => startAfterSwap(G, btn, tries - 1), SWAP_MS); return; }
+    G.startRace();   // startRace reports its own failure
+  }
+
   // SO CLOSE (#15054): the first Time Trial picker loads the near-missed medals; from then on the module follows the picker.
   function watchTimeTrial(G, pickCircuit) {
     const select = G.els && G.els.select;
@@ -484,7 +492,13 @@ const TitleMenu = (function () {
       if (!hint || hint.kind === "career") { G.openCareer(); return; }
       if (hint.kind === "daily") { G.openTimeTrialPicker({ kind: "daily" }); return; }
       if (hint.kind === "session" && hint.session) {
-        // Stage the circuit picker only — never startRace (share-code / lastSession contract).
+        // A time trial with a saved lap starts on this tap (#16327): the player's own, never a link's (a link only stages).
+        if (hint.session.time && Tracks.LIST.some((t) => t.id === hint.session.trackId)) {
+          G.openTimeTrialPicker({ kind: "session", track: hint.session.trackId });
+          startAfterSwap(G, continueBtn, SWAP_TRIES);
+          return;
+        }
+        // Any other session stages the circuit picker only.
         if (G.daily && G.daily.stop) G.daily.stop();
         const idx = Tracks.LIST.findIndex((t) => t.id === hint.session.trackId);
         if (idx < 0) return;

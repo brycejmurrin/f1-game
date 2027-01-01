@@ -59,9 +59,9 @@ const ShareCode = (function () {
     const t = typeof Tracks !== "undefined" && Array.isArray(Tracks.LIST) ? Tracks.LIST.find(x => x && x.id === id) : null;
     return String((t && t.name) || id).toUpperCase();
   }
-  function clock(sec) {
-    const ms = Math.round(sec * 1000), m = Math.floor(ms / 60000);
-    return m + ":" + ((ms % 60000) / 1000).toFixed(3).padStart(6, "0");
+  function clock(sec, d = 3) {
+    const k = 10 ** d, u = Math.round(sec * k), m = Math.floor(u / (60 * k));
+    return m + ":" + ((u % (60 * k)) / k).toFixed(d).padStart(d + 3, "0");
   }
   // One sanitiser for a livery from outside: the garage-file import's (strict enum, #7052).
   function cleanLivery(l) { return SettingsExport._core.cleanLivery(l); }
@@ -469,6 +469,8 @@ const ShareCode = (function () {
 
   // CONTINUE re-opens the FREE picker: only free play's flow is kept (season/career have own doors, 6-F3).
   const FREE_FLOW = "gp";
+  /** A time trial's lap in seconds, else null (a race, or a row saved before #16327). */
+  const lapOf = (row) => (row.session === "tt" && typeof row.time === "number" && isFinite(row.time) && row.time > 0 ? row.time : null);
   function recordSession(store, snap) {
     if (!store || !snap || typeof snap.trackId !== "string" || !snap.trackId) return false;
     const session = snap.session === "tt" ? "tt" : "race";
@@ -478,6 +480,7 @@ const ShareCode = (function () {
       flow: FREE_FLOW,
       trackName: typeof snap.trackName === "string" ? snap.trackName.slice(0, 64) : null,
       at: typeof snap.at === "number" && isFinite(snap.at) ? snap.at : Date.now(),
+      time: lapOf(snap),
     };
     store.set(LAST_KEY, row);
     return true;
@@ -493,6 +496,7 @@ const ShareCode = (function () {
       flow: FREE_FLOW,
       trackName: typeof raw.trackName === "string" ? raw.trackName : null,
       at: typeof raw.at === "number" ? raw.at : 0,
+      time: lapOf(raw),
     };
   }
 
@@ -535,9 +539,13 @@ const ShareCode = (function () {
     }
     const last = lastSession(G.store);
     if (last) {
-      const name = last.trackName || last.trackId;
+      const name = (last.trackName || last.trackId).toUpperCase();
+      if (last.time) {   // the button starts this one (js/ui/title-menu.js), so its name says so
+        const sub = name + " · " + clock(last.time, 1);
+        return { kind: "session", session: last, sub, detail: sub + ", start this time trial" };
+      }
       const mode = last.session === "tt" ? "TIME TRIAL" : "RACE";
-      return { kind: "session", session: last, sub: name.toUpperCase() + " · " + mode };
+      return { kind: "session", session: last, sub: name + " · " + mode };
     }
     return null;
   }

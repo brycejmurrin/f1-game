@@ -1153,6 +1153,20 @@ body:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) :is(#announce, #hud-fl
   --mir-bot: calc((var(--sat) + var(--mir-chip-y, (16px + var(--hud-top-h, var(--hud-top-h-0))) * var(--hud-z-top, var(--hud-scale))) + var(--tap)) / var(--hud-z));
 }
 body.hud-prof-broadcast { --mir-chip-y: 8px; }
+/* RETRY after a spoiled time-trial lap (js/race/lap-retry.js, #16327): four seconds under the timing strip, or under
+   the mirror where one is painted there. Unzoomed, like the chip above; the card and the flag step below it. */
+body { --retry-b: calc(max(var(--retry-chip, 0px) + var(--sat) + (16px + var(--hud-top-h, var(--hud-top-h-0))) * var(--hud-z-top, var(--hud-scale)), var(--mir-paint-b, 0px) + 8px) + var(--tap-root)); }
+body:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) { --retry-chip: calc(var(--tap) + 8px); }   /* under the chip, never on it */
+#hud-retry {
+  position: fixed; z-index: 16; left: 50%; top: calc(var(--retry-b) - var(--tap-root)); transform: translateX(-50%);
+  min-width: 120px; height: var(--tap-root); padding: 0 var(--gap); box-sizing: border-box;
+  border: 1px solid var(--plate-line); border-radius: var(--r-sm); background: var(--accent-strong, var(--accent)); color: var(--accent-ink, var(--hud-ink-light));
+  font: 700 19px/1 var(--font-hud); letter-spacing: 0.12em; touch-action: manipulation;
+  pointer-events: auto; visibility: var(--replay-hides, inherit);
+}
+#hud-retry[hidden] { display: none; }
+#hud-retry:active { filter: brightness(0.9); }
+body:has(> :where(#hud) > #hud-retry:not([hidden])) :is(#announce, #hud-flag) { --mir-bot: calc(var(--retry-b) / var(--hud-z)); }
 #hud-flag {
   /* --hud-gaps-b: broadcast gaps strip bottom (fitHud). Without it the flag sat
      on PER / gapAhead at phoneL HUD 150% (survey 2026-10-14). */
