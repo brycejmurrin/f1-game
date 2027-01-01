@@ -2107,7 +2107,7 @@ body.pc-uihidden #hud-restore { display: none !important; }
    fly with while you aim at it. Only the box grows; the glyph and the low
    resting opacity stay, so the clean frame this mode exists for is unchanged. */
 @media (not (any-pointer: fine)) {
-  #pc-restore { width: max(46px, var(--tap-min)); height: max(46px, var(--tap-min)); font-size: 20px; }
+  #pc-restore { width: max(46px, var(--tap-min)); height: max(46px, var(--tap-min)); font-size: 20px; } #pc-bar > #pc-focus-camera:not(:focus) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
 }
 /* Hide the keyboard-shortcut hint where there is no keyboard — and ask that
    question of the WHOLE device, not just its primary pointer.

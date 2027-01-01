@@ -281,6 +281,40 @@ test.describe("Phone controller page — fits without a document scroll", () => 
       }
     });
   }
+
+  // #16297 P2: with SCAN showing, the pairing column ran through the padding into the home-bar zone.
+  test.describe("pairing in landscape 844x390 over a 21 px home bar", () => {
+    test.use({ viewport: W844, hasTouch: true, isMobile: true });
+    for (const [button, label] of [["connect", "CONNECT"], ["cancel-connect", "CANCEL PAIRING"], ["cancel-connect", "STOP RECONNECTING"]]) {
+      test(`GAME MENU clears the home bar and an eight-letter code fits beside ${label}`, async ({ page }) => {
+        await insets(page, { top: 0, left: 59, bottom: 21, right: 59 });
+        await page.goto("/controller.html");
+        await page.waitForFunction(() => !!window.__apexPad, null, { polling: 100, timeout: BOOT_MS });
+        const m = await page.evaluate(async ([shown, text]) => {
+          const $ = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
+          $("scan").hidden = false;
+          $("code").value = "ABCDWXYZ";
+          for (const id of ["connect", "cancel-connect"]) $(id).hidden = id !== shown;
+          $(shown).textContent = text;
+          await document.fonts.ready;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const ids = ["scan", "code", shown, "menu-return"];
+          return {
+            vh: innerHeight, docH: document.documentElement.scrollHeight,
+            sab: getComputedStyle(document.documentElement).getPropertyValue("--sab").trim(),
+            menuBottom: $("menu-return").getBoundingClientRect().bottom,
+            codeScroll: $("code").scrollWidth, codeClient: $("code").clientWidth,
+            heights: ids.map((id) => $(id).getBoundingClientRect().height),
+          };
+        }, [button, label]);
+        expect(m.sab, "precondition: the inset reached --sab").toBe("21px");
+        expect(m.menuBottom, JSON.stringify(m)).toBeLessThanOrEqual(m.vh - 21);
+        expect(m.codeScroll, JSON.stringify(m)).toBeLessThanOrEqual(m.codeClient);
+        expect(m.docH, "no document scroll").toBeLessThanOrEqual(m.vh);
+        expect(Math.min(...m.heights), JSON.stringify(m)).toBeGreaterThanOrEqual(44);
+      });
+    }
+  });
 });
 
 // UI SIZE DOES NOT PICK THE TITLE (#5199). Bryce's phone showed the 11-row fallback, which a
