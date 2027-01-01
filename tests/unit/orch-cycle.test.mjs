@@ -146,8 +146,8 @@ test("#16207: a complete tip read with cancelled, running or failed checks is a 
     assert.equal(tip.out.at(-1), `= tip HOLD aaaaaaaa: ${tally}`);
     assert.equal(failed(tip), false, tally);
     assert.equal(tipState([tip]), "hold");
-    assert.doesNotMatch(summarize(tip), /tip green|tip unread/);
-    assert.match(trainCard([tip])[1], new RegExp(`^tip ${card}: `));
+    assert.deepEqual(["tip green", "tip unread"].filter((t) => summarize(tip).includes(t)), []);
+    assert.equal(trainCard([tip])[1].split(": ")[0], `tip ${card}`);
     const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
     assert.equal(codexActions(complete([tip, sweep]))[3], `3. launch nothing: tip HOLD aaaaaaaa: ${tally}`);
     const acts = routineActs(complete([tip, sweep]), "full");
@@ -198,7 +198,7 @@ test("#16207: a tip read that fails, is cut or is malformed is a failed step, wh
   ]) {
     const tip = tipStep(runs, opts);
     assert.equal(tip.code, 1, why);
-    assert.match(tip.out.at(-1), /^= tip unknown: /);
+    assert.equal(tip.out.at(-1).split(": ")[0], "= tip unknown");
     assert.ok(tip.out.at(-1).includes(why), `${tip.out.at(-1)} names ${why}`);
     assert.equal(failed(tip), true, why);
     assert.equal(tipState([tip]), "unread");
@@ -206,7 +206,7 @@ test("#16207: a tip read that fails, is cut or is malformed is a failed step, wh
     const sweep = { name: "sweep", code: 0, text: "LAUNCHABLE #7\n" };
     assert.equal(codexActions(complete([tip, sweep]))[3], "3. launch nothing: admission unknown (failed: tip)");
     const acts = routineActs(complete([tip, sweep]));
-    assert.ok(acts.some((l) => /deploy tip FAILED .* unknown, not green$/.test(l)) && acts.some((l) => l.endsWith("launch nothing: admission unknown (failed: tip)")));
+    assert.ok(acts.some((l) => l.includes("deploy tip FAILED ") && l.endsWith(" unknown, not green")) && acts.some((l) => l.endsWith("launch nothing: admission unknown (failed: tip)")));
     assert.equal(cycleVerdict([tip]).code, 3);
   }
 });

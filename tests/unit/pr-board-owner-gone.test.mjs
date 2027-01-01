@@ -334,7 +334,8 @@ test("#16207: an incomplete Board history is unknown, and the scan says so", () 
     assert.equal(scan.rows[0].readError, error);
     assert.deepEqual(needsOrchUnread(scan), [`#1780: ${error}`]);
     assert.equal(printedExit({ rows: [] }, scan), 4);
-    assert.match(needsOrchLines(scan.rows)[0], /^NEEDS-ORCH #1780 .* unknown /);
+    const [row] = needsOrchLines(scan.rows);
+    assert.deepEqual([row.startsWith("NEEDS-ORCH #1780 "), row.includes(" unknown ")], [true, true], row);
   }
   assert.deepEqual(needsOrchUnread({ error: "HTTP 401", rows: [] }), ["HTTP 401"]);
   assert.deepEqual(needsOrchUnread(null), [], "--pr runs no scan");
@@ -365,7 +366,7 @@ test("#16207: a comment added while the Board is read is still seen", () => {
   const ask = C(2403, "2026-12-03T08:55:00Z", "request-id: brand-new-ask");
   const b = boardSnap(2402, { recount: 2403, tail: { json: [ask] } }), row = b.scan().rows[0];
   assert.deepEqual([row.readError, row.pending.map((r) => r.nonce)], [undefined, ["brand-new-ask"]]);
-  assert.match(b.calls.at(-1), /^issues\/1780\/comments\?since=2026-10-15T16:02:00Z&per_page=100&page=1$/);
+  assert.equal(b.calls.at(-1), "issues/1780/comments?since=2026-10-15T16:02:00Z&per_page=100&page=1");
 });
 
 // R10 E2 (#13426): 11 of 13 DAD asks led with `DAD:` or had no label, and 4 answered items kept the label.
