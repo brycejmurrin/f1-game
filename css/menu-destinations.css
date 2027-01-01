@@ -552,51 +552,42 @@ body[data-shape="wide"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) 
 /* Portrait / tablet: five utility doors wrap 3+2 so the extra tile does not add a third Utilities row. */
 body[data-shape="tall"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > .bigbtn { flex-basis: calc(33.333% - var(--hg)); }
 #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > .bigbtn { min-width: 0; }
-/* GROUPED HOME (#16462; the homeMenu setting, off by default). The DOM holds the order (arrange() in the title menu module);
-   this block only lays the six rows out. The repeated ids outrank every standard Home rule above. Each row names
-   itself from its aria-label: beside the doors when wide, above them when tall. */
-#overlay#overlay #menu-buttons#menu-buttons[data-home-menu] { --gh-gap: calc(var(--gap) * .45); --gh-label: var(--fs-micro); --gh-side: calc(var(--gh-label) * 6.4); display: flex; flex-flow: column nowrap; align-items: stretch; justify-content: safe center; gap: calc(var(--gh-gap) * 1.2); }
-#overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-garage, h2) { display: none; }
-#overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) {
-  display: grid; grid-auto-columns: minmax(0, 1fr); align-items: stretch; gap: var(--gh-gap);
-  flex: none; width: 100%; max-width: none; margin: 0; padding: 0; border: 0;
 }
-#overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary)::before {
-  content: attr(aria-label); content: attr(aria-label) / ""; align-self: center;
-  color: var(--steel); font-size: var(--gh-label); font-weight: 700; line-height: 1.1;
-  letter-spacing: 0; text-align: start; text-transform: uppercase; text-shadow: 0 0 .3em var(--surf-1), 0 0 .6em var(--surf-1);
-}
-#overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) > .bigbtn { grid-area: auto; width: 100%; min-width: 0; }
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] { --gh-label: max(calc(var(--fs-micro) * .74), calc(12px / max(1, var(--ui-compact-scale, 1)))); }
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) { grid-template-columns: var(--gh-side); grid-auto-flow: column; }
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-secondary { grid-auto-columns: minmax(min-content, auto); }
+/* GROUPED HOME (#16462, off by default): arrange() in the title menu module orders the DOM, this lays six rows out over the
+   standard Home. A row's ::before is its aria-label: beside the doors when wide, above when tall. */
+@layer layout {
+[data-home-menu] { --gg: calc(var(--gap) * .45); --gk: .74; --gl: max(calc(var(--fs-micro) * var(--gk)), calc(12px / max(1, var(--ui-compact-scale, 1)))); --gs: calc(var(--gl) * 6.4); --gc: var(--gs) 1.25fr 1fr 1fr; --gf: row; --gr: span 2; display: flex; flex-flow: column; align-items: stretch; justify-content: safe center; gap: calc(var(--gg) * 1.2); }
+[data-home-menu] > div { display: grid; grid-template-columns: var(--gs); grid-auto-columns: 1fr; grid-auto-flow: column; align-items: stretch; gap: var(--gg); flex: none; width: 100%; max-width: none; margin: 0; padding: 0; border: 0; }
+[data-home-menu] > #menu-garage, [data-home-menu] > h2 { display: none; }
+[data-home-menu] > div::before { content: attr(aria-label); content: attr(aria-label) / ""; align-self: center; color: var(--steel); font-size: var(--gl); font-weight: 700; line-height: 1.1; letter-spacing: 0; text-align: start; text-transform: uppercase; text-shadow: 0 0 .3em var(--surf-1), 0 0 .6em var(--surf-1); }
+[data-home-menu] > div > .bigbtn { grid-area: auto; width: 100%; min-width: 0; }
+[data-home-menu] > #menu-secondary { grid-auto-columns: minmax(min-content, auto); }
+[data-home-menu] > #menu-primary { grid-template-columns: var(--gc); grid-auto-flow: var(--gf); }
+[data-home-menu] #mb-race { grid-row: var(--gr); }
+[data-home-menu] > #menu-primary::before { grid-row: var(--gb, var(--gr)); }
+/* One line of Play doors: the saved ROW layout, and a window too short for seven lines (title-layout.js). */
+:is([data-title-btns="row"] *, [data-home-rows])[data-home-menu] { --gc: var(--gs); --gf: column; --gr: auto; }
 @media (pointer: coarse) {
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] { --gh-label: max(calc(var(--fs-micro) * .62), calc(12px / max(1, var(--ui-compact-scale, 1)))); }
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-create, #menu-secondary) > .bigbtn { font-size: var(--gh-label); }
+  [data-home-menu] { --gk: .62; }
+  [data-shape="wide"] [data-home-menu] > :is(#menu-create, #menu-secondary) > .bigbtn { font-size: var(--gl); }
+  [data-shape="wide"] :is([data-title-btns="row"] *, [data-home-rows])[data-home-menu] > #menu-primary > .bigbtn { padding-inline: calc(var(--gap) / 3); }
+  [data-shape="wide"] :is([data-title-btns="row"] *, [data-home-rows])[data-home-menu] > #menu-primary svg { display: none; }
 }
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary { grid-template-columns: var(--gh-side) minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
-body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary::before, body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary > #mb-race { grid-row: span 2; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] { justify-content: flex-start; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-flow: row; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary)::before { grid-column: 1 / -1; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) > .bigbtn { grid-column: span 2; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-primary, #menu-create) > .bigbtn { grid-column: span 3; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-hero:has(#mb-continue[hidden]) > #mb-career, body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary > #mb-race { grid-column: 1 / -1; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary > #mb-race { min-height: 76px; }
+/* The saved STACK layout: one door per line in each group. */
+[data-title-btns="stack"] [data-home-menu] { --gc: var(--gs) 1fr; --gr: auto; --gb: 1 / span 8; }
+[data-title-btns="stack"] [data-shape="wide"] [data-home-menu] > div { grid-template-columns: var(--gc); grid-auto-flow: row; }
+[data-title-btns="stack"] [data-shape="wide"] [data-home-menu] > div::before { grid-row: var(--gb); align-self: start; }
+[data-title-btns="stack"] [data-shape="wide"] [data-home-menu] > div > .bigbtn { grid-column: 2; }
+body[data-shape="tall"] [data-home-menu] { --gl: var(--fs-micro); --gc: repeat(6, 1fr); --gf: row; --gr: auto; --gb: auto; justify-content: flex-start; }
+body[data-shape="tall"] [data-home-menu] > div { grid-template-columns: var(--gc); grid-auto-flow: row; }
+body[data-shape="tall"] [data-home-menu] > div::before { grid-column: 1 / -1; flex: 0 0 100%; }
+body[data-shape="tall"] [data-home-menu] > div > .bigbtn { grid-column: span 2; }
+body[data-shape="tall"] [data-home-menu] > :is(#menu-hero, #menu-primary, #menu-create) > .bigbtn { grid-column: span 3; }
+body[data-shape="tall"] [data-home-menu] > #menu-primary > #mb-race, body[data-shape="tall"] [data-home-menu] > #menu-hero:has(#mb-continue[hidden]) > #mb-career { grid-column: 1 / -1; }
+body[data-shape="tall"] [data-home-menu] #mb-race { min-height: 76px; }
 /* Utilities holds five to seven doors: wrap them so the last line fills. */
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-secondary { display: flex; flex-flow: row wrap; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-secondary::before { flex: 0 0 100%; }
-body[data-shape="tall"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-secondary > .bigbtn { flex: 1 1 calc(33.333% - var(--gh-gap)); }
+body[data-shape="tall"] [data-home-menu] > #menu-secondary { display: flex; flex-flow: row wrap; }
+body[data-shape="tall"] [data-home-menu] > #menu-secondary > .bigbtn { flex: 1 1 calc(33.333% - var(--gg)); }
 /* The pinned strip carries its name, so its plate follows the theme (the scrim is dark in light mode too). */
-#overlay#overlay #menu-buttons#menu-buttons[data-home-menu].sf-scroll > #menu-secondary { padding-block: var(--gh-gap); background: var(--surf-1); }
-/* One line of Play doors: the saved ROW layout, and a window too short for seven lines (title-layout.js sets the tier). */
-:root[data-title-btns="row"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary, body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu][data-home-rows] > #menu-primary { grid-template-columns: var(--gh-side); grid-auto-flow: column; }
-:root[data-title-btns="row"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary::before, body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu][data-home-rows] > #menu-primary::before,
-:root[data-title-btns="row"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary > #mb-race, body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu][data-home-rows] > #menu-primary > #mb-race { grid-row: auto; }
-/* Five doors abreast on a phone: the words need the icon's room. */
-@media (pointer: coarse) { :root[data-title-btns="row"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary .btn-ico, body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu][data-home-rows] > #menu-primary .btn-ico { display: none; } :root[data-title-btns="row"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary > .bigbtn, body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu][data-home-rows] > #menu-primary > .bigbtn { padding-inline: calc(var(--gap) / 3); } }
-/* The saved STACK layout: one door per line inside each group. Portrait has no saved button layout. */
-:root[data-title-btns="stack"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) { grid-template-columns: var(--gh-side) minmax(0, 1fr); grid-auto-flow: row; }
-:root[data-title-btns="stack"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary)::before { grid-row: 1 / span 8; align-self: start; }
-:root[data-title-btns="stack"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > :is(#menu-hero, #menu-retention, #menu-primary, #menu-explore, #menu-create, #menu-secondary) > .bigbtn, :root[data-title-btns="stack"] body[data-shape="wide"] #overlay#overlay #menu-buttons#menu-buttons[data-home-menu] > #menu-primary > #mb-race { grid-column: 2; grid-row: auto; }
+[data-home-menu].sf-scroll > #menu-secondary { padding-block: var(--gg); background: var(--surf-1); }
 }
