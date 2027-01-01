@@ -91,7 +91,7 @@ jobs:
         env:
           TRACK: ${{ inputs.track || 'monaco' }}
         run: node tools/gfx/res-scale-census.mjs --track "$TRACK" --webgpu --json artifacts/census/res-scale.json
-      # #4783 row 1: the EXACT cells. A parked, frozen frame per circuit x camera x tier, compared with no tolerance
+      # #4783 row 1: the EXACT cells. A parked, frozen frame per circuit x camera x tier, and one with the grid at night in the wet, compared with no tolerance
       # against tests/data/pass-census-park.json (a cell the file lacks fails; a missing file is reported). Each leg
       # also fails when three's uniform buffers grow over the parked window (row 4). Every leg runs; the step fails
       # if any did.
@@ -104,6 +104,9 @@ jobs:
             node tools/gfx/pass-census.mjs "$track" --webgpu --park --camera "$cam" "${tier_flag[@]}" --frames 60 --warm 60 \
               --baseline tests/data/pass-census-park.json --json "artifacts/census/park-$track-$cam-$tier.json" || fail=1
           done; done; done
+          # #16429: the heavy phone frame. The eight above have no rival, no lamp and no rain in view.
+          node tools/gfx/pass-census.mjs monza --webgpu --field --night --wet --camera chase --mobile --frames 60 --warm 60 \
+            --baseline tests/data/pass-census-park.json --json artifacts/census/park-monza-chase-mobile-field-night-wet.json || fail=1
           exit $fail
       # #15811: one warning and one summary table with every changed count, old and new, and the train's cars. The PR body
       # is untrusted text: it goes in through env, and only PR numbers and plain branch names come out of it.

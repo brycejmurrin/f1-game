@@ -15,8 +15,8 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { trainCars, parkReport } from "../../tools/gfx/pass-census-lib.mjs";
 
-// Rows as the page records them: [pass key, draw calls, triangles] per top-level render().
-const ROWS = [["output 640x360", 60, 143067], ["rt 256x256", 1, 15496], ["output 640x360", 60, 143067], ["output 230x66", 23, 29595], ["output 640x360", 61, 143100]];
+// Rows as the page records them: [pass key, draw calls, triangles, presented frame] per top-level render().
+const ROWS = [["output 640x360", 60, 143067, 7], ["rt 256x256", 1, 15496, 7], ["output 640x360", 60, 143067, 8], ["output 230x66", 23, 29595, 8], ["output 640x360", 61, 143100, 9]];
 const MEM = { geometries: 193, textures: 45, renderTargets: 14, uniformBuffers: 352, uniformBuffersSize: 95264 };
 
 test("the cell key names circuit, camera, tier, backend and the parked lap fraction", () => {
@@ -27,18 +27,51 @@ test("the cell key names circuit, camera, tier, backend and the parked lap fract
   ], ["monaco|chase|desktop|webgpu|at0.1", "monza|default|mobile|webgl2-stubbed|at0.5", "spa|helmet|desktop|webgpu|at0.1"]);
 });
 
-test("a cell keeps each pass's [min, max] per render and drops the cadence; memory keeps only the boot-stable counter", () => {
+test("a cell keeps each pass's [min, max] per render and per frame, never the window's render count; memory keeps only the boot-stable counter", () => {
   const passes = parkPasses(ROWS);
   assert.deepEqual(passes, {
-    "output 640x360": { renders: 3, calls: [60, 61], tris: [143067, 143100] },
-    "rt 256x256": { renders: 1, calls: [1, 1], tris: [15496, 15496] },
-    "output 230x66": { renders: 1, calls: [23, 23], tris: [29595, 29595] },
+    "output 640x360": { renders: 3, perFrame: [1, 1], calls: [60, 61], tris: [143067, 143100] },
+    "rt 256x256": { renders: 1, perFrame: [0, 1], calls: [1, 1], tris: [15496, 15496] },
+    "output 230x66": { renders: 1, perFrame: [0, 1], calls: [23, 23], tris: [29595, 29595] },
   });
   assert.deepEqual(baselineCell(passes, MEM), {
-    passes: { "output 230x66": { calls: [23, 23], tris: [29595, 29595] }, "output 640x360": { calls: [60, 61], tris: [143067, 143100] }, "rt 256x256": { calls: [1, 1], tris: [15496, 15496] } },
+    passes: { "output 230x66": { perFrame: [0, 1], calls: [23, 23], tris: [29595, 29595] }, "output 640x360": { perFrame: [1, 1], calls: [60, 61], tris: [143067, 143100] }, "rt 256x256": { perFrame: [0, 1], calls: [1, 1], tris: [15496, 15496] } },
     memory: { renderTargets: 14 },
   });
   assert.deepEqual([...PARK_MEMORY_KEYS], ["renderTargets"]);
+});
+
+// #16429: the heavy phone frame (the grid in view, at night, in the wet) and how often each pass runs.
+const FIELD_CELL = { track: "monza", camera: "chase", mobile: true, backend: "webgpu", at: 0.9669411444127509, field: true, night: true, wet: true };
+const window_ = (frames, each) => Array.from({ length: frames }, (_, f) => each(f).map((r) => [...r, 100 + f])).flat();
+const MAIN = ["output 640x360", 119, 563632], BLOOM = ["output 320x180", 1, 1], SHADOW = ["rt 256x256", 1, 16824];
+
+test("a cell with the grid, night or wet has its own key, and the grid's lap fraction is not in it", () => {
+  assert.equal(parkKey(FIELD_CELL), "monza|chase|mobile|webgpu|field|night|wet");
+  assert.equal(parkKey({ ...FIELD_CELL, at: 0.1, field: false, night: false }), "monza|chase|mobile|webgpu|at0.1|wet");
+});
+
+test("runs per frame do not depend on the window, and a pass run twice a frame or twice as often is a diff", () => {
+  const frame = (f) => [MAIN, BLOOM, BLOOM, ...(f % 2 ? [SHADOW] : [])], cell = (n, each) => baselineCell(parkPasses(window_(n, each)), MEM);
+  const want = cell(60, frame), base = { cells: { k: want } }, diffs = (c) => compareParkBaseline(base, "k", c).diffs;
+  assert.deepEqual(Object.values(want.passes).map((p) => p.perFrame), [[2, 2], [1, 1], [0, 1]]);
+  assert.deepEqual(cell(45, frame), want, "a shorter, odd window gives the same cell");
+  assert.deepEqual(diffs(cell(60, (f) => [...frame(f), MAIN])), ['pass "output 640x360" runs per frame [2,2] != baseline [1,1]']);
+  assert.deepEqual(diffs(cell(60, () => [...frame(1)])), ['pass "rt 256x256" runs per frame [1,1] != baseline [0,1]']);
+  const r = parkReport(base, [{ key: "k", cell: cell(60, (f) => [...frame(f), MAIN]) }]);
+  assert.equal(r.lines[0], "k: output 640x360 runs per frame 1 -> 2 (+1)");
+});
+
+test("the committed baseline covers the phone with the grid at night in the wet, and one extra draw per rival or a doubled pass fails it", () => {
+  const b = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/pass-census-park.json"), "utf8")), key = parkKey(FIELD_CELL);
+  assert.ok(b.cells[key], "the committed baseline has " + key);
+  for (const [k, c] of Object.entries(b.cells)) for (const [pass, p] of Object.entries(c.passes)) {
+    assert.ok(Array.isArray(p.perFrame) && p.perFrame[1] >= 1, `${k} ${pass} has its runs per frame`);
+  }
+  const moved = (edit) => { const c = structuredClone(b.cells[key]); edit(c.passes["output 640x360"]); return compareParkBaseline(b, key, c); };
+  assert.equal(moved(() => {}).status, "ok");
+  assert.equal(moved((p) => { p.calls = p.calls.map((n) => n + 21); }).status, "diff", "one more draw for each of the 21 rivals");
+  assert.equal(moved((p) => { p.perFrame = p.perFrame.map((n) => n * 2); }).status, "diff", "the main pass run twice");
 });
 
 test("uniform buffers must be flat over the parked window, and an absent count is a failure, not a pass", () => {

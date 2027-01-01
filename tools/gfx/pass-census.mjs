@@ -26,7 +26,7 @@
 // forced on, and the main pass is split by car family (bodies, decals, wheels, ...; tools/perf/mesh-census-lib.mjs).
 //
 // --park is the EXACT mode (#4783 row 1): frozen sim, camera snapped to --park-at of the lap, tier and render scale
-// pinned. It prints each pass's [min, max] calls and triangles per render and three's memory counters, fails when the
+// pinned. It prints each pass's [min, max] runs per presented frame, calls and triangles per render and three's memory counters, fails when the
 // uniform buffers grow over the parked window, and with --baseline compares the cell exactly (pass-census-lib.mjs).
 //
 // Output: one table row per pass key: frames it ran in (of N), mean draw calls and triangles per frame it
@@ -107,6 +107,8 @@ function installWrap() {
   r.__passCensus.objRows = objRows;
   r.__passCensus.famRows = [];   // --field: [pass key, render number, car family, draw calls, triangles, instances]
   let curKey = "canvas", curRender = 0;
+  // The presented-frame number (tlx.js adds 1 at the END of present(), so every pass of one frame reads the same one).
+  const frame = () => { try { return window.GLX.__tlx.backendState().presents | 0; } catch (_) { return -1; } };
   if (typeof r.renderObject === "function") {
     const origRO = r.renderObject.bind(r);
     // Group label: the mesh's userData flags (tlxLgRoad, tlxEmissive, tlxBatch, ...), which are what TLX marks its mesh kinds with
@@ -134,7 +136,7 @@ function installWrap() {
       const t = r.getRenderTarget && r.getRenderTarget();
       const key = t ? ((t.texture && t.texture.name) || t.name || "rt") + " " + t.width + "x" + t.height : "canvas";
       const c1 = i.drawCalls | 0, t1 = i.triangles | 0;
-      rows.push([key, c1 >= c0 ? c1 - c0 : c1, t1 >= t0 ? t1 - t0 : t1]);
+      rows.push([key, c1 >= c0 ? c1 - c0 : c1, t1 >= t0 ? t1 - t0 : t1, frame()]);
     }
     return out;
   };
@@ -163,7 +165,7 @@ async function main() {
     // wherever that boot's frame times put them, and two boots then disagreed (monza, 2026-11-11: main 143067 vs
     // 143139 triangles, mirror 23 vs 21 calls).
     if (FIELD) PARK_AT = await page.evaluate(stageField, { camera: CAMERA });
-    else await page.evaluate(({ cam, park, at }) => { const A = window.__apex; A.go(); if (park) { A.govHold(true); A.renderScale(1); } A.jump(park ? at : 0.1, park ? 0 : 55, 0); if (cam && A.camera) A.camera(cam); if (park) A.freeze(true); }, { cam: CAMERA, park: PARK, at: PARK_AT }) + (SCENE ? "|" + (FIELD ? "field|" : "") + TOD + "|" + WX : "");
+    else await page.evaluate(({ cam, park, at }) => { const A = window.__apex; A.go(); if (park) { A.govHold(true); A.renderScale(1); } A.jump(park ? at : 0.1, park ? 0 : 55, 0); if (cam && A.camera) A.camera(cam); if (park) A.freeze(true); }, { cam: CAMERA, park: PARK, at: PARK_AT });
     const ok = await page.waitForFunction(() => !!window.renderer, null, { timeout: WAIT_MS, polling: 100 }).then(() => true, () => false);
     if (!ok) throw new Error("window.renderer never appeared: this tool measures TLX (backend three) behind ?three-devtools=1");
     const backend = await page.evaluate(() => { const b = window.renderer.backend; return { api: b && b.isWebGPUBackend ? "webgpu" : "webgl2", forceWebGL: !(b && b.isWebGPUBackend) }; });
@@ -270,14 +272,14 @@ async function main() {
       // The exact cell: per pass the [min, max] counts per render (a parked pass draws the same thing each time it
       // runs), never the per-frame mean, which carries the pass's cadence.
       const passes = parkPasses(rows.rows), cell = baselineCell(passes, mem1);
-      const key = parkKey({ track, camera: CAMERA, mobile: MOBILE, backend: backend.api + (WEBGPU ? "" : REAL_LINK ? "" : "-stubbed"), at: PARK_AT });
+      const key = parkKey({ track, camera: CAMERA, mobile: MOBILE, backend: backend.api + (WEBGPU ? "" : REAL_LINK ? "" : "-stubbed"), at: PARK_AT, field: FIELD, night: TOD === "night", wet: WX === "wet" });
       const ubo = uboFlat(mem0, mem1);
       let baseline = null;
       if (BASELINE && existsSync(BASELINE)) baseline = JSON.parse(readFileSync(BASELINE, "utf8"));
       const cmp = BASELINE ? compareParkBaseline(baseline, key, cell) : { status: "not-asked", diffs: [] };
       console.log(`\npark ${key}`);
-      console.log("pass".padEnd(34) + "renders   calls/render [min,max]   tris/render [min,max]");
-      for (const k of Object.keys(passes).sort()) console.log(k.padEnd(34) + String(passes[k].renders).padStart(7) + ("   " + JSON.stringify(passes[k].calls)).padEnd(27) + JSON.stringify(passes[k].tris));
+      console.log("pass".padEnd(34) + "renders  runs/frame   calls/render [min,max]   tris/render [min,max]");
+      for (const k of Object.keys(passes).sort()) console.log(k.padEnd(34) + String(passes[k].renders).padStart(7) + JSON.stringify(passes[k].perFrame).padStart(12) + ("   " + JSON.stringify(passes[k].calls)).padEnd(27) + JSON.stringify(passes[k].tris));
       console.log("memory " + JSON.stringify(cell.memory) + " reported " + JSON.stringify(Object.fromEntries(PARK_MEMORY_REPORTED.map((k) => [k, mem1 ? mem1[k] : null]))) + (ubo.length ? "   <- UNIFORM BUFFERS NOT FLAT: " + ubo.join("; ") : "   (uniform buffers flat over the window)"));
       console.log("baseline " + (BASELINE || "(none asked)") + ": " + cmp.status);
       for (const d of cmp.diffs) console.error("  " + d);

@@ -55,6 +55,23 @@ test("the WebGPU census runs on trains with track, car or render cars, and a rea
   for (const p of on.pull_request.paths.filter((x) => !x.startsWith("js/"))) assert.equal(decide(true, [p]), "run=true", p);
 });
 
+// #16429: the eight empty, dry, daytime cells let twice the draws per rival through.
+test("the WebGPU census compares a phone cell with the grid at night in the wet, and its failure fails the step", () => {
+  const { jobs } = parseYAML(fs.readFileSync(new URL("../../.github/workflows/perf-census-webgpu.yml", import.meta.url), "utf8"));
+  const run = jobs.census.steps.find((s) => String(s.name).startsWith("Parked baselines")).run, dir = mkTmpDir("census-park-");
+  const exec = (failOn) => {   // `node` is a stub on PATH that logs its arguments and fails on the cell asked for
+    fs.writeFileSync(path.join(dir, "log"), "");
+    fs.writeFileSync(path.join(dir, "node"), `#!/bin/sh\necho "$*" >> "${dir}/log"\ncase "$*" in *${failOn}*) exit 1;; esac\n`, { mode: 0o755 });
+    const r = cp.spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}` } });
+    return { status: r.status, calls: fs.readFileSync(path.join(dir, "log"), "utf8").trim().split("\n") };
+  };
+  const ok = exec("no-such-cell"), field = ok.calls.filter((c) => c.includes("--field"));
+  assert.deepEqual([ok.status, ok.calls.length, field.length], [0, 9, 1]);
+  for (const f of ["--webgpu", "--night", "--wet", "--mobile", "--baseline tests/data/pass-census-park.json"]) assert.ok(field[0].includes(f), f);
+  const bad = exec("--field");
+  assert.deepEqual([bad.status, bad.calls.length], [1, 9]);
+});
+
 // THE FOUR CONTROL LEGS. The opt-in relaunch step (#3235: the TLX/WebGPU check twice on one
 // profile, the returning player's launch) is not a fifth control; it is cut out here and pinned
 // on its own by "gpu-census relaunch" below.
