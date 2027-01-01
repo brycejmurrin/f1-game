@@ -29,9 +29,9 @@ window.MenuNav = (function () {
   // question, so no private copy of the list can drift.
   const UL = window.UiLayers;
 
-  // Scroll regions, same list ScrollFade watches — `.pane` first and by class,
-  // because that is the design system's own name for "a scroll region".
-  const SCROLLERS = ".pane,.panel-scroll,.scroll-y,.dh-content,.dh-tpopup-body,.dh-telem-main,.dh-telem-side,#track-detail-panel,#track-detail,#menu-buttons";
+  // The VERTICAL scroll regions of ScrollFade's list (its sideways strips stay out) — `.pane` first
+  // and by class, because that is the design system's own name for "a scroll region".
+  const SCROLLERS = ".pane,.panel-scroll,.scroll-y,.dh-content,.dh-tpopup-body,.dh-telem-main,.dh-telem-side,#track-detail-panel,#track-detail,#menu-buttons,.td-rail,.dh-split-L,.dh-split-R,.ew-tools[open]";
 
   // The one focusable selector lives in Dom (js/ui/dom.js, #7899); `summary` is in it so a
   // pad's A opens the DISPLAY / STEERING / MUSIC fold headers (padActivate clicks a match).
@@ -184,6 +184,8 @@ window.MenuNav = (function () {
       if (canScroll(el, dy, oy)) return;
       if (isRegion(el, oy)) return;
     }
+    // The Track Designer's map zooms on the wheel (js/editor/canvas.js): never page the rail beside it.
+    if (e.target?.closest?.(".td-stage")) return;
     const pane = nearestPane(layer, e.clientX, e.clientY, dy);
     if (pane && scrollPane(pane, dy)) { e.preventDefault(); return; }
     if (strip && scrollStrip(strip, dy)) e.preventDefault();
@@ -444,7 +446,8 @@ window.MenuNav = (function () {
     const scope = companion?.contains(el) ? companion : layer;
     for (let n = el; n && n !== scope.parentNode; n = n.parentElement) {
       if (n.nodeType !== 1 || !n.matches) continue;
-      if (n.matches(SCROLLERS) && n.scrollHeight - n.clientHeight > 1) return n;
+      // isRegion, not a bare overflow test: a stacked Career .pane is overflow:visible inside #cr-body (#16316).
+      if (isRegion(n)) return n;
       if (isStrip(n)) return n;
     }
     return null;
@@ -459,6 +462,20 @@ window.MenuNav = (function () {
     if (sc && window.ScrollFade) window.ScrollFade.paint(sc);
   }
 
+  // The sticky controls in a region, and the edge the rows show from: the bottom of a header stuck across its
+  // top (.td-tabs). A narrower sticky column (the theme preview) sits BESIDE the rows and covers none of them.
+  function stuckHead(pane, own) {
+    const p = pane.getBoundingClientRect(), stuck = new Set();
+    let edge = p.top;
+    for (const el of own) for (let n = el; n && n !== pane; n = n.parentElement) {
+      if (getComputedStyle(n).position !== "sticky") continue;
+      const h = n.getBoundingClientRect();
+      stuck.add(el);
+      if (h.top <= p.top + 1 && h.width > p.width * 0.6) edge = Math.max(edge, h.bottom);
+    }
+    return { stuck, edge };
+  }
+
   // After a page: if the focused item is no longer inside its pane, move focus to
   // the item nearest the pane's leading edge that IS. Focus only — no scrollIntoView,
   // which would undo the page we just performed.
@@ -468,12 +485,16 @@ window.MenuNav = (function () {
     const start = horizontal ? "left" : "top", end = horizontal ? "right" : "bottom";
     const p = pane.getBoundingClientRect();
     const a = active.getBoundingClientRect();
-    if (a[start] >= p[start] - 1 && a[end] <= p[end] + 1) return;
+    // A control in a stuck header is always "in view": it is no target for a page, and neither is what it covers.
+    const own = list.filter((el) => pane.contains(el));
+    const { stuck, edge } = horizontal ? { stuck: new Set(), edge: p.left } : stuckHead(pane, own);
+    const lead = stuck.has(active) ? p[start] : edge;
+    if (a[start] >= lead - 1 && a[end] <= p[end] + 1) return;
     let best = null, bestD = Infinity;
-    for (const el of list) {
-      if (!pane.contains(el)) continue;
+    for (const el of own) {
+      if (stuck.has(el)) continue;
       const b = el.getBoundingClientRect();
-      if (b[start] < p[start] - 1 || b[end] > p[end] + 1) continue;
+      if (b[start] < edge - 1 || b[end] > p[end] + 1) continue;
       const d = b[start] - p[start];
       if (d < bestD) { bestD = d; best = el; }
     }
@@ -647,9 +668,10 @@ window.MenuNav = (function () {
       // local/zoom² of the pane: 225% at UI SIZE 40% (1.35 pane-heights
       // skipped unseen), 45% at 200%. Gamepad LT/RT land here too.
       const strip = pane && isStrip(pane);
-      const page = pane &&
-        sign * (strip ? pane.clientWidth : pane.clientHeight) * PAGE_FRAC *
-          ((window.CssZoom && CssZoom.of(pane)) || 1);
+      // A stuck header hides what slides under it, so a page is the band below it.
+      const full = pane && (strip ? pane.clientWidth : pane.clientHeight) * ((window.CssZoom && CssZoom.of(pane)) || 1);
+      const head = pane && !strip ? stuckHead(pane, list.filter((el) => pane.contains(el))).edge - pane.getBoundingClientRect().top : 0;
+      const page = pane && sign * (full - Math.min(head, full / 2)) * PAGE_FRAC;
       if (!pane || !(strip ? scrollStrip(pane, page) : scrollPane(pane, page))) {
         // NOTHING TO SCROLL: THE PANE IS ONE PAGE, SO A PAGE KEY REACHES ITS END.
         // The landscape title cluster never scrolls (#5150, js/ui/title-layout.js

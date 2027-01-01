@@ -48,6 +48,7 @@ const NAME = /^-?[_a-zA-Z][\w-]*$/;
 // that reads as a hook and is in fact decoration, with the selector that does
 // the real work. Adding a row is a decision; leaving one out is a test failure.
 export const KNOWN = {
+  "scroll-y": "scroll-region marker read by the SCROLLERS / SEL lists of js/ui/menu-nav.js and js/ui/scroll-fade.js (#16316)",
   // The phone-bridge LINK box (js/agent/apex-bridge.js askToken): styled inline, the class exists only so
   // tests/unit/css-layers.test.mjs's el("dialog", "<class>") scan can name the runtime <dialog>.
   "apex-bridge-link": "js/agent/apex-bridge.js LINK <dialog> — inline styles; the class names it for css-layers",
