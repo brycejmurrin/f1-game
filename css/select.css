@@ -344,7 +344,7 @@
 #sel-tracks .track-row[data-done] .track-row-meta > svg { opacity: 0.45; }
 #sel-tracks .track-row[data-done] .sur-rnd::after { content: " ✓"; }
 #sel-tracks .sur-rnd { min-width: 0; }
-/* Keep a name under repeated flags so the circuit can be picked from the strip. */
+/* Compact landscape: every tile shows a short name under the flag (#16201). */
 #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
   display: block; max-width: calc(var(--chip-h) * 2.2); font-size: var(--fs-micro); letter-spacing: normal;
 }
@@ -357,9 +357,7 @@
 }
 #sel-inner[data-density="compact"] #sel-tracks .track-row {
   min-width: 0;
-  /* Flags-only row still floors at --tap-paint: padding-only sizing painted
-     ~71×45 on ios-iphone-landscape (layout-audit 2026-10-06) vs the 52px
-     house floor. The strip stays one row; the hero keeps the name. */
+  /* Strip row still floors at --tap-paint; labels ellipsize under each flag. */
   min-height: var(--tap-paint);
   padding-block: calc(var(--gap) * 0.2);
 }
