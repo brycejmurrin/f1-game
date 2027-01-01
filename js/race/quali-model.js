@@ -75,9 +75,9 @@ const Quali = (function () {
   // @gen-quali-calib start
   const CALIB = {
     abudhabi: 0.9992, albert_park: 1.0017, anderstorp: 1.0143, bahrain: 1.0026, baku: 1.0168, brands_hatch: 1.0007,
-    buddh: 1.0123, buenos_aires: 1.0058, catalunya: 0.9747, cota: 0.9950, dijon: 0.9971, donington: 1.0088,
+    buddh: 1.0123, buenos_aires: 1.0058, catalunya: 0.9745, cota: 0.9950, dijon: 0.9971, donington: 1.0088,
     estoril: 0.9948, fuji: 1.0014, hockenheim: 1.0003, hungaroring: 0.9870, imola: 1.0294, indianapolis: 0.9944,
-    interlagos: 0.9920, istanbul: 0.9945, jacarepagua: 0.9863, jeddah: 0.9876, jerez: 1.0041, korea: 0.9891,
+    interlagos: 0.9920, istanbul: 0.9944, jacarepagua: 0.9863, jeddah: 0.9876, jerez: 1.0041, korea: 0.9891,
     kyalami: 0.9985, madrid: 0.9940, magny_cours: 0.9977, mexico: 0.9966, miami: 0.9961, monaco: 0.9996,
     mont_tremblant: 1.0116, montreal: 1.0080, monza: 0.9821, mosport: 1.0195, mugello: 0.9690, nurburgring: 0.9887,
     okayama: 1.0056, paul_ricard: 0.9875, portimao: 1.0206, qatar: 1.0128, redbull: 1.0098, sepang: 1.0141,

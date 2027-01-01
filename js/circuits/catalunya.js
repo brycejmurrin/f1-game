@@ -60,7 +60,7 @@
     hwZones: [
       { s0: 0.2527, s1: 0.2919, hw: 6.4, ease: 0.0105 },  // Seat / Wurth chicane
       { s0: 0.6455, s1: 0.6847, hw: 6.3, ease: 0.0107 },  // La Caixa hairpin
-      { s0: 0.9010, s1: 0.9953, hw: 6.5, ease: 0.0105 },  // final chicane complex (index; arc 0.905-0.955)
+      { s0: 0.9064, s1: 0.9912, hw: 6.5, ease: 0.0180 },  // final chicane complex (index; arc 0.905-0.955)
     ],
     bankZones: [
       { turn: 1, angleDeg: 3.5, widthM: 120 },   // Elf (FIA T1 = turns[0]); was turn: 2, which resolved onto the T2 left

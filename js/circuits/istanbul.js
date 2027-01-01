@@ -56,8 +56,9 @@
       .map((rise, i) => ({ s: i / 40, halfM: 262.54, rise })),
     hwZones: [
       { s0: 0.1077, s1: 0.1437, hw: 6.4, ease: 0.0096 },  // Turn 3-4 complex
-      { s0: 0.7050, s1: 0.8198, hw: 6.4, ease: 0.0180 },  // post-T10 climb (index; racing ≈0.663-0.721)
+      { s0: 0.7740, s1: 0.8198, hw: 6.4, ease: 0.0096 },  // Turn 9-10 (index; arc 0.599-0.634)
       { s0: 0.9042, s1: 0.9441, hw: 6.3, ease: 0.0096 },  // Turn 13-14
+      { s0: 0.7200, s1: 0.7790, hw: 6.4, ease: 0.0220 },  // Turn 8 exit (index; arc 0.534-0.599)
     ],
     // Turn 8 is the famous one: a long, banked, quadruple-apex left taken flat.
     bankZones: [
