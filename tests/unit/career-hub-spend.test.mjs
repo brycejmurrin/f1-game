@@ -423,7 +423,7 @@ test("#16433 MY TEAM SAVE refuses a grid, hire or malformed code and a taken or 
   for (const [id, value, why] of [
     ["cz-code", "ver", "Code already on the grid"], ["cz-code", "OKO", "Code already on the grid"],
     ["cz-code", "A1", "Code must be 3 letters"],
-    ["cz-num", "0", "Number must be 1–99"], ["cz-num", "100", "Number must be 1–99"],
+    ["cz-num", "0", "Number must be 1–99"], ["cz-num", "100", "Number must be 1–99"], ["cz-num", "2.5", "Number must be 1–99"],
     ["cz-num", "44", "Number already on the grid"], ["cz-num", "21", "Number already on the grid"],
   ]) {
     const before = OWN("OWN", 42), { ct, $, els, saved } = gridDialog(before);
@@ -456,6 +456,18 @@ test("#16433 a team already saved with a grid code and number 0 still opens and 
   $("cz-code").value = "OKO";
   $("cz-save").onclick();
   assert.equal(saved().drivers[0].code, "VER", "but it cannot move to another taken code");
+});
+
+test("#16433 in a MY TEAM career the check compares with the career's own driver, not the stored team's", () => {
+  const C = { ...myTeamCareer(), data: () => ({ flavour: "myteam", driver: { name: "Me", code: "VER", num: 1 } }), freeAgents: () => [] };
+  const { ct, $, els } = customTeamDialog(OWN("OWN", 42), { sandbox: { Career: C, Teams: loadTeams(), DriverRatings: { BASE: { VER: [], HAM: [] }, HIRES: {} } } });
+  const save = (code) => { els.customize.hidden = false; $("cz-code").value = code; $("cz-save").onclick(); return els.customize.hidden; };
+  ct.openCustomize();
+  assert.equal($("cz-code").value, "VER");
+  assert.equal(save("HAM"), false, "another taken code is refused");
+  $("cz-name").value = "Renamed";
+  assert.equal(save("VER"), true, "its own saves");
+  assert.equal(C.identityValue("customTeam").name, "Renamed");
 });
 
 /* ── #9463: one SAVE, one syncCustomTeam (invalidateCustomMeshCaches runs once per sync) ── */

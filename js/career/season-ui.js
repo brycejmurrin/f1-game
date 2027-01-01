@@ -104,8 +104,8 @@ function create(G) {
   }
   // The same control on the row's new position; at either end of the list that
   // control is disabled, so the nearest enabled sibling. Never a Remove: after
-  // one, a second press would delete the next round too (#16433). A one-round
-  // calendar has nothing left to focus, so BACK, which asks before it discards.
+  // one, a second press would delete the next round too (#16433). One round left
+  // has only its SPRINT chip, if any; else BACK, which asks before it discards.
   function focusCal(row, k) {
     const safe = (calBtns[row] || []).map((b, i) => (i === 2 || b.disabled ? null : b));
     (safe[k] || safe.find(Boolean) || $("ss-back")).focus();

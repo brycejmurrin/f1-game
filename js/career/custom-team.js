@@ -356,7 +356,7 @@ const CustomTeam = (function () {
 
     // A code or number the team already has is kept, so its other fields still save.
     function czDriverRefused(saved, next) {
-      const typed = parseInt($("cz-num").value, 10), num = Number.isNaN(typed) ? next.num : typed;   // blank takes the placeholder
+      const typed = $("cz-num").value, num = String(typed).trim() ? Number(typed) : next.num;   // blank takes the placeholder; 2.5 is refused
       const errs = driverErrors({ code: next.code, num });
       if (errs.code && next.code !== String(saved.code || "").toUpperCase()) { czRefuse($("cz-code"), errs.code); return true; }
       if (errs.num && num !== saved.num) { czRefuse($("cz-num"), errs.num); return true; }
