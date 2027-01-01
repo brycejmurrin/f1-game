@@ -49,8 +49,7 @@ const RealRaceBody = (function () {
     // markers arm() set (same path as WATCH) for the AI cars; classify() still runs the rule on the human
     // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
-    const ROSTER_YEAR = 2026;   // the season js/data/teams.js seats
-    const rosterNames = new Map();   // car -> {code, name}: the 2026 seat holder's, while the car wears the real driver's (#15340)
+    const rosterNames = new Map();   // car -> {code, name}: the roster seat holder's, while the car wears the real driver's (#15340)
     let weekend = null;   // THIS WEEKEND's event (js/race/real-weekend.js), made on its first launch: that file evaluates after this one
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };   // a reusable Tracks.sample slot
@@ -172,17 +171,19 @@ const RealRaceBody = (function () {
     }
 
     // The tower, the radio and the results read c.code / c.name, so an armed car carries the real driver's. c.num
-    // stays the seat's: the car body and helmet were painted from it before the race was armed.
-    function label(c, d) { wear(c, String(d.code || "").trim(), properName(d.name)); }
-    // A seat nobody took in a past season: its 2026 driver was not in that race, or sits in another car (#16394).
-    function labelEmpty(c) { if (active.script.year > 0 && active.script.year < ROSTER_YEAR) wear(c, "\u2014", "NO ENTRY"); }
-    function wear(c, code, name) {
+    // stays the seat's: the car body and helmet were painted from it before the race was armed. The radio card
+    // prints c.shownNum, the real driver's (#16425).
+    function label(c, d) { wear(c, String(d.code || "").trim(), properName(d.name), d.num); }
+    // A seat nobody took in a past season: its roster driver was not in that race, or sits in another car (#16394).
+    function labelEmpty(c) { if (active.script.year > 0 && active.script.year < Teams.YEAR) wear(c, "\u2014", "NO ENTRY", null); }
+    function wear(c, code, name, num) {
       if (!rosterNames.has(c)) rosterNames.set(c, { code: c.code, name: c.name });
       if (code) c.code = code;
       if (name) c.name = name;
+      c.shownNum = num;   // every worn car gets the field, so the field keeps one hidden class
     }
     function unlabel() {
-      for (const [c, was] of rosterNames) { c.code = was.code; c.name = was.name; }
+      for (const [c, was] of rosterNames) { c.code = was.code; c.name = was.name; c.shownNum = null; }
       rosterNames.clear();
     }
 

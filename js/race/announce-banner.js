@@ -48,7 +48,7 @@ const AnnounceBanner = (function () {
       const who = p && p.name ? String(p.name).split(" ").pop().toUpperCase() : (p && p.code) || "";
       return (who ? who + " · " : "") + "RADIO";
     }
-    const radioNum = () => ((deps.player()) && (deps.player()).num != null ? String((deps.player()).num) : "");
+    const radioNum = (p = deps.player()) => String(p?.shownNum ?? p?.num ?? "");   // shownNum: a real race's driver (RealRace.label)
     function showAnnounce(msg, dur, kind, quiet) {
       kind = kind || "race";
       _annPri = ANN_PRI[kind] || 2;
