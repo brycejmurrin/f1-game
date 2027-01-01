@@ -194,3 +194,54 @@ test("a one-point finish reads 1 point, singular, classified or retired", () => 
   assert.equal(head(field({ isPlayer: true })), "Across the line | P4 · 1 point");
   assert.equal(head(field({ isPlayer: true, retired: true, dnf: "DNF" })), "A tough finish | DNF · 1 point");
 });
+
+test("podium portraits follow the classification countdown and keep the trophy upright", () => {
+  for (const reduced of [false, true]) {
+    const { document, PodiumBeat, RacePodium } = boot();
+    if (reduced) document.documentElement.dataset.motion = "reduce";
+    const moves = [];
+    document.createElementNS = (ns, tag) => {
+      assert.equal(ns, "http://www.w3.org/2000/svg");
+      const el = document.createElement(tag);
+      el.animate = (frames, timing) => {
+        const move = { el, frames, timing, cancelled: 0, cancel() { this.cancelled++; } };
+        moves.push(move);
+        return move;
+      };
+      return el;
+    };
+    const api = RacePodium.create({ cssCol: () => "#f00" });
+    assert.ok(api.start(threeCars(), {}));
+    const tiles = document.querySelector('[data-results-part="podium"]');
+    const portraits = Array.from(tiles.children, tile => tile.firstChild.querySelector("svg"));
+    assert.deepEqual(portraits.map(p => p.getAttribute("data-driver-pose")), ["cup", "wave", "salute"]);
+    assert.ok(portraits.every(p => p.getAttribute("aria-hidden") === "true"));
+    // Every hand is pale with a dark edge, so it reads on the dark tile and on the suit.
+    for (const p of portraits) {
+      const hands = p.querySelectorAll("path").filter(q => q.getAttribute("stroke"));
+      assert.equal(hands.length, 1);
+      assert.equal(hands[0].getAttribute("fill"), "#e9f2ff");
+      assert.equal(hands[0].getAttribute("stroke"), "#101727");
+    }
+    // The salute ends with the fingertips on the helmet's brow (the visor runs y 33-54).
+    const hand = portraits[2].querySelectorAll("path").find(q => q.getAttribute("stroke"));
+    const points = hand.getAttribute("d").match(/\d+ \d+/g).map(q => q.split(" ").map(Number));
+    const tip = points.reduce((m, q) => (q[0] < m[0] ? q : m));
+    assert.ok(tip[0] < 65 && tip[1] < 37, "fingertips at " + tip);
+    if (reduced) assert.equal(moves.length, 0);
+    else {
+      const [body, wave, salute] = portraits.map(art => moves.find(m => m.el.parentNode === art));
+      assert.ok(salute.timing.delay < wave.timing.delay && wave.timing.delay < body.timing.delay);
+      const grip = moves.find(m => m.el.parentNode.parentNode === body.el);
+      const arm = moves.find(m => m.el === grip.el.parentNode);
+      assert.deepEqual(grip.timing, arm.timing);
+      assert.deepEqual(grip.timing, body.timing);
+      const angle = f => Number(/rotate\((-?\d+)deg\)/.exec(f.transform)[1]);
+      assert.ok(angle(arm.frames[0]) > 20);
+      arm.frames.forEach((frame, i) => assert.equal(angle(frame) + angle(body.frames[i]) + angle(grip.frames[i]), 0));
+    }
+    api.finish("continue");
+    assert.equal(document.querySelector('[data-driver-pose="cup"]'), null);
+    assert.ok(moves.every(m => m.cancelled === 1));
+  }
+});

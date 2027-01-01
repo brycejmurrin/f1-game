@@ -62,6 +62,9 @@
       const SAND        = [0.62, 0.50, 0.34];
       const DUNE        = [0.74, 0.62, 0.44];
       const DUNE_LIT    = [0.70, 0.58, 0.40];
+      // A common wind direction across Sakhir. Shorten the cross-section
+      // along world Z so the ridges stay inside the guarded circular feet.
+      const duneProfile = { profile: "massif", stretch: 0.72, crest: 0.82, lowMat: MAT.SAND };
       const SAND_DARK   = [0.55, 0.44, 0.28];
       const SAND_LIGHT  = [0.75, 0.62, 0.42];
       // Grandstand / pit building colours: Bahrain's iconic pale cream + slate seats
@@ -108,7 +111,7 @@
           const ring = rad + extra + (h - 0.5) * jit;
           const x = cx + Math.cos(a) * ring, z = cz + Math.sin(a) * ring;
           mountain(x, z, pyMin, wMin + h * 120, hMin + h * 22, {
-            seg: 8, seed: i * 3 + extra,
+            lowMat: MAT.SAND, stretch: 0.78, crest: 0.7, seg: 8, seed: i * 3 + extra,
             rough: 0.24, snowline: 9,
             forest: forestCol, rock: rockCol, snow: DUNE_LIT,
           });
@@ -122,7 +125,7 @@
       ]) {
         const k = K(s), a = anchor(k, -1, dist);
         mountain(a.c[0], a.c[2], pyMin, w, h, {
-          seg: 8, seed: Math.round(s * 10000),
+          ...duneProfile, seg: 8, seed: Math.round(s * 10000),
           rough: 0.18, snowline: 99,
           forest: SAND_DARK, rock: SAND, snow: DUNE_LIT,
         });
@@ -226,9 +229,9 @@
         addFrustum(out, [a.c[0], gy - 0.12, a.c[2]], ww * 0.62, ww * 0.42, Math.max(0.45, h * 0.18),
           DUNE, 9, null);
         addMountain(out, [a.c[0], gy, a.c[2]], ww * 0.5, h, {
-          seg, seed: k * 3 + side * 17,
+          ...duneProfile, seg, seed: k * 3 + side * 17,
           rough, snowline: 99,
-          forest: DUNE, rock: SAND_DARK, snow: DUNE_LIT,
+          forest: SAND_DARK, rock: SAND_LIGHT, snow: DUNE_LIT,
         });
       };
 
@@ -923,7 +926,7 @@
         const gy = duneBaseY(x, z);
         addFrustum(out, [x, gy - 0.12, z], w * 0.62, w * 0.42, Math.max(0.5, h * 0.18),
           opts.forest || DUNE, 9, null);
-        addMountain(out, [x, gy, z], w * 0.5, h, opts);
+        addMountain(out, [x, gy, z], w * 0.5, h, { ...duneProfile, ...opts });
       };
       for (const [s, side, dist, wBase, hBase] of [
         [0.20, -1, 120, 86, 10],   // T3 infield dune ridge

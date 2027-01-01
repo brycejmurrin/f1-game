@@ -189,11 +189,9 @@ if (!ctxLostNotice) {
   dismiss.setAttribute("aria-expanded", "true");
   ctxLostNotice.append(title, detail, retry, dismiss);
   els.overlay.appendChild(ctxLostNotice);
-  // Match #save-warning placement when overlays.css has no dedicated rule yet.
   Object.assign(ctxLostNotice.style, {
-    position: "fixed", zoom: "normal", zIndex: "8500", top: "max(8px, env(safe-area-inset-top, 0px))", left: "50%",
-    transform: "translateX(-50%)", width: "min(48rem, calc(100vw - 16px))", display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: "8px", padding: "8px",
+    position: "fixed", top: "max(8px, env(safe-area-inset-top, 0px))", left: "50%",
+    transform: "translateX(-50%)", width: "min(48rem, calc(100vw - 16px))", display: "grid", gap: "8px", padding: "8px",
     border: "1px solid rgba(255, 209, 128, 0.72)", borderRadius: "8px",
     background: "rgba(25, 18, 8, 0.96)", color: "#fff3d6", fontSize: "12px",
   });
@@ -318,14 +316,12 @@ const restoreMenuAfterGraphicsReset = () => {
 // has not run it within a couple of frames; the guard makes a double-fire a
 // no-op if the transition callback later runs after all.
 //
-// Reduced-motion skips the whole mechanism, not just the animation. The CSS in
-// css/tokens.css already cancels the crossfade, but startViewTransition still
-// SNAPSHOTS the page either way — and on a software rasteriser that capture
-// blocks the main thread for seconds (measured 3.2 s per swap on SwiftShader;
-// even the 60 ms direct-apply net below can't fire while the thread is held).
-// Under reduce the transition would contribute nothing visual anyway, so the
-// swap goes direct. The test suite pins reducedMotion:"reduce" and rides this.
-// So does MOTION: REDUCED (html[data-motion], js/ui/title-fx.js).
+// Reduced motion skips the whole mechanism, not just the animation:
+// startViewTransition SNAPSHOTS the page either way, and on a software
+// rasteriser that blocks the main thread for seconds (3.2 s per swap on
+// SwiftShader). The test suite pins reducedMotion:"reduce" and rides this.
+// REDUCE MOTION (TitleFx.mode()) decides, so its OFF wins over the device
+// (#16212): by fadeIn, since css/tokens.css cancels the crossfade there.
 const vtReduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 // Touch / coarse pointer: startViewTransition snapshots the title WebGL layer
 // and blocks the main thread on return (D·IP2 BrowserStack iPhone: 1.2 s worst
@@ -347,9 +343,9 @@ const fadeIn = (fn) => {
   }
 };
 const vt = (fn) => {
-  if (!document.startViewTransition || vtReduce.matches
+  if (!document.startViewTransition || (typeof TitleFx !== "undefined" ? TitleFx.mode() === "reduce" : vtReduce.matches)
     || document.documentElement.dataset.motion === "reduce") { fn(); return; }
-  if (vtPhone) { fadeIn(fn); return; }
+  if (vtPhone || vtReduce.matches) { fadeIn(fn); return; }
   let applied = false;
   const run = () => { if (applied) return; applied = true; fn(); };
   try {

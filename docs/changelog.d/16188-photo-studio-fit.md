@@ -1,0 +1,1 @@
+Fixed: Photo Studio on a sideways phone keeps MOVE CAMERA and HIDE on one row above the settings, and circuit photos centre the car in the export frame beside the settings panel (#16188).

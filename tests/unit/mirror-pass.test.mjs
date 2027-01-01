@@ -641,3 +641,22 @@ test("a held mirror frame keeps the lamp rank but takes this frame's lamp colour
   assert.notDeepEqual(rgb(b), rgb(a), "and the held lamps carry this frame's colour, not the ranked frame's");
   for (let i = 0; i < b.length; i += 15) assert.ok(b[i + 5] > b[i + 3], `lamp ${i / 15} is the new blue tint`);
 });
+
+test("MirrorPass pose() normalizes tangent/right without 3-arg Math.hypot (#16248)", () => {
+  const h = boot({ mode: "on", cam: "helmet" });
+  h.ctx.Tracks.sample = (_t, s, out) => { out.p[0] = 0; out.p[1] = 0; out.p[2] = s; out.t[0] = 0; out.t[1] = 0; out.t[2] = 3;
+    out.r[0] = -2; out.r[1] = 0; out.r[2] = 0; return out; };
+  const orig = Math.hypot;
+  let calls3 = 0;
+  Math.hypot = (...a) => {
+    if (a.length >= 3 && ((new Error().stack || "").split("\n")[2] || "").includes("mirror-pass.js")) calls3++;
+    return orig.apply(Math, a);
+  };
+  try {
+    h.render();
+    assert.equal(h.mp.state().shown, true);
+    assert.ok(h.mp.state().cars >= 1, "at least one rival posed and drawn");
+  } finally { Math.hypot = orig; }
+  assert.equal(calls3, 0, "zero 3-arg Math.hypot calls in mirror-pass.js");
+});
+

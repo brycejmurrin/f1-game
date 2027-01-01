@@ -305,3 +305,20 @@ test("bindQuali and NetWire.on decode for a session double that is not a NetSess
   assert.deepEqual(seen, [{ driverId: "a:0", t: 81 }, { driverId: "a:0", t: 0, frac: 1 }]);
   assert.ok(seen.every((q) => Object.isFrozen(q)), "QUALI/QLIVE values are their rows' frozen decodes");
 });
+
+// #16213 m3: Number({valueOf: 1, toString: 1}) throws, and the throw skipped the drop count.
+test("a START, QUALI or QLIVE frame whose number cannot be read is dropped as invalid, and nothing throws", () => {
+  const bad = { valueOf: 1, toString: 1 };
+  const frames = { start: [{ at: bad, hold: 0.5 }, { at: 1, hold: bad }], quali: [{ driverId: "a:0", t: bad }],
+    qlive: [{ driverId: "a:0", t: bad, frac: 0 }, { driverId: "a:0", t: 1, frac: bad }] };
+  for (const [t, payloads] of Object.entries(frames)) {
+    const io = ingress("guest");
+    for (const d of payloads) {
+      const raw = JSON.stringify({ t, d });
+      assert.deepEqual(NetWire.accept(raw, raw.length, "guest"), { drop: "invalid" }, raw);
+      assert.equal(NetWire.decode(t, d), null, raw);
+      assert.equal(io.raw(raw).length, 0, raw + " never reaches a handler");
+    }
+    assert.equal(io.s.stats().wireDrops.invalid, payloads.length, t + ": every one is counted");
+  }
+});

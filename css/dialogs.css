@@ -467,7 +467,13 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   background: var(--plate-strong);
   color: var(--text);
   border-color: color-mix(in oklab, var(--steel) 42%, transparent);
+  padding-inline: calc(var(--gap) * 0.65);
 }
+#pausemenu .sheet:not([data-density="compact"]) .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) {
+  font-size: max(var(--fs-micro), var(--fs-floor));
+}
+/* One-line labels, except in COMPACT: its three-to-a-row cells are narrower than RESTART TIME TRIAL. */
+:root:not([data-pause-layout="compact"]) #pausemenu .sheet:not([data-density="compact"]) .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) { white-space: nowrap; }
 #pausemenu .bigbtn.alt {
   background: var(--plate-strong);
   color: var(--text);

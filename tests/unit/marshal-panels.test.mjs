@@ -22,7 +22,13 @@ import { gameSource } from "../helpers/game-source.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/marshal-panels.js"), "utf8");
 // MarshalPanels names the flag levels through RaceControl.LEVEL (#7930 m5), eager before it on the page.
 const RC_SRC = fs.readFileSync(path.join(ROOT, "js/race/race-control.js"), "utf8");
-const load = () => { const sb = { Math }; vm.createContext(sb); vm.runInContext(RC_SRC, sb, { filename: absSrc("js/race/race-control.js") }); return vm.runInContext(SRC + ";MarshalPanels", sb); };
+function load(sb = { Math }) {
+  vm.createContext(sb);
+  vm.runInContext(RC_SRC, sb, { filename: absSrc("js/race/race-control.js") });
+  const geom = "js/track/core/geom.js";
+  vm.runInContext(fs.readFileSync(path.join(ROOT, geom), "utf8"), sb, { filename: absSrc(geom) });
+  return vm.runInContext(SRC + ";MarshalPanels", sb, { filename: absSrc("js/race/marshal-panels.js") });
+}
 const MP_load = load;
 
 // 90 nodes, a post every 10 nodes (9 posts: three per third), authored splits at 0.3 / 0.6.
@@ -369,4 +375,96 @@ test("the pooled nearest-16 select lights the same posts in the same order as th
   const a = mp.showing(0.1), col = a.col;
   assert.equal(mp.showing(0.1), a, "no fresh object per frame");
   assert.equal(a.col, col);
+});
+
+test("only a nearby active post flies a flag, seated on its mast and frozen on pause", () => {
+  const sb = { Math, document: { documentElement: { dataset: {} } } };
+  const MP = load(sb);
+  const draws = [], meshes = [];
+  const gfx = { createMesh(d) { meshes.push(d); return d; }, draw(d, m) { draws.push([d, Array.from(m)]); } };
+  let level = 1;
+  const g = G(1, 0, { gfx, cautionLevel: () => level });
+  const t = g.track;
+  t.tx = t.ty = t.rz = new Float32Array(90);
+  t.rx = new Float32Array(90).fill(-1);
+  t.tz = new Float32Array(90).fill(1);
+  for (const p of t.props.list) p.panel = [p.x - 1, 3.61, .525];
+  const mp = MP.create(g, { Particles: stub() });
+  mp.update(.1);
+  assert.equal(draws.length, 1);
+  assert.deepEqual(draws[0][1].slice(12), [Math.fround(-1.12), 4, 0, 1]);
+  assert.equal(draws[0][0].idx.length / 3, 31);
+  mp.update(0);
+  assert.deepEqual(draws[1], draws[0]);
+  mp.update(.2);
+  assert.notDeepEqual(draws[2][1], draws[1][1]);
+  assert.equal(meshes.length, 1);
+  level = 3; mp.update(.2);
+  assert.equal(draws.length, 3);
+  level = 0; mp.update(.2);
+  assert.equal(meshes.length, 2);
+  assert.ok(meshes[1].col.at(-2) > meshes[1].col.at(-3));
+  g.frame.eye[0] = 200; mp.update(.2);
+  assert.equal(draws.length, 4);
+  g.frame.eye[0] = 0; sb.document.documentElement.dataset.motion = "reduce";
+  level = 4; mp.update(.2);
+  assert.equal(draws.length, 4);
+  sb.document.documentElement.dataset.motion = "full"; mp.update(.2);
+  assert.equal(draws.length, 5);
+  assert.ok(meshes[2].col.at(-3) > meshes[2].col.at(-2));
+});
+
+test("cloth pins both faces to a sloping mast, retains panel lights and releases on exit", () => {
+  const panels = stub(), draws = [], freed = [];
+  const gfx = { createMesh: d => d, draw: (d, m) => draws.push([d, Array.from(m)]), freeMesh: d => freed.push(d) };
+  const g = G(4, 0, { gfx });
+  const t = g.track, post = t.props.list[0];
+  post.side = -1;
+  post.panel = [1, 3.61, .525];
+  t.rx = [-1]; t.rz = [0]; t.tx = [0]; t.ty = [.6]; t.tz = [.8];
+  const mp = load().create(g, { Particles: panels });
+  mp.update(.1);
+  const [mesh, m] = draws[0];
+  assert.ok(Math.hypot(m[4], m[5]-.8, m[6]+.6) < 1e-6);
+  const cloth = mesh.mat.filter(v => v >= 15);
+  assert.equal(cloth.length, 32);
+  assert.equal(cloth.filter(v => v === 15).length, 4);
+  assert.equal(Math.max(...cloth), 15.4);
+  assert.ok(panels.calls.length);
+  g.state = "results";
+  mp.update(.1); mp.update(.1);
+  assert.deepEqual(freed, [mesh]);
+  g.state = "race";
+  delete t.ty;
+  panels.calls.length = 0;
+  mp.update(.1);
+  assert.equal(draws.length, 1);
+  assert.ok(panels.calls.length);
+});
+
+test("the flag goes to the nearest post in view, not a nearer one behind the camera", () => {
+  const draws = [];
+  const gfx = { createMesh: d => d, draw: (_, m) => draws.push(m[12]) };
+  const g = G(4, 0, { gfx }), t = g.track;
+  t.tx = t.ty = t.rz = new Float32Array(90);
+  t.rx = new Float32Array(90).fill(-1);
+  t.tz = new Float32Array(90).fill(1);
+  for (const p of t.props.list) p.panel = [p.x, 3.61, 0];
+  const mp = MP_load().create(g, { Particles: stub() });
+  // Posts stand every 10 m along x. Column-major view: depth is dir*(x - eye), across is z.
+  const look = (x, dir) => {
+    g.frame.eye = [x, 2, 0];
+    const vp = new Array(16).fill(0);
+    vp[8] = 1; vp[3] = dir; vp[15] = -dir * x;
+    g.frame.viewProj = vp;
+    draws.length = 0; mp.update(.01);
+    return Math.round(draws[0] / 10) * 10;
+  };
+  assert.equal(look(33, 1), 40, "30 is nearer but behind");
+  assert.equal(look(37, -1), 30, "facing back, 40 is nearer but behind");
+  assert.equal(look(38, 1), 40, "the nearest post wins when it is in view");
+  // Turned side-on, no post is in view: the nearest still flies, for the mirrors.
+  g.frame.viewProj = new Array(16).fill(0);
+  draws.length = 0; mp.update(.01);
+  assert.equal(Math.round(draws[0] / 10) * 10, 40);
 });
