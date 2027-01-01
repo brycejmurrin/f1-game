@@ -325,7 +325,14 @@ The two code pastes ARE the signalling server — the one thing WebRTC cannot
 start without, and the one thing two people already have between them. Opens
 the session ITSELF (the guest learns which race to load from the host, so the
 session must exist before a track does) and hands it to NetPlay once the race
-is up. The profile it sends is part IDS, never resolved multipliers — a peer
+is up. After qualifying the HOST'S GRID IS THE GRID: a guest that presses TO THE
+GRID first goes back to the room and builds its race when QGO brings the host's
+order. A host whose start throws with its room still up sends QABORT, and a
+guest that was loading or standing on the grid returns to the room on the same
+link (`hostStartFailed`; NetPlay's `handBackSessions` takes its own handlers
+off first, and does nothing once the host's race is up). The two-compound rule
+does not apply in a friend race: `netPlay.friendRace()` is settled at lights-out,
+so a friend who leaves cannot bring it back. The profile it sends is part IDS, never resolved multipliers — a peer
 declaring {cornering: 9} would simply be faster — and a declared setup over
 `Parts.BUDGET` resolves as the team's factory setup, because every top-tier id
 at once is a legal set of ids no garage would let a player afford. HELLO and

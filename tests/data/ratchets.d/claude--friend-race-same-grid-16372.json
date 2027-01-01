@@ -1,0 +1,16 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 2,
+      "lines": 2
+    },
+    "js/net/lobby.js": {
+      "lines": 20
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 246
+  }
+}

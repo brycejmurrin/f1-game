@@ -1,0 +1,13 @@
+{
+  "files": {
+    "js/ui/select-screen.js": {
+      "lines": 20
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 2,
+    "eagerCodeBytes": 1585,
+    "typeofGuards": 1
+  }
+}

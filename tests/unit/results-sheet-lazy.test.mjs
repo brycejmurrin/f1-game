@@ -231,3 +231,20 @@ test("the POST TO PADDOCK button and its note keep their English and take a loca
     "1 of 2 posted today · paste codes or use invite links to sync tables (honour system)"]);
   assert.deepEqual(await run({ t: (key) => key }), ["results.paddockPost", "results.paddockNoLap", "results.unavailable", "results.copied", "results.paddockNote"]);
 });
+
+test("POST TO PADDOCK shows after a Daily and a Weekly Cup run, never after an Evening Run (#16443)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8");
+  const start = src.indexOf("const pad = ", src.indexOf('"res-daily-share-code"')), end = src.indexOf("els.resultsTable.appendChild(padNote);", start);
+  assert.ok(start > 0 && end > start);
+  const translator = src.slice(src.indexOf("const tr ="), src.indexOf("const trN ="));
+  const run = (daily) => {
+    const made = [], asked = [];
+    const ctx = vm.createContext({ daily, G: { paddock: { activeLeague: () => ({}), postedTodayNudge: (_league, key) => { asked.push(key); return { label: "1 of 2" }; } } },
+      els: { resultsTable: { appendChild: (el) => made.push(el.id) } }, document: { createElement: () => ({}) } });
+    vm.runInContext(translator + src.slice(start, end) + "}", ctx, { filename: absSrc("js/ui/results-sheet.js") });
+    return [made, asked];
+  };
+  assert.deepEqual(run({ day: "2026-12-18" }), [["res-paddock-post"], ["2026-12-18"]]);
+  assert.deepEqual(run({ day: "2026-W51", weekly: true }), [["res-paddock-post"], ["2026-W51"]]);
+  assert.deepEqual(run({ day: "2026-12-18", evening: true }), [[], []]);
+});

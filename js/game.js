@@ -1821,6 +1821,8 @@ function gridUp(preOrder) {
     const jit = new Map(cars.map((c) => [c, simRnd()]));
     const o = cars.slice().sort((a, b) => (a.tier - b.tier) || (jit.get(a) - jit.get(b)));
     const pi = o.indexOf(player);
+    const room = garageBuild.friend && pi >= 0 ? NetPlay.roomGrid(o, player, netLobby.peerSeats(), wireId) : null;
+    if (room) { gridPreOrdered = true; return room; }   // every phone builds the same order (#16372 n1); separateGrid() has nothing to do
     if (pi >= 0) {   // an AI-only field (player null) has nobody to seat at P12
       o.splice(pi, 1);
       o.splice(Math.min(11, o.length), 0, player);
@@ -2859,7 +2861,7 @@ function startRace() {
     rs.hidden = true;
     try { if (rs.open && typeof rs.close === "function") rs.close(); } catch (_) { /* already closed */ }
   }
-  garageBuild.friend = !!room; garageBuild.live = arguments[0]?.live; practiceMode = !!drills?.active();   // before loadingInfo() reads it
+  netPlay.friendRace(garageBuild.friend = !!room); garageBuild.live = arguments[0]?.live; practiceMode = !!drills?.active();   // before loadingInfo() reads it
   if (!loadingScreen.phase()) { loadingScreen.building(loadingInfo()) || loadingScreen.busy("Starting race"); }
   photoStudio?.close(false); uiExperience?.stopHome();
   // Software GL defers pack retry until after grid (#3584); hardware keeps idle prefetch here.
@@ -3048,8 +3050,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // is the only thing that separates two cars that never saw the flag.
   // TWO DRY COMPOUNDS (FIA 2026 SR B6.3.6), every car: a finished Grand Prix the
   // rule covers (PitLane.twoCompoundApplies — the AI planner's own test; its session
-  // half is SessionKind.compoundRule). Not in a room: a remote car's compound is not replicated.
-  const cmpOn = !netPlay.active() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
+  // half is SessionKind.compoundRule). Not in a room, even one the friends have left (netPlay.friendRace).
+  const cmpOn = (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
   // A real race classifies its own field (RealRace classify: the published markers, the rule on a driven human car).
   const dsq = (realRace.status().classify || SportingRegs.applyCompoundRule)(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
@@ -3574,7 +3576,7 @@ const lookRowSpecs = () => setupSheet()?.lookRowSpecs() || [], openPaint = () =>
 const setModelPaint = (...a) => setupSheet()?.setModelPaint(...a) ?? false;
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
-const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());
+const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack(), (t) => raceSettings.hourFor(t));
 // The car-drawing seam (js/car/car-draw.js): mesh / atlas caches, the player's
 // wheel spec, decal queue, cockpit rig, planted wheels, warm-ups, GLB body.
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
@@ -3673,7 +3675,7 @@ qualiNet = QualiNet.create({
 // RACE SETTINGS sheet (js/race/race-settings.js).
 raceSettings = RaceSettings.create(G, {
   GameAudio, Tracks, SettingRow, DrivingLine, SeasonCal,
-  qualiResults: () => quali.results(), openQuali, enableTilt, gridFromQuali,   // gridFromQuali: GO reads startRace()'s grid rule (#6545)
+  qualiResults: () => quali.results(), openQuali, enableTilt, gridFromQuali, raceModel,   // the grid rule (#6545) and the class (#16460) startRace() reads
   getSteerMode: () => steerMode, buildStandings, raceIntro: raceIntroFromSheet,
   previewWxPlan: (o) => wxArc.previewArc(o),   // the MIXED plan WITHOUT caching it (FORECAST line)
 });
@@ -4333,7 +4335,7 @@ let netPlay = {
   active: () => false, owns: () => false, role: () => null,
   ownsRaceControl: () => true, ownsClassification: () => true,
   awaitingStart: () => false, awaitingResult: () => false,
-  rivalDriverIds: () => [], peerLaps: () => [], peerResult: () => null, lastResult: () => null,
+  friendRace: (_set) => false, rivalDriverIds: () => [], peerLaps: () => [], peerResult: () => null, lastResult: () => null,
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
   start: () => ({ ok: false, error: "no_net", message: "Multiplayer is not loaded." }),
@@ -4522,7 +4524,7 @@ function quitToMenu() {
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
   if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
-  setState("menu", "quit"); garageBuild.friend = paused = false; releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
+  setState("menu", "quit"); netPlay.friendRace(garageBuild.friend = paused = false); releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
   // `netStart = null` at its end). Quitting BEFORE that consumption stranded
@@ -4678,7 +4680,7 @@ function update(dt) {
       StartLights.tape.green();
       setState("race", feel.restartPending ? "restart-green" : "lights-out");
       GfxEscalation.resetReloadBudget();
-      if (!feel.restartPending) raceT = 0;   // a red-flag restart resumes the clock the flag stopped
+      if (!feel.restartPending) { raceT = 0; netPlay.friendRace(netPlay.active()); }   // a red-flag restart resumes the clock the flag stopped
       launchT0 = raceT;   // …so the launch model measures from THIS green, not the first one
       // A NETWORKED RACE KEEPS WALL TIME from the shared green (netStart.at is
       // that instant on OUR clock), offset by the clock a red-flag restart resumes
@@ -9190,7 +9192,7 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // screen already hidden and NO menu under it. The menu is where it lands.
 const qualiPacedBuild = (() => { try { return new URLSearchParams(location.search).get("lab")?.split(",").includes("qualiPacedBuild"); } catch (_) { return false; } })();
 function openQuali(fresh, netDone) {
-  garageBuild.friend = false; const key = entrySettings() + "|" + !!fresh, idx = trackIdx;   // friend qualifying stays F1 through qualiNet.hasArmed()
+  netPlay.friendRace(garageBuild.friend = false); const key = entrySettings() + "|" + !!fresh, idx = trackIdx;   // friend qualifying stays F1 through qualiNet.hasArmed()
   const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.

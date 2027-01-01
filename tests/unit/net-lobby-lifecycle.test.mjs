@@ -3318,6 +3318,7 @@ for (const outcome of ["success", "false", "canceled", "rejection"]) {
     h.G.startRace = () => build.promise;
     h.G.quitToMenu = () => calls.push("quit");
     h.G.netPlay = { start: () => { calls.push("start"); return { ok: true }; }, hostStart: () => calls.push("hostStart") };
+    made[0].deliver("qgo", {});   // the host is on its way: a guest waits for that (#16372 n1)
     const oldStart = h.G._qualiDone();
     try {
       h.lobby.cancel();
@@ -3342,10 +3343,11 @@ for (const outcome of ["success", "false", "canceled", "rejection"]) {
 }
 
 test("a peer leaving during the same race build still releases the empty room and qualifying gate", async () => {
-  const { h, closers } = await guestInQuali();
+  const { h, closers, made: [link] } = await guestInQuali();
   const build = deferred();
   h.G.startRace = () => build.promise;
   h.G.netPlay = { start() { assert.fail("no networking without a peer"); } };
+  link.deliver("qgo", {});   // the host is on its way: a guest waits for that (#16372 n1)
   const starting = h.G._qualiDone();
   try {
     closers[0]();
@@ -3358,12 +3360,13 @@ test("a peer leaving during the same race build still releases the empty room an
 });
 
 test("a start that throws after the quali sheet cancels and quits instead of failing silently (bug-hunt H30)", async () => {
-  const { h } = await guestInQuali();
+  const { h, made: [link] } = await guestInQuali();
   let quits = 0;
   h.G.startRace = async () => { throw new Error("scenery failed"); };
   h.G.quitToMenu = () => { quits++; };
   try {
     assert.equal(h.elements.get("vsfriend").hidden, true, "the sheet, not the lobby, is on screen");
+    link.deliver("qgo", {});   // the host is on its way: a guest waits for that (#16372 n1)
     await h.G._qualiDone();
     assert.equal(quits, 1, "nobody can see the lobby's message, so the race is quit");
     assert.equal(h.lobby.status().guests, 0, "…and the half-started room is torn down");
@@ -3393,13 +3396,14 @@ test("the screen wake lock survives the lobby closing for friend quali and drops
     sentinels.push(s);
     return Promise.resolve(s);
   } };
-  const { h } = await guestInQuali({ wakeLock });
+  const { h, made: [link] } = await guestInQuali({ wakeLock });
   try {
     await new Promise((r) => setImmediate(r));
     assert.equal(sentinels.length, 1, "open() holds the wake lock");
     assert.equal(sentinels[0].releases, 0, "close() for the quali sheet must not release it (a guest idling through quali sleeps the screen)");
     h.G.startRace = async () => ({ ok: true });
     h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+    link.deliver("qgo", {});   // the host is on its way: a guest waits for that (#16372 n1)
     await h.G._qualiDone();
     assert.equal(sentinels[0].releases, 1, "the race start's close() releases it");
   } finally { h.lobby.cancel(); }
@@ -3438,18 +3442,24 @@ test("a guest that backed out of quali joins the race when the host sends qgo (a
   } finally { h.lobby.cancel(); }
 });
 
-test("#16043 N2: only a guest that leaves the sheet before the host's race is up waits for the host", async () => {
-  for (const [how, waits] of [["guest first", true], ["host first", false], ["backed out", false]]) {
+test("#16372 n1: a guest off the qualifying sheet first waits in the room for the host's grid", async () => {
+  for (const [how, first] of [["guest first", 0], ["host first", 1], ["backed out", 1]]) {
     const { h, made } = await guestInQuali();
-    const starts = [];
-    h.G.startRace = async () => ({ ok: true });
-    h.G.netPlay = { start: (o) => { starts.push(o.awaitHost); return { ok: true }; }, hostStart() {} };
+    const grids = [], order = { revision: 0, grid: ["beta:0", "alpha:0"] };
+    h.G.startRace = async (o) => { grids.push(Array.from(o.grid || [])); return { ok: true }; };
+    h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
     try {
       if (how === "backed out") h.lobby.abortQuali();
-      if (how !== "guest first") made[0].deliver("qgo", { revision: 0, grid: ["beta:0", "alpha:0"] });
+      if (how !== "guest first") made[0].deliver("qgo", order);
       if (how !== "backed out") await h.G._qualiDone();   // TO THE GRID
       await new Promise((r) => setImmediate(r));
-      assert.deepEqual(starts, [waits], how);
+      assert.equal(grids.length, first, how);
+      if (!first) {
+        assert.equal(h.elements.get("vsfriend").hidden, false, "the room is on screen, not a race");
+        made[0].deliver("qgo", order);
+        await new Promise((r) => setImmediate(r));
+      }
+      assert.deepEqual(grids, [order.grid], how + ": one race, on the host's grid");
     } finally { h.lobby.cancel(); }
   }
 });
