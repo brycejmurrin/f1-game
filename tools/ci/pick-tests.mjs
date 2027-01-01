@@ -415,7 +415,7 @@ export const SPECIFIC_RULES = [
   [/^bench\.html$/, ["perf-frametime"], "the benchmark page (perf-frametime.spec.js)"],
   // Executable agent config (change-kind: not prose): its suites are node
   // guards, so no browser group; claimed, so the diff is not "unmatched".
-  [/^\.(claude|cursor|codex)\/|^\.githooks\//, ["guards"], "agent hooks and config: the guard suites exec them"],
+  [/^\.(claude|cursor|codex|agents)\/|^\.githooks\//, ["guards"], "agent hooks and config: the guard suites exec them"],
 ];
 export const RULES = [...ALWAYS_RULES, ...SPECIFIC_RULES];
 

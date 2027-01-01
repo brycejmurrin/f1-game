@@ -325,6 +325,31 @@ test("every gear tap in one long frame, and one tapped inside the shift lock, ch
   } finally { g.close(); }
 });
 
+// #16212 P1: only the gear queue was dropped, so BOOST, overtake and aero fired at the hand-back.
+test("BOOST, overtake and aero pressed while a crash owns the car are dropped at the hand-back; MIRROR is kept", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza"); const A = g.apex, P = g.G.player, In = g.sandbox.Input;
+    g.G.raceAeroMode = "manual";
+    A.headless(true); A.reset(0.02, 70, 0, 7); A.clearInput();
+    for (const c of g.G.cars) c.lap = Math.max(c.lap, 2);   // past the opening-lap overtake gate
+    const step = () => A.step(1 / 60), press = (id) => In.remoteEvent(id);
+    const ready = () => { P.energy = 1; P._otLap = P.lap; P._otHold = false; P.otE = 0.125; };   // a full battery and an overtake allowance: every press can act
+    const seen = () => ({ boost: P.boostOn, overtake: !!P.otOn, aero: P.xOn });
+    const off = { boost: false, overtake: false, aero: false };
+    P.boostOn = P.xOn = false; ready(); step();
+    assert.deepEqual(seen(), off, "nothing is on before the crash");
+    P._incidentOwned = true;
+    for (const id of ["boost", "boost", "boost", "overtake", "aero", "mirror"]) press(id);
+    step();
+    P._incidentOwned = false;
+    for (let i = 0; i < 5; i++) { ready(); step(); assert.deepEqual(seen(), off, `step ${i} after the hand-back`); }
+    assert.equal(In.consumeMirror(), true, "the MIRROR press is still there for the drawn frame to read");
+    ready(); press("boost"); press("overtake"); press("aero"); step();
+    assert.deepEqual(seen(), { boost: true, overtake: true, aero: true }, "a press after the hand-back works");
+  } finally { g.close(); }
+});
+
 test("a track build that ends during the countdown leaves the race's crash sentinel armed", async () => {
   const g = await createGame({ track: "monza" });   // own boot: it sets G.gfx.isMobile (the sentinel is mobile-only)
   try {

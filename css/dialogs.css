@@ -441,6 +441,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   gap: calc(var(--gap) * 0.6);
   align-items: start;
 }
+#pausemenu .sheet-body.stack > :is(#pm-restart, #pm-settings) { align-self: stretch; }
 /* LAYOUT: LIST — every door gets its own full-width row. */
 :root[data-pause-layout="list"] #pausemenu .sheet-body.stack { grid-template-columns: minmax(0, 1fr); }
 #pm-resume,
@@ -466,7 +467,13 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   background: var(--plate-strong);
   color: var(--text);
   border-color: color-mix(in oklab, var(--steel) 42%, transparent);
+  padding-inline: calc(var(--gap) * 0.65);
 }
+#pausemenu .sheet:not([data-density="compact"]) .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) {
+  font-size: max(var(--fs-micro), var(--fs-floor));
+}
+/* One-line labels, except in COMPACT: its three-to-a-row cells are narrower than RESTART TIME TRIAL. */
+:root:not([data-pause-layout="compact"]) #pausemenu .sheet:not([data-density="compact"]) .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) { white-space: nowrap; }
 #pausemenu .bigbtn.alt {
   background: var(--plate-strong);
   color: var(--text);

@@ -359,8 +359,6 @@ const RaceSettings = (function () {
       paintPlan(tt, raceLaps);
       const matched = paintPresetState(full);
       paintPocket();
-      paintFolds();
-      paintHelpDisclosures();
       // Title after preset match: FULL WEEKEND + START QUALIFYING → header
       // names the weekend (CTA already says START QUALIFYING above).
       const rsTitle = $("dlg-racesettings");
@@ -371,6 +369,8 @@ const RaceSettings = (function () {
           netRoom, practice, timeTrial: tt, matched, qualifies,
         });
       }
+      paintFolds();
+      paintHelpDisclosures();
       const summary = $("rs-summary");
       if (summary) {
         const track = Tracks.LIST[trackIdx];
@@ -415,7 +415,12 @@ const RaceSettings = (function () {
       const vals = priority.map((id) => rows.find((r) => r.id === id))
         .filter(Boolean).map((r) => {
           const label = r.querySelector(".tune-label");
-          return (label ? label.textContent.trim() + ": " : "") + foldValue(r);
+          const dep = label?.querySelector?.("[data-dep-reason]");
+          let labelText = label ? label.textContent.trim() : "";
+          if (dep && dep.textContent && labelText.endsWith(dep.textContent.trim())) {
+            labelText = labelText.slice(0, -dep.textContent.trim().length).trim();
+          }
+          return (labelText ? labelText + ": " : "") + foldValue(r);
         }).filter(Boolean).slice(0, 2);
       // ONE STRING, like every other summary in the shell ("HUD · ON · STANDARD",
       // "FEEL · NORMAL"). Not a name span plus a value span: the component is

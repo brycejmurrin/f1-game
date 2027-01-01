@@ -560,3 +560,10 @@ test("a js/net change selects the rtc-e2e CI step; ci.yml runs it from pick-test
   assert.equal(pkg.scripts["rtc:e2e"], "node tools/net/rtc-e2e.mjs");
   assert.ok(wf.jobs["ci-verdict"].needs.includes("rtc-e2e"), "a red rtc-e2e reds CI");
 });
+
+test("#16052: non-skill .agents/* configs route to guards instead of unmatched", () => {
+  const out = JSON.parse(run(".agents/environment.json", ".agents/mcp_config.json"));
+  assert.equal(out.reason, "matched");
+  assert.deepEqual(out.unclaimed, []);
+  assert.deepEqual(out.groups.map((g) => g.group), ["guards"]);
+});

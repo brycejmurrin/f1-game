@@ -192,6 +192,48 @@ test("REDUCE MOTION AUTO follows OS; ON always; OFF overrides OS", () => {
   assert.equal(load({ stored: { motion: "on" } }).T.choice(), "auto", "legacy MOTION: ON → AUTO");
 });
 
+test("#16212 P2: a screen swap follows REDUCE MOTION, and OFF wins over the device", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/ui/select-screen.js"), "utf8");
+  const begin = src.indexOf("const vtReduce ="), end = src.indexOf("// Full-screen team picker", begin);
+  assert.ok(begin >= 0 && end > begin);
+  for (const phone of [false, true]) {
+    const swap = (osReduce, motion) => {
+      const { T } = load({ osReduce, stored: { motion } });
+      const seen = { snapshots: 0, fades: 0, swaps: 0 };
+      const screen = { animate() { seen.fades++; } };
+      const ctx = vm.createContext({
+        TitleFx: T, setTimeout() {},
+        window: { matchMedia: (q) => ({ matches: /reduced-motion/.test(q) ? osReduce : phone }) },
+        document: {
+          documentElement: { dataset: T.mode() === "reduce" ? { motion: "reduce" } : {} },
+          querySelectorAll: () => (seen.swaps ? [screen] : []),
+          startViewTransition(run) { seen.snapshots++; run(); return {}; },
+        },
+      });
+      vm.runInContext(src.slice(begin, end) + ";globalThis.swap = vt;", ctx, { filename: absSrc("js/ui/select-screen.js") });
+      ctx.swap(() => { seen.swaps++; });
+      assert.equal(seen.swaps, 1, "the screen changes exactly once");
+      return seen;
+    };
+    const none = { snapshots: 0, fades: 0, swaps: 1 }, fade = { snapshots: 0, fades: 1, swaps: 1 };
+    const who = phone ? "phone" : "desktop";
+    assert.deepEqual(swap(true, "auto"), none, who + ": AUTO follows the device");
+    assert.deepEqual(swap(true, "reduce"), none, who + ": ON");
+    assert.deepEqual(swap(false, "reduce"), none, who + ": ON without the device setting");
+    // Not a snapshot: css/tokens.css cancels ::view-transition under the device setting, so only the fade is visible.
+    assert.deepEqual(swap(true, "off"), fade, who + ": OFF wins over the device");
+    assert.deepEqual(swap(false, "auto"), phone ? fade : { snapshots: 1, fades: 0, swaps: 1 }, who + ": no request for less motion");
+  }
+});
+
+test("#16212 P3: LOOK BACK help says what it does and names the latch that replaces it", () => {
+  const { panel, A } = load();
+  A.mountPanel();
+  const help = panel.children.find((n) => n.id === "pm-hold-lookback-help");
+  const has = (s) => help.textContent.includes(s);
+  assert.deepEqual([has("mirror"), has("look behind"), has("LOOK BACK LATCH")], [false, true, true], help.textContent);
+});
+
 test("REDUCE MOTION exposes its current choice on a button and repaints with TitleFx", () => {
   const { A, T, dom } = load({ realRows: true });
   const cycle = dom.byId("pm-motion-sel");

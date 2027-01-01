@@ -51,8 +51,8 @@ name-only skill costs 0), then AGENTS.md bytes against `agentsMdBytes`; the rule
 
 `mcp-probe` is the template (`skill-progressive.test.mjs` pins it): SKILL.md is a thin index (≲150 lines) of
 triggers, the route table and the top traps; each recipe or trap list moves to `references/<topic>.md`, linked
-from SKILL.md with a "read when …" line, since a reference nobody links is never read and no test catches an
-orphan: `for f in references/*.md; do grep -q "$(basename "$f")" SKILL.md || echo "$f"; done` must print nothing.
+from SKILL.md with a "read when …" line, since a reference nobody links is never read (`agent-config.test.mjs` catches
+orphans; quick local check: `for f in references/*.md; do grep -q "$(basename "$f")" SKILL.md || echo "$f"; done`).
 
 ## Workflow: survey → fix → retest → A/B
 

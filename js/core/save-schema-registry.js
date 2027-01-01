@@ -110,7 +110,10 @@ const SaveSchemaRegistry = (function () {
     "paddock.v1": entry("js/social/paddock.js", "json", 1, "json"),
     "steward.v1": entry("js/race/steward-daily.js", "json", 1, "json"),   // BEAT THE STEWARD (#13581): today's runs, reset per date
     "debrisCap": entry(DEV_FLAG, "raw", 1, "rawScalar"),
-    "designerCoached": entry("js/editor/designer.js (first-open card seen; device-local tutorial flag, not in SettingsExport.SPEC, so no backup)", "json", 1, "bool"),
+    // First-open card seen: a device-local tutorial flag, not in SettingsExport.SPEC, so no backup.
+    "designerCoached": entry("js/editor/designer.js", "json", 1, "bool"),
+    // SETTINGS > SEND ERROR REPORTS, the Sentry off switch (#16218); device-local, not in SettingsExport.SPEC, so no backup.
+    "errorReports": entry("index.html", "raw", 1, "onOff"),
     "devApi": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "driver": entry("js/garage/setup-sheet.js", "json", 1, "json"),
     "envProbeOff": entry(DEV_FLAG, "raw", 1, "rawScalar"),

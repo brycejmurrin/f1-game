@@ -2313,3 +2313,44 @@ test("ribbonAt reuses one record, and interleaved lane reads match a fresh recor
   for (let i = 0; i < reads.length; i += 2) assert.deepEqual(reads[i], reads[i + 1], `station ${i / 2}`);
   assert.equal(seen.size, 1, `ribbonAt handed out ${seen.size} records, not one scratch`);
 });
+
+test("aiClassFor enforces the two-compound rule even when nextSlot is undefined (#16250)", () => {
+  const { pits, G, ctx, records } = strategySession(10);
+  ctx.TyreModel.classForTread = (t) => (t === 2 ? "wet" : t === 1 ? "inter" : null);
+  records.hard = { id: "hard", code: "H", life: 1.05, tread: 0 };
+  // 0-stop plan on the last lap: owesCompound arms a stop, nextSlot is undefined,
+  // and AiStrategy.compoundFor(1 lap left) picks "soft" — matching the only used dry compound.
+  const zeroStop = {
+    human: false, local: false, speed: 50, lap: 10, s: 1000, prog: 51000, pitStops: 0,
+    pitState: "none", pitArmed: false, tyreWear: 0.4, lapsOnSet: 9,
+    tyre: { code: "S", tread: 0 }, tyreLog: [{ code: "S", lap0: 0, lap1: null }],
+    pitPlan: { stops: 0, seq: ["soft"], stints: [10], lapsAt: [], pitLossLaps: 0.2 },
+  };
+  G.cars = [zeroStop];
+  assert.equal(pits.think(zeroStop), "plan");
+  assert.equal(zeroStop.pitNext.code, "M", "0-stop fallback off soft switches to medium instead of refitting soft");
+
+  // Past the end of plan.seq on worn mediums with 6 laps left: compoundFor picks "medium"
+  // (soft lasts 4.8 < 6, medium lasts 7.4 >= 6), so the guard must switch to "hard".
+  const pastPlan = {
+    human: false, local: false, speed: 50, lap: 5, s: 1000, prog: 26000, pitStops: 1,
+    pitState: "none", pitArmed: false, tyreWear: 1.1, lapsOnSet: 5,
+    tyre: { code: "M", tread: 0 }, tyreLog: [{ code: "M", lap0: 0, lap1: 2 }, { code: "M", lap0: 2, lap1: null }],
+    pitPlan: { stops: 1, seq: ["medium", "medium"], stints: [2, 8], lapsAt: [2], pitLossLaps: 0.2 },
+  };
+  G.cars = [pastPlan];
+  assert.equal(pits.think(pastPlan), "worn");
+  assert.equal(pastPlan.pitNext.code, "H", "past-plan fallback off medium switches to hard instead of refitting medium");
+
+  // Control: when the car already ran two dry compounds, no override fires and compoundFor wins.
+  const satisfied = {
+    human: false, local: false, speed: 50, lap: 7, s: 1000, prog: 36000, pitStops: 1,
+    pitState: "none", pitArmed: false, tyreWear: 1.1, lapsOnSet: 5,
+    tyre: { code: "S", tread: 0 }, tyreLog: [{ code: "M", lap0: 0, lap1: 2 }, { code: "S", lap0: 2, lap1: null }],
+    pitPlan: { stops: 1, seq: ["medium", "soft"], stints: [2, 8], lapsAt: [2], pitLossLaps: 0.2 },
+  };
+  G.cars = [satisfied];
+  assert.equal(pits.think(satisfied), "worn");
+  assert.equal(satisfied.pitNext.code, "S", "satisfied two-compound rule keeps compoundFor's soft pick");
+});
+

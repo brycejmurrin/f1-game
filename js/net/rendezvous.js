@@ -330,11 +330,14 @@ const NetRendezvous = (function () {
     if (!validLength(code, PRIVATE_CODE_LEN)) return privateCodeError();
     try {
       const sealed = await sealPrivate(code, slot, payload);
-      return call(`/v3/r/${await privateRoomId(code)}/${slot}`, {
+      const res = await call(`/v3/r/${await privateRoomId(code)}/${slot}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ payload: sealed, ...(owner ? { owner } : {}) }),
       });
+      // A guest's 409: the host's offer expired, or somebody answered it first. Only the host can make a new code.
+      return slot === "answer" && res.error === NetBytes.CODE.TAKEN
+        ? ERR(NetBytes.CODE.TAKEN, "That code has expired or is already used — ask the host for a new code.") : res;
     } catch (e) {
       return ERR(NetBytes.CODE.CRYPTO, "This browser could not protect the room code. Use the invite link instead.");
     }

@@ -5,6 +5,7 @@
 //   3  palm frond's long axis runs along its own radial direction;
 //   #12421 C1 warm-wall day panes restore the tower's material instead of resetting it to 0,
 //          C2 a refused cross arm takes its facade with it; #12426 a spire claims its 0.5 * reach disc.
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -210,4 +211,58 @@ test("#12426: a w != d spire claims its full reach disc", () => {
   const { C, rec } = city();
   C.neonTower(10, 1, 20, 10, 60, 20, NEON, "spire", null, 0);
   assert.deepEqual(rec.claims, [[20, 20]], "spire footprint is 2 * 0.5 * max(w, d) square");
+});
+
+test("street night windows share occupied suites and pick up the nearest neon", () => {
+  const draw = (hash, neonAmt) => {
+    const { C, rec } = city({ NIGHT: true, def: { street: true }, hash });
+    C.neonFacade([0, 12, 0], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1, 16, 22, 20, [1, 0.1, 0.2], 7, neonAmt);
+    return rec.instances.map(x => x.place).filter(p => p.s[0] === 0.08);
+  };
+  const occupied = draw(() => 0.1, 1), empty = draw(() => 0.8, 1), off = draw(() => 0.8, 0);
+  assert.ok(occupied.length > 0 && occupied.every(p => p.col[0] > 1 && p.col[0] > p.col[2]));
+  assert.equal(occupied.length, empty.length);
+  assert.ok(empty[0].col[0] > off[0].col[0]);
+  assert.ok(empty.some((p, i) => p.col[0] === off[i].col[0]), "centre of a dark facade stays dark");
+});
+
+// Check layered Spa ridges and wind-aligned Bahrain dunes in the real scenery builders.
+const { buildContext } = createRequire(import.meta.url)("../../tools/lib/track-build-vm.cjs");
+
+// Observe the real scenery calls, including Bahrain's stepped builder.
+function relief(id) {
+  const { sandbox, Tracks } = buildContext({ assets: false });
+  const scenery = sandbox.TrackScenery[id], hills = [];
+  sandbox.TrackScenery[id] = (api, stepped) => {
+    const { mountain, addMountain } = api;
+    api.mountain = (x, z, y, width, height, opts) => {
+      hills.push({ height, opts, sand: api.MAT.SAND });
+      return mountain(x, z, y, width, height, opts);
+    };
+    api.addMountain = (out, center, radius, height, opts) => {
+      hills.push({ height, opts, sand: api.MAT.SAND });
+      return addMountain(out, center, radius, height, opts);
+    };
+    return scenery(api, stepped);
+  };
+  Tracks.build(Tracks.LIST.find(d => d.id === id));
+  return hills;
+}
+
+test("Spa has rounded forest shoulders and cooler high ridges", () => {
+  const hills = relief("spa").filter(h => h.opts.profile === "massif");
+  const near = hills.filter(h => h.height < 70);
+  const far = hills.filter(h => h.height > 120);
+  assert.ok(near.length && far.length);
+  assert.ok(Math.min(...far.map(h => h.opts.rock[2])) > Math.max(...near.map(h => h.opts.rock[2])));
+});
+
+test("Sakhir dunes use sand at the foot and keep wind-shaped crests inside their radius", () => {
+  const hills = relief("bahrain");
+  assert.ok(hills.some(h => h.height < 8 && h.opts.profile === "massif"));
+  assert.ok(hills.some(h => h.height > 30));
+  for (const { opts, sand } of hills) {
+    assert.equal(opts.lowMat, sand);
+    assert.ok(opts.stretch > 0 && opts.stretch < 1 && opts.crest > 0);
+  }
 });

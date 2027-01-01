@@ -11,6 +11,10 @@ const SceneryFacade = (function () {
       const dark = [0.035, 0.035, 0.055];                        // unlit glass pane
       const warm = [1.0, 0.80, 0.46];
       const nc = [neon[0] * 0.95, neon[1] * 0.95, neon[2] * 0.95];
+      // Night streets: occupied bays share a suite's light temperature. The
+      // corner tubes and crown colour their immediate neighbours only.
+      const street = ctx.NIGHT && ctx.def?.street;
+      const spill = (base, gain) => base.map((v, j) => v + nc[j] * gain);
       const litShare = 0.20 + neonAmt * 0.08, neonShare = neonAmt * 0.7;
       const rows = lod(Math.max(4, Math.min(10, Math.round(sh / 4.4))), 3);   // perf: coarser window grid (was 15 / 3.4); mobile LOD via lod()
       const fh = sh / rows, frameT = 0.30, railH = Math.max(0.4, fh * 0.24);
@@ -36,18 +40,27 @@ const SceneryFacade = (function () {
         // lost; the TOP rail stays, which is the one that reads as a cornice.
         if (!simple) for (let i = 2; i <= rowN; i += 2)
           detail({ o: vadd(fBase, u, (i / rowN - 0.5) * sh), r: bb[0], u: bb[1], t: bb[2],
-              s: dim(frameT, railH, faceW * 1.005), col: frameCol },
+              s: dim(frameT, railH, faceW * 1.005), col: street && neonAmt > 0.3 && i === rowN ? spill(frameCol, 0.22) : frameCol },
             { kind: "facadeRail" });
         for (let c = 0; c < cols; c++) {
           const cx = (-0.5 + (c + 0.5) / cols) * faceW;
           for (let ri = 0; ri < rowN; ri++) {
             const ry = (-0.5 + (ri + 0.5) / rowN) * sh;
             let col = dark, lit = false;
-            if (hash(seed + sOff + c * 12.9 + ri * 7.3) < litShare) {
+            const suite = seed + sOff + Math.floor(c / 2) * 12.9 + ri * 7.3;
+            if (street && hash(suite) < 0.26) {
+              lit = true;
+              const lamp = hash(suite + 43) < 0.67 ? warm : [0.63, 0.83, 1];
+              col = lamp.map(v => v * (1.06 + 0.32 * hash(suite + c + 19)));
+            } else if (!street && hash(seed + sOff + c * 12.9 + ri * 7.3) < litShare) {
               lit = true;
               const tw = 0.65 + hash(seed + sOff + c * 5.5 + ri * 2.2) * 0.5;
               col = hash(seed + sOff + c * 3.1 + ri * 1.7) < neonShare
                 ? [nc[0] * tw, nc[1] * tw, nc[2] * tw] : [warm[0] * tw, warm[1] * tw, warm[2] * tw];
+            }
+            if (street && !simple && !lit && neonAmt > 0.3) {
+              const edge = Math.min(c, cols - 1 - c, rowN - 1 - ri);
+              if (edge < 2) col = spill(dark, edge ? 0.035 : 0.14);
             }
             const toGlass = !lit && !simple;
             if (toGlass) glassBuf._mat = MAT.GLASS; else out._mat = 0;   // lit panes stay untextured (pure emissive read)

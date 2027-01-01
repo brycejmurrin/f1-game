@@ -5011,7 +5011,7 @@ function updateCar(c, dt, ranked) {
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
   // fallback-guarded; outside the window this early-out is never taken.
-  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); if (c.local) Input.clearShifts(); c._prevS = c.s; return; }
+  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); if (c.local) { Input.clearShifts(); while (Input.consumeBoostToggle()); Input.consumeOvertake(); Input.consumeAeroToggle(); } c._prevS = c.s; return; }   // no press fires at the hand-back (#16212); MIRROR still works here
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
@@ -7721,9 +7721,8 @@ function render(dt) {
   // RENDER DISTANCE knob: scales the far clip plane (and, below, the chunked-
   // scenery draw-distance cull that derives from it). dbgCam overwrites
   // farPlane with its own value right below, so debug/photo-mode is untouched.
-  let fovY, farPlane = 900 * (LT.renderDistMul != null ? LT.renderDistMul : 1);
-  if (cine) farPlane = FlybySeq.FAR;   // flat, not scaled by RENDER DISTANCE: the editor previews ONE number
-  if (dbgCam && dbgCam.onboard && player) {   // Photo Studio POV seat (FreeCam {pov}): the race rig's own eye, att-seated like the rig below; the photo lens stays
+  let fovY, farPlane = 900 * (LT.renderDistMul ?? 1); if (cine) farPlane = FlybySeq.FAR;   // flat, not scaled by RENDER DISTANCE: the editor previews ONE number
+  if (dbgCam?.onboard && player) {   // Photo Studio POV seat (FreeCam {pov}): the race rig's own eye, att-seated like the rig below; the photo lens stays
     const pa = playerAnchor(player), rp = renderPosOf(player), bk = Tracks.banking(track, pa.cS, pa.cX, _bankScratchCam, true);
     _povExtra.att = player; _povExtra.bankDy = bk ? bk.dy : 0; _povExtra.carPos = rp.world ? (_povCarPos[0] = rp.x, _povCarPos[1] = rp.z, _povCarPos) : null; _povExtra.carHead = headInterp(player);
     const v = camVantage(dbgCam.onboard, pa.cS, pa.cX, 0, performance.now(), _povExtra);
@@ -7829,9 +7828,9 @@ function render(dt) {
   // render a THINNED fog (_fogMul, read by gfx.begin() far below), and culling
   // at frame.fogDensity's unthinned wall is a hard edge of missing world.
   const _fogMul = cine ? FlybySeq.FOG
-    : (dbgCam ? (dbgCam.fog != null ? dbgCam.fog : 0.15) : null);
+    : (dbgCam ? (dbgCam.fog ?? 0.15) : null);
   const _cullFog = frame.cullFog || (frame.cullFog = [0, 0]);
-  _cullFog[0] = (frame.fogDensity || 0) * (LT.fogDensityMul != null ? LT.fogDensityMul : 1) * (_fogMul ?? 1);   // dbgCam/cine too, at the thinned density they draw (#14453; no longer off)
+  _cullFog[0] = (frame.fogDensity || 0) * (LT.fogDensityMul ?? 1) * (_fogMul ?? 1);   // dbgCam/cine too, at the thinned density they draw (#14453; no longer off)
   _cullFog[1] = LT.fogHeight != null ? LT.fogHeight : (frame.fogHeight || 0);   // uFogHeight's own fallback
   const _farCull = farPlane * Math.hypot(1, Math.tan(fovY * 0.5) * Math.hypot(1, gfx.aspect || 1));
   frame.cullDist = (dbgCam || cine) ? (gfx.isMobile ? 700 : 0) : (PerfGov.tier() >= 3 ? farPlane : _farCull);
@@ -8101,6 +8100,7 @@ function render(dt) {
       tmpR[i] = _groundR[i]; tmpU[i] = _groundU[i]; tmpF[i] = _groundF[i];
     }
     basisMat(_groundR, _groundU, _groundF, tmpP, _groundMat);
+    dbgCam?.drawPark?.(c, _groundMat, smp2);
     // C2 visual suspension: advance the cosmetic chassis springs from existing
     // physics state + the road-surface height (tmpP[1]) and read back the small
     // clamped pitch/roll/heave offsets. Render-only — applied to the BODY basis
@@ -8584,7 +8584,7 @@ function render(dt) {
   const _spd = Math.max(LT.speedBlur, typeof CamComfort !== "undefined" ? CamComfort.blurAmount() : 0) * clamp((((player && player.speed) || 0) / vTop() - 0.4) / 0.5, 0, 1);
   const po = _presentOpts;
   po.photoFocus = photoLens && gfx.photoFocusAvailable?.() ? photoLens.focus : undefined;
-  po.photoDof = (dbgCam && dbgCam.dof) || null;   // Free Camera DoF sliders -> TLX photo DoF (free-cam applyKitDof, #6908)
+  po.photoDof = dbgCam?.dof || null;   // Free Camera DoF sliders -> TLX photo DoF (free-cam applyKitDof, #6908)
   // Bloom joins the last MEASURED shed (lookPostShed / autoTier fallback): bloomAmt
   // 0 skips the ~9-pass bright+mip chain — the biggest post-chain saving left
   // after env/SSR/shadows. GRAPHICS: LOW sheds look post via lookPostShed (not autoTier alone).

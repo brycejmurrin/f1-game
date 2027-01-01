@@ -74,7 +74,7 @@ surface without hand-wiring:
 | Claude stub | `CLAUDE.md` | A short stub (7 lines on 2026-10-26: a pointer plus the `@AGENTS.md` import); never duplicate rules. |
 | Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Exception: `.cursor/skills/steward/SKILL.md` is the Cursor fast path (#13524). |
 | Skills (Codex mirror) | `.agents/skills/<name>` → `../../.claude/skills/<name>` | Yes. Codex scans `.agents/skills` (symlinks OK — OpenAI docs). Keep lockstep; never fork bodies. |
-| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (10: six read-only; `ci-red-triage`, `pr-reviewer` and `verify-agent` with no sandbox set; `worker`, which can write); never hand-edit or fork a Codex persona. |
+| Personas / subagents | `.claude/agents/*.md` | Claude loads these directly; Cursor gets generated `.cursor/agents/*.md` (`tools/gen/gen-cursor-agents.mjs`) and Codex gets `.codex/agents/*.toml` (`tools/gen/gen-codex-agents.mjs`: 10 cards — six read-only; `ci-red-triage`, `pr-reviewer` and `verify-agent` with no sandbox set; `worker`, which can write); never hand-edit or fork a generated persona. |
 | MCP catalog | `.mcp.json` + `.cursor/mcp.json` + `.agents/mcp_config.json` | Lockstep (`tools/gen/gen-mcp-configs.mjs`, unit-tested). Desktop Cursor and local Antigravity load them; Cloud / Remote Agents often do not. |
 | Codex MCP | `.codex/config.toml` | Project `[mcp_servers.*]` lockstepped to `.mcp.json`. Loads only when the project is **trusted**; user overrides may live in `~/.codex/config.toml`. |
 | Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the five catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |
@@ -1411,4 +1411,4 @@ subagents, GitHub labels and the PR body) are compared in
 [notes/AGENT-MESSAGING-2026-10-30.md](notes/AGENT-MESSAGING-2026-10-30.md). Two facts to keep in mind when wiring a
 hook or tool: Codex runs a project's `.codex/hooks.json` only after the project is trusted and re-reviews a hook
 whose hash changed (`/hooks`), and a Cursor follow-up to a running agent needs `delivery: "steer"` (a plain one is
-`BUSY`; `tools/ci/cursor-agents.mjs followup` does not send it yet).
+`BUSY`; `tools/ci/cursor-agents.mjs followup` sends `delivery: "steer"`).

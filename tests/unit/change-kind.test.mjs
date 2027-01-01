@@ -96,3 +96,11 @@ test("the four prose-only owners are named in change-kind and disagree exactly w
   assert.deepEqual(row(".claude/hooks/x.md"),    [false, true,  true,  true], "a hook tree is never CI prose");
   assert.deepEqual(row("tools/ci/deploy.mjs"),   [false, false, false, false]);
 });
+
+test("#16052: .agents/ JSON configs and hooks are never CI docs, while .agents/ markdown is", async () => {
+  const { isCiDocs } = await import("../../tools/ci/change-kind.mjs");
+  assert.equal(isCiDocs(".agents/environment.json"), false);
+  assert.equal(isCiDocs(".agents/mcp_config.json"), false);
+  assert.equal(isCiDocs(".agents/hooks/guard.md"), false);
+  assert.equal(isCiDocs(".agents/agents/worker.md"), true);
+});

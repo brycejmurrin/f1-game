@@ -1721,7 +1721,8 @@ test("a mid-race BYE keeps lastReason and does not fire onStop (race continues o
     let onStopCalls = 0;
     assert.equal(net.start({ role, session: s, onStop: () => { onStopCalls++; } }).ok, true);
     s.deliver("bye", {});
-    assert.equal(net.active(), false, `${role}: network session ends`);
+    assert.equal(net.active(), false, `${role}: nobody is on the line`);
+    assert.equal(net.status().active, role === "host", `${role}: a host races on alone (#16213 m4); a guest's session ends`);
     assert.equal(net.status().reason, "bye", `${role}: the clean leave reason must survive stop()→close()`);
     assert.equal(onStopCalls, 0, `${role}: onStop is local-quit only; a peer BYE keeps racing with AI`);
     assert.equal(G.cars[1].human, false, `${role}: the rival returns to AI`);
