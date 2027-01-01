@@ -65,9 +65,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FRESH_ROOT_AT, isArchived, fleetRole } from "./lib/roles.mjs";
 import { staleClaims } from "./ready-sweep.mjs";
-import { handoffLease } from "./lib/lease.mjs";
+import { OWNER_LEASE_QUIET_MIN, handoffLease, ownerLiveness } from "./lib/lease.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { POOL, batchGet } from "../lib/pr-snapshot.mjs";
+import { labelWaits, mayWaitOnLabel } from "./land-stall.mjs";
 import { ownerSession, sessionDeath, sessionKey } from "./child-health.mjs";
 
 /** Parallel GETs per collect() round (#13117 m2; #13684: twice pr-snapshot POOL, far under GitHub's 100 concurrent). */
@@ -276,8 +277,9 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
 /**
  * Launch admission (transcript review 2026-12-03 item 2, PR #8502: waves at 19:36–23:02Z merged 4 of 25 while the
  * queue held 18–28 at 5.4 merges/h): admit = clamp(round(2 h × R) − landQ − activeDrafts, 0, 5), where R is
- * mergeRate, landQ the ready+land PRs and activeDrafts the drafts whose lease is not `parked` (a park waits on Bryce
- * or another PR, so it holds no merge slot). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
+ * mergeRate, landQ the ready+land PRs (not one waitsOnBryce, #16210: it holds no merge slot; `waiting` lists those) and activeDrafts the drafts whose lease is not `parked` (a park waits on Bryce
+ * or another PR, so it holds no merge slot) and not quietDraft (#16210: nobody works on it; `skipped` lists those by
+ * number). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
  * with no merges in 6 h can restart. `boardRead` false (pr-board.json missing or unreadable) gives admit null, printed
  * `admit ?`: an unread pipe is not an empty one (#14153); so do `mergedRead` false (the merged list GET failed or was
  * cut: no rate) and `boardStale` (pr-board.json older than CARD_STALE_MIN), #15021 R26/R27. Advice only: Bryce's own N wins. Pure.
@@ -285,17 +287,49 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
 /** D-#13312 (#13312): the verdict line for hunters, surveyors and planners, which the queue level never launches. */
 export const ON_REQUEST = "Hunters, surveyors, planners: on request (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-#13312); hunters and planners also from the night list, 22:00 to 07:00 Pacific (D-#16076)";
 export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
-export function admitOf({ board = [], reservations = 0, boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
+/** An owner value quietDraft can judge: none (`-`, `none`, `released …`, the template's unfilled `<host>:<…>`) or `<host>:<id>`. */
+const READABLE_OWNER = /^(?:-$|<host>:|(?:none|released)\b|(?:landing\s+)?[a-z][a-z-]*:[\w-]+(?=\s|$))/i;
+/**
+ * True when nobody works on this draft (#16210: nine such drafts held `admit 0` for 1 h 40 min on 2026-12-31): its head
+ * commit is at least OWNER_LEASE_QUIET_MIN old and its owner reads gone, by sessionDeath for a listed Claude session,
+ * else by lib/lease.mjs ownerLiveness. Fails closed: a row, head time, comments, owner line or owner session that was
+ * not read is no proof, nor is an owner line a newer adoption has not reached yet, so the draft still counts. `r.headAt` and `r.comments` come from collect(). Pure.
+ */
+export function quietDraft(r, { sessions = [], now = Date.now() } = {}) {
+  const head = Date.parse(r?.headAt || "");
+  if (!r?.draft || !r.owner || r.readError || r.ownershipReadError || r.lease === "unknown" || r.adoptedUnleased) return false;
+  if (!READABLE_OWNER.test(r.owner) && !ownerSession(r.owner)) return false;
+  if (/^<host>:/i.test(r.owner)) r = { ...r, owner: "-" };
+  if (!Number.isFinite(head) || now - head < OWNER_LEASE_QUIET_MIN * 60e3 || !Array.isArray(r.comments)) return false;
+  const id = ownerSession(r.owner);
+  const row = id ? sessions.find((x) => x?.id && sessionKey(x.id) === sessionKey(id)) : null;
+  if (sessionDeath(row)) return true;
+  const sessionStatus = row && bucketOf(row) !== "unknown" ? bucketOf(row) : undefined;
+  // ownerSession reads every Claude host spelling, leaseOwnerKey not all: hand ownerLiveness the canonical one.
+  const owner = id && !/^(?:landing|released)\b/i.test(r.owner) ? `cloud:${id}` : r.owner;
+  return ownerLiveness({ owner, until: r.leaseUntil, headAt: r.headAt, comments: r.comments, sessionStatus }, now).verdict === "gone";
+}
+/** Does this `land` PR wait on Bryce's own tap (land-stall labelWaits, set by collect as `r.labelWaits`)? An unread row
+ *  is no proof, and a ratchet-raise, which the orchestrator adds, is no such wait: both still count. Pure. */
+export const waitsOnBryce = (r) => (r?.labelWaits || []).some((w) => w.who === "Bryce");
+/** `, 2 quiet drafts skipped: #1 #2`, then `, 1 land PR waiting on Bryce not counted: #3`; "" with none. Pure. */
+const skippedNote = ({ skipped = [], waiting = [] }) => [[skipped, "quiet draft", "skipped"], [waiting, "land PR", "waiting on Bryce not counted"]]
+  .map(([a, what, why]) => a.length ? `, ${a.length} ${what}${a.length === 1 ? "" : "s"} ${why}: ${a.map((n) => `#${n}`).join(" ")}` : "").join("");
+export function admitOf({ board = [], sessions = [], reservations = 0, boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
-  const landQ = board.filter((r) => !r.draft && r.land).length;
-  const activeDrafts = board.filter((r) => r.draft && r.lease !== "parked").length;
+  const landing = board.filter((r) => !r.draft && r.land);
+  const waiting = landing.filter(waitsOnBryce).map((r) => Number(r.number));
+  const landQ = landing.length - waiting.length;
+  const unparked = board.filter((r) => r.draft && r.lease !== "parked");
+  const skipped = unparked.filter((r) => quietDraft(r, { sessions, now })).map((r) => Number(r.number));
+  const activeDrafts = unparked.length - skipped.length;
   const raw = Math.round(LAUNCH.admitHours * rate) - landQ - activeDrafts;
   // #15021 R26/R27: a failed merged list is no merge rate, and a board past CARD_STALE_MIN is last hour's pipe.
   const capacity = !boardRead || !mergedRead || boardStale ? null : Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(LAUNCH.admitMax, raw));
   // reservations null = the Codex ledger is missing or unread: that stops Codex launches only (codex-launch.mjs needs the
   // `ledger <sha>` line); Claude and Cursor keep their number (#14153).
   const admit = capacity == null ? null : Math.max(0, capacity - (reservations || 0));
-  return { admit, rate: Math.round(rate * 10) / 10, landQ, activeDrafts };
+  return { admit, rate: Math.round(rate * 10) / 10, landQ, activeDrafts, skipped, waiting };
 }
 
 /**
@@ -327,10 +361,10 @@ export function launchVerdict({ tipState, board = [], reservations = 0, boardRea
     }
   }
   const unclaimed = batches.filter((b) => !b.claimed).length;
-  const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
-  const a = admitOf({ board, reservations, boardRead, mergedRead, boardStale, merged, now });
+  const a = admitOf({ board, sessions: live, reservations, boardRead, mergedRead, boardStale, merged, now });
+  const inFlight = Math.max(drafts.length - a.skipped.length, live.filter((x) => x.role === "Worker").length);
   const nW = Math.max(0, Math.min(a.admit, LAUNCH.inFlightMax - inFlight, unclaimed));
-  const admitWhy = `admit ${a.admit} = round(${LAUNCH.admitHours} h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts` + (reservations ? ` − ${reservations} Codex reservation${reservations === 1 ? "" : "s"}` : "");
+  const admitWhy = `admit ${a.admit} = round(${LAUNCH.admitHours} h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts` + (reservations ? ` − ${reservations} Codex reservation${reservations === 1 ? "" : "s"}` : "") + skippedNote(a);
   if (a.admit === null) verdict.push(["wait", `No new workers: admit ?, ${!boardRead ? "pr-board.json is missing or unreadable (node tools/ci/orch-restore.mjs writes it)" : boardStale ? `pr-board.json is over ${CARD_STALE_MIN} min old (node tools/ci/orch-restore.mjs rewrites it)` : "the merged list read failed (re-run)"}`]);
   else if (!batchesRead) verdict.push(["wait", "No new workers: the open batch list read failed (re-run)"]);
   else if (a.admit === 0) verdict.push(["wait", `No new workers: ${admitWhy}; only red-fix CONTINUE PRs and read-only TASKs`]);
@@ -398,7 +432,7 @@ export function renderBoard({ state = {}, board = [], reservations = 0, boardRea
   const live = sessions.map((x) => ({ ...x, role: roleOf(x), bucket: bucketOf(x) }));
   const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Shepherd", "Fixer", "Task"];
   const verdict = launchVerdict({ tipState, board, reservations, boardRead, mergedRead, batchesRead, boardStale, batches, live, merged, now });
-  const adm = admitOf({ board, reservations, boardRead, mergedRead, boardStale, merged, now });
+  const adm = admitOf({ board, sessions, reservations, boardRead, mergedRead, boardStale, merged, now });
   const needs = state.needs || [];
   const claimedN = batches.filter((b) => b.claimed).length;
   const card = statusCard({ state, board, tipRun, inputs, now });
@@ -584,7 +618,7 @@ ${col("Landing", landing, "land.yml merges these")}
 <tr><td>Architect</td><td class="t">A systemic problem shows up in more than one bug (tonight: cold start, landing speed). Read-only design review, ending in batch rows.</td><td>On request</td></tr>
 <tr><td>Planner</td><td class="t">On request (D-#13312): Bryce, or an orchestrator citing a signal, for a named hunt staging issue; or the night list (D-#16076).</td><td>On request, 4 a night</td></tr>
 <tr><td>Surveyor</td><td class="t">On request only (D-#13312): Bryce, or an orchestrator citing a signal (e.g. a UI PR merged since the last gallery).</td><td>On request</td></tr>
-<tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts.</td><td>–</td></tr>
+<tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts (a parked or quiet draft does not count).</td><td>–</td></tr>
 </tbody></table></div></div>
 </div></section>
 
@@ -702,7 +736,8 @@ export function liveFromAhead(entry, ahead, deployedSha, branch = BRANCH) {
  * #13684: the GETs go in rounds through `batch(paths)` (default batchPaths, only when `gh` is the real ghGet; an injected
  * `gh` alone reads one by one); a path a round missed falls back to `gh`, which records the error. Round 1: pages.yml
  * runs, the merged search's first MERGED_PREFETCH_PAGES pages and the batch search, open pulls, the playbook comment. Round 2: claimed-batch comments, the ahead-set
- * compare, and per try-cache miss its pull and first files page. Round 3: changelog fragments, compare pages past the
+ * compare, each unparked draft's head commit, and per try-cache miss its pull and first files page. Round 3: the comments
+ * of each draft whose head is an hour old (quietDraft, #16210), changelog fragments, compare pages past the
  * first, per-PR compares for rows the ahead set cannot decide.
  */
 export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batchPaths : null, now = Date.now() } = {}) {
@@ -770,7 +805,9 @@ export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batc
   const cmpPath = (page) => `repos/${REPO}/compare/${deployedSha}...${BRANCH}?per_page=100&page=${page}`;
   const freeable = Array.isArray(prs) && prs.length < 100; // a full page may hide the PR that names a batch: free nothing
   const commentsPath = (n) => `repos/${REPO}/issues/${n}/comments?per_page=100`;
-  round([...(freeable ? claimedRaw.map((b) => commentsPath(b.n)) : []), needLive ? cmpPath(1) : null,
+  const drafts = board.filter((r) => r.draft && r.sha && r.lease !== "parked" && !r.readError);
+  const headPath = (r) => `repos/${REPO}/git/commits/${r.sha}`;
+  round([...drafts.map(headPath), ...(freeable ? claimedRaw.map((b) => commentsPath(b.n)) : []), needLive ? cmpPath(1) : null,
     ...misses.flatMap((n) => [`repos/${REPO}/pulls/${n}`, `repos/${REPO}/pulls/${n}/files?per_page=100&page=1`])]);
 
   // #8022 m-b: read each claimed batch's claim comments (ready-sweep --claims grammar) and free the stale ones.
@@ -795,7 +832,23 @@ export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batc
     return Array.isArray(f) ? f.filter((x) => x.status !== "removed" && CHANGELOG_RE.test(x.filename))
       .map((x) => fragmentPath(x.filename, pulls.get(n)?.merge_commit_sha)) : [];
   });
-  round([...Array.from({ length: Math.max(0, cmpLast - 1) }, (_, i) => cmpPath(i + 2)), ...fragPaths]);
+  // #16210: what quietDraft reads. A failed or full (oldest-first) comments page stays unread: the draft then counts.
+  for (const r of drafts) r.headAt = gh(headPath(r))?.committer?.date || null;
+  const oldHeads = drafts.filter((r) => now - Date.parse(r.headAt || "") >= OWNER_LEASE_QUIET_MIN * 60e3);
+  round([...oldHeads.map((r) => commentsPath(r.number)), ...Array.from({ length: Math.max(0, cmpLast - 1) }, (_, i) => cmpPath(i + 2)), ...fragPaths]);
+  for (const r of oldHeads) {
+    const c = gh(commentsPath(r.number));
+    if (Array.isArray(c) && c.length < 100) r.comments = c;
+  }
+  // #16210: a `land` PR waiting on Bryce's tap holds no admit slot; an unread one keeps it.
+  const maybe = board.filter((r) => r.land && !r.draft && !r.hold && r.trainCar == null && r.sha && !r.readError && mayWaitOnLabel(r.merge));
+  round(maybe.flatMap((r) => [`repos/${REPO}/issues/${r.number}/labels?per_page=100`, `repos/${REPO}/pulls/${r.number}/files?per_page=100&page=1`]));
+  const get = (p) => { const json = gh(`repos/${REPO}/${p}`); return json == null ? { error: "unread" } : { json }; };
+  for (const r of maybe) {
+    const labels = get(`issues/${r.number}/labels?per_page=100`);
+    const w = labels.error ? labels : labelWaits({ number: r.number, head: { sha: r.sha, ref: r.branch }, labels: labels.json }, get);
+    if (!w.error) r.labelWaits = w.waits;
+  }
   let ahead = null;
   if (cmp1) {
     const shas = (cmp1.commits || []).map((c) => c.sha);
@@ -913,7 +966,7 @@ export function main(argv, { gh, now, admission = snapshot, log = console.log, w
   const admitLine = !model.boardRead ? `admit ? (${boardFile} is missing or unreadable: landing and active drafts unknown)`
     : model.boardStale ? `admit ? (${boardFile} is over ${CARD_STALE_MIN} min old: node tools/ci/orch-restore.mjs rewrites it)`
     : adm.admit === null ? "admit ? (the merged list read failed: merge rate unknown; re-run)"
-    : `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts${model.reservations ? `, ${model.reservations} Codex reserved` : ""})`;
+    : `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts${model.reservations ? `, ${model.reservations} Codex reserved` : ""}${skippedNote(adm)})`;
   const admitLines = [admitLine, ...(model.reservations === null ? ["codex admit ? (admission ledger missing or unread): no Codex launch; Claude and Cursor use the admit line"] : [])];
   if (since) {
     const prev = readJson(since, {}) || {};
