@@ -200,6 +200,14 @@ const CustomTracks = (function () {
     }
     return parts.join("|");
   }
+  /** What a lap is driven on: the road, its kerbs, and whether the theme lines it with street walls and pits. The
+   *  rest of the content id (time of day, trees, crowd, props, seed) counts as scenery: #16388 keeps the records
+   *  through it, though the id also seeds a height ripple (tracks.js, under 0.5 m) and props can narrow the run-off. */
+  function roadOf(it) {
+    const t = TrackThemes.defFields(it.theme);
+    return JSON.stringify([t.street, t.pit || null, it.baseHW, it.pts, it.heights && !heightsFlat(it.heights) ? it.heights : null,
+      it.hwZones, it.bankZones, it.elevations, it.bridges, sanitizeKerbStyle(it.kerbStyle)]);
+  }
   function idOf(it) { return "custom-" + ("00000000" + Hash32.fnv1a(canonical(it)).toString(16)).slice(-8); }
 
   /** Control-polygon perimeter (m, the closing chord included). O(points): no
@@ -317,23 +325,22 @@ const CustomTracks = (function () {
     if (held.length) Log.warn("track", "customTracks: " + held.length + " stored design(s) need repair; kept in storage, hidden from the list");
     return { v: V, items };
   }
-  // Circuits whose board and ghosts wait on a durable write (#2192): a refused
-  // write (quota) leaves the old design on disk, so its runs must outlive it.
-  const pendingDrops = new Set();
+  // Edits whose records wait on a durable write (#2192): a refused write (quota) leaves the old design on disk, so
+  // its runs must outlive it. { from, to, road }: `to` null = deleted; `road` = the lap is no longer the same one.
+  const pending = [];
   /** Persist `items` (sanitized designs) AFTER the held raw records read fresh
    *  from storage: no writer can drop a record it could not read. */
   function write(items) {
     const held = scan(store.get(KEY, null)).held;
     const r = store.write(KEY, { v: V, items: held.length ? items.concat(held) : items });
-    if (r && r.durable && pendingDrops.size) {
-      for (const id of pendingDrops) if (!items.some((x) => x.id === id)) dropRuns(id);
-      pendingDrops.clear();
+    if (r && r.durable) for (const p of pending.splice(0)) if (!items.some((x) => x.id === p.from)) {
+      if (p.road) dropRuns(p.from); else moveRuns(p.from, p.to);
+      if (p.to) moveStar(p.from, p.to);
     }
     return r;
   }
   /** How many stored records are held for repair (hidden, never dropped). */
   function heldCount() { return scan(store.get(KEY, null)).held.length; }
-  function dropRunsOnceDurable(r, id) { if (r && r.durable) dropRuns(id); else pendingDrops.add(id); }
 
   /** A lap fraction measured along the CONTROL POLYGON's arc → the control
    *  INDEX fraction ((i + t) / N) at the same place, interpolated inside the
@@ -437,12 +444,52 @@ const CustomTracks = (function () {
    *  slot, or a replaced geometry it no longer fits. Each module is optional
    *  (the registry loads alone in a unit test) and a failed clear never blocks
    *  the save / delete. */
+  const ghostModules = () => [typeof Ghost !== "undefined" ? Ghost : null, typeof InputGhost !== "undefined" ? InputGhost : null];
+  const setPhoto = (id, still) => (still ? store.rawSet("trackPhoto." + id, still) : store.rawDel("trackPhoto." + id));
   function dropRuns(id) {
-    try { if (/^custom-/.test(id)) store.rawDel("trackPhoto." + id); } catch (_) { /* optional still */ }
+    try { if (/^custom-/.test(id)) setPhoto(id); } catch (_) { /* optional still */ }
     try { store.rawDel("ttlb." + id); } catch (_) { /* never had one */ }
-    for (const M of [typeof Ghost !== "undefined" ? Ghost : null, typeof InputGhost !== "undefined" ? InputGhost : null]) {
+    for (const M of ghostModules()) {
       try { if (M && typeof M.clear === "function") M.clear(id); } catch (e) { Log.warn("track", "customTracks: ghost not cleared for " + id + ": " + (e && e.message || e)); }
     }
+  }
+
+  /** The road is the same under a new content id (#16388 P3): its board, ghosts and picture move to it. A record's
+   *  class names its circuit inside its own text, so the id is rewritten there too; the old
+   *  copy goes once the new one is on disk. One that cannot be moved stays where it is and never blocks the
+   *  save. clear() after a ghost store's write is what makes that module read the store again. */
+  function moveRuns(from, to) {
+    const rename = (v) => JSON.parse(JSON.stringify(v).split(from).join(to));
+    const board = () => {
+      if (store.refreshLaps) for (const id of [from, to]) store.refreshLaps("ttlb." + id);
+      const b = store.get("ttlb." + from, null);
+      if (b == null) return;
+      const moved = store.get("ttlb." + to, null) == null ? store.write("ttlb." + to, rename(b)).durable
+        : GameStore.ttBoard(from).every((lap) => GameStore.ttBoardAddResult(to, rename(lap)).durable);   // the same road was saved twice: one board holds both
+      if (moved) store.rawDel("ttlb." + from);
+    };
+    const photo = () => { const still = store.raw("trackPhoto." + from); if (still && (store.raw("trackPhoto." + to) || setPhoto(to, still))) setPhoto(from); };
+    const ghosts = (M, key, save) => {
+      if (!M) return;
+      if (M.flush) M.flush();   // a lap still waiting for an idle write
+      if (store.refreshLaps) store.refreshLaps(key);   // another tab may have saved a lap
+      const all = store.get(key, null) || {}, next = {}, mine = (k) => k === from || k.startsWith("v2:" + from + ":");
+      if (!Object.keys(all).some(mine)) return;
+      for (const k of Object.keys(all)) {
+        const at = mine(k) ? rename(k) : k, g = mine(k) ? rename(all[k]) : all[k];
+        if (!next[at] || (g && g.time < next[at].time)) next[at] = g;
+      }
+      if (save(next).durable) M.clear(from);
+    };
+    const [pose, tape] = ghostModules();
+    for (const move of [board, photo, () => ghosts(pose, "ghost.v1", (v) => store.write("ghost.v1", v)), () => ghosts(tape, "inputGhost.v1", (v) => store.write("inputGhost.v1", v))]) {
+      try { move(); } catch (e) { Log.warn("track", "customTracks: a record stayed with " + from + ": " + (e && e.message || e)); }
+    }
+  }
+  /** The favourite star follows the circuit through any edit, a new road included. */
+  function moveStar(from, to) {
+    const favs = store.get("favTracks", null);
+    if (Array.isArray(favs) && favs.includes(from)) store.set("favTracks", [...new Set(favs.map((id) => (id === from ? to : id)))]);
   }
 
   /** Save (new id = new entry; same content id = refresh the label).
@@ -456,12 +503,12 @@ const CustomTracks = (function () {
     const items = load().items;
     const origin = opts && typeof opts.replace === "string" && opts.replace !== it.id ? items.findIndex((x) => x.id === opts.replace) : -1;
     const i = items.findIndex((x) => x.id === it.id);
+    if (origin >= 0) pending.push({ from: opts.replace, to: it.id, road: roadOf(items[origin]) !== roadOf(it) });
     if (i >= 0) { it.created = items[i].created; items[i] = it; if (origin >= 0) items.splice(origin, 1); }
     else if (origin >= 0) { it.created = items[origin].created; items[origin] = it; }
     else { if (items.length >= LIMITS.items) return { ok: false, reason: "full", limit: LIMITS.items }; items.push(it); }
     it.updated = Date.now();
     const r = write(items);
-    if (origin >= 0) dropRunsOnceDurable(r, opts.replace);
     if (sync() >= 0 && sel) reselect(sel === (opts && opts.replace) ? it.id : sel);
     return { ok: true, id: it.id, replaced: origin >= 0 ? opts.replace : null, durable: !!(r && r.durable), reason: r && r.reason };
   }
@@ -469,9 +516,8 @@ const CustomTracks = (function () {
   function remove(id) {
     const sel = selectedId();
     const items = load().items.filter((x) => x.id !== id);
+    pending.push({ from: id, to: null, road: true });   // its picture, time-trial board and ghosts go with it
     const r = write(items);
-    // Its circuit still, time-trial board and ghosts go with it.
-    dropRunsOnceDurable(r, id);
     // Re-resolve by id: the tail re-syncs, so the removed circuit's index now
     // names its successor (or nothing) and every later custom slid down one.
     if (sync() >= 0 && sel) reselect(sel === id ? null : sel);
@@ -592,7 +638,7 @@ const CustomTracks = (function () {
    *  the #track= share link (PR5) hang off this. Idempotent, DOM-optional. */
   // _editorFailed: the last bundle load failed. badge() (a picker repaint) does not
   // retry until a load succeeds (the door's tap, a share link); #11666 E2.
-  let _editorLoad = null, _editorFailed = false, _G = null, _hooks = null;
+  let _editorLoad = null, _editorFailed = false, _G = null, _hooks = null, _doorFail = (_failed) => {};
   const racing = () => typeof UiLayers !== "undefined" && !!UiLayers.inRace && UiLayers.inRace();
   const say = (msg) => !!(_G && typeof _G.announce === "function") && _G.announce(msg, 5, "info") !== false;
   // Files that evaluated on an earlier (failed) attempt: each opens with a
@@ -606,6 +652,7 @@ const CustomTracks = (function () {
     _editorLoad = _hooks.load(files, edges, { strict: true, loaded: _editorLoaded }).then((ok) => {
       if (!ok) { _editorLoad = null; _editorFailed = true; Log.warn("track", "the track designer bundle did not load"); return false; }
       _editorFailed = false;
+      _doorFail(false);   // loaded by any route (picker, share link): the title door is not broken
       if (typeof TrackDesigner !== "undefined" && TrackDesigner.init) TrackDesigner.init(_G, { custom: CustomTracks });
       return true;
     }).catch((e) => { _editorLoad = null; _editorFailed = true; throw e; });   // a load rejection or an init throw: retry next call (#11791 A1)
@@ -755,15 +802,35 @@ const CustomTracks = (function () {
     // not looked up by id here: the shell gains it with the screen (PR4), and
     // the shell-id guard holds every literal lookup to an id that exists.
     const door = _hooks.door || null;
-    let doorGeneration = 0;
+    let doorGeneration = 0, doorRest = null;
+    // A failed load is told on the door itself (#16203 U1): the race card #announce is painted
+    // under #overlay, and a saved cinematic camera drops its "info" lines. The label is the
+    // button's own text node, so no sheet is needed (editor.css is not applied on the title).
+    const doorFail = _doorFail = (failed) => {
+      const text = door && door.childNodes && Array.from(door.childNodes).find((n) => n.nodeType === 3 && n.nodeValue.trim());
+      if (!text || failed === !!doorRest) return;
+      if (failed) {
+        doorRest = [text.nodeValue, door.getAttribute("aria-label")];
+        text.nodeValue = "COULD NOT OPEN — TAP TO RETRY";
+        door.setAttribute("aria-label", "Track designer could not open. Tap to retry.");
+        LiveRegion.say("Track designer could not open. Tap to retry.", "hud");
+      } else {
+        text.nodeValue = doorRest[0];
+        door.setAttribute("aria-label", doorRest[1]);
+        doorRest = null;
+      }
+    };
     if (door) door.onclick = () => {
       if (G.soundOn && typeof GameAudio !== "undefined") GameAudio.uiSelect();
+      doorFail(false);
       const generation = ++doorGeneration;
       const layers = typeof UiLayers !== "undefined" ? UiLayers : null;
       const owner = layers && layers.top ? layers.top() : null;
       let cancelled = false;
       // Loading is only preparation: another navigation owns the next screen.
       // Remember an intervening click even if that screen closes before load.
+      const current = () => !cancelled && generation === doorGeneration
+        && !(layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner)));
       const cancel = (event) => {
         if (event.type === "keydown" ? event.key === "Escape" : event.target !== door && !(door.contains && door.contains(event.target))) cancelled = true;
       };
@@ -773,8 +840,8 @@ const CustomTracks = (function () {
         doc.addEventListener("keydown", cancel, true);
       }
       return ensureEditor().then((ok) => {
-        if (!ok || cancelled || generation !== doorGeneration || typeof TrackDesigner === "undefined") return;
-        if (layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner))) return;
+        if (!current()) return;
+        if (!ok || typeof TrackDesigner === "undefined") { doorFail(true); return; }
         if (_lostLink && !/[#&]track=/.test(String(location.hash || ""))) {
           const rest = String(location.hash || "").replace(/^#/, ""), link = _lostLink.replace(/^#/, "").split("&").filter((p) => p.startsWith("track="))[0];
           _lostLink = null;
@@ -782,7 +849,7 @@ const CustomTracks = (function () {
           return consumeTrackHash().then((opened) => { if (opened === false) TrackDesigner.open(); });
         }
         TrackDesigner.open();
-      }).catch((e) => { Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
+      }).catch((e) => { if (current()) doorFail(true); Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
         if (doc && doc.removeEventListener) {
           doc.removeEventListener("click", cancel, true);
           doc.removeEventListener("keydown", cancel, true);

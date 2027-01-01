@@ -565,3 +565,25 @@ test("wakeGripRatio is wakeAeroGrip / clearGrip of what step() applied, X-mode a
   assert.equal(PlayerForces.wakeGripRatio({ speed: 50 }, VT, 1), 1, "no wake value yet: nothing lost");
   assert.equal(PlayerForces.wakeGripRatio({ _dirtyAirMul: 0.8, speed: 50 }, NaN, NaN), 1, "a NaN input reads as nothing lost");
 });
+
+test("the understeer haptic is silent while paused and speaks otherwise (#16221)", () => {
+  function run(paused) {
+    const { ctx, PlayerForces, TyreModel, PhysicsConsts: pc } = load(), events = [];
+    ctx.Input.rumble = (...a) => events.push(["rumble", ...a]); ctx.Input.vibrate = (...a) => events.push(["vibrate", ...a]);
+    const tyres = TyreModel.create({ raceTyreWear: "off", store: { get: () => "off", set() {} } });
+    const api = PlayerForces.create({ paused });
+    const car = { human: true, isPlayer: true, speed: 40, axEstSm: 0, aeroX: 0, wake: 0, vLat: 0, yawRateCur: 0, head: 0,
+      brakeStab: 1, rearUtil: 0, brakeBias: null, rollBalance: .5, lateralAccel: 0, offroad: false, tread: 0, flatSpot: 0 };
+    for (let i = 0; i < 4; i++) api.step(car, {
+      dt: DT, driverDelta: 0.5, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0,
+      braking: false, surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1, loadF: pc.FRONT_WEIGHT,
+      loadR: 1 - pc.FRONT_WEIGHT, vertLoad: 0, af: 3.2 * (1 - pc.FRONT_WEIGHT), ar: 3.2 * pc.FRONT_WEIGHT, sp: 1,
+      steer: 1, weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres, tune: TUNE,
+    });
+    return { events, dwell: car.uslipDwell };
+  }
+  const live = run(false), held = run(true);
+  assert.ok(live.events.some((e) => e[0] === "vibrate") && live.events.some((e) => e[0] === "rumble"), "the slide is felt");
+  assert.ok(held.dwell >= 2, "anti-vacuity: the paused car is past the cue's onset");
+  assert.deepEqual(held.events, []);
+});

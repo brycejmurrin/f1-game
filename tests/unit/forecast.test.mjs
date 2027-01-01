@@ -517,3 +517,12 @@ test("#15545: the engineer calls late rain at its distance, and IT'S DRYING only
   r.run(200);
   assert.ok(!r.calls.some((x) => /^RAIN IN/.test(x.msg)), r.said().join(" | "));
 });
+
+test("RAIN IS HERE waits for the road to turn, though the tread call looks ahead (#16221)", () => {
+  const r = race({ dur: 1500 }), wetIn = r.wa.arc.wetIn;
+  r.G.pits = { recommendedTread: () => 1, estimate: () => null };   // the wall already wants inters
+  for (const [dt, want] of [[-60, null], [-1, null], [0, Math.round(wetIn)], [30, Math.round(wetIn)], [46, null]]) {
+    r.wa.arc.t = wetIn + dt;
+    assert.equal(r.eng.senseOf(r.c).hereAt, want, `${dt} s from the onset`);
+  }
+});

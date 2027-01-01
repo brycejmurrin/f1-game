@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, codexHeartbeat, codexSilent, busPath, landAgeMinutes, redRides, CONFLICT_STALL_MIN, RED_FOLD_MIN, LAND_AGE_MIN, CODEX_SILENT_MIN, BUS_HOURS, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, codexHeartbeat, codexSilent, busPath, landAgeMinutes, redRides, CONFLICT_STALL_MIN, RED_FOLD_MIN, LAND_AGE_MIN, CODEX_SILENT_MIN, BUS_HOURS, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN, labelWaits, mayRaise } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 import fs from "node:fs";
@@ -290,6 +290,84 @@ test("#9184 row 8 STALL-IDLE: green cars with no train open > STALL_IDLE_MIN, on
   const withTrain = stalls({ open: [...open, pr(8, { head: { sha: "8", ref: "train/x" }, labels: [] })], statuses, recentTrains, now: NOW });
   assert.deepEqual(withTrain.filter((x) => x.kind === "idle").length, 0);
   assert.equal(withTrain.filter((x) => x.kind === "config").length, 1);
+});
+
+// #16210, from retro #16286: #16245 sat parked behind trains for 2 h while it needed Bryce's config-ok, and nothing said so.
+const SHA = "a".repeat(40), FRAGS = "tests/data/ratchets.d";
+const labelEvent = (event, name, min, agent) => ({ event, label: { name }, created_at: ago(min), actor: { login: "brycejmurrin" }, performed_via_github_app: agent ? { slug: "claude" } : null });
+/** GitHub for one parked PR #1: its changed files, labels, label events and newest ci.yml run. */
+const parkedGet = ({ files, labels = ["land"], events = [], pushed = 200, broken = null }) => {
+  const pull = { number: 1, title: "pr 1", draft: false, state: "open", head: { sha: SHA, ref: "claude/1" }, labels: labels.map((name) => ({ name })), updated_at: ago(1), created_at: ago(500) };
+  const rows = files.map((x) => typeof x === "string" ? { filename: x, status: "modified" } : x);
+  const request = (p) => {
+    if (broken && p.includes(broken)) return { error: "HTTP 502" };
+    if (p === RECENT_PULLS) return { json: [] };
+    if (p.startsWith("pulls?")) return { json: [pull] };
+    if (p.startsWith("pulls/1/files")) return { json: rows };
+    if (p.startsWith("issues/1/events")) return { json: events };
+    if (p.includes("/statuses")) return { json: [st("pending", PARK_OLD, 5), st("pending", PARK_OLD, 125)] };
+    if (p.startsWith("branches/")) return { json: { commit: { sha: TIP } } };
+    if (p.includes("ci.yml/runs")) return { json: { workflow_runs: [{ head_sha: SHA, created_at: ago(pushed), pull_requests: [{ number: 1 }] }] } };
+    if (p.includes("/runs")) return { json: { workflow_runs: [] } };
+    return { json: [] };
+  };
+  return { pull, request };
+};
+const waitLines = (o) => {
+  const v = measure({ request: parkedGet(o).request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
+  assert.equal(v.ok, true, v.error);
+  return v.stalls.filter((x) => x.kind === "config").map(printLine);
+};
+
+test("CONFIG-WAIT names a parked land PR that needs a label, and who adds it (#16210, #16245)", () => {
+  assert.deepEqual(waitLines({ files: ["tests/unit/pick-tests.test.mjs", "tools/check/ratchets.mjs", "tools/ci/pick-tests.mjs"] }),
+    ["CONFIG-WAIT #1 2h: parked, needs config-ok (tools/check/ratchets.mjs) → Bryce: tap config-ok"]);
+  const routine = ["js/ui/hud.js", "tools/ci/pick-tests.mjs"];
+  assert.deepEqual(waitLines({ files: routine }), ["CONFIG-WAIT #1 2h: parked, needs config-ok (tools/ci/pick-tests.mjs) → Bryce: tap config-ok"], "a routine path too");
+  const ok = { labels: ["land", "config-ok"] };
+  // A label older than the push, whose config diff cannot be matched to the one he saw: stale, so a re-add.
+  const stale = parkedGet({ files: routine, ...ok, events: [labelEvent("labeled", "config-ok", 60, true)], pushed: 30 });
+  const blob = (sha) => ({ json: { merge_base_commit: { sha: "b".repeat(40) }, files: [{ filename: "tools/ci/pick-tests.mjs", status: "modified", sha, patch: `@@ -1 +1 @@\n-a\n+${sha}` }] } });
+  const old = "c".repeat(40), runs = [[SHA, 30], [old, 200]].map(([head_sha, m]) => ({ head_sha, created_at: ago(m), pull_requests: [{ number: 1 }] }));
+  const moved = (p) => p.includes("ci.yml/runs") ? { json: { workflow_runs: runs } } : p.startsWith("compare/") ? blob(p.endsWith(SHA) ? "new" : "old")
+    : p.startsWith("git/trees/") ? { json: { tree: [{ path: "tools/ci/pick-tests.mjs", mode: "100644", type: "blob", sha: "x" }] } } : stale.request(p);
+  assert.deepEqual(labelWaits(stale.pull, moved), { waits: [{ label: "config-ok", who: "Bryce", stale: true, files: ["tools/ci/pick-tests.mjs"] }] });
+  const train = parkedGet({ files: ["tools/check/ratchets.mjs"] });
+  assert.deepEqual(labelWaits({ ...train.pull, head: { sha: SHA, ref: "train/x" } }, train.request), { waits: [] }, "a train's cars carry the labels");
+  assert.deepEqual(waitLines({ files: ["js/ui/hud.js"] }), [], "no config path");
+  assert.deepEqual(waitLines({ files: routine, ...ok, events: [labelEvent("labeled", "config-ok", 60, true)] }), [], "an agent's label covers a routine path");
+  assert.deepEqual(waitLines({ files: ["tools/check/ratchets.mjs"], ...ok, events: [labelEvent("labeled", "config-ok", 60)] }), [], "his tap covers a protected one");
+  assert.equal(waitLines({ files: ["tools/check/ratchets.mjs"], ...ok, events: [labelEvent("labeled", "config-ok", 60, true)] }).length, 1, "an agent's label does not");
+  assert.deepEqual(waitLines({ files: ["tools/check/ratchets.mjs"], labels: ["land", "hold"] }), [], "a held PR is not next in line");
+});
+
+test("CONFIG-WAIT: an unread PR is never called waiting, and says so on stderr (#16210)", (t) => {
+  const err = t.mock.method(console, "error", () => {});
+  for (const broken of ["pulls/1/files", "issues/1/events"]) assert.deepEqual(waitLines({ files: ["tools/check/ratchets.mjs"], broken }), [], broken);
+  assert.equal(err.mock.calls.filter((c) => /#1 label needs unread .*HTTP 502/.test(c.arguments[0])).length, 2);
+  // The push time decides whether an old label still covers the head: unread, it is no verdict.
+  const { pull, request } = parkedGet({ files: ["tools/ci/pick-tests.mjs"], labels: ["land", "config-ok"], events: [labelEvent("labeled", "config-ok", 60)], broken: "ci.yml/runs" });
+  assert.deepEqual(labelWaits(pull, request), { error: "actions/workflows/ci.yml/runs: HTTP 502" });
+});
+
+test("CONFIG-WAIT: ratchet-raise is asked only for a fragment past the absorb (#16210)", () => {
+  const frag = (tree, o) => ({ filename: `${FRAGS}/x.json`, status: "added", patch: `@@ -0,0 +1,3 @@\n${JSON.stringify({ tree }, null, 2).split("\n").map((l) => `+${l}`).join("\n")}`, ...o });
+  assert.equal(mayRaise([frag({ assertPins: 5 })], { assertPins: 5 }), false);
+  assert.equal(mayRaise([frag({ assertPins: 6 })], { assertPins: 5 }), true);
+  assert.equal(mayRaise([frag({ cssClasses: 1 })], { assertPins: 5 }), true);
+  assert.equal(mayRaise([frag({ assertPins: 3 }), frag({ assertPins: 3 }, { filename: `${FRAGS}/y.json` })], { assertPins: 5 }), true, "fragments add up");
+  for (const o of [{ status: "removed" }, { patch: undefined }, { filename: "tests/data/ratchets.json" }]) assert.equal(mayRaise([frag({}, o)], {}), true, JSON.stringify(o));
+  assert.equal(mayRaise([{ filename: "js/ui/hud.js", status: "modified" }]), false);
+  // The full read: ceilings at the merge base and at the head, through GitHub.
+  const file = (json) => ({ json: { encoding: "base64", content: Buffer.from(JSON.stringify(json)).toString("base64") } });
+  const base = "b".repeat(40), { pull, request } = parkedGet({ files: [frag({ cssClasses: 1 })] });
+  const get = (p) => p.startsWith("compare/") ? { json: { merge_base_commit: { sha: base }, files: [] } }
+    : p.startsWith("contents/tests/data/ratchets.json") ? file({ tree: { cssClasses: { ceiling: 683 } } })
+      : p.startsWith(`contents/${FRAGS}?`) ? { json: p.endsWith(SHA) ? [{ type: "file", name: "x.json", path: `${FRAGS}/x.json` }] : [] }
+        : p.startsWith(`contents/${FRAGS}/`) ? file({ tree: { cssClasses: 1 } }) : request(p);
+  assert.deepEqual(labelWaits(pull, get, { root: null, absorb: {} }), { waits: [{ label: "ratchet-raise", who: "orchestrator", stale: false, files: [`${FRAGS}/x.json`] }] });
+  const vetoed = (p) => p.startsWith("issues/1/events") ? { json: [labelEvent("unlabeled", "ratchet-raise", 30)] } : get(p);
+  assert.equal(labelWaits(pull, vetoed, { root: null, absorb: {} }).waits[0].who, "Bryce", "he took it off himself");
 });
 
 // #12051 fix 1: train #12026 (2026-12-14 20:06Z) confirmed menu-baseline.spec.js red on the tip's own base; the

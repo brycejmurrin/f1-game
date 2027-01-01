@@ -5,6 +5,17 @@
 `css/tuner.css lines` 1590 → **1675** (+85). Deliberate raise past the absorb: lighting/camera edit keeps FOG WARM/COOL above static DONE at atmosphere scroll top; rows keep a 3-slider floor; portrait lighting/camera EDIT is 54svh; preset/copy chips wrap at `--tap-paint` (#16352).
 Fragment: `ratchets.d/cursor--tuner-footer-chips-16352-f739.json`.
 
+## 2026-12-31 — PR #16467 (cursor/free-cam-valuetext-16322): #16322 free-cam slider aria-valuetext
+
+`(tree) assertPinsAll` 11754 → **11755** (+1). Deliberate raise past the absorb: one assert in the new free-cam a11y unit test (#16322).
+`(tree) eagerCodeBytes` 4173250 → **4173298** (+48). Deliberate raise past the absorb: `paintSlider` sets `aria-valuetext` from the visible label (#16322).
+Fragment: `ratchets.d/cursor--free-cam-valuetext-16322.json`.
+
+## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): a failed Track Designer load is told on its title door (#16203 U1)
+
+`(tree) eagerCodeBytes` 4171403 → **4172111** (+708). The door shows COULD NOT OPEN — TAP TO RETRY on its own label, speaks it, and puts the label back on the next tap or a load by another route (`doorFail` in `js/editor/custom-tracks.js`). `#announce` is painted under the title, and a saved cinematic camera drops its lines.
+`(tree) assertPins` 9010 → **9011** (+1), `(tree) assertPinsAll` 11746 → **11747** (+1). The screen-reader name of the door after a failed load.
+Fragment: `ratchets.d/cursor--track-designer-message-16203.json`.
 ## 2026-12-31 — PR #16358 (cursor/guest-safety-car-16274-e0f6): guest SC skill follows host when local CAUTIONS off (#16274 R1)
 
 `(tree) eagerCodeBytes` 4171403 → **4171454** (+51). Deliberate raise past the absorb: syncScSkill keeps host SC state for networked guests when local CAUTIONS is off.

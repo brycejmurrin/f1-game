@@ -680,9 +680,9 @@ function gridRule(rule, o = {}) {
   const src = symbolSource("function gridRule()") + symbolSource("function gridOrderFor(base)");
   const rank = (season, a, b) => (season.pts[b] || 0) - (season.pts[a] || 0) || (a < b ? -1 : 1);
   // A championship reads its OWN rule (champGrid); a one-off reads raceGrid.
-  return new Function("isTimeTrial", "isChampionship", "SeasonCal", "raceGrid", "champGrid", "season", "cars", "simRnd", "netPlay", "SportingRegs",
+  return new Function("isTimeTrial", "isChampionship", "SeasonCal", "raceGrid", "champGrid", "season", "cars", "simRnd", "netPlay", "SportingRegs", "runBackOrder", "soloOneOff", "oneOff",
     src + ";return gridOrderFor;")(() => !!o.tt, () => !!o.champ, { quali: () => !!o.squali, rank },
-    o.champ ? "tier" : rule, o.champ ? rule : "champ", o.season || { pts: {} }, o.cars, o.rnd || (() => 0.5), { active: () => !!o.net }, REGS);
+    o.champ ? "tier" : rule, o.champ ? rule : "champ", o.season || { pts: {} }, o.cars, o.rnd || (() => 0.5), { active: () => !!o.net }, REGS, () => null, () => false, {});
 }
 const REGS = new Function(readFileSync(new URL("../../js/race/sporting-regs.js", import.meta.url), "utf8") + ";return SportingRegs;")();
 const carsOf = (n) => Array.from({ length: n }, (_, i) => ({ driverId: "d" + i }));

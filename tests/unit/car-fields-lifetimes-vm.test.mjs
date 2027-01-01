@@ -47,8 +47,10 @@ const CF = new Function(SRC.replace(/^const CarFields\b/m, "var CarFields") + "\
 // makeCars and gridUp beside compoundShortAtFinish). With its two init writes removed the old pins still match.
 // All four re-recorded for #10446 F5 (APEX_PRINT_DIGEST=1): CarFields predeclares c._glGot / greenLaps / _glSeq
 // (RaceControl.lineTransition's green-lap stamp) undefined, and a newRace row clears them; no value of an older field moves.
-const DIGEST_GRID = "1982361b466f60138fc1d327b1d4eef0254c9c61ea56c045e39d7c1bd466a18f";
-const DIGEST_RESCUE = "7de449ad2c113b8ae99064c6367c44a9312f8fdfc491951c5a50346aa609f6ac";
+// All four re-recorded for #16378 (APEX_PRINT_DIGEST=1): makeCars adds c.newEngine (false; true only on the car a new
+// engine sends to the back of a solo one-off grid). With that key left out of carText all four old pins still match.
+const DIGEST_GRID = "5f25ea3b9342afea0f38ca2d818cfc6f8ef14c4159c1647a9400df7608aec53d";
+const DIGEST_RESCUE = "314c6b77a07d0378d40ce76452f13b88292da7a86658ecda7ca3401a5786546e";
 
 /** Object.is-exact serialisation: -0, NaN and undefined kept apart; an object by its own key list; another car by
  * its index; the circuit by name. */
@@ -169,11 +171,12 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // the substep, a last-bit change. 244 of 6447 rows differ, none by more than 1.7e-8; grid, rescue and episode held.
 // DIGEST_REDFLAG re-recorded for #15215 (Bryce pick A on #7148, APEX_PRINT_DIGEST=1), was 3925f5ec…2bed: the AI wing's top-speed cost (AiDrive.wingDrag)
 // moves the 90 s Monza field the red flag stops; grid, rescue and episode held.
-const DIGEST_REDFLAG = "7cbc526b459fda846f401691c2dacee8334ccb4d533d2db274ca0759c0b2b402";
+// DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #16378 (c.newEngine; see DIGEST_GRID).
+const DIGEST_REDFLAG = "a908a7c71bdec42c72373836052594dd4a9461d8dae4280597279e6b46e16ae2";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….
-const DIGEST_EPISODE = "0f12feda34c6e4036ed9f26b0f48a46ff07f9f858b052a0f83cfa91e50b07ffa";
+const DIGEST_EPISODE = "1892373516ab4c458bea7e7c3fead49801afdd36010b7f1ca5e4fbb6fed1c535";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.

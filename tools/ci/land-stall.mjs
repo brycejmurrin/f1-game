@@ -38,6 +38,8 @@
  *   CONFIG-WAIT <k> car(s) …            ONE line: the land cars whose gate refuses on `config` (Bryce's config-ok),
  *                                       each with the minutes since the first such refusal on its head, for one
  *                                       Board / Needs line (#9184 row 6b).
+ *   CONFIG-WAIT #<n> <age>: … → <who>   a parked land PR that still needs a `config-ok` or `ratchet-raise` label, with
+ *                                       the files and who adds it: Bryce, or for a raise the orchestrator (#16210, real case #16245).
  *   CONFIG-VOID #<n> <age>: … → <act>   a land PR whose gate refuses `config` after it once carried config-ok (a sync
  *                                       voided it) and no session works it (ownerWorking): config-carry.mjs's verdict and
  *                                       who acts (orchestrator: carry routine; Bryce: tap (protected); owner or
@@ -75,6 +77,7 @@
  *
  * Exit: 0 none (or any verdict with --exit-zero), 1 at least one stall, 2 bad args, 3 no token / API error.
  */
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY, REPO } from "./github-api.mjs";
@@ -83,7 +86,9 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord, refusedRows } from "./lib/merge-status.mjs";
 import { trainManifest, pastTrains } from "./merge-train.mjs";
 import { judge, gateVoidsConfig, lineFor } from "./config-carry.mjs";
-import { listAll } from "./merge-gate.mjs";
+import { listAll, filePaths, configVerdict, configPushState, configLabelKind, generatedPkgCheck, ownerVeto,
+  raiseRow, ratchetFiles, isProtectedConfigPath, isConfigPath, CONFIG_LABEL, RAISE_LABEL, GENERATED_PKG } from "./merge-gate.mjs";
+import { OWNER, newestLabelEvent } from "./lib/provenance.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
 import { openBulletins, bulletinAuthors, LABEL as DEPLOY_RED_LABEL } from "./tip-alarm.mjs";
 import { dropStuckRuns } from "./lib/gh-rows.mjs";
@@ -203,11 +208,92 @@ export function idleMinutes(statuses, trainClosedAt = null, now = Date.now()) {
   return since ? (now - since) / 60000 : null;
 }
 
+/** Minutes the gate has been parked on this head, over the current run. Null when it is not parked. Pure. */
+export function parkedMinutes(statuses, now = Date.now()) {
+  const since = runSince(gateRun(statuses, (s) => parkedGate(mergeStatus([s]))));
+  return Number.isFinite(since) ? (now - since) / 60000 : null;
+}
+
 /** Minutes a car's gate has refused on `config` (Bryce's config-ok) on this head, from the first such refusal in the
  *  current run. Null when its newest gate is not a config refusal. Pure. */
 export function configWaitMinutes(statuses, now = Date.now()) {
   const since = runSince(gateRun(statuses, (s) => s?.state === "failure" && refusedRows(s.description).includes("config")));
   return Number.isFinite(since) ? (now - since) / 60000 : null;
+}
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const RATCHET_TABLE = "tests/data/ratchets.json";
+
+/** Can these pulls/{n}/files rows raise a tree-wide ceiling? Only an added fragment whose deltas all fit `absorb` (the
+ *  commit hook's --auto-raise writes those) is a sure no; anything else needs raiseRow's many reads. Pure. */
+export function mayRaise(rows, absorb = {}) {
+  const sum = {};
+  for (const f of (rows || []).filter((r) => ratchetFiles(filePaths([r])).length)) {
+    if (f.filename === RATCHET_TABLE || f.status !== "added") return true;
+    let tree;
+    try { tree = JSON.parse(String(f.patch || "").split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n")).tree || {}; } catch { return true; }
+    for (const [m, d] of Object.entries(tree)) sum[m] = (sum[m] || 0) + Number(d);
+  }
+  return Object.entries(sum).some(([m, d]) => !(d <= (absorb[m] || 0)));
+}
+
+/** The absorb table of this checkout's ratchets.json ({} when unread: every raise is then measured in full). */
+function localAbsorb(root = ROOT) {
+  try {
+    const tree = JSON.parse(fs.readFileSync(path.join(root, RATCHET_TABLE), "utf8")).tree || {};
+    return Object.fromEntries(Object.entries(tree).filter(([, v]) => v?.absorb > 0).map(([m, v]) => [m, v.absorb]));
+  } catch { return {}; }
+}
+
+/** A `land` PR whose gate says nothing about its labels yet (parked behind a train), or refuses `config`: the ones to
+ *  ask labelWaits about. `ms` = mergeStatus. Pure. */
+export const mayWaitOnLabel = (ms) => parkedGate(ms) || (ms?.state === "refused" && (ms.rows || []).includes("config"));
+
+/**
+ * The labels this PR still needs, by merge-gate's own config and raise rows (GET only through `get`):
+ * { waits: [{ label, who: "Bryce" | "orchestrator", stale, files }] }, or { error } when a read failed, so an unread PR
+ * is never called waiting; `stale` = the label is on the PR but does not count. No wait either: a train (its cars carry
+ * the labels), a pending verdict, and on routine paths a label whose adder this read cannot judge (a Codex
+ * orchestrator's, D-083). Not seen, so silent: a tap shadowed by a comment (#13459) and a runner-policy change inside
+ * tests/groups.json. `pr` = { number, head: { sha, ref }, labels }.
+ */
+export function labelWaits(pr, get, { root = ROOT, absorb = localAbsorb(root), owner = OWNER } = {}) {
+  const n = pr.number, head = String(pr.head?.sha || "").toLowerCase(), headRef = pr.head?.ref || "", labels = names(pr);
+  if (isTrain(pr)) return { waits: [] };
+  const seen = new Map();
+  let failed = null;
+  const request = (p) => {
+    if (!seen.has(p)) seen.set(p, get(p));
+    const r = seen.get(p);
+    if (r.error) failed ||= `${p.split("?")[0]}: ${r.error}`;
+    return r;
+  };
+  const files = listAll(`pulls/${n}/files`, request);
+  if (files.error) return { error: failed };
+  const all = filePaths(files.rows);
+  let config = all.filter(isConfigPath);
+  const ratchets = mayRaise(files.rows, absorb) ? ratchetFiles(all) : [];
+  if (!config.length && !ratchets.length) return { waits: [] };
+  const ev = listAll(`issues/${n}/events`, request, (j) => j, 10);
+  if (ev.error) return { error: ev.error };
+  const waits = [];
+  const generated = config.includes(GENERATED_PKG) && generatedPkgCheck({ head, base: DEPLOY, request }).ok;
+  if (generated) config = config.filter((f) => f !== GENERATED_PKG);
+  if (config.length) {
+    const last = newestLabelEvent(ev.rows, CONFIG_LABEL), kind = configLabelKind(last, owner), labeled = labels.includes(CONFIG_LABEL);
+    const pkgGeneratedAt = generated ? (ref) => ref === head || generatedPkgCheck({ head: ref, base: DEPLOY, request }).ok : null;
+    const push = labeled && kind ? configPushState({ pr: n, head, headRef, labelAt: last.created_at, request, base: DEPLOY, pkgGeneratedAt }) : null;
+    const v = configVerdict(config, labels, ev.rows, owner, push);
+    const prot = config.filter(isProtectedConfigPath);
+    // Bryce on every path: merge-gate counts an agent's label on routine ones, but issue-labels.mjs adds it for no session.
+    if (!v.ok && !v.pending && (prot.length || kind || !labeled)) waits.push({ label: CONFIG_LABEL, who: "Bryce", stale: labeled, files: prot.length ? prot : config });
+  }
+  if (ratchets.length) {
+    const v = raiseRow({ pr: n, head, headRef, base: DEPLOY, changed: all, labels, events: ev.rows, owner, request, root });
+    if (v.error) return { error: v.error };
+    if (!v.ok && !v.pending) waits.push({ label: RAISE_LABEL, who: ownerVeto(ev.rows, RAISE_LABEL, owner) ? "Bryce" : "orchestrator", stale: labels.includes(RAISE_LABEL), files: ratchets });
+  }
+  return failed ? { error: failed } : { waits };
 }
 
 /** Is a session working this PR now? Its Hand-off owner names a session with no `landing`/`released` word and an
@@ -309,7 +395,7 @@ export function codexSilent(hb, now = Date.now()) {
  *   recentTrains = recent pulls of any state (train/ heads are picked out); landJobs = jobs of live land.yml runs.
  * @returns {Array<{ kind: "land" | "train" | "queue", line: string }>}
  */
-export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, tipRed = [], codex = null, now = Date.now() }) {
+export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, waits = {}, tipRed = [], codex = null, now = Date.now() }) {
   const out = [];
   // #12051 fix 1: every confirmed red on the deploy tip gets an owner, first, whatever admit reads.
   for (const r of tipRed) {
@@ -385,6 +471,13 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
   const cfg = open.filter((p) => !p.draft && names(p).includes("land") && !names(p).includes("hold"))
     .map((p) => ({ n: p.number, m: configWaitMinutes(statuses[p.number], now) })).filter((c) => c.m != null).sort((a, b) => b.m - a.m || a.n - b.n);
   if (cfg.length) out.push({ kind: "config", line: `CONFIG-WAIT ${cfg.length} car(s) at config=FAIL, waiting on Bryce's config-ok: ${cfg.map((c) => `#${c.n} ${ageWord(c.m)}`).join(", ")}` });
+  // #16210: a parked gate says nothing about labels, so #16245 sat unread behind trains while it needed Bryce's tap.
+  for (const p of open.filter((x) => waits[x.number]?.length && !boarded.has(x.number) && parkedGate(mergeStatus(statuses[x.number]))).sort((a, b) => a.number - b.number)) {
+    const m = parkedMinutes(statuses[p.number], now), w = waits[p.number];
+    const shown = (f) => f.slice(0, 3).join(", ") + (f.length > 3 ? ` +${f.length - 3}` : "");
+    out.push({ kind: "config", line: `CONFIG-WAIT #${p.number} ${m != null ? ageWord(m) : "?"}: parked, needs ${w.map((x) => `${x.label} (${shown(x.files)})`).join(" and ")}`,
+      act: w.map((x) => `${x.who}: ${x.who === "Bryce" ? "" : "read the diff, "}${x.stale ? "remove and re-add" : x.who === "Bryce" ? "tap" : "add"} ${x.label}`).join("; ") });
+  }
   // #9444 row 1: a sync voided config-ok and no session owns the re-tap (configVoid = config-carry decisions).
   for (const p of open.filter((x) => configVoid[x.number] && !x.draft && names(x).includes("land") && !names(x).includes("hold")).sort((a, b) => a.number - b.number)) {
     if (ownerWorking(p.body, now)) continue;
@@ -501,8 +594,17 @@ export function measure(opts = {}) {
   // config-carry's core, only for land PRs whose gate refuses config (GET only).
   const configVoid = {};
   for (const p of landing) if (gateVoidsConfig(statuses[p.number])) { const d = judge(p, snap.get); if (d) configVoid[p.number] = d; }
+  // Which labels the parked cars still need (#16210). A failed read prints no line for that PR and says so on stderr.
+  const waits = {};
+  const parked = landing.filter((p) => !isTrain(p) && !cars.has(p.number) && !names(p).includes("hold") && parkedGate(mergeStatus(statuses[p.number])));
+  snap.prefetch(parked.map((p) => `pulls/${p.number}/files?per_page=100&page=1`));
+  for (const p of parked) {
+    const w = labelWaits(p, snap.get);
+    if (w.error) console.error(`land-stall: #${p.number} label needs unread (${w.error}): CONFIG-WAIT not checked`);
+    else waits[p.number] = w.waits;
+  }
   snap.save();
-  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, tipRed, codex, now }), requests: snap.stats() };
+  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, waits, tipRed, codex, now }), requests: snap.stats() };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -518,6 +620,7 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   (a car of an open train gets no LAND-STALL or STALE-GATE line: the train measures it)
   STALL-IDLE        no train open; green car(s) waiting more than ${STALL_IDLE_MIN} min, each with its minutes (#9184)
   CONFIG-WAIT       one line: the land cars at config=FAIL waiting on Bryce's config-ok, with minutes (#9184)
+  CONFIG-WAIT #<n>  a parked land PR still needs config-ok or ratchet-raise: the files and who adds it (#16210)
   CONFIG-VOID #<n>  a sync voided config-ok, no live owner: config-carry's verdict and who acts (#9444)
   CONFLICT-STALL #<n>  mergeable dirty and the gate unmoved > ${CONFLICT_STALL_MIN} min: past auto-sync, needs a hand (#12729)
   RED-FOLD #<n>     the PR rode >= ${RED_FOLD_MIN} red trains in the recent pulls (#12729)

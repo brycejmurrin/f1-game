@@ -444,6 +444,7 @@ var RaceRadio = (function () {
           if (!(e.pos > 0) || !(e.ppos > 0) || e.pos >= e.ppos) break;
           if (!m.heard) hear(f.gridPos || e.ppos);
           m.heard.outs++;
+          if (e.why === "dns") break;   // never started: the place is given, but there is no retirement to call (#16394)
           offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10, still: samePos(pos),
             onSaid: () => hear(pos) });
           break;
@@ -626,7 +627,7 @@ var RaceRadio = (function () {
           const grid = facts.gridOf(e.a);
           if (grid && grid - e.pos >= 5 && e.pos <= 10 && !m.charged.has(e.a)) {
             m.charged.add(e.a);
-            offer({ id: "charge", ch: "tv", tier: 2, key: "tv.charge", vars: { a: S(e.a), pos: e.pos, grid }, ttl: 12 });
+            offer({ id: "charge", ch: "tv", tier: 2, key: e.a.newEngine ? "tv.engineCharge" : "tv.charge", vars: { a: S(e.a), pos: e.pos, grid }, ttl: 12 });
           }
           break;
         }
@@ -634,6 +635,7 @@ var RaceRadio = (function () {
           if (f.lap > 2 && e.prev) offer({ id: "fastest", ch: "tv", tier: 2, cd: 40, key: "tv.fastest", vars: { a: S(e.car), time: timeT(e.time) }, ttl: 10 });
           break;
         case "retire":
+          if (e.why === "dns") break;   // as the engineer (#16394)
           offer({ id: "retire", ch: "tv", tier: 3, key: e.why === "eliminated" && e.pos > 0 ? "tv.eliminated" : "tv.retire",
             vars: { a: S(e.car), pos: e.pos, why: RadioLines.why(e.why) }, ttl: 12 });
           break;

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 const DIR = path.join(ROOT, "js/circuits/scenery");
 // A terrainYAt(...) call (one level of nested parens) followed by + or -.
@@ -30,4 +31,28 @@ test("the pattern catches the shape it guards", () => {
     "(gy != null ? gy : a.c[1]) - 1.5",
   ];
   assert.deepEqual(lines.map((l) => BARE.exec(l) !== null), [true, true, false, false]);
+});
+
+// Off the ribbon anchor() and place() fall back to the node query groundYAt(k, dist, side). Without `side` it reads the
+// symmetric cross-section: no flattening under the pit complex, no berm on a banked corner (#16221).
+test("anchor() and place() off the ribbon stand on their own SIDE's ground", () => {
+  const { Tracks } = createRequire(import.meta.url)("../../tools/lib/track-build-vm.cjs").buildContext({});
+  const terrainY = Tracks.terrainY;
+  let row = null;
+  const scenery = (api) => {
+    Tracks.terrainY = () => null;   // every point is off the ribbon
+    try {
+      for (let q = 0; q < api.track.n && !row; q++) for (const side of [1, -1]) for (const dist of [8, 14, 20, 30]) {
+        const a = api.anchor(q, side, dist), own = api.groundYAt(a.k, dist, side), flat = api.groundYAt(a.k, dist);
+        if (Math.abs(own - flat) < 0.4) continue;
+        const sink = a.c[1] - own;
+        const p = api.place(q, side, dist, [2, 3, 2], [1, 1, 1]);
+        if (p) { row = { own, flat, sink, foot: p.top[1] - 3 * p.basis[1][1] }; break; }
+      }
+    } finally { Tracks.terrainY = terrainY; }
+  };
+  Tracks.build({ ...Tracks.LIST.find((d) => d.id === "zandvoort"), id: "side_ground", berms: true, scenery });
+  assert.ok(row, "anti-vacuity: a spot where the two sides differ took a prop");
+  assert.ok(Math.abs(row.sink + 0.3) < 0.15, `anchor sits 0.3 m under its own side's ground (${row.sink})`);
+  assert.ok(Math.abs(row.foot - (row.own - 0.8)) < 0.15, `the box stands on ${row.own}, not ${row.flat} (foot ${row.foot})`);
 });

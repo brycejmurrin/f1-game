@@ -49,6 +49,7 @@ const RealRaceBody = (function () {
     // markers arm() set (same path as WATCH) for the AI cars; classify() still runs the rule on the human
     // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
+    const ROSTER_YEAR = 2026;   // the season js/data/teams.js seats
     const rosterNames = new Map();   // car -> {code, name}: the 2026 seat holder's, while the car wears the real driver's (#15340)
     let weekend = null;   // THIS WEEKEND's event (js/race/real-weekend.js), made on its first launch: that file evaluates after this one
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
@@ -172,8 +173,10 @@ const RealRaceBody = (function () {
 
     // The tower, the radio and the results read c.code / c.name, so an armed car carries the real driver's. c.num
     // stays the seat's: the car body and helmet were painted from it before the race was armed.
-    function label(c, d) {
-      const code = String(d.code || "").trim(), name = properName(d.name);
+    function label(c, d) { wear(c, String(d.code || "").trim(), properName(d.name)); }
+    // A seat nobody took in a past season: its 2026 driver was not in that race, or sits in another car (#16394).
+    function labelEmpty(c) { if (active.script.year > 0 && active.script.year < ROSTER_YEAR) wear(c, "\u2014", "NO ENTRY"); }
+    function wear(c, code, name) {
       if (!rosterNames.has(c)) rosterNames.set(c, { code: c.code, name: c.name });
       if (code) c.code = code;
       if (name) c.name = name;
@@ -243,7 +246,7 @@ const RealRaceBody = (function () {
         const s = byId.get(c.driverId);
         const d = s ? byNum.get(s.num) : null;
         field.set(c, { d, lap: 0, mul: 1, err: 0, base: c.skill });
-        if (d) label(c, d);
+        if (d) label(c, d); else labelEmpty(c);
       }
       const gridOf = (c) => { const f = field.get(c); return f.d && f.d.grid > 0 ? f.d.grid : 99; };
       const order = cars.slice().sort((a, b) => gridOf(a) - gridOf(b));

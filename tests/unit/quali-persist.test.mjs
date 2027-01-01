@@ -494,6 +494,13 @@ test("the quali sheet's YOU row carries a YOU tag and aria-current; rivals do no
   const nameOf = (row) => row.children.find((c) => c.className === "res-name");
   assert.ok(nameOf(me).children.some((c) => c._t.trim() === "YOU"), "a YOU tag inside the name");
   assert.equal(nameOf(rival).children.length, 0);
+  // #16191: the colour bar speaks the team.
+  const swatchOf = (row) => row.children.find((c) => c.className === "res-swatch").attrs;
+  for (const [row, team] of [[rival, "rb"], [me, "me"]]) {
+    assert.equal(swatchOf(row).role, "img");
+    assert.equal(swatchOf(row)["aria-label"], team);
+    assert.equal(swatchOf(row)["aria-hidden"], undefined);
+  }
 });
 
 // hunt2 ui-menus: SIMULATE / peer rebuild while #quali stays open must drop the
@@ -1199,9 +1206,9 @@ test("quali rows keep their DOM skeleton (pin for the shared row builder)", () =
     { pos: 4, code: "RUS", name: "George", team: "zz", noTime: true, t: 0, gap: 0 },
   ]);
   assert.deepEqual(els.get("q-table").children.map(skel), [
-    'div.res-row p1 you{"role":"listitem","aria-current":"true"}(span.res-pos"1",span.res-swatch{"aria-hidden":"true"}{bg=rgb(0,0,1)}"",span.res-name(span.q-real-tag" YOU"),span.res-pts q-time"T60")',
-    'div.res-row p2 q-real{"role":"listitem"}(span.res-pos"2",span.res-swatch{"aria-hidden":"true"}{bg=rgb(1,0,0)}"",span.res-name(span.q-real-tag" DRIVEN"),span.res-pts q-time"+1.000")',
-    'div.res-row p3{"role":"listitem"}(span.res-pos"3",span.res-swatch{"aria-hidden":"true"}{bg=rgb(1,0,0)}"",span.res-name"PIA  Oscar",span.res-pts q-time"+2.000")',
+    'div.res-row p1 you{"role":"listitem","aria-current":"true"}(span.res-pos"1",span.res-swatch{"role":"img","aria-label":"me"}{bg=rgb(0,0,1)}"",span.res-name(span.q-real-tag" YOU"),span.res-pts q-time"T60")',
+    'div.res-row p2 q-real{"role":"listitem"}(span.res-pos"2",span.res-swatch{"role":"img","aria-label":"rb"}{bg=rgb(1,0,0)}"",span.res-name(span.q-real-tag" DRIVEN"),span.res-pts q-time"+1.000")',
+    'div.res-row p3{"role":"listitem"}(span.res-pos"3",span.res-swatch{"role":"img","aria-label":"rb"}{bg=rgb(1,0,0)}"",span.res-name"PIA  Oscar",span.res-pts q-time"+2.000")',
     'div.res-row{"role":"listitem"}(span.res-pos"4",span.res-swatch{"aria-hidden":"true"}{bg=rgb(0.5,0.5,0.5)}"",span.res-name"RUS  George",span.res-pts q-time"NO TIME")',
   ]);
 });

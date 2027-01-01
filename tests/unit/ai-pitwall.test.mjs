@@ -444,3 +444,16 @@ test("a wet replan announces a change of box lap only when the lap moves", () =>
     else assert.match(calls[0], oldLap < 8 ? /EXTEND TO LAP 8/ : /BOX LAP 8/);
   }
 });
+
+test("a car stuck behind another with no world.track does not throw (#16221)", () => {
+  const ahead = { prog: 120, speed: 50, pitStops: 0, pitState: "none", lap: 8 };
+  const c = car({ _stuckFrom: 0, prog: 1e6, lap: 8, awareness: 1, aggression: 1 });
+  const seen = [];
+  for (const track of [null, undefined]) {
+    c._stuckFrom = 0; ahead.prog = c.prog + 20;
+    assert.doesNotThrow(() => W.think(c, world({ track, cars: [c, ahead], tyres: { spent: () => 0.6, planLaps: (l) => l, lapsOn: () => 9, lapsLeft: () => 8 } })));
+    seen.push(c._stuckFrom);
+  }
+  assert.deepEqual(seen, [0, 0], "anti-vacuity: the latch was held, so the lap length was read");
+  assert.equal(W._t.pitCtx.stuckBehind, false, "no lap length, no verdict");
+});

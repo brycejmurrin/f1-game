@@ -182,11 +182,12 @@ export function emptyRunReason(text, file = "") {
   if (s.tests === null) return "no TAP footer (the file exited before the runner finished; process.exit(0)?)";
   if (s.tests === 0) return "ran zero tests (an empty file, or process.exit(0) before the tests ran)";
   // Measured (node v-current): a file that registers no test — an empty module, or one that calls
-  // process.exit(0) at import — is counted by `node --test` as ONE passing test named after the file.
+  // process.exit(0) at import — is counted by `node --test` as ONE passing test named after the file it was given:
+  // the unit file itself, or the entry file this runner starts it through (UNIT_ENTRY).
   if (s.tests === 1 && file) {
     const only = /^(?:not )?ok \d+ - (.+)$/m.exec(String(text || "").replace(/\r/g, ""));
     const base = file.split("/").pop();
-    if (only && only[1].trim().endsWith(base)) return "registered no tests (node counted the file itself as the one test; an empty module or process.exit(0) at import)";
+    if (only && [base, path.basename(UNIT_ENTRY)].some((name) => only[1].trim().endsWith(name))) return "registered no tests (node counted the file itself as the one test; an empty module or process.exit(0) at import)";
   }
   const done = s.pass + s.fail + s.skipped + s.todo + s.cancelled;
   if (done !== s.tests) return `only ${done} of ${s.tests} registered tests reported (process.exit(0) mid-run?)`;
@@ -289,6 +290,8 @@ export function workflowFailureAnnotations(results, env = process.env) {
 const [NODE_MAJOR, NODE_MINOR] = process.versions.node.split(".").map(Number);
 export const TEST_ISOLATION_FLAG = NODE_MAJOR > 23 || (NODE_MAJOR === 23 && NODE_MINOR >= 6)
   ? "--test-isolation=none" : "--experimental-test-isolation=none";
+/** Each file starts through this entry: under isolation "none" Node 22 drops a load error once a test is registered (#16409 r1). */
+export const UNIT_ENTRY = path.join(ROOT, "tools/ci/unit-entry.mjs");
 
 const PER_TEST_TIMEOUT_MS = (Number(process.env.APEX_TOOLING_TEST_TIMEOUT_S) || 540) * 1000;
 const PER_FILE_TIMEOUT_MS = (Number(process.env.APEX_TOOLING_FILE_TIMEOUT_S) || 600) * 1000;
@@ -509,8 +512,8 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     // when stdout is piped, so the wire format must be explicit.
     // https://nodejs.org/api/test.html#test-reporters
     const child = spawn(process.execPath,
-                        ["--test", TEST_ISOLATION_FLAG, "--test-reporter=tap", "--test-concurrency=1", `--test-timeout=${testTimeoutMs}`, abs],
-                        { cwd: ROOT, env: childEnv, detached: true });
+                        ["--test", TEST_ISOLATION_FLAG, "--test-reporter=tap", "--test-concurrency=1", `--test-timeout=${testTimeoutMs}`, UNIT_ENTRY],
+                        { cwd: ROOT, env: { ...childEnv, APEX_UNIT_FILE: abs }, detached: true });
     live.add(child);
     if (progressTimer) active.set(n, rel.slice(0, 200));
     let out = "", err = "", timedOut = false;
