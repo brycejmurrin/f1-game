@@ -146,11 +146,15 @@ function git(args) {
   return { status: r.status ?? 1, output: `${r.stdout || ""}${r.stderr || ""}` };
 }
 
-/** sync-pr's trainCheck, loaded only for a real push: its import graph is the merge gate's. */
-const syncPrTrainCheck = async (branch) => (await import("./sync-pr.mjs")).trainCheck(branch);
+/** sync-pr's trainCheck → { code, line } | null. Loaded only for a real push: its import graph is the merge gate's. A
+ *  check that cannot run (no node_modules, a throwing read) refuses like an unreadable list. */
+async function aboardRefusal(branch, request) {
+  try { return (await import("./sync-pr.mjs")).trainCheck(branch, { request }); }
+  catch (e) { return { code: 3, line: `REFUSED: the open-train check could not run: ${String(e?.message || e).split("\n")[0]} (exit 3)` }; }
+}
 
-/** `run` and `train` (branch → { code, line } | null) are injectable for tests. */
-export async function main(argv, { run = git, train = syncPrTrainCheck } = {}) {
+/** `run` (git) and `request` (the open-pulls read) are injectable for tests. */
+export async function main(argv, { run = git, request = null } = {}) {
   const opts = parseArgs(argv);
   if (opts.help) { console.log('usage: node tools/ci/push.mjs [--tail <n>] [--dry-run] [--open [--issue <n>] [--title "…"] [--goal "…"] [--plan "a;b"]]'); return 0; }
   if (opts.error) { console.error(`= push refused: ${opts.error}`); return 1; }
@@ -159,7 +163,7 @@ export async function main(argv, { run = git, train = syncPrTrainCheck } = {}) {
   if (why) { console.error(`= push refused: ${why}`); return 1; }
   const sha = () => run(["rev-parse", "--short=7", "HEAD"]).output.trim();
   if (opts.dryRun) { console.log(`= push dry-run ${branch} ${sha()}: would run git push -u origin ${branch}${opts.open ? ", then open or refresh its draft PR" : ""}`); return 0; }
-  const aboard = await train(branch);
+  const aboard = await aboardRefusal(branch, request);
   if (aboard) {
     console.error(aboard.line);
     console.error(`= push refused: ${branch} was not pushed (push.mjs takes no --override-train)`);
