@@ -136,15 +136,25 @@ test.describe("touch steering is an anchored drag, not a screen half", () => {
   test("a real finger drag on open track steers, and the lift returns to centre", async ({ page, context, loadTrack }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 852, height: 393 });
-    await loadTrack("bahrain", "day", "dry", { headless: true });
+    // Render must run: headless holds the curtain, #game stays visibility:hidden,
+    // and elementFromPoint then returns BODY instead of the canvas.
+    await loadTrack("bahrain");
     await page.evaluate(() => Input.setSteerMode("touch"));
 
     const hit = await page.evaluate(() => {
       const canvas = document.getElementById("game");
-      const x = 426, y = 180;
+      const r = canvas.getBoundingClientRect();
+      const x = Math.round(r.left + r.width * 0.5);
+      const y = Math.round(r.top + r.height * 0.45);
       const el = document.elementFromPoint(x, y);
-      return { x, y, onCanvas: el === canvas, tag: el && (el.id || el.tagName) };
+      return {
+        x, y,
+        vis: canvas && getComputedStyle(canvas).visibility,
+        onCanvas: el === canvas,
+        tag: el && (el.id || el.tagName),
+      };
     });
+    expect(hit.vis, "race canvas is visible for a real-finger hit").toBe("visible");
     expect(hit.onCanvas, `open track at ${hit.x},${hit.y} hit ${hit.tag}`).toBe(true);
 
     const range = await page.evaluate(() => Input.debugState().touchRangePx);
