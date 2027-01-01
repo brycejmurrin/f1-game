@@ -114,7 +114,7 @@ function blobOf(canvas, type, quality) {
 }
 async function download(blob, name) {
   if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
-  else NativeDownload.saveLink(blob, name, 30000);
+  else NativeDownload.saveLink(blob, name);
 }
 // Composed canvases and encoded versions of the same capture.
 const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max);

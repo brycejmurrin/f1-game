@@ -78,7 +78,7 @@ const DataTabUtils = (function () {
   // Save a Blob: the native share sheet when viable, else a link (#7932).
   async function saveBlob(blob, name) {
     if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
-    else NativeDownload.saveLink(blob, name, 4000);
+    else NativeDownload.saveLink(blob, name);
   }
 
   // num -> driver for one tab's roster; rows without a number are skipped.

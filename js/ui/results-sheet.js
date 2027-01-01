@@ -1054,7 +1054,7 @@ function buildTTResults() {
       try {
         const blob = new Blob([file.text], { type: "application/json" });
         if (dep.NativeDownload.viable()) await dep.NativeDownload.saveBlob(blob, file.name);
-        else dep.NativeDownload.saveLink(blob, file.name, 10000);
+        else dep.NativeDownload.saveLink(blob, file.name);
         download.textContent = tr("results.downloaded", null, "DOWNLOADED");
       } catch (e) {
         download.textContent = dep.NativeDownload.isCancelled(e) ? tr("results.cancelled", null, "CANCELLED") : tr("results.downloadFailed", null, "DOWNLOAD FAILED");

@@ -509,7 +509,7 @@ const SaveFile = (function () {
   async function download(file, name) {
     const blob = new Blob([JSON.stringify(file, null, SAVE_INDENT)], { type: "application/json" });
     if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
-    else NativeDownload.saveLink(blob, name, 10000);
+    else NativeDownload.saveLink(blob, name);
     return { ok: true, name };
   }
   // EXPORT RECOVERY (the storage banner, #8404): the live career and season as one kind "recovery" envelope, for

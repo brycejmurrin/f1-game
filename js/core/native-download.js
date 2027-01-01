@@ -148,13 +148,14 @@ const NativeDownload = (function () {
     return typeof t.closest === "function" ? t.closest("a[download]") : null;
   }
 
-  // The web route: click an attached <a download>, then release the file after keepMs. Safari and several
+  // The web route: click an attached <a download>, then release the file 30 s later. Safari and several
   // Android browsers fetch the href after click(), so a release at once can lose the save.
-  function saveLink(blob, name, keepMs) {
+  const LINK_KEEP_MS = 30000;
+  function saveLink(blob, name) {
     const url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, keepMs);
+    setTimeout(function () { URL.revokeObjectURL(url); }, LINK_KEEP_MS);
   }
 
   // A blob:<a download> this module saves natively: its href and name, else null.

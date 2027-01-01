@@ -2580,7 +2580,7 @@ const TrackDesigner = (function () {
    *  shell has one, else a link (both NativeDownload). Throws what they throw. */
   async function saveFile(blob, name) {
     if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
-    else NativeDownload.saveLink(blob, name, 2000);
+    else NativeDownload.saveLink(blob, name);
     return true;
   }
   /** canvas → PNG blob (js/ui/photo-studio.js keeps its own copy private). */

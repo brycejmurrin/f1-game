@@ -430,7 +430,7 @@ const DrivingCoachBody = (function () {
           aiDecisions: (G.cars || []).filter(c => !c.human && c.passPlan).map(c => ({ driver: c.code, ...c.passPlan })),
           journal: insights.journal(), forecast: insights.forecast(), practice: insights.summary() }, null, 2)], { type: "application/json" });
         if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, "apex26-driving-trace.json");
-        else NativeDownload.saveLink(blob, "apex26-driving-trace.json", 1000);
+        else NativeDownload.saveLink(blob, "apex26-driving-trace.json");
       } catch (e) {
         if (G.announce) G.announce(NativeDownload.isCancelled(e) ? "TRACE EXPORT CANCELLED" : "TRACE EXPORT FAILED");
       } finally { traceExporting = false; }

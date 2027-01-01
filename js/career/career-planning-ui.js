@@ -26,7 +26,7 @@ const CareerPlanningUI = (function () {
       const blob = new Blob([text], { type: "application/json" });
       // Native path first (plain Safari lacks the click rescue); a native failure stays a failure.
       if (NativeDownload.viable()) NativeDownload.saveBlob(blob, name).catch((e) => NativeDownload.reportFailure(e, name));
-      else NativeDownload.saveLink(blob, name, 10000);
+      else NativeDownload.saveLink(blob, name);
     }
     const protection = p.protection();
     if (protection || Career.conflicted()) {

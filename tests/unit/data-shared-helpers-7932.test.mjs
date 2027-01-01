@@ -27,7 +27,7 @@ function host(extra = {}) {
 test("DataTabUtils.saveBlob: anchor click and one revoke without NativeDownload", async () => {
   const h = host();
   await vm.runInContext("DataTabUtils", h.ctx).saveBlob({}, "f.json");
-  assert.deepEqual(h.clicks, ["f.json"]); assert.deepEqual(h.revoked, ["blob:x"]); assert.deepEqual(h.timers, [4000]);
+  assert.deepEqual(h.clicks, ["f.json"]); assert.deepEqual(h.revoked, ["blob:x"]); assert.deepEqual(h.timers, [30000]);
 });
 
 test("DataTabUtils.saveBlob: native path saves once and clicks nothing", async () => {

@@ -1,4 +1,4 @@
-/* Save-recovery download buttons: native path first, blob URL kept alive 10 s (iOS Safari share sheet).
+/* Save-recovery download buttons: native path first, blob URL kept alive 30 s (iOS Safari share sheet).
  * Run: node --test tests/unit/career-planning-ui-download.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,11 +29,11 @@ function run(native) {
   return { buttons, timers, revoked, saved, clicks };
 }
 
-test("web path revokes the blob URL no earlier than 10 s", () => {
+test("web path revokes the blob URL no earlier than 30 s", () => {
   const r = run(false);
   r.buttons[0].onclick();
   assert.equal(r.clicks.length, 1);
-  assert.deepEqual(r.timers.map((t) => t.ms), [10000]);
+  assert.deepEqual(r.timers.map((t) => t.ms), [30000]);
   assert.equal(r.revoked.length, 0);
   r.timers[0].fn();
   assert.equal(r.revoked.length, 1);

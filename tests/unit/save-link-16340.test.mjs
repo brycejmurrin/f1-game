@@ -31,10 +31,11 @@ function lift(ctx, file, head) {
 const blob = () => new Blob(["{}"]);
 const rejects = { fail: "throws", cancel: "throws" };
 
-// ms: how long the saved file stays readable after the click. ok: the resolved value.
+// ok: the resolved value.
 // fail / cancel: "throws" for a rejection, else what the player is told.
+const KEEP_MS = 30000;   // how long every saved file stays readable after the click
 const ROWS = [
-  { file: "js/race/driving-coach.js", ms: 1000, name: "apex26-driving-trace.json", ok: undefined,
+  { file: "js/race/driving-coach.js", name: "apex26-driving-trace.json", ok: undefined,
     fail: "TRACE EXPORT FAILED", cancel: "TRACE EXPORT CANCELLED",
     load(ctx) {
       Object.assign(ctx, { traceExporting: false, PhysicsConsts: { REVISION: "t" }, traceRows: () => [], feedback: () => null,
@@ -43,15 +44,15 @@ const ROWS = [
       const run = lift(ctx, this.file, "async function downloadTrace()");
       return () => run();
     } },
-  { file: "js/editor/designer.js", ms: 2000, name: "f.json", ok: true, ...rejects,
+  { file: "js/editor/designer.js", name: "f.json", ok: true, ...rejects,
     load(ctx) { const run = lift(ctx, this.file, "async function saveFile("); return () => run(blob(), "f.json"); } },
-  { file: "js/data/tab-utils.js", ms: 4000, name: "f.json", ok: undefined, ...rejects,
+  { file: "js/data/tab-utils.js", name: "f.json", ok: undefined, ...rejects,
     load(ctx) { const run = lift(ctx, this.file, "async function saveBlob("); return () => run(blob(), "f.json"); } },
-  { file: "js/career/save-file.js", ms: 10000, name: "f.json", ok: { ok: true, name: "f.json" }, ...rejects,
+  { file: "js/career/save-file.js", name: "f.json", ok: { ok: true, name: "f.json" }, ...rejects,
     load(ctx) { ctx.SAVE_INDENT = 2; const run = lift(ctx, this.file, "async function download("); return () => run({}, "f.json"); } },
-  { file: "js/career/career-planning-ui.js", ms: 10000, name: "f.json", ok: undefined, fail: "EXPORT FAILED — f.json was not saved", cancel: undefined,
+  { file: "js/career/career-planning-ui.js", name: "f.json", ok: undefined, fail: "EXPORT FAILED — f.json was not saved", cancel: undefined,
     load(ctx) { const run = lift(ctx, this.file, "function download("); return () => run("{}", "f.json"); } },
-  { file: "js/ui/results-sheet.js", ms: 10000, name: "lap.json", ok: undefined, done: "DOWNLOADED", fail: "DOWNLOAD FAILED", cancel: "CANCELLED",
+  { file: "js/ui/results-sheet.js", name: "lap.json", ok: undefined, done: "DOWNLOADED", fail: "DOWNLOAD FAILED", cancel: "CANCELLED",
     load(ctx) {
       const src = read(this.file);
       withI18n(ctx);
@@ -61,9 +62,9 @@ const ROWS = [
       vm.runInContext(code, ctx, { filename: absSrc(this.file) });
       return () => ctx.download.onclick();
     } },
-  { file: "js/ui/photo-library.js", ms: 30000, name: "f.json", ok: undefined, ...rejects,
+  { file: "js/ui/photo-library.js", name: "f.json", ok: undefined, ...rejects,
     load(ctx) { const run = lift(ctx, this.file, "async function download("); return () => run(blob(), "f.json"); } },
-  { file: "js/share/share-card.js", ms: 30000, name: "f.json", ok: "saved", fail: "throws", cancel: { returns: "cancelled" },
+  { file: "js/share/share-card.js", name: "f.json", ok: "saved", fail: "throws", cancel: { returns: "cancelled" },
     load(ctx) {
       vm.runInContext(read(this.file), ctx, { filename: absSrc(this.file) });
       const card = vm.runInContext("ShareCard", ctx);
@@ -91,12 +92,12 @@ function boot(row, native) {
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
 for (const row of ROWS) {
-  test(`${row.file}: the web route clicks one attached link and keeps the file ${row.ms} ms`, async () => {
+  test(`${row.file}: the web route clicks one attached link and keeps the file ${KEEP_MS} ms`, async () => {
     const h = boot(row);
     assert.deepEqual(plain(await h.save()), row.ok);
     assert.deepEqual(h.clicks, [{ href: "blob:f", name: row.name, attached: true }]);
     assert.equal(h.body.size, 0, "the link leaves the page");
-    assert.deepEqual(h.timers.map((t) => t.ms), [row.ms]);
+    assert.deepEqual(h.timers.map((t) => t.ms), [KEEP_MS]);
     assert.deepEqual(h.revoked, [], "the file is not released at the click");
     h.timers[0].f();
     assert.deepEqual(h.revoked, ["blob:f"]);
