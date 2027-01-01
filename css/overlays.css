@@ -380,16 +380,10 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
 
 #results .sheet-foot, #standings .sheet-foot, #howtoplay .sheet-foot { justify-content: center; }
 #res-settle-unsaved { margin-top: var(--gap); color: #ffd180; font-weight: 800; }
-/* THE SHORT WIDE RESULT SHEET (a landscape phone). MEASURED (layout-audit,
-   ios-iphone-landscape 734x343, 2026-10-05, tip a7d27757f): a 281 own px sheet,
-   title row 28 + MENU / NEXT bar 59, #results-table 194 over 1192 of content
-   (6.1 screens). Two changes, no content hidden:
-   - the bar joins the title row (title left, MENU / NEXT right), so the table
-     gets ~222 instead of 194;
-   - a lead-lap car's gap to the winner rides on the name line instead of a
-     second line under it (`.res-name > .q-time` is a block in the base), which
-     halves ~20 of the 22 rows. The name may wrap rather than ellipsise if a
-     long suffix ever needs it. Expected ~800 of content, ~3.6 screens. */
+/* THE SHORT WIDE RESULT SHEET (a landscape phone): 734x343 left the table 194 own px over 1192 of content
+   (layout-audit, 2026-10-05, tip a7d27757f). Nothing is hidden: the bar joins the title row (title left, MENU / NEXT
+   right), and a lead-lap car's gap rides on the name line (`.res-name > .q-time` is a block in the base). The name
+   may wrap rather than ellipsise. */
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto minmax(0, 1fr);
@@ -397,13 +391,8 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-head { grid-column: 1; grid-row: 1; }
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot { grid-column: 2; grid-row: 1; background: none; }
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot::before { display: none; }
-/* NO WRAP IN THE TITLE ROW. MEASURED on 42cb42fbf (layout-audit, 734x343,
-   2026-10-05): the table box SHRANK, 194 -> 161 own. The bar sat in an `auto`
-   column, whose width comes from the bar's max-content — and the buttons'
-   `min-width: min(100%, 110px)` is a cyclic percentage there, so it counted as
-   0 and the column came out narrower than two 110px buttons. The bar wrapped
-   to two rows (~120 own) and took the head row with it. A plain length floor
-   and no wrap: the row is one button tall, and the table gets ~222. */
+/* NO WRAP IN THE TITLE ROW: in an `auto` column the buttons' `min-width: min(100%, 110px)` is a cyclic percentage that
+   counts as 0, so the bar wrapped to two rows and the table SHRANK, 194 -> 161 own (42cb42fbf, 2026-10-05). */
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot { flex-wrap: nowrap; }
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot > .bigbtn { flex: 0 0 auto; min-width: calc(var(--tap) * 2); }
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) > .sheet-body { grid-column: 1 / -1; grid-row: 2; }
@@ -415,6 +404,16 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
    block padding at a fifth of a gap, a row is ~21 own instead of ~26 —
    ~110 own over 22 cars, nothing hidden. Expected ~3.4 screens. */
 #results .sheet[data-density="compact"]:not([data-shape="tall"]) .res-row { padding-block: calc(var(--gap) * 0.2); }
+/* RACE, two columns (#16300): story and cards left, finishing order right, later blocks full width; placed, no wrappers. */
+#results .sheet[data-density="compact"]:not([data-shape="tall"]):has([data-ranking="race"]) { --sheet-w: 1100px; }
+@container sheet (min-width: 720px) {
+  #results:not([data-results-playback="playing"]) .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table:has(> [data-ranking="race"]) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: repeat(10, auto) minmax(min-content, 1fr); column-gap: var(--gap); align-content: start; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table:has(> [data-ranking="race"]) > * { grid-column: 1; min-width: 0; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table:has(> [data-ranking="race"]) > [data-ranking="race"] { grid-column: 2; grid-row: 1 / -1; align-self: start; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table > [data-ranking="race"] ~ * { grid-column: 1 / -1; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table:has(> [data-ranking="race"])::before { display: none; }
+  #results .sheet[data-density="compact"]:not([data-shape="tall"]) #results-table > [data-ranking="race"] > .res-row:has(~ .you) { margin-top: calc(max(0, 1 - max(var(--i) - var(--you-clear, 3), var(--you-clear, 3) - var(--i))) * 2 * var(--rr-h)); }   /* The pinned YOU row's own space: the first row it would cover at open (index --you-clear) starts two rows lower. */
+}
 /* QUALIFYING, a roomy wide sheet: two grid columns once the sheet is 420 own px
    (the compact sheet has its own 500 px pair, css/career.css) and rows a chip
    tall, text centred. NOT the compact sheet: there the min-height doubled the
