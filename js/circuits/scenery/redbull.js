@@ -372,7 +372,7 @@
                 sheet([top[j], top[(j + 1) % 3], toe], dark, xyz(1.56 * side, 6.27, t));
             }
           }
-          addBox(stage, xyz(0, 0.72, -0.6), [8.5, 1.6, 12], [0.55, 0.56, 0.58], [a.r, a.u, a.t]);
+          addBox(stage, xyz(0, 0.8, -0.6), [8.5, 1.6, 12], [0.55, 0.56, 0.58], [a.r, a.u, a.t]);
           stage._mat = 0;
           }, { required: true });
       }

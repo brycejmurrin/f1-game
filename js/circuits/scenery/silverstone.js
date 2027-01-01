@@ -487,18 +487,20 @@
           addBox(stage, vadd(ta.c, ta.u, 24.52), [6.09, 0.46, 6.09], WING_WHITE, b);
           addBox(stage, vadd(ta.c, ta.u, 27.97), [6.85, 0.41, 6.85], RED, b);
           addBox(stage, vadd(ta.c, ta.u, 28.28), [6.3, 0.26, 6.3], WING_WHITE, b);
+          // The glass leans out, so it faces away from the cab's middle, not from the ground.
+          const cab = vadd(ta.c, ta.u, 26.26);
           for (let f = 0; f < 4; f++) {
             const r = [ta.r, ta.t, ta.r.map(x => -x), ta.t.map(x => -x)][f];
             const t = [ta.t, ta.r.map(x => -x), ta.t.map(x => -x), ta.r][f];
             const at = (x, h, z) => vadd(vadd(vadd(ta.c, r, x), ta.u, h), t, z);
             stage._mat = MAT.GLASS;
             TrackGeom.emit(stage, [at(2.61, 24.71, -2.61), at(2.61, 24.71, 2.61),
-              at(3.09, 27.81, 3.09), at(3.09, 27.81, -3.09)], GLASS_WING, ta.c);
+              at(3.09, 27.81, 3.09), at(3.09, 27.81, -3.09)], GLASS_WING, cab);
             stage._mat = MAT.METAL;
             for (const z of [-1, -0.33, 0.33]) {
               const w = 0.095;
               TrackGeom.emit(stage, [at(2.65, 24.71, z * 2.61 - w), at(2.65, 24.71, z * 2.61 + w),
-                at(3.13, 27.81, z * 3.09 + w), at(3.13, 27.81, z * 3.09 - w)], WING_WHITE, ta.c);
+                at(3.13, 27.81, z * 3.09 + w), at(3.13, 27.81, z * 3.09 - w)], WING_WHITE, cab);
             }
           }
           TrackGeom.addCyl(stage, vadd(ta.c, ta.u, 27.9), 0.16, 11, [0.32, 0.32, 0.34], 4, b);
