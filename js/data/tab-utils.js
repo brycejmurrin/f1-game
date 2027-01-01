@@ -75,13 +75,10 @@ const DataTabUtils = (function () {
     return counts;
   }
 
-  // Save a Blob: NativeDownload when viable, else an <a download> click; revoke after 4 s (#7932).
+  // Save a Blob: the native share sheet when viable, else a link (#7932).
   async function saveBlob(blob, name) {
-    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return void await NativeDownload.saveBlob(blob, name);
-    const url = URL.createObjectURL(blob), a = document.createElement("a");
-    a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
+    else NativeDownload.saveLink(blob, name);
   }
 
   // num -> driver for one tab's roster; rows without a number are skipped.

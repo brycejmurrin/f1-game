@@ -1063,20 +1063,11 @@ function buildTTResults() {
       download.textContent = tr("results.saving", null, "SAVING…");
       try {
         const blob = new Blob([file.text], { type: "application/json" });
-        const native = dep.NativeDownload; if (native && native.viable()) {
-          await native.saveBlob(blob, file.name);
-        } else {
-          const href = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = href; a.download = file.name; a.hidden = true;
-          document.body.appendChild(a); a.click(); a.remove();
-          // 10 s, the house idiom — see js/ui/settings-export.js. A 0 ms revoke can
-          // kill the object URL before the browser has finished reading it.
-          setTimeout(() => URL.revokeObjectURL(href), 10000);
-        }
+        if (dep.NativeDownload.viable()) await dep.NativeDownload.saveBlob(blob, file.name);
+        else dep.NativeDownload.saveLink(blob, file.name);
         download.textContent = tr("results.downloaded", null, "DOWNLOADED");
       } catch (e) {
-        const native = dep.NativeDownload; download.textContent = native && native.isCancelled(e) ? tr("results.cancelled", null, "CANCELLED") : tr("results.downloadFailed", null, "DOWNLOAD FAILED");
+        download.textContent = dep.NativeDownload.isCancelled(e) ? tr("results.cancelled", null, "CANCELLED") : tr("results.downloadFailed", null, "DOWNLOAD FAILED");
       } finally { download.disabled = false; }
     };
   }

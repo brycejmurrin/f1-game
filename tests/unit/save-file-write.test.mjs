@@ -213,7 +213,7 @@ test("pin: only SaveFile.write builds a save file and SaveFile.download saves it
   } };
   walk("js");
   const SAVE_FORMAT = /apex26-(settings|garage|career|career-backup|recovery)-v1|apex26-save\b/;
-  const SINK = /saveBlob\(|\.download\s*=/;
+  const SINK = /saveBlob\(|saveLink\(|\.download\s*=/;
   const writers = files.filter((f) => { const s = read(f); return SAVE_FORMAT.test(s) && SINK.test(s); }).sort();
   assert.deepEqual(writers, WRITERS);
   const built = files.filter((f) => f !== "js/career/save-file.js" && /format:\s*"apex26-save"/.test(read(f)));

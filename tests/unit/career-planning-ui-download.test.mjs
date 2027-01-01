@@ -1,4 +1,4 @@
-/* Save-recovery download buttons: native path first, blob URL kept alive 10 s (iOS Safari share sheet).
+/* Save-recovery download buttons: native path first, blob URL kept alive 30 s (iOS Safari share sheet).
  * Run: node --test tests/unit/career-planning-ui-download.test.mjs */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedNativeDownload } from "../helpers/seed-native-download.mjs";
 
 const SRC = "js/career/career-planning-ui.js";
 
@@ -20,6 +21,7 @@ function run(native) {
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     document: { createElement: () => ({ click: () => clicks.push(1), remove() {} }), body: { appendChild() {} } } });
   if (native) ctx.NativeDownload = { viable: () => true, saveBlob: (b, n) => { saved.push(n); return Promise.resolve(); } };
+  seedNativeDownload(ctx);
   vm.runInContext(readFileSync(join(ROOT, SRC), "utf8") + "\n;globalThis.__UI = CareerPlanningUI;", ctx, { filename: absSrc(SRC) });
   const buttons = [];
   const el = (t, c, text) => { const n = { text, children: [], appendChild(x) { this.children.push(x); return x; } }; if (t === "button") buttons.push(n); return n; };
@@ -27,11 +29,11 @@ function run(native) {
   return { buttons, timers, revoked, saved, clicks };
 }
 
-test("web path revokes the blob URL no earlier than 10 s", () => {
+test("web path revokes the blob URL no earlier than 30 s", () => {
   const r = run(false);
   r.buttons[0].onclick();
   assert.equal(r.clicks.length, 1);
-  assert.deepEqual(r.timers.map((t) => t.ms), [10000]);
+  assert.deepEqual(r.timers.map((t) => t.ms), [30000]);
   assert.equal(r.revoked.length, 0);
   r.timers[0].fn();
   assert.equal(r.revoked.length, 1);
