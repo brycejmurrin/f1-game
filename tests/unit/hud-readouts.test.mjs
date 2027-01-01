@@ -1128,3 +1128,24 @@ test("hud.js: TIME and DELTA off are not written, LAST OUT still paints, and bot
   assert.equal(els.time.textContent, "13.50");
   assert.equal($("hud-delta-n").textContent, "+1.500");
 });
+
+test("hud.js: a paused race runs no tick, so GAPS, TIME and DELTA paint when ARRANGE HUD or the checklist shows them (#16369)", () => {
+  const off = new Set(["time", "delta"]);
+  const { els, player, rival, G, tick, frame, hud, dom } = boot({ sandbox: { HudElements: { isOn: (id) => !off.has(id) } } });
+  const plate = dom.document.createElement("div");
+  plate.appendChild(els.gapA); plate.appendChild(els.gapB); plate.dataset.empty = "";
+  rival.prog = player.prog + 200; G.hudPrefs = { hudGapsVis: "off" };
+  tick(); tick();
+  G.paused = true;
+  const before = els.time.textContent;
+  hud.invalidateFit();
+  assert.deepEqual([els.gapA.textContent, els.time.textContent, plate.dataset.empty], ["", before, ""], "nothing shown, nothing painted");
+  // ARRANGE HUD opens: the attribute, then HudLayout.apply's invalidateFit; no tick follows.
+  dom.document.body.setAttribute("data-hud-arrange", "1"); hud.invalidateFit();
+  assert.deepEqual([els.gapA.textContent, "empty" in plate.dataset, els.time.textContent], ["▲ BEA 4.00s", false, "12.00"]);
+  dom.document.body.removeAttribute("data-hud-arrange"); G.paused = false; tick();
+  // HUD ELEMENTS: TIME ticked back on while paused.
+  player.lapTime = 20; tick();
+  G.paused = true; off.delete("time"); hud.invalidateFit();
+  assert.equal(els.time.textContent, "20.00");
+});

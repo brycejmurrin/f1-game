@@ -224,7 +224,7 @@ const GAP_DROP_AT  = { narrow: 550, wide: 800 };
 // the notch, the live gap string or the chip's own padding — all three of
 // which decide whether the strip actually fits — so the measurement wins
 // wherever there is one.
-let _gapTight = null, _gapDrop = null, _gapsOff = false;   // _gapsOff: GAPS was hidden on the last tick
+let _gapTight = null, _gapDrop = null, _gapsOff = false, _unpainted = [];   // _gapsOff: GAPS was hidden on the last tick; _unpainted: the pieces it did not write
 // [short, long] intrinsic width of `.hud-gaps`, each learned the tick it is on
 // screen. fitHud needs BOTH to answer its two questions without feeding its own
 // output back in — see the rung comment there.
@@ -718,9 +718,7 @@ function speakHud(player, cars, timeTrial) {
 
 /** A piece HUD ELEMENTS turned off is display:none (body[data-hud-hide]): skip its per-tick JS (#7239).
  *  ARRANGE HUD lifts that hide and shows it as a ghost, so it paints while the editor is open. */
-function hudShown(id) {
-  return !dep.HudElements || dep.HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
-}
+const hudShown = (id) => (id === "gaps" ? !_hudVis.hideGaps : !dep.HudElements || dep.HudElements.isOn(id)) || !!document.body.hasAttribute?.("data-hud-arrange");
 /** The cue may be all the bottom strip holds (upright as shipped), so the strip's "empty" mark goes with it (#16039). */
 const showCue = (on) => { if (els.pitCue && els.pitCue.hidden === on) { hHidden(els.pitCue, !on); if (els.pitCue.parentNode) hData(els.pitCue.parentNode, "cue", on ? "1" : null); dep.HudLayout?.syncBottomStrip?.(); } };
 function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
@@ -944,7 +942,7 @@ function updateHud(force, dtMs) {
   els.pos?.parentElement?.toggleAttribute?.("data-timing-trial", !!timeTrial);
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
   const gapsBack = _gapsOff;
-  _gapsOff = !!_hudVis.hideGaps && !document.body.hasAttribute?.("data-hud-arrange");   // ARRANGE HUD shows it as a ghost
+  _unpainted = ["gaps", "time", "delta"].filter((id) => !hudShown(id)); _gapsOff = _unpainted.includes("gaps");
   // Back on: the fit measures its text, so write today's first. The smoother last saw the old visible gap.
   if (gapsBack && !_gapsOff) { _gapWho.fill(null); paintGaps(player, timeTrial); gapsEmptySync(); }
   fitHud();                    // below the throttle: this reads layout, per TICK not per frame
@@ -1220,6 +1218,8 @@ function resetRace() {
 // rects per apply, only once the fit has found the tower; the caps still wait
 // for the tick.
 function invalidateFit() {
+  // A paused race runs no tick: paint a piece just shown here (ARRANGE HUD, the HUD ELEMENTS checklist). Emptied first: updateHud can call back.
+  if (G.paused && (G.state === "race" || G.state === "count") && !hudPaintHidden() && _unpainted.some(hudShown)) { _unpainted = []; updateHud(true); }
   _fitKey = ""; _fitRetry = 0; _dockBtns = null; _tyreEdgeCls = null; _limitsDots = undefined;
   _fitPending = true;
   invalidateLaneRects();   // MOVE & SIZE / HUD ELEMENTS / scale — clippers moved

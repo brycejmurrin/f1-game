@@ -620,6 +620,8 @@ test("the line does not rebuild while wetness changes inside one 0.05 step (#145
     assert.equal(resets(), n0, "no rebuild inside the step");
     assert.equal(DL._cache().verts, verts0, "the cached strip is the same object");
     assert.equal(api().grip, grip0, "grip stays the step's grip");
+    assert.deepEqual(Array.from(DL._cache().v), speeds0, "the line's speeds stand");
+    assert.equal(DL._cache().stale, false, "…with no refresh pending");
     for (let i = 0; i < 600 && Math.round(G.trackWetness() * 20) === 0; i++) {
       pinTread(P, "medium");
       g.step(1, 1 / 60); g.pumpFrame();
