@@ -13,6 +13,7 @@ const CamPicker = (function () {
     const camPicker = (() => {
       let el = null, group = "drive", wheelRow = null, wheelTab = null;
       const groups = host.PICKER_GROUPS;
+      const mkBtn = (label, role) => { const n = document.createElement("button"); n.textContent = label; n.setAttribute("role", role); n.tabIndex = -1; return n; };
       const focusItems = () => [...el.querySelectorAll('button')].filter(b => !b.hidden && !(b.dataset.wheelValue && wheelRow.hidden));
       const modeGroup = () => {
         const id = curId();
@@ -26,17 +27,14 @@ const CamPicker = (function () {
         el.className = "balanced-row";
         el.hidden = true;
         for (const g of groups) {
-          const tab = document.createElement("button");
-          tab.textContent = g.label; tab.dataset.category = g.id;
-          tab.setAttribute("role", "menuitem"); tab.tabIndex = -1;
+          const tab = mkBtn(g.label, "menuitem"); tab.dataset.category = g.id;
           tab.onclick = e => { e.stopPropagation(); group = g.id; sync(); tab.focus(); };
           el.appendChild(tab);
         }
         for (const g of groups) for (const id of g.modes) {
-          const i = CAM_MODES.findIndex(m => m.id === id), b = document.createElement("button");
-          b.textContent = g.id === "chase" ? ({ chase: "NEAR", far: "FAR", drift: "ACTION", low: "LOW · ADVANCED" })[id] : CAM_MODES[i].label;
+          const i = CAM_MODES.findIndex(m => m.id === id);
+          const b = mkBtn(g.id === "chase" ? ({ chase: "NEAR", far: "FAR", drift: "ACTION", low: "LOW · ADVANCED" })[id] : CAM_MODES[i].label, "menuitemradio");
           b.dataset.idx = String(i); b.dataset.group = g.id; b.dataset.mode = id;
-          b.setAttribute("role", "menuitemradio"); b.tabIndex = -1;
           b.onclick = e => {
             e.stopPropagation(); pickCam(g.id === "drive" && id === "chase" ? host.chaseMode() : i);
             hide(); camTrigger?.focus();
@@ -44,8 +42,7 @@ const CamPicker = (function () {
           el.appendChild(b);
         }
         if (typeof CockpitOpts !== "undefined") {
-          wheelTab = document.createElement("button"); wheelTab.textContent = "WHEEL";
-          wheelTab.dataset.category = "wheel"; wheelTab.setAttribute("role", "menuitem"); wheelTab.tabIndex = -1;
+          wheelTab = mkBtn("WHEEL", "menuitem"); wheelTab.dataset.category = "wheel";
           wheelTab.onclick = e => { e.stopPropagation(); group = "wheel"; sync(); wheelTab.focus(); };
           el.insertBefore(wheelTab, el.children[groups.length]);
           wheelRow = document.createElement("div"); wheelRow.dataset.wheel = "";
@@ -53,9 +50,8 @@ const CamPicker = (function () {
           const title = document.createElement("span"); title.textContent = "STEERING WHEEL";
           wheelRow.appendChild(title);
           for (const id of CockpitOpts.WHEELS) {
-            const button = document.createElement("button"); button.dataset.wheelValue = id;
-            button.textContent = id === "none" ? "HIDDEN" : CockpitOpts.CHOICES.wheel.labels[id];
-            button.setAttribute("role", "menuitemradio"); button.tabIndex = -1;
+            const button = mkBtn(id === "none" ? "HIDDEN" : CockpitOpts.CHOICES.wheel.labels[id], "menuitemradio");
+            button.dataset.wheelValue = id;
             button.onclick = e => { e.stopPropagation(); CockpitOpts.setWheel(id); sync(); };
             wheelRow.appendChild(button);
           }
@@ -83,11 +79,8 @@ const CamPicker = (function () {
       let autoBtn = null;
       const syncAuto = (r) => {
         if (r && !autoBtn) {
-          autoBtn = document.createElement("button");
-          autoBtn.textContent = "AUTO · TV DIRECTOR";
+          autoBtn = mkBtn("AUTO · TV DIRECTOR", "menuitemradio");
           autoBtn.dataset.idx = "auto";
-          autoBtn.setAttribute("role", "menuitemradio");
-          autoBtn.tabIndex = -1;
           autoBtn.onclick = (e) => { e.stopPropagation(); toAuto(); hide(); camTrigger?.focus(); };
           el.insertBefore(autoBtn, el.children[0] || null);
         } else if (!r && autoBtn) { autoBtn.remove(); autoBtn = null; }
@@ -145,9 +138,10 @@ const CamPicker = (function () {
       let held = false;
       let released = false;
       let holdMs = HOLD_MS;
+      let pressScreen = 0;
       function start(e, delay = HOLD_MS) {
         cancelCamHold();
-        holdMs = delay; downTs = e && e.timeStamp;
+        holdMs = delay; downTs = e && e.timeStamp; pressScreen = screenGeneration;
         const generation = holdGeneration;
         holdT = setTimeout(() => { if (generation !== holdGeneration) return; holdT = 0; held = camPicker.show(); }, holdMs);
       }
@@ -163,7 +157,7 @@ const CamPicker = (function () {
         released = true;
       }
       b.addEventListener("pointerup", finish);
-      b.addEventListener("pointerleave", () => clearTimeout(holdT));
+      b.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") clearTimeout(holdT); });
       // A cancelled touch is not a long press. iOS cancels touches routinely
       // (edge swipe, notification, gesture arbitration) and a touch pointer
       // holds implicit capture, so pointerleave never fires either: the timer
@@ -193,7 +187,7 @@ const CamPicker = (function () {
       b.addEventListener("pointercancel", cancelHold);
       // Touch implicitly releases capture AFTER pointerup and BEFORE click.
       // Preserve the consumed long press through that normal release.
-      b.addEventListener("lostpointercapture", () => { if (!released) cancelHold(); });
+      b.addEventListener("lostpointercapture", e => { if (released || e.apexCamSteal) return; cancelHold(); });
       b.addEventListener("contextmenu", (e) => { e.preventDefault(); camPicker.show(); });
       b.onclick = () => {
         if (held) { held = false; return; }
@@ -202,19 +196,14 @@ const CamPicker = (function () {
       };
       if (typeof InputHoldButtons !== "undefined") InputHoldButtons.hudTouchTap(b, {
         cancel: cancelHold,
-        activate: e => { if (held && e.timeStamp - downTs < HOLD_MS) held = false; b.click(); },
+        activate: e => { if (pressScreen !== screenGeneration) return; if (held && e.timeStamp - downTs < HOLD_MS) held = false; b.click(); },
       });
       // Tap anywhere outside the grid closes it.
       document.addEventListener("pointerdown", (e) => {
         if (camPicker.visible() && e.target !== b && !e.target.closest('#campicker, #screen-arranger[data-editing-screen="campicker"]')) camPicker.hide();
       });
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) camPicker.hide();
-      });
-      if (window.addEventListener) {
-        window.addEventListener("blur", camPicker.hide);
-        window.addEventListener("pagehide", camPicker.hide);
-      }
+      document.addEventListener("visibilitychange", () => { if (document.hidden) camPicker.hide(); });
+      if (window.addEventListener) { window.addEventListener("blur", camPicker.hide); window.addEventListener("pagehide", camPicker.hide); }
       // The grid belongs to its button: when the race ends (endRace / quit
       // hide #btn-cam) an open picker went on painting through the results
       // card (UI hunt 2026-10-29 row 2). css/hud.css has the CSS twin.
