@@ -106,7 +106,7 @@ test("admitOf: clamp(round(2 h × R) − landQ − activeDrafts, 0, 5); parked d
   const land = (k) => Array.from({ length: k }, (_, i) => ({ number: 100 + i, land: true }));
   const draft = (k, lease = "live") => Array.from({ length: k }, (_, i) => ({ number: 200 + i, draft: true, lease }));
   // The 2026-12-03 evening (review #8502 item 2): ~5.4 merges/h, 18 queued → no launch.
-  assert.deepEqual(admitOf({ board: [...land(10), ...draft(8)], merged: merges(32), now: NOW }), { admit: 0, rate: 5.3, landQ: 10, activeDrafts: 8, skipped: [] });
+  assert.deepEqual(admitOf({ board: [...land(10), ...draft(8)], merged: merges(32), now: NOW }), { admit: 0, rate: 5.3, landQ: 10, activeDrafts: 8, skipped: [], waiting: [] });
   assert.equal(admitOf({ board: draft(3), merged: merges(18), now: NOW }).admit, 3, "round(6) − 3");
   assert.equal(admitOf({ board: draft(1), merged: merges(60), now: NOW }).admit, 5, "capped at 5");
   assert.equal(admitOf({ board: [...draft(3), ...draft(4, "parked")], merged: merges(18), now: NOW }).admit, 3, "parked drafts leave the count");
@@ -125,7 +125,7 @@ test("admitOf: nine quiet drafts, 6 landing and 6.8 merges/h admit 5 and are nam
   const numbers = nineOf().map((r) => r.number);
   const cloud = { owner: "cloud:session_quiet01", lease: "live", leaseUntil: iso(-60) };
   const listed = (o) => [{ id: "session_quiet01", ...o }];
-  assert.deepEqual(nineAdmit(), { admit: 5, rate: 6.8, landQ: 6, activeDrafts: 0, skipped: numbers });
+  assert.deepEqual(nineAdmit(), { admit: 5, rate: 6.8, landQ: 6, activeDrafts: 0, skipped: numbers, waiting: [] });
   for (const owner of ["-", "none", "released cloud:session_quiet01", "<host>:<session id>"]) assert.equal(nineAdmit({ owner, leaseUntil: null }).admit, 5, `no owner: ${owner}`);
   assert.equal(nineAdmit({ lease: "live", leaseUntil: iso(-60) }).admit, 5, "a foreign lease ahead, but quiet an hour (#11975)");
   assert.equal(nineAdmit(cloud, listed({ status: "archived" })).admit, 5, "a dead Claude owner");
@@ -147,7 +147,7 @@ test("admitOf: nine quiet drafts, 6 landing and 6.8 merges/h admit 5 and are nam
     ["an unread owner", { owner: undefined }],
     ["an ownership read error", { ownershipReadError: "HTTP 502", lease: "unknown" }],
     ["a row read error", { readError: "HTTP 502" }],
-  ]) assert.deepEqual(nineAdmit(o, sessions), { admit: 0, rate: 6.8, landQ: 6, activeDrafts: 9, skipped: [] }, why);
+  ]) assert.deepEqual(nineAdmit(o, sessions), { admit: 0, rate: 6.8, landQ: 6, activeDrafts: 9, skipped: [], waiting: [] }, why);
   assert.equal(quietDraft(quiet({ draft: false }), { now: NOW }), false, "drafts only");
   assert.deepEqual(admitOf({ board: [quiet({ lease: "parked" })], now: NOW }).skipped, [], "a parked draft was never counted");
 });
@@ -160,6 +160,39 @@ test("launchVerdict: quiet drafts take no in-flight slot and are named (#16210)"
   const text = (status_bucket) => launchVerdict({ tipState: "success", board, live: [{ ...live[0], status_bucket }], batches: many(12), merged: merges(41), now: NOW })[0][1];
   assert.match(text("working"), /^No new workers: admit 0 /);
   assert.match(text("completed"), /^Launch 5 batch workers /);
+});
+
+test("admitOf: a land PR waiting on Bryce's tap leaves admit unchanged and is named; any other wait keeps its slot (#16210)", () => {
+  const land = (labelWaits) => ({ number: 400, land: true, labelWaits });
+  const wait = (who) => [{ label: "config-ok", who, files: ["x"] }];
+  const admit = (...more) => admitOf({ board: [...sixLanding, ...more], merged: merges(24), now: NOW });
+  assert.equal(admit().admit, 2);
+  assert.deepEqual(admit(land(wait("Bryce"))), { admit: 2, rate: 4, landQ: 6, activeDrafts: 0, skipped: [], waiting: [400] });
+  for (const w of [wait("orchestrator"), [], undefined]) assert.equal(admit(land(w)).admit, 1, JSON.stringify(w));
+  const text = launchVerdict({ tipState: "success", board: [...sixLanding, land(wait("Bryce"))], batches: many(12), merged: merges(24), now: NOW })[0][1];
+  assert.deepEqual(text, "Launch 2 batch workers (admit 2 = round(2 h × 4/h) − 6 landing − 0 active drafts, 1 land PR waiting on Bryce not counted: #400; 0 in flight, 12 unclaimed batches)");
+});
+
+test("main reads a parked land PR's labels, files and events, and leaves out the one Bryce must tap (#16210, #16245)", async () => {
+  const dir = await tmp(), asked = [];
+  const parked = { state: "waiting", rows: [], description: "= merge-gate waiting — a train is in flight; this PR boards the next train" };
+  const row = (number, o) => ({ number, title: `l${number}`, land: true, sha: `${number}`.repeat(40), branch: `claude/${number}`, merge: parked, trainCar: null, ...o });
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows: [row(1), row(2), row(3), row(4, { trainCar: 9 }), row(5, { merge: { state: "passed", rows: [], description: "" } }), row(6, { merge: { state: "refused", rows: ["config"], description: "" } }),
+    row(7, { hold: true }), row(8, { branch: "train/x", merge: { state: "refused", rows: ["config"], description: "" } })] }));
+  const at = new Date(NOW); fs.utimesSync(path.join(dir, "pr-board.json"), at, at);
+  const gh = (p) => {
+    const m = /\/(?:pulls|issues)\/(\d)\/(labels|files|events)\?/.exec(p);
+    if (!m) return listsOnly(p);
+    asked.push(m[1]);
+    if (m[2] === "labels") return [{ name: "land" }];
+    if (m[2] === "events") return [];
+    return m[1] === "3" ? { error: "HTTP 502" } : [{ filename: m[1] === "2" ? "tools/ci/pick-tests.mjs" : "tools/check/ratchets.mjs", status: "modified" }];
+  };
+  const lines = [];
+  assert.equal(main(["--dir", dir], { gh, now: NOW, log: (l) => lines.push(l), warn: () => {} }), 0);
+  assert.deepEqual(lines.filter((l) => /^admit /.test(l)), ["admit 0 (0 merges/h over 6 h, 6 landing, 0 active drafts, 2 land PRs waiting on Bryce not counted: #1 #6)"]);
+  assert.deepEqual([...new Set(asked)].sort(), ["1", "2", "3", "6", "8"], "a train's car, a passed gate and a held PR are not read");
 });
 
 test("main reads each draft's head and an old head's comments, and names the skipped drafts (#16210)", async () => {
