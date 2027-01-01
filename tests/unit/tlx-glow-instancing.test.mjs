@@ -85,7 +85,7 @@ test('warm owns an independent layout while live draws shrink, grow and compilat
  assert.notEqual(seen[0].attributes.fxCenter.data,grown.attributes.fxCenter.data);
  const probe=seen[0],data=probe.attributes.fxCenter.data;
  assert.equal(data.array.byteLength+probe.attributes.position.data.array.byteLength,100);
- f.context.compileWarmProbe=async(g)=>{assert.equal(g,probe);};await warm();
+ f.context.compileWarmProbe=async(g,m,sx,draw)=>{assert.equal(g,probe);assert.equal(draw,true,"the glow probe is drawn as well (#16427)");};await warm();
  assert.equal(f.glowStream.geo,grown);assert.equal(grown.instanceCount,40);
  let released=0;probe.addEventListener('dispose',()=>released++);f.context.fx.glowMat.dispose();
  assert.equal(released,1);assert.equal(f.glowStream.warm,null);

@@ -48,11 +48,11 @@ function rig({ capMs } = {}) {
     };
   };
   const rel = "js/render/three/tlx-warmprobe.js";
-  const ctx = vm.createContext({ TLXUtil, Log, Math, Object, Map, WeakMap, Uint16Array, Uint32Array, setTimeout, clearTimeout });
+  const ctx = vm.createContext({ TLXUtil, Log, Math, Object, Map, Set, String, WeakMap, Uint16Array, Uint32Array, setTimeout, clearTimeout });
   vm.runInContext(read(rel) + "\nglobalThis.TLXWarmProbe = TLXWarmProbe;", ctx, { filename: absSrc(rel) });
   const h = ctx.TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene, capMs });
   setRenderer();
-  return { ...h, compiles, dropped, warned, camera, scene, hold: (p) => { gate = p; }, reject: (on) => { reject = on; } };
+  return { ...h, renderer: () => renderer, compiles, dropped, warned, camera, scene, hold: (p) => { gate = p; }, reject: (on) => { reject = on; } };
 }
 
 test("compileWarmProbe: one probe mesh per (geo, mat, sx), cached, unculled, scaled, compiled on camera+scene", async () => {
@@ -182,4 +182,64 @@ test("_layoutKey: sorted attribute names, array type, itemSize and normalized; n
   assert.equal(r._layoutKey(g), "|color:Uint8Array4n|gone:?3|position:Float32Array3|uv:Float32Array2");
   assert.equal(r._layoutKey({ ...g, index: { array: new Uint16Array(3) } }), r._layoutKey(g));
   assert.equal(r._layoutKey({ attributes: {} }), "");
+});
+
+// #16427: iOS Safari up to 27.2 builds the GPU program at the first draw, so a probe that is only compiled still froze
+// the first skid mark, glow or mirror frame.
+function drawRig() {
+  const r = rig();
+  const renders = [];
+  const layers = () => ({ mask: 1, set(n) { this.mask = (1 << n) | 0; } });
+  r.camera.layers = layers();
+  const kids = [];
+  r.scene.add = (m) => kids.push(m); r.scene.remove = (m) => kids.splice(kids.indexOf(m), 1);
+  let rt = "before", fail = false;
+  Object.assign(r.renderer(), { autoClear: true, getRenderTarget: () => rt, setRenderTarget: (x) => { rt = x; },
+    render() { renders.push(kids.filter((m) => m.layers.mask === r.camera.layers.mask)); if (fail) throw new Error("lost"); } });
+  const scissor = { clone: () => ({}), copy() {}, set() {} };
+  const target = { scissor, scissorTest: false };
+  const probe = async (sx) => {
+    const geo = new Emitter(), mat = new Emitter();
+    geo.drawRange = { start: 2, count: 7 }; geo.setDrawRange = (start, count) => { geo.drawRange = { start, count }; };
+    await r.compileWarmProbe(geo, mat, sx, true);
+    const m = r.compiles.at(-1).m; m.layers = layers();
+    return { geo, mat, m };
+  };
+  return { ...r, renders, kids, target, probe, rt: () => rt, fail: () => { fail = true; } };
+}
+test("drawWarmProbes: one draw per probe compiled since the last call, none twice, none for a released probe", async () => {
+  const r = drawRig();
+  const a = await r.probe(1), b = await r.probe(-1), gone = await r.probe(1);
+  gone.mat.dispatch("dispose");
+  assert.equal(r.drawWarmProbes(r.target), 2);
+  assert.deepEqual(r.renders.map((k) => k.length), [2]);
+  assert.ok(r.renders[0].includes(a.m) && r.renders[0].includes(b.m));
+  assert.deepEqual([r.kids.length, a.geo.drawRange, r.camera.layers.mask, r.rt()], [0, { start: 2, count: 7 }, 1, "before"], "state restored");
+  assert.deepEqual([a.m.layers.mask, b.m.layers.mask], [1, 1], "back on the camera's layer: compileAsync skips a mesh it cannot see");
+  assert.equal(r.drawWarmProbes(r.target), 0, "already drawn");
+  await r.probe(1);
+  assert.equal(r.drawWarmProbes(null), 0, "no draw warm here: forgotten");
+  assert.equal(r.drawWarmProbes(r.target), 0);
+  await r.compileWarmProbe(new Emitter(), new Emitter());
+  assert.equal(r.drawWarmProbes(r.target), 0, "a probe compiled without `draw` is never drawn");
+  assert.equal(r.renders.length, 1);
+});
+test("drawWarmProbes: a render that throws is logged, restores its state and does not stop the warm", async () => {
+  const r = drawRig();
+  const a = await r.probe(1); r.fail();
+  assert.equal(r.drawWarmProbes(r.target), 0);
+  assert.equal(a.m.layers.mask, 1);
+  assert.equal(r.warned.length, 1);
+  assert.deepEqual([r.kids.length, r.camera.layers.mask, r.rt(), r.renderer().autoClear], [0, 1, "before", true]);
+});
+test("drawWarmProbes: a probe disposed while it recompiles is not drawn", async () => {
+  const r = drawRig();
+  const a = await r.probe(1);
+  let open; r.hold(new Promise((res) => { open = res; }));
+  const again = r.compileWarmProbe(a.geo, a.mat, 1, true);
+  a.geo.dispatch("dispose");
+  assert.equal(r.drawWarmProbes(r.target), 0);
+  open(); await again;
+  assert.equal(r.drawWarmProbes(r.target), 0);
+  assert.equal(r.renders.length, 0);
 });

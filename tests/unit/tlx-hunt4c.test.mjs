@@ -277,7 +277,7 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
     const isWebGPU = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const _instRootOn = false, instRoot = null, _instAdd = (m) => scene.add(m), _instRemove = (m) => scene.remove(m), _instShow = () => {};   // #3104 F3 helpers: the scene.add arm
     const fx = null, vizMat = null, softGpu = () => SOFT, softwareGL = SOFT, softContent = () => false, _warmFx = true;
-    const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {};
+    const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {}, drawWarmProbes = () => 0;
     const warmPlusOn = () => true, casterWarmOn = warmPlusOn, softOutRT = () => null;
     const I = new THREE.Matrix4().toArray();
     const _postF = { proj: I, invProj: I, invVP: I, viewProj: I, upVS: [0, 1, 0], time: 0, sunVS: [0, 0, -1] };

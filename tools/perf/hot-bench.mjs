@@ -46,6 +46,13 @@ export const BENCHES = {
   nodeAt: { iters: 20000 },
 };
 
+// #16441: the 6x clock stays. Extra work is a lookup count, not a tighter ratio.
+// Measured on this tip: monza, default VM seed 1, headless, warm 80, 80 race steps, 22 cars.
+// Totals were identical across three runs: sample 3840, curvature 5224, nodeAt 0.
+export const LOOKUP_WARM = 80;
+export const LOOKUP_STEPS = 80;
+export const LOOKUP_TOTALS = Object.freeze({ sample: 3840, curvature: 5224, nodeAt: 0 });
+
 export const STRICT = process.env.APEX_PERF_HOT_STRICT === "1"
   || process.env.APEX_PERF_STRICT === "1";
 
@@ -99,6 +106,57 @@ function benchFn(g, name) {
   if (name === "physState") return () => { g.apex.physState(); };
   if (name === "nodeAt") return (i) => { g.apex.nodeAt((i % 1000) / 1000); };
   throw new Error("unknown bench " + name);
+}
+
+function wrapCount(obj, key, counts, bucket, live) {
+  const orig = obj[key];
+  obj[key] = function (...args) {
+    if (live.on) counts[bucket]++;
+    return orig.apply(this, args);
+  };
+}
+
+/** Count Tracks.sample, Tracks.curvature and __apex.nodeAt over a fixed seed race window.
+ *  `extraSamplePerCar` adds one sample lookup per car per measured step, which must fail judgeLookups. */
+export async function measureLookups({ extraSamplePerCar = false } = {}) {
+  const counts = { sample: 0, curvature: 0, nodeAt: 0 };
+  const live = { on: false };
+  const g = await createGame({
+    track: TRACK,
+    onEval(rel, ctx) {
+      if (/\/track\/tracks\.js$/.test(rel) && ctx.Tracks) {
+        wrapCount(ctx.Tracks, "sample", counts, "sample", live);
+        wrapCount(ctx.Tracks, "curvature", counts, "curvature", live);
+      }
+    },
+  });
+  try {
+    g.apex.headless(true);
+    g.apex.setInput({ throttle: true, steer: 0.04 });
+    wrapCount(g.apex, "nodeAt", counts, "nodeAt", live);
+    g.step(LOOKUP_WARM);
+    live.on = true;
+    const cars = g.G.cars.length;
+    const track = g.G.track;
+    for (let i = 0; i < LOOKUP_STEPS; i++) {
+      g.apex.step(1 / 60, 1);
+      if (extraSamplePerCar && g.sandbox.Tracks && track) {
+        for (let c = 0; c < cars; c++) g.sandbox.Tracks.sample(track, 0, { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 });
+      }
+    }
+    return { track: TRACK, warm: LOOKUP_WARM, steps: LOOKUP_STEPS, cars, seed: 1, totals: { ...counts } };
+  } finally {
+    g.close();
+  }
+}
+
+export function judgeLookups(measured, expect = LOOKUP_TOTALS) {
+  const totals = measured && measured.totals ? measured.totals : {};
+  const bad = [];
+  for (const k of ["sample", "curvature", "nodeAt"]) {
+    if (totals[k] !== expect[k]) bad.push(`${k} ${totals[k]} != ${expect[k]}`);
+  }
+  return { ok: bad.length === 0, bad, totals, expect };
 }
 
 /** One monza boot, a warm throttle run, then WINDOWS of each hot function. */

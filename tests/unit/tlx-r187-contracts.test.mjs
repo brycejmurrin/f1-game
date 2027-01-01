@@ -63,20 +63,26 @@ const BOOT = (() => {
   assert.ok(a > 0 && b > a, "the bootRenderer block moved: re-pin this slice");
   return TLX.slice(a, b);
 })();
-async function boot(pin) {
+// The real module: bootRenderer takes its device through TLXWarmProbe.takeDevice.
+const TLXWarmProbe = vm.runInThisContext(`(() => { ${read("js/render/three/tlx-warmprobe.js")}\n return TLXWarmProbe; })()`, { filename: absSrc("js/render/three/tlx-warmprobe.js") });
+async function boot(pin, { adapter = null, texMax = 0, abortAt = 0 } = {}) {
   const fg = makeFakeGL(64, 64);
   const ctxCalls = [];
   const get = fg.canvas.getContext;
   fg.canvas.getContext = (type, attrs) => { ctxCalls.push({ type, attrs: attrs || null }); return get(type, attrs); };
   const latched = [];
   const AsyncFunction = (async () => {}).constructor;
-  const run = new AsyncFunction("THREE", "canvas", "_glPin", "forceWebGL0", "_latchWebKitGL", "Log", `"use strict";
-    let forceWebGL = forceWebGL0;
-    const checkInit = () => {}, _tier = { lite: false }, isMobile = false, isWebKit = false, pumpAnimation = () => null, _adapterTexMax = 0;   // #7804: no limits ask
+  let checks = 0;
+  const checkInit = () => { if (++checks === abortAt) throw new Error("superseded"); };
+  const run = new AsyncFunction("THREE", "canvas", "_glPin", "forceWebGL0", "_latchWebKitGL", "Log", "_bootAdapter", "checkInit", "TLXUtil", "_adapterTexMax", "TLXWarmProbe", `"use strict";
+    let forceWebGL = forceWebGL0, _gpuErrors = 0, _gpuFirstError = null;
+    const installMappedShim = () => {}, labOn = () => false, _softAdapter = false, _headless = false, GPU_ERR_LOG_CAP = 8;
+    const _tier = { lite: false }, isMobile = false, isWebKit = false, pumpAnimation = () => null;
     const disposeKeepingContext = (r) => { try { const p = r && r.dispose(); if (p && p.catch) p.catch(() => {}); } catch (_) {} };
     ${BOOT}
     return { renderer, forceWebGL, ownGL, initSwapGL: _initSwapGL };`);
-  const out = await run(THREE, fg.canvas, pin, pin === "1", (why) => latched.push(why), globalThis.Log);
+  const out = await run(THREE, fg.canvas, pin, pin === "1", (why) => latched.push(why), globalThis.Log, adapter, checkInit,
+    { isWebGPU: (r) => !!r.backend.isWebGPUBackend }, texMax, TLXWarmProbe);
   return { ...out, ctxCalls, latched };
 }
 
@@ -110,6 +116,102 @@ test("r187 still arms getFallback on a non-forceWebGL WebGPURenderer (the disarm
   assert.equal(gl._getFallback, null);
 });
 
+// ── 2b. one adapter, one device (#16427) ─────────────────────────────────────────────────────────────────────────
+const inVendor = (() => {
+  const s = read("vendor/three-0.187.0/three.webgpu.min.js"), i = s.indexOf('{CoreFeaturesAndLimits:"');
+  return [...s.slice(i, s.indexOf("}", i)).matchAll(/:"([^"]+)"/g)].map((m) => m[1]);
+})();
+// A navigator.gpu that counts. `refuse(n)` says whether the n-th device ask is refused; `lost` hands back dead devices.
+function fakeGpu(t, { refuse = () => false, bornLost = () => false, features = ["core-features-and-limits", "shader-f16", "not-a-three-feature"] } = {}) {
+  const log = { adapters: [], devices: [], destroyed: 0 };
+  const adapter = () => ({ features: new Set(features), limits: {}, async requestDevice(desc) {
+    log.devices.push(desc);
+    const n = log.devices.length;
+    if (refuse(n)) throw new Error("refused");
+    return { n, features: new Set(desc.requiredFeatures), limits: {}, queue: {}, addEventListener() {},
+      lost: bornLost(n) ? Promise.resolve({ reason: "unknown" }) : new Promise(() => {}), destroy() { log.destroyed++; } };
+  } });
+  const gpu = { async requestAdapter(o) { log.adapters.push(o); return adapter(); } };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "node", gpu } });
+  t.after(() => { if (had) Object.defineProperty(globalThis, "navigator", had); else delete globalThis.navigator; });
+  return { log, gpu };
+}
+
+test("#16427: a launch makes one adapter request and one device request, asking for what three would", async (t) => {
+  const { log, gpu } = fakeGpu(t);
+  const r = await boot(null, { adapter: await gpu.requestAdapter(), texMax: 48 });
+  assert.equal(r.renderer.backend.isWebGPUBackend, true);
+  assert.equal(r.forceWebGL, false);
+  assert.deepEqual([log.adapters.length, log.devices.length], [1, 1]);
+  assert.deepEqual(log.devices[0], { requiredFeatures: ["core-features-and-limits", "shader-f16"], requiredLimits: { maxSampledTexturesPerShaderStage: 48 } });
+  assert.equal(r.renderer.backend.device.n, 1, "three renders on the device the boot adapter gave");
+  await r.renderer.backend.dispose();
+  assert.equal(log.destroyed, 1, "a dispose still destroys it, as it did three's own");
+});
+
+test("#16427: what the hand-off asks for is what the vendored three asks for itself", async (t) => {
+  const { log } = fakeGpu(t, { features: [...inVendor, "not-a-three-feature"] });
+  await boot(null, { texMax: 48 });   // no boot adapter: three asks
+  const own = log.devices[0];
+  const again = fakeGpu(t, { features: [...inVendor, "not-a-three-feature"] });
+  await boot(null, { adapter: await again.gpu.requestAdapter(), texMax: 48 });
+  assert.ok(own.requiredFeatures.length >= 20, "the vendored list was read");
+  assert.deepEqual({ f: [...again.log.devices[0].requiredFeatures].sort(), l: again.log.devices[0].requiredLimits },
+    { f: [...own.requiredFeatures].sort(), l: own.requiredLimits });
+});
+
+test("#16427: a refused or dead boot device leaves three to ask, and refusing that too reaches WebGL2", async (t) => {
+  for (const [why, o] of [["refused", { refuse: (n) => n === 1 }], ["born lost", { bornLost: (n) => n === 1 }]]) {
+    const { log, gpu } = fakeGpu(t, o);
+    const r = await boot(null, { adapter: await gpu.requestAdapter() });
+    assert.equal(r.renderer.backend.isWebGPUBackend, true, why + ": still WebGPU");
+    assert.deepEqual([log.adapters.length, log.devices.length], [2, 2], why);
+  }
+  const { gpu } = fakeGpu(t, { refuse: () => true });
+  const r = await boot(null, { adapter: await gpu.requestAdapter(), texMax: 48 });
+  t.after(() => { try { r.renderer.dispose(); } catch (_) { /* fake GL */ } });
+  assert.equal(r.renderer.backend.isWebGLBackend, true, "every ask refused: WebGL2");
+  assert.equal(r.forceWebGL, true);
+  assert.ok(r.ownGL, "on TLX's own opaque context");
+});
+
+test("#16427: an init superseded during or after the device request destroys the device", async (t) => {
+  for (const abortAt of [2, 3]) {   // 2: just after the device; 3: just after renderer.init()
+    const { log, gpu } = fakeGpu(t);
+    await assert.rejects(boot("0", { adapter: await gpu.requestAdapter(), abortAt }), /superseded/);
+    assert.ok(log.destroyed >= 1, "abort at check " + abortAt);
+  }
+});
+
+// ── 2c. a warm probe is drawn, not only compiled (#16427) ────────────────────────────────────────────────────────
+test("#16427: the real three draws each probe once, alone, under a 1x1 scissor, and can compile it again after", async (t) => {
+  const fg = makeFakeGL(64, 64);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
+  t.after(() => { try { renderer.dispose(); } catch (_) { /* fake GL */ } });
+  await renderer.init();
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), target = new THREE.RenderTarget(8, 8);
+  camera.position.set(0, 0, 5); camera.updateMatrixWorld();
+  const geo = () => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(18), 3)); return g; };
+  scene.add(new THREE.Mesh(geo(), new THREE.MeshBasicNodeMaterial()));
+  const h = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
+  const seen = [], direct = renderer.renderObject.bind(renderer);
+  renderer.renderObject = (o, ...a) => { seen.push(o); return direct(o, ...a); };
+  const idle = geo(), lone = geo(), mat = new THREE.MeshBasicNodeMaterial();
+  idle.setDrawRange(0, 0);   // a stream between uploads: it must still draw
+  renderer.setRenderTarget(target);
+  await h.compileWarmProbe(idle, mat, 1, true); await h.compileWarmProbe(idle, mat, -1, true); await h.compileWarmProbe(lone, mat);
+  seen.length = 0;
+  const gl = () => (fg.counts.drawArrays || 0) + (fg.counts.drawElements || 0), g0 = gl();
+  assert.equal(h.drawWarmProbes(target), 2);
+  assert.deepEqual(seen.map((o) => [o.geometry === idle, o.scale.x]), [[true, 1], [true, -1]], "the two asked for; not the world, nor a probe that is only compiled");
+  assert.equal(gl() - g0, 2, "real GL draws");
+  assert.deepEqual([scene.children.length, camera.layers.mask, target.scissorTest, idle.drawRange.count, renderer.autoClear], [1, 1, false, 0, true], "state restored");
+  seen.length = 0;
+  await h.compileWarmProbe(idle, mat, 1, true);   // the next race: another context may need a new program
+  assert.equal(seen.length, 1, "a probe already drawn still compiles");
+});
+
 // ── 3b. a failed pipeline's shader report (#16190) ───────────────────────────────────────────────
 // Chrome left getCompilationInfo() open after a failed pipeline. three awaits it inside the promise compileAsync waits
 // on, so the shader warm, and the next race behind it, never ended. The real vendored backend, booted by bootRenderer.
@@ -141,6 +243,7 @@ test("a compilation info that never settles does not hold a failed pipeline's bu
   await new AsyncFunction("THREE", "canvas", "Log", "TLXUtil", `"use strict";
     let forceWebGL = false, _gpuErrors = 0, _gpuFirstError = null, _presentN = 0, _gpuErrLastPresent = -1, _gpuErrFrames = 0;
     const _glPin = null, _latchWebKitGL = () => {}, checkInit = () => {}, _tier = { lite: false }, isMobile = false, isWebKit = false, _adapterTexMax = 0;
+    let _bootAdapter = null;
     const pumpAnimation = () => null, disposeKeepingContext = () => {}, installMappedShim = () => {}, _softAdapter = false, _headless = false, labOn = () => false;
     ${BOOT}
     return renderer;`)({ ...THREE, WebGPURenderer: Renderer }, makeFakeGL(64, 64).canvas, { ...globalThis.Log, warn: (ns, m) => warned.push(m) }, { isWebGPU: () => true });

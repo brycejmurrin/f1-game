@@ -191,7 +191,7 @@ test("post SSR diagnostics agree with uploaded road/car gates and required camer
 
 // #7504 (hunt #7437 row 19): create()'s checkInit() ran inside the adapter-sniff try, whose catch swallowed a
 // superseded init's throw. The REAL sniff block runs over a stub navigator.gpu.
-const FROM = "      let _gpuAdapterOk = false;\n";
+const FROM = "      let _gpuAdapterOk = false, _bootAdapter = null;";
 const TO = "      checkInit();   // outside the try";
 function sniffBlock() {
   const a = tlx.indexOf(FROM), b = tlx.indexOf(TO, a);
@@ -202,9 +202,9 @@ function sniffBlock() {
 async function runSniff({ superseded }) {
   const navigator = { gpu: { requestAdapter: async () => ({ info: { isFallbackAdapter: true }, limits: null }) } };
   const fn = new Function("navigator", "opts", "_phoneHw", "PostCommon", "checkInit", `"use strict";
-    return (async () => { let _softAdapter = false, _adapterTexMax = 0;   // tlx.js declares both above the sniff (#7804)
+    return (async () => { let _softAdapter = false, _adapterTexMax = 0; const isMobile = false, isWebKit = false;   // tlx.js declares them above the sniff (#7804)
 ${sniffBlock()}
-    return { _softAdapter, _gpuAdapterOk }; })();`);
+    return { _softAdapter, _gpuAdapterOk, kept: !!_bootAdapter }; })();`);
   const checkInit = () => { if (superseded) throw new Error("init superseded"); };
   return fn(navigator, {}, false, { isSoftwareRenderer: () => false }, checkInit);
 }
@@ -212,7 +212,8 @@ ${sniffBlock()}
 test("row 19: a superseded init's checkInit throw rejects the create instead of being swallowed by the sniff catch", async () => {
   await assert.rejects(runSniff({ superseded: true }), /init superseded/);
   const live = await runSniff({ superseded: false });
-  assert.deepEqual(live, { _softAdapter: true, _gpuAdapterOk: true }, "control: a live init keeps the sniff's verdict");
+  assert.deepEqual(live, { _softAdapter: true, _gpuAdapterOk: true, kept: true },
+    "control: a live init keeps the sniff's verdict, and its adapter for bootRenderer's one device (#16427)");
   const tryBody = sniffBlock().slice(0, sniffBlock().indexOf("} catch (_) { _softAdapter = false;"));
   assert.doesNotMatch(tryBody, /checkInit\(\)/, "no checkInit inside the sniff try");
 });

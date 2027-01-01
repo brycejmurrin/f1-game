@@ -1967,6 +1967,8 @@
     "tests/unit/tlx-cull-shadow-pack.test.mjs",
     "tests/unit/tlx-debug.test.mjs",
     "tests/unit/tlx-fail-scope.test.mjs",
+    "// #16441: real tlx.js draw() bytes per call on the fake-GPU rig; one extra array per draw fails the ceiling of 64.",
+    "tests/unit/tlx-frame-alloc.test.mjs",
     "// A·W50 #3673: the fx warm indexes the driving-line probe like the race (three keys a pipeline on the index) and warms the per-record blob on both windings: 0 sync first-race pipelines.",
     "tests/unit/tlx-fx-warm.test.mjs",
     "tests/unit/tlx-gfx-feature.test.mjs",
