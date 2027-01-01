@@ -9,6 +9,8 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { netStubG } from "../helpers/fake-g.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-rel-energy.js"), "utf8");
 const HUD_CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
@@ -142,6 +144,66 @@ test("once-per-lap engineer gate: the real RaceRadio calls a LOW rival once per 
   step(0.1, 300);
   assert.equal(G.player.lap, 2);
   assert.ok(offers().some((e) => e.t >= lap2At), "a new lap reopens the gate: " + JSON.stringify(offers()));
+});
+
+// The real NetPlay beside the real panel: car 0 is this phone's, car 1 the friend's, car 2 an AI 60 m ahead.
+function panel() {
+  const dom = makeDom();
+  const ctx = vm.createContext({ console, performance });
+  seedLog(ctx); withI18n(ctx);
+  ctx.document = dom.document; loadDom(ctx);
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/race/car-fields.js", "js/net/interp.js", "js/net/snapshot.js", "js/net/wire-schema.js",
+    "js/net/spectate.js", "js/net/session.js", "js/net/quali-wire.js", "js/net/strategy-wire.js", "js/net/netplay.js",
+    "js/ui/hud-layout-pack.js", "js/ui/hud-rel-energy.js", "js/ui/hud-relative.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  const root = dom.byId("hud-rel");
+  const deps = netStubG(3, 0);
+  const [me, friend, ai] = deps.cars;
+  me.s = 1000; friend.s = 3000; ai.s = 1060;
+  for (const c of deps.cars) Object.assign(c, { prog: c.s, energy: 1, speed: 60 });
+  const net = vm.runInContext("NetPlay", ctx).create(deps);
+  const R = vm.runInContext("HudRelative", ctx);
+  const G = { cars: deps.cars, track: deps.track, vTop: () => 90, rivalEnergyIntel: "coarse", netPlay: net };
+  const closers = [];
+  const session = { clearHandlers() { return this; }, onSnapshot() { return this; }, onEvent() { return this; },
+    onClose(fn) { closers.push(fn); return this; }, sendEvent: () => true, sendState: () => true, pump: () => true,
+    alive: () => true, lagMs: () => 0, synced: () => true, peerToLocal: (t) => t, localToPeer: (t) => t, stats: () => ({}), close() {} };
+  const row = () => {
+    R.tick(G, me);
+    const el = root.children[1];
+    assert.equal(el.children[1].textContent, ai.code, "the AI car is the row directly ahead");
+    const ers = el.children[2];
+    return { text: ers.textContent, state: ers.getAttribute("data-energy"), label: el.getAttribute("aria-label") };
+  };
+  return { net, session, deps, ai, row };
+}
+
+test("a guest sees no battery mark for the host's AI car; a solo race and the host still do (#16476 m1)", () => {
+  const { net, session, deps, ai, row } = panel();
+  const marked = row();
+  assert.equal(marked.text, "F", "solo: this phone runs the AI car, so it knows the battery");
+  assert.equal(marked.state, "full");
+
+  assert.equal(net.start({ role: "guest", session }).ok, true);
+  assert.equal(net.owns(ai), true, "precondition: the host drives the AI car");
+  const guest = row();
+  assert.equal(guest.text, "", "the host never sends the level: the starting value is not a reading");
+  assert.equal(guest.state, null);
+  assert.notEqual(guest.label, marked.label, "nor is it spoken");
+
+  // Past STALE_MS of silence the local AI covers the car, still from the starting value.
+  for (const t of [10_000, 13_000]) { deps.netNow = t; net.tick(t); }
+  assert.equal(net.owns(ai), false, "precondition: the host went quiet");
+  ai.s = 1060;
+  assert.equal(row().text, "", "a silence does not teach this phone the battery");
+
+  net.stop();
+  assert.equal(row().text, "F", "back to a race of this phone's own");
+  assert.equal(net.start({ role: "host", session }).ok, true);
+  assert.equal(row().text, "F", "the host runs the AI cars");
+  net.stop();
 });
 
 test("colour-vision CSS: shaped letter fallback on RELATIVE energy cells", () => {

@@ -127,7 +127,9 @@ const HudRelative = (function () {
     select(cars, player, track.total, rows);
     const energyMode = typeof HudRelEnergy !== "undefined" && G.rivalEnergyIntel != null
       ? HudRelEnergy.cleanMode(G.rivalEnergyIntel) : "coarse";
-    const paintEnergy = energyMode !== "off" && typeof HudRelEnergy !== "undefined";
+    // The host never sends a battery level: on any other phone in a friend race car.energy is only the starting value (#16476).
+    const np = G.netPlay, unknown = !!np?.active?.() && np.role() !== "host";
+    const paintEnergy = energyMode !== "off" && !unknown && typeof HudRelEnergy !== "undefined";
     const vFloor = Math.max(player.speed || 0, (G.vTop ? G.vTop() : PaceMath.V_FALLBACK) * 0.26);
     const nearest = compact();
     for (let i = 0; i < ROWS; i++) {
