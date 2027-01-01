@@ -71,11 +71,26 @@ test("DEFAULT on a day circuit takes the pack's day environment, exactly like an
   assert.deepEqual(bare, plain(await run({ env: { "*|default": ENV_WILD, "testtrack|default": ENV_EXACT }, palette: PAL })), "a |default key is never read");
 });
 
-test("an exact <track>|<tod> key overrides the wildcard, sky included (it is that circuit's measurement)", async () => {
-  const exact = { ...ENV_EXACT, skyZenith: [0.9, 0.1, 0.1], skyHorizon: [0.8, 0.2, 0.2] };
-  const G = JSON.parse(JSON.stringify(await run({ env: { "*|day": ENV_WILD, "testtrack|day": exact }, palette: PAL }).then((g) => ({ f: g.frame, s: g.frameSky }))));
-  assert.deepEqual([G.f.ambientSky, G.f.ambientGround, G.s.zenith, G.s.horizon],
-    [exact.ambientSky, exact.ambientGround, exact.skyZenith, exact.skyHorizon]);
+test("DEFAULT fills in what the palette did not author from the resolved day key", async () => {
+  const { ambientSky, ambientGround, ...noAmbient } = PAL;
+  const bare = await run({ env: {}, palette: noAmbient });
+  const wild = await run({ env: { "*|day": ENV_WILD }, palette: noAmbient });
+  assert.notDeepEqual(bare.frame.ambientSky, ENV_WILD.ambientSky);
+  assert.notDeepEqual(wild.frame.ambientSky, bare.frame.ambientSky, "the pack should supply ambientSky when the palette has none");
+  assert.notDeepEqual(wild.frame.ambientGround, bare.frame.ambientGround, "the pack should supply ambientGround when the palette has none");
+  assert.deepEqual(JSON.parse(JSON.stringify(wild.frame.ambientGround)), ENV_WILD.ambientGround);
+});
+
+test("on DEFAULT an exact <track>|day key overrides the wildcard, sky included (it is that circuit's measurement)", async () => {
+  const bare = await run({ env: {}, palette: PAL });
+  const key = { ...ENV_EXACT, skyZenith: [0.9, 0.1, 0.1], skyHorizon: [0.8, 0.2, 0.2] };
+  const exact = await run({ env: { "*|day": ENV_WILD, "testtrack|day": key }, palette: PAL });
+  assert.notDeepEqual(exact.frame.ambientSky, bare.frame.ambientSky, "the exact key did not override");
+  assert.notDeepEqual(exact.frame.ambientGround, bare.frame.ambientGround, "the exact key did not override");
+  assert.deepEqual([exact.frame.ambientSky, exact.frame.ambientGround], [ENV_EXACT.ambientSky, ENV_EXACT.ambientGround]);
+  assert.deepEqual(exact.frameSky.zenith, [0.9, 0.1, 0.1]);
+  assert.deepEqual(exact.frameSky.horizon, [0.8, 0.2, 0.2]);
+  assert.notDeepEqual(bare.frameSky.zenith, exact.frameSky.zenith, "fixture: the key must change something");
 });
 
 test("on an explicit time of day the wildcard still replaces the formula base (nothing was authored there)", async () => {
