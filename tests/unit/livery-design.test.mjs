@@ -490,6 +490,8 @@ test("car-area tabs: every control in exactly one area, advanced rows reachable,
   list.onkeydown({ key: "ArrowRight", preventDefault() {} });
   assert.equal(scrollRoot.scrollTop, 0, "keyboard area changes also start at the top");
   assert.equal(tabs[(at + 1) % tabs.length].getAttribute("aria-selected"), "true");
+  list.onkeydown({ key: "Home", altKey: true, preventDefault() { assert.fail("swallowed Alt+Home"); } });
+  assert.equal(tabs[(at + 1) % tabs.length].getAttribute("aria-selected"), "true");
   list.onkeydown({ key: "Home", preventDefault() {} });
   assert.equal(tabs[0].getAttribute("aria-selected"), "true");
 });

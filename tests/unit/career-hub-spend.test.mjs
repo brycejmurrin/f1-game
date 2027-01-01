@@ -25,6 +25,7 @@ import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+import { careerRecord } from "../helpers/real-career.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 import { createRequire } from "node:module";
@@ -81,7 +82,7 @@ function careerStub(career, state) {
                { key: "ambitious", name: "PROMISE MORE", delta: -3 }],
     calls: [], free: false,
     slots: () => [{ flavour: "driver", i: 0, used: true, live: true }], slot: () => ({ flavour: "driver", i: 0 }),
-    usedCount: () => 1,
+    usedCount: () => 1, ...careerRecord,
     active: () => true, data: () => career, load: () => career, state: () => state,
     conflicted: () => false, seasonDone: () => false,
     grant: (n) => { C.calls.push(["grant", n]); },
@@ -355,6 +356,12 @@ test("#5046 MY TEAM SAVE: ß widens before the cap, an emoji is never halved", (
   assert.equal(saved().name, "a".repeat(21) + "🏎");
 });
 
+test("#16287 T3: the MY TEAM preview line names the code once when the driver and team codes match", () => {
+  const line = (stored) => { const { ct, $ } = customTeamDialog(stored); ct.openCustomize(); return $("cz-pvtext").textContent; };
+  assert.equal(line(null), "#99 YOU");
+  assert.equal(line({ name: "Import", short: "XYZ", drivers: [{ name: "One", code: "ABC", num: 99 }] }), "#99 ABC · XYZ");
+});
+
 /* ── #5657: a refused career write keeps the screen and applies nothing ── */
 
 test("#5657 SIGN CONTRACT refused by storage: the sheet stays, the hub does not open, the player is told", () => {
@@ -385,7 +392,7 @@ test("#5657 SIGN CONTRACT on a changed offer still says the offer changed", () =
 });
 
 function refusingCareer() {
-  return { inCareer: () => true, data: () => ({ flavour: "myteam" }), identityValue: (k, d) => d, setIdentityValue: () => false };
+  return { inCareer: () => true, data: () => ({ flavour: "myteam" }), identityValue: (k, d) => d, setIdentityValues: () => false };
 }
 
 test("#5657 MY TEAM SAVE refused by the career: the dialog stays open and nothing is applied", () => {
@@ -398,16 +405,20 @@ test("#5657 MY TEAM SAVE refused by the career: the dialog stays open and nothin
   assert.deepEqual(said, ["TEAM NOT SAVED"]);
 });
 
-test("#5657 CLEAR LOGO refused by the career: the logo is not cleared on the car", () => {
+test("#5657 CLEAR LOGO refused by the career: SAVE keeps the dialog, and BACK puts the stored logo back on the car", () => {
   const logos = [], said = [];
-  const { ct, $ } = customTeamDialog(null, {
-    sandbox: { Career: refusingCareer(), LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
+  const { ct, $, els } = customTeamDialog(null, {
+    sandbox: { Career: { ...refusingCareer(), identityValue: (k, d) => (k === "customLogo" ? "STORED" : d) },
+      LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
     announce: (m) => said.push(m) });
   ct.openCustomize();
   logos.length = 0;
   $("cz-logo-clear").onclick();
-  assert.deepEqual(logos, [], "applyCustomLogo must not run for an edit the save refused");
+  $("cz-save").onclick();
   assert.deepEqual(said, ["TEAM NOT SAVED"]);
+  assert.equal(els.customize.hidden, false, "the dialog keeps the edit");
+  $("cz-cancel").onclick();
+  assert.deepEqual(logos.at(-1), ["custom", "STORED"]);
 });
 
 /* ── #16433: the editor refuses the codes and numbers NEW CAREER refuses ── */
@@ -479,7 +490,7 @@ function myTeamCareer() {
   return {
     inCareer: () => true, data: () => ({ flavour: "myteam" }),
     identityValue: (k, d) => (k === "customTeam" && saved ? saved : d),
-    setIdentityValue: (k, v) => { saved = v; ++rev; for (const fn of listeners) fn(); return true; },
+    setIdentityValues: (v) => { saved = v.customTeam; ++rev; for (const fn of listeners) fn(); return true; },
     onIdentityChange: (fn) => listeners.push(fn), identityRevision: () => rev,
   };
 }
@@ -642,12 +653,13 @@ function liveryTexStub() {
   };
 }
 
-function ctDialog(stored) {
+function ctDialog(stored, extra = {}) {
   const dom = makeDom({ tagFor: (id) => (/^cz-/.test(id) && !/-none$|-up$|-clear$|-save$|-cancel$/.test(id) ? "input" : "div") });
   const sb = {
     Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseInt, isFinite,
     Log: { info() {}, warn() {}, debug() {}, error() {} },
     document: dom.document, setTimeout: () => 0, clearTimeout() {},
+    ...extra,
     GameAudio: { uiTick() {}, uiSelect() {} },
   };
   sb.window = sb;
@@ -699,6 +711,77 @@ function uploadEmblem(h) {
   };
   $("cz-logofile").dispatchEvent({ type: "change", target: { files: [{}], value: "" } });
 }
+
+const EMB = "data:image/png;base64,EMB";
+test("#16436 m1: CLEAR or UPLOAD, then BACK, leaves the stored logo alone, on the car too", () => {
+  for (const edit of ["clear", "upload"]) {
+    const h = ctDialog(TEAM("Ours", {}));
+    h.store.set("customLogo", "STORED");
+    h.ct.openCustomize();
+    if (edit === "clear") h.$("cz-logo-clear").onclick(); else uploadEmblem(h);
+    assert.equal(h.sb.LiveryTex.logos.custom, edit === "clear" ? undefined : EMB, edit + " shows in the preview");
+    assert.equal(h.store.get("customLogo", null), "STORED", edit + " writes nothing before SAVE");
+    h.$("cz-cancel").onclick();
+    assert.equal(h.store.get("customLogo", null), "STORED", edit + " then BACK");
+    assert.equal(h.sb.LiveryTex.logos.custom, "STORED", edit + " then BACK: the car wears the stored logo");
+    h.ct.openCustomize(); h.$("cz-save").onclick();
+    assert.equal(h.store.get("customLogo", null), "STORED", "a later SAVE does not replay the dropped edit");
+  }
+});
+
+test("#16436 m1: SAVE keeps a cleared and an uploaded logo", () => {
+  for (const [edit, want] of [["clear", null], ["upload", EMB]]) {
+    const h = ctDialog(TEAM("Ours", {}));
+    h.store.set("customLogo", "STORED");
+    h.ct.openCustomize();
+    if (edit === "clear") h.$("cz-logo-clear").onclick(); else uploadEmblem(h);
+    h.$("cz-save").onclick();
+    assert.equal(h.store.get("customLogo", null), want, edit);
+    assert.equal(h.sb.LiveryTex.logos.custom, want ?? undefined, edit + ": the car matches the save");
+    assert.equal(h.els.customize.hidden, true);
+  }
+});
+
+test("#16433 a SAVE refused for its driver code keeps the unsaved logo, and the corrected SAVE writes both", () => {
+  const h = ctDialog(TEAM("Ours", {}), { DriverRatings: { BASE: { VER: [] }, HIRES: {} }, Career: { inCareer: () => false, freeAgents: () => [] } });
+  h.store.set("customLogo", "STORED");
+  h.ct.openCustomize(); uploadEmblem(h);
+  const team = JSON.stringify(h.store.get("customTeam", null)), code = h.$("cz-code");
+  code.value = "VER"; h.$("cz-save").onclick();
+  assert.equal(h.els.customize.hidden, false);
+  assert.equal(h.store.get("customLogo", null), "STORED", "a refusal writes no logo");
+  assert.equal(JSON.stringify(h.store.get("customTeam", null)), team, "nor a team");
+  assert.equal(h.sb.LiveryTex.logos.custom, EMB, "the preview still wears the edit");
+  code.value = "ZZQ"; h.$("cz-save").onclick();
+  assert.equal(h.els.customize.hidden, true);
+  assert.equal(h.store.get("customLogo", null), EMB);
+  assert.equal(h.store.get("customTeam", null).drivers[0].code, "ZZQ");
+});
+
+test("#16436 m1: a race start that hides the dialog drops the unsaved logo from the car", () => {
+  const seen = [];
+  const h = ctDialog(TEAM("Ours", {}), { MutationObserver: class { constructor(cb) { this.cb = cb; } observe(el) { seen.push({ el, cb: this.cb }); } } });
+  h.store.set("customLogo", "STORED");
+  h.ct.openCustomize(); uploadEmblem(h);
+  h.els.customize.hidden = true;
+  for (const o of seen) if (o.el === h.els.customize) o.cb();
+  assert.equal(h.sb.LiveryTex.logos.custom, "STORED");
+  assert.equal(h.store.get("customLogo", null), "STORED");
+});
+
+test("#16436 m1: an upload still decoding when BACK is pressed never lands", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.store.set("customLogo", "STORED");
+  h.ct.openCustomize();
+  let reader;
+  h.sb.FileReader = class { constructor() { reader = this; } readAsDataURL() { this.result = "data:x"; } };
+  h.sb.Image = class { set src(_) { this.width = 64; this.height = 64; this.onload(); } };
+  h.$("cz-logofile").dispatchEvent({ type: "change", target: { files: [{}], value: "" } });
+  h.$("cz-cancel").onclick();
+  reader.onload();
+  assert.equal(h.store.get("customLogo", null), "STORED");
+  assert.equal(h.sb.LiveryTex.logos.custom, undefined, "the late decode reaches no car");
+});
 
 test("#13012 m1 a normal emblem file still yields a PNG data URL at most 384 px on its long side", () => {
   const h = ctDialog(TEAM("Ours", {}));

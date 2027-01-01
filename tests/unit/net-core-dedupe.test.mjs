@@ -118,3 +118,53 @@ test("#7928 m7c: NetBytes.randomBytes (CSPRNG, else Math.random) is PhonePadCode
   assert.equal(bare.NetBytes.bytesToHexLower(bare.NetBytes.hexToBytes(id)), id, "lowercase hex, every digit kept");
   assert.equal(bare.NetBytes.randomBytes(7).length, 7);
 });
+
+// #16336: which private-relay URLs are safe is ONE rule (NetBytes.relayUrl). Driven through the public doors of both
+// callers, so this table passed unchanged when each file still had its own copy. null = refused.
+const RELAY_INPUTS = [
+  ["https://relay.test", "https://relay.test"],
+  ["https://relay.test/", "https://relay.test"],
+  ["https://relay.test/base///", "https://relay.test/base"],
+  ["https://relay.test:8443/a/b", "https://relay.test:8443/a/b"],
+  ["HTTPS://RELAY.TEST/Base", "https://relay.test/Base"],
+  ["http://localhost:8787/", "http://localhost:8787"],
+  ["http://127.0.0.1:8787", "http://127.0.0.1:8787"],
+  ["http://[::1]:8787/x/", "http://[::1]:8787/x"],
+  ["http://2130706433/", "http://127.0.0.1"],   // URL() normalises the integer form to loopback
+  ["http://relay.test", null],
+  ["http://192.168.1.10:8787", null],
+  ["http://localhost.evil.test", null],
+  ["http://127.0.0.2", null],
+  ["https://user@relay.test", null],
+  ["https://user:pw@relay.test", null],
+  ["https://relay.test/?q=1", null],
+  ["https://relay.test/#frag", null],
+  ["ws://localhost:8787", null],
+  ["wss://relay.test", null],
+  ["javascript:alert(1)", null],
+  ["relay.test/no-scheme", null],
+];
+function relayDoors() {
+  const saved = new Map();
+  const ctx = vm.createContext({ Object, Uint8Array, btoa, atob, String, Array, Math, JSON, Number, isFinite, URL, TextEncoder, TextDecoder,
+    localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)), removeItem: (k) => saved.delete(k) } });
+  for (const f of ["js/net/bytes.js", "js/net/rendezvous.js", "js/input/phone-pad-codec.js"]) run(ctx, f);
+  return { rdv: ctx.NetRendezvous, codec: ctx.PhonePadCodec, saved };
+}
+for (const [input, want] of RELAY_INPUTS) {
+  test(`#16336 relay URL ${input} → ${want || "refused"} at every door`, () => {
+    const { rdv, codec, saved } = relayDoors();
+    const page = "https://game.test/index.html";
+    const link = () => codec.padUrl("ABC234", page, input);
+    if (want) assert.equal(link(), "https://game.test/controller.html#pad=ABC234&relay=" + encodeURIComponent(want), "the QR link");
+    else assert.throws(link, /Invalid private pairing relay URL/, "the QR link");
+    const scanned = codec.pairingFromUrl("https://game.test/controller.html#pad=ABC234&relay=" + encodeURIComponent(input));
+    assert.deepEqual({ ...scanned }, { code: "ABC234", relay: want, invalid: !want }, "the scanned link");
+    assert.equal(rdv._test.setUrl(input), !!want, "the saved setting");
+    assert.equal(saved.get("apex26.rendezvous") ?? null, want, "the value written");
+    saved.set("apex26.rendezvous", input);
+    assert.equal(rdv.baseUrl(), want, "a value already in storage");
+    assert.equal(rdv.setSessionUrl(input), !!want, "the relay for this page only");
+    if (want) assert.equal(rdv.baseUrl(), want, "the relay this page then uses");
+  });
+}

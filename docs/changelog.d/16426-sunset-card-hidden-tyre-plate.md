@@ -1,0 +1,1 @@
+Fixed: the loading card says SUNSET → NIGHT when you picked it, not DUSK. On a phone, a tyre plate that is hidden no longer holds a gap in the HUD. The season race settings say WEEKEND · QUALIFYING FIRST whenever the full weekend is what you set up.

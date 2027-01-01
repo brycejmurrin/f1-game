@@ -452,7 +452,9 @@ const HudFit = (function () {
     // THE LIMITS-LEFT RESTACK IS DECIDED ONCE PER INPUT (#2797). Each full fit un-stacked TYRES (A), read
     // the panel and re-stacked it (B): root writes that restyled the whole document every ~3 s for a still
     // layout. The outcome is a function of what is read here in the stacked state, so the same read replays it.
-    const tyreFree = phone && tyreEl && !tyreEl.hidden && !tyreEl.hasAttribute?.("data-hl-user");
+    // A plate css/ hides (touch cockpit, TIMING / COMPACT, its switch) has no box and takes no room (#16426 m2).
+    const tyreR = phone && tyreEl && !tyreEl.hidden && !tyreEl.hasAttribute?.("data-hl-user") ? tyreEl.getBoundingClientRect() : null;
+    const tyreFree = !!(tyreR && tyreR.width && tyreR.height);
     const gmEl = document.getElementById("game-metrics");
     // THE PANEL ALSO CLEARS A HAND-PLACED MAP (#15782): mmR is null for that map, so leftBot, which places TYRES and
     // LIMITS, never sees it; its painted bottom joins --hud-left-px alone. Only a map in the panel's upper-left column counts,
@@ -1267,6 +1269,8 @@ function fitHud() {
   // The developer panel's state too: its max-height caps --hud-left-px (#15782), and it mounts and resizes on its own.
   const gm = document.getElementById("game-metrics");
   if (gm && !gm.hidden) dockSig += "." + gm.dataset.size + gm.dataset.pos + (gm.style?.width || "");
+  // TIMING / COMPACT paint the tyre plate for a pit cue alone (css/hud.css): its return re-fits at once.
+  if (els.tyre?.dataset?.pit && /(?:^|\s)hud-met-(?:timing|compact)(?=\s|$)/.test(bodyKey())) dockSig += ".pit";
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;

@@ -363,7 +363,7 @@ function fittedLivery(t) {
 // always shown: #1 Norris is the reigning champion, not a missing value, and an
 // `n > 1` rule applied to everyone would have quietly hidden it.
 function driverLabel(d, placeholderNum) {
-  const last = d.name.split(" ").pop();
+  const last = d.name === "Your Name" ? d.name : d.name.split(" ").pop();
   return (placeholderNum && !(d.num > 1)) ? last : "#" + d.num + " " + last;
 }
 

@@ -1,0 +1,1 @@
+Fixed: Music no longer starts in a background browser tab when Spotify handoff fails; the built-in playlist waits until you return to the game tab unless you turn music off or stop it first (#16312).

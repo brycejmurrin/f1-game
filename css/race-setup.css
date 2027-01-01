@@ -831,16 +831,12 @@
    the same pill buttons instead of a colour well + NONE. Exactly one is active. */
 .cz-finish { display: flex; gap: 6px; flex: none; }
 .cz-finish .cz-liv-none { min-width: max(52px, var(--tap-min)); }
-/* Columns of rows once the sheet is wide, so all fifteen fit without the dialog
-   becoming a long scroll. auto-fill rather than a hard two, so the count follows
-   the room the sheet was given — on a landscape phone the sheet is now wide
-   enough for three, which is what finally gets the whole form above the fold
-   (it was 442px of rows in a 271px window). */
+/* Two columns of rows once the sheet is wide, so the fields read in pairs: TEAM | SHORT, PRIMARY | ACCENT,
+   NAME | CODE. An auto-fill count fitted three and left ACCENT alone on its own row (#16287). */
 #customize .sheet[data-shape="wide"] #cz-body,
 #customize .sheet[data-shape="wide"] #cz-paint-rows {
   display: grid;
-  /* min(...) floor — see #sel-teams above for why a bare px floor overflows */
-  grid-template-columns: repeat(auto-fill, minmax(min(205px, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--pad); align-content: start;
 }
 /* #cz-paint (the <details> now wrapping the paint rows) has to be the grid
@@ -853,14 +849,13 @@
 #customize .sheet[data-shape="wide"] #cz-body .cz-sep,
 #customize .sheet[data-shape="wide"] #cz-body #cz-preview,
 #customize .sheet[data-shape="wide"] #cz-body #cz-paint { grid-column: 1 / -1; }
-/* FINISH holds three pill buttons (GLOSS / SATIN / CHROME) that overflow a 205px auto-fill track onto the label.
+/* FINISH holds three pill buttons (GLOSS / SATIN / CHROME) that can overflow one of the two columns onto the label.
    Scoped above short landscape so phone layout stays untouched (#16012 row 10). */
 @media (min-height: 501px) {
   #customize .sheet[data-shape="wide"] #cz-paint-rows > .cz-row:has(.cz-finish) { grid-column: 1 / -1; }
 }
-/* #14213 (archive#117 f29): SHORT LANDSCAPE — TWO FIXED COLUMNS. At 852x393 the auto-fill grid
-   above fitted three 205px tracks, so ACCENT sat alone on its row beside ~300px of empty space.
-   Two columns (TEAM | DRIVER pairs). #15753: the controls paint 44px on touch (--tap-floor44; the
+/* #14213 (archive#117 f29): SHORT LANDSCAPE — the same two columns as the wide rule above, pinned here too.
+   #15753: the controls paint 44px on touch (--tap-floor44; the
    --tap-min rung alone painted 24), and the sheet scrolls to the driver fields. */
 @media (orientation: landscape) and (max-height: 500px) {
   #customize #cz-body { --chip-h: max(var(--tap-min), var(--tap-floor44)); }

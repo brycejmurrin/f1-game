@@ -16,21 +16,6 @@ const NetRendezvous = (function () {
   const STORE_KEY = "apex26.rendezvous";
   let sessionUrl;   // QR pairing can select a relay for this document, never another tab/device
 
-  // A private relay is a room-code courier, so its URL is a security boundary:
-  // it receives opaque room ids and encrypted handshake payloads. Keep the
-  // persistent preference under the same policy as QR-provided URLs. In
-  // particular, do not let a stored query/hash or credentials change the
-  // request target, and only permit HTTP for local development.
-  function validRelayUrl(raw) {
-    try {
-      const u = new URL(String(raw));
-      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-      if (u.username || u.password || u.search || u.hash ||
-          !(u.protocol === "https:" || (u.protocol === "http:" && loopback))) return null;
-      return u.href.replace(/\/+$/, "");
-    } catch (e) { return null; }
-  }
-
   const POLL_MS = 1200;             // how often to ask if the other side arrived
   // Guest join of a fake/missing code must fail in the lobby in ~8–15 s (same
   // product target as NetNostr.JOIN_TIMEOUT_MS). Not a worker mapping TTL.
@@ -47,14 +32,14 @@ const NetRendezvous = (function () {
     let raw = "";
     try { raw = (localStorage.getItem(STORE_KEY) || "").trim(); } catch (e) { /* storage blocked (private mode): no saved relay */ }
     if (!raw) return null;
-    return validRelayUrl(raw);
+    return NetBytes.relayUrl(raw);
   }
 
   const usingPrivateRelay = () => !!baseUrl();
 
   function setUrl(url) {
     if (url) {
-      const normalized = validRelayUrl(url);
+      const normalized = NetBytes.relayUrl(url);
       if (!normalized) return false;
       try { localStorage.setItem(STORE_KEY, normalized); return true; }
       catch (e) { return false; }
@@ -70,7 +55,7 @@ const NetRendezvous = (function () {
   // null selects public signalling; undefined restores the saved preference.
   function setSessionUrl(url) {
     if (url == null) { sessionUrl = url === undefined ? undefined : null; return true; }
-    const normalized = validRelayUrl(url);
+    const normalized = NetBytes.relayUrl(url);
     if (!normalized) return false;
     sessionUrl = normalized;
     return true;

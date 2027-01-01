@@ -2301,10 +2301,8 @@ window.SpotifyMusic = (function () {
     playerTabs.forEach((key, index) => {
       on("sp-tab-" + key, "click", () => selectPlayerTab(key));
       on("sp-tab-" + key, "keydown", (event) => {
-        const count = playerTabs.length;
-        const target = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
-          Home: 0, End: count - 1 }[event.key];
-        if (!Number.isInteger(target)) return;
+        const target = Dom.rovingStep(event, index, playerTabs.length);
+        if (target === null) return;
         event.preventDefault();
         event.stopPropagation();
         el("sp-tab-" + playerTabs[target])?.focus?.();

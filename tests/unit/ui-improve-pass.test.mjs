@@ -740,8 +740,8 @@ test("garage categories implement one roving tab system", () => {
   assert.match(js, /\.tabIndex\s*=\s*csActiveCat\s*===\s*id\s*\?\s*0\s*:\s*-1/);
   assert.match(js, /setAttribute\(\s*"role"\s*,\s*"tabpanel"\s*\)/);
   assert.match(js, /setAttribute\(\s*"aria-labelledby"\s*,\s*csTabId\(\s*csActiveCat\s*\)\s*\)/);
-  for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"])
-    assert.match(js, new RegExp(`\\.key\\s*===\\s*"${key}"`));
+  // The six keys are pressed at runtime in garage-sheet-round2.test.mjs (#16339).
+  assert.match(js, /function csTabKey\([\s\S]{0,500}?Dom\.rovingStep\(key, at, tabs\.length\)/, "the category tabs step through the shared helper");
 });
 
 test("high-scale settings and Last Race retain useful local width", () => {
@@ -889,11 +889,9 @@ test("generated lighting and camera tabs carry the complete tab contract", () =>
     assert.match(s, /setAttribute\(\s*"aria-selected"/);
     assert.match(s, /\.tabIndex\s*=\s*on\s*\?\s*0\s*:\s*-1/);
   }
-  // Arrow/Home/End roving: lighting keeps its copy; the camera tabs use Dom.rovingStep
-  // (#9550), whose key table dom-pressed-roving.test.mjs drives.
-  for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) {
-    assert.match(lighting, new RegExp(`\\.key\\s*===\\s*"${key}"`));
-  }
+  // Arrow/Home/End roving is pinned at runtime: lighting-tuner-reset-weather.test.mjs (#16339) presses the lighting
+  // tabs' keys, and dom-pressed-roving.test.mjs drives Dom.rovingStep's key table (#9550).
+  assert.match(lighting, /Dom\.rovingStep\(e, index, groups\.length\)/, "the lighting tabs step through the shared helper");
   assert.match(lighting, /setAttribute\(\s*"role"\s*,\s*"tabpanel"\s*\)/);
   assert.match(lighting, /setAttribute\(\s*"aria-labelledby"/);
   assert.match(lighting, /\.hidden\s*=\s*!on\b/);

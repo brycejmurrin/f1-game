@@ -17,7 +17,7 @@ const sheet = read('js/garage/setup-sheet.js');
 const plain = v => JSON.parse(JSON.stringify(v));
 
 function dirtyExitFixture(from) {
-  const dom = makeDom(), document = dom.document, saved = new Map(), observers = [];
+  const dom = makeDom(), document = dom.document, saved = new Map(), observers = [], keydowns = [];
   const create = document.createElement, byId = document.getElementById, prepared = new WeakSet();
   const prepare = el => {
     if (prepared.has(el)) return el;
@@ -36,7 +36,7 @@ function dirtyExitFixture(from) {
   const store = { get: (k, d) => k === 'garageTab' ? 'livery' : saved.get(k) ?? d, set: (k, v) => saved.set(k, v) };
   const context = vm.createContext({ document, Log: { info() {}, warn() {} }, setTimeout: () => 0, clearTimeout() {},
     MutationObserver: class { constructor(cb) { this.cb = cb; } observe(el) { observers.push({ el, cb: this.cb }); } },
-    GameStore: { store, rgbToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''), hexToRgb: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) }, addEventListener() {}, removeEventListener() {}, GameAudio: {}, ScrollFade: { refresh() {} },
+    GameStore: { store, rgbToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''), hexToRgb: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) }, addEventListener(type, fn) { if (type === 'keydown') keydowns.push(fn); }, removeEventListener() {}, GameAudio: {}, ScrollFade: { refresh() {} },
     Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: 'aero', floorShape: 'floor' }, FINISH_SURFACE: {} },
     LiveryTex: { NUM_FONT_IDS: ['default'], SPONSOR_PACK_IDS: ['default'], SPINE_LOGO_IDS: ['stripe', 'contours'], FILL_SURFACES: [] },
   });
@@ -91,8 +91,65 @@ function dirtyExitFixture(from) {
     if (!stopped) button.onclick();
     for (const o of observers) if (o.el === dom.byId('carsetup')) o.cb();
   };
-  return { dom, G, ui, createDraft, click, routes, label };
+  // A back swipe reaches the garage as Escape (js/ui/deep-link.js): the editor's claim, else the door.
+  const query = document.querySelector;
+  document.querySelector = sel => sel === '#carsetup .cs-liv-ed-cancel' ? dom.byId('cs-options').querySelector('.cs-liv-ed-cancel') : query(sel);
+  dom.byId('cs-cam-panel').hidden = true;
+  const swipeBack = () => {
+    const e = { key: 'Escape', repeat: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    for (const fn of keydowns) fn(e);
+    if (!e.defaultPrevented && !dom.byId('carsetup').hidden) click('cs-back');
+    return e.defaultPrevented;
+  };
+  const tab = id => dom.byId('cs-tabs').querySelectorAll('button').find(b => b.dataset.csCat === id);
+  return { dom, G, ui, createDraft, click, swipeBack, tab, routes, label };
 }
+
+test('#16436 m2: a back swipe from another tab brings the paint editor forward and asks there', () => {
+  for (const from of ['menu', 'select']) for (const other of ['engine', 'team']) {
+    const h = dirtyExitFixture(from); h.createDraft();
+    const draft = h.G.livDraftOverride, cancel = () => h.dom.byId('cs-options').querySelector('.cs-liv-ed-cancel');
+    h.tab(other).onclick();
+    assert.equal(cancel(), null, other + ': the editor is off screen');
+    h.swipeBack();
+    assert.equal(cancel()?.textContent, 'DISCARD EDITS?', from + '/' + other + ': the question is on the visible editor');
+    assert.equal(h.dom.byId('carsetup').hidden, false);
+    assert.ok(draft); assert.equal(h.ui.livDraft()[1], true, 'the edits are still there');
+    h.swipeBack();
+    assert.equal(h.ui.livDraft()[0], false, 'the second back discards');
+    assert.equal(h.dom.byId('carsetup').hidden, false, 'one level back: still in the garage');
+    assert.deepEqual(h.routes, []);
+  }
+});
+
+test('#16436 m2: BACK and the closing button pressed on another tab show the paint they ask about', () => {
+  for (const id of ['cs-done', 'cs-back']) {
+    const h = dirtyExitFixture('select'); h.createDraft(); h.tab('engine').onclick();
+    h.click(id);
+    assert.equal(h.dom.byId(id).textContent, 'DISCARD EDITS?');
+    assert.ok(h.dom.byId('cs-options').querySelector('.cs-liv-editor'), id + ': the livery tab is forward');
+    assert.equal(h.ui.livDraft()[1], true, 'the edits are still there');
+    h.click(id);
+    assert.equal(h.dom.byId('carsetup').hidden, true); assert.equal(h.G.livDraftOverride, null);
+  }
+});
+
+test('#16436 m2: Photo Studio over the garage keeps its own back swipe, and the paint', () => {
+  for (const tab of ['livery', 'engine']) {
+    const h = dirtyExitFixture('menu'); h.createDraft(); h.tab(tab).onclick();
+    const sheet = h.dom.byId('carsetup');
+    sheet.setAttribute('data-photo-cover', ''); sheet.hidden = true;
+    assert.equal(h.swipeBack(), false, tab + ': the garage leaves the key to the studio');
+    h.swipeBack();
+    assert.equal(h.ui.livDraft()[1], true, tab + ': the edits are still there');
+  }
+});
+
+test('#16436 m2: an unedited draft on another tab still leaves on one back swipe', () => {
+  const h = dirtyExitFixture('menu'); h.createDraft(false); h.tab('engine').onclick();
+  h.swipeBack();
+  assert.equal(h.dom.byId('carsetup').hidden, true);
+});
 
 test('all visible garage exit labels and BACK preserve edited drafts until the confirming tap', () => {
   for (const from of ['menu', 'career', 'vsfriend', 'pit', 'select']) for (const id of ['cs-done', 'cs-back']) {
@@ -778,7 +835,7 @@ test("one Escape with the CAMERA panel open over the paint editor closes the pan
   assert.ok(game.includes("SetupUI.create(G, customLiv, {") && game.includes("SetupCamera.create(G"), "both modules are created by the entry file");
   const panel = { hidden: false }, cancel = { clicks: 0, click() { this.clicks++; } }, listeners = [];
   const c = vm.createContext({
-    $: (id) => (id === "cs-cam-panel" ? panel : null), G: { setupPreviewOn: true }, csLivCreating: true,
+    $: (id) => (id === "cs-cam-panel" ? panel : null), G: { setupPreviewOn: true }, csLivCreating: true, csActiveCat: "livery",
     setupCamPanelOpen: () => !panel.hidden, setSetupCamPanel: (open) => { panel.hidden = !open; },
     document: { querySelector: (sel) => (sel.includes(".cs-liv-ed-cancel") ? cancel : null) },
     window: { addEventListener: (type, fn) => listeners.push(fn) },

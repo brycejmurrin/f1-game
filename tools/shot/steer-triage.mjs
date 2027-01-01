@@ -52,10 +52,12 @@ export function triage(s) {
   } else assume.push("no key held; a key's release ramp (not in the readout) would still win while the pad is quiet");
 
   if (!out && rem.steers) {
-    const engaged = rem.stick != null ? Math.abs(num(rem.stick)) > 0.05 : null;
+    const stickVal = rem.stick != null ? num(rem.stick) : null;
+    const engaged = stickVal != null ? Math.abs(stickVal) > 0.05 : null;
     if (engaged === null) assume.push("phone tilt engagement unknown (tiltZero is not in the readout)");
     if (padActive && engaged === false) assume.push("a quiet phone yields to the deflected pad");
-    else out = { source: "phone", value: rem.stick != null ? num(rem.stick) : null, why: `a paired phone that steers (${rem.stick != null ? "stick" : "roll"}), age ${rem.ageMs ?? "?"} ms` };
+    else if (padActive && engaged === null) assume.push("roll engagement unobservable with a deflected pad: tiltZero is not in the readout; stick wins");
+    else out = { source: "phone", value: stickVal, why: `a paired phone that steers (${stickVal != null ? "stick" : "roll"}), age ${rem.ageMs ?? "?"} ms` };
   }
   if (!out && padActive) out = { source: "pad", value: num(pad.steer), why: "a connected pad with a deflected stick" };
   if (!out) {

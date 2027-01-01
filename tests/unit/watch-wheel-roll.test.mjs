@@ -24,7 +24,9 @@ test("poseArc reads a posed car's bend with the road's sign and size, and re-anc
   const K = (s) => T.curvature(track, s);
   const memo = {};
   let k = 0;
-  const at = (s) => { T.sample(track, s, smp); k = poseArc(memo, s, Math.atan2(smp.t[0], smp.t[2]), k); return k; };
+  // This fixture's road is mirrored against the engine's (its right is (tz, -tx), Tracks.sample's is (-tz, tx)): flip x,
+  // or the sign is blessed backwards, as it was until #16477. The real track pins it in net-ai-heading-vm.test.mjs.
+  const at = (s) => { T.sample(track, s, smp); k = poseArc(memo, s, Math.atan2(-smp.t[0], smp.t[2]), k); return k; };
   // 50 m/s at 60 Hz: 0.83 m a frame, through the left bend (R 60), the straight, then the right bend (R 90).
   const seen = {};
   for (let s = 0; s < 1700; s += 50 / 60) {
@@ -93,6 +95,16 @@ test("the cockpit wheel rolls with a watched puppet's or an AI's bend; the playe
   assert.ok(Math.abs(p - want) < 0.05, `by the bend's Ackermann fraction ${want}, got ${p}`);
   seat.kCur = -LEFT_R60;
   assert.ok(roll(seat) > 0.05, "and right into a right bend");
+
+  // A friend's car posed off the wire (#16477): human, no input here, so its bend too; the local player still not.
+  puppets.clear(); G.netPlay = { owns: (c) => puppets.has(c) };
+  assert.ok(Math.abs(roll(seat)) < 1e-6, "in a friend race the player's own wheel still ignores the bend");
+  puppets.add(seat); G.realRace = { owns: () => false };
+  assert.ok(roll(seat) > 0.05, "a friend's wheels turn right into a right bend");
+  seat.kCur = LEFT_R60;
+  assert.ok(roll(seat) < -0.05, "and left into a left one");
+  seat.kCur = 0;
+  assert.ok(Math.abs(roll(seat)) < 1e-6, "straight on a straight");
 
   // An AI car watched from the cockpit (not human) turns the same way, puppet or not.
   puppets.clear(); seat.human = false; seat.kCur = LEFT_R60;

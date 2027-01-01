@@ -178,10 +178,45 @@
           addFrustum(out, vadd(tc, aTow.u, 29), 7.0, 6.5, 1.2, WIN_WARM, 8, b);
         }
 
-        // Ornate entrance gate portico in front of central body
-        const aGate = anchor(k, 1, 40);
-        addBox(out, vadd(aGate.c, aGate.u, 2.9), [40, 6.2, 3], [0.78, 0.68, 0.50], [aGate.r, aGate.u, aGate.t]);
-        addBox(out, vadd(aGate.c, aGate.u, 7), [42, 2, 3], WIN_WARM, [aGate.r, aGate.u, aGate.t]);
+        // Government House on Azadliq Square. The arcaded front returns
+        // into the existing palace, leaving the first row of civic blocks.
+        const g = anchor(k, 1, 40), axes = [g.r, g.u, g.t];
+        const point = (x, y, z) => vadd(vadd(vadd(g.c, g.r, x), g.u, y), g.t, z);
+        modelGroup("baku-government-arcade", {
+          center: point(-0.2, 13.8, 0), size: [10, 29, 32], basis: axes,
+        }, (stage) => {
+          const ashlar = [0.82, 0.69, 0.50], pale = [0.92, 0.81, 0.62];
+          const box = (x, y, z, w, h, d, c) => addBox(stage, point(x, y, z), [w, h, d], c, axes);
+          // The existing palace plinth carries the rear wall at 2.6 m.
+          box(0.435, 12.355, 0, 3.37, 19.69, 29.6, SAND);
+          for (const side of [-1, 1]) box(-1.36, 1.18, side * 9.78, 1.52, 3.04, 10.84, SAND_DARK);
+          // Reveal the blue-green glass behind the loggia at grazing angles.
+          for (const y of [5.4, 10.6, 15.8, 20.0]) {
+            box(-1.35, y, 0, 0.42, y === 20 ? 2.4 : 3.74, 28.5,
+              y === 10.6 ? [0.36, 0.32, 0.25] : [0.15, 0.24, 0.28]);
+            box(-1.61, y - (y === 20 ? 1.34 : 2.04), 0, 1.26, 0.39, 29.6, ashlar);
+          }
+          for (let i = -4; i <= 4; i++) {
+            const z = 3.56 * i;
+            box(-1.66, 12.34, z, 1.05, 19.7, 0.5, ashlar);
+          }
+          box(-1.5, 22.17, 0, 2.24, 0.65, 30.75, pale);
+          // Two terminal pavilions rise above the projecting cornice.
+          for (const side of [-1, 1]) {
+            const z = side * 12.5;
+            box(0, 23.5, z, 5.17, 2.68, 4.22, ashlar);
+            box(-2.66, 23.62, z, 0.22, 1.55, 2.67, GLASS);
+            box(0, 24.97, z, 5.62, 0.38, 4.71, pale);
+            addPrism(stage, point(0, 25.12, z), [4.58, 1.65, 5.24], [0.29, 0.39, 0.39], [g.t, g.u, g.r]);
+          }
+          box(-2.48, 4.44, 0, 1.5, 9.56, 8.72, ashlar);
+          box(-3.27, 3.23, 0, 0.25, 5.75, 5.25, [0.11, 0.16, 0.18]);
+          for (const sign of [-1, 1]) {
+            box(-3.33, 3.0, 3.02 * sign, 1.44, 6.52, 0.87, pale);
+          }
+          box(-2.87, 9.47, 0, 2.48, 0.55, 9.46, pale);
+          addPrism(stage, point(-2.94, 9.74, 0), [9.25, 2.19, 1.98], ashlar, [g.t, g.u, g.r]);
+        });
 
       }
 
@@ -263,28 +298,32 @@
             const H  = heights[t];
             const tc = vadd(aF.c, aF.r, towerOffs[t]);
 
-            // Main tapered body (dark glass under the LED fire veil)
-            addFrustum(stage, tc, 16, 3.0, H, [0.10, 0.12, 0.22], 8, b);
-
-            // Full-height fire veil stays inside the atomic landmark group.
-            const nBands = 16;
-            for (let band = 0; band < nBands; band++) {
-              const yFr  = (band + 0.5) / nBands;
-              const rAtY = 16 * (1 - yFr) + 3.0 * yFr;
-              const col  = FIRE_BANDS[band % FIRE_BANDS.length];
-              addFrustum(stage, vadd(tc, aF.u, yFr * H - (H / nBands) * 0.45),
-                rAtY * 1.08, rAtY * 0.96, (H / nBands) * 0.84, col, 8, b);
-              if (band % 2 === 0) {
-                const hot = vadd(vadd(tc, aF.u, yFr * H), aF.r, -rAtY * 1.10);
-                addBox(stage, hot, [0.7, (H / nBands) * 0.62, 4.2],
-                  band % 4 ? FLAME_PALE : [1.0, 0.72, 0.28], b);
-              }
+            // Each flame has a leaning shoulder and swept tip. A single
+            // continuous skin replaces the nested shaft and detached crowns.
+            // Shared horizontal seams keep both faces of each band flush.
+            const lean = t === 1 ? -1 : 1;
+            const edge = q => {
+              const radius = 16 + 4.5 * Math.sin(q * Math.PI) - 13 * q * q;
+              const swing = lean * (17 * q * q * q - 5 * Math.sin(q * Math.PI));
+              const foot = vadd(vadd(tc, aF.t, swing), aF.u, q * H);
+              return { radius, swing, foot };
+            };
+            const course = (lo, hi, color) => {
+              const bot = edge(lo), top = edge(hi);
+              const h = H * (hi - lo);
+              const axis = vadd(aF.u, aF.t, (top.swing - bot.swing) / h);
+              addFrustum(stage, bot.foot, bot.radius, top.radius, h, color, 8, [aF.r, axis, aF.t]);
+            };
+            for (let band = 0; band < 10; band++) {
+              const base = band / 10, next = (band + 1) / 10;
+              const split = base + (band % 2 ? 0.71 : 0.79) / 10;
+              const fire = FIRE_BANDS[band % FIRE_BANDS.length];
+              course(base, split, fire);
+              course(split, next, band % 2 ? GLASS : [0.29, 0.42, 0.52]);
             }
-
-            // Flame crown — stacked narrow cones above the LED shaft
-            addCone(stage, vadd(tc, aF.u, H),        3.0, 12, FLAME,      8, b);
-            addCone(stage, vadd(tc, aF.u, H + 12),   2.2,  9, FLAME_PALE, 8, b);
-            addCone(stage, vadd(tc, aF.u, H + 21),   1.2,  6, [1.0, 0.72, 0.28], 8, b);
+            const cap = edge(1);
+            addCone(stage, cap.foot, cap.radius, 27, FLAME_PALE, 8,
+              [aF.r, vadd(aF.u, aF.t, lean * 0.25), aF.t]);
           }
 
           // Uplit ground wash at the Flame Towers base (warm fire spill)
@@ -510,34 +549,66 @@
           // Square stone base platform (buried 0.5m into ground for solid footing)
           addBox(stage, vadd(a.c, a.u, 1.5), [22, 3, 22], SAND_DARK, b);
 
-          // Octagonal base ring flare — wider than drum, creates distinct pediment
-          addFrustum(stage, vadd(a.c, a.u, 3), 11.5, 9.2, 2, [0.55, 0.44, 0.30], 8, b);
-
-          // Main cylindrical drum (the famous tower body)
-          addCyl(stage, vadd(a.c, a.u, 5), 9.2, 28, SAND, 12, b);
-
-          // Stone band window slits — narrow emissive strips along the drum face
-          for (let wl = 0; wl < 4; wl++) {
-            const wy = 5 + 5 + wl * 6;
-            addFrustum(stage, vadd(a.c, a.u, wy), 9.3, 9.3, 1.2, WIN_WARM, 12, b);
+          // The Maiden Tower has an oblong buttress, a cylindrical drum and
+          // narrow openings (UNESCO nomination 958). Offset the drum along
+          // the street so the rounded nose fits inside the original footprint.
+          const drum = vadd(a.c, a.t, -2.3);
+          // Build continuous courses rather than overlaying the drum. Each
+          // course flares to a pale lip, then steps back into a shadow joint.
+          const course = (y, lo, hi, h, col) =>
+            addFrustum(stage, vadd(drum, a.u, y), lo, hi, h, col, 12, b);
+          // Seat the ochre collar in the foot itself, clear of the upper flare.
+          course(3, 8.7, 8.55, 0.8, SAND_LIT);
+          course(3.8, 8.55, 8.25, 1.2, SAND_DARK);
+          course(5, 8.25, 8.25, 6, SAND);
+          for (let row = 0; row < 5; row++) {
+            const y = 11 + row * 4.2;
+            course(y, 8.25, 8.44, 0.28, SAND_DARK);
+            course(y + 0.28, 8.44, 8.25, 0.38, SAND_PAL[3]);
+            course(y + 0.66, 8.25, 8.25, 3.54, row % 2 ? SAND_PAL[1] : SAND);
           }
+          course(32, 8.25, 8.57, 0.6, SAND_DARK);
+          course(32.6, 8.57, 8.05, 0.42, SAND_PAL[3]);
+          addCyl(stage, vadd(drum, a.u, 33.02), 8.05, 1.48, SAND_PAL[1], 12, b);
 
-          // Projecting cornice ring (slightly wider than drum — sits on top at y=33)
-          addFrustum(stage, vadd(a.c, a.u, 33), 10.0, 9.5, 1.5, SAND_LIT, 12, b);
-          // Inward step back (y=34.5..36)
-          addFrustum(stage, vadd(a.c, a.u, 34.5), 9.5, 7.0, 1.5, SAND, 12, b);
+          const nose = vadd(a.c, a.t, 8.75);
+          addBox(stage, vadd(vadd(a.c, a.t, 6.2), a.u, 18), [4, 30.2, 5.1], SAND, b);
+          addFrustum(stage, vadd(nose, a.u, 2.9), 2.25, 2.04, 8, SAND_PAL[2], 8, b);
+          addCyl(stage, vadd(nose, a.u, 10.9), 2.04, 22, SAND_PAL[1], 8, b);
 
-          // Upper tapering section (y=36..42)
-          addFrustum(stage, vadd(a.c, a.u, 36), 7.0, 4.5, 6, SAND_LIT, 12, b);
-
-          // Cone cap — base radius matches upper frustum top (4.5, y=42..49)
-          addCone(stage, vadd(a.c, a.u, 42), 4.5, 7, SAND_LIT, 12, b);
-
-          // Finial: small lit stone block at the very tip (y=49..51)
-          addBox(stage, vadd(a.c, a.u, 49), [2.0, 2.0, 2.0], [0.94, 0.84, 0.64], b);
-
-          // Uplit glow ring at base (ground-level uplit stone look)
-          addFrustum(stage, vadd(a.c, a.u, 3.2), 12.0, 11.5, 0.8, SAND_LIT, 8, b);
+          // Use the dodecagon's facet normals, not its vertices. The dark
+          // recess sits just proud of the 7.97 m apothem, behind its jambs.
+          for (const side of [-3, -1]) {
+            const angle = side * Math.PI / 12;
+            const c = Math.cos(angle), s = Math.sin(angle);
+            const normal = a.r.map((v, i) => c * v + s * a.t[i]);
+            const tangent = a.t.map((v, i) => c * v - s * a.r[i]);
+            const face = [normal, a.u, tangent];
+            const at = (r, y, t = 0) => vadd(vadd(vadd(drum, normal, r), a.u, y), tangent, t);
+            for (let row = 0; row < 4; row++) {
+              if (side !== -1 && row % 2) continue;
+              const y = 13.18 + row * 4.2;
+              addBox(stage, at(7.97, y), [0.22, 2.25, 0.76], DARK, face);
+              for (const t of [-0.5, 0.5])
+                addBox(stage, at(8.07, y, t), [0.42, 2.54, 0.3], SAND_PAL[3], face);
+            }
+            if (side !== -1) continue;
+            // One arched entrance. Rotate the voussoirs around the spring
+            // line and bring the keystone forward to catch the grazing light.
+            addBox(stage, at(7.99, 6.4), [0.34, 2.8, 2.2], DARK2, face);
+            addCyl(stage, at(7.92, 7.8), 1.1, 0.31, DARK2, 12, [tangent, normal, a.u]);
+            for (const t of [-1.35, 1.35])
+              addBox(stage, at(8.18, 6.4, t), [0.65, 2.8, 0.56], SAND_PAL[3], face);
+            for (let i = -3; i <= 3; i++) {
+              const theta = i * Math.PI / 7;
+              const x = Math.sin(theta), y = Math.cos(theta);
+              const radial = a.u.map((v, j) => v * y + tangent[j] * x);
+              const across = tangent.map((v, j) => v * y - a.u[j] * x);
+              addBox(stage, at(8.2, 7.8 + 1.35 * y, 1.35 * x),
+                [i ? 0.69 : 0.9, i ? 0.61 : 0.84, 0.58], i % 2 ? SAND_PAL[1] : SAND_PAL[3],
+                [normal, radial, across]);
+            }
+          }
         }, { required: true });
 
         groundPatch(k, -1, 1, [30, 0.5, 30], [0.20, 0.16, 0.08],

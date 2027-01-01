@@ -265,3 +265,43 @@ test("#16428: every rival lands in one geometry, placed by its slot", () => {
   assert.deepEqual([...new Set(live)].sort(), [1, 3, 9], "a freed mesh leaves the sheet, its replacement joins");
   assert.equal(draw([0, 0, 1]).drawRange.count, 24 + 12, "the same car twice in a pass is drawn twice");
 });
+
+// ── one winding for every plain decal ─────────────────────────────────────
+test("#16428: a right-handed decal draws as its mirror image: same place, normal and facing, the player's winding", () => {
+  const chunks = globalThis.TLXShaders.chunks(THREE, TSL);
+  const fx = globalThis.TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: true, lit: null });
+  const src = new THREE.BufferGeometry();
+  src.setAttribute("position", new THREE.BufferAttribute(new Float32Array([1, 2, 3, 4, 2, 3, 4, 5, 3, 1, 5, 4]), 3));
+  src.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0.6, 0, 0.8, 0.6, 0, 0.8, 0, 0, 1, 0, 0, 1]), 3));
+  src.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+  src.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
+  src.__tlxScope = "circuit";
+  const W = new THREE.Matrix4().makeRotationY(0.7).setPosition(5, 6, 7), M = W.clone().scale(new THREE.Vector3(-1, 1, 1));
+  const freed = [], draw = (m) => ({ ...fx.decalFacing(src, m.elements || m, (g) => g, (g) => freed.push(g)) });
+  assert.deepEqual(draw(M), { geo: src, sx: 1 }, "a car's own decal draws as it is");
+  assert.deepEqual(draw(new Float32Array(16)), { geo: src, sx: 0 }, "primeRace's zero matrix");
+  assert.ok(M.determinant() < 0);
+  assert.ok(new THREE.Matrix4().fromArray(fx.DECAL_POINT).determinant() < 0, "which draws as a point of the cars' sign");
+  // Each triangle in the world: corners by uv, its normals, and whether three calls the side it winds toward the front.
+  const world = (g, m) => {
+    const N = new THREE.Matrix3().getNormalMatrix(m), out = [], f = (v) => v.toArray().map((x) => +x.toFixed(5) + 0);
+    for (let t = 0; t < g.index.count; t += 3) {
+      const ids = [0, 1, 2].map((k) => g.index.array[t + k]);
+      const p = ids.map((i) => new THREE.Vector3().fromBufferAttribute(g.attributes.position, i).applyMatrix4(m));
+      const face = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).multiplyScalar(Math.sign(m.determinant()));
+      const corners = ids.map((i, k) => JSON.stringify([g.attributes.uv.getX(i), g.attributes.uv.getY(i), f(p[k]),
+        f(new THREE.Vector3().fromBufferAttribute(g.attributes.normal, i).applyMatrix3(N).normalize())])).sort();
+      out.push({ corners, face: f(face) });
+    }
+    return out;
+  };
+  const { geo: twin, sx } = draw(W);
+  assert.equal(sx, -1, "the matrix it draws with has the cars' sign");
+  assert.deepEqual(world(twin, M), world(src, W));
+  assert.deepEqual(Object.keys(twin.attributes), Object.keys(src.attributes), "one vertex layout, so one pipeline key");
+  assert.ok(twin.index.array instanceof Uint16Array);
+  assert.equal(twin.__tlxScope, "circuit", "counted where its source lives");
+  assert.equal(draw(W).geo, twin, "made once");
+  src.dispose(); src.dispose();
+  assert.deepEqual(freed, [twin], "freed once, with its source");
+});

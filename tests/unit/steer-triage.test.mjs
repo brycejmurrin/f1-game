@@ -16,6 +16,9 @@ test("the tool's source order: key, phone, pad, then the on-screen source", () =
   assert.equal(triage(S({ key: { left: true }, pad: { connected: true, steer: 0.5 } })).source, "key");
   assert.equal(triage(S({ key: { right: true } })).value, 1);
   assert.equal(triage(S({ remote: { steers: true, stick: 0.4 }, pad: { connected: true, steer: 0.5 } })).source, "phone", "an engaged phone outranks the pad");
+  const rollPad = triage(S({ remote: { steers: true, stick: null, roll: 12 }, pad: { connected: true, steer: 0.5 } }));
+  assert.equal(rollPad.source, "pad", "roll engagement unobservable: deflected pad wins over an ambiguous phone");
+  assert.ok(rollPad.assume.some((a) => /roll engagement unobservable/.test(a)));
   const quiet = triage(S({ remote: { steers: true, stick: 0 }, pad: { connected: true, steer: 0.5 } }));
   assert.equal(quiet.source, "pad", "a quiet phone yields to a deflected pad");
   assert.ok(quiet.assume.some((a) => /quiet phone/.test(a)));

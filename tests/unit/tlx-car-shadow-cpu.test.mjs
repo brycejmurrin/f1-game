@@ -96,9 +96,10 @@ function casterRig() {
     const _coOn = true, _drawMatMode = 0, vizMat = null, lit = {}, skipBatches = () => false, poolModelMat = (m) => m;
     const materialFor = () => "lit", drawEm = () => 0, drawAl = () => 1, fxFor = () => false, chunkedSys = null;
     const _mirActive = false, _mirDead = false, mirRT = { texture: {} }, _mirRenders = 1, _mirReady = true, _mirFlip = true;
-    const fx = { mirrorGlassMaterial: () => "glass", decalMaterialFor: () => "decal" }, _fxFrame = { decals: 0 };
-    const _decalAppend = () => false, fxMatFor = (m) => m;
-    const pushRec = (geo) => { recs.push(geo); };
+    const fx = { mirrorGlassMaterial: () => "glass", decalMaterialFor: () => "decal", DECAL_POINT: "point",
+      decalFacing: (geo, w) => (w[0] > 0 ? { geo: "twin", sx: -1 } : { geo, sx: -w[0] }) }, _fxFrame = { decals: 0 };
+    const _decalAppend = () => false, fxMatFor = (m, sx, sz) => [m, sx, sz], disposeGeometry = () => {};
+    const pushRec = (geo, m) => { recs.push(geo); recs.m = m; };
     ${lift(tlx, "buildGeometry")}
     ${tlx.includes("function casterRefused(") ? lift(tlx, "casterRefused") : "function casterRefused() { return false; }"}
     ${lift(tlx, "_coAppend")}
@@ -145,7 +146,14 @@ test("no renderer entry point records a caster-only geometry, and all of them to
   assert.deepEqual(r.warns[0].slice(0, 2), ["gfx", "TLX: a position-only shadow caster was offered to a lit pass; not drawn"]);
   // The same entries with an ordinary mesh reach pushRec: the stubs above do not hide a refusal.
   r.draw(body, W, {}); r.drawChunked(body, W, {}); r.drawDecal(body, W, tex, {});
-  assert.ok(r.recs.length === 3 && r.recs.every((g) => g === body.geo), "an ordinary mesh still draws through each");
+  assert.ok(r.recs.length === 3 && r.recs.slice(0, 2).every((g) => g === body.geo), "an ordinary mesh still draws through each");
+  // #16428: the decal's geometry and its matrix come from the same decalFacing answer, or a pit sign reads mirrored.
+  assert.deepEqual([r.recs[2], r.recs.m], ["twin", [W, -1, 1]], "right-handed: the mirror image, x negated");
+  const L = W.slice(), Z = W.slice(); L[0] = -1; Z[0] = 0;
+  r.drawDecal(body, L, tex, {});
+  assert.deepEqual([r.recs[3] === body.geo, r.recs.m], [true, [L, 1, 1]], "the cars' own winding: as it is");
+  r.drawDecal(body, Z, tex, {});
+  assert.deepEqual([r.recs[4] === body.geo, r.recs.m], [true, "point"], "a zero matrix draws as the point");
   const cap2 = r.capture(true);
   r.draw(body, W, {});
   assert.equal(cap2.length, 1, "and is captured for the warm");

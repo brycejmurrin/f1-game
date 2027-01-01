@@ -1131,12 +1131,8 @@ function create(G) {
       const index = sections.length;
       button.onclick = () => selectSection(index);
       button.onkeydown = (event) => {
-        let next;
-        if (event.key === "ArrowRight") next = (index + 1) % choices.length;
-        else if (event.key === "ArrowLeft") next = (index - 1 + choices.length) % choices.length;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = choices.length - 1;
-        else return;
+        const next = Dom.rovingStep(event, index, choices.length);
+        if (next === null) return;
         event.preventDefault();
         selectSection(next);
         choices[next].focus();
