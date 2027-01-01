@@ -8,6 +8,8 @@ import { createRequire } from "node:module";
 import { badges, lastLap, screen } from "./net-friend-room-vm.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
+const fines = (s) => s.text.match(/\(\+\d+s/g);   // the time penalties on a sheet, top to bottom
+
 /** The guest's sheet opens with the host's penalty and result both held back. */
 async function provisional(r) {
   const before = badges(r.guest);
@@ -31,9 +33,10 @@ test("a late result redraws the guest's sheet once, with the badges of the real 
   const h = screen(host), g = screen(guest);
   assert.deepEqual(g.codes, h.codes, "the same order as the host");
   assert.equal(g.card, "");
-  assert.equal(g.text.includes("40s"), false, "drawn from the cars as they were at the flag");
+  assert.deepEqual(fines(g), ["(+5s"], "drawn from the cars as they were at the flag");
+  assert.deepEqual(fines(g), fines(h), "the same penalties as the host");
   const won = badges(guest);
-  if (g.codes[0] === guest.G.player.code) assert.ok(won.includes("first_win"));
+  assert.deepEqual(won.filter((id) => id === "first_win"), g.codes[0] === guest.G.player.code ? ["first_win"] : [], "the win badge goes with the host's order");
   assert.ok(won.length, "the badges came with the result");
   assert.equal(g.badge, true);
   assert.equal(g.friend, true, "still a friend race");

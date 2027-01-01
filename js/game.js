@@ -4500,7 +4500,7 @@ function quitToMenu() {
   photoStudio?.close(false); uiExperience?.stopHome();
   sessionEntry.cancel();
   qualiSheet.close();
-  announcer.stop?.();   // results commentary must not outlive the race
+  announcer.stop();   // results commentary must not outlive the race
   feel.shake = 0; feel.hitStop = 0;
   const out = state === "race" && session === "race" && netPlay.hostLeaves() && skipToResults(1, 1);   // the result goes out before the link closes (#16372)
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
@@ -4523,7 +4523,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (out || skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop?.(); }   // a finished player's result is settled before the session is dropped
+  if (out || skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); netPlay.friendRace(garageBuild.friend = paused = false); releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
