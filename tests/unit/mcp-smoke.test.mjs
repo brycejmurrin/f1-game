@@ -875,14 +875,15 @@ test("apex-tools-mcp.sh exits only after the whole stderr is forwarded, and remo
 });
 
 // SKIP-OK: the test uses Linux ps to identify the wrapper's direct child.
-test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: process.platform !== "linux" }, async () => {
+for (const [name, entry] of [["apex-tools-mcp.sh", "apex-tools-mcp.mjs"], ["js-debugger-mcp.sh", "js-debugger-cli.mjs"]])
+test(`SIGTERM to the ${name} pid alone makes node exit (#8565 row 1, #16050)`, { skip: process.platform !== "linux" }, async () => {
   // stdin is a FIFO this test holds open: a spawn "pipe" is a socketpair that
   // reads EOF when bash dies, which ends node by the stdio-close path and would
   // pass on the old wrapper too. Only the forwarded signal may end node here.
   const fifo = path.join(mkTmpDir("apex-sig-"), "stdin");
   execFileSync("mkfifo", [fifo]);
   const inFd = fs.openSync(fifo, "r+");
-  const w = spawn("bash", [SH, "serve"], {
+  const w = spawn("bash", [path.join(ROOT, "tools/mcp", name), "serve"], {
     stdio: [inFd, "pipe", "pipe"], env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
   });
   w.stderr.resume();
@@ -902,7 +903,7 @@ test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: p
       })}\n`);
     });
     const children = execFileSync("ps", ["--ppid", String(w.pid), "-o", "pid=,args="], { encoding: "utf8", timeout: 5000 });
-    const nodeChild = children.split("\n").find(line => /apex-tools-mcp\.mjs/.test(line));
+    const nodeChild = children.split("\n").find(line => line.includes(entry));
     nodePid = Number(nodeChild?.trim().split(/\s+/, 1)[0]) || 0;
     assert.ok(nodePid, "node child of the wrapper");
     process.kill(w.pid, "SIGTERM");

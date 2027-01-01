@@ -14,8 +14,9 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
+import { hostText, plannedOutputs as cursorOutputs } from "../../tools/gen/gen-cursor-agents.mjs";
 import {
-  CARDS, GEN, OUT_DIR, PREAMBLE, SRC_DIR, fmScalar, plannedOutputs, renderToml, run, tomlMultiline, tomlString,
+  CARDS, GEN, OUT_DIR, PREAMBLE, SRC_DIR, TOOL_LOADER, fmScalar, plannedOutputs, renderToml, run, tomlMultiline, tomlString,
 } from "../../tools/gen/gen-codex-agents.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -71,13 +72,20 @@ test("every Codex card renders with name, description and the card body as devel
       continue;
     }
     assert.equal(role.description, fmScalar(fm, "description"));
-    assert.equal(role.developer_instructions, PREAMBLE.replace("<name>", out.name) + "\n\n" + body.replace(/^\n+/, "").replace(/\s+$/, "") + "\n",
-      `${out.rel}: the host preamble, then the body verbatim`);
+    assert.equal(role.developer_instructions, PREAMBLE.replace("<name>", out.name) + "\n\n" + hostText(body, TOOL_LOADER).replace(/^\n+/, "").replace(/\s+$/, "") + "\n",
+      `${out.rel}: the host preamble, then the body in host wording`);
     if (role.sandbox_mode) assert.ok(["read-only", "workspace-write", "danger-full-access"].includes(role.sandbox_mode));
   }
   // gh api needs the network, which Codex's read-only sandbox withholds.
   assert.equal(CARDS["ci-red-triage"].sandbox, undefined);
   assert.equal(CARDS["pr-reviewer"].sandbox, undefined);
+});
+
+test("no generated Cursor or Codex card keeps Claude-only wording (#16053)", () => {
+  const CLAUDE_ONLY = /\b(?:haiku|sonnet|opus|ToolSearch|maxTurns|WebFetch)\b|built-in Explore|CLAUDE\.md|`hooks:`\s+block above|\bline \d+: `export/gi;
+  const cards = [...cursorOutputs(), ...plannedOutputs().map((o) => [o.rel, o.content])];
+  const left = cards.flatMap(([rel, text]) => [...text.matchAll(CLAUDE_ONLY)].map((m) => `${rel}: ${m[0]}`));
+  assert.deepEqual(left, [], "add the wording to HOST_WORDING in tools/gen/gen-cursor-agents.mjs");
 });
 
 test("TOML strings: escapes in one-line strings, literal block when safe, basic block otherwise", () => {

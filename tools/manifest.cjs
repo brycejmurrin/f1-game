@@ -1617,6 +1617,7 @@ const LAZY_RESULTS_SHEET = [
   "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
   "js/social/paddock.js",          // Paddock (+ Paddock.Ui): no-login mini-league (#13585); the title door and #paddock= load this group
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/ui/results-late.js",         // ResultsLate: a guest's PROVISIONAL sheet, redrawn once by the host's late result (#16372)
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
   "js/race/daily-grid.js",        // DailyGrid: COPY RESULT GRID text + chips, read at tap time (#13568)

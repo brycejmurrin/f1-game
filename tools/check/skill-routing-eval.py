@@ -162,15 +162,16 @@ def _is_manual_only(skill_md: Path) -> bool:
 
 
 def load_prompts(path):
-    """phone.json -> [{source, query, expect}]: a `fire` prompt expects its own skill, a `near` row its neighbour."""
+    """phone.json -> [{source, query, expect}]: a `fire` prompt expects its own skill, a `near` row its neighbour.
+    A prompt that expects a manual-only skill is left out: the model cannot fire one. Its `near` rows still score."""
     data = json.loads(Path(path).read_text())
     skills = data.get("skills", data)
     skills_dir = Path(__file__).resolve().parents[2] / ".claude" / "skills"
     manual = {name for name in skills if _is_manual_only(skills_dir / name / "SKILL.md")}
     items = []
     for name, row in skills.items():
-        if not isinstance(row, dict) or name in manual: continue
-        for q in row.get("fire", []):
+        if not isinstance(row, dict): continue
+        for q in [] if name in manual else row.get("fire", []):
             items.append({"source": name, "query": q, "expect": name})
         for n in row.get("near", []):
             if n["expect"] in manual: continue
