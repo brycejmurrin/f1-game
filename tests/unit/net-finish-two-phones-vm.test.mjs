@@ -288,16 +288,21 @@ test("a guest finish that arrives after a dropout still lands on the host sheet"
       g.apex.jump((L - 40) / L, 80, 0, { keepLap: true });
       g.apex.setInput({ throttle: true, steer: 0 });
     }
-    // Guest finishes while the host hears silence past STALE_MS, then the finish lands.
-    for (let i = 0; i < 200; i++) {
+    // Hold the guest LAP: the host does not pump until the gap passes STALE_MS.
+    const STALE_MS = 2000;
+    const holdStart = room.netNow;
+    const holdFrames = Math.ceil((STALE_MS / 1000) * 60) + 15;
+    for (let i = 0; i < holdFrames; i++) {
       guest.step(1);
       host.step(1);
-      host.apex.netTick(room.netNow + i * (1000 / 60));
+      room.netNow += 1000 / 60;
+      guest.apex.netTick(room.netNow);
     }
-    room.netNow += 200 * (1000 / 60);
     assert.equal(guest.G.player.finished, true, "the guest crossed during the dropout");
     const guestId = guest.G.player.driverId;
     const remoteOf = () => host.G.cars.find((c) => c.driverId === guestId);
+    assert.ok(room.netNow - holdStart >= STALE_MS, "the hold lasted past STALE_MS");
+    assert.equal(!!(remoteOf() && remoteOf().finished), false, "the finish LAP had not arrived before STALE_MS");
     for (let i = 0; i < 240 && !(remoteOf() && remoteOf().finished); i++) {
       host.step(1); guest.step(1); room.netTick();
     }
@@ -360,22 +365,35 @@ test("a friend race waits the net finish delay while AI cars are still running",
   const room = await pairRace({ laps: 1, keepAi: true });
   try {
     const { host, guest, netTick } = room;
-    await earnLap(host, guest, netTick);
-    await earnLap(host, guest, netTick);
+    const facts = guest.sandbox.RaceFacts.create();
+    let finishEvT = null;
+    const watchFacts = () => {
+      const { ev } = facts.observe(guest.G, 1 / 60);
+      if (finishEvT != null) return;
+      const hit = (ev || []).find((e) => e.type === "finish" && e.car === guest.G.player);
+      if (hit) finishEvT = guest.G.raceT;
+    };
+    const tickFacts = () => { netTick(); watchFacts(); };
+    await earnLap(host, guest, tickFacts);
+    await earnLap(host, guest, tickFacts);
     assert.equal(host.G.player.finished, true);
     assert.equal(guest.G.player.finished, true);
+    watchFacts();
     const said = [];
     const was = guest.G.announce;
     guest.G.announce = (msg, ...rest) => { said.push({ t: guest.G.raceT, m: String(msg) }); return was ? was(msg, ...rest) : undefined; };
     const winCall = () => said.find((x) => /WINS THE RACE|WINS IT|HOLDS ON BY|YOU WIN THE RACE|GET IN THERE! RACE WINNER/.test(x.m));
     const finishAt = Math.min(host.G.player.finishT, guest.G.player.finishT);
     assert.equal(!!winCall(), false, "a friend-race finish call waits the net grace");
-    for (let i = 0; i < 180 && guest.G.raceT < finishAt + 0.4; i++) { host.step(1); guest.step(1); netTick(); }
+    for (let i = 0; i < 180 && guest.G.raceT < finishAt + 0.4; i++) { host.step(1); guest.step(1); tickFacts(); }
     assert.equal(!!winCall(), false, "the finish call is still held inside the net grace");
-    for (let i = 0; i < 180 && !winCall(); i++) { host.step(1); guest.step(1); netTick(); }
+    assert.equal(finishEvT == null || finishEvT - finishAt >= 0.45, true, "the RaceFacts finish event is still held inside the net grace");
+    for (let i = 0; i < 180 && (finishEvT == null || !winCall()); i++) { host.step(1); guest.step(1); tickFacts(); }
     const hit = winCall();
     assert.ok(hit, "the finish call lands after the net grace");
     assert.ok(hit.t - finishAt >= 0.45, "the call waited the net grace");
+    assert.ok(finishEvT != null, "RaceFacts emitted the finish event");
+    assert.ok(finishEvT - finishAt >= 0.45, "the RaceFacts finish event waited the net grace");
     await hearRemoteFinish(host, guest, netTick);
     const runningAi = host.G.cars.some((c) => !c.human && !c.finished && !c.retired);
     assert.equal(runningAi, true, "AI cars are still on track");
