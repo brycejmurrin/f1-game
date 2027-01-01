@@ -109,7 +109,7 @@ const TrackLine = (function () {
   // of its input. The two most recent circuits are kept, as private copies, and
   // a hit hands out fresh copies, so no two tracks share a mutable array.
   const MEMO_MAX = 2;
-  const OUT = ["line", "lineW", "lineIn", "lineOut", "lineK", "lineRoadK", "attackQ", "toTurnIn"];
+  const OUT = ["line", "lineW", "lineIn", "lineOut", "lineK", "refK", "offK", "lineRoadK", "attackQ", "toTurnIn"];
   const _memo = [];
   // realm-safe (a Node VM test hands in the host's Float32Array)
   const isF32 = (a) => Object.prototype.toString.call(a) === "[object Float32Array]";
@@ -479,8 +479,7 @@ const TrackLine = (function () {
   // three times R. Two curves are baked from it. refK is the road's eased toward that arc, never below REF_FLOOR of
   // it: the reference lap's (medals, pit loss, replay scale), which grades the player's car and must not move.
   // lineK (#16439) is the baked line's OWN curvature, ±LINE_HALF_M mean, with no floor: what a rival ON its line
-  // brakes for, at RIVAL_SHARE of the car's speed for it (ai-drive.js). Off the line, fighting, it gets the road's
-  // own curvature (game.js), so being off-line costs what it costs a real car.
+  // brakes for, at RIVAL_SHARE of the car's speed for it (ai-drive.js). Off the line, fighting, it reads offK (game.js).
   //
   // LINKED ESSES (#8470), both curves. Where a corner's window overlaps an
   // OPPOSITE-sign neighbour's (Maggotts–Becketts, the Esses at Suzuka) the
@@ -565,7 +564,10 @@ const TrackLine = (function () {
     }
     return pk;
   }
-  function bakePathK(track, ds) { track.lineK = pathCurv(track, ds, 0); track.refK = pathCurv(track, ds, REF_FLOOR); }
+  function bakePathK(track, ds) { track.lineK = pathCurv(track, ds, 0); track.refK = pathCurv(track, ds, REF_FLOOR);
+    // OFF THE LINE a rival reads the line's radius at REF_FLOOR of it, never tighter than the road: at most the 8 % of speed it always cost (#16439).
+    track.offK = track.lineK.map((k, i) => Math.sign(k) * Math.min(Math.abs(track.curv[i]), Math.abs(k) / REF_FLOOR));
+  }
 
   function pathK(track, s, pk = track.lineK) {
     if (!pk) return 0;

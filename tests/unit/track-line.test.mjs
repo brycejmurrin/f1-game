@@ -133,6 +133,17 @@ test("a slow chicane (under ESS_MIN_R): the medal reference keeps the 0.85 floor
   }
 });
 
+test("off the line a rival reads the line at 85 % of its opening, never tighter than the road (#16439)", () => {
+  const t = TL.bake(track(2000, 7, cornerAt(1000, 60, 0.02)));
+  let opened = 0;
+  for (let i = 0; i < t.n; i++) {
+    const on = Math.abs(t.lineK[i]), off = Math.abs(t.offK[i]), road = Math.abs(t.curv[i]);
+    assert.ok(off >= on && off <= road + 1e-9 && off <= on / TL.REF_FLOOR + 1e-9, `node ${i}: on ${on} off ${off} road ${road}`);
+    if (off > on && off < road) opened++;
+  }
+  assert.ok(opened > 3, `the line opens the corner well past the floor at ${opened} nodes`);
+});
+
 test("the path's curvature is gentler than the road's through a corner, and the road's on a straight", () => {
   const t = TL.bake(track(2000, 7, cornerAt(1000, 60, 0.02)));
   const c = t.lineCorners[0];
@@ -204,7 +215,7 @@ test("attack zones: corners that OVERLAP are fed by no straight at all", () => {
 test("memo: a rebuild of the same inputs is byte-identical, unshared, and any input change misses", () => {
   // bake() memoises the two most recent input sets (a rebuild of the SAME
   // circuit — the TIME chip, a field-size change — re-baked an identical LUT).
-  const OUT = ["line", "lineW", "lineIn", "lineOut", "lineK", "attackQ", "toTurnIn"];
+  const OUT = ["line", "lineW", "lineIn", "lineOut", "lineK", "refK", "offK", "attackQ", "toTurnIn"];
   const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
   const same = (p, q) => OUT.every((f) => bytes(p[f]).equals(bytes(q[f]))) &&
     JSON.stringify(p.lineCorners) === JSON.stringify(q.lineCorners);

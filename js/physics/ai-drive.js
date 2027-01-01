@@ -510,10 +510,11 @@ const AiDrive = (function () {
   // (docs/notes/AI-FIELD-RESEARCH.md). PLAYER_GRIP's assist headroom is NOT copied.
   const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};   // unit VMs load this file alone
   const AI_DF = PC.DOWNFORCE || 1.88;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
-  // A rival's share of the car's own corner speed v (#16439, PhysicsConsts.RIVAL_SHARE): less grip in slow corners. A factor on the
-  // solved speed, so grip, wing and wake count as before. lateralScale (the steering) is untouched: dodging a stopped car is not cornering.
-  const [LO, HI, Q0, Q1] = PC.RIVAL_SHARE || [1, 1, 0, 1];
-  const rvShare = (q) => Math.min(HI, Math.max(LO, LO + (HI - LO) * (q - Q0) / (Q1 - Q0)));
+  // A rival's share of the car's own corner speed (#16439, PhysicsConsts.RIVAL_SHARE): less grip in slow corners. Read from the
+  // corner's radius ALONE. Read from the car's own speed it gave a grip change 1.7x its effect mid-ramp (wings, tyres and wake
+  // spread the field), and it moved with PACE. lateralScale (the steering) is untouched: dodging a stopped car is not cornering.
+  const [LO, HI, R0, R1] = PC.RIVAL_SHARE || [1, 1, 0, 1];
+  const rvShare = (k) => Math.min(HI, Math.max(LO, LO + (HI - LO) * (1 / k - R0) / (R1 - R0)));
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
   const AERO_GRIP_K = PC.AI_WING_GRIP || 0.08;   // the literal: unit VMs (as AI_DF)
@@ -584,8 +585,7 @@ const AiDrive = (function () {
     return cornerSpeedEnvelope(kk, L, V, V * V, Number.isFinite(support) ? support : 0);
   }
   function rivalCornerSpeed(k, lat, pace = 1, vmax = R, support) {
-    const v = cornerSpeed(k, lat, pace, vmax, support);
-    return v * rvShare(v / (pace * vmax));
+    return cornerSpeed(k, lat, pace, vmax, support) * rvShare(Math.max(k, 1e-5));
   }
   function cornerSpeedEnvelope(kk, L, V, vSq, support) {
     // Gravity supplies lateral acceleration independently of tyre grip and aerodynamic load.
@@ -659,7 +659,7 @@ const AiDrive = (function () {
       const L = Math.max(0, latMax * muv[i] * grip), den = k - L * AI_DF / vSq;
       acc[5] = Math.sqrt(Math.max(0, L * (1 + AI_DF) + support) / k);
       if (den > 0) { const vA = Math.sqrt(Math.max(0, L + support) / den); if (vA <= V) acc[5] = vA; }
-      acc[5] *= rvShare(acc[5] / V);
+      if (!ctx.own) acc[5] *= rvShare(k);   // own: the player's car on its run-up (#16439)
       const vC = acc[5] * skill * cornerAuth;
       const entrySq = vC * vC + dSq;
       if (entrySq >= 0 && entrySq < acc[1]) { acc[1] = entrySq; acc[2] = vC; acc[3] = d; }

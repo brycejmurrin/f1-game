@@ -4925,7 +4925,7 @@ const AI_LOOK_CAP = 64;        // samples the per-car look-ahead cache keeps (16
 // WallClamp.apply's ctx, pooled like _aiBr: a fresh literal + addShake closure per car per tick was ~1,300 objects/s at 22 cars.
 const _wallCtx = { track: null, dt: 0, steer: 0, postLim, smp, wrapS, worldFromTrack, soundOn: false, incidentSim, vStd, addShake(d) { feel.shake = Math.min(1, feel.shake + d); } };
 const _blueCtx = { total: 0, vRef: 0, caution: 0, owed: 0, race: true };   // blueWatch.tick reads it, never keeps it
-const _aiBr = CarFields.warmDoubles({ traits: null, samples: null, gravity: GRAVITY_SLOPE, latMax: 0, aeroLoad: 0, brake: 0, grip: 0, speed: 0, blocker: false, blockerGap: 0, blockerSpeed: 0, roomL: 0, roomR: 0, team: null, seat: 0, stats: null, errMul: 1, diffCorner: 0, pace: 0, vmax: 0 }, ["errMul", "diffCorner", "pace", "vmax"]);
+const _aiBr = CarFields.warmDoubles({ traits: null, samples: null, gravity: GRAVITY_SLOPE, latMax: 0, aeroLoad: 0, brake: 0, grip: 0, speed: 0, blocker: false, blockerGap: 0, blockerSpeed: 0, roomL: 0, roomR: 0, team: null, seat: 0, stats: null, own: false, errMul: 1, diffCorner: 0, pace: 0, vmax: 0 }, ["errMul", "diffCorner", "pace", "vmax"]);
 const _aiLane = CarFields.warmDoubles({ traits: null, nearby: 0, roomL: 0, roomR: 0, street: false, baseLane: 0, queueT: 0 }, ["queueT"]);
 const _aiWantX = { armed: true, team: null, seat: 0, stats: null, energy: 0, catching: false, otActive: false };
 // PlayerForces.step's ctx, pooled like _wallCtx (updateCar's player bicycle model fills it every step).
@@ -5573,7 +5573,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
     // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
     // The line PASSING OVER the car within that 0.4 s counts too: at the Ascari exit it swept from 3.2 m one side to 1.7 m the other and HARD braked for the road (#14132).
-    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, onLine = e0 * e1 < 0 || Math.abs(e0) < AI_ON_LINE || Math.abs(e1) < AI_ON_LINE;
+    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, own = flyingStart.owns(c), lineW = own ? 1.5 : AI_ON_LINE, onLine = e0 * e1 < 0 || Math.abs(e0) < lineW || Math.abs(e1) < lineW;   // own: the AI driving the PLAYER's run-up keeps the car's own rule (#16439)
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake
@@ -5593,8 +5593,8 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // CACHED PER CAR (PERF-HUNT-2 S6; c._lk, never split by the coach's rewind): a sample is a pure function of its
     // absolute node, ss = (node0+i)*dsN, so a forward step of k < n nodes shifts the window and computes only the
     // tail, bit-identical to a refill (#13900, brake-lookahead-shift.test.mjs); a line or track change refills.
-    const lk = c._lk || (c._lk = { node: -1, on: false, track: null, n: 0, v: new Float64Array(AI_LOOK_CAP), a: new Float64Array(AI_LOOK_CAP), b: new Float64Array(AI_LOOK_CAP), m: new Float64Array(AI_LOOK_CAP) });   // m: AiDrive.bankGrip(b), cached (PERF-HUNT-4 B-F4)
-    if (lk.on !== onLine || lk.track !== track) { lk.node = node0; lk.on = onLine; lk.track = track; lk.n = 0; }
+    const lk = c._lk || (c._lk = { node: -1, on: false, own: false, track: null, n: 0, v: new Float64Array(AI_LOOK_CAP), a: new Float64Array(AI_LOOK_CAP), b: new Float64Array(AI_LOOK_CAP), m: new Float64Array(AI_LOOK_CAP) });   // m: AiDrive.bankGrip(b), cached (PERF-HUNT-4 B-F4)
+    if (lk.on !== onLine || lk.own !== own || lk.track !== track) { lk.node = node0; lk.on = onLine; lk.own = own; lk.track = track; lk.n = 0; }
     else if (lk.node !== node0) {
       const k = node0 - lk.node, n = lk.n;
       if (k > 0 && k < n) { lk.v.copyWithin(0, k, n); lk.a.copyWithin(0, k, n); lk.b.copyWithin(0, k, n); lk.m.copyWithin(0, k, n); lk.n = n - k; } else lk.n = 0;
@@ -5612,7 +5612,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       const kk = Tracks.curvature(track, ss);
       const ak = Math.abs(kk);
       if (ak > kMax && d < near) kMax = ak;
-      const lkV = onLine ? TrackLine.pathK(track, ss) : kk, line = onLine && TrackLine.at(track, ss);
+      const lkV = onLine || !own ? TrackLine.pathK(track, ss, own ? track.refK : onLine ? track.lineK : track.offK) : kk, line = onLine && TrackLine.at(track, ss);
       // Positive relative bank supports this turn (+k is left, +roll raises the right edge).
       const lkB = Math.sign(lkV) * Tracks.bankAngle(track, ss, line ? line.x * line.w : 0);
       const lkM = AiDrive.bankGrip(lkB);
@@ -5620,7 +5620,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       if (lkI < AI_LOOK_CAP) { lk.v[lkI] = lkV; lk.a[lkI] = ak; lk.b[lkI] = lkB; lk.m[lkI] = lkM; lk.n = lkI + 1; }
     }
     _aiBr.traits = aiT; _aiBr.samples = directLook ? AiDrive.lookWindow(lk.v, lk.m, lkI, ss0 - c.s, dsN, lk.b) : AiDrive.endLook(); _aiBr.latMax = LAT_MAX * (S.classDrive?.cornering ?? 1); _aiBr.diffCorner = AiDrive.diffCorner(dd.corner, c.skill, c._bandNow || 0, AiDrive.paceTrim(TIER_V[c.tier] * c.skill)) * (c._trYT ? AiDrive.trailYieldCorner(c._trYT) : 1);   // the level's corner ceiling (AiDrive.diffCorner): the band lifts authority up to it, never past
-    _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * (S.classDrive?.braking ?? 1) * trMul * gmC; _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the wet road's own loss (docs/PHYSICS.md §Braking): the planner must stop as the executor below does
+    _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * (S.classDrive?.braking ?? 1) * trMul * gmC; _aiBr.own = own; _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the wet road's own loss (docs/PHYSICS.md §Braking): the planner must stop as the executor below does
     _aiBr.grip = gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed);   // the wake costs the AI its corner too: the planner solves Z-mode corners, where whole-grip IS wakeAeroGrip (#12433)
     _aiBr.speed = c.speed; _aiBr.blocker = !!blocker; _aiBr.blockerGap = blockerGap;
     _aiBr.blockerSpeed = blocker ? blocker._snapSpeed : 0;

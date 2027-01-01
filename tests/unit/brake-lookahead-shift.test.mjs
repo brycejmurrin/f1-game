@@ -75,7 +75,7 @@ test("monza: the brake plan uses the line when it passed over the car in the las
       g.step(1, DT);
       ai.forEach((c, i) => {
         const [now, back] = pre[i];
-        if (!c._lk || Math.abs(now) < 1.5 || Math.abs(back) < 1.5) return;   // near the line: the older rule
+        if (!c._lk || Math.abs(now) < 3 || Math.abs(back) < 3) return;   // near the line (AI_ON_LINE, game.js): the older rule
         const sides = `car ${i} frame ${f}: line ${now.toFixed(2)} m now, ${back.toFixed(2)} m back`;
         if (now * back < 0) { crossed++; assert.equal(c._lk.on, true, `${sides}: crossed, but planned on the road`); }
         else { off++; assert.equal(c._lk.on, false, `${sides}: off to one side, but planned on the line`); }
