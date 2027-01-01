@@ -1382,6 +1382,7 @@ function careerScreen(h) {
     announce: (m) => said.push(m), refreshCareerButton() {}, openCareer() {} };
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-planning-ui.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-guide.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-guide.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/custom-team.js"), "utf8"), h.ctx, { filename: absSrc("js/career/custom-team.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-setup-ui.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-setup-ui.js") });
   ensureGameModes(h.ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8"), h.ctx, { filename: absSrc("js/career/career-ui.js") });

@@ -17,6 +17,26 @@ const CustomTeam = (function () {
   const CUSTOM_LOGO_MAX = 384;
   const CUSTOM_LOGO_BYTES = 8 * 1024 * 1024;
 
+  // A real team's driver or a free agent already races this number (the helmet is picked by number).
+  function numberTaken(n) {
+    const held = (d) => d.num === n;
+    return Teams.LIST.some((t) => Teams.isReal(t) && t.drivers.some(held)) || Career.freeAgents().some(held);
+  }
+
+  /** The code and number rules of a player's own driver, for NEW CAREER and the editor's SAVE (#16433). */
+  function driverErrors(d) {
+    const out = {};
+    const grid = typeof DriverRatings !== "undefined";   // Teams, DriverRatings and Career load together; a bare VM has none
+    const code = String(d && d.code || "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) out.code = "Code must be 3 letters";
+    // Ratings are keyed by code: a grid or hire code would race on that driver's ratings.
+    else if (grid && (Object.hasOwn(DriverRatings.BASE, code) || Object.hasOwn(DriverRatings.HIRES, code))) out.code = "Code already on the grid";
+    const n = d && d.num;
+    if (!Number.isInteger(n) || n < 1 || n > 99) out.num = "Number must be 1–99";
+    else if (grid && numberTaken(n)) out.num = "Number already on the grid";
+    return out;
+  }
+
   function create(hooks) {
     const {
       $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex,
@@ -362,6 +382,33 @@ const CustomTeam = (function () {
       const C = careerApi(), c = C && C.inCareer && C.inCareer() && C.data && C.data();
       return c && c.flavour === "myteam" && c.driver || null;
     }
+    // Why SAVE refused, in the preview line under CODE and CAR NUMBER; no input clears it.
+    let czNote = null;
+    function czRefuse(input, text) {
+      if (!czNote) {
+        if (!input) return;
+        czNote = document.createElement("span");
+        czNote.id = "cz-error";
+        czNote.setAttribute("role", "alert");
+        $("cz-preview").appendChild(czNote);
+      }
+      czNote.textContent = text || "";
+      for (const f of [$("cz-code"), $("cz-num")]) {
+        f.setAttribute("aria-invalid", String(f === input));
+        f.setAttribute("aria-describedby", "cz-error");
+      }
+      if (input) { input.focus(); czNote.scrollIntoView({ block: "center" }); }
+    }
+
+    // A code or number the team already has is kept, so its other fields still save.
+    function czDriverRefused(saved, next) {
+      const typed = $("cz-num").value, num = String(typed).trim() ? Number(typed) : next.num;   // blank takes the placeholder; 2.5 is refused
+      const errs = driverErrors({ code: next.code, num });
+      if (errs.code && next.code !== String(saved.code || "").toUpperCase()) { czRefuse($("cz-code"), errs.code); return true; }
+      if (errs.num && num !== saved.num) { czRefuse($("cz-num"), errs.num); return true; }
+      return false;
+    }
+
     function openCustomize() {
       dropLogoEdit();   // another tab's team reloads an open dialog
       const ct = loadCustomTeam();
@@ -377,7 +424,7 @@ const CustomTeam = (function () {
       CZ_LIV_FIELDS.forEach(([domId, key]) => czSetLivField(domId, liv[key] || null));
       czSetFinish(liv.finish);
       refreshCustomLogoUi(loadCustomLogo());
-      czPreview(true);
+      czPreview(true); czRefuse();
       getEls().customize.hidden = false;
     }
 
@@ -387,6 +434,7 @@ const CustomTeam = (function () {
         el.addEventListener("input", () => czPreview());
         el.addEventListener("change", () => czPreview(true));
       });
+      for (const el of [$("cz-code"), $("cz-num")]) el.addEventListener("input", () => czRefuse());
       CZ_LIV_FIELDS.forEach(([domId]) => {
         const el = $(domId);
         el.addEventListener("change", () => czPreview(true));
@@ -425,6 +473,7 @@ const CustomTeam = (function () {
             num: parseInt($("cz-num").value, 10)
           }, ...prev.drivers.slice(1)]
         });
+        if (czDriverRefused(careerDriver() || prev.drivers[0], ct.drivers[0])) return;
         // One write for both, so a refusal keeps the whole dialog.
         const values = logoEdit === undefined ? { customTeam: ct } : { [CUSTOM_LOGO_KEY]: logoEdit, customTeam: ct };
         if (!keptIdentity(values, careerDriver() && ct.drivers[0])) return;
@@ -525,6 +574,6 @@ const CustomTeam = (function () {
     return { init, syncCustomTeam, syncLegendsTeam, openCustomize, rowRev, rowStale };
   }
 
-  return { create };
+  return { create, driverErrors };
 })();
 Object.freeze(CustomTeam);

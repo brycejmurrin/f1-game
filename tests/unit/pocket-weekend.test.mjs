@@ -59,3 +59,36 @@ test("the whole weekend is at most 12 minutes on every circuit at default laps",
     assert.ok(minutes <= 12, `${t.id}: ${minutes.toFixed(1)} min`);
   }
 });
+
+// #16433 m2: a saved round-1 grid was not progress, so one tap replaced the season and the driven lap with it.
+test("POCKET WEEKEND is not offered over a saved championship grid, and a tap keeps it", () => {
+  const G = S().G || g.G, $ = (id) => S().document.getElementById(id);
+  const was = { flow: G.flow, session: G.session, season: G.season };
+  const stage = (grid) => {
+    G.flow = "season"; G.session = "race";
+    Cal().setConfig(Object.assign(FRESH(), { quali: true, sprint: false, trackIds: ["monza", "spa"] }));
+    G.season = Cal().restart();   // a new object each time: applyConfig hands back the old one, grid and all
+    G.trackIdx = Cal().trackIndex(0);
+    Object.assign(G.season, grid);
+    G.openRaceSettings("select");
+  };
+  const order = [{ id: "mclaren:0", t: 80.1, human: true }];
+  try {
+    for (const qualiMode of ["season", undefined]) {
+      stage({ qualiOrder: order, qualiTrack: "monza", ...(qualiMode ? { qualiMode } : {}) });
+      const season = G.season;
+      assert.equal($("rs-pocket").hidden, true, "not offered");
+      $("rs-pocket").onclick();
+      assert.equal(G.season, season, "the season was not restarted");
+      assert.equal(JSON.stringify(G.season.qualiOrder), JSON.stringify(order), "the driven grid is still there");
+    }
+    for (const grid of [{}, { qualiOrder: [] }, { qualiOrder: order, qualiMode: "gp" }]) {
+      stage(grid);
+      assert.equal($("rs-pocket").hidden, false, "no championship grid: offered as before");
+      $("rs-pocket").onclick();
+      assert.ok(RS().isPocket(Cal().config(), Cal().DEFAULT_LAPS), "and it applies");
+      $("rs-pocket").onclick();
+      assert.ok(!RS().isPocket(Cal().config(), Cal().DEFAULT_LAPS), "and switches off");
+    }
+  } finally { Object.assign(G, was); }
+});
