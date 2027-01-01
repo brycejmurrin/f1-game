@@ -2,7 +2,7 @@
 const CircuitDetailsPanel = (function () {
 "use strict";
 
-function create({ G, whenCircuit, favList, toggleFav, vt }) {
+function create({ G, whenCircuit, favList, toggleFav, vt, hourOf }) {
 // The track-detail map's size observer (openTrackDetail). Module-scoped so a
 // re-open disconnects the previous one instead of stacking a fresh observer —
 // and a stale closure over the PREVIOUS circuit — on every visit.
@@ -36,14 +36,9 @@ function paintMedal(t) {
   el.style.color = medal ? `var(--${medal}, var(--silver))` : "";
 }
 
-// The circuit picker's own two rules (js/ui/select-screen.js updateTrackPreview, nightPick), so the
-// caption and this sheet agree: a Season's 2026 calendar renames two rounds, and a staged
-// challenge brings its own hour ("default" keeps the circuit's).
+// The circuit picker's own rule (js/ui/select-screen.js updateTrackPreview), so the caption and this
+// sheet agree: a Season's 2026 calendar renames two rounds. The hour is the picker's hourOf (#16460).
 const gpOf = (t) => G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
-function nightOf(t) {
-  const p = G.timeTrial && G.daily && !UiExperience.isPracticePick() ? G.daily.current() : null;
-  return p && p.trackId === t.id && p.tod && p.tod !== "default" ? p.tod === "night" : !!t.night;
-}
 
 function openTrackDetail() {
   const t = Tracks.LIST[G.trackIdx];
@@ -77,7 +72,7 @@ function openTrackDetail() {
   const nightEl = document.getElementById("tdf-night");
   const streetEl = document.getElementById("tdf-street");
   const bankedEl = document.getElementById("tdf-banked");
-  if (nightEl) nightEl.hidden = !nightOf(t);
+  if (nightEl) { const hour = hourOf(t); nightEl.hidden = hour === "day"; nightEl.textContent = hour.toUpperCase(); }
   if (streetEl) streetEl.hidden = !t.street;
   if (bankedEl) bankedEl.hidden = !t.banked;
 

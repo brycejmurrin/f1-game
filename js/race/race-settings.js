@@ -203,7 +203,7 @@ const RaceSettings = (function () {
     const {
       GameAudio, Tracks, SettingRow, DrivingLine, SeasonCal,
       qualiResults, openQuali, enableTilt, getSteerMode, buildStandings, raceIntro, previewWxPlan,
-      gridFromQuali,
+      gridFromQuali, raceModel,
     } = deps;
     if (typeof EnergyPlan !== "undefined") EnergyPlan.fromStore(store);   // #1580: the stored sector plan, default MANUAL ×3
     if (typeof DamageHandling !== "undefined") DamageHandling.fromStore(store);   // #1578: the stored DAMAGE choice, default DISPLAY
@@ -371,15 +371,24 @@ const RaceSettings = (function () {
       }
       paintFolds();
       paintHelpDisclosures();
+      paintSummary();
+    }
+
+    /** The line by START: what this press races. The team is last, so a narrow phone cuts its name first (#16460). */
+    function paintSummary() {
       const summary = $("rs-summary");
-      if (summary) {
-        const track = Tracks.LIST[trackIdx];
-        const fixed = daily && daily.class === "standard";
-        const team = typeof Teams !== "undefined" && Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
-        const car = team && (fixed ? team.name + " works car" : team.name);
-        summary.textContent = [daily && daily.day, track && track.name, car,
-          sessionLaps(G.raceLaps) + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
-      }
+      if (!summary) return;
+      const daily = isTimeTrial() && G.daily ? G.daily.current() : null;
+      const track = Tracks.LIST[G.trackIdx];
+      const fixed = daily && daily.class === "standard";
+      const team = typeof Teams !== "undefined" && Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
+      const car = team && (fixed ? team.name + " works car" : team.name);
+      const tod = daily ? daily.tod : rsTime();
+      const hour = !tod || tod === "default" ? (track && track.night ? "NIGHT" : "DAY") : RS_TIME_SOLO.find(([id]) => id === tod)?.[1] || tod.toUpperCase();
+      // raceModel is the start's own answer: null (F1) in every mode that locks the class, whatever CAR MODEL shows.
+      const text = [daily && daily.day, track && track.name, raceModel?.()?.id || "F1", hour,
+        sessionLaps(G.raceLaps) + " LAPS", String(G.raceWeather).toUpperCase(), car].filter(Boolean).join(" · ");
+      if (summary.textContent !== text) summary.textContent = text;   // aria-live: the same line is not read twice
     }
 
     /** ONE ROW'S LIVE VALUE, read off the control rather than recomputed.
@@ -505,6 +514,9 @@ const RaceSettings = (function () {
       const body = $("rs-body");
       if (body.dataset.wired) return;
       body.dataset.wired = "1";
+      // CAR MODEL is the garage's own row (car-studio/garage.mjs): a pick moves aria-checked, and the line by START follows.
+      if (typeof MutationObserver !== "undefined") new MutationObserver(() => { if (!$("race-settings").hidden) paintSummary(); })
+        .observe(body, { subtree: true, attributeFilter: ["aria-checked"] });
       const after = () => { buildRaceSettings(); if (G.soundOn) GameAudio.uiTick(); };
       const wire = (id, read, write, extra) => SettingRow.wire(id, Object.assign({ read, write: (v) => { write(v); after(); } }, extra));
       wire("rs-laps", () => G.raceLaps, (v) => { G.raceLaps = +v; }, { wrap: false });
@@ -803,12 +815,23 @@ const RaceSettings = (function () {
       if (G.soundOn) GameAudio.uiSelect();
     }
 
+    const stageKey = (daily) => [G.flow, G.session, G.trackIdx, daily && daily.day + (daily.weekly ? "w" : daily.evening ? "e" : ""), G.season?.round].join(":");
+    /** The TIME OF DAY a start on circuit `t` would use, for the picker (#16460). A read: it stages nothing. G's own value
+     *  counts only for the circuit it was staged for (a room never re-stages); any other gets what stageDraft() would set. */
+    function hourFor(t) {
+      const daily = isTimeTrial() && G.daily ? G.daily.current() : null;
+      if (netRoom || (Tracks.LIST[G.trackIdx] === t && stageKey(daily) === draftKey)) return G.raceTimeOfDay;
+      if (soloGp()) return draftFor(store.get("raceDraft", DEFAULT_DRAFT), 1)?.tod || "default";
+      const link = isTimeTrial() && typeof GhostShare !== "undefined" && GhostShare.guest();   // its conditions, until stageDraft() takes them
+      return (link && link.track === t.id && link.cond && link.cond.tod) || "default";
+    }
+
     // The one per-round reset: opening this sheet, and results -> NEXT ROUND (js/game.js resultsNav.season), which
     // skips the sheet. Same round = same key = the picks stay, so a sprint weekend's Grand Prix keeps the sprint's.
     function stageDraft() {
       if (netRoom) return;
       const tt = isTimeTrial(), daily = tt && G.daily ? G.daily.current() : null;
-      const key = [G.flow, G.session, G.trackIdx, daily && daily.day + (daily.weekly ? "w" : daily.evening ? "e" : ""), G.season?.round].join(":");
+      const key = stageKey(daily);
       if (key === draftKey) return;
       draftKey = key;
       // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
@@ -921,6 +944,7 @@ const RaceSettings = (function () {
       openRaceSettings,
       openSettingSearch,
       openRaceSetup,
+      hourFor,
       setNetRoom,
       resetDraft,
       stageDraft,

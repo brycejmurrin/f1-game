@@ -941,6 +941,19 @@
 /* Compact: the extras go — the badges, the elevation strip, the label — and
    the caption steps down a rung so a 393px-tall phone keeps the still. */
 #sel-inner[data-density="compact"] #sel-preview-facts { display: none; }
+/* Lying down, the hour chip alone stays, top right: DAWN and DUSK have no moon after the name (#16460).
+   A staged challenge's own line already names its hour. */
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-facts { display: flex; left: auto; right: var(--pad); top: calc(var(--pad) * 0.7); bottom: auto; }
+#sel-inner[data-density="compact"] #sel-preview-facts .trb:not([data-hour]),
+#sel-inner[data-density="compact"] :has(#sel-preview-challenge:not([hidden])) > #sel-preview-facts { display: none; }
+/* In the short room CIRCUIT DETAIL holds the top right, so the hour goes under the name. */
+@container sel-room (max-height: 120px) {
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-facts { left: var(--pad); right: auto; top: auto; bottom: calc(var(--pad) * 0.4); }
+}
+/* The practice brief takes a row of a short room: no free corner is left, and CIRCUIT DETAIL names the hour. */
+@container sel-room (max-height: 205px) {
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #practice-brief:not([hidden]) ~ * #sel-preview-facts { display: none; }
+}
 #sel-inner[data-density="compact"] #sel-preview-elev { display: none; }
 #sel-inner[data-density="compact"] #sel-preview-gp { display: none; }
 #sel-inner[data-density="compact"] #sel-preview-name { font-size: var(--fs-3); }

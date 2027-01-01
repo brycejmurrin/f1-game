@@ -277,7 +277,7 @@ test("the picker's filters and tile know a custom circuit (select-screen trackIn
   const ev = bootEditor({ customTracks: { v: 1, items: [design()] } });
   const sel = read("js/ui/select-screen.js");
   const dom = makeDom();
-  const sb = { document: dom.document, G: { daily: null }, favList: () => [], Flags: { svg: () => "" }, A11yOpts: undefined };
+  const sb = { document: dom.document, G: { daily: null }, favList: () => [], Flags: { svg: () => "" }, A11yOpts: undefined, hourOf: () => "day" };
   const filters = /^const trackFilters = .*;$/m.exec(sel);
   assert.ok(filters, "the chip table");
   // SEASON / CLASSICS go through calendarGroup over SeasonCal's id set (W34); no SeasonCal here,
@@ -287,7 +287,7 @@ test("the picker's filters and tile know a custom circuit (select-screen trackIn
     assert.ok(m, h);
     return m[0].replace(/^const/, "var");
   }).join("\n") + "\n" + fnSource(sel, "function calendarIdSet(") + "\n" + fnSource(sel, "function calendarGroup(");
-  vm.runInNewContext(filters[0].replace(/^const/, "var") + "\n" + calendar + "\n" + fnSource(sel, "function trackInFilter(") + "\n" + fnSource(sel, "function trackTile("), sb, { filename: absSrc("js/ui/select-screen.js") });
+  vm.runInNewContext(filters[0].replace(/^const/, "var") + "\n" + calendar + "\n" + fnSource(sel, "function trackInFilter(") + "\n" + fnSource(sel, "function paintHourBadge(") + "\n" + fnSource(sel, "function trackTile("), sb, { filename: absSrc("js/ui/select-screen.js") });
   assert.ok(sb.trackFilters.some(([id, label]) => id === "custom" && label === "MY CIRCUITS"), "a MY CIRCUITS chip");
   const L = ev.Tracks.LIST, custom = L.filter((t) => t.custom), classic = L.find((t) => t.classic && !t.custom);
   assert.equal(custom.length, 1, "the saved design is on the LIST");
