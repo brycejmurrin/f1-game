@@ -1,10 +1,11 @@
 {
- "doc": "Phone helmet HUD pieces and touch controls, measured in headless Chromium in Arrange with a fresh store (#16199). home = [left, top, width, height, size %]: where the piece sits with its x and y offsets at 0, at that size. A seed moves it x % of the width and y % of the height. gapsNoMirror is the GAPS home with the mirror off (upright, the mirror pushes GAPS down). A seed whose size changes needs a new measurement.",
+ "doc": "Phone helmet HUD pieces and touch controls, measured in headless Chromium in Arrange with a fresh store (#16199). home = [left, top, width, height, size %]: where the piece sits with its x and y offsets at 0, at that size. A seed moves it x % of the width and y % of the height. gapsNoMirror is the GAPS home with the mirror off (upright, the mirror pushes GAPS down). A seed whose size changes needs a new measurement. announce sideways (#16489) reads YELLOW FLAG, P22. CAREFUL with a two-digit number; announceTwoLines is the card at its full width with a message that wraps.",
  "damageCard": {"width": 17.764243, "minHeight": 14.7, "textSize": 115},
  "windows": {
   "852x393 with notch insets": {
    "width": 852,
    "height": 393,
+   "announceTwoLines": [426, 98.3, 222, 42.7, 70],
    "home": {
     "tower": [296.3, 8, 259.4, 37.6, 70],
     "map": [69, 8, 110, 110, 85.9375],
@@ -13,7 +14,7 @@
     "limits": [697.1, 172.5, 85.9, 19.8, 80],
     "flag": [336.2, 100, 179.7, 31.6, 100],
     "mirror": [355.2, 70, 141.5, 40.4, 78.59375],
-    "announce": [426, 98.2, 108.2, 21.1, 50],
+    "announce": [426, 98.3, 148.8, 29.5, 70],
     "gearbox": [398.7, 315.4, 59.3, 45.6, 92.7001953125],
     "speed": [382.7, 321, 86.7, 40, 100],
     "energy": [359, 345.8, 132, 15.2, 101.53846153846153],
@@ -39,6 +40,7 @@
   "852x393 without insets": {
    "width": 852,
    "height": 393,
+   "announceTwoLines": [426, 98.3, 222, 42.7, 70],
    "home": {
     "tower": [296.3, 8, 259.4, 37.6, 70],
     "map": [10, 8, 110, 110, 85.9375],
@@ -47,7 +49,7 @@
     "limits": [756.1, 172.5, 85.9, 19.8, 80],
     "flag": [336.2, 100, 179.7, 31.6, 100],
     "mirror": [355.2, 70, 141.5, 40.4, 78.59375],
-    "announce": [426, 98.2, 108.2, 21.1, 50],
+    "announce": [426, 98.3, 148.8, 29.5, 70],
     "gearbox": [398.7, 335.4, 59.3, 45.6, 92.7001953125],
     "speed": [382.7, 341, 86.7, 40, 100],
     "energy": [359, 365.8, 132, 15.2, 101.53846153846153],
