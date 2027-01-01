@@ -184,7 +184,8 @@ test("source rule: each Dom.rovingStep caller hands over the event or checks the
 // This one reads every js/ file: all four key names and a `%` wrap inside one short stretch of code is a roving row
 // written by hand. Lists of key names with no wrap (menu-nav's caret keys, apex-bridge's key roster) do not match.
 function handWrittenRows(text) {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+  // One pass, strings kept: a "js/race/*" in a line comment or a string must not open a block comment.
+  const code = text.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "$1");
   const KEYS = [/\bArrowLeft\b/, /\bArrowRight\b/, /\bHome\b/, /\bEnd\b/, /%/];
   return [...code.matchAll(/\bArrow(?:Left|Right)\b/g)].some((m) => {
     const near = code.slice(Math.max(0, m.index - 250), m.index + 420);
@@ -210,7 +211,7 @@ test("the hand-written row scan sees each shape the copies had, and passes the h
   const table = 'const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: c - 1 }[e.key]; show((to + c) % c);';
   const list = 'if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return; n = (at + d + c) % c;';
   const tight = 'if(e.key==="Home")n=0;else if(e.key==="End")n=c-1;else if(e.key==="ArrowLeft")n=(i-1+c)%c;else if(e.key==="ArrowRight")n=(i+1)%c;';
-  for (const src of [chain, table, list, tight]) assert.equal(handWrittenRows(src), true, src);
+  for (const src of [chain, table, list, tight, `// see js/race/*\n${chain}\n/* end */`, `const g = "js/*";\n${chain}\n/* end */`]) assert.equal(handWrittenRows(src), true, src);
   const mapped = 'const key = e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key; const n = Dom.rovingStep(key, at, c);';
   for (const src of [mapped, "const KEYS = { ArrowLeft: 1, ArrowRight: 1, Home: 1, End: 1 };", "// " + chain]) assert.equal(handWrittenRows(src), false, src);
 });
