@@ -441,6 +441,7 @@ The profiler: per-subsystem spans, CPU profile, hitch scan, Perfetto trace, and 
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **perf/bench-compare.mjs** | Compares two COMPARE BUILDS phone results: faster, slower or unknown, with middle and spread; refuses unlike runs. | phone-bridge |
 | **perf/boost-press-census.mjs** | BOOST per-press pipeline census: counts three createRenderPipeline per spaced press vs equal no-BOOST windows. | — |
 | **perf/cpuprofile-summary.mjs** | Summarise a .cpuprofile: self ms by file, top-N self and inclusive ms by function url:line:column. | — |
 | **perf/devicefarm-host.mjs** | Device Farm automated-run body: on the AWS Mac host, Safari bench legs + Instruments trace into $DEVICEFARM_LOG_DIR. | — |
@@ -857,7 +858,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ci-verdict.mjs** | Aggregate GitHub Actions `needs` results into one required-check verdict. |
 | **ci/claim.mjs** | Claims an issue before any edit: refuses an older claim or another open PR closing it, then comment + label. |
 | **ci/codex-admission.mjs** | Codex admission ledger: reserve a launch slot, move or retire it, on a fast-forward-only git branch. |
-| **ci/codex-launch.mjs** | Attended Codex launch: reserve on the admission ledger, bind the parked task, deliver its brief once, verify, retire. |
+| **ci/codex-launch.mjs** | Codex launch: reserve on the admission ledger, bind the parked task, deliver its brief once, verify, retire. |
 | **ci/config-carry.mjs** | Land PRs whose sync voided config-ok: carry (tip merges only, own config change unmoved) or re-read. |
 | **ci/coverage-merge.mjs** | Merges raw V8 coverage (APEX_JS_COVERAGE browser runs + NODE_V8_COVERAGE) into one lcov/html report. |
 | **ci/debug-unit.mjs** | Wrapper: npm run debug:unit -- <file> loads vm-debug-preload so vm-loaded js/ is file://-debuggable. |

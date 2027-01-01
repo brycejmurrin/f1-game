@@ -497,9 +497,14 @@ function buildResults(order, race) {
   // A career round whose save was refused (another tab, a lost writer lock) is rolled back by
   // Career.scoreRound: no settlement, and season.round still names the round just raced (#14940).
   const unsavedWhy = !G.careerSettlement && G.seasonMode && !sprint && !G.practice && Career.inCareer?.() ? Career.saveStatus() : null;
-  const refused = !!unsavedWhy && unsavedWhy.ok === false;
+  // A standalone season's refused save comes from endRace: `scored` is what award() added in memory, null when it
+  // refused too (another tab changed the championship), so the round counter moved only for "race" (#16434).
+  const lost = (race && race.unsaved) || null;
+  const refused = !!lost || (!!unsavedWhy && unsavedWhy.ok === false);
+  const uncounted = refused && !(lost && lost.scored);
+  const raced = G.seasonMode ? season.round + (refused && !(lost && lost.scored === "race") ? 1 : 0) : 0;
   els.resultsTitle.textContent = sprint ? tr("results.sprintTitle", { track: track.def.name }, "SPRINT — {track}")
-    : G.seasonMode ? tr("results.roundTitle", { round: trN(season.round + (refused ? 1 : 0)), track: track.def.name }, "ROUND {round} — {track}")
+    : G.seasonMode ? tr("results.roundTitle", { round: trN(raced), track: track.def.name }, "ROUND {round} — {track}")
     : tr("results.raceTitle", { track: track.def.name }, "{track} RESULT");
   // A WATCHED real race (REAL REPLAY / HIGHLIGHTS, js/race/real-race.js) ends here too, with the
   // followed car as G.player (G.followCar) — nobody drove it: no badge, no YOUR RACE card.
@@ -570,7 +575,7 @@ function buildResults(order, race) {
   const raceChips = dep.ShareCardChips; if (!watched && !G.practice && order.length && raceChips && raceChips.available()) {
     // Plain data built now, not at tap: a chip closure over `order` (the cars) and G.track kept the
     // finished race's built track reachable after the next circuit was built (race-cycle-memory.spec.js).
-    const raceCard = ShareCardData.fromRace(order, { dnfOf, points: table, title: sprint ? "SPRINT RESULT" : G.seasonMode ? "ROUND " + season.round + " RESULT" : "RACE RESULT",
+    const raceCard = ShareCardData.fromRace(order, { dnfOf, points: table, title: sprint ? "SPRINT RESULT" : G.seasonMode ? "ROUND " + raced + " RESULT" : "RACE RESULT",
       trackId: track.def.id, trackName: track.def.name, color: (c) => seatColor(G, c), fastestLap: !sprint && G.seasonMode && season ? season.lastFl : null });
     // Keep sharing above the podium on short screens, with the table as fallback when there is no story.
     const shareHost = els.resultsTable.querySelector('[data-results-part="head"]') || els.resultsTable;
@@ -742,11 +747,15 @@ function buildResults(order, race) {
     box.setAttribute("data-say", "");
     const h = document.createElement("div");
     h.className = "res-settle-head";
-    h.textContent = tr("results.roundNotSaved", { round: trN(season.round + 1) }, "ROUND {round} NOT SAVED");
+    h.textContent = tr("results.roundNotSaved", { round: trN(raced) }, "ROUND {round} NOT SAVED");
     const why = document.createElement("div");
     why.id = "res-settle-unsaved";
-    const r = unsavedWhy.reason;
-    why.textContent = (r === "conflict" ? tr("results.notSavedConflict", null, "This career changed in another tab.")
+    const r = (lost || unsavedWhy).reason;
+    why.textContent = lost ? (r === "conflict" ? tr("results.seasonConflict", null, "This championship changed in another tab.")
+      : tr("results.seasonNotSaved", null, "This championship could not be saved."))
+      + " " + (uncounted ? tr("results.seasonNotAdded", null, "This result was not added to the standings.")
+        : tr("results.seasonPointsLost", null, "The points below are lost when you reload."))
+      : (r === "conflict" ? tr("results.notSavedConflict", null, "This career changed in another tab.")
       : /^writer-/.test(r) ? tr("results.notSavedWriter", null, "Another tab or window is saving this career.")
       : r === "newer-version" ? tr("results.notSavedNewer", null, "A newer version of the game saved this career. Reload to update.")
       : tr("results.notSavedOther", null, "This career could not be saved."))
@@ -760,7 +769,7 @@ function buildResults(order, race) {
     // Driver championship (top 10)
     const head = document.createElement("div");
     head.className = "sel-label";
-    head.textContent = sprint ? tr("results.driversAfterSprint", null, "DRIVERS — AFTER THE SPRINT") : refused ? tr("results.driversUnchanged", null, "DRIVERS — THIS ROUND NOT COUNTED") : tr("results.driversAfterRound", { round: trN(season.round) }, "DRIVERS — AFTER ROUND {round}");
+    head.textContent = uncounted ? tr("results.driversUnchanged", null, "DRIVERS — THIS ROUND NOT COUNTED") : sprint ? tr("results.driversAfterSprint", null, "DRIVERS — AFTER THE SPRINT") : tr("results.driversAfterRound", { round: trN(season.round) }, "DRIVERS — AFTER ROUND {round}");
     els.resultsTable.appendChild(head);
     // SeasonCal.rank, not a bare points sort: equal points fall to countback
     // there and the STANDINGS sheet already used it — this list put whoever
@@ -943,7 +952,7 @@ function buildTTResults() {
       };
       els.resultsTable.appendChild(codeBtn);
     }
-    const pad = !daily?.weekly && !daily?.evening ? G.paddock : null;   // null until LAZY_RESULTS_SHEET's paddock.js is in
+    const pad = !daily?.evening ? G.paddock : null;   // null until LAZY_RESULTS_SHEET's paddock.js is in
     const league = pad ? pad.activeLeague() : null;
     if (league) {
       const padBtn = document.createElement("button");

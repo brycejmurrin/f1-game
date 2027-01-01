@@ -378,11 +378,12 @@ test("the card at 852x393: one column, at most 6 rows, 44 px targets, focus on R
     verdict: "You closed 16.1 m.", best: 16.1, improved: false }, { retry: () => calls.push("retry"), back: () => calls.push("back") });
   assert.equal(card.id, "drill-card");
   assert.equal(card.getAttribute("data-esc-close"), "drill-card-back");
-  assert.deepEqual(card.children.map(c => c.id), ["drill-card-title", "drill-card-medal", "drill-card-metrics", "drill-card-verdict", "drill-card-actions"]);
+  assert.deepEqual(card.children.map(c => c.id), ["drill-card-title", "drill-card-medal", "drill-card-body", "drill-card-actions"]);
+  assert.deepEqual(card.children[2].children.map(c => c.id), ["drill-card-metrics", "drill-card-verdict"], "the part that scrolls (#16518)");
   assert.equal(dom.document.activeElement.id, "drill-card-retry", "focus lands on RETRY");
-  assert.equal(card.children[2].children.length, 12, "at most 6 metric rows (dt + dd each)");
+  assert.equal(card.children[2].children[0].children.length, 12, "at most 6 metric rows (dt + dd each)");
   assert.match(card.children[1].textContent, /^GOLD · 16\.1 m/);
-  assert.deepEqual(card.children[4].children.map(b => [b.id, b.textContent]), [["drill-card-retry", "RETRY"], ["drill-card-back", "BACK TO LESSON"]]);
+  assert.deepEqual(card.children[3].children.map(b => [b.id, b.textContent]), [["drill-card-retry", "RETRY"], ["drill-card-back", "BACK TO LESSON"]]);
   dom.document.dispatchEvent({ type: "keydown", key: "r", preventDefault() {}, stopPropagation() {} });
   assert.deepEqual(calls, ["retry"]);
   assert.equal(ctx.DrillCard.open(), false, "RETRY closes the card");
@@ -395,11 +396,13 @@ test("the card at 852x393: one column, at most 6 rows, 44 px targets, focus on R
   // The layout lives in css/overlays.css; 852x393 is the max-height: 500px band, which changes neither rule.
   const rules = cssRules(readFileSync(absSrc("css/overlays.css"), "utf8"));
   assert.equal(decl(rules, "#drill-card", "grid-template-columns"), "minmax(0, 1fr)");
+  assert.match(decl(rules, "#drill-card", "max-height") || "", /100svh.*--drill-top.*--safe-b/, "never past the safe area (#16518)");
+  assert.equal(decl(rules, "#drill-card-body", "overflow-y"), "auto", "the body scrolls, the buttons stay");
   assert.equal(decl(rules, "#drill-card-actions", "grid-template-columns"), "minmax(0, 1fr)", "RETRY and BACK stack");
   assert.equal(decl(rules, "#drill-card button", "min-height"), "var(--tap)");
   assert.equal(decl(rules, "#learn-aero-retry", "min-height"), "var(--tap)", "the guide's RETRY chip");
   assert.equal(decl(rules, "#learn-aero-retry", "pointer-events"), "auto");
-  const phone = rules.filter(r => r.context.some(c => /max-height:\s*500px/.test(c)) && /#drill-card\b/.test(r.selector));
+  const phone = rules.filter(r => r.context.some(c => /max-height:\s*500px/.test(c)) && /#drill-card\b/.test(r.selector) && !/#drill-card-metrics$/.test(r.selector));   // the metric pairs may sit side by side
   assert.ok(phone.length && phone.every(r => !r.decls.has("grid-template-columns") && !r.decls.has("display")));
   const tokens = cssRules(readFileSync(absSrc("css/tokens.css"), "utf8"));
   assert.match(decl(tokens, ":root", "--tap") || "", /^max\(44px,/, "--tap is never under 44 px");

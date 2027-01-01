@@ -218,6 +218,7 @@ function sheet(o = {}, stepperCapabilities = null, reuse = null) {
     DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => !!o.champQuali },
     qualiResults: () => null, openQuali() { qualis++; }, enableTilt() {}, getSteerMode: () => "buttons", buildStandings() {},
     raceIntro: (go) => go(),
+    raceModel: o.raceModel,
     // game.js's predicate as game.js builds it; G.realRace stands in for the real-race session
     gridFromQuali: () => !!G.raceQuali && G.session !== "tt" && !(G.realRace && G.realRace.status().active),
   });
@@ -1243,7 +1244,7 @@ test("Daily Standard paints the fixed car during setup before the bundle prepare
     assert.equal(G.$("sel-car-current").textContent, "MCLAREN", "the fixed challenge suppresses the personal F3 choice");
     G.openRaceSettings("select");
     assert.equal(G.$("rs-go").textContent, "START DAILY STANDARD");
-    assert.match(G.$("rs-summary").textContent, /2026-12-04.*mclaren.*works car.*4 LAPS/i);
+    assert.match(G.$("rs-summary").textContent, /2026-12-04.*4 LAPS.*mclaren.*works car/i);
     G.daily.stop();
     G.teamIdx = personal;
     const openPlan = G.daily.select("2026-12-04", "open");
@@ -1281,4 +1282,114 @@ test("#14170 f6: Race Settings opens with the dialog and its .sheet-body at scro
 test("a saved one-off revchamp grid seeds the championship rule and runs as tier (#14175)", async () => {
   const h = await createGame({ track: null, storage: { raceGrid: "revchamp", champGrid: null } });
   try { assert.deepEqual([h.G.raceGrid, h.G.champGrid], ["tier", "revchamp"]); } finally { h.close(); }
+});
+
+// #16460. Each case leaves the shared game as it found it.
+function restoring(fn) {
+  const G = g.G, S = g.sandbox.SeasonCal, cam = G.setupCam, pick = cam.raceModel, season0 = G.season, cfg0 = JSON.parse(JSON.stringify(S.config()));
+  const was = ["flow", "session", "trackIdx", "raceTimeOfDay", "raceWeather", "raceLaps"].map((k) => [k, G[k]]);
+  try { fn(G, S, cam); } finally {
+    cam.raceModel = pick; S.setConfig(cfg0); G.season = season0;
+    G.timeTrial = false; G.seasonMode = false;
+    for (const [k, v] of was) G[k] = v;
+    G.store.rawDel("sunsetArc"); G.store.rawDel("raceDraft"); G.resetRaceDraft();
+  }
+}
+const nightAt = (id) => !!tracks().LIST[idx(id)].night;
+
+test("#16460 m2: the line by START names the class that races and the time of day", () => restoring((G, S, cam) => {
+  const sheet = (tod) => { G.raceTimeOfDay = tod; g.made.RaceSettings.buildRaceSettings(); return G.$("rs-summary").textContent.split(" · "); };
+  assert.ok(nightAt("bahrain") && !nightAt("monza"), "anti-vacuity");
+  G.timeTrial = false; G.seasonMode = false; G.flow = "gp"; G.session = "race";
+  open("bahrain", false);
+  let line = sheet("default");
+  assert.equal(line[1], "F1");
+  assert.equal(line[2], "NIGHT", "DEFAULT at a night circuit");
+  assert.equal(line.at(-1).toUpperCase(), g.sandbox.Teams.LIST[G.teamIdx].name.toUpperCase(), "the team is last, so a cut takes its name first");
+  cam.raceModel = () => ({ id: "GT" });
+  line = sheet("dawn");
+  assert.deepEqual(line.slice(1, 3), ["GT", "DAWN"]);
+  G.store.set("sunsetArc", true);
+  assert.equal(sheet("dusk")[2], "SUNSET → NIGHT");
+  G.store.set("sunsetArc", false);
+  assert.equal(sheet("dusk")[2], "DUSK");
+  open("monza", false);
+  assert.equal(sheet("default")[2], "DAY");
+  // A championship races F1 whatever CAR MODEL still shows.
+  G.seasonMode = true; G.flow = "season"; G.season = S.applyConfig(S.fresh()).season;
+  line = sheet("dusk");
+  assert.deepEqual(line.slice(1, 3), ["F1", "DUSK"]);
+}));
+
+test("#16460 m2: a daily challenge's line shows its time once", () => restoring((G) => {
+  try {
+    const plan = G.daily.select("2026-12-04", "open");
+    G.openRaceSettings("select");
+    const line = G.$("rs-summary").textContent.split(" · "), word = plan.tod.toUpperCase();
+    assert.notEqual(word, "DEFAULT", "anti-vacuity");
+    assert.equal(line.filter((p) => p === word).length, 1, String(line));
+    assert.ok(line.includes("F1"));
+  } finally { G.daily.stop(); }
+}));
+
+test("#16460 m2: picking a CAR MODEL tile repaints the line", () => {
+  let moved = null, model = null, watched = null;
+  const h = sheet({ raceModel: () => model, beforeCreate(ctx) {
+    ctx.MutationObserver = class { constructor(f) { moved = f; } observe(el, o) { watched = { el, subtree: o.subtree, attrs: [...o.attributeFilter] }; } };
+  } });
+  const cls = () => h.dom.byId("rs-summary").textContent.split(" · ")[0];
+  h.at("spa"); h.dom.byId("race-settings").hidden = false;
+  assert.deepEqual([watched.el === h.dom.byId("rs-body"), watched.subtree, watched.attrs], [true, true, ["aria-checked"]], "the attribute SettingRow.tiles moves");
+  assert.equal(cls(), "F1");
+  model = { id: "F3" }; moved();
+  assert.equal(cls(), "F3");
+  let writes = 0, line = h.dom.byId("rs-summary").textContent;
+  Object.defineProperty(h.dom.byId("rs-summary"), "textContent", { get: () => line, set(v) { writes++; line = v; } });
+  moved();
+  assert.equal(writes, 0, "aria-live: an unchanged line is not written again");
+});
+
+test("#16460 m1: hourFor reads the hour a start would use and stages nothing", () => restoring((G, S) => {
+  const rs = g.made.RaceSettings, hour = (id) => rs.hourFor(tracks().LIST[idx(id)]);
+  const state = () => [G.raceTimeOfDay, G.raceWeather, G.raceLaps, G.trackIdx, JSON.stringify(G.store.get("raceDraft", null))];
+  const reads = (ids) => { const s = state(), out = ids.map(hour); assert.deepEqual(state(), s, "a read"); return out; };
+  // One-off race: this circuit's own pick; any other opens on the remembered setup.
+  G.timeTrial = false; G.seasonMode = false; G.flow = "gp"; G.session = "race";
+  G.store.set("raceDraft", { laps: "3", weather: "dry", tod: "dawn", mixed: false });
+  open("bahrain", false);
+  G.raceTimeOfDay = "night";
+  assert.deepEqual(reads(["bahrain", "monza"]), ["night", "dawn"]);
+  // Time Trial: last race's hour does not follow it in; one changed here does, for this circuit only.
+  G.timeTrial = true;
+  assert.deepEqual(reads(["bahrain"]), ["default"], "not staged yet: the sheet will reset it");
+  G.openRaceSettings("select");
+  G.raceTimeOfDay = "dusk";
+  assert.deepEqual(reads(["bahrain", "monza"]), ["dusk", "default"]);
+  G.trackIdx = idx("monza");
+  assert.deepEqual(reads(["bahrain", "monza"]), ["default", "default"], "another circuit keeps its own hour");
+  // game.js hands the picker this reader: its card for Monza must not take Bahrain's DUSK.
+  const card = () => { G.updateTrackPreview(); return G.$("sel-preview-facts").children.map((b) => b.textContent).join(); };
+  assert.equal(card(), "");
+  G.trackIdx = idx("bahrain");
+  assert.equal(card(), "DUSK");
+  G.trackIdx = idx("monza");
+  // A championship round, the same way.
+  G.timeTrial = false; G.seasonMode = true; G.flow = "season"; G.season = S.applyConfig(S.fresh()).season;
+  assert.deepEqual(reads(["monza"]), ["default"]);
+  G.openRaceSettings("select");
+  G.raceTimeOfDay = "night";
+  assert.deepEqual(reads(["monza", "bahrain"]), ["night", "default"]);
+}));
+
+test("#16460 m1: hourFor in a VS FRIEND room is the host's hour everywhere; a challenge link's is its own circuit's", () => {
+  const LIST = [{ id: "spa" }, { id: "monaco" }], h = sheet();
+  const hours = () => LIST.map((t) => h.rs.hourFor(t));
+  h.rs.setNetRoom(true); h.G.raceTimeOfDay = "night";
+  assert.deepEqual(hours(), ["night", "night"]);
+  h.rs.setNetRoom(false);
+  h.G.session = "tt";
+  const guest = { track: "monaco", cond: { weather: "rain", tod: "dusk" } };
+  h.ctx.GhostShare = { guest: () => guest, takeCond: () => null };
+  assert.deepEqual(hours(), ["default", "dusk"]);
+  assert.ok(guest.cond, "a read leaves the link's conditions for the sheet");
 });

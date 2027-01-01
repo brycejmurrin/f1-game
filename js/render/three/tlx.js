@@ -309,11 +309,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // during bootRenderer's await, and on the WebGPU -> WebGL2 fallback an
       // error arriving before the later declarations ran was a TDZ throw.
       let _presentN = 0, _healTried = false, _gpuErrFrames = 0, _gpuErrLastPresent = -1;
-      // JS milliseconds spent inside present()'s renderer.render() calls: the
-      // per-frame accumulator and its EMA (memState().presentMs). Software GL
-      // makes the number meaningless; on real hardware it is the CPU side of
+      // JS milliseconds spent inside present()'s renderer.render() calls: the per-frame accumulator and its EMA
+      // (memState().presentMs). Software GL makes the number meaningless; on real hardware it is the CPU side of
       // the shared-uniform change (per-object bind groups were paid here).
-      let _presentAcc = 0, _presentMs = 0;
+      let _presentAcc = 0, _presentMs = 0; const _passMs = { mirror: 0, shadow: 0, post: 0 };   // _passMs: TLXDebug.timePasses
       let _sceneRenders = 0;   // completed scene renders: _dropLater's "drawn since" clock
       const _renderTimed = (sc, cam) => {
         const t0 = performance.now();
@@ -338,12 +337,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // ("THREE.WebGPURenderer: WebGPU is not available, running under WebGL2
       // backend", logged verbatim by this repo's own probe of the deployed
       // build). That silent fallback is why this matters — see forceWebGL.
-      let _gpuAdapterOk = false;
+      let _gpuAdapterOk = false, _bootAdapter = null;   // the sniffed adapter: bootRenderer takes the one device from it (#16427)
       try {
         if (navigator.gpu && navigator.gpu.requestAdapter) {
           // The boot probe's adapter when it resolved one (renderer-boot.js): one GPU-process round trip fewer.
-          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter();
-          _gpuAdapterOk = !!ad;
+          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter(isMobile || isWebKit ? { powerPreference: "low-power" } : undefined);
+          _gpuAdapterOk = !!ad; _bootAdapter = ad || null;
           if (ad) {
             const info = ad.info || null;
             const dev = info && info.device;
@@ -557,8 +556,19 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           } catch (_) { glCtx = null; }    // null -> three makes its own, as before
         }
         checkInit();
+        // One adapter, one device (#16427): three would ask for a second adapter, then its device, in series. Taken once
+        // (a granted device consumes the adapter); null (refused, or born lost) leaves three to ask itself, as before.
+        const limits = !forceWebGL && texAsk > 16 ? { maxSampledTexturesPerShaderStage: texAsk } : null;
+        const ad = forceWebGL ? null : _bootAdapter;
+        let device = null;
+        if (ad) {
+          _bootAdapter = null;
+          device = await TLXWarmProbe.takeDevice(ad, limits);
+          try { checkInit(); } catch (e) { if (device) device.destroy(); throw e; }
+        }
         const renderer = new THREE.WebGPURenderer({
           canvas,
+          ...(device ? { device } : {}),
           alpha: false,
           premultipliedAlpha: false,
           ...(glCtx ? { context: glCtx } : {}),
@@ -587,7 +597,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           forceWebGL,
           // #7804: the lit program's sampled-texture count passes WebGPU's default 16 with the EXTREME shadow extras;
           // a desktop-class adapter that offers more is asked for it (tlx-shadow.js extrasTexFit reads the result).
-          ...(!forceWebGL && texAsk > 16 ? { requiredLimits: { maxSampledTexturesPerShaderStage: texAsk } } : {}),
+          ...(limits ? { requiredLimits: limits } : {}),
           // Phase 0 XR uses XRWebGLLayer + manual per-eye present — not three's
           // multiview ArrayCamera path. Keep multiview off: three #32538
           // (right-eye projection) and #32151 (Quest flicker) are still open,
@@ -614,9 +624,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         } catch (e) {
           // AUTO WebGPU→WebGL2 retry (and the outer create catch) must not keep
           // a half-booted three renderer / GPUDevice alive across the fallback.
+          try { if (device) device.destroy(); } catch (_) { /* already gone */ }
           try { disposeKeepingContext(renderer); } catch (_) { /* best-effort */ }
           throw e;
         }
+        // three destroys only a device it requested: hand this one over, or a dispose would leave it alive.
+        if (device && TLXUtil.isWebGPU(renderer)) renderer.backend.parameters.device = undefined;
+        else if (device) device.destroy();   // three swapped to WebGL2 (a WebGPU pin)
         // mappedAtCreation shim (installMappedShim, above create): eager only where it was needed — a
         // software adapter or a headless run. A real GPU keeps three's native mapped path until a mapped
         // create throws (hunt 2026-11-18 (2) row 1: the iPhone paid a full JS staging copy per buffer).
@@ -712,7 +726,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         let boot;
         try { boot = await bootRenderer(forceWebGL, _texAsk); } catch (e0) {
           if (!_texAsk) throw e0;
-          // three requests its OWN adapter (compatibility level, xrCompatible): one that refuses the ask must not
+          // A refused boot device leaves three to request its OWN adapter: one that refuses the ask must not
           // cost WebGPU. Retry at the defaults; extrasTexFit then keeps the shadow extras inside 16.
           checkInit();
           try { Log.warn("gfx", "[TLX] requestDevice refused maxSampledTexturesPerShaderStage " + _texAsk + " — default limits", e0); } catch (_) { /* Log optional */ }
@@ -2962,6 +2976,18 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         b.visible++; setRange0(im, b.visible * 16); im.needsUpdate = true;
         return true;
       }
+      let _sheet = null;   // the rivals' decal sheet (#16428, tsl-fx.js decalSheet): one record, at the pass's first rival decal
+      function _sheetTake(src) {
+        try {
+          if (!_sheet) { _sheet = fx.decalSheet(renderer); const m = _sheet.imesh; _instAdd(m); _instRegistry.push(m); }
+          return _sheet.take(src);
+        } catch (e) { Log.warn("gfx", "TLX decal sheet refused an atlas", e); return null; }
+      }
+      function _sheetAppend(geo, w, layer, glow) {
+        const b = _sheet;
+        if (!(b.rec >= 0 && b.rec < drawList.n && drawList[b.rec].instanced === b)) { b.begin(); b.rec = drawList.n; pushRec(null, null, b.imesh.material, undefined, undefined, 0, null, b); }
+        b.put(geo, w, layer, glow);
+      }
       // #6577 row 2 — A SECOND render() OF THE SAME PASS RE-ARMS THE RUNS. The blob / decal runs are Dynamic
       // (A-H1), so three uploads them on every render() that draws them, and the first one empties updateRanges:
       // with no range the next upload is the whole capacity (fake-GL rig: 128 B armed vs 16448 B at the 257 cap;
@@ -2977,6 +3003,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // A freed decal source must release its hidden instance buffer/render object
       // too. Geometry.dispose alone leaves the run in both strong registries.
       function _decalDrop(geo) {
+        if (_sheet) _sheet.dropGeo(geo);
         const b = _decalRuns.get(geo);
         if (!b) return;
         _decalRuns.delete(geo);
@@ -3395,7 +3422,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let _warmFx = true;
       _warmFx = TLXUtil.latchOn("apex26.tlxWarmFx");
       // compileWarmProbe (+ its _warmProbes cache), lineIndex and _layoutKey live in tlx-warmprobe.js (#9718 m3).
-      const { compileWarmProbe, lineIndex, _layoutKey } = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
+      const { compileWarmProbe, drawWarmProbes, lineIndex, _layoutKey } = TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
       async function warmFxPrograms() {
         if (!_warmFx || !fx) return;
         const jobs = [[skidStream, fx.skidMat], [partStreams[0], fx.particleMats && fx.particleMats[0]],
@@ -3418,21 +3445,21 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             }
             ensureGlowStream(1, probe);
             probe.geo.instanceCount = 1;
-            await compileWarmProbe(probe.geo, mat);
+            await compileWarmProbe(probe.geo, mat, 1, true);
           } else {
             ensureStream(stream, 1);
             // A·W50 (#3673): the line draws INDEXED. r186 keyed a pipeline on the index ("index," in
             // getGeometryCacheKey); r187 keys attributes and morphs only (vendor/three-0.187.0/PATCHES.md), so the
             // probe's index no longer splits the key. It still gets the race's index: the warm draws what the race draws.
             if (stream === lineStream) lineIndex(stream);
-            await compileWarmProbe(stream.geo, mat);
+            await compileWarmProbe(stream.geo, mat, 1, stream === skidStream);
           }
         }
         // The per-record blob (a run past BLOB_CAP, a second run in a pass, software WebGPU) on both windings: a
         // mirrored model draws it cw, the census's other first-race-frame pipeline. One tiny fx program, two states.
         if (fx.shadowMat) for (const sx of [1, -1]) await compileWarmProbe(getFxQuad(), fx.shadowMat, sx);
         // The instanced blob program (A6) and decal runs (F3), if none was on screen for the scene warm.
-        for (const run of [_blob, ..._decalRuns.values()]) {
+        for (const run of [_blob, ..._decalRuns.values(), _sheet && _sheet.ready() ? _sheet : null]) {
           if (!run || run.imesh.visible) continue;
           const bm = run.imesh, cnt = bm.count;
           if (run === _blob) bm.material = fx.shadowMat;
@@ -3597,8 +3624,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         return out;
       }
       function drawWarmStage(usePost, useTag, opts, mirrorWarmed, mirrorOnly, skyDrawn = 0) {   // mirrorOnly: startMirrorWarm (B-F3.1)
-        const drawn = { mirror: 0, scene: 0, post: 0, casts: 0, sky: skyDrawn };
-        if (!usePost || !post || !post.sceneTarget) { _mirWarmUnswap(); return drawn; }
+        const drawn = { mirror: 0, scene: 0, probes: 0, post: 0, casts: 0, sky: skyDrawn };
+        if (!usePost || !post || !post.sceneTarget) { _mirWarmUnswap(); drawWarmProbes(null); return drawn; }
         // r187 reads a bound target's OWN scissorTest (Renderer._renderScene: `scissorTest = renderTarget.scissorTest`);
         // renderer.setScissorTest() only gates the canvas, so the 1x1 rect needs the target's flag set beside it.
         const autoClear0 = renderer.autoClear;
@@ -3616,10 +3643,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             try { renderer.render(scene, camera); drawn.mirror++; } finally { _mirMrtArm(false); }
           }
           _mirWarmUnswap();
-          if (mirrorOnly) return drawn;   // the rest was drawn by the entry warm (the finally restores the state)
           if (lit && lit.setSsrMrt) lit.setSsrMrt(useTag);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(useTag);
           renderer.setMRT(useTag ? _ssrMrtNode() : null);   // exactly as present() sets it
+          drawn.probes = drawWarmProbes(sRT);   // skids, glow, mirror glass: no frame holds them yet (#16427)
+          if (mirrorOnly) return drawn;   // the rest was drawn by the entry warm (the caller restores MRT and tags)
           sRT.scissor.set(0, 0, 1, 1); sRT.scissorTest = true;
           renderer.setRenderTarget(sRT);
           renderer.render(scene, camera); drawn.scene++;
@@ -3703,7 +3731,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           }
           const gm = fx.mirrorGlassMaterial(mirRT.texture);
           for (const sx of [1, -1]) {
-            await compileWarmProbe(_glassProbeGeo, gm, sx);
+            await compileWarmProbe(_glassProbeGeo, gm, sx, true);
           }
         }
         if (post && post.warmMirror) await post.warmMirror(mirRT.texture);
@@ -3817,7 +3845,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             try { Log.warn("gfx", "TLX draw warm failed", String(e)); } catch (_) { /* logging is optional */ }
           }
           _warmStages.draw = Math.round(performance.now() - _tStage);
-        }
+        } else drawWarmProbes(null);
         // #13708: what the post cutoff dropped compiles in idle slots, not awaited (the cutoff bounds this warm).
         const pj = _warmStages.postJobs;
         if (pj && pj.deadlineJob !== null && usePost && !garageSceneOnly && post && post.finishWarm) post.finishWarm(() => _idleYield(48));
@@ -3926,7 +3954,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               _gpuLastOperation = "warm-draw";
               drawn = drawWarmStage(usePost, useTag, opts, true, true).mirror;
               await _gpuSettled(5000);
-            }
+            } else drawWarmProbes(null);
             ok = true;
           } catch (e) {
             try { Log.warn("gfx", "TLX deferred mirror warm failed", String(e)); } catch (_) { /* logging is optional */ }
@@ -4938,6 +4966,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         for (let i = 0; i < _instRegistry.length; i++) {
           const im = _instRegistry[i];
           if (!im) continue;
+          if (_sheet && im === _sheet.imesh) { im.visible = false; continue; }   // its slots need its own program
           // The blob / decal runs are InstancedMeshes. R1's coalesced runs and the A2 batches are plain
           // Meshes: three's instancing never reaches them, so they take the AI copy of the instanced rung — or, on the raw classic rung, which cannot carry
           // the instance step, are hidden (fallbackMat(2) is null there from the next frame on).
@@ -4978,7 +5007,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       _lite: { get: () => _lite }, _liteGpu: { get: () => _tier.lite }, _matEvict: { get: () => _matEvict }, _matHit: { get: () => _matHit },
       _matMiss: { get: () => _matMiss }, _matMissLog: { get: () => _matMissLog }, _meshMade: { get: () => _meshMade },
       _mirrorStat: { get: () => _mirrorStat }, _pinnedPipes: { get: () => _pinnedPipes }, _poolBatch: { get: () => _poolBatch },
-      _postSubmitOn: { get: () => _postSubmitOn, set: (v) => { _postSubmitOn = v; } }, _presentMs: { get: () => _presentMs },
+      _postSubmitOn: { get: () => _postSubmitOn, set: (v) => { _postSubmitOn = v; } }, _presentMs: { get: () => _presentMs }, _passMs: { get: () => _passMs },
       _presentN: { get: () => _presentN }, _roadSplitOn: { get: () => _roadSplitOn, set: (v) => { _roadSplitOn = v; } },
       _skipBatchesPin: { get: () => _skipBatchesPin }, _softAdapter: { get: () => _softAdapter }, _softBlit: { get: () => _softBlit },
       _softBlitGen: { get: () => _soft.gen() }, _softReadAbandoned: { get: () => _soft.abandoned() },
@@ -5168,7 +5197,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           return { __tlx: true, geo: buildGeometry(data), chunked: true, count: (data.idx && data.idx.length) || 0 };
         },
         // TLXTexHandle (tlx-texhandle.js, #9718 m1): createTexture, uploadTexture (eager upload) and refillTexture (same size/kind, or a subrect).
-        createTexture: _texHandle.createTexture,
+        createTexture(src, opts) { return (opts && opts.sheet && fx && _sheetTake(src)) || _texHandle.createTexture(src, opts); },
+        decalSheet: () => _sheet,
         uploadTexture: _texHandle.uploadTexture,
         refillTexture: _texHandle.refillTexture,
         freeMesh(m) { if (m && m.geo) { disposeGeometry(m.geo); m.geo = null; } },
@@ -5193,6 +5223,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _ownershipFreeDepth = 0;
         },
         freeTexture(t) {
+          if (t && t.layer >= 0) { _sheet.drop(t.layer); t.layer = -1; return; }
           if (t && t.tex) {
             if (t.tex.__tlxSub) { t.tex.__tlxSub.dispose(); t.tex.__tlxSub = null; }   // refillTexture's subrect source
             // Pooled or disposed (retireTexture); disposal also releases its
@@ -6097,7 +6128,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _fxFrame.particles += verts / 6;
         },
         drawDecal(mesh, modelMat, tex, opts) {
-          if (!fx || !mesh || !mesh.geo || !tex || !tex.tex || !modelMat || mesh.geo.__tlxCasterOnly) return;
+          if (!fx || !mesh || !mesh.geo || !tex || !(tex.tex || tex.layer >= 0) || !modelMat || mesh.geo.__tlxCasterOnly) return;
+          if (tex.layer >= 0) { _fxFrame.decals++; _sheetAppend(mesh.geo, modelMat, tex.layer, (opts && opts.glow) || 0); return; }
           const mat = fx.decalMaterialFor(tex.tex, (opts && opts.glow) || 0);
           _fxFrame.decals++;
           if (opts && opts.batch && _decalAppend(mesh.geo, modelMat, mat)) return;
@@ -6475,6 +6507,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
         __tlx: TLXDebug.create(_dbgScope),
       };
+      TLXDebug.timePasses(backend, _dbgScope);   // memState().passMs: mirror, shadow maps, finishing (#16430)
 
       checkInit();
       try { localStorage.removeItem("apex26.gfxTlxFail"); } catch (_) { /* blocked storage */ }

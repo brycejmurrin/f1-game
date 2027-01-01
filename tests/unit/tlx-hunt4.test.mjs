@@ -338,7 +338,7 @@ async function warmProbeRig(t) {
   const rig = new Function("THREE", "renderer", "scene", "camera", "geos", "materials", `
     const _warmFx = true, fx = { skidMat: materials[0], particleMats: [materials[1], materials[2]], glowMat: materials[3], lineMat: materials[4] };
     const [skidStream, a, b, glowStream, lineStream] = geos.map(geo => ({ geo })), partStreams = [a, b];
-    const ensureStream = () => {}, _blob = null, _decalRuns = new Map(), _coWarm = async () => {};
+    const ensureStream = () => {}, _blob = null, _sheet = null, _decalRuns = new Map(), _coWarm = async () => {};
     const _instUsage = THREE.StreamDrawUsage, releaseGeometry = () => {};
     const _glowCorners = ${TLX.match(/const _glowCorners = (\[[^;]+\]);/)[1]};
     ${fnSource(TLX, "function disposeGeometry(geo) {")}
@@ -412,4 +412,23 @@ test("warm probes: geometry disposal during a pending compile defers object rele
   assert.equal(disposed, 1, "the rejected compiler releases its retired probe exactly once");
   assert.equal(mesh.geometry, null);
   assert.equal(h.listeners()[0], 0);
+});
+
+// tlx.js's side of the rivals' decal sheet: one record per pass whatever the field size, a fresh one after the records reset.
+test("#16428: tlx.js draws the whole field in one record per pass", () => {
+  const puts = [], reg = [], drawList = Object.assign([], { n: 0 });
+  let layers = 0;
+  const sh = { imesh: {}, rec: -1, begin: () => puts.push("begin"), put: (_g, _w, layer) => puts.push(layer), take: (src) => (src ? { layer: layers++ } : null) };
+  const seam = new Function("fx", "renderer", "drawList", "pushRec", "_instAdd", "_instRegistry", "Log",
+    `let _sheet = null;${fnSource(TLX, "function _sheetTake(src) {")}${fnSource(TLX, "function _sheetAppend(geo, w, layer, glow) {")}return { _sheetTake, _sheetAppend };`)(
+    { decalSheet: () => sh }, {}, drawList, (...a) => { drawList[drawList.n++] = { instanced: a[7] }; }, () => {}, reg, { warn(_g, m, e) { throw e || new Error(m); } });
+  const cars = [1, 2, 3].map((n) => seam._sheetTake({ n }));
+  assert.equal(reg.length, 1, "one mesh in the registry");
+  assert.equal(seam._sheetTake(null), null, "a refused atlas falls back to its own texture");
+  for (let pass = 1; pass <= 2; pass++) {
+    drawList.n = 0;   // mirrorBegin / mirrorEnd / begin
+    for (const h of cars) seam._sheetAppend({}, null, h.layer, 0.35);
+    assert.equal(drawList.n, 1, "pass " + pass);
+  }
+  assert.deepEqual(puts, ["begin", 0, 1, 2, "begin", 0, 1, 2]);
 });

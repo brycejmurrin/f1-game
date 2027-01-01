@@ -1547,6 +1547,29 @@ test("a career round whose save was refused says so, with the reason and the rac
   assert.equal(build({ ok: false, reason: "conflict" }, false).box, undefined, "a standalone season is never a refused career round");
 });
 
+test("a standalone season race that was not saved says so, with the reason and the raced round (#16434)", () => {
+  const build = (unsaved, sprint = false) => {
+    const { season, cars } = tiedSeason();
+    const h = bootResults({ season, cars });
+    h.api.buildResults(cars.slice(), { sprint, unsaved });
+    const box = h.els.resultsTable.children.find(e => e.classList.contains("res-settle"));
+    const drivers = h.els.resultsTable.children.filter(e => e.classList.contains("sel-label")).map(e => e.textContent).find(t => t.indexOf("DRIVERS") === 0);
+    return { drivers, title: h.els.resultsTitle.textContent, text: box ? box.children.map(e => e.textContent).join(" | ") : "" };
+  };   // tiedSeason() stands at round 2
+  const refused = build({ reason: "conflict", scored: null });
+  assert.equal(refused.text, "ROUND 3 NOT SAVED | This championship changed in another tab. This result was not added to the standings.");
+  assert.equal(refused.title, "ROUND 3 — BAHRAIN");
+  assert.equal(refused.drivers, "DRIVERS — THIS ROUND NOT COUNTED");
+  const counted = build({ reason: "conflict", scored: "race" });   // award() ran, only the write was refused
+  assert.equal(counted.text, "ROUND 2 NOT SAVED | This championship changed in another tab. The points below are lost when you reload.");
+  assert.deepEqual([counted.title, counted.drivers], ["ROUND 2 — BAHRAIN", "DRIVERS — AFTER ROUND 2"]);
+  assert.equal(build({ reason: "non-finite", scored: "race" }).text,
+    "ROUND 2 NOT SAVED | This championship could not be saved. The points below are lost when you reload.");
+  const sprint = build({ reason: "conflict", scored: null }, true);
+  assert.deepEqual([sprint.text, sprint.drivers], [refused.text, refused.drivers]);
+  assert.equal(build(null).text, "", "a saved round shows no notice");
+});
+
 // #15541: one thing done well, and PRACTICE THIS on the biggest cause a solo goal trains. The insights are the real
 // RaceInsights over a journal the test drives.
 function craftSheet({ car = {}, tick = null, settlement = null, saveStatus = null } = {}) {

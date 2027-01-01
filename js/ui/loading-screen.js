@@ -412,7 +412,10 @@ const LoadingScreen = (function () {
       let chat = "normal";
       try { chat = store && store.get ? store.get("radioChat", "normal") : "normal"; } catch (_) { chat = "normal"; }
       let on = false;
-      try { on = !!(r && r.debug && r.debug().enabled); } catch (_) { on = false; }
+      // Heard, not just switched on: with SOUND off or the radio at volume 0 the check says nothing (#16424 m3).
+      try {
+        on = !!(r && r.debug && r.debug().enabled) && store.get("sound", false) && r.volume("radio") > 0;
+      } catch (_) { on = false; }
       if (!on || (chat !== "normal" && chat !== "chatty")) return life;
       if (!gridField(info && info.grid)) return life;   // no field (time trial): radioCheck has nothing to say
       const list = info && info.shots && info.shots.length ? info.shots : null;

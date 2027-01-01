@@ -189,3 +189,79 @@ test("70 distinct decal keys in one frame leave the decal cache at or under DECA
   assert.ok(size <= CAP, `decal cache holds ${size} > cap ${CAP}`);
   assert.equal(size, CAP, "the cache stays full: one eviction per insert past the cap");
 });
+
+// ── #16428: the rivals' decal sheet ───────────────────────────────────────
+// The real fx factory and three's real texture / geometry classes; the renderer records what it is asked to copy.
+function decalSheet(layers = 4) {
+  const chunks = globalThis.TLXShaders.chunks(THREE, TSL);
+  const fx = globalThis.TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: true, lit: null });
+  const copies = [], arrays = [];
+  const renderer = {
+    initTexture: (t) => { arrays.push(t); if (t.onUpdate) t.onUpdate(t); },
+    copyTextureToTexture: (src, dst, _r, at) => copies.push({ src: src.image.id, flip: src.flipY, pre: src.premultiplyAlpha, layer: at.z, mips: dst.mipmapsAutoUpdate }),
+  };
+  return { sh: fx.decalSheet(renderer, layers), copies, arrays };
+}
+const atlas = (id, w = 256, h = 320) => ({ id, width: w, height: h, getContext() {} });
+const quad = (x, n = 1) => {   // n quads, positions told apart by x
+  const g = new THREE.BufferGeometry(), v = 4 * n;
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(v * 3).fill(x), 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(v * 3).fill(1), 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(v * 2), 2));
+  const ix = []; for (let q = 0; q < n; q++) ix.push(4 * q, 4 * q + 1, 4 * q + 2, 4 * q, 4 * q + 2, 4 * q + 3);
+  g.setIndex(new THREE.BufferAttribute(new Uint16Array(ix), 1));
+  return g;
+};
+const CAR = Float32Array.from([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1]);   // a reflected car at (5, 6, 7)
+
+test("#16428: a field's atlases upload one layer each, mips once, and a livery change uploads one more", () => {
+  const { sh, copies, arrays } = decalSheet(4);
+  const layers = ["a", "b", "c"].map((id) => sh.take(atlas(id)).layer);
+  assert.equal(new Set(layers).size, 3);
+  assert.equal(arrays.length, 1, "one array texture");
+  const g = sh.imesh.geometry;
+  assert.deepEqual(Object.keys(g.attributes).sort(), ["normal", "position", "slot", "uv"], "the race-entry warm sees the attributes the race draws");
+  assert.ok(g.index && g.drawRange.count === 0, "and nothing to draw yet");
+  assert.equal(arrays[0].image.data, null, "no CPU copy of the pixels is kept");
+  assert.ok(copies.every((c) => c.flip && c.pre && c.mips === false), "uploaded as createTexture does; no mips per copy");
+  sh.begin();
+  assert.deepEqual(copies.slice(3).map((c) => [c.src, c.layer, c.mips]), [["c", layers[2], true]], "the batch ends with one mip build");
+  for (let f = 0; f < 50; f++) sh.begin();
+  assert.equal(copies.length, 4, "race frames upload nothing");
+  sh.drop(layers[1]);
+  assert.equal(sh.take(atlas("b2")).layer, layers[1], "the freed layer is the one refilled");
+  assert.equal(sh.stat.uploads, 4);
+});
+
+test("#16428: the sheet refuses an atlas it cannot hold, and takes a new size once empty", () => {
+  const { sh, arrays } = decalSheet(2);
+  const a = sh.take(atlas("a")).layer, b = sh.take(atlas("b")).layer;
+  assert.ok(sh.full());
+  assert.equal(sh.take(atlas("c")), null, "full");
+  sh.drop(a);
+  assert.equal(sh.take(atlas("big", 512, 640)), null, "another size beside live layers");
+  sh.drop(b);
+  assert.ok(sh.take(atlas("big", 512, 640)).layer >= 0);
+  assert.equal(arrays.length, 2);
+  assert.equal(sh.take({ width: 512, height: 640 }), null, "a bitmap keeps its own texture");
+});
+
+test("#16428: every rival lands in one geometry, placed by its slot", () => {
+  const { sh } = decalSheet(4), geos = [quad(1, 2), quad(2), quad(3)];
+  const layers = geos.map((_, i) => sh.take(atlas("t" + i)).layer);
+  const mats = () => sh.imesh.material && sh.imesh.geometry;
+  const draw = (ix) => { sh.begin(); for (const i of ix) assert.equal(sh.put(geos[i], CAR, layers[i], 0.35), true); return mats(); };
+  let g = draw([0, 1, 2]);
+  assert.equal(g.drawRange.count, 24, "2 + 1 + 1 quads in one draw range");
+  assert.deepEqual(Array.from(g.attributes.slot.array.slice(0, 16)), [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
+  assert.deepEqual(Array.from(g.index.array.slice(12, 18)), [8, 9, 10, 8, 10, 11], "indices are rebased");
+  const kept = sh.imesh.geometry, rebuilds = sh.stat.rebuilds;
+  g = draw([2, 0]);
+  assert.equal(g, kept);
+  assert.equal(sh.stat.rebuilds, rebuilds, "another subset in another order rewrites no geometry");
+  sh.dropGeo(geos[1]); geos[1] = quad(9);
+  g = draw([0, 1, 2]);
+  const live = Array.from(g.index.array.slice(0, g.drawRange.count)).map((i) => g.attributes.position.array[i * 3]);
+  assert.deepEqual([...new Set(live)].sort(), [1, 3, 9], "a freed mesh leaves the sheet, its replacement joins");
+  assert.equal(draw([0, 0, 1]).drawRange.count, 24 + 12, "the same car twice in a pass is drawn twice");
+});

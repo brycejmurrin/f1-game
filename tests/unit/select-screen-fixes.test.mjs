@@ -127,7 +127,7 @@ function boot(disk = {}, o = {}) {
     trackIdx: 1, teamIdx: 0, driverIdx: 0, timeTrial: false, seasonMode: false, netRoom: false, daily: null, soundOn: false,
     announce() {}, buildSetup: () => { built++; }, ...o,
   };
-  const menus = sb.Menus.create(G);
+  const menus = sb.Menus.create(G, undefined, o.hourFor);
   menus.buildSelect();
   const tiles = () => selTracks.querySelectorAll(".track-row");
   return { sb, dom, data, G, menus, tiles, selTeams, built: () => built, appearanceApplied: () => appearanceApplied, LIST,
@@ -1156,6 +1156,66 @@ test("#16042: a staged challenge's own hour decides the moon and the NIGHT RACE 
   assert.deepEqual(seen("dawn"), [true, true], "no challenge: the circuit speaks for itself");
 });
 
+test("#16366: a staged challenge's weather, hour and laps are on its circuit's card, and only there", async () => {
+  const h = boot({}, { timeTrial: true });
+  h.G.daily = dailyStub(h.G);
+  const plan = { trackId: "spa", trackName: "Spa", weather: "rain", tod: "dawn", class: "standard" };
+  h.G.daily.current = () => plan;
+  const line = () => {
+    h.menus.updateTrackPreview();
+    const e = Array.from(h.dom.byId("sel-hero-cap").children).find((c) => c.id === "sel-preview-challenge");
+    return e && !e.hidden ? e.textContent : null;
+  };
+  plan.trackId = "monza";
+  assert.equal(line(), null, "another circuit's challenge says nothing here");
+  plan.trackId = "spa";
+  assert.equal(line(), "RAIN · DAWN", "no laps unless the challenge sets them");
+  plan.laps = 5;
+  assert.equal(line(), "RAIN · DAWN · 5 LAPS");
+  plan.tod = "default"; plan.weather = "overcast";
+  assert.equal(line(), "CLOUDY · 5 LAPS", "the circuit's own hour is not news");
+  h.G.trackIdx = 0;
+  assert.equal(line(), null, "picking another circuit clears the line");
+  h.G.trackIdx = 1;
+  assert.equal(line(), "CLOUDY · 5 LAPS");
+  h.G.daily.current = () => null;
+  assert.equal(line(), null, "nothing staged");
+
+  // The chip prints the same words, and the card shows them only where the chip's span is hidden.
+  const bits = h.sb.SelectDaily.conditions(plan);
+  assert.equal(Array.from(bits).join(" · "), "CLOUDY · 5 LAPS");
+  const { decl } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css");
+  assert.equal(decl(sel, "#sel-preview-challenge", "display"), "none");
+  assert.equal(decl(sel, '#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-challenge:not([hidden])', "display"), "block");
+});
+
+test("#16366: a first visit paints the challenge line once the chip's file is in", async () => {
+  let finish;
+  const h = boot({}, { timeTrial: true, loadDaily: (install) => new Promise((resolve) => { finish = () => { install(); resolve(true); }; }) });
+  h.G.daily = dailyStub(h.G);
+  h.G.daily.current = () => ({ trackId: "spa", trackName: "Spa", weather: "wet", tod: "dusk", class: "standard", day: "2027-01-01" });
+  const line = () => Array.from(h.dom.byId("sel-hero-cap").children).find((c) => c.id === "sel-preview-challenge");
+  h.menus.buildSelect();
+  assert.equal(line(), undefined, "the words are not in yet");
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(line().textContent, "WET · DUSK");
+});
+
+test("#16366: an upright phone gives CHANGE CAR's team line the button's side padding, never smaller type", async () => {
+  const { rulesFor } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css"), rules = rulesFor(sel, /^#sel-inner\[data-shape="tall"\] #sel-car small$/);
+  const pad = rulesFor(sel, /^#sel-inner\[data-shape="tall"\] #sel-car$/);
+  assert.deepEqual([rules.length, pad.length], [1, 1]);
+  assert.deepEqual(pad[0].context, rules[0].context);
+  assert.ok(rules[0].context.some((c) => /pointer: coarse/.test(c) && /max-width: 500px/.test(c)), "upright phones only");
+  assert.equal(pad[0].decls.get("padding-inline"), "calc(var(--gap) * 0.5) calc(var(--gap) * 0.35)");
+  assert.equal(pad[0].decls.get("flex-basis"), "44px", "its neighbours' padding + border (34) plus the longest name's shortfall");
+  assert.equal(rules[0].decls.get("letter-spacing"), "0");
+  assert.equal(rules[0].decls.get("font-size"), undefined, "the type already paints at the 12 px floor");
+});
+
 test("#16098 D5: CIRCUIT DETAIL marks night by the staged challenge's hour, as the picker does", () => {
   const h = boot({}, { timeTrial: true });
   let practice = false;
@@ -1165,7 +1225,7 @@ test("#16098 D5: CIRCUIT DETAIL marks night by the staged challenge's hour, as t
   const seen = (tod, night) => {
     plan.tod = tod; h.LIST[1].night = night;
     h.menus.updateTrackPreview(); h.menus.openTrackDetail();
-    const mark = !h.dom.byId("tdf-night").hidden;
+    const el = h.dom.byId("tdf-night"), mark = !el.hidden && el.textContent === "NIGHT";
     assert.equal(h.dom.byId("sel-preview-name").textContent.includes("☾"), mark, "picker and sheet agree: " + tod);
     return mark;
   };
@@ -1200,4 +1260,59 @@ test("#16098 D2: CIRCUIT DETAIL names the Grand Prix the picker names, in and ou
   assert.equal(seen("season", "sepang"), "Bahrain GP");
   assert.equal(seen("gp", "catalunya"), "Spanish GP");
   assert.equal(seen("gp", "sepang"), "Malaysian GP");
+});
+
+// #16460 m1: one hour for the card, CIRCUIT DETAIL and the list. Spa (selected) stands in for either kind of circuit.
+function hoursOf(h) {
+  const $ = h.dom.byId, chips = () => Array.from($("sel-preview-facts").children).map((b) => b.textContent);
+  return () => {
+    $("sel-preview-facts").children.length = 0;
+    h.menus.buildSelect({ inPlace: true }); h.menus.openTrackDetail();
+    const row = h.tiles().find((r) => r.dataset.trackIdx === String(h.G.trackIdx));
+    const badge = row.querySelectorAll(".trb-night").map((b) => b.textContent);
+    return { moon: $("sel-preview-name").textContent.includes("☾"), card: chips().join(), detail: $("tdf-night").hidden ? "" : $("tdf-night").textContent, list: badge.join() };
+  };
+}
+const NIGHT = { moon: true, card: "NIGHT RACE", detail: "NIGHT", list: "NIGHT" }, DAY = { moon: false, card: "", detail: "", list: "" };
+const TWILIGHT = (w) => ({ moon: false, card: w, detail: w, list: w });
+
+test("#16460: the card, CIRCUIT DETAIL and the list name the chosen TIME OF DAY", () => {
+  const h = boot(), seen = hoursOf(h);
+  const at = (tod, night) => { h.G.raceTimeOfDay = tod; h.LIST[1].night = night; return seen(); };
+  assert.deepEqual(at("dawn", true), TWILIGHT("DAWN"), "a night circuit set to DAWN");
+  assert.deepEqual(at("dusk", true), TWILIGHT("DUSK"));
+  assert.deepEqual(Array.from(h.dom.byId("sel-preview-facts").children).map((b) => b.dataset.hour), ["dusk"], "the mark the compact card keeps");
+  assert.deepEqual(at("day", true), DAY);
+  assert.deepEqual(at("night", false), NIGHT, "a day circuit set to NIGHT");
+  assert.deepEqual(at("default", true), NIGHT, "DEFAULT is the circuit's own");
+  assert.deepEqual(at("default", false), DAY);
+});
+
+test("#16460: a staged challenge's hour beats the chosen one on all three", () => {
+  const h = boot({}, { timeTrial: true }), seen = hoursOf(h);
+  const plan = { trackId: "spa", trackName: "Spa", weather: "dry", class: "open", laps: 3, tod: "dawn" };
+  h.G.daily = dailyStub(h.G); h.G.daily.current = () => plan;
+  h.LIST[1].night = true; h.G.raceTimeOfDay = "night";
+  assert.deepEqual(seen(), TWILIGHT("DAWN"));
+  plan.tod = "night"; h.LIST[1].night = false; h.G.raceTimeOfDay = "day";
+  assert.deepEqual(seen(), NIGHT);
+});
+
+test("#16460: each tile asks for its own circuit's hour, and a search for night reads the circuit, not the setting", () => {
+  const h = boot({}, { hourFor: (t) => (t.id === "spa" ? "night" : "default") });
+  const badge = (id) => h.tiles().find((r) => h.LIST[+r.dataset.trackIdx].id === id).querySelectorAll(".trb-night").length;
+  assert.deepEqual([badge("monza"), badge("spa")], [0, 1]);
+  const spa = h.tiles().find((r) => h.LIST[+r.dataset.trackIdx].id === "spa");
+  assert.doesNotMatch(spa.dataset.search, /night/i);
+});
+
+test("#16460: the compact landscape card keeps the hour chip alone, and yields to a staged challenge's line", async () => {
+  const { decl } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css"), compact = '#sel-inner[data-density="compact"]';
+  assert.equal(decl(sel, compact + " #sel-preview-facts", "display"), "none");
+  assert.equal(decl(sel, compact + ':not([data-shape="tall"]) #sel-preview-facts', "display"), "flex");
+  assert.equal(decl(sel, compact + " #sel-preview-facts .trb:not([data-hour]), " + compact + " :has(#sel-preview-challenge:not([hidden])) > #sel-preview-facts", "display"), "none");
+  const land = compact + ':not([data-shape="tall"]) ', short = (p) => decl(sel, land + "#sel-preview-facts", p, { context: /sel-room \(max-height: 120px\)/ });
+  assert.deepEqual(["left", "right", "top", "bottom"].map(short), ["var(--pad)", "auto", "auto", "calc(var(--pad) * 0.4)"], "in the short room the top right is CIRCUIT DETAIL's");
+  assert.equal(decl(sel, land + "#practice-brief:not([hidden]) ~ * #sel-preview-facts", "display", { context: /sel-room \(max-height: 205px\)/ }), "none");
 });

@@ -1645,6 +1645,33 @@ test("a lossy season announces UPDATE REQUIRED on entry and SESSION ONLY after a
   } finally { g.close(); }
 });
 
+for (const seen of [true, false]) test(`a season ${seen ? "changed from a second store before the flag" : "whose write is refused after the round scored"}: the sheet names the raced round and says NOT SAVED (#16434)`, async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ carMeshes: false });
+  try {
+    const { G, sandbox: sb } = g, disk = sb.localStorage;
+    await g.race("monza", "day", "dry", { laps: 1 });
+    G.flow = "season";
+    G.season = sb.SeasonCal.restart();
+    assert.equal(sb.SeasonCal.save(G.season).ok, true, "precondition: this tab owns the season");
+    const other = JSON.stringify({ ...JSON.parse(disk.getItem("apex26.season")), round: 1, pts: { d0: 25 } });
+    const store = vm.runInContext("GameStore", g.ctx).store;
+    disk.setItem("apex26.season", other);
+    if (seen) store.onForeignWrite({ key: "apex26.season", newValue: other, storageArea: disk });
+    else store.write = () => ({ ok: false, durable: false, reason: "TypeError" });   // the store's own refusal: nothing written
+    assert.equal(sb.SeasonCal.conflicted(), seen, "precondition");
+    G.endRace();
+    assert.equal(G.state, "results");
+    assert.equal(G.season.round, seen ? 0 : 1, "award() refuses a conflict it knows of; else the round advanced in memory");
+    assert.equal(G.els.resultsTitle.textContent.split(" — ")[0], "ROUND 1", "the round that was raced, not ROUND 0");
+    const box = [...G.els.resultsTable.children].find((e) => e.className === "res-settle");
+    assert.deepEqual([...box.children].slice(0, 2).map((e) => e.textContent), ["ROUND 1 NOT SAVED",
+      seen ? "This championship changed in another tab. This result was not added to the standings."
+        : "This championship could not be saved. The points below are lost when you reload."]);
+    assert.equal(disk.getItem("apex26.season"), other, "the stored season stands");
+  } finally { g.close(); }
+});
+
 test("a double tap on VIEW CHAMPION keeps the champion sheet and the season; a later press goes to the menu (#16381 w2)", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const g = await createGame({ carMeshes: false });

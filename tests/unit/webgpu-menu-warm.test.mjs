@@ -98,7 +98,7 @@ test("warm history preserves each activation's post work and excludes idle waits
     const warmPlusOn = () => _warmWhere === "menu", warmIdleChunks = warmPlusOn;
     const _idleYield = async ms => { now += ms; };
     const casterWarmOn = () => true, casterSources = () => [];
-    const wantMirrorWarm = () => false, drawWarmOn = () => false, Log = { warn() {} };
+    const wantMirrorWarm = () => false, drawWarmOn = () => false, drawWarmProbes = () => 0, Log = { warn() {} };
     ${TLX.slice(start, end)}
     return {
       async run(where) {
@@ -145,7 +145,7 @@ test("the opt-in WebGPU sky bake replaces only its redundant compile and keeps t
     const warmFxPrograms = async () => {}, warmLateLit = async () => {}, _ssrMrtNode = () => null;
     const warmPlusOn = () => true, casterWarmOn = () => true, casterSources = () => [];
     const wantMirrorWarm = () => true, warmMirrorStage = async () => events.push("mirror"), _mirWarmUnswap = () => {};
-    const drawWarmOn = () => flags.draw, _gpuSettled = async () => events.push("settle");
+    const drawWarmProbes = () => 0, drawWarmOn = () => flags.draw, _gpuSettled = async () => events.push("settle");
     const TLXUtil = { safeDispose() {} }, Log = { warn() {} };
     ${fnSource(TLX, "function drawWarmStage(")}
     ${fnSource(TLX, "async function runProgramWarmStages(")}

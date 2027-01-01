@@ -71,7 +71,7 @@ test('glow wrappers survive actual idle pruning after initial allocation and gro
 test('warm owns an independent layout while live draws shrink, grow and compilation fails',async()=>{
  const f=fixture(),seen=[];f.api.drawGlow(many(3),1);const original=f.glowStream.geo;
  let rejectCompile;const pending=new Promise((_,reject)=>{rejectCompile=reject;});
- Object.assign(f.context,{_warmFx:true,skidStream:{},lineStream:{},partStreams:[{},{}],_blob:null,_decalRuns:new Map(),_coWarm:async()=>{},
+ Object.assign(f.context,{_warmFx:true,skidStream:{},lineStream:{},partStreams:[{},{}],_blob:null,_sheet:null,_decalRuns:new Map(),_coWarm:async()=>{},
   ensureStream(){throw new Error('glow must not use the per-vertex stream allocator');},
   compileWarmProbe:async(g)=>{seen.push(g);return pending;}});
  f.context.fx={glowMat:f.context.fx.glowMat};f.context.ensureGlowStream=f.api.ensureGlowStream;
@@ -85,7 +85,7 @@ test('warm owns an independent layout while live draws shrink, grow and compilat
  assert.notEqual(seen[0].attributes.fxCenter.data,grown.attributes.fxCenter.data);
  const probe=seen[0],data=probe.attributes.fxCenter.data;
  assert.equal(data.array.byteLength+probe.attributes.position.data.array.byteLength,100);
- f.context.compileWarmProbe=async(g)=>{assert.equal(g,probe);};await warm();
+ f.context.compileWarmProbe=async(g,m,sx,draw)=>{assert.equal(g,probe);assert.equal(draw,true,"the glow probe is drawn as well (#16427)");};await warm();
  assert.equal(f.glowStream.geo,grown);assert.equal(grown.instanceCount,40);
  let released=0;probe.addEventListener('dispose',()=>released++);f.context.fx.glowMat.dispose();
  assert.equal(released,1);assert.equal(f.glowStream.warm,null);

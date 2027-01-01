@@ -12,7 +12,7 @@
 const Menus = (function () {
   "use strict";
 
-function create(G, preparePickerTrack = () => G.scheduleFlybyTrack(true)) {
+function create(G, preparePickerTrack = () => G.scheduleFlybyTrack(true), hourFor = (_t) => G.raceTimeOfDay) {
 Log.info("ui", "Menus.create");
 const dep = Object.freeze({ get GameAudio() { return typeof GameAudio !== "undefined" ? GameAudio : null; } });
 if (typeof GfxEscalation !== "undefined" && GfxEscalation.noteCleanMenuBoot) GfxEscalation.noteCleanMenuBoot();
@@ -553,11 +553,28 @@ const leavePracticePick = () => {
 };
 const ttChrome = () => G.timeTrial && !practicePick();
 const dailyCur = () => G.daily?.current();
-/** Will this pick race at night? A staged challenge brings its own hour (#16042); "default" keeps the circuit's. */
-const nightPick = (t) => {
-  const p = ttChrome() ? dailyCur() : null;
-  return p && p.trackId === t.id && p.tod && p.tod !== "default" ? p.tod === "night" : !!t.night;
+/** The challenge staged on this very circuit (Daily, Evening Run or Weekly Cup), else null. */
+const stagedOn = (t) => { const p = ttChrome() ? dailyCur() : null; return p && p.trackId === t.id ? p : null; };
+/** The hour this circuit will race at ("dawn" | "day" | "dusk" | "night"), for the card, CIRCUIT DETAIL and the list
+ *  (#16460): a staged challenge's own (#16042), else the player's TIME OF DAY; "default" keeps the circuit's. */
+const hourOf = (t) => {
+  const h = (stagedOn(t) || { tod: hourFor(t) }).tod;
+  return h && h !== "default" ? h : t.night ? "night" : "day";
 };
+/** A tile's hour badge (none by day). The tiles are cached, so a changed hour repaints it in place. */
+function paintHourBadge(nm, t) {
+  const hour = hourOf(t);
+  let b = nm.querySelector(".trb-night");
+  if (hour === "day") { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement("span"); b.className = "trb trb-night"; nm.insertBefore(b, nm.children[0] || null); }
+  b.textContent = hour.toUpperCase();
+}
+function paintHourBadges() {
+  for (const row of els.selTracks.querySelectorAll(".track-row")) {
+    const t = Tracks.LIST[+row.dataset.trackIdx], nm = row.querySelector(".track-row-name");
+    if (t && nm) paintHourBadge(nm, t);
+  }
+}
 // The circuit whose ♥ the player just cleared while it was the selected one. It
 // stays on the strip, and selected, until another is picked or the chip changes:
 // snapping off it moved the selection under the CIRCUIT DETAIL sheet still
@@ -703,17 +720,17 @@ function setTrackFilter(id, focus, keepDaily = false) {
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
 }
 
-// Practice reuses the TT picker without its Daily chip. Load the chip on the
-// first TT visit without holding the rest of the picker or repainting it.
+// Practice reuses the TT picker without its Daily chip. The first TT visit loads the chip; the picker never waits.
 const dailyPicker = () => typeof SelectDaily === "undefined" ? null : SelectDaily;
+const paintStaged = (t = Tracks.LIST[G.trackIdx]) => dailyPicker()?.paintCard(document.getElementById("sel-hero-cap"), stagedOn(t));
 let dailyLoad;
 function mountDaily(bar) {
-  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
+  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, (variant) => {
     trackQuery = "";
-    G.daily.select(undefined, "standard", dailyCur()?.weekly ? "weekly" : dailyCur()?.evening ? "evening" : undefined);   // keep a staged variant
+    G.daily.select(undefined, "standard", variant);
     leavePracticePick();
     setTrackFilter("all", false, true);   // NEXT → settings → go
-  });
+  }, paintStaged);
   if (dailyPicker()) { mount(); return; }
   dailyLoad ??= ScriptLoader.create().load(["js/ui/select-daily.js"], [], {
     strict: true, ready: () => !!dailyPicker(),
@@ -805,7 +822,7 @@ function trackTile(t, i, opts) {
   const nm = document.createElement("span");
   nm.className = "track-row-name";
   nm.textContent = t.name;
-  if (t.night) { const b = document.createElement("span"); b.className = "trb trb-night"; b.textContent = "NIGHT"; nm.appendChild(b); }
+  paintHourBadge(nm, t);
   if (t.street) { const b = document.createElement("span"); b.className = "trb trb-street"; b.textContent = "STREET"; nm.appendChild(b); }
   if (classic) { const b = document.createElement("span"); b.className = "trb trb-classic"; b.textContent = "CLASSIC"; nm.appendChild(b); }
   if (t.custom) { const b = document.createElement("span"); b.className = "trb trb-custom"; b.textContent = "CUSTOM"; nm.appendChild(b); }
@@ -1004,6 +1021,7 @@ function buildSelect(opts) {
           r.classList.toggle("active", on);
           Dom.paintPressed(r, on);
         });
+        paintHourBadges();
         updateTrackPreview();
         // The still IS the preview — nothing is shown behind the sheet. But once
         // the player settles on a tile the circuit is PRE-BUILT hidden, so NEXT
@@ -1025,6 +1043,7 @@ function buildSelect(opts) {
     updateTrackPreview();
   }
   markSharedFlags();
+  paintHourBadges();
   if (!seasonComplete && !inPlace && !els.selGo.disabled) preparePickerTrack();
   // buildSelect runs while #select is still hidden at every entry point, so
   // the synchronous preview pass can only draw against placeholder geometry.
@@ -1338,13 +1357,14 @@ function updateTrackPreview() {
       }
     }
   }
-  const night = nightPick(t);
-  els.selPreviewName.textContent = t.name + (night ? " ☾" : "");
+  const hour = hourOf(t);
+  els.selPreviewName.textContent = t.name + (hour === "night" ? " ☾" : "");
   els.selPreviewGp.textContent = G.flow === "season" ? SeasonCal.gpName(t) : t.gp || "";
+  paintStaged(t);
   const factsEl = document.getElementById("sel-preview-facts");
   if (factsEl) {
     const kinds = [];
-    if (night) kinds.push(["trb trb-night", "NIGHT RACE"]);
+    if (hour !== "day") kinds.push(["trb trb-night", hour === "night" ? "NIGHT RACE" : hour.toUpperCase()]);
     if (t.street) kinds.push(["trb trb-street", "STREET CIRCUIT"]);
     if (classicBadge(t, seasonIds())) kinds.push(["trb trb-classic", "CLASSIC"]);
     if (t.custom) kinds.push(["trb trb-custom", "CUSTOM CIRCUIT"]);
@@ -1353,7 +1373,7 @@ function updateTrackPreview() {
     if (t.banked) kinds.push(["trb", "BANKED"]);
     factsEl.textContent = "";
     for (const [cls, label, why] of kinds) {
-      const b = document.createElement("span"); b.className = cls; b.textContent = label; if (why) b.dataset.stale = b.title = why; factsEl.appendChild(b);
+      const b = document.createElement("span"); b.className = cls; b.textContent = label; if (why) b.dataset.stale = b.title = why; if (cls === "trb trb-night") b.dataset.hour = hour; factsEl.appendChild(b);
     }
   }
   const detail = document.getElementById("sel-detail-chip");
@@ -1394,7 +1414,7 @@ function updateTrackPreview() {
 let trackDetail, trackDetailLoad, requestedDetailIndex;
 function openTrackDetail() {
   if (typeof CircuitDetailsPanel !== "undefined") {
-    trackDetail ??= CircuitDetailsPanel.create({ G, whenCircuit, favList, toggleFav, vt });
+    trackDetail ??= CircuitDetailsPanel.create({ G, whenCircuit, favList, toggleFav, vt, hourOf });
     if (circuitWait && circuitWait.failed) circuitWait = null;   // an explicit open retries a failed load
     return trackDetail.openTrackDetail();
   }

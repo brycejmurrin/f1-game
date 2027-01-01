@@ -502,6 +502,16 @@ test("the boot probe's adapter rides to Gfx.create, so TLX need not ask the GPU 
   assert.equal(asked2, 1, "and asks the GPU process once");
 });
 
+test("#16427: the adapter is asked for as three asks on that device: low-power on a phone or WebKit only", () => {
+  for (const [glx, want] of [[{ isMobile: true }, { powerPreference: "low-power" }], [{ isWebKit: true }, { powerPreference: "low-power" }], [{}, undefined]]) {
+    const asks = [];
+    const ctx = vm.createContext({ GLX: glx, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null },
+      navigator: { gpu: { requestAdapter: async (o) => { asks.push(o); return null; } } } });
+    vm.runInContext(src.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/renderer-boot.js") });
+    assert.equal(JSON.stringify(asks), JSON.stringify([want]), JSON.stringify(glx));
+  }
+});
+
 // A·H15 load hunt (2026-10-24, docs/notes/LOAD-HUNT-2026-10-24.md): start() asked for the adapter only after game.js
 // had evaluated (warm SW boot, 150 ms RTT: probe 840 -> 1405 ms, this file evaluated at ~350 ms). The request now goes
 // out when renderer-boot.js evaluates, for a THREE or WGX guess, and start() consumes it instead of asking again.

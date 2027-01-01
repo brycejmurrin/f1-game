@@ -122,7 +122,7 @@ function panelDom(ctx) {
     },
   });
   const card = el("div"), port = { root: el("div"), scope: el("canvas"), task: el("strong"), readout: el("span"), retry: el("button"), copy: el("div") };
-  ctx.document = { createElement: el, getElementById: (id) => (id === "drill-card" ? card : null) };
+  ctx.document = { createElement: el, getElementById: (id) => (id === "drill-card-body" ? card : null) };
   ctx.DrillCard = { record() {}, liveCard: () => port };
   ctx.Dom = { paintPressed() {} };
   return { log, card };

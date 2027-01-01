@@ -614,11 +614,11 @@ function finalLap(c) {
 // Lap clocks, bests and recorders still update immediately inside updateCar.
 function onCarLineFinish(c, cross) {
   if (RaceControl.deferLine(c, cross, c.s, onCarLineFinish)) return;
-  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) {
-    netPlay.reportLap(cross.lapValid
+  // The host times the AI for its guests: no `code` (matched before driverId), no `fin` (the pose finishes it) (#16343).
+  if (cross.lapValid && !c.local && !c.human && netPlay.active() && netPlay.ownsRaceControl()) netPlay.reportLap({ lap: c.lap, time: cross.lapDone, best: c.best, driverId: c.driverId });
+  if ((cross.lapValid || cross.flagged) && c.local && netPlay.active()) netPlay.reportLap(cross.lapValid
       ? { lap: c.lap, time: cross.lapDone, best: isFinite(c.best) ? c.best : null, code: c.code, fin: cross.flagged ? c.finishT : undefined, ...netPlay.penWire(c) }
       : { lap: c.lap, time: null, best: isFinite(c.best) ? c.best : null, code: c.code, fin: c.finishT, invalid: true, ...netPlay.penWire(c) });
-  }
   if (cross.flagged && c.isPlayer && !raceRadio.callsResult()) announce("FINISH!", 2, "race");
 }
 
@@ -1821,6 +1821,8 @@ function gridUp(preOrder) {
     const jit = new Map(cars.map((c) => [c, simRnd()]));
     const o = cars.slice().sort((a, b) => (a.tier - b.tier) || (jit.get(a) - jit.get(b)));
     const pi = o.indexOf(player);
+    const room = garageBuild.friend && pi >= 0 ? NetPlay.roomGrid(o, player, netLobby.peerSeats(), wireId) : null;
+    if (room) { gridPreOrdered = true; return room; }   // every phone builds the same order (#16372 n1); separateGrid() has nothing to do
     if (pi >= 0) {   // an AI-only field (player null) has nobody to seat at P12
       o.splice(pi, 1);
       o.splice(Math.min(11, o.length), 0, player);
@@ -2649,7 +2651,7 @@ async function startRaceBody() {
   // duelMode is NOT cleared: it is a race SETTING like difficulty or tyre wear,
   // chosen on the settings sheet and meant to stick until the player changes it.
   const drill = drills?.active(); practiceMode = !!drill;
-  releaseFieldScratch(); makeCars(); garageBuild.prepare(); rlap("makeCars");
+  releaseFieldScratch(); makeCars(); qualiField = null; garageBuild.prepare(); rlap("makeCars");   // a fresh field: QUIT must not hand back an older qualifying one (#16220)
   coach.reset(); PerfGov.resetFrameStats();
   if (drill) {
     cars = drills.field(cars, player);
@@ -2756,7 +2758,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (drill) drill.staging = true;
-  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = launchT0 = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2859,7 +2861,7 @@ function startRace() {
     rs.hidden = true;
     try { if (rs.open && typeof rs.close === "function") rs.close(); } catch (_) { /* already closed */ }
   }
-  garageBuild.friend = !!room; garageBuild.live = arguments[0]?.live; practiceMode = !!drills?.active();   // before loadingInfo() reads it
+  netPlay.friendRace(garageBuild.friend = !!room); garageBuild.live = arguments[0]?.live; practiceMode = !!drills?.active();   // before loadingInfo() reads it
   if (!loadingScreen.phase()) { loadingScreen.building(loadingInfo()) || loadingScreen.busy("Starting race"); }
   photoStudio?.close(false); uiExperience?.stopHome();
   // Software GL defers pack retry until after grid (#3584); hardware keeps idle prefetch here.
@@ -3048,8 +3050,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // is the only thing that separates two cars that never saw the flag.
   // TWO DRY COMPOUNDS (FIA 2026 SR B6.3.6), every car: a finished Grand Prix the
   // rule covers (PitLane.twoCompoundApplies — the AI planner's own test; its session
-  // half is SessionKind.compoundRule). Not in a room: a remote car's compound is not replicated.
-  const cmpOn = !netPlay.active() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
+  // half is SessionKind.compoundRule). Not in a room, even one the friends have left (netPlay.friendRace).
+  const cmpOn = (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
   // A real race classifies its own field (RealRace classify: the published markers, the rule on a driven human car).
   const dsq = (realRace.status().classify || SportingRegs.applyCompoundRule)(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
@@ -3066,7 +3068,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   order.forEach((c, i) => { c.finPos = i + 1; });
   Log.info("game", "Race finished track=" + (track && track.def.id) + " session=" + session + " laps=" + lapsTarget + " pos=" + (player ? player.finPos : "-") + " time=" + (player && player.finished ? (+player.finishT).toFixed(3) : "-") + " pen=" + ((player && player.penalty) || 0) + "s" + (player && player.dsq ? " dsq=" + player.dsq : "") + " retired=" + out.length + " dsqs=" + dsq.length + (suspended ? " suspended" : ""));
   // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix. Counts a real (Data Hub) Sprint too.
-  const wasSprint = SessionKind.read(G).sprint;
+  const wasSprint = SessionKind.read(G).sprint; let unsaved = null;   // a standalone season's refused save: the sheet says NOT SAVED
   if (isChampionship()) {
     // A standalone season may sprint before the Grand Prix. A career scores
     // through its save owner, which checks the active slot revision before the
@@ -3091,12 +3093,12 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
     // The career owner persists points and settlement together; the standalone
     // season saves its sprint stage or completed round here.
     if (careerScoring) careerSettlement = scored;
-    else SeasonCal.save(season);   // the sprint's points AND its stage, one guarded write
+    else { const s = SeasonCal.save(season); if (!s.ok && s.reason !== "unknown circuit") unsaved = { reason: s.reason, scored }; }   // the sprint's points AND its stage, one guarded write. unknown circuit: SESSION ONLY below; scored is null when award() refused too
   }
   // A one-off GP's driven quali order stays persisted (quali-persist contract);
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
-  buildResults(order, { sprint: wasSprint, duel: duelOn(), runBack: offerRunBack });   // endRace's own read: lastLeg() is stale after a season save conflict
+  buildResults(order, { sprint: wasSprint, duel: duelOn(), runBack: offerRunBack, unsaved });   // endRace's own read: lastLeg() is stale after a season save conflict
   // Lossy standalone seasons refuse SeasonCal.save before store.write, so the
   // NOT SAVING banner never fires. Name the session-only result on the sheet.
   if (isChampionship() && !isCareer() && SeasonCal.saveStatus().reason === "unknown circuit") {
@@ -3264,7 +3266,7 @@ const G = {
   get hideMeshes() { return hideMeshes; }, set hideMeshes(v) { hideMeshes = v; },
   get paused() { return paused; },
   get raceLaps() { return raceLaps; }, set raceLaps(v) { raceLaps = v; dropDerivedPlan(); },
-  get raceT() { return raceT; }, set raceT(v) { raceT = v; },
+  get raceT() { return raceT; }, set raceT(v) { raceT = v; if (launchT0 > v) launchT0 = v; },   // a clock put back takes the green with it: launch time is never negative (#16220)
   get resultT() { return resultT; }, set resultT(v) { resultT = v; },
   // The RENDER clock (sky/cloud drift, FLAG cloth wave). It accumulates real
   // frame dt, so its value depends on how many frames happened to render — which
@@ -3574,7 +3576,7 @@ const lookRowSpecs = () => setupSheet()?.lookRowSpecs() || [], openPaint = () =>
 const setModelPaint = (...a) => setupSheet()?.setModelPaint(...a) ?? false;
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
-const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());
+const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack(), (t) => raceSettings.hourFor(t));
 // The car-drawing seam (js/car/car-draw.js): mesh / atlas caches, the player's
 // wheel spec, decal queue, cockpit rig, planted wheels, warm-ups, GLB body.
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
@@ -3673,7 +3675,7 @@ qualiNet = QualiNet.create({
 // RACE SETTINGS sheet (js/race/race-settings.js).
 raceSettings = RaceSettings.create(G, {
   GameAudio, Tracks, SettingRow, DrivingLine, SeasonCal,
-  qualiResults: () => quali.results(), openQuali, enableTilt, gridFromQuali,   // gridFromQuali: GO reads startRace()'s grid rule (#6545)
+  qualiResults: () => quali.results(), openQuali, enableTilt, gridFromQuali, raceModel,   // the grid rule (#6545) and the class (#16460) startRace() reads
   getSteerMode: () => steerMode, buildStandings, raceIntro: raceIntroFromSheet,
   previewWxPlan: (o) => wxArc.previewArc(o),   // the MIXED plan WITHOUT caching it (FORECAST line)
 });
@@ -4333,7 +4335,7 @@ let netPlay = {
   active: () => false, owns: () => false, role: () => null,
   ownsRaceControl: () => true, ownsClassification: () => true,
   awaitingStart: () => false, awaitingResult: () => false,
-  rivalDriverIds: () => [], peerLaps: () => [], peerResult: () => null, lastResult: () => null,
+  friendRace: (_set) => false, rivalDriverIds: () => [], peerLaps: () => [], peerResult: () => null, lastResult: () => null,
   predict: () => null, status: () => ({ active: false, role: null }),
   tick: () => {}, stop: () => {}, hostStart: () => {},
   start: () => ({ ok: false, error: "no_net", message: "Multiplayer is not loaded." }),
@@ -4430,9 +4432,13 @@ function syncRotateBlocker(moveFocus) {
   if (!rotateBlockMql.matches && paused && rotatePauseOnly && !active && !helpOpen && garageBuild.online()) setPaused(false, "rotate-ok");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation. lt-open: a docked tool is up (#14772).
-    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    // #16432: a sheet opened from the card (any other modal .screen, asked of the DOM as closeRaceSheets does) or INSTANT REPLAY keeps the screen too.
+    const sheet = [...(body?.ownerDocument?.querySelectorAll?.("dialog.screen") ?? [])].find((el) => !el.hidden && el !== els.pausemenu);
+    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false || replayBuf.isScrubbing() || !!sheet, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
+    // Whatever closes that sheet (its button, Escape, the pause key) brings the card back.
+    if (sheet && !sheet._cardMo) (sheet._cardMo = new MutationObserver(() => { if (sheet.hidden && paused && els.pausemenu.hidden) syncRotateBlocker(true); })).observe(sheet, { attributeFilter: ["hidden"] });
     Screens.go("pausemenu", hide); if (!hide && !(helpOpen && garageBuild.online())) rotatePauseOnly = false;   // the card was seen: it is the player's pause now (under CONTROLS it was not)
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
@@ -4441,7 +4447,6 @@ function syncRotateBlocker(moveFocus) {
   }); return active;
 }
 rotateBlockMql.addEventListener?.("change", () => syncRotateBlocker(true));
-
 const CTX_LOST_NOTICE_KEY = "apex26.ctxLostNotice";
 const CTX_LOST_NOTICE_MSG = "Graphics reset — retrying with lighter settings";
 function stashCtxLostNotice() {
@@ -4519,7 +4524,7 @@ function quitToMenu() {
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
   if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
-  setState("menu", "quit"); garageBuild.friend = paused = false; releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
+  setState("menu", "quit"); netPlay.friendRace(garageBuild.friend = paused = false); releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
   // `netStart = null` at its end). Quitting BEFORE that consumption stranded
@@ -4675,7 +4680,7 @@ function update(dt) {
       StartLights.tape.green();
       setState("race", feel.restartPending ? "restart-green" : "lights-out");
       GfxEscalation.resetReloadBudget();
-      if (!feel.restartPending) raceT = 0;   // a red-flag restart resumes the clock the flag stopped
+      if (!feel.restartPending) { raceT = 0; netPlay.friendRace(netPlay.active()); }   // a red-flag restart resumes the clock the flag stopped
       launchT0 = raceT;   // …so the launch model measures from THIS green, not the first one
       // A NETWORKED RACE KEEPS WALL TIME from the shared green (netStart.at is
       // that instant on OUR clock), offset by the clock a red-flag restart resumes
@@ -7001,9 +7006,6 @@ function installRaceEntrySoften() {
 // safe mode), so on desktop a GPU reset leaves nothing behind and the knob —
 // which IS persisted, in the tuner store — comes straight back on at the next
 // boot into the same configuration that just killed the context.
-// D4 / perf hunt 3 R7 — dry-DAY SSR gate, read once (po.reflect in render()). DEFAULT OFF until
-// the three + glx A/B: the march it skips carries a blend weight under 1/64 — small, not zero.
-const _ssrDayGate = (() => { try { return localStorage.getItem("apex26.ssrDayGate") === "1"; } catch (_) { return false; } })();
 let _perChunkOff = false;
 try { _perChunkOff = LoopHealth.gfxLatch.held("perChunkOff"); } catch (_) { /* No storage (Safari private mode): the latch is unreadable, so the feature stays governed by the tier gate alone — the same fallback _envProbeOff takes two lines up. */ }
 // Hoisted material-option objects for drawWorldMeshes — the function runs up to
@@ -8589,8 +8591,8 @@ function render(dt) {
   // D4 (hunt 1) / R7 (hunt 3): a dry DAY whose largest road-SSR blend weight (hunt 1: 0.204 x the knob,
   // 0.0143 at 0.07) cannot reach 1/64 skips the 24+4-step march on EVERY backend — po.reflect is the
   // one input GLX, TLX and WGX read. Keyed on the weight, so a tuner above ~0.077 brings it back;
-  // dry night (neon sheen) and car-paint SSR (po.carReflect) are untouched. apex26.ssrDayGate=1.
-  const _ssrPo = (_ssr * 0.204 < 1 / 64 && (PerfGov.tier() >= 2 || (_ssrDayGate && !frame.lights && (frame.wetness || 0) <= 0.01))) ? 0 : _ssr;
+  // dry night (neon sheen), a wet road and car-paint SSR (po.carReflect) are untouched. Every tier (#16428).
+  const _ssrPo = (_ssr * 0.204 < 1 / 64 && (PerfGov.tier() >= 2 || (!frame.lights && (frame.wetness || 0) <= 0.01))) ? 0 : _ssr;
   // Perf: skip the SSAO pass (+ its two blur passes) at NIGHT. Night ambient is
   // near-black, so the AO darkening is invisible anyway — and night street grids
   // are where the frame budget is tightest. Gate on key BRIGHTNESS, not sunDir.y:
@@ -9017,6 +9019,7 @@ $("rotate-controls").onclick = () => {
   const close = $("htp-close"); if (close) close.focus();
 };
 $("rotate-exit").onclick = () => quitToMenu(true);
+PauseOpts.guardExit($("rotate-device"), $("rotate-exit"));   // asks twice, as QUIT does (#16432)
 // RACE IN PORTRAIT — opt in from the blocker. The blocker stays the default: it is
 // the rotation-locked recovery path (docs/PERF-FINDINGS.md 5a). SETTINGS › DISPLAY ›
 // RACE IN PORTRAIT is the undo (#2157); the body class is the truth in private mode.
@@ -9189,7 +9192,7 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // screen already hidden and NO menu under it. The menu is where it lands.
 const qualiPacedBuild = (() => { try { return new URLSearchParams(location.search).get("lab")?.split(",").includes("qualiPacedBuild"); } catch (_) { return false; } })();
 function openQuali(fresh, netDone) {
-  garageBuild.friend = false; const key = entrySettings() + "|" + !!fresh, idx = trackIdx;   // friend qualifying stays F1 through qualiNet.hasArmed()
+  netPlay.friendRace(garageBuild.friend = false); const key = entrySettings() + "|" + !!fresh, idx = trackIdx;   // friend qualifying stays F1 through qualiNet.hasArmed()
   const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.
@@ -9666,6 +9669,8 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
+// With a finger on GAS iOS sends these no click (#16432). END SESSION reads the press, to tell a double tap from its second press.
+for (const el of [$("pm-resume"), els.workBtn]) PauseOpts.touchTap(el); PauseOpts.touchTap(els.endSessionBtn, (e) => els.endSessionBtn.onclick({ isTrusted: e.isTrusted, detail: 1 }));
 $("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; if (roundDone()) return; if (netPlay.status().active) netPlay.stop("local"); Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); let p = setupTrialSession?.rerun(); if (!p) p = startRace(); p.then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });

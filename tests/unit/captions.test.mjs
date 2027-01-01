@@ -10,6 +10,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/captions.js"), "utf8");
 
 function memStore(init = {}) {
@@ -134,7 +135,7 @@ test("live Text Size changes give captions the same scale as reload", () => {
   const cvd = read("js/ui/cvd-palette.js");
   const tokens = cssRules(read("css/tokens.css"));
   for (const [surface, selector, font] of [
-    ["css/hud.css", "#captions.cap-strip", "--fs-3"],
+    ["css/hud.css", ".cap-strip", "--fs-3"],
     ["css/loading.css", "#ld-caption.ld-caption", "--fs-2"],
   ]) {
     assert.equal(decl(cssRules(read(surface)), selector, "font-size"),
@@ -274,4 +275,68 @@ test("a spotter caption is spoken once through LiveRegion, and the strip itself 
   C.setMode("off");
   C.onSpotter("Clear", "clear");
   assert.equal(said.length, 1, "captions OFF: nothing is spoken");
+});
+
+// #16424 m1: the loading card is hidden by the results, and #results is a modal dialog, so a line anywhere else is unseen.
+// mini-dom has no layout: the button row's box is given here, `footTop` px down a 393 px window.
+function resultsPage(footTop) {
+  const dom = makeDom();
+  const add = (id, parent = dom.body) => { const el = dom.document.createElement("div"); el.id = id; parent.appendChild(el); return el; };
+  const loading = add("loading"), ld = add("ld-caption", loading), results = add("results");
+  const foot = dom.document.createElement("div");
+  foot.className = "sheet-foot";
+  foot.getBoundingClientRect = () => ({ top: footTop, height: footTop == null ? 0 : 60 });
+  results.appendChild(foot);
+  loading.hidden = ld.hidden = results.hidden = true;
+  const document = Object.assign(Object.create(dom.document), {
+    readyState: "complete", getElementById: (id) => dom.document.querySelector("#" + id),
+  });
+  const frames = [], watched = [];
+  function Watch(fn) { this.observe = (el, o) => watched.push({ fn, el, attrs: o.attributeFilter }); }
+  const C = loadCaptions(memStore({ captions: "on" }), { document, innerHeight: 393, addEventListener() {}, MutationObserver: Watch, requestAnimationFrame: (fn) => frames.push(fn) });
+  return { C, say: (t) => C.onAnnouncerLine(t, false, results), dom, loading, ld, results, foot, frames, watched, line: () => results.querySelector("#res-caption") };
+}
+
+test("the results read is drawn inside the open #results, and hidden when it ends (#16424 m1)", () => {
+  const p = resultsPage(8);
+  p.say("Lights out at Monza.");
+  assert.equal(p.line(), null, "results closed: the loading card keeps the line");
+  p.results.hidden = false;
+  p.say("Norris wins the Italian Grand Prix.");
+  const el = p.line();
+  assert.ok(el, "the line is inside the dialog");
+  assert.equal(el.hidden, false);
+  assert.equal(el.querySelector(".cap-who").textContent, "ANNOUNCER");
+  assert.equal(el.querySelector(".cap-text").textContent, "Norris wins the Italian Grand Prix.");
+  p.say("You finished third.");
+  assert.equal(p.results.querySelectorAll(".cap-strip").length, 1, "one strip, reused");
+  assert.equal(el.querySelector(".cap-text").textContent, "You finished third.");
+  p.C.announcerDone();
+  assert.equal(el.hidden, true, "announcerDone() hides it");
+  for (const end of [() => p.C.clear(), () => p.C.setMode("off")]) {
+    p.C.setMode("on"); p.say("Again.");
+    assert.equal(el.hidden, false);
+    end();
+    assert.equal(el.hidden, true);
+  }
+});
+
+test("the results caption stands above MENU / NEXT when they are the bottom row (#16424 m1)", () => {
+  const top = resultsPage(8);   // a landscape phone: the buttons share the title row
+  top.results.hidden = false;
+  top.say("Norris wins.");
+  assert.equal(top.line().style.bottom, "", "nothing below to avoid");
+  const low = resultsPage(null);   // the first line arrives before the sheet has a box
+  low.results.hidden = false;
+  low.say("Norris wins.");
+  low.foot.getBoundingClientRect = () => ({ top: 320, height: 60 });
+  low.frames.forEach((fn) => fn());
+  assert.equal(low.line().style.bottom, "81px", "8 px over the button row");
+  low.foot.getBoundingClientRect = () => ({ top: 303, height: 60 });
+  low.dom.dispatch(low.results, { type: "animationend" });
+  assert.equal(low.line().style.bottom, "98px", "and still clear of it once the sheet has slid in");
+  const w = low.watched.find((x) => x.el === low.results && x.attrs.includes("data-results-playback"));
+  low.foot.getBoundingClientRect = () => ({ top: 340, height: 50 });
+  w.fn();
+  assert.equal(low.line().style.bottom, "61px", "HIGHLIGHTS moves the row: measured again");
 });

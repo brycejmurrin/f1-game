@@ -1421,3 +1421,18 @@ test("controller.html pairing screen links back to the game menu (index.html)", 
   assert.equal(link[1], "./index.html", "it goes to index.html");
   assert.equal(link[2], "‹ GAME MENU");
 });
+
+// #16297 P2: one control per row needed ~357 px and a phone on its side gives ~340, so GAME MENU sat in the home-bar zone.
+test("controller.html puts the code and CONNECT on one row in short landscape", async () => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const html = read("controller.html");
+  const rules = cssRules(html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>")))
+    .filter((r) => r.context.includes("@media (orientation: landscape) and (max-height: 500px)"));
+  const get = (sel, prop) => rules.filter((r) => r.selector === sel && r.decls.has(prop)).at(-1)?.decls.get(prop);
+  assert.deepEqual(["flex", "flex-direction", "flex-wrap"].map((p) => get("#pair-act", p)), ["0 0 min(360px, 48vw)", "row", "wrap"]);
+  assert.equal(get("#pair-act > *", "flex"), "1 0 100%", "every other control keeps its own row");
+  assert.equal(get("#pair-act > #code", "flex"), "1 1 200px");
+  assert.equal(get("#pair-act > :is(#connect, #cancel-connect)", "flex"), "1 1 130px");
+  assert.equal(get('#pair-act > #code[maxlength="32"]', "flex-basis"), "100%", "a private code keeps a full row");
+  assert.equal(get('#pair-act > #code:not([maxlength="32"])', "letter-spacing"), ".12em", "eight letters fit the narrower field");
+});

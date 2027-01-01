@@ -1,0 +1,1 @@
+Fixed: on a drying road, rivals now wait and change straight to slicks instead of stopping for intermediates and again for slicks a lap later. Each circuit now gives a one-off race its own grid, so the same car no longer starts on pole everywhere. The CAUTIONS and DEBRIS help now says that the safety car and the red flag after a crash need DEBRIS ON.

@@ -449,18 +449,18 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
   //                    wings trailing the tip (GLX LINE_FS PERIOD / SWEEP / THICK).
   //    BIND GROUP    : @group(0) @binding(0) var<uniform> U : LineU
   //                    (viewProj + params = playerSpeed, cornersOnly, str; params2.x
-  //                    opacity; colOnPace / colLift / colBrake = LINE COLOUR)
+  //                    opacity, yzw + params.w fog and mist; colOnPace / colLift / colBrake = LINE COLOUR, w's = eye)
   //    BLEND         : alpha  (srcAlpha, oneMinusSrcAlpha)
   //    DEPTH         : test ENABLED, write DISABLED, depthBias toward camera.
   //    TOPOLOGY      : triangle-strip, cull none.
   const LINE = `
 struct LineU {
   viewProj : mat4x4<f32>,   // off  0
-  params   : vec4<f32>,     // off 64  x playerSpeed (m/s), y cornersOnly 0|1, z str, w spare (was the 0|1 palette flag)
-  params2  : vec4<f32>,     // off 80  x opacity, yzw spare
-  colOnPace: vec4<f32>,     // off 96  LINE COLOUR rgb (w unused): DrivingLine.PALETTES
-  colLift  : vec4<f32>,     // off 112
-  colBrake : vec4<f32>,     // off 128
+  params   : vec4<f32>,     // off 64  x playerSpeed (m/s), y cornersOnly 0|1, z str, w mistHeight
+  params2  : vec4<f32>,     // off 80  x opacity, y fogDensity (fogDensityMul-scaled), z fogHeight, w groundMist (mistDensity-scaled)
+  colOnPace: vec4<f32>,     // off 96  LINE COLOUR rgb: DrivingLine.PALETTES; w = eye.x
+  colLift  : vec4<f32>,     // off 112 w = eye.y
+  colBrake : vec4<f32>,     // off 128 w = eye.z
 };                          // size 144
 @group(0) @binding(0) var<uniform> U : LineU;
 
@@ -470,6 +470,7 @@ struct VSOut {
   @location(1)       speed  : f32,
   @location(2)       zone   : f32,
   @location(3)       along  : f32,
+  @location(4)       clear  : f32,   // 1 in clear air … 0 in full fog
 };
 
 @vertex
@@ -485,6 +486,15 @@ fn vs_main(
   o.speed  = aSpeed;
   o.zone   = aZone;
   o.along  = aAlong;
+  // The road's exp² fog with its height falloff, per vertex (GLX LINE_VS).
+  let eye = vec3<f32>(U.colOnPace.w, U.colLift.w, U.colBrake.w);
+  let dist = length(eye - aPos);
+  let fd = dist * U.params2.y * exp(-max(aPos.y - eye.y, 0.0) * U.params2.z);
+  // The road's GROUND MIST at its mean patch (0.14); zero within 8 m.
+  let heavy = smoothstep(1.1, 1.5, U.params2.w);
+  let band = exp(-max(aPos.y - eye.y + 5.0, 0.0) * (0.09 / max(U.params.w, 0.05)));
+  let mist = U.params2.w * band * mix(0.14, 0.613, heavy) * clamp((dist - 8.0) / 45.0, 0.0, 1.0);
+  o.clear = exp(-fd * fd) * (1.0 - clamp(mist, 0.0, 0.45 + 0.2 * heavy));
   o.clip = U.viewProj * vec4<f32>(aPos, 1.0);
   return o;
 }
@@ -513,8 +523,9 @@ fn fs_main(in : VSOut) -> @location(0) vec4<f32> {
   // LINE OPACITY (GLX LINE_FS, TLX lineMat: the three carry the same maths).
   // Scales emissive and coverage together; the alpha is clamped because SOLID
   // takes the 0.85 base past 1 and a source alpha over 1 over-blends.
+  // FOG fades the coverage: the fogged road under the ribbon shows through.
   let op = U.params2.x;
-  return vec4<f32>(col * U.params.z * a * op, min(a * 0.85 * op, 1.0));
+  return vec4<f32>(col * U.params.z * a * op, min(a * 0.85 * op, 1.0) * in.clear);
 }`;
 
   return {

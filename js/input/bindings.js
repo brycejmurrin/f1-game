@@ -9,21 +9,21 @@ const InputBindings = (function () {
 
   /* FIRE TV (#10261): the TV profile lives here, not in a module of its own, because it must be known before
      input.js, scale.js and quality-preset.js boot and the eager script count has no slack (boot-load-budget).
-     TV = UA AFT* (every Fire TV model), Silk on Android minus Fire tablets (KF*), or ?tv=1; ?tv=1/0 persists in
-     apex26.tv so a reload without the param keeps the choice, and ?tv=0 beats the UA. Remote keys as Amazon
+     TV = UA AFT* (every Fire TV model), Silk on Android minus Fire tablets (KF*), or ?tv=1. ?tv=0 beats the UA and
+     persists in apex26.tv; ?tv=1 persists on a TV UA only: elsewhere it lasts that visit, and a saved "1" is
+     ignored and removed (#16380). Remote keys as Amazon
      documents them (developer.amazon.com/docs/fire-tv/supporting-controllers-in-web-apps.html): D-pad 37-40,
      Select 13, Back 4, Play/Pause 179, Rewind 227, Fast Forward 228; Home, Menu and Voice are never delivered.
      Chromium names Back GoBack/BrowserBack; a remote press with no e.code is resolved from key / keyCode. */
-  function detectTv(env) {
-    const ua = String((env && env.ua) || "");
+  // persist: "1" / "0" = save it, "" = remove the saved value, null = leave storage alone.
+  function detectTv({ ua = "", search = "", stored }) {
+    const uaTv = /\bAFT[A-Z0-9]{1,10}\b/.test(ua) || (/\bSilk\//.test(ua) && /\bAndroid\b/.test(ua) && !/\bKF[A-Z]{2,8}\b/.test(ua));
+    const ok = (v) => v === "0" || (uaTv && v === "1");   // a value that may live in storage on this device
     let q = null;
-    try { q = new URLSearchParams((env && env.search) || "").get("tv"); } catch (_) { /* no URL API */ }
-    if (q === "1" || q === "0") return { tv: q === "1", source: "param", persist: q };
-    const stored = env && env.stored;
-    if (stored === "1" || stored === "0") return { tv: stored === "1", source: "stored", persist: null };
-    if (/\bAFT[A-Z0-9]{1,10}\b/.test(ua)) return { tv: true, source: "ua", persist: null };
-    if (/\bSilk\//.test(ua) && /\bAndroid\b/.test(ua) && !/\bKF[A-Z]{2,8}\b/.test(ua)) return { tv: true, source: "ua", persist: null };
-    return { tv: false, source: null, persist: null };
+    try { q = new URLSearchParams(search).get("tv"); } catch (_) { /* no URL API */ }
+    const param = q === "1" || q === "0", v = param ? q : ok(stored) ? stored : null;
+    return { tv: v ? v === "1" : uaTv, source: param ? "param" : v ? "stored" : uaTv ? "ua" : null,
+      persist: ok(q) ? q : !uaTv && stored === "1" ? "" : null };
   }
   const TV_ON = (function () {
     let ua = "", search = "", ls = null, stored = null;
@@ -31,7 +31,7 @@ const InputBindings = (function () {
     try { search = location.search || ""; } catch (_) { /* no location */ }
     try { ls = localStorage; stored = ls.getItem("apex26.tv"); } catch (_) { ls = null; }
     const d = detectTv({ ua, search, stored });
-    try { if (d.persist && ls) ls.setItem("apex26.tv", d.persist); } catch (_) { /* quota / private mode */ }
+    try { if (d.persist) ls.setItem("apex26.tv", d.persist); else if (d.persist === "") ls.removeItem("apex26.tv"); } catch (_) { /* quota / private mode */ }
     try { if (d.tv) document.documentElement.setAttribute("data-tv", ""); } catch (_) { /* no DOM (node harness) */ }
     return d.tv;
   })();

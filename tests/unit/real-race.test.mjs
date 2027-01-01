@@ -59,6 +59,7 @@ function load({ realTyres = false } = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/car-fields.js"), "utf8"), ctx, { filename: absSrc("js/race/car-fields.js") });   // parkCar → CarFields.retire (#7930 m8)
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
+  loadJs(ctx, "js/race/announce-banner.js");   // AnnounceBanner.nums: the radio card's real numbers
   ensureGameModes(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
   if (realTyres) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/tyre-model.js"), "utf8"), ctx, { filename: absSrc("js/physics/tyre-model.js") });
@@ -449,6 +450,53 @@ test("a past season's empty seats read NO ENTRY; a 2026 one keeps its driver, an
   rr.stage(now, { seat: "RUS" });
   G.state = "count"; rr.update(1 / 60);
   assert.deepEqual([cars.find((c) => c.driverId === "cadillac:1").code, cars.filter((c) => c.name === "NO ENTRY").length], ["BOT", 0]);
+});
+
+/** The number js/race/announce-banner.js prints on the radio card for `player`. */
+function cardNumber(ctx, player) {
+  Object.assign(ctx, { RadioVoice: { SPEAKERS: {} }, GameAudio: { radioLeadS: () => 0, radioSting() {} } });
+  const el = () => ({ textContent: "", className: "", dataset: {}, hidden: true });
+  const els = { announce: el(), announceText: el(), announceWho: el(), announceNum: el(), announceLive: el() };
+  vm.runInContext("AnnounceBanner", ctx).create({ els: () => els, player: () => player, history: () => null, state: () => "menu",
+    hudProfile: () => "broadcast", camModes: () => [{ id: "chase" }], camMode: () => 0, radioVoice: () => ({ say() {} }) }).announce("BOX BOX", 2, "box");
+  return els.announceNum.textContent;
+}
+
+test("JUMP IN as 2023 Hamilton: the radio card prints 44, the painted number stays the seat's, and it comes back (#16425)", () => {
+  const { R, script, Teams, ctx } = load();
+  const { laps, stints } = script.drivers[0];
+  const drivers = pastDrivers(ctx, 2023).map((d, i) => ({ ...d, name: "Real " + d.code, grid: i + 1, pos: i + 1, lapsDone: laps.length, dnf: false, laps, stints, pits: [] }));
+  const seat = R.mapField({ drivers }, Teams.LIST).find((s) => s.num === 44);
+  const cars = makeCars(Teams, seat.driverId);
+  for (const c of cars) c.num = c.team.drivers[+c.driverId.split(":")[1]].num;
+  const me = cars.find((c) => c.human), painted = cars.map((c) => c.num);
+  assert.notEqual(me.num, 44, "the seat is another driver's today, or this test proves nothing");
+  const { G } = makeG(Teams, cars), rr = R.create(G);
+  rr.stage({ ...host(script), year: 2023, drivers }, { seat: "HAM" });
+  assert.equal(cardNumber(ctx, me), String(me.num), "staged, not armed yet");
+  G.state = "count"; rr.update(1 / 60);
+  assert.equal(me.code, "HAM");
+  assert.equal(cardNumber(ctx, me), "44");
+  assert.deepEqual(cars.map((c) => c.num), painted, "the body and helmet numbers never move");
+  rr.stop();
+  assert.equal(cardNumber(ctx, me), String(me.num), "the next ordinary race has the seat's number");
+});
+
+test("the roster's year is the team list's own: move it on and last season's empty seats read NO ENTRY (#16425)", () => {
+  const empties = (moved) => {
+    const { script, Teams, ctx } = load();
+    const Body = moved   // the teams move to the next season; Teams is frozen, so the director reads a copy
+      ? loadJs(vm.createContext(Object.assign(vm.runInContext("({ M4, Log, RealRacePace, RealRace, GameModes, Tracks, TyreModel, AnnounceBanner })", ctx), { Teams: { ...Teams, YEAR: Teams.YEAR + 1 } })),
+        "js/race/real-race.js", { tail: "\nRealRaceBody" })
+      : vm.runInContext("RealRaceBody", ctx);
+    const cars = makeCars(Teams), { G } = makeG(Teams, cars), rr = Body.create(G), now = { ...host(script), year: Teams.YEAR };
+    now.drivers = now.drivers.filter((d) => d.num !== 77);
+    rr.stage(now, { seat: "RUS" });
+    G.state = "count"; rr.update(1 / 60);
+    return cars.filter((c) => c.name === "NO ENTRY").map((c) => c.driverId);
+  };
+  assert.deepEqual(empties(false), [], "this season's empty seat keeps its driver");
+  assert.deepEqual(empties(true), ["cadillac:1"]);
 });
 
 test("a driver the feed left without a code or a name keeps the readable roster one (#15340)", () => {

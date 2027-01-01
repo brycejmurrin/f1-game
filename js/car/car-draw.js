@@ -532,7 +532,8 @@ const CarDraw = (function () {
     // Free one cached atlas and forget every record of it. The ONE place a decal
     // texture leaves the cache: invalidation, LRU eviction and photo release.
     function dropDecalTexture(key) {
-      const tex = _decalTexCache[key];
+      const tex = _decalTexCache[key], held = _heldLayers.get(key);
+      if (held) { _heldLayers.delete(key); V.gfx.freeTexture(held.t); }
       if (tex && V.gfx.freeTexture && !parkDraftAtlas(key, tex)) V.gfx.freeTexture(tex);
       delete _decalTexCache[key]; delete _decalTexFail[key]; delete _decalTexBytes[key];
       _decalTexUse.delete(key); _photoKeys.delete(key); if (_near) _near.m.delete(key);
@@ -540,6 +541,17 @@ const CarDraw = (function () {
       const oi = _decalTexOrder.indexOf(key); if (oi >= 0) _decalTexOrder.splice(oi, 1);
       // The hi-res books and a preview parked in the grave go too (custom-team.spec.js).
       if (_hi) _hi.forget(key, tex);
+    }
+    // A near rival's 2048 atlas takes its sheet layer's place in the cache. The layer waits here (key -> { t, b: bytes })
+    // and comes back on release, so a rival crossing NEAR_FULL_OUT uploads nothing (#16428).
+    const _heldLayers = new Map();
+    function releaseNear(key) {
+      const t = _decalTexCache[key], held = t && t.layer >= 0 ? { t, b: _decalTexBytes[key] } : _heldLayers.get(key);
+      if (held) { _heldLayers.delete(key); if (t === held.t) delete _decalTexCache[key]; }
+      dropDecalTexture(key);
+      if (!held) return;
+      _decalTexCache[key] = held.t; _decalTexBytes[key] = held.b; _decalTexOrder.push(key);
+      _decalTexUse.set(key, ++_decalTexTick); _decalSeen.set(key, _flushFrame);
     }
     // RACE SWEEP. A garage browse leaves up to the byte cap of atlases nobody will draw in the race (each
     // one stays until the LRU needs the room). While a race draws, an atlas not drawn for DECAL_STALE_FRAMES
@@ -550,15 +562,20 @@ const CarDraw = (function () {
     const DECAL_STALE_FRAMES = 600, DECAL_SWEEP_EVERY = 120;
     const _decalSeen = new Map();   // key -> flush frame it was last minted / drawn
     let _flushFrame = 0;
+    // A rival's atlas is a layer of the backend's shared sheet where it has one (TLX, #16428): the field is one decal draw.
+    const RIVAL_TEX = Object.freeze({ sheet: true });
+    const fieldDecalKeys = () => new Set((G.cars || []).filter((c) => c && c.team)
+      .map((c) => decalKeyFor(paintTeam(c), carDecalNum(c.team, c), !!c.isPlayer)));
+    // The sheet is full at a mint: an earlier field's or livery's layers go at once, not at the sweep.
+    function freeSheetLayers() {
+      const field = fieldDecalKeys();
+      if (field.size) for (const key of _decalTexOrder.slice()) if (!field.has(key) && (_heldLayers.has(key) || _decalTexCache[key]?.layer >= 0)) dropDecalTexture(key);
+    }
     function sweepStaleDecals() {
       if (photoState.mode || (G.state !== "race" && G.state !== "count")) return 0;
       // The field keeps its atlases whether or not a decal was queued lately: a rival past the LOD range, behind
       // the eye or outside the frustum queues none, yet re-mints mid-frame (a hitch) when it closes up.
-      const field = new Set(), cars = G.cars || [];
-      for (let i = 0; i < cars.length; i++) {
-        const c = cars[i];
-        if (c && c.team) field.add(decalKeyFor(paintTeam(c), carDecalNum(c.team, c), !!c.isPlayer));
-      }
+      const field = fieldDecalKeys();
       let n = 0;
       for (const key of _decalTexOrder.slice()) {
         if (field.has(key)) continue;
@@ -766,8 +783,8 @@ const CarDraw = (function () {
     function hiRes() {
       if (_hi || typeof DecalCache === "undefined") return _hi;
       return (_hi = DecalCache.create({ G, Log, host: {
-        has: (key) => key in _decalTexCache, get: (key) => _decalTexCache[key],
-        set: (key, tex, bytes) => { _decalTexCache[key] = tex; _decalTexBytes[key] = bytes; },
+        has: (key) => key in _decalTexCache, get: (key) => (_decalTexCache[key]?.layer >= 0 ? null : _decalTexCache[key]),   // a layer is held, not freed
+        set: (key, tex, bytes) => { const t = _decalTexCache[key]; if (t && t.layer >= 0) _heldLayers.set(key, { t, b: _decalTexBytes[key] }); _decalTexCache[key] = tex; _decalTexBytes[key] = bytes; },
         trim: trimDecalCache, keyFor: decalKeyFor, livOf, crisp: crispPlayerDecal, atlasBytes,
       } }));
     }
@@ -808,7 +825,8 @@ const CarDraw = (function () {
           // Sync path is ALWAYS the preview tier for the player (hiRes false).
           // Full 2048 is schedulePlayerHiRes only — never boot / garage-open.
           const canvas = LiveryTex.buildAtlas(team.id, livOf(team), num, !!isPlayer, false);
-          t = takeDraftSpare(key, canvas) || V.gfx.createTexture(canvas, isPlayer ? { anisotropy: 8 } : undefined);
+          if (!isPlayer && V.gfx.decalSheet?.()?.full()) freeSheetLayers();
+          t = takeDraftSpare(key, canvas) || V.gfx.createTexture(canvas, isPlayer ? { anisotropy: 8 } : RIVAL_TEX);
           if (!t) throw new Error("createTexture returned no texture");   // a lost GLX context: retry, never cache a silent null
           if (isPlayer) t = crispPlayerDecal(t);
           _decalTexBytes[key] = atlasBytes(canvas);
@@ -1541,9 +1559,11 @@ const CarDraw = (function () {
       for (let k = 0; k <= 9; k++) { d(getGearDigit(k), _rigFx); for (let j = 0; j < 3; j++) d(getSpeedDigit(k), _rigFx); }
       const ws = CockpitOpts.wheel();
       if (CockpitOpts.wheelHasScreen(ws)) for (let lit = 0; lit <= 9; lit++) d(getLedStrip(lit, ws), _rigFx);
-      d(getErsBar(), _rigFx); _rigFxA.alpha = 0.75; d(getErsBar(), _rigFxA);
-      d(getOtLamp(false), _rigFx); _rigFxA.alpha = 0.7; d(getOtLamp(true), _rigFxA);
-      for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; d(pin(CarMesh.getErsLight()), _ersLightOpts); }
+      // These and the flame at the cars' mirrored basis (#16427): at Z they primed pipelines no car uses, and the first BOOST drew its own.
+      const late = (mesh, opts) => d(mesh, opts, _primeMirror);
+      late(getErsBar(), _rigFx); _rigFxA.alpha = 0.75; late(getErsBar(), _rigFxA);
+      late(getOtLamp(false), _rigFx); _rigFxA.alpha = 0.7; late(getOtLamp(true), _rigFxA);
+      for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; late(pin(CarMesh.getErsLight()), _ersLightOpts); }
       if (CarMesh.primeWheelExtras) { CarMesh.primeWheelExtras(Z); n += 9; }
       if (ws === "retro" && CarMesh.primeRetroDigits) { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
@@ -1584,7 +1604,7 @@ const CarDraw = (function () {
             _ringOpts.emissive = 1;
             for (const a of [0.5, 1]) { _ringOpts.alpha = a; for (let k = 0; k < 4; k++) d(getBrakeRing(), _ringOpts); }
           }
-          _flameOpts.alpha = 0.5; d(pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame)), _flameOpts);
+          _flameOpts.alpha = 0.5; late(pin(CarMesh.getExhaustFlame(c.fuelVisual && c.fuelVisual.fxFlame)), _flameOpts);
           // Rear-light set and mirror lamps, once per car as game.js draws them (#6665: geometry #494-#496, built and
           // first drawn mid-race the moment more cars lit up than ever before).
           CarMesh.drawRearLights(Z, 1); n++;
@@ -1958,7 +1978,7 @@ const CarDraw = (function () {
       // NEAR RIVAL FULL ATLASES (desktop EXTREME): js/car/car-hero.js nearAtlases, handed this file's decal state
       // (its K, short keys: the atlas cache, pending hi-res kicks, the decal queue, the key / drop / upgrade calls).
       if (_near === null) _near = typeof CarHero !== "undefined" && CarHero.nearAtlases({ G, photoState, c: _decalTexCache, p: _hiPendingView,
-        s: _decalSetup, k: _decalCockpit, t: _decalTeams, n: _decalNums, m: _decalMats, K: decalKeyFor, d: dropDecalTexture,
+        s: _decalSetup, k: _decalCockpit, t: _decalTeams, n: _decalNums, m: _decalMats, K: decalKeyFor, d: releaseNear,
         h: schedulePlayerHiRes, D: carDetail }) || 0;
       if (_near) _near.plan(_flushFrame, _decalCount);
       _decalFlushing = true;

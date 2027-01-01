@@ -40,3 +40,4 @@ test("foot tap-paint lives on the shared :is() rules (no lighting-only foot carv
   assert.ok(rules.some((r) => r.selector === "#lighting-inner #lt-tabs .lt-tab"),
     "lighting category chip min-width carve remains");
 });
+

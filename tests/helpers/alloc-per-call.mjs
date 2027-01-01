@@ -15,6 +15,8 @@
 //
 //   const r = allocPerCall(`(() => { const w = make(); return () => w.tick(); })()`, { prelude: [file] });
 //   r.bytesPerCall   // floor(heap delta / N)
+// The child is a CJS vm: it cannot load three's ESM bundle. The TLX draw census (#16441) lives in
+// tools/perf/vm-alloc-census.mjs measureTlxDraw, which boots the fake-GPU rig in its own --expose-gc child.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 

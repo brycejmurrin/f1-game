@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import {
   BENCHES, GENEROUS_RATIO, MIN_WINDOW_MS, SPREAD_RATIO, STRICT_RATIO, WINDOWS,
   judgeHot, loadBaseline, measureHot, summariseWindows,
+  LOOKUP_TOTALS, LOOKUP_STEPS, judgeLookups, measureLookups,
 } from "../../tools/perf/hot-bench.mjs";
 import {
   REF_CAL_MS, calibrate, calibrationWork, scaledCap, timeWithinScaledCap, describeBudget,
@@ -158,4 +159,22 @@ test("monza hot functions stay within the hang ceiling and the within-run spread
   // The line is the spread a reviewer reads. A pass still prints it via the assertion path on failure only;
   // keep the numbers on the test name's diagnostic by throwing nothing and exposing them if TAP is full.
   assert.ok(notes.length === 3, notes.join(" | "));
+});
+
+test("monza race steps hold the exact track-lookup totals for seed 1 (#16441)", async () => {
+  const measured = await measureLookups();
+  const verdict = judgeLookups(measured);
+  assert.equal(measured.cars, 22);
+  assert.equal(measured.steps, LOOKUP_STEPS);
+  assert.deepEqual(measured.totals, LOOKUP_TOTALS);
+  assert.equal(verdict.ok, true, verdict.bad.join("; "));
+});
+
+test("one extra sample lookup per car per step fails the lookup pin (#16441)", async () => {
+  const measured = await measureLookups({ extraSamplePerCar: true });
+  const verdict = judgeLookups(measured);
+  assert.equal(measured.totals.sample, LOOKUP_TOTALS.sample + measured.cars * measured.steps);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.bad.length, 1);
+  assert.equal(verdict.bad[0], `sample ${measured.totals.sample} != ${LOOKUP_TOTALS.sample}`);
 });

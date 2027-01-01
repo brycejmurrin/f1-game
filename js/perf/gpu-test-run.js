@@ -20,6 +20,11 @@
    (at most RETURN_MS), and mirrorMs / driftMs compare only the road both phases drove, BIN_M metres at a time; the
    phases sit in lap order so the wait is short. No shared road is null, with the reason in mirrorTrack / driftTrack.
 
+   LIMITED BY THE SCREEN (#16430). When the sweep's medians agree within PINNED_MS the screen sets the frame time, not
+   the pixels: `fill` says so instead of a zero slope, and RAMP phases follow, raising the DPR boost step by step until
+   more than LATE_SHARE of the frames come late. `headroom.score` is the largest picture, in megapixels, that still kept
+   up: it can move on a phone that holds 60 throughout. atLeast: nothing ever came late, so the true figure is higher.
+
    Quality tier and resolution are held from before the race starts (holdQuality), so the governor cannot trade
    picture for frame rate mid-run; each phase stores both at its start and end with the number of changes, and the
    mean CPU time of the SPANS (watch). A phase's frames are frames DRAWN (RenderRate.drawCount), not rAF callbacks: a 30 or
@@ -37,12 +42,13 @@ const GpuTestRun = (function () {
 
   const SETTLE_MS = 5000, MEASURE_MS = 20000, BOOST_WINDOW_MS = 2000, RETURN_MS = 120000, CALLS_MS = 1000;
   const BIN_M = 100, BIN_FRAMES = 5, MIN_BINS = 3;   // a stretch bin needs BIN_FRAMES in both phases, a comparison MIN_BINS bins
+  const PINNED_MS = 0.5, LATE_SHARE = 0.05, RAMP_DPR = [1.75, 2, 2.25, 2.5, 2.75, 3], RAMP_SETTLE_MS = 2500, RAMP_MEASURE_MS = 8000;
   const PHASES = [
     { id: "default", stretch: true }, { id: "boost", boost: true }, { id: "s50", scale: 0.5 }, { id: "mirrorOff", mirror: "off", stretch: true },
     { id: "s75", scale: 0.75 }, { id: "s100", scale: 1.0 }, { id: "again", stretch: true },
   ];
   const soakBoost = (on) => { try { return typeof SoakRun !== "undefined" && SoakRun.boost ? SoakRun.boost(on) : false; } catch (_) { return false; } };
-  const TOTAL_MIN = Math.ceil(PHASES.length * (SETTLE_MS + MEASURE_MS) / 60000 * 10) / 10 + 0.8;   // the waits for the default stretch: ~20 s each on a Monza lap
+  const TOTAL_MIN = Math.ceil((0.8 + (PHASES.length * (SETTLE_MS + MEASURE_MS) + RAMP_DPR.length * (RAMP_SETTLE_MS + RAMP_MEASURE_MS)) / 60000) * 10) / 10;   // the waits for the default stretch: ~20 s each on a Monza lap
 
   function r2(n) { return PerfSpans.r2(n); }
   function pct(sorted, q) { return PerfSpans.pct(sorted, q); }
@@ -56,10 +62,13 @@ const GpuTestRun = (function () {
       links: counts.links, pipes: counts.pipes });
   }
   // Least-squares fit of frame p50 (ms) against the scaled pixel fraction (scale²) over the sweep phases:
-  // slope = ms a full-resolution frame spends on pixels, intercept = everything else. Pure.
+  // slope = ms a full-resolution frame spends on pixels, intercept = everything else. Medians within PINNED_MS of each
+  // other are the screen's clock, not the GPU's: a zero slope there would say "pixels are free" (#16430). Pure.
   function fillSlope(rows) {
     const pts = rows.filter((r) => r && r.scale > 0 && r.p50 > 0).map((r) => [r.scale * r.scale, r.p50]);
     if (pts.length < 2) return null;
+    const ms = pts.map((p) => p[1]);
+    if (Math.max(...ms) - Math.min(...ms) <= PINNED_MS) return { limited: rows.every((r) => r.late > LATE_SHARE) ? "late at every picture size" : "limited by the screen", msPerFullFrame: null, interceptMs: null, points: pts.length };
     const n = pts.length, mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
     const sxx = pts.reduce((a, p) => a + (p[0] - mx) * (p[0] - mx), 0);
     if (!(sxx > 0)) return null;
@@ -67,9 +76,26 @@ const GpuTestRun = (function () {
     return { msPerFullFrame: r2(slope), interceptMs: r2(my - slope * mx), points: n };
   }
 
+  // The share of frames that came later than the render rate allows: one refresh at 60, two at 45 or 30. Pure.
+  function lateShare(deltas, rate) {
+    const allowed = rate > 0 && rate < 60 ? 2 : 1;
+    return deltas.length ? deltas.filter((d) => BenchSummary.missed(d) >= allowed).length / deltas.length : null;
+  }
+  // rows: { px, late }, one per phase with a known picture size. The score is the largest picture below the first that
+  // came late; a size measured twice counts by its worse reading. Pure.
+  function headroom(rows) {
+    const by = new Map();
+    for (const r of rows) if (r && r.px > 0 && r.late !== null) by.set(r.px, Math.max(r.late, by.has(r.px) ? by.get(r.px) : 0));
+    const steps = [...by].sort((a, b) => a[0] - b[0]).map(([px, late]) => ({ mpx: r2(px / 1e6), late: Math.round(late * 1000) / 1000 }));
+    if (!steps.length) return { score: null, unit: "megapixels", atLeast: false, missedAt: null, steps, why: "no picture size" };
+    const i = steps.findIndex((x) => x.late > LATE_SHARE);
+    return { score: i < 0 ? steps[steps.length - 1].mpx : i ? steps[i - 1].mpx : 0, unit: "megapixels", atLeast: i < 0, missedAt: i < 0 ? null : steps[i].mpx, steps,
+      why: i === 0 ? "frames already come late at the smallest picture" : null };
+  }
+
   // Where the player is: { s, total } along the lap, or null when no race is up. The reader comes from BenchRun.create
   // (locate). It labels a measurement; nothing drives by it.
-  let _place = null;
+  let _place = null, _canvas = null;
   function where() {
     try { const { s, total } = _place(); return Number.isFinite(s) && total > 0 ? { s, total } : null; } catch (_) { return null; }
   }
@@ -118,6 +144,11 @@ const GpuTestRun = (function () {
     return () => undo.forEach((f) => { try { f(); } catch (_) { /* already gone */ } });
   }
 
+  // iOS times a GPU frame it also overlaps: 45 to 97 ms for a 16.7 ms frame. There a GPU ms compares with another from
+  // the same phone and is no frame cost (#16430).
+  function relativeGpu() {
+    return attempt(() => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1), false);   // iPadOS reports as a Mac
+  }
   const attempt = (f, d) => { try { const v = f(); return v === undefined ? d : v; } catch (_) { return d; } };
   // Hold quality tier, resolution and DPR boost for a timed run; end() puts back what the player had, once.
   // Take it before the race starts: entry frames are the governor's first evidence.
@@ -127,13 +158,21 @@ const GpuTestRun = (function () {
       scale: attempt(() => B.getRenderScale(), 1), boost: attempt(() => B.getDprBoost(), null) };
     attempt(() => PerfGov.setTierHold(true)); attempt(() => PerfGov.setAutoRes(false));
     let held = true;
-    return { scale: was.scale, end() {
+    return { scale: was.scale, boost: was.boost, end() {
       if (!held) return;
       held = false;
       attempt(() => { if (was.boost !== null && B.getDprBoost() !== was.boost) B.setDprBoost(was.boost); });
       attempt(() => { B.setRenderScale(was.scale); });
       attempt(() => PerfGov.setAutoRes(was.autoRes)); attempt(() => PerfGov.setTierHold(was.hold));
     } };
+  }
+  // The canvas's pixels, which are the rendered picture at scale 1 (below it an upscaler may keep the canvas full size).
+  const canvasPx = () => attempt(() => { const c = _canvas(); return c.width * c.height; }, 0) || 0;
+  // The RAMP: each DPR boost above the player's that this screen can show. None where the renderer has no boost (WGX).
+  function rampSteps(was) {
+    const B = backend(), top = attempt(() => window.devicePixelRatio, 0) || 0;
+    if (!B || typeof B.setDprBoost !== "function" || was === null) return [];
+    return RAMP_DPR.filter((n) => n > was && n <= top).map((n) => ({ id: "ramp " + n, scale: 1, dpr: n }));
   }
   // Frames the game has drawn since boot; null where the page has no RenderRate, and callbacks are counted instead.
   const drawCount = () => attempt(() => RenderRate.drawCount(), null);
@@ -144,7 +183,8 @@ const GpuTestRun = (function () {
   const SPANS = ["frame", "physics", "render", "hud"];
   function watch() {
     const B = backend(), tier = () => attempt(() => PerfGov.tier(), null), scale = () => attempt(() => B.getRenderScale(), null);
-    const read = () => ({ tier: tier(), scale: r2(scale()), autoRes: attempt(() => PerfGov.autoRes(), null) });
+    // px: RESOLUTION's MAX and HIGH are both scale 1, and only the canvas tells them apart (#16430).
+    const read = () => Object.assign({ tier: tier(), scale: r2(scale()), autoRes: attempt(() => PerfGov.autoRes(), null) }, canvasPx() ? { px: canvasPx() } : null);
     const start = read(), held = attempt(() => PerfGov.tierHold(), false);
     let t = tier(), s = scale(), changes = 0, n = 0;
     const t0 = performance.now(), rate0 = rateState();
@@ -176,6 +216,7 @@ const GpuTestRun = (function () {
   function apply(ph, saved) {
     const B = backend();
     attempt(() => PerfGov.setAutoRes(false));   // each phase: leaving photo mode or a RESOLUTION pick turns it back on
+    if (ph.dpr) attempt(() => B.setDprBoost(ph.dpr));   // holdQuality's end() puts the player's back
     try { if (B && B.setRenderScale) B.setRenderScale(ph.scale || saved.scale); } catch (_) { /* backend refused */ }
     const mp = typeof MirrorPass !== "undefined" && MirrorPass.instance ? MirrorPass.instance() : null;
     try { if (mp) mp.setMode(ph.mirror || saved.mirror); } catch (_) { /* mirror absent */ }
@@ -237,14 +278,17 @@ const GpuTestRun = (function () {
     if (!st || st.state === "done" || st.state === "idle") { finish(st && st.reason ? "soak-" + st.reason : "soak-ended"); return; }
     if (st.state !== "racing") return;
     const now = performance.now();
-    if (r.i < 0) { r.i = 0; r.phaseAt = now; apply(PHASES[0], r.saved); r.prev = 0; }
-    const ph = PHASES[r.i], age = now - r.phaseAt;
+    if (r.i < 0) { r.i = 0; r.phaseAt = now; apply(r.phases[0], r.saved); r.prev = 0; }
+    const ph = r.phases[r.i], settleMs = ph.dpr ? RAMP_SETTLE_MS : SETTLE_MS, measureMs = ph.dpr ? RAMP_MEASURE_MS : MEASURE_MS, age = now - r.phaseAt;
     const draw = drawCount(), drew = draw === null || draw !== r.draw;
     r.draw = draw;
     const idle = paused();
     if (idle) r.prev = 0;
-    if (r.openAt === null && age >= SETTLE_MS && onStretch(r, ph, age)) r.openAt = now;
-    const over = r.openAt !== null && now - r.openAt >= MEASURE_MS;
+    if (r.openAt === null && age >= settleMs && onStretch(r, ph, age)) {
+      if (ph.dpr && !(canvasPx() > r.fullPx)) { nextPhase(r, now); return; }   // the cap did not move: no new picture to time
+      r.openAt = now;
+    }
+    const over = r.openAt !== null && now - r.openAt >= measureMs;
     if (r.openAt !== null) {
       const p = where();
       if (drew && r.prev) {
@@ -290,7 +334,9 @@ const GpuTestRun = (function () {
         gpuSampling: { state: r.gpu.length ? "fresh" : r.gpuState || "no fresh sample", basis: "resolved-during-window" } },
       phaseStats(r.deltas, r.gpu, { links: r.counts.links - (r.c0 ? r.c0.links : 0), pipes: r.counts.pipes - (r.c0 ? r.c0.pipes : 0) }), r.watch ? r.watch.end() : null,
       { frameBasis: draw === null ? "callbacks" : "drawn", drawCallsPerFrame: r2(PerfSpans.medianMean(r.calls)),
-        track: r.track ? { fromM: Math.round(r.track.from), lenM: Math.round(r.track.len), waitedMs: Math.round(r.openAt - r.phaseAt - SETTLE_MS) } : null });
+        track: r.track ? { fromM: Math.round(r.track.from), lenM: Math.round(r.track.len), waitedMs: Math.round(r.openAt - r.phaseAt - settleMs) } : null });
+      if (row.gpu && relativeGpu()) row.gpu.scale = "relative";
+      noteLoad(r, ph, row);
       if (ph.stretch) { r.stretch[ph.id] = r.bins; if (!r.road && r.track) r.road = r.track; }
       if (r.boost) {
         row.boost = { deployed: r.boost.deployed, firstMaxMs: r2(r.boost.maxMs), windowMs: BOOST_WINDOW_MS, links: r.boost.links, pipes: r.boost.pipes };
@@ -299,11 +345,30 @@ const GpuTestRun = (function () {
       r.rows.push(row);
       r.deltas = []; r.gpu = []; r.mirror = newMirror(); r.measuring = false; r.c0 = r.watch = null;
       r.openAt = r.track = null; r.bins = new Map(); r.calls = []; r.callsAt = 0;
-      r.i++;
-      if (r.i >= PHASES.length) { finish("complete"); return; }
-      r.phaseAt = now; r.prev = 0;
-      apply(PHASES[r.i], r.saved);
+      nextPhase(r, now);
     }
+  }
+  const isSweep = (row) => /^s\d+$/.test(row.id);
+  // The phase's late share, and its picture size where it is known: sweep phases by scale off s100's canvas, ramp steps by their own.
+  function noteLoad(r, ph, row) {
+    const rate = attempt(() => RenderRate.state().tier, 60), share = lateShare(r.deltas, rate);
+    row.late = share === null ? null : Math.round(share * 1000) / 1000;
+    if (ph.dpr || ph.scale === 1) r.fullPx = canvasPx();
+    if (ph.dpr) r.loads.push({ px: r.fullPx, late: share });
+    else if (ph.scale) r.sweep.push({ scale: ph.scale, late: share });
+    if (ph.scale === 1 && !ph.dpr) r.sweepPx = r.fullPx;
+  }
+  const loads = (r) => r.sweep.map((x) => ({ px: Math.round(r.sweepPx * x.scale * x.scale), late: x.late })).concat(r.loads);
+  // After the fixed phases: the ramp, if the screen hid the sweep's answer and the full picture still kept up. It stops at the first late step.
+  function nextPhase(r, now) {
+    r.i++;
+    if (r.i === PHASES.length) {
+      const fill = fillSlope(r.rows.filter(isSweep)), h = headroom(loads(r));
+      if (fill && fill.limited && h.atLeast) r.phases = r.phases.concat(rampSteps(r.hold.boost));
+    } else if (r.i > PHASES.length && !headroom(loads(r)).atLeast) r.i = r.phases.length;
+    if (r.i >= r.phases.length) { finish("complete"); return; }
+    r.phaseAt = now; r.prev = 0;
+    apply(r.phases[r.i], r.saved);
   }
 
   function finish(reason) {
@@ -321,9 +386,9 @@ const GpuTestRun = (function () {
     const vs = (id) => compareStretch(r.stretch.default, r.stretch[id]), off = vs("mirrorOff"), again = vs("again");
     const drew = (id) => (r.rows.find((x) => x.id === id) || {}).mirrorDrew;
     if (drew("default") !== true || drew("mirrorOff") !== false) { off.ms = null; off.why = "the mirror was not drawn in one phase and off in the other"; }
-    const sweep = r.rows.filter((x) => /^s\d+$/.test(x.id));
+    const sweep = r.rows.filter(isSweep);
     const result = { schema: "apex26.gpu-test/1", reason, settleMs: SETTLE_MS, measureMs: MEASURE_MS, gpuTimer: r.timer,
-      phases: r.rows, fill: fillSlope(sweep),
+      phases: r.rows, fill: fillSlope(sweep), headroom: headroom(loads(r)),
       mirrorMs: off.ms === null ? null : r2(-off.ms), driftMs: again.ms,
       mirrorTrack: { sharedM: off.sharedM, frames: off.frames, why: off.why }, driftTrack: { sharedM: again.sharedM, frames: again.frames, why: again.why },
       firstBoost: (() => { const b = r.rows.find((x) => x.id === "boost"); return b && b.boost ? b.boost : null; })() };
@@ -348,7 +413,7 @@ const GpuTestRun = (function () {
     try { timer = B && B.gpuTimer ? B.gpuTimer(true) : null; } catch (_) { timer = null; }
     const counts = { links: 0, pipes: 0 };
     const run = _run = { raf: 0, i: -1, phaseAt: 0, prev: 0, deltas: [], gpu: [], mirror: newMirror(), rows: [], measuring: false, c0: null, watch: null,
-      draw: null, openAt: null, track: null, road: null, bins: new Map(), stretch: {}, calls: [], callsAt: 0, hold, saved, counts,
+      draw: null, openAt: null, track: null, road: null, bins: new Map(), stretch: {}, calls: [], callsAt: 0, phases: PHASES.slice(), sweep: [], sweepPx: 0, loads: [], fullPx: 0, hold, saved, counts,
       timer: timer ? { supported: !!timer.supported } : { supported: false }, unhook: hookCounts(counts), onDone: opts.onDone || null };
     _last = { state: "starting" };
     log("start " + PHASES.length + " phases");
@@ -364,10 +429,10 @@ const GpuTestRun = (function () {
   }
 
   return {
-    locate(read) { _place = read; },
-    PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, phaseStats, fillSlope, compareStretch, hookCounts, holdQuality, watch, drawCount,
+    locate(read, canvas) { _place = read; _canvas = canvas || null; },
+    PHASES, SETTLE_MS, MEASURE_MS, BOOST_WINDOW_MS, RETURN_MS, BIN_M, TOTAL_MIN, RAMP_DPR, RAMP_SETTLE_MS, RAMP_MEASURE_MS, LATE_SHARE, phaseStats, fillSlope, lateShare, headroom, relativeGpu, compareStretch, hookCounts, holdQuality, watch, drawCount,
     start, stop: () => finish("stopped"), active: () => !!_run,
-    status: () => Object.assign({}, _last, _run ? { state: _run.i < 0 ? "starting" : "phase " + (_run.i + 1) + "/" + PHASES.length + " " + PHASES[_run.i].id } : null),
+    status: () => Object.assign({}, _last, _run ? { state: _run.i < 0 ? "starting" : "phase " + (_run.i + 1) + "/" + _run.phases.length + " " + _run.phases[_run.i].id } : null),
   };
 })();
 

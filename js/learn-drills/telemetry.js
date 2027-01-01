@@ -154,7 +154,7 @@ const TelemetryDrill = (function () {
     if (typeof document !== "undefined") {
       const m = document.getElementById("drill-card-medal"), v = document.getElementById("drill-card-verdict");
       if (m) { m.dataset.medal = r.medal || "none"; m.textContent = (r.medal ? r.medal.toUpperCase() : "NO MEDAL") + " · " + r.value.toFixed(2) + " s located"; }
-      if (v) v.textContent = r.verdict;
+      if (v) { v.textContent = r.verdict; if (v.scrollIntoView) v.scrollIntoView({ block: "nearest" }); }   // the answer, if the chips are scrolled down
     }
     return { medal: r.medal, ...j };
   }
@@ -265,8 +265,8 @@ const TelemetryDrill = (function () {
     let next = 0;
     function draw() {
       if (S.pending && typeof document !== "undefined") {
-        const card = document.getElementById("drill-card");
-        if (card) { if (S.panel) S.panel.remove(); S.panel = buildPanel(G, S.pending.a, S.pending.run); card.insertBefore(S.panel, document.getElementById("drill-card-actions")); S.pending = null; }
+        const body = document.getElementById("drill-card-body");   // the card's scrolling part, above its buttons
+        if (body) { if (S.panel) S.panel.remove(); S.panel = buildPanel(G, S.pending.a, S.pending.run); body.append(S.panel); S.pending = null; }
       }
       if (G.state !== "race") { root.hidden = true; return false; }
       const now = typeof performance !== "undefined" ? performance.now() : 0;

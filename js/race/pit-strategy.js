@@ -72,12 +72,12 @@ var PitStrategy = (function () {
      *  only; a real Sprint from the Data Hub too, #14471). The PLAYER is held to it: endRace disqualifies a car that ran one dry compound
      *  (js/race/sporting-regs.js); compoundDue() is the engineer's warning with COMPOUND_WARN_LAPS left. Armed
      *  practice and a free-play DUEL are exempt (#5775 R2): SessionKind's compoundRule (js/race/session-kind.js),
-     *  which endRace's cmpOn reaches through twoCompoundApplies(). Only where a stop is possible (enabled()). */
+     *  which endRace's cmpOn reaches through twoCompoundApplies(). Never in a friend race (#16372). Only where a stop is possible (enabled()). */
     const TWO_COMPOUND_MIN_LAPS = 8;
     function twoCompoundRule(laps) {
       return laps >= TWO_COMPOUND_MIN_LAPS
         && TyreModel.treadFor(G.raceWeather, G.trackWetness && G.trackWetness()) === 0
-        && SessionKind.read(G).compoundRule;
+        && SessionKind.read(G).compoundRule && !G.netPlay?.friendRace?.();
     }
     const COMPOUND_WARN_LAPS = 5;
     function twoCompoundApplies() { return enabled() && twoCompoundRule(G.lapsTarget); }

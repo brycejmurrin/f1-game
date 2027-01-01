@@ -80,7 +80,7 @@ const Quali = (function () {
     interlagos: 0.9949, istanbul: 0.9977, jacarepagua: 0.9990, jeddah: 1.0163, jerez: 1.0076, korea: 0.9923,
     kyalami: 1.0005, madrid: 0.9970, magny_cours: 1.0147, mexico: 1.0116, miami: 0.9978, monaco: 1.0035,
     mont_tremblant: 1.0190, montreal: 1.0238, monza: 1.0161, mosport: 1.0195, mugello: 1.0308, nurburgring: 0.9981,
-    okayama: 1.0188, paul_ricard: 0.9965, portimao: 1.0242, qatar: 1.0216, redbull: 1.0121, sepang: 1.0166,
+    okayama: 1.0188, paul_ricard: 0.9965, portimao: 1.0242, qatar: 1.0224, redbull: 1.0121, sepang: 1.0166,
     shanghai: 1.0009, silverstone: 0.9981, singapore: 1.0130, sochi: 1.0093, spa: 1.0193, suzuka: 1.0148,
     vegas: 1.0068, watkins_glen: 1.0245, zandvoort: 1.0132, zolder: 0.9983,
   };
@@ -468,14 +468,15 @@ const Quali = (function () {
       // Round selection, narrowest fix: a non-career SEASON championship advances
       // season.round, so use it there (else the execution draw was frozen identical
       // every round). A one-off Grand Prix has no round dimension and must stay at a
-      // constant 0 — routing it through raceIndex made the grid depend on how many
-      // races the session had already run, which the career-isolation grid test
-      // (correctly) forbids. Career keeps its own round.
+      // constant 0 plus its circuit's id (one grid per circuit, not per session, #16437)
+      // — routing it through raceIndex made the grid depend on how many races the
+      // session had already run, which the career-isolation grid test (correctly)
+      // forbids. Career keeps its own round.
       // drawRound(), not season.round: a sprint weekend runs TWO qualifying sessions
       // on one round, and the bare round gave both the identical field and grid
       // (reliability, launch, AI mistakes and weather already draw this way).
       const round = inCareer ? Career.round()
-        : (G.seasonMode ? (typeof SeasonCal !== "undefined" && SeasonCal.drawRound && G.season ? SeasonCal.drawRound(G.season) : seasonRound?.()) : 0);
+        : (G.seasonMode ? (typeof SeasonCal !== "undefined" && G.season ? SeasonCal.drawRound(G.season) : seasonRound?.()) : "0:" + track.def?.id);
       // The year too — see Career.seasonSeed; a standalone Season's own stamped
       // seed (SeasonCal.luckSeed), so a reload cannot re-roll qualifying luck.
       const seed = inCareer ? Career.seasonSeed()

@@ -331,6 +331,11 @@ test.describe("qualifying in a friend race", () => {
     await peerSays(page, EV.QUALI, { driverId: "ferrari:0", t: 62.5 });
     await expect(page.locator("#q-go")).toBeEnabled({ timeout: 10000 });
     await tap("q-go");
+    // The host's grid is the grid (#16372 n1): a guest that is done first waits in the room for it.
+    await expect(page.locator("#vsfriend")).toBeVisible();
+    await expect(page.locator("#quali")).toBeHidden();
+    expect(await page.evaluate(() => window.__apex.info().state)).not.toBe("race");
+    await peerSays(page, "qgo", {});
     await page.waitForFunction(() => ["count", "race"].includes(window.__apex.info().state), null, { polling: 100, timeout: 60000 });
     await expect(page.locator("#quali")).toBeHidden();
   });

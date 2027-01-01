@@ -21,7 +21,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse as parseYAML } from "yaml";
-import { capOverride, verdict, legReport, readArtifacts, main, LEGS, lsDetail, tierGate } from "../../tools/gfx/census-verdict.mjs";
+import { capOverride, verdict, legReport, readArtifacts, main, LEGS, lsDetail, tierGate, drawPassGate, judgeWarmPipelines, DRAWS_PER_FRAME_CEILING, MAX_PASSES_CEILING, WARM_PIPELINE_CEILING } from "../../tools/gfx/census-verdict.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
@@ -147,6 +147,27 @@ test("capOverride: only a NON-zero apex26.wgxCapture in the dispatch ls override
   assert.equal(capOverride("apex26.a=1  apex26.wgxCapture=1\napex26.b=2"), "1");
   assert.equal(capOverride("apex26.wgxCapture=1 apex26.wgxCapture=0"), null, "gpu-game-check applies --ls in order; the last value is the one the page sees");
   assert.equal(capOverride("xapex26.wgxCapture=1"), null, "a different key is not this key");
+});
+
+test("a raised draw or pass count fails the stored macos ceiling, and the recorded CI counts pass (#16441)", () => {
+  const recorded = { draws: { perFrame: DRAWS_PER_FRAME_CEILING }, passes: { maxPasses: MAX_PASSES_CEILING } };
+  assert.deepEqual(drawPassGate(recorded, { hardware: true }).bad, []);
+  assert.equal(drawPassGate({ draws: { perFrame: DRAWS_PER_FRAME_CEILING + 0.01 }, passes: { maxPasses: MAX_PASSES_CEILING } }, { hardware: true }).bad.length, 1);
+  assert.equal(drawPassGate({ draws: { perFrame: DRAWS_PER_FRAME_CEILING }, passes: { maxPasses: MAX_PASSES_CEILING + 1 } }, { hardware: true }).bad.length, 1);
+  assert.deepEqual(drawPassGate({ draws: { perFrame: DRAWS_PER_FRAME_CEILING + 1 }, passes: { maxPasses: MAX_PASSES_CEILING + 1 } }, { hardware: false }).bad, []);
+  const raised = legReport("webgpu", tlx({}, recorded), { hardware: true });
+  assert.deepEqual(raised.bad, []);
+  const over = legReport("webgpu", tlx({}, { draws: { perFrame: DRAWS_PER_FRAME_CEILING + 1 }, passes: { maxPasses: MAX_PASSES_CEILING } }), { hardware: true });
+  assert.equal(over.bad.length, 1);
+  assert.equal(over.bad[0], `webgpu: draws ${DRAWS_PER_FRAME_CEILING + 1}/f exceed ceiling ${DRAWS_PER_FRAME_CEILING} (macos-latest gpu-census CI)`);
+});
+
+test("a raised warm-up pipeline count fails the stored CI ceiling (#16441)", () => {
+  assert.equal(WARM_PIPELINE_CEILING, 40);
+  assert.equal(judgeWarmPipelines(40).ok, true);
+  assert.equal(judgeWarmPipelines(41).ok, false);
+  assert.deepEqual(judgeWarmPipelines(41).bad, ["warm pipelines 41 exceed ceiling 40 (Pages CI junit)"]);
+  assert.equal(judgeWarmPipelines(undefined).ok, false);
 });
 
 test("a healthy hardware run passes and prints one block per leg in the fixed order", () => {

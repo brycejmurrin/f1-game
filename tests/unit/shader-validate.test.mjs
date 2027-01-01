@@ -97,6 +97,24 @@ test("WGX cited shaders rewrite descending smoothstep to ascending edges (#16219
   assert.deepEqual(leftover, []);
 });
 
+test("WGX sky chunks rewrite remaining descending smoothstep to ascending edges (#16219 U3)", () => {
+  const chunks = fs.readFileSync(path.join(ROOT, "js/render/webgpu/wgsl-chunks.js"), "utf8");
+  const leftover = [];
+  if (/smoothstep\(mix\(0\.018, 0\.028, golden\) \* sunDiscSize, 0\.006 \* sunDiscSize/.test(chunks)) {
+    leftover.push("wgsl-chunks descending sun disc");
+  }
+  if (chunks.indexOf("(1.0 - smoothstep(0.006 * sunDiscSize, max(mix(0.018, 0.028, golden) * sunDiscSize, 1e-5), perp))") === -1) {
+    leftover.push("wgsl-chunks missing ascending sun disc");
+  }
+  if (/smoothstep\(srad, srad \* 0\.35, dstar\)/.test(chunks)) leftover.push("wgsl-chunks descending star disc");
+  if (chunks.indexOf("(1.0 - smoothstep(srad * 0.35, max(srad, 1e-5), dstar))") === -1) leftover.push("wgsl-chunks missing ascending star disc");
+  if (/smoothstep\(0\.025 \* moonDiscSize, 0\.010 \* moonDiscSize/.test(chunks)) leftover.push("wgsl-chunks descending moon disc");
+  if (chunks.indexOf("(1.0 - smoothstep(0.010 * moonDiscSize, max(0.025 * moonDiscSize, 1e-5), moonPerp))") === -1) {
+    leftover.push("wgsl-chunks missing ascending moon disc");
+  }
+  assert.deepEqual(leftover, []);
+});
+
 test("naga FAILS the planted bad WGSL and passes the good one (advisory on the tree)", { skip: naga.skip() }, () => {
   const good = validateWgsl(naga.bin, { id: "fixture-good", source: fx("good.wgsl") });
   assert.equal(good.ok, true, good.output);

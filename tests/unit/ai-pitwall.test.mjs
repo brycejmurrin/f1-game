@@ -18,13 +18,13 @@ function load() {
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js",
                    "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/race/race-control.js",
-                   "js/physics/ai-pitwall.js"]) {
+                   "js/race/rain-cells.js", "js/race/weather-arc.js", "js/physics/ai-pitwall.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return vm.runInContext("AiPitWall", ctx);
+  return vm.runInContext("({ W: AiPitWall, Arc: WeatherArc, Tyre: TyreModel })", ctx);
 }
 
-const W = load();
+const M = load(), W = M.W;
 const SRC = readFileSync(join(ROOT, "js/physics/ai-pitwall.js"), "utf8");
 
 function car(over = {}) {
@@ -112,7 +112,7 @@ test("a called stop holds the player's plan: no plan B over BOX BOX (#16039)", (
 
 // #10145 m1: the per-tick scratch record is born with every field think() writes, so the first call adds none.
 test("the pit-call scratch keeps its key shape across the first think", () => {
-  const fresh = load();
+  const fresh = load().W;
   const ctx = fresh._t.pitCtx;
   const before = Object.keys(ctx).join(",");
   fresh.think(car({ tyre: { tread: 0, code: "M" } }), world({ wantTread: 2, wetness: 0.6, treadLapsLeft: 6 }));
@@ -456,4 +456,101 @@ test("a car stuck behind another with no world.track does not throw (#16221)", (
   }
   assert.deepEqual(seen, [0, 0], "anti-vacuity: the latch was held, so the lap length was read");
   assert.equal(W._t.pitCtx.stuckBehind, false, "no lap length, no verdict");
+});
+
+// #16343 m1: laps by lap time, both cars. Each car's progress is straight-line inside a lap; the count is read as the
+// counted car starts each lap, until it crosses after the leader's flag. `last` is the count on its real last lap.
+const LAP_M = 5000;
+function counts({ laps = 30, down = 1.25, leaderLap, carLap, pits = {} }) {
+  const mk = (lapS, head) => ({ lapS, lap: 1, prog: head * LAP_M, lastLap: 0, pitStops: 0, from: 0, s0: head });
+  const L = mk(leaderLap, down), C = mk(carLap, 0);
+  const seen = [], dt = 0.25;
+  // The leader starts `down` laps up the road: a lapped car from the first lap, as in the issue's example.
+  L.lap = Math.floor(down) + 1;
+  const step = (c, who) => {
+    const was = c.lap;
+    c.prog += LAP_M / c.lapS(c.lap) * dt;
+    c.lap = Math.floor(c.prog / LAP_M) + 1;
+    if (c.lap === was) return false;
+    c.lastLap = c.lapS(was);
+    if ((pits[who] || []).includes(was)) c.pitStops++;
+    return true;
+  };
+  for (let t = 0; t < 1e5; t += dt) {
+    if (step(L, "leader") && L.lap > laps) L.finished = true;
+    if (!step(C, "car")) continue;
+    if (L.finished || C.lap > laps) return { seen, last: seen.at(-1) };
+    seen.push(W.lapsRemaining(C, laps, L, LAP_M));
+  }
+  throw new Error("the race never ended");
+}
+const oneLower = (seen) => seen.slice(1).every((n, i) => n === seen[i] - 1);
+
+test("#16343 m1: one stop by either car never makes a lapped car's laps to go rise or skip", () => {
+  const clean = () => 90, stopOn = (lap) => (n) => (n === lap ? 112 : 90);
+  assert.ok(oneLower(counts({ leaderLap: clean, carLap: clean }).seen), "control: no stop");
+  for (const lap of [10, 20, 23]) {
+    const a = counts({ leaderLap: stopOn(lap), carLap: clean, pits: { leader: [lap] } });
+    assert.ok(oneLower(a.seen) && a.last === 1, `the leader stops on lap ${lap}: ${a.seen}`);
+    const b = counts({ leaderLap: clean, carLap: stopOn(lap), pits: { car: [lap] } });
+    assert.ok(oneLower(b.seen) && b.last === 1, `the lapped car stops on lap ${lap}: ${b.seen}`);
+  }
+});
+
+test("#16343 m1: a stop that slows both its in-lap and its out-lap is still not pace", () => {
+  const r = counts({ leaderLap: (n) => (n === 20 || n === 21 ? 101 : 90), carLap: () => 90, pits: { leader: [20] } });
+  assert.ok(oneLower(r.seen) && r.last === 1, `${r.seen}`);
+});
+
+test("#16343 m1: a car that slows for good is counted at its new pace, and its real last lap reads 1", () => {
+  for (const from of [12, 18, 24, 26]) {
+    // Lap times never repeat to the last digit in a race, and the rule reads a repeated one as no new lap.
+    const r = counts({ leaderLap: () => 90, carLap: (n) => (n >= from ? 112 + n / 100 : 90) });
+    assert.equal(r.last, 1, `slow from lap ${from}: ${r.seen}`);
+  }
+});
+
+test("#16343: a lap time read again on the next lap is not a second slow lap", () => {
+  // A guest's pose crosses the line before the lap time arrives, and an invalid lap leaves the old time standing.
+  const L = { lap: 20, prog: 19.5 * LAP_M, lastLap: 90 }, C = { lap: 18, prog: 17.9 * LAP_M, lastLap: 90 };
+  const before = W.lapsRemaining(C, 30, L, LAP_M);
+  L.lastLap = 112;
+  assert.equal(W.lapsRemaining(C, 30, L, LAP_M), before);
+  L.lap = 21;
+  assert.equal(W.lapsRemaining(C, 30, L, LAP_M), before, "the same 112 s, one lap on");
+});
+
+// #16437 m1: a drier tread on a drying road is priced on the road to come, not on the road now.
+function dryingStops({ laps, dur, from = "rain", tread = 2, lapS = 90, loss = 0.25 }) {
+  const arc = { from, to: "dry", dur, t: 0, w0: from === "rain" ? 1 : 0.5, tauD: M.Arc.tauDFor(laps) };
+  const c = car({ lap: 1, lastLap: lapS, tyre: { tread, code: "W" }, pitPlan: { stops: 0, seq: ["wet"], lapsAt: [], pitLossLaps: loss, loadK: 1, scripted: false } });
+  const stops = [];
+  for (; arc.t < laps * lapS; arc.t += lapS / 30) {
+    const done = arc.t / lapS, wetness = M.Arc.wetAt(arc, arc.t), wantTread = M.Tyre.treadFor(null, wetness);
+    c.lap = 1 + Math.floor(done); c.prog = done * 5000;
+    const why = W.think(c, world({ laps, arc, wetness, wantTread, treadLapsLeft: laps - done, refLapS: () => lapS }));
+    if (why !== "weather") continue;
+    stops.push({ lap: +done.toFixed(2), to: wantTread });
+    c.tyre = { tread: wantTread, code: "I" };
+  }
+  return stops;
+}
+
+test("#16437: on a drying road a car on wets chooses slicks once, never inters and then slicks", () => {
+  for (const laps of [10, 22, 50]) for (const dur of [120, 200, 300]) {
+    const stops = dryingStops({ laps, dur });
+    assert.deepEqual(stops.map((s) => s.to), [0], `${laps} laps, dry in ${dur} s: ${JSON.stringify(stops)}`);
+  }
+});
+
+test("#16437: inters that hold for many laps before the slicks still pay", () => {
+  const stops = dryingStops({ laps: 60, dur: 4000 });
+  assert.deepEqual(stops.map((s) => s.to), [1, 0], JSON.stringify(stops));
+  assert.ok(stops[1].lap - stops[0].lap > 5, JSON.stringify(stops));
+});
+
+test("#16437: a damp road about to dry pays for slicks as soon as it wants them, and a stop too late to pay is not made", () => {
+  const stops = dryingStops({ laps: 10, dur: 200, from: "wet", tread: 1 });
+  assert.deepEqual(stops.map((s) => s.to), [0], JSON.stringify(stops));
+  assert.deepEqual(dryingStops({ laps: 2, dur: 170, from: "wet", tread: 1, loss: 0.6 }), []);
 });

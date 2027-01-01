@@ -1284,6 +1284,38 @@ test("team form: the same seed and round give the same grid, another round or se
   assert.notDeepEqual(times(3, 7), times(3, 8));
 });
 
+// #16437 m3: a one-off race has no round, so its circuit is in the key; a championship or career round is not.
+test("one seed gives a one-off race its own form per circuit, and a season or career the same grid as before", () => {
+  const grid = (id, kind) => {
+    const cars = ["rb", "me", "fe"].flatMap((team, i) => [0, 1].map((k) => car(`${team}${k}`, `${team}${k}`, team, team, !i && !k)));
+    const keys = [], draws = [], hash = hash32();
+    const { G, q, ctx } = loadQuali({ cars, seed: 7, inCareer: kind === "career", track: { n: 80, total: 4000, def: { id } },
+      hash: (...a) => { keys.push(a.join("|")); draws.push(hash(...a)); return draws.at(-1); } });
+    G.seasonMode = kind === "season";
+    ctx.Teams.TIER_V = [1, 1];
+    ctx.SeasonCal = { drawRound: () => 3 };
+    const rows = q.preview().map((r) => [r.driverId, r.t]);   // the lap itself differs per circuit: compare the draws
+    return { keys, draws, rows };
+  };
+  assert.notDeepEqual(grid("monza").draws, grid("spa").draws, "two circuits");
+  assert.deepEqual(grid("monza").rows, grid("monza").rows, "the same circuit again");
+  assert.notDeepEqual(grid("custom-a1").draws, grid("custom-b2").draws, "two Track Designer circuits");
+  for (const [kind, lead] of [["season", "7|3|"], ["career", "1|0|"]]) {
+    const a = grid("monza", kind), b = grid("spa", kind);
+    assert.deepEqual(a.draws, b.draws, `${kind}: the circuit is not in the draw`);
+    assert.ok(a.keys.length && a.keys.every((k) => k.startsWith(lead + "quali")), `${kind}: the old key: ${a.keys[0]}`);
+  }
+});
+
+test("a Track Designer circuit keeps its own id in its definition, which the one-off draw reads", async () => {
+  const g = await createRequire(import.meta.url)("../../tools/lib/game-vm.cjs").createGame({ track: null, carMeshes: false });
+  try {
+    const pts = Array.from({ length: 12 }, (_, i) => [Math.cos(i * Math.PI / 6) * 500, Math.sin(i * Math.PI / 6) * 300]);
+    const raw = (id) => g.sandbox.CustomTracks.toRaw({ id, name: id, pts, lengthM: 2600, baseHW: 7 });
+    for (const id of ["custom-a1", "custom-b2"]) assert.equal(g.sandbox.TrackDef.fromRaw(raw(id), null).id, id);
+  } finally { g.close(); }
+});
+
 test("team form never touches a driven lap", () => {
   for (let round = 0; round < 5; round++) assert.equal(formGrid(round, 7).driven.find((r) => r.isPlayer).t, 70);
 });

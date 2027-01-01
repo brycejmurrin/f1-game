@@ -529,3 +529,27 @@ test("conifer, kerb strips and bowl walls forced onto the road are counted, not 
   assert.ok(c.saferStrip >= 1, `safer strip on the road is counted (${JSON.stringify(c)})`);
   assert.ok(c.bowlSeatWall >= 1, `bowl wall on the road is counted (${JSON.stringify(c)})`);
 });
+
+test("silverstone's control-tower cab glass faces outward (#16452)", () => {
+  // The cab walls lean out as they rise. A facing reference on the ground turned all of them inward, so the
+  // near glass was culled and the cab read as an open shell.
+  const { buildContext: vmContext } = require("../../tools/lib/track-build-vm.cjs");
+  const env = vmContext(), orig = env.sandbox.TrackScenery.silverstone, walls = [];
+  env.sandbox.TrackScenery.silverstone = (api) => orig({ ...api, modelGroup: (id, bounds, draw, opts) =>
+    api.modelGroup(id, bounds, (stage) => {
+      const from = stage.pos.length;
+      draw(stage);
+      if (id !== "silverstone-control-tower") return;
+      const { center: c, basis: [r, u, t] } = bounds;
+      const dot = (v, w) => v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+      for (let i = from; i < stage.pos.length; i += 3) {
+        const p = [0, 1, 2].map((j) => stage.pos[i + j] - c[j]), n = [0, 1, 2].map((j) => stage.nrm[i + j]);
+        const h = dot(p, u) + bounds.size[1] / 2, tilt = dot(n, u);
+        if (h < 24.6 || h > 27.9 || Math.abs(Math.abs(tilt) - 0.153) > 0.01) continue;   // only the leaning walls
+        walls.push(dot(p, r) * dot(n, r) + dot(p, t) * dot(n, t));
+      }
+    }, opts) });
+  env.release(env.Tracks.build(env.Tracks.LIST.find((d) => d.id === "silverstone"), {}));
+  assert.ok(walls.length >= 4 * 4 * 4, `four walls of glass and mullions are measured (${walls.length} vertices)`);
+  assert.equal(walls.filter((out) => out <= 0).length, 0, "every cab wall faces away from the tower's axis");
+});

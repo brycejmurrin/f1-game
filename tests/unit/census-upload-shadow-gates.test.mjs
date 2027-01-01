@@ -8,7 +8,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { uploadGate, shadowGate, legReport } from "../../tools/gfx/census-verdict.mjs";
+import { uploadGate, shadowGate, legReport, drawPassGate, DRAWS_PER_FRAME_CEILING, MAX_PASSES_CEILING } from "../../tools/gfx/census-verdict.mjs";
 import { analyseDepthTargets, analyseMirrorAllocs } from "../../tools/gfx/frame-hitch.mjs";
 
 const UBO_KB = [81.3, 89.2, 89.9, 91, 91.7, 92.6, 93, 93.9, 93.9, 94.5, 96, 97.6, 97.8, 97.8, 97.8, 97.8, 98.2, 98.3, 96.3, 96.3];
@@ -82,6 +82,12 @@ test("row 6: a shadow pass that stores colour fails, a discarded colour passes, 
   assert.deepEqual(shadowGate({}, { hardware: true }).bad, []);
   assert.deepEqual(shadowGate({ depthTargets: { frames: 9, rows: [{ depth: "1280x720/depth24plus", color: "none", n: 9, perFrame: 1, shadow: false }] } }, { hardware: true }),
     { rows: [`${IND}shadow: no shadow-map pass in the window (1 depth-target kinds, none square >= 256)`], bad: [] });
+});
+
+test("a raised draw count on the upload-gate fixture fails the stored draw ceiling (#16441)", () => {
+  assert.equal(drawPassGate(leg(), { hardware: true }).bad[0],
+    `draws 120.33/f exceed ceiling ${DRAWS_PER_FRAME_CEILING} (macos-latest gpu-census CI)`);
+  assert.deepEqual(drawPassGate(leg({ draws: { perFrame: DRAWS_PER_FRAME_CEILING }, passes: { maxPasses: MAX_PASSES_CEILING } }), { hardware: true }).bad, []);
 });
 
 test("the gates run on the TLX WebGPU leg only and carry the leg's name into the failure", () => {

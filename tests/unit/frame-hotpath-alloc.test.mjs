@@ -340,7 +340,7 @@ test("TLX decal runs: A6's live-record guard, one material per run, and the norm
   assert.match(body, /nx = w\[9\] \* w\[2\] - w\[10\] \* w\[1\], ny = w\[10\] \* w\[0\] - w\[8\] \* w\[2\], nz = w\[8\] \* w\[1\] - w\[9\] \* w\[0\]/);
   assert.match(body, /a\[o \+ 4\] = nx; a\[o \+ 5\] = ny; a\[o \+ 6\] = nz; a\[o \+ 7\] = 0;/);
   assert.match(tlx, /if \(opts && opts\.batch && _decalAppend\(mesh\.geo, modelMat, mat\)\) return;/, "only batch-marked decals (livery atlases stay per record)");
-  assert.match(tlx, /for \(const run of \[_blob, \.\.\._decalRuns\.values\(\)\]\)/, "a hidden run is warmed like A6's blob");
+  assert.match(tlx, /for \(const run of \[_blob, \.\.\._decalRuns\.values\(\)(?:\]\)|, _sheet && )/, "a hidden run is warmed like A6's blob, and so is the rivals' sheet");
   assert.match(gameSource(), /CarMesh\.flushRearLights\(\); CarMesh\.flushTailGlows\(\);[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*carDraw\.flushDecals\(night\);/, "flushed after the car loop, before the livery decals (their old relative order)");
 });
 

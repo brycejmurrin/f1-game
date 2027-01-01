@@ -22,6 +22,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 
@@ -385,6 +386,7 @@ test("setup sheet: a swap on an over-cap build is accepted only while G.unlimite
       setTeamPicker() {}, openCustomize() {}, livDraftOverride: null, setupCam: { meshKey: "" }, setupPreviewOn: false,
     };
     Object.assign(ctx, {
+      I18n: i18nStub(),
       document: Object.assign(Object.create(dom.document), { createTextNode: (t) => { const n = dom.document.createElement("span"); n.textContent = String(t); return n; } }),
       addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
       MutationObserver: class { observe() {} },

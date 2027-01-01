@@ -1297,6 +1297,7 @@ const LAZY_RACE_SESSION_EDGES = [
   ["js/race/pit-geom.js", "js/race/pit-lane.js"],
   ["js/race/pit-geom.js", "js/race/pit-strategy.js"], // PitStrategy destructures PitGeom.STRAIGHT_V at eval
   ["js/physics/ai-pitwall.js", "js/race/pit-strategy.js"], // PitStrategy.think/replan call AiPitWall at call time (#7930 m6)
+  ["js/physics/ai-pitwall.js", "js/race/race-facts.js"], // RaceFacts counts the laps to go by AiPitWall.lapsRemaining (#16303 m5)
   ["js/race/radio-lines.js", "js/race/race-radio.js"],
   ["js/race/race-facts.js", "js/race/race-radio.js"],
   ["js/race/spotter.js", "js/race/race-radio.js"],

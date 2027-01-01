@@ -203,7 +203,7 @@ export function legReport(path3, g, { hardware, cap = null, level = 0 }) {
   }
   // #4783 rows 4 and 6: TLX on WebGPU (Bryce's path). The WGX leg is its own renderer and labels nothing this way.
   if (path3 === "webgpu") {
-    for (const r of [uploadGate(g, { hardware }), shadowGate(g, { hardware }), tierGate(g, { hardware, level })]) {
+    for (const r of [uploadGate(g, { hardware }), shadowGate(g, { hardware }), tierGate(g, { hardware, level }), drawPassGate(g, { hardware })]) {
       rows.push(...r.rows);
       bad.push(...r.bad.map((b) => `${path3}: ${b}`));
     }
@@ -224,6 +224,44 @@ export function legReport(path3, g, { hardware, cap = null, level = 0 }) {
     }
   }
   return { rows, bad };
+}
+
+/** #16441: draws and passes per frame on the real-Mac TLX WebGPU leg, held to ceilings recorded from CI.
+ *  draws.perFrame ceiling 87.84 is the highest of macos-latest gpu-census runs 52689715988, 52857623641,
+ *  52911273378, 53030184042 and 53049356169 (83.65–87.84). maxPasses ceiling 25 is every one of those runs.
+ *  Hardware only, like the other macos gates. A missing count is left to uploadGate, which already fails a
+ *  vacuous object/render bound; the hand-built healthy fixtures carry no draws block. */
+export const DRAWS_PER_FRAME_CEILING = 87.84;
+export const MAX_PASSES_CEILING = 25;
+
+export function drawPassGate(g, { hardware = false } = {}) {
+  const rows = [], bad = [];
+  const draws = g.draws && typeof g.draws.perFrame === "number" ? g.draws.perFrame : null;
+  const passes = g.passes && typeof g.passes.maxPasses === "number" ? g.passes.maxPasses : null;
+  if (draws == null && passes == null) {
+    rows.push(`${IND}draw:  NOT MEASURED — the leg wrote no draws.perFrame or passes.maxPasses`);
+    return { rows, bad };
+  }
+  rows.push(`${IND}draw:  ${draws != null ? draws : "?"} /f (ceiling ${DRAWS_PER_FRAME_CEILING})  passes max ${passes != null ? passes : "?"} (ceiling ${MAX_PASSES_CEILING})`);
+  if (hardware && draws != null && draws > DRAWS_PER_FRAME_CEILING) {
+    bad.push(`draws ${draws}/f exceed ceiling ${DRAWS_PER_FRAME_CEILING} (macos-latest gpu-census CI)`);
+  }
+  if (hardware && passes != null && passes > MAX_PASSES_CEILING) {
+    bad.push(`max passes ${passes} exceed ceiling ${MAX_PASSES_CEILING} (macos-latest gpu-census CI)`);
+  }
+  return { rows, bad };
+}
+
+/** #16441: pipelines built through the idle-churn warm-up. Ceiling 40 is the junit `windows` annotation
+ *  of tests/specs/perf-idle-pipeline-churn.spec.js on Pages CI runs 52546871182 (2026-12-29T15:13:07Z)
+ *  and 52577216984 (2026-12-29T18:06:25Z), both `40 pipelines through warm-up`. */
+export const WARM_PIPELINE_CEILING = 40;
+
+export function judgeWarmPipelines(warm, ceiling = WARM_PIPELINE_CEILING) {
+  const bad = [];
+  if (!(typeof warm === "number" && Number.isFinite(warm))) bad.push("NO warm pipeline count — the warm-up check would pass vacuously");
+  else if (warm > ceiling) bad.push(`warm pipelines ${warm} exceed ceiling ${ceiling} (Pages CI junit)`);
+  return { ok: bad.length === 0, bad, ceiling, warm };
 }
 
 /** #4783 row 4: writeBuffer per uniform group on the TLX WebGPU leg. Three invariants, each one something the
