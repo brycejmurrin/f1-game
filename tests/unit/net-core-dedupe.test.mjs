@@ -152,7 +152,7 @@ function relayDoors() {
   return { rdv: ctx.NetRendezvous, codec: ctx.PhonePadCodec, saved };
 }
 for (const [input, want] of RELAY_INPUTS) {
-  test("#16336 relay URL " + input + " → " + (want || "refused") + " at every door", () => {
+  test(`#16336 relay URL ${input} → ${want || "refused"} at every door`, () => {
     const { rdv, codec, saved } = relayDoors();
     const page = "https://game.test/index.html";
     const link = () => codec.padUrl("ABC234", page, input);
