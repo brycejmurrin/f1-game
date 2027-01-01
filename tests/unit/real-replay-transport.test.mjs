@@ -1257,3 +1257,16 @@ test("WATCH cuts the followed car once when its position feed resumes, leaving a
   assert.equal(snaps.length, before + 1, "ordinary motion resumes without a second cut");
   replay.stop();
 });
+
+test("WATCH drops the side-by-side push a car held in its recording gap once its feed resumes elsewhere", () => {
+  const { replay, options, cars } = transportReplay();
+  const b = cars[1];
+  options.traces.cars = { 1: line(50, 0, 0.5, 0, 30), 2: { t: [0, 2, 22, 23, 30], prog: [0, 50, 850, 890, 1170], x: [0, 0, 0, 0, 0] } };
+  assert.ok(replay.start({ ...options, camera: "heli", follow: "BBB" }));
+  replay.seek(21.99);
+  assert.ok(Math.abs(b.x) > 0.5, "the held car is pushed clear of its neighbour");
+  replay.tick(1 / 60);
+  assert.ok(b.prog > 850);
+  assert.equal(b.x, 0, "the resumed car takes its recorded line at once");
+  replay.stop();
+});

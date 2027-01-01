@@ -1,1 +1,1 @@
-Fixed: WATCH no longer slides a car across the circuit when its recorded positions resume after a gap, and HIGHLIGHTS shows a nearby pass it has footage for instead of one it cannot play (#16471).
+Fixed: WATCH no longer slides a car across the circuit when its recorded positions resume after a gap, and the HIGHLIGHTS reel and race chapters offer a nearby pass with footage instead of one they cannot show (#16471).
