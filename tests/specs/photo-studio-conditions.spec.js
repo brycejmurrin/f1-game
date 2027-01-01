@@ -101,16 +101,21 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   await clickLive(page, "ps-lt-reset");
   expect(await page.evaluate(() => LightTune.LT.sunElev)).toBe(beforeSun);
 
-  // Every time of day: the hook follows the row and the resolved scene changes.
+  // Every time of day: the hook follows the row and the resolved scene changes. DEFAULT is Bahrain's NIGHT
+  // (`night: true`, #16156), so the two are never neighbours here; they are compared below.
   let seen = await settledLight(page);
-  for (const tod of ["dawn", "dusk", "night", "default", "day"]) {
+  const scenes = {};
+  for (const tod of ["dawn", "dusk", "default", "day", "night"]) {
     await page.locator("#ps-tod").selectOption(tod);
     expect(await page.evaluate(() => __apex.setTimeOfDay())).toBe(tod);
     const now = await settledLight(page);
     expect(now, `scene changed for ${tod}`).not.toBe(seen);
-    seen = now;
+    seen = scenes[tod] = now;
   }
+  expect(scenes.default, "DEFAULT lights a night circuit exactly like NIGHT").toBe(scenes.night);
   const lum = () => page.evaluate(() => __apex.lightState().ambientSky.reduce((t, v) => t + v, 0));
+  await page.locator("#ps-tod").selectOption("day");
+  await waitDay(page, "day scene before the luminance check");
   await settledLight(page);
   const dayLum = await lum();
   await page.locator("#ps-tod").selectOption("night");
