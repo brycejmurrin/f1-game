@@ -471,12 +471,12 @@ const LoadingScreen = (function () {
     }
     function teamWipe() {
       try {
-        const c = Teams.ink(Teams.LIST[store && store.get ? store.get("team", 2) : 2]);
+        const c = Teams.ink(Teams.LIST[store?.get ? store.get("team", 2) : 2]);
         return c && gridColour(c);
       } catch (_) { return null; }
     }
     function wipe(r) {
-      const c = r && r.style ? teamWipe() : null;
+      const c = r?.style && teamWipe();
       if (!c) return;
       r.style.setProperty("--ld-wipe", c);
       delete r.dataset.wipe;

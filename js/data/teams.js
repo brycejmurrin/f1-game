@@ -401,11 +401,11 @@ const Teams = (function () {
   // comes through here; paint, liveries and confetti keep `color`. A near-black body uses its second colour; anything
   // under luminance 0.15 (3:1 on the lightest dark sheet, about #21212A) lightens along its own hue. Dark theme only:
   // no single colour reaches 3:1 on both themes. No team, or one without a colour: null, the caller's own fallback.
-  const nearBlack = (c) => Math.max(c[0], c[1], c[2]) < 0.16;
+  const dark = (c) => Math.max(c[0], c[1], c[2]) < 0.16;
   function ink(t) {
-    if (!t || !t.color) return null;
+    if (!t?.color) return null;
     if (t.ink) return t.ink;
-    const c = nearBlack(t.color) && t.color2 && !nearBlack(t.color2) ? t.color2 : t.color;
+    const { color: a, color2: b } = t, c = dark(a) && b && !dark(b) ? b : a;
     for (let k = 0; ; k += 0.02) {
       const o = c.map((v) => Math.round((v + (1 - v) * k) * 255) / 255);
       const [r, g, b] = o.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

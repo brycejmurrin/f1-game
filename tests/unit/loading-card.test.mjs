@@ -667,13 +667,15 @@ test("grid geometry: an unknown slot highlights nobody, and the card keeps its m
   assert.ok(gridField(field(22, 3)));
 });
 
-test("grid colours: the on-screen team colour as sent, junk falls back to the accent", () => {
+test("grid colours: a black car is lifted to be visible, junk falls back to the accent", () => {
   assert.equal(gridColour([1, 0.502, 0]), "rgb(255,128,0)");
   // The player's chip is filled with that colour: its text goes dark on a light livery.
   assert.equal(gridInk([1, 0.95, 0.2]), "#0a0a10", "yellow chip, dark code");
   assert.equal(gridInk([0.9, 0, 0.1]), "#ffffff", "red chip, white code");
   assert.equal(gridInk("#fff"), "#0a0a10", "a white CSS chip takes dark text");
   for (const junk of [null, "rebeccapurple", [NaN, 0, 0]]) assert.equal(gridInk(junk), "#ffffff");
+  const m = gridColour([0.045, 0.055, 0.065]).match(/\d+/g).map(Number);
+  assert.ok(m.every((v) => v > 100), `Mercedes black must be lifted, got ${m}`);
   for (const junk of [null, undefined, [], [NaN, 0, 0], {}]) assert.equal(gridColour(junk), "#e10600");
   assert.ok(isGridShot("grid-mine") && isGridShot("grid-crane") && !isGridShot("wide") && !isGridShot(undefined));
 });
@@ -696,6 +698,8 @@ test("#15955: the player's code and slot read at 4.5:1 on every team colour as p
   withM4(sb);
   vm.runInNewContext(read("js/data/teams.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/data/teams.js") });
   const colours = sb.Teams.LIST.map((t) => sb.Teams.ink(t));
+  // The card's own lift never touches an on-screen team colour, so the grid matches every other screen (#16335).
+  for (const c of colours) assert.equal(gridColour(c), `rgb(${Array.from(c, (v) => Math.round(v * 255)).join(",")})`);
   assert.ok(colours.length >= 10, "every team");
   for (const col of [...colours, [0.5, 0.5, 0.5], "#fff", "#FF8000"]) assert.ok(inkRatio(col) >= 4.5, `${col}: ${inkRatio(col).toFixed(2)}`);
   let min = Infinity;
