@@ -95,7 +95,9 @@ const PINS = {
   "cota|inst": { verts: "66e640bcdd42e3d3", inst: "d1d3716f5759df4d", models: "5b1690629a48ca4a", lamps: "bd0c6cfe907c0dbb" },
   "cota|copy": { verts: "2389afc073a910fd", inst: "d1d3716f5759df4d", models: "5b1690629a48ca4a", lamps: "bd0c6cfe907c0dbb" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
-  "singapore|inst|night": { verts: "47d233a0418b10a6", inst: "57316924a30084e4", models: "0fa931b3eac40308", lamps: "3abdd2648860e169" },
+  // #16227 adds occupied tower floors, facade spill and palm shading at night.
+  // Geometry, instance colours and occluders change. Daytime and lamp posts stay fixed.
+  "singapore|inst|night": { verts: "d618ebd4e828b3da", inst: "4a362e604ad8bc81", models: "0696005702722546", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "cb5e06b84608c8c6", inst: "3ff1acc67295e373", models: "b7f3eff5bb09a3f5", lamps: "3abdd2648860e169" },
 };
 
