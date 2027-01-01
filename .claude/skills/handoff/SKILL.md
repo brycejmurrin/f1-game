@@ -11,7 +11,7 @@ A new session starts with no memory and an unfetched branch, so the hand-off
 carries everything it needs. Never write a `HANDOFF` file to the repo root: a
 cold clone cannot see it.
 
-The cap is the brief's `STOP AT: compaction <n>` or `STOP AT: [start+]<N>k` line (or env `APEX_CTX_SOFT`/`APEX_CTX_HARD`, D-060); `.claude/hooks/context-cap.py` advises against it and refuses
+The cap is the brief's `STOP AT: compaction <n>` line (`compact-resume.mjs` stops it there) or `STOP AT: [start+]<N>k` line (or env `APEX_CTX_SOFT`/`APEX_CTX_HARD`, D-060); `.claude/hooks/context-cap.py` advises against the `k` form and refuses
 spawns over the hard cap. A session without a brief has no cap: hand off when the user asks or the context is long.
 On Codex, a thread owns one lane (status questions go to `pr-board`): offer a paste-ready
 fresh-thread prompt after the 6th compaction or a topic change. Before idling, write the follow-up prompts into the PR's Hand-off block. Name no model or messaging route the host
