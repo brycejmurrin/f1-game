@@ -12,9 +12,12 @@ import { pathToFileURL } from "node:url";
 const file = process.env.APEX_UNIT_FILE;
 delete process.env.APEX_UNIT_FILE;   // a runner nested in the unit file must not inherit it
 if (!file) {
-  const help = process.argv.includes("--help");
-  (help ? console.log : console.error)("usage: node tools/ci/tooling-fast.mjs <file>   (it starts tools/ci/unit-entry.mjs with APEX_UNIT_FILE set; not a command)");
-  process.exit(help ? 0 : 2);
+  // Loaded only here, so a unit file's process holds nothing but the file.
+  const { strictFlags } = await import("../lib/cli-args.mjs");
+  const usage = "usage: node tools/ci/tooling-fast.mjs <file>   (it starts tools/ci/unit-entry.mjs with APEX_UNIT_FILE set; not a command)";
+  strictFlags(process.argv.slice(2), [], usage);
+  console.error(usage);
+  process.exit(2);
 }
 process.argv[1] = file;   // what the file sees when node is given it directly
 try {
