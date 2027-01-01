@@ -799,7 +799,6 @@ function create(G, deps) {
     }
     stopHold(); paintPosition();
     placed.clear();
-    if (st.source === "home-track") placeCar(true, true); // race photos open exactly where the race was paused
     condGroup.hidden = isGarage(); lineGroup.hidden = isGarage();
     if (!isGarage()) SettingRow.paint(lineRow, DrivingLine.shown() ? "on" : "off");
     looksChanged = false; paintLooks();
@@ -812,6 +811,7 @@ function create(G, deps) {
     document.body.classList.add("photo-studio-open");
     for (const g of cameraControls.children) if (g.tagName === "DETAILS") g.open = false;   // this visit's folds only; nothing is saved
     showCamera(false);
+    if (st.source === "home-track") placeCar(true, true); // measure the camera pane, not a stale review layout (#16240)
     E["ps-context"].textContent = PhotoStudio.text(st.metadata.title || (isGarage() ? "Your garage" : trackName()) || "Race photo");
     E["ps-help"].textContent = isGarage() ? "Choose a shot or drag the scene to orbit. Guides stay out of the exported photo." : (coarse() ? "Left stick moves · right stick looks · ▲ ▼ set height. Guides and HUD stay out of the photo." : "WASD move · drag to look · R/F height · Shift boost. Guides and HUD stay out of the photo.");
     shots.replaceChildren();
