@@ -87,7 +87,7 @@ const VisorGrime = (function () {
   try { _auto = GameStore.store.raw(AUTO_KEY) === "1"; } catch { /* storage not booted */ }
   const model = createModel({ auto: _auto });
   let _cv = null, _ctx = null, _looked = false, _shown = false, _painted = false, _cssSize = null, _w = 0, _h = 0, _key = NaN, _mobile = null;
-  let _btn = null, _placeIn = 0, _player = null, _lap = 0, _reduced = false, _live = false, _running = false, _hint = "", _hintIn = 0;
+  let _btn = null, _placeIn = 0, _player = null, _lap = 0, _raceT = 0, _reduced = false, _live = false, _running = false, _hint = "", _hintIn = 0;
   const _fx = [], _fy = [], _fr = [], _fv = [];
   let _sprite = null;
 
@@ -284,8 +284,9 @@ const VisorGrime = (function () {
     _reduced = !!reduced; _running = dt > 0;
     const pressed = Input.consumeTearOff();   // read every frame: a press off the helmet view or paused is dropped, not kept
     const p = G && G.player;
-    if (p && (p !== _player || (p.lap | 0) < _lap)) { model.reset(); _label(); }   // a new session or a restart
+    if (p && (p !== _player || (p.lap | 0) < _lap || (G && G.raceT < _raceT))) { model.reset(); _label(); }   // a new session or a restart
     _player = p || _player; _lap = p ? p.lap | 0 : _lap;
+    if (G && Number.isFinite(G.raceT)) _raceT = G.raceT;
     const xr = typeof XrSession !== "undefined" && XrSession.isPresenting();
     _live = !!on && !!p && !xr;
     if (!_live) { _show(false); return; }
@@ -307,7 +308,7 @@ const VisorGrime = (function () {
   }
 
   /** Race exit / results: hide, and the next session starts on a clean visor. */
-  function clear() { _live = false; _running = false; _show(false); model.reset(); _player = null; _lap = 0; _label(); }
+  function clear() { _live = false; _running = false; _show(false); model.reset(); _player = null; _lap = 0; _raceT = 0; _label(); }
 
   /** Films left while the helmet visor is in view, else null: the paired phone's TEAR button (phone-pad.js). */
   const filmsInView = () => (_live ? model.stats().layers : null);
