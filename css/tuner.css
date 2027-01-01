@@ -278,6 +278,10 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   touch-action: manipulation;
   padding-right: 10px;
 }
+#lt-rows, #ct-rows {
+  padding-bottom: calc(var(--tap-paint) + var(--gap));
+  scroll-padding-bottom: calc(var(--tap-paint) + var(--gap)); /* #16352: clear sticky DONE */
+}
 #lt-rows.sf-scroll::before, #ct-rows.sf-scroll::before, #fb-rows.sf-scroll::before { margin-right: -8px; }
 /* The tuner dropdowns (flyby EASE / eye-look AT, camera COPY FROM) were the
    only native controls here with no size: 20 px tall, under the 24 px WCAG
@@ -1151,6 +1155,9 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
   :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] .lt-preview-row .opt-btn {
     flex: 1 1 var(--balance-basis); min-width: var(--balance-min);
   }
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] :is(#ct-presets, #ct-copyrow) > .opt-btn {
+    flex: 0 1 auto; min-width: min-content; white-space: nowrap;
+  }
 
   /* ---------- ...EXCEPT WHILE FLYING: TOP AND BOTTOM, NOT LEFT AND RIGHT ----
      The rail exists to show twelve categories and their sliders side by side,
@@ -1364,6 +1371,7 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #camtune-inner #ct-modes .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
 #fb-shots.lt-tabs .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
 #camtune-inner #ct-presets{--balance-basis:3.25rem;--balance-min:3rem}
+#camtune-inner :is(#ct-presets, #ct-copyrow) > .opt-btn { white-space: nowrap; flex: 0 1 auto; min-width: min-content; }
 
 /* ---------- UI Fit r7: camera tuner rail-off portrait (#camtune only) ----------
    Compact rail-off is a 2-col grid that never PLACES #ct-previews; the unplaced
