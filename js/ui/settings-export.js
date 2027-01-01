@@ -558,7 +558,6 @@ const GARAGE_STR_MAX = 64;              // ids, names, enum pills
 // counted and reported by applyGarage (droppedLiveries), never lost quietly.
 const GARAGE_LIVERIES_MAX = Math.floor(GARAGE_MAX_BYTES / 48);
 const SETTINGS_MAX_BYTES = 8 * 1024 * 1024; // Includes legacy backups with expanded time-trial contexts. Checked before f.text() and download.
-const CAREER_BAG_KEYS_MAX = 79;         // 6 slots, the live pointer, 12 setup sheets a slot (#7937)
 const GARAGE_KEYS_MAX = 64;             // entries per parts sheet
 // FIELDS PER LIVERY follow the schema: Liveries.FIELDS had 62 rows against a literal 64, so the next slices' fields
 // would have been dropped silently on import. The margin keeps a hostile file bounded without a cap to maintain.
@@ -586,7 +585,7 @@ function liveryEnumOk(k, v) {
 // what the last two commits removed from this codebase; a wrong colour from a
 // hand-corrupted file is the cheaper failure.
 function cleanLivery(l) {
-  if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+  if (!isObj(l)) return null;
   if (typeof l.id !== "string" || l.id.length > GARAGE_STR_MAX || !rgb3(l.c1) || !rgb3(l.c2)) return null;
   const out = { id: l.id, c1: clamp01(l.c1), c2: clamp01(l.c2) };
   if (typeof l.name === "string") out.name = l.name.slice(0, GARAGE_STR_MAX);
@@ -749,7 +748,8 @@ const row = (name) => () => { const b = made(); if (b) return b[name](); ready()
 /** What the body reads from this half at eval: one home for the shared gates. */
 const _core = Object.freeze({
   FORMAT, SPEC, isObj, GARAGE_FORMAT, GARAGE_EXCLUDED, isGarageKey, GARAGE_MAX_BYTES, SETTINGS_MAX_BYTES,
-  CAREER_BAG_KEYS_MAX, garageValue, CAREER_FORMAT, CAREER_FLAVOURS, CAREER_SLOT_N, CAREER_EXCLUDED,
+  // 6 slots, the live pointer and every slot's setup sheets (#7937).
+  get CAREER_BAG_KEYS_MAX() { return 7 + 6 * SaveMigrate.SETUP.PER_SLOT; }, garageValue, CAREER_FORMAT, CAREER_FLAVOURS, CAREER_SLOT_N, CAREER_EXCLUDED,
   CAREER_SLOT_RE, isCareerKey, cleanLivery,
 });
 
