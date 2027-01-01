@@ -845,86 +845,79 @@ test("CustomTracks export surface omits unused isCustom (#7317 row 10)", () => {
   assert.equal("isCustom" in C, false);
 });
 
-function titleDoorDom(ctx) {
-  const dom = makeDom();
-  const door = dom.makeElement("button", "mb-designer");
-  door.textContent = "TRACK DESIGNER";
-  dom.body.appendChild(door);
-  door.ownerDocument = dom.document;
-  if (ctx) ctx.document = dom.document;
-  return door;
+const DOOR_FAIL = "COULD NOT OPEN — TAP TO RETRY";
+const DOOR_ARIA = "Track designer — build and race your own circuits";
+/** #mb-designer as the shell ships it: an icon, then the label text node. */
+function titleDoor() {
+  const label = { nodeType: 3, nodeValue: "TRACK DESIGNER" }, attrs = { "aria-label": DOOR_ARIA };
+  return { label, attrs, childNodes: [{ nodeType: 1 }, label],
+    getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; } };
+}
+/** A title with a camera saved; `loads` are the editor loader's answers, one per tap. */
+function titleBoot(loads, camera = "chase") {
+  const b = boot({ camera }), log = { card: [], spoken: [], opened: 0, loads: 0 }, door = titleDoor(), listeners = new Map();
+  b.ctx.document = {
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+  };
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
+  const title = { id: "overlay" };   // one stable object: UiLayers.top() answers the real element
+  b.ctx.UiLayers = { top: () => title, inRace: () => false };
+  b.ctx.LiveRegion = { say: (text) => log.spoken.push(text) };
+  b.ctx.TrackDesigner = { init() {}, open: () => { log.opened++; } };
+  b.C.create({ camera, announce: (text) => { log.card.push(text); } }, { door, load: () => loads[log.loads++]() });
+  return { b, log, door, emit: (type, event) => listeners.get(type)({ type, ...event }) };
 }
 
-test("a failed TRACK DESIGNER open from the title shows on the door and retries (#16203 U1)", async () => {
-  const b = boot(), said = [], opened = [];
-  let calls = 0;
-  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
-  b.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
-  b.ctx.TrackDesigner = { init() {}, open: () => opened.push(1) };
-  const door = titleDoorDom(b.ctx);
-  b.C.create({ announce: (msg) => { said.push(msg); } }, {
-    door,
-    load: () => { calls++; return calls === 1 ? Promise.resolve(false) : Promise.resolve(true); },
-  });
-  await door.onclick();
-  assert.deepEqual(said, [], "title failure is on the door, not the race announce card");
-  assert.equal(door.querySelector("[data-td-fail]")?.textContent, "COULD NOT OPEN — TAP TO RETRY");
-  assert.deepEqual(opened, []);
-  await door.onclick();
-  assert.equal(calls, 2);
-  assert.deepEqual(opened, [1]);
-  assert.equal(door.querySelector("[data-td-fail]")?.hidden, true, "cleared after a successful open");
-
-  const b2 = boot(), said2 = [];
-  let c2 = 0;
-  const door2 = titleDoorDom(b2.ctx);
-  b2.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
-  b2.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
-  b2.ctx.TrackDesigner = { init() {}, open: () => {} };
-  b2.C.create({ announce: (m) => said2.push(m) }, {
-    door: door2,
-    load: () => (++c2 === 1 ? Promise.reject(new Error("net")) : Promise.resolve(true)),
-  });
-  await door2.onclick();
-  assert.deepEqual(said2, []);
-  assert.equal(door2.querySelector("[data-td-fail]")?.textContent, "COULD NOT OPEN — TAP TO RETRY");
+test("a failed TRACK DESIGNER load is told on the title door, any saved camera, and a tap retries (#16203 U1)", async () => {
+  const fails = { "load answers false": () => Promise.resolve(false), "load rejects": () => Promise.reject(new Error("net")) };
+  for (const camera of ["chase", "cinematic"]) for (const [how, fail] of Object.entries(fails)) {
+    const at = camera + ", " + how;
+    const { log, door } = titleBoot([fail, fail, () => Promise.resolve(true)], camera);
+    for (let tap = 1; tap <= 2; tap++) {
+      await door.onclick();
+      assert.equal(door.label.nodeValue, DOOR_FAIL, at);
+      assert.match(door.attrs["aria-label"], /could not open.*retry/i, at);
+      assert.equal(log.spoken.length, tap, at + ": a screen reader hears each failure");
+    }
+    assert.deepEqual(log.card, [], at + ": the race card is under the title, so it is not used");
+    assert.equal(log.opened, 0, at);
+    const third = door.onclick();
+    assert.equal(door.label.nodeValue, "TRACK DESIGNER", at + ": the tap puts the label back");
+    assert.equal(door.attrs["aria-label"], DOOR_ARIA, at);
+    await third;
+    assert.equal(log.loads, 3, at);
+    assert.equal(log.opened, 1, at);
+    assert.equal(door.label.nodeValue, "TRACK DESIGNER", at);
+  }
 });
 
-test("title designer failure stays visible when cinematic camera would drop info announces (#16203 U1)", async () => {
-  const b = boot(), said = [];
-  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
-  b.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
-  b.ctx.TrackDesigner = { init() {}, open: () => {} };
-  const door = titleDoorDom(b.ctx);
-  b.C.create({
-    announce: (msg, _dur, kind) => { said.push(kind); return kind === "info" ? false : true; },
-    camModes: () => [{ id: "cinematic" }],
-    camMode: () => 0,
-    hudProfile: () => "cockpit",
-  }, { door, load: () => Promise.resolve(false) });
+test("a later editor load by another route clears the title door's failure (#16203 U1)", async () => {
+  const { b, door } = titleBoot([() => Promise.resolve(false), () => Promise.resolve(true)]);
   await door.onclick();
-  assert.deepEqual(said, [], "announce is not used on the title door");
-  assert.equal(door.querySelector("[data-td-fail]")?.textContent, "COULD NOT OPEN — TAP TO RETRY");
+  assert.equal(door.label.nodeValue, DOOR_FAIL);
+  await b.C.ensureEditor();
+  assert.equal(door.label.nodeValue, "TRACK DESIGNER");
 });
 
-test("a cancelled title designer load stays silent (#16203 U1)", async () => {
-  const b = boot(), said = [];
-  let release;
-  b.ctx.ApexRoster = { LAZY_EDITOR: ["editor"], LAZY_EDITOR_EDGES: [] };
-  b.ctx.UiLayers = { top: () => ({ id: "overlay" }), inRace: () => false };
-  b.ctx.TrackDesigner = { init() {}, open: () => {} };
-  const door = titleDoorDom(b.ctx);
-  const listeners = b.ctx.document._listeners;
-  b.C.create({ announce: (msg) => said.push(msg) }, {
-    door,
-    load: () => new Promise((resolve) => { release = resolve; }),
-  });
-  const pending = door.onclick();
-  for (const fn of [...(listeners.get("keydown") || [])]) fn.call(b.ctx.document, { type: "keydown", key: "Escape" });
-  release(false);
-  await pending;
-  assert.deepEqual(said, []);
-  assert.equal(door.querySelector("[data-td-fail]"), null);
+test("a cancelled TRACK DESIGNER load that then fails says nothing (#16203 U1)", async () => {
+  for (const end of ["false", "rejects"]) for (const how of ["escape", "other click", "other layer", "replaced layer"]) {
+    let settle;
+    const { b, log, door, emit } = titleBoot([() => new Promise((resolve, reject) => {
+      settle = () => (end === "rejects" ? reject(new Error("net")) : resolve(false));
+    })]);
+    const tap = door.onclick();
+    if (how === "escape") emit("keydown", { key: "Escape" });
+    if (how === "other click") emit("click", { target: {} });
+    if (how === "other layer") b.ctx.UiLayers.top = () => ({ id: "pmsettings" });
+    // Same id, another element: the title this load was asked from is gone.
+    if (how === "replaced layer") b.ctx.UiLayers.top = () => ({ id: "overlay" });
+    settle();
+    await tap;
+    assert.equal(door.label.nodeValue, "TRACK DESIGNER", how + ", " + end);
+    assert.equal(door.attrs["aria-label"], DOOR_ARIA, how);
+    assert.deepEqual([log.card, log.spoken, log.opened], [[], [], 0], how);
+  }
 });
 
 test("delayed title designer respects newer navigation, race ownership and repeated taps", async () => {

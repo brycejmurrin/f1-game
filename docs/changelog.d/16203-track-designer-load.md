@@ -1,1 +1,1 @@
-Fixed: When Track Designer fails to load from the title screen, you now see a short message and can tap again to retry instead of nothing happening.
+Fixed: When Track Designer fails to load, its button on the title screen now says COULD NOT OPEN — TAP TO RETRY, and a tap tries again.

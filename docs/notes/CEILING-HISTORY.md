@@ -1,13 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): Track Designer title door failure notice (#16203 U1)
+## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): a failed Track Designer load is told on its title door (#16203 U1)
 
-`(tree) eagerCodeBytes` 4171403 → **4172486** (+1083). Title-door load failure shows on `#mb-designer` via `doorTip` / `sameOwner` (not the race `#announce` card under `#overlay`); TAP TO RETRY copy (#16203 U1).
-Fragment: `ratchets.d/cursor--track-designer-message-16203.json`.
-
-## 2026-12-31 — PR #16277 (cursor/track-designer-message-16203): doorTip visibility fragment bump
-
-`(tree) eagerCodeBytes` 4171651 → **4172486** (+835). Fragment delta after `doorTip` + door onclick guards (#16203 U1).
+`(tree) eagerCodeBytes` 4171403 → **4172111** (+708). The door shows COULD NOT OPEN — TAP TO RETRY on its own label, speaks it, and puts the label back on the next tap or a load by another route (`doorFail` in `js/editor/custom-tracks.js`). `#announce` is painted under the title, and a saved cinematic camera drops its lines.
+`(tree) assertPins` 9010 → **9011** (+1), `(tree) assertPinsAll` 11746 → **11747** (+1). The screen-reader name of the door after a failed load.
 Fragment: `ratchets.d/cursor--track-designer-message-16203.json`.
 
 ## 2026-12-30 — PR #15858 (cursor/ci-wait-guard-w23-e93-6d4b12): 15756 brief ROOM line pins ci-watch --once

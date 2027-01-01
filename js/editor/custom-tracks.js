@@ -592,26 +592,9 @@ const CustomTracks = (function () {
    *  the #track= share link (PR5) hang off this. Idempotent, DOM-optional. */
   // _editorFailed: the last bundle load failed. badge() (a picker repaint) does not
   // retry until a load succeeds (the door's tap, a share link); #11666 E2.
-  let _editorLoad = null, _editorFailed = false, _G = null, _hooks = null;
+  let _editorLoad = null, _editorFailed = false, _G = null, _hooks = null, _doorFail = (_failed) => {};
   const racing = () => typeof UiLayers !== "undefined" && !!UiLayers.inRace && UiLayers.inRace();
   const say = (msg) => !!(_G && typeof _G.announce === "function") && _G.announce(msg, 5, "info") !== false;
-  const DOOR_FAIL = "COULD NOT OPEN — TAP TO RETRY";
-  const doorTip = (el, text) => {
-    if (!el) return;
-    let tip = el.querySelector("[data-td-fail]");
-    const doc = el.ownerDocument || (typeof document !== "undefined" ? document : null);
-    if (!tip && doc) {
-      tip = doc.createElement("span");
-      tip.setAttribute("data-td-fail", "");
-      tip.style.display = "block";
-      tip.style.fontSize = "0.72em";
-      tip.style.lineHeight = "1.15";
-      tip.style.whiteSpace = "normal";
-      el.appendChild(tip);
-    }
-    if (tip) { tip.textContent = text; tip.hidden = !text; }
-    el.setAttribute("aria-label", text || "Track designer — build and race your own circuits");
-  };
   // Files that evaluated on an earlier (failed) attempt: each opens with a
   // script-level `const`, so re-injecting one on the retry tap threw "already
   // declared" and raised the red error overlay over the designer.
@@ -623,6 +606,7 @@ const CustomTracks = (function () {
     _editorLoad = _hooks.load(files, edges, { strict: true, loaded: _editorLoaded }).then((ok) => {
       if (!ok) { _editorLoad = null; _editorFailed = true; Log.warn("track", "the track designer bundle did not load"); return false; }
       _editorFailed = false;
+      _doorFail(false);   // loaded by any route (picker, share link): the title door is not broken
       if (typeof TrackDesigner !== "undefined" && TrackDesigner.init) TrackDesigner.init(_G, { custom: CustomTracks });
       return true;
     }).catch((e) => { _editorLoad = null; _editorFailed = true; throw e; });   // a load rejection or an init throw: retry next call (#11791 A1)
@@ -768,21 +752,39 @@ const CustomTracks = (function () {
   }
   function create(G, hooks) {
     _G = G; _hooks = hooks || {};
+    // The TRACK DESIGNER title door is handed in as an element (game.js `$()`),
+    // not looked up by id here: the shell gains it with the screen (PR4), and
+    // the shell-id guard holds every literal lookup to an id that exists.
     const door = _hooks.door || null;
-    let doorGeneration = 0;
-    // Title-door tap: lazy-load LAZY_EDITOR, then open TrackDesigner. A failed load
-    // copies on #mb-designer (the race #announce card sits under #overlay).
+    let doorGeneration = 0, doorRest = null;
+    // A failed load is told on the door itself (#16203 U1): the race card #announce is painted
+    // under #overlay, and a saved cinematic camera drops its "info" lines. The label is the
+    // button's own text node, so no sheet is needed (editor.css is not applied on the title).
+    const doorFail = _doorFail = (failed) => {
+      const text = door && door.childNodes && Array.from(door.childNodes).find((n) => n.nodeType === 3 && n.nodeValue.trim());
+      if (!text || failed === !!doorRest) return;
+      if (failed) {
+        doorRest = [text.nodeValue, door.getAttribute("aria-label")];
+        text.nodeValue = "COULD NOT OPEN — TAP TO RETRY";
+        door.setAttribute("aria-label", "Track designer could not open. Tap to retry.");
+        LiveRegion.say("Track designer could not open. Tap to retry.", "hud");
+      } else {
+        text.nodeValue = doorRest[0];
+        door.setAttribute("aria-label", doorRest[1]);
+        doorRest = null;
+      }
+    };
     if (door) door.onclick = () => {
       if (G.soundOn && typeof GameAudio !== "undefined") GameAudio.uiSelect();
+      doorFail(false);
       const generation = ++doorGeneration;
       const layers = typeof UiLayers !== "undefined" ? UiLayers : null;
       const owner = layers && layers.top ? layers.top() : null;
-      const ownerKey = owner && (owner.id || owner);
-      const sameOwner = (el) => el === owner || !!(el && ownerKey != null && (el.id || el) === ownerKey);
-      const onTitle = ownerKey === "overlay";
       let cancelled = false;
-      const okSay = () => !cancelled && generation === doorGeneration && !(layers && ((layers.inRace && layers.inRace()) || (layers.top && !sameOwner(layers.top()))));
-      const doorFail = () => { if (okSay() && onTitle) doorTip(door, DOOR_FAIL); else if (okSay()) say("COULD NOT OPEN TRACK DESIGNER — TAP TO RETRY"); };
+      // Loading is only preparation: another navigation owns the next screen.
+      // Remember an intervening click even if that screen closes before load.
+      const current = () => !cancelled && generation === doorGeneration
+        && !(layers && ((layers.inRace && layers.inRace()) || (layers.top && layers.top() !== owner)));
       const cancel = (event) => {
         if (event.type === "keydown" ? event.key === "Escape" : event.target !== door && !(door.contains && door.contains(event.target))) cancelled = true;
       };
@@ -792,10 +794,8 @@ const CustomTracks = (function () {
         doc.addEventListener("keydown", cancel, true);
       }
       return ensureEditor().then((ok) => {
-        if (cancelled || generation !== doorGeneration) return;
-        if (!ok || typeof TrackDesigner === "undefined") { doorFail(); return; }
-        if (onTitle) doorTip(door, "");
-        if (layers && ((layers.inRace && layers.inRace()) || (layers.top && !sameOwner(layers.top())))) return;
+        if (!current()) return;
+        if (!ok || typeof TrackDesigner === "undefined") { doorFail(true); return; }
         if (_lostLink && !/[#&]track=/.test(String(location.hash || ""))) {
           const rest = String(location.hash || "").replace(/^#/, ""), link = _lostLink.replace(/^#/, "").split("&").filter((p) => p.startsWith("track="))[0];
           _lostLink = null;
@@ -803,7 +803,7 @@ const CustomTracks = (function () {
           return consumeTrackHash().then((opened) => { if (opened === false) TrackDesigner.open(); });
         }
         TrackDesigner.open();
-      }).catch((e) => { doorFail(); Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
+      }).catch((e) => { if (current()) doorFail(true); Log.warn("track", "the track designer did not open: " + (e && e.message || e)); }).finally(() => {
         if (doc && doc.removeEventListener) {
           doc.removeEventListener("click", cancel, true);
           doc.removeEventListener("keydown", cancel, true);
