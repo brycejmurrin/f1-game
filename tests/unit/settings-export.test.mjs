@@ -69,7 +69,7 @@ function boot(opts = {}) {
   // Career collect/apply run migrateCareer. Teams is a HARD_EDGES dep of
   // SaveMigrate.remapPoints — load both only when a test exercises the career
   // file, so garage round-trips keep their pre-Teams verbatim customTeam shape.
-  if (opts.career || opts.careerLazy) ctx.Career = careerSlots;
+  if (opts.career || opts.careerLazy) { ctx.Career = careerSlots; ctx.SeasonCal = { writeConflict: () => false }; }
   if (opts.career) {
     if (!opts.teams) vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);

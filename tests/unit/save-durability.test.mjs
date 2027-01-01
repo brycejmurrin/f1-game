@@ -971,6 +971,7 @@ function installSaveRetry(h) {
   const begin = source.indexOf("const retrySave = () => {");
   const end = source.indexOf("let recoveryExporting", begin);
   assert.ok(begin >= 0 && end > begin);
+  h.c.SeasonCal = { writeConflict: () => false, ...h.c.SeasonCal };
   vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", h.c, { filename: absSrc("js/ui/select-screen.js") });
 }
 

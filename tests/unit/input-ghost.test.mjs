@@ -735,6 +735,7 @@ test("#14986: SAVE RETRY flushes InputGhost so a foreign input tape is not overw
   const ctx = h.sandbox;
   ctx.store = GameStore.store;
   ctx.G = { announce() {}, season: null };
+  ctx.SeasonCal = { writeConflict: () => false };
   ctx.hideSaveWarning = () => {};
   ctx.showSaveWarning = () => {};
   vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", ctx,
