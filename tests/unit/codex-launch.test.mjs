@@ -26,6 +26,12 @@ else if (m === "GET" && /\\/comments/.test(p)) {
   if (mine && fx.rereadFails) { process.stderr.write("HTTP 502\\n"); process.exit(1); }
   for (const c of [...fx.comments, ...(mine && fx.late || [])]) out(c);
 }
+else if (m === "GET" && /\\/issues\\?state=open&/.test(p)) {
+  if (fx.openFails) { process.stderr.write("HTTP 502\\n"); process.exit(1); }
+  const rows = [...(fx.open || []), fx.issue], page = Number(/[?&]page=(\\d+)/.exec(p)[1]); // the issue itself is the oldest row
+  if (page === fx.openEmptyPage) process.exit(0);
+  out(rows.slice((page - 1) * 100, page * 100));
+}
 else if (m === "GET" && /\\/pulls/.test(p)) for (const x of fx.prs) out(x);
 else if (m === "POST" && /\\/comments$/.test(p)) {
   const body = a[a.indexOf("-f") + 1].slice("body=".length), is = (k) => fx[k] && body.startsWith(fx[k]);
@@ -116,6 +122,7 @@ const READS = [
   ["gh", "api", `${R}/issues/5`],
   COMMENTS,
   ["gh", "api", "--paginate", `${R}/pulls?state=open&per_page=100`, "--jq", ".[] | {number, body}"],
+  ["gh", "api", `${R}/issues?state=open&per_page=100&page=1`, "--jq", "[.[] | {number, body, labels, pull_request}]"],
 ];
 const CLAIM = [POST(claimBody(5, UID)), COMMENTS, ["gh", "api", "-X", "POST", `${R}/issues/5/labels`, "-f", "labels[]=claimed"]];
 
@@ -302,7 +309,7 @@ test("--dry-run prints the exact gh and codex calls and runs none", () => {
     const gh = (a) => shellLine(r.env.GH_BIN, a);
     assert.equal(r.out(), [
       shellLine(process.execPath, CALLS.board()),
-      gh(CALLS.issue(5)), gh(CALLS.comments(5)), gh(CALLS.prs()), gh(CALLS.post(5, claimBody(5, "<launch uuid>"))), gh(CALLS.comments(5)), gh(CALLS.addLabel(5)),
+      gh(CALLS.issue(5)), gh(CALLS.comments(5)), gh(CALLS.prs()), gh(READS.at(-1).slice(1)), gh(CALLS.post(5, claimBody(5, "<launch uuid>"))), gh(CALLS.comments(5)), gh(CALLS.addLabel(5)),
       "# gateway: the brief carries the target base; modern Cloud exec has no --branch or --attempts",
       shellLine("python3", [GATEWAY, "exec", "--env", SAVED_ENV, "--detach", "--json", "--prompt", BASE + parking(5, "<launch uuid>")]),
       "# bind only after matching the parked receipt, then deliver once",
@@ -323,7 +330,7 @@ test("--status maps the issue's codex claims to gateway list", () => {
 
 test("launchRefusal: the launch rule rows", () => {
   const issue = { number: 9, state: "open", labels: [{ name: "ready" }, { name: "lane:codex" }] };
-  const why = (o) => launchRefusal({ admit: 1, issue, ...o });
+  const why = (o) => launchRefusal({ admit: 1, issue, open: [issue], ...o });
   const lab = (...l) => ({ ...issue, labels: [{ name: "ready" }, ...l.map((name) => ({ name }))] });
   const laned = "codex-launch refused: #9 must carry `lane:codex` and no other lane";
   assert.equal(why({ issue: lab() }), laned, "a ready issue with no lane is not Codex's");
@@ -337,6 +344,53 @@ test("launchRefusal: the launch rule rows", () => {
   assert.equal(why({ issue: lab("lane:cursor") }), "codex-launch refused: #9 is reserved for lane:cursor");
   assert.equal(why({ prs: [{ number: 40, body: "Closes #9" }] }), "codex-launch refused: open PR #40 already names #9");
   assert.equal(why({ issue: { ...issue, state: "closed" } }), "codex-launch refused: #9 is closed");
+  const on = { ...issue, body: "**dependsOn:** #7, #8" }, pr = { number: 8, pull_request: {} };
+  assert.equal(why({ issue: on }), null, "every dependency is closed");
+  assert.equal(why({ issue: on, open: [on, { number: 7 }, pr] }), "codex-launch refused: #9 depends on #7, #8, still open");
+  const batch = { number: 30, labels: ["batch"], body: "## Members\n- #9 the thing" };
+  assert.equal(why({ open: [issue, batch] }), "codex-launch refused: #9 is a member of open batch #30");
+  assert.equal(why({ open: [issue, { ...batch, labels: [] }] }), null, "only a batch issue holds members");
+  for (const open of [undefined, [], [batch]])
+    assert.equal(why({ open }), "codex-launch refused: the open-issue list does not hold #9, so its dependencies and batch are unread");
+});
+
+const DEPENDENT = { body: "dependsOn: #7" };
+const BATCH = { number: 30, labels: [{ name: "batch" }], body: "## Members\n- #5 fix the thing" };
+const FULL_PAGE = Array.from({ length: 100 }, (_, i) => ({ number: 1000 + i, labels: [], body: "" }));
+
+test("reserve refuses an open dependency or an open batch by name, and an unread list, with no write", (t) => {
+  for (const [stub, code, why] of [
+    [{ issue: DEPENDENT, open: [{ number: 7, labels: [] }] }, 1, "codex-launch refused: #5 depends on #7, still open"],
+    [{ issue: DEPENDENT, open: [...FULL_PAGE, { number: 7, labels: [] }] }, 1, "codex-launch refused: #5 depends on #7, still open"],
+    [{ open: [BATCH] }, 1, "codex-launch refused: #5 is a member of open batch #30"],
+    [{ openFails: true }, 3, "codex-launch: read open issues failed (exit 1): HTTP 502"],
+    [{ open: FULL_PAGE, openEmptyPage: 2 }, 3, "codex-launch: read open issues returned no list"],
+  ]) {
+    const r = gatewayRig(t, stub);
+    assert.equal(r.run(["reserve", ...LAUNCH]), code, r.out());
+    assert.equal(r.out(), why);
+    assert.deepEqual([r.comments(), r.launch(), r.calls().filter((c) => c.includes("POST"))], [[], undefined, []]);
+  }
+});
+
+test("reserve accepts an issue whose dependencies are all closed", (t) => {
+  const r = gatewayRig(t, { issue: DEPENDENT, open: [{ number: 8, labels: [] }] });
+  assert.equal(r.run(["reserve", ...LAUNCH]), 0, r.out());
+  assert.equal(r.launch().state, "creating");
+  assert.deepEqual(r.calls().slice(0, READS.length), READS, "accepted on the open list, not on silence");
+});
+
+test("deliver re-checks the dependencies and the batch, and the refusal keeps the one delivery", (t) => {
+  const r = bound(t);
+  r.setIssue(DEPENDENT);
+  for (const row of [{ number: 7, labels: [] }, BATCH]) {
+    r.setFixture({ open: [row] });
+    assert.equal(r.run(later("deliver")), 3);
+    assert.ok(r.out().endsWith(row === BATCH ? "open batch #30" : "#7, still open"), r.out());
+    assert.equal(r.launch().state, "bound");
+  }
+  r.setFixture({ open: [] });
+  assert.equal(r.run(later("deliver")), 0, r.out());
 });
 
 test("pure helpers", () => {
