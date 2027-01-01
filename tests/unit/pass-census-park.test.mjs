@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS, holdRain } from "../../tools/gfx/pass-census-lib.mjs";
 import { fieldCell, fieldFails, mainPassRows, installCarFamilies, formatField, FIELD_MIN_CARS } from "../../tools/perf/mesh-census-lib.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
@@ -74,8 +75,8 @@ test("a parked wet cell draws the same rain on every boot and every frame, and t
     seedLog(ctx);
     const M = vm.runInContext("Math", ctx);
     M.random = random;
-    const P = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/fx/particles.js"), "utf8") + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
-    const held = () => vm.runInContext(`(${holdRain})()`, ctx, { filename: absSrc("tools/gfx/pass-census-lib.mjs") });
+    const P = loadJs(ctx, "js/fx/particles.js", { tail: ";Particles" });
+    const held = vm.runInContext(`(${holdRain})`, ctx, { filename: absSrc("tools/gfx/pass-census-lib.mjs") });
     P.init({ mobileTier: true, drawParticles: (data, floats, add, dirty, stream) => { if (stream === 2) quads.push(floats / 60); } });
     if (hold) assert.equal(held(), false, "nothing armed yet");
     P.rainSeed(true); P.rainShow(true);
