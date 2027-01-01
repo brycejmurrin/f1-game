@@ -124,7 +124,7 @@ test('reduce-motion Start Race plays the drive-out at the tuner\'s own pace: no 
   const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
   const out = cam.slice(cam.indexOf('function startDriveOut()'), cam.indexOf('function driveOutLeft()'));
   assert.ok(!/reducedMotion\(\)/.test(out), 'startDriveOut reads no motion flag: reduce plays the same drive-out');
-  assert.match(out, /const play = Object\.assign\(\{\}, cfg, \{ enabled: true \}\);\s*driveOut = \{ t: 0, cfg: play, motion: \{ eye: \[0, 0, 0\], aim: \[0, 0, 0\] \} \};\s*driveOutEngine\(true\);\s*return Math\.round\(GarageArrival\.wallSeconds\(play, "out"\) \* 1000 \/ play\.speed\);/, 'wall ms at cfg.speed, SLOW-MO included');
+  assert.match(out, /const play = Object\.assign\(\{\}, cfg, \{ enabled: true \}\);\s*driveOut = \{ t: 0, cfg: play, motion: \{ eye: \[0, 0, 0\], aim: \[0, 0, 0\] \} \};\s*if \(play\.sound\) driveOutEngine\(true\);\s*return Math\.round\(GarageArrival\.wallSeconds\(play, "out"\) \* 1000 \/ play\.speed\);/, 'wall ms at cfg.speed, SLOW-MO included');
   assert.match(out, /if \(!GarageArrival\.plays\(cfg, "raceStart"\)\) return 0;/, 'only the tuner (PLAY ANIMATIONS or RACE START) can turn it off for a player');
   // Player pace: speed 1 (the default) → OUT_DURATION, ~10.6 s, never trimmed.
   assert.ok(Math.abs(Arrival.OUT_DURATION * 1000 / Arrival.settings(null).speed - 10600) <= 400, 'the default drive-out is the tuned ~10.6 s');
@@ -2371,6 +2371,24 @@ test('drive-out poses are filled in place: one object per playback (#10658 G1)',
   assert.equal(p2, p1, 'two consecutive drive-out frames return the same pose object');
   assert.ok(p2.active === true && p2.seconds > t1, 'the reused pose advances and stays active');
   // The PREVIEW keeps a fresh pose per call: it switches sequence in place (pit exit ↔ out ↔ home) and its callers hold poses.
+});
+
+test('race-start engine sound follows the saved ENGINE SOUND setting (#16295 P2)', () => {
+  const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
+  const a = cam.indexOf('let driveOut = null;'), b = cam.indexOf('// THE ARRIVAL PREVIEW', a);
+  const startsFor = (saved) => {
+    let starts = 0, now = 0;
+    const audio = { startEngine() { starts++; }, stopEngine() {}, setVoice() {}, setEngine() {}, setSkid() {} };
+    const slice = vm.runInContext('(function (performance, GameAudio, Log, Teams, G, reducedMotion, endHome) {\n' + cam.slice(a, b) + '\nreturn { startDriveOut }; })',
+      context, { filename: absSrc('js/garage/setup-camera.js') })({ now: () => now }, audio, { info() {}, warn() {} },
+      { LIST: [{ engine: 'v6' }] }, { soundOn: true, teamIdx: 0, store: { get: () => saved } }, () => false, () => {});
+    assert.ok(slice.startDriveOut() > 0, 'the drive-out still starts');
+    return starts;
+  };
+  assert.equal(startsFor(null), 1, 'nothing saved: sound on');
+  assert.equal(startsFor({ sound: false }), 0, 'top-level ENGINE SOUND off');
+  assert.equal(startsFor({ profiles: { raceStart: { sound: false } } }), 0, 'race-start profile sound off');
+  assert.equal(startsFor({ profiles: { pitIn: { sound: false } } }), 1, 'pit-in sound off does not mute race start');
 });
 
 // #11204 p1: the per-frame lamp aim (GarageScene.live) and the SPOTLIGHT cue record (GarageSceneMoods.cueRig)
