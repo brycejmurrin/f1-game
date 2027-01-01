@@ -173,14 +173,14 @@ test("the race scope: registrants, filters and order", async () => {
   const g = await createGame({});
   games.push(g);
   const S = g.sandbox.Scopes;
-  assert.deepEqual(plain(S.ids("race")), ["tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris", "race-cams", "pass-watch", "sim-state"]);
+  assert.deepEqual(plain(S.ids("race")), ["garage-home", "tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris", "race-cams", "pass-watch", "sim-state"]);
   const byWhy = {};
   for (const why of S.WHYS) byWhy[why] = S.describe("race").filter((r) => r.on.includes(why) && !r.phase).map((r) => r.id);
   const phased = S.describe("race").filter((r) => r.phase).map((r) => [r.id, r.phase, [...r.on]]);
   assert.deepEqual(plain(phased), [["pass-watch", "grid", ["start", "restart-red"]]], "the pass watches clear at the grid phase of both (one home, #7931 m2)");
   assert.deepEqual(plain(S.describe("race").find((r) => r.id === "debris").enterOn), ["restart-red", "restart-declined"], "a start primes debris later, after makeCars");
   assert.deepEqual(plain(byWhy), {
-    start: ["tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris", "race-cams"],
+    start: ["garage-home", "tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris", "race-cams"],
     "restart-red": ["incident-sim", "debris"],
     "restart-declined": ["incident-sim", "debris"],
     finish: ["tlx-mem-scope", "incident-sim", "raceCtl"],

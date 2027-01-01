@@ -2165,9 +2165,9 @@ function _loadTrackBody(idx, def, built, builtPrevId, captured) {
   frameSky = {
     invViewProj: M4.ident(), zenith: pal.zenith, horizon: pal.horizon,
     // The SESSION's night, not the circuit's authored default. applyRaceSettings
-    // computes the same isNightSession and overwrites both — but it runs at
-    // startRace(), and the MENU FLYBY never calls it (same gap as the exposure
-    // note above), so previewing a night-def circuit with TIME OF DAY set to day
+    // computes the same isNightSession and overwrites both, but a frame drawn
+    // before it runs shows this seed (a dark menu world waits for its lamp bake).
+    // Seeding a night-def circuit's night with TIME OF DAY set to day
     // gave the flyby a full night sky: uStars is also the sky shader's NIGHT
     // GATE (nightSky in shaders/glsl-sky.js), which zeroes the day/twilight enrichments wholesale.
     sunDir: frame.sunDir, sunColor: pal.sun, stars: skyNight ? 1 : 0,
@@ -2235,8 +2235,8 @@ async function menuIdle(current) {
 async function menuLampBake(current) {
   const step = current() && _atmo.prebakeLamps();
   while (step && current() && !step(8)) await new Promise((r) => setTimeout(r, 8));
-  // #10908/#11087: dark sessions (explicit night or night-default + non-default wx) light here, on the bake's cache.
-  if (current() && sessionDarkFor(Tracks.LIST[trackIdx]) && (raceTimeOfDay !== "default" || raceWeather !== "dry")) applyRaceSettings();
+  // #10908/#11087: every dark session lights here, on the bake's cache.
+  if (current() && sessionDarkFor(Tracks.LIST[trackIdx])) applyRaceSettings();
   return !!step;
 }
 // AFTER THE BUILD, in this order: car assets; the warm frames (shader compile —
@@ -2363,9 +2363,9 @@ function scheduleFlybyTrack(settle) {
       prep.building = true;
       prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current()), () => prep.beforeReplace).finally(() => { prep.building = false; });
       if (!(await prep.step) || !current()) return;
-      // The build reset `frame` to def.palette (loadTrack); applyRaceSettings lights a non-palette session (#10908/#11087).
-      // Bright session (explicit day or day-default + non-dry wx) now; dark after menuLampBake; dry+default keeps def.palette.
-      if (!sessionDarkFor(Tracks.LIST[want]) && (raceTimeOfDay !== "default" || raceWeather !== "dry")) applyRaceSettings();
+      // The build reset `frame` to def.palette (loadTrack); applyRaceSettings lights the session the race will show
+      // (#10908/#11087, DEFAULT too: #16156). A bright session now; a dark one after menuLampBake.
+      if (!sessionDarkFor(Tracks.LIST[want])) applyRaceSettings();
       const key = prep.key;
       _menuGate.ready = key; _menuGate.track = track; if (!$("race-settings").hidden) raceSettings.repaintPlan();   // the stint bar waited for THIS circuit's pit complex
       // Its own slice, like each car below: the pit-sign atlas is a 1024^2 canvas.
@@ -4146,7 +4146,7 @@ function raceIntro(go) {
   // applyRaceSettings() after loadTrack() and makeCars() — so the whole cinematic
   // played over a world nothing had lit for THIS session yet: pick dawn, watch a
   // day loading screen. The TIME chip only calls scheduleFlybyTrack(), whose
-  // prep lights an explicit time only once its build lands (#10908). applyRaceSettings() is
+  // prep lights the chosen time only once its build lands (#10908). applyRaceSettings() is
   // idempotent by construction (every lighting-slider tick re-runs it), so this
   // costs one pass and startRace still re-applies after its rebuild.
   if (world) applyRaceSettings();
@@ -7233,13 +7233,6 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
     if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
   }
-  // Moon: use the value set by applyRaceSettings; pass through for default
-  // night tracks that didn't go through the explicit raceTimeOfDay branch.
-  // (frameSky.moon is already set in applyRaceSettings for non-default modes;
-  // here we make sure default+track.night also gets a moon each frame.)
-  if (raceTimeOfDay === "default" && track && track.def && track.def.night) {
-    frameSky.moon = 0.85 * LT.moonBright;
-  }
   // ── Lightning (active rain only) ─────────────────────────────────────────
   const wet = isWetRoad();      // wet-road material applies to "wet" AND "rain"
   const raining = isRainingView();  // falling rain AT THE VIEW: lightning + thunder only in "rain"
@@ -7859,8 +7852,7 @@ function render(dt) {
   // (values persist across frames, so first-frame staleness only delays the
   // gate by one recentre).
   {
-    const _mAmt = (raceTimeOfDay === "default" && track && track.def && track.def.night)
-      ? 0.85 * LT.moonBright : (frameSky.moon || 0);
+    const _mAmt = frameSky.moon || 0;
     const _mCl = frameSky.cloud !== undefined ? frameSky.cloud : _cloudBase;
     let _cf = (_mCl - 0.35) / 0.25;                    // smoothstep(0.35, 0.6, cloud)
     _cf = _cf < 0 ? 0 : _cf > 1 ? 1 : _cf;
