@@ -703,6 +703,8 @@ const TrackDesigner = (function () {
     const it = custom && custom.sanitize && custom.sanitize(design, { draft: true });
     return it ? Hash32.fnv1a(custom.canonical(it) + "|" + it.name + "|" + (it.country || "")) : null;
   }
+  /** A copy for every reader outside this screen: the mark is the draft's, not the circuit's. */
+  const circuit = () => { const d = design ? copy(design) : null; if (d) delete d.asLoaded; return d; };
   const untouched = () => design.asLoaded != null && design.asLoaded === print();
   const unsaved = () => !!(design && design.pts && design.pts.length) && content() !== savedSnap;
   /** Copy the design to the ONE previous-draft slot (apex26.customTrackDraftPrev), so the next design's autosave
@@ -1466,10 +1468,10 @@ const TrackDesigner = (function () {
     if (!design || !design.pts.length) return null;
     if (previewT || !verdict) runPreview();
     if (!draft && (!verdict || !verdict.ok)) { setMode("test"); message("Fix the red issues before exporting", true); return null; }
-    const d = copy(design);
+    const d = circuit();
     const code = await TrackCodec.encode(d);
     if (!code) return null;
-    delete d.originId; delete d.asLoaded;   // this player's library link and edit mark, not the circuit
+    delete d.originId;   // this player's library link, not the circuit
     return TrackCodec.fileEnvelope(d, code);
   }
   async function exportFile(draft) {
@@ -1935,7 +1937,7 @@ const TrackDesigner = (function () {
   function state() {
     return {
       open: openFlag, tool, mode, sel, span, selectionMode, spanArm: !!spanArm, pending: !!previewT, propKind, view: cv ? cv.view() : null,
-      design: design ? copy(design) : null,
+      design: circuit(),
       ok: !!(verdict && verdict.ok), red: verdict ? verdict.red : null, amber: verdict ? verdict.amber : null,
       issues: verdict ? verdict.issues.map((i) => i.code + ":" + i.level) : [],
       stats: verdict && verdict.stats ? copy(verdict.stats) : null,
@@ -2595,7 +2597,7 @@ const TrackDesigner = (function () {
   const shareCards = DesignerShareCard.create({
     shareSession: () => shareSession,
     verdict: () => verdict,
-    design: () => design,
+    design: circuit,
     previewT: () => previewT,
     runPreview,
     setMode,
