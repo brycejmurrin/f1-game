@@ -266,7 +266,9 @@ function adapterProbe({ requestAdapter, withTimers = true }) {
     sandbox.clearTimeout = (id) => { cleared.push(id); };
   }
   const ctx = vm.createContext(sandbox);
-  vm.runInContext(boot.slice(at, i + 1) + "\nthis.probe = async () => ({ ok: await gpuAdapterAvailable(), slow: _adapterSlow, why: _adapterWhy });", ctx,
+  const ask = boot.match(/^function askAdapter\(\) \{[\s\S]*?^\}/m);   // the real request, options and all (#16427)
+  assert.ok(ask, "askAdapter not found in renderer-boot.js");
+  vm.runInContext(ask[0] + "\n" + boot.slice(at, i + 1) + "\nthis.probe = async () => ({ ok: await gpuAdapterAvailable(), slow: _adapterSlow, why: _adapterWhy });", ctx,
     { filename: absSrc("js/render/renderer-boot.js") });
   return { probe: ctx.probe, timers, cleared };
 }
