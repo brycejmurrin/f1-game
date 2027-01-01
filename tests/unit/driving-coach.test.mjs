@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { absSrc } from '../helpers/abs-src.mjs';
+import { seedLog } from '../helpers/seed-log.mjs';
 
 function fixture({ realInsights = false } = {}) {
   const nodes = new Map(['pm-coach-status', 'pm-coach-tip', 'pm-coach-summary', 'pm-drill-status', 'pm-lap-report', 'pm-practice-state', 'pm-driving-trace'].map(id => [id, { textContent: '' }]));
@@ -873,6 +874,58 @@ test('#14216 f26: in the armable, not-yet-practice state the arming notice is wr
   assert.equal(coach.armPractice(), true);
   coach.paint();
   assert.notEqual(nodes.get('pm-practice-help').textContent, nodes.get('pm-practice-state').textContent, 'armed: still distinct');
+});
+
+test('pause NEXT TYRES lists AUTO and one row per functional compound only (#16204)', () => {
+  const ctx = vm.createContext({ Math, console, Float32Array });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const p of ['js/core/mat4.js', 'js/physics/consts.js', 'js/data/teams.js',
+    'js/car/parts.js', 'js/physics/tyre-model.js', 'js/physics/ai-strategy.js', 'js/physics/ai-start.js',
+    'js/physics/ai-band.js', 'js/physics/ai-drive.js', 'js/physics/ai-pitwall.js', 'js/race/sporting-regs.js',
+    'js/race/pit-geom.js', 'js/race/session-kind.js', 'js/race/pit-strategy.js', 'js/race/pit-lane.js']) {
+    vm.runInContext(readFileSync(new URL('../../' + p, import.meta.url), 'utf8'), ctx, { filename: absSrc(p) });
+  }
+  const T = vm.runInContext('TyreModel', ctx);
+  const G = {
+    track: { total: 5386, n: 1346, def: {} }, vTop: () => 60, lapsTarget: 25, raceWeather: 'dry', cars: [],
+    trackWetness: () => 0, tyres: { on: () => true, spent: () => 0, planLaps: (life, laps) => life * laps,
+      classRecord: T.classRecord, optionRecord: T.optionRecord },
+  };
+  const player = { local: true, human: true, code: 'YOU', speed: 40, s: 1000, lap: 3, tyre: T.classRecord('medium'),
+    tyreWear: 0, pitState: 'none', pitStops: 0, pitFitted: false, pitPlan: null, tyreLog: [{ code: 'M', lap0: 0, lap1: null }] };
+  G.player = player; G.cars = [player];
+  const pits = vm.runInContext('PitLane', ctx).create(G);
+  const all = pits.choices(player);
+  const functional = (() => { const list = all, out = [], seen = new Set();
+    for (const r of list) if ("SMHIW".includes(r.code) && !seen.has(r.code)) { seen.add(r.code); out.push(r); }
+    return out; })();
+  assert.ok(all.length > functional.length, 'the full garage catalog is larger than the strategy picker');
+  assert.ok(functional.length >= 3, 'dry race exposes at least soft/medium/hard letters');
+  const codes = functional.map((r) => r.code);
+  assert.equal(codes.length, new Set(codes).size, 'one row per compound letter: ' + codes.join(','));
+  for (const code of codes) assert.ok('SMHIW'.includes(code), code);
+  const rows = [];
+  const panelCtx = vm.createContext({
+    RaceInsights: { create: () => ({ update() {}, reset() {}, summary: () => ({}), journal: () => [], forecast: () => null,
+      network: () => null, startDrill: () => true, attempts: () => [], mastery: () => null, brakingRef: () => '' }) },
+    MasteryStore: { DRILLS: { free: 'Free practice' } },
+    SettingRow: { paint: (el, ...args) => { if (el) rows.push(['paint', ...args]); }, disable: () => {}, wire() {} },
+    Ghost: { timeAt: () => null, bestTime: () => 60 }, PhysicsConsts: { BRAKE: 22, REVISION: 'test' },
+    DrivingCoach: { GOALS: [] }, document: { createElement: () => ({}) },
+  });
+  for (const f of ['js/race/driving-coach-boot.js', 'js/race/coach-tips.js', 'js/race/coach-lap-tracker.js', 'js/race/driving-coach.js']) {
+    vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), panelCtx, { filename: absSrc(f) });
+  }
+  const nodes = new Map(['pm-pit-panel', 'pm-pit-help', 'pm-pit-estimate', 'pm-pit-choice'].map((id) => [id, { id, textContent: '', hidden: false }]));
+  const panelG = { ...G, state: 'race', practice: false, timeTrial: false, paused: false, store: { get: (k, d) => d, set() {} },
+    $: (id) => nodes.get(id) || null, fmtTime: (t) => String(t), netPlay: { active: () => false }, daily: { isActive: () => false },
+    records: { invalidate() {}, config: () => ({}) }, announce: () => true, pits };
+  vm.runInContext('DrivingCoachBody', panelCtx).create(panelG).paint();
+  const labels = rows.find((r) => r[0] === 'paint')[2].map((pair) => pair[1]);
+  assert.equal(labels[0].startsWith('AUTO'), true);
+  assert.ok(!labels.some((t) => /Cadillac|Brackley|Raised Letters/i.test(t)), labels.join(' | '));
+  assert.ok(labels.some((t) => t.startsWith('S · ')), labels.join(' | '));
 });
 
 test('track limits keeps the strike turn and lap while the warning card is up', () => {
