@@ -841,6 +841,29 @@ test("a drawing storage refused to copy stays in UNDO while saved circuits are l
   b.D.close();
 });
 
+test("opening the same shared link twice keeps the unsaved circuit in the previous-draft slot (#16388 P1)", () => {
+  const disk = new Map();
+  const visit = (shared) => {
+    const b = bootPersistedScreen(disk);
+    b.D.init(b.G, { custom: b.C, root: b.root });
+    b.D.open(shared ? { design: shared, shared: true } : undefined);
+    return b;
+  };
+  const a = visit(); a.D.randomise(7); a.D.setTheme("alpine"); a.flushDraft();
+  const D = plain(a.D.state().design.pts), S = a.C.sanitize(design({ name: "FRIEND", theme: "oasis" }));
+  for (let i = 0; i < 3; i++) {
+    const b = visit(S); b.D.preview(); b.flushDraft();
+    assert.equal(b.C.draft().name, "FRIEND");
+    assert.deepEqual(plain(b.C.draftPrev().pts), D, "visit " + (i + 1) + ": the drawing is still there to recover");
+  }
+  // One edit to the friend's circuit, a rename included, makes it the player's work.
+  const c = visit(); c.D.setName("MINE NOW"); c.flushDraft();
+  const d = visit(S);
+  assert.equal(d.C.draftPrev().name, "MINE NOW");
+  // The mark is this device's note: an exported or saved design never carries it.
+  assert.equal("asLoaded" in d.C.sanitize(d.D.state().design), false);
+});
+
 test("recovering after reload keeps a name-only edit to a saved circuit in undo", () => {
   const b = bootScreen(); openGreen(b);
   b.D.setName("Previous A"); b.D.setTheme("alpine");
