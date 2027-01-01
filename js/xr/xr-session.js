@@ -532,7 +532,7 @@ const XrSession = (function () {
     }
     const b = _bindings;
     if (b && typeof b.detachSession === "function") {
-      try { b.detachSession(); } catch (_) { /* */ }
+      try { b.detachSession(s); } catch (_) { /* */ }
     }
     if (b && typeof b.onEnd === "function") {
       try { b.onEnd(); } catch (_) { /* */ }

@@ -2561,7 +2561,7 @@ test("neutral buttons share the settings tab-header plate", () => {
 test("tool doors and lone foot actions do not stretch into banners", () => {
   const components = css("css/components.css");
   assert.equal(decl(components, ".pm-doors", "--balance-basis"), "12rem");
-  assert.equal(decl(components, ".sheet-foot .bigbtn:only-child", "flex"), "0 1 auto");
+  assert.equal(decl(components, ".sheet-foot:where(:not(#cr-inner > *)) .bigbtn:not([hidden]):where(:nth-child(1 of :not([hidden])):nth-last-child(1 of :not([hidden])))", "flex"), "0 1 auto");
   assert.equal(decl(components, ".pm-group .tune-row .tune-label", "position"), "static");
   assert.equal(decl(components, '#pmsettings-inner .pm-groups > [role="region"] button', "white-space"), "normal");
   assert.ok(rulesFor(css("css/overlays.css"), "#howtoplay dl").some((r) => r.context.includes("@container sheet (max-width: 600px)")));

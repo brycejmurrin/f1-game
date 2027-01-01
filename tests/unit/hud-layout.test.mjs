@@ -1597,6 +1597,9 @@ test("HELMET publishes where the visor opening starts, so its mirror sits inside
   for (const sel of ["#hud-mirror", "body.hud-prof-broadcast #hud-mirror"]) assert.equal(decl(rules, sel, "top").split(", calc(").pop(), "var(--visor-top, 0px) / var(--hud-z)))", sel);
   const upright = rules.find(r => r.context.some(c => c.includes("orientation: portrait")) && r.decls.get("--mir-paint-b") === "0px");
   assert.deepEqual(upright.selector.split(":is(")[1].slice(0, -1).split(", "), ["#announce", "#hud-flag", ".hud-gaps"], "these stay above the opening upright");
+  const inPortrait = (sel) => rules.filter(r => r.context.some(c => c.includes("orientation: portrait")) && r.selector.includes("#hud-retry") && r.selector.includes(sel));
+  assert.equal(inPortrait("helmet")[0]?.decls.get("--mir-paint-b"), "0px", "RETRY stays above the opening too (#16327)");
+  assert.equal(inPortrait("#announce")[0]?.decls.get("--retry-cam"), "calc(16px + 2 * var(--tap-hud) + var(--sat))", "and below the camera pill stacked under PAUSE");
 });
 
 test("portrait HELMET moves a placed mirror off the timing row and inside the visor (#16040)", () => {

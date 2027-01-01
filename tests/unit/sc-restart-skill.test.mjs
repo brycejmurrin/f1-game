@@ -381,6 +381,40 @@ test("guest follows the host restart cue and unlap from the CAUTION snapshot", (
   guest2.reset();
 });
 
+test("guest with local CAUTIONS off still follows host SC skill from the snapshot", () => {
+  const sent = [];
+  const hostCtx = makeCtx({
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution: (d) => sent.push({ ...d, sectors: d.sectors && d.sectors.slice() }) },
+  });
+  const host = RC.create(hostCtx);
+  flySc(host);
+  cueRestart(host);
+  const live = host.snapshot();
+  const snap = Object.assign({}, sent.at(-1) || {}, {
+    level: live.caution.level, sinceT: live.caution.sinceT,
+    endCued: live.caution.endCued, wxR: live.wxR,
+  });
+
+  const guestField = field();
+  const guestCtx = makeCtx({
+    field: guestField, cars: guestField.cars, ranked: guestField.ranked, player: guestField.leader,
+    netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} },
+  }, false);
+  const guest = RC.create(guestCtx);
+  host.reset(); // host and guest share the SC skill state: clear it so only the guest can set it
+  assert.equal(RC.scSkill.live().on, false);
+  assert.equal(guest.apply(snap), true);
+  guest.update(1 / 60);
+  assert.equal(RC.scSkill.live().on, true, "CAUTIONS off locally must not clear a guest's SC skill");
+  assert.equal(RC.scSkill.live().restart, true, "guest keeps the host restart window with local CAUTIONS off");
+  assert.equal(RC.scQueueFrac(guestField.leader, guestField.cars, 5000, guestField.leader, 90), SK.RESTART_HI);
+
+  guest.apply(Object.assign({}, snap, { sinceT: 9, endCued: false, wxR: 0 }));
+  for (let i = 0; i < 2; i++) guest.update(1);
+  assert.equal(RC.scSkill.live().unlap, true, "guest keeps unlap from host sinceT with local CAUTIONS off");
+  guest.reset();
+});
+
 test("ending the safety car clears weave heat on the cars that were stamped", () => {
   const ctx = makeCtx();
   const rc = RC.create(ctx);

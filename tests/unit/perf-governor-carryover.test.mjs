@@ -471,6 +471,36 @@ test("#15624 G4: raising GRAPHICS starts the wait over", () => {
 });
 
 // #16185 m1: a shed starts from the preset's tier, so the last restore step left autoTier() on the preset.
+// #16345: LOW, one automatic cut, then MEDIUM — mirror-pass reads autoTier(); the old preset's cut
+// must not ride on a higher floor than the crash floor.
+test("#16345: raising GRAPHICS from LOW to MEDIUM after one cut ends at the crash floor", () => {
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  const PerfGov = eval(SRC + ";PerfGov");
+  PerfGov.init({ isMobile: true, getRenderScale: () => 0.5000000000000001, setRenderScale: () => false });
+  PerfGov.setAutoRes(false);
+  PerfGov.setUserTier(4);   // GRAPHICS: LOW
+  PerfGov.sentinelArm(true);
+  while (PerfGov.autoShed() === 0) PerfGov.tick(34 - PerfGov.autoShed() * 6);
+  assert.ok(PerfGov.autoShed() >= 1, "one automatic cut");
+  const floor = PerfGov.tierFloor();
+  assert.ok(PerfGov.autoTier() > floor, `the cut left autoTier above the crash floor (${PerfGov.autoTier()} > ${floor})`);
+  PerfGov.setUserTier(2);   // GRAPHICS: MEDIUM
+  assert.equal(PerfGov.autoTier(), floor, "raising to MEDIUM ends at the crash floor, not the LOW cut");
+  assert.equal(PerfGov.autoShed(), floor, "no measured shed from the old preset");
+});
+
+test("#16345: a crash floor above zero is still kept when raising GRAPHICS", () => {
+  const { PerfGov } = makeGov({ autoRes: false, strikes: 1 });
+  const floor = PerfGov.tierFloor();
+  assert.ok(floor > 0, `one strike leaves a crash floor (${floor})`);
+  PerfGov.setUserTier(4);
+  PerfGov.sentinelArm(true);
+  while (PerfGov.autoShed() === 0) PerfGov.tick(34 - PerfGov.autoShed() * 6);
+  PerfGov.setUserTier(2);
+  assert.equal(PerfGov.autoTier(), floor, "the crash floor holds after LOW → MEDIUM");
+});
+
 test("#16185: a preset's shed that is fully restored ends at the crash floor's tier, not the preset's", () => {
   for (const [user, strikes, end] of [[1, 0, 0], [2, 0, 0], [3, 0, 0], [3, 1, 2]]) {
     const { PerfGov } = makeGov({ autoRes: false, strikes });

@@ -1625,6 +1625,71 @@ test("XrInput.mapFrame reuses one result per call and rewrites every field (no p
   assert.equal(XrInput.mapFrame([pad(0, 0)], {}).driving, true);
 });
 
+test("a probe that finishes after unmount does not attach a button (#16222)", async () => {
+  let resolveProbe;
+  const kids = [];
+  const body = {
+    appendChild(n) { n.parentNode = this; kids.push(n); return n; },
+    removeChild(n) {
+      const i = kids.indexOf(n);
+      if (i >= 0) kids.splice(i, 1);
+      n.parentNode = null;
+      return n;
+    },
+  };
+  let created = 0;
+  const document = {
+    body,
+    createElement(tag) {
+      created++;
+      return {
+        id: "", type: "", hidden: true, textContent: "", parentNode: null,
+        setAttribute() {}, addEventListener() {},
+        tag,
+      };
+    },
+  };
+  const ctx = bootXr();
+  ctx.document = document;
+  ctx.setTimeout = () => 1; ctx.clearTimeout = () => {};
+  ctx.XrSession = {
+    isProbed: () => false,
+    isPresenting: () => false,
+    isSupported: () => true,
+    probe: () => new Promise((r) => { resolveProbe = r; }),
+    start: async () => null,
+    end: async () => {},
+    on: () => () => {},
+  };
+  loadDom(ctx);
+  vm.runInContext(read("js/xr/xr-ui.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-ui.js") });
+  ctx.XrUi.mount(body);
+  assert.equal(kids.length, 2, "mount appends the button and status");
+  ctx.XrUi._test.unmount();
+  assert.equal(kids.length, 0, "unmount removes both nodes");
+  const afterUnmount = created;
+  resolveProbe(true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(kids.length, 0, "a late probe must not reattach");
+  assert.equal(created, afterUnmount, "a late probe must not create a detached button");
+});
+
+test("session end passes the live session into detachSession (#16222)", async () => {
+  const detached = [];
+  const h = xrHarness();
+  h.ctx.XrSession.bind({
+    attachSession: async () => {},
+    detachSession: (s) => { detached.push(s); },
+    onStart() {},
+    onEnd() {},
+  });
+  const session = await h.ctx.XrSession.start();
+  assert.ok(session);
+  await h.ctx.XrSession.end();
+  assert.equal(detached.length, 1);
+  assert.equal(detached[0], session, "onSessionEnd must pass the session so TLXXr.detach can match it");
+});
+
 test('#8328 row 4: a session stuck before its first frame reads EXIT VR and the button leaves it', async () => {
   const pending = deferred(), entered = deferred();
   const h = xrHarness({ attach: () => { entered.resolve(); return pending.promise; } });

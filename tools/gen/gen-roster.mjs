@@ -28,8 +28,8 @@ export function generate({ root = ROOT } = {}) {
 }
 
 /** Does git track TARGET in this checkout? false when git cannot say. */
-export function trackedInGit() {
-  const r = spawnSync("git", ["ls-files", "--", TARGET], { cwd: ROOT, encoding: "utf8" });
+export function trackedInGit(root = ROOT) {
+  const r = spawnSync("git", ["ls-files", "--", TARGET], { cwd: root, encoding: "utf8" });
   return r.status === 0 && r.stdout.trim() !== "";
 }
 
