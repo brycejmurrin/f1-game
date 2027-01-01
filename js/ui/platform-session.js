@@ -299,7 +299,7 @@ function wirePhone() {
         status.textContent = I18n.t("settings.phone.loadFailed", null, "Could not load the pairing stack — check the connection.");
         return;
       }
-      (panel ||= PhonePairingUI.create(G, setPaused, () => loading)).start();
+      (panel ||= PhonePairingUI.create(G, setPaused, () => loading, inNet)).start();
     });
   };
   if (typeof location !== "undefined" && new URLSearchParams(location.search).get("settings") === "appearance") {

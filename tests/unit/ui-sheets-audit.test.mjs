@@ -1453,7 +1453,12 @@ test("classification and championship lists are named and separate from result s
   assert.deepEqual(lists.map(e => e.getAttribute("aria-label")), ["Race classification", "Driver standings", "Constructor standings"]);
   for (const list of lists) for (const row of list.children) {
     assert.equal(row.getAttribute("role"), "listitem");
-    assert.equal(row.children.find(e => e.classList.contains("res-swatch")).getAttribute("aria-hidden"), "true");
+    const sw = row.children.find(e => e.classList.contains("res-swatch"));
+    if (list.getAttribute("aria-label") === "Race classification") {
+      assert.equal(sw.getAttribute("role"), "img");
+      assert.equal(sw.getAttribute("aria-label"), row.classList.contains("you") ? "RED" : "BLUE");
+      assert.ok(!sw.getAttribute("aria-hidden"), "a named swatch is not hidden");
+    } else assert.equal(sw.getAttribute("aria-hidden"), "true");
   }
   assert.equal(lists[0].children.length, cars.length);
   assert.ok(h.els.resultsTable.children.find(e => e.getAttribute("data-results-part") === "story"));
@@ -1859,12 +1864,14 @@ test("results classification rows keep their DOM skeleton (pin for the shared ro
     assert.deepEqual(r.children.map((c) => c.className.split(" ")[0]).filter((c, i, a) => a.indexOf(c) === i && c.startsWith("res-")),
       ["res-pos", "res-swatch", "res-name", "res-pts"]);
     assert.equal(r.getAttribute("role"), "listitem");
-    assert.equal(r.children[1].getAttribute("aria-hidden"), "true", "results swatch is aria-hidden");
+    assert.ok(!r.children[1].getAttribute("aria-hidden"), "the results swatch speaks the team (#16191)");
+    assert.equal(r.children[1].getAttribute("aria-label"), r.classList.contains("you") ? "RED" : "BLUE");
     assert.equal(r.children[0].tagName.toLowerCase(), "span");
-    assert.equal(r.children.find((c) => c.classList.contains("res-name")).tagName.toLowerCase(), "div");
+    const name = r.children.find((c) => c.classList.contains("res-name"));
+    assert.equal(name.tagName.toLowerCase(), "div");
     assert.equal(r.children.at(-1).className, "res-pts", "points are the last child");
   }
-  assert.ok(skel(rows[0]).startsWith("div.res-row p1 you[role=listitem](span.res-pos,span.res-swatch[hidden],div.res-name"));
+  assert.equal(skel(rows[0]), "div.res-row p1 you[role=listitem](span.res-pos,span.res-swatch[role=img],div.res-name,span.res-pts)");
 });
 
 test("sheets that open over another sheet are opaque-backed (#7694, #13405, #14001)", () => {

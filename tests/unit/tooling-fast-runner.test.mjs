@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, mergeMeasuredTimings, capTimingSample, TIMING_OUTLIER_FACTOR, TIMINGS_FILE, TOOLING_FAST_FILES,
-  parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
+  parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, UNIT_ENTRY, eligibleGuardPass, ALL_SKIP_OK,
   loadCachedPinIndex, pinIndexStamp, AWAIT_POLL_MS,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, LOAD_SENSITIVE_FILES, JOBS_BACKOFF_LOAD,
   effectiveJobs, readLoad1, changedHeader, EMPTY_DIFF_MESSAGE,
@@ -1385,6 +1385,8 @@ test("tapSummary / emptyRunReason read the TAP footer", () => {
   // path-shaped token to exist); the TAP text is synthetic.
   const self = "TAP version 13\nok 1 - tests/unit/a11y-pwa-pass.test.mjs\n" + foot({ tests: 1, pass: 1 });
   assert.match(emptyRunReason(self, "tests/unit/a11y-pwa-pass.test.mjs"), /registered no tests/);
+  const entry = `TAP version 13\nok 1 - ${UNIT_ENTRY}\n` + foot({ tests: 1, pass: 1 });
+  assert.equal(emptyRunReason(entry, "tests/unit/a11y-pwa-pass.test.mjs"), emptyRunReason(self, "tests/unit/a11y-pwa-pass.test.mjs"), "node names the entry file it was given");
   assert.equal(emptyRunReason("ok 1 - a real single test\n" + foot({ tests: 1, pass: 1 }), "tests/unit/ai-band.test.mjs"), null);
   assert.deepEqual(ALL_SKIP_OK, {}, "the opt-out list starts empty: every entry needs a written reason");
 });
@@ -1409,6 +1411,33 @@ test("a file that runs zero tests, skips every test, or calls process.exit(0) FA
     assert.match(log, /FAIL .*allskip\.test\.mjs .*reason=empty-run/);
     assert.match(log, /FAIL .*exit0\.test\.mjs .*reason=empty-run/);
     assert.match(log, /PASS .*good\.test\.mjs/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a file that throws while loading FAILS the runner by name, before or after its first test (#16409 r1)", async () => {
+  const dir = tmp();
+  try {
+    const mk = (n, body) => { const f = path.join(dir, `${n}.test.mjs`); fs.writeFileSync(f, `import test from "node:test";\n${body}`); return f; };
+    const files = {
+      crashlate: mk("crashlate", `test("registered first", () => {});\nthrow new Error("boom at load");\n`),
+      crashearly: mk("crashearly", `throw new Error("boom before any test");\n`),
+      badimport: mk("badimport", `import "./absent.mjs";\ntest("never registered", () => {});\n`),
+      // The file sees the process it saw when node was given it directly, and hands nested runs no entry variable.
+      good: mk("good", `import assert from "node:assert/strict";\nimport { fileURLToPath } from "node:url";\n`
+        + `const argv1 = process.argv[1];\nawait Promise.resolve();\n`
+        + `test("same argv, clean env", () => { assert.equal(argv1, fileURLToPath(import.meta.url)); assert.equal(process.env.APEX_UNIT_FILE, undefined); });\n`),
+    };
+    const logPath = path.join(dir, "suite.log");
+    const r = await runToolingFast(Object.values(files), { jobs: 1, logPath, localTimingsPath: null, order: "list" });
+    const byName = Object.fromEntries(r.results.map((x) => [path.basename(x.file, ".test.mjs"), x.ok]));
+    assert.deepEqual(byName, { crashlate: false, crashearly: false, badimport: false, good: true });
+    assert.equal(r.ok, false);
+    const log = fs.readFileSync(logPath, "utf8");
+    // Each crashed file is a failing test under its own name, with the load error printed.
+    const wanted = { crashlate: "boom at load", crashearly: "boom before any test", badimport: "absent.mjs" };
+    const unnamed = Object.entries(wanted).filter(([name, error]) =>
+      !log.split("\n").some((l) => l.includes("not ok") && l.endsWith(`${name}.test.mjs loads`)) || !log.includes(error));
+    assert.deepEqual(unnamed, []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

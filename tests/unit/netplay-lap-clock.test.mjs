@@ -223,6 +223,7 @@ test("#10162 m1: a backwards tick clock leaves no stuck timer (stale, ARMED re-s
 
   const Gg = stubG(3, 1), ng = NetPlay.create(Gg), s = fakeSession();
   assert.equal(ng.start({ role: "guest", session: s }).ok, true);
+  s.deliver("model", { ...s.sent.find((m) => m.type === "model").data, ack: true });   // the host is up: the start hold runs (#16385 m2)
   ng.tick(100_000);
   assert.equal(ng.awaitingStart(), true, "precondition: the guest holds its lights");
   const armed = () => s.sent.filter((m) => m.type === "armed").length;

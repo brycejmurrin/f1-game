@@ -118,6 +118,8 @@ const Particles = (function () {
     _curtainFloats = 0; _curtainPrevN = 0;
     _dirty = _rainDirty = true; _flareDirty = false; _lastPa = _lastPb = _lastPr = 0;
     _rainFed = false; _lastRainLive = false; _rainAcc = 0;
+    _rainEyeOk = false;
+    _camVel[0] = _camVel[1] = _camVel[2] = 0;
     _prime = false;   // startRace clear must not leave a pending idle prime
   }
   function count() { return _n; }

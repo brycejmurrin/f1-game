@@ -286,6 +286,7 @@ const CarFields = (function () {
     // Sector and lap-line latches, and the race-END lastLap a classified car would carry into the next episode.
     ["sector, lap-line and lap-validity latches of the last episode", "lap", EPI(
       "_secIdx _secT0 _secValid _lapTimeAtLine _recross incidentInvalidLap lastLap")],
+    ["the line the AI crossed for a silent friend, online only (NetPlay fileStandIn, #16385)", "race", EPI("_nStandIn")],
     // passPlan is the lazy `c.passPlan || (c.passPlan = {})` cache: a warm one carries last episode's `.side`, which
     // can flip the next attempt's `!c.passPlan || c.passPlan.side` read. _lk is the AI brake look-ahead cache (perf
     // hunt 2 S6), refilled lazily. kTurn/_alPrevDp: side-by-side ownership and the swap-back lockout.
