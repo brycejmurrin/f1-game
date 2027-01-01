@@ -1,0 +1,1 @@
+Fixed: leaving the game page closes the stream-overlay channel so the tab can restore from the back/forward cache, a VR probe that finishes after ENTER VR is gone no longer attaches a stray button, and ending a VR session detaches the live session.
