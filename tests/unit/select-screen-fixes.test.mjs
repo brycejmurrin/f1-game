@@ -1092,7 +1092,10 @@ test("the beside picker numbers column hides its native bar and keeps the pinned
   const box = '#sel-inner:not([data-shape="tall"]) #sel-preview-info';
   assert.equal(decl(sel, box, "overflow-y"), "auto");
   assert.equal(decl(sel, box, "scrollbar-width"), "none", "ScrollFade paints the one thumb");
-  assert.equal(decl(sel, box, "padding-right"), "calc(var(--gap) * 0.75)", "the 6px thumb fits in the lane, clear of the numbers");
+  assert.equal(decl(sel, box, "padding-right"), "calc(var(--gap) * 0.4)", "a panel that does not scroll keeps its padding");
+  // At the full 12px --gap: 6px thumb + 2px inset in a 9px lane, clear of the numbers.
+  assert.equal(decl(sel, box + ".sf-scroll", "padding-right"), "calc(var(--gap) * 0.75)");
+  assert.equal(decl(sel, box + ".sf-scroll::before", "margin-right"), "calc(var(--gap) / 6 - var(--gap) * 0.75)");
   assert.equal(decl(sel, box, "scrollbar-color"), "var(--scroll-thumb) transparent");
   assert.equal(decl(sel, box, "--scroll-thumb"), "var(--plate-line)");
   assert.equal(decl(sel, box, "color-scheme"), "dark");
