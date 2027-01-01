@@ -22,10 +22,12 @@ function slice(file, head) {
   const end = src.indexOf("\n" + indent + "}", at);
   return src.slice(at, end) + "\n}";
 }
-const fn = (file, head, name) => (ctx) => {
+/** That function, live in `ctx`. */
+function lift(ctx, file, head) {
+  const name = head.match(/function (\w+)/)[1];
   vm.runInContext(slice(file, head) + "\n;globalThis.__fn = " + name + ";", ctx, { filename: absSrc(file) });
   return ctx.__fn;
-};
+}
 const blob = () => new Blob(["{}"]);
 const rejects = { fail: "throws", cancel: "throws" };
 
@@ -38,17 +40,17 @@ const ROWS = [
       Object.assign(ctx, { traceExporting: false, PhysicsConsts: { REVISION: "t" }, traceRows: () => [], feedback: () => null,
         lapTracker: { report: () => null }, insights: { journal() {}, forecast() {}, summary() {} },
         G: { records: { config: () => ({}) }, cars: [], announce: (m) => ctx.said.push(m) } });
-      const run = fn(this.file, "async function downloadTrace()", "downloadTrace")(ctx);
+      const run = lift(ctx, this.file, "async function downloadTrace()");
       return () => run();
     } },
   { file: "js/editor/designer.js", ms: 2000, name: "f.json", ok: true, ...rejects,
-    load(ctx) { const run = fn(this.file, "async function saveFile(", "saveFile")(ctx); return () => run(blob(), "f.json"); } },
+    load(ctx) { const run = lift(ctx, this.file, "async function saveFile("); return () => run(blob(), "f.json"); } },
   { file: "js/data/tab-utils.js", ms: 4000, name: "f.json", ok: undefined, ...rejects,
-    load(ctx) { const run = fn(this.file, "async function saveBlob(", "saveBlob")(ctx); return () => run(blob(), "f.json"); } },
+    load(ctx) { const run = lift(ctx, this.file, "async function saveBlob("); return () => run(blob(), "f.json"); } },
   { file: "js/career/save-file.js", ms: 10000, name: "f.json", ok: { ok: true, name: "f.json" }, ...rejects,
-    load(ctx) { ctx.SAVE_INDENT = 2; const run = fn(this.file, "async function download(", "download")(ctx); return () => run({}, "f.json"); } },
+    load(ctx) { ctx.SAVE_INDENT = 2; const run = lift(ctx, this.file, "async function download("); return () => run({}, "f.json"); } },
   { file: "js/career/career-planning-ui.js", ms: 10000, name: "f.json", ok: undefined, fail: undefined, cancel: undefined,
-    load(ctx) { const run = fn(this.file, "function download(", "download")(ctx); return () => run("{}", "f.json"); } },
+    load(ctx) { const run = lift(ctx, this.file, "function download("); return () => run("{}", "f.json"); } },
   { file: "js/ui/results-sheet.js", ms: 10000, name: "lap.json", ok: undefined, done: "DOWNLOADED", fail: "DOWNLOAD FAILED", cancel: "CANCELLED",
     load(ctx) {
       const src = read(this.file);
@@ -60,7 +62,7 @@ const ROWS = [
       return () => ctx.download.onclick();
     } },
   { file: "js/ui/photo-library.js", ms: 30000, name: "f.json", ok: undefined, ...rejects,
-    load(ctx) { const run = fn(this.file, "async function download(", "download")(ctx); return () => run(blob(), "f.json"); } },
+    load(ctx) { const run = lift(ctx, this.file, "async function download("); return () => run(blob(), "f.json"); } },
   { file: "js/share/share-card.js", ms: 30000, name: "f.json", ok: "saved", fail: "throws", cancel: { returns: "cancelled" },
     load(ctx) {
       vm.runInContext(read(this.file), ctx, { filename: absSrc(this.file) });
@@ -88,7 +90,7 @@ function boot(row, native) {
 const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
 for (const row of ROWS) {
-  test(row.file + ": the web route clicks one attached link and keeps the file " + row.ms + " ms", async () => {
+  test(`${row.file}: the web route clicks one attached link and keeps the file ${row.ms} ms`, async () => {
     const h = boot(row);
     assert.deepEqual(plain(await h.save()), row.ok);
     assert.deepEqual(h.clicks, [{ href: "blob:f", name: row.name, attached: true }]);
@@ -100,7 +102,7 @@ for (const row of ROWS) {
     assert.deepEqual(h.said, row.done ? [row.done] : []);
   });
 
-  test(row.file + ": the native route saves once and opens no link", async () => {
+  test(`${row.file}: the native route saves once and opens no link`, async () => {
     const names = [];
     const h = boot(row, async (_blob, name) => { names.push(name); });
     assert.deepEqual(plain(await h.save()), row.ok);
@@ -110,7 +112,7 @@ for (const row of ROWS) {
   });
 
   for (const how of ["fail", "cancel"]) {
-    test(row.file + ": a native " + how + " opens no link and never reads as saved", async () => {
+    test(`${row.file}: a native ${how} opens no link and never reads as saved`, async () => {
       const err = new Error(how === "cancel" ? "Share canceled" : "disk full"), want = row[how];
       const h = boot(row, async () => { throw err; });
       if (want === "throws") await assert.rejects(async () => h.save(), (e) => e === err);
