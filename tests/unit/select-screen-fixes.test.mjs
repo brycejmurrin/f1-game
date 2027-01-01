@@ -1272,6 +1272,7 @@ test("#16460: the card, CIRCUIT DETAIL and the list name the chosen TIME OF DAY"
   const at = (tod, night) => { h.G.raceTimeOfDay = tod; h.LIST[1].night = night; return seen(); };
   assert.deepEqual(at("dawn", true), TWILIGHT("DAWN"), "a night circuit set to DAWN");
   assert.deepEqual(at("dusk", true), TWILIGHT("DUSK"));
+  assert.deepEqual(Array.from(h.dom.byId("sel-preview-facts").children).map((b) => b.dataset.hour), ["dusk"], "the mark the compact card keeps");
   assert.deepEqual(at("day", true), DAY);
   assert.deepEqual(at("night", false), NIGHT, "a day circuit set to NIGHT");
   assert.deepEqual(at("default", true), NIGHT, "DEFAULT is the circuit's own");
@@ -1301,5 +1302,5 @@ test("#16460: the compact landscape card keeps the hour chip alone, and yields t
   const sel = await cssOf("css/select.css"), compact = '#sel-inner[data-density="compact"]';
   assert.equal(decl(sel, compact + " #sel-preview-facts", "display"), "none");
   assert.equal(decl(sel, compact + ':not([data-shape="tall"]) #sel-preview-facts', "display"), "flex");
-  assert.equal(decl(sel, compact + " #sel-preview-facts .trb:not(.trb-night), " + compact + " :has(#sel-preview-challenge:not([hidden])) > #sel-preview-facts", "display"), "none");
+  assert.equal(decl(sel, compact + " #sel-preview-facts .trb:not([data-hour]), " + compact + " :has(#sel-preview-challenge:not([hidden])) > #sel-preview-facts", "display"), "none");
 });

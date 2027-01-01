@@ -1373,7 +1373,7 @@ function updateTrackPreview() {
     if (t.banked) kinds.push(["trb", "BANKED"]);
     factsEl.textContent = "";
     for (const [cls, label, why] of kinds) {
-      const b = document.createElement("span"); b.className = cls; b.textContent = label; if (why) b.dataset.stale = b.title = why; factsEl.appendChild(b);
+      const b = document.createElement("span"); b.className = cls; b.textContent = label; if (why) b.dataset.stale = b.title = why; if (cls === "trb trb-night") b.dataset.hour = hour; factsEl.appendChild(b);
     }
   }
   const detail = document.getElementById("sel-detail-chip");
