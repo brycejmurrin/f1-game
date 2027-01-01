@@ -148,9 +148,7 @@ const ShareCard = (function () {
       try { await NativeDownload.saveBlob(blob, name); return "saved"; }
       catch (error) { if (NativeDownload.isCancelled(error)) return "cancelled"; throw error; }
     }
-    const url = URL.createObjectURL(blob), anchor = document.createElement("a");
-    anchor.href = url; anchor.download = name; document.body.appendChild(anchor); anchor.click(); anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    NativeDownload.saveLink(blob, name, 30000);
     return "saved";
   }
   async function deliver(blob, name, share, env) {

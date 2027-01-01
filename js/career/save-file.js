@@ -505,21 +505,11 @@ const SaveFile = (function () {
   }
   // ── THE SINK (#8404): every save file's download, as write measured it (SAVE_INDENT) ─────────────────
   // download(file, name) → Promise<{ ok: true, name }>. A native failure or a dismissed chooser rejects and never
-  // falls back to an anchor (that would run the native click interceptor twice). The anchor's URL lives 10 s:
-  // Safari and several Android browsers fetch the href after click(), so a 0 ms revoke can lose the save.
+  // falls back to a link (that would run the native click interceptor twice).
   async function download(file, name) {
     const blob = new Blob([JSON.stringify(file, null, SAVE_INDENT)], { type: "application/json" });
-    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-      await NativeDownload.saveBlob(blob, name);
-      return { ok: true, name };
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
+    else NativeDownload.saveLink(blob, name, 10000);
     return { ok: true, name };
   }
   // EXPORT RECOVERY (the storage banner, #8404): the live career and season as one kind "recovery" envelope, for

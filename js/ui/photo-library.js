@@ -113,13 +113,8 @@ function blobOf(canvas, type, quality) {
   });
 }
 async function download(blob, name) {
-  if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-    await NativeDownload.saveBlob(blob, name);
-    return;
-  }
-  const url = URL.createObjectURL(blob), a = document.createElement("a");
-  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
+  else NativeDownload.saveLink(blob, name, 30000);
 }
 // Composed canvases and encoded versions of the same capture.
 const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max);

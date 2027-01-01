@@ -25,11 +25,8 @@ const CareerPlanningUI = (function () {
     function download(text, name) {
       const blob = new Blob([text], { type: "application/json" });
       // Native path first (plain Safari lacks the click rescue); a native failure stays a failure.
-      if (typeof NativeDownload !== "undefined" && NativeDownload.viable && NativeDownload.viable()
-          && typeof NativeDownload.saveBlob === "function") { NativeDownload.saveBlob(blob, name).catch((e) => NativeDownload.reportFailure(e, name)); return; }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a"); a.href = url; a.download = name;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+      if (NativeDownload.viable()) NativeDownload.saveBlob(blob, name).catch((e) => NativeDownload.reportFailure(e, name));
+      else NativeDownload.saveLink(blob, name, 10000);
     }
     const protection = p.protection();
     if (protection || Career.conflicted()) {

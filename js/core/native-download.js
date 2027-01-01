@@ -148,6 +148,15 @@ const NativeDownload = (function () {
     return typeof t.closest === "function" ? t.closest("a[download]") : null;
   }
 
+  // The web route: click an attached <a download>, then release the file after keepMs. Safari and several
+  // Android browsers fetch the href after click(), so a release at once can lose the save.
+  function saveLink(blob, name, keepMs) {
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, keepMs);
+  }
+
   // A blob:<a download> this module saves natively: its href and name, else null.
   function blobDownload(a) {
     if (!a || typeof a.getAttribute !== "function") return null;
@@ -207,7 +216,7 @@ const NativeDownload = (function () {
 
   try { install(); } catch (e) { /* document absent in Node VM tests */ }
 
-  // install() runs at module load; keep it private (viable/saveBlob/safeName/isCancelled/reportFailure are the public seams).
-  return { viable, saveBlob, safeName, isCancelled, reportFailure };
+  // install() runs at module load; keep it private (viable/saveBlob/saveLink/safeName/isCancelled/reportFailure are the public seams).
+  return { viable, saveBlob, saveLink, safeName, isCancelled, reportFailure };
 })();
 Object.freeze(NativeDownload);

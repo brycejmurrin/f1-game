@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/race/driving-coach.js": {
+      "lines": -5
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 252,
+    "typeofGuards": -7
+  }
+}

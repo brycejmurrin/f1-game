@@ -2577,12 +2577,10 @@ const TrackDesigner = (function () {
   /** "apex26-track-<name>": the stem EXPORT and CARD name their files with. */
   const fileStem = (item = design) => "apex26-track-" + (item && item.name || "circuit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   /** A blob onto the player's device: the native share sheet where the app
-   *  shell has one (NativeDownload), else an <a download>. Throws what they throw. */
+   *  shell has one, else a link (both NativeDownload). Throws what they throw. */
   async function saveFile(blob, name) {
-    if (typeof NativeDownload !== "undefined" && NativeDownload.viable && NativeDownload.viable() && NativeDownload.saveBlob) { await NativeDownload.saveBlob(blob, name); return true; }
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    if (NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
+    else NativeDownload.saveLink(blob, name, 2000);
     return true;
   }
   /** canvas → PNG blob (js/ui/photo-studio.js keeps its own copy private). */
