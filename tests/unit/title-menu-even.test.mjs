@@ -1,6 +1,7 @@
 import { makeDom } from "../helpers/mini-dom.mjs";
 /* title-menu-even.test.mjs — title doors stay even without px-capped columns. */
 import { readCssSource } from "../helpers/css-source.mjs";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -867,6 +868,8 @@ function shellHome() {
   }
   const walk = (n, out = []) => { for (const c of n.children) { if (c.id.startsWith("mb-")) out.push(c.id.slice(3)); walk(c, out); } return out; };
   const menu = nodes["menu-buttons"];
+  // The grouped rules' tag in <head> (css/home-grouped.css), already loaded; homeSheet() puts it back to the shipped one.
+  nodes["home-grouped-css"] = { id: "home-grouped-css", sheet: { cssRules: [{}] } };
   const shape = (n = menu) => ({ id: n.id, attrs: { ...n.attrs }, hidden: n.hidden, home: n.dataset.homeMenu || "", children: n.children.map(shape) });
   return { doc, nodes, menu, order: () => walk(menu), shape };
 }
@@ -893,10 +896,65 @@ test("grouped Home holds every door once in the groups' order, and turning it of
   }
 });
 
+/** The shipped #home-grouped-css tag as an object that records what it would fetch, plus the script beside it. */
+const headHome = () => /<link id="home-grouped-css"([^>]*)>\s*<script>([\s\S]*?)<\/script>/.exec(read("index.html"));
+const tagAttrs = (tag) => Object.fromEntries([...tag.matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+function homeSheet() {
+  const attrs = tagAttrs(headHome()[1]);
+  const fetched = [];
+  const load = () => { if ((attrs.rel === "stylesheet" || attrs.as) && attrs.media === "all") fetched.push(attrs.href); };
+  const link = { sheet: null, onload: null, onerror: null, remove() { link.removed = true; }, removeAttribute(k) { if (k in attrs) { delete attrs[k]; load(); } } };
+  for (const k of ["rel", "media"]) Object.defineProperty(link, k, { get: () => attrs[k], set: (v) => { const was = attrs[k]; attrs[k] = v; if (was !== v) load(); } });
+  Object.defineProperty(link, "outerHTML", { get: () => `<link id="home-grouped-css"${Object.entries(attrs).map(([k, v]) => ` ${k}="${v}"`).join("")}>` });
+  return { link, attrs, fetched };
+}
+
+test("the grouped sheet costs a Standard player nothing, and a saved Grouped choice writes it before first paint (#16462)", () => {
+  const shell = read("index.html"), MANIFEST = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const { attrs } = homeSheet();
+  assert.deepEqual(MANIFEST.CSS_ON_DEMAND, [attrs.href.replace(/\?v=.*/, "")]);
+  assert.deepEqual(MANIFEST.CSS.filter((f) => MANIFEST.CSS_ON_DEMAND.indexOf(f) >= 0), [], "never an ordinary stylesheet tag");
+  assert.equal(attrs.media, "not all", "a preload whose media never matches is not fetched");
+  assert.equal(headHome().index < shell.indexOf("</head>"), true, "in <head>, so the parser waits for it before <body>");
+  const boot = (stored) => {
+    const s = homeSheet(), written = [], root = { dataset: {} };
+    vm.runInNewContext(headHome()[2], { document: { documentElement: root, getElementById: () => s.link, write: (h) => written.push(h) }, localStorage: { getItem: () => stored } }, { filename: absSrc("index.html") });
+    return { ...s, written, wait: "homeWait" in root.dataset };
+  };
+  for (const stored of [null, '"classic"', "{broken"]) {
+    const b = boot(stored);
+    assert.deepEqual([b.written, b.link.removed, b.wait], [[], undefined, false], String(stored));
+  }
+  const b = boot('"grouped"');
+  assert.equal(b.link.removed, true, "the written tag replaces the inert one");
+  assert.equal(b.written.length, 1);
+  assert.equal(b.wait, true, "no door paints before the body script has ordered them");
+  assert.deepEqual(tagAttrs(b.written[0]), { id: "home-grouped-css", rel: "stylesheet", media: "all", href: attrs.href });
+});
+
+test("a live change loads the grouped sheet before any door moves, and a failed load leaves Home standard (#16462)", () => {
+  const home = shellHome(), before = home.shape(), { link, attrs, fetched } = homeSheet(), warned = [];
+  home.nodes["home-grouped-css"] = link;
+  let choice = "classic";
+  const TitleMenu = titleMenuIn({ AppearanceStudio: { homeMenu: () => choice }, Log: { warn: (...a) => warned.push(a) } });
+  const notify = TitleMenu.watchHomeMenu(home.doc), pick = (v) => { choice = v; notify({ key: "homeMenu" }); };
+  const grouped = () => home.menu.dataset.homeMenu === "grouped";
+  pick("classic"); assert.equal(fetched.length, 0, "Standard fetches nothing");
+  pick("grouped"); pick("grouped");
+  assert.deepEqual([fetched.length, attrs.rel, grouped()], [1, "stylesheet", false], "one fetch, doors still");
+  link.sheet = { cssRules: [] }; link.onerror(); assert.deepEqual(home.shape(), before); assert.equal(warned.length, 1);
+  pick("grouped"); assert.deepEqual([fetched.length, grouped()], [2, false], "the next change tries again");
+  pick("classic"); link.sheet = { cssRules: [{}] }; link.onload();
+  assert.deepEqual(home.shape(), before, "turned off while loading: nothing moves");
+  pick("grouped"); assert.deepEqual([fetched.length, grouped()], [2, true], "loaded once, used again");
+});
+
 test("the shell's pre-paint script builds the same grouped Home as TitleMenu, and only when it is chosen (#16462)", () => {
-  const run = (stored) => {
-    const home = shellHome();
+  const run = (stored, sheet = { cssRules: [{}] }) => {
+    const home = shellHome(); home.nodes["home-grouped-css"].sheet = sheet;
+    home.doc.documentElement = { dataset: { homeWait: "" } };
     vm.runInNewContext(inlineHome(), { document: home.doc, localStorage: { getItem: (k) => (k === "apex26.homeMenu" ? stored : null) } }, { filename: absSrc("index.html") });
+    assert.deepEqual(home.doc.documentElement.dataset, {}, "the doors are shown again, whatever was stored");
     return home;
   };
   const wanted = shellHome(), TitleMenu = titleMenuIn(); TitleMenu.arrange(wanted.doc, true);
@@ -905,6 +963,7 @@ test("the shell's pre-paint script builds the same grouped Home as TitleMenu, an
   TitleMenu.arrange(early.doc, false);
   assert.deepEqual(early.shape(), shellHome().shape(), "a Home grouped before paint still turns off cleanly");
   for (const stored of [null, '"classic"', "{broken"]) assert.deepEqual(run(stored).shape(), shellHome().shape());
+  for (const sheet of [null, { cssRules: [] }]) assert.deepEqual(run('"grouped"', sheet).shape(), shellHome().shape(), "no rules in the page: Home stays standard");
 });
 
 test("the Home menu setting moves doors only once no finger is on them, and leaves a saved title layout alone (#16462)", async (t) => {

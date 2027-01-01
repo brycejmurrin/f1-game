@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-Pue0YIChOxfnW5Rk0yeUsCGF3TWNaneml5rDwfl5k6s=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-b3AH7W+0NG1L25sjmWvxiG6jjiXPAbJjZuaOrw1yXx0=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-lSEQiR6mFK6oxp0Jr07Od6EYjEUSVzNzKD1U0CyECsI=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hrVmBPb2C9CKAM/L4v/ZUSugaFnCrBguvFlJrFjLrZ8=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-7MK6n6lZ+XVkr5eF/KnuHEHF3XcE8lA2H3LZeahxfo0=' 'sha256-Pue0YIChOxfnW5Rk0yeUsCGF3TWNaneml5rDwfl5k6s=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-b3AH7W+0NG1L25sjmWvxiG6jjiXPAbJjZuaOrw1yXx0=' 'sha256-ypkirRBC5/VydV96+QYe5cS75JoGBDFbQ1T8CrMF9WU=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-KIbmn8RlZOS3yicuSbevTkryUXyNr/ZX3NV8V1RWdCg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -160,6 +160,12 @@
 <link rel="stylesheet" href="css/ghost-challenge.css?v=dev" media="print">
 <script>(function(){var L=document.querySelectorAll('link[rel="stylesheet"][media="print"]:not([data-route])'),n=L.length,d=0;function flip(){if(d)return;d=1;for(var i=L.length;i--;)L[i].media="all"}function done(){if(--n===0){if(window.requestAnimationFrame)requestAnimationFrame(flip);else setTimeout(flip,0)}}window.addEventListener("load",flip);for(var i=0;i<L.length;i++)(function(l){if(l.sheet)done();else{l.addEventListener("load",done);l.addEventListener("error",done)}})(L[i])})();</script>
 <!-- /@gen-shell:css -->
+<!-- THE GROUPED HOME SHEET (#16462, off by default): a preload whose media never matches fetches nothing, but the service worker
+     caches it. A saved Grouped choice rewrites it as a parser-inserted stylesheet, so first paint waits for it;
+     data-home-wait keeps the doors unpainted until the script under them has put them in order. -->
+<link id="home-grouped-css" rel="preload" as="style" media="not all" href="css/home-grouped.css?v=dev">
+<script>try{if(JSON.parse(localStorage.getItem("apex26.homeMenu"))==="grouped"){
+  const l=document.getElementById("home-grouped-css");l.remove();l.removeAttribute("as");l.media="all";l.rel="stylesheet";document.write(l.outerHTML);document.documentElement.dataset.homeWait=""}}catch(e){/* unset: the standard Home */}</script>
 <!-- No <noscript> CSS fallback: the shell is a JS app (IIFE wall). Duplicate
      stylesheet hrefs inside noscript would also break load-order + sw precache
      parsers that scan every rel=stylesheet. -->
@@ -2852,12 +2858,13 @@
   </div>
   <!-- GROUPED HOME (#16462; apex26.homeMenu, off by default): the same moves as js/ui/title-menu.js
        arrange(), made before first paint so Home does not re-order while it loads. -->
-  <script>try{if(JSON.parse(localStorage.getItem("apex26.homeMenu"))==="grouped"){
+  <script>try{if(JSON.parse(localStorage.getItem("apex26.homeMenu"))==="grouped"&&document.getElementById("home-grouped-css").sheet.cssRules.length){
     const gh=function(id,name){var e=document.getElementById(id);if(name){e.setAttribute("role","group");e.setAttribute("aria-label",name)}return e};
     gh("menu-hero","Next action");gh("menu-explore","Explore");
     gh("menu-buttons").insertBefore(gh("menu-retention","Challenges"),gh("menu-primary"));
     gh("menu-create","Build").prepend(gh("mb-garage"));
-    gh("menu-garage").hidden=true;gh("menu-buttons").dataset.homeMenu="grouped"}}catch(e){/* unset: the standard order */}</script>
+    gh("menu-garage").hidden=true;gh("menu-buttons").dataset.homeMenu="grouped"}}catch(e){/* unset, or the sheet did not load: the standard order */}
+    delete document.documentElement.dataset.homeWait;</script>
 </main>
 
 <!-- select screen — the CIRCUIT PICKER, built like a broadcast graphic: a

@@ -88,6 +88,25 @@ const TitleMenu = (function () {
     return true;
   }
 
+  /** True once the grouped rules are in the page; else fetch them, then call `ready`. A failed load leaves Home
+   *  standard, and the next change tries again. */
+  function groupedSheet(doc, ready) {
+    const link = doc.getElementById("home-grouped-css");
+    if (!link) return false;
+    try { if (link.sheet.cssRules.length) return true; } catch (_) { /* no sheet yet; Chromium gives a failed load an empty one */ }
+    if (link.onload) return false;   // in flight
+    const done = (ok) => () => {
+      link.onload = link.onerror = null;
+      if (ok) ready(); else Log.warn("ui", "the grouped Home stylesheet did not load");
+    };
+    link.onload = done(true); link.onerror = done(false);
+    link.removeAttribute("as");
+    link.media = "all";
+    link.rel = "preload";   // after a failure the tag already reads stylesheet: only a change fetches
+    link.rel = "stylesheet";
+    return false;
+  }
+
   /** Follow the setting, but never move a door under a finger: a change that arrives mid-press waits for the release.
    *  Returns the store handler; at boot index.html has already arranged the doors. */
   function watchHomeMenu(doc) {
@@ -97,7 +116,9 @@ const TitleMenu = (function () {
     let settle = 0, waiting = false;
     const sync = () => {
       waiting = held.size > 0 || settle !== 0;
-      if (!waiting) arrange(doc, AppearanceStudio.homeMenu() === "grouped");
+      if (waiting) return;
+      const grouped = AppearanceStudio.homeMenu() === "grouped";
+      if (!grouped || groupedSheet(doc, sync)) arrange(doc, grouped);
     };
     const release = () => {
       clearTimeout(settle);
