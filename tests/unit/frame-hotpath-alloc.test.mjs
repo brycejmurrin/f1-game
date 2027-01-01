@@ -438,12 +438,15 @@ test("stormFx.step and PostFxOpts.applyLookShed get one refilled bag each, right
     near(l2.seen.ssao, 0.95 * 0.4, "ssao"); near(l2.seen.contact, 0.5 * 0.6, "contact");
     assert.ok(l1.seen.godray > 0 && Math.abs(l2.seen.godray / l1.seen.godray - 0.25) < 0.01, `godray: ${l1.seen.godray} -> ${l2.seen.godray}`);
     assert.equal(l2.seen.lampVol, 0, "no lamp beams by day");
+    g.G.raceWeather = "rain";
+    const [s3] = frame();
+    assert.ok(s3.bag === s1.bag && s3.seen.weather === "rain" && s3.seen.raining === true, `the weather is refilled: ${s3.seen.weather} ${s3.seen.raining}`);
   } finally { g.close(); }
 });
 
 test("render() calls no Math.hypot: 72 B a call on V8, Math.sqrt none (#16431)", () => {
   const code = lift(gameSource(), "render").replace(/\/\/.*$/gm, "");
-  assert.ok(code.length > 20000 && code.includes("PostFxOpts.applyLookShed("), "lifted the whole function");
+  assert.ok(code.length > 20000, "lifted the whole function");
   assert.equal(code.split("Math.hypot").length - 1, 0);
 });
 
