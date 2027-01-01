@@ -163,7 +163,7 @@ test.describe("a result card over its guide card at 852x393", () => {
 test.describe("the phone pause card's door row at 852x393", () => {
   test.use({ viewport: PHONES[0].viewport, hasTouch: true });
 
-  test("no empty cell without RESTART, in every layout; with it, the row is as it was", async ({ page }) => {
+  test("no empty cell without RESTART in the default, SIDE RIGHT and WIDE layouts; with it, the row is as it was", async ({ page }) => {
     test.setTimeout(BOOT_MS + 60000);
     await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza", null, null, { grid: "tier" }));
@@ -179,7 +179,9 @@ test.describe("the phone pause card's door row at 852x393", () => {
       const y = $("pm-settings").getBoundingClientRect(), mid = y.top + y.height / 2;
       const cells = [...body.children].filter((c) => { const r = c.getBoundingClientRect(); return r.width && r.top < mid && r.bottom > mid; })
         .map((c) => ({ id: c.id, r: c.getBoundingClientRect() })).sort((p, q) => p.r.left - q.r.left);
-      const edges = [b.left + parseFloat(css.paddingLeft) * z, ...cells.flatMap((c) => [c.r.left, c.r.right]), b.right - parseFloat(css.paddingRight) * z];
+      // The client box: a desktop-style browser keeps a 15px scrollbar gutter (.sheet-body, css/components.css) that is no cell.
+      const left = b.left + body.clientLeft * z;
+      const edges = [left + parseFloat(css.paddingLeft) * z, ...cells.flatMap((c) => [c.r.left, c.r.right]), left + (body.clientWidth - parseFloat(css.paddingRight)) * z];
       const holes = []; for (let i = 0; i < edges.length; i += 2) holes.push(edges[i + 1] - edges[i]);
       return { ids: cells.map((c) => c.id), hole: Math.max(...holes), gap: (parseFloat(css.columnGap) || 0) * z };
     }, [layout, side, hidden]);
