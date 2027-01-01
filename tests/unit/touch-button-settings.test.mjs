@@ -1197,3 +1197,104 @@ test("gamepad Back cancels a focused Button profiles review before leaving Contr
   pad.escape();
   assert.equal(backs, 1, "next Back uses the Settings door");
 });
+
+// Real CAM picker + hudTouchTap. Window listeners are kept so a test can fire
+// capture-phase touch events; mini-dom ignores the capture flag on the button.
+function camTouchHarness() {
+  const dom = makeDom(), timers = new Map(), win = new Map();
+  let serial = 0, cycles = 0;
+  const context = vm.createContext({
+    document: dom.document,
+    window: { addEventListener(type, fn) { const list = win.get(type) || []; list.push(fn); win.set(type, list); } },
+    setTimeout(fn) { timers.set(++serial, fn); return serial; },
+    clearTimeout(id) { timers.delete(id); },
+    MutationObserver: class { observe() {} },
+  });
+  context.window.window = context.window;
+  for (const file of ["js/input/hold-buttons.js", "js/camera/cam-picker.js"]) {
+    vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), context, { filename: absSrc(file) });
+  }
+  const picker = vm.runInContext("CamPicker", context);
+  const el = dom.byId("btn-cam");
+  el.hidden = false; el.isConnected = true;
+  el.getBoundingClientRect = () => ({ left: 0, right: 50, top: 0, bottom: 50, width: 50, height: 50 });
+  el.click = () => el.onclick();
+  const G = { state: "race", camMode: 0, paused: false };
+  const camera = picker.attach({
+    $: () => el, G, CAM_MODES: [{ id: "helmet", label: "Helmet" }, { id: "cockpit", label: "Cockpit" }],
+    activeId: () => "helmet",
+    PICKER_GROUPS: [{ id: "drive", label: "Driving", modes: ["helmet", "cockpit"] }],
+    watchReplay: () => null, HOLD_MS: 340, cycleCam: () => { cycles++; G.camMode = 1; },
+    pickCam: (i) => { G.camMode = i; },
+  });
+  const send = (type, timeStamp, extra = {}) => {
+    const e = { type, timeStamp, pointerId: 3, pointerType: "touch", clientX: 25, clientY: 25,
+      target: el, preventDefault() {}, stopImmediatePropagation() { e.stopped = true; }, stopPropagation() {}, ...extra };
+    dom.dispatch(el, e);
+    return e;
+  };
+  const fireWin = (type, extra = {}) => {
+    const e = { type, touches: extra.touches, preventDefault() {}, ...extra };
+    for (const fn of win.get(type) || []) fn(e);
+    return e;
+  };
+  const runTimers = () => { for (const fn of [...timers.values()]) fn(); };
+  return { dom, el, G, camera, send, fireWin, runTimers, timers, cycles: () => cycles };
+}
+
+test("CAM hold then an outside press or a second-finger pick does not cycle on the CAM lift (#16344 m1)", () => {
+  const outside = camTouchHarness();
+  outside.send("pointerdown", 0);
+  outside.runTimers();
+  assert.equal(outside.dom.byId("campicker").hidden, false, "the hold opened the grid");
+  const other = outside.dom.document.createElement("button");
+  outside.dom.body.appendChild(other);
+  outside.dom.dispatch(other, { type: "pointerdown", bubbles: true, pointerType: "touch", pointerId: 4, target: other });
+  outside.send("pointerup", 400);
+  outside.send("lostpointercapture", 400);
+  assert.equal(outside.cycles(), 0, "lifting CAM after an outside press does not cycle");
+  assert.equal(outside.G.camMode, 0);
+
+  const pick = camTouchHarness();
+  pick.send("pointerdown", 0);
+  pick.runTimers();
+  const tile = [...pick.dom.byId("campicker").querySelectorAll("button")].find(b => b.dataset.mode === "cockpit");
+  tile.onclick({ stopPropagation() {} });
+  assert.equal(pick.G.camMode, 1, "the second finger picked cockpit");
+  pick.send("pointerup", 400);
+  pick.send("lostpointercapture", 400);
+  assert.equal(pick.cycles(), 0, "lifting CAM after a grid pick does not cycle again");
+  assert.equal(pick.G.camMode, 1, "the pick is not overwritten");
+});
+
+test("a pause mid CAM press does not change camera on the lift (#16344 m2)", () => {
+  const h = camTouchHarness();
+  h.send("pointerdown", 0);
+  h.G.paused = true;
+  h.camera.hide();
+  h.send("pointerup", 80);
+  h.send("lostpointercapture", 80);
+  assert.equal(h.cycles(), 0, "the lift after pause does not cycle");
+  assert.equal(h.G.camMode, 0);
+});
+
+test("CAM lost lift: pointerleave keeps a long hold, and another finger's touchmove stops the timer (#16344 m3)", () => {
+  const hold = camTouchHarness();
+  hold.send("pointerdown", 0);
+  hold.send("pointerleave", 20);
+  hold.runTimers();
+  hold.send("pointerup", 400);
+  hold.send("lostpointercapture", 400);
+  assert.equal(hold.dom.byId("campicker").hidden, false, "a long hold still opens the grid after pointerleave");
+  assert.equal(hold.cycles(), 0);
+
+  const lost = camTouchHarness();
+  lost.send("pointerdown", 0);
+  lost.send("touchstart", 0);
+  lost.fireWin("touchmove", { touches: [{ identifier: 9, target: { id: "gas" } }] });
+  lost.runTimers();
+  assert.equal(lost.timers.size, 0, "the next touchmove from another finger stops the timer");
+  assert.equal(lost.el.getAttribute("aria-expanded"), "false", "the grid does not open");
+  lost.send("pointerup", 400);
+  assert.equal(lost.cycles(), 0);
+});
